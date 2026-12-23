@@ -3,6 +3,12 @@
 Stand: 2026-12-23  
 Projektphase: **P0 · Vertrag in Arbeit**; die eigentliche Softwareimplementierung ist noch nicht beauftragt und nicht begonnen.
 
+## Kurzaufträge für DeepSeek und andere Coding-Agenten
+
+Bei „Etappe N“, „Weiter mit Etappe N“ oder „Prüfe Etappe N“ lies zuerst [Prompts/README.md](Prompts/README.md). Wähle dort den passenden Prompt für die Zahl 1 bis 16 und führe ihn gemäß dem aktuellen Nutzerauftrag aus. Führende Nullen sind optional. „Weiter“ ohne Nummer verwendet [Fortsetzung](Prompts/Fortsetzung.md). Bei einer Prüfung gilt [Qualitätsprüfung](Prompts/Qualitaetspruefung.md). Eine Frage zu einer Etappe ist kein Umsetzungsauftrag.
+
+Ein ausdrücklich erteilter Etappenauftrag ist der in Abschnitt 2 vorgesehene Folgeauftrag für diesen Umfang. Die ursprüngliche P0-Phasenbeschreibung in der Kopfzeile und den Abschnitten 2 und 11 dokumentiert den damaligen Stand. Prüfe bei jedem Einstieg die aktuelle Übergabe, das Register, den tatsächlichen Arbeitsbaum und die Testnachweise. Bewahre laufende Änderungen und setze das Projektgedächtnis niemals zurück. Die 16 Etappennummern sind von den Freigabestufen P0 bis P8 zu unterscheiden. Die fachlichen Bedingungen aus A02 und P04 bleiben gültig.
+
 ## 1. Zweck und Geltung
 
 Diese Datei ist die dauerhafte Arbeitsanweisung für jede weitere Entwicklung, Prüfung, Dokumentation und Automatisierung im Repository Vélin. Sie bindet Menschen, KI-Agenten und Werkzeuge gleichermaßen. Sie ersetzt nicht die Produktspezifikation.
