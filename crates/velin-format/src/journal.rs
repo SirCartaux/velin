@@ -19,15 +19,19 @@ struct JournalHeader {
     format: String,
     version: String,
     document_id: ObjectId,
+    #[serde(with = "velin_model::serde_u64")]
     base_revision: u64,
     base_sha256: String,
 }
 
 #[derive(Serialize)]
 struct JournalEntryRef<'a> {
+    #[serde(with = "velin_model::serde_u64")]
     sequence: u64,
+    #[serde(with = "velin_model::serde_u64")]
     revision: u64,
     base_sha256: String,
+    #[serde(with = "velin_model::serde_u64")]
     payload_length: u64,
     payload_sha256: String,
     document: &'a Document,
@@ -35,9 +39,12 @@ struct JournalEntryRef<'a> {
 
 #[derive(Deserialize)]
 struct JournalEntry {
+    #[serde(with = "velin_model::serde_u64")]
     sequence: u64,
+    #[serde(with = "velin_model::serde_u64")]
     revision: u64,
     base_sha256: String,
+    #[serde(with = "velin_model::serde_u64")]
     payload_length: u64,
     payload_sha256: String,
     document: Document,

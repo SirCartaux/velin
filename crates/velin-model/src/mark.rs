@@ -296,6 +296,7 @@ pub struct Mark {
     /// Liniengeometrie für Linienzeichen.
     pub line: Option<LineData>,
     /// Stabile Erstellungsreihenfolge.
+    #[serde(with = "crate::serde_u64")]
     pub creation_order: u64,
 }
 

@@ -37,6 +37,7 @@ mod mixer;
 mod pitch;
 mod resource;
 mod rhythm;
+pub mod serde_u64;
 mod structure;
 mod style;
 mod validation;

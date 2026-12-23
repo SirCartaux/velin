@@ -67,6 +67,7 @@ pub struct Resource {
     /// Herkunft der Ressource.
     pub origin: ResourceOrigin,
     /// Anzahl der Inhaltsbytes.
+    #[serde(with = "crate::serde_u64")]
     pub byte_count: u64,
     /// Recht zur Einbettung.
     pub embedding_right: EmbeddingRight,

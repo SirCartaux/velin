@@ -554,3 +554,74 @@ fn journal_recovers_until_the_first_incomplete_or_inconsistent_block() {
     assert_eq!(recovery.document.as_ref(), Some(&first_version));
     assert_eq!(recovery.first_invalid_entry, Some(2));
 }
+
+#[test]
+fn large_integers_are_written_as_decimal_strings_and_survive_round_trip() {
+    let mut fixture = fixture();
+    fixture.document.resources[0].byte_count = u64::MAX;
+    fixture.document.scores[0].marks[0].creation_order = u64::MAX;
+    let revision = Revision::new(u64::MAX);
+    let temporary = TemporaryDirectory::new();
+    let folder = temporary.path().join("large");
+    write_folder(&fixture.document, revision, &folder).expect("Ordner schreiben");
+
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(folder.join("manifest.json")).expect("Manifest lesen"))
+            .expect("JSON");
+    assert_eq!(manifest["revision"], Value::String(u64::MAX.to_string()));
+    let score_file: Value =
+        serde_json::from_slice(&fs::read(folder.join("score.json")).expect("score.json lesen"))
+            .expect("JSON");
+    assert_eq!(
+        score_file["resources"][0]["byte_count"],
+        Value::String(u64::MAX.to_string())
+    );
+    let chunk: Value = serde_json::from_slice(
+        &fs::read(folder.join(chunk_path(&fixture, fixture.measure_ids[0]))).expect("Block lesen"),
+    )
+    .expect("JSON");
+    assert_eq!(
+        chunk["marks"][0]["creation_order"],
+        Value::String(u64::MAX.to_string())
+    );
+
+    let loaded = read_folder(&folder).expect("Ordner lesen");
+    assert_eq!(loaded.revision, revision);
+    assert_eq!(loaded.document.resources[0].byte_count, u64::MAX);
+    assert_eq!(loaded.document.scores[0].marks[0].creation_order, u64::MAX);
+}
+
+#[test]
+fn journal_large_revisions_are_stored_as_strings() {
+    let mut fixture = fixture();
+    let temporary = TemporaryDirectory::new();
+    let path = temporary.path().join("large.journal");
+    let base_revision = Revision::new(u64::MAX - 2);
+    let next_revision = Revision::new(u64::MAX - 1);
+    let mut journal =
+        Journal::begin(&path, &fixture.document, base_revision).expect("Journal beginnen");
+    fixture.document.metadata.title = "Große Revision".to_owned();
+    journal
+        .append(&fixture.document, next_revision)
+        .expect("Eintrag");
+    drop(journal);
+
+    let bytes = fs::read(&path).expect("Journal lesen");
+    let mut lines = bytes.split(|byte| *byte == b'\n');
+    let header: Value =
+        serde_json::from_slice(lines.next().expect("Kopfzeile")).expect("Header-JSON");
+    assert_eq!(
+        header["base_revision"],
+        Value::String(base_revision.get().to_string())
+    );
+    let entry: Value =
+        serde_json::from_slice(lines.next().expect("Eintrag")).expect("Eintrags-JSON");
+    assert_eq!(
+        entry["revision"],
+        Value::String(next_revision.get().to_string())
+    );
+
+    let recovery = recover_journal(&path).expect("Recovery");
+    assert_eq!(recovery.revision, Some(next_revision));
+    assert_eq!(recovery.document.as_ref(), Some(&fixture.document));
+}

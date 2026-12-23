@@ -36,6 +36,7 @@ struct Manifest {
     format: String,
     version: String,
     document_id: ObjectId,
+    #[serde(with = "velin_model::serde_u64")]
     revision: u64,
     required_features: Vec<String>,
     score_order: Vec<ObjectId>,
@@ -45,6 +46,7 @@ struct Manifest {
 #[derive(Serialize, Deserialize)]
 struct ManifestFile {
     path: String,
+    #[serde(with = "velin_model::serde_u64")]
     length: u64,
     sha256: String,
 }

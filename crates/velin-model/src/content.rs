@@ -86,6 +86,7 @@ pub struct NoteHead {
     /// Optionale Schlag-ID für Schlagwerk.
     pub percussion_id: Option<ObjectId>,
     /// Stabile Erstellungsreihenfolge.
+    #[serde(with = "crate::serde_u64")]
     pub creation_order: u64,
 }
 
@@ -163,6 +164,7 @@ pub struct Event {
     /// Ausführungswerte.
     pub execution: EventExecution,
     /// Stabile Erstellungsreihenfolge.
+    #[serde(with = "crate::serde_u64")]
     pub creation_order: u64,
 }
 
@@ -186,6 +188,7 @@ pub struct EventSpec {
     /// Akkord oder Pause.
     pub kind: EventKind,
     /// Stabile Erstellungsreihenfolge.
+    #[serde(with = "crate::serde_u64")]
     pub creation_order: u64,
 }
 
@@ -244,6 +247,7 @@ pub struct GraceNote {
     /// Die Köpfe der Vorschlagsnote; jeder Kopf referenziert diese ID.
     pub heads: Vec<NoteHead>,
     /// Stabile Erstellungsreihenfolge.
+    #[serde(with = "crate::serde_u64")]
     pub creation_order: u64,
 }
 
