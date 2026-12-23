@@ -1,0 +1,602 @@
+//! First editable piano view. All mutations use the shared command session.
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use velin_command::{
+    AddChordHeadCommand, DeleteEventCommand, DocumentSession, InsertEventCommand,
+    RemoveChordHeadCommand, ReplaceKindCommand, SetEventValueCommand, SetHeadPitchCommand,
+};
+use velin_model::*;
+use velin_time::Rational64;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+const STEPS: [PitchStep; 7] = [
+    PitchStep::C,
+    PitchStep::D,
+    PitchStep::E,
+    PitchStep::F,
+    PitchStep::G,
+    PitchStep::A,
+    PitchStep::B,
+];
+fn id() -> Result<ObjectId> {
+    Ok(ObjectId::new_v4()?)
+}
+fn height(head: &NoteHead) -> i32 {
+    (i32::from(head.written.octave()) - 4) * 7 + head.written.step() as i32
+}
+fn spell(height: i8, alter: i8) -> Result<WrittenPitch> {
+    if !(-21..=21).contains(&height) {
+        return Err("Ton außerhalb des Bereichs".into());
+    }
+    if !(-1..=1).contains(&alter) {
+        return Err("Ungültiges Vorzeichen".into());
+    }
+    Ok(WrittenPitch::new(
+        STEPS[height.rem_euclid(7) as usize],
+        4 + height.div_euclid(7),
+        Rational64::new(i64::from(alter), 1)?,
+    ))
+}
+fn piano() -> Result<Document> {
+    let mut doc = Document::new(id()?, Metadata::new("Ohne Titel", "", "", "de"));
+    let mut score = Score::new(id()?, "Klavier");
+    for _ in 0..16 {
+        score.measures.push(Measure::from_signature(
+            id()?,
+            TimeSignature::simple(4, 4)?,
+            Barline::Single,
+            Barline::Single,
+        )?);
+    }
+    let mut view = ScoreView::new(id()?, "Partitur", ViewKind::Master, PitchDisplay::Sounding);
+    let mut source = ViewSource::new(score.id());
+    let mut piano = Instrument::new(id()?, "piano", "Klavier", "Klav.", Transposition::IDENTITY);
+    let channel = id()?;
+    let range = SoundingRange::new(
+        SoundingPitch::new(Rational64::new(21, 1)?, 0),
+        SoundingPitch::new(Rational64::new(108, 1)?, 0),
+    );
+    piano.playing_range = Some(PlayingRange::new(range, range));
+    piano.sound_channel = Some(channel);
+    doc.mixer.tracks.push(MixerTrack::new(
+        channel,
+        "Klavier",
+        MixerTarget::Instrument {
+            instrument_id: piano.id(),
+        },
+    ));
+    for clef in [
+        Clef::G {
+            line: 2,
+            octave_shift: 0,
+        },
+        Clef::F {
+            line: 4,
+            octave_shift: 0,
+        },
+    ] {
+        let mut staff = Staff::new(id()?, piano.id(), StaffType::new(StaffFamily::Standard, 5)?);
+        staff.clef_track.push(ClefChange::new(
+            id()?,
+            TimeAnchor::measure_start(score.measures[0].id()),
+            clef,
+        ));
+        staff.measures = score
+            .measures
+            .iter()
+            .map(|m| StaffMeasure::empty(m.id()))
+            .collect();
+        source.staves.push(ViewStaff {
+            staff_id: staff.id(),
+            voices: VoiceMask::ALL,
+        });
+        piano.staves.push(staff);
+    }
+    score.instruments.push(piano);
+    view.sources.push(source);
+    doc.master_view = Some(view.id());
+    doc.views.push(view);
+    let style = id()?;
+    doc.style = Some(style);
+    doc.styles.push(Style::new(style, "Buch"));
+    doc.scores.push(score);
+    Ok(doc)
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+enum Request {
+    State,
+    Undo,
+    Redo,
+    New,
+    Open {
+        path: PathBuf,
+    },
+    Save {
+        path: PathBuf,
+    },
+    Insert {
+        staff: usize,
+        slot: usize,
+        pitch: Option<i8>,
+        alter: Option<i8>,
+        length: i8,
+    },
+    Resize {
+        staff: usize,
+        slot: usize,
+        length: i8,
+    },
+    Move {
+        staff: usize,
+        slot: usize,
+        pitch: i8,
+        delta: i8,
+        alter: Option<i8>,
+    },
+    Erase {
+        staff: usize,
+        slot: usize,
+        pitch: i8,
+    },
+    Delete {
+        staff: usize,
+        slot: usize,
+    },
+}
+
+pub(crate) struct Editor {
+    session: DocumentSession,
+    file: Option<(PathBuf, String)>,
+}
+
+impl Editor {
+    pub(crate) fn new() -> Result<Self> {
+        let mut session = DocumentSession::new(piano()?)?;
+        session.mark_saved();
+        Ok(Self {
+            session,
+            file: None,
+        })
+    }
+    fn edit(&mut self, req: Request) -> Result<()> {
+        match req {
+            Request::State => {}
+            Request::Undo => {
+                self.session.undo()?;
+            }
+            Request::Redo => {
+                self.session.redo()?;
+            }
+            Request::New => {
+                *self = Self::new()?;
+            }
+            Request::Save { path } => {
+                let doc = self.session.document();
+                let rev = self.session.revision();
+                let saved = match &self.file {
+                    Some((current, hash)) if current == &path => {
+                        velin_format::save_velin(doc, rev, &path, Some(hash))?
+                    }
+                    _ => velin_format::create_velin(doc, rev, &path)?,
+                };
+                self.file = Some((path, saved.sha256));
+                self.session.mark_saved();
+            }
+            Request::Open { path } => {
+                let hash = velin_format::file_sha256(&path)?;
+                let loaded = velin_format::read_velin(&path)?;
+                if hash != velin_format::file_sha256(&path)? {
+                    return Err("Datei wurde während des Lesens geändert".into());
+                }
+                let candidate = Self {
+                    session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
+                    file: Some((path, hash)),
+                };
+                candidate.snapshot()?;
+                *self = candidate;
+            }
+            Request::Erase { staff, slot, .. }
+            | Request::Move { staff, slot, .. }
+            | Request::Resize { staff, slot, .. }
+            | Request::Insert { staff, slot, .. }
+            | Request::Delete { staff, slot } => {
+                if staff > 1 || slot >= 128 {
+                    return Err("Außerhalb des Klavierstücks".into());
+                }
+                let line = &self.session.document().scores[0].instruments[0].staves[staff];
+                let measure = &line.measures[slot / 8];
+                let offset = Rational64::new((slot % 8) as i64, 8)?;
+                let existing = measure.voices.voices[0].iter().find(|e| e.offset == offset);
+                if let Request::Resize { length, .. } = req {
+                    let event = existing.ok_or("Kein Einsatz gewählt")?;
+                    if !(-3..=0).contains(&length) {
+                        return Err("Ungültige Notenlänge".into());
+                    }
+                    let value = NoteValue::new(length)?;
+                    if value != event.base_value {
+                        self.session
+                            .execute(Box::new(SetEventValueCommand::new(
+                                event.id(),
+                                value,
+                                Dots::NONE,
+                            )))
+                            .map_err(
+                                |_| "Zu wenig Platz bis zum nächsten Einsatz oder Taktstrich.",
+                            )?;
+                    }
+                    return Ok(());
+                }
+                if let Request::Erase { pitch, .. } = req {
+                    let event = existing.ok_or("Kein Einsatz gewählt")?;
+                    match &event.kind {
+                        EventKind::Chord { heads } if heads.len() > 1 => {
+                            let head = heads
+                                .iter()
+                                .find(|h| height(h) == i32::from(pitch))
+                                .ok_or("Kein Notenkopf")?;
+                            self.session.execute(Box::new(RemoveChordHeadCommand::new(
+                                event.id(),
+                                head.id(),
+                            )))?;
+                        }
+                        EventKind::Chord { .. } => {
+                            self.session.execute(Box::new(ReplaceKindCommand::new(
+                                event.id(),
+                                EventKind::Rest(Rest {
+                                    kind: RestKind::Normal,
+                                }),
+                            )))?;
+                        }
+                        EventKind::Rest(_) => {
+                            self.session
+                                .execute(Box::new(DeleteEventCommand::new(event.id())))?;
+                        }
+                    }
+                    return Ok(());
+                }
+                if let Request::Move {
+                    pitch,
+                    delta,
+                    alter,
+                    ..
+                } = req
+                {
+                    let event = existing.ok_or("Kein Einsatz gewählt")?;
+                    let EventKind::Chord { heads } = &event.kind else {
+                        return Err("Pausen haben keine Tonhöhe.".into());
+                    };
+                    let head = heads
+                        .iter()
+                        .min_by_key(|h| height(h).abs_diff(i32::from(pitch)))
+                        .ok_or("Kein Notenkopf")?;
+                    let new_height = height(head) + i32::from(delta);
+                    let written = spell(
+                        i8::try_from(new_height)?,
+                        alter.unwrap_or(head.written.alteration().numerator() as i8),
+                    )?;
+                    if written == head.written {
+                        return Ok(());
+                    }
+                    if heads
+                        .iter()
+                        .any(|h| h.id() != head.id() && height(h) == new_height)
+                    {
+                        return Err("Ton bereits im Akkord.".into());
+                    }
+                    self.session.execute(Box::new(SetHeadPitchCommand::new(
+                        event.id(),
+                        head.id(),
+                        written,
+                    )))?;
+                    return Ok(());
+                }
+                let Request::Insert {
+                    pitch,
+                    length,
+                    alter,
+                    ..
+                } = req
+                else {
+                    let event = existing.ok_or("Kein Einsatz gewählt")?;
+                    self.session
+                        .execute(Box::new(DeleteEventCommand::new(event.id())))?;
+                    return Ok(());
+                };
+                if !(-3..=0).contains(&length) {
+                    return Err("Notenwert außerhalb der Vorschau".into());
+                }
+                let value = NoteValue::new(length)?;
+                let order = self
+                    .session
+                    .revision()
+                    .get()
+                    .checked_add(1)
+                    .ok_or("Revision zu groß")?;
+                let event_id = match existing {
+                    Some(e) => e.id(),
+                    None => id()?,
+                };
+                let kind = if let Some(step) = pitch {
+                    let previous = measure.voices.voices[0]
+                        .iter()
+                        .filter(|e| e.offset < offset)
+                        .filter_map(|e| match &e.kind {
+                            EventKind::Chord { heads } => heads
+                                .iter()
+                                .find(|h| height(h) == i32::from(step))
+                                .map(|h| (e.offset, h.written.alteration().numerator() as i8)),
+                            EventKind::Rest(_) => None,
+                        })
+                        .max_by_key(|item| item.0);
+                    let written = spell(step, alter.or(previous.map(|item| item.1)).unwrap_or(0))?;
+                    let head = NoteHead::from_written(
+                        id()?,
+                        event_id,
+                        written,
+                        Transposition::IDENTITY,
+                        0,
+                        order,
+                    )?;
+                    if let Some(event) = existing {
+                        let EventKind::Chord { heads } = &event.kind else {
+                            self.session.execute(Box::new(ReplaceKindCommand::new(
+                                event_id,
+                                EventKind::Chord { heads: vec![head] },
+                            )))?;
+                            return Ok(());
+                        };
+                        if let Some(old) = heads.iter().find(|h| height(h) == i32::from(step)) {
+                            if old.written != written {
+                                return Err("Ändere das Vorzeichen in der Auswahl.".into());
+                            }
+                            return Ok(());
+                        }
+                        self.session
+                            .execute(Box::new(AddChordHeadCommand::new(event_id, head)))?;
+                        return Ok(());
+                    }
+                    EventKind::Chord { heads: vec![head] }
+                } else {
+                    EventKind::Rest(Rest {
+                        kind: RestKind::Normal,
+                    })
+                };
+                if let Some(event) = existing {
+                    if !matches!(event.kind, EventKind::Rest(_)) {
+                        self.session
+                            .execute(Box::new(ReplaceKindCommand::new(event_id, kind)))?;
+                    }
+                    return Ok(());
+                }
+                let event = Event::new(EventSpec {
+                    id: event_id,
+                    staff_id: line.id(),
+                    measure_id: measure.measure_id,
+                    offset,
+                    voice: VoiceNumber::ONE,
+                    base_value: value,
+                    dots: Dots::NONE,
+                    kind,
+                    creation_order: order,
+                })?;
+                self.session
+                    .execute(Box::new(InsertEventCommand::new(event)))?;
+            }
+        }
+        Ok(())
+    }
+
+    fn snapshot(&self) -> Result<Value> {
+        let doc = self.session.document();
+        let msg =
+            "Diese Vorschau öffnet nur einfache Vélin-Klavierstücke mit 16 Takten im 4/4-Takt.";
+        let score = doc.scores.first().ok_or(msg)?;
+        let meter = TimeSignature::simple(4, 4)?;
+        if doc.scores.len() != 1
+            || score.instruments.len() != 1
+            || score.measures.len() != 16
+            || score.instruments[0].profile_id != "piano"
+            || score.instruments[0].transposition != Transposition::IDENTITY
+            || !score.instruments[0].change_lane.is_empty()
+            || !score.time_tracks.is_empty()
+            || !score.form_links.is_empty()
+            || score.instruments[0].staves.len() != 2
+            || !score.marks.is_empty()
+            || !score.tuplets.is_empty()
+            || score.measures.iter().any(|m| {
+                m.nominal() != &meter
+                    || m.left_barline() != Barline::Single
+                    || m.right_barline() != Barline::Single
+                    || m.effective_duration() != Rational64::ONE
+            })
+        {
+            return Err(msg.into());
+        }
+        let mut notes = Vec::new();
+        for (line, staff) in score.instruments[0].staves.iter().enumerate() {
+            let clef = if line == 0 {
+                Clef::G {
+                    line: 2,
+                    octave_shift: 0,
+                }
+            } else {
+                Clef::F {
+                    line: 4,
+                    octave_shift: 0,
+                }
+            };
+            if staff.measures.len() != 16
+                || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
+                || !staff.key_track.is_empty()
+                || staff.source.is_some()
+                || staff.clef_track.len() != 1
+                || staff.clef_track[0].clef != clef
+                || staff.clef_track[0].anchor != TimeAnchor::measure_start(score.measures[0].id())
+            {
+                return Err(msg.into());
+            }
+            for (bar, measure) in staff.measures.iter().enumerate() {
+                if measure.voices.voices[1..].iter().any(|v| !v.is_empty()) {
+                    return Err(msg.into());
+                }
+                for e in &measure.voices.voices[0] {
+                    let tick = e.offset.checked_mul(Rational64::new(8, 1)?)?;
+                    let length = e.base_value.exponent();
+                    if tick.denominator() != 1
+                        || !(-3..=0).contains(&length)
+                        || e.dots != Dots::NONE
+                        || !e.grace.is_empty()
+                        || matches!(&e.kind,EventKind::Rest(r) if r.kind!=RestKind::Normal)
+                    {
+                        return Err(msg.into());
+                    }
+                    let mut heights = Vec::new();
+                    let mut alterations = Vec::new();
+                    if let EventKind::Chord { heads } = &e.kind {
+                        for h in heads {
+                            let alter = h.written.alteration();
+                            if alter.denominator() != 1
+                                || !(-1..=1).contains(&alter.numerator())
+                                || heights.contains(&height(h))
+                            {
+                                return Err(msg.into());
+                            }
+                            if !(-21..=21).contains(&height(h)) {
+                                return Err(msg.into());
+                            }
+                            heights.push(height(h));
+                            alterations.push(alter.numerator());
+                        }
+                    }
+                    notes.push(json!({"staff":line,"slot":bar*8+tick.numerator() as usize,"length":length,"pitches":heights,"alterations":alterations}));
+                }
+            }
+        }
+        Ok(
+            json!({"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
+            "path":self.file.as_ref().map(|f|&f.0),"title":doc.metadata.title}),
+        )
+    }
+    pub(crate) fn request(&mut self, bytes: &[u8]) -> Value {
+        let result = serde_json::from_slice(bytes)
+            .map_err(Into::into)
+            .and_then(|r| self.edit(r))
+            .and_then(|_| self.snapshot());
+        result.unwrap_or_else(|e| json!({"error":e.to_string()}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn edit_selection_and_reject_invalid_commands() -> Result<()> {
+        let mut editor = Editor::new()?;
+        let send = |editor: &mut Editor, cmd: Value| editor.request(cmd.to_string().as_bytes());
+        for slot in [0, 2] {
+            editor.edit(Request::Insert {
+                staff: 0,
+                slot,
+                alter: None,
+                pitch: Some(0),
+                length: -2,
+            })?;
+        }
+        let before = editor.snapshot()?;
+        for cmd in [
+            json!({"op":"resize","staff":0,"slot":0,"length":0}),
+            json!({"op":"move","staff":0,"slot":0,"pitch":0,"delta":64}),
+            json!({"op":"delete","staff":2,"slot":0}),
+        ] {
+            assert!(send(&mut editor, cmd)["error"].is_string());
+            assert_eq!(editor.snapshot()?, before);
+        }
+        editor.edit(Request::Resize {
+            staff: 0,
+            slot: 0,
+            length: -3,
+        })?;
+        editor.edit(Request::Move {
+            staff: 0,
+            slot: 0,
+            pitch: 0,
+            alter: None,
+            delta: 1,
+        })?;
+        assert_eq!(editor.snapshot()?["events"][0]["pitches"], json!([1]));
+        editor.edit(Request::Undo)?;
+        editor.edit(Request::Undo)?;
+        assert_eq!(editor.snapshot()?["events"], before["events"]);
+        Ok(())
+    }
+    #[test]
+    fn accidental_memory_and_erase() -> Result<()> {
+        let mut editor = Editor::new()?;
+        for slot in [0, 2, 8] {
+            editor.edit(Request::Insert {
+                staff: 0,
+                slot,
+                pitch: Some(3),
+                length: -2,
+                alter: (slot == 0).then_some(1),
+            })?;
+        }
+        let notes = editor.snapshot()?["events"].clone();
+        for (i, expected) in [1, 1, 0].into_iter().enumerate() {
+            assert_eq!(notes[i]["alterations"], json!([expected]));
+        }
+        editor.edit(Request::Erase {
+            staff: 0,
+            slot: 0,
+            pitch: 3,
+        })?;
+        assert_eq!(editor.snapshot()?["events"][0]["pitches"], json!([]));
+        editor.edit(Request::Undo)?;
+        assert_eq!(editor.snapshot()?["events"], notes);
+        editor.edit(Request::Redo)?;
+        editor.edit(Request::Insert {
+            staff: 0,
+            slot: 0,
+            pitch: Some(6),
+            alter: Some(-1),
+            length: -2,
+        })?;
+        assert_eq!(editor.snapshot()?["events"][0]["alterations"], json!([-1]));
+        Ok(())
+    }
+    #[test]
+    fn piano_edits_and_file_round_trip() -> Result<()> {
+        let mut editor = Editor::new()?;
+        for pitch in [0, 2, 4] {
+            editor.edit(Request::Insert {
+                staff: 0,
+                slot: 0,
+                alter: None,
+                pitch: Some(pitch),
+                length: -2,
+            })?;
+        }
+        editor.edit(Request::Insert {
+            staff: 1,
+            slot: 127,
+            alter: None,
+            pitch: None,
+            length: -3,
+        })?;
+        let path = std::env::temp_dir().join(format!("{}.velin", id()?));
+        editor.edit(Request::Save { path: path.clone() })?;
+        let saved = editor.snapshot()?["events"].clone();
+        assert_eq!(saved[0]["pitches"], json!([0, 2, 4]));
+        editor.edit(Request::Delete { staff: 0, slot: 0 })?;
+        editor.edit(Request::Undo)?;
+        assert_eq!(editor.snapshot()?["events"], saved);
+        editor.edit(Request::Redo)?;
+        editor.edit(Request::Open { path: path.clone() })?;
+        assert_eq!(editor.snapshot()?["events"], saved);
+        std::fs::remove_file(path)?;
+        Ok(())
+    }
+}

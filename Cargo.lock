@@ -420,6 +420,14 @@ version = "0.1.0"
 [[package]]
 name = "velin-ui-bridge"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "velin-command",
+ "velin-format",
+ "velin-model",
+ "velin-time",
+]
 
 [[package]]
 name = "version_check"

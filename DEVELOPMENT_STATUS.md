@@ -1,9 +1,12 @@
 # DEVELOPMENT_STATUS.md — Tatsächlicher Projektstand
 
-- Stand: 2026-12-23
-- Freigabestufe: **P0 · Vertrag in Arbeit**
-- Entwicklungsstand: **Etappe 2 · Musikalisches Datenmodell abgeschlossen (D01 vollständig, D02-Modellkern; DEC-0017, DEC-0019); Etappe 3 · Bearbeitung, Undo und Speicherung in Bearbeitung**
-- Softwarestand: **technische Basis, D01/D02, Revisions- und Befehlssitzung mit einfacher Taktteilung/-verbindung, erstes natives `.velin`-Format mit Sicherung, Journal und automatischer Sitzungsjournalisierung vorhanden; keine Produkt-UI-Anbindung, keine P-Abnahme**
+## Arbeitsstand vom 23. Dezember 2026
+
+Etappen 3 bis 6 in Arbeit. P0 bleibt offen. Der Qt-Editor arbeitet über ABI 2 mit derselben Rust-Befehlssitzung wie die Kerntests. Die erste bearbeitbare Ansicht zeigt Klavier mit 16 Takten in 4/4. Bedienung siehe README. D04 teilt überhängende Akkorde und Pausen bei darstellbaren Grenzen und bindet jeden Kopf. Angeschnittene Teilungsgruppen bleiben gesperrt.
+
+Nächste Schritte sind ein gemeinsames Satzmodell in Rust, automatische Balken und Pausen, vollständige Eingabe nach B02 und die Wiederherstellung im Fenster. Die erste Ansicht verwendet noch ein festes Achtelraster, synchrone Dateizugriffe und ein Canvas für die Seite. Reine Zeigerbewegung aktualisiert nur die Vorschau. Die Bildschirmtests ersetzen keine Abnahme nach V04.
+
+## Historische Zwischenstände vor dem Klaviereditor
 
 ## Nachprüfung · 473e58a
 

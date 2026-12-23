@@ -1,10 +1,12 @@
 # SESSION_HANDOFF.md — Wiedereinstieg in die nächste Sitzung
 
-- Stand: 2026-12-23
-- Übergebenes Arbeitspaket: **Etappe 3 · Bearbeitung, Undo und Speicherung** (in Bearbeitung; D03–D05 und X01 noch nicht vollständig)
-- Freigabestufe: **P0 · Vertrag in Arbeit** (nicht abgeschlossen)
-- Nächster Schritt: **D04-01 fortsetzen** — automatische Teilung überhängender Noten/Pausen mit Haltebögen und Fragmentierung alter Teilungen bei der „Zeiten erhalten“-Umverteilung, danach Pausenauffüllung/UI für „Taktzahl halten“ und D03-Gültigkeitsmodi. P0-Arbeit bleibt parallel, Etappe 4 nur auf neuen Auftrag
-- Musikalische Kernimplementierung: **D01-Datenmodell und D02-Modellkern abgeschlossen; Befehlssitzung, Undo/Redo, erstes `.velin`-Format, Sicherung und Journal vorhanden; keine Produkt-UI-Anbindung**
+## Arbeitsstand vom 23. Dezember 2026
+
+Etappen 3 bis 6 in Arbeit. P0 bleibt offen. Der Qt-Editor arbeitet über ABI 2 mit derselben Rust-Befehlssitzung wie die Kerntests. Die erste bearbeitbare Ansicht zeigt Klavier mit 16 Takten in 4/4. Bedienung siehe README. D04 teilt überhängende Akkorde und Pausen bei darstellbaren Grenzen und bindet jeden Kopf. Angeschnittene Teilungsgruppen bleiben gesperrt.
+
+Nächste Schritte sind ein gemeinsames Satzmodell in Rust, automatische Balken und Pausen, vollständige Eingabe nach B02 und die Wiederherstellung im Fenster. Die erste Ansicht verwendet noch ein festes Achtelraster, synchrone Dateizugriffe und ein Canvas für die Seite. Reine Zeigerbewegung aktualisiert nur die Vorschau. Die Bildschirmtests ersetzen keine Abnahme nach V04.
+
+## Historische Zwischenstände vor dem Klaviereditor
 
 ## Nachprüfung · 473e58a
 

@@ -356,3 +356,16 @@ Produktprüfungen: **keine**. Die nächsten tatsächlichen Produktprüfungen set
 macOS arm64, Debug. Basis edb172c plus die beiden Review-Commits. Im Arbeitsbaum 9/9 CTest-Gruppen erfolgreich (ctest --preset macos-debug --output-on-failure), einschließlich Start im Offscreen-Modus, Qt-Integration, Register, Schriften, Workspace, S/M/L-Erzeugung und Manifestvergleich sowie Bash und zsh. Separater Lauf cargo test --locked -p velin-model mit 70 bestandenen Tests einschließlich Doc-Test. Drei neue Deserialisierungstests waren vor der Korrektur rot und danach grün. Getestet wurden 256 Eingabewerte je Notenwert, Punktierung, Stimme und Maske sowie inkonsistente Teilungsfaktoren und Taktwerte. Weitere Regressionstests prüfen die Kürzung über 16 Ebenen und die Zuordnung in 2048 Takten.
 
 ./scripts/check.sh vollständig bestanden in getrennter Kopie von edb172c mit Review-Änderungen und lokaler Toolchain ohne unfertigen D04-Entwurf. Im Arbeitsbaum verhindert dieser Entwurf den vollständigen Clippy-Lauf. Lokale Protokolle unter build/ctest-final-review.log, build/model-review.log und build/review.log. Keine neue Release- oder Plattformabnahme.
+
+## Klaviereditor und Umverteilung · 23. Dezember 2026
+
+`./scripts/check.sh` bestand in macOS Debug mit 9/9 Gruppen, Clippy, C++-Analyse und QML-Lint. Die Rust-Tests prüfen Umverteilung, Undo/Redo, Vorzeichengültigkeit, Konvertierung in Pausen, ungültige Änderungen und Datei-Rundlauf. Der erweiterte Qt-Test lädt Main.qml mit den drei Projektschriften und sendet reale Tastaturereignisse, einschließlich H/B, Akkord, Pause und Löschen.
+
+Für acht zusätzliche Fensteraufnahmen aus dem Projektordner nach dem Debug-Build ausführen.
+
+```sh
+source scripts/env.sh
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software VELIN_PREVIEW="$PWD/build/preview.png" build/macos-debug/tests/velin_qt_integration_test
+```
+
+Der Lauf prüfte 760 × 520, 1024 × 768, 1440 × 900 und 1920 × 1080 jeweils hell und dunkel, dunkel mit Eigenschaftenpanel. Keine Pixelabnahme, kein GPU-Benchmark und keine Prüfung nativer Dateidialoge.

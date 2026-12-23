@@ -299,6 +299,10 @@ Format:
 - Folgen: D04-01 bleibt `IN_PROGRESS`; die vollständige Pausenauffüllung und UI stehen aus. Die automatische Teilung überhängender Noten mit Haltebögen ist weiterhin offen.
 - Nachweise: Zwei neue Integrationstests in `crates/velin-command/tests/commands.rs` (Bereichswechsel mit erhaltener Taktzahl/IDs/Ereignisse und Undo/Redo; Sperre bei überhängendem Ereignis, überhängendem Anker und Auftakt); 25 Befehlstests, 10 Formattests, 123 Workspace-Tests; gezieltes Clippy; Commit `372e5cb`.
 
+### DEC-0026 — Begrenzte editierbare Klavieransicht
+
+Auf Folgeauftrag vom 23. Dezember 2026 werden die Arbeitspakete 4 bis 6 am ersten durchgehenden Bedienweg bearbeitet. Die Freigabestufen bleiben offen. ABI 2 besitzt ein exklusives Sitzungshandle und übergibt UTF-8-Antworten synchron an einen kopierenden Callback. Musikänderungen erfolgen durch Rust-Befehle. Vor dem Austausch eines Dokuments werden Format und unterstützte Klavierstruktur geprüft. Der Qt-Zeichenweg für die feste Seite ist vorläufig und muss durch die gemeinsame Rust-Satzpipeline ersetzt werden.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

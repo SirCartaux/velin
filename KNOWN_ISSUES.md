@@ -1,5 +1,9 @@
 # KNOWN_ISSUES.md — Bekannte Fehler, Risiken und offene Voraussetzungen
 
+Der Klaviereditor unterstützt eine Stimme je Zeile, 16 Takte im 4/4-Takt und Werte von der Ganzen bis zur Achtel. Überlappungen können abgewiesen werden. Eng gesetzte Vorzeichen und Hilfslinien können kollidieren. Die Desktop-Sitzung besitzt noch keine automatische Journalanbindung. Vor Schließen ausdrücklich speichern. Die Dateiprüfung beschränkt die bearbeitbare Teilmenge, ist aber keine vollständige Prüfung aller Ansichts- und Stileigenschaften.
+
+## Ältere Befunde vor dem Klaviereditor
+
 Stand: 2026-12-23  
 Status: Etappe 1 (technische Basis, Diagnoseanwendung) und Etappe 2 (vollständiges D01-Datenmodell, D02-Modellkern) sind abgeschlossen. Etappe 3 (Bearbeitung, Undo und Speicherung) ist als Zwischenstand begonnen: Revisions-/Befehlssitzung, erste Befehle mit Undo/Redo, einfache Taktteilung/-verbindung, konservative Zeiterhalt-Umverteilung mit Ausgleichstakt, konservatives „Taktzahl halten“, vorläufiges natives `.velin`-Format, atomare Sicherung, Journal, automatische Sitzungsjournalisierung, exklusive Neuanlage, Kopien, Speichern wiederhergestellter Kopien und Recovery-Metadaten sind vorhanden. Es gibt **keine bekannten Fehler in den ausgeführten Unit-/Integrationsprüfungen**; die vollständige Etappenprüfung nach Etappe 3 steht jedoch aus. Die sichtbare Anwendung ist weiterhin die Diagnosehülle; Musik-Bedienfunktionen, UI-Anbindung und eine vollständige Produktkorrektheit im Sinne der Matrix fehlen.
 

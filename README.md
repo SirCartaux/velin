@@ -1,8 +1,18 @@
-# Vélin — Technische Basis, Datenmodell und Speicherung
+# Vélin · Klaviereditor in Entwicklung
 
-Vélin ist eine geplante lokale Open-Source-Musiknotationsanwendung (GPL-3.0-or-later). Dieses Repository enthält den **Stand der in Bearbeitung befindlichen Entwicklungsetappe 3**: die technische Basis aus Etappe 1, das musikalische Datenmodell aus Etappe 2 (D01 vollständig, D02-Modellkern) mit exakter Zeit, Stimmen, Ereignissen, Köpfen, Teilungen, Vorschlägen, Halteketten, Zeichen, Zeitankern, Stil, Mixer, Ressourcen, Formspuren und verknüpften Sichten sowie erste Ergebnisse aus Etappe 3: revisionsbasierte Befehlssitzung, Undo/Redo, vorläufiges natives `.velin`-Format, atomare Dateisicherung, rotierende Sicherungen, Journal/Recovery und automatische Sitzungsjournalisierung. Die Qt-6.8-Brücke, die minimale startfähige Qt-Quick-Diagnoseanwendung, automatisierte Tests und die P03-Testdatengeneratoren bleiben Bestandteil des Stands.
+Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 16 Takten in 4/4. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Speichere regelmäßig. Automatische Wiederherstellung im Fenster und Wiedergabe fehlen noch.
 
-**Die sichtbare Anwendung hat noch keine musikalische Bedienfunktion.** Datenmodell, Befehlssitzung und Persistenz sind Rust-Bibliotheken; die Qt-Anwendung bindet sie noch nicht an. Taktart-/Taktoperationen, Umverteilung, Zwischenablage, vollständige Formatregeln und die Produktoberfläche folgen. Die sichtbare Anwendung ist weiterhin eine Diagnosehülle für den Rust-Qt-Verbindungsnachweis, keine Produktoberfläche.
+| Bedienung | Wirkung |
+|---|---|
+| N, anschließend C D E F G A H oder B | Schreiben umschalten und Ton eingeben. B klingt einen Halbton tiefer als H. |
+| Umschalt + Tonname | Akkord um einen höheren Ton erweitern |
+| 4 / 5 / 6 / 7 und 0 | Achtel bis Ganze wählen, mit 0 eine Pause setzen |
+| − / = / + | Erniedrigen, auflösen oder erhöhen |
+| Esc, dann Notenkopf anklicken | Auswählen und unter Eigenschaften Tonhöhe oder Dauer ändern |
+| ↑ / ↓, mit Umschalt | Hand wechseln, mit Umschalt Tonstufe ändern |
+| Rückschritt | Kopf entfernen, letzten Kopf in Pause verwandeln oder Pause löschen |
+| ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
+| ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
 
 ## Voraussetzungen
 
@@ -81,7 +91,7 @@ Aktueller Nachweisstand:
 | `crates/velin-session`, `velin-accessibility`, `velin-external` | Sitzungskoordination (`DocumentWorkspace` mit Datei, Journal, Speichern und Recovery-Inspektion), Barrierefreiheit und optionale externe Adapter. |
 | `crates/velin-testkit`, `velin-bench` | P03-Fixtures und Entwicklungsbenchmarks. |
 | `crates/velin-ui-bridge` | Versionierte C-ABI-Bibliothek. |
-| `apps/velin-desktop` | Qt-Quick-Anwendung, C++20-Fassade und QML-Diagnosehülle. |
+| `apps/velin-desktop` | Qt-Quick-Anwendung, C++20-Fassade und Klaviereditor. |
 | `apps/velin-cli` | Kommandozeilengerüst; X03-Aufträge folgen später. |
 | `tests` | Qt-Test und CTest-Verdrahtung. |
 | `scripts` | Bootstrap, Prüfung, Release, Fixtures, Lizenz-, Schrift- und Registervalidierung. |

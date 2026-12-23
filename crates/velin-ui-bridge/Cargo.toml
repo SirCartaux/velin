@@ -14,3 +14,9 @@ crate-type = ["staticlib", "rlib"]
 workspace = true
 
 [dependencies]
+velin-model.workspace = true
+velin-command.workspace = true
+velin-format.workspace = true
+velin-time.workspace = true
+serde.workspace = true
+serde_json.workspace = true

@@ -93,3 +93,4 @@ if(APPLE)
         COMMAND zsh -f -c "source \"$1/scripts/env.sh\" && test \"$VELIN_ROOT\" = \"$1\"" env-test "${CMAKE_SOURCE_DIR}"
     )
 endif()
+target_compile_definitions(velin_qt_integration_test PRIVATE VELIN_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

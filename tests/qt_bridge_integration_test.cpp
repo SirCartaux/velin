@@ -3,10 +3,13 @@
 #include "VelinBridge.h"
 #include "velin/ui_bridge.h"
 
+#include <QFontDatabase>
 #include <QGuiApplication>
+#include <QJSValue>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickWindow>
 #include <QTest>
 #include <QUrl>
 #include <memory>
@@ -15,6 +18,7 @@ class QtBridgeIntegrationTest final : public QObject {
     Q_OBJECT
 
   private slots:
+    void pianoEditor();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -62,6 +66,95 @@ Item {
     QCOMPARE(root->property("applicationName").toString(),
              QString::fromUtf8(velin_application_name()));
     QCOMPARE(root->property("debugBuild").toBool(), bridge.debugBuild());
+}
+
+void QtBridgeIntegrationTest::pianoEditor() {
+    QVERIFY(QFontDatabase::addApplicationFont(
+                QStringLiteral(VELIN_SOURCE_DIR "/resources/fonts/Inter-Variable.ttf")) >= 0);
+    QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(
+                VELIN_SOURCE_DIR "/resources/fonts/SourceSerif4-Variable.ttf")) >= 0);
+    QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
+    QVERIFY(QFontDatabase::addApplicationFont(
+                QStringLiteral(VELIN_SOURCE_DIR "/resources/fonts/Bravura.otf")) >= 0);
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    for (auto key :
+         {Qt::Key_N, Qt::Key_C, Qt::Key_E, Qt::Key_G, Qt::Key_0, Qt::Key_4, Qt::Key_A, Qt::Key_H}) {
+        QTest::keyClick(window, key);
+    }
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(window->property("slot").toInt(), 10);
+    auto count = [window] {
+        return window->property("stateData")
+            .value<QJSValue>()
+            .property("events")
+            .property("length")
+            .toInt();
+    };
+    QCOMPARE(count(), 6);
+    QTest::keyClick(window, Qt::Key_D, Qt::ShiftModifier);
+    QCOMPARE(count(), 6);
+    QCOMPARE(window->property("stateData")
+                 .value<QJSValue>()
+                 .property("events")
+                 .property(5)
+                 .property("pitches")
+                 .property("length")
+                 .toInt(),
+             2);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        QVERIFY(window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW")));
+    }
+    QTest::keyClick(window, Qt::Key_Left);
+    QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(window->property("chosenPitch").toInt(), 9);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        const auto prefix = qEnvironmentVariable("VELIN_PREVIEW");
+        window->setProperty("writing", false);
+        for (const auto size :
+             {QSize(760, 520), QSize(1024, 768), QSize(1440, 900), QSize(1920, 1080)}) {
+            window->resize(size);
+            for (const bool dark : {false, true}) {
+                window->setProperty("dark", dark);
+                window->setProperty("propertiesOpen", dark);
+                QTest::qWait(300);
+                const auto shot = window->grabWindow();
+                QCOMPARE(shot.deviceIndependentSize(), QSizeF(size));
+                QVERIFY(
+                    shot.save(prefix + QStringLiteral("-%1-%2.png").arg(size.width()).arg(dark)));
+            }
+        }
+        window->setProperty("propertiesOpen", false);
+    }
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(count(), 6);
+    QCOMPARE(window->property("chosenPitch").toInt(), 6);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(count(), 6);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(count(), 5);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!window->property("writing").toBool());
+    QTest::keyClick(window, Qt::Key_N);
+    QTest::keyClick(window, Qt::Key_B);
+    QTest::keyClick(window, Qt::Key_H);
+    const auto notes = window->property("stateData").value<QJSValue>().property("events");
+    QCOMPARE(notes.property("length").toInt(), 7);
+    QCOMPARE(notes.property(5).property("alterations").property(0).toInt(), -1);
+    QCOMPARE(notes.property(6).property("alterations").property(0).toInt(), 0);
+    QCOMPARE(notes.property(5).property("pitches").property(0).toInt(),
+             notes.property(6).property("pitches").property(0).toInt());
 }
 
 int main(int argc, char** argv) {

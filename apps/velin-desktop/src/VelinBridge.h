@@ -4,13 +4,10 @@
 
 #include <QObject>
 #include <QString>
+#include <QUrl>
 
-/// Dünne Qt-Fassade über der versionierten C-ABI des Rust-Kerns.
-///
-/// Die Klasse besitzt keine fachliche Musiklogik. Sie prüft die ABI-Version,
-/// übernimmt unveränderliche Rust-Metadaten als Qt-Werte und stellt sie der
-/// QML-Oberfläche als konstante Eigenschaften bereit. Spätere veränderliche
-/// Zustände erhalten eigene, explizit lebenszyklusgesteuerte Brückenobjekte.
+struct VelinEditor;
+/// Owns one Rust session for this window. All requests run on the GUI thread.
 class VelinBridge final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString coreVersion READ coreVersion CONSTANT)
@@ -21,12 +18,17 @@ class VelinBridge final : public QObject {
   public:
     explicit VelinBridge(QObject* parent = nullptr);
 
+    ~VelinBridge() override;
+    Q_INVOKABLE QString request(const QString& command);
+    Q_INVOKABLE QString localPath(const QUrl& url) const;
+
     [[nodiscard]] QString coreVersion() const;
     [[nodiscard]] int abiVersion() const;
     [[nodiscard]] QString applicationName() const;
     [[nodiscard]] bool debugBuild() const;
 
   private:
+    VelinEditor* m_editor = nullptr;
     int m_abiVersion;
     QString m_coreVersion;
     QString m_applicationName;

@@ -15,6 +15,9 @@ VelinBridge::VelinBridge(QObject* parent)
         qFatal("Vélin-ABI-Version passt nicht: Header %u, Rust %d.",
                static_cast<unsigned>(VELIN_ABI_VERSION), m_abiVersion);
     }
+    m_editor = velin_editor_new();
+    if (!m_editor)
+        qFatal("Unable to initialize the piano document");
 }
 
 QString VelinBridge::coreVersion() const {
@@ -31,4 +34,24 @@ QString VelinBridge::applicationName() const {
 
 bool VelinBridge::debugBuild() const {
     return m_debugBuild;
+}
+
+VelinBridge::~VelinBridge() {
+    velin_editor_free(m_editor);
+}
+
+QString VelinBridge::localPath(const QUrl& url) const {
+    return url.toLocalFile();
+}
+
+QString VelinBridge::request(const QString& command) {
+    QString response;
+    const auto bytes = command.toUtf8();
+    const auto status = velin_editor_request(
+        m_editor, bytes.constData(), &response, [](void* context, const char* text) noexcept {
+            *static_cast<QString*>(context) = QString::fromUtf8(text);
+        });
+    if (status != 0)
+        return QStringLiteral(R"({"error":"Fehler im Dokumentkern"})");
+    return response;
 }
