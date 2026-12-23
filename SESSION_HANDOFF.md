@@ -154,5 +154,5 @@ Die Etappen-Logs liegen lokal unter `build/` (nicht versioniert); die dauerhafte
 
 - Lokales Repository, Branch `main`, **kein Remote**.
 - Frühere Commits: `f42cf0b` (Spezifikation und Projektgedächtnis), `c42ec92` (Handoff-Nachführung), `83a1a51` (Etappen-Prompts und Kurzaufträge; extern hinzugekommen), `149ec46` (Etappe 1), `8aeca6a` (Etappe-1-Handoff), `712fce1` (Etappe-2-Kerndatenmodell), `5eaf9bd` (Etappe-2-Handoff).
-- Der D01-Abschluss und die vorliegende Handoff-Nachführung werden als lokale Commits gesichert; der aktuelle `git log` ist maßgeblich.
+- Der D01-Abschluss wurde als lokaler Commit `59f6472` gesichert (`feat: complete D01 musical data model`). Diese Handoff-Nachführung folgt als weiterer lokaler Commit; `git log` ist maßgeblich.
 - Die Spezifikationsdateien sind unverändert. `Prompts/` wurde extern hinzugefügt, ist versioniert und bleibt inhaltlich unverändert.
