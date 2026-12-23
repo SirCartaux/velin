@@ -302,11 +302,13 @@ fn workspace_detects_foreign_saves_and_can_discard_the_journal() {
         .expect("Ereignis einsetzen");
     assert!(matches!(executed.journal, JournalOutcome::Written(1)));
 
+    let pending_document = workspace.document().clone();
     write_velin(&fixture.document, Revision::new(99), &path).expect("Fremdfassung schreiben");
     let foreign_sha = file_sha256(&path).expect("Fremdprüfsumme");
     let error = workspace
         .save()
         .expect_err("Fremdfassung darf nicht überschrieben werden");
+    assert_eq!(workspace.document(), &pending_document);
     assert!(matches!(
         error,
         WorkspaceError::Format(FormatError::ConcurrentModification(_))
