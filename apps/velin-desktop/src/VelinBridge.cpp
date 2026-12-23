@@ -74,6 +74,7 @@ QString VelinBridge::request(const QString& command) {
     if (m_page) {
         auto snapshot = QJsonDocument::fromJson(response.toUtf8()).object();
         if (snapshot.contains(QStringLiteral("plans"))) {
+            m_page->setMarks(snapshot.value(QStringLiteral("marks")).toArray());
             m_page->setPlans(snapshot.take(QStringLiteral("plans")).toArray());
             return QString::fromUtf8(QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
         }

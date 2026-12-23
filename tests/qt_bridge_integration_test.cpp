@@ -113,6 +113,37 @@ void QtBridgeIntegrationTest::pianoEditor() {
                  .property("length")
                  .toInt(),
              2);
+    window->setProperty("slot", 0);
+    QTest::keyClick(window, Qt::Key_Slash);
+    auto* query = window->findChild<QObject*>(QStringLiteral("commandInput"));
+    QVERIFY(query);
+    QTRY_VERIFY(query->property("activeFocus").toBool());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(200);
+        QVERIFY(window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                          QStringLiteral("-menu.png")));
+    }
+    QTest::keyClick(window, Qt::Key_M);
+    QTest::keyClick(window, Qt::Key_F);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!query->property("activeFocus").toBool());
+    for (const auto& [slot, text] :
+         {std::pair{0, QStringLiteral("tempo 120")}, std::pair{4, QStringLiteral("fermate 150%")},
+          std::pair{8, QStringLiteral("rit 90")}, std::pair{8, QStringLiteral("ff")}}) {
+        window->setProperty("slot", slot);
+        QTest::keyClick(window, Qt::Key_Slash);
+        QTRY_VERIFY(query->property("activeFocus").toBool());
+        query->setProperty("text", text);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!query->property("activeFocus").toBool());
+    }
+    QCOMPARE(window->property("stateData")
+                 .value<QJSValue>()
+                 .property("marks")
+                 .property("length")
+                 .toInt(),
+             5);
+    window->setProperty("slot", 10);
     if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
         QTest::qWait(250);
         QVERIFY(window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW")));

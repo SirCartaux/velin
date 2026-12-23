@@ -13,6 +13,7 @@ mod redistribute_measures;
 mod replace_kind;
 mod set_event_value;
 mod set_head_pitch;
+mod set_marks;
 mod set_time_signature_keep_count;
 mod split_measure;
 
@@ -27,5 +28,6 @@ pub use redistribute_measures::RedistributeMeasuresCommand;
 pub use replace_kind::ReplaceKindCommand;
 pub use set_event_value::SetEventValueCommand;
 pub use set_head_pitch::SetHeadPitchCommand;
+pub use set_marks::SetMarksCommand;
 pub use set_time_signature_keep_count::SetTimeSignatureKeepCountCommand;
 pub use split_measure::SplitMeasureCommand;

@@ -2,6 +2,7 @@
 #include "ScorePage.h"
 
 #include <QFileInfo>
+#include <QJsonObject>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QSaveFile>
@@ -98,6 +99,72 @@ void ScorePage::setPlans(const QJsonArray& plans) {
     m_plans = plans;
     update();
 }
+void ScorePage::setMarks(const QJsonArray& marks) {
+    if (marks == m_marks)
+        return;
+    m_expression = QPainterPath();
+    m_expression.setFillRule(Qt::WindingFill);
+    for (const auto& item : marks) {
+        const auto m = item.toObject();
+        const int slot = m.value(QStringLiteral("slot")).toInt();
+        const auto kind = m.value(QStringLiteral("kind")).toString();
+        const auto value = m.value(QStringLiteral("value")).toString();
+        const int staff = m.value(QStringLiteral("staff")).toInt();
+        const qreal x = 190 + 218 * ((slot % 32) / 8) + 25 * (slot % 8);
+        const qreal y = 205 + 246 * (slot / 32) + 104 * staff;
+        if (kind == QStringLiteral("dynamic")) {
+            QString text;
+            for (const auto c : value) {
+                switch (c.unicode()) {
+                case 'p':
+                    text += QChar(0xe520);
+                    break;
+                case 'm':
+                    text += QChar(0xe521);
+                    break;
+                case 'f':
+                    text += QChar(0xe522);
+                    break;
+                case 's':
+                    text += QChar(0xe524);
+                    break;
+                case 'z':
+                    text += QChar(0xe525);
+                    break;
+                default:
+                    break;
+                }
+            }
+            QPainterPath path;
+            appendGlyph(path, text, 0, 0);
+            m_expression.addPath(path.translated(x + 5 - path.boundingRect().center().x(), y + 58));
+        } else if (kind == QStringLiteral("fermata")) {
+            appendGlyph(m_expression,
+                        staff == 0 ? QStringLiteral("\uE4C0") : QStringLiteral("\uE4C1"), x - 6,
+                        y + (staff == 0 ? -38 : 38));
+        } else if (kind == QStringLiteral("tempo")) {
+            if (value.toInt() > 0) {
+                QPainterPath symbol;
+                appendGlyph(symbol, QStringLiteral("\uE1D5"), 0, 0);
+                m_expression.addPath(
+                    QTransform::fromScale(0.65, 0.65).map(symbol).translated(x, y - 48));
+                m_expression.addText(x + 12, y - 48, font(QStringLiteral("Inter"), 15),
+                                     QStringLiteral("= ") + value);
+            } else {
+                auto italic = font(QStringLiteral("Source Serif 4"), 18);
+                italic.setItalic(true);
+                auto label = value;
+                if (label.startsWith(QStringLiteral("rit")))
+                    label.replace(0, 3, QStringLiteral("rit."));
+                if (label.startsWith(QStringLiteral("accel")))
+                    label.replace(0, 5, QStringLiteral("accel."));
+                m_expression.addText(x, y - 49, italic, label);
+            }
+        }
+    }
+    m_marks = marks;
+    update();
+}
 void ScorePage::rebuildTitle() {
     m_header = QPainterPath();
     auto titleFont = font(QStringLiteral("Source Serif 4"), 45);
@@ -124,6 +191,7 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark) const {
                      dark ? QColor(48, 48, 48) : QColor(Qt::white));
     const QColor ink = dark ? QColor(245, 245, 245) : QColor(23, 23, 23);
     painter.fillPath(m_header, ink);
+    painter.fillPath(m_expression, ink);
     painter.fillPath(m_staff, ink);
     for (const auto& path : m_bars)
         painter.fillPath(path, ink);

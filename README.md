@@ -11,6 +11,7 @@ Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 16 Takten in 4/4. Die erst
 | Esc, dann Notenkopf anklicken | Auswählen und unter Eigenschaften Tonhöhe oder Dauer ändern |
 | ↑ / ↓, mit Umschalt | Hand wechseln, mit Umschalt Tonstufe ändern |
 | Rückschritt | Kopf entfernen, letzten Kopf in Pause verwandeln oder Pause löschen |
+| / | Ausdruck öffnen. Beispiele sind mf, ff, tempo 120, rit 90, accel 140, a tempo, fermate 150% und takt 8. |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
 

@@ -373,3 +373,7 @@ Der Lauf prüfte 760 × 520, 1024 × 768, 1440 × 900 und 1920 × 1080 jeweils h
 ## Satz und Vektorausgabe
 
 `velin-layout` vergleicht alle 256 Achtelbelegungen mit vollständigem Neusatz, einschließlich umgekehrter Eingabereihenfolge. Leere Zeit wird grafisch aufgefüllt. Weitere Tests prüfen Balkengrenzen, Alterationen und gesperrte Intervalle. Der Qt-Test schreibt eine PDF und eine SVG ins temporäre Testverzeichnis oder beim obigen Aufruf neben die Vorschau. Die Ausgabe enthält Vektorpfade. Mit pdfinfo wurde eine A4-Seite bestätigt und mit pdftoppm gerendert. Die vollständige Debug-Prüfreihe bestand mit 9/9 Gruppen.
+
+## Ausdruck im Editor
+
+Der Qt-Test öffnet die Eingabe per Schrägstrich, tippt mf und prüft das Bestätigen von Tempo, Fermate, rit. und ff sowie die Vektorausgabe. Rust prüft zusätzlich Gültigkeit, Abweisung ungültiger Befehle, Identität beim Ersetzen, Rücknahme und Dateirundlauf.

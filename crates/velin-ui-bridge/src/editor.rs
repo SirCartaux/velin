@@ -1,4 +1,5 @@
 //! First editable piano view. All mutations use the shared command session.
+mod expression;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -108,6 +109,11 @@ fn piano() -> Result<Document> {
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
     State,
+    Expression {
+        staff: usize,
+        slot: usize,
+        text: String,
+    },
     Undo,
     Redo,
     New,
@@ -166,6 +172,9 @@ impl Editor {
     fn edit(&mut self, req: Request) -> Result<()> {
         match req {
             Request::State => {}
+            Request::Expression { staff, slot, text } => {
+                expression::apply(&mut self.session, staff, slot, &text)?
+            }
             Request::Undo => {
                 self.session.undo()?;
             }
@@ -407,7 +416,6 @@ impl Editor {
             || !score.time_tracks.is_empty()
             || !score.form_links.is_empty()
             || score.instruments[0].staves.len() != 2
-            || !score.marks.is_empty()
             || !score.tuplets.is_empty()
             || score.measures.iter().any(|m| {
                 m.nominal() != &meter
@@ -495,7 +503,7 @@ impl Editor {
             }
         }
         Ok(
-            json!({"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
+            json!({"marks":expression::snapshot(score)?,"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
             "path":self.file.as_ref().map(|f|&f.0),"title":doc.metadata.title}),
         )
     }

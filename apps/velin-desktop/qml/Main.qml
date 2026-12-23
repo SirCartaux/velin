@@ -20,7 +20,7 @@ Window {
     readonly property color surface: dark ? "#222222" : "#f8f8f8"
     readonly property color separator: dark ? "#404040" : "#dadada"
     readonly property color paper: dark ? "#303030" : "#ffffff"
-    property var stateData: ({events:[], title:"Ohne Titel"})
+    property var stateData: ({events:[],marks:[], title:"Ohne Titel"})
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
@@ -157,6 +157,80 @@ Window {
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
     Shortcut { sequences: [StandardKey.New]; onActivated: root.guard("new") }
 
+    function command(text) {
+        const input=text.trim().toLowerCase()
+        if(/^takt +[0-9]+$/.test(input)){
+            const number=Number(input.split(/ +/)[1])
+            if(number<1 || number>16){warning="Wähle einen Takt von 1 bis 16.";return}
+            slot=(number-1)*8
+            keepVisible()
+        } else if(!send({op:"expression",staff:staff,slot:slot,text:input}))return
+        warning=""
+        commands.close()
+    }
+    Popup {
+        id: commands
+        width: 480; height: 246
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true; modal: true; padding: 16
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onOpened: { root.warning=""; query.clear(); query.forceActiveFocus() }
+        onClosed: { area.forceActiveFocus(); root.warning="" }
+        background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
+        contentItem: Column {
+            spacing: 8
+            Text { text: "Ausdruck   ·   Takt "+(Math.floor(root.slot/8)+1)+"   ·   "+(root.staff===0?"Rechte":"Linke")+" Hand"; color: root.ink; font.pixelSize:15; font.weight: Font.DemiBold }
+            Rectangle {
+                height: 40; width: 448; radius: 8; color: root.paper; border.color: root.muted
+                TextInput {
+                    id: query
+                    objectName: "commandInput"
+                    anchors.fill: parent; anchors.margins: 10
+                    font.pixelSize: 15; color: root.ink; clip: true; selectByMouse: true
+                    Accessible.name: "Musikbefehl oder Takt"
+                    onAccepted: root.command(text)
+                    onTextEdited: root.warning=""
+                    Text { visible: !query.text; text: "mf, rit 90, fermate 150% oder takt 8"; color: root.muted; font.pixelSize: 14 }
+                }
+            }
+            Row {
+                spacing: 2
+                Repeater {
+                    model: ["ppp","pp","p","mp","mf","f","ff","fff","sfz"]
+                    delegate: Tool {
+                        required property string modelData
+                        width: 47; text: modelData
+                        chosen: root.stateData.marks.some(m=>m.slot===root.slot && m.kind==="dynamic" && m.value===modelData)
+                        onClicked: root.command(text)
+                    }
+                }
+            }
+            Row {
+                spacing: 2
+                Tool {text:"Fermate"; onClicked: root.command("fermate 150%")}
+                Tool {text:"Tempo"; onClicked: {query.text="tempo 120";query.select(6,9);query.forceActiveFocus()}}
+                Tool {text:"rit."; onClicked: {query.text="rit 90";query.select(4,6);query.forceActiveFocus()}}
+                Tool {text:"accel."; onClicked: {query.text="accel 140";query.select(6,9);query.forceActiveFocus()}}
+                Tool {text:"a tempo"; onClicked: root.command("a tempo")}
+            }
+            Row {
+                spacing: 2
+                Repeater {
+                    model: ["Dynamik","Fermate","Tempo"]
+                    delegate: Tool {
+                        required property string modelData
+                        text: "− "+modelData
+                        onClicked: root.command("ohne "+modelData)
+                    }
+                }
+            }
+            Text {
+                width: 440; wrapMode: Text.Wrap
+                color: root.muted; font.pixelSize: 13
+                text: root.warning || "Eingabe bestätigt den Befehl. Esc schließt das Fenster."
+            }
+        }
+    }
     component Tool: AbstractButton {
         id: control
         property bool chosen: false
@@ -252,12 +326,13 @@ Window {
                     onClicked: root.alter(index-1)
                 }
             }
+            Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; enabled: root.slot<128; onClicked: commands.open() }
             Tool { text: "Löschen"; hint: "Notenkopf oder Pause entfernen"; onClicked: root.erase() }
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 12; y: 60
-            Tool { text: "Rückgängig"; enabled: !!root.stateData.undo; onClicked: root.send({op:"undo"}) }
-            Tool { text: "Wiederholen"; enabled: !!root.stateData.redo; onClicked: root.send({op:"redo"}) }
+            Tool { text: root.width<920 ? "↶":"Rückgängig"; hint:"Rückgängig"; enabled: !!root.stateData.undo; onClicked: root.send({op:"undo"}) }
+            Tool { text: root.width<920 ? "↷":"Wiederholen"; hint:"Wiederholen"; enabled: !!root.stateData.redo; onClicked: root.send({op:"redo"}) }
         }
         Rectangle { y: 99; width: parent.width; height: 1; color: root.separator }
     }
@@ -321,7 +396,8 @@ Window {
         Keys.onPressed: function(event) {
             if (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)) return
             const key = event.key
-            if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
+            if (key===Qt.Key_Slash && root.slot<128) commands.open()
+            else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null}
             else if (key===Qt.Key_Left) root.navigate(-1)
             else if (key===Qt.Key_Right) root.navigate(1)
