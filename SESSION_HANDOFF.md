@@ -11,10 +11,10 @@
 Etappe 2 ist abgeschlossen (D01 vollständig, D02-Modellkern). In Etappe 3 wurden bisher drei Pakete umgesetzt:
 
 1. **Dokumentrevision**: `velin-document` liefert `Revision` und `DocumentSnapshot`.
-2. **Befehlssitzung**: `velin-command` führt validierte Befehle atomar aus, verwaltet Revisionen, Undo/Redo, Auswahl/Cursor, Dirty-Zustand und Wiederholungszweige. Acht Integrationstests beinhalten 100.000 Änderungen mit vollständigem Undo und Redo.
+2. **Befehlssitzung**: `velin-command` führt validierte Befehle atomar aus, verwaltet Revisionen, Undo/Redo, Auswahl/Cursor, Dirty-Zustand und Wiederholungszweige. Zwölf Integrationstests beinhalten 100.000 Änderungen mit vollständigem Undo und Redo sowie Takt-Einfügen/-Löschen.
 3. **Natives Format und Sicherung**: `velin-format` schreibt und liest `.velin` als ZIP64- oder Ordnerpaket, trennt Manifest, Score-Skelett, Musikblöcke (32 Takte), Styles, Views und Mixer, prüft SHA-256, speichert atomar mit rotierenden Sicherungen und führt ein wiederherstellbares Journal.
 
-Der Workspace hat aktuell **95 bestandene Rust-Tests**. Die Qt-Anwendung bindet die neuen Schichten noch nicht an. Es ist weiterhin keine Produktoberfläche und keine P-Abnahme erreicht.
+Der Workspace hat aktuell **99 bestandene Rust-Tests**. Die Qt-Anwendung bindet die neuen Schichten noch nicht an. Es ist weiterhin keine Produktoberfläche und keine P-Abnahme erreicht.
 
 **Etappe 3 ist nicht abgeschlossen.** Es fehlen unter anderem Taktart-/Taktoperationen, rhythmische Umverteilung, Zwischenablage/Transposition, Ressourcen- und Fremdblöcke im Paket, Feldregister/Migrationen, read-only Öffnen und die automatische Sitzungssicherung. **P0 ist nicht abgeschlossen, P1 ist nicht begonnen.**
 
@@ -26,13 +26,14 @@ Der Workspace hat aktuell **95 bestandene Rust-Tests**. Die Qt-Anwendung bindet 
 - `velin-command`: `DocumentSession` mit genau einem Schreiber je Dokument, Revisionsprüfung, Validierung vor der Veröffentlichung, Rollback einer ausgeführten Änderung bei nachfolgender Validierungsverletzung, Vergiftung bei fehlgeschlagenem Rollback.
 - Undo/Redo über inverse Befehle mit Auswahl- und Cursorwiederherstellung; neue Änderung verwirft den Wiederholungszweig. Fehler ändern Revision, Auswahl und Cursor nicht.
 - Dirty-Zustand wird aus der Inhaltsgleichheit zur zuletzt gespeicherten Fassung abgeleitet; `from_saved` übernimmt eine geladene Revision und markiert das Dokument als sauber.
-- Acht Integrationstests in `crates/velin-command/tests/commands.rs`, darunter:
+- Zwölf Integrationstests in `crates/velin-command/tests/commands.rs`, darunter:
   - Einfügen, Löschen, Wert-/Kopfhöhenänderungen und Akkordkopf-Verwaltung,
   - ungültige Befehle ohne Veröffentlichung,
   - Undo-/Redo-Wiederherstellung von Auswahl und Cursor,
   - Wiederholungszweig-Verwerfung,
   - veraltete Revision und Dirty-Nachführung,
   - **100.000 Änderungen** mit Undo/Redo-Rundlauf.
+- Neu hinzugekommen sind `InsertMeasureCommand` und `DeleteMeasureCommand`: Sie fügen leere Zeilentaktspuren ein, leeren den letzten verbliebenen Takt statt ihn zu entfernen, bereinigen Auswahl/Cursor und lehnen das Entfernen referenzierter Takte durch Validierung/Rollback ab.
 - Die Befehle validieren und übernehmen Änderungen atomar; Musikdaten gehen bei einem Fehler nicht verloren. Die vollständige D04-/D05-Befehlsoberfläche ist noch nicht umgesetzt.
 
 ### 2.2 Modellserialisierung
@@ -64,8 +65,8 @@ Der Workspace hat aktuell **95 bestandene Rust-Tests**. Die Qt-Anwendung bindet 
 
 - Neue externe Abhängigkeiten: `flate2`, `unicode-normalization`, `zip` (sowie die transitiven Deflate-/ZIP-/Unicode-Pakete). Lizenzprüfung und `THIRD_PARTY.md` nachgeführt.
 - `velin-format`: 1 Unit-Test und 5 Integrationstests (Ordner-/ZIP-Rundlauf, Korruptions-/Versionsmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery).
-- `velin-command`: 8 Integrationstests; `velin-document`: 1 Unit-Test; `velin-time`: zusätzlicher Serde-Test.
-- `cargo test --workspace --locked`: **95 Tests bestanden, 0 fehlgeschlagen**.
+- `velin-command`: 12 Integrationstests; `velin-document`: 1 Unit-Test; `velin-time`: zusätzlicher Serde-Test.
+- `cargo test --workspace --locked`: **99 Tests bestanden, 0 fehlgeschlagen**.
 - Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command` und `velin-format` mit `--all-targets --all-features --locked -- -D warnings`: bestanden.
 - Lizenzprüfung: 21 Workspace-Pakete, 37 externe Cargo-Pakete zulässig.
 - **Noch nicht erneut ausgeführt:** `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` nach den Etappe-3-Änderungen. Die letzten vollständigen Läufe belegen Etappe 2 und sind nicht als Etappe-3-Nachweis zu verwenden.
@@ -78,14 +79,14 @@ Der Workspace hat aktuell **95 bestandene Rust-Tests**. Die Qt-Anwendung bindet 
 | `crates/velin-document/src/lib.rs` | `Revision`, `DocumentSnapshot`. |
 | `crates/velin-command/src/session.rs` | Sitzung, atomarer Befehl, Undo/Redo, Revisions-/Dirty-Logik, `from_saved`. |
 | `crates/velin-command/src/commands/` | Befehlsobjekte für Ereignisse, Werte, Kopfhöhen, Akkordköpfe. |
-| `crates/velin-command/tests/commands.rs` | 8 Integrationstests, darunter 100.000 Änderungen. |
+| `crates/velin-command/tests/commands.rs` | 12 Integrationstests, darunter 100.000 Änderungen und Taktbefehle. |
 | `crates/velin-format/src/json.rs` | Kanonisches JSON, NFC, SHA-256-Hilfen. |
 | `crates/velin-format/src/package.rs` | Manifest, Ordner-/ZIP64-Paketierung, Paketprüfung, atomare Sicherung, Rotation, Fremdfassungsschutz. |
 | `crates/velin-format/src/journal.rs` | Journal, Synchronisierung, Recovery. |
 | `crates/velin-format/tests/native.rs` | 5 Integrationstests für Format, Sicherung und Journal. |
 | `crates/velin-time/src/lib.rs`, `crates/velin-model/src/*.rs` | Serde-Unterstützung der Modell- und Zeittypen. |
 | `Cargo.toml`, `crates/velin-format/Cargo.toml`, `Cargo.lock` | Neue Formatabhängigkeiten. |
-| `build/workspace-tests-stage3-1.log`, `build/clippy-stage3-1.log`, `build/license-stage3-2.log` | Lokale, nicht versionierte Nachweise des Zwischenstands. |
+| `build/workspace-tests-stage3-2.log`, `build/command-measure-tests-3.log`, `build/command-clippy-measure-1.log`, `build/license-stage3-2.log` | Lokale, nicht versionierte Nachweise des Zwischenstands. |
 | `REQUIREMENTS.tsv`, `DEVELOPMENT_STATUS.md`, `ARCHITECTURE.md`, `KNOWN_ISSUES.md`, `TESTING.md`, `PERFORMANCE.md` | Nachzuführender Projektstand. |
 
 Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefmatrix.tsv`, `Inventar.tsv`, `00-Start.md`, V01–V03 und `Kapitel/*` wurden nicht verändert. `Prompts/` bleibt unverändert.
@@ -94,8 +95,8 @@ Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefm
 
 | Prüfung | Ergebnis |
 |---|---|
-| `cargo test --workspace --locked` | **95 bestanden, 0 fehlgeschlagen**; Format- und Befehlstests enthalten |
-| `cargo test -p velin-command` | 8 Integrationstests bestanden, darunter 100.000 Änderungen mit Undo/Redo (Debug ca. 5,5 s) |
+| `cargo test --workspace --locked` | **99 bestanden, 0 fehlgeschlagen**; Format- und Befehlstests enthalten |
+| `cargo test -p velin-command` | 12 Integrationstests bestanden, darunter 100.000 Änderungen mit Undo/Redo (Debug ca. 5,5 s) |
 | `cargo test -p velin-format` | 1 Unit-Test und 5 Integrationstests bestanden |
 | `cargo clippy -p velin-time -p velin-model -p velin-document -p velin-command -p velin-format --all-targets --all-features --locked -- -D warnings` | bestanden |
 | `./scripts/audit-licenses.py` | 21 Workspace-Pakete, 37 externe Cargo-Pakete zulässig |
@@ -104,7 +105,7 @@ Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefm
 | `./scripts/reproducibility-check.sh` nach Etappe 3 | **nicht ausgeführt** |
 | Produkttests | **0**; 360 MS-, 15 NT- und 14 W10-Fälle offen |
 
-Die oben genannten Etappe-3-Logs liegen lokal unter `build/` und sind nicht versioniert. `scripts/validate-requirements.py` wurde nach der Registeränderung ausgeführt und akzeptierte den Stand (1.699 Zeilen, 10 `IN_PROGRESS`, 1.687 `OPEN`, 2 `VERIFIED`).
+Die oben genannten Etappe-3-Logs liegen lokal unter `build/` und sind nicht versioniert. `scripts/validate-requirements.py` wurde nach der Registeränderung ausgeführt und akzeptierte den Stand (1.699 Zeilen, 11 `IN_PROGRESS`, 1.686 `OPEN`, 2 `VERIFIED`).
 
 ## 5. Gemessene Leistungswerte
 
@@ -124,9 +125,9 @@ Die oben genannten Etappe-3-Logs liegen lokal unter `build/` und sind nicht vers
 
 ## 7. Offene Anforderungen und Entscheidungen
 
-- Register: **1.687 `OPEN`, 10 `IN_PROGRESS`, 2 `VERIFIED`, 0 `IMPLEMENTED`, 0 `BLOCKED`**.
-- `IN_PROGRESS`: `STAGE-P0`, `REQ-P01-01`, `REQ-D01-02`, `REQ-D02-01`, `REQ-D02-02`, `REQ-D04-02`, `REQ-D05-03`, `REQ-X01-01`, `REQ-X01-02`, `REQ-X01-03`.
-- Offen für Etappe 3: `REQ-D03-01`, `REQ-D03-02`, `REQ-D04-01`, `REQ-D05-01`, `REQ-D05-02` und die fehlenden Teile der bereits begonnenen Anforderungen.
+- Register: **1.686 `OPEN`, 11 `IN_PROGRESS`, 2 `VERIFIED`, 0 `IMPLEMENTED`, 0 `BLOCKED`**.
+- `IN_PROGRESS`: `STAGE-P0`, `REQ-P01-01`, `REQ-D01-02`, `REQ-D02-01`, `REQ-D02-02`, `REQ-D04-02`, `REQ-D05-02`, `REQ-D05-03`, `REQ-X01-01`, `REQ-X01-02`, `REQ-X01-03`.
+- Offen für Etappe 3: `REQ-D03-01`, `REQ-D03-02`, `REQ-D04-01`, `REQ-D05-01` und die fehlenden Teile der bereits begonnenen Anforderungen.
 - Offene Entscheidungen: OPEN-002 (ABI-Handle-/Puffervertrag), OPEN-003 (Qt-Rendererintegration/Textshaping), OPEN-005 (VST3), OPEN-008 (Feld-/Befehlsregister), OPEN-009 (Test-/Nachweismapping), OPEN-013 (QML-Cache/Performance), OPEN-015 (nativer P03-Writer). Neu zu prüfen: Journaldarstellung (Vollschnappschüsse vs. Änderungen), Fehlervertrag für read-only Öffnen und Paketpfadregeln.
 
 ## 8. Verbindliche nächste Schritte
@@ -157,5 +158,6 @@ Die vollständige Etappenprüfung bleibt `./scripts/check.sh`, ergänzt um Relea
 
 - Lokales Repository, Branch `main`, **kein Remote**.
 - Frühere Commits: `f42cf0b` (Spezifikation und Projektgedächtnis), `c42ec92` (Handoff-Nachführung), `83a1a51` (Etappen-Prompts und Kurzaufträge; extern hinzugekommen), `149ec46` (Etappe 1), `8aeca6a` (Etappe-1-Handoff), `712fce1` (Etappe-2-Kerndatenmodell), `5eaf9bd` (Etappe-2-Handoff), `59f6472` (D01-Abschluss), `5920677` (D01-Handoff), `bd8fce4` (Revisionssitzung mit Undo).
-- Der native Format-/Sicherungszwischenstand wurde als lokaler Commit `d6feaa7` (`feat: add native persistence and journal recovery`) gesichert. Die Nachführung dieses Handoffs folgt als Dokumentationscommit; `git log` ist maßgeblich.
+- Der native Format-/Sicherungszwischenstand wurde als lokaler Commit `d6feaa7` (`feat: add native persistence and journal recovery`) gesichert; die zugehörige Gedächtnisnachführung ist `e63da85`.
+- Die Taktbefehle wurden als lokaler Commit `7534433` (`feat: add measure insert and delete commands`) gesichert. Die Nachführung dieses Handoffs folgt als weiterer Dokumentationscommit; `git log` ist maßgeblich.
 - Die Spezifikationsdateien sind unverändert. `Prompts/` ist extern hinzugekommen, versioniert und bleibt inhaltlich unverändert.

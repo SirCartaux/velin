@@ -239,7 +239,7 @@ Format:
   - Undo/Redo speichert je Schritt Auswahl und Cursor; eine neue Ausführung verwirft den Wiederholungszweig. Dirty wird über Inhaltsgleichheit zur gespeicherten Fassung bestimmt; `from_saved` übernimmt die geladene Revision und markiert den Stand als sauber.
   - Der Verlauf ist Sitzungszustand und nicht Teil des `.velin`-Pakets. Verlaufsspill ab 64 MiB und Hintergrund-/Verzögerungsregeln bleiben offen.
 - Folgen: Die Sitzung ist headless nutzbar und passt zur Single-Writer-/Snapshot-Architektur. Die vollständige Befehlsfläche, Zwischenablage, Zeitfenster und die Anbindung an C-ABI/Oberfläche sind offen.
-- Nachweise: 8 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo; 1 Unit-Test in `velin-document`; Commit `bd8fce4`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
+- Nachweise: 12 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo und Takt-Einfügen/-Löschen; 1 Unit-Test in `velin-document`; Commits `bd8fce4` und `7534433`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
 
 ## 2. Offene Entscheidungen
 

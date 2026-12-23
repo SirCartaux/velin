@@ -199,7 +199,7 @@ Der spätere UI-Eingabevertrag aus P01 wird beibehalten: Eingabe mit Gerätezeit
 
 C ABI und C++-Fassade transportieren diese Nachrichten künftig, ohne sie zu duplizieren. Die derzeit implementierte Metadatenabfrage ist der erste, unveränderliche Fall dieses Kommunikationswegs.
 
-Im Etappe-3-Zwischenstand ist der Befehlskern als Rust-API vorhanden: `DocumentSession` prüft Revision und Validierung, veröffentlicht atomar die nächste Revision und hält Undo-/Redo-Stapel mit Auswahl und Cursor. Die Befehle decken erste Ereignis-, Wert-, Kopf- und Akkordoperationen ab. Vorschau, vollständige Parameter-/Katalogmetadaten, Zwischenablage, Hintergrundrevisionen und die C-ABI-Anbindung sind noch offen.
+Im Etappe-3-Zwischenstand ist der Befehlskern als Rust-API vorhanden: `DocumentSession` prüft Revision und Validierung, veröffentlicht atomar die nächste Revision und hält Undo-/Redo-Stapel mit Auswahl und Cursor. Die Befehle decken erste Ereignis-, Wert-, Kopf-, Akkord- und Taktoperationen ab. Vorschau, vollständige Parameter-/Katalogmetadaten, Zwischenablage, Hintergrundrevisionen und die C-ABI-Anbindung sind noch offen.
 
 ## 7. Threading und Echtzeit
 
@@ -311,9 +311,9 @@ Auch im Etappe-3-Zwischenstand sind diese Satzfunktionen weiterhin nicht impleme
 | C ABI | Versionierte Metadatenfunktionen, Header, statische Rust-Bibliothek. `velin-command`/`velin-format` sind nicht exponiert. |
 | Qt-Anwendung | Startfähige Qt-Quick-Diagnosehülle, `VelinBridge`, QML-From-Rust-Bindung, registrierte Referenzschriften, Smoke-Test. Unverändert aus Etappe 1/2. |
 | Dokumentrevision | `velin-document` mit `Revision` und `DocumentSnapshot`; Single-Writer-Regel und atomare Veröffentlichung in der Befehlssitzung. |
-| Befehlssitzung | `velin-command` mit Revision, Validierung, atomarem Rollback, Undo/Redo, Auswahl/Cursor und Dirty-Vergleich; erste Ereignis-, Wert-, Kopf- und Akkordbefehle. 8 Integrationstests inklusive 100.000 Änderungen. |
+| Befehlssitzung | `velin-command` mit Revision, Validierung, atomarem Rollback, Undo/Redo, Auswahl/Cursor und Dirty-Vergleich; erste Ereignis-, Wert-, Kopf-, Akkord- und Taktbefehle. 12 Integrationstests inklusive 100.000 Änderungen und Takt-Einfügen/-Löschen. |
 | Natives Format | `velin-format` mit Manifest, SHA-256, kanonischem JSON/NFC, Ordner-/ZIP64-Aufbau, 32-Takt-Blöcken, Stil-/Sichtdateien und Mixer; atomare Dateisicherung mit fünf rotierenden Sicherungen, Fremdfassungsschutz und Journal/Recovery. 1 Unit- und 5 Integrationstests. |
-| Tests | **95 Rust-Tests** (davon 64 in `velin-model`), sechs CTest-Tests aus Etappe 1/2, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. Die vollständige Etappenprüfung nach Etappe 3 steht aus. |
+| Tests | **99 Rust-Tests** (davon 64 in `velin-model`), sechs CTest-Tests aus Etappe 1/2, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. Die vollständige Etappenprüfung nach Etappe 3 steht aus. |
 | Musik-Bedienfunktionen | **Teilweise begonnen.** Befehle und Undo/Redo existieren als Rust-Bibliothek; Satz, Wiedergabe, Audio, MIDI, vollständige D03–D05-/X01-Funktionen, UI-Anbindung und Erweiterungen fehlen. |
 
 ## 14. Offene Architektur- und Vertragspunkte
@@ -332,7 +332,7 @@ Diese Punkte sind ausdrücklich **nicht** entschieden oder nicht umgesetzt:
 10. vollständige Inventar- und Referenzartefaktbeschaffung,
 11. automatische Sitzungssicherung/Journalanbindung, Schreibabbruchsimulationen an jedem Schritt und Wiederherstellungsoberfläche.
 
-Etappe 3 ist nicht abgeschlossen; offen sind insbesondere Taktart-/Taktoperationen, Umverteilung, Zwischenablage/Transposition, Formatassets, Migration/read-only, automatische Sitzungssicherung und die C-ABI-Anbindung. Die D01-Pflichtfelder sind strukturell umgesetzt (DEC-0019); offen bleiben ihre fachliche Auswertung in Satz, Wiedergabe und Mischung sowie der X01-Feldvertrag in P0.7. Die getroffenen Architekturentscheidungen und deren Begründung stehen in [DECISIONS.md](DECISIONS.md). Die offenen technischen Voraussetzungen stehen in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+Etappe 3 ist nicht abgeschlossen; offen sind insbesondere Taktartdialog, Taktteilung/-zusammenführung, Umverteilung, Zwischenablage/Transposition, Formatassets, Migration/read-only, automatische Sitzungssicherung und die C-ABI-Anbindung. Die D01-Pflichtfelder sind strukturell umgesetzt (DEC-0019); offen bleiben ihre fachliche Auswertung in Satz, Wiedergabe und Mischung sowie der X01-Feldvertrag in P0.7. Die getroffenen Architekturentscheidungen und deren Begründung stehen in [DECISIONS.md](DECISIONS.md). Die offenen technischen Voraussetzungen stehen in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## 15. Bewusste Ausschlüsse
 

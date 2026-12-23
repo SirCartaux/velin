@@ -28,14 +28,14 @@ Arbeitspaket: **Etappe 3 · Bearbeitung, Undo und Speicherung** (ausdrücklich b
 - `velin-document`: monotone `Revision` mit Überlaufschutz, `DocumentSnapshot` mit unveränderlichem `Arc<Document>`.
 - `velin-command`: `DocumentSession` als einziger Schreiber je Dokument; Revisionsprüfung, Validierung vor Veröffentlichung, atomarer Rollback bei Fehlern, Vergiftungszustand bei fehlgeschlagenem Rollback.
 - Undo/Redo über inverse Befehle mit Wiederherstellung von Auswahl und Cursor; neue Änderung verwirft den Wiederholungszweig; Dirty-Zustand aus Inhaltsgleichheit. `from_saved` übernimmt geladene Revisionen.
-- Erste Befehle: Ereignis einfügen/löschen, Notenwert/Punkte ändern, Kopfhöhe ändern, Akkordkopf hinzufügen/entfernen. Die vollständigen D04-/D05-Befehle (Überschreiben, Takt/Zeitabschnitt, Zwischenablage, Transposition) fehlen.
-- 8 Integrationstests in `velin-command`, darunter Verifikation ungültiger Befehle, Revisionskonflikte, Dirty-Nachführung und **100.000 Änderungen mit vollständigem Undo/Redo**.
+- Erste Befehle: Ereignis einfügen/löschen, Notenwert/Punkte ändern, Kopfhöhe ändern, Akkordkopf hinzufügen/entfernen sowie Takt einfügen/löschen (mit letzter-Takt-Regel, Auswahl-/Cursorbereinigung und Validierungsschutz). Die vollständigen D04-/D05-Befehle (Überschreiben, Taktart/Umverteilung, Zeitabschnitt, Zwischenablage, Transposition) fehlen.
+- 12 Integrationstests in `velin-command`, darunter Verifikation ungültiger Befehle, Revisionskonflikte, Dirty-Nachführung, Takt-Einfügen/-Löschen mit Undo/Redo sowie **100.000 Änderungen mit vollständigem Undo/Redo**.
 - Serde für `Rational64`, `ObjectId` und die Modelltypen; Formatrundlauf rekonstruiert das vollständige Dokument.
 - `velin-format`: kanonisches JSON/NFC/LF, Manifest mit Version/Dokument-ID/Revision/Satzreihenfolge/Pfaden/Längen/SHA-256, ZIP64 und Ordner auf demselben Aufbau, 32-Takt-Musikblöcke, getrennte Stil-/Sichtdateien und Mixer.
 - `save_velin`: temporäre Datei, erneutes Lesen/Validieren, atomarer Austausch, Prüfung der erwarteten Vorfassung, fünf rotierende Sicherungen; Ordner werden nur als neue Ziele geschrieben.
 - Journal: kanonische Dokumentstände mit Sequenz, Basis-Prüfsumme, Länge und Prüfsumme; Synchronisierung je Eintrag; Recovery liefert den letzten vollständigen gültigen Stand bis zum ersten ungültigen/unvollständigen Block.
 - Neue Lizenzen: `flate2`, `unicode-normalization`, `zip` und ihre Transitivität geprüft; 37 externe Cargo-Pakete zulässig.
-- 1 Unit- und 5 Integrationstests in `velin-format`; insgesamt **95 bestandene Rust-Tests** im Workspace.
+- 1 Unit- und 5 Integrationstests in `velin-format`; insgesamt **99 bestandene Rust-Tests** im Workspace.
 - Projektgedächtnis, Architektur, Entscheidungen, Register und Tests auf den Zwischenstand nachgeführt.
 
 **Nicht umgesetzt (Etappe 3):** D03 Taktartdialog/Gültigkeitsmodi/lokale Achsen, D04 vollständige Umverteilung/Überschreiben/Bindungen, D05 Zwischenablage/Verschieben/Skalieren/Transponieren/Zeitabschnitt, X01 `assets/`/`foreign/`, Feldregister, optionale Felder, Migrationen, read-only Öffnen, automatische Sitzungssicherung, Schreibabbruchsimulationen und UI-Anbindung. Satz, Wiedergabe, Audio, MIDI, Produkt-UI und Plattformpaketierung bleiben offen.
@@ -64,13 +64,13 @@ Statusverteilung:
 
 | Status | Zeilen |
 |---|---:|
-| `OPEN` | 1.687 |
-| `IN_PROGRESS` | 10 |
+| `OPEN` | 1.686 |
+| `IN_PROGRESS` | 11 |
 | `IMPLEMENTED` | 0 |
 | `VERIFIED` | 2 |
 | `BLOCKED` | 0 |
 
-- `IN_PROGRESS`: `STAGE-P0` (P0-Gate), `REQ-P01-01` (Produktionsaufbau), `REQ-D01-02` (IDs/Zeitanker; D05-Löschregeln offen), `REQ-D02-01` (Zeit/Notenwerte/Teilungen; Projektion/UI offen), `REQ-D02-02` (Stimmen-/Lückenmodell; Projektion/Zerlegung offen), `REQ-D04-02` (erste Schreibbefehle, Überschreiben/Bindungen fehlen), `REQ-D05-03` (Transaktion/Undo/Redo; Persistenz-/Verlaufsintegration offen), `REQ-X01-01` (Paket/JSON; Assets/Feldregeln offen), `REQ-X01-02` (Versionsprüfung; Migration/read-only/optionale Felder offen), `REQ-X01-03` (Speichern/Journal; Automatik/Abbruchsimulationen offen).
+- `IN_PROGRESS`: `STAGE-P0` (P0-Gate), `REQ-P01-01` (Produktionsaufbau), `REQ-D01-02` (IDs/Zeitanker; D05-Löschregeln offen), `REQ-D02-01` (Zeit/Notenwerte/Teilungen; Projektion/UI offen), `REQ-D02-02` (Stimmen-/Lückenmodell; Projektion/Zerlegung offen), `REQ-D04-02` (erste Schreibbefehle, Überschreiben/Bindungen fehlen), `REQ-D05-02` (erste Taktbefehle; Zeitabschnitt/Kopier-IDs/Kaskaden fehlen), `REQ-D05-03` (Transaktion/Undo/Redo; Persistenz-/Verlaufsintegration offen), `REQ-X01-01` (Paket/JSON; Assets/Feldregeln offen), `REQ-X01-02` (Versionsprüfung; Migration/read-only/optionale Felder offen), `REQ-X01-03` (Speichern/Journal; Automatik/Abbruchsimulationen offen).
 - `VERIFIED`: `REQ-P00-01` (auditierter Prozessnachweis; die Codebasis entstand erst nach ausdrücklicher Beauftragung) und `REQ-D01-01` (D01-Typen und Kardinalitäten einschließlich der nachgeführten D01-Pflichtfelder, belegt durch die Modelltests).
 - Alle 360 MS-Fälle, 15 NT- und 14 W10-Fälle bleiben ohne Produktverifikation. `REQ-D01-01` ist als Typ-/Kardinalitätsanforderung des Modells verifiziert, keine Produktabnahme. Die Modulzuordnung und die Modelltests sind Traceability beziehungsweise Teilnachweise.
 
@@ -98,13 +98,13 @@ Ausgeführte Prüfungen (Details: `TESTING.md`):
 - Letzter vollständiger `./scripts/check.sh` (Etappe 2): bestanden; CTest Debug **6/6**; 79 Rust-Tests. Nach den Etappe-3-Änderungen **nicht erneut ausgeführt**.
 - Letzter `./scripts/build-release.sh` (Etappe 2): bestanden; CTest **6/6**.
 - Letzter `./scripts/reproducibility-check.sh` (Etappe 2): bestanden; zwei Cargo-Targets, zwei Release-Builds und zwei P03-Generatorläufe byteidentisch; App-Hashes unverändert.
-- Nach Etappe 3 ausgeführt: `cargo test --workspace --locked` mit **95 bestandenen Tests**, 0 fehlgeschlagen (8 `velin-time`-Unit + 1 Dokumentationstest, 16 `velin-model`-Unit + 47 `velin-model`-Integration + 1 Dokumentationstest, 1 `velin-document`-Unit, 8 `velin-command`-Integration, 1 `velin-format`-Unit + 5 `velin-format`-Integration, 6 `velin-testkit`-Unit + 1 Fixture-Integrationstest).
+- Nach Etappe 3 ausgeführt: `cargo test --workspace --locked` mit **99 bestandenen Tests**, 0 fehlgeschlagen (8 `velin-time`-Unit + 1 Dokumentationstest, 16 `velin-model`-Unit + 47 `velin-model`-Integration + 1 Dokumentationstest, 1 `velin-document`-Unit, 12 `velin-command`-Integration, 1 `velin-format`-Unit + 5 `velin-format`-Integration, 6 `velin-testkit`-Unit + 1 Fixture-Integrationstest).
 - Davon `velin-model`: **16 Unit-Tests, 47 Integrationstests, 1 Dokumentationstest**. Neu hinzugekommen sind Prüfungen für Stil, Ressourcen, Mixer, Spielbereich, Instrumentenwechsel, Schlüssel-/Tonartspuren, Zeit-/Formspuren, Sicht-Layout und W06-Ausführungswerte. Dazu gehören weiterhin rationale Dauer-/Teilungsberechnung, komplexe Taktarten, verschachtelte Triolen/Quintolen, Halteketten über Taktgrenzen, vier Stimmen, Vorschläge, enharmonische/mikrotonale Köpfe, Zeichen, Sichten, Fehler- und Überlauffälle, Determinismus und die P03-M-Notenlast.
 - Gezieltes Clippy für die geänderten Crates mit `--all-targets --all-features --locked -- -D warnings`: bestanden.
 - Qt/C++: 4 QtTest-Funktionen aus Etappe 1/2 bestanden; keine neuen Qt-Änderungen in Etappe 3. C++-Static-Analyzer, `clang-format` und `qmllint` wurden nach den Etappe-3-Änderungen nicht erneut ausgeführt.
 - Lizenzprüfung nach Etappe 3: 21 Workspace-Pakete, 37 externe Cargo-Pakete, zulässige Lizenzen.
 - Schriften: 3/3 mit Hash, Familie, Version und OFL 1.1 geprüft (Etappe 1/2).
-- Register: 1.699 Zeilen, 360/360 Matrix-IDs, je genau ein Modul; **1.687 `OPEN`, 10 `IN_PROGRESS`, 2 `VERIFIED`**; `scripts/validate-requirements.py` nach der Änderung bestanden.
+- Register: 1.699 Zeilen, 360/360 Matrix-IDs, je genau ein Modul; **1.686 `OPEN`, 11 `IN_PROGRESS`, 2 `VERIFIED`**; `scripts/validate-requirements.py` nach der Änderung bestanden.
 - Reproduzierbarkeit: letzter Nachweis Etappe 2; Etappe-3-Neulauf steht aus.
 
 Modellbenchmark (Release, drei getrennte Läufe, Modell-Notenlast ohne Layout/Marks/Auszüge; Details `PERFORMANCE.md`, Abschnitt 5.2):
@@ -129,7 +129,7 @@ Produktstatus:
 - MuseScore-Referenzstand, FluidR3 GM, VST3-Testträger, FFmpeg, Testkorpora und zusätzliche Prüfdateien fehlen.
 - Inventar-Triage, Befehls-/Feldregister, native Prüfdaten und unabhängiger P0-Review offen.
 - Die D01-Pflichtfelder sind strukturell umgesetzt und validiert (DEC-0019); ihre fachliche Auswertung in Satz, Wiedergabe, Mischung und Stil bleibt Etappenarbeit. `Mark::style_ref` und `Instrument::sound_channel` werden gegen Stil- beziehungsweise Mixermodelle aufgelöst. Feldregister und X01-Typkontrakt stehen noch aus (P0.7, OPEN-008).
-- Etappe 3 ist nicht abgeschlossen: Taktart-/Taktoperationen, Umverteilung, Zwischenablage/Transposition, Formatassets, optionale Felder, Migrationen, read-only Öffnen und automatische Sitzungssicherung fehlen.
+- Etappe 3 ist nicht abgeschlossen: Taktartdialog, Taktteilung/-zusammenführung, Umverteilung, Zwischenablage/Transposition, Formatassets, optionale Felder, Migrationen, read-only Öffnen und automatische Sitzungssicherung fehlen.
 - Das native Format ist ein Zwischenstand: Ressourcen liegen in `score.json`, `assets/`/`foreign/` und `preview.png` fehlen; Ganzzahlen über 2^53 werden noch nicht generell als Zeichenketten geschrieben. Ein Schreibabbruch-/Voll-Datenträger-Pfad und die Ordneraktualisierung stehen aus.
 - `velin-command`/`velin-format` sind nicht an C-ABI/Qt angebunden. Die vollständigen `check.sh`-, Release- und Reproduzierbarkeitsläufe nach Etappe 3 stehen aus.
 - QML-Buildcache ist für die Reproduzierbarkeit deaktiviert (OPEN-013); Qt-6.8.3/AGL-Linkstub benötigt den dokumentierten CMake-Arbeitseingriff; `clang-tidy` ist nicht installiert.
@@ -154,3 +154,4 @@ Vor einer P1-Freigabe müssen P0 und ein ausdrücklicher P1-Auftrag vorliegen. E
 | 2026-12-23 | Etappe 2 · D01-Abschluss | D01-Pflichtfelder (Stil, Mixer, Ressourcen, Zeit-/Formspuren, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen, W06-Ausführungswerte) implementiert und validiert; 64 Modelltests/79 Workspace-Tests; Benchmark, Release und Reproduzierbarkeit erneut belegt; Etappe 2 vollständig; P0-Gate weiter offen. |
 | 2026-12-23 | Etappe 3 · Zwischenstand 1 | `velin-document` mit Revision/Snapshot, `velin-command` mit einem Schreiber, Validierung, atomarem Rollback, Undo/Redo, Dirty-Zustand; erste Ereignis-/Kopf-/Wertbefehle; 8 Befehlstests inkl. 100.000 Änderungen; Commit `bd8fce4`. |
 | 2026-12-23 | Etappe 3 · Zwischenstand 2 | Serde für Zeit/Modell, natives Ordner-/ZIP64-Format mit Manifest/Prüfsummen und 32-Takt-Blöcken, atomare Dateisicherung mit fünf rotierenden Sicherungen/Fremdfassungsschutz, Journal/Recovery; 6 Formattests; 95 Workspace-Tests; Lizenzprüfung mit 37 externen Paketen; Commit `d6feaa7`. Vollständige Etappenprüfung (check/release/repro) noch offen. |
+| 2026-12-23 | Etappe 3 · Zwischenstand 3 | `InsertMeasureCommand`/`DeleteMeasureCommand` mit Auswahl-/Cursorbereinigung, letzter-Takt-Regel und Validierungsschutz; 4 neue Befehlstests; 12 Befehlstests/99 Workspace-Tests; `REQ-D05-02` auf `IN_PROGRESS`; Commit `7534433`. Vollständige Etappenprüfung (check/release/repro) weiter offen. |
