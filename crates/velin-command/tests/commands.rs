@@ -1,16 +1,16 @@
 use velin_command::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, CommandError, CommandResult, Cursor,
     DeleteEventCommand, DeleteMeasureCommand, DocumentSession, InsertEventCommand,
-    InsertMeasureCommand, RemoveChordHeadCommand, Selection, SetEventValueCommand,
-    SetHeadPitchCommand,
+    InsertMeasureCommand, JoinMeasureCommand, RemoveChordHeadCommand, Selection, SelectionRange,
+    SetEventValueCommand, SetHeadPitchCommand, SplitMeasureCommand,
 };
 use velin_document::Revision;
 use velin_model::{
     Barline, Document, Dots, Event, EventKind, EventSpec, Instrument, Mark, MarkAnchor, MarkKind,
     Measure, Metadata, NoteHead, NoteValue, ObjectId, PitchDisplay, PitchStep, PlayingRange, Score,
     ScoreView, SoundingPitch, SoundingRange, Staff, StaffFamily, StaffMeasure, StaffType, Style,
-    TimeAnchor, TimeSignature, Transposition, ViewKind, ViewSource, ViewStaff, VoiceMask,
-    VoiceNumber, WrittenPitch,
+    TimeAnchor, TimeSignature, Transposition, ViewBreak, ViewBreakKind, ViewKind, ViewSource,
+    ViewStaff, VoiceMask, VoiceNumber, WrittenPitch,
 };
 use velin_time::Rational64;
 
@@ -981,4 +981,253 @@ fn shrinking_a_measure_below_its_ending_event_is_rejected() {
     assert_eq!(session.document(), &before);
     assert_eq!(session.revision(), revision_before);
     assert_eq!(session.undo_len(), 1);
+}
+
+#[test]
+fn split_and_join_restore_measures_events_anchors_and_selection() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mark_id = ctx.id();
+    fixture.document.scores[0].marks.push(
+        Mark::new(
+            mark_id,
+            MarkKind::Dynamic,
+            MarkAnchor::Position {
+                time: TimeAnchor::measure_offset(measure_id, rational(1, 2)),
+            },
+            ctx.order(),
+        )
+        .expect("Zeichen"),
+    );
+    fixture.document.views[0].local_breaks.push(ViewBreak::new(
+        ctx.id(),
+        TimeAnchor::measure_offset(measure_id, rational(1, 2)),
+        ViewBreakKind::Line,
+    ));
+    let mut session = fixture.session();
+    for (index, (offset, step)) in [
+        (rational(0, 1), PitchStep::C),
+        (rational(1, 4), PitchStep::D),
+        (rational(1, 2), PitchStep::E),
+        (rational(3, 4), PitchStep::F),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let event = note_event(
+            &mut ctx,
+            staff_id,
+            measure_id,
+            offset,
+            VoiceNumber::ONE,
+            NoteValue::QUARTER,
+            Dots::NONE,
+            &[(written_c(step, 4), 0)],
+        );
+        session
+            .execute(Box::new(InsertEventCommand::new(event)))
+            .unwrap_or_else(|error| panic!("Ereignis {index}: {error}"));
+    }
+    session.set_selection(Selection {
+        object_ids: Vec::new(),
+        range: Some(SelectionRange {
+            staff_ids: vec![staff_id],
+            start: TimeAnchor::measure_offset(measure_id, rational(1, 2)),
+            end: TimeAnchor::measure_offset(measure_id, rational(3, 4)),
+        }),
+        measure_ids: vec![measure_id],
+    });
+    session.set_cursor(Some(Cursor {
+        staff_id,
+        measure_id,
+        offset: rational(1, 2),
+        voice: VoiceNumber::ONE,
+    }));
+
+    let before = session.document().clone();
+    let before_selection = session.selection().clone();
+    let before_cursor = session.cursor().cloned();
+    let before_event_ids = event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE)
+        .into_iter()
+        .map(Event::id)
+        .collect::<Vec<_>>();
+    assert_eq!(before_event_ids.len(), 4);
+
+    let new_measure_id = ctx.id();
+    session
+        .execute(Box::new(SplitMeasureCommand::new(
+            score_id,
+            measure_id,
+            rational(1, 4),
+            new_measure_id,
+        )))
+        .expect("Takt teilen");
+    let split_document = session.document().clone();
+    let split_selection = session.selection().clone();
+    let split_cursor = session.cursor().cloned();
+    let measures = &session.document().scores[0].measures;
+    assert_eq!(measures.len(), 2);
+    assert_eq!(measures[0].id(), measure_id);
+    assert_eq!(measures[1].id(), new_measure_id);
+    assert_eq!(measures[0].effective_duration(), rational(1, 4));
+    assert_eq!(measures[1].effective_duration(), rational(3, 4));
+    assert_eq!(measures[0].nominal(), &signature(4, 4));
+    assert_eq!(measures[1].nominal(), &signature(4, 4));
+    assert_eq!(measures[0].right_barline(), Barline::Single);
+    assert_eq!(measures[1].left_barline(), Barline::Single);
+    assert_eq!(measures[1].right_barline(), Barline::Single);
+
+    let left = event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE);
+    let right = event_in_voice(&session, staff_id, new_measure_id, VoiceNumber::ONE);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].offset, rational(0, 1));
+    assert_eq!(
+        right.iter().map(|event| event.offset).collect::<Vec<_>>(),
+        vec![rational(0, 1), rational(1, 4), rational(1, 2)]
+    );
+    let mut after_event_ids = left.iter().map(|event| event.id()).collect::<Vec<_>>();
+    after_event_ids.extend(right.iter().map(|event| event.id()));
+    assert_eq!(after_event_ids, before_event_ids);
+
+    assert_eq!(
+        session.selection().range.as_ref().expect("Bereich").start,
+        TimeAnchor::measure_offset(new_measure_id, rational(1, 4))
+    );
+    assert_eq!(
+        session.selection().range.as_ref().expect("Bereich").end,
+        TimeAnchor::measure_offset(new_measure_id, rational(1, 2))
+    );
+    assert_eq!(session.selection().measure_ids, vec![measure_id]);
+    assert_eq!(
+        session.cursor(),
+        Some(&Cursor {
+            staff_id,
+            measure_id: new_measure_id,
+            offset: rational(1, 4),
+            voice: VoiceNumber::ONE,
+        })
+    );
+    let mark = session.document().scores[0]
+        .marks
+        .iter()
+        .find(|mark| mark.id() == mark_id)
+        .expect("Zeichen");
+    assert_eq!(
+        mark.anchor,
+        MarkAnchor::Position {
+            time: TimeAnchor::measure_offset(new_measure_id, rational(1, 4)),
+        }
+    );
+    assert_eq!(
+        session.document().views[0].local_breaks[0].anchor,
+        TimeAnchor::measure_offset(new_measure_id, rational(1, 4))
+    );
+
+    session
+        .execute(Box::new(JoinMeasureCommand::new(
+            score_id,
+            measure_id,
+            new_measure_id,
+        )))
+        .expect("Takte verbinden");
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.selection(), &before_selection);
+    assert_eq!(session.cursor(), before_cursor.as_ref());
+
+    assert!(session.undo().expect("Verbindung zurücknehmen").is_some());
+    assert_eq!(session.document(), &split_document);
+    assert_eq!(session.selection(), &split_selection);
+    assert_eq!(session.cursor(), split_cursor.as_ref());
+    assert!(session.undo().expect("Teilung zurücknehmen").is_some());
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.selection(), &before_selection);
+    assert_eq!(session.cursor(), before_cursor.as_ref());
+    assert!(session.redo().expect("Teilung wiederholen").is_some());
+    assert_eq!(session.document(), &split_document);
+    assert_eq!(session.selection(), &split_selection);
+    assert_eq!(session.cursor(), split_cursor.as_ref());
+    assert!(session.redo().expect("Verbindung wiederholen").is_some());
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.selection(), &before_selection);
+    assert_eq!(session.cursor(), before_cursor.as_ref());
+}
+
+#[test]
+fn split_rejects_crossing_events_and_invalid_boundaries_without_mutation() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::WHOLE,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("ganze Note einsetzen");
+    let before = session.document().clone();
+    let revision_before = session.revision();
+    let undo_len = session.undo_len();
+    let new_measure_id = ctx.id();
+    for boundary in [Rational64::ZERO, rational(1, 4), rational(1, 1)] {
+        let error = session
+            .execute(Box::new(SplitMeasureCommand::new(
+                score_id,
+                measure_id,
+                boundary,
+                new_measure_id,
+            )))
+            .expect_err("Teilung muss abgelehnt werden");
+        assert!(matches!(error, CommandError::InvalidArgument(_)));
+        assert_eq!(session.document(), &before);
+        assert_eq!(session.revision(), revision_before);
+        assert_eq!(session.undo_len(), undo_len);
+    }
+}
+
+#[test]
+fn join_rejects_non_adjacent_measures_and_different_meters_without_mutation() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mut session = fixture.session();
+    let before = session.document().clone();
+    let revision_before = session.revision();
+    let undo_len = session.undo_len();
+    let error = session
+        .execute(Box::new(JoinMeasureCommand::new(score_id, second, first)))
+        .expect_err("nicht benachbarte Takte müssen abgelehnt werden");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.revision(), revision_before);
+    assert_eq!(session.undo_len(), undo_len);
+
+    session
+        .execute(Box::new(ChangeMeasureSignatureCommand::display_only(
+            score_id,
+            second,
+            signature(3, 4),
+        )))
+        .expect("Taktart des zweiten Takts ändern");
+    let before = session.document().clone();
+    let revision_before = session.revision();
+    let error = session
+        .execute(Box::new(JoinMeasureCommand::new(score_id, first, second)))
+        .expect_err("Takte mit verschiedener Taktart müssen abgelehnt werden");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.revision(), revision_before);
 }

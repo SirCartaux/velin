@@ -280,6 +280,11 @@ impl Measure {
         self.right_barline
     }
 
+    /// Setzt den rechten Strichtyp.
+    pub fn set_right_barline(&mut self, right_barline: Barline) {
+        self.right_barline = right_barline;
+    }
+
     /// Gibt die Nummernregel zurück.
     #[must_use]
     pub const fn numbering(&self) -> MeasureNumberRule {
