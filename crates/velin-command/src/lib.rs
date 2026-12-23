@@ -2,11 +2,36 @@
 //!
 //! **Befehle, Vorschau und Undo/Redo**
 //!
-//! Verantwortung: einheitlicher Befehlskatalog mit Voraussetzungen, Parametern, Vorschau, Mutation, betroffenen Bereichen und Gegenänderung; Transaktionen, Auswahl, Zwischenablage und Verlauf.
+//! Verantwortung: einheitlicher Befehlskatalog mit Voraussetzungen,
+//! Vorschau, Mutation, betroffenen Bereichen und Gegenänderung;
+//! Transaktionen, Auswahl und Verlauf.
 //!
-//! Grenzen: keine zweite Musikspeicherung, keine Layoutentscheidung und keine oberflächenspezifische Semantik. UI, Befehlssuche, Tastatur, CLI und Erweiterungen nutzen denselben Kern. Die fachliche Implementierung beginnt in Etappe 2.
+//! Grenzen: keine zweite Musikspeicherung, keine Layoutentscheidung und
+//! keine oberflächenspezifische Semantik. UI, Befehlssuche, Tastatur, CLI
+//! und Erweiterungen nutzen denselben Kern.
 //!
-//! Diese Crate ist in Etappe 1 eine verbindliche Modulgrenze. Die fachliche
-//! Implementierung folgt in Etappe 2.
+//! Die [`DocumentSession`] ist der einzige Schreiber eines Dokuments. Sie
+//! validiert jeden veröffentlichten Stand und verbraucht für Fehlschläge
+//! keine Revision. Ein Befehl bewahrt seinen Gegenänderungszustand und
+//! erzeugt beim ersten Anwenden höchstens eine neue Revision.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod command;
+mod commands;
+mod error;
+mod history;
+mod metadata;
+mod selection;
+mod session;
+
+pub use command::{CommandPreview, EditCommand};
+pub use commands::{
+    AddChordHeadCommand, DeleteEventCommand, InsertEventCommand, RemoveChordHeadCommand,
+    SetEventValueCommand, SetHeadPitchCommand,
+};
+pub use error::CommandError;
+pub use metadata::{CommandCategory, CommandMetadata, DirtyAreas};
+pub use selection::{CommandContext, Cursor, Selection, SelectionRange};
+pub use session::{CommandResult, DocumentSession};

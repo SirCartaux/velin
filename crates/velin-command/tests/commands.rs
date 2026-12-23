@@ -1,0 +1,683 @@
+use velin_command::{
+    AddChordHeadCommand, CommandError, CommandResult, DeleteEventCommand, DocumentSession,
+    InsertEventCommand, RemoveChordHeadCommand, SetEventValueCommand, SetHeadPitchCommand,
+};
+use velin_model::{
+    Barline, Document, Dots, Event, EventKind, EventSpec, Instrument, Measure, Metadata, NoteHead,
+    NoteValue, ObjectId, PitchDisplay, PitchStep, PlayingRange, Score, ScoreView, SoundingPitch,
+    SoundingRange, Staff, StaffFamily, StaffMeasure, StaffType, Style, TimeSignature,
+    Transposition, ViewKind, ViewSource, ViewStaff, VoiceMask, VoiceNumber, WrittenPitch,
+};
+use velin_time::Rational64;
+
+struct TestContext {
+    next_id: u64,
+    next_order: u64,
+}
+
+impl TestContext {
+    fn new() -> Self {
+        Self {
+            next_id: 1,
+            next_order: 1,
+        }
+    }
+
+    fn id(&mut self) -> ObjectId {
+        let value = self.next_id;
+        self.next_id += 1;
+        let mut bytes = [0_u8; 16];
+        bytes[..8].copy_from_slice(&value.to_le_bytes());
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = 0x80;
+        ObjectId::from_v4_bytes(bytes).expect("Test-ID ist eine gültige UUIDv4")
+    }
+
+    fn order(&mut self) -> u64 {
+        let value = self.next_order;
+        self.next_order += 1;
+        value
+    }
+}
+
+fn rational(numerator: i64, denominator: i64) -> Rational64 {
+    Rational64::new(numerator, denominator).expect("gültiger Bruch")
+}
+
+fn signature(count: u16, denominator: u16) -> TimeSignature {
+    TimeSignature::simple(count, denominator).expect("gültige Taktart")
+}
+
+fn written_c(step: PitchStep, octave: i8) -> WrittenPitch {
+    WrittenPitch::new(step, octave, Rational64::ZERO)
+}
+
+fn test_playing_range() -> PlayingRange {
+    PlayingRange::new(
+        SoundingRange::new(
+            SoundingPitch::new(rational(36, 1), 0),
+            SoundingPitch::new(rational(84, 1), 0),
+        ),
+        SoundingRange::new(
+            SoundingPitch::new(rational(24, 1), 0),
+            SoundingPitch::new(rational(96, 1), 0),
+        ),
+    )
+}
+
+struct Fixture {
+    document: Document,
+    staff_id: ObjectId,
+    measure_ids: Vec<ObjectId>,
+}
+
+impl Fixture {
+    fn new_44(ctx: &mut TestContext, measure_count: usize) -> Self {
+        let measures = (0..measure_count)
+            .map(|_| {
+                Measure::from_signature(ctx.id(), signature(4, 4), Barline::Single, Barline::Single)
+                    .expect("gültige Taktart")
+            })
+            .collect::<Vec<_>>();
+        let measure_ids = measures.iter().map(Measure::id).collect::<Vec<_>>();
+        let score_id = ctx.id();
+        let instrument_id = ctx.id();
+        let staff_id = ctx.id();
+        let style_id = ctx.id();
+        let channel_id = ctx.id();
+        let master_id = ctx.id();
+        let document_id = ctx.id();
+
+        let mut score = Score::new(score_id, "Testsatz");
+        score.measures = measures;
+        let staff_type = StaffType::new(StaffFamily::Standard, 5).expect("fünf Linien");
+        let mut staff = Staff::new(staff_id, instrument_id, staff_type);
+        staff.measures = measure_ids
+            .iter()
+            .map(|measure_id| StaffMeasure::empty(*measure_id))
+            .collect();
+        let mut instrument = Instrument::new(
+            instrument_id,
+            "flute",
+            "Flöte",
+            "Fl.",
+            Transposition::IDENTITY,
+        );
+        instrument.playing_range = Some(test_playing_range());
+        instrument.sound_channel = Some(channel_id);
+        instrument.staves.push(staff);
+        score.instruments.push(instrument);
+
+        let mut master = ScoreView::new(
+            master_id,
+            "Partitur",
+            ViewKind::Master,
+            PitchDisplay::Sounding,
+        );
+        let mut source = ViewSource::new(score_id);
+        source.staves.push(ViewStaff {
+            staff_id,
+            voices: VoiceMask::ALL,
+        });
+        master.sources.push(source);
+
+        let mut document = Document::new(
+            document_id,
+            Metadata::new("Testsatz", "Anonym", "Public Domain", "de"),
+        );
+        document.style = Some(style_id);
+        document.styles.push(Style::new(style_id, "Teststil"));
+        document.master_view = Some(master_id);
+        document.views.push(master);
+        document.scores.push(score);
+        document.mixer.tracks.push(velin_model::MixerTrack::new(
+            channel_id,
+            "Flöte",
+            velin_model::MixerTarget::Instrument { instrument_id },
+        ));
+        Self {
+            document,
+            staff_id,
+            measure_ids,
+        }
+    }
+
+    fn session(self) -> DocumentSession {
+        DocumentSession::new(self.document).expect("gültiger Ausgangsstand")
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn note_event(
+    ctx: &mut TestContext,
+    staff_id: ObjectId,
+    measure_id: ObjectId,
+    offset: Rational64,
+    voice: VoiceNumber,
+    base_value: NoteValue,
+    dots: Dots,
+    heads: &[(WrittenPitch, i32)],
+) -> Event {
+    let event_id = ctx.id();
+    let head_values = heads
+        .iter()
+        .map(|(written, fine)| {
+            NoteHead::from_written(
+                ctx.id(),
+                event_id,
+                *written,
+                Transposition::IDENTITY,
+                *fine,
+                ctx.order(),
+            )
+            .expect("gültiger Kopf")
+        })
+        .collect();
+    Event::new(EventSpec {
+        id: event_id,
+        staff_id,
+        measure_id,
+        offset,
+        voice,
+        base_value,
+        dots,
+        kind: EventKind::Chord { heads: head_values },
+        creation_order: ctx.order(),
+    })
+    .expect("gültiges Ereignis")
+}
+
+fn event_in_voice(
+    session: &DocumentSession,
+    staff_id: ObjectId,
+    measure_id: ObjectId,
+    voice: VoiceNumber,
+) -> Vec<&Event> {
+    session
+        .document()
+        .scores
+        .iter()
+        .flat_map(|score| score.instruments.iter())
+        .flat_map(|instrument| instrument.staves.iter())
+        .find(|staff| staff.id() == staff_id)
+        .and_then(|staff| {
+            staff
+                .measures
+                .iter()
+                .find(|measure| measure.measure_id == measure_id)
+        })
+        .map(|measure| measure.voices.voices[voice.index()].iter().collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn insert_and_undo_redo_restore_selection_and_cursor() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    session.mark_saved();
+
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        rational(0, 1),
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    let event_id = event.id();
+    let command = InsertEventCommand::new(event);
+    let preview = session.preview(&command).expect("Vorschau");
+    assert_eq!(preview.summary, "Ereignis einsetzen");
+    assert!(
+        session.document().scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0]
+            .is_empty()
+    );
+
+    let before = session.snapshot();
+    let result = session.execute(Box::new(command)).expect("Einfügung");
+    assert_eq!(result.revision.get(), 1);
+    assert_eq!(
+        event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE)
+            .iter()
+            .map(|event| event.id())
+            .collect::<Vec<_>>(),
+        vec![event_id]
+    );
+    assert_eq!(session.selection().object_ids, vec![event_id]);
+    assert_eq!(session.cursor().expect("Cursor").offset, Rational64::ZERO);
+    assert_eq!(session.cursor().expect("Cursor").measure_id, measure_id);
+    assert!(session.is_dirty());
+    assert_eq!(session.undo_len(), 1);
+    assert_eq!(session.redo_len(), 0);
+    assert!(
+        before.document().scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0]
+            .is_empty()
+    );
+    assert_eq!(before.revision().get(), 0);
+
+    session.set_selection(Default::default());
+    session.set_cursor(None);
+    let undone = session.undo().expect("Rückgängig").expect("Schritt");
+    assert_eq!(undone.revision.get(), 2);
+    assert_eq!(session.undo_len(), 0);
+    assert_eq!(session.redo_len(), 1);
+    assert_eq!(session.selection().object_ids.len(), 0);
+    assert!(session.cursor().is_none());
+    assert!(!session.is_dirty());
+    assert!(event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE).is_empty());
+
+    let redone = session.redo().expect("Wiederholen").expect("Schritt");
+    assert_eq!(redone.revision.get(), 3);
+    assert_eq!(session.undo_len(), 1);
+    assert_eq!(session.redo_len(), 0);
+    assert_eq!(session.selection().object_ids, vec![event_id]);
+    assert!(session.cursor().is_some());
+    assert!(session.is_dirty());
+
+    let none = session.redo().expect("leerer Redo-Stapel");
+    assert!(none.is_none());
+}
+
+#[test]
+fn invalid_command_does_not_publish_or_change_revision() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    let first = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(first)))
+        .expect("erste Note");
+    let snapshot = session.snapshot();
+    let revision = session.revision();
+    let overlap = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::HALF,
+        Dots::NONE,
+        &[(written_c(PitchStep::E, 4), 0)],
+    );
+    let error = session
+        .execute(Box::new(InsertEventCommand::new(overlap)))
+        .expect_err("überlappendes Ereignis");
+    assert!(matches!(error, CommandError::Validation(_)));
+    assert_eq!(session.revision(), revision);
+    assert_eq!(session.document(), snapshot.document());
+    assert_eq!(session.undo_len(), 1);
+    assert_eq!(session.redo_len(), 0);
+
+    let duplicate = snapshot.document().scores[0].instruments[0].staves[0].measures[0]
+        .voices
+        .voices[0][0]
+        .clone();
+    let error = session
+        .execute(Box::new(InsertEventCommand::new(duplicate)))
+        .expect_err("doppelte Identität");
+    assert_eq!(
+        error,
+        CommandError::DuplicateIdentity(
+            snapshot.document().scores[0].instruments[0].staves[0].measures[0]
+                .voices
+                .voices[0][0]
+                .id()
+        )
+    );
+    assert_eq!(session.revision(), revision);
+    assert_eq!(session.document(), snapshot.document());
+}
+
+#[test]
+fn undo_branch_is_discarded_by_a_new_command() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    let first = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    let second = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        rational(1, 4),
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::D, 4), 0)],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(first)))
+        .expect("erste Note");
+    session
+        .execute(Box::new(InsertEventCommand::new(second)))
+        .expect("zweite Note");
+    session.undo().expect("Rückgängig").expect("Schritt");
+    assert!(session.can_redo());
+    let third = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        rational(1, 2),
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::E, 4), 0)],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(third)))
+        .expect("dritte Note");
+    assert!(!session.can_redo());
+    assert_eq!(session.redo_len(), 0);
+}
+
+#[test]
+fn head_pitch_value_and_deletion_round_trip() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 123)],
+    );
+    let event_id = event.id();
+    let head_id = match &event.kind {
+        EventKind::Chord { heads } => heads[0].id(),
+        EventKind::Rest(_) => unreachable!("Akkord"),
+    };
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Einfügung");
+
+    session
+        .execute(Box::new(SetHeadPitchCommand::new(
+            event_id,
+            head_id,
+            WrittenPitch::new(PitchStep::D, 4, Rational64::ZERO),
+        )))
+        .expect("Tonhöhe");
+    {
+        let event = &session.document().scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0][0];
+        let EventKind::Chord { heads } = &event.kind else {
+            panic!("Akkord erwartet");
+        };
+        assert_eq!(heads[0].written.step(), PitchStep::D);
+        assert_eq!(heads[0].sounding.semitones(), rational(62, 1));
+        assert_eq!(heads[0].sounding.fine_millicents(), 123);
+    }
+    session.undo().expect("Rückgängig").expect("Schritt");
+    {
+        let event = &session.document().scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0][0];
+        let EventKind::Chord { heads } = &event.kind else {
+            panic!("Akkord erwartet");
+        };
+        assert_eq!(heads[0].written.step(), PitchStep::C);
+        assert_eq!(heads[0].id(), head_id);
+    }
+    session.redo().expect("Wiederholen").expect("Schritt");
+
+    session
+        .execute(Box::new(SetEventValueCommand::new(
+            event_id,
+            NoteValue::EIGHTH,
+            Dots::ONE,
+        )))
+        .expect("Notenwert");
+    {
+        let event = &session.document().scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0][0];
+        assert_eq!(event.base_value, NoteValue::EIGHTH);
+        assert_eq!(event.dots, Dots::ONE);
+    }
+    session.undo().expect("Rückgängig").expect("Schritt");
+    {
+        let event = &session.document().scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0][0];
+        assert_eq!(event.base_value, NoteValue::QUARTER);
+        assert_eq!(event.dots, Dots::NONE);
+    }
+    session.redo().expect("Wiederholen").expect("Schritt");
+
+    session
+        .execute(Box::new(DeleteEventCommand::new(event_id)))
+        .expect("Löschen");
+    assert!(event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE).is_empty());
+    session.undo().expect("Rückgängig").expect("Schritt");
+    assert_eq!(
+        event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE)[0].id(),
+        event_id
+    );
+}
+
+#[test]
+fn chord_heads_can_be_added_and_removed() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    let event_id = event.id();
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Einfügung");
+    let new_head = NoteHead::from_written(
+        ctx.id(),
+        event_id,
+        written_c(PitchStep::E, 4),
+        Transposition::IDENTITY,
+        0,
+        ctx.order(),
+    )
+    .expect("Kopf");
+    session
+        .execute(Box::new(AddChordHeadCommand::new(event_id, new_head)))
+        .expect("Kopf hinzufügen");
+    assert!(matches!(
+        &session.document().scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0][0]
+            .kind,
+        EventKind::Chord { heads } if heads.len() == 2
+    ));
+    session.undo().expect("Rückgängig").expect("Schritt");
+    assert!(matches!(
+        &session.document().scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0][0]
+            .kind,
+        EventKind::Chord { heads } if heads.len() == 1
+    ));
+    session.redo().expect("Wiederholen").expect("Schritt");
+    let head_id = match &session.document().scores[0].instruments[0].staves[0].measures[0]
+        .voices
+        .voices[0][0]
+        .kind
+    {
+        EventKind::Chord { heads } => heads[1].id(),
+        EventKind::Rest(_) => unreachable!("Akkord"),
+    };
+    session
+        .execute(Box::new(RemoveChordHeadCommand::new(event_id, head_id)))
+        .expect("Kopf entfernen");
+    assert!(matches!(
+        &session.document().scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0][0]
+            .kind,
+        EventKind::Chord { heads } if heads.len() == 1
+    ));
+}
+
+#[test]
+fn execute_at_rejects_stale_revisions_and_dirty_tracks_content() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    assert!(session.is_dirty());
+    session.mark_saved();
+    assert!(!session.is_dirty());
+    let stale = session.revision();
+
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    let result: CommandResult = session
+        .execute_at(stale, Box::new(InsertEventCommand::new(event)))
+        .expect("gültige Revision");
+    assert_eq!(result.revision.get(), 1);
+    assert!(session.is_dirty());
+    let error = session
+        .execute_at(
+            stale,
+            Box::new(InsertEventCommand::new(note_event(
+                &mut ctx,
+                staff_id,
+                measure_id,
+                rational(1, 4),
+                VoiceNumber::ONE,
+                NoteValue::QUARTER,
+                Dots::NONE,
+                &[(written_c(PitchStep::D, 4), 0)],
+            ))),
+        )
+        .expect_err("veraltete Revision");
+    assert_eq!(
+        error,
+        CommandError::RevisionMismatch {
+            expected: stale,
+            actual: session.revision()
+        }
+    );
+    session.undo().expect("Rückgängig").expect("Schritt");
+    assert!(!session.is_dirty());
+}
+
+#[test]
+fn hundred_thousand_changes_validate_and_round_trip() {
+    const CHANGES: usize = 100_000;
+
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    let event_id = event.id();
+    let head_id = match &event.kind {
+        EventKind::Chord { heads } => heads[0].id(),
+        EventKind::Rest(_) => unreachable!("Akkord"),
+    };
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Einfügung");
+    let initial = session.document().clone();
+
+    for index in 0..CHANGES {
+        let target = if index % 2 == 0 {
+            written_c(PitchStep::D, 4)
+        } else {
+            written_c(PitchStep::C, 4)
+        };
+        session
+            .execute(Box::new(SetHeadPitchCommand::new(
+                event_id, head_id, target,
+            )))
+            .expect("Tonhöhenänderung");
+    }
+    let final_document = session.document().clone();
+    assert_eq!(session.revision().get(), 1 + CHANGES as u64);
+    assert_eq!(session.undo_len(), 1 + CHANGES);
+
+    for _ in 0..CHANGES {
+        session
+            .undo()
+            .expect("Rückgängig")
+            .expect("Verlaufseintrag");
+    }
+    assert_eq!(session.document(), &initial);
+    assert_eq!(session.revision().get(), 1 + 2 * CHANGES as u64);
+    assert_eq!(session.redo_len(), CHANGES);
+
+    for _ in 0..CHANGES {
+        session
+            .redo()
+            .expect("Wiederholen")
+            .expect("Verlaufseintrag");
+    }
+    assert_eq!(session.document(), &final_document);
+    assert_eq!(session.revision().get(), 1 + 3 * CHANGES as u64);
+    assert_eq!(session.redo_len(), 0);
+    assert_eq!(session.undo_len(), 1 + CHANGES);
+}

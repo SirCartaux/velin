@@ -210,10 +210,18 @@ version = "0.1.0"
 [[package]]
 name = "velin-command"
 version = "0.1.0"
+dependencies = [
+ "velin-document",
+ "velin-model",
+ "velin-time",
+]
 
 [[package]]
 name = "velin-document"
 version = "0.1.0"
+dependencies = [
+ "velin-model",
+]
 
 [[package]]
 name = "velin-extensions"

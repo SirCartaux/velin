@@ -37,6 +37,8 @@ sha2 = "0.10"
 getrandom = "0.4.4"
 velin-time = { path = "crates/velin-time" }
 velin-model = { path = "crates/velin-model" }
+velin-document = { path = "crates/velin-document" }
+velin-command = { path = "crates/velin-command" }
 velin-testkit = { path = "crates/velin-testkit" }
 
 [workspace.lints.rust]

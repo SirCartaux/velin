@@ -11,3 +11,4 @@ description = "Dokumentverwaltung"
 workspace = true
 
 [dependencies]
+velin-model.workspace = true
