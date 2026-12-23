@@ -183,16 +183,16 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ### ISSUE-021 · Vollständige Etappenprüfung nach Etappe 3 steht aus
 
 - Status: `OPEN`.
-- Befund: Nach dem Etappe-3-Zwischenstand wurden `cargo test --workspace` (106 Tests), gezieltes Clippy und die Lizenzprüfung (37 externe Pakete) ausgeführt. `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` wurden seitdem nicht erneut ausgeführt. `velin-command`, `velin-format` und `velin-session` sind nicht in C-ABI/Qt eingebunden.
+- Befund: Nach dem Etappe-3-Zwischenstand wurden `cargo test --workspace` (109 Tests), gezieltes Clippy und die Lizenzprüfung (37 externe Pakete) ausgeführt. `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` wurden seitdem nicht erneut ausgeführt. `velin-command`, `velin-format` und `velin-session` sind nicht in C-ABI/Qt eingebunden.
 - Auswirkung: Die vertraglich vorgesehene vollständige Qualitäts- und Reproduzierbarkeitsprüfung ist für den aktuellen HEAD nicht belegt. Die sichtbare Anwendung enthält weiterhin keine Befehlssitzung und kein Speichern.
 - Nächster Schritt: Vor einem Etappenabschluss Format, Clippy, Lizenz/Register, CMake/CTest, Release und Reproduzierbarkeit vollständig laufen lassen und die Logs/Nachweise in `TESTING.md`/`SESSION_HANDOFF.md` nachführen; C-ABI-Anbindung separat planen.
 
-### ISSUE-022 · Journal/Autosave noch nicht an eine Sitzung angebunden
+### ISSUE-022 · Journal/Autosave: Sitzungsanbindung vorhanden, UI- und Abbruchpfade offen
 
-- Status: `OPEN`.
-- Befund: `Journal::begin`/`append`/`recover_journal` und `save_velin` sind als Rust-API vorhanden. `velin-session::DocumentWorkspace` journalisiert nach jeder veröffentlichten Änderung, jedem Undo und jedem Redo und synchronisiert jeden Eintrag. Offen sind eine separate 60-s-/200-Änderungen-Kadenz, die Wiederherstellungswahl (Original/wiederhergestellte Kopie), die Anzeige von Zeit/Dateiname, Schreibabbruch an jedem Schritt, Voll-Datenträger/Zielwechsel und Ordneraktualisierung.
+- Status: `IN_PROGRESS`.
+- Befund: `Journal::begin`/`append`/`recover_journal`, `save_velin` und `create_velin` sind als Rust-API vorhanden. `velin-session::DocumentWorkspace` journalisiert nach jeder veröffentlichten Änderung, jedem Undo und jedem Redo, synchronisiert jeden Eintrag und kann neue Dokumente sowie wiederhergestellte Journalstände als neue Kopie speichern. Offen sind eine separate 60-s-/200-Änderungen-Kadenz, die UI-Auswahl Original/wiederhergestellte Kopie mit Zeit/Dateiname, Schreibabbruch an jedem Schritt, Voll-Datenträger/Zielwechsel und Ordneraktualisierung.
 - Auswirkung: X01-03 ist teilweise umgesetzt. Der Sitzungsdienst nutzt die Journalisierung automatisch; die Anwendung/Qt-Oberfläche ist noch nicht angebunden, und die Wiederherstellungsauswahl/Zeitanzeige fehlt.
-- Nächster Schritt: Wiederherstellungsauswahl Original/Kopie mit Zeit/Dateiname und Zahl der Änderungen, 60-s-/200-Änderungen-Kadenz, Schreibabbruch-/Datenträgervolltests, Neuanlage/Speichern unter neuem Namen sowie C-ABI/UI-Anbindung umsetzen.
+- Nächster Schritt: UI-Auswahl Original/Kopie mit Zeit/Dateiname und Zahl der Änderungen, 60-s-/200-Änderungen-Kadenz, Schreibabbruch-/Datenträgervolltests sowie C-ABI/UI-Anbindung umsetzen.
 
 ### RESOLVED-001 · Abweichung beim Spezifikationspfad
 

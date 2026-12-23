@@ -12,10 +12,10 @@ Etappe 2 ist abgeschlossen (D01 vollständig, D02-Modellkern). In Etappe 3 wurde
 
 1. **Dokumentrevision**: `velin-document` liefert `Revision` und `DocumentSnapshot`.
 2. **Befehlssitzung**: `velin-command` führt validierte Befehle atomar aus, verwaltet Revisionen, Undo/Redo, Auswahl/Cursor, Dirty-Zustand und Wiederholungszweige. Vierzehn Integrationstests beinhalten 100.000 Änderungen mit vollständigem Undo und Redo sowie Takt-Einfügen/-Löschen und Taktart-/Taktlängenänderungen.
-3. **Natives Format und Sicherung**: `velin-format` schreibt und liest `.velin` als ZIP64- oder Ordnerpaket, trennt Manifest, Score-Skelett, Musikblöcke (32 Takte), Styles, Views und Mixer, prüft SHA-256, speichert atomar mit rotierenden Sicherungen und führt ein wiederherstellbares Journal.
-4. **Sitzungskoordination**: `velin-session` verbindet eine Befehlssitzung mit Datei und Journal und journalisiert erfolgreiche Änderungen, Undo und Redo automatisch; Speichern und Fremdfassungsschutz laufen über `velin-format`.
+3. **Natives Format und Sicherung**: `velin-format` schreibt und liest `.velin` als ZIP64- oder Ordnerpaket, trennt Manifest, Score-Skelett, Musikblöcke (32 Takte), Styles, Views und Mixer, prüft SHA-256, speichert atomar mit rotierenden Sicherungen, legt neue Dateien exklusiv an und führt ein wiederherstellbares Journal.
+4. **Sitzungskoordination**: `velin-session` verbindet eine Befehlssitzung mit Datei und Journal und journalisiert erfolgreiche Änderungen, Undo und Redo automatisch; Speichern und Fremdfassungsschutz laufen über `velin-format`. Neue Dokumente und wiederhergestellte Journalstände können exklusiv unter einem neuen Namen gespeichert werden.
 
-Der Workspace hat aktuell **106 bestandene Rust-Tests**. Die Qt-Anwendung bindet die neuen Schichten noch nicht an. Es ist weiterhin keine Produktoberfläche und keine P-Abnahme erreicht.
+Der Workspace hat aktuell **109 bestandene Rust-Tests**. Die Qt-Anwendung bindet die neuen Schichten noch nicht an. Es ist weiterhin keine Produktoberfläche und keine P-Abnahme erreicht.
 
 **Etappe 3 ist nicht abgeschlossen.** Es fehlen unter anderem Taktartdialog, Taktteilung/-zusammenführung, rhythmische Umverteilung, Zwischenablage/Transposition, Ressourcen- und Fremdblöcke im Paket, Feldregister/Migrationen, read-only Öffnen, Wiederherstellungs-UI und Schreibabbruch-/Datenträgervollpfade. **P0 ist nicht abgeschlossen, P1 ist nicht begonnen.**
 
@@ -71,16 +71,17 @@ Der Workspace hat aktuell **106 bestandene Rust-Tests**. Die Qt-Anwendung bindet
 - Jede erfolgreiche Ausführung, jedes Undo und jedes Redo hängt einen kanonischen Dokumentstand ans Journal an und synchronisiert sofort. Scheitert der Journal-Schreibvorgang, bleibt die Musik im Speicher erhalten; das Journal wird abgehängt, der Fehler im `JournalOutcome` gemeldet und die Journaldatei bleibt für eine ausdrückliche Recovery/Verwerfung adressierbar.
 - `DocumentWorkspace::save` nutzt die atomare Sicherung mit erwarteter Vorfassung; bei einer veränderten Fremdfassung wird nicht überschrieben. Nach Erfolg markiert die Sitzung den Stand als gespeichert und übernimmt die neue Dateiprüfsumme.
 - `discard_journal` verwirft die Journaldatei nur auf ausdrücklichen Aufruf. `pending_recovery` liest eine vorhandene Journaldatei über die Format-Recovery aus, ohne sie zu verändern.
-- 2 Integrationstests in `crates/velin-session/tests/workspace.rs`: (1) Execute/Undo/Redo-Journalisierung, Wiedergabe der drei Journalstände, Sicherung mit Vorfassung und erneutes Öffnen; (2) Fremdfassungsschutz, Sitzungsspeicher trotz Speicherfehler, Journal-Verwerfen und deaktivierte Journalisierung.
-- **Noch nicht umgesetzt:** Neuanlage/Speichern unter neuem Namen, Auswahl Original/wiederhergestellte Kopie, Anzeige von Zeit/Dateiname/Zahl der Änderungen, separate 60-s-/200-Änderungen-Kadenz, Voll-Datenträger-/Zielwechselpfad, Schreibabbruchsimulation an jedem Schritt und C-ABI-Anbindung.
+- 4 Integrationstests in `crates/velin-session/tests/workspace.rs`: (1) Execute/Undo/Redo-Journalisierung, Wiedergabe der drei Journalstände, Sicherung mit Vorfassung und erneutes Öffnen; (2) Fremdfassungsschutz, Sitzungsspeicher trotz Speicherfehler, Journal-Verwerfen und deaktivierte Journalisierung; (3) Neuanlage mit Revision 0 und exklusivem Speichern unter neuem Namen; (4) Recovery eines Journalstands und Speichern als neue Kopie bei unverändertem Original.
+- `velin-format::create_velin` legt neue Pakete exklusiv an. `DocumentWorkspace::new`, `from_recovered` und `save_as_new` bilden die Bibliotheksgrundlage für Neuanlage und die Wahl einer wiederhergestellten Kopie, ohne das Original zu überschreiben.
+- **Noch nicht umgesetzt:** Oberflächen-/C-ABI-Auswahl zwischen Original und wiederhergestellter Kopie, Anzeige von Zeit/Dateiname/Zahl der Änderungen, separate 60-s-/200-Änderungen-Kadenz, Voll-Datenträger-/Zielwechselpfad und Schreibabbruchsimulation an jedem Schritt.
 
 ### 2.6 Tests, Lizenzen und Nachweise
 
 - Neue externe Abhängigkeiten: `flate2`, `unicode-normalization`, `zip` (sowie die transitiven Deflate-/ZIP-/Unicode-Pakete). Lizenzprüfung und `THIRD_PARTY.md` nachgeführt.
-- `velin-format`: 1 Unit-Test und 7 Integrationstests (Ordner-/ZIP-Rundlauf, Korruptions-/Versionsmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery, 53-Bit-sichere Ganzzahlen in Manifest/Modell).
-- `velin-command`: 14 Integrationstests; `velin-document`: 1 Unit-Test; `velin-session`: 2 Integrationstests; `velin-time`: zusätzlicher Serde-Test.
-- `cargo test --workspace --locked`: **106 Tests bestanden, 0 fehlgeschlagen**.
-- Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format` und `velin-session` mit `--all-targets --all-features --locked -- -D warnings`: bestanden (`build/clippy-stage3-8.log`).
+- `velin-format`: 1 Unit-Test und 8 Integrationstests (Ordner-/ZIP-Rundlauf, Korruptions-/Versionsmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery, 53-Bit-sichere Ganzzahlen, exklusive Neuanlage).
+- `velin-command`: 14 Integrationstests; `velin-document`: 1 Unit-Test; `velin-session`: 4 Integrationstests; `velin-time`: zusätzlicher Serde-Test.
+- `cargo test --workspace --locked`: **109 Tests bestanden, 0 fehlgeschlagen**.
+- Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format` und `velin-session` mit `--all-targets --all-features --locked -- -D warnings`: bestanden (`build/clippy-stage3-9.log`).
 - Lizenzprüfung: 21 Workspace-Pakete, 37 externe Cargo-Pakete zulässig.
 - **Noch nicht erneut ausgeführt:** `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` nach den Etappe-3-Änderungen. Die letzten vollständigen Läufe belegen Etappe 2 und sind nicht als Etappe-3-Nachweis zu verwenden.
 - Keine neue P03-/UI-/Audioleistungsmessung. Gemessen wurde lediglich die Testlaufzeit des 100.000-Änderungen-Debugtests (ca. 5,5 s im Test-Harness, kein Benchmark).
@@ -96,12 +97,12 @@ Der Workspace hat aktuell **106 bestandene Rust-Tests**. Die Qt-Anwendung bindet
 | `crates/velin-format/src/json.rs` | Kanonisches JSON, NFC, SHA-256-Hilfen. |
 | `crates/velin-format/src/package.rs` | Manifest, Ordner-/ZIP64-Paketierung, Paketprüfung, atomare Sicherung, Rotation, Fremdfassungsschutz. |
 | `crates/velin-format/src/journal.rs` | Journal, Synchronisierung, Recovery. |
-| `crates/velin-format/tests/native.rs` | 7 Integrationstests für Format, Sicherung, Journal und große Ganzzahlen. |
+| `crates/velin-format/tests/native.rs` | 8 Integrationstests für Format, Sicherung, Journal, große Ganzzahlen und exklusive Neuanlage. |
 | `crates/velin-session/src/workspace.rs` | `DocumentWorkspace` mit automatischer Journalisierung, geprüftem Speichern, Journal-Verwerfen und Recovery-Inspektion. |
-| `crates/velin-session/tests/workspace.rs` | 2 Integrationstests für Sitzung, Journalrecovery und Fremdfassungsschutz. |
+| `crates/velin-session/tests/workspace.rs` | 4 Integrationstests für Sitzung, Journalrecovery, Neuanlage und Fremdfassungsschutz. |
 | `crates/velin-time/src/lib.rs`, `crates/velin-model/src/*.rs` | Serde-Unterstützung der Modell- und Zeittypen. |
 | `Cargo.toml`, `crates/velin-format/Cargo.toml`, `Cargo.lock` | Neue Formatabhängigkeiten. |
-| `build/workspace-tests-stage3-6.log`, `build/command-signature-tests-3.log`, `build/clippy-stage3-8.log`, `build/license-stage3-2.log` | Lokale, nicht versionierte Nachweise des Zwischenstands. |
+| `build/workspace-tests-stage3-7.log`, `build/recovery-copy-tests-1.log`, `build/clippy-stage3-9.log`, `build/license-stage3-2.log` | Lokale, nicht versionierte Nachweise des Zwischenstands. |
 | `REQUIREMENTS.tsv`, `DEVELOPMENT_STATUS.md`, `ARCHITECTURE.md`, `KNOWN_ISSUES.md`, `TESTING.md`, `PERFORMANCE.md` | Nachzuführender Projektstand. |
 
 Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefmatrix.tsv`, `Inventar.tsv`, `00-Start.md`, V01–V03 und `Kapitel/*` wurden nicht verändert. `Prompts/` bleibt unverändert.
@@ -110,10 +111,10 @@ Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefm
 
 | Prüfung | Ergebnis |
 |---|---|
-| `cargo test --workspace --locked` | **106 bestanden, 0 fehlgeschlagen**; Format-, Befehls- und Sitzungstests enthalten |
+| `cargo test --workspace --locked` | **109 bestanden, 0 fehlgeschlagen**; Format-, Befehls- und Sitzungstests enthalten |
 | `cargo test -p velin-command` | 14 Integrationstests bestanden, darunter 100.000 Änderungen mit Undo/Redo (Debug ca. 5,5 s) |
-| `cargo test -p velin-format` | 1 Unit-Test und 7 Integrationstests bestanden |
-| `cargo test -p velin-session` | 2 Integrationstests bestanden |
+| `cargo test -p velin-format` | 1 Unit-Test und 8 Integrationstests bestanden |
+| `cargo test -p velin-session` | 4 Integrationstests bestanden |
 | `cargo clippy -p velin-time -p velin-model -p velin-document -p velin-command -p velin-format -p velin-session --all-targets --all-features --locked -- -D warnings` | bestanden |
 | `./scripts/audit-licenses.py` | 21 Workspace-Pakete, 37 externe Cargo-Pakete zulässig |
 | `./scripts/check.sh` nach Etappe 3 | **nicht ausgeführt**; letzter Lauf belegt Etappe 2 |
@@ -179,4 +180,5 @@ Die vollständige Etappenprüfung bleibt `./scripts/check.sh`, ergänzt um Relea
 - Die 53-Bit-sicheren JSON-Ganzzahlen wurden als lokaler Commit `eaa0c43` (`feat: serialize large integers safely in JSON`) gesichert; die Gedächtnisnachführung dazu ist `f6fee57`.
 - Die automatische Sitzungsjournalisierung wurde als lokaler Commit `8bc0577` (`feat: coordinate sessions with automatic journaling`) gesichert; die zusätzliche Sitzungstestprüfung ist `a50241d`. Die Nachführung dieses Handoffs folgt als weiterer Dokumentationscommit; `git log` ist maßgeblich.
 - Die Taktart-/Taktlängenänderung wurde als lokaler Commit `c85de29` (`feat: add safe measure signature changes`) gesichert. Die Nachführung dieses Handoffs folgt als weiterer Dokumentationscommit; `git log` ist maßgeblich.
+- Die exklusive Neuanlage und das Speichern wiederhergestellter Kopien wurden als lokaler Commit `0e9f0bc` (`feat: add exclusive creation and recovered-copy workspaces`) gesichert. Die Nachführung dieses Handoffs folgt als weiterer Dokumentationscommit; `git log` ist maßgeblich.
 - Die Spezifikationsdateien sind unverändert. `Prompts/` ist extern hinzugekommen, versioniert und bleibt inhaltlich unverändert.
