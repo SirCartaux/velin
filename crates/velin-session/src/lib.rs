@@ -2,11 +2,24 @@
 //!
 //! **Lokale Sitzung und Benutzerprofile**
 //!
-//! Verantwortung: Einstellungen, Arbeitsbereiche, Kürzel, zuletzt geöffnete Dateien, Sitzungswiederanlauf und lokale Ansichts-/Fensterzustände.
+//! Verantwortung: Einstellungen, Arbeitsbereiche, Kürzel, zuletzt geöffnete
+//! Dateien, Sitzungswiederanlauf und lokale Ansichts-/Fensterzustände. Der
+//! [`DocumentWorkspace`] koordiniert genau eine [`DocumentSession`] mit dem
+//! Dateiziel und einem optionalen Journal.
 //!
-//! Grenzen: keine Musikwahrheit, keine Zugangsdaten und keine Gerätekennungen im Dokument. Der Score wird durch Arbeitsbereiche nie verändert. Die fachliche Implementierung beginnt in Etappe 2.
+//! Grenzen: keine zweite Musikwahrheit, keine Zugangsdaten und keine
+//! Gerätekennungen im Dokument. Der Score wird durch den Arbeitsbereich nur
+//! über die Befehlssitzung verändert; jede Änderung wird validiert und
+//! atomar veröffentlicht. Die automatische Sitzungssicherung ist eine
+//! Bibliotheks-API und noch nicht an die Qt-Oberfläche angebunden.
 //!
-//! Diese Crate ist in Etappe 1 eine verbindliche Modulgrenze. Die fachliche
-//! Implementierung folgt in Etappe 2.
+//! [`DocumentSession`]: velin_command::DocumentSession
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod error;
+mod workspace;
+
+pub use error::WorkspaceError;
+pub use workspace::{CommandOutcome, DocumentWorkspace, JournalOutcome, pending_recovery};

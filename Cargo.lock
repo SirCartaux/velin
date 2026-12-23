@@ -387,6 +387,13 @@ version = "0.1.0"
 [[package]]
 name = "velin-session"
 version = "0.1.0"
+dependencies = [
+ "velin-command",
+ "velin-document",
+ "velin-format",
+ "velin-model",
+ "velin-time",
+]
 
 [[package]]
 name = "velin-testkit"

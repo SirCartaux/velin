@@ -1,7 +1,7 @@
 //! Fortlaufendes Journal für ungesicherte Änderungen und die Wiederherstellung.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::io::{Seek, SeekFrom, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -92,7 +92,12 @@ impl Journal {
         if path.exists() {
             return Err(FormatError::TargetExists(path.display().to_string()));
         }
-        let file = match OpenOptions::new().write(true).create_new(true).open(path) {
+        let file = match OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(path)
+        {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 return Err(FormatError::TargetExists(path.display().to_string()));
@@ -156,8 +161,23 @@ impl Journal {
             document,
         };
         let bytes = encode(&entry)?;
-        self.file.write_all(&bytes)?;
-        self.file.sync_data()?;
+        let previous_length = self.file.seek(SeekFrom::End(0))?;
+        let write_result = (|| -> std::io::Result<()> {
+            self.file.write_all(&bytes)?;
+            self.file.sync_data()
+        })();
+        if let Err(error) = write_result {
+            let reset_result = self
+                .file
+                .set_len(previous_length)
+                .and_then(|()| self.file.seek(SeekFrom::End(0)).map(|_| ()));
+            return match reset_result {
+                Ok(()) => Err(error.into()),
+                Err(reset_error) => Err(FormatError::journal(format!(
+                    "Journalschreibfehler ({error}); Rücksetzen fehlgeschlagen ({reset_error})"
+                ))),
+            };
+        }
         self.sequence = sequence;
         self.last_revision = revision;
         self.last_sha256 = payload_sha256;

@@ -11,3 +11,10 @@ description = "Lokale Sitzung und Benutzerprofile"
 workspace = true
 
 [dependencies]
+velin-command.workspace = true
+velin-document.workspace = true
+velin-format.workspace = true
+velin-model.workspace = true
+
+[dev-dependencies]
+velin-time.workspace = true

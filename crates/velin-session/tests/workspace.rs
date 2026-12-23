@@ -1,0 +1,338 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use velin_command::InsertEventCommand;
+use velin_document::Revision;
+use velin_format::{FormatError, file_sha256, read_velin, recover_journal, write_velin};
+use velin_model::*;
+use velin_session::{DocumentWorkspace, JournalOutcome, WorkspaceError, pending_recovery};
+use velin_time::Rational64;
+
+static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
+
+struct TemporaryDirectory {
+    path: PathBuf,
+}
+
+impl TemporaryDirectory {
+    fn new() -> Self {
+        loop {
+            let counter = NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!(
+                "velin-session-test-{}-{counter}",
+                std::process::id()
+            ));
+            match fs::create_dir(&path) {
+                Ok(()) => return Self { path },
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("temporäres Verzeichnis: {error}"),
+            }
+        }
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TemporaryDirectory {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+struct TestContext {
+    next_id: u64,
+    next_order: u64,
+}
+
+impl TestContext {
+    fn new() -> Self {
+        Self {
+            next_id: 1,
+            next_order: 1,
+        }
+    }
+
+    fn id(&mut self) -> ObjectId {
+        let value = self.next_id;
+        self.next_id += 1;
+        let mut bytes = [0_u8; 16];
+        bytes[..8].copy_from_slice(&value.to_le_bytes());
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = 0x80;
+        ObjectId::from_v4_bytes(bytes).expect("gültige UUIDv4")
+    }
+
+    fn order(&mut self) -> u64 {
+        let value = self.next_order;
+        self.next_order += 1;
+        value
+    }
+}
+
+fn rational(numerator: i64, denominator: i64) -> Rational64 {
+    Rational64::new(numerator, denominator).expect("gültiger Bruch")
+}
+
+fn playing_range() -> PlayingRange {
+    PlayingRange::new(
+        SoundingRange::new(
+            SoundingPitch::new(rational(36, 1), 0),
+            SoundingPitch::new(rational(84, 1), 0),
+        ),
+        SoundingRange::new(
+            SoundingPitch::new(rational(24, 1), 0),
+            SoundingPitch::new(rational(96, 1), 0),
+        ),
+    )
+}
+
+struct Fixture {
+    document: Document,
+    staff_id: ObjectId,
+    measure_id: ObjectId,
+}
+
+fn fixture(ctx: &mut TestContext) -> Fixture {
+    let measure = Measure::from_signature(
+        ctx.id(),
+        TimeSignature::simple(4, 4).expect("4/4"),
+        Barline::Single,
+        Barline::Single,
+    )
+    .expect("Takt");
+    let measure_id = measure.id();
+    let score_id = ctx.id();
+    let instrument_id = ctx.id();
+    let staff_id = ctx.id();
+    let style_id = ctx.id();
+    let channel_id = ctx.id();
+    let master_id = ctx.id();
+    let document_id = ctx.id();
+
+    let mut score = Score::new(score_id, "Sitzungssatz");
+    score.measures.push(measure);
+    let mut staff = Staff::new(
+        staff_id,
+        instrument_id,
+        StaffType::new(StaffFamily::Standard, 5).expect("fünf Linien"),
+    );
+    staff.measures.push(StaffMeasure::empty(measure_id));
+    let mut instrument = Instrument::new(
+        instrument_id,
+        "flute",
+        "Flöte",
+        "Fl.",
+        Transposition::IDENTITY,
+    );
+    instrument.playing_range = Some(playing_range());
+    instrument.sound_channel = Some(channel_id);
+    instrument.staves.push(staff);
+    score.instruments.push(instrument);
+
+    let mut master = ScoreView::new(
+        master_id,
+        "Partitur",
+        ViewKind::Master,
+        PitchDisplay::Sounding,
+    );
+    let mut source = ViewSource::new(score_id);
+    source.staves.push(ViewStaff {
+        staff_id,
+        voices: VoiceMask::ALL,
+    });
+    master.sources.push(source);
+
+    let mut document = Document::new(
+        document_id,
+        Metadata::new("Sitzungstest", "Anonym", "Public Domain", "de"),
+    );
+    document.style = Some(style_id);
+    document.styles.push(Style::new(style_id, "Teststil"));
+    document.master_view = Some(master_id);
+    document.views.push(master);
+    document.scores.push(score);
+    document.mixer.tracks.push(MixerTrack::new(
+        channel_id,
+        "Flöte",
+        MixerTarget::Instrument { instrument_id },
+    ));
+    document.validate().expect("gültiges Ausgangsdokument");
+    Fixture {
+        document,
+        staff_id,
+        measure_id,
+    }
+}
+
+fn note_event(ctx: &mut TestContext, staff_id: ObjectId, measure_id: ObjectId) -> Event {
+    let event_id = ctx.id();
+    let written = WrittenPitch::new(PitchStep::C, 4, Rational64::ZERO);
+    let head = NoteHead::from_written(
+        ctx.id(),
+        event_id,
+        written,
+        Transposition::IDENTITY,
+        250,
+        ctx.order(),
+    )
+    .expect("gültiger Kopf");
+    Event::new(EventSpec {
+        id: event_id,
+        staff_id,
+        measure_id,
+        offset: Rational64::ZERO,
+        voice: VoiceNumber::ONE,
+        base_value: NoteValue::QUARTER,
+        dots: Dots::NONE,
+        kind: EventKind::Chord { heads: vec![head] },
+        creation_order: ctx.order(),
+    })
+    .expect("gültiges Ereignis")
+}
+
+#[test]
+fn workspace_journals_edits_undo_redo_and_saves() {
+    let mut ctx = TestContext::new();
+    let fixture = fixture(&mut ctx);
+    let initial_document = fixture.document.clone();
+    let temporary = TemporaryDirectory::new();
+    let path = temporary.path().join("sitzung.velin");
+    let journal_path = temporary.path().join("sitzung.journal");
+    write_velin(&fixture.document, Revision::new(1), &path).expect("Datei schreiben");
+    let sha_before = file_sha256(&path).expect("Prüfsumme");
+    let mut workspace = DocumentWorkspace::open(&path).expect("Sitzung öffnen");
+    assert_eq!(workspace.revision(), Revision::new(1));
+    assert!(!workspace.is_dirty());
+    assert_eq!(workspace.expected_file_sha256(), sha_before);
+    assert_eq!(workspace.file_path(), path);
+
+    workspace
+        .attach_journal(&journal_path)
+        .expect("Journal anhängen");
+    assert_eq!(workspace.journal_path(), Some(journal_path.as_path()));
+    assert!(matches!(
+        workspace.attach_journal(&journal_path),
+        Err(WorkspaceError::JournalAlreadyAttached)
+    ));
+
+    let event = note_event(&mut ctx, fixture.staff_id, fixture.measure_id);
+    let event_id = event.id();
+    let executed = workspace
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Ereignis einsetzen");
+    assert_eq!(executed.result.revision, Revision::new(2));
+    assert!(matches!(executed.journal, JournalOutcome::Written(1)));
+    assert!(workspace.is_dirty());
+    let final_document = workspace.document().clone();
+
+    let undone = workspace
+        .undo()
+        .expect("Rückgängig ausführen")
+        .expect("Schritt vorhanden");
+    assert_eq!(undone.result.revision, Revision::new(3));
+    assert!(matches!(undone.journal, JournalOutcome::Written(2)));
+    let redone = workspace
+        .redo()
+        .expect("Wiederholen ausführen")
+        .expect("Schritt vorhanden");
+    assert_eq!(redone.result.revision, Revision::new(4));
+    assert!(matches!(redone.journal, JournalOutcome::Written(3)));
+    assert_eq!(workspace.document(), &final_document);
+
+    let unsaved_file = read_velin(&path).expect("alte Datei lesen");
+    assert_eq!(unsaved_file.revision, Revision::new(1));
+    assert_eq!(unsaved_file.document, initial_document);
+
+    let report = workspace.save().expect("Datei sichern");
+    assert_eq!(report.revision, Revision::new(4));
+    assert_eq!(report.sha256, file_sha256(&path).expect("neue Prüfsumme"));
+    assert!(!workspace.is_dirty());
+    assert_eq!(workspace.expected_file_sha256(), report.sha256);
+    let backup = report.backup.expect("Sicherung der Vorfassung");
+    let backup_file = read_velin(&backup).expect("Sicherung lesen");
+    assert_eq!(backup_file.revision, Revision::new(1));
+    assert_eq!(backup_file.document, initial_document);
+    let saved_file = read_velin(&path).expect("neue Datei lesen");
+    assert_eq!(saved_file.revision, Revision::new(4));
+    assert_eq!(saved_file.document, final_document);
+
+    assert!(
+        final_document.scores[0].instruments[0].staves[0].measures[0]
+            .voices
+            .voices[0]
+            .iter()
+            .any(|existing| existing.id() == event_id)
+    );
+    let recovery = recover_journal(&journal_path).expect("Journal wiederherstellen");
+    assert_eq!(recovery.valid_entries, 3);
+    assert_eq!(recovery.revision, Some(Revision::new(4)));
+    assert_eq!(recovery.document.as_ref(), Some(&final_document));
+    assert!(recovery.first_invalid_entry.is_none());
+    assert!(
+        pending_recovery(&journal_path)
+            .expect("Recovery prüfen")
+            .is_some()
+    );
+
+    let mut reopened = DocumentWorkspace::open(&path).expect("Datei erneut öffnen");
+    assert!(matches!(
+        reopened.attach_journal(&journal_path),
+        Err(WorkspaceError::Format(FormatError::TargetExists(_)))
+    ));
+}
+
+#[test]
+fn workspace_detects_foreign_saves_and_can_discard_the_journal() {
+    let mut ctx = TestContext::new();
+    let fixture = fixture(&mut ctx);
+    let temporary = TemporaryDirectory::new();
+    let path = temporary.path().join("sitzung.velin");
+    let journal_path = temporary.path().join("sitzung.journal");
+    write_velin(&fixture.document, Revision::new(1), &path).expect("Datei schreiben");
+    let mut workspace = DocumentWorkspace::open(&path).expect("Sitzung öffnen");
+    workspace
+        .attach_journal(&journal_path)
+        .expect("Journal anhängen");
+    let event = note_event(&mut ctx, fixture.staff_id, fixture.measure_id);
+    let executed = workspace
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Ereignis einsetzen");
+    assert!(matches!(executed.journal, JournalOutcome::Written(1)));
+
+    write_velin(&fixture.document, Revision::new(99), &path).expect("Fremdfassung schreiben");
+    let foreign_sha = file_sha256(&path).expect("Fremdprüfsumme");
+    let error = workspace
+        .save()
+        .expect_err("Fremdfassung darf nicht überschrieben werden");
+    assert!(matches!(
+        error,
+        WorkspaceError::Format(FormatError::ConcurrentModification(_))
+    ));
+    assert_eq!(file_sha256(&path).expect("unverändert"), foreign_sha);
+    assert_eq!(
+        read_velin(&path).expect("Fremdfassung lesen").revision,
+        Revision::new(99)
+    );
+    assert!(workspace.is_dirty());
+
+    workspace.discard_journal().expect("Journal verwerfen");
+    assert_eq!(workspace.journal_path(), None);
+    assert!(!journal_path.exists());
+    assert!(
+        pending_recovery(&journal_path)
+            .expect("Recovery prüfen")
+            .is_none()
+    );
+    let undone = workspace
+        .undo()
+        .expect("Rückgängig ausführen")
+        .expect("Schritt vorhanden");
+    assert!(matches!(undone.journal, JournalOutcome::Disabled));
+    assert!(matches!(
+        workspace.discard_journal(),
+        Err(WorkspaceError::NoJournal)
+    ));
+}
