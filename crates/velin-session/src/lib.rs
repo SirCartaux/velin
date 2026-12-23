@@ -22,4 +22,7 @@ mod error;
 mod workspace;
 
 pub use error::WorkspaceError;
-pub use workspace::{CommandOutcome, DocumentWorkspace, JournalOutcome, pending_recovery};
+pub use workspace::{
+    CommandOutcome, DocumentWorkspace, JournalOutcome, RecoveryInfo, inspect_recovery,
+    pending_recovery,
+};

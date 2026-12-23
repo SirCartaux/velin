@@ -6,7 +6,9 @@ use velin_command::InsertEventCommand;
 use velin_document::Revision;
 use velin_format::{FormatError, file_sha256, read_velin, recover_journal, write_velin};
 use velin_model::*;
-use velin_session::{DocumentWorkspace, JournalOutcome, WorkspaceError, pending_recovery};
+use velin_session::{
+    DocumentWorkspace, JournalOutcome, WorkspaceError, inspect_recovery, pending_recovery,
+};
 use velin_time::Rational64;
 
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
@@ -417,4 +419,100 @@ fn recovered_journal_can_be_saved_as_a_new_copy_without_touching_original() {
     assert_eq!(original.document, original_document);
     assert!(original_path.is_file());
     assert!(copy_path.is_file());
+}
+
+#[test]
+fn save_copy_preserves_current_target_original_and_dirty_state() {
+    let mut ctx = TestContext::new();
+    let fixture = fixture(&mut ctx);
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_id;
+    let temporary = TemporaryDirectory::new();
+    let original_path = temporary.path().join("original.velin");
+    let copy_path = temporary.path().join("kopie.velin");
+    write_velin(&fixture.document, Revision::new(1), &original_path).expect("Datei schreiben");
+    let original_file = read_velin(&original_path).expect("Original lesen");
+    let original_sha = file_sha256(&original_path).expect("Prüfsumme");
+    let mut workspace = DocumentWorkspace::open(&original_path).expect("Sitzung öffnen");
+    let event = note_event(&mut ctx, staff_id, measure_id);
+    workspace
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Ereignis einsetzen");
+    let expected_document = workspace.document().clone();
+    let expected_revision = workspace.revision();
+    assert!(workspace.is_dirty());
+    assert_eq!(workspace.file_path(), Some(original_path.as_path()));
+    assert_eq!(
+        workspace.expected_file_sha256(),
+        Some(original_sha.as_str())
+    );
+
+    let report = workspace.save_copy(&copy_path).expect("Kopie speichern");
+    assert_eq!(report.revision, expected_revision);
+    let copy = read_velin(&copy_path).expect("Kopie lesen");
+    assert_eq!(copy.document, expected_document);
+    assert_eq!(copy.revision, expected_revision);
+    let original_after_copy = read_velin(&original_path).expect("Original erneut lesen");
+    assert_eq!(original_after_copy.document, original_file.document);
+    assert_eq!(original_after_copy.revision, Revision::new(1));
+    assert_eq!(workspace.file_path(), Some(original_path.as_path()));
+    assert_eq!(
+        workspace.expected_file_sha256(),
+        Some(original_sha.as_str())
+    );
+    assert!(workspace.is_dirty());
+    let error = workspace
+        .save_copy(&copy_path)
+        .expect_err("vorhandene Kopie darf nicht ersetzt werden");
+    assert!(matches!(
+        error,
+        WorkspaceError::Format(FormatError::TargetExists(_))
+    ));
+
+    workspace.save().expect("Original speichern");
+    let original_after_save = read_velin(&original_path).expect("Original nach Speichern lesen");
+    assert_eq!(original_after_save.document, expected_document);
+    assert_eq!(original_after_save.revision, expected_revision);
+    assert!(!workspace.is_dirty());
+}
+
+#[test]
+fn inspect_recovery_exposes_journal_name_time_and_counts() {
+    let mut ctx = TestContext::new();
+    let fixture = fixture(&mut ctx);
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_id;
+    let temporary = TemporaryDirectory::new();
+    let original_path = temporary.path().join("original.velin");
+    let journal_path = temporary.path().join("original.journal");
+    write_velin(&fixture.document, Revision::new(1), &original_path).expect("Datei schreiben");
+    let mut workspace = DocumentWorkspace::open(&original_path).expect("Sitzung öffnen");
+    workspace
+        .attach_journal(&journal_path)
+        .expect("Journal anhängen");
+    let event = note_event(&mut ctx, staff_id, measure_id);
+    workspace
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Ereignis einsetzen");
+    drop(workspace);
+
+    let info = inspect_recovery(&journal_path)
+        .expect("Journal prüfen")
+        .expect("Journal vorhanden");
+    assert_eq!(info.journal_path, journal_path);
+    assert_eq!(info.journal_file_name, "original.journal");
+    assert!(info.modified.is_some());
+    assert_eq!(info.recovery.valid_entries, 1);
+    assert_eq!(info.recovery.first_invalid_entry, None);
+    assert_eq!(info.recovery.revision, Some(Revision::new(2)));
+    assert!(info.recovery.document.is_some());
+    assert_eq!(
+        info.recovery.document.as_ref(),
+        Some(&info.recovery.document.clone().unwrap())
+    );
+    assert!(
+        inspect_recovery(&temporary.path().join("fehlt.journal"))
+            .expect("fehlendes Journal")
+            .is_none()
+    );
 }

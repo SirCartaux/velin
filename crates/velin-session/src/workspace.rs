@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use velin_command::{
     CommandPreview, CommandResult, Cursor, DocumentSession, EditCommand, Selection,
@@ -25,6 +26,20 @@ pub enum JournalOutcome {
     /// anschließend vom Arbeitsbereich abgehängt. Die Musik bleibt im
     /// Speicher erhalten.
     Failed(FormatError),
+}
+
+/// Zusammenfassung einer vorhandenen Journalwiederherstellung für die
+/// Anzeige und die Auswahl zwischen Original und Kopie.
+#[derive(Debug)]
+pub struct RecoveryInfo {
+    /// Pfad der Journaldatei.
+    pub journal_path: PathBuf,
+    /// Dateiname der Journaldatei.
+    pub journal_file_name: String,
+    /// Zeitpunkt der letzten Änderung der Journaldatei, sofern verfügbar.
+    pub modified: Option<SystemTime>,
+    /// Gültige Journalkette mit Dokumentstand und Zählerständen.
+    pub recovery: JournalRecovery,
 }
 
 /// Ergebnis einer veröffentlichten Änderung oder Rücknahme.
@@ -273,6 +288,23 @@ impl DocumentWorkspace {
         Ok(report)
     }
 
+    /// Speichert den aktuellen Stand als Kopie unter einem neuen Namen.
+    ///
+    /// Die Kopie wird exklusiv angelegt. Das aktuelle Dateiziel, seine
+    /// erwartete Prüfsumme und der Gespeichert-/Ungespeichert-Zustand der
+    /// Sitzung bleiben unverändert. Die Kopie enthält bei Bedarf auch
+    /// ungespeicherte Änderungen.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`WorkspaceError::Format`] mit
+    /// [`FormatError::TargetExists`], wenn das Ziel bereits existiert, oder
+    /// Format-/Dateisystemfehler.
+    pub fn save_copy(&self, path: &Path) -> Result<SaveReport, WorkspaceError> {
+        let report = create_velin(self.session.document(), self.session.revision(), path)?;
+        Ok(report)
+    }
+
     /// Berechnet eine Vorschau ohne Mutation.
     ///
     /// # Errors
@@ -395,4 +427,32 @@ pub fn pending_recovery(path: &Path) -> Result<Option<JournalRecovery>, Workspac
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+
+/// Prüft eine Journaldatei und liefert die Daten für die
+/// Wiederherstellungsanzeige.
+///
+/// Die Datei wird nicht verändert. Neben der gültigen Journalkette enthält
+/// das Ergebnis den Journal-Dateinamen und, sofern das Dateisystem ihn
+/// liefert, den Zeitpunkt der letzten Änderung. Ein nicht vorhandenes Journal
+/// liefert `Ok(None)`.
+///
+/// # Errors
+///
+/// Liefert Dateisystem- oder Journalfehler.
+pub fn inspect_recovery(path: &Path) -> Result<Option<RecoveryInfo>, WorkspaceError> {
+    let Some(recovery) = pending_recovery(path)? else {
+        return Ok(None);
+    };
+    let metadata = fs::metadata(path)?;
+    let journal_file_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(Some(RecoveryInfo {
+        journal_path: path.to_path_buf(),
+        journal_file_name,
+        modified: metadata.modified().ok(),
+        recovery,
+    }))
 }
