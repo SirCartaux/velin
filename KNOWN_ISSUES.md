@@ -1,7 +1,7 @@
 # KNOWN_ISSUES.md — Bekannte Fehler, Risiken und offene Voraussetzungen
 
 Stand: 2026-12-23  
-Status: Etappe 1 (technische Basis, Diagnoseanwendung) und Etappe 2 (vollständiges D01-Datenmodell, D02-Modellkern) sind abgeschlossen. Etappe 3 (Bearbeitung, Undo und Speicherung) ist als Zwischenstand begonnen: Revisions-/Befehlssitzung, erste Befehle mit Undo/Redo, vorläufiges natives `.velin`-Format, atomare Sicherung und Journal sind vorhanden. Es gibt **keine bekannten Fehler in den ausgeführten Unit-/Integrationsprüfungen**; die vollständige Etappenprüfung nach Etappe 3 steht jedoch aus. Die sichtbare Anwendung ist weiterhin die Diagnosehülle; Musik-Bedienfunktionen, UI-Anbindung und eine vollständige Produktkorrektheit im Sinne der Matrix fehlen.
+Status: Etappe 1 (technische Basis, Diagnoseanwendung) und Etappe 2 (vollständiges D01-Datenmodell, D02-Modellkern) sind abgeschlossen. Etappe 3 (Bearbeitung, Undo und Speicherung) ist als Zwischenstand begonnen: Revisions-/Befehlssitzung, erste Befehle mit Undo/Redo, vorläufiges natives `.velin`-Format, atomare Sicherung, Journal und automatische Sitzungsjournalisierung sind vorhanden. Es gibt **keine bekannten Fehler in den ausgeführten Unit-/Integrationsprüfungen**; die vollständige Etappenprüfung nach Etappe 3 steht jedoch aus. Die sichtbare Anwendung ist weiterhin die Diagnosehülle; Musik-Bedienfunktionen, UI-Anbindung und eine vollständige Produktkorrektheit im Sinne der Matrix fehlen.
 
 Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorhanden, `RESOLVED` = belegt behoben.
 
@@ -30,7 +30,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 | ISSUE-019 | Hoch | IN_PROGRESS | Etappe 3 | Etappe 3 ist unvollständig: Taktart, Taktteilung/-zusammenführung, rhythmische Umverteilung, Überschreiben/Bindungen, Zwischenablage/Transposition/Skalierung und Zeitabschnittsregeln fehlen; Takt einfügen/löschen ist vorhanden. | Etappenabschluss, D03–D05. |
 | ISSUE-020 | Mittel | IN_PROGRESS | Format/X01 | Der vorläufige `.velin`-Writer hat offene X01-Abweichungen: Ressourcen in `score.json` statt `assets/`/`foreign/`, kein `preview.png`, optionale Feld-/Vererbungssemantik, Feldregister, Migrationen und read-only Öffnen fehlen. | P0.7, X01-Vertrag, langfristige Dateikompatibilität. |
 | ISSUE-021 | Mittel | OPEN | Verifikation | Nach den Etappe-3-Änderungen wurden `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` nicht erneut ausgeführt; neue Kernschnittstellen sind nicht in C-ABI/Qt eingebunden. | Etappenabschluss, Plattform-/Produktnachweis. |
-| ISSUE-022 | Mittel | OPEN | Sicherung | Journal und atomare Speicherung sind als API vorhanden, aber nicht an eine automatische Sitzungsschicht/Autosave-Kadenz/Wiederherstellungsoberfläche angebunden; Schreibabbruch an jedem Schritt, Voll-Datenträger und Ordneraktualisierung sind nicht getestet. | X01-03, Wiederherstellungsverhalten. |
+| ISSUE-022 | Mittel | IN_PROGRESS | Sicherung | Journal und atomare Speicherung sind über `velin-session::DocumentWorkspace` automatisch an Execute/Undo/Redo angebunden und synchronisieren jeden Eintrag. Offen bleiben 60-s-/200-Änderungen-Kadenz, Schreibabbruch an jedem Schritt, Voll-Datenträger, Ordneraktualisierung und Wiederherstellungs-UI. | X01-03, Wiederherstellungsverhalten. |
 | RESOLVED-001 | — | RESOLVED | Übergabe | Ein Ordner `specification` ist nicht vorhanden; die Dateien liegen in der Projektwurzel. | Erledigt durch DEC-0001; keine Umbenennung. |
 
 ## 2. Einzelbeschreibungen
@@ -38,7 +38,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ### ISSUE-001 · Technische Basis, Modell, Befehlssitzung und vorläufige Speicherung vorhanden
 
 - Status: `IN_PROGRESS`.
-- Befund: Cargo-Workspace mit 21 Paketen, Qt-6.8.3/C++20-Diagnoseanwendung, C-ABI v1, automatisierte Tests und Reproduzierbarkeitsnachweis sind implementiert. Etappe 2 ergänzt das vollständige D01-Datenmodell und den D02-Modellkern; Etappe 3 hat `velin-document`, `velin-command` (erste Befehle, Undo/Redo) und `velin-format` (vorläufiges `.velin`, Sicherung, Journal) hinzugefügt. Es gibt weiterhin keine Produktoberfläche, keine Anbindung der neuen Kernschnittstellen an C-ABI/Qt, keinen Satz, keine Wiedergabe, kein Audio und kein MIDI.
+- Befund: Cargo-Workspace mit 21 Paketen, Qt-6.8.3/C++20-Diagnoseanwendung, C-ABI v1, automatisierte Tests und Reproduzierbarkeitsnachweis sind implementiert. Etappe 2 ergänzt das vollständige D01-Datenmodell und den D02-Modellkern; Etappe 3 hat `velin-document`, `velin-command` (erste Befehle, Undo/Redo), `velin-format` (vorläufiges `.velin`, Sicherung, Journal) und `velin-session` (automatische Sitzungsjournalisierung) hinzugefügt. Es gibt weiterhin keine Produktoberfläche, keine Anbindung der neuen Kernschnittstellen an C-ABI/Qt, keinen Satz, keine Wiedergabe, kein Audio und kein MIDI.
 - Auswirkung: Die Anwendung startet und die Rust-Qt-Verbindung ist nachgewiesen; die 360 Produktanforderungen und die vollständige Etappe 3 bleiben offen. Grüne Infrastruktur-, Modell-, Befehls- und Formattests ersetzen keine musikfachliche Produktabnahme.
 - Nächster Schritt: Etappe 3 fortsetzen (Taktart-/Taktoperationen, Umverteilung, Zwischenablage/Transposition, Formatassets, automatische Sicherung) und die vollständigen Prüfläufe nachführen; unabhängig davon P0 fortsetzen.
 
@@ -169,7 +169,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ### ISSUE-019 · Etappe 3 ist unvollständig
 
 - Status: `IN_PROGRESS`.
-- Befund: Umgesetzt sind Dokumentrevision, Befehlssitzung, Undo/Redo, erste Ereignis-/Kopf-/Wert-/Taktbefehle, vorläufiges `.velin`-Format, atomare Dateisicherung mit Rotation und Journal/Recovery. Taktart-/Gültigkeitsdaten, lokale/unabhängige Achsen, rhythmische Umverteilung, Überschreiben/Bindungen, Taktteilung/-zusammenführung, Zwischenablage, Verschieben/Skalieren/Transponieren und Zeitabschnittsregeln fehlen; Takt einfügen/löschen ist als erster Taktoperationsschritt vorhanden.
+- Befund: Umgesetzt sind Dokumentrevision, Befehlssitzung, Undo/Redo, erste Ereignis-/Kopf-/Wert-/Taktbefehle, vorläufiges `.velin`-Format, atomare Dateisicherung mit Rotation, Journal/Recovery und Sitzungskoordination mit automatischer Journalisierung. Taktart-/Gültigkeitsdaten, lokale/unabhängige Achsen, rhythmische Umverteilung, Überschreiben/Bindungen, Taktteilung/-zusammenführung, Zwischenablage, Verschieben/Skalieren/Transponieren und Zeitabschnittsregeln fehlen; Takt einfügen/löschen ist als erster Taktoperationsschritt vorhanden.
 - Auswirkung: Die Etappe-3-Acceptance ist nicht vollständig. Die vorhandenen Befehle decken nur einen Teil von D04/D05 ab; die 100.000-Änderungen-Prüfung belegt Transaktions-/Undo-Fähigkeit, nicht die vollständige Befehlssemantik.
 - Nächster Schritt: D03/D04-Pakete zu Taktart/Takt/Umverteilung und D05-Pakete zu Zwischenablage/Transformation bauen; jeden Schritt mit eigenen Tests, Registereintrag und Handoff belegen.
 
@@ -183,16 +183,16 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ### ISSUE-021 · Vollständige Etappenprüfung nach Etappe 3 steht aus
 
 - Status: `OPEN`.
-- Befund: Nach dem Etappe-3-Zwischenstand wurden `cargo test --workspace` (102 Tests), gezieltes Clippy und die Lizenzprüfung (37 externe Pakete) ausgeführt. `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` wurden seitdem nicht erneut ausgeführt. `velin-command`/`velin-format` sind nicht in C-ABI/Qt eingebunden.
+- Befund: Nach dem Etappe-3-Zwischenstand wurden `cargo test --workspace` (104 Tests), gezieltes Clippy und die Lizenzprüfung (37 externe Pakete) ausgeführt. `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` wurden seitdem nicht erneut ausgeführt. `velin-command`, `velin-format` und `velin-session` sind nicht in C-ABI/Qt eingebunden.
 - Auswirkung: Die vertraglich vorgesehene vollständige Qualitäts- und Reproduzierbarkeitsprüfung ist für den aktuellen HEAD nicht belegt. Die sichtbare Anwendung enthält weiterhin keine Befehlssitzung und kein Speichern.
 - Nächster Schritt: Vor einem Etappenabschluss Format, Clippy, Lizenz/Register, CMake/CTest, Release und Reproduzierbarkeit vollständig laufen lassen und die Logs/Nachweise in `TESTING.md`/`SESSION_HANDOFF.md` nachführen; C-ABI-Anbindung separat planen.
 
 ### ISSUE-022 · Journal/Autosave noch nicht an eine Sitzung angebunden
 
 - Status: `OPEN`.
-- Befund: `Journal::begin`/`append`/`recover_journal` und `save_velin` sind als Rust-API vorhanden. Es gibt keine Sitzungsschicht, die nach jeder Änderung automatisch journalisiert, nach einer Sekunde synchronisiert, alle 60 s/200 Änderungen einen Zwischenstand schreibt, den letzten Stand rotiert oder eine Wiederherstellungswahl (Original/Kopie) anbietet. Schreibabbruch an jedem Schritt, Voll-Datenträger/Zielwechsel und Ordneraktualisierung sind nicht implementiert/getestet.
-- Auswirkung: X01-03 ist nur teilweise umgesetzt. Ein Absturz kann durch die Primitive sicher wiederhergestellt werden, aber die Anwendung nutzt sie noch nicht automatisch.
-- Nächster Schritt: Sitzungsspeicher/Workspace-Orchestrierung entwerfen, die `DocumentSession` und `velin-format` verbindet; Autosave-/Recovery-Ablauf, Schreibfehler und UI-/C-ABI-Übergabe mit Tests belegen.
+- Befund: `Journal::begin`/`append`/`recover_journal` und `save_velin` sind als Rust-API vorhanden. `velin-session::DocumentWorkspace` journalisiert nach jeder veröffentlichten Änderung, jedem Undo und jedem Redo und synchronisiert jeden Eintrag. Offen sind eine separate 60-s-/200-Änderungen-Kadenz, die Wiederherstellungswahl (Original/wiederhergestellte Kopie), die Anzeige von Zeit/Dateiname, Schreibabbruch an jedem Schritt, Voll-Datenträger/Zielwechsel und Ordneraktualisierung.
+- Auswirkung: X01-03 ist teilweise umgesetzt. Der Sitzungsdienst nutzt die Journalisierung automatisch; die Anwendung/Qt-Oberfläche ist noch nicht angebunden, und die Wiederherstellungsauswahl/Zeitanzeige fehlt.
+- Nächster Schritt: Wiederherstellungsauswahl Original/Kopie mit Zeit/Dateiname und Zahl der Änderungen, 60-s-/200-Änderungen-Kadenz, Schreibabbruch-/Datenträgervolltests, Neuanlage/Speichern unter neuem Namen sowie C-ABI/UI-Anbindung umsetzen.
 
 ### RESOLVED-001 · Abweichung beim Spezifikationspfad
 

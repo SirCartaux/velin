@@ -1,6 +1,6 @@
 # Vélin — Technische Basis, Datenmodell und Speicherung
 
-Vélin ist eine geplante lokale Open-Source-Musiknotationsanwendung (GPL-3.0-or-later). Dieses Repository enthält den **Stand der in Bearbeitung befindlichen Entwicklungsetappe 3**: die technische Basis aus Etappe 1, das musikalische Datenmodell aus Etappe 2 (D01 vollständig, D02-Modellkern) mit exakter Zeit, Stimmen, Ereignissen, Köpfen, Teilungen, Vorschlägen, Halteketten, Zeichen, Zeitankern, Stil, Mixer, Ressourcen, Formspuren und verknüpften Sichten sowie erste Ergebnisse aus Etappe 3: revisionsbasierte Befehlssitzung, Undo/Redo, vorläufiges natives `.velin`-Format, atomare Dateisicherung, rotierende Sicherungen und Journal/Recovery. Die Qt-6.8-Brücke, die minimale startfähige Qt-Quick-Diagnoseanwendung, automatisierte Tests und die P03-Testdatengeneratoren bleiben Bestandteil des Stands.
+Vélin ist eine geplante lokale Open-Source-Musiknotationsanwendung (GPL-3.0-or-later). Dieses Repository enthält den **Stand der in Bearbeitung befindlichen Entwicklungsetappe 3**: die technische Basis aus Etappe 1, das musikalische Datenmodell aus Etappe 2 (D01 vollständig, D02-Modellkern) mit exakter Zeit, Stimmen, Ereignissen, Köpfen, Teilungen, Vorschlägen, Halteketten, Zeichen, Zeitankern, Stil, Mixer, Ressourcen, Formspuren und verknüpften Sichten sowie erste Ergebnisse aus Etappe 3: revisionsbasierte Befehlssitzung, Undo/Redo, vorläufiges natives `.velin`-Format, atomare Dateisicherung, rotierende Sicherungen, Journal/Recovery und automatische Sitzungsjournalisierung. Die Qt-6.8-Brücke, die minimale startfähige Qt-Quick-Diagnoseanwendung, automatisierte Tests und die P03-Testdatengeneratoren bleiben Bestandteil des Stands.
 
 **Die sichtbare Anwendung hat noch keine musikalische Bedienfunktion.** Datenmodell, Befehlssitzung und Persistenz sind Rust-Bibliotheken; die Qt-Anwendung bindet sie noch nicht an. Taktart-/Taktoperationen, Umverteilung, Zwischenablage, vollständige Formatregeln und die Produktoberfläche folgen. Die sichtbare Anwendung ist weiterhin eine Diagnosehülle für den Rust-Qt-Verbindungsnachweis, keine Produktoberfläche.
 
@@ -61,7 +61,7 @@ Aktueller Nachweisstand:
 - Qt-Quick-Anwendung startet mit der nativen macOS-Plattform und mit `QT_QPA_PLATFORM=offscreen`.
 - `velin.qt.integration` prüft, dass Werte aus dem Rust-Kern über die C-ABI und eine C++20-Fassade bis in QML sichtbar sind.
 - Alle automatisierten Tests laufen über CTest; die drei gebündelten Schriften werden dabei über Hash, Familie, Version und OFL-Text geprüft.
-- `velin-model` enthält 17 Unit-Tests, 47 Integrationstests und einen Dokumentationstest (65 Modelltests). Der Workspace kommt auf **102 bestandene Rust-Tests**; neu sind 12 Befehlstests (inklusive 100.000 Änderungen mit Undo/Redo und Takt-Einfügen/-Löschen), 8 Formattests (Ordner/ZIP, Manifest/Prüfsummen, Fremdfassung, Sicherung, Journal, 53-Bit-Ganzzahlen) und die Revisions-/Serde-Tests.
+- `velin-model` enthält 17 Unit-Tests, 47 Integrationstests und einen Dokumentationstest (65 Modelltests). Der Workspace kommt auf **104 bestandene Rust-Tests**; neu sind 12 Befehlstests (inklusive 100.000 Änderungen mit Undo/Redo und Takt-Einfügen/-Löschen), 8 Formattests (Ordner/ZIP, Manifest/Prüfsummen, Fremdfassung, Sicherung, Journal, 53-Bit-Ganzzahlen), 2 Sitzungstests (automatische Journalisierung, Fremdfassungsschutz) und die Revisions-/Serde-Tests.
 - Nach dem Etappe-3-Zwischenstand wurden `cargo test --workspace --locked`, gezieltes Clippy und die Lizenzprüfung (37 externe Cargo-Pakete) ausgeführt. Die vollständigen `./scripts/check.sh`-, Release- und Reproduzierbarkeitsläufe stehen nach Etappe 3 noch aus; die zuletzt bestandenen Läufe belegen Etappe 2.
 - Die Modellbenchmarks `velin-model-bench` bauen und validieren die P03-Notenlast S/M/L (bis 442.368 Tonereignisse); Messwerte stehen in [PERFORMANCE.md](PERFORMANCE.md).
 - 360/360 Matrixfälle sind im Register `MS-001`–`MS-360` erfasst und je genau einem finalen Modul zugeordnet.
@@ -78,7 +78,7 @@ Aktueller Nachweisstand:
 | `crates/velin-layout`, `velin-render` | Notensatz/Layout und Renderer-Daten. |
 | `crates/velin-playback`, `velin-audio`, `velin-midi` | Wiedergabeplanung, Audio und MIDI. |
 | `crates/velin-format`, `velin-extensions` | Vorläufiges `.velin` (Ordner/ZIP64, Manifest/Prüfsummen, 32-Takt-Blöcke), atomare Sicherung mit Rotation, Journal/Recovery; weitere Austauschformate und Erweiterungslogik offen. |
-| `crates/velin-session`, `velin-accessibility`, `velin-external` | Sitzung, Barrierefreiheit und optionale externe Adapter. |
+| `crates/velin-session`, `velin-accessibility`, `velin-external` | Sitzungskoordination (`DocumentWorkspace` mit Datei, Journal, Speichern und Recovery-Inspektion), Barrierefreiheit und optionale externe Adapter. |
 | `crates/velin-testkit`, `velin-bench` | P03-Fixtures und Entwicklungsbenchmarks. |
 | `crates/velin-ui-bridge` | Versionierte C-ABI-Bibliothek. |
 | `apps/velin-desktop` | Qt-Quick-Anwendung, C++20-Fassade und QML-Diagnosehülle. |

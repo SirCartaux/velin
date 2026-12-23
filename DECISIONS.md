@@ -227,7 +227,7 @@ Format:
   - Die Sicherungsschicht schreibt in eine temporäre Datei, validiert deren Inhalt erneut und ersetzt die Zieldatei atomar; die Vorfassung wird in fünf rotierenden Sicherungen gehalten und bei optionaler Erwartungsprüfung nur bei passender Fremd-/Vorfassungsprüfsumme ersetzt.
 - Folgen: Die endgültige X01-Feldfassung, große Ganzzahlen als Zeichenketten, optionale Feld-/Vererbungssemantik, `assets/`/`foreign/`, `preview.png`, Migrationen und read-only Öffnen bleiben Etappe-3-/P0.7-Arbeit. `OPEN-015` ist damit teilweise adressiert. Die Kante `velin-format` → `velin-document` ist zulässig.
 - Nachweise: 6 Formattests in `velin-format` (Rundlauf Ordner/ZIP, Korruption/Version/Pflichtmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery, kanonisches JSON); `cargo test --workspace --locked` mit 95 bestandenen Tests; Commit `d6feaa7`.
-- Nachführung: Große Ganzzahlen werden seit Commit `eaa0c43` gemäß X01 in Manifest, Journal und u64-Modellfeldern oberhalb der sicheren 53-Bit-Grenze als Dezimalzeichenketten geschrieben; der vorläufige Formatumfang umfasst damit 8 Formattests und 102 Workspace-Tests. `assets/`/`foreign/`, optionale Felder, Feldregister, Migrationen und read-only Öffnen bleiben offen.
+- Nachführung: Große Ganzzahlen werden seit Commit `eaa0c43` gemäß X01 in Manifest, Journal und u64-Modellfeldern oberhalb der sicheren 53-Bit-Grenze als Dezimalzeichenketten geschrieben; der vorläufige Formatumfang umfasste zu diesem Commit 8 Formattests und 102 Workspace-Tests (nach der Sitzungsintegration 104). `assets/`/`foreign/`, optionale Felder, Feldregister, Migrationen und read-only Öffnen bleiben offen.
 
 ### DEC-0021 — Revisionssitzung mit inversen Befehlen und atomarem Rollback (Etappe 3)
 
@@ -241,6 +241,21 @@ Format:
   - Der Verlauf ist Sitzungszustand und nicht Teil des `.velin`-Pakets. Verlaufsspill ab 64 MiB und Hintergrund-/Verzögerungsregeln bleiben offen.
 - Folgen: Die Sitzung ist headless nutzbar und passt zur Single-Writer-/Snapshot-Architektur. Die vollständige Befehlsfläche, Zwischenablage, Zeitfenster und die Anbindung an C-ABI/Oberfläche sind offen.
 - Nachweise: 12 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo und Takt-Einfügen/-Löschen; 1 Unit-Test in `velin-document`; Commits `bd8fce4` und `7534433`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
+
+### DEC-0022 — Sitzungskoordinator mit automatischer Journalisierung (Etappe 3)
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED` für den Etappe-3-Zwischenstand.
+- Kontext: X01-03, D05-03, P01; die Persistenzprimitive aus `velin-format` und die Befehlssitzung aus `velin-command` waren vorhanden, aber nicht zu einem automatischen Sicherungsablauf verbunden. Die Crate `velin-session` sollte keine Musikwahrheit duplizieren.
+- Entscheidung:
+  - `velin-session` darf `velin-command`, `velin-document`, `velin-format` und `velin-model` nutzen. Die Kante ist azyklisch.
+  - `DocumentWorkspace` besitzt genau eine `DocumentSession`, ein Dateiziel mit erwarteter SHA-256-Prüfsumme und höchstens ein Journal. Musik wird ausschließlich über die Befehlssitzung verändert; es entsteht keine zweite Musikkopie.
+  - Nach jeder erfolgreichen Ausführung, jedem Undo und jedem Redo wird der aktuelle kanonische Dokumentstand automatisch ans Journal angehängt und sofort synchronisiert. Scheitert das Schreiben, bleibt die musikalische Änderung im Speicher erhalten; das Journal wird abgehängt und der Fehler im Rückgabeergebnis geführt.
+  - Das Speichern nutzt die atomare Sicherung aus `velin-format` mit Prüfung der erwarteten Vorfassung. Nach Erfolg wird die Sitzung als gespeichert markiert und die neue Dateiprüfsumme übernommen. Eine veränderte Fremdfassung wird nicht überschrieben.
+  - Das Verwerfen eines Journals ist ein eigener ausdrücklicher Aufruf. `pending_recovery` liefert vorhandene Journaldaten, ohne die Datei stillschweigend zu verändern.
+  - Der Arbeitsbereich öffnet vorerst bestehende `.velin`-Dateien; Neuanlage/Speichern unter neuem Namen, die Wiederherstellungsauswahl Original/Kopie und die C-ABI-/UI-Anbindung bleiben Folgearbeit.
+- Folgen: `ARCHITECTURE.md` erlaubt die neuen Kanten `velin-session` → `velin-command`/`velin-document`/`velin-format`. X01-03 ist weiterhin `IN_PROGRESS`, weil die 60-s-/200-Änderungen-Kadenz, Abbruchsimulationen, Voll-Datenträger, Ordneraktualisierung und die Wiederherstellungsoberfläche fehlen. Jede Änderung erzeugt derzeit einen vollständigen Journalstand.
+- Nachweise: 2 Integrationstests in `crates/velin-session/tests/workspace.rs` (automatische Journalisierung über Execute/Undo/Redo mit Recovery und Sicherung; Fremdfassungsschutz und ausdrückliches Verwerfen); `cargo test --workspace --locked` mit 104 bestandenen Tests; gezieltes Clippy; Commit `8bc0577`.
 
 ## 2. Offene Entscheidungen
 
@@ -264,7 +279,7 @@ Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöst
 | OPEN-014 | Windows-/Ubuntu-Toolchains und Testsysteme | P04, P07, E16 | `OPEN` | Etappe 1 wurde unter macOS 27 ausgeführt. Windows 11 x64 und Ubuntu 24.04 x64 (Wayland/X11) sind nicht verfügbar. |
 | OPEN-015 | Nativer P03-/`.velin`-Writer und Fixture-Konvertierung | P03, X01, E02/E03 | `PARTIAL` | Der Generator schreibt weiterhin das Testkit-Format. Ein vorläufiger `.velin`-Writer/Reader existiert seit Etappe 3 (DEC-0020, Commit `d6feaa7`); endgültiger Feldvertrag, read-only Öffnen, Migrationen, Asset-/Fremdblöcke und eine native P03-Fixturesuite fehlen. |
 | OPEN-016 | D01-Modellfelder für Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren und Sicht-Layout | D01, N02/N03, L01–L04, W02/W03/W08 | `RESOLVED` | Durch DEC-0019 in Etappe 2 nachimplementiert: Stil-/Ressourcen-/Mixermodelle, Zeit-/Formspuren, Instrumentenwechsel- und Zeilenspuren, Sicht-Layout, lokale Stilabweichungen und W06-Ausführungswerte sind vorhanden und getestet. Die fachliche Auswertung in L/W bleibt spätere Etappenarbeit. |
-| OPEN-017 | Automatische Sitzungssicherung, Journalanbindung und Wiederherstellungsoberfläche | X01-03, D05-03, P01 | `OPEN` | Journal- und Speicherprimitive sind vorhanden (DEC-0020), aber nicht an eine Sitzungsschicht/C-ABI/UI angebunden. Autosave-Kadenz, Schreibabbruch-/Datenträgervolltests, originalgetreue Recovery-Auswahl und Verwerfen-Vor-Schließen sind zu entwerfen. |
+| OPEN-017 | Automatische Sitzungssicherung, Journalanbindung und Wiederherstellungsoberfläche | X01-03, D05-03, P01 | `PARTIAL` | `DocumentWorkspace` in `velin-session` journalisiert seit DEC-0022 jede veröffentlichte Änderung automatisch und speichert geprüft; das Journal kann ausdrücklich verworfen werden. Offen bleiben 60-s-/200-Änderungen-Kadenz, Schreibabbruch-/Datenträgervolltests, originalgetreue Recovery-Auswahl mit Zeit/Dateiname, Neuanlage/Speichern unter neuem Namen und die C-ABI/UI-Anbindung. |
 
 ## 3. Umgang mit Widersprüchen
 
