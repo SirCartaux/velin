@@ -240,7 +240,7 @@ Format:
   - Undo/Redo speichert je Schritt Auswahl und Cursor; eine neue Ausführung verwirft den Wiederholungszweig. Dirty wird über Inhaltsgleichheit zur gespeicherten Fassung bestimmt; `from_saved` übernimmt die geladene Revision und markiert den Stand als sauber.
   - Der Verlauf ist Sitzungszustand und nicht Teil des `.velin`-Pakets. Verlaufsspill ab 64 MiB und Hintergrund-/Verzögerungsregeln bleiben offen.
 - Folgen: Die Sitzung ist headless nutzbar und passt zur Single-Writer-/Snapshot-Architektur. Die vollständige Befehlsfläche, Zwischenablage, Zeitfenster und die Anbindung an C-ABI/Oberfläche sind offen.
-- Nachweise: 17 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo, Takt-Einfügen/-Löschen, Taktart-/Taktlängenänderung und Taktteilung/-verbindung; 1 Unit-Test in `velin-document`; Commits `bd8fce4`, `7534433`, `c85de29` und `06435d6`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
+- Nachweise: 23 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo, Takt-Einfügen/-Löschen, Taktart-/Taktlängenänderung, Taktteilung/-verbindung und Zeiterhalt-Umverteilung; 1 Unit-Test in `velin-document`; Commits `bd8fce4`, `7534433`, `c85de29`, `06435d6` und `3bf7578`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
 
 ### DEC-0022 — Sitzungskoordinator mit automatischer Journalisierung (Etappe 3)
 
@@ -271,6 +271,20 @@ Format:
   - Für beide Strukturbefehle sichert der Befehl den vorherigen Satz und die vorherigen Sichten und stellt sie bei Undo wieder her; Redo wendet die Operation erneut an. Das ist eine bewusst konservative Gegenänderung für strukturelle Schritte, keine neue Speicherwahrheit.
 - Folgen: MS-087 ist im Befehlskern für den Fall 4/4 bei 1/4 → 1/4 + 3/4 vorhanden und wird als `IN_PROGRESS` geführt; ein UI-Produktfall fehlt. Die vollständige D04-Umverteilung mit überhängenden Noten, Haltebögen, Teilungsfragmenten, Ausgleichstakt und Konfliktvorschau bleibt offen. Taktverbindungen sind absichtlich auf die genannten Voraussetzungen beschränkt.
 - Nachweise: 3 neue Integrationstests in `crates/velin-command/tests/commands.rs` (Split/Join samt Anker-, Auswahl-/Cursor- und Undo/Redo-Rundlauf; Ablehnung überquerender Ereignisse und ungültiger Grenzen; Ablehnung nicht benachbarter Takte und abweichender Taktarten); 17 Befehlstests, 112 Workspace-Tests; gezieltes Clippy; Commit `06435d6`.
+
+### DEC-0024 — Konservative „Zeiten erhalten“-Umverteilung (Etappe 3)
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED` als Etappe-3-Zwischenstand.
+- Kontext: D04-01, MS-088, MS-091; die Umverteilung muss die Gesamtzeit erhalten, Takt-IDs an gleichen Startzeiten wiederverwenden und darf Musik nicht stillschweigend verlieren.
+- Entscheidung:
+  - Das Taktmodell erhält das persistierte Kennzeichen `compensation` für verkürzte Ausgleichstakte. Es ist Teil des vorläufigen D01-/X01-Feldstands und wird im Format rundgeführt.
+  - `RedistributeMeasuresCommand` verteilt einen geschlossenen Taktbereich auf die neue nominelle Taktart. Die neue Folge besteht aus vollen Takten der Signaturdauer und, falls die Gesamtzeit nicht aufgeht, einem exakten verkürzten Ausgleichstakt am Ende. Die Gesamtzeit bleibt exakt erhalten; alle neuen Takte tragen die neue nominelle Taktart. Die erste linke und die letzte rechte Randlinie werden erhalten, innere Taktstriche sind einfach.
+  - Takt-IDs werden an identischen Startzeiten wiederverwendet. Für neue Startzeiten stellt der Aufrufer genau die benötigten IDs; IDs dürfen nicht bereits als Takt-ID existieren. Neue Takte tragen Standard-Nummerierung, keine Auftakt-/Ungemessen-/Verborgene-Dauer-/Abschnittsflags.
+  - Die konservative Kernform verlangt einen Bereich aus schlichten Takten: keine abweichenden Randdaten, keine Abschnitte im Bereich, keine Ausgleichsflag-Übernahme, keine inneren Sonderstriche. Formeinträge und Sichtumbrüche sind nur auf neuen Grenzen oder außerhalb des Bereichs zulässig. Teilungen und Ereignisse dürfen nicht von einer neuen Grenze geschnitten werden; überhängende Noten/Pausen werden noch nicht geteilt, sondern vor der Änderung gemeldet. Die Zahl der neu erzeugten Takte ist auf 100.000 begrenzt.
+  - Ereignisse, Zeitanker (Zeichen, Teilungen, Formeinträge, Instrumenten-, Schlüssel- und Tonartwechsel), Sichtumbrüche, Sichtbezüge, Auswahl und Cursor werden anhand der absoluten Zeit auf die neue Taktfolge abgebildet. Vorherige Satz- und Sichtzustände werden für Undo gespeichert; Redo baut dieselbe Umverteilung erneut auf. Vorschau und Ausführung verwenden denselben Konfliktplan.
+- Folgen: D04-01 bleibt `IN_PROGRESS`; MS-088 und MS-091 sind im Befehlskern teilweise umgesetzt und werden `IN_PROGRESS` geführt. Automatische Noten-/Pausenzerlegung mit Haltebögen, Fragmentierung alter Teilungen, zusätzliche erzwungene Grenzen, „Taktzahl halten“, UI und Produktnachweise fehlen.
+- Nachweise: Sechs neue Integrationstests in `crates/velin-command/tests/commands.rs` (4/4+4/4 → 3/4, 3/4, 2/4 mit Ereignis-/Anker-/Auswahl-Cursor- und Undo-Redofolge; exakte Mehrfachfolge mit ID-Wiederverwendung; Ablehnung überquerender Ereignisse/falscher ID-Zahl/Sonderstriche/Sicht-, Form- und Abschnittsgrenzen; kürzere Ist-Dauer 2/4 bei nominal 3/4; Bereichswechsel ab Takt 2); 23 Befehlstests, 10 Formattests, 121 Workspace-Tests; gezieltes Clippy; Commit `3bf7578`.
 
 ## 2. Offene Entscheidungen
 
