@@ -311,10 +311,10 @@ Auch im Etappe-3-Zwischenstand sind diese Satzfunktionen weiterhin nicht impleme
 | C ABI | Versionierte Metadatenfunktionen, Header, statische Rust-Bibliothek. `velin-command`/`velin-format`/`velin-session` sind nicht exponiert. |
 | Qt-Anwendung | Startfähige Qt-Quick-Diagnosehülle, `VelinBridge`, QML-From-Rust-Bindung, registrierte Referenzschriften, Smoke-Test. Unverändert aus Etappe 1/2. |
 | Dokumentrevision | `velin-document` mit `Revision` und `DocumentSnapshot`; Single-Writer-Regel und atomare Veröffentlichung in der Befehlssitzung. |
-| Befehlssitzung | `velin-command` mit Revision, Validierung, atomarem Rollback, Undo/Redo, Auswahl/Cursor und Dirty-Vergleich; erste Ereignis-, Wert-, Kopf-, Akkord- und Taktbefehle. 12 Integrationstests inklusive 100.000 Änderungen und Takt-Einfügen/-Löschen. |
+| Befehlssitzung | `velin-command` mit Revision, Validierung, atomarem Rollback, Undo/Redo, Auswahl/Cursor und Dirty-Vergleich; erste Ereignis-, Wert-, Kopf-, Akkord-, Takt- und Taktartbefehle. 14 Integrationstests inklusive 100.000 Änderungen, Takt-Einfügen/-Löschen und Taktart-/Taktlängenänderung. |
 | Sitzungskoordination | `velin-session::DocumentWorkspace` verbindet genau eine Befehlssitzung mit Dateiziel und optionalem Journal; automatische Journalisierung nach Execute/Undo/Redo, geprüftes Speichern mit Fremdfassungsschutz, ausdrückliches Verwerfen und Recovery-Inspektion. 2 Integrationstests. |
 | Natives Format | `velin-format` mit Manifest, SHA-256, kanonischem JSON/NFC, Ordner-/ZIP64-Aufbau, 32-Takt-Blöcken, Stil-/Sichtdateien und Mixer; atomare Dateisicherung mit fünf rotierenden Sicherungen, Fremdfassungsschutz und Journal/Recovery, 53-Bit-sichere Ganzzahlen. 1 Unit- und 7 Integrationstests. |
-| Tests | **104 Rust-Tests** (davon 65 in `velin-model`), sechs CTest-Tests aus Etappe 1/2, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. Die vollständige Etappenprüfung nach Etappe 3 steht aus. |
+| Tests | **106 Rust-Tests** (davon 65 in `velin-model`), sechs CTest-Tests aus Etappe 1/2, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. Die vollständige Etappenprüfung nach Etappe 3 steht aus. |
 | Musik-Bedienfunktionen | **Teilweise begonnen.** Befehle und Undo/Redo existieren als Rust-Bibliothek; Satz, Wiedergabe, Audio, MIDI, vollständige D03–D05-/X01-Funktionen, UI-Anbindung und Erweiterungen fehlen. |
 
 ## 14. Offene Architektur- und Vertragspunkte

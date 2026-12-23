@@ -240,7 +240,7 @@ Format:
   - Undo/Redo speichert je Schritt Auswahl und Cursor; eine neue Ausführung verwirft den Wiederholungszweig. Dirty wird über Inhaltsgleichheit zur gespeicherten Fassung bestimmt; `from_saved` übernimmt die geladene Revision und markiert den Stand als sauber.
   - Der Verlauf ist Sitzungszustand und nicht Teil des `.velin`-Pakets. Verlaufsspill ab 64 MiB und Hintergrund-/Verzögerungsregeln bleiben offen.
 - Folgen: Die Sitzung ist headless nutzbar und passt zur Single-Writer-/Snapshot-Architektur. Die vollständige Befehlsfläche, Zwischenablage, Zeitfenster und die Anbindung an C-ABI/Oberfläche sind offen.
-- Nachweise: 12 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo und Takt-Einfügen/-Löschen; 1 Unit-Test in `velin-document`; Commits `bd8fce4` und `7534433`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
+- Nachweise: 14 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo, Takt-Einfügen/-Löschen und Taktart-/Taktlängenänderung; 1 Unit-Test in `velin-document`; Commits `bd8fce4`, `7534433` und `c85de29`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
 
 ### DEC-0022 — Sitzungskoordinator mit automatischer Journalisierung (Etappe 3)
 
@@ -255,7 +255,7 @@ Format:
   - Das Verwerfen eines Journals ist ein eigener ausdrücklicher Aufruf. `pending_recovery` liefert vorhandene Journaldaten, ohne die Datei stillschweigend zu verändern.
   - Der Arbeitsbereich öffnet vorerst bestehende `.velin`-Dateien; Neuanlage/Speichern unter neuem Namen, die Wiederherstellungsauswahl Original/Kopie und die C-ABI-/UI-Anbindung bleiben Folgearbeit.
 - Folgen: `ARCHITECTURE.md` erlaubt die neuen Kanten `velin-session` → `velin-command`/`velin-document`/`velin-format`. X01-03 ist weiterhin `IN_PROGRESS`, weil die 60-s-/200-Änderungen-Kadenz, Abbruchsimulationen, Voll-Datenträger, Ordneraktualisierung und die Wiederherstellungsoberfläche fehlen. Jede Änderung erzeugt derzeit einen vollständigen Journalstand.
-- Nachweise: 2 Integrationstests in `crates/velin-session/tests/workspace.rs` (automatische Journalisierung über Execute/Undo/Redo mit Recovery und Sicherung; Fremdfassungsschutz und ausdrückliches Verwerfen); `cargo test --workspace --locked` mit 104 bestandenen Tests; gezieltes Clippy; Commit `8bc0577`.
+- Nachweise: 2 Integrationstests in `crates/velin-session/tests/workspace.rs` (automatische Journalisierung über Execute/Undo/Redo mit Recovery und Sicherung; Fremdfassungsschutz und ausdrückliches Verwerfen); `cargo test --workspace --locked` mit damals 104 bestandenen Tests (nach dem Taktartbefehl 106); gezieltes Clippy; Commit `8bc0577`.
 
 ## 2. Offene Entscheidungen
 
