@@ -49,13 +49,24 @@ pub enum EventKind {
     Rest(Rest),
 }
 
-/// Ausführungswerte eines Ereignisses.
+/// Ausführungswerte eines Ereignisses nach D01/W06.
+///
+/// Nicht gesetzte Werte bedeuten „original“. Die Werte werden für die
+/// Wiedergabe exakt gehalten; Zeitversatz und klingende Dauer sind nicht
+/// Teil der musikalischen Zeit und verändern weder Einsatz noch Dauer in der
+/// Partitur.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct EventExecution {
     /// Ausdrücklicher absoluter Anschlagswert 0 bis 127.
     pub absolute_velocity: Option<u8>,
-    /// Ausdrücklicher Versatz zum dynamischen Grundwert.
+    /// Ausdrücklicher Versatz zum dynamischen Grundwert, −127 bis +127.
     pub velocity_offset: Option<i16>,
+    /// Zeitversatz der Wiedergabe in Millisekunden, −500 bis +500.
+    pub time_offset_milliseconds: Option<Rational64>,
+    /// Klingende Dauer in Prozent, 1 bis 400; 100 ist original.
+    pub sounding_duration_percent: Option<Rational64>,
+    /// Feinabstimmung der Wiedergabe in Cent, −1200 bis +1200.
+    pub fine_tuning_cents: Option<Rational64>,
 }
 
 /// Ein Notenkopf.

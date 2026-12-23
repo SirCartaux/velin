@@ -4,12 +4,18 @@ use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 
-use crate::content::{Event, EventKind};
+use crate::attributes::{Clef, KeySignature};
+use crate::content::{Event, EventExecution, EventKind};
 use crate::error::ModelError;
-use crate::mark::{MarkAnchor, MarkKind, MarkScope};
+use crate::form::{FormLink, FormLinkKind, TimeTrackKind};
+use crate::mark::{Mark, MarkAnchor, MarkKind, MarkScope};
 use crate::meter::measure_starts;
+use crate::mixer::{MixerTarget, MixerTrack};
+use crate::pitch::PlayingRange;
+use crate::resource::{Resource, ResourceKind, ResourceOrigin};
 use crate::rhythm::{MAX_TUPLET_LEVELS, notated_duration};
-use crate::structure::{Document, Score, Staff, VoiceNumber};
+use crate::structure::{Document, Instrument, Score, Staff, VoiceNumber};
+use crate::style::{Style, StyleSetting};
 use crate::view::{ScoreView, ViewKind};
 use crate::{NoteHead, ObjectId, TimeAnchor, Tuplet};
 use velin_time::{Rational64, TimeError};
@@ -38,6 +44,24 @@ pub enum ValidationCode {
     EmptyStaffList,
     /// Ein Instrument hat leere Pflichtangaben.
     InvalidInstrument,
+    /// Ein Stil, seine Basis oder eine lokale Stilabweichung ist ungültig.
+    InvalidStyle,
+    /// Eine Ressource oder ein Ressourcenverweis ist ungültig.
+    InvalidResource,
+    /// Ein Mischerstreifen, Zielverweis oder Kanal ist ungültig.
+    InvalidMixer,
+    /// Ein Eintrag der Instrumentenwechselspur ist ungültig.
+    InvalidInstrumentChange,
+    /// Ein Notenschlüssel ist ungültig.
+    InvalidClef,
+    /// Eine Tonart oder Vorzeichnung ist ungültig.
+    InvalidKeySignature,
+    /// Eine Schlüssel-, Tonart- oder andere Zeilen-/Zeitspur ist ungültig.
+    InvalidTrack,
+    /// Eine globale Zeitspur ist ungültig.
+    InvalidTimeTrack,
+    /// Ein Formeintrag oder seine Verknüpfung ist ungültig.
+    InvalidFormLink,
     /// Eine Taktlänge oder ein Taktzustand ist ungültig.
     InvalidMeasure,
     /// Eine Taktartgruppe, ihre Dauer oder eine Sektion ist ungültig.
@@ -112,6 +136,15 @@ impl ValidationCode {
             Self::EmptyInstrumentList => "empty-instrument-list",
             Self::EmptyStaffList => "empty-staff-list",
             Self::InvalidInstrument => "invalid-instrument",
+            Self::InvalidStyle => "invalid-style",
+            Self::InvalidResource => "invalid-resource",
+            Self::InvalidMixer => "invalid-mixer",
+            Self::InvalidInstrumentChange => "invalid-instrument-change",
+            Self::InvalidClef => "invalid-clef",
+            Self::InvalidKeySignature => "invalid-key-signature",
+            Self::InvalidTrack => "invalid-track",
+            Self::InvalidTimeTrack => "invalid-time-track",
+            Self::InvalidFormLink => "invalid-form-link",
             Self::InvalidMeasure => "invalid-measure",
             Self::InvalidSection => "invalid-section",
             Self::InvalidSectionOrder => "invalid-section-order",
@@ -328,6 +361,37 @@ fn event_duration(
     })
 }
 
+fn execution_value_in_range(value: Rational64, minimum: i64, maximum: i64) -> bool {
+    let minimum = Rational64::new(minimum, 1).expect("ganzzahlige Ausführungsgrenze");
+    let maximum = Rational64::new(maximum, 1).expect("ganzzahlige Ausführungsgrenze");
+    value >= minimum && value <= maximum
+}
+
+fn validate_event_execution(
+    execution: EventExecution,
+    object: ObjectId,
+) -> Result<(), ValidationError> {
+    if execution
+        .absolute_velocity
+        .is_some_and(|velocity| velocity > 127)
+        || execution
+            .velocity_offset
+            .is_some_and(|offset| !(-127..=127).contains(&offset))
+        || execution
+            .time_offset_milliseconds
+            .is_some_and(|value| !execution_value_in_range(value, -500, 500))
+        || execution
+            .sounding_duration_percent
+            .is_some_and(|value| !execution_value_in_range(value, 1, 400))
+        || execution
+            .fine_tuning_cents
+            .is_some_and(|value| !execution_value_in_range(value, -1200, 1200))
+    {
+        return Err(invalid_at(ValidationCode::InvalidEventContent, object));
+    }
+    Ok(())
+}
+
 fn intervals_overlap(
     left_start: Rational64,
     left_end: Rational64,
@@ -335,6 +399,418 @@ fn intervals_overlap(
     right_end: Rational64,
 ) -> bool {
     left_start < right_end && right_start < left_end
+}
+
+fn validate_style_settings(
+    settings: &[StyleSetting],
+    object: ObjectId,
+) -> Result<(), ValidationError> {
+    let mut keys = HashSet::new();
+    for setting in settings {
+        if setting.key.trim().is_empty() || !keys.insert(setting.key.as_str()) {
+            return Err(invalid_at(ValidationCode::InvalidStyle, object));
+        }
+    }
+    Ok(())
+}
+
+fn validate_playing_range(
+    range: &PlayingRange,
+    object: ObjectId,
+    code: ValidationCode,
+) -> Result<(), ValidationError> {
+    let mut bounds = Vec::with_capacity(4);
+    for sound_range in [range.simple, range.extended] {
+        let low = sound_range
+            .low
+            .total_millicents()
+            .map_err(|_| invalid_at(ValidationCode::TimeOverflow, object))?;
+        let high = sound_range
+            .high
+            .total_millicents()
+            .map_err(|_| invalid_at(ValidationCode::TimeOverflow, object))?;
+        if low.is_negative() || high < low {
+            return Err(invalid_at(code, object));
+        }
+        bounds.push((low, high));
+    }
+    if bounds[1].0 > bounds[0].0 || bounds[1].1 < bounds[0].1 {
+        return Err(invalid_at(code, object));
+    }
+    Ok(())
+}
+
+fn validate_clef(clef: Clef, object: ObjectId) -> Result<(), ValidationError> {
+    let valid = match clef {
+        Clef::G { line, octave_shift } => {
+            (1..=2).contains(&line) && (-2..=2).contains(&octave_shift)
+        }
+        Clef::F { line, octave_shift } => {
+            (3..=5).contains(&line) && (-2..=2).contains(&octave_shift)
+        }
+        Clef::C { line, octave_shift } => {
+            (1..=5).contains(&line) && (-2..=2).contains(&octave_shift)
+        }
+        Clef::FrenchTenor | Clef::Percussion | Clef::TabStandard | Clef::TabSerif => true,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(invalid_at(ValidationCode::InvalidClef, object))
+    }
+}
+
+fn validate_key_signature(
+    signature: &KeySignature,
+    object: ObjectId,
+) -> Result<(), ValidationError> {
+    let KeySignature::Custom { alterations } = signature else {
+        return Ok(());
+    };
+    let mut steps = HashSet::new();
+    let mut orders = HashSet::new();
+    for alteration in alterations {
+        if !steps.insert(alteration.step) || !orders.insert(alteration.order) {
+            return Err(invalid_at(ValidationCode::InvalidKeySignature, object));
+        }
+    }
+    Ok(())
+}
+
+fn validate_staff_tracks(
+    score: &Score,
+    measure_indices: &HashMap<ObjectId, usize>,
+    timeline: &Timeline,
+    staff: &Staff,
+) -> Result<(), ValidationError> {
+    let mut previous = None;
+    for clef in &staff.clef_track {
+        validate_clef(clef.clef, clef.id())?;
+        let time = resolve_anchor(score, measure_indices, timeline, clef.anchor)?;
+        if previous.is_some_and(|value| time <= value) {
+            return Err(invalid_at(ValidationCode::InvalidTrack, clef.id()));
+        }
+        previous = Some(time);
+    }
+
+    let mut previous = None;
+    for key in &staff.key_track {
+        validate_key_signature(&key.signature, key.id())?;
+        let time = resolve_anchor(score, measure_indices, timeline, key.anchor)?;
+        if previous.is_some_and(|value| time <= value) {
+            return Err(invalid_at(ValidationCode::InvalidTrack, key.id()));
+        }
+        previous = Some(time);
+    }
+    Ok(())
+}
+
+fn validate_instrument_changes(
+    score: &Score,
+    measure_indices: &HashMap<ObjectId, usize>,
+    timeline: &Timeline,
+    instrument: &Instrument,
+) -> Result<(), ValidationError> {
+    let mut previous_start = None;
+    let mut previous_end = None;
+    for change in &instrument.change_lane {
+        if change.profile_id.trim().is_empty() {
+            return Err(invalid_at(
+                ValidationCode::InvalidInstrumentChange,
+                change.id(),
+            ));
+        }
+        let start = resolve_anchor(score, measure_indices, timeline, change.start)?;
+        let end = change
+            .end
+            .map(|anchor| resolve_anchor(score, measure_indices, timeline, anchor))
+            .transpose()?;
+        if end.is_some_and(|end| end <= start) {
+            return Err(invalid_at(
+                ValidationCode::InvalidInstrumentChange,
+                change.id(),
+            ));
+        }
+        if previous_start.is_some_and(|previous| start <= previous)
+            || previous_end.is_some_and(|previous| start < previous)
+        {
+            return Err(invalid_at(
+                ValidationCode::InvalidInstrumentChange,
+                change.id(),
+            ));
+        }
+        if let Some(range) = &change.playing_range {
+            validate_playing_range(range, change.id(), ValidationCode::InvalidInstrumentChange)?;
+        }
+        previous_start = Some(start);
+        previous_end = end;
+    }
+    Ok(())
+}
+
+fn validate_time_tracks(
+    score: &Score,
+    measure_indices: &HashMap<ObjectId, usize>,
+    timeline: &Timeline,
+    marks: &HashMap<ObjectId, &Mark>,
+) -> Result<(), ValidationError> {
+    for track in &score.time_tracks {
+        if track.name.trim().is_empty() {
+            return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
+        }
+        if let crate::form::TimeTrackKind::Custom(name) = &track.kind {
+            if name.trim().is_empty() {
+                return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
+            }
+        }
+        let mut seen = HashSet::new();
+        let mut previous = None;
+        for marker_id in &track.markers {
+            if !seen.insert(*marker_id) {
+                return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
+            }
+            let Some(mark) = marks.get(marker_id) else {
+                return Err(invalid_at(ValidationCode::MissingReference, *marker_id));
+            };
+            let kind_matches = match &track.kind {
+                TimeTrackKind::Tempo => mark.kind == MarkKind::Tempo,
+                TimeTrackKind::Rehearsal => mark.kind == MarkKind::RehearsalMark,
+                TimeTrackKind::Custom(_) => true,
+            };
+            let MarkAnchor::Position { time } = mark.anchor else {
+                return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
+            };
+            if !kind_matches {
+                return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
+            }
+            let time = resolve_anchor(score, measure_indices, timeline, time)?;
+            if previous.is_some_and(|value| time <= value) {
+                return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
+            }
+            previous = Some(time);
+        }
+    }
+    Ok(())
+}
+
+fn validate_form_links(
+    score: &Score,
+    measure_indices: &HashMap<ObjectId, usize>,
+    timeline: &Timeline,
+) -> Result<(), ValidationError> {
+    let links: HashMap<ObjectId, &FormLink> = score
+        .form_links
+        .iter()
+        .map(|link| (link.id(), link))
+        .collect();
+    for link in &score.form_links {
+        let start = resolve_anchor(score, measure_indices, timeline, link.start)?;
+        let end = link
+            .end
+            .map(|anchor| resolve_anchor(score, measure_indices, timeline, anchor))
+            .transpose()?;
+        if end.is_some_and(|end| end <= start) {
+            return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
+        }
+        let requires_end = matches!(link.kind, FormLinkKind::Repeat | FormLinkKind::Volta);
+        if requires_end != end.is_some() {
+            return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
+        }
+        if let Some(count) = link.repeat_count {
+            if link.kind != FormLinkKind::Repeat || !(2..=99).contains(&count) {
+                return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
+            }
+        }
+        if link.kind == FormLinkKind::Volta {
+            if link.volta_numbers.is_empty() {
+                return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
+            }
+            let mut previous = 0_u8;
+            for number in &link.volta_numbers {
+                if *number == 0 || *number <= previous || *number > 99 {
+                    return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
+                }
+                previous = *number;
+            }
+        } else if !link.volta_numbers.is_empty() {
+            return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
+        }
+
+        let target_kind = match link.target {
+            Some(target_id) => {
+                let Some(target) = links.get(&target_id) else {
+                    return Err(invalid_at(ValidationCode::MissingReference, target_id));
+                };
+                Some(target.kind)
+            }
+            None => None,
+        };
+        let target_matches = match link.kind {
+            FormLinkKind::Repeat
+            | FormLinkKind::Segno
+            | FormLinkKind::Coda
+            | FormLinkKind::Fine
+            | FormLinkKind::DaCapo
+            | FormLinkKind::DoubleSegno
+            | FormLinkKind::DoubleCoda => target_kind.is_none(),
+            FormLinkKind::Volta => target_kind == Some(FormLinkKind::Repeat),
+            FormLinkKind::DalSegno => matches!(
+                target_kind,
+                Some(FormLinkKind::Segno | FormLinkKind::DoubleSegno)
+            ),
+            FormLinkKind::ToCoda => matches!(
+                target_kind,
+                Some(FormLinkKind::Coda | FormLinkKind::DoubleCoda)
+            ),
+        };
+        if !target_matches {
+            return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
+        }
+    }
+    Ok(())
+}
+
+fn validate_styles(styles: &HashMap<ObjectId, &Style>) -> Result<(), ValidationError> {
+    for style in styles.values() {
+        if style.name.trim().is_empty() {
+            return Err(invalid_at(ValidationCode::InvalidStyle, style.id()));
+        }
+        validate_style_settings(&style.settings, style.id())?;
+        let Some(base_id) = style.base else {
+            continue;
+        };
+        let mut current = base_id;
+        let mut seen = HashSet::new();
+        loop {
+            if current == style.id() || !seen.insert(current) {
+                return Err(invalid_at(ValidationCode::InvalidStyle, style.id()));
+            }
+            let Some(base_style) = styles.get(&current) else {
+                return Err(invalid_at(ValidationCode::MissingReference, current));
+            };
+            match base_style.base {
+                Some(next) => current = next,
+                None => break,
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_resource(
+    resource: &Resource,
+    resources: &HashMap<ObjectId, &Resource>,
+) -> Result<(), ValidationError> {
+    if resource.checksum.trim().is_empty()
+        || matches!(
+            &resource.kind,
+            ResourceKind::Other(kind) if kind.trim().is_empty()
+        )
+        || matches!(
+            &resource.origin,
+            ResourceOrigin::External { path } if path.trim().is_empty()
+        )
+        || resource.replacement == Some(resource.id())
+        || resource.preview == Some(resource.id())
+    {
+        return Err(invalid_at(ValidationCode::InvalidResource, resource.id()));
+    }
+    if let Some(replacement) = resource.replacement {
+        if !resources.contains_key(&replacement) {
+            return Err(invalid_at(ValidationCode::MissingReference, replacement));
+        }
+    }
+    if let Some(preview) = resource.preview {
+        if !resources.contains_key(&preview) {
+            return Err(invalid_at(ValidationCode::MissingReference, preview));
+        }
+    }
+    Ok(())
+}
+
+fn validate_mixer(
+    document: &Document,
+    tracks: &HashMap<ObjectId, &MixerTrack>,
+) -> Result<(), ValidationError> {
+    let mut instrument_ids = HashSet::new();
+    let mut change_owners: HashMap<ObjectId, ObjectId> = HashMap::new();
+    for score in &document.scores {
+        for instrument in &score.instruments {
+            instrument_ids.insert(instrument.id());
+            for change in &instrument.change_lane {
+                change_owners.insert(change.id(), instrument.id());
+            }
+        }
+    }
+
+    let min_volume = Rational64::new(-60, 1).map_err(|_| invalid(ValidationCode::TimeOverflow))?;
+    let max_volume = Rational64::new(12, 1).map_err(|_| invalid(ValidationCode::TimeOverflow))?;
+    let min_pan = Rational64::new(-100, 1).map_err(|_| invalid(ValidationCode::TimeOverflow))?;
+    let max_pan = Rational64::new(100, 1).map_err(|_| invalid(ValidationCode::TimeOverflow))?;
+
+    let mut targets = HashSet::new();
+    for track in tracks.values() {
+        if track.volume_decibels < min_volume
+            || track.volume_decibels > max_volume
+            || track.pan < min_pan
+            || track.pan > max_pan
+        {
+            return Err(invalid_at(ValidationCode::InvalidMixer, track.id()));
+        }
+        let target_valid = match track.target {
+            MixerTarget::Instrument { instrument_id } => {
+                if !instrument_ids.contains(&instrument_id) {
+                    return Err(invalid_at(ValidationCode::MissingReference, instrument_id));
+                }
+                true
+            }
+            MixerTarget::InstrumentChange {
+                instrument_id,
+                change_id,
+            } => {
+                if !instrument_ids.contains(&instrument_id) {
+                    return Err(invalid_at(ValidationCode::MissingReference, instrument_id));
+                }
+                let Some(owner) = change_owners.get(&change_id) else {
+                    return Err(invalid_at(ValidationCode::MissingReference, change_id));
+                };
+                if *owner != instrument_id {
+                    return Err(invalid_at(ValidationCode::InvalidMixer, track.id()));
+                }
+                true
+            }
+            MixerTarget::ChordSymbols | MixerTarget::Metronome | MixerTarget::Master => true,
+            MixerTarget::Aux { index } => (1..=2).contains(&index),
+        };
+        if !target_valid {
+            return Err(invalid_at(ValidationCode::InvalidMixer, track.id()));
+        }
+        if !targets.insert(track.target) {
+            return Err(invalid_at(ValidationCode::InvalidMixer, track.id()));
+        }
+    }
+
+    for score in &document.scores {
+        for instrument in &score.instruments {
+            let Some(channel_id) = instrument.sound_channel else {
+                return Err(invalid_at(
+                    ValidationCode::InvalidInstrument,
+                    instrument.id(),
+                ));
+            };
+            let Some(track) = tracks.get(&channel_id) else {
+                return Err(invalid_at(ValidationCode::MissingReference, channel_id));
+            };
+            if track.target
+                != (MixerTarget::Instrument {
+                    instrument_id: instrument.id(),
+                })
+            {
+                return Err(invalid_at(ValidationCode::InvalidMixer, track.id()));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), ValidationError> {
@@ -371,10 +847,30 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         if instrument.staves.is_empty() {
             return Err(invalid_at(ValidationCode::EmptyStaffList, instrument.id()));
         }
+        let Some(playing_range) = instrument.playing_range.as_ref() else {
+            return Err(invalid_at(
+                ValidationCode::InvalidInstrument,
+                instrument.id(),
+            ));
+        };
+        validate_playing_range(
+            playing_range,
+            instrument.id(),
+            ValidationCode::InvalidInstrument,
+        )?;
+        for change in &instrument.change_lane {
+            insert_id(ids, change.id())?;
+        }
         for staff in &instrument.staves {
             insert_id(ids, staff.id())?;
             if staff.owner_instrument != instrument.id() {
                 return Err(invalid_at(ValidationCode::StaffOwnerMismatch, staff.id()));
+            }
+            for clef in &staff.clef_track {
+                insert_id(ids, clef.id())?;
+            }
+            for key in &staff.key_track {
+                insert_id(ids, key.id())?;
             }
             if staff_map.insert(staff.id(), staff).is_some() {
                 return Err(invalid_at(ValidationCode::DuplicateId, staff.id()));
@@ -433,8 +929,16 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         insert_id(ids, tuplet.id())?;
         tuplets.insert(tuplet.id(), tuplet);
     }
+    let mut marks_by_id = HashMap::with_capacity(score.marks.len());
     for mark in &score.marks {
         insert_id(ids, mark.id())?;
+        marks_by_id.insert(mark.id(), mark);
+    }
+    for track in &score.time_tracks {
+        insert_id(ids, track.id())?;
+    }
+    for link in &score.form_links {
+        insert_id(ids, link.id())?;
     }
 
     for instrument in &score.instruments {
@@ -505,16 +1009,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
                                 event.id(),
                             ));
                         }
-                        if event
-                            .execution
-                            .absolute_velocity
-                            .is_some_and(|velocity| velocity > 127)
-                        {
-                            return Err(invalid_at(
-                                ValidationCode::InvalidEventContent,
-                                event.id(),
-                            ));
-                        }
+                        validate_event_execution(event.execution, event.id())?;
 
                         match &event.kind {
                             EventKind::Chord { heads: chord_heads } => {
@@ -708,6 +1203,15 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
     }
 
     for instrument in &score.instruments {
+        validate_instrument_changes(score, &measure_indices, &timeline, instrument)?;
+        for staff in &instrument.staves {
+            validate_staff_tracks(score, &measure_indices, &timeline, staff)?;
+        }
+    }
+    validate_time_tracks(score, &measure_indices, &timeline, &marks_by_id)?;
+    validate_form_links(score, &measure_indices, &timeline)?;
+
+    for instrument in &score.instruments {
         for staff in &instrument.staves {
             for staff_measure in &staff.measures {
                 let Some(&measure_index) = measure_indices.get(&staff_measure.measure_id) else {
@@ -808,6 +1312,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         if mark.kind.is_line() && mark.line.is_none() {
             return Err(invalid_at(ValidationCode::InvalidMark, mark.id()));
         }
+        validate_style_settings(&mark.style_overrides, mark.id())?;
         validate_scope(mark.scope, mark.id(), &instrument_ids, &staff_map)?;
         match mark.anchor {
             MarkAnchor::Head { head_id } => {
@@ -1105,15 +1610,60 @@ impl Document {
         for score in &self.scores {
             validate_score(score, &mut ids)?;
         }
+
+        let mut styles: HashMap<ObjectId, &Style> = HashMap::with_capacity(self.styles.len());
+        for style in &self.styles {
+            insert_id(&mut ids, style.id())?;
+            styles.insert(style.id(), style);
+        }
+        validate_styles(&styles)?;
+        let Some(style_id) = self.style else {
+            return Err(invalid_at(ValidationCode::InvalidStyle, self.id()));
+        };
+        if !styles.contains_key(&style_id) {
+            return Err(invalid_at(ValidationCode::MissingReference, style_id));
+        }
+
+        let mut resources: HashMap<ObjectId, &Resource> =
+            HashMap::with_capacity(self.resources.len());
+        for resource in &self.resources {
+            insert_id(&mut ids, resource.id())?;
+            resources.insert(resource.id(), resource);
+        }
+        for resource in &self.resources {
+            validate_resource(resource, &resources)?;
+        }
+
+        let mut mixer_tracks: HashMap<ObjectId, &MixerTrack> =
+            HashMap::with_capacity(self.mixer.tracks.len());
+        for track in &self.mixer.tracks {
+            insert_id(&mut ids, track.id())?;
+            mixer_tracks.insert(track.id(), track);
+        }
+        validate_mixer(self, &mixer_tracks)?;
+
+        for score in &self.scores {
+            for mark in &score.marks {
+                if let Some(style_ref) = mark.style_ref {
+                    if !styles.contains_key(&style_ref) {
+                        return Err(invalid_at(ValidationCode::MissingReference, style_ref));
+                    }
+                }
+            }
+        }
+
         for view in &self.views {
             insert_id(&mut ids, view.id())?;
+            for view_break in &view.local_breaks {
+                insert_id(&mut ids, view_break.id())?;
+            }
         }
         let mut master_count = 0_usize;
         for view in &self.views {
             if view.kind == ViewKind::Master {
                 master_count += 1;
             }
-            validate_view(view, &self.scores, &ids)?;
+            validate_view(view, &self.scores, &ids, &styles)?;
         }
         let Some(master_id) = self.master_view else {
             return Err(invalid(ValidationCode::MissingMasterView));
@@ -1135,6 +1685,7 @@ fn validate_view(
     view: &ScoreView,
     scores: &[Score],
     ids: &HashSet<ObjectId>,
+    styles: &HashMap<ObjectId, &Style>,
 ) -> Result<(), ValidationError> {
     if view.sources.is_empty() {
         return Err(invalid_at(ValidationCode::InvalidView, view.id()));
@@ -1166,6 +1717,46 @@ fn validate_view(
             }
         }
     }
+
+    if view.paper.name.trim().is_empty()
+        || !view.paper.width_mm.is_positive()
+        || !view.paper.height_mm.is_positive()
+    {
+        return Err(invalid_at(ValidationCode::InvalidView, view.id()));
+    }
+    if let Some(style_base) = view.style_base {
+        if !styles.contains_key(&style_base) {
+            return Err(invalid_at(ValidationCode::MissingReference, style_base));
+        }
+    }
+    validate_style_settings(&view.style_overrides, view.id())?;
+
+    let mut seen_breaks = HashSet::new();
+    for view_break in &view.local_breaks {
+        if !seen_breaks.insert(view_break.anchor) {
+            return Err(invalid_at(ValidationCode::InvalidView, view_break.id()));
+        }
+        let source = view.sources.iter().find_map(|source| {
+            let score = scores.iter().find(|score| score.id() == source.score_id)?;
+            let anchor_matches = match view_break.anchor {
+                TimeAnchor::Measure { measure_id, .. } => score.measure_index(measure_id).is_some(),
+                TimeAnchor::ScoreEnd { score_id } => score_id == score.id(),
+            };
+            anchor_matches.then_some(score)
+        });
+        let Some(score) = source else {
+            return Err(invalid_at(ValidationCode::InvalidView, view_break.id()));
+        };
+        score.time_of_anchor(view_break.anchor)?;
+    }
+
+    let mut seen_positions = HashSet::new();
+    for position in &view.position_overrides {
+        if !seen_positions.insert(position.object_id) || !ids.contains(&position.object_id) {
+            return Err(invalid_at(ValidationCode::InvalidView, view.id()));
+        }
+    }
+
     for excluded in &view.excluded {
         if !ids.contains(excluded) {
             return Err(invalid_at(ValidationCode::MissingReference, *excluded));

@@ -183,6 +183,43 @@ impl SoundingPitch {
     }
 }
 
+/// Ein klingender Tonumfang.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SoundingRange {
+    /// Untere klingende Grenze.
+    pub low: SoundingPitch,
+    /// Obere klingende Grenze.
+    pub high: SoundingPitch,
+}
+
+impl SoundingRange {
+    /// Erzeugt einen klingenden Tonumfang.
+    #[must_use]
+    pub const fn new(low: SoundingPitch, high: SoundingPitch) -> Self {
+        Self { low, high }
+    }
+}
+
+/// Einfacher und erweiterter Spielbereich eines Instruments.
+///
+/// Der Spielbereich ist Teil des Instrumentenmodells. Die Auflösung gegen
+/// Instrumentenprofile und die Anzeige von Warnringen folgen in Etappe 8.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PlayingRange {
+    /// Einfacher Spielbereich.
+    pub simple: SoundingRange,
+    /// Erweiterter Spielbereich.
+    pub extended: SoundingRange,
+}
+
+impl PlayingRange {
+    /// Erzeugt einen Spielbereich aus einfachem und erweitertem Umfang.
+    #[must_use]
+    pub const fn new(simple: SoundingRange, extended: SoundingRange) -> Self {
+        Self { simple, extended }
+    }
+}
+
 /// Transposition eines Instruments in diatonischen Schritten und Halbtönen.
 ///
 /// Die Spezifikation führt für transponierende Instrumente beide Angaben. Für

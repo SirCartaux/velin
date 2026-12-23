@@ -1,8 +1,8 @@
 # TESTING.md — Prüfstrategie, Nachweise und tatsächlich ausgeführte Prüfungen
 
 - Stand: 2026-12-23
-- Produktstatus: **technische Basis der Etappe 1 und D01/D02-Kerndatenmodell der Etappe 2 implementiert; keine Musik-Bedienfunktion; keine Produktabnahme.**
-- Ausgeführt wurden Spezifikations-/Umgebungsvorprüfungen sowie die automatisierten Etappe-1- und Etappe-2-Prüfungen. Von den 360 Matrixfällen, NT- und W10-Fällen wurde **keiner** als Produktfall ausgeführt. Die einzige `VERIFIED`-Zeile im Register ist die Prozessbedingung `REQ-P00-01`; sie ist kein Produktnachweis.
+- Produktstatus: **technische Basis der Etappe 1 sowie D01-Datenmodell und D02-Modellkern der Etappe 2 implementiert; keine Musik-Bedienfunktion; keine Produktabnahme.**
+- Ausgeführt wurden Spezifikations-/Umgebungsvorprüfungen sowie die automatisierten Etappe-1- und Etappe-2-Prüfungen. Von den 360 Matrixfällen, NT- und W10-Fällen wurde **keiner** als Produktfall ausgeführt. `REQ-P00-01` (Prozessaudit) und `REQ-D01-01` (D01-Typen/Kardinalitäten, Modellnachweise) sind `VERIFIED`; beides ist kein Produktnachweis.
 
 ## 1. Grundregeln
 
@@ -135,8 +135,8 @@ Der Host ist **nicht** die P03-Referenz (MacBook Air M1/8 GB). Die Werte sind ke
 | Prüfung | Befehl | Ergebnis |
 |---|---|---|
 | Vollständiges Debug-Qualitätsgate | `./scripts/check.sh` | bestanden; Formatierung, Clippy, Lizenz-, Schrift- und Registerprüfung, CMake-Build, C++-Analyzer, QML-Lint, CTest |
-| Debug-CTest | `ctest --preset macos-debug` | 6/6 bestanden (Etappe-2-Lauf, 6,73 s) |
-| Release-Build und -Test | `./scripts/build-release.sh` | Build bestanden, CTest 6/6 bestanden |
+| Debug-CTest | `ctest --preset macos-debug` | 6/6 bestanden (D01-Abschlusslauf, 523,81 s; der Fixture-Test erzeugte die Testdaten frisch) |
+| Release-Build und -Test | `./scripts/build-release.sh` | Build bestanden, CTest 6/6 bestanden (6,19 s) |
 | Native Anwendung starten | `velin-desktop --smoke-test` ohne `QT_QPA_PLATFORM` | Debug und Release: Exit 0, `VELIN_SMOKE_OK core=0.1.0 abi=1 application=Vélin`, keine stderr-Meldung |
 | Offscreen-Test | CTest | bestanden, keine Font-Fallback-Warnung |
 
@@ -149,7 +149,7 @@ Die sechs CTest-Einträge sind:
 5. `velin.rust.workspace` — `cargo test --workspace --locked`.
 6. `velin.fixtures.p03` — erzeugt S/M/L-Testdaten mit dem Fixture-Generator.
 
-Rust-Testlauf (separat mit `cargo test --workspace --locked`, Log `build/workspace-tests-stage2.log`): **67 bestanden, 0 fehlgeschlagen**. Aufschlüsselung: 7 `velin-time`-Unit-Tests, 1 `Rational64`-Dokumentationstest, 16 `velin-model`-Unit-Tests, 35 `velin-model`-Integrationstests, 1 `ObjectId`-Dokumentationstest, 6 `velin-testkit`-Unit-Tests, 1 Manifest-Integrationstest. Die übrigen Pakete enthalten weiterhin nur Modulgrenzen; `velin-model-bench` und `velin-bench` sind Entwicklungsbenchmarks ohne eigene Tests.
+Rust-Testlauf (separat mit `cargo test --workspace --locked`, Log `build/workspace-tests-d01.log`): **79 bestanden, 0 fehlgeschlagen**. Aufschlüsselung: 7 `velin-time`-Unit-Tests, 1 `Rational64`-Dokumentationstest, 16 `velin-model`-Unit-Tests, 47 `velin-model`-Integrationstests, 1 `ObjectId`-Dokumentationstest, 6 `velin-testkit`-Unit-Tests, 1 Manifest-Integrationstest. Die übrigen Pakete enthalten weiterhin nur Modulgrenzen; `velin-model-bench` und `velin-bench` sind Entwicklungsbenchmarks ohne eigene Tests.
 
 Weitere Nachweise:
 
@@ -160,7 +160,7 @@ Weitere Nachweise:
 - `qmllint`: keine Ausgabe, Exit 0.
 - `scripts/audit-licenses.py`: 21 Workspace-Pakete und 23 externe Cargo-Pakete mit zulässigen Lizenzen (neu: `getrandom 0.4.4` und zielabhängig `r-efi 7.2.0`, DEC-0018).
 - `scripts/validate-fonts.py`: 3 Schriften mit Hash, Familie, Version und OFL 1.1 geprüft.
-- `scripts/validate-requirements.py`: 1.699 Zeilen, 360 Matrixfälle lückenlos, jeder mit genau einem finalen Modul.
+- `scripts/validate-requirements.py`: 1.699 Zeilen, 360 Matrixfälle lückenlos, jeder mit genau einem finalen Modul; Status 1.692 `OPEN`, 5 `IN_PROGRESS`, 2 `VERIFIED`.
 - `clang-tidy` ist auf dem Referenzhost nicht installiert. Die CMake-Option und `.clang-tidy` sind vorbereitet; die statische Analyse erfolgt derzeit über Clippy und den Clang-Static-Analyzer.
 
 ### 5.3 Reproduzierbarkeit
@@ -176,13 +176,15 @@ Weitere Nachweise:
 
 Der Reproduzierbarkeitslauf nutzt dasselbe gepinnte Toolchain- und Qt-Setup. Die QML wird ohne Buildcache und ohne generierte `qmldir`-Hilfsressourcen verwendet (DEC-0013). Das ist eine bewusste Einschränkung der QML-Laufzeitperformance, die als OPEN-013 geführt wird.
 
-### 5.4 Prozessaudit
+### 5.4 Prozess- und D01-Typverifikation
 
-`VT-P00-01` wurde als Audit der Auftrags- und Git-Historie durchgeführt: Die Baseline `f42cf0b`/`c42ec92` enthielt keine Build- oder Anwendungsdateien; die Codebasis wurde erst nach dem ausdrücklichen Etappe-1-Auftrag angelegt. Ergebnis: bestanden. Nur diese Prozessbedingung ist im Register `VERIFIED`.
+`VT-P00-01` wurde als Audit der Auftrags- und Git-Historie durchgeführt: Die Baseline `f42cf0b`/`c42ec92` enthielt keine Build- oder Anwendungsdateien; die Codebasis wurde erst nach dem ausdrücklichen Etappe-1-Auftrag angelegt. Ergebnis: bestanden. `REQ-P00-01` ist im Register `VERIFIED`.
+
+`VT-D01-01` wurde mit dem Modelltestlauf am 2026-12-23 bestanden: 16 Unit-Tests, 47 Integrationstests und ein Dokumentationstest prüfen die D01-Typen und Kardinalitäten einschließlich der nachgeführten D01-Pflichtfelder und W06-Ausführungswerte. `REQ-D01-01` ist daher `VERIFIED`; die Nachweise belegen Typen, Referenzen und Invarianten, nicht die fachliche Auswertung in Satz, Wiedergabe oder Mischung und keinen MS-/NT-/W10-Produktfall.
 
 ### 5.5 Produkttests
 
-**Keine** der 360 Matrixfälle, 15 NT-Fälle oder 14 W10-Fälle wurde als Produktfall ausgeführt. Es gibt das kerneigene Datenmodell aus Etappe 2, aber keine Musik-Bedienfunktion, keine native `.velin`-Datei, keinen Satz, keine Wiedergabe und keine Audioausgabe. Die 360 Modulzuordnungen sind Traceability, keine Testergebnisse.
+**Keine** der 360 Matrixfälle, 15 NT-Fälle oder 14 W10-Fälle wurde als Produktfall ausgeführt. Es gibt das D01-Datenmodell und den D02-Modellkern aus Etappe 2, aber keine Musik-Bedienfunktion, keine native `.velin`-Datei, keinen Satz, keine Wiedergabe und keine Audioausgabe. Die 360 Modulzuordnungen sind Traceability, keine Testergebnisse.
 
 ### 5.6 Etappe-2-Modellprüfungen
 
@@ -190,14 +192,15 @@ Ausgeführt am 2026-12-23 im Debug-Profil und, soweit angegeben, im Release-Prof
 
 | Prüfung | Umfang | Ergebnis | Nachweis |
 |---|---|---|---|
-| Modell-Unit-Tests | 16 Tests: Notenwerte von Maxima bis 1/1024, Punktierungen, Standard- und verschachtelte Teilungsverhältnisse, Tonhöhen/Transpositionen, UUIDv4 | bestanden | `build/model-tests-2.log` |
-| Modell-Integrationstests | 35 Tests: komplexe Taktarten, verschachtelte Triolen/Quintolen, Halteketten über Taktgrenzen, vier Stimmen, Vorschläge, enharmonische und mikrotonale Köpfe, Zeichenanker, verknüpfte Zeilen, Sichten, große Partitur, Fehler- und Überlauffälle, Determinismus | bestanden | `build/workspace-tests-stage2.log` |
+| Modell-Unit-Tests | 16 Tests: Notenwerte von Maxima bis 1/1024, Punktierungen, Standard- und verschachtelte Teilungsverhältnisse, Tonhöhen/Transpositionen, UUIDv4 | bestanden | `build/workspace-tests-d01.log` |
+| Modell-Integrationstests | 47 Tests: komplexe Taktarten, verschachtelte Triolen/Quintolen, Halteketten über Taktgrenzen, vier Stimmen, Vorschläge, enharmonische und mikrotonale Köpfe, Zeichenanker, verknüpfte Zeilen, Sichten, große Partitur, Fehler- und Überlauffälle, Determinismus sowie die D01-Feldgruppen | bestanden | `build/workspace-tests-d01.log` |
+| Davon D01-Pflichtfelder | 12 neue Tests: Stilbasis/-felder/Referenzen, Ressourcenfelder/-verweise, Mixerziele/-kanäle/-bereiche, Spielbereich, Instrumentenwechselspur, Schlüssel-/Tonartspuren, globale Zeitspuren, Formverbindungen, Sicht-Layout, W06-Ausführungswerte, Mixerziel auf Instrumentenwechsel | bestanden | `build/workspace-tests-d01.log` |
 | Eigenschafts-/Zufallstest | 2.000 deterministisch erzeugte Dauerfälle, zweimal mit demselben Seed berechnet; positive exakte Brüche und Übereinstimmung mit der manuellen Faktorproduktberechnung | bestanden | `random_duration_law_is_reproducible` |
-| P03-M-Notenlast | 16 Instrumente × 256 Takte, 36.864 Tonereignisse; vollständige `Score::validate`-Prüfung | bestanden | `large_p03_m_score_validates`, `build/workspace-tests-stage2.log` |
+| P03-M-Notenlast | 16 Instrumente × 256 Takte, 36.864 Tonereignisse; vollständige `Score::validate`-Prüfung | bestanden | `large_p03_m_score_validates`, `build/workspace-tests-d01.log` |
 | Deterministischer Aufbau | Zwei getrennte Aufbauten mit gleichem Seed erzeugen strukturell gleiche Sätze | bestanden | `identical_seeded_builds_are_identical` |
-| Speicherlayout | `Event` 160 B, `NoteHead` 112 B, Ereignisvektoren ohne Überkapazität im S/M/L-Benchmark | bestanden | `storage_sizes_remain_compact`, `build/model-bench-runs.tsv` |
-| Modellbenchmark S/M/L | Release-Profil, drei getrennte Prozessläufe; Aufbau, Validierung und Prozessspitze | bestanden | `build/model-bench-runs.tsv`, PERFORMANCE.md Abschnitt 5.2 |
-| Clippy (Workspace) | `--all-targets --all-features --locked -- -D warnings` | bestanden | `build/workspace-clippy-stage2.log` |
+| Speicherlayout | `Event` 232 B, `NoteHead` 112 B, `EventExecution` 80 B; Ereignisvektoren ohne Überkapazität im S/M/L-Benchmark | bestanden | `storage_sizes_remain_compact`, `build/model-bench-runs-d01.tsv` |
+| Modellbenchmark S/M/L | Release-Profil, drei getrennte Prozessläufe je Profil; Aufbau, Validierung und Prozessspitze | bestanden | `build/model-bench-runs-d01.tsv`, `build/model-bench-rss-d01.log`, PERFORMANCE.md Abschnitt 5.2 |
+| Clippy (Workspace) | `--all-targets --all-features --locked -- -D warnings` | bestanden | `build/check-d01.log` |
 
 Der Modellbenchmark enthält den Notenereignis-Kern der P03-Profile, aber nicht deren Gabel-/Bogen-/Probenzeichen oder Auszüge. Er ist ein Entwicklungsmikrolauf des Modells, keine P03-Produkt- oder Speicherabnahme.
 
@@ -297,7 +300,7 @@ Ein Testfall mit mehreren Varianten wird je Variante geführt. Eine Abdeckungsqu
 4. Fehlende Hardware/Treiber blockiert den Lauf → `BLOCKED`, nur für den betroffenen Bereich; andere Arbeiten laufen weiter.
 5. Ein Statuswechsel ohne Test oder mit unklarem Nachweis ist unzulässig.
 
-Aktueller Registerstand: **1.692 `OPEN`, 6 `IN_PROGRESS` (`STAGE-P0`, `REQ-P01-01`, `REQ-D01-01`, `REQ-D01-02`, `REQ-D02-01`, `REQ-D02-02`), 1 `VERIFIED` (`REQ-P00-01`, Prozessaudit), 0 `IMPLEMENTED`, 0 `BLOCKED`.** Keine musikalische Produktanforderung ist verifiziert.
+Aktueller Registerstand: **1.692 `OPEN`, 5 `IN_PROGRESS` (`STAGE-P0`, `REQ-P01-01`, `REQ-D01-02`, `REQ-D02-01`, `REQ-D02-02`), 2 `VERIFIED` (`REQ-P00-01`, Prozessaudit; `REQ-D01-01`, D01-Typen/Kardinalitäten), 0 `IMPLEMENTED`, 0 `BLOCKED`.** Keine MS-, NT- oder W10-Produktanforderung ist verifiziert; `REQ-D01-01` ist ein Modellnachweis.
 
 ## 10. Prüfprotokoll Etappen 1 und 2
 
@@ -314,5 +317,13 @@ Aktueller Registerstand: **1.692 `OPEN`, 6 `IN_PROGRESS` (`STAGE-P0`, `REQ-P01-0
 | E2-CLIPPY | 2026-12-23 | `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` | Debug | macOS 27.0.1 arm64 | bestanden | `build/workspace-clippy-stage2.log` | Entwicklungssitzung |
 | E2-MODEL | 2026-12-23 | `velin-model-bench` S/M/L, drei Prozessläufe je Profil | Release | macOS 27.0.1 arm64 | bestanden; Werte in PERFORMANCE.md | `build/model-bench-runs.tsv` | Entwicklungssitzung |
 | E2-START | 2026-12-23 | Release-Anwendung `--smoke-test`, native Plattform | Release | macOS 27.0.1 arm64 | Exit 0, `VELIN_SMOKE_OK core=0.1.0 abi=1 application=Vélin` | `build/smoke-stage2.log` | Entwicklungssitzung |
+| E2-D01-DEBUG | 2026-12-23 | `./scripts/check.sh` mit 79 Rust-Tests, Format, Clippy, Lizenzen, C++-Analyse, QML-Lint, CTest 6/6 | Debug | macOS 27.0.1 arm64 | bestanden | `build/check-d01.log` | Entwicklungssitzung |
+| E2-D01-RELEASE | 2026-12-23 | `./scripts/build-release.sh` | Release | macOS 27.0.1 arm64 | Build bestanden, CTest 6/6 | `build/release-d01.log` | Entwicklungssitzung |
+| E2-D01-REPRO | 2026-12-23 | `./scripts/reproducibility-check.sh` | Release, zwei Buildverzeichnisse | macOS 27.0.1 arm64 | bestanden, App-/Bridge-/Test-Hashes unverändert | `build/repro-d01.log` | Entwicklungssitzung |
+| E2-D01-TESTS | 2026-12-23 | `cargo test --workspace --locked`; `VT-D01-01` | Debug | macOS 27.0.1 arm64 | 79 bestanden, 0 fehlgeschlagen (davon 47 Integrations-, 16 Unit- und 1 Dokumentationstest in `velin-model`) | `build/workspace-tests-d01.log` | Entwicklungssitzung |
+| E2-D01-BENCH | 2026-12-23 | `velin-model-bench` S/M/L, drei Prozessläufe je Profil, Peak-RSS | Release | macOS 27.0.1 arm64 | bestanden; Werte in PERFORMANCE.md | `build/model-bench-runs-d01.tsv`, `build/model-bench-rss-d01.log` | Entwicklungssitzung |
+| E2-D01-REGISTER | 2026-12-23 | `validate-requirements.py` und CTest `velin.requirements.register` nach der Statusänderung | Debug | macOS 27.0.1 arm64 | bestanden; 1.692 `OPEN`, 5 `IN_PROGRESS`, 2 `VERIFIED` | `build/register-d01-final.log` | Entwicklungssitzung |
+
+Die E2-Einträge ohne `-D01` dokumentieren den Zwischenstand vor DEC-0019; die Nachweise `E2-D01-*` sind für den abgeschlossenen Etappe-2-Stand maßgeblich.
 
 Produktprüfungen: **keine**. Die nächsten tatsächlichen Produktprüfungen setzen die Befehls-/Speicherlogik der Etappe 3 und die folgenden Produkt-Etappen voraus. Die Modellprüfungen der Etappe 2 sind kein Ersatz für die 360 MS-, 15 NT- und 14 W10-Fälle.

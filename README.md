@@ -1,8 +1,8 @@
 # Vélin — Technische Basis und musikalisches Datenmodell
 
-Vélin ist eine geplante lokale Open-Source-Musiknotationsanwendung (GPL-3.0-or-later). Dieses Repository enthält den **Stand der Entwicklungsetappe 2**: die technische Basis aus Etappe 1 und das musikalische Kerndatenmodell in `velin-model` mit exakter Zeit, Stimmen, Ereignissen, Köpfen, Teilungen, Vorschlägen, Halteketten, Zeichen, Zeitankern und verknüpften Sichten. Die Qt-6.8-Brücke, die minimale startfähige Qt-Quick-Diagnoseanwendung, automatisierte Tests und die P03-Testdatengeneratoren bleiben Bestandteil des Stands.
+Vélin ist eine geplante lokale Open-Source-Musiknotationsanwendung (GPL-3.0-or-later). Dieses Repository enthält den **Stand der Entwicklungsetappe 2**: die technische Basis aus Etappe 1 und das musikalische Datenmodell in `velin-model` (D01 vollständig, D02-Modellkern) mit exakter Zeit, Stimmen, Ereignissen, Köpfen, Teilungen, Vorschlägen, Halteketten, Zeichen, Zeitankern, Stil, Mixer, Ressourcen, Formspuren und verknüpften Sichten. Die Qt-6.8-Brücke, die minimale startfähige Qt-Quick-Diagnoseanwendung, automatisierte Tests und die P03-Testdatengeneratoren bleiben Bestandteil des Stands.
 
-**Die Anwendung hat noch keine musikalische Bedienfunktion.** Das Kerndatenmodell ist vorhanden; Befehle, Undo/Redo, Satz, Wiedergabe und Dateiformate folgen in den zuständigen Etappen. Die sichtbare Anwendung ist weiterhin eine Diagnosehülle für den Rust-Qt-Verbindungsnachweis, keine Produktoberfläche.
+**Die Anwendung hat noch keine musikalische Bedienfunktion.** Das Datenmodell ist vorhanden; Befehle, Undo/Redo, Satz, Wiedergabe und Dateiformate folgen in den zuständigen Etappen. Die sichtbare Anwendung ist weiterhin eine Diagnosehülle für den Rust-Qt-Verbindungsnachweis, keine Produktoberfläche.
 
 ## Voraussetzungen
 
@@ -61,7 +61,7 @@ Aktueller Nachweisstand:
 - Qt-Quick-Anwendung startet mit der nativen macOS-Plattform und mit `QT_QPA_PLATFORM=offscreen`.
 - `velin.qt.integration` prüft, dass Werte aus dem Rust-Kern über die C-ABI und eine C++20-Fassade bis in QML sichtbar sind.
 - Alle automatisierten Tests laufen über CTest; die drei gebündelten Schriften werden dabei über Hash, Familie, Version und OFL-Text geprüft.
-- `velin-model` enthält 16 Unit-Tests, 35 Integrationstests und einen Dokumentationstest (52 Modelltests). Der Workspace kommt auf 67 bestandene Tests.
+- `velin-model` enthält 16 Unit-Tests, 47 Integrationstests und einen Dokumentationstest (64 Modelltests). Der Workspace kommt auf 79 bestandene Tests.
 - Die Modellbenchmarks `velin-model-bench` bauen und validieren die P03-Notenlast S/M/L (bis 442.368 Tonereignisse); Messwerte stehen in [PERFORMANCE.md](PERFORMANCE.md).
 - 360/360 Matrixfälle sind im Register `MS-001`–`MS-360` erfasst und je genau einem finalen Modul zugeordnet.
 - Zwei getrennte Cargo-Targets, zwei getrennte Release-Builds und zwei P03-Generatorläufe sind byteidentisch (siehe `scripts/reproducibility-check.sh`).
@@ -71,7 +71,7 @@ Aktueller Nachweisstand:
 | Pfad | Inhalt |
 |---|---|
 | `crates/velin-time` | Exakte rationale Zeit; Etappe-1-Kern mit Tests. |
-| `crates/velin-model` | D01/D02-Kerndatenmodell, UUIDv4-Identitätstyp, Validierung und Modelltests. |
+| `crates/velin-model` | D01-Datenmodell mit D02-Modellkern, UUIDv4-Identitätstyp, Validierung und Modelltests. |
 | `crates/velin-document`, `velin-command` | Dokumentverwaltung sowie Befehle/Undo-Redo. |
 | `crates/velin-instruments`, `velin-tuning`, `velin-notation` | Instrumente, Stimmung und Notationssemantik. |
 | `crates/velin-layout`, `velin-render` | Notensatz/Layout und Renderer-Daten. |
@@ -99,8 +99,8 @@ Die vollständige Modulverantwortung und die geplanten Abhängigkeitsrichtungen 
 - Qt 6.8.3 deklariert `AGL.framework` noch als Link-Abhängigkeit. Das macOS-27-SDK liefert keinen Link-Stub mehr; CMake entfernt diesen veralteten Eintrag, während QtGui AGL zur Laufzeit aus dem Systemcache lädt. Details in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 - Die Schriften Inter 4.001, Source Serif 4.004 und Bravura 1.482 sind mit den in V04 geforderten SHA-256-Werten unter `resources/fonts/` gebündelt, unter OFL 1.1 lizenziert und werden von der Anwendung registriert. Details in [resources/fonts/README.md](resources/fonts/README.md).
 - Die P03-Generatoren schreiben ein deterministisches Testkit-Format, noch keine nativen `.velin`-Dateien. Der native Writer setzt den X01-Feldvertrag und die Dokumentlogik aus Etappe 3 voraus.
-- P0 ist noch nicht abgeschlossen. Etappe 2 wurde auf ausdrücklichen Auftrag vor dem P0-Gate umgesetzt und umfasst das musikalische Kerndatenmodell; Etappe 3 (Bearbeitung, Undo und Speicherung) beginnt erst mit neuem Auftrag. Die offenen P0-Punkte sind in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) geführt.
-- D01-Felder jenseits des Kerndatenmodells (Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren und Sicht-Layout) folgen in den Fach-Etappen; der Umfang ist in `DECISIONS.md` (DEC-0017) abgegrenzt.
+- P0 ist noch nicht abgeschlossen. Etappe 2 wurde auf ausdrücklichen Auftrag vor dem P0-Gate umgesetzt und umfasst das vollständige D01-Datenmodell und den D02-Modellkern; Etappe 3 (Bearbeitung, Undo und Speicherung) beginnt erst mit neuem Auftrag. Die offenen P0-Punkte sind in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) geführt.
+- Die D01-Pflichtfelder (Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen und W06-Ausführungswerte) sind im Modell umgesetzt und validiert (DEC-0019). Ihre fachliche Auswertung in Satz, Wiedergabe und Mischung folgt in den Fach-Etappen; Feld- und Formatvertrag bleiben P0.7.
 
 ## Lizenz
 

@@ -93,6 +93,7 @@ impl Fixture {
             "Fl.",
             Transposition::IDENTITY,
         );
+        instrument.playing_range = Some(test_playing_range());
         instrument.staves.push(staff);
         score.instruments.push(instrument);
 
@@ -146,6 +147,74 @@ fn written_c(step: PitchStep, octave: i8) -> WrittenPitch {
 
 fn sounding_for(written: WrittenPitch) -> SoundingPitch {
     SoundingPitch::new(written.semitone().expect("repräsentierbare Tonhöhe"), 0)
+}
+
+fn test_playing_range() -> PlayingRange {
+    PlayingRange::new(
+        SoundingRange::new(
+            SoundingPitch::new(rational(36, 1), 0),
+            SoundingPitch::new(rational(84, 1), 0),
+        ),
+        SoundingRange::new(
+            SoundingPitch::new(rational(24, 1), 0),
+            SoundingPitch::new(rational(96, 1), 0),
+        ),
+    )
+}
+
+fn prepare_document(ctx: &mut TestContext, document: &mut Document) {
+    if document.style.is_none() {
+        let style_id = ctx.id();
+        document.styles.push(Style::new(style_id, "Teststil"));
+        document.style = Some(style_id);
+    }
+    let mut tracks = Vec::new();
+    for score in &mut document.scores {
+        for instrument in &mut score.instruments {
+            if instrument.sound_channel.is_none() {
+                let track_id = ctx.id();
+                instrument.sound_channel = Some(track_id);
+                tracks.push(MixerTrack::new(
+                    track_id,
+                    instrument.long_name.clone(),
+                    MixerTarget::Instrument {
+                        instrument_id: instrument.id(),
+                    },
+                ));
+            }
+        }
+    }
+    document.mixer.tracks.extend(tracks);
+}
+
+fn document_from_fixture(ctx: &mut TestContext, fixture: Fixture) -> Document {
+    let view_id = ctx.id();
+    let mut view = ScoreView::new(
+        view_id,
+        "Partitur",
+        ViewKind::Master,
+        PitchDisplay::Sounding,
+    );
+    let mut source = ViewSource::new(fixture.score.id());
+    for instrument in &fixture.score.instruments {
+        for staff in &instrument.staves {
+            source.staves.push(ViewStaff {
+                staff_id: staff.id(),
+                voices: VoiceMask::ALL,
+            });
+        }
+    }
+    view.sources.push(source);
+
+    let mut document = Document::new(
+        ctx.id(),
+        Metadata::new("Testsatz", "Anonym", "Public Domain", "de"),
+    );
+    document.master_view = Some(view_id);
+    document.views.push(view);
+    document.scores.push(fixture.score);
+    prepare_document(ctx, &mut document);
+    document
 }
 
 fn make_chord_event(
@@ -873,6 +942,7 @@ fn views_are_links_without_duplicated_music() {
     document.views.push(master);
     document.views.push(excerpt);
     document.scores.push(fixture.score);
+    prepare_document(&mut ctx, &mut document);
 
     document
         .validate()
@@ -917,6 +987,7 @@ fn missing_master_view_is_rejected() {
     );
     document.views.push(excerpt);
     document.scores.push(fixture.score);
+    prepare_document(&mut ctx, &mut document);
 
     let error = document.validate().expect_err("Masteransicht muss fehlen");
     assert_eq!(error.code(), ValidationCode::MissingMasterView);
@@ -1011,6 +1082,7 @@ fn duplicated_identities_are_rejected() {
     );
     document.master_view = Some(ctx.id());
     document.scores.push(fixture.score);
+    prepare_document(&mut ctx, &mut document);
     assert_eq!(
         document.validate().expect_err("doppelte ID").code(),
         ValidationCode::DuplicateId
@@ -1162,6 +1234,7 @@ fn build_p03_m(ctx: &mut TestContext) -> Score {
             "Fl.",
             Transposition::IDENTITY,
         );
+        instrument.playing_range = Some(test_playing_range());
         instrument.staves.push(staff);
         score.instruments.push(instrument);
     }
@@ -1860,6 +1933,7 @@ fn views_validate_sources_and_master_role() {
     document.master_view = Some(view_id);
     document.views.push(view);
     document.scores.push(fixture.score);
+    prepare_document(&mut ctx, &mut document);
     assert_eq!(
         document.validate().expect_err("Sicht ohne Quelle").code(),
         ValidationCode::InvalidView
@@ -1901,6 +1975,7 @@ fn views_validate_sources_and_master_role() {
     document.views.push(master);
     document.views.push(excerpt);
     document.scores.push(fixture.score);
+    prepare_document(&mut ctx, &mut document);
     assert_eq!(
         document
             .validate()
@@ -1986,4 +2061,990 @@ fn build_seeded_score(seed: u64) -> Score {
 fn identical_seeded_builds_are_identical() {
     const SEED: u64 = 0x5EED_1234_C0DE_5678;
     assert_eq!(build_seeded_score(SEED), build_seeded_score(SEED));
+}
+
+#[test]
+fn documents_require_style_and_mixer_channels() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let mut document = document_from_fixture(&mut ctx, fixture);
+    document.validate().expect("Ausgangsdokument ist gültig");
+
+    document.style = None;
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Dokumentstil muss gesetzt sein")
+            .code(),
+        ValidationCode::InvalidStyle
+    );
+
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let mut document = document_from_fixture(&mut ctx, fixture);
+    let channel_id = document.scores[0].instruments[0]
+        .sound_channel
+        .expect("Klangkanal");
+    document
+        .mixer
+        .tracks
+        .retain(|track| track.id() != channel_id);
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Klangkanal muss im Mixer vorhanden sein")
+            .code(),
+        ValidationCode::MissingReference
+    );
+
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let mut document = document_from_fixture(&mut ctx, fixture);
+    document.scores[0].instruments[0].sound_channel = None;
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Instrument braucht einen Klangkanal")
+            .code(),
+        ValidationCode::InvalidInstrument
+    );
+}
+
+#[test]
+fn style_bases_settings_and_references_are_validated() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let mut document = document_from_fixture(&mut ctx, fixture);
+    let base_id = document.style.expect("Dokumentstil");
+    let child_id = ctx.id();
+    let mut child = Style::new(child_id, "Auszug");
+    child.base = Some(base_id);
+    child.settings.push(StyleSetting::new(
+        "text",
+        StyleValue::Text("eigener Wert".into()),
+    ));
+    document.styles.push(child);
+    document.views[0].style_base = Some(child_id);
+    document.validate().expect("Stilbasis ist gültig");
+
+    let duplicate_id = ctx.id();
+    let mut duplicate = Style::new(duplicate_id, "Doppelt");
+    duplicate
+        .settings
+        .push(StyleSetting::new("same", StyleValue::Boolean(true)));
+    duplicate
+        .settings
+        .push(StyleSetting::new("same", StyleValue::Boolean(false)));
+    document.styles.push(duplicate);
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("doppelte Stilfelder sind ungültig")
+            .code(),
+        ValidationCode::InvalidStyle
+    );
+    document.styles.pop();
+
+    let first_id = ctx.id();
+    let second_id = ctx.id();
+    let mut first = Style::new(first_id, "Zyklus A");
+    first.base = Some(second_id);
+    let mut second = Style::new(second_id, "Zyklus B");
+    second.base = Some(first_id);
+    document.styles.push(first);
+    document.styles.push(second);
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Stilbasis darf keinen Zyklus bilden")
+            .code(),
+        ValidationCode::InvalidStyle
+    );
+    document.styles.pop();
+    document.styles.pop();
+
+    let missing_base_id = ctx.id();
+    let mut missing_base = Style::new(missing_base_id, "Ohne Basis");
+    missing_base.base = Some(ctx.id());
+    document.styles.push(missing_base);
+    assert_eq!(
+        document.validate().expect_err("fehlende Stilbasis").code(),
+        ValidationCode::MissingReference
+    );
+    document.styles.pop();
+
+    let mark_id = ctx.id();
+    let measure_id = document.scores[0].measures[0].id();
+    let mut mark = Mark::new(
+        mark_id,
+        MarkKind::Dynamic,
+        MarkAnchor::Position {
+            time: TimeAnchor::measure_start(measure_id),
+        },
+        0,
+    )
+    .expect("gültiger Anker");
+    mark.style_ref = Some(base_id);
+    document.scores[0].marks.push(mark);
+    document
+        .validate()
+        .expect("gültige Stilreferenz am Zeichen");
+
+    document.scores[0].marks[0].style_ref = Some(ctx.id());
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("fehlende Stilreferenz am Zeichen")
+            .code(),
+        ValidationCode::MissingReference
+    );
+    document.scores[0].marks[0].style_ref = None;
+    document.scores[0].marks[0].style_overrides = vec![
+        StyleSetting::new("same", StyleValue::Boolean(true)),
+        StyleSetting::new("same", StyleValue::Boolean(false)),
+    ];
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("doppelte lokale Stilfelder")
+            .code(),
+        ValidationCode::InvalidStyle
+    );
+    document.scores[0].marks.pop();
+
+    document.views[0].style_base = Some(ctx.id());
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("fehlende Stilbasis der Sicht")
+            .code(),
+        ValidationCode::MissingReference
+    );
+    document.views[0].style_base = None;
+    document.views[0].style_overrides = vec![
+        StyleSetting::new("same", StyleValue::Boolean(true)),
+        StyleSetting::new("same", StyleValue::Boolean(false)),
+    ];
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("doppelte Stilfelder der Sicht")
+            .code(),
+        ValidationCode::InvalidStyle
+    );
+}
+
+#[test]
+fn resource_fields_and_references_are_validated() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let mut document = document_from_fixture(&mut ctx, fixture);
+    let first_id = ctx.id();
+    let second_id = ctx.id();
+    let first = Resource::new(
+        first_id,
+        "sha256:erste",
+        ResourceKind::Image,
+        ResourceOrigin::Embedded,
+        10,
+        EmbeddingRight::Allowed,
+    );
+    let mut second = Resource::new(
+        second_id,
+        "sha256:zweite",
+        ResourceKind::Other("bank".to_owned()),
+        ResourceOrigin::BuiltIn,
+        20,
+        EmbeddingRight::Unknown,
+    );
+    second.replacement = Some(first_id);
+    second.preview = Some(first_id);
+    document.resources.push(first);
+    document.resources.push(second);
+    document.validate().expect("gültiges Ressourcenverzeichnis");
+
+    document.resources[0].checksum = " ".to_owned();
+    assert_eq!(
+        document.validate().expect_err("leere Prüfsumme").code(),
+        ValidationCode::InvalidResource
+    );
+    document.resources[0].checksum = "sha256:erste".to_owned();
+
+    document.resources[0].kind = ResourceKind::Other(String::new());
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("leerer Ressourcentyp")
+            .code(),
+        ValidationCode::InvalidResource
+    );
+    document.resources[0].kind = ResourceKind::Image;
+
+    document.resources[0].origin = ResourceOrigin::External {
+        path: String::new(),
+    };
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("leerer externer Pfad")
+            .code(),
+        ValidationCode::InvalidResource
+    );
+    document.resources[0].origin = ResourceOrigin::Embedded;
+
+    document.resources[1].preview = Some(second_id);
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Ressource darf sich nicht selbst ersetzen")
+            .code(),
+        ValidationCode::InvalidResource
+    );
+    document.resources[1].preview = Some(first_id);
+
+    document.resources[1].replacement = Some(ctx.id());
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("fehlender Ressourcenersatz")
+            .code(),
+        ValidationCode::MissingReference
+    );
+    document.resources[1].replacement = Some(first_id);
+
+    document.resources[0].replacement = Some(first_id);
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Selbstersatz ist ungültig")
+            .code(),
+        ValidationCode::InvalidResource
+    );
+}
+
+#[test]
+fn mixer_channels_targets_and_ranges_are_validated() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let mut document = document_from_fixture(&mut ctx, fixture);
+    let instrument_id = document.scores[0].instruments[0].id();
+    let channel_id = document.scores[0].instruments[0]
+        .sound_channel
+        .expect("Klangkanal");
+    let channel_index = document
+        .mixer
+        .tracks
+        .iter()
+        .position(|track| track.id() == channel_id)
+        .expect("Mixerstreifen");
+    document.validate().expect("gültiger Mixer");
+
+    document.mixer.tracks[channel_index].volume_decibels = rational(13, 1);
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Faderwert außerhalb des Bereichs")
+            .code(),
+        ValidationCode::InvalidMixer
+    );
+    document.mixer.tracks[channel_index].volume_decibels = Rational64::ZERO;
+
+    let unknown_track = ctx.id();
+    document.mixer.tracks.push(MixerTrack::new(
+        unknown_track,
+        "Unbekannt",
+        MixerTarget::Instrument {
+            instrument_id: ctx.id(),
+        },
+    ));
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Mixerziel muss existieren")
+            .code(),
+        ValidationCode::MissingReference
+    );
+    document.mixer.tracks.pop();
+
+    let aux_track = ctx.id();
+    document.mixer.tracks.push(MixerTrack::new(
+        aux_track,
+        "Aux 3",
+        MixerTarget::Aux { index: 3 },
+    ));
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("nur Aux 1 und 2 sind definiert")
+            .code(),
+        ValidationCode::InvalidMixer
+    );
+    document.mixer.tracks.pop();
+
+    let duplicate_track = ctx.id();
+    document.mixer.tracks.push(MixerTrack::new(
+        duplicate_track,
+        "Doppelt",
+        MixerTarget::Instrument { instrument_id },
+    ));
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Ziel darf nur einmal vorkommen")
+            .code(),
+        ValidationCode::InvalidMixer
+    );
+    document.mixer.tracks.pop();
+
+    let chords_track = ctx.id();
+    document.mixer.tracks.push(MixerTrack::new(
+        chords_track,
+        "Akkorde",
+        MixerTarget::ChordSymbols,
+    ));
+    document.scores[0].instruments[0].sound_channel = Some(chords_track);
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Klangkanal muss das Instrument bedienen")
+            .code(),
+        ValidationCode::InvalidMixer
+    );
+    document.scores[0].instruments[0].sound_channel = Some(channel_id);
+    document.mixer.tracks.pop();
+
+    document.scores[0].instruments[0].sound_channel = None;
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Instrument ohne Klangkanal")
+            .code(),
+        ValidationCode::InvalidInstrument
+    );
+    document.scores[0].instruments[0].sound_channel = Some(channel_id);
+
+    let removed = document.mixer.tracks.remove(channel_index);
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Klangkanal ohne Mixerstreifen")
+            .code(),
+        ValidationCode::MissingReference
+    );
+    document.mixer.tracks.insert(channel_index, removed);
+}
+
+#[test]
+fn playing_ranges_are_required_and_validated() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    fixture.score.instruments[0].playing_range = None;
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Instrument braucht einen Spielbereich")
+            .code(),
+        ValidationCode::InvalidInstrument
+    );
+
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    fixture.score.instruments[0].playing_range = Some(PlayingRange::new(
+        SoundingRange::new(
+            SoundingPitch::new(rational(84, 1), 0),
+            SoundingPitch::new(rational(36, 1), 0),
+        ),
+        test_playing_range().extended,
+    ));
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("untere Grenze darf nicht über der oberen liegen")
+            .code(),
+        ValidationCode::InvalidInstrument
+    );
+
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    let mut range = test_playing_range();
+    range.extended = SoundingRange::new(
+        SoundingPitch::new(rational(48, 1), 0),
+        SoundingPitch::new(rational(96, 1), 0),
+    );
+    fixture.score.instruments[0].playing_range = Some(range);
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("erweiterter Bereich muss den einfachen umfassen")
+            .code(),
+        ValidationCode::InvalidInstrument
+    );
+}
+
+#[test]
+fn instrument_change_lanes_are_validated() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 2);
+    let first_measure = fixture.measure_ids[0];
+    let second_measure = fixture.measure_ids[1];
+    let change_id = ctx.id();
+    let mut change =
+        InstrumentChange::new(change_id, TimeAnchor::measure_start(first_measure), "oboe");
+    change.end = Some(TimeAnchor::measure_offset(first_measure, rational(1, 2)));
+    change.playing_range = Some(test_playing_range());
+    fixture.score.instruments[0].change_lane.push(change);
+    fixture.score.validate().expect("gültige Wechselspur");
+
+    let mut order_ctx = TestContext::new();
+    let mut out_of_order = Fixture::new_44(&mut order_ctx, 2);
+    let order_measure = out_of_order.measure_ids[0];
+    out_of_order.score.instruments[0].change_lane = vec![
+        InstrumentChange::new(
+            order_ctx.id(),
+            TimeAnchor::measure_offset(order_measure, rational(1, 2)),
+            "oboe",
+        ),
+        InstrumentChange::new(
+            order_ctx.id(),
+            TimeAnchor::measure_start(order_measure),
+            "flute",
+        ),
+    ];
+    assert_eq!(
+        out_of_order
+            .score
+            .validate()
+            .expect_err("Wechselspur muss zeitlich aufsteigen")
+            .code(),
+        ValidationCode::InvalidInstrumentChange
+    );
+
+    fixture.score.instruments[0].change_lane[0].end =
+        Some(TimeAnchor::measure_start(first_measure));
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Wechselende muss nach dem Beginn liegen")
+            .code(),
+        ValidationCode::InvalidInstrumentChange
+    );
+    fixture.score.instruments[0].change_lane[0].end =
+        Some(TimeAnchor::measure_start(second_measure));
+
+    fixture.score.instruments[0].change_lane[0].profile_id = String::new();
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Wechsel braucht ein Zielprofil")
+            .code(),
+        ValidationCode::InvalidInstrumentChange
+    );
+    fixture.score.instruments[0].change_lane[0].profile_id = "oboe".to_owned();
+
+    fixture.score.instruments[0].change_lane[0].playing_range = Some(PlayingRange::new(
+        SoundingRange::new(
+            SoundingPitch::new(rational(84, 1), 0),
+            SoundingPitch::new(rational(36, 1), 0),
+        ),
+        test_playing_range().extended,
+    ));
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("ungültiger Spielbereich im Wechsel")
+            .code(),
+        ValidationCode::InvalidInstrumentChange
+    );
+}
+
+#[test]
+fn staff_clef_and_key_tracks_are_validated() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    let measure_id = fixture.measure_ids[0];
+    let clef_change_id = ctx.id();
+    let key_change_id = ctx.id();
+    fixture.score.instruments[0].staves[0]
+        .clef_track
+        .push(ClefChange::new(
+            clef_change_id,
+            TimeAnchor::measure_start(measure_id),
+            Clef::G {
+                line: 2,
+                octave_shift: 0,
+            },
+        ));
+    fixture.score.instruments[0].staves[0]
+        .key_track
+        .push(KeyChange::new(
+            key_change_id,
+            TimeAnchor::measure_offset(measure_id, rational(1, 2)),
+            KeySignature::Key {
+                tonic: PitchStep::C,
+                tonic_alteration: Rational64::ZERO,
+                mode: KeyMode::Major,
+            },
+        ));
+    fixture
+        .score
+        .validate()
+        .expect("gültige Schlüssel- und Tonartspur");
+
+    fixture.score.instruments[0].staves[0].clef_track[0].clef = Clef::G {
+        line: 3,
+        octave_shift: 0,
+    };
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("G-Schlüssel liegt auf Linie 1 oder 2")
+            .code(),
+        ValidationCode::InvalidClef
+    );
+    fixture.score.instruments[0].staves[0].clef_track[0].clef = Clef::G {
+        line: 2,
+        octave_shift: 0,
+    };
+
+    let accidental = KeyAccidental {
+        step: PitchStep::C,
+        alteration: Rational64::ZERO,
+        symbol: None,
+        order: 0,
+        octave: None,
+    };
+    fixture.score.instruments[0].staves[0].key_track[0].signature = KeySignature::Custom {
+        alterations: vec![accidental, accidental],
+    };
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("doppelte Tonartalteration")
+            .code(),
+        ValidationCode::InvalidKeySignature
+    );
+    fixture.score.instruments[0].staves[0].key_track[0].signature = KeySignature::Key {
+        tonic: PitchStep::C,
+        tonic_alteration: Rational64::ZERO,
+        mode: KeyMode::Major,
+    };
+
+    fixture.score.instruments[0].staves[0]
+        .clef_track
+        .push(ClefChange::new(
+            ctx.id(),
+            TimeAnchor::measure_start(measure_id),
+            Clef::F {
+                line: 4,
+                octave_shift: 0,
+            },
+        ));
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Schlüsselspur muss streng aufsteigen")
+            .code(),
+        ValidationCode::InvalidTrack
+    );
+}
+
+#[test]
+fn global_time_tracks_are_validated() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    let measure_id = fixture.measure_ids[0];
+    let early = add_mark(
+        &mut ctx,
+        &mut fixture,
+        MarkKind::Tempo,
+        MarkAnchor::Position {
+            time: TimeAnchor::measure_start(measure_id),
+        },
+    );
+    let late = add_mark(
+        &mut ctx,
+        &mut fixture,
+        MarkKind::Tempo,
+        MarkAnchor::Position {
+            time: TimeAnchor::measure_offset(measure_id, rational(1, 2)),
+        },
+    );
+    let rehearsal = add_mark(
+        &mut ctx,
+        &mut fixture,
+        MarkKind::RehearsalMark,
+        MarkAnchor::Position {
+            time: TimeAnchor::measure_offset(measure_id, rational(1, 4)),
+        },
+    );
+    let mut track = TimeTrack::new(ctx.id(), "Tempo", TimeTrackKind::Tempo);
+    track.markers = vec![early, late];
+    fixture.score.time_tracks.push(track);
+    fixture.score.validate().expect("gültige globale Zeitspur");
+
+    fixture.score.time_tracks[0].markers = vec![rehearsal];
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Tempospur darf nur Tempozeichen führen")
+            .code(),
+        ValidationCode::InvalidTimeTrack
+    );
+
+    fixture.score.time_tracks[0].markers = vec![late, early];
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Marken der Zeitspur müssen aufsteigen")
+            .code(),
+        ValidationCode::InvalidTimeTrack
+    );
+
+    fixture.score.time_tracks[0].markers = vec![ctx.id()];
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("fehlende Marke in der Zeitspur")
+            .code(),
+        ValidationCode::MissingReference
+    );
+
+    fixture.score.time_tracks[0].markers = vec![early, late];
+    fixture.score.time_tracks[0].name = " ".to_owned();
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Zeitspur braucht einen Namen")
+            .code(),
+        ValidationCode::InvalidTimeTrack
+    );
+}
+
+#[test]
+fn form_links_validate_repeats_voltas_and_jumps() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    let measure_id = fixture.measure_ids[0];
+    let repeat_id = ctx.id();
+    let mut repeat = FormLink::new(
+        repeat_id,
+        FormLinkKind::Repeat,
+        TimeAnchor::measure_start(measure_id),
+    );
+    repeat.end = Some(TimeAnchor::measure_offset(measure_id, rational(1, 2)));
+    repeat.repeat_count = Some(3);
+
+    let volta_id = ctx.id();
+    let mut volta = FormLink::new(
+        volta_id,
+        FormLinkKind::Volta,
+        TimeAnchor::measure_start(measure_id),
+    );
+    volta.end = Some(TimeAnchor::measure_offset(measure_id, rational(1, 2)));
+    volta.target = Some(repeat_id);
+    volta.volta_numbers = vec![1, 2];
+
+    let segno_id = ctx.id();
+    let segno = FormLink::new(
+        segno_id,
+        FormLinkKind::Segno,
+        TimeAnchor::measure_start(measure_id),
+    );
+    let coda_id = ctx.id();
+    let coda = FormLink::new(
+        coda_id,
+        FormLinkKind::Coda,
+        TimeAnchor::measure_offset(measure_id, rational(1, 4)),
+    );
+
+    let dal_segno_id = ctx.id();
+    let mut dal_segno = FormLink::new(
+        dal_segno_id,
+        FormLinkKind::DalSegno,
+        TimeAnchor::measure_offset(measure_id, rational(1, 8)),
+    );
+    dal_segno.target = Some(segno_id);
+
+    let to_coda_id = ctx.id();
+    let mut to_coda = FormLink::new(
+        to_coda_id,
+        FormLinkKind::ToCoda,
+        TimeAnchor::measure_offset(measure_id, rational(3, 4)),
+    );
+    to_coda.target = Some(coda_id);
+
+    fixture
+        .score
+        .form_links
+        .extend([repeat, volta, segno, coda, dal_segno, to_coda]);
+    fixture.score.validate().expect("gültige Formverbindungen");
+
+    fixture.score.form_links[0].end = None;
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Wiederholung braucht ein Ende")
+            .code(),
+        ValidationCode::InvalidFormLink
+    );
+    fixture.score.form_links[0].end = Some(TimeAnchor::measure_offset(measure_id, rational(1, 2)));
+
+    fixture.score.form_links[4].target = Some(coda_id);
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Dal Segno muss auf ein Segno zeigen")
+            .code(),
+        ValidationCode::InvalidFormLink
+    );
+    fixture.score.form_links[4].target = Some(segno_id);
+
+    fixture.score.form_links[4].target = Some(ctx.id());
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("fehlendes Formziel")
+            .code(),
+        ValidationCode::MissingReference
+    );
+    fixture.score.form_links[4].target = Some(segno_id);
+
+    fixture.score.form_links[0].repeat_count = Some(1);
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Durchlaufzahl muss zwischen 2 und 99 liegen")
+            .code(),
+        ValidationCode::InvalidFormLink
+    );
+}
+
+#[test]
+fn view_layout_overrides_are_validated() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let mut document = document_from_fixture(&mut ctx, fixture);
+    let measure_id = document.scores[0].measures[0].id();
+    document.views[0].paper = Paper::new("Letter", rational(216, 1), rational(279, 1));
+    document.views[0].local_breaks.push(ViewBreak::new(
+        ctx.id(),
+        TimeAnchor::measure_start(measure_id),
+        ViewBreakKind::Line,
+    ));
+    document.views[0]
+        .position_overrides
+        .push(ViewPositionOverride::new(
+            measure_id,
+            rational(1, 10),
+            rational(0, 1),
+        ));
+    document.validate().expect("gültige Sichtangaben");
+
+    let paper = document.views[0].paper.clone();
+    document.views[0].paper.name.clear();
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Papier braucht einen Namen")
+            .code(),
+        ValidationCode::InvalidView
+    );
+    document.views[0].paper = paper;
+
+    document.views[0].paper.width_mm = Rational64::ZERO;
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Papierbreite muss positiv sein")
+            .code(),
+        ValidationCode::InvalidView
+    );
+    document.views[0].paper.width_mm = rational(216, 1);
+
+    document.views[0].local_breaks.push(ViewBreak::new(
+        ctx.id(),
+        TimeAnchor::measure_start(measure_id),
+        ViewBreakKind::Page,
+    ));
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Umbruchanker darf nur einmal vorkommen")
+            .code(),
+        ValidationCode::InvalidView
+    );
+    document.views[0].local_breaks.pop();
+
+    let breaks = document.views[0].local_breaks.clone();
+    document.views[0].local_breaks = vec![ViewBreak::new(
+        ctx.id(),
+        TimeAnchor::measure_start(ctx.id()),
+        ViewBreakKind::Line,
+    )];
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Umbruch muss zu einer Quelle gehören")
+            .code(),
+        ValidationCode::InvalidView
+    );
+    document.views[0].local_breaks = breaks;
+
+    let positions = document.views[0].position_overrides.clone();
+    document.views[0].position_overrides = vec![ViewPositionOverride::new(
+        ctx.id(),
+        Rational64::ZERO,
+        Rational64::ZERO,
+    )];
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Positionsabweichung muss ein Objekt treffen")
+            .code(),
+        ValidationCode::InvalidView
+    );
+    document.views[0].position_overrides = positions;
+}
+
+#[test]
+fn mixer_can_target_an_instrument_change() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 2);
+    let measure_id = fixture.measure_ids[0];
+    let instrument_id = fixture.score.instruments[0].id();
+    let change_id = ctx.id();
+    fixture.score.instruments[0]
+        .change_lane
+        .push(InstrumentChange::new(
+            change_id,
+            TimeAnchor::measure_start(measure_id),
+            "oboe",
+        ));
+    let mut document = document_from_fixture(&mut ctx, fixture);
+    let track_id = ctx.id();
+    document.mixer.tracks.push(MixerTrack::new(
+        track_id,
+        "Oboe",
+        MixerTarget::InstrumentChange {
+            instrument_id,
+            change_id,
+        },
+    ));
+    document
+        .validate()
+        .expect("Mixerstreifen darf einen Wechsel bedienen");
+
+    document.mixer.tracks.last_mut().expect("Streifen").target = MixerTarget::InstrumentChange {
+        instrument_id,
+        change_id: ctx.id(),
+    };
+    assert_eq!(
+        document
+            .validate()
+            .expect_err("Wechselziel muss existieren")
+            .code(),
+        ValidationCode::MissingReference
+    );
+}
+
+#[test]
+fn execution_values_cover_w06_ranges() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    let (event_id, _) = add_chord(
+        &mut ctx,
+        &mut fixture,
+        0,
+        quarter(Rational64::ZERO, VoiceNumber::ONE),
+        written_c(PitchStep::C, 4),
+    );
+    {
+        let execution = &mut fixture.event_mut(event_id).execution;
+        execution.absolute_velocity = Some(127);
+        execution.velocity_offset = Some(-127);
+        execution.time_offset_milliseconds = Some(rational(-500, 1));
+        execution.sounding_duration_percent = Some(rational(1, 1));
+        execution.fine_tuning_cents = Some(rational(-1200, 1));
+    }
+    fixture
+        .score
+        .validate()
+        .expect("Grenzwerte der Ausführung sind zulässig");
+
+    fixture.event_mut(event_id).execution.velocity_offset = Some(128);
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Anschlagsversatz über 127")
+            .code(),
+        ValidationCode::InvalidEventContent
+    );
+    fixture.event_mut(event_id).execution.velocity_offset = Some(-127);
+
+    fixture
+        .event_mut(event_id)
+        .execution
+        .time_offset_milliseconds = Some(rational(501, 1));
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Zeitversatz über 500 ms")
+            .code(),
+        ValidationCode::InvalidEventContent
+    );
+    fixture
+        .event_mut(event_id)
+        .execution
+        .time_offset_milliseconds = Some(rational(500, 1));
+
+    fixture
+        .event_mut(event_id)
+        .execution
+        .sounding_duration_percent = Some(rational(0, 1));
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("klingende Dauer unter 1 %")
+            .code(),
+        ValidationCode::InvalidEventContent
+    );
+    fixture
+        .event_mut(event_id)
+        .execution
+        .sounding_duration_percent = Some(rational(400, 1));
+
+    fixture.event_mut(event_id).execution.fine_tuning_cents = Some(rational(1201, 1));
+    assert_eq!(
+        fixture
+            .score
+            .validate()
+            .expect_err("Feinabstimmung über 1200 Cent")
+            .code(),
+        ValidationCode::InvalidEventContent
+    );
+    fixture.event_mut(event_id).execution.fine_tuning_cents = Some(rational(1200, 1));
+    fixture
+        .score
+        .validate()
+        .expect("obere Grenzen der Ausführung sind zulässig");
 }

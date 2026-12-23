@@ -182,12 +182,13 @@ Format:
 ### DEC-0017 — Etappe-2-Auftrag, Kerndatenmodell und Abgrenzung
 
 - Datum: 2026-12-23
-- Status: `ACCEPTED`
+- Status: `ACCEPTED` (D01-Feldabgrenzung durch DEC-0019 überholt; die Nachweise unten sind historisch)
 - Kontext: Direkter Nutzerauftrag „Etappe 2 · Musikalisches Datenmodell“, `Prompts/02-Datenmodell.md`, D01, D02, relevante N-/W-Definitionen.
 - Entscheidung: Etappe 2 implementiert das **musikalische Kerndatenmodell** in `velin-model`: Dokumente, Sätze, Abschnitte, Instrumente, Notenzeilen, Takte, vier Stimmen, Ereignisse als Akkorde oder Pausen, Notenköpfe, ausführbare rationale Zeitwerte, alle Notenwerte und Punktierungen, geschachtelte Teilungen bis 16 Ebenen, Vorschlagsgruppen, Zeitanker, Zeichen mit typgerechten Ankern, Liniengeometrie, stabile UUIDv4-Identitäten, verknüpfte Zeilen und Sichten sowie Stimmmasen. Die öffentliche Modellvalidierung prüft Identitäten, Kontexte, Taktgrenzen, Stimmenüberlappung, Teilungshierarchie, Bindungsregeln, Zeichenanker und Sichten.
 - Abgrenzung: D01-Felder, die Aussehen, Layout, Wiedergabe, Mischung oder externe Ressourcen betreffen (Stil, Mixer, Ressourcenverzeichnis, globale Zeit-/Formspuren, Schlüssel-/Tonartspuren, Papier-/Umbruch-/Positionsangaben der Sichten und lokale Stilabweichungen), werden in dieser Etappe **nicht implementiert**. Sie sind offene Modellfelder für die zuständigen Fach-Etappen (insbesondere 5, 9, 10 und 11) und werden nicht als erledigt gezählt. Die Felder `Mark::style_ref` und `Instrument::sound_channel` bleiben als optionale Verweise auf diese späteren Modelle erhalten, werden in Etappe 2 aber noch nicht aufgelöst.
 - Folgen: `REQ-D01-01` wird nicht abgeschlossen. Etappe 2 darf dennoch als Arbeitspaket abgeschlossen werden, weil ihr ausdrücklicher Umfang und ihre Abnahmekriterien das musikalische Kerndatenmodell und dessen Nachweise verlangen. Kein P-Gate und keine Produktanforderung wird allein dadurch als verifiziert behandelt.
 - Nachweise: 16 Unit-Tests, 35 Integrationstests und ein Dokumentationstest in `velin-model`; Eigenschaftstest der Dauerarithmetik; deterministischer P03-M-Nachweis mit 36.864 Tonereignissen; Modellbenchmark für S/M/L; `cargo test --workspace --locked` und `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` bestanden.
+- Nachführung: Der Folgebefehl vom 2026-12-23 hat die hier ausgegrenzten D01-Pflichtfelder nachimplementiert. DEC-0019 beschreibt den neuen Umfang; die damalige Abgrenzung bleibt als historischer Zwischenstand nachvollziehbar.
 
 ### DEC-0018 — Betriebssystementropie für UUIDv4 mit `getrandom`
 
@@ -197,6 +198,21 @@ Format:
 - Entscheidung: `velin-model` hängt direkt von `getrandom 0.4.4` ab. Die Lizenz ist `MIT OR Apache-2.0`, die Wartung erfolgt im Rust-Ökosystem, und die Abhängigkeit wird ausschließlich zur Füllung von 16 UUID-Bytes aus der Betriebssystemquelle verwendet. `r-efi 7.2.0` wird als zielabhängige Transitivabhängigkeit mit der SPDX-Angabe `MIT OR Apache-2.0 OR LGPL-2.1-or-later` aufgelöst; die MIT-/Apache-Option ist mit GPL-3.0-or-later vereinbar. Es werden keine zusätzlichen Netz- oder Laufzeitdienste eingeführt.
 - Folgen: `scripts/audit-licenses.py` prüft nun 23 externe Cargo-Pakete. Die Anwendung bindet die Modellcrate derzeit noch nicht ein; die Abhängigkeit ist Vorbereitung für die späteren Formate/Befehle in Etappe 3.
 - Nachweise: Lizenz-Audit, `Cargo.lock`, `crates/velin-model/src/lib.rs` mit `ObjectId::new_v4` und UUIDv4-Tests; `THIRD_PARTY.md`.
+
+### DEC-0019 — D01-Pflichtfelder in Etappe 2 nachgeführt
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED`; erweitert den Etappe-2-Umfang und löst die D01-Feldabgrenzung aus DEC-0017 ab.
+- Kontext: Direkter Folgebefehl mit der Maßgabe, eine noch unvollständige Etappe vor der nächsten zu beenden; D01, N02/N03, L01–L04, W02/W03/W06/W08. Der bisherige Stand enthielt das D01/D02-Kerndatenmodell, aber Stil, Mixer, Ressourcen, Zeit-/Formspuren, Schlüssel-/Tonartspuren, Sicht-Layout und lokale Stilabweichungen fehlten.
+- Entscheidung: Die D01-Pflichtfelder sind nun Bestandteil von `velin-model`:
+  - Dokument: Stilregister mit Default-Stil, Mixer und Ressourcenverzeichnis; Pflichtkanäle der Instrumente im Mixer.
+  - Satz: globale Zeitspuren als geordnete Verweise auf Positionszeichen; Formeinträge mit stabilen IDs, Ankern und Zielen; Instrumentenwechselspur; Notenschlüssel- und Tonartspuren je Zeile.
+  - Sicht: Papier, Stilbasis, lokale Umbrüche, Positionsabweichungen und lokale Stilabweichungen; Zeichen: lokale Stilabweichungen.
+  - Ausführung: `EventExecution` führt zusätzlich exakten Zeitversatz in Millisekunden (±500), klingende Dauer in Prozent (1–400) und Feinabstimmung in Cent (±1200) als rationale Werte. Die Anschlagsfelder bleiben absolut 0–127 beziehungsweise relativ ±127.
+  - Instrumentenwechsel werden als eigenständige Einträge der Wechselspur geführt; die bisherige `MarkKind::InstrumentChange` entfällt, damit Wechselzustand und sichtbare Beschriftung nicht zu zwei Wahrheiten auseinanderlaufen. Die sichtbare Beschriftung folgt in der N02-/Satzetappe.
+- Validierung: Neue Prüfungen umfassen Stilbasen und Zyklen, Stilfeld-Schlüssel, Referenzen von Zeichen und Sichten, Ressourcenfelder und Verweise, Mixerziele und Kanalzuordnung, Spielbereiche, Wechselspur, Schlüssel-/Tonartspuren, Zeit- und Formspuren, Papier, Umbrüche, Positionsangaben sowie die W06-Ausführungsgrenzen.
+- Folgen: `REQ-D01-01` ist als Modelltyp-Anforderung mit den automatisierten Nachweisen `VERIFIED`; `OPEN-016` und `ISSUE-018` sind gelöst. Die semantische Auswertung der Form- und Zeitspuren (W02/W03), der Stilfelder (L/U) und die endgültige Mixer-/Wiedergabeauswertung (W08) bleiben spätere Facharbeit. Der X01-Feldvertrag und das Feldregister werden weiterhin in P0.7 eingefroren.
+- Nachweise: 16 Unit-, 47 Integrations- und ein Dokumentationstest in `velin-model`; 79 Workspace-Tests; `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` bestanden; Eventgröße 232 Byte bei unverändert vollständigen Ereignisvektoren; Modellbenchmark S/M/L erneut gemessen. Einzelheiten in `TESTING.md`, `PERFORMANCE.md` und `DEVELOPMENT_STATUS.md`.
 
 ## 2. Offene Entscheidungen
 
@@ -219,7 +235,7 @@ Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöst
 | OPEN-013 | QML-Cachegen und Laufzeitperformance bei Reproduzierbarkeit | P01, P03, E14 | `OPEN` | DEC-0013 deaktiviert Cachegen für bitgleiche Builds. Eine spätere Aktivierung muss den Reproduzierbarkeitsnachweis und die Laufzeittests erneut bestehen. |
 | OPEN-014 | Windows-/Ubuntu-Toolchains und Testsysteme | P04, P07, E16 | `OPEN` | Etappe 1 wurde unter macOS 27 ausgeführt. Windows 11 x64 und Ubuntu 24.04 x64 (Wayland/X11) sind nicht verfügbar. |
 | OPEN-015 | Nativer P03-/`.velin`-Writer und Fixture-Konvertierung | P03, X01, E02/E03 | `OPEN` | Der Generator schreibt das Testkit-Format, nicht das native Produktformat. Nativer Writer setzt Feldvertrag und Datenmodell voraus. |
-| OPEN-016 | D01-Modellfelder für Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren und Sicht-Layout | D01, N02/N03, L01–L04, W02/W03/W08 | `OPEN` | Das Kerndatenmodell ist in Etappe 2 umgesetzt (DEC-0017). Die genannten Felder sind ausdrücklich den Fach-Etappen für Satz, Wiedergabe, Mischung und Austausch zugeordnet; sie sind nicht Teil der Etappe-2-Abnahme und werden dort nachgeführt. |
+| OPEN-016 | D01-Modellfelder für Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren und Sicht-Layout | D01, N02/N03, L01–L04, W02/W03/W08 | `RESOLVED` | Durch DEC-0019 in Etappe 2 nachimplementiert: Stil-/Ressourcen-/Mixermodelle, Zeit-/Formspuren, Instrumentenwechsel- und Zeilenspuren, Sicht-Layout, lokale Stilabweichungen und W06-Ausführungswerte sind vorhanden und getestet. Die fachliche Auswertung in L/W bleibt spätere Etappenarbeit. |
 
 ## 3. Umgang mit Widersprüchen
 

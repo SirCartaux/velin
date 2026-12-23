@@ -4,6 +4,7 @@ use crate::ObjectId;
 use crate::anchor::TimeAnchor;
 use crate::error::ModelError;
 use crate::structure::VoiceNumber;
+use crate::style::StyleSetting;
 use velin_time::Rational64;
 
 /// Art der Verankerung eines Zeichens nach N01.
@@ -59,8 +60,6 @@ pub enum MarkKind {
     RehearsalMark,
     /// Akkordsymbol an einer Position.
     ChordSymbol,
-    /// Instrumentenwechsel an einer Position.
-    InstrumentChange,
     /// Harfenpedal an einer Position.
     HarpPedal,
     /// Fermate an einer Position.
@@ -93,7 +92,6 @@ impl MarkKind {
             | Self::Text
             | Self::RehearsalMark
             | Self::ChordSymbol
-            | Self::InstrumentChange
             | Self::HarpPedal
             | Self::Fermata => MarkAnchorKind::Position,
             Self::Pedal | Self::OctaveLine | Self::TechniqueLine | Self::Hairpin => {
@@ -291,6 +289,8 @@ pub struct Mark {
     pub playback: PlaybackMode,
     /// Optionale Stilreferenz.
     pub style_ref: Option<ObjectId>,
+    /// Lokale Abweichungen vom Stil.
+    pub style_overrides: Vec<StyleSetting>,
     /// Typisierte Parameter.
     pub parameters: MarkParameters,
     /// Liniengeometrie für Linienzeichen.
@@ -323,6 +323,7 @@ impl Mark {
             visible: true,
             playback: PlaybackMode::Auto,
             style_ref: None,
+            style_overrides: Vec::new(),
             parameters: MarkParameters::None,
             line: kind.is_line().then(LineData::default),
             creation_order,

@@ -1,7 +1,7 @@
 # PERFORMANCE.md — Leistungsziele, Messverfahren und Messprotokoll
 
 Stand: 2026-12-23  
-Status: **Etappe 1 (technische Basis) und Etappe 2 (D01/D02-Kerndatenmodell) sind implementiert; es gibt weiterhin keine musikalische Produktoberfläche und keine P03-Messungen.** Alle Zahlen in Abschnitt 2 sind verbindliche Zielwerte aus P03 und keine Messergebnisse. Abschnitt 5 enthält ausschließlich gemessene **Entwicklungsmikrobenchmarks**; sie ersetzen keine P03-Abnahme. Die Spezifikationsprüfungen vom 2026-12-23 (Dokument- und Zählprüfungen) sind keine Leistungsmessungen.
+Status: **Etappe 1 (technische Basis) und Etappe 2 (D01 vollständig, D02-Modellkern) sind implementiert; es gibt weiterhin keine musikalische Produktoberfläche und keine P03-Messungen.** Alle Zahlen in Abschnitt 2 sind verbindliche Zielwerte aus P03 und keine Messergebnisse. Abschnitt 5 enthält ausschließlich gemessene **Entwicklungsmikrobenchmarks**; sie ersetzen keine P03-Abnahme. Die Spezifikationsprüfungen vom 2026-12-23 (Dokument- und Zählprüfungen) sind keine Leistungsmessungen.
 
 ## 1. Referenz- und Messumgebung
 
@@ -129,16 +129,16 @@ for profile in S M L; do
 done
 ```
 
-Der Benchmark bildet den **Notenereignis-Kern** der P03-Profile S, M und L als `Score` auf und validiert ihn. Er enthält keine Gabeln, Bindebögen, Probenzeichen, Auszüge, Sichten, Layout- oder Audiodaten. Die drei Läufe sind getrennte Prozesse; die Wertebereiche stammen aus `build/model-bench-runs.tsv`.
+Der Benchmark bildet den **Notenereignis-Kern** der P03-Profile S, M und L als `Score` auf und validiert ihn. Er enthält keine Gabeln, Bindebögen, Probenzeichen, Auszüge, Sichten, Layout- oder Audiodaten. Die drei Läufe je Profil sind getrennte Prozesse; die Wertebereiche stammen aus `build/model-bench-runs-d01.tsv`, die Prozessspitzen aus `build/model-bench-rss-d01.log`.
 
 | Profil | Instrumente | Takte | Tonereignisse | Ereignisplätze | Aufbau | Validierung | Prozessspitze (RSS) |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| S | 2 | 32 | 576 | 576 | 0,050–0,080 ms | 0,293–0,306 ms | 2.588.672 B (2,47 MiB) |
-| M | 16 | 256 | 36.864 | 36.864 | 2,290–2,591 ms | 15,982–17,763 ms | 26.673.152–26.705.920 B (25,4–25,5 MiB) |
-| L | 48 | 1.024 | 442.368 | 442.368 | 28,544–29,957 ms | 219,702–235,384 ms | 265.781.248–269.041.664 B (253,5–256,6 MiB) |
+| S | 2 | 32 | 576 | 576 | 0,056–0,087 ms | 0,278–0,390 ms | 2.670.592 B (2,55 MiB) |
+| M | 16 | 256 | 36.864 | 36.864 | 2,555–3,360 ms | 15,637–18,459 ms | 29.900.800–29.917.184 B (28,5 MiB) |
+| L | 48 | 1.024 | 442.368 | 442.368 | 30,620–31,082 ms | 186,329–189,083 ms | 305.692.672 B (291,5 MiB) |
 
 - `Ereignisplätze` ist die Summe der `Vec::capacity`-Werte aller Ereignisvektoren. Sie entspricht in allen drei Profilen genau der Zahl der Tonereignisse: Die Modellvektoren haben in diesem Aufbau keine Überkapazität.
-- `size_of::<Event>()` beträgt 160 Byte, `size_of::<NoteHead>()` 112 Byte. `ObjectId` ist 16 Byte, `NoteValue`, `Dots` und `VoiceNumber` sind je 1 Byte.
+- `size_of::<Event>()` beträgt 232 Byte, `size_of::<NoteHead>()` 112 Byte, `size_of::<EventExecution>()` 80 Byte. `ObjectId` ist 16 Byte, `NoteValue`, `Dots` und `VoiceNumber` sind je 1 Byte. Die Ereignisgröße stieg gegenüber dem Kerndatenmodell von 160 auf 232 Byte, weil die vollständigen W06-Ausführungswerte als exakte rationale Optionen enthalten sind; die geprüfte Obergrenze von 256 Byte bleibt eingehalten.
 - Die Prozessspitze wurde mit `/usr/bin/time -l` gemessen und enthält den Prozessgrundverbrauch, die P03-Notenlast und Temporärdaten der Validierung. Sie ist keine P03-Produktmessung und enthält weder Qt noch Layout, Datei- oder Audiodaten.
 - Die Validierung prüft Identitäten, Takt-/Stimmenordnungen, Teilungshierarchie und Anker; die gemessene M-Validierung umfasst 36.864 Ereignisse, die L-Validierung 442.368 Ereignisse.
 

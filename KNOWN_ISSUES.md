@@ -1,7 +1,7 @@
 # KNOWN_ISSUES.md — Bekannte Fehler, Risiken und offene Voraussetzungen
 
 Stand: 2026-12-23  
-Status: Etappe 1 (technische Basis, Diagnoseanwendung) und Etappe 2 (D01/D02-Kerndatenmodell) sind implementiert. Es gibt **keine bekannten Fehler in den ausgeführten Etappe-1- und Etappe-2-Prüfungen**; die automatisierten Läufe sind bestanden. Es gibt das musikalische Kerndatenmodell, aber **keine Musik-Bedienfunktionen** und keine vollständige Produktkorrektheit im Sinne der Matrix. Die folgenden Punkte sind fehlende Voraussetzungen, Risiken und offene Arbeiten.
+Status: Etappe 1 (technische Basis, Diagnoseanwendung) und Etappe 2 (vollständiges D01-Datenmodell, D02-Modellkern) sind implementiert. Es gibt **keine bekannten Fehler in den ausgeführten Etappe-1- und Etappe-2-Prüfungen**; die automatisierten Läufe sind bestanden. Es gibt das musikalische Datenmodell, aber **keine Musik-Bedienfunktionen** und keine vollständige Produktkorrektheit im Sinne der Matrix. Die folgenden Punkte sind fehlende Voraussetzungen, Risiken und offene Arbeiten.
 
 Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorhanden, `RESOLVED` = belegt behoben.
 
@@ -9,7 +9,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 
 | ID | Schwere | Status | Bereich | Kurzbeschreibung | Blockiert |
 |---|---|---|---|---|---|
-| ISSUE-001 | Hinweis | IN_PROGRESS | Projekt | Technische Basis, Diagnoseanwendung und D01/D02-Kerndatenmodell sind vorhanden; Musik-Bedienfunktionen fehlen noch. | Kein Produktnachweis; ab Etappe 3. |
+| ISSUE-001 | Hinweis | IN_PROGRESS | Projekt | Technische Basis, Diagnoseanwendung und vollständiges D01-Datenmodell nebst D02-Modellkern sind vorhanden; Musik-Bedienfunktionen fehlen noch. | Kein Produktnachweis; ab Etappe 3. |
 | ISSUE-002 | Hoch | IN_PROGRESS | P0 | P0-Vertrag ist teilweise vorbereitet; Gate nicht abgeschlossen. | P1, P0.10. |
 | ISSUE-003 | Hoch | RESOLVED | Toolchain | Qt 6.8.3 ist projektlokal installiert und wird verwendet. | Erledigt; AGL-Linkpunkt separat ISSUE-013. |
 | ISSUE-004 | Hoch | RESOLVED | Schriften | Inter 4.001, Source Serif 4.004 und Bravura 1.482 sind mit den geforderten SHA-256-Werten gebündelt und registriert. | Erledigt; produktive Typografieintegration folgt mit dem Satz. |
@@ -25,8 +25,8 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 | ISSUE-014 | Niedrig | OPEN | Performance | QML-Buildcache ist für die Reproduzierbarkeit deaktiviert (DEC-0013). | Laufzeitoptimierung; OPEN-013. |
 | ISSUE-015 | Hoch | OPEN | Auslieferung | Qt-Frameworks werden nicht gebündelt, die App ist nicht signiert/installierbar aufbereitet; Qt-/Drittlizenzhinweise für ein Bundle stehen aus. | P8, Veröffentlichung. |
 | ISSUE-016 | Niedrig | OPEN | Analyse | `clang-tidy` ist auf dem Host nicht installiert; Clippy und Clang-Static-Analyzer laufen. | Vollständigkeit der optionalen Analyse. |
-| ISSUE-017 | Hoch | OPEN | Format | Der native `.velin`-/P03-Writer und die native Fixture-Konvertierung fehlen; der Generator schreibt Testkit-Dateien. Das D01/D02-Kerndatenmodell ist vorhanden. | P0.8, X01, Etappe 3. |
-| ISSUE-018 | Mittel | OPEN | Modell | D01-Felder jenseits des Kerndatenmodells (Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen) fehlen; `Mark::style_ref` und `Instrument::sound_channel` werden noch nicht aufgelöst. | REQ-D01-01, Etappen 5/9/10/11/12. |
+| ISSUE-017 | Hoch | OPEN | Format | Der native `.velin`-/P03-Writer und die native Fixture-Konvertierung fehlen; der Generator schreibt Testkit-Dateien. Das D01-Datenmodell und der D02-Modellkern sind vorhanden. | P0.8, X01, Etappe 3. |
+| ISSUE-018 | Mittel | RESOLVED | Modell | Die früher fehlenden D01-Pflichtfelder (Stil, Mixer, Ressourcen, Zeit-/Formspuren, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen) wurden nachgeführt; `Mark::style_ref` und `Instrument::sound_channel` werden aufgelöst. | Erledigt; fachliche Auswertung in L/W und Feldregister P0.7 bleiben Folgearbeit. |
 | RESOLVED-001 | — | RESOLVED | Übergabe | Ein Ordner `specification` ist nicht vorhanden; die Dateien liegen in der Projektwurzel. | Erledigt durch DEC-0001; keine Umbenennung. |
 
 ## 2. Einzelbeschreibungen
@@ -34,7 +34,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ### ISSUE-001 · Technische Basis und Kerndatenmodell vorhanden, Musik-Bedienfunktionen fehlen
 
 - Status: `IN_PROGRESS` für die ursprüngliche Aussage „keine musikalische Kernimplementierung“; die ursprüngliche Aussage „keine Anwendung, kein Quellcode“ ist seit Etappe 1 überholt.
-- Befund: Cargo-Workspace mit 21 Paketen, Qt-6.8.3/C++20-Diagnoseanwendung, C-ABI v1, automatisierte Tests und Reproduzierbarkeitsnachweis sind implementiert. Etappe 2 ergänzt das musikalische Kerndatenmodell in `velin-model` (D01/D02). Es gibt weiterhin keine Befehle, kein Undo/Redo, keinen Satz, keine Wiedergabe, kein Audio, kein MIDI, kein Dateiformat und keine Produktoberfläche.
+- Befund: Cargo-Workspace mit 21 Paketen, Qt-6.8.3/C++20-Diagnoseanwendung, C-ABI v1, automatisierte Tests und Reproduzierbarkeitsnachweis sind implementiert. Etappe 2 ergänzt das vollständige D01-Datenmodell und den D02-Modellkern in `velin-model`. Es gibt weiterhin keine Befehle, kein Undo/Redo, keinen Satz, keine Wiedergabe, kein Audio, kein MIDI, kein Dateiformat und keine Produktoberfläche.
 - Auswirkung: Die Anwendung startet und die Rust-Qt-Verbindung ist nachgewiesen; die 360 Produktanforderungen bleiben offen. Grüne Infrastruktur- und Modelltests ersetzen keine musikfachliche Produktabnahme.
 - Nächster Schritt: Etappe 3 (Bearbeitung, Undo und Speicherung) nur auf ausdrücklichen neuen Auftrag; unabhängig davon P0 fortsetzen.
 
@@ -150,16 +150,17 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ### ISSUE-017 · Nativer `.velin`-/P03-Writer fehlt
 
 - Status: `OPEN`.
-- Befund: Der P03-Generator schreibt `velin.p03-fixture/1` (TSV/JSON), nicht das native `.velin`-Format. Das D01/D02-Kerndatenmodell ist in Etappe 2 vorhanden; X01-Feldvertrag und Speicherung (Etappe 3) fehlen noch.
+- Befund: Der P03-Generator schreibt `velin.p03-fixture/1` (TSV/JSON), nicht das native `.velin`-Format. Das D01-Datenmodell und der D02-Modellkern sind in Etappe 2 vorhanden; X01-Feldvertrag und Speicherung (Etappe 3) fehlen noch.
 - Auswirkung: Native P03-Dateien und der native P03-Test können noch nicht erzeugt werden. Die Testkit-Dateien sind kein Produktformat.
 - Nächster Schritt: Mit Etappe 3 und dem X01-Feldvertrag einen nativen Writer und die Konvertierung der Testkit-Szenarien bauen; P0.8/P0.7 nachführen.
 
-### ISSUE-018 · D01-Felder jenseits des Kerndatenmodells fehlen
+### ISSUE-018 · D01-Pflichtfelder wurden in Etappe 2 nachgeführt
 
-- Status: `OPEN`.
-- Befund: Der Etappe-2-Umfang umfasst das musikalische Kerndatenmodell (DEC-0017). D01-Felder für Stil, Mixer, Ressourcenverzeichnis, globale Zeit-/Formspuren, Schlüssel-/Tonartspuren, Papier/Umbruch/Positionsangaben der Sichten und lokale Stilabweichungen sind noch nicht implementiert. Die optionalen Felder `Mark::style_ref` und `Instrument::sound_channel` werden gespeichert, aber noch nicht gegen Stil- beziehungsweise Mixermodelle aufgelöst.
-- Auswirkung: `REQ-D01-01` bleibt `IN_PROGRESS`; die späteren Fach-Etappen müssen diese Felder ergänzen. Ein vollständiger X01-Feldvertrag darf sie nicht stillschweigend auslassen.
-- Nächster Schritt: Mit den zuständigen Fach-Etappen 5, 9, 10, 11 und 12 gemäß `OPEN-016` umsetzen und testen; nicht als Etappe-2-Abnahme zählen.
+- Status: `RESOLVED`.
+- Befund: Der ursprüngliche Etappe-2-Umfang nach DEC-0017 umfasste nur das musikalische Kerndatenmodell. D01-Felder für Stil, Mixer, Ressourcenverzeichnis, globale Zeit-/Formspuren, Schlüssel-/Tonartspuren, Papier/Umbruch/Positionsangaben der Sichten und lokale Stilabweichungen fehlten zunächst.
+- Lösung: Auf den Folgebefehl hin wurden die Felder nach DEC-0019 als eigene Module `style`, `resource`, `mixer`, `form`, `attributes` und `layout` sowie durch Ergänzungen an Dokument, Satz, Instrument, Zeile, Sicht, Zeichen, Ausführung und Validierung implementiert. `Mark::style_ref` und `Instrument::sound_channel` werden gegen das Stil- beziehungsweise Mixermodell geprüft. Die vollständigen W06-Ausführungswerte sind Bestandteil von `EventExecution`.
+- Auswirkung: `REQ-D01-01` ist `VERIFIED`; `OPEN-016` ist `RESOLVED`. Die fachliche Auswertung der Form-/Zeitspuren, Mixer- und Stilfelder sowie der X01-Feldvertrag bleiben spätere, ausdrücklich benannte Arbeit.
+- Nachweise: 16 Unit-, 47 Integrations- und ein Dokumentationstest in `velin-model`; 79 Workspace-Tests; Debug-, Release- und Reproduzierbarkeitslauf bestanden (Details `TESTING.md`).
 
 ### RESOLVED-001 · Abweichung beim Spezifikationspfad
 

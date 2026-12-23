@@ -2,7 +2,9 @@
 
 use crate::ObjectId;
 use crate::error::ModelError;
+use crate::layout::{Paper, ViewBreak, ViewPositionOverride};
 use crate::structure::VoiceNumber;
+use crate::style::StyleSetting;
 
 /// Eine Maske der vier Stimmen einer Zeile.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -112,6 +114,16 @@ pub struct ScoreView {
     pub sources: Vec<ViewSource>,
     /// Anzeige der Tonhöhen.
     pub pitch_display: PitchDisplay,
+    /// Papierformat der Sicht.
+    pub paper: Paper,
+    /// Optionale Stilbasis der Sicht.
+    pub style_base: Option<ObjectId>,
+    /// Lokale Stilabweichungen der Sicht.
+    pub style_overrides: Vec<StyleSetting>,
+    /// Lokale Umbrüche der Sicht.
+    pub local_breaks: Vec<ViewBreak>,
+    /// Lokale Positionsabweichungen der Sicht.
+    pub position_overrides: Vec<ViewPositionOverride>,
     /// Ausgeschlossene Objekt-IDs.
     pub excluded: Vec<ObjectId>,
 }
@@ -131,6 +143,11 @@ impl ScoreView {
             kind,
             sources: Vec::new(),
             pitch_display,
+            paper: Paper::default(),
+            style_base: None,
+            style_overrides: Vec::new(),
+            local_breaks: Vec::new(),
+            position_overrides: Vec::new(),
             excluded: Vec::new(),
         }
     }

@@ -5,7 +5,9 @@
 //! Diese Crate besitzt die dauerhaften Identitäten und die fachlichen
 //! Kerntypen aus D01/D02: Dokumente, Sätze, Abschnitte, Instrumente,
 //! Notenzeilen, Takte, vier Stimmen, Ereignisse, Notenköpfe, Pausen,
-//! Vorschläge, Teilungen, Zeitanker, Zeichen und verknüpfte Sichten.
+//! Vorschläge, Teilungen, Zeitanker, Zeichen und verknüpfte Sichten. Dazu
+//! gehören Stil, Mixer, Ressourcen, globale Zeit-/Formspuren,
+//! Schlüssel-/Tonartspuren, Sicht-Layout und die W06-Ausführungswerte.
 //!
 //! ## Invarianten
 //!
@@ -24,36 +26,50 @@
 #![warn(missing_docs)]
 
 mod anchor;
+mod attributes;
 mod content;
 mod error;
+mod form;
+mod layout;
 mod mark;
 mod meter;
+mod mixer;
 mod pitch;
+mod resource;
 mod rhythm;
 mod structure;
+mod style;
 mod validation;
 mod view;
 
 pub use anchor::{AnchorSide, TimeAnchor};
+pub use attributes::{Clef, ClefChange, KeyAccidental, KeyChange, KeyMode, KeySignature};
 pub use content::{
     Event, EventExecution, EventKind, EventSpec, GraceGroup, GraceNote, GracePlacement, NoteHead,
     Rest, RestKind, StringFret,
 };
 pub use error::ModelError;
+pub use form::{FormLink, FormLinkKind, TimeTrack, TimeTrackKind};
+pub use layout::{Paper, ViewBreak, ViewBreakKind, ViewPositionOverride};
 pub use mark::{
     LineData, LineEnd, LinePoint, LineTrajectory, Mark, MarkAnchor, MarkAnchorKind, MarkKind,
     MarkParameters, MarkScope, PlaybackMode,
 };
 pub use meter::{Barline, Measure, MeasureNumberRule, MeterGroup, TimeSignature, measure_starts};
-pub use pitch::{Accidental, PitchStep, SoundingPitch, Transposition, WrittenPitch};
+pub use mixer::{Mixer, MixerTarget, MixerTrack};
+pub use pitch::{
+    Accidental, PitchStep, PlayingRange, SoundingPitch, SoundingRange, Transposition, WrittenPitch,
+};
+pub use resource::{EmbeddingRight, Resource, ResourceKind, ResourceOrigin};
 pub use rhythm::{
     Dots, MAX_TUPLET_LEVELS, NoteValue, Tuplet, TupletBracket, TupletNumberFormat, TupletRatio,
     notated_duration,
 };
 pub use structure::{
-    Document, Instrument, Metadata, SchemaVersion, Score, Section, Staff, StaffFamily,
-    StaffMeasure, StaffType, VoiceNumber, Voices,
+    Document, Instrument, InstrumentChange, Metadata, SchemaVersion, Score, Section, Staff,
+    StaffFamily, StaffMeasure, StaffType, VoiceNumber, Voices,
 };
+pub use style::{Style, StyleSetting, StyleValue};
 pub use validation::{ValidationCode, ValidationError};
 pub use view::{PitchDisplay, ScoreView, ViewKind, ViewSource, ViewStaff, VoiceMask};
 

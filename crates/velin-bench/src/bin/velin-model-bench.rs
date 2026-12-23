@@ -19,8 +19,8 @@ use std::time::{Duration, Instant};
 
 use velin_model::{
     Barline, Dots, Event, EventKind, EventSpec, Instrument, Measure, NoteHead, NoteValue, ObjectId,
-    PitchStep, Score, SoundingPitch, Staff, StaffFamily, StaffMeasure, StaffType, TimeSignature,
-    Transposition, VoiceNumber, WrittenPitch,
+    PitchStep, PlayingRange, Score, SoundingPitch, SoundingRange, Staff, StaffFamily, StaffMeasure,
+    StaffType, TimeSignature, Transposition, VoiceNumber, WrittenPitch,
 };
 use velin_testkit::{P03_MELODY, P03Profile};
 use velin_time::Rational64;
@@ -170,11 +170,25 @@ fn build_score(profile: P03Profile, ids: &mut BenchIds) -> Score {
             "Fl.",
             Transposition::IDENTITY,
         );
+        instrument.playing_range = Some(benchmark_playing_range());
         instrument.staves.push(staff);
         score.instruments.push(instrument);
     }
     score.measures = measures;
     score
+}
+
+fn benchmark_playing_range() -> PlayingRange {
+    PlayingRange::new(
+        SoundingRange::new(
+            SoundingPitch::new(Rational64::new(36, 1).expect("C2"), 0),
+            SoundingPitch::new(Rational64::new(84, 1).expect("C6"), 0),
+        ),
+        SoundingRange::new(
+            SoundingPitch::new(Rational64::new(24, 1).expect("C1"), 0),
+            SoundingPitch::new(Rational64::new(96, 1).expect("C7"), 0),
+        ),
+    )
 }
 
 fn make_event(

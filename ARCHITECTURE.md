@@ -1,8 +1,8 @@
 # ARCHITECTURE.md — Verbindliche technische Architektur
 
 - Stand: 2026-12-23
-- Status: **Entwicklungsetappe 2 umgesetzt** (D01/D02-Kerndatenmodell in `velin-model`) auf der technischen Basis aus Etappe 1.
-- Fachlicher Umfang: musikalische Kerndaten und Modellvalidierung sind vorhanden; Befehle, Undo/Redo, Satz, Wiedergabe, Audio, MIDI, Dateiformate und Produktoberfläche fehlen weiterhin. Die D01-Felder für Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren und Sicht-Layout folgen in den zuständigen Fach-Etappen (DEC-0017). P0 bleibt in den noch offenen Punkten (u. a. Referenzartefakte, Feld-/Befehlsregister, vollständige Inventarprüfung und plattformübergreifende Toolchains) in Arbeit.
+- Status: **Entwicklungsetappe 2 umgesetzt** (vollständiges D01-Datenmodell und D02-Modellkern in `velin-model`) auf der technischen Basis aus Etappe 1.
+- Fachlicher Umfang: musikalische Kerndaten, D01-Pflichtfelder und Modellvalidierung sind vorhanden; Befehle, Undo/Redo, Satz, Wiedergabe, Audio, MIDI, Dateiformate und Produktoberfläche fehlen weiterhin. Die fachliche Auswertung der D01-Felder in Satz, Wiedergabe, Mischung und Stil folgt in den zuständigen Fach-Etappen (DEC-0019). P0 bleibt in den noch offenen Punkten (u. a. Referenzartefakte, Feld-/Befehlsregister, vollständige Inventarprüfung und plattformübergreifende Toolchains) in Arbeit.
 
 Diese Architektur ist für alle Folgeetappen bindend. Änderungen an Modulgrenzen, Ownership, Threading, ABI oder Technologiewahl benötigen einen versionierten Beschluss in [DECISIONS.md](DECISIONS.md) und einen neuen Test. Die fachlichen Regeln aus D, N, L, W, X, P und U/B bleiben unabhängig von dieser Datei verbindlich; wo diese Architektur zusammenfasst, gilt der Bauplan im Detail.
 
@@ -51,7 +51,7 @@ Etappe 1 implementiert den Pfad
 QML-Diagnosehülle → VelinBridge → C-ABI → Rust-Metadaten (Version, ABI, Name)
 ```
 
-und die dafür notwendige Build-, Test- und Fixture-Infrastruktur. Etappe 2 ergänzt das musikalische Kerndatenmodell in `velin-model`; die Qt-Anwendung bindet diese Modellcrate noch nicht ein. Ein veränderlicher Dokumentzustand, Befehle, Undo/Redo, Satz, Wiedergabe, Audio und Dateiformate sind noch nicht implementiert. Der spätere UI-Befehlspfad wird über dieselbe C-ABI, aber mit opaken Sitzungs-/Dokumenthandles, Revisionsprüfung und geordneter Befehlsliste laufen.
+und die dafür notwendige Build-, Test- und Fixture-Infrastruktur. Etappe 2 ergänzt das musikalische Kerndatenmodell einschließlich der D01-Pflichtfelder in `velin-model`; die Qt-Anwendung bindet diese Modellcrate noch nicht ein. Ein veränderlicher Dokumentzustand, Befehle, Undo/Redo, Satz, Wiedergabe, Audio und Dateiformate sind noch nicht implementiert. Der spätere UI-Befehlspfad wird über dieselbe C-ABI, aber mit opaken Sitzungs-/Dokumenthandles, Revisionsprüfung und geordneter Befehlsliste laufen.
 
 ## 3. Endgültige Modul- und Crate-Grenzen
 
@@ -62,7 +62,7 @@ Der Cargo-Workspace enthält 21 Rust-Pakete; dazu kommen die C++/QML-Anwendung u
 | Crate | Owned Data / Verantwortung | Erlaubte Zielabhängigkeiten | Ausschlüsse |
 |---|---|---|---|
 | `velin-time` | `Rational64`: exakte, gekürzte Bruchzeit (D02), Überlauf- und Nennerregeln. | keine internen Abhängigkeiten | Keine UI, kein Format, keine MIDI-Ticks, keine Gleitkommazahlen in der Partiturzeit. |
-| `velin-model` | D01/D02-Kerndatenmodell: Identitäten (UUIDv4), Dokumente, Sätze, Takte, Instrumente, Zeilen, Stimmen, Ereignisse, Köpfe, Teilungen, Zeitanker, Zeichen, Sichten und Modellvalidierung; die übrigen D01-Felder folgen in den Fach-Etappen (DEC-0017). | `velin-time`; extern `getrandom` für UUIDv4-Entropie | Kein Dateizugriff, keine UI, kein Audio, kein Satz. |
+| `velin-model` | D01-Datenmodell und D02-Modellkern: Identitäten (UUIDv4), Dokumente, Sätze, Takte, Instrumente, Zeilen, Stimmen, Ereignisse, Köpfe, Teilungen, Zeitanker, Zeichen, Sichten, Stil, Mixer, Ressourcen, Zeit-/Formspuren, Schlüssel-/Tonartspuren, Sicht-Layout und Modellvalidierung (DEC-0017, DEC-0019). | `velin-time`; extern `getrandom` für UUIDv4-Entropie | Kein Dateizugriff, keine UI, kein Audio, kein Satz. |
 | `velin-document` | Dokumentverwaltung, Revisionen, unveränderliche Snapshots, Single-Writer-Regel. | `velin-model`, `velin-time` | Keine Zeichnung, keine Geräte, zuerst keine Format-/Dialoglogik. |
 | `velin-command` | Befehlsregister, Voraussetzungen, Parameter, Vorschau, Mutation, Gegenänderung, Transaktionen, Auswahl, Undo/Redo, Zwischenablage. | `velin-document`, `velin-model`, `velin-time` und die benötigten Domain-APIs | Keine zweite Musikwahrheit, keine UI-Semantik, keine C++-Typen. |
 | `velin-instruments` | 646 Instrumentprofile, Familien, Varianten, Suchnamen, Schlüssel, Transposition, Tonumfang, Schlagwerkbelegungen. | keine UI-, Audio- oder Layoutabhängigkeit | Kein Familienersatz, kein stilles Ersetzen von Varianten. |
@@ -126,6 +126,17 @@ Die Tabelle beschreibt die **erlaubten Zielabhängigkeiten**. Cargo-Abhängigkei
 ### 4.4 Synthetische Pausen
 
 Leere Bereiche sind Lücken. Die Projektion füllt Stimme 1 lückenlos, Stimmen 2–4 bei Taktaktivität ebenfalls, sonst unsichtbar. Synthetische Pausen sind adressierbar, werden aber erst beim Ändern materialisiert. Diese Projektion ist keine gespeicherte Musik und darf nicht als solche exportiert oder dupliziert werden.
+
+### 4.5 D01-Pflichtfelder
+
+- `style`: Stildefinitionen mit optionaler Basis und typisierten Schlüssel/Wert-Feldern; lokale Abweichungen an Zeichen und Sichten. Ein Default-Stil des Dokuments ist Pflicht. Die Auflösung fachlicher Stilfelder erfolgt in L/U.
+- `resource`: Ressourcenverzeichnis mit Prüfsumme, Art, Herkunft, Bytezahl, Einbettungsrecht, Ersatz und Vorschau. Das Modell liest keine externen Pfade.
+- `mixer`: Mischerstreifen mit Ziel, Fader, Panorama, Mute und Solo. Jedes Instrument besitzt einen Klangkanal, der auf einen Streifen mit passendem Instrumentziel zeigt; alternative Streifen können Instrumentenwechsel bedienen.
+- `form`: globale Zeitspuren verweisen geordnet auf vorhandene Positionszeichen und duplizieren deren Daten nicht. Formeinträge tragen stabile IDs, Zeitanker, Ziele, Wiederholungszahlen und Voltennummern. Die W02-Formanalyse ist noch nicht implementiert.
+- `attributes`: Notenschlüssel- und Tonartspuren je Zeile mit geprüften Wechseln; Instrumentenwechsel sind eigenständige Einträge der Instrumentenwechselspur. Die frühere Zeichenart `InstrumentChange` entfällt dadurch als doppelte Wahrheit.
+- `layout`: Papier, Stilbasis, lokale Umbrüche und Positionsabweichungen einer Sicht; Umbruchanker müssen zu den Quellen der Sicht gehören.
+- `content`: `EventExecution` hält Anschlag absolut/relativ sowie Zeitversatz, klingende Dauer und Feinabstimmung der Wiedergabe als exakte Brüche in ihren jeweiligen Einheiten. Diese Werte ändern die musikalische Zeit nicht.
+- Validierung: `Document::validate` prüft zusätzlich Stilbasen und Zyklen, Stilreferenzen, Ressourcen, Mixerziele und Klangkanäle, Formziele, Sicht-Stilbasen, Papier, Umbrüche und Positionsziele. `Score::validate` prüft Spielbereiche, Wechselspuren, Schlüssel-/Tonartspuren, Zeit- und Formspuren, Stilabweichungen an Zeichen und die W06-Grenzen.
 
 ## 5. Ownership, Speicher und ABI
 
@@ -290,12 +301,12 @@ In Etappe 2 sind diese Satzfunktionen weiterhin nicht implementiert. Die P03-Fix
 | Workspace/Modulgrenzen | 21 Rust-Pakete, C++/QML-App, Skripte, CMake, Presets, `.clang-format`, `.clang-tidy`, `rustfmt.toml`, Toolchain-Pin. |
 | Rationale Zeit | `velin_time::Rational64` mit kanonischer Kürzung, geprüften Operationen, Überlaufschutz und Tests. |
 | Identität | `velin_model::ObjectId` mit UUIDv4-/Variantenprüfung, Formatierung, Parsing, Erzeugung über `getrandom` und Tests. |
-| Musikalisches Kerndatenmodell | Dokumente, Sätze, Instrumente, Zeilen, Takte, vier Stimmen, Ereignisse, Köpfe, Teilungen, Vorschläge, Zeitanker, Zeichen, Halteketten, verknüpfte Zeilen und Sichten; Modellvalidierung und Abfragen. D01-Restfelder folgen (OPEN-016). |
+| Musikalisches Datenmodell | Dokumente, Sätze, Instrumente, Zeilen, Takte, vier Stimmen, Ereignisse, Köpfe, Teilungen, Vorschläge, Zeitanker, Zeichen, Halteketten, verknüpfte Zeilen und Sichten; zusätzlich Stil, Mixer, Ressourcen, Zeit-/Formspuren, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen und W06-Ausführungswerte; Modellvalidierung und Abfragen. Die fachliche Auswertung in L/W folgt. |
 | Testkit | Deterministische S/M/L-Generatorlogik, Manifeste, SHA-256, CLI `velin-fixturegen`, Integrationstest gegen das eingecheckte Manifest. |
 | Benchmarks | `velin-bench` mit rationaler Arithmetik und P03-Ereignisiteration; `velin-model-bench` mit Modellaufbau und -validierung für S/M/L. Nur Entwicklungsmikrobenchmarks, keine P03-Produktabnahme. |
 | C ABI | Versionierte Metadatenfunktionen, Header, statische Rust-Bibliothek. |
 | Qt-Anwendung | Startfähige Qt-Quick-Diagnosehülle, `VelinBridge`, QML-From-Rust-Bindung, registrierte Referenzschriften, Smoke-Test. |
-| Tests | 67 Rust-Tests (davon 52 in `velin-model`), sechs CTest-Tests, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. |
+| Tests | 79 Rust-Tests (davon 64 in `velin-model`), sechs CTest-Tests, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. |
 | Musik-Bedienfunktionen | **Nicht begonnen.** Befehle, Undo/Redo, Satz, Wiedergabe, Audio, MIDI, Dateiformate und Erweiterungen sind als Grenzen angelegt. |
 
 ## 14. Offene Architektur- und Vertragspunkte
@@ -311,10 +322,9 @@ Diese Punkte sind ausdrücklich **nicht** entschieden oder nicht umgesetzt:
 7. native `.velin`-Fixture-Ausgabe (erst nach Feldvertrag),
 8. Windows-/Ubuntu-Build- und Testsysteme (die bisherigen Etappen wurden auf dem macOS-Host ausgeführt),
 9. QML-Buildcache/Performanceoptimierung bei erhaltener Reproduzierbarkeit,
-10. vollständige Inventar- und Referenzartefaktbeschaffung,
-11. D01-Felder für Stil, Mixer, Ressourcen, globale Zeit-/Formspuren, Schlüssel-/Tonartspuren und Sicht-Layout (OPEN-016, DEC-0017).
+10. vollständige Inventar- und Referenzartefaktbeschaffung.
 
-Die getroffenen Architekturentscheidungen und deren Begründung stehen in [DECISIONS.md](DECISIONS.md). Die offenen technischen Voraussetzungen stehen in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+Die D01-Pflichtfelder sind strukturell umgesetzt (DEC-0019); offen bleiben ihre fachliche Auswertung in Satz, Wiedergabe und Mischung sowie der X01-Feldvertrag in P0.7. Die getroffenen Architekturentscheidungen und deren Begründung stehen in [DECISIONS.md](DECISIONS.md). Die offenen technischen Voraussetzungen stehen in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## 15. Bewusste Ausschlüsse
 

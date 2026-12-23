@@ -1,12 +1,18 @@
 //! Dokument, Satz, Instrument, Zeile, Takt und Stimmen nach D01.
 
 use crate::ObjectId;
+use crate::anchor::TimeAnchor;
+use crate::attributes::{ClefChange, KeyChange};
 use crate::content::Event;
 use crate::error::ModelError;
+use crate::form::{FormLink, TimeTrack};
 use crate::mark::Mark;
 use crate::meter::Measure;
-use crate::pitch::Transposition;
+use crate::mixer::Mixer;
+use crate::pitch::{PlayingRange, Transposition};
+use crate::resource::Resource;
 use crate::rhythm::Tuplet;
+use crate::style::Style;
 use crate::view::ScoreView;
 use velin_time::Rational64;
 
@@ -86,6 +92,10 @@ pub struct Document {
     pub schema: SchemaVersion,
     /// Metadaten des Dokuments.
     pub metadata: Metadata,
+    /// Verzeichnis der verfügbaren Stile.
+    pub styles: Vec<Style>,
+    /// Der Stil des Dokuments.
+    pub style: Option<ObjectId>,
     /// Die Masteransicht, sofern das Dokument vollständig aufgebaut ist.
     pub master_view: Option<ObjectId>,
     /// Geordnete Sätze; jeder Satz besitzt mindestens einen Takt und ein
@@ -93,6 +103,10 @@ pub struct Document {
     pub scores: Vec<Score>,
     /// Master- und Auszugsansichten.
     pub views: Vec<ScoreView>,
+    /// Mixer des Dokuments.
+    pub mixer: Mixer,
+    /// Ressourcenverzeichnis des Dokuments.
+    pub resources: Vec<Resource>,
 }
 
 impl Document {
@@ -106,9 +120,13 @@ impl Document {
             id,
             schema: SchemaVersion::CURRENT,
             metadata,
+            styles: Vec::new(),
+            style: None,
             master_view: None,
             scores: Vec::new(),
             views: Vec::new(),
+            mixer: Mixer::default(),
+            resources: Vec::new(),
         }
     }
 
@@ -272,6 +290,10 @@ pub struct Staff {
     /// Lokale Taktspur; sie muss dieselbe Reihenfolge wie die Takte des Satzes
     /// besitzen.
     pub measures: Vec<StaffMeasure>,
+    /// Notenschlüsselspur der Zeile.
+    pub clef_track: Vec<ClefChange>,
+    /// Tonartspur der Zeile.
+    pub key_track: Vec<KeyChange>,
     /// Optionale gemeinsame musikalische Quelle einer verknüpften Zeile.
     ///
     /// Eine verknüpfte Zeile enthält keine eigenen Ereignisse. Ihre lokalen
@@ -289,6 +311,8 @@ impl Staff {
             owner_instrument,
             staff_type,
             measures: Vec::new(),
+            clef_track: Vec::new(),
+            key_track: Vec::new(),
             source: None,
         }
     }
@@ -306,6 +330,51 @@ impl Staff {
     }
 }
 
+/// Ein Eintrag in der Wechselspur eines Instruments.
+///
+/// Ein Wechsel gilt ab dem Ereignisgrenzanker bis zum nächsten Wechsel oder
+/// bis zu seinem optionalen Ende. Klangprofil, Transposition und Spielbereich
+/// werden mitgeführt; die klingende Umdeutung folgt in der Instrumenten- und
+/// Wiedergabeetappe.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstrumentChange {
+    id: ObjectId,
+    /// Beginn des Wechsels.
+    pub start: TimeAnchor,
+    /// Optionales Ende; bei Fehlen gilt der Wechsel bis zum nächsten Wechsel.
+    pub end: Option<TimeAnchor>,
+    /// Neues Klangprofil.
+    pub profile_id: String,
+    /// Transposition des neuen Instruments.
+    pub transposition: Transposition,
+    /// Optionaler neuer Spielbereich.
+    pub playing_range: Option<PlayingRange>,
+    /// Klang des vorangehenden Instruments beim Ende erhalten.
+    pub preserve_sound: bool,
+}
+
+impl InstrumentChange {
+    /// Erzeugt einen Instrumentenwechsel.
+    #[must_use]
+    pub fn new(id: ObjectId, start: TimeAnchor, profile_id: impl Into<String>) -> Self {
+        Self {
+            id,
+            start,
+            end: None,
+            profile_id: profile_id.into(),
+            transposition: Transposition::IDENTITY,
+            playing_range: None,
+            preserve_sound: true,
+        }
+    }
+
+    /// Gibt die Identität des Wechsels zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+}
+
 /// Ein Instrument mit geordneten Notenzeilen.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Instrument {
@@ -320,10 +389,14 @@ pub struct Instrument {
     pub staves: Vec<Staff>,
     /// Transposition des Instruments.
     pub transposition: Transposition,
+    /// Einfacher und erweiterter Spielbereich.
+    pub playing_range: Option<PlayingRange>,
+    /// Geordnete Wechselspur.
+    pub change_lane: Vec<InstrumentChange>,
+    /// Klangkanal im Mixer des Dokuments.
+    pub sound_channel: Option<ObjectId>,
     /// Solistisches Hervorhebungsflag.
     pub solo: bool,
-    /// Optionale Klangkanalreferenz.
-    pub sound_channel: Option<ObjectId>,
 }
 
 impl Instrument {
@@ -343,8 +416,10 @@ impl Instrument {
             short_name: short_name.into(),
             staves: Vec::new(),
             transposition,
-            solo: false,
+            playing_range: None,
+            change_lane: Vec::new(),
             sound_channel: None,
+            solo: false,
         }
     }
 
@@ -411,6 +486,10 @@ pub struct Score {
     pub tuplets: Vec<Tuplet>,
     /// Zeichen und Linien im Satz.
     pub marks: Vec<Mark>,
+    /// Globale Zeitspuren.
+    pub time_tracks: Vec<TimeTrack>,
+    /// Formeinträge und Formverbindungen.
+    pub form_links: Vec<FormLink>,
 }
 
 impl Score {
@@ -425,6 +504,8 @@ impl Score {
             sections: Vec::new(),
             tuplets: Vec::new(),
             marks: Vec::new(),
+            time_tracks: Vec::new(),
+            form_links: Vec::new(),
         }
     }
 
