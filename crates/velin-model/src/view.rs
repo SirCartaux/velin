@@ -8,7 +8,15 @@ use crate::style::StyleSetting;
 
 /// Eine Maske der vier Stimmen einer Zeile.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "u8")]
 pub struct VoiceMask(u8);
+
+impl TryFrom<u8> for VoiceMask {
+    type Error = ModelError;
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
 
 impl VoiceMask {
     /// Alle vier Stimmen.

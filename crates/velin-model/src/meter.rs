@@ -5,11 +5,28 @@ use crate::error::ModelError;
 use velin_time::{Rational64, TimeError};
 
 /// Eine Gruppe einer Taktart, etwa `3` in `3+2/8`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct MeterGroup {
     count: u16,
     denominator: u16,
     duration: Rational64,
+}
+
+impl<'de> serde::Deserialize<'de> for MeterGroup {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            count: u16,
+            denominator: u16,
+            duration: Rational64,
+        }
+        let raw = Raw::deserialize(deserializer)?;
+        let value = Self::new(raw.count, raw.denominator).map_err(serde::de::Error::custom)?;
+        if raw.duration != value.duration {
+            return Err(serde::de::Error::custom("Inconsistent MeterGroup.duration"));
+        }
+        Ok(value)
+    }
 }
 
 impl MeterGroup {
@@ -58,10 +75,28 @@ impl MeterGroup {
 /// getrennte Gruppen gespeichert. Ungewöhnliche Nenner bleiben als exakte
 /// Brüche erhalten; die interne Schriftbasis ist eine spätere Darstellungsfrage
 /// und verändert den Zeitwert nicht.
-#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct TimeSignature {
     groups: Vec<MeterGroup>,
     duration: Rational64,
+}
+
+impl<'de> serde::Deserialize<'de> for TimeSignature {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            groups: Vec<MeterGroup>,
+            duration: Rational64,
+        }
+        let raw = Raw::deserialize(deserializer)?;
+        let value = Self::new(raw.groups).map_err(serde::de::Error::custom)?;
+        if raw.duration != value.duration {
+            return Err(serde::de::Error::custom(
+                "Inconsistent TimeSignature.duration",
+            ));
+        }
+        Ok(value)
+    }
 }
 
 impl TimeSignature {

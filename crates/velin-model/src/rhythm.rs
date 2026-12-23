@@ -17,7 +17,15 @@ pub const MAX_TUPLET_LEVELS: usize = 16;
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
 )]
+#[serde(try_from = "i8")]
 pub struct NoteValue(i8);
+
+impl TryFrom<i8> for NoteValue {
+    type Error = ModelError;
+    fn try_from(value: i8) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
 
 impl NoteValue {
     /// Maxima mit acht Ganzen.
@@ -85,7 +93,15 @@ impl NoteValue {
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
 )]
+#[serde(try_from = "u8")]
 pub struct Dots(u8);
+
+impl TryFrom<u8> for Dots {
+    type Error = ModelError;
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
 
 impl Dots {
     /// Keine Punktierung.
@@ -127,11 +143,28 @@ impl Dots {
 }
 
 /// Verhältnis einer Teilung: `normal` Noten im Wert von `actual` Noten.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize)]
 pub struct TupletRatio {
     normal: u8,
     actual: u8,
     factor: Rational64,
+}
+
+impl<'de> serde::Deserialize<'de> for TupletRatio {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(serde::Deserialize)]
+        struct Raw {
+            normal: u8,
+            actual: u8,
+            factor: Rational64,
+        }
+        let raw = Raw::deserialize(deserializer)?;
+        let value = Self::new(raw.normal, raw.actual).map_err(serde::de::Error::custom)?;
+        if raw.factor != value.factor {
+            return Err(serde::de::Error::custom("Inconsistent TupletRatio.factor"));
+        }
+        Ok(value)
+    }
 }
 
 impl TupletRatio {
@@ -307,11 +340,54 @@ pub fn notated_duration(
     if ratios.len() > MAX_TUPLET_LEVELS {
         return Err(ModelError::TooManyTupletLevels(ratios.len()));
     }
-    let mut duration = base_value.as_whole_notes().checked_mul(dots.factor())?;
+    let base = base_value.as_whole_notes().checked_mul(dots.factor())?;
+    let mut duration = base;
     for ratio in ratios {
-        duration = duration.checked_mul(ratio.factor())?;
+        let Ok(next) = duration.checked_mul(ratio.factor()) else {
+            // A later ratio may cancel an otherwise overflowing prefix.
+            return reduced_product(base, ratios);
+        };
+        duration = next;
     }
     Ok(duration)
+}
+
+// Cold path. Cancel all positive factors before multiplying so that
+// only an unrepresentable final result reports overflow.
+#[cold]
+fn reduced_product(base: Rational64, ratios: &[TupletRatio]) -> Result<Rational64, ModelError> {
+    let mut numerators = [1_i64; MAX_TUPLET_LEVELS + 1];
+    let mut denominators = numerators;
+    numerators[0] = base.numerator();
+    denominators[0] = base.denominator();
+    for (i, ratio) in ratios.iter().enumerate() {
+        numerators[i + 1] = i64::from(ratio.normal());
+        denominators[i + 1] = i64::from(ratio.actual());
+    }
+    for n in &mut numerators {
+        for d in &mut denominators {
+            if *n == 1 {
+                break;
+            }
+            if *d == 1 {
+                continue;
+            }
+            let reduced = Rational64::new(*n, *d)?;
+            *n = reduced.numerator();
+            *d = reduced.denominator();
+        }
+    }
+    let product = |values: &[i64]| {
+        values
+            .iter()
+            .copied()
+            .try_fold(1_i64, i64::checked_mul)
+            .ok_or(velin_time::TimeError::Overflow)
+    };
+    Ok(Rational64::new(
+        product(&numerators)?,
+        product(&denominators)?,
+    )?)
 }
 
 #[cfg(test)]
@@ -391,6 +467,22 @@ mod tests {
         assert_eq!(TupletRatio::default_for(8).expect("8").normal(), 6);
         assert_eq!(TupletRatio::default_for(9).expect("9").normal(), 8);
         assert!(TupletRatio::default_for(1).is_err());
+    }
+
+    #[test]
+    fn cancellation_across_sixteen_levels_precedes_overflow() {
+        let small = TupletRatio::new(2, 255).unwrap();
+        let large = TupletRatio::new(255, 2).unwrap();
+        let mut ratios = [small; 16];
+        assert!(notated_duration(NoteValue::QUARTER, Dots::NONE, &ratios).is_err());
+        ratios[8..].fill(large);
+        for _ in 0..2 {
+            assert_eq!(
+                notated_duration(NoteValue::QUARTER, Dots::NONE, &ratios).unwrap(),
+                fraction(1, 4)
+            );
+            ratios.reverse();
+        }
     }
 
     #[test]

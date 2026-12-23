@@ -141,7 +141,15 @@ impl Document {
 #[derive(
     Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
 )]
+#[serde(try_from = "u8")]
 pub struct VoiceNumber(u8);
+
+impl TryFrom<u8> for VoiceNumber {
+    type Error = ModelError;
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        Self::new(value)
+    }
+}
 
 impl VoiceNumber {
     /// Stimme 1.

@@ -392,15 +392,6 @@ fn validate_event_execution(
     Ok(())
 }
 
-fn intervals_overlap(
-    left_start: Rational64,
-    left_end: Rational64,
-    right_start: Rational64,
-    right_end: Rational64,
-) -> bool {
-    left_start < right_end && right_start < left_end
-}
-
 fn validate_style_settings(
     settings: &[StyleSetting],
     object: ObjectId,
@@ -1179,27 +1170,30 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         }
     }
 
-    for left_index in 0..score.tuplets.len() {
-        for right_index in (left_index + 1)..score.tuplets.len() {
-            let left = &score.tuplets[left_index];
-            let right = &score.tuplets[right_index];
-            if left.staff_id != right.staff_id || left.voice != right.voice {
-                continue;
-            }
-            let left_is_ancestor = is_ancestor(left.id(), right, &tuplets);
-            let right_is_ancestor = is_ancestor(right.id(), left, &tuplets);
-            if left_is_ancestor || right_is_ancestor {
-                continue;
-            }
-            let (left_start, left_end) = tuplet_intervals[&left.id()];
-            let (right_start, right_end) = tuplet_intervals[&right.id()];
-            if intervals_overlap(left_start, left_end, right_start, right_end) {
-                return Err(invalid_at(
-                    ValidationCode::InvalidTupletHierarchy,
-                    left.id(),
-                ));
+    // Parents already contain their children. Any illegal overlap therefore
+    // occurs between siblings at some level, including the root level.
+    let mut siblings = HashMap::new();
+    for tuplet in &score.tuplets {
+        let key = (tuplet.staff_id, tuplet.voice, tuplet.parent);
+        let (start, end) = tuplet_intervals[&tuplet.id()];
+        siblings
+            .entry(key)
+            .or_insert_with(Vec::new)
+            .push((start, end, tuplet.id()));
+    }
+    let mut conflicts = HashSet::new();
+    for spans in siblings.values_mut() {
+        spans.sort_by_key(|span| span.0);
+        for pair in spans.windows(2) {
+            if pair[0].1 > pair[1].0 {
+                conflicts.insert(pair[0].2);
+                conflicts.insert(pair[1].2);
             }
         }
+    }
+    // Report the first conflict in score order, independent of hash ordering.
+    if let Some(t) = score.tuplets.iter().find(|t| conflicts.contains(&t.id())) {
+        return Err(invalid_at(ValidationCode::InvalidTupletHierarchy, t.id()));
     }
 
     for instrument in &score.instruments {
@@ -1267,26 +1261,24 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
                                 ));
                             }
                         }
-                        for tuplet in &score.tuplets {
-                            if tuplet.staff_id != event.staff_id || tuplet.voice != event.voice {
-                                continue;
-                            }
-                            let (tuplet_start, tuplet_end) = tuplet_intervals[&tuplet.id()];
-                            let overlaps = intervals_overlap(start, end, tuplet_start, tuplet_end);
-                            if overlaps && (start < tuplet_start || end > tuplet_end) {
-                                return Err(invalid_at(
-                                    ValidationCode::InvalidTupletCoverage,
-                                    event.id(),
-                                ));
-                            }
-                            if start >= tuplet_start
-                                && end <= tuplet_end
-                                && !event.tuplet_ids.contains(&tuplet.id())
+                        // The declared ancestors have already been checked. Only an
+                        // undeclared child of the innermost level can overlap.
+                        let key = (
+                            event.staff_id,
+                            event.voice,
+                            event.tuplet_ids.last().copied(),
+                        );
+                        if let Some(spans) = siblings.get(&key) {
+                            let i = spans.partition_point(|span| span.1 <= start);
+                            if let Some(&(left, right, _)) = spans.get(i)
+                                && left < end
                             {
-                                return Err(invalid_at(
-                                    ValidationCode::InvalidTupletChain,
-                                    event.id(),
-                                ));
+                                let code = if left <= start && end <= right {
+                                    ValidationCode::InvalidTupletChain
+                                } else {
+                                    ValidationCode::InvalidTupletCoverage
+                                };
+                                return Err(invalid_at(code, event.id()));
                             }
                         }
                         previous_start = Some(start);
@@ -1375,21 +1367,6 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
     }
 
     Ok(())
-}
-
-fn is_ancestor(
-    candidate_ancestor: ObjectId,
-    descendant: &Tuplet,
-    tuplets: &HashMap<ObjectId, &Tuplet>,
-) -> bool {
-    let mut current = descendant.parent;
-    while let Some(parent_id) = current {
-        if parent_id == candidate_ancestor {
-            return true;
-        }
-        current = tuplets.get(&parent_id).and_then(|tuplet| tuplet.parent);
-    }
-    false
 }
 
 fn validate_head(head: &NoteHead) -> Result<(), ValidationError> {

@@ -3048,3 +3048,26 @@ fn execution_values_cover_w06_ranges() {
         .validate()
         .expect("obere Grenzen der Ausführung sind zulässig");
 }
+
+#[test]
+fn dense_tuplets_allow_adjacent_siblings_and_detect_missing_membership() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 2048);
+    let count = 2048;
+    for i in (0..count).rev() {
+        let span = tuplet(&mut ctx, &fixture, i, rational(1, 4), rational(1, 2));
+        fixture.score.tuplets.push(span);
+    }
+    fixture.score.validate().expect("adjacent intervals");
+    add_chord(
+        &mut ctx,
+        &mut fixture,
+        0,
+        quarter(rational(1, 8), VoiceNumber::ONE),
+        written_c(PitchStep::C, 4),
+    );
+    assert_eq!(
+        fixture.score.validate().unwrap_err().code(),
+        ValidationCode::InvalidTupletCoverage
+    );
+}
