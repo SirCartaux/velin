@@ -7,7 +7,9 @@ use velin_command::{
     CommandPreview, CommandResult, Cursor, DocumentSession, EditCommand, Selection,
 };
 use velin_document::Revision;
-use velin_format::{FormatError, Journal, JournalRecovery, SaveReport, recover_journal};
+use velin_format::{
+    FormatError, Journal, JournalRecovery, SaveReport, create_velin, recover_journal,
+};
 use velin_model::Document;
 
 use crate::error::WorkspaceError;
@@ -46,8 +48,8 @@ pub struct CommandOutcome {
 /// `velin-format`.
 pub struct DocumentWorkspace {
     session: DocumentSession,
-    file: PathBuf,
-    file_sha256: String,
+    file: Option<PathBuf>,
+    file_sha256: Option<String>,
     journal: Option<Journal>,
     journal_path: Option<PathBuf>,
 }
@@ -70,8 +72,50 @@ impl DocumentWorkspace {
         let session = DocumentSession::from_saved(loaded.document, loaded.revision)?;
         Ok(Self {
             session,
-            file: path.to_path_buf(),
-            file_sha256,
+            file: Some(path.to_path_buf()),
+            file_sha256: Some(file_sha256),
+            journal: None,
+            journal_path: None,
+        })
+    }
+
+    /// Eröffnet einen neuen, ungespeicherten Arbeitsbereich.
+    ///
+    /// Der Stand beginnt mit Revision 0 und gilt als ungespeichert. Ein
+    /// Dateiziel wird erst mit [`Self::save_as_new`] festgelegt; ein Journal
+    /// kann über [`Self::attach_journal`] angehängt werden.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`WorkspaceError::Command`], wenn das Dokument die
+    /// Modellinvarianten verletzt.
+    pub fn new(document: Document) -> Result<Self, WorkspaceError> {
+        let session = DocumentSession::new(document)?;
+        Ok(Self {
+            session,
+            file: None,
+            file_sha256: None,
+            journal: None,
+            journal_path: None,
+        })
+    }
+
+    /// Eröffnet einen Arbeitsbereich aus einem wiederhergestellten Journalstand.
+    ///
+    /// Der Stand gilt als ungespeichert und hat noch kein Dateiziel. Er kann
+    /// mit [`Self::save_as_new`] als Kopie gespeichert werden, ohne die
+    /// Originaldatei zu überschreiben.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`WorkspaceError::Command`], wenn das wiederhergestellte
+    /// Dokument die Modellinvarianten verletzt.
+    pub fn from_recovered(document: Document, revision: Revision) -> Result<Self, WorkspaceError> {
+        let session = DocumentSession::from_recovered(document, revision)?;
+        Ok(Self {
+            session,
+            file: None,
+            file_sha256: None,
             journal: None,
             journal_path: None,
         })
@@ -196,14 +240,36 @@ impl DocumentWorkspace {
     /// die Prüfung der neuen Datei scheitert oder die Datei nicht geschrieben
     /// werden kann.
     pub fn save(&mut self) -> Result<SaveReport, WorkspaceError> {
+        let file = self.file.as_ref().ok_or(WorkspaceError::NoFile)?;
+        let expected = self.file_sha256.as_deref().ok_or(WorkspaceError::NoFile)?;
         let report = velin_format::save_velin(
             self.session.document(),
             self.session.revision(),
-            &self.file,
-            Some(&self.file_sha256),
+            file,
+            Some(expected),
         )?;
         self.session.mark_saved();
-        self.file_sha256 = report.sha256.clone();
+        self.file_sha256 = Some(report.sha256.clone());
+        Ok(report)
+    }
+
+    /// Speichert den aktuellen Stand unter einem neuen, noch nicht
+    /// existierenden Dateinamen.
+    ///
+    /// Die Datei wird exklusiv angelegt; eine vorhandene Datei wird nicht
+    /// überschrieben. Nach Erfolg ist das neue Dateiziel das Ziel weiterer
+    /// Speicherungen und die Sitzung gilt als gespeichert.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`WorkspaceError::Format`] mit
+    /// [`FormatError::TargetExists`], wenn das Ziel bereits existiert, oder
+    /// Format-/Dateisystemfehler.
+    pub fn save_as_new(&mut self, path: &Path) -> Result<SaveReport, WorkspaceError> {
+        let report = create_velin(self.session.document(), self.session.revision(), path)?;
+        self.session.mark_saved();
+        self.file = Some(path.to_path_buf());
+        self.file_sha256 = Some(report.sha256.clone());
         Ok(report)
     }
 
@@ -274,17 +340,18 @@ impl DocumentWorkspace {
         self.session.set_cursor(cursor);
     }
 
-    /// Gibt den Pfad der geöffneten `.velin`-Datei zurück.
+    /// Gibt den Pfad der geöffneten oder zuletzt gespeicherten `.velin`-Datei
+    /// zurück.
     #[must_use]
-    pub fn file_path(&self) -> &Path {
-        &self.file
+    pub fn file_path(&self) -> Option<&Path> {
+        self.file.as_deref()
     }
 
     /// Gibt die Prüfsumme der zuletzt geöffneten oder gespeicherten Datei
     /// zurück.
     #[must_use]
-    pub fn expected_file_sha256(&self) -> &str {
-        &self.file_sha256
+    pub fn expected_file_sha256(&self) -> Option<&str> {
+        self.file_sha256.as_deref()
     }
 
     /// Gibt den Pfad des Journals zurück, auch wenn es nach einem

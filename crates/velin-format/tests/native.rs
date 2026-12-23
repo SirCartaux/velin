@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::Value;
 use velin_document::Revision;
 use velin_format::{
-    FormatError, Journal, file_sha256, read_folder, read_velin, recover_journal, save_velin,
-    write_folder, write_velin,
+    FormatError, Journal, create_velin, file_sha256, read_folder, read_velin, recover_journal,
+    save_velin, write_folder, write_velin,
 };
 use velin_model::*;
 use velin_time::Rational64;
@@ -624,4 +624,29 @@ fn journal_large_revisions_are_stored_as_strings() {
     let recovery = recover_journal(&path).expect("Recovery");
     assert_eq!(recovery.revision, Some(next_revision));
     assert_eq!(recovery.document.as_ref(), Some(&fixture.document));
+}
+
+#[test]
+fn create_velin_writes_new_files_and_refuses_existing_targets() {
+    let fixture = fixture();
+    let temporary = TemporaryDirectory::new();
+    let path = temporary.path().join("neu.velin");
+    let report =
+        create_velin(&fixture.document, Revision::new(12), &path).expect("neue Datei anlegen");
+    assert_eq!(report.revision, Revision::new(12));
+    assert!(report.backup.is_none());
+    assert_eq!(report.sha256, file_sha256(&path).expect("Prüfsumme"));
+    let loaded = read_velin(&path).expect("neue Datei lesen");
+    assert_eq!(loaded.revision, Revision::new(12));
+    assert_eq!(loaded.document, fixture.document);
+    let original_bytes = fs::read(&path).expect("Datei lesen");
+
+    let error = create_velin(&fixture.document, Revision::new(13), &path)
+        .expect_err("vorhandene Datei darf nicht ersetzt werden");
+    assert!(matches!(error, FormatError::TargetExists(_)));
+    assert_eq!(fs::read(&path).expect("Datei erneut lesen"), original_bytes);
+    assert_eq!(
+        read_velin(&path).expect("Datei erneut öffnen").revision,
+        Revision::new(12)
+    );
 }

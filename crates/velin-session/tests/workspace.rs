@@ -206,8 +206,8 @@ fn workspace_journals_edits_undo_redo_and_saves() {
     let mut workspace = DocumentWorkspace::open(&path).expect("Sitzung öffnen");
     assert_eq!(workspace.revision(), Revision::new(1));
     assert!(!workspace.is_dirty());
-    assert_eq!(workspace.expected_file_sha256(), sha_before);
-    assert_eq!(workspace.file_path(), path);
+    assert_eq!(workspace.expected_file_sha256(), Some(sha_before.as_str()));
+    assert_eq!(workspace.file_path(), Some(path.as_path()));
 
     workspace
         .attach_journal(&journal_path)
@@ -250,7 +250,10 @@ fn workspace_journals_edits_undo_redo_and_saves() {
     assert_eq!(report.revision, Revision::new(4));
     assert_eq!(report.sha256, file_sha256(&path).expect("neue Prüfsumme"));
     assert!(!workspace.is_dirty());
-    assert_eq!(workspace.expected_file_sha256(), report.sha256);
+    assert_eq!(
+        workspace.expected_file_sha256(),
+        Some(report.sha256.as_str())
+    );
     let backup = report.backup.expect("Sicherung der Vorfassung");
     let backup_file = read_velin(&backup).expect("Sicherung lesen");
     assert_eq!(backup_file.revision, Revision::new(1));
@@ -337,4 +340,81 @@ fn workspace_detects_foreign_saves_and_can_discard_the_journal() {
         workspace.discard_journal(),
         Err(WorkspaceError::NoJournal)
     ));
+}
+
+#[test]
+fn new_workspace_requires_save_as_and_refuses_existing_targets() {
+    let mut ctx = TestContext::new();
+    let fixture = fixture(&mut ctx);
+    let initial = fixture.document.clone();
+    let temporary = TemporaryDirectory::new();
+    let path = temporary.path().join("neu.velin");
+    let mut workspace = DocumentWorkspace::new(fixture.document).expect("neue Sitzung");
+    assert_eq!(workspace.revision(), Revision::INITIAL);
+    assert_eq!(workspace.file_path(), None);
+    assert_eq!(workspace.expected_file_sha256(), None);
+    assert!(workspace.is_dirty());
+    assert!(matches!(workspace.save(), Err(WorkspaceError::NoFile)));
+
+    let report = workspace.save_as_new(&path).expect("neu speichern");
+    assert_eq!(report.revision, Revision::INITIAL);
+    assert_eq!(workspace.file_path(), Some(path.as_path()));
+    assert_eq!(
+        workspace.expected_file_sha256(),
+        Some(report.sha256.as_str())
+    );
+    assert!(!workspace.is_dirty());
+    let loaded = read_velin(&path).expect("neue Datei lesen");
+    assert_eq!(loaded.document, initial);
+
+    let original_bytes = fs::read(&path).expect("Datei lesen");
+    let error = workspace
+        .save_as_new(&path)
+        .expect_err("vorhandene Datei darf nicht ersetzt werden");
+    assert!(matches!(
+        error,
+        WorkspaceError::Format(FormatError::TargetExists(_))
+    ));
+    assert_eq!(fs::read(&path).expect("Datei erneut lesen"), original_bytes);
+}
+
+#[test]
+fn recovered_journal_can_be_saved_as_a_new_copy_without_touching_original() {
+    let mut ctx = TestContext::new();
+    let fixture = fixture(&mut ctx);
+    let original_document = fixture.document.clone();
+    let temporary = TemporaryDirectory::new();
+    let original_path = temporary.path().join("original.velin");
+    let journal_path = temporary.path().join("original.journal");
+    let copy_path = temporary.path().join("wiederhergestellt.velin");
+    write_velin(&fixture.document, Revision::new(1), &original_path).expect("Datei schreiben");
+    let mut workspace = DocumentWorkspace::open(&original_path).expect("Sitzung öffnen");
+    workspace
+        .attach_journal(&journal_path)
+        .expect("Journal anhängen");
+    let event = note_event(&mut ctx, fixture.staff_id, fixture.measure_id);
+    workspace
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Ereignis einsetzen");
+    drop(workspace);
+
+    let recovery = recover_journal(&journal_path).expect("Journal wiederherstellen");
+    let recovered_document = recovery.document.expect("wiederhergestelltes Dokument");
+    let recovered_revision = recovery.revision.expect("wiederhergestellte Revision");
+    let expected_document = recovered_document.clone();
+    let mut copy = DocumentWorkspace::from_recovered(recovered_document, recovered_revision)
+        .expect("wiederhergestellte Sitzung");
+    assert_eq!(copy.file_path(), None);
+    assert!(copy.is_dirty());
+    assert_eq!(copy.revision(), recovered_revision);
+    let report = copy.save_as_new(&copy_path).expect("Kopie speichern");
+    assert_eq!(report.revision, recovered_revision);
+    let saved_copy = read_velin(&copy_path).expect("Kopie lesen");
+    assert_eq!(saved_copy.revision, recovered_revision);
+    assert_eq!(saved_copy.document, expected_document);
+    let original = read_velin(&original_path).expect("Original lesen");
+    assert_eq!(original.revision, Revision::new(1));
+    assert_eq!(original.document, original_document);
+    assert!(original_path.is_file());
+    assert!(copy_path.is_file());
 }

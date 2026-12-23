@@ -185,6 +185,65 @@ pub fn save_velin(
     })
 }
 
+/// Legt ein neues `.velin`-Paket an, ohne ein vorhandenes Ziel zu ersetzen.
+///
+/// Die Paketdatei wird zunächst als vollständig geprüfte temporäre Datei im
+/// Zielordner erzeugt und erst danach über einen exklusiven Hardlink unter
+/// dem Zielnamen veröffentlicht. Existiert das Ziel bereits, bleibt es
+/// unverändert und der Aufruf liefert [`FormatError::TargetExists`].
+///
+/// # Errors
+///
+/// Liefert Format-, Validierungs- oder Dateisystemfehler.
+pub fn create_velin(
+    document: &Document,
+    revision: Revision,
+    path: &Path,
+) -> Result<SaveReport, FormatError> {
+    if path.exists() {
+        return Err(FormatError::TargetExists(path.display().to_string()));
+    }
+    let entries = build_entries(document, revision)?;
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty());
+    if let Some(parent) = parent {
+        fs::create_dir_all(parent)?;
+    }
+    let temporary = create_temporary_file(path)?;
+    let result = (|| -> Result<(), FormatError> {
+        write_zip_package(&entries, &temporary)?;
+        read_velin(&temporary)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    let sha256 = file_sha256(&temporary)?;
+    match fs::hard_link(&temporary, path) {
+        Ok(()) => {
+            // Der Zielname ist veröffentlicht; ein verbleibender Temp-Name
+            // würde die gültige Datei nicht verändern.
+            let _ = fs::remove_file(&temporary);
+            sync_parent_directory(path)?;
+            Ok(SaveReport {
+                revision,
+                sha256,
+                backup: None,
+            })
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let _ = fs::remove_file(&temporary);
+            Err(FormatError::TargetExists(path.display().to_string()))
+        }
+        Err(error) => {
+            let _ = fs::remove_file(&temporary);
+            Err(error.into())
+        }
+    }
+}
+
 /// Gibt die SHA-256-Prüfsumme einer vorhandenen Datei zurück.
 ///
 /// # Errors

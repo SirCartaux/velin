@@ -96,6 +96,30 @@ impl DocumentSession {
         })
     }
 
+    /// Eröffnet eine Sitzung aus einem wiederhergestellten Journalstand.
+    ///
+    /// Der Stand wird als ungespeichert behandelt, weil er typischerweise
+    /// nicht mit der zuletzt gespeicherten Datei übereinstimmt. Die
+    /// Revisionsnummer aus dem Journal bleibt erhalten.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`CommandError::Validation`], wenn das wiederhergestellte
+    /// Dokument die Modellinvarianten verletzt.
+    pub fn from_recovered(document: Document, revision: Revision) -> Result<Self, CommandError> {
+        document.validate()?;
+        Ok(Self {
+            document: Arc::new(document),
+            revision,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            selection: Selection::default(),
+            cursor: None,
+            saved_document: None,
+            poisoned: false,
+        })
+    }
+
     /// Gibt den aktuellen Dokumentstand nur lesbar zurück.
     #[must_use]
     pub fn document(&self) -> &Document {
