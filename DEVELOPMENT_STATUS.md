@@ -3,7 +3,7 @@
 - Stand: 2026-12-23
 - Freigabestufe: **P0 · Vertrag in Arbeit**
 - Entwicklungsstand: **Etappe 2 · Musikalisches Datenmodell abgeschlossen (D01 vollständig, D02-Modellkern; DEC-0017, DEC-0019); Etappe 3 · Bearbeitung, Undo und Speicherung in Bearbeitung**
-- Softwarestand: **technische Basis, D01/D02, Revisions- und Befehlssitzung, erstes natives `.velin`-Format mit Sicherung, Journal und automatischer Sitzungsjournalisierung vorhanden; keine Produkt-UI-Anbindung, keine P-Abnahme**
+- Softwarestand: **technische Basis, D01/D02, Revisions- und Befehlssitzung mit einfacher Taktteilung/-verbindung, erstes natives `.velin`-Format mit Sicherung, Journal und automatischer Sitzungsjournalisierung vorhanden; keine Produkt-UI-Anbindung, keine P-Abnahme**
 
 ## 1. Kurzstatus
 
@@ -18,7 +18,7 @@
 | Ist P0 abgeschlossen? | Nein. P0.1–P0.3 sind erledigt; P0.4, P0.8 und P0.9 sind teilweise erledigt; P0.5–P0.7, P0.10 und die vollständige Fassung offen. |
 | Ist P1 begonnen? | Als Freigabestufe nein; das P0-Gate ist offen. Die ausdrücklich beauftragte Etappe 3 enthält Teilkomponenten des P1-Kerns (Befehle, Undo/Redo, Journal), aber keine P1-Abnahme. |
 | Ist Etappe 2 umgesetzt? | Ja: D01 vollständig und D02-Modellkern nach DEC-0017 und DEC-0019. Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen und W06-Ausführungswerte sind Teil des Modells; ihre fachliche Auswertung folgt in L/W. |
-| Ist Etappe 3 begonnen? | Ja, ausdrücklich beauftragt und **in Bearbeitung**. Vorhanden sind Revisions-/Befehlssitzung, Undo/Redo, erste Befehle, natives `.velin`-Format, atomare Sicherung mit Rotation, Journal/Recovery, automatische Sitzungsjournalisierung, exklusive Neuanlage und Speichern wiederhergestellter Kopien. D03–D05 und X01 sind nicht vollständig; die Qt-Anwendung bindet die Schichten noch nicht an. |
+| Ist Etappe 3 begonnen? | Ja, ausdrücklich beauftragt und **in Bearbeitung**. Vorhanden sind Revisions-/Befehlssitzung, Undo/Redo, erste Befehle, einfache Taktteilung/-verbindung, natives `.velin`-Format, atomare Sicherung mit Rotation, Journal/Recovery, automatische Sitzungsjournalisierung, exklusive Neuanlage und Speichern wiederhergestellter Kopien. D03–D05 und X01 sind nicht vollständig; die Qt-Anwendung bindet die Schichten noch nicht an. |
 | Gibt es ein lokales Git-Repository? | Ja, Branch `main`, kein Remote. |
 
 ## 2. In dieser Sitzung tatsächlich umgesetzt
@@ -30,7 +30,8 @@ Arbeitspaket: **Etappe 3 · Bearbeitung, Undo und Speicherung** (ausdrücklich b
 - Undo/Redo über inverse Befehle mit Wiederherstellung von Auswahl und Cursor; neue Änderung verwirft den Wiederholungszweig; Dirty-Zustand aus Inhaltsgleichheit. `from_saved` übernimmt geladene Revisionen.
 - Erste Befehle: Ereignis einfügen/löschen, Notenwert/Punkte ändern, Kopfhöhe ändern, Akkordkopf hinzufügen/entfernen sowie Takt einfügen/löschen (mit letzter-Takt-Regel, Auswahl-/Cursorbereinigung und Validierungsschutz). Die vollständigen D04-/D05-Befehle (Überschreiben, Taktart/Umverteilung, Zeitabschnitt, Zwischenablage, Transposition) fehlen.
 - `ChangeMeasureSignatureCommand`: ändert die nominelle Taktart allein („Nur Aussehen“ auf Taktebene) oder setzt nominale Taktart und wirksame Länge gemeinsam; Validierung verhindert Kürzungen mit überhängenden Ereignissen. Die eigentliche „Zeiten erhalten“-Umverteilung, Mengenoperationen, Gültigkeitsmodi und Vorschau fehlen.
-- 14 Integrationstests in `velin-command`, darunter Verifikation ungültiger Befehle, Revisionskonflikte, Dirty-Nachführung, Takt-Einfügen/-Löschen, Taktart-/Taktlängenänderung mit Undo/Redo sowie **100.000 Änderungen mit vollständigem Undo/Redo**.
+- `SplitMeasureCommand`/`JoinMeasureCommand`: teilen einen Takt an einer expliziten inneren Grenze in 1/4 + 3/4 (MS-087-Fall) und verbinden kompatible Folgetakte zurück. Ereignisse, Zeitanker, Sichtumbrüche, Auswahl und Cursor werden umgezogen; überquerende Ereignisse und inkompatible Randdaten werden vor der Änderung abgelehnt. Die automatische Zerlegung überhängender Noten/Teilungen mit Haltebögen und die vollständige Umverteilung fehlen (DEC-0023).
+- 17 Integrationstests in `velin-command`, darunter Verifikation ungültiger Befehle, Revisionskonflikte, Dirty-Nachführung, Takt-Einfügen/-Löschen, Taktart-/Taktlängenänderung, Taktteilung/-verbindung mit Undo/Redo sowie **100.000 Änderungen mit vollständigem Undo/Redo**.
 - Serde für `Rational64`, `ObjectId` und die Modelltypen; Formatrundlauf rekonstruiert das vollständige Dokument.
 - `velin-format`: kanonisches JSON/NFC/LF, Manifest mit Version/Dokument-ID/Revision/Satzreihenfolge/Pfaden/Längen/SHA-256, ZIP64 und Ordner auf demselben Aufbau, 32-Takt-Musikblöcke, getrennte Stil-/Sichtdateien und Mixer.
 - `save_velin`: temporäre Datei, erneutes Lesen/Validieren, atomarer Austausch, Prüfung der erwarteten Vorfassung, fünf rotierende Sicherungen; Ordner werden nur als neue Ziele geschrieben.
@@ -39,7 +40,7 @@ Arbeitspaket: **Etappe 3 · Bearbeitung, Undo und Speicherung** (ausdrücklich b
 - 53-Bit-sichere JSON-Ganzzahlen: Große u64-Werte (Revisionen, Journal-Längen/Sequenzen, Ressourcenbytezahl, Erstellungsreihenfolgen) werden als Dezimalzeichenketten serialisiert und wieder gelesen; kleine Werte bleiben Zahlen.
 - `velin-format::create_velin` legt neue Pakete exklusiv an; `DocumentWorkspace::new`, `from_recovered` und `save_as_new` erlauben Neuanlage und das Speichern eines wiederhergestellten Journalstands als Kopie, ohne das Original zu verändern.
 - `velin-session::DocumentWorkspace`: automatische Journalisierung nach jeder erfolgreichen Änderung, Undo und Redo; geprüftes Speichern mit Fremdfassungsschutz, ausdrückliches Journal-Verwerfen und Recovery-Inspektion; 4 Integrationstests.
-- 1 Unit- und 8 Integrationstests in `velin-format`; insgesamt **109 bestandene Rust-Tests** im Workspace.
+- 1 Unit- und 8 Integrationstests in `velin-format`; insgesamt **112 bestandene Rust-Tests** im Workspace.
 - Projektgedächtnis, Architektur, Entscheidungen, Register und Tests auf den Zwischenstand nachgeführt.
 
 **Nicht umgesetzt (Etappe 3):** D03 Taktartdialog/Gültigkeitsmodi/lokale Achsen, D04 vollständige Umverteilung/Überschreiben/Bindungen, D05 Zwischenablage/Verschieben/Skalieren/Transponieren/Zeitabschnitt, X01 `assets/`/`foreign/`, Feldregister, optionale Felder, Migrationen, read-only Öffnen, Wiederherstellungs-UI, Schreibabbruchsimulationen und UI-Anbindung. Satz, Wiedergabe, Audio, MIDI, Produkt-UI und Plattformpaketierung bleiben offen.
@@ -68,13 +69,13 @@ Statusverteilung:
 
 | Status | Zeilen |
 |---|---:|
-| `OPEN` | 1.685 |
-| `IN_PROGRESS` | 12 |
+| `OPEN` | 1.684 |
+| `IN_PROGRESS` | 13 |
 | `IMPLEMENTED` | 0 |
 | `VERIFIED` | 2 |
 | `BLOCKED` | 0 |
 
-- `IN_PROGRESS`: `STAGE-P0` (P0-Gate), `REQ-P01-01` (Produktionsaufbau), `REQ-D01-02` (IDs/Zeitanker; D05-Löschregeln offen), `REQ-D02-01` (Zeit/Notenwerte/Teilungen; Projektion/UI offen), `REQ-D02-02` (Stimmen-/Lückenmodell; Projektion/Zerlegung offen), `REQ-D04-01` (erste Taktart-/Taktlängenänderung; Umverteilung/Zeiten erhalten offen), `REQ-D04-02` (erste Schreibbefehle, Überschreiben/Bindungen fehlen), `REQ-D05-02` (erste Taktbefehle; Zeitabschnitt/Kopier-IDs/Kaskaden fehlen), `REQ-D05-03` (Transaktion/Undo/Redo; Persistenz-/Verlaufsintegration offen), `REQ-X01-01` (Paket/JSON; Assets/Feldregeln offen), `REQ-X01-02` (Versionsprüfung; Migration/read-only/optionale Felder offen), `REQ-X01-03` (Speichern/Journal; Automatik/Abbruchsimulationen offen).
+- `IN_PROGRESS`: `STAGE-P0` (P0-Gate), `MS-087` (Taktteilung/-verbindung im Befehlskern; UI-Produktfall offen), `REQ-P01-01` (Produktionsaufbau), `REQ-D01-02` (IDs/Zeitanker; D05-Löschregeln offen), `REQ-D02-01` (Zeit/Notenwerte/Teilungen; Projektion/UI offen), `REQ-D02-02` (Stimmen-/Lückenmodell; Projektion/Zerlegung offen), `REQ-D04-01` (erste Taktart-/Taktlängenänderung; Umverteilung/Zeiten erhalten offen), `REQ-D04-02` (erste Schreibbefehle, Überschreiben/Bindungen fehlen), `REQ-D05-02` (erste Taktbefehle inklusive einfacher Taktteilung/-verbindung; Zeitabschnitt/Kopier-IDs/Kaskaden fehlen), `REQ-D05-03` (Transaktion/Undo/Redo; Persistenz-/Verlaufsintegration offen), `REQ-X01-01` (Paket/JSON; Assets/Feldregeln offen), `REQ-X01-02` (Versionsprüfung; Migration/read-only/optionale Felder offen), `REQ-X01-03` (Speichern/Journal; Automatik/Abbruchsimulationen offen).
 - `VERIFIED`: `REQ-P00-01` (auditierter Prozessnachweis; die Codebasis entstand erst nach ausdrücklicher Beauftragung) und `REQ-D01-01` (D01-Typen und Kardinalitäten einschließlich der nachgeführten D01-Pflichtfelder, belegt durch die Modelltests).
 - Alle 360 MS-Fälle, 15 NT- und 14 W10-Fälle bleiben ohne Produktverifikation. `REQ-D01-01` ist als Typ-/Kardinalitätsanforderung des Modells verifiziert, keine Produktabnahme. Die Modulzuordnung und die Modelltests sind Traceability beziehungsweise Teilnachweise.
 
@@ -102,13 +103,13 @@ Ausgeführte Prüfungen (Details: `TESTING.md`):
 - Letzter vollständiger `./scripts/check.sh` (Etappe 2): bestanden; CTest Debug **6/6**; 79 Rust-Tests. Nach den Etappe-3-Änderungen **nicht erneut ausgeführt**.
 - Letzter `./scripts/build-release.sh` (Etappe 2): bestanden; CTest **6/6**.
 - Letzter `./scripts/reproducibility-check.sh` (Etappe 2): bestanden; zwei Cargo-Targets, zwei Release-Builds und zwei P03-Generatorläufe byteidentisch; App-Hashes unverändert.
-- Nach Etappe 3 ausgeführt: `cargo test --workspace --locked` mit **109 bestandenen Tests**, 0 fehlgeschlagen (8 `velin-time`-Unit + 1 Dokumentationstest, 17 `velin-model`-Unit + 47 `velin-model`-Integration + 1 Dokumentationstest, 1 `velin-document`-Unit, 14 `velin-command`-Integration, 1 `velin-format`-Unit + 8 `velin-format`-Integration, 4 `velin-session`-Integration, 6 `velin-testkit`-Unit + 1 Fixture-Integrationstest).
+- Nach Etappe 3 ausgeführt: `cargo test --workspace --locked` mit **112 bestandenen Tests**, 0 fehlgeschlagen (8 `velin-time`-Unit + 1 Dokumentationstest, 17 `velin-model`-Unit + 47 `velin-model`-Integration + 1 Dokumentationstest, 1 `velin-document`-Unit, 17 `velin-command`-Integration, 1 `velin-format`-Unit + 8 `velin-format`-Integration, 4 `velin-session`-Integration, 6 `velin-testkit`-Unit + 1 Fixture-Integrationstest).
 - Davon `velin-model`: **17 Unit-Tests, 47 Integrationstests, 1 Dokumentationstest**. Neu hinzugekommen sind Prüfungen für Stil, Ressourcen, Mixer, Spielbereich, Instrumentenwechsel, Schlüssel-/Tonartspuren, Zeit-/Formspuren, Sicht-Layout und W06-Ausführungswerte. Dazu gehören weiterhin rationale Dauer-/Teilungsberechnung, komplexe Taktarten, verschachtelte Triolen/Quintolen, Halteketten über Taktgrenzen, vier Stimmen, Vorschläge, enharmonische/mikrotonale Köpfe, Zeichen, Sichten, Fehler- und Überlauffälle, Determinismus und die P03-M-Notenlast.
 - Gezieltes Clippy für die geänderten Crates mit `--all-targets --all-features --locked -- -D warnings`: bestanden.
 - Qt/C++: 4 QtTest-Funktionen aus Etappe 1/2 bestanden; keine neuen Qt-Änderungen in Etappe 3. C++-Static-Analyzer, `clang-format` und `qmllint` wurden nach den Etappe-3-Änderungen nicht erneut ausgeführt.
 - Lizenzprüfung nach Etappe 3: 21 Workspace-Pakete, 37 externe Cargo-Pakete, zulässige Lizenzen.
 - Schriften: 3/3 mit Hash, Familie, Version und OFL 1.1 geprüft (Etappe 1/2).
-- Register: 1.699 Zeilen, 360/360 Matrix-IDs, je genau ein Modul; **1.685 `OPEN`, 12 `IN_PROGRESS`, 2 `VERIFIED`**; `scripts/validate-requirements.py` nach der Änderung bestanden.
+- Register: 1.699 Zeilen, 360/360 Matrix-IDs, je genau ein Modul; **1.684 `OPEN`, 13 `IN_PROGRESS`, 2 `VERIFIED`**; `scripts/validate-requirements.py` nach der Änderung bestanden.
 - Reproduzierbarkeit: letzter Nachweis Etappe 2; Etappe-3-Neulauf steht aus.
 
 Modellbenchmark (Release, drei getrennte Läufe, Modell-Notenlast ohne Layout/Marks/Auszüge; Details `PERFORMANCE.md`, Abschnitt 5.2):
@@ -133,7 +134,7 @@ Produktstatus:
 - MuseScore-Referenzstand, FluidR3 GM, VST3-Testträger, FFmpeg, Testkorpora und zusätzliche Prüfdateien fehlen.
 - Inventar-Triage, Befehls-/Feldregister, native Prüfdaten und unabhängiger P0-Review offen.
 - Die D01-Pflichtfelder sind strukturell umgesetzt und validiert (DEC-0019); ihre fachliche Auswertung in Satz, Wiedergabe, Mischung und Stil bleibt Etappenarbeit. `Mark::style_ref` und `Instrument::sound_channel` werden gegen Stil- beziehungsweise Mixermodelle aufgelöst. Feldregister und X01-Typkontrakt stehen noch aus (P0.7, OPEN-008).
-- Etappe 3 ist nicht abgeschlossen: Taktartdialog, Taktteilung/-zusammenführung, Umverteilung, Zwischenablage/Transposition, Formatassets, optionale Felder, Migrationen, read-only Öffnen, Wiederherstellungs-UI und Schreibabbruch-/Datenträgervollpfade fehlen.
+- Etappe 3 ist nicht abgeschlossen: Taktartdialog/Gültigkeitsmodi, vollständige Umverteilung einschließlich überhängender Noten/Teilungen, Zwischenablage/Transposition, Formatassets, optionale Felder, Migrationen, read-only Öffnen, Wiederherstellungs-UI und Schreibabbruch-/Datenträgervollpfade fehlen; eine einfache Taktteilung/-verbindung ist vorhanden.
 - Das native Format ist ein Zwischenstand: Ressourcen liegen in `score.json`, `assets/`/`foreign/` und `preview.png` fehlen; optionale Feld-/Vererbungssemantik und Feldregister fehlen. Ein Schreibabbruch-/Voll-Datenträger-Pfad und die Ordneraktualisierung stehen aus.
 - `velin-command`, `velin-format` und `velin-session` sind nicht an C-ABI/Qt angebunden. Die vollständigen `check.sh`-, Release- und Reproduzierbarkeitsläufe nach Etappe 3 stehen aus.
 - QML-Buildcache ist für die Reproduzierbarkeit deaktiviert (OPEN-013); Qt-6.8.3/AGL-Linkstub benötigt den dokumentierten CMake-Arbeitseingriff; `clang-tidy` ist nicht installiert.
@@ -142,7 +143,7 @@ Produktstatus:
 
 ## 7. Nächster konkreter Arbeitsschritt
 
-Der aktive Entwicklungsstrang ist **Etappe 3 · Bearbeitung, Undo und Speicherung** (D03–D05, X01); Etappe 2 ist abgeschlossen. Sinnvolle nächste Pakete sind Taktartdialog/Gültigkeitsmodi, vollständige Umverteilung „Zeiten erhalten“/„Taktzahl halten“, Taktteilung/-zusammenführung, Zwischenablage/Transposition, Formatassets/Feldregister und die Wiederherstellungs-UI/schreibabbruchfeste Sitzungssicherung. Nach den Etappe-3-Änderungen müssen `check.sh`, Release-Build und Reproduzierbarkeit erneut belegt werden.
+Der aktive Entwicklungsstrang ist **Etappe 3 · Bearbeitung, Undo und Speicherung** (D03–D05, X01); Etappe 2 ist abgeschlossen. Sinnvolle nächste Pakete sind Taktartdialog/Gültigkeitsmodi, vollständige Umverteilung „Zeiten erhalten“/„Taktzahl halten“ einschließlich überhängender Notenteilung, Zwischenablage/Transposition, Formatassets/Feldregister und die Wiederherstellungs-UI/schreibabbruchfeste Sitzungssicherung. Nach den Etappe-3-Änderungen müssen `check.sh`, Release-Build und Reproduzierbarkeit erneut belegt werden.
 
 Unabhängig davon ist die Freigabestufe P0 weiterzuführen: Referenzartefakte (P0.5), Inventar-Triage (P0.6), Befehls-/Feldregister (P0.7), native Testdaten (P0.8), vollständige Zuordnung (P0.9), unabhängiger Review (P0.10) und plattformübergreifende Toolchains.
 
@@ -163,3 +164,4 @@ Vor einer P1-Freigabe müssen P0 und ein ausdrücklicher P1-Auftrag vorliegen. E
 | 2026-12-23 | Etappe 3 · Zwischenstand 5 | `velin-session::DocumentWorkspace` mit automatischer Journalisierung nach Execute/Undo/Redo, geprüftem Speichern, Fremdfassungsschutz, Journal-Verwerfen und Recovery-Inspektion; 2 Sitzungstests; 104 Workspace-Tests; Commit `8bc0577`. Vollständige Etappenprüfung weiter offen. |
 | 2026-12-23 | Etappe 3 · Zwischenstand 6 | `ChangeMeasureSignatureCommand` mit Nominal-/Wirkdauer und Validierungsschutz; 2 Befehlstests; 14 Befehlstests/106 Workspace-Tests; `REQ-D04-01` auf `IN_PROGRESS`; Commit `c85de29`. Vollständige Etappenprüfung weiter offen. |
 | 2026-12-23 | Etappe 3 · Zwischenstand 7 | `velin_format::create_velin` für exklusive Neuanlage; `DocumentWorkspace::new`, `from_recovered`, `save_as_new`; 1 Format- und 2 Sitzungstests; 9 Formattests/4 Sitzungstests/109 Workspace-Tests; Commit `0e9f0bc`. Vollständige Etappenprüfung weiter offen. |
+| 2026-12-23 | Etappe 3 · Zwischenstand 8 | `SplitMeasureCommand`/`JoinMeasureCommand` mit Zeit- und Ankerumzug, Auswahl-/Cursorfolge und Undo/Redo; 3 Befehlstests; 17 Befehlstests/112 Workspace-Tests; `MS-087` auf `IN_PROGRESS`; Commit `06435d6`. Vollständige Etappenprüfung weiter offen. |
