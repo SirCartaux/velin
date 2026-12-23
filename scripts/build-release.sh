@@ -26,4 +26,5 @@ printf 'Qt-Quick-Anwendung: %s\n' "${VELIN_ROOT}/build/macos-release/apps/velin-
 printf 'Rust-Brücke:        %s\n' "${VELIN_ROOT}/build/cargo/release/libvelin_ui_bridge.a"
 printf 'Fixture-Generator:  %s\n' "${VELIN_ROOT}/build/cargo/release/velin-fixturegen"
 printf 'Benchmark:          %s\n' "${VELIN_ROOT}/build/cargo/release/velin-bench"
+printf 'Modellbenchmark:    %s\n' "${VELIN_ROOT}/build/cargo/release/velin-model-bench"
 printf 'CLI-Gerüst:         %s\n' "${VELIN_ROOT}/build/cargo/release/velin"

@@ -1,7 +1,7 @@
 # KNOWN_ISSUES.md — Bekannte Fehler, Risiken und offene Voraussetzungen
 
 Stand: 2026-12-23  
-Status: Etappe 1 (technische Basis, Diagnoseanwendung) ist implementiert. Es gibt **keine bekannten Fehler in den ausgeführten Etappe-1-Prüfungen**; die automatisierten Läufe sind bestanden. Es gibt aber **keine musikalischen Funktionen**, daher auch keine Aussage zur Produktkorrektheit im Sinne der Matrix. Die folgenden Punkte sind fehlende Voraussetzungen, Risiken und offene Arbeiten.
+Status: Etappe 1 (technische Basis, Diagnoseanwendung) und Etappe 2 (D01/D02-Kerndatenmodell) sind implementiert. Es gibt **keine bekannten Fehler in den ausgeführten Etappe-1- und Etappe-2-Prüfungen**; die automatisierten Läufe sind bestanden. Es gibt das musikalische Kerndatenmodell, aber **keine Musik-Bedienfunktionen** und keine vollständige Produktkorrektheit im Sinne der Matrix. Die folgenden Punkte sind fehlende Voraussetzungen, Risiken und offene Arbeiten.
 
 Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorhanden, `RESOLVED` = belegt behoben.
 
@@ -9,33 +9,34 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 
 | ID | Schwere | Status | Bereich | Kurzbeschreibung | Blockiert |
 |---|---|---|---|---|---|
-| ISSUE-001 | Hinweis | RESOLVED | Projekt | Technische Basis und startfähige Diagnoseanwendung sind vorhanden; musikalische Produktfunktionen fehlen noch. | Kein Produktnachweis; Etappe 2. |
+| ISSUE-001 | Hinweis | IN_PROGRESS | Projekt | Technische Basis, Diagnoseanwendung und D01/D02-Kerndatenmodell sind vorhanden; Musik-Bedienfunktionen fehlen noch. | Kein Produktnachweis; ab Etappe 3. |
 | ISSUE-002 | Hoch | IN_PROGRESS | P0 | P0-Vertrag ist teilweise vorbereitet; Gate nicht abgeschlossen. | P1, P0.10. |
 | ISSUE-003 | Hoch | RESOLVED | Toolchain | Qt 6.8.3 ist projektlokal installiert und wird verwendet. | Erledigt; AGL-Linkpunkt separat ISSUE-013. |
 | ISSUE-004 | Hoch | RESOLVED | Schriften | Inter 4.001, Source Serif 4.004 und Bravura 1.482 sind mit den geforderten SHA-256-Werten gebündelt und registriert. | Erledigt; produktive Typografieintegration folgt mit dem Satz. |
 | ISSUE-005 | Hoch | OPEN | Referenz | MuseScore-Studiostand 4.7.8/f40e076 und Referenzinventarquellen sind nicht lokal archiviert. | Inventar-, Vergleichs- und Importabnahme. |
 | ISSUE-006 | Hoch | OPEN | Klang | FluidR3 GM, VST3-SDK/Testträger und FFmpeg-Komponente sind nicht gesichert. | P5, Audiooptionaltests, Videoexport. |
 | ISSUE-007 | Hoch | OPEN | Plattformen | Windows-11-, Ubuntu-24.04- und macOS-14-Geräte/Profile fehlen; Host ist nicht die P03-Referenz. | P7, P8, P03-Abnahme. |
-| ISSUE-008 | Hoch | IN_PROGRESS | Testdaten | S/M/L-Testkit-Generator und Determinismusnachweis vorhanden; native S/M/L-Dateien, „Faden“, Erkennungsmelodie, NT-/W10-Eingaben und Altformatkorpora fehlen. | P0.8, P4–P6, P03. |
+| ISSUE-008 | Hoch | IN_PROGRESS | Testdaten | S/M/L-Testkit-Generator, Modellbenchmark und Determinismusnachweis vorhanden; native S/M/L-Dateien, „Faden“, Erkennungsmelodie, NT-/W10-Eingaben und Altformatkorpora fehlen. | P0.8, P4–P6, P03. |
 | ISSUE-009 | Mittel | IN_PROGRESS | Traceability | 360 Matrixfälle sind Modulen zugeordnet; Testdateien, Oberflächenpfade, Kommandos und Verantwortlichkeiten fehlen. | P0.9. |
 | ISSUE-010 | Mittel | OPEN | Inventar | Inventartriage und mögliche Quellauffälligkeiten fehlen. | Inventarabdeckung, P0.6. |
-| ISSUE-011 | Mittel | OPEN | Tests | Die 360 MS-, 15 NT- und 14 W10-Produktfälle sind nicht ausgeführt. Infrastrukturtests existieren. | Produktverifikation, P1–P8. |
+| ISSUE-011 | Mittel | OPEN | Tests | Die 360 MS-, 15 NT- und 14 W10-Produktfälle sind nicht ausgeführt. Infrastruktur-, Unit- und Modelltests existieren. | Produktverifikation, P1–P8. |
 | ISSUE-012 | Mittel | IN_PROGRESS | Prozess | CTest und Skripte sind eingerichtet; vollständige Testfall→Datei→Kommando→Nachweis→Verantwortlichkeit-Zuordnung und Plattformkopplung fehlen. | Reproduzierbare Produktnachweise, P0.9/P7. |
 | ISSUE-013 | Mittel | OPEN | Qt/macOS | Qt 6.8.3 deklariert `AGL.framework`; macOS 27 hat keinen Link-Stub. CMake entfernt den Link-Eintrag, QtGui lädt AGL zur Laufzeit aus dem Systemcache. | Zukünftige Qt-/macOS-Builds; kein akuter Fehler. |
 | ISSUE-014 | Niedrig | OPEN | Performance | QML-Buildcache ist für die Reproduzierbarkeit deaktiviert (DEC-0013). | Laufzeitoptimierung; OPEN-013. |
 | ISSUE-015 | Hoch | OPEN | Auslieferung | Qt-Frameworks werden nicht gebündelt, die App ist nicht signiert/installierbar aufbereitet; Qt-/Drittlizenzhinweise für ein Bundle stehen aus. | P8, Veröffentlichung. |
 | ISSUE-016 | Niedrig | OPEN | Analyse | `clang-tidy` ist auf dem Host nicht installiert; Clippy und Clang-Static-Analyzer laufen. | Vollständigkeit der optionalen Analyse. |
-| ISSUE-017 | Hoch | OPEN | Format | Der native `.velin`-/P03-Writer und die native Fixture-Konvertierung fehlen; der Generator schreibt Testkit-Dateien. | P0.8, X01, Etappe 2/3. |
+| ISSUE-017 | Hoch | OPEN | Format | Der native `.velin`-/P03-Writer und die native Fixture-Konvertierung fehlen; der Generator schreibt Testkit-Dateien. Das D01/D02-Kerndatenmodell ist vorhanden. | P0.8, X01, Etappe 3. |
+| ISSUE-018 | Mittel | OPEN | Modell | D01-Felder jenseits des Kerndatenmodells (Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen) fehlen; `Mark::style_ref` und `Instrument::sound_channel` werden noch nicht aufgelöst. | REQ-D01-01, Etappen 5/9/10/11/12. |
 | RESOLVED-001 | — | RESOLVED | Übergabe | Ein Ordner `specification` ist nicht vorhanden; die Dateien liegen in der Projektwurzel. | Erledigt durch DEC-0001; keine Umbenennung. |
 
 ## 2. Einzelbeschreibungen
 
-### ISSUE-001 · Technische Basis vorhanden, musikalische Funktionen fehlen
+### ISSUE-001 · Technische Basis und Kerndatenmodell vorhanden, Musik-Bedienfunktionen fehlen
 
-- Status: `RESOLVED` für die ursprüngliche Aussage „keine Anwendung, kein Quellcode“.
-- Befund: Cargo-Workspace mit 21 Paketen, Qt-6.8.3/C++20-Diagnoseanwendung, C-ABI v1, automatisierte Tests und Reproduzierbarkeitsnachweis sind implementiert. Es gibt keine Datenmodell-, Befehls-, Satz-, Wiedergabe-, Audio-, MIDI- oder Formatimplementierung.
-- Auswirkung: Die Anwendung startet und die Rust-Qt-Verbindung ist nachgewiesen; die 360 Produktanforderungen bleiben offen. Ein grüner Infrastrukturtest ersetzt keine musikfachliche Abnahme.
-- Nächster Schritt: Etappe 2 (musikalisches Datenmodell) nur auf ausdrücklichen neuen Auftrag.
+- Status: `IN_PROGRESS` für die ursprüngliche Aussage „keine musikalische Kernimplementierung“; die ursprüngliche Aussage „keine Anwendung, kein Quellcode“ ist seit Etappe 1 überholt.
+- Befund: Cargo-Workspace mit 21 Paketen, Qt-6.8.3/C++20-Diagnoseanwendung, C-ABI v1, automatisierte Tests und Reproduzierbarkeitsnachweis sind implementiert. Etappe 2 ergänzt das musikalische Kerndatenmodell in `velin-model` (D01/D02). Es gibt weiterhin keine Befehle, kein Undo/Redo, keinen Satz, keine Wiedergabe, kein Audio, kein MIDI, kein Dateiformat und keine Produktoberfläche.
+- Auswirkung: Die Anwendung startet und die Rust-Qt-Verbindung ist nachgewiesen; die 360 Produktanforderungen bleiben offen. Grüne Infrastruktur- und Modelltests ersetzen keine musikfachliche Produktabnahme.
+- Nächster Schritt: Etappe 3 (Bearbeitung, Undo und Speicherung) nur auf ausdrücklichen neuen Auftrag; unabhängig davon P0 fortsetzen.
 
 ### ISSUE-002 · P0 nicht abgeschlossen
 
@@ -82,7 +83,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ### ISSUE-008 · Native Testdaten und Testkorpora fehlen
 
 - Status: `IN_PROGRESS`.
-- Befund: Die deterministischen S/M/L-Testkit-Dateien werden erzeugt und geprüft. Es fehlen native S/M/L-Dateien, „Faden“, Erkennungsmelodie, 360 produktspezifische Eingangsdateien, W10-Szenarien, NT-Eingaben und Altformatdateien (z. B. KAR, GTP/GP3–GPX, PTB, CAP/CAPX, OVE/SCW, BWW, MGU/SGU, MuseData), Braille-/PDF-/Audionachweise und ein Referenzrenderer.
+- Befund: Die deterministischen S/M/L-Testkit-Dateien werden erzeugt und geprüft. Der Modellbenchmark erzeugt und validiert die P03-Notenlast S/M/L in `velin-model`. Es fehlen native S/M/L-Dateien, „Faden“, Erkennungsmelodie, 360 produktspezifische Eingangsdateien, W10-Szenarien, NT-Eingaben und Altformatdateien (z. B. KAR, GTP/GP3–GPX, PTB, CAP/CAPX, OVE/SCW, BWW, MGU/SGU, MuseData), Braille-/PDF-/Audionachweise und ein Referenzrenderer.
 - Auswirkung: P0.8 und die Abnahme P2–P7 sind offen. Die im Register geplanten Produkttests können nicht ausgeführt werden.
 - Nächster Schritt: P0.8: native Testdaten mit Erwartungswerten und Prüfsummen unabhängig erstellen und archivieren.
 
@@ -107,9 +108,9 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ### ISSUE-011 · Produktabnahmen sind nicht ausgeführt
 
 - Status: `OPEN`.
-- Befund: 360 MS-, 15 NT- und 14 W10-Fälle sind verbindliche Soll-Tests, aber nicht ausgeführt. Aus Etappe 1 existieren lediglich Infrastruktur- und Unit-Tests (siehe `TESTING.md`).
+- Befund: 360 MS-, 15 NT- und 14 W10-Fälle sind verbindliche Soll-Tests, aber nicht ausgeführt. Aus den Etappen 1 und 2 existieren Infrastruktur-, Unit-, Eigenschafts- und Modelltests (siehe `TESTING.md`), aber keine Produktfallläufe.
 - Auswirkung: Keine musikalische Produktanforderung ist `VERIFIED`. Die `VERIFIED`-Zeile `REQ-P00-01` betrifft ausschließlich ein Prozessaudit.
-- Nächster Schritt: Produktimplementierung und -tests ab Etappe 2; Nachweise in `TESTING.md` und einem noch einzurichtenden vollständigen Evidence-Archiv.
+- Nächster Schritt: Produktimplementierung und -tests ab Etappe 3; Nachweise in `TESTING.md` und einem noch einzurichtenden vollständigen Evidence-Archiv.
 
 ### ISSUE-012 · Testorchestrierung und Produkt-Evidence
 
@@ -149,9 +150,16 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ### ISSUE-017 · Nativer `.velin`-/P03-Writer fehlt
 
 - Status: `OPEN`.
-- Befund: Der P03-Generator schreibt `velin.p03-fixture/1` (TSV/JSON), nicht das native `.velin`-Format. Das Datenmodell (Etappe 2) und der X01-Feldvertrag sind noch nicht implementiert beziehungsweise eingefroren.
+- Befund: Der P03-Generator schreibt `velin.p03-fixture/1` (TSV/JSON), nicht das native `.velin`-Format. Das D01/D02-Kerndatenmodell ist in Etappe 2 vorhanden; X01-Feldvertrag und Speicherung (Etappe 3) fehlen noch.
 - Auswirkung: Native P03-Dateien und der native P03-Test können noch nicht erzeugt werden. Die Testkit-Dateien sind kein Produktformat.
-- Nächster Schritt: Nach Etappe 2/X01-Vertrag einen nativen Writer und die Konvertierung der Testkit-Szenarien bauen; P0.8/P0.7 nachführen.
+- Nächster Schritt: Mit Etappe 3 und dem X01-Feldvertrag einen nativen Writer und die Konvertierung der Testkit-Szenarien bauen; P0.8/P0.7 nachführen.
+
+### ISSUE-018 · D01-Felder jenseits des Kerndatenmodells fehlen
+
+- Status: `OPEN`.
+- Befund: Der Etappe-2-Umfang umfasst das musikalische Kerndatenmodell (DEC-0017). D01-Felder für Stil, Mixer, Ressourcenverzeichnis, globale Zeit-/Formspuren, Schlüssel-/Tonartspuren, Papier/Umbruch/Positionsangaben der Sichten und lokale Stilabweichungen sind noch nicht implementiert. Die optionalen Felder `Mark::style_ref` und `Instrument::sound_channel` werden gespeichert, aber noch nicht gegen Stil- beziehungsweise Mixermodelle aufgelöst.
+- Auswirkung: `REQ-D01-01` bleibt `IN_PROGRESS`; die späteren Fach-Etappen müssen diese Felder ergänzen. Ein vollständiger X01-Feldvertrag darf sie nicht stillschweigend auslassen.
+- Nächster Schritt: Mit den zuständigen Fach-Etappen 5, 9, 10, 11 und 12 gemäß `OPEN-016` umsetzen und testen; nicht als Etappe-2-Abnahme zählen.
 
 ### RESOLVED-001 · Abweichung beim Spezifikationspfad
 
@@ -162,7 +170,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 
 ## 3. Umgang mit neuen Befunden
 
-- Jeder neue Fehler oder jedes Risiko erhält eine fortlaufende ID `ISSUE-018`, `ISSUE-019` usw.
+- Jeder neue Fehler oder jedes Risiko erhält eine fortlaufende ID `ISSUE-019`, `ISSUE-020` usw.
 - Ein Befund nennt Schwere, Status, betroffene IDs, Reproduktion/Nachweis, Auswirkung und nächsten Schritt.
 - Ein behobener Punkt wandert mit Nachweis auf `RESOLVED`; die Begründung bleibt sichtbar.
 - Ein blockierender Befund sperrt nur die betroffene Freigabe, nicht unabhängige Bereiche.

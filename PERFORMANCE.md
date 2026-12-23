@@ -1,7 +1,7 @@
 # PERFORMANCE.md — Leistungsziele, Messverfahren und Messprotokoll
 
 Stand: 2026-12-23  
-Status: **Etappe 1 implementiert nur die technische Basis; keine musikalische Produktimplementierung und keine P03-Messungen.** Alle Zahlen in Abschnitt 2 sind verbindliche Zielwerte aus P03 und keine Messergebnisse. Abschnitt 5 enthält ausschließlich gemessene **Entwicklungsmikrobenchmarks**; sie ersetzen keine P03-Abnahme. Die Spezifikationsprüfungen vom 2026-12-23 (Dokument- und Zählprüfungen) sind keine Leistungsmessungen.
+Status: **Etappe 1 (technische Basis) und Etappe 2 (D01/D02-Kerndatenmodell) sind implementiert; es gibt weiterhin keine musikalische Produktoberfläche und keine P03-Messungen.** Alle Zahlen in Abschnitt 2 sind verbindliche Zielwerte aus P03 und keine Messergebnisse. Abschnitt 5 enthält ausschließlich gemessene **Entwicklungsmikrobenchmarks**; sie ersetzen keine P03-Abnahme. Die Spezifikationsprüfungen vom 2026-12-23 (Dokument- und Zählprüfungen) sind keine Leistungsmessungen.
 
 ## 1. Referenz- und Messumgebung
 
@@ -20,7 +20,7 @@ Status: **Etappe 1 implementiert nur die technische Basis; keine musikalische Pr
 | RAM | 16 GB | 8 GB |
 | Bildschirm/Hz | nicht für Messung genutzt | 1440 × 900 logisch, 60 Hz, Skalierung 2 |
 | Betriebssystem | macOS 27.0.1 arm64 | macOS 14+ (M1-Referenz) |
-| Release-Build | vorhanden (Etappe 1, technische Basis) | erforderlich |
+| Release-Build | vorhanden (Etappe 2: technische Basis und Kerndatenmodell) | erforderlich |
 
 Messwerte auf dem aktuellen Host sind deshalb keine P03-Abnahmewerte. Zusätzlich fehlen Windows- und Ubuntu-Prüfsysteme.
 
@@ -102,7 +102,9 @@ Diese Werte sind keine Messergebnisse, sondern Architekturvorgaben für die spä
 
 Die Obergrenzen sind keine Vorreservierungen. Bei Speicherdruck werden zuerst unsichtbare Kacheln, geschlossene Auszüge und Verlauf im Speicher geräumt. Aktive Töne, ungespeicherte Daten und die sichtbare Partitur sind geschützt.
 
-## 5. Entwicklungsmikrobenchmarks der Etappe 1
+## 5. Entwicklungsmikrobenchmarks der Etappen 1 und 2
+
+### 5.1 Etappe 1
 
 Gemessen am 2026-12-23 auf dem aktuellen Host (Apple M1 Pro, 16 GB, macOS 27.0.1 arm64) mit dem Release-Profil. Der Host ist **nicht** die P03-Referenz. Verfahren: `cargo build --workspace --release --locked`, danach `./build/cargo/release/velin-bench` in drei Läufen. Die Rohausgaben liegen unter `build/bench-stage1-run1.tsv` bis `run3.tsv`. Es handelt sich um isolierte CPU-Mikrobenchmarks der vorhandenen Etappe-1-Funktionen, nicht um Satz-, Öffnungs-, Eingabe-, Speicher- oder Audiomessungen des Produkts.
 
@@ -114,6 +116,33 @@ Gemessen am 2026-12-23 auf dem aktuellen Host (Apple M1 Pro, 16 GB, macOS 27.0.1
 | `velin-testkit/iterate-p03-L` | 2 × 442.368 | 6,487–7,028 ms | 7 | Iteration über die 884.736 L-Tonereignisse. |
 
 Die Zahlen sind keine P03-Zielwerte und dürfen nicht als solche zitiert werden. Die S/M/L-Fixtures sind Testkit-Dateien, keine nativen `.velin`-Dateien. Es wurde keine QML-, Layout-, Audio- oder MIDI-Leistung gemessen; diese Funktionen existieren noch nicht.
+
+### 5.2 Etappe 2 · Modellaufbau und -validierung
+
+Gemessen am 2026-12-23 auf demselben Host (Apple M1 Pro, 16 GB, macOS 27.0.1 arm64) mit Rust 1.99.0 und dem Release-Profil. Verfahren:
+
+```bash
+source scripts/env.sh
+cargo build --workspace --release --locked
+for profile in S M L; do
+  /usr/bin/time -l ./build/cargo/release/velin-model-bench "$profile"
+done
+```
+
+Der Benchmark bildet den **Notenereignis-Kern** der P03-Profile S, M und L als `Score` auf und validiert ihn. Er enthält keine Gabeln, Bindebögen, Probenzeichen, Auszüge, Sichten, Layout- oder Audiodaten. Die drei Läufe sind getrennte Prozesse; die Wertebereiche stammen aus `build/model-bench-runs.tsv`.
+
+| Profil | Instrumente | Takte | Tonereignisse | Ereignisplätze | Aufbau | Validierung | Prozessspitze (RSS) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| S | 2 | 32 | 576 | 576 | 0,050–0,080 ms | 0,293–0,306 ms | 2.588.672 B (2,47 MiB) |
+| M | 16 | 256 | 36.864 | 36.864 | 2,290–2,591 ms | 15,982–17,763 ms | 26.673.152–26.705.920 B (25,4–25,5 MiB) |
+| L | 48 | 1.024 | 442.368 | 442.368 | 28,544–29,957 ms | 219,702–235,384 ms | 265.781.248–269.041.664 B (253,5–256,6 MiB) |
+
+- `Ereignisplätze` ist die Summe der `Vec::capacity`-Werte aller Ereignisvektoren. Sie entspricht in allen drei Profilen genau der Zahl der Tonereignisse: Die Modellvektoren haben in diesem Aufbau keine Überkapazität.
+- `size_of::<Event>()` beträgt 160 Byte, `size_of::<NoteHead>()` 112 Byte. `ObjectId` ist 16 Byte, `NoteValue`, `Dots` und `VoiceNumber` sind je 1 Byte.
+- Die Prozessspitze wurde mit `/usr/bin/time -l` gemessen und enthält den Prozessgrundverbrauch, die P03-Notenlast und Temporärdaten der Validierung. Sie ist keine P03-Produktmessung und enthält weder Qt noch Layout, Datei- oder Audiodaten.
+- Die Validierung prüft Identitäten, Takt-/Stimmenordnungen, Teilungshierarchie und Anker; die gemessene M-Validierung umfasst 36.864 Ereignisse, die L-Validierung 442.368 Ereignisse.
+
+Die Ergebnisse belegen für den Etappe-2-Umfang die Speichergröße der Kernobjekte und eine lineare, beherrschbare Modellverarbeitung. Sie sind **kein** Nachweis der P03-Grenzwerte für Prozessspeicher, Öffnungszeit, Layout, Wiedergabe oder Bedienung; diese Messstrecken bleiben bis zum Vorliegen der zugehörigen Produktfunktionen offen.
 
 ## 6. Messprotokoll
 

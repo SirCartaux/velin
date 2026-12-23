@@ -11,3 +11,5 @@ description = "Musikalisches Datenmodell und stabile Identitäten für Vélin"
 workspace = true
 
 [dependencies]
+getrandom.workspace = true
+velin-time.workspace = true

@@ -11,9 +11,14 @@ description = "Entwicklungsbenchmarks für Vélin-Grundlagen"
 name = "velin-bench"
 path = "src/main.rs"
 
+[[bin]]
+name = "velin-model-bench"
+path = "src/bin/velin-model-bench.rs"
+
 [lints]
 workspace = true
 
 [dependencies]
+velin-model.workspace = true
 velin-testkit.workspace = true
 velin-time.workspace = true

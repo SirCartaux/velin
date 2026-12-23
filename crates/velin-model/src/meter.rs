@@ -1,0 +1,331 @@
+//! Taktarten, Taktgruppen und Taktgrenzen nach D01/D02.
+
+use crate::ObjectId;
+use crate::error::ModelError;
+use velin_time::{Rational64, TimeError};
+
+/// Eine Gruppe einer Taktart, etwa `3` in `3+2/8`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MeterGroup {
+    count: u16,
+    denominator: u16,
+    duration: Rational64,
+}
+
+impl MeterGroup {
+    /// Erzeugt eine Taktartgruppe.
+    ///
+    /// Zähler und Nenner liegen nach D03 zwischen 1 und 1024.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ModelError::InvalidMeterGroup`] außerhalb dieser Grenzen.
+    pub fn new(count: u16, denominator: u16) -> Result<Self, ModelError> {
+        if !(1..=1024).contains(&count) || !(1..=1024).contains(&denominator) {
+            return Err(ModelError::InvalidMeterGroup { count, denominator });
+        }
+        let duration = Rational64::new(i64::from(count), i64::from(denominator))?;
+        Ok(Self {
+            count,
+            denominator,
+            duration,
+        })
+    }
+
+    /// Gibt den Zähler der Gruppe zurück.
+    #[must_use]
+    pub const fn count(self) -> u16 {
+        self.count
+    }
+
+    /// Gibt den Nenner der Gruppe zurück.
+    #[must_use]
+    pub const fn denominator(self) -> u16 {
+        self.denominator
+    }
+
+    /// Gibt die exakte Dauer der Gruppe in ganzen Noten zurück.
+    #[must_use]
+    pub const fn duration(self) -> Rational64 {
+        self.duration
+    }
+}
+
+/// Eine Taktart als geordnete Liste von Gruppen.
+///
+/// Die Summe der Gruppen ist die nominelle Dauer. Additive Taktarten wie
+/// `3+2+3/8` und zusammengesetzte Taktarten wie `2/4 + 3/8` werden als
+/// getrennte Gruppen gespeichert. Ungewöhnliche Nenner bleiben als exakte
+/// Brüche erhalten; die interne Schriftbasis ist eine spätere Darstellungsfrage
+/// und verändert den Zeitwert nicht.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TimeSignature {
+    groups: Vec<MeterGroup>,
+    duration: Rational64,
+}
+
+impl TimeSignature {
+    /// Erzeugt eine Taktart aus mindestens einer Gruppe.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ModelError::EmptyTimeSignature`] bei einer leeren Liste und
+    /// [`ModelError::TimeSignatureOverflow`], wenn die Summe nicht darstellbar
+    /// ist.
+    pub fn new(groups: Vec<MeterGroup>) -> Result<Self, ModelError> {
+        if groups.is_empty() {
+            return Err(ModelError::EmptyTimeSignature);
+        }
+        let mut duration = Rational64::ZERO;
+        for group in &groups {
+            duration = duration
+                .checked_add(group.duration())
+                .map_err(|_| ModelError::TimeSignatureOverflow)?;
+        }
+        Ok(Self { groups, duration })
+    }
+
+    /// Erzeugt eine einfache Taktart wie `4/4`.
+    ///
+    /// # Errors
+    ///
+    /// Liefert die Fehler von [`MeterGroup::new`] und [`TimeSignature::new`].
+    pub fn simple(count: u16, denominator: u16) -> Result<Self, ModelError> {
+        Self::new(vec![MeterGroup::new(count, denominator)?])
+    }
+
+    /// Erzeugt eine Taktart aus Paaren von Zähler und Nenner.
+    ///
+    /// # Errors
+    ///
+    /// Liefert die Fehler von [`MeterGroup::new`] und [`TimeSignature::new`].
+    pub fn from_pairs(pairs: &[(u16, u16)]) -> Result<Self, ModelError> {
+        if pairs.is_empty() {
+            return Err(ModelError::EmptyTimeSignature);
+        }
+        let groups = pairs
+            .iter()
+            .map(|&(count, denominator)| MeterGroup::new(count, denominator))
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::new(groups)
+    }
+
+    /// Gibt die Gruppen in Schreibreihenfolge zurück.
+    #[must_use]
+    pub fn groups(&self) -> &[MeterGroup] {
+        &self.groups
+    }
+
+    /// Gibt die nominelle Dauer in ganzen Noten zurück.
+    #[must_use]
+    pub const fn duration(&self) -> Rational64 {
+        self.duration
+    }
+}
+
+/// Strichtyp am linken oder rechten Rand eines Takts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Barline {
+    /// Einfacher Taktstrich.
+    Single,
+    /// Doppelter Taktstrich.
+    Double,
+    /// Gestrichelter Taktstrich.
+    Dashed,
+    /// Gepunkteter Taktstrich.
+    Dotted,
+    /// Abschlussstrich.
+    End,
+    /// Anfang einer Wiederholung.
+    RepeatStart,
+    /// Ende einer Wiederholung.
+    RepeatEnd,
+    /// Kombiniertes Ende/Anfang.
+    RepeatBoth,
+    /// Kein sichtbarer Strich.
+    None,
+}
+
+/// Regeln für die Taktnummerierung eines Takts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MeasureNumberRule {
+    /// Der Takt zählt in der Nummerierung mit.
+    pub counted: bool,
+    /// Die Nummer des Takts wird angezeigt.
+    pub displayed: bool,
+}
+
+impl Default for MeasureNumberRule {
+    fn default() -> Self {
+        Self {
+            counted: true,
+            displayed: true,
+        }
+    }
+}
+
+/// Ein Takt mit globaler Zeitlänge und globalen Randdaten.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Measure {
+    id: ObjectId,
+    nominal: TimeSignature,
+    effective_duration: Rational64,
+    left_barline: Barline,
+    right_barline: Barline,
+    numbering: MeasureNumberRule,
+    pickup: bool,
+    unmeasured: bool,
+    hidden_duration: bool,
+    section: Option<ObjectId>,
+}
+
+impl Measure {
+    /// Erzeugt einen Takt mit positiver wirksamer Länge.
+    ///
+    /// Die wirksame Länge darf von der nominellen Signatur abweichen, etwa bei
+    /// einem Auftakt. Sie muss positiv sein.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ModelError::InvalidMeasureDuration`] bei einer nicht positiven
+    /// Länge.
+    pub fn new(
+        id: ObjectId,
+        nominal: TimeSignature,
+        effective_duration: Rational64,
+        left_barline: Barline,
+        right_barline: Barline,
+    ) -> Result<Self, ModelError> {
+        if !effective_duration.is_positive() {
+            return Err(ModelError::InvalidMeasureDuration);
+        }
+        Ok(Self {
+            id,
+            nominal,
+            effective_duration,
+            left_barline,
+            right_barline,
+            numbering: MeasureNumberRule::default(),
+            pickup: false,
+            unmeasured: false,
+            hidden_duration: false,
+            section: None,
+        })
+    }
+
+    /// Erzeugt einen Takt, dessen wirksame Länge der Signatur entspricht.
+    ///
+    /// # Errors
+    ///
+    /// Liefert die Fehler von [`Measure::new`].
+    pub fn from_signature(
+        id: ObjectId,
+        nominal: TimeSignature,
+        left_barline: Barline,
+        right_barline: Barline,
+    ) -> Result<Self, ModelError> {
+        let duration = nominal.duration();
+        Self::new(id, nominal, duration, left_barline, right_barline)
+    }
+
+    /// Gibt die Identität des Takts zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+
+    /// Gibt die nominelle Taktart zurück.
+    #[must_use]
+    pub const fn nominal(&self) -> &TimeSignature {
+        &self.nominal
+    }
+
+    /// Gibt die wirksame Länge in ganzen Noten zurück.
+    #[must_use]
+    pub const fn effective_duration(&self) -> Rational64 {
+        self.effective_duration
+    }
+
+    /// Gibt den linken Strichtyp zurück.
+    #[must_use]
+    pub const fn left_barline(&self) -> Barline {
+        self.left_barline
+    }
+
+    /// Gibt den rechten Strichtyp zurück.
+    #[must_use]
+    pub const fn right_barline(&self) -> Barline {
+        self.right_barline
+    }
+
+    /// Gibt die Nummernregel zurück.
+    #[must_use]
+    pub const fn numbering(&self) -> MeasureNumberRule {
+        self.numbering
+    }
+
+    /// Setzt die Nummernregel.
+    pub fn set_numbering(&mut self, numbering: MeasureNumberRule) {
+        self.numbering = numbering;
+    }
+
+    /// Gibt zurück, ob der Takt ein Auftakt ist.
+    #[must_use]
+    pub const fn is_pickup(&self) -> bool {
+        self.pickup
+    }
+
+    /// Setzt das Auftaktkennzeichen.
+    pub fn set_pickup(&mut self, pickup: bool) {
+        self.pickup = pickup;
+    }
+
+    /// Gibt zurück, ob der Takt ungemessen ist.
+    #[must_use]
+    pub const fn is_unmeasured(&self) -> bool {
+        self.unmeasured
+    }
+
+    /// Setzt das Ungemessen-Kennzeichen.
+    pub fn set_unmeasured(&mut self, unmeasured: bool) {
+        self.unmeasured = unmeasured;
+    }
+
+    /// Gibt zurück, ob die Dauer verborgen ist.
+    #[must_use]
+    pub const fn is_hidden_duration(&self) -> bool {
+        self.hidden_duration
+    }
+
+    /// Setzt das Kennzeichen für verborgene Dauer.
+    pub fn set_hidden_duration(&mut self, hidden_duration: bool) {
+        self.hidden_duration = hidden_duration;
+    }
+
+    /// Gibt die optionale Abschnittsreferenz zurück.
+    #[must_use]
+    pub const fn section(&self) -> Option<ObjectId> {
+        self.section
+    }
+
+    /// Setzt die optionale Abschnittsreferenz.
+    pub fn set_section(&mut self, section: Option<ObjectId>) {
+        self.section = section;
+    }
+}
+
+/// Addiert die Dauern einer Taktfolge und liefert die Startzeit jedes Takts.
+///
+/// # Errors
+///
+/// Liefert [`TimeError::Overflow`], wenn die Summe nicht in `Rational64`
+/// darstellbar ist.
+pub fn measure_starts(measures: &[Measure]) -> Result<Vec<Rational64>, TimeError> {
+    let mut starts = Vec::with_capacity(measures.len());
+    let mut elapsed = Rational64::ZERO;
+    for measure in measures {
+        starts.push(elapsed);
+        elapsed = elapsed.checked_add(measure.effective_duration())?;
+    }
+    Ok(starts)
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validiert das Anforderungsregister gegen den Etappe-1-Vertrag."""
+"""Validiert das Anforderungsregister gegen den festgelegten Registervertrag."""
 
 from __future__ import annotations
 

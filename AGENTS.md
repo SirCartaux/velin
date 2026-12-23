@@ -2,7 +2,7 @@
 
 - Stand: 2026-12-23
 - Projektphase: **P0 · Vertrag in Arbeit**.
-- Entwicklungsstand: **Etappe 1 · Architektur und technische Vorbereitung umgesetzt**; die musikalische Kernimplementierung (Etappe 2) ist noch nicht begonnen.
+- Entwicklungsstand: **Etappe 2 · Musikalisches Datenmodell umgesetzt (D01/D02-Kernumfang)**; Etappe 3 ist noch nicht begonnen.
 
 ## Kurzaufträge für DeepSeek und andere Coding-Agenten
 
@@ -30,6 +30,8 @@ Bei Konflikten gilt die Rangfolge aus A02: Erhalt musikalischer Information und 
 - Der erste Auftrag bestand ausschließlich darin, den Bauplan vollständig zu verstehen und das dauerhafte Projektgedächtnis einzurichten. Dieser Stand bleibt in der Git-Historie nachvollziehbar; es gab damals keine Anwendung, keine Codebasis und keine vorgezogenen Tests.
 - Am 2026-12-23 wurde **Entwicklungsetappe 1 · Architektur und technische Vorbereitung** ausdrücklich beauftragt und umgesetzt: Cargo-Workspace, Qt-6.8.3/C++20-Fassade, minimale Qt-Quick-Anwendung, C-ABI v1, P03-Generatoren, Tests und reproduzierbare Builds.
 - Etappe 1 enthält **keine musikalische Kernimplementierung**. Datenmodell, Befehle, Satz, Wiedergabe, Audio, MIDI und Dateiformate folgen ab Etappe 2 und brauchen jeweils einen eigenen Auftrag.
+- Am 2026-12-23 wurde **Entwicklungsetappe 2 · Musikalisches Datenmodell** ausdrücklich beauftragt und umgesetzt: das D01/D02-Kerndatenmodell in `velin-model` mit exakter Zeit, Stimmen, Ereignissen, Köpfen, Teilungen, Vorschlägen, Halteketten, Zeichen, Zeitankern, verknüpften Zeilen und Sichten sowie Validierung, Unit-/Integrations-/Eigenschaftstests und Modellbenchmark.
+- Etappe 2 enthält **keine Befehle, kein Undo/Redo, kein Satz-/Notenrendering, keine Wiedergabe, kein Audio/MIDI, kein Dateiformat und keine Produktoberfläche**. D01-Felder jenseits des Kerndatenmodells (Stil, Mixer, Ressourcenverzeichnis, globale Zeit-/Formspuren, Schlüssel-/Tonartspuren, Papier-/Umbruch-/Positionsangaben der Sichten und lokale Stilabweichungen) bleiben als offene Modellfelder den zuständigen Fach-Etappen zugeordnet.
 - Die 16 Etappennummern sind Arbeitspakete; P0–P8 in P04 sind getrennte fachliche Freigabestufen. Ein ausdrücklich erteilter Etappenauftrag gilt für seinen Umfang und schließt keine P-Stufe ab. Die P-Stufen bleiben in der Reihenfolge des Bauplans.
 - Der aktuelle Stand ist **P0 in Arbeit**, nicht P0 abgeschlossen und nicht P1 begonnen. P0.4 ist teilweise erledigt (Rust, Qt, CMake und Schriften fixiert; Windows-/Ubuntu-Toolchains offen); P0.5–P0.7 und P0.10 sind offen, P0.8 und P0.9 teilweise erledigt. Siehe `ROADMAP.md` und `DEVELOPMENT_STATUS.md`.
 - Wenn ein späterer Auftrag mit der Spezifikation kollidiert, wird der Konflikt vor der Ausführung benannt. Eine Abkürzung der Spezifikation ist keine zulässige Konfliktlösung.
@@ -215,7 +217,7 @@ Der Abschlussbericht gehört in `SESSION_HANDOFF.md` und wird in `DEVELOPMENT_ST
 
 ## 11. Sofortiger Wiedereinstieg
 
-Der aktuelle technische Stand ist die umgesetzte **Etappe 1**. **Etappe 2** beginnt nur auf ausdrücklichen neuen Auftrag. Unabhängig davon ist **P0 · Vertrag** weiterzuführen. Konkret offen sind:
+Der aktuelle technische Stand ist die umgesetzte **Etappe 2** (D01/D02-Kerndatenmodell) auf der in Etappe 1 gelegten technischen Basis. **Etappe 3** beginnt nur auf ausdrücklichen neuen Auftrag. Unabhängig davon ist **P0 · Vertrag** weiterzuführen. Konkret offen sind:
 
 - plattformübergreifende Toolchains/SDKs für Windows 11 und Ubuntu 24.04 auf geeigneten Systemen,
 - Beschaffung und lizenzierte Archivierung der Referenzartefakte (MuseScore-Quellstand, FluidR3 GM, VST3-Testträger, FFmpeg, Prüfdateien),
@@ -224,4 +226,4 @@ Der aktuelle technische Stand ist die umgesetzte **Etappe 1**. **Etappe 2** begi
 - native Testdaten, S/M/L-Dateien, Designmaße und unabhängiger Review,
 - Vervollständigung der Zuordnung Oberfläche/Kernoperation/Testdatei/Verantwortlichkeit.
 
-Toolchain, Qt 6.8.3 und die drei Referenzschriften mit Prüfsumme sind fixiert; die Schriften liegen in `resources/fonts/` und werden von der Anwendung registriert. Die vollständige P0-Checkliste steht in `ROADMAP.md`. Keine neue Etappe und keine P-Stufe wird allein durch den Abschluss von Etappe 1 als begonnen oder bestanden markiert.
+Toolchain, Qt 6.8.3 und die drei Referenzschriften mit Prüfsumme sind fixiert; die Schriften liegen in `resources/fonts/` und werden von der Anwendung registriert. Die vollständige P0-Checkliste steht in `ROADMAP.md`. Keine neue Etappe und keine P-Stufe wird allein durch den Abschluss von Etappe 2 als begonnen oder bestanden markiert.

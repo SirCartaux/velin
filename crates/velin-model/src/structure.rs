@@ -1,0 +1,461 @@
+//! Dokument, Satz, Instrument, Zeile, Takt und Stimmen nach D01.
+
+use crate::ObjectId;
+use crate::content::Event;
+use crate::error::ModelError;
+use crate::mark::Mark;
+use crate::meter::Measure;
+use crate::pitch::Transposition;
+use crate::rhythm::Tuplet;
+use crate::view::ScoreView;
+use velin_time::Rational64;
+
+/// Version des Dokumentmodells.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SchemaVersion {
+    major: u16,
+    minor: u16,
+}
+
+impl SchemaVersion {
+    /// Die aktuelle Schemaversion 1.0.
+    pub const CURRENT: Self = Self { major: 1, minor: 0 };
+
+    /// Erzeugt eine Schemaversion.
+    #[must_use]
+    pub const fn new(major: u16, minor: u16) -> Self {
+        Self { major, minor }
+    }
+
+    /// Gibt die Hauptversion zurück.
+    #[must_use]
+    pub const fn major(self) -> u16 {
+        self.major
+    }
+
+    /// Gibt die Nebenversion zurück.
+    #[must_use]
+    pub const fn minor(self) -> u16 {
+        self.minor
+    }
+}
+
+/// Dokumentmetadaten nach D01.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Metadata {
+    /// Titel des Dokuments.
+    pub title: String,
+    /// Optionaler Untertitel.
+    pub subtitle: Option<String>,
+    /// Autor oder Komponist.
+    pub author: String,
+    /// Rechtehinweis.
+    pub rights: String,
+    /// Sprache des Dokuments.
+    pub language: String,
+}
+
+impl Metadata {
+    /// Erzeugt Metadaten mit Titel, Autor, Rechte und Sprache.
+    #[must_use]
+    pub fn new(
+        title: impl Into<String>,
+        author: impl Into<String>,
+        rights: impl Into<String>,
+        language: impl Into<String>,
+    ) -> Self {
+        Self {
+            title: title.into(),
+            subtitle: None,
+            author: author.into(),
+            rights: rights.into(),
+            language: language.into(),
+        }
+    }
+}
+
+/// Ein Dokument mit geordneten Sätzen und verknüpften Ansichten.
+///
+/// Die Ansichten enthalten keine zweite Kopie der Musik; sie referenzieren
+/// Sätze, Zeilen und Stimmmasken. Die Masteransicht wird über
+/// [`Document::master_view`] festgelegt.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Document {
+    id: ObjectId,
+    /// Schemaversion der Dokumentdaten.
+    pub schema: SchemaVersion,
+    /// Metadaten des Dokuments.
+    pub metadata: Metadata,
+    /// Die Masteransicht, sofern das Dokument vollständig aufgebaut ist.
+    pub master_view: Option<ObjectId>,
+    /// Geordnete Sätze; jeder Satz besitzt mindestens einen Takt und ein
+    /// Instrument.
+    pub scores: Vec<Score>,
+    /// Master- und Auszugsansichten.
+    pub views: Vec<ScoreView>,
+}
+
+impl Document {
+    /// Erzeugt ein Dokument mit leerer Satz- und Ansichtsliste.
+    ///
+    /// Das Dokument ist erst nach dem Befüllen und Prüfen durch die
+    /// Modellvalidierung vollständig.
+    #[must_use]
+    pub fn new(id: ObjectId, metadata: Metadata) -> Self {
+        Self {
+            id,
+            schema: SchemaVersion::CURRENT,
+            metadata,
+            master_view: None,
+            scores: Vec::new(),
+            views: Vec::new(),
+        }
+    }
+
+    /// Gibt die Identität des Dokuments zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+}
+
+/// Stimme 1 bis 4 innerhalb einer Notenzeile.
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct VoiceNumber(u8);
+
+impl VoiceNumber {
+    /// Stimme 1.
+    pub const ONE: Self = Self(1);
+    /// Stimme 2.
+    pub const TWO: Self = Self(2);
+    /// Stimme 3.
+    pub const THREE: Self = Self(3);
+    /// Stimme 4.
+    pub const FOUR: Self = Self(4);
+
+    /// Erzeugt eine Stimme 1 bis 4.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ModelError::InvalidVoice`] außerhalb von 1 bis 4.
+    pub fn new(value: u8) -> Result<Self, ModelError> {
+        if (1..=4).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(ModelError::InvalidVoice(value))
+        }
+    }
+
+    /// Gibt die Stimme als Zahl 1 bis 4 zurück.
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+
+    /// Gibt den nullbasierten Index 0 bis 3 zurück.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        (self.0 - 1) as usize
+    }
+}
+
+/// Die vier festen Stimmen einer Notenzeile eines Takts.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Voices {
+    /// Die vier Stimmen in der Reihenfolge 1 bis 4.
+    pub voices: [Vec<Event>; 4],
+}
+
+impl Default for Voices {
+    fn default() -> Self {
+        Self {
+            voices: std::array::from_fn(|_| Vec::new()),
+        }
+    }
+}
+
+impl Voices {
+    /// Erzeugt vier leere Stimmen.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self::default()
+    }
+
+    /// Gibt die Ereignisse einer Stimme zurück.
+    #[must_use]
+    pub fn events(&self, voice: VoiceNumber) -> &[Event] {
+        &self.voices[voice.index()]
+    }
+
+    /// Gibt die Ereignisse einer Stimme veränderlich zurück.
+    #[must_use]
+    pub fn events_mut(&mut self, voice: VoiceNumber) -> &mut Vec<Event> {
+        &mut self.voices[voice.index()]
+    }
+}
+
+/// Art einer Notenzeile.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StaffFamily {
+    /// Gewöhnliche Notenschrift.
+    Standard,
+    /// Tabulatur.
+    Tab,
+    /// Schlagwerk.
+    Percussion,
+    /// Mensuralnotation.
+    Mensural,
+}
+
+/// Zeilentyp mit fester Linienzahl.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StaffType {
+    family: StaffFamily,
+    line_count: u8,
+}
+
+impl StaffType {
+    /// Erzeugt einen Zeilentyp.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ModelError::InvalidStaffLineCount`] außerhalb von 1 bis 16.
+    pub fn new(family: StaffFamily, line_count: u8) -> Result<Self, ModelError> {
+        if (1..=16).contains(&line_count) {
+            Ok(Self { family, line_count })
+        } else {
+            Err(ModelError::InvalidStaffLineCount(line_count))
+        }
+    }
+
+    /// Gibt die Zeilenart zurück.
+    #[must_use]
+    pub const fn family(self) -> StaffFamily {
+        self.family
+    }
+
+    /// Gibt die Linienzahl zurück.
+    #[must_use]
+    pub const fn line_count(self) -> u8 {
+        self.line_count
+    }
+}
+
+/// Inhalt einer Notenzeile in einem Takt.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StaffMeasure {
+    /// Die Identität des globalen Takts.
+    pub measure_id: ObjectId,
+    /// Die vier Stimmen dieses Takts.
+    pub voices: Voices,
+}
+
+impl StaffMeasure {
+    /// Erzeugt einen leeren Taktinhalt für eine Zeile.
+    #[must_use]
+    pub fn empty(measure_id: ObjectId) -> Self {
+        Self {
+            measure_id,
+            voices: Voices::empty(),
+        }
+    }
+}
+
+/// Eine Notenzeile eines Instruments.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Staff {
+    id: ObjectId,
+    /// Eigentümer der Zeile.
+    pub owner_instrument: ObjectId,
+    /// Zeilentyp und Linienzahl.
+    pub staff_type: StaffType,
+    /// Lokale Taktspur; sie muss dieselbe Reihenfolge wie die Takte des Satzes
+    /// besitzen.
+    pub measures: Vec<StaffMeasure>,
+    /// Optionale gemeinsame musikalische Quelle einer verknüpften Zeile.
+    ///
+    /// Eine verknüpfte Zeile enthält keine eigenen Ereignisse. Ihre lokalen
+    /// Zeilenattribute bleiben gespeichert; die Ereignisse werden aus der
+    /// Quelle aufgelöst.
+    pub source: Option<ObjectId>,
+}
+
+impl Staff {
+    /// Erzeugt eine leere Notenzeile.
+    #[must_use]
+    pub fn new(id: ObjectId, owner_instrument: ObjectId, staff_type: StaffType) -> Self {
+        Self {
+            id,
+            owner_instrument,
+            staff_type,
+            measures: Vec::new(),
+            source: None,
+        }
+    }
+
+    /// Gibt die Identität der Zeile zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+
+    /// Gibt zurück, ob die Zeile mit einer anderen Zeile verknüpft ist.
+    #[must_use]
+    pub const fn is_linked(&self) -> bool {
+        self.source.is_some()
+    }
+}
+
+/// Ein Instrument mit geordneten Notenzeilen.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Instrument {
+    id: ObjectId,
+    /// Stabile Kennung des Instrumentprofils.
+    pub profile_id: String,
+    /// Langer Name.
+    pub long_name: String,
+    /// Kurzer Name.
+    pub short_name: String,
+    /// Geordnete Zeilen des Instruments.
+    pub staves: Vec<Staff>,
+    /// Transposition des Instruments.
+    pub transposition: Transposition,
+    /// Solistisches Hervorhebungsflag.
+    pub solo: bool,
+    /// Optionale Klangkanalreferenz.
+    pub sound_channel: Option<ObjectId>,
+}
+
+impl Instrument {
+    /// Erzeugt ein Instrument ohne Zeilen.
+    #[must_use]
+    pub fn new(
+        id: ObjectId,
+        profile_id: impl Into<String>,
+        long_name: impl Into<String>,
+        short_name: impl Into<String>,
+        transposition: Transposition,
+    ) -> Self {
+        Self {
+            id,
+            profile_id: profile_id.into(),
+            long_name: long_name.into(),
+            short_name: short_name.into(),
+            staves: Vec::new(),
+            transposition,
+            solo: false,
+            sound_channel: None,
+        }
+    }
+
+    /// Gibt die Identität des Instruments zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+}
+
+/// Ein Abschnitt innerhalb eines Satzes.
+///
+/// Ein Abschnitt beginnt an einem Takt und kann Nummerierung, Langnamen und
+/// eine Pause vor dem Abschnitt neu starten.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Section {
+    id: ObjectId,
+    /// Name des Abschnitts.
+    pub name: String,
+    /// Erster Takt des Abschnitts.
+    pub start_measure: ObjectId,
+    /// Nummerierung am Abschnittsbeginn neu starten.
+    pub restart_measure_numbering: bool,
+    /// Langnamen am Abschnittsbeginn neu starten.
+    pub restart_staff_names: bool,
+    /// Optionale Pause vor dem Abschnitt in Sekunden.
+    pub pause_before_seconds: Option<Rational64>,
+}
+
+impl Section {
+    /// Erzeugt einen Abschnitt.
+    #[must_use]
+    pub fn new(id: ObjectId, name: impl Into<String>, start_measure: ObjectId) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            start_measure,
+            restart_measure_numbering: false,
+            restart_staff_names: false,
+            pause_before_seconds: None,
+        }
+    }
+
+    /// Gibt die Identität des Abschnitts zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+}
+
+/// Ein Satz mit globalen Takten und geordneten Instrumenten.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Score {
+    id: ObjectId,
+    /// Name des Satzes.
+    pub name: String,
+    /// Globale Takte mit synchronisierten Zeitgrenzen.
+    pub measures: Vec<Measure>,
+    /// Geordnete Instrumente mit ihren Notenzeilen.
+    pub instruments: Vec<Instrument>,
+    /// Geordnete Abschnitte.
+    pub sections: Vec<Section>,
+    /// Teilungen im Satz.
+    pub tuplets: Vec<Tuplet>,
+    /// Zeichen und Linien im Satz.
+    pub marks: Vec<Mark>,
+}
+
+impl Score {
+    /// Erzeugt einen leeren Satz.
+    #[must_use]
+    pub fn new(id: ObjectId, name: impl Into<String>) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            measures: Vec::new(),
+            instruments: Vec::new(),
+            sections: Vec::new(),
+            tuplets: Vec::new(),
+            marks: Vec::new(),
+        }
+    }
+
+    /// Gibt die Identität des Satzes zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+
+    /// Gibt den Index eines Takts zurück.
+    #[must_use]
+    pub fn measure_index(&self, measure_id: ObjectId) -> Option<usize> {
+        self.measures
+            .iter()
+            .position(|measure| measure.id() == measure_id)
+    }
+
+    /// Sucht eine Zeile im Satz.
+    #[must_use]
+    pub fn staff(&self, staff_id: ObjectId) -> Option<&Staff> {
+        self.instruments
+            .iter()
+            .flat_map(|instrument| instrument.staves.iter())
+            .find(|staff| staff.id() == staff_id)
+    }
+
+    /// Sucht ein Instrument im Satz.
+    #[must_use]
+    pub fn instrument(&self, instrument_id: ObjectId) -> Option<&Instrument> {
+        self.instruments
+            .iter()
+            .find(|instrument| instrument.id() == instrument_id)
+    }
+}

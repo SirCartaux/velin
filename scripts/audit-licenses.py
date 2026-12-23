@@ -22,6 +22,9 @@ ALLOWED_EXPRESSIONS = {
     "MIT",
     "Unlicense OR MIT",
     "(MIT OR Apache-2.0) AND Unicode-3.0",
+    # r-efi: zielabhängige Transitivität von getrandom; die MIT-/Apache-Option
+    # ist mit GPL-3.0-or-later vereinbar.
+    "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
 }
 EXPECTED_WORKSPACE_LICENSE = "GPL-3.0-or-later"
 

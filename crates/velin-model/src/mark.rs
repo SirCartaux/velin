@@ -1,0 +1,337 @@
+//! Zeichen, Anker, Linien und Wiedergabemodus.
+
+use crate::ObjectId;
+use crate::anchor::TimeAnchor;
+use crate::error::ModelError;
+use crate::structure::VoiceNumber;
+use velin_time::Rational64;
+
+/// Art der Verankerung eines Zeichens nach N01.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MarkAnchorKind {
+    /// Einzelkopf.
+    Head,
+    /// Ereignis (Akkord oder Pause).
+    Event,
+    /// Zwei Köpfe.
+    TwoHeads,
+    /// Bereich zweier Ereignisse.
+    EventRange,
+    /// Musikalische Position.
+    Position,
+    /// Zeitspanne.
+    TimeSpan,
+}
+
+/// Fachlicher Typ eines Zeichens.
+///
+/// Die Notation setzt die Typen in späteren Etappen detailliert um. Der
+/// Datenmodellkern unterscheidet bereits die Ankerklassen und die
+/// Grundkategorien, damit Zeitanker, Bindungen und Linien stabil gehalten
+/// werden können.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MarkKind {
+    /// Haltebogen zwischen Köpfen.
+    Tie,
+    /// Phrasierungsbogen zwischen Ereignissen.
+    Slur,
+    /// Glissando zwischen Köpfen.
+    Glissando,
+    /// Hammer-on zwischen Köpfen.
+    HammerOn,
+    /// Zweinotentremolo zwischen Ereignissen.
+    TwoNoteTremolo,
+    /// Artikulation an einem Ereignis.
+    Articulation,
+    /// Tremolo an einem Ereignis.
+    Tremolo,
+    /// Liedsilbe an einem Ereignis.
+    Lyric,
+    /// Fingersatz an einem Kopf.
+    Fingering,
+    /// Dynamikzeichen an einer Position.
+    Dynamic,
+    /// Tempozeichen an einer Position.
+    Tempo,
+    /// Freier Text an einer Position.
+    Text,
+    /// Probenzeichen an einer Position.
+    RehearsalMark,
+    /// Akkordsymbol an einer Position.
+    ChordSymbol,
+    /// Instrumentenwechsel an einer Position.
+    InstrumentChange,
+    /// Harfenpedal an einer Position.
+    HarpPedal,
+    /// Fermate an einer Position.
+    Fermata,
+    /// Atem- oder Zäsurzeichen an einem Ereignis.
+    Breath,
+    /// Pedallinie.
+    Pedal,
+    /// Oktavierungslinie.
+    OctaveLine,
+    /// Techniklinie.
+    TechniqueLine,
+    /// Gabel (Crescendo/Decrescendo).
+    Hairpin,
+}
+
+impl MarkKind {
+    /// Gibt die von diesem Zeichentyp geforderte Ankerklasse zurück.
+    #[must_use]
+    pub const fn anchor_kind(self) -> MarkAnchorKind {
+        match self {
+            Self::Fingering => MarkAnchorKind::Head,
+            Self::Articulation | Self::Tremolo | Self::Lyric | Self::Breath => {
+                MarkAnchorKind::Event
+            }
+            Self::Tie | Self::Glissando | Self::HammerOn => MarkAnchorKind::TwoHeads,
+            Self::Slur | Self::TwoNoteTremolo => MarkAnchorKind::EventRange,
+            Self::Dynamic
+            | Self::Tempo
+            | Self::Text
+            | Self::RehearsalMark
+            | Self::ChordSymbol
+            | Self::InstrumentChange
+            | Self::HarpPedal
+            | Self::Fermata => MarkAnchorKind::Position,
+            Self::Pedal | Self::OctaveLine | Self::TechniqueLine | Self::Hairpin => {
+                MarkAnchorKind::TimeSpan
+            }
+        }
+    }
+
+    /// Gibt zurück, ob der Zeichentyp eine Linie mit Geometrieangaben ist.
+    #[must_use]
+    pub const fn is_line(self) -> bool {
+        matches!(
+            self,
+            Self::Pedal | Self::OctaveLine | Self::TechniqueLine | Self::Hairpin
+        )
+    }
+}
+
+/// Der typgerechte Anker eines Zeichens.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MarkAnchor {
+    /// Ein einzelner Kopf.
+    Head {
+        /// Der Kopf.
+        head_id: ObjectId,
+    },
+    /// Ein Ereignis (Akkord oder Pause).
+    Event {
+        /// Das Ereignis.
+        event_id: ObjectId,
+    },
+    /// Zwei Köpfe, etwa bei einem Haltebogen.
+    TwoHeads {
+        /// Erster Kopf.
+        first: ObjectId,
+        /// Zweiter Kopf.
+        second: ObjectId,
+    },
+    /// Zwei Ereignisse; der zweite Anker bezeichnet das letzte eingeschlossene
+    /// Ereignis.
+    EventRange {
+        /// Erstes Ereignis.
+        first: ObjectId,
+        /// Letztes eingeschlossenes Ereignis.
+        last: ObjectId,
+    },
+    /// Ein musikalischer Zeitpunkt.
+    Position {
+        /// Der Zeitanker.
+        time: TimeAnchor,
+    },
+    /// Eine Zeitspanne.
+    TimeSpan {
+        /// Linker Anker.
+        start: TimeAnchor,
+        /// Rechter Anker.
+        end: TimeAnchor,
+    },
+}
+
+impl MarkAnchor {
+    /// Gibt die Ankerklasse zurück.
+    #[must_use]
+    pub const fn kind(self) -> MarkAnchorKind {
+        match self {
+            Self::Head { .. } => MarkAnchorKind::Head,
+            Self::Event { .. } => MarkAnchorKind::Event,
+            Self::TwoHeads { .. } => MarkAnchorKind::TwoHeads,
+            Self::EventRange { .. } => MarkAnchorKind::EventRange,
+            Self::Position { .. } => MarkAnchorKind::Position,
+            Self::TimeSpan { .. } => MarkAnchorKind::TimeSpan,
+        }
+    }
+}
+
+/// Geltungsbereich eines Zeichens.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MarkScope {
+    /// Werk- oder satzweiter Standard.
+    Default,
+    /// Auf ein Instrument begrenzt.
+    Instrument {
+        /// Das Instrument.
+        instrument_id: ObjectId,
+    },
+    /// Auf eine Notenzeile begrenzt.
+    Staff {
+        /// Die Notenzeile.
+        staff_id: ObjectId,
+    },
+    /// Auf eine Stimme einer Notenzeile begrenzt.
+    Voice {
+        /// Die Notenzeile.
+        staff_id: ObjectId,
+        /// Die Stimme.
+        voice: VoiceNumber,
+    },
+}
+
+/// Wiedergabemodus eines Zeichens oder Ereignisses.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PlaybackMode {
+    /// Automatische Ableitung aus der Semantik.
+    Auto,
+    /// Ausdrücklich einschalten.
+    On,
+    /// Ausdrücklich ausschalten.
+    Off,
+}
+
+/// Typisierte Parameter eines Zeichens.
+///
+/// Das vollständige Parameterverzeichnis nach N/W wird in den
+/// Notation- und Oberflächenetappen ausgebaut. Der Datenmodellkern hält die
+/// Parameter an der richtigen Stelle und in stabiler Form.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub enum MarkParameters {
+    /// Keine Parameter.
+    #[default]
+    None,
+    /// Freier Text.
+    Text(String),
+    /// Ein numerischer Parameter.
+    Numeric(i64),
+}
+
+/// Endsymbol einer Linie.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LineEnd {
+    /// Offenes Ende.
+    Open,
+    /// Haken.
+    Hook,
+    /// Pfeil.
+    Arrow,
+    /// Kreis.
+    Circle,
+}
+
+/// Verlauf einer Linie.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LineTrajectory {
+    /// Gerader Verlauf.
+    Straight,
+    /// Gekrümmter Verlauf.
+    Curved,
+}
+
+/// Optionaler Zwischenpunkt einer Linie.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LinePoint {
+    /// Relative Zeitposition als rationaler Anteil.
+    pub time: Rational64,
+    /// Höhe in sp.
+    pub height_sp: Rational64,
+}
+
+/// Geometrische Angaben einer Linie.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LineData {
+    /// Linkes Endsymbol.
+    pub left_end: LineEnd,
+    /// Rechtes Endsymbol.
+    pub right_end: LineEnd,
+    /// Verlauf der Linie.
+    pub trajectory: LineTrajectory,
+    /// Optionale Zwischenpunkte.
+    pub points: Vec<LinePoint>,
+}
+
+impl Default for LineData {
+    fn default() -> Self {
+        Self {
+            left_end: LineEnd::Open,
+            right_end: LineEnd::Open,
+            trajectory: LineTrajectory::Straight,
+            points: Vec::new(),
+        }
+    }
+}
+
+/// Ein Zeichen oder eine Linie im Satz.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Mark {
+    id: ObjectId,
+    /// Fachlicher Typ.
+    pub kind: MarkKind,
+    /// Typgerechter Anker.
+    pub anchor: MarkAnchor,
+    /// Geltungsbereich.
+    pub scope: MarkScope,
+    /// Sichtbarkeit im Druck.
+    pub visible: bool,
+    /// Wiedergabemodus.
+    pub playback: PlaybackMode,
+    /// Optionale Stilreferenz.
+    pub style_ref: Option<ObjectId>,
+    /// Typisierte Parameter.
+    pub parameters: MarkParameters,
+    /// Liniengeometrie für Linienzeichen.
+    pub line: Option<LineData>,
+    /// Stabile Erstellungsreihenfolge.
+    pub creation_order: u64,
+}
+
+impl Mark {
+    /// Erzeugt ein Zeichen mit sichtbarem Druck und automatischer Wiedergabe.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ModelError::InvalidMarkAnchor`], wenn die Ankerklasse nicht
+    /// zum Zeichentyp passt.
+    pub fn new(
+        id: ObjectId,
+        kind: MarkKind,
+        anchor: MarkAnchor,
+        creation_order: u64,
+    ) -> Result<Self, ModelError> {
+        if kind.anchor_kind() != anchor.kind() {
+            return Err(ModelError::InvalidMarkAnchor);
+        }
+        Ok(Self {
+            id,
+            kind,
+            anchor,
+            scope: MarkScope::Default,
+            visible: true,
+            playback: PlaybackMode::Auto,
+            style_ref: None,
+            parameters: MarkParameters::None,
+            line: kind.is_line().then(LineData::default),
+            creation_order,
+        })
+    }
+
+    /// Gibt die Identität des Zeichens zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+}

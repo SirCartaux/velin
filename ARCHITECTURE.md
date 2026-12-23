@@ -1,8 +1,8 @@
 # ARCHITECTURE.md — Verbindliche technische Architektur
 
 - Stand: 2026-12-23
-- Status: **Entwicklungsetappe 1 umgesetzt** (technische Basis, Entwicklungsumgebung, Rust/Qt-Durchstich).
-- Fachlicher Umfang: **noch keine musikalische Implementierung**; diese beginnt in Etappe 2. P0 bleibt in den noch offenen Punkten (u. a. Referenzartefakte, Feld-/Befehlsregister, vollständige Inventarprüfung und plattformübergreifende Toolchains) in Arbeit.
+- Status: **Entwicklungsetappe 2 umgesetzt** (D01/D02-Kerndatenmodell in `velin-model`) auf der technischen Basis aus Etappe 1.
+- Fachlicher Umfang: musikalische Kerndaten und Modellvalidierung sind vorhanden; Befehle, Undo/Redo, Satz, Wiedergabe, Audio, MIDI, Dateiformate und Produktoberfläche fehlen weiterhin. Die D01-Felder für Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren und Sicht-Layout folgen in den zuständigen Fach-Etappen (DEC-0017). P0 bleibt in den noch offenen Punkten (u. a. Referenzartefakte, Feld-/Befehlsregister, vollständige Inventarprüfung und plattformübergreifende Toolchains) in Arbeit.
 
 Diese Architektur ist für alle Folgeetappen bindend. Änderungen an Modulgrenzen, Ownership, Threading, ABI oder Technologiewahl benötigen einen versionierten Beschluss in [DECISIONS.md](DECISIONS.md) und einen neuen Test. Die fachlichen Regeln aus D, N, L, W, X, P und U/B bleiben unabhängig von dieser Datei verbindlich; wo diese Architektur zusammenfasst, gilt der Bauplan im Detail.
 
@@ -45,13 +45,13 @@ Verbindlich sind P01, P02, D, N, L, W und X des Bauplans. Daraus folgen:
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-Etappe 1 implementiert nur den Pfad
+Etappe 1 implementiert den Pfad
 
 ```text
 QML-Diagnosehülle → VelinBridge → C-ABI → Rust-Metadaten (Version, ABI, Name)
 ```
 
-und die dafür notwendige Build-, Test- und Fixture-Infrastruktur. Ein veränderlicher Dokumentzustand, Befehle, Undo/Redo, Satz, Wiedergabe, Audio und Dateiformate sind noch nicht implementiert. Der spätere UI-Befehlspfad wird über dieselbe C-ABI, aber mit opaken Sitzungs-/Dokumenthandles, Revisionsprüfung und geordneter Befehlsliste laufen.
+und die dafür notwendige Build-, Test- und Fixture-Infrastruktur. Etappe 2 ergänzt das musikalische Kerndatenmodell in `velin-model`; die Qt-Anwendung bindet diese Modellcrate noch nicht ein. Ein veränderlicher Dokumentzustand, Befehle, Undo/Redo, Satz, Wiedergabe, Audio und Dateiformate sind noch nicht implementiert. Der spätere UI-Befehlspfad wird über dieselbe C-ABI, aber mit opaken Sitzungs-/Dokumenthandles, Revisionsprüfung und geordneter Befehlsliste laufen.
 
 ## 3. Endgültige Modul- und Crate-Grenzen
 
@@ -62,7 +62,7 @@ Der Cargo-Workspace enthält 21 Rust-Pakete; dazu kommen die C++/QML-Anwendung u
 | Crate | Owned Data / Verantwortung | Erlaubte Zielabhängigkeiten | Ausschlüsse |
 |---|---|---|---|
 | `velin-time` | `Rational64`: exakte, gekürzte Bruchzeit (D02), Überlauf- und Nennerregeln. | keine internen Abhängigkeiten | Keine UI, kein Format, keine MIDI-Ticks, keine Gleitkommazahlen in der Partiturzeit. |
-| `velin-model` | Identitäten (UUIDv4), später alle D01-Entitäten, Anker und Werttypen. | `velin-time` | Kein Dateizugriff, keine UI, kein Audio, kein Satz. |
+| `velin-model` | D01/D02-Kerndatenmodell: Identitäten (UUIDv4), Dokumente, Sätze, Takte, Instrumente, Zeilen, Stimmen, Ereignisse, Köpfe, Teilungen, Zeitanker, Zeichen, Sichten und Modellvalidierung; die übrigen D01-Felder folgen in den Fach-Etappen (DEC-0017). | `velin-time`; extern `getrandom` für UUIDv4-Entropie | Kein Dateizugriff, keine UI, kein Audio, kein Satz. |
 | `velin-document` | Dokumentverwaltung, Revisionen, unveränderliche Snapshots, Single-Writer-Regel. | `velin-model`, `velin-time` | Keine Zeichnung, keine Geräte, zuerst keine Format-/Dialoglogik. |
 | `velin-command` | Befehlsregister, Voraussetzungen, Parameter, Vorschau, Mutation, Gegenänderung, Transaktionen, Auswahl, Undo/Redo, Zwischenablage. | `velin-document`, `velin-model`, `velin-time` und die benötigten Domain-APIs | Keine zweite Musikwahrheit, keine UI-Semantik, keine C++-Typen. |
 | `velin-instruments` | 646 Instrumentprofile, Familien, Varianten, Suchnamen, Schlüssel, Transposition, Tonumfang, Schlagwerkbelegungen. | keine UI-, Audio- oder Layoutabhängigkeit | Kein Familienersatz, kein stilles Ersetzen von Varianten. |
@@ -89,7 +89,7 @@ Der Cargo-Workspace enthält 21 Rust-Pakete; dazu kommen die C++/QML-Anwendung u
 | Crate/Ziel | Owned Data / Verantwortung | Erlaubte Zielabhängigkeiten | Ausschlüsse |
 |---|---|---|---|
 | `velin-testkit` | Deterministische P03-Fixtures S/M/L, Fixture-Manifeste, Testdaten-Hilfen. | `velin-time`; bei Bedarf Datenmodell-/Notations-Crates | Testkit-Format ist nicht das native `.velin`-Produktformat. |
-| `velin-bench` | Entwicklungsbenchmarks; Vorbereitung des späteren P03-Messharnischs. | `velin-testkit`, `velin-time`, später freigegebene Hot-Path-Module | Keine Produktmessung ohne reale App-Läufe; keine Leistungsbehauptung durch Mikroläufe. |
+| `velin-bench` | Entwicklungsbenchmarks; P03-Ereignisiteration und Modellaufbau/Validierung für S/M/L. | `velin-testkit`, `velin-model`, `velin-time`, später freigegebene Hot-Path-Module | Keine Produktmessung ohne reale App-Läufe; keine Leistungsbehauptung durch Mikroläufe. |
 | `velin-ui-bridge` | Versionierte C-ABI, opake HANDLES, Puffer-/Lebensdauerregeln, Fehlerübertragung, Threadgrenzen. | Domänen-/Anwendungs-APIs, die über die C-ABI exponiert werden | Keine Fachlogik in C++; keine ABI-Brüche ohne Versionswechsel. |
 | `velin-cli` | Kommandozeilenmodul; Etappe 1 nur `--help`/`--version`-Gerüst. | `velin-command`, `velin-document`, `velin-format` (Ziel) | Keine Rückfragen, keine Fenster, kein stilles Überschreiben. Produktaufträge folgen mit X03. |
 | `apps/velin-desktop` | Qt-Quick-Fenster, QML, eingebettete Schriftressourcen, C++20-Fassade `VelinBridge`, native Accessibility, Fokus, Eingabe, sichtbare Diagnosehülle. | `Qt6::Core/Gui/Qml/Quick`, `velin-ui-bridge` | Keine Speicherung der Musikwahrheit; keine C++-Fachlogik; keine dekorativen Scheinbefehle. |
@@ -109,7 +109,7 @@ Die Tabelle beschreibt die **erlaubten Zielabhängigkeiten**. Cargo-Abhängigkei
 
 ### 4.2 Identitäten und Zeit
 
-- Alle Identitäten sind unveränderliche UUIDv4. In Etappe 1 ist `velin_model::ObjectId` als geschlossener 16-Byte-Wert mit Prüfung von Version und RFC-4122-Variante implementiert. Die spätere Erzeugung neuer IDs muss kryptografisch zufällige UUIDv4 liefern; Fixture-IDs, sofern später verwendet, werden ausdrücklich als Testdaten gekennzeichnet.
+- Alle Identitäten sind unveränderliche UUIDv4. `velin_model::ObjectId` ist als geschlossener 16-Byte-Wert mit Prüfung von Version und RFC-4122-Variante implementiert; `ObjectId::new_v4` bezieht die Zufallsbytes über `getrandom` aus der Betriebssystemquelle. Fixture- und Benchmark-IDs sind ausdrücklich Testdaten und werden deterministisch gebildet.
 - Listenreihenfolge trägt strukturelle Bedeutung; musikalische Reihenfolge wird aus Satz, Taktordinal, Offset, Zeile, Stimme, Vorschlagsindex und Kopfhöhe gebildet, bei Gleichstand aus der gespeicherten Erstellungsreihenfolge.
 - Zeit ist ein vollständig gekürzter Bruch ganzer Noten mit positivem Nenner. `velin_time::Rational64` implementiert Zähler/Nenner als `i64`, die Kürzung nach erweiterter `i128`-Zwischenrechnung, kanonische Null `0/1`, geprüfte Addition/Subtraktion/Multiplikation/Division und einen sichtbaren Fehler bei Überlauf.
 - Zeitanker sind Takt-ID plus rationaler Offset und Grenzbindung. Der rechte Taktabschluss wird bei Folgetakt als Offset null des Folgetakts gespeichert; der letzte rechte Rand ist ein eigenes Satzende.
@@ -197,7 +197,7 @@ C ABI und C++-Fassade transportieren diese Nachrichten künftig, ohne sie zu dup
 | Audio-Thread je Ausgabegerät | zeitplangesteuerte Wiedergabe, Pegel, Effekte, MIDI-Ausgabe. | Keine Reservierung, Freigabe, Dateioperation, Protokollierung, Sperre oder GUI-Nachricht. Vorreservierte Warteschlangen; Planer bereitet 2 s voraus. |
 | Hilfsprozesse | VST3-Instanzen, Importparser, Erweiterungs-/Prüfprozesse. | Absturz/Timeout wird isoliert; kein hängender Ton; Zustand und Original bleiben erhalten. |
 
-In Etappe 1 laufen ausschließlich der UI-Hauptthread und synchrone Metadatenabfragen. Audio-, Hintergrund- und Hilfsprozess-Threads existieren noch nicht. Die Tabelle ist die verbindliche Zielgrenze für Etappe 2 ff.
+Derzeit (Etappe 2) gibt es neben dem UI-Hauptthread nur synchrone Metadatenabfragen und die in Tests und Benchmarks ausgeführte Modellvalidierung. Eigenständige Audio-, Hintergrund- und Hilfsprozess-Threads existieren noch nicht. Die Tabelle ist die verbindliche Zielgrenze für die späteren Etappen.
 
 Änderungen während laufender Wiedergabe lassen die eingefrorene Revision unberührt. Ein neuer Plan beginnt an der nächsten sicheren Blockgrenze. Identische aktive Toninstanzen bleiben erhalten; gelöschte Töne werden 5 ms ausgeblendet.
 
@@ -225,7 +225,7 @@ Der Satzdienst erhält Dokument, Sicht und Stil und liefert Seitenplan, Vektorli
 - Trefferreihenfolge: aktive Griffe, Kopf, Vorzeichen, Pause, Text, Linie, Takt; bei Gleichstand kleinste Distanz, dann Zeichenreihenfolge von vorn. Alt-Klick wechselt zyklisch durch überlagerte Kandidaten.
 - Die Detailregeln für Sammeln, Breite, Umbruchkosten, Linien, Kollisionen und Seiten stehen ausschließlich in L03.
 
-Etappe 1 implementiert keine dieser Satzfunktionen. Die Crate-Grenzen und die unveränderliche Renderer-Schnittstelle sind festgelegt; die Satzimplementierung folgt in Etappe 2 ff.
+Bis Etappe 2 sind diese Satzfunktionen nicht implementiert. Die Crate-Grenzen und die unveränderliche Renderer-Schnittstelle sind festgelegt; die Satzimplementierung folgt in den zuständigen Satz-Etappen.
 
 ## 10. Wiedergabe, Audio und MIDI
 
@@ -239,7 +239,7 @@ Die hörbare Partitur durchläuft sechs Schritte: Form auflösen, musikalischen 
 - Das Echtzeitprofil ist 48 kHz, 128 Frames, Stereo, 32-Bit-Fließkomma; der Sparmodus nutzt 256 Frames. Weitere Gerätetakte und Puffer nur auf ausdrückliche Wahl.
 - Externe Gesangs-/Phrasenanbieter sind optional und austauschbar. Übertragungen sind explizit, Phrasen werden lokal gecacht und versioniert; veraltete Ergebnisse werden nicht unbemerkt exportiert.
 
-In Etappe 1 existieren weder Audio- noch MIDI- oder Playback-Implementierungen. Die Crates sind verbindliche Grenzen; die Algorithmen und Geräteadapter folgen in Etappe 5.
+In Etappe 2 existieren weiterhin weder Audio- noch MIDI- oder Playback-Implementierungen. Die Crates sind verbindliche Grenzen; die Algorithmen und Geräteadapter folgen in den zuständigen Etappen.
 
 ## 11. Speicherung, Austausch, Erweiterungen, Sitzung und Barrierefreiheit
 
@@ -266,7 +266,7 @@ Importe laufen in isolierten Prozessen ohne Netz und ohne Schreibzugriff auf Ein
 - Lokale Hilfe, Handbuchseiten und Suche sind offline verfügbar. Die 153 Referenzhandbuchseiten werden erst in P0.6 klassifiziert.
 - `velin-accessibility` liefert plattformunabhängige Ansagen, Auswahlbeschreibungen, Notenlesezeile, virtuelle Zugriffe, Braille-Transkription und BRF. Native Screenreader-/Fokus-APIs liegen in `apps/velin-desktop`. Die vollständige Prüfung mit VoiceOver, NVDA, Orca und Braille-Hardware bleibt P7.
 
-In Etappe 1 sind diese Funktionen nicht implementiert. Die P03-Fixtures sind ausdrücklich **nicht** das native `.velin`-Format; sie sind Testkit-Dateien (`velin.p03-fixture/1`).
+In Etappe 2 sind diese Satzfunktionen weiterhin nicht implementiert. Die P03-Fixtures sind ausdrücklich **nicht** das native `.velin`-Format; sie sind Testkit-Dateien (`velin.p03-fixture/1`).
 
 ## 12. Buildsystem, Werkzeuge und Reproduzierbarkeit
 
@@ -283,19 +283,20 @@ In Etappe 1 sind diese Funktionen nicht implementiert. Die P03-Fixtures sind aus
 - **Bootstrap:** `scripts/bootstrap-macos.sh` installiert Rust 1.99.0 und Qt 6.8.3 projektlokal; die Python-Bootstrap-Pakete sind in `scripts/requirements-bootstrap.txt` gepinnt und nicht Teil des Produkts.
 - **Lizenzprüfung:** `scripts/audit-licenses.py` prüft die aufgelösten Cargo-Pakete gegen eine reviewte Allowlist; Qt-, Bootstrap- und Schriftlizenzen sind in [THIRD_PARTY.md](THIRD_PARTY.md) dokumentiert.
 
-## 13. Was in Etappe 1 tatsächlich implementiert ist
+## 13. Was bis Etappe 2 tatsächlich implementiert ist
 
 | Bereich | Stand |
 |---|---|
 | Workspace/Modulgrenzen | 21 Rust-Pakete, C++/QML-App, Skripte, CMake, Presets, `.clang-format`, `.clang-tidy`, `rustfmt.toml`, Toolchain-Pin. |
 | Rationale Zeit | `velin_time::Rational64` mit kanonischer Kürzung, geprüften Operationen, Überlaufschutz und Tests. |
-| Identität | `velin_model::ObjectId` mit UUIDv4-/Variantenprüfung, Formatierung, Parsing und Tests. |
+| Identität | `velin_model::ObjectId` mit UUIDv4-/Variantenprüfung, Formatierung, Parsing, Erzeugung über `getrandom` und Tests. |
+| Musikalisches Kerndatenmodell | Dokumente, Sätze, Instrumente, Zeilen, Takte, vier Stimmen, Ereignisse, Köpfe, Teilungen, Vorschläge, Zeitanker, Zeichen, Halteketten, verknüpfte Zeilen und Sichten; Modellvalidierung und Abfragen. D01-Restfelder folgen (OPEN-016). |
 | Testkit | Deterministische S/M/L-Generatorlogik, Manifeste, SHA-256, CLI `velin-fixturegen`, Integrationstest gegen das eingecheckte Manifest. |
-| Benchmarks | `velin-bench` mit rationaler Arithmetik und P03-Ereignisiteration; nur Entwicklungsmikrobenchmark, keine P03-Abnahme. |
+| Benchmarks | `velin-bench` mit rationaler Arithmetik und P03-Ereignisiteration; `velin-model-bench` mit Modellaufbau und -validierung für S/M/L. Nur Entwicklungsmikrobenchmarks, keine P03-Produktabnahme. |
 | C ABI | Versionierte Metadatenfunktionen, Header, statische Rust-Bibliothek. |
 | Qt-Anwendung | Startfähige Qt-Quick-Diagnosehülle, `VelinBridge`, QML-From-Rust-Bindung, registrierte Referenzschriften, Smoke-Test. |
-| Tests | Rust-Unit-/Integrationstests, sechs CTest-Tests, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. |
-| Musikfunktionen | **Nicht begonnen.** Dokumentmodell, Befehle, Undo/Redo, Satz, Wiedergabe, Audio, MIDI, Dateiformate und Erweiterungen sind nur als Grenzen angelegt. |
+| Tests | 67 Rust-Tests (davon 52 in `velin-model`), sechs CTest-Tests, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. |
+| Musik-Bedienfunktionen | **Nicht begonnen.** Befehle, Undo/Redo, Satz, Wiedergabe, Audio, MIDI, Dateiformate und Erweiterungen sind als Grenzen angelegt. |
 
 ## 14. Offene Architektur- und Vertragspunkte
 
@@ -308,9 +309,10 @@ Diese Punkte sind ausdrücklich **nicht** entschieden oder nicht umgesetzt:
 5. Packaging, Bündelung der Qt-Frameworks und Distributionslizenzprüfung,
 6. PNG-Referenzrenderer und vollständige Typografieintegration der bereits gebündelten Schriften,
 7. native `.velin`-Fixture-Ausgabe (erst nach Feldvertrag),
-8. Windows-/Ubuntu-Build- und Testsysteme (Etappe 1 ist auf dem macOS-Host ausgeführt),
+8. Windows-/Ubuntu-Build- und Testsysteme (die bisherigen Etappen wurden auf dem macOS-Host ausgeführt),
 9. QML-Buildcache/Performanceoptimierung bei erhaltener Reproduzierbarkeit,
-10. vollständige Inventar- und Referenzartefaktbeschaffung.
+10. vollständige Inventar- und Referenzartefaktbeschaffung,
+11. D01-Felder für Stil, Mixer, Ressourcen, globale Zeit-/Formspuren, Schlüssel-/Tonartspuren und Sicht-Layout (OPEN-016, DEC-0017).
 
 Die getroffenen Architekturentscheidungen und deren Begründung stehen in [DECISIONS.md](DECISIONS.md). Die offenen technischen Voraussetzungen stehen in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
@@ -332,7 +334,7 @@ Die getroffenen Architekturentscheidungen und deren Begründung stehen in [DECIS
 | Attribut | Architekturmittel | Nachweis |
 |---|---|---|
 | Musikalische Korrektheit | Rationale Zeit, UUIDs, Ankerregeln, unveränderliche Revisionen, Projektionsverbot für Sichten. | Modellvergleich, NT-/W10-Fälle, Eigenschaftstests, Roundtrip. |
-| Geringe Eingabelatenz | Keine Satzarbeit im Klickpfad, inkrementelle Satzboxen, begrenzte Hintergrundarbeiter, Rendercache. | P03-Messungen, S/M/L, Hochgeschwindigkeitsaufnahme; in Etappe 1 noch nicht möglich. |
+| Geringe Eingabelatenz | Keine Satzarbeit im Klickpfad, inkrementelle Satzboxen, begrenzte Hintergrundarbeiter, Rendercache. | P03-Messungen, S/M/L, Hochgeschwindigkeitsaufnahme; bisher noch nicht möglich. |
 | Ressourcenschonung | Kachel-/Glyphencaches mit Obergrenzen, keine Leerlaufuhr, Sparprofil, Sampling-Cache 64 MiB. | Speicher-/CPU-/Audiomessungen. |
 | Satzqualität | Buchprofil, deterministische Optimierung, Kontur-/Kollisionsprüfung, identische Metriken in Fenster und PDF. | L03-Golden, visuelle Abnahme V04. |
 | Barrierefreiheit | Native Qt-/OS-APIs, Fokuskette, Ansageformat, Braille, Kontrast, reduzierte Bewegung. | VoiceOver/NVDA/Orca, Braille-Geräte, Tastaturläufe. |

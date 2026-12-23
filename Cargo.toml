@@ -34,7 +34,9 @@ license = "GPL-3.0-or-later"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+getrandom = "0.4.4"
 velin-time = { path = "crates/velin-time" }
+velin-model = { path = "crates/velin-model" }
 velin-testkit = { path = "crates/velin-testkit" }
 
 [workspace.lints.rust]

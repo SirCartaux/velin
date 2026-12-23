@@ -2,23 +2,60 @@
 //!
 //! **Musikalisches Datenmodell und stabile Identitäten**
 //!
-//! Diese Crate besitzt die dauerhaften Identitäten und später die
-//! fachlichen Dokumenttypen aus D01. In Etappe 1 wird die Identitätsgrenze
-//! mit [`ObjectId`] verbindlich umgesetzt.
+//! Diese Crate besitzt die dauerhaften Identitäten und die fachlichen
+//! Kerntypen aus D01/D02: Dokumente, Sätze, Abschnitte, Instrumente,
+//! Notenzeilen, Takte, vier Stimmen, Ereignisse, Notenköpfe, Pausen,
+//! Vorschläge, Teilungen, Zeitanker, Zeichen und verknüpfte Sichten.
 //!
 //! ## Invarianten
 //!
 //! - Jede Identität ist eine unveränderliche UUIDv4 in Kleinschreibung.
 //! - Identitäten werden nie aus Anzeigereihenfolge, Seitenzahl, Taktnummer
 //!   oder Speicheradresse abgeleitet.
-//! - Das Modell kennt weder Dateiformate noch Qt, Audio oder Layoutdienste.
+//! - Zeit ist ein exakter Bruch ganzer Noten; das Modell verwendet keine
+//!   Gleitkommazahlen und keine festen MIDI-Ticks.
+//! - Das Modell kennt weder Dateiformate noch Qt, Audioquellen oder
+//!   Layoutdienste.
 //!
-//! Die fachlichen Entitäten (Dokument, Satz, Instrument, Zeile, Takt,
-//! Ereignis, Kopf, Teilung, Zeichen, Linie, Sicht, Ressource) folgen in
-//! Etappe 2.
+//! Die Modellvalidierung prüft die Beziehungen zwischen den Typen. Sie ist
+//! nicht die spätere Befehls-, Satz- oder Wiedergabevalidierung.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
+
+mod anchor;
+mod content;
+mod error;
+mod mark;
+mod meter;
+mod pitch;
+mod rhythm;
+mod structure;
+mod validation;
+mod view;
+
+pub use anchor::{AnchorSide, TimeAnchor};
+pub use content::{
+    Event, EventExecution, EventKind, EventSpec, GraceGroup, GraceNote, GracePlacement, NoteHead,
+    Rest, RestKind, StringFret,
+};
+pub use error::ModelError;
+pub use mark::{
+    LineData, LineEnd, LinePoint, LineTrajectory, Mark, MarkAnchor, MarkAnchorKind, MarkKind,
+    MarkParameters, MarkScope, PlaybackMode,
+};
+pub use meter::{Barline, Measure, MeasureNumberRule, MeterGroup, TimeSignature, measure_starts};
+pub use pitch::{Accidental, PitchStep, SoundingPitch, Transposition, WrittenPitch};
+pub use rhythm::{
+    Dots, MAX_TUPLET_LEVELS, NoteValue, Tuplet, TupletBracket, TupletNumberFormat, TupletRatio,
+    notated_duration,
+};
+pub use structure::{
+    Document, Instrument, Metadata, SchemaVersion, Score, Section, Staff, StaffFamily,
+    StaffMeasure, StaffType, VoiceNumber, Voices,
+};
+pub use validation::{ValidationCode, ValidationError};
+pub use view::{PitchDisplay, ScoreView, ViewKind, ViewSource, ViewStaff, VoiceMask};
 
 use std::fmt;
 use std::str::FromStr;
@@ -54,9 +91,25 @@ pub enum ObjectIdError {
     InvalidVersion,
     /// Die Variantenbits entsprechen nicht der RFC-4122-Variante.
     InvalidVariant,
+    /// Die Betriebssystemquelle lieferte keine Zufallsbytes.
+    EntropyUnavailable,
 }
 
 impl ObjectId {
+    /// Erzeugt eine neue zufällige UUIDv4 aus der Betriebssystemquelle.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ObjectIdError::EntropyUnavailable`], wenn keine Zufallsbytes
+    /// verfügbar sind.
+    pub fn new_v4() -> Result<Self, ObjectIdError> {
+        let mut bytes = [0_u8; 16];
+        getrandom::fill(&mut bytes).map_err(|_| ObjectIdError::EntropyUnavailable)?;
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        Self::from_v4_bytes(bytes)
+    }
+
     /// Erzeugt eine Identität aus 16 Rohbytes und prüft Version und Variante.
     ///
     /// # Errors
@@ -136,6 +189,7 @@ impl fmt::Display for ObjectIdError {
             Self::InvalidCharacter => "UUID enthält ein ungültiges Hexadezimalzeichen",
             Self::InvalidVersion => "UUID ist keine Version 4",
             Self::InvalidVariant => "UUID hat keine RFC-4122-Variante",
+            Self::EntropyUnavailable => "Betriebssystem lieferte keine Zufallsbytes",
         };
         formatter.write_str(message)
     }
@@ -219,5 +273,16 @@ mod tests {
             ObjectId::from_v4_bytes(bytes),
             Err(ObjectIdError::InvalidVersion)
         );
+    }
+
+    #[test]
+    fn generates_valid_unique_uuid_v4_values() {
+        let mut ids = std::collections::HashSet::new();
+        for _ in 0..1_000 {
+            let id = ObjectId::new_v4().expect("Betriebssystem liefert Zufallsbytes");
+            assert_eq!(id.as_bytes()[6] >> 4, 4);
+            assert_eq!(id.as_bytes()[8] & 0b1100_0000, 0b1000_0000);
+            assert!(ids.insert(id));
+        }
     }
 }

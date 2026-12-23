@@ -2,11 +2,11 @@
 
 - Stand: 2026-12-23
 - Aktuelle Freigabestufe: **P0 · Vertrag in Arbeit**.
-- Aktiver Entwicklungsstand: **Etappe 1 · Architektur und technische Vorbereitung umgesetzt**; keine musikalischen Funktionen, keine Produktmessung, keine Produktabnahme.
+- Aktiver Entwicklungsstand: **Etappe 2 · Musikalisches Datenmodell umgesetzt (D01/D02-Kernumfang)**; noch keine Produktoberfläche, keine Produktmessung, keine Produktabnahme.
 
 Die Reihenfolge der **Freigabestufen P0–P8** ist durch P04 verbindlich. Eine Stufe beginnt erst, wenn die vorherige ihre Austrittsbedingung nachweislich erfüllt hat. Jede Stufe muss die Tests aller früheren Stufen weiter bestehen. Ein Zwischenstand wird ausdrücklich als Prototyp oder Teilversion bezeichnet.
 
-Die **16 Entwicklungsetappen** aus `Prompts/README.md` sind davon getrennte Arbeitspakete. Ein ausdrücklich erteilter Etappenauftrag schließt keine P-Stufe ab. Etappe 1 wurde ausdrücklich beauftragt und umgesetzt (DEC-0009); Etappe 2 beginnt nur auf neuen Auftrag.
+Die **16 Entwicklungsetappen** aus `Prompts/README.md` sind davon getrennte Arbeitspakete. Ein ausdrücklich erteilter Etappenauftrag schließt keine P-Stufe ab. Etappe 1 wurde ausdrücklich beauftragt und umgesetzt (DEC-0009); Etappe 2 wurde ausdrücklich beauftragt und als D01/D02-Kerndatenmodell umgesetzt (DEC-0017). Etappe 3 beginnt nur auf neuen Auftrag.
 
 ## 1. Stufenübersicht
 
@@ -110,7 +110,7 @@ Die detaillierten verbindlichen Fassungen stehen in P04 und in `REQUIREMENTS.tsv
 | FluidR3 GM, VST3-Testträger, FFmpeg | P0.5, P5 | Nicht gesichert. | Kein authentischer Basisklang-/VST3-/Videoexportnachweis. |
 | Befehls- und Feldregister | P0.7, P1–P6 | Noch nicht eingefroren. | Befehle, Format- und ABI-Verträge nicht prüfbar. |
 | Referenzdateien und Testkorpora | P0.8, P4–P6 | Nicht vorhanden. | Import-, Roundtrip- und Erkennungstests nicht durchführbar. |
-| Native P03-`.velin`-Dateien | P0.8, P2–P6 | Abhängig von Datenmodell und X01. | P03-Produktlauf nicht durchführbar; Testkit-Format ist kein Ersatz. |
+| Native P03-`.velin`-Dateien | P0.8, P1–P6 | Abhängig von X01-Feldvertrag und Speicherung (Etappe 3). Das D01/D02-Kerndatenmodell liegt vor. | P03-Produktlauf nicht durchführbar; Testkit-Format ist kein Ersatz. |
 | Windows-/Ubuntu-Systeme | P0.4, P7, P8 | Auf macOS-Host nicht verfügbar. | Plattformabnahme offen. |
 | Referenzhardware | P0.8, P2, P8 | Host ist M1 Pro/16 GB, nicht die P03-Referenz. | P03-Messwerte nicht als Abnahme verwendbar. |
 | Qt-6.8.3/AGL-Linkstub | P0.4, P8 | macOS-27-SDK hat keinen Link-Stub; CMake-Arbeitsumgebung aktiv (ISSUE-013). | Kein akuter Fehler; Risiko bei künftigen macOS-Updates. |
@@ -118,6 +118,6 @@ Die detaillierten verbindlichen Fassungen stehen in P04 und in `REQUIREMENTS.tsv
 
 ## 5. Verbindliche Fortsetzung
 
-Der aktive Entwicklungsstrang ist die abgeschlossene **Etappe 1**. **Etappe 2 · Musikalisches Datenmodell** beginnt nur auf ausdrücklichen neuen Auftrag. Unabhängig davon ist die Freigabestufe **P0 · Vertrag** weiterzuführen: Referenzbeschaffung (P0.5), Inventar-Triage (P0.6), Befehls-/Feldregister (P0.7), native Prüfdaten (P0.8), vollständige Zuordnung (P0.9) und unabhängiger Review (P0.10); P0.4 bleibt wegen der plattformübergreifenden Toolchains teilweise offen.
+Der aktive Entwicklungsstrang ist die abgeschlossene **Etappe 2** (D01/D02-Kerndatenmodell). **Etappe 3 · Bearbeitungslogik, Undo und Speicherung** beginnt nur auf ausdrücklichen neuen Auftrag. Unabhängig davon ist die Freigabestufe **P0 · Vertrag** weiterzuführen: Referenzbeschaffung (P0.5), Inventar-Triage (P0.6), Befehls-/Feldregister (P0.7), native Prüfdaten (P0.8), vollständige Zuordnung (P0.9) und unabhängiger Review (P0.10); P0.4 bleibt wegen der plattformübergreifenden Toolchains teilweise offen.
 
-Die Codebasis für die technische Basis existiert aufgrund des ausdrücklichen Etappe-1-Auftrags (DEC-0009). Die Freigabestufen P0–P8 bleiben davon getrennt. P1 setzt den Abschluss von P0 und einen eigenen Auftrag voraus; Etappe 2 setzt einen eigenen Etappenauftrag voraus.
+Die Codebasis für die technische Basis existiert aufgrund des ausdrücklichen Etappe-1-Auftrags (DEC-0009), das musikalische Kerndatenmodell aufgrund des ausdrücklichen Etappe-2-Auftrags (DEC-0017). Die Freigabestufen P0–P8 bleiben davon getrennt. P1 setzt den Abschluss von P0 und einen eigenen Auftrag voraus; Etappe 3 setzt einen eigenen Etappenauftrag voraus.

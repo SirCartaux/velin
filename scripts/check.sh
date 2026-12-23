@@ -62,4 +62,4 @@ fi
 section "Automatisierte Testserie"
 ctest --preset macos-debug --output-on-failure
 
-printf '\nAlle Prüfungen der Etappe 1 erfolgreich.\n'
+printf '\nAlle Prüfungen erfolgreich.\n'

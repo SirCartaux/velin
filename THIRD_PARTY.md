@@ -1,7 +1,7 @@
 # THIRD_PARTY.md — Abhängigkeiten, Lizenzen und Wartungsbewertung
 
 Stand: 2026-12-23  
-Bezug: Entwicklungsetappe 1; keine Auslieferung, keine Veröffentlichung.
+Bezug: Entwicklungsetappen 1 und 2; keine Auslieferung, keine Veröffentlichung.
 
 ## 1. Projektlizenz
 
@@ -29,6 +29,7 @@ Geprüft mit `scripts/audit-licenses.py` gegen `Cargo.lock`. Die direkten Abhän
 
 | Crate | Version | Lizenz | Zweck |
 |---|---|---|---|
+| `getrandom` | 0.4.4 | MIT OR Apache-2.0 | Betriebssystementropie für `ObjectId::new_v4` (D01) |
 | `serde` | 1.0.230 | MIT OR Apache-2.0 | Serialisierung von Testmanifesten und späterer Felddaten |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | Deterministische JSON-Manifeste |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 | SHA-256 für Fixture- und Manifestnachweise |
@@ -48,6 +49,7 @@ Die aktuell aufgelösten transitiven Abhängigkeiten:
 | `memchr` | 2.8.4 | Unlicense OR MIT |
 | `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 |
+| `r-efi` | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | `serde_core` | 1.0.230 | MIT OR Apache-2.0 |
 | `serde_derive` | 1.0.230 | MIT OR Apache-2.0 |
 | `syn` | 3.0.10 | MIT OR Apache-2.0 |
@@ -56,9 +58,9 @@ Die aktuell aufgelösten transitiven Abhängigkeiten:
 | `version_check` | 0.9.5 | MIT/Apache-2.0 |
 | `zmij` | 1.0.23 | MIT |
 
-Alle aufgelösten Cargo-Lizenzen sind mit GPL-3.0-or-later vereinbar. Der Audit-Lauf prüft auch die Lizenzangabe aller 21 Workspace-Pakete und schlägt bei jeder unbekannten Ausdrucksform fehl. Die Versionen sind durch `Cargo.lock` gebunden; die Toolchain ist auf Rust 1.99.0 gepinnt.
+Alle aufgelösten Cargo-Lizenzen sind mit GPL-3.0-or-later vereinbar. Der Audit-Lauf prüft auch die Lizenzangabe aller 21 Workspace-Pakete und schlägt bei jeder unbekannten Ausdrucksform fehl. Die Versionen sind durch `Cargo.lock` gebunden; die Toolchain ist auf Rust 1.99.0 gepinnt. `getrandom` und die zielabhängige Transitivität `r-efi` kamen mit dem UUIDv4-Entropiebedarf der Etappe 2 hinzu (DEC-0018); aktuell werden 23 externe Cargo-Pakete aufgelöst.
 
-**Aktueller Nutzungsumfang:** `serde`, `serde_json` und `sha2` werden in Etappe 1 vom Testkit und dessen Werkzeugen verwendet. Die ausgelieferte Qt-Anwendung bindet derzeit nur die GPL-lizenzierte Rust-Brücke ohne externe Cargo-Abhängigkeiten ein. Die Regeln gelten trotzdem für spätere Produktnutzung.
+**Aktueller Nutzungsumfang:** `getrandom` wird von `velin-model` für die Erzeugung neuer UUIDv4-Identitäten verwendet. `serde`, `serde_json` und `sha2` werden weiterhin vom Testkit und dessen Werkzeugen genutzt. Die ausgelieferte Qt-Anwendung bindet derzeit nur die GPL-lizenzierte Rust-Brücke ohne externe Cargo-Abhängigkeiten ein. Die Regeln gelten trotzdem für spätere Produktnutzung.
 
 ## 4. Python-Bootstrap-Abhängigkeiten
 

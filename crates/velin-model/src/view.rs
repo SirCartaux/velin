@@ -1,0 +1,143 @@
+//! Sichten und Stimmenauszüge als verknüpfte Darstellungen.
+
+use crate::ObjectId;
+use crate::error::ModelError;
+use crate::structure::VoiceNumber;
+
+/// Eine Maske der vier Stimmen einer Zeile.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct VoiceMask(u8);
+
+impl VoiceMask {
+    /// Alle vier Stimmen.
+    pub const ALL: Self = Self(0b1111);
+
+    /// Erzeugt eine Maske aus vier Stimmenbits.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ModelError::InvalidVoiceMask`] bei leerer Maske oder Bits
+    /// außerhalb der vier Stimmen.
+    pub fn new(bits: u8) -> Result<Self, ModelError> {
+        if bits == 0 || bits & !0b1111 != 0 {
+            return Err(ModelError::InvalidVoiceMask(bits));
+        }
+        Ok(Self(bits))
+    }
+
+    /// Gibt die Bitmaske zurück.
+    #[must_use]
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// Gibt zurück, ob eine Stimme enthalten ist.
+    #[must_use]
+    pub const fn contains(self, voice: VoiceNumber) -> bool {
+        self.0 & (1_u8 << (voice.get() - 1)) != 0
+    }
+
+    /// Erzeugt eine Maske mit genau einer Stimme.
+    #[must_use]
+    pub const fn only(voice: VoiceNumber) -> Self {
+        Self(1_u8 << (voice.get() - 1))
+    }
+}
+
+impl Default for VoiceMask {
+    fn default() -> Self {
+        Self::ALL
+    }
+}
+
+/// Art einer Sicht.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ViewKind {
+    /// Masteransicht des Dokuments.
+    Master,
+    /// Auszug, etwa eine Stimme oder Instrumentengruppe.
+    Excerpt,
+}
+
+/// Anzeige der Tonhöhen in einer Sicht.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PitchDisplay {
+    /// Klingende Tonhöhe.
+    Sounding,
+    /// Geschriebene Tonhöhe.
+    Written,
+}
+
+/// Eine Zeile samt Stimmmaske innerhalb einer Sichtquelle.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ViewStaff {
+    /// Die referenzierte Zeile.
+    pub staff_id: ObjectId,
+    /// Die sichtbaren Stimmen dieser Zeile.
+    pub voices: VoiceMask,
+}
+
+/// Eine Quelle einer Sicht.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ViewSource {
+    /// Der referenzierte Satz.
+    pub score_id: ObjectId,
+    /// Geordnete Zeilen mit ihren Stimm-Masken.
+    pub staves: Vec<ViewStaff>,
+}
+
+impl ViewSource {
+    /// Erzeugt eine Sichtquelle mit leerer Zeilenliste.
+    #[must_use]
+    pub fn new(score_id: ObjectId) -> Self {
+        Self {
+            score_id,
+            staves: Vec::new(),
+        }
+    }
+}
+
+/// Eine verknüpfte Sicht auf einen oder mehrere Sätze.
+///
+/// Die Sicht enthält keine Musik. Sie speichert Quellen, Zeilenreihenfolge und
+/// Stimmmasen; die musikalischen IDs bleiben dieselben wie im Quellant.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScoreView {
+    id: ObjectId,
+    /// Name der Sicht.
+    pub name: String,
+    /// Masteransicht oder Auszug.
+    pub kind: ViewKind,
+    /// Geordnete Quellen.
+    pub sources: Vec<ViewSource>,
+    /// Anzeige der Tonhöhen.
+    pub pitch_display: PitchDisplay,
+    /// Ausgeschlossene Objekt-IDs.
+    pub excluded: Vec<ObjectId>,
+}
+
+impl ScoreView {
+    /// Erzeugt eine leere Sicht.
+    #[must_use]
+    pub fn new(
+        id: ObjectId,
+        name: impl Into<String>,
+        kind: ViewKind,
+        pitch_display: PitchDisplay,
+    ) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            kind,
+            sources: Vec::new(),
+            pitch_display,
+            excluded: Vec::new(),
+        }
+    }
+
+    /// Gibt die Identität der Sicht zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+}
