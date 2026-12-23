@@ -650,3 +650,15 @@ fn create_velin_writes_new_files_and_refuses_existing_targets() {
         Revision::new(12)
     );
 }
+
+#[test]
+fn compensation_measure_flag_round_trips() {
+    let mut fixture = fixture();
+    fixture.document.scores[0].measures[0].set_compensation(true);
+    let temporary = TemporaryDirectory::new();
+    let path = temporary.path().join("ausgleich.velin");
+    write_velin(&fixture.document, Revision::new(1), &path).expect("Datei schreiben");
+    let loaded = read_velin(&path).expect("Datei lesen");
+    assert!(loaded.document.scores[0].measures[0].is_compensation());
+    assert_eq!(loaded.document, fixture.document);
+}

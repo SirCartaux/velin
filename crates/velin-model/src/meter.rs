@@ -176,6 +176,8 @@ pub struct Measure {
     pickup: bool,
     unmeasured: bool,
     hidden_duration: bool,
+    /// Kennzeichnet einen verkürzten Ausgleichstakt nach einer Umverteilung.
+    compensation: bool,
     section: Option<ObjectId>,
 }
 
@@ -209,6 +211,7 @@ impl Measure {
             pickup: false,
             unmeasured: false,
             hidden_duration: false,
+            compensation: false,
             section: None,
         })
     }
@@ -322,6 +325,17 @@ impl Measure {
     #[must_use]
     pub const fn is_hidden_duration(&self) -> bool {
         self.hidden_duration
+    }
+
+    /// Gibt zurück, ob der Takt ein verkürzter Ausgleichstakt ist.
+    #[must_use]
+    pub const fn is_compensation(&self) -> bool {
+        self.compensation
+    }
+
+    /// Setzt das Ausgleichstakt-Kennzeichen.
+    pub fn set_compensation(&mut self, compensation: bool) {
+        self.compensation = compensation;
     }
 
     /// Setzt das Kennzeichen für verborgene Dauer.

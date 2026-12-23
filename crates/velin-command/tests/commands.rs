@@ -1,16 +1,17 @@
 use velin_command::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, CommandError, CommandResult, Cursor,
     DeleteEventCommand, DeleteMeasureCommand, DocumentSession, InsertEventCommand,
-    InsertMeasureCommand, JoinMeasureCommand, RemoveChordHeadCommand, Selection, SelectionRange,
-    SetEventValueCommand, SetHeadPitchCommand, SplitMeasureCommand,
+    InsertMeasureCommand, JoinMeasureCommand, RedistributeMeasuresCommand, RemoveChordHeadCommand,
+    Selection, SelectionRange, SetEventValueCommand, SetHeadPitchCommand, SplitMeasureCommand,
 };
 use velin_document::Revision;
 use velin_model::{
-    Barline, Document, Dots, Event, EventKind, EventSpec, Instrument, Mark, MarkAnchor, MarkKind,
-    Measure, Metadata, NoteHead, NoteValue, ObjectId, PitchDisplay, PitchStep, PlayingRange, Score,
-    ScoreView, SoundingPitch, SoundingRange, Staff, StaffFamily, StaffMeasure, StaffType, Style,
-    TimeAnchor, TimeSignature, Transposition, ViewBreak, ViewBreakKind, ViewKind, ViewSource,
-    ViewStaff, VoiceMask, VoiceNumber, WrittenPitch,
+    Barline, Document, Dots, Event, EventKind, EventSpec, FormLink, FormLinkKind, Instrument, Mark,
+    MarkAnchor, MarkKind, Measure, Metadata, NoteHead, NoteValue, ObjectId, PitchDisplay,
+    PitchStep, PlayingRange, Score, ScoreView, Section, SoundingPitch, SoundingRange, Staff,
+    StaffFamily, StaffMeasure, StaffType, Style, TimeAnchor, TimeSignature, Transposition,
+    ViewBreak, ViewBreakKind, ViewKind, ViewSource, ViewStaff, VoiceMask, VoiceNumber,
+    WrittenPitch,
 };
 use velin_time::Rational64;
 
@@ -1230,4 +1231,533 @@ fn join_rejects_non_adjacent_measures_and_different_meters_without_mutation() {
     assert!(matches!(error, CommandError::InvalidArgument(_)));
     assert_eq!(session.document(), &before);
     assert_eq!(session.revision(), revision_before);
+}
+
+#[test]
+fn preserve_time_redistribution_builds_exact_sequence_and_remaps_events() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let staff_id = fixture.staff_id;
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mark_id = ctx.id();
+    fixture.document.scores[0].marks.push(
+        Mark::new(
+            mark_id,
+            MarkKind::Dynamic,
+            MarkAnchor::Position {
+                time: TimeAnchor::measure_offset(second, rational(1, 2)),
+            },
+            ctx.order(),
+        )
+        .expect("Zeichen"),
+    );
+    fixture.document.views[0].local_breaks.push(ViewBreak::new(
+        ctx.id(),
+        TimeAnchor::measure_offset(first, rational(0, 1)),
+        ViewBreakKind::Line,
+    ));
+    let mut session = fixture.session();
+    for measure_id in [first, second] {
+        for offset in [
+            rational(0, 1),
+            rational(1, 4),
+            rational(1, 2),
+            rational(3, 4),
+        ] {
+            let event = note_event(
+                &mut ctx,
+                staff_id,
+                measure_id,
+                offset,
+                VoiceNumber::ONE,
+                NoteValue::QUARTER,
+                Dots::NONE,
+                &[(written_c(PitchStep::C, 4), 0)],
+            );
+            session
+                .execute(Box::new(InsertEventCommand::new(event)))
+                .expect("Viertelnote einsetzen");
+        }
+    }
+    session.set_selection(Selection {
+        object_ids: vec![second],
+        range: Some(SelectionRange {
+            staff_ids: vec![staff_id],
+            start: TimeAnchor::measure_offset(first, rational(1, 2)),
+            end: TimeAnchor::measure_offset(second, rational(3, 4)),
+        }),
+        measure_ids: vec![second],
+    });
+    session.set_cursor(Some(Cursor {
+        staff_id,
+        measure_id: second,
+        offset: rational(1, 4),
+        voice: VoiceNumber::ONE,
+    }));
+    let before = session.document().clone();
+    let before_selection = session.selection().clone();
+    let before_cursor = session.cursor().cloned();
+    let before_event_ids = [first, second]
+        .into_iter()
+        .flat_map(|measure_id| {
+            event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE)
+                .into_iter()
+                .map(Event::id)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(before_event_ids.len(), 8);
+
+    let new_first = ctx.id();
+    let new_last = ctx.id();
+    let command = RedistributeMeasuresCommand::new(
+        score_id,
+        first,
+        second,
+        signature(3, 4),
+        vec![new_first, new_last],
+    );
+    let preview = session.preview(&command).expect("Vorschau");
+    assert!(preview.summary.contains("Zeiterhalt"));
+    session
+        .execute(Box::new(command))
+        .expect("Taktfolge umverteilen");
+    let after = session.document().clone();
+    let after_selection = session.selection().clone();
+    let after_cursor = session.cursor().cloned();
+
+    let measures = &session.document().scores[0].measures;
+    assert_eq!(measures.len(), 3);
+    assert_eq!(
+        measures.iter().map(Measure::id).collect::<Vec<_>>(),
+        vec![first, new_first, new_last]
+    );
+    assert_eq!(
+        measures
+            .iter()
+            .map(Measure::effective_duration)
+            .collect::<Vec<_>>(),
+        vec![rational(3, 4), rational(3, 4), rational(1, 2)]
+    );
+    assert!(
+        measures
+            .iter()
+            .all(|measure| measure.nominal() == &signature(3, 4))
+    );
+    assert_eq!(
+        measures
+            .iter()
+            .map(Measure::is_compensation)
+            .collect::<Vec<_>>(),
+        vec![false, false, true]
+    );
+    assert!(!measures.iter().any(|measure| measure.id() == second));
+    assert_eq!(measures[0].left_barline(), Barline::Single);
+    assert_eq!(measures[2].right_barline(), Barline::Single);
+
+    for (measure_id, expected_offsets) in [
+        (first, vec![rational(0, 1), rational(1, 4), rational(1, 2)]),
+        (
+            new_first,
+            vec![rational(0, 1), rational(1, 4), rational(1, 2)],
+        ),
+        (new_last, vec![rational(0, 1), rational(1, 4)]),
+    ] {
+        assert_eq!(
+            event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE)
+                .into_iter()
+                .map(|event| event.offset)
+                .collect::<Vec<_>>(),
+            expected_offsets
+        );
+    }
+    let after_event_ids = [first, new_first, new_last]
+        .into_iter()
+        .flat_map(|measure_id| {
+            event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE)
+                .into_iter()
+                .map(Event::id)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(after_event_ids, before_event_ids);
+
+    let mark = session.document().scores[0]
+        .marks
+        .iter()
+        .find(|mark| mark.id() == mark_id)
+        .expect("Zeichen");
+    assert_eq!(
+        mark.anchor,
+        MarkAnchor::Position {
+            time: TimeAnchor::measure_offset(new_last, rational(0, 1)),
+        }
+    );
+    assert_eq!(
+        session.document().views[0].local_breaks[0].anchor,
+        TimeAnchor::measure_offset(first, rational(0, 1))
+    );
+
+    let range = session.selection().range.as_ref().expect("Bereich");
+    assert_eq!(
+        range.start,
+        TimeAnchor::measure_offset(first, rational(1, 2))
+    );
+    assert_eq!(
+        range.end,
+        TimeAnchor::measure_offset(new_last, rational(1, 4))
+    );
+    assert_eq!(session.selection().measure_ids, vec![new_first]);
+    assert_eq!(session.selection().object_ids, vec![new_first]);
+    assert_eq!(
+        session.cursor(),
+        Some(&Cursor {
+            staff_id,
+            measure_id: new_first,
+            offset: rational(1, 2),
+            voice: VoiceNumber::ONE,
+        })
+    );
+
+    assert!(session.undo().expect("Umverteilung zurücknehmen").is_some());
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.selection(), &before_selection);
+    assert_eq!(session.cursor(), before_cursor.as_ref());
+    assert!(session.redo().expect("Umverteilung wiederholen").is_some());
+    assert_eq!(session.document(), &after);
+    assert_eq!(session.selection(), &after_selection);
+    assert_eq!(session.cursor(), after_cursor.as_ref());
+}
+
+#[test]
+fn redistribution_reuses_measure_ids_at_identical_starts_without_compensation() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mut session = fixture.session();
+    let new_a = ctx.id();
+    let new_b = ctx.id();
+    session
+        .execute(Box::new(RedistributeMeasuresCommand::new(
+            score_id,
+            first,
+            second,
+            signature(2, 4),
+            vec![new_a, new_b],
+        )))
+        .expect("auf 2/4 umverteilen");
+    let measures = &session.document().scores[0].measures;
+    assert_eq!(measures.len(), 4);
+    assert_eq!(
+        measures.iter().map(Measure::id).collect::<Vec<_>>(),
+        vec![first, new_a, second, new_b]
+    );
+    assert!(
+        measures
+            .iter()
+            .all(|measure| measure.effective_duration() == rational(1, 2))
+    );
+    assert!(measures.iter().all(|measure| !measure.is_compensation()));
+}
+
+#[test]
+fn redistribute_rejects_crossing_events_and_wrong_id_counts() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::WHOLE,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("ganze Note einsetzen");
+    let before = session.document().clone();
+    let revision_before = session.revision();
+    let command = RedistributeMeasuresCommand::new(
+        score_id,
+        measure_id,
+        measure_id,
+        signature(3, 4),
+        vec![ctx.id()],
+    );
+    let error = session
+        .preview(&command)
+        .expect_err("Vorschau muss den überhängenden Konflikt melden");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    let error = session
+        .execute(Box::new(command))
+        .expect_err("überhängendes Ereignis muss abgelehnt werden");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.revision(), revision_before);
+
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mut session = fixture.session();
+    let before = session.document().clone();
+    let revision_before = session.revision();
+    let error = session
+        .execute(Box::new(RedistributeMeasuresCommand::new(
+            score_id,
+            first,
+            second,
+            signature(3, 4),
+            vec![ctx.id()],
+        )))
+        .expect_err("falsche Zahl neuer Takt-IDs muss abgelehnt werden");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.revision(), revision_before);
+}
+
+#[test]
+fn redistribute_rejects_special_barlines_and_protected_markers() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mut fixture = fixture;
+    fixture.document.scores[0].measures[0].set_right_barline(Barline::Double);
+    let mut session = fixture.session();
+    let before = session.document().clone();
+    let error = session
+        .execute(Box::new(RedistributeMeasuresCommand::new(
+            score_id,
+            first,
+            second,
+            signature(3, 4),
+            vec![ctx.id(), ctx.id()],
+        )))
+        .expect_err("innerer Doppelstrich muss abgelehnt werden");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mut fixture = fixture;
+    fixture.document.views[0].local_breaks.push(ViewBreak::new(
+        ctx.id(),
+        TimeAnchor::measure_offset(second, rational(0, 1)),
+        ViewBreakKind::Line,
+    ));
+    let mut session = fixture.session();
+    let before = session.document().clone();
+    let error = session
+        .execute(Box::new(RedistributeMeasuresCommand::new(
+            score_id,
+            first,
+            second,
+            signature(3, 4),
+            vec![ctx.id(), ctx.id()],
+        )))
+        .expect_err("Sichtumbruch innerhalb eines neuen Takts muss abgelehnt werden");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mut fixture = fixture;
+    fixture.document.scores[0].form_links.push(FormLink::new(
+        ctx.id(),
+        FormLinkKind::Segno,
+        TimeAnchor::measure_offset(second, rational(1, 4)),
+    ));
+    let mut session = fixture.session();
+    let before = session.document().clone();
+    let error = session
+        .execute(Box::new(RedistributeMeasuresCommand::new(
+            score_id,
+            first,
+            second,
+            signature(3, 4),
+            vec![ctx.id(), ctx.id()],
+        )))
+        .expect_err("Formeintrag innerhalb eines neuen Takts muss abgelehnt werden");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mut fixture = fixture;
+    fixture.document.scores[0]
+        .sections
+        .push(Section::new(ctx.id(), "A", first));
+    let mut session = fixture.session();
+    let before = session.document().clone();
+    let error = session
+        .execute(Box::new(RedistributeMeasuresCommand::new(
+            score_id,
+            first,
+            second,
+            signature(3, 4),
+            vec![ctx.id(), ctx.id()],
+        )))
+        .expect_err("Abschnitt im Bereich muss abgelehnt werden");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+}
+
+#[test]
+fn measure_can_be_shorter_than_its_nominal_signature() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mut session = fixture.session();
+    session
+        .execute(Box::new(ChangeMeasureSignatureCommand::new(
+            score_id,
+            first,
+            signature(3, 4),
+            rational(1, 2),
+        )))
+        .expect("3/4 mit realer 2/4-Länge setzen");
+    let score = &session.document().scores[0];
+    assert_eq!(score.measures[0].nominal(), &signature(3, 4));
+    assert_eq!(score.measures[0].effective_duration(), rational(1, 2));
+    assert_eq!(score.measures[1].id(), second);
+    assert_eq!(score.measures[1].nominal(), &signature(4, 4));
+    assert_eq!(
+        score.measure_starts().expect("Taktstarts"),
+        vec![Rational64::ZERO, rational(1, 2)]
+    );
+}
+
+#[test]
+fn redistribution_of_a_later_range_keeps_earlier_measures_untouched() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 3);
+    let score_id = fixture.document.scores[0].id();
+    let staff_id = fixture.staff_id;
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let third = fixture.measure_ids[2];
+    let mut session = fixture.session();
+    let first_event = note_event(
+        &mut ctx,
+        staff_id,
+        first,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(first_event)))
+        .expect("Ereignis im ersten Takt");
+    for measure_id in [second, third] {
+        for offset in [
+            rational(0, 1),
+            rational(1, 4),
+            rational(1, 2),
+            rational(3, 4),
+        ] {
+            let event = note_event(
+                &mut ctx,
+                staff_id,
+                measure_id,
+                offset,
+                VoiceNumber::ONE,
+                NoteValue::QUARTER,
+                Dots::NONE,
+                &[(written_c(PitchStep::C, 4), 0)],
+            );
+            session
+                .execute(Box::new(InsertEventCommand::new(event)))
+                .expect("Viertelnote einsetzen");
+        }
+    }
+    let first_measure_before = session.document().scores[0].measures[0].clone();
+    let first_events_before = event_in_voice(&session, staff_id, first, VoiceNumber::ONE)
+        .into_iter()
+        .map(Event::id)
+        .collect::<Vec<_>>();
+    let new_a = ctx.id();
+    let new_b = ctx.id();
+    session
+        .execute(Box::new(RedistributeMeasuresCommand::new(
+            score_id,
+            second,
+            third,
+            signature(3, 4),
+            vec![new_a, new_b],
+        )))
+        .expect("Bereich ab Takt 2 umverteilen");
+    let score = &session.document().scores[0];
+    assert_eq!(score.measures.len(), 4);
+    assert_eq!(score.measures[0], first_measure_before);
+    assert_eq!(
+        score.measures.iter().map(Measure::id).collect::<Vec<_>>(),
+        vec![first, second, new_a, new_b]
+    );
+    assert_eq!(
+        score
+            .measures
+            .iter()
+            .map(Measure::effective_duration)
+            .collect::<Vec<_>>(),
+        vec![
+            rational(1, 1),
+            rational(3, 4),
+            rational(3, 4),
+            rational(1, 2)
+        ]
+    );
+    assert!(score.measures[3].is_compensation());
+    assert_eq!(
+        event_in_voice(&session, staff_id, first, VoiceNumber::ONE)
+            .into_iter()
+            .map(|event| event.id())
+            .collect::<Vec<_>>(),
+        first_events_before
+    );
+    assert_eq!(
+        event_in_voice(&session, staff_id, second, VoiceNumber::ONE)
+            .into_iter()
+            .map(|event| event.offset)
+            .collect::<Vec<_>>(),
+        vec![rational(0, 1), rational(1, 4), rational(1, 2)]
+    );
+    assert_eq!(
+        event_in_voice(&session, staff_id, new_a, VoiceNumber::ONE)
+            .into_iter()
+            .map(|event| event.offset)
+            .collect::<Vec<_>>(),
+        vec![rational(0, 1), rational(1, 4), rational(1, 2)]
+    );
+    assert_eq!(
+        event_in_voice(&session, staff_id, new_b, VoiceNumber::ONE)
+            .into_iter()
+            .map(|event| event.offset)
+            .collect::<Vec<_>>(),
+        vec![rational(0, 1), rational(1, 4)]
+    );
 }
