@@ -3,6 +3,8 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
+class ScorePage;
 #include <QString>
 #include <QUrl>
 
@@ -18,6 +20,9 @@ class VelinBridge final : public QObject {
   public:
     explicit VelinBridge(QObject* parent = nullptr);
 
+    Q_INVOKABLE void attachPage(QObject* parent);
+    Q_INVOKABLE void appearance(const QString& title, bool dark);
+    Q_INVOKABLE QString exportPage(const QUrl& file);
     ~VelinBridge() override;
     Q_INVOKABLE QString request(const QString& command);
     Q_INVOKABLE QString localPath(const QUrl& url) const;
@@ -28,6 +33,7 @@ class VelinBridge final : public QObject {
     [[nodiscard]] bool debugBuild() const;
 
   private:
+    QPointer<ScorePage> m_page;
     VelinEditor* m_editor = nullptr;
     int m_abiVersion;
     QString m_coreVersion;

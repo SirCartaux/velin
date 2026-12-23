@@ -34,6 +34,8 @@ section "C++-Formatierung"
 CPP_FILES=(
     crates/velin-ui-bridge/include/velin/ui_bridge.h
     apps/velin-desktop/src/main.cpp
+    apps/velin-desktop/src/ScorePage.cpp
+    apps/velin-desktop/src/ScorePage.h
     apps/velin-desktop/src/VelinBridge.cpp
     apps/velin-desktop/src/VelinBridge.h
     tests/qt_bridge_integration_test.cpp

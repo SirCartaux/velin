@@ -357,6 +357,9 @@ version = "0.1.0"
 [[package]]
 name = "velin-layout"
 version = "0.1.0"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "velin-midi"
@@ -425,6 +428,7 @@ dependencies = [
  "serde_json",
  "velin-command",
  "velin-format",
+ "velin-layout",
  "velin-model",
  "velin-time",
 ]

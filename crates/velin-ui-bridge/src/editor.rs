@@ -148,6 +148,7 @@ enum Request {
 }
 
 pub(crate) struct Editor {
+    layout: [velin_layout::MeasureCache; 32],
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
 }
@@ -157,6 +158,7 @@ impl Editor {
         let mut session = DocumentSession::new(piano()?)?;
         session.mark_saved();
         Ok(Self {
+            layout: std::array::from_fn(|_| Default::default()),
             session,
             file: None,
         })
@@ -191,7 +193,8 @@ impl Editor {
                 if hash != velin_format::file_sha256(&path)? {
                     return Err("Datei wurde während des Lesens geändert".into());
                 }
-                let candidate = Self {
+                let mut candidate = Self {
+                    layout: std::array::from_fn(|_| Default::default()),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
                 };
@@ -389,7 +392,7 @@ impl Editor {
         Ok(())
     }
 
-    fn snapshot(&self) -> Result<Value> {
+    fn snapshot(&mut self) -> Result<Value> {
         let doc = self.session.document();
         let msg =
             "Diese Vorschau öffnet nur einfache Vélin-Klavierstücke mit 16 Takten im 4/4-Takt.";
@@ -416,6 +419,7 @@ impl Editor {
             return Err(msg.into());
         }
         let mut notes = Vec::new();
+        let mut plans = Vec::new();
         for (line, staff) in score.instruments[0].staves.iter().enumerate() {
             let clef = if line == 0 {
                 Clef::G {
@@ -442,6 +446,7 @@ impl Editor {
                 if measure.voices.voices[1..].iter().any(|v| !v.is_empty()) {
                     return Err(msg.into());
                 }
+                let mut entries = Vec::new();
                 for e in &measure.voices.voices[0] {
                     let tick = e.offset.checked_mul(Rational64::new(8, 1)?)?;
                     let length = e.base_value.exponent();
@@ -471,12 +476,26 @@ impl Editor {
                             alterations.push(alter.numerator());
                         }
                     }
+                    entries.push(velin_layout::Entry {
+                        start: u8::try_from(tick.numerator())?,
+                        ticks: 8u8 >> (-length),
+                        heads: heights
+                            .iter()
+                            .zip(alterations.iter())
+                            .map(|(&h, &sign)| {
+                                ((if line == 0 { 6 } else { -6 }) - h as i8, sign as i8)
+                            })
+                            .collect(),
+                    });
                     notes.push(json!({"staff":line,"slot":bar*8+tick.numerator() as usize,"length":length,"pitches":heights,"alterations":alterations}));
                 }
+                plans.push(serde_json::to_value(
+                    self.layout[16 * line + bar].update(&entries)?,
+                )?);
             }
         }
         Ok(
-            json!({"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
+            json!({"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
             "path":self.file.as_ref().map(|f|&f.0),"title":doc.metadata.title}),
         )
     }

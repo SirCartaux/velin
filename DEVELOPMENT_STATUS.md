@@ -4,7 +4,7 @@
 
 Etappen 3 bis 6 in Arbeit. P0 bleibt offen. Der Qt-Editor arbeitet über ABI 2 mit derselben Rust-Befehlssitzung wie die Kerntests. Die erste bearbeitbare Ansicht zeigt Klavier mit 16 Takten in 4/4. Bedienung siehe README. D04 teilt überhängende Akkorde und Pausen bei darstellbaren Grenzen und bindet jeden Kopf. Angeschnittene Teilungsgruppen bleiben gesperrt.
 
-Nächste Schritte sind ein gemeinsames Satzmodell in Rust, automatische Balken und Pausen, vollständige Eingabe nach B02 und die Wiederherstellung im Fenster. Die erste Ansicht verwendet noch ein festes Achtelraster, synchrone Dateizugriffe und ein Canvas für die Seite. Reine Zeigerbewegung aktualisiert nur die Vorschau. Die Bildschirmtests ersetzen keine Abnahme nach V04.
+Nächste Schritte sind variable Taktbreiten, vollständige Eingabe nach B02 und die Wiederherstellung im Fenster. Die erste Ansicht verwendet noch ein festes Achtelraster, synchrone Dateizugriffe und einen gemeinsamen Vektorzeichenweg für Bildschirm, PDF und SVG. velin-layout plant pro Zeilentakt Köpfe, Vorzeichen, Hälse, Balken und sichtbare Pausen. Qt puffert die Glyphenpfade. Reine Zeigerbewegung aktualisiert nur die Vorschau. Die Bildschirmtests ersetzen keine Abnahme nach V04.
 
 ## Historische Zwischenstände vor dem Klaviereditor
 

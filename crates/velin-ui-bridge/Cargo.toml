@@ -20,3 +20,4 @@ velin-format.workspace = true
 velin-time.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+velin-layout = { path = "../velin-layout" }

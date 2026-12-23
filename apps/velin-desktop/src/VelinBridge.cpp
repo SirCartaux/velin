@@ -2,9 +2,27 @@
 
 #include "VelinBridge.h"
 
+#include "ScorePage.h"
 #include "velin/ui_bridge.h"
 
 #include <QDebug>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+void VelinBridge::attachPage(QObject* parent) {
+    auto* item = qobject_cast<QQuickItem*>(parent);
+    if (item && !m_page)
+        m_page = new ScorePage(item);
+}
+void VelinBridge::appearance(const QString& title, bool dark) {
+    if (m_page)
+        m_page->setAppearance(title, dark);
+}
+QString VelinBridge::exportPage(const QUrl& file) {
+    if (!m_page || !file.isLocalFile())
+        return QStringLiteral("Lokalen Speicherort wählen.");
+    return m_page->exportFile(file.toLocalFile());
+}
 
 VelinBridge::VelinBridge(QObject* parent)
     : QObject(parent), m_abiVersion(static_cast<int>(velin_abi_version())),
@@ -53,5 +71,12 @@ QString VelinBridge::request(const QString& command) {
         });
     if (status != 0)
         return QStringLiteral(R"({"error":"Fehler im Dokumentkern"})");
+    if (m_page) {
+        auto snapshot = QJsonDocument::fromJson(response.toUtf8()).object();
+        if (snapshot.contains(QStringLiteral("plans"))) {
+            m_page->setPlans(snapshot.take(QStringLiteral("plans")).toArray());
+            return QString::fromUtf8(QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
+        }
+    }
     return response;
 }

@@ -15,7 +15,7 @@ Verwendet über die offizielle Open-Source-Ausgabe **Qt 6.8.3 für macOS `clang_
 
 Genutzte Qt Module:
 
-- Laufzeit: `QtCore`, `QtGui`, `QtQml`, `QtQuick` sowie die von Qt Quick transitiv eingebundenen Module (`QtQmlModels`, `QtQmlMeta`, `QtQmlWorkerScript`, `QtNetwork`, `QtOpenGL`),
+- Laufzeit: `QtCore`, `QtGui`, `QtSvg` (Vektorausgabe), `QtQml`, `QtQuick` sowie die von Qt Quick transitiv eingebundenen Module (`QtQmlModels`, `QtQmlMeta`, `QtQmlWorkerScript`, `QtNetwork`, `QtOpenGL`),
 - Tests: `QtTest` (nicht Bestandteil der Anwendung),
 - Build-/Werkzeugkonfiguration: `QtQmlTools`, `QtTools`.
 

@@ -1,6 +1,6 @@
 # Vélin · Klaviereditor in Entwicklung
 
-Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 16 Takten in 4/4. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Speichere regelmäßig. Automatische Wiederherstellung im Fenster und Wiedergabe fehlen noch.
+Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 16 Takten in 4/4. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Über Export lässt sich die Seite als A4-PDF oder SVG mit Vektorpfaden ausgeben. Speichere regelmäßig. Automatische Wiederherstellung im Fenster und Wiedergabe fehlen noch.
 
 | Bedienung | Wirkung |
 |---|---|

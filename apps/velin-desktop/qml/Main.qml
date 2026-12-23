@@ -67,7 +67,7 @@ Window {
         }
         warning = ""
         stateData = response
-        sheet.requestPaint()
+        velinBridge.appearance(name,dark)
         return true
     }
     function resetPosition() {
@@ -118,8 +118,11 @@ Window {
         zoom = Math.max(0.7,Math.min(1.6,Math.round((zoom+delta)*10)/10))
         Qt.callLater(keepVisible)
     }
-    Component.onCompleted: send({op:"state"})
-    onDarkChanged: sheet.requestPaint()
+    Component.onCompleted: {
+        velinBridge.attachPage(sheet)
+        send({op:"state"})
+    }
+    onDarkChanged: velinBridge.appearance(name,dark)
 
     FileDialog {
         id: openDialog
@@ -132,6 +135,13 @@ Window {
         defaultSuffix: "velin"
         nameFilters: ["Vélin (*.velin)"]
         onAccepted: root.send({op:"save",path:velinBridge.localPath(selectedFile)})
+    }
+    FileDialog {
+        id: exportDialog
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: selectedNameFilter.index===1 ? "svg":"pdf"
+        nameFilters: ["PDF (*.pdf)","SVG (*.svg)"]
+        onAccepted: root.warning=velinBridge.exportPage(selectedFile)
     }
     MessageDialog {
         id: confirmDialog
@@ -196,10 +206,11 @@ Window {
             Tool { text: "Neu"; onClicked: root.guard("new") }
             Tool { text: "Öffnen"; onClicked: root.guard("open") }
             Tool { text: "Speichern"; onClicked: root.save() }
+            Tool { text: "Export"; hint: "Als PDF oder SVG exportieren"; onClicked: exportDialog.open() }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 17; width: Math.min(350,root.width-(root.width<920?500:640)); elide: Text.ElideMiddle
+            y: 17; width: Math.min(350,root.width-620); elide: Text.ElideMiddle
             horizontalAlignment: Text.AlignHCenter
             text: root.name + (root.stateData.dirty ? "  •":"")
             font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink
@@ -339,7 +350,7 @@ Window {
             event.accepted=true
             root.keepVisible()
         }
-        Canvas {
+        Item {
             id: sheet
             width: Math.round(Math.max(680,Math.min(area.width-64,1120))*root.zoom)
             height: Math.round(width*297/210)
@@ -361,10 +372,10 @@ Window {
                 visible: root.writing && !!pos
                 text: root.rest ? ["\ue4e3","\ue4e4","\ue4e5","\ue4e6"][-root.length]
                      : root.length===0 ? "\ue0a2":root.length===-1 ? "\ue0a3":"\ue0a4"
-                font.family: "Bravura"; font.pixelSize: Math.round(36*sheet.unit)
+                font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
                 color: root.ink; opacity: 0.4
                 x: pos ? sheet.xPos(pos.slot)*sheet.unit : 0
-                y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):((pos.staff===0?6:-6)-pos.pitch)*4.5))*sheet.unit-baselineOffset:0
+                y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):((pos.staff===0?6:-6)-pos.pitch)*(14/3)))*sheet.unit-baselineOffset:0
             }
             function hit(px,py) {
                 const x=px/unit, y=py/unit
@@ -377,9 +388,9 @@ Window {
                 const snap=root.writing ? root.stride:1
                 const base=row*32+col*8
                 const hit=root.stateData.events.find(e=>e.staff===line && e.slot>=base && e.slot<base+8 && Math.abs(x-xPos(e.slot)-5)<12)
-                if(hit)return {staff:line,slot:hit.slot,pitch:(line===0?6:-6)+Math.round(-dy/4.5)}
+                if(hit)return {staff:line,slot:hit.slot,pitch:(line===0?6:-6)+Math.round(-dy*3/14)}
                 const t=Math.max(0,Math.min(8-snap,Math.round(raw/snap)*snap))
-                return {staff:line,slot:row*32+col*8+t,pitch:(line===0?6:-6)-Math.round(dy/4.5)}
+                return {staff:line,slot:row*32+col*8+t,pitch:(line===0?6:-6)-Math.round(dy*3/14)}
             }
             MouseArea {
                 anchors.fill: parent; hoverEnabled: true
@@ -399,90 +410,6 @@ Window {
                     if (!pos) return
                     if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
                     else {root.staff=pos.staff;root.slot=pos.slot;root.step=pos.pitch;root.warning=""}
-                }
-            }
-            onPaint: {
-                const ctx=getContext("2d")
-                ctx.reset()
-                ctx.scale(unit,unit)
-                ctx.fillStyle=root.paper
-                ctx.fillRect(0,0,1120,1584)
-                ctx.fillStyle=root.dark?"#f5f5f5":"#171717"; ctx.strokeStyle=ctx.fillStyle
-                function line(a,b,c,d,w) {
-                    ctx.beginPath();ctx.lineWidth=w
-                    ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke()
-                }
-                function glyph(s,x,y,size) {
-                    ctx.font=size+"px Bravura"
-                    ctx.fillText(s,x,y)
-                }
-                function drawEvent(e,signs) {
-                    const x=sheet.xPos(e.slot), center=sheet.yPos(e.slot,e.staff), n=e.length
-                    if (!e.pitches.length) {
-                        glyph(["\ue4e3","\ue4e4","\ue4e5","\ue4e6"][-n],x,center+(n===0?-9:0),36)
-                        return
-                    }
-                    let column=0
-                    for(let i=0;i<e.pitches.length;i++) {
-                        const pitch=e.pitches[i], sign=e.alterations[i]
-                        if((signs.get(pitch)||0)!==sign) {
-                            glyph(["\ue260","\ue261","\ue262"][sign+1],x-11-10*column,center+((e.staff===0?6:-6)-pitch)*4.5,36)
-                            column++
-                        }
-                        signs.set(pitch,sign)
-                    }
-                    const offsets=e.pitches.map(p=>(e.staff===0?6:-6)-p).sort((a,b)=>a-b)
-                    const top=offsets[0], bottom=offsets[offsets.length-1], up=bottom+top>0
-                    for (let j=6;j<=Math.max(-top,bottom);j+=2) {
-                        if (j<=bottom) line(x-3,center+j*4.5,x+14,center+j*4.5,1.35)
-                        if (j<=-top) line(x-3,center-j*4.5,x+14,center-j*4.5,1.35)
-                    }
-                    if(up) offsets.reverse()
-                    let previous=100, displaced=false
-                    for(const diff of offsets) {
-                        displaced=Math.abs(diff-previous)===1 && !displaced
-                        const dx=displaced ? (up?1:-1)*(n===0?14:9.7):0
-                        glyph(n===0?"\ue0a2":n===-1?"\ue0a3":"\ue0a4",x+dx,center+diff*4.5,36)
-                        previous=diff
-                    }
-                    if(n===0)return
-                    const xx=x+(up ? 10.3:0.6)
-                    const end=center+(up ? Math.min(0,top*4.5-32):Math.max(0,bottom*4.5+32))
-                    line(xx,center+(up?bottom:top)*4.5,xx,end,1.2)
-                    if(n===-3)glyph(up?"\ue240":"\ue241",xx-0.5,end,36)
-                }
-                const events=new Map()
-                for(const e of root.stateData.events) {
-                    const key=e.staff*16+Math.floor(e.slot/8)
-                    if(!events.has(key))events.set(key,[])
-                    events.get(key).push(e)
-                }
-                ctx.font="46px 'Source Serif 4'"
-                ctx.fillText(root.name,560-ctx.measureText(root.name).width/2,104)
-                ctx.font="17px Inter"
-                ctx.fillText("Klavier",531,137)
-                for(let r=0;r<4;r++) {
-                    const center=205+r*246
-                    for(let l=0;l<2;l++) {
-                        const cy=center+l*104
-                        for(let i=-2;i<=2;i++)line(80,cy+i*9,1040,cy+i*9,0.9)
-                        glyph(l===0?"\ue050":"\ue062",89,cy+(l===0?9:-9),36)
-                        if (r===0) {
-                            glyph("\ue084",132,cy-9,36);glyph("\ue084",132,cy+9,36)
-                        }
-                        for (let b=0;b<4;b++) {
-                            const bar=events.get(l*16+r*4+b)
-                            if (bar) {
-                                const signs=new Map()
-                                for(const event of bar.sort((a,b)=>a.slot-b.slot))drawEvent(event,signs)
-                            }
-                            else glyph("\ue4e3",262+218*b,cy-9,36)
-                        }
-                    }
-                    line(80,center-18,80,center+122,1.4)
-                    for(let k=1;k<=4;k++)line(k===4 ? 1040:169+k*218,center-18,k===4?1040:169+k*218,center+122,1.25)
-                    ctx.font="12px Inter";ctx.fillStyle=root.muted
-                    ctx.fillText(String(4*r+1),78,center-37);ctx.fillStyle=root.ink
                 }
             }
         }

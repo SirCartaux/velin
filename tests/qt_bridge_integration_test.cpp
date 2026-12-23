@@ -3,6 +3,7 @@
 #include "VelinBridge.h"
 #include "velin/ui_bridge.h"
 
+#include <QFile>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QJSValue>
@@ -10,6 +11,7 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
 #include <memory>
@@ -115,12 +117,32 @@ void QtBridgeIntegrationTest::pianoEditor() {
         QTest::qWait(250);
         QVERIFY(window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW")));
     }
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const QString prefix =
+        qEnvironmentVariable("VELIN_PREVIEW", directory.filePath(QStringLiteral("page")));
+    QVERIFY(!bridge.exportPage(QUrl::fromLocalFile(prefix + QStringLiteral(".velin"))).isEmpty());
+    for (const auto& extension : {QStringLiteral(".pdf"), QStringLiteral(".svg")}) {
+        const auto path = prefix + extension;
+        QCOMPARE(bridge.exportPage(QUrl::fromLocalFile(path)), QString());
+        QFile output(path);
+        QVERIFY(output.open(QIODevice::ReadOnly));
+        const auto content = output.readAll();
+        if (extension == QStringLiteral(".pdf")) {
+            QVERIFY(content.startsWith("%PDF-"));
+            QVERIFY(!content.contains("/Subtype /Image"));
+        } else {
+            QVERIFY(content.contains("<path"));
+            QVERIFY(!content.contains("<image"));
+            QVERIFY(!content.contains("<text"));
+        }
+    }
     QTest::keyClick(window, Qt::Key_Left);
     QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
     QCOMPARE(window->property("warning").toString(), QString());
     QCOMPARE(window->property("chosenPitch").toInt(), 9);
     if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
-        const auto prefix = qEnvironmentVariable("VELIN_PREVIEW");
+        const auto imagePrefix = qEnvironmentVariable("VELIN_PREVIEW");
         window->setProperty("writing", false);
         for (const auto size :
              {QSize(760, 520), QSize(1024, 768), QSize(1440, 900), QSize(1920, 1080)}) {
@@ -131,8 +153,8 @@ void QtBridgeIntegrationTest::pianoEditor() {
                 QTest::qWait(300);
                 const auto shot = window->grabWindow();
                 QCOMPARE(shot.deviceIndependentSize(), QSizeF(size));
-                QVERIFY(
-                    shot.save(prefix + QStringLiteral("-%1-%2.png").arg(size.width()).arg(dark)));
+                QVERIFY(shot.save(imagePrefix +
+                                  QStringLiteral("-%1-%2.png").arg(size.width()).arg(dark)));
             }
         }
         window->setProperty("propertiesOpen", false);

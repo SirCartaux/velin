@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "ScorePage.h"
+
+#include <QFileInfo>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QSaveFile>
+#include <QSvgGenerator>
+#include <cmath>
+
+namespace {
+constexpr qreal pageWidth = 1120.0;
+constexpr qreal pageHeight = pageWidth * 297.0 / 210.0;
+constexpr qreal sp = pageWidth * 1.75 / 210.;
+void stroke(QPainterPath& path, QPointF from, QPointF to, qreal width) {
+    const auto vector = to - from;
+    const auto length = std::hypot(vector.x(), vector.y());
+    if (length <= 0.)
+        return;
+    const auto normal = QPointF(-vector.y(), vector.x()) * (width / (2 * length));
+    path.moveTo(from + normal);
+    path.lineTo(to + normal);
+    path.lineTo(to - normal);
+    path.lineTo(from - normal);
+    path.closeSubpath();
+}
+QFont font(const QString& name, int size) {
+    QFont result(name);
+    result.setPixelSize(size);
+    result.setHintingPreference(QFont::PreferNoHinting);
+    return result;
+}
+}  // namespace
+ScorePage::ScorePage(QQuickItem* parent) : QQuickPaintedItem(parent) {
+    setZ(-1);
+    setOpaquePainting(true);
+    setSize(parent->size());
+    const auto resize = [this, parent] { setSize(parent->size()); };
+    connect(parent, &QQuickItem::widthChanged, this, resize);
+    connect(parent, &QQuickItem::heightChanged, this, resize);
+    m_staff.setFillRule(Qt::WindingFill);
+    for (int row = 0; row < 4; ++row) {
+        const qreal center = 205 + row * 246;
+        for (int staff = 0; staff < 2; ++staff) {
+            const auto y = center + 104 * staff;
+            for (int i = -2; i <= 2; ++i)
+                stroke(m_staff, {80, y + i * sp}, {1040, y + i * sp}, 0.1 * sp);
+            appendGlyph(m_staff, staff == 0 ? QStringLiteral("\uE050") : QStringLiteral("\uE062"),
+                        89, y + (staff == 0 ? sp : -sp));
+            if (row == 0) {
+                appendGlyph(m_staff, QStringLiteral("\uE084"), 132, y - sp);
+                appendGlyph(m_staff, QStringLiteral("\uE084"), 132, y + sp);
+            }
+        }
+        for (int k = 0; k <= 4; ++k) {
+            const qreal x = k == 0 ? 80 : k == 4 ? 1040 : 169 + 218 * k;
+            stroke(m_staff, {x, center - 2 * sp}, {x, center + 104 + 2 * sp}, 0.16 * sp);
+        }
+        m_staff.addText(78, center - 37, font(QStringLiteral("Inter"), 12),
+                        QString::number(1 + 4 * row));
+    }
+}
+void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y) {
+    if (!m_glyphs.contains(glyph)) {
+        QPainterPath outline;
+        outline.addText(0, 0, font(QStringLiteral("Bravura"), 36), glyph);
+        m_glyphs.insert(glyph, QTransform::fromScale(sp / 9., sp / 9.).map(outline));
+    }
+    path.addPath(m_glyphs.value(glyph).translated(x, y));
+}
+void ScorePage::setPlans(const QJsonArray& plans) {
+    if (plans.size() != 32 || plans == m_plans)
+        return;
+    m_bars.resize(32);
+    for (qsizetype i = 0; i < 32; ++i) {
+        if (i < m_plans.size() && plans[i] == m_plans[i])
+            continue;
+        const auto bar = plans.at(i);
+        QPainterPath path;
+        path.setFillRule(Qt::WindingFill);
+        const qreal x = 190 + 218 * static_cast<int>(i % 4);
+        const qreal y = 205 + 246 * static_cast<int>(i % 16 / 4) + 104 * static_cast<int>(i / 16);
+        const auto glyphs = bar[QStringLiteral("glyphs")].toArray();
+        for (const auto& item : glyphs) {
+            const auto g = item.toArray();
+            appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp,
+                        y + g.at(2).toDouble() * sp);
+        }
+        const auto lines = bar[QStringLiteral("lines")].toArray();
+        for (const auto& item : lines) {
+            const auto l = item.toArray();
+            stroke(path, {x + l.at(0).toDouble() * sp, y + l.at(1).toDouble() * sp},
+                   {x + l.at(2).toDouble() * sp, y + l.at(3).toDouble() * sp},
+                   l.at(4).toDouble() * sp);
+        }
+        m_bars[i] = path;
+    }
+    m_plans = plans;
+    update();
+}
+void ScorePage::rebuildTitle() {
+    m_header = QPainterPath();
+    auto titleFont = font(QStringLiteral("Source Serif 4"), 45);
+    titleFont.setWeight(QFont::DemiBold);
+    const auto title = QFontMetrics(titleFont).elidedText(m_title, Qt::ElideMiddle, 940);
+    m_header.addText(0, 104, titleFont, title);
+    m_header.translate(560 - m_header.boundingRect().center().x(), 0);
+    QPainterPath instrument;
+    instrument.addText(0, 137, font(QStringLiteral("Inter"), 17), QStringLiteral("Klavier"));
+    m_header.addPath(instrument.translated(560 - instrument.boundingRect().center().x(), 0));
+}
+void ScorePage::setAppearance(const QString& name, bool dark) {
+    if (name != m_title) {
+        m_title = name;
+        rebuildTitle();
+    }
+    m_dark = dark;
+    update();
+}
+void ScorePage::draw(QPainter& painter, qreal scale, bool dark) const {
+    painter.scale(scale, scale);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.fillRect(QRectF(0, 0, pageWidth, pageHeight),
+                     dark ? QColor(48, 48, 48) : QColor(Qt::white));
+    const QColor ink = dark ? QColor(245, 245, 245) : QColor(23, 23, 23);
+    painter.fillPath(m_header, ink);
+    painter.fillPath(m_staff, ink);
+    for (const auto& path : m_bars)
+        painter.fillPath(path, ink);
+}
+void ScorePage::paint(QPainter* painter) {
+    draw(*painter, width() / pageWidth, m_dark);
+}
+QString ScorePage::exportFile(const QString& fileName) const {
+    const auto suffix = QFileInfo(fileName).suffix().toLower();
+    if (suffix != QStringLiteral("pdf") && suffix != QStringLiteral("svg"))
+        return QStringLiteral("Bitte .pdf oder .svg wählen.");
+    if (m_plans.size() != 32)
+        return QStringLiteral("Noch keine Seite verfügbar.");
+    QSaveFile file(fileName);
+    if (!file.open(QIODevice::WriteOnly))
+        return file.errorString();
+    const auto error = QStringLiteral("Die Notenseite konnte nicht ausgegeben werden.");
+    if (suffix == QStringLiteral("pdf")) {
+        QPdfWriter pdf(&file);
+        pdf.setTitle(m_title);
+        pdf.setResolution(1200);
+        pdf.setPageSize(QPageSize(QPageSize::A4));
+        pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
+        QPainter painter(&pdf);
+        if (!painter.isActive())
+            return error;
+        draw(painter, pdf.width() / pageWidth, false);
+        if (!painter.end())
+            return error;
+    } else {
+        QSvgGenerator svg;
+        svg.setOutputDevice(&file);
+        svg.setResolution(254);
+        svg.setSize(QSize(2100, 2970));
+        svg.setViewBox(QRectF(0, 0, pageWidth, pageHeight));
+        svg.setTitle(m_title);
+        QPainter painter(&svg);
+        if (!painter.isActive())
+            return error;
+        draw(painter, 1, false);
+        if (!painter.end())
+            return error;
+    }
+    if (!file.commit())
+        return file.errorString();
+    return {};
+}

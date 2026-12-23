@@ -11,3 +11,4 @@ description = "Notensatz und Partituransichten"
 workspace = true
 
 [dependencies]
+serde.workspace = true

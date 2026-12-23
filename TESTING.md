@@ -369,3 +369,7 @@ QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software VELIN_PREVIEW="$PWD/build/pr
 ```
 
 Der Lauf prüfte 760 × 520, 1024 × 768, 1440 × 900 und 1920 × 1080 jeweils hell und dunkel, dunkel mit Eigenschaftenpanel. Keine Pixelabnahme, kein GPU-Benchmark und keine Prüfung nativer Dateidialoge.
+
+## Satz und Vektorausgabe
+
+`velin-layout` vergleicht alle 256 Achtelbelegungen mit vollständigem Neusatz, einschließlich umgekehrter Eingabereihenfolge. Leere Zeit wird grafisch aufgefüllt. Weitere Tests prüfen Balkengrenzen, Alterationen und gesperrte Intervalle. Der Qt-Test schreibt eine PDF und eine SVG ins temporäre Testverzeichnis oder beim obigen Aufruf neben die Vorschau. Die Ausgabe enthält Vektorpfade. Mit pdfinfo wurde eine A4-Seite bestätigt und mit pdftoppm gerendert. Die vollständige Debug-Prüfreihe bestand mit 9/9 Gruppen.

@@ -3,6 +3,8 @@ set(VELIN_C_ABI_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/crates/velin-ui-bridge/includ
 add_library(velin_qt_bridge STATIC
     src/VelinBridge.cpp
     src/VelinBridge.h
+    src/ScorePage.cpp
+    src/ScorePage.h
 )
 target_compile_features(velin_qt_bridge PUBLIC cxx_std_20)
 target_include_directories(velin_qt_bridge
@@ -12,7 +14,7 @@ target_include_directories(velin_qt_bridge
 )
 target_link_libraries(velin_qt_bridge
     PUBLIC Qt6::Core
-    PRIVATE "${VELIN_RUST_BRIDGE_LIBRARY}"
+    PRIVATE Qt6::Quick Qt6::Svg "${VELIN_RUST_BRIDGE_LIBRARY}"
 )
 velin_enable_warnings(velin_qt_bridge)
 add_dependencies(velin_qt_bridge velin_rust_ui_bridge_build)

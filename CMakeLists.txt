@@ -37,7 +37,7 @@ if(NOT VELIN_QT_ROOT STREQUAL "")
     list(PREPEND CMAKE_PREFIX_PATH "${VELIN_QT_ROOT}")
 endif()
 
-set(_velin_qt_components Core Gui Qml Quick)
+set(_velin_qt_components Core Gui Qml Quick Svg)
 if(BUILD_TESTING)
     list(APPEND _velin_qt_components Test)
 endif()
