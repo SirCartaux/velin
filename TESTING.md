@@ -350,3 +350,9 @@ Aktueller Registerstand: **1.682 `OPEN`, 15 `IN_PROGRESS` (`STAGE-P0`, `MS-087`,
 Die E2-Einträge ohne `-D01` dokumentieren den Zwischenstand vor DEC-0019; die Nachweise `E2-D01-*` sind für den abgeschlossenen Etappe-2-Stand maßgeblich. Die E3-Einträge belegen nur den Etappe-3-Zwischenstand; **E3-GATE ist offen** und muss vor einem Etappenabschluss nachgeholt werden.
 
 Produktprüfungen: **keine**. Die nächsten tatsächlichen Produktprüfungen setzen die vollständige Befehls-/Speicherlogik der Etappe 3, die UI-Anbindung und die folgenden Produkt-Etappen voraus. Die Modell-, Befehls- und Formattests sind kein Ersatz für die 360 MS-, 15 NT- und 14 W10-Fälle.
+
+## Nachprüfung Etappen 1 und 2 · 473e58a
+
+macOS arm64, Debug. Basis edb172c plus die beiden Review-Commits. Im Arbeitsbaum 9/9 CTest-Gruppen erfolgreich (ctest --preset macos-debug --output-on-failure), einschließlich Start im Offscreen-Modus, Qt-Integration, Register, Schriften, Workspace, S/M/L-Erzeugung und Manifestvergleich sowie Bash und zsh. Separater Lauf cargo test --locked -p velin-model mit 70 bestandenen Tests einschließlich Doc-Test. Drei neue Deserialisierungstests waren vor der Korrektur rot und danach grün. Getestet wurden 256 Eingabewerte je Notenwert, Punktierung, Stimme und Maske sowie inkonsistente Teilungsfaktoren und Taktwerte. Weitere Regressionstests prüfen die Kürzung über 16 Ebenen und die Zuordnung in 2048 Takten.
+
+./scripts/check.sh vollständig bestanden in getrennter Kopie von edb172c mit Review-Änderungen und lokaler Toolchain ohne unfertigen D04-Entwurf. Im Arbeitsbaum verhindert dieser Entwurf den vollständigen Clippy-Lauf. Lokale Protokolle unter build/ctest-final-review.log, build/model-review.log und build/review.log. Keine neue Release- oder Plattformabnahme.

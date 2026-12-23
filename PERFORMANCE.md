@@ -168,3 +168,7 @@ Zulässige Statuswerte für Messungen: `offen`, `in Messung`, `bestanden`, `nich
 - Die Ursache wird mit Profil/Build, Gerät und Reproduktion dokumentiert.
 - Erst nach Korrektur und erneutem Lauf kann ein Ziel als bestanden gelten.
 - Die Entscheidung, welche Messstrecke bei einer Verfehlung vorrangig behandelt wird, bleibt Teil der P0-/P2-Planung und darf keine Anforderung still streichen.
+
+## Nachprüfung Etappen 1 und 2 · 473e58a
+
+dense_tuplets_allow_adjacent_siblings_and_detect_missing_membership, macOS arm64, Debug, cargo test --locked -p velin-model dense_tuplets. Je ein Lauf mit 2048 Takten in umgekehrter Teilungsreihenfolge, einmal gültig und anschließend mit Grenzverletzung. Vorher 2,10 s, danach 0,04 s laut Testharness. Protokolle build/dense-before.log und build/dense-after.log. Keine Aussage über P03 oder allgemeine UI-Latenz.

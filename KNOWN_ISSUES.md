@@ -209,3 +209,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 - Ein blockierender Befund sperrt nur die betroffene Freigabe, nicht unabhängige Bereiche.
 - Fehlende externe Treiber oder Geräte werden als Blockade des betroffenen Laufs geführt, nicht als bestandener Test.
 - Produktfehler dürfen niemals durch eine Änderung des Sollwerts „gelöst“ werden.
+
+## Nachprüfung Etappen 1 und 2 · 473e58a
+
+Der lokale D04-Entwurf in redistribute_measures.rs enthält unbenutzte Importe, mut und noch ungenutzte Fragmentdaten. Vier Clippy-Befunde mit -D warnings. Bei Fortsetzung von D04 die Fragmentplanung fertig einbinden und ./scripts/check.sh erneut ausführen. Die Änderungen an dieser Datei gehören nicht zu den Review-Commits.

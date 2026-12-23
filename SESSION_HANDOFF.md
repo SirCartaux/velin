@@ -6,6 +6,10 @@
 - Nächster Schritt: **D04-01 fortsetzen** — automatische Teilung überhängender Noten/Pausen mit Haltebögen und Fragmentierung alter Teilungen bei der „Zeiten erhalten“-Umverteilung, danach Pausenauffüllung/UI für „Taktzahl halten“ und D03-Gültigkeitsmodi. P0-Arbeit bleibt parallel, Etappe 4 nur auf neuen Auftrag
 - Musikalische Kernimplementierung: **D01-Datenmodell und D02-Modellkern abgeschlossen; Befehlssitzung, Undo/Redo, erstes `.velin`-Format, Sicherung und Journal vorhanden; keine Produkt-UI-Anbindung**
 
+## Nachprüfung · 473e58a
+
+Etappe 1 und Modellkern von Etappe 2 nachgeprüft und verbessert. Umgebungsauflösung, Fixturevergleich, Validierung beim Einlesen und Berechnung verschachtelter N-tolen korrigiert. 9/9 CTest-Gruppen bestanden. Vollständiger Prüflauf in separater Kopie erfolgreich, im Arbeitsbaum vier Clippy-Befunde im angefangenen D04-Paket. Siehe TESTING.md. P0 bleibt offen. Nächster Arbeitsschritt bleibt Etappe 3, D04-01 im vorhandenen Entwurf fortsetzen.
+
 ## 1. Wichtigste Aussage
 
 Etappe 2 ist abgeschlossen (D01 vollständig, D02-Modellkern). In Etappe 3 wurden bisher vier Pakete umgesetzt:

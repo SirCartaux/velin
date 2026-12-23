@@ -5,6 +5,10 @@
 - Entwicklungsstand: **Etappe 2 · Musikalisches Datenmodell abgeschlossen (D01 vollständig, D02-Modellkern; DEC-0017, DEC-0019); Etappe 3 · Bearbeitung, Undo und Speicherung in Bearbeitung**
 - Softwarestand: **technische Basis, D01/D02, Revisions- und Befehlssitzung mit einfacher Taktteilung/-verbindung, erstes natives `.velin`-Format mit Sicherung, Journal und automatischer Sitzungsjournalisierung vorhanden; keine Produkt-UI-Anbindung, keine P-Abnahme**
 
+## Nachprüfung · 473e58a
+
+Etappe 1 und Modellkern von Etappe 2 nachgeprüft und verbessert. Umgebungsauflösung, Fixturevergleich, Validierung beim Einlesen und Berechnung verschachtelter N-tolen korrigiert. 9/9 CTest-Gruppen bestanden. Vollständiger Prüflauf in separater Kopie erfolgreich, im Arbeitsbaum vier Clippy-Befunde im angefangenen D04-Paket. Siehe TESTING.md. P0 bleibt offen. Nächster Arbeitsschritt bleibt Etappe 3, D04-01 im vorhandenen Entwurf fortsetzen.
+
 ## 1. Kurzstatus
 
 | Frage | Antwort |
