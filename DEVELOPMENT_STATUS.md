@@ -143,7 +143,7 @@ Produktstatus:
 
 ## 7. Nächster konkreter Arbeitsschritt
 
-Der aktive Entwicklungsstrang ist **Etappe 3 · Bearbeitung, Undo und Speicherung** (D03–D05, X01); Etappe 2 ist abgeschlossen. Sinnvolle nächste Pakete sind Taktartdialog/Gültigkeitsmodi, vollständige Umverteilung „Zeiten erhalten“/„Taktzahl halten“ einschließlich überhängender Notenteilung, Zwischenablage/Transposition, Formatassets/Feldregister und die Wiederherstellungs-UI/schreibabbruchfeste Sitzungssicherung. Nach den Etappe-3-Änderungen müssen `check.sh`, Release-Build und Reproduzierbarkeit erneut belegt werden.
+Der aktive Entwicklungsstrang ist **Etappe 3 · Bearbeitung, Undo und Speicherung** (D03–D05, X01); Etappe 2 ist abgeschlossen. Nächstes konkretes Paket ist **D04-01: Umverteilung „Zeiten erhalten“** mit exakter neuer Taktfolge bis zum alten Endzeitpunkt, Ausgleichstakt, automatischer Teilung überhängender Noten/Teilungen samt Haltebögen und Konfliktvorschau. Danach folgen Taktartdialog/Gültigkeitsmodi, „Taktzahl halten“, Zwischenablage/Transposition, Formatassets/Feldregister und die Wiederherstellungs-UI/schreibabbruchfeste Sitzungssicherung. Nach den Etappe-3-Änderungen müssen `check.sh`, Release-Build und Reproduzierbarkeit erneut belegt werden.
 
 Unabhängig davon ist die Freigabestufe P0 weiterzuführen: Referenzartefakte (P0.5), Inventar-Triage (P0.6), Befehls-/Feldregister (P0.7), native Testdaten (P0.8), vollständige Zuordnung (P0.9), unabhängiger Review (P0.10) und plattformübergreifende Toolchains.
 

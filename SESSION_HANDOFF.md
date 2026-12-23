@@ -3,7 +3,7 @@
 - Stand: 2026-12-23
 - Übergebenes Arbeitspaket: **Etappe 3 · Bearbeitung, Undo und Speicherung** (in Bearbeitung; D03–D05 und X01 noch nicht vollständig)
 - Freigabestufe: **P0 · Vertrag in Arbeit** (nicht abgeschlossen)
-- Nächster Schritt: **Etappe 3 fortsetzen**; danach P0-Arbeit und erst auf neuen Auftrag Etappe 4
+- Nächster Schritt: **D04-01 fortsetzen** — „Zeiten erhalten“-Umverteilung beim Längenwechsel mit exakter neuer Taktfolge, Ausgleichstakt und automatischer Teilung überhängender Noten/Teilungen samt Haltebögen; P0-Arbeit bleibt parallel, Etappe 4 nur auf neuen Auftrag
 - Musikalische Kernimplementierung: **D01-Datenmodell und D02-Modellkern abgeschlossen; Befehlssitzung, Undo/Redo, erstes `.velin`-Format, Sicherung und Journal vorhanden; keine Produkt-UI-Anbindung**
 
 ## 1. Wichtigste Aussage
@@ -153,7 +153,7 @@ Die oben genannten Etappe-3-Logs liegen lokal unter `build/` und sind nicht vers
 
 1. Zu Sitzungsbeginn `AGENTS.md`, `Prompts/README.md`, `DEVELOPMENT_STATUS.md`, `SESSION_HANDOFF.md`, `Prompts/03-Bearbeitung-und-Speicherung.md` und die betroffenen D03–D05-/X01-Kapitel lesen.
 2. `git status` und `git log` prüfen; laufende Änderungen und `Prompts/` erhalten.
-3. Etappe 3 fortsetzen. Sinnvolle Reihenfolge:
+3. Etappe 3 fortsetzen. Nächstes Einzelpaket ist die D04-01-Umverteilung „Zeiten erhalten“ (exakte neue Taktfolge bis zum alten Endzeitpunkt, Ausgleichstakt, automatische Teilung überhängender Noten/Teilungen mit Haltebögen, Konfliktvorschau). Danach die folgenden Pakete:
    - D03/D04: Taktartdialog/Gültigkeitsmodi, vollständige Umverteilung und Bindungsregeln; die erste Taktart-/Taktlängenänderung ist vorhanden,
    - D05: Zwischenablage, Verschieben/Skalieren/Transponieren, automatische Taktteilung überhängender Noten/Teilungen und ID-/Zeitabschnittsregeln; die einfache Taktteilung/-verbindung ist vorhanden,
    - X01: `assets/`/`foreign/`, Feldregister/Minimal-/Vollbeispiele, optionale Felder, Migrationen/read-only, Wiederherstellungsauswahl, Schreibabbruch- und Datenträgervolltests.
