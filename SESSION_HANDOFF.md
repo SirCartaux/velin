@@ -138,5 +138,5 @@ Die Etappen-Logs liegen lokal unter `build/` (nicht versioniert); die dauerhafte
 
 - Lokales Repository, Branch `main`, **kein Remote**.
 - Frühere Commits: `f42cf0b` (Spezifikation und Projektgedächtnis), `c42ec92` (Handoff-Nachführung), `83a1a51` (Etappen-Prompts und Kurzaufträge; extern hinzugekommen), `149ec46` (Etappe 1), `8aeca6a` (Etappe-1-Handoff).
-- Der Etappe-2-Arbeitsstand wird als lokaler Commit gesichert; der Follow-up-Handoff-Commit nennt den Hash. `git log` ist maßgeblich.
+- Der Etappe-2-Arbeitsstand wurde als lokaler Commit `712fce1` gesichert (`feat: implement stage 2 musical data model`). Diese Handoff-Nachführung folgt als weiterer lokaler Commit; `git log` ist maßgeblich.
 - Die Spezifikationsdateien sind unverändert. `Prompts/` wurde extern hinzugefügt, ist versioniert und bleibt inhaltlich unverändert.
