@@ -4,7 +4,7 @@ use crate::ObjectId;
 use velin_time::Rational64;
 
 /// Ein Ziel im Mischer.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum MixerTarget {
     /// Der Hauptkanal eines Instruments.
     Instrument {
@@ -32,7 +32,7 @@ pub enum MixerTarget {
 }
 
 /// Ein Mischerstreifen.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MixerTrack {
     id: ObjectId,
     /// Anzeigename des Streifens.
@@ -76,7 +76,7 @@ impl MixerTrack {
 /// Die Signalverarbeitung und Insert-/Send-Ketten folgen in der
 /// Wiedergabeetappe. Der Datenmodellkern hält die stabilen Kanäle und
 /// Grundwerte fest.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mixer {
     /// Geordnete Mischerstreifen.
     pub tracks: Vec<MixerTrack>,

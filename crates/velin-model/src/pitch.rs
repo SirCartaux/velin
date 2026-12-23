@@ -3,7 +3,9 @@
 use velin_time::{Rational64, TimeError};
 
 /// Die sieben diatonischen Stammtöne.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
 pub enum PitchStep {
     /// C.
     C,
@@ -42,7 +44,7 @@ impl PitchStep {
 /// Der Klangwert einer Note steht unabhängig davon in
 /// [`WrittenPitch::alteration`] und in der klingenden Tonhöhe. Ein
 /// benutzerdefiniertes Zeichen trägt seinen SMuFL-Codepunkt.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Accidental {
     /// Auflösungszeichen.
     Natural,
@@ -75,7 +77,7 @@ pub enum Accidental {
 /// Internationale Oktavnummern verwenden C4 = MIDI 60. Die Alteration ist ein
 /// rationaler Vielfacher eines Halbtons und umfasst damit auch Viertelton- und
 /// andere mikrotonale Schreibweisen.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WrittenPitch {
     step: PitchStep,
     octave: i8,
@@ -132,7 +134,7 @@ impl WrittenPitch {
 /// Die Feinstimmung wird in Tausendstelcent geführt. Sie ist eine eigene
 /// Angabe neben dem rationalen Halbtonwert, damit die Datenhaltung die
 /// Schreibweise und die spätere instrumentseitige Feinabstimmung trennt.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SoundingPitch {
     semitones: Rational64,
     fine_millicents: i32,
@@ -184,7 +186,7 @@ impl SoundingPitch {
 }
 
 /// Ein klingender Tonumfang.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SoundingRange {
     /// Untere klingende Grenze.
     pub low: SoundingPitch,
@@ -204,7 +206,7 @@ impl SoundingRange {
 ///
 /// Der Spielbereich ist Teil des Instrumentenmodells. Die Auflösung gegen
 /// Instrumentenprofile und die Anzeige von Warnringen folgen in Etappe 8.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PlayingRange {
     /// Einfacher Spielbereich.
     pub simple: SoundingRange,
@@ -225,7 +227,7 @@ impl PlayingRange {
 /// Die Spezifikation führt für transponierende Instrumente beide Angaben. Für
 /// die klingende Berechnung ist die Halbtonangabe maßgeblich; die diatonische
 /// Angabe bleibt für die Schreibweise erhalten.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Transposition {
     diatonic_steps: i16,
     chromatic_semitones: i16,

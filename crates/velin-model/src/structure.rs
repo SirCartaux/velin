@@ -17,7 +17,7 @@ use crate::view::ScoreView;
 use velin_time::Rational64;
 
 /// Version des Dokumentmodells.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SchemaVersion {
     major: u16,
     minor: u16,
@@ -47,7 +47,7 @@ impl SchemaVersion {
 }
 
 /// Dokumentmetadaten nach D01.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Metadata {
     /// Titel des Dokuments.
     pub title: String,
@@ -85,7 +85,7 @@ impl Metadata {
 /// Die Ansichten enthalten keine zweite Kopie der Musik; sie referenzieren
 /// Sätze, Zeilen und Stimmmasken. Die Masteransicht wird über
 /// [`Document::master_view`] festgelegt.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Document {
     id: ObjectId,
     /// Schemaversion der Dokumentdaten.
@@ -138,7 +138,9 @@ impl Document {
 }
 
 /// Stimme 1 bis 4 innerhalb einer Notenzeile.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
 pub struct VoiceNumber(u8);
 
 impl VoiceNumber {
@@ -178,7 +180,7 @@ impl VoiceNumber {
 }
 
 /// Die vier festen Stimmen einer Notenzeile eines Takts.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Voices {
     /// Die vier Stimmen in der Reihenfolge 1 bis 4.
     pub voices: [Vec<Event>; 4],
@@ -213,7 +215,7 @@ impl Voices {
 }
 
 /// Art einer Notenzeile.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum StaffFamily {
     /// Gewöhnliche Notenschrift.
     Standard,
@@ -226,7 +228,7 @@ pub enum StaffFamily {
 }
 
 /// Zeilentyp mit fester Linienzahl.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StaffType {
     family: StaffFamily,
     line_count: u8,
@@ -260,7 +262,7 @@ impl StaffType {
 }
 
 /// Inhalt einer Notenzeile in einem Takt.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StaffMeasure {
     /// Die Identität des globalen Takts.
     pub measure_id: ObjectId,
@@ -280,7 +282,7 @@ impl StaffMeasure {
 }
 
 /// Eine Notenzeile eines Instruments.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Staff {
     id: ObjectId,
     /// Eigentümer der Zeile.
@@ -336,7 +338,7 @@ impl Staff {
 /// bis zu seinem optionalen Ende. Klangprofil, Transposition und Spielbereich
 /// werden mitgeführt; die klingende Umdeutung folgt in der Instrumenten- und
 /// Wiedergabeetappe.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct InstrumentChange {
     id: ObjectId,
     /// Beginn des Wechsels.
@@ -376,7 +378,7 @@ impl InstrumentChange {
 }
 
 /// Ein Instrument mit geordneten Notenzeilen.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Instrument {
     id: ObjectId,
     /// Stabile Kennung des Instrumentprofils.
@@ -434,7 +436,7 @@ impl Instrument {
 ///
 /// Ein Abschnitt beginnt an einem Takt und kann Nummerierung, Langnamen und
 /// eine Pause vor dem Abschnitt neu starten.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Section {
     id: ObjectId,
     /// Name des Abschnitts.
@@ -471,7 +473,7 @@ impl Section {
 }
 
 /// Ein Satz mit globalen Takten und geordneten Instrumenten.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Score {
     id: ObjectId,
     /// Name des Satzes.

@@ -14,7 +14,9 @@ pub const MAX_TUPLET_LEVELS: usize = 16;
 /// Der Exponent ist die Zweierpotenz in ganzen Noten: `0` ist eine Ganze,
 /// `-2` eine Viertel und `3` eine Maxima mit acht Ganzen. Zulässig sind
 /// Exponenten von `-10` (1/1024) bis `3` (Maxima).
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
 pub struct NoteValue(i8);
 
 impl NoteValue {
@@ -80,7 +82,9 @@ impl NoteValue {
 }
 
 /// Punktzahl eines Notenwerts von 0 bis 4 nach D02.
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+#[derive(
+    Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize,
+)]
 pub struct Dots(u8);
 
 impl Dots {
@@ -123,7 +127,7 @@ impl Dots {
 }
 
 /// Verhältnis einer Teilung: `normal` Noten im Wert von `actual` Noten.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TupletRatio {
     normal: u8,
     actual: u8,
@@ -204,7 +208,7 @@ impl TupletRatio {
 }
 
 /// Sichtbarkeit der Teilungsklammer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum TupletBracket {
     /// Klammer anzeigen.
     Show,
@@ -213,7 +217,7 @@ pub enum TupletBracket {
 }
 
 /// Dargestellte Zahl einer Teilung.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum TupletNumberFormat {
     /// Normale Anzahl.
     Normal,
@@ -230,7 +234,7 @@ pub enum TupletNumberFormat {
 /// Anfang und Ende sind musikalische Zeitanker. Die tatsächliche Dauer einer
 /// Teilung wird aus den referenzierten Ereignissen und ihrem Verhältnis
 /// bestimmt; der Faktor `normal / actual` skaliert die Ereignisdauern.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Tuplet {
     id: ObjectId,
     /// Optionale äußere Teilung.

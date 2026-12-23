@@ -7,7 +7,7 @@ use crate::structure::VoiceNumber;
 use crate::style::StyleSetting;
 
 /// Eine Maske der vier Stimmen einer Zeile.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct VoiceMask(u8);
 
 impl VoiceMask {
@@ -53,7 +53,7 @@ impl Default for VoiceMask {
 }
 
 /// Art einer Sicht.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ViewKind {
     /// Masteransicht des Dokuments.
     Master,
@@ -62,7 +62,7 @@ pub enum ViewKind {
 }
 
 /// Anzeige der Tonhöhen in einer Sicht.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum PitchDisplay {
     /// Klingende Tonhöhe.
     Sounding,
@@ -71,7 +71,7 @@ pub enum PitchDisplay {
 }
 
 /// Eine Zeile samt Stimmmaske innerhalb einer Sichtquelle.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ViewStaff {
     /// Die referenzierte Zeile.
     pub staff_id: ObjectId,
@@ -80,7 +80,7 @@ pub struct ViewStaff {
 }
 
 /// Eine Quelle einer Sicht.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ViewSource {
     /// Der referenzierte Satz.
     pub score_id: ObjectId,
@@ -103,7 +103,7 @@ impl ViewSource {
 ///
 /// Die Sicht enthält keine Musik. Sie speichert Quellen, Zeilenreihenfolge und
 /// Stimmmasen; die musikalischen IDs bleiben dieselben wie im Quellant.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ScoreView {
     id: ObjectId,
     /// Name der Sicht.

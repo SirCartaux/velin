@@ -9,7 +9,7 @@ use crate::structure::VoiceNumber;
 use velin_time::Rational64;
 
 /// Ein optionales Saiten- und Bundfeld eines Notenkopfes.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StringFret {
     /// Saite 1 bis 16.
     pub string: u8,
@@ -18,7 +18,7 @@ pub struct StringFret {
 }
 
 /// Art einer Pause.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum RestKind {
     /// Reguläre Pause mit notiertem Wert.
     Normal,
@@ -31,14 +31,14 @@ pub enum RestKind {
 }
 
 /// Die Nutzdaten einer Pause.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Rest {
     /// Art der Pause.
     pub kind: RestKind,
 }
 
 /// Nutzdaten eines Ereignisses.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum EventKind {
     /// Ein Akkord aus mindestens einem Notenkopf.
     Chord {
@@ -55,7 +55,7 @@ pub enum EventKind {
 /// Wiedergabe exakt gehalten; Zeitversatz und klingende Dauer sind nicht
 /// Teil der musikalischen Zeit und verändern weder Einsatz noch Dauer in der
 /// Partitur.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EventExecution {
     /// Ausdrücklicher absoluter Anschlagswert 0 bis 127.
     pub absolute_velocity: Option<u8>,
@@ -70,7 +70,7 @@ pub struct EventExecution {
 }
 
 /// Ein Notenkopf.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NoteHead {
     id: ObjectId,
     /// Die ID des Akkords oder der Vorschlagsnote, zu der der Kopf gehört.
@@ -137,7 +137,7 @@ impl NoteHead {
 }
 
 /// Ein Noten- oder Pausenereignis.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Event {
     id: ObjectId,
     /// Die logische Quellzeile.
@@ -167,7 +167,7 @@ pub struct Event {
 }
 
 /// Eingabedaten für ein neues Ereignis.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EventSpec {
     /// Die Identität des Ereignisses.
     pub id: ObjectId,
@@ -234,7 +234,7 @@ impl Event {
 }
 
 /// Ein Notenereignis mit derselben Einsatz- und Dauerregel wie ein Akkord.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GraceNote {
     id: ObjectId,
     /// Grundwert für die Zeichnung; er verbraucht keine metrische Dauer.
@@ -285,7 +285,7 @@ impl GraceNote {
 }
 
 /// Lage einer Vorschlagsgruppe relativ zum Hauptakkord.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum GracePlacement {
     /// Vor dem Hauptakkord.
     Before,
@@ -294,7 +294,7 @@ pub enum GracePlacement {
 }
 
 /// Eine Vorschlagsgruppe.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct GraceGroup {
     id: ObjectId,
     /// Lage vor oder nach dem Hauptakkord.

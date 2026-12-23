@@ -5,7 +5,7 @@ use crate::error::ModelError;
 use velin_time::{Rational64, TimeError};
 
 /// Eine Gruppe einer Taktart, etwa `3` in `3+2/8`.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MeterGroup {
     count: u16,
     denominator: u16,
@@ -58,7 +58,7 @@ impl MeterGroup {
 /// getrennte Gruppen gespeichert. Ungewöhnliche Nenner bleiben als exakte
 /// Brüche erhalten; die interne Schriftbasis ist eine spätere Darstellungsfrage
 /// und verändert den Zeitwert nicht.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TimeSignature {
     groups: Vec<MeterGroup>,
     duration: Rational64,
@@ -124,7 +124,7 @@ impl TimeSignature {
 }
 
 /// Strichtyp am linken oder rechten Rand eines Takts.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Barline {
     /// Einfacher Taktstrich.
     Single,
@@ -147,7 +147,7 @@ pub enum Barline {
 }
 
 /// Regeln für die Taktnummerierung eines Takts.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MeasureNumberRule {
     /// Der Takt zählt in der Nummerierung mit.
     pub counted: bool,
@@ -165,7 +165,7 @@ impl Default for MeasureNumberRule {
 }
 
 /// Ein Takt mit globaler Zeitlänge und globalen Randdaten.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Measure {
     id: ObjectId,
     nominal: TimeSignature,

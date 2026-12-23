@@ -76,6 +76,9 @@ pub use view::{PitchDisplay, ScoreView, ViewKind, ViewSource, ViewStaff, VoiceMa
 use std::fmt;
 use std::str::FromStr;
 
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 /// Eine unveränderliche UUIDv4 als geschlossener 16-Byte-Wert.
 ///
 /// Der Konstruktor akzeptiert ausschließlich syntaktisch gültige UUIDv4 mit
@@ -195,6 +198,25 @@ impl FromStr for ObjectId {
 
         validate_v4(&raw)?;
         Ok(Self(raw))
+    }
+}
+
+impl Serialize for ObjectId {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> Deserialize<'de> for ObjectId {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        value.parse::<Self>().map_err(D::Error::custom)
     }
 }
 

@@ -2,6 +2,7 @@ use velin_command::{
     AddChordHeadCommand, CommandError, CommandResult, DeleteEventCommand, DocumentSession,
     InsertEventCommand, RemoveChordHeadCommand, SetEventValueCommand, SetHeadPitchCommand,
 };
+use velin_document::Revision;
 use velin_model::{
     Barline, Document, Dots, Event, EventKind, EventSpec, Instrument, Measure, Metadata, NoteHead,
     NoteValue, ObjectId, PitchDisplay, PitchStep, PlayingRange, Score, ScoreView, SoundingPitch,
@@ -680,4 +681,16 @@ fn hundred_thousand_changes_validate_and_round_trip() {
     assert_eq!(session.revision().get(), 1 + 3 * CHANGES as u64);
     assert_eq!(session.redo_len(), 0);
     assert_eq!(session.undo_len(), 1 + CHANGES);
+}
+
+#[test]
+fn session_can_start_from_a_saved_revision() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let session =
+        DocumentSession::from_saved(fixture.document, Revision::new(9)).expect("geladene Sitzung");
+    assert_eq!(session.revision().get(), 9);
+    assert!(!session.is_dirty());
+    assert!(!session.can_undo());
+    assert!(!session.can_redo());
 }

@@ -1,7 +1,7 @@
 # THIRD_PARTY.md — Abhängigkeiten, Lizenzen und Wartungsbewertung
 
 Stand: 2026-12-23  
-Bezug: Entwicklungsetappen 1 und 2; keine Auslieferung, keine Veröffentlichung.
+Bezug: Entwicklungsetappen 1 bis 3; keine Auslieferung, keine Veröffentlichung.
 
 ## 1. Projektlizenz
 
@@ -30,37 +30,51 @@ Geprüft mit `scripts/audit-licenses.py` gegen `Cargo.lock`. Die direkten Abhän
 | Crate | Version | Lizenz | Zweck |
 |---|---|---|---|
 | `getrandom` | 0.4.4 | MIT OR Apache-2.0 | Betriebssystementropie für `ObjectId::new_v4` (D01) |
-| `serde` | 1.0.230 | MIT OR Apache-2.0 | Serialisierung von Testmanifesten und späterer Felddaten |
-| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | Deterministische JSON-Manifeste |
-| `sha2` | 0.10.9 | MIT OR Apache-2.0 | SHA-256 für Fixture- und Manifestnachweise |
+| `flate2` | 1.1.11 | MIT OR Apache-2.0 | Deflate-Stufe 3 für das native `.velin`-Paket; der Rust-Backend-Zweig wird direkt gewählt, damit keine systemweite zlib-Abhängigkeit entsteht. |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 | Verlustfreie Serialisierung des Modells sowie von Testmanifesten und Formatterminhalt. |
+| `serde_json` | 1.0.157 | MIT OR Apache-2.0 | Deterministische JSON-Manifeste und Nutzdateien. |
+| `sha2` | 0.10.9 | MIT OR Apache-2.0 | SHA-256 für Fixture-, Manifest- und Journalnachweise. |
+| `unicode-normalization` | 0.1.26 | (MIT OR Apache-2.0) AND Unicode-3.0 | NFC-Normalisierung von Texten im nativen Format. |
+| `zip` | 2.6.1 | MIT | ZIP64-Container für `.velin`; ausschließlich der Deflate-Zweig, ohne Verschlüsselung, Fremdformate oder Zeitstempelabhängigkeit. |
 
 Die aktuell aufgelösten transitiven Abhängigkeiten:
 
 | Crate | Version | Lizenz |
 |---|---|---|
+| `adler2` | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| `arbitrary` | 1.5.0 | MIT OR Apache-2.0 |
 | `block-buffer` | 0.10.4 | MIT OR Apache-2.0 |
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |
 | `cpufeatures` | 0.2.17 | MIT OR Apache-2.0 |
+| `crc32fast` | 1.5.6 | MIT OR Apache-2.0 |
+| `crossbeam-utils` | 0.8.23 | MIT OR Apache-2.0 |
 | `crypto-common` | 0.1.7 | MIT OR Apache-2.0 |
+| `derive_arbitrary` | 1.5.0 | MIT OR Apache-2.0 |
 | `digest` | 0.10.7 | MIT OR Apache-2.0 |
+| `equivalent` | 1.0.3 | Apache-2.0 OR MIT |
 | `generic-array` | 0.14.7 | MIT |
+| `hashbrown` | 0.17.2 | MIT OR Apache-2.0 |
+| `indexmap` | 2.15.0 | Apache-2.0 OR MIT |
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 |
 | `libc` | 0.2.192 | MIT OR Apache-2.0 |
 | `memchr` | 2.8.4 | Unlicense OR MIT |
+| `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 |
 | `r-efi` | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | `serde_core` | 1.0.230 | MIT OR Apache-2.0 |
 | `serde_derive` | 1.0.230 | MIT OR Apache-2.0 |
+| `simd-adler32` | 0.3.10 | MIT |
 | `syn` | 3.0.10 | MIT OR Apache-2.0 |
+| `tinyvec` | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
 | `typenum` | 1.20.1 | MIT OR Apache-2.0 |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | `version_check` | 0.9.5 | MIT/Apache-2.0 |
 | `zmij` | 1.0.23 | MIT |
 
-Alle aufgelösten Cargo-Lizenzen sind mit GPL-3.0-or-later vereinbar. Der Audit-Lauf prüft auch die Lizenzangabe aller 21 Workspace-Pakete und schlägt bei jeder unbekannten Ausdrucksform fehl. Die Versionen sind durch `Cargo.lock` gebunden; die Toolchain ist auf Rust 1.99.0 gepinnt. `getrandom` und die zielabhängige Transitivität `r-efi` kamen mit dem UUIDv4-Entropiebedarf der Etappe 2 hinzu (DEC-0018); aktuell werden 23 externe Cargo-Pakete aufgelöst.
+Alle aufgelösten Cargo-Lizenzen sind mit GPL-3.0-or-later vereinbar. Der Audit-Lauf prüft auch die Lizenzangabe aller 21 Workspace-Pakete und schlägt bei jeder unbekannten Ausdrucksform fehl. Die Versionen sind durch `Cargo.lock` gebunden; die Toolchain ist auf Rust 1.99.0 gepinnt. `getrandom` und die zielabhängige Transitivität `r-efi` kamen mit dem UUIDv4-Entropiebedarf der Etappe 2 hinzu (DEC-0018). Die ZIP-/Deflate- und Unicode-Kette kam mit dem nativen Format in Etappe 3 hinzu; aktuell werden 37 externe Cargo-Pakete aufgelöst, darunter optionale/dev-Auflösungen der Formatwerkzeuge.
 
-**Aktueller Nutzungsumfang:** `getrandom` wird von `velin-model` für die Erzeugung neuer UUIDv4-Identitäten verwendet. `serde`, `serde_json` und `sha2` werden weiterhin vom Testkit und dessen Werkzeugen genutzt. Die ausgelieferte Qt-Anwendung bindet derzeit nur die GPL-lizenzierte Rust-Brücke ohne externe Cargo-Abhängigkeiten ein. Die Regeln gelten trotzdem für spätere Produktnutzung.
+**Aktueller Nutzungsumfang:** `getrandom` wird von `velin-model` für die Erzeugung neuer UUIDv4-Identitäten verwendet. `serde` wird von `velin-time` und `velin-model` für die verlustfreie Modellserialisierung genutzt; `serde_json`, `sha2`, `zip`, `flate2` und `unicode-normalization` werden von `velin-format` für Manifeste, Prüfsummen, ZIP64-Pakete und NFC-Normalisierung genutzt. `serde`, `serde_json` und `sha2` werden weiterhin vom Testkit und dessen Werkzeugen genutzt. Die ausgelieferte Qt-Anwendung bindet derzeit nur die GPL-lizenzierte Rust-Brücke ohne externe Cargo-Abhängigkeiten ein. Die Regeln gelten trotzdem für spätere Produktnutzung.
 
 ## 4. Python-Bootstrap-Abhängigkeiten
 

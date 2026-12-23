@@ -8,7 +8,7 @@ use velin_time::Rational64;
 /// Die konkrete Semantik eines Schlüssels hängt vom Stilfeld des
 /// jeweiligen Fachbereichs ab. Der Datenmodellkern hält die Werte verlustfrei
 /// und ohne Gleitkommazahlen fest.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum StyleValue {
     /// Ein Schalter.
     Boolean(bool),
@@ -23,7 +23,7 @@ pub enum StyleValue {
 /// Das Fehlen eines Schlüssels bedeutet „vom Stil übernehmen“; ein
 /// vorhandener Eintrag ist ein eigener Wert. Eine lokale Abweichung wird
 /// durch Entfernen des Eintrags zurückgesetzt.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct StyleSetting {
     /// Stabiler Schlüssel des Stilfelds.
     pub key: String,
@@ -47,7 +47,7 @@ impl StyleSetting {
 /// Die Auflösung von Basis, Vererbung und fachlichen Stilfeldern erfolgt in
 /// den Satz- und Oberflächenetappen. Der Kern prüft Identitäten, Schlüssel
 /// und die azyklische Basisbeziehung.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Style {
     id: ObjectId,
     /// Name des Stils.

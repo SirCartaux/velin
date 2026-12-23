@@ -72,6 +72,30 @@ impl DocumentSession {
         })
     }
 
+    /// Eröffnet eine Sitzung aus einer geladenen Datei.
+    ///
+    /// Der übergebene Stand gilt als letzte erfolgreiche Speicherung. Die
+    /// Revisionsnummer stammt aus dem Formatmanifest und bleibt erhalten.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`CommandError::Validation`], wenn das Dokument die
+    /// Modellinvarianten verletzt.
+    pub fn from_saved(document: Document, revision: Revision) -> Result<Self, CommandError> {
+        document.validate()?;
+        let saved_document = document.clone();
+        Ok(Self {
+            document: Arc::new(document),
+            revision,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            selection: Selection::default(),
+            cursor: None,
+            saved_document: Some(saved_document),
+            poisoned: false,
+        })
+    }
+
     /// Gibt den aktuellen Dokumentstand nur lesbar zurück.
     #[must_use]
     pub fn document(&self) -> &Document {

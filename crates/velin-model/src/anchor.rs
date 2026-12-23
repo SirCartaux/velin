@@ -10,7 +10,7 @@ use velin_time::Rational64;
 /// wird bei vorhandenem Folgetakt als dessen Null mit Bindung [`Self::Right`]
 /// gespeichert. Der rechte Rand des letzten Takts ist ein
 /// [`TimeAnchor::ScoreEnd`].
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum AnchorSide {
     /// Linke Seite der Grenze.
     Left,
@@ -23,7 +23,7 @@ pub enum AnchorSide {
 /// Ein Anker benennt einen Takt und einen rationalen Offset in ganzen Noten.
 /// Das Satzende ist ein eigener Anker, damit der letzte rechte Rand nicht als
 /// Taktmitte oder Taktanfang missverstanden werden kann.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum TimeAnchor {
     /// Ein Punkt relativ zum Beginn eines Takts.
     Measure {

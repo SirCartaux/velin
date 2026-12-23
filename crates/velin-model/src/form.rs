@@ -4,7 +4,7 @@ use crate::ObjectId;
 use crate::anchor::TimeAnchor;
 
 /// Fachliche Art einer globalen Zeitspur.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum TimeTrackKind {
     /// Tempozeichen.
     Tempo,
@@ -19,7 +19,7 @@ pub enum TimeTrackKind {
 /// Die Spur speichert ausschließlich stabile Verweise auf Zeichen des
 /// Satzes. Die musikalische Semantik der Zeichen, etwa Tempoangaben oder
 /// Probenzeichen, bleibt an einer Stelle im jeweiligen Zeichen gespeichert.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TimeTrack {
     id: ObjectId,
     /// Anzeigename der Spur.
@@ -50,7 +50,7 @@ impl TimeTrack {
 }
 
 /// Fachliche Art eines Formeintrags.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum FormLinkKind {
     /// Wiederholungsblock.
     Repeat,
@@ -80,7 +80,7 @@ pub enum FormLinkKind {
 /// Formanalyse (W02) interpretiert Sprungbefehle, Volten und
 /// Wiederholungsdurchläufe; der Datenmodellkern prüft nur Anker, Ziele und
 /// zulässige Werte.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FormLink {
     id: ObjectId,
     /// Fachliche Art.

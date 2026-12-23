@@ -28,6 +28,9 @@ use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt;
 
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
 /// Eine exakte, gekürzte rationale Zahl mit positivem Nenner.
 ///
 /// Die Werte werden in ganzen Noten geführt. So ist eine Viertel `1/4`, eine
@@ -248,6 +251,37 @@ impl fmt::Display for TimeError {
 
 impl Error for TimeError {}
 
+#[derive(Serialize, Deserialize)]
+struct RationalJson {
+    numerator: String,
+    denominator: String,
+}
+
+impl Serialize for Rational64 {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        RationalJson {
+            numerator: self.numerator.to_string(),
+            denominator: self.denominator.to_string(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Rational64 {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = RationalJson::deserialize(deserializer)?;
+        let numerator = value.numerator.parse::<i64>().map_err(D::Error::custom)?;
+        let denominator = value.denominator.parse::<i64>().map_err(D::Error::custom)?;
+        Self::new(numerator, denominator).map_err(D::Error::custom)
+    }
+}
+
 /// Größter gemeinsamer Teiler zweier nichtnegativer Werte.
 fn gcd(mut left: u128, mut right: u128) -> u128 {
     while right != 0 {
@@ -262,6 +296,18 @@ fn gcd(mut left: u128, mut right: u128) -> u128 {
 mod tests {
     use super::{Rational64, TimeError, gcd};
     use std::cmp::Ordering;
+
+    #[test]
+    fn rational_serde_uses_exact_string_components() {
+        let value = fraction(-7, 12);
+        let json = serde_json::to_string(&value).expect("Serialisierung");
+        assert_eq!(json, r#"{"numerator":"-7","denominator":"12"}"#);
+        let restored: Rational64 = serde_json::from_str(&json).expect("Deserialisierung");
+        assert_eq!(restored, value);
+        assert!(
+            serde_json::from_str::<Rational64>(r#"{"numerator":"1","denominator":"0"}"#).is_err()
+        );
+    }
 
     fn fraction(numerator: i64, denominator: i64) -> Rational64 {
         Rational64::new(numerator, denominator).expect("gültiger Bruch")

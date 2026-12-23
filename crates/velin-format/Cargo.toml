@@ -11,3 +11,14 @@ description = "Dateiformate, Speicherung und Austausch"
 workspace = true
 
 [dependencies]
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+velin-document.workspace = true
+velin-model.workspace = true
+unicode-normalization = "0.1.26"
+zip = { version = "2.6.1", default-features = false, features = ["deflate-flate2", "flate2"] }
+
+[dev-dependencies]
+velin-time.workspace = true

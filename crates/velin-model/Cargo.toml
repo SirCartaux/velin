@@ -12,4 +12,5 @@ workspace = true
 
 [dependencies]
 getrandom.workspace = true
+serde.workspace = true
 velin-time.workspace = true

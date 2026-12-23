@@ -10,7 +10,7 @@ use velin_time::Rational64;
 /// Die Linienzählung beginnt unten mit Zeile 1. Die Oktavverschiebung ist
 /// der Wert des Schlüsseloktavzeichens und zählt in der Gesamttransposition
 /// genau einmal.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Clef {
     /// G-Schlüssel auf Zeile 1 oder 2.
     G {
@@ -44,7 +44,7 @@ pub enum Clef {
 }
 
 /// Kirchentonart beziehungsweise Dur-/Mollgeschlecht.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum KeyMode {
     /// Dur.
     Major,
@@ -71,7 +71,7 @@ pub enum KeyMode {
 }
 
 /// Eine einzelne Alteration einer eigenen Vorzeichnung.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KeyAccidental {
     /// Stammstufe.
     pub step: PitchStep,
@@ -86,7 +86,7 @@ pub struct KeyAccidental {
 }
 
 /// Eine Tonart beziehungsweise Vorzeichnung.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum KeySignature {
     /// Tonale Vorzeichnung aus Grundton und Modus.
     Key {
@@ -109,7 +109,7 @@ pub enum KeySignature {
 }
 
 /// Eine Änderung des Notenschlüssels an einer Zeitposition.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ClefChange {
     id: ObjectId,
     /// Position der Änderung.
@@ -133,7 +133,7 @@ impl ClefChange {
 }
 
 /// Eine Änderung der Tonart an einer Zeitposition.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct KeyChange {
     id: ObjectId,
     /// Position der Änderung.

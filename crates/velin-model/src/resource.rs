@@ -7,7 +7,7 @@ use crate::ObjectId;
 /// Die exakte Typisierung für das native Format wird mit dem Feldvertrag in
 /// P0.7 beziehungsweise X01 festgelegt. Unbekannte Typen bleiben über
 /// [`ResourceKind::Other`] verlustfrei speicherbar.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ResourceKind {
     /// Bilddatei.
     Image,
@@ -26,7 +26,7 @@ pub enum ResourceKind {
 }
 
 /// Herkunft einer Ressource.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ResourceOrigin {
     /// Die Daten sind in der Datei enthalten.
     Embedded,
@@ -43,7 +43,7 @@ pub enum ResourceOrigin {
 }
 
 /// Recht, eine Ressource in eine Ausgabe einzubetten.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum EmbeddingRight {
     /// Die Einbettung ist zulässig.
     Allowed,
@@ -57,7 +57,7 @@ pub enum EmbeddingRight {
 ///
 /// Eine Ressource beschreibt Inhalt und Herkunft; sie enthält keine zweite
 /// musikalische Wahrheit. Optionale Verweise zeigen auf andere Ressourcen.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Resource {
     id: ObjectId,
     /// Inhaltsprüfsumme in der vom Format festgelegten Schreibweise.

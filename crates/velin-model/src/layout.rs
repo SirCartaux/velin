@@ -8,7 +8,7 @@ use velin_time::Rational64;
 ///
 /// Die Maße sind exakte Millimeterwerte. Ausrichtung und Seitenaufteilung
 /// folgen aus Breite und Höhe; die vollständigen Satzregeln stehen in L01–L04.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Paper {
     /// Bezeichnung des Papierformats.
     pub name: String,
@@ -41,7 +41,7 @@ impl Default for Paper {
 }
 
 /// Art eines lokalen Umbruchs.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ViewBreakKind {
     /// Zeilenumbruch.
     Line,
@@ -50,7 +50,7 @@ pub enum ViewBreakKind {
 }
 
 /// Ein lokaler Umbruch einer Sicht.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ViewBreak {
     id: ObjectId,
     /// Position, an der der Umbruch erfolgt.
@@ -77,7 +77,7 @@ impl ViewBreak {
 ///
 /// Die Werte sind Versätze gegenüber der automatisch ermittelten Position in
 /// Notenlinienabständen (sp). Nur gesetzte Abweichungen werden gespeichert.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ViewPositionOverride {
     /// Betroffenes Objekt.
     pub object_id: ObjectId,

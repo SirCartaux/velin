@@ -25,6 +25,12 @@ ALLOWED_EXPRESSIONS = {
     # r-efi: zielabhängige Transitivität von getrandom; die MIT-/Apache-Option
     # ist mit GPL-3.0-or-later vereinbar.
     "MIT OR Apache-2.0 OR LGPL-2.1-or-later",
+    # ZIP-/Deflate-Kette für das native .velin-Paket (Etappe 3). Alle
+    # Ausdrucksformen bieten mindestens eine GPL-kompatible Option.
+    "Apache-2.0 OR MIT",
+    "0BSD OR MIT OR Apache-2.0",
+    "MIT OR Zlib OR Apache-2.0",
+    "Zlib OR Apache-2.0 OR MIT",
 }
 EXPECTED_WORKSPACE_LICENSE = "GPL-3.0-or-later"
 

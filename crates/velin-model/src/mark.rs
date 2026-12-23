@@ -8,7 +8,7 @@ use crate::style::StyleSetting;
 use velin_time::Rational64;
 
 /// Art der Verankerung eines Zeichens nach N01.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum MarkAnchorKind {
     /// Einzelkopf.
     Head,
@@ -30,7 +30,7 @@ pub enum MarkAnchorKind {
 /// Datenmodellkern unterscheidet bereits die Ankerklassen und die
 /// Grundkategorien, damit Zeitanker, Bindungen und Linien stabil gehalten
 /// werden können.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum MarkKind {
     /// Haltebogen zwischen Köpfen.
     Tie,
@@ -111,7 +111,7 @@ impl MarkKind {
 }
 
 /// Der typgerechte Anker eines Zeichens.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum MarkAnchor {
     /// Ein einzelner Kopf.
     Head {
@@ -168,7 +168,7 @@ impl MarkAnchor {
 }
 
 /// Geltungsbereich eines Zeichens.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum MarkScope {
     /// Werk- oder satzweiter Standard.
     Default,
@@ -192,7 +192,7 @@ pub enum MarkScope {
 }
 
 /// Wiedergabemodus eines Zeichens oder Ereignisses.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum PlaybackMode {
     /// Automatische Ableitung aus der Semantik.
     Auto,
@@ -207,7 +207,7 @@ pub enum PlaybackMode {
 /// Das vollständige Parameterverzeichnis nach N/W wird in den
 /// Notation- und Oberflächenetappen ausgebaut. Der Datenmodellkern hält die
 /// Parameter an der richtigen Stelle und in stabiler Form.
-#[derive(Clone, Debug, Default, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum MarkParameters {
     /// Keine Parameter.
     #[default]
@@ -219,7 +219,7 @@ pub enum MarkParameters {
 }
 
 /// Endsymbol einer Linie.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum LineEnd {
     /// Offenes Ende.
     Open,
@@ -232,7 +232,7 @@ pub enum LineEnd {
 }
 
 /// Verlauf einer Linie.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum LineTrajectory {
     /// Gerader Verlauf.
     Straight,
@@ -241,7 +241,7 @@ pub enum LineTrajectory {
 }
 
 /// Optionaler Zwischenpunkt einer Linie.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LinePoint {
     /// Relative Zeitposition als rationaler Anteil.
     pub time: Rational64,
@@ -250,7 +250,7 @@ pub struct LinePoint {
 }
 
 /// Geometrische Angaben einer Linie.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct LineData {
     /// Linkes Endsymbol.
     pub left_end: LineEnd,
@@ -274,7 +274,7 @@ impl Default for LineData {
 }
 
 /// Ein Zeichen oder eine Linie im Satz.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mark {
     id: ObjectId,
     /// Fachlicher Typ.
