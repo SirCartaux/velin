@@ -6,8 +6,40 @@
 #include "velin/ui_bridge.h"
 
 #include <QDebug>
+#include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
+
+bool VelinBridge::hasOutput() const {
+#ifdef Q_OS_MACOS
+    return QGuiApplication::platformName() != QStringLiteral("offscreen");
+#else
+    return false;
+#endif
+}
+QString VelinBridge::play(int slot, double speed, int previewStaff) {
+    if (!hasOutput())
+        return QStringLiteral("Kein Wiedergabegerät verfügbar.");
+    if (slot < 0 || slot >= 128)
+        return QStringLiteral("Start außerhalb des Stücks.");
+    m_previewStop.stop();
+    auto* player = velin_player_new(m_editor, static_cast<uint32_t>(slot), speed, previewStaff);
+    const auto result = m_output.start(player, slot);
+    if (result.isEmpty() && previewStaff >= 0)
+        m_previewStop.start(240);
+    return result;
+}
+bool VelinBridge::pause(bool paused) {
+    return m_output.pause(paused);
+}
+void VelinBridge::stop() {
+    m_previewStop.stop();
+    m_output.stop();
+}
+int VelinBridge::position() const {
+    return m_output.position();
+}
 
 void VelinBridge::attachPage(QObject* parent) {
     auto* item = qobject_cast<QQuickItem*>(parent);
@@ -21,7 +53,22 @@ void VelinBridge::appearance(const QString& title, bool dark) {
 QString VelinBridge::exportPage(const QUrl& file) {
     if (!m_page || !file.isLocalFile())
         return QStringLiteral("Lokalen Speicherort wählen.");
-    return m_page->exportFile(file.toLocalFile());
+    const auto path = file.toLocalFile();
+    if (QFileInfo(path).suffix().toLower() == QStringLiteral("wav")) {
+        if (m_exporting)
+            return QStringLiteral("Eine Audiodatei wird bereits erstellt.");
+        auto player =
+            std::shared_ptr<VelinPlayer>(velin_player_new(m_editor, 0, 1.0, -1), velin_player_free);
+        if (!player)
+            return QStringLiteral("Keine spielbaren Noten.");
+        m_exporting = true;
+        m_exports.start([this, path, player] {
+            const auto result = PianoOutput::wave(path, player.get());
+            emit waveFinished(result);
+        });
+        return QStringLiteral("WAV wird erstellt …");
+    }
+    return m_page->exportFile(path);
 }
 
 VelinBridge::VelinBridge(QObject* parent)
@@ -33,6 +80,15 @@ VelinBridge::VelinBridge(QObject* parent)
         qFatal("Vélin-ABI-Version passt nicht: Header %u, Rust %d.",
                static_cast<unsigned>(VELIN_ABI_VERSION), m_abiVersion);
     }
+    connect(
+        this, &VelinBridge::waveFinished, this,
+        [this](const QString& result) {
+            m_exporting = false;
+            emit audioExported(result.isEmpty() ? QStringLiteral("WAV gespeichert.") : result);
+        },
+        Qt::QueuedConnection);
+    m_previewStop.setSingleShot(true);
+    connect(&m_previewStop, &QTimer::timeout, this, &VelinBridge::stop);
     m_editor = velin_editor_new();
     if (!m_editor)
         qFatal("Unable to initialize the piano document");
@@ -55,6 +111,8 @@ bool VelinBridge::debugBuild() const {
 }
 
 VelinBridge::~VelinBridge() {
+    stop();
+    m_exports.waitForDone();
     velin_editor_free(m_editor);
 }
 

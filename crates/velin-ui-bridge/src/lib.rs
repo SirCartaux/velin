@@ -20,7 +20,7 @@
 use std::ffi::c_char;
 
 /// Version der C-ABI-Schnittstelle.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 static CORE_VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
 static APPLICATION_NAME: &[u8] = "Vélin\0".as_bytes();
@@ -106,4 +106,73 @@ pub unsafe extern "C" fn velin_editor_request(
         0
     }))
     .unwrap_or(-3)
+}
+
+/// Detached audio timeline. No document or GUI references.
+pub struct VelinPlayer(velin_audio::Player);
+
+/// Prepare a timeline on the control thread.
+///
+/// # Safety
+/// The editor must be a live handle with no concurrent mutations.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_player_new(
+    editor: *const VelinEditor,
+    start: u32,
+    speed: f64,
+    preview: i32,
+) -> *mut VelinPlayer {
+    if editor.is_null() || !(-1..=1).contains(&preview) {
+        return std::ptr::null_mut();
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        unsafe { &*editor }
+            .0
+            .player(start as usize, speed, usize::try_from(preview).ok())
+            .map(|p| Box::into_raw(Box::new(VelinPlayer(p))))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(std::ptr::null_mut())
+}
+/// Frame count remaining.
+///
+/// # Safety
+/// The live player must be idle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_player_remaining(player: *const VelinPlayer) -> u64 {
+    unsafe { player.as_ref() }.map_or(0, |p| p.0.remaining())
+}
+/// Generate render frames, zeroing the unused part of the final buffer.
+///
+/// # Safety
+/// Pass an exclusive player, a writable buffer of frames*2 floats, and a
+/// distinct writable slot pointer. Do not call concurrently or after free.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_player_render(
+    player: *mut VelinPlayer,
+    stereo: *mut f32,
+    frames: u32,
+    slot: *mut u32,
+) -> u32 {
+    if player.is_null() || stereo.is_null() || slot.is_null() || frames > 1_048_576 {
+        return 0;
+    }
+    let player = &mut unsafe { &mut *player }.0;
+    let buffer = unsafe { std::slice::from_raw_parts_mut(stereo, 2 * frames as usize) };
+    let written = player.render(buffer);
+    unsafe {
+        *slot = player.slot() as u32;
+    }
+    written as u32
+}
+/// Destroy a detached player.
+///
+/// # Safety
+/// Pass an owned player once after all audio callbacks have stopped.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_player_free(player: *mut VelinPlayer) {
+    if !player.is_null() {
+        drop(unsafe { Box::from_raw(player) });
+    }
 }

@@ -297,6 +297,9 @@ version = "0.1.0"
 [[package]]
 name = "velin-audio"
 version = "0.1.0"
+dependencies = [
+ "velin-playback",
+]
 
 [[package]]
 name = "velin-bench"
@@ -382,6 +385,10 @@ version = "0.1.0"
 [[package]]
 name = "velin-playback"
 version = "0.1.0"
+dependencies = [
+ "velin-model",
+ "velin-time",
+]
 
 [[package]]
 name = "velin-render"
@@ -426,10 +433,12 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "velin-audio",
  "velin-command",
  "velin-format",
  "velin-layout",
  "velin-model",
+ "velin-playback",
  "velin-time",
 ]
 

@@ -377,3 +377,7 @@ Der Lauf prüfte 760 × 520, 1024 × 768, 1440 × 900 und 1920 × 1080 jeweils h
 ## Ausdruck im Editor
 
 Der Qt-Test öffnet die Eingabe per Schrägstrich, tippt mf und prüft das Bestätigen von Tempo, Fermate, rit. und ff sowie die Vektorausgabe. Rust prüft zusätzlich Gültigkeit, Abweisung ungültiger Befehle, Identität beim Ersetzen, Rücknahme und Dateirundlauf.
+
+## Audio-Vorschau
+
+Die Planertests vergleichen für W10.01 bis W10.03 die erwarteten Frames 51 276, 110 470, 220 940, 60 000 und 108 000. Parametertests sind noch keine Abnahme kompletter Referenzdateien. Der Synthesetest vergleicht 128er-Blöcke bitgenau mit durchgehendem Rendering. Der Qt-Test schreibt eine WAV-Datei über einen Hintergrundauftrag. Separat gelesen wurden 132 783 Frames, 48 kHz, Stereo, PCM 24 Bit. Das Pausenintervall von Frame 84 000 bis vor 108 000 ist auf beiden Kanälen null. Offscreen-Tests öffnen kein Gerät. Eine Hörprüfung, Startlatenz und Aussetzer auf echter Hardware sind offen.

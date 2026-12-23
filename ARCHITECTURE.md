@@ -31,7 +31,7 @@ Verbindlich sind P01, P02, D, N, L, W und X des Bauplans. Daraus folgen:
 │ VelinBridge (C++20)                                                 │
 │ Qt-Fassade · kopiert Werte · kein Musikmodell · kein Satz            │
 └───────────────────────────────┬──────────────────────────────────────┘
-                                │ versionierte C-ABI, ABI v1
+                                │ versionierte C-ABI, ABI v3
 ┌───────────────────────────────┴──────────────────────────────────────┐
 │ velin-ui-bridge (Rust 2024, staticlib + rlib)                        │
 │ opake Handles, Pufferregeln, Fehler, Threadgrenzen                   │
@@ -152,7 +152,7 @@ Leere Bereiche sind Lücken. Die Projektion füllt Stimme 1 lückenlos, Stimmen 
 
 ### 5.2 C-ABI-Regeln
 
-Die aktuelle Header-Datei ist `crates/velin-ui-bridge/include/velin/ui_bridge.h`. ABI v1 exportiert ausschließlich unveränderliche Metadaten:
+Die aktuelle Header-Datei ist `crates/velin-ui-bridge/include/velin/ui_bridge.h`. ABI 3 ergänzt die Editor-Sitzung aus ABI 2 um einen abgelösten Player. Ownership und Threadgrenzen stehen in DEC-0026 und DEC-0027 sowie im Header. Die ersten vier Funktionen liefern weiterhin unveränderliche Metadaten.
 
 - `velin_abi_version() -> uint32_t`
 - `velin_core_version() -> const char *`
@@ -170,7 +170,7 @@ Regeln:
 
 ### 5.3 Qt-/C++-Eigentum
 
-- `VelinBridge` ist ein QObject mit Parent; es hält nur kopierte `QString`-/Wertfelder. Es hält keine rohen Zeiger in Rust-Objekte.
+- `VelinBridge` ist ein QObject mit Parent; es besitzt das opake Editorhandle und verwaltet abgelöste Player. Die jeweiligen Rust-Freigabefunktionen übernehmen den Abbau.
 - Der `QQmlApplicationEngine` wird nach der Bridge deklariert und vor ihr zerstört, damit Kontextbindungen nicht auf bereits zerstörte Objekte zugreifen.
 - QML-Objekte sind Darstellungsobjekte, keine Musikwahrheit. QML speichert keine Dokumentdaten in eigenen Strukturen.
 - Die C++-Fassade enthält keine Musiklogik. Sie prüft die ABI-Version, kopiert Werte und wird später Aufträge/Ergebnisse transportieren.

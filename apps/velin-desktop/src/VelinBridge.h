@@ -2,8 +2,12 @@
 
 #pragma once
 
+#include "PianoOutput.h"
+
 #include <QObject>
 #include <QPointer>
+#include <QThreadPool>
+#include <QTimer>
 class ScorePage;
 #include <QString>
 #include <QUrl>
@@ -20,6 +24,11 @@ class VelinBridge final : public QObject {
   public:
     explicit VelinBridge(QObject* parent = nullptr);
 
+    Q_INVOKABLE QString play(int slot, double speed, int previewStaff);
+    Q_INVOKABLE bool pause(bool paused);
+    Q_INVOKABLE void stop();
+    Q_INVOKABLE int position() const;
+    Q_INVOKABLE bool hasOutput() const;
     Q_INVOKABLE void attachPage(QObject* parent);
     Q_INVOKABLE void appearance(const QString& title, bool dark);
     Q_INVOKABLE QString exportPage(const QUrl& file);
@@ -32,7 +41,15 @@ class VelinBridge final : public QObject {
     [[nodiscard]] QString applicationName() const;
     [[nodiscard]] bool debugBuild() const;
 
+  signals:
+    void waveFinished(const QString& result);
+    void audioExported(const QString& message);
+
   private:
+    PianoOutput m_output;
+    QTimer m_previewStop;
+    QThreadPool m_exports;
+    bool m_exporting = false;
     QPointer<ScorePage> m_page;
     VelinEditor* m_editor = nullptr;
     int m_abiVersion;

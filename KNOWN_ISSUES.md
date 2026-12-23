@@ -2,6 +2,8 @@
 
 Der Klaviereditor unterstützt eine Stimme je Zeile, 16 Takte im 4/4-Takt und Werte von der Ganzen bis zur Achtel. Überlappungen können abgewiesen werden. Eng gesetzte Vorzeichen und Hilfslinien können kollidieren. Die Desktop-Sitzung besitzt noch keine automatische Journalanbindung. Vor Schließen ausdrücklich speichern. Die Dateiprüfung beschränkt die bearbeitbare Teilmenge, ist aber keine vollständige Prüfung aller Ansichts- und Stileigenschaften.
 
+Das Vorhören nutzt einen synthetischen Klang und einen macOS-Ausgang. Noch keine Geräteprüfung, keine Samplebibliothek, kein nahtloser Wechsel bei schneller Vorschau. Die Wiedergabe endet am letzten expliziten Ereignis. Eine Änderung stoppt die Wiedergabe.
+
 ## Ältere Befunde vor dem Klaviereditor
 
 Stand: 2026-12-23  

@@ -11,3 +11,5 @@ description = "Wiedergabeplanung"
 workspace = true
 
 [dependencies]
+velin-model.workspace = true
+velin-time.workspace = true

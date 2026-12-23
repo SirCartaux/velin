@@ -516,6 +516,20 @@ impl Editor {
     }
 }
 
+impl Editor {
+    pub(crate) fn player(
+        &self,
+        start: usize,
+        speed: f64,
+        preview: Option<usize>,
+    ) -> Option<velin_audio::Player> {
+        let score = self.session.document().scores.first()?;
+        velin_playback::Timeline::piano(score, start, speed, preview)
+            .ok()
+            .map(velin_audio::Player::new)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

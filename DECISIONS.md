@@ -303,6 +303,10 @@ Format:
 
 Auf Folgeauftrag vom 23. Dezember 2026 werden die Arbeitspakete 4 bis 6 am ersten durchgehenden Bedienweg bearbeitet. Die Freigabestufen bleiben offen. ABI 2 besitzt ein exklusives Sitzungshandle und übergibt UTF-8-Antworten synchron an einen kopierenden Callback. Musikänderungen erfolgen durch Rust-Befehle. Vor dem Austausch eines Dokuments werden Format und unterstützte Klavierstruktur geprüft. Der Qt-Zeichenweg für die feste Seite ist vorläufig und muss durch die gemeinsame Rust-Satzpipeline ersetzt werden.
 
+### DEC-0027 — ABI 3 für abgelöste Audiopläne
+
+Der Planer liest im Hauptthread die aktuelle Partitur. Das erzeugte Handle gehört anschließend genau einem Abspieler oder einem WAV-Auftrag. Der Renderaufruf greift ausschließlich auf die vorbereitete Warteschlange und feste Stimmenfelder zu. Der macOS-Ausgang verwendet die Systemkomponente AudioToolbox. Die GUI fragt nur die atomare Position ab. WAV erhält eine eigene Kopie des Zeitplans und wird in einem Qt-Arbeitsthread geschrieben. Die Klangquelle ist eine erste harmonische Synthese. SoundFonts, Geräteauswahl, echte Klavierklänge und die vollständige W09-Abnahme bleiben offen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

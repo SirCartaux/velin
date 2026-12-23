@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "PianoOutput.h"
+
+#include "velin/ui_bridge.h"
+
+#include <QDataStream>
+#include <QSaveFile>
+#include <array>
+#include <cmath>
+#include <limits>
+#ifdef Q_OS_MACOS
+#include <AudioToolbox/AudioToolbox.h>
+namespace {
+OSStatus renderBlock(void* context, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32,
+                     UInt32 frames, AudioBufferList* data) {
+    if (!data || data->mNumberBuffers != 1 || !data->mBuffers[0].mData ||
+        data->mBuffers[0].mDataByteSize / 8 < frames)
+        return kAudio_ParamError;
+    static_cast<PianoOutput*>(context)->render(static_cast<float*>(data->mBuffers[0].mData),
+                                               frames);
+    return noErr;
+}
+}  // namespace
+#endif
+static_assert(std::atomic<int>::is_always_lock_free);
+PianoOutput::~PianoOutput() {
+    stop();
+#ifdef Q_OS_MACOS
+    if (m_unit) {
+        auto unit = static_cast<AudioUnit>(m_unit);
+        AudioUnitUninitialize(unit);
+        AudioComponentInstanceDispose(unit);
+    }
+#endif
+}
+void PianoOutput::render(float* samples, uint32_t frames) noexcept {
+    uint32_t slot = 0;
+    for (uint32_t offset = 0; offset < frames;) {
+        const auto count = std::min<uint32_t>(frames - offset, 128);
+        const auto n = velin_player_render(m_player, samples + 2 * offset, count, &slot);
+        offset += count;
+        if (n < count) {
+            std::fill(samples + offset * 2, samples + frames * 2, 0.0F);
+            m_position.store(-1);
+            return;
+        }
+    }
+    m_position.store(static_cast<int>(slot));
+}
+int PianoOutput::position() const {
+    return m_position.load();
+}
+bool PianoOutput::pause(bool paused) {
+#ifdef Q_OS_MACOS
+    if (!m_unit || !m_player)
+        return false;
+    if (m_running == paused) {
+        const auto unit = static_cast<AudioUnit>(m_unit);
+        if ((paused ? AudioOutputUnitStop(unit) : AudioOutputUnitStart(unit)) != noErr)
+            return false;
+        m_running = !paused;
+    }
+    return true;
+#else
+    Q_UNUSED(paused)
+    return false;
+#endif
+}
+void PianoOutput::stop() {
+#ifdef Q_OS_MACOS
+    if (m_running && !pause(true)) {
+        auto unit = static_cast<AudioUnit>(m_unit);
+        AudioUnitUninitialize(unit);
+        AudioComponentInstanceDispose(unit);
+        m_unit = nullptr;
+    }
+#endif
+    m_running = false;
+    velin_player_free(m_player);
+    m_player = nullptr;
+    m_position.store(-1);
+}
+QString PianoOutput::start(VelinPlayer* player, int slot) {
+    stop();
+    if (!player)
+        return QStringLiteral("Ab hier stehen keine spielbaren Noten.");
+    std::unique_ptr<VelinPlayer, decltype(&velin_player_free)> source(player, velin_player_free);
+#ifdef Q_OS_MACOS
+    const auto error = QStringLiteral("Audioausgabe konnte nicht gestartet werden.");
+    if (!m_unit) {
+        const AudioComponentDescription description{kAudioUnitType_Output,
+                                                    kAudioUnitSubType_DefaultOutput,
+                                                    kAudioUnitManufacturer_Apple, 0, 0};
+        const auto component = AudioComponentFindNext(nullptr, &description);
+        AudioUnit unit = nullptr;
+        if (!component || AudioComponentInstanceNew(component, &unit) != noErr)
+            return error;
+        const AudioStreamBasicDescription format{
+            48000, kAudioFormatLinearPCM, kAudioFormatFlagsNativeFloatPacked, 8, 1, 8, 2, 32, 0};
+        const AURenderCallbackStruct callback{renderBlock, this};
+        if (AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0,
+                                 &format, sizeof(format)) != noErr ||
+            AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input,
+                                 0, &callback, sizeof(callback)) != noErr ||
+            AudioUnitInitialize(unit) != noErr) {
+            AudioComponentInstanceDispose(unit);
+            return error;
+        }
+        m_unit = unit;
+    }
+    m_player = source.release();
+    m_position.store(slot);
+    if (!pause(false)) {
+        stop();
+        return error;
+    }
+    return {};
+#else
+    Q_UNUSED(slot)
+    return QStringLiteral("Live-Ausgabe auf dieser Plattform noch nicht verfügbar.");
+#endif
+}
+
+QString PianoOutput::wave(const QString& path, VelinPlayer* player) {
+    const auto frames = velin_player_remaining(player);
+    if (frames == 0)
+        return QStringLiteral("Keine spielbaren Noten.");
+    if (frames > (std::numeric_limits<quint32>::max() - 36U) / 6U)
+        return QStringLiteral("Die WAV-Datei wäre zu groß.");
+    const auto size = static_cast<quint32>(frames * 6);
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return file.errorString();
+    QDataStream out(&file);
+    out.setByteOrder(QDataStream::LittleEndian);
+    out.writeRawData("RIFF", 4);
+    out << quint32(size + 36U);
+    out.writeRawData("WAVEfmt ", 8);
+    out << quint32(16) << quint16(1) << quint16(2) << quint32(48000) << quint32(288000)
+        << quint16(6) << quint16(24);
+    out.writeRawData("data", 4);
+    out << size;
+    std::array<float, 8192> samples{};
+    std::array<char, 24576> bytes{};
+    uint32_t slot = 0;
+    while (velin_player_remaining(player) > 0) {
+        const auto count = velin_player_render(player, samples.data(), 4096, &slot);
+        for (size_t i = 0; i < 2U * count; ++i) {
+            const auto v = static_cast<uint32_t>(std::lrint(samples[i] * 8388607.0F));
+            bytes[3 * i] = static_cast<char>(v & 255U);
+            bytes[3 * i + 1] = static_cast<char>((v >> 8) & 255U);
+            bytes[3 * i + 2] = static_cast<char>((v >> 16) & 255U);
+        }
+        const auto n = static_cast<qint64>(6U * count);
+        if (count == 0 || file.write(bytes.data(), n) != n)
+            return QStringLiteral("Fehler beim Schreiben der Audiodaten.");
+    }
+    if (out.status() != QDataStream::Ok || !file.commit())
+        return file.errorString();
+    return {};
+}

@@ -11,3 +11,4 @@ description = "Audioverarbeitung und Echtzeit-Signalweg"
 workspace = true
 
 [dependencies]
+velin-playback = { path = "../velin-playback" }

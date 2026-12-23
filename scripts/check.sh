@@ -36,6 +36,8 @@ CPP_FILES=(
     apps/velin-desktop/src/main.cpp
     apps/velin-desktop/src/ScorePage.cpp
     apps/velin-desktop/src/ScorePage.h
+    apps/velin-desktop/src/PianoOutput.cpp
+    apps/velin-desktop/src/PianoOutput.h
     apps/velin-desktop/src/VelinBridge.cpp
     apps/velin-desktop/src/VelinBridge.h
     tests/qt_bridge_integration_test.cpp

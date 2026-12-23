@@ -11,9 +11,12 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
+#include <QtEndian>
+#include <cmath>
 #include <memory>
 
 class QtBridgeIntegrationTest final : public QObject {
@@ -168,6 +171,22 @@ void QtBridgeIntegrationTest::pianoEditor() {
             QVERIFY(!content.contains("<text"));
         }
     }
+    QSignalSpy exported(&bridge, &VelinBridge::audioExported);
+    const auto wave = prefix + QStringLiteral(".wav");
+    QCOMPARE(bridge.exportPage(QUrl::fromLocalFile(wave)), QStringLiteral("WAV wird erstellt …"));
+    QTRY_COMPARE(exported.size(), 1);
+    QCOMPARE(exported.at(0).at(0).toString(), QStringLiteral("WAV gespeichert."));
+    QFile result(wave);
+    QVERIFY(result.open(QIODevice::ReadOnly));
+    const auto pcm = result.readAll();
+    QCOMPARE(pcm.first(4), QByteArrayLiteral("RIFF"));
+    QCOMPARE(qFromLittleEndian<quint32>(pcm.constData() + 24), 48000U);
+    QCOMPARE(qFromLittleEndian<quint16>(pcm.constData() + 34), 24U);
+    QCOMPARE(qFromLittleEndian<quint16>(pcm.constData() + 22), 2U);
+    const auto frames = 108000 + static_cast<int>(std::round(-384000. * std::log(1. - 0.25 / 4.)));
+    QCOMPARE(pcm.size(), 44 + 6 * frames);
+    QCOMPARE(pcm.mid(44 + 84000 * 6, 24000 * 6), QByteArray(24000 * 6, 0));
+    QVERIFY(pcm.mid(44, 24000 * 6) != QByteArray(24000 * 6, 0));
     QTest::keyClick(window, Qt::Key_Left);
     QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
     QCOMPARE(window->property("warning").toString(), QString());

@@ -56,6 +56,40 @@ Window {
     property int step: 0
     property real zoom: 1
     property string warning: ""
+    property bool preview: velinBridge.hasOutput()
+    property bool playing: false
+    property bool paused: false
+    property int playingSlot: -1
+    property real speed: 1
+    function stopPlayback() {
+        velinBridge.stop()
+        playing=false
+        paused=false
+        playingSlot=-1
+    }
+    function play(fromBeginning) {
+        if(playing && !fromBeginning) {
+            if(velinBridge.pause(!paused))paused=!paused
+            else {stopPlayback();warning="Das Audiogerät ist nicht verfügbar."}
+            return
+        }
+        stopPlayback()
+        const start=fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+8*Math.pow(2,e.length)>slot) ? 0:slot
+        warning=velinBridge.play(start,speed,-1)
+        if(!warning){playingSlot=start;playing=true;keepVisible()}
+    }
+    Timer {
+        interval: 25; running: root.playing && !root.paused; repeat: true
+        onTriggered: {
+            const pos=velinBridge.position()
+            if(pos<0)root.stopPlayback()
+            else if(root.playingSlot!==pos){root.playingSlot=pos;root.keepVisible()}
+        }
+    }
+    Connections {
+        target: velinBridge
+        function onAudioExported(message) { root.warning=message }
+    }
     property bool closingApproved: false
     property string pending: ""
     readonly property int stride: 8 * Math.pow(2,length)
@@ -65,6 +99,7 @@ Window {
             warning = response.error
             return false
         }
+        if(playing && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
         warning = ""
         stateData = response
         velinBridge.appearance(name,dark)
@@ -101,13 +136,17 @@ Window {
         const distance=existing ? 8*Math.pow(2,existing.length) : stride
         if (!send({op:"insert",staff:line,slot:tick,pitch:pause ? null : pitch,length:length,alter:explicitSign===null ? accidental:explicitSign})) return
         staff = line
-        if (!pause) {step = pitch; accidental=null}
+        if (!pause) {
+            step=pitch; accidental=null
+            if(preview)warning=velinBridge.play(tick,1,line)
+        }
         slot = advance ? Math.min(128,tick+distance) : tick
         keepVisible()
     }
     function keepVisible() {
-        const target = sheet.y + sheet.unit * (205 + Math.floor(Math.min(127,slot)/32)*246 + staff*104)
-        const cx=sheet.x+sheet.unit*sheet.xPos(Math.min(127,slot))
+        const active=playing ? playingSlot:Math.min(127,slot)
+        const target = sheet.y + sheet.unit * (205 + Math.floor(active/32)*246 + (playing ? 52:staff*104))
+        const cx=sheet.x+sheet.unit*sheet.xPos(active)
         if(cx<area.contentX+16 || cx>area.contentX+area.width-32)
             area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,cx-area.width/2))
         if (target > area.contentY + area.height-56)
@@ -139,8 +178,8 @@ Window {
     FileDialog {
         id: exportDialog
         fileMode: FileDialog.SaveFile
-        defaultSuffix: selectedNameFilter.index===1 ? "svg":"pdf"
-        nameFilters: ["PDF (*.pdf)","SVG (*.svg)"]
+        defaultSuffix: ["pdf","svg","wav"][selectedNameFilter.index] || "pdf"
+        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Audio (*.wav)"]
         onAccepted: root.warning=velinBridge.exportPage(selectedFile)
     }
     MessageDialog {
@@ -280,14 +319,31 @@ Window {
             Tool { text: "Neu"; onClicked: root.guard("new") }
             Tool { text: "Öffnen"; onClicked: root.guard("open") }
             Tool { text: "Speichern"; onClicked: root.save() }
-            Tool { text: "Export"; hint: "Als PDF oder SVG exportieren"; onClicked: exportDialog.open() }
+            Tool { text: "Export"; hint: "Als PDF, SVG oder WAV exportieren"; onClicked: exportDialog.open() }
         }
-        Text {
+        Row {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: 17; width: Math.min(350,root.width-620); elide: Text.ElideMiddle
-            horizontalAlignment: Text.AlignHCenter
-            text: root.name + (root.stateData.dirty ? "  •":"")
-            font.pixelSize: 14; font.weight: Font.DemiBold; color: root.ink
+            y: 10; spacing: 4
+            Tool { text: "|◀"; hint: "An den Anfang"; onClicked: {root.stopPlayback();root.slot=0;root.keepVisible()} }
+            Tool { text: root.playing && !root.paused ? "Ⅱ":"▶"; hint:"Wiedergabe oder Pause (Leertaste)"; chosen: true; width:36; onClicked: root.play(false) }
+            Tool { text:"■"; hint:"Stopp"; enabled:root.playing; onClicked:root.stopPlayback() }
+            Tool {
+                visible: root.width>=920
+                text: Math.round(root.speed*100)+" %"; hint:"Übetempo wählen"; enabled:!root.playing
+                onClicked: speedMenu.open()
+                Menu {
+                    id: speedMenu
+                    Repeater {
+                        model: [0.5,0.75,1,1.25,1.5]
+                        delegate: MenuItem {
+                            required property real modelData
+                            text: Math.round(modelData*100)+" %"
+                            onTriggered: root.speed=modelData
+                        }
+                    }
+                }
+            }
+            Tool { visible:root.width>=1060; text:"Vorhören"; hint:"Ton bei Eingabe"; chosen:root.preview; onClicked:root.preview=!root.preview }
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 12; y: 10; spacing: 4
@@ -396,7 +452,9 @@ Window {
         Keys.onPressed: function(event) {
             if (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)) return
             const key = event.key
-            if (key===Qt.Key_Slash && root.slot<128) commands.open()
+            if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
+            else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
+            else if (key===Qt.Key_Slash && root.slot<128) commands.open()
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null}
             else if (key===Qt.Key_Left) root.navigate(-1)
@@ -436,12 +494,18 @@ Window {
             function xPos(t) { return 190 + Math.floor(t%32/8)*218 + t%8*25 }
             function yPos(t,l) { return 205+Math.floor(t/32)*246+l*104 }
             Rectangle {
-                visible: root.slot<128
+                visible: !root.playing && root.slot<128
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
                 y: (sheet.yPos(root.slot,root.staff)-32)*sheet.unit
                 height: 64*sheet.unit
                 width: (root.writing ? 2:24)*sheet.unit
                 color: root.ink; opacity: root.writing ? 1:0.13
+            }
+            Rectangle {
+                visible: root.playing
+                x: (sheet.xPos(Math.max(0,root.playingSlot))-5)*sheet.unit
+                y: (sheet.yPos(Math.max(0,root.playingSlot),0)-26)*sheet.unit
+                height: 156*sheet.unit; width: 2; color:root.ink; opacity:0.65
             }
             Text {
                 readonly property var pos: sheet.ghost
@@ -495,7 +559,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-226; elide: Text.ElideRight
-            text: root.warning || (root.slot===128 ? "Ende des Stücks" : "Takt "+(Math.floor(root.slot/8)+1)+"   /   "+(root.staff===0?"Rechte Hand":"Linke Hand")+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben   ·   ↑ ↓ Hand wechseln"))
+            text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+Math.floor(root.playingSlot/8)):root.slot===128 ? "Ende des Stücks" : "Takt "+(Math.floor(root.slot/8)+1)+"   /   "+(root.staff===0?"Rechte Hand":"Linke Hand")+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben   ·   ↑ ↓ Hand wechseln"))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10

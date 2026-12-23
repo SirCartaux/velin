@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Vélin C ABI, Version 2.
+ * Vélin C ABI, Version 3.
  *
  * Alle Funktionen sind für den Aufruf aus dem Qt-/C++-Hauptthread vorgesehen.
  * Metadata strings are static. An editor is owned by one caller on the GUI
@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define VELIN_ABI_VERSION 2u
+#define VELIN_ABI_VERSION 3u
 
 /*
  * Gibt die ABI-Version zurück. Ein C++-Aufrufer muss diesen Wert gegen
@@ -46,6 +46,15 @@ void velin_editor_free(VelinEditor* editor);
 int32_t velin_editor_request(VelinEditor* editor, const char* request, void* context,
                              void (*reply)(void*, const char*));
 
+/* Independent, immutable score snapshot. Create on GUI thread. previewStaff
+ * -1 plays the piece, 0 or 1 previews a chord. Render exclusively on one
+ * audio thread. Stop and join callbacks before freeing on the GUI thread. */
+typedef struct VelinPlayer VelinPlayer;
+VelinPlayer* velin_player_new(const VelinEditor* editor, uint32_t start, double speed,
+                              int32_t previewStaff);
+uint64_t velin_player_remaining(const VelinPlayer* player);
+uint32_t velin_player_render(VelinPlayer* player, float* stereo, uint32_t frames, uint32_t* slot);
+void velin_player_free(VelinPlayer* player);
 #ifdef __cplusplus
 }
 #endif

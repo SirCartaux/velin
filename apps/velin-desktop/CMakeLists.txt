@@ -5,6 +5,8 @@ add_library(velin_qt_bridge STATIC
     src/VelinBridge.h
     src/ScorePage.cpp
     src/ScorePage.h
+    src/PianoOutput.cpp
+    src/PianoOutput.h
 )
 target_compile_features(velin_qt_bridge PUBLIC cxx_std_20)
 target_include_directories(velin_qt_bridge
@@ -63,4 +65,7 @@ if(APPLE)
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
     )
+endif()
+if(APPLE)
+    target_link_libraries(velin_qt_bridge PRIVATE "-framework AudioToolbox")
 endif()
