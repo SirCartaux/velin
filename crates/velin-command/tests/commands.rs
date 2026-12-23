@@ -2,7 +2,8 @@ use velin_command::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, CommandError, CommandResult, Cursor,
     DeleteEventCommand, DeleteMeasureCommand, DocumentSession, InsertEventCommand,
     InsertMeasureCommand, JoinMeasureCommand, RedistributeMeasuresCommand, RemoveChordHeadCommand,
-    Selection, SelectionRange, SetEventValueCommand, SetHeadPitchCommand, SplitMeasureCommand,
+    Selection, SelectionRange, SetEventValueCommand, SetHeadPitchCommand,
+    SetTimeSignatureKeepCountCommand, SplitMeasureCommand,
 };
 use velin_document::Revision;
 use velin_model::{
@@ -1760,4 +1761,183 @@ fn redistribution_of_a_later_range_keeps_earlier_measures_untouched() {
             .collect::<Vec<_>>(),
         vec![rational(0, 1), rational(1, 4)]
     );
+}
+
+#[test]
+fn keep_count_changes_meters_without_changing_measure_count_or_events() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let staff_id = fixture.staff_id;
+    let first = fixture.measure_ids[0];
+    let second = fixture.measure_ids[1];
+    let mut fixture = fixture;
+    fixture.document.scores[0].measures[0].set_compensation(true);
+    let mut session = fixture.session();
+    for measure_id in [first, second] {
+        let event = note_event(
+            &mut ctx,
+            staff_id,
+            measure_id,
+            rational(0, 1),
+            VoiceNumber::ONE,
+            NoteValue::QUARTER,
+            Dots::NONE,
+            &[(written_c(PitchStep::C, 4), 0)],
+        );
+        session
+            .execute(Box::new(InsertEventCommand::new(event)))
+            .expect("Viertelnote einsetzen");
+    }
+    let before = session.document().clone();
+    let before_events = [first, second]
+        .into_iter()
+        .map(|measure_id| {
+            event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE)
+                .into_iter()
+                .map(Event::id)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    let command = SetTimeSignatureKeepCountCommand::new(score_id, first, second, signature(3, 4));
+    let preview = session.preview(&command).expect("Vorschau");
+    assert!(preview.summary.contains("Taktzahl"));
+    session
+        .execute(Box::new(command))
+        .expect("Taktart mit Taktzahl halten ändern");
+    let score = &session.document().scores[0];
+    assert_eq!(score.measures.len(), 2);
+    assert_eq!(
+        score.measures.iter().map(Measure::id).collect::<Vec<_>>(),
+        vec![first, second]
+    );
+    assert!(
+        score
+            .measures
+            .iter()
+            .all(|measure| measure.nominal() == &signature(3, 4))
+    );
+    assert!(
+        score
+            .measures
+            .iter()
+            .all(|measure| measure.effective_duration() == rational(3, 4))
+    );
+    assert!(
+        score
+            .measures
+            .iter()
+            .all(|measure| !measure.is_compensation())
+    );
+    assert_eq!(
+        score.measure_starts().expect("Taktstarts"),
+        vec![Rational64::ZERO, rational(3, 4)]
+    );
+    let after_events = [first, second]
+        .into_iter()
+        .map(|measure_id| {
+            event_in_voice(&session, staff_id, measure_id, VoiceNumber::ONE)
+                .into_iter()
+                .map(Event::id)
+                .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(after_events, before_events);
+    let after = session.document().clone();
+    assert!(
+        session
+            .undo()
+            .expect("Taktzahl halten zurücknehmen")
+            .is_some()
+    );
+    assert_eq!(session.document(), &before);
+    assert!(
+        session
+            .redo()
+            .expect("Taktzahl halten wiederholen")
+            .is_some()
+    );
+    assert_eq!(session.document(), &after);
+}
+
+#[test]
+fn keep_count_rejects_overhanging_events_anchors_and_pickups() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::WHOLE,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("ganze Note einsetzen");
+    let before = session.document().clone();
+    let revision_before = session.revision();
+    let error = session
+        .execute(Box::new(SetTimeSignatureKeepCountCommand::new(
+            score_id,
+            measure_id,
+            measure_id,
+            signature(3, 4),
+        )))
+        .expect_err("überhängende Note muss die Änderung sperren");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.revision(), revision_before);
+
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let measure_id = fixture.measure_ids[0];
+    fixture.document.scores[0].marks.push(
+        Mark::new(
+            ctx.id(),
+            MarkKind::Dynamic,
+            MarkAnchor::Position {
+                time: TimeAnchor::measure_offset(measure_id, rational(3, 4)),
+            },
+            ctx.order(),
+        )
+        .expect("Zeichen"),
+    );
+    let mut session = fixture.session();
+    let before = session.document().clone();
+    let error = session
+        .execute(Box::new(SetTimeSignatureKeepCountCommand::new(
+            score_id,
+            measure_id,
+            measure_id,
+            signature(3, 4),
+        )))
+        .expect_err("Anker hinter der neuen Taktgrenze muss sperren");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
+
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let measure_id = fixture.measure_ids[0];
+    fixture.document.scores[0].measures[0].set_pickup(true);
+    let mut session = fixture.session();
+    let before = session.document().clone();
+    let error = session
+        .execute(Box::new(SetTimeSignatureKeepCountCommand::new(
+            score_id,
+            measure_id,
+            measure_id,
+            signature(3, 4),
+        )))
+        .expect_err("Auftakt muss die konservative Änderung sperren");
+    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    assert_eq!(session.document(), &before);
 }

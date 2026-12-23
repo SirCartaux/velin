@@ -12,6 +12,7 @@ mod measure_transform;
 mod redistribute_measures;
 mod set_event_value;
 mod set_head_pitch;
+mod set_time_signature_keep_count;
 mod split_measure;
 
 pub use change_measure_signature::ChangeMeasureSignatureCommand;
@@ -24,4 +25,5 @@ pub use join_measure::JoinMeasureCommand;
 pub use redistribute_measures::RedistributeMeasuresCommand;
 pub use set_event_value::SetEventValueCommand;
 pub use set_head_pitch::SetHeadPitchCommand;
+pub use set_time_signature_keep_count::SetTimeSignatureKeepCountCommand;
 pub use split_measure::SplitMeasureCommand;
