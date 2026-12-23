@@ -73,3 +73,23 @@ set_tests_properties(velin.fixtures.p03 PROPERTIES
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
     RESOURCE_LOCK "velin-cargo"
 )
+
+# Recreate the data even when only the reference comparison is selected.
+set_tests_properties(velin.fixtures.p03 PROPERTIES FIXTURES_SETUP p03_generated)
+add_test(
+    NAME velin.fixtures.p03.reference
+    COMMAND ${CMAKE_COMMAND} -E compare_files
+        "${CMAKE_SOURCE_DIR}/fixtures/P03_MANIFEST.tsv"
+        "${CMAKE_BINARY_DIR}/fixtures/P03_MANIFEST.tsv"
+)
+set_tests_properties(velin.fixtures.p03.reference PROPERTIES FIXTURES_REQUIRED p03_generated)
+add_test(
+    NAME velin.environment.bash
+    COMMAND bash -c "source \"$1/scripts/env.sh\" && test \"$VELIN_ROOT\" = \"$1\"" env-test "${CMAKE_SOURCE_DIR}"
+)
+if(APPLE)
+    add_test(
+        NAME velin.environment.zsh
+        COMMAND zsh -f -c "source \"$1/scripts/env.sh\" && test \"$VELIN_ROOT\" = \"$1\"" env-test "${CMAKE_SOURCE_DIR}"
+    )
+endif()

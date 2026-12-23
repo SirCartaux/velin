@@ -2,9 +2,14 @@
 # Projektlokale Toolchain-Umgebung. Dieses Skript wird von den anderen
 # Skripten gesourct und verändert keine Systeminstallation.
 
-if [[ -z "${VELIN_ROOT:-}" ]]; then
-    VELIN_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+# Resolve this file, even when sourced by zsh or from a different directory.
+if [[ -n "${ZSH_VERSION:-}" ]]; then
+    _velin_source="${(%):-%x}"
+else
+    _velin_source="${BASH_SOURCE[0]}"
 fi
+VELIN_ROOT="$(cd -- "$(dirname -- "${_velin_source}")/.." && pwd)"
+unset _velin_source
 export VELIN_ROOT
 
 if [[ -d "${VELIN_ROOT}/.tools/rustup" ]]; then
