@@ -132,8 +132,11 @@ void QtBridgeIntegrationTest::pianoEditor() {
     QTRY_VERIFY(!query->property("activeFocus").toBool());
     for (const auto& [slot, text] :
          {std::pair{0, QStringLiteral("tempo 120")}, std::pair{4, QStringLiteral("fermate 150%")},
-          std::pair{8, QStringLiteral("rit 90")}, std::pair{8, QStringLiteral("ff")}}) {
+          std::pair{8, QStringLiteral("rit 90")}, std::pair{8, QStringLiteral("ff")},
+          std::pair{0, QStringLiteral("p < f")}}) {
         window->setProperty("slot", slot);
+        if (text.contains(QStringLiteral("<")))
+            window->setProperty("rangeEnd", 6);
         QTest::keyClick(window, Qt::Key_Slash);
         QTRY_VERIFY(query->property("activeFocus").toBool());
         query->setProperty("text", text);
@@ -145,7 +148,7 @@ void QtBridgeIntegrationTest::pianoEditor() {
                  .property("marks")
                  .property("length")
                  .toInt(),
-             5);
+             7);
     window->setProperty("slot", 10);
     if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
         QTest::qWait(250);

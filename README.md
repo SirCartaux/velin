@@ -13,6 +13,7 @@ Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 16 Takten in 4/4. Die erst
 | Rückschritt | Kopf entfernen, letzten Kopf in Pause verwandeln oder Pause löschen |
 | / | Ausdruck öffnen. Beispiele sind mf, ff, tempo 120, rit 90, accel 140, a tempo, fermate 150% und takt 8. |
 | Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Esc stoppt. |
+| Umschalt-Klick im Auswahlmodus, dann / | Gabelziel wählen und mit p < f oder f > p bestätigen. Bei einer Note ist deren Ende das Ziel. |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
 

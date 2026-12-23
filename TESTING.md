@@ -381,3 +381,7 @@ Der Qt-Test öffnet die Eingabe per Schrägstrich, tippt mf und prüft das Best�
 ## Audio-Vorschau
 
 Die Planertests vergleichen für W10.01 bis W10.03 die erwarteten Frames 51 276, 110 470, 220 940, 60 000 und 108 000. Parametertests sind noch keine Abnahme kompletter Referenzdateien. Der Synthesetest vergleicht 128er-Blöcke bitgenau mit durchgehendem Rendering. Der Qt-Test schreibt eine WAV-Datei über einen Hintergrundauftrag. Separat gelesen wurden 132 783 Frames, 48 kHz, Stereo, PCM 24 Bit. Das Pausenintervall von Frame 84 000 bis vor 108 000 ist auf beiden Kanälen null. Offscreen-Tests öffnen kein Gerät. Eine Hörprüfung, Startlatenz und Aussetzer auf echter Hardware sind offen.
+
+## Dynamikgabeln
+
+Bei vier Vierteln mit p bis f entsprechen die vier Anschlagwerte 48, 64, 80 und 96. Der Test prüft auch Überlappungsablehnung, Satzende, Ersetzen des Anfangswerts und einen einzelnen Undo-Schritt für alle drei Zeichen. Der Qt-Test gibt die Gabel einschließlich der Endpunkte aus.

@@ -110,6 +110,7 @@ fn piano() -> Result<Document> {
 enum Request {
     State,
     Expression {
+        end: Option<usize>,
         staff: usize,
         slot: usize,
         text: String,
@@ -172,9 +173,12 @@ impl Editor {
     fn edit(&mut self, req: Request) -> Result<()> {
         match req {
             Request::State => {}
-            Request::Expression { staff, slot, text } => {
-                expression::apply(&mut self.session, staff, slot, &text)?
-            }
+            Request::Expression {
+                staff,
+                slot,
+                text,
+                end,
+            } => expression::command(&mut self.session, staff, slot, end, &text)?,
             Request::Undo => {
                 self.session.undo()?;
             }

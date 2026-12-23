@@ -158,7 +158,8 @@ impl Timeline {
             return Err("Unbekannte Klavierbesetzung");
         }
         let mut timing = Timing::default();
-        let mut dynamics = [None; SLOTS];
+        let mut dynamics = [None; SLOTS + 1];
+        let mut ramps = Vec::new();
         let mut accents = [false; SLOTS];
         let mut durations = [[0usize; SLOTS]; 2];
         let mut raw = Vec::new();
@@ -201,10 +202,38 @@ impl Timeline {
             if mark.playback == PlaybackMode::Off {
                 continue;
             }
+            let point = |time| {
+                if time == TimeAnchor::score_end(score.id()) {
+                    Ok(SLOTS)
+                } else {
+                    position(score, time)
+                }
+            };
+            if let MarkAnchor::TimeSpan { start, end } = mark.anchor
+                && mark.kind == MarkKind::Hairpin
+            {
+                let (from, to) = (point(start)?, point(end)?);
+                if from >= to {
+                    return Err("Ungültige Gabel");
+                }
+                ramps.push((
+                    from,
+                    to,
+                    mark.parameters == MarkParameters::Text("<".into()),
+                ));
+                continue;
+            }
             let MarkAnchor::Position { time } = mark.anchor else {
                 return Err("Unbekannter Zeitanker");
             };
-            let i = position(score, time)?;
+            let i = point(time)?;
+            if i == SLOTS {
+                if let (MarkKind::Dynamic, MarkParameters::Text(t)) = (mark.kind, &mark.parameters)
+                {
+                    dynamics[i] = Some(dynamic(t)?);
+                }
+                continue;
+            }
             match (mark.kind, &mark.parameters) {
                 (MarkKind::Tempo, p) => timing.tempo[i] = Some(tempo(p)?),
                 (MarkKind::Dynamic, MarkParameters::Text(t)) if t == "sfz" => accents[i] = true,
@@ -227,6 +256,33 @@ impl Timeline {
         let origin = frames[start];
         for frame in &mut frames {
             *frame = frame.saturating_sub(origin);
+        }
+        ramps.sort_unstable();
+        for (from, to, up) in ramps {
+            let initial = dynamics[..=from]
+                .iter()
+                .rev()
+                .flatten()
+                .copied()
+                .next()
+                .unwrap_or(80);
+            let target = dynamics[to].unwrap_or_else(|| {
+                if up {
+                    initial.saturating_add(16).min(127)
+                } else {
+                    initial.saturating_sub(16)
+                }
+            });
+            for (i, item) in dynamics.iter_mut().enumerate().take(to + 1).skip(from + 1) {
+                if item.is_some() {
+                    break;
+                }
+                let ratio = (i - from) as f64 / (to - from) as f64;
+                *item = Some(
+                    (f64::from(initial) + (f64::from(target) - f64::from(initial)) * ratio)
+                        .round_ties_even() as u8,
+                );
+            }
         }
         let mut velocity = 80;
         let mut velocities = [0; SLOTS];

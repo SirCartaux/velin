@@ -53,6 +53,10 @@ Window {
     property int length: -2
     property int staff: 0
     property int slot: 0
+    property int rangeEnd: -1
+    onSlotChanged: rangeEnd=-1
+    onStaffChanged: rangeEnd=-1
+    onWritingChanged: rangeEnd=-1
     property int step: 0
     property real zoom: 1
     property string warning: ""
@@ -102,6 +106,7 @@ Window {
         if(playing && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
         warning = ""
         stateData = response
+        if(cmd.op!=="expression" && cmd.op!=="save")rangeEnd=-1
         velinBridge.appearance(name,dark)
         return true
     }
@@ -203,13 +208,13 @@ Window {
             if(number<1 || number>16){warning="Wähle einen Takt von 1 bis 16.";return}
             slot=(number-1)*8
             keepVisible()
-        } else if(!send({op:"expression",staff:staff,slot:slot,text:input}))return
+        } else if(!send({op:"expression",staff:staff,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:input}))return
         warning=""
         commands.close()
     }
     Popup {
         id: commands
-        width: 480; height: 246
+        width: 480; height: 270
         x: Math.round((root.width-width)/2); y: 112
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -255,12 +260,21 @@ Window {
             Row {
                 spacing: 2
                 Repeater {
-                    model: ["Dynamik","Fermate","Tempo"]
+                    model: ["Dynamik","Fermate","Tempo","Gabel"]
                     delegate: Tool {
                         required property string modelData
                         text: "− "+modelData
                         onClicked: root.command("ohne "+modelData)
                     }
+                }
+            }
+            Row {
+                spacing: 4
+                Tool {text:"p < f"; hint:"Crescendo"; onClicked:root.command(text)}
+                Tool {text:"f > p"; hint:"Decrescendo"; onClicked:root.command(text)}
+                Text {
+                    y: 8; color:root.muted; font.pixelSize:12
+                    text: root.rangeEnd>root.slot ? "Ziel in Takt "+(Math.floor(root.rangeEnd/8)+1):"Umschalt-Klick wählt das Gabelziel."
                 }
             }
             Text {
@@ -456,7 +470,7 @@ Window {
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
             else if (key===Qt.Key_Slash && root.slot<128) commands.open()
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
-            else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null}
+            else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null;root.rangeEnd=-1}
             else if (key===Qt.Key_Left) root.navigate(-1)
             else if (key===Qt.Key_Right) root.navigate(1)
             else if (key===Qt.Key_Up || key===Qt.Key_Down) {
@@ -500,6 +514,19 @@ Window {
                 height: 64*sheet.unit
                 width: (root.writing ? 2:24)*sheet.unit
                 color: root.ink; opacity: root.writing ? 1:0.13
+            }
+            Repeater {
+                model: root.rangeEnd>root.slot && !root.playing ? 4:0
+                delegate: Rectangle {
+                    required property int index
+                    readonly property int first: Math.max(root.slot,index*32)
+                    readonly property int last: Math.min(root.rangeEnd,index*32+31)
+                    visible: first<=last
+                    x: (sheet.xPos(first)-6)*sheet.unit
+                    width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
+                    y: (sheet.yPos(first,root.staff)-32)*sheet.unit
+                    height: 64*sheet.unit; color: root.ink; opacity:0.11
+                }
             }
             Rectangle {
                 visible: root.playing
@@ -549,7 +576,11 @@ Window {
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if (!pos) return
                     if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
-                    else {root.staff=pos.staff;root.slot=pos.slot;root.step=pos.pitch;root.warning=""}
+                    else if((mouse.modifiers & Qt.ShiftModifier) && root.selected && root.staff===pos.staff && root.stateData.events.some(e=>e.staff===pos.staff && e.slot===pos.slot)) {
+                        const end=Math.max(root.slot,pos.slot)
+                        root.slot=Math.min(root.slot,pos.slot)
+                        root.rangeEnd=end
+                    } else {root.rangeEnd=-1;root.staff=pos.staff;root.slot=pos.slot;root.step=pos.pitch;root.warning=""}
                 }
             }
         }

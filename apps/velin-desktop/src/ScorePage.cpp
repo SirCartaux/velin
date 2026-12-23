@@ -110,9 +110,31 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         const auto kind = m.value(QStringLiteral("kind")).toString();
         const auto value = m.value(QStringLiteral("value")).toString();
         const int staff = m.value(QStringLiteral("staff")).toInt();
-        const qreal x = 190 + 218 * ((slot % 32) / 8) + 25 * (slot % 8);
-        const qreal y = 205 + 246 * (slot / 32) + 104 * staff;
-        if (kind == QStringLiteral("dynamic")) {
+        const qreal x = slot == 128 ? 1020 : 190 + 218 * ((slot % 32) / 8) + 25 * (slot % 8);
+        const qreal y = 205 + 246 * (std::min(slot, 127) / 32) + 104 * staff;
+        if (kind == QStringLiteral("hairpin")) {
+            const auto end = m.value(QStringLiteral("end")).toInt();
+            const auto opening = [&](int at) {
+                const qreal fraction =
+                    static_cast<qreal>(at - slot) / static_cast<qreal>(end - slot);
+                return 0.6 * sp * (value == QStringLiteral("<") ? fraction : 1. - fraction);
+            };
+            for (int row = slot / 32; row <= (end - 1) / 32; ++row) {
+                const int startTick = std::max(slot, row * 32);
+                const int endTick = std::min(end, (row + 1) * 32);
+                const qreal from = startTick == slot ? x + 17 : 175;
+                qreal to = 1032;
+                if (endTick == end && end == 128)
+                    to = 1014;
+                else if (endTick == end && end % 32 != 0)
+                    to = 190 + 218 * ((end % 32) / 8) + 25 * (end % 8) - 7;
+                const qreal center = 205 + row * 246 + 53;
+                for (const int sign : {-1, 1}) {
+                    stroke(m_expression, {from, center + sign * opening(startTick)},
+                           {std::max(from + 7, to), center + sign * opening(endTick)}, 0.12 * sp);
+                }
+            }
+        } else if (kind == QStringLiteral("dynamic")) {
             QString text;
             for (const auto c : value) {
                 switch (c.unicode()) {
