@@ -127,5 +127,5 @@ Die Etappe-1-Logs liegen lokal unter `build/` (nicht versioniert); die dauerhaft
 
 - Lokales Repository, Branch `main`, **kein Remote**.
 - Frühere Commits: `f42cf0b` (Spezifikation und Projektgedächtnis), `c42ec92` (Handoff-Nachführung), `83a1a51` (Etappen-Prompts und Kurzaufträge; extern hinzugekommen).
-- Der Etappe-1-Arbeitsstand wird beim Sitzungsabschluss als lokaler Commit gesichert; `git log` ist maßgeblich.
+- Etappe-1-Commit: `149ec46` (`feat: establish stage 1 architecture and technical foundation`). Diese Handoff-Nachführung wird als weiterer lokaler Commit gesichert; `git log` ist maßgeblich.
 - Die Spezifikationsdateien sind unverändert. `Prompts/` wurde extern hinzugefügt, ist versioniert und bleibt inhaltlich unverändert.
