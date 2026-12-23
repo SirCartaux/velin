@@ -194,12 +194,20 @@ void ScorePage::rebuildTitle() {
     const auto title = QFontMetrics(titleFont).elidedText(m_title, Qt::ElideMiddle, 940);
     m_header.addText(0, 104, titleFont, title);
     m_header.translate(560 - m_header.boundingRect().center().x(), 0);
+    if (!m_author.isEmpty()) {
+        const auto authorFont = font(QStringLiteral("Source Serif 4"), 20);
+        const auto name = QFontMetrics(authorFont).elidedText(m_author, Qt::ElideRight, 380);
+        QPainterPath author;
+        author.addText(0, 137, authorFont, name);
+        m_header.addPath(author.translated(1040 - author.boundingRect().right(), 0));
+    }
     QPainterPath instrument;
     instrument.addText(0, 137, font(QStringLiteral("Inter"), 17), QStringLiteral("Klavier"));
     m_header.addPath(instrument.translated(560 - instrument.boundingRect().center().x(), 0));
 }
-void ScorePage::setAppearance(const QString& name, bool dark) {
-    if (name != m_title) {
+void ScorePage::setAppearance(const QString& name, const QString& author, bool dark) {
+    if (name != m_title || author != m_author) {
+        m_author = author;
         m_title = name;
         rebuildTitle();
     }

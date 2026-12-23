@@ -14,8 +14,14 @@ Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 16 Takten in 4/4. Die erst
 | / | Ausdruck öffnen. Beispiele sind mf, ff, tempo 120, rit 90, accel 140, a tempo, fermate 150% und takt 8. |
 | Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Esc stoppt. |
 | Umschalt-Klick im Auswahlmodus, dann / | Gabelziel wählen und mit p < f oder f > p bestätigen. Bei einer Note ist deren Ende das Ziel. |
+| Klick auf den Titel oder unten auf Titel | Werktitel und Komponist bearbeiten |
+| Ansicht unten rechts | Seite, Fokus oder Druckprobe wählen. Esc verlässt die Druckprobe. |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
+
+### Mit einem Beispiel beginnen
+
+Nach dem lokalen Release-Build liegt die Anwendung unter `build/macos-release/apps/velin-desktop/velin-desktop.app`. Im Menü **Öffnen** die mitgelieferte lokale Testdatei `build/Beispiele/Morgenlicht.velin` auswählen. Umschalt + Leertaste spielt die 16 Takte vom Anfang. Das Beispiel ist über den in TESTING.md beschriebenen Test reproduzierbar.
 
 ## Voraussetzungen
 

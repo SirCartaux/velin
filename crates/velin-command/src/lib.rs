@@ -30,8 +30,8 @@ pub use command::{CommandPreview, EditCommand};
 pub use commands::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,
     InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, RedistributeMeasuresCommand,
-    RemoveChordHeadCommand, ReplaceKindCommand, SetEventValueCommand, SetHeadPitchCommand,
-    SetMarksCommand, SetTimeSignatureKeepCountCommand, SplitMeasureCommand,
+    RemoveChordHeadCommand, ReplaceKindCommand, SetCreditsCommand, SetEventValueCommand,
+    SetHeadPitchCommand, SetMarksCommand, SetTimeSignatureKeepCountCommand, SplitMeasureCommand,
 };
 pub use error::CommandError;
 pub use metadata::{CommandCategory, CommandMetadata, DirtyAreas};

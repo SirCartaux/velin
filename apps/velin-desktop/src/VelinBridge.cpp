@@ -46,9 +46,9 @@ void VelinBridge::attachPage(QObject* parent) {
     if (item && !m_page)
         m_page = new ScorePage(item);
 }
-void VelinBridge::appearance(const QString& title, bool dark) {
+void VelinBridge::appearance(const QString& title, const QString& author, bool dark) {
     if (m_page)
-        m_page->setAppearance(title, dark);
+        m_page->setAppearance(title, author, dark);
 }
 QString VelinBridge::exportPage(const QUrl& file) {
     if (!m_page || !file.isLocalFile())

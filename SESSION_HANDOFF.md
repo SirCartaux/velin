@@ -4,6 +4,8 @@
 
 Etappen 3 bis 7 in Arbeit. Erste Teilfunktionen aus 9, 10 und 12 für den Klaviereditor integriert. Ausdruckszeichen sind im Editor über / erreichbar. Dynamik gilt für beide Hände, Tempo global und Fermaten je Zeile. P0 bleibt offen. Der Qt-Editor arbeitet über ABI 3 mit derselben Rust-Befehlssitzung wie die Kerntests. Auf macOS gibt es eine synthetische Vorschau, Wiedergabe mit Zeitplan, Pausieren und WAV-Ausgabe. Die erste bearbeitbare Ansicht zeigt Klavier mit 16 Takten in 4/4. Bedienung siehe README. D04 teilt überhängende Akkorde und Pausen bei darstellbaren Grenzen und bindet jeden Kopf. Angeschnittene Teilungsgruppen bleiben gesperrt.
 
+Titel und Komponist lassen sich unabhängig vom Dateinamen bearbeiten. Die Ansichten Seite, Fokus und Druckprobe greifen auf dieselbe Sitzung zu. Das Beispiel `build/Beispiele/Morgenlicht.velin` entstand im Qt-Integrationstest. Es lässt sich über Öffnen laden. Die Beispielausgaben gehören zu den lokalen Build-Artefakten. Hinweise zur Reproduktion stehen in TESTING.md.
+
 Nächste Schritte sind variable Taktbreiten, vollständige Eingabe nach B02 und die Wiederherstellung im Fenster. Die erste Ansicht verwendet noch ein festes Achtelraster, synchrone Dateizugriffe und einen gemeinsamen Vektorzeichenweg für Bildschirm, PDF und SVG. velin-layout plant pro Zeilentakt Köpfe, Vorzeichen, Hälse, Balken und sichtbare Pausen. Qt puffert die Glyphenpfade. Reine Zeigerbewegung aktualisiert nur die Vorschau. Die Bildschirmtests ersetzen keine Abnahme nach V04.
 
 ## Historische Zwischenstände vor dem Klaviereditor

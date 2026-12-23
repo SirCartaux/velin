@@ -15,12 +15,24 @@ Window {
     color: dark ? "#181818" : "#e9e9e9"
     property bool dark: false
     property bool reduce: false
+    property int viewMode: 0
+    readonly property bool proof: viewMode===2
+    readonly property int activeRow: Math.floor(Math.min(127,playing ? playingSlot:slot)/32)
+    function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,dark && !proof)}
+    onViewModeChanged: {
+        if(proof) {propertiesOpen=false; writing=false; stopPlayback()}
+        refreshPaper()
+        area.forceActiveFocus()
+        Qt.callLater(keepVisible)
+    }
+    onActiveRowChanged: if(viewMode===1)Qt.callLater(keepVisible)
+    onPropertiesOpenChanged: Qt.callLater(keepVisible)
     readonly property color ink: dark ? "#f6f6f6" : "#191919"
     readonly property color muted: dark ? "#c6c6c6" : "#575757"
     readonly property color surface: dark ? "#222222" : "#f8f8f8"
     readonly property color separator: dark ? "#404040" : "#dadada"
     readonly property color paper: dark ? "#303030" : "#ffffff"
-    property var stateData: ({events:[],marks:[], title:"Ohne Titel"})
+    property var stateData: ({events:[],marks:[],author:"", title:"Ohne Titel"})
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
@@ -107,12 +119,12 @@ Window {
         warning = ""
         stateData = response
         if(cmd.op!=="expression" && cmd.op!=="save")rangeEnd=-1
-        velinBridge.appearance(name,dark)
+        refreshPaper()
         return true
     }
     function resetPosition() {
         accidental=null; staff = 0; slot = 0; step = 0; writing = false; rest = false
-        area.contentY = 0
+        area.contentX = 0; area.contentY = 0; viewMode=0
     }
     function proceed(action) {
         if (action === "open") openDialog.open()
@@ -150,10 +162,14 @@ Window {
     }
     function keepVisible() {
         const active=playing ? playingSlot:Math.min(127,slot)
+        if(viewMode===1){
+            area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(257+activeRow*246)-area.height/2))
+        }
         const target = sheet.y + sheet.unit * (205 + Math.floor(active/32)*246 + (playing ? 52:staff*104))
         const cx=sheet.x+sheet.unit*sheet.xPos(active)
         if(cx<area.contentX+16 || cx>area.contentX+area.width-32)
             area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,cx-area.width/2))
+        if(viewMode===1)return
         if (target > area.contentY + area.height-56)
             area.contentY = Math.min(area.contentHeight-area.height,target-area.height+90)
         if (target < area.contentY+40) area.contentY = Math.max(0,target-90)
@@ -166,7 +182,7 @@ Window {
         velinBridge.attachPage(sheet)
         send({op:"state"})
     }
-    onDarkChanged: velinBridge.appearance(name,dark)
+    onDarkChanged: refreshPaper()
 
     FileDialog {
         id: openDialog
@@ -194,12 +210,56 @@ Window {
         buttons: MessageDialog.Discard | MessageDialog.Cancel
         onButtonClicked: function(button, role) { if (button === MessageDialog.Discard) root.proceed(root.pending) }
     }
-    Shortcut { sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
-    Shortcut { sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
+    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible; sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
+    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
     Shortcut { sequences: [StandardKey.New]; onActivated: root.guard("new") }
+
+    function editCredits() {
+        titleField.text=stateData.title
+        authorField.text=stateData.author
+        credits.open()
+    }
+    Popup {
+        id: credits
+        objectName: "creditsDialog"
+        width: 420; height: 236
+        x: Math.round((root.width-width)/2); y:112
+        focus:true; modal:true; padding:16
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        onOpened: {titleField.forceActiveFocus();titleField.selectAll()}
+        onClosed: area.forceActiveFocus()
+        function commit(){
+            if(titleField.text.trim() && root.send({op:"credits",title:titleField.text,author:authorField.text}))close()
+        }
+        contentItem: Column {
+            spacing: 10
+            Text { text:"Werktitel"; color:root.ink; font.weight:Font.DemiBold }
+            TextInput {
+                id:titleField; objectName:"titleField"
+                maximumLength:128; width:388; height:36; color:root.ink; leftPadding:8; rightPadding:8; clip:true; selectByMouse:true; verticalAlignment:TextInput.AlignVCenter
+                Rectangle { z:-1; anchors.fill:parent; radius:6; color:root.paper; border.color:parent.activeFocus?root.ink:root.separator }
+                Accessible.name:"Werktitel"
+                onAccepted:authorField.forceActiveFocus()
+            }
+            Text { text:"Komponistin oder Komponist"; color:root.ink }
+            TextInput {
+                id:authorField; objectName:"authorField"
+                maximumLength:128; width:388; height:36; color:root.ink; leftPadding:8; rightPadding:8; clip:true; selectByMouse:true; verticalAlignment:TextInput.AlignVCenter
+                Rectangle { z:-1; anchors.fill:parent; radius:6; color:root.paper; border.color:parent.activeFocus?root.ink:root.separator }
+                Accessible.name:"Komponistin oder Komponist"
+                onAccepted:credits.commit()
+            }
+            Row {
+                anchors.right: parent.right
+                Tool { text:"Abbrechen"; onClicked:credits.close() }
+                Tool { text:"Übernehmen"; chosen:true; enabled:titleField.text.trim().length>0; onClicked:credits.commit() }
+            }
+        }
+    }
 
     function command(text) {
         const input=text.trim().toLowerCase()
@@ -339,7 +399,7 @@ Window {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 10; spacing: 4
             Tool { text: "|◀"; hint: "An den Anfang"; onClicked: {root.stopPlayback();root.slot=0;root.keepVisible()} }
-            Tool { text: root.playing && !root.paused ? "Ⅱ":"▶"; hint:"Wiedergabe oder Pause (Leertaste)"; chosen: true; width:36; onClicked: root.play(false) }
+            Tool { text: root.playing && !root.paused ? "Ⅱ":"▶"; hint:"Wiedergabe oder Pause (Leertaste)"; enabled:!root.proof; chosen: true; width:36; onClicked: root.play(false) }
             Tool { text:"■"; hint:"Stopp"; enabled:root.playing; onClicked:root.stopPlayback() }
             Tool {
                 visible: root.width>=920
@@ -362,12 +422,12 @@ Window {
         Row {
             anchors.right: parent.right; anchors.rightMargin: 12; y: 10; spacing: 4
             Tool { text: root.width<920 ? "Fx":"Animation"; hint:"Animationen"; chosen: !root.reduce; onClicked: root.reduce = !root.reduce }
-            Tool { text: root.width<920 ? "Info":"Eigenschaften"; chosen: root.propertiesOpen; onClicked: root.propertiesOpen=!root.propertiesOpen }
+            Tool { text: root.width<920 ? "Info":"Eigenschaften"; enabled:!root.proof; chosen: root.propertiesOpen; onClicked: root.propertiesOpen=!root.propertiesOpen }
             Tool { text: root.dark ? "Hell":"Dunkel"; onClicked: root.dark = !root.dark }
         }
         Rectangle { y: 51; width: parent.width; height: 1; color: root.separator }
         Row {
-            x: 12; y: 60; spacing: 5
+            x: 12; y: 60; spacing: 5; visible: !root.proof
             Tool { text: "Auswahl"; chosen: !root.writing; onClicked: root.writing=false }
             Tool { text: "Schreiben"; chosen: root.writing; hint:"Schreiben (N)"; onClicked: root.writing=!root.writing }
             Tool { text: "Pause"; chosen: root.rest && root.writing; onClicked: {root.rest=!root.rest; root.writing=true} }
@@ -400,9 +460,14 @@ Window {
             Tool { text: "Löschen"; hint: "Notenkopf oder Pause entfernen"; onClicked: root.erase() }
         }
         Row {
-            anchors.right: parent.right; anchors.rightMargin: 12; y: 60
+            anchors.right: parent.right; anchors.rightMargin: 12; y: 60; visible: !root.proof
             Tool { text: root.width<920 ? "↶":"Rückgängig"; hint:"Rückgängig"; enabled: !!root.stateData.undo; onClicked: root.send({op:"undo"}) }
             Tool { text: root.width<920 ? "↷":"Wiederholen"; hint:"Wiederholen"; enabled: !!root.stateData.redo; onClicked: root.send({op:"redo"}) }
+        }
+        Row {
+            visible: root.proof; x:12; y:60; spacing:12
+            Tool {text:"Zurück zur Seite"; chosen:true; onClicked:root.viewMode=0}
+            Text { y:8; text:"Druckprobe   ·   A4   ·   Doppelklick auf eine Note zum Bearbeiten"; color:root.muted }
         }
         Rectangle { y: 99; width: parent.width; height: 1; color: root.separator }
     }
@@ -457,7 +522,7 @@ Window {
         id: area
         y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132
         contentWidth: Math.max(width,sheet.width+48)
-        contentHeight: Math.max(height,sheet.height+48)
+        contentHeight: Math.max(height,sheet.height+sheet.y+24)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         focus: true
@@ -466,6 +531,10 @@ Window {
         Keys.onPressed: function(event) {
             if (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)) return
             const key = event.key
+            if(root.proof) {
+                if(key===Qt.Key_Escape){root.viewMode=0;event.accepted=true}
+                return
+            }
             if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
             else if (key===Qt.Key_Slash && root.slot<128) commands.open()
@@ -502,13 +571,24 @@ Window {
             id: sheet
             width: Math.round(Math.max(680,Math.min(area.width-64,1120))*root.zoom)
             height: Math.round(width*297/210)
-            x: Math.round((area.contentWidth-width)/2); y: 24
+            x: Math.round((area.contentWidth-width)/2)
+            y: root.viewMode===1 ? Math.max(24,area.height/2-257*unit):24
             readonly property real unit: width/1120
             property var ghost: null
             function xPos(t) { return 190 + Math.floor(t%32/8)*218 + t%8*25 }
             function yPos(t,l) { return 205+Math.floor(t/32)*246+l*104 }
+            Repeater {
+                model:root.viewMode===1 ? 4:0
+                delegate: Rectangle {
+                    required property int index
+                    y: (140+index*246)*sheet.unit
+                    width: sheet.width; height:246*sheet.unit
+                    color:root.paper; opacity:index===root.activeRow ? 0:0.55
+                    Behavior on opacity { NumberAnimation { duration:root.reduce?0:105 } }
+                }
+            }
             Rectangle {
-                visible: !root.playing && root.slot<128
+                visible: !root.proof && !root.playing && root.slot<128
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
                 y: (sheet.yPos(root.slot,root.staff)-32)*sheet.unit
                 height: 64*sheet.unit
@@ -516,7 +596,7 @@ Window {
                 color: root.ink; opacity: root.writing ? 1:0.13
             }
             Repeater {
-                model: root.rangeEnd>root.slot && !root.playing ? 4:0
+                model: !root.proof && root.rangeEnd>root.slot && !root.playing ? 4:0
                 delegate: Rectangle {
                     required property int index
                     readonly property int first: Math.max(root.slot,index*32)
@@ -571,8 +651,15 @@ Window {
                     function onWritingChanged() { sheet.ghost=null }
                 }
                 onExited: sheet.ghost=null
+                onDoubleClicked: function(mouse) {
+                    if(!root.proof){mouse.accepted=false;return}
+                    const pos=sheet.hit(mouse.x,mouse.y)
+                    if(pos){root.staff=pos.staff;root.slot=pos.slot;root.step=pos.pitch;root.viewMode=0}
+                }
                 onClicked: function(mouse) {
                     area.forceActiveFocus()
+                    if(root.proof)return
+                    if(mouse.y/sheet.unit<145){root.editCredits();return}
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if (!pos) return
                     if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
@@ -589,11 +676,23 @@ Window {
         y: parent.height-32; height: 32; width: parent.width; color: root.surface
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
-            width: parent.width-226; elide: Text.ElideRight
+            width: parent.width-326; elide: Text.ElideRight
             text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+Math.floor(root.playingSlot/8)):root.slot===128 ? "Ende des Stücks" : "Takt "+(Math.floor(root.slot/8)+1)+"   /   "+(root.staff===0?"Rechte Hand":"Linke Hand")+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben   ·   ↑ ↓ Hand wechseln"))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10
+            Tool {text:"Titel"; hint:"Werktitel und Autor bearbeiten"; enabled:!root.proof; onClicked:root.editCredits()}
+            Tool {
+                text:["Seite","Fokus","Druckprobe"][root.viewMode]+"  ▴"; hint:"Ansicht wählen"
+                onClicked:views.open()
+                Menu {
+                    id:views
+                    y:-height
+                    MenuItem { text:"Seite"; onTriggered:root.viewMode=0 }
+                    MenuItem { text:"Fokus"; onTriggered:root.viewMode=1 }
+                    MenuItem { text:"Druckprobe"; onTriggered:root.viewMode=2 }
+                }
+            }
             Tool {text:"−";hint:"Verkleinern";onClicked:root.changeZoom(-0.1)}
             Tool {text:Math.round(root.zoom*100)+" %";hint:"Auf Breite anpassen";onClicked:root.zoom=1}
             Tool {text:"+";hint:"Vergrößern";onClicked:root.changeZoom(0.1)}

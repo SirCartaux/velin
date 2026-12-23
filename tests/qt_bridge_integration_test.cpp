@@ -4,18 +4,23 @@
 #include "velin/ui_bridge.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QJSValue>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
 #include <QtEndian>
+#include <array>
 #include <cmath>
 #include <memory>
 
@@ -24,6 +29,7 @@ class QtBridgeIntegrationTest final : public QObject {
 
   private slots:
     void pianoEditor();
+    void pianoExample();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -92,6 +98,15 @@ void QtBridgeIntegrationTest::pianoEditor() {
     QVERIFY(window);
     window->resize(1200, 850);
     QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(600, 214));
+    auto* titleField = window->findChild<QObject*>(QStringLiteral("titleField"));
+    QVERIFY(titleField);
+    QTRY_VERIFY(titleField->property("activeFocus").toBool());
+    titleField->setProperty("text", QStringLiteral("Klangstudie"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(window->property("stateData").value<QJSValue>().property("title").toString(),
+                 QStringLiteral("Klangstudie"));
     for (auto key :
          {Qt::Key_N, Qt::Key_C, Qt::Key_E, Qt::Key_G, Qt::Key_0, Qt::Key_4, Qt::Key_A, Qt::Key_H}) {
         QTest::keyClick(window, key);
@@ -190,6 +205,13 @@ void QtBridgeIntegrationTest::pianoEditor() {
     QCOMPARE(pcm.size(), 44 + 6 * frames);
     QCOMPARE(pcm.mid(44 + 84000 * 6, 24000 * 6), QByteArray(24000 * 6, 0));
     QVERIFY(pcm.mid(44, 24000 * 6) != QByteArray(24000 * 6, 0));
+    window->setProperty("viewMode", 1);
+    QCOMPARE(window->property("slot").toInt(), 10);
+    window->setProperty("viewMode", 2);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(count(), 6);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QCOMPARE(window->property("viewMode").toInt(), 0);
     QTest::keyClick(window, Qt::Key_Left);
     QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
     QCOMPARE(window->property("warning").toString(), QString());
@@ -230,6 +252,120 @@ void QtBridgeIntegrationTest::pianoEditor() {
     QCOMPARE(notes.property(6).property("alterations").property(0).toInt(), 0);
     QCOMPARE(notes.property(5).property("pitches").property(0).toInt(),
              notes.property(6).property("pitches").property(0).toInt());
+}
+
+void QtBridgeIntegrationTest::pianoExample() {
+    // A small original etude that exercises the full document and audio paths.
+    // Preview artifacts are optional and created only under an explicit prefix.
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto prefix =
+        qEnvironmentVariable("VELIN_EXAMPLE", directory.filePath(QStringLiteral("Morgenlicht")));
+    const auto project = prefix + QStringLiteral(".velin");
+    QVERIFY(!QFileInfo::exists(project));
+    for (const auto& font : {QStringLiteral("Bravura.otf"), QStringLiteral("Inter-Variable.ttf"),
+                             QStringLiteral("SourceSerif4-Variable.ttf")}) {
+        QVERIFY(QFontDatabase::addApplicationFont(
+                    QStringLiteral(VELIN_SOURCE_DIR "/resources/fonts/") + font) >= 0);
+    }
+    VelinBridge bridge;
+    QQuickItem surface;
+    bridge.attachPage(&surface);
+    const auto send = [&](const QJsonObject& object) {
+        const auto reply =
+            bridge.request(QString::fromUtf8(QJsonDocument(object).toJson(QJsonDocument::Compact)));
+        const auto result = QJsonDocument::fromJson(reply.toUtf8()).object();
+        if (result.contains(QStringLiteral("error")))
+            qWarning() << result.value(QStringLiteral("error"));
+        return result;
+    };
+    const auto insert = [&](int staff, int slot, int step, int length) {
+        const auto result = send({{"op", "insert"},
+                                  {"staff", staff},
+                                  {"slot", slot},
+                                  {"pitch", step},
+                                  {"length", length}});
+        return result.contains(QStringLiteral("events"));
+    };
+    const auto title = QStringLiteral("Morgenlicht");
+    const auto author = QStringLiteral("Kleine Etüde");
+    QVERIFY(send({{"op", "credits"}, {"title", title}, {"author", author}})
+                .contains(QStringLiteral("events")));
+    const QList<QList<int>> melody{{2, 4, 7, 6, 5, 4, 2, 1},
+                                   {2, 5, 4, 2},
+                                   {3, 5, 8, 7, 6, 5, 3, 2},
+                                   {1, 4},
+                                   {2, 4, 7, 8, 9, 8, 7, 4},
+                                   {5, 7, 6, 4},
+                                   {3, 5, 6, 7, 8, 7, 6, 5},
+                                   {4, 1},
+                                   {5, 7, 9, 7},
+                                   {4, 6, 8, 6},
+                                   {3, 5, 7, 5},
+                                   {2, 4, 6, 4},
+                                   {3, 5, 8, 7, 6, 5, 3, 1},
+                                   {2, 4, 7, 4},
+                                   {1, 3, 4, 6},
+                                   {7}};
+    const std::array<int, 16> bass{-14, -9,  -11, -10, -14, -9,  -11, -10,
+                                   -9,  -10, -11, -12, -13, -14, -10, -14};
+    for (int bar = 0; bar < 16; ++bar) {
+        const auto& sequence = melody.at(bar);
+        const int length = sequence.size() == 8   ? -3
+                           : sequence.size() == 4 ? -2
+                           : sequence.size() == 2 ? -1
+                                                  : 0;
+        for (int i = 0; i < sequence.size(); ++i) {
+            const auto time = 8 * bar + i * (8 >> (-length));
+            QVERIFY(insert(0, time, sequence.at(i), length));
+            if (bar >= 8 && bar <= 11)
+                QVERIFY(insert(0, time, sequence.at(i) - 2, length));
+        }
+        const int low = bass.at(static_cast<size_t>(bar));
+        QVERIFY(insert(1, bar * 8, low, bar == 15 ? 0 : -1));
+        if (bar != 15) {
+            QVERIFY(insert(1, bar * 8 + 4, low + 4, -1));
+            QVERIFY(insert(1, bar * 8 + 4, low + 7, -1));
+        } else {
+            QVERIFY(insert(1, bar * 8, low + 4, 0));
+            QVERIFY(insert(0, bar * 8, 2, 0));
+            QVERIFY(insert(0, bar * 8, 4, 0));
+        }
+    }
+    const auto mark = [&](int slot, const QString& text, int end = -1) {
+        QJsonObject cmd{{"op", "expression"}, {"text", text}, {"staff", 0}, {"slot", slot}};
+        if (end >= 0)
+            cmd.insert(QStringLiteral("end"), end);
+        return send(cmd).contains(QStringLiteral("marks"));
+    };
+    QVERIFY(mark(0, QStringLiteral("tempo 108")));
+    QVERIFY(mark(0, QStringLiteral("p < mf"), 14));
+    QVERIFY(mark(24, QStringLiteral("rit 92")));
+    QVERIFY(mark(32, QStringLiteral("a tempo")));
+    QVERIFY(mark(32, QStringLiteral("mp < f"), 52));
+    QVERIFY(mark(64, QStringLiteral("mf")));
+    QVERIFY(mark(80, QStringLiteral("mf > p"), 94));
+    QVERIFY(mark(96, QStringLiteral("mp")));
+    QVERIFY(mark(112, QStringLiteral("rit 66")));
+    QVERIFY(mark(120, QStringLiteral("pp")));
+    QVERIFY(mark(120, QStringLiteral("fermate 150%")));
+    const auto saved = send({{"op", "save"}, {"path", project}});
+    QVERIFY(saved.contains(QStringLiteral("events")));
+    QVERIFY(!saved.value(QStringLiteral("dirty")).toBool());
+    QVERIFY(send({{"op", "new"}}).contains(QStringLiteral("events")));
+    const auto reopened = send({{"op", "open"}, {"path", project}});
+    for (const auto& key : {QStringLiteral("events"), QStringLiteral("marks"),
+                            QStringLiteral("title"), QStringLiteral("author")})
+        QCOMPARE(reopened.value(key), saved.value(key));
+    if (qEnvironmentVariableIsSet("VELIN_EXAMPLE")) {
+        bridge.appearance(title, author, false);
+        for (const auto& suffix : {QStringLiteral(".pdf"), QStringLiteral(".svg")})
+            QCOMPARE(bridge.exportPage(QUrl::fromLocalFile(prefix + suffix)), QString());
+        QSignalSpy complete(&bridge, &VelinBridge::audioExported);
+        bridge.exportPage(QUrl::fromLocalFile(prefix + QStringLiteral(".wav")));
+        QTRY_COMPARE_WITH_TIMEOUT(complete.size(), 1, 15000);
+        QCOMPARE(complete.at(0).at(0).toString(), QStringLiteral("WAV gespeichert."));
+    }
 }
 
 int main(int argc, char** argv) {

@@ -30,7 +30,7 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE int position() const;
     Q_INVOKABLE bool hasOutput() const;
     Q_INVOKABLE void attachPage(QObject* parent);
-    Q_INVOKABLE void appearance(const QString& title, bool dark);
+    Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
     Q_INVOKABLE QString exportPage(const QUrl& file);
     ~VelinBridge() override;
     Q_INVOKABLE QString request(const QString& command);

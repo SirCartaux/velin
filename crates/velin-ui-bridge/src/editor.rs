@@ -109,6 +109,10 @@ fn piano() -> Result<Document> {
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
     State,
+    Credits {
+        title: String,
+        author: String,
+    },
     Expression {
         end: Option<usize>,
         staff: usize,
@@ -173,6 +177,17 @@ impl Editor {
     fn edit(&mut self, req: Request) -> Result<()> {
         match req {
             Request::State => {}
+            Request::Credits { title, author } => {
+                let (title, author) = (title.trim(), author.trim());
+                let metadata = &self.session.document().metadata;
+                if title != metadata.title || author != metadata.author {
+                    self.session
+                        .execute(Box::new(velin_command::SetCreditsCommand::new(
+                            title.into(),
+                            author.into(),
+                        )))?;
+                }
+            }
             Request::Expression {
                 staff,
                 slot,
@@ -508,7 +523,7 @@ impl Editor {
         }
         Ok(
             json!({"marks":expression::snapshot(score)?,"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
-            "path":self.file.as_ref().map(|f|&f.0),"title":doc.metadata.title}),
+            "path":self.file.as_ref().map(|f|&f.0),"title":doc.metadata.title,"author":doc.metadata.author}),
         )
     }
     pub(crate) fn request(&mut self, bytes: &[u8]) -> Value {
@@ -615,6 +630,13 @@ mod tests {
     #[test]
     fn piano_edits_and_file_round_trip() -> Result<()> {
         let mut editor = Editor::new()?;
+        editor.edit(Request::Credits {
+            title: "Morgenlicht".into(),
+            author: "A. Bach".into(),
+        })?;
+        editor.edit(Request::Undo)?;
+        assert_eq!(editor.snapshot()?["title"], "Ohne Titel");
+        editor.edit(Request::Redo)?;
         for pitch in [0, 2, 4] {
             editor.edit(Request::Insert {
                 staff: 0,
@@ -641,6 +663,8 @@ mod tests {
         editor.edit(Request::Redo)?;
         editor.edit(Request::Open { path: path.clone() })?;
         assert_eq!(editor.snapshot()?["events"], saved);
+        assert_eq!(editor.snapshot()?["title"], "Morgenlicht");
+        assert_eq!(editor.snapshot()?["author"], "A. Bach");
         std::fs::remove_file(path)?;
         Ok(())
     }

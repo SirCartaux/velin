@@ -385,3 +385,17 @@ Die Planertests vergleichen für W10.01 bis W10.03 die erwarteten Frames 51 276,
 ## Dynamikgabeln
 
 Bei vier Vierteln mit p bis f entsprechen die vier Anschlagwerte 48, 64, 80 und 96. Der Test prüft auch Überlappungsablehnung, Satzende, Ersetzen des Anfangswerts und einen einzelnen Undo-Schritt für alle drei Zeichen. Der Qt-Test gibt die Gabel einschließlich der Endpunkte aus.
+
+## Ansichten und Beispielstück
+
+Der Offscreen-Test öffnet den Werktitel per Mausklick. Er setzt den Titel, wählt Fokus und Druckprobe, prüft die Position und kehrt mit Esc zurück. Ein Absturz im macOS-Textfeld bei Offscreen-Darstellung wurde mit einem eigenen Qt-Quick-Eingabefeld behoben. Rust prüft zusätzlich Titel, Autor, Undo und erneutes Öffnen.
+
+Der Test `pianoExample` setzt die originale 16-taktige Klavieretüde „Morgenlicht“ aus Einzelbefehlen zusammen, speichert sie in einem temporären Verzeichnis und vergleicht nach dem erneuten Öffnen alle Ereignisse, Zeichen, Titel und Autor. Mit einem freien Dateipräfix entstehen zusätzlich PDF, SVG und WAV. Vorhandene Projekte werden nicht ersetzt.
+
+```sh
+source scripts/env.sh
+mkdir -p build/Beispiele
+QT_QPA_PLATFORM=offscreen VELIN_EXAMPLE="$PWD/build/Beispiele/Morgenlicht" build/macos-debug/tests/velin_qt_integration_test pianoExample
+```
+
+Abschließende Prüfung am 23. Dezember 2026 mit `scripts/check.sh` und `scripts/build-release.sh` jeweils 9/9 CTest-Gruppen erfolgreich. Beide Protokolle liegen lokal unter `build/current-debug.log` und `build/current-release.log`. Der native Release-Start mit bereinigter Umgebung und `--smoke-test` meldete ABI 3 und Exitcode 0. Die Beispiel-PDF wurde mit Poppler als eine A4-Seite gerendert. afinfo bestätigte 39,563 Sekunden Stereo-PCM mit 48 kHz und 24 Bit.

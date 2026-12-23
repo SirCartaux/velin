@@ -11,7 +11,7 @@ class ScorePage final : public QQuickPaintedItem {
     explicit ScorePage(QQuickItem* parent);
     void setMarks(const QJsonArray& marks);
     void setPlans(const QJsonArray& plans);
-    void setAppearance(const QString& name, bool dark);
+    void setAppearance(const QString& name, const QString& author, bool dark);
     void paint(QPainter* painter) override;
     QString exportFile(const QString& fileName) const;
 
@@ -24,6 +24,6 @@ class ScorePage final : public QQuickPaintedItem {
     QHash<QString, QPainterPath> m_glyphs;
     QList<QPainterPath> m_bars;
     QPainterPath m_staff, m_header;
-    QString m_title;
+    QString m_title, m_author;
     bool m_dark = false;
 };
