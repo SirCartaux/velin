@@ -61,7 +61,7 @@ Aktueller Nachweisstand:
 - Qt-Quick-Anwendung startet mit der nativen macOS-Plattform und mit `QT_QPA_PLATFORM=offscreen`.
 - `velin.qt.integration` prüft, dass Werte aus dem Rust-Kern über die C-ABI und eine C++20-Fassade bis in QML sichtbar sind.
 - Alle automatisierten Tests laufen über CTest; die drei gebündelten Schriften werden dabei über Hash, Familie, Version und OFL-Text geprüft.
-- `velin-model` enthält 16 Unit-Tests, 47 Integrationstests und einen Dokumentationstest (64 Modelltests). Der Workspace kommt auf **99 bestandene Rust-Tests**; neu sind 12 Befehlstests (inklusive 100.000 Änderungen mit Undo/Redo und Takt-Einfügen/-Löschen), 6 Formattests (Ordner/ZIP, Manifest/Prüfsummen, Fremdfassung, Sicherung, Journal) und die Revisions-/Serde-Tests.
+- `velin-model` enthält 17 Unit-Tests, 47 Integrationstests und einen Dokumentationstest (65 Modelltests). Der Workspace kommt auf **102 bestandene Rust-Tests**; neu sind 12 Befehlstests (inklusive 100.000 Änderungen mit Undo/Redo und Takt-Einfügen/-Löschen), 8 Formattests (Ordner/ZIP, Manifest/Prüfsummen, Fremdfassung, Sicherung, Journal, 53-Bit-Ganzzahlen) und die Revisions-/Serde-Tests.
 - Nach dem Etappe-3-Zwischenstand wurden `cargo test --workspace --locked`, gezieltes Clippy und die Lizenzprüfung (37 externe Cargo-Pakete) ausgeführt. Die vollständigen `./scripts/check.sh`-, Release- und Reproduzierbarkeitsläufe stehen nach Etappe 3 noch aus; die zuletzt bestandenen Läufe belegen Etappe 2.
 - Die Modellbenchmarks `velin-model-bench` bauen und validieren die P03-Notenlast S/M/L (bis 442.368 Tonereignisse); Messwerte stehen in [PERFORMANCE.md](PERFORMANCE.md).
 - 360/360 Matrixfälle sind im Register `MS-001`–`MS-360` erfasst und je genau einem finalen Modul zugeordnet.

@@ -285,7 +285,7 @@ Auch im Etappe-3-Zwischenstand sind diese Satzfunktionen weiterhin nicht impleme
 
 ## 12. Buildsystem, Werkzeuge und Reproduzierbarkeit
 
-- **Rust:** Cargo-Workspace mit 21 Paketen, Edition 2024, Rust-Version 1.99.0 in `rust-toolchain.toml`, `Cargo.lock` versioniert. `serde`, `serde_json` und `sha2` sind die einzigen externen Cargo-Abhängigkeiten; die direkte und transitive Lizenzprüfung ist automatisiert.
+- **Rust:** Cargo-Workspace mit 21 Paketen, Edition 2024, Rust-Version 1.99.0 in `rust-toolchain.toml`, `Cargo.lock` versioniert. Direkte externe Cargo-Abhängigkeiten sind `getrandom`, `serde`, `serde_json`, `sha2`, `zip`, `flate2` und `unicode-normalization`; die direkte und transitive Lizenzprüfung ist automatisiert.
 - **C++/Qt:** CMake ≥ 3.28, C++20, Qt 6.8.3. `qt_standard_project_setup` setzt die Qt-Vorgaben. Die C++-Fassade `velin_qt_bridge` wird als statische Bibliothek gebaut und von Anwendung und Integrationstest gemeinsam verwendet.
 - **Rust/C++-Anbindung:** `cmake/VelinRust.cmake` baut `velin-ui-bridge` via `cargo build --locked --package velin-ui-bridge --profile ...`; die statische Rust-Bibliothek wird in die C++-Fassade gelinkt. Es gibt kein Corrosion oder sonstiges zusätzliches CMake-Paket.
 - **C ABI:** Header und Implementierung werden gemeinsam versioniert. `VELIN_ABI_VERSION` ist `1u`.
@@ -312,8 +312,8 @@ Auch im Etappe-3-Zwischenstand sind diese Satzfunktionen weiterhin nicht impleme
 | Qt-Anwendung | Startfähige Qt-Quick-Diagnosehülle, `VelinBridge`, QML-From-Rust-Bindung, registrierte Referenzschriften, Smoke-Test. Unverändert aus Etappe 1/2. |
 | Dokumentrevision | `velin-document` mit `Revision` und `DocumentSnapshot`; Single-Writer-Regel und atomare Veröffentlichung in der Befehlssitzung. |
 | Befehlssitzung | `velin-command` mit Revision, Validierung, atomarem Rollback, Undo/Redo, Auswahl/Cursor und Dirty-Vergleich; erste Ereignis-, Wert-, Kopf-, Akkord- und Taktbefehle. 12 Integrationstests inklusive 100.000 Änderungen und Takt-Einfügen/-Löschen. |
-| Natives Format | `velin-format` mit Manifest, SHA-256, kanonischem JSON/NFC, Ordner-/ZIP64-Aufbau, 32-Takt-Blöcken, Stil-/Sichtdateien und Mixer; atomare Dateisicherung mit fünf rotierenden Sicherungen, Fremdfassungsschutz und Journal/Recovery. 1 Unit- und 5 Integrationstests. |
-| Tests | **99 Rust-Tests** (davon 64 in `velin-model`), sechs CTest-Tests aus Etappe 1/2, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. Die vollständige Etappenprüfung nach Etappe 3 steht aus. |
+| Natives Format | `velin-format` mit Manifest, SHA-256, kanonischem JSON/NFC, Ordner-/ZIP64-Aufbau, 32-Takt-Blöcken, Stil-/Sichtdateien und Mixer; atomare Dateisicherung mit fünf rotierenden Sicherungen, Fremdfassungsschutz und Journal/Recovery, 53-Bit-sichere Ganzzahlen. 1 Unit- und 7 Integrationstests. |
+| Tests | **102 Rust-Tests** (davon 65 in `velin-model`), sechs CTest-Tests aus Etappe 1/2, Qt-Integrationsnachweis, Registervalidierung, Lizenz- und Schriftprüfung, Nachweis der Fixture-Reproduzierbarkeit. Die vollständige Etappenprüfung nach Etappe 3 steht aus. |
 | Musik-Bedienfunktionen | **Teilweise begonnen.** Befehle und Undo/Redo existieren als Rust-Bibliothek; Satz, Wiedergabe, Audio, MIDI, vollständige D03–D05-/X01-Funktionen, UI-Anbindung und Erweiterungen fehlen. |
 
 ## 14. Offene Architektur- und Vertragspunkte

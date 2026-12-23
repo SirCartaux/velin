@@ -227,6 +227,7 @@ Format:
   - Die Sicherungsschicht schreibt in eine temporäre Datei, validiert deren Inhalt erneut und ersetzt die Zieldatei atomar; die Vorfassung wird in fünf rotierenden Sicherungen gehalten und bei optionaler Erwartungsprüfung nur bei passender Fremd-/Vorfassungsprüfsumme ersetzt.
 - Folgen: Die endgültige X01-Feldfassung, große Ganzzahlen als Zeichenketten, optionale Feld-/Vererbungssemantik, `assets/`/`foreign/`, `preview.png`, Migrationen und read-only Öffnen bleiben Etappe-3-/P0.7-Arbeit. `OPEN-015` ist damit teilweise adressiert. Die Kante `velin-format` → `velin-document` ist zulässig.
 - Nachweise: 6 Formattests in `velin-format` (Rundlauf Ordner/ZIP, Korruption/Version/Pflichtmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery, kanonisches JSON); `cargo test --workspace --locked` mit 95 bestandenen Tests; Commit `d6feaa7`.
+- Nachführung: Große Ganzzahlen werden seit Commit `eaa0c43` gemäß X01 in Manifest, Journal und u64-Modellfeldern oberhalb der sicheren 53-Bit-Grenze als Dezimalzeichenketten geschrieben; der vorläufige Formatumfang umfasst damit 8 Formattests und 102 Workspace-Tests. `assets/`/`foreign/`, optionale Felder, Feldregister, Migrationen und read-only Öffnen bleiben offen.
 
 ### DEC-0021 — Revisionssitzung mit inversen Befehlen und atomarem Rollback (Etappe 3)
 

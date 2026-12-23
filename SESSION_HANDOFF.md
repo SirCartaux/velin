@@ -14,7 +14,7 @@ Etappe 2 ist abgeschlossen (D01 vollständig, D02-Modellkern). In Etappe 3 wurde
 2. **Befehlssitzung**: `velin-command` führt validierte Befehle atomar aus, verwaltet Revisionen, Undo/Redo, Auswahl/Cursor, Dirty-Zustand und Wiederholungszweige. Zwölf Integrationstests beinhalten 100.000 Änderungen mit vollständigem Undo und Redo sowie Takt-Einfügen/-Löschen.
 3. **Natives Format und Sicherung**: `velin-format` schreibt und liest `.velin` als ZIP64- oder Ordnerpaket, trennt Manifest, Score-Skelett, Musikblöcke (32 Takte), Styles, Views und Mixer, prüft SHA-256, speichert atomar mit rotierenden Sicherungen und führt ein wiederherstellbares Journal.
 
-Der Workspace hat aktuell **99 bestandene Rust-Tests**. Die Qt-Anwendung bindet die neuen Schichten noch nicht an. Es ist weiterhin keine Produktoberfläche und keine P-Abnahme erreicht.
+Der Workspace hat aktuell **102 bestandene Rust-Tests**. Die Qt-Anwendung bindet die neuen Schichten noch nicht an. Es ist weiterhin keine Produktoberfläche und keine P-Abnahme erreicht.
 
 **Etappe 3 ist nicht abgeschlossen.** Es fehlen unter anderem Taktart-/Taktoperationen, rhythmische Umverteilung, Zwischenablage/Transposition, Ressourcen- und Fremdblöcke im Paket, Feldregister/Migrationen, read-only Öffnen und die automatische Sitzungssicherung. **P0 ist nicht abgeschlossen, P1 ist nicht begonnen.**
 
@@ -46,6 +46,7 @@ Der Workspace hat aktuell **99 bestandene Rust-Tests**. Die Qt-Anwendung bindet 
 
 - `velin-format` schreibt und liest ZIP64-Container mit UTF-8-Namen, Deflate Stufe 3 und zusätzlich denselben Ordneraufbau.
 - Manifest mit Formatname `Vélin`, Version `1.0`, Dokument-ID, Revision, Satzreihenfolge sowie Pfad, Länge und SHA-256 aller Nutzdateien außer dem Manifest.
+- Ganzzahlen über der sicheren 53-Bit-Grenze werden in Manifest, Journal und den u64-Modellfeldern als Dezimalzeichenketten geschrieben und beim Lesen akzeptiert; kleinere Werte bleiben JSON-Zahlen. Tests prüfen den Grenzwert sowie Manifest-, Modell- und Journalfelder.
 - Kanonisches JSON: Objektfelder nach UTF-8-Bytes sortiert, Texte NFC, LF-Zeilenenden, kompakte Ausgabe.
 - `score.json`, `music/<satz-id>/<erste-takt-id>.json` mit 32-Takt-Blöcken, `styles/<id>.json`, `views/<id>.json`, `mixer.json`.
 - Musikblöcke enthalten Ereignisse, Köpfe, Teilungen und Zeichen; übergreifende Markierungen liegen im Startblock. Das Score-Skelett enthält keine Ereignisse.
@@ -64,9 +65,9 @@ Der Workspace hat aktuell **99 bestandene Rust-Tests**. Die Qt-Anwendung bindet 
 ### 2.5 Tests, Lizenzen und Nachweise
 
 - Neue externe Abhängigkeiten: `flate2`, `unicode-normalization`, `zip` (sowie die transitiven Deflate-/ZIP-/Unicode-Pakete). Lizenzprüfung und `THIRD_PARTY.md` nachgeführt.
-- `velin-format`: 1 Unit-Test und 5 Integrationstests (Ordner-/ZIP-Rundlauf, Korruptions-/Versionsmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery).
+- `velin-format`: 1 Unit-Test und 7 Integrationstests (Ordner-/ZIP-Rundlauf, Korruptions-/Versionsmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery, 53-Bit-sichere Ganzzahlen in Manifest/Modell).
 - `velin-command`: 12 Integrationstests; `velin-document`: 1 Unit-Test; `velin-time`: zusätzlicher Serde-Test.
-- `cargo test --workspace --locked`: **99 Tests bestanden, 0 fehlgeschlagen**.
+- `cargo test --workspace --locked`: **102 Tests bestanden, 0 fehlgeschlagen**.
 - Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command` und `velin-format` mit `--all-targets --all-features --locked -- -D warnings`: bestanden.
 - Lizenzprüfung: 21 Workspace-Pakete, 37 externe Cargo-Pakete zulässig.
 - **Noch nicht erneut ausgeführt:** `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` nach den Etappe-3-Änderungen. Die letzten vollständigen Läufe belegen Etappe 2 und sind nicht als Etappe-3-Nachweis zu verwenden.
@@ -83,10 +84,10 @@ Der Workspace hat aktuell **99 bestandene Rust-Tests**. Die Qt-Anwendung bindet 
 | `crates/velin-format/src/json.rs` | Kanonisches JSON, NFC, SHA-256-Hilfen. |
 | `crates/velin-format/src/package.rs` | Manifest, Ordner-/ZIP64-Paketierung, Paketprüfung, atomare Sicherung, Rotation, Fremdfassungsschutz. |
 | `crates/velin-format/src/journal.rs` | Journal, Synchronisierung, Recovery. |
-| `crates/velin-format/tests/native.rs` | 5 Integrationstests für Format, Sicherung und Journal. |
+| `crates/velin-format/tests/native.rs` | 7 Integrationstests für Format, Sicherung, Journal und große Ganzzahlen. |
 | `crates/velin-time/src/lib.rs`, `crates/velin-model/src/*.rs` | Serde-Unterstützung der Modell- und Zeittypen. |
 | `Cargo.toml`, `crates/velin-format/Cargo.toml`, `Cargo.lock` | Neue Formatabhängigkeiten. |
-| `build/workspace-tests-stage3-2.log`, `build/command-measure-tests-3.log`, `build/command-clippy-measure-1.log`, `build/license-stage3-2.log` | Lokale, nicht versionierte Nachweise des Zwischenstands. |
+| `build/workspace-tests-stage3-3.log`, `build/format-tests-8.log`, `build/clippy-stage3-4.log`, `build/license-stage3-2.log` | Lokale, nicht versionierte Nachweise des Zwischenstands. |
 | `REQUIREMENTS.tsv`, `DEVELOPMENT_STATUS.md`, `ARCHITECTURE.md`, `KNOWN_ISSUES.md`, `TESTING.md`, `PERFORMANCE.md` | Nachzuführender Projektstand. |
 
 Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefmatrix.tsv`, `Inventar.tsv`, `00-Start.md`, V01–V03 und `Kapitel/*` wurden nicht verändert. `Prompts/` bleibt unverändert.
@@ -95,9 +96,9 @@ Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefm
 
 | Prüfung | Ergebnis |
 |---|---|
-| `cargo test --workspace --locked` | **99 bestanden, 0 fehlgeschlagen**; Format- und Befehlstests enthalten |
+| `cargo test --workspace --locked` | **102 bestanden, 0 fehlgeschlagen**; Format- und Befehlstests enthalten |
 | `cargo test -p velin-command` | 12 Integrationstests bestanden, darunter 100.000 Änderungen mit Undo/Redo (Debug ca. 5,5 s) |
-| `cargo test -p velin-format` | 1 Unit-Test und 5 Integrationstests bestanden |
+| `cargo test -p velin-format` | 1 Unit-Test und 7 Integrationstests bestanden |
 | `cargo clippy -p velin-time -p velin-model -p velin-document -p velin-command -p velin-format --all-targets --all-features --locked -- -D warnings` | bestanden |
 | `./scripts/audit-licenses.py` | 21 Workspace-Pakete, 37 externe Cargo-Pakete zulässig |
 | `./scripts/check.sh` nach Etappe 3 | **nicht ausgeführt**; letzter Lauf belegt Etappe 2 |
@@ -159,5 +160,6 @@ Die vollständige Etappenprüfung bleibt `./scripts/check.sh`, ergänzt um Relea
 - Lokales Repository, Branch `main`, **kein Remote**.
 - Frühere Commits: `f42cf0b` (Spezifikation und Projektgedächtnis), `c42ec92` (Handoff-Nachführung), `83a1a51` (Etappen-Prompts und Kurzaufträge; extern hinzugekommen), `149ec46` (Etappe 1), `8aeca6a` (Etappe-1-Handoff), `712fce1` (Etappe-2-Kerndatenmodell), `5eaf9bd` (Etappe-2-Handoff), `59f6472` (D01-Abschluss), `5920677` (D01-Handoff), `bd8fce4` (Revisionssitzung mit Undo).
 - Der native Format-/Sicherungszwischenstand wurde als lokaler Commit `d6feaa7` (`feat: add native persistence and journal recovery`) gesichert; die zugehörige Gedächtnisnachführung ist `e63da85`.
-- Die Taktbefehle wurden als lokaler Commit `7534433` (`feat: add measure insert and delete commands`) gesichert. Die Nachführung dieses Handoffs folgt als weiterer Dokumentationscommit; `git log` ist maßgeblich.
+- Die Taktbefehle wurden als lokaler Commit `7534433` (`feat: add measure insert and delete commands`) gesichert; die Gedächtnisnachführung dazu ist `678c368`.
+- Die 53-Bit-sicheren JSON-Ganzzahlen wurden als lokaler Commit `eaa0c43` (`feat: serialize large integers safely in JSON`) gesichert. Die Nachführung dieses Handoffs folgt als weiterer Dokumentationscommit; `git log` ist maßgeblich.
 - Die Spezifikationsdateien sind unverändert. `Prompts/` ist extern hinzugekommen, versioniert und bleibt inhaltlich unverändert.
