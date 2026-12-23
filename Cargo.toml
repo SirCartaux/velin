@@ -1,0 +1,52 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/velin-time",
+    "crates/velin-model",
+    "crates/velin-document",
+    "crates/velin-command",
+    "crates/velin-instruments",
+    "crates/velin-tuning",
+    "crates/velin-notation",
+    "crates/velin-layout",
+    "crates/velin-render",
+    "crates/velin-playback",
+    "crates/velin-audio",
+    "crates/velin-midi",
+    "crates/velin-format",
+    "crates/velin-extensions",
+    "crates/velin-session",
+    "crates/velin-accessibility",
+    "crates/velin-external",
+    "crates/velin-testkit",
+    "crates/velin-bench",
+    "crates/velin-ui-bridge",
+    "apps/velin-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+velin-time = { path = "crates/velin-time" }
+velin-testkit = { path = "crates/velin-testkit" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"

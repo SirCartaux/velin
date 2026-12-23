@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "VelinBridge.h"
+#include "velin/ui_bridge.h"
+
+#include <QCoreApplication>
+#include <QFont>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QStringList>
+#include <QTextStream>
+#include <QTimer>
+#include <QUrl>
+
+namespace {
+
+bool registerBundledFont(const QString& resourcePath, const QString& expectedFamily) {
+    const int fontId = QFontDatabase::addApplicationFont(resourcePath);
+    if (fontId < 0) {
+        qCritical("Vélin: Schriftressource %s konnte nicht geladen werden.",
+                  qUtf8Printable(resourcePath));
+        return false;
+    }
+    const QStringList families = QFontDatabase::applicationFontFamilies(fontId);
+    if (!families.contains(expectedFamily)) {
+        qCritical("Vélin: Schriftfamilie %s nicht gefunden (geladen: %s).",
+                  qUtf8Printable(expectedFamily),
+                  qUtf8Printable(families.join(QStringLiteral(", "))));
+        return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    QGuiApplication application(argc, argv);
+    QCoreApplication::setApplicationName(QStringLiteral("Velin"));
+    QCoreApplication::setOrganizationName(QStringLiteral("Velin"));
+    QCoreApplication::setApplicationVersion(QString::fromUtf8(velin_core_version()));
+
+    if (!registerBundledFont(QStringLiteral(":/fonts/Inter-Variable.ttf"),
+                             QStringLiteral("Inter")) ||
+        !registerBundledFont(QStringLiteral(":/fonts/SourceSerif4-Variable.ttf"),
+                             QStringLiteral("Source Serif 4")) ||
+        !registerBundledFont(QStringLiteral(":/fonts/Bravura.otf"), QStringLiteral("Bravura"))) {
+        return 3;
+    }
+    QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
+
+    const QStringList arguments = QCoreApplication::arguments();
+    const bool smokeTest = arguments.contains(QStringLiteral("--smoke-test"));
+
+    VelinBridge bridge;
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    engine.load(QUrl(QStringLiteral("qrc:/qt/qml/Velin/Desktop/qml/Main.qml")));
+
+    if (engine.rootObjects().isEmpty()) {
+        qCritical("Vélin: QML-Ressource Main.qml konnte nicht geladen werden.");
+        return 2;
+    }
+
+    if (smokeTest) {
+        QTimer::singleShot(0, &application, &QCoreApplication::quit);
+    }
+
+    const int exitCode = application.exec();
+    if (smokeTest && exitCode == 0) {
+        QTextStream(stdout) << "VELIN_SMOKE_OK core=" << bridge.coreVersion()
+                            << " abi=" << bridge.abiVersion()
+                            << " application=" << bridge.applicationName() << '\n';
+    }
+    return exitCode;
+}

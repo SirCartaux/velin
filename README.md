@@ -1,0 +1,106 @@
+# Vélin — Technische Basis
+
+Vélin ist eine geplante lokale Open-Source-Musiknotationsanwendung (GPL-3.0-or-later). Dieses Repository enthält den **Stand der Entwicklungsetappe 1**: die verbindliche technische Architektur, das Rust-Workspace, die Qt-6.8-Brücke, eine minimale startfähige Qt-Quick-Anwendung, automatisierte Tests und die P03-Testdatengeneratoren.
+
+**Es gibt noch keine musikalische Funktion.** Bedienung, Datenmodell, Satz, Wiedergabe und Dateiformate werden ab Etappe 2 implementiert. Die sichtbare Anwendung ist eine Diagnosehülle für den Rust-Qt-Verbindungsnachweis, keine Produktoberfläche.
+
+## Voraussetzungen
+
+- macOS 14 oder neuer auf Apple Silicon (Entwicklungsumgebung dieser Etappe),
+- Xcode-/Apple-Clang-Werkzeuge mit C++20 und `clang-format`,
+- Rustup; die Toolchain **Rust 1.99.0** wird lokal gepinnt,
+- CMake 3.28 oder neuer, GNU Make,
+- Python 3 für Bootstrap-/Prüfwerkzeuge,
+- Netzwerk nur für den einmaligen Bootstrap von Rust-Toolchain und Qt.
+
+Die Skripte installieren Rust und Qt projektlokal unter `.tools/` und verändern keine Systeminstallationen. `.tools/` und Build-Ausgaben sind nicht versioniert. Der gepinnte Qt-Stand ist **Qt 6.8.3 (macOS `clang_64`)**.
+
+## Schnellstart
+
+```bash
+./scripts/bootstrap-macos.sh
+./scripts/check.sh
+```
+
+`bootstrap-macos.sh` installiert Rust 1.99.0 sowie Qt 6.8.3 über eine lokal gepinnte `aqtinstall`-Umgebung. Der Qt-Bootstrap lädt etwa 4,8 GB. `check.sh` führt Formatprüfung, Clippy, Lizenz-, Schrift- und Registervalidierung, C++-Analyzer, QML-Lint, CMake-Build und CTest aus.
+
+Für einzelne Entwicklerbefehle:
+
+```bash
+source scripts/env.sh
+cargo test --workspace --locked
+```
+
+## Bauen und starten
+
+```bash
+./scripts/build-release.sh
+open build/macos-release/apps/velin-desktop/velin-desktop.app
+```
+
+Der automatisierte Startnachweis:
+
+```bash
+build/macos-release/apps/velin-desktop/velin-desktop.app/Contents/MacOS/velin-desktop --smoke-test
+```
+
+`--smoke-test` lädt die QML-Oberfläche, verarbeitet ein Ereignis, beendet die Anwendung mit Code 0 und gibt `VELIN_SMOKE_OK` samt Rust-Kernversion und ABI-Version aus. Die Ausgabe ist ein technischer Diagnosepfad, keine Produktfunktion. Ohne Argument startet die Anwendung normal.
+
+## Tests und Nachweise
+
+```bash
+./scripts/check.sh
+./scripts/build-release.sh
+./scripts/reproducibility-check.sh
+```
+
+`reproducibility-check.sh` vergleicht zwei getrennte Release-Buildverzeichnisse, zwei getrennte Cargo-Targets der Rust-Brücke und zwei unabhängige S/M/L-Generatorläufe. Der P03-Generator erzeugt die Belastungsszenarien aus [fixtures/P03_MANIFEST.tsv](fixtures/P03_MANIFEST.tsv); Details stehen in [fixtures/README.md](fixtures/README.md).
+
+Aktueller Nachweisstand:
+
+- Qt-Quick-Anwendung startet mit der nativen macOS-Plattform und mit `QT_QPA_PLATFORM=offscreen`.
+- `velin.qt.integration` prüft, dass Werte aus dem Rust-Kern über die C-ABI und eine C++20-Fassade bis in QML sichtbar sind.
+- Alle automatisierten Tests laufen über CTest; die drei gebündelten Schriften werden dabei über Hash, Familie, Version und OFL-Text geprüft.
+- 360/360 Matrixfälle sind im Register `MS-001`–`MS-360` erfasst und je genau einem finalen Modul zugeordnet.
+- Zwei getrennte Cargo-Targets, zwei getrennte Release-Builds und zwei P03-Generatorläufe sind byteidentisch (siehe `scripts/reproducibility-check.sh`).
+
+## Projektstruktur
+
+| Pfad | Inhalt |
+|---|---|
+| `crates/velin-time` | Exakte rationale Zeit; Etappe-1-Kern mit Tests. |
+| `crates/velin-model` | Datenmodellgrenze; in Etappe 1 UUIDv4-Identitätstyp mit Tests. |
+| `crates/velin-document`, `velin-command` | Dokumentverwaltung sowie Befehle/Undo-Redo. |
+| `crates/velin-instruments`, `velin-tuning`, `velin-notation` | Instrumente, Stimmung und Notationssemantik. |
+| `crates/velin-layout`, `velin-render` | Notensatz/Layout und Renderer-Daten. |
+| `crates/velin-playback`, `velin-audio`, `velin-midi` | Wiedergabeplanung, Audio und MIDI. |
+| `crates/velin-format`, `velin-extensions` | .velin/Austausch und Erweiterungsgrenzen. |
+| `crates/velin-session`, `velin-accessibility`, `velin-external` | Sitzung, Barrierefreiheit und optionale externe Adapter. |
+| `crates/velin-testkit`, `velin-bench` | P03-Fixtures und Entwicklungsbenchmarks. |
+| `crates/velin-ui-bridge` | Versionierte C-ABI-Bibliothek. |
+| `apps/velin-desktop` | Qt-Quick-Anwendung, C++20-Fassade und QML-Diagnosehülle. |
+| `apps/velin-cli` | Kommandozeilengerüst; X03-Aufträge folgen später. |
+| `tests` | Qt-Test und CTest-Verdrahtung. |
+| `scripts` | Bootstrap, Prüfung, Release, Fixtures, Lizenz-, Schrift- und Registervalidierung. |
+| `cmake` | Rust-Buildanbindung. |
+| `resources/fonts` | Inter 4.001, Source Serif 4.004, Bravura 1.482 mit OFL-Lizenzen und Prüfsummen. |
+| `REQUIREMENTS.tsv` | Vollständiges Anforderungsregister mit 1.699 Zeilen. |
+| `ARCHITECTURE.md` | Verbindliche Modulgrenzen, Ownership, Threading und Kommunikationswege. |
+| `Prompts` | Etappen-Prompts und Regeln für die Fortsetzung (Arbeitspakete 1–16). |
+
+Die vollständige Modulverantwortung und die geplanten Abhängigkeitsrichtungen stehen in [ARCHITECTURE.md](ARCHITECTURE.md). Die dauerhaften Arbeitsregeln stehen in [AGENTS.md](AGENTS.md). Der aktuelle Stand und der nächste Schritt stehen in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) und [SESSION_HANDOFF.md](SESSION_HANDOFF.md).
+
+## Entscheidungen und Einschränkungen
+
+- Die Anwendung verwendet **Qt 6.8.3 mit Qt Quick** und **Rust 2024**, verbunden über eine versionierte C-ABI und eine kleine C++20-Fassade.
+- Der QML-Buildcache ist in Etappe 1 deaktiviert (`NO_CACHEGEN`), weil Qt sonst buildverzeichnisabhängige QML-Metadaten erzeugt. Mit dieser Einstellung sind zwei unabhängige Release-Builds bitgleich. Eine spätere Optimierung muss die Reproduzierbarkeit erhalten.
+- Qt 6.8.3 deklariert `AGL.framework` noch als Link-Abhängigkeit. Das macOS-27-SDK liefert keinen Link-Stub mehr; CMake entfernt diesen veralteten Eintrag, während QtGui AGL zur Laufzeit aus dem Systemcache lädt. Details in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+- Die Schriften Inter 4.001, Source Serif 4.004 und Bravura 1.482 sind mit den in V04 geforderten SHA-256-Werten unter `resources/fonts/` gebündelt, unter OFL 1.1 lizenziert und werden von der Anwendung registriert. Details in [resources/fonts/README.md](resources/fonts/README.md).
+- Die P03-Generatoren schreiben in Etappe 1 ein deterministisches Testkit-Format, noch keine nativen `.velin`-Dateien. Der native Writer setzt den X01-Feldvertrag voraus.
+- P0 ist noch nicht abgeschlossen. Etappe 1 wurde auf ausdrücklichen Auftrag vor dem P0-Gate umgesetzt und umfasst ausschließlich die technische Basis; Etappe 2 (musikalisches Datenmodell) beginnt erst mit neuem Auftrag. Die offenen P0-Punkte sind in [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md) geführt.
+
+## Lizenz
+
+Der Quellcode steht unter **GPL-3.0-or-later**; der Lizenztext liegt in [LICENSE](LICENSE). Eine Übersicht der Abhängigkeiten und ihrer Lizenzen steht in [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Dieses Repository wurde lokal versioniert. Es gibt kein Remote und keine Veröffentlichung.

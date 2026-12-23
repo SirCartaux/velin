@@ -1,57 +1,62 @@
 # KNOWN_ISSUES.md — Bekannte Fehler, Risiken und offene Voraussetzungen
 
 Stand: 2026-12-23  
-Status: Es existiert noch kein Produktcode. Daher gibt es **keine bekannten Anwendungsfehler**; die folgenden Punkte sind fehlende Voraussetzungen, Risiken und offene P0-Arbeiten. Sie dürfen nicht als erledigt behandelt werden, solange der Nachweis fehlt.
+Status: Etappe 1 (technische Basis, Diagnoseanwendung) ist implementiert. Es gibt **keine bekannten Fehler in den ausgeführten Etappe-1-Prüfungen**; die automatisierten Läufe sind bestanden. Es gibt aber **keine musikalischen Funktionen**, daher auch keine Aussage zur Produktkorrektheit im Sinne der Matrix. Die folgenden Punkte sind fehlende Voraussetzungen, Risiken und offene Arbeiten.
 
-Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung, `RESOLVED` = belegt behoben.
+Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorhanden, `RESOLVED` = belegt behoben.
 
 ## 1. Übersicht
 
 | ID | Schwere | Status | Bereich | Kurzbeschreibung | Blockiert |
 |---|---|---|---|---|---|
-| ISSUE-001 | Hinweis | OPEN | Projekt | Anwendung und Quellcode sind noch nicht beauftragt/implementiert. | Alle Produktanforderungen, Build, Laufzeit. |
-| ISSUE-002 | Hoch | IN_PROGRESS | P0 | P0-Vertrag ist nur teilweise vorbereitet; Gate nicht abgeschlossen. | P1 und jede Codebasis. |
-| ISSUE-003 | Hoch | OPEN | Toolchain | Qt 6.8/Qt Quick wurde auf dem Host nicht gefunden. | Oberflächenbuild, P2, P3, P7. |
-| ISSUE-004 | Hoch | OPEN | Schriften | Die drei Referenzschriften sind nicht mit den geforderten SHA-256-Werten im Projekt belegt. | Typografie, V04, Satzmetriken P3/P7. |
+| ISSUE-001 | Hinweis | RESOLVED | Projekt | Technische Basis und startfähige Diagnoseanwendung sind vorhanden; musikalische Produktfunktionen fehlen noch. | Kein Produktnachweis; Etappe 2. |
+| ISSUE-002 | Hoch | IN_PROGRESS | P0 | P0-Vertrag ist teilweise vorbereitet; Gate nicht abgeschlossen. | P1, P0.10. |
+| ISSUE-003 | Hoch | RESOLVED | Toolchain | Qt 6.8.3 ist projektlokal installiert und wird verwendet. | Erledigt; AGL-Linkpunkt separat ISSUE-013. |
+| ISSUE-004 | Hoch | RESOLVED | Schriften | Inter 4.001, Source Serif 4.004 und Bravura 1.482 sind mit den geforderten SHA-256-Werten gebündelt und registriert. | Erledigt; produktive Typografieintegration folgt mit dem Satz. |
 | ISSUE-005 | Hoch | OPEN | Referenz | MuseScore-Studiostand 4.7.8/f40e076 und Referenzinventarquellen sind nicht lokal archiviert. | Inventar-, Vergleichs- und Importabnahme. |
 | ISSUE-006 | Hoch | OPEN | Klang | FluidR3 GM, VST3-SDK/Testträger und FFmpeg-Komponente sind nicht gesichert. | P5, Audiooptionaltests, Videoexport. |
 | ISSUE-007 | Hoch | OPEN | Plattformen | Windows-11-, Ubuntu-24.04- und macOS-14-Geräte/Profile fehlen; Host ist nicht die P03-Referenz. | P7, P8, P03-Abnahme. |
-| ISSUE-008 | Hoch | OPEN | Testdaten | S/M/L-Dateien, „Faden“, Erkennungsmelodie, NT-/W10-Eingaben und Altformatkorpora fehlen. | P0.8, P4–P6, P03. |
-| ISSUE-009 | Mittel | OPEN | Traceability | Modulzuordnungen im Register sind vorläufig; Testdateien, Oberflächenpfade und Verantwortlichkeiten fehlen noch. | P0.9. |
-| ISSUE-010 | Mittel | OPEN | Inventar | Mögliche Quellauffälligkeiten und Klassifikationsbedarf im Inventar. | Inventarabdeckung, P0.6. |
-| ISSUE-011 | Mittel | OPEN | Tests | `VT-*`/`GATE-P*` sind geplante IDs; Testharnisch und Nachweisablage existieren nicht. | Jede Statusänderung zu `IMPLEMENTED`/`VERIFIED`. |
-| ISSUE-012 | Mittel | OPEN | Prozess | Lokale Testorchestrierung, CI-Ersatz und Evidence-Archiv sind nicht eingerichtet. | Reproduzierbare Läufe P0.9/P7. |
+| ISSUE-008 | Hoch | IN_PROGRESS | Testdaten | S/M/L-Testkit-Generator und Determinismusnachweis vorhanden; native S/M/L-Dateien, „Faden“, Erkennungsmelodie, NT-/W10-Eingaben und Altformatkorpora fehlen. | P0.8, P4–P6, P03. |
+| ISSUE-009 | Mittel | IN_PROGRESS | Traceability | 360 Matrixfälle sind Modulen zugeordnet; Testdateien, Oberflächenpfade, Kommandos und Verantwortlichkeiten fehlen. | P0.9. |
+| ISSUE-010 | Mittel | OPEN | Inventar | Inventartriage und mögliche Quellauffälligkeiten fehlen. | Inventarabdeckung, P0.6. |
+| ISSUE-011 | Mittel | OPEN | Tests | Die 360 MS-, 15 NT- und 14 W10-Produktfälle sind nicht ausgeführt. Infrastrukturtests existieren. | Produktverifikation, P1–P8. |
+| ISSUE-012 | Mittel | IN_PROGRESS | Prozess | CTest und Skripte sind eingerichtet; vollständige Testfall→Datei→Kommando→Nachweis→Verantwortlichkeit-Zuordnung und Plattformkopplung fehlen. | Reproduzierbare Produktnachweise, P0.9/P7. |
+| ISSUE-013 | Mittel | OPEN | Qt/macOS | Qt 6.8.3 deklariert `AGL.framework`; macOS 27 hat keinen Link-Stub. CMake entfernt den Link-Eintrag, QtGui lädt AGL zur Laufzeit aus dem Systemcache. | Zukünftige Qt-/macOS-Builds; kein akuter Fehler. |
+| ISSUE-014 | Niedrig | OPEN | Performance | QML-Buildcache ist für die Reproduzierbarkeit deaktiviert (DEC-0013). | Laufzeitoptimierung; OPEN-013. |
+| ISSUE-015 | Hoch | OPEN | Auslieferung | Qt-Frameworks werden nicht gebündelt, die App ist nicht signiert/installierbar aufbereitet; Qt-/Drittlizenzhinweise für ein Bundle stehen aus. | P8, Veröffentlichung. |
+| ISSUE-016 | Niedrig | OPEN | Analyse | `clang-tidy` ist auf dem Host nicht installiert; Clippy und Clang-Static-Analyzer laufen. | Vollständigkeit der optionalen Analyse. |
+| ISSUE-017 | Hoch | OPEN | Format | Der native `.velin`-/P03-Writer und die native Fixture-Konvertierung fehlen; der Generator schreibt Testkit-Dateien. | P0.8, X01, Etappe 2/3. |
 | RESOLVED-001 | — | RESOLVED | Übergabe | Ein Ordner `specification` ist nicht vorhanden; die Dateien liegen in der Projektwurzel. | Erledigt durch DEC-0001; keine Umbenennung. |
 
 ## 2. Einzelbeschreibungen
 
-### ISSUE-001 · Keine Anwendung, kein Quellcode
+### ISSUE-001 · Technische Basis vorhanden, musikalische Funktionen fehlen
 
-- Status: `OPEN`, aber für diese Sitzung erwartungsgemäß.
-- Befund: Im Projekt liegen nur Spezifikation, Referenzbilder und Projektgedächtnis.
-- Auswirkung: Kein Build, keine Tests, keine Messung und keine Anwendungsausführung möglich. Alle Produktanforderungen sind `OPEN`.
-- Nächster Schritt: Erst nach ausdrücklicher Beauftragung gemäß P04 mit dem dafür vorgesehenen Arbeitspaket beginnen. Bis dahin keine Scheinimplementierung.
+- Status: `RESOLVED` für die ursprüngliche Aussage „keine Anwendung, kein Quellcode“.
+- Befund: Cargo-Workspace mit 21 Paketen, Qt-6.8.3/C++20-Diagnoseanwendung, C-ABI v1, automatisierte Tests und Reproduzierbarkeitsnachweis sind implementiert. Es gibt keine Datenmodell-, Befehls-, Satz-, Wiedergabe-, Audio-, MIDI- oder Formatimplementierung.
+- Auswirkung: Die Anwendung startet und die Rust-Qt-Verbindung ist nachgewiesen; die 360 Produktanforderungen bleiben offen. Ein grüner Infrastrukturtest ersetzt keine musikfachliche Abnahme.
+- Nächster Schritt: Etappe 2 (musikalisches Datenmodell) nur auf ausdrücklichen neuen Auftrag.
 
 ### ISSUE-002 · P0 nicht abgeschlossen
 
 - Status: `IN_PROGRESS`.
-- Befund: Spezifikation und Inventar wurden vollständig gesichtet und konsistent geprüft; Projektgedächtnis und Register bestehen. Toolchain-/Schriftfixierung, Referenzbeschaffung, Befehls-/Feldregister, Testdaten und Review fehlen.
-- Auswirkung: P1 darf nicht beginnen. `STAGE-P0` steht bewusst auf `IN_PROGRESS`.
-- Nächster Schritt: P0.4–P0.10 gemäß `ROADMAP.md`.
+- Befund: P0.1–P0.3 sind erledigt. P0.4 ist teilweise erledigt (Rust 1.99.0, Qt 6.8.3, C++20, CMake, Schriften; Windows-/Ubuntu-SDKs fehlen). P0.5–P0.7, P0.10 und die vollständige Fassung von P0.8/P0.9 sind offen.
+- Auswirkung: `STAGE-P0` bleibt `IN_PROGRESS`. Etappe 1 wurde als ausdrücklich beauftragtes Arbeitspaket vor dem P0-Gate umgesetzt (DEC-0009). P1 und die Freigabestufen bleiben in der Reihenfolge des Bauplans.
+- Nächster Schritt: P0.5–P0.10 gemäß `ROADMAP.md`.
 
-### ISSUE-003 · Qt 6.8 nicht gefunden
+### ISSUE-003 · Qt 6.8.3
 
-- Status: `OPEN`.
-- Befund (Hostprüfung 2026-12-23): `qmake6` und `qtpaths6` sind nicht vorhanden; in den geprüften Standardpfaden wurde keine Qt-6.8-Installation gefunden. macOS 27.0.1 arm64, Rust 1.99.0, Cargo 1.99.0, CMake 4.4.3, Apple Clang 21.0.0, Git 2.54.0 und Python 3.14.3 sind vorhanden.
-- Auswirkung: Kein Qt-Quick-Build und keine Oberflächenprüfung möglich. Die Spezifikation verlangt Qt 6.8, nicht eine ältere oder beliebige Version.
-- Nächster Schritt: In P0.4 eine Qt-6.8-Installation mit passender Plattform-SDK beschaffen und versionieren; die genaue Installationsquelle wird dokumentiert. Keine Technologieabweichung ohne Beschluss.
+- Status: `RESOLVED`.
+- Befund: Ursprünglich war Qt 6.8 auf dem Host nicht vorhanden. Es wurde mit `aqtinstall==3.3.0` projektlokal unter `.tools/Qt/6.8.3/macos` installiert; die Anwendung baut und startet damit.
+- Auswirkung: Die Toolchainlücke ist geschlossen. Die lokale Installation ist nicht versioniert und wird über den Bootstrap reproduzierbar eingerichtet.
+- Nächster Schritt: Keine Aktion für Etappe 1; Qt-Paketierung bleibt ISSUE-015.
 
-### ISSUE-004 · Referenzschriften nicht belegt
+### ISSUE-004 · Referenzschriften
 
-- Status: `OPEN`.
-- Befund: Im Projekt liegen keine Inter-4.001-, Source-Serif-4.004- oder Bravura-1.482-Dateien mit den in U01/U04 geforderten SHA-256-Werten. Eine gezielte Hostprüfung des Benutzerfontordners fand `InterVariable.ttf`, aber nicht die geforderten statischen Dateien; Source Serif und Bravura wurden dort nicht gefunden. Das ist kein vollständiger Systemfont-Audit.
-- Auswirkung: Typografie, Fontmetriken, Glyphenausgabe und visuelle Abnahme sind nicht belegbar. Fehlende Dateien sind gemäß U01 als Fehler zu melden.
-- Nächster Schritt: In P0.4 die exakten Fontdateien beschaffen, SHA-256 prüfen, Lizenzen archivieren und die Paketierung festlegen. Keine Ersatzschrift ohne versionierten Beschluss.
+- Status: `RESOLVED`.
+- Befund: Inter 4.001, Source Serif 4.004 und Bravura 1.482 liegen unter `resources/fonts/` mit den in V04 geforderten SHA-256-Werten, OFL-1.1-Texten und Qt-Ressourcenregistrierung vor. `velin.fonts.manifest` und `scripts/validate-fonts.py` prüfen Hash, Familie, Version und Lizenz. Die Anwendung registriert die Schriften beim Start.
+- Auswirkung: Die Schriftlücke ist geschlossen. Die eigentliche Typografie-, Satz- und Glyphennutzung von Source Serif 4 und Bravura ist noch nicht implementiert.
+- Nächster Schritt: Verwendung im Satz/Renderer ab den zuständigen Etappen.
 
 ### ISSUE-005 · Referenzstand nicht lokal archiviert
 
@@ -65,27 +70,27 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung, `RESOLVED` = 
 - Status: `OPEN`.
 - Befund: FluidR3 GM 3.1-5.2 mit Lizenzhinweisen, ein freies VST3-Testinstrument, gegebenenfalls ein VST3-SDK, eine lokale FFmpeg-Komponente und Encoder/Decoder für FLAC, MP3, Ogg Vorbis und AAC sind nicht gesichert. Für SoundFonts/SFZ sowie externe Gesangsanbieter existieren keine Testträger.
 - Auswirkung: P5 sowie MS-269 bis MS-279, MS-307 bis MS-313 und externe Ersatzfälle können nicht nachgewiesen werden. Ein lokal klingender Ersatz ist nicht automatisch ein Nachweis für authentische Spezialklänge oder Anbieterkompatibilität.
-- Nächster Schritt: P0.5: Lizenzen, Quellen und Prüfsummen klären; P5: Testträger und Ausfalltests.
+- Nächster Schritt: P0.5: Lizenzen, Quellen und Prüfsummen klären; später Testträger und Ausfalltests.
 
-### ISSUE-007 · Plattform- und Referenzhardware fehlt
+### ISSUE-007 · Plattformen und Referenzhardware fehlen
 
 - Status: `OPEN`.
 - Befund: Der Host ist ein Apple M1 Pro mit 16 GB RAM, macOS 27.0.1 arm64. P03 verlangt für die Referenzmessung MacBook Air M1 mit 8 GB und Ryzen-5-5600U-Systeme für Windows 11 und Ubuntu 24.04. macOS-14+, Windows-11- und Ubuntu-Systeme stehen für die Abnahme nicht bereit. Wayland und X11 sind nicht prüfbar.
 - Auswirkung: P03-Ergebnisse des Hosts sind keine Freigabemessungen. P7/P8-Plattformabdeckung und die geforderten Hardware-/Treiberläufe sind offen.
-- Nächster Schritt: In P0.7/P0.8 die Zielsysteme und Verantwortlichkeiten festlegen; Tests zunächst lokal vorbereiten, aber nicht als Plattformabnahme ausgeben.
+- Nächster Schritt: P0.7/P0.8: Zielsysteme und Verantwortlichkeiten festlegen; Tests lokal vorbereiten, aber nicht als Plattformabnahme ausgeben.
 
-### ISSUE-008 · Testkorpora und Prüfdateien fehlen
+### ISSUE-008 · Native Testdaten und Testkorpora fehlen
 
-- Status: `OPEN`.
-- Befund: Es liegen keine nativen S/M/L-Dateien, keine „Faden“-Datei, keine 360 Eingangsdateien, keine W10-Szenarien, keine Erkennungsmelodie, keine Altformatdateien (z. B. KAR, GTP/GP3–GPX, PTB, CAP/CAPX, OVE/SCW, BWW, MGU/SGU, MuseData) und keine Braille-/PDF-/Audionachweise vor.
-- Auswirkung: P0.8 und die Abnahme P2–P7 sind blockiert. Die im Register geplanten Tests können nicht ausgeführt werden.
-- Nächster Schritt: P0.8: Testdaten mit Erwartungswerten und Prüfsummen unabhängig erstellen und archivieren.
+- Status: `IN_PROGRESS`.
+- Befund: Die deterministischen S/M/L-Testkit-Dateien werden erzeugt und geprüft. Es fehlen native S/M/L-Dateien, „Faden“, Erkennungsmelodie, 360 produktspezifische Eingangsdateien, W10-Szenarien, NT-Eingaben und Altformatdateien (z. B. KAR, GTP/GP3–GPX, PTB, CAP/CAPX, OVE/SCW, BWW, MGU/SGU, MuseData), Braille-/PDF-/Audionachweise und ein Referenzrenderer.
+- Auswirkung: P0.8 und die Abnahme P2–P7 sind offen. Die im Register geplanten Produkttests können nicht ausgeführt werden.
+- Nächster Schritt: P0.8: native Testdaten mit Erwartungswerten und Prüfsummen unabhängig erstellen und archivieren.
 
 ### ISSUE-009 · Traceability noch nicht abgeschlossen
 
-- Status: `OPEN`.
-- Befund: Das Register ordnet Anforderungen 22 logischen Modulen zu. Die Zuordnung der Matrixfälle erfolgt überwiegend bereichsweit und ist ausdrücklich vorläufig. Konkrete Oberflächenpfade, Kernoperationen, Testdateien, Testkommandos und Verantwortlichkeiten fehlen.
-- Auswirkung: P0.9 und das P0-Gate sind offen. Eine Modulzeile ist kein Nachweis, dass ein Testfall tatsächlich automatisiert ist.
+- Status: `IN_PROGRESS`.
+- Befund: Alle 360 Matrixfälle sind final einem Modul zugeordnet und das Register enthält finale Modulbezeichner. Konkrete Oberflächenpfade, Kernoperationen, Testdateien, Testkommandos und Verantwortlichkeiten fehlen; die weitergehende P0.9-Zuordnung ist offen.
+- Auswirkung: Eine Modulzuordnung ist keine Aussage, dass ein Testfall automatisiert oder bestanden ist.
 - Nächster Schritt: P0.9: vollständige Zuordnung mit R03-Feldern ergänzen und reviewen.
 
 ### ISSUE-010 · Inventar bedarf der Klassifikation
@@ -99,19 +104,54 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung, `RESOLVED` = 
 - Auswirkung: Eine undifferenzierte Abdeckungszahl wäre irreführend. A03 erlaubt das Entfernen von Entwicklungsaktionen mit Begründung; N02 verlangt aber vollständige Auflösung aller Instrumentkennungen.
 - Nächster Schritt: P0.6: Quellvergleich, Triage, Dokumentation jeder Abweichung; keine eigenmächtige Bereinigung der Spezifikation.
 
-### ISSUE-011 · Geplante Tests sind keine ausgeführten Tests
+### ISSUE-011 · Produktabnahmen sind nicht ausgeführt
 
 - Status: `OPEN`.
-- Befund: `VT-*`- und `GATE-P*`-IDs sind Testabsichten. Es existieren keine Testdateien, Testkommandos, automatisierten Läufe oder Nachweise. Die 360 Matrixfälle sind verbindliche Soll-Tests, aber nicht ausgeführt.
-- Auswirkung: Keine Anforderung kann derzeit `VERIFIED` sein. Die 1.698 `OPEN`-Zeilen sind korrekt; `STAGE-P0` ist nur wegen der Vorarbeiten `IN_PROGRESS`.
-- Nächster Schritt: Mit dem ersten freigegebenen Code-Arbeitspaket den Testharnisch anlegen, Tests ausführen und Nachweise in `TESTING.md` bzw. einem künftigen Prüfprotokoll ablegen.
+- Befund: 360 MS-, 15 NT- und 14 W10-Fälle sind verbindliche Soll-Tests, aber nicht ausgeführt. Aus Etappe 1 existieren lediglich Infrastruktur- und Unit-Tests (siehe `TESTING.md`).
+- Auswirkung: Keine musikalische Produktanforderung ist `VERIFIED`. Die `VERIFIED`-Zeile `REQ-P00-01` betrifft ausschließlich ein Prozessaudit.
+- Nächster Schritt: Produktimplementierung und -tests ab Etappe 2; Nachweise in `TESTING.md` und einem noch einzurichtenden vollständigen Evidence-Archiv.
 
-### ISSUE-012 · Testorchestrierung und Nachweisablage fehlen
+### ISSUE-012 · Testorchestrierung und Produkt-Evidence
+
+- Status: `IN_PROGRESS`.
+- Befund: CMake/CTest, sechs CTest-Einträge, Skripte, Lizenz-/Schrift-/Registerprüfung und Reproduzierbarkeitslauf sind eingerichtet. Es fehlen die vollständige Zuordnung Testfall→Datei→Kommando→Nachweis→Verantwortlichkeit, die 360 produktspezifischen Szenarien, plattformübergreifende Läufe und ein dauerhaftes Evidence-Archiv der Produktabnahmen.
+- Auswirkung: Infrastrukturtests sind reproduzierbar; die musikfachliche Abnahme ist es noch nicht.
+- Nächster Schritt: P0.9: Test-IDs, Dateien, Kommandos, Build-Fingerprints, Geräte und Nachweisorte verbindlich festlegen.
+
+### ISSUE-013 · Qt-AGL-Linkstub fehlt im macOS-27-SDK
+
+- Status: `OPEN` (mit Entschärfung).
+- Befund: Qt 6.8.3 deklariert `AGL.framework` als Linkabhängigkeit. Das macOS-27-SDK liefert keinen Link-Stub; `WrapOpenGL::WrapOpenGL` verweist darauf. CMake entfernt diesen veralteten Link-Eintrag nur für das WrapOpenGL-Interface. QtGui lädt AGL zur Laufzeit aus dem Systemcache; die Anwendung startet.
+- Auswirkung: Kein aktueller Fehler. Eine künftige macOS-Version könnte AGL vollständig entfernen; dann wäre eine Qt-Aktualisierung oder eine andere Lösung nötig.
+- Nächster Schritt: Bei Qt-/macOS-Updates erneut prüfen und CMake-Workaround testen; in `DECISIONS.md`/Build-Kommentar dokumentiert.
+
+### ISSUE-014 · QML-Buildcache zugunsten der Reproduzierbarkeit deaktiviert
+
+- Status: `OPEN` (bewusste Einschränkung).
+- Befund: QML-Cachegen und generierte `qmldir`-Hilfsressourcen sind deaktiviert (DEC-0013). Dadurch sind Release-Builds bitgleich, aber der QML-Start kann langsamer sein.
+- Auswirkung: Kein funktionaler Fehler; Performancepotenzial bleibt offen. Die aktuelle Diagnosehülle ist winzig, eine P03-Messung der Anwendung ist noch nicht möglich.
+- Nächster Schritt: OPEN-013: Cachegen mit reproduzierbaren QML-Metadaten evaluieren und die Reproduzierbarkeits- sowie Laufzeittests erneut ausführen.
+
+### ISSUE-015 · Paketierung und Qt-Distribution fehlen
 
 - Status: `OPEN`.
-- Befund: Es gibt kein Buildsystem, keine lokale CI, kein standardisiertes Ergebnisformat, keine Testdatenablage und keine Verantwortungszuordnung. R03 verlangt maschinenlesbare Laufberichte und eine menschenlesbare Lückenliste.
-- Auswirkung: Tests wären nicht reproduzierbar und nicht prüfbar archiviert.
-- Nächster Schritt: P0.9: Test IDs, Dateien, Kommandos, Build-Fingerprints, Geräte und Nachweisorte verbindlich festlegen. Keine externen Dienste ohne ausdrückliche Freigabe; lokal bevorzugt.
+- Befund: Der Release-Build erzeugt ein lokales `.app`-Bundle, bindet Qt aber aus `.tools` ein; Qt-Frameworks werden nicht gebündelt, die App ist nicht signiert, kein DMG/Installer vorhanden. Die Qt-Lizenzhinweise und das Sourceangebot für eine Auslieferung sind noch nicht aufbereitet. Font-OFL-Texte sind eingebettet und im Repository; die vollständige Distributionsprüfung steht aus.
+- Auswirkung: Das Bundle ist nur als lokaler Entwicklungsbuild nutzbar, nicht als verteilbares Produkt.
+- Nächster Schritt: P8: Offline-Paketierung, Framework-Bundle, Signierung soweit verlangt, Lizenz-/SBOM-Beilegen, sauberer Systemtest.
+
+### ISSUE-016 · clang-tidy nicht installiert
+
+- Status: `OPEN` (nicht blockierend).
+- Befund: `clang-tidy` ist auf dem Host nicht verfügbar. Die CMake-Option `VELIN_ENABLE_CLANG_TIDY` und `.clang-tidy` sind vorbereitet; in Etappe 1 laufen Clippy und der Clang-Static-Analyzer erfolgreich.
+- Auswirkung: Eine zusätzliche Analyseklasse fehlt; die geforderte statische Analyse ist durch die vorhandenen Werkzeuge belegt.
+- Nächster Schritt: Bei Bedarf `clang-tidy` installieren und die optionalen Prüfungen in `check.sh` aufnehmen; keine verpflichtende Abhängigkeit für die Builds.
+
+### ISSUE-017 · Nativer `.velin`-/P03-Writer fehlt
+
+- Status: `OPEN`.
+- Befund: Der P03-Generator schreibt `velin.p03-fixture/1` (TSV/JSON), nicht das native `.velin`-Format. Das Datenmodell (Etappe 2) und der X01-Feldvertrag sind noch nicht implementiert beziehungsweise eingefroren.
+- Auswirkung: Native P03-Dateien und der native P03-Test können noch nicht erzeugt werden. Die Testkit-Dateien sind kein Produktformat.
+- Nächster Schritt: Nach Etappe 2/X01-Vertrag einen nativen Writer und die Konvertierung der Testkit-Szenarien bauen; P0.8/P0.7 nachführen.
 
 ### RESOLVED-001 · Abweichung beim Spezifikationspfad
 
@@ -122,7 +162,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung, `RESOLVED` = 
 
 ## 3. Umgang mit neuen Befunden
 
-- Jeder neue Fehler oder jedes Risiko erhält eine fortlaufende ID `ISSUE-013`, `ISSUE-014` usw.
+- Jeder neue Fehler oder jedes Risiko erhält eine fortlaufende ID `ISSUE-018`, `ISSUE-019` usw.
 - Ein Befund nennt Schwere, Status, betroffene IDs, Reproduktion/Nachweis, Auswirkung und nächsten Schritt.
 - Ein behobener Punkt wandert mit Nachweis auf `RESOLVED`; die Begründung bleibt sichtbar.
 - Ein blockierender Befund sperrt nur die betroffene Freigabe, nicht unabhängige Bereiche.

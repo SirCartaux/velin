@@ -1,129 +1,131 @@
 # SESSION_HANDOFF.md — Wiedereinstieg in die nächste Sitzung
 
-Stand: 2026-12-23  
-Übergebenes Arbeitspaket: **P0.1–P0.3 · Spezifikation verstehen, Projektgedächtnis einrichten, lokale Baseline**  
-Nächster Schritt: **P0.4 · Toolchain- und Schriftfixierung**  
-Anwendungsimplementierung: **nicht begonnen, nicht beauftragt**
+- Stand: 2026-12-23
+- Übergebenes Arbeitspaket: **Etappe 1 · Architektur und technische Vorbereitung** (umgesetzt)
+- Freigabestufe: **P0 · Vertrag in Arbeit** (nicht abgeschlossen)
+- Nächster Schritt: **Etappe 2 nur auf ausdrücklichen neuen Auftrag**; ohne neuen Auftrag P0-Fortsetzung
+- Musikalische Kernimplementierung: **nicht begonnen**
 
 ## 1. Wichtigste Aussage
 
-Vélin ist noch keine Anwendung. Es existiert kein Quellcode, kein Build, kein Testharnisch und keine Produktmessung. Der erste Auftrag wurde als reine Vertrags- und Projektgedächtnisaufgabe ausgeführt. Jede spätere Sitzung muss dies als Ausgangspunkt nehmen und darf keine nicht vorhandene Implementierung voraussetzen.
+Vélin hat jetzt eine **technische Basis**: Cargo-Workspace mit 21 Rust-Paketen, Qt-6.8.3/C++20-Fassade, minimale startfähige Qt-Quick-Diagnoseanwendung, C-ABI v1, automatisierte Tests, P03-Generatoren und reproduzierbare Release-Builds. Das ist keine Musiknotationssoftware im Produktsinn: Datenmodell, Befehle, Satz, Wiedergabe, Audio, MIDI, native Dateiformate und Produkt-UI fehlen vollständig.
 
-P0 ist **nicht** abgeschlossen. Die Stufe bleibt `IN_PROGRESS`; P1–P8 sind `OPEN`.
+**P0 ist nicht abgeschlossen, P1 ist nicht begonnen, Etappe 2 ist nicht begonnen.** Etappe 1 wurde ausdrücklich beauftragt und vor dem P0-Gate umgesetzt (DEC-0009); die P-Stufen bleiben getrennte Freigabestufen. Die 360 Matrixfälle bleiben Produkt-Solltests; keiner wurde ausgeführt.
 
 ## 2. In dieser Sitzung tatsächlich umgesetzt
 
-- Den verbindlichen Bauplan einschließlich A, U, V, B, D, N, L, W, X, P, R, sämtlicher 360 Matrixfälle, des Inventars und der Einzelkapitel vollständig gelesen.
-- Die Spezifikationsmatrix auf 360 eindeutige, lückenlose IDs, 25 Bereiche, 353 Kern-/7 Extern-Fälle und 138 Quellen geprüft.
-- Matrix, M-Kapitel und die 12 Matrix-Einzeldateien auf exakte Übereinstimmung abgeglichen.
-- Das Inventar auf 1.185 eindeutige Einträge und die geforderte Klassenverteilung 646/41/274/153/71 geprüft und mit dem Inventarabschnitt des Bauplans abgeglichen.
-- Die 11 Einzelkapitel auf Übereinstimmung mit den Hauptabschnitten geprüft.
-- V01, V02 und V03 gesichtet: jeweils 1440 × 900 RGB; V01 Schreibzustand, V02 Dynamikeditor, V03 Taktartdialog.
-- Das Anforderungsregister mit 1.699 Zeilen angelegt.
-- Die zehn geforderten Projektgedächtnisdateien angelegt und aufeinander bezogen.
-- Lokale Git-Baseline mit unveränderter Spezifikation und Projektgedächtnis als Commit `f42cf0b` angelegt; kein Remote.
+- Endgültige Modul-/Crate-Struktur mit 21 Rust-Paketen, `apps/velin-desktop`, `apps/velin-cli` und `release-tooling`; Verantwortung, Datenbesitz, Abhängigkeitsregeln und Ausschlüsse in `ARCHITECTURE.md`.
+- Alle 360 Matrixfälle je genau einem finalen Modul zugeordnet; Register auf finale Modulbezeichner umgestellt.
+- Rust-Workspace (Edition 2024, Rust 1.99.0, `Cargo.lock`) und CMake/C++20-Build mit Presets.
+- Qt 6.8.3 projektlokal installiert, CMake-Anbindung, ABI-Header und statische Rust-Brücke.
+- Minimale Qt-Quick-Anwendung mit `VelinBridge` und sichtbarem Rust-Metadatendurchstich; nativer und Offscreen-Start.
+- C-ABI v1 mit `velin_abi_version`, `velin_core_version`, `velin_application_name`, `velin_is_debug_build`.
+- CTest-Tests: `velin.qt.integration`, `velin.desktop.smoke`, `velin.fonts.manifest`, `velin.requirements.register`, `velin.rust.workspace`, `velin.fixtures.p03`.
+- Deterministischer S/M/L-Fixture-Generator `velin-fixturegen` (`velin.p03-fixture/1`), Manifeste, SHA-256 und Integrationstest.
+- Benchmark `velin-bench` (Rust-Arithmetik, P03-Ereignisiteration).
+- Qualitätsgate `scripts/check.sh`, Release-Skript, Bootstrap-Skript und Reproduzierbarkeitsskript.
+- Drei Referenzschriften mit den geforderten SHA-256-Werten und OFL-Texten gebündelt und in Qt registriert.
+- Zwei getrennte Cargo-Targets, zwei getrennte CMake-Release-Builds und zwei unabhängige P03-Generatorläufe byteidentisch.
+- Projektgedächtnis, Architektur, Register, Test-/Performance-/Risikodokumentation aktualisiert.
 
-## 3. Geänderte/neu angelegte Dateien
+**Nicht umgesetzt:** Datenmodell, Befehle/Undo, Satz/Rendering, Wiedergabe/Audio/MIDI, native `.velin`-Dateien, Produkt-UI, Barrierefreiheits-APIs, Paketierung und alle musikalischen Produkttests.
+
+## 3. Wichtige Dateien
 
 | Datei | Zweck |
 |---|---|
-| `AGENTS.md` | Dauerhafte Arbeitsanweisung für alle weiteren Arbeiten. |
-| `ARCHITECTURE.md` | Logische Architektur, Schichten, Datenmodell-Invarianten, Threading, offene Architekturentscheidungen. |
-| `DEVELOPMENT_STATUS.md` | Tatsächlicher Stand, Statuszahlen, P0-Checkliste, nächster Schritt. |
-| `ROADMAP.md` | Verbindliche P0–P8-Folge, P0-Arbeitspakete, Abhängigkeiten, Risiken. |
-| `DECISIONS.md` | Getroffene Beschlüsse und offene Entscheidungen. |
-| `KNOWN_ISSUES.md` | Fehlende Voraussetzungen, Risiken, Blockaden; keine Produktfehler behauptet. |
-| `PERFORMANCE.md` | Zielwerte, Messverfahren, ausdrücklich keine Messwerte vorhanden. |
-| `TESTING.md` | Prüfstrategie, Matrixumfang, tatsächlich ausgeführte Spezifikationsvorprüfungen, Nachweisformat. |
-| `REQUIREMENTS.tsv` | 1.699 Anforderungszeilen einschließlich aller 360 MS-Fälle und 1.185 Inventareinträge. |
-| `SESSION_HANDOFF.md` | Diese Übergabe. |
-| `.gitignore` | Schutz vor späteren Build-/Betriebsartefakten; noch keine Builddaten vorhanden. |
-| `.gitattributes` | LF-Normalisierung für Text und Binärkennzeichnung für Referenzmedien. |
+| `Cargo.toml`, `crates/*`, `apps/*` | Workspace, 21 Crates, CLI-/Desktop-Targets. |
+| `crates/velin-time/src/lib.rs` | `Rational64` mit exakter Zeit, Kürzung, geprüften Operationen, 7 Tests + Dokumentationstest. |
+| `crates/velin-model/src/lib.rs` | `ObjectId` (UUIDv4), 4 Tests + Dokumentationstest. |
+| `crates/velin-testkit/src/p03.rs`, `fixture.rs` | S/M/L-Szenarien, Generator, Manifest. |
+| `crates/velin-ui-bridge/include/velin/ui_bridge.h`, `src/lib.rs` | C-ABI v1. |
+| `apps/velin-desktop/src/main.cpp`, `VelinBridge.cpp`, `qml/Main.qml` | Diagnoseanwendung, QML-Ressourcen, Schriftenregistrierung. |
+| `tests/qt_bridge_integration_test.cpp` | Qt/Rust-Integrationstest. |
+| `resources/fonts/` | Inter 4.001, Source Serif 4.004, Bravura 1.482, OFL-Texte, Prüfsummen. |
+| `fixtures/P03_MANIFEST.tsv` | Geprüfte P03-Zusammenfassung. |
+| `scripts/check.sh`, `build-release.sh`, `reproducibility-check.sh` | Prüfung, Release, Reproduzierbarkeit. |
+| `scripts/bootstrap-macos.sh`, `requirements-bootstrap.txt` | Lokale Toolchain und gepinnte Python-Bootstrap-Pakete. |
+| `scripts/validate-requirements.py`, `validate-fonts.py`, `audit-licenses.py`, `analyze-cpp.py` | Automatisierte Register-, Schrift-, Lizenz- und C++-Analyse. |
+| `ARCHITECTURE.md`, `DECISIONS.md`, `ROADMAP.md`, `DEVELOPMENT_STATUS.md` | Verbindliche Architektur, Beschlüsse, Arbeitsfolge, Stand. |
+| `TESTING.md`, `PERFORMANCE.md`, `KNOWN_ISSUES.md`, `REQUIREMENTS.tsv` | Nachweise, Messwerte, Risiken, Anforderungen. |
+| `Prompts/` | Etappen-Prompts und Regeln (extern hinzugekommen; nicht verändert). |
 
-Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefmatrix.tsv`, `Inventar.tsv`, `00-Start.md`, `V01.png`, `V02.png`, `V03.png` und `Kapitel/*` wurden nicht verändert.
+Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefmatrix.tsv`, `Inventar.tsv`, `00-Start.md`, V01–V03 und `Kapitel/*` wurden nicht verändert.
 
-## 4. Tatsächlich ausgeführte Tests
-
-**Produkttests:** keine. Kein Build, keine Anwendung, kein Testharnisch.
-
-**Ausgeführte Spezifikationsvorprüfungen:**
+## 4. Tatsächlich ausgeführte Tests und Nachweise
 
 | Prüfung | Ergebnis |
 |---|---|
-| Matrix: 360 Zeilen, eindeutige IDs, exakte Sequenz MS-001–MS-360, keine leeren Felder, 25 Bereiche, 138 Quellen, 353 Kern / 7 Extern. | bestanden |
-| Matrix gegen M-Kapitel: alle 360 Fälle in ID, Bereich, Funktion, Soll-Test, Quelle, Typ gleich. | bestanden |
-| 12 Matrix-Einzeldateien gegen Gesamtmatrix: 360 Zeilen identisch. | bestanden |
-| Inventar: 1.185 Zeilen, 1.185 eindeutige Paare, Klassen 646/41/274/153/71; exakt gleich mit dem Bauplan-Inventar. | bestanden |
-| 11 Einzelkapitel: byteinhaltlich gleich mit den Hauptabschnitten. | bestanden |
-| Visuelle Referenzen: drei PNGs, 1440 × 900, RGB; manuelle Sichtung. | bestanden als Sichtprüfung, nicht als V04-Abnahme |
-| Host/Werkzeuge: macOS 27.0.1 arm64, M1 Pro, 16 GB; Rust 1.99.0, Cargo 1.99.0, CMake 4.4.3, Apple Clang 21.0.0, Git 2.54.0, Python 3.14.3; Qt 6.8 nicht gefunden. | erfasst; Lücke dokumentiert |
-| Register selbst: 1.699 Zeilen, 11 Spalten, keine leeren Pflichtfelder; Status ausschließlich `OPEN` (1.698) und `IN_PROGRESS` (1). | bestanden |
+| `./scripts/check.sh` | bestanden; inkl. Format, Clippy, Lizenz-, Schrift- und Registerprüfung, C++-Analyzer, QML-Lint, Build, CTest. |
+| CTest Debug | **6/6 bestanden**. |
+| `./scripts/build-release.sh` | Release-Build und CTest **6/6 bestanden**. |
+| `./scripts/reproducibility-check.sh` | bestanden; Rust-Brücke, App-Bundle, Qt-Integrationstest und P03-Dateien byteidentisch. |
+| Native Anwendung (Debug/Release) | Exit 0, `VELIN_SMOKE_OK core=0.1.0 abi=1 application=Vélin`, keine stderr-Meldung. |
+| Offscreen-Anwendung | bestanden, keine Font-Fallback-Warnung. |
+| Rust-Tests (`cargo test --workspace --locked`) | **20 bestanden, 0 fehlgeschlagen**. |
+| Qt-Testfunktionen | 4 bestanden (inkl. init/cleanup). |
+| C++-Static-Analyzer | 3 Übersetzungseinheiten, keine Befunde. |
+| `clang-format`, `qmllint`, `cargo fmt`, `clippy -D warnings` | bestanden. |
+| Lizenzprüfung | 21 Workspace-Pakete und 21 externe Cargo-Pakete zulässig. |
+| Schriftenprüfung | 3 Schriften mit Hash, Familie, Version und OFL 1.1 geprüft. |
+| Registerprüfung | 1.699 Zeilen; 360 Matrixfälle, je genau ein Modul. |
+| Produkttests | **0**; 360 MS-, 15 NT- und 14 W10-Fälle offen. |
 
-Diese Vorprüfungen begründen **keine** `VERIFIED`-Zeile. Die offiziellen 360 MS-Fälle, NT- und W10-Fälle sind nicht ausgeführt.
+Details und Befehle stehen in `TESTING.md`, Abschnitt 5.
 
 ## 5. Gemessene Leistungswerte
 
-**Keine.** Es gibt keine Anwendung und keinen Release-Build. Die in `PERFORMANCE.md` dokumentierten Zahlen sind ausschließlich P03-Zielwerte. Der Host ist nicht die P03-Referenzhardware (M1 Pro/16 GB statt MacBook Air M1/8 GB).
+Nur Entwicklungsmikrobenchmarks, keine P03-Messung: `velin-bench` im Release-Profil, am 2026-12-23 auf M1 Pro/16 GB/macOS 27.0.1.
 
-## 6. Bekannte Fehler und Blockaden
+- `velin-time/rational-checked-add`: 2.000.000 Additionen, 42,105–43,675 ms, 21 ns/Operation.
+- P03-Ereignisiteration: 6–7 ns/Ereignis (S 0,790–0,843 ms für 200×576; M 5,543–5,602 ms für 20×36.864; L 6,487–7,028 ms für 2×442.368).
 
-Es gibt keine bekannten Produktfehler, weil kein Produktcode existiert. Offen sind:
+Es wurden **keine** P03-UI-, Satz-, Speicher-, Audio- oder Hardwaremessungen durchgeführt. Einzelheiten: `PERFORMANCE.md`.
 
-- P0 nicht abgeschlossen; insbesondere Toolchain-/Schriftfixierung, Referenzbeschaffung, Befehls-/Feldregister, Testdaten und Review.
-- Qt 6.8/Qt Quick fehlt auf dem Host.
-- Inter 4.001, Source Serif 4.004 und Bravura 1.482 sind nicht mit den geforderten SHA-256-Werten im Projekt belegt.
-- MuseScore-Referenzstand 4.7.8/f40e076, FluidR3 GM, VST3-Testträger, FFmpeg und Testkorpora fehlen.
-- Windows-11-, Ubuntu-24.04-/Wayland-/X11- und macOS-14-Prüfsysteme fehlen.
-- 646 Instrumente, 41 Vorlagen, 274 Aktionen, 153 Handbuchseiten und 71 Stimmungen sind erfasst, aber noch nicht gegen die Referenz klassifiziert und geprüft.
-- Testkorpora und Referenzhardware fehlen.
-- Modulzuordnungen im Register sind vorläufig; Verantwortlichkeiten, Testdateien und Oberflächenpfade fehlen.
-- Geplante Tests (`VT-*`, `GATE-P*`) sind nicht implementiert; Testorchestrierung/Nachweisablage fehlen.
+## 6. Bekannte Lücken, Risiken und Blockaden
+
+- P0.5–P0.7 und P0.10 offen; P0.4 (Windows-/Ubuntu-Toolchains), P0.8 (native Testdaten) und P0.9 (Testdatei/Verantwortung) nur teilweise erledigt.
+- Qt 6.8.3/AGL: macOS-27-SDK hat keinen Link-Stub; CMake-Arbeitseingriff aktiv, QtGui lädt AGL aus dem Systemcache (ISSUE-013).
+- QML-Cachegen zugunsten der Reproduzierbarkeit deaktiviert (DEC-0013/ISSUE-014); spätere Performancearbeit muss die Reproduzierbarkeit erhalten.
+- Keine Paketierung/Signierung/Qt-Framework-Bündelung (ISSUE-015).
+- `clang-tidy` nicht installiert; Clippy/Clang-Analyzer vorhanden (ISSUE-016).
+- Native `.velin`-Dateien und P03-Nativedateien fehlen (ISSUE-017).
+- Windows-11-, Ubuntu-24.04-/Wayland-/X11-/macOS-14-Systeme, P03-Referenzhardware, MuseScore-Referenz, FluidR3 GM, VST3-Testträger, FFmpeg, Produkt-Testkorpora, Audio-/MIDI-/Braille-Hardware fehlen.
+- Es gibt keine bekannten Fehler in den ausgeführten Etappe-1-Tests; über Produktkorrektheit sagt das nichts aus.
 
 Details: `KNOWN_ISSUES.md`.
 
-## 7. Offene Anforderungen
+## 7. Offene Anforderungen und Entscheidungen
 
-- 1.699 Registerzeilen: 1.698 `OPEN`, 1 `IN_PROGRESS` (`STAGE-P0`), 0 `IMPLEMENTED`, 0 `VERIFIED`, 0 `BLOCKED`.
-- P0-Gate offen; P1–P8 offen.
-- Keine der 360 MS-Abnahmen, keine NT- und keine W10-Prüfung wurde ausgeführt.
-- Keine P03-Messung wurde durchgeführt.
-- Keine Plattform-, Screenreader-, Braille- oder Nutzerabnahme wurde durchgeführt.
+- Register: **1.696 `OPEN`, 2 `IN_PROGRESS` (`STAGE-P0`, `REQ-P01-01`), 1 `VERIFIED` (`REQ-P00-01`, Prozessaudit), 0 `IMPLEMENTED`, 0 `BLOCKED`**.
+- Keine musikalische Produktanforderung ist verifiziert.
+- P0-Gate und P1–P8 offen.
+- Wichtigste offene Entscheidungen: OPEN-002 (ABI-Handle-/Puffervertrag), OPEN-003 (Qt-Rendererintegration/Textshaping), OPEN-005 (VST3-Details), OPEN-008 (Feld-/Befehlsregister), OPEN-009 (Test-/Nachweismapping), OPEN-013 (QML-Cachegen/Performance), OPEN-015 (nativer P03-Writer).
+- Gelöst: OPEN-001 (Crates/Build) und OPEN-006 (Schriften); OPEN-002/009 teilweise. Siehe `DECISIONS.md`.
 
 ## 8. Verbindliche nächste Schritte
 
-1. Zu Sitzungsbeginn `AGENTS.md`, `DEVELOPMENT_STATUS.md`, `SESSION_HANDOFF.md` und A02/P04 lesen.
-2. `git status` und `git log` prüfen. Baseline muss unverändert sein; keine Spezifikationsdateien editieren.
-3. **P0.4** beginnen: vorhandene und fehlende Toolchain-/Plattformkomponenten sowie die drei Referenzschriften mit SHA-256 dokumentieren. Fehlende Dateien als Fehler melden, nicht als „später“ verdecken.
-4. Danach P0.5 (Referenzartefakte/Lizenzen), P0.6 (Inventar-Triage), P0.7 (Befehls-/Feldregister), P0.8 (Testdaten/Designmaße), P0.9 (vollständige Zuordnung), P0.10 (Review/Gate).
-5. Erst nach abgeschlossenem P0 und ausdrücklicher späterer Beauftragung mit P1 beginnen.
+1. Zu Sitzungsbeginn `AGENTS.md`, `Prompts/README.md`, `DEVELOPMENT_STATUS.md`, `SESSION_HANDOFF.md` und die relevanten Fachkapitel lesen.
+2. `git status` und `git log` prüfen; fremde Änderungen und `Prompts/` erhalten.
+3. **Etappe 2** nur bei ausdrücklichem Auftrag beginnen. Zuständig: `Prompts/02-Datenmodell.md`; fachliche Grundlagen D01, D02 und relevante N-/W-Definitionen. Etappe 1 nicht neu aufbauen.
+4. Ohne Etappenauftrag **P0** fortsetzen: Referenzartefakte/Lizenzen (P0.5), Inventar-Triage (P0.6), Befehls-/Feldregister (P0.7), native Prüfdaten (P0.8), vollständige Test-/Verantwortungszuordnung (P0.9), unabhängiger Review (P0.10). P0.4 nur für Plattform-SDKs nachführen.
+5. Keine P-Stufe als abgeschlossen, keine Produktanforderung als verifiziert markieren, solange der jeweilige Nachweis fehlt. Keine andere Etappe automatisch starten.
 
-**Nicht als Nächstes tun:** Anwendungscode schreiben, Qt-Projekt anlegen, produktive Tests vortäuschen, Spezifikationswerte abschwächen, Inventar bereinigen, Referenzen still ersetzen, Messwerte erfinden, veröffentlichen oder ein Remote anlegen.
+**Nicht als Nächstes tun:** Etappe 2 ohne Auftrag beginnen, musikfachliche Tests vortäuschen, P0 als erledigt bezeichnen, Produkttests aus Infrastrukturtests ableiten, Spezifikationswerte abschwächen, `Prompts/` überschreiben, veröffentlichen oder ein Remote anlegen.
 
-## 9. Offene Entscheidungen mit höchster Priorität
+## 9. Schnellprüfung
 
-- `OPEN-001`: Crate-/Target-Struktur und Build-Werkzeuge.
-- `OPEN-002`: C-ABI-Vertrag und Versionierung.
-- `OPEN-003`: Qt-Quick-Rendererintegration und Textshaping.
-- `OPEN-004`: Audio-Backends und Gerätemodell.
-- `OPEN-005`: VST3-Host und Zustandssicherung.
-- `OPEN-006`: Fontdateien/Lizenzen/Packaging.
-- `OPEN-007`: Referenz- und Altformat-Testkorpora.
-- `OPEN-008`: Feld-/Befehlsregister-Schema.
-- `OPEN-010`: Triage auffälliger Inventarkennungen, z. B. `a-bass-clarinet-bass-clef)`.
+```bash
+./scripts/check.sh
+./scripts/build-release.sh
+./scripts/reproducibility-check.sh
+```
 
-Die vollständige Liste steht in `DECISIONS.md`.
+Die Etappe-1-Logs liegen lokal unter `build/` (nicht versioniert); die dauerhaften Zusammenfassungen stehen in `TESTING.md` und `DEVELOPMENT_STATUS.md`.
 
 ## 10. Git-Zustand
 
 - Lokales Repository, Branch `main`, **kein Remote**.
-- Initialer Baseline-Commit: `f42cf0b` (unveränderte Spezifikation, Referenzbilder und Projektgedächtnis). Nach redaktioneller Nachführung dieses Handoffs kann `HEAD` um einen reinen Dokumentations-Commit weitergezogen sein; maßgeblich ist `git log`.
-- Spezifikationsdateien sind nicht verändert.
-- Bei Wiedereinstieg `git log -1 --stat` prüfen. Es wurde nichts veröffentlicht oder gepusht.
-
-## 11. Freigabestatus
-
-**P0:** nicht bestanden/abgeschlossen (in Arbeit).  
-**P1–P8:** nicht begonnen.  
-**Anwendung:** nicht vorhanden.  
-**Produktabnahme:** nicht begonnen.  
-**Nächster konkreter Schritt:** P0.4 Toolchain- und Schriftfixierung.
+- Frühere Commits: `f42cf0b` (Spezifikation und Projektgedächtnis), `c42ec92` (Handoff-Nachführung), `83a1a51` (Etappen-Prompts und Kurzaufträge; extern hinzugekommen).
+- Der Etappe-1-Arbeitsstand wird beim Sitzungsabschluss als lokaler Commit gesichert; `git log` ist maßgeblich.
+- Die Spezifikationsdateien sind unverändert. `Prompts/` wurde extern hinzugefügt, ist versioniert und bleibt inhaltlich unverändert.

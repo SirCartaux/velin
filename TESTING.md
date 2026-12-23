@@ -1,13 +1,13 @@
 # TESTING.md — Prüfstrategie, Nachweise und tatsächlich ausgeführte Prüfungen
 
-Stand: 2026-12-23  
-Produktstatus: **keine Anwendung, kein Quellcode, keine Produkttests ausgeführt.**  
-Ausgeführt wurden ausschließlich Spezifikations- und Umgebungsvorprüfungen, die unten als solche gekennzeichnet sind. Sie begründen **keine** Zeile mit Status `VERIFIED` oder `IMPLEMENTED` im Anforderungsregister.
+- Stand: 2026-12-23
+- Produktstatus: **technische Basis der Etappe 1 implementiert; keine musikalischen Funktionen; keine Produktabnahme.**
+- Ausgeführt wurden Spezifikations-/Umgebungsvorprüfungen und die automatisierten Etappe-1-Prüfungen. Von den 360 Matrixfällen, NT- und W10-Fällen wurde **keiner** als Produktfall ausgeführt. Die einzige `VERIFIED`-Zeile im Register ist die Prozessbedingung `REQ-P00-01`; sie ist kein Produktnachweis.
 
 ## 1. Grundregeln
 
 - Ein Test gilt nur als bestanden, wenn er tatsächlich ausgeführt wurde und das Ergebnis nachweisbar ist.
-- `REQUIREMENTS.tsv` enthält keine erfundenen Testergebnisse. Geplante Testfälle sind `VT-*` oder `GATE-P*` und derzeit ausdrücklich nicht implementiert.
+- `REQUIREMENTS.tsv` enthält keine erfundenen Testergebnisse. Geplante Testfälle sind `VT-*` oder `GATE-P*` und gelten erst nach Ausführung als belegt.
 - Ein Test oder Sollwert wird niemals verändert, weil eine Implementierung ihn nicht besteht.
 - Tests prüfen generische Regeln; es gibt keine fest einprogrammierten Ergebnisse für Testpartituren.
 - Jede musikalische Änderung wird mit Vorzustand, Operation, Rückgängig, Wiederholen, Speichern, Schließen und Wiederöffnen geprüft, soweit die gleichzeitige Prüfung zulässig ist.
@@ -15,17 +15,19 @@ Ausgeführt wurden ausschließlich Spezifikations- und Umgebungsvorprüfungen, d
 - Testläufe werden mit Prüf-ID, Unterfall, Zielsystem, Build, Eingabestand, Befehlspfad, Ergebnis, Nachweisdatei und Verantwortlichkeit protokolliert (R03).
 - Fehlende Fremdtreiber/Geräte blockieren nur den betroffenen Lauf und werden als Blockade dokumentiert. Sie werden nicht als bestanden gezählt.
 - Tests dürfen nicht durch eine Abschwächung der Spezifikation, durch stilles Weglassen von Stimmen oder durch deaktivierte Prüfungen „grün“ werden.
+- Ein grüner Etappe-1-Infrastrukturtest ist ausdrücklich kein Nachweis einer musikalischen Anforderung.
 
 ## 2. Test-IDs und Ebenen
 
 | Testfamilie | Bedeutung | Status |
 |---|---|---|
-| `MS-001`–`MS-360` | Verbindliche Fälle aus `Velin-Pruefmatrix.tsv`; 353 Kern, 7 Extern. | definiert, nicht ausgeführt |
+| `MS-001`–`MS-360` | Verbindliche Fälle aus `Velin-Pruefmatrix.tsv`; 353 Kern, 7 Extern. | definiert, nicht als Produktfall ausgeführt |
 | `NT01`–`NT15` | Zusätzliche Übernahme-/Rückweg-/Persistenzfälle aus N11. | definiert, nicht ausgeführt |
 | `W10.01`–`W10.14` | Exakte Wiedergabe-Abnahmefälle aus W10. | definiert, nicht ausgeführt |
-| `VT-<Kapitel>-<nr>` | Aus abgeleiteten Anforderungen geplante Verifikationen. | geplant, nicht implementiert |
+| `VT-<Kapitel>-<nr>` | Aus abgeleiteten Anforderungen geplante Verifikationen; `VT-P00-01` wurde als Prozessaudit durchgeführt. | geplant; ein Prozessaudit ausgeführt |
 | `VT-INST-###`, `VT-TMPL-###`, `VT-ACT-###`, `VT-DOC-###`, `VT-TUNE-###` | Geplante Einzelnachweise der 1.185 Inventareinträge. | geplant, nicht implementiert |
-| `GATE-P0`–`GATE-P8` | Austrittsprüfungen der Baufolge. | geplant; P0 in Arbeit, P1–P8 offen |
+| `GATE-P0`–`GATE-P8` | Austrittsprüfungen der Baufolge. | P0 in Arbeit, P1–P8 offen |
+| Etappen-Infrastruktur | CTest `velin.qt.integration`, `velin.desktop.smoke`, `velin.fonts.manifest`, `velin.requirements.register`, `velin.rust.workspace`, `velin.fixtures.p03`. | am 2026-12-23 ausgeführt und bestanden |
 
 Ein Test-Ticket allein ist kein Test. Ein skizziertes Vorgehen ist kein Nachweis. Ein Screenshot ohne reproduzierbaren Eingabestand ist kein vollständiger Nachweis.
 
@@ -85,43 +87,104 @@ Ein Test-Ticket allein ist kein Test. Ein skizziertes Vorgehen ist kein Nachweis
 
 - macOS 14+ Apple Silicon, Windows 11 x64, Ubuntu 24.04 x64 unter Wayland und X11.
 - P03-Referenzgeräte und Gegenproben; S/M/L, p95-Verfahren, Start, Scrollen, Zoom, Leerlauf, 50 Öffnen-Schließen-Zyklen, Speicher, Audio, MIDI.
-- Jede Plattform, Speicher- und Energieklasse getrennt; keine Übertragung eines Ergebnisses auf eine andere Plattform.
+- Jede Plattform-, Speicher- und Energieklasse getrennt; keine Übertragung eines Ergebnisses auf eine andere Plattform.
 
-## 4. Tatsächlich ausgeführte Spezifikationsvorprüfungen
+## 4. Tatsächlich ausgeführte Spezifikations- und Umgebungsvorprüfungen
 
-Diese Prüfungen wurden am 2026-12-23 auf dem Host ausgeführt. Sie prüfen die **Übergabedaten**, nicht die Anwendung. Sie sind keine Produktabnahmen.
+Diese Prüfungen wurden am 2026-12-23 auf dem Host ausgeführt. Sie prüfen die **Übergabedaten** und die Umgebung, nicht die Anwendung. Sie sind keine Produktabnahmen.
 
 | ID | Prüfung | Ergebnis | Nachweis |
 |---|---|---|---|
 | SPEC-001 | Vollständiges Lesen von `00-Start.md`, `Velin-Bauplan.md` (2.581 Zeilen) einschließlich aller Kapitel, Matrix, Inventar und der 11 Einzelkapitel; Sichtung von V01–V03. | abgeschlossen | Sitzungsprotokoll; diese Datei. |
-| SPEC-002 | Matrixstruktur und -inhalt: 360 Zeilen, 360 eindeutige IDs, exakt fortlaufend `MS-001`–`MS-360`, keine leeren Felder, 25 Bereiche, 138 Quellen, 353 Kern / 7 Extern. | bestanden | Python-Prüflauf, unten dokumentiert. |
+| SPEC-002 | Matrixstruktur und -inhalt: 360 Zeilen, 360 eindeutige IDs, exakt fortlaufend `MS-001`–`MS-360`, keine leeren Felder, 25 Bereiche, 138 Quellen, 353 Kern / 7 Extern. | bestanden | Python-Prüflauf, seinerzeit dokumentiert. |
 | SPEC-003 | Abgleich der Matrix mit dem M-Kapitel des Bauplans: 360 Einträge, ID, Bereich, Funktion, Soll-Test, Quelle und Typ stimmen überein. | bestanden | Python-Prüflauf. |
 | SPEC-004 | Abgleich der 12 Matrix-Kapiteldateien (je 30 Fälle) mit der Gesamtmatrix: alle 360 Zeilen identisch. | bestanden | Python-Prüflauf. |
 | SPEC-005 | Inventar: 1.185 Zeilen, 1.185 eindeutige Paare aus Klasse und Kennung; Klassen 646 Instrumente, 41 Vorlagen, 274 Aktionen, 153 Handbuchseiten, 71 Stimmungen; exakte Übereinstimmung mit dem Inventarabschnitt des Bauplans. | bestanden | Python-Prüflauf. |
 | SPEC-006 | Einzelkapitel `01-A.md` bis `11-R.md`: alle 11 Dateien sind byteinhaltlich mit den entsprechenden Abschnitten des Bauplans identisch (jeweils nach Entfernen des abschließenden Zeilenumbruchs). | bestanden | Python-Prüflauf. |
 | SPEC-007 | Visuelle Referenzen: V01, V02 und V03 sind lesbare PNG-Dateien, jeweils 1440 × 900, RGB. Inhaltliche Sichtung: V01 Schreibzustand „Faden“; V02 Dynamikeditor am p; V03 Taktartdialog mit 7/8-Vorschau 2+2+3. | bestanden (Sichtprüfung, keine Pixelabnahme) | Bilddateien; SHA-256 in DEC-0001. |
 | SPEC-008 | SHA-256-Baseline der Übergabedateien erfasst. | bestanden | DEC-0001. |
-| ENV-001 | Host- und Werkzeugprüfung: macOS 27.0.1 arm64 (Apple M1 Pro, 16 GB), Rust 1.99.0, Cargo 1.99.0, CMake 4.4.3, Apple Clang 21.0.0, Git 2.54.0, Python 3.14.3; `qmake6`/`qtpaths6` nicht gefunden; keine Qt-6.8-Standardinstallation gefunden. | erfasst; Toolchainlücke dokumentiert | KNOWN_ISSUES ISSUE-003, ISSUE-007. |
+| SPEC-009 | Registerprüfung: 1.699 Zeilen, 11 Spalten, 360 Matrixfälle lückenlos, 1.185 Inventareinträge; aktuelle Statusverteilung siehe Abschnitt 9. | bestanden | `scripts/validate-requirements.py`, CTest `velin.requirements.register`. |
+| ENV-001 | Ursprüngliche Hostprüfung vor dem Bootstrap: macOS 27.0.1 arm64 (Apple M1 Pro, 16 GB), Rust 1.99.0, CMake 4.4.3, Apple Clang 21.0.0, Git 2.54.0, Python 3.14.3; Qt 6.8.3 damals nicht auf dem Host installiert. | erfasst; Qt-Lücke nachinstalliert | Historie `0-Start`/Projektgedächtnis. |
+| ENV-002 | Umgebung nach Bootstrap: lokale Toolchains unter `.tools/`; Qt 6.8.3, Rust/Cargo 1.99.0, Apple Clang 21.0.0.21000503, CMake 4.4.3, Python 3.14.3, aqtinstall 3.3.0, GNU Make 3.81; Referenzschriften mit SHA-256 gebündelt. | bestanden | `scripts/check.sh`; `resources/fonts/`. |
 
-Zusätzliche manuelle Feststellungen:
+Zusätzliche Feststellungen:
 
-- Im Benutzerfontordner liegt `InterVariable.ttf`; die in U01/V04 geforderten statischen Inter-4.001-, Source-Serif-4.004- und Bravura-1.482-Dateien wurden damit nicht als vorhanden belegt. Es handelt sich nicht um einen vollständigen Systemfont-Audit.
+- Die Spezifikationsdateien liegen direkt in der Projektwurzel; DEC-0001 löst die abweichende Startbeschreibung auf.
+- Vor dem Bootstrap war Qt 6.8.3 nicht systemweit vorhanden. Es wurde projektlokal unter `.tools/Qt/6.8.3/macos` installiert; das System wurde nicht verändert.
+- Die initial im Benutzerfontordner gefundene Datei `InterVariable.ttf` war kein Nachweis der geforderten Fassung. Die exakten Dateien wurden inzwischen beschafft, per SHA-256 geprüft und gebündelt.
 - Die PDF-Lesefassung wurde als Datei mit Prüfsumme archiviert; der inhaltliche Abgleich erfolgte maßgeblich gegen die führende Markdown-Fassung und die Einzelkapitel.
-- Die Startbeschreibung „Ordner `specification`“ entspricht nicht der Ablage; alle Dateien liegen in der Projektwurzel. Dies ist in DEC-0001 aufgelöst.
-- Es wurden **keine** Produkt-, Build-, Audio-, UI- oder Akzeptanztests ausgeführt.
 
-Reproduzierbare Prüflogik der oben genannten Datenprüfungen (inoffiziell, nicht als Testharnisch des Produkts):
+## 5. Ausgeführte Etappe-1-Prüfungen
 
-```text
-- Matrix: reader mit Tab als Trennzeichen
-- IDs gegen [MS-001 … MS-360] vergleichen
-- leere Felder zählen; Typen und Bereiche zählen
-- M-Abschnitt des Bauplans mit Regex auslesen und feldweise vergleichen
-- Inventar- und Matrix-Einzeldateien mit der Gesamtdatei vergleichen
-- Kapiteldateien gegen die entsprechenden Textabschnitte des Bauplans vergleichen
-```
+### 5.1 Umgebung
 
-## 5. Matrixumfang nach Bereich
+| Merkmal | Wert |
+|---|---|
+| Host | macOS 27.0.1 arm64, Apple M1 Pro, 16 GB RAM |
+| Rust | 1.99.0, Edition 2024, `rust-toolchain.toml`; Cargo-Workspace mit 21 Paketen |
+| Qt | 6.8.3 (`macos clang_64`), projektlokal unter `.tools/Qt` |
+| C++ | C++20, AppleClang 21.0.0.21000503 |
+| Build | CMake 4.4.3, GNU Make 3.81, Presets `macos-debug`/`macos-release` |
+| Python/Hilfswerkzeuge | Python 3.14.3, aqtinstall 3.3.0 (gepinnt in `scripts/requirements-bootstrap.txt`) |
+| Schriften | Inter 4.001, Source Serif 4.004, Bravura 1.482; SHA-256 und OFL-Texte in `resources/fonts/` |
+
+Der Host ist **nicht** die P03-Referenz (MacBook Air M1/8 GB). Die Werte sind keine Plattform- oder P03-Abnahme.
+
+### 5.2 Build, Start und CTest
+
+| Prüfung | Befehl | Ergebnis |
+|---|---|---|
+| Vollständiges Debug-Qualitätsgate | `./scripts/check.sh` | bestanden; Formatierung, Clippy, Lizenz-, Schrift- und Registerprüfung, CMake-Build, C++-Analyzer, QML-Lint, CTest |
+| Debug-CTest | `ctest --preset macos-debug` | 6/6 bestanden (Testlauf 6,84 s) |
+| Release-Build und -Test | `./scripts/build-release.sh` | Build bestanden, CTest 6/6 bestanden |
+| Native Anwendung starten | `velin-desktop --smoke-test` ohne `QT_QPA_PLATFORM` | Debug und Release: Exit 0, `VELIN_SMOKE_OK core=0.1.0 abi=1 application=Vélin`, keine stderr-Meldung |
+| Offscreen-Test | CTest | bestanden, keine Font-Fallback-Warnung |
+
+Die sechs CTest-Einträge sind:
+
+1. `velin.qt.integration` — Qt-Test mit ABI-/Header-Abgleich und Rust-Metadaten über Qt Quick; 4 QtTest-Funktionen (inklusive init/cleanup).
+2. `velin.desktop.smoke` — startet die Anwendung mit `--smoke-test`.
+3. `velin.fonts.manifest` — prüft Hash, Familie, Version und OFL-Text der drei Schriften.
+4. `velin.requirements.register` — prüft 1.699 Zeilen, alle 360 MS-IDs und die finale Modulzuordnung.
+5. `velin.rust.workspace` — `cargo test --workspace --locked`.
+6. `velin.fixtures.p03` — erzeugt S/M/L-Testdaten mit dem Fixture-Generator.
+
+Rust-Testlauf (separat mit `cargo test --workspace --locked`, Log `build/cargo-test-stage1.log`): **20 bestanden, 0 fehlgeschlagen**. Aufschlüsselung: 7 `velin-time`-Unit-Tests, 1 `Rational64`-Dokumentationstest, 4 `velin-model`-Unit-Tests, 1 `ObjectId`-Dokumentationstest, 6 `velin-testkit`-Unit-Tests, 1 Manifest-Integrationstest. Die übrigen Pakete enthalten in Etappe 1 nur Modulgrenzen.
+
+Weitere Nachweise:
+
+- `cargo fmt --all --check`: bestanden.
+- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`: bestanden.
+- C++-Static-Analyzer (`scripts/analyze-cpp.py`): drei eigene Übersetzungseinheiten, keine Befunde.
+- `clang-format --dry-run --Werror`: bestanden.
+- `qmllint`: keine Ausgabe, Exit 0.
+- `scripts/audit-licenses.py`: 21 Workspace-Pakete und 21 externe Cargo-Pakete mit zulässigen Lizenzen.
+- `scripts/validate-fonts.py`: 3 Schriften mit Hash, Familie, Version und OFL 1.1 geprüft.
+- `scripts/validate-requirements.py`: 1.699 Zeilen, 360 Matrixfälle lückenlos, jeder mit genau einem finalen Modul.
+- `clang-tidy` ist auf dem Referenzhost nicht installiert. Die CMake-Option und `.clang-tidy` sind vorbereitet; die statische Analyse erfolgt in Etappe 1 über Clippy und den Clang-Static-Analyzer.
+
+### 5.3 Reproduzierbarkeit
+
+`scripts/reproducibility-check.sh` wurde am 2026-12-23 ausgeführt und bestand:
+
+| Artefakt | Nachweis |
+|---|---|
+| Rust-Brücke (`libvelin_ui_bridge.a`) | Zwei getrennte Cargo-Targets: `df7c482a8ee3946ae08322d78cb1f3b24af6b829ae5ad616156e3fa58771d22f`, byteidentisch. |
+| Anwendungsbundle | Zwei getrennte CMake-Release-Builds (Preset und separates Verzeichnis): byteidentisch; Binär-SHA-256 beider: `c65b7d0dfd8c66aab89b08a4d89a0e1dfc198afaebf72a90854e0cc1622c2c22`. |
+| Qt-Integrationstest | Zwei getrennte CMake-Release-Builds: byteidentisch; SHA-256: `5460f59721c94580973aff4518094d0e1d146a9473fa9cdd77a43559ad905172`. |
+| P03-Testdaten | Zwei unabhängige Generatorläufe: byteidentisch; alle Hashwerte stimmen mit `fixtures/P03_MANIFEST.tsv` überein. |
+
+Der Reproduzierbarkeitslauf nutzt dasselbe gepinnte Toolchain- und Qt-Setup. Die QML wird ohne Buildcache und ohne generierte `qmldir`-Hilfsressourcen verwendet (DEC-0013). Das ist eine bewusste Einschränkung der QML-Laufzeitperformance, die als OPEN-013 geführt wird.
+
+### 5.4 Prozessaudit
+
+`VT-P00-01` wurde als Audit der Auftrags- und Git-Historie durchgeführt: Die Baseline `f42cf0b`/`c42ec92` enthielt keine Build- oder Anwendungsdateien; die Codebasis wurde erst nach dem ausdrücklichen Etappe-1-Auftrag angelegt. Ergebnis: bestanden. Nur diese Prozessbedingung ist im Register `VERIFIED`.
+
+### 5.5 Produkttests
+
+**Keine** der 360 Matrixfälle, 15 NT-Fälle oder 14 W10-Fälle wurde als Produktfall ausgeführt. Es gibt keine musikalische Implementierung, keine native `.velin`-Datei, keinen Satz, keine Wiedergabe und keine Audioausgabe. Die 360 Modulzuordnungen sind Traceability, keine Testergebnisse.
+
+## 6. Matrixumfang nach Bereich
 
 | Bereich | IDs | Anzahl |
 |---|---|---:|
@@ -154,18 +217,43 @@ Reproduzierbare Prüflogik der oben genannten Datenprüfungen (inoffiziell, nich
 
 Die 7 externen Fälle sind MS-270, MS-271 und MS-314 bis MS-318. Für sie sind lokale Ersatzwege verbindlich; Anbieterzugang und Anbieterkompatibilität werden separat bilanziert und nie als bestanden ausgegeben, wenn nur der Ersatzweg geprüft wurde.
 
-## 6. Noch fehlende Testgrundlagen
+Die finale Modulverteilung der 360 Fälle (Summe 360):
 
-- 360 konkrete Eingabedateien/Szenarien mit Erwartungswerten, Prüfsummen und Vorbedingungen.
-- S/M/L-Nativedateien, „Faden“, Erkennungsmelodie, W10-Partituren und NT-Eingaben.
+| Modul | Fälle |
+|---|---:|
+| `apps/velin-desktop` | 13 |
+| `velin-accessibility` | 7 |
+| `velin-audio` | 14 |
+| `velin-cli` | 8 |
+| `velin-command` | 75 |
+| `velin-document` | 3 |
+| `velin-extensions` | 7 |
+| `velin-external` | 6 |
+| `velin-format` | 36 |
+| `velin-instruments` | 14 |
+| `velin-layout` | 30 |
+| `velin-midi` | 3 |
+| `velin-model` | 2 |
+| `velin-notation` | 96 |
+| `velin-playback` | 33 |
+| `velin-session` | 11 |
+| `velin-tuning` | 2 |
+
+## 7. Noch fehlende Testgrundlagen
+
+- 360 konkrete Produkt-Eingabedateien/Szenarien mit Erwartungswerten, Prüfsummen und Vorbedingungen.
+- Native S/M/L-Dateien, „Faden“, Erkennungsmelodie, W10-Partituren und NT-Eingaben. Die S/M/L-Generatoren schreiben derzeit nur das Testkit-Format `velin.p03-fixture/1`.
 - Referenz- und Altformatkorpora, inklusive Rücklesefähigkeit durch MuseScore 4.7.8.
-- Fontdateien mit Prüfsummen, Referenzrenderer und Bildschirmaufnahme für V04.
-- Buildsystem/Testharnisch, Ergebnisformat und Nachweisablage.
+- Referenzrenderer und Bildschirmaufnahmen für V04.
+- Vollständiger Produkt-Testharnisch mit Datei-/Kommandobindung, Ergebnisformat und Nachweisablage sowie die 360 konkreten Abnahmeszenarien. Die Infrastruktur aus Etappe 1 ist dafür vorhanden.
+- Befehls- und Feldregister (P0.7), native Formatdefinition (X01) und vollständige Test-/Verantwortungszuordnung (P0.9).
 - Zielsysteme Windows 11, Ubuntu 24.04 (Wayland/X11) und macOS-14+-Prüfprofile.
 - Audiohardware, MIDI-Geräte, VST3-Testinstrument, Hardware-Loopback, Screenreader und Braillezeilen.
 - Referenzhardware für P03 (MacBook Air M1 8 GB, Ryzen 5 5600U).
 
-## 7. Nachweisformat für spätere Läufe
+Die drei Referenzschriften und die lokale Toolchain sind vorhanden; die ursprünglichen Font-/Qt-Lücken sind damit geschlossen. Das behebt nicht die offenen Produkt- und Plattformprüfungen.
+
+## 8. Nachweisformat für spätere Läufe
 
 Jeder Lauf wird mit folgenden Angaben archiviert:
 
@@ -182,9 +270,9 @@ Jeder Lauf wird mit folgenden Angaben archiviert:
 - Nachweisdatei (Log, TSV/JSON, Screenshot, Audio, PDF, Modellvergleich),
 - bekannte Abweichungen und Entscheidungsverweis.
 
-Ein Testfall mit mehreren Varianten wird je Variante geführt. Eine Abdeckungsquote zählt nur tatsächlich bestandene Varianten; offene, blockierte und nur dokumentierte Fälle zählen nicht als bestanden.
+Ein Testfall mit mehreren Varianten wird je Variante geführt. Eine Abdeckungsquote zählt nur tatsächlich bestandene Varianten; offene, blockierte und nur dokumentierte Fälle zählen nicht als bestanden. Die Etappe-1-Logs liegen lokal unter `build/` und sind nicht versioniert; die dauerhafte Zusammenfassung steht in dieser Datei und in `SESSION_HANDOFF.md`.
 
-## 8. Statuswechsel im Anforderungsregister
+## 9. Statuswechsel im Anforderungsregister
 
 1. Implementierung vorhanden, Nachweis fehlt → `IMPLEMENTED`.
 2. Zugehöriger Test tatsächlich ausgeführt und bestanden, Nachweis dokumentiert → `VERIFIED`.
@@ -192,10 +280,15 @@ Ein Testfall mit mehreren Varianten wird je Variante geführt. Eine Abdeckungsqu
 4. Fehlende Hardware/Treiber blockiert den Lauf → `BLOCKED`, nur für den betroffenen Bereich; andere Arbeiten laufen weiter.
 5. Ein Statuswechsel ohne Test oder mit unklarem Nachweis ist unzulässig.
 
-Der aktuelle Registerstand ist bewusst konservativ: 1.698 Zeilen `OPEN`, `STAGE-P0` `IN_PROGRESS`, keine Zeile `VERIFIED`.
+Aktueller Registerstand: **1.696 `OPEN`, 2 `IN_PROGRESS` (`STAGE-P0`, `REQ-P01-01`), 1 `VERIFIED` (`REQ-P00-01`, Prozessaudit), 0 `IMPLEMENTED`, 0 `BLOCKED`.** Keine musikalische Produktanforderung ist verifiziert.
 
-## 9. Prüfprotokoll
+## 10. Prüfprotokoll Etappe 1
 
-| Lauf-ID | Datum | Prüf-ID | Build | Zielsystem | Ergebnis | Nachweis | Verantwortlich |
+| Lauf-ID | Datum | Umfang | Build | Zielsystem | Ergebnis | Nachweis | Verantwortlich |
 |---|---|---|---|---|---|---|---|
-| — | — | — | — | — | keine Produktläufe | — | — |
+| E1-DEBUG | 2026-12-23 | `./scripts/check.sh` | Debug, Commit-Arbeitsstand | macOS 27.0.1 arm64 | bestanden, CTest 6/6 | `build/check-stage1.log` | Entwicklungssitzung |
+| E1-RELEASE | 2026-12-23 | `./scripts/build-release.sh` | Release | macOS 27.0.1 arm64 | Build bestanden, CTest 6/6 | `build/build-release.log` | Entwicklungssitzung |
+| E1-REPRO | 2026-12-23 | `./scripts/reproducibility-check.sh` | Release, zwei Buildverzeichnisse | macOS 27.0.1 arm64 | bestanden | `build/reproducibility-check.log` | Entwicklungssitzung |
+| E1-START | 2026-12-23 | Debug/Release `--smoke-test`, native Plattform | Debug/Release | macOS 27.0.1 arm64 | bestanden | Terminalausgabe in `SESSION_HANDOFF.md` | Entwicklungssitzung |
+
+Produktprüfungen: **keine**. Die nächsten tatsächlichen Produktprüfungen setzen Etappe 2 (Datenmodell) und die dort beauftragten Tests voraus.

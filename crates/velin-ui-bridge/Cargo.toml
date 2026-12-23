@@ -1,0 +1,16 @@
+[package]
+name = "velin-ui-bridge"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Versionierte C-ABI-Brücke zwischen Vélin-Kern und Qt"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]

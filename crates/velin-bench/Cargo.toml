@@ -1,0 +1,19 @@
+[package]
+name = "velin-bench"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Entwicklungsbenchmarks für Vélin-Grundlagen"
+
+[[bin]]
+name = "velin-bench"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+velin-testkit.workspace = true
+velin-time.workspace = true

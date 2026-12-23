@@ -1,0 +1,13 @@
+[package]
+name = "velin-audio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Audioverarbeitung und Echtzeit-Signalweg"
+
+[lints]
+workspace = true
+
+[dependencies]

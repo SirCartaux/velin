@@ -1,0 +1,13 @@
+[package]
+name = "velin-layout"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Notensatz und Partituransichten"
+
+[lints]
+workspace = true
+
+[dependencies]

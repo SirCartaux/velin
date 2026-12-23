@@ -1,17 +1,28 @@
 # macOS
 .DS_Store
 
-# Rust/Cargo (künftige Bauphase)
+# Lokale, nicht versionierte Toolchains und Caches
+/.tools/
+/aqtinstall.log
+
+# Rust/Cargo
 /target/
 **/*.rs.bk
 
-# CMake/Qt (künftige Bauphase)
+# CMake/Qt
 /build/
 CMakeFiles/
 CMakeCache.txt
 CMakeUserPresets.json
 *.user
 *.user.*
+
+# Generierte P03-Testdaten (reproduzierbar aus velin-fixturegen)
+/fixtures/generated/
+
+# Python
+__pycache__/
+*.pyc
 
 # Editor/IDE
 .idea/

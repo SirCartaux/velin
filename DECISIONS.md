@@ -38,10 +38,11 @@ Format:
 ### DEC-0002 — Erster Auftrag endet beim Projektgedächtnis
 
 - Datum: 2026-12-23
-- Status: `ACCEPTED`
+- Status: `SUPERSEDED` (für den Beginn der Codebasis durch DEC-0009)
 - Kontext: Direkter Auftrag; P04.
 - Entscheidung: In dieser Sitzung entstehen ausschließlich Spezifikationsprüfung und dauerhafte Projektdateien. Es wird keine Anwendung, keine Crate, kein Qt-Projekt und kein Produkttest-Harnisch angelegt. Die P0-Stufe bleibt bis zur Erledigung ihrer eigentlichen Artefakte `IN_PROGRESS`.
 - Folgen: Softwareimplementierung, Build und Produktmessungen beginnen erst nach ausdrücklicher späterer Beauftragung. Die Vorarbeiten sind in `DEVELOPMENT_STATUS.md` und `SESSION_HANDOFF.md` dokumentiert.
+- Nachführung: Der ausdrückliche Etappe-1-Auftrag erfolgte am 2026-12-23; DEC-0009 beschreibt den Geltungsbereich. Der historische erste Auftrag bleibt unverändert nachvollziehbar.
 
 ### DEC-0003 — Technologiestack bleibt unverändert
 
@@ -74,14 +75,16 @@ Format:
 - Kontext: A02, R03; Projektauftrag.
 - Entscheidung: Entwicklungsstatus sind ausschließlich `OPEN`, `IN_PROGRESS`, `IMPLEMENTED`, `VERIFIED`, `BLOCKED`. `VERIFIED` verlangt einen tatsächlich ausgeführten, nachgewiesenen Test. Geplante Testfälle tragen `VT-*` bzw. `GATE-P*` und sind noch keine ausgeführten Tests. Das Register wird nicht zur Dokumentation von Erfolgen verwendet, die nicht belegt sind.
 - Folgen: Zum Stand dieses Beschlusses sind 1.698 Zeilen `OPEN`, eine Zeile (`STAGE-P0`) ist `IN_PROGRESS`; es gibt keine Zeile mit `IMPLEMENTED` oder `VERIFIED`. Die Spezifikationskonsistenzprüfungen sind separate Vorprüfungen und begründen keine Produktverifikation.
+- Nachführung: Die Zahlen sind historisch. Nach Etappe 1 stehen 1.696 `OPEN`, 2 `IN_PROGRESS` und 1 `VERIFIED` (Prozessaudit `REQ-P00-01`) im Register; maßgeblich ist die aktuelle Datei `REQUIREMENTS.tsv`.
 
 ### DEC-0006 — Vorläufige logische Modulgrenzen
 
 - Datum: 2026-12-23
-- Status: `ACCEPTED`
+- Status: `SUPERSEDED` (durch DEC-0010)
 - Kontext: P01; P0-Zuordnung.
 - Entscheidung: Für das Register werden 22 logische Module verwendet: `accessibility`, `audio`, `bridge`, `cli`, `command-core`, `document-core`, `exchange`, `export`, `extensions`, `external`, `help`, `instruments`, `layout`, `notation`, `persistence`, `playback`, `qa`, `release`, `renderer`, `session`, `tuning`, `ui`. Die Zuordnung der einzelnen Anforderungen ist vorläufig, insbesondere bei bereichsweiten Matrixfällen. Endgültige Crate-/Projektstruktur, Oberflächenpfad, Kernoperation, Testdatei und Verantwortlichkeit werden in P0 festgelegt.
 - Folgen: Keine Modulgrenze gilt als endgültige Codeorganisation, solange P0 nicht abgeschlossen ist.
+- Nachführung: Die endgültige Crate-/Target- und Verantwortungsstruktur wurde mit Etappe 1 festgelegt (DEC-0010). Die 22 logischen Arbeitsnamen werden nicht weiter als Modulkennungen im Register verwendet.
 
 ### DEC-0007 — Lokale Git-Baseline, kein Remote
 
@@ -99,24 +102,103 @@ Format:
 - Entscheidung: Die 1.185 Inventareinträge werden einzeln nachverfolgt, aber nicht pauschal als fertige Produktfunktionen deklariert. Instrumente, Vorlagen, Aktionen, Handbuchseiten und Stimmungen werden in P0 klassifiziert. Aktionen können nach A03 mit Begründung aus der Benutzerabnahme entfernt werden; Handbuchseiten können reine Informationsseiten sein; Instrumente mit identischen Daten dürfen denselben Datensatz nutzen, müssen aber einzeln auflösbar bleiben.
 - Folgen: Jeder Inventareintrag hat einen eigenen Eintrag und einen geplanten Nachweis; daraus folgt nicht automatisch, dass jede Kennung ein eigenes sichtbares Bedienelement erhält.
 
+### DEC-0009 — Ausdrücklicher Etappe-1-Auftrag und Trennung von Etappen und Freigabestufen
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED`
+- Kontext: Direkter Nutzerauftrag „Beginne mit Entwicklungsetappe 1 von VÉLIN“, `Prompts/README.md`, `Prompts/01-Architektur.md`, A02, P04.
+- Entscheidung: Entwicklungsetappe 1 (Architektur und technische Vorbereitung) ist ausdrücklich beauftragt und umgesetzt. Sie umfasst Cargo-Workspace, Qt-6.8.3/C++20-Fassade, minimal startfähige Qt-Quick-Anwendung, C-ABI v1, Build-/Test-/Release-Pipeline, P03-Generatoren und die endgültige Modulzuordnung der 360 Matrixfälle. Eine musikalische Kernimplementierung (Datenmodell, Befehle, Satz, Wiedergabe, Audio, MIDI, Dateiformate) ist nicht Bestandteil von Etappe 1.
+- Abgrenzung: Die 16 Etappennummern sind Arbeitspakete; P0–P8 bleiben getrennte fachliche Freigabestufen. Der Auftrag zur Etappe 1 schließt **kein** Gate ab. P0 bleibt in Arbeit. Etappe 2 beginnt nur auf einen neuen ausdrücklichen Auftrag.
+- Abweichung zur bisherigen Auslegung: Die frühere strengere Regel, dass die Codebasis erst nach vollständigem P0-Gate beginne, wird für den ausdrücklich beauftragten Umfang der technischen Basis durch die Etappenregel abgelöst. Die fachlichen Bedingungen aus A02 und P04 bleiben gültig. Die Abweichung ist in `REQ-P04-01` dokumentiert.
+- Folgen: Die in DEC-0002 beschriebene Codebasis-Sperre ist für diesen Auftrag abgelöst; der historische erste Auftrag bleibt nachvollziehbar. Es gibt keine Produktbehauptung und keine Produktverifikation.
+- Nachweise: Build, Start, Qt-Rust-Integrationstest, P03-Fixturetest, Registervalidierung, Reproduzierbarkeitslauf; Einzelheiten in `TESTING.md` und `DEVELOPMENT_STATUS.md`. Die Baseline vor Etappe 1 enthielt keine Build-/Anwendungsdateien.
+
+### DEC-0010 — Endgültige Modul-, Crate- und Ownership-Struktur
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED`; löst DEC-0006 ab.
+- Kontext: A02, P01, P02, P04; Etappe 1, Arbeitsschritt 3/4.
+- Entscheidung: Der Workspace besteht aus 21 Rust-Paketen (`velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-instruments`, `velin-tuning`, `velin-notation`, `velin-layout`, `velin-render`, `velin-playback`, `velin-audio`, `velin-midi`, `velin-format`, `velin-extensions`, `velin-session`, `velin-accessibility`, `velin-external`, `velin-testkit`, `velin-bench`, `velin-ui-bridge`, `velin-cli`), der Qt/C++-Anwendung `apps/velin-desktop` und dem Werkzeugmodul `release-tooling`. Verantwortung, Datenbesitz, erlaubte Zielabhängigkeiten und Ausschlüsse stehen in `ARCHITECTURE.md`, Abschnitt 3.
+- Festlegungen: `velin-extensions` ist die Grenze für lokale WebAssembly-Erweiterungen; VST3-Instrumente und -Effekte gehören gemäß W07 zu `velin-audio`. `velin-format` umfasst Persistenz, Import und Export. Native Accessibility-APIs liegen in der App, die plattformunabhängige Semantik in `velin-accessibility`. Es gibt keinen Abhängigkeitszyklus; Cargo-Abhängigkeiten werden erst mit nachweisbarem Bedarf aktiviert.
+- Register: Alle 1.699 Registerzeilen verwenden finale Modulbezeichner; jeder der 360 Matrixfälle hat genau ein verantwortliches Modul. Die endgültige Zuordnung von Testdatei/Oberflächenpfad/Verantwortlichkeit bleibt P0.9.
+- Nachweise: CTest `velin.requirements.register`; Cargo-Workspace mit 21 Paketen; Crate-Dokumentationen; `ARCHITECTURE.md`.
+
+### DEC-0011 — Gepinnte Toolchain, Qt-Build und Rust/CMake-Anbindung
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED`
+- Kontext: P01, P04, Entwicklungsumgebung; Etappe 1, Arbeitsschritt 1/2/5.
+- Entscheidung: Rust 1.99.0 (Edition 2024) ist über `rust-toolchain.toml` und `Cargo.lock` gepinnt. Qt 6.8.3 (`macos clang_64`) wird projektlokal unter `.tools/Qt` installiert; Rust und Cargo liegen ebenso unter `.tools`. Build ist CMake ≥ 3.28 mit C++20, Presets `macos-debug`/`macos-release` und dem lokalen Ziel `build`. Die Rust-Brücke wird über das eigene CMake-Target `velin_rust_ui_bridge_build` als statische Bibliothek gebaut und gelinkt; Corrosion oder andere zusätzliche Build-Abhängigkeiten werden nicht eingeführt. Python-Bootstrap-Pakete sind in `scripts/requirements-bootstrap.txt` gepinnt.
+- Plattformbesonderheit: Auf macOS 27 fehlt der SDK-Linkstub für das von Qt 6.8.3 deklarierte, veraltete `AGL.framework`. CMake entfernt den Link-Eintrag für `WrapOpenGL`; QtGui lädt AGL zur Laufzeit aus dem Systemcache. Keine Qt-Quelle wird verändert.
+- Folgen: Die Entwicklungsumgebung ist reproduzierbar einrichtbar; es gibt keine Abhängigkeit von einer globalen Qt- oder Rust-Installation. Windows-/Ubuntu-Toolchains bleiben bis zur Bereitstellung geeigneter Systeme offen.
+- Nachweise: `scripts/bootstrap-macos.sh`, `scripts/check.sh`, `scripts/build-release.sh`, `scripts/reproducibility-check.sh`; CMake-Build und CTest unter macOS.
+
+### DEC-0012 — C-ABI v1 für unveränderliche Metadaten
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED`; Gesamt-ABI-Vertrag bleibt teilweise offen (OPEN-002).
+- Kontext: P01, P02, A02; Etappe 1, Durchstich.
+- Entscheidung: `crates/velin-ui-bridge/include/velin/ui_bridge.h` definiert ABI v1 mit den unveränderlichen Funktionen `velin_abi_version`, `velin_core_version`, `velin_application_name` und `velin_is_debug_build`. Zeichenketten haben Programmlebensdauer; der Aufrufer kopiert und gibt sie nicht frei. Panics dürfen die `extern "C"`-Grenze nicht überschreiten.
+- Vorausschau: Veränderliche Sitzungen/Dokumente erhalten opake Handles, explizite Lebensdauer und eine Pufferregel. Inkompatible Änderungen erhöhen die ABI-Version. Konkrete Handle-, Fehler- und Pufferverträge sind noch P0.7/OPEN-002.
+- Nachweise: C++/Qt-Integrationstest `velin.qt.integration`; Anwendungs-Smoke-Test; ABI-Konstante im Header und Build.
+
+### DEC-0013 — QML als feste Resource ohne buildpfadabhängige Cachegen-Metadaten
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED`; Optimierungspotenzial als OPEN-013 geführt.
+- Kontext: P01, P02, reproduzierbare Release-Builds; Etappe 1, Arbeitsschritt 5.
+- Entscheidung: Die Diagnose-QML wird direkt aus `qrc:/qt/qml/Velin/Desktop/qml/Main.qml` geladen. Für den QML-Modultarget sind `NO_CACHEGEN`, `NO_GENERATE_QMLDIR` und `NO_GENERATE_EXTRA_QMLDIRS` gesetzt. Ohne diese Maßnahmen erzeugte Qt buildverzeichnisabhängige `qmldir`-Hilfsressourcen; zwei getrennte Release-Builds unterschieden sich dann in QML-Metadaten und LC_UUID/Signatur.
+- Einschränkung: Der QML-Buildcache wird in Etappe 1 nicht genutzt. Diese Performanceentscheidung ist offen; eine spätere Aktivierung muss bitgleiche reproduzierbare Builds und die Laufzeittests erneut nachweisen.
+- Nachweise: `scripts/reproducibility-check.sh`; zwei getrennte CMake-Release-Builds erzeugen byteidentische App-Bundles und Qt-Integrationstests.
+
+### DEC-0014 — Referenzschriften fixiert, gebündelt und als Qt-Ressource registriert
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED`
+- Kontext: U01, V04, P0.4; Etappe 1, Arbeitsschritt 5/6.
+- Entscheidung: Die Schriften Inter 4.001, Source Serif 4.004 und Bravura 1.482 liegen mit den im Bauplan geforderten SHA-256-Werten unter `resources/fonts/`. Die Dateien wurden aus den in V04 genannten Quellen beschafft, nicht verändert und mit ihren OFL-1.1-Texten versioniert. Die Anwendung bindet sie als Qt-Ressourcen ein, registriert sie beim Start und verwendet Inter als UI-Grundschrift.
+- Nachweise: `scripts/validate-fonts.py` und CTest `velin.fonts.manifest` prüfen Hash, Familie, Version und Lizenztext; der Anwendungs-Smoke-Test startet mit den registrierten Schriften ohne Font-Fallback-Warnung.
+- Offen: Die vollständige Typografie-/Satzverwendung von Source Serif 4 und Bravura folgt in den Satz-/UI-Etappen. P0.4 bleibt wegen fehlender Windows-/Ubuntu-Toolchains formal offen.
+
+### DEC-0015 — Deterministischer Testkit-Vertrag für P03, kein natives `.velin`
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED`
+- Kontext: P03, X01, Etappe 1, Arbeitsschritt 8.
+- Entscheidung: `velin-fixturegen` erzeugt die S/M/L-Testdaten als `velin.p03-fixture/1` (Ereignis-TSV plus JSON-Manifest mit SHA-256). Die Konventionen, die P03 offenlässt, sind im Manifest dokumentiert. Die Erzeugung ist deterministisch und wird gegen `fixtures/P03_MANIFEST.tsv` geprüft.
+- Abgrenzung: Dies ist ausdrücklich nicht das native `.velin`-Produktformat. Ein nativer P03-Writer setzt den X01-Feldvertrag und das Datenmodell aus Etappe 2 voraus. Dieser Punkt bleibt in P0.8/OPEN-015 offen.
+- Nachweise: `cargo test` der Testkit-Integration, CTest `velin.fixtures.p03`, zwei unabhängige Generatorläufe in `scripts/reproducibility-check.sh`.
+
+### DEC-0016 — Abhängigkeits- und Lizenzentscheidung für Etappe 1
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED`
+- Kontext: P0.4, P0.5, P01; Etappe 1, Arbeitsschritt 6.
+- Entscheidung: Im Rust-Workspace werden in Etappe 1 ausschließlich `serde`, `serde_json` und `sha2` als externe Cargo-Abhängigkeiten aufgelöst (plus deren geprüfte Transitivkette). Sie sind mit GPL-3.0-or-later vereinbar. Qt 6.8.3 wird dynamisch in der Open-Source-Ausgabe genutzt, projektseitig GPL-3.0-or-later. Die WebAssembly-Erweiterungsgrenze bleibt ohne Laufzeitabhängigkeit. Python-/aqtinstall-Pakete sind reines Bootstrap-Werkzeug, versionsgepinnt und nicht Bestandteil des Produkts. Die Ermittlung der Python-Paketlizenzen aus den installierten Metadaten ist in `THIRD_PARTY.md` dokumentiert.
+- Neue Abhängigkeiten: Benötigen Zweck, Lizenzprüfung, Wartungsbewertung und einen Audit-Eintrag; `scripts/audit-licenses.py` ist Bestandteil von `scripts/check.sh`.
+- Nachweise: Lizenz-Audit der 21 Workspace-Pakete und der aufgelösten Cargo-Pakete; `THIRD_PARTY.md`; Quell- und SHA-256-Nachweis der Schriften. Die endgültige Distributionsprüfung (Qt-Bündelung, Hinweise, Sourceangebot) bleibt P8.
+
 ## 2. Offene Entscheidungen
 
-Diese Entscheidungen sind ausdrücklich **nicht** getroffen. Eine Umsetzung darf sie nicht durch eine stille Annahme vorwegnehmen.
+Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
 
-| ID | Thema | Betroffene Bereiche | Warum offen | Nächster Prüfschritt |
+| ID | Thema | Betroffene Bereiche | Status | Begründung / Nächster Prüfschritt |
 |---|---|---|---|---|
-| OPEN-001 | Crate-/Target-Struktur und Build-Werkzeuge | P01, P0.4 | Spezifikation verlangt Rust 2024, Qt 6.8, C++20, nennt aber keine Projektstruktur. | P0.4: Toolchain- und Build-Vorschlag mit Mess-/Wartbarkeitsgründen vorlegen; danach versionieren. |
-| OPEN-002 | C-ABI-Vertrag und Versionierung | P01, P02 | Signaturen, Fehlercodes, Lebensdauer, Threading und Datenübergabe sind zu entwerfen. | P0.7: ABI-Schema mit Minimal-/Vollbeispiel und Konformitätstest. |
-| OPEN-003 | Qt-Quick-Rendererintegration und Textshaping | P01, P02, L01–L04 | Die Spezifikation nennt Szenengraph, Glyphenatlas und Pfade, nicht die konkrete Einbindung. | P0.4/P0.7: Vergleich mit C-ABI-Grenzen, Renderthread-Regeln und CPU-Referenzweg. |
-| OPEN-004 | Konkrete Audio-Backends und Gerätemodell | W08, W09, P03 | Zielplattformen sind benannt, konkrete Backends/Lizenzen noch nicht. | P0.5: Plattform-Backends, Latenz- und Geräteausfallkonzept prüfen. |
-| OPEN-005 | VST3-SDK, Hilfsprozessmodell und Zustandssicherung | W07, W09, P01 | SDK-Lizenz, Scans, Latenzausgleich und Ersatzverhalten sind detailliert zu entwerfen. | P0.5: rechtliche und technische Machbarkeit dokumentieren. |
-| OPEN-006 | Fontdateien, Lizenzen und Packaging | U01, V04, A01 | Die Soll-Prüfsummen sind bekannt, die beschafften Dateien nicht. | P0.4: Dateien beschaffen, SHA-256 prüfen, Lizenzen beilegen; fehlende Dateien blockieren. |
-| OPEN-007 | Referenz- und Altformat-Testkorpora | X02, MS-282–MS-301, MS-314–MS-316 | Die Spezifikation nennt Formate und Beispielinhalte, nicht die konkreten Dateien. | P0.5/P0.8: lizenzierte Dateien mit Erwartungswerten und Prüfsummen anlegen. |
-| OPEN-008 | Feld- und Befehlsregister: Schema und Codegenerierung | X01, P01, P0.7 | Die Pflichtinhalte sind beschrieben; Darstellung und Werkzeuge sind offen. | P0.7: Schema, Beispiele und Roundtrip-/Validierungstests festlegen. |
-| OPEN-009 | Testorchestrierung und Nachweisablage | R03, P0.9, P7 | Lokale Prüfung ist vorgegeben; konkrete Läufe, Berichte und Plattformkopplung sind offen. | P0.9: Testfall→Datei→Kommando→Nachweis→Verantwortlichkeit vollständig abbilden. |
-| OPEN-010 | Triage auffälliger Inventarkennungen | A03, R04 | Das Inventar enthält z. B. die Kennung `a-bass-clarinet-bass-clef)` mit schließender Klammer sowie interne Aktionen und Informationsseiten. Ob es sich um Quellartefakte, gültige Varianten oder zu entfernende Einträge handelt, muss gegen den festgelegten Referenzstand geprüft werden. | P0.6: Referenzquelle mit SHA-256 prüfen, Abweichungen dokumentieren, nicht raten. |
-| OPEN-011 | Sitzungs-/Einstellungsablage pro Plattform und Gerät | X01, B05, U03 | Lokale Speicherung ist gefordert; Ort und Format sind zu bestimmen. | P0.7: Konzept ohne Musikduplizierung und ohne Dokumentengeheimnisse. |
-| OPEN-012 | Paketierung und Update-Rückhaltung | A01, P8 | Offline-Installation ist gefordert; Update-Mechanismus und Distributionsform sind nicht spezifiziert. | P8-Vorbereitung: nichts implementieren, was Anmeldung, Netzwerkstart oder automatische Updates vorwegnimmt. |
+| OPEN-001 | Crate-/Target-Struktur und Build-Werkzeuge | P01, P0.4 | `RESOLVED` | Durch DEC-0010 (Crates/Ownership) und DEC-0011 (Toolchain/Build) entschieden. |
+| OPEN-002 | C-ABI-Vertrag und Versionierung | P01, P02 | `PARTIAL` | ABI v1 für Metadaten durch DEC-0012 festgelegt. Handle-, Puffer-, Fehler- und Threadvertrag für veränderliche Sitzungen bleiben P0.7. |
+| OPEN-003 | Qt-Quick-Rendererintegration und Textshaping | P01, P02, L01–L04 | `OPEN` | Die Spezifikation nennt Szenengraph, Glyphenatlas und Pfade, nicht die konkrete Einbindung. Vergleich mit C-ABI-Grenzen, Renderthread-Regeln und CPU-Referenzweg steht aus. |
+| OPEN-004 | Konkrete Audio-Backends und Gerätemodell | W08, W09, P03 | `OPEN` | Zielplattformen sind benannt, konkrete Backends/Lizenzen noch nicht. Plattform-Backends, Latenz- und Geräteausfallkonzept in P0.5/E10 prüfen. |
+| OPEN-005 | VST3-SDK, Hilfsprozessmodell und Zustandssicherung | W07, W09, P01 | `OPEN` | Verortung in `velin-audio` (W07) ist durch DEC-0010 geklärt; SDK-Lizenz, Scans, Latenzausgleich und Ersatzverhalten sind zu entwerfen. |
+| OPEN-006 | Fontdateien, Lizenzen und Packaging | U01, V04, A01 | `RESOLVED` | Durch DEC-0014: Dateien, SHA-256 und OFL-Texte im Projekt; Registrierung in Qt. Qt-/Bundle-Packaging bleibt OPEN-012. |
+| OPEN-007 | Referenz- und Altformat-Testkorpora | X02, MS-282–MS-301, MS-314–MS-316 | `OPEN` | Die Spezifikation nennt Formate und Beispielinhalte, nicht die konkreten Dateien. Lizenzierte Dateien mit Erwartungswerten und Prüfsummen in P0.5/P0.8 anlegen. |
+| OPEN-008 | Feld- und Befehlsregister: Schema und Codegenerierung | X01, P01, P0.7 | `OPEN` | Die Pflichtinhalte sind beschrieben; Darstellung und Werkzeuge sind offen. Schema, Beispiele und Roundtrip-/Validierungstests in P0.7 festlegen. |
+| OPEN-009 | Testorchestrierung und Nachweisablage | R03, P0.9, P7 | `PARTIAL` | CTest, Skripte und Registervalidierung existieren (DEC-0011/0015). Vollständige Testfall→Datei→Kommando→Nachweis→Verantwortlichkeit-Zuordnung, Plattformkopplung und Produktnachweise fehlen. |
+| OPEN-010 | Triage auffälliger Inventarkennungen | A03, R04 | `OPEN` | Das Inventar enthält z. B. die Kennung `a-bass-clarinet-bass-clef)` mit schließender Klammer sowie interne Aktionen und Informationsseiten. Gegen den festgelegten Referenzstand prüfen, nicht raten. |
+| OPEN-011 | Sitzungs-/Einstellungsablage pro Plattform und Gerät | X01, B05, U03 | `OPEN` | Lokale Speicherung ist gefordert; Ort und Format sind zu bestimmen. Konzept ohne Musikduplizierung und ohne Dokumentengeheimnisse in P0.7. |
+| OPEN-012 | Paketierung und Update-Rückhaltung | A01, P8 | `OPEN` | Offline-Installation ist gefordert; Update-Mechanismus und Distributionsform sind nicht spezifiziert. Nichts implementieren, was Anmeldung, Netzwerkstart oder automatische Updates vorwegnimmt. |
+| OPEN-013 | QML-Cachegen und Laufzeitperformance bei Reproduzierbarkeit | P01, P03, E14 | `OPEN` | DEC-0013 deaktiviert Cachegen für bitgleiche Builds. Eine spätere Aktivierung muss den Reproduzierbarkeitsnachweis und die Laufzeittests erneut bestehen. |
+| OPEN-014 | Windows-/Ubuntu-Toolchains und Testsysteme | P04, P07, E16 | `OPEN` | Etappe 1 wurde unter macOS 27 ausgeführt. Windows 11 x64 und Ubuntu 24.04 x64 (Wayland/X11) sind nicht verfügbar. |
+| OPEN-015 | Nativer P03-/`.velin`-Writer und Fixture-Konvertierung | P03, X01, E02/E03 | `OPEN` | Der Generator schreibt das Testkit-Format, nicht das native Produktformat. Nativer Writer setzt Feldvertrag und Datenmodell voraus. |
 
 ## 3. Umgang mit Widersprüchen
 

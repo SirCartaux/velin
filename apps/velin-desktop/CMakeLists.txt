@@ -1,0 +1,64 @@
+set(VELIN_C_ABI_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/crates/velin-ui-bridge/include")
+
+add_library(velin_qt_bridge STATIC
+    src/VelinBridge.cpp
+    src/VelinBridge.h
+)
+target_compile_features(velin_qt_bridge PUBLIC cxx_std_20)
+target_include_directories(velin_qt_bridge
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+        "${VELIN_C_ABI_INCLUDE_DIR}"
+)
+target_link_libraries(velin_qt_bridge
+    PUBLIC Qt6::Core
+    PRIVATE "${VELIN_RUST_BRIDGE_LIBRARY}"
+)
+velin_enable_warnings(velin_qt_bridge)
+add_dependencies(velin_qt_bridge velin_rust_ui_bridge_build)
+set_target_properties(velin_qt_bridge PROPERTIES AUTOMOC ON)
+
+qt_add_executable(velin_desktop
+    src/main.cpp
+)
+qt_add_resources(velin_desktop "velin_desktop_fonts"
+    PREFIX "/fonts"
+    BASE "${PROJECT_SOURCE_DIR}/resources/fonts"
+    FILES
+        "${PROJECT_SOURCE_DIR}/resources/fonts/Inter-Variable.ttf"
+        "${PROJECT_SOURCE_DIR}/resources/fonts/SourceSerif4-Variable.ttf"
+        "${PROJECT_SOURCE_DIR}/resources/fonts/Bravura.otf"
+        "${PROJECT_SOURCE_DIR}/resources/fonts/OFL-Inter.txt"
+        "${PROJECT_SOURCE_DIR}/resources/fonts/OFL-SourceSerif4.txt"
+        "${PROJECT_SOURCE_DIR}/resources/fonts/OFL-Bravura.txt"
+)
+qt_add_qml_module(velin_desktop
+    URI Velin.Desktop
+    VERSION 1.0
+    QML_FILES
+        qml/Main.qml
+    NO_CACHEGEN
+    NO_GENERATE_QMLDIR
+    NO_GENERATE_EXTRA_QMLDIRS
+)
+target_link_libraries(velin_desktop
+    PRIVATE
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Qml
+        Qt6::Quick
+        velin_qt_bridge
+)
+velin_enable_warnings(velin_desktop)
+set_target_properties(velin_desktop PROPERTIES
+    OUTPUT_NAME "velin-desktop"
+)
+if(APPLE)
+    set_target_properties(velin_desktop PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_BUNDLE_NAME "Velin"
+        MACOSX_BUNDLE_GUI_IDENTIFIER "org.velin.desktop"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    )
+endif()

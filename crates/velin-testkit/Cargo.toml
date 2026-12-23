@@ -1,0 +1,21 @@
+[package]
+name = "velin-testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Deterministische S/M/L-Testdaten der P03-Belastungsszenarien"
+
+[[bin]]
+name = "velin-fixturegen"
+path = "src/bin/velin-fixturegen.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+velin-time.workspace = true

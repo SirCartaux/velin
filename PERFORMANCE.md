@@ -1,7 +1,7 @@
 # PERFORMANCE.md — Leistungsziele, Messverfahren und Messprotokoll
 
 Stand: 2026-12-23  
-Status: **Keine Produktimplementierung, daher keine Produktmessungen.** Alle Zahlen in Abschnitt 2 sind verbindliche Zielwerte aus P03 und keine Messergebnisse. Die Spezifikationsprüfungen vom 2026-12-23 (Dokument- und Zählprüfungen) sind keine Leistungsmessungen.
+Status: **Etappe 1 implementiert nur die technische Basis; keine musikalische Produktimplementierung und keine P03-Messungen.** Alle Zahlen in Abschnitt 2 sind verbindliche Zielwerte aus P03 und keine Messergebnisse. Abschnitt 5 enthält ausschließlich gemessene **Entwicklungsmikrobenchmarks**; sie ersetzen keine P03-Abnahme. Die Spezifikationsprüfungen vom 2026-12-23 (Dokument- und Zählprüfungen) sind keine Leistungsmessungen.
 
 ## 1. Referenz- und Messumgebung
 
@@ -20,7 +20,7 @@ Status: **Keine Produktimplementierung, daher keine Produktmessungen.** Alle Zah
 | RAM | 16 GB | 8 GB |
 | Bildschirm/Hz | nicht für Messung genutzt | 1440 × 900 logisch, 60 Hz, Skalierung 2 |
 | Betriebssystem | macOS 27.0.1 arm64 | macOS 14+ (M1-Referenz) |
-| Release-Build | existiert nicht | erforderlich |
+| Release-Build | vorhanden (Etappe 1, technische Basis) | erforderlich |
 
 Messwerte auf dem aktuellen Host sind deshalb keine P03-Abnahmewerte. Zusätzlich fehlen Windows- und Ubuntu-Prüfsysteme.
 
@@ -102,9 +102,22 @@ Diese Werte sind keine Messergebnisse, sondern Architekturvorgaben für die spä
 
 Die Obergrenzen sind keine Vorreservierungen. Bei Speicherdruck werden zuerst unsichtbare Kacheln, geschlossene Auszüge und Verlauf im Speicher geräumt. Aktive Töne, ungespeicherte Daten und die sichtbare Partitur sind geschützt.
 
-## 5. Messprotokoll
+## 5. Entwicklungsmikrobenchmarks der Etappe 1
 
-Es wurden noch **keine** Produktmessungen durchgeführt. Neue Einträge benötigen mindestens:
+Gemessen am 2026-12-23 auf dem aktuellen Host (Apple M1 Pro, 16 GB, macOS 27.0.1 arm64) mit dem Release-Profil. Der Host ist **nicht** die P03-Referenz. Verfahren: `cargo build --workspace --release --locked`, danach `./build/cargo/release/velin-bench` in drei Läufen. Die Rohausgaben liegen unter `build/bench-stage1-run1.tsv` bis `run3.tsv`. Es handelt sich um isolierte CPU-Mikrobenchmarks der vorhandenen Etappe-1-Funktionen, nicht um Satz-, Öffnungs-, Eingabe-, Speicher- oder Audiomessungen des Produkts.
+
+| Benchmark | Iterationen × Operationen | Gemessene Spanne (drei Läufe) | ns/Operation | Aussage |
+|---|---:|---:|---:|---|
+| `velin-time/rational-checked-add` | 2.000.000 × 1 | 42,105–43,675 ms | 21 | Geprüfte Addition zweier `Rational64`-Werte inklusive Kürzung. |
+| `velin-testkit/iterate-p03-S` | 200 × 576 | 0,790–0,843 ms | 6–7 | Iteration über die 115.200 S-Tonereignisse. |
+| `velin-testkit/iterate-p03-M` | 20 × 36.864 | 5,543–5,602 ms | 7 | Iteration über die 737.280 M-Tonereignisse. |
+| `velin-testkit/iterate-p03-L` | 2 × 442.368 | 6,487–7,028 ms | 7 | Iteration über die 884.736 L-Tonereignisse. |
+
+Die Zahlen sind keine P03-Zielwerte und dürfen nicht als solche zitiert werden. Die S/M/L-Fixtures sind Testkit-Dateien, keine nativen `.velin`-Dateien. Es wurde keine QML-, Layout-, Audio- oder MIDI-Leistung gemessen; diese Funktionen existieren noch nicht.
+
+## 6. Messprotokoll
+
+Es wurden noch **keine** Produkt- oder P03-Messungen durchgeführt. Neue Einträge benötigen mindestens:
 
 | Datum | Build/Commit | Gerät/OS | Profil | Messstrecke | Einheit | n | p95/Ergebnis | Ziel | Status | Nachweis |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -112,7 +125,7 @@ Es wurden noch **keine** Produktmessungen durchgeführt. Neue Einträge benötig
 
 Zulässige Statuswerte für Messungen: `offen`, `in Messung`, `bestanden`, `nicht bestanden`, `blockiert`. Ein Messwert wird erst eingetragen, wenn der Lauf tatsächlich ausgeführt wurde. Ein Lauf mit blockierender Hardware-/Treiberabhängigkeit wird als `blockiert` geführt.
 
-## 6. Umgang mit Zielverletzungen
+## 7. Umgang mit Zielverletzungen
 
 - Verletzte Grenzwerte blockieren die Freigabe.
 - Vor Komfortausbau werden die Messstrecken geprüft.

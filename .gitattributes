@@ -3,6 +3,11 @@
 *.jpg binary
 *.jpeg binary
 *.pdf binary
+*.ttf binary
+*.otf binary
+*.ttc binary
+*.woff binary
+*.woff2 binary
 *.sf2 binary
 *.sf3 binary
 *.wav binary
