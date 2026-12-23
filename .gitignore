@@ -1,0 +1,25 @@
+# macOS
+.DS_Store
+
+# Rust/Cargo (künftige Bauphase)
+/target/
+**/*.rs.bk
+
+# CMake/Qt (künftige Bauphase)
+/build/
+CMakeFiles/
+CMakeCache.txt
+CMakeUserPresets.json
+*.user
+*.user.*
+
+# Editor/IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Temporäre lokale Prüf- und Extraktdateien
+*.tmp
+*.bak
