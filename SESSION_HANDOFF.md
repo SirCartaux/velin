@@ -21,7 +21,7 @@ P0 ist **nicht** abgeschlossen. Die Stufe bleibt `IN_PROGRESS`; P1–P8 sind `OP
 - V01, V02 und V03 gesichtet: jeweils 1440 × 900 RGB; V01 Schreibzustand, V02 Dynamikeditor, V03 Taktartdialog.
 - Das Anforderungsregister mit 1.699 Zeilen angelegt.
 - Die zehn geforderten Projektgedächtnisdateien angelegt und aufeinander bezogen.
-- Lokale Git-Baseline mit unveränderter Spezifikation und Projektgedächtnis vorbereitet/angelegt; kein Remote.
+- Lokale Git-Baseline mit unveränderter Spezifikation und Projektgedächtnis als Commit `f42cf0b` angelegt; kein Remote.
 
 ## 3. Geänderte/neu angelegte Dateien
 
@@ -116,7 +116,7 @@ Die vollständige Liste steht in `DECISIONS.md`.
 ## 10. Git-Zustand
 
 - Lokales Repository, Branch `main`, **kein Remote**.
-- Die erste Baseline enthält die unveränderte Spezifikation, die Referenzbilder und das Projektgedächtnis.
+- Initialer Baseline-Commit: `f42cf0b` (unveränderte Spezifikation, Referenzbilder und Projektgedächtnis). Nach redaktioneller Nachführung dieses Handoffs kann `HEAD` um einen reinen Dokumentations-Commit weitergezogen sein; maßgeblich ist `git log`.
 - Spezifikationsdateien sind nicht verändert.
 - Bei Wiedereinstieg `git log -1 --stat` prüfen. Es wurde nichts veröffentlicht oder gepusht.
 
