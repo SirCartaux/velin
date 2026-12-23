@@ -2,7 +2,7 @@
 
 - Stand: 2026-12-23
 - Produktstatus: **Etappe 1 und Etappe 2 abgeschlossen; Etappe 3 (Befehlssitzung, Undo/Redo, vorläufiges `.velin`, Sicherung/Journal) in Bearbeitung; keine Musik-Bedienoberfläche; keine Produktabnahme.**
-- Ausgeführt wurden Spezifikations-/Umgebungsvorprüfungen sowie die automatisierten Etappe-1-, Etappe-2- und Etappe-3-Zwischenstands-Prüfungen. Von den 360 Matrixfällen, NT- und W10-Fällen wurde **keiner** als Produktfall ausgeführt. `REQ-P00-01` (Prozessaudit) und `REQ-D01-01` (D01-Typen/Kardinalitäten, Modellnachweise) sind `VERIFIED`; beides ist kein Produktnachweis. Der Etappe-3-Zwischenstand umfasst **121 bestandene Rust-Tests**; die vollständige Etappenprüfung (check/release/repro) steht noch aus.
+- Ausgeführt wurden Spezifikations-/Umgebungsvorprüfungen sowie die automatisierten Etappe-1-, Etappe-2- und Etappe-3-Zwischenstands-Prüfungen. Von den 360 Matrixfällen, NT- und W10-Fällen wurde **keiner** als Produktfall ausgeführt. `REQ-P00-01` (Prozessaudit) und `REQ-D01-01` (D01-Typen/Kardinalitäten, Modellnachweise) sind `VERIFIED`; beides ist kein Produktnachweis. Der Etappe-3-Zwischenstand umfasst **123 bestandene Rust-Tests**; die vollständige Etappenprüfung (check/release/repro) steht noch aus.
 
 ## 1. Grundregeln
 
@@ -149,12 +149,12 @@ Die sechs CTest-Einträge sind:
 5. `velin.rust.workspace` — `cargo test --workspace --locked`.
 6. `velin.fixtures.p03` — erzeugt S/M/L-Testdaten mit dem Fixture-Generator.
 
-Rust-Testlauf nach dem Etappe-3-Zwischenstand (`cargo test --workspace --locked`, Log `build/workspace-tests-stage3-11.log`): **121 bestanden, 0 fehlgeschlagen**. Aufschlüsselung: 8 `velin-time`-Unit-Tests + 1 `Rational64`-Dokumentationstest, 17 `velin-model`-Unit-Tests + 47 `velin-model`-Integrationstests + 1 `ObjectId`-Dokumentationstest, 1 `velin-document`-Unit-Test, 23 `velin-command`-Integrationstests, 1 `velin-format`-Unit-Test + 9 `velin-format`-Integrationstests, 6 `velin-session`-Integrationstests, 6 `velin-testkit`-Unit-Tests + 1 Manifest-Integrationstest. Der frühere Etappe-2-Lauf mit 79 Tests bleibt unter `build/workspace-tests-d01.log` erhalten. `velin-model-bench` und `velin-bench` sind Entwicklungsbenchmarks ohne eigene Tests.
+Rust-Testlauf nach dem Etappe-3-Zwischenstand (`cargo test --workspace --locked`, Log `build/workspace-tests-stage3-12.log`): **123 bestanden, 0 fehlgeschlagen**. Aufschlüsselung: 8 `velin-time`-Unit-Tests + 1 `Rational64`-Dokumentationstest, 17 `velin-model`-Unit-Tests + 47 `velin-model`-Integrationstests + 1 `ObjectId`-Dokumentationstest, 1 `velin-document`-Unit-Test, 25 `velin-command`-Integrationstests, 1 `velin-format`-Unit-Test + 9 `velin-format`-Integrationstests, 6 `velin-session`-Integrationstests, 6 `velin-testkit`-Unit-Tests + 1 Manifest-Integrationstest. Der frühere Etappe-2-Lauf mit 79 Tests bleibt unter `build/workspace-tests-d01.log` erhalten. `velin-model-bench` und `velin-bench` sind Entwicklungsbenchmarks ohne eigene Tests.
 
 Weitere Nachweise (soweit nicht anders vermerkt, Etappe-2-Stand):
 
 - `cargo fmt --all --check`: bestanden (Etappe 2); nach Etappe 3 wurde `cargo fmt --all` ausgeführt, aber kein neuer `--check`-Lauf protokolliert.
-- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`: bestanden (Etappe 2). Nach Etappe 3 gezieltes Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format` und `velin-session` mit denselben Flags: bestanden (`build/clippy-stage3-14.log`).
+- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`: bestanden (Etappe 2). Nach Etappe 3 gezieltes Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format` und `velin-session` mit denselben Flags: bestanden (`build/clippy-stage3-15.log`).
 - C++-Static-Analyzer (`scripts/analyze-cpp.py`): drei eigene Übersetzungseinheiten, keine Befunde (Etappe 2; keine neuen C++-Änderungen in Etappe 3).
 - `clang-format --dry-run --Werror`: bestanden (Etappe 2).
 - `qmllint`: keine Ausgabe, Exit 0 (Etappe 2).
@@ -206,17 +206,17 @@ Der Modellbenchmark enthält den Notenereignis-Kern der P03-Profile, aber nicht 
 
 ### 5.7 Etappe-3-Zwischenstand: Befehlssitzung, Format, Sicherung und Journal
 
-Ausgeführt am 2026-12-23 auf demselben macOS-Host, Debug-Profil, mit `cargo test --workspace --locked` (`build/workspace-tests-stage3-11.log`):
+Ausgeführt am 2026-12-23 auf demselben macOS-Host, Debug-Profil, mit `cargo test --workspace --locked` (`build/workspace-tests-stage3-12.log`):
 
 | Prüfung | Umfang | Ergebnis | Nachweis |
 |---|---|---|---|
-| Befehlssitzung | 23 Integrationstests in `crates/velin-command/tests/commands.rs`: Einfügen/Entfernen, Werte/Kopfhöhen, Akkordköpfe, Takt einfügen/löschen, letzter-Takt-Regel, Zeichenbindungs-Rollback, Taktart-/Taktlängenänderung, Taktteilung/-verbindung, Zeiterhalt-Umverteilung samt Ausgleichstakt, ID-Wiederverwendung, Anker-, Auswahl-/Cursor- und Undo/Redo-Rundlauf, Vorschau-/Ablehnungsfälle, ungültige Ziele, veraltete Revision, Dirty-Nachführung, Wiederholungszweig-Verwerfung | bestanden | `build/workspace-tests-stage3-11.log` |
+| Befehlssitzung | 25 Integrationstests in `crates/velin-command/tests/commands.rs`: Einfügen/Entfernen, Werte/Kopfhöhen, Akkordköpfe, Takt einfügen/löschen, letzter-Takt-Regel, Zeichenbindungs-Rollback, Taktart-/Taktlängenänderung, Taktteilung/-verbindung, Zeiterhalt-Umverteilung samt Ausgleichstakt, ID-Wiederverwendung, Anker-, Auswahl-/Cursor- und Undo/Redo-Rundlauf, „Taktzahl halten“ samt Sperren, Vorschau-/Ablehnungsfälle, ungültige Ziele, veraltete Revision, Dirty-Nachführung, Wiederholungszweig-Verwerfung | bestanden | `build/workspace-tests-stage3-12.log` |
 | 100.000-Änderungen-Rundlauf | Ein Ereignis, 100.000 wechselnde `SetHeadPitch`-Operationen, 100.000× Undo, 100.000× Redo; Vergleich Ausgangs-/Enddokument; Revision und Verlaufslänge geprüft | bestanden | `hundred_thousand_changes_validate_and_round_trip` |
 | Dokumentrevision | Monotone Revision, Überlaufschutz, `DocumentSnapshot` | bestanden | `velin-document`-Unit-Test |
 | Serde | Exakte rationale Brüche im JSON; vollständiger Modellrundlauf über Formatfixture; 53-Bit-sichere Ganzzahlen in Modell, Manifest und Journal | bestanden | `rational_serde_uses_exact_string_components`, `large_values_use_strings_and_small_values_use_numbers`, Format-Rundlauftests |
 | Formattests | 1 Unit- und 9 Integrationstests: kanonisches JSON/NFC, Ordner-/ZIP-Rundlauf mit 33 Takten und zwei Blöcken, Korruption/Prüfsumme, Versions-/Pflichtmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery, 53-Bit-sichere Ganzzahlen, exklusive Neuanlage, Ausgleichstakt-Kennzeichen | bestanden | `build/format-tests-9.log` |
 | Sitzung | 6 Integrationstests in `crates/velin-session/tests/workspace.rs`: automatische Journalisierung über Execute/Undo/Redo, Recovery, Sicherung mit Vorfassung, Fremdfassungsschutz, ausdrückliches Journal-Verwerfen, Neuanlage, Speichern einer wiederhergestellten Kopie, Kopie ohne Zielwechsel und Recovery-Metadaten | bestanden | `build/session-tests-4.log` |
-| Gezieltes Clippy | `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format`, `velin-session`; `--all-targets --all-features --locked -- -D warnings` | bestanden | `build/clippy-stage3-14.log` |
+| Gezieltes Clippy | `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format`, `velin-session`; `--all-targets --all-features --locked -- -D warnings` | bestanden | `build/clippy-stage3-15.log` |
 | Lizenzprüfung | 21 Workspace-Pakete, 37 externe Cargo-Pakete | bestanden | `build/license-stage3-2.log` |
 | Registerprüfung | 1.699 Zeilen, 360 Matrixfälle mit je einem Modul; Status 1.682/15/2 | bestanden | `scripts/validate-requirements.py`; Ausgabe im Sitzungsprotokoll |
 
@@ -341,8 +341,8 @@ Aktueller Registerstand: **1.682 `OPEN`, 15 `IN_PROGRESS` (`STAGE-P0`, `MS-087`,
 | E2-D01-TESTS | 2026-12-23 | `cargo test --workspace --locked`; `VT-D01-01` | Debug | macOS 27.0.1 arm64 | 79 bestanden, 0 fehlgeschlagen (davon 47 Integrations-, 16 Unit- und 1 Dokumentationstest in `velin-model`) | `build/workspace-tests-d01.log` | Entwicklungssitzung |
 | E2-D01-BENCH | 2026-12-23 | `velin-model-bench` S/M/L, drei Prozessläufe je Profil, Peak-RSS | Release | macOS 27.0.1 arm64 | bestanden; Werte in PERFORMANCE.md | `build/model-bench-runs-d01.tsv`, `build/model-bench-rss-d01.log` | Entwicklungssitzung |
 | E2-D01-REGISTER | 2026-12-23 | `validate-requirements.py` und CTest `velin.requirements.register` nach der Statusänderung | Debug | macOS 27.0.1 arm64 | bestanden; 1.692 `OPEN`, 5 `IN_PROGRESS`, 2 `VERIFIED` | `build/register-d01-final.log` | Entwicklungssitzung |
-| E3-TESTS | 2026-12-23 | `cargo test --workspace --locked`; 23 Befehlstests inkl. 100.000 Änderungen, Takt-, Taktart-, Taktteilungs-/Taktverbindungs- und Zeiterhalt-Umverteilungsbefehle, 10 Formattests, 6 Sitzungstests | Debug | macOS 27.0.1 arm64 | 121 bestanden, 0 fehlgeschlagen | `build/workspace-tests-stage3-11.log` | Entwicklungssitzung |
-| E3-CLIPPY | 2026-12-23 | Gezieltes Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format`, `velin-session` | Debug | macOS 27.0.1 arm64 | bestanden | `build/clippy-stage3-14.log` | Entwicklungssitzung |
+| E3-TESTS | 2026-12-23 | `cargo test --workspace --locked`; 25 Befehlstests inkl. 100.000 Änderungen, Takt-, Taktart-, Taktteilungs-/Taktverbindungs-, Zeiterhalt-Umverteilungs- und Taktzahl-halten-Befehle, 10 Formattests, 6 Sitzungstests | Debug | macOS 27.0.1 arm64 | 123 bestanden, 0 fehlgeschlagen | `build/workspace-tests-stage3-12.log` | Entwicklungssitzung |
+| E3-CLIPPY | 2026-12-23 | Gezieltes Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format`, `velin-session` | Debug | macOS 27.0.1 arm64 | bestanden | `build/clippy-stage3-15.log` | Entwicklungssitzung |
 | E3-LICENSE | 2026-12-23 | `scripts/audit-licenses.py` nach neuen Formatabhängigkeiten | Debug | macOS 27.0.1 arm64 | bestanden; 21 Workspace-/37 externe Pakete | `build/license-stage3-2.log` | Entwicklungssitzung |
 | E3-REGISTER | 2026-12-23 | `scripts/validate-requirements.py` nach Statusänderung | Debug | macOS 27.0.1 arm64 | bestanden; 1.682 `OPEN`, 15 `IN_PROGRESS`, 2 `VERIFIED` | Standardausgabe im Sitzungsprotokoll | Entwicklungssitzung |
 | E3-GATE | 2026-12-23 | `./scripts/check.sh`, `./scripts/build-release.sh`, `./scripts/reproducibility-check.sh` nach Etappe 3 | — | — | **nicht ausgeführt** | — | Entwicklungssitzung |

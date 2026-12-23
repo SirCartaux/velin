@@ -240,7 +240,7 @@ Format:
   - Undo/Redo speichert je Schritt Auswahl und Cursor; eine neue Ausführung verwirft den Wiederholungszweig. Dirty wird über Inhaltsgleichheit zur gespeicherten Fassung bestimmt; `from_saved` übernimmt die geladene Revision und markiert den Stand als sauber.
   - Der Verlauf ist Sitzungszustand und nicht Teil des `.velin`-Pakets. Verlaufsspill ab 64 MiB und Hintergrund-/Verzögerungsregeln bleiben offen.
 - Folgen: Die Sitzung ist headless nutzbar und passt zur Single-Writer-/Snapshot-Architektur. Die vollständige Befehlsfläche, Zwischenablage, Zeitfenster und die Anbindung an C-ABI/Oberfläche sind offen.
-- Nachweise: 23 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo, Takt-Einfügen/-Löschen, Taktart-/Taktlängenänderung, Taktteilung/-verbindung und Zeiterhalt-Umverteilung; 1 Unit-Test in `velin-document`; Commits `bd8fce4`, `7534433`, `c85de29`, `06435d6` und `3bf7578`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
+- Nachweise: 25 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo, Takt-Einfügen/-Löschen, Taktart-/Taktlängenänderung, Taktteilung/-verbindung, Zeiterhalt-Umverteilung und „Taktzahl halten“; 1 Unit-Test in `velin-document`; Commits `bd8fce4`, `7534433`, `c85de29`, `06435d6`, `3bf7578` und `372e5cb`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
 
 ### DEC-0022 — Sitzungskoordinator mit automatischer Journalisierung (Etappe 3)
 
@@ -285,6 +285,19 @@ Format:
   - Ereignisse, Zeitanker (Zeichen, Teilungen, Formeinträge, Instrumenten-, Schlüssel- und Tonartwechsel), Sichtumbrüche, Sichtbezüge, Auswahl und Cursor werden anhand der absoluten Zeit auf die neue Taktfolge abgebildet. Vorherige Satz- und Sichtzustände werden für Undo gespeichert; Redo baut dieselbe Umverteilung erneut auf. Vorschau und Ausführung verwenden denselben Konfliktplan.
 - Folgen: D04-01 bleibt `IN_PROGRESS`; MS-088 und MS-091 sind im Befehlskern teilweise umgesetzt und werden `IN_PROGRESS` geführt. Automatische Noten-/Pausenzerlegung mit Haltebögen, Fragmentierung alter Teilungen, zusätzliche erzwungene Grenzen, „Taktzahl halten“, UI und Produktnachweise fehlen.
 - Nachweise: Sechs neue Integrationstests in `crates/velin-command/tests/commands.rs` (4/4+4/4 → 3/4, 3/4, 2/4 mit Ereignis-/Anker-/Auswahl-Cursor- und Undo-Redofolge; exakte Mehrfachfolge mit ID-Wiederverwendung; Ablehnung überquerender Ereignisse/falscher ID-Zahl/Sonderstriche/Sicht-, Form- und Abschnittsgrenzen; kürzere Ist-Dauer 2/4 bei nominal 3/4; Bereichswechsel ab Takt 2); 23 Befehlstests, 10 Formattests, 121 Workspace-Tests; gezieltes Clippy; Commit `3bf7578`.
+
+### DEC-0025 — Konservativer Bereichsmodus „Taktzahl halten“ (Etappe 3)
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED` als Etappe-3-Zwischenstand.
+- Kontext: D04-01; „Taktzahl halten“ muss Inhalte pro Takt belassen, die Taktzahl erhalten und zu lange Takte sperren, solange klingende Ereignisse oder geschützte Zeichen die neue Grenze überragen.
+- Entscheidung:
+  - `SetTimeSignatureKeepCountCommand` wendet eine neue nominelle Taktart auf einen geschlossenen Taktbereich an. Taktzahl, Takt-IDs, Ereignisse, Anker, Auswahl, Cursor, Sichten und Randdaten bleiben erhalten; jeder Takt erhält die neue wirksame Signaturdauer, und ein vorheriges Ausgleichstakt-Kennzeichen wird entfernt.
+  - Auftakt-, ungemessene und verborgene-Dauer-Takte werden von diesem konservativen Modus abgelehnt, weil ihre Länge nicht stillschweigend umgedeutet werden darf. Abschnitte, Nummerierungsregeln und Taktstriche bleiben unverändert zulässig.
+  - Ereignisse, Zeitanker (Zeichen, Teilungen, Formeinträge, Instrumenten-, Schlüssel- und Tonartwechsel) sowie Sichtumbrüche im Bereich müssen vor der neuen Taktgrenze liegen. Ein Überhang wird mit `InvalidArgument` vor jeder Mutation gesperrt; exakt passende Grenzen sind zulässig.
+  - Freie Lücken werden nicht durch synthetische Pausenereignisse gefüllt; die Auffüllung bleibt der späteren Notations-/Eingabeschicht. Vorschau und Ausführung nutzen dieselbe Prüfung. Undo stellt den vorherigen Satz wieder her, Redo wendet die Änderung erneut an.
+- Folgen: D04-01 bleibt `IN_PROGRESS`; die vollständige Pausenauffüllung und UI stehen aus. Die automatische Teilung überhängender Noten mit Haltebögen ist weiterhin offen.
+- Nachweise: Zwei neue Integrationstests in `crates/velin-command/tests/commands.rs` (Bereichswechsel mit erhaltener Taktzahl/IDs/Ereignisse und Undo/Redo; Sperre bei überhängendem Ereignis, überhängendem Anker und Auftakt); 25 Befehlstests, 10 Formattests, 123 Workspace-Tests; gezieltes Clippy; Commit `372e5cb`.
 
 ## 2. Offene Entscheidungen
 
