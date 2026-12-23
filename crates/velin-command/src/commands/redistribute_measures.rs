@@ -3,8 +3,9 @@
 use std::collections::{HashMap, HashSet};
 
 use velin_model::{
-    Barline, Document, MarkAnchor, Measure, MeasureNumberRule, ObjectId, Score, ScoreView,
-    StaffMeasure, TimeAnchor, TimeSignature,
+    Barline, Document, Dots, Event, EventKind, EventSpec, Mark, MarkAnchor, MarkKind, Measure,
+    MeasureNumberRule, NoteHead, NoteValue, ObjectId, RestKind, Score, ScoreView, StaffMeasure,
+    TimeAnchor, TimeSignature, notated_duration,
 };
 use velin_time::Rational64;
 
@@ -20,6 +21,13 @@ struct PreviousState {
     views: Vec<ScoreView>,
 }
 
+#[derive(Default, Clone)]
+struct FragmentPlan {
+    replacements: HashMap<ObjectId, Vec<Event>>,
+    new_ties: Vec<Mark>,
+    tie_redirects: HashMap<ObjectId, ObjectId>,
+}
+
 struct Plan {
     first_index: usize,
     last_index: usize,
@@ -28,9 +36,133 @@ struct Plan {
     new_starts: Vec<Rational64>,
     new_ids: Vec<ObjectId>,
     new_measures: Vec<Measure>,
+    fragments: FragmentPlan,
+}
+
+fn fragment_value(remaining: Rational64) -> Result<(NoteValue, Dots, Rational64), CommandError> {
+    for exp in (-10..=3).rev() {
+        let base = NoteValue::new(exp).expect("gültiger Grundwert");
+        for count in (0..=4).rev() {
+            let dots = Dots::new(count).expect("gültige Punktierung");
+            let length = notated_duration(base, dots, &[]).expect("binärer Wert");
+            if length <= remaining {
+                return Ok((base, dots, length));
+            }
+        }
+    }
+    Err(CommandError::InvalidArgument(
+        "Restdauer benötigt eine explizite Hilfsteilung".into(),
+    ))
 }
 
 impl Plan {
+    fn split_event(
+        &mut self,
+        source: &Event,
+        mut start: Rational64,
+        end: Rational64,
+    ) -> Result<(), CommandError> {
+        let mut parts = Vec::new();
+        let mut previous_heads = match &source.kind {
+            EventKind::Chord { heads } => heads.iter().map(NoteHead::id).collect::<Vec<_>>(),
+            EventKind::Rest(_) => vec![],
+        };
+        let fresh =
+            || ObjectId::new_v4().map_err(|_| CommandError::internal("Keine neue ID verfügbar"));
+        let overflow = |_| CommandError::internal("Zeitüberlauf bei der Teilung");
+        while start < end {
+            let index = self
+                .index_for_time(start)
+                .ok_or_else(|| CommandError::internal("Fragment vor Taktbeginn"))?;
+            let limit = self
+                .new_starts
+                .get(index + 1)
+                .copied()
+                .unwrap_or(end)
+                .min(end);
+            let remaining = limit.checked_sub(start).map_err(overflow)?;
+            let (base, dots, length) = fragment_value(remaining)?;
+            let offset = start
+                .checked_sub(self.new_starts[index])
+                .map_err(overflow)?;
+            let mut part = if parts.is_empty() {
+                source.clone()
+            } else {
+                let id = fresh()?;
+                let kind = match &source.kind {
+                    EventKind::Rest(rest) => EventKind::Rest(*rest),
+                    EventKind::Chord { heads } => {
+                        let mut result = Vec::with_capacity(heads.len());
+                        for (head, prior) in heads.iter().zip(&mut previous_heads) {
+                            let next = fresh()?;
+                            let mut copy = NoteHead::new(
+                                next,
+                                id,
+                                head.written,
+                                head.sounding,
+                                head.creation_order,
+                            );
+                            copy.string_fret = head.string_fret;
+                            copy.percussion_id = head.percussion_id;
+                            result.push(copy);
+                            self.fragments.new_ties.push(
+                                Mark::new(
+                                    fresh()?,
+                                    MarkKind::Tie,
+                                    MarkAnchor::TwoHeads {
+                                        first: *prior,
+                                        second: next,
+                                    },
+                                    source.creation_order,
+                                )
+                                .map_err(|_| CommandError::internal("Haltebogen ungültig"))?,
+                            );
+                            *prior = next;
+                            self.fragments.tie_redirects.insert(head.id(), next);
+                        }
+                        EventKind::Chord { heads: result }
+                    }
+                };
+                let mut next = Event::new(EventSpec {
+                    id,
+                    staff_id: source.staff_id,
+                    measure_id: self.new_ids[index],
+                    offset,
+                    voice: source.voice,
+                    base_value: base,
+                    dots,
+                    kind,
+                    creation_order: source.creation_order,
+                })
+                .map_err(|_| CommandError::internal("Fragment ungültig"))?;
+                next.playback = source.playback;
+                next
+            };
+            part.measure_id = self.new_ids[index];
+            part.offset = offset;
+            part.base_value = base;
+            part.dots = dots;
+            if let EventKind::Rest(rest) = &mut part.kind
+                && rest.kind == RestKind::WholeMeasure
+            {
+                rest.kind = RestKind::Normal;
+            }
+            start = start.checked_add(length).map_err(overflow)?;
+            part.grace = source
+                .grace
+                .iter()
+                .filter(|group| match group.placement {
+                    velin_model::GracePlacement::Before => parts.is_empty(),
+                    velin_model::GracePlacement::After => start == end,
+                })
+                .cloned()
+                .collect();
+            parts.push(part);
+        }
+        self.fragments.replacements.insert(source.id(), parts);
+        Ok(())
+    }
+
     fn index_for_time(&self, absolute: Rational64) -> Option<usize> {
         index_for_starts(&self.new_starts, absolute)
     }
@@ -149,10 +281,8 @@ fn check_protected_anchor(
 /// Startzeiten wiederverwendet; für neue Startzeiten stellt der Aufrufer die
 /// IDs in aufsteigender Reihenfolge bereit.
 ///
-/// Ereignisse werden nur verschoben, nicht zerteilt. Überquert ein Ereignis
-/// eine neue Grenze, wird der Befehl vor der Änderung abgelehnt. Aus demselben
-/// Grund müssen Teilungen an neuen Grenzen haltbar sein und dürfen nicht
-/// geschnitten werden. Abschnitte, Formeinträge und Sichtumbrüche werden
+/// Überhängende Akkorde und Pausen werden exakt geteilt. Nicht darstellbare
+/// Teilstücke und geschnittene N-tolen werden vorab abgelehnt. Abschnitte, Formeinträge und Sichtumbrüche werden
 /// entweder an neue Grenzen verschoben oder als Konflikt abgelehnt; Abschnitte
 /// im Bereich werden nicht stillschweigend umgedeutet.
 pub struct RedistributeMeasuresCommand {
@@ -162,6 +292,7 @@ pub struct RedistributeMeasuresCommand {
     nominal: TimeSignature,
     new_measure_ids: Vec<ObjectId>,
     previous: Option<PreviousState>,
+    saved_fragments: Option<FragmentPlan>,
 }
 
 impl RedistributeMeasuresCommand {
@@ -181,6 +312,7 @@ impl RedistributeMeasuresCommand {
             nominal,
             new_measure_ids,
             previous: None,
+            saved_fragments: None,
         }
     }
 
@@ -358,7 +490,7 @@ impl RedistributeMeasuresCommand {
             new_measures.push(measure);
         }
 
-        let plan = Plan {
+        let mut plan = Plan {
             first_index,
             last_index,
             old_starts,
@@ -366,6 +498,7 @@ impl RedistributeMeasuresCommand {
             new_starts,
             new_ids,
             new_measures,
+            fragments: FragmentPlan::default(),
         };
 
         if score
@@ -398,6 +531,10 @@ impl RedistributeMeasuresCommand {
                 )));
             }
         }
+        if let Some(saved) = &self.saved_fragments {
+            plan.fragments = saved.clone();
+            return Ok(plan);
+        }
         for instrument in &score.instruments {
             for staff in &instrument.staves {
                 for staff_measure in &staff.measures {
@@ -417,14 +554,23 @@ impl RedistributeMeasuresCommand {
                                         CommandError::internal("Zeitüberlauf bei der Umverteilung")
                                     })?;
                             if plan.crosses_inner_boundary(start, end) {
-                                return Err(CommandError::InvalidArgument(format!(
-                                    "Ereignis {} überquert eine neue Taktgrenze",
-                                    event.id()
-                                )));
+                                plan.split_event(event, start, end)?;
                             }
                         }
                     }
                 }
+            }
+        }
+        for mark in &score.marks {
+            if let MarkAnchor::EventRange { first, last } = mark.anchor
+                && mark.kind == MarkKind::TwoNoteTremolo
+                && [first, last]
+                    .iter()
+                    .any(|id| plan.fragments.replacements.contains_key(id))
+            {
+                return Err(CommandError::InvalidArgument(
+                    "Zweinotentremolo vor der Teilung auflösen".into(),
+                ));
             }
         }
         Ok(plan)
@@ -475,9 +621,27 @@ fn remap_score_anchors(score: &mut Score, plan: &Plan) -> Result<(), CommandErro
                 plan.map_anchor(start)?;
                 plan.map_anchor(end)?;
             }
+            MarkAnchor::TwoHeads { first, .. } if mark.kind == MarkKind::Tie => {
+                if let Some(id) = plan.fragments.tie_redirects.get(first) {
+                    *first = *id;
+                }
+            }
+            MarkAnchor::EventRange { last, .. } | MarkAnchor::Event { event_id: last }
+                if matches!(mark.kind, MarkKind::Slur | MarkKind::Breath) =>
+            {
+                if let Some(end) = plan
+                    .fragments
+                    .replacements
+                    .get(last)
+                    .and_then(|parts| parts.last())
+                {
+                    *last = end.id();
+                }
+            }
             _ => {}
         }
     }
+    score.marks.extend_from_slice(&plan.fragments.new_ties);
     for tuplet in &mut score.tuplets {
         plan.map_anchor(&mut tuplet.start)?;
         plan.map_anchor(&mut tuplet.end)?;
@@ -531,6 +695,20 @@ fn apply_staff_measures(score: &mut Score, plan: &Plan) -> Result<(), CommandErr
                 };
                 for voice_index in 0..4 {
                     for mut event in std::mem::take(&mut old_measure.voices.voices[voice_index]) {
+                        if let Some(parts) = plan.fragments.replacements.get(&event.id()) {
+                            for part in parts {
+                                let target = plan
+                                    .new_ids
+                                    .iter()
+                                    .position(|id| *id == part.measure_id)
+                                    .ok_or_else(|| {
+                                        CommandError::internal("Fragment ohne Zieltakt")
+                                    })?;
+                                new_staff_measures[target].voices.voices[voice_index]
+                                    .push(part.clone());
+                            }
+                            continue;
+                        }
                         let absolute = old_start.checked_add(event.offset).map_err(|_| {
                             CommandError::internal("Zeitüberlauf bei der Umverteilung")
                         })?;
@@ -642,10 +820,13 @@ impl EditCommand for RedistributeMeasuresCommand {
     fn preview(&self, document: &Document) -> Result<CommandPreview, CommandError> {
         let plan = self.plan(document)?;
         let mut affected_objects = vec![self.first_measure_id, self.last_measure_id];
+        let mut split: Vec<_> = plan.fragments.replacements.keys().copied().collect();
+        split.sort_by_key(|id| id.to_string());
+        affected_objects.extend(split);
         affected_objects.extend(plan.new_ids);
         Ok(CommandPreview {
             summary: "Taktfolge mit Zeiterhalt umverteilen".to_owned(),
-            confirmation_required: false,
+            confirmation_required: !plan.fragments.replacements.is_empty(),
             affected_objects,
         })
     }
@@ -665,6 +846,7 @@ impl EditCommand for RedistributeMeasuresCommand {
         remap_context(&mut context_after, &plan)?;
         let previous = self.apply_plan(document, &plan)?;
         *context = context_after;
+        self.saved_fragments = Some(plan.fragments);
         self.previous = Some(previous);
         Ok(())
     }

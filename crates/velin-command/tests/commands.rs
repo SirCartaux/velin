@@ -1466,7 +1466,7 @@ fn redistribution_reuses_measure_ids_at_identical_starts_without_compensation() 
 }
 
 #[test]
-fn redistribute_rejects_crossing_events_and_wrong_id_counts() {
+fn redistribute_splits_chords_and_rejects_wrong_id_counts() {
     let mut ctx = TestContext::new();
     let fixture = Fixture::new_44(&mut ctx, 1);
     let score_id = fixture.document.scores[0].id();
@@ -1495,16 +1495,32 @@ fn redistribute_rejects_crossing_events_and_wrong_id_counts() {
         signature(3, 4),
         vec![ctx.id()],
     );
-    let error = session
-        .preview(&command)
-        .expect_err("Vorschau muss den überhängenden Konflikt melden");
-    assert!(matches!(error, CommandError::InvalidArgument(_)));
-    let error = session
-        .execute(Box::new(command))
-        .expect_err("überhängendes Ereignis muss abgelehnt werden");
-    assert!(matches!(error, CommandError::InvalidArgument(_)));
+    let preview = session.preview(&command).unwrap();
+    assert!(preview.confirmation_required);
     assert_eq!(session.document(), &before);
     assert_eq!(session.revision(), revision_before);
+    session.execute(Box::new(command)).unwrap();
+    let after = session.document().clone();
+    let score = &after.scores[0];
+    let measures = &score.instruments[0].staves[0].measures;
+    assert_eq!(
+        score
+            .event_duration(&measures[0].voices.voices[0][0])
+            .unwrap(),
+        Rational64::new(3, 4).unwrap()
+    );
+    assert_eq!(
+        score
+            .event_duration(&measures[1].voices.voices[0][0])
+            .unwrap(),
+        Rational64::new(1, 4).unwrap()
+    );
+    assert_eq!(score.marks.len(), 1);
+    assert_eq!(score.marks[0].kind, MarkKind::Tie);
+    session.undo().unwrap();
+    assert_eq!(session.document(), &before);
+    session.redo().unwrap();
+    assert_eq!(session.document(), &after);
 
     let fixture = Fixture::new_44(&mut ctx, 2);
     let score_id = fixture.document.scores[0].id();
@@ -1940,4 +1956,81 @@ fn keep_count_rejects_overhanging_events_anchors_and_pickups() {
         .expect_err("Auftakt muss die konservative Änderung sperren");
     assert!(matches!(error, CommandError::InvalidArgument(_)));
     assert_eq!(session.document(), &before);
+}
+
+#[test]
+fn rebar_chord_and_rest_across_four_measures() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let id = fixture.measure_ids[0];
+    let staff = fixture.staff_id;
+    let score_id = fixture.document.scores[0].id();
+    let mut session = fixture.session();
+    let chord = note_event(
+        &mut ctx,
+        staff,
+        id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::WHOLE,
+        Dots::NONE,
+        &[
+            (written_c(PitchStep::C, 4), 0),
+            (written_c(PitchStep::E, 4), 0),
+        ],
+    );
+    let EventKind::Chord { heads } = &chord.kind else {
+        panic!()
+    };
+    let starts = heads.iter().map(NoteHead::id).collect::<Vec<_>>();
+    session
+        .execute(Box::new(InsertEventCommand::new(chord)))
+        .unwrap();
+    let rest = Event::new(EventSpec {
+        id: ctx.id(),
+        staff_id: staff,
+        measure_id: id,
+        offset: Rational64::ZERO,
+        voice: VoiceNumber::TWO,
+        base_value: NoteValue::WHOLE,
+        dots: Dots::NONE,
+        kind: EventKind::Rest(velin_model::Rest {
+            kind: velin_model::RestKind::Hidden,
+        }),
+        creation_order: ctx.order(),
+    })
+    .unwrap();
+    session
+        .execute(Box::new(InsertEventCommand::new(rest)))
+        .unwrap();
+    let before = session.document().clone();
+    session
+        .execute(Box::new(RedistributeMeasuresCommand::new(
+            score_id,
+            id,
+            id,
+            signature(1, 4),
+            vec![ctx.id(), ctx.id(), ctx.id()],
+        )))
+        .unwrap();
+    let after = session.document().clone();
+    let score = &after.scores[0];
+    assert_eq!(score.marks.len(), 6);
+    for head in starts {
+        assert_eq!(score.tie_chain(head).unwrap().len(), 4);
+    }
+    for m in &score.instruments[0].staves[0].measures {
+        let r = &m.voices.voices[1][0];
+        assert_eq!(r.base_value, NoteValue::QUARTER);
+        assert!(matches!(
+            r.kind,
+            EventKind::Rest(velin_model::Rest {
+                kind: velin_model::RestKind::Hidden
+            })
+        ));
+    }
+    session.undo().unwrap();
+    assert_eq!(session.document(), &before);
+    session.redo().unwrap();
+    assert_eq!(session.document(), &after);
 }
