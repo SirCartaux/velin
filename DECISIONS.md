@@ -214,6 +214,33 @@ Format:
 - Folgen: `REQ-D01-01` ist als Modelltyp-Anforderung mit den automatisierten Nachweisen `VERIFIED`; `OPEN-016` und `ISSUE-018` sind gelöst. Die semantische Auswertung der Form- und Zeitspuren (W02/W03), der Stilfelder (L/U) und die endgültige Mixer-/Wiedergabeauswertung (W08) bleiben spätere Facharbeit. Der X01-Feldvertrag und das Feldregister werden weiterhin in P0.7 eingefroren.
 - Nachweise: 16 Unit-, 47 Integrations- und ein Dokumentationstest in `velin-model`; 79 Workspace-Tests; `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` bestanden; Eventgröße 232 Byte bei unverändert vollständigen Ereignisvektoren; Modellbenchmark S/M/L erneut gemessen. Einzelheiten in `TESTING.md`, `PERFORMANCE.md` und `DEVELOPMENT_STATUS.md`.
 
+### DEC-0020 — Vorläufiges natives Format und Formatabhängigkeit (Etappe 3)
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED` als Etappe-3-Zwischenstand; die endgültige X01-Konformität bleibt bis zur Einfrierung des Feldregisters (P0.7) offen.
+- Kontext: Etappe-3-Auftrag, X01, P0.7/OPEN-008; `velin-format` benötigt Revisionen und unveränderliche Dokument-Snapshots.
+- Entscheidung:
+  - `velin-format` darf auf `velin-document` zugreifen. Die Kante ist azyklisch (`velin-document` → `velin-model`/`velin-time`); sie ist in `ARCHITECTURE.md` als erlaubte Zielabhängigkeit nachgeführt.
+  - Das Paket folgt in der Grundstruktur X01: `manifest.json`, `score.json`, `music/<satz-id>/<erste-takt-id>.json` in 32-Takt-Blöcken, `styles/<id>.json`, `views/<id>.json`, `mixer.json`; ZIP64 und Ordner sind austauschbar. Manifest und Nutzdateien tragen SHA-256, Längen und kanonische JSON-Regeln (UTF-8-byte-sortierte Objektfelder, NFC, LF).
+  - Das Format wird bis zur Einfrierung des Feldregisters ausdrücklich als **vorläufiger 1.0-Entwurf** geführt. Erzeugte Dateien sind bis dahin keine zugesicherte Langzeitkompatibilität. Die Abweichungen (u. a. Ressourcen in `score.json`, fehlende `assets/`-/`foreign/`-Blöcke, offene optionale Felder und Migrationen) stehen im Register und in `KNOWN_ISSUES.md`.
+  - Das Journal speichert kanonisch serialisierte vollständige Dokumentstände mit Sequenz, Basis-Prüfsumme, Länge und Prüfsumme; die Wiederherstellung verwendet nur die Kette bis zum ersten ungültigen/unvollständigen Block.
+  - Die Sicherungsschicht schreibt in eine temporäre Datei, validiert deren Inhalt erneut und ersetzt die Zieldatei atomar; die Vorfassung wird in fünf rotierenden Sicherungen gehalten und bei optionaler Erwartungsprüfung nur bei passender Fremd-/Vorfassungsprüfsumme ersetzt.
+- Folgen: Die endgültige X01-Feldfassung, große Ganzzahlen als Zeichenketten, optionale Feld-/Vererbungssemantik, `assets/`/`foreign/`, `preview.png`, Migrationen und read-only Öffnen bleiben Etappe-3-/P0.7-Arbeit. `OPEN-015` ist damit teilweise adressiert. Die Kante `velin-format` → `velin-document` ist zulässig.
+- Nachweise: 6 Formattests in `velin-format` (Rundlauf Ordner/ZIP, Korruption/Version/Pflichtmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery, kanonisches JSON); `cargo test --workspace --locked` mit 95 bestandenen Tests; Commit `d6feaa7`.
+
+### DEC-0021 — Revisionssitzung mit inversen Befehlen und atomarem Rollback (Etappe 3)
+
+- Datum: 2026-12-23
+- Status: `ACCEPTED` für den Etappe-3-Zwischenstand.
+- Kontext: D05-03, P01, Etappe-2-Modell; Undo/Redo muss Musik, Auswahl und Cursor wiederherstellen und Fehler dürfen keine Revision veröffentlichen.
+- Entscheidung:
+  - `velin-document` definiert eine monotone `Revision` und `DocumentSnapshot` mit geteiltem, unveränderlichem `Arc<Document>`.
+  - `velin-command` hat genau einen Schreiber je Dokument (`DocumentSession`). Befehle erhalten Revision und Kontext, werden vor der Veröffentlichung validiert und über inverse Befehle rückgängig gemacht. Ein Fehler beim Ausführen oder nachgelagerten Validieren darf keine Musik- oder Revisionsänderung veröffentlichen.
+  - Undo/Redo speichert je Schritt Auswahl und Cursor; eine neue Ausführung verwirft den Wiederholungszweig. Dirty wird über Inhaltsgleichheit zur gespeicherten Fassung bestimmt; `from_saved` übernimmt die geladene Revision und markiert den Stand als sauber.
+  - Der Verlauf ist Sitzungszustand und nicht Teil des `.velin`-Pakets. Verlaufsspill ab 64 MiB und Hintergrund-/Verzögerungsregeln bleiben offen.
+- Folgen: Die Sitzung ist headless nutzbar und passt zur Single-Writer-/Snapshot-Architektur. Die vollständige Befehlsfläche, Zwischenablage, Zeitfenster und die Anbindung an C-ABI/Oberfläche sind offen.
+- Nachweise: 8 Integrationstests in `crates/velin-command/tests/commands.rs`, darunter 100.000 Änderungen mit vollständigem Undo/Redo; 1 Unit-Test in `velin-document`; Commit `bd8fce4`. Etappe-3-Zwischenstandstests sind in `TESTING.md`/`DEVELOPMENT_STATUS.md` aufgeführt; die vollständige Etappenprüfung steht aus.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
@@ -234,8 +261,9 @@ Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöst
 | OPEN-012 | Paketierung und Update-Rückhaltung | A01, P8 | `OPEN` | Offline-Installation ist gefordert; Update-Mechanismus und Distributionsform sind nicht spezifiziert. Nichts implementieren, was Anmeldung, Netzwerkstart oder automatische Updates vorwegnimmt. |
 | OPEN-013 | QML-Cachegen und Laufzeitperformance bei Reproduzierbarkeit | P01, P03, E14 | `OPEN` | DEC-0013 deaktiviert Cachegen für bitgleiche Builds. Eine spätere Aktivierung muss den Reproduzierbarkeitsnachweis und die Laufzeittests erneut bestehen. |
 | OPEN-014 | Windows-/Ubuntu-Toolchains und Testsysteme | P04, P07, E16 | `OPEN` | Etappe 1 wurde unter macOS 27 ausgeführt. Windows 11 x64 und Ubuntu 24.04 x64 (Wayland/X11) sind nicht verfügbar. |
-| OPEN-015 | Nativer P03-/`.velin`-Writer und Fixture-Konvertierung | P03, X01, E02/E03 | `OPEN` | Der Generator schreibt das Testkit-Format, nicht das native Produktformat. Nativer Writer setzt Feldvertrag und Datenmodell voraus. |
+| OPEN-015 | Nativer P03-/`.velin`-Writer und Fixture-Konvertierung | P03, X01, E02/E03 | `PARTIAL` | Der Generator schreibt weiterhin das Testkit-Format. Ein vorläufiger `.velin`-Writer/Reader existiert seit Etappe 3 (DEC-0020, Commit `d6feaa7`); endgültiger Feldvertrag, read-only Öffnen, Migrationen, Asset-/Fremdblöcke und eine native P03-Fixturesuite fehlen. |
 | OPEN-016 | D01-Modellfelder für Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren und Sicht-Layout | D01, N02/N03, L01–L04, W02/W03/W08 | `RESOLVED` | Durch DEC-0019 in Etappe 2 nachimplementiert: Stil-/Ressourcen-/Mixermodelle, Zeit-/Formspuren, Instrumentenwechsel- und Zeilenspuren, Sicht-Layout, lokale Stilabweichungen und W06-Ausführungswerte sind vorhanden und getestet. Die fachliche Auswertung in L/W bleibt spätere Etappenarbeit. |
+| OPEN-017 | Automatische Sitzungssicherung, Journalanbindung und Wiederherstellungsoberfläche | X01-03, D05-03, P01 | `OPEN` | Journal- und Speicherprimitive sind vorhanden (DEC-0020), aber nicht an eine Sitzungsschicht/C-ABI/UI angebunden. Autosave-Kadenz, Schreibabbruch-/Datenträgervolltests, originalgetreue Recovery-Auswahl und Verwerfen-Vor-Schließen sind zu entwerfen. |
 
 ## 3. Umgang mit Widersprüchen
 

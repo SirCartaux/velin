@@ -2,7 +2,7 @@
 
 - Stand: 2026-12-23
 - Projektphase: **P0 · Vertrag in Arbeit**.
-- Entwicklungsstand: **Etappe 2 · Musikalisches Datenmodell umgesetzt (D01 vollständig, D02-Modellkern)**; Etappe 3 ist noch nicht begonnen.
+- Entwicklungsstand: **Etappe 2 · Musikalisches Datenmodell umgesetzt (D01 vollständig, D02-Modellkern; abgeschlossen)**; **Etappe 3 · Bearbeitung und Speicherung in Bearbeitung** (Befehlssitzung, Undo/Redo, erstes natives `.velin`-Format, Sicherung und Journal vorhanden; D03–D05 und X01 noch nicht vollständig).
 
 ## Kurzaufträge für DeepSeek und andere Coding-Agenten
 
@@ -32,6 +32,7 @@ Bei Konflikten gilt die Rangfolge aus A02: Erhalt musikalischer Information und 
 - Etappe 1 enthält **keine musikalische Kernimplementierung**. Datenmodell, Befehle, Satz, Wiedergabe, Audio, MIDI und Dateiformate folgen ab Etappe 2 und brauchen jeweils einen eigenen Auftrag.
 - Am 2026-12-23 wurde **Entwicklungsetappe 2 · Musikalisches Datenmodell** ausdrücklich beauftragt und umgesetzt: das D01/D02-Kerndatenmodell in `velin-model` mit exakter Zeit, Stimmen, Ereignissen, Köpfen, Teilungen, Vorschlägen, Halteketten, Zeichen, Zeitankern, verknüpften Zeilen und Sichten sowie Validierung, Unit-/Integrations-/Eigenschaftstests und Modellbenchmark. Auf ausdrücklichen Folgebefehl wurden die D01-Pflichtfelder für Stil, Mixer, Ressourcen, globale Zeit-/Formspuren, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen und W06-Ausführungswerte nachgeführt (DEC-0019).
 - Etappe 2 enthält **keine Befehle, kein Undo/Redo, kein Satz-/Notenrendering, keine Wiedergabe, kein Audio/MIDI, kein Dateiformat und keine Produktoberfläche**. Die fachliche Auswertung der D01-Felder (Form-/Zeitspuren, Mixer, Stilfelder, Wiedergabe) folgt in den zuständigen Fach-Etappen.
+- Am 2026-12-23 wurde **Entwicklungsetappe 3 · Bearbeitung, Undo und Speicherung** ausdrücklich beauftragt und begonnen. Zwischenstand: `velin-document` mit monotoner Revision; `velin-command` mit einem Schreiber je Dokument, validierenden Befehlen, Atomarität, Undo/Redo, Auswahl-/Cursorwiederherstellung, Dirty-Vergleich und 100.000-Änderungen-Nachweis; `velin-format` mit kanonischem JSON, Manifest/Prüfsummen, Ordner- und ZIP64-Paketen in 32-Takt-Blöcken, atomarer Dateisicherung mit Fremdfassungsschutz und fünf rotierenden Sicherungen sowie Journal und Recovery. Etappe 3 ist **nicht abgeschlossen**: Taktart-/Taktoperationen, Umverteilung, Zwischenablage/Transposition, Ressourcen- und Fremdblöcke, Feldregister/Migrationen, automatische Sitzungssicherung und UI-Anbindung fehlen.
 - Die 16 Etappennummern sind Arbeitspakete; P0–P8 in P04 sind getrennte fachliche Freigabestufen. Ein ausdrücklich erteilter Etappenauftrag gilt für seinen Umfang und schließt keine P-Stufe ab. Die P-Stufen bleiben in der Reihenfolge des Bauplans.
 - Der aktuelle Stand ist **P0 in Arbeit**, nicht P0 abgeschlossen und nicht P1 begonnen. P0.4 ist teilweise erledigt (Rust, Qt, CMake und Schriften fixiert; Windows-/Ubuntu-Toolchains offen); P0.5–P0.7 und P0.10 sind offen, P0.8 und P0.9 teilweise erledigt. Siehe `ROADMAP.md` und `DEVELOPMENT_STATUS.md`.
 - Wenn ein späterer Auftrag mit der Spezifikation kollidiert, wird der Konflikt vor der Ausführung benannt. Eine Abkürzung der Spezifikation ist keine zulässige Konfliktlösung.
@@ -217,7 +218,14 @@ Der Abschlussbericht gehört in `SESSION_HANDOFF.md` und wird in `DEVELOPMENT_ST
 
 ## 11. Sofortiger Wiedereinstieg
 
-Der aktuelle technische Stand ist die umgesetzte **Etappe 2** (D01 vollständig, D02-Modellkern) auf der in Etappe 1 gelegten technischen Basis. **Etappe 3** beginnt nur auf ausdrücklichen neuen Auftrag. Unabhängig davon ist **P0 · Vertrag** weiterzuführen. Konkret offen sind:
+Der aktuelle technische Stand ist **Etappe 2** (D01 vollständig, D02-Modellkern; abgeschlossen) und **Etappe 3 in Bearbeitung**. Der aktive Etappenauftrag ist [Prompts/03-Bearbeitung-und-Speicherung.md](Prompts/03-Bearbeitung-und-Speicherung.md) für D03–D05 und X01. Nächste konkrete Etappe-3-Pakete:
+
+- D03/D04: Taktartdialog-Daten, Gültigkeitsarten, lokale/unabhängige Achsen, Umverteilung „Zeiten erhalten“/„Taktzahl halten“/„Nur Aussehen“, Taktoperationen und Bindungsregeln,
+- D04/D05: Überschreiben, Pausenauffüllung, Einfügemodus, Zwischenablage, Kopieren/Einfügen/Verschieben/Skalieren/Transponieren und ID-/Zeitabschnittsregeln,
+- X01: `assets/`/`foreign/`, Feldregister und Minimal-/Vollbeispiele, Erhaltung optionaler Felder, Migrationen, read-only Öffnen, Sitzungssicherung/Autosaves und Schreibabbruchsimulationen,
+- Einbindung von `velin-command`/`velin-format` in die C-ABI/Fassade und die sichtbare Anwendung.
+
+Unabhängig davon ist **P0 · Vertrag** weiterzuführen. Konkret offen sind:
 
 - plattformübergreifende Toolchains/SDKs für Windows 11 und Ubuntu 24.04 auf geeigneten Systemen,
 - Beschaffung und lizenzierte Archivierung der Referenzartefakte (MuseScore-Quellstand, FluidR3 GM, VST3-Testträger, FFmpeg, Prüfdateien),
@@ -226,4 +234,4 @@ Der aktuelle technische Stand ist die umgesetzte **Etappe 2** (D01 vollständig,
 - native Testdaten, S/M/L-Dateien, Designmaße und unabhängiger Review,
 - Vervollständigung der Zuordnung Oberfläche/Kernoperation/Testdatei/Verantwortlichkeit.
 
-Toolchain, Qt 6.8.3 und die drei Referenzschriften mit Prüfsumme sind fixiert; die Schriften liegen in `resources/fonts/` und werden von der Anwendung registriert. Die vollständige P0-Checkliste steht in `ROADMAP.md`. Keine neue Etappe und keine P-Stufe wird allein durch den Abschluss von Etappe 2 als begonnen oder bestanden markiert.
+Toolchain, Qt 6.8.3 und die drei Referenzschriften mit Prüfsumme sind fixiert; die Schriften liegen in `resources/fonts/` und werden von der Anwendung registriert. Die vollständige P0-Checkliste steht in `ROADMAP.md`. Keine P-Stufe wird durch einen Etappenabschluss als bestanden markiert; Etappe 4 beginnt nur auf ausdrücklichen neuen Auftrag.

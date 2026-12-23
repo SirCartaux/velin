@@ -1,7 +1,7 @@
 # KNOWN_ISSUES.md — Bekannte Fehler, Risiken und offene Voraussetzungen
 
 Stand: 2026-12-23  
-Status: Etappe 1 (technische Basis, Diagnoseanwendung) und Etappe 2 (vollständiges D01-Datenmodell, D02-Modellkern) sind implementiert. Es gibt **keine bekannten Fehler in den ausgeführten Etappe-1- und Etappe-2-Prüfungen**; die automatisierten Läufe sind bestanden. Es gibt das musikalische Datenmodell, aber **keine Musik-Bedienfunktionen** und keine vollständige Produktkorrektheit im Sinne der Matrix. Die folgenden Punkte sind fehlende Voraussetzungen, Risiken und offene Arbeiten.
+Status: Etappe 1 (technische Basis, Diagnoseanwendung) und Etappe 2 (vollständiges D01-Datenmodell, D02-Modellkern) sind abgeschlossen. Etappe 3 (Bearbeitung, Undo und Speicherung) ist als Zwischenstand begonnen: Revisions-/Befehlssitzung, erste Befehle mit Undo/Redo, vorläufiges natives `.velin`-Format, atomare Sicherung und Journal sind vorhanden. Es gibt **keine bekannten Fehler in den ausgeführten Unit-/Integrationsprüfungen**; die vollständige Etappenprüfung nach Etappe 3 steht jedoch aus. Die sichtbare Anwendung ist weiterhin die Diagnosehülle; Musik-Bedienfunktionen, UI-Anbindung und eine vollständige Produktkorrektheit im Sinne der Matrix fehlen.
 
 Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorhanden, `RESOLVED` = belegt behoben.
 
@@ -9,7 +9,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 
 | ID | Schwere | Status | Bereich | Kurzbeschreibung | Blockiert |
 |---|---|---|---|---|---|
-| ISSUE-001 | Hinweis | IN_PROGRESS | Projekt | Technische Basis, Diagnoseanwendung und vollständiges D01-Datenmodell nebst D02-Modellkern sind vorhanden; Musik-Bedienfunktionen fehlen noch. | Kein Produktnachweis; ab Etappe 3. |
+| ISSUE-001 | Hinweis | IN_PROGRESS | Projekt | Technische Basis, Diagnoseanwendung, D01/D02-Modell, Befehlssitzung, vorläufiges `.velin`-Format, Sicherung und Journal sind vorhanden; Musik-Bedienfunktionen, UI-Anbindung und Etappe-3-Vollständigkeit fehlen noch. | Kein Produktnachweis. |
 | ISSUE-002 | Hoch | IN_PROGRESS | P0 | P0-Vertrag ist teilweise vorbereitet; Gate nicht abgeschlossen. | P1, P0.10. |
 | ISSUE-003 | Hoch | RESOLVED | Toolchain | Qt 6.8.3 ist projektlokal installiert und wird verwendet. | Erledigt; AGL-Linkpunkt separat ISSUE-013. |
 | ISSUE-004 | Hoch | RESOLVED | Schriften | Inter 4.001, Source Serif 4.004 und Bravura 1.482 sind mit den geforderten SHA-256-Werten gebündelt und registriert. | Erledigt; produktive Typografieintegration folgt mit dem Satz. |
@@ -25,18 +25,22 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 | ISSUE-014 | Niedrig | OPEN | Performance | QML-Buildcache ist für die Reproduzierbarkeit deaktiviert (DEC-0013). | Laufzeitoptimierung; OPEN-013. |
 | ISSUE-015 | Hoch | OPEN | Auslieferung | Qt-Frameworks werden nicht gebündelt, die App ist nicht signiert/installierbar aufbereitet; Qt-/Drittlizenzhinweise für ein Bundle stehen aus. | P8, Veröffentlichung. |
 | ISSUE-016 | Niedrig | OPEN | Analyse | `clang-tidy` ist auf dem Host nicht installiert; Clippy und Clang-Static-Analyzer laufen. | Vollständigkeit der optionalen Analyse. |
-| ISSUE-017 | Hoch | OPEN | Format | Der native `.velin`-/P03-Writer und die native Fixture-Konvertierung fehlen; der Generator schreibt Testkit-Dateien. Das D01-Datenmodell und der D02-Modellkern sind vorhanden. | P0.8, X01, Etappe 3. |
+| ISSUE-017 | Hoch | IN_PROGRESS | Format | Ein vorläufiger nativer `.velin`-Writer/Reader ist vorhanden; der P03-Generator schreibt weiterhin Testkit-Dateien. Endgültiger Feldvertrag, native P03-Fixturesuite, Migrationen und read-only Öffnen fehlen. | P0.8, X01, Etappe 3. |
 | ISSUE-018 | Mittel | RESOLVED | Modell | Die früher fehlenden D01-Pflichtfelder (Stil, Mixer, Ressourcen, Zeit-/Formspuren, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen) wurden nachgeführt; `Mark::style_ref` und `Instrument::sound_channel` werden aufgelöst. | Erledigt; fachliche Auswertung in L/W und Feldregister P0.7 bleiben Folgearbeit. |
+| ISSUE-019 | Hoch | IN_PROGRESS | Etappe 3 | Etappe 3 ist unvollständig: Taktart-/Taktoperationen, rhythmische Umverteilung, Überschreiben/Bindungen, Zwischenablage/Transposition/Skalierung und Zeitabschnittsregeln fehlen; die bestehenden Befehle decken nur einen Teil von D04/D05 ab. | Etappenabschluss, D03–D05. |
+| ISSUE-020 | Mittel | IN_PROGRESS | Format/X01 | Der vorläufige `.velin`-Writer hat offene X01-Abweichungen: Ressourcen in `score.json` statt `assets/`/`foreign/`, kein `preview.png`, Ganzzahlen über 2^53 nicht generell als Zeichenketten, optionale Feld-/Vererbungssemantik, Feldregister, Migrationen und read-only Öffnen fehlen. | P0.7, X01-Vertrag, langfristige Dateikompatibilität. |
+| ISSUE-021 | Mittel | OPEN | Verifikation | Nach den Etappe-3-Änderungen wurden `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` nicht erneut ausgeführt; neue Kernschnittstellen sind nicht in C-ABI/Qt eingebunden. | Etappenabschluss, Plattform-/Produktnachweis. |
+| ISSUE-022 | Mittel | OPEN | Sicherung | Journal und atomare Speicherung sind als API vorhanden, aber nicht an eine automatische Sitzungsschicht/Autosave-Kadenz/Wiederherstellungsoberfläche angebunden; Schreibabbruch an jedem Schritt, Voll-Datenträger und Ordneraktualisierung sind nicht getestet. | X01-03, Wiederherstellungsverhalten. |
 | RESOLVED-001 | — | RESOLVED | Übergabe | Ein Ordner `specification` ist nicht vorhanden; die Dateien liegen in der Projektwurzel. | Erledigt durch DEC-0001; keine Umbenennung. |
 
 ## 2. Einzelbeschreibungen
 
-### ISSUE-001 · Technische Basis und Kerndatenmodell vorhanden, Musik-Bedienfunktionen fehlen
+### ISSUE-001 · Technische Basis, Modell, Befehlssitzung und vorläufige Speicherung vorhanden
 
-- Status: `IN_PROGRESS` für die ursprüngliche Aussage „keine musikalische Kernimplementierung“; die ursprüngliche Aussage „keine Anwendung, kein Quellcode“ ist seit Etappe 1 überholt.
-- Befund: Cargo-Workspace mit 21 Paketen, Qt-6.8.3/C++20-Diagnoseanwendung, C-ABI v1, automatisierte Tests und Reproduzierbarkeitsnachweis sind implementiert. Etappe 2 ergänzt das vollständige D01-Datenmodell und den D02-Modellkern in `velin-model`. Es gibt weiterhin keine Befehle, kein Undo/Redo, keinen Satz, keine Wiedergabe, kein Audio, kein MIDI, kein Dateiformat und keine Produktoberfläche.
-- Auswirkung: Die Anwendung startet und die Rust-Qt-Verbindung ist nachgewiesen; die 360 Produktanforderungen bleiben offen. Grüne Infrastruktur- und Modelltests ersetzen keine musikfachliche Produktabnahme.
-- Nächster Schritt: Etappe 3 (Bearbeitung, Undo und Speicherung) nur auf ausdrücklichen neuen Auftrag; unabhängig davon P0 fortsetzen.
+- Status: `IN_PROGRESS`.
+- Befund: Cargo-Workspace mit 21 Paketen, Qt-6.8.3/C++20-Diagnoseanwendung, C-ABI v1, automatisierte Tests und Reproduzierbarkeitsnachweis sind implementiert. Etappe 2 ergänzt das vollständige D01-Datenmodell und den D02-Modellkern; Etappe 3 hat `velin-document`, `velin-command` (erste Befehle, Undo/Redo) und `velin-format` (vorläufiges `.velin`, Sicherung, Journal) hinzugefügt. Es gibt weiterhin keine Produktoberfläche, keine Anbindung der neuen Kernschnittstellen an C-ABI/Qt, keinen Satz, keine Wiedergabe, kein Audio und kein MIDI.
+- Auswirkung: Die Anwendung startet und die Rust-Qt-Verbindung ist nachgewiesen; die 360 Produktanforderungen und die vollständige Etappe 3 bleiben offen. Grüne Infrastruktur-, Modell-, Befehls- und Formattests ersetzen keine musikfachliche Produktabnahme.
+- Nächster Schritt: Etappe 3 fortsetzen (Taktart-/Taktoperationen, Umverteilung, Zwischenablage/Transposition, Formatassets, automatische Sicherung) und die vollständigen Prüfläufe nachführen; unabhängig davon P0 fortsetzen.
 
 ### ISSUE-002 · P0 nicht abgeschlossen
 
@@ -147,12 +151,12 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 - Auswirkung: Eine zusätzliche Analyseklasse fehlt; die geforderte statische Analyse ist durch die vorhandenen Werkzeuge belegt.
 - Nächster Schritt: Bei Bedarf `clang-tidy` installieren und die optionalen Prüfungen in `check.sh` aufnehmen; keine verpflichtende Abhängigkeit für die Builds.
 
-### ISSUE-017 · Nativer `.velin`-/P03-Writer fehlt
+### ISSUE-017 · Nativer `.velin`-/P03-Writer ist vorläufig vorhanden
 
-- Status: `OPEN`.
-- Befund: Der P03-Generator schreibt `velin.p03-fixture/1` (TSV/JSON), nicht das native `.velin`-Format. Das D01-Datenmodell und der D02-Modellkern sind in Etappe 2 vorhanden; X01-Feldvertrag und Speicherung (Etappe 3) fehlen noch.
-- Auswirkung: Native P03-Dateien und der native P03-Test können noch nicht erzeugt werden. Die Testkit-Dateien sind kein Produktformat.
-- Nächster Schritt: Mit Etappe 3 und dem X01-Feldvertrag einen nativen Writer und die Konvertierung der Testkit-Szenarien bauen; P0.8/P0.7 nachführen.
+- Status: `IN_PROGRESS`.
+- Befund: Ein nativer `.velin`-Writer/Reader mit Ordner-/ZIP64-Paket, Manifest und Prüfsummen ist seit Etappe 3 vorhanden (DEC-0020, Commit `d6feaa7`). Der P03-Generator schreibt weiterhin `velin.p03-fixture/1` (TSV/JSON), nicht das native `.velin`-Format. Der X01-Feldvertrag ist nicht eingefroren; native P03-Fixtures fehlen.
+- Auswirkung: Native P03-Dateien und der native P03-Test können noch nicht erzeugt werden. Die Testkit-Dateien sind kein Produktformat. Vor der Feldeinfrierung erzeugte `.velin`-Dateien sind keine zugesicherte Langzeitkompatibilität.
+- Nächster Schritt: Mit dem X01-Feldvertrag den vorläufigen Writer finalized und die Konvertierung der Testkit-Szenarien bauen; P0.8/P0.7 nachführen.
 
 ### ISSUE-018 · D01-Pflichtfelder wurden in Etappe 2 nachgeführt
 
@@ -161,6 +165,34 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 - Lösung: Auf den Folgebefehl hin wurden die Felder nach DEC-0019 als eigene Module `style`, `resource`, `mixer`, `form`, `attributes` und `layout` sowie durch Ergänzungen an Dokument, Satz, Instrument, Zeile, Sicht, Zeichen, Ausführung und Validierung implementiert. `Mark::style_ref` und `Instrument::sound_channel` werden gegen das Stil- beziehungsweise Mixermodell geprüft. Die vollständigen W06-Ausführungswerte sind Bestandteil von `EventExecution`.
 - Auswirkung: `REQ-D01-01` ist `VERIFIED`; `OPEN-016` ist `RESOLVED`. Die fachliche Auswertung der Form-/Zeitspuren, Mixer- und Stilfelder sowie der X01-Feldvertrag bleiben spätere, ausdrücklich benannte Arbeit.
 - Nachweise: 16 Unit-, 47 Integrations- und ein Dokumentationstest in `velin-model`; 79 Workspace-Tests; Debug-, Release- und Reproduzierbarkeitslauf bestanden (Details `TESTING.md`).
+
+### ISSUE-019 · Etappe 3 ist unvollständig
+
+- Status: `IN_PROGRESS`.
+- Befund: Umgesetzt sind Dokumentrevision, Befehlssitzung, Undo/Redo, erste Ereignis-/Kopf-/Wertbefehle, vorläufiges `.velin`-Format, atomare Dateisicherung mit Rotation und Journal/Recovery. Taktart-/Gültigkeitsdaten, lokale/unabhängige Achsen, rhythmische Umverteilung, Überschreiben/Bindungen, Taktoperationen, Zwischenablage, Verschieben/Skalieren/Transponieren und Zeitabschnittsregeln fehlen.
+- Auswirkung: Die Etappe-3-Acceptance ist nicht vollständig. Die vorhandenen Befehle decken nur einen Teil von D04/D05 ab; die 100.000-Änderungen-Prüfung belegt Transaktions-/Undo-Fähigkeit, nicht die vollständige Befehlssemantik.
+- Nächster Schritt: D03/D04-Pakete zu Taktart/Takt/Umverteilung und D05-Pakete zu Zwischenablage/Transformation bauen; jeden Schritt mit eigenen Tests, Registereintrag und Handoff belegen.
+
+### ISSUE-020 · Vorläufiges Format hat offene X01-Abweichungen
+
+- Status: `IN_PROGRESS`.
+- Befund: Das Paket enthält `manifest.json`, `score.json`, `music/`-Blöcke zu 32 Takten, `styles/`, `views/` und `mixer.json`. Ressourcen stehen derzeit in `score.json`; `assets/` und `foreign/` mit Prüfsummenobjekten sowie `preview.png` fehlen. Ganzzahlen über 2^53 werden nicht generell als Zeichenketten serialisiert; fehlende optionale Felder und Null-Semantik sind noch nicht serdegerecht getrennt; Feldregister/Minimal-/Vollbeispiele, Migrationen und read-only Öffnen stehen aus.
+- Auswirkung: X01-01/X01-02 sind `IN_PROGRESS`, nicht `VERIFIED`. Ein Formatvertrag und die Langzeitkompatibilität sind noch nicht zugesichert. Das Ablehnen abweichender Manifestversionen/Pflichtmerkmale ist vorhanden, aber unbekannte Hauptversionen werden nicht schreibgeschützt geöffnet.
+- Nächster Schritt: Feldregister mit Typen/Einheiten/Standard/Grenzen/Abhängigkeit/Beispielen (Minimal-/Vollbeispiel) in P0.7 einfrieren, `assets/`/`foreign/` und optionale Felder implementieren, Migrationen/read-only-Route mit Tests belegen.
+
+### ISSUE-021 · Vollständige Etappenprüfung nach Etappe 3 steht aus
+
+- Status: `OPEN`.
+- Befund: Nach dem Etappe-3-Zwischenstand wurden `cargo test --workspace` (95 Tests), gezieltes Clippy und die Lizenzprüfung (37 externe Pakete) ausgeführt. `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` wurden seitdem nicht erneut ausgeführt. `velin-command`/`velin-format` sind nicht in C-ABI/Qt eingebunden.
+- Auswirkung: Die vertraglich vorgesehene vollständige Qualitäts- und Reproduzierbarkeitsprüfung ist für den aktuellen HEAD nicht belegt. Die sichtbare Anwendung enthält weiterhin keine Befehlssitzung und kein Speichern.
+- Nächster Schritt: Vor einem Etappenabschluss Format, Clippy, Lizenz/Register, CMake/CTest, Release und Reproduzierbarkeit vollständig laufen lassen und die Logs/Nachweise in `TESTING.md`/`SESSION_HANDOFF.md` nachführen; C-ABI-Anbindung separat planen.
+
+### ISSUE-022 · Journal/Autosave noch nicht an eine Sitzung angebunden
+
+- Status: `OPEN`.
+- Befund: `Journal::begin`/`append`/`recover_journal` und `save_velin` sind als Rust-API vorhanden. Es gibt keine Sitzungsschicht, die nach jeder Änderung automatisch journalisiert, nach einer Sekunde synchronisiert, alle 60 s/200 Änderungen einen Zwischenstand schreibt, den letzten Stand rotiert oder eine Wiederherstellungswahl (Original/Kopie) anbietet. Schreibabbruch an jedem Schritt, Voll-Datenträger/Zielwechsel und Ordneraktualisierung sind nicht implementiert/getestet.
+- Auswirkung: X01-03 ist nur teilweise umgesetzt. Ein Absturz kann durch die Primitive sicher wiederhergestellt werden, aber die Anwendung nutzt sie noch nicht automatisch.
+- Nächster Schritt: Sitzungsspeicher/Workspace-Orchestrierung entwerfen, die `DocumentSession` und `velin-format` verbindet; Autosave-/Recovery-Ablauf, Schreibfehler und UI-/C-ABI-Übergabe mit Tests belegen.
 
 ### RESOLVED-001 · Abweichung beim Spezifikationspfad
 

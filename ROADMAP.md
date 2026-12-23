@@ -2,11 +2,11 @@
 
 - Stand: 2026-12-23
 - Aktuelle Freigabestufe: **P0 · Vertrag in Arbeit**.
-- Aktiver Entwicklungsstand: **Etappe 2 · Musikalisches Datenmodell umgesetzt (D01 vollständig, D02-Modellkern)**; noch keine Produktoberfläche, keine Produktmessung, keine Produktabnahme.
+- Aktiver Entwicklungsstand: **Etappe 2 abgeschlossen (D01 vollständig, D02-Modellkern); Etappe 3 · Bearbeitung, Undo und Speicherung in Bearbeitung** (Befehlssitzung, Undo/Redo, vorläufiges `.velin`, Sicherung und Journal); noch keine Produktoberfläche, keine Produktmessung, keine Produktabnahme.
 
 Die Reihenfolge der **Freigabestufen P0–P8** ist durch P04 verbindlich. Eine Stufe beginnt erst, wenn die vorherige ihre Austrittsbedingung nachweislich erfüllt hat. Jede Stufe muss die Tests aller früheren Stufen weiter bestehen. Ein Zwischenstand wird ausdrücklich als Prototyp oder Teilversion bezeichnet.
 
-Die **16 Entwicklungsetappen** aus `Prompts/README.md` sind davon getrennte Arbeitspakete. Ein ausdrücklich erteilter Etappenauftrag schließt keine P-Stufe ab. Etappe 1 wurde ausdrücklich beauftragt und umgesetzt (DEC-0009); Etappe 2 wurde ausdrücklich beauftragt und als D01-Datenmodell mit D02-Modellkern umgesetzt (DEC-0017, DEC-0019). Etappe 3 beginnt nur auf neuen Auftrag.
+Die **16 Entwicklungsetappen** aus `Prompts/README.md` sind davon getrennte Arbeitspakete. Ein ausdrücklich erteilter Etappenauftrag schließt keine P-Stufe ab. Etappe 1 wurde ausdrücklich beauftragt und umgesetzt (DEC-0009); Etappe 2 wurde ausdrücklich beauftragt und als D01-Datenmodell mit D02-Modellkern abgeschlossen (DEC-0017, DEC-0019). Etappe 3 wurde ausdrücklich beauftragt und ist als Zwischenstand in Bearbeitung (DEC-0020, DEC-0021); D03–D05 und X01 sind noch nicht vollständig.
 
 ## 1. Stufenübersicht
 
@@ -36,8 +36,8 @@ Die detaillierten verbindlichen Fassungen stehen in P04 und in `REQUIREMENTS.tsv
 | P0.4 · Toolchain- und Schriftfixierung | Rust-2024-Toolchain, Qt 6.8, C++20-Compiler, CMake und Plattform-SDKs versionieren; Inter 4.001, Source Serif 4.004 und Bravura 1.482 mit SHA-256 feststellen, fehlende Dateien als Fehler melden. | teilweise | Rust 1.99.0, Qt 6.8.3 (lokal), C++20, CMake 4.4.3 und die drei Schriften sind fixiert und belegt. Windows-/Ubuntu-Toolchains und weitere Plattform-SDKs fehlen. |
 | P0.5 · Referenzartefakte und Lizenzen | MuseScore-Studiostand 4.7.8/f40e076, Handbuch-/Inventarquellen, FluidR3 GM 3.1-5.2, VST3-Testträger, FFmpeg und Testkorpora lokal archivieren; Herkunft, Prüfsummen und Lizenzen dokumentieren. | offen | Keine stillschweigende Netzabhängigkeit; Rechteprüfung vor Übernahme. |
 | P0.6 · Inventar-Triage | 646 Instrumente, 41 Vorlagen, 274 Aktionen, 153 Handbuchseiten und 71 Stimmungen klassifizieren, mit Tests verbinden und Abdeckung ausweisen. | offen | `REQUIREMENTS.tsv` enthält 1.185 Einzeleinträge; Klassifikation und Nachweise fehlen. |
-| P0.7 · Befehls- und Feldregister | Einheitliche Befehls-IDs, Namen, Aliase, Zieltypen, Parameter, Vorschauen, Kürzel und Suchbegriffe; vollständiges Feldverzeichnis aus D/N/W mit Typ, Einheit, Standard, Grenzen, Abhängigkeiten und Minimal-/Vollbeispielen; ABI- und Formatvertrag. | offen | Noch kein Schema, keine Codegenerierung, keine Signatur. |
-| P0.8 · Prüfdaten und Designmaße | S/M/L-Nativedateien, „Faden“, Erkennungsmelodie, NT-/W10-Eingaben, Importkorpora, V01–V04-Maße und Referenzrenderer-Bedingungen unabhängig festlegen und archivieren. | teilweise | S/M/L-Testkit-Generator, deterministische Manifeste und Reproduzierbarkeitsnachweis vorhanden; native `.velin`-Dateien, übrige Prüfdaten, Designmaße und Referenzrenderer fehlen. |
+| P0.7 · Befehls- und Feldregister | Einheitliche Befehls-IDs, Namen, Aliase, Zieltypen, Parameter, Vorschauen, Kürzel und Suchbegriffe; vollständiges Feldverzeichnis aus D/N/W mit Typ, Einheit, Standard, Grenzen, Abhängigkeiten und Minimal-/Vollbeispielen; ABI- und Formatvertrag. | offen | Ein vorläufiger nativer Writer/Reader in `velin-format` definiert einen ersten Paketaufbau (DEC-0020); das Feldregister, die Schemagenerierung, der ABI-Vertrag und die Minimal-/Vollbeispiele fehlen. |
+| P0.8 · Prüfdaten und Designmaße | S/M/L-Nativedateien, „Faden“, Erkennungsmelodie, NT-/W10-Eingaben, Importkorpora, V01–V04-Maße und Referenzrenderer-Bedingungen unabhängig festlegen und archivieren. | teilweise | S/M/L-Testkit-Generator, deterministische Manifeste und Reproduzierbarkeitsnachweis vorhanden; ein vorläufiger nativer `.velin`-Writer/Reader existiert. Native P03-Fixtures, übrige Prüfdaten, Designmaße und Referenzrenderer fehlen. |
 | P0.9 · Vollständige Zuordnung | Jeder MS-Fall, NT-Fall, W10-Fall und Inventareintrag erhält endgültig Modul, Testdatei/Testfall, Verantwortlichkeit und Status; Abhängigkeiten zu P1–P8 werden sichtbar. | teilweise | 360 Matrixfälle je genau einem finalen Modul zugeordnet (CTest `velin.requirements.register`); Oberflächenpfad, Kernoperation, Testdatei und Verantwortlichkeit fehlen. |
 | P0.10 · Unabhängiger Review und Gate | Prüfdaten und Designmaße gegen Spezifikation reviewen; offene Entscheidungen schließen oder Freigaben gezielt sperren; `GATE-P0` tatsächlich durchführen. | offen | Erst nach P0.4–P0.9 möglich. |
 
@@ -110,7 +110,7 @@ Die detaillierten verbindlichen Fassungen stehen in P04 und in `REQUIREMENTS.tsv
 | FluidR3 GM, VST3-Testträger, FFmpeg | P0.5, P5 | Nicht gesichert. | Kein authentischer Basisklang-/VST3-/Videoexportnachweis. |
 | Befehls- und Feldregister | P0.7, P1–P6 | Noch nicht eingefroren. | Befehle, Format- und ABI-Verträge nicht prüfbar. |
 | Referenzdateien und Testkorpora | P0.8, P4–P6 | Nicht vorhanden. | Import-, Roundtrip- und Erkennungstests nicht durchführbar. |
-| Native P03-`.velin`-Dateien | P0.8, P1–P6 | Abhängig von X01-Feldvertrag und Speicherung (Etappe 3). Das D01-Datenmodell und der D02-Modellkern liegen vor. | P03-Produktlauf nicht durchführbar; Testkit-Format ist kein Ersatz. |
+| Native P03-`.velin`-Dateien | P0.8, P1–P6 | Ein vorläufiger nativer `.velin`-Writer/Reader liegt vor; endgültiger X01-Feldvertrag, Asset-/Fremdblöcke, Migrationen und native P03-Fixtures fehlen. | P03-Produktlauf nicht durchführbar; Testkit-Format ist kein Ersatz. |
 | Windows-/Ubuntu-Systeme | P0.4, P7, P8 | Auf macOS-Host nicht verfügbar. | Plattformabnahme offen. |
 | Referenzhardware | P0.8, P2, P8 | Host ist M1 Pro/16 GB, nicht die P03-Referenz. | P03-Messwerte nicht als Abnahme verwendbar. |
 | Qt-6.8.3/AGL-Linkstub | P0.4, P8 | macOS-27-SDK hat keinen Link-Stub; CMake-Arbeitsumgebung aktiv (ISSUE-013). | Kein akuter Fehler; Risiko bei künftigen macOS-Updates. |
@@ -118,6 +118,6 @@ Die detaillierten verbindlichen Fassungen stehen in P04 und in `REQUIREMENTS.tsv
 
 ## 5. Verbindliche Fortsetzung
 
-Der aktive Entwicklungsstrang ist die abgeschlossene **Etappe 2** (D01 vollständig, D02-Modellkern). **Etappe 3 · Bearbeitungslogik, Undo und Speicherung** beginnt nur auf ausdrücklichen neuen Auftrag. Unabhängig davon ist die Freigabestufe **P0 · Vertrag** weiterzuführen: Referenzbeschaffung (P0.5), Inventar-Triage (P0.6), Befehls-/Feldregister (P0.7), native Prüfdaten (P0.8), vollständige Zuordnung (P0.9) und unabhängiger Review (P0.10); P0.4 bleibt wegen der plattformübergreifenden Toolchains teilweise offen.
+Der aktive Entwicklungsstrang ist die **Etappe 3 · Bearbeitung, Undo und Speicherung** (D03–D05, X01), ausdrücklich beauftragt und in Bearbeitung. Etappe 2 ist abgeschlossen. Unabhängig davon ist die Freigabestufe **P0 · Vertrag** weiterzuführen: Referenzbeschaffung (P0.5), Inventar-Triage (P0.6), Befehls-/Feldregister (P0.7), native Prüfdaten (P0.8), vollständige Zuordnung (P0.9) und unabhängiger Review (P0.10); P0.4 bleibt wegen der plattformübergreifenden Toolchains teilweise offen.
 
-Die Codebasis für die technische Basis existiert aufgrund des ausdrücklichen Etappe-1-Auftrags (DEC-0009), das musikalische Datenmodell mit vollständigem D01 auf dem Folgebefehl (DEC-0017, DEC-0019). Die Freigabestufen P0–P8 bleiben davon getrennt. P1 setzt den Abschluss von P0 und einen eigenen Auftrag voraus; Etappe 3 setzt einen eigenen Etappenauftrag voraus.
+Die Codebasis für die technische Basis existiert aufgrund des ausdrücklichen Etappe-1-Auftrags (DEC-0009), das musikalische Datenmodell mit vollständigem D01 auf dem Folgebefehl (DEC-0017, DEC-0019), der Etappe-3-Zwischenstand auf dem ausdrücklichen Etappe-3-Auftrag (DEC-0020, DEC-0021). Die Freigabestufen P0–P8 bleiben davon getrennt. P1 setzt den Abschluss von P0 und einen eigenen Auftrag voraus; Etappe 4 setzt einen neuen Etappenauftrag voraus.

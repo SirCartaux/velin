@@ -102,7 +102,7 @@ Diese Werte sind keine Messergebnisse, sondern Architekturvorgaben für die spä
 
 Die Obergrenzen sind keine Vorreservierungen. Bei Speicherdruck werden zuerst unsichtbare Kacheln, geschlossene Auszüge und Verlauf im Speicher geräumt. Aktive Töne, ungespeicherte Daten und die sichtbare Partitur sind geschützt.
 
-## 5. Entwicklungsmikrobenchmarks der Etappen 1 und 2
+## 5. Entwicklungsmikrobenchmarks der Etappen 1 bis 3
 
 ### 5.1 Etappe 1
 
@@ -143,6 +143,12 @@ Der Benchmark bildet den **Notenereignis-Kern** der P03-Profile S, M und L als `
 - Die Validierung prüft Identitäten, Takt-/Stimmenordnungen, Teilungshierarchie und Anker; die gemessene M-Validierung umfasst 36.864 Ereignisse, die L-Validierung 442.368 Ereignisse.
 
 Die Ergebnisse belegen für den Etappe-2-Umfang die Speichergröße der Kernobjekte und eine lineare, beherrschbare Modellverarbeitung. Sie sind **kein** Nachweis der P03-Grenzwerte für Prozessspeicher, Öffnungszeit, Layout, Wiedergabe oder Bedienung; diese Messstrecken bleiben bis zum Vorliegen der zugehörigen Produktfunktionen offen.
+
+### 5.3 Etappe 3 · Korrektheitslauf ohne P03-Benchmark
+
+Etappe 3 hat **keinen neuen Produkt- oder P03-Benchmark** hervorgebracht. Gemessen wurde lediglich die Laufzeit des Debug-Testprozesses für die 8 Befehlstests in `crates/velin-command/tests/commands.rs`: **5,50 s** am 2026-12-23 auf demselben Host (M1 Pro, 16 GB, macOS 27.0.1, Rust 1.99.0, Debug-Profil; `build/workspace-tests-stage3-1.log`). Darin enthalten ist `hundred_thousand_changes_validate_and_round_trip`: 100.000 `SetHeadPitch`-Ausführungen, 100.000 Undo- und 100.000 Redo-Schritte mit Validierung. Das ist **kein** Leistungsbenchmark: Er misst eine wiederholte Kopfhöhenänderung an einem Ereignis, nicht Speichern, Öffnen, Layout, Audio oder allgemeine Befehle. Es wurden keine Journal-, Sicherungs-, Format- oder Streamingleistung und kein RSS gemessen.
+
+Die P03-Messstrecken für Speichern und Öffnen bleiben offen, bis die vollständige Etappe-3-Speicherung und eine native P03-Fixturesuite vorliegen.
 
 ## 6. Messprotokoll
 

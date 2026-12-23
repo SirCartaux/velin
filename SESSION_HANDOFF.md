@@ -1,158 +1,161 @@
 # SESSION_HANDOFF.md — Wiedereinstieg in die nächste Sitzung
 
 - Stand: 2026-12-23
-- Übergebenes Arbeitspaket: **Etappe 2 · Musikalisches Datenmodell** (D01 vollständig, D02-Modellkern; DEC-0017, DEC-0019)
+- Übergebenes Arbeitspaket: **Etappe 3 · Bearbeitung, Undo und Speicherung** (in Bearbeitung; D03–D05 und X01 noch nicht vollständig)
 - Freigabestufe: **P0 · Vertrag in Arbeit** (nicht abgeschlossen)
-- Nächster Schritt: **Etappe 3 nur auf ausdrücklichen neuen Auftrag**; ohne neuen Auftrag P0-Fortsetzung
-- Musikalische Kernimplementierung: **D01-Datenmodell und D02-Modellkern vorhanden; keine Musik-Bedienfunktionen**
+- Nächster Schritt: **Etappe 3 fortsetzen**; danach P0-Arbeit und erst auf neuen Auftrag Etappe 4
+- Musikalische Kernimplementierung: **D01-Datenmodell und D02-Modellkern abgeschlossen; Befehlssitzung, Undo/Redo, erstes `.velin`-Format, Sicherung und Journal vorhanden; keine Produkt-UI-Anbindung**
 
 ## 1. Wichtigste Aussage
 
-Vélin hat die **technische Basis aus Etappe 1** und das **D01-Datenmodell mit D02-Modellkern** in `velin-model`. Enthalten sind Dokumente, Sätze, Abschnitte, Instrumente, Zeilen, Takte, vier Stimmen, Ereignisse, Notenköpfe, Pausen, Vorschläge, Teilungen, Zeitanker, Zeichen, Halteketten, verknüpfte Zeilen und Sichten mit Validierung. Auf Folgebefehl wurden die D01-Pflichtfelder ergänzt: Stil, Mixer, Ressourcen, globale Zeit-/Formspuren, Spielbereich und Wechselspur, Schlüssel-/Tonartspuren, Sicht-Layout, lokale Stilabweichungen und die W06-Ausführungswerte.
+Etappe 2 ist abgeschlossen (D01 vollständig, D02-Modellkern). In Etappe 3 wurden bisher drei Pakete umgesetzt:
 
-Dazu kommen **64 Modelltests** (16 Unit, 47 Integration, 1 Dokumentationstest) und ein Modellbenchmark für die P03-Notenlast S/M/L. Der Workspace hat **79 bestandene Rust-Tests**.
+1. **Dokumentrevision**: `velin-document` liefert `Revision` und `DocumentSnapshot`.
+2. **Befehlssitzung**: `velin-command` führt validierte Befehle atomar aus, verwaltet Revisionen, Undo/Redo, Auswahl/Cursor, Dirty-Zustand und Wiederholungszweige. Acht Integrationstests beinhalten 100.000 Änderungen mit vollständigem Undo und Redo.
+3. **Natives Format und Sicherung**: `velin-format` schreibt und liest `.velin` als ZIP64- oder Ordnerpaket, trennt Manifest, Score-Skelett, Musikblöcke (32 Takte), Styles, Views und Mixer, prüft SHA-256, speichert atomar mit rotierenden Sicherungen und führt ein wiederherstellbares Journal.
 
-Das ist weiterhin **keine Musiknotationssoftware im Produktsinn**: Befehle, Undo/Redo, Satz, Notendarstellung, Wiedergabe, Audio, MIDI, native Dateiformate und Produkt-UI fehlen vollständig. Die sichtbare Qt-Anwendung ist weiterhin die Diagnosehülle aus Etappe 1.
+Der Workspace hat aktuell **95 bestandene Rust-Tests**. Die Qt-Anwendung bindet die neuen Schichten noch nicht an. Es ist weiterhin keine Produktoberfläche und keine P-Abnahme erreicht.
 
-**P0 ist nicht abgeschlossen, P1 ist nicht begonnen, Etappe 3 ist nicht begonnen.** Etappe 2 wurde ausdrücklich beauftragt und einschließlich der D01-Restfelder abgeschlossen (DEC-0017, DEC-0019); die P-Stufen bleiben getrennte Freigabestufen. Die 360 Matrixfälle bleiben Produkt-Solltests; keiner wurde ausgeführt.
+**Etappe 3 ist nicht abgeschlossen.** Es fehlen unter anderem Taktart-/Taktoperationen, rhythmische Umverteilung, Zwischenablage/Transposition, Ressourcen- und Fremdblöcke im Paket, Feldregister/Migrationen, read-only Öffnen und die automatische Sitzungssicherung. **P0 ist nicht abgeschlossen, P1 ist nicht begonnen.**
 
 ## 2. In dieser Sitzung tatsächlich umgesetzt
 
-- Neue Module in `velin-model`: Anker, Ereignisse/Köpfe/Vorschläge, Zeichen/Linien, Takt/Zeit, Tonhöhe, Rhythmus/Teilungen, Dokumentmodell, Validierung und Sichten.
-- D01-Pflichtfelder nach DEC-0019:
-  - Dokument: Stilregister mit Default-Stil, Mixer, Ressourcenverzeichnis; Pflichtklangkanäle der Instrumente.
-  - Satz: globale Zeitspuren als geordnete Verweise auf Positionszeichen, Formeinträge mit stabilen IDs/Ankern/Zielen, Instrumentenwechselspur.
-  - Zeile: Notenschlüssel- und Tonartspur; Instrument: Spielbereich und Wechselspur.
-  - Sicht: Papier, Stilbasis, lokale Umbrüche, Positionsabweichungen; Zeichen: lokale Stilabweichungen.
-  - Ereignis: W06-Zeitversatz ±500 ms, klingende Dauer 1–400 %, Anschlag absolut/relativ ±127 und Feinabstimmung ±1200 Cent als exakte rationale Ausführungswerte.
-  - Instrumentenwechsel sind eigenständige Einträge der Wechselspur; die frühere Zeichenart `MarkKind::InstrumentChange` entfällt, um keine doppelte Wahrheit zu führen.
-- Dokument-, Satz-, Abschnitts-, Instrument-, Zeilen- und Taktmodell mit stabilen UUIDv4-Identitäten.
-- Vier feste Stimmen pro Zeile; Akkorde und Pausen; Notenköpfe mit geschriebener/klingender Tonhöhe, Feinstimmung, Versetzungszeichen, Saite/Bund oder Schlag-ID.
-- Exakte Zeit über `velin-time`; Notenwerte von Maxima bis 1/1024, 0–4 Punkte, geschachtelte Teilungen bis 16 Ebenen; Vorschlagsgruppen ohne metrische Dauer.
-- Zeitanker als Takt-ID, rationaler Offset und Grenzbindung; Normalisierung des Taktendes auf den Folgetakt bzw. das Satzende.
-- Zeichen mit typgerechten Ankern (Kopf, Ereignis, zwei Köpfe, Ereignisbereich, Position, Zeitspanne), Geltung, Parametern, Wiedergabemodus, Stilreferenz, lokalen Stilabweichungen, Liniengeometrie und Erstellungsreihenfolge.
-- Haltekettenprüfung (Adjazenz, Stimme, Tonhöhe, Verzweigungen), Zeilenverknüpfung, Sichten und Stimmmasen ohne kopierte Musik.
-- Öffentliche Validierung (`Document::validate`, `Score::validate`) mit `ValidationCode`/`ValidationError`; zusätzliche Prüfungen für Stilbasen/-referenzen, Ressourcen, Mixerziele und Klangkanäle, Spielbereiche, Wechselspuren, Schlüssel-/Tonartspuren, Zeit-/Formspuren, Sicht-Layout, W06-Grenzen und Ausführungsfelder.
-- 16 Unit-Tests, 47 Integrationstests und ein Dokumentationstest in `velin-model`; deterministischer P03-M-Notentest mit 36.864 Ereignissen; Eigenschaftstest der Dauerarithmetik; Speichergrößenprüfungen.
-- Benchmark `velin-model-bench` für den Notenereignis-Kern der P03-Profile S/M/L; drei Release-Läufe je Profil mit Aufbau-, Validierungs- und Peak-RSS-Werten.
-- Neue Abhängigkeit `getrandom 0.4.4` für die UUIDv4-Erzeugung; Lizenzprüfung und `THIRD_PARTY.md` erweitert.
-- Projektgedächtnis, Architektur, Register, Test-, Performance-, Risiko-, README-, Roadmap- und Übergabedokumentation auf den Etappe-2-Abschluss gebracht.
+### 2.1 Befehlskern und Undo/Redo
 
-**Nicht umgesetzt:** Befehle/Undo/Redo, Satz/Notenrendering, Wiedergabe, Audio, MIDI, native `.velin`-Dateien, Produkt-UI, Barrierefreiheits-APIs, Paketierung und alle Produkttests. Die fachliche Auswertung der D01-Felder in Satz, Wiedergabe, Mischung und Stil sowie die D02-Zerlegung/Projektion folgen in den Fach-Etappen.
+- `velin-document`: Monotone `Revision` mit Überlaufschutz; `DocumentSnapshot` mit `Arc<Document>` für billige, unveränderliche Lesestände.
+- `velin-command`: `DocumentSession` mit genau einem Schreiber je Dokument, Revisionsprüfung, Validierung vor der Veröffentlichung, Rollback einer ausgeführten Änderung bei nachfolgender Validierungsverletzung, Vergiftung bei fehlgeschlagenem Rollback.
+- Undo/Redo über inverse Befehle mit Auswahl- und Cursorwiederherstellung; neue Änderung verwirft den Wiederholungszweig. Fehler ändern Revision, Auswahl und Cursor nicht.
+- Dirty-Zustand wird aus der Inhaltsgleichheit zur zuletzt gespeicherten Fassung abgeleitet; `from_saved` übernimmt eine geladene Revision und markiert das Dokument als sauber.
+- Acht Integrationstests in `crates/velin-command/tests/commands.rs`, darunter:
+  - Einfügen, Löschen, Wert-/Kopfhöhenänderungen und Akkordkopf-Verwaltung,
+  - ungültige Befehle ohne Veröffentlichung,
+  - Undo-/Redo-Wiederherstellung von Auswahl und Cursor,
+  - Wiederholungszweig-Verwerfung,
+  - veraltete Revision und Dirty-Nachführung,
+  - **100.000 Änderungen** mit Undo/Redo-Rundlauf.
+- Die Befehle validieren und übernehmen Änderungen atomar; Musikdaten gehen bei einem Fehler nicht verloren. Die vollständige D04-/D05-Befehlsoberfläche ist noch nicht umgesetzt.
+
+### 2.2 Modellserialisierung
+
+- `velin-time`: exakte Serialisierung von `Rational64` als Zähler-/Nennerzeichenketten.
+- `velin-model`: Serde-Derivate für die öffentlichen Modelltypen und eine String-Repräsentation für `ObjectId`.
+- Die Format-Rundlauftests belegen die verlustfreie Rekonstruktion eines vollständigen Dokuments mit 33 Takten, Ereignissen, Stil, Mixer, Ressourcen, Ansichten und Markierungen.
+
+### 2.3 Natives `.velin`-Format
+
+- `velin-format` schreibt und liest ZIP64-Container mit UTF-8-Namen, Deflate Stufe 3 und zusätzlich denselben Ordneraufbau.
+- Manifest mit Formatname `Vélin`, Version `1.0`, Dokument-ID, Revision, Satzreihenfolge sowie Pfad, Länge und SHA-256 aller Nutzdateien außer dem Manifest.
+- Kanonisches JSON: Objektfelder nach UTF-8-Bytes sortiert, Texte NFC, LF-Zeilenenden, kompakte Ausgabe.
+- `score.json`, `music/<satz-id>/<erste-takt-id>.json` mit 32-Takt-Blöcken, `styles/<id>.json`, `views/<id>.json`, `mixer.json`.
+- Musikblöcke enthalten Ereignisse, Köpfe, Teilungen und Zeichen; übergreifende Markierungen liegen im Startblock. Das Score-Skelett enthält keine Ereignisse.
+- Manifestversion und Pflichtmerkmale werden geprüft; unbekannte Versionen und Merkmale enden mit einem Formatfehler.
+- **Noch nicht umgesetzt:** `assets/` und `foreign/` (Ressourcen stehen derzeit in `score.json`), `preview.png`, generelle Zeichenketten für Ganzzahlen über 2^53, Erhaltung unbekannter optionaler Felder, Feldregister/Minimal-/Vollbeispiele.
+
+### 2.4 Atomares Speichern und Sicherung
+
+- `save_velin` schreibt in eine temporäre Datei im Zielordner, synchronisiert, liest und validiert das Paket erneut und ersetzt erst dann die Zieldatei atomar.
+- Optionale Prüfung der erwarteten Vorfassung per SHA-256; abweichende Fremdfassungen werden nicht überschrieben.
+- Fünf lokale Sicherungen werden rotiert; die Zieldatei bleibt bis zum erfolgreichen Austausch lesbar. Die Sicherungsübernahme wird vor dem Austausch gegen die erwartete Vorfassung geprüft.
+- `save_velin` ist der sichere Ersetzungspfad mit optionaler Prüfung der erwarteten Vorfassung; `write_velin` nutzt ihn ohne diese Prüfung. `write_folder` schreibt ausschließlich neue Ziele; eine bestehende Ordnerstruktur wird nicht ersetzt.
+- Journal (`Journal::begin`/`append`, `recover_journal`) mit Kanonischer Dokumentprüfung, fortlaufender Sequenz, Basis-Prüfsumme, Länge, Prüfsumme und Synchronisierung je Eintrag. Recovery verwendet nur vollständige gültige Blöcke bis zum ersten ungültigen oder unvollständigen Block.
+- **Noch nicht umgesetzt:** automatische Sitzungsschicht mit Journalanbindung, Autosave nach einer Sekunde/200 Änderungen, Schreibabbruchsimulation an jedem einzelnen Schritt, Voll-Datenträger-/Zielwechselpfad, Ordneraktualisierung mit Manifestwechsel zuletzt, Wiederherstellungs-UI und read-only Öffnen unbekannter Versionen.
+
+### 2.5 Tests, Lizenzen und Nachweise
+
+- Neue externe Abhängigkeiten: `flate2`, `unicode-normalization`, `zip` (sowie die transitiven Deflate-/ZIP-/Unicode-Pakete). Lizenzprüfung und `THIRD_PARTY.md` nachgeführt.
+- `velin-format`: 1 Unit-Test und 5 Integrationstests (Ordner-/ZIP-Rundlauf, Korruptions-/Versionsmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery).
+- `velin-command`: 8 Integrationstests; `velin-document`: 1 Unit-Test; `velin-time`: zusätzlicher Serde-Test.
+- `cargo test --workspace --locked`: **95 Tests bestanden, 0 fehlgeschlagen**.
+- Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command` und `velin-format` mit `--all-targets --all-features --locked -- -D warnings`: bestanden.
+- Lizenzprüfung: 21 Workspace-Pakete, 37 externe Cargo-Pakete zulässig.
+- **Noch nicht erneut ausgeführt:** `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` nach den Etappe-3-Änderungen. Die letzten vollständigen Läufe belegen Etappe 2 und sind nicht als Etappe-3-Nachweis zu verwenden.
+- Keine neue P03-/UI-/Audioleistungsmessung. Gemessen wurde lediglich die Testlaufzeit des 100.000-Änderungen-Debugtests (ca. 5,5 s im Test-Harness, kein Benchmark).
 
 ## 3. Wichtige Dateien
 
 | Datei | Zweck |
 |---|---|
-| `crates/velin-model/src/lib.rs` | Crate-Wurzel, `ObjectId` (UUIDv4, `new_v4`), Modul-Reexports. |
-| `crates/velin-model/src/structure.rs` | Dokument, Satz, Abschnitt, Instrument, Zeile, Stimmen, VoiceNumber. |
-| `crates/velin-model/src/content.rs` | Ereignisse, Akkorde, Pausen, Köpfe, Vorschläge, W06-Ausführungswerte. |
-| `crates/velin-model/src/style.rs` | Stile, Stilwerte und lokale Abweichungen. |
-| `crates/velin-model/src/resource.rs` | Ressourcen, Herkunft, Einbettungsrechte. |
-| `crates/velin-model/src/mixer.rs` | Mixer, Streifen, Ziele und Klangkanäle. |
-| `crates/velin-model/src/form.rs` | Globale Zeitspuren und Formeinträge. |
-| `crates/velin-model/src/attributes.rs` | Schlüssel, Tonarten, Schlüssel-/Tonartwechsel. |
-| `crates/velin-model/src/layout.rs` | Papier, lokale Umbrüche und Positionsabweichungen. |
-| `crates/velin-model/src/rhythm.rs` | Notenwerte, Punkte, Teilungsverhältnisse, Tuplet, Dauern. |
-| `crates/velin-model/src/meter.rs` | Taktarten, Gruppen, Taktgrenzen, Striche, Nummernregeln. |
-| `crates/velin-model/src/pitch.rs` | Geschriebene/klingende Tonhöhe, Transposition, Spielbereich, Vorzeichen. |
-| `crates/velin-model/src/anchor.rs` | Zeitanker und Grenzbindung. |
-| `crates/velin-model/src/mark.rs` | Zeichen, Anker, Liniengeometrie, Geltung, lokale Stilabweichungen. |
-| `crates/velin-model/src/view.rs` | Sichten, Quellen, Stimmmasen, Auszüge, Papier und lokale Layoutangaben. |
-| `crates/velin-model/src/validation.rs` | Alle Modellinvarianten, öffentliche Validierungs- und Abfrage-APIs. |
-| `crates/velin-model/tests/model.rs` | 47 Integrations-, Eigenschafts- und Großpartitur-Tests. |
-| `crates/velin-bench/src/bin/velin-model-bench.rs` | Modellbenchmark S/M/L. |
-| `Cargo.toml`, `crates/velin-model/Cargo.toml`, `crates/velin-bench/Cargo.toml`, `Cargo.lock` | Abhängigkeiten (`getrandom`, `r-efi` transitiv) und Benchmark-Binary. |
-| `scripts/audit-licenses.py`, `THIRD_PARTY.md`, `DECISIONS.md` | Lizenzprüfung und Beschlüsse DEC-0018/DEC-0019. |
-| `TESTING.md`, `PERFORMANCE.md`, `DEVELOPMENT_STATUS.md`, `REQUIREMENTS.tsv`, `KNOWN_ISSUES.md` | Nachweise, Messwerte, Stand, Register, Risiken. |
-| `crates/velin-time`, `crates/velin-testkit`, `crates/velin-ui-bridge`, `apps/velin-desktop` | unveränderte Basis aus Etappe 1. |
-| `Prompts/` | Etappen-Prompts und Regeln (extern hinzugekommen; nicht verändert). |
+| `crates/velin-document/src/lib.rs` | `Revision`, `DocumentSnapshot`. |
+| `crates/velin-command/src/session.rs` | Sitzung, atomarer Befehl, Undo/Redo, Revisions-/Dirty-Logik, `from_saved`. |
+| `crates/velin-command/src/commands/` | Befehlsobjekte für Ereignisse, Werte, Kopfhöhen, Akkordköpfe. |
+| `crates/velin-command/tests/commands.rs` | 8 Integrationstests, darunter 100.000 Änderungen. |
+| `crates/velin-format/src/json.rs` | Kanonisches JSON, NFC, SHA-256-Hilfen. |
+| `crates/velin-format/src/package.rs` | Manifest, Ordner-/ZIP64-Paketierung, Paketprüfung, atomare Sicherung, Rotation, Fremdfassungsschutz. |
+| `crates/velin-format/src/journal.rs` | Journal, Synchronisierung, Recovery. |
+| `crates/velin-format/tests/native.rs` | 5 Integrationstests für Format, Sicherung und Journal. |
+| `crates/velin-time/src/lib.rs`, `crates/velin-model/src/*.rs` | Serde-Unterstützung der Modell- und Zeittypen. |
+| `Cargo.toml`, `crates/velin-format/Cargo.toml`, `Cargo.lock` | Neue Formatabhängigkeiten. |
+| `build/workspace-tests-stage3-1.log`, `build/clippy-stage3-1.log`, `build/license-stage3-2.log` | Lokale, nicht versionierte Nachweise des Zwischenstands. |
+| `REQUIREMENTS.tsv`, `DEVELOPMENT_STATUS.md`, `ARCHITECTURE.md`, `KNOWN_ISSUES.md`, `TESTING.md`, `PERFORMANCE.md` | Nachzuführender Projektstand. |
 
-Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefmatrix.tsv`, `Inventar.tsv`, `00-Start.md`, V01–V03 und `Kapitel/*` wurden nicht verändert.
+Die Spezifikationsdateien `Velin-Bauplan.md`, `Velin-Bauplan.pdf`, `Velin-Pruefmatrix.tsv`, `Inventar.tsv`, `00-Start.md`, V01–V03 und `Kapitel/*` wurden nicht verändert. `Prompts/` bleibt unverändert.
 
 ## 4. Tatsächlich ausgeführte Tests und Nachweise
 
 | Prüfung | Ergebnis |
 |---|---|
-| `./scripts/check.sh` | bestanden; Format, Clippy, Lizenz-, Schrift- und Registerprüfung, CMake-Build, C++-Analyzer, QML-Lint, CTest 6/6; 79 Rust-Tests |
-| CTest Debug | **6/6 bestanden** (523,81 s; Fixture-Test erzeugte die Profile frisch) |
-| `./scripts/build-release.sh` | Release-Build und CTest **6/6 bestanden** (6,19 s) |
-| `./scripts/reproducibility-check.sh` | bestanden; Rust-Brücke, App-Bundle, Qt-Integrationstest und P03-Dateien byteidentisch; App-/Bridge-/Test-Hashes unverändert |
-| Rust-Tests (`cargo test --workspace --locked`) | **79 bestanden, 0 fehlgeschlagen**; davon `velin-model` 16 Unit-, 47 Integrations- und 1 Dokumentationstest |
-| Modelltest P03 M | 16 Zeilen × 256 Takte, 36.864 Tonereignisse; vollständige Validierung bestanden |
-| Eigenschaftstest | 2.000 deterministisch erzeugte Dauerfälle, zweimal mit demselben Seed; bestanden |
-| Modellbenchmark S/M/L | Drei Release-Prozessläufe je Profil; Notenlast 576 / 36.864 / 442.368 Ereignisse; bestanden |
-| Clippy-Workspace | `--all-targets --all-features --locked -- -D warnings` bestanden |
-| Lizenzprüfung | 21 Workspace-Pakete, 23 externe Cargo-Pakete zulässig |
-| Schriftenprüfung | 3 Schriften mit Hash, Familie, Version und OFL 1.1 geprüft |
-| Registerprüfung | 1.699 Zeilen; 360 Matrixfälle, je genau ein Modul; 1.692 `OPEN`, 5 `IN_PROGRESS`, 2 `VERIFIED` |
+| `cargo test --workspace --locked` | **95 bestanden, 0 fehlgeschlagen**; Format- und Befehlstests enthalten |
+| `cargo test -p velin-command` | 8 Integrationstests bestanden, darunter 100.000 Änderungen mit Undo/Redo (Debug ca. 5,5 s) |
+| `cargo test -p velin-format` | 1 Unit-Test und 5 Integrationstests bestanden |
+| `cargo clippy -p velin-time -p velin-model -p velin-document -p velin-command -p velin-format --all-targets --all-features --locked -- -D warnings` | bestanden |
+| `./scripts/audit-licenses.py` | 21 Workspace-Pakete, 37 externe Cargo-Pakete zulässig |
+| `./scripts/check.sh` nach Etappe 3 | **nicht ausgeführt**; letzter Lauf belegt Etappe 2 |
+| `./scripts/build-release.sh` nach Etappe 3 | **nicht ausgeführt** |
+| `./scripts/reproducibility-check.sh` nach Etappe 3 | **nicht ausgeführt** |
 | Produkttests | **0**; 360 MS-, 15 NT- und 14 W10-Fälle offen |
 
-Details und Befehle stehen in `TESTING.md`. Die aktuellen Nachweislogs liegen unter `build/`, insbesondere `build/check-d01.log`, `build/workspace-tests-d01.log`, `build/release-d01.log`, `build/repro-d01.log`, `build/register-d01-final.log`, `build/model-bench-runs-d01.tsv` und `build/model-bench-rss-d01.log`. Alle genannten Logs sind nicht versioniert.
+Die oben genannten Etappe-3-Logs liegen lokal unter `build/` und sind nicht versioniert. `scripts/validate-requirements.py` wurde nach der Registeränderung ausgeführt und akzeptierte den Stand (1.699 Zeilen, 10 `IN_PROGRESS`, 1.687 `OPEN`, 2 `VERIFIED`).
 
 ## 5. Gemessene Leistungswerte
 
-**Etappe 1 (unverändert):** `velin-bench` im Release-Profil, M1 Pro/16 GB/macOS 27.0.1. Geprüfte `Rational64`-Addition 21 ns/Operation; P03-Ereignisiteration 6–7 ns/Ereignis.
-
-**Etappe 2:** `velin-model-bench`, Release, drei getrennte Prozessläufe je Profil, Notenereignis-Kern ohne Marks/Layout/Auszüge:
-
-| Profil | Tonereignisse | Aufbau | Validierung | Peak-RSS |
-|---|---:|---:|---:|---:|
-| S | 576 | 0,056–0,087 ms | 0,278–0,390 ms | 2,55 MiB |
-| M | 36.864 | 2,555–3,360 ms | 15,637–18,459 ms | 28,5 MiB |
-| L | 442.368 | 30,620–31,082 ms | 186,329–189,083 ms | 291,5 MiB |
-
-`size_of::<Event>()` = 232 Byte, `size_of::<NoteHead>()` = 112 Byte, `size_of::<EventExecution>()` = 80 Byte; die Ereignisvektoren haben im Benchmark keine Überkapazität. Die Ereignisgröße stieg durch die vollständigen W06-Ausführungswerte von 160 auf 232 Byte; die getestete Obergrenze von 256 Byte bleibt eingehalten. Es wurden **keine** P03-UI-, Satz-, Produktspeicher-, Audio- oder Hardwaremessungen durchgeführt. Einzelheiten und Verfahren: `PERFORMANCE.md`, Abschnitte 5.1 und 5.2.
+- Etappe 1 und Etappe 2: unverändert (siehe `PERFORMANCE.md` und die früheren Handoffs).
+- Etappe 3: kein neuer P03-Benchmark, keine Speicher-/Speicherplatzmessung der Sitzung. Der 100.000-Änderungen-Test ist ein Korrektheitsnachweis, kein Leistungsbenchmark; die Debug-Laufzeit des Testprozesses lag bei etwa 5,5 s und darf nicht als Produktleistung gelesen werden.
 
 ## 6. Bekannte Lücken, Risiken und Blockaden
 
-- P0.5–P0.7 und P0.10 offen; P0.4 (Windows-/Ubuntu-Toolchains), P0.8 (native Testdaten) und P0.9 (Testdatei/Verantwortung) nur teilweise erledigt.
-- Die D01-Pflichtfelder sind strukturell umgesetzt und validiert; die fachliche Auswertung von Form-/Zeitspuren (W02/W03), Mixer (W08), Stilfeldern (L/U) und Ausführungswerten (W06) in den Folge-Crates ist noch nicht implementiert. Feld- und X01-Formatvertrag stehen aus (P0.7, OPEN-008).
-- D02-Zerlegung, synthetische Pausen und Projektion sind nicht Teil des Modellkerns; die betreffenden Registeranforderungen bleiben offen.
-- Qt 6.8.3/AGL: macOS-27-SDK hat keinen Link-Stub; CMake-Arbeitseingriff aktiv, QtGui lädt AGL aus dem Systemcache (ISSUE-013).
-- QML-Cachegen zugunsten der Reproduzierbarkeit deaktiviert (DEC-0013/ISSUE-014); spätere Performancearbeit muss die Reproduzierbarkeit erhalten.
-- Keine Paketierung/Signierung/Qt-Framework-Bündelung (ISSUE-015).
-- `clang-tidy` nicht installiert; Clippy/Clang-Analyzer vorhanden (ISSUE-016).
-- Native `.velin`-Dateien und P03-Nativedateien fehlen (ISSUE-017); der X01-Feldvertrag ist nicht eingefroren.
-- Windows-11-, Ubuntu-24.04-/Wayland-/X11-/macOS-14-Systeme, P03-Referenzhardware, MuseScore-Referenz, FluidR3 GM, VST3-Testträger, FFmpeg, Produkt-Testkorpora, Audio-/MIDI-/Braille-Hardware fehlen.
-- Es gibt keine bekannten Fehler in den ausgeführten Etappe-1- und Etappe-2-Tests; über Produktkorrektheit sagt das nichts aus.
-
-Details: `KNOWN_ISSUES.md`; `ISSUE-018` ist durch DEC-0019 gelöst.
+- Etappe 3 ist unvollständig: Taktart-/Taktbefehlsoberfläche, Gültigkeits-/Achsenmodi, Umverteilung, Überschreiben, Taktoperationen, Zwischenablage, Transposition und Skalierung fehlen.
+- Die vorhandenen Befehle decken nur einen kleinen Teil von D04/D05 ab; die Acceptance-Liste aus dem Etappenauftrag ist noch nicht vollständig belegt.
+- X01: `assets/`/`foreign/` und `preview.png` fehlen; Ressourcen liegen in `score.json`. Der Feldregister-/Formatvertrag ist nicht eingefroren (P0.7/OPEN-008). Unbekannte Hauptversionen und Pflichtmerkmale werden abgelehnt, aber nicht schreibgeschützt geöffnet. Es gibt keine Migration und keine Erhaltung unbekannter optionaler Felder.
+- Das Journal ist noch nicht mit einer Sitzungsschicht oder Autosave-Kadenz verbunden. Es speichert vollständige Dokumentstände; eine effizientere Änderungsdarstellung ist offen.
+- Für das Speichern fehlen Abbruch-/Fault-Injection-Tests an jedem einzelnen Schreibschritt, ein Voll-Datenträger-/Zielwechselpfad und die Aktualisierung bestehender Ordnerpakete.
+- `velin-command` und `velin-format` sind nicht an die C-ABI/Qt-Fassade angebunden. Die sichtbare Anwendung ist weiterhin die Diagnosehülle.
+- Die vollständigen `check.sh`-, Release- und Reproduzierbarkeitsläufe stehen nach den Etappe-3-Änderungen aus. Neue Abhängigkeiten sind lizenziert, aber der freigegebene Build-/SBOM-Nachweis ist noch nicht erneuert.
+- Windows-/Ubuntu-Toolchains, P03-Referenzhardware, Referenzartefakte, native Testdaten und unabhängiger Review fehlen weiterhin.
 
 ## 7. Offene Anforderungen und Entscheidungen
 
-- Register: **1.692 `OPEN`, 5 `IN_PROGRESS` (`STAGE-P0`, `REQ-P01-01`, `REQ-D01-02`, `REQ-D02-01`, `REQ-D02-02`), 2 `VERIFIED` (`REQ-P00-01` Prozessaudit, `REQ-D01-01` D01-Typen/Kardinalitäten), 0 `IMPLEMENTED`, 0 `BLOCKED`**.
-- Kein MS-, NT- oder W10-Produktfall ist verifiziert. `REQ-D01-01` ist ein Modellnachweis, keine Produktabnahme.
-- P0-Gate und P1–P8 offen.
-- Gelöst: OPEN-016 (D01-Modellfelder) durch DEC-0019.
-- Wichtigste offene Entscheidungen: OPEN-002 (ABI-Handle-/Puffervertrag), OPEN-003 (Qt-Rendererintegration/Textshaping), OPEN-005 (VST3-Details), OPEN-008 (Feld-/Befehlsregister), OPEN-009 (Test-/Nachweismapping), OPEN-013 (QML-Cachegen/Performance), OPEN-015 (nativer P03-Writer). OPEN-001 und OPEN-006 sind gelöst.
-- `REQ-D01-02` bleibt wegen der D05-Ankerregeln offen; `REQ-D02-01/02` wegen Projektion/Zerlegung/UI.
+- Register: **1.687 `OPEN`, 10 `IN_PROGRESS`, 2 `VERIFIED`, 0 `IMPLEMENTED`, 0 `BLOCKED`**.
+- `IN_PROGRESS`: `STAGE-P0`, `REQ-P01-01`, `REQ-D01-02`, `REQ-D02-01`, `REQ-D02-02`, `REQ-D04-02`, `REQ-D05-03`, `REQ-X01-01`, `REQ-X01-02`, `REQ-X01-03`.
+- Offen für Etappe 3: `REQ-D03-01`, `REQ-D03-02`, `REQ-D04-01`, `REQ-D05-01`, `REQ-D05-02` und die fehlenden Teile der bereits begonnenen Anforderungen.
+- Offene Entscheidungen: OPEN-002 (ABI-Handle-/Puffervertrag), OPEN-003 (Qt-Rendererintegration/Textshaping), OPEN-005 (VST3), OPEN-008 (Feld-/Befehlsregister), OPEN-009 (Test-/Nachweismapping), OPEN-013 (QML-Cache/Performance), OPEN-015 (nativer P03-Writer). Neu zu prüfen: Journaldarstellung (Vollschnappschüsse vs. Änderungen), Fehlervertrag für read-only Öffnen und Paketpfadregeln.
 
 ## 8. Verbindliche nächste Schritte
 
-1. Zu Sitzungsbeginn `AGENTS.md`, `Prompts/README.md`, `DEVELOPMENT_STATUS.md`, `SESSION_HANDOFF.md` und die relevanten Fachkapitel lesen.
-2. `git status` und `git log` prüfen; fremde Änderungen und `Prompts/` erhalten.
-3. **Etappe 3 · Bearbeitungslogik, Undo und Speicherung** nur bei ausdrücklichem Auftrag beginnen. Zuständig: `Prompts/03-Bearbeitung-und-Speicherung.md`; fachliche Grundlagen D03–D05 und X01. Etappe 1 und Etappe 2 nicht neu aufbauen; die neuen D01-Modelle und Validierungen sind Ausgangspunkt.
-4. Ohne Etappenauftrag **P0** fortsetzen: Referenzartefakte/Lizenzen (P0.5), Inventar-Triage (P0.6), Befehls-/Feldregister (P0.7), native Prüfdaten (P0.8), vollständige Test-/Verantwortungszuordnung (P0.9), unabhängiger Review (P0.10). P0.4 nur für Plattform-SDKs nachführen.
-5. Bei Etappe 3 das Feldregister und den X01-Vertrag so ausarbeiten, dass die neuen D01-Typen vollständig abgebildet werden; die fachliche Auswertung der Form-/Zeitspuren (W02/W03), des Mixers (W08) und der Stilfelder (L/U) folgt in den jeweiligen Fach-Etappen.
-6. Keine P-Stufe als abgeschlossen, keine Produktanforderung als verifiziert markieren, solange der jeweilige Nachweis fehlt. Keine andere Etappe automatisch starten.
+1. Zu Sitzungsbeginn `AGENTS.md`, `Prompts/README.md`, `DEVELOPMENT_STATUS.md`, `SESSION_HANDOFF.md`, `Prompts/03-Bearbeitung-und-Speicherung.md` und die betroffenen D03–D05-/X01-Kapitel lesen.
+2. `git status` und `git log` prüfen; laufende Änderungen und `Prompts/` erhalten.
+3. Etappe 3 fortsetzen. Sinnvolle Reihenfolge:
+   - D03/D04: Taktart-/Gültigkeitsdaten und Taktbefehle, danach Umverteilung und Bindungsregeln,
+   - D05: Zwischenablage, Verschieben/Skalieren/Transponieren, Taktoperationen und ID-/Zeitabschnittsregeln,
+   - X01: `assets/`/`foreign/`, Feldregister/Minimal-/Vollbeispiele, optionale Felder, Migrationen/read-only, automatische Sitzungssicherung und Schreibabbruchtests.
+4. Vor dem Etappenabschluss `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` erneut ausführen und die Nachweise nachführen.
+5. Keine P-Stufe als abgeschlossen, keine Produktanforderung als verifiziert markieren, solange der jeweilige Nachweis fehlt. Etappe 4 nur auf ausdrücklichen neuen Auftrag.
 
-**Nicht als Nächstes tun:** Etappe 3 ohne Auftrag beginnen, musikfachliche Tests vortäuschen, P0 als erledigt bezeichnen, Produkttests aus Modelltests ableiten, Spezifikationswerte abschwächen, `Prompts/` überschreiben, veröffentlichen oder ein Remote anlegen.
+**Nicht als Nächstes tun:** Etappe 4 automatisch starten, Etappe 3 als fertig bezeichnen, Produkttests aus Unit-/Integrationstests ableiten, Spezifikationswerte abschwächen, `Prompts/` überschreiben, veröffentlichen oder ein Remote anlegen.
 
 ## 9. Schnellprüfung
 
 ```bash
-./scripts/check.sh
-./scripts/build-release.sh
-./scripts/reproducibility-check.sh
-./build/cargo/release/velin-model-bench M
+cargo test --workspace --locked
+cargo clippy -p velin-time -p velin-model -p velin-document -p velin-command -p velin-format --all-targets --all-features --locked -- -D warnings
+./scripts/validate-requirements.py
+./scripts/audit-licenses.py
 ```
 
-Die Etappen-Logs liegen lokal unter `build/` (nicht versioniert); die dauerhaften Zusammenfassungen stehen in `TESTING.md` und `DEVELOPMENT_STATUS.md`.
+Die vollständige Etappenprüfung bleibt `./scripts/check.sh`, ergänzt um Release- und Reproduzierbarkeitslauf.
 
 ## 10. Git-Zustand
 
 - Lokales Repository, Branch `main`, **kein Remote**.
-- Frühere Commits: `f42cf0b` (Spezifikation und Projektgedächtnis), `c42ec92` (Handoff-Nachführung), `83a1a51` (Etappen-Prompts und Kurzaufträge; extern hinzugekommen), `149ec46` (Etappe 1), `8aeca6a` (Etappe-1-Handoff), `712fce1` (Etappe-2-Kerndatenmodell), `5eaf9bd` (Etappe-2-Handoff).
-- Der D01-Abschluss wurde als lokaler Commit `59f6472` gesichert (`feat: complete D01 musical data model`). Diese Handoff-Nachführung folgt als weiterer lokaler Commit; `git log` ist maßgeblich.
-- Die Spezifikationsdateien sind unverändert. `Prompts/` wurde extern hinzugefügt, ist versioniert und bleibt inhaltlich unverändert.
+- Frühere Commits: `f42cf0b` (Spezifikation und Projektgedächtnis), `c42ec92` (Handoff-Nachführung), `83a1a51` (Etappen-Prompts und Kurzaufträge; extern hinzugekommen), `149ec46` (Etappe 1), `8aeca6a` (Etappe-1-Handoff), `712fce1` (Etappe-2-Kerndatenmodell), `5eaf9bd` (Etappe-2-Handoff), `59f6472` (D01-Abschluss), `5920677` (D01-Handoff), `bd8fce4` (Revisionssitzung mit Undo).
+- Der native Format-/Sicherungszwischenstand wurde als lokaler Commit `d6feaa7` (`feat: add native persistence and journal recovery`) gesichert. Die Nachführung dieses Handoffs folgt als Dokumentationscommit; `git log` ist maßgeblich.
+- Die Spezifikationsdateien sind unverändert. `Prompts/` ist extern hinzugekommen, versioniert und bleibt inhaltlich unverändert.

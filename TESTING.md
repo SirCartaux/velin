@@ -1,8 +1,8 @@
 # TESTING.md — Prüfstrategie, Nachweise und tatsächlich ausgeführte Prüfungen
 
 - Stand: 2026-12-23
-- Produktstatus: **technische Basis der Etappe 1 sowie D01-Datenmodell und D02-Modellkern der Etappe 2 implementiert; keine Musik-Bedienfunktion; keine Produktabnahme.**
-- Ausgeführt wurden Spezifikations-/Umgebungsvorprüfungen sowie die automatisierten Etappe-1- und Etappe-2-Prüfungen. Von den 360 Matrixfällen, NT- und W10-Fällen wurde **keiner** als Produktfall ausgeführt. `REQ-P00-01` (Prozessaudit) und `REQ-D01-01` (D01-Typen/Kardinalitäten, Modellnachweise) sind `VERIFIED`; beides ist kein Produktnachweis.
+- Produktstatus: **Etappe 1 und Etappe 2 abgeschlossen; Etappe 3 (Befehlssitzung, Undo/Redo, vorläufiges `.velin`, Sicherung/Journal) in Bearbeitung; keine Musik-Bedienoberfläche; keine Produktabnahme.**
+- Ausgeführt wurden Spezifikations-/Umgebungsvorprüfungen sowie die automatisierten Etappe-1-, Etappe-2- und Etappe-3-Zwischenstands-Prüfungen. Von den 360 Matrixfällen, NT- und W10-Fällen wurde **keiner** als Produktfall ausgeführt. `REQ-P00-01` (Prozessaudit) und `REQ-D01-01` (D01-Typen/Kardinalitäten, Modellnachweise) sind `VERIFIED`; beides ist kein Produktnachweis. Der Etappe-3-Zwischenstand umfasst **95 bestandene Rust-Tests**; die vollständige Etappenprüfung (check/release/repro) steht noch aus.
 
 ## 1. Grundregeln
 
@@ -134,11 +134,11 @@ Der Host ist **nicht** die P03-Referenz (MacBook Air M1/8 GB). Die Werte sind ke
 
 | Prüfung | Befehl | Ergebnis |
 |---|---|---|
-| Vollständiges Debug-Qualitätsgate | `./scripts/check.sh` | bestanden; Formatierung, Clippy, Lizenz-, Schrift- und Registerprüfung, CMake-Build, C++-Analyzer, QML-Lint, CTest |
-| Debug-CTest | `ctest --preset macos-debug` | 6/6 bestanden (D01-Abschlusslauf, 523,81 s; der Fixture-Test erzeugte die Testdaten frisch) |
-| Release-Build und -Test | `./scripts/build-release.sh` | Build bestanden, CTest 6/6 bestanden (6,19 s) |
-| Native Anwendung starten | `velin-desktop --smoke-test` ohne `QT_QPA_PLATFORM` | Debug und Release: Exit 0, `VELIN_SMOKE_OK core=0.1.0 abi=1 application=Vélin`, keine stderr-Meldung |
-| Offscreen-Test | CTest | bestanden, keine Font-Fallback-Warnung |
+| Letztes vollständiges Debug-Qualitätsgate (Etappe 2) | `./scripts/check.sh` | bestanden; Formatierung, Clippy, Lizenz-, Schrift- und Registerprüfung, CMake-Build, C++-Analyzer, QML-Lint, CTest. Nach den Etappe-3-Änderungen **nicht erneut ausgeführt**. |
+| Debug-CTest (Etappe 2) | `ctest --preset macos-debug` | 6/6 bestanden (D01-Abschlusslauf, 523,81 s; der Fixture-Test erzeugte die Testdaten frisch) |
+| Release-Build und -Test (Etappe 2) | `./scripts/build-release.sh` | Build bestanden, CTest 6/6 bestanden (6,19 s); nach Etappe 3 nicht erneut ausgeführt |
+| Native Anwendung starten (Etappe 2) | `velin-desktop --smoke-test` ohne `QT_QPA_PLATFORM` | Debug und Release: Exit 0, `VELIN_SMOKE_OK core=0.1.0 abi=1 application=Vélin`, keine stderr-Meldung |
+| Offscreen-Test (Etappe 2) | CTest | bestanden, keine Font-Fallback-Warnung |
 
 Die sechs CTest-Einträge sind:
 
@@ -149,18 +149,18 @@ Die sechs CTest-Einträge sind:
 5. `velin.rust.workspace` — `cargo test --workspace --locked`.
 6. `velin.fixtures.p03` — erzeugt S/M/L-Testdaten mit dem Fixture-Generator.
 
-Rust-Testlauf (separat mit `cargo test --workspace --locked`, Log `build/workspace-tests-d01.log`): **79 bestanden, 0 fehlgeschlagen**. Aufschlüsselung: 7 `velin-time`-Unit-Tests, 1 `Rational64`-Dokumentationstest, 16 `velin-model`-Unit-Tests, 47 `velin-model`-Integrationstests, 1 `ObjectId`-Dokumentationstest, 6 `velin-testkit`-Unit-Tests, 1 Manifest-Integrationstest. Die übrigen Pakete enthalten weiterhin nur Modulgrenzen; `velin-model-bench` und `velin-bench` sind Entwicklungsbenchmarks ohne eigene Tests.
+Rust-Testlauf nach dem Etappe-3-Zwischenstand (`cargo test --workspace --locked`, Log `build/workspace-tests-stage3-1.log`): **95 bestanden, 0 fehlgeschlagen**. Aufschlüsselung: 8 `velin-time`-Unit-Tests + 1 `Rational64`-Dokumentationstest, 16 `velin-model`-Unit-Tests + 47 `velin-model`-Integrationstests + 1 `ObjectId`-Dokumentationstest, 1 `velin-document`-Unit-Test, 8 `velin-command`-Integrationstests, 1 `velin-format`-Unit-Test + 5 `velin-format`-Integrationstests, 6 `velin-testkit`-Unit-Tests + 1 Manifest-Integrationstest. Der frühere Etappe-2-Lauf mit 79 Tests bleibt unter `build/workspace-tests-d01.log` erhalten. `velin-model-bench` und `velin-bench` sind Entwicklungsbenchmarks ohne eigene Tests.
 
-Weitere Nachweise:
+Weitere Nachweise (soweit nicht anders vermerkt, Etappe-2-Stand):
 
-- `cargo fmt --all --check`: bestanden.
-- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`: bestanden.
-- C++-Static-Analyzer (`scripts/analyze-cpp.py`): drei eigene Übersetzungseinheiten, keine Befunde.
-- `clang-format --dry-run --Werror`: bestanden.
-- `qmllint`: keine Ausgabe, Exit 0.
-- `scripts/audit-licenses.py`: 21 Workspace-Pakete und 23 externe Cargo-Pakete mit zulässigen Lizenzen (neu: `getrandom 0.4.4` und zielabhängig `r-efi 7.2.0`, DEC-0018).
-- `scripts/validate-fonts.py`: 3 Schriften mit Hash, Familie, Version und OFL 1.1 geprüft.
-- `scripts/validate-requirements.py`: 1.699 Zeilen, 360 Matrixfälle lückenlos, jeder mit genau einem finalen Modul; Status 1.692 `OPEN`, 5 `IN_PROGRESS`, 2 `VERIFIED`.
+- `cargo fmt --all --check`: bestanden (Etappe 2); nach Etappe 3 wurde `cargo fmt --all` ausgeführt, aber kein neuer `--check`-Lauf protokolliert.
+- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`: bestanden (Etappe 2). Nach Etappe 3 gezieltes Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command` und `velin-format` mit denselben Flags: bestanden (`build/clippy-stage3-1.log`).
+- C++-Static-Analyzer (`scripts/analyze-cpp.py`): drei eigene Übersetzungseinheiten, keine Befunde (Etappe 2; keine neuen C++-Änderungen in Etappe 3).
+- `clang-format --dry-run --Werror`: bestanden (Etappe 2).
+- `qmllint`: keine Ausgabe, Exit 0 (Etappe 2).
+- `scripts/audit-licenses.py`: nach Etappe 3 **21 Workspace-Pakete und 37 externe Cargo-Pakete** mit zulässigen Lizenzen (`build/license-stage3-2.log`). Neu sind unter anderem `flate2`, `unicode-normalization`, `zip` und die Deflate-/ZIP-/Unicode-Transitivität.
+- `scripts/validate-fonts.py`: 3 Schriften mit Hash, Familie, Version und OFL 1.1 geprüft (Etappe 2).
+- `scripts/validate-requirements.py`: nach der Registeränderung **1.699 Zeilen, 360 Matrixfälle lückenlos, jeder mit genau einem finalen Modul; Status 1.687 `OPEN`, 10 `IN_PROGRESS`, 2 `VERIFIED`**.
 - `clang-tidy` ist auf dem Referenzhost nicht installiert. Die CMake-Option und `.clang-tidy` sind vorbereitet; die statische Analyse erfolgt derzeit über Clippy und den Clang-Static-Analyzer.
 
 ### 5.3 Reproduzierbarkeit
@@ -184,7 +184,7 @@ Der Reproduzierbarkeitslauf nutzt dasselbe gepinnte Toolchain- und Qt-Setup. Die
 
 ### 5.5 Produkttests
 
-**Keine** der 360 Matrixfälle, 15 NT-Fälle oder 14 W10-Fälle wurde als Produktfall ausgeführt. Es gibt das D01-Datenmodell und den D02-Modellkern aus Etappe 2, aber keine Musik-Bedienfunktion, keine native `.velin`-Datei, keinen Satz, keine Wiedergabe und keine Audioausgabe. Die 360 Modulzuordnungen sind Traceability, keine Testergebnisse.
+**Keine** der 360 Matrixfälle, 15 NT-Fälle oder 14 W10-Fälle wurde als Produktfall ausgeführt. Es gibt das D01-Datenmodell und den D02-Modellkern aus Etappe 2 sowie Befehlssitzung und vorläufige `.velin`-Speicherung aus Etappe 3, aber keine sichtbare Musik-Bedienfunktion, keinen Satz, keine Wiedergabe und keine Audioausgabe. Die 360 Modulzuordnungen sind Traceability, keine Testergebnisse.
 
 ### 5.6 Etappe-2-Modellprüfungen
 
@@ -203,6 +203,23 @@ Ausgeführt am 2026-12-23 im Debug-Profil und, soweit angegeben, im Release-Prof
 | Clippy (Workspace) | `--all-targets --all-features --locked -- -D warnings` | bestanden | `build/check-d01.log` |
 
 Der Modellbenchmark enthält den Notenereignis-Kern der P03-Profile, aber nicht deren Gabel-/Bogen-/Probenzeichen oder Auszüge. Er ist ein Entwicklungsmikrolauf des Modells, keine P03-Produkt- oder Speicherabnahme.
+
+### 5.7 Etappe-3-Zwischenstand: Befehlssitzung, Format, Sicherung und Journal
+
+Ausgeführt am 2026-12-23 auf demselben macOS-Host, Debug-Profil, mit `cargo test --workspace --locked` (`build/workspace-tests-stage3-1.log`):
+
+| Prüfung | Umfang | Ergebnis | Nachweis |
+|---|---|---|---|
+| Befehlssitzung | 8 Integrationstests in `crates/velin-command/tests/commands.rs`: Einfügen/Entfernen, Werte/Kopfhöhen, Akkordköpfe, ungültige Ziele, veraltete Revision, Dirty-Nachführung, Undo-/Redo-Wiederherstellung, Wiederholungszweig-Verwerfung | bestanden | `build/workspace-tests-stage3-1.log` |
+| 100.000-Änderungen-Rundlauf | Ein Ereignis, 100.000 wechselnde `SetHeadPitch`-Operationen, 100.000× Undo, 100.000× Redo; Vergleich Ausgangs-/Enddokument; Revision und Verlaufslänge geprüft | bestanden | `hundred_thousand_changes_validate_and_round_trip` |
+| Dokumentrevision | Monotone Revision, Überlaufschutz, `DocumentSnapshot` | bestanden | `velin-document`-Unit-Test |
+| Serde | Exakte rationale Brüche im JSON; vollständiger Modellrundlauf über Formatfixture | bestanden | `rational_serde_uses_exact_string_components`, Format-Rundlauftests |
+| Formattests | 1 Unit- und 5 Integrationstests: kanonisches JSON/NFC, Ordner-/ZIP-Rundlauf mit 33 Takten und zwei Blöcken, Korruption/Prüfsumme, Versions-/Pflichtmerkmale, bestehende Ordner, Fremdfassung/Sicherung, Journalrecovery | bestanden | `build/format-tests-6.log` |
+| Gezieltes Clippy | `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format`; `--all-targets --all-features --locked -- -D warnings` | bestanden | `build/clippy-stage3-1.log` |
+| Lizenzprüfung | 21 Workspace-Pakete, 37 externe Cargo-Pakete | bestanden | `build/license-stage3-2.log` |
+| Registerprüfung | 1.699 Zeilen, 360 Matrixfälle mit je einem Modul; Status 1.687/10/2 | bestanden | `scripts/validate-requirements.py`; Ausgabe im Sitzungsprotokoll |
+
+**Nicht ausgeführt nach Etappe 3:** `./scripts/check.sh`, `./scripts/build-release.sh`, `./scripts/reproducibility-check.sh`, CTest/QML/C++-Analyse, ein vollständiger Workspace-Clippy-Lauf, ein Formatprüfungslauf, ein C-ABI-/Qt-Integrationstest der neuen Kernschnittstellen und alle Produktprüfungen. Der 100.000-Änderungen-Test belegt die Transaktions-, Validierungs- und Undo/Redo-Fähigkeit für wechselnde Kopfhöhen; er ersetzt nicht die vollständige D04-/D05-Befehlssemantik.
 
 ## 6. Matrixumfang nach Bereich
 
@@ -300,9 +317,9 @@ Ein Testfall mit mehreren Varianten wird je Variante geführt. Eine Abdeckungsqu
 4. Fehlende Hardware/Treiber blockiert den Lauf → `BLOCKED`, nur für den betroffenen Bereich; andere Arbeiten laufen weiter.
 5. Ein Statuswechsel ohne Test oder mit unklarem Nachweis ist unzulässig.
 
-Aktueller Registerstand: **1.692 `OPEN`, 5 `IN_PROGRESS` (`STAGE-P0`, `REQ-P01-01`, `REQ-D01-02`, `REQ-D02-01`, `REQ-D02-02`), 2 `VERIFIED` (`REQ-P00-01`, Prozessaudit; `REQ-D01-01`, D01-Typen/Kardinalitäten), 0 `IMPLEMENTED`, 0 `BLOCKED`.** Keine MS-, NT- oder W10-Produktanforderung ist verifiziert; `REQ-D01-01` ist ein Modellnachweis.
+Aktueller Registerstand: **1.687 `OPEN`, 10 `IN_PROGRESS` (`STAGE-P0`, `REQ-P01-01`, `REQ-D01-02`, `REQ-D02-01`, `REQ-D02-02`, `REQ-D04-02`, `REQ-D05-03`, `REQ-X01-01`, `REQ-X01-02`, `REQ-X01-03`), 2 `VERIFIED` (`REQ-P00-01`, Prozessaudit; `REQ-D01-01`, D01-Typen/Kardinalitäten), 0 `IMPLEMENTED`, 0 `BLOCKED`.** Keine MS-, NT- oder W10-Produktanforderung ist verifiziert; `REQ-D01-01` ist ein Modellnachweis.
 
-## 10. Prüfprotokoll Etappen 1 und 2
+## 10. Prüfprotokoll Etappen 1 bis 3
 
 | Lauf-ID | Datum | Umfang | Build | Zielsystem | Ergebnis | Nachweis | Verantwortlich |
 |---|---|---|---|---|---|---|---|
@@ -323,7 +340,12 @@ Aktueller Registerstand: **1.692 `OPEN`, 5 `IN_PROGRESS` (`STAGE-P0`, `REQ-P01-0
 | E2-D01-TESTS | 2026-12-23 | `cargo test --workspace --locked`; `VT-D01-01` | Debug | macOS 27.0.1 arm64 | 79 bestanden, 0 fehlgeschlagen (davon 47 Integrations-, 16 Unit- und 1 Dokumentationstest in `velin-model`) | `build/workspace-tests-d01.log` | Entwicklungssitzung |
 | E2-D01-BENCH | 2026-12-23 | `velin-model-bench` S/M/L, drei Prozessläufe je Profil, Peak-RSS | Release | macOS 27.0.1 arm64 | bestanden; Werte in PERFORMANCE.md | `build/model-bench-runs-d01.tsv`, `build/model-bench-rss-d01.log` | Entwicklungssitzung |
 | E2-D01-REGISTER | 2026-12-23 | `validate-requirements.py` und CTest `velin.requirements.register` nach der Statusänderung | Debug | macOS 27.0.1 arm64 | bestanden; 1.692 `OPEN`, 5 `IN_PROGRESS`, 2 `VERIFIED` | `build/register-d01-final.log` | Entwicklungssitzung |
+| E3-TESTS | 2026-12-23 | `cargo test --workspace --locked`; 8 Befehlstests inkl. 100.000 Änderungen, 6 Formattests | Debug | macOS 27.0.1 arm64 | 95 bestanden, 0 fehlgeschlagen | `build/workspace-tests-stage3-1.log` | Entwicklungssitzung |
+| E3-CLIPPY | 2026-12-23 | Gezieltes Clippy für `velin-time`, `velin-model`, `velin-document`, `velin-command`, `velin-format` | Debug | macOS 27.0.1 arm64 | bestanden | `build/clippy-stage3-1.log` | Entwicklungssitzung |
+| E3-LICENSE | 2026-12-23 | `scripts/audit-licenses.py` nach neuen Formatabhängigkeiten | Debug | macOS 27.0.1 arm64 | bestanden; 21 Workspace-/37 externe Pakete | `build/license-stage3-2.log` | Entwicklungssitzung |
+| E3-REGISTER | 2026-12-23 | `scripts/validate-requirements.py` nach Statusänderung | Debug | macOS 27.0.1 arm64 | bestanden; 1.687 `OPEN`, 10 `IN_PROGRESS`, 2 `VERIFIED` | Standardausgabe im Sitzungsprotokoll | Entwicklungssitzung |
+| E3-GATE | 2026-12-23 | `./scripts/check.sh`, `./scripts/build-release.sh`, `./scripts/reproducibility-check.sh` nach Etappe 3 | — | — | **nicht ausgeführt** | — | Entwicklungssitzung |
 
-Die E2-Einträge ohne `-D01` dokumentieren den Zwischenstand vor DEC-0019; die Nachweise `E2-D01-*` sind für den abgeschlossenen Etappe-2-Stand maßgeblich.
+Die E2-Einträge ohne `-D01` dokumentieren den Zwischenstand vor DEC-0019; die Nachweise `E2-D01-*` sind für den abgeschlossenen Etappe-2-Stand maßgeblich. Die E3-Einträge belegen nur den Etappe-3-Zwischenstand; **E3-GATE ist offen** und muss vor einem Etappenabschluss nachgeholt werden.
 
-Produktprüfungen: **keine**. Die nächsten tatsächlichen Produktprüfungen setzen die Befehls-/Speicherlogik der Etappe 3 und die folgenden Produkt-Etappen voraus. Die Modellprüfungen der Etappe 2 sind kein Ersatz für die 360 MS-, 15 NT- und 14 W10-Fälle.
+Produktprüfungen: **keine**. Die nächsten tatsächlichen Produktprüfungen setzen die vollständige Befehls-/Speicherlogik der Etappe 3, die UI-Anbindung und die folgenden Produkt-Etappen voraus. Die Modell-, Befehls- und Formattests sind kein Ersatz für die 360 MS-, 15 NT- und 14 W10-Fälle.
