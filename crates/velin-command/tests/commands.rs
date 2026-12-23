@@ -1,13 +1,15 @@
 use velin_command::{
-    AddChordHeadCommand, CommandError, CommandResult, DeleteEventCommand, DocumentSession,
-    InsertEventCommand, RemoveChordHeadCommand, SetEventValueCommand, SetHeadPitchCommand,
+    AddChordHeadCommand, CommandError, CommandResult, Cursor, DeleteEventCommand,
+    DeleteMeasureCommand, DocumentSession, InsertEventCommand, InsertMeasureCommand,
+    RemoveChordHeadCommand, Selection, SetEventValueCommand, SetHeadPitchCommand,
 };
 use velin_document::Revision;
 use velin_model::{
-    Barline, Document, Dots, Event, EventKind, EventSpec, Instrument, Measure, Metadata, NoteHead,
-    NoteValue, ObjectId, PitchDisplay, PitchStep, PlayingRange, Score, ScoreView, SoundingPitch,
-    SoundingRange, Staff, StaffFamily, StaffMeasure, StaffType, Style, TimeSignature,
-    Transposition, ViewKind, ViewSource, ViewStaff, VoiceMask, VoiceNumber, WrittenPitch,
+    Barline, Document, Dots, Event, EventKind, EventSpec, Instrument, Mark, MarkAnchor, MarkKind,
+    Measure, Metadata, NoteHead, NoteValue, ObjectId, PitchDisplay, PitchStep, PlayingRange, Score,
+    ScoreView, SoundingPitch, SoundingRange, Staff, StaffFamily, StaffMeasure, StaffType, Style,
+    TimeAnchor, TimeSignature, Transposition, ViewKind, ViewSource, ViewStaff, VoiceMask,
+    VoiceNumber, WrittenPitch,
 };
 use velin_time::Rational64;
 
@@ -693,4 +695,195 @@ fn session_can_start_from_a_saved_revision() {
     assert!(!session.is_dirty());
     assert!(!session.can_undo());
     assert!(!session.can_redo());
+}
+
+#[test]
+fn inserting_a_measure_preserves_events_and_staff_alignment() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let staff_id = fixture.staff_id;
+    let first_measure_id = fixture.measure_ids[0];
+    let second_measure_id = fixture.measure_ids[1];
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        second_measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    let event_id = event.id();
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Ereignis");
+    let before = session.document().clone();
+    let selection_before = session.selection().clone();
+    let measure =
+        Measure::from_signature(ctx.id(), signature(3, 4), Barline::Single, Barline::Single)
+            .expect("3/4");
+    let measure_id = measure.id();
+    let revision_before = session.revision();
+    session
+        .execute(Box::new(InsertMeasureCommand::new(score_id, 1, measure)))
+        .expect("Takt einfügen");
+    assert_eq!(session.revision().get(), revision_before.get() + 1);
+    assert_eq!(session.selection(), &selection_before);
+    let score = &session.document().scores[0];
+    assert_eq!(score.measures.len(), 3);
+    assert_eq!(score.measures[0].id(), first_measure_id);
+    assert_eq!(score.measures[1].id(), measure_id);
+    assert_eq!(score.measures[2].id(), second_measure_id);
+    let staff = &score.instruments[0].staves[0];
+    assert_eq!(staff.measures.len(), 3);
+    assert_eq!(staff.measures[1].measure_id, measure_id);
+    assert!(staff.measures[1].voices.voices.iter().all(Vec::is_empty));
+    assert!(
+        staff.measures[2].voices.voices[0]
+            .iter()
+            .any(|existing| existing.id() == event_id)
+    );
+
+    session.undo().expect("Takt zurücknehmen");
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.selection(), &selection_before);
+    session.redo().expect("Takt wiederholen");
+    assert_eq!(session.document().scores[0].measures.len(), 3);
+    assert_eq!(
+        session.document().scores[0].instruments[0].staves[0].measures[1].measure_id,
+        measure_id
+    );
+}
+
+#[test]
+fn deleting_a_measure_removes_contents_and_restores_them() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let staff_id = fixture.staff_id;
+    let measure_id = fixture.measure_ids[0];
+    let second_measure_id = fixture.measure_ids[1];
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    let event_id = event.id();
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Ereignis");
+    let before = session.document().clone();
+    let mut selection = Selection::default();
+    selection.measure_ids.push(measure_id);
+    selection.object_ids.push(event_id);
+    session.set_selection(selection);
+    session.set_cursor(Some(Cursor {
+        staff_id,
+        measure_id,
+        offset: Rational64::ZERO,
+        voice: VoiceNumber::ONE,
+    }));
+
+    session
+        .execute(Box::new(DeleteMeasureCommand::new(score_id, measure_id)))
+        .expect("Takt löschen");
+    let score = &session.document().scores[0];
+    assert_eq!(score.measures.len(), 1);
+    assert_eq!(score.measures[0].id(), second_measure_id);
+    assert_eq!(score.instruments[0].staves[0].measures.len(), 1);
+    assert!(session.selection().measure_ids.is_empty());
+    assert!(session.selection().object_ids.is_empty());
+    assert!(session.cursor().is_none());
+    assert!(
+        session
+            .document()
+            .scores
+            .iter()
+            .flat_map(|score| score.instruments.iter())
+            .flat_map(|instrument| instrument.staves.iter())
+            .flat_map(|staff| staff.measures.iter())
+            .flat_map(|measure| measure.voices.voices.iter())
+            .flat_map(|events| events.iter())
+            .all(|event| event.id() != event_id)
+    );
+
+    session.undo().expect("Takt wiederherstellen");
+    assert_eq!(session.document(), &before);
+    assert!(session.selection().measure_ids.contains(&measure_id));
+    assert!(session.selection().object_ids.contains(&event_id));
+    session.redo().expect("Takt erneut löschen");
+    assert_eq!(session.document().scores[0].measures.len(), 1);
+}
+
+#[test]
+fn deleting_the_last_measure_clears_events_but_keeps_the_measure() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let measure_id = fixture.measure_ids[0];
+    let staff_id = fixture.staff_id;
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::QUARTER,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Ereignis");
+    let before = session.document().clone();
+    let revision_before = session.revision();
+    session
+        .execute(Box::new(DeleteMeasureCommand::new(score_id, measure_id)))
+        .expect("letzten Takt leeren");
+    assert_eq!(session.revision().get(), revision_before.get() + 1);
+    let score = &session.document().scores[0];
+    assert_eq!(score.measures.len(), 1);
+    assert_eq!(score.measures[0].id(), measure_id);
+    assert_eq!(score.measures[0].nominal(), &signature(4, 4));
+    let staff_measure = &score.instruments[0].staves[0].measures[0];
+    assert_eq!(staff_measure.measure_id, measure_id);
+    assert!(staff_measure.voices.voices.iter().all(Vec::is_empty));
+    session.undo().expect("Taktinhalt wiederherstellen");
+    assert_eq!(session.document(), &before);
+}
+
+#[test]
+fn a_measure_that_still_owns_a_mark_cannot_be_deleted() {
+    let mut ctx = TestContext::new();
+    let mut fixture = Fixture::new_44(&mut ctx, 2);
+    let score_id = fixture.document.scores[0].id();
+    let measure_id = fixture.measure_ids[0];
+    let mark = Mark::new(
+        ctx.id(),
+        MarkKind::Dynamic,
+        MarkAnchor::Position {
+            time: TimeAnchor::measure_start(measure_id),
+        },
+        ctx.order(),
+    )
+    .expect("Zeichen");
+    fixture.document.scores[0].marks.push(mark);
+    let before = fixture.document.clone();
+    let mut session = fixture.session();
+    let error = session
+        .execute(Box::new(DeleteMeasureCommand::new(score_id, measure_id)))
+        .expect_err("Takt mit Zeichen darf nicht still entfernt werden");
+    assert!(matches!(error, CommandError::Validation(_)));
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.undo_len(), 0);
 }

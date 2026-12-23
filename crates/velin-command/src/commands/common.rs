@@ -1,6 +1,6 @@
 //! Gemeinsame Such- und Zugriffshelfer für Befehle.
 
-use velin_model::{Document, Event, ObjectId, Transposition, VoiceNumber};
+use velin_model::{Document, Event, ObjectId, Score, Transposition, VoiceNumber};
 use velin_time::Rational64;
 
 pub(crate) const VOICES: [VoiceNumber; 4] = [
@@ -17,6 +17,14 @@ pub(crate) struct EventLocation {
     pub(crate) measure_id: ObjectId,
     pub(crate) voice: VoiceNumber,
     pub(crate) index: usize,
+}
+
+/// Sucht einen Satz anhand seiner stabilen ID.
+pub(crate) fn score_mut(document: &mut Document, score_id: ObjectId) -> Option<&mut Score> {
+    document
+        .scores
+        .iter_mut()
+        .find(|score| score.id() == score_id)
 }
 
 /// Sucht ein Ereignis anhand seiner stabilen ID.
