@@ -1,7 +1,8 @@
 use velin_command::{
-    AddChordHeadCommand, CommandError, CommandResult, Cursor, DeleteEventCommand,
-    DeleteMeasureCommand, DocumentSession, InsertEventCommand, InsertMeasureCommand,
-    RemoveChordHeadCommand, Selection, SetEventValueCommand, SetHeadPitchCommand,
+    AddChordHeadCommand, ChangeMeasureSignatureCommand, CommandError, CommandResult, Cursor,
+    DeleteEventCommand, DeleteMeasureCommand, DocumentSession, InsertEventCommand,
+    InsertMeasureCommand, RemoveChordHeadCommand, Selection, SetEventValueCommand,
+    SetHeadPitchCommand,
 };
 use velin_document::Revision;
 use velin_model::{
@@ -886,4 +887,98 @@ fn a_measure_that_still_owns_a_mark_cannot_be_deleted() {
     assert!(matches!(error, CommandError::Validation(_)));
     assert_eq!(session.document(), &before);
     assert_eq!(session.undo_len(), 0);
+}
+
+#[test]
+fn measure_signature_can_change_display_or_duration_with_undo() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let measure_id = fixture.measure_ids[0];
+    let mut session = fixture.session();
+    let original = session.document().clone();
+
+    session
+        .execute(Box::new(ChangeMeasureSignatureCommand::display_only(
+            score_id,
+            measure_id,
+            signature(3, 4),
+        )))
+        .expect("nur Anzeige ändern");
+    let measure = &session.document().scores[0].measures[0];
+    assert_eq!(measure.nominal(), &signature(3, 4));
+    assert_eq!(measure.effective_duration(), rational(1, 1));
+    session.undo().expect("Anzeige zurücknehmen");
+    assert_eq!(session.document(), &original);
+
+    session
+        .execute(Box::new(ChangeMeasureSignatureCommand::new(
+            score_id,
+            measure_id,
+            signature(3, 4),
+            rational(3, 4),
+        )))
+        .expect("Taktart und Länge ändern");
+    let measure = &session.document().scores[0].measures[0];
+    assert_eq!(measure.nominal(), &signature(3, 4));
+    assert_eq!(measure.effective_duration(), rational(3, 4));
+    session.undo().expect("Taktart zurücknehmen");
+    assert_eq!(session.document(), &original);
+    session.redo().expect("Taktart wiederholen");
+    assert_eq!(
+        session.document().scores[0].measures[0].effective_duration(),
+        rational(3, 4)
+    );
+}
+
+#[test]
+fn shrinking_a_measure_below_its_ending_event_is_rejected() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let measure_id = fixture.measure_ids[0];
+    let staff_id = fixture.staff_id;
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::WHOLE,
+        Dots::NONE,
+        &[(written_c(PitchStep::C, 4), 0)],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("ganze Note einsetzen");
+    let before = session.document().clone();
+
+    session
+        .execute(Box::new(ChangeMeasureSignatureCommand::display_only(
+            score_id,
+            measure_id,
+            signature(3, 4),
+        )))
+        .expect("nur Anzeige ändern");
+    assert_eq!(
+        session.document().scores[0].measures[0].effective_duration(),
+        rational(1, 1)
+    );
+    session.undo().expect("Anzeige zurücknehmen");
+    assert_eq!(session.document(), &before);
+
+    let revision_before = session.revision();
+    let error = session
+        .execute(Box::new(ChangeMeasureSignatureCommand::new(
+            score_id,
+            measure_id,
+            signature(3, 4),
+            rational(3, 4),
+        )))
+        .expect_err("überhängende Note muss die Kürzung sperren");
+    assert!(matches!(error, CommandError::Validation(_)));
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.revision(), revision_before);
+    assert_eq!(session.undo_len(), 1);
 }

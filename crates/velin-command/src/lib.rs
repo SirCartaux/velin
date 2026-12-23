@@ -28,8 +28,9 @@ mod session;
 
 pub use command::{CommandPreview, EditCommand};
 pub use commands::{
-    AddChordHeadCommand, DeleteEventCommand, DeleteMeasureCommand, InsertEventCommand,
-    InsertMeasureCommand, RemoveChordHeadCommand, SetEventValueCommand, SetHeadPitchCommand,
+    AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,
+    InsertEventCommand, InsertMeasureCommand, RemoveChordHeadCommand, SetEventValueCommand,
+    SetHeadPitchCommand,
 };
 pub use error::CommandError;
 pub use metadata::{CommandCategory, CommandMetadata, DirtyAreas};

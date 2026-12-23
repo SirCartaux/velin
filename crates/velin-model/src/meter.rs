@@ -246,6 +246,28 @@ impl Measure {
         self.effective_duration
     }
 
+    /// Setzt die nominelle Taktart, ohne die wirksame Länge zu verändern.
+    ///
+    /// Diese Trennung erlaubt eine reine Anzeige-/Taktartänderung
+    /// („Nur Aussehen“) und lokale Anzeigen, ohne Ereignisse umzuverteilen.
+    pub fn set_nominal(&mut self, nominal: TimeSignature) {
+        self.nominal = nominal;
+    }
+
+    /// Setzt die wirksame Länge in ganzen Noten.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ModelError::InvalidMeasureDuration`], wenn die Länge nicht
+    /// positiv ist.
+    pub fn set_effective_duration(&mut self, duration: Rational64) -> Result<(), ModelError> {
+        if !duration.is_positive() {
+            return Err(ModelError::InvalidMeasureDuration);
+        }
+        self.effective_duration = duration;
+        Ok(())
+    }
+
     /// Gibt den linken Strichtyp zurück.
     #[must_use]
     pub const fn left_barline(&self) -> Barline {
