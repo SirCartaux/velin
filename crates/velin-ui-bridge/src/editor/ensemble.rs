@@ -46,34 +46,6 @@ pub(super) fn clef(clef: StaffClef) -> Clef {
         },
     }
 }
-/// Zeichen, Höhe der Grundlinie in sp, Höhe der Mittellinie, Versatz der
-/// Vorzeichnung gegenüber dem Violinschlüssel und Beginn der Eingabe.
-fn clef_look(clef: Clef) -> Option<(char, i8, i8, i8, i8)> {
-    Some(match clef {
-        Clef::G {
-            line: 2,
-            octave_shift: 0,
-        } => ('\u{e050}', 1, 6, 0, 0),
-        Clef::G {
-            line: 2,
-            octave_shift: -1,
-        } => ('\u{e052}', 1, 6, 0, 0),
-        Clef::C {
-            line: 3,
-            octave_shift: 0,
-        } => ('\u{e05c}', 0, 0, 1, 0),
-        Clef::F {
-            line: 4,
-            octave_shift: 0,
-        } => ('\u{e062}', -1, -6, 2, -7),
-        _ => return None,
-    })
-}
-/// Höhe der Mittellinie einer Zeile, sofern ihr Schlüssel bekannt ist.
-pub(super) fn middle(staff: &Staff) -> Option<i8> {
-    let first = staff.clef_track.first()?;
-    clef_look(first.clef).map(|look| look.2)
-}
 /// Notation im Klang des Instruments, zu dem die Zeile gehört.
 pub(super) fn concert(score: &Score, staff: usize) -> Concert {
     let instrument = score.instrument_at(staff);
@@ -365,12 +337,14 @@ pub(super) fn frame(score: &Score, lens: &Lens) -> Result<Value> {
         let from = staves.len();
         for (k, staff) in part.staves.iter().enumerate() {
             let first = staff.clef_track.first().ok_or(message)?;
-            let (glyph, clef_y, middle, shift, home) = clef_look(first.clef).ok_or(message)?;
+            let look = clefs::look(first.clef, part.transposition).ok_or(message)?;
+            // Eingabe beginnt bei C4, im Bassbereich eine Oktave tiefer.
+            let home = if look.middle < -3 { -7 } else { 0 };
             if !staves.is_empty() {
                 y += if k == 0 { 112. } else { 104. };
             }
             staves.push(json!({
-                "y": y, "clef": glyph, "clef_y": clef_y, "middle": middle, "shift": shift,
+                "y": y, "clef": look.glyph, "clef_y": look.y, "middle": look.middle, "shift": look.shift,
                 "home": home, "instrument": base + i, "part": k, "parts": part.staves.len(),
                 "name": names[i].0, "short": names[i].1
             }));

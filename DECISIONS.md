@@ -419,6 +419,12 @@ Beim Ziehen ändert sich nur das Pult. Das Loslassen schreibt einen Schritt mit 
 
 Die Summe bleibt bis 0,8 linear, nur Spitzen darüber werden weich begrenzt. Vorher verformte die Begrenzung jeden Pegel, sodass kein Regler exakt gewirkt hätte. Die Anzeige misst vor der Begrenzung.
 
+### DEC-0047 — Schlüsselwechsel
+
+Schlüssel wechseln je Zeile an Taktanfängen. `SetClefCommand` tauscht die Schlüsselspur, Noten behalten Höhe und Klang. `editor/clefs.rs` leitet Mittellinie und Lage der Vorzeichnung aus Schlüsselart, Linie und Oktave ab. Klingt das Instrument ohnehin in der Oktave seines Schlüssels, etwa die Gitarre, verschiebt der Schlüssel die Notation nicht noch einmal.
+
+Wechselt eine gezeigte Zeile, nennt jeder Takt seinen Schlüssel in `Bar::clefs`, sonst bleibt das Feld leer. Das kleine Zeichen steht am Ende des Takts davor, auch am Zeilenende. Wird ein Takt entfernt, wandert sein Schlüssel in den nächsten.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

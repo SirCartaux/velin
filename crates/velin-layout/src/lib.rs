@@ -19,6 +19,17 @@ const MAX_BAR: u16 = 12 * EIGHTH;
 /// Bars per system unless dense music needs more room.
 const ROW: usize = 4;
 
+/// How a clef looks and which height its middle line has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ClefLook {
+    pub glyph: char,
+    /// Baseline below the middle line, in sp.
+    pub y: i8,
+    /// Diatonic height of the middle line, C4 being zero.
+    pub middle: i8,
+    /// Offset of key signatures against the treble clef.
+    pub shift: i8,
+}
 /// The same columns drive hit testing, playback cursor and engraving.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Bar {
@@ -60,6 +71,12 @@ pub struct Bar {
     /// Chord symbols as line, tick and width, only for spacing.
     #[serde(skip)]
     pub labels: Vec<(usize, u16, u16)>,
+    /// Clef of every staff, empty while no staff ever changes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub clefs: Vec<ClefLook>,
+    /// Small clefs in front of the closing barline: staff, glyph, x and y.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub turns: Vec<(usize, char, f64, i8)>,
     /// Bars of a multi-bar rest starting here, 0 within one, else 1.
     #[serde(skip_serializing_if = "alone")]
     pub block: u16,
@@ -114,7 +131,13 @@ impl Bar {
             labels: Vec::new(),
             block: 1,
             gathered: None,
+            clefs: Vec::new(),
+            turns: Vec::new(),
         })
+    }
+    /// Height of the middle line in this bar.
+    pub fn middle(&self, line: usize, usual: i8) -> i8 {
+        self.clefs.get(line).map_or(usual, |c| c.middle)
     }
     fn group_end(&self, slot: u16) -> u16 {
         let mut end = 0;
@@ -216,6 +239,8 @@ struct Demand {
     /// Room in front of the first onset beyond the usual margin.
     lead: f64,
 }
+/// Room of a small clef in front of a barline.
+const TURN: f64 = 24.;
 /// Room of a repeat sign, in page units.
 const GATE: f64 = 16.;
 /// Notehead with its minimum distance, in page units.
@@ -229,6 +254,7 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
     let mut fine = false;
     for (line, &(middle, bars)) in lines.iter().enumerate() {
         let entries = bars.get(index).map_or(&[][..], |e| e);
+        let middle = bar.middle(line, middle);
         let bar = &*bar.of_staff(line);
         let Ok(voices) = arrange(entries, bar, middle) else {
             continue;
@@ -275,6 +301,11 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
         let need = count_width(bar.block) + 2. * SPACE;
         gaps[0].1 = gaps[0].1.max(need);
         least[0] = least[0].max(need);
+    }
+    if !bar.turns.is_empty() {
+        let last = gaps.len() - 1;
+        gaps[last].1 += TURN;
+        least[last] += TURN;
     }
     if bar.close {
         // Zwei Punkte und der dicke Strich stehen noch im Takt.
@@ -345,6 +376,13 @@ pub fn space_systems(bars: &mut [Bar]) {
 /// four bars and even spacing; denser ones follow the notes. `inset` moves
 /// the first and all further systems to the right, for instrument names.
 pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
+    for i in 1..bars.len() {
+        let (before, next) = bars.split_at_mut(i);
+        let own = &mut before[i - 1];
+        let pairs = own.clefs.iter().zip(&next[0].clefs).enumerate();
+        let turns = pairs.filter(|(_, (a, b))| a != b);
+        own.turns = turns.map(|(k, (_, b))| (k, b.glyph, 0., b.y)).collect();
+    }
     if bars.iter().all(|b| b.block == 1) {
         return layout_rows(bars, lines, inset);
     }
@@ -355,6 +393,7 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
     let mut heads: Vec<_> = kept.iter().map(|&i| bars[i].clone()).collect();
     for (head, &i) in heads.iter_mut().zip(&kept) {
         head.close = bars[last(i)].close;
+        head.turns.clone_from(&bars[last(i)].turns);
     }
     let own = |line: &[Vec<Entry>]| -> Vec<_> {
         let bars = kept.iter().map(|&i| line.get(i).cloned());
@@ -391,6 +430,7 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
                 part.labels.clear();
             }
             if k + 1 < count {
+                part.turns.clear();
                 part.right = edge(k + 1);
                 part.after = edge(k + 1);
             }
@@ -521,6 +561,8 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
             x += width + costs[k];
             b.right = x;
             b.after = x;
+            let wall = x - if b.close { GATE } else { 0. };
+            b.turns.iter_mut().for_each(|t| t.2 = wall - TURN + 3.);
         }
         for i in begin + 1..end {
             bars[i - 1].after = bars[i].origin;

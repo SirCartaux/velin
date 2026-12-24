@@ -260,6 +260,7 @@ impl Editor {
             self.layout
                 .resize_with(count * bars.len(), Default::default);
         }
+        clefs::read(score, &shown, &mut bars)?;
         let mut events = Vec::new();
         let mut lines = Vec::with_capacity(count);
         let ties = notes::Ties::new(score);
@@ -269,20 +270,21 @@ impl Editor {
             if !shown.contains(&line) {
                 continue;
             }
-            let middle = ensemble::middle(staff).ok_or(msg)?;
+            let first = staff.clef_track.first().ok_or(msg)?;
+            let sound = score.instrument_at(line).ok_or(msg)?.transposition;
+            let usual = clefs::look(first.clef, sound).ok_or(msg)?.middle;
             let concert = ensemble::concert(score, line);
             let range = score.instrument_at(line).and_then(|i| i.playing_range);
             if staff.measures.len() != bars.len()
                 || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
                 || staff.source.is_some()
-                || staff.clef_track.len() != 1
-                || staff.clef_track[0].anchor != TimeAnchor::measure_start(score.measures[0].id())
             {
                 return Err(msg.into());
             }
             let mut bars_of_line = Vec::with_capacity(bars.len());
             for (bar, measure) in staff.measures.iter().enumerate() {
                 let mut entries = Vec::new();
+                let middle = bars[bar].middle(line - shown.start, usual);
                 for e in measure.voices.voices.iter().flatten() {
                     let tick = TickGrid::ticks(e.offset)?;
                     let ticks = grid.duration(e)?;
@@ -390,7 +392,7 @@ impl Editor {
                 entries.sort_by_key(|e| (e.voice, e.start));
                 bars_of_line.push(entries);
             }
-            lines.push((middle, bars_of_line));
+            lines.push((usual, bars_of_line));
         }
         let views: Vec<velin_layout::Line> = lines.iter().map(|l| (l.0, &l.1[..])).collect();
         let labels = expression::read(score, self.lens.written)?;
@@ -416,7 +418,7 @@ impl Editor {
                 self.layout[bars.len() * line + bar].update_bar(
                     entries,
                     &bars[bar].of_staff(line),
-                    *middle,
+                    bars[bar].middle(line, *middle),
                 )?;
             }
         }

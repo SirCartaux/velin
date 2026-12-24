@@ -36,10 +36,11 @@ pub use command::{CommandPreview, EditCommand};
 pub use commands::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,
     Ensemble, InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, PitchChange,
-    RedistributeMeasuresCommand, RemoveChordHeadCommand, ReplaceKindCommand, SetCreditsCommand,
-    SetEnsembleCommand, SetEventValueCommand, SetFormCommand, SetHeadPitchCommand, SetKeyCommand,
-    SetMarksCommand, SetMixerCommand, SetTimeSignatureKeepCountCommand, SplitMeasureCommand,
-    TransposeCommand, TransposeIssue, TransposeOperation,
+    RedistributeMeasuresCommand, RemoveChordHeadCommand, ReplaceKindCommand, SetClefCommand,
+    SetCreditsCommand, SetEnsembleCommand, SetEventValueCommand, SetFormCommand,
+    SetHeadPitchCommand, SetKeyCommand, SetMarksCommand, SetMixerCommand,
+    SetTimeSignatureKeepCountCommand, SplitMeasureCommand, TransposeCommand, TransposeIssue,
+    TransposeOperation,
 };
 pub use error::CommandError;
 pub use group::CommandGroup;

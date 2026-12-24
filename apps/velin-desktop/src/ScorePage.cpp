@@ -218,9 +218,27 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         const auto y = staffY(row, staff);
         for (int i = -2; i <= 2; ++i)
             stroke(lines, {left, y + i * sp}, {1040, y + i * sp}, 0.1 * sp);
-        appendGlyph(lines, line.clef, left + 9, y + line.clefY * sp);
+        // Wechselt eine Zeile den Schlüssel, nennt ihn jeder Takt selbst.
+        const auto look = [&](int bar) {
+            return m_geometry.at(bar)[QStringLiteral("clefs")].toArray().at(staff).toObject();
+        };
+        const auto opening = look(first);
+        appendGlyph(lines, opening[QStringLiteral("glyph")].toString(line.clef), left + 9,
+                    y + opening[QStringLiteral("y")].toDouble(line.clefY) * sp);
         for (int k = 0; k < count; ++k) {
             const auto bar = m_geometry.at(first + k);
+            for (const auto& item : bar[QStringLiteral("turns")].toArray()) {
+                const auto turn = item.toArray();
+                if (turn.at(0).toInt() != staff)
+                    continue;
+                QPainterPath symbol;
+                appendGlyph(symbol, turn.at(1).toString(), 0, 0);
+                lines.addPath(
+                    QTransform::fromScale(0.67, 0.67)
+                        .map(symbol)
+                        .translated(turn.at(2).toDouble(), y + turn.at(3).toDouble() * sp));
+            }
+            const auto shift = look(first + k)[QStringLiteral("shift")].toInt(line.shift);
             // Die Vorzeichnung folgt der Lage des Schlüssels.
             const auto own = bar[QStringLiteral("key_lines")].toArray();
             const auto signs = own.isEmpty() ? bar[QStringLiteral("key_glyphs")].toArray()
@@ -229,7 +247,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                 const auto g = item.toArray();
                 appendGlyph(lines, g.at(0).toString(),
                             bar[QStringLiteral("key_x")].toDouble() + g.at(1).toDouble(),
-                            y + (g.at(2).toDouble() + line.shift) * sp / 2);
+                            y + (g.at(2).toDouble() + shift) * sp / 2);
             }
             if (!bar[QStringLiteral("changed")].toBool())
                 continue;

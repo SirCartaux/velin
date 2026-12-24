@@ -52,6 +52,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void buildsForm();
     void loopsAndPauses();
     void mixesInstruments();
+    void changesTheClef();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -1341,6 +1342,61 @@ void QtBridgeIntegrationTest::buildsForm() {
     QCOMPARE(state().value(QStringLiteral("repeats")).toBool(), false);
     command(1, 8, "ohne form");
     QVERIFY(!bar(3, "close"));
+}
+void QtBridgeIntegrationTest::changesTheClef() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto command = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+        QCOMPARE(window->property("warning").toString(), QString());
+    };
+    const auto middle = [&](int bar) {
+        QVariant result;
+        QMetaObject::invokeMethod(window, "middleOf", Q_RETURN_ARG(QVariant, result),
+                                  Q_ARG(QVariant, 0), Q_ARG(QVariant, bar));
+        return result.toInt();
+    };
+    QTest::keyClick(window, Qt::Key_N);
+    for (int i = 0; i < 24; ++i)
+        QTest::keyClick(window, Qt::Key_C + i % 3);
+    QTest::keyClick(window, Qt::Key_N);
+    window->setProperty("slot", 0);
+    bridge.request(
+        QStringLiteral(R"({"op":"key","first":0,"last":15,"text":"a-dur","notes":"keep"})"));
+    window->setProperty("slot", 2 * 192);
+    command("schlüssel alt");
+    window->setProperty("slot", 4 * 192);
+    command("schlüssel bass");
+    QCOMPARE(QList<int>({middle(1), middle(2), middle(3), middle(4), middle(9)}),
+             QList<int>({6, 0, 0, -6, -6}));
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-clef.png"));
+    }
+    // Ein Klick auf die Mittellinie trifft im Bassschlüssel ein D.
+    QVariant hit;
+    auto* sheet = window->findChild<QObject*>(QStringLiteral("sheet"));
+    QVERIFY(sheet);
+    QVariant x;
+    QVariant y;
+    QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, 4 * 192));
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, 4 * 192),
+                              Q_ARG(QVariant, 0));
+    const auto unit = sheet->property("unit").toDouble();
+    QMetaObject::invokeMethod(sheet, "hit", Q_RETURN_ARG(QVariant, hit),
+                              Q_ARG(QVariant, (x.toDouble() + 5) * unit),
+                              Q_ARG(QVariant, y.toDouble() * unit));
+    QCOMPARE(hit.value<QJSValue>().property(QStringLiteral("pitch")).toInt(), -6);
 }
 void QtBridgeIntegrationTest::mixesInstruments() {
     VelinBridge bridge;

@@ -102,6 +102,7 @@ pub(super) fn remove_bar(score: &Score, bar: usize) -> Result<Box<dyn EditComman
     let delete = DeleteMeasureCommand::new(score.id(), target.id());
     let mut steps: Vec<Box<dyn EditCommand>> =
         super::form::without(score, bar)?.into_iter().collect();
+    steps.extend(super::clefs::without(score, bar)?);
     let starts_here = score.instruments[0].staves[0]
         .key_track
         .iter()

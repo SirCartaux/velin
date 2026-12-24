@@ -1,5 +1,6 @@
 //! First editable piano view. All mutations use the shared command session.
 mod arrange;
+mod clefs;
 mod ensemble;
 mod expression;
 mod fonts;
@@ -151,6 +152,12 @@ enum Request {
     /// Folgt beim Hören der Form oder spielt jeden Takt einmal.
     Repeats {
         on: bool,
+    },
+    /// Schlüssel einer Zeile ab einem Takt.
+    Clef {
+        staff: usize,
+        slot: usize,
+        text: String,
     },
     /// Züge des Mischers, ihre Spitzenwerte und eine Änderung.
     Mixer,
@@ -491,6 +498,9 @@ impl Editor {
             Request::Form(change) => form::change(&mut self.session, &change)?,
             Request::Repeats { on } => self.linear = !on,
             Request::Mix(change) => self.mix(&change)?,
+            Request::Clef { staff, slot, text } => {
+                clefs::change(&mut self.session, staff, slot, &text)?;
+            }
             Request::RestBreak { staff, slot } => rests::toggle(&mut self.session, staff, slot)?,
             Request::Unfold { bar, all } => {
                 self.unfold = match (all, bar) {

@@ -33,7 +33,8 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Mehrtaktpausen (DEC-0045): `editor/rests.rs`, `layout_systems` mit `Bar::block` und `Bar::gathered`, Zeichnung in `ScorePage.cpp`. Offen sind Stichnoten und Mehrtaktpausen in der Partitur.
 - Mischer (DEC-0046): `editor/mixer.rs`, `velin-audio/src/desk.rs`, `SetMixerCommand`, Panel in `Main.qml` (`Channel`, `Control`). Anfragen `mixer`, `mix` und `meters`.
 - Offen beim Mischer: Klangwahl je Zug, Inserts, Aux-Wege mit Hall, Profile, Spurfilter und eigene Züge je Klangwechsel. Alle Instrumente klingen noch mit dem Klavierersatz.
-- Nächster Schritt: Schlüsselwechsel und weitere Schlüssel (MS-114, MS-115), Austauschformate (Etappe 12), Klänge je Instrument.
+- Schlüssel (DEC-0047): `editor/clefs.rs`, `SetClefCommand`, `Bar::clefs` und `Bar::turns`. Offen sind Tabulatur und Wechsel innerhalb eines Takts.
+- Nächster Schritt: Austauschformate (Etappe 12), danach Klänge je Instrument.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

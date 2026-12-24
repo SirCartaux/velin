@@ -34,6 +34,12 @@ Window {
         step=line.home
     }
     // Der Blick zeigt die Partitur oder einen Auszug, klingend oder geschrieben.
+    // Höhe der Mittellinie, nach einem Schlüsselwechsel je Takt verschieden.
+    function middleOf(l,bar) {
+        const own=(stateData.bars[bar].clefs || [])[l]
+        return own ? own.middle:frame.staves[l].middle
+    }
+    function setClef(name) { return send({op:"clef",staff:staff,slot:slot,text:name}) }
     // Ein Auszug fasst leere Takte zusammen, beim Schreiben stehen sie einzeln.
     property bool restsSingle: false
     readonly property bool gathers: frame.part!==null && !restsSingle
@@ -1477,6 +1483,10 @@ Window {
             root.mixerOpen=!root.mixerOpen
             return
         }
+        if(input.startsWith("schlüssel")){
+            if(setClef(input.slice(9)))commands.close()
+            return
+        }
         if(input==="pause teilen"){
             if(breakRest())commands.close()
             return
@@ -2237,7 +2247,7 @@ Window {
                 font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
                 color: root.ink; opacity: 0.4
                 x: pos ? sheet.xPos(pos.slot)*sheet.unit : 0
-                y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):(root.frame.staves[pos.staff].middle-pos.pitch)*(14/3)))*sheet.unit-baselineOffset:0
+                y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):(root.middleOf(pos.staff,root.barOf(pos.slot))-pos.pitch)*(14/3)))*sheet.unit-baselineOffset:0
             }
             function hit(px,py) {
                 const page=Math.floor(py/(pageHeight+24))
@@ -2254,7 +2264,7 @@ Window {
                 if (!lead || x<lead.left) return null
                 const bar=root.stateData.bars.slice(root.systems[row],root.systems[row+1]).find(b=>x<=b.right)
                 if(!bar)return null
-                const pitch=f.staves[line].middle+Math.round(-dy*3/14)
+                const pitch=root.middleOf(line,root.barOf(bar.start))+Math.round(-dy*3/14)
                 const raw=tickAt(bar,x-5)
                 const snap=!root.writing ? root.grain:root.triplet ? 3*root.stride:root.stride
                 const near=e=>Math.abs(x-xPos(e.slot)-5)
@@ -2530,6 +2540,17 @@ Window {
                         MenuItem { text:"D.S.";onTriggered:root.form("dalsegno") }
                         MenuItem { text:"D.S. al Fine";onTriggered:root.form("dalsegno",{until:"fine"}) }
                         MenuItem { text:"D.S. al Coda";onTriggered:root.form("dalsegno",{until:"coda"}) }
+                    }
+                    Menu {
+                        title:"Schlüssel ab hier"
+                        MenuItem { text:"Violinschlüssel";onTriggered:root.setClef("violin") }
+                        MenuItem { text:"Violinschlüssel, 8 tiefer";onTriggered:root.setClef("violin 8 tiefer") }
+                        MenuItem { text:"Violinschlüssel, 8 höher";onTriggered:root.setClef("violin 8 höher") }
+                        MenuItem { text:"Bassschlüssel";onTriggered:root.setClef("bass") }
+                        MenuItem { text:"Bassschlüssel, 8 tiefer";onTriggered:root.setClef("bass 8 tiefer") }
+                        MenuItem { text:"Altschlüssel";onTriggered:root.setClef("alt") }
+                        MenuItem { text:"Tenorschlüssel";onTriggered:root.setClef("tenor") }
+                        MenuItem { text:"Schlagzeugschlüssel";onTriggered:root.setClef("schlagzeug") }
                     }
                     MenuItem { text:"Pausenblock hier teilen oder verbinden";enabled:root.gathers;onTriggered:root.breakRest() }
                     MenuItem { text:"Formzeichen entfernen";enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
