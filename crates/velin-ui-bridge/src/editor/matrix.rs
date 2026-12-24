@@ -1929,3 +1929,260 @@ fn ms336_names_follow_the_chosen_language() {
     ok(&mut e, json!({"op":"prefer","english":false,"delay":500}));
     assert_eq!(names(&mut e), ["B3", "H3", "C4"]);
 }
+
+/// Beginn, Ende und Tonhöhe alles Klingenden.
+fn rings(e: &Editor) -> Vec<(u64, u64, u8)> {
+    let all = heard(e).into_iter();
+    all.map(|n| (n.start, n.end, n.midi)).collect()
+}
+/// Vollständiges Bild jedes Takts, unabhängig vom Stand der Übertragung.
+fn drawn(e: &Editor) -> Vec<Value> {
+    let mut fresh = Editor::new().unwrap();
+    fresh.session = DocumentSession::new(e.session.document().clone()).unwrap();
+    state(&mut fresh)["plans"].as_array().unwrap().clone()
+}
+/// Balken eines Takts als Anfang, Höhe, Ende und Höhe.
+fn beams_in(plan: &Value) -> Vec<[f64; 4]> {
+    let lines = plan["lines"].as_array().unwrap().iter();
+    let thick = lines.filter(|l| l[4] == 0.5);
+    thick
+        .map(|l| [0, 1, 2, 3].map(|i| l[i].as_f64().unwrap()))
+        .collect()
+}
+fn look(e: &mut Editor, slot: usize, last: usize, more: &Value) {
+    let mut command = json!({"op":"look","staff":0,"slot":slot,"last":last});
+    for (key, value) in more.as_object().unwrap() {
+        command[key] = value.clone();
+    }
+    ok(e, command);
+}
+
+#[test]
+fn ms101_a_beam_crosses_the_barline() {
+    let mut e = new(2, "4/4", &["flute"]);
+    for (i, pitch) in [(6, 4), (7, 5), (8, 6), (9, 5)] {
+        put(&mut e, 0, i * E, pitch, -3);
+    }
+    let (sound, before) = (rings(&e), drawn(&e));
+    assert_eq!(beams_in(&before[0]).len(), 1);
+    assert_eq!(beams_in(&before[1]).len(), 1);
+    look(
+        &mut e,
+        8 * E,
+        8 * E,
+        &json!({"action":"beam","beam":"join"}),
+    );
+    let after = drawn(&e);
+    // Ein einziger Balken im ersten Takt, er reicht über den Taktstrich.
+    let long = beams_in(&after[0]);
+    assert_eq!(long.len(), 1);
+    assert!(long[0][2] > beams_in(&before[0])[0][2] + 3.);
+    assert!(beams_in(&after[1]).is_empty());
+    // Köpfe und Hälse der zweiten Hälfte bleiben in ihrem Takt.
+    let count = |p: &Value, key: &str| p[key].as_array().unwrap().len();
+    assert_eq!(count(&after[1], "glyphs"), count(&before[1], "glyphs"));
+    let stems = |p: &Value| {
+        let lines = p["lines"].as_array().unwrap().iter();
+        lines.filter(|l| l[4].as_f64().unwrap() < 0.13).count()
+    };
+    assert_eq!(stems(&after[1]), 2);
+    // Die Taktgrenze bleibt, alles klingt wie zuvor.
+    assert_eq!(rings(&e), sound);
+    assert_eq!(state(&mut e)["bars"].as_array().unwrap().len(), 2);
+    assert_eq!(drawn(&reopened(&mut e)), after);
+    // Im laufenden Editor steht dasselbe wie in einem frischen Bild.
+    assert_eq!(state(&mut e)["plans"], json!(after));
+    look(
+        &mut e,
+        8 * E,
+        8 * E,
+        &json!({"action":"beam","beam":"auto"}),
+    );
+    assert_eq!(drawn(&e), before);
+}
+
+#[test]
+fn ms102_slope_and_fan_change_only_the_look() {
+    let mut e = new(1, "4/4", &["flute"]);
+    for i in 0..4 {
+        put(&mut e, 0, i * E / 2, 3 + i as i64, -4);
+    }
+    let (sound, lengths) = (rings(&e), events(&mut e, 0));
+    let rise = |e: &Editor| {
+        let beam = beams_in(&drawn(e)[0])[0];
+        beam[1] - beam[3]
+    };
+    let usual = rise(&e);
+    // Die mittlere Note genügt, gemeint ist der ganze Balken.
+    look(&mut e, E, E, &json!({"action":"tilt","tilt":-4}));
+    assert!((rise(&e) + 2.).abs() < 0.1, "{}", rise(&e));
+    look(&mut e, 0, 0, &json!({"action":"tilt","tilt":null}));
+    assert!((rise(&e) - usual).abs() < 1e-6);
+    look(&mut e, E, E, &json!({"action":"fan","fan":"spread"}));
+    let gaps = |e: &Editor| {
+        let all = beams_in(&drawn(e)[0]);
+        assert_eq!(all.len(), 3);
+        let ends = |i: usize| {
+            let own: Vec<_> = all.iter().map(|b| b[i]).collect();
+            own.iter().copied().fold(f64::MIN, f64::max)
+                - own.iter().copied().fold(f64::MAX, f64::min)
+        };
+        (ends(1), ends(3))
+    };
+    let (left, right) = gaps(&e);
+    assert!(left < 0.01 && (right - 1.5).abs() < 0.01);
+    look(&mut e, 0, 0, &json!({"action":"fan","fan":"close"}));
+    let (left, right) = gaps(&e);
+    assert!(right < 0.01 && (left - 1.5).abs() < 0.01);
+    assert_eq!(rings(&e), sound);
+    assert_eq!(events(&mut e, 0), lengths);
+    assert_eq!(drawn(&reopened(&mut e)), drawn(&e));
+}
+
+#[test]
+fn ms103_a_value_shows_the_beats_of_its_meter() {
+    // Anschläge mit ihrer notierten Gesamtdauer. Die kleine Lücke vor dem
+    // Folgeton richtet sich nach dem letzten Teilwert und zählt hier nicht.
+    fn strikes(e: &mut Editor) -> (usize, usize, Vec<(u64, u8)>) {
+        let written = events(e, 0);
+        let end = written.iter().map(|e| e.0 + e.1).max().unwrap();
+        let all = rings(e).into_iter().map(|n| (n.0, n.2)).collect();
+        (written.iter().map(|e| e.1).sum(), end, all)
+    }
+    let mut e = new(1, "6/8", &["flute"]);
+    put(&mut e, 0, 0, 2, -2);
+    // Eine Viertel über die Mitte des Takts.
+    put(&mut e, 0, 2 * E, 4, -2);
+    let sound = strikes(&mut e);
+    let regroup = |e: &mut Editor, slot: usize, last: usize| {
+        ok(
+            e,
+            json!({"op":"phrase","staff":0,"slot":slot,"last":last,"action":"regroup"}),
+        );
+    };
+    regroup(&mut e, 2 * E, 2 * E);
+    assert_eq!(
+        events(&mut e, 0),
+        [
+            (0, 2 * E, vec![2]),
+            (2 * E, E, vec![4]),
+            (3 * E, E, vec![4])
+        ]
+    );
+    assert_eq!(strikes(&mut e), sound);
+    // Erneutes Ausführen ändert nichts mehr.
+    let once = events(&mut e, 0);
+    regroup(&mut e, 0, 5 * E);
+    assert_eq!(events(&mut e, 0), once);
+    ok(&mut e, json!({"op":"undo"}));
+    ok(&mut e, json!({"op":"undo"}));
+    // Im Viervierteltakt bleibt die dritte Zählzeit sichtbar, eine
+    // punktierte Viertel am Anfang bleibt ganz.
+    let mut e = new(1, "4/4", &["flute"]);
+    put(&mut e, 0, 0, 2, -2);
+    put(&mut e, 0, Q, 4, -1);
+    put(&mut e, 0, 3 * Q, 2, -2);
+    let sound = strikes(&mut e);
+    regroup(&mut e, 0, 3 * Q);
+    let lengths: Vec<_> = events(&mut e, 0).iter().map(|e| e.1).collect();
+    assert_eq!(lengths, [Q, Q, Q, Q]);
+    assert_eq!(strikes(&mut e), sound);
+}
+
+#[test]
+fn ms175_a_beam_connects_both_piano_staves() {
+    let mut e = new(1, "4/4", &["piano"]);
+    for (i, pitch) in [(0, 7), (1, -7), (2, -5), (3, 7)] {
+        put(&mut e, 0, i * E, pitch, -3);
+        if i == 1 {
+            look(&mut e, E, E, &json!({"action":"beam","beam":"join"}));
+        }
+    }
+    look(
+        &mut e,
+        2 * E,
+        2 * E,
+        &json!({"action":"beam","beam":"join"}),
+    );
+    let (sound, times) = (rings(&e), events(&mut e, 0));
+    look(&mut e, E, 2 * E, &json!({"action":"staff","to":1}));
+    let plan = drawn(&e)[0].clone();
+    let beams = beams_in(&plan);
+    assert_eq!(beams.len(), 1);
+    // Der Balken liegt zwischen den Köpfen beider Zeilen.
+    let heads: Vec<f64> = plan["glyphs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|g| g[0] == "\u{e0a4}")
+        .map(|g| g[2].as_f64().unwrap())
+        .collect();
+    assert_eq!(heads.len(), 4);
+    assert!(heads[0] < beams[0][1] && beams[0][1] < heads[1]);
+    // C3 steht im Bassschlüssel im zweiten Zwischenraum.
+    let state = state(&mut e);
+    let lines = state["systems"][0][1].as_array().unwrap();
+    let gap = (lines[1].as_f64().unwrap() - lines[0].as_f64().unwrap()) / (28. / 3.);
+    assert!((heads[1] - gap - 0.5).abs() < 0.01, "{} {gap}", heads[1]);
+    assert_eq!(rings(&e), sound);
+    assert_eq!(events(&mut e, 0), times);
+    assert_eq!(drawn(&reopened(&mut e)), drawn(&e));
+    // Ohne Nachbarzeile gibt es eine klare Absage.
+    let mut flute = new(1, "4/4", &["flute"]);
+    put(&mut flute, 0, 0, 2, -3);
+    let reply = flute.request(
+        json!({"op":"look","staff":0,"slot":0,"last":0,"action":"staff","to":1})
+            .to_string()
+            .as_bytes(),
+    );
+    assert!(reply["error"].as_str().unwrap().contains("keine Zeile"));
+}
+
+#[test]
+fn beams_set_by_hand_survive_musicxml() {
+    let mut e = new(2, "4/4", &["piano"]);
+    for (i, pitch) in [7, -7, -5, 7, 4, 5, 6, 7].into_iter().enumerate() {
+        put(&mut e, 0, i * E, pitch, -3);
+    }
+    for i in 0..8 {
+        put(&mut e, 0, 8 * E + i * E / 2, 4 + (i % 3) as i64, -4);
+    }
+    for (slot, beam) in [
+        (E, "join"),
+        (2 * E, "join"),
+        (5 * E, "break"),
+        (8 * E, "join"),
+        (9 * E, "inner"),
+        (11 * E, "alone"),
+    ] {
+        look(&mut e, slot, slot, &json!({"action":"beam","beam":beam}));
+    }
+    look(&mut e, E, 2 * E, &json!({"action":"staff","to":1}));
+    look(
+        &mut e,
+        10 * E,
+        10 * E,
+        &json!({"action":"fan","fan":"spread"}),
+    );
+    let text = musicxml::export(e.session.document()).unwrap();
+    assert!(text.contains("<beam number=\"1\" fan=\"accel\">begin</beam>"));
+    let node = velin_format::xml::parse(&text).unwrap();
+    let (again, report) = musicxml::import(&node).unwrap();
+    assert_eq!(report, Vec::<String>::new());
+    assert_eq!(drawn(&again), drawn(&e));
+    assert_eq!(musicxml::export(again.session.document()).unwrap(), text);
+    // Ohne jede Balkenangabe entscheidet wieder die Taktart.
+    let plain: String = text
+        .lines()
+        .filter(|l| !l.contains("<beam"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let node = velin_format::xml::parse(&plain).unwrap();
+    let (mut free, _) = musicxml::import(&node).unwrap();
+    let state = state(&mut free);
+    let own = state["events"].as_array().unwrap().iter();
+    assert!(
+        own.filter_map(|e| e.get("look"))
+            .all(|l| l["beam"] == "auto")
+    );
+}

@@ -626,6 +626,14 @@ Die Farben auf dem Blatt richten sich nach dem Papier, nicht nach der Oberfläch
 
 Die Notennamen gelten je Bedienfaden im Kern, damit Vorschauen, Meldungen und Vergleiche dieselbe Sprache sprechen. Partituren enthalten keine Namen und ändern sich nicht. Zurücksetzen betrifft nur die Voreinstellungen. Werke, Vorlagen und Sicherungen liegen in eigenen Ordnern.
 
+### DEC-0077 — Balken über Takte und Zeilen
+
+Ein Balken darf einen Taktstrich überspannen. Beide Takte berechnen dieselbe Gruppe aus denselben Noten. Der erste zeichnet den Balken, jeder seine eigenen Köpfe und Hälse. Der Zwischenspeicher eines Takts kennt die Nachbarn nur, wenn wirklich ein Balken hinüberreichen könnte. Alle anderen Eingaben kosten daher nicht mehr als zuvor.
+
+Noten auf der Nachbarzeile behalten Zeile, Stimme und Klang. Nur ihre Darstellung wechselt. Weil der Balken vom Abstand der Zeilen abhängt und dieser erst nach dem Verteilen feststeht, rechnet die Ansicht bei einer Abweichung ein zweites Mal. Der gefundene Abstand bleibt bis zur nächsten Änderung gemerkt.
+
+Neigung und Fächer gelten für den ganzen Balken, gleich welche seiner Noten gewählt ist. MusicXML nennt jeden Balken ausdrücklich. Beim Lesen merkt sich Vélin nur, was von der Automatik abweicht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

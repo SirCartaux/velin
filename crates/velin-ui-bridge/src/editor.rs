@@ -1,6 +1,7 @@
 //! First editable piano view. All mutations use the shared command session.
 mod arrange;
 mod bars;
+mod beams;
 mod block;
 mod clefs;
 mod compare;
@@ -457,6 +458,8 @@ pub(crate) struct Editor {
     unfold: rests::Unfold,
     /// Pult des zuletzt gestarteten Spielers.
     desk: RefCell<Arc<velin_audio::Desk>>,
+    /// Zuletzt gesetzter Abstand der Zeilen, die ein Balken verbindet.
+    gaps: view::Gaps,
     link: view::Link,
     /// Aufgenommene Klänge, sofern gewünscht und vorhanden.
     bank: Option<Arc<velin_audio::Bank>>,

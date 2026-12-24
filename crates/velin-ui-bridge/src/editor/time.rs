@@ -8,7 +8,7 @@ use velin_model::MarkParameters;
 const CUT: &str = "liegt nur zum Teil in dieser Zeit. Wähle sie ganz.";
 
 /// Haltebögen von jedem Kopf zu seinem Gegenstück, falls alle verbunden sind.
-fn glued(work: &Work<'_>, a: &Event, b: &Event) -> Option<Vec<(ObjectId, ObjectId)>> {
+pub(super) fn glued(work: &Work<'_>, a: &Event, b: &Event) -> Option<Vec<(ObjectId, ObjectId)>> {
     let (from, to) = (heads(a), heads(b));
     if from.is_empty() || from.len() != to.len() || !b.grace.is_empty() {
         return None;

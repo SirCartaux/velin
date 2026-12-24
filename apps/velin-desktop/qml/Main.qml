@@ -839,6 +839,11 @@ Window {
         const first=firstEvent(l,bar.start)
         return stateData.events.slice(first,Math.max(first,firstEvent(l,bar.start+bar.ticks)))
     }
+    /// Was auf dieser Zeile steht, auch von der Nachbarzeile geliehene Töne.
+    function eventsOn(l,bar) {
+        const home=e=>e.staff+(e.look ? e.look.staff:0)===l
+        return [l,l-1,l+1].filter(i=>i>=0 && i<frame.staves.length).reduce((all,i)=>all.concat(eventsIn(i,bar).filter(home)),[])
+    }
     function eventAt(l,v,t) {
         const events=stateData.events, bar=barOf(t), stop=barStart(bar+1)
         // Alle früheren Takte liegen vor dem Taktbeginn, alle Stimmen dahinter.
@@ -1041,7 +1046,7 @@ Window {
     // Aussehen der gewählten Noten. Im Akkord gilt es dem gewählten Kopf.
     function lookOf(name) {
         const own=selected ? selected.look:null
-        if(!own)return name==="shape" || name==="color" ? null:name==="hidden" || name==="flipped" ? false:name==="slash" ? "none":"auto"
+        if(!own)return name==="shape" || name==="color" || name==="tilt" ? null:name==="staff" ? 0:name==="fan" ? "none":name==="hidden" || name==="flipped" ? false:name==="slash" ? "none":"auto"
         return ["shape","sign","color","flipped"].includes(name) ? own.heads[Math.max(0,selected.pitches.indexOf(chosenPitch))][name]:own[name]
     }
     function dress(action,more) {
@@ -1056,12 +1061,21 @@ Window {
     readonly property var shapes: [["Normal",null],["Kreuz","cross"],["Kreis mit Kreuz","circled"],["Raute","diamond"],["Dreieck","triangle"],["Schrägstrich","slash"],["Ohne Kopf","empty"]]
     readonly property var stems: [["Automatisch","auto"],["Aufwärts","up"],["Abwärts","down"],["Ohne Hals","none"]]
     readonly property var beams: [["Automatisch","auto"],["Hier trennen","break"],["Mit voriger verbinden","join"],["Zweiten Balken trennen","inner"],["Einzeln","alone"]]
+    readonly property var tilts: [["Automatisch",null],["Waagerecht",0],["Leicht steigend",2],["Steigend",4],["Leicht fallend",-2],["Fallend",-4]]
+    readonly property var fans: [["Gleich viele Balken","none"],["Fächer auf, schneller","spread"],["Fächer zu, langsamer","close"]]
+    /// Neigung in kleinen Schritten, ausgehend vom gewählten Balken.
+    function tiltBy(by) { return dress("tilt",{tilt:(lookOf("tilt") ?? 0)+by}) }
+    /// Köpfe auf die Nachbarzeile und wieder zurück.
+    function toStaff(by) { return dress("staff",{to:lookOf("staff")===by ? 0:by}) }
+    readonly property bool severalStaves: frame.staves[staff].parts>1 && !kit
     readonly property var warnings: [["Automatisch","auto"],["Immer zeigen","show"],["In Klammern","bracket"],["Ausblenden","hide"]]
     readonly property var slashes: [["Noten","none"],["Rhythmus","rhythm"],["Puls","beat"]]
     readonly property var colors: [["Wie das Blatt",null],["Rot","#d63031"],["Orange","#e1661c"],["Grün","#0f915c"],["Blau","#2c5bd1"],["Violett","#9634be"]]
     function lookCommand(input) {
         const part=input.match(/^(kopf|hals|balken|vorzeichen|farbe) +(.+)$/)
-        const simple={ausblenden:["hide"],einblenden:["hide"],"kopf spiegeln":["flip"],"notenbild zurücksetzen":["reset"],tonklassen:["classes"],"schrägstriche":["slash",{slash:"beat"}],rhythmus:["slash",{slash:"rhythm"}],"ohne schrägstriche":["slash",{slash:"none"}],"hals länger":["length",{by:1}],"hals kürzer":["length",{by:-1}],"farbe tonklassen":["classes"]}[input]
+        const simple={ausblenden:["hide"],einblenden:["hide"],"kopf spiegeln":["flip"],"notenbild zurücksetzen":["reset"],tonklassen:["classes"],"schrägstriche":["slash",{slash:"beat"}],rhythmus:["slash",{slash:"rhythm"}],"ohne schrägstriche":["slash",{slash:"none"}],"hals länger":["length",{by:1}],"hals kürzer":["length",{by:-1}],"farbe tonklassen":["classes"],"fächer auf":["fan",{fan:"spread"}],"fächer zu":["fan",{fan:"close"}],"fächer aus":["fan",{fan:"none"}],"balken waagerecht":["tilt",{tilt:0}],"balkenneigung automatisch":["tilt",{tilt:null}],"zeile darunter":["staff",{to:1}],"zeile darüber":["staff",{to:-1}],"eigene zeile":["staff",{to:0}]}[input]
+        if(input==="balken steigend")return tiltBy(1)
+        if(input==="balken fallend")return tiltBy(-1)
         if(simple){
             if(input==="einblenden" && !lookOf("hidden"))return true
             return dress(simple[0],simple[1])
@@ -1077,7 +1091,7 @@ Window {
     function phraseCommand(input) {
         const look=lookCommand(input)
         if(look!==null)return look
-        const simple={doppelt:"double",verdoppeln:"double",halb:"halve",halbieren:"halve",krebs:"reverse",umkehren:"reverse",spiegeln:"mirror",halten:"legato","bis folgeton":"legato"}[input]
+        const simple={doppelt:"double",verdoppeln:"double",halb:"halve",halbieren:"halve",krebs:"reverse",umkehren:"reverse",spiegeln:"mirror",halten:"legato","bis folgeton":"legato","zählzeiten":"regroup"}[input]
         if(simple)return phrase(simple)
         if(input==="spiegeln tonart")return phrase("mirror",{diatonic:true})
         const mode=entries.find(e=>e[1].toLowerCase()===input)
@@ -3628,6 +3642,9 @@ Window {
                 Choice {objectName:"headChoice";text:"Kopf";hint:"Kopfform (/kopf kreuz)";change:"head";field:"shape";options:root.shapes}
                 Choice {objectName:"stemChoice";text:"Hals";hint:"Halsrichtung (/hals ab), Länge mit /hals länger";change:"stem";options:root.stems}
                 Choice {objectName:"beamChoice";text:"Balken";hint:"Balken zur vorigen Note (/balken trennen)";change:"beam";options:root.beams}
+                Choice {objectName:"tiltChoice";text:"Balkenneigung";hint:"Neigung des ganzen Balkens (/balken steigend, /balken waagerecht)";change:"tilt";options:root.tilts}
+                Choice {objectName:"fanChoice";text:"Fächer";hint:"Balken, die auseinander- oder zusammenlaufen (/fächer auf)";change:"fan";options:root.fans}
+                Tool {visible:root.severalStaves;objectName:"staffButton";text:root.lookOf("staff") ? "Auf eigene Zeile":root.frame.staves[root.staff].part ? "Zeile darüber":"Zeile darunter";hint:"Noten auf der anderen Klavierzeile zeigen, der Balken verbindet beide";chosen:!!root.selected && root.lookOf("staff")!==0;onClicked:root.toStaff(root.lookOf("staff") || (root.frame.staves[root.staff].part ? -1:1))}
                 Choice {visible:!root.kit;objectName:"signChoice";text:"Vorzeichen";hint:"Vorzeichen zeigen, klammern oder ausblenden (/vorzeichen klammer)";change:"sign";options:root.warnings}
                 Choice {objectName:"colorChoice";text:"Farbe";hint:"Farbe der Köpfe (/farbe blau, /tonklassen)";change:"color";options:root.colors}
                 Choice {visible:!root.kit;objectName:"slashChoice";text:"Schrägstriche";hint:"Rhythmus oder Puls statt Tonhöhen, stumm (/rhythmus)";change:"slash";options:root.slashes}
@@ -3722,6 +3739,7 @@ Window {
             }
             Row {
                 enabled:!!root.selected
+                Tool {objectName:"regroupButton";text:"Zählzeiten zeigen";hint:"Werte an den Zählzeiten teilen und binden, Klang bleibt (/zählzeiten)";onClicked:root.phrase("regroup")}
                 Tool {objectName:"legatoButton";text:"Bis Folgeton";hint:"Töne bis zum nächsten Einsatz halten (/halten)";onClicked:root.phrase("legato")}
                 Tool {
                     visible:!root.kit;objectName:"intervalButton";text:"Intervall …";hint:"Leitereigenen Ton ergänzen (/terz, /quarte darunter)"
@@ -4433,7 +4451,7 @@ Window {
             Rectangle {
                 visible: !root.proof && !root.chosenPart && (!root.playing || root.paused) && root.slot<root.stateData.end
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
-                y: (sheet.yPos(root.slot,root.staff)-32)*sheet.unit
+                y: (sheet.yPos(root.slot,root.staff+(root.selected ? root.lookOf("staff"):0))-32)*sheet.unit
                 height: 64*sheet.unit
                 opacity: root.many ? 0:root.veiled ? 0.3:1
                 width: (root.writing ? 2:24)*sheet.unit
@@ -4568,8 +4586,8 @@ Window {
                 const near=e=>Math.abs(x-xIn(e.slot)-5)
                 // Bei gleichem Einsatz entscheidet die Höhe über die Stimme.
                 const cost=e=>near(e)+Math.min(8,...e.pitches.map(p=>0.8*Math.abs(p-pitch)))
-                const hit=root.eventsIn(line,bar).filter(e=>!root.writing || e.voice===root.voice).reduce((a,b)=>a && cost(a)<=cost(b) ? a:b,null)
-                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(root.eighth,hit.ticks))-xPos(hit.slot))/2))return {staff:line,voice:hit.voice,slot:hit.slot,pitch:pitch,glyphs:glyphs}
+                const hit=root.eventsOn(line,bar).filter(e=>!root.writing || e.voice===root.voice).reduce((a,b)=>a && cost(a)<=cost(b) ? a:b,null)
+                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(root.eighth,hit.ticks))-xPos(hit.slot))/2))return {staff:hit.staff,voice:hit.voice,slot:hit.slot,pitch:pitch,glyphs:glyphs}
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
                 return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch,glyphs:glyphs}
             }

@@ -86,6 +86,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesLongValuesAndTargets();
     void runsJobsWithoutAWindow();
     void logsOnlyOnRequest();
+    void shapesBeams();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -5166,6 +5167,69 @@ void QtBridgeIntegrationTest::keepsPreferences() {
     QVERIFY(root);
     QVERIFY(!root->property("dark").toBool() && !root->property("english").toBool());
     QVERIFY(root->property("folder").toString().isEmpty());
+}
+
+void QtBridgeIntegrationTest::shapesBeams() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("propertiesOpen", true);
+    const auto put = [&](int slot, int pitch) {
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", slot * E}, {"pitch", pitch}, {"length", -3}});
+    };
+    const std::array pitches{7, -7, -5, 7, 4, 5, 6, 7, 8, 7, 6, 5};
+    for (size_t i = 0; i < pitches.size(); ++i)
+        put(static_cast<int>(i), pitches.at(i));
+    const auto refresh = [&] {
+        QVERIFY(QMetaObject::invokeMethod(window, "send",
+                                          Q_ARG(QVariant, QVariantMap({{"op", "state"}}))));
+    };
+    refresh();
+    const auto command = [&](int slot, const char* text) {
+        window->setProperty("slot", slot * E);
+        QVERIFY(
+            QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text))));
+        QCOMPARE(window->property("warning").toString(), QString());
+    };
+    for (const int slot : {1, 2, 8})
+        command(slot, "balken verbinden");
+    bench.shoot("joined");
+    // Knopf für die andere Klavierzeile.
+    window->setProperty("slot", E);
+    QVERIFY(bench.item("staffButton")->isVisible());
+    bench.click("staffButton");
+    command(2, "zeile darunter");
+    const auto look = [&](int index, const char* name) {
+        const auto events = bench.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+        return events.at(index)[QStringLiteral("look")][QLatin1String(name)];
+    };
+    QCOMPARE(look(1, "staff").toInt(), 1);
+    QCOMPARE(look(2, "staff").toInt(), 1);
+    QCOMPARE(look(3, "staff").toInt(), 0);
+    bench.shoot("cross");
+    // Ein Klick auf den Kopf in der unteren Zeile wählt den geliehenen Ton.
+    auto* sheet = bench.item("sheet");
+    QVERIFY(sheet);
+    window->setProperty("slot", 5 * E);
+    QVariant x;
+    QVariant y;
+    QVERIFY(QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x),
+                                      Q_ARG(QVariant, 2 * E)));
+    QVERIFY(QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, 0),
+                                      Q_ARG(QVariant, 1)));
+    const auto unit = sheet->property("unit").toDouble();
+    const auto at = sheet->mapToScene({(x.toDouble() + 5) * unit, (y.toDouble() - 5) * unit});
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at.toPoint());
+    QTRY_COMPARE(window->property("slot").toInt(), 2 * E);
+    QCOMPARE(window->property("staff").toInt(), 0);
+    command(10, "balken waagerecht");
+    command(10, "fächer auf");
+    QCOMPARE(look(10, "tilt").toInt(-9), 0);
+    QCOMPARE(look(10, "fan").toString(), QStringLiteral("spread"));
+    bench.shoot("fan");
+    command(10, "notenbild zurücksetzen");
+    QVERIFY(look(10, "fan").isUndefined() || look(10, "fan").toString() == u"none");
 }
 
 int main(int argc, char** argv) {

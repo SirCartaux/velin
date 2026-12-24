@@ -149,6 +149,7 @@ impl Editor {
     /// Neues Fenster auf ein Dokument, noch ohne Datei.
     pub(super) fn around(session: DocumentSession, file: Option<(PathBuf, String)>) -> Self {
         Self {
+            gaps: view::Gaps::new(),
             clipboard: None,
             block: None,
             layout: Vec::new(),

@@ -3,6 +3,7 @@
 use super::notes::{
     Insert, Place, Work, entered, move_heads, name_of, played, run, shown_near, split,
 };
+use super::time::glued;
 use super::*;
 use velin_model::{Dots, NoteValue, WrittenPitch};
 
@@ -31,6 +32,8 @@ enum Step {
     },
     /// Hält jeden Ton bis zum nächsten Einsatz.
     Legato,
+    /// Schreibt Werte so, dass die Zählzeiten sichtbar sind.
+    Regroup,
     /// Ergänzt ein leitereigenes Intervall, 3 ist die Terz darüber, −4 die
     /// Quarte darunter.
     Add {
@@ -97,6 +100,16 @@ pub(super) fn lay(
     item: Item,
     keeps: bool,
 ) -> Result<Vec<ObjectId>> {
+    lay_at(work, lane, item, keeps, |_, limit| limit)
+}
+/// Ebenso, wobei `cut` jeden Abschnitt weiter kürzen darf.
+fn lay_at(
+    work: &mut Work<'_>,
+    lane: Lane,
+    item: Item,
+    keeps: bool,
+    cut: impl Fn(usize, usize) -> usize,
+) -> Result<Vec<ObjectId>> {
     let Item {
         start,
         end,
@@ -112,7 +125,7 @@ pub(super) fn lay(
     let mut at = start;
     while at < end {
         let (bar, offset) = work.grid.locate(at)?;
-        let limit = work.grid.bounds()[bar + 1].min(end);
+        let limit = cut(at, work.grid.bounds()[bar + 1].min(end));
         if keeps && limit == end && at == start {
             event.measure_id = work.line(lane)?.measures[bar].measure_id;
             event.offset = offset;
@@ -141,6 +154,87 @@ pub(super) fn lay(
         }
     }
     Ok(held)
+}
+/// Schreibt gewählte Werte nach den Zählzeiten neu. Gebundene Stücke eines
+/// Tons werden zuerst wieder eins, Dauer und Anschläge bleiben.
+fn regroup(work: &mut Work<'_>, lane: Lane, first: usize, last: usize) -> Result<()> {
+    let mut runs: Vec<(Item, Event, Vec<ObjectId>)> = Vec::new();
+    for item in chosen(work, lane, first, last)? {
+        if heads(&item.event).is_empty() || !item.event.tuplet_ids.is_empty() {
+            continue;
+        }
+        if let Some((run, end, tail)) = runs.last_mut()
+            && run.end == item.start
+            && let Some(pairs) = glued(work, end, &item.event)
+        {
+            for id in tail {
+                let next = pairs.iter().find(|p| p.0 == *id);
+                *id = next.ok_or("Die Bindung ist unvollständig.")?.1;
+            }
+            run.end = item.end;
+            take(work, lane, std::slice::from_ref(&item))?;
+            work.edit.marks.retain(|m| {
+                let MarkAnchor::TwoHeads { first, second } = m.anchor else {
+                    return true;
+                };
+                m.kind != MarkKind::Tie || !pairs.contains(&(first, second))
+            });
+            *end = item.event;
+            continue;
+        }
+        let tail = heads(&item.event).iter().map(NoteHead::id).collect();
+        let event = item.event.clone();
+        runs.push((item, event, tail));
+    }
+    if runs.is_empty() {
+        return Err("Wähle Noten außerhalb von Triolen und anderen Teilungen.".into());
+    }
+    for (item, _, tail) in runs {
+        // Zählzeiten aller Takte, die der Ton berührt.
+        let mut beats = Vec::new();
+        let last = work.grid.locate(item.end - 1)?.0;
+        for bar in work.grid.locate(item.start)?.0..=last {
+            let start = work.grid.bounds()[bar];
+            let mut at = start;
+            for length in TickGrid::beats_of(work.score, bar)? {
+                beats.push((at, start));
+                at += length;
+            }
+        }
+        beats.push((work.grid.bounds()[last + 1], 0));
+        let cut = |at: usize, limit: usize| {
+            let next = beats.partition_point(|b| b.0 <= at);
+            let stop = beats[next.min(beats.len() - 1)].0;
+            if limit <= stop {
+                return limit;
+            }
+            let (beat, bar) = beats[next.saturating_sub(1)];
+            if beat != at {
+                return stop;
+            }
+            // Längere Werte beginnen nur auf einem Vielfachen ihrer Größe.
+            let fits = |end: usize| {
+                let ticks = end - at;
+                split(ticks, true).is_ok_and(|parts| {
+                    parts.len() == 1
+                        && (at - bar).is_multiple_of(match parts[0].1 {
+                            0 => ticks,
+                            _ => ticks / 3 * 4,
+                        })
+                })
+            };
+            let ends = beats[next..].iter().map(|b| b.0).chain([limit]);
+            ends.filter(|&e| e <= limit && fits(e))
+                .max()
+                .unwrap_or(stop)
+        };
+        take(work, lane, std::slice::from_ref(&item))?;
+        let known = work.edit.marks.len();
+        let ends = lay_at(work, lane, item, false, cut)?;
+        let moved: Vec<_> = tail.into_iter().zip(ends).collect();
+        follow(work, known, &moved);
+    }
+    Ok(())
 }
 /// Haltebögen eines geteilten Einsatzes gehen jetzt von seinem Ende aus.
 pub(super) fn follow(work: &mut Work<'_>, known: usize, moved: &[(ObjectId, ObjectId)]) {
@@ -539,6 +633,11 @@ pub(super) fn apply(session: &mut DocumentSession, phrase: &Phrase) -> Result<Va
             "Extend to next note",
         ),
         Step::Add { .. } => ("phrase.add", "Intervall ergänzen", "Add interval"),
+        Step::Regroup => (
+            "phrase.regroup",
+            "Nach Zählzeiten schreiben",
+            "Regroup rhythm",
+        ),
         Step::Repitch { .. } => ("phrase.repitch", "Tonhöhen ersetzen", "Replace pitches"),
     };
     let Phrase {
@@ -559,6 +658,7 @@ pub(super) fn apply(session: &mut DocumentSession, phrase: &Phrase) -> Result<Va
             }
             Step::Mirror { diatonic } => mirror(work, lane, slot, last, *diatonic)?,
             Step::Legato => connect(work, lane, slot, last)?,
+            Step::Regroup => regroup(work, lane, slot, last)?,
             Step::Add { number } => add(work, lane, slot, last, *number)?,
             Step::Repitch { .. } => {
                 let (at, after) = repitch(work, lane, slot, step)?;

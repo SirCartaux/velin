@@ -6,6 +6,7 @@ use std::fmt::Write;
 use strokes::Strokes;
 use velin_format::xml::{Node, escape};
 use velin_instruments::PROFILES;
+use velin_model::FanLook;
 use velin_model::{
     Document, Dots, EventSpec, FormLinkKind, JumpEnd, NoteValue, PitchStep, Rest, Syllable, Tuplet,
     TupletBracket, TupletNumberFormat, TupletRatio, VoiceNumber,
@@ -105,6 +106,66 @@ impl Tone {
         Ok(head)
     }
 }
+/// Balkengruppen über zwei Zeilen gehören der Zeile, auf der ihre Stimme zu
+/// Hause ist. Genannt werden nur Noten, die auf der anderen stehen.
+fn homes(measure: &Node) -> HashMap<usize, usize> {
+    let mut homes = HashMap::new();
+    let mut usual: HashMap<&str, BTreeMap<usize, usize>> = HashMap::new();
+    let mut open: HashMap<&str, Vec<(usize, usize)>> = HashMap::new();
+    let mut groups = Vec::new();
+    for (place, node) in measure.children.iter().enumerate() {
+        if node.name != "note" || node.child("grace").is_some() {
+            continue;
+        }
+        let voice = node.value("voice").unwrap_or("1");
+        let staff = node.number::<usize>("staff").unwrap_or(1);
+        let first = |b: &&Node| b.attribute("number").unwrap_or("1") == "1";
+        let state = node.all("beam").find(first).map(|b| b.text().trim());
+        if state == Some("begin") {
+            open.insert(voice, Vec::new());
+        }
+        match open.get_mut(voice) {
+            Some(own) => own.push((place, staff)),
+            None => *usual.entry(voice).or_default().entry(staff).or_default() += 1,
+        }
+        // Weitere Töne eines Akkords nennen den Balken nicht noch einmal.
+        let more = measure.children.get(place + 1);
+        let more = more.is_some_and(|n| n.name == "note" && n.child("chord").is_some());
+        let ends = |b: &str| b == "end";
+        let ending = state.is_some_and(ends)
+            || node.child("chord").is_some()
+                && measure.children[..place]
+                    .iter()
+                    .rev()
+                    .find(|n| n.child("chord").is_none())
+                    .and_then(|n| n.all("beam").find(first))
+                    .is_some_and(|b| ends(b.text().trim()));
+        if ending
+            && !more
+            && let Some(own) = open.remove(voice)
+        {
+            groups.push((voice, own));
+        }
+    }
+    groups.extend(open);
+    for (voice, own) in groups {
+        if own.iter().all(|n| n.1 == own[0].1) {
+            *usual.entry(voice).or_default().entry(own[0].1).or_default() += own.len();
+            continue;
+        }
+        // Vélin zählt vier Stimmen je Zeile, sonst entscheidet die Mehrheit.
+        let known = usual.get(voice).and_then(|u| u.iter().max_by_key(|s| s.1));
+        let known = known.map(|s| *s.0).or_else(|| {
+            let number = voice.parse::<usize>().ok()?;
+            Some(number.checked_sub(1)? / 4 + 1)
+        });
+        let known = known.filter(|k| own.iter().any(|n| n.1 == *k));
+        let home = known.unwrap_or(own[0].1);
+        let away = own.iter().filter(|n| n.1 != home);
+        homes.extend(away.map(|n| (n.0, home)));
+    }
+    homes
+}
 /// Eine Note, ein Akkord oder eine Pause mit Zeichen.
 #[derive(Default)]
 struct Item {
@@ -121,6 +182,8 @@ struct Item {
     /// Vorzeichen der Nebennote einer Verzierung.
     near: Option<i64>,
     look: EventLook,
+    /// Zustände des ersten und zweiten Balkens.
+    beams: [Option<String>; 2],
     heads: Vec<Head>,
     lyrics: Vec<Syllable>,
     signs: Vec<String>,
@@ -702,9 +765,11 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
         let (mut now, mut before) = (0_usize, 0_usize);
         // Vorschläge warten auf die nächste Note ihrer Stimme.
         let mut small: HashMap<(usize, String), Vec<Small>> = HashMap::new();
-        for node in &measure.children {
+        let homes = homes(measure);
+        for (place, node) in measure.children.iter().enumerate() {
             let duration = node.number::<usize>("duration").unwrap_or(0);
-            let staff = node.number::<usize>("staff").unwrap_or(1);
+            let shown = node.number::<usize>("staff").unwrap_or(1);
+            let staff = homes.get(&place).copied().unwrap_or(shown);
             let here = ticks(now, divisions).map(|t| t + shift);
             match node.name.as_str() {
                 "attributes" => {
@@ -827,6 +892,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     let ties = |kind| node.all("tie").any(|t| t.attribute("type") == Some(kind));
                     let (tied, stops) = (ties("start"), ties("stop"));
                     if let Some(own) = list[bar].last_mut().filter(|i| i.start == at) {
+                        own.look.staff = i8::try_from(shown as i64 - staff as i64)?;
                         own.heads.push(Head {
                             tone,
                             tied,
@@ -1206,6 +1272,11 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
         ticks,
         ratio,
         look: strokes::read_own(node),
+        beams: ["1", "2"].map(|level| {
+            let number = |b: &&Node| b.attribute("number").unwrap_or("1") == level;
+            let own = node.all("beam").find(number);
+            own.map(|b| b.text().trim().to_owned())
+        }),
         ..Item::default()
     };
     for notations in node.all("notations") {
@@ -1318,7 +1389,11 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
     let score = document.scores[0].clone();
     let later = super::form::later(&score, &TickGrid::new(&score)?);
     let grid = TickGrid::new(&score)?;
+    // Dateien ohne jeden Balken überlassen ihn dem Programm.
+    let beamed = part.voices.values().flatten().flatten();
+    let beamed = beamed.into_iter().any(|i| i.beams[0].is_some());
     for (&(line, voice), bars) in &part.voices {
+        let mut wishes = Vec::new();
         let staff = score.staff_at(part.first + line).ok_or("Zeile fehlt")?.id();
         let number = VoiceNumber::new(u8::try_from(voice + 1)?)?;
         let scope = MarkScope::Staff { staff_id: staff };
@@ -1465,6 +1540,20 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         new.tuplet_ids.extend(tuplet);
                         new.grace = grace;
                         new.look = item.look;
+                        if !new.look.hidden
+                            && base < -2
+                            && matches!(new.kind, EventKind::Chord { .. })
+                        {
+                            let goes = |level: usize| match item.beams[level].as_deref() {
+                                Some("continue" | "end") => k == 0,
+                                _ => false,
+                            };
+                            wishes.push(beams::Wish {
+                                event,
+                                joined: goes(0),
+                                inner: !goes(1) && item.beams[1].is_some(),
+                            });
+                        }
                         events.push(new);
                         if k == 0 {
                             if let Some(way) = item.roll {
@@ -1517,6 +1606,13 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                 .find(|s| s.id() == staff)
                 .ok_or("Zeile fehlt")?;
             own.measures[bar].voices.voices[voice] = events;
+        }
+        if beamed {
+            let lane = Lane {
+                staff: part.first + line,
+                voice,
+            };
+            beams::adopt(&mut document.scores[0], lane, &wishes)?;
         }
         if !slurs.is_empty() {
             work.report.add("Bögen zwischen Zeilen oder Stimmen");
@@ -1804,6 +1900,7 @@ struct Index<'a> {
     links: HashMap<ObjectId, Vec<(&'static str, String)>>,
     /// Instrument, Set und Schlag je Kennung.
     strokes: HashMap<ObjectId, (usize, &'a Kit, &'a Stroke)>,
+    beams: beams::States,
     repeats: Vec<repeats::Sign>,
     /// Köpfe mit einem Bogen aus dem Stammteil.
     entering: std::collections::HashSet<ObjectId>,
@@ -1823,6 +1920,7 @@ pub(super) fn export(document: &Document) -> Result<String> {
         ties: notes::Ties::new(score),
         links: links::written(score)?,
         strokes: HashMap::new(),
+        beams: beams::States::new(),
         repeats: repeats::active(score)?,
         entering: velin_playback::entering(score),
     };
@@ -1830,6 +1928,12 @@ pub(super) fn export(document: &Document) -> Result<String> {
         if let Some(kit) = &part.kit {
             let all = kit.strokes.iter().map(|s| (s.id(), (i, kit, s)));
             index.strokes.extend(all);
+        }
+    }
+    for staff in 0..score.staves().count() {
+        for voice in 0..Lane::VOICES {
+            let own = beams::states(score, &grid, Lane { staff, voice })?;
+            index.beams.extend(own);
         }
     }
     let mut slurs = 0;
@@ -2190,7 +2294,20 @@ fn note(
                 strokes::write_look(out, stroke.map(|s| s.2), event.look, head.look);
             }
             if place.2 {
-                out.leaf("staff", place.0 + 1);
+                let shown = place.0.saturating_add_signed(event.look.staff.into());
+                out.leaf("staff", shown + 1);
+            }
+            let own_beams = index.beams.get(&event.id()).filter(|_| k == 0);
+            for (level, state) in own_beams.into_iter().flatten().enumerate() {
+                let fan = match event.look.fan {
+                    FanLook::Spread if level == 0 => " fan=\"accel\"",
+                    FanLook::Close if level == 0 => " fan=\"rit\"",
+                    _ => "",
+                };
+                out.line(&format!(
+                    "<beam number=\"{}\"{fan}>{state}</beam>",
+                    level + 1
+                ));
             }
             let mut inner = Out(String::new(), out.1 + 1);
             for (wanted, kind) in [(stop, "stop"), (start, "start")] {

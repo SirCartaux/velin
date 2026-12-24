@@ -34,6 +34,19 @@ pub enum BeamLook {
     Alone,
 }
 
+/// Gefächerter Balken für ein Accelerando oder Ritardando.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FanLook {
+    /// Gleich viele Balken.
+    #[default]
+    None,
+    /// Wird zum Ende hin breiter.
+    Spread,
+    /// Läuft zum Ende hin zusammen.
+    Close,
+}
+
 /// Darstellung als Schrägstrich statt mit Tonhöhe.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -75,6 +88,16 @@ pub struct EventLook {
     /// Balken zum vorigen Wert.
     #[serde(skip_serializing_if = "is_default")]
     pub beam: BeamLook,
+    /// Anstieg des Balkens in halben Linienabständen, sonst nach den Noten.
+    #[serde(skip_serializing_if = "is_default")]
+    pub tilt: Option<i8>,
+    /// Fächer des Balkens.
+    #[serde(skip_serializing_if = "is_default")]
+    pub fan: FanLook,
+    /// Zeile desselben Instruments, auf der die Köpfe stehen: −1 darüber,
+    /// 1 darunter.
+    #[serde(skip_serializing_if = "is_default")]
+    pub staff: i8,
     /// Schrägstrich statt Tonhöhe.
     #[serde(skip_serializing_if = "is_default")]
     pub slash: SlashLook,

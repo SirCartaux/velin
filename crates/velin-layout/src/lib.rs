@@ -795,6 +795,12 @@ pub struct Entry {
     /// Extra length of the stem in half spaces.
     pub longer: i8,
     pub beam: Beam,
+    /// Rise of a beam from its first to its last stem in half spaces.
+    pub tilt: Option<i8>,
+    /// Beams that spread towards the end (1) or close (-1).
+    pub fan: i8,
+    /// The heads stand on another staff.
+    pub cross: Option<Cross>,
     /// Faint while editing and missing from any output.
     pub hidden: bool,
     /// Accidentals that do not follow key and bar.
@@ -802,6 +808,14 @@ pub struct Entry {
     /// Heads moved to the other side of the stem.
     pub flipped: Vec<i8>,
     pub colors: Vec<(i8, [u8; 3])>,
+}
+/// Place of a chord on a neighbouring staff.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Cross {
+    /// Distance of the middle lines downwards in thousandths of a space.
+    pub down: i32,
+    /// Diatonic height of the middle line over there.
+    pub middle: i8,
 }
 /// Connection of a short value to the previous one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -900,11 +914,24 @@ impl Entry {
             ..Default::default()
         }
     }
-    fn range(&self) -> (f64, f64) {
+    /// Highest and lowest head on their own staff.
+    fn reach(&self) -> (f64, f64) {
         (
             f64::from(self.heads[0].0) / 2.,
             f64::from(self.heads[self.heads.len() - 1].0) / 2.,
         )
+    }
+    /// The same, seen from the staff the voice belongs to.
+    fn range(&self) -> (f64, f64) {
+        let (top, bottom) = self.reach();
+        (top + self.drop(), bottom + self.drop())
+    }
+    fn drop(&self) -> f64 {
+        self.cross.map_or(0., |c| f64::from(c.down) / 1000.)
+    }
+    /// Whether this chord may share a beam at all.
+    fn beamable(&self) -> bool {
+        self.beams() > 0 && self.beam != Beam::Alone && !self.hidden && !self.heads.is_empty()
     }
     fn end(&self) -> u32 {
         self.start + self.ticks
@@ -966,6 +993,105 @@ fn fill(entries: &[Entry], bar: &Bar) -> Result<Vec<Entry>, &'static str> {
     Ok(result)
 }
 
+/// End of the beam that starts with this chord, as the index behind it.
+fn beam_end(notes: &[&Entry], i: usize, bar: &Bar) -> usize {
+    let e = notes[i];
+    let mut next = i + 1;
+    if !e.beamable() {
+        return next;
+    }
+    // Eine Gruppe aus lauter kurzen Werten teilt sich einen Balken.
+    let mut members = notes.iter().filter(|n| n.tuplet == e.tuplet);
+    let mut limit = if e.tuplet > 0 && members.all(|n| n.beams() > 0) {
+        u32::MAX
+    } else {
+        bar.group_end(e.start)
+    };
+    let sounds = |k: &usize| !notes[*k].heads.is_empty();
+    // Nur ausdrücklich verbundene Werte überspannen Pausen.
+    while let Some(k) = (next..notes.len()).find(sounds) {
+        let n = notes[k];
+        let own = match n.beam {
+            Beam::Break | Beam::Alone => false,
+            Beam::Join => true,
+            Beam::Auto | Beam::Inner => k == next && n.start < limit && n.tuplet == e.tuplet,
+        };
+        let short = (next..=k).all(|k| notes[k].beams() > 0);
+        if !own || !short || n.hidden {
+            break;
+        }
+        if n.start >= limit {
+            limit = bar.group_end(n.start);
+        }
+        next = k + 1;
+    }
+    next
+}
+/// Short chords of one voice that share a beam, as indices into the events. A
+/// chord with a flag of its own stands alone.
+///
+/// # Errors
+///
+/// The events have to fit into the bar.
+pub fn beams(events: &[Entry], bar: &Bar) -> Result<Vec<Vec<usize>>, &'static str> {
+    let filled = fill(events, bar)?;
+    let notes: Vec<_> = filled.iter().collect();
+    let mut all = Vec::new();
+    let mut i = 0;
+    while i < notes.len() {
+        let next = beam_end(&notes, i, bar);
+        let own = notes[i..next].iter().filter(|e| e.beamable());
+        let own = own.filter_map(|e| events.iter().position(|o| o.start == e.start));
+        let own: Vec<_> = own.collect();
+        if !own.is_empty() {
+            all.push(own);
+        }
+        i = next;
+    }
+    Ok(all)
+}
+/// Whether the last beam of a bar goes on into the next one.
+///
+/// # Errors
+///
+/// The events have to fit into the bar.
+pub fn crosses(events: &[Entry], bar: &Bar, next: &[Entry]) -> Result<bool, &'static str> {
+    if !reaches_back(next) || events.is_empty() {
+        return Ok(false);
+    }
+    let filled = fill(events, bar)?;
+    Ok(tail(&filled.iter().collect::<Vec<_>>(), bar).is_some())
+}
+/// A neighbouring bar of the same staff and system.
+#[derive(Clone, Copy)]
+pub struct Side<'a> {
+    pub entries: &'a [Entry],
+    pub bar: &'a Bar,
+    pub middle: i8,
+}
+/// Whether a beam might cross the line in front of these events.
+#[must_use]
+pub fn reaches_back(entries: &[Entry]) -> bool {
+    let mut first = entries.iter().filter(|e| e.start == 0);
+    first.any(|e| e.beam == Beam::Join && e.beamable() && e.pair == 0)
+}
+/// Start of the last beam if it may go on into the next bar.
+fn tail(entries: &[&Entry], bar: &Bar) -> Option<usize> {
+    let mut i = 0;
+    loop {
+        let next = beam_end(entries, i, bar);
+        if next >= entries.len() {
+            break;
+        }
+        i = next;
+    }
+    let first = entries[i];
+    // Ein Balken überspannt höchstens einen Taktstrich.
+    let chained = i == 0 && first.beam == Beam::Join;
+    let last = entries[entries.len() - 1];
+    (first.beamable() && first.pair == 0 && !chained && last.end() == bar.ticks).then_some(i)
+}
+
 /// An event with everything that depends on the other voices of its staff.
 struct Note {
     entry: Entry,
@@ -984,6 +1110,8 @@ struct Note {
     front: f64,
     before: Vec<grace::Small>,
     after: Vec<grace::Small>,
+    /// Position of a chord that belongs to a neighbouring bar.
+    far: Option<f64>,
 }
 const SHIFT: f64 = 1.2;
 
@@ -992,6 +1120,9 @@ fn has_second(e: &Entry) -> bool {
 }
 /// Whether two simultaneous chords cannot share one column.
 fn collide(a: &Entry, b: &Entry) -> bool {
+    if a.cross.is_some() || b.cross.is_some() {
+        return false;
+    }
     if a.voice % 2 == b.voice % 2 {
         return true;
     }
@@ -1047,6 +1178,7 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
                     front: 0.,
                     before: Vec::new(),
                     after: Vec::new(),
+                    far: None,
                 })
                 .collect(),
         );
@@ -1058,10 +1190,13 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
         }
     }
     let mut state = BTreeMap::new();
+    let mut abroad: BTreeMap<i8, i8> = BTreeMap::new();
     for places in onsets.values() {
         if many {
             settle(&mut voices, places);
         }
+        // Auf der Nachbarzeile gilt deren Schlüssel, ihr Takt zählt für sich.
+        let here = |cross: Option<Cross>| cross.map_or(middle, |c| c.middle);
         let up = |e: &Entry| {
             if let Some(up) = e.stem {
                 up
@@ -1077,6 +1212,9 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
             let note = &voices[v][i];
             if note.dx == 0. && has_second(&note.entry) && !up(&note.entry) {
                 pull = 1.06;
+            }
+            if note.entry.cross.is_some() {
+                continue;
             }
             for &(step, sign) in &note.entry.heads {
                 heads.push((step, sign, note.entry.held.contains(&step), v, i));
@@ -1138,6 +1276,23 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
             }
             voices[v][i].signs.push((step, sign, column, bracket));
         }
+        for &(v, i) in places {
+            let entry = &voices[v][i].entry;
+            if entry.cross.is_none() {
+                continue;
+            }
+            let mut signs = Vec::new();
+            for &(step, sign) in entry.heads.iter().filter(|h| !entry.held.contains(&h.0)) {
+                let regular = key_sign(bar, here(entry.cross), step);
+                let old = abroad.insert(step, sign).unwrap_or(regular);
+                let show = entry.shows.iter().find(|s| s.0 == step).map(|s| s.1);
+                if show != Some(Show::Never) && (old != sign || show.is_some()) {
+                    signs.push((step, sign, signs.len(), show == Some(Show::Bracket)));
+                }
+            }
+            columns.extend(signs.iter().map(|s| s.0));
+            voices[v][i].signs = signs;
+        }
         for &(step, sign, held, ..) in &heads {
             if heads.iter().any(|h| h.0 == step && h.1 != sign) {
                 // Danach ist das Vorzeichen offen und steht erneut.
@@ -1196,6 +1351,7 @@ fn settle(voices: &mut [Vec<Note>], places: &[(usize, usize)]) {
     }
     let steps: Vec<_> = placed
         .iter()
+        .filter(|p| voices[p.0][p.1].entry.cross.is_none())
         .flat_map(|p| &voices[p.0][p.1].entry.heads)
         .map(|h| f64::from(h.0) / 2.)
         .collect();
@@ -1245,6 +1401,8 @@ struct Span {
     top: f64,
     bottom: f64,
     up: Option<bool>,
+    /// Between two staves, their distance depends on nothing in here.
+    between: bool,
 }
 /// Parts of a plan that only show up while editing.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -1347,7 +1505,7 @@ impl Plan {
                 y,
             );
         }
-        let (top, bottom) = event.range();
+        let (top, bottom) = event.reach();
         for level in 3..=top.abs().max(bottom.abs()).floor() as i32 {
             let y = f64::from(level);
             if bottom >= y {
@@ -1439,7 +1597,35 @@ impl Plan {
             }
         }
     }
-    fn group(&mut self, notes: &[&Note], many: bool) -> (bool, Vec<Extent>) {
+    /// Position of a chord, also in a neighbouring bar.
+    fn place(&self, note: &Note) -> f64 {
+        note.far.unwrap_or_else(|| self.x(note.entry.start)) + note.dx
+    }
+    /// Moves everything drawn since then to the staff the heads stand on.
+    fn sink(&mut self, known: (usize, usize, usize, usize), entry: &Entry) {
+        let by = entry.drop();
+        if by == 0. {
+            return;
+        }
+        for glyph in &mut self.glyphs[known.0..] {
+            glyph.2 = snap(glyph.2 + by);
+        }
+        for line in &mut self.lines[known.1..] {
+            line.1 = snap(line.1 + by);
+            line.3 = snap(line.3 + by);
+        }
+        for glyph in &mut self.tinted[known.2..] {
+            glyph.2 = snap(glyph.2 + by);
+        }
+        for curve in &mut self.curves[known.3..] {
+            curve.2 = snap(curve.2 + by);
+        }
+    }
+    fn known(&self) -> (usize, usize, usize, usize) {
+        let (glyphs, lines) = (self.glyphs.len(), self.lines.len());
+        (glyphs, lines, self.tinted.len(), self.curves.len())
+    }
+    fn group(&mut self, notes: &[&Note], (many, shared): (bool, bool)) -> Vec<Extent> {
         let entries: Vec<_> = notes.iter().map(|n| &n.entry).collect();
         let (top, bottom) = entries
             .iter()
@@ -1449,18 +1635,32 @@ impl Plan {
             });
         let up = if let Some(up) = entries.iter().find_map(|e| e.stem) {
             up
-        } else if many {
+        } else if shared {
             entries[0].voice.is_multiple_of(2)
+        } else if let Some(cross) = entries[0].cross {
+            bottom + top > f64::from(cross.down) / 500.
         } else {
             bottom + top > 0.
         };
+        // Steht die Gruppe auf zwei Zeilen, liegt der Balken dazwischen.
+        let lowest = entries.iter().map(|e| e.drop()).fold(f64::MIN, f64::max);
+        let mixed = entries.iter().any(|e| e.drop() < lowest);
+        let up = up || mixed;
         let away = if up { -1. } else { 1. };
+        let most = entries.iter().map(|e| e.beams()).max().unwrap_or(0);
+        let fan = if entries.len() > 1 { entries[0].fan } else { 0 };
+        let deep = if fan == 0 { most } else { most.max(3) };
         let mut stems = Vec::new();
         let mut extents = Vec::new();
         for note in notes {
             let e = &note.entry;
             let (a, b) = e.range();
-            self.heads(note, up, notes.len() == 1 && e.beams() > 0, many);
+            let up = if mixed { e.drop() == lowest } else { up };
+            if note.far.is_none() {
+                let known = self.known();
+                self.heads(note, up, notes.len() == 1 && e.beams() > 0, many);
+                self.sink(known, e);
+            }
             extents.push(Extent {
                 top: a - 0.5,
                 bottom: b + 0.5,
@@ -1476,13 +1676,14 @@ impl Plan {
                 (_, true) => 1.12 + e.wider(),
                 (_, false) => 0.06,
             };
-            let x = self.x(e.start) + note.dx + side;
+            let x = self.place(note) + side;
             // Ab dem dritten Balken wächst der Hals mit.
-            let length = 3.5 + 0.75 * e.beams().saturating_sub(2) as f64;
+            let deep = if fan == 0 { e.beams() } else { deep };
+            let length = 3.5 + 0.75 * deep.saturating_sub(2) as f64;
             let length = (length + f64::from(e.longer) / 2.).max(1.);
             let y = match (up, e.longer) {
-                (true, 0) => (a - length).min(0.),
-                (false, 0) => (b + length).max(0.),
+                (true, 0) => (a - length).min(e.drop()),
+                (false, 0) => (b + length).max(e.drop()),
                 (true, _) => a - length,
                 (false, _) => b + length,
             };
@@ -1493,20 +1694,51 @@ impl Plan {
         }
         match *stems.as_slice() {
             [(x1, _, a), .., (x2, _, b)] => {
-                let slope = ((b - a) / (x2 - x1)).clamp(-0.25, 0.25);
-                let base = stems
-                    .iter()
-                    .map(|&(x, _, target)| target - slope * (x - x1))
-                    .fold(a, if up { f64::min } else { f64::max });
-                let at = |x: f64| base + slope * (x - x1);
-                for (&(x, y, _), extent) in stems.iter().zip(&mut extents) {
-                    self.line(x, y, x, at(x), 0.12);
-                    extent.stem = Some((x, at(x)));
-                    if up {
-                        extent.top = at(x) - 0.25;
+                let slope = match entries[0].tilt {
+                    Some(tilt) => f64::from(-tilt) / 2. / (x2 - x1),
+                    None if mixed => 0.,
+                    None => ((b - a) / (x2 - x1)).clamp(-0.25, 0.25),
+                };
+                let stack = 0.75 * deep.saturating_sub(1) as f64;
+                let base = if mixed {
+                    // Gleich weit von den nächsten Köpfen beider Zeilen.
+                    let near = |low: bool| {
+                        let own = stems.iter().zip(&entries);
+                        own.filter(move |p| (p.1.drop() == lowest) == low)
+                            .map(move |p| p.0.1 - slope * (p.0.0 - x1))
+                    };
+                    let upper = near(false).fold(f64::MIN, f64::max);
+                    let lower = near(true).fold(f64::MAX, f64::min);
+                    (upper + lower - stack) / 2.
+                } else {
+                    let all = stems.iter();
+                    let all = all.map(|&(x, _, target)| target - slope * (x - x1));
+                    // Die Neigung von Hand gilt ab dem kürzesten Hals.
+                    let first = if entries[0].tilt.is_some() {
+                        None
                     } else {
-                        extent.bottom = at(x) + 0.25;
+                        Some(a)
+                    };
+                    let most = if up { f64::min } else { f64::max };
+                    first.into_iter().chain(all).reduce(most).unwrap_or(a)
+                };
+                let at = |x: f64| base + slope * (x - x1);
+                for ((&(x, y, _), extent), note) in stems.iter().zip(&mut extents).zip(notes) {
+                    let rises = !mixed || note.entry.drop() == lowest;
+                    let end = at(x) + if rises { 0. } else { stack };
+                    if note.far.is_none() {
+                        self.line(x, y, x, end, 0.12);
                     }
+                    extent.stem = Some((x, end));
+                    if up && rises {
+                        extent.top = end - 0.25;
+                    } else {
+                        extent.bottom = end + 0.25;
+                    }
+                }
+                if notes[0].far.is_some() {
+                    // Der vorige Takt zeichnet den gemeinsamen Balken.
+                    return extents;
                 }
                 if entries[0].pair > 0 {
                     // Die Balken eines Wechseltremolos stehen frei zwischen den Hälsen.
@@ -1516,10 +1748,17 @@ impl Plan {
                         let (a, b) = (x1 + inset, x2 - inset);
                         self.line(a, at(a) + shift, b, at(b) + shift, 0.50);
                     }
-                    return (up, extents);
+                    return extents;
                 }
                 self.line(x1 - 0.06, at(x1), x2 + 0.06, at(x2), 0.50);
-                let most = entries.iter().map(|e| e.beams()).max().unwrap_or(0);
+                if fan != 0 {
+                    for level in 1..deep {
+                        let wide = -away * 0.75 * level as f64;
+                        let (from, to) = if fan > 0 { (0., wide) } else { (wide, 0.) };
+                        self.line(x1 - 0.06, at(x1) + from, x2 + 0.06, at(x2) + to, 0.50);
+                    }
+                    return extents;
+                }
                 for level in 2..=most {
                     let shift = -away * 0.75 * (level - 1) as f64;
                     let mut i = 0;
@@ -1533,7 +1772,8 @@ impl Plan {
                         while i < entries.len()
                             && entries[i].beams() >= level
                             && entries[i].beam != Beam::Inner
-                            && entries[i].start == entries[i - 1].end()
+                            && (entries[i].start == entries[i - 1].end()
+                                || notes[i].far.is_some() != notes[i - 1].far.is_some())
                         {
                             i += 1;
                         }
@@ -1589,7 +1829,7 @@ impl Plan {
             }
             _ => {}
         }
-        (up, extents)
+        extents
     }
     /// Number on the stem side, with a bracket unless one beam spans all.
     fn tuplet(&mut self, notes: &[Note], extents: &[Extent], beamed: bool) {
@@ -1642,6 +1882,15 @@ pub fn engrave(input: &[Entry]) -> Result<Plan, &'static str> {
 }
 /// `middle` is the diatonic height of the middle line, C4 being zero.
 pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'static str> {
+    engrave_joined(input, bar, middle, [None, None])
+}
+/// The same with the bars before and behind, whose notes may share a beam.
+fn engrave_joined(
+    input: &[Entry],
+    bar: &Bar,
+    middle: i8,
+    [prior, next]: [Option<Side<'_>>; 2],
+) -> Result<Plan, &'static str> {
     if bar.block != 1 {
         // Das gemeinsame Zeichen steht am Anfang des Blocks.
         return Ok(Plan::default());
@@ -1706,17 +1955,68 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
     }
     let voices = arrange(&entries, bar, middle)?;
     let many = entries.iter().any(|e| e.voice > 0);
+    let neighbour = |side: Option<Side<'_>>| -> Result<Vec<Vec<Note>>, &'static str> {
+        let Some(side) = side else {
+            return Ok(Vec::new());
+        };
+        let mut own = side.entries.to_vec();
+        for entry in &mut own {
+            entry.heads.sort_unstable();
+        }
+        let mut voices = arrange(&own, side.bar, side.middle)?;
+        for note in voices.iter_mut().flatten() {
+            note.far = Some((side.bar.x(note.entry.start) - bar.origin) / SPACE);
+        }
+        Ok(voices)
+    };
+    let (prior_bar, next_bar) = (prior.map(|s| s.bar), next.map(|s| s.bar));
+    let mut prior = neighbour(prior.filter(|_| reaches_back(&entries)))?;
+    let mut next = neighbour(next.filter(|n| reaches_back(n.entries)))?;
+    let several = |side: &[Vec<Note>]| side.iter().flatten().any(|n| n.entry.voice > 0);
+    let shared = [several(&prior), several(&next)];
+    let mut of = |voice: u8, behind: bool| -> Vec<Note> {
+        let side = if behind { &mut next } else { &mut prior };
+        let own = side.iter().position(|v| v[0].entry.voice == voice);
+        own.map_or(Vec::new(), |i| side.swap_remove(i))
+    };
+    fn only(notes: &[Note]) -> Vec<&Entry> {
+        notes.iter().map(|n| &n.entry).collect()
+    }
     for notes in &voices {
         if notes[0].full {
             plan.glyph('\u{e4e3}', center, notes[0].rest_y - 1.);
-        } else {
-            plan.voice(notes, bar, many);
+            continue;
         }
+        let voice = notes[0].entry.voice;
+        let (mut before, mut after) = (Vec::new(), of(voice, true));
+        if notes[0].entry.beam == Beam::Join && notes[0].entry.beamable() {
+            before = of(voice, false);
+            let from = tail(&only(&before), prior_bar.unwrap_or(bar));
+            before.drain(..from.unwrap_or(before.len()));
+        }
+        let joins = after
+            .first()
+            .is_some_and(|n| n.entry.beam == Beam::Join && n.entry.beamable());
+        if joins && tail(&only(notes), bar).is_some() {
+            let all: Vec<_> = after.iter().map(|n| &n.entry).collect();
+            let end = beam_end(&all, 0, next_bar.unwrap_or(bar));
+            after.truncate(end);
+        } else {
+            after.clear();
+        }
+        plan.voice(notes, bar, many, ([&before, &after], shared));
     }
     Ok(plan)
 }
 impl Plan {
-    fn voice(&mut self, notes: &[Note], bar: &Bar, many: bool) {
+    fn voice(
+        &mut self,
+        notes: &[Note],
+        bar: &Bar,
+        many: bool,
+        (sides, shared): ([&[Note]; 2], [bool; 2]),
+    ) {
+        let entries: Vec<_> = notes.iter().map(|n| &n.entry).collect();
         let mut extents: Vec<Extent> = Vec::with_capacity(notes.len());
         let mut beams = BTreeSet::new();
         let mut i = 0;
@@ -1733,44 +2033,21 @@ impl Plan {
                 i += 1;
                 continue;
             }
-            let mut next = i + 1;
-            if e.beams() > 0 && e.beam != Beam::Alone && !e.hidden {
-                // Eine Gruppe aus lauter kurzen Werten teilt sich einen Balken.
-                let mut members = notes.iter().filter(|n| n.entry.tuplet == e.tuplet);
-                let mut limit = if e.tuplet > 0 && members.all(|n| n.entry.beams() > 0) {
-                    u32::MAX
-                } else {
-                    bar.group_end(e.start)
-                };
-                let sounds = |k: &usize| !notes[*k].entry.heads.is_empty();
-                // Nur ausdrücklich verbundene Werte überspannen Pausen.
-                while let Some(k) = (next..notes.len()).find(sounds) {
-                    let n = &notes[k].entry;
-                    let own = match n.beam {
-                        Beam::Break | Beam::Alone => false,
-                        Beam::Join => true,
-                        Beam::Auto | Beam::Inner => {
-                            k == next && n.start < limit && n.tuplet == e.tuplet
-                        }
-                    };
-                    let short = (next..=k).all(|k| notes[k].entry.beams() > 0);
-                    if !own || !short || n.hidden {
-                        break;
-                    }
-                    if n.start >= limit {
-                        limit = bar.group_end(n.start);
-                    }
-                    next = k + 1;
-                }
-            }
+            let mut next = beam_end(&entries, i, bar);
             if e.pair > 0 && notes.get(i + 1).is_some_and(|n| !n.entry.heads.is_empty()) {
                 next = i + 2;
             }
-            let known = (self.glyphs.len(), self.lines.len(), self.tinted.len());
+            let known = self.known();
             let all = &notes[i..next];
-            let members: Vec<_> = all.iter().filter(|n| !n.entry.heads.is_empty()).collect();
-            let (up, own) = self.group(&members, many);
-            let mut own = own.into_iter();
+            let before = if i == 0 { sides[0] } else { &[] };
+            let after = if next == notes.len() { sides[1] } else { &[] };
+            let members = before.iter().chain(all).chain(after);
+            let members: Vec<_> = members.filter(|n| !n.entry.heads.is_empty()).collect();
+            let shared = many || shared[0] && !before.is_empty() || shared[1] && !after.is_empty();
+            let between = members.iter().any(|n| n.entry.cross.is_some());
+            let own = self.group(&members, (many, shared));
+            let own = members.iter().zip(own).filter(|m| m.0.far.is_none());
+            let mut own = own.map(|m| m.1);
             let mut group = Vec::with_capacity(all.len());
             for note in all {
                 let extent = if note.entry.heads.is_empty() {
@@ -1802,12 +2079,17 @@ impl Plan {
                     top: extent.top,
                     bottom: extent.bottom,
                     up: extent.up,
+                    between,
                 });
             }
-            extents.append(&mut group);
-            for note in all.iter().filter(|n| !n.entry.hidden) {
-                self.ties(note, bar, up, many);
+            for (note, extent) in all.iter().zip(&group) {
+                if !note.entry.hidden && !note.entry.heads.is_empty() {
+                    let known = self.known();
+                    self.ties(note, bar, extent.up == Some(true), many);
+                    self.sink(known, &note.entry);
+                }
             }
+            extents.append(&mut group);
             if notes[i].entry.hidden {
                 self.ghost.glyphs.extend(self.glyphs.drain(known.0..));
                 self.ghost.lines.extend(self.lines.drain(known.1..));
@@ -1840,6 +2122,8 @@ struct Cached {
     plan: Plan,
     bar: Bar,
     middle: i8,
+    /// Neighbours as they were, only kept where a beam may cross.
+    sides: [Option<(Vec<Entry>, Bar, i8)>; 2],
     fresh: bool,
 }
 /// One slot per visible staff measure. A cache entry is replaced only upon
@@ -1856,16 +2140,39 @@ impl MeasureCache {
         bar: &Bar,
         middle: i8,
     ) -> Result<&Plan, &'static str> {
-        if self
-            .0
-            .as_ref()
-            .is_none_or(|c| c.events != events || c.bar != *bar || c.middle != middle)
-        {
+        self.update_joined(events, bar, middle, [None, None])
+    }
+    /// The same with the neighbours in the same system.
+    pub fn update_joined(
+        &mut self,
+        events: &[Entry],
+        bar: &Bar,
+        middle: i8,
+        sides: [Option<Side<'_>>; 2],
+    ) -> Result<&Plan, &'static str> {
+        let sides = [
+            sides[0].filter(|_| reaches_back(events)),
+            sides[1].filter(|s| reaches_back(s.entries)),
+        ];
+        let same = |old: &Option<(Vec<Entry>, Bar, i8)>, new: &Option<Side<'_>>| match (old, new) {
+            (None, None) => true,
+            (Some(old), Some(new)) => {
+                old.0 == new.entries && old.1 == *new.bar && old.2 == new.middle
+            }
+            _ => false,
+        };
+        if self.0.as_ref().is_none_or(|c| {
+            c.events != events
+                || c.bar != *bar
+                || c.middle != middle
+                || !c.sides.iter().zip(&sides).all(|(old, new)| same(old, new))
+        }) {
             self.0 = Some(Cached {
                 events: events.to_vec(),
-                plan: engrave_bar(events, bar, middle)?,
+                plan: engrave_joined(events, bar, middle, sides)?,
                 bar: bar.clone(),
                 middle,
+                sides: sides.map(|s| s.map(|s| (s.entries.to_vec(), s.bar.clone(), s.middle))),
                 fresh: true,
             });
         }

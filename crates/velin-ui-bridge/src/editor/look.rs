@@ -3,6 +3,7 @@
 use super::notes::{Place, Work, run};
 use super::*;
 use velin_layout::{Beam, Entry, Face, Show};
+use velin_model::FanLook;
 use velin_model::{
     BeamLook, Dots, EventLook, HeadLook, NoteValue, PlaybackMode, SignLook, SlashLook, StemLook,
 };
@@ -34,6 +35,17 @@ enum Step {
     },
     Beam {
         beam: BeamLook,
+    },
+    /// Anstieg in halben Linienabständen, ohne Angabe nach den Noten.
+    Tilt {
+        tilt: Option<i8>,
+    },
+    Fan {
+        fan: FanLook,
+    },
+    /// Köpfe auf die Zeile darüber (−1), darunter (1) oder zurück (0).
+    Staff {
+        to: i8,
     },
     Sign {
         sign: SignLook,
@@ -124,6 +136,43 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
         if targets.is_empty() {
             return Err("Wähle zuerst Noten aus.".into());
         }
+        match wanted.step {
+            // Form und Neigung gehören dem ganzen Balken.
+            Step::Tilt { .. } | Step::Fan { .. } => {
+                let mut groups = beams::whole(work.score, &work.grid, wanted.lane)?;
+                let meant = |id: &ObjectId| targets.iter().any(|t| t.1 == *id);
+                groups.retain(|g| g.len() > 1 && g.iter().any(meant));
+                let mut all = Vec::new();
+                // Ein Balken reicht höchstens einen Takt weiter.
+                let bars = work.grid.locate(first)?.0.saturating_sub(1)
+                    ..=(work.grid.locate(last)?.0 + 1).min(work.score.measures.len() - 1);
+                for bar in bars {
+                    let own = work.spans(wanted.lane, bar)?.into_iter();
+                    let own = own.map(|s| s.2.id());
+                    let own = own.filter(|id| groups.iter().any(|g| g.contains(id)));
+                    all.extend(own.map(|id| (bar, id)));
+                }
+                if all.is_empty() {
+                    return Err("Wähle Noten unter einem Balken.".into());
+                }
+                targets = all;
+            }
+            Step::Staff { to } if to != 0 => {
+                let message = "Dieses Instrument hat dort keine Zeile.";
+                let staff = wanted.lane.staff;
+                let other = staff.checked_add_signed(isize::from(to.signum()));
+                let mut at = 0;
+                let home = work.score.instruments.iter().any(|i| {
+                    let own = at..at + i.staves.len();
+                    at = own.end;
+                    own.contains(&staff) && other.is_some_and(|o| own.contains(&o))
+                });
+                if !home || work.kit(wanted.lane).is_some() {
+                    return Err(message.into());
+                }
+            }
+            _ => {}
+        }
         let concerts: Vec<_> = targets
             .iter()
             .map(|t| work.concert(wanted.lane, work.grid.bounds()[t.0]))
@@ -168,6 +217,14 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
                     look.longer = look.longer.saturating_add(by).clamp(-5, 16);
                 }
                 Step::Beam { beam } => look.beam = beam,
+                Step::Tilt { tilt } => look.tilt = tilt.map(|t| t.clamp(-16, 16)),
+                Step::Fan { fan } => look.fan = fan,
+                Step::Staff { to } => {
+                    if to != 0 && !event.grace.is_empty() {
+                        return Err("Noten mit Vorschlägen bleiben auf ihrer Zeile.".into());
+                    }
+                    look.staff = to.signum();
+                }
                 Step::Hide => look.hidden = !all,
                 Step::Slash { slash } => look.slash = slash,
                 Step::Reset => *look = EventLook::default(),
@@ -273,6 +330,12 @@ pub(super) fn dress(event: &Event, entry: &mut Entry) {
         BeamLook::Alone => Beam::Alone,
     };
     entry.hidden = look.hidden;
+    entry.tilt = look.tilt;
+    entry.fan = match look.fan {
+        FanLook::None => 0,
+        FanLook::Spread => 1,
+        FanLook::Close => -1,
+    };
     if look.slash != SlashLook::None {
         entry.heads = vec![(0, 0)];
         entry.faces = vec![(0, Face::Slash)];
@@ -322,6 +385,7 @@ pub(super) fn describe(event: &Event) -> Option<Value> {
     let look = event.look;
     Some(
         json!({"stem": look.stem, "longer": look.longer, "beam": look.beam,
+        "tilt": look.tilt, "fan": look.fan, "staff": look.staff,
         "slash": look.slash, "hidden": look.hidden, "heads": own}),
     )
 }

@@ -71,6 +71,10 @@ fn cut(old: &[String], new: &[String]) -> String {
     format!("[{start},{},[{items}]]", old.len() - start - tail)
 }
 
+/// Abstand der Mittellinien in Tausendsteln, je Takt mit Köpfen auf der
+/// Nachbarzeile, dazu die eigene und die andere Zeile.
+pub(super) type Gaps = std::collections::BTreeMap<(usize, usize, usize), i32>;
+
 impl Editor {
     /// Vollständiger Zustand, für Prüfungen und die Annahme fremder Dateien.
     pub(super) fn snapshot(&mut self) -> Result<Value> {
@@ -233,6 +237,17 @@ impl Editor {
         self.collect_in(&frame)
     }
     fn collect_in(&mut self, frame: &Value) -> Result<View> {
+        // Köpfe auf der Nachbarzeile hängen vom Abstand der Zeilen ab, und
+        // der steht erst nach dem Verteilen fest.
+        loop {
+            let (view, gaps) = self.collect_with(frame)?;
+            if gaps == self.gaps {
+                return Ok(view);
+            }
+            self.gaps = gaps;
+        }
+    }
+    fn collect_with(&mut self, frame: &Value) -> Result<(View, Gaps)> {
         let doc = &*self.lens.filter(self.session.document())?;
         let msg = "Diese Vorschau öffnet nur einfache Vélin-Stücke mit 1 bis 256 Takten und Werten bis zur Vierundsechzigstel.";
         let score = doc.scores.first().ok_or(msg)?;
@@ -307,13 +322,20 @@ impl Editor {
         fonts::choose(place::format(doc, &self.lens).plain);
         let texts = lyrics::Texts::read(score);
         let octaves = spans::Octaves::read(score, &grid)?;
+        let mut usuals = Vec::new();
+        for (line, staff) in score.staves().enumerate() {
+            let first = staff.clef_track.first().ok_or(msg)?;
+            let sound = score.instrument_at(line).ok_or(msg)?.transposition;
+            usuals.push(clefs::look(first.clef, sound).ok_or(msg)?.middle);
+        }
+        let heights = frame["staves"].as_array().ok_or(msg)?.iter();
+        let heights: Vec<_> = heights.filter_map(|s| s["y"].as_f64()).collect();
+        let mut gaps = Gaps::new();
         for (line, staff) in score.staves().enumerate() {
             let Some(row) = shown.iter().position(|&s| s == line) else {
                 continue;
             };
-            let first = staff.clef_track.first().ok_or(msg)?;
-            let sound = score.instrument_at(line).ok_or(msg)?.transposition;
-            let usual = clefs::look(first.clef, sound).ok_or(msg)?.middle;
+            let usual = usuals[line];
             let usual_concert = ensemble::concert(score, line);
             let range = score.instrument_at(line).filter(|i| i.kit.is_none());
             let range = range.and_then(|i| i.playing_range);
@@ -335,6 +357,22 @@ impl Editor {
                     {
                         return Err(msg.into());
                     }
+                    let over = line.checked_add_signed(e.look.staff.into());
+                    let over = over.filter(|&o| {
+                        let part = |s| score.instrument_at(s).map(Instrument::id);
+                        o != line && part(o) == part(line)
+                    });
+                    let over = over.and_then(|o| Some((o, shown.iter().position(|&s| s == o)?)));
+                    let cross = over.map(|(o, target)| {
+                        let usual = (heights[target] - heights[row]) / velin_layout::SPACE;
+                        let usual = (usual * 1000.).round() as i32;
+                        let key = (bar, row, target);
+                        let down = self.gaps.get(&key).copied().unwrap_or(usual);
+                        gaps.insert(key, down);
+                        let middle = bars[bar].middle(target, usuals[o]);
+                        velin_layout::Cross { down, middle }
+                    });
+                    let middle = cross.map_or(middle, |c| c.middle);
                     let mut heights = Vec::new();
                     let mut alterations = Vec::new();
                     let (mut tied, mut held) = (Vec::new(), Vec::new());
@@ -420,7 +458,9 @@ impl Editor {
                     own.names.extend(links.names(e));
                     let slot = grid.bounds()[bar] + tick;
                     signs.visit(e.id(), row, slot, voice);
-                    let steps: Vec<i8> = heights.iter().map(|&h| middle - h as i8).collect();
+                    let lower = cross.map_or(0, |c| (f64::from(c.down) / 500.).round() as i8);
+                    let steps = heights.iter().map(|&h| middle - h as i8 + lower);
+                    let steps: Vec<i8> = steps.collect();
                     links.visit(e, &steps, row, velin_layout::End { slot, voice });
                     let fingers = match &e.kind {
                         EventKind::Chord { heads } => signs.fingers(heads),
@@ -483,6 +523,7 @@ impl Editor {
                         text: texts.width(e.id()),
                         before: small.before,
                         after: small.after,
+                        cross,
                         ..Default::default()
                     };
                     look::dress(e, &mut entry);
@@ -520,19 +561,52 @@ impl Editor {
         place::count(score, &mut bars);
         velin_layout::layout_page(&mut bars, &views, inset, format.page);
         place::numbers(score, format.every, &mut bars);
-        for (line, (middle, entries)) in lines.iter().enumerate() {
-            for (bar, entries) in entries.iter().enumerate() {
-                self.layout[bars.len() * line + bar].update_bar(
+        for (line, (middle, all)) in lines.iter().enumerate() {
+            for (bar, entries) in all.iter().enumerate() {
+                // Ein Balken reicht nur innerhalb des Systems über den Strich.
+                let beside = |own: Option<usize>| {
+                    let own = own.filter(|&i| bars[i].block == 1 && bars[bar].block == 1)?;
+                    let entries = all.get(own)?;
+                    Some((
+                        entries,
+                        bars[own].of_staff(line),
+                        bars[own].middle(line, *middle),
+                    ))
+                };
+                let prior = velin_layout::reaches_back(entries) && !bars[bar].first;
+                let prior = beside(bar.checked_sub(1).filter(|_| prior));
+                let next = all
+                    .get(bar + 1)
+                    .is_some_and(|n| velin_layout::reaches_back(n));
+                let next = beside(Some(bar + 1).filter(|&i| next && !bars[i].first));
+                let sides = [prior, next];
+                let sides = [0, 1].map(|i| {
+                    sides[i]
+                        .as_ref()
+                        .map(|(entries, bar, middle)| velin_layout::Side {
+                            entries,
+                            bar,
+                            middle: *middle,
+                        })
+                });
+                self.layout[bars.len() * line + bar].update_joined(
                     entries,
                     &bars[bar].of_staff(line),
                     bars[bar].middle(line, *middle),
+                    sides,
                 )?;
             }
         }
         let plans = self.layout.chunks(bars.len());
         let plans = plans.map(|line| line.iter().filter_map(|c| c.plan()).collect());
         let mut sheet = velin_layout::Sheet::new(&bars, plans.collect());
-        let silent = ensemble::silent(doc, &self.lens, &bars, &lines, &labels);
+        let mut silent = ensemble::silent(doc, &self.lens, &bars, &lines, &labels);
+        for &(bar, _, target) in gaps.keys() {
+            // Eine Zeile mit Köpfen der Nachbarin bleibt stehen.
+            if let Some(own) = silent.get_mut(bars[bar].row) {
+                own[target] = false;
+            }
+        }
         let compact = !silent.is_empty();
         sheet.hide(silent);
         sheet.reserve_counts();
@@ -562,7 +636,12 @@ impl Editor {
             false => frame["rows"].as_u64().unwrap_or(1) as usize,
         };
         let systems = sheet.stack(&usual, most, format.page);
-        Ok(View {
+        for (&(bar, row, target), down) in &mut gaps {
+            let lines = &systems[bars[bar].row].1;
+            let own = (lines[target] - lines[row]) / velin_layout::SPACE;
+            *down = (own * 1000.).round() as i32;
+        }
+        let view = View {
             bars: bars
                 .into_iter()
                 .zip(key_names)
@@ -573,7 +652,8 @@ impl Editor {
             marks: marks.into(),
             systems,
             end: grid.end(),
-        })
+        };
+        Ok((view, gaps))
     }
 }
 

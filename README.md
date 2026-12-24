@@ -123,6 +123,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `/projektordner sichern`, `/projektordner öffnen` | Schreibt das Stück als offenen Ordner einzelner Dateien und liest ihn wieder. |
 | `/klavier` | Zeigt ein Bildschirmklavier. Beim Schreiben setzt ein Klick den gewählten Notenwert, mit `⇧` wächst der Akkord. Die gewählte Note markiert ihre Tasten. |
 | `⌘,` oder `/einstellungen` | Voreinstellungen: Farbschema hell, dunkel oder wie das System, weißes Papier im Dunkeln, Notennamen mit H und B oder B und B♭, Ton bei Eingabe, Animationen, Sicherungsabstand und Standardordner. „Zurücksetzen …“ stellt den Anfang her. |
+| `/balken verbinden` am Taktanfang | Verbindet die letzten kurzen Werte eines Takts mit den ersten des nächsten. An einem Zeilenwechsel trennt sich der Balken von selbst. |
+| „Balkenneigung“, `/balken steigend`, `/balken fallend`, `/balken waagerecht`, `/balkenneigung automatisch` | Neigt den ganzen Balken der gewählten Note. |
+| „Fächer“, `/fächer auf`, `/fächer zu`, `/fächer aus` | Balken, die für ein Accelerando auseinander- oder für ein Ritardando zusammenlaufen. |
+| „Zeile darunter“ und „Zeile darüber“, `/zeile darunter`, `/eigene zeile` | Zeigt Noten auf der anderen Klavierzeile. Der Balken liegt dann zwischen beiden Zeilen. |
+| „Zählzeiten zeigen“ oder `/zählzeiten` | Teilt und bindet gewählte Werte so, dass die Zählzeiten der Taktart sichtbar sind. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

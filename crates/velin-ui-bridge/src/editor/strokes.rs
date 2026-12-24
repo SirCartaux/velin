@@ -4,6 +4,7 @@ use super::*;
 use std::collections::HashMap;
 use velin_format::xml::Node;
 use velin_instruments::{Beat, beats, drum_name};
+use velin_model::FanLook;
 
 const HEADS: [(&str, StrokeHead); 6] = [
     ("x", StrokeHead::Cross),
@@ -254,6 +255,11 @@ pub(super) fn read_own(note: &Node) -> EventLook {
         stem: match note.value("stem") {
             Some("none") => StemLook::None,
             _ => StemLook::Auto,
+        },
+        fan: match note.child("beam").and_then(|b| b.attribute("fan")) {
+            Some("accel") => FanLook::Spread,
+            Some("rit") => FanLook::Close,
+            _ => FanLook::None,
         },
         hidden: note.attribute("print-object") == Some("no") && note.child("rest").is_none(),
         ..EventLook::default()
