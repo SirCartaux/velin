@@ -70,6 +70,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void entersPlayedChords();
     void dividesValues();
     void writesDrums();
+    void entersByPitchAndRhythm();
     void readsMidiDevices();
     void findsPlacesAndRecentFiles();
     void drawsPedalsAndOctaves();
@@ -1976,6 +1977,115 @@ void QtBridgeIntegrationTest::entersPlayedChords() {
     QCOMPARE(events().size(), 2);
     QCOMPARE(events().at(0).toMap().value(QStringLiteral("pitches")).toList(),
              QVariantList({0, 2, 4}));
+}
+
+/// MS-031 bis MS-034 und die Werkzeuge für Phrasen.
+void QtBridgeIntegrationTest::entersByPitchAndRhythm() {
+    VelinBridge bridge;
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":8,"meter":"4/4","title":"Eingabe","ensemble":["flute"]})"));
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->setProperty("preview", false);
+    window->setProperty("propertiesOpen", true);
+    // Einsatz in Achteln, Dauer in Achteln und Tonhöhen.
+    const auto line = [&] {
+        QStringList list;
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        for (const auto& event : state.value(QStringLiteral("events")).toList()) {
+            const auto own = event.toMap();
+            QStringList pitches;
+            for (const auto& pitch : own.value(QStringLiteral("pitches")).toList())
+                pitches.append(pitch.toString());
+            list.append(QStringLiteral("%1/%2:%3")
+                            .arg(own.value(QStringLiteral("slot")).toInt() / E)
+                            .arg(own.value(QStringLiteral("ticks")).toInt() / E)
+                            .arg(pitches.join(QLatin1Char('+'))));
+        }
+        return list.join(QLatin1Char(' '));
+    };
+    const auto keys = [&](const QList<Qt::Key>& list) {
+        for (const auto key : list)
+            QTest::keyClick(window, key);
+    };
+    const auto shoot = [&](const char* name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QLatin1Char('-') +
+                                  QLatin1String(name) + QStringLiteral(".png"));
+    };
+    const auto by = [&](const char* mode) {
+        QMetaObject::invokeMethod(window, "enterBy", Q_ARG(QVariant, QString::fromLatin1(mode)));
+    };
+    const auto command = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+    };
+    // Ton zuerst: Vor der Dauer steht nichts in den Noten (MS-031, MS-032).
+    by("pitch");
+    window->setProperty("step", 0);
+    keys({Qt::Key_C, Qt::Key_E, Qt::Key_G, Qt::Key_A, Qt::Key_Backspace});
+    QCOMPARE(line(), QString());
+    shoot("waiting");
+    keys({Qt::Key_5});
+    QCOMPARE(line(), QStringLiteral("0/2:0+2+4"));
+    emit bridge.midiKey(62, 90);
+    QTest::qWait(60);
+    QCOMPARE(line(), QStringLiteral("0/2:0+2+4"));
+    keys({Qt::Key_6});
+    QCOMPARE(line(), QStringLiteral("0/2:0+2+4 2/4:1"));
+    // Nur Rhythmus: Viertel, Achtel, Achtel, Halbe (MS-033).
+    by("rhythm");
+    window->setProperty("slot", 8 * E);
+    window->setProperty("step", 6);
+    keys({Qt::Key_5, Qt::Key_4, Qt::Key_4, Qt::Key_6});
+    QCOMPARE(line(), QStringLiteral("0/2:0+2+4 2/4:1 8/2:6 10/1:6 11/1:6 12/4:6"));
+    // Nur Tonhöhe: Der Rhythmus bleibt (MS-034), ⇧ ergänzt den letzten Akkord.
+    by("replace");
+    window->setProperty("slot", 8 * E);
+    keys({Qt::Key_G, Qt::Key_A});
+    QTest::keyClick(window, Qt::Key_C, Qt::ShiftModifier);
+    emit bridge.midiKey(60, 90);
+    QTest::qWait(60);
+    keys({Qt::Key_D});
+    QCOMPARE(line(), QStringLiteral("0/2:0+2+4 2/4:1 8/2:4 10/1:5+7 11/1:0 12/4:1"));
+    keys({Qt::Key_Escape});
+    QVERIFY(!window->property("writing").toBool());
+    // Phrase im zweiten Takt: Krebs, halbe Werte, bis zum Folgeton, Terz.
+    const auto choose = [&](int first, int last) {
+        window->setProperty("slot", first * E);
+        window->setProperty("rangeEnd", last > first ? last * E : -1);
+    };
+    choose(8, 12);
+    command("krebs");
+    QCOMPARE(line(), QStringLiteral("0/2:0+2+4 2/4:1 8/4:1 12/1:0 13/1:5+7 14/2:4"));
+    command("halb");
+    QCOMPARE(window->property("rangeEnd").toInt(), 11 * E);
+    choose(11, 11);
+    command("halten");
+    choose(2, 2);
+    command("terz");
+    QCOMPARE(window->property("warning").toString(), QString());
+    QVERIFY(line().startsWith(QStringLiteral("0/2:0+2+4 2/4:1+3 8/2:1 10/0:0")));
+    QVERIFY(line().endsWith(QStringLiteral("11/4:4 15/1:4")));
+    shoot("phrase");
+    // Der zweite Klick auf „Schreiben“ zeigt die Eingabearten.
+    auto* button = window->findChild<QQuickItem*>(QStringLiteral("writeButton"));
+    QVERIFY(button);
+    const auto at = button->mapToScene(QPointF(10, 10)).toPoint();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    QTest::qWait(600);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    auto* menu = window->findChild<QObject*>(QStringLiteral("entryMenu"));
+    QTRY_VERIFY(menu->property("visible").toBool());
+    shoot("menu");
 }
 
 /// MS-199 bis MS-203: Pads, Buchstaben, MIDI-Pads und Klicks setzen Schläge,

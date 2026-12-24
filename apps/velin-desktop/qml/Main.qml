@@ -233,6 +233,7 @@ Window {
     }
     readonly property string place: lineName(staff)+(voice>0 ? "   /   Stimme "+(voice+1):"")
     onWritingChanged: {
+        forget()
         rangeEnd=-1
         if(gathers){unfold({all:writing});Qt.callLater(keepVisible)}
     }
@@ -639,7 +640,7 @@ Window {
         }
         if(!response.frame)response.frame=stateData.frame
         if(!response.systems)response.systems=stateData.systems
-        if(playing && cmd.op!=="mix" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="state")stopPlayback()
+        if(playing && cmd.op!=="mix" && cmd.op!=="rack" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="state")stopPlayback()
         warning = ""
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
@@ -703,13 +704,81 @@ Window {
         saveDialog.open()
         return false
     }
+    // Eingabeart: Dauer zuerst, Ton zuerst, nur Rhythmus oder nur Tonhöhe.
+    property string entry: "normal"
+    readonly property var entries: [["normal","Dauer zuerst"],["pitch","Ton zuerst"],["rhythm","Nur Rhythmus"],["replace","Nur Tonhöhe"]]
+    readonly property string entryHint: entry==="rhythm" ? "1–7 setzt den Rhythmus   ·   0 Pause   ·   Esc Auswahl":
+        entry==="replace" ? "C D E F G A H ersetzt den nächsten Ton   ·   ⇧ Akkord   ·   Esc Auswahl":
+        waitingKeys.length ? waitingKeys.length+(waitingKeys.length===1 ? " Taste":" Tasten")+" vorgemerkt   ·   1–7 setzt   ·   Esc verwirft":
+        waiting.length ? "Vorgemerkt: "+waiting.map(w=>w.sign===-1 && (w.pitch%7+7)%7===6 ? "B":"CDEFGAH"[(w.pitch%7+7)%7]+({"-1":"♭","1":"♯"}[String(w.sign)] || "")).join(" ")+"   ·   1–7 setzt   ·   Esc verwirft":"Töne vormerken, dann 1–7 für die Dauer   ·   Esc Auswahl"
+    /// Vorgemerkte Höhen mit Vorzeichen oder gespielte Tasten.
+    property var waiting: []
+    property var waitingKeys: []
+    property int replaced: -1
+    /// Ein Ton kommt gerade zum vorigen Akkord dazu.
+    property bool joining: false
+    onEntryChanged: forget()
+    function forget() { waiting=[]; waitingKeys=[]; replaced=-1 }
+    function enterBy(mode) { entry=mode; rest=false; writing=true; area.forceActiveFocus() }
+    function placeWaiting() {
+        const at=slot
+        if(at>=stateData.end){warning="Ende des Stücks";return}
+        const existing=eventAt(staff,voice,at), distance=existing ? existing.ticks:stride
+        const own=waitingKeys.length ? {midi:waitingKeys,spelling:midiSpelling}:{pitches:waiting.map(w=>[w.pitch,w.sign])}
+        if(!send(Object.assign({op:"enter",staff:staff,voice:voice,slot:at,length:length,dotted:dotted,tuplet:triplet ? ratio:null},own)))return
+        forget()
+        const now=eventAt(staff,voice,at)
+        if(now && now.pitches.length)step=Math.max(...now.pitches)
+        if(preview)warning=velinBridge.play(at,1,staff)
+        slot=Math.min(stateData.end,at+distance)
+        keepVisible()
+    }
+    function replaceAt(tick,change) {
+        if(!send(Object.assign({op:"phrase",action:"repitch",staff:staff,voice:voice,slot:tick},change)))return
+        const now=stateData.selection, own=eventAt(staff,voice,now.slot)
+        if(own)step=Math.max(...own.pitches)
+        accidental=null
+        if(preview)warning=velinBridge.play(now.slot,1,staff)
+        slot=Math.min(stateData.end,now.next)
+        replaced=now.slot
+        keepVisible()
+    }
+    // Werkzeuge für die Auswahl: doppelt, halb, Krebs, spiegeln, halten.
+    function phrase(action,more) {
+        if(!selected){warning="Wähle zuerst eine Note oder einen Bereich.";return false}
+        if(!send(Object.assign({op:"phrase",action:action,staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)},more)))return false
+        const now=stateData.selection
+        slot=now.slot
+        rangeEnd=now.last>now.slot ? now.last:-1
+        keepVisible()
+        return true
+    }
+    function phraseCommand(input) {
+        const simple={doppelt:"double",verdoppeln:"double",halb:"halve",halbieren:"halve",krebs:"reverse",umkehren:"reverse",spiegeln:"mirror",halten:"legato","bis folgeton":"legato"}[input]
+        if(simple)return phrase(simple)
+        if(input==="spiegeln tonart")return phrase("mirror",{diatonic:true})
+        const mode=entries.find(e=>e[1].toLowerCase()===input)
+        if(mode){Qt.callLater(enterBy,mode[0]);return true}
+        const part=input.match(/^(sekunde|terz|quarte|quinte|sexte|septime|oktave|none|dezime)(?: +(darüber|darunter))?$/)
+        if(!part)return null
+        const number=2+["sekunde","terz","quarte","quinte","sexte","septime","oktave","none","dezime"].indexOf(part[1])
+        return phrase("add",{number:part[2]==="darunter" ? -number:number})
+    }
     function selectDuration(n) {
+        if(writing && (entry==="rhythm" || entry==="pitch" && (waiting.length || waitingKeys.length))){
+            if(n===-6)dotted=false
+            length=n
+            if(entry==="rhythm")writeAt(staff,slot,step,rest,true)
+            else placeWaiting()
+            return
+        }
         if (!writing && selected) {send({op:"resize",staff:staff,voice:voice,slot:slot,length:n,dotted:n!==-6 && selected.dotted});return}
         if(n===-6)dotted=false
         length = n; writing = true
     }
     function writeAt(line, tick, pitch, pause, advance, explicitSign=null) {
         if(!pause && frame.staves[line].kit){staff=line;strike([padNear(line,pitch).id],tick,advance && !padChord);return}
+        if(entry==="replace" && !pause && !joining){staff=line;replaceAt(tick,{pitch:pitch,alter:explicitSign===null ? accidental:explicitSign});return}
         if (tick >= stateData.end) { warning = "Ende des Stücks"; return }
         const existing=eventAt(line,voice,tick)
         const distance=existing ? existing.ticks : stride
@@ -751,6 +820,12 @@ Window {
             return
         }
         if(!writing || !scoreKeys){
+            if(preview && send({op:"audition",midi:keys}))warning=velinBridge.play(0,1,staff)
+            return
+        }
+        if(entry==="replace"){replaceAt(slot,{midi:keys,spelling:midiSpelling});return}
+        if(entry==="pitch"){
+            waiting=[]; waitingKeys=keys
             if(preview && send({op:"audition",midi:keys}))warning=velinBridge.play(0,1,staff)
             return
         }
@@ -1962,6 +2037,11 @@ Window {
             nudge(false,true)
             return
         }
+        const tool=phraseCommand(input)
+        if(tool!==null){
+            if(tool)commands.close()
+            return
+        }
         if(input==="pause teilen"){
             if(breakRest())commands.close()
             return
@@ -2553,7 +2633,26 @@ Window {
         Row {
             x: 12; y: 60; spacing: 5; visible: !root.proof
             Tool { text: "Auswahl"; chosen: !root.writing; onClicked: root.writing=false }
-            Tool { text: "Schreiben"; chosen: root.writing; hint:"Schreiben (N)"; onClicked: root.writing=!root.writing }
+            Tool {
+                objectName: "writeButton"
+                text: (root.entry==="normal" ? "Schreiben":root.entries.find(e=>e[0]===root.entry)[1])+(root.width>=1060 ? "  ▾":"")
+                chosen: root.writing; hint: root.writing ? "Eingabeart wählen":"Schreiben (N), ein zweiter Klick wählt die Eingabeart"
+                onClicked: { if(root.writing)entryMenu.open(); else root.writing=true }
+                Menu {
+                    id: entryMenu
+                    objectName: "entryMenu"
+                    y: parent.height; width: 400
+                    Repeater {
+                        model: root.entries
+                        MenuItem {
+                            required property int index
+                            required property var modelData
+                            text: (root.entry===modelData[0] ? "✓  ":"")+modelData[1]+["   Wert wählen, Töne setzen","   Töne vormerken, 1–7 setzt","   1–7 setzt sofort","   Töne ersetzen, Rhythmus bleibt"][index]
+                            onTriggered: root.enterBy(modelData[0])
+                        }
+                    }
+                }
+            }
             Tool { text: "Pause"; chosen: root.rest && root.writing; onClicked: {root.rest=!root.rest; root.writing=true} }
             Divider {}
             Repeater {
@@ -2724,6 +2823,29 @@ Window {
                 Tool {text:"Wiederholen";hint:"Direkt dahinter wiederholen (R)";onClicked:root.repeatNotes()}
             }
             Tool {text:"Transponieren …";hint:"Akkord oder Bereich transponieren (⇧⌘T)";enabled:!!root.selected;onClicked:root.editTranspose()}
+            Row {
+                enabled:!!root.selected
+                Tool {objectName:"doubleButton";text:"Doppelt";hint:"Dauern verdoppeln (/doppelt)";onClicked:root.phrase("double")}
+                Tool {objectName:"halveButton";text:"Halb";hint:"Dauern halbieren (/halb)";onClicked:root.phrase("halve")}
+                Tool {objectName:"reverseButton";text:"Krebs";hint:"Von hinten nach vorn (/krebs)";onClicked:root.phrase("reverse")}
+                Tool {visible:!root.kit;objectName:"mirrorButton";text:"Spiegeln";hint:"Intervalle am ersten Ton umkehren (/spiegeln)";onClicked:root.phrase("mirror")}
+            }
+            Row {
+                enabled:!!root.selected
+                Tool {objectName:"legatoButton";text:"Bis Folgeton";hint:"Töne bis zum nächsten Einsatz halten (/halten)";onClicked:root.phrase("legato")}
+                Tool {
+                    visible:!root.kit;objectName:"intervalButton";text:"Intervall …";hint:"Leitereigenen Ton ergänzen (/terz, /quarte darunter)"
+                    onClicked:intervalMenu.open()
+                    Menu {
+                        id:intervalMenu
+                        y:parent.height
+                        Repeater {
+                            model:[["Terz darüber",3],["Sexte darüber",6],["Oktave darüber",8],["Dezime darüber",10],["Terz darunter",-3],["Quarte darunter",-4],["Sexte darunter",-6],["Oktave darunter",-8]]
+                            MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.phrase("add",{number:modelData[1]}) }
+                        }
+                    }
+                }
+            }
             Row {
                 visible:root.frame.staves.length>1
                 Tool {text:"Verteilen …";hint:"Takte auf mehrere Zeilen verteilen (/verteilen)";onClicked:root.arrange(false)}
@@ -3151,6 +3273,8 @@ Window {
                 root.sign({[Qt.Key_S]:"staccato",[Qt.Key_N]:"tenuto",[Qt.Key_V]:"accent",[Qt.Key_O]:"marcato"}[key])
             else if (key===Qt.Key_S && !event.isAutoRepeat) root.sign("bogen")
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
+            else if (key===Qt.Key_Escape && (root.waiting.length || root.waitingKeys.length)) root.forget()
+            else if (key===Qt.Key_Backspace && root.waiting.length) root.waiting=root.waiting.slice(0,-1)
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null;root.rangeEnd=-1}
             else if(key===Qt.Key_R && !event.isAutoRepeat)root.repeatNotes()
             else if(key===Qt.Key_M && !event.isAutoRepeat)root.toggleMark()
@@ -3176,11 +3300,20 @@ Window {
                 const k=letter==="B" ? 6:"CDEFGAH".indexOf(letter)
                 const sign=letter==="B" ? -1:letter==="H" ? 0:null
                 const p=k+7*Math.round((root.step-k)/7)
-                if (event.modifiers & Qt.ShiftModifier) {
-                    const previous=root.stateData.events.filter(e=>e.staff===root.staff && e.voice===root.voice && e.slot+e.ticks===root.slot)[0]
+                if(root.entry==="pitch"){
+                    const top=Math.max(...root.waiting.map(w=>w.pitch))
+                    root.waitingKeys=[]
+                    root.waiting=root.waiting.concat([{pitch:root.waiting.length ? k+7*(1+Math.floor((top-k)/7)):p,sign:sign===null ? root.accidental:sign}])
+                    root.accidental=null
+                } else if (event.modifiers & Qt.ShiftModifier) {
+                    const next=root.slot, last=root.replaced
+                    const previous=root.stateData.events.filter(e=>e.staff===root.staff && e.voice===root.voice && (last>=0 ? e.slot===last:e.slot+e.ticks===root.slot))[0]
                     if (previous && previous.pitches.length) {
                         const upper=k+7*(1+Math.floor((Math.max(...previous.pitches)-k)/7))
+                        root.joining=true
                         root.writeAt(root.staff,previous.slot,upper,false,true,sign)
+                        root.joining=false
+                        if(last>=0){root.slot=next;root.replaced=last}
                     }
                     else root.warning="Vor dem Cursor steht kein Akkord."
                 } else root.writeAt(root.staff,root.slot,p,false,true,sign)
@@ -3319,6 +3452,19 @@ Window {
                 color: root.ink; opacity: 0.4
                 x: pos ? sheet.xPos(pos.slot)*sheet.unit : 0
                 y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):(root.middleOf(pos.staff,root.barOf(pos.slot))-pos.pitch)*(14/3)))*sheet.unit-baselineOffset:0
+            }
+            // Vorgemerkte Töne stehen blass an der Eingabestelle.
+            Repeater {
+                model: root.waiting
+                delegate: Text {
+                    required property var modelData
+                    objectName: "waiting"
+                    text: ({"-1":"\ue260","0":"\ue261","1":"\ue262"}[String(modelData.sign)] || "")+"\ue0a4"
+                    font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
+                    color: root.ink; opacity: 0.4
+                    x: sheet.xPos(root.slot)*sheet.unit
+                    y: (sheet.yPos(root.slot,root.staff)+(root.middleOf(root.staff,root.barOf(root.slot))-modelData.pitch)*(14/3))*sheet.unit-baselineOffset
+                }
             }
             function hit(px,py) {
                 const page=Math.floor(py/(pageHeight+24))
@@ -3778,7 +3924,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
-            text: root.warning || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.writing && root.kit ? "Buchstaben der Pads   ·   ⇧ dazu   ·   0 Pause   ·   Esc Auswahl":root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
+            text: root.warning || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.writing && !root.kit && root.entry!=="normal" ? root.entryHint:root.writing && root.kit ? "Buchstaben der Pads   ·   ⇧ dazu   ·   0 Pause   ·   Esc Auswahl":root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10

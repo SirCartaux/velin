@@ -17,6 +17,7 @@ mod midi;
 mod mixer;
 mod musicxml;
 mod notes;
+mod phrase;
 mod place;
 mod range;
 mod recovery;
@@ -104,6 +105,8 @@ enum Request {
     Transpose(transpose::Params),
     Cut(range::Cut),
     Shift(range::Shift),
+    /// Werkzeuge für die gewählte Phrase.
+    Phrase(phrase::Phrase),
     Create {
         count: usize,
         meter: String,
@@ -444,6 +447,9 @@ impl Editor {
             Request::Cut(cut) => self.cut(&cut)?,
             Request::Shift(shift) => {
                 self.shift(&shift)?;
+            }
+            Request::Phrase(phrase) => {
+                phrase::apply(&mut self.session, &phrase)?;
             }
             Request::Copy { lane, slot, last } => {
                 self.clipboard = Some(velin_command::PianoClip::capture(
@@ -797,11 +803,14 @@ impl Editor {
                 self.track(recovery::Effect::Edit, before);
                 return Ok(view::Reply::View(place));
             }
-            Request::Shift(shift) => {
+            request @ (Request::Shift(_) | Request::Phrase(_)) => {
                 let before = self.session.revision().get();
-                let selection = self.shift(&shift)?;
+                let mut selection = match request {
+                    Request::Shift(shift) => self.shift(&shift)?,
+                    Request::Phrase(phrase) => phrase::apply(&mut self.session, &phrase)?,
+                    _ => Value::Null,
+                };
                 self.track(recovery::Effect::Edit, before);
-                let mut selection = selection;
                 let first = self.lens.staves(&self.session.document().scores[0]).start;
                 let staff = selection["staff"].as_u64().unwrap_or(0) as usize;
                 selection["staff"] = staff.saturating_sub(first).into();

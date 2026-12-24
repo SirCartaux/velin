@@ -74,7 +74,11 @@ pub(super) struct Enter {
     pub triplet: bool,
     pub tuplet: Option<Shape>,
     /// Klingende Tasten, C4 ist 60.
+    #[serde(default)]
     pub midi: Vec<u8>,
+    /// Alternativ klingende Höhen, jede mit Vorzeichen oder nach Tonart.
+    #[serde(default)]
+    pub pitches: Vec<(i8, Option<i8>)>,
     /// „sharps“ oder „flats“, sonst nach der Tonart.
     #[serde(default)]
     pub spelling: String,
@@ -157,14 +161,14 @@ impl Ties {
 }
 
 /// Arbeitsstand einer Änderung mit Raster und Erstellungsreihenfolge.
-struct Work<'a> {
-    score: &'a Score,
-    grid: TickGrid<'a>,
-    edit: VoiceEdit<'a>,
-    order: u64,
+pub(super) struct Work<'a> {
+    pub score: &'a Score,
+    pub grid: TickGrid<'a>,
+    pub edit: VoiceEdit<'a>,
+    pub order: u64,
     octaves: super::spans::Octaves,
     /// Gemeinte Schläge, wo ein Set mehrere auf derselben Höhe hat.
-    wanted: Vec<ObjectId>,
+    pub wanted: Vec<ObjectId>,
 }
 impl<'a> Work<'a> {
     fn new(session: &'a DocumentSession) -> Result<Self> {
@@ -183,12 +187,12 @@ impl<'a> Work<'a> {
                 .ok_or("Revision zu groß")?,
         })
     }
-    fn line(&self, lane: Lane) -> Result<&'a Staff> {
+    pub fn line(&self, lane: Lane) -> Result<&'a Staff> {
         let line = self.score.staff_at(lane.staff);
         Ok(line.ok_or("Diese Notenzeile gibt es nicht.")?)
     }
     /// Anzeige an einer Stelle samt Oktavlinie.
-    fn concert(&self, lane: Lane, slot: usize) -> Concert {
+    pub fn concert(&self, lane: Lane, slot: usize) -> Concert {
         let octaves = self.octaves.at(lane.staff, slot);
         ensemble::concert(self.score, lane.staff).lifted(octaves)
     }
@@ -204,7 +208,7 @@ impl<'a> Work<'a> {
             .ok_or("Kein Einsatz gewählt")?)
     }
     /// Beginn und Ende aller Einsätze ab einem Takt, in Zeitfolge.
-    fn spans(&self, lane: Lane, bar: usize) -> Result<Vec<(usize, usize, &'a Event)>> {
+    pub fn spans(&self, lane: Lane, bar: usize) -> Result<Vec<(usize, usize, &'a Event)>> {
         let mut spans = Vec::new();
         for event in lane.at(self.line(lane)?, bar)? {
             let start = self.grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
@@ -214,7 +218,7 @@ impl<'a> Work<'a> {
         Ok(spans)
     }
     /// Prüft einen Zeitraum auf fremde Einsätze.
-    fn is_free(&self, lane: Lane, from: usize, to: usize, own: &[ObjectId]) -> Result<bool> {
+    pub fn is_free(&self, lane: Lane, from: usize, to: usize, own: &[ObjectId]) -> Result<bool> {
         if to > self.grid.end() {
             return Err("Zu wenig Platz am Ende. Hänge zuerst Takte an.".into());
         }
@@ -249,7 +253,7 @@ impl<'a> Work<'a> {
         }
         Ok(())
     }
-    fn event_mut(&mut self, place: Place) -> Result<&mut Event> {
+    pub fn event_mut(&mut self, place: Place) -> Result<&mut Event> {
         let (bar, offset) = self.grid.locate(place.slot)?;
         let events = self.edit.events_mut(place.lane, bar)?;
         Ok(events
@@ -258,7 +262,7 @@ impl<'a> Work<'a> {
             .ok_or("Kein Einsatz gewählt")?)
     }
     /// Setzt einen neuen Einsatz ohne Prüfung des Platzes.
-    fn put(
+    pub fn put(
         &mut self,
         place: Place,
         value: (i8, bool),
@@ -293,7 +297,7 @@ impl<'a> Work<'a> {
         Ok(ids)
     }
     /// Neuer Kopf aus der geschriebenen Höhe des Instruments.
-    fn head(&self, lane: Lane, event: ObjectId, written: WrittenPitch) -> Result<NoteHead> {
+    pub fn head(&self, lane: Lane, event: ObjectId, written: WrittenPitch) -> Result<NoteHead> {
         let instrument = self.score.instrument_at(lane.staff);
         let mut head = NoteHead::from_written(
             id()?,
@@ -310,7 +314,7 @@ impl<'a> Work<'a> {
         Ok(head)
     }
     /// Schlagwerkset des Instruments einer Zeile.
-    fn kit(&self, lane: Lane) -> Option<&'a Kit> {
+    pub fn kit(&self, lane: Lane) -> Option<&'a Kit> {
         self.score.instrument_at(lane.staff)?.kit.as_ref()
     }
     /// Gemeinter oder erster Schlag auf einer Höhe.
@@ -379,7 +383,7 @@ fn rest() -> EventKind {
     })
 }
 /// Zerlegt eine Dauer in möglichst wenige Werte. Pausen bleiben ohne Punkt.
-fn split(mut ticks: usize, dots: bool) -> Result<Vec<(i8, bool)>> {
+pub(super) fn split(mut ticks: usize, dots: bool) -> Result<Vec<(i8, bool)>> {
     let mut parts = Vec::new();
     while ticks > 0 {
         let part = (TickGrid::SHORTEST..=0)
@@ -393,7 +397,7 @@ fn split(mut ticks: usize, dots: bool) -> Result<Vec<(i8, bool)>> {
     }
     Ok(parts)
 }
-fn run(
+pub(super) fn run(
     session: &mut DocumentSession,
     names: (&'static str, &'static str, &'static str),
     build: impl FnOnce(&mut Work<'_>) -> Result<()>,
@@ -408,7 +412,7 @@ fn run(
 }
 
 /// Tonhöhe der Eingabe: ausdrücklich, wie zuvor im Takt oder nach Tonart.
-fn entered(work: &Work<'_>, insert: &Insert, step: i8) -> Result<WrittenPitch> {
+pub(super) fn entered(work: &Work<'_>, insert: &Insert, step: i8) -> Result<WrittenPitch> {
     let (bar, _) = work.grid.locate(insert.slot)?;
     let spans = work.spans(insert.lane, bar)?;
     let before = spans.iter().rev().filter(|s| s.0 < insert.slot);
@@ -600,10 +604,66 @@ pub(super) fn strike(session: &mut DocumentSession, wanted: &super::kit::Strike)
     })
 }
 
+/// Geschriebene Höhen gespielter Tasten nach Tonart und Instrument.
+pub(super) fn played(
+    work: &Work<'_>,
+    lane: Lane,
+    slot: usize,
+    midi: &[u8],
+    spelling: &str,
+) -> Result<Vec<WrittenPitch>> {
+    use velin_notation::{EnharmonicPreference, respell, transpose_by_interval};
+    let mut keys = midi.to_vec();
+    keys.sort_unstable();
+    keys.dedup();
+    if keys.is_empty() || keys.len() > 16 {
+        return Err("Spiele einen bis sechzehn Töne.".into());
+    }
+    let bar = work.grid.locate(slot)?.0;
+    let key = key::alterations(work.score, bar);
+    let prefer = match spelling {
+        "sharps" => EnharmonicPreference::Sharps,
+        "flats" => EnharmonicPreference::Flats,
+        _ => EnharmonicPreference::Key,
+    };
+    let instrument = work.score.instrument_at(lane.staff);
+    let own = instrument.map_or(Transposition::IDENTITY, |i| i.transposition);
+    let back = Transposition::new(-own.diatonic_steps(), -own.chromatic_semitones());
+    let mut pitches: Vec<WrittenPitch> = Vec::with_capacity(keys.len());
+    for midi in keys {
+        const SHARP: [(i8, i8); 12] = [
+            (0, 0),
+            (0, 1),
+            (1, 0),
+            (1, 1),
+            (2, 0),
+            (3, 0),
+            (3, 1),
+            (4, 0),
+            (4, 1),
+            (5, 0),
+            (5, 1),
+            (6, 0),
+        ];
+        let height = i32::from(midi) - 60;
+        let (step, alter) = SHARP[height.rem_euclid(12) as usize];
+        let plain = spell(i8::try_from(7 * height.div_euclid(12))? + step, alter)?;
+        let mut own = respell(plain, key, prefer)?;
+        // Zwei Köpfe auf derselben Linie brauchen verschiedene Namen.
+        let taken = pitches.last().map(|p| super::written_height(*p));
+        if taken == Some(super::written_height(own)) {
+            own = respelled(own)?;
+        }
+        pitches.push(own);
+    }
+    for pitch in &mut pitches {
+        *pitch = transpose_by_interval(*pitch, back)?;
+    }
+    Ok(pitches)
+}
 /// Setzt einen gespielten Akkord. Ein vorhandener Einsatz behält seine Dauer
 /// und tauscht die Töne.
 pub(super) fn enter(session: &mut DocumentSession, wanted: &Enter) -> Result<()> {
-    use velin_notation::{EnharmonicPreference, respell, transpose_by_interval};
     let score = &session.document().scores[0];
     let drums = score.instrument_at(wanted.lane.staff);
     if drums.is_some_and(|i| i.kit.is_some()) {
@@ -625,52 +685,27 @@ pub(super) fn enter(session: &mut DocumentSession, wanted: &Enter) -> Result<()>
             lane: wanted.lane,
             slot: wanted.slot,
         };
-        let mut keys = wanted.midi.clone();
-        keys.sort_unstable();
-        keys.dedup();
-        if keys.is_empty() || keys.len() > 16 {
-            return Err("Spiele einen bis sechzehn Töne.".into());
-        }
-        let bar = work.grid.locate(place.slot)?.0;
-        let key = key::alterations(work.score, bar);
-        let prefer = match wanted.spelling.as_str() {
-            "sharps" => EnharmonicPreference::Sharps,
-            "flats" => EnharmonicPreference::Flats,
-            _ => EnharmonicPreference::Key,
-        };
-        let instrument = work.score.instrument_at(place.lane.staff);
-        let own = instrument.map_or(Transposition::IDENTITY, |i| i.transposition);
-        let back = Transposition::new(-own.diatonic_steps(), -own.chromatic_semitones());
-        let mut pitches: Vec<WrittenPitch> = Vec::with_capacity(keys.len());
-        for midi in keys {
-            const SHARP: [(i8, i8); 12] = [
-                (0, 0),
-                (0, 1),
-                (1, 0),
-                (1, 1),
-                (2, 0),
-                (3, 0),
-                (3, 1),
-                (4, 0),
-                (4, 1),
-                (5, 0),
-                (5, 1),
-                (6, 0),
-            ];
-            let height = i32::from(midi) - 60;
-            let (step, alter) = SHARP[height.rem_euclid(12) as usize];
-            let plain = spell(i8::try_from(7 * height.div_euclid(12))? + step, alter)?;
-            let mut own = respell(plain, key, prefer)?;
-            // Zwei Köpfe auf derselben Linie brauchen verschiedene Namen.
-            let taken = pitches.last().map(|p| super::written_height(*p));
-            if taken == Some(super::written_height(own)) {
-                own = respelled(own)?;
+        let pitches = if wanted.pitches.is_empty() {
+            played(work, place.lane, place.slot, &wanted.midi, &wanted.spelling)?
+        } else {
+            let concert = work.concert(place.lane, place.slot);
+            let mut own = Vec::with_capacity(wanted.pitches.len());
+            for &(pitch, alter) in &wanted.pitches {
+                let insert = Insert {
+                    lane: place.lane,
+                    slot: place.slot,
+                    pitch: Some(pitch),
+                    alter,
+                    length: wanted.length,
+                    dotted: wanted.dotted,
+                    triplet: false,
+                    tuplet: None,
+                    stroke: None,
+                };
+                own.push(concert.store(entered(work, &insert, pitch)?)?);
             }
-            pitches.push(own);
-        }
-        for pitch in &mut pitches {
-            *pitch = transpose_by_interval(*pitch, back)?;
-        }
+            own
+        };
         if let Some(event) = work.at(place.lane, place.slot)? {
             let id = event.id();
             let heads = pitches.iter().map(|p| work.head(place.lane, id, *p));
@@ -1104,28 +1139,49 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
                 }
             }
         }
-        if moves.is_empty() {
-            return Err("Wähle zuerst eine Note.".into());
-        }
-        let all: Vec<_> = moves.iter().flat_map(|m| m.0.iter().copied()).collect();
-        let mut double = false;
-        work.change(wanted.lane, &all, |event| {
-            for (own, new) in &moves {
-                adopt(event, own, new);
-            }
-            let EventKind::Chord { heads } = &event.kind else {
-                return;
-            };
-            let sounds = |i: usize| heads[i].sounding.semitones();
-            let place = |i: usize| super::written_height(heads[i].written);
-            double |= (1..heads.len())
-                .any(|i| (0..i).any(|j| sounds(i) == sounds(j) || place(i) == place(j)));
-        })?;
-        if double {
-            return Err("Ton bereits im Akkord.".into());
-        }
-        Ok(())
+        move_heads(work, wanted.lane, &moves)
     })
+}
+/// Gibt Halteketten neue Höhen, ohne zwei Köpfe auf denselben Ton zu setzen.
+pub(super) fn move_heads(
+    work: &mut Work<'_>,
+    lane: Lane,
+    moves: &[(Vec<ObjectId>, NoteHead)],
+) -> Result<()> {
+    if moves.is_empty() {
+        return Err("Wähle zuerst eine Note.".into());
+    }
+    let all: Vec<_> = moves.iter().flat_map(|m| m.0.iter().copied()).collect();
+    let mut double = false;
+    work.change(lane, &all, |event| {
+        for (own, new) in moves {
+            adopt(event, own, new);
+        }
+        let EventKind::Chord { heads } = &event.kind else {
+            return;
+        };
+        let sounds = |i: usize| heads[i].sounding.semitones();
+        let place = |i: usize| super::written_height(heads[i].written);
+        double |= (1..heads.len())
+            .any(|i| (0..i).any(|j| sounds(i) == sounds(j) || place(i) == place(j)));
+    })?;
+    if double {
+        return Err("Ton bereits im Akkord.".into());
+    }
+    Ok(())
+}
+/// Höhe mit Vorzeichen, mehr als eins wird zum einfachen Nachbarn.
+pub(super) fn shown_near(height: i32, alter: i32) -> Result<WrittenPitch> {
+    let pitch = spell(i8::try_from(height)?, i8::try_from(alter)?)?;
+    if alter.abs() > 1 {
+        respelled(pitch)
+    } else {
+        Ok(pitch)
+    }
+}
+/// Name einer Teilung, etwa „Triole“.
+pub(super) fn name_of(score: &Score, group: ObjectId) -> &'static str {
+    named(shape_of(score, group).unwrap_or(TRIPLET))
 }
 /// Nächster Schlag des Sets darüber oder darunter, auch auf derselben Höhe.
 fn beside<'a>(kit: &'a Kit, head: &NoteHead, down: bool) -> Result<&'a Stroke> {

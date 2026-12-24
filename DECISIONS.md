@@ -534,6 +534,10 @@ Ein Instrument mit Set trägt seine Schläge selbst (`Instrument.kit`). Jeder Ko
 
 Jeder Kanalzug, auch Hall und Summe, trägt bis zu 16 Effekte (`MixerTrack.inserts`). Der Klang läuft von oben nach unten hindurch und danach in Regler, Panorama und Hallanteil. Eigene Effekte sind Equalizer, Kompressor und Echo. Fremde Audio Units bekommen über `velin_editor_effect` (ABI 5) je Block den Klang ihres Zugs und verändern ihn an Ort und Stelle. Der Mischer rechnet seitdem blockweise, höchstens 512 Frames. Reglerwerte und Überbrücken wirken gleitend im laufenden Klang. Hinzufügen, Entfernen und Umordnen setzen die Wiedergabe an derselben Stelle neu an, weil neue Effekte Speicher brauchen und der Audiothread keinen anfordert. Ein unbekannter oder nicht installierter Effekt lässt den Klang unverändert und bleibt in der Datei. Die Verzögerung fremder Effekte wird noch nicht ausgeglichen. Die Zugbreite bleibt 88, das Panel ist mit 290 statt 264 etwas höher, damit Effekte und Hall eigene Zeilen haben.
 
+### DEC-0063 — Phrasenwerkzeuge und Eingabearten
+
+Alle Werkzeuge arbeiten auf der Auswahl einer Stimme und sind je ein Rückgängig-Schritt. Einsätze behalten Kennung, Artikulation, Bögen und Liedtext. Reicht ein Wert über einen Taktstrich, klingt er gebunden weiter. Teilungsgruppen gehen nur als Ganzes mit und bleiben in ihrem Takt. Verdoppeln verdrängt höchstens reine Pausen, nie Noten. Der Krebs dreht auch die Enden der Bögen. Gespiegelt wird am ersten Ton, im Akkord am obersten, mit gleichem Intervall oder leitereigen. Dynamik und Tempo bleiben wie beim Verschieben an ihrer Position. „Nur Tonhöhe“ sucht ab dem Cursor den nächsten Akkord, überspringt Pausen und behandelt gebundene Töne als einen. Die Eingabeart gilt bis zum Beenden der App und wird nicht gespeichert.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
