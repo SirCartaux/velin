@@ -86,7 +86,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible
     function copyNotes() {
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
@@ -639,6 +639,126 @@ Window {
             }
         }
     }
+    function arrange(merging) {
+        if(frame.staves.length<2){warning="Dafür braucht die Partitur mindestens zwei Zeilen. Füge sie unter Besetzung hinzu.";return}
+        arrangeDialog.merging=merging
+        arrangeDialog.open()
+    }
+    Popup {
+        id:arrangeDialog
+        objectName:"arrangeDialog"
+        width:420; height:Math.min(root.height-140,250+lines.height+notice.height)
+        x:Math.round((root.width-width)/2); y:100
+        focus:true; modal:true; padding:16
+        closePolicy:Popup.CloseOnEscape
+        background:Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property bool merging: false
+        property bool chords: true
+        property bool twice: false
+        property bool clearing: false
+        property bool replacing: false
+        property var picked: []
+        property int row: 0
+        property int first: 0
+        property int last: 0
+        readonly property string span: first===last ? "Takt "+(first+1):"Takte "+(first+1)+" bis "+(last+1)
+        function toggle(i) { picked=picked.includes(i) ? picked.filter(l=>l!==i):picked.concat(i); root.warning="" }
+        function suggest() {
+            const events=root.stateData.events
+            const inside=e=>e.slot>=root.barStart(first) && e.slot<root.barStart(last+1) && e.pitches.length
+            const count=root.frame.staves.length, here=root.staff
+            if(merging){picked=[here,here+1<count ? here+1:here-1];return}
+            // Ab hier abwärts so viele Zeilen, wie der größte Akkord Töne hat.
+            const most=Math.max(2,...events.filter(e=>e.staff===here && inside(e)).map(e=>e.pitches.length))
+            const from=Math.max(0,Math.min(here,count-most))
+            picked=root.frame.staves.map((s,i)=>i).filter(i=>i>=from && i<from+most)
+        }
+        onMergingChanged:if(visible)suggest()
+        onOpened: {
+            root.stopPlayback()
+            root.warning=""
+            chords=true; twice=false; clearing=false; replacing=false
+            first=root.barOf(root.slot); last=root.barOf(Math.max(root.slot,root.rangeEnd))
+            row=root.staff
+            suggest()
+            lines.forceActiveFocus()
+        }
+        onClosed: {root.warning="";area.forceActiveFocus()}
+        function apply() {
+            if(!picked.length){root.warning="Wähle mindestens eine Zeile.";return}
+            if(root.send({op:"arrange",action:merging ? "merge":"distribute",staff:root.staff,lines:picked,first:first,last:last,
+                chords:chords,double:twice && !merging,clear:clearing,replace:replacing}))close()
+        }
+        contentItem:Column {
+            spacing:10
+            Row {
+                spacing:2
+                Tool {objectName:"arrangeSplit";text:"Verteilen";chosen:!arrangeDialog.merging;onClicked:arrangeDialog.merging=false}
+                Tool {objectName:"arrangeMerge";text:"Zusammenfassen";chosen:arrangeDialog.merging;onClicked:arrangeDialog.merging=true}
+            }
+            Text {
+                width:388; wrapMode:Text.Wrap; color:root.muted
+                text:arrangeDialog.span+"   ·   "+(arrangeDialog.merging ? "Diese Zeilen in „"+root.lineName(root.staff)+"“ vereinen":"„"+root.lineName(root.staff)+"“ auf diese Zeilen verteilen")
+            }
+            ListView {
+                id:lines
+                objectName:"arrangeLines"
+                width:388; height:Math.min(root.frame.staves.length*32,Math.max(96,root.height-440)); clip:true
+                boundsBehavior:Flickable.StopAtBounds
+                activeFocusOnTab:true
+                model:root.frame.staves.length
+                ScrollBar.vertical:ScrollBar {}
+                Keys.onPressed:function(event) {
+                    const d=arrangeDialog
+                    if(event.key===Qt.Key_Up || event.key===Qt.Key_Down){
+                        d.row=Math.max(0,Math.min(count-1,d.row+(event.key===Qt.Key_Up ? -1:1)))
+                        positionViewAtIndex(d.row,ListView.Contain)
+                    } else if(event.key===Qt.Key_Space)d.toggle(d.row)
+                    else if(event.key===Qt.Key_Return || event.key===Qt.Key_Enter)d.apply()
+                    else return
+                    event.accepted=true
+                }
+                delegate:Rectangle {
+                    id:entry
+                    required property int index
+                    readonly property bool on: arrangeDialog.picked.includes(index)
+                    width:376; height:32; radius:8
+                    color:index===arrangeDialog.row && lines.activeFocus ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
+                    Accessible.role:Accessible.CheckBox
+                    Accessible.name:root.lineName(index)
+                    Accessible.checked:on
+                    Rectangle {
+                        x:10; width:16; height:16; radius:4; anchors.verticalCenter:parent.verticalCenter
+                        color:entry.on ? root.ink:"transparent"; border.color:entry.on ? root.ink:root.muted
+                        Text {anchors.centerIn:parent;visible:entry.on;text:"✓";color:root.surface;font.pixelSize:12}
+                    }
+                    Text {x:38;width:330;elide:Text.ElideRight;anchors.verticalCenter:parent.verticalCenter;text:root.lineName(entry.index);color:root.ink;font.pixelSize:14}
+                    MouseArea {anchors.fill:parent;onClicked:{arrangeDialog.row=entry.index;lines.forceActiveFocus();arrangeDialog.toggle(entry.index)}}
+                }
+            }
+            Row {
+                spacing:2
+                Tool {text:"Akkordtöne";hint:arrangeDialog.merging ? "Gleiche Rhythmen zu Akkorden vereinen":"Jeder Zeile einen Ton geben, oben der höchste";chosen:arrangeDialog.chords;onClicked:arrangeDialog.chords=true}
+                Tool {text:"Stimmen";hint:arrangeDialog.merging ? "Jede Zeile als eigene Stimme behalten":"Jeder Zeile eine ganze Stimme geben";chosen:!arrangeDialog.chords;onClicked:arrangeDialog.chords=false}
+            }
+            Row {
+                spacing:2
+                Tool {visible:!arrangeDialog.merging;text:"Verdoppeln";hint:"Übrige Zeilen verdoppeln Töne statt zu pausieren";chosen:arrangeDialog.twice;onClicked:arrangeDialog.twice=!arrangeDialog.twice}
+                Tool {text:"Quellen leeren";hint:"Ausgangszeilen danach leeren";chosen:arrangeDialog.clearing;onClicked:arrangeDialog.clearing=!arrangeDialog.clearing}
+                Tool {objectName:"arrangeReplace";text:"Ersetzen";hint:"Vorhandene Noten in den Zielen ersetzen";chosen:arrangeDialog.replacing;onClicked:{arrangeDialog.replacing=!arrangeDialog.replacing;root.warning=""}}
+            }
+            Text {
+                id:notice
+                width:388; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12
+                text:root.warning || "Der Klang bleibt gleich. Leertaste wählt Zeilen, Eingabe übernimmt."
+            }
+            Row {
+                spacing:8
+                Tool {objectName:"arrangeApply";text:"Übernehmen";chosen:true;onClicked:arrangeDialog.apply()}
+                Tool {text:"Abbrechen";onClicked:arrangeDialog.close()}
+            }
+        }
+    }
     function editCredits() {
         titleField.text=stateData.title
         authorField.text=stateData.author
@@ -1179,6 +1299,11 @@ Window {
             root.setVoice(Number(input.slice(-1))-1)
             return
         }
+        if(input==="verteilen" || input==="zusammenfassen"){
+            commands.close()
+            Qt.callLater(root.arrange,input==="zusammenfassen")
+            return
+        }
         if(input==="besetzung" || input==="instrumente"){
             commands.close()
             Qt.callLater(ensembleDialog.open)
@@ -1509,6 +1634,11 @@ Window {
                 Tool {text:"Wiederholen";hint:"Direkt dahinter wiederholen (R)";onClicked:root.repeatNotes()}
             }
             Tool {text:"Transponieren …";hint:"Akkord oder Bereich transponieren (⇧⌘T)";enabled:!!root.selected;onClicked:root.editTranspose()}
+            Row {
+                visible:root.frame.staves.length>1
+                Tool {text:"Verteilen …";hint:"Takte auf mehrere Zeilen verteilen (/verteilen)";onClicked:root.arrange(false)}
+                Tool {text:"Zusammenfassen …";hint:"Mehrere Zeilen in dieser vereinen (/zusammenfassen)";onClicked:root.arrange(true)}
+            }
             Row {
                 visible:!!root.stateData.clip
                 Tool {text:"Halb einsetzen";onClicked:root.pasteNotes(-1)}

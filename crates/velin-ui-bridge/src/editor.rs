@@ -1,4 +1,5 @@
 //! First editable piano view. All mutations use the shared command session.
+mod arrange;
 mod ensemble;
 mod expression;
 mod key;
@@ -90,6 +91,8 @@ enum Request {
         #[serde(default)]
         ensemble: Vec<String>,
     },
+    /// Verteilt eine Zeile oder fasst mehrere zusammen.
+    Arrange(arrange::Arrange),
     /// Ändert die Besetzung.
     Ensemble(ensemble::Change),
     /// Liste der Instrumente im Stück.
@@ -172,6 +175,37 @@ enum Request {
     },
 }
 
+/// Führt einen Befehl aus, sofern danach jede Note darstellbar bleibt. Zwischen
+/// Instrumenten kann sich die geschriebene Lage um mehrere Oktaven ändern.
+fn execute_visible(
+    session: &mut DocumentSession,
+    mut command: Box<dyn velin_command::EditCommand>,
+) -> Result<()> {
+    let mut trial = session.document().clone();
+    command.execute(&mut trial, &mut velin_command::CommandContext::default())?;
+    let score = &trial.scores[0];
+    for (staff, line) in score.staves().enumerate() {
+        let concert = ensemble::concert(score, staff);
+        for (bar, measure) in line.measures.iter().enumerate() {
+            for event in measure.voices.voices.iter().flatten() {
+                let EventKind::Chord { heads } = &event.kind else {
+                    continue;
+                };
+                if heads.iter().any(|h| height(concert, h).abs() > 35) {
+                    return Err(format!(
+                        "In Takt {} läge eine Note außerhalb des darstellbaren Bereichs.",
+                        bar + 1
+                    )
+                    .into());
+                }
+            }
+        }
+    }
+    command.undo(&mut trial)?;
+    session.execute(command)?;
+    Ok(())
+}
+
 pub(crate) struct Editor {
     clipboard: Option<velin_command::PianoClip>,
     layout: Vec<velin_layout::MeasureCache>,
@@ -227,6 +261,7 @@ impl Editor {
             | Request::Instruments
             | Request::Catalog { .. }
             | Request::Page => return Err("Nur über die Sicherung verfügbar.".into()),
+            Request::Arrange(wanted) => arrange::run(&mut self.session, &wanted)?,
             Request::Ensemble(change) => ensemble::change(&mut self.session, change)?,
             Request::Cut(cut) => self.cut(&cut)?,
             Request::Shift(shift) => {
@@ -260,7 +295,7 @@ impl Editor {
                         .paste(score, lane, slot, scale, order)?,
                     _ => unreachable!(),
                 };
-                self.session.execute(Box::new(command))?;
+                execute_visible(&mut self.session, Box::new(command))?;
             }
             Request::Key(params) => {
                 key::change(&mut self.session, &params)?;

@@ -1216,6 +1216,34 @@ void QtBridgeIntegrationTest::buildsEnsembles() {
     window->setProperty("propertiesOpen", true);
     photo("score");
     window->setProperty("propertiesOpen", false);
+    // Die beiden oberen Zeilen vereinen sich in der Bratsche.
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, "zusammenfassen"));
+    auto* arrange = window->findChild<QObject*>(QStringLiteral("arrangeDialog"));
+    QTRY_VERIFY(arrange && arrange->property("opened").toBool());
+    QCOMPARE(arrange->property("picked").value<QJSValue>().toString(), QStringLiteral("0,1"));
+    arrange->setProperty("clearing", true);
+    photo("arrange");
+    keys({Qt::Key_Return});
+    QTRY_VERIFY(!arrange->property("visible").toBool());
+    QCOMPARE(window->property("warning").toString(), QString());
+    const auto silent = [&](int staff) {
+        const auto events =
+            window->property("stateData").value<QJSValue>().property(QStringLiteral("events"));
+        for (quint32 i = 0; i < events.property(QStringLiteral("length")).toUInt(); ++i) {
+            const auto event = events.property(i);
+            if (event.property(QStringLiteral("staff")).toInt() == staff &&
+                event.property(QStringLiteral("slot")).toInt() < 8 * E &&
+                event.property(QStringLiteral("pitches"))
+                        .property(QStringLiteral("length"))
+                        .toInt() > 0)
+                return false;
+        }
+        return true;
+    };
+    QVERIFY(silent(1));
+    QVERIFY(!silent(0));
     // Eine Vorlage beginnt ein ganzes Stück.
     const auto create = [&](const QString& list, const QString& key) {
         const auto sent = bridge.request(

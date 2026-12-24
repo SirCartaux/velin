@@ -365,6 +365,10 @@ Mehrfach besetzte Instrumente erhalten arabische Nummern (N02), Streicher römis
 
 Das Zeilenbild einer Akkolade kommt aus dem Kern (`ensemble::frame`). Zeichnung und Oberfläche rechnen mit denselben Werten. Eine Partitur zeigt höchstens 16 Zeilen, weil sonst der Abstand auf A4 nicht mehr lesbar ist.
 
+### DEC-0039 — Verteilen und Zusammenfassen taktweise
+
+Beide Vorgänge arbeiten mit ganzen Takten der Auswahl. „Akkordtöne“ verteilt jede Quellstimme für sich, gehaltene Köpfe bleiben in ihrer Zeile. Beim Zusammenfassen entstehen Akkorde nur, wenn zwei Zeilen im ganzen Bereich dieselben Einsätze, Dauern und Teilungen haben, sonst wird die Zeile eine eigene Stimme. Zwei gleiche Tonhöhen im selben Akkord werden ein Kopf, weil die Ansicht keine doppelten Köpfe in einem Akkord zeigt. Das weicht von N02-03 ab, wo gleich hohe Köpfe ihre Herkunft behalten.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

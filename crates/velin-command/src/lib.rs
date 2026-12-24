@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod arrange;
 mod clipboard;
 mod command;
 mod commands;
@@ -29,6 +30,7 @@ mod selection;
 mod session;
 mod voice;
 
+pub use arrange::{ArrangeOptions, distribute, merge};
 pub use clipboard::{MoveError, PianoClip, move_range, remove_range};
 pub use command::{CommandPreview, EditCommand};
 pub use commands::{

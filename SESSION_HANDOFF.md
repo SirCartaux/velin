@@ -20,7 +20,8 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Offen bei Stimmen: Zeichen für nur eine Stimme (MS-135), Auswahl über mehrere Stimmen, Ausweichen von Balken und Pausen bei drei und vier Stimmen, Hals von Hand wenden (X).
 - Besetzung (DEC-0038): Katalog und Vorlagen in `crates/velin-instruments/src/lib.rs`, klingende Schreibweise in `crates/velin-notation/src/concert.rs`, `SetEnsembleCommand` in `velin-command`, Anfragen `ensemble`, `instruments`, `catalog` und das Zeilenbild in `crates/velin-ui-bridge/src/editor/ensemble.rs`. Der Zustand enthält `frame`, bei Folgeantworten nur nach einer Änderung. Ereignisse tragen `beyond` (0 bequem, 1 erweitert, 2 außerhalb des Umfangs). Dialog `ensembleDialog` in `Main.qml`.
 - Offen bei der Besetzung: übrige Profile, Schlagzeug, geschriebene Ansicht, Schlüsselwechsel, Zusatzzeilen, Instrumentenwechsel, eigene Klammern, Klänge je Instrument.
-- Nächster Schritt: Verteilen und Zusammenfassen von Zeilen, danach geschriebene Ansicht und Einzelstimmen.
+- Verteilen und Zusammenfassen (DEC-0039): Kern in `crates/velin-command/src/arrange.rs`, Anfrage `arrange`, Dialog `arrangeDialog`. `execute_visible` in `editor.rs` lehnt Schritte ab, die Noten aus der darstellbaren Höhe schieben würden.
+- Nächster Schritt: geschriebene Ansicht und Einzelstimmen.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

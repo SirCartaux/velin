@@ -90,7 +90,7 @@ impl Editor {
             }
         };
         if to != shift.lane || target != first {
-            self.session.execute(Box::new(command))?;
+            super::execute_visible(&mut self.session, Box::new(command))?;
         }
         Ok(
             json!({"staff": to.staff, "voice": to.voice, "slot": target, "last": target + last - first}),

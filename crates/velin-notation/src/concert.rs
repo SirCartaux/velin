@@ -67,7 +67,12 @@ pub fn rewrite(
     if from == to {
         return Ok(written);
     }
-    transpose_by_interval(written, difference(from, to))
+    let mut sound = transpose_by_interval(written, from)?;
+    // Doppelte Vorzeichen entstehen nur durch die Schreibweise der Quelle.
+    if sound.alteration().denominator() == 1 && sound.alteration().numerator().abs() > 1 {
+        sound = respell(sound, KeyAlterations::NEUTRAL, EnharmonicPreference::Key)?;
+    }
+    transpose_by_interval(sound, difference(Transposition::IDENTITY, to))
 }
 
 #[cfg(test)]
