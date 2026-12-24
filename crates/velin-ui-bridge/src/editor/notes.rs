@@ -58,6 +58,22 @@ pub(super) struct Nudge {
     #[serde(default)]
     pub down: bool,
 }
+#[derive(Clone, Deserialize)]
+pub(super) struct Enter {
+    #[serde(flatten)]
+    pub lane: Lane,
+    pub slot: usize,
+    pub length: i8,
+    #[serde(default)]
+    pub dotted: bool,
+    #[serde(default)]
+    pub triplet: bool,
+    /// Klingende Tasten, C4 ist 60.
+    pub midi: Vec<u8>,
+    /// „sharps“ oder „flats“, sonst nach der Tonart.
+    #[serde(default)]
+    pub spelling: String,
+}
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Tie {
     #[serde(flatten)]
@@ -405,6 +421,81 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
             }
         }
         Ok(())
+    })
+}
+
+/// Setzt einen gespielten Akkord. Ein vorhandener Einsatz behält seine Dauer
+/// und tauscht die Töne.
+pub(super) fn enter(session: &mut DocumentSession, wanted: &Enter) -> Result<()> {
+    use velin_notation::{EnharmonicPreference, respell, transpose_by_interval};
+    let names = ("event.enter", "Akkord eingeben", "Enter chord");
+    run(session, names, |work| {
+        let place = Place {
+            lane: wanted.lane,
+            slot: wanted.slot,
+        };
+        let mut keys = wanted.midi.clone();
+        keys.sort_unstable();
+        keys.dedup();
+        if keys.is_empty() || keys.len() > 16 {
+            return Err("Spiele einen bis sechzehn Töne.".into());
+        }
+        let bar = work.grid.locate(place.slot)?.0;
+        let key = key::alterations(work.score, bar);
+        let prefer = match wanted.spelling.as_str() {
+            "sharps" => EnharmonicPreference::Sharps,
+            "flats" => EnharmonicPreference::Flats,
+            _ => EnharmonicPreference::Key,
+        };
+        let instrument = work.score.instrument_at(place.lane.staff);
+        let own = instrument.map_or(Transposition::IDENTITY, |i| i.transposition);
+        let back = Transposition::new(-own.diatonic_steps(), -own.chromatic_semitones());
+        let mut pitches: Vec<WrittenPitch> = Vec::with_capacity(keys.len());
+        for midi in keys {
+            const SHARP: [(i8, i8); 12] = [
+                (0, 0),
+                (0, 1),
+                (1, 0),
+                (1, 1),
+                (2, 0),
+                (3, 0),
+                (3, 1),
+                (4, 0),
+                (4, 1),
+                (5, 0),
+                (5, 1),
+                (6, 0),
+            ];
+            let height = i32::from(midi) - 60;
+            let (step, alter) = SHARP[height.rem_euclid(12) as usize];
+            let plain = spell(i8::try_from(7 * height.div_euclid(12))? + step, alter)?;
+            let mut own = respell(plain, key, prefer)?;
+            // Zwei Köpfe auf derselben Linie brauchen verschiedene Namen.
+            let taken = pitches.last().map(|p| super::written_height(*p));
+            if taken == Some(super::written_height(own)) {
+                own = respelled(own)?;
+            }
+            pitches.push(own);
+        }
+        for pitch in &mut pitches {
+            *pitch = transpose_by_interval(*pitch, back)?;
+        }
+        if let Some(event) = work.at(place.lane, place.slot)? {
+            let id = event.id();
+            let heads = pitches.iter().map(|p| work.head(place.lane, id, *p));
+            let heads = heads.collect::<Result<Vec<_>>>()?;
+            work.event_mut(place)?.kind = EventKind::Chord { heads };
+            return Ok(());
+        }
+        let value = (wanted.length, wanted.dotted);
+        if !wanted.triplet {
+            return work.put_long(place, value, &pitches, Vec::new());
+        }
+        if wanted.dotted {
+            return Err("Eine Triole beginnt mit einem Wert ohne Punkt.".into());
+        }
+        let ticks = TickGrid::value(value.0, false)?;
+        start_triplet(work, place, value.0, 2 * ticks, &pitches)
     })
 }
 
@@ -1286,6 +1377,40 @@ mod tests {
         assert_eq!(undone["events"], after["events"]);
         let same = json!({"op":"swap","staff":0,"first":0,"last":0,"voices":[1, 1]});
         assert!(!e.request(same.to_string().as_bytes())["error"].is_null());
+    }
+    #[test]
+    fn played_keys_follow_the_key_and_the_instrument() {
+        let mut e = Editor::new().unwrap();
+        let look = |view: &Value, i: usize| {
+            let own = &view["events"][i];
+            (own["pitches"].clone(), own["alterations"].clone())
+        };
+        let enter = |slot: usize, midi: Value, spelling: &str| json!({"op":"enter","staff":0,"slot":slot,"length":-2,"midi":midi,"spelling":spelling});
+        // REQ-B02-02: Cis in C-Dur, Des in As-Dur und nach Wunsch.
+        ok(&mut e, enter(0, json!([61, 64, 67]), ""));
+        ok(&mut e, enter(48, json!([61]), "flats"));
+        let view = ok(&mut e, enter(96, json!([60, 61]), ""));
+        assert_eq!(look(&view, 0), (json!([0, 2, 4]), json!([1, 0, 0])));
+        assert_eq!(look(&view, 1), (json!([1]), json!([-1])));
+        assert_eq!(look(&view, 2), (json!([0, 1]), json!([0, -1])));
+        ok(
+            &mut e,
+            json!({"op":"key","first":0,"last":3,"text":"As-Dur","notes":"keep"}),
+        );
+        // Ein vorhandener Einsatz tauscht seine Töne und behält die Dauer.
+        let view = ok(&mut e, enter(0, json!([61]), ""));
+        assert_eq!(look(&view, 0), (json!([1]), json!([-1])));
+        assert_eq!(view["events"][0]["ticks"], 48);
+        // Die B-Klarinette klingt wie gespielt.
+        ok(
+            &mut e,
+            json!({"op":"create","count":2,"meter":"4/4","title":"x","ensemble":["bb-clarinet"]}),
+        );
+        ok(&mut e, enter(0, json!([58, 65]), ""));
+        let score = &e.session.document().scores[0];
+        let line = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+        let tones: Vec<_> = line.notes.iter().map(|n| n.midi).collect();
+        assert_eq!(tones, [58, 65]);
     }
 }
 

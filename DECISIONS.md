@@ -518,6 +518,10 @@ Die Form des Taktstrichs steht im Takt links davon. Wiederholungszeichen haben V
 
 Die Suche läuft über das Befehlsfeld. Zuletzt geöffnete Stücke liegen in den Fenstereinstellungen und nicht im Dokument.
 
+### DEC-0059 — MIDI-Tastatur
+
+`MidiInput` verbindet sich über CoreMIDI und übergibt nur Anschlag und Loslassen an den Fensterfaden. Tasten innerhalb von 30 ms bilden einen Akkord. Der Kern bestimmt die Schreibweise aus der klingenden Tonart und rechnet für transponierende Instrumente zurück, es klingt also immer, was gespielt wurde. Ein vorhandener Einsatz behält seine Dauer und tauscht die Töne. Ohne Auswahl hört Vélin auf alle Geräte. Die Audioverarbeitung ist nicht beteiligt.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

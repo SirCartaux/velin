@@ -2,6 +2,9 @@ add_executable(velin_qt_integration_test
     qt_bridge_integration_test.cpp
 )
 target_compile_features(velin_qt_integration_test PRIVATE cxx_std_20)
+if(APPLE)
+    target_link_libraries(velin_qt_integration_test PRIVATE "-framework CoreMIDI")
+endif()
 target_link_libraries(velin_qt_integration_test
     PRIVATE
         Qt6::Core

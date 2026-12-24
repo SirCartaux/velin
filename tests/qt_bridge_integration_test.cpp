@@ -4,6 +4,9 @@
 #include "VelinBridge.h"
 #include "velin/ui_bridge.h"
 
+#ifdef __APPLE__
+#include <CoreMIDI/CoreMIDI.h>
+#endif
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -61,6 +64,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void flowsZoomsAndRemembers();
     void movesAndEditsEveryPart();
     void arrangesThePage();
+    void entersPlayedChords();
+    void readsMidiDevices();
     void findsPlacesAndRecentFiles();
     void drawsPedalsAndOctaves();
     void continuesFromTheChosenNote();
@@ -1815,6 +1820,80 @@ void QtBridgeIntegrationTest::findsPlacesAndRecentFiles() {
                                       Q_ARG(QVariant, QStringLiteral("open:") + files.at(0))));
     QCOMPARE(window->property("recent").value<QJSValue>().toVariant().toStringList(),
              QStringList({files.at(1)}));
+}
+
+void QtBridgeIntegrationTest::entersPlayedChords() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto events = [&] {
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        return state.value(QStringLiteral("events")).toList();
+    };
+    // In der Auswahl schreibt eine Taste nichts.
+    emit bridge.midiKey(60, 90);
+    QTest::qWait(60);
+    QVERIFY(events().isEmpty());
+    window->setProperty("writing", true);
+    // Drei Tasten innerhalb von 30 ms ergeben einen Akkord und einen Schritt.
+    for (const int pitch : {60, 64, 67})
+        emit bridge.midiKey(pitch, 90);
+    for (const int pitch : {60, 64, 67})
+        emit bridge.midiKey(pitch, 0);
+    QTRY_COMPARE(window->property("slot").toInt(), 48);
+    emit bridge.midiKey(62, 90);
+    QTRY_COMPARE(window->property("slot").toInt(), 96);
+    QCOMPARE(events().size(), 2);
+    QCOMPARE(events().at(0).toMap().value(QStringLiteral("pitches")).toList(),
+             QVariantList({0, 2, 4}));
+}
+
+/// Zwei virtuelle Geräte, nur das gewählte zählt.
+void QtBridgeIntegrationTest::readsMidiDevices() {
+#ifdef Q_OS_MACOS
+    MIDIClientRef client = 0;
+    std::array<MIDIEndpointRef, 2> sources{};
+    if (MIDIClientCreate(CFSTR("VelinTest"), nullptr, nullptr, &client) != noErr ||
+        MIDISourceCreate(client, CFSTR("Vélin Probe 1"), sources.data()) != noErr ||
+        MIDISourceCreate(client, CFSTR("Vélin Probe 2"), &sources[1]) != noErr)
+        QSKIP("Der MIDI-Dienst des Systems ist nicht erreichbar.");
+    MidiInput input;
+    QStringList ids;
+    for (const auto& device : input.devices()) {
+        const auto own = device.toMap();
+        if (own.value(QStringLiteral("name")).toString().contains(QStringLiteral("Probe")))
+            ids += own.value(QStringLiteral("id")).toString();
+    }
+    QCOMPARE(ids.size(), 2);
+    QSignalSpy keys(&input, &MidiInput::key);
+    const auto send = [&](size_t source, Byte pitch, Byte velocity) {
+        MIDIPacketList list;
+        auto* packet = MIDIPacketListInit(&list);
+        const std::array<Byte, 3> data{0x90, pitch, velocity};
+        MIDIPacketListAdd(&list, sizeof(list), packet, 0, data.size(), data.data());
+        MIDIReceived(sources[source], &list);
+    };
+    input.choose(ids.at(1));
+    send(0, 60, 90);
+    send(1, 64, 90);
+    send(1, 64, 0);
+    QTRY_COMPARE(keys.size(), 2);
+    QCOMPARE(keys.at(0), QVariantList({64, 90}));
+    QCOMPARE(keys.at(1), QVariantList({64, 0}));
+    input.choose(QStringLiteral("off"));
+    send(0, 60, 90);
+    send(1, 60, 90);
+    QTest::qWait(80);
+    QCOMPARE(keys.size(), 2);
+    MIDIClientDispose(client);
+#endif
 }
 
 void QtBridgeIntegrationTest::arrangesThePage() {

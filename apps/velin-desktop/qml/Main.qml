@@ -672,6 +672,40 @@ Window {
         slot = advance ? Math.min(stateData.end,tick+distance) : tick
         keepVisible()
     }
+    // Gespielte Tasten sammeln sich kurz und werden dann ein Akkord.
+    property var struck: []
+    property string midiDevice: ""
+    property string midiSpelling: ""
+    onMidiDeviceChanged: velinBridge.chooseMidi(midiDevice)
+    property var midiDevices: velinBridge.midiDevices()
+    Connections {
+        target: velinBridge
+        function onMidiDevicesChanged() { root.midiDevices=velinBridge.midiDevices() }
+        function onMidiKey(pitch,velocity) {
+            if(velocity<1)return
+            if(!root.struck.includes(pitch))root.struck=root.struck.concat([pitch])
+            if(!gathering.running)gathering.start()
+        }
+    }
+    Timer { id: gathering; interval: 30; onTriggered: root.enterKeys() }
+    function enterKeys() {
+        const keys=struck
+        struck=[]
+        if(playing || !keys.length)return
+        if(!writing || !scoreKeys){
+            if(preview && send({op:"audition",midi:keys}))warning=velinBridge.play(0,1,staff)
+            return
+        }
+        const at=slot
+        if(at>=stateData.end){warning="Ende des Stücks";return}
+        const existing=eventAt(staff,voice,at), distance=existing ? existing.ticks:stride
+        if(!send({op:"enter",staff:staff,voice:voice,slot:at,length:length,dotted:dotted,triplet:triplet,midi:keys,spelling:midiSpelling}))return
+        const now=eventAt(staff,voice,at)
+        if(now && now.pitches.length)step=Math.max(...now.pitches)
+        if(preview)warning=velinBridge.play(at,1,staff)
+        slot=Math.min(stateData.end,at+distance)
+        keepVisible()
+    }
     function keepVisible() {
         const active=playing ? playingSlot:Math.min(stateData.end-1,slot)
         if(viewMode===1){
@@ -707,7 +741,7 @@ Window {
     }
     // Grundeinstellungen überdauern das Beenden.
     property bool ready: false
-    readonly property var habits: ({dark:dark,reduce:reduce,view:viewMode===2 ? 0:viewMode,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent})
+    readonly property var habits: ({dark:dark,reduce:reduce,view:viewMode===2 ? 0:viewMode,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -715,6 +749,7 @@ Window {
         preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; speed=own.speed ?? speed
         restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode
+        midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
         ready=true
     }
@@ -2267,6 +2302,19 @@ Window {
                         objectName:"repeatsItem"
                         text:"Wiederholungen spielen";checkable:true;checked:root.stateData.repeats!==false
                         onTriggered:root.send({op:"repeats",on:root.stateData.repeats===false})
+                    }
+                    Menu {
+                        id: midiMenu
+                        title: "MIDI-Tastatur"+(root.midiDevices.length ? "":"   ·   keine gefunden")
+                        Repeater {
+                            model: [{id:"",name:"Alle Geräte"}].concat(root.midiDevices,[{id:"off",name:"Aus"}])
+                            MenuItem { required property var modelData; text:(root.midiDevice===modelData.id ? "✓  ":"")+modelData.name; onTriggered:root.midiDevice=modelData.id }
+                        }
+                        MenuSeparator {}
+                        Repeater {
+                            model: [["Schreibweise nach Tonart",""],["Kreuze bevorzugen","sharps"],["Be bevorzugen","flats"]]
+                            MenuItem { required property var modelData; text:(root.midiSpelling===modelData[1] ? "✓  ":"")+modelData[0]; onTriggered:root.midiSpelling=modelData[1] }
+                        }
                     }
                     MenuItem {
                         objectName:"loopItem"

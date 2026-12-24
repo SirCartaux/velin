@@ -8,6 +8,7 @@ add_library(velin_qt_bridge STATIC
     src/PianoOutput.cpp
     src/PianoOutput.h
     src/Instruments.h
+    src/MidiInput.h
 )
 target_compile_features(velin_qt_bridge PUBLIC cxx_std_20)
 target_include_directories(velin_qt_bridge
@@ -68,13 +69,13 @@ if(APPLE)
     )
 endif()
 if(APPLE)
-    target_sources(velin_qt_bridge PRIVATE src/Instruments.mm)
-    set_source_files_properties(src/Instruments.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_sources(velin_qt_bridge PRIVATE src/Instruments.mm src/MidiInput.mm)
+    set_source_files_properties(src/Instruments.mm src/MidiInput.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 else()
-    target_sources(velin_qt_bridge PRIVATE src/InstrumentsNone.cpp)
+    target_sources(velin_qt_bridge PRIVATE src/InstrumentsNone.cpp src/MidiInputNone.cpp)
 endif()
 if(APPLE)
     target_link_libraries(velin_qt_bridge PRIVATE "-framework AudioToolbox"
         "-framework AppKit" "-framework CoreAudioKit"
-        "-framework CoreAudio")
+        "-framework CoreAudio" "-framework CoreMIDI")
 endif()

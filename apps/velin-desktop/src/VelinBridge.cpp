@@ -57,6 +57,18 @@ void VelinBridge::viewport(const QRectF& view, qreal unit, const QSizeF& endless
     if (m_page)
         m_page->setViewport(view, unit, endless);
 }
+void VelinBridge::enableMidi() {
+    m_midi = std::make_unique<MidiInput>();
+    connect(m_midi.get(), &MidiInput::key, this, &VelinBridge::midiKey);
+    connect(m_midi.get(), &MidiInput::changed, this, &VelinBridge::midiDevicesChanged);
+}
+QVariantList VelinBridge::midiDevices() const {
+    return m_midi ? m_midi->devices() : QVariantList();
+}
+void VelinBridge::chooseMidi(const QString& device) {
+    if (m_midi)
+        m_midi->choose(device);
+}
 void VelinBridge::enableSettings(const QString& file) {
     m_settings = std::make_unique<QSettings>(file, QSettings::IniFormat);
 }

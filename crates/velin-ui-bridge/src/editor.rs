@@ -190,6 +190,12 @@ enum Request {
     Nudge(notes::Nudge),
     /// Schreibt denselben Klang mit einem anderen Tonnamen.
     Respell(notes::Nudge),
+    /// Setzt gemeinsam gespielte MIDI-Tasten als Akkord ein.
+    Enter(notes::Enter),
+    /// Diese Tasten erklingen beim nächsten Vorhören.
+    Audition {
+        midi: Vec<u8>,
+    },
     /// Setzt oder entfernt den Auftakt.
     Pickup {
         text: String,
@@ -340,6 +346,8 @@ pub(crate) struct Editor {
     /// Hören ohne Wiederholungen und Sprünge.
     linear: bool,
     transport: Transport,
+    /// Gespielte Tasten für das nächste Vorhören.
+    audition: RefCell<Vec<u8>>,
     unfold: rests::Unfold,
     /// Pult des zuletzt gestarteten Spielers.
     desk: RefCell<Arc<velin_audio::Desk>>,
@@ -379,6 +387,7 @@ impl Editor {
             lens: lens::Lens::default(),
             linear: false,
             transport: Transport::default(),
+            audition: RefCell::default(),
             unfold: Default::default(),
             desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
             link: view::Link::default(),
@@ -641,6 +650,7 @@ impl Editor {
                     lens: lens::Lens::default(),
                     linear: false,
                     transport: Transport::default(),
+                    audition: RefCell::default(),
                     unfold: Default::default(),
                     desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
                     link: view::Link::default(),
@@ -656,6 +666,10 @@ impl Editor {
             Request::Voice(voice) => self.voice(voice)?,
             Request::Nudge(nudge) => notes::nudge(&mut self.session, &nudge, false)?,
             Request::Respell(nudge) => notes::nudge(&mut self.session, &nudge, true)?,
+            Request::Enter(enter) => notes::enter(&mut self.session, &enter)?,
+            Request::Audition { midi } => {
+                self.audition.replace(midi);
+            }
             Request::Pickup { text } => bars::pickup(&mut self.session, &text)?,
             Request::Barline { bar, kind } => bars::barline(&mut self.session, bar, &kind)?,
             Request::Insert(insert) => notes::insert(&mut self.session, &insert)?,
@@ -804,7 +818,10 @@ impl Editor {
         let score = self.session.document().scores.first()?;
         let first = self.lens.staves(score).start;
         let preview = preview.map(|staff| staff + first);
-        let timeline = if preview.is_some() {
+        let keys = self.audition.take();
+        let timeline = if let Some(staff) = preview.filter(|_| !keys.is_empty()) {
+            velin_playback::Timeline::strike(score, staff, &keys)
+        } else if preview.is_some() {
             velin_playback::Timeline::piano(score, start, speed, preview)
         } else {
             let options = self.transport.options(self.linear, export);

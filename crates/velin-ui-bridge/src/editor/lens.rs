@@ -97,7 +97,12 @@ impl Editor {
                 }
             }
         }
-        if !self.lens.written || !matches!(op.as_str(), "insert" | "move" | "erase") {
+        if !self.lens.written
+            || !matches!(
+                op.as_str(),
+                "insert" | "move" | "erase" | "nudge" | "respell"
+            )
+        {
             return Ok(request);
         }
         let number = |key: &str| request[key].as_i64();

@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- MIDI-Tastatur (DEC-0059): `MidiInput.mm`, `notes::enter`, `Timeline::strike`, Fenster `enterKeys`. Tests `entersPlayedChords`, `readsMidiDevices` (virtuelle Geräte).
 - Auftakt, Taktstriche, Umschreiben, Suche, zuletzt geöffnet (DEC-0058): `editor/bars.rs`, `SetMeasuresCommand`, `TickGrid::beats_of`, `Bar::into_pickup`, `notes::respelled`, Fenster `find`, `barTitle`, `lead`, `recent`. Test `findsPlacesAndRecentFiles`.
 - Pedal, Oktavlinien, Tempoworte (DEC-0057): `editor/spans.rs`, `velin_playback::tempo`, `Context::hold`, Zeichnung in `labels.rs` (`octaves`, `pedals`, `tempo`). Test `drawsPedalsAndOctaves`.
 - Seite und Umbrüche (DEC-0056): `editor/place.rs` (`breaks`, `lock`, `paging`), `SetViewsCommand`, `velin_layout::{Page, Wrap, layout_page}`, Fenster `breakAt`, `shiftBar`, `keepTogether`, `pageDialog`. Test `arrangesThePage`.

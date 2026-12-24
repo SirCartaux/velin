@@ -394,6 +394,30 @@ impl Timeline {
         })
     }
     /// Plan the piece from `start`, following its form unless told otherwise.
+    /// The given keys of one staff, struck once.
+    pub fn strike(score: &Score, staff: usize, keys: &[u8]) -> Result<Self> {
+        let mut first = 0;
+        let own = score.instruments.iter().position(|part| {
+            first += part.staves.len();
+            staff < first
+        });
+        let own = channel(own.ok_or("Unbekannte Besetzung")?);
+        let note = |&midi: &u8| Note {
+            start: 0,
+            end: realize::SAMPLE,
+            midi,
+            velocity: 80,
+            settle: 80,
+            channel: own,
+        };
+        Ok(Self {
+            frames: vec![0, realize::SAMPLE],
+            spans: vec![(0, 0)],
+            notes: keys.iter().map(note).collect(),
+            end: realize::SAMPLE,
+            ..Self::default()
+        })
+    }
     pub fn play(score: &Score, start: usize, speed: f64, options: Options) -> Result<Self> {
         let grid = TickGrid::new(score)?;
         if score.measures.is_empty() || score.instruments.is_empty() || start >= grid.end() {

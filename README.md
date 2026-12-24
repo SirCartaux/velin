@@ -68,6 +68,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Tab, ⇧Tab | Köpfe eines Akkords durchlaufen |
 | „Takte“ unten rechts, Auftakt, oder `/auftakt 1/8`, `/ohne auftakt` | Auftakt setzen, in der Länge ändern oder entfernen. Takt 1 ist der erste volle Takt. |
 | „Takte“ unten rechts, Taktstrich am Ende, oder `/taktstrich doppelt` | Einfach, doppelt, gestrichelt, gepunktet, Schlussstrich oder unsichtbar |
+| MIDI-Tastatur | Im Schreibmodus setzen gemeinsam gespielte Tasten einen Akkord und gehen einen Schritt weiter. Sonst erklingen sie nur. Gerät und Schreibweise stehen im Tempomenü. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

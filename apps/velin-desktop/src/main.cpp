@@ -57,6 +57,7 @@ int main(int argc, char* argv[]) {
     VelinBridge bridge;
     if (!smokeTest) {
         bridge.useRecordedSounds();
+        bridge.enableMidi();
         bridge.enableSettings(
             QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
             QStringLiteral("/Einstellungen.ini"));

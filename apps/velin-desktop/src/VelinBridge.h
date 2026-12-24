@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Instruments.h"
+#include "MidiInput.h"
 #include "PianoOutput.h"
 
 #include <QObject>
@@ -54,6 +55,10 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QString showInstrument(int strip);
     /// Schreibt geänderte Einstellungen der Instrumente in die Partitur.
     Q_INVOKABLE bool storeInstruments();
+    /// Verbindet die MIDI-Tastaturen dieses Rechners.
+    void enableMidi();
+    Q_INVOKABLE QVariantList midiDevices() const;
+    Q_INVOKABLE void chooseMidi(const QString& device);
     /// Spielt mit aufgenommenen Klängen statt des einfachen Klaviers.
     void useRecordedSounds();
     ~VelinBridge() override;
@@ -70,6 +75,8 @@ class VelinBridge final : public QObject {
   signals:
     void waveFinished(const QString& result);
     void audioExported(const QString& message);
+    void midiKey(int pitch, int velocity);
+    void midiDevicesChanged();
 
   private:
     QJsonObject ask(const QJsonObject& command);
@@ -77,6 +84,7 @@ class VelinBridge final : public QObject {
     QTimer m_previewStop;
     std::unique_ptr<QSettings> m_settings;
     std::unique_ptr<Instruments> m_instruments;
+    std::unique_ptr<MidiInput> m_midi;
     QThreadPool m_exports;
     bool m_exporting = false;
     QPointer<ScorePage> m_page;
