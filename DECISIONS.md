@@ -319,6 +319,18 @@ Neu führt durch Titel, Länge und Taktart. Die Qt-Oberfläche und die Rust-Fass
 
 D05 im Klaviereditor. PianoClip in velin-command übernimmt eine Auswahl einer Hand samt Pausen, Abständen, Tonhöhen und Punktierung in die interne Zwischenablage. Einsetzen skaliert wahlweise 1:2 oder 2:1, prüft freie Zeit und Taktgrenzen und erhält die Zwischenablage auch bei Dokumentwechsel. R wiederholt unabhängig davon. Die Oberfläche unterstützt Umschalt-Klick, Umschalt-Pfeile und den Inspektor. Ausdruck, Beziehungen, mehrere Stimmen und Systemzwischenablage bleiben offen. Keine Leistungsmessung. Nächster Schritt ist Transposition mit Vorschau.
 
+### DEC-0031 — Transposition mit Vorschau
+
+- Ein genaues Intervall bestimmt erst den Buchstaben, dann die Alteration. Die Schreibweise bleibt dadurch relativ zum Ausgangston erhalten. Freie Schreibweise nach N03 gilt nur nach ausdrücklicher Wahl („Einfach“, „Mit ♯“, „Mit ♭“).
+- Tonstufen folgen der Vorzeichnung. Eine Abweichung von ihr bleibt erhalten, aus Fis wird in C-Dur Gis. Der Bauplan lässt diesen Fall offen.
+- Vorschau und Übernahme verwenden denselben Plan. Die Übernahme verlangt Dokument-ID und Revision der Vorschau, der Befehl prüft zusätzlich Kopf-IDs und Ausgangshöhen.
+- Angeschnittene Halteketten, eigene Versetzungszeichen, Griffangaben und in der Ansicht nicht darstellbare Ergebnisse lehnen den gesamten Vorgang ab.
+- `velin-command` hängt jetzt von `velin-notation` ab, `velin-notation` von `velin-model` und `velin-time`. Beides war in ARCHITECTURE.md vorgesehen.
+
+### DEC-0032 — Schnellere Arbeitsweise
+
+Der Nutzer hat am 24. Dezember 2026 ausdrücklich erlaubt, von den Arbeitsvorgaben im Projekt abzuweichen, wenn das erheblich schneller zu einem sinnvoll umgesetzten Bauplan führt. Folge: durchgehend nutzbare Funktionen haben Vorrang vor strenger Etappenreihenfolge, der Stand wird nur noch in `SESSION_HANDOFF.md` ausführlich gepflegt. Unverändert gelten Undo/Redo, Dateischutz, exakte Zeit, automatische Tests, ehrliche Statusangaben und die Regeln des Nutzers zu Kosten und Veröffentlichung.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

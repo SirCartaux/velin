@@ -1,6 +1,7 @@
 //! First editable piano view. All mutations use the shared command session.
 mod expression;
 mod meter;
+mod transpose;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -24,8 +25,11 @@ const STEPS: [PitchStep; 7] = [
 fn id() -> Result<ObjectId> {
     Ok(ObjectId::new_v4()?)
 }
+fn written_height(pitch: WrittenPitch) -> i32 {
+    (i32::from(pitch.octave()) - 4) * 7 + pitch.step() as i32
+}
 fn height(head: &NoteHead) -> i32 {
-    (i32::from(head.written.octave()) - 4) * 7 + head.written.step() as i32
+    written_height(head.written)
 }
 fn spell(height: i8, alter: i8) -> Result<WrittenPitch> {
     if !(-21..=21).contains(&height) {
@@ -130,6 +134,7 @@ enum Request {
         slot: usize,
         last: usize,
     },
+    Transpose(transpose::Params),
     Create {
         count: usize,
         meter: String,
@@ -271,6 +276,9 @@ impl Editor {
                     _ => unreachable!(),
                 };
                 self.session.execute(Box::new(command))?;
+            }
+            Request::Transpose(params) => {
+                transpose::run(&mut self.session, &params)?;
             }
             Request::Create {
                 count,
@@ -714,6 +722,9 @@ impl Editor {
                     text,
                     preview: true,
                 } => meter::change(&mut self.session, first, last, &text, true),
+                Request::Transpose(params) if params.preview => {
+                    transpose::run(&mut self.session, &params)
+                }
                 _ => {
                     self.edit(r)?;
                     self.snapshot()

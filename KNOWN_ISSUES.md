@@ -6,6 +6,8 @@ Das Vorhören nutzt einen synthetischen Klang und einen macOS-Ausgang. Noch kein
 
 Die Zwischenablage bleibt in der laufenden App und umfasst eine Hand. Ausdruckszeichen, globale Angaben und Verbindungen werden nicht kopiert. Einsetzen über einen Taktstrich ist nur möglich, wenn kein einzelner Notenwert geteilt werden muss.
 
+Transponieren wirkt auf eine Hand und eine Auswahl. Tonarten gibt es im Editor noch nicht, die Vorzeichnung wandert daher nicht mit. Ergebnisse mit doppelten Vorzeichen oder außerhalb von C1 bis C7 werden mit Hinweis abgelehnt.
+
 ## Ältere Befunde vor dem Klaviereditor
 
 Stand: 2026-12-23  

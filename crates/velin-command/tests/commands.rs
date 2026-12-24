@@ -3,7 +3,7 @@ use velin_command::{
     DeleteEventCommand, DeleteMeasureCommand, DocumentSession, InsertEventCommand,
     InsertMeasureCommand, JoinMeasureCommand, RedistributeMeasuresCommand, RemoveChordHeadCommand,
     Selection, SelectionRange, SetEventValueCommand, SetHeadPitchCommand,
-    SetTimeSignatureKeepCountCommand, SplitMeasureCommand,
+    SetTimeSignatureKeepCountCommand, SplitMeasureCommand, TransposeCommand, TransposeOperation,
 };
 use velin_document::Revision;
 use velin_model::{
@@ -2033,4 +2033,154 @@ fn rebar_chord_and_rest_across_four_measures() {
     assert_eq!(session.document(), &before);
     session.redo().unwrap();
     assert_eq!(session.document(), &after);
+}
+
+fn major_second_up() -> TransposeOperation {
+    TransposeOperation::Interval {
+        interval: Transposition::new(1, 2),
+        respell: None,
+    }
+}
+
+#[test]
+fn transpose_moves_complete_tie_chains_and_reports_partial_ones() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 1);
+    let score_id = fixture.document.scores[0].id();
+    let (staff_id, measure_id) = (fixture.staff_id, fixture.measure_ids[0]);
+    let mut session = fixture.session();
+    let event = note_event(
+        &mut ctx,
+        staff_id,
+        measure_id,
+        Rational64::ZERO,
+        VoiceNumber::ONE,
+        NoteValue::WHOLE,
+        Dots::NONE,
+        &[
+            (written_c(PitchStep::C, 4), 0),
+            (written_c(PitchStep::E, 4), 0),
+        ],
+    );
+    session
+        .execute(Box::new(InsertEventCommand::new(event)))
+        .expect("Akkord");
+    session
+        .execute(Box::new(RedistributeMeasuresCommand::new(
+            score_id,
+            measure_id,
+            measure_id,
+            signature(3, 4),
+            vec![ctx.id()],
+        )))
+        .expect("Teilung mit Haltebögen");
+    let before = session.document().clone();
+    let revision = session.revision();
+    let score = &before.scores[0];
+    let ids: Vec<_> = score.instruments[0].staves[0]
+        .measures
+        .iter()
+        .flat_map(|m| &m.voices.voices[0])
+        .map(Event::id)
+        .collect();
+    assert_eq!((ids.len(), score.marks.len()), (2, 2));
+    for (index, id) in ids.iter().enumerate() {
+        let issue = TransposeCommand::plan(score, &[*id], major_second_up())
+            .expect_err("angeschnittene Haltekette");
+        assert_eq!(issue.measure, Some(index));
+        assert!(issue.cause.contains("Haltebogen"));
+        assert!(issue.remedy.contains(["nach rechts", "nach links"][index]));
+    }
+    let command = TransposeCommand::plan(score, &ids, major_second_up()).expect("ganze Kette");
+    assert_eq!(command.changes().len(), 4);
+    assert_eq!(session.document(), &before);
+    assert_eq!(session.revision(), revision);
+    session
+        .execute_at(revision, Box::new(command))
+        .expect("Transposition");
+    let after = session.document().clone();
+    assert_eq!(after.scores[0].marks, before.scores[0].marks);
+    session.undo().expect("Rückgängig");
+    assert_eq!(session.document(), &before);
+    session.redo().expect("Wiederholen");
+    assert_eq!(session.document(), &after);
+}
+
+#[test]
+fn transpose_keeps_tuning_and_rejects_outdated_plans_completely() {
+    let mut ctx = TestContext::new();
+    let fixture = Fixture::new_44(&mut ctx, 2);
+    let (staff_id, bars) = (fixture.staff_id, fixture.measure_ids.clone());
+    let mut session = fixture.session();
+    let mut ids = Vec::new();
+    for bar in bars {
+        let mut event = note_event(
+            &mut ctx,
+            staff_id,
+            bar,
+            Rational64::ZERO,
+            VoiceNumber::TWO,
+            NoteValue::QUARTER,
+            Dots::NONE,
+            &[(WrittenPitch::new(PitchStep::F, 4, Rational64::ONE), -12_345)],
+        );
+        let event_id = event.id();
+        let EventKind::Chord { heads } = &mut event.kind else {
+            unreachable!()
+        };
+        heads[0].accidental = Some(velin_model::Accidental::Sharp);
+        ids.push((event_id, heads[0].id()));
+        session
+            .execute(Box::new(InsertEventCommand::new(event)))
+            .expect("Note");
+    }
+    let events = [ids[0].0, ids[1].0];
+    let minor_second = TransposeOperation::Interval {
+        interval: Transposition::new(1, 1),
+        respell: None,
+    };
+    let plan = |session: &DocumentSession| {
+        TransposeCommand::plan(&session.document().scores[0], &events, minor_second).expect("Plan")
+    };
+    let stale = plan(&session);
+    let stale_revision = session.revision();
+    // Nur der zweite Kopf ändert sich nach der Vorschau.
+    session
+        .execute(Box::new(SetHeadPitchCommand::new(
+            ids[1].0,
+            ids[1].1,
+            WrittenPitch::new(PitchStep::A, 4, Rational64::ONE),
+        )))
+        .expect("Zwischenänderung");
+    let current = session.document().clone();
+    let revision = session.revision();
+    assert!(matches!(
+        session.execute_at(stale_revision, Box::new(plan(&session))),
+        Err(CommandError::RevisionMismatch { .. })
+    ));
+    assert!(matches!(
+        session.execute(Box::new(stale)),
+        Err(CommandError::InvalidTarget(id)) if id == ids[1].1
+    ));
+    assert_eq!(session.document(), &current);
+    assert_eq!(session.revision(), revision);
+    session.undo().expect("Zwischenänderung zurück");
+    session.execute(Box::new(plan(&session))).expect("gültig");
+    for bar in &session.document().scores[0].instruments[0].staves[0].measures {
+        let EventKind::Chord { heads } = &bar.voices.voices[1][0].kind else {
+            unreachable!()
+        };
+        assert_eq!(heads[0].written, written_c(PitchStep::G, 4));
+        assert_eq!(
+            heads[0].sounding,
+            SoundingPitch::new(rational(67, 1), -12_345)
+        );
+        assert_eq!(heads[0].accidental, Some(velin_model::Accidental::Natural));
+    }
+    let missing = TransposeCommand::plan(
+        &session.document().scores[0],
+        &[ctx.id()],
+        major_second_up(),
+    );
+    assert!(missing.expect_err("fehlendes Ziel").measure.is_none());
 }

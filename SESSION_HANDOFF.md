@@ -1,5 +1,14 @@
 # SESSION_HANDOFF.md — Wiedereinstieg in die nächste Sitzung
 
+## Aktueller Stand · Transponieren mit Vorschau · 24. Dezember 2026
+
+Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
+
+- Fertig: Akkord oder Bereich einer Hand transponieren, mit Vorschau, genau einem Undo-Schritt und Schutz vor veralteter Vorschau (DEC-0031). Kern in `crates/velin-notation/src/transpose.rs`, Befehl in `crates/velin-command/src/commands/transpose.rs`, Ansichtsgrenzen in `crates/velin-ui-bridge/src/editor/transpose.rs`, Dialog `transposeDialog` in `Main.qml`.
+- Offen dazu: Tonarten. MS-120 bleibt deshalb `IN_PROGRESS`. Doppelte Vorzeichen, beide Hände zugleich, Eingabe als reine Halbtonzahl und das Mitführen von Akkordsymbolen fehlen.
+- Arbeitsweise: Der Nutzer erlaubt Abweichungen vom Projektplan, wenn sie deutlich schneller zum Bauplan führen (DEC-0032).
+- Nächster Schritt: Desktop-Editor an `velin-session::DocumentWorkspace` anschließen, damit automatische Sicherung und Wiederherstellung greifen (X01, Datenverlustrisiko). Danach Tonarten durchgehend (Vorzeichnung, Eingabe, Satz, Transposition) und die Ablösung von Achtelraster und fester Klavierbesetzung.
+
 ## Noten kopieren und skaliert einsetzen · 24. Dezember 2026
 
 D05 im Klaviereditor. PianoClip in velin-command übernimmt eine Auswahl einer Hand samt Pausen, Abständen, Tonhöhen und Punktierung in die interne Zwischenablage. Einsetzen skaliert wahlweise 1:2 oder 2:1, prüft freie Zeit und Taktgrenzen und erhält die Zwischenablage auch bei Dokumentwechsel. R wiederholt unabhängig davon. Die Oberfläche unterstützt Umschalt-Klick, Umschalt-Pfeile und den Inspektor. Ausdruck, Beziehungen, mehrere Stimmen und Systemzwischenablage bleiben offen. Keine Leistungsmessung. Nächster Schritt ist Transposition mit Vorschau.

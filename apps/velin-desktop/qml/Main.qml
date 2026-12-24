@@ -53,7 +53,7 @@ Window {
     function erase() {
         send({op:"erase",staff:staff,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible
+    readonly property bool scoreKeys: !proof && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible && !transposeDialog.visible
     function copyNotes() {
         if(send({op:"copy",staff:staff,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
@@ -289,6 +289,7 @@ Window {
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Copy]; onActivated: root.copyNotes() }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
+    Shortcut { enabled: root.scoreKeys; sequences: ["Ctrl+Shift+T"]; onActivated: root.editTranspose() }
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
@@ -483,8 +484,190 @@ Window {
             }
         }
     }
+    function editTranspose() {
+        if(proof)return
+        if(!selected){warning="Wähle zuerst eine Note oder einen Bereich.";return}
+        writing=false
+        transposeDialog.open()
+    }
+    Popup {
+        id: transposeDialog
+        objectName: "transposeDialog"
+        property int first: 0
+        property int last: 0
+        property int number: 2
+        property string quality: "major"
+        property bool down: false
+        property bool diatonic: false
+        property string spelling: "interval"
+        property var proposal: ({})
+        readonly property bool valid: !!proposal.token
+        readonly property var qualities: [1,4,5,8].includes(number)
+            ? (number===1 ? ["augmented"]:["diminished","perfect","augmented"]) : ["diminished","minor","major","augmented"]
+        readonly property var labels: ({diminished:"vermindert",minor:"klein",perfect:"rein",major:"groß",augmented:"übermäßig"})
+        readonly property var spellings: ["interval","simple","sharps","flats"]
+        width:420; height:396
+        x:Math.round((root.width-width)/2); y:Math.min(112,Math.round((root.height-height)/2))
+        focus:true;modal:true;padding:16
+        closePolicy:Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background:Rectangle {radius:14;color:root.surface;border.color:root.separator}
+        function request(preview){
+            return {op:"transpose",staff:root.staff,slot:first,last:last,number:number,quality:quality,
+                down:down,diatonic:diatonic,spelling:spelling,preview:preview,token:proposal.token || ""}
+        }
+        function validate(){proposal=JSON.parse(velinBridge.request(JSON.stringify(request(true))))}
+        function choose(n){
+            if(n===1 && diatonic)return
+            number=n
+            if(!["minor","major"].includes(quality) || !qualities.includes(quality))quality=n===1 ? "augmented":[4,5,8].includes(n) ? "perfect":"major"
+            validate()
+        }
+        function shiftQuality(by){
+            if(diatonic)return
+            quality=qualities[Math.max(0,Math.min(qualities.length-1,qualities.indexOf(quality)+by))]
+            validate()
+        }
+        function direct(value){down=value;validate()}
+        function setDiatonic(value){
+            diatonic=value
+            if(value && number===1)choose(2)
+            else validate()
+        }
+        function spell(value){if(!diatonic){spelling=value;validate()}}
+        function apply(){
+            if(!valid)return
+            const range=root.rangeEnd
+            const moved=(down ? -1:1)*(number-1)
+            if(root.send(request(false))){
+                root.rangeEnd=range
+                root.step+=moved
+                close()
+            } else proposal={error:root.warning}
+        }
+        onOpened:{
+            first=root.slot
+            last=Math.max(root.slot,root.rangeEnd)
+            validate()
+            transposeKeys.forceActiveFocus()
+        }
+        onClosed:area.forceActiveFocus()
+        contentItem:Column {
+            id:transposeKeys
+            focus:true
+            spacing:8
+            Keys.onPressed:function(event){
+                const d=transposeDialog
+                if(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier))return
+                if(event.key===Qt.Key_Up || event.key===Qt.Key_Down)d.direct(event.key===Qt.Key_Down)
+                else if(event.key===Qt.Key_Left || event.key===Qt.Key_Right)d.shiftQuality(event.key===Qt.Key_Left ? -1:1)
+                else if(event.key>=Qt.Key_1 && event.key<=Qt.Key_8)d.choose(event.key-Qt.Key_0)
+                else if(event.key===Qt.Key_T)d.setDiatonic(!d.diatonic)
+                else if(event.key===Qt.Key_S)d.spell(d.spellings[(d.spellings.indexOf(d.spelling)+1)%4])
+                else if(event.key===Qt.Key_Return || event.key===Qt.Key_Enter){if(!event.isAutoRepeat)d.apply()}
+                else return
+                event.accepted=true
+            }
+            Text {
+                readonly property int from:root.barOf(transposeDialog.first)+1
+                readonly property int to:root.barOf(transposeDialog.last)+1
+                text:"Transponieren   ·   "+(from===to ? "Takt "+from:"Takte "+from+" bis "+to)+"   ·   "+(root.staff===0?"Rechte":"Linke")+" Hand"
+                color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold
+            }
+            Row {
+                spacing:4
+                Tool {text:"↑ Aufwärts";chosen:!transposeDialog.down;onClicked:transposeDialog.direct(false)}
+                Tool {text:"↓ Abwärts";chosen:transposeDialog.down;onClicked:transposeDialog.direct(true)}
+                Divider {}
+                Tool {text:"Genau";hint:"Festes Intervall";chosen:!transposeDialog.diatonic;onClicked:transposeDialog.setDiatonic(false)}
+                Tool {text:"Tonstufen";hint:"Innerhalb der Vorzeichnung (T)";chosen:transposeDialog.diatonic;onClicked:transposeDialog.setDiatonic(true)}
+            }
+            Row {
+                spacing:4
+                Repeater {
+                    model:["Prime","Sekunde","Terz","Quarte","Quinte","Sexte","Septime","Oktave"]
+                    delegate:Tool {
+                        required property int index
+                        required property string modelData
+                        width:45;text:index+1;hint:modelData+" ("+(index+1)+")"
+                        enabled:index>0 || !transposeDialog.diatonic
+                        chosen:transposeDialog.number===index+1
+                        onClicked:transposeDialog.choose(index+1)
+                    }
+                }
+            }
+            Row {
+                spacing:4;height:32
+                enabled:!transposeDialog.diatonic
+                Repeater {
+                    model:transposeDialog.qualities
+                    delegate:Tool {
+                        required property string modelData
+                        text:transposeDialog.labels[modelData]
+                        chosen:enabled && transposeDialog.quality===modelData
+                        onClicked:{transposeDialog.quality=modelData;transposeDialog.validate()}
+                    }
+                }
+            }
+            Row {
+                spacing:4
+                enabled:!transposeDialog.diatonic
+                Repeater {
+                    model:["Wie Intervall","Einfach","Mit ♯","Mit ♭"]
+                    delegate:Tool {
+                        required property int index
+                        required property string modelData
+                        text:modelData
+                        hint:["Tonnamen folgen dem Intervall (S)","Möglichst wenige Vorzeichen (S)","Kreuze bevorzugen (S)","Be bevorzugen (S)"][index]
+                        chosen:enabled && transposeDialog.spelling===transposeDialog.spellings[index]
+                        onClicked:transposeDialog.spell(transposeDialog.spellings[index])
+                    }
+                }
+            }
+            Rectangle {
+                width:388;height:112;radius:8;color:root.paper;border.color:root.separator
+                Accessible.role:Accessible.StaticText
+                Accessible.name:transposeTitle.text+". "+transposeDetail.text
+                Column {
+                    x:12;y:10;spacing:6
+                    Text {
+                        id:transposeTitle
+                        width:364;elide:Text.ElideRight;color:root.ink;font.pixelSize:14;font.weight:Font.DemiBold
+                        text:(transposeDialog.valid ? "":"Nicht möglich   ·   ")+(transposeDialog.proposal.name || "Auswahl prüfen")
+                    }
+                    Text {
+                        id:transposeDetail
+                        objectName:"transposeDetail"
+                        width:364;height:66;wrapMode:Text.Wrap;elide:Text.ElideRight;color:transposeDialog.valid ? root.ink:root.muted;font.pixelSize:13
+                        text:{
+                            const p=transposeDialog.proposal
+                            if(p.error)return p.error
+                            if(p.problem)return (p.problem.bar ? "Takt "+p.problem.bar+": ":"")+p.problem.cause+"\n"+p.problem.remedy
+                            if(!p.examples)return ""
+                            const count=p.heads+(p.heads===1 ? " Ton ändert sich":" Töne ändern sich")
+                            const rests=p.rests ? ", "+p.rests+(p.rests===1 ? " Pause bleibt":" Pausen bleiben"):""
+                            return p.examples.map(e=>"Takt "+e.bar+":   "+e.before+"   →   "+e.after).join("\n")+"\n"+count+rests+"."
+                        }
+                    }
+                }
+            }
+            Text {
+                text:"↑ ↓ Richtung   ·   1–8 Intervall   ·   ← → Qualität   ·   Eingabe übernimmt"
+                color:root.muted;font.pixelSize:11
+            }
+            Row {
+                spacing:4
+                Tool {text:"Abbrechen";Keys.onReturnPressed:transposeDialog.close();Keys.onEnterPressed:transposeDialog.close();onClicked:transposeDialog.close()}
+                Tool {objectName:"transposeApply";text:"Übernehmen";chosen:true;enabled:transposeDialog.valid;onClicked:transposeDialog.apply()}
+            }
+        }
+    }
     function command(text) {
         const input=text.trim().toLowerCase()
+        if(/^(transpo|intervall)/.test(input)){
+            commands.close()
+            Qt.callLater(root.editTranspose)
+            return
+        }
         if(input.includes("/")){
             commands.close()
             Qt.callLater(function(){root.editMeter(input)})
@@ -689,6 +872,7 @@ Window {
             Tool {text:"·";hint:"Punktierung (.)";chosen:root.writing ? root.dotted:!!root.selected && root.selected.dotted; onClicked:root.toggleDot()}
             Tool { text:root.currentBar ? root.currentBar.numerator+"/"+root.currentBar.denominator:"4/4";hint:"Taktart ändern";onClicked:root.editMeter("") }
             Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; onClicked: commands.open() }
+            Tool { visible:root.width>=1200; text:"Transponieren"; hint:"Akkord oder Bereich transponieren (⇧⌘T)"; enabled:!!root.selected; onClicked:root.editTranspose() }
             Tool { text: "Löschen"; hint: "Notenkopf oder Pause entfernen"; onClicked: root.erase() }
         }
         Row {
@@ -756,6 +940,7 @@ Window {
                 Tool {text:"Einsetzen";hint:"Am Cursor einsetzen";enabled:!!root.stateData.clip;onClicked:root.pasteNotes(0)}
                 Tool {text:"Wiederholen";hint:"Direkt dahinter wiederholen (R)";enabled:!!root.selected;onClicked:root.repeatNotes()}
             }
+            Tool {text:"Transponieren …";hint:"Akkord oder Bereich transponieren (⇧⌘T)";enabled:!!root.selected;onClicked:root.editTranspose()}
             Row {
                 visible:!!root.stateData.clip
                 Tool {text:"Halb einsetzen";onClicked:root.pasteNotes(-1)}

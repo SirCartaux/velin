@@ -411,3 +411,7 @@ scripts/check.sh bestanden (9/9). Qt pianoEditor legt 256 Takte in 6/8 an, erwei
 ## Noten kopieren und skaliert einsetzen · 24. Dezember 2026
 
 scripts/check.sh 9/9. Editor-Tests scaled_clipboard_and_repeat_are_atomic und clipboard_protects_gaps_and_preserves_chords_and_rests prüfen IDs, Platzkonflikte, Pausen, Akkorde, beide Skalierungen, Dokumentwechsel und Undo/Redo. Qt pianoEditor prüft Kopieren, Einsetzen, R, Undo/Redo auf Seite 2.
+
+## Transponieren mit Vorschau · 24. Dezember 2026
+
+Sieben Tests in `velin-notation` prüfen Intervalle, Rückweg, Oktavgrenze, H und B, Tonstufen, freie Schreibweise und Mikrotöne. Zwei Tests in `velin-command` prüfen Halteketten, Feinstimmung und veraltete Pläne. Fünf Editor-Tests prüfen C–E–G nach D–Fis–A, E nach F, Takt 16/17 mit belegter linker Hand, Ablehnungen, Wiedergabehöhen, Undo/Redo und Wiederöffnen. Qt `transposeWithPreview` bedient den Dialog nur per Tastatur, bei 1200 × 850 hell und 760 × 520 dunkel. Bilder entstehen mit `VELIN_PREVIEW`.

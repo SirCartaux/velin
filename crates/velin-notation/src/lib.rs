@@ -4,9 +4,17 @@
 //!
 //! Verantwortung: musikalische Ereignisse, Köpfe, Teilungen, Anker, Tonhöhen und Schreibweisen, Bindungen, Verzierungen, Texte, Harmonik, Schlagwerk- und TAB-Semantik nach N.
 //!
-//! Grenzen: keine Satzentscheidung, keine Darstellung und keine Geräte. Instrumenten- und Stimmungsdaten werden referenziert. Die fachliche Implementierung beginnt in Etappe 2.
+//! Grenzen: keine Satzentscheidung, keine Darstellung und keine Geräte. Instrumenten- und Stimmungsdaten werden referenziert.
 //!
-//! Diese Crate ist in Etappe 1 eine verbindliche Modulgrenze. Die fachliche
-//! Implementierung folgt in Etappe 2.
+//! Umgesetzt sind bisher Intervalle, Transposition und enharmonische Wahl
+//! nach N03. Die übrige Semantik folgt in den zuständigen Etappen.
 
 #![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+mod transpose;
+
+pub use transpose::{
+    EnharmonicPreference, IntervalQuality, KeyAlterations, PitchError, german_name, interval,
+    respell, transpose_by_interval, transpose_diatonic,
+};

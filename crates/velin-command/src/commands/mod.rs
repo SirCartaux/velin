@@ -17,6 +17,7 @@ mod set_head_pitch;
 mod set_marks;
 mod set_time_signature_keep_count;
 mod split_measure;
+mod transpose;
 
 pub use change_measure_signature::ChangeMeasureSignatureCommand;
 pub use chord_heads::{AddChordHeadCommand, RemoveChordHeadCommand};
@@ -33,3 +34,4 @@ pub use set_head_pitch::SetHeadPitchCommand;
 pub use set_marks::SetMarksCommand;
 pub use set_time_signature_keep_count::SetTimeSignatureKeepCountCommand;
 pub use split_measure::SplitMeasureCommand;
+pub use transpose::{PitchChange, TransposeCommand, TransposeIssue, TransposeOperation};

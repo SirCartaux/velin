@@ -30,6 +30,7 @@ class QtBridgeIntegrationTest final : public QObject {
   private slots:
     void pianoEditor();
     void pianoExample();
+    void transposeWithPreview();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -477,6 +478,135 @@ void QtBridgeIntegrationTest::pianoExample() {
         QTRY_COMPARE_WITH_TIMEOUT(complete.size(), 1, 15000);
         QCOMPARE(complete.at(0).at(0).toString(), QStringLiteral("WAV gespeichert."));
     }
+}
+
+void QtBridgeIntegrationTest::transposeWithPreview() {
+    for (const auto& font : {QStringLiteral("Bravura.otf"), QStringLiteral("Inter-Variable.ttf"),
+                             QStringLiteral("SourceSerif4-Variable.ttf")}) {
+        QVERIFY(QFontDatabase::addApplicationFont(
+                    QStringLiteral(VELIN_SOURCE_DIR "/resources/fonts/") + font) >= 0);
+    }
+    QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("transposeDialog"));
+    auto* detail = window->findChild<QObject*>(QStringLiteral("transposeDetail"));
+    QVERIFY(dialog && detail);
+    const auto state = [window] { return window->property("stateData").value<QJSValue>(); };
+    const auto list = [&](int event, const QString& field) {
+        const auto values = state().property("events").property(static_cast<quint32>(event));
+        return values.property(field).toVariant().toList();
+    };
+    const auto shoot = [&](const QString& name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return true;
+        QTest::qWait(200);
+        return window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + name);
+    };
+    const auto open = [&] {
+        QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+    };
+
+    // Without a selection the command explains itself and stays closed.
+    open();
+    QVERIFY(!dialog->property("opened").toBool());
+    QVERIFY(!window->property("warning").toString().isEmpty());
+
+    QTest::keyClick(window, Qt::Key_N);
+    QTest::keyClick(window, Qt::Key_C);
+    QTest::keyClick(window, Qt::Key_E, Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_G, Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_0);
+    QTest::keyClick(window, Qt::Key_E);
+    QTest::keyClick(window, Qt::Key_Escape);
+    window->setProperty("slot", 0);
+    const QVariantList chord{0, 2, 4};
+    QCOMPARE(list(0, QStringLiteral("pitches")), chord);
+
+    // MS-120, notes only. The view has no key signatures yet.
+    open();
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(detail->property("text").toString().contains(
+        QStringLiteral("C4  E4  G4   →   D4  F♯4  A4")));
+    QVERIFY(shoot(QStringLiteral("-transpose.png")));
+    QTest::keyClick(window, Qt::Key_3);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(list(0, QStringLiteral("pitches")), chord);
+    open();
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_2);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(list(0, QStringLiteral("pitches")), (QVariantList{1, 3, 5}));
+    QCOMPARE(list(0, QStringLiteral("alterations")), (QVariantList{0, 1, 0}));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QTRY_COMPARE(list(0, QStringLiteral("pitches")), chord);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Redo));
+    QTRY_COMPARE(list(0, QStringLiteral("pitches")), (QVariantList{1, 3, 5}));
+
+    // MS-121 through the command search, then a range with a rest downwards.
+    window->setProperty("slot", 4);
+    QTest::keyClick(window, Qt::Key_Slash);
+    auto* query = window->findChild<QObject*>(QStringLiteral("commandInput"));
+    QVERIFY(query);
+    QTRY_VERIFY(query->property("activeFocus").toBool());
+    query->setProperty("text", QStringLiteral("transponieren"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_T);
+    QVERIFY(detail->property("text").toString().contains(QStringLiteral("E4   →   F4")));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(list(2, QStringLiteral("pitches")), QVariantList{3});
+    QCOMPARE(list(2, QStringLiteral("alterations")), QVariantList{0});
+
+    window->setProperty("slot", 0);
+    window->setProperty("rangeEnd", 4);
+    window->resize(760, 520);
+    window->setProperty("dark", true);
+    open();
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_T);
+    QTest::keyClick(window, Qt::Key_Down);
+    QVERIFY(detail->property("text").toString().contains(QStringLiteral("1 Pause bleibt")));
+    QVERIFY(shoot(QStringLiteral("-transpose-small.png")));
+    QVERIFY(dialog->property("y").toReal() >= 0);
+    QVERIFY(dialog->property("y").toReal() + dialog->property("height").toReal() <= 520);
+    auto* content = dialog->property("contentItem").value<QQuickItem*>();
+    QVERIFY(content);
+    QVERIFY(content->childrenRect().bottom() <= content->height());
+    QTest::keyClick(window, Qt::Key_4);
+    QTest::keyClick(window, Qt::Key_Left);
+    QTest::keyClick(window, Qt::Key_Left);
+    QVERIFY(!dialog->property("valid").toBool());
+    QVERIFY(detail->property("text").toString().contains(QStringLiteral("Takt 1")));
+    QVERIFY(shoot(QStringLiteral("-transpose-problem.png")));
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(dialog->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_S);
+    QVERIFY(dialog->property("valid").toBool());
+    QTest::keyClick(window, Qt::Key_S);
+    QTest::keyClick(window, Qt::Key_S);
+    QTest::keyClick(window, Qt::Key_S);
+    QTest::keyClick(window, Qt::Key_2);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(window->property("rangeEnd").toInt(), 4);
+    QCOMPARE(list(0, QStringLiteral("pitches")), chord);
+    QVERIFY(shoot(QStringLiteral("-transpose-done.png")));
+    QTemporaryDir directory;
+    for (const auto& suffix : {QStringLiteral("/t.pdf"), QStringLiteral("/t.svg")})
+        QCOMPARE(bridge.exportPage(QUrl::fromLocalFile(directory.path() + suffix)), QString());
 }
 
 int main(int argc, char** argv) {

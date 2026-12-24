@@ -14,3 +14,4 @@ workspace = true
 velin-model.workspace = true
 velin-time.workspace = true
 velin-document.workspace = true
+velin-notation.workspace = true

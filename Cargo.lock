@@ -320,6 +320,7 @@ version = "0.1.0"
 dependencies = [
  "velin-document",
  "velin-model",
+ "velin-notation",
  "velin-time",
 ]
 
@@ -381,6 +382,10 @@ dependencies = [
 [[package]]
 name = "velin-notation"
 version = "0.1.0"
+dependencies = [
+ "velin-model",
+ "velin-time",
+]
 
 [[package]]
 name = "velin-playback"
@@ -438,6 +443,7 @@ dependencies = [
  "velin-format",
  "velin-layout",
  "velin-model",
+ "velin-notation",
  "velin-playback",
  "velin-time",
 ]

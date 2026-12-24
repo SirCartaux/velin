@@ -1,5 +1,9 @@
 # DEVELOPMENT_STATUS.md — Tatsächlicher Projektstand
 
+## Aktueller Stand · 24. Dezember 2026
+
+Transponieren mit Vorschau ist im Klaviereditor umgesetzt. Umfang, Lücken und nächster Schritt stehen nur noch im ersten Abschnitt von `SESSION_HANDOFF.md`.
+
 ## Noten kopieren und skaliert einsetzen · 24. Dezember 2026
 
 D05 im Klaviereditor. PianoClip in velin-command übernimmt eine Auswahl einer Hand samt Pausen, Abständen, Tonhöhen und Punktierung in die interne Zwischenablage. Einsetzen skaliert wahlweise 1:2 oder 2:1, prüft freie Zeit und Taktgrenzen und erhält die Zwischenablage auch bei Dokumentwechsel. R wiederholt unabhängig davon. Die Oberfläche unterstützt Umschalt-Klick, Umschalt-Pfeile und den Inspektor. Ausdruck, Beziehungen, mehrere Stimmen und Systemzwischenablage bleiben offen. Keine Leistungsmessung. Nächster Schritt ist Transposition mit Vorschau.

@@ -32,9 +32,10 @@ pub use clipboard::PianoClip;
 pub use command::{CommandPreview, EditCommand};
 pub use commands::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,
-    InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, RedistributeMeasuresCommand,
-    RemoveChordHeadCommand, ReplaceKindCommand, SetCreditsCommand, SetEventValueCommand,
-    SetHeadPitchCommand, SetMarksCommand, SetTimeSignatureKeepCountCommand, SplitMeasureCommand,
+    InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, PitchChange,
+    RedistributeMeasuresCommand, RemoveChordHeadCommand, ReplaceKindCommand, SetCreditsCommand,
+    SetEventValueCommand, SetHeadPitchCommand, SetMarksCommand, SetTimeSignatureKeepCountCommand,
+    SplitMeasureCommand, TransposeCommand, TransposeIssue, TransposeOperation,
 };
 pub use error::CommandError;
 pub use group::CommandGroup;

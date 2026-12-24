@@ -4,6 +4,8 @@
 - Projektphase: **P0 · Vertrag in Arbeit**.
 - Entwicklungsstand: **Etappe 2 · Musikalisches Datenmodell umgesetzt (D01 vollständig, D02-Modellkern; abgeschlossen)**; **Etappe 3 · Bearbeitung und Speicherung in Bearbeitung** (Befehlssitzung, Undo/Redo, erstes natives `.velin`-Format, Sicherung und Journal vorhanden; D03–D05 und X01 noch nicht vollständig).
 
+> **Arbeitsweise seit 24. Dezember 2026:** Abweichungen von Reihenfolge und Dokumentationspflichten sind vom Nutzer erlaubt, wenn sie erheblich schneller zum Bauplan führen (DEC-0032). Aktueller Stand und nächster Schritt stehen im ersten Abschnitt von `SESSION_HANDOFF.md`.
+
 ## Kurzaufträge für DeepSeek und andere Coding-Agenten
 
 Bei „Etappe N“, „Weiter mit Etappe N“ oder „Prüfe Etappe N“ lies zuerst [Prompts/README.md](Prompts/README.md). Wähle dort den passenden Prompt für die Zahl 1 bis 16 und führe ihn gemäß dem aktuellen Nutzerauftrag aus. Führende Nullen sind optional. „Weiter“ ohne Nummer verwendet [Fortsetzung](Prompts/Fortsetzung.md). Bei einer Prüfung gilt [Qualitätsprüfung](Prompts/Qualitaetspruefung.md). Eine Frage zu einer Etappe ist kein Umsetzungsauftrag.
