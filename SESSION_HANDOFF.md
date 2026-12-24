@@ -35,13 +35,15 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Klänge (DEC-0049): `velin-audio/src/bank.rs` liest die Systembank, `editor/sounds.rs` lädt sie einmal. `VelinBridge::useRecordedSounds` schaltet sie in `main.cpp` ein, Tests laufen ohne.
 - Audio Units (DEC-0050): `apps/velin-desktop/src/Instruments.mm` lädt, spielt und zeigt sie, `velin_editor_instrument` verbindet sie mit einem Zug. Anfragen `voices` und `voice`, Auswahl `voicePicker` in `Main.qml`. Tests nutzen nur Apples DLSMusicDevice.
 - Halbtöne, Pause und Wiedergabelinie (DEC-0051): `nudge` in `editor/notes.rs`, `velin_player_place`, `PianoOutput::place` und `flow` in `Main.qml`.
-- Offen beim Mischer: VST3, Hilfsprozess, Latenzausgleich, Klangwahl innerhalb der Bank, Inserts, Aux-Wege mit Hall, Profile, Spurfilter und eigene Züge je Klangwechsel.
+- Hall (DEC-0052): `velin-audio/src/hall.rs`, `Desk::with_hall`, `MixerTrack::hall_decibels`, Feld `hall` in der Anfrage `mix`. Rechenzeit 0,17 % eines Kerns (Release-Build, Apple Silicon, 20 s Signal, ein Lauf).
+- Messung der Wiedergabelinie am 24. Dezember 2026, Debug-Build, eingebauter Ausgang, Summe stumm, zweimal 5 s, Abfrage etwa alle 9 ms: Abweichung vom gleichmäßigen Lauf im Mittel 0,05 ms, höchstens 1,1 ms, nie rückwärts. Ganze Rasterschritte lagen bei 4,4 und 10,9 ms.
+- Offen beim Mischer: VST3, Hilfsprozess, Latenzausgleich, Klangwahl innerhalb der Bank, Inserts, Aux 2, Profile, Spurfilter und eigene Züge je Klangwechsel.
 - Schlüssel (DEC-0047): `editor/clefs.rs`, `SetClefCommand`, `Bar::clefs` und `Bar::turns`. Offen sind Tabulatur und Wechsel innerhalb eines Takts.
 - Austausch (DEC-0048): `velin-format/src/xml.rs`, `velin-midi`, `editor/musicxml.rs`, `editor/midi.rs`. Anfragen `import`, `musicxml` und `midi`, Dialog `importReport` in `Main.qml`. PNG in `ScorePage::exportFile`, Bittiefe in `PianoOutput::wave`.
 - Messung am 24. Dezember 2026, Release-Build, Apple Silicon, ein Lauf, erzeugtes Quartett mit 256 Takten und 16.384 Noten: MusicXML lesen und aufbauen 0,34 s, schreiben 0,26 s, MIDI schreiben 2 ms, MIDI einlesen 0,52 s. Nur der Kern, ohne Fensteraufbau.
 - Release-Build und Rauchtest nach `1a57472` bestanden. Eingabe bis zum fertigen Fensterbild, gleiches Verfahren wie oben (256 Takte, 60 Eingaben, Qt offscreen): Median 12,3 ms im Klavierstück (Höchstwert 13,7 ms) und 22,5 ms im Quartett (25,9 ms).
 - Offen beim Austausch: Vorschläge, Quintolen und andere Teilungen, Oktavierungslinien, Pedal, Schlagzeug, Umbrüche, isolierter Parserprozess, Prüfung gegen Schema und fremdes Korpus, Karaoke, MEI, FLAC, MP3, Auszugspakete, PNG-Auswahl.
-- Nächster Schritt: weitere Teilungen und Vorschlagsnoten, danach Hall und Inserts im Mischer.
+- Nächster Schritt: weitere Teilungen und Vorschlagsnoten, danach Inserts im Mischer.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

@@ -1796,15 +1796,21 @@ Window {
         property int now: 0
         property int home: 0
         property string label: ""
+        // Wert als Text, sichtbar beim Zeigen und Ziehen.
+        property string shown: ""
         signal picked(int amount,bool live)
+        hoverEnabled: true
+        ToolTip.text: shown; ToolTip.visible: shown && (hovered || pressed || visualFocus); ToolTip.delay: pressed ? 0:300
         padding: 0
         focusPolicy: Qt.TabFocus
         stepSize: 1
         Accessible.name: label
         Binding on value { value: knob.now; when: !knob.pressed; restoreMode: Binding.RestoreNone }
         onMoved: picked(Math.round(value),pressed)
-        onPressedChanged: if(!pressed && Math.round(value)!==now)picked(Math.round(value),false)
-        TapHandler { onDoubleTapped: knob.picked(knob.home,false) }
+        onPressedChanged: if(!pressed && !homing && Math.round(value)!==now)picked(Math.round(value),false)
+        // Das Loslassen des zweiten Klicks darf die Vorgabe nicht überschreiben.
+        property bool homing: false
+        TapHandler { onDoubleTapped: { knob.homing=true; Qt.callLater(()=>{ knob.homing=false; knob.picked(knob.home,false) }) } }
         background: Rectangle {
             x: knob.horizontal ? 0:(knob.width-width)/2; y: knob.horizontal ? (knob.height-height)/2:0
             width: knob.horizontal ? knob.width:3; height: knob.horizontal ? 3:knob.height
@@ -1870,10 +1876,10 @@ Window {
     component Channel: Item {
         id: channel
         required property int index
-        readonly property var strip: root.strips[index] || {name:"",kind:"part",volume:0,home:0,pan:0,mute:false,solo:false,plugin:null}
+        readonly property var strip: root.strips[index] || {name:"",kind:"part",volume:0,home:0,pan:0,hall:null,hall_home:-180,mute:false,solo:false,plugin:null}
         readonly property var peaks: root.levels[index] || []
         function decibels(tenths) { return (tenths>0 ? "+":"")+(tenths/10).toFixed(1).replace(".",",")+" dB" }
-        width: 88; height: 256
+        width: 88; height: 232
         Text {
             id: channelName
             x: 8; width: parent.width-16; height: 28
@@ -1892,20 +1898,26 @@ Window {
         }
         Control {
             objectName: "pan"+channel.index
-            x: 10; y: 54; width: parent.width-20; height: 20
+            x: 10; y: 82; width: parent.width-20; height: 24
             from: -100; to: 100; now: channel.strip.pan
             label: "Panorama "+channel.strip.name
+            shown: value===0 ? "Mitte":(value<0 ? "L ":"R ")+Math.abs(Math.round(value))
             onPicked: (amount,live)=>root.mix(channel.index,{pan:amount},live)
         }
-        Text {
-            y: 74; width: parent.width; horizontalAlignment: Text.AlignHCenter
-            text: channel.strip.pan===0 ? "Mitte":(channel.strip.pan<0 ? "L ":"R ")+Math.abs(channel.strip.pan)
-            color: root.muted; font.pixelSize: 11
+        Control {
+            objectName: "hall"+channel.index
+            visible: channel.strip.hall!==null
+            x: 38; y: 56; width: parent.width-48; height: 24
+            from: -600; to: 120; now: channel.strip.hall ?? -600; home: channel.strip.hall_home
+            label: "Hall "+channel.strip.name
+            shown: value<=-600 ? "Hall aus":"Hall "+channel.decibels(Math.round(value))
+            onPicked: (amount,live)=>root.mix(channel.index,{hall:amount},live)
         }
+        Text { visible: channel.strip.hall!==null; x: 10; y: 56; height: 24; text: "Hall"; color: root.muted; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
         Control {
             objectName: "fader"+channel.index
             orientation: Qt.Vertical
-            x: 14; y: 96; width: 28; height: 92
+            x: 14; y: 108; width: 28; height: 70
             from: -600; to: 120; now: channel.strip.volume; home: channel.strip.home
             label: "Pegel "+channel.strip.name
             onPicked: (amount,live)=>root.mix(channel.index,{volume:amount},live)
@@ -1916,7 +1928,7 @@ Window {
                 id: bar
                 required property int index
                 readonly property var side: channel.peaks[index] || {level:-600,top:-600,over:false}
-                x: 54+index*8; y: 96; width: 5; height: 92; radius: 2
+                x: 54+index*8; y: 108; width: 5; height: 70; radius: 2
                 color: root.separator
                 Rectangle {
                     anchors.bottom: parent.bottom; width: parent.width; radius: 2
@@ -1928,12 +1940,12 @@ Window {
             }
         }
         Text {
-            y: 192; width: parent.width; height: 24
+            y: 180; width: parent.width; height: 22
             text: channel.decibels(channel.strip.volume); color: root.muted; font.pixelSize: 11
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
         }
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter; y: 218; spacing: 4
+            anchors.horizontalCenter: parent.horizontalCenter; y: 203; spacing: 4
             Tool { objectName: "mute"+channel.index; width: 32; height: 26; text: "M"; hint: channel.strip.name+" stumm"; chosen: channel.strip.mute; onClicked: root.mix(channel.index,{mute:!channel.strip.mute},false) }
             Tool { objectName: "solo"+channel.index; visible: channel.strip.kind==="part" || channel.strip.kind==="chords"; width: 32; height: 26; text: "S"; hint: channel.strip.name+" allein"; chosen: channel.strip.solo; onClicked: root.mix(channel.index,{solo:!channel.strip.solo},false) }
         }
@@ -2177,7 +2189,7 @@ Window {
         id: mixerPanel
         objectName: "mixerPanel"
         x: 0; y: parent.height-32-height; z: 1
-        width: parent.width; height: 288
+        width: parent.width; height: 264
         visible: root.mixerOpen && !root.proof
         color: root.surface
         Rectangle { width: parent.width; height: 1; color: root.separator }

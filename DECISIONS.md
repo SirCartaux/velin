@@ -464,6 +464,17 @@ Eine andere Stelle zu wählen beendet die Pause, die Leertaste startet dort. Ein
 
 Die Wiedergabelinie erhält Position und Geschwindigkeit samt Hostzeit aus dem Audioblock und wird je Bildschirmbild neu gesetzt. Zwischen den Einsätzen verläuft sie stetig, auch über Taktstriche.
 
+### DEC-0052 — Hall als Rückweg im Mischer
+
+- **Datum:** 24. Dezember 2026
+- **Status:** `ACCEPTED`, Aux 2 und Inserts bleiben offen
+
+Aux 1 ist ein vollständig nasser Hall nach W08 mit 20 ms Vorverzögerung, 1,4 s Nachhall und Höhenabsenkung ab 6 kHz. Er steht als Zug „Hall“ vor der Summe. Instrumente und Akkordsymbole speisen ihn hinter Regler, Panorama und Stumm mit −18 dB, −60 dB schaltet den Anteil ab. Das Metronom bleibt trocken. Solo lässt den Rückweg offen, stumm gestellt ist die Ausgabe bitgleich zum trockenen Klang.
+
+Rauschen kehrt mit gleicher Leistung zurück. Frühe Reflexionen bleiben auf der Seite der Quelle, der späte Hall ist ausgewogen. Mit Hall klingt ein Stück 1,5 s aus. Wie die Aufnahmen (DEC-0049) schaltet ihn die Anwendung ein, der Kern rechnet ohne Anfrage trocken.
+
+Der Aufbau eines Zugs folgt jetzt den Höhen aus W08. Zahlen zu Panorama und Hall erscheinen beim Zeigen und Ziehen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

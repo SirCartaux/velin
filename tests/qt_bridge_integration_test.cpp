@@ -1715,9 +1715,9 @@ void QtBridgeIntegrationTest::mixesInstruments() {
     QVERIFY(item("mixerButton"));
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre("mixerButton"));
     QVERIFY(item("mixerPanel")->isVisible());
-    // Drei Instrumente, Akkordsymbole, Metronom und Summe.
-    QCOMPARE(window->property("strips").value<QJSValue>().property("length").toInt(), 6);
-    QTRY_VERIFY(item("fader1") && item("fader5"));
+    // Drei Instrumente, Akkordsymbole, Metronom, Hall und Summe.
+    QCOMPARE(window->property("strips").value<QJSValue>().property("length").toInt(), 7);
+    QTRY_VERIFY(item("fader1") && item("fader6"));
     // Ziehen am Regler: ein Schritt beim Loslassen, nur für diesen Zug.
     const auto revision = [&] {
         return window->property("stateData").value<QJSValue>().property("seq").toInt();
@@ -1735,6 +1735,14 @@ void QtBridgeIntegrationTest::mixesInstruments() {
     QCOMPARE(revision(), before + 1);
     QVERIFY(strip(1, "volume").toInt() < -100);
     QCOMPARE(strip(0, "volume").toInt(), 0);
+    // Der Anteil zum Hall gehört nur zu Instrumenten.
+    QVERIFY(item("hall1")->isVisible() && !item("hall4")->isVisible());
+    auto* share = item("hall1");
+    share->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Left);
+    QCOMPARE(strip(1, "hall").toInt(), -181);
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, centre("hall1"));
+    QTRY_COMPARE(strip(1, "hall").toInt(), -180);
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre("mute0"));
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre("solo2"));
     QVERIFY(strip(0, "mute").toBool() && strip(2, "solo").toBool());

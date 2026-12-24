@@ -1,5 +1,6 @@
 //! Gemeinsame Werte von Oberfläche und Audiothread. Alles ist atomar, der
 //! Audiothread wartet nie.
+use super::hall::Hall;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// Frames, über die ein geänderter Regler gleitet: 5 ms.
@@ -14,6 +15,8 @@ type Pair = [AtomicU32; 2];
 pub struct Desk {
     gains: Box<[Pair]>,
     peaks: Box<[Pair]>,
+    /// Anteil je Zug zum Hall, der vor der Summe zurückkommt.
+    sends: Option<Box<[AtomicU32]>>,
 }
 fn pair(values: [f32; 2]) -> Pair {
     values.map(|v| AtomicU32::new(v.to_bits()))
@@ -28,7 +31,33 @@ impl Desk {
         Self {
             gains: gains.iter().map(|g| pair(*g)).collect(),
             peaks: gains.iter().map(|_| pair([0.; 2])).collect(),
+            sends: None,
         }
+    }
+    /// Pult mit Hall. Sein Rückweg ist der vorletzte Zug, `sends` nennt den
+    /// Anteil jedes Zugs hinter dessen Regler.
+    #[must_use]
+    pub fn with_hall(gains: &[[f32; 2]], sends: &[f32]) -> Self {
+        debug_assert!(gains.len() > 1 && gains.len() == sends.len());
+        let sends = sends.iter().map(|s| AtomicU32::new(s.to_bits()));
+        Self {
+            sends: Some(sends.collect()),
+            ..Self::new(gains)
+        }
+    }
+    /// Übernimmt neue Anteile zum Hall, falls es ihn gibt.
+    pub fn send(&self, sends: &[f32]) {
+        for (own, new) in self.sends.iter().flatten().zip(sends) {
+            own.store(new.to_bits(), Relaxed);
+        }
+    }
+    /// Ob hinter dem Stück noch Hall ausklingt.
+    pub(crate) fn rings(&self) -> bool {
+        self.sends.is_some()
+    }
+    fn share(&self, index: usize) -> f32 {
+        let own = self.sends.as_ref().and_then(|s| s.get(index));
+        own.map_or(0., |s| f32::from_bits(s.load(Relaxed)))
     }
     /// Übernimmt neue Faktoren, solange die Zahl der Züge gleich bleibt.
     pub fn set(&self, gains: &[[f32; 2]]) -> bool {
@@ -53,6 +82,8 @@ struct Strip {
     sum: [f32; 2],
     gain: [f32; 2],
     target: [f32; 2],
+    send: f32,
+    wanted: f32,
     left: u32,
     peak: [f32; 2],
 }
@@ -62,6 +93,7 @@ impl Strip {
             for i in 0..2 {
                 self.gain[i] += (self.target[i] - self.gain[i]) / self.left as f32;
             }
+            self.send += (self.wanted - self.send) / self.left as f32;
             self.left -= 1;
         }
         let sum = std::mem::take(&mut self.sum);
@@ -73,27 +105,32 @@ impl Strip {
         out
     }
 }
-pub(crate) struct Strips(Vec<Strip>);
+pub(crate) struct Strips(Vec<Strip>, Option<Box<Hall>>);
 impl Strips {
     pub fn new(desk: &Desk) -> Self {
-        let strips = desk.gains.iter().map(read).map(|gain| Strip {
+        let strips = desk.gains.iter().map(read).enumerate();
+        let strips = strips.map(|(i, gain)| Strip {
             sum: [0.; 2],
             gain,
             target: gain,
+            send: desk.share(i),
+            wanted: desk.share(i),
             left: 0,
             peak: [0.; 2],
         });
-        Self(strips.collect())
+        let hall = desk.sends.as_ref().map(|_| Box::new(Hall::new()));
+        Self(strips.collect(), hall)
     }
     /// Kanalzug eines Tons, unbekannte gehen direkt in die Summe.
     pub fn index(&self, channel: u16) -> usize {
         usize::from(channel).min(self.0.len() - 1)
     }
     pub fn load(&mut self, desk: &Desk) {
-        for (strip, gains) in self.0.iter_mut().zip(&desk.gains) {
-            let wanted = read(gains);
-            if wanted != strip.target {
+        for (i, (strip, gains)) in self.0.iter_mut().zip(&desk.gains).enumerate() {
+            let (wanted, send) = (read(gains), desk.share(i));
+            if wanted != strip.target || send != strip.wanted {
                 strip.target = wanted;
+                strip.wanted = send;
                 strip.left = GLIDE;
             }
         }
@@ -105,8 +142,17 @@ impl Strips {
     /// Ein Frame hinter dem Summenregler.
     pub fn mix(&mut self) -> [f32; 2] {
         let last = self.0.len() - 1;
+        let mut feed = [0.; 2];
         for i in 0..last {
+            if i + 1 == last
+                && let Some(hall) = &mut self.1
+            {
+                let [left, right] = hall.step(feed);
+                self.add(i, (left, right));
+            }
             let [left, right] = self.0[i].take();
+            feed[0] += left * self.0[i].send;
+            feed[1] += right * self.0[i].send;
             self.add(last, (left, right));
         }
         self.0[last].take().map(limit)

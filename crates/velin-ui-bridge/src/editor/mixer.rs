@@ -1,5 +1,5 @@
-//! Mischer nach W08: ein Zug je Instrument, dazu Akkordsymbole, Metronom
-//! und Summe. Beim Ziehen ändert sich nur das Pult, erst das Loslassen
+//! Mischer nach W08: ein Zug je Instrument, dazu Akkordsymbole, Metronom,
+//! Hall und Summe. Beim Ziehen ändert sich nur das Pult, erst das Loslassen
 //! schreibt einen Schritt in die Partitur.
 use super::*;
 use velin_audio::Desk;
@@ -14,6 +14,8 @@ pub(super) struct Change {
     volume: Option<i64>,
     /// −100 bis 100.
     pan: Option<i64>,
+    /// Anteil zum Hall in Zehnteln, −600 schaltet ihn ab.
+    hall: Option<i64>,
     mute: Option<bool>,
     solo: Option<bool>,
     /// Nur hören, noch nicht schreiben.
@@ -57,6 +59,7 @@ fn strips(document: &Document) -> Result<Vec<MixerTrack>> {
     for (target, name) in [
         (MixerTarget::ChordSymbols, "Akkordsymbole"),
         (MixerTarget::Metronome, "Metronom"),
+        (MixerTarget::Aux { index: 1 }, "Hall"),
         (MixerTarget::Master, "Summe"),
     ] {
         list.push(match find(target) {
@@ -78,6 +81,26 @@ fn home(target: MixerTarget) -> i64 {
         0
     }
 }
+/// Vorgabe des Anteils zum Hall in Dezibel, nur für Züge mit Instrument.
+const HALL: i64 = -18;
+fn plays(track: &MixerTrack) -> bool {
+    !matches!(
+        track.target,
+        MixerTarget::Metronome | MixerTarget::Master | MixerTarget::Aux { .. }
+    )
+}
+/// Zehntel Dezibel zum Hall.
+fn hall(track: &MixerTrack) -> Option<i64> {
+    let own = track
+        .hall_decibels
+        .map(|d| (10. * number(d)).round() as i64);
+    plays(track).then(|| own.unwrap_or(10 * HALL))
+}
+fn sends(list: &[MixerTrack]) -> Vec<f32> {
+    let share = |t| hall(t).filter(|h| *h > -600);
+    let factor = |h: i64| 10_f64.powf(h as f64 / 200.) as f32;
+    list.iter().map(|t| share(t).map_or(0., factor)).collect()
+}
 fn apply(list: &mut [MixerTrack], change: &Change) -> Result<()> {
     let track = list.get_mut(change.strip);
     let track = track.ok_or("Diesen Kanalzug gibt es nicht.")?;
@@ -93,6 +116,15 @@ fn apply(list: &mut [MixerTrack], change: &Change) -> Result<()> {
         }
         track.pan = Rational64::new(pan, 1)?;
     }
+    if let Some(share) = change.hall {
+        if !plays(track) {
+            return Err("Dieser Zug speist keinen Hall.".into());
+        }
+        if !(-600..=120).contains(&share) {
+            return Err("Anteil von −60 bis +12 dB wählen.".into());
+        }
+        track.hall_decibels = Some(Rational64::new(share, 10)?);
+    }
     track.muted = change.mute.unwrap_or(track.muted);
     track.solo = change.solo.unwrap_or(track.solo);
     Ok(())
@@ -100,10 +132,10 @@ fn apply(list: &mut [MixerTrack], change: &Change) -> Result<()> {
 fn number(value: Rational64) -> f64 {
     value.numerator() as f64 / value.denominator() as f64
 }
-/// Faktoren links und rechts. Stumm gewinnt gegen Solo, Metronom und Summe
-/// nehmen am Solo nicht teil.
+/// Faktoren links und rechts. Stumm gewinnt gegen Solo, Metronom, Hall
+/// und Summe nehmen am Solo nicht teil.
 fn gains(list: &[MixerTrack]) -> Vec<[f32; 2]> {
-    let apart = |t: &MixerTrack| matches!(t.target, MixerTarget::Metronome | MixerTarget::Master);
+    let apart = |t: &MixerTrack| !plays(t);
     let solo = list.iter().any(|t| t.solo && !apart(t));
     let gain = |track: &MixerTrack| {
         if track.muted || (solo && !track.solo && !apart(track)) {
@@ -122,7 +154,12 @@ fn gains(list: &[MixerTrack]) -> Vec<[f32; 2]> {
 impl Editor {
     /// Eigenes Pult mit den geschriebenen Werten.
     pub(super) fn desk(&self) -> Result<Desk> {
-        Ok(Desk::new(&gains(&strips(self.session.document())?)))
+        let list = strips(self.session.document())?;
+        Ok(if self.hall {
+            Desk::with_hall(&gains(&list), &sends(&list))
+        } else {
+            Desk::new(&gains(&list))
+        })
     }
     pub(super) fn mixer(&self) -> Result<Value> {
         let document = self.session.document();
@@ -137,11 +174,13 @@ impl Editor {
                     MixerTarget::ChordSymbols => "chords",
                     MixerTarget::Metronome => "click",
                     MixerTarget::Master => "master",
+                    MixerTarget::Aux { .. } => "hall",
                     _ => "part",
                 },
                 "volume": (number(track.volume_decibels) * 10.).round() as i64,
                 "home": 10 * home(track.target),
                 "pan": number(track.pan).round() as i64,
+                "hall": hall(track), "hall_home": 10 * HALL,
                 "mute": track.muted, "solo": track.solo,
                 "plugin": track.plugin.as_ref().map(|p| &*p.name),
             })
@@ -168,7 +207,7 @@ impl Editor {
         let mut list = strips(self.session.document())?;
         let track = list.get_mut(wanted.strip);
         let track = track.ok_or("Diesen Kanalzug gibt es nicht.")?;
-        if matches!(track.target, MixerTarget::Metronome | MixerTarget::Master) {
+        if !plays(track) {
             return Err("Dieser Zug hat kein Instrument.".into());
         }
         if wanted.state.len() > STATE {
@@ -191,6 +230,7 @@ impl Editor {
         let mut list = strips(self.session.document())?;
         apply(&mut list, change)?;
         self.desk.borrow().set(&gains(&list));
+        self.desk.borrow().send(&sends(&list));
         if change.live {
             return Ok(());
         }
@@ -303,7 +343,7 @@ mod tests {
         assert_eq!(after[1][0], 0.);
         assert!(near(after[1][1], before[1][1]));
         let state = ok(&mut e, json!({"op":"mixer"}));
-        assert_eq!(state["strips"].as_array().unwrap().len(), 5);
+        assert_eq!(state["strips"].as_array().unwrap().len(), 6);
         assert_eq!(state["strips"][0]["volume"], -60);
         assert_eq!(state["strips"][1]["pan"], 100);
         // Ein Schritt zurück stellt genau die letzte Änderung wieder her.
@@ -327,7 +367,7 @@ mod tests {
         let mut e = relay(&["flute", "oboe"]);
         ok(&mut e, json!({"op":"mix","strip":1,"volume":-30}));
         let before = heard(&e, 2);
-        ok(&mut e, json!({"op":"mix","strip":4,"volume":-120}));
+        ok(&mut e, json!({"op":"mix","strip":5,"volume":-120}));
         let after = heard(&e, 2);
         for (a, b) in after.iter().flatten().zip(before.iter().flatten()) {
             assert!(near(*a, b * 10_f32.powf(-12. / 20.)));
@@ -337,10 +377,48 @@ mod tests {
         ok(&mut e, json!({"op":"open","path":path}));
         std::fs::remove_file(path).unwrap();
         let state = ok(&mut e, json!({"op":"mixer"}));
-        let volumes: Vec<_> = (0..5)
+        let volumes: Vec<_> = (0..6)
             .map(|i| state["strips"][i]["volume"].clone())
             .collect();
-        assert_eq!(json!(volumes), json!([0, -30, 0, -120, -120]));
+        assert_eq!(json!(volumes), json!([0, -30, 0, -120, 0, -120]));
+    }
+    /// MS-267: Zwei Instrumente am Hall, ein Anteil auf null.
+    #[test]
+    fn only_a_raised_send_feeds_the_hall() {
+        let mut e = relay(&["flute", "oboe"]);
+        let dry = heard(&e, 2);
+        e.hall = true;
+        // Beide Instrumente ruhen, zu hören bleibt nur der Hall.
+        let wet = |e: &Editor, bar: usize| {
+            let mut player = e.player(0, 1., None, true, Vec::new()).unwrap();
+            let mut sound = vec![0.; 192_000 * bar + 20_000];
+            player.render(&mut sound);
+            let rest = &sound[192_000 * bar + 10_000..];
+            rest.iter().map(|x| x * x).sum::<f32>().sqrt()
+        };
+        assert!(heard(&e, 2)[0][0] > 0.1);
+        ok(&mut e, json!({"op":"mix","strip":0,"hall":-600}));
+        // Takt 1 speist nichts mehr, Takt 2 weiterhin.
+        let first = heard(&e, 2);
+        assert_eq!(first[0], dry[0]);
+        assert_ne!(first[1], dry[1]);
+        let normal = wet(&e, 2);
+        assert!(normal > 1e-3, "{normal}");
+        // Hinter dem Regler: Ein leiser Zug speist entsprechend weniger.
+        ok(&mut e, json!({"op":"mix","strip":1,"volume":-200}));
+        assert!((wet(&e, 2) / normal - 0.1).abs() < 0.002);
+        ok(&mut e, json!({"op":"undo"}));
+        // Solo lässt den Hall offen, der stumme Rückweg gibt nur Trockenes.
+        ok(&mut e, json!({"op":"mix","strip":1,"solo":true}));
+        assert!((wet(&e, 2) / normal - 1.).abs() < 1e-3);
+        ok(&mut e, json!({"op":"undo"}));
+        ok(&mut e, json!({"op":"mix","strip":4,"mute":true}));
+        assert_eq!(heard(&e, 2), dry);
+        let rows = ok(&mut e, json!({"op":"mixer"}))["strips"].clone();
+        let shares: Vec<_> = (0..6).map(|i| rows[i]["hall"].clone()).collect();
+        assert_eq!(json!(shares), json!([-600, -180, -180, null, null, null]));
+        let bad = json!({"op":"mix","strip":3,"hall":0}).to_string();
+        assert!(e.request(bad.as_bytes()).get("error").is_some());
     }
     /// Ziehen wirkt im laufenden Klang gleitend und ohne eigenen Schritt.
     #[test]

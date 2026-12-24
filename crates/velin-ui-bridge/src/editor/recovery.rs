@@ -114,6 +114,7 @@ impl Editor {
         };
         let mut candidate = Self {
             bank: None,
+            hall: false,
             linear: false,
             transport: Default::default(),
             unfold: Default::default(),

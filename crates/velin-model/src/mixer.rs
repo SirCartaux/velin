@@ -69,6 +69,9 @@ pub struct MixerTrack {
     pub muted: bool,
     /// Solistenschaltung.
     pub solo: bool,
+    /// Anteil zum Hall in Dezibel hinter dem Regler, ohne Angabe die Vorgabe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hall_decibels: Option<Rational64>,
     /// Fremdes Instrument statt des eigenen Klangs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin: Option<Plugin>,
@@ -86,6 +89,7 @@ impl MixerTrack {
             pan: Rational64::ZERO,
             muted: false,
             solo: false,
+            hall_decibels: None,
             plugin: None,
         }
     }

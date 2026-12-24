@@ -315,6 +315,8 @@ pub(crate) struct Editor {
     link: view::Link,
     /// Aufgenommene Klänge, sofern gewünscht und vorhanden.
     bank: Option<Arc<velin_audio::Bank>>,
+    /// Hall wie im fertigen Programm.
+    hall: bool,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
     recovery: Option<recovery::Recovery>,
@@ -350,6 +352,7 @@ impl Editor {
             desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
             link: view::Link::default(),
             bank: None,
+            hall: false,
             session,
             file: None,
             recovery: None,
@@ -359,6 +362,7 @@ impl Editor {
         other.clipboard = self.clipboard.take();
         other.recovery = self.recovery.take();
         other.bank = self.bank.take();
+        other.hall = self.hall;
         other.link = std::mem::take(&mut self.link);
         *self = other;
     }
@@ -584,6 +588,7 @@ impl Editor {
                     desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
                     link: view::Link::default(),
                     bank: None,
+                    hall: false,
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
                     recovery: None,
@@ -642,6 +647,7 @@ impl Editor {
             Request::Voices { strip } => self.voices(strip)?,
             Request::Recorded { on } => {
                 self.bank = if on { sounds::bank() } else { None };
+                self.hall = on;
                 json!({"recorded": self.bank.is_some()})
             }
             Request::Import { path } => {

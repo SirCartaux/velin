@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 mod bank;
 mod desk;
+mod hall;
 pub use bank::Bank;
 use bank::Tone;
 pub use desk::Desk;
@@ -195,6 +196,12 @@ impl Player {
             TAIL
         } else {
             0
+        };
+        // Nach 1,4 s liegt der Hall 60 dB tiefer.
+        let tail = if timeline.cycle.is_none() && desk.rings() {
+            TAIL + TAIL / 2
+        } else {
+            tail
         };
         let mut queue = Vec::with_capacity(timeline.notes.len() + timeline.clicks.len());
         for note in std::mem::take(&mut timeline.notes) {
