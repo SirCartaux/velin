@@ -271,9 +271,12 @@ fn chord(node: &Node) -> Option<String> {
     }
     Some(text)
 }
-fn transposition(part: &Node) -> Transposition {
-    let own = part.children.iter().flat_map(|m| m.all("attributes"));
-    let Some(own) = own.filter_map(|a| a.child("transpose")).next() else {
+/// Transposition einer Stimme in einem Takt.
+fn transposition(part: &Node, bar: usize) -> Transposition {
+    let bars = part.all("measure").take(bar + 1);
+    let own = bars.flat_map(|m| m.all("attributes"));
+    let found = own.filter_map(|a| a.child("transpose")).last();
+    let Some(own) = found else {
         return Transposition::IDENTITY;
     };
     let octave: i16 = own.number("octave-change").unwrap_or(0);
@@ -329,6 +332,48 @@ fn profile(names: [&str; 2], staves: usize, clef: Option<Clef>) -> &'static str 
         (None, _, Some(Clef::C { .. })) => "viola",
         _ => "violin",
     }
+}
+
+/// Instrumentenwechsel einer Stimme: ein anderes Instrument an der ersten
+/// Note eines Takts oder eine neue Transposition.
+fn switches(
+    part: &Node,
+    listed: Option<&Node>,
+    base: &Instrument,
+    starts: &[ObjectId],
+) -> Result<Vec<InstrumentChange>> {
+    let name_of = |id: &str| {
+        let mut own = listed?.all("score-instrument");
+        own.find(|i| i.attribute("id") == Some(id))?
+            .value("instrument-name")
+    };
+    let mut lane = Vec::new();
+    let mut known: Option<&str> = None;
+    let mut playing = (base.profile_id.clone(), base.transposition);
+    for (bar, measure) in part.all("measure").enumerate().take(starts.len()) {
+        let mut ids = measure.all("note").filter_map(|n| n.child("instrument"));
+        let id = ids.next().and_then(|i| i.attribute("id"));
+        let by = transposition(part, bar);
+        let mut now = (playing.0.clone(), by);
+        if let Some(id) = id.filter(|id| known.is_some_and(|k| k != *id)) {
+            let name = name_of(id).unwrap_or("");
+            now.0 = profile([name, ""], base.staves.len().min(2), None).to_owned();
+        }
+        known = id.or(known);
+        if bar > 0 && now != playing {
+            let start = TimeAnchor::measure_start(starts[bar]);
+            let mut change = InstrumentChange::new(id_of()?, start, now.0.clone());
+            change.transposition = by;
+            let new = velin_instruments::profile(&now.0);
+            change.playing_range = new.map(ensemble::ranges).transpose()?;
+            lane.push(change);
+            playing = now;
+        }
+    }
+    Ok(lane)
+}
+fn id_of() -> Result<ObjectId> {
+    id()
 }
 
 /// Alles aus einer Stimme der Datei, was nicht sofort im Dokument steht.
@@ -559,12 +604,19 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
         document.metadata.author = author.text().chars().take(128).collect();
     }
     details(root, &mut document.metadata);
+    let starts: Vec<_> = document.scores[0]
+        .measures
+        .iter()
+        .map(Measure::id)
+        .collect();
     for (i, (name, short)) in names.into_iter().enumerate() {
         let part = &mut document.scores[0].instruments[i];
-        part.transposition = transposition(parts[i].node);
+        part.transposition = transposition(parts[i].node, 0);
         if let Some(own) = &parts[i].strokes {
             part.kit = Some(own.kit.clone());
             part.transposition = Transposition::IDENTITY;
+        } else {
+            part.change_lane = switches(parts[i].node, listed(parts[i].node), part, &starts)?;
         }
         let clean = |s: String| s.replace(char::is_control, " ").trim().to_owned();
         if !name.trim().is_empty() {
@@ -687,7 +739,7 @@ fn keys(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
         let mut own = vec![vec![None; count]; part.staves];
         for (bar, measure) in measures(part).enumerate() {
             for node in measure.all("attributes").flat_map(|a| a.all("key")) {
-                let Some(key) = Key::read(node, part.node)? else {
+                let Some(key) = Key::read(node, part.node, bar)? else {
                     continue;
                 };
                 let line = node
@@ -766,8 +818,8 @@ impl Key {
     const fn usual(fifths: i16, minor: bool) -> Self {
         Self::Usual(fifths, minor)
     }
-    fn read(node: &Node, part: &Node) -> Result<Option<Self>> {
-        let by = Concert::new(transposition(part)).transposition();
+    fn read(node: &Node, part: &Node, bar: usize) -> Result<Option<Self>> {
+        let by = Concert::new(transposition(part, bar)).transposition();
         let steps = node.all("key-step").map(|s| s.text().to_owned());
         let alters = node
             .all("key-alter")
@@ -942,7 +994,6 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
     let instrument = MarkScope::Instrument {
         instrument_id: owner,
     };
-    let by = Concert::new(transposition(part.node)).transposition();
     let mut divisions = 1_usize;
     let mut clefs: Vec<Vec<(usize, Clef)>> = vec![Vec::new(); part.staves];
     let mut wedges: HashMap<String, (usize, Wedge)> = HashMap::new();
@@ -1268,6 +1319,17 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                     work.mark(MarkKind::Hairpin, anchor, instrument, text)?;
                                 }
                             }
+                            "other-direction" if own.attribute("print-object") == Some("no") => {
+                                let text = own.text().trim().to_owned();
+                                // Verborgene Texte wirken nur auf den Klang.
+                                if velin_playback::color::technique(&text).is_some() {
+                                    let text = MarkParameters::Text(text);
+                                    work.mark(MarkKind::Text, anchor, instrument, text)?;
+                                    if let Some(mark) = work.marks.last_mut() {
+                                        mark.visible = false;
+                                    }
+                                }
+                            }
                             "words" | "symbol" => {
                                 if std::mem::replace(&mut worded, true) || lined {
                                     continue;
@@ -1280,6 +1342,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                 let jump = node.child("sound").is_some_and(|s| {
                                     let all = ["fine", "tocoda", "dacapo", "dalsegno"];
                                     all.iter().any(|name| s.attribute(name).is_some())
+                                        || s.child("instrument-change").is_some()
                                 });
                                 if text.is_empty() || jump || place_of(node).is_some() {
                                     continue;
@@ -1407,6 +1470,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     let anchor = MarkAnchor::Position {
                         time: grid.anchor(slot)?,
                     };
+                    let by = Concert::new(transposition(part.node, bar)).transposition();
                     let text = match by == Transposition::IDENTITY {
                         true => text,
                         false => ChordSymbol::parse(&text).moved(by)?.text(),
@@ -1718,7 +1782,6 @@ const ACCIDENTALS: [(&str, i64); 6] = [
 
 /// Schreibt die gelesenen Noten ins Dokument und verbindet sie.
 fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<()> {
-    let by = transposition(part.node);
     let score = document.scores[0].clone();
     let later = super::form::later(&score, &TickGrid::new(&score)?);
     let grid = TickGrid::new(&score)?;
@@ -1739,6 +1802,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
         let mut pair: Option<ObjectId> = None;
         for (bar, items) in bars.iter().enumerate() {
             let begin = grid.bounds()[bar];
+            let by = score.transposition_at(part.first, bar);
             let measure = score.measures[bar].id();
             let mut events = Vec::new();
             let mut cursor = 0;
@@ -2382,6 +2446,24 @@ pub(super) fn export(document: &Document) -> Result<String> {
                     out.leaf("part-abbreviation", &part.short_name);
                     if let Some(kit) = &part.kit {
                         strokes::write_list(out, i, kit)?;
+                    } else if !part.change_lane.is_empty() {
+                        let own = part.change_lane.iter().map(|c| &c.profile_id);
+                        let ids: Vec<_> = std::iter::once(&part.profile_id).chain(own).collect();
+                        for (k, own) in ids.iter().enumerate() {
+                            let name = velin_instruments::profile(own).map_or("", |p| p.name);
+                            let open = format!("score-instrument id=\"P{}-I{}\"", i + 1, k + 1);
+                            out.within(&open, |out| {
+                                out.leaf("instrument-name", name);
+                                Ok(())
+                            })?;
+                        }
+                        for (k, own) in ids.iter().enumerate() {
+                            let open = format!("midi-instrument id=\"P{}-I{}\"", i + 1, k + 1);
+                            out.within(&open, |out| {
+                                out.leaf("midi-program", velin_instruments::program(own) + 1);
+                                Ok(())
+                            })?;
+                        }
                     }
                     Ok(())
                 })?;
@@ -2512,8 +2594,9 @@ fn write_bar(
             Ok(())
         })?;
     }
-    let by = part.transposition;
-    if bar == 0 && by != Transposition::IDENTITY {
+    let by = score.transposition_at(first, bar);
+    let before = bar.checked_sub(1).map(|b| score.transposition_at(first, b));
+    if before.unwrap_or(Transposition::IDENTITY) != by {
         inner.within("transpose", |out| {
             out.leaf("diatonic", by.diatonic_steps() % 7);
             out.leaf(
@@ -2692,6 +2775,17 @@ fn gap(out: &mut Out, ticks: usize, place: Place) -> Result<()> {
     }
     Ok(())
 }
+/// Kennung des Instruments, das eine Note spielt, sofern die Stimme wechselt.
+fn playing(score: &Score, event: &Event) -> Option<String> {
+    let owns = |p: &Instrument| p.staves.iter().any(|s| s.id() == event.staff_id);
+    let index = score.instruments.iter().position(owns)?;
+    let part = &score.instruments[index];
+    let bar = score.measure_index(event.measure_id)?;
+    let now = score.change_at(part, bar).map(InstrumentChange::id);
+    let own = part.change_lane.iter().position(|c| Some(c.id()) == now);
+    let number = own.map_or(1, |k| k + 2);
+    (!part.change_lane.is_empty()).then(|| format!("P{}-I{number}", index + 1))
+}
 fn note(
     out: &mut Out,
     score: &Score,
@@ -2713,6 +2807,7 @@ fn note(
         .first()
         .and_then(|id| score.tuplets.iter().find(|t| t.id() == *id));
     let here = TimeAnchor::measure_offset(event.measure_id, event.offset);
+    let played = playing(score, event).filter(|_| !heads.is_empty());
     for k in 0..heads.len().max(1) {
         let head = heads.get(k);
         let open = if event.look.hidden {
@@ -2742,6 +2837,9 @@ fn note(
             }
             if let Some((part, kit, own)) = stroke {
                 strokes::write_link(out, part, own, kit);
+            }
+            if let Some(id) = &played {
+                out.line(&format!("<instrument id=\"{id}\"/>"));
             }
             let linked = |id: ObjectId| index.links.get(&id).into_iter().flatten();
             let pair = linked(event.id()).find(|l| l.0 == "tremolo");
@@ -3060,6 +3158,25 @@ fn directions(
             whole(out, &body, below, slot, "", staff)?;
         }
     }
+    let start = TimeAnchor::measure_start(score.measures[bar].id());
+    if let Some(k) = part.change_lane.iter().position(|c| c.start == start) {
+        let name = velin_instruments::profile(&part.change_lane[k].profile_id);
+        let words = escape(name.map_or("", |p| p.name));
+        out.within("direction placement=\"above\"", |out| {
+            out.within("direction-type", |out| {
+                out.line(&format!("<words>{words}</words>"));
+                Ok(())
+            })?;
+            out.within("sound", |out| {
+                out.line(&format!(
+                    "<instrument-change id=\"P{}-I{}\"/>",
+                    i + 1,
+                    k + 2
+                ));
+                Ok(())
+            })
+        })?;
+    }
     for (kind, body, sound) in form_marks(score, bar).into_iter().filter(|_| i == 0) {
         let slot = if kind { bounds[bar] } else { bounds[bar + 1] };
         emit(out, &body, false, slot, &sound)?;
@@ -3107,6 +3224,18 @@ fn directions(
                     }
                     _ => String::new(),
                 };
+                let sound = match velin_playback::color::technique(&text).and_then(|t| t.plucked) {
+                    Some(on) if kind == MarkKind::Text => {
+                        format!("pizzicato=\"{}\"", if on { "yes" } else { "no" })
+                    }
+                    _ => sound,
+                };
+                if !mark.visible {
+                    let body =
+                        format!("<other-direction print-object=\"no\">{text}</other-direction>");
+                    emit(out, &body, false, slot, &sound)?;
+                    continue;
+                }
                 let base = match (kind, mark.scope) {
                     (MarkKind::Text, MarkScope::Instrument { .. }) => fonts::Style::Italic,
                     _ => fonts::Style::Bold,
@@ -3169,7 +3298,9 @@ fn directions(
                     })?;
                     continue;
                 }
-                harmony(out, text, part.transposition, slot - bounds[bar])?;
+                let by = score.change_at(part, bar);
+                let by = by.map_or(part.transposition, |c| c.transposition);
+                harmony(out, text, by, slot - bounds[bar])?;
             }
             _ => {}
         }

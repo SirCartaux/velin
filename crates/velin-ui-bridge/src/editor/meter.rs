@@ -149,12 +149,14 @@ fn flowing(
     let kept = |id: ObjectId| ids.contains(&id);
     let old = score.measures[first..=last].iter().map(Measure::id);
     let gone: Vec<_> = old.filter(|id| !kept(*id)).collect();
-    let keys = score.staves().flat_map(|s| &s.key_track);
+    let keys = score.staves().flat_map(|s| &s.key_track).map(|k| k.anchor);
+    let parts = score.instruments.iter().flat_map(|p| &p.change_lane);
     if keys
-        .filter_map(|k| k.anchor.measure_id())
+        .chain(parts.map(|c| c.start))
+        .filter_map(|anchor| anchor.measure_id())
         .any(|m| gone.contains(&m))
     {
-        return Err("Ein Tonartwechsel läge danach mitten im Takt.".into());
+        return Err("Ein Tonart- oder Instrumentenwechsel läge danach mitten im Takt.".into());
     }
     let ends = [first, last].map(|bar| score.measures[bar].id());
     let main = velin_command::RedistributeMeasuresCommand::new(

@@ -214,7 +214,14 @@ impl Bank {
         (!bank.sounds.is_empty()).then_some(bank)
     }
     /// Klang für einen Ton, der `hold` Frames gehalten wird.
-    pub(crate) fn tone(&self, program: u8, key: u8, velocity: u8, hold: u64) -> Option<Tone> {
+    /// `offset` verschiebt die Höhe um Bruchteile eines Halbtons.
+    pub(crate) fn tone(
+        &self,
+        program: u8,
+        (key, offset): (u8, f64),
+        velocity: u8,
+        hold: u64,
+    ) -> Option<Tone> {
         let sound = self.sounds.get(&program)?;
         let own = |r: &&Region| (r.low..=r.high).contains(&u16::from(key));
         let region = sound.regions.iter().find(own)?;
@@ -230,7 +237,7 @@ impl Bank {
             len: wave.len as f64,
             cycle: region.cycle.map(|c| (f64::from(c.0 + c.1), f64::from(c.1))),
             at: 0.,
-            step: wave.rate / rate * 2f64.powf((f64::from(key) - region.root) / 12.),
+            step: wave.rate / rate * 2f64.powf((f64::from(key) + offset - region.root) / 12.),
             bend: 1.,
             slope: 1.,
             gain: region.gain * force * force,
@@ -410,7 +417,7 @@ mod tests {
 
     fn play(sustain: i32, key: u8, hold: u64) -> Vec<f32> {
         let bank = Bank::read(&sample(sustain)).unwrap();
-        let mut tone = bank.tone(40, key, 127, hold).unwrap();
+        let mut tone = bank.tone(40, (key, 0.), 127, hold).unwrap();
         std::iter::from_fn(|| tone.next(&bank))
             .take(96_000)
             .collect()
@@ -449,7 +456,7 @@ mod tests {
         assert!(
             Bank::read(&sample(1000))
                 .unwrap()
-                .tone(41, 60, 80, 1)
+                .tone(41, (60, 0.), 80, 1)
                 .is_none()
         );
     }

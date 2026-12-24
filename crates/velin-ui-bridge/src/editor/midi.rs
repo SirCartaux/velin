@@ -725,8 +725,13 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
             (0, Message::Program(channel, program)),
         ];
         let mut notes: Vec<(u64, u8, u8)> = Vec::new();
+        let mut playing = program;
         for note in own {
             let (start, error) = place(note.start);
+            let now = note.color.program.filter(|_| !drums).unwrap_or(program);
+            if std::mem::replace(&mut playing, now) != now {
+                track.push((start, Message::Program(channel, now)));
+            }
             worst = worst.max(error);
             let end = place(note.end).0.max(start + 1);
             notes.push((start, note.midi, note.velocity.max(1)));
@@ -736,12 +741,22 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
         notes.sort_unstable_by_key(|n| (n.0, n.2, n.1));
         let events = notes.into_iter();
         track.extend(events.map(|n| (n.0, Message::Note(channel, n.1, n.2))));
+        // Zur selben Zeit enden erst Töne, dann wechselt der Klang.
+        track.sort_by_key(|e| {
+            let place = match e.1 {
+                Message::Note(_, _, 0) => 0,
+                Message::Note(..) => 2,
+                _ => 1,
+            };
+            (e.0, place)
+        });
         // Das Pedal hebt sich vor dem Anschlag und senkt sich danach.
         for &(_, down, up) in line.pedals.iter().filter(|p| usize::from(p.0) == owner) {
             for (frame, value) in [(up, 0), (down, 127)] {
                 let time = place(frame).0;
                 let at = track.partition_point(|e| {
-                    let first = matches!(e.1, Message::Name(_) | Message::Program(..));
+                    let first =
+                        e.0 <= time && matches!(e.1, Message::Name(_) | Message::Program(..));
                     first || e.0 < time || value > 0 && e.0 == time
                 });
                 track.insert(at, (time, Message::Control(channel, 64, value)));

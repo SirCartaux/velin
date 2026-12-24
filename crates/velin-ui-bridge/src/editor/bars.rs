@@ -179,6 +179,9 @@ impl Editor {
             if own.nominal() != next.nominal() {
                 return Err("Diese Takte haben verschiedene Taktarten.".into());
             }
+            if switch::begins(score, bar + 1) {
+                return Err("Im zweiten Takt wechselt ein Instrument.".into());
+            }
             let (score, own, next) = (score.id(), own.id(), next.id());
             settle(&mut editor.session, bar + 1, Some(true))?;
             let command = JoinMeasureCommand::new(score, own, next);
@@ -334,7 +337,7 @@ pub(super) fn remove_range(
     for _ in first..=last {
         let plan = || -> Result<_> {
             let score = &scratch.scores[0];
-            let command = key::remove_bar(score, first)?;
+            let command = key::remove_bar(&scratch, first)?;
             let gone = [score.measures[first].id()];
             place::cleaned(&scratch, command, &gone)
         };

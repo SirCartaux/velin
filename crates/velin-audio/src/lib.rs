@@ -27,6 +27,9 @@ const TAIL: u64 = RATE as u64;
 const FADE: u64 = 2400;
 /// Level of sampled notes against the harmonic piano.
 const LEVEL: f32 = 0.9;
+/// A mute keeps this share per frame, a low pass near 1.5 kHz, and level.
+const MUTE: f32 = 0.82;
+const SOFT: f32 = 0.75;
 /// Longest stretch handed to a foreign instrument at once.
 const BLOCK: usize = 512;
 
@@ -52,6 +55,9 @@ pub struct Sounds {
     pub guests: Vec<(u16, Box<dyn Instrument>)>,
     /// Foreign effects, each with its strip and place in the rack.
     pub effects: Vec<Placed>,
+    /// Offsets of the twelve pitch classes from equal temperament at 440 Hz
+    /// in semitones.
+    pub tuning: [f64; 12],
 }
 struct Guest {
     instrument: Box<dyn Instrument>,
@@ -126,9 +132,26 @@ struct Voice {
     strip: usize,
     /// Recording instead of a computed string.
     tone: Option<Tone>,
+    /// Share of the last value kept by a mute, none without one.
+    dull: f32,
+    last: [f32; 2],
 }
 impl Voice {
     fn play(&mut self, frame: u64, bank: Option<&Bank>) -> (f32, f32) {
+        let (left, right) = self.voice(frame, bank);
+        if self.dull == 0. {
+            return (left, right);
+        }
+        // Ein Tiefpass nimmt Glanz und etwas Lautstärke.
+        let keep = self.dull;
+        let soft = |last: &mut f32, now: f32| {
+            *last = *last * keep + now * (1. - keep) * SOFT;
+            *last
+        };
+        let [a, b] = &mut self.last;
+        (soft(a, left), soft(b, right))
+    }
+    fn voice(&mut self, frame: u64, bank: Option<&Bank>) -> (f32, f32) {
         let (Some(tone), Some(bank)) = (&mut self.tone, bank) else {
             return self.sample(frame);
         };
@@ -216,21 +239,26 @@ impl Player {
         };
         let mut queue = Vec::with_capacity(timeline.notes.len() + timeline.clicks.len());
         for note in std::mem::take(&mut timeline.notes) {
-            let frequency = 440. * 2f64.powf((f64::from(note.midi) - 69.) / 12.);
+            let offset = sounds.tuning[usize::from(note.midi % 12)];
+            let frequency = 440. * 2f64.powf((f64::from(note.midi) + offset - 69.) / 12.);
             let (ds, dc) = (TAU * frequency / f64::from(RATE)).sin_cos();
             let strip = strips.index(note.channel);
             if guests.iter().any(|g| g.strip == strip) {
                 continue;
             }
-            let program = sounds.programs.get(usize::from(note.channel)).copied();
-            let program = program.unwrap_or(0);
+            let usual = sounds.programs.get(usize::from(note.channel)).copied();
+            // Schlagwerk kennt weder Stimmung noch Klangwechsel.
+            let drums = usual == Some(DRUMS);
+            let program = note.color.program.filter(|_| !drums);
+            let program = program.or(usual).unwrap_or(0);
+            let offset = if drums { 0. } else { offset };
             let hold = if note.rings {
                 u64::MAX
             } else {
                 note.end.saturating_sub(note.start)
             };
             let tone = sounds.bank.as_ref();
-            let tone = tone.and_then(|b| b.tone(program, note.midi, note.velocity, hold));
+            let tone = tone.and_then(|b| b.tone(program, (note.midi, offset), note.velocity, hold));
             // Nur Tasteninstrumente liegen von links nach rechts.
             let wide = tone.is_none() || program < 8;
             let pan = ((f32::from(note.midi) - 60.) / 96.).clamp(-0.4, 0.4);
@@ -266,6 +294,8 @@ impl Player {
                 click: false,
                 strip,
                 tone,
+                dull: if note.color.muted { MUTE } else { 0. },
+                ..Voice::default()
             });
         }
         for &(start, frequency) in &timeline.clicks {
@@ -439,6 +469,7 @@ mod tests {
             channel,
             rings: false,
             glide: 0,
+            color: velin_playback::Color::default(),
         };
         Timeline {
             points: vec![velin_playback::Point::default(); 2],
@@ -453,6 +484,7 @@ mod tests {
     fn recorded_sounds_ring_out_without_a_click() {
         let make = || {
             let sounds = Sounds {
+                tuning: [0.; 12],
                 bank: Bank::read(&bank::sample(1000)).map(Arc::new),
                 programs: vec![40, 40],
                 guests: Vec::new(),
@@ -492,6 +524,7 @@ mod tests {
         }
         let log = Log::default();
         let sounds = Sounds {
+            tuning: [0.; 12],
             guests: vec![(1, Box::new(Probe(log.clone())))],
             effects: Vec::new(),
             ..Sounds::default()
@@ -524,6 +557,7 @@ mod tests {
                     channel: 0,
                     rings: false,
                     glide: 0,
+                    color: velin_playback::Color::default(),
                 }],
                 end: 6200,
                 ..Timeline::default()

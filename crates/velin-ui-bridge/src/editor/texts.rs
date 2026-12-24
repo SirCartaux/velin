@@ -32,8 +32,8 @@ pub(super) struct Text {
 }
 
 /// Versetzung vom Klingenden ins Geschriebene.
-fn written(score: &Score, staff: usize) -> Transposition {
-    let by = ensemble::concert(score, staff).transposition();
+fn written(score: &Score, staff: usize, bar: usize) -> Transposition {
+    let by = ensemble::concert(score, staff, bar).transposition();
     Transposition::new(-by.diatonic_steps(), -by.chromatic_semitones())
 }
 
@@ -83,7 +83,8 @@ pub(super) fn set(session: &mut DocumentSession, wanted: &Text, shows_written: b
     };
     if wanted.kind == Kind::Chord && !text.is_empty() {
         // Die Eingabe bleibt erhalten, außer sie muss klingend werden.
-        let by = ensemble::concert(score, wanted.staff).transposition();
+        let bar = grid.locate(wanted.slot)?.0;
+        let by = ensemble::concert(score, wanted.staff, bar).transposition();
         let numbered = ChordSymbol::is_number(&text);
         if shows_written && by != Transposition::IDENTITY && !numbered {
             text = ChordSymbol::parse(&text).moved(by)?.text();
@@ -232,6 +233,22 @@ pub(super) fn realize(session: &mut DocumentSession, lane: Lane, slot: usize) ->
     notes::write_spans(session, lane, &spans)
 }
 
+/// Spielweise, die ein Text ansagt, und ob sie gerade wirkt.
+fn sounding(own: &mut Value, mark: &Mark, text: &str) {
+    let Some(found) = velin_playback::color::technique(text) else {
+        return;
+    };
+    let plucked = found
+        .plucked
+        .map(|on| if on { "gezupft" } else { "gestrichen" });
+    let muted = found
+        .muted
+        .map(|on| if on { "mit Dämpfer" } else { "ohne Dämpfer" });
+    let words: Vec<_> = plucked.into_iter().chain(muted).collect();
+    own["technique"] = words.join(", ").into();
+    own["silent"] = (mark.playback == PlaybackMode::Off).into();
+}
+
 /// Zeichen für Satz und Fenster. `top` liefert die erste Zeile eines
 /// Instruments, `written` die geschriebene Ansicht.
 pub(super) struct Reader<'a> {
@@ -301,16 +318,28 @@ impl<'a> Reader<'a> {
             (MarkKind::ChordSymbol, MarkParameters::Text(text)) => {
                 let mut chord = ChordSymbol::parse(text);
                 if self.written {
-                    chord = chord.moved(written(self.score, staff))?;
+                    let bar = match mark.anchor {
+                        MarkAnchor::Position { time } => time.measure_id(),
+                        _ => None,
+                    };
+                    let bar = bar.and_then(|b| self.score.measure_index(b));
+                    chord = chord.moved(written(self.score, staff, bar.unwrap_or(0)))?;
                 }
                 json!({"kind":"chord","value":chord.text(),"heard":mark.playback == PlaybackMode::On,"unknown":chord.unknown,
                     "parts":[name(chord.root),chord.suffix,name(chord.bass)]})
             }
             (MarkKind::Text, MarkParameters::Text(text)) => {
-                json!({"kind":if all { "score" } else { "text" },"value":text,"all":all})
+                let mut own =
+                    json!({"kind":if all { "score" } else { "text" },"value":text,"all":all});
+                if !all {
+                    sounding(&mut own, mark, text);
+                }
+                own
             }
             (MarkKind::Expression, MarkParameters::Text(text)) => {
-                json!({"kind":"expression","value":text})
+                let mut own = json!({"kind":"expression","value":text});
+                sounding(&mut own, mark, text);
+                own
             }
             (MarkKind::RehearsalMark, MarkParameters::Text(text)) => {
                 json!({"kind":"mark","value":text,"all":true})

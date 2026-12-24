@@ -77,7 +77,7 @@ pub(super) fn command(
     let grid = TickGrid::new(score)?;
     let (bar, offset) = grid.locate(slot)?;
     let octaves = spans::Octaves::read(score, &grid)?.at(lane.staff, slot);
-    let concert = ensemble::concert(score, lane.staff).lifted(octaves);
+    let concert = ensemble::concert(score, lane.staff, bar).lifted(octaves);
     let line = score.staff_at(lane.staff);
     let line = line.ok_or("Diese Notenzeile gibt es nicht.")?;
     let event = lane.at(line, bar)?.iter().find(|e| e.offset == offset);
@@ -96,7 +96,7 @@ pub(super) fn command(
         let order = session.revision().get().checked_add(1);
         let order = order.ok_or("Revision zu groß")?;
         let instrument = score.instrument_at(lane.staff);
-        let transposition = instrument.map_or(Transposition::IDENTITY, |i| i.transposition);
+        let transposition = score.transposition_at(lane.staff, bar);
         let key = key::alterations(score, lane.staff, bar).values();
         let mut near = pitches(concert, event).max().unwrap_or(0);
         let mut tones = wanted.tones;

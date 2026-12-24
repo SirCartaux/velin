@@ -74,8 +74,9 @@ impl EditCommand for SetHeadPitchCommand {
         }
         let location = find_event_location(document, self.event_id)
             .ok_or(CommandError::InvalidTarget(self.event_id))?;
-        let transposition = instrument_transposition(document, location.staff_id)
-            .ok_or(CommandError::InvalidTarget(location.staff_id))?;
+        let transposition =
+            instrument_transposition(document, location.staff_id, location.measure_id)
+                .ok_or(CommandError::InvalidTarget(location.staff_id))?;
         let event =
             event_mut(document, self.event_id).ok_or(CommandError::InvalidTarget(self.event_id))?;
         let EventKind::Chord { heads } = &mut event.kind else {

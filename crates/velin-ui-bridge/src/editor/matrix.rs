@@ -4224,3 +4224,252 @@ fn ms059_a_fermata_holds_a_note_and_an_empty_bar() {
     let again: Vec<_> = again.iter().map(|m| m["slot"].clone()).collect();
     assert_eq!(again, slots);
 }
+/// MS-070: Ab Takt 3 spielt die Flöte Piccolo.
+#[test]
+fn ms070_a_flute_turns_to_piccolo() {
+    let mut e = new(4, "4/4", &["flute", "bb-clarinet"]);
+    for bar in 0..4 {
+        put(&mut e, 0, bar * 4 * Q, 7, 0);
+        put(&mut e, 1, bar * 4 * Q, 2, 0);
+    }
+    let keys = |e: &Editor| -> Vec<_> {
+        let notes = heard(e).into_iter();
+        notes
+            .map(|n| (n.midi, n.channel, n.color.program))
+            .collect()
+    };
+    let before = keys(&e);
+    ok(
+        &mut e,
+        json!({"op":"switch","staff":0,"slot":9 * Q,"profile":"piccolo"}),
+    );
+    let after = keys(&e);
+    // Die Tonhöhen bleiben, der Klang wechselt in Takt 3.
+    for (old, new) in before.iter().zip(&after) {
+        assert_eq!((old.0, old.1), (new.0, new.1));
+    }
+    let flute = |list: &[(u8, u16, Option<u8>)]| -> Vec<_> {
+        list.iter().filter(|n| n.1 == 0).map(|n| n.2).collect()
+    };
+    assert_eq!(flute(&after), [None, None, Some(72), Some(72)]);
+    let height = |e: &mut Editor, bar: usize| {
+        let events = state(e)["events"].as_array().unwrap().clone();
+        let own = |v: &&Value| v["staff"] == 0 && v["slot"] == json!(bar * 4 * Q);
+        events.iter().find(own).unwrap()["pitches"][0]
+            .as_i64()
+            .unwrap()
+    };
+    // Piccolo klingt eine Oktave höher, als es geschrieben ist.
+    let heights: Vec<_> = (0..4).map(|b| height(&mut e, b)).collect();
+    assert_eq!(heights, [7, 7, 0, 0]);
+    let label = found(&mut e, "switch");
+    assert_eq!(
+        (&label[0]["value"], &label[0]["slot"]),
+        (&json!("Piccoloflöte"), &json!(8 * Q))
+    );
+    // Neue Noten klingen in der Lage des gespielten Instruments.
+    ok(
+        &mut e,
+        json!({"op":"erase","staff":0,"slot":12 * Q,"pitch":0}),
+    );
+    put(&mut e, 0, 12 * Q, 0, 0);
+    assert_eq!(keys(&e), after);
+    // Eine Notenfolge über den Wechsel hinweg behält beim Kopieren ihren Klang.
+    ok(
+        &mut e,
+        json!({"op":"copy","staff":0,"slot":4 * Q,"last":8 * Q}),
+    );
+    for slot in [0, 4 * Q] {
+        ok(
+            &mut e,
+            json!({"op":"erase","staff":0,"slot":slot,"pitch":0}),
+        );
+        ok(
+            &mut e,
+            json!({"op":"erase","staff":0,"slot":slot,"pitch":0}),
+        );
+    }
+    ok(&mut e, json!({"op":"paste","staff":0,"slot":0}));
+    assert_eq!(keys(&e), after);
+    // Klarinette in B wechselt nach A, die geschriebene Ansicht folgt.
+    ok(&mut e, json!({"op":"lens","written":true}));
+    let written = |e: &mut Editor| {
+        let bars = state(e)["bars"].clone();
+        [0, 3].map(|b| bars[b]["staves"][1]["now"]["fifths"].clone())
+    };
+    assert_eq!(written(&mut e), [json!(2), json!(2)]);
+    ok(
+        &mut e,
+        json!({"op":"switch","staff":1,"slot":12 * Q,"profile":"a-clarinet"}),
+    );
+    assert_eq!(written(&mut e), [json!(2), json!(-3)]);
+    ok(&mut e, json!({"op":"undo"}));
+    ok(&mut e, json!({"op":"lens","written":false}));
+    for file in [true, false] {
+        let path = sheet_file("");
+        ok(&mut e, json!({"op":"musicxml","path":path}));
+        let mut back = if file {
+            reopened(&mut e)
+        } else {
+            let mut own = Editor::new().unwrap();
+            ok(&mut own, json!({"op":"import","path":path}));
+            own
+        };
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(keys(&back), after, "{file}");
+        assert_eq!(height(&mut back, 2), 0);
+        let label = found(&mut back, "switch");
+        assert_eq!(label.len(), 1);
+        assert_eq!(label[0]["profile"], "piccolo");
+    }
+    // Zurück und wieder vor.
+    let id = found(&mut e, "switch")[0]["id"].clone();
+    ok(&mut e, json!({"op":"remove","id":id}));
+    assert_eq!(
+        keys(&e).iter().map(|n| n.0).collect::<Vec<_>>(),
+        before.iter().map(|n| n.0).collect::<Vec<_>>()
+    );
+    assert_eq!(height(&mut e, 2), 7);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(height(&mut e, 2), 0);
+    // Am Anfang tauscht das ganze Stück, auch Name und Schlüssel.
+    ok(
+        &mut e,
+        json!({"op":"switch","staff":1,"slot":0,"profile":"violoncello"}),
+    );
+    let list = ok(&mut e, json!({"op":"instruments"}))["instruments"].clone();
+    assert_eq!(list[1]["long"], "Violoncello");
+    // Takte löschen, einfügen und umrechnen lassen den Wechsel am Taktstrich.
+    ok(&mut e, json!({"op":"removebar","bar":1,"full":true}));
+    assert_eq!(found(&mut e, "switch")[0]["slot"], json!(4 * Q));
+    ok(&mut e, json!({"op":"removebar","bar":1,"full":true}));
+    assert_eq!(found(&mut e, "switch")[0]["slot"], json!(4 * Q));
+    assert_eq!(height(&mut e, 1), 0);
+    let joined = e.request(br#"{"op":"joinbars","bar":0}"#);
+    assert!(joined["error"].as_str().unwrap().contains("wechselt"));
+}
+/// MS-272: Pizzicato ab Takt 3, arco ab 5, auch beim Einstieg in Takt 4.
+#[test]
+fn ms272_a_written_technique_sounds() {
+    let mut e = new(6, "4/4", &["violin"]);
+    for bar in 0..6 {
+        put(&mut e, 0, bar * 4 * Q, 4, 0);
+    }
+    write(&mut e, "text", 8 * Q, "pizz.");
+    write(&mut e, "text", 16 * Q, "arco");
+    let programs = |start: usize| -> Vec<_> {
+        let score = &e.session.document().scores[0];
+        let line = velin_playback::Timeline::piano(score, start, 1., None).unwrap();
+        line.notes.iter().map(|n| n.color.program).collect()
+    };
+    let (bow, pluck) = (None, Some(45));
+    assert_eq!(programs(0), [bow, bow, pluck, pluck, bow, bow]);
+    assert_eq!(programs(12 * Q), [pluck, bow, bow]);
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert!(text.contains("<sound pizzicato=\"yes\"/>") && text.contains("pizzicato=\"no\""));
+    // Im MIDI wechselt das Programm, die Töne bleiben beim Import eine Stimme.
+    let path = std::env::temp_dir().join(format!("{}.mid", id().unwrap()));
+    ok(&mut e, json!({"op":"midi","path":path}));
+    let bytes = std::fs::read(&path).unwrap();
+    let programs: Vec<_> = bytes
+        .windows(2)
+        .filter(|w| w[0] == 0xC0 && matches!(w[1], 40 | 45))
+        .map(|w| w[1])
+        .collect();
+    assert_eq!(programs, [40, 45, 40]);
+    let mut back = Editor::new().unwrap();
+    ok(&mut back, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    let list = ok(&mut back, json!({"op":"instruments"}))["instruments"].clone();
+    assert_eq!(
+        (list.as_array().unwrap().len(), &list[0]["profile"]),
+        (1, &json!("violin"))
+    );
+}
+/// MS-273: Dämpfer und Spielweise an einer Marke, ihr Druck ist verborgen.
+#[test]
+fn ms273_a_hidden_mark_keeps_its_sound() {
+    let mut e = new(2, "4/4", &["violin"]);
+    put(&mut e, 0, 0, 4, 0);
+    put(&mut e, 0, 4 * Q, 4, 0);
+    write(&mut e, "text", 4 * Q, "con sord., pizz.");
+    let mark = found(&mut e, "text")[0].clone();
+    assert_eq!(mark["technique"], "gezupft, mit Dämpfer");
+    let last = |e: &Editor| heard(e).last().unwrap().color;
+    let both = last(&e);
+    assert!(both.muted && both.program == Some(45));
+    ok(
+        &mut e,
+        json!({"op":"voicing","id":mark["id"],"hidden":true}),
+    );
+    let mut again = reopened(&mut e);
+    for e in [&mut e, &mut again] {
+        assert_eq!(found(e, "text")[0]["hidden"], true);
+        assert_eq!(last(e), both);
+    }
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut back = Editor::new().unwrap();
+    ok(&mut back, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(found(&mut back, "text")[0]["hidden"], true);
+    assert_eq!(last(&back), both);
+    ok(
+        &mut e,
+        json!({"op":"voicing","id":mark["id"],"silent":true}),
+    );
+    assert_eq!(last(&e), velin_playback::Color::default());
+    // Gedämpft klingt leiser, und zwar vor allem in der Höhe.
+    let power = |e: &Editor| {
+        let mut player = e.player(4 * Q, 1., None, true, Guests::default()).unwrap();
+        let mut sound = vec![0.; 48_000];
+        player.render(&mut sound);
+        sound.iter().map(|x| f64::from(x * x)).sum::<f64>()
+    };
+    let open = power(&e);
+    ok(
+        &mut e,
+        json!({"op":"voicing","id":mark["id"],"silent":false}),
+    );
+    assert!(power(&e) < 0.8 * open);
+}
+/// MS-279: Kammerton 442 Hz und eine ungleichstufige Stimmung.
+#[test]
+fn ms279_the_tuning_is_measurable() {
+    let mut e = new(1, "4/4", &["violin"]);
+    // Frequenz aus den Nulldurchgängen einer Sekunde reinen Tons.
+    let hertz = |e: &mut Editor, pitch: i64| {
+        put(e, 0, 0, pitch, 0);
+        let mut player = e.player(0, 0.5, None, true, Guests::default()).unwrap();
+        let mut sound = vec![0.; 2 * 96_000];
+        player.render(&mut sound);
+        ok(e, json!({"op":"undo"}));
+        let left: Vec<f32> = sound.iter().step_by(2).copied().collect();
+        let zero = |i: usize| {
+            let (a, b) = (f64::from(left[i]), f64::from(left[i + 1]));
+            (a <= 0. && b > 0.).then(|| i as f64 - a / (b - a))
+        };
+        let all: Vec<_> = (4800..90_000).filter_map(zero).collect();
+        48_000. * (all.len() - 1) as f64 / (all[all.len() - 1] - all[0])
+    };
+    let cents = |a: f64, b: f64| 1200. * (a / b).log2();
+    assert!((hertz(&mut e, 5) - 440.).abs() < 0.1);
+    ok(&mut e, json!({"op":"tuning","reference":4420}));
+    assert!((hertz(&mut e, 5) - 442.).abs() < 0.1);
+    ok(&mut e, json!({"op":"tuning","temperament":"werckmeister"}));
+    let (a, c) = (hertz(&mut e, 5), hertz(&mut e, 7));
+    assert!((a - 442.).abs() < 0.1);
+    // Kleine Terz A–C nach Werckmeister III: 1200 − 888,27 = 311,73 Cent.
+    assert!((cents(c, a) - 311.73).abs() < 0.5, "{}", cents(c, a));
+    let again = reopened(&mut e);
+    let own = again.mixer().unwrap()["tuning"].clone();
+    assert_eq!(
+        (&own["reference"], &own["temperament"]),
+        (&json!(4420), &json!("werckmeister"))
+    );
+    let bad = e.request(br#"{"op":"tuning","reference":300}"#);
+    assert!(bad["error"].is_string());
+}

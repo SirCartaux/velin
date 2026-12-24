@@ -144,7 +144,7 @@ pub(super) fn written(score: &Score, staff: usize, bar: usize) -> Result<(Signat
     match &own {
         KeySignature::Free | KeySignature::Atonal => Ok((Signature::default(), 0)),
         KeySignature::Custom { .. } => {
-            let by = ensemble::concert(score, staff).transposition();
+            let by = ensemble::concert(score, staff, bar).transposition();
             if by.diatonic_steps() % 7 == 0 && by.chromatic_semitones() % 12 == 0 {
                 return Ok((sounding(&own)?, 0));
             }
@@ -153,7 +153,7 @@ pub(super) fn written(score: &Score, staff: usize, bar: usize) -> Result<(Signat
             Ok((Signature { fifths: 0, free }, 0))
         }
         KeySignature::Key { .. } => {
-            let (fifths, step) = lens::written_key(score, staff, supported(&own)?);
+            let (fifths, step) = lens::written_key(score, staff, bar, supported(&own)?);
             Ok((Signature::usual(fifths), step))
         }
     }
@@ -211,11 +211,13 @@ pub(super) fn apply_to_bars(
 }
 
 /// Entfernt einen Takt. Die Tonart rechts der Naht bleibt erhalten.
-pub(super) fn remove_bar(score: &Score, bar: usize) -> Result<Box<dyn EditCommand>> {
+pub(super) fn remove_bar(document: &Document, bar: usize) -> Result<Box<dyn EditCommand>> {
+    let score = &document.scores[0];
     let target = score.measures.get(bar).ok_or("Der Takt fehlt.")?;
     let delete = DeleteMeasureCommand::new(score.id(), target.id());
     let mut steps: Vec<Box<dyn EditCommand>> =
-        super::form::without(score, bar)?.into_iter().collect();
+        super::switch::without(document, bar)?.into_iter().collect();
+    steps.extend(super::form::without(score, bar)?);
     steps.extend(super::clefs::without(score, bar)?);
     let mut changes = score.staves().flat_map(|s| &s.key_track);
     let starts_here = changes.any(|c| c.anchor.measure_id() == Some(target.id()));

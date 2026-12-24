@@ -274,7 +274,6 @@ impl Editor {
         if doc.scores.len() != 1
             || score.instruments.is_empty()
             || !(1..=MAX_BARS).contains(&score.measures.len())
-            || score.instruments.iter().any(|i| !i.change_lane.is_empty())
             || !score.time_tracks.is_empty()
             || score.tuplets.iter().any(|t| t.parent.is_some())
             || score.measures.iter().enumerate().any(|(i, m)| {
@@ -345,9 +344,7 @@ impl Editor {
                 continue;
             };
             let usual = usuals[line];
-            let usual_concert = ensemble::concert(score, line);
-            let range = score.instrument_at(line).filter(|i| i.kit.is_none());
-            let range = range.and_then(|i| i.playing_range);
+            let player = score.instrument_at(line).filter(|i| i.kit.is_none());
             if staff.measures.len() != bars.len()
                 || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
                 || staff.source.is_some()
@@ -357,7 +354,12 @@ impl Editor {
             let mut bars_of_line = Vec::with_capacity(bars.len());
             for (bar, measure) in staff.measures.iter().enumerate() {
                 let mut entries = Vec::new();
+                let range = player.and_then(|i| match score.change_at(i, bar) {
+                    Some(change) => change.playing_range,
+                    None => i.playing_range,
+                });
                 let middle = bars[bar].middle(row, usual);
+                let usual_concert = ensemble::concert(score, line, bar);
                 for e in measure.voices.voices.iter().flatten() {
                     let tick = TickGrid::ticks(e.offset)?;
                     let ticks = grid.duration(e)?;
@@ -578,6 +580,7 @@ impl Editor {
         labels.extend(expression::within(repeats::labels(score, &grid)?, &shown));
         repeats::blank(&labels, &mut bars);
         labels.extend(form::labels(score, &grid));
+        labels.extend(expression::within(switch::labels(score, &grid)?, &shown));
         form::barlines(score, &grid, &mut bars);
         for (mark, width) in labels.iter().filter_map(|m| Some((m, labels::needed(m)?))) {
             let place = |key: &str| mark[key].as_u64().unwrap_or(0) as usize;

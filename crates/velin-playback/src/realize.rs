@@ -1,5 +1,6 @@
 //! Ausführung der geschriebenen Noten: Haltebögen, klingende Längen,
 //! Akzente, Legatobögen, Verzierungen, Tremoli und Atemzeichen.
+use crate::color::{Color, Colors};
 use crate::level::Heard;
 use crate::swing::Swing;
 use crate::{Clock, Cut, Note, RATE, Result, Timing};
@@ -120,6 +121,7 @@ pub(crate) struct Piece<'a> {
     pairs: HashMap<usize, (usize, u32, bool)>,
     last: usize,
     pauses: Vec<usize>,
+    pub colors: Option<Colors>,
 }
 
 impl<'a> Piece<'a> {
@@ -195,7 +197,13 @@ impl<'a> Piece<'a> {
             pairs: HashMap::new(),
             last,
             pauses: Vec::new(),
+            colors: None,
         })
+    }
+    /// Klangfarbe einer Zeile an einer Stelle.
+    fn color(&self, staff: usize, slot: usize) -> Color {
+        let own = self.colors.as_ref();
+        own.map_or(Color::default(), |c| c.at(self.channels[staff], slot))
     }
     /// Ende des letzten Einsatzes.
     pub const fn last(&self) -> usize {
@@ -409,6 +417,7 @@ impl<'a> Piece<'a> {
                     channel: self.channels[staff],
                     rings: false,
                     glide: 0,
+                    color: self.color(staff, slot),
                 })
             })
             .collect()
@@ -431,6 +440,7 @@ impl<'a> Piece<'a> {
             let voice = sound.event.voice.index();
             let level = heard.at(sound.staff, voice, sound.from, sound.signs.accent);
             let top = pitches(sound.event).flatten().map(|p| p.1).max();
+            let color = self.color(sound.staff, sound.from);
             let mut emit = |note: Note| {
                 let end = if cut.closed {
                     note.end.min(clock.stop(cut.to))
@@ -441,6 +451,7 @@ impl<'a> Piece<'a> {
                     notes.push(Note {
                         start: note.start.saturating_sub(origin),
                         end: end - origin,
+                        color,
                         ..note
                     });
                 }
@@ -458,6 +469,7 @@ impl<'a> Piece<'a> {
                         channel: self.channels[sound.staff],
                         rings: false,
                         glide: 0,
+                        color,
                     });
                 })
             };
@@ -482,6 +494,7 @@ impl<'a> Piece<'a> {
                         channel: self.channels[sound.staff],
                         rings: false,
                         glide: 0,
+                        color,
                     };
                     let base = sound.event.base_value.exponent().saturating_add(1).min(-2);
                     let unit = TickGrid::WHOLE as f64 / 2f64.powi(i32::from(-base) + count as i32);
@@ -547,6 +560,7 @@ impl<'a> Piece<'a> {
                     channel: self.channels[sound.staff],
                     rings: false,
                     glide: 0,
+                    color,
                 };
                 let mut own = Vec::new();
                 let signs = sound.signs;
@@ -800,9 +814,9 @@ impl Keys {
         let EventKind::Chord { heads } = &sound.event.kind else {
             return midi;
         };
-        let (Some(head), Some(part)) = (
+        let (Some(head), Some(_)) = (
             heads.iter().find(|h| h.id() == head),
-            score.instrument_at(sound.staff),
+            score.staff_at(sound.staff),
         ) else {
             return midi;
         };
@@ -811,7 +825,9 @@ impl Keys {
         }
         // Stufe in der klingenden Partitur, danach ihr Vorzeichen.
         let written = i64::from(head.written.octave()) * 7 + head.written.step() as i64;
-        let own = written + i64::from(part.transposition.diatonic_steps());
+        let bar = score.measure_index(sound.event.measure_id).unwrap_or(0);
+        let sounds = score.transposition_at(sound.staff, bar);
+        let own = written + i64::from(sounds.diatonic_steps());
         let key = self.bars.get(&sound.event.measure_id);
         let height = |step: i64| {
             let letter = step.rem_euclid(7) as usize;

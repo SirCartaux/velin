@@ -581,6 +581,29 @@ impl Score {
         lines.nth(index)
     }
 
+    /// Instrumentenwechsel, der in einem Takt gilt. Wechsel beginnen am
+    /// Taktanfang.
+    #[must_use]
+    pub fn change_at<'a>(
+        &self,
+        instrument: &'a Instrument,
+        bar: usize,
+    ) -> Option<&'a InstrumentChange> {
+        let place = |time: TimeAnchor| self.measure_index(time.measure_id()?);
+        let mut own = instrument.change_lane.iter().rev();
+        let last = own.find(|c| place(c.start).is_some_and(|b| b <= bar))?;
+        let over = last.end.and_then(place).is_some_and(|b| b <= bar);
+        (!over).then_some(last)
+    }
+    /// Transposition einer Zeile in einem Takt.
+    #[must_use]
+    pub fn transposition_at(&self, staff: usize, bar: usize) -> Transposition {
+        let Some(own) = self.instrument_at(staff) else {
+            return Transposition::IDENTITY;
+        };
+        self.change_at(own, bar)
+            .map_or(own.transposition, |c| c.transposition)
+    }
     /// Sucht eine Zeile im Satz.
     #[must_use]
     pub fn staff(&self, staff_id: ObjectId) -> Option<&Staff> {

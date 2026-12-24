@@ -768,7 +768,7 @@ pub(super) fn cleaned(
 }
 /// Entfernt ein Zeichen, einen Text, eine Klammer oder einen Sprung.
 pub(super) fn discard(session: &mut DocumentSession, id: &str) -> Result<()> {
-    if super::frames::discard(session, id)? {
+    if super::frames::discard(session, id)? || super::switch::discard(session, id)? {
         return Ok(());
     }
     let score = &session.document().scores[0];

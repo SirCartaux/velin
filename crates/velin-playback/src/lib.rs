@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 mod chords;
 mod clock;
+pub mod color;
 pub mod form;
 mod level;
 mod realize;
@@ -11,6 +12,7 @@ pub mod tempo;
 pub mod wedge;
 pub use clock::Point;
 use clock::{Clock, Tempo, Timing};
+pub use color::Color;
 use std::collections::HashMap;
 use velin_model::{
     Mark, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid,
@@ -34,6 +36,8 @@ pub struct Note {
     pub rings: bool,
     /// Semitones the pitch slides until the end.
     pub glide: i8,
+    /// Sound differing from the usual one of its channel.
+    pub color: Color,
 }
 impl Note {
     /// The chromatic steps of a slide, for sounds without gliding pitch.
@@ -275,6 +279,7 @@ impl<'a> Context<'a> {
             }
         }
         chords.sort_by_key(|c| (c.0, c.1.creation_order));
+        piece.colors = Some(color::Colors::read(score, grid, omitted)?);
         piece.settle();
         swing::apply(&mut piece, score, grid, &timing, &mut swings)?;
         Ok(Self {
@@ -333,13 +338,15 @@ impl Timeline {
         })
     }
     /// The given keys of one staff, struck once.
-    pub fn strike(score: &Score, staff: usize, keys: &[u8]) -> Result<Self> {
+    pub fn strike(score: &Score, staff: usize, slot: usize, keys: &[u8]) -> Result<Self> {
         let mut first = 0;
         let own = score.instruments.iter().position(|part| {
             first += part.staves.len();
             staff < first
         });
         let own = channel(own.ok_or("Unbekannte Besetzung")?);
+        let grid = TickGrid::new(score)?;
+        let color = color::Colors::read(score, &grid, |_| false)?.at(own, slot);
         let note = |&midi: &u8| Note {
             start: 0,
             end: realize::SAMPLE,
@@ -349,6 +356,7 @@ impl Timeline {
             channel: own,
             rings: false,
             glide: 0,
+            color,
         };
         let mut notes: Vec<_> = keys.iter().map(note).collect();
         drums(score, &mut notes);

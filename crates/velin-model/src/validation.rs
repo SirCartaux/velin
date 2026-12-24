@@ -1677,6 +1677,9 @@ impl Document {
             }
             mixer_tracks.insert(track.id(), track);
         }
+        if self.mixer.tuning.is_some_and(|t| !t.is_valid()) {
+            return Err(invalid(ValidationCode::InvalidMixer));
+        }
         validate_mixer(self, &mixer_tracks)?;
 
         for score in &self.scores {

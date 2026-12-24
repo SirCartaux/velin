@@ -219,6 +219,8 @@ void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
     const auto rows = m_systems.size();
     m_expression.clear();
     m_expression.resize(rows);
+    m_silent.clear();
+    m_silent.resize(rows);
     m_staff.resize(rows);
     m_staffParts.resize(rows);
     for (int row = 0; row < rows; ++row) {
@@ -300,6 +302,7 @@ void ScorePage::setFrame(const QJsonObject& frame) {
     m_staff.clear();
     m_staffParts.clear();
     m_expression.clear();
+    m_silent.clear();
     rebuildTitle();
 }
 qreal ScorePage::rowEnd(int row) const {
@@ -706,10 +709,11 @@ void ScorePage::drawWave(QPainterPath& path, QPointF from, QPointF to, bool arro
 void ScorePage::setMarks(const QJsonArray& marks) {
     if (marks == m_marks)
         return;
-    for (auto& path : m_expression) {
-        path = QPainterPath();
-        path.setFillRule(Qt::WindingFill);
-    }
+    for (auto* layer : {&m_expression, &m_silent})
+        for (auto& path : *layer) {
+            path = QPainterPath();
+            path.setFillRule(Qt::WindingFill);
+        }
     m_markParts.clear();
     m_spots.clear();
     m_outlines.clear();
@@ -910,8 +914,9 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         }
         for (auto it = own.begin(); it != own.end(); ++it) {
             it.value().setFillRule(Qt::WindingFill);
-            place(m_expression[it.key()], m_markParts, name, m_layout.at(it.key()).page, it.value(),
-                  thin);
+            // Verborgenes bleibt am Bildschirm blass sichtbar und wird nie gedruckt.
+            auto& layer = m.value(QStringLiteral("hidden")).toBool() ? m_silent : m_expression;
+            place(layer[it.key()], m_markParts, name, m_layout.at(it.key()).page, it.value(), thin);
         }
     }
     m_marks = marks;
@@ -1166,7 +1171,8 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
                (m_geometry.at(i)[QStringLiteral("right")].toDouble() < seen.left() - 60 ||
                 m_geometry.at(i)[QStringLiteral("origin")].toDouble() > seen.right() + 120);
     };
-    if (target == Target::Screen) {
+    const bool guides = target == Target::Screen && m_guides;
+    if (guides) {
         painter.save();
         painter.setPen(QPen(QColor(128, 128, 128, 70), 1, Qt::DashLine));
         for (const auto& [row, box] : m_outlines)
@@ -1184,6 +1190,9 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
             continue;
         painter.fillPath(m_staff.at(row), ink);
         painter.fillPath(m_expression.at(row), ink);
+        const QColor pale(ink.red(), ink.green(), ink.blue(), 80);
+        if (guides)
+            painter.fillPath(m_silent.at(row), pale);
         const auto [first, bars] = m_systems.at(row);
         for (int staff = 0; staff < staves; ++staff) {
             if (isHidden(row, staff))
@@ -1196,12 +1205,16 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
                     painter.fillPath(bar.ink, ink);
                     for (const auto& [head, color] : bar.tints)
                         painter.fillPath(head, dark ? color.lighter(135) : color);
-                    if (target == Target::Screen)
-                        painter.fillPath(bar.ghost, QColor(ink.red(), ink.green(), ink.blue(), 80));
+                    if (guides)
+                        painter.fillPath(bar.ghost, pale);
                 }
             painter.restore();
         }
     }
+}
+void ScorePage::setGuides(bool on) {
+    m_guides = on;
+    update();
 }
 void ScorePage::paint(QPainter* painter) {
     if (m_bars.size() != m_geometry.size() * m_frame.staves.size())

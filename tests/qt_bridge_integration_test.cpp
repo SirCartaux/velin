@@ -105,6 +105,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void collectsPalettes();
     void rebindsKeys();
     void tailorsTheWorkspace();
+    void changesInstrumentsAndTuning();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -6867,6 +6868,116 @@ void QtBridgeIntegrationTest::tailorsTheWorkspace() {
              QStringLiteral("Triolen und andere Teilungen"));
     QTest::qWait(80);
     bench.shoot(QStringLiteral("help"));
+}
+
+void QtBridgeIntegrationTest::changesInstrumentsAndTuning() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 860);
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Wechsel"},
+                {"ensemble", QJsonArray{"flute", "violin"}}});
+    const int whole = 20160;
+    for (int bar = 0; bar < 4; ++bar)
+        for (int staff = 0; staff < 2; ++staff)
+            bench.send({{"op", "insert"},
+                        {"staff", staff},
+                        {"slot", bar * whole},
+                        {"pitch", staff ? 4 : 7},
+                        {"length", 0}});
+    bench.send({{"op", "text"},
+                {"kind", "text"},
+                {"staff", 1},
+                {"slot", whole},
+                {"text", "con sord., pizz."}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QTest::qWait(80);
+    const auto mark = [&](const QString& kind) {
+        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray())
+            if (item[QStringLiteral("kind")].toString() == kind)
+                return item.toObject();
+        return QJsonObject();
+    };
+    const auto say = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+    };
+    // Auswahl mit der Tastatur: suchen, Eingabetaste.
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 2 * whole);
+    say("instrumentwechsel");
+    QTRY_VERIFY(bench.item(QStringLiteral("switchSearch")));
+    QTest::qWait(80);
+    for (const char c : {'p', 'i', 'c', 'c'})
+        QTest::keyClick(window, c);
+    QTest::qWait(80);
+    bench.shoot(QStringLiteral("picker"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(mark(QStringLiteral("switch"))[QStringLiteral("profile")].toString(),
+                 QStringLiteral("piccolo"));
+    QTest::qWait(80);
+    bench.shoot(QStringLiteral("changed"));
+    // Der Name lässt sich wählen und mit der Löschtaste entfernen.
+    const auto name =
+        QStringLiteral("mark/") + mark(QStringLiteral("switch"))[QStringLiteral("id")].toString();
+    QMetaObject::invokeMethod(window, "choosePart", Q_ARG(QVariant, name));
+    QTest::qWait(80);
+    QCOMPARE(window->property("partName").toString(), QStringLiteral("Instrumentenwechsel"));
+    QTest::keyClick(window, Qt::Key_Delete);
+    QTRY_VERIFY(mark(QStringLiteral("switch")).isEmpty());
+    bench.send({{"op", "undo"}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+
+    // Druck und Wirkung einer Spielanweisung.
+    const auto text =
+        QStringLiteral("mark/") + mark(QStringLiteral("text"))[QStringLiteral("id")].toString();
+    window->setProperty("propertiesOpen", true);
+    QMetaObject::invokeMethod(window, "choosePart", Q_ARG(QVariant, text));
+    QTRY_VERIFY(bench.item(QStringLiteral("techniquePrinted")));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("techniquePrinted")));
+    QTRY_VERIFY(mark(QStringLiteral("text"))[QStringLiteral("hidden")].toBool());
+    QTest::qWait(80);
+    bench.shoot(QStringLiteral("hidden"));
+    QVERIFY(bench.click(QStringLiteral("techniqueSounds")));
+    QTRY_VERIFY(mark(QStringLiteral("text"))[QStringLiteral("silent")].toBool());
+    // Die Druckprobe zeigt den Text nicht.
+    window->setProperty("propertiesOpen", false);
+    const int view = window->property("viewMode").toInt();
+    window->setProperty("viewMode", 2);
+    QTest::qWait(300);
+    bench.shoot(QStringLiteral("proof"));
+    window->setProperty("viewMode", view);
+    QTest::qWait(80);
+
+    // Kammerton und Temperatur.
+    const auto tuning = [&] {
+        return bench.send({{"op", "mixer"}})[QStringLiteral("tuning")].toObject();
+    };
+    say("stimmung 442 werckmeister");
+    QCOMPARE(tuning()[QStringLiteral("reference")].toInt(), 4420);
+    QCOMPARE(tuning()[QStringLiteral("temperament")].toString(), QStringLiteral("werckmeister"));
+    window->setProperty("mixerOpen", true);
+    QTRY_VERIFY(bench.item(QStringLiteral("tuningButton")));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("tuningButton")));
+    QTRY_VERIFY(bench.item(QStringLiteral("tuningMore")));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("tuningMore")));
+    QCOMPARE(tuning()[QStringLiteral("reference")].toInt(), 4430);
+    QVERIFY(bench.click(QStringLiteral("root-2")));
+    QCOMPARE(tuning()[QStringLiteral("root")].toInt(), 2);
+    auto* cents = bench.item(QStringLiteral("cents-4"));
+    QVERIFY(cents);
+    cents->forceActiveFocus();
+    cents->setProperty("text", QStringLiteral("-13,7"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(tuning()[QStringLiteral("temperament")].toString(), QStringLiteral("own"));
+    QCOMPARE(tuning()[QStringLiteral("cents")].toArray().at(4).toInt(), -137);
+    QTest::qWait(80);
+    bench.shoot(QStringLiteral("tuning"));
 }
 
 int main(int argc, char** argv) {

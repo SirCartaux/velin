@@ -67,12 +67,9 @@ impl<'a> Source<'a> {
         }
         Ok(found)
     }
-    fn transposition(&self, staff: usize) -> Transposition {
-        let instrument = self.score.instrument_at(staff);
-        instrument.map_or(Transposition::IDENTITY, |i| i.transposition)
-    }
-    fn written(&self, head: &NoteHead, from: usize, to: usize) -> Result<WrittenPitch> {
-        let (from, to) = (self.transposition(from), self.transposition(to));
+    fn written(&self, head: &NoteHead, bar: usize, from: usize, to: usize) -> Result<WrittenPitch> {
+        let of = |staff| self.score.transposition_at(staff, bar);
+        let (from, to) = (of(from), of(to));
         Ok(rewrite(head.written, from, to)?)
     }
     /// Beginn und Ende im Takt.
@@ -225,7 +222,7 @@ fn write(
         let kit = score.instrument_at(part.to.staff);
         let kit = kit.and_then(|i| i.kit.as_ref());
         for head in &part.heads {
-            let written = source.written(head, part.from.staff, part.to.staff)?;
+            let written = source.written(head, part.bar, part.from.staff, part.to.staff)?;
             let same = heads(event).iter().find(|h| h.written == written);
             if let Some(same) = same {
                 copies.insert((head.id(), part.to), same.id());
@@ -258,7 +255,7 @@ fn write(
                 .any(|h| top.is_some_and(|t| t.id() == h.id()))
         {
             event.grace = copy_grace(&part.event.grace, order, kit, |h| {
-                source.written(h, part.from.staff, part.to.staff)
+                source.written(h, part.bar, part.from.staff, part.to.staff)
             })?;
         }
     }
@@ -454,8 +451,8 @@ fn joins(source: &Source, a: Lane, b: Lane, target: usize) -> Result<bool> {
                 }
                 for h in heads(one) {
                     for k in heads(two) {
-                        let h = source.written(h, a.staff, target)?;
-                        let k = source.written(k, b.staff, target)?;
+                        let h = source.written(h, bar, a.staff, target)?;
+                        let k = source.written(k, bar, b.staff, target)?;
                         // Zwei Vorzeichen an derselben Stelle brauchen zwei Stimmen.
                         if h != k && (h.step(), h.octave()) == (k.step(), k.octave()) {
                             return Ok(false);

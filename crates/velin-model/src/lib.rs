@@ -48,6 +48,7 @@ mod rhythm;
 pub mod serde_u64;
 mod structure;
 mod style;
+mod tuning;
 mod validation;
 mod view;
 
@@ -82,6 +83,7 @@ pub use structure::{
     Staff, StaffFamily, StaffMeasure, StaffType, VoiceNumber, Voices,
 };
 pub use style::{Style, StyleSetting, StyleValue};
+pub use tuning::{Temperament, Tuning};
 pub use validation::{ValidationCode, ValidationError};
 pub use view::{PitchDisplay, Placement, ScoreView, ViewKind, ViewSource, ViewStaff, VoiceMask};
 

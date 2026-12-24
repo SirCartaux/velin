@@ -152,9 +152,9 @@ fn fits(
     (from, to): (usize, usize),
     by: i8,
 ) -> Result<()> {
-    let concert = ensemble::concert(score, staff).lifted(by);
     let line = score.staff_at(staff).ok_or("Notenzeile fehlt")?;
     for (bar, measure) in line.measures.iter().enumerate() {
+        let concert = ensemble::concert(score, staff, bar).lifted(by);
         for event in measure.voices.voices.iter().flatten() {
             let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
             let EventKind::Chord { heads } = &event.kind else {

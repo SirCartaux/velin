@@ -136,6 +136,7 @@ const doing = [
     ["newPage", "Neue Seite ab hier", "Takt und Form", "", "neue seite"],
     ["split", "Takt am Cursor teilen", "Takt und Form", "", "takt teilen"],
     ["join", "Mit dem nächsten Takt verbinden", "Takt und Form", "", "takte verbinden"],
+    ["switch", "Instrument wechseln", "Takt und Form", "", "instrumentwechsel"],
 
     ["treble", "Violinschlüssel", "Schlüssel", "", "schlüssel violin", "\ue050"],
     ["bass", "Bassschlüssel", "Schlüssel", "", "schlüssel bass", "\ue062"],
@@ -143,6 +144,7 @@ const doing = [
     ["tenor", "Tenorschlüssel", "Schlüssel", "", "schlüssel tenor", "\ue05c"],
     ["drums", "Schlagzeugschlüssel", "Schlüssel", "", "schlüssel schlagzeug", "\ue069"],
 
+    ["tuning", "Stimmung und Kammerton", "Werkzeuge", "", "stimmung"],
     ["ambitus", "Ambitus", "Werkzeuge", "", "ambitus"],
     ["clean", "Satzbild bereinigen", "Werkzeuge", "", "bereinigen"],
     ["snippet", "Ausschnitt als Bild", "Werkzeuge", "", "ausschnitt"],
@@ -226,7 +228,7 @@ const help = [
     ["form", "Wiederholungen und Sprünge", "klammer segno coda da capo", ["Wähle die Takte und schreibe wiederholung, klammer 1 oder segno ins Befehlsfeld. Die Wiedergabe folgt der Form.", "Eine unvollständige Form nennt die Wiedergabe mit dem Takt, an dem etwas fehlt."]],
     ["seite", "Seite und Umbrüche", "layout papier rand umbruch abstand", ["Das Menü Seite unten rechts richtet Papier, Ränder, Notengröße und Abstände ein. neue zeile und neue seite setzen Umbrüche.", "Die Druckprobe zeigt, was auf dem Papier steht."]],
     ["auszuege", "Partitur und Auszüge", "stimme stimmen transponierend", ["Unten rechts wechselst du zwischen Partitur und Auszug. Beide zeigen dieselben Noten, jede Änderung gilt für beide.", "Lagen von Zeichen folgen der Partitur, bis du sie im Auszug verschiebst. K koppelt sie wieder."]],
-    ["klang", "Wiedergabe und Mischer", "abspielen lautstärke panorama audio unit instrument effekt", ["Leertaste spielt ab der gewählten Note, noch einmal hält an. ⌥ Leertaste spielt dort weiter, wo die Pause begann.", "Im Mischer hat jedes Instrument Pegel, Panorama, Stumm, Solo, Effekte und auf Wunsch eine Audio Unit als Klang."]],
+    ["klang", "Wiedergabe und Mischer", "abspielen lautstärke panorama audio unit instrument effekt pizzicato dämpfer stimmung hertz instrumentenwechsel", ["Leertaste spielt ab der gewählten Note, noch einmal hält an. ⌥ Leertaste spielt dort weiter, wo die Pause begann.", "Im Mischer hat jedes Instrument Pegel, Panorama, Stumm, Solo, Effekte und auf Wunsch eine Audio Unit als Klang.", "Texte wie pizz., arco, con sord. oder senza sord. ändern den Klang ab ihrer Stelle. In den Eigenschaften lässt sich ihr Druck oder ihre Wirkung abschalten.", "instrumentwechsel Piccolo im Befehlsfeld wechselt das Instrument ab dem gewählten Takt. stimmung 442 stellt den Kammerton."]],
     ["schlagzeug", "Schlagzeug", "drums set pads", ["In einer Schlagzeugzeile setzen Buchstaben und Pads die Schläge. Das Set mit Tasten, Köpfen und Plätzen öffnet set im Befehlsfeld."]],
     ["austausch", "Import und Export", "musicxml midi pdf audio datei", ["Öffnen liest Vélin, MusicXML und MIDI. Ein Bericht nennt, was nicht übernommen wurde.", "Export schreibt PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML und MIDI."]],
     ["anpassen", "Paletten, Tasten und Arbeitsbereiche", "einstellungen tastenkürzel werkzeugleiste anpassen", ["Eigene Paletten sammeln, was du oft brauchst, auch eigene Zeichen aus einem Befehl. Rechtsklick auf ein Zeichen nimmt es auf.", "Unter Voreinstellungen, Tasten belegst du jeden Befehl neu. Eine vergebene Taste wird vorher genannt.", "Rechtsklick auf ein Werkzeug blendet es aus. arbeitsbereich sichern Probe merkt sich die geöffneten Leisten."]]
@@ -237,4 +239,4 @@ function helpFor(text) {
     return help.filter(h => words.every(w => (h.title + " " + h.words + " " + h.text.join(" ")).toLowerCase().includes(w)))
 }
 // Artikel zu einem gewählten Zeichen.
-const topics = { slur: "boegen", dynamic: "dynamik", hairpin: "dynamik", tempo: "tempo", lyric: "text", text: "text", expression: "text", score: "text", mark: "text", chord: "akkorde", volta: "form", segno: "form", coda: "form", jump: "form", place: "form", meter: "takte", key: "tonart", clef: "tonart", turn: "tonart" }
+const topics = { slur: "boegen", dynamic: "dynamik", hairpin: "dynamik", tempo: "tempo", lyric: "text", text: "text", expression: "text", score: "text", mark: "text", chord: "akkorde", switch: "klang", volta: "form", segno: "form", coda: "form", jump: "form", place: "form", meter: "takte", key: "tonart", clef: "tonart", turn: "tonart" }

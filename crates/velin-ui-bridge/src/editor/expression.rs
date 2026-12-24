@@ -263,6 +263,40 @@ pub(super) fn within(marks: Vec<Value>, shown: &[usize]) -> Vec<Value> {
 fn snapshot(score: &Score) -> Result<Vec<Value>> {
     read(score, false)
 }
+/// Druck und Wirkung eines Textes, der eine Spielweise ansagt.
+#[derive(Deserialize)]
+pub(super) struct Voicing {
+    id: String,
+    hidden: Option<bool>,
+    silent: Option<bool>,
+}
+pub(super) fn voicing(session: &mut DocumentSession, wish: &Voicing) -> Result<()> {
+    let score = &session.document().scores[0];
+    let mut marks = score.marks.clone();
+    let mark = marks.iter_mut().find(|m| m.id().to_string() == wish.id);
+    let mark = mark.ok_or("Dieser Text ist nicht mehr da.")?;
+    let MarkParameters::Text(text) = &mark.parameters else {
+        return Err("Nur Texte lassen sich so einstellen.".into());
+    };
+    let kind = matches!(mark.kind, MarkKind::Text | MarkKind::Expression);
+    if !kind || velin_playback::color::technique(text).is_none() {
+        return Err("Dieser Text sagt keine Spielweise an.".into());
+    }
+    if let Some(hidden) = wish.hidden {
+        mark.visible = !hidden;
+    }
+    if let Some(silent) = wish.silent {
+        mark.playback = match silent {
+            true => PlaybackMode::Off,
+            false => PlaybackMode::Auto,
+        };
+    }
+    if marks != score.marks {
+        let command = SetMarksCommand::new(score.id(), marks);
+        session.execute(Box::new(command))?;
+    }
+    Ok(())
+}
 pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
     let texts = texts::Reader::new(score, written)?;
     // Erste Zeile jedes Instruments, dort steht seine Dynamik.
@@ -298,9 +332,13 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
             // Haltebögen und Zeichen an Noten liest der Satz selbst.
             continue;
         }
-        if let (true, MarkAnchor::Position { time }) = (mark.visible, mark.anchor) {
+        let worded = matches!(mark.kind, MarkKind::Text | MarkKind::Expression);
+        if let (true, MarkAnchor::Position { time }) = (mark.visible || worded, mark.anchor) {
             let staff = top(mark.scope).unwrap_or(0);
             if let Some(mut text) = texts.describe(mark, staff)? {
+                if !mark.visible {
+                    text["hidden"] = true.into();
+                }
                 text["id"] = mark.id().to_string().into();
                 text["staff"] = staff.into();
                 text["slot"] = grid.position(time)?.into();

@@ -391,6 +391,7 @@ dependencies = [
 name = "velin-playback"
 version = "0.1.0"
 dependencies = [
+ "velin-instruments",
  "velin-model",
  "velin-notation",
  "velin-time",
@@ -432,6 +433,9 @@ dependencies = [
 [[package]]
 name = "velin-tuning"
 version = "0.1.0"
+dependencies = [
+ "velin-model",
+]
 
 [[package]]
 name = "velin-ui-bridge"
@@ -450,6 +454,7 @@ dependencies = [
  "velin-playback",
  "velin-session",
  "velin-time",
+ "velin-tuning",
 ]
 
 [[package]]

@@ -97,11 +97,15 @@ pub(super) fn read(score: &Score, shown: &[usize], bars: &mut [velin_layout::Bar
             return Err(error.into());
         }
     }
-    if staves().all(|(_, s)| s.clef_track.len() == 1) {
+    let still = |i: usize| {
+        score
+            .instrument_at(i)
+            .is_none_or(|p| p.change_lane.is_empty())
+    };
+    if staves().all(|(i, s)| s.clef_track.len() == 1 && still(i)) {
         return Ok(());
     }
     for (index, staff) in staves() {
-        let sound = score.instrument_at(index).ok_or(error)?.transposition;
         let mut changes = Vec::new();
         for change in &staff.clef_track {
             let bar = change
@@ -112,11 +116,13 @@ pub(super) fn read(score: &Score, shown: &[usize], bars: &mut [velin_layout::Bar
             if change.anchor != TimeAnchor::measure_start(score.measures[bar].id()) {
                 return Err(error.into());
             }
-            changes.push((bar, look(change.clef, sound).ok_or(error)?));
+            changes.push((bar, change.clef));
         }
         for (i, bar) in bars.iter_mut().enumerate() {
             let next = changes.partition_point(|c| c.0 <= i);
-            bar.clefs.push(changes[next - 1].1);
+            let sound = score.transposition_at(index, i);
+            let own = look(changes[next - 1].1, sound).ok_or(error)?;
+            bar.clefs.push(own);
         }
     }
     Ok(())

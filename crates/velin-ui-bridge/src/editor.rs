@@ -45,6 +45,7 @@ mod sounds;
 mod spaces;
 mod spans;
 mod strokes;
+mod switch;
 mod symbols;
 mod texts;
 mod time;
@@ -374,6 +375,12 @@ enum Request {
         slot: usize,
         text: String,
     },
+    /// Wechselt das Instrument ab einem Takt.
+    Switch(switch::Wish),
+    /// Druck und Wirkung einer angesagten Spielweise.
+    Voicing(expression::Voicing),
+    /// Kammerton und Stimmung des Stücks.
+    Tuning(mixer::Pitch),
     /// Züge des Mischers, ihre Spitzenwerte und eine Änderung.
     Mixer,
     Meters,
@@ -470,8 +477,8 @@ fn execute_visible(
     command.execute(&mut trial, &mut velin_command::CommandContext::default())?;
     let score = &trial.scores[0];
     for (staff, line) in score.staves().enumerate() {
-        let concert = ensemble::concert(score, staff);
         for (bar, measure) in line.measures.iter().enumerate() {
+            let concert = ensemble::concert(score, staff, bar);
             for event in measure.voices.voices.iter().flatten() {
                 let EventKind::Chord { heads } = &event.kind else {
                     continue;
@@ -785,6 +792,9 @@ impl Editor {
             Request::Form(change) => form::change(&mut self.session, &change)?,
             Request::Repeats { on } => self.linear = !on,
             Request::Mix(change) => self.mix(&change)?,
+            Request::Switch(wish) => switch::apply(&mut self.session, &wish)?,
+            Request::Voicing(wish) => expression::voicing(&mut self.session, &wish)?,
+            Request::Tuning(wish) => mixer::tune(&mut self.session, &wish)?,
             Request::Rack(change) => self.rack(change)?,
             Request::Clef { staff, slot, text } => {
                 clefs::change(&mut self.session, staff, slot, &text)?;
@@ -1109,7 +1119,7 @@ impl Editor {
         let preview = preview.and_then(|staff| shown.get(staff).copied());
         let keys = self.audition.take();
         let timeline = if let Some(staff) = preview.filter(|_| !keys.is_empty()) {
-            velin_playback::Timeline::strike(score, staff, &keys)
+            velin_playback::Timeline::strike(score, staff, start, &keys)
         } else if preview.is_some() {
             velin_playback::Timeline::piano(score, start, speed, preview)
         } else {
@@ -1131,6 +1141,7 @@ impl Editor {
             programs: programs.collect(),
             guests: guests.instruments,
             effects: guests.effects,
+            tuning: mixer::offsets(sounding.mixer.tuning),
         };
         Some(velin_audio::Player::with(timeline.ok()?, desk, sounds))
     }

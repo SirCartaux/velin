@@ -221,7 +221,8 @@ impl<'a> Work<'a> {
     /// Anzeige an einer Stelle samt Oktavlinie.
     pub fn concert(&self, lane: Lane, slot: usize) -> Concert {
         let octaves = self.octaves.at(lane.staff, slot);
-        ensemble::concert(self.score, lane.staff).lifted(octaves)
+        let bar = self.grid.locate(slot).map_or(0, |l| l.0);
+        ensemble::concert(self.score, lane.staff, bar).lifted(octaves)
     }
     /// Unveränderter Einsatz an einer Stelle.
     fn at(&self, lane: Lane, slot: usize) -> Result<Option<&'a Event>> {
@@ -281,6 +282,23 @@ impl<'a> Work<'a> {
         }
         Ok(())
     }
+    /// Geschriebene Höhen, die an einer anderen Stelle gleich klingen.
+    pub fn carried(
+        &self,
+        lane: Lane,
+        (from, to): (usize, usize),
+        written: &[WrittenPitch],
+    ) -> Result<Vec<WrittenPitch>> {
+        let of = |slot| -> Result<Transposition> {
+            let bar = self.grid.locate(slot)?.0;
+            Ok(self.score.transposition_at(lane.staff, bar))
+        };
+        let (from, to) = (of(from)?, of(to)?);
+        let own = written
+            .iter()
+            .map(|w| velin_notation::rewrite(*w, from, to));
+        Ok(own.collect::<std::result::Result<_, _>>()?)
+    }
     pub fn event_mut(&mut self, place: Place) -> Result<&mut Event> {
         let (bar, offset) = self.grid.locate(place.slot)?;
         let events = self.edit.events_mut(place.lane, bar)?;
@@ -302,7 +320,7 @@ impl<'a> Work<'a> {
         let event_id = id()?;
         let mut heads = Vec::with_capacity(pitches.len());
         for &written in pitches {
-            heads.push(self.head(place.lane, event_id, written)?);
+            heads.push(self.head(place, event_id, written)?);
         }
         let ids = heads.iter().map(NoteHead::id).collect();
         let mut event = Event::new(EventSpec {
@@ -325,13 +343,18 @@ impl<'a> Work<'a> {
         Ok(ids)
     }
     /// Neuer Kopf aus der geschriebenen Höhe des Instruments.
-    pub fn head(&self, lane: Lane, event: ObjectId, written: WrittenPitch) -> Result<NoteHead> {
-        let instrument = self.score.instrument_at(lane.staff);
+    pub fn head(
+        &self,
+        Place { lane, slot }: Place,
+        event: ObjectId,
+        written: WrittenPitch,
+    ) -> Result<NoteHead> {
+        let bar = self.grid.locate(slot)?.0;
         let mut head = NoteHead::from_written(
             id()?,
             event,
             written,
-            instrument.map_or(Transposition::IDENTITY, |i| i.transposition),
+            self.score.transposition_at(lane.staff, bar),
             0,
             self.order,
         )?;
@@ -394,7 +417,9 @@ impl<'a> Work<'a> {
                 parts.reverse();
             }
             for part in parts {
-                let heads = self.put(Place { lane, slot: at }, part, pitches, None)?;
+                let next = Place { lane, slot: at };
+                let pitches = self.carried(lane, (slot, at), pitches)?;
+                let heads = self.put(next, part, &pitches, None)?;
                 for (&first, &second) in held.iter().zip(&heads) {
                     self.edit.tie(first, second, self.order)?;
                 }
@@ -518,9 +543,7 @@ fn set(
     };
     let EventKind::Chord { heads } = &event.kind else {
         if !pitches.is_empty() {
-            let new = pitches
-                .iter()
-                .map(|p| work.head(place.lane, event.id(), *p));
+            let new = pitches.iter().map(|p| work.head(place, event.id(), *p));
             let heads = new.collect::<Result<_>>()?;
             work.event_mut(place)?.kind = EventKind::Chord { heads };
         }
@@ -534,7 +557,7 @@ fn set(
         // Ein gebundener Akkord erhält den Ton in ganzer Länge.
         let chain = work.edit.chain(heads[0].id());
         if let Some(old) = heads.iter().find(|h| height(concert, h) == step) {
-            let new = work.head(place.lane, event.id(), written)?;
+            let new = work.head(place, event.id(), written)?;
             if new.percussion_id != old.percussion_id {
                 // Derselbe Platz trägt immer nur einen Schlag.
                 let own = work.edit.chain(old.id());
@@ -548,7 +571,7 @@ fn set(
         work.change(place.lane, &chain, |e| owners.push(e.id()))?;
         let mut added = Vec::new();
         for owner in owners {
-            let head = work.head(place.lane, owner, written)?;
+            let head = work.head(place, owner, written)?;
             added.push(head.id());
             let mut head = Some(head);
             work.change(place.lane, &chain, |e| {
@@ -666,8 +689,7 @@ pub(super) fn played(
         "flats" => EnharmonicPreference::Flats,
         _ => EnharmonicPreference::Key,
     };
-    let instrument = work.score.instrument_at(lane.staff);
-    let own = instrument.map_or(Transposition::IDENTITY, |i| i.transposition);
+    let own = work.score.transposition_at(lane.staff, bar);
     let back = Transposition::new(-own.diatonic_steps(), -own.chromatic_semitones());
     let mut pitches: Vec<WrittenPitch> = Vec::with_capacity(keys.len());
     for midi in keys {
@@ -754,7 +776,7 @@ pub(super) fn enter(session: &mut DocumentSession, wanted: &Enter) -> Result<()>
         }
         if let Some(event) = work.at(place.lane, place.slot)? {
             let id = event.id();
-            let heads = pitches.iter().map(|p| work.head(place.lane, id, *p));
+            let heads = pitches.iter().map(|p| work.head(place, id, *p));
             let heads = heads.collect::<Result<Vec<_>>>()?;
             work.event_mut(place)?.kind = EventKind::Chord { heads };
             return Ok(());
@@ -774,8 +796,8 @@ pub(super) fn write_spans(
 ) -> Result<()> {
     let names = ("chords.realize", "Akkorde ausschreiben", "Realize chords");
     run(session, names, |work| {
-        let concert = ensemble::concert(work.score, lane.staff);
         for (slot, end, pitches) in spans {
+            let concert = ensemble::concert(work.score, lane.staff, work.grid.locate(*slot)?.0);
             let own: std::result::Result<Vec<_>, _> =
                 pitches.iter().map(|p| concert.store(*p)).collect();
             work.put_span(Place { lane, slot: *slot }, *end, None, &own?, Vec::new())
@@ -970,6 +992,7 @@ pub(super) fn tie(session: &mut DocumentSession, tie: &Tie) -> Result<()> {
             let spans = work.spans(lane, bar)?;
             let before = spans.iter().find(|s| s.1 == tie.slot);
             let heads = before.map(|s| heads_of(s.2)).unwrap_or_default();
+            let before = before.map_or(tie.slot, |s| s.0);
             if heads.is_empty() {
                 return Err("Vor dieser Stelle steht kein Ton zum Binden.".into());
             }
@@ -980,12 +1003,14 @@ pub(super) fn tie(session: &mut DocumentSession, tie: &Tie) -> Result<()> {
             };
             let Some(pause) = here else {
                 let pitches: Vec<_> = heads.iter().map(|h| h.written).collect();
+                let pitches = work.carried(lane, (before, place.slot), &pitches)?;
                 let held = heads.iter().map(NoteHead::id).collect();
                 return work.put_long(place, (tie.length, tie.dotted), &pitches, held);
             };
             let mut copies = Vec::with_capacity(heads.len());
             for old in &heads {
-                let copy = work.head(lane, pause.id(), old.written)?;
+                let written = work.carried(lane, (before, place.slot), &[old.written])?[0];
+                let copy = work.head(place, pause.id(), written)?;
                 work.edit.tie(old.id(), copy.id(), work.order)?;
                 copies.push(copy);
             }
@@ -1239,7 +1264,14 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
                     let chain = work.edit.chain(head.id());
                     moves.push((
                         chain,
-                        work.head(wanted.lane, event.id(), concert.store(next)?)?,
+                        work.head(
+                            Place {
+                                lane: wanted.lane,
+                                slot: at,
+                            },
+                            event.id(),
+                            concert.store(next)?,
+                        )?,
                     ));
                 }
             }
@@ -1352,7 +1384,7 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
         let written = concert.store(written)?;
         // Eine Haltekette wandert immer als Ganzes.
         let chain = work.edit.chain(head.id());
-        let changed = work.head(place.lane, head.chord_id, written)?;
+        let changed = work.head(place, head.chord_id, written)?;
         let mut double = false;
         work.change(place.lane, &chain, |event| {
             let EventKind::Chord { heads } = &event.kind else {

@@ -37,9 +37,8 @@ fn line(score: &Score, lane: Lane) -> Result<&Staff> {
         .filter(|s| s.measures.len() == score.measures.len())
         .ok_or_else(|| "Diese Notenzeile gibt es nicht.".into())
 }
-fn transposition(score: &Score, lane: Lane) -> Transposition {
-    let instrument = score.instrument_at(lane.staff);
-    instrument.map_or(Transposition::IDENTITY, |i| i.transposition)
+fn transposition(score: &Score, lane: Lane, bar: usize) -> Transposition {
+    score.transposition_at(lane.staff, bar)
 }
 
 /// Grund, weshalb ein Bereich nicht verschoben werden kann.
@@ -167,8 +166,11 @@ pub fn move_range(
             if let EventKind::Chord { heads } = &mut event.kind {
                 // Der Klang bleibt, die Schreibweise folgt dem Instrument.
                 for head in heads {
-                    head.written =
-                        rewrite(head.written, clip.transposition, transposition(score, to))?;
+                    head.written = rewrite(
+                        head.written,
+                        clip.transposition,
+                        transposition(score, to, bar),
+                    )?;
                 }
             }
             event.staff_id = dest.id();
@@ -206,6 +208,7 @@ impl PianoClip {
         let mut entries = Vec::new();
         let lo = grid.locate(first)?.0;
         let hi = grid.locate(last)?.0;
+        let base = transposition(score, from, lo);
         for bar in lo..=hi {
             for event in from.at(source, bar)? {
                 let start = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
@@ -215,10 +218,25 @@ impl PianoClip {
                 if event.tuplet_ids.len() > 1 {
                     return Err("Diese Gruppe kann noch nicht kopiert werden.".into());
                 }
+                let mut source = event.clone();
+                let here = transposition(score, from, bar);
+                if here != base {
+                    // Der Ausschnitt steht einheitlich wie sein erster Takt.
+                    if let EventKind::Chord { heads } = &mut source.kind {
+                        for head in heads {
+                            head.written = rewrite(head.written, here, base)?;
+                        }
+                    }
+                    for group in &mut source.grace {
+                        for head in group.notes.iter_mut().flat_map(|n| &mut n.heads) {
+                            head.written = rewrite(head.written, here, base)?;
+                        }
+                    }
+                }
                 entries.push(Entry {
                     start: start - first,
                     ticks: grid.duration(event)?,
-                    source: event.clone(),
+                    source,
                 });
             }
         }
@@ -273,7 +291,7 @@ impl PianoClip {
         });
         Ok(Self {
             source: from,
-            transposition: transposition(score, from),
+            transposition: base,
             duration,
             ties,
             signs: signs.cloned().collect(),
@@ -388,7 +406,7 @@ impl PianoClip {
                         let mut copy = NoteHead::new(
                             ObjectId::new_v4()?,
                             event_id,
-                            rewrite(h.written, self.transposition, transposition(score, to))?,
+                            rewrite(h.written, self.transposition, transposition(score, to, bar))?,
                             h.sounding,
                             creation_order,
                         );
@@ -419,7 +437,7 @@ impl PianoClip {
                 Ok(rewrite(
                     h.written,
                     self.transposition,
-                    transposition(score, to),
+                    transposition(score, to, bar),
                 )?)
             })?;
             for id in &e.source.tuplet_ids {

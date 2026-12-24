@@ -67,6 +67,7 @@ pub(crate) fn play(
                 channel: crate::channel(score.instruments.len()),
                 rings: false,
                 glide: 0,
+                color: crate::Color::default(),
             });
         }
     }

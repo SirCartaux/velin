@@ -63,12 +63,22 @@ pub(super) fn clef(clef: StaffClef) -> Clef {
         StaffClef::Drums => Clef::Percussion,
     }
 }
-/// Notation im Klang des Instruments, zu dem die Zeile gehört.
-pub(super) fn concert(score: &Score, staff: usize) -> Concert {
-    let instrument = score.instrument_at(staff);
-    Concert::new(instrument.map_or(Transposition::IDENTITY, |i| i.transposition))
+/// Notation im Klang des Instruments, das eine Zeile in einem Takt spielt.
+pub(super) fn concert(score: &Score, staff: usize, bar: usize) -> Concert {
+    Concert::new(score.transposition_at(staff, bar))
 }
 
+/// Spielbereich eines Profils.
+pub(super) fn ranges(profile: &Profile) -> Result<PlayingRange> {
+    let range = |(low, high): (u8, u8)| -> Result<SoundingRange> {
+        let pitch = |n: u8| Rational64::new(i64::from(n), 1).map(|n| SoundingPitch::new(n, 0));
+        Ok(SoundingRange::new(pitch(low)?, pitch(high)?))
+    };
+    Ok(PlayingRange::new(
+        range(profile.comfortable)?,
+        range(profile.extended)?,
+    ))
+}
 fn build(profile: &Profile, score: &Score) -> Result<(Instrument, MixerTrack)> {
     let (steps, semitones) = profile.transposition;
     let transposition = Transposition::new(steps, semitones);
@@ -79,15 +89,8 @@ fn build(profile: &Profile, score: &Score) -> Result<(Instrument, MixerTrack)> {
         profile.short,
         transposition,
     );
-    let range = |(low, high): (u8, u8)| -> Result<SoundingRange> {
-        let pitch = |n: u8| Rational64::new(i64::from(n), 1).map(|n| SoundingPitch::new(n, 0));
-        Ok(SoundingRange::new(pitch(low)?, pitch(high)?))
-    };
     part.kit = kit::fresh(profile)?;
-    part.playing_range = Some(PlayingRange::new(
-        range(profile.comfortable)?,
-        range(profile.extended)?,
-    ));
+    part.playing_range = Some(ranges(profile)?);
     let channel = id()?;
     part.sound_channel = Some(channel);
     let target = MixerTarget::Instrument {

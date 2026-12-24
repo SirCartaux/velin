@@ -714,6 +714,20 @@ Die Größe einzelner Zeichen liegt neben ihrer Verschiebung in `Placement::size
 
 Eine Fermate ließ sich bisher nur auf geschriebene Noten und Pausen setzen. Ein leerer Takt zeigt aber eine Ganztaktpause. Dort gilt sie jetzt dem ganzen Takt, steht über seiner Mitte, hält in der Wiedergabe den Takt und übersteht MusicXML. Mitten in einer Note wird sie weiter abgelehnt, der Test dafür prüft nun genau diese Stelle.
 
+## DEC-0086 · Instrumentenwechsel, Spielweisen und Stimmung
+
+Ein Instrumentenwechsel liegt in `Instrument::change_lane` und beginnt immer an einem Taktanfang. Transposition, Umfang und Klang fragen deshalb je Takt nach (`Score::change_at`, `Score::transposition_at`). Beim Wechsel wird die geschriebene Tonhöhe umgerechnet, die klingende bleibt. Wer einen Takt löscht, an dem ein Wechsel beginnt, verschiebt ihn in den nächsten. Zwei Takte lassen sich nicht verbinden, wenn im zweiten ein Wechsel beginnt.
+
+Spielweisen sind gewöhnliche Texte. Die Wiedergabe erkennt sie am Wortlaut und führt ihren Stand vom Anfang des Stücks mit, deshalb stimmt auch ein Einstieg in der Mitte. Pizzicato nutzt das Programm 45, die gestopfte Trompete 59, sonst senkt ein Dämpfer Pegel und Höhen. Druck und Wirkung sind zwei getrennte Angaben (`Mark::visible`, `Mark::playback`).
+
+Die Stimmung gehört zum Stück und liegt im Mischer des Dokuments. Das eingestrichene A trifft bei jeder Temperatur genau den Kammerton, die übrigen Töne weichen davon ab. Schlagzeug bleibt unberührt.
+
+MusicXML schreibt Wechsel als zusätzliche Instrumente der Stimme mit eigener Transposition, MIDI als Programmwechsel. Verborgene Spielweisen stehen im MusicXML als nicht gedruckte Angabe. MusicXML kennt keine Stimmung, sie steht nur in der Vélin-Datei.
+
+Die Druckprobe zeigt jetzt keine Bildschirmhilfen mehr. Vorher erschienen dort auch die Umrisse von Rahmen und verborgene Taktteile.
+
+Einschränkungen: Spielweisen und Stimmung erreichen fremde Audio Units nicht. Eine geänderte Stimmung gilt ab dem nächsten Start der Wiedergabe. Schlagzeug wechselt sein Instrument nur über die Besetzung.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

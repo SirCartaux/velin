@@ -158,11 +158,10 @@ impl TransposeCommand {
     ) -> Result<Self, TransposeIssue> {
         let mut missing: HashSet<_> = events.iter().copied().collect();
         let mut changes = Vec::new();
-        let lines = score.instruments.iter();
-        let lines = lines.flat_map(|i| i.staves.iter().map(move |s| (s, i.transposition)));
-        for (staff, transposition) in lines {
-            let concert = Concert::new(transposition);
+        for (line, staff) in score.staves().enumerate() {
             for (measure, content) in staff.measures.iter().enumerate() {
+                let transposition = score.transposition_at(line, measure);
+                let concert = Concert::new(transposition);
                 for event in content.voices.voices.iter().flatten() {
                     if !missing.remove(&event.id()) {
                         continue;

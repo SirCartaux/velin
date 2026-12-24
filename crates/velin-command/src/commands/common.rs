@@ -94,13 +94,12 @@ pub(crate) fn event_mut(document: &mut Document, event_id: ObjectId) -> Option<&
 pub(crate) fn instrument_transposition(
     document: &Document,
     staff_id: ObjectId,
+    measure_id: ObjectId,
 ) -> Option<Transposition> {
-    document
-        .scores
-        .iter()
-        .flat_map(|score| score.instruments.iter())
-        .find(|instrument| instrument.staves.iter().any(|staff| staff.id() == staff_id))
-        .map(|instrument| instrument.transposition)
+    document.scores.iter().find_map(|score| {
+        let staff = score.staves().position(|s| s.id() == staff_id)?;
+        Some(score.transposition_at(staff, score.measure_index(measure_id)?))
+    })
 }
 
 /// Bestimmt die Einfügeposition für einen Einsatz in einer sortierten Stimme.

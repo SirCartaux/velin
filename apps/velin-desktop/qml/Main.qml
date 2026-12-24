@@ -446,7 +446,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
     function copyNotes() {
         if(block || skip.length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
@@ -680,10 +680,12 @@ Window {
     property bool mixerOpen: false
     property var strips: []
     property var levels: []
+    property var tuning: ({reference:4400,temperament:"equal",root:0,cents:Array(12).fill(0)})
     function loadMixer() {
-        if(!mixerOpen)return
+        if(!mixerOpen && !tuningPanel.visible)return
         const reply=JSON.parse(velinBridge.request('{"op":"mixer"}')), next=reply.strips || []
         if(!effects.length)effects=reply.effects || []
+        if(reply.tuning && JSON.stringify(reply.tuning)!==JSON.stringify(tuning))tuning=reply.tuning
         if(JSON.stringify(next)!==JSON.stringify(strips))strips=next
     }
     function mix(strip,change,live) {
@@ -754,6 +756,7 @@ Window {
         Qt.callLater(keepVisible)
     }
     onStateDataChanged: loadMixer()
+    onProofChanged: velinBridge.guides(!proof)
     Timer {
         id: meterTimer
         property double last: 0
@@ -1546,6 +1549,7 @@ Window {
     }
     Component.onCompleted: {
         velinBridge.attachPage(sheet)
+        velinBridge.guides(!proof)
         area.updateViewport()
         send({op:"state"})
         recall()
@@ -2092,7 +2096,7 @@ Window {
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
         const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl",head:"Kolumnentitel",joint:"Silbenlinie",divider:"Akkoladentrenner","divider-right":"Akkoladentrenner"}
-        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",frame:"Rahmen",picture:"Bild",movement:"Satz",place:"Sprungziel"}
+        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",frame:"Rahmen",picture:"Bild",movement:"Satz",place:"Sprungziel",switch:"Instrumentenwechsel"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
     onChosenPartChanged: if(chosenPart)rangeEnd=-1
@@ -2149,6 +2153,7 @@ Window {
         else if(mark && mark.kind==="line")linePanel.open()
         else if(mark && ["frame","picture"].includes(mark.kind))framePanel.open()
         else if(mark && mark.kind==="movement")movementPanel.open()
+        else if(mark && mark.kind==="switch"){staff=mark.staff;slot=mark.slot;switchPanel.open()}
         else if(mark && mark.kind==="harp")send({op:"expression",staff:mark.staff,voice:0,slot:mark.slot,end:null,text:mark.value.endsWith("text") ? "pedale diagramm":"pedale text"})
         else if(mark && textEntry.kinds[mark.kind]){
             if(mark.verse)textEntry.verse=mark.verse
@@ -2510,6 +2515,136 @@ Window {
                 Tool { text:"Volle Namen"; hint:"Die erste Zeile nennt die Instrumente wieder ganz"; chosen:movementPanel.own.names; onClicked:movementPanel.change({names:!movementPanel.own.names}) }
             }
             Text { visible:!!root.warning; width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning }
+        }
+    }
+    // Anderes Instrument ab dem Takt am Cursor.
+    Popup {
+        id: switchPanel
+        objectName: "switchPanel"
+        width: 372; padding: 14
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true; modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        readonly property int bar: root.barOf(root.slot)
+        readonly property var now: root.stateData.marks.find(m=>m.kind==="switch" && root.staff>=m.staff && root.staff<m.staff+m.staves && root.barOf(m.slot)===bar) || null
+        property var found: []
+        property int hit: 0
+        function find() { found=root.catalog(switchSearch.text).found; hit=0 }
+        function pick(id) { if(root.send({op:"switch",staff:root.staff,slot:root.slot,profile:id}))close() }
+        onOpened: {root.warning="";switchSearch.text="";find();switchSearch.forceActiveFocus()}
+        onClosed: area.forceActiveFocus()
+        contentItem: Column {
+            spacing: 8
+            Text { width:344; elide:Text.ElideRight; text:switchPanel.bar>0 ? "Ab "+root.barTitle(switchPanel.bar)+" spielt „"+root.lineName(root.staff)+"“":"„"+root.lineName(root.staff)+"“ im ganzen Stück tauschen"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            FormField {
+                id: switchSearch
+                objectName: "switchSearch"
+                width:344; maximumLength:40; Accessible.name:"Instrument suchen"
+                onTextEdited: switchPanel.find()
+                onAccepted: { const own=switchPanel.found[switchPanel.hit]; if(own)switchPanel.pick(own.id);else root.warning="Kein passendes Instrument gefunden." }
+                Keys.onUpPressed: {switchPanel.hit=Math.max(0,switchPanel.hit-1);switchList.positionViewAtIndex(switchPanel.hit,ListView.Contain)}
+                Keys.onDownPressed: {switchPanel.hit=Math.min(switchPanel.found.length-1,switchPanel.hit+1);switchList.positionViewAtIndex(switchPanel.hit,ListView.Contain)}
+                Text { x:10; anchors.verticalCenter:parent.verticalCenter; visible:!switchSearch.text; text:"Instrument suchen, z. B. Piccolo"; color:root.muted }
+            }
+            ListView {
+                id: switchList
+                width:344; height:180; clip:true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                model: switchPanel.found
+                delegate: Rectangle {
+                    id: choice
+                    required property int index
+                    required property var modelData
+                    width:332; height:30; radius:8
+                    color: index===switchPanel.hit || choiceArea.containsMouse ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
+                    Text { x:10; anchors.verticalCenter:parent.verticalCenter; text:choice.modelData.name; color:root.ink; font.pixelSize:13 }
+                    MouseArea { id:choiceArea; anchors.fill:parent; hoverEnabled:true; onClicked:switchPanel.pick(choice.modelData.id) }
+                }
+            }
+            Tool { objectName:"switchBack"; visible:!!switchPanel.now; text:"Wechsel entfernen"; hint:"Das Instrument davor spielt weiter"; onClicked:switchPanel.pick("") }
+            Text { width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning || "Die Noten klingen weiter gleich hoch. Schreibweise, Umfang und Klang folgen dem neuen Instrument." }
+        }
+    }
+    readonly property var temperaments: [["equal","Gleichstufig"],["pythagorean","Pythagoreisch"],["pure","Rein"],["meantone","Mitteltönig"],["werckmeister","Werckmeister III"],["kirnberger","Kirnberger III"],["vallotti","Vallotti"]]
+    readonly property var tones: ["C","Cis","D","Es","E","F","Fis","G","As","A","B","H"]
+    function hertz(value) { return (value/10).toString().replace(".",",")+" Hz" }
+    function tune(change) { const done=send(Object.assign({op:"tuning"},change)); loadMixer(); return done }
+    // Kammerton, Temperatur und eigene Abweichungen in Cent.
+    Popup {
+        id: tuningPanel
+        objectName: "tuningPanel"
+        width: 428; padding: 14
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        onOpened: {root.warning="";root.loadMixer();tuningField.forceActiveFocus();tuningField.selectAll()}
+        onClosed: area.forceActiveFocus()
+        function store(index,text) {
+            const value=Math.round(parseFloat(text.replace(",","."))*10)
+            if(isNaN(value) || value===root.tuning.cents[index])return
+            root.tune({own:root.tuning.cents.map((c,i)=>i===index ? value:c)})
+        }
+        contentItem: Column {
+            spacing: 8
+            Text { text:"Stimmung"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Row {
+                spacing: 2
+                Text { width:92; height:38; verticalAlignment:Text.AlignVCenter; text:"Kammerton"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"tuningLess"; y:3; text:"−"; hint:"Ein Hertz tiefer"; enabled:root.tuning.reference>3800; onClicked:root.tune({reference:Math.max(3800,root.tuning.reference-10)}) }
+                FormField {
+                    id: tuningField
+                    objectName: "tuningField"
+                    width:92; maximumLength:9; horizontalAlignment:TextInput.AlignHCenter; Accessible.name:"Kammerton in Hertz"
+                    readonly property string own: root.hertz(root.tuning.reference)
+                    onOwnChanged: text=own
+                    Component.onCompleted: text=own
+                    onEditingFinished: { const value=Math.round(parseFloat(text.replace(",","."))*10); if(value>0 && value!==root.tuning.reference)root.tune({reference:Math.min(65000,value)}); text=own }
+                }
+                Tool { objectName:"tuningMore"; y:3; text:"+"; hint:"Ein Hertz höher"; enabled:root.tuning.reference<4800; onClicked:root.tune({reference:Math.min(4800,root.tuning.reference+10)}) }
+            }
+            Flow {
+                width:400; spacing:2
+                Repeater {
+                    model: root.temperaments
+                    delegate: Tool { required property var modelData; objectName:"temperament-"+modelData[0]; text:modelData[1]; chosen:root.tuning.temperament===modelData[0]; onClicked:root.tune({temperament:modelData[0]}) }
+                }
+                Tool { text:"Eigene"; hint:"Entsteht, sobald du unten eine Zahl änderst"; enabled:root.tuning.temperament==="own"; chosen:enabled }
+            }
+            Flow {
+                width:400; spacing:0
+                visible: root.tuning.temperament!=="equal"
+                Text { width:92; height:32; verticalAlignment:Text.AlignVCenter; text:"Grundton"; color:root.ink; font.pixelSize:14 }
+                Repeater {
+                    model: root.tones
+                    delegate: Tool { required property int index; required property string modelData; objectName:"root-"+index; small:true; width:25; text:modelData; hint:"Reinste Tonart auf "+modelData; chosen:root.tuning.root===index; onClicked:root.tune({root:index}) }
+                }
+            }
+            Text { text:"Abweichung in Cent"; color:root.muted; font.pixelSize:12 }
+            Grid {
+                columns:6; spacing:4
+                Repeater {
+                    model: 12
+                    delegate: Column {
+                        id: cell
+                        required property int index
+                        spacing: 1
+                        Text { width:63; horizontalAlignment:Text.AlignHCenter; text:root.tones[(cell.index+root.tuning.root)%12]; color:root.muted; font.pixelSize:12 }
+                        FormField {
+                            objectName: "cents-"+cell.index
+                            width:63; height:32; maximumLength:6; horizontalAlignment:TextInput.AlignHCenter
+                            Accessible.name: "Abweichung von "+root.tones[(cell.index+root.tuning.root)%12]+" in Cent"
+                            readonly property string own: (root.tuning.cents[cell.index]/10).toString().replace(".",",")
+                            onOwnChanged: text=own
+                            Component.onCompleted: text=own
+                            onEditingFinished: {tuningPanel.store(cell.index,text);text=own}
+                        }
+                    }
+                }
+            }
+            Text { width:400; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning || "Gilt für die eingebauten Klänge und den Audioexport, ab dem nächsten Start der Wiedergabe. a′ trifft immer den Kammerton." }
         }
     }
     // Wünsche am Satzbild je Art, im gewählten Bereich oder im ganzen Stück.
@@ -4214,6 +4349,24 @@ Window {
             root.mixerOpen=!root.mixerOpen
             return
         }
+        const changing=/^instrument(?:en)?wechsel(?: +(.+))?$/i.exec(text.trim())
+        if(changing){
+            const wanted=changing[1] ? catalog(changing[1]).found[0]:null
+            if(changing[1] && !wanted){warning="Kein passendes Instrument gefunden.";return}
+            if(wanted && !send({op:"switch",staff:staff,slot:slot,profile:wanted.id}))return
+            commands.close()
+            if(!wanted)Qt.callLater(switchPanel.open)
+            return
+        }
+        const tuned=/^stimmung(?: +(\d{3}(?:[.,]\d)?)(?: *hz)?)?(?: +(\S+))?$/.exec(input)
+        if(tuned){
+            const own=tuned[2] ? temperaments.find(t=>t[1].toLowerCase().startsWith(tuned[2])):null
+            if(tuned[2] && !own){warning="Diese Stimmung kenne ich nicht: "+tuned[2];return}
+            if((tuned[1] || own) && !tune(Object.assign({},tuned[1] ? {reference:Math.round(parseFloat(tuned[1].replace(",","."))*10)}:{},own ? {temperament:own[0]}:{})))return
+            commands.close()
+            if(!tuned[1] && !own)Qt.callLater(tuningPanel.open)
+            return
+        }
         const cut=input.match(/^ausschnitt(?:\s+(\d+(?:[.,]\d+)?)(?:\s*[x×]\s*(\d+(?:[.,]\d+)?))?)?$/)
         if(cut){commands.close();if(startSnip())sizeSnip(cut[1] ? Number(cut[1].replace(",",".")):0,cut[2] ? Number(cut[2].replace(",",".")):0);return}
         const helped=/^(?:hilfe|\?)(?: +(.+))?$/.exec(input)
@@ -5155,6 +5308,14 @@ Window {
                 Tool { text: "↑"; hint: "Eine Stufe höher"; onClicked: root.moveNote(1) }
                 Tool { text: "+ Oktave"; onClicked: root.moveNote(7) }
             }
+            Text { visible: techniques.visible; width:270; text:"Klang: "+(root.partMark ? root.partMark.technique || "":""); color:root.ink; font.pixelSize:13; elide:Text.ElideRight }
+            Row {
+                id: techniques
+                visible: !!root.partMark && !!root.partMark.technique
+                spacing: 2
+                Tool { objectName:"techniquePrinted"; text:"Gedruckt"; hint:"Ohne Druck bleibt der Text blass am Bildschirm"; chosen:!!root.partMark && !root.partMark.hidden; onClicked:root.send({op:"voicing",id:root.partMark.id,hidden:!root.partMark.hidden}) }
+                Tool { objectName:"techniqueSounds"; text:"Klingt"; hint:"Die Wiedergabe folgt dieser Angabe"; chosen:!!root.partMark && !root.partMark.silent; onClicked:root.send({op:"voicing",id:root.partMark.id,silent:!root.partMark.silent}) }
+            }
             Row {
                 visible: root.sized.length>0
                 spacing: 2
@@ -5665,6 +5826,7 @@ Window {
         Text { x: 16; height: 32; text: "Mischer"; font.pixelSize: 13; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter; color: root.ink }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 8
+            Tool { objectName: "tuningButton"; text: "Stimmung  "+root.hertz(root.tuning.reference); hint: "Kammerton und Temperatur (/stimmung)"; onClicked: tuningPanel.open() }
             Tool { text: "Anzeige zurücksetzen"; hint: "Übersteuerung und Spitzen löschen"; enabled: root.levels.length>0; onClicked: root.clearLevels() }
             Tool { text: "×"; hint: "Mischer schließen (/mischer)"; onClicked: root.mixerOpen=false }
         }
@@ -7073,6 +7235,7 @@ Window {
                     MenuItem { text:"1 Takt danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),1) }
                     MenuItem { text:"4 Takte danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),4) }
                     MenuItem { text:"8 Takte am Ende anhängen";onTriggered:root.insertBars(root.stateData.bars.length-1,8) }
+                    MenuItem { objectName:"switchItem"; text:"Instrument wechseln …     /instrumentwechsel";enabled:!root.kit;onTriggered:switchPanel.open() }
                     Menu {
                         id: pickupMenu
                         title:"Auftakt"

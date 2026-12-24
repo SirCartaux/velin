@@ -200,8 +200,8 @@ impl Lens {
 
 /// Vorzeichnung einer Zeile in der geschriebenen Ansicht und der Schritt, um
 /// den sie enharmonisch ausweicht, damit nie mehr als sieben Zeichen stehen.
-pub(super) fn written_key(score: &Score, staff: usize, fifths: i8) -> (i8, i16) {
-    let by = ensemble::concert(score, staff).transposition();
+pub(super) fn written_key(score: &Score, staff: usize, bar: usize, fifths: i8) -> (i8, i16) {
+    let by = ensemble::concert(score, staff, bar).transposition();
     let own = i16::from(fifths) - (7 * by.chromatic_semitones() - 12 * by.diatonic_steps());
     let (own, step) = match own {
         8.. => (own - 12, 1),
@@ -272,7 +272,7 @@ impl Editor {
         let Ok((bar, _)) = TickGrid::new(score)?.locate(slot) else {
             return Ok(request);
         };
-        let by = ensemble::concert(score, staff).transposition();
+        let by = ensemble::concert(score, staff, bar).transposition();
         let (_, step) = key::written(score, staff, bar)?;
         let by = Transposition::new(by.diatonic_steps() - step, by.chromatic_semitones());
         let moved = pitch + i64::from(by.diatonic_steps());

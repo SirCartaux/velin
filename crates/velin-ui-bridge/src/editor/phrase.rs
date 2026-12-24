@@ -144,6 +144,7 @@ fn lay_at(
                 own.dots = Dots::new(part.1)?;
                 work.edit.events_mut(lane, bar)?.push(own);
             } else {
+                let pitches = work.carried(lane, (start, at), &pitches)?;
                 let next = work.put(Place { lane, slot: at }, part, &pitches, None)?;
                 for (&first, &second) in held.iter().zip(&next) {
                     work.edit.tie(first, second, work.order)?;
@@ -475,7 +476,17 @@ fn mirror(
             };
             let next = concert.store(shown_near(height, alter)?)?;
             let chain = work.edit.chain(head.id());
-            moves.push((chain, work.head(lane, item.event.id(), next)?));
+            moves.push((
+                chain,
+                work.head(
+                    Place {
+                        lane,
+                        slot: item.start,
+                    },
+                    item.event.id(),
+                    next,
+                )?,
+            ));
         }
     }
     move_heads(work, lane, &moves)
@@ -499,7 +510,14 @@ fn add(work: &mut Work<'_>, lane: Lane, first: usize, last: usize, number: i8) -
         let bar = work.grid.locate(item.start)?.0;
         let key = key::alterations(work.score, lane.staff, bar).values();
         let written = spell(i8::try_from(wanted)?, key[wanted.rem_euclid(7) as usize])?;
-        let head = work.head(lane, item.event.id(), concert.store(written)?)?;
+        let head = work.head(
+            Place {
+                lane,
+                slot: item.start,
+            },
+            item.event.id(),
+            concert.store(written)?,
+        )?;
         pairs.push((base, head.id()));
         let place = Place {
             lane,
@@ -598,7 +616,7 @@ fn repitch(work: &mut Work<'_>, lane: Lane, slot: usize, step: &Step) -> Result<
     for (start, event) in found {
         let mut fresh = Vec::with_capacity(pitches.len());
         for (i, written) in pitches.iter().enumerate() {
-            let new = work.head(lane, event.id(), *written)?;
+            let new = work.head(Place { lane, slot: at }, event.id(), *written)?;
             fresh.push(match heads(&event).get(i) {
                 Some(old) => {
                     let mut own = old.clone();

@@ -210,7 +210,7 @@ pub(super) fn relative(
         let step = key::written(score, lane.staff, bar)?.1;
         lens::written(written, step)?
     } else {
-        ensemble::concert(score, lane.staff).show(written)?
+        ensemble::concert(score, lane.staff, bar).show(written)?
     };
     let alter = shown.alteration().numerator();
     let by = distance(id, written_height(shown).into(), alter, sign);

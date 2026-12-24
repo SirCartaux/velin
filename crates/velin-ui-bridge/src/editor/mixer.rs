@@ -4,7 +4,7 @@
 use super::*;
 use velin_audio::{Desk, Kind, Slot};
 use velin_command::SetMixerCommand;
-use velin_model::{Document, Insert, MixerTarget, MixerTrack, Plugin};
+use velin_model::{Document, Insert, MixerTarget, MixerTrack, Plugin, Temperament, Tuning};
 
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Change {
@@ -34,6 +34,58 @@ pub(super) struct Voice {
     name: String,
     #[serde(default)]
     state: String,
+}
+/// Gewünschte Stimmung, was fehlt, bleibt.
+#[derive(Deserialize)]
+pub(super) struct Pitch {
+    /// Kammerton in Zehntelhertz.
+    reference: Option<u16>,
+    temperament: Option<String>,
+    /// Grundton als Halbton über C.
+    root: Option<u8>,
+    /// Eigene Abweichungen in Zehntelcent, ab C.
+    own: Option<[i16; 12]>,
+}
+const TEMPERAMENTS: [(&str, Temperament); 7] = [
+    ("equal", Temperament::Equal),
+    ("pythagorean", Temperament::Pythagorean),
+    ("pure", Temperament::Pure),
+    ("meantone", Temperament::Meantone),
+    ("werckmeister", Temperament::Werckmeister),
+    ("kirnberger", Temperament::Kirnberger),
+    ("vallotti", Temperament::Vallotti),
+];
+pub(super) fn tune(session: &mut DocumentSession, wish: &Pitch) -> Result<()> {
+    let old = session.document().mixer.tuning;
+    let mut new = old.unwrap_or_default();
+    new.reference = wish.reference.unwrap_or(new.reference);
+    new.root = wish.root.unwrap_or(new.root);
+    if let Some(name) = &wish.temperament {
+        let own = TEMPERAMENTS.iter().find(|t| t.0 == name);
+        new.temperament = own.ok_or("Diese Stimmung gibt es nicht.")?.1;
+    }
+    if let Some(own) = wish.own {
+        new.temperament = Temperament::Own(own);
+    }
+    if !new.is_valid() {
+        return Err("Der Kammerton liegt zwischen 380 und 480 Hz, eigene Abweichungen höchstens bei 100 Cent.".into());
+    }
+    let new = Some(new).filter(|t| *t != Tuning::default());
+    if new != old {
+        session.execute(Box::new(SetMixerCommand::tuning(new)))?;
+    }
+    Ok(())
+}
+fn tuning(own: Option<Tuning>) -> Value {
+    let own = own.unwrap_or_default();
+    let name = TEMPERAMENTS.iter().find(|t| t.1 == own.temperament);
+    let cents = velin_tuning::cents(own.temperament);
+    json!({"reference":own.reference,"temperament":name.map_or("own", |t| t.0),"root":own.root,
+        "cents":cents.map(|c| (c * 10.).round() as i64)})
+}
+/// Abweichung der zwölf Töne in Halbtönen, sonst gleichstufig bei 440 Hz.
+pub(super) fn offsets(tuning: Option<Tuning>) -> [f64; 12] {
+    tuning.map_or([0.; 12], |t| velin_tuning::offsets(&t))
 }
 /// Ändert die Effektkette eines Zugs.
 #[derive(Deserialize)]
@@ -239,6 +291,7 @@ impl Editor {
         }
         let names = ensemble::list(document, &lens::Lens::default());
         let list = strips(document)?;
+        let pitch = tuning(document.mixer.tuning);
         let rows = list.iter().enumerate().map(|(i, track)| {
             let name = names["instruments"][i]["name"].as_str();
             json!({
@@ -274,7 +327,7 @@ impl Editor {
             });
             json!({"kind": kind.id(), "name": kind.name(), "knobs": knobs.collect::<Vec<_>>()})
         });
-        Ok(json!({"strips": rows.collect::<Vec<_>>(), "effects": effects}))
+        Ok(json!({"strips": rows.collect::<Vec<_>>(), "effects": effects, "tuning": pitch}))
     }
     /// Fremde Instrumente je Kanal und Effekte mit ihrem Platz. Die
     /// Einstellungen selbst gibt es einzeln.

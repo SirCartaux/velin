@@ -173,18 +173,21 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
     pedals(marks, sheet);
     chords(marks, sheet);
     for mark in marks.iter_mut() {
-        if mark["kind"] == "text" || mark["kind"] == "score" {
-            let style = if mark["kind"] == "text" {
-                fonts::Style::Italic
-            } else {
-                fonts::Style::Bold
+        if mark["kind"] == "text" || mark["kind"] == "score" || mark["kind"] == "switch" {
+            let style = match mark["kind"].as_str() {
+                Some("text") => fonts::Style::Italic,
+                Some("switch") => fonts::Style::Roman,
+                _ => fonts::Style::Bold,
             };
             let text = mark["value"].as_str().unwrap_or("").to_owned();
             let width = rich::width(&text, TEXT, style);
             // Die letzte Zeile steht auf der Grundlinie, frühere darüber.
             let more = rich::drop(&text, TEXT);
             let (staff, row, x, y) = over(mark, sheet, width, (38., 13. + more, 4.));
-            sheet.take(staff, row, (x, x + width), true, y - 13. - more);
+            // Verborgenes braucht auf dem Blatt keinen Platz.
+            if mark["hidden"] != true {
+                sheet.take(staff, row, (x, x + width), true, y - 13. - more);
+            }
             let runs = rich::block(&text, (x, y - more), TEXT, style);
             mark["runs"] = runs.0.into();
         }

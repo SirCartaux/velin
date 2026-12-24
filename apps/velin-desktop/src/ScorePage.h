@@ -18,6 +18,8 @@ class ScorePage final : public QQuickPaintedItem {
     explicit ScorePage(QQuickItem* parent);
     /// Sichtbarer Ausschnitt des Blatts, Maßstab und Größe einer Endloszeile.
     /// `across` Seiten stehen nebeneinander.
+    /// Blasse Hilfen wie Rahmenlinien und Verborgenes, nicht in der Druckprobe.
+    void setGuides(bool on);
     void setViewport(const QRectF& view, qreal unit, const QSizeF& endless, int across);
     /// Übernimmt geänderte Takte, Ausdruckszeichen und Notenbilder.
     void apply(const QJsonObject& change);
@@ -170,6 +172,7 @@ class ScorePage final : public QQuickPaintedItem {
     };
     QList<System> m_systems;
     int m_across = 1;
+    bool m_guides = true;
     qreal m_unit = 1;
     QSizeF m_endless;
     QList<int> m_starts, m_rows;
@@ -179,7 +182,7 @@ class ScorePage final : public QQuickPaintedItem {
     int barStart(int bar) const;
     qreal column(int slot) const;
     /// Zeichen und Linien je System, Takte je Zeile ab ihrer Mittellinie.
-    QList<QPainterPath> m_expression, m_staff;
+    QList<QPainterPath> m_expression, m_silent, m_staff;
     QHash<QString, QPainterPath> m_glyphs;
     struct Bar {
         QPainterPath ink, ghost;

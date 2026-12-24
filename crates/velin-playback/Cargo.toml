@@ -11,6 +11,7 @@ description = "Wiedergabeplanung"
 workspace = true
 
 [dependencies]
+velin-instruments.workspace = true
 velin-model.workspace = true
 velin-notation.workspace = true
 velin-time.workspace = true

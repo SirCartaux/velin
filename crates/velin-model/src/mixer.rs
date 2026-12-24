@@ -152,4 +152,7 @@ impl MixerTrack {
 pub struct Mixer {
     /// Geordnete Mischerstreifen.
     pub tracks: Vec<MixerTrack>,
+    /// Kammerton und Stimmung, ohne Angabe 440 Hz gleichstufig.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tuning: Option<crate::Tuning>,
 }

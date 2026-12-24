@@ -74,8 +74,8 @@ pub(super) fn ambitus(
             let line = score
                 .staff_at(staff)
                 .ok_or("Diese Notenzeile gibt es nicht.")?;
-            let concert = ensemble::concert(score, staff);
             for (bar, measure) in line.measures.iter().enumerate() {
+                let concert = ensemble::concert(score, staff, bar);
                 for event in measure.voices.voices.iter().flatten() {
                     let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
                     let EventKind::Chord { heads } = &event.kind else {

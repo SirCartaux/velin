@@ -175,6 +175,10 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `/arbeitsbereich Eingeben`, `Mischen`, `sichern Name`, `löschen Name` | Leisten und Ansicht auf einmal wechseln, die Musik bleibt unberührt. |
 | `F1` | Hilfe zur Auswahl, ohne Netz. |
 | „Eigenschaften“ → „Größe“, `+` und `−` auf gewählten Zeichen | Größe einzelner Zeichen von 25 bis 400 %, bei verschiedenen Werten steht dort „gemischt“. |
+| `/instrumentwechsel Piccolo`, Menü „Takte“ → „Instrument wechseln …“ | Ab dem gewählten Takt spielt die Zeile ein anderes Instrument. Die Noten klingen gleich hoch, Schreibweise, Umfang und Klang folgen dem neuen Instrument. Doppelklick auf den Namen ändert, Löschen entfernt. In Takt 1 tauscht das ganze Stück. |
+| `pizz.`, `arco`, `con sord.`, `senza sord.` und deutsche Formen als Text | Ändern den Klang ab ihrer Stelle, auch beim Einstieg mittendrin. |
+| „Eigenschaften“ → „Gedruckt“, „Klingt“ | Druck und Wirkung einer solchen Angabe getrennt abschalten. Ohne Druck bleibt sie am Bildschirm blass sichtbar. |
+| Mischer → „Stimmung“, `/stimmung 442 werckmeister` | Kammerton von 380 bis 480 Hz, sieben Stimmungen mit Grundton und eigene Abweichungen in Cent. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
