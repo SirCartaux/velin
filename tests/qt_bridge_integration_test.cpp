@@ -33,6 +33,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void pianoExample();
     void transposeWithPreview();
     void recoversUnsavedMusic();
+    void movesAndCutsNotes();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -479,6 +480,109 @@ void QtBridgeIntegrationTest::pianoExample() {
         bridge.exportPage(QUrl::fromLocalFile(prefix + QStringLiteral(".wav")));
         QTRY_COMPARE_WITH_TIMEOUT(complete.size(), 1, 15000);
         QCOMPARE(complete.at(0).at(0).toString(), QStringLiteral("WAV gespeichert."));
+    }
+}
+
+void QtBridgeIntegrationTest::movesAndCutsNotes() {
+    VelinBridge bridge;
+    for (int slot = 0; slot < 8; slot += 2) {
+        bridge.request(
+            QStringLiteral(
+                R"({"op":"insert","staff":0,"slot":%1,"pitch":%1,"length":-2,"dotted":false})")
+                .arg(slot));
+    }
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+    QVERIFY(sheet);
+    const auto at = [&](int slot, int staff) {
+        QVariant x;
+        QVariant y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                                  Q_ARG(QVariant, staff));
+        const auto unit = sheet->property("unit").toReal();
+        return sheet->mapToScene(QPointF((x.toReal() + 5) * unit, y.toReal() * unit)).toPoint();
+    };
+    const auto places = [&] {
+        QStringList result;
+        const auto events =
+            window->property("stateData").value<QJSValue>().property(QStringLiteral("events"));
+        for (quint32 i = 0; i < events.property(QStringLiteral("length")).toUInt(); ++i) {
+            const auto event = events.property(i);
+            result += QStringLiteral("%1:%2")
+                          .arg(event.property(QStringLiteral("staff")).toInt())
+                          .arg(event.property(QStringLiteral("slot")).toInt());
+        }
+        return result.join(QLatin1Char(' '));
+    };
+    const auto start = QStringLiteral("0:0 0:2 0:4 0:6");
+    QTRY_COMPARE(places(), start);
+
+    // Zwei Noten wählen und in die linke Hand von Takt 2 ziehen.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(0, 0));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, at(2, 0));
+    QCOMPARE(window->property("rangeEnd").toInt(), 2);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(2, 0));
+    QTest::mouseMove(window, (at(2, 0) + at(12, 1)) / 2);
+    QTest::mouseMove(window, at(12, 1));
+    QTRY_VERIFY(!sheet->property("drop").isNull());
+    QCOMPARE(places(), start);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+        QVERIFY(window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                          QStringLiteral("-drag.png")));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at(12, 1));
+    QCOMPARE(places(), QStringLiteral("0:4 0:6 1:10 1:12"));
+    QCOMPARE(window->property("staff").toInt(), 1);
+    QCOMPARE(window->property("slot").toInt(), 10);
+    QCOMPARE(window->property("rangeEnd").toInt(), 12);
+
+    // Die verschobene Auswahl folgt den Pfeiltasten.
+    QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+    QCOMPARE(places(), QStringLiteral("0:4 0:6 1:9 1:11"));
+    QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier);
+    QCOMPARE(places(), QStringLiteral("0:4 0:6 0:9 0:11"));
+    // Ein belegtes Ziel ändert nichts.
+    QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+    QCOMPARE(places(), QStringLiteral("0:4 0:6 0:8 0:10"));
+    QVERIFY(
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("takt 1"))));
+    window->setProperty("slot", 4);
+    window->setProperty("rangeEnd", 6);
+    QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+    QCOMPARE(places(), QStringLiteral("0:4 0:6 0:8 0:10"));
+    QVERIFY(window->property("warning").toString().contains(QStringLiteral("belegt")));
+
+    QTest::keySequence(window, QKeySequence(QKeySequence::Cut));
+    QCOMPARE(places(), QStringLiteral("0:8 0:10"));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(places(), QStringLiteral("0:4 0:6 0:8 0:10"));
+    window->setProperty("slot", 4);
+    window->setProperty("rangeEnd", 8);
+    QTest::keyClick(window, Qt::Key_Delete);
+    QCOMPARE(places(), QStringLiteral("0:10"));
+    for (int i = 0; i < 5; ++i)
+        QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(places(), start);
+
+    // Ein einfacher Klick verschiebt nichts.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(4, 0));
+    QCOMPARE(places(), start);
+    QCOMPARE(window->property("slot").toInt(), 4);
+    window->setProperty("propertiesOpen", true);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        window->resize(760, 520);
+        QTest::qWait(150);
+        QVERIFY(window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                          QStringLiteral("-inspector.png")));
     }
 }
 

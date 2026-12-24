@@ -19,6 +19,7 @@ Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 1 bis 256 Takten und wechs
 | Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz derselben Hand erweitern |
 | ⌘C, Ziel anklicken, ⌘V | Noten und Pausen mit ihren Abständen in einen freien Bereich einer Hand kopieren |
 | R | Auswahl direkt dahinter wiederholen. Erneut drücken wiederholt die Kopie. |
+| Ausschneiden, verschieben, Bereich löschen | ⌘X, Auswahl ziehen oder ⌥ mit Pfeiltasten (↑ ↓ wechselt die Hand), Entf |
 | ⇧⌘T, „Transponieren“ oder `/transponieren` | Akkord oder Bereich einer Hand versetzen. Im Dialog: ↑ ↓ Richtung, 1 bis 8 Intervall, ← → Qualität, T Tonstufen, S Schreibweise. Eingabe übernimmt, Esc verwirft. |
 | Eigenschaften → Zwischenablage | Halb oder doppelt so lange einsetzen. Der Zielbereich muss frei sein und die Notenwerte müssen ins Achtelraster passen. |
 | Rückschritt | Kopf entfernen, letzten Kopf in Pause verwandeln oder Pause löschen |

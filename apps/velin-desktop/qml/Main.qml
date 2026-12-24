@@ -50,7 +50,22 @@ Window {
         if(writing || chosenPitch===null) { writing=true; accidental=accidental===value ? null:value }
         else send({op:"move",staff:staff,slot:slot,pitch:chosenPitch,delta:0,alter:value})
     }
+    function cutNotes() {
+        if(send({op:"cut",staff:staff,slot:slot,last:Math.max(slot,rangeEnd),keep:true})){
+            const n=stateData.clip.count
+            warning=n===1?"1 Einsatz ausgeschnitten":n+" Einsätze ausgeschnitten"
+        }
+    }
+    function shiftNotes(change) {
+        if(!selected){warning="Wähle zuerst eine Note oder einen Bereich.";return}
+        if(!send(Object.assign({op:"shift",staff:staff,slot:slot,last:Math.max(slot,rangeEnd)},change)))return
+        const now=stateData.selection
+        staff=now.staff; slot=now.slot
+        rangeEnd=now.last>now.slot ? now.last:-1
+        keepVisible()
+    }
     function erase() {
+        if(rangeEnd>slot){send({op:"cut",staff:staff,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
     readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible && !transposeDialog.visible
@@ -311,6 +326,7 @@ Window {
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Copy]; onActivated: root.copyNotes() }
+    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Cut]; onActivated: root.cutNotes() }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
     Shortcut { enabled: root.scoreKeys; sequences: ["Ctrl+Shift+T"]; onActivated: root.editTranspose() }
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
@@ -1059,9 +1075,16 @@ Window {
             Rectangle {width:268;height:1;color:root.separator}
             Text {text:root.stateData.clip?"Zwischenablage   ·   "+root.stateData.clip.count+" kopiert":"Zwischenablage";color:root.muted}
             Row {
-                Tool {text:"Kopieren";hint:"Auswahl kopieren";enabled:!!root.selected;onClicked:root.copyNotes()}
-                Tool {text:"Einsetzen";hint:"Am Cursor einsetzen";enabled:!!root.stateData.clip;onClicked:root.pasteNotes(0)}
-                Tool {text:"Wiederholen";hint:"Direkt dahinter wiederholen (R)";enabled:!!root.selected;onClicked:root.repeatNotes()}
+                Tool {text:"Ausschneiden";hint:"Auswahl ausschneiden (⌘X)";enabled:!!root.selected;onClicked:root.cutNotes()}
+                Tool {text:"Kopieren";hint:"Auswahl kopieren (⌘C)";enabled:!!root.selected;onClicked:root.copyNotes()}
+                Tool {text:"Einsetzen";hint:"Am Cursor einsetzen (⌘V)";enabled:!!root.stateData.clip;onClicked:root.pasteNotes(0)}
+            }
+            Row {
+                enabled:!!root.selected
+                Tool {text:"←";hint:"Früher (⌥←)";onClicked:root.shiftNotes({step:-1})}
+                Tool {text:"→";hint:"Später (⌥→)";onClicked:root.shiftNotes({step:1})}
+                Tool {text:"Andere Hand";hint:"In die andere Hand verschieben (⌥↑ ⌥↓)";onClicked:root.shiftNotes({to:1-root.staff})}
+                Tool {text:"Wiederholen";hint:"Direkt dahinter wiederholen (R)";onClicked:root.repeatNotes()}
             }
             Tool {text:"Transponieren …";hint:"Akkord oder Bereich transponieren (⇧⌘T)";enabled:!!root.selected;onClicked:root.editTranspose()}
             Row {
@@ -1071,7 +1094,7 @@ Window {
             }
             Text {
                 width:265; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13
-                text:"Umschalt-Klick wählt bis zum letzten Einsatz einer Hand. R wiederholt Noten und Pausen. Ausdruckszeichen bleiben an ihrer Position."
+                text:"Umschalt-Klick wählt bis zum letzten Einsatz einer Hand. Ziehen verschiebt die Auswahl. R wiederholt Noten und Pausen. Ausdruckszeichen bleiben an ihrer Position."
             }
         }
         }
@@ -1090,8 +1113,15 @@ Window {
         ScrollBar.vertical: ScrollBar {}
         ScrollBar.horizontal: ScrollBar {}
         Keys.onPressed: function(event) {
-            if (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)) return
             const key = event.key
+            if(event.modifiers & Qt.AltModifier && !root.proof){
+                if(key===Qt.Key_Left || key===Qt.Key_Right)root.shiftNotes({step:key===Qt.Key_Left ? -1:1})
+                else if(key===Qt.Key_Up || key===Qt.Key_Down)root.shiftNotes({to:key===Qt.Key_Up ? 0:1})
+                else return
+                event.accepted=true
+                return
+            }
+            if (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)) return
             if(key===Qt.Key_PageUp || key===Qt.Key_PageDown){
                 root.turnPage(key===Qt.Key_PageUp?-1:1)
                 event.accepted=true
@@ -1138,6 +1168,7 @@ Window {
         }
         Item {
             id: sheet
+            objectName: "sheet"
             width: Math.round(Math.max(680,Math.min(area.width-64,1120))*root.zoom)
             readonly property int pageHeight: Math.round(width*297/210)
             height: root.pages*(pageHeight+24)-24
@@ -1148,6 +1179,7 @@ Window {
             y: root.viewMode===1 ? Math.max(24,area.height/2-257*unit):24
             readonly property real unit: width/1120
             property var ghost: null
+            property var drop: null
             function xPos(t) {
                 const b=root.stateData.bars[root.barOf(t)]
                 return b ? b.origin+(t-b.start)*b.step:190
@@ -1182,6 +1214,19 @@ Window {
                     width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
                     y: (sheet.yPos(first,root.staff)-32)*sheet.unit
                     height: 64*sheet.unit; color: root.ink; opacity:0.11
+                }
+            }
+            Repeater {
+                model: sheet.drop ? Math.ceil(root.stateData.bars.length/4):0
+                delegate: Rectangle {
+                    required property int index
+                    readonly property int first: sheet.drop ? Math.max(sheet.drop.first,root.barStart(index*4)):0
+                    readonly property int last: sheet.drop ? Math.min(sheet.drop.last,root.barStart(index*4+4)-1):-1
+                    visible: first<=last
+                    x: (sheet.xPos(first)-6)*sheet.unit
+                    width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
+                    y: sheet.drop ? (sheet.yPos(first,sheet.drop.staff)-32)*sheet.unit:0
+                    height: 64*sheet.unit; radius:4; color:"transparent"; border.color:root.ink; border.width:1.5
                 }
             }
             Rectangle {
@@ -1219,11 +1264,40 @@ Window {
                 return {staff:line,slot:bar.start+t,pitch:pitch}
             }
             MouseArea {
+                id: pointer
                 anchors.fill: parent; hoverEnabled: true
-                cursorShape: root.writing ? Qt.CrossCursor : Qt.ArrowCursor
+                cursorShape: sheet.drop ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
+                property var grip: null
+                property bool dragged: false
+                preventStealing: grip!==null
+                onPressed: function(mouse) {
+                    dragged=false
+                    grip=null
+                    if(root.writing || root.proof || root.playing || mouse.modifiers!==Qt.NoModifier)return
+                    const pos=sheet.hit(mouse.x,mouse.y)
+                    if(!pos || !root.stateData.events.some(e=>e.staff===pos.staff && e.slot===pos.slot))return
+                    const inside=pos.staff===root.staff && root.rangeEnd>root.slot && pos.slot>=root.slot && pos.slot<=root.rangeEnd
+                    grip={x:mouse.x,y:mouse.y,staff:pos.staff,slot:pos.slot,first:inside ? root.slot:pos.slot,last:inside ? root.rangeEnd:pos.slot,pitch:pos.pitch}
+                }
                 onPositionChanged: function(mouse) {
                     if(root.writing)sheet.ghost=sheet.hit(mouse.x,mouse.y)
+                    if(!pressed || !grip)return
+                    if(!dragged && Math.hypot(mouse.x-grip.x,mouse.y-grip.y)<8)return
+                    dragged=true
+                    const pos=sheet.hit(mouse.x,mouse.y)
+                    const first=pos ? pos.slot-grip.slot+grip.first:-1
+                    sheet.drop=pos && first>=0 && first+grip.last-grip.first<root.stateData.end ? {staff:pos.staff,first:first,last:first+grip.last-grip.first}:null
                 }
+                onReleased: {
+                    const drop=sheet.drop, from=grip
+                    sheet.drop=null
+                    grip=null
+                    if(!dragged || !drop || (drop.staff===from.staff && drop.first===from.first))return
+                    root.staff=from.staff; root.slot=from.first; root.step=from.pitch
+                    root.rangeEnd=from.last>from.first ? from.last:-1
+                    root.shiftNotes({to:drop.staff,target:drop.first})
+                }
+                onCanceled: {sheet.drop=null;grip=null}
                 Connections {
                     target: root
                     function onLengthChanged() { sheet.ghost=null }
@@ -1245,7 +1319,7 @@ Window {
                 }
                 onClicked: function(mouse) {
                     area.forceActiveFocus()
-                    if(root.proof)return
+                    if(root.proof || dragged)return
                     if(mouse.y/sheet.unit<145){root.editCredits();return}
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if (!pos) return

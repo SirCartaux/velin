@@ -28,7 +28,7 @@ mod metadata;
 mod selection;
 mod session;
 
-pub use clipboard::PianoClip;
+pub use clipboard::{MoveError, PianoClip, move_range, remove_range};
 pub use command::{CommandPreview, EditCommand};
 pub use commands::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,

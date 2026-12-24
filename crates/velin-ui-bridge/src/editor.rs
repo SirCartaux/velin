@@ -1,6 +1,7 @@
 //! First editable piano view. All mutations use the shared command session.
 mod expression;
 mod meter;
+mod range;
 mod recovery;
 mod transpose;
 use serde::Deserialize;
@@ -136,6 +137,8 @@ enum Request {
         last: usize,
     },
     Transpose(transpose::Params),
+    Cut(range::Cut),
+    Shift(range::Shift),
     Create {
         count: usize,
         meter: String,
@@ -270,6 +273,10 @@ impl Editor {
             | Request::Recover { .. }
             | Request::Forget { .. }
             | Request::Backup => return Err("Nur über die Sicherung verfügbar.".into()),
+            Request::Cut(cut) => self.cut(&cut)?,
+            Request::Shift(shift) => {
+                self.shift(&shift)?;
+            }
             Request::Copy { staff, slot, last } => {
                 self.clipboard = Some(velin_command::PianoClip::capture(
                     &self.session.document().scores[0],
@@ -754,6 +761,14 @@ impl Editor {
                 Request::Recover { id } => self.recover(&id),
                 Request::Forget { id } => self.forget(&id),
                 Request::Backup => Ok(self.backup_state()),
+                Request::Shift(shift) => {
+                    let before = self.session.revision().get();
+                    let selection = self.shift(&shift)?;
+                    self.track(recovery::Effect::Edit, before);
+                    let mut view = self.snapshot()?;
+                    view["selection"] = selection;
+                    Ok(view)
+                }
                 _ => {
                     let effect = match r {
                         Request::New
