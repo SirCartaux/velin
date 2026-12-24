@@ -239,6 +239,8 @@ impl Bank {
             at: 0.,
             step: wave.rate / rate * 2f64.powf((f64::from(key) + offset - region.root) / 12.),
             bend: 1.,
+            curve: None,
+            pull: 1.,
             slope: 1.,
             gain: region.gain * force * force,
             level: 0.,
@@ -274,6 +276,9 @@ pub(crate) struct Tone {
     bend: f64,
     /// Wachstum der Schrittweite je 32 Frames, solange der Ton klingt.
     slope: f64,
+    /// Tonhöhenkurve, ihre Länge in Frames und der jetzige Faktor.
+    curve: Option<(velin_playback::bend::Bend, f64)>,
+    pull: f64,
     gain: f32,
     level: f32,
     rise: f32,
@@ -291,6 +296,15 @@ impl Tone {
     /// Derselbe Ton mit gleitender Höhe.
     pub fn gliding(self, slope: f64) -> Self {
         Self { slope, ..self }
+    }
+    /// Derselbe Ton mit einer Kurve über seine Länge.
+    pub fn curved(self, curve: Option<(velin_playback::bend::Bend, f64)>) -> Self {
+        let pull = curve.map_or(1., |c| crate::factor(c.0, 0.));
+        Self {
+            curve,
+            pull,
+            ..self
+        }
     }
     /// Lautstärke, sobald der Ton losgelassen ist.
     pub fn released(&self) -> Option<f32> {
@@ -325,6 +339,11 @@ impl Tone {
         if self.age.is_multiple_of(32) && self.hold > 0 {
             self.step *= self.slope;
         }
+        if let Some((bend, length)) = self.curve
+            && self.age.is_multiple_of(32)
+        {
+            self.pull = crate::factor(bend, f64::from(self.age) / length);
+        }
         let whole = self.at as usize;
         let part = (self.at - whole as f64) as f32;
         let read = |i: usize| {
@@ -347,7 +366,7 @@ impl Tone {
         let bow = before - 2.5 * a + 2. * b - 0.5 * c;
         let turn = 0.5 * (c - before) + 1.5 * (a - b);
         let value = ((turn * part + bow) * part + slope) * part + a;
-        self.at += self.step * self.bend;
+        self.at += self.step * self.bend * self.pull;
         if let Some((end, length)) = self.cycle {
             while self.at >= end {
                 self.at -= length;

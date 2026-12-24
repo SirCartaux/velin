@@ -1068,9 +1068,18 @@ pub enum Face {
     Empty,
     /// Own glyphs for a whole, a half and a black head.
     Printed([char; 3]),
-    /// Number on a string, in brackets while a tie holds it. Without a place
-    /// on any string a question mark stands there.
-    Fret(Option<u8>, bool),
+    /// Number on a string. Without a place on any string a question mark
+    /// stands there.
+    Fret(Option<u8>, Around),
+}
+/// What encloses the number on a string.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Around {
+    #[default]
+    Nothing,
+    /// A tie still holds the note.
+    Held,
+    Harmonic,
 }
 impl Face {
     /// Glyph for a value of the given power.
@@ -1753,9 +1762,13 @@ impl Plan {
             } else {
                 0.
             };
-            if let Face::Fret(fret, held) = event.face(step) {
+            if let Face::Fret(fret, around) = event.face(step) {
                 let text = fret.map_or_else(|| "?".to_owned(), |f| f.to_string());
-                let text = if held { format!("({text})") } else { text };
+                let text = match around {
+                    Around::Nothing => text,
+                    Around::Held => format!("({text})"),
+                    Around::Harmonic => format!("‹{text}›"),
+                };
                 self.numbers
                     .push((text, snap(x + 0.59), snap(event.rule.y(step))));
                 continue;

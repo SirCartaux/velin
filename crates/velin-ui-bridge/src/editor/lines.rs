@@ -8,6 +8,10 @@ use velin_layout::{SPACE, Sheet};
 const SIZE: f64 = 17.;
 const RISE: f64 = 5.;
 
+const ROMAN: [&str; 12] = [
+    "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII",
+];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Stroke {
@@ -99,6 +103,16 @@ fn parse(text: &str) -> Result<Option<(Spec, LineData)>> {
         "pfeil" => {
             ends.right_end = LineEnd::Arrow;
             spec.style = Stroke::Solid;
+        }
+        "barré" | "barre" => {
+            let fret = rest.trim().parse::<usize>().ok();
+            let name = fret.and_then(|n| ROMAN.get(n.checked_sub(1)?));
+            let name = name.ok_or("Ein Barré liegt am Bund 1 bis 12, etwa barré 5.")?;
+            spec.style = Stroke::Solid;
+            spec.start = format!("B {name}");
+            spec.next = format!("({})", spec.start);
+            ends.right_end = LineEnd::Hook;
+            return Ok(Some((spec, ends)));
         }
         _ => return Ok(None),
     }

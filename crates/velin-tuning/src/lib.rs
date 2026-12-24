@@ -8,7 +8,9 @@
 //! Grenzen: keine MIDI- oder Audiogeräte. Die Anzeigeordnung darf den
 //! Klangwert nicht verändern.
 #![forbid(unsafe_code)]
+mod board;
 mod strings;
+pub use board::{Board, midi, strings, usual};
 pub use strings::places;
 use velin_model::{Temperament, Tuning};
 

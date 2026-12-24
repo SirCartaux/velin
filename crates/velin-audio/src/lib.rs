@@ -13,6 +13,7 @@ pub use desk::{Desk, Placed};
 pub use effect::{Effect, Kind, Knob, Slot};
 use std::f64::consts::TAU;
 use std::sync::Arc;
+use velin_playback::bend::Bend;
 use velin_playback::{Note, RATE, Timeline};
 
 const VOICES: usize = 96;
@@ -109,6 +110,10 @@ impl Guest {
         self.instrument.render(&self.events, &mut self.out[..count]);
     }
 }
+/// Factor of the pitch at one point of a curve.
+fn factor(bend: Bend, part: f64) -> f64 {
+    2f64.powf(bend.at(part) / 1200.)
+}
 #[derive(Clone, Copy, Default)]
 struct Voice {
     start: u64,
@@ -116,6 +121,9 @@ struct Voice {
     /// Angle per frame and its growth while sliding.
     angle: f64,
     slope: f64,
+    /// Curve of the pitch, its length and the current factor.
+    curve: Option<(Bend, f64)>,
+    pull: f64,
     sine: f64,
     cosine: f64,
     ds: f64,
@@ -182,7 +190,13 @@ impl Voice {
         }
         if self.slope != 1. && (frame - self.start) % 32 == 31 {
             self.angle *= self.slope;
-            (self.ds, self.dc) = self.angle.sin_cos();
+            (self.ds, self.dc) = (self.angle * self.pull).sin_cos();
+        }
+        if let Some((bend, length)) = self.curve
+            && (frame - self.start).is_multiple_of(32)
+        {
+            self.pull = factor(bend, (frame - self.start) as f64 / length);
+            (self.ds, self.dc) = (self.angle * self.pull).sin_cos();
         }
         let attack = (frame - self.start).min(ATTACK) as f32 / ATTACK as f32;
         let release = (self.end - frame).min(RELEASE) as f32 / RELEASE as f32;
@@ -266,8 +280,11 @@ impl Player {
             // Die Tonhöhe rückt alle 32 Frames gleichmäßig weiter.
             let length = note.end.saturating_sub(note.start).max(1) as f64;
             let slope = 2f64.powf(f64::from(note.glide) / 12. * 32. / length);
-            let tone = tone.map(|t| t.gliding(slope));
+            let curve = note.bend.map(|b| (b, length));
+            let tone = tone.map(|t| t.gliding(slope).curved(curve));
             queue.push(Voice {
+                curve,
+                pull: 1.,
                 angle: TAU * frequency / f64::from(RATE),
                 slope,
                 start: note.start,
@@ -308,6 +325,7 @@ impl Player {
                 dc,
                 gain: 1.,
                 slope: 1.,
+                pull: 1.,
                 click: true,
                 strip: strips.index(timeline.click_channel),
                 ..Voice::default()
@@ -469,6 +487,7 @@ mod tests {
             channel,
             rings: false,
             glide: 0,
+            bend: None,
             color: velin_playback::Color::default(),
         };
         Timeline {
@@ -557,6 +576,7 @@ mod tests {
                     channel: 0,
                     rings: false,
                     glide: 0,
+                    bend: None,
                     color: velin_playback::Color::default(),
                 }],
                 end: 6200,
@@ -581,6 +601,27 @@ mod tests {
         player(48).render(&mut blocks);
         let energy = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>();
         assert!(energy(&blocks) < energy(&whole) * 0.4);
+    }
+    /// MS-196: Die Tonhöhe folgt ihrer Kurve auch im erzeugten Klang.
+    #[test]
+    fn a_bent_note_sounds_higher_in_its_middle() {
+        let render = |text: Option<&str>| {
+            let mut player = player(96);
+            let voice = player.queue.first_mut().unwrap();
+            voice.curve = text.map(|t| (Bend::parse(t).unwrap(), 6000.));
+            let mut buffer = vec![0.; 13000];
+            player.render(&mut buffer);
+            let left: Vec<f32> = buffer.chunks(2).map(|c| c[0]).collect();
+            let count = |range: std::ops::Range<usize>| {
+                let own = left[range].windows(2);
+                own.filter(|w| w[0] < 0. && w[1] >= 0.).count()
+            };
+            // Mitte des Verlaufs oben, Ende wieder unten.
+            (count(1700..3100), count(4700..6100))
+        };
+        let (plain, bent) = (render(None), render(Some("return 1200")));
+        assert!(bent.0 * 10 > plain.0 * 17, "{plain:?} {bent:?}");
+        assert!(bent.1.abs_diff(plain.1) <= 1, "{plain:?} {bent:?}");
     }
     /// MS-134: Dem kräftigen Ansatz folgt ein leiserer Verlauf.
     #[test]

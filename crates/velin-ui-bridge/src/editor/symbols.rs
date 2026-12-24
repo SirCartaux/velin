@@ -15,7 +15,9 @@ pub(super) struct Symbol {
     pub(super) down: i16,
 }
 #[rustfmt::skip]
-const ALL: [Symbol; 80] = [
+const ALL: [Symbol; 82] = [
+    Symbol { name: "hebel", other: "whammy", group: "Gitarre", glyph: '\u{e831}', left: 0, right: 534, up: 525, down: 0 },
+    Symbol { name: "scoop", other: "whammy scoop", group: "Gitarre", glyph: '\u{e830}', left: 0, right: 509, up: 526, down: 0 },
     Symbol { name: "ganze", other: "whole", group: "Noten", glyph: '\u{e1d2}', left: 0, right: 459, up: 136, down: 137 },
     Symbol { name: "halbe", other: "half", group: "Noten", glyph: '\u{e1d3}', left: 0, right: 341, up: 875, down: 145 },
     Symbol { name: "viertel", other: "quarter", group: "Noten", glyph: '\u{e1d5}', left: 0, right: 332, up: 875, down: 141 },

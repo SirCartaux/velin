@@ -1,6 +1,7 @@
 //! Sample-accurate playback planning for the editor's piano subset.
 //! The planner owns no GUI data and runs entirely outside the audio callback.
 #![forbid(unsafe_code)]
+pub mod bend;
 mod chords;
 mod clock;
 pub mod color;
@@ -36,6 +37,8 @@ pub struct Note {
     pub rings: bool,
     /// Semitones the pitch slides until the end.
     pub glide: i8,
+    /// Curve of the pitch over the length of the note.
+    pub bend: Option<bend::Bend>,
     /// Sound differing from the usual one of its channel.
     pub color: Color,
 }
@@ -356,6 +359,7 @@ impl Timeline {
             channel: own,
             rings: false,
             glide: 0,
+            bend: None,
             color,
         };
         let mut notes: Vec<_> = keys.iter().map(note).collect();

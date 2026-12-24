@@ -726,7 +726,27 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
         ];
         let mut notes: Vec<(u64, u8, u8)> = Vec::new();
         let mut playing = program;
+        // Bendings brauchen mehr als die üblichen zwei Halbtöne Umfang.
+        if own.clone().any(|n| n.bend.is_some()) {
+            let range = [(101, 0), (100, 0), (6, 12), (38, 0)];
+            track.extend(range.map(|(c, v)| (0, Message::Control(channel, c, v))));
+        }
         for note in own {
+            if let Some(bend) = note.bend {
+                let length = note.end - note.start;
+                let mut last = i16::MIN;
+                for k in 0..=64 {
+                    let value = bend.at(k as f64 / 64.) / 1200. * 8192.;
+                    let value = (value.round() as i16).min(8191);
+                    if std::mem::replace(&mut last, value) != value {
+                        let at = place(note.start + length * k / 64).0;
+                        track.push((at, Message::Bend(channel, value)));
+                    }
+                }
+                if last != 0 {
+                    track.push((place(note.end).0, Message::Bend(channel, 0)));
+                }
+            }
             let (start, error) = place(note.start);
             let now = note.color.program.filter(|_| !drums).unwrap_or(program);
             if std::mem::replace(&mut playing, now) != now {

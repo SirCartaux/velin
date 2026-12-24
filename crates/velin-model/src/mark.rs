@@ -100,6 +100,12 @@ pub enum MarkKind {
     Analysis,
     /// Ziffern eines Generalbasses unter der Zeile.
     Figures,
+    /// Flageolett an einem Kopf, `natural` oder `artificial`.
+    Harmonic,
+    /// Gezogene Saite an einem Kopf, Verlauf und Cent im Text.
+    Bend,
+    /// Bewegung des Tremolohebels an einem Ereignis.
+    Dive,
     /// Bild an einem Ereignis: Kennung der Bilddatei und Breite im Text.
     Picture,
 }
@@ -109,9 +115,12 @@ impl MarkKind {
     #[must_use]
     pub const fn anchor_kind(self) -> MarkAnchorKind {
         match self {
-            Self::Fingering | Self::TieIn | Self::Pluck | Self::StringNumber => {
-                MarkAnchorKind::Head
-            }
+            Self::Fingering
+            | Self::TieIn
+            | Self::Pluck
+            | Self::StringNumber
+            | Self::Harmonic
+            | Self::Bend => MarkAnchorKind::Head,
             Self::Articulation
             | Self::Ornament
             | Self::Tremolo
@@ -119,6 +128,7 @@ impl MarkKind {
             | Self::Breath
             | Self::Symbol
             | Self::Picture
+            | Self::Dive
             | Self::Enclosure
             | Self::Sticking => MarkAnchorKind::Event,
             Self::Tie | Self::Glissando | Self::HammerOn => MarkAnchorKind::TwoHeads,

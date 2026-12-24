@@ -107,6 +107,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void tailorsTheWorkspace();
     void changesInstrumentsAndTuning();
     void writesTablatureAndStaffLines();
+    void playsGuitarTechniques();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -7109,6 +7110,80 @@ void QtBridgeIntegrationTest::writesTablatureAndStaffLines() {
     QTest::qWait(120);
     bench.shoot(QStringLiteral("ensemble"));
     key(Qt::Key_Escape);
+}
+
+void QtBridgeIntegrationTest::playsGuitarTechniques() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 860);
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Spieltechniken"},
+                {"ensemble", QJsonArray{"guitar-nylon"}}});
+    bench.send({{"op", "ensemble"}, {"action", "couple"}, {"index", 0}, {"tab", true}});
+    const int quarter = 5040;
+    const int frets[] = {5, 7, 5, 7, 5, 9, 7, 4, 12, 7, 5, 8, 7, 7, 7, 7, 7, 7, 7, 7, 5, 5, 5, 5};
+    int slot = 0;
+    for (const int fret : frets) {
+        const int string = slot < 32 * quarter ? 2 : 3;
+        bench.send({{"op", "fret"},
+                    {"staff", 1},
+                    {"slot", slot},
+                    {"string", string},
+                    {"fret", fret},
+                    {"length", -2}});
+        slot += quarter;
+    }
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QTest::qWait(80);
+    // Befehle gelten aus der Tabulatur genauso wie aus den Noten.
+    const auto say = [&](int beat, int last, const char* text, int staff) {
+        window->setProperty("staff", staff);
+        window->setProperty("slot", beat * quarter);
+        window->setProperty("rangeEnd", last > beat ? last * quarter : -1);
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+        QTest::qWait(40);
+    };
+    const auto marks = [&](const char* kind) {
+        int count = 0;
+        for (const auto& mark : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray())
+            count += mark[QStringLiteral("kind")].toString() == QLatin1String(kind);
+        return count;
+    };
+    say(0, -1, "hammer", 1);
+    say(1, -1, "hammer", 0);
+    say(4, -1, "slide", 0);
+    say(6, -1, "slide", 1);
+    say(8, -1, "flageolett natürlich", 1);
+    say(9, -1, "flageolett natürlich", 0);
+    say(10, -1, "flageolett künstlich", 0);
+    say(12, -1, "bend 1/2", 0);
+    say(13, -1, "bend 1 zurück", 1);
+    say(14, -1, "prebend 1", 0);
+    say(15, -1, "prebend 1 zurück", 0);
+    say(16, -1, "dive 2", 0);
+    say(18, -1, "dive 1 hinab", 1);
+    say(20, -1, "symbol hebel", 0);
+    say(22, 23, "barré 5", 0);
+    QCOMPARE(marks("hammer"), 4);
+    QCOMPARE(marks("glissando"), 4);
+    QCOMPARE(marks("harmonic"), 6);
+    QCOMPARE(marks("bend"), 8);
+    QCOMPARE(marks("dive"), 4);
+    QCOMPARE(marks("line"), 1);
+    window->setProperty("slot", 0);
+    QTest::qWait(150);
+    bench.shoot(QStringLiteral("light"));
+    // Die Palette setzt dieselben Zeichen.
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 23 * quarter);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("bend 1 zurück")));
+    QTRY_COMPARE(marks("bend"), 10);
+    window->setProperty("scheme", QStringLiteral("dark"));
+    QTest::qWait(250);
+    bench.shoot(QStringLiteral("dark"));
 }
 
 int main(int argc, char** argv) {

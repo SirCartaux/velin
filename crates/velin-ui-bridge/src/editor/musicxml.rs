@@ -1742,7 +1742,12 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
             });
         }
         for (group, element, name) in SIGNS {
-            if notations.all(group).any(|g| g.child(element).is_some()) {
+            // Die Art eines Flageoletts steht am Kopf.
+            let plain = |n: &Node| n.child("natural").or(n.child("artificial")).is_none();
+            if notations
+                .all(group)
+                .any(|g| g.child(element).is_some_and(plain))
+            {
                 item.signs.push(name.into());
             }
         }
@@ -1949,8 +1954,13 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                                     && let Some(first) = glides.remove(&key)
                                 {
                                     let anchor = MarkAnchor::TwoHeads { first, second: own };
-                                    let name = MarkParameters::Text((*name).into());
-                                    work.mark(MarkKind::Glissando, anchor, scope, name)?;
+                                    let (kind, name) = match *name {
+                                        "hammer" => (MarkKind::HammerOn, MarkParameters::None),
+                                        name => {
+                                            (MarkKind::Glissando, MarkParameters::Text(name.into()))
+                                        }
+                                    };
+                                    work.mark(kind, anchor, scope, name)?;
                                 }
                             }
                             if head.tied || k + 1 < pieces {
@@ -2343,8 +2353,16 @@ impl Out {
 fn glides(node: &Node) -> Vec<(&'static str, String, bool)> {
     let mut all = Vec::new();
     for notations in node.all("notations") {
-        for (tag, name) in [("glissando", "glissando"), ("slide", "portamento")] {
-            for own in notations.all(tag) {
+        let technical = notations.all("technical").flat_map(|t| &t.children);
+        let hammer = ["hammer-on", "pull-off"];
+        let hammers = technical.filter(|n| hammer.contains(&n.name.as_str()));
+        let hammers = hammers.map(|n| ("hammer", n));
+        let glides = [("glissando", "glissando"), ("slide", "portamento")];
+        let glides = glides
+            .into_iter()
+            .flat_map(|(tag, name)| notations.all(tag).map(move |n| (name, n)));
+        for (name, own) in glides.chain(hammers) {
+            {
                 let number = own.attribute("number").unwrap_or("1").to_owned();
                 match own.attribute("type") {
                     Some("start") => all.push((name, number, true)),

@@ -4,9 +4,11 @@ use super::notes::{Place, Shape, Work};
 use super::*;
 use std::borrow::Cow;
 use velin_format::xml::Node;
-use velin_layout::{Entry, Face};
-use velin_model::{StaffType, StringFret, Strings};
+use velin_layout::{Around, Entry, Face};
+use velin_model::{StaffType, StringFret};
 use velin_notation::{EnharmonicPreference, KeyAlterations};
+pub(super) use velin_tuning::strings;
+use velin_tuning::{Board, midi};
 
 const NONE: &str =
     "Dieses Instrument hat kein Griffbrett. Gitarren, E-Bass und Ukulele haben eins.";
@@ -43,20 +45,6 @@ pub(super) fn pure(score: &Score, staff: usize, bar: usize) -> Transposition {
         raised(score, staff, bar),
     )
 }
-/// Saiten eines Instruments, eigene oder die üblichen.
-pub(super) fn strings(part: &Instrument) -> Option<Strings> {
-    let usual = || of_profile(&part.profile_id);
-    part.strings.clone().or_else(usual)
-}
-fn of_profile(id: &str) -> Option<Strings> {
-    let open = velin_instruments::strings(id);
-    (!open.is_empty()).then(|| Strings {
-        open: open.to_vec(),
-        frets: 24,
-        capo: 0,
-        fixed: false,
-    })
-}
 /// Zeilentyp einer neuen Tabulatur.
 pub(super) fn staff_type(part: &Instrument) -> Result<StaffType> {
     let count = strings(part).ok_or(NONE)?.open.len();
@@ -84,40 +72,6 @@ pub(super) fn describe(part: &Instrument, rhythm: bool) -> Value {
     let own = strings(part);
     json!({"rhythm":rhythm,"open":own.as_ref().map(|s| &s.open),"frets":own.as_ref().map(|s| s.frets),
         "capo":capo(part),"fixed":own.is_some_and(|s| s.fixed)})
-}
-/// Griffbrett in einem Takt mit dem Bund, ab dem gezählt wird.
-struct Board {
-    /// Leere Saiten, ab dem Kapodaster gezählt.
-    open: Vec<u8>,
-    frets: u8,
-}
-impl Board {
-    fn new(own: &Strings) -> Self {
-        let from = if own.fixed { 0 } else { own.capo };
-        Self {
-            open: own.open.iter().map(|o| o + from).collect(),
-            frets: own.frets - from,
-        }
-    }
-    fn at(score: &Score, line: usize, bar: usize) -> Option<Self> {
-        let part = score.instrument_at(line)?;
-        let own = match score.change_at(part, bar) {
-            Some(change) => of_profile(&change.profile_id),
-            None => strings(part),
-        };
-        own.as_ref().map(Self::new)
-    }
-    fn places(&self, heads: &[NoteHead]) -> Vec<Option<(usize, u8)>> {
-        let notes = heads.iter().map(|h| {
-            let own = h.string_fret.map(|s| usize::from(s.string) - 1);
-            (midi(h).unwrap_or(u8::MAX), own)
-        });
-        velin_tuning::places(&self.open, self.frets, &notes.collect::<Vec<_>>())
-    }
-}
-fn midi(head: &NoteHead) -> Option<u8> {
-    let own = head.sounding.semitones();
-    u8::try_from(own.numerator().div_euclid(own.denominator())).ok()
 }
 /// Saite ab 1 und Bund je Kopf, wie die Tabulatur sie zeigt.
 pub(super) fn places(
@@ -201,7 +155,12 @@ pub(super) fn uncoupled(document: &Document) -> Option<Document> {
     Some(own)
 }
 /// Macht aus einem Einsatz Zahlen auf Saiten.
-pub(super) fn dress(entry: &mut Entry, places: &[Option<(usize, u8)>], rhythm: bool) {
+pub(super) fn dress(
+    entry: &mut Entry,
+    places: &[Option<(usize, u8)>],
+    rhythm: bool,
+    harmonics: &[bool],
+) {
     let rule = |string: usize| i8::try_from(2 * string).unwrap_or(0);
     let lines = entry.rule.lines;
     let first = velin_layout::Rule {
@@ -214,7 +173,7 @@ pub(super) fn dress(entry: &mut Entry, places: &[Option<(usize, u8)>], rhythm: b
     let held = std::mem::take(&mut entry.held);
     entry.faces.clear();
     let mut free = (0..usize::from(lines)).filter(|s| !places.contains(&Some((s + 1, 0))));
-    for ((step, _), place) in old.iter().zip(places) {
+    for (i, ((step, _), place)) in old.iter().zip(places).enumerate() {
         let string = match place {
             Some((string, _)) => string - 1,
             None => free.next().unwrap_or(0),
@@ -224,7 +183,14 @@ pub(super) fn dress(entry: &mut Entry, places: &[Option<(usize, u8)>], rhythm: b
             continue;
         }
         entry.heads.push((own, 0));
-        let face = Face::Fret(place.map(|p| p.1), held.contains(step));
+        let around = if held.contains(step) {
+            Around::Held
+        } else if harmonics.get(i) == Some(&true) {
+            Around::Harmonic
+        } else {
+            Around::Nothing
+        };
+        let face = Face::Fret(place.map(|p| p.1), around);
         entry.faces.push((own, face));
         entry.shows.push((own, velin_layout::Show::Never));
     }

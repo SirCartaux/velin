@@ -184,13 +184,26 @@ const signs = [
     ["glissando", "Glissando", "Verzierungen", "", ""],
     ["portamento", "Portamento", "Verzierungen", "", ""],
     ["einklammern", "Runde Klammern", "Verzierungen", "", ""],
-    ["akkordklammer", "Eckige Klammer", "Verzierungen", "", ""]
+    ["akkordklammer", "Eckige Klammer", "Verzierungen", "", ""],
+    ["hammer", "Hammer-on und Pull-off", "Gitarre", "", ""],
+    ["slide", "Slide", "Gitarre", "", ""],
+    ["bend 1/2", "Bending Halbton", "Gitarre", "", ""],
+    ["bend 1", "Bending Ganzton", "Gitarre", "", ""],
+    ["bend 1/2 zurück", "Bending Halbton und zurück", "Gitarre", "", ""],
+    ["bend 1 zurück", "Bending Ganzton und zurück", "Gitarre", "", ""],
+    ["prebend 1", "Vorgezogener Ganzton", "Gitarre", "", ""],
+    ["prebend 1 zurück", "Vorgezogener Ganzton und zurück", "Gitarre", "", ""],
+    ["flageolett natürlich", "Natürliches Flageolett", "Gitarre", "", ""],
+    ["flageolett künstlich", "Künstliches Flageolett", "Gitarre", "", ""],
+    ["dive 1", "Dive um einen Ganzton", "Gitarre", "", ""],
+    ["symbol hebel", "Tremolohebel nachgeben", "Gitarre", "", "\ue831"],
+    ["symbol scoop", "Tremolohebel anheben", "Gitarre", "", "\ue830"]
 ]
 const all = doing.map(a => ({ id: a[0], name: a[1], group: a[2], key: a[3], go: a[4] || "", glyph: a[5] || "", sign: false }))
     .concat(signs.map(s => ({ id: s[0], name: s[1], group: s[2], key: s[3], go: s[0], glyph: s[4], sign: true })))
 const byId = all.reduce((found, a) => { found[a.id] = a; return found }, {})
 // Gruppen, die als fertige Paletten erscheinen.
-const palettes = ["Dynamik", "Artikulation", "Verzierungen", "Tempo", "Linien", "Takt und Form", "Schlüssel"]
+const palettes = ["Dynamik", "Artikulation", "Verzierungen", "Gitarre", "Tempo", "Linien", "Takt und Form", "Schlüssel"]
 
 function matches(list, text) {
     const words = text.trim().toLowerCase().split(/\s+/).filter(w => w)
@@ -234,6 +247,7 @@ const help = [
     ["klang", "Wiedergabe und Mischer", "abspielen lautstärke panorama audio unit instrument effekt pizzicato dämpfer stimmung hertz instrumentenwechsel", ["Leertaste spielt ab der gewählten Note, noch einmal hält an. ⌥ Leertaste spielt dort weiter, wo die Pause begann.", "Im Mischer hat jedes Instrument Pegel, Panorama, Stumm, Solo, Effekte und auf Wunsch eine Audio Unit als Klang.", "Texte wie pizz., arco, con sord. oder senza sord. ändern den Klang ab ihrer Stelle. In den Eigenschaften lässt sich ihr Druck oder ihre Wirkung abschalten.", "instrumentwechsel Piccolo im Befehlsfeld wechselt das Instrument ab dem gewählten Takt. stimmung 442 stellt den Kammerton."]],
     ["schlagzeug", "Schlagzeug", "drums set pads", ["In einer Schlagzeugzeile setzen Buchstaben und Pads die Schläge. Das Set mit Tasten, Köpfen und Plätzen öffnet set im Befehlsfeld."]],
     ["tabulatur", "Tabulatur und Griffbrett", "gitarre bass ukulele bund saite kapodaster scordatura stimmung notenlinien tab", ["tabulatur im Befehlsfeld stellt unter eine Gitarre, einen Bass oder eine Ukulele eine Zeile mit Bundzahlen. Beide Zeilen zeigen dieselben Noten.", "In der Tabulatur beginnt N das Schreiben. Pfeil hoch und runter wählt die Saite, Ziffern setzen den Bund, zwei Ziffern kurz nacheinander ergeben 10 und mehr. + und − ändern die Dauer.", "⇧ Pfeil hoch oder runter fügt beim Schreiben dem letzten Griff die nächste Saite hinzu. Ohne Schreiben legt es den gewählten Ton auf eine andere Saite.", "saiten öffnet Stimmung und Kapodaster, kapodaster 2 setzt ihn sofort. notenlinien ändert Zahl und Abstand der Linien ab dem gewählten Takt oder in der Auswahl."]],
+    ["technik", "Spieltechniken der Gitarre", "hammer pull-off slide bending prebend dive tremolohebel flageolett barré", ["Wähle die Noten und schreibe hammer oder slide ins Befehlsfeld. Ohne Bereich geht es zur nächsten Note. Hammer-on und Pull-off unterscheidet Vélin selbst.", "bend 1/2 zieht einen Halbton hoch, bend 1 zurück einen Ganzton und wieder zurück. prebend beginnt oben, dive 2 senkt den Ton mit dem Hebel. Alle Kurven sind hörbar.", "flageolett natürlich und flageolett künstlich klingen höher als gegriffen. barré 5 zeichnet über die gewählten Griffe eine Linie."]],
     ["austausch", "Import und Export", "musicxml midi pdf audio datei", ["Öffnen liest Vélin, MusicXML und MIDI. Ein Bericht nennt, was nicht übernommen wurde.", "Export schreibt PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML und MIDI."]],
     ["anpassen", "Paletten, Tasten und Arbeitsbereiche", "einstellungen tastenkürzel werkzeugleiste anpassen", ["Eigene Paletten sammeln, was du oft brauchst, auch eigene Zeichen aus einem Befehl. Rechtsklick auf ein Zeichen nimmt es auf.", "Unter Voreinstellungen, Tasten belegst du jeden Befehl neu. Eine vergebene Taste wird vorher genannt.", "Rechtsklick auf ein Werkzeug blendet es aus. arbeitsbereich sichern Probe merkt sich die geöffneten Leisten."]]
 ].map(h => ({ id: h[0], title: h[1], words: h[2], text: h[3] }))

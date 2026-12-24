@@ -853,7 +853,7 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             place(m_expression[it.key()], m_markParts,
                   QStringLiteral("joint/") + m.value(QStringLiteral("id")).toString(),
                   m_layout.at(it.key()).page, it.value());
-        if (kind == QStringLiteral("slur")) {
+        if (m.contains(QStringLiteral("arcs"))) {
             for (const auto& part : m.value(QStringLiteral("arcs")).toArray()) {
                 const auto arc = part.toArray();
                 const int row = arc.at(0).toInt();

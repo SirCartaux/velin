@@ -1,5 +1,6 @@
 //! Ausführung der geschriebenen Noten: Haltebögen, klingende Längen,
 //! Akzente, Legatobögen, Verzierungen, Tremoli und Atemzeichen.
+use crate::bend::Bend;
 use crate::color::{Color, Colors};
 use crate::level::Heard;
 use crate::swing::Swing;
@@ -117,11 +118,63 @@ pub(crate) struct Piece<'a> {
     rolls: HashMap<ObjectId, (u64, u64)>,
     /// Ziel eines Übergangs in Halbtönen und ob er stufenlos ist.
     glides: HashMap<ObjectId, (i8, bool)>,
+    /// Tonhöhenkurve eines Kopfs und eines ganzen Einsatzes.
+    bends: HashMap<ObjectId, Bend>,
+    dives: HashMap<usize, Bend>,
+    /// Halbtöne, die ein Flageolett höher klingt als gegriffen.
+    lifts: HashMap<ObjectId, u8>,
+    /// Von der linken Hand angeschlagen, daher leiser.
+    soft: std::collections::HashSet<ObjectId>,
     /// Partner eines Wechseltremolos, Balken und ob er folgt.
     pairs: HashMap<usize, (usize, u32, bool)>,
     last: usize,
     pauses: Vec<usize>,
     pub colors: Option<Colors>,
+}
+
+/// Aufschlag jedes Flageoletts auf seinen gegriffenen Ton.
+fn lifts(score: &Score) -> HashMap<ObjectId, u8> {
+    let marks = score.marks.iter().filter(|m| m.kind == MarkKind::Harmonic);
+    let marks = marks.filter(|m| m.playback != PlaybackMode::Off);
+    let wanted: HashMap<_, _> = marks
+        .filter_map(|m| match (m.anchor, &m.parameters) {
+            (MarkAnchor::Head { head_id }, MarkParameters::Text(text)) => {
+                Some((head_id, text == "natural"))
+            }
+            _ => None,
+        })
+        .collect();
+    let mut all = HashMap::new();
+    if wanted.is_empty() {
+        return all;
+    }
+    for (line, staff) in score.staves().enumerate() {
+        for (bar, measure) in staff.measures.iter().enumerate() {
+            for event in measure.voices.voices.iter().flatten() {
+                let EventKind::Chord { heads } = &event.kind else {
+                    continue;
+                };
+                if !heads.iter().any(|h| wanted.contains_key(&h.id())) {
+                    continue;
+                }
+                let board = velin_tuning::Board::at(score, line, bar);
+                let places = board.as_ref().map(|b| b.places(heads));
+                for (i, head) in heads.iter().enumerate() {
+                    let own = match wanted.get(&head.id()) {
+                        // Künstlich klingt es eine Oktave über dem Griff.
+                        Some(false) => Some(12),
+                        Some(true) => places.as_ref().and_then(|p| {
+                            let fret = p.get(i).copied().flatten()?.1;
+                            board.as_ref()?.natural(fret)
+                        }),
+                        None => None,
+                    };
+                    all.extend(own.map(|lift| (head.id(), lift)));
+                }
+            }
+        }
+    }
+    all
 }
 
 impl<'a> Piece<'a> {
@@ -194,6 +247,10 @@ impl<'a> Piece<'a> {
                 .collect(),
             rolls: HashMap::new(),
             glides: HashMap::new(),
+            bends: HashMap::new(),
+            dives: HashMap::new(),
+            lifts: lifts(score),
+            soft: std::collections::HashSet::new(),
             pairs: HashMap::new(),
             last,
             pauses: Vec::new(),
@@ -279,6 +336,32 @@ impl<'a> Piece<'a> {
             }
             return Ok(());
         }
+        if let (MarkKind::HammerOn, MarkAnchor::TwoHeads { first, second }) =
+            (mark.kind, mark.anchor)
+        {
+            if let Some(&home) = self.homes.get(&first) {
+                self.sounds[home].signs.legato = true;
+                self.soft.insert(second);
+            }
+            return Ok(());
+        }
+        let curve = || match &mark.parameters {
+            MarkParameters::Text(text) => Bend::parse(text).ok_or(unknown),
+            _ => Err(unknown),
+        };
+        match (mark.kind, mark.anchor) {
+            (MarkKind::Bend, MarkAnchor::Head { head_id }) => {
+                self.bends.insert(head_id, curve()?);
+                return Ok(());
+            }
+            (MarkKind::Dive, MarkAnchor::Event { event_id }) => {
+                if let Some(&at) = self.index.get(&event_id) {
+                    self.dives.insert(at, curve()?);
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
         if let MarkAnchor::TwoHeads { first, second } = mark.anchor
             && mark.kind == MarkKind::Glissando
         {
@@ -288,7 +371,7 @@ impl<'a> Piece<'a> {
                 all.find(|p| p.0 == head).map(|p| i16::from(p.1))
             };
             if let (Some(a), Some(b)) = (find(first), find(second)) {
-                let smooth = mark.parameters == MarkParameters::Text("portamento".into());
+                let smooth = mark.parameters != MarkParameters::Text("glissando".into());
                 let by = i8::try_from(b - a).unwrap_or(0);
                 self.glides.insert(first, (by, smooth));
                 self.sounds[self.homes[&first]].signs.legato = true;
@@ -408,17 +491,22 @@ impl<'a> Piece<'a> {
             .flat_map(|sound| {
                 let voice = sound.event.voice.index();
                 let (velocity, settle) = heard.at(staff, voice, slot, sound.signs.accent);
-                pitches(sound.event).flatten().map(move |(_, midi)| Note {
-                    start: 0,
-                    end: SAMPLE,
-                    midi,
-                    velocity,
-                    settle,
-                    channel: self.channels[staff],
-                    rings: false,
-                    glide: 0,
-                    color: self.color(staff, slot),
-                })
+                let i = self.index.get(&sound.event.id());
+                let dive = i.and_then(|i| self.dives.get(i));
+                pitches(sound.event)
+                    .flatten()
+                    .map(move |(head, midi)| Note {
+                        start: 0,
+                        end: SAMPLE,
+                        midi: (midi + self.lifts.get(&head).copied().unwrap_or(0)).min(127),
+                        velocity,
+                        settle,
+                        channel: self.channels[staff],
+                        rings: false,
+                        glide: 0,
+                        bend: self.bends.get(&head).or(dive).copied(),
+                        color: self.color(staff, slot),
+                    })
             })
             .collect()
     }
@@ -469,6 +557,7 @@ impl<'a> Piece<'a> {
                         channel: self.channels[sound.staff],
                         rings: false,
                         glide: 0,
+                        bend: None,
                         color,
                     });
                 })
@@ -494,6 +583,7 @@ impl<'a> Piece<'a> {
                         channel: self.channels[sound.staff],
                         rings: false,
                         glide: 0,
+                        bend: None,
                         color,
                     };
                     let base = sound.event.base_value.exponent().saturating_add(1).min(-2);
@@ -551,15 +641,21 @@ impl<'a> Piece<'a> {
                     }
                     None => begin,
                 };
+                let lift = self.lifts.get(&head).copied().unwrap_or(0);
+                let quiet = |v: u8| match self.soft.contains(&head) {
+                    true => (v / 5 * 4).max(1),
+                    false => v,
+                };
                 let note = Note {
                     start: begin,
                     end: release.max(begin + 1),
-                    midi,
-                    velocity: level.0,
-                    settle: level.1,
+                    midi: midi.saturating_add(lift).min(127),
+                    velocity: quiet(level.0),
+                    settle: quiet(level.1),
                     channel: self.channels[sound.staff],
                     rings: false,
                     glide: 0,
+                    bend: None,
                     color,
                 };
                 let mut own = Vec::new();
@@ -584,6 +680,10 @@ impl<'a> Piece<'a> {
                         own.pop();
                         own.extend(steps);
                     }
+                }
+                let bend = self.bends.get(&head).or_else(|| self.dives.get(&i));
+                if let Some(first) = own.first_mut() {
+                    first.bend = bend.copied();
                 }
                 own.into_iter().for_each(&mut emit);
             }

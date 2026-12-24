@@ -4754,3 +4754,211 @@ fn a_foreign_tablature_is_coupled_again() {
     assert_eq!(keys(&e), [64]);
     assert_eq!(frets(&mut e, 1, 0), [at("5", 2)]);
 }
+fn over(e: &mut Editor, slot: usize, end: usize, text: &str) {
+    ok(
+        e,
+        json!({"op":"expression","staff":0,"slot":slot,"end":end,"text":text}),
+    );
+}
+/// Kurve des ersten Tons an sieben Stellen.
+fn pulled(e: &Editor) -> Vec<f64> {
+    let bend = heard(e)[0].bend.unwrap();
+    (0..=6).map(|k| bend.at(f64::from(k) / 6.)).collect()
+}
+/// Zeichen einer Art in der Zeile der Noten und der Tabulatur.
+fn both(e: &mut Editor, kind: &str) -> (Vec<Value>, Vec<Value>) {
+    let all = found(e, kind).into_iter();
+    all.partition(|m| m["staff"] == 0)
+}
+/// MS-192: 5–7–5 auf einer Saite, erst Aufschlag, dann Abzug.
+#[test]
+fn ms192_hammer_and_pull_show_their_direction() {
+    let mut e = guitar(1);
+    for (i, own) in [5, 7, 5].into_iter().enumerate() {
+        fret(&mut e, i * Q, 2, own);
+    }
+    over(&mut e, 0, 2 * Q, "hammer");
+    let mut again = reopened(&mut e);
+    let (notes, tab) = both(&mut again, "hammer");
+    for own in [notes, tab] {
+        let text: Vec<_> = own.iter().map(|m| m["runs"][0][3].clone()).collect();
+        assert_eq!(text, ["H", "P"]);
+        assert!(own.iter().all(|m| m["arcs"].as_array().unwrap().len() == 1));
+    }
+    // Der gebundene Ton ist leiser und schließt ohne Lücke an.
+    let sound = heard(&e);
+    assert!(sound[1].velocity < sound[0].velocity);
+    assert!(sound[0].end >= sound[1].start && sound[1].end >= sound[2].start);
+    // Auf verschiedenen Saiten geht es nicht.
+    fret(&mut e, 3 * Q, 5, 3);
+    let wrong = json!({"op":"expression","staff":0,"slot":2 * Q,"end":3 * Q,"text":"hammer"});
+    let reply = e.request(wrong.to_string().as_bytes());
+    assert!(reply["error"].as_str().unwrap().contains("derselben Saite"));
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches("<hammer-on").count(), 2, "{text}");
+    assert_eq!(text.matches("<pull-off").count(), 2);
+    let mut other = Editor::new().unwrap();
+    ok(&mut other, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(both(&mut other, "hammer").0.len(), 2);
+}
+/// MS-193: Die Linie eines Slides endet immer an ihrer Zielnote.
+#[test]
+fn ms193_slides_follow_their_target() {
+    let mut e = guitar(1);
+    for (i, own) in [5, 9, 3].into_iter().enumerate() {
+        fret(&mut e, i * Q, 3, own);
+    }
+    over(&mut e, 0, 2 * Q, "slide");
+    let lines = |e: &mut Editor| {
+        let (notes, tab) = both(e, "glissando");
+        assert_eq!((notes.len(), tab.len()), (2, 2));
+        let of = |m: &Value| m["strokes"][0].clone();
+        let slope = |l: &Value| l[4].as_f64().unwrap() - l[2].as_f64().unwrap();
+        assert!(tab.iter().map(of).all(|l| l[3].as_f64() > l[1].as_f64()));
+        let notes: Vec<_> = notes.iter().map(of).collect();
+        let tab: Vec<_> = tab.iter().map(of).collect();
+        // Nach oben fällt die Höhe auf der Seite, nach unten steigt sie.
+        assert!(slope(&notes[0]) < 0. && slope(&notes[1]) > 0.);
+        assert!(slope(&tab[0]) < 0. && slope(&tab[1]) > 0.);
+        notes[0][4].as_f64().unwrap()
+    };
+    let before = lines(&mut e);
+    let steps: Vec<_> = heard(&e).iter().map(|n| n.glide).collect();
+    assert_eq!(steps, [4, -6, 0]);
+    ok(
+        &mut e,
+        json!({"op":"move","staff":0,"slot":Q,"pitch":11,"delta":1}),
+    );
+    let mut again = reopened(&mut e);
+    assert!(lines(&mut again) < before);
+    assert!(heard(&again)[0].glide > 4);
+}
+/// MS-194: Beide Flageoletts bleiben in beiden Zeilen unterscheidbar.
+#[test]
+fn ms194_two_kinds_of_harmonics() {
+    let mut e = guitar(1);
+    fret(&mut e, 0, 1, 12);
+    fret(&mut e, Q, 1, 7);
+    fret(&mut e, 2 * Q, 1, 5);
+    say(&mut e, 0, "flageolett natürlich");
+    say(&mut e, Q, "flageolett natürlich");
+    say(&mut e, 2 * Q, "flageolett künstlich");
+    let mut e = reopened(&mut e);
+    let (notes, tab) = both(&mut e, "harmonic");
+    for own in [notes, tab] {
+        let text: Vec<_> = own.iter().map(|m| m["runs"][0][3].clone()).collect();
+        assert_eq!(text, ["N.H.", "N.H.", "A.H."]);
+    }
+    let own = frets(&mut e, 1, 0);
+    assert_eq!(own, [at("‹12›", 1), at("‹7›", 1), at("‹5›", 1)]);
+    // Leere E-Saite 64: Oktave, Duodezime, Griff plus Oktave.
+    assert_eq!(keys(&e), [76, 83, 81]);
+    fret(&mut e, 3 * Q, 1, 6);
+    let wrong = json!({"op":"expression","staff":0,"slot":3 * Q,"text":"flageolett natürlich"});
+    assert!(e.request(wrong.to_string().as_bytes())["error"].is_string());
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut other = Editor::new().unwrap();
+    ok(&mut other, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(keys(&other)[..3], [76, 83, 81]);
+}
+/// MS-195: Die Linie überspannt zwei Griffe, das Hebelzeichen nur einen.
+#[test]
+fn ms195_a_barre_spans_two_grips() {
+    let mut e = guitar(1);
+    for slot in [0, Q] {
+        for string in 1..=3 {
+            fret(&mut e, slot, string, 5);
+        }
+    }
+    over(&mut e, 0, Q, "barré 5");
+    say(&mut e, 0, "symbol hebel");
+    let mut e = reopened(&mut e);
+    // Gleichmäßige Spalten stehen nur mit Anfang und Ende da.
+    let columns = state(&mut e)["bars"][0]["columns"].clone();
+    let x = |i: usize| columns[i][1].as_f64().unwrap();
+    let second = x(0) + (x(1) - x(0)) / 4.;
+    let line = found(&mut e, "line");
+    assert_eq!(line.len(), 1);
+    assert!(line[0].to_string().contains("B V"), "{}", line[0]);
+    let own = line[0]["strokes"][0].clone();
+    let ends: Vec<_> = own
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_f64)
+        .collect();
+    assert!(ends.iter().any(|&end| end > second), "{own} {columns}");
+    let sign = found(&mut e, "symbol");
+    assert_eq!(sign.len(), 1);
+    let at = sign[0]["runs"][0][0].as_f64().unwrap();
+    assert!(at < second - 5., "{at} {columns}");
+}
+/// MS-196: Halb- und Ganzton hinauf und zurück auf null.
+#[test]
+fn ms196_bends_reach_their_height_and_return() {
+    for (text, cents, label) in [("bend 1/2 zurück", 100., "½"), ("bend 1 zurück", 200., "1")] {
+        let mut e = guitar(1);
+        fret(&mut e, 0, 2, 7);
+        say(&mut e, 0, text);
+        let mut again = reopened(&mut e);
+        let curve = pulled(&again);
+        assert_eq!(curve.iter().copied().fold(0., f64::max), cents);
+        assert_eq!((curve[0], curve[6]), (0., 0.));
+        let (notes, tab) = both(&mut again, "bend");
+        assert_eq!((notes.len(), tab.len()), (1, 1));
+        assert_eq!(tab[0]["runs"][0][3], label);
+        assert_eq!(state(&mut again)["events"][0]["signs"], json!([text]));
+        let path = sheet_file("");
+        ok(&mut e, json!({"op":"musicxml","path":path}));
+        let mut other = Editor::new().unwrap();
+        ok(&mut other, json!({"op":"import","path":path}));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(pulled(&other), curve);
+        // Dieselbe Angabe noch einmal nimmt sie weg.
+        say(&mut e, 0, text);
+        assert!(heard(&e)[0].bend.is_none());
+    }
+}
+/// MS-197: Der vorgezogene Ton beginnt 200 Cent über seiner Grundhöhe.
+#[test]
+fn ms197_a_prebend_starts_above() {
+    let mut e = guitar(1);
+    fret(&mut e, 0, 2, 7);
+    say(&mut e, 0, "prebend 1 zurück");
+    let curve = pulled(&reopened(&mut e));
+    assert_eq!((curve[0], curve[6]), (200., 0.));
+    // Die MIDI-Datei trägt dieselbe Kurve als Tonhöhenbeugung.
+    let path = std::env::temp_dir().join(format!("{}.mid", id().unwrap()));
+    ok(&mut e, json!({"op":"midi","path":path}));
+    let file = velin_midi::File::read(&std::fs::read(&path).unwrap()).unwrap();
+    std::fs::remove_file(path).unwrap();
+    let all = file.tracks.iter().flatten();
+    let bends: Vec<_> = all
+        .filter_map(|(_, m)| match m {
+            velin_midi::Message::Bend(_, value) => Some(*value),
+            _ => None,
+        })
+        .collect();
+    assert_eq!((bends[0], bends.last()), (1365, Some(&0)));
+}
+/// MS-198: Der Hebel senkt den Ton und gibt ihn wieder frei.
+#[test]
+fn ms198_a_dive_returns() {
+    let mut e = guitar(1);
+    fret(&mut e, 0, 2, 7);
+    say(&mut e, 0, "dive 2");
+    let mut again = reopened(&mut e);
+    let curve = pulled(&again);
+    assert_eq!(curve.iter().copied().fold(0., f64::min), -400.);
+    assert_eq!((curve[0], curve[6]), (0., 0.));
+    let (notes, tab) = both(&mut again, "dive");
+    assert_eq!((notes.len(), tab.len()), (1, 1));
+    assert_eq!(notes[0]["runs"][0][3], tab[0]["runs"][0][3]);
+    say(&mut e, 0, "dive 2 hinab");
+    assert_eq!(pulled(&e)[6], -400.);
+}

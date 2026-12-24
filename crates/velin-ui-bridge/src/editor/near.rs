@@ -418,6 +418,14 @@ pub(super) fn read_note(node: &velin_format::xml::Node) -> (Found, Found) {
         if notations.child("non-arpeggiate").is_some() {
             event.push((MarkKind::Enclosure, MarkParameters::Text("bracket".into())));
         }
+        for (kind, value) in notations.all("technical").filter_map(guitar::from_xml) {
+            let side = if kind == MarkKind::Dive {
+                &mut event
+            } else {
+                &mut head
+            };
+            side.push((kind, value));
+        }
         for own in notations.all("technical").flat_map(|t| &t.children) {
             let text = own.text();
             match own.name.as_str() {
@@ -433,6 +441,12 @@ pub(super) fn read_note(node: &velin_format::xml::Node) -> (Found, Found) {
                     } else if ["R", "L", "B"].contains(&text) {
                         event.push((MarkKind::Sticking, MarkParameters::Text(text.into())));
                     }
+                }
+                "harmonic" => {
+                    let kinds = ["natural", "artificial"];
+                    let kind = kinds.into_iter().find(|k| own.child(k).is_some());
+                    let value = kind.map(|k| MarkParameters::Text(k.into()));
+                    head.extend(value.map(|v| (MarkKind::Harmonic, v)));
                 }
                 "pluck" if FINGERS.iter().any(|f| f.0 == text) => {
                     head.push((MarkKind::Pluck, MarkParameters::Text(text.into())));
@@ -491,6 +505,12 @@ pub(super) fn written(score: &Score, all: &mut HashMap<ObjectId, Vec<(&'static s
             ),
             MarkKind::Pluck => ("technical", format!("<pluck>{text}</pluck>")),
             MarkKind::StringNumber => ("technical", format!("<string>{text}</string>")),
+            MarkKind::Harmonic | MarkKind::Bend | MarkKind::Dive => {
+                let Some(own) = guitar::element(mark) else {
+                    continue;
+                };
+                ("technical", own)
+            }
             MarkKind::Fingering => ("technical", format!("<fingering>{text}</fingering>")),
             _ => continue,
         };

@@ -395,6 +395,7 @@ dependencies = [
  "velin-model",
  "velin-notation",
  "velin-time",
+ "velin-tuning",
 ]
 
 [[package]]
@@ -434,6 +435,7 @@ dependencies = [
 name = "velin-tuning"
 version = "0.1.0"
 dependencies = [
+ "velin-instruments",
  "velin-model",
 ]
 

@@ -742,6 +742,16 @@ MusicXML schreibt Linienzahl, Saite und Bund. Gekoppelte Zeilen lässt es weg, w
 
 Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Notenzeile. Ein Griffbrett haben Gitarren, E-Bass und Ukulele. Der Abstand der Linien und die Stimmung der Saiten stehen nicht im MusicXML. Kapodaster und Stimmung gelten für das ganze Stück.
 
+## DEC-0088 · Spieltechniken der Gitarre
+
+- Hammer-on und Pull-off sind ein gemeinsames Zeichen zwischen zwei Köpfen. H oder P ergibt sich beim Zeichnen aus der klingenden Richtung und bleibt daher nach jeder Änderung richtig. Beide Töne müssen auf derselben Saite liegen.
+- Bendings, Flageoletts und Hebelbewegungen sind eigene Zeichenarten an Kopf oder Einsatz. Sie erscheinen in der Notenzeile und in jeder gekoppelten Zeile aus einer Quelle (`editor/guitar.rs`).
+- Der Verlauf eines Bendings steht als Form und Cent im Zeichen. `velin-playback::bend` berechnet daraus die Kurve, die der Klang alle 32 Frames auswertet. Die MIDI-Datei trägt sie als Tonhöhenbeugung mit einem Umfang von zwölf Halbtönen.
+- Natürliche Flageoletts gibt es nur an den Bünden 3, 4, 5, 7, 9, 12, 16, 19 und 24. Sie klingen als Teilton der leeren Saite, künstliche eine Oktave über dem Griff.
+- Das Griffbrett liegt in `velin-tuning`, damit Klang und Notenbild dieselben Bünde verwenden.
+- Glissando, Portamento und Slide verbinden über einen Bereich jetzt jede Note mit der nächsten statt nur die erste mit der letzten.
+- Fremde AU-Instrumente erhalten die Kurve noch nicht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

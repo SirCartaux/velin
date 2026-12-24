@@ -73,6 +73,7 @@ pub(super) fn command(
     let lane = lane.into();
     let input = text.trim().to_lowercase();
     if grace::command(session, lane, slot, &input)?
+        || guitar::command(session, lane, slot, end, &input)?
         || signs::command(session, lane, slot, end, &input)?
         || links::command(session, lane, slot, end, &input)?
         || near::command(session, lane, slot, end, &input)?

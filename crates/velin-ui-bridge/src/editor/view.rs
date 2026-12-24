@@ -323,6 +323,7 @@ impl Editor {
         let mut signs = signs::Signs::read(score)?;
         let mut links = links::Links::read(score)?;
         let mut near = near::Near::read(score);
+        let mut guitar = guitar::Guitar::read(score);
         let form = place::format(doc, &self.lens);
         fonts::choose(form.plain);
         let texts = lyrics::Texts::read(score);
@@ -494,6 +495,7 @@ impl Editor {
                         near.visit(e, &steps, row, velin_layout::End { slot, voice });
                     }
                     own.names.extend(near.names(e.id()));
+                    own.names.extend(guitar.names(e));
                     let fingers = match &e.kind {
                         EventKind::Chord { heads } => signs.fingers(heads),
                         EventKind::Rest(_) => Vec::new(),
@@ -533,6 +535,26 @@ impl Editor {
                         (Some(rhythm), EventKind::Rest(_)) => Some((rhythm, Vec::new())),
                         (None, _) => None,
                     };
+                    let mut harmonics = Vec::new();
+                    if let EventKind::Chord { heads } = &e.kind {
+                        let rule = rules::rule(staff.type_at(bar));
+                        let place = |i: usize, step: i8| {
+                            let own = strung.as_ref().and_then(|s| s.1.get(i).copied().flatten());
+                            let step = own.map_or(step, |p| rule.first() + 2 * (p.0 as i8 - 1));
+                            rule.y(step) * velin_layout::SPACE
+                        };
+                        let own = steps.iter().enumerate();
+                        let own: Vec<_> = own.map(|(i, &s)| place(i, s)).collect();
+                        let end = velin_layout::End { slot, voice };
+                        guitar.visit(e, &own, row, end, tab.is_some());
+                        for (h, &step) in heads.iter().zip(&steps) {
+                            let own = guitar.harmonic(h.id());
+                            harmonics.push(own.is_some());
+                            if own == Some(true) && tab.is_none() {
+                                faces.push((step, velin_layout::Face::Diamond));
+                            }
+                        }
+                    }
                     for (key, list) in [
                         ("signs", serde_json::to_string(&own.names)?),
                         ("fingers", serde_json::to_string(&fingers)?),
@@ -577,7 +599,7 @@ impl Editor {
                     match strung {
                         Some((rhythm, places)) => {
                             entry.rule = rules::rule(staff.type_at(bar));
-                            fret::dress(&mut entry, &places, rhythm);
+                            fret::dress(&mut entry, &places, rhythm, &harmonics);
                         }
                         None => {
                             look::dress(e, &mut entry);
@@ -714,6 +736,7 @@ impl Editor {
         };
         let mut marks = signs.slurs(&mut sheet, lower);
         marks.extend(links.draw(&sheet));
+        marks.extend(guitar.draw(&mut sheet));
         marks.extend(near.draw(&mut sheet));
         marks.extend(lyrics::arrange(score, &texts, &mut sheet, &shown)?);
         marks.extend(labels);

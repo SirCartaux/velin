@@ -32,6 +32,7 @@ fn parse(text: &str) -> Result<Option<Wanted>> {
         }
         ("glissando", []) => Wanted::Glide("glissando"),
         ("portamento", []) => Wanted::Glide("portamento"),
+        ("slide", []) => Wanted::Glide("slide"),
         ("wechseltremolo", rest) => {
             let strokes = match rest {
                 [] => 3,
@@ -144,36 +145,57 @@ pub(super) fn command(
             }
         }
         Wanted::Glide(name) => {
-            let next = next.ok_or("Der Übergang braucht eine zweite Note.")?;
-            let mut a: Vec<_> = first.3.iter().collect();
-            let mut b: Vec<_> = next.3.iter().collect();
-            a.sort_by_key(|h| std::cmp::Reverse(h.sounding.semitones()));
-            b.sort_by_key(|h| std::cmp::Reverse(h.sounding.semitones()));
-            // Ungleich große Akkorde verbinden ihre obersten Töne.
-            let count = if a.len() == b.len() { a.len() } else { 1 };
+            // Ohne Bereich geht es zur nächsten Note, sonst von Note zu Note.
+            let to = if chosen.len() > 1 { to } else { to + 1 };
+            let pairs = own.get(from..to).unwrap_or(&[]).windows(2);
+            let mut ends = Vec::new();
+            for pair in pairs {
+                let mut a: Vec<_> = pair[0].3.iter().collect();
+                let mut b: Vec<_> = pair[1].3.iter().collect();
+                a.sort_by_key(|h| std::cmp::Reverse(h.sounding.semitones()));
+                b.sort_by_key(|h| std::cmp::Reverse(h.sounding.semitones()));
+                // Ungleich große Akkorde verbinden ihre obersten Töne.
+                let count = if a.len() == b.len() { a.len() } else { 1 };
+                ends.extend(a.into_iter().zip(b).take(count));
+            }
+            if ends.is_empty() {
+                return Err("Der Übergang braucht eine zweite Note.".into());
+            }
+            ends.retain(|(a, b)| a.sounding.semitones() != b.sounding.semitones());
             let kind = MarkParameters::Text(name.into());
-            let ends: Vec<_> = a.iter().zip(&b).take(count).collect();
+            let starts: Vec<_> = match chosen.len() {
+                1 => first.3.iter().map(NoteHead::id).collect(),
+                n => {
+                    let own = chosen[..n - 1].iter().flat_map(|c| c.3);
+                    own.map(NoteHead::id).collect()
+                }
+            };
             let known = |m: &Mark| match m.anchor {
                 MarkAnchor::TwoHeads { first, .. } => {
-                    m.kind == MarkKind::Glissando && a.iter().any(|h| h.id() == first)
+                    m.kind == MarkKind::Glissando && starts.contains(&first)
                 }
                 _ => false,
             };
-            let on = list.iter().any(|m| known(m) && m.parameters == kind);
+            let set = |head: ObjectId| {
+                let own = |m: &Mark| {
+                    let from =
+                        matches!(m.anchor, MarkAnchor::TwoHeads { first, .. } if first == head);
+                    from && known(m) && m.parameters == kind
+                };
+                score.marks.iter().any(own)
+            };
+            if ends.is_empty() && !list.iter().any(known) {
+                return Err("Zwischen gleichen Tönen gibt es keinen Übergang.".into());
+            }
+            let on = ends.iter().all(|(a, _)| set(a.id()));
             list.retain(|m| !known(m));
             if !on {
                 for (a, b) in ends {
-                    if a.sounding.semitones() == b.sounding.semitones() {
-                        continue;
-                    }
                     let anchor = MarkAnchor::TwoHeads {
                         first: a.id(),
                         second: b.id(),
                     };
                     list.push(make(MarkKind::Glissando, anchor, kind.clone())?);
-                }
-                if list.len() == score.marks.len() && !score.marks.iter().any(known) {
-                    return Err("Zwischen gleichen Tönen gibt es keinen Übergang.".into());
                 }
             }
         }
@@ -457,7 +479,7 @@ impl Links {
                         lines.push((row, from, to));
                     }
                 }
-                if link.text == "portamento" {
+                if link.text != "glissando" {
                     let all = lines
                         .iter()
                         .map(|l| json!([l.0, l.1.0, l.1.1, l.2.0, l.2.1]));
@@ -480,6 +502,16 @@ pub(super) fn written(score: &Score) -> Result<HashMap<ObjectId, Vec<(&'static s
     let mut all: HashMap<ObjectId, Vec<(&'static str, String)>> = HashMap::new();
     let known = Links::read(score)?;
     let mut number = 0;
+    // Klingende Höhen entscheiden zwischen Hammer-on und Pull-off.
+    let mut heights = HashMap::new();
+    if score.marks.iter().any(|m| m.kind == MarkKind::HammerOn) {
+        let bars = score.staves().flat_map(|s| &s.measures);
+        for event in bars.flat_map(|m| m.voices.voices.iter().flatten()) {
+            if let EventKind::Chord { heads } = &event.kind {
+                heights.extend(heads.iter().map(|h| (h.id(), h.sounding.semitones())));
+            }
+        }
+    }
     for mark in &score.marks {
         match (mark.kind, mark.anchor, &mark.parameters) {
             (
@@ -504,7 +536,7 @@ pub(super) fn written(score: &Score) -> Result<HashMap<ObjectId, Vec<(&'static s
                 MarkParameters::Text(name),
             ) => {
                 number += 1;
-                let (tag, line) = if name == "portamento" {
+                let (tag, line) = if name != "glissando" {
                     ("slide", "solid")
                 } else {
                     ("glissando", "wavy")
@@ -517,6 +549,20 @@ pub(super) fn written(score: &Score) -> Result<HashMap<ObjectId, Vec<(&'static s
                             1 + number % 16
                         ),
                     ));
+                }
+            }
+            (MarkKind::HammerOn, MarkAnchor::TwoHeads { first, second }, _) => {
+                number += 1;
+                let up = heights.get(&second) > heights.get(&first);
+                let (tag, letter) = if up {
+                    ("hammer-on", "H")
+                } else {
+                    ("pull-off", "P")
+                };
+                let number = 1 + number % 6;
+                for (head, kind, text) in [(first, "start", letter), (second, "stop", "")] {
+                    let text = format!("<{tag} number=\"{number}\" type=\"{kind}\">{text}</{tag}>");
+                    all.entry(head).or_default().push(("technical", text));
                 }
             }
             _ => {}

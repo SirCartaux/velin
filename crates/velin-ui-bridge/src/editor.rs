@@ -15,6 +15,7 @@ mod form;
 mod frames;
 mod fret;
 mod grace;
+mod guitar;
 mod harp;
 mod heads;
 mod key;

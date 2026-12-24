@@ -17,6 +17,8 @@ pub enum Message {
     Program(u8, u8),
     /// Kanal, Regler und Wert.
     Control(u8, u8, u8),
+    /// Kanal und Tonhöhenbeugung von −8192 bis 8191.
+    Bend(u8, i16),
     /// Mikrosekunden je Viertel.
     Tempo(u32),
     /// Zähler und Nenner.
@@ -119,6 +121,11 @@ fn track(data: &[u8]) -> Result<Track, &'static str> {
                     11 => Some(Message::Control(channel, one, data.byte()? & 127)),
                     12 => Some(Message::Program(channel, one)),
                     13 => None,
+                    14 => {
+                        let high = data.byte()? & 127;
+                        let value = i16::from(high) << 7 | i16::from(one);
+                        Some(Message::Bend(channel, value - 8192))
+                    }
                     _ => {
                         data.byte()?;
                         None
@@ -185,6 +192,10 @@ impl File {
                     Message::Program(channel, program) => own.extend([0xC0 | channel, *program]),
                     Message::Control(channel, control, value) => {
                         own.extend([0xB0 | channel, *control, *value]);
+                    }
+                    Message::Bend(channel, value) => {
+                        let value = (value + 8192).clamp(0, 16383) as u16;
+                        own.extend([0xE0 | channel, value as u8 & 127, (value >> 7) as u8]);
                     }
                     Message::Tempo(tempo) => {
                         own.extend([0xFF, 0x51, 3]);

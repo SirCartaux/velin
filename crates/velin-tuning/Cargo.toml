@@ -11,4 +11,5 @@ description = "Stimmungen und Tonhöhenberechnung"
 workspace = true
 
 [dependencies]
+velin-instruments.workspace = true
 velin-model.workspace = true
