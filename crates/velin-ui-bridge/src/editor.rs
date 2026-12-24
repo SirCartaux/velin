@@ -35,6 +35,7 @@ mod time;
 mod transport;
 mod transpose;
 mod view;
+mod wedges;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -180,6 +181,10 @@ enum Request {
     },
     /// Papier, Notengröße und Rand.
     Paging(place::Paging),
+    /// Zählung ab einem Takt.
+    Count(place::Count),
+    /// Bild oder Länge einer Gabel.
+    Wedge(wedges::Change),
     /// Löscht ein Zeichen nach seiner Kennung.
     Remove {
         id: String,
@@ -607,12 +612,19 @@ impl Editor {
             Request::Paging(wish) => place::paging(&mut self.session, &self.lens, &wish)?,
             Request::Place(place) => place::set(&mut self.session, &self.lens, &place)?,
             Request::Remove { id } => place::discard(&mut self.session, &id)?,
+            Request::Wedge(change) => wedges::change(&mut self.session, &change)?,
             Request::Expression {
                 lane,
                 slot,
                 text,
                 end,
-            } => expression::command(&mut self.session, lane, slot, end, &text)?,
+            } => {
+                let score = &self.session.document().scores[0];
+                let own = signs::relative(score, &self.lens, (lane, slot, end), &text)?;
+                let text = own.unwrap_or(text);
+                expression::command(&mut self.session, lane, slot, end, &text)?;
+            }
+            Request::Count(change) => place::recount(&mut self.session, &change)?,
             Request::Text(text) => {
                 texts::set(&mut self.session, &text, self.lens.written)?;
             }
@@ -698,7 +710,7 @@ impl Editor {
             Request::Move(shift) => notes::repitch(&mut self.session, &shift)?,
             Request::Tie(tie) => notes::tie(&mut self.session, &tie)?,
             Request::Triplet(wanted) => notes::divide(&mut self.session, wanted)?,
-            Request::Tupletnumber(wanted) => notes::number(&mut self.session, wanted)?,
+            Request::Tupletnumber(wanted) => notes::number(&mut self.session, &wanted)?,
             Request::Erase { lane, slot, pitch } => {
                 notes::erase(&mut self.session, notes::Place { lane, slot }, Some(pitch))?;
             }

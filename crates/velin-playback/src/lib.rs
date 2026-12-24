@@ -8,6 +8,7 @@ mod level;
 mod realize;
 pub mod swing;
 pub mod tempo;
+pub mod wedge;
 pub use clock::Point;
 use clock::{Clock, Tempo, Timing};
 use std::collections::HashMap;

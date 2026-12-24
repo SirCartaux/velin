@@ -8,8 +8,9 @@ use velin_command::{
 };
 use velin_layout::Wrap;
 use velin_model::{
-    Document, FormLinkKind, ObjectId, Paper, PitchDisplay, Placement, ScoreView, StyleSetting,
-    StyleValue, TimeAnchor, ViewBreak, ViewBreakKind, ViewKind, ViewSource, ViewStaff, VoiceMask,
+    Document, FormLinkKind, ObjectId, Paper, PitchDisplay, Placement, Score, ScoreView,
+    StyleSetting, StyleValue, TimeAnchor, ViewBreak, ViewBreakKind, ViewKind, ViewSource,
+    ViewStaff, VoiceMask,
 };
 use velin_time::Rational64;
 
@@ -34,6 +35,19 @@ pub(super) struct Paging {
     size: Option<i64>,
     /// Seitenrand in Millimetern.
     margin: Option<i64>,
+    /// Taktzahlen: 0 am Zeilenanfang, −1 nie, sonst alle so viele Takte.
+    every: Option<i64>,
+    /// 1 zeigt bei einem Tonartwechsel nur die neue Vorzeichnung.
+    bare: Option<i64>,
+}
+/// Zählung ab einem Takt.
+#[derive(Deserialize)]
+pub(super) struct Count {
+    bar: usize,
+    /// Zählt dieser Takt mit?
+    counted: Option<bool>,
+    /// Neue Zahl dieses Takts, 0 setzt die Zählung wieder fort.
+    from: Option<u32>,
 }
 /// Name, Breite und Höhe in Zehntelmillimetern.
 const PAPERS: [(&str, i64, i64); 8] = [
@@ -48,6 +62,8 @@ const PAPERS: [(&str, i64, i64); 8] = [
 ];
 const SIZE: &str = "staff.size";
 const MARGIN: &str = "page.margin";
+const EVERY: &str = "number.every";
+const BARE: &str = "key.bare";
 
 fn staves(doc: &Document, part: usize) -> Vec<ObjectId> {
     let staves = doc.scores[0].instruments[part].staves.iter();
@@ -156,6 +172,8 @@ pub(super) struct Format {
     pub(super) page: velin_layout::Page,
     /// Rand gegenüber den üblichen 80 Einheiten.
     pub(super) shift: f64,
+    /// Abstand der Taktzahlen, siehe `Paging`.
+    pub(super) every: i64,
     pub(super) state: Value,
 }
 #[allow(clippy::cast_precision_loss)]
@@ -164,6 +182,8 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     let paper = own.map_or_else(Paper::default, |v| v.paper.clone());
     let size = number(own, SIZE, 100).clamp(50, 200);
     let margin = number(own, MARGIN, 15).clamp(5, 40);
+    let every = number(own, EVERY, 0).clamp(-1, 100);
+    let bare = number(own, BARE, 0) == 1;
     let mm = |r: Rational64| r.numerator() as f64 / r.denominator() as f64;
     let (wide, high) = (mm(paper.width_mm), mm(paper.height_mm));
     // Die Größe der Noten bleibt in Einheiten gleich, die Seite ändert sich.
@@ -173,14 +193,16 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         right: (units(wide) - edge).max(480.),
         lowest: units(high) - 84. - edge,
         endless: lens.endless,
+        bare,
     };
     let state = json!({
         "width": units(wide), "height": units(high), "right": page.right, "mm": [wide, high],
-        "paper": paper.name, "size": size, "margin": margin
+        "paper": paper.name, "size": size, "margin": margin, "every": every, "bare": u8::from(bare)
     });
     Format {
         page,
         shift: edge - 80.,
+        every,
         state,
     }
 }
@@ -192,7 +214,12 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             let mm = |tenths| Rational64::new(tenths, 10);
             view.paper = Paper::new(*name, mm(*wide)?, mm(*high)?);
         }
-        let ranges = [(SIZE, wish.size, 50..=200), (MARGIN, wish.margin, 5..=40)];
+        let ranges = [
+            (SIZE, wish.size, 50..=200),
+            (MARGIN, wish.margin, 5..=40),
+            (EVERY, wish.every, -1..=100),
+            (BARE, wish.bare, 0..=1),
+        ];
         for (key, value, range) in ranges {
             let Some(value) = value else { continue };
             if !range.contains(&value) {
@@ -205,6 +232,54 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
         }
         Ok(())
     })
+}
+/// Zählt die Takte. Auftakte und ausgenommene Takte erhalten keine Zahl.
+pub(super) fn count(score: &Score, bars: &mut [velin_layout::Bar]) {
+    let mut next = 1;
+    for (bar, measure) in bars.iter_mut().zip(&score.measures) {
+        let rule = measure.numbering();
+        next = rule.restart.unwrap_or(next);
+        bar.number = 0;
+        if rule.counted && !measure.is_pickup() {
+            bar.number = next;
+            next += 1;
+        }
+    }
+}
+/// Wählt nach dem Umbruch, über welchen Takten ihre Zahl steht.
+pub(super) fn numbers(score: &Score, every: i64, bars: &mut [velin_layout::Bar]) {
+    for (bar, measure) in bars.iter_mut().zip(&score.measures) {
+        let due = match every {
+            0 => bar.first,
+            n if n > 0 => i64::from(bar.number) % n == 0,
+            _ => false,
+        };
+        let open = bar.number > 0 && bar.block != 0;
+        bar.numbered = due && open && measure.numbering().displayed;
+    }
+}
+/// Nimmt einen Takt von der Zählung aus oder beginnt sie neu.
+pub(super) fn recount(session: &mut DocumentSession, wish: &Count) -> Result<()> {
+    let score = &session.document().scores[0];
+    let mut measure = score
+        .measures
+        .get(wish.bar)
+        .ok_or("Der Takt fehlt.")?
+        .clone();
+    let mut rule = measure.numbering();
+    rule.counted = wish.counted.unwrap_or(rule.counted);
+    if let Some(from) = wish.from {
+        if from > 9999 {
+            return Err("Die Zählung beginnt bei 1 bis 9999.".into());
+        }
+        rule.restart = (from > 0).then_some(from);
+    }
+    if rule != measure.numbering() {
+        measure.set_numbering(rule);
+        let command = velin_command::SetMeasuresCommand::new(score.id(), vec![measure]);
+        session.execute(Box::new(command))?;
+    }
+    Ok(())
 }
 /// Trägt die Wünsche der Ansicht in die Takte ein.
 pub(super) fn wrap(doc: &Document, lens: &Lens, bars: &mut [velin_layout::Bar]) {

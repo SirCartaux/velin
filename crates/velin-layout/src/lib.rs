@@ -98,6 +98,11 @@ pub struct Bar {
     /// Shape of the closing barline, empty for a plain one.
     #[serde(skip_serializing_if = "str::is_empty")]
     pub line: &'static str,
+    /// Printed count of this bar, 0 if it does not count.
+    pub number: u32,
+    /// Whether that count stands above the staff.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub numbered: bool,
     /// Wished break in front of this bar.
     #[serde(skip_serializing_if = "Wrap::is_free")]
     pub wrap: Wrap,
@@ -128,6 +133,8 @@ pub struct Page {
     pub lowest: f64,
     /// One row without end, wishes are ignored.
     pub endless: bool,
+    /// A new signature is printed without naturals for the old one.
+    pub bare: bool,
 }
 impl Default for Page {
     fn default() -> Self {
@@ -135,6 +142,7 @@ impl Default for Page {
             right: 1040.,
             lowest: 1420.,
             endless: false,
+            bare: false,
         }
     }
 }
@@ -162,6 +170,8 @@ impl Bar {
             start,
             whole: groups.clone(),
             pickup: false,
+            number: 0,
+            numbered: false,
             line: "",
             groups,
             ticks,
@@ -544,7 +554,12 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             || bars[i].classic != bars[i - 1].classic
             || bars[i].whole != bars[i - 1].whole;
         let before = if i == 0 { 0 } else { bars[i - 1].fifths };
-        bars[i].cancel = if before == bars[i].fifths { 0 } else { before };
+        // In C-Dur bleiben die Auflösungszeichen, sonst stünde dort nichts.
+        let cancel = |own: i8, before: i8| match own == before || (page.bare && own != 0) {
+            true => 0,
+            false => before,
+        };
+        bars[i].cancel = cancel(bars[i].fifths, before);
         bars[i].signature = before != bars[i].fifths;
         for line in 0..bars[i].staves.len() {
             let own = bars[i].staves[line].0;
@@ -552,7 +567,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
                 0 => 0,
                 _ => bars[i - 1].staves.get(line).map_or(0, |s| s.0),
             };
-            bars[i].staves[line].1 = if before == own { 0 } else { before };
+            bars[i].staves[line].1 = cancel(own, before);
         }
     }
     let meter = |b: &Bar| match (b.changed, b.numerator >= 10) {
@@ -716,6 +731,8 @@ pub struct Entry {
     pub share: (u8, u8),
     /// Suppress the bracket of the tuplet.
     pub open: bool,
+    /// Fixed side of the number, above if true.
+    pub side: Option<bool>,
     /// Heads of a percussion stroke by their offset, others are oval.
     pub faces: Vec<(i8, Face)>,
     /// Fixed direction of the stem, upwards if true.
@@ -1351,6 +1368,11 @@ impl Plan {
                 let from = x + if event.base == 0 { 1.8 } else { 1.25 };
                 self.curve(from, end.max(from + 0.8), y, above);
             }
+            let open = event.signs.iter().any(|s| s.name() == "laissez-vibrer");
+            if open && !event.ties.contains(&step) {
+                let from = x + if event.base == 0 { 1.8 } else { 1.25 };
+                self.curve(from, from + 1.7, y, above);
+            }
             if event.held.contains(&step) && bar.first && event.start == 0 {
                 self.curve(x - 1.9, x - 0.1, y, above);
             }
@@ -1507,7 +1529,8 @@ impl Plan {
     fn tuplet(&mut self, notes: &[Note], extents: &[Extent], beamed: bool) {
         let ups = extents.iter().filter(|e| e.up == Some(true)).count();
         let downs = extents.iter().filter(|e| e.up == Some(false)).count();
-        let above = ups >= downs;
+        let own = ups >= downs;
+        let above = notes[0].entry.side.unwrap_or(own);
         let start = self.x(notes[0].entry.start) - 0.1;
         let end = self.x(notes[notes.len() - 1].entry.start) + 1.3;
         let middle = (start + end) / 2.;
@@ -1534,7 +1557,8 @@ impl Plan {
             self.glyph(glyph, x, edge + 0.7);
             x += width;
         }
-        if beamed || notes[0].entry.open {
+        // Gegenüber dem Balken zeigt nur eine Klammer, was zusammengehört.
+        if (beamed && above == own) || notes[0].entry.open {
             return;
         }
         let gap = if half > 0. { half + 0.4 } else { 0. };

@@ -702,3 +702,317 @@ fn ms349_an_inserted_eighth_moves_what_follows() {
     assert_eq!(sounding(&events(&mut e, 0)), sounding(&before));
     assert_eq!(starts(&e), old);
 }
+
+/// Gabel als Beginn, Ende und Angaben.
+fn wedge(e: &mut Editor) -> Value {
+    let state = state(e);
+    let mut all = state["marks"].as_array().unwrap().iter();
+    all.find(|m| m["kind"] == "hairpin").unwrap().clone()
+}
+/// Beginn, Ende, Höhe und Anschlag aller Töne.
+fn sounds(e: &Editor) -> Vec<(u64, u64, u8, u8)> {
+    let note = |n: &Note| (n.start, n.end, n.midi, n.velocity);
+    heard(e).iter().map(note).collect()
+}
+fn velocities(e: &Editor) -> Vec<u8> {
+    heard(e).iter().map(|n| n.velocity).collect()
+}
+#[test]
+fn ms137_a_longer_diminuendo_ends_at_its_new_anchor() {
+    let mut e = new(4, "4/4", &["flute"]);
+    for i in 0..12 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":4*Q,"text":"ff > p"}),
+    );
+    let before = velocities(&e);
+    assert_eq!(
+        (before[0], before[2], before[4], before[8]),
+        (112, 80, 48, 48)
+    );
+    let own = wedge(&mut e);
+    ok(&mut e, json!({"op":"wedge","id":own["id"],"bars":1}));
+    assert_eq!(wedge(&mut e)["end"], 8 * Q);
+    let after = velocities(&e);
+    assert_eq!((after[0], after[4], after[8]), (112, 80, 48));
+    assert!(after.windows(2).all(|p| p[0] >= p[1]), "{after:?}");
+    // Um einen Einsatz zurück, die Zieldynamik wandert mit.
+    ok(&mut e, json!({"op":"wedge","id":own["id"],"by":-1}));
+    assert_eq!(wedge(&mut e)["end"], 7 * Q);
+    assert_eq!(velocities(&e)[7], 48);
+    let far = json!({"op":"wedge","id":own["id"],"by":-50});
+    assert!(e.request(far.to_string().as_bytes())["error"].is_string());
+    ok(&mut e, json!({"op":"undo"}));
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(velocities(&e), before);
+}
+#[test]
+fn ms138_the_look_of_a_hairpin_survives_a_page_break() {
+    let mut e = new(8, "4/4", &["flute"]);
+    for i in 0..32 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":8*Q,"end":24*Q,"text":"f > o"}),
+    );
+    let own = wedge(&mut e);
+    assert_eq!((&own["niente"], &own["open"]), (&json!(true), &json!(12)));
+    ok(
+        &mut e,
+        json!({"op":"wedge","id":own["id"],"open":24,"tilt":-10}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"breaks","list":[{"bar":4,"kind":"page"}]}),
+    );
+    let mut e = reopened(&mut e);
+    let own = wedge(&mut e);
+    assert_eq!(
+        (&own["niente"], &own["open"], &own["tilt"]),
+        (&json!(true), &json!(24), &json!(-10))
+    );
+    let lines: Vec<Vec<f64>> = serde_json::from_value(own["strokes"].clone()).unwrap();
+    // Zwei Schenkel je Seite, ohne Sprung in Weite und Neigung.
+    assert_eq!(lines.len(), 4);
+    assert!(lines[0][0] < lines[2][0]);
+    let wide = |a: &[f64], b: &[f64], i: usize| b[i] - a[i];
+    let sp = 28. / 3.;
+    assert!((wide(&lines[0], &lines[1], 2) - 2.4 * sp).abs() < 0.01);
+    let (left, right) = (wide(&lines[0], &lines[1], 4), wide(&lines[2], &lines[3], 2));
+    assert!((left - 1.2 * sp).abs() < 0.01 && (left - right).abs() < 0.01);
+    assert!(wide(&lines[2], &lines[3], 4).abs() < 0.01);
+    let middle = |a: &[f64], b: &[f64], i: usize| (a[i] + b[i]) / 2.;
+    let rise = middle(&lines[0], &lines[1], 4) - middle(&lines[0], &lines[1], 2);
+    assert!((rise + 0.5 * sp).abs() < 0.01, "{rise}");
+    assert_eq!(own["runs"].as_array().unwrap().len(), 1);
+    // Im Nichts bleibt nur der leiseste Anschlag.
+    assert_eq!(velocities(&e)[24], 1);
+}
+#[test]
+fn a_silent_side_replaces_its_dynamic() {
+    let mut e = new(1, "4/4", &["flute"]);
+    for i in 0..4 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":3*Q,"text":"p < f"}),
+    );
+    let own = wedge(&mut e);
+    ok(&mut e, json!({"op":"wedge","id":own["id"],"niente":true}));
+    let state = state(&mut e);
+    let all = state["marks"].as_array().unwrap().iter();
+    let levels: Vec<_> = all.filter(|m| m["kind"] == "dynamic").collect();
+    assert_eq!(levels.len(), 1);
+    assert_eq!(levels[0]["value"], "f");
+    let heard = velocities(&e);
+    assert_eq!((heard[0], heard[3]), (1, 96));
+    assert!(heard.windows(2).all(|p| p[0] < p[1]), "{heard:?}");
+}
+#[test]
+fn ms139_words_and_hairpin_sound_alike() {
+    let mut e = new(2, "4/4", &["flute"]);
+    for i in 0..8 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":4*Q,"text":"p < f"}),
+    );
+    let before = velocities(&e);
+    let own = wedge(&mut e);
+    ok(&mut e, json!({"op":"wedge","id":own["id"],"words":true}));
+    let own = wedge(&mut e);
+    assert_eq!(own["runs"][0][3], "cresc.");
+    assert_eq!(own["strokes"], json!([]));
+    assert!(!own["dashed"].as_array().unwrap().is_empty());
+    assert_eq!(velocities(&e), before);
+    // Dasselbe in Worten eingegeben.
+    ok(&mut e, json!({"op":"undo"}));
+    ok(&mut e, json!({"op":"undo"}));
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":4*Q,"text":"p cresc. f"}),
+    );
+    assert_eq!(velocities(&e), before);
+    assert_eq!(wedge(&mut e)["words"], true);
+}
+#[test]
+fn ms144_an_open_tie_needs_no_target() {
+    let mut e = new(1, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 5, -1);
+    put(&mut e, 0, 2 * Q, 5, -1);
+    let plain = sounds(&e);
+    let ink = |e: &mut Editor| state(e)["plans"][0]["curves"].as_array().unwrap().len();
+    assert_eq!(ink(&mut e), 0);
+    say(&mut e, 2 * Q, "l.v.");
+    assert_eq!(ink(&mut e), 1);
+    let ringing = sounds(&e);
+    assert_eq!(ringing.len(), plain.len());
+    assert_eq!(ringing[0], plain[0]);
+    assert!(ringing[1].1 >= plain[1].1 + 2 * u64::from(RATE));
+    let score = &e.session.document().scores[0];
+    assert!(score.marks.iter().all(|m| m.kind != MarkKind::Tie));
+    e.session.document().validate().unwrap();
+    // Am ersten Ton endet das Ausklingen am nächsten gleichen Anschlag.
+    say(&mut e, 0, "laissez vibrer");
+    let both = sounds(&e);
+    assert_eq!(both[0].1, both[1].0);
+    assert_eq!(events(&mut e, 0).len(), 2);
+}
+#[test]
+fn ms150_only_the_neighbour_of_a_trill_changes() {
+    let mut e = new(1, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 5, 0);
+    say(&mut e, 0, "triller");
+    let tones = |e: &Editor| {
+        let mut all: Vec<_> = heard(e).iter().map(|n| n.midi).collect();
+        let count = all.len();
+        all.sort_unstable();
+        all.dedup();
+        (count, all)
+    };
+    let (count, plain) = tones(&e);
+    assert_eq!(plain, [69, 71]);
+    say(&mut e, 0, "triller b");
+    assert_eq!(tones(&e), (count, vec![69, 70]));
+    let small = |e: &mut Editor| state(e)["plans"][0]["small"][0][0].clone();
+    assert_eq!(small(&mut e), "\u{e260}");
+    say(&mut e, 0, "triller #");
+    assert_eq!(tones(&e), (count, vec![69, 72]));
+    assert_eq!(small(&mut e), "\u{e262}");
+    let mut e = reopened(&mut e);
+    assert_eq!(tones(&e), (count, vec![69, 72]));
+    // Noch einmal „triller“ nimmt ihn samt Nebennote fort.
+    say(&mut e, 0, "triller");
+    assert_eq!(tones(&e), (1, vec![69]));
+}
+#[test]
+fn ms150_the_accidental_follows_the_transposition() {
+    let mut e = new(1, "4/4", &["bb-clarinet"]);
+    ok(&mut e, json!({"op":"lens","part":0,"written":true}));
+    put(&mut e, 0, 0, 6, 0);
+    let small = |e: &mut Editor| state(e)["plans"][0]["small"][0][0].clone();
+    say(&mut e, 0, "triller #");
+    assert_eq!(small(&mut e), "\u{e262}");
+    let mut heard: Vec<_> = heard(&e).iter().map(|n| n.midi).collect();
+    heard.sort_unstable();
+    heard.dedup();
+    // Geschrieben h und cis, klingend a und h.
+    assert_eq!(heard, [69, 71]);
+    ok(&mut e, json!({"op":"lens","part":0}));
+    assert_eq!(small(&mut e), "\u{e261}");
+}
+#[test]
+fn ms107_the_number_of_a_tuplet_keeps_its_side() {
+    let mut e = new(1, "4/4", &["flute"]);
+    for i in 0..3 {
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":i * 2 * E / 3,"pitch":5,"length":-3,"triplet":true}),
+        );
+    }
+    let before = sounds(&e);
+    let height = |e: &mut Editor| {
+        let plan = state(e)["plans"][0].clone();
+        let glyphs = plan["glyphs"].as_array().unwrap().clone();
+        let own = glyphs.iter().find(|g| g[0] == "\u{e883}").unwrap();
+        own[2].as_f64().unwrap()
+    };
+    for (side, above) in [("above", true), ("below", false)] {
+        ok(
+            &mut e,
+            json!({"op":"tupletnumber","staff":0,"slot":0,"side":side}),
+        );
+        assert_eq!(height(&mut e) < 0., above);
+        assert_eq!(sounds(&e), before);
+    }
+    assert!(height(&mut reopened(&mut e)) > 0.);
+}
+#[test]
+fn ms110_numbers_follow_the_counting_rule() {
+    let mut e = new(14, "4/4", &["flute"]);
+    ok(&mut e, json!({"op":"paging","every":5}));
+    ok(&mut e, json!({"op":"count","bar":2,"counted":false}));
+    ok(&mut e, json!({"op":"count","bar":8,"from":1}));
+    let mut e = reopened(&mut e);
+    let state = state(&mut e);
+    let bars = state["bars"].as_array().unwrap();
+    let numbers: Vec<_> = bars.iter().map(|b| b["number"].as_u64().unwrap()).collect();
+    assert_eq!(numbers, [1, 2, 0, 3, 4, 5, 6, 7, 1, 2, 3, 4, 5, 6]);
+    let shown: Vec<_> = (0..14).filter(|&i| bars[i]["numbered"] == true).collect();
+    assert_eq!(shown, [5, 12]);
+}
+#[test]
+fn ms116_the_display_rule_decides_about_naturals() {
+    let mut e = new(4, "4/4", &["piano"]);
+    ok(
+        &mut e,
+        json!({"op":"key","first":0,"last":3,"text":"D-Dur","notes":"keep"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"key","first":2,"last":3,"text":"F-Dur","notes":"keep"}),
+    );
+    let signs = |e: &mut Editor| {
+        let bar = state(e)["bars"][2].clone();
+        let list = bar["key_glyphs"].as_array().unwrap().clone();
+        let glyphs = list.iter().map(|g| g[0].as_str().unwrap().to_owned());
+        glyphs.collect::<Vec<_>>()
+    };
+    assert_eq!(signs(&mut e), ["\u{e261}", "\u{e261}", "\u{e260}"]);
+    ok(&mut e, json!({"op":"paging","bare":1}));
+    assert_eq!(signs(&mut e), ["\u{e260}"]);
+    // C-Dur braucht die Auflösungszeichen, sonst stünde dort nichts.
+    ok(
+        &mut e,
+        json!({"op":"key","first":2,"last":3,"text":"C-Dur","notes":"keep"}),
+    );
+    assert_eq!(signs(&mut e), ["\u{e261}", "\u{e261}"]);
+}
+#[test]
+fn new_signs_survive_musicxml() {
+    let mut e = new(2, "4/4", &["flute"]);
+    for i in 0..8 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    say(&mut e, 0, "triller b");
+    say(&mut e, 7 * Q, "lv");
+    for (slot, end, text) in [(0, 2, "o < f"), (2, 4, "f dim p"), (4, 6, "p < ff")] {
+        ok(
+            &mut e,
+            json!({"op":"expression","staff":0,"slot":slot*Q,"end":end*Q,"text":text}),
+        );
+    }
+    let path = std::env::temp_dir().join(format!("{}.musicxml", id().unwrap()));
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("let-ring") && text.contains("<accidental-mark>flat"));
+    let mut again = Editor::new().unwrap();
+    ok(&mut again, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    let looks = |e: &mut Editor| {
+        let state = state(e);
+        let all = state["marks"].as_array().unwrap().iter();
+        let own = all.filter(|m| m["kind"] == "hairpin");
+        let mut own: Vec<_> = own
+            .map(|m| {
+                json!([
+                    m["slot"],
+                    m["end"],
+                    m["value"],
+                    m["words"],
+                    m["niente"],
+                    m["open"]
+                ])
+            })
+            .collect();
+        own.sort_by_key(|m| m[0].as_u64());
+        own
+    };
+    assert_eq!(looks(&mut again), looks(&mut e));
+    assert_eq!(sounds(&again), sounds(&e));
+}

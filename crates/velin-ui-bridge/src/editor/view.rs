@@ -397,6 +397,9 @@ impl Editor {
                         (_, None | Some(TupletNumberFormat::None)) => (0, 0),
                         (ratio, _) => (ratio.map_or(0, |r| r.0), 0),
                     };
+                    let tops = heights.iter().zip(&alterations);
+                    let top = tops.max_by_key(|t| *t.0);
+                    let top = top.map(|t| (i64::from(*t.0), *t.1));
                     let mut own = signs.of(e.id());
                     own.names
                         .extend(small.names.iter().map(|n| (*n).to_owned()));
@@ -456,10 +459,11 @@ impl Editor {
                         tuplet: u8::try_from(tuplet)?,
                         share,
                         open: group.is_some_and(|t| t.bracket == TupletBracket::Hide),
+                        side: group.and_then(|t| t.above),
                         faces,
                         stem,
                         voice,
-                        signs: own.signs,
+                        signs: own.drawn(top),
                         strokes: own.strokes,
                         fingers,
                         text: texts.width(e.id()),
@@ -497,7 +501,9 @@ impl Editor {
         }
         let format = place::format(doc, &self.lens);
         let inset = ensemble::inset(score, &self.lens).map(|i| i + format.shift);
+        place::count(score, &mut bars);
         velin_layout::layout_page(&mut bars, &views, inset, format.page);
+        place::numbers(score, format.every, &mut bars);
         for (line, (middle, entries)) in lines.iter().enumerate() {
             for (bar, entries) in entries.iter().enumerate() {
                 self.layout[bars.len() * line + bar].update_bar(

@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Gabeln, Nebennoten, Zählung (DEC-0068): `velin-playback/src/wedge.rs`, `editor/wedges.rs`, `labels::hairpin`, `signs::relative/neighbour/distance`, `place::count/numbers/recount`. Anfragen `wedge` und `count`, `paging` mit `every` und `bare`, `tupletnumber` mit `side`. Fenstertest `shapesHairpinsAndNumbers`.
 - Zeitwerkzeuge (DEC-0067): `editor/time.rs` (`open`, `trim`), `Work.gone`, Anfragen `trim` und `trade`, Feld `push` an `insert` und `enter`. Oberfläche: `tradeNotes`, `trimTime`, `closeUp`, `tellPlace`, `stopAndSelect`. Fenstertest `movesTime`.
 - Takte und Punkte (DEC-0066): `meter.rs` (`Wanted.flow`, `flowing`), `bars.rs` (`remove_range`), `DocumentSession::rehearse`, `TimeSignature::classic`, `TickGrid::value(exponent, dots)`. Matrixfälle liegen in `editor/matrix.rs`, Fenstertest `changesBarsAndDots`.
 - Verbindungen (DEC-0065): `editor/links.rs`, Wiedergabe in `realize.rs` (`rolls`, `glides`, `pairs`), `Note.glide`. Zeichnung über `waves` in `ScorePage`. Fenstertest `linksNotes`.

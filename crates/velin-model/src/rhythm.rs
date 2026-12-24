@@ -288,6 +288,9 @@ pub struct Tuplet {
     pub bracket: TupletBracket,
     /// Zahlenformat.
     pub number_format: TupletNumberFormat,
+    /// Feste Seite der Zahl, oben wenn wahr, sonst nach den Hälsen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub above: Option<bool>,
 }
 
 impl Tuplet {
@@ -312,6 +315,7 @@ impl Tuplet {
             ratio,
             base_unit,
             bracket: TupletBracket::Show,
+            above: None,
             number_format: TupletNumberFormat::Normal,
         }
     }

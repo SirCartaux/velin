@@ -73,6 +73,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void entersByPitchAndRhythm();
     void changesBarsAndDots();
     void movesTime();
+    void shapesHairpinsAndNumbers();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -1967,7 +1968,8 @@ void QtBridgeIntegrationTest::entersPlayedChords() {
     };
     // In der Auswahl schreibt eine Taste nichts.
     emit bridge.midiKey(60, 90);
-    QTest::qWait(60);
+    // Verarbeitet ist die Taste, sobald die Sammlung wieder leer ist.
+    QTRY_COMPARE(window->property("struck").value<QJSValue>().property("length").toInt(), 0);
     QVERIFY(events().isEmpty());
     window->setProperty("writing", true);
     // Drei Tasten innerhalb von 30 ms ergeben einen Akkord und einen Schritt.
@@ -2210,6 +2212,127 @@ void QtBridgeIntegrationTest::movesTime() {
                                   QStringLiteral("-time.png"));
     }
 }
+void QtBridgeIntegrationTest::shapesHairpinsAndNumbers() {
+    VelinBridge bridge;
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":12,"meter":"4/4","title":"Gabeln","ensemble":["flute","piano"]})"));
+    for (int i = 0; i < 48; ++i)
+        bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":0,"slot":%1,"pitch":%2,"length":-2})")
+                .arg(i * 2 * E)
+                .arg(4 + i % 5));
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY2(window, qPrintable(component.errorString()));
+    window->resize(1300, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->setProperty("preview", false);
+    window->requestActivate();
+    auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+    QVERIFY(area);
+    area->forceActiveFocus();
+    const auto state = [&] {
+        return window->property("stateData").value<QJSValue>().toVariant().toMap();
+    };
+    const auto wedge = [&] {
+        for (const auto& item : state().value(QStringLiteral("marks")).toList())
+            if (item.toMap().value(QStringLiteral("kind")) == QStringLiteral("hairpin"))
+                return item.toMap();
+        return QVariantMap();
+    };
+    // Auch Einträge einer Wiederholung und eines Aufklappfensters.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> seek =
+        [&](QQuickItem* item, const QString& name) -> QQuickItem* {
+        if (item->objectName() == name && item->isVisible())
+            return item;
+        for (auto* child : item->childItems())
+            if (auto* found = seek(child, name))
+                return found;
+        return nullptr;
+    };
+    const auto find = [&](const char* name) {
+        return seek(window->contentItem(), QString::fromLatin1(name));
+    };
+    const auto click = [&](const char* name) {
+        auto* item = find(name);
+        if (!item || !item->isVisible() || !item->isEnabled())
+            return false;
+        const auto middle = item->mapToScene({item->width() / 2, item->height() / 2}).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, middle);
+        return true;
+    };
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("p < f")));
+    QCOMPARE(wedge().value(QStringLiteral("end")).toInt(), 2 * E);
+    const auto part = QStringLiteral("mark/") + wedge().value(QStringLiteral("id")).toString();
+    QMetaObject::invokeMethod(window, "choosePart", Q_ARG(QVariant, part));
+    // ⌥ bewegt das Ende, mit ⇧ um ganze Takte.
+    QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+    QCOMPARE(wedge().value(QStringLiteral("end")).toInt(), 4 * E);
+    QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier | Qt::ShiftModifier);
+    QCOMPARE(wedge().value(QStringLiteral("end")).toInt(), 12 * E);
+    QCOMPARE(window->property("chosenPart").toString(), part);
+    QTest::keyClick(window, Qt::Key_Return);
+    auto* panel = window->findChild<QObject*>(QStringLiteral("wedgePanel"));
+    QVERIFY(panel);
+    QTRY_VERIFY(panel->property("opened").toBool());
+    QTest::qWait(50);
+    QVERIFY(click("openMore"));
+    QCOMPARE(wedge().value(QStringLiteral("open")).toInt(), 14);
+    QVERIFY(click("tiltLess"));
+    QCOMPARE(wedge().value(QStringLiteral("tilt")).toInt(), -2);
+    QVERIFY(click("wedgeSilent"));
+    QVERIFY(wedge().value(QStringLiteral("niente")).toBool());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-wedge.png"));
+    }
+    QVERIFY(click("wedgeWords"));
+    QVERIFY(wedge().value(QStringLiteral("words")).toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!panel->property("visible").toBool());
+    // Triller mit Vorzeichen und ausklingender Ton über die Zeichenleiste.
+    window->setProperty("chosenPart", QString());
+    window->setProperty("slot", 16 * E);
+    window->setProperty("propertiesOpen", true);
+    QTest::qWait(250);
+    QVERIFY(!find("near-b"));
+    QVERIFY(click("sign-trill"));
+    QTRY_VERIFY(find("near-b"));
+    QTest::qWait(50);
+    QVERIFY(click("near-b"));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(window->property("graced").toString(), QStringLiteral("trill"));
+    QVERIFY(click("sign-laissez-vibrer"));
+    // Zählung und Taktzahlen.
+    QMetaObject::invokeMethod(
+        window, "send",
+        Q_ARG(QVariant, QVariantMap({{QStringLiteral("op"), QStringLiteral("count")},
+                                     {QStringLiteral("bar"), 4},
+                                     {QStringLiteral("from"), 1}})));
+    window->setProperty("slot", 40 * E);
+    QVariant title;
+    QMetaObject::invokeMethod(window, "barTitle", Q_RETURN_ARG(QVariant, title),
+                              Q_ARG(QVariant, 5));
+    QCOMPARE(title.toString(), QStringLiteral("Takt 2"));
+    auto* page = window->findChild<QObject*>(QStringLiteral("pageDialog"));
+    QVERIFY(page);
+    QMetaObject::invokeMethod(page, "open");
+    QTRY_VERIFY(page->property("opened").toBool());
+    QTest::qWait(50);
+    QVERIFY(click("every1"));
+    const auto bars = state().value(QStringLiteral("bars")).toList();
+    QVERIFY(bars.at(5).toMap().value(QStringLiteral("numbered")).toBool());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-numbers.png"));
+    }
+}
 void QtBridgeIntegrationTest::dressesSingleNotes() {
     VelinBridge bridge;
     bridge.request(QStringLiteral(
@@ -2345,7 +2468,8 @@ void QtBridgeIntegrationTest::entersByPitchAndRhythm() {
     keys({Qt::Key_5});
     QCOMPARE(line(), QStringLiteral("0/2:0+2+4"));
     emit bridge.midiKey(62, 90);
-    QTest::qWait(60);
+    // Verarbeitet ist die Taste, sobald die Sammlung wieder leer ist.
+    QTRY_COMPARE(window->property("struck").value<QJSValue>().property("length").toInt(), 0);
     QCOMPARE(line(), QStringLiteral("0/2:0+2+4"));
     keys({Qt::Key_6});
     QCOMPARE(line(), QStringLiteral("0/2:0+2+4 2/4:1"));
@@ -2361,7 +2485,8 @@ void QtBridgeIntegrationTest::entersByPitchAndRhythm() {
     keys({Qt::Key_G, Qt::Key_A});
     QTest::keyClick(window, Qt::Key_C, Qt::ShiftModifier);
     emit bridge.midiKey(60, 90);
-    QTest::qWait(60);
+    // Verarbeitet ist die Taste, sobald die Sammlung wieder leer ist.
+    QTRY_COMPARE(window->property("struck").value<QJSValue>().property("length").toInt(), 0);
     keys({Qt::Key_D});
     QCOMPARE(line(), QStringLiteral("0/2:0+2+4 2/4:1 8/2:4 10/1:5+7 11/1:0 12/4:1"));
     keys({Qt::Key_Escape});

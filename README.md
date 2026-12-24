@@ -89,6 +89,12 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `⇧⌘V`, `/tauschen` | Tauscht die Auswahl gegen eine gleich lange Phrase in der Zwischenablage. |
 | `W`, `/wo` | Sagt Takt, Schlag, Stimme, Instrument und Noten an, auch über VoiceOver. |
 | `⏎` während der Wiedergabe | Hält an und wählt die zuletzt gespielte Note der Zeile. |
+| `/cresc.`, `/f dim p`, `/o < f` | Crescendo und Diminuendo als Wort mit Linie, `o` steht für das Nichts. |
+| Doppelklick auf eine Gabel | Öffnung, Neigung, Kreis, Wort und Länge ändern. `⌥←/→` bewegt das Ende um Einsätze, mit `⇧` um Takte. |
+| `/triller b`, `/triller #`, `/triller n` | Vorzeichen der Nebennote, ebenso für Praller und Mordent. |
+| `/l.v.` | Laissez vibrer: offener Bogen, der Ton klingt aus. |
+| `Seite ▴`, dann `Seite einrichten` | Taktzahlen je Zeile, jeden, alle 5 oder 10 Takte oder keine. Neue Tonart mit oder ohne Auflösungszeichen. |
+| `Takte ▴`, dann `Zählung` | Einen Takt nicht mitzählen oder hier neu mit 1 beginnen. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

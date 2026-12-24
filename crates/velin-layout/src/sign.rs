@@ -14,9 +14,11 @@ enum Place {
     Above,
     /// Rechts hinter dem Einsatz.
     After,
+    /// Offene Bögen, die an den Köpfen hängen.
+    Ring,
 }
 /// In der Reihenfolge ab Kopf: Dauer, Akzent, Technik, Verzierung.
-const LOOKS: [Look; 19] = [
+const LOOKS: [Look; 20] = [
     Look(
         "staccato",
         '\u{e4a2}',
@@ -85,17 +87,23 @@ const LOOKS: [Look; 19] = [
     ),
     Look("breath", '\u{e4ce}', '\u{e4ce}', 0.61, 1., Place::After),
     Look("caesura", '\u{e4d1}', '\u{e4d1}', 1.54, 2.13, Place::After),
+    Look("laissez-vibrer", ' ', ' ', 1.4, 0., Place::Ring),
 ];
 
 /// Ein Zeichen als Nummer in der Reihenfolge ab Kopf.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Sign(u8);
+pub struct Sign(u8, Option<i8>);
 impl Sign {
     /// Das Zeichen dieses Namens.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
         let place = LOOKS.iter().position(|l| l.0 == name)?;
-        u8::try_from(place).ok().map(Self)
+        u8::try_from(place).ok().map(|p| Self(p, None))
+    }
+    /// Mit Vorzeichen für die Nebennote einer Verzierung.
+    #[must_use]
+    pub const fn with(self, alter: Option<i8>) -> Self {
+        Self(self.0, alter)
     }
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -111,7 +119,7 @@ pub(super) fn space(entry: &Entry) -> (f64, f64) {
     let mut room = (0_f64, 0_f64);
     for sign in &entry.signs {
         let Look(.., width, _, place) = *sign.look();
-        if place == Place::After {
+        if matches!(place, Place::After | Place::Ring) {
             room.1 = room.1.max(width + 0.7);
         } else {
             let over = (width / 2. - 0.75).max(0.);
@@ -150,6 +158,7 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
         let Look(_, over, under, width, height, place) = *sign.look();
         let x = middle - width / 2.;
         match place {
+            Place::Ring => {}
             Place::After => {
                 let end = plan.x(entry.end());
                 let y = if sign.name() == "caesura" { -1. } else { -1.8 };
@@ -180,6 +189,19 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
                 let y = extent.top.min(-2.) - 0.4;
                 plan.glyph(over, x, y);
                 extent.top = y - height;
+                if let Some(alter) = sign.1 {
+                    // Kleines Zeichen über der Verzierung, Höhen bei 70 %.
+                    let (glyph, wide, up, down) = match alter {
+                        -2 => ('\u{e264}', 1.15, 1.23, 0.49),
+                        -1 => ('\u{e260}', 0.63, 1.23, 0.49),
+                        0 => ('\u{e261}', 0.47, 0.95, 0.94),
+                        1 => ('\u{e262}', 0.7, 0.98, 0.97),
+                        _ => ('\u{e263}', 0.69, 0.35, 0.35),
+                    };
+                    let y = extent.top - 0.25 - down;
+                    plan.small(glyph, middle - wide / 2., y);
+                    extent.top = y - up;
+                }
             }
         }
     }

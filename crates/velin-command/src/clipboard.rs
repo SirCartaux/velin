@@ -353,6 +353,7 @@ impl PianoClip {
             );
             copy.bracket = source.bracket;
             copy.number_format = source.number_format;
+            copy.above = source.above;
             tuplets.insert(source.id(), copy.id());
             edit.tuplets.push(copy);
         }

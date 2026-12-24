@@ -431,13 +431,18 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             add(row == 0 ? QStringLiteral("name/") + line.id : named("brief", staff, first), label);
         }
     }
-    // Gezählt wird ab dem ersten vollen Takt.
-    const int counted = first + 1 - (m_geometry.at(0)[QStringLiteral("pickup")].toBool() ? 1 : 0);
-    if (counted < 1)
-        return;
-    QPainterPath number;
-    number.addText(left - 2, top - 37, font(QStringLiteral("Inter"), 12), QString::number(counted));
-    add(QStringLiteral("number/") + m_geometry.at(first)[QStringLiteral("id")].toString(), number);
+    // Welche Takte ihre Zahl zeigen, entscheidet der Kern.
+    for (int k = 0; k < count; ++k) {
+        const auto bar = m_geometry.at(first + k);
+        if (!bar[QStringLiteral("numbered")].toBool())
+            continue;
+        const qreal at =
+            k ? m_geometry.at(first + k - 1)[QStringLiteral("right")].toDouble() : left;
+        QPainterPath number;
+        number.addText(at - 2, top - 37, font(QStringLiteral("Inter"), 12),
+                       QString::number(bar[QStringLiteral("number")].toInt()));
+        add(QStringLiteral("number/") + bar[QStringLiteral("id")].toString(), number);
+    }
 }
 void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y) {
     if (!m_glyphs.contains(glyph)) {
@@ -648,35 +653,6 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                 drawSlur(own[row], {arc.at(1).toDouble(), middle + arc.at(2).toDouble()},
                          {arc.at(3).toDouble(), middle + arc.at(4).toDouble()},
                          arc.at(5).toDouble());
-            }
-        } else if (kind == QStringLiteral("hairpin")) {
-            const auto end = m.value(QStringLiteral("end")).toInt();
-            const auto opening = [&](int at) {
-                const qreal fraction =
-                    static_cast<qreal>(at - slot) / static_cast<qreal>(end - slot);
-                return 0.6 * sp * (value == QStringLiteral("<") ? fraction : 1. - fraction);
-            };
-            for (int row = system; row <= m_rows.at(barIndex(end - 1)); ++row) {
-                const int startTick = std::max(slot, rowStart(row));
-                const int endTick = std::min(end, rowStart(row + 1));
-                const qreal from =
-                    startTick == slot
-                        ? x + 17
-                        : m_geometry.at(m_systems.at(row).first)[QStringLiteral("left")]
-                                  .toDouble() +
-                              6;
-                qreal to = rowEnd(row) - 8;
-                if (endTick == end && end == m_starts.last())
-                    to = rowEnd(row) - 26;
-                else if (endTick == end && end != rowStart(row + 1))
-                    to = column(end) - 7;
-                const qreal center =
-                    staffY(row, staff) +
-                    m[QStringLiteral("rows")].toArray().at(row - system).toDouble();
-                for (const int sign : {-1, 1}) {
-                    stroke(own[row], {from, center + sign * opening(startTick)},
-                           {std::max(from + 7, to), center + sign * opening(endTick)}, 0.12 * sp);
-                }
             }
         } else if (kind == QStringLiteral("dynamic")) {
             QString text;

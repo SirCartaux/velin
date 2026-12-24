@@ -68,6 +68,10 @@ struct Signs {
     line: bool,
     accent: u8,
     ornament: Option<Ornament>,
+    /// Fester Abstand der Nebennote in Halbtönen.
+    near: Option<u8>,
+    /// Klingt ungedämpft aus.
+    ring: bool,
     strokes: u32,
     /// Lokales Atemzeichen, das nur den Ton kürzt.
     breath: bool,
@@ -288,10 +292,16 @@ impl<'a> Piece<'a> {
                 }
                 "accent" => signs.accent = signs.accent.max(12),
                 "soft-accent" => signs.accent = signs.accent.max(6),
+                "laissez-vibrer" => signs.ring = true,
                 _ => {}
             },
             (MarkKind::Ornament, MarkParameters::Text(name)) => {
-                signs.ornament = Some(match name.as_str() {
+                let (name, by) = name.split_once(' ').unwrap_or((name, ""));
+                signs.near = match by {
+                    "" => None,
+                    n => Some(n.parse().map_err(|_| unknown)?),
+                };
+                signs.ornament = Some(match name {
                     "trill" => Ornament::Trill,
                     "short-trill" => Ornament::Figure(&[0, 1, 0]),
                     "mordent" => Ornament::Figure(&[0, -1, 0]),
@@ -500,7 +510,10 @@ impl<'a> Piece<'a> {
                 if tail.to <= cut.from {
                     continue;
                 }
-                let release = self.release(clock, end, midi);
+                let mut release = self.release(clock, end, midi);
+                if tail.signs.ring {
+                    release = self.ringing(clock, tail, midi, release);
+                }
                 // Gebrochene Akkorde setzen in kleinen Schritten ein.
                 let begin = match self.rolls.get(&head) {
                     Some(&(k, count)) => {
@@ -524,7 +537,11 @@ impl<'a> Piece<'a> {
                 if signs.strokes > 0 {
                     repeat(&mut own, &note, strokes(sound, tail, signs.strokes));
                 } else if let Some(ornament) = signs.ornament.filter(|_| Some(midi) == top) {
-                    let near = |by| keys.neighbour(score, sound, head, midi, by);
+                    let near = |by: i8| match signs.near.filter(|_| by != 0) {
+                        Some(n) if by > 0 => midi.saturating_add(n).min(127),
+                        Some(n) => midi.saturating_sub(n),
+                        None => keys.neighbour(score, sound, head, midi, by),
+                    };
                     decorate(&mut own, &note, ornament, near);
                 } else {
                     self.sustain(&mut own, &note, clock, sound.from, tail.to, heard, sound);
@@ -609,6 +626,17 @@ impl<'a> Piece<'a> {
             .filter(|n| n.1)
             .map_or(u64::MAX, |n| stop - n.0.min(stop));
         (end - cut).min(next).max(from + 1)
+    }
+    /// Ende eines Tons, der ausklingt: zwei Sekunden länger, höchstens bis
+    /// dieselbe Höhe in der Zeile wieder angeschlagen wird.
+    fn ringing(&self, clock: &Clock, sound: &Sound<'_>, midi: u8, release: u64) -> u64 {
+        let later = self.sounds.iter().filter(|s| {
+            s.staff == sound.staff
+                && s.from >= sound.to
+                && pitches(s.event).flatten().any(|p| p.1 == midi)
+        });
+        let next = later.map(|s| s.begin(clock)).min().unwrap_or(u64::MAX);
+        (release + 2 * u64::from(RATE)).min(next).max(release)
     }
     /// Gewöhnlicher Ton. Eine gemeinsame Unterbrechung lässt ihn los, danach
     /// setzt er mit dem dort gültigen Pegel wieder ein.

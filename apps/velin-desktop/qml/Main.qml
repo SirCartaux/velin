@@ -556,7 +556,10 @@ Window {
     }
     readonly property bool hasChords: stateData.marks.some(m=>m.kind==="chord")
     readonly property bool chordsHeard: stateData.marks.some(m=>m.kind==="chord" && m.heard)
-    function hasSign(name) { return !!signed && (signed.signs || []).includes(name) }
+    // Eine Verzierung nennt hinter ihrem Namen den Abstand der Nebennote.
+    readonly property var nearSigns: ["trill","short-trill","mordent"]
+    function hasSign(name) { return !!signed && (signed.signs || []).some(s=>s===name || nearSigns.includes(name) && s.startsWith(name+" ")) }
+    readonly property string graced: nearSigns.find(n=>hasSign(n)) || ""
     readonly property bool slurred: !!signed && stateData.marks.some(m=>m.kind==="slur" && m.staff===staff && m.voice===voice && m.slot===signed.slot)
     function toggleTriplet() {
         divide([3,2])
@@ -628,10 +631,15 @@ Window {
     }
     // Gezählt wird ab dem ersten vollen Takt, davor steht der Auftakt.
     readonly property int lead: stateData.bars.length && stateData.bars[0].pickup ? 1:0
-    function barTitle(i) { return i<lead ? "Auftakt":"Takt "+(i+1-lead) }
+    // Ausgenommene Takte haben keine Zahl, eine neue Zählung darf Zahlen wiederholen.
+    function barTitle(i) {
+        const bar=stateData.bars[i], n=bar && bar.number!==undefined ? bar.number:i+1-lead
+        return n>0 ? "Takt "+n:i<lead ? "Auftakt":"Takt ohne Zahl"
+    }
     function barSpan(from,to) {
         if(from===to)return barTitle(from)
-        return from<lead ? "Auftakt bis Takt "+(to+1-lead):"Takte "+(from+1-lead)+" bis "+(to+1-lead)
+        const a=barTitle(from), b=barTitle(to), plain=/^Takt [0-9]+$/
+        return plain.test(a) && plain.test(b) ? "Takte "+a.slice(5)+" bis "+b.slice(5):a+" bis "+b
     }
     function goToBar(i) { rangeEnd=-1; slot=barStart(i); keepVisible(); return true }
     // Wählt ganze Takte in der Stimme am Cursor.
@@ -644,12 +652,17 @@ Window {
     }
     // Takt 23, Takte 4 bis 9, Seite 2, Probenmarke D oder ein Text im Stück.
     function find(text) {
-        const wish=text.trim().toLowerCase(), count=stateData.bars.length-lead
+        const wish=text.trim().toLowerCase()
         const bars=wish.match(/^(?:takte? *)?([0-9]+)(?: *(?:-|–|bis) *([0-9]+))?$/)
         if(bars){
-            const from=Number(bars[1]), to=Number(bars[2] || bars[1])
-            if(from<1-lead || Math.max(from,to)>count){warning="Wähle einen Takt von 1 bis "+count+".";return false}
-            return bars[2] ? selectBars(Math.min(from,to)-1+lead,Math.max(from,to)-1+lead):goToBar(from-1+lead)
+            const at=n=>n===0 && lead ? 0:stateData.bars.findIndex(b=>b.number===n && n>0)
+            const from=at(Number(bars[1])), to=at(Number(bars[2] || bars[1]))
+            if(from<0 || to<0){
+                const highest=stateData.bars.reduce((n,b)=>Math.max(n,b.number || 0),0)
+                warning="Wähle einen Takt von 1 bis "+highest+"."
+                return false
+            }
+            return bars[2] ? selectBars(Math.min(from,to),Math.max(from,to)):goToBar(from)
         }
         if(wish==="auftakt" && lead)return goToBar(0)
         const page=wish.match(/^seite *([0-9]+)$/)
@@ -1531,6 +1544,7 @@ Window {
         if(kind==="meter")editMeter("")
         else if(kind==="key")editKey("")
         else if(kind==="clef" || kind==="turn")clefMenu.popup()
+        else if(mark && mark.kind==="hairpin")wedgePanel.open()
         else if(mark && textEntry.kinds[mark.kind]){
             if(mark.verse)textEntry.verse=mark.verse
             slot=mark.slot
@@ -1542,6 +1556,12 @@ Window {
     function partKey(event) {
         const key=event.key, far=event.modifiers & Qt.ShiftModifier ? 10:1
         const by={[Qt.Key_Left]:[-1,0],[Qt.Key_Right]:[1,0],[Qt.Key_Up]:[0,-1],[Qt.Key_Down]:[0,1]}[key]
+        if(event.modifiers===Qt.AltModifier || event.modifiers===(Qt.AltModifier | Qt.ShiftModifier)){
+            // ⌥ verschiebt das Ende einer Gabel um Einsätze, mit ⇧ um Takte.
+            if(!partMark || partMark.kind!=="hairpin" || !by || !by[0])return false
+            wedge(far===10 ? {bars:by[0]}:{by:by[0]})
+            return true
+        }
         if(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))return false
         if(by)placePart(chosenPart,partInfo.x+by[0]*far,partInfo.y+by[1]*far)
         else if(key===Qt.Key_Escape)chosenPart=""
@@ -1549,6 +1569,54 @@ Window {
         else if(key===Qt.Key_Delete || key===Qt.Key_Backspace)discardPart()
         else return false
         return true
+    }
+    function wedge(change) { return partMark && partMark.kind==="hairpin" && send(Object.assign({op:"wedge",id:partMark.id},change)) }
+    // Bild und Länge der gewählten Gabel.
+    Popup {
+        id: wedgePanel
+        objectName: "wedgePanel"
+        width: 372; padding: 14
+        x: Math.round((root.width-width)/2); y: Math.round(root.height-height-64)
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        onClosed: area.forceActiveFocus()
+        readonly property var own: root.partMark && root.partMark.kind==="hairpin" ? root.partMark:({value:"<",open:12,tilt:0})
+        readonly property bool up: own.value==="<"
+        function decimal(tenths) { return (tenths/10).toFixed(1).replace(".",",") }
+        contentItem: Column {
+            spacing: 8
+            Text { text:wedgePanel.up ? "Crescendo":"Diminuendo"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Row {
+                spacing: 2
+                Tool { objectName:"wedgeLines"; text:"Gabel"; chosen:!wedgePanel.own.words; onClicked:root.wedge({words:false}) }
+                Tool { objectName:"wedgeWords"; text:wedgePanel.up ? "cresc.":"dim."; hint:"Wort mit Verlängerungslinie"; chosen:!!wedgePanel.own.words; onClicked:root.wedge({words:true}) }
+                Tool { objectName:"wedgeSilent"; text:wedgePanel.up ? "Aus dem Nichts":"Ins Nichts"; hint:"Kreis an der Spitze, der Klang verstummt dort"; chosen:!!wedgePanel.own.niente; onClicked:root.wedge({niente:!wedgePanel.own.niente}) }
+            }
+            Repeater {
+                model: [{key:"open",name:"Öffnung",from:4,to:40},{key:"tilt",name:"Neigung",from:-40,to:40}]
+                delegate: Row {
+                    required property var modelData
+                    readonly property int now: wedgePanel.own[modelData.key] || 0
+                    enabled: !wedgePanel.own.words
+                    opacity: enabled ? 1:0.4
+                    spacing: 4
+                    Text { width:176; height:32; verticalAlignment:Text.AlignVCenter; text:modelData.name; color:root.ink; font.pixelSize:14 }
+                    Tool { objectName:modelData.key+"Less"; text:"−"; hint:modelData.name+" verringern"; enabled:now>modelData.from; onClicked:root.wedge({[modelData.key]:Math.max(modelData.from,now-2)}) }
+                    Text { width:56; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:wedgePanel.decimal(now); color:root.ink; font.pixelSize:14 }
+                    Tool { objectName:modelData.key+"More"; text:"+"; hint:modelData.name+" vergrößern"; enabled:now<modelData.to; onClicked:root.wedge({[modelData.key]:Math.min(modelData.to,now+2)}) }
+                }
+            }
+            Row {
+                spacing: 4
+                Text { width:120; height:32; verticalAlignment:Text.AlignVCenter; text:"Ende"; color:root.ink; font.pixelSize:14 }
+                Tool { text:"−Takt"; hint:"Ein Takt kürzer (⇧⌥←)"; onClicked:root.wedge({bars:-1}) }
+                Tool { text:"◂"; hint:"Bis zum vorigen Einsatz (⌥←)"; onClicked:root.wedge({by:-1}) }
+                Tool { text:"▸"; hint:"Bis zum nächsten Einsatz (⌥→)"; onClicked:root.wedge({by:1}) }
+                Tool { objectName:"wedgeBar"; text:"+Takt"; hint:"Ein Takt länger (⇧⌥→)"; onClicked:root.wedge({bars:1}) }
+            }
+            Text { width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning || "Die Dynamik am Ziel wandert mit dem Ende." }
+        }
     }
     Menu {
         id: clefMenu
@@ -1561,7 +1629,7 @@ Window {
     Popup {
         id: pageDialog
         objectName: "pageDialog"
-        width: 420; height: 292
+        width: 420; height: 344
         x: Math.round((root.width-width)/2); y: 112
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -1604,6 +1672,24 @@ Window {
                     Tool { text:"−"; hint:modelData.name+" verkleinern"; onClicked:pageDialog.step(modelData.key,-modelData.by) }
                     Text { width:64; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:root.sheetPage[modelData.key]+modelData.unit; color:root.ink; font.pixelSize:14 }
                     Tool { text:"+"; hint:modelData.name+" vergrößern"; onClicked:pageDialog.step(modelData.key,modelData.by) }
+                }
+            }
+            Repeater {
+                model: [{key:"every",name:"Taktzahlen",all:[["Zeile",0],["1",1],["5",5],["10",10],["keine",-1]]},{key:"bare",name:"Neue Tonart",all:[["mit Auflösung",0],["nur neue",1]]}]
+                delegate: Row {
+                    id: rule
+                    required property var modelData
+                    spacing: 2
+                    Text { width:104; height:32; verticalAlignment:Text.AlignVCenter; text:rule.modelData.name; color:root.ink; font.pixelSize:14 }
+                    Repeater {
+                        model: rule.modelData.all
+                        delegate: Tool {
+                            required property var modelData
+                            objectName: rule.modelData.key+modelData[1]
+                            text: modelData[0]; chosen: root.sheetPage[rule.modelData.key]===modelData[1]
+                            onClicked: root.send({op:"paging",[rule.modelData.key]:modelData[1]})
+                        }
+                    }
                 }
             }
             Text { width:388; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13; text:root.warning || "Jede Änderung wirkt sofort und ist ein Schritt für ⌘Z." }
@@ -2337,9 +2423,11 @@ Window {
                 spacing: 4
                 Tool {text:"p < f"; hint:"Crescendo"; onClicked:root.command(text)}
                 Tool {text:"f > p"; hint:"Decrescendo"; onClicked:root.command(text)}
+                Tool {text:"cresc."; hint:"Crescendo als Wort mit Linie"; onClicked:root.command(text)}
+                Tool {text:"dim."; hint:"Diminuendo als Wort mit Linie"; onClicked:root.command(text)}
                 Text {
                     y: 8; color:root.muted; font.pixelSize:12
-                    text: root.rangeEnd>root.slot ? "Ziel: "+root.barTitle(root.barOf(root.rangeEnd)):"Umschalt-Klick wählt das Gabelziel."
+                    text: root.rangeEnd>root.slot ? "Ziel: "+root.barTitle(root.barOf(root.rangeEnd)):"⇧-Klick wählt das Ziel."
                 }
             }
             Text {
@@ -2424,7 +2512,7 @@ Window {
                 ["accent","\ue4a0","Akzent (⇧V)"],["marcato","\ue4ac","Marcato (⇧O)"],
                 ["staccatissimo","\ue4a8","Staccatissimo"],["down-bow","\ue610","Abstrich"],["up-bow","\ue612","Aufstrich"],
                 ["trill","\ue566","Triller"],["short-trill","\ue56c","Praller"],["mordent","\ue56d","Mordent"],["turn","\ue567","Doppelschlag"],
-                ["tremolo 3","\ue222","Tremolo, 1 bis 4 Striche mit /tremolo 2"],["breath","\ue4ce","Atemzeichen"],["caesura","\ue4d1","Zäsur"],
+                ["tremolo 3","\ue222","Tremolo, 1 bis 4 Striche mit /tremolo 2"],["breath","\ue4ce","Atemzeichen"],["caesura","\ue4d1","Zäsur"],["laissez-vibrer","\ue4ba","Laissez vibrer, der Ton klingt aus"],
                 ["vorschlag","\ue560","Vorschlag, eigene Töne mit /vorschlag cis d"],["vorschlag lang","\ue562","Langer Vorschlag, eigene Töne mit /vorschlag lang e"]
             ]
             delegate: Tool {
@@ -2434,6 +2522,17 @@ Window {
                 text: modelData[1]; hint: modelData[2]
                 chosen: root.hasSign(modelData[0])
                 onClicked: root.sign(modelData[0])
+            }
+        }
+        // Vorzeichen der Nebennote, sobald eine Verzierung mit einer steht.
+        Repeater {
+            model: root.graced ? [["b","\ue260","Nebennote mit b"],["n","\ue261","Nebennote ohne Vorzeichen"],["#","\ue262","Nebennote mit Kreuz"]]:[]
+            delegate: Tool {
+                required property var modelData
+                objectName: "near-"+modelData[0]
+                width: 36; music: true; glyph: 21
+                text: modelData[1]; hint: modelData[2]
+                onClicked: root.sign(root.graced+" "+modelData[0])
             }
         }
     }
@@ -2839,7 +2938,7 @@ Window {
                     MenuItem { text:"Anderes Verhältnis, etwa 7:5 …"; onTriggered:commands.open() }
                     MenuSeparator { visible: !!root.selected && root.selected.triplet }
                     Repeater {
-                        model: !!root.selected && root.selected.triplet ? [["Zahl zeigen",{number:"Normal"}],["Verhältnis zeigen",{number:"Ratio"}],["Zahl verstecken",{number:"None"}],["Klammer zeigen",{bracket:true}],["Klammer verstecken",{bracket:false}]]:[]
+                        model: !!root.selected && root.selected.triplet ? [["Zahl zeigen",{number:"Normal"}],["Verhältnis zeigen",{number:"Ratio"}],["Zahl verstecken",{number:"None"}],["Klammer zeigen",{bracket:true}],["Klammer verstecken",{bracket:false}],["Zahl darüber",{side:"above"}],["Zahl darunter",{side:"below"}],["Lage automatisch",{side:"auto"}]]:[]
                         MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.send(Object.assign({op:"tupletnumber",staff:root.staff,voice:root.voice,slot:root.slot},modelData[1])) }
                     }
                 }
@@ -2917,7 +3016,7 @@ Window {
             Row {
                 visible: !!root.selected
                 Tool {text:"Punkt";hint:"Punktierung (.)";chosen:!!root.selected && root.selected.dotted===1;onClicked:root.toggleDot()}
-                Tool {text:"Zwei Punkte";hint:"Doppelte Punktierung (⇧.)";chosen:!!root.selected && root.selected.dotted===2;onClicked:root.toggleDot(2)}
+                Tool {text:"··";hint:"Doppelte Punktierung (⇧.)";chosen:!!root.selected && root.selected.dotted===2;onClicked:root.toggleDot(2)}
                 Tool {text:"Teilung";hint:"Teilung wählen (⌘3 Triole, ⌘5 Quintole …)";chosen:!!root.selected && root.selected.triplet;onClicked:tupletMenu.open()}
                 Tool {text:"Haltebogen";hint:"Haltebogen (T)";enabled:root.chosenPitch!==null;chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
             }
@@ -3415,6 +3514,7 @@ Window {
         Keys.onPressed: function(event) {
             const key = event.key
             if(event.modifiers & Qt.AltModifier && !root.proof){
+                if(root.chosenPart && root.partInfo.boxes && root.partKey(event)){event.accepted=true;return}
                 if(key===Qt.Key_Left || key===Qt.Key_Right)root.shiftNotes({step:key===Qt.Key_Left ? -1:1})
                 else if(key===Qt.Key_Up || key===Qt.Key_Down)root.shiftNotes({to:Math.max(0,Math.min(root.frame.staves.length-1,root.staff+(key===Qt.Key_Up ? -1:1)))})
                 else if(key>=Qt.Key_1 && key<=Qt.Key_4)root.setVoice(key-Qt.Key_1)
@@ -4128,6 +4228,14 @@ Window {
                             model: root.barlines
                             MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.barline(modelData[0]) }
                         }
+                    }
+                    Menu {
+                        title:"Zählung"
+                        readonly property int bar: root.barOf(root.slot)
+                        MenuItem { objectName:"countOff"; text:"Diesen Takt nicht mitzählen";onTriggered:root.send({op:"count",bar:root.barOf(root.slot),counted:false}) }
+                        MenuItem { text:"Diesen Takt mitzählen";onTriggered:root.send({op:"count",bar:root.barOf(root.slot),counted:true}) }
+                        MenuItem { objectName:"countAgain"; text:"Hier mit 1 beginnen";onTriggered:root.send({op:"count",bar:root.barOf(root.slot),counted:true,from:1}) }
+                        MenuItem { text:"Hier weiterzählen";onTriggered:root.send({op:"count",bar:root.barOf(root.slot),from:0}) }
                     }
                     MenuSeparator {}
                     MenuItem { objectName:"repeatItem"; text:"Auswahl wiederholen";onTriggered:root.form("repeat") }

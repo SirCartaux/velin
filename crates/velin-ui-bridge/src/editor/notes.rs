@@ -128,13 +128,15 @@ pub(super) struct Divide {
     pub tuplet: Option<Shape>,
 }
 /// Zahl und Klammer einer Gruppe.
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(super) struct Number {
     #[serde(flatten)]
     pub lane: Lane,
     pub slot: usize,
     pub number: Option<TupletNumberFormat>,
     pub bracket: Option<bool>,
+    /// „above“, „below“ oder „auto“.
+    pub side: Option<String>,
 }
 fn named((actual, _): Shape) -> &'static str {
     match actual {
@@ -910,7 +912,7 @@ pub(super) fn divide(session: &mut DocumentSession, wanted: Divide) -> Result<()
 }
 
 /// Ändert nur das Bild einer Gruppe.
-pub(super) fn number(session: &mut DocumentSession, wanted: Number) -> Result<()> {
+pub(super) fn number(session: &mut DocumentSession, wanted: &Number) -> Result<()> {
     let names = (
         "tuplet.number",
         "Zahl der Teilung ändern",
@@ -929,6 +931,13 @@ pub(super) fn number(session: &mut DocumentSession, wanted: Number) -> Result<()
         let own = all.find(|t| t.id() == *group).ok_or("Die Teilung fehlt.")?;
         if let Some(format) = wanted.number {
             own.number_format = format;
+        }
+        if let Some(side) = &wanted.side {
+            own.above = match side.as_str() {
+                "above" => Some(true),
+                "below" => Some(false),
+                _ => None,
+            };
         }
         if let Some(shown) = wanted.bracket {
             own.bracket = if shown {

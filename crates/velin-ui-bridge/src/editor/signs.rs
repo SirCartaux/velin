@@ -1,6 +1,7 @@
 //! Zeichen an Noten: Artikulationen, Spieltechniken, Verzierungen, Tremolo,
 //! Atemzeichen, Fingersätze und Legatobögen. Ein Befehl schaltet ein Zeichen
 //! für die ganze Auswahl ein oder, wenn es überall steht, wieder aus.
+use super::lens::Lens;
 use super::*;
 use std::collections::HashMap;
 use velin_command::SetMarksCommand;
@@ -8,7 +9,7 @@ use velin_layout::{End, Sheet, Sign};
 
 /// Kennung, Gruppe und Suchwörter. In einer Gruppe steht höchstens eines,
 /// nur Punkt und Strich ergeben zusammen Portato.
-const NAMES: [(&str, u8, &[&str]); 17] = [
+const NAMES: [(&str, u8, &[&str]); 18] = [
     ("staccato", 0, &["staccato", "punkt"]),
     ("tenuto", 0, &["tenuto", "strich"]),
     ("staccatissimo", 0, &["staccatissimo", "keil"]),
@@ -29,6 +30,11 @@ const NAMES: [(&str, u8, &[&str]); 17] = [
         "turn-inverted",
         6,
         &["umgekehrter doppelschlag", "inverted turn"],
+    ),
+    (
+        "laissez-vibrer",
+        7,
+        &["laissez vibrer", "l.v.", "lv", "klingen lassen"],
     ),
 ];
 /// Art und Angaben eines einzelnen Zeichens nach seinem Namen.
@@ -64,6 +70,20 @@ fn parse(text: &str) -> Result<Option<Wanted>> {
             };
             return Ok(Some(Wanted::Sign(kind, MarkParameters::Text(id.into()))));
         }
+    }
+    if let Some((name, by)) = text.rsplit_once(' ')
+        && let Some((id, _)) = beside(name)
+    {
+        let by = match by {
+            "halbton" => 1,
+            "ganzton" => 2,
+            n => n.parse().unwrap_or(0),
+        };
+        if !(1..=3).contains(&by) {
+            return Err("Die Nebennote liegt einen bis drei Halbtöne entfernt.".into());
+        }
+        let text = MarkParameters::Text(format!("{id} {by}"));
+        return Ok(Some(Wanted::Sign(MarkKind::Ornament, text)));
     }
     let words: Vec<_> = text.split_whitespace().collect();
     let (name, rest) = words.split_first().ok_or("Gib einen Befehl ein.")?;
@@ -116,8 +136,88 @@ fn parse(text: &str) -> Result<Option<Wanted>> {
         _ => return Ok(None),
     }))
 }
+/// Verzierungen mit genau einer Nebennote und ihre Seite.
+fn beside(name: &str) -> Option<(&'static str, i64)> {
+    let (id, _, _) = NAMES
+        .iter()
+        .find(|n| n.1 == 6 && (n.0 == name || n.2.contains(&name)))?;
+    match *id {
+        "trill" | "short-trill" => Some((id, 1)),
+        "mordent" => Some((id, -1)),
+        _ => None,
+    }
+}
+/// Halbtöne einer Stufe ohne Vorzeichen über C4.
+fn tone(height: i64) -> i64 {
+    const NATURAL: [i64; 7] = [0, 2, 4, 5, 7, 9, 11];
+    12 * height.div_euclid(7) + NATURAL[height.rem_euclid(7) as usize]
+}
+/// Vorzeichen der Nebennote zu Höhe und Vorzeichen der Hauptnote.
+pub(super) fn neighbour(text: &str, height: i64, alter: i64) -> Option<i8> {
+    let (name, by) = text.split_once(' ')?;
+    let (_, way) = beside(name)?;
+    let own = alter + way * by.parse::<i64>().ok()? - (tone(height + way) - tone(height));
+    i8::try_from(own).ok().filter(|a| (-2..=2).contains(a))
+}
+/// Abstand der Nebennote mit diesem Vorzeichen in Halbtönen.
+pub(super) fn distance(name: &str, height: i64, alter: i64, sign: i64) -> Option<i64> {
+    let (_, way) = beside(name)?;
+    let by = way * (tone(height + way) + sign - tone(height) - alter);
+    (1..=3).contains(&by).then_some(by)
+}
+/// „triller b“ nennt ein Vorzeichen der gezeigten Nebennote. Gespeichert wird
+/// der Abstand, damit er in jeder Transposition gilt.
+pub(super) fn relative(
+    score: &Score,
+    lens: &Lens,
+    (lane, slot, last): (Lane, usize, Option<usize>),
+    text: &str,
+) -> Result<Option<String>> {
+    let lower = text.trim().to_lowercase();
+    let Some((name, sign)) = lower.rsplit_once(' ') else {
+        return Ok(None);
+    };
+    let sign = match sign {
+        "bb" | "𝄫" => -2,
+        "b" | "be" | "♭" => -1,
+        "n" | "♮" | "auflösung" => 0,
+        "#" | "♯" | "kreuz" => 1,
+        "x" | "##" | "𝄪" => 2,
+        _ => return Ok(None),
+    };
+    let Some((id, _)) = beside(name) else {
+        return Ok(None);
+    };
+    let grid = TickGrid::new(score)?;
+    let (bar, offset) = grid.locate(slot)?;
+    let line = score.staff_at(lane.staff);
+    let line = line.ok_or("Diese Notenzeile gibt es nicht.")?;
+    let event = lane.at(line, bar)?.iter().find(|e| e.offset == offset);
+    let Some(EventKind::Chord { heads }) = event.map(|e| &e.kind) else {
+        return Err("Wähle zuerst eine Note.".into());
+    };
+    if last.is_some_and(|l| l > slot) {
+        return Err("Wähle für ein Vorzeichen der Verzierung eine einzelne Note.".into());
+    }
+    let top = heads.iter().max_by_key(|h| h.sounding.semitones());
+    let written = top.ok_or("Wähle zuerst eine Note.")?.written;
+    let shown = if lens.written {
+        let step = lens::written_key(score, lane.staff, key::fifths(score, bar)?).1;
+        lens::written(written, step)?
+    } else {
+        ensemble::concert(score, lane.staff).show(written)?
+    };
+    let alter = shown.alteration().numerator();
+    let by = distance(id, written_height(shown).into(), alter, sign);
+    let by = by.ok_or("Diese Nebennote läge zu weit von der Hauptnote entfernt.")?;
+    Ok(Some(format!("{id} {by}")))
+}
 fn group(mark: &Mark) -> (MarkKind, u8) {
-    let own = |n: &&(&str, u8, &[&str])| mark.parameters == MarkParameters::Text(n.0.into());
+    let MarkParameters::Text(text) = &mark.parameters else {
+        return (mark.kind, 0);
+    };
+    let name = text.split(' ').next().unwrap_or("");
+    let own = |n: &&(&str, u8, &[&str])| n.0 == name;
     let known = NAMES.iter().find(own);
     (mark.kind, known.map_or(0, |n| n.1))
 }
@@ -237,7 +337,20 @@ pub(super) fn command(
         }
         Wanted::Sign(kind, parameters) => {
             let at = |event_id| MarkAnchor::Event { event_id };
-            let same = |m: &Mark| m.kind == kind && m.parameters == parameters;
+            // Ohne Angabe meint eine Verzierung auch die mit fester Nebennote.
+            let plain = match &parameters {
+                MarkParameters::Text(name) if kind == MarkKind::Ornament => Some(name.as_str()),
+                _ => None,
+            };
+            let same = |m: &Mark| {
+                let near = match (&m.parameters, plain) {
+                    (MarkParameters::Text(own), Some(name)) => {
+                        own.split_once(' ').is_some_and(|n| n.0 == name)
+                    }
+                    _ => false,
+                };
+                m.kind == kind && (m.parameters == parameters || near)
+            };
             let has = |event, list: &[Mark]| list.iter().any(|m| m.anchor == at(event) && same(m));
             if chosen.iter().all(|c| has(c.1, &list)) {
                 list.retain(|m| !same(m) || !chosen.iter().any(|c| m.anchor == at(c.1)));
@@ -282,6 +395,19 @@ pub(super) struct Signs {
     fingers: HashMap<ObjectId, u8>,
     slurs: Vec<Slur>,
     ends: HashMap<ObjectId, Vec<(usize, bool)>>,
+}
+impl Own {
+    /// Zeichen des Satzes, Verzierungen mit dem Vorzeichen ihrer Nebennote.
+    pub(super) fn drawn(&self, top: Option<(i64, i64)>) -> Vec<Sign> {
+        let alter = |name| {
+            let (height, alter) = top?;
+            let mut names = self.names.iter();
+            let own = names.find(|n| n.split_once(' ').is_some_and(|n| n.0 == name))?;
+            neighbour(own, height, alter)
+        };
+        let signs = self.signs.iter();
+        signs.map(|s| s.with(alter(s.name()))).collect()
+    }
 }
 impl Signs {
     pub(super) fn read(score: &Score) -> Result<Self> {

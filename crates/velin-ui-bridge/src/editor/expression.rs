@@ -2,7 +2,8 @@
 use super::*;
 use velin_command::SetMarksCommand;
 
-const DYNAMICS: [&str; 10] = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp"];
+pub(super) const DYNAMICS: [&str; 10] =
+    ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp"];
 
 fn parse(input: &str) -> Result<(MarkKind, Option<MarkParameters>)> {
     use MarkKind::{Dynamic, Fermata, Tempo};
@@ -86,102 +87,10 @@ pub(super) fn command(
         voice: own.unwrap_or(lane.voice),
         ..lane
     };
-    if !input.contains(['<', '>']) && input != "ohne gabel" {
-        return apply_to(session, lane, slot, input, own.is_some());
+    if wedges::command(session, lane, own.is_some(), slot, end, input)? {
+        return Ok(());
     }
-    let grid = TickGrid::new(&session.document().scores[0])?;
-    if slot >= grid.end() {
-        return Err("Ungültige Auswahl".into());
-    }
-    let score = &session.document().scores[0];
-    let missing = "Diese Notenzeile gibt es nicht.";
-    let instrument = score.instrument_at(lane.staff).ok_or(missing)?;
-    let start = grid.anchor(slot)?;
-    let scope = match own {
-        Some(_) => MarkScope::Voice {
-            staff_id: score.staff_at(lane.staff).ok_or(missing)?.id(),
-            voice: lane.number()?,
-        },
-        None => MarkScope::Instrument {
-            instrument_id: instrument.id(),
-        },
-    };
-    let mut list = score.marks.clone();
-    list.retain(|m|!matches!(m.anchor, MarkAnchor::TimeSpan{start:a,..} if m.kind==MarkKind::Hairpin && a==start && m.scope==scope));
-    if input == "ohne gabel" {
-        if list == score.marks {
-            return Err("Keine Gabel an dieser Stelle".into());
-        }
-    } else {
-        let direction = if input.contains('<') { '<' } else { '>' };
-        let (left, right) = input.split_once(direction).ok_or("Gabel fehlt")?;
-        let (left, right) = (left.trim(), right.trim());
-        let rank = |d: &str| {
-            DYNAMICS[..8]
-                .iter()
-                .position(|v| *v == d)
-                .ok_or("Gib zwei Dynamikstufen an, etwa p < f.")
-        };
-        let (a, b) = (rank(left)?, rank(right)?);
-        if a == b || (a < b) != (direction == '<') {
-            return Err("Richtung prüfen oder Gabel wenden.".into());
-        }
-        let (bar, offset) = grid.locate(slot)?;
-        let event = lane
-            .at(score.staff_at(lane.staff).ok_or(missing)?, bar)?
-            .iter()
-            .find(|e| e.offset == offset)
-            .ok_or("Wähle zuerst einen Einsatz.")?;
-        let target = end.unwrap_or(slot + grid.duration(event)?);
-        if target <= slot || target > grid.end() {
-            return Err("Das Ziel muss nach dem Start liegen.".into());
-        }
-        let finish = grid.anchor(target)?;
-        for m in &list {
-            if let MarkAnchor::TimeSpan {
-                start: old,
-                end: other,
-            } = m.anchor
-                && m.kind == MarkKind::Hairpin
-                && m.scope == scope
-                && grid.position(old)? < target
-                && grid.position(other)? > slot
-            {
-                return Err("Diese Gabel würde eine andere überlappen.".into());
-            }
-        }
-        let order = session
-            .revision()
-            .get()
-            .checked_add(1)
-            .ok_or("Revision zu groß")?;
-        for (time, dynamic) in [(start, left), (finish, right)] {
-            let at = MarkAnchor::Position { time };
-            let params = MarkParameters::Text(dynamic.to_owned());
-            if let Some(old) = list
-                .iter_mut()
-                .find(|m| m.kind == MarkKind::Dynamic && m.anchor == at && m.scope == scope)
-            {
-                old.parameters = params;
-            } else {
-                let mut m = Mark::new(id()?, MarkKind::Dynamic, at, order)?;
-                m.scope = scope;
-                m.parameters = params;
-                list.push(m);
-            }
-        }
-        let mut line = Mark::new(
-            id()?,
-            MarkKind::Hairpin,
-            MarkAnchor::TimeSpan { start, end: finish },
-            order,
-        )?;
-        line.parameters = MarkParameters::Text(direction.to_string());
-        line.scope = scope;
-        list.push(line);
-    }
-    session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
-    Ok(())
+    apply_to(session, lane, slot, input, own.is_some())
 }
 
 /// „stimme 2 p“ gilt nur für diese Stimme statt für das ganze Instrument.
@@ -415,11 +324,15 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
             let MarkParameters::Text(value) = &mark.parameters else {
                 return Err(error.into());
             };
-            let staff = top(mark.scope).ok_or(error)?;
-            if mark.kind != MarkKind::Hairpin || !matches!(value.as_str(), "<" | ">") {
+            if mark.kind != MarkKind::Hairpin {
                 return Err(error.into());
             }
-            result.push(json!({"id":mark.id().to_string(),"kind":"hairpin","slot":grid.position(start)?,"end":grid.position(end)?,"value":value,"staff":staff}));
+            let mut wedge = wedges::describe(value).ok_or(error)?;
+            wedge["id"] = mark.id().to_string().into();
+            wedge["slot"] = grid.position(start)?.into();
+            wedge["end"] = grid.position(end)?.into();
+            wedge["staff"] = top(mark.scope).ok_or(error)?.into();
+            result.push(wedge);
             continue;
         }
         let MarkAnchor::Position { time } = mark.anchor else {

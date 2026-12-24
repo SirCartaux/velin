@@ -101,6 +101,14 @@ impl<'a> Sheet<'a> {
         let start = self.bars.partition_point(|b| b.row < row);
         start..self.bars.partition_point(|b| b.row <= row)
     }
+    /// Beginn eines Systems und des folgenden als Stellen im Stück.
+    #[must_use]
+    pub fn slots(&self, row: usize) -> (usize, usize) {
+        let bars = self.row(row);
+        let last = &self.bars[bars.end - 1];
+        let end = last.start + usize::from(last.ticks);
+        (self.bars[bars.start].start, end)
+    }
     /// Linker und rechter Rand der Musik eines Systems.
     #[must_use]
     pub fn edges(&self, row: usize) -> (f64, f64) {

@@ -223,6 +223,9 @@ pub struct MeasureNumberRule {
     pub counted: bool,
     /// Die Nummer des Takts wird angezeigt.
     pub displayed: bool,
+    /// Ab diesem Takt beginnt die Zählung neu mit dieser Zahl.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restart: Option<u32>,
 }
 
 impl Default for MeasureNumberRule {
@@ -230,6 +233,7 @@ impl Default for MeasureNumberRule {
         Self {
             counted: true,
             displayed: true,
+            restart: None,
         }
     }
 }

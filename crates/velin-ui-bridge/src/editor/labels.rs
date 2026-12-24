@@ -55,6 +55,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
     let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
     let mut wide = Vec::new();
     let mut starts = Vec::new();
+    let room = |ascent: f64| (ascent * SPACE, 0.6 * SPACE);
     // Über gesungenem Text steht die Dynamik oben.
     let sung: std::collections::BTreeSet<_> = marks
         .iter()
@@ -67,7 +68,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
         match mark["kind"].as_str() {
             Some("dynamic") => {
                 let half = dynamic_width(mark["value"].as_str().unwrap_or("")) / 2.;
-                wide.push((staff, row, (x + 5. - half, x + 5. + half), 1.6 * SPACE));
+                wide.push((staff, row, (x + 5. - half, x + 5. + half), room(1.6)));
             }
             Some("expression") => {
                 // Steht hinter einem gleichzeitigen Dynamikzeichen.
@@ -82,35 +83,40 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
                 let width = expression_width(mark);
                 let from = (x + shift).min(sheet.edges(row).1 - width).max(60.);
                 starts.push(from);
-                wide.push((staff, row, (from, from + width), 1.4 * SPACE));
+                wide.push((staff, row, (from, from + width), room(1.4)));
             }
             Some("hairpin") => {
-                let end = number(mark, "end");
-                let (last, stop) = sheet.at(end - 1);
-                for r in row..=last {
-                    let (left, right) = sheet.edges(r);
-                    let from = if r == row { x + 17. } else { left };
-                    let to = if r == last { stop } else { right };
-                    wide.push((staff, r, (from, to.max(from + 7.)), SPACE));
+                let half = number(mark, "open") as f64 / 20. * SPACE;
+                let more = (half - 0.6 * SPACE).max(0.);
+                let tilt = mark["tilt"].as_f64().unwrap_or(0.) / 10. * SPACE;
+                let (up, down) = (more + (-tilt).max(0.), more + tilt.max(0.));
+                for (r, range, _) in course(mark, marks, sheet) {
+                    wide.push((staff, r, range, (SPACE + up, 0.6 * SPACE + down)));
                 }
             }
             _ => {}
         }
     }
-    for &(staff, row, range, ascent) in &wide {
+    for &(staff, row, range, (ascent, descent)) in &wide {
         let above = sung.contains(&staff);
         let least = if above { 40. } else { BASE };
-        let y = sheet.free(staff, row, range, above, (least, ascent, 0.6 * SPACE));
+        let y = sheet.free(staff, row, range, above, (least, ascent, descent));
         let line = lines.entry((staff, row)).or_insert(y);
         *line = if above { line.min(y) } else { line.max(y) };
     }
-    for (staff, row, range, ascent) in wide {
+    for (staff, row, range, (ascent, descent)) in wide {
         let y = lines[&(staff, row)];
         let above = sung.contains(&staff);
-        let edge = if above { y - ascent } else { y + 0.6 * SPACE };
+        let edge = if above { y - ascent } else { y + descent };
         sheet.take(staff, row, range, above, edge);
     }
     let mut starts = starts.into_iter();
+    let courses: Vec<_> = marks
+        .iter()
+        .filter(|m| m["kind"] == "hairpin")
+        .map(|m| course(m, marks, sheet))
+        .collect();
+    let mut courses = courses.into_iter();
     for mark in marks.iter_mut() {
         let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
         let (row, x) = sheet.at(slot);
@@ -127,9 +133,9 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
                 mark["runs"] = runs.0.into();
             }
             Some("hairpin") => {
-                let last = sheet.at(number(mark, "end") - 1).0;
-                let rows = (row..=last).map(|r| lines[&(staff, r)] - 5.);
-                mark["rows"] = rows.collect::<Vec<_>>().into();
+                hairpin(mark, &courses.next().unwrap_or_default(), |row| {
+                    lines[&(staff, row)] - 5.
+                });
             }
             Some("fermata") => {
                 let range = (x - 6., x + 17.);
@@ -198,6 +204,90 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
         mark["runs"] = runs.0.into();
         mark["box"] = json!([x, y - 18.5, frame, 24.]);
     }
+}
+/// Teil einer Gabel in einem System: Reihe, linker und rechter Rand und der
+/// Anteil des Weges an beiden Rändern.
+type Stretch = (usize, (f64, f64), (f64, f64));
+fn course(mark: &Value, marks: &[Value], sheet: &Sheet<'_>) -> Vec<Stretch> {
+    let (staff, slot, end) = (
+        number(mark, "staff"),
+        number(mark, "slot"),
+        number(mark, "end"),
+    );
+    let (row, x) = sheet.at(slot);
+    let last = sheet.at(end - 1).0;
+    let level = |m: &Value| {
+        m["kind"] == "dynamic" && number(m, "staff") == staff && number(m, "slot") == slot
+    };
+    let start = x + if marks.iter().any(level) { 17. } else { 0. };
+    let part = |at: usize| (at - slot) as f64 / (end - slot) as f64;
+    let stretch = |r: usize| {
+        let (left, right) = sheet.edges(r);
+        let (begin, stop) = sheet.slots(r);
+        let from = if r == row { start } else { left - 8. };
+        let to = match (r == last, sheet.closes(end)) {
+            (true, false) => sheet.at(end).1 - 7.,
+            // Am Ende des Stücks steht die Zieldynamik noch im letzten Takt.
+            (true, true) if sheet.at(end).0 == last => right - 26.,
+            _ => right - 8.,
+        };
+        let way = (part(begin.max(slot)), part(stop.min(end)));
+        (r, (from, to.max(from + 7.)), way)
+    };
+    (row..=last).map(stretch).collect()
+}
+/// Linien, Kreis oder Worte einer Gabel. `y` nennt die Mitte je System.
+fn hairpin(mark: &mut Value, course: &[Stretch], y: impl Fn(usize) -> f64) {
+    const RING: f64 = 0.8 * SPACE;
+    let up = mark["value"] == "<";
+    let niente = mark["niente"] == true;
+    let half = number(mark, "open") as f64 / 20. * SPACE;
+    let tilt = mark["tilt"].as_f64().unwrap_or(0.) / 10. * SPACE;
+    let (mut strokes, mut dashed) = (Vec::new(), Vec::new());
+    let mut runs = fonts::Runs::default();
+    for (i, &(row, (from, to), (a, b))) in course.iter().enumerate() {
+        let (mut from, mut to) = (from, to);
+        let middle = |part: f64| y(row) + tilt * part;
+        if mark["words"] == true {
+            let line = y(row) + 4.;
+            if i == 0 {
+                let text = match (up, niente) {
+                    (true, false) => "cresc.",
+                    (true, true) => "cresc. dal niente",
+                    (false, false) => "dim.",
+                    (false, true) => "dim. al niente",
+                };
+                let width = fonts::width(text, TEXT, fonts::Style::Italic);
+                let style = fonts::Style::Italic as u8;
+                runs.0.push(json!([from, line, TEXT, text, style, row]));
+                from += width + 7.;
+            }
+            if to > from {
+                dashed.push(json!([row, from, line - 4., to]));
+            }
+            continue;
+        }
+        // Der Kreis sitzt auf der Spitze und verkürzt die Schenkel.
+        let music = fonts::Style::Music as u8;
+        let ring = |x: f64, y: f64| json!([x, y + RING / 2., 37.3, "\u{E541}", music, row]);
+        if niente && up && i == 0 {
+            runs.0.push(ring(from, middle(a)));
+            from += RING;
+        }
+        if niente && !up && i + 1 == course.len() {
+            to -= RING;
+            runs.0.push(ring(to, middle(b)));
+        }
+        let wide = |part: f64| half * if up { part } else { 1. - part };
+        for side in [-1., 1.] {
+            let left = middle(a) + side * wide(a);
+            let right = middle(b) + side * wide(b);
+            strokes.push(json!([row, from, left, to.max(from + 4.), right]));
+        }
+    }
+    mark["strokes"] = strokes.into();
+    mark["runs"] = runs.0.into();
+    mark["dashed"] = dashed.into();
 }
 /// Worte, Notenwerte und Zahl einer Tempoangabe auf der Grundlinie null.
 fn tempo(marking: &velin_playback::tempo::Marking, x: f64) -> (fonts::Runs, f64) {

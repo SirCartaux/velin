@@ -11,6 +11,7 @@ use velin_model::{
     TupletBracket, TupletNumberFormat, TupletRatio, VoiceNumber,
 };
 use velin_notation::ChordSymbol;
+use velin_playback::wedge::Wedge;
 
 const QUARTER: usize = TickGrid::WHOLE / 4;
 const MAJOR: [&str; 15] = [
@@ -113,6 +114,10 @@ struct Item {
     closes: bool,
     number: Option<TupletNumberFormat>,
     bare: bool,
+    /// Feste Seite der Zahl, oben wenn wahr.
+    side: Option<bool>,
+    /// Vorzeichen der Nebennote einer Verzierung.
+    near: Option<i64>,
     look: EventLook,
     heads: Vec<Head>,
     lyrics: Vec<Syllable>,
@@ -656,7 +661,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
     let by = Concert::new(transposition(part.node)).transposition();
     let mut divisions = 1_usize;
     let mut clefs: Vec<Vec<(usize, Clef)>> = vec![Vec::new(); part.staves];
-    let mut wedges: HashMap<String, (usize, &str)> = HashMap::new();
+    let mut wedges: HashMap<String, (usize, Wedge)> = HashMap::new();
     let mut pedal: Option<usize> = None;
     let staves = score.staves().skip(part.first).take(part.staves);
     let staves: Vec<_> = staves.map(Staff::id).collect();
@@ -843,26 +848,42 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                             "wedge" => {
                                 let number = own.attribute("number").unwrap_or("1").to_owned();
                                 match own.attribute("type") {
-                                    Some("crescendo") => {
-                                        wedges.insert(number, (slot, "<"));
-                                    }
-                                    Some("diminuendo") => {
-                                        wedges.insert(number, (slot, ">"));
+                                    Some(kind @ ("crescendo" | "diminuendo")) => {
+                                        let mut wedge = Wedge::new(kind == "crescendo");
+                                        spread(&mut wedge, own);
+                                        wedges.insert(number, (slot, wedge));
                                     }
                                     Some("stop") => {
                                         let known = wedges.remove(&number);
-                                        let Some((from, sign)) = known.filter(|w| w.0 < slot)
+                                        let Some((from, mut wedge)) = known.filter(|w| w.0 < slot)
                                         else {
                                             continue;
                                         };
+                                        spread(&mut wedge, own);
                                         let anchor = MarkAnchor::TimeSpan {
                                             start: grid.anchor(from)?,
                                             end: grid.anchor(slot)?,
                                         };
-                                        let text = MarkParameters::Text(sign.into());
+                                        let text = MarkParameters::Text(wedge.text());
                                         work.mark(MarkKind::Hairpin, anchor, instrument, text)?;
                                     }
                                     _ => {}
+                                }
+                            }
+                            "dashes" => {
+                                // Der Beginn steht schon bei seinen Worten.
+                                let number = own.attribute("number").unwrap_or("1");
+                                let known = match own.attribute("type") {
+                                    Some("stop") => wedges.remove(&format!("dashes {number}")),
+                                    _ => None,
+                                };
+                                if let Some((from, wedge)) = known.filter(|w| w.0 < slot) {
+                                    let anchor = MarkAnchor::TimeSpan {
+                                        start: grid.anchor(from)?,
+                                        end: grid.anchor(slot)?,
+                                    };
+                                    let text = MarkParameters::Text(wedge.text());
+                                    work.mark(MarkKind::Hairpin, anchor, instrument, text)?;
                                 }
                             }
                             "words" => {
@@ -873,6 +894,14 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                     all.iter().any(|name| s.attribute(name).is_some())
                                 });
                                 if text.is_empty() || jump {
+                                    continue;
+                                }
+                                let mut lines = node.all("direction-type");
+                                let line = lines.find_map(|t| t.child("dashes"));
+                                let line = line.filter(|l| l.attribute("type") == Some("start"));
+                                if let (Some(line), Some(wedge)) = (line, swell(&text)) {
+                                    let number = line.attribute("number").unwrap_or("1");
+                                    wedges.insert(format!("dashes {number}"), (slot, wedge));
                                     continue;
                                 }
                                 let below = node.attribute("placement") == Some("below");
@@ -1101,6 +1130,7 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
             }
             item.opens = true;
             item.bare = group.attribute("bracket") == Some("no");
+            item.side = group.attribute("placement").map(|p| p == "above");
             item.number = match group.attribute("show-number") {
                 Some("both") => Some(TupletNumberFormat::Ratio),
                 Some("none") => Some(TupletNumberFormat::None),
@@ -1119,6 +1149,18 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
             if notations.all(group).any(|g| g.child(element).is_some()) {
                 item.signs.push(name.into());
             }
+        }
+        let mut ties = notations.all("tied");
+        if ties.any(|t| t.attribute("type") == Some("let-ring")) {
+            item.signs.push("laissez-vibrer".into());
+        }
+        let near = notations
+            .all("ornaments")
+            .find_map(|o| o.child("accidental-mark"));
+        if let Some(near) = near {
+            let text = near.text();
+            let known = ACCIDENTALS.iter().find(|a| a.0 == text.trim());
+            item.near = known.map(|a| a.1);
         }
         let strokes = notations
             .all("ornaments")
@@ -1144,6 +1186,37 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
     }
     item
 }
+
+/// Weite und Kreis stehen je nach Richtung am Anfang oder am Ende.
+fn spread(wedge: &mut Wedge, node: &Node) {
+    let mut own = *wedge;
+    let wide = node.attribute("spread").and_then(|s| s.parse::<f64>().ok());
+    if let Some(wide) = wide.filter(|w| *w > 0.) {
+        own.open = wide.round().clamp(4., 40.) as u8;
+    }
+    own.niente |= node.attribute("niente") == Some("yes");
+    *wedge = own;
+}
+/// „cresc.“ oder „dim.“ als Anfang einer Linie.
+fn swell(text: &str) -> Option<Wedge> {
+    let text = text.trim().to_lowercase();
+    let up = text.starts_with("cresc");
+    if !up && !["dim", "decresc"].iter().any(|t| text.starts_with(t)) {
+        return None;
+    }
+    let mut own = Wedge::new(up);
+    (own.words, own.niente) = (true, text.contains("niente"));
+    Some(own)
+}
+/// Vorzeichen im Wortlaut von MusicXML.
+const ACCIDENTALS: [(&str, i64); 6] = [
+    ("flat-flat", -2),
+    ("flat", -1),
+    ("natural", 0),
+    ("sharp", 1),
+    ("double-sharp", 2),
+    ("sharp-sharp", 2),
+];
 
 /// Schreibt die gelesenen Noten ins Dokument und verbindet sie.
 fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<()> {
@@ -1198,6 +1271,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         NoteValue::new(unit)?,
                     );
                     new.number_format = own[0].number.unwrap_or(new.number_format);
+                    new.above = own[0].side;
                     if own[0].bare {
                         new.bracket = TupletBracket::Hide;
                     }
@@ -1503,7 +1577,15 @@ fn signs(
             MarkParameters::Numeric(150),
         )?;
     }
+    let top = item.heads.iter().map(|h| h.tone.pitch);
+    let top = top.max_by_key(|p| written_height(*p));
     for name in &item.signs {
+        // Aus dem Vorzeichen der Nebennote wird ihr Abstand.
+        let by = item.near.zip(top).and_then(|(sign, pitch)| {
+            let alter = pitch.alteration().numerator();
+            signs::distance(name, written_height(pitch).into(), alter, sign)
+        });
+        let name = &by.map_or_else(|| name.clone(), |by| format!("{name} {by}"));
         let Some((kind, parameters)) = signs::sign(name)? else {
             continue;
         };
@@ -1919,6 +2001,10 @@ fn note(
                     inner.line(&format!("<tied type=\"{kind}\"/>"));
                 }
             }
+            let open = MarkParameters::Text("laissez-vibrer".into());
+            if head.is_some() && !start && marks.iter().any(|m| m.parameters == open) {
+                inner.line("<tied type=\"let-ring\"/>");
+            }
             for link in linked(event.id()).filter(|l| l.0 == "chord") {
                 inner.line(&link.1);
             }
@@ -1945,7 +2031,12 @@ fn note(
                             TupletBracket::Hide => " bracket=\"no\"",
                             TupletBracket::Show => "",
                         };
-                        inner.line(&format!("<tuplet type=\"start\"{bracket}{number}/>"));
+                        let side = match own.above {
+                            Some(true) => " placement=\"above\"",
+                            Some(false) => " placement=\"below\"",
+                            None => "",
+                        };
+                        inner.line(&format!("<tuplet type=\"start\"{bracket}{number}{side}/>"));
                     }
                     if end {
                         inner.line("<tuplet type=\"stop\"/>");
@@ -1988,10 +2079,30 @@ fn write_signs(
         let mut inner = Out(String::new(), out.1 + 1);
         for (own, element, name) in SIGNS {
             let wanted = signs::sign(name)?;
-            let has =
-                |m: &&Mark| Some((m.kind, &m.parameters)) == wanted.as_ref().map(|w| (w.0, &w.1));
-            if own == group && marks.iter().copied().any(|m| has(&m)) {
-                inner.line(&format!("<{element}/>"));
+            // Der Abstand einer Nebennote steht hinter dem Namen.
+            let text = |m: &Mark| match &m.parameters {
+                MarkParameters::Text(text) => text.clone(),
+                _ => String::new(),
+            };
+            let has = |m: &&&Mark| {
+                let own = MarkParameters::Text(text(m).split(' ').next().unwrap_or("").into());
+                Some((m.kind, own)) == wanted
+            };
+            let Some(mark) = marks.iter().find(has).filter(|_| own == group) else {
+                continue;
+            };
+            inner.line(&format!("<{element}/>"));
+            let EventKind::Chord { heads } = &event.kind else {
+                continue;
+            };
+            let top = heads.iter().max_by_key(|h| h.sounding.semitones());
+            let near = top.and_then(|h| {
+                let alter = h.written.alteration().numerator();
+                signs::neighbour(&text(mark), written_height(h.written).into(), alter)
+            });
+            let near = near.and_then(|n| ACCIDENTALS.iter().find(|a| a.1 == i64::from(n)));
+            if let Some((near, _)) = near {
+                inner.line(&format!("<accidental-mark>{near}</accidental-mark>"));
             }
         }
         let tremolo = marks.iter().find(|m| m.kind == MarkKind::Tremolo);
@@ -2069,13 +2180,36 @@ fn directions(
         let (from, to) = (grid.position(start)?, grid.position(end)?);
         match (mark.kind, &mark.parameters, mark.scope) {
             (MarkKind::Hairpin, MarkParameters::Text(sign), scope) if scope == own => {
-                let kind = if sign == "<" {
-                    "crescendo"
-                } else {
-                    "diminuendo"
+                let own = Wedge::parse(sign).ok_or("Gabel")?;
+                if own.words {
+                    let text = match (own.up, own.niente) {
+                        (true, false) => "cresc.",
+                        (true, true) => "cresc. dal niente",
+                        (false, false) => "dim.",
+                        (false, true) => "dim. al niente",
+                    };
+                    let body = format!(
+                        "<words font-style=\"italic\">{text}</words>\n\
+                         </direction-type><direction-type><dashes type=\"start\"/>"
+                    );
+                    ends.push((to, 0, "<dashes type=\"stop\"/>".to_owned(), true, 0));
+                    ends.push((from, 1, body, true, 0));
+                    continue;
+                }
+                let kind = if own.up { "crescendo" } else { "diminuendo" };
+                // Zehntel eines Linienabstands sind auch dort das Maß.
+                let wide = |here: bool| match here {
+                    true if own.open != Wedge::OPEN => format!(" spread=\"{}\"", own.open),
+                    _ => String::new(),
                 };
-                ends.push((to, 0, "<wedge type=\"stop\"/>".to_owned(), true, 0));
-                ends.push((from, 1, format!("<wedge type=\"{kind}\"/>"), true, 0));
+                let ring = |here: bool| match here && own.niente {
+                    true => " niente=\"yes\"",
+                    false => "",
+                };
+                let stop = format!("<wedge type=\"stop\"{}{}/>", wide(own.up), ring(!own.up));
+                let start = format!("<wedge type=\"{kind}\"{}{}/>", wide(!own.up), ring(own.up));
+                ends.push((to, 0, stop, true, 0));
+                ends.push((from, 1, start, true, 0));
             }
             (MarkKind::Pedal, _, scope) if scope == own => {
                 let staff = part.staves.len();

@@ -1,5 +1,5 @@
 //! Lautstärke je Instrument und, wo ausdrücklich zugewiesen, je Stimme.
-use crate::{Result, dynamic};
+use crate::{Result, dynamic, wedge::Wedge};
 use std::collections::{BTreeMap, HashMap};
 use velin_model::{Mark, MarkParameters, MarkScope, ObjectId, Score};
 
@@ -28,7 +28,8 @@ struct Slope {
 struct Track {
     levels: BTreeMap<usize, u8>,
     attacks: HashMap<usize, Attack>,
-    ramps: Vec<(usize, usize, bool)>,
+    /// Beginn, Ende, lauter werdend und ob die leise Seite verstummt.
+    ramps: Vec<(usize, usize, bool, bool)>,
     slopes: Vec<Slope>,
 }
 impl Track {
@@ -36,13 +37,21 @@ impl Track {
     /// frühere Gabel beendet ihre Wirkung.
     fn settle(&mut self) {
         self.ramps.sort_unstable();
-        for (from, to, up) in std::mem::take(&mut self.ramps) {
+        let ramps = std::mem::take(&mut self.ramps);
+        for &(from, _, up, niente) in &ramps {
+            if niente && up {
+                self.levels.insert(from, SILENT);
+            }
+        }
+        for (from, to, up, niente) in ramps {
             let initial = self.at(from).unwrap_or(NORMAL);
-            let target = self.exact(to).unwrap_or(if up {
-                initial.saturating_add(16).min(127)
-            } else {
-                initial.saturating_sub(16)
-            });
+            let target = match self.exact(to) {
+                _ if niente && !up => SILENT,
+                Some(level) => level,
+                None if up => initial.max(if niente { NORMAL - 16 } else { 0 }) + 16,
+                None => initial.saturating_sub(16),
+            }
+            .min(127);
             let set = self.levels.range(from + 1..).next().map(|l| *l.0);
             let earlier = self.slopes.iter().filter(|s| s.until > from);
             let earlier = earlier.map(|s| s.from.max(from) + 1);
@@ -80,6 +89,8 @@ impl Track {
     }
 }
 const NORMAL: u8 = 80;
+/// Leisester Pegel, den eine Gabel aus dem oder ins Nichts erreicht.
+const SILENT: u8 = 1;
 
 pub(crate) struct Levels {
     parts: Vec<ObjectId>,
@@ -141,8 +152,12 @@ impl Levels {
         if from >= to {
             return Err("Ungültige Gabel");
         }
-        let up = mark.parameters == MarkParameters::Text("<".into());
-        self.track(mark.scope)?.ramps.push((from, to, up));
+        let MarkParameters::Text(text) = &mark.parameters else {
+            return Err("Ungültige Gabel");
+        };
+        let wedge = Wedge::parse(text).ok_or("Ungültige Gabel")?;
+        let ramp = (from, to, wedge.up, wedge.niente);
+        self.track(mark.scope)?.ramps.push(ramp);
         Ok(())
     }
     pub fn heard(mut self) -> Heard {

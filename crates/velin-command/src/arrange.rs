@@ -208,6 +208,7 @@ fn write(
                         );
                         copy.bracket = tuplet.bracket;
                         copy.number_format = tuplet.number_format;
+                        copy.above = tuplet.above;
                         let id = copy.id();
                         tuplets.insert((part.to, from, to), id);
                         edit.tuplets.push(copy);

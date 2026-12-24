@@ -556,6 +556,14 @@ Einschieben verschiebt die Einsätze einer Stimme bis zum Ende des Stücks. Tön
 
 `Zeit entfernen` schneidet alle Zeilen zugleich und schließt nur bis zum nächsten Taktstrich auf, damit spätere Takte ihre Betonung behalten. Lange Töne werden kürzer, Dynamik und Tempo aus der entfernten Zeit gelten ab der Naht. Schlagzeugzeilen nehmen am Entfernen teil, das Einschieben gilt dort noch nicht.
 
+### DEC-0068 — Gabelbild, Nebennoten, offene Bögen und Taktzählung
+
+Eine Gabel speichert Richtung und Bild als kurzen Text, etwa `< niente open=18`. Satz, Klang und MusicXML lesen ihn über `velin_playback::wedge`. Als Wort klingt sie wie als Zeichen. Die verstummende Seite erhält den leisesten Anschlag, eine Dynamik an dieser Stelle entfällt. Beim Verlängern wandert die Zieldynamik mit, außer dort beginnt schon die nächste Gabel. Ein einzelner gehaltener Ton schwillt weiterhin nicht an. MusicXML kennt keine Neigung, sie geht beim Export verloren.
+
+Eine Verzierung speichert den Abstand ihrer Nebennote in Halbtönen statt eines Vorzeichens. So klingt sie in klingender und geschriebener Ansicht gleich, das Vorzeichen folgt der gezeigten Höhe. Laissez vibrer ist ein Zeichen am Einsatz und legt keinen Haltebogen an. Der Ton klingt zwei Sekunden länger, höchstens bis zum nächsten Anschlag derselben Höhe.
+
+Die Zählung steht am Takt (`counted`, `restart`), der Abstand der Taktzahlen und die Vorzeichenregel an der Ansicht. In C-Dur bleiben die Auflösungszeichen auch bei „nur neue“, sonst wäre der Wechsel unsichtbar.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
