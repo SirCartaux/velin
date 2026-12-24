@@ -1,9 +1,13 @@
 # Vélin · Klaviereditor in Entwicklung
 
-Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 16 Takten und wechselnden Taktarten. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Über Export lässt sich die Seite als A4-PDF oder SVG mit Vektorpfaden ausgeben. Speichere regelmäßig. Der Desktop hat noch keine automatische Wiederherstellung. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
+Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 1 bis 256 Takten und wechselnden Taktarten. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Der Export zeichnet alle Seiten als mehrseitiges A4-PDF oder untereinander in eine SVG-Datei mit Vektorpfaden. Speichere regelmäßig. Der Desktop hat noch keine automatische Wiederherstellung. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
 
 | Bedienung | Wirkung |
 |---|---|
+| Neu oder ⌘N | Titel, Anzahl der Takte und Taktart eingeben. Eingabe springt zum nächsten Feld. |
+| Takte unten rechts | Takte einfügen, am Ende anhängen oder einen leeren Takt ab Takt 2 entfernen. |
+| / und dann `+12 takte` | 12 Takte nach dem aktuellen Takt in derselben Taktart einfügen. ⌘Z nimmt alle 12 auf einmal zurück. |
+| Bild ↑ / Bild ↓ | Zum Anfang der vorherigen oder nächsten Seite springen |
 | N, anschließend C D E F G A H oder B | Schreiben umschalten und Ton eingeben. B klingt einen Halbton tiefer als H. |
 | Umschalt + Tonname | Akkord um einen höheren Ton erweitern |
 | 4 / 5 / 6 / 7 und 0 | Achtel bis Ganze wählen, mit 0 eine Pause setzen |

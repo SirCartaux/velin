@@ -41,6 +41,10 @@ int VelinBridge::position() const {
     return m_output.position();
 }
 
+void VelinBridge::viewport(qreal top, qreal span) {
+    if (m_page)
+        m_page->setViewport(top, span);
+}
 void VelinBridge::attachPage(QObject* parent) {
     auto* item = qobject_cast<QQuickItem*>(parent);
     if (item && !m_page)

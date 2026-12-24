@@ -9,6 +9,7 @@
 class ScorePage final : public QQuickPaintedItem {
   public:
     explicit ScorePage(QQuickItem* parent);
+    void setViewport(qreal top, qreal span);
     void setMarks(const QJsonArray& marks);
     void setBars(const QJsonArray& bars);
     void setPlans(const QJsonArray& plans);
@@ -17,17 +18,17 @@ class ScorePage final : public QQuickPaintedItem {
     QString exportFile(const QString& fileName) const;
 
   private:
-    void draw(QPainter& painter, qreal scale, bool dark) const;
+    void draw(QPainter& painter, qreal scale, bool dark, int page) const;
     void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
     void rebuildTitle();
     QJsonArray m_plans, m_marks, m_geometry;
     int barIndex(int slot) const;
     int barStart(int bar) const;
     qreal column(int slot) const;
-    QPainterPath m_expression;
+    QList<QPainterPath> m_expression, m_staff;
     QHash<QString, QPainterPath> m_glyphs;
     QList<QPainterPath> m_bars;
-    QPainterPath m_staff, m_header;
+    QPainterPath m_header, m_runningTitle;
     QString m_title, m_author;
     bool m_dark = false;
 };

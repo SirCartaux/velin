@@ -34,11 +34,24 @@ QFont font(const QString& name, int size) {
 }  // namespace
 ScorePage::ScorePage(QQuickItem* parent) : QQuickPaintedItem(parent) {
     setZ(-1);
-    setOpaquePainting(true);
-    setSize(parent->size());
-    const auto resize = [this, parent] { setSize(parent->size()); };
-    connect(parent, &QQuickItem::widthChanged, this, resize);
-    connect(parent, &QQuickItem::heightChanged, this, resize);
+}
+// Keep the texture bounded even for a 256-bar score. The extra space lets
+// small scrolls reuse the existing texture without repainting.
+void ScorePage::setViewport(qreal top, qreal span) {
+    const auto w = parentItem()->width();
+    const auto h = parentItem()->height();
+    if (w <= 0 || h <= 0 || span <= 0)
+        return;
+    const auto first = std::clamp(top, 0., h);
+    const auto last = std::clamp(top + span, 0., h);
+    constexpr qreal buffer = 192;
+    const auto extent = std::min(h, std::ceil(span + 2 * buffer));
+    if (width() == w && height() == extent && y() <= first && last <= y() + height() &&
+        y() + height() <= h)
+        return;
+    setY(std::clamp(std::floor(first - buffer), 0., h - extent));
+    setSize({w, extent});
+    update();
 }
 int ScorePage::barStart(int bar) const {
     if (bar >= m_geometry.size())
@@ -53,7 +66,7 @@ int ScorePage::barIndex(int slot) const {
     return i;
 }
 qreal ScorePage::column(int slot) const {
-    if (slot >= barStart(16))
+    if (slot >= barStart(static_cast<int>(m_geometry.size())))
         return 1020;
     const auto index = barIndex(slot);
     const auto bar = m_geometry.at(index);
@@ -61,23 +74,30 @@ qreal ScorePage::column(int slot) const {
            bar[QStringLiteral("step")].toDouble() * (slot - barStart(index));
 }
 void ScorePage::setBars(const QJsonArray& bars) {
-    if (bars.size() != 16 || bars == m_geometry)
+    if (bars.isEmpty() || bars == m_geometry)
         return;
     m_geometry = bars;
     m_plans = {};
     m_marks = {};
     m_expression.clear();
     m_staff.clear();
-    m_staff.setFillRule(Qt::WindingFill);
-    for (int row = 0; row < 4; ++row) {
-        const qreal center = 205 + row * 246;
+    m_staff.resize((bars.size() + 15) / 16);
+    m_expression.resize(m_staff.size());
+    for (int row = 0; row * 4 < bars.size(); ++row) {
+        auto& lines = m_staff[row / 4];
+        lines.setFillRule(Qt::WindingFill);
+        if (row % 4 == 0 && row > 0)
+            lines.addText(1015, 94, font(QStringLiteral("Inter"), 16),
+                          QString::number(1 + row / 4));
+        const int count = std::min(4, static_cast<int>(bars.size()) - row * 4);
+        const qreal center = 205 + (row % 4) * 246;
         for (int staff = 0; staff < 2; ++staff) {
             const auto y = center + 104 * staff;
             for (int i = -2; i <= 2; ++i)
-                stroke(m_staff, {80, y + i * sp}, {1040, y + i * sp}, 0.1 * sp);
-            appendGlyph(m_staff, staff == 0 ? QStringLiteral("\uE050") : QStringLiteral("\uE062"),
-                        89, y + (staff == 0 ? sp : -sp));
-            for (int k = 0; k < 4; ++k) {
+                stroke(lines, {80, y + i * sp}, {1040, y + i * sp}, 0.1 * sp);
+            appendGlyph(lines, staff == 0 ? QStringLiteral("\uE050") : QStringLiteral("\uE062"), 89,
+                        y + (staff == 0 ? sp : -sp));
+            for (int k = 0; k < count; ++k) {
                 const auto bar = bars.at(row * 4 + k);
                 if (!bar[QStringLiteral("changed")].toBool())
                     continue;
@@ -91,20 +111,20 @@ void ScorePage::setBars(const QJsonArray& bars) {
                         digits.append(QChar(static_cast<ushort>(0xe080 + c.digitValue())));
                     QPainterPath symbol;
                     appendGlyph(symbol, digits, 0, baseline);
-                    m_staff.addPath(
+                    lines.addPath(
                         symbol.translated(middle - symbol.boundingRect().center().x(), 0));
                 };
                 number(bar[QStringLiteral("numerator")].toInt(), y - sp);
                 number(bar[QStringLiteral("denominator")].toInt(), y + sp);
             }
         }
-        for (int k = 0; k <= 4; ++k) {
+        for (int k = 0; k <= count; ++k) {
             const qreal x =
                 k == 0 ? 80. : bars.at(row * 4 + k - 1)[QStringLiteral("right")].toDouble();
-            stroke(m_staff, {x, center - 2 * sp}, {x, center + 104 + 2 * sp}, 0.16 * sp);
+            stroke(lines, {x, center - 2 * sp}, {x, center + 104 + 2 * sp}, 0.16 * sp);
         }
-        m_staff.addText(78, center - 37, font(QStringLiteral("Inter"), 12),
-                        QString::number(1 + 4 * row));
+        lines.addText(78, center - 37, font(QStringLiteral("Inter"), 12),
+                      QString::number(1 + 4 * row));
     }
 }
 void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y) {
@@ -116,17 +136,18 @@ void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, q
     path.addPath(m_glyphs.value(glyph).translated(x, y));
 }
 void ScorePage::setPlans(const QJsonArray& plans) {
-    if (plans.size() != 32 || plans == m_plans)
+    if (plans.size() != 2 * m_geometry.size() || plans == m_plans)
         return;
-    m_bars.resize(32);
-    for (qsizetype i = 0; i < 32; ++i) {
+    m_bars.resize(plans.size());
+    const auto n = m_geometry.size();
+    for (qsizetype i = 0; i < plans.size(); ++i) {
         if (i < m_plans.size() && plans[i] == m_plans[i])
             continue;
         const auto bar = plans.at(i);
         QPainterPath path;
         path.setFillRule(Qt::WindingFill);
-        const qreal x = m_geometry.at(i % 16)[QStringLiteral("origin")].toDouble();
-        const qreal y = 205 + 246 * static_cast<int>(i % 16 / 4) + 104 * static_cast<int>(i / 16);
+        const qreal x = m_geometry.at(i % n)[QStringLiteral("origin")].toDouble();
+        const qreal y = 205 + 246 * static_cast<int>(i % n / 4 % 4) + 104 * static_cast<int>(i / n);
         const auto glyphs = bar[QStringLiteral("glyphs")].toArray();
         for (const auto& item : glyphs) {
             const auto g = item.toArray();
@@ -148,16 +169,19 @@ void ScorePage::setPlans(const QJsonArray& plans) {
 void ScorePage::setMarks(const QJsonArray& marks) {
     if (marks == m_marks)
         return;
-    m_expression = QPainterPath();
-    m_expression.setFillRule(Qt::WindingFill);
+    for (auto& path : m_expression) {
+        path = QPainterPath();
+        path.setFillRule(Qt::WindingFill);
+    }
     for (const auto& item : marks) {
         const auto m = item.toObject();
         const int slot = m.value(QStringLiteral("slot")).toInt();
         const auto kind = m.value(QStringLiteral("kind")).toString();
         const auto value = m.value(QStringLiteral("value")).toString();
         const int staff = m.value(QStringLiteral("staff")).toInt();
+        auto& expression = m_expression[barIndex(slot) / 16];
         const qreal x = column(slot);
-        const qreal y = 205 + 246 * (barIndex(slot) / 4) + 104 * staff;
+        const qreal y = 205 + 246 * (barIndex(slot) / 4 % 4) + 104 * staff;
         if (kind == QStringLiteral("hairpin")) {
             const auto end = m.value(QStringLiteral("end")).toInt();
             const auto opening = [&](int at) {
@@ -170,13 +194,13 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                 const int endTick = std::min(end, barStart((row + 1) * 4));
                 const qreal from = startTick == slot ? x + 17 : 175;
                 qreal to = 1032;
-                if (endTick == end && end == barStart(16))
+                if (endTick == end && end == barStart(static_cast<int>(m_geometry.size())))
                     to = 1014;
                 else if (endTick == end && end != barStart((row + 1) * 4))
                     to = column(end) - 7;
-                const qreal center = 205 + row * 246 + 53;
+                const qreal center = 205 + (row % 4) * 246 + 53;
                 for (const int sign : {-1, 1}) {
-                    stroke(m_expression, {from, center + sign * opening(startTick)},
+                    stroke(m_expression[row / 4], {from, center + sign * opening(startTick)},
                            {std::max(from + 7, to), center + sign * opening(endTick)}, 0.12 * sp);
                 }
             }
@@ -205,19 +229,19 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             }
             QPainterPath path;
             appendGlyph(path, text, 0, 0);
-            m_expression.addPath(path.translated(x + 5 - path.boundingRect().center().x(), y + 58));
+            expression.addPath(path.translated(x + 5 - path.boundingRect().center().x(), y + 58));
         } else if (kind == QStringLiteral("fermata")) {
-            appendGlyph(m_expression,
+            appendGlyph(expression,
                         staff == 0 ? QStringLiteral("\uE4C0") : QStringLiteral("\uE4C1"), x - 6,
                         y + (staff == 0 ? -38 : 38));
         } else if (kind == QStringLiteral("tempo")) {
             if (value.toInt() > 0) {
                 QPainterPath symbol;
                 appendGlyph(symbol, QStringLiteral("\uE1D5"), 0, 0);
-                m_expression.addPath(
+                expression.addPath(
                     QTransform::fromScale(0.65, 0.65).map(symbol).translated(x, y - 48));
-                m_expression.addText(x + 12, y - 48, font(QStringLiteral("Inter"), 15),
-                                     QStringLiteral("= ") + value);
+                expression.addText(x + 12, y - 48, font(QStringLiteral("Inter"), 15),
+                                   QStringLiteral("= ") + value);
             } else {
                 auto italic = font(QStringLiteral("Source Serif 4"), 18);
                 italic.setItalic(true);
@@ -226,7 +250,7 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                     label.replace(0, 3, QStringLiteral("rit."));
                 if (label.startsWith(QStringLiteral("accel")))
                     label.replace(0, 5, QStringLiteral("accel."));
-                m_expression.addText(x, y - 49, italic, label);
+                expression.addText(x, y - 49, italic, label);
             }
         }
     }
@@ -235,6 +259,11 @@ void ScorePage::setMarks(const QJsonArray& marks) {
 }
 void ScorePage::rebuildTitle() {
     m_header = QPainterPath();
+    m_runningTitle = QPainterPath();
+    const auto small = font(QStringLiteral("Source Serif 4"), 22);
+    m_runningTitle.addText(0, 94, small,
+                           QFontMetrics(small).elidedText(m_title, Qt::ElideMiddle, 780));
+    m_runningTitle.translate(560 - m_runningTitle.boundingRect().center().x(), 0);
     auto titleFont = font(QStringLiteral("Source Serif 4"), 45);
     titleFont.setWeight(QFont::DemiBold);
     const auto title = QFontMetrics(titleFont).elidedText(m_title, Qt::ElideMiddle, 940);
@@ -260,26 +289,41 @@ void ScorePage::setAppearance(const QString& name, const QString& author, bool d
     m_dark = dark;
     update();
 }
-void ScorePage::draw(QPainter& painter, qreal scale, bool dark) const {
+void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page) const {
     painter.scale(scale, scale);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.fillRect(QRectF(0, 0, pageWidth, pageHeight),
                      dark ? QColor(48, 48, 48) : QColor(Qt::white));
     const QColor ink = dark ? QColor(245, 245, 245) : QColor(23, 23, 23);
-    painter.fillPath(m_header, ink);
-    painter.fillPath(m_expression, ink);
-    painter.fillPath(m_staff, ink);
-    for (const auto& path : m_bars)
-        painter.fillPath(path, ink);
+    painter.fillPath(page == 0 ? m_header : m_runningTitle, ink);
+    painter.fillPath(m_expression.at(page), ink);
+    painter.fillPath(m_staff.at(page), ink);
+    const auto count = static_cast<int>(m_geometry.size());
+    for (int i = page * 16; i < std::min(count, (page + 1) * 16); ++i) {
+        painter.fillPath(m_bars.at(i), ink);
+        painter.fillPath(m_bars.at(count + i), ink);
+    }
 }
 void ScorePage::paint(QPainter* painter) {
-    draw(*painter, width() / pageWidth, m_dark);
+    if (m_bars.size() != m_geometry.size() * 2)
+        return;
+    const auto h = std::round(width() * pageHeight / pageWidth);
+    for (int page = 0; page < m_staff.size(); ++page) {
+        const qreal top = page * (h + 24) - y();
+        if (top + h <= 0 || top >= height())
+            continue;
+        painter->save();
+        painter->translate(0, top);
+        draw(*painter, width() / pageWidth, m_dark, page);
+        painter->restore();
+    }
 }
 QString ScorePage::exportFile(const QString& fileName) const {
     const auto suffix = QFileInfo(fileName).suffix().toLower();
     if (suffix != QStringLiteral("pdf") && suffix != QStringLiteral("svg"))
         return QStringLiteral("Bitte .pdf oder .svg wählen.");
-    if (m_plans.size() != 32)
+    const int pages = static_cast<int>(m_staff.size());
+    if (!pages || m_plans.size() != 2 * m_geometry.size())
         return QStringLiteral("Noch keine Seite verfügbar.");
     QSaveFile file(fileName);
     if (!file.open(QIODevice::WriteOnly))
@@ -294,20 +338,29 @@ QString ScorePage::exportFile(const QString& fileName) const {
         QPainter painter(&pdf);
         if (!painter.isActive())
             return error;
-        draw(painter, pdf.width() / pageWidth, false);
+        for (int page = 0; page < pages; ++page) {
+            if (page && !pdf.newPage())
+                return error;
+            painter.save();
+            draw(painter, pdf.width() / pageWidth, false, page);
+            painter.restore();
+        }
         if (!painter.end())
             return error;
     } else {
         QSvgGenerator svg;
         svg.setOutputDevice(&file);
         svg.setResolution(254);
-        svg.setSize(QSize(2100, 2970));
-        svg.setViewBox(QRectF(0, 0, pageWidth, pageHeight));
+        svg.setSize(QSize(2100, 2970 * pages));
+        svg.setViewBox(QRectF(0, 0, pageWidth, pageHeight * pages));
         svg.setTitle(m_title);
         QPainter painter(&svg);
         if (!painter.isActive())
             return error;
-        draw(painter, 1, false);
+        for (int page = 0; page < pages; ++page) {
+            draw(painter, 1, false, page);
+            painter.translate(0, pageHeight);
+        }
         if (!painter.end())
             return error;
     }

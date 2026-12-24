@@ -3,7 +3,7 @@ use super::*;
 use velin_command::SetTimeSignatureKeepCountCommand;
 use velin_layout::Bar;
 
-fn parse(input: &str) -> Result<TimeSignature> {
+pub(super) fn parse(input: &str) -> Result<TimeSignature> {
     let syntax = "Beispiel für eine Taktart: 3/4 oder 7/8 2+2+3.";
     let mut parts = input.split_whitespace();
     let (top, bottom) = parts.next().and_then(|p| p.split_once('/')).ok_or(syntax)?;

@@ -18,6 +18,7 @@ Window {
     property int viewMode: 0
     readonly property bool proof: viewMode===2
     readonly property int activeRow: rowOf(playing ? playingSlot:slot)
+    readonly property int pages: Math.max(1,Math.ceil(stateData.bars.length/16))
     function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,dark && !proof)}
     onViewModeChanged: {
         if(proof) {propertiesOpen=false; writing=false; stopPlayback()}
@@ -135,9 +136,10 @@ Window {
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
         const atEnd=slot===stateData.end
+        sheet.ghost=null
         stateData = response
-        if(cmd.op==="meter" || cmd.op==="undo" || cmd.op==="redo"){
-            const bar=response.bars[oldIndex]
+        if(cmd.op==="removebar" || cmd.op==="meter" || cmd.op==="undo" || cmd.op==="redo"){
+            const bar=response.bars[Math.min(oldIndex,response.bars.length-1)]
             slot=atEnd ? stateData.end:bar.start+Math.min(offset,bar.ticks-1)
             sheet.ghost=null
             Qt.callLater(keepVisible)
@@ -152,7 +154,12 @@ Window {
     }
     function proceed(action) {
         if (action === "open") openDialog.open()
-        if (action === "new" && send({op:"new"})) resetPosition()
+        if (action === "new") {
+            scoreTitle.text="Ohne Titel"
+            scoreCount.text="16"
+            scoreMeter.text="4/4"
+            newScore.open()
+        }
         if (action === "close") { closingApproved=true; root.close() }
     }
     function guard(action) {
@@ -188,9 +195,9 @@ Window {
     function keepVisible() {
         const active=playing ? playingSlot:Math.min(stateData.end-1,slot)
         if(viewMode===1){
-            area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(257+activeRow*246)-area.height/2))
+            area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(sheet.yPos(active,0)+52)-area.height/2))
         }
-        const target = sheet.y + sheet.unit * (205 + rowOf(active)*246 + (playing ? 52:staff*104))
+        const target = sheet.y + sheet.unit * (sheet.yPos(active,0) + (playing ? 52:staff*104))
         const cx=sheet.x+sheet.unit*sheet.xPos(active)
         if(cx<area.contentX+16 || cx>area.contentX+area.width-32)
             area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,cx-area.width/2))
@@ -205,6 +212,7 @@ Window {
     }
     Component.onCompleted: {
         velinBridge.attachPage(sheet)
+        area.updateViewport()
         send({op:"state"})
     }
     onDarkChanged: refreshPaper()
@@ -235,13 +243,74 @@ Window {
         buttons: MessageDialog.Discard | MessageDialog.Cancel
         onButtonClicked: function(button, role) { if (button === MessageDialog.Discard) root.proceed(root.pending) }
     }
-    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible && !meterDialog.visible; sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
-    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible && !meterDialog.visible; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
+    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible; sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
+    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
     Shortcut { sequences: [StandardKey.New]; onActivated: root.guard("new") }
 
+    function insertBars(after,count) {
+        if(!send({op:"extend",after:after,count:count}))return false
+        slot=barStart(after+1)
+        Qt.callLater(keepVisible)
+        return true
+    }
+    function turnPage(direction) {
+        const page=Math.max(0,Math.min(pages-1,Math.floor(activeRow/4)+direction))
+        stopPlayback()
+        rangeEnd=-1
+        slot=barStart(page*16)
+        area.contentY=Math.min(area.contentHeight-area.height,page*(sheet.pageHeight+24))
+        keepVisible()
+    }
+    component FormField: TextInput {
+        color:root.ink; leftPadding:10; rightPadding:10
+        height:38; clip:true; selectByMouse:true; verticalAlignment:TextInput.AlignVCenter
+        Rectangle {z:-1; anchors.fill:parent; radius:8; color:root.paper; border.color:parent.activeFocus?root.ink:root.separator}
+    }
+    Popup {
+        id:newScore
+        width:420; height:292
+        x:Math.round((root.width-width)/2); y:112
+        focus:true; modal:true; padding:16
+        closePolicy: Popup.CloseOnEscape
+        background:Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        onOpened: {root.warning="";scoreTitle.forceActiveFocus();scoreTitle.selectAll()}
+        onClosed: {root.warning="";area.forceActiveFocus()}
+        function create() {
+            if(!/^[0-9]{1,3}$/.test(scoreCount.text)){root.warning="Wähle 1 bis 256 Takte.";return}
+            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text})){
+                root.resetPosition()
+                close()
+            }
+        }
+        contentItem:Column {
+            spacing:10
+            Text {text:"Neue Klavierpartitur"; color:root.ink; font.pixelSize:17;font.weight:Font.DemiBold}
+            Text {text:"Werktitel";color:root.muted}
+            FormField {id:scoreTitle;objectName:"scoreTitle";width:388;maximumLength:128;Accessible.name:"Werktitel";onAccepted:{scoreCount.forceActiveFocus();scoreCount.selectAll()}}
+            Row {
+                spacing:12
+                Column {
+                    spacing:6
+                    Text {text:"Takte   ·   1–256";color:root.muted}
+                    FormField {id:scoreCount;objectName:"scoreCount";width:150;maximumLength:3;Accessible.name:"Anzahl Takte";onAccepted:{scoreMeter.forceActiveFocus();scoreMeter.selectAll()}}
+                }
+                Column {
+                    spacing:6
+                    Text {text:"Taktart";color:root.muted}
+                    FormField {id:scoreMeter;objectName:"scoreMeter";width:226;maximumLength:40;Accessible.name:"Taktart";onAccepted:newScore.create()}
+                }
+            }
+            Text {text:root.warning || "Auch mit Zählgruppen, z. B. 7/8  2+2+3";color:root.muted; width:388; height:36; wrapMode:Text.Wrap}
+            Row {
+                spacing:8
+                Tool {text:"Erstellen";chosen:true;onClicked:newScore.create()}
+                Tool {text:"Abbrechen";onClicked:newScore.close()}
+            }
+        }
+    }
     function editCredits() {
         titleField.text=stateData.title
         authorField.text=stateData.author
@@ -377,9 +446,12 @@ Window {
             Qt.callLater(function(){root.editMeter(input)})
             return
         }
-        if(/^takt +[0-9]+$/.test(input)){
+        if(/^\+[0-9]+(?: takte?)?$/.test(input)){
+            if(!insertBars(barOf(slot),Number(input.split(" ")[0])))return
+        } else if(/^takt +[0-9]+$/.test(input)){
             const number=Number(input.split(/ +/)[1])
-            if(number<1 || number>16){warning="Wähle einen Takt von 1 bis 16.";return}
+            if(number<1 || number>stateData.bars.length){warning="Wähle einen Takt von 1 bis "+stateData.bars.length+".";return}
+            rangeEnd=-1
             slot=stateData.bars[number-1].start
             keepVisible()
         } else if(!send({op:"expression",staff:staff,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:input}))return
@@ -572,7 +644,7 @@ Window {
             }
             Tool {text:"·";hint:"Punktierung (.)";chosen:root.writing ? root.dotted:!!root.selected && root.selected.dotted; onClicked:root.toggleDot()}
             Tool { text:root.currentBar ? root.currentBar.numerator+"/"+root.currentBar.denominator:"4/4";hint:"Taktart ändern";onClicked:root.editMeter("") }
-            Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; enabled: root.slot<root.stateData.end; onClicked: commands.open() }
+            Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; onClicked: commands.open() }
             Tool { text: "Löschen"; hint: "Notenkopf oder Pause entfernen"; onClicked: root.erase() }
         }
         Row {
@@ -637,6 +709,9 @@ Window {
     Flickable {
         id: area
         y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132
+        function updateViewport(){velinBridge.viewport(contentY-sheet.y,height)}
+        onContentYChanged:updateViewport()
+        onHeightChanged:updateViewport()
         contentWidth: Math.max(width,sheet.width+48)
         contentHeight: Math.max(height,sheet.height+sheet.y+24)
         boundsBehavior: Flickable.StopAtBounds
@@ -647,13 +722,18 @@ Window {
         Keys.onPressed: function(event) {
             if (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)) return
             const key = event.key
+            if(key===Qt.Key_PageUp || key===Qt.Key_PageDown){
+                root.turnPage(key===Qt.Key_PageUp?-1:1)
+                event.accepted=true
+                return
+            }
             if(root.proof) {
                 if(key===Qt.Key_Escape){root.viewMode=0;event.accepted=true}
                 return
             }
             if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
-            else if (key===Qt.Key_Slash && root.slot<root.stateData.end) commands.open()
+            else if (key===Qt.Key_Slash) commands.open()
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null;root.rangeEnd=-1}
             else if (key===Qt.Key_Left) root.navigate(-1)
@@ -687,7 +767,11 @@ Window {
         Item {
             id: sheet
             width: Math.round(Math.max(680,Math.min(area.width-64,1120))*root.zoom)
-            height: Math.round(width*297/210)
+            readonly property int pageHeight: Math.round(width*297/210)
+            height: root.pages*(pageHeight+24)-24
+            onHeightChanged:area.updateViewport()
+            onWidthChanged:area.updateViewport()
+            onYChanged:area.updateViewport()
             x: Math.round((area.contentWidth-width)/2)
             y: root.viewMode===1 ? Math.max(24,area.height/2-257*unit):24
             readonly property real unit: width/1120
@@ -696,12 +780,12 @@ Window {
                 const b=root.stateData.bars[root.barOf(t)]
                 return b ? b.origin+(t-b.start)*b.step:190
             }
-            function yPos(t,l) { return 205+root.rowOf(t)*246+l*104 }
+            function yPos(t,l) { return 205+root.rowOf(t)%4*246+l*104+Math.floor(root.rowOf(t)/4)*(pageHeight+24)/unit }
             Repeater {
-                model:root.viewMode===1 ? 4:0
+                model:root.viewMode===1 ? Math.ceil(root.stateData.bars.length/4):0
                 delegate: Rectangle {
                     required property int index
-                    y: (140+index*246)*sheet.unit
+                    y: (140+index%4*246)*sheet.unit+Math.floor(index/4)*(sheet.pageHeight+24)
                     width: sheet.width; height:246*sheet.unit
                     color:root.paper; opacity:index===root.activeRow ? 0:0.55
                     Behavior on opacity { NumberAnimation { duration:root.reduce?0:105 } }
@@ -716,7 +800,7 @@ Window {
                 color: root.ink; opacity: root.writing ? 1:0.13
             }
             Repeater {
-                model: !root.proof && root.rangeEnd>root.slot && !root.playing ? 4:0
+                model: !root.proof && root.rangeEnd>root.slot && !root.playing ? Math.ceil(root.stateData.bars.length/4):0
                 delegate: Rectangle {
                     required property int index
                     readonly property int first: Math.max(root.slot,root.barStart(index*4))
@@ -745,11 +829,13 @@ Window {
                 y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):((pos.staff===0?6:-6)-pos.pitch)*(14/3)))*sheet.unit-baselineOffset:0
             }
             function hit(px,py) {
-                const x=px/unit, y=py/unit
-                const row=Math.round((y-257)/246)
-                const line=y>257+246*row ? 1:0
-                const dy=y-(205+row*246+line*104)
-                if (row<0 || row>3 || x<169 || x>1040 || Math.abs(dy)>52) return null
+                const page=Math.floor(py/(pageHeight+24))
+                const x=px/unit, y=(py-page*(pageHeight+24))/unit
+                const local=Math.round((y-257)/246)
+                const row=page*4+local
+                const line=y>257+246*local ? 1:0
+                const dy=y-(205+local*246+line*104)
+                if (local<0 || local>3 || x<169 || x>1040 || Math.abs(dy)>52) return null
                 const bar=root.stateData.bars.slice(row*4,row*4+4).find(b=>x<=b.right)
                 if(!bar)return null
                 const pitch=(line===0?6:-6)+Math.round(-dy*3/14)
@@ -774,10 +860,11 @@ Window {
                 onExited: sheet.ghost=null
                 onDoubleClicked: function(mouse) {
                     if(!root.proof){
-                        const x=mouse.x/sheet.unit, y=mouse.y/sheet.unit
+                        const page=Math.floor(mouse.y/(sheet.pageHeight+24))
+                        const x=mouse.x/sheet.unit, y=(mouse.y-page*(sheet.pageHeight+24))/sheet.unit
                         const row=Math.round((y-257)/246)
-                        if(row>=0 && row<4 && x>=120 && x<165 && Math.abs(y-257-246*row)<80){
-                            root.slot=root.barStart(row*4);root.editMeter("");return
+                        if(page*16+row*4<root.stateData.bars.length && row>=0 && row<4 && x>=120 && x<165 && Math.abs(y-257-246*row)<80){
+                            root.slot=root.barStart(page*16+row*4);root.editMeter("");return
                         }
                         mouse.accepted=false;return
                     }
@@ -804,11 +891,24 @@ Window {
         y: parent.height-32; height: 32; width: parent.width; color: root.surface
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
-            width: parent.width-326; elide: Text.ElideRight
+            width: parent.width-450; elide: Text.ElideRight
             text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+(root.staff===0?"Rechte Hand":"Linke Hand")+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben   ·   ↑ ↓ Hand wechseln"))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10
+            Tool {
+                text:"Takte  "+root.stateData.bars.length+"  ▴"; hint:"Takte einfügen oder entfernen"
+                enabled:!root.proof
+                onClicked:barsMenu.open()
+                Menu {
+                    id:barsMenu
+                    y:-height
+                    MenuItem { text:"1 Takt danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),1) }
+                    MenuItem { text:"4 Takte danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),4) }
+                    MenuItem { text:"8 Takte am Ende anhängen";onTriggered:root.insertBars(root.stateData.bars.length-1,8) }
+                    MenuItem { text:"Leeren Takt entfernen";enabled:root.barOf(root.slot)>0;onTriggered:root.send({op:"removebar",bar:root.barOf(root.slot)}) }
+                }
+            }
             Tool {text:"Titel"; hint:"Werktitel und Autor bearbeiten"; enabled:!root.proof; onClicked:root.editCredits()}
             Tool {
                 text:["Seite","Fokus","Druckprobe"][root.viewMode]+"  ▴"; hint:"Ansicht wählen"

@@ -1,6 +1,6 @@
 # KNOWN_ISSUES.md — Bekannte Fehler, Risiken und offene Voraussetzungen
 
-Der Klaviereditor unterstützt eine Stimme je Zeile, 16 Takte im 4/4-Takt und Werte von der Ganzen bis zur Achtel. Überlappungen können abgewiesen werden. Eng gesetzte Vorzeichen und Hilfslinien können kollidieren. Die Desktop-Sitzung besitzt noch keine automatische Journalanbindung. Vor Schließen ausdrücklich speichern. Die Dateiprüfung beschränkt die bearbeitbare Teilmenge, ist aber keine vollständige Prüfung aller Ansichts- und Stileigenschaften.
+Der Klaviereditor unterstützt eine Stimme je Zeile, 1 bis 256 Takte mit wechselnden Taktarten von 1 bis 12 Achteln Dauer und Werte von der Ganzen bis zur Achtel. Punktierungen sind ab einer Viertel möglich. Fester Umbruch nach vier Takten je System und vier Systemen je Seite. Der erste Takt ist wegen der Schlüssel geschützt. Überlappungen können abgewiesen werden. Eng gesetzte Vorzeichen und Hilfslinien können kollidieren. Die Desktop-Sitzung besitzt noch keine automatische Journalanbindung. Vor Schließen ausdrücklich speichern. Die Dateiprüfung beschränkt die bearbeitbare Teilmenge, ist aber keine vollständige Prüfung aller Ansichts- und Stileigenschaften.
 
 Das Vorhören nutzt einen synthetischen Klang und einen macOS-Ausgang. Noch keine Geräteprüfung, keine Samplebibliothek, kein nahtloser Wechsel bei schneller Vorschau. Die Wiedergabe endet am letzten expliziten Ereignis. Eine Änderung stoppt die Wiedergabe.
 

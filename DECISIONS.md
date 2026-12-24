@@ -311,6 +311,10 @@ Der Planer liest im Hauptthread die aktuelle Partitur. Das erzeugte Handle gehö
 
 Gemeinsames Achtelraster für Editor, Notensatz und Wiedergabe. Die Taktvorschau deckt „Taktzahl halten“ ab. Unterstützt sind Nenner 2, 4 und 8 bis zwölf Achtel sowie additive Gruppen mit gleichem Nenner. Die Oberfläche blockiert Überhänge und bietet „Zeiten erhalten“ noch nicht an. Punktierte Ganze, Halbe und Viertel sind möglich.
 
+### DEC-0029 — Mehrseitige Klavierpartituren
+
+Neu führt durch Titel, Länge und Taktart. Die Qt-Oberfläche und die Rust-Fassade verarbeiten 1–256 Takte. Mehrere Takte einfügen ist ein einzelner CommandGroup-Schritt. Leere Takte ab dem zweiten sind entfernbar. ScorePage zeichnet vier Systeme pro Seite, hält die Textur auf Fensterhöhe plus Reserve und exportiert alle Seiten als PDF oder ein vertikales SVG. Feste Umbrüche, ein System mit maximal vier Takten, keine P03-Messung. Nächster Schritt ist D05 mit Kopieren und skaliertem Einsetzen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

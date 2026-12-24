@@ -40,13 +40,17 @@ fn spell(height: i8, alter: i8) -> Result<WrittenPitch> {
         Rational64::new(i64::from(alter), 1)?,
     ))
 }
-fn piano() -> Result<Document> {
-    let mut doc = Document::new(id()?, Metadata::new("Ohne Titel", "", "", "de"));
+const MAX_BARS: usize = 256;
+fn piano(count: usize, meter: TimeSignature, title: &str) -> Result<Document> {
+    if !(1..=MAX_BARS).contains(&count) {
+        return Err("Wähle zwischen 1 und 256 Takten.".into());
+    }
+    let mut doc = Document::new(id()?, Metadata::new(title, "", "", "de"));
     let mut score = Score::new(id()?, "Klavier");
-    for _ in 0..16 {
+    for _ in 0..count {
         score.measures.push(Measure::from_signature(
             id()?,
-            TimeSignature::simple(4, 4)?,
+            meter.clone(),
             Barline::Single,
             Barline::Single,
         )?);
@@ -110,6 +114,18 @@ fn piano() -> Result<Document> {
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
     State,
+    Create {
+        count: usize,
+        meter: String,
+        title: String,
+    },
+    Extend {
+        after: usize,
+        count: usize,
+    },
+    Removebar {
+        bar: usize,
+    },
     Meter {
         first: usize,
         last: usize,
@@ -171,17 +187,32 @@ enum Request {
 }
 
 pub(crate) struct Editor {
-    layout: [velin_layout::MeasureCache; 32],
+    layout: Vec<velin_layout::MeasureCache>,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
 }
 
 impl Editor {
     pub(crate) fn new() -> Result<Self> {
-        let mut session = DocumentSession::new(piano()?)?;
+        Self::create(16, "4/4", "Ohne Titel")
+    }
+    fn create(count: usize, meter: &str, title: &str) -> Result<Self> {
+        let title = title.trim();
+        if title.chars().count() > 128 || title.chars().any(char::is_control) {
+            return Err("Ungültiger Titel".into());
+        }
+        let mut session = DocumentSession::new(piano(
+            count,
+            meter::parse(meter)?,
+            if title.is_empty() {
+                "Ohne Titel"
+            } else {
+                title
+            },
+        )?)?;
         session.mark_saved();
         Ok(Self {
-            layout: std::array::from_fn(|_| Default::default()),
+            layout: Vec::new(),
             session,
             file: None,
         })
@@ -189,6 +220,59 @@ impl Editor {
     fn edit(&mut self, req: Request) -> Result<()> {
         match req {
             Request::State => {}
+            Request::Create {
+                count,
+                meter,
+                title,
+            } => *self = Self::create(count, &meter, &title)?,
+            Request::Extend { after, count } => {
+                use velin_command::{CommandGroup, EditCommand, InsertMeasureCommand};
+                let score = &self.session.document().scores[0];
+                if count == 0 || count > MAX_BARS - score.measures.len() {
+                    return Err("Wähle eine positive Anzahl bis insgesamt 256 Takte.".into());
+                }
+                let template = score.measures.get(after).ok_or("Der Takt fehlt.")?;
+                let mut commands: Vec<Box<dyn EditCommand>> = Vec::with_capacity(count);
+                for i in 0..count {
+                    let m = Measure::from_signature(
+                        id()?,
+                        template.nominal().clone(),
+                        Barline::Single,
+                        Barline::Single,
+                    )?;
+                    commands.push(Box::new(InsertMeasureCommand::new(
+                        score.id(),
+                        after + 1 + i,
+                        m,
+                    )));
+                }
+                let mut info = commands[0].metadata();
+                info.id = "measure.insert_many";
+                info.name_german = "Takte einfügen";
+                info.name_english = "Insert measures";
+                self.session
+                    .execute(Box::new(CommandGroup::new(info, commands)?))?;
+            }
+            Request::Removebar { bar } => {
+                let score = &self.session.document().scores[0];
+                if score.measures.len() < 2 || bar == 0 {
+                    return Err("Der erste Takt trägt die Schlüssel und bleibt erhalten.".into());
+                }
+                let target = score.measures.get(bar).ok_or("Der Takt fehlt.")?;
+                if score.instruments[0]
+                    .staves
+                    .iter()
+                    .any(|s| !s.measures[bar].voices.voices[0].is_empty())
+                {
+                    return Err("Es lassen sich nur leere Takte entfernen.".into());
+                }
+                self.session
+                    .execute(Box::new(velin_command::DeleteMeasureCommand::new(
+                        score.id(),
+                        target.id(),
+                    )))
+                    .map_err(|_| "Dieser Takt trägt noch Zeichen oder Verweise.")?;
+            }
             Request::Meter {
                 first,
                 last,
@@ -242,7 +326,7 @@ impl Editor {
                     return Err("Datei wurde während des Lesens geändert".into());
                 }
                 let mut candidate = Self {
-                    layout: std::array::from_fn(|_| Default::default()),
+                    layout: Vec::new(),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
                 };
@@ -451,12 +535,12 @@ impl Editor {
 
     fn snapshot(&mut self) -> Result<Value> {
         let doc = self.session.document();
-        let msg = "Diese Vorschau öffnet nur einfache Vélin-Klavierstücke mit 16 Takten auf dem Achtelraster.";
+        let msg = "Diese Vorschau öffnet nur einfache Vélin-Klavierstücke mit 1 bis 256 Takten auf dem Achtelraster.";
         let score = doc.scores.first().ok_or(msg)?;
         let grid = EighthGrid::new(score)?;
         if doc.scores.len() != 1
             || score.instruments.len() != 1
-            || score.measures.len() != 16
+            || !(1..=MAX_BARS).contains(&score.measures.len())
             || score.instruments[0].profile_id != "piano"
             || score.instruments[0].transposition != Transposition::IDENTITY
             || !score.instruments[0].change_lane.is_empty()
@@ -483,6 +567,7 @@ impl Editor {
             .map(|(i, m)| meter::bar(m.nominal(), grid.bounds()[i]))
             .collect::<Result<Vec<_>>>()?;
         velin_layout::space_systems(&mut bars);
+        self.layout.resize_with(2 * bars.len(), Default::default);
         let mut notes = Vec::new();
         let mut plans = Vec::new();
         for (line, staff) in score.instruments[0].staves.iter().enumerate() {
@@ -497,7 +582,7 @@ impl Editor {
                     octave_shift: 0,
                 }
             };
-            if staff.measures.len() != 16
+            if staff.measures.len() != bars.len()
                 || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
                 || !staff.key_track.is_empty()
                 || staff.source.is_some()
@@ -557,7 +642,7 @@ impl Editor {
                     notes.push(json!({"staff":line,"slot":grid.bounds()[bar]+tick.numerator() as usize,"length":length,"ticks":ticks,"dotted":e.dots==Dots::ONE,"pitches":heights,"alterations":alterations}));
                 }
                 plans.push(serde_json::to_value(
-                    self.layout[16 * line + bar].update_bar(&entries, &bars[bar])?,
+                    self.layout[bars.len() * line + bar].update_bar(&entries, &bars[bar])?,
                 )?);
             }
         }
@@ -679,6 +764,46 @@ mod tests {
             length: -2,
         })?;
         assert_eq!(editor.snapshot()?["events"][0]["alterations"], json!([-1]));
+        Ok(())
+    }
+    #[test]
+    fn grow_and_shrink_preserves_the_next_measure_and_its_anchors() -> Result<()> {
+        let mut e = Editor::create(2, "6/8", "Ballade")?;
+        e.edit(Request::Insert {
+            slot: 6,
+            pitch: Some(0),
+            staff: 1,
+            length: -2,
+            dotted: true,
+            alter: None,
+        })?;
+        expression::command(&mut e.session, 1, 6, None, "mf")?;
+        let initial = e.snapshot()?;
+        e.edit(Request::Extend {
+            after: 0,
+            count: 31,
+        })?;
+        let grown = e.snapshot()?;
+        assert_eq!(grown["events"][0]["slot"], 192);
+        assert_eq!(grown["marks"][0]["slot"], 192);
+        let id = e.session.document().scores[0].measures[16].id();
+        e.edit(Request::Undo)?;
+        assert_eq!(e.snapshot()?["bars"], initial["bars"]);
+        e.edit(Request::Redo)?;
+        assert_eq!(e.session.document().scores[0].measures[16].id(), id);
+        assert!(e.edit(Request::Removebar { bar: 32 }).is_err());
+        assert!(
+            e.edit(Request::Extend {
+                after: 0,
+                count: usize::MAX
+            })
+            .is_err()
+        );
+        assert_eq!(e.snapshot()?, grown);
+        e.edit(Request::Removebar { bar: 31 })?;
+        assert_eq!(e.snapshot()?["events"][0]["slot"], 186);
+        e.edit(Request::Undo)?;
+        assert_eq!(e.snapshot()?["events"], grown["events"]);
         Ok(())
     }
     #[test]

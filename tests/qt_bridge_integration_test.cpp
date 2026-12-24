@@ -98,6 +98,30 @@ void QtBridgeIntegrationTest::pianoEditor() {
     QVERIFY(window);
     window->resize(1200, 850);
     QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(32, 26));
+    auto* title = window->findChild<QObject*>(QStringLiteral("scoreTitle"));
+    QVERIFY(title);
+    QTRY_VERIFY(title->property("activeFocus").toBool());
+    auto* bars = window->findChild<QObject*>(QStringLiteral("scoreCount"));
+    auto* signature = window->findChild<QObject*>(QStringLiteral("scoreMeter"));
+    QVERIFY(bars && signature);
+    bars->setProperty("text", QStringLiteral("256"));
+    signature->setProperty("text", QStringLiteral("6/8"));
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(150);
+        QVERIFY(window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                          QStringLiteral("-create.png")));
+    }
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(window->property("pages").toInt(), 16);
+    QCOMPARE(window->property("stateData").value<QJSValue>().property("end").toInt(), 1536);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(32, 26));
+    QTRY_VERIFY(title->property("activeFocus").toBool());
+    for (int i = 0; i < 3; ++i)
+        QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(window->property("pages").toInt(), 1);
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(600, 214));
     auto* titleField = window->findChild<QObject*>(QStringLiteral("titleField"));
     QVERIFY(titleField);
@@ -277,6 +301,41 @@ void QtBridgeIntegrationTest::pianoEditor() {
     if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
         QTest::qWait(200);
         QVERIFY(window->grabWindow().save(prefix + QStringLiteral("-mixed.png")));
+    }
+    QTest::keyClick(window, Qt::Key_Escape);
+    for (const auto& text : {QStringLiteral("+16 takte"), QStringLiteral("takt 17")}) {
+        QTest::keyClick(window, Qt::Key_Slash);
+        QTRY_VERIFY(query->property("activeFocus").toBool());
+        query->setProperty("text", text);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!query->property("activeFocus").toBool());
+    }
+    QCOMPARE(window->property("pages").toInt(), 2);
+    QCOMPARE(window->property("slot").toInt(), 127);
+    QTest::keyClick(window, Qt::Key_PageUp);
+    QCOMPARE(window->property("slot").toInt(), 0);
+    QTest::keyClick(window, Qt::Key_PageDown);
+    QCOMPARE(window->property("slot").toInt(), 127);
+    QTest::keyClick(window, Qt::Key_N);
+    QTest::keyClick(window, Qt::Key_C);
+    QCOMPARE(count(), 15);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(231, 329));
+    QCOMPARE(window->property("slot").toInt(), 127);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(200);
+        QVERIFY(window->grabWindow().save(prefix + QStringLiteral("-page2.png")));
+    }
+    for (const auto& extension : {QStringLiteral(".pdf"), QStringLiteral(".svg")}) {
+        const auto path = prefix + QStringLiteral("-two") + extension;
+        QCOMPARE(bridge.exportPage(QUrl::fromLocalFile(path)), QString());
+        QFile output(path);
+        QVERIFY(output.open(QIODevice::ReadOnly));
+        const auto content = output.readAll();
+        if (extension == QStringLiteral(".pdf"))
+            QVERIFY(content.contains("/Count 2"));
+        else
+            QVERIFY(content.contains("1120 3168"));
     }
 }
 

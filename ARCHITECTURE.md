@@ -6,6 +6,10 @@
 
 Diese Architektur ist für alle Folgeetappen bindend. Änderungen an Modulgrenzen, Ownership, Threading, ABI oder Technologiewahl benötigen einen versionierten Beschluss in [DECISIONS.md](DECISIONS.md) und einen neuen Test. Die fachlichen Regeln aus D, N, L, W, X, P und U/B bleiben unabhängig von dieser Datei verbindlich; wo diese Architektur zusammenfasst, gilt der Bauplan im Detail.
 
+### Aktueller Klaviereditor
+
+Die Vorschau verwendet ein aus den exakten Taktlängen abgeleitetes Achtelraster. Die C++-Fassade hält pro Seite Vektorpfade. Die Zeichenfläche deckt nur das sichtbare Rechteck mit bis zu 192 logischen Pixeln Reserve je Seite in Scrollrichtung ab. PDF und SVG greifen seitenweise auf dieselben Pfade zu. Eine einzelne Mehrfachänderung im Editor läuft über `velin-command::CommandGroup`. Diese prüft die Teilbefehle auf einer temporären Kopie vor Übergabe an die Sitzung und macht sie in umgekehrter Reihenfolge rückgängig.
+
 ## 1. Architekturprinzipien
 
 Verbindlich sind P01, P02, D, N, L, W und X des Bauplans. Daraus folgen:

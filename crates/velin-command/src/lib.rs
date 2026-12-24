@@ -21,7 +21,9 @@
 mod command;
 mod commands;
 mod error;
+mod group;
 mod history;
+pub use group::CommandGroup;
 mod metadata;
 mod selection;
 mod session;
