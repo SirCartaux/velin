@@ -46,7 +46,22 @@ Window {
     function partNames() { return JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments.map(i=>i.name) }
     // Erster Takt jedes Systems.
     readonly property var systems: stateData.bars.reduce((list,bar,i)=>{if(bar.first)list.push(i);return list},[])
-    readonly property int pages: Math.max(1,Math.ceil(systems.length/frame.rows))
+    readonly property int pages: 1+placeOf(stateData.systems.length-1).page
+    // Seite, erste und letzte Mittellinie eines Systems, wie der Kern sie setzt.
+    function placeOf(row) {
+        const list=stateData.systems, s=list[Math.max(0,Math.min(row,list.length-1))]
+        return {page:s[0],lines:s[1],top:s[1][0],height:s[1][s[1].length-1]-s[1][0]}
+    }
+    // Nächstgelegenes System einer Seite.
+    function rowNear(page,y) {
+        let best=-1, least=Infinity
+        stateData.systems.forEach((s,row)=>{
+            if(s[0]!==page)return
+            const away=Math.max(s[1][0]-y,y-s[1][s[1].length-1],0)
+            if(away<least){best=row;least=away}
+        })
+        return best
+    }
     function rowStart(row) { return row<systems.length ? barStart(systems[row]):stateData.end }
     function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,dark && !proof)}
     onViewModeChanged: {
@@ -63,7 +78,7 @@ Window {
     readonly property color separator: dark ? "#404040" : "#dadada"
     readonly property color paper: dark ? "#303030" : "#ffffff"
     property var stateData: ({events:[],marks:[],bars:[],end:1536,author:"", title:"Ohne Titel",
-        frame:{part:null,written:false,rows:4,pitch:246,height:104,left:[80,80],staves:[{y:0,middle:6,home:0,part:0,parts:1,name:"",instrument:0}]}})
+        systems:[[0,[205]]],frame:{part:null,written:false,left:[80,80],staves:[{y:0,middle:6,home:0,part:0,parts:1,name:"",instrument:0}]}})
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
@@ -310,6 +325,7 @@ Window {
             response.events=patched(stateData.events,response.events_cut)
         }
         if(!response.frame)response.frame=stateData.frame
+        if(!response.systems)response.systems=stateData.systems
         if(playing && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
         warning = ""
         const oldIndex=barOf(slot)
@@ -379,9 +395,9 @@ Window {
     function keepVisible() {
         const active=playing ? playingSlot:Math.min(stateData.end-1,slot)
         if(viewMode===1){
-            area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(sheet.yPos(active,0)+frame.height/2)-area.height/2))
+            area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(sheet.yPos(active,0)+placeOf(activeRow).height/2)-area.height/2))
         }
-        const target = sheet.y + sheet.unit * (playing ? sheet.yPos(active,0)+frame.height/2:sheet.yPos(active,staff))
+        const target = sheet.y + sheet.unit * (playing ? sheet.yPos(active,0)+placeOf(activeRow).height/2:sheet.yPos(active,staff))
         const cx=sheet.x+sheet.unit*sheet.xPos(active)
         if(cx<area.contentX+16 || cx>area.contentX+area.width-32)
             area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,cx-area.width/2))
@@ -459,10 +475,10 @@ Window {
         return true
     }
     function turnPage(direction) {
-        const page=Math.max(0,Math.min(pages-1,Math.floor(activeRow/frame.rows)+direction))
+        const page=Math.max(0,Math.min(pages-1,placeOf(activeRow).page+direction))
         stopPlayback()
         rangeEnd=-1
-        slot=rowStart(page*frame.rows)
+        slot=rowStart(stateData.systems.findIndex(s=>s[0]===page))
         area.contentY=Math.min(area.contentHeight-area.height,page*(sheet.pageHeight+24))
         keepVisible()
     }
@@ -1830,7 +1846,7 @@ Window {
             onWidthChanged:area.updateViewport()
             onYChanged:area.updateViewport()
             x: Math.round((area.contentWidth-width)/2)
-            y: root.viewMode===1 ? Math.max(24,area.height/2-(205+root.frame.height/2)*unit):24
+            y: root.viewMode===1 ? Math.max(24,area.height/2-(root.placeOf(0).top+root.placeOf(0).height/2)*unit):24
             readonly property real unit: width/1120
             property var ghost: null
             property var drop: null
@@ -1849,15 +1865,16 @@ Window {
                 return c[i-1][0]+(c[i][0]-c[i-1][0])*(x-c[i-1][1])/(c[i][1]-c[i-1][1])
             }
             function yPos(t,l) {
-                const f=root.frame, row=root.rowOf(t)
-                return 205+row%f.rows*f.pitch+f.staves[Math.min(l,f.staves.length-1)].y+Math.floor(row/f.rows)*(pageHeight+24)/unit
+                const place=root.placeOf(root.rowOf(t))
+                return place.lines[Math.min(l,place.lines.length-1)]+place.page*(pageHeight+24)/unit
             }
             Repeater {
                 model:root.viewMode===1 ? root.systems.length:0
                 delegate: Rectangle {
                     required property int index
-                    y: (140+index%root.frame.rows*root.frame.pitch)*sheet.unit+Math.floor(index/root.frame.rows)*(sheet.pageHeight+24)
-                    width: sheet.width; height:root.frame.pitch*sheet.unit
+                    readonly property var place: root.placeOf(index)
+                    y: (place.top-65)*sheet.unit+place.page*(sheet.pageHeight+24)
+                    width: sheet.width; height:(place.height+130)*sheet.unit
                     color:root.paper; opacity:index===root.activeRow ? 0:0.55
                     Behavior on opacity { NumberAnimation { duration:root.reduce?0:105 } }
                 }
@@ -1900,7 +1917,7 @@ Window {
                 visible: root.playing
                 x: (sheet.xPos(Math.max(0,root.playingSlot))-5)*sheet.unit
                 y: (sheet.yPos(Math.max(0,root.playingSlot),0)-26)*sheet.unit
-                height: (root.frame.height+52)*sheet.unit; width: 2; color:root.ink; opacity:0.65
+                height: (root.placeOf(root.activeRow).height+52)*sheet.unit; width: 2; color:root.ink; opacity:0.65
             }
             Text {
                 readonly property var pos: sheet.ghost
@@ -1916,12 +1933,13 @@ Window {
                 const page=Math.floor(py/(pageHeight+24))
                 const x=px/unit, y=(py-page*(pageHeight+24))/unit
                 const f=root.frame
-                const local=Math.round((y-205-f.height/2)/f.pitch)
-                const row=page*f.rows+local
-                const away=l=>Math.abs(y-205-local*f.pitch-f.staves[l].y)
+                const row=root.rowNear(page,y)
+                if(row<0)return null
+                const place=root.placeOf(row)
+                const away=l=>Math.abs(y-place.lines[l])
                 const line=f.staves.reduce((best,s,l)=>away(l)<away(best) ? l:best,0)
-                const dy=y-(205+local*f.pitch+f.staves[line].y)
-                if (local<0 || local>=f.rows || x>1040 || Math.abs(dy)>52) return null
+                const dy=y-place.lines[line]
+                if (x>1040 || Math.abs(dy)>52) return null
                 const lead=root.stateData.bars[root.systems[row]]
                 if (!lead || x<lead.left) return null
                 const bar=root.stateData.bars.slice(root.systems[row],root.systems[row+1]).find(b=>x<=b.right)
@@ -1982,10 +2000,9 @@ Window {
                     if(!root.proof){
                         const page=Math.floor(mouse.y/(sheet.pageHeight+24))
                         const x=mouse.x/sheet.unit, y=(mouse.y-page*(sheet.pageHeight+24))/sheet.unit
-                        const f=root.frame, center=205+f.height/2
-                        const row=Math.round((y-center)/f.pitch)
-                        const bar=row>=0 && row<f.rows ? root.stateData.bars[root.systems[page*f.rows+row]]:null
-                        if(bar && x>=f.left[page+row>0 ? 1:0]+34 && Math.abs(y-center-f.pitch*row)<f.height/2+28 && x<bar.left-4){
+                        const row=root.rowNear(page,y), place=root.placeOf(row)
+                        const bar=row>=0 ? root.stateData.bars[root.systems[row]]:null
+                        if(bar && x>=root.frame.left[row>0 ? 1:0]+34 && y>place.top-28 && y<place.top+place.height+28 && x<bar.left-4){
                             root.slot=bar.start
                             if(bar.changed && Math.abs(x-bar.meter_x)<18)root.editMeter("")
                             else root.editKey("")

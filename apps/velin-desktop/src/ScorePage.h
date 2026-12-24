@@ -24,7 +24,15 @@ class ScorePage final : public QQuickPaintedItem {
     void rebuildTitle();
     void setMarks(const QJsonArray& marks);
     static void drawSlur(QPainterPath& path, QPointF from, QPointF to, qreal height);
-    void setBars(const QJsonArray& bars);
+    /// Seite eines Systems und Mittellinien seiner Zeilen.
+    struct Place {
+        int page;
+        QList<qreal> lines;
+        bool operator==(const Place&) const = default;
+    };
+    QList<Place> m_layout;
+    int pages() const;
+    void setBars(const QJsonArray& bars, const QList<Place>& layout);
     void drawPlan(qsizetype index, const QJsonObject& plan);
     QJsonArray m_marks, m_geometry;
     /// Zeilenbild einer Akkolade aus dem Dokumentkern.
@@ -47,8 +55,6 @@ class ScorePage final : public QQuickPaintedItem {
         QList<Staff> staves;
         QList<Group> groups;
         QList<std::pair<int, int>> lines;
-        qreal pitch = 246;
-        int rows = 4;
         qreal left = 80;
         qreal further = 80;
         QString label;
@@ -67,6 +73,7 @@ class ScorePage final : public QQuickPaintedItem {
     int barIndex(int slot) const;
     int barStart(int bar) const;
     qreal column(int slot) const;
+    /// Zeichen und Linien je System, Takte je Zeile ab ihrer Mittellinie.
     QList<QPainterPath> m_expression, m_staff;
     QHash<QString, QPainterPath> m_glyphs;
     QList<QPainterPath> m_bars;

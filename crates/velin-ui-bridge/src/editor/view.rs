@@ -20,6 +20,7 @@ pub(super) struct Link {
     texts: Vec<String>,
     events: Vec<String>,
     frame: Value,
+    systems: Vec<velin_layout::System>,
 }
 
 /// 0 im bequemen, 1 im erweiterten und 2 außerhalb des Umfangs.
@@ -39,6 +40,7 @@ struct View {
     bars: Vec<(Bar, String)>,
     events: Vec<String>,
     marks: Value,
+    systems: Vec<velin_layout::System>,
     end: usize,
 }
 
@@ -75,6 +77,7 @@ impl Editor {
         let bars = view.bars.iter().map(bar_text).collect::<Result<Vec<_>>>()?;
         let mut state = self.head(&view);
         state["frame"] = ensemble::frame(&self.session.document().scores[0], &self.lens)?;
+        state["systems"] = serde_json::to_value(&view.systems)?;
         state["bars"] = serde_json::from_str(&format!("[{}]", bars.join(",")))?;
         state["events"] = serde_json::from_str(&format!("[{}]", view.events.join(",")))?;
         let plans = self.layout.iter().map(|cache| cache.plan());
@@ -129,7 +132,8 @@ impl Editor {
             self.link.texts.clear();
             self.link.events.clear();
         }
-        let view = self.collect()?;
+        let view = self.collect_in(&frame)?;
+        let moved = reframed || view.systems != self.link.systems;
         let mut state = self.head(&view);
         if !selection.is_null() {
             state["selection"] = selection.clone();
@@ -148,6 +152,9 @@ impl Editor {
         if !known {
             state["frame"] = frame.clone();
         }
+        if !known || moved {
+            state["systems"] = serde_json::to_value(&view.systems)?;
+        }
         let mut text = state.to_string();
         text.pop();
         if known {
@@ -164,6 +171,10 @@ impl Editor {
             if reframed {
                 write!(text, "\"frame\":{frame},")?;
             }
+            if moved {
+                let systems = serde_json::to_string(&view.systems)?;
+                write!(text, "\"systems\":{systems},")?;
+            }
             write!(text, "\"bars\":{bars},\"marks\":{marks},\"plans\":[")?;
             let mut comma = "";
             for (i, cache) in self.layout.iter_mut().enumerate() {
@@ -178,6 +189,7 @@ impl Editor {
         self.link.texts = texts;
         self.link.events = view.events;
         self.link.frame = frame;
+        self.link.systems = view.systems;
         Ok(text)
     }
     #[cfg(test)]
@@ -198,6 +210,10 @@ impl Editor {
 
     /// Ändert sich das Zeilenbild, beginnt die Übertragung von vorn.
     fn collect(&mut self) -> Result<View> {
+        let frame = ensemble::frame(&self.session.document().scores[0], &self.lens)?;
+        self.collect_in(&frame)
+    }
+    fn collect_in(&mut self, frame: &Value) -> Result<View> {
         let doc = self.session.document();
         let msg = "Diese Vorschau öffnet nur einfache Vélin-Stücke mit 1 bis 256 Takten und Werten bis zur Vierundsechzigstel.";
         let score = doc.scores.first().ok_or(msg)?;
@@ -400,10 +416,15 @@ impl Editor {
             .take(count)
             .collect();
         labels::arrange(&mut marks, &mut sheet, &below);
+        let usual = frame["staves"].as_array().ok_or(msg)?.iter();
+        let usual: Vec<_> = usual.filter_map(|s| s["y"].as_f64()).collect();
+        let most = frame["rows"].as_u64().unwrap_or(1) as usize;
+        let systems = sheet.stack(&usual, most);
         Ok(View {
             bars: bars.into_iter().zip(key_names).collect(),
             events,
             marks: marks.into(),
+            systems,
             end: grid.end(),
         })
     }

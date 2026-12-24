@@ -26,6 +26,15 @@ pub struct Arc {
     /// Negativ nach oben.
     pub height: f64,
 }
+/// Seite eines Systems und Mittellinien seiner Zeilen auf ihr.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+pub struct System(pub usize, pub Vec<f64>);
+/// Höhe der ersten Mittellinie einer Seite und tiefste Lage der letzten.
+const FIRST: f64 = 205.;
+const LOWEST: f64 = 1420.;
+/// Üblicher Abstand zwischen zwei Systemen.
+const BETWEEN: f64 = 142.;
+
 /// Einsatz als Bogenende.
 #[derive(Clone, Copy)]
 pub struct End {
@@ -109,6 +118,86 @@ impl<'a> Sheet<'a> {
         } else {
             (edge + CLEAR + ascent).max(least)
         }
+    }
+    /// Umrisse einer Zeile als Beginn, Ende und Kante, samt Beschriftungen.
+    fn outline(&self, staff: usize, row: usize, above: bool) -> Vec<(f64, f64, f64)> {
+        let notes = self.spans(staff, row);
+        let notes = notes.map(|s| {
+            let edge = if above { s.1 } else { s.2 };
+            (s.0 - 0.5 * SPACE, s.0 + 1.8 * SPACE, edge)
+        });
+        let own = |p: &&Placed| (p.staff, p.row, p.above) == (staff, row, above);
+        let signs = self.placed.iter().filter(own);
+        notes
+            .chain(signs.map(|p| (p.from, p.to, p.edge)))
+            .filter(|o| o.2.abs() > 2. * SPACE)
+            .collect()
+    }
+    /// Verteilt alle Systeme auf Seiten. Zeilen rücken nur auseinander, wo
+    /// sich Umrisse sonst berührten. `base` nennt die üblichen Mittellinien
+    /// ab der ersten Zeile, `most` die höchste Zahl von Systemen je Seite.
+    #[must_use]
+    pub fn stack(&self, base: &[f64], most: usize) -> Vec<System> {
+        // Kleinster Abstand zweier Zeilen, damit sich nichts berührt.
+        let apart = |lower: &[(f64, f64, f64)], upper: &[(f64, f64, f64)]| {
+            let staff = 2. * SPACE;
+            let mut need = 0_f64;
+            for a in lower {
+                need = need.max(a.2 + staff);
+                for b in upper.iter().filter(|b| a.0 < b.1 && b.0 < a.1) {
+                    need = need.max(a.2 - b.2);
+                }
+            }
+            for b in upper {
+                need = need.max(staff - b.2);
+            }
+            (need + SPACE).ceil()
+        };
+        let count = base.len();
+        let rows = self.bars.last().map_or(0, |b| b.row + 1);
+        let mut systems: Vec<System> = Vec::with_capacity(rows);
+        let mut below = Vec::new();
+        let (mut page, mut used) = (0, 0);
+        for row in 0..rows {
+            let tops: Vec<_> = (0..count).map(|s| self.outline(s, row, true)).collect();
+            let bottoms: Vec<_> = (0..count).map(|s| self.outline(s, row, false)).collect();
+            let mut lines = vec![0.];
+            for staff in 1..count {
+                let usual = base[staff] - base[staff - 1];
+                let gap = usual.max(apart(&bottoms[staff - 1], &tops[staff]));
+                lines.push(lines[staff - 1] + gap);
+            }
+            let room = LOWEST - FIRST;
+            let height = lines[count - 1];
+            if height > room {
+                // Eine zu hohe Akkolade bleibt vollständig auf der Seite.
+                for line in &mut lines {
+                    *line *= room / height;
+                }
+            }
+            let height = lines[count - 1];
+            let reach =
+                |list: &[(f64, f64, f64)]| list.iter().map(|o| o.2.abs()).fold(0., f64::max);
+            let above = (reach(&tops[0]) - 62.).max(0.).ceil();
+            let extra = (reach(&bottoms[count - 1]) - 90.).max(0.);
+            let next = systems.last().map(|s| {
+                let last = s.1[count - 1];
+                last + BETWEEN.max(apart(&below, &tops[0]) + 1.5 * SPACE).ceil()
+            });
+            let top = match next {
+                Some(top) if used < most && top + height + extra <= LOWEST => top,
+                None => FIRST + above,
+                Some(_) => {
+                    page += 1;
+                    used = 0;
+                    FIRST + (above - 60.).max(0.)
+                }
+            };
+            used += 1;
+            systems.push(System(page, lines.iter().map(|y| top + y).collect()));
+            below.clone_from(&bottoms[count - 1]);
+        }
+        systems
     }
     /// Merkt eine Beschriftung vor, damit spätere ihr ausweichen.
     pub fn take(

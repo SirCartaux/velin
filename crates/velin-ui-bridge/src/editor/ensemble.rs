@@ -422,7 +422,7 @@ pub(super) fn frame(score: &Score, lens: &Lens) -> Result<Value> {
         ""
     };
     Ok(json!({
-        "staves": staves, "height": y, "pitch": y + 142., "rows": rows as u8,
+        "staves": staves, "rows": rows as u8,
         "part": part, "written": lens.written,
         "groups": groups, "lines": lines, "label": label, "left": [80. + first, 80. + further]
     }))

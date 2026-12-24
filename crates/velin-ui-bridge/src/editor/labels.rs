@@ -89,3 +89,53 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
         mark["y"] = y.into();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(e: &mut Editor, command: Value) -> Value {
+        let reply = e.request(command.to_string().as_bytes());
+        assert!(reply.get("error").is_none(), "{command}: {reply}");
+        reply
+    }
+    /// Seite und Mittellinien aller Systeme.
+    fn systems(state: &Value) -> Vec<(u64, Vec<f64>)> {
+        serde_json::from_value(state["systems"].clone()).unwrap()
+    }
+    /// Zeilen weichen nur dort auseinander, wo sie sich sonst berührten.
+    #[test]
+    fn only_crowded_systems_move_apart() {
+        let mut e = Editor::new().unwrap();
+        ok(
+            &mut e,
+            json!({"op":"create","count":40,"meter":"4/4","title":"Lage"}),
+        );
+        let plain = systems(&ok(&mut e, json!({"op":"state"})));
+        assert_eq!(plain.len(), 10);
+        assert_eq!(plain[0], (0, vec![205., 309.]));
+        assert_eq!(plain[3], (0, vec![943., 1047.]));
+        assert_eq!(plain[4], (1, vec![205., 309.]));
+        // Weit nach unten und oben greifende Noten im zweiten System.
+        for (staff, pitch) in [(0, -9), (1, 9)] {
+            ok(
+                &mut e,
+                json!({"op":"insert","staff":staff,"slot":4*192,"pitch":pitch,"length":-2}),
+            );
+        }
+        let state = ok(
+            &mut e,
+            json!({"op":"expression","staff":0,"slot":4*192,"text":"ff"}),
+        );
+        let wide = systems(&state);
+        assert_eq!(wide[0], plain[0]);
+        let gap = |s: &(u64, Vec<f64>)| s.1[1] - s.1[0];
+        assert!(gap(&wide[1]) > 104. + SPACE, "{wide:?}");
+        assert_eq!(gap(&wide[2]), 104.);
+        assert!(wide[2].1[0] > plain[2].1[0]);
+        assert!(wide.iter().all(|s| s.1[1] <= 1420.));
+        // Das ff steht zwischen den Zeilen und berührt keine Note.
+        let y = state["marks"][0]["y"].as_f64().unwrap();
+        assert!(y > 58. && y + 5. < gap(&wide[1]) - 5. * SPACE, "{y}");
+    }
+}
