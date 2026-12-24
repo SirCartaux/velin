@@ -152,6 +152,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `⇧⌘M`, `/übersicht` oder „Seite ▴“ → „Seitenübersicht“ | Kleine Seiten am linken Rand. Ein Klick springt zur Seite, der graue Rahmen zeigt den sichtbaren Ausschnitt. |
 | `/zeitachse` oder „Seite ▴“ → „Zeitachse“ | Alle Takte als Felder je Instrument, gefüllt mit Noten, leer nur mit Pausen. Darüber Tempo, Taktart, Tonart und Marken. Ziehen wählt Takte und Zeilen, `⌘` mit Scrollen ändert die Breite. |
 | `⌥ Leertaste` | Spielt nach einer Pause genau an der angehaltenen Stelle weiter. |
+| `/ausschnitt`, `/ausschnitt 25,4 x 40` oder „Export“ → „Ausschnitt als Bild …“ | Rahmen um die Auswahl, sonst um die Zeile. Ziehen verschiebt, Griffe und Maße in Millimetern ändern die Größe. `⏎` sichert als PNG mit 300 dpi, SVG oder PDF, `⌘C` kopiert. |
+| `/bereinigen` oder „Seite ▴“ → „Satzbild bereinigen …“ | Setzt Hälse, Lagen, Abstände und Umbrüche einzeln zurück, im ganzen Stück oder in den gewählten Takten. |
+| „Besetzung“ → „Umfang“ und „Zeilen“ | Ändert den klingenden Tonumfang eines Instruments und gibt ihm bis zu vier unabhängige Zeilen. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

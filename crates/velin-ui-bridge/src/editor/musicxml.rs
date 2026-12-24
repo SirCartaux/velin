@@ -359,13 +359,35 @@ impl Part<'_> {
         })
     }
 }
+/// Was außer der Musik mitkommt. Andere Programme schreiben Hälse und Lagen
+/// an jede Note, darum gelten sie nur auf Wunsch.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Take {
+    Music,
+    #[default]
+    Breaks,
+    /// Umbrüche, Halsrichtungen und verschobene Texte.
+    Look,
+}
 struct Import {
+    take: Take,
+    /// Verschobene Zeichen in Hundertsteln eines Linienabstands.
+    moved: Vec<Placement>,
     editor: Editor,
     report: Report,
     marks: Vec<Mark>,
     order: u64,
 }
 impl Import {
+    /// Richtung des Halses, wenn die Vorlage auch im Satzbild gilt.
+    fn stem(&self, note: &Node, usual: StemLook) -> StemLook {
+        match note.value("stem") {
+            Some("up") if self.take == Take::Look => StemLook::Up,
+            Some("down") if self.take == Take::Look => StemLook::Down,
+            _ => usual,
+        }
+    }
     fn ask(&mut self, command: Value) -> Result<()> {
         self.editor.edit(serde_json::from_value(command)?)
     }
@@ -419,8 +441,11 @@ fn partwise(root: &Node) -> Node {
 }
 /// Baut aus dem Wurzelelement eine neue Partitur und den Bericht.
 pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
+    import_with(root, Take::default())
+}
+pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String>)> {
     if root.name == "score-timewise" {
-        return import(&partwise(root));
+        return import_with(&partwise(root), take);
     }
     if root.name != "score-partwise" {
         return Err("Die Datei enthält keine MusicXML-Partitur.".into());
@@ -445,10 +470,10 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
         let attributes = || node.children.iter().flat_map(|m| m.all("attributes"));
         let staves = attributes().filter_map(|a| a.number::<usize>("staves"));
         let wanted = staves.max().unwrap_or(1).max(1);
-        if wanted > 2 {
-            report.add("Zeilen über die zweite hinaus");
+        if wanted > ensemble::MOST {
+            report.add("Zeilen über die vierte hinaus");
         }
-        let staves = wanted.min(2);
+        let staves = wanted.min(ensemble::MOST);
         let text = |key| listed(node).and_then(|p| p.value(key)).unwrap_or("");
         let opening = attributes().find_map(|a| a.child("clef")).and_then(clef);
         let sound = listed(node).and_then(|p| p.child("score-instrument"));
@@ -461,7 +486,7 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
         ensemble.push(match &strokes {
             Some(own) if own.kit.strokes[0].key >= 60 => "percussion".to_owned(),
             Some(_) => "drumset".to_owned(),
-            None => profile([text("part-name"), sound], staves, opening).to_owned(),
+            None => profile([text("part-name"), sound], staves.min(2), opening).to_owned(),
         });
         names.push((
             text("part-name").to_owned(),
@@ -498,11 +523,22 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
     let pickup = named && count > 1 && meters[0] == meters[1] && (1..whole).contains(&ticks);
     let editor = Editor::create(count - usize::from(pickup), &meters[0], &title, &ensemble)?;
     let mut work = Import {
+        take,
+        moved: Vec::new(),
         editor,
         report,
         marks: Vec::new(),
         order: 1,
     };
+    // Mehr Zeilen, als das Instrument von sich aus hat.
+    for (index, part) in parts.iter().enumerate() {
+        let own = work.editor.session.document().scores[0].instruments[index]
+            .staves
+            .len();
+        for _ in own..part.staves {
+            work.ask(json!({"op":"ensemble","action":"staff","index":index}))?;
+        }
+    }
     if pickup {
         let text = format!("{ticks}/{}", TickGrid::WHOLE);
         work.ask(json!({"op":"pickup","text":text}))?;
@@ -546,11 +582,57 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
         fill(&mut work, &mut document, part)?;
     }
     document.scores[0].marks.append(&mut work.marks);
+    if take != Take::Music {
+        arranged(&mut document, &parts, &mut work.moved)?;
+    }
     let lines = work.report.lines();
     let mut editor = work.editor;
     editor.session = DocumentSession::new(document)?;
     editor.snapshot()?;
     Ok((editor, lines))
+}
+/// Umbrüche und Lagen der Datei in der Ansicht der Partitur.
+fn arranged(document: &mut Document, parts: &[Part<'_>], moved: &mut Vec<Placement>) -> Result<()> {
+    let mut wishes = BTreeMap::new();
+    for (bar, measure) in parts.iter().flat_map(|p| measures(p).enumerate()) {
+        let set = |name: &str| {
+            measure
+                .all("print")
+                .any(|p| p.attribute(name) == Some("yes"))
+        };
+        if bar > 0 && set("new-page") {
+            wishes.insert(bar, ViewBreakKind::Page);
+        } else if bar > 0 && set("new-system") {
+            wishes.entry(bar).or_insert(ViewBreakKind::Line);
+        }
+    }
+    let ids: Vec<_> = document.scores[0]
+        .measures
+        .iter()
+        .map(Measure::id)
+        .collect();
+    let master = document.master_view;
+    let view = document.views.iter_mut().find(|v| Some(v.id()) == master);
+    let view = view.ok_or("Die Ansicht fehlt.")?;
+    for (bar, kind) in wishes {
+        let anchor = TimeAnchor::measure_offset(ids[bar], Rational64::ZERO);
+        view.local_breaks.push(ViewBreak::new(id()?, anchor, kind));
+    }
+    view.placements.append(moved);
+    Ok(())
+}
+/// Versatz eines Zeichens in Hundertsteln eines Linienabstands.
+fn shifted(direction: &Node) -> Option<(i32, i32)> {
+    let mut parts = direction.all("direction-type").flat_map(|t| &t.children);
+    parts.find_map(|own| {
+        let read = |name| own.attribute(name).and_then(|v| v.parse::<f64>().ok());
+        let (x, y) = (read("relative-x"), read("relative-y"));
+        (x.is_some() || y.is_some()).then(|| {
+            // MusicXML zählt Zehntel eines Linienabstands und nach oben.
+            let unit = |v: Option<f64>| (v.unwrap_or(0.) * 10.).round().clamp(-9e4, 9e4) as i32;
+            (unit(x), -unit(y))
+        })
+    })
 }
 fn measures<'a>(part: &Part<'a>) -> impl Iterator<Item = &'a Node> + use<'a> {
     part.node.children.iter().filter(|c| c.name == "measure")
@@ -771,7 +853,24 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
         // Vorschläge warten auf die nächste Note ihrer Stimme.
         let mut small: HashMap<(usize, String), Vec<Small>> = HashMap::new();
         let homes = homes(measure);
-        for (place, node) in measure.children.iter().enumerate() {
+        let mut open: Option<(usize, (i32, i32))> = None;
+        for (place, node) in measure
+            .children
+            .iter()
+            .chain([&Node::new("end", Vec::new())])
+            .enumerate()
+        {
+            // Der Versatz gilt für alle Zeichen der vorigen Angabe.
+            if let Some((from, (x, y))) = open.take() {
+                let own = work.marks[from..]
+                    .iter()
+                    .map(|m| format!("mark/{}", m.id()));
+                let own: Vec<_> = own.map(|part| Placement { part, x, y }).collect();
+                work.moved.extend(own);
+            }
+            if node.name == "direction" && work.take == Take::Look {
+                open = shifted(node).map(|by| (work.marks.len(), by));
+            }
             let duration = node.number::<usize>("duration").unwrap_or(0);
             let shown = node.number::<usize>("staff").unwrap_or(1);
             let staff = homes.get(&place).copied().unwrap_or(shown);
@@ -880,12 +979,20 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         let (after, first): (Vec<_>, Vec<_>) =
                             waiting.into_iter().partition(|s| rest || s.after);
                         behind(list, bar, after, &mut work.report);
-                        list[bar].push(item(node, at, length_of));
+                        {
+                            let mut own = item(node, at, length_of);
+                            own.look.stem = work.stem(node, own.look.stem);
+                            list[bar].push(own);
+                        }
                         if let Some(own) = list[bar].last_mut() {
                             own.before = first;
                         }
                     } else if !joined {
-                        list[bar].push(item(node, at, length_of));
+                        {
+                            let mut own = item(node, at, length_of);
+                            own.look.stem = work.stem(node, own.look.stem);
+                            list[bar].push(own);
+                        }
                     }
                     if node.child("rest").is_some() {
                         continue;
@@ -2017,6 +2124,8 @@ struct Index<'a> {
     repeats: Vec<repeats::Sign>,
     /// Köpfe mit einem Bogen aus dem Stammteil.
     entering: std::collections::HashSet<ObjectId>,
+    /// Umbrüche vor Takten.
+    breaks: HashMap<usize, ViewBreakKind>,
 }
 impl<'a> Index<'a> {
     fn stroke(&self, head: &NoteHead) -> Option<(usize, &'a Kit, &'a Stroke)> {
@@ -2036,6 +2145,7 @@ pub(super) fn export(document: &Document) -> Result<String> {
         beams: beams::States::new(),
         repeats: repeats::active(score)?,
         entering: velin_playback::entering(score),
+        breaks: place::wishes(document),
     };
     near::written(score, &mut index.links);
     for (i, part) in score.instruments.iter().enumerate() {
@@ -2162,6 +2272,12 @@ fn write_bar(
 ) -> Result<()> {
     let part = &score.instruments[i];
     let length = grid.bounds()[bar + 1] - grid.bounds()[bar];
+    if let Some(kind) = index.breaks.get(&bar).filter(|_| i == 0) {
+        out.line(match kind {
+            ViewBreakKind::Page => "<print new-page=\"yes\"/>",
+            _ => "<print new-system=\"yes\"/>",
+        });
+    }
     barlines(out, score, grid, bar, true)?;
     let mut inner = Out(String::new(), out.1 + 1);
     let fifths =

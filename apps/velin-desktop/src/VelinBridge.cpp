@@ -7,6 +7,7 @@
 #include "Works.h"
 #include "velin/ui_bridge.h"
 
+#include <QClipboard>
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
@@ -193,6 +194,21 @@ void VelinBridge::lift(const QString& name, qreal x, qreal y, bool visible) {
 void VelinBridge::appearance(const QString& title, const QString& author, bool dark) {
     if (m_page)
         m_page->setAppearance(title, author, dark);
+}
+QString VelinBridge::saveSnippet(const QUrl& file, int page, const QRectF& area) const {
+    if (!m_page || !file.isLocalFile())
+        return QStringLiteral("Lokalen Speicherort wählen.");
+    return m_page->saveSnippet(file.toLocalFile(), page, area);
+}
+bool VelinBridge::copySnippet(int page, const QRectF& area) const {
+    // Viele Programme zeigen durchsichtige Bilder auf Schwarz.
+    const auto image = m_page ? m_page->snippet(page, area, 300, true) : QImage();
+    if (!image.isNull())
+        QGuiApplication::clipboard()->setImage(image);
+    return !image.isNull();
+}
+QRectF VelinBridge::tighten(int page, const QRectF& area) const {
+    return m_page ? m_page->tighten(page, area) : area;
 }
 int VelinBridge::pageCount() const {
     return m_page ? m_page->pages() : 0;

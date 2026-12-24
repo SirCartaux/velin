@@ -97,6 +97,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void jumpsInThePageOverview();
     void showsTheTimeline();
     void pausesFollowsAndRestarts();
+    void cutsPicturesFromThePage();
+    void cleansAndExtendsInstruments();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -6142,6 +6144,205 @@ void QtBridgeIntegrationTest::pausesFollowsAndRestarts() {
     QCOMPARE(window->property("slot").toInt(), wanted);
     QCOMPARE(bench.bridge.position(), wanted);
     window->setProperty("playing", false);
+}
+void QtBridgeIntegrationTest::cutsPicturesFromThePage() {
+    Bench bench;
+    QTemporaryDir folder;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 12},
+                {"meter", "4/4"},
+                {"title", "Ausschnitt"},
+                {"ensemble", QJsonArray{"flute", "piano"}}});
+    for (int staff = 0; staff < 3; ++staff)
+        for (int beat = 0; beat < 16; ++beat)
+            bench.send({{"op", "insert"},
+                        {"staff", staff},
+                        {"slot", 2 * beat * E},
+                        {"pitch", staff == 2 ? -7 : 4},
+                        {"length", -2}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    const auto command = [&](const char* text) {
+        return QMetaObject::invokeMethod(window, "command",
+                                         Q_ARG(QVariant, QString::fromUtf8(text)));
+    };
+    const auto snip = [&] {
+        return window->property("snip").value<QJSValue>().toVariant().toMap();
+    };
+    const auto value = [&](const char* name) {
+        return snip()[QString::fromLatin1(name)].toDouble();
+    };
+    const auto area = [&] { return QRectF(value("x"), value("y"), value("w"), value("h")); };
+    const auto save = [&](const char* name) {
+        const auto path = folder.filePath(QString::fromLatin1(name));
+        const auto answer = bench.bridge.saveSnippet(
+            QUrl::fromLocalFile(path), snip()[QStringLiteral("page")].toInt(), area());
+        if (!answer.isEmpty())
+            QTest::qFail(qPrintable(answer), __FILE__, __LINE__);
+        return path;
+    };
+    const auto ink = [](const QImage& image, const QRect& where) {
+        int found = 0;
+        for (int y = where.top(); y <= where.bottom(); ++y)
+            for (int x = where.left(); x <= where.right(); ++x)
+                found += qAlpha(image.pixel(x, y)) > 8;
+        return found;
+    };
+    // Takt 2 der Klavierzeilen, am Gedruckten angelegt.
+    window->setProperty("staff", 1);
+    window->setProperty("slot", 8 * E);
+    QMetaObject::invokeMethod(window, "blockTo", Q_ARG(QVariant, 2), Q_ARG(QVariant, 8 * E),
+                              Q_ARG(QVariant, 16 * E));
+    QVERIFY(command("ausschnitt"));
+    QTRY_VERIFY(bench.item(QStringLiteral("snipBox")));
+    const QImage tight(save("eng.png"));
+    QVERIFY(!tight.isNull());
+    // Ohne Rand: an jeder Seite steht etwas in der äußersten Reihe.
+    QVERIFY(ink(tight, QRect(0, 0, tight.width(), 2)) > 0);
+    QVERIFY(ink(tight, QRect(0, tight.height() - 2, tight.width(), 2)) > 0);
+    QVERIFY(ink(tight, QRect(0, 0, 2, tight.height())) > 0);
+    QVERIFY(ink(tight, QRect(tight.width() - 2, 0, 2, tight.height())) > 0);
+    bench.shoot(QStringLiteral("snip"));
+    // 25,4 mm bei 300 dpi sind 300 Bildpunkte, der Grund bleibt durchsichtig.
+    QVERIFY(command("ausschnitt 25,4"));
+    const QImage inch(save("zoll.png"));
+    QCOMPARE(inch.width(), 300);
+    QVERIFY(inch.hasAlphaChannel());
+    QCOMPARE(inch.dotsPerMeterX(), 11811);
+    const auto dark = ink(inch, inch.rect());
+    QVERIFY(dark > 500 && dark < inch.width() * inch.height() / 3);
+    QVERIFY(ink(inch, inch.rect()) < inch.width() * inch.height());
+
+    // Eingetippte Maße, Griffe und Tasten ändern denselben Ausschnitt.
+    auto* field = bench.item(QStringLiteral("snipHeight"));
+    QVERIFY(field);
+    field->forceActiveFocus();
+    field->setProperty("text", QStringLiteral("12,7"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(QImage(save("halb.png")).height(), 150);
+    const auto before = area();
+    const auto corner = bench.item(QStringLiteral("snipGrip-1-1"));
+    QVERIFY(corner);
+    const auto from = corner->mapToScene({5, 5}).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(window, from + QPoint(20, 10));
+    QTest::mouseMove(window, from + QPoint(40, 30));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, from + QPoint(40, 30));
+    QVERIFY(area().topLeft() == before.topLeft());
+    const auto unit = bench.item(QStringLiteral("sheet"))->property("unit").toDouble();
+    QVERIFY(std::abs(area().width() - before.width() - 40 / unit) < 2);
+    QVERIFY(std::abs(area().height() - before.height() - 30 / unit) < 2);
+    const auto x = value("x");
+    QTest::keyClick(window, Qt::Key_Right);
+    QVERIFY(std::abs(value("x") - x - 1120. / 210) < 0.01);
+    // PDF und SVG tragen die wahre Größe.
+    window->setProperty("warning", QString());
+    QMetaObject::invokeMethod(window, "sizeSnip", Q_ARG(QVariant, 50.8), Q_ARG(QVariant, 25.4));
+    QFile pdf(save("teil.pdf"));
+    QVERIFY(pdf.open(QIODevice::ReadOnly));
+    const auto box = QRegularExpression(QStringLiteral(R"(/MediaBox \[0 0 ([\d.]+) ([\d.]+)\])"))
+                         .match(QString::fromLatin1(pdf.readAll()));
+    QVERIFY(std::abs(box.captured(1).toDouble() - 144) < 1.1);
+    QVERIFY(std::abs(box.captured(2).toDouble() - 72) < 1.1);
+    QFile svg(save("teil.svg"));
+    QVERIFY(svg.open(QIODevice::ReadOnly));
+    const auto text = QString::fromUtf8(svg.readAll());
+    QVERIFY(text.contains(QStringLiteral("width=\"50.8mm\" height=\"25.4mm\"")));
+    // Esc schließt, danach wirken die Tasten wieder auf die Noten.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!bench.item(QStringLiteral("snipBox")));
+    QVERIFY(window->property("scoreKeys").toBool());
+}
+void QtBridgeIntegrationTest::cleansAndExtendsInstruments() {
+    Bench bench;
+    QTemporaryDir folder;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Rein"},
+                {"ensemble", QJsonArray{"piano", "violin"}}});
+    for (int beat = 0; beat < 8; ++beat)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", 2 * beat * E}, {"pitch", 2}, {"length", -2}});
+    bench.send({{"op", "look"},
+                {"staff", 0},
+                {"slot", 0},
+                {"last", 14 * E},
+                {"action", "stem"},
+                {"stem", "down"}});
+    bench.send({{"op", "breaks"}, {"list", QJsonArray{QJsonObject{{"bar", 3}, {"kind", "line"}}}}});
+    const auto refresh = [&] {
+        QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    };
+    refresh();
+    const auto wishes = [&] {
+        return bench.send({{"op", "wishes"}})[QStringLiteral("wishes")].toObject();
+    };
+    QCOMPARE(wishes()[QStringLiteral("stems")].toInt(), 8);
+    QVERIFY(bench.show("cleanPanel"));
+    QTRY_VERIFY(bench.item(QStringLiteral("clean-stems")));
+    QTest::qWait(80);
+    QVERIFY(!bench.item(QStringLiteral("clean-texts"))->isEnabled());
+    bench.shoot(QStringLiteral("clean"));
+    QVERIFY(bench.click(QStringLiteral("clean-stems")));
+    QTRY_COMPARE(wishes()[QStringLiteral("stems")].toInt(), 0);
+    QCOMPARE(wishes()[QStringLiteral("breaks")].toInt(), 1);
+    QTest::keyClick(window, Qt::Key_Escape);
+
+    // Umfang und Zeilen stehen im Besetzungsdialog.
+    QVERIFY(bench.show("ensembleDialog"));
+    QTRY_VERIFY(bench.item(QStringLiteral("staffMore")));
+    QTest::qWait(80);
+    QCOMPARE(bench.item(QStringLiteral("staffCount"))->property("text").toString(),
+             QStringLiteral("2"));
+    QVERIFY(bench.click(QStringLiteral("staffMore")));
+    QTRY_COMPARE(bench.item(QStringLiteral("staffCount"))->property("text").toString(),
+                 QStringLiteral("3"));
+    const auto staves = [&] {
+        return bench.send({{"op", "state"}})[QStringLiteral("frame")][QStringLiteral("staves")]
+            .toArray()
+            .size();
+    };
+    QCOMPARE(staves(), 4);
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("ensembleDialog"));
+    QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, 1));
+    auto* low = bench.item(QStringLiteral("rangeLow"));
+    QCOMPARE(low->property("text").toString(), QStringLiteral("G3"));
+    low->forceActiveFocus();
+    low->setProperty("text", QStringLiteral("b3"));
+    QTest::keyClick(window, Qt::Key_Return);
+    const auto range = [&] {
+        const auto all =
+            bench.send({{"op", "instruments"}})[QStringLiteral("instruments")].toArray();
+        return all.at(1)[QStringLiteral("range")].toArray();
+    };
+    // Im Deutschen ist b3 ein B, also 58.
+    QTRY_COMPARE(range().at(0).toInt(), 58);
+    low->setProperty("text", QStringLiteral("x"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(range().at(0).toInt(), 58);
+    QVERIFY(window->property("warning").toString().startsWith(QStringLiteral("Töne heißen")));
+    bench.shoot(QStringLiteral("ensemble"));
+    QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, 0));
+    QTest::qWait(50);
+    QVERIFY(bench.click(QStringLiteral("staffLess")));
+    QTRY_COMPARE(staves(), 3);
+    QTest::keyClick(window, Qt::Key_Escape);
+
+    // Die Voreinstellung bestimmt, was aus MusicXML mitkommt.
+    const auto file = folder.filePath(QStringLiteral("Stück.musicxml"));
+    bench.send({{"op", "musicxml"}, {"path", file}});
+    for (const auto& [take, count] : {std::pair{"music", 0}, std::pair{"breaks", 1}}) {
+        window->setProperty("taking", QString::fromLatin1(take));
+        QVariant done;
+        QMetaObject::invokeMethod(window, "openFile", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, file));
+        QVERIFY(done.toBool());
+        QCOMPARE(wishes()[QStringLiteral("breaks")].toInt(), count);
+    }
 }
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);

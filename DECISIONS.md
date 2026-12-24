@@ -674,6 +674,16 @@ Die Leertaste beginnt nach einer Pause weiterhin an der letzten Startstelle, `�
 
 Für Tests spielt die Brücke ohne Gerät genau so viele Samples, wie verlangt werden (`hearSilently`, `advance`).
 
+## DEC-0082 · Ausschnitte, Importumfang, Bereinigen und Zusatzzeilen
+
+Ein Ausschnitt ist ein Rechteck in Seiteneinheiten ab der Papierecke. Er wird mit derselben Seite gezeichnet wie Blatt und PDF, in wahrer Größe und ohne Rand. Gesicherte PNG-Bilder sind durchsichtig, kopierte haben weißen Grund, weil viele Programme Durchsichtiges auf Schwarz zeigen. „Anlegen“ verkleinert den Rahmen bis an das Gedruckte.
+
+Beim Import aus MusicXML kommen in der Voreinstellung Umbrüche mit. Halsrichtungen und verschobene Texte gelten nur auf Wunsch, weil andere Programme sie an jede Note schreiben und sie danach als feste Wünsche stünden. Der Export schreibt die Umbrüche der Partitur, nicht die einer Stimme.
+
+Das Bereinigen kennt vier Klassen: Hälse, Lagen, Abstände, Umbrüche. Jede geht als ein Schritt zurück und lässt die anderen und die Musik unberührt.
+
+Ein Instrument hat höchstens vier Zeilen. Eine neue Zeile übernimmt Schlüssel und Tonarten der untersten. Entfernen nimmt die unterste Zeile mit allem, was an ihren Noten hängt. Beim Ändern des Umfangs bleibt die bequeme Lage des Katalogs, soweit sie hineinpasst.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -3,6 +3,7 @@ mod arrange;
 mod bars;
 mod beams;
 mod block;
+mod clean;
 mod clefs;
 mod compare;
 mod ensemble;
@@ -334,7 +335,18 @@ enum Request {
     /// Liest MusicXML oder MXL als neue Partitur, die Antwort nennt Lücken.
     Import {
         path: PathBuf,
+        /// Was außer der Musik aus MusicXML mitkommt.
+        #[serde(default)]
+        take: musicxml::Take,
     },
+    /// Zählt Wünsche am Satzbild je Art, auf Wunsch nur in Takten.
+    Wishes {
+        #[serde(default)]
+        first: usize,
+        last: Option<usize>,
+    },
+    /// Setzt eine Art von Wünschen zurück.
+    Clean(clean::Params),
     /// Schreibt die Wiedergabe als MIDI-Datei.
     Midi {
         path: PathBuf,
@@ -549,6 +561,7 @@ impl Editor {
             | Request::Templates { .. }
             | Request::Transport(_)
             | Request::Import { .. }
+            | Request::Wishes { .. }
             | Request::Musicxml { .. }
             | Request::Midi { .. }
             | Request::Folder { .. }
@@ -729,6 +742,7 @@ impl Editor {
             Request::Frame(change) => frames::change(&mut self.session, &change)?,
             Request::Movement(change) => frames::movement(&mut self.session, &change)?,
             Request::Pin(change) => frames::pin(&mut self.session, &change)?,
+            Request::Clean(params) => clean::run(self, params)?,
             Request::Remove { id } => place::discard(&mut self.session, &id)?,
             Request::Wedge(change) => wedges::change(&mut self.session, &change)?,
             Request::Line(change) => lines::change(&mut self.session, &change)?,
@@ -911,9 +925,12 @@ impl Editor {
                 self.hall = on;
                 json!({"recorded": self.bank.is_some()})
             }
-            Request::Import { path } => {
+            Request::Wishes { first, last } => {
+                clean::count(self.session.document(), &self.lens, first, last)?
+            }
+            Request::Import { path, take } => {
                 let before = self.session.revision().get();
-                let (editor, report) = foreign(&path)?;
+                let (editor, report) = foreign(&path, take)?;
                 self.replace(editor);
                 self.track(recovery::Effect::Settled, before);
                 return Ok(view::Reply::View(json!({"report": report})));
@@ -1018,7 +1035,7 @@ impl Editor {
 }
 
 /// Liest eine MIDI- oder MusicXML-Datei oder einen Projektordner als neues Stück mit Bericht.
-fn foreign(path: &std::path::Path) -> Result<(Editor, Vec<String>)> {
+fn foreign(path: &std::path::Path, take: musicxml::Take) -> Result<(Editor, Vec<String>)> {
     if path.is_dir() {
         let loaded = velin_format::read_folder(path)?;
         let mut editor = Editor::around(DocumentSession::new(loaded.document)?, None);
@@ -1032,7 +1049,7 @@ fn foreign(path: &std::path::Path) -> Result<(Editor, Vec<String>)> {
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         midi::import(&file, &name)
     } else {
-        musicxml::import(&velin_format::xml::read_music_xml(path)?)
+        musicxml::import_with(&velin_format::xml::read_music_xml(path)?, take)
     }
 }
 impl Editor {
@@ -1043,7 +1060,11 @@ impl Editor {
             .is_some_and(|e| e.eq_ignore_ascii_case("velin"));
         match own {
             true => Ok(velin_format::read_velin(path)?.document),
-            false => Ok(foreign(path)?.0.session.document().clone()),
+            false => Ok(foreign(path, musicxml::Take::default())?
+                .0
+                .session
+                .document()
+                .clone()),
         }
     }
 }

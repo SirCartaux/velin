@@ -1187,6 +1187,86 @@ QImage ScorePage::preview(int page, int width, bool dark) const {
     draw(painter, width / m_frame.width, dark, page);
     return image;
 }
+QImage ScorePage::snippet(int page, const QRectF& area, qreal dpi, bool white) const {
+    const auto scale = m_frame.paper.width() / m_frame.width / 25.4 * dpi;
+    const QSize size(static_cast<int>(std::round(area.width() * scale)),
+                     static_cast<int>(std::round(area.height() * scale)));
+    if (page < 0 || page >= pages() || size.isEmpty() || size.width() > 20000 ||
+        size.height() > 20000 || m_bars.size() != m_geometry.size() * m_frame.staves.size())
+        return {};
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    image.setDotsPerMeterX(static_cast<int>(std::round(dpi / 0.0254)));
+    image.setDotsPerMeterY(static_cast<int>(std::round(dpi / 0.0254)));
+    image.fill(white ? Qt::white : Qt::transparent);
+    QPainter painter(&image);
+    painter.setClipRect(image.rect());
+    painter.translate(-area.topLeft() * scale);
+    draw(painter, scale, false, page, Target::Image);
+    return image;
+}
+QRectF ScorePage::tighten(int page, const QRectF& area) const {
+    // Vier Bildpunkte je Einheit genügen für ein Vierzigstel Millimeter.
+    const auto dpi = 4 * 25.4 * m_frame.width / m_frame.paper.width();
+    const auto image = snippet(page, area, dpi, false);
+    int left = image.width();
+    int top = image.height();
+    int right = -1;
+    int bottom = -1;
+    for (int y = 0; y < image.height(); ++y) {
+        const auto* line = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+        for (int x = 0; x < image.width(); ++x)
+            if (qAlpha(line[x]) > 8) {
+                left = std::min(left, x);
+                right = std::max(right, x);
+                top = std::min(top, y);
+                bottom = y;
+            }
+    }
+    if (right < 0)
+        return area;
+    return QRectF(area.left() + left / 4., area.top() + top / 4., (right - left + 1) / 4.,
+                  (bottom - top + 1) / 4.);
+}
+QString ScorePage::saveSnippet(const QString& fileName, int page, const QRectF& area) const {
+    const auto suffix = QFileInfo(fileName).suffix().toLower();
+    const auto unit = m_frame.paper.width() / m_frame.width;
+    const auto error = QStringLiteral("Der Ausschnitt konnte nicht ausgegeben werden.");
+    if (page < 0 || page >= pages() || area.width() * unit < 1 || area.height() * unit < 1)
+        return error;
+    QSaveFile file(fileName);
+    if (!file.open(QIODevice::WriteOnly))
+        return file.errorString();
+    if (suffix == QStringLiteral("png")) {
+        const auto image = snippet(page, area, 300, false);
+        if (image.isNull() || !image.save(&file, "PNG"))
+            return error;
+    } else if (suffix == QStringLiteral("pdf")) {
+        QPdfWriter pdf(&file);
+        prepare(pdf, m_title);
+        pdf.setPageSize(QPageSize(area.size() * unit, QPageSize::Millimeter,
+                                  QStringLiteral("Ausschnitt"), QPageSize::ExactMatch));
+        QPainter painter(&pdf);
+        const auto scale = pdf.width() / area.width();
+        painter.setClipRect(QRectF(0, 0, pdf.width(), pdf.height()));
+        painter.translate(-area.topLeft() * scale);
+        draw(painter, scale, false, page, Target::Image);
+        if (!painter.end())
+            return error;
+    } else if (suffix == QStringLiteral("svg")) {
+        QSvgGenerator svg;
+        svg.setOutputDevice(&file);
+        svg.setResolution(254);
+        svg.setSize((area.size() * unit * 10).toSize());
+        svg.setViewBox(area);
+        svg.setTitle(m_title);
+        QPainter painter(&svg);
+        draw(painter, 1, false, page, Target::Image);
+        if (!painter.end())
+            return error;
+    } else
+        return QStringLiteral("Bitte .png, .svg oder .pdf wählen.");
+    return file.commit() ? QString() : file.errorString();
+}
 void ScorePage::prepare(QPdfWriter& pdf, const QString& title) const {
     pdf.setTitle(title);
     pdf.setCreator(QStringLiteral("Vélin"));

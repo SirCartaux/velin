@@ -30,6 +30,8 @@ Window {
     onDarkPaperChanged: refreshPaper()
     property bool english: false
     property int saveDelay: 500
+    /// Was aus MusicXML außer der Musik mitkommt: music, breaks oder look.
+    property string taking: "breaks"
     property string folder: ""
     property bool reduce: false
     property int viewMode: 0
@@ -44,7 +46,7 @@ Window {
     function lineName(l) {
         const s=frame.staves[Math.min(l,frame.staves.length-1)]
         if(s.parts===1)return s.name
-        const hand=["Rechte Hand","Linke Hand","Pedal"][s.part]
+        const hand=s.hands ? ["Rechte Hand","Linke Hand","Pedal","Zeile 4"][s.part]:"Zeile "+(s.part+1)
         return s.parts===frame.staves.length ? hand:s.name+", "+(s.part<2 ? hand.toLowerCase().replace("hand","Hand"):hand)
     }
     function selectLine(l) {
@@ -300,7 +302,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !picturePicker.visible && !printDialog.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !snip
     function copyNotes() {
         if(block || skip.length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
@@ -362,6 +364,21 @@ Window {
         const sign=selected.alterations[i]
         if(!english && sign===-1 && (p%7+7)%7===6)return "B"+(4+Math.floor(p/7))
         return letters[(p%7+7)%7]+["♭♭","♭","","♯","♯♯"][sign+2]+(4+Math.floor(p/7))
+    }
+    /// Name eines klingenden Tons nach seiner MIDI-Nummer und zurück.
+    function midiName(n) {
+        const german=["C","Cis","D","Es","E","F","Fis","G","As","A","B","H"], plain=["C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"]
+        return (english ? plain:german)[n%12]+(Math.floor(n/12)-1)
+    }
+    function midiOf(text) {
+        const m=text.trim().match(/^([A-Ha-h])(isis|eses|is|es|s|##|#|♯|bb|b|♭)?(-?\d)$/)
+        if(!m)return -1
+        const letter=m[1].toUpperCase(), sign=m[2] || ""
+        if(english && letter==="H" || sign==="s" && !["E","A"].includes(letter))return -1
+        const step={C:0,D:2,E:4,F:5,G:7,A:9,H:11,B:english ? 11:10}[letter]
+        const by=["isis","##"].includes(sign) ? 2:["is","#","♯"].includes(sign) ? 1:["eses","bb"].includes(sign) ? -2:!sign || !english && letter==="B" ? 0:-1
+        const n=(Number(m[3])+1)*12+step+by
+        return n>=0 && n<128 ? n:-1
     }
     property bool rest: false
     property int length: -2
@@ -983,7 +1000,7 @@ Window {
         const own=/\.velin$/i.test(path)
         // Dieselbe Datei steht nie in zwei Fenstern.
         if(own && velinBridge.showWork(path))return true
-        if(!send({op:own ? "open":"import",path:path}))return false
+        if(!send(own ? {op:"open",path:path}:{op:"import",path:path,take:taking}))return false
         resetPosition()
         const report=own ? []:stateData.selection.report
         if(!report.length)return true
@@ -1340,13 +1357,13 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning="Hier lässt sich kein weiteres Fenster öffnen."
     }
-    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
         // Ältere Einstellungen kennen nur Hell und Dunkel.
         scheme=own.scheme ?? (own.dark ? "dark":scheme); whitePaper=own.whitePaper ?? whitePaper
-        english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen
+        english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; taking=own.taking ?? taking; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen
         reduce=own.reduce ?? reduce; zoom=own.zoom ?? zoom
         preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; speed=own.speed ?? speed
         restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
@@ -1372,7 +1389,7 @@ Window {
     }
     /// Alles auf Anfang. Werke, Vorlagen und Sicherungen liegen woanders.
     function resetHabits() {
-        scheme="light"; dark=false; whitePaper=false; english=false; saveDelay=500; folder=""; pianoOpen=false
+        scheme="light"; dark=false; whitePaper=false; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false
         reduce=false; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
@@ -1612,7 +1629,7 @@ Window {
     Popup {
         id:ensembleDialog
         objectName:"ensembleDialog"
-        width:480; height:Math.min(root.height-140,592)
+        width:480; height:Math.min(root.height-140,634)
         x:Math.round((root.width-width)/2); y:100
         focus:true; modal:true; padding:16
         closePolicy:Popup.CloseOnEscape
@@ -1627,7 +1644,9 @@ Window {
             current=Math.max(0,Math.min(current,rows.length-1))
             partName.text=part.long
             partShort.text=part.short
+            showRange()
         }
+        function showRange() { const r=part.range;rangeLow.text=r ? root.midiName(r[0]):"";rangeHigh.text=r ? root.midiName(r[1]):"" }
         function find() { found=root.catalog(search.text).found; hit=0; matches.positionViewAtBeginning() }
         function change(command) {
             const done=root.send(Object.assign({op:"ensemble"},command))
@@ -1655,11 +1674,18 @@ Window {
             current=i
             partName.text=part.long
             partShort.text=part.short
+            showRange()
             parts.positionViewAtIndex(i,ListView.Contain)
         }
         function rename() {
             if(partName.text===part.long && partShort.text===part.short)return
             change({action:"name",index:current,name:partName.text,short:partShort.text})
+        }
+        function limit() {
+            const low=root.midiOf(rangeLow.text), high=root.midiOf(rangeHigh.text), old=part.range || []
+            if(low===old[0] && high===old[1])return
+            if(low<0 || high<0){root.warning="Töne heißen etwa C4, "+(root.english ? "F#3 oder Bb5":"Fis3 oder B5")+".";return}
+            change({action:"range",index:current,low:low,high:high})
         }
         onOpened: {
             root.stopPlayback()
@@ -1687,7 +1713,7 @@ Window {
             ListView {
                 id:parts
                 objectName:"ensembleParts"
-                width:448; height:Math.max(76,ensembleDialog.height-394); clip:true
+                width:448; height:Math.max(76,ensembleDialog.height-438); clip:true
                 boundsBehavior:Flickable.StopAtBounds
                 ScrollBar.vertical:ScrollBar {}
                 model:ensembleDialog.rows
@@ -1719,6 +1745,18 @@ Window {
                 spacing:8
                 FormField {id:partName;objectName:"partName";width:300;maximumLength:40;Accessible.name:"Name des Instruments";onEditingFinished:ensembleDialog.rename()}
                 FormField {id:partShort;objectName:"partShort";width:140;maximumLength:40;Accessible.name:"Kurzer Name";onEditingFinished:ensembleDialog.rename()}
+            }
+            Row {
+                spacing:8
+                Text {width:58;height:36;verticalAlignment:Text.AlignVCenter;text:"Umfang";color:root.muted;font.pixelSize:13}
+                FormField {id:rangeLow;objectName:"rangeLow";width:72;height:36;maximumLength:6;enabled:!!ensembleDialog.part.range;Accessible.name:"Tiefster klingender Ton";onEditingFinished:ensembleDialog.limit()}
+                Text {height:36;verticalAlignment:Text.AlignVCenter;text:"bis";color:root.muted;font.pixelSize:13}
+                FormField {id:rangeHigh;objectName:"rangeHigh";width:72;height:36;maximumLength:6;enabled:!!ensembleDialog.part.range;Accessible.name:"Höchster klingender Ton";onEditingFinished:ensembleDialog.limit()}
+                Item {width:22;height:1}
+                Text {height:36;verticalAlignment:Text.AlignVCenter;text:"Zeilen";color:root.muted;font.pixelSize:13}
+                Tool {objectName:"staffLess";y:2;text:"−";hint:"Unterste Zeile mit ihren Noten entfernen";enabled:ensembleDialog.part.staves>1;onClicked:ensembleDialog.change({action:"unstaff",index:ensembleDialog.current})}
+                Text {objectName:"staffCount";width:18;height:36;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;text:ensembleDialog.part.staves || 1;color:root.ink;font.pixelSize:14}
+                Tool {objectName:"staffMore";y:2;text:"+";hint:"Eine unabhängige Zeile darunter";enabled:!!ensembleDialog.part.range && ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"staff",index:ensembleDialog.current})}
             }
             Rectangle {width:448;height:1;color:root.separator}
             FormField {
@@ -2304,6 +2342,115 @@ Window {
                 Tool { text:"Volle Namen"; hint:"Die erste Zeile nennt die Instrumente wieder ganz"; chosen:movementPanel.own.names; onClicked:movementPanel.change({names:!movementPanel.own.names}) }
             }
             Text { visible:!!root.warning; width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning }
+        }
+    }
+    // Wünsche am Satzbild je Art, im gewählten Bereich oder im ganzen Stück.
+    Popup {
+        id: cleanPanel
+        objectName: "cleanPanel"
+        width: 400; padding: 16
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property var wishes: ({})
+        property var span: ({})
+        readonly property var kinds: [["stems","Hälse","Richtung und Länge"],["texts","Lagen","Verschobene Texte und Zeichen"],["spaces","Abstände","Raum vor Noten"],["breaks","Umbrüche","Zeilen und Seiten"]]
+        function count() { wishes=JSON.parse(velinBridge.request(JSON.stringify(Object.assign({op:"wishes"},span)))).wishes || ({}) }
+        onAboutToShow: {
+            const own=root.region()
+            span=root.block || root.rangeEnd>root.slot ? {first:root.barOf(own.slot),last:root.barOf(own.end-1)}:({})
+            root.warning=""; count()
+        }
+        onClosed: area.forceActiveFocus()
+        contentItem: Column {
+            spacing: 6
+            Text { text:"Satzbild bereinigen"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Text { text:cleanPanel.span.last===undefined ? "Im ganzen Stück. Eine Auswahl begrenzt es auf ihre Takte.":"Nur "+root.barSpan(cleanPanel.span.first,cleanPanel.span.last); color:root.muted; font.pixelSize:12 }
+            Repeater {
+                model: cleanPanel.kinds
+                Item {
+                    id: kindRow
+                    required property var modelData
+                    readonly property int own: cleanPanel.wishes[modelData[0]] || 0
+                    width: 368; height: 40
+                    Text { y:3; text:kindRow.modelData[1]+"   ·   "+(kindRow.own || "keine"); color:kindRow.own ? root.ink:root.muted; font.pixelSize:14 }
+                    Text { y:21; text:kindRow.modelData[2]; color:root.muted; font.pixelSize:11 }
+                    Tool { objectName:"clean-"+kindRow.modelData[0]; anchors.right:parent.right; y:4; text:"Zurücksetzen"; hint:kindRow.modelData[1]+" zurücksetzen, alles andere bleibt"; enabled:kindRow.own>0; onClicked:{if(root.send(Object.assign({op:"clean",class:kindRow.modelData[0]},cleanPanel.span)))cleanPanel.count()} }
+                }
+            }
+        }
+    }
+    // Ausschnitt einer Seite in Seiteneinheiten ab der Ecke des Papiers.
+    property var snip: null
+    readonly property real millimetre: sheetPage.width/sheetPage.mm[0]
+    function startSnip() {
+        stopPlayback(); writing=false; chosenPart=""
+        const own=block || selected ? region():{staff:0,to:frame.staves.length-1,slot:slot,end:slot+1}
+        const whole=!block && rangeEnd<=slot, row=rowOf(Math.min(own.slot,stateData.end-1)), at=placeOf(row), first=systems[row]
+        const last=(systems[row+1] || stateData.bars.length)-1, a=whole ? first:barOf(own.slot), b=whole ? last:Math.min(last,barOf(own.end-1))
+        const bars=stateData.bars, turn=at.page%2 ? sheetPage.turn:0
+        const left=a===first && own.slot<=bars[a].start || whole ? 20:own.slot===bars[a].start ? bars[a-1].right:sheet.xIn(own.slot)-8
+        const right=whole || own.end>=bars[b].start+bars[b].ticks ? bars[b].right+3:sheet.xIn(own.end)-6
+        const top=at.lines[whole ? 0:own.staff]-75, bottom=at.lines[whole ? at.lines.length-1:own.to]+75
+        snip={page:at.page,x:left+turn,y:top,w:right-left,h:bottom-top}
+        fitSnip()
+        warning="Ziehen verschiebt, die Griffe ändern die Größe   ·   ⏎ sichert   ·   ⌘C kopiert   ·   Esc schließt"
+        area.forceActiveFocus()
+        return true
+    }
+    function snipArea() { return Qt.rect(snip.x,snip.y,snip.w,snip.h) }
+    // Legt den Ausschnitt an das Gedruckte darin an.
+    function fitSnip() {
+        const r=velinBridge.tighten(snip.page,snipArea())
+        snip={page:snip.page,x:r.x,y:r.y,w:r.width,h:r.height}
+    }
+    function setSnip(x,y,w,h) {
+        const wide=frame.endless ? sheet.span:sheetPage.width, tall=seamless ? sheet.tall:sheetPage.height
+        w=Math.max(2*millimetre,Math.min(wide,w)); h=Math.max(2*millimetre,Math.min(tall,h))
+        snip={page:snip.page,x:Math.max(0,Math.min(wide-w,x)),y:Math.max(0,Math.min(tall-h,y)),w:w,h:h}
+    }
+    function sizeSnip(width,height) { setSnip(snip.x,snip.y,width ? width*millimetre:snip.w,height ? height*millimetre:snip.h) }
+    function snipKey(event) {
+        const key=event.key, way=arrows[key], by=millimetre*(event.modifiers & Qt.AltModifier ? 0.1:1)
+        if(way){if(event.modifiers & Qt.ShiftModifier)setSnip(snip.x,snip.y,snip.w+way[0]*by,snip.h+way[1]*by);else setSnip(snip.x+way[0]*by,snip.y+way[1]*by,snip.w,snip.h);return true}
+        if(key===Qt.Key_Escape){snip=null;warning="";return true}
+        if(key===Qt.Key_Return || key===Qt.Key_Enter){snipDialog.open();return true}
+        if(key===Qt.Key_C && event.modifiers & Qt.ControlModifier){copySnip();return true}
+        return false
+    }
+    function copySnip() { warning=velinBridge.copySnippet(snip.page,snipArea()) ? "Ausschnitt kopiert.":"Der Ausschnitt ist zu groß." }
+    Connections { target: root; enabled: !!root.snip; function onStateDataChanged() { root.snip=null } }
+    FileDialog {
+        id: snipDialog
+        fileMode: FileDialog.SaveFile
+        currentFolder: root.startFolder
+        defaultSuffix: ["png","svg","pdf"][selectedNameFilter.index] || "png"
+        nameFilters: ["Bild mit 300 dpi (*.png)","SVG (*.svg)","PDF (*.pdf)"]
+        onAccepted: {
+            const answer=velinBridge.saveSnippet(selectedFile,root.snip.page,root.snipArea())
+            root.warning=answer || "Ausschnitt gesichert."
+            if(!answer)root.snip=null
+        }
+    }
+    Rectangle {
+        objectName: "snipBar"
+        z: 3; visible: !!root.snip
+        width: snipTools.width+20; height: 48; radius: 12
+        x: Math.round(area.x+(area.width-width)/2); y: area.y+area.height-height-16
+        color: root.surface; border.color: root.separator
+        MouseArea { anchors.fill: parent }
+        Row {
+            id: snipTools
+            x: 10; y: 5; spacing: 6
+            FormField { objectName:"snipWidth"; width:66; maximumLength:6; Accessible.name:"Breite in Millimetern"; readonly property string own:root.snip ? (root.snip.w/root.millimetre).toFixed(1).replace(".",","):""; onOwnChanged:text=own; onEditingFinished:{const n=Number(text.replace(",","."));if(root.snip && n>0 && text!==own)root.sizeSnip(n,0);area.forceActiveFocus()} }
+            Text { height:38; verticalAlignment:Text.AlignVCenter; text:"×"; color:root.muted; font.pixelSize:14 }
+            FormField { objectName:"snipHeight"; width:66; maximumLength:6; Accessible.name:"Höhe in Millimetern"; readonly property string own:root.snip ? (root.snip.h/root.millimetre).toFixed(1).replace(".",","):""; onOwnChanged:text=own; onEditingFinished:{const n=Number(text.replace(",","."));if(root.snip && n>0 && text!==own)root.sizeSnip(0,n);area.forceActiveFocus()} }
+            Text { height:38; verticalAlignment:Text.AlignVCenter; text:"mm"; color:root.muted; font.pixelSize:13 }
+            Tool { objectName:"snipFit"; y:3; text:"Anlegen"; hint:"Bis an das Gedruckte verkleinern"; onClicked:root.fitSnip() }
+            Tool { objectName:"snipCopy"; y:3; text:"Kopieren"; hint:"Als Bild mit 300 dpi in die Zwischenablage (⌘C)"; onClicked:root.copySnip() }
+            Tool { objectName:"snipSave"; y:3; text:"Sichern …"; hint:"Als PNG, SVG oder PDF ohne Rand (⏎)"; chosen:true; onClicked:snipDialog.open() }
+            Tool { y:3; text:"×"; hint:"Schließen (Esc)"; onClicked:{root.snip=null;root.warning="";area.forceActiveFocus()} }
         }
     }
     // Zeichen der Musikschrift, für einen Text oder die gewählten Noten.
@@ -3360,6 +3507,9 @@ Window {
             root.mixerOpen=!root.mixerOpen
             return
         }
+        const cut=input.match(/^ausschnitt(?:\s+(\d+(?:[.,]\d+)?)(?:\s*[x×]\s*(\d+(?:[.,]\d+)?))?)?$/)
+        if(cut){commands.close();if(startSnip())sizeSnip(cut[1] ? Number(cut[1].replace(",",".")):0,cut[2] ? Number(cut[2].replace(",",".")):0);return}
+        if(input==="bereinigen"){commands.close();Qt.callLater(cleanPanel.open);return}
         if(input==="übersicht" || input==="seiten"){commands.close();pagesOpen=!pagesOpen;if(pagesOpen && seamless)warning="Die Seitenübersicht erscheint in der Seitenansicht.";return}
         if(input==="zeitachse"){commands.close();timeOpen=!timeOpen;return}
         if(input==="fenster"){commands.close();openWindow();return}
@@ -4909,7 +5059,7 @@ Window {
     Popup {
         id: settingsDialog
         objectName: "settingsDialog"
-        width: 520; height: 420
+        width: 560; height: 462
         x: Math.round((root.width-width)/2); y: 112
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -4925,7 +5075,8 @@ Window {
                     {key:"english",name:"Notennamen",all:[["H und B",false],["B und B♭",true]]},
                     {key:"preview",name:"Ton bei Eingabe",all:[["an",true],["aus",false]]},
                     {key:"reduce",name:"Animationen",all:[["an",false],["aus",true]]},
-                    {key:"saveDelay",name:"Sicherung spätestens nach",all:[["½ s",500],["5 s",5000],["30 s",30000],["2 min",120000]]}
+                    {key:"saveDelay",name:"Sicherung spätestens nach",all:[["½ s",500],["5 s",5000],["30 s",30000],["2 min",120000]]},
+                    {key:"taking",name:"Aus MusicXML mitnehmen",all:[["nur Musik","music"],["Umbrüche","breaks"],["auch Hälse und Lagen","look"]]}
                 ]
                 delegate: Row {
                     id: preference
@@ -5218,6 +5369,7 @@ Window {
         ScrollBar.horizontal: ScrollBar {}
         Keys.onPressed: function(event) {
             const key = event.key
+            if(root.snip){event.accepted=root.snipKey(event);return}
             if(event.modifiers & Qt.AltModifier && !root.proof){
                 if(root.chosenPart && root.partInfo.boxes && root.partKey(event)){event.accepted=true;return}
                 if(key===Qt.Key_Left || key===Qt.Key_Right)root.shiftNotes({step:key===Qt.Key_Left ? -1:1})
@@ -5902,6 +6054,64 @@ Window {
                     }
                 }
             }
+            // Rahmen des Ausschnitts. Ziehen daneben beginnt einen neuen.
+            MouseArea {
+                objectName: "snipField"
+                anchors.fill: parent; visible: !!root.snip; z: 5
+                cursorShape: Qt.CrossCursor; preventStealing: true
+                property var from: null
+                onPressed: function(mouse) { const page=sheet.pageOf(mouse.x,mouse.y);area.forceActiveFocus();from={page:page,x:(mouse.x-sheet.columnLeft(page))/sheet.unit,y:(mouse.y-sheet.pageTop(page))/sheet.unit} }
+                onPositionChanged: function(mouse) {
+                    if(!from)return
+                    const x=(mouse.x-sheet.columnLeft(from.page))/sheet.unit, y=(mouse.y-sheet.pageTop(from.page))/sheet.unit
+                    if(Math.hypot(x-from.x,y-from.y)*sheet.unit<6)return
+                    root.snip={page:from.page,x:0,y:0,w:1,h:1}
+                    root.setSnip(Math.min(x,from.x),Math.min(y,from.y),Math.abs(x-from.x),Math.abs(y-from.y))
+                }
+                onReleased: from=null
+                onCanceled: from=null
+            }
+            Item {
+                id: snipBox
+                objectName: "snipBox"
+                readonly property var own: root.snip || ({page:0,x:0,y:0,w:0,h:0})
+                visible: !!root.snip; z: 6
+                x: sheet.columnLeft(own.page)+own.x*sheet.unit; y: sheet.pageTop(own.page)+own.y*sheet.unit
+                width: own.w*sheet.unit; height: own.h*sheet.unit
+                Rectangle { anchors.fill: parent; anchors.margins: -2; color: Qt.alpha(root.sheetInk,0.04); border.color: root.sheetInk; border.width: 1.5 }
+                MouseArea {
+                    anchors.fill: parent; cursorShape: Qt.SizeAllCursor; preventStealing: true
+                    property var from: null
+                    onPressed: function(mouse) { const at=mapToItem(sheet,mouse.x,mouse.y);area.forceActiveFocus();from={x:at.x,y:at.y,own:root.snip} }
+                    onPositionChanged: function(mouse) { if(!from)return;const at=mapToItem(sheet,mouse.x,mouse.y);root.setSnip(from.own.x+(at.x-from.x)/sheet.unit,from.own.y+(at.y-from.y)/sheet.unit,from.own.w,from.own.h) }
+                    onReleased: from=null
+                    onCanceled: from=null
+                }
+                Repeater {
+                    model: [[0,0],[0.5,0],[1,0],[0,0.5],[1,0.5],[0,1],[0.5,1],[1,1]]
+                    Rectangle {
+                        id: snipGrip
+                        required property var modelData
+                        objectName: "snipGrip-"+modelData.join("-")
+                        width: 10; height: 10; radius: 3; color: root.sheetPaper; border.color: root.sheetInk; border.width: 1.5
+                        x: modelData[0]*snipBox.width-5; y: modelData[1]*snipBox.height-5
+                        MouseArea {
+                            anchors.fill: parent; anchors.margins: -5; preventStealing: true
+                            cursorShape: snipGrip.modelData[0]===0.5 ? Qt.SizeVerCursor:snipGrip.modelData[1]===0.5 ? Qt.SizeHorCursor:snipGrip.modelData[0]===snipGrip.modelData[1] ? Qt.SizeFDiagCursor:Qt.SizeBDiagCursor
+                            property var from: null
+                            onPressed: function(mouse) { const at=mapToItem(sheet,mouse.x,mouse.y);from={x:at.x,y:at.y,own:root.snip} }
+                            onPositionChanged: function(mouse) {
+                                if(!from)return
+                                const at=mapToItem(sheet,mouse.x,mouse.y), o=from.own, dx=(at.x-from.x)/sheet.unit, dy=(at.y-from.y)/sheet.unit, g=snipGrip.modelData
+                                const x0=o.x+(g[0]===0 ? dx:0), x1=o.x+o.w+(g[0]===1 ? dx:0), y0=o.y+(g[1]===0 ? dy:0), y1=o.y+o.h+(g[1]===1 ? dy:0)
+                                root.setSnip(Math.min(x0,x1),Math.min(y0,y1),Math.abs(x1-x0),Math.abs(y1-y0))
+                            }
+                            onReleased: from=null
+                            onCanceled: from=null
+                        }
+                    }
+                }
+            }
             MouseArea {
                 id: pointer
                 anchors.fill: parent; hoverEnabled: true
@@ -6170,6 +6380,7 @@ Window {
                         MenuItem { text:"Neuer Satz ab diesem Takt …     /satz";enabled:root.barOf(root.slot)>0;onTriggered:root.addMovement("") }
                     }
                     MenuItem { text:"Seite einrichten …";onTriggered:pageDialog.open() }
+                    MenuItem { objectName:"cleanItem"; text:"Satzbild bereinigen …     /bereinigen";onTriggered:cleanPanel.open() }
                     Menu {
                         title: "Takte davor wiederholen"
                         MenuItem { text:"Ein Takt     /faulenzer";onTriggered:root.repeatBars(1) }
@@ -6233,6 +6444,7 @@ Window {
                     MenuItem { text:"Fokus"; onTriggered:root.viewMode=1 }
                     MenuItem { text:"Druckprobe"; onTriggered:root.viewMode=2 }
                     MenuItem { text:"Drucken …     ⌘P"; onTriggered:printDialog.open() }
+                    MenuItem { objectName:"snipItem"; text:"Ausschnitt als Bild …     /ausschnitt"; onTriggered:root.startSnip() }
                     MenuSeparator {}
                     MenuItem { text:"Seiten untereinander"; checkable:true; checked:root.pagesAcross===1; enabled:!root.seamless; onTriggered:root.pagesAcross=1 }
                     MenuItem { text:"Doppelseiten"; checkable:true; checked:root.pagesAcross===2; enabled:!root.seamless; onTriggered:root.pagesAcross=2 }

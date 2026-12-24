@@ -7,6 +7,8 @@ use velin_instruments::{Family, PROFILES, Profile, StaffClef, TEMPLATES, profile
 
 /// Mehr Zeilen passen mit lesbarem Abstand nicht auf eine Seite.
 const MAX_STAVES: usize = 16;
+/// Zeilen eines einzelnen Instruments.
+pub(super) const MOST: usize = 4;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
@@ -25,6 +27,20 @@ pub(super) enum Change {
         index: usize,
         name: String,
         short: String,
+    },
+    /// Klingender Tonumfang als MIDI-Nummern.
+    Range {
+        index: usize,
+        low: u8,
+        high: u8,
+    },
+    /// Eine weitere unabhängige Zeile unter den vorhandenen.
+    Staff {
+        index: usize,
+    },
+    /// Entfernt die unterste Zeile samt ihren Noten.
+    Unstaff {
+        index: usize,
     },
 }
 
@@ -155,24 +171,44 @@ pub(super) fn compose(
 
 /// Entfernt, was nur zu diesem Instrument gehört.
 fn detach(all: &mut Ensemble, part: &Instrument) {
-    let staves: Vec<_> = part.staves.iter().map(Staff::id).collect();
+    clear(all, &part.staves);
+    all.tracks.retain(|t| Some(t.id()) != part.sound_channel);
+    all.marks.retain(|mark| {
+        !matches!(mark.scope, MarkScope::Instrument { instrument_id } if instrument_id == part.id())
+    });
+}
+/// Entfernt, was an diesen Zeilen und ihren Noten hängt.
+fn clear(all: &mut Ensemble, lines: &[Staff]) {
+    let staves: Vec<_> = lines.iter().map(Staff::id).collect();
     let mut heads = std::collections::HashSet::new();
-    let measures = part.staves.iter().flat_map(|s| &s.measures);
+    let measures = lines.iter().flat_map(|s| &s.measures);
     for event in measures.flat_map(|m| m.voices.voices.iter().flatten()) {
+        heads.insert(event.id());
         if let EventKind::Chord { heads: list } = &event.kind {
             heads.extend(list.iter().map(NoteHead::id));
         }
     }
     all.tuplets.retain(|t| !staves.contains(&t.staff_id));
-    all.tracks.retain(|t| Some(t.id()) != part.sound_channel);
     all.marks.retain(|mark| {
         let scoped = match mark.scope {
-            MarkScope::Instrument { instrument_id } => instrument_id == part.id(),
-            MarkScope::Staff { staff_id } => staves.contains(&staff_id),
+            MarkScope::Staff { staff_id } | MarkScope::Voice { staff_id, .. } => {
+                staves.contains(&staff_id)
+            }
             _ => false,
         };
-        let tied =
-            matches!(mark.anchor, MarkAnchor::TwoHeads { first, .. } if heads.contains(&first));
+        let tied = match mark.anchor {
+            MarkAnchor::Head { head_id: id } | MarkAnchor::Event { event_id: id } => {
+                heads.contains(&id)
+            }
+            MarkAnchor::TwoHeads {
+                first,
+                second: last,
+            }
+            | MarkAnchor::EventRange { first, last } => {
+                heads.contains(&first) || heads.contains(&last)
+            }
+            _ => false,
+        };
         !scoped && !tied
     });
 }
@@ -240,6 +276,83 @@ pub(super) fn change(session: &mut DocumentSession, change: Change) -> Result<()
             (part.long_name, part.short_name) = (name, short);
             "Instrument benennen"
         }
+        Change::Range { index, low, high } => {
+            let part = all.instruments.get_mut(index).ok_or(missing)?;
+            if part.kit.is_some() {
+                return Err("Schlagwerk hat keinen Tonumfang.".into());
+            }
+            if low > high || high > 127 {
+                return Err("Der tiefste Ton liegt unter dem höchsten.".into());
+            }
+            let pitch = |n: u8| Rational64::new(i64::from(n), 1).map(|n| SoundingPitch::new(n, 0));
+            let (low, high) = (pitch(low)?, pitch(high)?);
+            let whole = SoundingRange::new(low, high);
+            // Die bequeme Lage des Katalogs gilt, soweit sie hineinpasst.
+            let easy = match profile(&part.profile_id) {
+                Some(p) => SoundingRange::new(pitch(p.comfortable.0)?, pitch(p.comfortable.1)?),
+                None => whole,
+            };
+            let under = |a: SoundingPitch, b: SoundingPitch| a.semitones() < b.semitones();
+            let from = if under(easy.low, low) { low } else { easy.low };
+            let to = if under(high, easy.high) {
+                high
+            } else {
+                easy.high
+            };
+            let easy = if under(to, from) {
+                whole
+            } else {
+                SoundingRange::new(from, to)
+            };
+            let range = Some(PlayingRange::new(easy, whole));
+            if part.playing_range == range {
+                return Ok(());
+            }
+            part.playing_range = range;
+            "Tonumfang ändern"
+        }
+        Change::Staff { index } => {
+            let part = all.instruments.get_mut(index).ok_or(missing)?;
+            if part.kit.is_some() {
+                return Err("Schlagwerk bleibt auf einer Zeile.".into());
+            }
+            if part.staves.len() >= MOST {
+                return Err(format!("Ein Instrument hat höchstens {MOST} Zeilen.").into());
+            }
+            let last = part.staves.last().ok_or(missing)?;
+            let mut staff = Staff::new(id()?, part.id(), last.staff_type);
+            let start = TimeAnchor::measure_start(score.measures[0].id());
+            let clef = last.clef_track.first().ok_or(missing)?.clef;
+            staff.clef_track.push(ClefChange::new(id()?, start, clef));
+            for change in &last.key_track {
+                let own = KeyChange::new(id()?, change.anchor, change.signature.clone());
+                staff.key_track.push(own);
+            }
+            let bars = score.measures.iter();
+            staff.measures = bars.map(|m| StaffMeasure::empty(m.id())).collect();
+            part.staves.push(staff);
+            fits(&all.instruments)?;
+            "Zeile hinzufügen"
+        }
+        Change::Unstaff { index } => {
+            let part = all.instruments.get_mut(index).ok_or(missing)?;
+            if part.staves.len() < 2 {
+                return Err("Die letzte Zeile bleibt erhalten.".into());
+            }
+            let last = part.staves.pop().ok_or(missing)?;
+            // Köpfe dieses Instruments auf der entfernten Zeile kehren heim.
+            let most = part.staves.len() as i64;
+            for (i, staff) in part.staves.iter_mut().enumerate() {
+                let events = staff.measures.iter_mut();
+                for event in events.flat_map(|m| m.voices.voices.iter_mut().flatten()) {
+                    if i as i64 + i64::from(event.look.staff) >= most {
+                        event.look.staff = 0;
+                    }
+                }
+            }
+            clear(&mut all, &[last]);
+            "Zeile entfernen"
+        }
     };
     all.staves = view_staves(&all.instruments);
     let kept: Vec<_> = all.staves.iter().map(|s| s.staff_id).collect();
@@ -289,6 +402,7 @@ pub(super) fn list(doc: &Document, lens: &Lens) -> Value {
         json!({
             "name": name.0, "long": part.long_name, "short": part.short_name,
             "profile": part.profile_id, "staves": part.staves.len(), "kept": kept.contains(&part.id()),
+            "range": part.playing_range.map(|r| [r.extended.low, r.extended.high].map(|p| p.semitones().numerator() / p.semitones().denominator())),
             "bars": (0..score.measures.len()).filter(sounds).count()
         })
     });
@@ -415,7 +529,8 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
                 "y": y, "clef": look.glyph, "clef_y": look.y, "middle": look.middle, "shift": look.shift,
                 "id": staff.id().to_string(), "home": home, "instrument": parts[i], "part": k, "parts": part.staves.len(),
                 "name": names[i].0, "short": names[i].1,
-                "sounds": part.transposition.chromatic_semitones()
+                "sounds": part.transposition.chromatic_semitones(),
+                "hands": profile(&part.profile_id).is_some_and(|p| p.staves.len() > 1)
             });
             if let Some(kit) = &part.kit {
                 row["kit"] = kit::describe(kit)?;

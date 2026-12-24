@@ -3421,3 +3421,191 @@ fn ms287_musicxml_keeps_anchors_and_rational_lengths() {
     let text = |e: &Editor| super::musicxml::export(e.session.document()).unwrap();
     assert_eq!(text(&again), text(&e));
 }
+/// Eine MusicXML-Datei im Ordner für Zwischenstände.
+fn sheet_file(text: &str) -> PathBuf {
+    let path = std::env::temp_dir().join(format!("{}.musicxml", id().unwrap()));
+    std::fs::write(&path, text).unwrap();
+    path
+}
+/// MS-289: Dieselbe Datei kommt mit und ohne ihre Umbrüche herein.
+#[test]
+fn ms289_breaks_come_along_only_when_wanted() {
+    let mut e = new(16, "4/4", &["piano"]);
+    ok(
+        &mut e,
+        json!({"op":"breaks","list":[{"bar":3,"kind":"line"},{"bar":7,"kind":"page"}]}),
+    );
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let take = |take: Value| {
+        let mut own = Editor::new().unwrap();
+        let mut wish = json!({"op":"import","path":path});
+        if !take.is_null() {
+            wish["take"] = take;
+        }
+        ok(&mut own, wish);
+        let bars = state(&mut own)["bars"].as_array().unwrap().clone();
+        let set = bars.iter().enumerate();
+        let set = set.filter(|b| b.1["wrap"].is_string() && b.1["wrap"] != "free");
+        let set: Vec<_> = set.map(|b| (b.0, b.1["wrap"].clone())).collect();
+        (set, bars[3]["first"].clone(), bars[7]["first"].clone())
+    };
+    let own = vec![(3, json!("line")), (7, json!("page"))];
+    assert_eq!(
+        take(json!("breaks")),
+        (own.clone(), json!(true), json!(true))
+    );
+    assert_eq!(take(Value::Null).0, own);
+    let bare = take(json!("music"));
+    assert_eq!(bare.0, []);
+    assert_ne!((&bare.1, &bare.2), (&json!(true), &json!(true)));
+    std::fs::remove_file(path).unwrap();
+}
+/// MS-290: Hälse, Lagen, Abstände und Umbrüche einer Vorlage gehen einzeln
+/// zurück, die anderen Arten bleiben.
+#[test]
+fn ms290_each_kind_of_wish_resets_alone() {
+    let tone = |step: &str, stem: &str| {
+        format!(
+            "<note><pitch><step>{step}</step><octave>5</octave></pitch><duration>1</duration>\
+             <type>quarter</type><stem>{stem}</stem></note>"
+        )
+    };
+    let words = "<direction><direction-type><words relative-x=\"15\" relative-y=\"-20\">dolce</words>\
+                 </direction-type></direction>";
+    let bar = |head: &str, body: &str| format!("<measure>{head}{body}</measure>");
+    let four = ["C", "D", "E", "F"].map(|s| tone(s, "up")).concat();
+    let time = "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>";
+    let text = format!(
+        "<score-partwise><part-list><score-part id='P1'><part-name>Violine</part-name></score-part>\
+         </part-list><part id='P1'>{}{}</part></score-partwise>",
+        bar(time, &format!("{words}{four}")),
+        bar("<print new-system='yes'/>", &four),
+    );
+    let path = sheet_file(&text);
+    let mut e = Editor::new().unwrap();
+    ok(&mut e, json!({"op":"import","path":path}));
+    let wishes = |e: &mut Editor| ok(e, json!({"op":"wishes"}))["wishes"].clone();
+    assert_eq!(
+        wishes(&mut e),
+        json!({"stems":0,"texts":0,"spaces":0,"breaks":1})
+    );
+    ok(&mut e, json!({"op":"import","path":path,"take":"look"}));
+    std::fs::remove_file(path).unwrap();
+    ok(
+        &mut e,
+        json!({"op":"room","kind":"note","staff":0,"slot":0,"to":300}),
+    );
+    let full = json!({"stems":8,"texts":1,"spaces":1,"breaks":1});
+    assert_eq!(wishes(&mut e), full);
+    let text = found(&mut e, "text")
+        .into_iter()
+        .chain(found(&mut e, "expression"));
+    let part = format!("mark/{}", text.last().unwrap()["id"].as_str().unwrap());
+    // 15 und 20 Zehntel nach rechts und unten.
+    assert_eq!(state(&mut e)["placements"][&part], json!([150, 200]));
+    let music = events(&mut e, 0);
+    for class in ["stems", "texts", "spaces", "breaks"] {
+        ok(&mut e, json!({"op":"clean","class":class}));
+        let mut left = full.clone();
+        left[class] = json!(0);
+        assert_eq!(wishes(&mut e), left, "{class}");
+        assert_eq!(events(&mut e, 0), music);
+        ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(wishes(&mut e), full);
+    }
+    // Nur im zweiten Takt.
+    ok(
+        &mut e,
+        json!({"op":"clean","class":"stems","first":1,"last":1}),
+    );
+    assert_eq!(wishes(&mut e)["stems"], 4);
+}
+/// MS-065: Namen und Tonumfang gehören dem Instrument.
+#[test]
+fn ms065_names_and_range_belong_to_the_instrument() {
+    let mut e = new(24, "4/4", &["violin", "violoncello"]);
+    ok(
+        &mut e,
+        json!({"op":"ensemble","action":"name","index":0,"name":"Solovioline","short":"Solo"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"ensemble","action":"range","index":0,"low":60,"high":72}),
+    );
+    put(&mut e, 0, 0, 7, -2);
+    put(&mut e, 0, Q, 8, -2);
+    put(&mut e, 0, 2 * Q, -1, -2);
+    let beyond = |e: &mut Editor| -> Vec<Value> {
+        let all = state(e)["events"].as_array().unwrap().clone();
+        let own = all.iter().filter(|n| n["staff"] == 0);
+        own.map(|n| n["beyond"].clone()).collect()
+    };
+    assert_eq!(beyond(&mut e)[..3], [json!(0), json!(2), json!(2)]);
+    let mut again = reopened(&mut e);
+    let own = state(&mut again);
+    let staff = &own["frame"]["staves"][0];
+    assert_eq!(
+        (&staff["name"], &staff["short"]),
+        (&json!("Solovioline"), &json!("Solo"))
+    );
+    let list = ok(&mut again, json!({"op":"instruments"}));
+    assert_eq!(list["instruments"][0]["range"], json!([60, 72]));
+    assert_eq!(beyond(&mut again)[..3], [json!(0), json!(2), json!(2)]);
+    ok(
+        &mut e,
+        json!({"op":"ensemble","action":"range","index":0,"low":55,"high":100}),
+    );
+    assert_eq!(beyond(&mut e)[..3], [json!(0), json!(0), json!(0)]);
+    let bad = json!({"op":"ensemble","action":"range","index":0,"low":80,"high":70});
+    assert!(e.request(bad.to_string().as_bytes())["error"].is_string());
+}
+/// MS-066: Ein Klavier bekommt eine dritte, unabhängige Zeile.
+#[test]
+fn ms066_a_third_staff_stands_on_its_own() {
+    let mut e = new(4, "4/4", &["piano", "violin"]);
+    put(&mut e, 0, 0, 4, 0);
+    put(&mut e, 1, 0, -7, 0);
+    put(&mut e, 2, 0, 9, 0);
+    ok(&mut e, json!({"op":"ensemble","action":"staff","index":0}));
+    let staves = state(&mut e)["frame"]["staves"].as_array().unwrap().clone();
+    let parts: Vec<_> = staves.iter().map(|s| s["parts"].clone()).collect();
+    assert_eq!(parts, [3, 3, 3, 1]);
+    put(&mut e, 2, 4 * Q, -5, 0);
+    assert_eq!(events(&mut e, 0).len(), 1);
+    assert_eq!(events(&mut e, 1).len(), 1);
+    assert_eq!(events(&mut e, 2).len(), 1);
+    // Die Geige rückt samt ihrer Note eine Zeile weiter.
+    assert_eq!(events(&mut e, 3).len(), 1);
+    assert_eq!(heard(&e).len(), 4);
+    let mut again = reopened(&mut e);
+    assert_eq!(events(&mut again, 2), events(&mut e, 2));
+    // Auch MusicXML trägt drei Zeilen.
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut back = Editor::new().unwrap();
+    ok(&mut back, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    for staff in 0..4 {
+        assert_eq!(events(&mut back, staff), events(&mut e, staff));
+    }
+    write_on(&mut e, 2, 4 * Q, "sotto");
+    ok(
+        &mut e,
+        json!({"op":"ensemble","action":"unstaff","index":0}),
+    );
+    assert_eq!(
+        state(&mut e)["frame"]["staves"].as_array().unwrap().len(),
+        3
+    );
+    assert_eq!(events(&mut e, 2).len(), 1);
+    assert_eq!(heard(&e).len(), 3);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(heard(&e).len(), 4);
+}
+fn write_on(e: &mut Editor, staff: usize, slot: usize, text: &str) {
+    ok(
+        e,
+        json!({"op":"text","kind":"text","staff":staff,"slot":slot,"text":text}),
+    );
+}

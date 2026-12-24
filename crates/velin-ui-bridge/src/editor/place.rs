@@ -470,6 +470,24 @@ pub(super) fn wrap(doc: &Document, lens: &Lens, bars: &mut [velin_layout::Bar]) 
         }
     }
 }
+/// Umbrüche der Partitur nach ihrem Takt, ohne gesperrte Zeilen.
+pub(super) fn wishes(doc: &Document) -> std::collections::HashMap<usize, ViewBreakKind> {
+    let view = master(doc).map(|i| &doc.views[i]);
+    let all = view.into_iter().flat_map(|v| &v.local_breaks);
+    let bars = all
+        .filter(|b| b.kind != ViewBreakKind::Keep)
+        .filter_map(|b| {
+            let bar = doc.scores[0].measure_index(b.anchor.measure_id()?)?;
+            Some((bar, b.kind))
+        });
+    bars.collect()
+}
+/// Takte, vor denen die Ansicht einen Umbruch wünscht.
+pub(super) fn broken(doc: &Document, lens: &Lens) -> Vec<usize> {
+    let all = view(doc, lens).into_iter().flat_map(|v| &v.local_breaks);
+    let bars = all.filter_map(|b| doc.scores[0].measure_index(b.anchor.measure_id()?));
+    bars.collect()
+}
 /// Setzt Wünsche vor Takten. Der erste Takt beginnt immer eine Zeile.
 pub(super) fn breaks(session: &mut DocumentSession, lens: &Lens, wishes: &[Break]) -> Result<()> {
     let measures = &session.document().scores[0].measures;

@@ -27,6 +27,13 @@ class ScorePage final : public QQuickPaintedItem {
     [[nodiscard]] int pages() const;
     /// Eine Seite als kleines Bild, leer außerhalb des Stücks.
     [[nodiscard]] QImage preview(int page, int width, bool dark) const;
+    /// Ein Ausschnitt in Seiteneinheiten ohne Rand und mit durchsichtigem
+    /// Grund, gezählt ab der Ecke des Papiers.
+    [[nodiscard]] QImage snippet(int page, const QRectF& area, qreal dpi, bool white) const;
+    /// Derselbe Ausschnitt als PNG, SVG oder PDF in seiner wahren Größe.
+    QString saveSnippet(const QString& fileName, int page, const QRectF& area) const;
+    /// Der kleinste Ausschnitt, der alles Gedruckte dieses Bereichs enthält.
+    [[nodiscard]] QRectF tighten(int page, const QRectF& area) const;
     /// Titel und Papier eines PDFs, danach folgen beliebig viele Ansichten.
     void prepare(QPdfWriter& pdf, const QString& title) const;
     /// Alle Seiten der gezeigten Ansicht. `more` beginnt mit einer neuen Seite.
