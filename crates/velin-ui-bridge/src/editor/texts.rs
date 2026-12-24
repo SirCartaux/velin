@@ -255,7 +255,9 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const Q: usize = 48;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
+    const Q: usize = TickGrid::WHOLE / 4;
 
     fn ok(e: &mut Editor, command: Value) -> Value {
         let reply = e.request(command.to_string().as_bytes());
@@ -298,9 +300,9 @@ mod tests {
         put(&mut e, "text", 1, 0, "solo");
         put(&mut e, "score", 2, 0, "Ruhig fließend");
         put(&mut e, "mark", 0, 0, "");
-        let state = put(&mut e, "mark", 0, 5 * 192 + 60, "");
+        let state = put(&mut e, "mark", 0, (5 * 192 + 60) * U, "");
         assert_eq!(values(&state, "mark"), ["A", "B"]);
-        let state = put(&mut e, "mark", 0, 2 * 192, "");
+        let state = put(&mut e, "mark", 0, 2 * 192 * U, "");
         assert_eq!(values(&state, "mark"), ["A", "B", "C"]);
         for index in 0..3 {
             let state = part(&mut e, Some(index));
@@ -355,10 +357,10 @@ mod tests {
         );
         ok(
             &mut e,
-            json!({"op":"insert","staff":0,"slot":192,"pitch":7,"length":0}),
+            json!({"op":"insert","staff":0,"slot":192 * U,"pitch":7,"length":0}),
         );
         put(&mut e, "chord", 0, 0, "C/E");
-        let state = put(&mut e, "chord", 0, 192 + 2 * Q, "n.c.");
+        let state = put(&mut e, "chord", 0, 6 * Q, "n.c.");
         assert_eq!(values(&state, "chord"), ["C/E", "N.C."]);
         let heard = |e: &Editor| -> Vec<_> {
             let score = &e.session.document().scores[0];
@@ -375,7 +377,7 @@ mod tests {
         );
         // Ausgeschrieben stehen dieselben Töne in der freien linken Hand.
         put(&mut e, "chord", 1, 0, "Fm7");
-        put(&mut e, "chord", 1, 192, "B");
+        put(&mut e, "chord", 1, 192 * U, "B");
         let state = ok(&mut e, json!({"op":"realize","staff":2,"slot":0}));
         let low: Vec<_> = state["events"]
             .as_array()
@@ -386,7 +388,7 @@ mod tests {
             .collect();
         assert_eq!(low.len(), 8);
         assert_eq!(low[0], (json!(0), json!([-4, -2, 0, 2])));
-        assert_eq!(low[1], (json!(192), json!([-1, 1, 3])));
+        assert_eq!(low[1], (json!(192 * U), json!([-1, 1, 3])));
     }
     /// Symbole folgen dem Tonartwechsel und der geschriebenen Ansicht.
     #[test]
@@ -399,7 +401,7 @@ mod tests {
         put(&mut e, "chord", 0, 0, "Bbmaj7/D");
         let state = part(&mut e, Some(0));
         assert_eq!(values(&state, "chord"), ["Cmaj7/E"]);
-        let state = put(&mut e, "chord", 0, 192, "Dm");
+        let state = put(&mut e, "chord", 0, 192 * U, "Dm");
         assert_eq!(values(&state, "chord"), ["Cmaj7/E", "Dm"]);
         let state = part(&mut e, None);
         assert_eq!(values(&state, "chord"), ["B♭maj7/D", "Cm"]);

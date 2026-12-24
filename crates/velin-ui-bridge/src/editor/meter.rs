@@ -147,6 +147,7 @@ mod tests {
         for slot in [0, 8, 16].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
+                tuplet: None,
                 dotted: false,
                 lane: 0.into(),
                 slot,
@@ -184,6 +185,7 @@ mod tests {
         let mut editor = Editor::new()?;
         editor.edit(Request::Insert(notes::Insert {
             triplet: false,
+            tuplet: None,
             dotted: false,
             lane: 0.into(),
             slot: 6 * E,

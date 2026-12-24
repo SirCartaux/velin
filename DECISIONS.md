@@ -522,6 +522,10 @@ Die Suche läuft über das Befehlsfeld. Zuletzt geöffnete Stücke liegen in den
 
 `MidiInput` verbindet sich über CoreMIDI und übergibt nur Anschlag und Loslassen an den Fensterfaden. Tasten innerhalb von 30 ms bilden einen Akkord. Der Kern bestimmt die Schreibweise aus der klingenden Tonart und rechnet für transponierende Instrumente zurück, es klingt also immer, was gespielt wurde. Ein vorhandener Einsatz behält seine Dauer und tauscht die Töne. Ohne Auswahl hört Vélin auf alle Geräte. Die Audioverarbeitung ist nicht beteiligt.
 
+### DEC-0060 — Feines Zeitraster und freie Teilungen
+
+Eine Ganze hat 20160 statt 192 Schritte. Damit sind Teilungen durch 3, 5, 7 und 9 bis zu kurzen Werten ganzzahlig und klingen ohne Rundung im Raster. Andere Teiler wie 11 weist Vélin mit einer Meldung ab, statt sie zu verfälschen. Gespeichert werden weiterhin Brüche, vorhandene Dateien ändern sich nicht. Der Zeitverlauf der Wiedergabe (`clock.rs`) besteht jetzt aus Abschnitten gleichen oder gleichmäßig wachsenden Tempos statt aus einem Eintrag je Schritt. Alle früheren Sollzeiten der Tests blieben unverändert, nur die Positionsangaben der Beispiele sind umgerechnet. Verschachtelte Teilungen (MS-106) zeigt die Ansicht noch nicht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -259,6 +259,8 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
 
     fn ok(e: &mut Editor, command: Value) -> Value {
         let reply = e.request(command.to_string().as_bytes());
@@ -275,7 +277,7 @@ mod tests {
         for staff in 0..parts.len() {
             ok(
                 &mut e,
-                json!({"op":"insert","staff":staff,"slot":staff*192,"pitch":2,"length":0}),
+                json!({"op":"insert","staff":staff,"slot":staff*192 * U,"pitch":2,"length":0}),
             );
         }
         e

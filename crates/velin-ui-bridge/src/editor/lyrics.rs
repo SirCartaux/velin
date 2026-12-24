@@ -339,7 +339,8 @@ pub(super) fn arrange(
 #[cfg(test)]
 mod tests {
     use super::*;
-    const Q: usize = 48;
+    const V: u64 = TickGrid::WHOLE as u64 / 192;
+    const Q: usize = TickGrid::WHOLE / 4;
 
     fn ok(e: &mut Editor, command: Value) -> Value {
         let reply = e.request(command.to_string().as_bytes());
@@ -405,7 +406,7 @@ mod tests {
         let mut e = melody(4);
         let state = sing(&mut e, 0, 1, "Al-le mei-ne Ent-chen\nZwei drei");
         let slots: Vec<_> = words(&state, 1).into_iter().map(|w| w.0).collect();
-        assert_eq!(slots, [0, 48, 96, 144]);
+        assert_eq!(slots, [0, 48 * V, 96 * V, 144 * V]);
         assert_eq!(names(&state, 2), ["Zwei", "drei"]);
         assert_eq!(state["selection"]["rest"], "Ent-chen");
         ok(&mut e, json!({"op":"undo"}));
@@ -414,7 +415,7 @@ mod tests {
         ok(&mut e, json!({"op":"erase","staff":0,"slot":2*Q,"pitch":3}));
         let state = sing(&mut e, 0, 1, "Ja so");
         let slots: Vec<_> = words(&state, 1).into_iter().map(|w| w.0).collect();
-        assert_eq!(slots, [0, 144]);
+        assert_eq!(slots, [0, 144 * V]);
     }
     /// MS-217: Melisma über vier Noten und den Zeilenumbruch.
     #[test]
@@ -423,16 +424,16 @@ mod tests {
         let state = sing(&mut e, 14 * Q, 1, "Glo___ria");
         assert_eq!(
             words(&state, 1),
-            [(14 * 48, "Glo".into()), (17 * 48, "ria".into())]
+            [(14 * 48 * V, "Glo".into()), (17 * 48 * V, "ria".into())]
         );
         let lines = state["marks"][0]["lines"].as_array().unwrap();
         let rows: Vec<_> = lines.iter().map(|l| l[0].as_u64().unwrap()).collect();
         assert_eq!(rows, [0, 1]);
         let column = |slot: usize| {
-            let bar = &state["bars"][slot / 192];
+            let bar = &state["bars"][slot / (4 * Q)];
             let origin = bar["origin"].as_f64().unwrap();
             let end = bar["columns"][1][1].as_f64().unwrap();
-            origin + (end - origin) * (slot % 192) as f64 / 192.
+            origin + (end - origin) * (slot % (4 * Q)) as f64 / (4 * Q) as f64
         };
         let end = lines[1][2].as_f64().unwrap();
         assert!((end - column(16 * Q) - 11.).abs() < 0.01, "{end}");

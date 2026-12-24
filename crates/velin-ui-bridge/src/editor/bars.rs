@@ -12,11 +12,12 @@ fn length(text: &str) -> Result<usize> {
     let (top, bottom) = text.trim().split_once('/').ok_or(wrong)?;
     let top = top.trim().parse::<i64>().map_err(|_| wrong)?;
     let bottom = bottom.trim().parse::<i64>().map_err(|_| wrong)?;
-    if !(1..=192).contains(&top) || !(1..=192).contains(&bottom) {
+    let sensible = 1..=TickGrid::WHOLE as i64;
+    if !sensible.contains(&top) || !sensible.contains(&bottom) {
         return Err(wrong.into());
     }
     let ticks = TickGrid::ticks(Rational64::new(top, bottom)?)?;
-    if ticks < TickGrid::value(TickGrid::SHORTEST, false)? {
+    if !ticks.is_multiple_of(TickGrid::value(TickGrid::SHORTEST, false)?) {
         return Err(wrong.into());
     }
     Ok(ticks)
@@ -168,6 +169,8 @@ pub(super) fn barline(session: &mut DocumentSession, bar: usize, kind: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
     const Q: usize = 2 * TickGrid::EIGHTH;
     fn ask(e: &mut Editor, command: &Value) -> Value {
         e.request(command.to_string().as_bytes())
@@ -207,9 +210,9 @@ mod tests {
         assert_eq!(bars.len(), 17);
         assert_eq!(
             (&bars[0]["ticks"], &bars[0]["pickup"]),
-            (&json!(24), &json!(true))
+            (&json!(24 * U), &json!(true))
         );
-        assert_eq!(bars[1]["start"], 24);
+        assert_eq!(bars[1]["start"], 24 * U);
         // Vorzeichen, Schlüssel, Taktart und Tempo stehen vor dem Auftakt.
         assert_eq!(
             (&bars[0]["fifths"], &bars[0]["numerator"]),
@@ -224,7 +227,7 @@ mod tests {
         assert!(
             events
                 .iter()
-                .any(|n| n["slot"] == 24 && n["pitches"] == json!([0]))
+                .any(|n| n["slot"] == 24 * U && n["pitches"] == json!([0]))
         );
         // Eine Viertel passt nicht hinein, ein Achtel schon.
         let long = json!({"op":"insert","staff":0,"slot":0,"length":-2,"pitch":4});
@@ -255,7 +258,7 @@ mod tests {
         assert!(ask(&mut e, &json!({"op":"pickup","text":""}))["error"].is_string());
         good(&mut e, &json!({"op":"undo"}));
         good(&mut e, &json!({"op":"pickup","text":"3/8"}));
-        assert_eq!(state(&mut e)["bars"][0]["ticks"], 72);
+        assert_eq!(state(&mut e)["bars"][0]["ticks"], 72 * U);
         good(&mut e, &json!({"op":"pickup","text":""}));
         let after = state(&mut e);
         assert_eq!(after["bars"], before["bars"]);
@@ -275,9 +278,9 @@ mod tests {
         let now = state(&mut e);
         assert_eq!(
             (&now["bars"][0]["ticks"], &now["bars"][0]["numerator"]),
-            (&json!(24), &json!(3))
+            (&json!(24 * U), &json!(3))
         );
-        assert_eq!(now["bars"][1]["ticks"], 144);
+        assert_eq!(now["bars"][1]["ticks"], 144 * U);
         assert_eq!(now["bars"][1]["changed"], false);
     }
     #[test]

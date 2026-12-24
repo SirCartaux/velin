@@ -386,7 +386,7 @@ impl Signs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const Q: usize = 48;
+    const Q: usize = TickGrid::WHOLE / 4;
 
     fn ask(e: &mut Editor, command: &Value) -> Value {
         e.request(command.to_string().as_bytes())

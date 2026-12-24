@@ -1,6 +1,6 @@
 //! Lautstärke je Instrument und, wo ausdrücklich zugewiesen, je Stimme.
 use crate::{Result, dynamic};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use velin_model::{Mark, MarkParameters, MarkScope, ObjectId, Score};
 
 /// Geltungsbereich: ein Instrument oder nur eine Stimme einer Zeile.
@@ -14,41 +14,69 @@ enum Attack {
     Sforzato,
     FortePiano,
 }
+/// Gabel nach der Auflösung: Verlauf und Ende ihrer Wirkung.
+#[derive(Clone, Copy)]
+struct Slope {
+    from: usize,
+    to: usize,
+    /// Letzte Position, an der sie gilt.
+    until: usize,
+    initial: u8,
+    target: u8,
+}
 #[derive(Default)]
 struct Track {
-    levels: Vec<Option<u8>>,
+    levels: BTreeMap<usize, u8>,
     attacks: HashMap<usize, Attack>,
     ramps: Vec<(usize, usize, bool)>,
+    slopes: Vec<Slope>,
 }
 impl Track {
-    /// Grundwerte samt Zwischenstufen aller Gabeln.
-    fn filled(&self) -> Vec<Option<u8>> {
-        let mut levels = self.levels.clone();
-        let mut ramps = self.ramps.clone();
-        ramps.sort_unstable();
-        for (from, to, up) in ramps {
-            let initial = levels[..=from].iter().rev().flatten().next();
-            let initial = initial.copied().unwrap_or(NORMAL);
-            let target = levels[to].unwrap_or(if up {
+    /// Löst die Gabeln der Reihe nach auf. Eine gesetzte Dynamik oder eine
+    /// frühere Gabel beendet ihre Wirkung.
+    fn settle(&mut self) {
+        self.ramps.sort_unstable();
+        for (from, to, up) in std::mem::take(&mut self.ramps) {
+            let initial = self.at(from).unwrap_or(NORMAL);
+            let target = self.exact(to).unwrap_or(if up {
                 initial.saturating_add(16).min(127)
             } else {
                 initial.saturating_sub(16)
             });
-            for (i, item) in levels.iter_mut().enumerate().take(to + 1).skip(from + 1) {
-                if item.is_some() {
-                    break;
-                }
-                let ratio = (i - from) as f64 / (to - from) as f64;
-                let level = f64::from(initial) + (f64::from(target) - f64::from(initial)) * ratio;
-                *item = Some(level.round_ties_even() as u8);
+            let set = self.levels.range(from + 1..).next().map(|l| *l.0);
+            let earlier = self.slopes.iter().filter(|s| s.until > from);
+            let earlier = earlier.map(|s| s.from.max(from) + 1);
+            let taken = earlier.chain(set).min().unwrap_or(usize::MAX);
+            let until = to.min(taken - 1);
+            if until > from {
+                self.slopes.push(Slope {
+                    from,
+                    to,
+                    until,
+                    initial,
+                    target,
+                });
             }
         }
-        let mut level = None;
-        for item in &mut levels {
-            level = item.or(level);
-            *item = level;
+    }
+    /// An dieser Position festgelegter Pegel.
+    fn exact(&self, at: usize) -> Option<u8> {
+        if let Some(level) = self.levels.get(&at) {
+            return Some(*level);
         }
-        levels
+        let own = |s: &&Slope| s.from < at && at <= s.until;
+        self.slopes.iter().find(own).map(|s| {
+            let ratio = (at - s.from) as f64 / (s.to - s.from) as f64;
+            let (initial, target) = (f64::from(s.initial), f64::from(s.target));
+            (initial + (target - initial) * ratio).round_ties_even() as u8
+        })
+    }
+    /// Zuletzt festgelegter Pegel.
+    fn at(&self, at: usize) -> Option<u8> {
+        let set = self.levels.range(..=at).next_back().map(|l| *l.0);
+        let slopes = self.slopes.iter().filter(|s| s.from < at);
+        let last = slopes.map(|s| s.until.min(at)).chain(set).max()?;
+        self.exact(last)
     }
 }
 const NORMAL: u8 = 80;
@@ -58,16 +86,14 @@ pub(crate) struct Levels {
     lines: Vec<ObjectId>,
     /// Zu jeder Zeile ihr Instrument.
     owners: Vec<usize>,
-    slots: usize,
     tracks: HashMap<Owner, Track>,
 }
 /// Fertige Werte zum Nachschlagen.
 pub(crate) struct Heard {
     levels: Levels,
-    filled: HashMap<Owner, Vec<Option<u8>>>,
 }
 impl Levels {
-    pub fn new(score: &Score, slots: usize) -> Self {
+    pub fn new(score: &Score) -> Self {
         let parts = score.instruments.iter().enumerate();
         Self {
             parts: score.instruments.iter().map(|i| i.id()).collect(),
@@ -75,7 +101,6 @@ impl Levels {
             owners: parts
                 .flat_map(|(i, part)| part.staves.iter().map(move |_| i))
                 .collect(),
-            slots,
             tracks: HashMap::new(),
         }
     }
@@ -91,11 +116,7 @@ impl Levels {
             }
             _ => return Err(missing),
         };
-        let slots = self.slots;
-        Ok(self.tracks.entry(owner).or_insert_with(|| Track {
-            levels: vec![None; slots + 1],
-            ..Track::default()
-        }))
+        Ok(self.tracks.entry(owner).or_default())
     }
     pub fn set(&mut self, mark: &Mark, at: usize) -> Result<()> {
         let MarkParameters::Text(text) = &mark.parameters else {
@@ -108,9 +129,11 @@ impl Levels {
             }
             "fp" => {
                 track.attacks.insert(at, Attack::FortePiano);
-                track.levels[at] = Some(dynamic("p")?);
+                track.levels.insert(at, dynamic("p")?);
             }
-            _ => track.levels[at] = Some(dynamic(text)?),
+            _ => {
+                track.levels.insert(at, dynamic(text)?);
+            }
         }
         Ok(())
     }
@@ -122,11 +145,9 @@ impl Levels {
         self.track(mark.scope)?.ramps.push((from, to, up));
         Ok(())
     }
-    pub fn heard(self) -> Heard {
-        Heard {
-            filled: self.tracks.iter().map(|(k, t)| (*k, t.filled())).collect(),
-            levels: self,
-        }
+    pub fn heard(mut self) -> Heard {
+        self.tracks.values_mut().for_each(Track::settle);
+        Heard { levels: self }
     }
 }
 impl Heard {
@@ -134,7 +155,7 @@ impl Heard {
     pub fn at(&self, staff: usize, voice: usize, slot: usize, accent: u8) -> (u8, u8) {
         let part = Owner::Part(self.levels.owners[staff]);
         let own = Owner::Voice(staff, voice);
-        let level = |owner| self.filled.get(&owner).and_then(|l| l[slot]);
+        let level = |owner| self.levels.tracks.get(&owner)?.at(slot);
         // Eine ausdrücklich der Stimme gegebene Dynamik geht vor.
         let (owner, base) = match level(own) {
             Some(level) => (own, level),

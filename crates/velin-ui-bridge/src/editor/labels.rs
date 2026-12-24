@@ -484,6 +484,8 @@ fn chords(marks: &mut [Value], sheet: &mut Sheet<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
 
     fn ok(e: &mut Editor, command: Value) -> Value {
         let reply = e.request(command.to_string().as_bytes());
@@ -511,12 +513,12 @@ mod tests {
         for (staff, pitch) in [(0, -9), (1, 9)] {
             ok(
                 &mut e,
-                json!({"op":"insert","staff":staff,"slot":4*192,"pitch":pitch,"length":-2}),
+                json!({"op":"insert","staff":staff,"slot":4*192 * U,"pitch":pitch,"length":-2}),
             );
         }
         let state = ok(
             &mut e,
-            json!({"op":"expression","staff":0,"slot":4*192,"text":"ff"}),
+            json!({"op":"expression","staff":0,"slot":4*192 * U,"text":"ff"}),
         );
         let wide = systems(&state);
         assert_eq!(wide[0], plain[0]);

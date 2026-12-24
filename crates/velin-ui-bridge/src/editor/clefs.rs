@@ -200,7 +200,9 @@ pub(super) fn without(score: &Score, bar: usize) -> Result<Option<Box<dyn EditCo
 #[cfg(test)]
 mod tests {
     use super::*;
-    const BAR: usize = 192;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
+    const BAR: usize = TickGrid::WHOLE;
 
     fn ok(e: &mut Editor, command: Value) -> Value {
         let reply = e.request(command.to_string().as_bytes());
@@ -241,7 +243,7 @@ mod tests {
         let sound = sounds(&e);
         let state = ok(
             &mut e,
-            json!({"op":"clef","staff":0,"slot":2*BAR+48,"text":"bass"}),
+            json!({"op":"clef","staff":0,"slot":2*BAR+48*U,"text":"bass"}),
         );
         assert_eq!([head(&state, 1), head(&state, 2)], [3., -3.]);
         assert_eq!(state["events"][2]["pitches"], json!([0]));

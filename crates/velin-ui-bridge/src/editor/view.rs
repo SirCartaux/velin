@@ -238,7 +238,7 @@ impl Editor {
             || !(1..=MAX_BARS).contains(&score.measures.len())
             || score.instruments.iter().any(|i| !i.change_lane.is_empty())
             || !score.time_tracks.is_empty()
-            || score.tuplets.iter().any(|t| !notes::is_triplet(t))
+            || score.tuplets.iter().any(|t| t.parent.is_some())
             || score.measures.iter().enumerate().any(|(i, m)| {
                 (m.is_pickup() && i > 0)
                     || m.is_unmeasured()
@@ -369,6 +369,14 @@ impl Editor {
                         }
                         None => 0,
                     };
+                    let group = e.tuplet_ids.first();
+                    let group = group.and_then(|id| score.tuplets.iter().find(|t| t.id() == *id));
+                    let ratio = group.map(|t| (t.ratio.actual(), t.ratio.normal()));
+                    let share = match (ratio, group.map(|t| t.number_format)) {
+                        (Some(ratio), Some(TupletNumberFormat::Ratio)) => ratio,
+                        (_, None | Some(TupletNumberFormat::None)) => (0, 0),
+                        (ratio, _) => (ratio.map_or(0, |r| r.0), 0),
+                    };
                     let mut own = signs.of(e.id());
                     own.names
                         .extend(small.names.iter().map(|n| (*n).to_owned()));
@@ -390,6 +398,10 @@ impl Editor {
                         !held.is_empty(),
                         tuplet > 0
                     )?;
+                    if let Some(ratio) = ratio {
+                        text.pop();
+                        write!(text, r#","ratio":[{},{}]}}"#, ratio.0, ratio.1)?;
+                    }
                     for (key, list) in [
                         ("signs", serde_json::to_string(&own.names)?),
                         ("fingers", serde_json::to_string(&fingers)?),
@@ -413,6 +425,8 @@ impl Editor {
                         ties: tied,
                         held,
                         tuplet: u8::try_from(tuplet)?,
+                        share,
+                        open: group.is_some_and(|t| t.bracket == TupletBracket::Hide),
                         voice,
                         signs: own.signs,
                         strokes: own.strokes,
@@ -498,6 +512,8 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
 
     /// Baut aus Änderungen den vollen Zustand nach, wie die Oberfläche.
     fn merge(old: &mut Vec<Value>, cut: &Value) {
@@ -516,19 +532,19 @@ mod tests {
         let commands = [
             json!({"op":"state"}),
             insert(0, -2),
-            insert(96, -4),
-            insert(108, -5),
-            json!({"op":"insert","staff":1,"slot":120,"pitch":-7,"length":-1}),
-            insert(100, 0),
+            insert(96 * U, -4),
+            insert(108 * U, -5),
+            json!({"op":"insert","staff":1,"slot":120 * U,"pitch":-7,"length":-1}),
+            insert(100 * U, 0),
             json!({"op":"key","first":2,"last":4,"text":"es-moll","notes":"keep"}),
             json!({"op":"key","first":2,"last":4,"text":"ges-dur","notes":"keep"}),
             json!({"op":"extend","after":0,"count":3}),
-            json!({"op":"shift","staff":0,"slot":0,"last":0,"target":192}),
+            json!({"op":"shift","staff":0,"slot":0,"last":0,"target":192 * U}),
             json!({"op":"undo"}),
             json!({"op":"undo"}),
             json!({"op":"expression","staff":0,"slot":0,"text":"mf"}),
             json!({"op":"create","count":16,"meter":"6/8","title":"Neu"}),
-            insert(12, -4),
+            insert(12 * U, -4),
             json!({"op":"undo"}),
         ];
         for (step, mut command) in commands.into_iter().enumerate() {

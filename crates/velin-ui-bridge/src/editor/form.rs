@@ -342,7 +342,9 @@ pub(super) fn problem(score: &Score) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const BAR: usize = 192;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
+    const BAR: usize = TickGrid::WHOLE;
     fn options(repeats: bool) -> velin_playback::Options {
         velin_playback::Options {
             linear: !repeats,
@@ -541,7 +543,7 @@ mod tests {
         );
         ok(
             &mut e,
-            json!({"op":"insert","staff":0,"slot":144,"pitch":3,"length":0}),
+            json!({"op":"insert","staff":0,"slot":144 * U,"pitch":3,"length":0}),
         );
         set(&mut e, "repeat", 2, 2, json!({}));
         let score = &e.session.document().scores[0];

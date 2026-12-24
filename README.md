@@ -32,7 +32,6 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `/segno`, `/coda`, `/zur coda`, `/fine`, `/d.c. al fine`, `/d.s. al coda`, `/ohne form` | Sprünge und ihre Ziele |
 | `/triller`, `/mordent`, `/doppelschlag`, `/tremolo 2`, `/atem`, `/zäsur 1,5`, `/finger 1 3 5`, `/abstrich`, `/ohne zeichen` | Zeichen an der Note oder Auswahl, auch als Knöpfe unter „Eigenschaften“. |
 | `/stimme 2 p` | Dynamik nur für eine Stimme. `/fp` klingt stark an und leise weiter. |
-| ⌘3 | Triole. Beim Schreiben entstehen fortlaufend Dreiergruppen, in der Auswahl wird der Einsatz geteilt oder wieder zusammengefasst. |
 | Punkt | Werte von der Ganzen bis zur Zweiunddreißigstel punktieren oder den Punkt entfernen |
 | Taktart in der Werkzeugleiste oder / | Zum Beispiel `7/8 2+2+3` eingeben, Geltungsbereich prüfen und übernehmen. Die Taktzahl bleibt erhalten. Zu lange Noten werden vorab gemeldet. |
 | − / = / + | Erniedrigen, auflösen oder erhöhen |
@@ -69,6 +68,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | „Takte“ unten rechts, Auftakt, oder `/auftakt 1/8`, `/ohne auftakt` | Auftakt setzen, in der Länge ändern oder entfernen. Takt 1 ist der erste volle Takt. |
 | „Takte“ unten rechts, Taktstrich am Ende, oder `/taktstrich doppelt` | Einfach, doppelt, gestrichelt, gepunktet, Schlussstrich oder unsichtbar |
 | MIDI-Tastatur | Im Schreibmodus setzen gemeinsam gespielte Tasten einen Akkord und gehen einen Schritt weiter. Sonst erklingen sie nur. Gerät und Schreibweise stehen im Tempomenü. |
+| ⌘2 bis ⌘9 | Duole, Triole, Quartole, Quintole, Sextole, Septole und Nonole. In der Auswahl teilt derselbe Befehl den Einsatz neu, noch einmal gedrückt fasst er ihn zusammen. Freie Verhältnisse wie `7:5` gehen über `/`. Zahl, Verhältnis und Klammer stehen im Menü der Taste. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

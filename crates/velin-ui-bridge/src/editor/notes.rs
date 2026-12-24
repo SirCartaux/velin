@@ -26,6 +26,8 @@ pub(super) struct Insert {
     /// Beginnt an einer freien Stelle eine Triole aus diesem Wert.
     #[serde(default)]
     pub triplet: bool,
+    /// Andere Teilung statt der Triole.
+    pub tuplet: Option<Shape>,
 }
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Resize {
@@ -68,6 +70,7 @@ pub(super) struct Enter {
     pub dotted: bool,
     #[serde(default)]
     pub triplet: bool,
+    pub tuplet: Option<Shape>,
     /// Klingende Tasten, C4 ist 60.
     pub midi: Vec<u8>,
     /// „sharps“ oder „flats“, sonst nach der Tonart.
@@ -85,9 +88,49 @@ pub(super) struct Tie {
     pub dotted: bool,
 }
 
-/// Drei Werte in der Zeit von zweien, ohne äußere Teilung.
-pub(super) fn is_triplet(tuplet: &Tuplet) -> bool {
-    tuplet.parent.is_none() && (tuplet.ratio.actual(), tuplet.ratio.normal()) == (3, 2)
+/// So viele Werte in der Zeit von so vielen.
+pub(super) type Shape = (u8, u8);
+const TRIPLET: Shape = (3, 2);
+/// Teilt einen Einsatz oder fasst seine Gruppe wieder zusammen.
+#[derive(Clone, Copy, Deserialize)]
+pub(super) struct Divide {
+    #[serde(flatten)]
+    pub lane: Lane,
+    pub slot: usize,
+    pub tuplet: Option<Shape>,
+}
+/// Zahl und Klammer einer Gruppe.
+#[derive(Clone, Copy, Deserialize)]
+pub(super) struct Number {
+    #[serde(flatten)]
+    pub lane: Lane,
+    pub slot: usize,
+    pub number: Option<TupletNumberFormat>,
+    pub bracket: Option<bool>,
+}
+fn named((actual, _): Shape) -> &'static str {
+    match actual {
+        2 => "Duole",
+        3 => "Triole",
+        4 => "Quartole",
+        5 => "Quintole",
+        6 => "Sextole",
+        7 => "Septole",
+        9 => "Nonole",
+        _ => "Gruppe",
+    }
+}
+/// Geschriebene Länge als klingende Länge innerhalb der Gruppe.
+fn shrink(ticks: usize, (actual, normal): Shape) -> Result<usize> {
+    let scaled = ticks * usize::from(normal);
+    if actual < 2 || normal == 0 || actual == normal || !scaled.is_multiple_of(actual.into()) {
+        return Err("Möglich sind Teilungen durch 2, 3, 5, 7 und 9 bis zu kurzen Werten.".into());
+    }
+    Ok(scaled / usize::from(actual))
+}
+pub(super) fn shape_of(score: &Score, group: ObjectId) -> Option<Shape> {
+    let own = score.tuplets.iter().find(|t| t.id() == group)?;
+    Some((own.ratio.actual(), own.ratio.normal()))
 }
 
 /// Köpfe mit abgehendem und ankommendem Haltebogen.
@@ -367,7 +410,7 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
         };
         let concert = work.concert(place.lane, place.slot);
         let value = (insert.length, insert.dotted);
-        let ticks = TickGrid::value(value.0, value.1)?;
+        TickGrid::value(value.0, value.1)?;
         let written = match insert.pitch {
             // Eingegeben wird klingend, gespeichert wie geschrieben.
             Some(step) => Some(concert.store(entered(work, insert, step)?)?),
@@ -375,13 +418,11 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
         };
         let Some(event) = work.at(place.lane, place.slot)? else {
             let pitches: Vec<_> = written.into_iter().collect();
-            if !insert.triplet {
+            let shape = insert.tuplet.or(insert.triplet.then_some(TRIPLET));
+            let Some(shape) = shape else {
                 return work.put_long(place, value, &pitches, Vec::new());
-            }
-            if insert.dotted {
-                return Err("Eine Triole beginnt mit einem Wert ohne Punkt.".into());
-            }
-            return start_triplet(work, place, insert.length, 2 * ticks, &pitches);
+            };
+            return start_tuplet(work, place, value, shape, &pitches);
         };
         match (&event.kind, written) {
             (EventKind::Rest(_), None) => {}
@@ -488,14 +529,11 @@ pub(super) fn enter(session: &mut DocumentSession, wanted: &Enter) -> Result<()>
             return Ok(());
         }
         let value = (wanted.length, wanted.dotted);
-        if !wanted.triplet {
+        let shape = wanted.tuplet.or(wanted.triplet.then_some(TRIPLET));
+        let Some(shape) = shape else {
             return work.put_long(place, value, &pitches, Vec::new());
-        }
-        if wanted.dotted {
-            return Err("Eine Triole beginnt mit einem Wert ohne Punkt.".into());
-        }
-        let ticks = TickGrid::value(value.0, false)?;
-        start_triplet(work, place, value.0, 2 * ticks, &pitches)
+        };
+        start_tuplet(work, place, value, shape, &pitches)
     })
 }
 
@@ -520,59 +558,76 @@ pub(super) fn write_spans(
     })
 }
 
-/// Drei gleiche Werte, der erste mit den Tönen, der Rest als Pausen.
-fn start_triplet(
+/// Gleiche Werte, der erste mit den Tönen, der Rest als Pausen.
+fn start_tuplet(
     work: &mut Work<'_>,
     place: Place,
-    length: i8,
-    total: usize,
+    (length, dotted): (i8, bool),
+    shape: Shape,
     pitches: &[WrittenPitch],
 ) -> Result<()> {
     let Place { lane, slot } = place;
-    let end = slot + total;
+    let name = named(shape);
+    if dotted {
+        return Err(format!("Eine {name} beginnt mit einem Wert ohne Punkt.").into());
+    }
+    let part = shrink(TickGrid::value(length, false)?, shape)?;
+    let end = slot + usize::from(shape.0) * part;
     let bar = work.grid.locate(slot)?.0;
     if end > work.grid.bounds()[bar + 1] {
-        return Err("Die Triole reicht über den Taktstrich hinaus.".into());
+        return Err(format!("Die {name} reicht über den Taktstrich hinaus.").into());
     }
     if !work.is_free(lane, slot, end, &[])? {
-        return Err("Zu wenig Platz für eine Triole bis zum nächsten Einsatz.".into());
+        let text = format!("Zu wenig Platz für eine {name} bis zum nächsten Einsatz.");
+        return Err(text.into());
     }
-    let group = triplet_at(work, place, end, length)?;
-    for i in 0..3 {
+    let group = work.group(place, end, length, shape)?;
+    for i in 0..usize::from(shape.0) {
         let place = Place {
             lane,
-            slot: slot + i * total / 3,
+            slot: slot + i * part,
         };
         let pitches = if i == 0 { pitches } else { &[] };
         work.put(place, (length, false), pitches, Some(group))?;
     }
     Ok(())
 }
-fn triplet_at(work: &mut Work<'_>, place: Place, end: usize, length: i8) -> Result<ObjectId> {
-    TickGrid::value(length, false)?;
-    let tuplet = Tuplet::new(
-        id()?,
-        work.line(place.lane)?.id(),
-        place.lane.number()?,
-        work.grid.anchor(place.slot)?,
-        work.grid.anchor(end)?,
-        TupletRatio::new(2, 3)?,
-        NoteValue::new(length)?,
-    );
-    let id = tuplet.id();
-    work.edit.tuplets.push(tuplet);
-    Ok(id)
+impl Work<'_> {
+    /// Neue Gruppe von einem Einsatz bis `end`.
+    fn group(&mut self, place: Place, end: usize, unit: i8, shape: Shape) -> Result<ObjectId> {
+        let tuplet = Tuplet::new(
+            id()?,
+            self.line(place.lane)?.id(),
+            place.lane.number()?,
+            self.grid.anchor(place.slot)?,
+            self.grid.anchor(end)?,
+            TupletRatio::new(shape.1, shape.0)?,
+            NoteValue::new(unit)?,
+        );
+        let id = tuplet.id();
+        self.edit.tuplets.push(tuplet);
+        Ok(id)
+    }
 }
 
-pub(super) fn triplet(session: &mut DocumentSession, place: Place) -> Result<()> {
-    let names = ("tuplet.toggle", "Triole ändern", "Toggle triplet");
+/// Teilt einen Einsatz. Dieselbe Teilung noch einmal oder keine Angabe fasst
+/// eine Gruppe zusammen, eine andere teilt sie neu.
+pub(super) fn divide(session: &mut DocumentSession, wanted: Divide) -> Result<()> {
+    let names = ("tuplet.toggle", "Teilung ändern", "Change tuplet");
     run(session, names, |work| {
-        let event = work.chosen(place)?;
-        let (bar, _) = work.grid.locate(place.slot)?;
-        if let Some(&group) = event.tuplet_ids.first() {
-            // Zurück zu einem Einsatz über die ganze Dauer.
-            let members: Vec<_> = work.spans(place.lane, bar)?;
-            let members: Vec<_> = members
+        let lane = wanted.lane;
+        let event = work.chosen(Place {
+            lane,
+            slot: wanted.slot,
+        })?;
+        let (bar, _) = work.grid.locate(wanted.slot)?;
+        let old = event.tuplet_ids.first().copied();
+        let own = old.and_then(|group| shape_of(work.score, group));
+        let shape = wanted.tuplet.or(own.is_none().then_some(TRIPLET));
+        let shape = shape.filter(|s| own != Some(*s));
+        let (keep, start, total) = if let Some(group) = old {
+            let spans = work.spans(lane, bar)?;
+            let members: Vec<_> = spans
                 .iter()
                 .filter(|s| s.2.tuplet_ids.contains(&group))
                 .collect();
@@ -581,39 +636,80 @@ pub(super) fn triplet(session: &mut DocumentSession, place: Place) -> Result<()>
                 .filter(|s| matches!(s.2.kind, EventKind::Chord { .. }));
             let keep = notes.next().unwrap_or(&members[0]).2.id();
             if notes.next().is_some() {
-                return Err("Die Triole enthält mehrere Töne. Lösche sie zuerst.".into());
+                let name = named(own.unwrap_or(TRIPLET));
+                let text = format!("Die {name} enthält mehrere Töne. Lösche sie zuerst.");
+                return Err(text.into());
             }
-            let (start, end) = (members[0].0, members[members.len() - 1].1);
-            let value = split(end - start, true)?;
-            let [value] = value[..] else {
+            let start = members[0].0;
+            (keep, start, members[members.len() - 1].1 - start)
+        } else {
+            (event.id(), wanted.slot, work.grid.duration(event)?)
+        };
+        let place = Place { lane, slot: start };
+        let (value, group) = if let Some(shape) = shape {
+            let units = (TickGrid::SHORTEST..=0).rev();
+            let mut units = units.filter(|n| {
+                TickGrid::value(*n, false).is_ok_and(|t| t * usize::from(shape.1) == total)
+            });
+            let unit = units.next().ok_or_else(|| {
+                let (actual, normal) = shape;
+                format!("Diese Dauer lässt sich nicht in {actual} statt {normal} Werte teilen.")
+            })?;
+            let group = work.group(place, start + total, unit, shape)?;
+            ((unit, false), Some(group))
+        } else {
+            let [value] = split(total, true)?[..] else {
                 return Err("Diese Dauer braucht mehr als einen Notenwert.".into());
             };
-            let offset = work.grid.locate(start)?.1;
-            let events = work.edit.events_mut(place.lane, bar)?;
-            events.retain(|e| e.id() == keep || !e.tuplet_ids.contains(&group));
-            for event in events.iter_mut().filter(|e| e.id() == keep) {
-                event.tuplet_ids.clear();
-                event.offset = offset;
-                event.base_value = NoteValue::new(value.0)?;
-                event.dots = if value.1 { Dots::ONE } else { Dots::NONE };
+            (value, None)
+        };
+        let offset = work.grid.locate(start)?.1;
+        let events = work.edit.events_mut(lane, bar)?;
+        events.retain(|e| e.id() == keep || !old.is_some_and(|o| e.tuplet_ids.contains(&o)));
+        for event in events.iter_mut().filter(|e| e.id() == keep) {
+            event.tuplet_ids = group.into_iter().collect();
+            event.offset = offset;
+            event.base_value = NoteValue::new(value.0)?;
+            event.dots = if value.1 { Dots::ONE } else { Dots::NONE };
+        }
+        if let Some(shape) = shape {
+            let part = shrink(TickGrid::value(value.0, false)?, shape)?;
+            for i in 1..usize::from(shape.0) {
+                let slot = start + i * part;
+                work.put(Place { lane, slot }, value, &[], group)?;
             }
-            return Ok(());
         }
-        if event.dots != Dots::NONE {
-            return Err("Wähle für eine Triole einen Wert ohne Punkt.".into());
+        Ok(())
+    })
+}
+
+/// Ändert nur das Bild einer Gruppe.
+pub(super) fn number(session: &mut DocumentSession, wanted: Number) -> Result<()> {
+    let names = (
+        "tuplet.number",
+        "Zahl der Teilung ändern",
+        "Change tuplet number",
+    );
+    run(session, names, |work| {
+        let event = work.chosen(Place {
+            lane: wanted.lane,
+            slot: wanted.slot,
+        })?;
+        let group = event
+            .tuplet_ids
+            .first()
+            .ok_or("Hier steht keine Teilung.")?;
+        let mut all = work.edit.tuplets.iter_mut();
+        let own = all.find(|t| t.id() == *group).ok_or("Die Teilung fehlt.")?;
+        if let Some(format) = wanted.number {
+            own.number_format = format;
         }
-        let total = work.grid.duration(event)?;
-        let length = event.base_value.exponent() - 1;
-        let group = triplet_at(work, place, place.slot + total, length)?;
-        let event = work.event_mut(place)?;
-        event.base_value = NoteValue::new(length)?;
-        event.tuplet_ids.push(group);
-        for i in 1..3 {
-            let place = Place {
-                lane: place.lane,
-                slot: place.slot + i * total / 3,
+        if let Some(shown) = wanted.bracket {
+            own.bracket = if shown {
+                TupletBracket::Show
+            } else {
+                TupletBracket::Hide
             };
-            work.put(place, (length, false), &[], Some(group))?;
         }
         Ok(())
     })
@@ -716,10 +812,9 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
         let bar = work.grid.locate(place.slot)?.0;
         let spans = work.spans(place.lane, bar)?;
         if let Some(&group) = event.tuplet_ids.first() {
-            if !ticks.is_multiple_of(3) || ticks < 3 {
-                return Err("Dieser Wert ist in einer Triole zu kurz.".into());
-            }
-            ticks = ticks / 3 * 2;
+            let shape = shape_of(work.score, group).ok_or("Die Teilung fehlt.")?;
+            let name = named(shape);
+            ticks = shrink(ticks, shape)?;
             let members = spans.iter().filter(|s| s.2.tuplet_ids.contains(&group));
             let end = members.clone().map(|s| s.1).max().unwrap_or(place.slot);
             let stop = place.slot + ticks;
@@ -727,20 +822,24 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
             let mut gone = Vec::new();
             for span in members.filter(|s| s.0 > place.slot && s.0 < stop) {
                 if !matches!(span.2.kind, EventKind::Rest(_)) {
-                    return Err("Zu wenig Platz bis zum nächsten Ton der Triole.".into());
+                    let text = format!("Zu wenig Platz bis zum nächsten Ton der {name}.");
+                    return Err(text.into());
                 }
                 gone.push(span.2.id());
                 free = free.max(span.1);
             }
             if stop > end {
-                return Err("Der Wert reicht über die Triole hinaus.".into());
+                return Err(format!("Der Wert reicht über die {name} hinaus.").into());
             }
             work.edit
                 .events_mut(place.lane, bar)?
                 .retain(|e| !gone.contains(&e.id()));
-            // Freie Zeit in der Triole bleibt als Pause sichtbar.
+            // Freie Zeit in der Gruppe bleibt als Pause sichtbar.
             let mut at = stop;
-            let mut parts = split((free - stop) / 2 * 3, false)?;
+            let mut parts = split(
+                (free - stop) / usize::from(shape.1) * usize::from(shape.0),
+                false,
+            )?;
             parts.reverse();
             for part in parts {
                 let slot = Place {
@@ -748,7 +847,7 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
                     slot: at,
                 };
                 work.put(slot, part, &[], Some(group))?;
-                at += TickGrid::value(part.0, part.1)? / 3 * 2;
+                at += shrink(TickGrid::value(part.0, part.1)?, shape)?;
             }
         } else {
             let stop = place.slot + ticks;
@@ -962,7 +1061,9 @@ pub(super) fn erase(session: &mut DocumentSession, place: Place, pitch: Option<i
             .any(|e| matches!(e.kind, EventKind::Chord { .. }))
         {
             if matches!(event.kind, EventKind::Rest(_)) {
-                return Err("Pausen einer Triole bleiben, solange sie Töne enthält.".into());
+                let name = named(shape_of(work.score, group).unwrap_or(TRIPLET));
+                let text = format!("Pausen einer {name} bleiben, solange sie Töne enthält.");
+                return Err(text.into());
             }
             work.event_mut(place)?.kind = rest();
         } else {
@@ -1005,6 +1106,9 @@ pub(super) fn release_ties(
 mod tests {
     use super::super::Editor;
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
+    const V: u64 = U as u64;
     use serde_json::{Value, json};
     const E: usize = TickGrid::EIGHTH;
 
@@ -1059,10 +1163,18 @@ mod tests {
         let mut e = Editor::new().unwrap();
         // Punktierte Achtel, Sechzehntel, Zweiunddreißigstel, Vierundsechzigstel.
         put(&mut e, 0, 0, -3, json!({"dotted":true}));
-        put(&mut e, 36, 1, -4, Value::Null);
-        put(&mut e, 48, 2, -5, Value::Null);
-        let view = put(&mut e, 54, 3, -6, Value::Null);
-        assert_eq!(rhythm(&view), [(0, 36), (36, 12), (48, 6), (54, 3)]);
+        put(&mut e, 36 * U, 1, -4, Value::Null);
+        put(&mut e, 48 * U, 2, -5, Value::Null);
+        let view = put(&mut e, 54 * U, 3, -6, Value::Null);
+        assert_eq!(
+            rhythm(&view),
+            [
+                (0, 36 * V),
+                (36 * V, 12 * V),
+                (48 * V, 6 * V),
+                (54 * V, 3 * V)
+            ]
+        );
         assert_eq!(
             sound(&e),
             [
@@ -1072,7 +1184,8 @@ mod tests {
                 (27000, 28380, 65)
             ]
         );
-        let short = json!({"op":"insert","staff":0,"slot":60,"pitch":1,"length":-6,"dotted":true});
+        let short =
+            json!({"op":"insert","staff":0,"slot":60 * U,"pitch":1,"length":-6,"dotted":true});
         assert!(ask(&mut e, short)["error"].is_string());
         round_trip(&mut e);
     }
@@ -1083,26 +1196,36 @@ mod tests {
         let mut e = Editor::new().unwrap();
         let empty = ok(&mut e, json!({"op":"state"}));
         let view = put(&mut e, 7 * E, 0, -1, json!({"dotted":true}));
-        assert_eq!(rhythm(&view), [(168, 24), (192, 120 - 24), (288, 24)]);
+        assert_eq!(
+            rhythm(&view),
+            [
+                (168 * V, 24 * V),
+                (192 * V, (120 - 24) * V),
+                (288 * V, 24 * V)
+            ]
+        );
         assert_eq!(view["events"][0]["tied"], true);
         assert_eq!(view["events"][2]["held"], true);
         assert_eq!(sound(&e), [(84000, 155040, 60)]);
         // Tonhöhe, weitere Töne und Löschen gelten für die ganze Kette.
         let view = ok(
             &mut e,
-            json!({"op":"move","staff":0,"slot":192,"pitch":0,"delta":1}),
+            json!({"op":"move","staff":0,"slot":192 * U,"pitch":0,"delta":1}),
         );
         for i in 0..3 {
             assert_eq!(view["events"][i]["pitches"], json!([1]));
         }
-        put(&mut e, 192, 3, -2, Value::Null);
+        put(&mut e, 192 * U, 3, -2, Value::Null);
         assert_eq!(sound(&e), [(84000, 155040, 62), (84000, 155040, 65)]);
-        ok(&mut e, json!({"op":"erase","staff":0,"slot":288,"pitch":1}));
+        ok(
+            &mut e,
+            json!({"op":"erase","staff":0,"slot":288 * U,"pitch":1}),
+        );
         assert_eq!(sound(&e), [(84000, 155040, 65)]);
         // Kürzen löst nur die betroffene Bindung.
         ok(
             &mut e,
-            json!({"op":"resize","staff":0,"slot":168,"length":-4}),
+            json!({"op":"resize","staff":0,"slot":168 * U,"length":-4}),
         );
         assert_eq!(sound(&e), [(84000, 89520, 65), (96000, 155040, 65)]);
         let last = ok(&mut e, json!({"op":"state"}));
@@ -1124,21 +1247,21 @@ mod tests {
     fn ties_toggle_and_extend_at_the_cursor() {
         let mut e = Editor::new().unwrap();
         put(&mut e, 0, 0, -2, Value::Null);
-        put(&mut e, 48, 0, -2, Value::Null);
-        put(&mut e, 96, 1, -2, Value::Null);
+        put(&mut e, 48 * U, 0, -2, Value::Null);
+        put(&mut e, 96 * U, 1, -2, Value::Null);
         let tie = |slot: usize| json!({"op":"tie","staff":0,"slot":slot,"length":-2});
         ok(&mut e, tie(0));
         assert_eq!(sound(&e), [(0, 46080, 60), (48000, 70080, 62)]);
         ok(&mut e, tie(0));
         assert_eq!(sound(&e).len(), 3);
-        assert!(ask(&mut e, tie(48))["error"].is_string());
-        assert!(ask(&mut e, tie(168))["error"].is_string());
+        assert!(ask(&mut e, tie(48 * U))["error"].is_string());
+        assert!(ask(&mut e, tie(168 * U))["error"].is_string());
         // Hinter dem letzten Ton hängt derselbe Ton gebunden an.
-        let view = ok(&mut e, tie(144));
-        assert_eq!(rhythm(&view)[3], (144, 48));
+        let view = ok(&mut e, tie(144 * U));
+        assert_eq!(rhythm(&view)[3], (144 * V, 48 * V));
         assert_eq!(sound(&e)[2], (48000, 94080, 62));
         // Transponieren verlangt weiterhin die ganze Kette.
-        let part = json!({"op":"transpose","staff":0,"slot":96,"last":96,"number":2,
+        let part = json!({"op":"transpose","staff":0,"slot":96 * U,"last":96 * U,"number":2,
             "quality":"major","preview":true});
         assert!(ask(&mut e, part)["problem"]["cause"].is_string());
     }
@@ -1148,9 +1271,12 @@ mod tests {
     fn triplets_fill_a_quarter_exactly() {
         let mut e = Editor::new().unwrap();
         let view = put(&mut e, 0, 0, -3, json!({"triplet":true}));
-        assert_eq!(rhythm(&view), [(0, 16), (16, 16), (32, 16)]);
-        put(&mut e, 16, 1, -3, Value::Null);
-        put(&mut e, 32, 2, -3, Value::Null);
+        assert_eq!(
+            rhythm(&view),
+            [(0, 16 * V), (16 * V, 16 * V), (32 * V, 16 * V)]
+        );
+        put(&mut e, 16 * U, 1, -3, Value::Null);
+        put(&mut e, 32 * U, 2, -3, Value::Null);
         assert_eq!(
             sound(&e),
             [(0, 7360, 60), (8000, 15360, 62), (16000, 23360, 64)]
@@ -1162,57 +1288,189 @@ mod tests {
         round_trip(&mut e);
 
         // Kopieren und Verschieben erhalten die Gruppe, nie nur einen Teil.
-        ok(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":32}));
-        assert!(
-            ask(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":16}))["error"].is_string()
+        ok(
+            &mut e,
+            json!({"op":"copy","staff":0,"slot":0,"last":32 * U}),
         );
-        let view = ok(&mut e, json!({"op":"paste","staff":0,"slot":48,"scale":0}));
-        assert_eq!(rhythm(&view)[3..], [(48, 16), (64, 16), (80, 16)]);
-        let view = ok(&mut e, json!({"op":"paste","staff":0,"slot":96,"scale":-1}));
-        assert_eq!(rhythm(&view)[6..], [(96, 8), (104, 8), (112, 8)]);
+        assert!(
+            ask(
+                &mut e,
+                json!({"op":"copy","staff":0,"slot":0,"last":16 * U})
+            )["error"]
+                .is_string()
+        );
         let view = ok(
             &mut e,
-            json!({"op":"shift","staff":0,"slot":96,"last":112,"target":192}),
+            json!({"op":"paste","staff":0,"slot":48 * U,"scale":0}),
         );
-        assert_eq!(rhythm(&view)[6..], [(192, 8), (200, 8), (208, 8)]);
+        assert_eq!(
+            rhythm(&view)[3..],
+            [(48 * V, 16 * V), (64 * V, 16 * V), (80 * V, 16 * V)]
+        );
+        let view = ok(
+            &mut e,
+            json!({"op":"paste","staff":0,"slot":96 * U,"scale":-1}),
+        );
+        assert_eq!(
+            rhythm(&view)[6..],
+            [(96 * V, 8 * V), (104 * V, 8 * V), (112 * V, 8 * V)]
+        );
+        let view = ok(
+            &mut e,
+            json!({"op":"shift","staff":0,"slot":96 * U,"last":112 * U,"target":192 * U}),
+        );
+        assert_eq!(
+            rhythm(&view)[6..],
+            [(192 * V, 8 * V), (200 * V, 8 * V), (208 * V, 8 * V)]
+        );
         assert_eq!(e.session.document().scores[0].tuplets.len(), 3);
-        ok(&mut e, json!({"op":"cut","staff":0,"slot":192,"last":208}));
+        ok(
+            &mut e,
+            json!({"op":"cut","staff":0,"slot":192 * U,"last":208 * U}),
+        );
         assert_eq!(e.session.document().scores[0].tuplets.len(), 2);
         round_trip(&mut e);
     }
 
+    /// MS-105: Quintole, Septole, Nonole und freie Verhältnisse sind genau.
+    #[test]
+    fn divisions_by_five_seven_and_nine_are_exact() {
+        const Q: usize = 2 * E;
+        let mut e = Editor::new().unwrap();
+        // Fünf Sechzehntel in einem Viertel, 120 Schläge je Minute.
+        let view = put(&mut e, 0, 0, -4, json!({"tuplet":[5,4]}));
+        assert_eq!(view["events"].as_array().unwrap().len(), 5);
+        assert_eq!(view["events"][0]["ratio"], json!([5, 4]));
+        for i in 1..5 {
+            put(&mut e, i * Q / 5, i as i64, -4, Value::Null);
+        }
+        let starts = |e: &Editor| -> Vec<u64> { sound(e).iter().map(|n| n.0).collect() };
+        assert_eq!(starts(&e), [0, 4800, 9600, 14_400, 19_200]);
+        // Sieben Sechzehntel auf dem Platz von fünf enden nach 5/16.
+        let view = put(&mut e, 2 * Q, 0, -4, json!({"tuplet":[7,5]}));
+        let last = &view["events"][11];
+        let end = |n: &Value| n["slot"].as_u64().unwrap() + n["ticks"].as_u64().unwrap();
+        assert_eq!(end(last), (2 * Q + 5 * Q / 4) as u64);
+        // Ein Viertel wird geteilt, neu geteilt und zurückgeführt.
+        put(&mut e, 4 * Q, 3, -2, Value::Null);
+        let split = |ratio: Value| json!({"op":"triplet","staff":0,"slot":4 * Q,"tuplet":ratio});
+        let own = |view: &Value| {
+            let events = view["events"].as_array().unwrap().iter();
+            let own = events.filter(|n| n["slot"].as_u64() >= Some(4 * Q as u64));
+            own.map(|n| n["length"].as_i64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(own(&ok(&mut e, split(json!([7, 4])))), [-4; 7]);
+        assert_eq!(own(&ok(&mut e, split(json!([9, 8])))), [-5; 9]);
+        assert_eq!(own(&ok(&mut e, split(json!([6, 4])))), [-4; 6]);
+        assert_eq!(own(&ok(&mut e, split(json!([6, 4])))), [-2]);
+        assert!(ask(&mut e, split(json!([2, 3])))["error"].is_string());
+        // Ein punktiertes Viertel trägt eine Duole aus Achteln.
+        ok(
+            &mut e,
+            json!({"op":"resize","staff":0,"slot":4 * Q,"length":-2,"dotted":true}),
+        );
+        assert_eq!(own(&ok(&mut e, split(json!([2, 3])))), [-3; 2]);
+        // Elf teilt das Raster nicht, der Zustand bleibt.
+        let before = e.session.revision();
+        assert!(
+            ask(&mut e, split(json!([11, 8])))["error"]
+                .as_str()
+                .unwrap()
+                .contains("statt")
+        );
+        assert_eq!(e.session.revision(), before);
+        // Ein längerer Wert verdrängt Pausen seiner Gruppe.
+        put(&mut e, 8 * Q, 3, -4, json!({"tuplet":[5,4]}));
+        let long = json!({"op":"resize","staff":0,"slot":8 * Q,"length":-3});
+        let view = ok(&mut e, long);
+        let ticks = view["events"].as_array().unwrap().iter();
+        let ticks = ticks.filter(|n| n["slot"].as_u64() >= Some(8 * Q as u64));
+        let ticks: Vec<_> = ticks.map(|n| n["ticks"].as_u64().unwrap()).collect();
+        assert_eq!(ticks, [2, 1, 1, 1].map(|n| n * (Q / 5) as u64));
+        e.session.document().validate().unwrap();
+        // Zahl und Klammer ändern nur das Bild.
+        let times = starts(&e);
+        for change in [json!({"number":"Ratio"}), json!({"bracket":false})] {
+            let mut request = json!({"op":"tupletnumber","staff":0,"slot":0});
+            for (key, value) in change.as_object().unwrap() {
+                request[key] = value.clone();
+            }
+            ok(&mut e, request);
+        }
+        let look = &e.session.document().scores[0].tuplets[0];
+        assert_eq!(
+            (look.number_format, look.bracket),
+            (TupletNumberFormat::Ratio, TupletBracket::Hide)
+        );
+        assert_eq!(starts(&e), times);
+        // MusicXML behält Verhältnis, Dauer und Bild.
+        let text = super::super::musicxml::export(e.session.document()).unwrap();
+        let (back, report) =
+            super::super::musicxml::import(&velin_format::xml::parse(&text).unwrap()).unwrap();
+        assert!(report.is_empty(), "{report:?}");
+        assert_eq!(starts(&back), times);
+        let ratios = |e: &Editor| {
+            let all = e.session.document().scores[0].tuplets.iter();
+            all.map(|t| {
+                (
+                    t.ratio.actual(),
+                    t.ratio.normal(),
+                    t.number_format,
+                    t.bracket,
+                )
+            })
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(ratios(&back), ratios(&e));
+    }
     #[test]
     fn values_inside_a_triplet_keep_its_length() {
         let mut e = Editor::new().unwrap();
         put(&mut e, 0, 0, -2, Value::Null);
         let toggle = json!({"op":"triplet","staff":0,"slot":0});
         let view = ok(&mut e, toggle.clone());
-        assert_eq!(rhythm(&view), [(0, 16), (16, 16), (32, 16)]);
+        assert_eq!(
+            rhythm(&view),
+            [(0, 16 * V), (16 * V, 16 * V), (32 * V, 16 * V)]
+        );
         // Triolenviertel verschluckt eine Pause, der Rest bleibt stehen.
         let resize = |length: i8| json!({"op":"resize","staff":0,"slot":0,"length":length});
         let view = ok(&mut e, resize(-2));
-        assert_eq!(rhythm(&view), [(0, 32), (32, 16)]);
+        assert_eq!(rhythm(&view), [(0, 32 * V), (32 * V, 16 * V)]);
         let view = ok(&mut e, resize(-4));
-        assert_eq!(rhythm(&view), [(0, 8), (8, 8), (16, 16), (32, 16)]);
+        assert_eq!(
+            rhythm(&view),
+            [
+                (0, 8 * V),
+                (8 * V, 8 * V),
+                (16 * V, 16 * V),
+                (32 * V, 16 * V)
+            ]
+        );
         assert!(ask(&mut e, resize(-1))["error"].is_string());
-        put(&mut e, 32, 4, -3, Value::Null);
+        put(&mut e, 32 * U, 4, -3, Value::Null);
         assert!(ask(&mut e, resize(-1))["error"].is_string());
         assert!(ask(&mut e, toggle.clone())["error"].is_string());
         // Ein Haltebogen füllt eine Pause der Triole.
         let tie = |slot: usize| json!({"op":"tie","staff":0,"slot":slot,"length":-3});
-        ok(&mut e, tie(8));
-        ok(&mut e, tie(16));
+        ok(&mut e, tie(8 * U));
+        ok(&mut e, tie(16 * U));
         assert_eq!(sound(&e), [(0, 15360, 60), (16000, 23360, 67)]);
         ok(&mut e, json!({"op":"undo"}));
         ok(&mut e, json!({"op":"undo"}));
-        let rest = json!({"op":"erase","staff":0,"slot":16,"pitch":0});
+        let rest = json!({"op":"erase","staff":0,"slot":16 * U,"pitch":0});
         assert!(ask(&mut e, rest)["error"].is_string());
-        ok(&mut e, json!({"op":"erase","staff":0,"slot":32,"pitch":4}));
+        ok(
+            &mut e,
+            json!({"op":"erase","staff":0,"slot":32 * U,"pitch":4}),
+        );
         let view = ok(&mut e, toggle);
-        assert_eq!(rhythm(&view), [(0, 48)]);
+        assert_eq!(rhythm(&view), [(0, 48 * V)]);
         assert!(e.session.document().scores[0].tuplets.is_empty());
         // Über den Taktstrich beginnt keine Triole.
-        let late = json!({"op":"insert","staff":0,"slot":168,"pitch":0,"length":-3,"triplet":true});
+        let late =
+            json!({"op":"insert","staff":0,"slot":168 * U,"pitch":0,"length":-3,"triplet":true});
         assert!(ask(&mut e, late)["error"].is_string());
     }
 
@@ -1224,12 +1482,12 @@ mod tests {
             json!({"op":"create","count":256,"meter":"4/4","title":"Dicht"}),
         );
         for i in 0..16 {
-            put(&mut e, i * 12, i as i64 % 7, -4, Value::Null);
+            put(&mut e, i * 12 * U, i as i64 % 7, -4, Value::Null);
         }
         for bar in [1, 2, 4, 8, 16, 32, 64, 128] {
-            let last = bar * 192 - 12;
+            let last = (bar * 192 - 12) * U;
             ok(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":last}));
-            ok(&mut e, json!({"op":"paste","staff":0,"slot":bar * 192}));
+            ok(&mut e, json!({"op":"paste","staff":0,"slot":bar * 192 * U}));
         }
         let view = put(&mut e, 0, 4, -4, Value::Null);
         assert_eq!(view["events"].as_array().unwrap().len(), 4096);
@@ -1262,7 +1520,7 @@ mod tests {
             ),
         ] {
             let mut e = Editor::new().unwrap();
-            put(&mut e, 144, 0, -1, Value::Null);
+            put(&mut e, 144 * U, 0, -1, Value::Null);
             let before = ok(&mut e, json!({"op":"state"}));
             assert_eq!(tied(&before), 1);
             let after = ok(&mut e, command.clone());
@@ -1319,10 +1577,13 @@ mod tests {
             &mut e,
             json!({"op":"insert","staff":0,"slot":0,"pitch":2,"length":-3,"triplet":true}),
         );
-        put(&mut e, 48, 4, -2, Value::Null);
-        ok(&mut e, json!({"op":"tie","staff":0,"slot":96,"length":-2}));
+        put(&mut e, 48 * U, 4, -2, Value::Null);
+        ok(
+            &mut e,
+            json!({"op":"tie","staff":0,"slot":96 * U,"length":-2}),
+        );
         let before = ok(&mut e, json!({"op":"state"}));
-        let into = json!({"op":"shift","staff":0,"slot":0,"last":96,"into":1});
+        let into = json!({"op":"shift","staff":0,"slot":0,"last":96 * U,"into":1});
         let after = ok(&mut e, into);
         assert_eq!(after["selection"]["voice"], 1);
         assert!(voice(&after, 0).is_empty());
@@ -1332,16 +1593,19 @@ mod tests {
             }
         }
         // Belegte Zeit in der Zielstimme bleibt geschützt.
-        put(&mut e, 48, 7, -2, Value::Null);
-        let clash = json!({"op":"shift","staff":0,"voice":1,"slot":48,"last":96,"into":0});
+        put(&mut e, 48 * U, 7, -2, Value::Null);
+        let clash = json!({"op":"shift","staff":0,"voice":1,"slot":48 * U,"last":96 * U,"into":0});
         let reply = e.request(clash.to_string().as_bytes());
         assert!(reply["error"].as_str().unwrap().contains("belegt"));
         // Die Zwischenablage setzt in jede Stimme ein.
         ok(
             &mut e,
-            json!({"op":"copy","staff":0,"voice":1,"slot":0,"last":96}),
+            json!({"op":"copy","staff":0,"voice":1,"slot":0,"last":96 * U}),
         );
-        let pasted = ok(&mut e, json!({"op":"paste","staff":1,"voice":3,"slot":192}));
+        let pasted = ok(
+            &mut e,
+            json!({"op":"paste","staff":1,"voice":3,"slot":192 * U}),
+        );
         assert_eq!(voice(&pasted, 3).len(), 5);
         let path = std::env::temp_dir().join(format!("velin-voices-{}.velin", id().unwrap()));
         ok(&mut e, json!({"op":"save","path":path}));
@@ -1357,7 +1621,7 @@ mod tests {
             for voice in 0..4 {
                 ok(
                     &mut e,
-                    json!({"op":"insert","staff":0,"voice":voice,"slot":192 * bar,
+                    json!({"op":"insert","staff":0,"voice":voice,"slot":192 * bar * U,
                         "pitch":2 * voice,"length":-(voice as i64)}),
                 );
             }
@@ -1388,8 +1652,8 @@ mod tests {
         let enter = |slot: usize, midi: Value, spelling: &str| json!({"op":"enter","staff":0,"slot":slot,"length":-2,"midi":midi,"spelling":spelling});
         // REQ-B02-02: Cis in C-Dur, Des in As-Dur und nach Wunsch.
         ok(&mut e, enter(0, json!([61, 64, 67]), ""));
-        ok(&mut e, enter(48, json!([61]), "flats"));
-        let view = ok(&mut e, enter(96, json!([60, 61]), ""));
+        ok(&mut e, enter(48 * U, json!([61]), "flats"));
+        let view = ok(&mut e, enter(96 * U, json!([60, 61]), ""));
         assert_eq!(look(&view, 0), (json!([0, 2, 4]), json!([1, 0, 0])));
         assert_eq!(look(&view, 1), (json!([1]), json!([-1])));
         assert_eq!(look(&view, 2), (json!([0, 1]), json!([0, -1])));
@@ -1400,7 +1664,7 @@ mod tests {
         // Ein vorhandener Einsatz tauscht seine Töne und behält die Dauer.
         let view = ok(&mut e, enter(0, json!([61]), ""));
         assert_eq!(look(&view, 0), (json!([1]), json!([-1])));
-        assert_eq!(view["events"][0]["ticks"], 48);
+        assert_eq!(view["events"][0]["ticks"], 48 * U);
         // Die B-Klarinette klingt wie gespielt.
         ok(
             &mut e,
@@ -1417,6 +1681,8 @@ mod tests {
 #[cfg(test)]
 mod nudge_tests {
     use super::super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
 
     fn ask(e: &mut Editor, command: Value) -> Value {
         let reply = e.request(command.to_string().as_bytes());
@@ -1472,7 +1738,7 @@ mod nudge_tests {
     #[test]
     fn single_heads_ranges_and_ties() {
         let mut e = Editor::new().unwrap();
-        for (slot, pitch, length) in [(0, 0, -2), (0, 2, -2), (48, 4, -2), (144, 7, -1)] {
+        for (slot, pitch, length) in [(0, 0, -2), (0, 2, -2), (48 * U, 4, -2), (144 * U, 7, -1)] {
             ask(
                 &mut e,
                 json!({"op":"insert","staff":0,"slot":slot,"pitch":pitch,"length":length,"alter":0}),
@@ -1485,10 +1751,10 @@ mod nudge_tests {
         assert_eq!(sounds(&e), [vec![60, 65], vec![67], vec![72], vec![72]]);
         ask(
             &mut e,
-            json!({"op":"nudge","staff":0,"slot":0,"last":144,"down":true}),
+            json!({"op":"nudge","staff":0,"slot":0,"last":144 * U,"down":true}),
         );
         assert_eq!(sounds(&e), [vec![59, 64], vec![66], vec![71], vec![71]]);
-        let bad = json!({"op":"nudge","staff":0,"slot":96,"down":true}).to_string();
+        let bad = json!({"op":"nudge","staff":0,"slot":96 * U,"down":true}).to_string();
         assert!(e.request(bad.as_bytes()).get("error").is_some());
     }
 }

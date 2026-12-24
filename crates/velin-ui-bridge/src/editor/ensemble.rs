@@ -411,6 +411,8 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
 
     fn ask(e: &mut Editor, command: &Value) -> Value {
         e.request(command.to_string().as_bytes())
@@ -569,7 +571,7 @@ mod tests {
     fn range_and_size_limits_are_reported() {
         let (mut e, _) = create(&["violin"]);
         assert_eq!(note(&mut e, 0, 0, -7, 0)["events"][0]["beyond"], 2);
-        assert_eq!(note(&mut e, 0, 48, 6, 0)["events"][1]["beyond"], 0);
+        assert_eq!(note(&mut e, 0, 48 * U, 6, 0)["events"][1]["beyond"], 0);
         for _ in 0..15 {
             ok(
                 &mut e,
@@ -613,7 +615,7 @@ mod tests {
     fn an_oboe_moves_above_the_flute_with_everything() {
         let (mut e, _) = create(&["flute", "oboe"]);
         note(&mut e, 0, 0, 7, 0);
-        note(&mut e, 1, 48, 9, 0);
+        note(&mut e, 1, 48 * U, 9, 0);
         ok(
             &mut e,
             &json!({"op":"meter","first":2,"last":2,"text":"3/4"}),

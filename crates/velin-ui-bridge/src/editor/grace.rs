@@ -217,6 +217,8 @@ pub(super) fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
 
     fn ask(e: &mut Editor, command: Value) -> Value {
         let reply = e.request(command.to_string().as_bytes());
@@ -235,7 +237,7 @@ mod tests {
         for i in 0..4 {
             ask(
                 &mut e,
-                json!({"op":"insert","staff":0,"slot":48*i,"pitch":8,"length":-2,"alter":0}),
+                json!({"op":"insert","staff":0,"slot":48*i * U,"pitch":8,"length":-2,"alter":0}),
             );
         }
         e
@@ -260,7 +262,7 @@ mod tests {
     fn grace_notes_keep_the_written_time() {
         let mut e = piece();
         let before = ask(&mut e, json!({"op":"state"}));
-        let state = say(&mut e, 48, "vorschlag");
+        let state = say(&mut e, 48 * U, "vorschlag");
         assert_eq!(state["events"][1]["signs"], json!(["vorschlag"]));
         assert_eq!(state["events"][1]["ticks"], before["events"][1]["ticks"]);
         assert_eq!(state["end"], before["end"]);
@@ -275,8 +277,8 @@ mod tests {
         assert_eq!((own[0], own[1]), ((0, 3840, 73), (0, 3840, 76)));
         assert_eq!((own[2].0, own[2].2), (3840, 74));
         // Lang nimmt die Hälfte, ein Nachschlag das letzte Viertel.
-        say(&mut e, 96, "vorschlag lang e");
-        say(&mut e, 144, "nachschlag cis d");
+        say(&mut e, 96 * U, "vorschlag lang e");
+        say(&mut e, 144 * U, "nachschlag cis d");
         let own = notes(&e);
         let from = |beat: u64| own.iter().filter(move |n| n.0 >= beat * BEAT);
         let third: Vec<_> = from(2).map(|n| (n.0 - 2 * BEAT, n.2)).take(2).collect();
@@ -284,9 +286,9 @@ mod tests {
         let last: Vec<_> = from(3).map(|n| (n.0 - 3 * BEAT, n.2)).collect();
         assert_eq!(last, [(0, 74), (BEAT * 3 / 4, 73), (BEAT * 7 / 8, 74)]);
         // Nochmals derselbe Befehl nimmt die Gruppe zurück.
-        let state = say(&mut e, 48, "vorschlag");
+        let state = say(&mut e, 48 * U, "vorschlag");
         assert!(state["events"][1].get("signs").is_none());
-        let error = json!({"op":"expression","staff":0,"slot":48,"text":"ohne vorschlag"});
+        let error = json!({"op":"expression","staff":0,"slot":48 * U,"text":"ohne vorschlag"});
         let error = e.request(error.to_string().as_bytes());
         assert!(error.get("error").is_some());
     }
@@ -302,16 +304,19 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         assert_eq!(notes(&e), whole);
         ask(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":0}));
-        let state = ask(&mut e, json!({"op":"paste","staff":0,"slot":192}));
+        let state = ask(&mut e, json!({"op":"paste","staff":0,"slot":192 * U}));
         assert_eq!(state["events"][4]["signs"], json!(["vorschlag"]));
         assert_eq!(notes(&e).len(), whole.len() + 3);
-        let state = ask(&mut e, json!({"op":"erase","staff":0,"slot":192,"pitch":8}));
+        let state = ask(
+            &mut e,
+            json!({"op":"erase","staff":0,"slot":192 * U,"pitch":8}),
+        );
         assert_eq!(state["events"][4]["pitches"], json!([]));
         assert_eq!(notes(&e), whole);
         // MusicXML trägt Werte, Schrägstrich und Töne.
         let path = std::env::temp_dir().join(format!("{}.musicxml", id().unwrap()));
-        say(&mut e, 144, "nachschlag c+e");
-        say(&mut e, 96, "vorschlag lang c");
+        say(&mut e, 144 * U, "nachschlag c+e");
+        say(&mut e, 96 * U, "vorschlag lang c");
         let whole = notes(&e);
         ask(&mut e, json!({"op":"musicxml","path":path}));
         let mut back = Editor::new().unwrap();

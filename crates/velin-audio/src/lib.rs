@@ -413,8 +413,7 @@ mod tests {
             channel,
         };
         Timeline {
-            frames: vec![0; 129],
-            spans: vec![(0, 0)],
+            points: vec![velin_playback::Point::default(); 2],
             notes: vec![note(700, 0), note(6000, 1)],
             end: 10_000,
             cycle,
@@ -485,8 +484,7 @@ mod tests {
     fn fading(velocity: u8, settle: u8) -> Player {
         Player::new(
             Timeline {
-                frames: vec![0; 129],
-                spans: vec![(0, 0)],
+                points: vec![velin_playback::Point::default(); 2],
                 notes: vec![Note {
                     midi: 69,
                     start: 123,

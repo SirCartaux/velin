@@ -36,7 +36,9 @@
 #include <vector>
 
 // Zeitschritte einer Achtel im gemeinsamen Raster von Editor und Wiedergabe.
-constexpr int E = 24;
+constexpr int E = 2520;
+/// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+constexpr int U = E / 24;
 
 class QtBridgeIntegrationTest final : public QObject {
     Q_OBJECT
@@ -65,6 +67,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void movesAndEditsEveryPart();
     void arrangesThePage();
     void entersPlayedChords();
+    void dividesValues();
     void readsMidiDevices();
     void findsPlacesAndRecentFiles();
     void drawsPedalsAndOctaves();
@@ -658,32 +661,33 @@ void QtBridgeIntegrationTest::writesFineRhythm() {
     keys({Qt::Key_N, Qt::Key_3, Qt::Key_C, Qt::Key_D, Qt::Key_E, Qt::Key_F, Qt::Key_4,
           Qt::Key_Period, Qt::Key_G, Qt::Key_3, Qt::Key_Period, Qt::Key_A});
     QCOMPARE(window->property("warning").toString(), QString());
-    QCOMPARE(rhythm(), QStringLiteral("0:12 12:12 24:12 36:12 48:36 84:12"));
+    QCOMPARE(rhythm(), QStringLiteral("0:1260 1260:1260 2520:1260 3780:1260 5040:3780 8820:1260"));
     // Triole mit ⌘3, danach schreibt derselbe Modus ihre übrigen Töne.
     keys({Qt::Key_4});
     QTest::keyClick(window, Qt::Key_3, Qt::ControlModifier);
     QVERIFY(window->property("triplet").toBool());
     keys({Qt::Key_H, Qt::Key_A, Qt::Key_G});
-    QCOMPARE(window->property("slot").toInt(), 144);
+    QCOMPARE(window->property("slot").toInt(), 144 * U);
     QTest::keyClick(window, Qt::Key_3, Qt::ControlModifier);
     QVERIFY(!window->property("triplet").toBool());
     // Eine Halbe über den Taktstrich wird geteilt, T verlängert am Cursor.
     keys({Qt::Key_6, Qt::Key_C, Qt::Key_4, Qt::Key_T});
     QCOMPARE(window->property("warning").toString(), QString());
-    QCOMPARE(rhythm(), QStringLiteral("0:12 12:12 24:12 36:12 48:36 84:12 96:16 112:16 128:16 "
-                                      "144:48~ 192:48~ 240:24"));
-    QCOMPARE(window->property("slot").toInt(), 264);
+    QCOMPARE(rhythm(), QStringLiteral("0:1260 1260:1260 2520:1260 3780:1260 5040:3780 8820:1260 "
+                                      "10080:1680 11760:1680 13440:1680 "
+                                      "15120:5040~ 20160:5040~ 25200:2520"));
+    QCOMPARE(window->property("slot").toInt(), 264 * U);
     QVERIFY(shoot(QStringLiteral("-rhythm.png")));
 
     // In der Auswahl löst T den Bogen und setzt ihn wieder.
     keys({Qt::Key_Escape});
-    window->setProperty("slot", 192);
+    window->setProperty("slot", 192 * U);
     keys({Qt::Key_T});
-    QVERIFY(rhythm().endsWith(QStringLiteral("144:48~ 192:48 240:24")));
+    QVERIFY(rhythm().endsWith(QStringLiteral("15120:5040~ 20160:5040 25200:2520")));
     keys({Qt::Key_T});
-    QVERIFY(rhythm().endsWith(QStringLiteral("144:48~ 192:48~ 240:24")));
+    QVERIFY(rhythm().endsWith(QStringLiteral("15120:5040~ 20160:5040~ 25200:2520")));
     // Ein Klick trifft jede Spalte, auch zwischen eng stehenden Noten.
-    for (const int slot : {0, 12, 36, 84, 112, 144}) {
+    for (const int slot : {0, 12 * U, 36 * U, 84 * U, 112 * U, 144 * U}) {
         QVariant x;
         QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
         const auto unit = sheet->property("unit").toReal();
@@ -693,9 +697,9 @@ void QtBridgeIntegrationTest::writesFineRhythm() {
     }
     // Dichte Takte brechen früher um, alle bleiben erreichbar.
     window->setProperty("slot", 0);
-    window->setProperty("rangeEnd", 36);
+    window->setProperty("rangeEnd", 36 * U);
     QTest::keySequence(window, QKeySequence(QKeySequence::Copy));
-    for (int slot = 384; slot < 1152; slot += 48) {
+    for (int slot = 384 * U; slot < 1152 * U; slot += 48 * U) {
         window->setProperty("slot", slot);
         QTest::keySequence(window, QKeySequence(QKeySequence::Paste));
     }
@@ -716,7 +720,7 @@ void QtBridgeIntegrationTest::writesFineRhythm() {
     QCOMPARE(bridge.exportPage(QUrl::fromLocalFile(prefix + QStringLiteral("-dense.pdf"))),
              QString());
     window->resize(1024, 700);
-    window->setProperty("slot", 144);
+    window->setProperty("slot", 144 * U);
     window->setProperty("propertiesOpen", true);
     QVERIFY(shoot(QStringLiteral("-rhythm-panel.png")));
 }
@@ -1315,8 +1319,8 @@ void QtBridgeIntegrationTest::buildsForm() {
         return root->property("stateData").value<QJSValue>().toVariant().toMap();
     };
     const auto command = [&](int first, int last, const char* text) {
-        root->setProperty("slot", (first - 1) * 192);
-        root->setProperty("rangeEnd", last > first ? (last - 1) * 192 : -1);
+        root->setProperty("slot", (first - 1) * 192 * U);
+        root->setProperty("rangeEnd", last > first ? (last - 1) * 192 * U : -1);
         QMetaObject::invokeMethod(root.get(), "command", Q_ARG(QVariant, QString::fromUtf8(text)));
         QCOMPARE(root->property("warning").toString(), QString());
     };
@@ -1345,7 +1349,7 @@ void QtBridgeIntegrationTest::buildsForm() {
     QMetaObject::invokeMethod(root.get(), "play", Q_ARG(QVariant, true));
     QVERIFY(root->property("warning").toString().contains(QStringLiteral("Coda")));
     QVERIFY(!root->property("playing").toBool());
-    QCOMPARE(root->property("slot").toInt(), 5 * 192);
+    QCOMPARE(root->property("slot").toInt(), 5 * 192 * U);
     root->setProperty("warning", QString());
     command(8, 8, "coda");
     QVERIFY(!state().value(QStringLiteral("form")).toMap().contains(QStringLiteral("bar")));
@@ -1472,7 +1476,7 @@ void QtBridgeIntegrationTest::hostsAudioUnits() {
         R"({"op":"create","count":2,"meter":"4/4","title":"AU","ensemble":["flute","violoncello"]})"));
     bridge.request(QStringLiteral(R"({"op":"insert","staff":0,"slot":0,"pitch":7,"length":-1})"));
     bridge.request(
-        QStringLiteral(R"({"op":"insert","staff":1,"slot":192,"pitch":-7,"length":-1})"));
+        QStringLiteral(R"({"op":"insert","staff":1,"slot":20160,"pitch":-7,"length":-1})"));
     QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, QVariant::fromValue(nullptr)),
                               Q_ARG(QVariant, false));
     window->setProperty("mixerOpen", true);
@@ -1576,7 +1580,7 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
         QCOMPARE(pitch(1), before + 1);
         QCOMPARE(pitch(0), before - 1);
         QVERIFY(window->property("writing").toBool());
-        QCOMPARE(window->property("slot").toInt(), 96);
+        QCOMPARE(window->property("slot").toInt(), 96 * U);
         for (int i = 0; i < 30; ++i)
             QTest::keyClick(window, Qt::Key_C + i % 4);
         QTest::keyClick(window, Qt::Key_Escape);
@@ -1596,17 +1600,17 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
             window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + "-flow.png");
         }
         // Auch weit rechts der alten Blattkante trifft ein Klick seine Note.
-        window->setProperty("slot", 30 * 48);
+        window->setProperty("slot", 30 * 48 * U);
         QMetaObject::invokeMethod(window, "keepVisible");
         QVariant far;
         QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, far),
-                                  Q_ARG(QVariant, 30 * 48));
+                                  Q_ARG(QVariant, 30 * 48 * U));
         QVERIFY(far.toDouble() > 1100);
         window->setProperty("slot", 0);
         const auto scale = sheet->property("unit").toDouble();
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                           sheet->mapToScene(QPointF(far.toDouble() + 5, 205) * scale).toPoint());
-        QCOMPARE(window->property("slot").toInt(), 30 * 48);
+        QCOMPARE(window->property("slot").toInt(), 30 * 48 * U);
         // Zwei Finger schieben schräg, Spreizen vergrößert unter dem Zeiger.
         const QPointF at(500, 400);
         const auto wheel = [&](QPoint by, Qt::ScrollPhase phase) {
@@ -1676,7 +1680,7 @@ void QtBridgeIntegrationTest::drawsPedalsAndOctaves() {
         const auto reply = bridge.request(
             QStringLiteral(R"({"op":"insert","staff":%1,"slot":%2,"length":-2,"pitch":%3})")
                 .arg(i % 2)
-                .arg(i / 2 * 48)
+                .arg(i / 2 * 48 * U)
                 .arg(i % 2 ? -7 + i % 5 : 7 + i % 6));
         QVERIFY(!reply.contains(QStringLiteral("\"error\"")));
     }
@@ -1688,14 +1692,14 @@ void QtBridgeIntegrationTest::drawsPedalsAndOctaves() {
             QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text))));
         QCOMPARE(window->property("warning").toString(), QString());
     };
-    say(0, 5 * 48, "8va");
-    say(7 * 48, 8 * 48, "15mb");
-    say(0, 3 * 48, "pedal");
-    say(4 * 48, 11 * 48, "pedal");
-    say(6 * 48, -1, "pedalwechsel");
+    say(0, 5 * 48 * U, "8va");
+    say(7 * 48 * U, 8 * 48 * U, "15mb");
+    say(0, 3 * 48 * U, "pedal");
+    say(4 * 48 * U, 11 * 48 * U, "pedal");
+    say(6 * 48 * U, -1, "pedalwechsel");
     say(0, -1, "Allegro con brio 132");
-    say(4 * 48, -1, "tempo 4=4.");
-    say(8 * 48, -1, "rit 90");
+    say(4 * 48 * U, -1, "tempo 4=4.");
+    say(8 * 48 * U, -1, "rit 90");
     const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
     QStringList kinds;
     for (const auto& mark : state.value(QStringLiteral("marks")).toList())
@@ -1760,32 +1764,32 @@ void QtBridgeIntegrationTest::findsPlacesAndRecentFiles() {
     QCOMPARE(bars(), 32);
     // Takt, Seite, Bereich und Probenmarke.
     command("takt 23");
-    QCOMPARE(number("slot"), 22 * 192);
+    QCOMPARE(number("slot"), 22 * 192 * U);
     command("marke D");
     command("takt 1");
     command("suche D");
-    QCOMPARE(number("slot"), 22 * 192);
+    QCOMPARE(number("slot"), 22 * 192 * U);
     command("seite 2");
     const auto second = number("slot");
     QVERIFY(second > 0 && second % 192 == 0);
     command("Takte 4 bis 9");
-    QCOMPARE(number("slot"), 3 * 192);
-    QCOMPARE(number("rangeEnd") / 192, 8);
+    QCOMPARE(number("slot"), 3 * 192 * U);
+    QCOMPARE(number("rangeEnd") / (192 * U), 8);
     command("takt 99");
     QVERIFY(!window->property("warning").toString().isEmpty());
     // Der Auftakt zählt nicht mit.
     command("auftakt 1/8");
     command("takt 2");
-    QCOMPARE(number("slot"), 24 + 192);
+    QCOMPARE(number("slot"), 24 * U + 192 * U);
     for (const auto* kind : {"doppelt", "gestrichelt", "gepunktet", "schlussstrich"}) {
         command((QByteArray("taktstrich ") + kind).constData());
-        window->setProperty("slot", number("slot") + 192);
+        window->setProperty("slot", number("slot") + 192 * U);
     }
     // Tab durchläuft die Köpfe eines Dreiklangs, J schreibt um.
     for (const int pitch : {0, 2, 4})
         QVERIFY(!bridge
                      .request(QStringLiteral(
-                                  R"({"op":"insert","staff":0,"slot":24,"length":-2,"pitch":%1})")
+                                  R"({"op":"insert","staff":0,"slot":2520,"length":-2,"pitch":%1})")
                                   .arg(pitch))
                      .contains(QStringLiteral("\"error\"")));
     command("takt 1");
@@ -1799,7 +1803,7 @@ void QtBridgeIntegrationTest::findsPlacesAndRecentFiles() {
     for (const int pitch : {2, 4}) {
         QTest::keyClick(window, Qt::Key_Tab);
         QCOMPARE(number("step"), pitch);
-        QCOMPARE(number("slot"), 24);
+        QCOMPARE(number("slot"), 24 * U);
     }
     QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
     QCOMPARE(number("step"), 2);
@@ -1822,6 +1826,55 @@ void QtBridgeIntegrationTest::findsPlacesAndRecentFiles() {
              QStringList({files.at(1)}));
 }
 
+/// Quintole und Septole über die Tastatur, Verhältnis über die Eingabe.
+void QtBridgeIntegrationTest::dividesValues() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTest::keyClick(window, Qt::Key_4);
+    QTest::keyClick(window, Qt::Key_5, Qt::ControlModifier);
+    QVERIFY(window->property("triplet").toBool());
+    for (const auto key : {Qt::Key_C, Qt::Key_D, Qt::Key_E, Qt::Key_F, Qt::Key_G})
+        QTest::keyClick(window, key);
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(window->property("slot").toInt(), 4 * E);
+    QTest::keyClick(window, Qt::Key_7, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_C);
+    QCOMPARE(window->property("slot").toInt(), 4 * E + 4 * E / 7);
+    const auto events = [&] {
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        return state.value(QStringLiteral("events")).toList();
+    };
+    QCOMPARE(events().size(), 12);
+    // Ausgewählt teilt derselbe Befehl den Einsatz neu.
+    window->setProperty("writing", false);
+    window->setProperty("slot", 4 * E);
+    QVariant done;
+    QMetaObject::invokeMethod(window, "divide", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariantList({7, 4})));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(events().size(), 6);
+    QMetaObject::invokeMethod(window, "divide", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariantList({9, 8})));
+    QCOMPARE(events().size(), 14);
+    const QVariantMap look{
+        {"op", "tupletnumber"}, {"staff", 0}, {"voice", 0}, {"slot", 4 * E}, {"number", "Ratio"}};
+    QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariant(look)));
+    QVERIFY(done.toBool());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-tuplets.png"));
+    }
+}
 void QtBridgeIntegrationTest::entersPlayedChords() {
     VelinBridge bridge;
     QQmlEngine engine;
@@ -1847,9 +1900,9 @@ void QtBridgeIntegrationTest::entersPlayedChords() {
         emit bridge.midiKey(pitch, 90);
     for (const int pitch : {60, 64, 67})
         emit bridge.midiKey(pitch, 0);
-    QTRY_COMPARE(window->property("slot").toInt(), 48);
+    QTRY_COMPARE(window->property("slot").toInt(), 48 * U);
     emit bridge.midiKey(62, 90);
-    QTRY_COMPARE(window->property("slot").toInt(), 96);
+    QTRY_COMPARE(window->property("slot").toInt(), 96 * U);
     QCOMPARE(events().size(), 2);
     QCOMPARE(events().at(0).toMap().value(QStringLiteral("pitches")).toList(),
              QVariantList({0, 2, 4}));
@@ -1926,7 +1979,7 @@ void QtBridgeIntegrationTest::arrangesThePage() {
     };
     const auto usual = rows();
     QCOMPARE(usual, QStringLiteral("0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3"));
-    window->setProperty("slot", 2 * 192);
+    window->setProperty("slot", 2 * 192 * U);
     command("umbruch");
     QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4"));
     photo("-breaks.png");
@@ -1934,7 +1987,7 @@ void QtBridgeIntegrationTest::arrangesThePage() {
     const auto shift = [&](bool down) {
         QVERIFY(QMetaObject::invokeMethod(window, "shiftBar", Q_ARG(QVariant, down)));
     };
-    window->setProperty("slot", 5 * 192);
+    window->setProperty("slot", 5 * 192 * U);
     shift(true);
     QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 2 2 2 2 3 3 3 3 4 4 4"));
     shift(false);
@@ -2086,9 +2139,9 @@ void QtBridgeIntegrationTest::movesAndEditsEveryPart() {
         QVERIFY(QMetaObject::invokeMethod(
             window, "send", Q_ARG(QVariant, QJsonDocument::fromJson(text).toVariant())));
     };
-    send(R"({"op":"expression","staff":0,"slot":96,"text":"mf"})");
+    send(R"({"op":"expression","staff":0,"slot":10080,"text":"mf"})");
     send(R"({"op":"expression","staff":0,"slot":0,"text":"tempo 96"})");
-    send(R"({"op":"text","kind":"text","staff":0,"slot":192,"text":"dolce"})");
+    send(R"({"op":"text","kind":"text","staff":0,"slot":20160,"text":"dolce"})");
     const auto dynamic = QStringLiteral("dynamic");
     const auto named = [&](const QString& kind) {
         return QStringLiteral("mark/") + mark(kind).value(QStringLiteral("id")).toString();
@@ -2164,9 +2217,9 @@ void QtBridgeIntegrationTest::continuesFromTheChosenNote() {
     QCOMPARE(window->property("staff").toInt(), 1);
     QTest::keyClick(window, Qt::Key_Up, Qt::ControlModifier);
     // Ein Bereich wandert ganz und bleibt gewählt.
-    window->setProperty("rangeEnd", 48);
+    window->setProperty("rangeEnd", 48 * U);
     QTest::keyClick(window, Qt::Key_Up);
-    QCOMPARE(window->property("rangeEnd").toInt(), 48);
+    QCOMPARE(window->property("rangeEnd").toInt(), 48 * U);
     QTest::keyClick(window, Qt::Key_Down);
     window->setProperty("rangeEnd", -1);
 
@@ -2179,14 +2232,15 @@ void QtBridgeIntegrationTest::continuesFromTheChosenNote() {
         return result.toDouble();
     };
     QVariant line;
-    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, line), Q_ARG(QVariant, 96),
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, line), Q_ARG(QVariant, 96 * U),
                               Q_ARG(QVariant, 0));
     const auto unit = sheet->property("unit").toDouble();
-    const auto note = sheet->mapToScene(QPointF(call("xPos", 96) * unit, line.toDouble() * unit));
+    const auto note =
+        sheet->mapToScene(QPointF(call("xPos", 96 * U) * unit, line.toDouble() * unit));
     window->setProperty("playing", true);
     window->setProperty("paused", true);
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, note.toPoint());
-    QCOMPARE(window->property("slot").toInt(), 96);
+    QCOMPARE(window->property("slot").toInt(), 96 * U);
     QVERIFY(!window->property("playing").toBool());
     // Auch die Pfeiltasten verlassen die Pause.
     window->setProperty("playing", true);
@@ -2196,18 +2250,18 @@ void QtBridgeIntegrationTest::continuesFromTheChosenNote() {
 
     // Die Linie trifft jede Note und läuft dazwischen ohne Sprung vorwärts.
     const auto end = window->property("stateData").value<QJSValue>().property("bars").property(2);
-    const auto limit = end.property(QStringLiteral("start")).toInt();
+    const auto limit = end.property(QStringLiteral("start")).toInt() / U;
     double last = call("flow", 0);
     double widest = 0;
     for (int i = 1; i < limit * 8; ++i) {
-        const auto at = i / 8.0;
+        const auto at = i / 8.0 * U;
         const auto now = call("flow", at);
         QVERIFY2(now >= last, qPrintable(QString::number(at)));
         widest = std::max(widest, now - last);
         last = now;
     }
     QVERIFY2(widest < 1, qPrintable(QString::number(widest)));
-    for (int slot = 0; slot < limit; slot += 48)
+    for (int slot = 0; slot < limit * U; slot += 48 * U)
         QVERIFY2(std::abs(call("flow", slot) - call("xPos", slot)) < 0.01,
                  qPrintable(QStringLiteral("%1: %2 %3")
                                 .arg(slot)
@@ -2244,9 +2298,9 @@ void QtBridgeIntegrationTest::changesTheClef() {
     window->setProperty("slot", 0);
     bridge.request(
         QStringLiteral(R"({"op":"key","first":0,"last":15,"text":"a-dur","notes":"keep"})"));
-    window->setProperty("slot", 2 * 192);
+    window->setProperty("slot", 2 * 192 * U);
     command("schlüssel alt");
-    window->setProperty("slot", 4 * 192);
+    window->setProperty("slot", 4 * 192 * U);
     command("schlüssel bass");
     QCOMPARE(QList<int>({middle(1), middle(2), middle(3), middle(4), middle(9)}),
              QList<int>({6, 0, 0, -6, -6}));
@@ -2261,9 +2315,10 @@ void QtBridgeIntegrationTest::changesTheClef() {
     QVERIFY(sheet);
     QVariant x;
     QVariant y;
-    QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, 4 * 192));
-    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, 4 * 192),
-                              Q_ARG(QVariant, 0));
+    QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x),
+                              Q_ARG(QVariant, 4 * 192 * U));
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y),
+                              Q_ARG(QVariant, 4 * 192 * U), Q_ARG(QVariant, 0));
     const auto unit = sheet->property("unit").toDouble();
     QMetaObject::invokeMethod(sheet, "hit", Q_RETURN_ARG(QVariant, hit),
                               Q_ARG(QVariant, (x.toDouble() + 5) * unit),
@@ -2369,9 +2424,9 @@ void QtBridgeIntegrationTest::loopsAndPauses() {
     for (int i = 0; i < 8; ++i)
         QTest::keyClick(window, Qt::Key_C + i % 5);
     QTest::keyClick(window, Qt::Key_N);
-    root->setProperty("slot", 48);
-    root->setProperty("rangeEnd", 96);
-    QCOMPARE(root->property("rangeStop").toInt(), 144);
+    root->setProperty("slot", 48 * U);
+    root->setProperty("rangeEnd", 96 * U);
+    QCOMPARE(root->property("rangeStop").toInt(), 144 * U);
     const auto command = [&](const char* text) {
         QMetaObject::invokeMethod(root.get(), "command", Q_ARG(QVariant, QString::fromUtf8(text)));
         QCOMPARE(root->property("warning").toString(), QString());
@@ -2384,7 +2439,7 @@ void QtBridgeIntegrationTest::loopsAndPauses() {
     command("schleife aus");
     command("klick aus");
     command("vorzählen aus");
-    QCOMPARE(root->property("rangeEnd").toInt(), 96);
+    QCOMPARE(root->property("rangeEnd").toInt(), 96 * U);
     auto* loop = root->findChild<QObject*>(QStringLiteral("loopItem"));
     QVERIFY(loop);
     QMetaObject::invokeMethod(loop, "triggered");
@@ -2487,7 +2542,7 @@ void QtBridgeIntegrationTest::writesTexts() {
     QCOMPARE(values(QStringLiteral("chord")),
              (QStringList{QStringLiteral("Cmaj7"), QStringLiteral("F\u266fm7\u266d5/C"),
                           QStringLiteral("G7\u266d9"), QStringLiteral("N.C.")}));
-    root->setProperty("slot", 192);
+    root->setProperty("slot", 192 * U);
     type("m");
     QCOMPARE(values(QStringLiteral("mark")), QStringList{QStringLiteral("A")});
     type("x");
@@ -2558,7 +2613,7 @@ void QtBridgeIntegrationTest::writesSigns() {
     QCOMPARE(signsAt(1), QStringLiteral("accent"));
     QCOMPARE(signsAt(2), QString());
     // In der Auswahl schalten Tasten und Schaltflächen dasselbe um.
-    window->setProperty("slot", 96);
+    window->setProperty("slot", 96 * U);
     key(Qt::Key_N, Qt::ShiftModifier);
     QCOMPARE(signsAt(2), QStringLiteral("tenuto"));
     window->setProperty("slot", 0);
@@ -2610,7 +2665,7 @@ void QtBridgeIntegrationTest::writesSigns() {
     for (int i = 0; i < tones.size(); ++i)
         bridge.request(
             QStringLiteral(R"({"op":"insert","staff":0,"slot":%1,"pitch":%2,"length":-2})")
-                .arg(i * 48)
+                .arg(i * 48 * U)
                 .arg(tones.at(i)));
     const QStringList texts{QStringLiteral("vorschlag"),         QStringLiteral("vorschlag cis"),
                             QStringLiteral("vorschlag lang a"),  QStringLiteral("vorschlag g a h"),
@@ -2619,7 +2674,7 @@ void QtBridgeIntegrationTest::writesSigns() {
     for (int i = 0; i < texts.size(); ++i) {
         const auto reply =
             bridge.request(QStringLiteral(R"({"op":"expression","staff":0,"slot":%1,"text":"%2"})")
-                               .arg(i * 48)
+                               .arg(i * 48 * U)
                                .arg(texts.at(i)));
         QVERIFY2(!reply.contains(QStringLiteral("\"error\"")), qPrintable(reply));
     }
@@ -2635,17 +2690,17 @@ void QtBridgeIntegrationTest::writesSigns() {
     for (int i = 0; i < line.size(); ++i)
         bridge.request(
             QStringLiteral(R"({"op":"insert","staff":0,"slot":%1,"pitch":%2,"length":%3})")
-                .arg(i * 48)
+                .arg(i * 48 * U)
                 .arg(line.at(i))
                 .arg(-2));
     for (int i = 0; i < 16; ++i) {
         bridge.request(
             QStringLiteral(R"({"op":"insert","staff":1,"slot":%1,"pitch":%2,"length":-3})")
-                .arg(i * 24)
+                .arg(i * 24 * U)
                 .arg(i % 8 - 3));
         bridge.request(
             QStringLiteral(R"({"op":"insert","staff":2,"slot":%1,"pitch":%2,"length":-3})")
-                .arg(i * 24)
+                .arg(i * 24 * U)
                 .arg(-8 - i % 5));
     }
     const auto say = [&](int staff, int slot, int end, const char* text) {
@@ -2657,29 +2712,29 @@ void QtBridgeIntegrationTest::writesSigns() {
                 .arg(QString::fromUtf8(text)));
         QVERIFY2(!reply.contains(QStringLiteral("\"error\"")), qPrintable(reply));
     };
-    say(0, 0, 144, "bogen");
-    say(0, 192, 480, "bogen");
-    say(0, 528, 672, "bogen");
-    say(0, 144, 0, "akzent");
-    say(0, 192, 0, "triller");
-    say(0, 240, 0, "staccato");
-    say(0, 288, 0, "tenuto");
-    say(0, 288, 0, "staccato");
-    say(0, 336, 0, "marcato");
-    say(0, 384, 0, "atem");
-    say(0, 480, 0, "ff");
-    say(0, 528, 720, "p < f");
-    say(0, 624, 0, "aufstrich");
-    say(0, 720, 0, "fermate");
-    say(0, 672, 0, "tempo 96");
-    say(1, 0, 72, "bogen");
-    say(1, 96, 168, "bogen");
+    say(0, 0, 144 * U, "bogen");
+    say(0, 192 * U, 480 * U, "bogen");
+    say(0, 528 * U, 672 * U, "bogen");
+    say(0, 144 * U, 0, "akzent");
+    say(0, 192 * U, 0, "triller");
+    say(0, 240 * U, 0, "staccato");
+    say(0, 288 * U, 0, "tenuto");
+    say(0, 288 * U, 0, "staccato");
+    say(0, 336 * U, 0, "marcato");
+    say(0, 384 * U, 0, "atem");
+    say(0, 480 * U, 0, "ff");
+    say(0, 528 * U, 720 * U, "p < f");
+    say(0, 624 * U, 0, "aufstrich");
+    say(0, 720 * U, 0, "fermate");
+    say(0, 672 * U, 0, "tempo 96");
+    say(1, 0, 72 * U, "bogen");
+    say(1, 96 * U, 168 * U, "bogen");
     say(1, 0, 0, "mf");
-    say(1, 192, 360, "staccato");
-    say(1, 24, 0, "tremolo 2");
-    say(2, 0, 168, "akzent");
-    say(2, 192, 360, "staccatissimo");
-    say(2, 360, 0, "zäsur");
+    say(1, 192 * U, 360 * U, "staccato");
+    say(1, 24 * U, 0, "tremolo 2");
+    say(2, 0, 168 * U, "akzent");
+    say(2, 192 * U, 360 * U, "staccatissimo");
+    say(2, 360 * U, 0, "zäsur");
     QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, QVariant::fromValue(nullptr)),
                               Q_ARG(QVariant, false));
     QMetaObject::invokeMethod(window, "resetPosition");
@@ -2749,7 +2804,7 @@ void QtBridgeIntegrationTest::opensParts() {
     QCOMPARE(state().property(QStringLiteral("frame")).property(QStringLiteral("label")).toString(),
              QStringLiteral("B-Klarinette"));
     QCOMPARE(shown(), QStringLiteral("0:1 0:2"));
-    window->setProperty("slot", 2 * 48);
+    window->setProperty("slot", 2 * 48 * U);
     window->setProperty("step", 2);
     keys({Qt::Key_N, Qt::Key_E, Qt::Key_Escape});
     QCOMPARE(shown(), QStringLiteral("0:1 0:2 0:2"));
@@ -2759,7 +2814,7 @@ void QtBridgeIntegrationTest::opensParts() {
         return item.property(QStringLiteral("block")).toString();
     };
     QCOMPARE(block(1), QStringLiteral("7"));
-    window->setProperty("slot", 4 * 192);
+    window->setProperty("slot", 4 * 192 * U);
     command("pause teilen");
     QCOMPARE(window->property("warning").toString(), QString());
     QCOMPARE(block(1) + block(4), QStringLiteral("34"));

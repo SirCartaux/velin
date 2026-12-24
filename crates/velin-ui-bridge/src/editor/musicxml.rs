@@ -7,11 +7,11 @@ use velin_format::xml::{Node, escape};
 use velin_instruments::PROFILES;
 use velin_model::{
     Document, Dots, EventSpec, FormLinkKind, JumpEnd, NoteValue, PitchStep, Rest, Syllable, Tuplet,
-    TupletRatio, VoiceNumber,
+    TupletBracket, TupletNumberFormat, TupletRatio, VoiceNumber,
 };
 use velin_notation::ChordSymbol;
 
-const QUARTER: usize = 48;
+const QUARTER: usize = TickGrid::WHOLE / 4;
 const MAJOR: [&str; 15] = [
     "ces", "ges", "des", "as", "es", "b", "f", "c", "g", "d", "a", "e", "h", "fis", "cis",
 ];
@@ -87,7 +87,12 @@ struct Head {
 struct Item {
     start: usize,
     ticks: usize,
-    triplet: bool,
+    /// Verhältnis der Teilung, ihr ausdrücklicher Anfang und ihr Ende.
+    ratio: Option<(u8, u8)>,
+    opens: bool,
+    closes: bool,
+    number: Option<TupletNumberFormat>,
+    bare: bool,
     heads: Vec<Head>,
     lyrics: Vec<Syllable>,
     signs: Vec<String>,
@@ -110,8 +115,9 @@ fn value(ticks: usize) -> Option<(i8, bool)> {
 fn split(mut ticks: usize) -> Option<Vec<(i8, bool, usize)>> {
     let mut parts = Vec::new();
     while ticks > 0 {
-        let size = (1..=ticks).rev().find(|t| value(*t).is_some())?;
-        let (base, dotted) = value(size)?;
+        let all = (TickGrid::SHORTEST..=0).flat_map(|n| [(n, false), (n, true)]);
+        let sizes = all.filter_map(|v| Some((TickGrid::value(v.0, v.1).ok()?, v)));
+        let (size, (base, dotted)) = sizes.filter(|s| s.0 <= ticks).max()?;
         parts.push((base, dotted, size));
         ticks -= size;
     }
@@ -978,13 +984,14 @@ fn tempo(direction: &Node) -> Option<i64> {
 fn item(node: &Node, start: usize, ticks: usize) -> Item {
     let ratio = node.child("time-modification");
     let ratio = ratio.and_then(|r| {
-        let actual = r.number::<usize>("actual-notes")?;
-        Some((actual, r.number::<usize>("normal-notes")?))
+        let actual = r.number::<u8>("actual-notes")?;
+        Some((actual, r.number::<u8>("normal-notes")?))
     });
+    let ratio = ratio.filter(|r| r.0 > 1 && r.1 > 0 && r.0 != r.1);
     let mut item = Item {
         start,
         ticks,
-        triplet: ratio.is_some_and(|(actual, normal)| 2 * actual == 3 * normal),
+        ratio,
         ..Item::default()
     };
     for notations in node.all("notations") {
@@ -995,6 +1002,19 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
                 Some("stop") => item.slurs.insert(0, (number, false)),
                 _ => {}
             }
+        }
+        for group in notations.all("tuplet") {
+            if group.attribute("type") == Some("stop") {
+                item.closes = true;
+                continue;
+            }
+            item.opens = true;
+            item.bare = group.attribute("bracket") == Some("no");
+            item.number = match group.attribute("show-number") {
+                Some("both") => Some(TupletNumberFormat::Ratio),
+                Some("none") => Some(TupletNumberFormat::None),
+                _ => None,
+            };
         }
         item.fermata |= notations.child("fermata").is_some();
         for (group, element, name) in SIGNS {
@@ -1046,13 +1066,13 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
             let mut cursor = 0;
             let mut index = 0;
             while index < items.len() {
-                let size = if items[index].triplet {
+                let size = if items[index].ratio.is_some() {
                     group(&items[index..])
                 } else {
                     Some(1)
                 };
                 let Some(size) = size else {
-                    work.report.add("Unvollständige Triolen");
+                    work.report.add("Unvollständige Teilungen");
                     index += 1;
                     continue;
                 };
@@ -1064,18 +1084,23 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                 }
                 cursor = own[size - 1].start + own[size - 1].ticks;
                 let mut tuplet = None;
-                if own[0].triplet {
+                let ratio = own[0].ratio.unwrap_or((1, 1));
+                if own[0].ratio.is_some() {
                     let total = cursor - own[0].start;
-                    let (unit, _) = value(total / 2).ok_or("Triole")?;
-                    let new = Tuplet::new(
+                    let (unit, _) = value(total / usize::from(ratio.1)).ok_or("Teilung")?;
+                    let mut new = Tuplet::new(
                         id()?,
                         staff,
                         number,
                         grid.anchor(begin + own[0].start)?,
                         grid.anchor(begin + cursor)?,
-                        TupletRatio::new(2, 3)?,
+                        TupletRatio::new(ratio.1, ratio.0)?,
                         NoteValue::new(unit)?,
                     );
+                    new.number_format = own[0].number.unwrap_or(new.number_format);
+                    if own[0].bare {
+                        new.bracket = TupletBracket::Hide;
+                    }
                     tuplet = Some(new.id());
                     document.scores[0].tuplets.push(new);
                 }
@@ -1084,7 +1109,9 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         continue;
                     }
                     let values = match tuplet {
-                        Some(_) => value(item.ticks * 3 / 2).map(|v| vec![(v.0, v.1, item.ticks)]),
+                        Some(_) => {
+                            value(whole(item.ticks, ratio)).map(|v| vec![(v.0, v.1, item.ticks)])
+                        }
                         None => split(item.ticks),
                     };
                     let Some(values) = values else {
@@ -1270,20 +1297,44 @@ fn write_pitch(out: &mut Out, pitch: WrittenPitch) -> Result<()> {
         Ok(())
     })
 }
-/// Länge einer vollständigen Triolengruppe am Anfang der Liste.
+/// Geschriebene Länge eines Werts in einer Teilung.
+fn whole(ticks: usize, (actual, normal): (u8, u8)) -> usize {
+    let scaled = ticks * usize::from(actual);
+    let normal = usize::from(normal);
+    // Ein krummer Wert passt zu keinem Notenwert.
+    if scaled.is_multiple_of(normal) {
+        scaled / normal
+    } else {
+        0
+    }
+}
+/// Länge einer vollständigen Teilung am Anfang der Liste.
 fn group(items: &[Item]) -> Option<usize> {
+    let ratio = items[0].ratio?;
     let mut end = items[0].start;
+    let mut shortest = usize::MAX;
+    let (mut found, mut loose) = (None, None);
     for (i, item) in items.iter().enumerate() {
-        if !item.triplet || item.start != end {
-            return None;
+        let next = item.opens && loose.is_some();
+        if item.ratio != Some(ratio) || item.start != end || next {
+            break;
         }
         end += item.ticks;
+        shortest = shortest.min(whole(item.ticks, ratio));
         let total = end - items[0].start;
-        if value(total).is_some_and(|v| !v.1) && value(total / 2).is_some_and(|v| !v.1) {
-            return Some(i + 1);
+        let unit = total / usize::from(ratio.1);
+        if total.is_multiple_of(ratio.1.into()) && value(unit).is_some_and(|v| !v.1) {
+            if item.closes {
+                return Some(i + 1);
+            }
+            loose = loose.or(Some(i + 1));
+            // Ohne Zeichen gilt die erste Gruppe aus ganzen Einheiten.
+            if unit >= shortest {
+                found = found.or(Some(i + 1));
+            }
         }
     }
-    None
+    found.or(loose)
 }
 fn signs(
     work: &mut Import,
@@ -1644,10 +1695,10 @@ fn note(
                 place,
                 Some((event.base_value.exponent(), event.dots == Dots::ONE)),
             );
-            if own.is_some() {
+            if let Some(own) = own {
                 out.within("time-modification", |out| {
-                    out.leaf("actual-notes", 3);
-                    out.leaf("normal-notes", 2);
+                    out.leaf("actual-notes", own.ratio.actual());
+                    out.leaf("normal-notes", own.ratio.normal());
                     Ok(())
                 })?;
             }
@@ -1668,7 +1719,16 @@ fn note(
                 if let Some(own) = own {
                     let end = grid.position(here)? + ticks == grid.position(own.end)?;
                     if own.start == here {
-                        inner.line("<tuplet type=\"start\"/>");
+                        let number = match own.number_format {
+                            TupletNumberFormat::Ratio => " show-number=\"both\"",
+                            TupletNumberFormat::None => " show-number=\"none\"",
+                            _ => "",
+                        };
+                        let bracket = match own.bracket {
+                            TupletBracket::Hide => " bracket=\"no\"",
+                            TupletBracket::Show => "",
+                        };
+                        inner.line(&format!("<tuplet type=\"start\"{bracket}{number}/>"));
                     }
                     if end {
                         inner.line("<tuplet type=\"stop\"/>");
@@ -2095,6 +2155,8 @@ fn barlines(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
 
     fn ask(e: &mut Editor, command: Value) {
         e.edit(serde_json::from_value(command.clone()).unwrap())
@@ -2138,21 +2200,21 @@ mod tests {
         for command in [
             json!({"op":"key","first":0,"last":5,"text":"es-dur","notes":"keep"}),
             insert(0, 0, 3, -2, 0),
-            insert(0, 48, 4, -2, 0),
-            insert(0, 96, 5, -2, 0),
+            insert(0, 48 * U, 4, -2, 0),
+            insert(0, 96 * U, 5, -2, 0),
             insert(1, 0, 7, -1, 0),
             insert(1, 0, 9, -1, 0),
-            insert(1, 24, 2, -2, 1),
-            insert(2, 144, -7, -2, 0),
+            insert(1, 24 * U, 2, -2, 1),
+            insert(2, 144 * U, -7, -2, 0),
             json!({"op":"expression","staff":0,"slot":0,"text":"staccato"}),
-            json!({"op":"expression","staff":0,"slot":0,"end":96,"text":"bogen"}),
-            json!({"op":"expression","staff":0,"slot":48,"text":"mf"}),
+            json!({"op":"expression","staff":0,"slot":0,"end":96 * U,"text":"bogen"}),
+            json!({"op":"expression","staff":0,"slot":48 * U,"text":"mf"}),
             json!({"op":"text","kind":"chord","staff":0,"slot":0,"text":"Bbm7/F"}),
-            json!({"op":"text","kind":"mark","staff":0,"slot":288,"text":""}),
+            json!({"op":"text","kind":"mark","staff":0,"slot":288 * U,"text":""}),
             json!({"op":"form","kind":"repeat","first":0,"last":2,"count":2}),
             json!({"op":"form","kind":"volta","first":2,"last":2,"numbers":[1]}),
             json!({"op":"form","kind":"volta","first":3,"last":3,"numbers":[2]}),
-            json!({"op":"clef","staff":2,"slot":288,"text":"violin"}),
+            json!({"op":"clef","staff":2,"slot":288 * U,"text":"violin"}),
         ] {
             ask(&mut e, command);
         }
@@ -2188,7 +2250,7 @@ mod tests {
         let pickup = &bars[0].voices.voices[0];
         assert!(score.measures[0].is_pickup());
         assert_eq!(TickGrid::ticks(pickup[0].offset).unwrap(), 0);
-        assert_eq!(TickGrid::new(score).unwrap().bounds()[1], 48);
+        assert_eq!(TickGrid::new(score).unwrap().bounds()[1], 48 * U);
         // Fünf Achtel brauchen zwei Werte und einen Haltebogen.
         assert_eq!(bars[1].voices.voices[0].len(), 6);
         assert_eq!(score.tuplets.len(), 1);

@@ -12,7 +12,7 @@ pub(crate) fn play(
     last: usize,
 ) -> Result<Vec<Note>> {
     let clock = &context.clock;
-    let origin = clock.starts[cut.from];
+    let origin = clock.start(cut.from);
     let chords = &context.chords;
     let mut notes = Vec::new();
     for (i, &(from, mark)) in chords.iter().enumerate() {
@@ -44,8 +44,8 @@ pub(crate) fn play(
         let (velocity, settle) = context.heard.at(staff, 0, from, 0);
         for midi in keys {
             notes.push(Note {
-                start: clock.starts[from].saturating_sub(origin),
-                end: clock.stops[to] - origin,
+                start: clock.start(from).saturating_sub(origin),
+                end: clock.stop(to) - origin,
                 midi,
                 velocity,
                 settle,

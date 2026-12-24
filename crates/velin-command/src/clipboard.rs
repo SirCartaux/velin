@@ -240,7 +240,7 @@ impl PianoClip {
             }
             let (start, end) = (grid.position(tuplet.start)?, grid.position(tuplet.end)?);
             if start < first || end > first + duration {
-                return Err("Wähle die Triole vollständig aus.".into());
+                return Err("Wähle die Teilung vollständig aus.".into());
             }
             tuplets.push((tuplet.clone(), start - first, end - first));
         }
@@ -337,7 +337,7 @@ impl PianoClip {
             let (start, end) = (target + scaled(*start)?, target + scaled(*end)?);
             let bar = grid.locate(start)?.0;
             if end > grid.bounds()[bar + 1] {
-                return Err(format!("Eine Triole reicht über Takt {} hinaus.", bar + 1).into());
+                return Err(format!("Eine Teilung reicht über Takt {} hinaus.", bar + 1).into());
             }
             let mut copy = Tuplet::new(
                 ObjectId::new_v4()?,

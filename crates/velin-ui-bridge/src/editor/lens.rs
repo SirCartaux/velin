@@ -149,6 +149,8 @@ fn number_of(request: &Value, key: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
 
     fn ask(e: &mut Editor, command: &Value) -> Value {
         let reply = e.request(command.to_string().as_bytes());
@@ -258,7 +260,7 @@ mod tests {
         for (staff, pitch) in [(0, 7), (1, 4), (3, -7)] {
             ask(
                 &mut e,
-                &json!({"op":"insert","staff":staff,"slot":48,"pitch":pitch,"length":-2}),
+                &json!({"op":"insert","staff":staff,"slot":48 * U,"pitch":pitch,"length":-2}),
             );
         }
         ask(
@@ -267,7 +269,7 @@ mod tests {
         );
         ask(
             &mut e,
-            &json!({"op":"expression","staff":3,"slot":48,"end":null,"text":"ff"}),
+            &json!({"op":"expression","staff":3,"slot":48 * U,"end":null,"text":"ff"}),
         );
         let sound = heard(&e);
         for (part, name, staves, staff, shown) in [
@@ -294,12 +296,14 @@ mod tests {
         // Bearbeiten im Auszug wirkt in der Partitur an der richtigen Zeile.
         ask(
             &mut e,
-            &json!({"op":"insert","staff":0,"slot":96,"pitch":0,"length":-2}),
+            &json!({"op":"insert","staff":0,"slot":96 * U,"pitch":0,"length":-2}),
         );
         let state = ask(&mut e, &json!({"op":"lens","part":null,"written":false}));
         let added = state["events"].as_array().unwrap().iter();
         assert_eq!(
-            added.filter(|x| x["staff"] == 2 && x["slot"] == 96).count(),
+            added
+                .filter(|x| x["staff"] == 2 && x["slot"] == 96 * U)
+                .count(),
             1
         );
         ask(&mut e, &json!({"op":"undo"}));

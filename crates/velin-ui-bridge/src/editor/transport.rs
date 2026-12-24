@@ -30,7 +30,9 @@ impl Transport {
 mod tests {
     use super::super::*;
     use velin_playback::{Options, Timeline};
-    const Q: usize = 48;
+    const Q: usize = TickGrid::WHOLE / 4;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
     const BEAT: u64 = 24_000;
 
     fn ok(e: &mut Editor, command: Value) {
@@ -168,13 +170,13 @@ mod tests {
         for k in 0..2 {
             ok(
                 &mut e,
-                json!({"op":"insert","staff":0,"slot":k*24,"pitch":k,"length":-3}),
+                json!({"op":"insert","staff":0,"slot":k*24 * U,"pitch":k,"length":-3}),
             );
         }
         for k in 0..3 {
             ok(
                 &mut e,
-                json!({"op":"insert","staff":0,"slot":Q+k*16,"pitch":k,"length":-3,"triplet":true}),
+                json!({"op":"insert","staff":0,"slot":Q+k*16*U,"pitch":k,"length":-3,"triplet":true}),
             );
         }
         let played = |e: &Editor| starts(&line(e, 0, 1., Options::default()));

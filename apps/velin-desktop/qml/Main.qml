@@ -378,10 +378,14 @@ Window {
     Timer { id:backupTimer; interval:1500; onTriggered:root.checkBackup() }
     property bool dotted:false
     property bool triplet:false
-    readonly property int value: (dotted ? 288:192) * Math.pow(2,length)
-    readonly property int stride: triplet ? value*2/3:value
+    // Teilung aus so vielen Werten in der Zeit von so vielen.
+    property var ratio:[3,2]
+    readonly property int whole: 20160
+    readonly property int eighth: whole/8
+    readonly property int value: (dotted ? 3*whole/2:whole) * Math.pow(2,length)
+    readonly property int stride: triplet ? value*ratio[1]/ratio[0]:value
     // Kleinster Schritt des Cursors, höchstens eine Achtel.
-    readonly property int grain: Math.min(24,value)
+    readonly property int grain: Math.min(eighth,value)
     // Beim Schreiben steht der Cursor schon hinter der gemeinten Note.
     readonly property var signed: {
         if(!writing && selected && selected.pitches.length)return selected
@@ -474,10 +478,21 @@ Window {
     function hasSign(name) { return !!signed && (signed.signs || []).includes(name) }
     readonly property bool slurred: !!signed && stateData.marks.some(m=>m.kind==="slur" && m.staff===staff && m.voice===voice && m.slot===signed.slot)
     function toggleTriplet() {
-        if(!writing && selected){send({op:"triplet",staff:staff,voice:voice,slot:slot});return}
-        writing=true;dotted=false;warning=""
-        triplet=!triplet
+        divide([3,2])
     }
+    function divide(wanted) {
+        if(!writing && selected){
+            send({op:"triplet",staff:staff,voice:voice,slot:slot,tuplet:wanted})
+            if(!warning)ratio=wanted
+            return
+        }
+        writing=true;dotted=false;warning=""
+        triplet=!triplet || ratio[0]!==wanted[0] || ratio[1]!==wanted[1]
+        ratio=wanted
+    }
+    readonly property var groupShown: selected && selected.ratio ? selected.ratio:writing && triplet ? ratio:null
+    function isGroup(wanted) { return !!groupShown && groupShown[0]===wanted[0] && groupShown[1]===wanted[1] }
+    readonly property var divisions: [[2,3,"Duole"],[3,2,"Triole"],[4,3,"Quartole"],[5,4,"Quintole"],[6,4,"Sextole"],[7,4,"Septole"],[9,8,"Nonole"]]
     function toggleTie() {
         const here=selected, added=!here || !here.pitches.length
         const distance=here ? here.ticks:value
@@ -663,7 +678,7 @@ Window {
         if (tick >= stateData.end) { warning = "Ende des Stücks"; return }
         const existing=eventAt(line,voice,tick)
         const distance=existing ? existing.ticks : stride
-        if (!send({op:"insert",staff:line,voice:voice,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,triplet:triplet,alter:explicitSign===null ? accidental:explicitSign})) return
+        if (!send({op:"insert",staff:line,voice:voice,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,tuplet:triplet ? ratio:null,alter:explicitSign===null ? accidental:explicitSign})) return
         staff = line
         if (!pause) {
             step=pitch; accidental=null
@@ -699,7 +714,7 @@ Window {
         const at=slot
         if(at>=stateData.end){warning="Ende des Stücks";return}
         const existing=eventAt(staff,voice,at), distance=existing ? existing.ticks:stride
-        if(!send({op:"enter",staff:staff,voice:voice,slot:at,length:length,dotted:dotted,triplet:triplet,midi:keys,spelling:midiSpelling}))return
+        if(!send({op:"enter",staff:staff,voice:voice,slot:at,length:length,dotted:dotted,tuplet:triplet ? ratio:null,midi:keys,spelling:midiSpelling}))return
         const now=eventAt(staff,voice,at)
         if(now && now.pitches.length)step=Math.max(...now.pitches)
         if(preview)warning=velinBridge.play(at,1,staff)
@@ -830,7 +845,15 @@ Window {
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Cut]; onActivated: root.cutNotes() }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
     Shortcut { enabled: root.scoreKeys; sequences: ["Ctrl+Shift+T"]; onActivated: root.editTranspose() }
-    Shortcut { enabled: root.scoreKeys; sequences: ["Ctrl+3"]; onActivated: root.toggleTriplet() }
+    Item {
+        Repeater {
+            model: root.divisions
+            Item {
+                required property var modelData
+                Shortcut { enabled: root.scoreKeys; sequence: "Ctrl+"+modelData[0]; onActivated: root.divide(modelData.slice(0,2)) }
+            }
+        }
+    }
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
@@ -1337,7 +1360,7 @@ Window {
         const base=b.numerator+"/"+b.denominator
         meterDialog.first=barOf(slot)
         meterDialog.last=rangeEnd>slot ? barOf(rangeEnd):meterDialog.first
-        meterField.text=input || base+(b.denominator>=8 && b.groups.length>1 ? " "+b.groups.map(g=>g*b.denominator/192).join("+"):"")
+        meterField.text=input || base+(b.denominator>=8 && b.groups.length>1 ? " "+b.groups.map(g=>g*b.denominator/root.whole).join("+"):"")
         meterDialog.open()
     }
     Popup {
@@ -1913,10 +1936,15 @@ Window {
             Qt.callLater(ensembleDialog.open)
             return
         }
-        if(input==="triole" || input==="haltebogen"){
+        const named=root.divisions.find(d=>d[2].toLowerCase()===input), free=input.match(/^([0-9]{1,2}) *: *([0-9]{1,2})$/)
+        if(named || free){
             commands.close()
-            if(input==="triole")root.toggleTriplet()
-            else root.toggleTie()
+            root.divide(named ? named.slice(0,2):[Number(free[1]),Number(free[2])])
+            return
+        }
+        if(input==="haltebogen"){
+            commands.close()
+            root.toggleTie()
             return
         }
         if(input==="tonart" || /^(tonart +)?([a-h](is|es|s)?[ -]+(dur|moll|.*isch)|atonal|frei|ohne vorz.*)/.test(input)){
@@ -2373,7 +2401,24 @@ Window {
             }
             Tool {text:"·";hint:"Punktierung (.)";chosen:root.writing ? root.dotted:!!root.selected && root.selected.dotted; onClicked:root.toggleDot()}
             Tool {visible:root.width>=1024;text:"‿";objectName:"tieButton";hint:"Haltebogen (T)";chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
-            Tool {visible:root.width>=1024;text:"3";objectName:"tripletButton";hint:"Triole (⌘3)";chosen:root.writing ? root.triplet:!!root.selected && root.selected.triplet;onClicked:root.toggleTriplet()}
+            Tool {visible:root.width>=1024;text:String((root.groupShown || root.ratio)[0]);objectName:"tripletButton";hint:"Teilung wählen (⌘3 Triole, ⌘5 Quintole …)";chosen:!!root.groupShown;onClicked:tupletMenu.open()
+                Menu {
+                    id: tupletMenu
+                    objectName: "tupletMenu"
+                    y: parent.height
+                    Repeater {
+                        model: root.divisions
+                        MenuItem { required property var modelData; text:(root.isGroup(modelData) ? "✓  ":"")+modelData[2]+"   "+modelData[0]+":"+modelData[1]+"   ⌘"+modelData[0]; onTriggered:root.divide(modelData.slice(0,2)) }
+                    }
+                    MenuSeparator {}
+                    MenuItem { text:"Anderes Verhältnis, etwa 7:5 …"; onTriggered:commands.open() }
+                    MenuSeparator { visible: !!root.selected && root.selected.triplet }
+                    Repeater {
+                        model: !!root.selected && root.selected.triplet ? [["Zahl zeigen",{number:"Normal"}],["Verhältnis zeigen",{number:"Ratio"}],["Zahl verstecken",{number:"None"}],["Klammer zeigen",{bracket:true}],["Klammer verstecken",{bracket:false}]]:[]
+                        MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.send(Object.assign({op:"tupletnumber",staff:root.staff,voice:root.voice,slot:root.slot},modelData[1])) }
+                    }
+                }
+            }
             Tool { text:root.currentBar ? root.currentBar.numerator+"/"+root.currentBar.denominator:"4/4";hint:"Taktart ändern";onClicked:root.editMeter("") }
             Tool { visible:root.width>=1060; objectName:"keyButton"; text:root.currentBar ? root.currentBar.key_name:"C-Dur";hint:root.frame.written ? "Klingende Tonart ändern (/tonart)":"Tonart ändern (/tonart)";onClicked:root.editKey("") }
             Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; onClicked: commands.open() }
@@ -2447,7 +2492,7 @@ Window {
             Row {
                 visible: !!root.selected
                 Tool {text:"Punkt";hint:"Punktierung (.)";chosen:!!root.selected && root.selected.dotted;onClicked:root.toggleDot()}
-                Tool {text:"Triole";hint:"Triole (⌘3)";chosen:!!root.selected && root.selected.triplet;onClicked:root.toggleTriplet()}
+                Tool {text:"Teilung";hint:"Teilung wählen (⌘3 Triole, ⌘5 Quintole …)";chosen:!!root.selected && root.selected.triplet;onClicked:tupletMenu.open()}
                 Tool {text:"Haltebogen";hint:"Haltebogen (T)";enabled:root.chosenPitch!==null;chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
             }
             Text { text: root.rangeEnd>root.slot ? "Zeichen für die Auswahl":"Zeichen"; color: root.muted }
@@ -2814,12 +2859,12 @@ Window {
                 if(!bar)return null
                 const pitch=root.middleOf(line,root.barOf(bar.start))+Math.round(-dy*3/14)
                 const raw=tickAt(bar,x-5)
-                const snap=!root.writing ? root.grain:root.triplet ? 3*root.stride:root.stride
+                const snap=!root.writing ? root.grain:root.triplet ? root.ratio[0]*root.stride:root.stride
                 const near=e=>Math.abs(x-xPos(e.slot)-5)
                 // Bei gleichem Einsatz entscheidet die Höhe über die Stimme.
                 const cost=e=>near(e)+Math.min(8,...e.pitches.map(p=>0.8*Math.abs(p-pitch)))
                 const hit=root.eventsIn(line,bar).filter(e=>!root.writing || e.voice===root.voice).reduce((a,b)=>a && cost(a)<=cost(b) ? a:b,null)
-                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(24,hit.ticks))-xPos(hit.slot))/2))return {staff:line,voice:hit.voice,slot:hit.slot,pitch:pitch}
+                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(root.eighth,hit.ticks))-xPos(hit.slot))/2))return {staff:line,voice:hit.voice,slot:hit.slot,pitch:pitch}
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
                 return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch}
             }
@@ -3063,7 +3108,7 @@ Window {
                         const next=direction>0 ? own.find(e=>e.slot>root.slot):own.filter(e=>e.slot<root.slot).pop()
                         if(next)root.slot=next.slot
                     } else {
-                        const beat=192/bar.denominator, at=root.slot-bar.start
+                        const beat=root.whole/bar.denominator, at=root.slot-bar.start
                         const next=bar.start+(direction>0 ? Math.floor(at/beat)+1:Math.ceil(at/beat)-1)*beat
                         root.slot=Math.max(0,Math.min(root.stateData.end-beat,next))
                     }

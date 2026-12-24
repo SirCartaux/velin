@@ -117,7 +117,9 @@ pub(super) fn gather(
 #[cfg(test)]
 mod tests {
     use super::*;
-    const BAR: usize = 192;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
+    const BAR: usize = TickGrid::WHOLE;
 
     fn ok(e: &mut Editor, command: Value) -> Value {
         let reply = e.request(command.to_string().as_bytes());
@@ -179,7 +181,10 @@ mod tests {
     #[test]
     fn a_block_breaks_before_a_chosen_bar() {
         let mut e = part(9);
-        let split = ok(&mut e, json!({"op":"restbreak","staff":0,"slot":5*BAR+48}));
+        let split = ok(
+            &mut e,
+            json!({"op":"restbreak","staff":0,"slot":5*BAR+48*U}),
+        );
         assert_eq!(blocks(&split), [5, 3, 1]);
         assert_eq!(split["bars"].as_array().unwrap().len(), 9);
         let path = std::env::temp_dir().join(format!("{}.velin", id().unwrap()));
@@ -231,7 +236,7 @@ mod tests {
         assert_eq!(blocks(&state(&mut e)), [3, 2, 2, 5, 1]);
         ok(
             &mut e,
-            json!({"op":"text","kind":"text","staff":0,"slot":9*BAR+48,"text":"Dämpfer"}),
+            json!({"op":"text","kind":"text","staff":0,"slot":9*BAR+48*U,"text":"Dämpfer"}),
         );
         assert_eq!(blocks(&state(&mut e)), [3, 2, 2, 2, 1, 2, 1]);
     }

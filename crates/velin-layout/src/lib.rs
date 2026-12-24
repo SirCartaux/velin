@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Page units per staff space.
 pub const SPACE: f64 = 1120.0 * 1.75 / 210.0;
 /// Ticks of a whole and an eighth note, see `TickGrid`.
-pub const WHOLE: u16 = 192;
+pub const WHOLE: u16 = 20_160;
 const EIGHTH: u16 = WHOLE / 8;
 const MAX_BAR: u16 = 12 * EIGHTH;
 /// Bars per system unless dense music needs more room.
@@ -204,7 +204,10 @@ impl Bar {
         }
         self.ticks = ticks;
         self.pickup = true;
-        self.columns = vec![(0, 190.), (ticks, 190. + 25. * f64::from(ticks) / 24.)];
+        self.columns = vec![
+            (0, 190.),
+            (ticks, 190. + 25. * f64::from(ticks) / f64::from(EIGHTH)),
+        ];
         self
     }
     /// Height of the middle line in this bar.
@@ -601,7 +604,11 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
                     }
             })
             .collect();
-        let natural = |i: usize| demands[i].width.max(0.6 * f64::from(bars[i].ticks));
+        let natural = |i: usize| {
+            demands[i]
+                .width
+                .max(115.2 * f64::from(bars[i].ticks) / f64::from(WHOLE))
+        };
         let available = if endless {
             (begin..end).map(natural).sum()
         } else {
@@ -698,6 +705,10 @@ pub struct Entry {
     pub held: Vec<i8>,
     /// Number of the tuplet within the bar and voice, 0 outside.
     pub tuplet: u8,
+    /// Printed number and what it replaces. Zero hides either.
+    pub share: (u8, u8),
+    /// Suppress the bracket of the tuplet.
+    pub open: bool,
     /// Voice 0 to 3. Even voices have stems up as soon as others join.
     pub voice: u8,
     /// Signs in their order from the head outwards.
@@ -1319,14 +1330,32 @@ impl Plan {
         } else {
             extents.iter().map(|e| e.bottom).fold(2., f64::max) + 0.9
         };
-        self.glyph('\u{e883}', middle - 0.55, edge + 0.7);
-        if beamed {
+        // Eine Ziffer ist gut einen Linienabstand breit, der Doppelpunkt halb.
+        let digits = |n: u8| n.to_string().into_bytes();
+        let digit = |d: u8| char::from_u32(0xe880 + u32::from(d - b'0')).unwrap_or(' ');
+        let mut label: Vec<(char, f64)> = Vec::new();
+        let (count, normal) = notes[0].entry.share;
+        if count > 0 {
+            label.extend(digits(count).into_iter().map(|d| (digit(d), 1.1)));
+            if normal > 0 {
+                label.push(('\u{e88a}', 0.6));
+                label.extend(digits(normal).into_iter().map(|d| (digit(d), 1.1)));
+            }
+        }
+        let half = label.iter().map(|l| l.1).sum::<f64>() / 2.;
+        let mut x = middle - half;
+        for (glyph, width) in label {
+            self.glyph(glyph, x, edge + 0.7);
+            x += width;
+        }
+        if beamed || notes[0].entry.open {
             return;
         }
+        let gap = if half > 0. { half + 0.4 } else { 0. };
         let hook = edge + if above { 0.7 } else { -0.7 };
         self.line(start, hook, start, edge, 0.12);
-        self.line(start, edge, middle - 0.95, edge, 0.12);
-        self.line(middle + 0.95, edge, end, edge, 0.12);
+        self.line(start, edge, middle - gap, edge, 0.12);
+        self.line(middle + gap, edge, end, edge, 0.12);
         self.line(end, edge, end, hook, 0.12);
     }
 }
@@ -1426,7 +1455,13 @@ impl Plan {
             }
             let mut next = i + 1;
             if e.beams() > 0 {
-                let limit = bar.group_end(e.start);
+                // Eine Gruppe aus lauter kurzen Werten teilt sich einen Balken.
+                let mut members = notes.iter().filter(|n| n.entry.tuplet == e.tuplet);
+                let limit = if e.tuplet > 0 && members.all(|n| n.entry.beams() > 0) {
+                    u16::MAX
+                } else {
+                    bar.group_end(e.start)
+                };
                 while notes.get(next).is_some_and(|n| {
                     let n = &n.entry;
                     n.start < limit && n.beams() > 0 && !n.heads.is_empty() && n.tuplet == e.tuplet
@@ -1593,7 +1628,7 @@ mod tests {
         let original = cache.update(&[eighth(0, 0)]).unwrap().clone();
         assert!(cache.update(&[eighth(0, 0), eighth(0, 2)]).is_err());
         assert_eq!(cache.plan(), Some(&original));
-        assert!(engrave(&[eighth(2000, 1)]).is_err());
+        assert!(engrave(&[Entry::plain(u16::MAX, -3, false, vec![(1, 0)])]).is_err());
     }
     #[test]
     fn accidentals_cancel_and_beam_slope_is_bounded() {
@@ -1629,7 +1664,8 @@ mod tests {
             for to in -7..=7 {
                 let mut bars: Vec<_> = (0..8)
                     .map(|i| {
-                        let mut bar = Bar::new(192 * i, vec![2 * E; 4], 4, 4).unwrap();
+                        let mut bar =
+                            Bar::new(usize::from(WHOLE) * i, vec![2 * E; 4], 4, 4).unwrap();
                         bar.fifths = if i % 2 == 0 { from } else { to };
                         bar
                     })
@@ -1678,16 +1714,16 @@ mod tests {
     fn short_values_get_beams_stubs_flags_and_rests() {
         let note = |start, base, dotted| Entry::plain(start, base, dotted, vec![(3, 0)]);
         // Vier Sechzehntel: zwei durchgehende Balken.
-        let plan = engrave(&[0, 12, 24, 36].map(|t| note(t, -4, false))).unwrap();
+        let plan = engrave(&[0, 1, 2, 3].map(|t| note(t * E / 2, -4, false))).unwrap();
         let bars = beams(&plan);
         assert_eq!(bars.len(), 2);
         assert_eq!(bars[0], bars[1]);
         // Punktierte Achtel und Sechzehntel: Stummel zeigt zurück.
-        let plan = engrave(&[note(0, -3, true), note(36, -4, false)]).unwrap();
+        let plan = engrave(&[note(0, -3, true), note(3 * E / 2, -4, false)]).unwrap();
         let bars = beams(&plan);
         assert!(bars[1].0 > bars[0].0 && (bars[1].1 - bars[0].1).abs() < 0.001);
         // Umgekehrt zeigt er nach vorn.
-        let plan = engrave(&[note(0, -4, false), note(12, -3, true)]).unwrap();
+        let plan = engrave(&[note(0, -4, false), note(E / 2, -3, true)]).unwrap();
         let bars = beams(&plan);
         assert!((bars[1].0 - bars[0].0).abs() < 0.001 && bars[1].1 < bars[0].1);
         // Einzeln trägt jeder Wert sein Fähnchen, der Rest wird Pause.
@@ -1704,13 +1740,13 @@ mod tests {
     }
     #[test]
     fn dense_bars_widen_and_break_systems_earlier() {
-        let bar = |i: usize| Bar::new(192 * i, vec![2 * E; 4], 4, 4).unwrap();
+        let bar = |i: usize| Bar::new(usize::from(WHOLE) * i, vec![2 * E; 4], 4, 4).unwrap();
         let mut bars: Vec<_> = (0..12).map(bar).collect();
         let mut notes = vec![Vec::new(); 12];
         space_systems(&mut bars);
         assert_eq!(bars.iter().map(|b| b.row).max(), Some(2));
         // Eine einzelne Sechzehntel verändert den Umbruch noch nicht.
-        notes[5] = vec![Entry::plain(12, -4, false, vec![(3, 1)])];
+        notes[5] = vec![Entry::plain(E / 2, -4, false, vec![(3, 1)])];
         layout_systems(&mut bars, &[(6, &notes)], [0.; 2]);
         assert_eq!(bars.iter().map(|b| b.row).max(), Some(2));
         // Dichte Takte: kein Zusammenstoß, jeder Takt in genau einem System.
@@ -1750,9 +1786,9 @@ mod tests {
     #[test]
     fn ties_reach_the_next_bar_and_hide_repeated_signs() {
         let mut bars = [common(), common()];
-        bars[1].start = 192;
+        bars[1].start = usize::from(WHOLE);
         space_systems(&mut bars);
-        let mut first = Entry::plain(144, -2, false, vec![(3, 1)]);
+        let mut first = Entry::plain(6 * E, -2, false, vec![(3, 1)]);
         first.ties = vec![3];
         let mut second = Entry::plain(0, -2, false, vec![(3, 1)]);
         second.held = vec![3];
@@ -1762,7 +1798,7 @@ mod tests {
         assert!(reach < bars[1].origin && reach > bars[0].right);
         // Hals nach oben, Bogen nach unten.
         assert!(plan.curves[0].3 > 0.);
-        let again = Entry::plain(48, -2, false, vec![(3, 1)]);
+        let again = Entry::plain(2 * E, -2, false, vec![(3, 1)]);
         let plan = engrave_bar(&[second.clone(), again], &bars[1], 6).unwrap();
         assert_eq!((plan.curves.len(), count(&plan, '\u{e262}')), (0, 1));
         // Am Systemanfang bleibt ein offenes Ende sichtbar.
@@ -1773,8 +1809,9 @@ mod tests {
     #[test]
     fn triplets_show_a_number_and_a_bracket_when_needed() {
         let part = |i: u16, base: i8, heads: Vec<(i8, i8)>| Entry {
-            start: i * 16,
-            ticks: 16,
+            start: i * 2 * E / 3,
+            ticks: 2 * E / 3,
+            share: (3, 0),
             base,
             heads,
             tuplet: 1,
@@ -1791,6 +1828,56 @@ mod tests {
         assert_eq!((beams(&plan).len(), thin(&plan)), (0, 6));
         assert_eq!(count(&plan, '\u{e4e6}'), 1);
         assert_eq!(count(&plan, '\u{e4e5}') + 2 * count(&plan, '\u{e4e4}'), 3);
+    }
+    /// Fünf Achtel auf einer Halben hängen an einem Balken.
+    #[test]
+    fn a_tuplet_across_beats_keeps_one_beam() {
+        let notes: Vec<_> = (0..5)
+            .map(|i| Entry {
+                start: i * 4 * E / 5,
+                ticks: 4 * E / 5,
+                share: (5, 0),
+                tuplet: 1,
+                ..Entry::plain(0, -3, false, vec![(3, 0)])
+            })
+            .collect();
+        assert_eq!(beams(&engrave(&notes).unwrap()).len(), 1);
+    }
+    /// MS-107: Zahl, Verhältnis oder nichts, die Klammer lässt sich verstecken.
+    #[test]
+    fn tuplets_show_their_ratio_or_nothing() {
+        let bar = |share: (u8, u8), open: bool| {
+            let notes: Vec<_> = (0..7)
+                .map(|i| Entry {
+                    start: i * 2 * E / 7,
+                    ticks: 2 * E / 7,
+                    share,
+                    open,
+                    tuplet: 1,
+                    ..Entry::plain(0, -4, false, vec![(3, 0)])
+                })
+                .collect();
+            let mut mixed = notes.clone();
+            mixed[2].heads.clear();
+            (engrave(&notes).unwrap(), engrave(&mixed).unwrap())
+        };
+        let digits = |plan: &Plan| {
+            let own = plan.glyphs.iter().map(|g| g.0);
+            own.filter(|g| ('\u{e880}'..='\u{e88a}').contains(g))
+                .collect::<String>()
+        };
+        let thin = |plan: &Plan| plan.lines.iter().filter(|l| l.4 == snap(0.12)).count();
+        let (even, broken) = bar((7, 0), false);
+        assert_eq!(
+            (digits(&even).as_str(), beams(&even).len()),
+            ("\u{e887}", 2)
+        );
+        let (_, ratio) = bar((7, 4), false);
+        assert_eq!(digits(&ratio), "\u{e887}\u{e88a}\u{e884}");
+        assert_eq!(thin(&ratio), thin(&broken));
+        let (_, bare) = bar((7, 0), true);
+        assert_eq!(thin(&bare) + 4, thin(&broken));
+        assert_eq!(digits(&bar((0, 0), false).1), "");
     }
 
     fn voiced(start: u16, base: i8, voice: u8, heads: &[(i8, i8)]) -> Entry {
@@ -1863,7 +1950,7 @@ mod tests {
     fn stacked_accidentals_stay_clear_of_the_barline() {
         let mut bars: Vec<_> = (0..4)
             .map(|i| Bar {
-                start: 192 * i,
+                start: usize::from(WHOLE) * i,
                 ..common()
             })
             .collect();

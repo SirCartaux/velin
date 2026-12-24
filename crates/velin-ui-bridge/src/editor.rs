@@ -281,8 +281,10 @@ enum Request {
     Move(notes::Repitch),
     /// Bindet den Einsatz an den nächsten oder verlängert ihn am Cursor.
     Tie(notes::Tie),
-    /// Teilt den Einsatz in eine Triole oder fasst sie wieder zusammen.
-    Triplet(notes::Place),
+    /// Teilt den Einsatz oder fasst seine Gruppe wieder zusammen.
+    Triplet(notes::Divide),
+    /// Ändert Zahl oder Klammer einer Gruppe.
+    Tupletnumber(notes::Number),
     Erase {
         #[serde(flatten)]
         lane: Lane,
@@ -676,7 +678,8 @@ impl Editor {
             Request::Resize(resize) => notes::resize(&mut self.session, &resize)?,
             Request::Move(shift) => notes::repitch(&mut self.session, &shift)?,
             Request::Tie(tie) => notes::tie(&mut self.session, &tie)?,
-            Request::Triplet(place) => notes::triplet(&mut self.session, place)?,
+            Request::Triplet(wanted) => notes::divide(&mut self.session, wanted)?,
+            Request::Tupletnumber(wanted) => notes::number(&mut self.session, wanted)?,
             Request::Erase { lane, slot, pitch } => {
                 notes::erase(&mut self.session, notes::Place { lane, slot }, Some(pitch))?;
             }
@@ -854,6 +857,7 @@ mod tests {
         for slot in [0, 2].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
+                tuplet: None,
                 dotted: false,
                 lane: 0.into(),
                 slot,
@@ -896,6 +900,7 @@ mod tests {
         for slot in [0, 2, 4, 6].map(|slot| slot * E) {
             e.edit(Request::Insert(notes::Insert {
                 triplet: false,
+                tuplet: None,
                 lane: 0.into(),
                 slot,
                 dotted: false,
@@ -979,6 +984,7 @@ mod tests {
         for (slot, pitch) in [(0, Some(0)), (0, Some(2)), (4 * E, None), (10 * E, Some(1))] {
             e.edit(Request::Insert(notes::Insert {
                 triplet: false,
+                tuplet: None,
                 lane: 0.into(),
                 slot,
                 dotted: false,
@@ -1025,6 +1031,7 @@ mod tests {
         for slot in [0, 2, 8].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
+                tuplet: None,
                 dotted: false,
                 lane: 0.into(),
                 slot,
@@ -1048,6 +1055,7 @@ mod tests {
         editor.edit(Request::Redo)?;
         editor.edit(Request::Insert(notes::Insert {
             triplet: false,
+            tuplet: None,
             dotted: false,
             lane: 0.into(),
             slot: 0,
@@ -1063,6 +1071,7 @@ mod tests {
         let mut e = Editor::create(2, "6/8", "Ballade", &["piano".into()])?;
         e.edit(Request::Insert(notes::Insert {
             triplet: false,
+            tuplet: None,
             slot: 6 * E,
             pitch: Some(0),
             lane: 1.into(),
@@ -1106,6 +1115,7 @@ mod tests {
         for slot in [0, 3].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
+                tuplet: None,
                 lane: 0.into(),
                 slot,
                 dotted: true,
@@ -1148,6 +1158,7 @@ mod tests {
         for pitch in [0, 2, 4] {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
+                tuplet: None,
                 dotted: false,
                 lane: 0.into(),
                 slot: 0,
@@ -1158,6 +1169,7 @@ mod tests {
         }
         editor.edit(Request::Insert(notes::Insert {
             triplet: false,
+            tuplet: None,
             dotted: false,
             lane: 1.into(),
             slot: 127 * E,

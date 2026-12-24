@@ -1,5 +1,6 @@
 //! Shared integer time grid of the piano editor, layout and playback.
-//! One whole note has 192 ticks: 64ths, dotted 32nds and triplets are exact.
+//! One whole note has 20160 ticks: 64ths, dotted 32nds and divisions by 3, 5,
+//! 7 and 9 are exact.
 use crate::*;
 use std::collections::HashMap;
 use velin_time::Rational64;
@@ -14,7 +15,7 @@ pub struct TickGrid<'a> {
 }
 impl<'a> TickGrid<'a> {
     /// Ticks in a whole note.
-    pub const WHOLE: usize = 192;
+    pub const WHOLE: usize = 20_160;
     /// Ticks in an eighth note.
     pub const EIGHTH: usize = Self::WHOLE / 8;
     /// Longest supported measure, twelve eighths.

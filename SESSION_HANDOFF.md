@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Teilungen (DEC-0060): `TickGrid::WHOLE = 20160`, `notes::divide`, `start_tuplet`, `shrink`, `Entry.share`, `clock.rs`. Beispiele in Tests rechnen mit `U = WHOLE / 192`. Test `dividesValues`.
 - MIDI-Tastatur (DEC-0059): `MidiInput.mm`, `notes::enter`, `Timeline::strike`, Fenster `enterKeys`. Tests `entersPlayedChords`, `readsMidiDevices` (virtuelle Geräte).
 - Auftakt, Taktstriche, Umschreiben, Suche, zuletzt geöffnet (DEC-0058): `editor/bars.rs`, `SetMeasuresCommand`, `TickGrid::beats_of`, `Bar::into_pickup`, `notes::respelled`, Fenster `find`, `barTitle`, `lead`, `recent`. Test `findsPlacesAndRecentFiles`.
 - Pedal, Oktavlinien, Tempoworte (DEC-0057): `editor/spans.rs`, `velin_playback::tempo`, `Context::hold`, Zeichnung in `labels.rs` (`octaves`, `pedals`, `tempo`). Test `drawsPedalsAndOctaves`.

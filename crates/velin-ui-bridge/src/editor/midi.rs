@@ -7,9 +7,11 @@ use velin_midi::{File, Message, Track};
 use velin_playback::{RATE, Timeline};
 
 /// Schritte je Viertel, je Sechzehntel und je Schritt einer Triole.
-const QUARTER: usize = 48;
-const STEP: usize = 12;
-const THIRD: usize = 8;
+const QUARTER: usize = 960;
+/// Ein Achtel.
+const HALF: f64 = QUARTER as f64 / 2.;
+const STEP: usize = QUARTER / 4;
+const THIRD: usize = QUARTER / 6;
 
 #[derive(Clone)]
 struct Tone {
@@ -31,7 +33,7 @@ impl Take {
         starts.sort_by(f64::total_cmp);
         for tone in &mut self.tones {
             let next = starts.partition_point(|s| *s < tone.end);
-            let eighth = (tone.end / 24.).ceil() * 24.;
+            let eighth = (tone.end / HALF).ceil() * HALF;
             let next = starts.get(next).map_or(eighth, |s| s.min(eighth));
             if next <= tone.start + (tone.end - tone.start) / 0.9 {
                 tone.end = next;
@@ -500,27 +502,37 @@ fn spelled(pitch: i32, fifths: i32) -> (&'static str, i32, i32) {
 /// größte Zeitfehler eines Einsatzes in Millisekunden.
 pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
     let grid = TickGrid::new(score)?;
-    let count = line.frames.len() - 1;
-    // Nur Einsätze legen den Verlauf fest, dazwischen darf er gerade sein.
-    let mut fixed = vec![false; count + 1];
-    (fixed[0], fixed[count]) = (true, true);
+    // Gespielte Schritte zu 1/960 Viertel. Ein Einsatz auf diesem Raster
+    // legt den Verlauf fest, dazwischen darf er gerade sein.
+    let fine = |tick: f64| tick * QUARTER as f64 / (TickGrid::WHOLE / 4) as f64;
+    let step = |frame: u64| {
+        let exact = fine(line.tick(frame));
+        let next = fine(line.tick(frame + 1)) - exact;
+        let near = (exact - exact.round()).abs() <= 0.7 * next.max(1e-6);
+        (exact, near.then_some(exact.round() as usize))
+    };
+    let (first, last) = (line.points[0], line.points[line.points.len() - 1]);
+    let mut nodes = BTreeMap::from([
+        (0, first.frame),
+        (fine(last.tick as f64).round() as usize, last.frame),
+    ]);
     for note in &line.notes {
-        if let Ok(at) = line.frames.binary_search(&note.start) {
-            fixed[at] = true;
+        if let (_, Some(at)) = step(note.start) {
+            nodes.entry(at).or_insert(note.start as f64);
         }
     }
-    let nodes: Vec<_> = (0..=count).filter(|k| fixed[*k]).collect();
+    let nodes: Vec<(usize, f64)> = nodes.into_iter().collect();
     let millisecond = f64::from(RATE) / 1000.;
     // Tempowechsel als Tick, Mikrosekunden je Viertel und exakter Beginn.
     let mut tempi: Vec<(usize, u32, f64)> = Vec::new();
-    let (mut from, mut time) = (0, line.frames[0] as f64);
+    let (mut from, mut time) = (0, first.frame);
     while from < nodes.len() - 1 {
         let (mut low, mut high) = (0., f64::MAX);
         let mut to = from;
         let mut slope = 0.;
         while to + 1 < nodes.len() {
-            let ticks = (nodes[to + 1] - nodes[from]) as f64;
-            let frames = line.frames[nodes[to + 1]] as f64 - time;
+            let ticks = (nodes[to + 1].0 - nodes[from].0) as f64;
+            let frames = nodes[to + 1].1 - time;
             let next = frames / ticks;
             if to > from && !(low..=high).contains(&next) {
                 break;
@@ -535,8 +547,8 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
             return Err("Das Tempo ist für eine MIDI-Datei zu langsam.".into());
         }
         let micros = micros.round().max(1.) as u32;
-        tempi.push((nodes[from], micros, time));
-        time += rate(micros) * (nodes[to] - nodes[from]) as f64;
+        tempi.push((nodes[from].0, micros, time));
+        time += rate(micros) * (nodes[to].0 - nodes[from].0) as f64;
         from = to;
     }
     // Das Raster ist fein genug, wenn ein Schritt höchstens 1 ms dauert.
@@ -549,7 +561,7 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
     let steps = f64::from(division) / QUARTER as f64;
     let place = |frame: u64| -> (u64, f64) {
         // Ein Einsatz auf dem Raster der Partitur bleibt genau dort.
-        if let Ok(tick) = line.frames.binary_search(&frame) {
+        if let (_, Some(tick)) = step(frame) {
             let own = tempi.partition_point(|t| t.0 <= tick).max(1) - 1;
             let (from, micros, begin) = tempi[own];
             let time = begin + rate(micros) * (tick - from) as f64;
@@ -564,17 +576,17 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
         (step as u64, error)
     };
     let mut master: Track = vec![(0, Message::Name(String::new()))];
-    let position = |tick: usize| (tick as f64 * steps) as u64;
-    master.extend(tempi.iter().map(|t| (position(t.0), Message::Tempo(t.1))));
+    let tempo = |t: &(usize, u32, f64)| ((t.0 as f64 * steps) as u64, Message::Tempo(t.1));
+    master.extend(tempi.iter().map(tempo));
+    let position = |tick: usize| (fine(tick as f64) * steps).round() as u64;
     let bounds = grid.bounds();
     let mut known = (None, None);
-    for (k, &(index, slot)) in line.spans.iter().enumerate() {
-        let end = line.spans.get(k + 1).map_or(count, |s| s.0);
+    for (played, slot, length) in line.runs() {
         for (bar, &begin) in bounds.iter().enumerate().take(bounds.len() - 1) {
-            if begin < slot || begin >= slot + end - index {
+            if begin < slot || begin >= slot + length {
                 continue;
             }
-            let time = position(index + begin - slot);
+            let time = position(played + begin - slot);
             let measure = &score.measures[bar];
             let meter = measure.nominal();
             let count: u16 = meter.groups().iter().map(|g| g.count()).sum();
@@ -644,6 +656,8 @@ fn rate(micros: u32) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
+    const U: usize = TickGrid::WHOLE / 192;
     use velin_model::PitchStep;
 
     fn ask(e: &mut Editor, command: Value) {
@@ -707,14 +721,14 @@ mod tests {
         let (e, report) = import(&file, "Probe").unwrap();
         assert_eq!(report, Vec::<String>::new());
         let expected = [
-            (0, 48, 72),
-            (48, 24, 74),
-            (72, 24, 76),
-            (96, 16, 77),
-            (112, 16, 76),
-            (128, 16, 74),
-            (144, 48, 72),
-            (192, 48, 72),
+            (0, 48 * U, 72),
+            (48 * U, 24 * U, 74),
+            (72 * U, 24 * U, 76),
+            (96 * U, 16 * U, 77),
+            (112 * U, 16 * U, 76),
+            (128 * U, 16 * U, 74),
+            (144 * U, 48 * U, 72),
+            (192 * U, 48 * U, 72),
         ];
         assert_eq!(line(&e, 0, 0), expected.map(|n| (n.0, n.1, vec![n.2])));
         let score = &e.session.document().scores[0];
@@ -745,15 +759,15 @@ mod tests {
         let score = &e.session.document().scores[0];
         let ids: Vec<_> = score.instruments.iter().map(|p| &*p.profile_id).collect();
         assert_eq!(ids, ["bb-clarinet", "piano"]);
-        assert_eq!(line(&e, 0, 0), [(0, 48, vec![71])]);
+        assert_eq!(line(&e, 0, 0), [(0, 48 * U, vec![71])]);
         let staff = score.staff_at(0).unwrap();
         let EventKind::Chord { heads } = &staff.measures[0].voices.voices[0][0].kind else {
             panic!("Kein Ton")
         };
         assert_eq!(heads[0].written.step(), PitchStep::C);
-        assert_eq!(line(&e, 1, 0), [(0, 96, vec![72])]);
-        assert_eq!(line(&e, 1, 1), [(48, 48, vec![76])]);
-        assert_eq!(line(&e, 2, 0), [(0, 96, vec![48])]);
+        assert_eq!(line(&e, 1, 0), [(0, 96 * U, vec![72])]);
+        assert_eq!(line(&e, 1, 1), [(48 * U, 48 * U, vec![76])]);
+        assert_eq!(line(&e, 2, 0), [(0, 96 * U, vec![48])]);
         let tempi = score.marks.iter().filter(|m| m.kind == MarkKind::Tempo);
         assert_eq!(tempi.count(), 2);
         assert!(e.player(0, 1., None, false, Vec::new()).is_some());
@@ -766,10 +780,10 @@ mod tests {
         let mut e = Editor::create(4, "4/4", "", &ensemble).unwrap();
         for bar in 0..4 {
             for beat in 0..4 {
-                for (staff, pitch) in [(0, 7 + beat), (1, -7)] {
+                for (staff, pitch) in [(0, 7 + beat as i32), (1, -7)] {
                     ask(
                         &mut e,
-                        json!({"op":"insert","staff":staff,"slot":bar*192+beat*48,"pitch":pitch,
+                        json!({"op":"insert","staff":staff,"slot":(bar*192+beat*48) * U,"pitch":pitch,
                             "length":-2,"dotted":false,"alter":0}),
                     );
                 }
@@ -778,8 +792,8 @@ mod tests {
         for command in [
             json!({"op":"form","kind":"repeat","first":0,"last":1,"count":2}),
             json!({"op":"expression","staff":0,"slot":0,"text":"tempo 97"}),
-            json!({"op":"expression","staff":0,"slot":384,"end":720,"text":"rit 60"}),
-            json!({"op":"expression","staff":0,"slot":720,"text":"fermate"}),
+            json!({"op":"expression","staff":0,"slot":384 * U,"end":720 * U,"text":"rit 60"}),
+            json!({"op":"expression","staff":0,"slot":720 * U,"text":"fermate"}),
         ] {
             ask(&mut e, command);
         }

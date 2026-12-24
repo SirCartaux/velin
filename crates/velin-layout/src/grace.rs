@@ -194,7 +194,7 @@ mod tests {
     /// Ein kurzer Vorschlag steht vor der Hauptnote und nimmt ihr nichts.
     #[test]
     fn grace_notes_stand_beside_their_note() {
-        let mut main = Entry::plain(24, -2, false, vec![(0, 1)]);
+        let mut main = Entry::plain(crate::EIGHTH, -2, false, vec![(0, 1)]);
         let plain = engrave(std::slice::from_ref(&main)).unwrap();
         main.before = vec![small(-3, true, &[(-1, 1)])];
         main.after = vec![small(-4, false, &[(1, 0)]), small(-4, false, &[(0, 1)])];
@@ -216,17 +216,17 @@ mod tests {
     /// Der Takt wächst um den Platz der kleinen Noten.
     #[test]
     fn grace_notes_widen_their_column() {
-        let bar = || crate::Bar::new(0, vec![48; 4], 4, 4).unwrap();
+        let bar = || crate::Bar::new(0, vec![2 * crate::EIGHTH; 4], 4, 4).unwrap();
         let width = |graces: usize| {
             let mut entries: Vec<_> = (0..16)
-                .map(|i| Entry::plain(12 * i, -4, false, vec![(0, 0)]))
+                .map(|i| Entry::plain(crate::EIGHTH / 2 * i, -4, false, vec![(0, 0)]))
                 .collect();
             entries[5].before = vec![small(-4, false, &[(1, 0)]); graces];
             let list = [entries];
             let mut bars = [bar()];
             layout_systems(&mut bars, &[(6, &list[..])], [0., 0.]);
-            let x = |tick| bars[0].x(tick);
-            (x(60) - x(48)) / (x(48) - x(36))
+            let x = |n: u16| bars[0].x(crate::EIGHTH / 2 * n);
+            (x(5) - x(4)) / (x(4) - x(3))
         };
         assert!((width(0) - 1.).abs() < 0.01);
         assert!(width(3) > 2.);

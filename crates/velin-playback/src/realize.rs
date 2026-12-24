@@ -44,19 +44,19 @@ impl Sound<'_> {
     fn begin(&self, clock: &Clock) -> u64 {
         match self.trails {
             Some(s) => middle(clock, self.from - s.unit, s),
-            None => clock.starts[self.from],
+            None => clock.start(self.from),
         }
     }
     /// Frame des geschriebenen Endes.
     fn finish(&self, clock: &Clock) -> u64 {
         match self.leads {
             Some(s) => middle(clock, self.from, s),
-            None => clock.stops[self.to],
+            None => clock.stop(self.to),
         }
     }
 }
 fn middle(clock: &Clock, from: usize, swing: Swing) -> u64 {
-    let (a, b) = (clock.starts[from], clock.stops[from + 2 * swing.unit]);
+    let (a, b) = (clock.start(from), clock.stop(from + 2 * swing.unit));
     a + ((b - a) as f64 * swing.ratio).round_ties_even() as u64
 }
 #[derive(Default, Clone, Copy)]
@@ -269,8 +269,7 @@ impl<'a> Piece<'a> {
                     ("breath" | "caesura", Some(n)) if n <= 10_000 => f64::from(n) / 1000.,
                     _ => return Err(unknown),
                 };
-                // Mehrere Zeilen an derselben Stelle atmen gemeinsam.
-                timing.pause[end] = timing.pause[end].max(seconds);
+                timing.pause(end, seconds);
                 if seconds > 0. {
                     self.pauses.push(end);
                 }
@@ -317,7 +316,7 @@ impl<'a> Piece<'a> {
     /// Alle Noten eines Abschnitts, Frames zählen ab dessen Beginn.
     pub fn play(&self, score: &Score, clock: &Clock, heard: &Heard, cut: Cut) -> Result<Vec<Note>> {
         let keys = Keys::new(score);
-        let origin = clock.starts[cut.from];
+        let origin = clock.start(cut.from);
         let mut notes = Vec::new();
         for (i, sound) in self.sounds.iter().enumerate() {
             if sound.from >= cut.to || (cut.fresh && sound.from < cut.from) {
@@ -328,7 +327,7 @@ impl<'a> Piece<'a> {
             let top = pitches(sound.event).flatten().map(|p| p.1).max();
             let mut emit = |note: Note| {
                 let end = if cut.closed {
-                    note.end.min(clock.stops[cut.to])
+                    note.end.min(clock.stop(cut.to))
                 } else {
                     note.end
                 };
@@ -454,7 +453,7 @@ impl<'a> Piece<'a> {
         let signs = sound.signs;
         let end = match signs.gate() {
             Some(percent) => from + share(full, percent),
-            None if signs.legato && clock.starts[sound.to] == clock.stops[sound.to] => {
+            None if signs.legato && clock.start(sound.to) == clock.stop(sound.to) => {
                 match self.following(i) {
                     Some(next) => {
                         let length = next.finish(clock) - next.begin(clock);
@@ -494,12 +493,12 @@ impl<'a> Piece<'a> {
     ) {
         let mut open = note.clone();
         for &pause in self.pauses.iter().filter(|p| (from + 1..to).contains(p)) {
-            open.end = clock.stops[pause];
+            open.end = clock.stop(pause);
             let voice = sound.event.voice.index();
             let level = heard.at(sound.staff, voice, pause, 0);
             notes.push(open);
             open = Note {
-                start: clock.starts[pause],
+                start: clock.start(pause),
                 velocity: level.0,
                 settle: level.1,
                 ..note.clone()

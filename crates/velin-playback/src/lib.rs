@@ -2,20 +2,20 @@
 //! The planner owns no GUI data and runs entirely outside the audio callback.
 #![forbid(unsafe_code)]
 mod chords;
+mod clock;
 pub mod form;
 mod level;
 mod realize;
 pub mod swing;
 pub mod tempo;
+pub use clock::Point;
+use clock::{Clock, Tempo, Timing};
 use std::collections::HashMap;
 use velin_model::{
     Mark, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid,
 };
 
 pub const RATE: u32 = 48_000;
-/// Seconds per tick at one quarter per minute.
-const TICK: f64 = 240. / TickGrid::WHOLE as f64;
-
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Debug, Clone)]
@@ -32,10 +32,8 @@ pub struct Note {
 }
 #[derive(Debug, Clone, Default)]
 pub struct Timeline {
-    /// Onset of every played tick in hearing order, then the end.
-    pub frames: Vec<u64>,
-    /// Index into `frames` and written position of each stretch.
-    pub spans: Vec<(usize, usize)>,
+    /// Stützpunkte in der Reihenfolge des Hörens, zuletzt das Ende.
+    pub points: Vec<Point>,
     pub notes: Vec<Note>,
     pub end: u64,
     /// Metronome and count-in as frame and frequency.
@@ -58,134 +56,6 @@ pub struct Options {
     pub click: bool,
     /// Bars counted in before the start.
     pub count: u8,
-}
-#[derive(Clone, Copy, Debug)]
-enum Tempo {
-    Bpm(f64),
-    Ramp(Option<f64>),
-    Restore,
-    /// Factor on the tempo so far.
-    Scale(f64),
-    /// Back to the tempo of the opening.
-    Primo,
-}
-
-struct Timing {
-    tempo: Vec<Option<Tempo>>,
-    stretch: Vec<f64>,
-    /// Silence for everyone in seconds, inserted before a tick.
-    pause: Vec<f64>,
-    boundaries: Vec<usize>,
-}
-/// Frame of every tick, once as an onset and once as a release. They differ
-/// only where a common interruption lies between both.
-struct Clock {
-    starts: Vec<u64>,
-    stops: Vec<u64>,
-    /// The same before rounding.
-    exact: Vec<(f64, f64)>,
-    /// Frames per tick by tempo alone.
-    rate: Vec<f64>,
-}
-impl Timing {
-    fn new(bounds: &[usize]) -> Self {
-        let size = bounds.last().copied().unwrap_or(0);
-        Self {
-            tempo: vec![None; size],
-            stretch: vec![1.; size],
-            pause: vec![0.; size + 1],
-            boundaries: bounds.to_vec(),
-        }
-    }
-    fn hold(&mut self, from: usize, to: usize, factor: f64) {
-        for f in &mut self.stretch[from..to] {
-            *f = f.max(factor);
-        }
-    }
-    fn map(&self, speed: f64) -> Result<Clock> {
-        if !(0.25..=4.).contains(&speed) {
-            return Err("Ungültiges Übetempo");
-        }
-        let mut starts = vec![0; self.tempo.len() + 1];
-        let mut stops = starts.clone();
-        let mut exact = vec![(0., 0.); starts.len()];
-        let mut rate = Vec::with_capacity(starts.len());
-        let mut bar = 0;
-        let mut total: f64 = 0.;
-        let mut bpm: f64 = 120.;
-        let mut prior = bpm;
-        let mut opening = bpm;
-        let mut slope = 0.;
-        for i in 0..self.tempo.len() {
-            if i == self.boundaries[bar + 1] {
-                bar += 1;
-                slope = 0.;
-            }
-            match self.tempo[i] {
-                Some(Tempo::Bpm(n)) => {
-                    bpm = n;
-                    slope = 0.;
-                }
-                Some(Tempo::Restore) => {
-                    bpm = prior;
-                    slope = 0.;
-                }
-                Some(Tempo::Scale(by)) => {
-                    bpm = (bpm * by).clamp(1., 1000.);
-                    slope = 0.;
-                }
-                Some(Tempo::Primo) => {
-                    bpm = opening;
-                    slope = 0.;
-                }
-                Some(Tempo::Ramp(n)) => {
-                    prior = bpm;
-                    let remaining = self.boundaries[bar + 1] - i;
-                    let target = match self.tempo.get(i + remaining) {
-                        Some(Some(Tempo::Bpm(n))) => *n,
-                        _ => n.unwrap_or(bpm * 0.75).max(1.),
-                    };
-                    slope = (target - bpm) / remaining as f64;
-                }
-                None => {}
-            }
-            if i == 0 {
-                opening = bpm;
-            }
-            // Integral of 60 / tempo over one tick. Accumulate before
-            // rounding so subdivisions do not introduce timing drift.
-            let seconds = if slope.abs() < 1e-10 {
-                TICK / bpm
-            } else {
-                TICK * (slope / bpm).ln_1p() / slope
-            };
-            rate.push(seconds * f64::from(RATE) / speed);
-            total += seconds * self.stretch[i] * f64::from(RATE) / speed;
-            if !total.is_finite() || total <= 0. {
-                return Err("Ungültiger Zeitverlauf");
-            }
-            stops[i + 1] = total.round_ties_even() as u64;
-            exact[i + 1].1 = total;
-            total += self.pause[i + 1] * f64::from(RATE) / speed;
-            starts[i + 1] = total.round_ties_even() as u64;
-            exact[i + 1].0 = total;
-            bpm += slope;
-        }
-        Ok(Clock {
-            starts,
-            stops,
-            exact,
-            rate,
-        })
-    }
-    /// Neither tempo nor hold changes inside a stretch.
-    fn steady(&self, from: usize, to: usize) -> bool {
-        self.tempo[from + 1..to].iter().all(Option::is_none)
-            && self.pause[from + 1..to].iter().all(|p| *p == 0.)
-            && self.stretch[from..to]
-                .iter()
-                .all(|s| *s == self.stretch[from])
-    }
 }
 fn dynamic(text: &str) -> Result<u8> {
     Ok(match text {
@@ -246,7 +116,7 @@ impl<'a> Context<'a> {
     /// Notes released while the pedal is down sound until it comes up or the
     /// same key is struck again.
     fn hold(&self, notes: &mut [Note], cut: Cut) {
-        let origin = self.clock.starts[cut.from];
+        let origin = self.clock.start(cut.from);
         let mut strikes: HashMap<(u16, u8), Vec<u64>> = HashMap::new();
         if !self.pedals.is_empty() {
             for note in notes.iter() {
@@ -258,8 +128,8 @@ impl<'a> Context<'a> {
             if from >= cut.to || to <= cut.from {
                 continue;
             }
-            let down = self.clock.starts[from.max(cut.from)] - origin;
-            let up = self.clock.stops[to.min(cut.to)] - origin;
+            let down = self.clock.start(from.max(cut.from)) - origin;
+            let up = self.clock.stop(to.min(cut.to)) - origin;
             for note in notes.iter_mut().filter(|n| n.channel == channel) {
                 if note.end > down && note.end < up {
                     let again = strikes[&(channel, note.midi)].iter().copied();
@@ -278,7 +148,7 @@ impl<'a> Context<'a> {
         let slots = grid.end();
         let mut piece = realize::Piece::read(score, grid)?;
         let mut timing = Timing::new(grid.bounds());
-        let mut levels = level::Levels::new(score, slots);
+        let mut levels = level::Levels::new(score);
         let mut chords = Vec::new();
         let mut swings = Vec::new();
         let mut pedals = Vec::new();
@@ -327,7 +197,9 @@ impl<'a> Context<'a> {
                             MarkParameters::Text(t) if swing::parse(t).is_some() => {
                                 swings.push((i, swing::parse(t).flatten()));
                             }
-                            _ => timing.tempo[i] = Some(tempo(p)?),
+                            _ => {
+                                timing.tempo.insert(i, tempo(p)?);
+                            }
                         },
                         (MarkKind::Fermata, MarkParameters::Numeric(n))
                             if (100..=1600).contains(n) =>
@@ -386,14 +258,12 @@ impl Timeline {
             return Err(SILENT);
         }
         Ok(Self {
-            frames: vec![0, realize::SAMPLE],
-            spans: vec![(0, start)],
+            points: still(start),
             notes,
             end: realize::SAMPLE,
             ..Self::default()
         })
     }
-    /// Plan the piece from `start`, following its form unless told otherwise.
     /// The given keys of one staff, struck once.
     pub fn strike(score: &Score, staff: usize, keys: &[u8]) -> Result<Self> {
         let mut first = 0;
@@ -411,13 +281,13 @@ impl Timeline {
             channel: own,
         };
         Ok(Self {
-            frames: vec![0, realize::SAMPLE],
-            spans: vec![(0, 0)],
+            points: still(0),
             notes: keys.iter().map(note).collect(),
             end: realize::SAMPLE,
             ..Self::default()
         })
     }
+    /// Plan the piece from `start`, following its form unless told otherwise.
     pub fn play(score: &Score, start: usize, speed: f64, options: Options) -> Result<Self> {
         let grid = TickGrid::new(score)?;
         if score.measures.is_empty() || score.instruments.is_empty() || start >= grid.end() {
@@ -470,7 +340,7 @@ impl Timeline {
             ..Self::default()
         };
         let opening = &contexts[order[0]].clock;
-        line.count_in(&grid, score, start, opening.rate[start], options.count)?;
+        line.count_in(&grid, score, start, opening.rate(start), options.count)?;
         line.end = line.lead;
         let mut exact = 0.;
         for (k, run) in runs.iter().enumerate() {
@@ -484,11 +354,15 @@ impl Timeline {
                 closed: closed || stop.is_some(),
             };
             let clock = &context.clock;
-            let origin = clock.starts[cut.from];
+            let origin = clock.start(cut.from);
             let base = line.end;
-            line.spans.push((line.frames.len(), cut.from));
-            let frames = clock.starts[cut.from..cut.to].iter();
-            line.frames.extend(frames.map(|f| base + f - origin));
+            let played = line.points.last().map_or(0, |p| p.tick);
+            let points = clock.points(cut.from, cut.to).into_iter();
+            line.points.extend(points.map(|(frame, slot)| Point {
+                frame: base as f64 + frame - origin as f64,
+                tick: played + slot - cut.from,
+                slot,
+            }));
             let mut notes = context.piece.play(score, clock, &context.heard, cut)?;
             context.hold(&mut notes, cut);
             notes.extend(chords::play(score, context, cut, last)?);
@@ -505,25 +379,25 @@ impl Timeline {
                     let beats = beats
                         .into_iter()
                         .filter(|b| (cut.from..cut.to).contains(&b.0));
-                    let clicks = beats.map(|(at, tone)| (base + clock.starts[at] - origin, tone));
+                    let clicks = beats.map(|(at, tone)| (base + clock.start(at) - origin, tone));
                     line.clicks.extend(clicks);
                 }
             }
             let (stop, precise) = if closed {
-                (clock.starts[cut.to], clock.exact[cut.to].0)
+                (clock.start(cut.to), clock.onset(cut.to))
             } else {
                 // Eine Schleife schließt am Taktstrich, sonst endet der letzte Ton.
                 let edge = bounds.iter().copied().find(|b| options.cycle && *b >= last);
                 let to = stop.unwrap_or(edge.unwrap_or(last).min(cut.to));
-                (clock.stops[to], clock.exact[to].1)
+                (clock.stop(to), clock.release(to))
             };
-            exact += precise - clock.exact[cut.from].0;
+            exact += precise - clock.onset(cut.from);
             line.end = base + stop.saturating_sub(origin);
             if line.end > DAY {
                 return Err("Die Wiedergabe wäre länger als ein Tag.");
             }
         }
-        line.frames.push(line.end);
+        line.close();
         line.cycle = options.cycle.then_some(exact);
         line.notes.sort_by_key(|n| (n.start, n.midi));
         if line.notes.is_empty() {
@@ -565,27 +439,76 @@ impl Timeline {
         }
         Ok(())
     }
+    /// Nach dem letzten Klang läuft keine Position mehr.
+    fn close(&mut self) {
+        let end = self.end as f64;
+        let keep = self.points.partition_point(|p| p.frame < end).max(1);
+        let (tick, slot) = match self.points.get(keep) {
+            Some(next) => {
+                let last = self.points[keep - 1];
+                let part = (end - last.frame) / (next.frame - last.frame);
+                let ticks = (part * (next.tick - last.tick) as f64).round() as usize;
+                (last.tick + ticks, last.slot + ticks)
+            }
+            None => (self.points[keep - 1].tick, self.points[keep - 1].slot),
+        };
+        self.points.truncate(keep);
+        self.points.push(Point {
+            frame: end,
+            tick,
+            slot,
+        });
+    }
+    /// Stretch around a frame.
+    fn around(&self, frame: f64) -> (Point, Point) {
+        let index = self.points.partition_point(|p| p.frame <= frame).max(1) - 1;
+        let index = index.min(self.points.len().saturating_sub(2));
+        (self.points[index], self.points[index + 1])
+    }
     /// Exact written position at a frame and its speed in ticks per frame.
     pub fn place(&self, frame: u64) -> (f64, f64) {
-        let index = self
-            .frames
-            .partition_point(|&f| f <= frame)
-            .saturating_sub(1);
-        let index = index.min(self.frames.len().saturating_sub(2));
-        let (from, to) = (self.frames[index], self.frames[index + 1]);
-        let length = to.saturating_sub(from).max(1) as f64;
-        let part = (frame.saturating_sub(from) as f64 / length).min(1.);
-        (self.slot(frame) as f64 + part, 1. / length)
+        let (a, b) = self.around(frame as f64);
+        let length = (b.frame - a.frame).max(1.);
+        let part = ((frame as f64 - a.frame) / length).clamp(0., 1.);
+        let ticks = (b.tick - a.tick) as f64;
+        (a.slot as f64 + part * ticks, ticks / length)
     }
     /// Written position sounding at a frame.
     pub fn slot(&self, frame: u64) -> usize {
-        let index = self.frames.partition_point(|&f| f <= frame);
-        let index = index.saturating_sub(1);
-        let index = index.min(self.frames.len().saturating_sub(2));
-        let span = self.spans.partition_point(|s| s.0 <= index);
-        let (first, slot) = self.spans[span.saturating_sub(1)];
-        slot + index - first
+        // Onsets are rounded to whole frames.
+        let frame = frame as f64 + 0.5;
+        let (a, b) = self.around(frame);
+        let part = ((frame - a.frame) / (b.frame - a.frame).max(1.)).clamp(0., 1.);
+        let ticks = b.tick - a.tick;
+        a.slot + ((part * ticks as f64) as usize).min(ticks.saturating_sub(1))
     }
+    /// Ticks played since the beginning at a frame.
+    pub fn tick(&self, frame: u64) -> f64 {
+        let (a, b) = self.around(frame as f64);
+        let part = ((frame as f64 - a.frame) / (b.frame - a.frame).max(1.)).clamp(0., 1.);
+        a.tick as f64 + part * (b.tick - a.tick) as f64
+    }
+    /// Ununterbrochen gespielte Strecken als gespielte und geschriebene
+    /// Position des Beginns und Länge.
+    pub fn runs(&self) -> Vec<(usize, usize, usize)> {
+        let mut runs: Vec<(usize, usize, usize)> = Vec::new();
+        for p in &self.points {
+            match runs.last_mut() {
+                Some(run) if run.1 + p.tick == run.0 + p.slot => run.2 = p.tick - run.0,
+                _ => runs.push((p.tick, p.slot, 0)),
+            }
+        }
+        runs
+    }
+}
+/// Ein Hörbeispiel bleibt an seiner Stelle.
+fn still(slot: usize) -> Vec<Point> {
+    let point = |frame: u64| Point {
+        frame: frame as f64,
+        tick: 0,
+        slot,
+    };
+    vec![point(0), point(realize::SAMPLE)]
 }
 /// Beats of a bar from `start` on with the tone of their click.
 fn pulses(beats: Vec<usize>, start: usize, full: bool) -> Vec<(usize, f64)> {
@@ -604,27 +527,3 @@ fn channel(index: usize) -> u16 {
 const SILENT: &str = "Keine spielbaren Noten ab dieser Position";
 /// Longest planned piece in frames.
 const DAY: u64 = 86_400 * RATE as u64;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    const E: usize = TickGrid::EIGHTH;
-    #[test]
-    fn w10_01_and_02_linear_ritardando() {
-        let mut timing = Timing::new(&[0, 8 * E, 16 * E]);
-        timing.tempo[0] = Some(Tempo::Ramp(Some(90.)));
-        let frames = timing.map(1.).unwrap().starts;
-        assert_eq!((frames[4 * E], frames[8 * E]), (51276, 110470));
-        assert_eq!(timing.map(0.5).unwrap().starts[8 * E], 220940);
-        timing.tempo[8 * E] = Some(Tempo::Restore);
-        assert_eq!(timing.map(1.).unwrap().starts[16 * E], 206470);
-    }
-    #[test]
-    fn w10_03_duplicate_fermata() {
-        let mut timing = Timing::new(&[0, 8 * E, 16 * E]);
-        timing.hold(2 * E, 4 * E, 1.5);
-        timing.hold(2 * E, 4 * E, 1.5);
-        let f = timing.map(1.).unwrap().starts;
-        assert_eq!((f[4 * E], f[8 * E]), (60000, 108000));
-    }
-}
