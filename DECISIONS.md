@@ -492,6 +492,12 @@ Die Ansicht „Fortlaufend“ ist eine Eigenschaft der Ansicht im Kern (`Lens::e
 
 Fingerbewegungen verschieben das Blatt unmittelbar auf beiden Achsen, weil Qts eigenes Scrollen auf eine Achse einrastet. Einstellungen liegen als eine JSON-Zeile in `Einstellungen.ini`, nur `main.cpp` schaltet sie ein. Tests und Smoke-Test berühren sie nie.
 
+### DEC-0055 — Frei versetzte Teile der Seite
+
+`ViewPositionOverride` benennt Objekte mit eigener Kennung. Titel, Schlüssel, Taktarten und Taktzahlen haben keine. `ScoreView::placements` speichert deshalb den Versatz unter einem Namen aus Art und Kennungen, etwa `clef/<Zeile>/<Takt>` oder `mark/<Zeichen>`, in Hundertsteln eines Linienabstands. Alte Dateien bleiben lesbar, ohne Versatz ändert sich ihr Inhalt nicht. Auszüge führen eigene Lagen mit der Kennung des Instruments als Vorsatz. Der Satz weicht versetzten Teilen nicht aus, die Lage gehört der Person am Blatt. Takte, Notenlinien und Klammern bleiben fest, Noten wandern weiterhin in Zeit und Tonhöhe.
+
+Texte entstehen in einem Feld an ihrer Stelle in ihrer Schrift. Der Dialog für Titel und Name entfällt.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

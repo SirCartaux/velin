@@ -41,6 +41,10 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE void remember(const QVariantMap& values);
     void enableSettings(const QString& file);
     Q_INVOKABLE void attachPage(QObject* parent);
+    /// Greifbare Teile der Seite, siehe ScorePage.
+    Q_INVOKABLE QVariantMap partAt(int page, qreal x, qreal y, qreal reach) const;
+    Q_INVOKABLE QVariantMap part(const QString& name) const;
+    Q_INVOKABLE void lift(const QString& name, qreal x, qreal y, bool visible);
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
     Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24);
     /// Installierte Instrumente für den Mischer.

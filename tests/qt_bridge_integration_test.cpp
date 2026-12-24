@@ -56,6 +56,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void exchangesMusicXml();
     void hostsAudioUnits();
     void flowsZoomsAndRemembers();
+    void movesAndEditsEveryPart();
     void continuesFromTheChosenNote();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
@@ -151,13 +152,14 @@ void QtBridgeIntegrationTest::pianoEditor() {
     for (int i = 0; i < 3; ++i)
         QTest::keyClick(window, Qt::Key_Return);
     QTRY_COMPARE(window->property("pages").toInt(), 1);
-    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(600, 214));
-    auto* titleField = window->findChild<QObject*>(QStringLiteral("titleField"));
+    // Der Titel wird im Blatt selbst bearbeitet.
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(600, 214));
+    auto* titleField = window->findChild<QObject*>(QStringLiteral("inlineField"));
     QVERIFY(titleField);
     QTRY_VERIFY(titleField->property("activeFocus").toBool());
     titleField->setProperty("text", QStringLiteral("Klangstudie"));
     QTest::keyClick(window, Qt::Key_Return);
-    QTest::keyClick(window, Qt::Key_Return);
+    QTest::keyClick(window, Qt::Key_Escape);
     QTRY_COMPARE(window->property("stateData").value<QJSValue>().property("title").toString(),
                  QStringLiteral("Klangstudie"));
     for (auto key :
@@ -1591,6 +1593,7 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
         };
         // Der Ansichtswechsel rückt den Cursor erst danach ins Bild.
         QTRY_VERIFY(area->property("contentX").toDouble() > 0);
+        QTest::qWait(60);
         area->setProperty("contentX", 200);
         area->setProperty("contentY", 0);
         wheel({0, 0}, Qt::ScrollBegin);
@@ -1633,6 +1636,161 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
     QVERIFY(root->property("dark").toBool());
     QCOMPARE(root->property("viewMode").toInt(), 3);
     QVERIFY(root->property("zoom").toDouble() > 1.2);
+}
+
+void QtBridgeIntegrationTest::movesAndEditsEveryPart() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+    auto* editor = window->findChild<QQuickItem*>(QStringLiteral("inlineEdit"));
+    auto* field = window->findChild<QQuickItem*>(QStringLiteral("inlineField"));
+    QVERIFY(sheet && editor && field);
+    const auto unit = [&] { return sheet->property("unit").toDouble(); };
+    const auto photo = [&](const char* name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(150);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QLatin1String(name));
+    };
+    const auto state = [&] {
+        return window->property("stateData").value<QJSValue>().toVariant().toMap();
+    };
+    const auto chosen = [&] { return window->property("chosenPart").toString(); };
+    const auto type = [&](const QString& text) {
+        for (const auto c : text)
+            QTest::sendKeyEvent(QTest::Click, window, Qt::Key_unknown, QString(c), Qt::NoModifier);
+    };
+    const auto box = [&](const QString& name) {
+        const auto boxes = bridge.part(name).value(QStringLiteral("boxes")).toList();
+        return boxes.isEmpty() ? QRectF()
+                               : boxes.first().toMap().value(QStringLiteral("box")).toRectF();
+    };
+    const auto at = [&](const QString& name) {
+        return sheet->mapToScene(box(name).center() * unit()).toPoint();
+    };
+    // Zieht mit gedrückter Taste und hält an, bevor sie losgelassen wird.
+    const auto drag = [&](const QString& name, QPoint by, bool release = true) {
+        const auto from = at(name);
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(window, from + by / 2);
+        QTest::mouseMove(window, from + by);
+        if (release)
+            QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, from + by);
+        return from + by;
+    };
+    const auto title = QStringLiteral("title");
+    const auto home = box(title);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(title));
+    QCOMPARE(chosen(), title);
+    QVERIFY(!editor->isVisible());
+    // Frei verschoben, dann nahe am Ursprung eingerastet.
+    drag(title, {-140, 30});
+    QVERIFY(std::abs(box(title).x() - home.x() + 140 / unit()) < 0.2);
+    QVERIFY(std::abs(box(title).y() - home.y() - 30 / unit()) < 0.2);
+    auto* view = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+    QCOMPARE(view->property("contentX").toDouble(), 0.);
+    const auto drop = drag(title, {144, -26}, false);
+    photo("-guides.png");
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, drop);
+    QVERIFY(std::abs(box(title).x() - home.x()) < 0.01);
+    QVERIFY(state().value(QStringLiteral("placements")).toMap().isEmpty());
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QVERIFY(std::abs(box(title).x() - home.x() + 140 / unit()) < 0.2);
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(box(title), home);
+    // Tippen im Blatt: Doppelklick öffnet, Tab wechselt zum Namen.
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, at(title));
+    QTRY_VERIFY(field->hasActiveFocus());
+    type(QStringLiteral("Abendlied"));
+    photo("-inline.png");
+    QTest::keyClick(window, Qt::Key_Tab);
+    type(QStringLiteral("Clara Beispiel"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(!editor->isVisible());
+    QCOMPARE(state().value(title).toString(), QStringLiteral("Abendlied"));
+    QCOMPARE(state().value(QStringLiteral("author")).toString(), QStringLiteral("Clara Beispiel"));
+    // Escape verwirft.
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, at(title));
+    type(QStringLiteral("Weg"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QCOMPARE(state().value(title).toString(), QStringLiteral("Abendlied"));
+    // Schlüssel, Taktart, Taktzahl und Instrumentenname sind eigene Teile.
+    const auto staff = window->property("frame").value<QJSValue>().toVariant().toMap();
+    const auto line = staff.value(QStringLiteral("staves")).toList().first().toMap();
+    const auto bar = state().value(QStringLiteral("bars")).toList().first().toMap();
+    const auto lineId = line.value(QStringLiteral("id")).toString();
+    const auto barId = bar.value(QStringLiteral("id")).toString();
+    const auto clef = QStringLiteral("clef/%1/%2").arg(lineId, barId);
+    for (const auto& name : {clef, QStringLiteral("meter/%1/%2").arg(lineId, barId),
+                             QStringLiteral("number/") + barId}) {
+        const auto before = box(name);
+        QVERIFY2(!before.isEmpty(), qPrintable(name));
+        drag(name, {30, -40});
+        QCOMPARE(chosen(), name);
+        QVERIFY(std::abs(box(name).x() - before.x() - 30 / unit()) < 0.2);
+        QTest::keyClick(window, Qt::Key_Right);
+        QVERIFY(box(name).x() > before.x() + 30 / unit() + 0.5);
+        QTest::keyClick(window, Qt::Key_Delete);
+        QVERIFY(std::abs(box(name).x() - before.x()) < 0.01);
+    }
+    drag(clef, {-20, -40});
+    // Zeichen: Dynamik verschieben, umschreiben und löschen.
+    const auto mark = [&](const QString& kind) {
+        for (const auto& item : state().value(QStringLiteral("marks")).toList())
+            if (item.toMap().value(QStringLiteral("kind")) == kind)
+                return item.toMap();
+        return QVariantMap();
+    };
+    const auto send = [&](const char* text) {
+        QVERIFY(QMetaObject::invokeMethod(
+            window, "send", Q_ARG(QVariant, QJsonDocument::fromJson(text).toVariant())));
+    };
+    send(R"({"op":"expression","staff":0,"slot":96,"text":"mf"})");
+    send(R"({"op":"expression","staff":0,"slot":0,"text":"tempo 96"})");
+    send(R"({"op":"text","kind":"text","staff":0,"slot":192,"text":"dolce"})");
+    const auto dynamic = QStringLiteral("dynamic");
+    const auto named = [&](const QString& kind) {
+        return QStringLiteral("mark/") + mark(kind).value(QStringLiteral("id")).toString();
+    };
+    const auto placed = box(named(dynamic));
+    drag(named(dynamic), {25, 22});
+    QVERIFY(std::abs(box(named(dynamic)).x() - placed.x() - 25 / unit()) < 0.2);
+    photo("-parts.png");
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, at(named(dynamic)));
+    QTRY_VERIFY(field->hasActiveFocus());
+    type(QStringLiteral("ff"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(mark(dynamic).value(QStringLiteral("value")).toString(), QStringLiteral("ff"));
+    // Sonst zählte der Klick noch zum Doppelklick davor.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(title));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(named(dynamic)));
+    QTest::keyClick(window, Qt::Key_Delete);
+    QVERIFY(mark(dynamic).isEmpty());
+    const auto text = QStringLiteral("text");
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, at(named(text)));
+    auto* entry = window->findChild<QQuickItem*>(QStringLiteral("textEntry"));
+    QVERIFY(entry && entry->isVisible());
+    photo("-text.png");
+    type(QStringLiteral("cantabile"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(mark(text).value(QStringLiteral("value")).toString(), QStringLiteral("cantabile"));
+    const auto tempo = QStringLiteral("tempo");
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, at(named(tempo)));
+    type(QStringLiteral("120"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(mark(tempo).value(QStringLiteral("value")).toString().contains(QStringLiteral("120")));
+    // Ein Klick auf eine freie Stelle wählt wieder Noten.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      sheet->mapToScene(QPointF(600, 205) * unit()).toPoint());
+    QVERIFY(chosen().isEmpty());
 }
 
 void QtBridgeIntegrationTest::continuesFromTheChosenNote() {

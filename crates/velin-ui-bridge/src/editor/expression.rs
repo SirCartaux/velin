@@ -343,6 +343,7 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
         if let (true, MarkAnchor::Position { time }) = (mark.visible, mark.anchor) {
             let staff = top(mark.scope).unwrap_or(0);
             if let Some(mut text) = texts.describe(mark, staff)? {
+                text["id"] = mark.id().to_string().into();
                 text["staff"] = staff.into();
                 text["slot"] = grid.position(time)?.into();
                 result.push(text);
@@ -361,7 +362,7 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
             if mark.kind != MarkKind::Hairpin || !matches!(value.as_str(), "<" | ">") {
                 return Err(error.into());
             }
-            result.push(json!({"kind":"hairpin","slot":grid.position(start)?,"end":grid.position(end)?,"value":value,"staff":staff}));
+            result.push(json!({"id":mark.id().to_string(),"kind":"hairpin","slot":grid.position(start)?,"end":grid.position(end)?,"value":value,"staff":staff}));
             continue;
         }
         let MarkAnchor::Position { time } = mark.anchor else {
@@ -401,8 +402,7 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
             }
             _ => return Err(error.into()),
         };
-        let mut entry =
-            json!({"kind":kind,"staff":staff,"slot":slot,"value":value,"all":kind == "tempo"});
+        let mut entry = json!({"id":mark.id().to_string(),"kind":kind,"staff":staff,"slot":slot,"value":value,"all":kind == "tempo"});
         if let Some(text) = label(&mark.parameters).filter(|_| kind == "tempo") {
             entry["text"] = text.into();
         }

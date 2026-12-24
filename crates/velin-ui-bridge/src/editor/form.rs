@@ -293,7 +293,7 @@ pub(super) fn labels(score: &Score, grid: &TickGrid<'_>) -> Vec<Value> {
         let Entry { link, from, to } = entry;
         let bounds = grid.bounds();
         let (slot, end) = (bounds[*from], bounds[*to]);
-        let base = json!({"all":true,"staff":0,"slot":slot,"end":end});
+        let base = json!({"id":link.id().to_string(),"all":true,"staff":0,"slot":slot,"end":end});
         let with = |kind: &str, value: String| {
             let mut mark = base.clone();
             mark["kind"] = kind.into();

@@ -53,8 +53,10 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Nach einer Pause beginnt die Leertaste wieder an der letzten Startstelle. Esc stoppt. |
 | Umschalt-Klick im Auswahlmodus, dann / | Gabelziel wählen und mit p < f oder f > p bestätigen. Bei einer Note ist deren Ende das Ziel. |
 | /vorschlag, /vorschlag cis d, /vorschlag lang e+g, /nachschlag c h | Kurzer oder langer Vorschlag und Nachschlag an der gewählten Note, mit eigenen Tönen oder dem oberen Nachbarton. /ohne vorschlag entfernt ihn. |
-| Klick auf den Titel oder unten auf Titel | Werktitel und Komponist bearbeiten |
+| „Titel“ unten rechts | Werktitel und Namen direkt im Blatt bearbeiten |
 | Ansicht unten rechts | Seite, Fortlaufend (alles in einer Zeile ohne Umbruch), Fokus oder Druckprobe wählen. Export und Druckprobe behalten die Seiten. Esc verlässt die Druckprobe. |
+| Klick auf Titel, Namen, Schlüssel, Vorzeichnung, Taktart, Taktzahl, Bogen oder Text | Element wählen. Ziehen verschiebt es frei und rastet an der ursprünglichen Lage, der Blattmitte, den Rändern und gleichen Zeichen ein. ⌘ schaltet das Einrasten ab, ⇧ hält die Achse. Pfeiltasten rücken fein, mit ⇧ grob. Entf löscht oder setzt zurück, Esc hebt die Wahl auf. |
+| Doppelklick oder Eingabe auf einem gewählten Element | Titel, Namen, Texte, Tempo und Dynamik direkt im Blatt schreiben. Tab wechselt zwischen Titel und Name. Schlüssel, Taktart und Tonart öffnen ihre Auswahl. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

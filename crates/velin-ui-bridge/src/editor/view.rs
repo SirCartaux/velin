@@ -16,7 +16,7 @@ pub(super) enum Reply {
 pub(super) struct Link {
     page: bool,
     seq: u64,
-    bars: Vec<(Bar, String)>,
+    bars: Vec<(Bar, String, String)>,
     texts: Vec<String>,
     events: Vec<String>,
     frame: Value,
@@ -37,7 +37,7 @@ fn outside(range: PlayingRange, head: &NoteHead) -> u8 {
 }
 
 struct View {
-    bars: Vec<(Bar, String)>,
+    bars: Vec<(Bar, String, String)>,
     events: Vec<String>,
     marks: Value,
     systems: Vec<velin_layout::System>,
@@ -49,9 +49,10 @@ struct Since {
     since: Option<u64>,
 }
 
-fn bar_text((bar, name): &(Bar, String)) -> Result<String> {
+fn bar_text((bar, name, id): &(Bar, String, String)) -> Result<String> {
     let mut value = serde_json::to_value(bar)?;
     value["key_name"] = name.clone().into();
+    value["id"] = id.clone().into();
     value["key_glyphs"] = serde_json::to_value(bar.signature_glyphs())?;
     if !bar.staves.is_empty() {
         let own = (0..bar.staves.len()).map(|line| bar.of_staff(line).signature_glyphs());
@@ -94,6 +95,7 @@ impl Editor {
             "form": form::problem(&self.session.document().scores[0]),
             "repeats": !self.linear,
             "marks": view.marks,
+            "placements": place::read(self.session.document(), &self.lens),
             "undo": self.session.can_undo(),
             "redo": self.session.can_redo(),
             "dirty": self.session.is_dirty(),
@@ -177,6 +179,8 @@ impl Editor {
                 let systems = serde_json::to_string(&view.systems)?;
                 write!(text, "\"systems\":{systems},")?;
             }
+            let places = place::read(self.session.document(), &self.lens);
+            write!(text, "\"placements\":{places},")?;
             write!(text, "\"bars\":{bars},\"marks\":{marks},\"plans\":[")?;
             let mut comma = "";
             for (i, cache) in self.layout.iter_mut().enumerate() {
@@ -457,7 +461,12 @@ impl Editor {
         let most = frame["rows"].as_u64().unwrap_or(1) as usize;
         let systems = sheet.stack(&usual, most);
         Ok(View {
-            bars: bars.into_iter().zip(key_names).collect(),
+            bars: bars
+                .into_iter()
+                .zip(key_names)
+                .zip(score.measures.iter().map(|m| m.id().to_string()))
+                .map(|((bar, name), id)| (bar, name, id))
+                .collect(),
             events,
             marks: marks.into(),
             systems,
@@ -512,8 +521,11 @@ mod tests {
             let (state, own) = text.split_once('\n').ok_or(&text).unwrap();
             let state: Value = serde_json::from_str(state).unwrap();
             let own: Value = serde_json::from_str(own).unwrap();
-            assert_eq!(state["bars_cut"].is_null(), step == 0);
-            if step == 0 {
+            // Eine neue Partitur hat andere Zeilen und beginnt von vorn.
+            let whole = step == 0 || command["op"] == "create";
+            assert_eq!(state["bars_cut"].is_null(), whole, "{step}");
+            if whole {
+                page.clear();
                 bars = state["bars"].as_array().unwrap().clone();
                 events = state["events"].as_array().unwrap().clone();
             } else {
@@ -535,6 +547,7 @@ mod tests {
             assert_eq!(full["events"], json!(events), "{step}");
             assert_eq!(full["plans"], json!(plans), "{step}");
             assert_eq!(full["marks"], own["marks"], "{step}");
+            assert_eq!(full["placements"], own["placements"], "{step}");
         }
         // Ein fremder Stand erhält immer alles.
         let text = e.respond(br#"{"op":"state","since":1}"#);

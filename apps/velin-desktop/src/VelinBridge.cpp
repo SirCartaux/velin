@@ -78,6 +78,16 @@ void VelinBridge::attachPage(QObject* parent) {
         request(QStringLiteral(R"({"op":"page"})"));
     }
 }
+QVariantMap VelinBridge::partAt(int page, qreal x, qreal y, qreal reach) const {
+    return m_page ? m_page->partAt(page, {x, y}, reach) : QVariantMap();
+}
+QVariantMap VelinBridge::part(const QString& name) const {
+    return m_page ? m_page->part(name) : QVariantMap();
+}
+void VelinBridge::lift(const QString& name, qreal x, qreal y, bool visible) {
+    if (m_page)
+        m_page->lift(name, {x, y}, visible);
+}
 void VelinBridge::appearance(const QString& title, const QString& author, bool dark) {
     if (m_page)
         m_page->setAppearance(title, author, dark);

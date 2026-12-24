@@ -15,6 +15,7 @@ mod midi;
 mod mixer;
 mod musicxml;
 mod notes;
+mod place;
 mod range;
 mod recovery;
 mod rests;
@@ -139,6 +140,12 @@ enum Request {
     Credits {
         title: String,
         author: String,
+    },
+    /// Versetzt einen Teil der Seite gegenüber seiner gesetzten Lage.
+    Place(place::Place),
+    /// Löscht ein Zeichen nach seiner Kennung.
+    Remove {
+        id: String,
     },
     Expression {
         end: Option<usize>,
@@ -525,6 +532,8 @@ impl Editor {
                         )))?;
                 }
             }
+            Request::Place(place) => place::set(&mut self.session, &self.lens, &place)?,
+            Request::Remove { id } => place::discard(&mut self.session, &id)?,
             Request::Expression {
                 lane,
                 slot,

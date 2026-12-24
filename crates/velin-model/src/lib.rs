@@ -76,7 +76,7 @@ pub use structure::{
 };
 pub use style::{Style, StyleSetting, StyleValue};
 pub use validation::{ValidationCode, ValidationError};
-pub use view::{PitchDisplay, ScoreView, ViewKind, ViewSource, ViewStaff, VoiceMask};
+pub use view::{PitchDisplay, Placement, ScoreView, ViewKind, ViewSource, ViewStaff, VoiceMask};
 
 use std::fmt;
 use std::str::FromStr;

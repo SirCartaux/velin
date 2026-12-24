@@ -345,7 +345,7 @@ pub(super) fn frame(score: &Score, lens: &Lens) -> Result<Value> {
             }
             staves.push(json!({
                 "y": y, "clef": look.glyph, "clef_y": look.y, "middle": look.middle, "shift": look.shift,
-                "home": home, "instrument": base + i, "part": k, "parts": part.staves.len(),
+                "id": staff.id().to_string(), "home": home, "instrument": base + i, "part": k, "parts": part.staves.len(),
                 "name": names[i].0, "short": names[i].1
             }));
         }

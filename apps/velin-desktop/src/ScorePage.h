@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QPainterPath>
 #include <QQuickPaintedItem>
+#include <QVariantMap>
 #include <utility>
 
 /// Cached vector outlines shared by the Qt Quick surface and file export.
@@ -18,9 +19,30 @@ class ScorePage final : public QQuickPaintedItem {
     void setAppearance(const QString& name, const QString& author, bool dark);
     void paint(QPainter* painter) override;
     QString exportFile(const QString& fileName) const;
+    /// Greifbarer Teil an einer Stelle, leer ohne Treffer.
+    QVariantMap partAt(int page, QPointF at, qreal reach) const;
+    /// Lage und Versatz eines Teils nach Namen.
+    QVariantMap part(const QString& name) const;
+    /// Löst einen Teil heraus: verschoben gezeichnet oder unsichtbar.
+    void lift(const QString& name, QPointF by, bool visible);
 
   private:
     void draw(QPainter& painter, qreal scale, bool dark, int page, bool paper = true) const;
+    /// Ein benannter Teil der Seite mit seiner endgültigen Lage.
+    struct Part {
+        QString name;
+        int page;
+        QPainterPath path;
+        QRectF box;
+        /// Bögen und Gabeln zählen nur nahe an ihrer Linie.
+        bool thin;
+    };
+    /// Fügt einen Teil samt Versatz ein und merkt sich, wo er liegt.
+    void place(QPainterPath& target, QList<Part>& parts, const QString& name, int page,
+               const QPainterPath& path, bool thin = false);
+    QPointF offset(const QString& name) const;
+    template <typename Visit> void eachPart(Visit visit) const;
+    void redraw();
     void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
     void rebuildTitle();
     void setMarks(const QJsonArray& marks);
@@ -46,6 +68,7 @@ class ScorePage final : public QQuickPaintedItem {
         int parts;
         QString name;
         QString brief;
+        QString id;
     };
     struct Group {
         int from;
@@ -80,7 +103,14 @@ class ScorePage final : public QQuickPaintedItem {
     QList<QPainterPath> m_expression, m_staff;
     QHash<QString, QPainterPath> m_glyphs;
     QList<QPainterPath> m_bars;
-    QPainterPath m_header, m_runningTitle;
+    QPainterPath m_header, m_runningTitle, m_lifted;
+    QList<Part> m_headerParts, m_markParts;
+    QList<QList<Part>> m_staffParts;
+    QHash<QString, QPointF> m_placements;
+    QString m_lift;
+    QPointF m_liftBy;
+    int m_liftPage = 0;
+    bool m_liftVisible = true;
     QString m_title, m_author;
     bool m_dark = false;
 };

@@ -178,7 +178,7 @@ pub(super) fn write(session: &mut DocumentSession, wanted: &Lyrics) -> Result<Va
 
 /// Silben je Einsatz, für den Platzbedarf und die Anzeige.
 pub(super) struct Texts<'a> {
-    by_event: std::collections::HashMap<ObjectId, Vec<&'a Syllable>>,
+    by_event: std::collections::HashMap<ObjectId, Vec<(ObjectId, &'a Syllable)>>,
 }
 impl<'a> Texts<'a> {
     pub(super) fn read(score: &'a Score) -> Self {
@@ -188,7 +188,7 @@ impl<'a> Texts<'a> {
                 (mark.anchor, &mark.parameters)
             {
                 let own: &mut Vec<_> = by_event.entry(event_id).or_default();
-                own.push(s);
+                own.push((mark.id(), s));
             }
         }
         Self { by_event }
@@ -196,7 +196,7 @@ impl<'a> Texts<'a> {
     /// Breite der längsten Silbe in Zehnteln einer Seiteneinheit.
     pub(super) fn width(&self, event: ObjectId) -> u16 {
         let own = self.by_event.get(&event).into_iter().flatten();
-        let width = own.map(|s| {
+        let width = own.map(|(_, s)| {
             let dash = if s.hyphen { 9. } else { 0. };
             (serif(&s.text) + dash) * 10.
         });
@@ -212,6 +212,7 @@ fn serif(text: &str) -> f64 {
 
 /// Eine Silbe an ihrer Stelle.
 struct Placed<'a> {
+    id: ObjectId,
     syllable: &'a Syllable,
     slot: usize,
     end: usize,
@@ -235,9 +236,10 @@ pub(super) fn arrange(
             let lane = Lane { staff: line, voice };
             let notes = notes(score, lane)?;
             for &(slot, end, event) in &notes {
-                for syllable in texts.by_event.get(&event).into_iter().flatten() {
+                for &(id, syllable) in texts.by_event.get(&event).into_iter().flatten() {
                     let own = verses.entry((voice, syllable.verse)).or_default();
                     own.push(Placed {
+                        id,
                         syllable,
                         slot,
                         end,
@@ -323,7 +325,7 @@ pub(super) fn arrange(
                 let mut runs = fonts::Runs::default();
                 runs.add(text, (x - half, y), SIZE, fonts::Style::Roman);
                 result.push(json!({
-                    "runs":runs.0,
+                    "runs":runs.0,"id":item.id.to_string(),
                     "kind":"lyric","staff":staff,"voice":voice,"slot":item.slot,"verse":verse,
                     "value":text,"hyphen":hyphen,"extend":extend,"x":x,"y":y,
                     "dashes":dashes,"lines":lines

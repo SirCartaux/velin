@@ -270,6 +270,7 @@ pub(super) struct Own {
 /// Bogenende mit gezeigter Zeile, falls es im Bild liegt.
 type Place = Option<(usize, End)>;
 struct Slur {
+    id: ObjectId,
     first: ObjectId,
     last: ObjectId,
     from: Place,
@@ -318,6 +319,7 @@ impl Signs {
                     all.ends.entry(first).or_default().push((index, true));
                     all.ends.entry(last).or_default().push((index, false));
                     all.slurs.push(Slur {
+                        id: mark.id(),
                         first,
                         last,
                         from: None,
@@ -373,7 +375,7 @@ impl Signs {
                 .map(|a| json!([a.row, a.from.0, a.from.1, a.to.0, a.to.1, a.height]))
                 .collect();
             result.push(json!({
-                "kind":"slur","staff":row,"voice":from.voice,"slot":from.slot,"end":to.slot,
+                "id":slur.id.to_string(),"kind":"slur","staff":row,"voice":from.voice,"slot":from.slot,"end":to.slot,
                 "arcs":arcs
             }));
         }

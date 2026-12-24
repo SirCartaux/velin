@@ -1740,6 +1740,19 @@ fn validate_view(
         }
     }
 
+    let mut seen_parts = HashSet::new();
+    for placement in &view.placements {
+        let far = |v: i32| v.unsigned_abs() > 100_000;
+        if placement.part.is_empty()
+            || placement.part.len() > 200
+            || far(placement.x)
+            || far(placement.y)
+            || !seen_parts.insert(&placement.part)
+        {
+            return Err(invalid_at(ValidationCode::InvalidView, view.id()));
+        }
+    }
+
     for excluded in &view.excluded {
         if !ids.contains(excluded) {
             return Err(invalid_at(ValidationCode::MissingReference, *excluded));

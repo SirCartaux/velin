@@ -134,6 +134,23 @@ pub struct ScoreView {
     pub position_overrides: Vec<ViewPositionOverride>,
     /// Ausgeschlossene Objekt-IDs.
     pub excluded: Vec<ObjectId>,
+    /// Von Hand versetzte Teile der Seite, etwa Titel oder Schlüssel.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub placements: Vec<Placement>,
+}
+
+/// Versatz eines gezeichneten Teils gegenüber seiner gesetzten Lage.
+///
+/// Titel, Schlüssel und Taktzahlen sind keine eigenen Objekte. Ihr Name setzt
+/// sich deshalb aus der Art und den Kennungen zusammen, an denen sie hängen.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Placement {
+    /// Name des Teils, etwa `title` oder `clef/<Zeile>/<Takt>`.
+    pub part: String,
+    /// Versatz nach rechts in Hundertsteln eines Linienabstands.
+    pub x: i32,
+    /// Versatz nach unten in Hundertsteln eines Linienabstands.
+    pub y: i32,
 }
 
 impl ScoreView {
@@ -157,6 +174,7 @@ impl ScoreView {
             local_breaks: Vec::new(),
             position_overrides: Vec::new(),
             excluded: Vec::new(),
+            placements: Vec::new(),
         }
     }
 

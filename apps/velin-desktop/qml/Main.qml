@@ -143,7 +143,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !textEntry.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !textEntry.visible
     function copyNotes() {
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
@@ -1060,46 +1060,80 @@ Window {
         }
     }
     function editCredits() {
-        titleField.text=stateData.title
-        authorField.text=stateData.author
-        credits.open()
+        area.contentX=Math.max(0,(area.contentWidth-area.width)/2)
+        if(frame.endless)area.contentX=0
+        area.contentY=0
+        inlineEdit.show("title")
     }
-    Popup {
-        id: credits
-        objectName: "creditsDialog"
-        width: 420; height: 236
-        x: Math.round((root.width-width)/2); y:112
-        focus:true; modal:true; padding:16
-        closePolicy: Popup.CloseOnEscape
-        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
-        onOpened: {titleField.forceActiveFocus();titleField.selectAll()}
-        onClosed: area.forceActiveFocus()
-        function commit(){
-            if(titleField.text.trim() && root.send({op:"credits",title:titleField.text,author:authorField.text}))close()
+    // Jeder gezeichnete Teil lässt sich wählen, versetzen und oft bearbeiten.
+    property string chosenPart: ""
+    readonly property var partInfo: {stateData; return chosenPart ? velinBridge.part(chosenPart):({})}
+    readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
+    readonly property string partName: {
+        const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl"}
+        const marks={slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",volta:"Klammer",times:"Wiederholungszahl"}
+        return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
+    }
+    onChosenPartChanged: if(chosenPart)rangeEnd=-1
+    Connections {
+        target: root
+        function onSlotChanged() { root.chosenPart="" }
+        function onStaffChanged() { root.chosenPart="" }
+        function onProofChanged() { root.chosenPart="" }
+        function onWritingChanged() { if(root.writing)root.chosenPart="" }
+        function onRangeEndChanged() { if(root.rangeEnd>=0)root.chosenPart="" }
+    }
+    function choosePart(name) {
+        const [kind,line,bar]=name.split("/")
+        const mark=kind==="mark" ? stateData.marks.find(m=>m.id===line):undefined
+        const row=frame.staves.findIndex(s=>s.id===line), at=stateData.bars.find(b=>b.id===(bar || line))
+        warning=""; rangeEnd=-1
+        if(mark){staff=mark.staff;if(mark.voice!==undefined)voice=mark.voice;slot=Math.min(mark.slot,stateData.end-1)}
+        else {if(row>=0 && row!==staff){staff=row;voice=0} if(at)slot=at.start}
+        chosenPart=name
+    }
+    // Ein Linienabstand misst 28/3 Seiteneinheiten, der Kern zählt Hundertstel.
+    function placePart(name,x,y) {
+        return send({op:"place",part:name,x:Math.round(x*300/28),y:Math.round(y*300/28)})
+    }
+    function discardPart() {
+        const m=partMark
+        if(m && m.kind==="lyric"){send({op:"lyrics",staff:m.staff,voice:m.voice,slot:m.slot,verse:m.verse,text:""});chosenPart=""}
+        else if(m){if(send({op:"remove",id:m.id}))chosenPart=""}
+        else if(chosenPart==="author"){if(send({op:"credits",title:stateData.title,author:""}))chosenPart=""}
+        else if(partInfo.x || partInfo.y)placePart(chosenPart,0,0)
+        else warning=partName+" lässt sich verschieben, aber nicht löschen."
+    }
+    function editPart(name) {
+        const kind=name.split("/")[0]
+        const mark=kind==="mark" ? stateData.marks.find(m=>"mark/"+m.id===name):undefined
+        if(kind==="meter")editMeter("")
+        else if(kind==="key")editKey("")
+        else if(kind==="clef" || kind==="turn")clefMenu.popup()
+        else if(mark && textEntry.kinds[mark.kind]){
+            if(mark.verse)textEntry.verse=mark.verse
+            slot=mark.slot
+            textEntry.show(mark.kind)
         }
-        contentItem: Column {
-            spacing: 10
-            Text { text:"Werktitel"; color:root.ink; font.weight:Font.DemiBold }
-            TextInput {
-                id:titleField; objectName:"titleField"
-                maximumLength:128; width:388; height:36; color:root.ink; leftPadding:8; rightPadding:8; clip:true; selectByMouse:true; verticalAlignment:TextInput.AlignVCenter
-                Rectangle { z:-1; anchors.fill:parent; radius:6; color:root.paper; border.color:parent.activeFocus?root.ink:root.separator }
-                Accessible.name:"Werktitel"
-                onAccepted:authorField.forceActiveFocus()
-            }
-            Text { text:"Komponistin oder Komponist"; color:root.ink }
-            TextInput {
-                id:authorField; objectName:"authorField"
-                maximumLength:128; width:388; height:36; color:root.ink; leftPadding:8; rightPadding:8; clip:true; selectByMouse:true; verticalAlignment:TextInput.AlignVCenter
-                Rectangle { z:-1; anchors.fill:parent; radius:6; color:root.paper; border.color:parent.activeFocus?root.ink:root.separator }
-                Accessible.name:"Komponistin oder Komponist"
-                onAccepted:credits.commit()
-            }
-            Row {
-                anchors.right: parent.right
-                Tool { text:"Abbrechen"; onClicked:credits.close() }
-                Tool { text:"Übernehmen"; chosen:true; enabled:titleField.text.trim().length>0; onClicked:credits.commit() }
-            }
+        else if(["title","running","author","label","name","brief"].includes(kind) || mark && ["tempo","dynamic"].includes(mark.kind))inlineEdit.show(name)
+        else warning=partName+" lässt sich verschieben. Ein Text zum Bearbeiten gehört nicht dazu."
+    }
+    function partKey(event) {
+        const key=event.key, far=event.modifiers & Qt.ShiftModifier ? 10:1
+        const by={[Qt.Key_Left]:[-1,0],[Qt.Key_Right]:[1,0],[Qt.Key_Up]:[0,-1],[Qt.Key_Down]:[0,1]}[key]
+        if(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))return false
+        if(by)placePart(chosenPart,partInfo.x+by[0]*far,partInfo.y+by[1]*far)
+        else if(key===Qt.Key_Escape)chosenPart=""
+        else if(key===Qt.Key_Return || key===Qt.Key_Enter)editPart(chosenPart)
+        else if(key===Qt.Key_Delete || key===Qt.Key_Backspace)discardPart()
+        else return false
+        return true
+    }
+    Menu {
+        id: clefMenu
+        Repeater {
+            model: [["Violinschlüssel","violin"],["Violinschlüssel, 8 tiefer","violin 8 tiefer"],["Violinschlüssel, 8 höher","violin 8 höher"],["Bassschlüssel","bass"],["Bassschlüssel, 8 tiefer","bass 8 tiefer"],["Altschlüssel","alt"],["Tenorschlüssel","tenor"],["Schlagzeugschlüssel","schlagzeug"]]
+            MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.setClef(modelData[1]) }
         }
     }
 
@@ -2259,7 +2293,9 @@ Window {
         function updateViewport(){velinBridge.viewport(Qt.rect(contentX-sheet.x,contentY-sheet.y,width,height),sheet.unit,root.frame.endless ? Qt.size(sheet.span,sheet.tall):Qt.size(0,0))}
         onContentYChanged:updateViewport()
         onContentXChanged:updateViewport()
-        onWidthChanged:updateViewport()
+        // Eine neue Fenstergröße lässt das Blatt nicht seitlich wegrutschen.
+        function recentre() {contentX=Math.max(0,Math.min(contentWidth-width,contentX));updateViewport()}
+        onWidthChanged:{updateViewport();Qt.callLater(recentre)}
         onHeightChanged:updateViewport()
         // Zwei Finger schieben frei in jede Richtung, auch über den Rand.
         flickableDirection: Flickable.HorizontalAndVerticalFlick
@@ -2318,6 +2354,7 @@ Window {
                 event.accepted=true
                 return
             }
+            if(root.chosenPart && root.partInfo.boxes && root.partKey(event)){event.accepted=true;return}
             if(root.proof) {
                 if(key===Qt.Key_Escape){root.viewMode=0;event.accepted=true}
                 return
@@ -2444,7 +2481,7 @@ Window {
                 }
             }
             Rectangle {
-                visible: !root.proof && (!root.playing || root.paused) && root.slot<root.stateData.end
+                visible: !root.proof && !root.chosenPart && (!root.playing || root.paused) && root.slot<root.stateData.end
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
                 y: (sheet.yPos(root.slot,root.staff)-32)*sheet.unit
                 height: 64*sheet.unit
@@ -2522,15 +2559,151 @@ Window {
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
                 return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch}
             }
-            // Texte lassen sich an ihrer Stelle wieder öffnen.
-            function textAt(px,py) {
-                const page=Math.floor(py/(pageHeight+24)), x=px/unit, y=(py-page*(pageHeight+24))/unit
-                return root.stateData.marks.find(m=>{
-                    if(!m.runs || !m.runs.length)return false
-                    const place=root.placeOf(root.rowOf(m.slot)), last=m.runs[m.runs.length-1]
-                    if(place.page!==page || Math.abs(y+5-place.lines[m.staff]-m.y)>12)return false
-                    return x>m.runs[0][0]-6 && x<last[0]+0.5*last[2]*last[3].length+6
-                })
+            // Versatz während des Ziehens und eingerastete Achsen.
+            property var carry: null
+            Repeater {
+                model: !root.proof && !inlineEdit.visible && !textEntry.visible ? root.partInfo.boxes || []:[]
+                delegate: Rectangle {
+                    objectName: "partOutline"
+                    required property var modelData
+                    readonly property var by: sheet.carry || {x:0,y:0}
+                    x: (modelData.box.x+by.x-5)*sheet.unit
+                    y: modelData.page*(sheet.pageHeight+24)+(modelData.box.y+by.y-5)*sheet.unit
+                    width: (modelData.box.width+10)*sheet.unit; height: (modelData.box.height+10)*sheet.unit
+                    radius: 4; color: "transparent"; border.color: root.ink; border.width: 1.5
+                }
+            }
+            Rectangle {
+                visible: !!sheet.carry && sheet.carry.guideX!==null
+                x: visible ? sheet.carry.guideX*sheet.unit:0; y: visible ? sheet.carry.page*(sheet.pageHeight+24):0
+                width: 1; height: sheet.pageHeight; color: root.ink; opacity: 0.45
+            }
+            Rectangle {
+                visible: !!sheet.carry && sheet.carry.guideY!==null
+                y: visible ? sheet.carry.page*(sheet.pageHeight+24)+sheet.carry.guideY*sheet.unit:0
+                width: sheet.width; height: 1; color: root.ink; opacity: 0.45
+            }
+            // Einrasten: ursprüngliche Lage, Blattmitte, Ränder und die
+            // Grundlinie gleicher Zeichen im selben System.
+            function settle(grip,dx,dy,free) {
+                const box=grip.box, near=7/unit
+                const best=(list,at)=>list.reduce((a,c)=>Math.abs(c.at-at)<Math.abs((a ? a.at:1e9)-at) ? c:a,null)
+                const middle=root.frame.endless ? (area.contentX+area.width/2-sheet.x)/unit:560
+                const xs=[{at:-grip.part.x,line:box.x-grip.part.x+box.width/2},{at:middle-box.x-box.width/2,line:middle},
+                    {at:root.frame.left[0]-box.x,line:root.frame.left[0]},{at:1040-box.x-box.width,line:1040}]
+                const ys=[{at:-grip.part.y,line:box.y-grip.part.y+box.height}]
+                for(const y of grip.levels)ys.push({at:y,line:box.y+y+box.height})
+                const x=best(xs,dx), y=best(ys,dy)
+                const holdX=!free && x && Math.abs(x.at-dx)<near, holdY=!free && y && Math.abs(y.at-dy)<near
+                return {x:holdX ? x.at:dx,y:holdY ? y.at:dy,guideX:holdX ? x.line:null,guideY:holdY ? y.line:null,page:grip.page}
+            }
+            // Abstände zu den Grundlinien gleicher Zeichen.
+            function levels(name) {
+                const own=root.stateData.marks.find(m=>"mark/"+m.id===name)
+                if(!own || own.y===undefined)return []
+                const row=root.rowOf(own.slot), at=velinBridge.part(name).y
+                const same=root.stateData.marks.filter(m=>m.kind===own.kind && m.id!==own.id && m.staff===own.staff && root.rowOf(m.slot)===row)
+                return same.map(m=>m.y+(velinBridge.part("mark/"+m.id).y || 0)-own.y-at)
+            }
+            function partAt(px,py) {
+                const page=Math.floor(py/(pageHeight+24))
+                return velinBridge.partAt(page,px/unit,(py-page*(pageHeight+24))/unit,3/unit)
+            }
+            // Titel, Namen, Tempo und Dynamik werden an Ort und Stelle getippt.
+            Rectangle {
+                id: inlineEdit
+                objectName: "inlineEdit"
+                property string part: ""
+                property var spot: ({x:0,y:0,page:0,align:0,size:17,face:"Inter",weight:400,italic:false})
+                property string original: ""
+                visible: part!==""
+                z: 3
+                width: Math.max(30*sheet.unit,typing.contentWidth)+14; height: typing.height+6
+                radius: 4; color: root.paper; border.color: root.ink; border.width: 1.5
+                x: spot.x*sheet.unit-(spot.align===0 ? 7:spot.align===1 ? width/2:width-7)
+                y: spot.page*(sheet.pageHeight+24)+spot.y*sheet.unit-typing.baselineOffset-3
+                function show(name) {
+                    if(root.proof)return
+                    if(root.playing)root.stopPlayback()
+                    root.writing=false; root.warning=""
+                    const kind=name.split("/")[0], info=velinBridge.part(name), first=(info.boxes || [])[0]
+                    const box=first ? first.box:Qt.rect(1040,120,0,17), dx=info.x || 0, dy=info.y || 0
+                    const mid=box.x+box.width/2, serif="Source Serif 4"
+                    const base={page:first ? first.page:0,weight:400,italic:false}
+                    const mark=root.stateData.marks.find(m=>"mark/"+m.id===name)
+                    const all=["label","name","brief"].includes(kind) ? JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments:[]
+                    const index=kind==="label" ? root.frame.staves[0].instrument:all.length ? root.frame.staves.find(s=>s.id===name.split("/")[1]).instrument:-1
+                    if(kind==="title")spot=Object.assign(base,{x:560+dx,y:104+dy,align:1,size:45,face:serif,weight:Font.DemiBold})
+                    else if(kind==="running")spot=Object.assign(base,{x:560+dx,y:94+dy,align:1,size:22,face:serif})
+                    else if(kind==="author")spot=Object.assign(base,{x:1040+dx,y:137+dy,align:2,size:20,face:serif})
+                    else if(kind==="label")spot=Object.assign(base,{x:560+dx,y:137+dy,align:1,size:17,face:"Inter"})
+                    else if(index>=0)spot=Object.assign(base,{x:box.x+box.width,y:box.y+box.height,align:2,size:14,face:"Inter"})
+                    else if(mark && mark.kind==="tempo")spot=Object.assign(base,{x:box.x,y:root.placeOf(root.rowOf(mark.slot)).lines[0]+mark.y+dy,align:0,size:18,face:serif,italic:true})
+                    else if(mark)spot=Object.assign(base,{x:mid,y:root.placeOf(root.rowOf(mark.slot)).lines[mark.staff]+mark.y+dy,align:1,size:20,face:serif,weight:Font.DemiBold,italic:true})
+                    else return
+                    original=mark ? mark.text || mark.value:index>=0 ? (kind==="brief" ? all[index].short:all[index].long):kind==="author" ? root.stateData.author:root.stateData.title
+                    velinBridge.lift(name,0,0,false)
+                    part=name; root.chosenPart=name
+                    typing.text=original
+                    typing.forceActiveFocus(); typing.selectAll()
+                }
+                function close(back) {
+                    velinBridge.lift("",0,0,true)
+                    part=""
+                    if(back)area.forceActiveFocus()
+                }
+                // Liefert falsch, wenn der Kern den Text ablehnt.
+                function store() {
+                    const text=typing.text.trim(), kind=part.split("/")[0]
+                    if(text===original)return true
+                    if(kind==="title" || kind==="running")return !text || root.send({op:"credits",title:text,author:root.stateData.author})
+                    if(kind==="author")return root.send({op:"credits",title:root.stateData.title,author:text})
+                    const mark=root.partMark
+                    if(mark){
+                        if(!text)return root.send({op:"remove",id:mark.id})
+                        return root.send({op:"expression",staff:mark.staff,voice:root.voice,slot:mark.slot,end:null,text:mark.kind==="tempo" && /^\d+$/.test(text) ? "tempo "+text:text})
+                    }
+                    if(!text)return true
+                    const index=kind==="label" ? root.frame.staves[0].instrument:root.frame.staves.find(s=>s.id===part.split("/")[1]).instrument
+                    const own=JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments[index]
+                    return root.send({op:"ensemble",action:"name",index:index,name:kind==="brief" ? own.long:text,short:kind==="brief" ? text:own.short})
+                }
+                function finish(back) {
+                    if(!visible)return false
+                    const name=part
+                    if(!store())return false
+                    close(back)
+                    root.chosenPart=velinBridge.part(name).boxes ? name:""
+                    return true
+                }
+                TextInput {
+                    id: typing
+                    objectName: "inlineField"
+                    x: 7; y: 3; width: parent.width-14
+                    color: root.ink; selectByMouse: true; maximumLength: 128
+                    font.family: inlineEdit.spot.face; font.pixelSize: Math.max(1,Math.round(inlineEdit.spot.size*sheet.unit))
+                    font.weight: inlineEdit.spot.weight; font.italic: inlineEdit.spot.italic
+                    horizontalAlignment: [TextInput.AlignLeft,TextInput.AlignHCenter,TextInput.AlignRight][inlineEdit.spot.align]
+                    Accessible.name: root.partName
+                    onAccepted: inlineEdit.finish(true)
+                    onActiveFocusChanged: if(!activeFocus && inlineEdit.visible && root.active && !inlineEdit.finish(false))inlineEdit.close(false)
+                    Keys.onPressed: function(event) {
+                        if(event.key===Qt.Key_Escape)inlineEdit.close(true)
+                        else if((event.key===Qt.Key_Tab || event.key===Qt.Key_Backtab) && ["title","author"].includes(inlineEdit.part)){
+                            const next=inlineEdit.part==="title" ? "author":"title"
+                            if(inlineEdit.finish(false))inlineEdit.show(next)
+                        }
+                        else return
+                        event.accepted=true
+                    }
+                }
+            }
+            Text {
+                objectName: "authorHint"
+                visible: !root.proof && !root.writing && !root.stateData.author && !inlineEdit.visible && pointer.containsMouse && pointer.mouseY<150*sheet.unit
+                x: 1040*sheet.unit-width; y: 137*sheet.unit-baselineOffset
+                text: "Name hinzufügen"; color: root.muted
+                font.family: "Source Serif 4"; font.pixelSize: Math.max(1,Math.round(20*sheet.unit))
             }
             Rectangle {
                 id: textEntry
@@ -2542,12 +2715,27 @@ Window {
                 readonly property var place: { root.stateData; return root.placeOf(root.rowOf(root.slot)) }
                 visible: kind!==""
                 z: 3
-                width: Math.max(130,field.contentWidth+26); height: 58
-                radius: 10; color: root.surface; border.color: root.muted
-                x: Math.max(8,Math.min(sheet.width-width-8,sheet.xPos(root.slot)*sheet.unit-12))
-                y: visible ? sheet.yPos(root.slot,root.staff)*sheet.unit+(kind==="lyric" || kind==="expression" ? 30*sheet.unit:-30*sheet.unit-height):0
+                // Ein vorhandener Text wird genau dort bearbeitet, wo er steht.
+                property var own: null
+                readonly property bool sung: kind==="lyric"
+                readonly property var spot: {
+                    if(own)return own
+                    const under=sung || kind==="expression", v=sung ? 22*(verse-1):0
+                    return {x:sheet.xPos(root.slot),y:place.lines[Math.min(root.staff,place.lines.length-1)]+(under ? 50+v:-42),size:kind==="chord" || kind==="mark" ? 19:17}
+                }
+                width: Math.max(36*sheet.unit,field.contentWidth)+14; height: field.height+6
+                radius: 4; color: root.paper; border.color: root.ink; border.width: 1.5
+                x: Math.max(8,Math.min(sheet.width-width-8,spot.x*sheet.unit-7))
+                y: visible ? place.page*(sheet.pageHeight+24)+spot.y*sheet.unit-field.baselineOffset-3:0
                 function load() {
                     const old=kind==="lyric" ? root.stateData.marks.find(m=>m.kind==="lyric" && m.staff===root.staff && m.voice===root.voice && m.verse===verse && m.slot===root.slot):root.markAt(kind)
+                    const info=old ? velinBridge.part("mark/"+old.id):{}
+                    own=null
+                    if(info.boxes && old.runs && old.runs.length){
+                        const run=old.runs[0]
+                        own={x:run[0]+info.x,y:place.lines[old.staff]+run[1]+info.y,size:run[2]}
+                    }
+                    velinBridge.lift(old ? "mark/"+old.id:"",0,0,false)
                     original=old && !old.auto ? old.value+(old.hyphen ? "-":old.extend ? "_":""):""
                     field.text=original
                     field.forceActiveFocus()
@@ -2563,6 +2751,7 @@ Window {
                     kind=wanted
                     load()
                 }
+                onKindChanged: if(!kind){velinBridge.lift("",0,0,true);own=null}
                 function close() {
                     kind=""
                     area.forceActiveFocus()
@@ -2604,15 +2793,15 @@ Window {
                     load()
                 }
                 Text {
-                    x:13; y:7; color:root.muted; font.pixelSize:11
+                    x:2; y:-height-3; color:root.muted; font.pixelSize:11
                     text:textEntry.kinds[textEntry.kind]===undefined ? "":textEntry.kinds[textEntry.kind]+(textEntry.kind==="lyric" ? "   ·   Strophe "+textEntry.verse:"")
                 }
                 TextInput {
                     id: field
                     objectName: "textField"
-                    x:13; y:24; width:parent.width-26; height:26
-                    color:root.ink; selectByMouse:true; font.family:"Source Serif 4"; font.pixelSize:18
-                    verticalAlignment:TextInput.AlignVCenter
+                    x:7; y:3; width:parent.width-14
+                    color:root.ink; selectByMouse:true; font.family:"Source Serif 4"; font.pixelSize:Math.max(1,Math.round(textEntry.spot.size*sheet.unit))
+                    font.italic:["text","expression"].includes(textEntry.kind); font.weight:["score","mark"].includes(textEntry.kind) ? Font.DemiBold:Font.Normal
                     Accessible.name:textEntry.kinds[textEntry.kind] || ""
                     onTextEdited: {root.warning="";if(textEntry.kind==="lyric")textEntry.sing()}
                     onAccepted: if(textEntry.store(text))textEntry.close()
@@ -2647,11 +2836,24 @@ Window {
                 cursorShape: sheet.drop ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
                 property var grip: null
                 property bool dragged: false
+                // Teil, auf den zuletzt gedrückt wurde.
+                property string held: ""
                 preventStealing: grip!==null
                 onPressed: function(mouse) {
                     dragged=false
                     grip=null
+                    held=""
                     if(root.writing || root.proof || root.playing && !root.paused || mouse.modifiers!==Qt.NoModifier)return
+                    const part=sheet.partAt(mouse.x,mouse.y)
+                    if(part.name){
+                        const page=Math.floor(mouse.y/(sheet.pageHeight+24))
+                        area.forceActiveFocus()
+                        held=part.name
+                        root.choosePart(part.name)
+                        const own=part.boxes.find(b=>b.page===page) || part.boxes[0]
+                        grip={part:part,box:own.box,page:own.page,levels:sheet.levels(part.name),x:mouse.x,y:mouse.y}
+                        return
+                    }
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if(!pos || !root.eventAt(pos.staff,pos.voice,pos.slot))return
                     const inside=pos.staff===root.staff && pos.voice===root.voice && root.rangeEnd>root.slot && pos.slot>=root.slot && pos.slot<=root.rangeEnd
@@ -2660,6 +2862,15 @@ Window {
                 onPositionChanged: function(mouse) {
                     if(root.writing)sheet.ghost=sheet.hit(mouse.x,mouse.y)
                     if(!pressed || !grip)return
+                    if(grip.part){
+                        let dx=mouse.x-grip.x, dy=mouse.y-grip.y
+                        if(!dragged && Math.hypot(dx,dy)<4)return
+                        dragged=true
+                        if(mouse.modifiers & Qt.ShiftModifier){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0}
+                        sheet.carry=sheet.settle(grip,dx/sheet.unit,dy/sheet.unit,mouse.modifiers & Qt.ControlModifier)
+                        velinBridge.lift(grip.part.name,sheet.carry.x,sheet.carry.y,true)
+                        return
+                    }
                     if(!dragged && Math.hypot(mouse.x-grip.x,mouse.y-grip.y)<8)return
                     dragged=true
                     const pos=sheet.hit(mouse.x,mouse.y)
@@ -2668,14 +2879,22 @@ Window {
                 }
                 onReleased: {
                     const drop=sheet.drop, from=grip
+                    const carry=sheet.carry
                     sheet.drop=null
+                    sheet.carry=null
                     grip=null
+                    if(from && from.part){
+                        if(!carry)return
+                        velinBridge.lift("",0,0,true)
+                        root.placePart(from.part.name,from.part.x+carry.x,from.part.y+carry.y)
+                        return
+                    }
                     if(!dragged || !drop || (drop.staff===from.staff && drop.first===from.first))return
                     root.staff=from.staff; root.voice=from.voice; root.slot=from.first; root.step=from.pitch
                     root.rangeEnd=from.last>from.first ? from.last:-1
                     root.shiftNotes({to:drop.staff,target:drop.first})
                 }
-                onCanceled: {sheet.drop=null;grip=null}
+                onCanceled: {if(sheet.carry)velinBridge.lift("",0,0,true);sheet.carry=null;sheet.drop=null;grip=null}
                 Connections {
                     target: root
                     function onLengthChanged() { sheet.ghost=null }
@@ -2683,14 +2902,7 @@ Window {
                 }
                 onExited: sheet.ghost=null
                 onDoubleClicked: function(mouse) {
-                    const text=root.proof ? undefined:sheet.textAt(mouse.x,mouse.y)
-                    if(text){
-                        root.staff=text.staff;root.slot=text.slot
-                        if(text.voice!==undefined)root.voice=text.voice
-                        if(text.verse)textEntry.verse=text.verse
-                        textEntry.show(text.kind)
-                        return
-                    }
+                    if(held){root.editPart(held);return}
                     if(!root.proof){
                         const page=Math.floor(mouse.y/(sheet.pageHeight+24))
                         const x=mouse.x/sheet.unit, y=(mouse.y-page*(sheet.pageHeight+24))/sheet.unit
@@ -2716,8 +2928,12 @@ Window {
                 onClicked: function(mouse) {
                     area.forceActiveFocus()
                     if(root.proof || dragged)return
-                    if(sheet.textAt(mouse.x,mouse.y) && !root.writing)return
-                    if(mouse.y/sheet.unit<145){root.editCredits();return}
+                    if(held)return
+                    root.chosenPart=""
+                    if(mouse.y/sheet.unit<145 && !root.writing){
+                        if(!root.stateData.author && mouse.x/sheet.unit>820)inlineEdit.show("author")
+                        return
+                    }
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if (!pos) return
                     // In der Pause gilt die gewählte Note als neuer Beginn, beim
@@ -2757,7 +2973,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
-            text: root.warning || (!root.playing && root.stateData.form ? "Takt "+(root.stateData.form.bar+1)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
+            text: root.warning || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? "Takt "+(root.stateData.form.bar+1)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10
