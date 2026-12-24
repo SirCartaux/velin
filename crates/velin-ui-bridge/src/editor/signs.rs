@@ -1,0 +1,619 @@
+//! Zeichen an Noten: Artikulationen, Spieltechniken, Verzierungen, Tremolo,
+//! Atemzeichen, Fingersätze und Legatobögen. Ein Befehl schaltet ein Zeichen
+//! für die ganze Auswahl ein oder, wenn es überall steht, wieder aus.
+use super::*;
+use std::collections::HashMap;
+use velin_command::SetMarksCommand;
+use velin_layout::{End, Sheet, Sign};
+
+/// Kennung, Gruppe und Suchwörter. In einer Gruppe steht höchstens eines,
+/// nur Punkt und Strich ergeben zusammen Portato.
+const NAMES: [(&str, u8, &[&str]); 17] = [
+    ("staccato", 0, &["staccato", "punkt"]),
+    ("tenuto", 0, &["tenuto", "strich"]),
+    ("staccatissimo", 0, &["staccatissimo", "keil"]),
+    ("accent", 1, &["akzent", "accent"]),
+    ("marcato", 1, &["marcato", "dach"]),
+    ("soft-accent", 1, &["weicher akzent", "soft accent"]),
+    ("down-bow", 2, &["abstrich", "down bow"]),
+    ("up-bow", 2, &["aufstrich", "up bow"]),
+    ("open", 3, &["offen", "open"]),
+    ("stopped", 3, &["gestopft", "stopped"]),
+    ("harmonic", 4, &["flageolett", "harmonic"]),
+    ("snap", 5, &["bartók-pizzicato", "bartok-pizzicato", "snap"]),
+    ("trill", 6, &["triller", "trill"]),
+    ("short-trill", 6, &["praller", "pralltriller"]),
+    ("mordent", 6, &["mordent"]),
+    ("turn", 6, &["doppelschlag", "turn"]),
+    (
+        "turn-inverted",
+        6,
+        &["umgekehrter doppelschlag", "inverted turn"],
+    ),
+];
+/// Alle Zeichen am Einsatz außer Liedtext, etwa für „ohne Zeichen“.
+const KINDS: [MarkKind; 4] = [
+    MarkKind::Articulation,
+    MarkKind::Ornament,
+    MarkKind::Tremolo,
+    MarkKind::Breath,
+];
+
+#[derive(Clone, Debug, PartialEq)]
+enum Wanted {
+    Sign(MarkKind, MarkParameters),
+    Fingers(Vec<i64>),
+    Slur,
+    Clear,
+}
+fn parse(text: &str) -> Result<Option<Wanted>> {
+    let text = text.trim().to_lowercase();
+    for (id, group, words) in NAMES {
+        if id == text || words.contains(&text.as_str()) {
+            let kind = if group == 6 {
+                MarkKind::Ornament
+            } else {
+                MarkKind::Articulation
+            };
+            return Ok(Some(Wanted::Sign(kind, MarkParameters::Text(id.into()))));
+        }
+    }
+    let words: Vec<_> = text.split_whitespace().collect();
+    let (name, rest) = words.split_first().ok_or("Gib einen Befehl ein.")?;
+    Ok(Some(match (*name, rest) {
+        ("bogen" | "legato" | "legatobogen" | "slur", []) => Wanted::Slur,
+        ("ohne", ["zeichen"]) => Wanted::Clear,
+        ("tremolo", rest) => {
+            let strokes = match rest {
+                [] => 3,
+                [n] => n.parse().unwrap_or(0),
+                _ => 0,
+            };
+            if !(1..=4).contains(&strokes) {
+                return Err("Ein Tremolo hat 1 bis 4 Striche, etwa tremolo 2.".into());
+            }
+            Wanted::Sign(MarkKind::Tremolo, MarkParameters::Numeric(strokes))
+        }
+        ("atem" | "atemzeichen" | "zäsur" | "zaesur" | "breath" | "caesura", rest) => {
+            let id = if name.starts_with(['z', 'c']) {
+                "caesura"
+            } else {
+                "breath"
+            };
+            let text = match rest {
+                [] => id.to_owned(),
+                [seconds] | [seconds, "s"] => {
+                    let seconds = seconds.trim_end_matches('s').replace(',', ".");
+                    let seconds = seconds.parse::<f64>().unwrap_or(-1.);
+                    if !(0. ..=10.).contains(&seconds) {
+                        return Err("Die Pause dauert 0 bis 10 Sekunden, etwa zäsur 1,5.".into());
+                    }
+                    format!("{id} {}", (seconds * 1000.).round())
+                }
+                _ => return Ok(None),
+            };
+            Wanted::Sign(MarkKind::Breath, MarkParameters::Text(text))
+        }
+        ("finger" | "fingersatz", rest) => {
+            let fingers = rest.iter().map(|n| n.parse::<i64>());
+            let fingers: std::result::Result<Vec<_>, _> = fingers.collect();
+            match fingers {
+                Ok(f) if f.iter().all(|n| (0..=5).contains(n)) => Wanted::Fingers(f),
+                _ => {
+                    return Err(
+                        "Finger von unten nach oben als 0 bis 5 angeben, etwa finger 1 3 5.".into(),
+                    );
+                }
+            }
+        }
+        _ => return Ok(None),
+    }))
+}
+fn group(mark: &Mark) -> (MarkKind, u8) {
+    let own = |n: &&(&str, u8, &[&str])| mark.parameters == MarkParameters::Text(n.0.into());
+    let known = NAMES.iter().find(own);
+    (mark.kind, known.map_or(0, |n| n.1))
+}
+/// Ob beide Zeichen nebeneinander bestehen dürfen.
+fn combine(a: &Mark, b: &Mark) -> bool {
+    let short = MarkParameters::Text("staccatissimo".into());
+    group(a) != group(b)
+        || (group(a) == (MarkKind::Articulation, 0)
+            && a.parameters != b.parameters
+            && a.parameters != short
+            && b.parameters != short)
+}
+
+/// Führt den Befehl aus, sofern er ein Zeichen an Noten meint.
+pub(super) fn command(
+    session: &mut DocumentSession,
+    lane: Lane,
+    slot: usize,
+    last: Option<usize>,
+    text: &str,
+) -> Result<bool> {
+    let Some(wanted) = parse(text)? else {
+        return Ok(false);
+    };
+    let score = &session.document().scores[0];
+    let grid = TickGrid::new(score)?;
+    let line = score.staff_at(lane.staff);
+    let line = line.ok_or("Diese Notenzeile gibt es nicht.")?;
+    let end = last.unwrap_or(slot).max(slot);
+    let mut chords = Vec::new();
+    for bar in 0..score.measures.len() {
+        for event in lane.at(line, bar)? {
+            if let EventKind::Chord { heads } = &event.kind {
+                let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
+                chords.push((at, event.id(), heads));
+            }
+        }
+    }
+    chords.sort_by_key(|c| c.0);
+    let chosen: Vec<_> = chords
+        .iter()
+        .filter(|c| (slot..=end).contains(&c.0))
+        .collect();
+    let Some(&&(first, first_id, heads)) = chosen.first() else {
+        return Err("Wähle zuerst eine Note.".into());
+    };
+    let order = session.revision().get().checked_add(1);
+    let order = order.ok_or("Revision zu groß")?;
+    let scope = MarkScope::Staff {
+        staff_id: line.id(),
+    };
+    let make = |kind, anchor, parameters| -> Result<Mark> {
+        let mut mark = Mark::new(id()?, kind, anchor, order)?;
+        mark.scope = scope;
+        mark.parameters = parameters;
+        Ok(mark)
+    };
+    let mut list = score.marks.clone();
+    match wanted {
+        Wanted::Slur => {
+            let target = match last.filter(|l| *l > slot) {
+                Some(_) => chosen.last().map(|c| c.1),
+                None => chords.iter().find(|c| c.0 > first).map(|c| c.1),
+            };
+            let target = target.filter(|t| *t != first_id);
+            let single = last.is_none_or(|l| l <= slot);
+            let before = list.len();
+            list.retain(|m| match m.anchor {
+                MarkAnchor::EventRange { first: a, last: b } if m.kind == MarkKind::Slur => {
+                    a != first_id || !(single || Some(b) == target)
+                }
+                _ => true,
+            });
+            if list.len() == before {
+                let last = target.ok_or("Der Bogen braucht eine zweite Note.")?;
+                let anchor = MarkAnchor::EventRange {
+                    first: first_id,
+                    last,
+                };
+                list.push(make(MarkKind::Slur, anchor, MarkParameters::None)?);
+            }
+        }
+        Wanted::Clear => {
+            let own = |event| chosen.iter().any(|c| c.1 == event);
+            list.retain(|m| match m.anchor {
+                MarkAnchor::Event { event_id } => !KINDS.contains(&m.kind) || !own(event_id),
+                MarkAnchor::EventRange { first, last } => !own(first) && !own(last),
+                _ => true,
+            });
+            if list.len() == score.marks.len() {
+                return Err("Hier stehen keine Zeichen an den Noten.".into());
+            }
+        }
+        Wanted::Fingers(fingers) => {
+            let mut heads: Vec<_> = heads.iter().collect();
+            heads.sort_by_key(|h| h.sounding.semitones());
+            if fingers.len() > heads.len() {
+                return Err("Der Akkord hat weniger Töne als Finger angegeben sind.".into());
+            }
+            for (i, head) in heads.iter().enumerate() {
+                let anchor = MarkAnchor::Head { head_id: head.id() };
+                let old = list
+                    .iter()
+                    .position(|m| m.kind == MarkKind::Fingering && m.anchor == anchor);
+                match (old, fingers.get(i)) {
+                    (Some(old), Some(&n)) => list[old].parameters = MarkParameters::Numeric(n),
+                    (Some(old), None) => {
+                        list.remove(old);
+                    }
+                    (None, Some(&n)) => {
+                        let number = MarkParameters::Numeric(n);
+                        list.push(make(MarkKind::Fingering, anchor, number)?);
+                    }
+                    (None, None) => {}
+                }
+            }
+        }
+        Wanted::Sign(kind, parameters) => {
+            let at = |event_id| MarkAnchor::Event { event_id };
+            let same = |m: &Mark| m.kind == kind && m.parameters == parameters;
+            let has = |event, list: &[Mark]| list.iter().any(|m| m.anchor == at(event) && same(m));
+            if chosen.iter().all(|c| has(c.1, &list)) {
+                list.retain(|m| !same(m) || !chosen.iter().any(|c| m.anchor == at(c.1)));
+            } else {
+                for chord in &chosen {
+                    if has(chord.1, &list) {
+                        continue;
+                    }
+                    let mark = make(kind, at(chord.1), parameters.clone())?;
+                    list.retain(|m| m.anchor != mark.anchor || combine(m, &mark));
+                    list.push(mark);
+                }
+            }
+        }
+    }
+    if list != score.marks {
+        session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
+    }
+    Ok(true)
+}
+
+/// Zeichen eines Einsatzes für Satz und Fenster.
+#[derive(Default, Clone)]
+pub(super) struct Own {
+    pub(super) signs: Vec<Sign>,
+    pub(super) strokes: u8,
+    /// Namen, wie sie der Befehl annimmt.
+    pub(super) names: Vec<String>,
+}
+/// Bogenende mit gezeigter Zeile, falls es im Bild liegt.
+type Place = Option<(usize, End)>;
+struct Slur {
+    first: ObjectId,
+    last: ObjectId,
+    from: Place,
+    to: Place,
+}
+/// Alle Zeichen an Noten, nach Einsatz und Kopf geordnet.
+pub(super) struct Signs {
+    events: HashMap<ObjectId, Own>,
+    fingers: HashMap<ObjectId, u8>,
+    slurs: Vec<Slur>,
+    ends: HashMap<ObjectId, Vec<(usize, bool)>>,
+}
+impl Signs {
+    pub(super) fn read(score: &Score) -> Result<Self> {
+        let error = "Das Stück enthält ein noch nicht unterstütztes Zeichen.";
+        let mut all = Self {
+            events: HashMap::new(),
+            fingers: HashMap::new(),
+            slurs: Vec::new(),
+            ends: HashMap::new(),
+        };
+        for mark in &score.marks {
+            match (mark.anchor, &mark.parameters) {
+                (MarkAnchor::Event { event_id }, parameters) if KINDS.contains(&mark.kind) => {
+                    let own = all.events.entry(event_id).or_default();
+                    match parameters {
+                        MarkParameters::Numeric(n @ 1..=4) if mark.kind == MarkKind::Tremolo => {
+                            own.strokes = *n as u8;
+                            own.names.push(format!("tremolo {n}"));
+                        }
+                        MarkParameters::Text(text) if mark.kind != MarkKind::Tremolo => {
+                            let name = text.split(' ').next().unwrap_or("");
+                            own.signs.push(Sign::named(name).ok_or(error)?);
+                            own.names.push(text.clone());
+                        }
+                        _ => return Err(error.into()),
+                    }
+                }
+                (MarkAnchor::Head { head_id }, MarkParameters::Numeric(n @ 0..=5))
+                    if mark.kind == MarkKind::Fingering =>
+                {
+                    all.fingers.insert(head_id, *n as u8);
+                }
+                (MarkAnchor::EventRange { first, last }, _) if mark.kind == MarkKind::Slur => {
+                    let index = all.slurs.len();
+                    all.ends.entry(first).or_default().push((index, true));
+                    all.ends.entry(last).or_default().push((index, false));
+                    all.slurs.push(Slur {
+                        first,
+                        last,
+                        from: None,
+                        to: None,
+                    });
+                }
+                _ => {}
+            }
+        }
+        Ok(all)
+    }
+    pub(super) fn of(&self, event: ObjectId) -> Own {
+        self.events.get(&event).cloned().unwrap_or_default()
+    }
+    /// Finger eines Akkords in der Reihenfolge seiner Höhe.
+    pub(super) fn fingers(&self, heads: &[NoteHead]) -> Vec<u8> {
+        if self.fingers.is_empty() {
+            return Vec::new();
+        }
+        let mut heads: Vec<_> = heads.iter().collect();
+        heads.sort_by_key(|h| h.sounding.semitones());
+        let own = heads.iter().filter_map(|h| self.fingers.get(&h.id()));
+        own.copied().collect()
+    }
+    /// Merkt sich, wo ein Bogenende im Bild steht.
+    pub(super) fn visit(&mut self, event: ObjectId, row: usize, slot: usize, voice: u8) {
+        for &(index, first) in self.ends.get(&event).into_iter().flatten() {
+            let place = Some((row, End { slot, voice }));
+            if first {
+                self.slurs[index].from = place;
+            } else {
+                self.slurs[index].to = place;
+            }
+        }
+    }
+    /// Setzt alle Bögen, kurze zuerst, damit längere darüber laufen.
+    pub(super) fn slurs(&mut self, sheet: &mut Sheet<'_>) -> Vec<Value> {
+        let length = |s: &Slur| match (s.from, s.to) {
+            (Some(a), Some(b)) => b.1.slot.saturating_sub(a.1.slot),
+            _ => 0,
+        };
+        self.slurs.sort_by_key(|s| (length(s), s.first, s.last));
+        let mut result = Vec::new();
+        for slur in &self.slurs {
+            let (Some((row, from)), Some((_, to))) = (slur.from, slur.to) else {
+                continue;
+            };
+            let arcs = sheet.slur(row, from, to);
+            let arcs: Vec<_> = arcs
+                .iter()
+                .map(|a| json!([a.row, a.from.0, a.from.1, a.to.0, a.to.1, a.height]))
+                .collect();
+            result.push(json!({
+                "kind":"slur","staff":row,"voice":from.voice,"slot":from.slot,"end":to.slot,
+                "arcs":arcs
+            }));
+        }
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const Q: usize = 48;
+
+    fn ask(e: &mut Editor, command: &Value) -> Value {
+        e.request(command.to_string().as_bytes())
+    }
+    fn ok(e: &mut Editor, command: &Value) -> Value {
+        let reply = ask(e, command);
+        assert!(reply.get("error").is_none(), "{command}: {reply}");
+        reply
+    }
+    /// Noten aus Beginn, Höhe und Wert in der ersten Zeile.
+    fn piece(notes: &[(usize, i32, i32)]) -> Editor {
+        let mut e = Editor::new().unwrap();
+        for (slot, pitch, length) in notes {
+            ok(
+                &mut e,
+                &json!({"op":"insert","staff":0,"slot":slot,"pitch":pitch,"length":length}),
+            );
+        }
+        e
+    }
+    fn say(e: &mut Editor, slot: usize, end: Option<usize>, text: &str) -> Value {
+        ok(
+            e,
+            &json!({"op":"expression","staff":0,"slot":slot,"end":end,"text":text}),
+        )
+    }
+    /// Beginn, Ende, Höhe und Anschlag aller Töne.
+    fn heard(e: &Editor) -> Vec<(u64, u64, u8, u8)> {
+        let score = &e.session.document().scores[0];
+        let line = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+        let note = |n: &velin_playback::Note| (n.start, n.end, n.midi, n.velocity);
+        line.notes.iter().map(note).collect()
+    }
+    fn starts(e: &Editor) -> Vec<u64> {
+        heard(e).iter().map(|n| n.0).collect()
+    }
+    fn quarters() -> Vec<(usize, i32, i32)> {
+        (0..4).map(|i| (i * Q, i as i32, -2)).collect()
+    }
+
+    /// MS-131 und MS-132: einzeln schaltbar, Punkt und Strich zusammen.
+    #[test]
+    fn articulations_toggle_one_by_one() {
+        let mut e = piece(&quarters());
+        ok(
+            &mut e,
+            &json!({"op":"insert","staff":0,"slot":4*Q,"pitch":4,"length":-2}),
+        );
+        let names = ["accent", "marcato", "tenuto", "staccato", "staccatissimo"];
+        for (i, name) in names.iter().enumerate() {
+            say(&mut e, i * Q, None, name);
+        }
+        let state = ok(&mut e, &json!({"op":"state"}));
+        for (i, name) in names.iter().enumerate() {
+            assert_eq!(state["events"][i]["signs"], json!([name]));
+        }
+        say(&mut e, 2 * Q, None, "punkt");
+        let state = say(&mut e, 2 * Q, None, "tenuto");
+        assert_eq!(state["events"][2]["signs"], json!(["staccato"]));
+        // Im Bereich erhalten alle das Zeichen, erneut verschwindet es überall.
+        let state = say(&mut e, 0, Some(4 * Q), "staccato");
+        assert_eq!(state["events"][0]["signs"], json!(["accent", "staccato"]));
+        assert_eq!(state["events"][4]["signs"], json!(["staccato"]));
+        let state = say(&mut e, 0, Some(4 * Q), "staccato");
+        assert_eq!(state["events"][0]["signs"], json!(["accent"]));
+        assert!(state["events"][2]["signs"].is_null());
+        let error = json!({"op":"expression","staff":1,"slot":0,"text":"staccato"});
+        assert!(ask(&mut e, &error)["error"].is_string());
+    }
+    /// W10.09, W10.10 und die Längen aus W05.
+    #[test]
+    fn written_lengths_and_accents_are_exact() {
+        let mut e = piece(&[(0, 0, -2), (Q, 0, -2)]);
+        ok(
+            &mut e,
+            &json!({"op":"tie","staff":0,"slot":0,"length":-2,"dotted":false}),
+        );
+        assert_eq!(heard(&e), [(0, 46080, 60, 80)]);
+        let mut e = piece(&quarters());
+        say(&mut e, 0, None, "staccato");
+        say(&mut e, Q, None, "akzent");
+        let sound = heard(&e);
+        assert_eq!((sound[0].1, sound[1].0, sound[1].3), (12000, 24000, 92));
+        for (name, end, velocity) in [
+            ("tenuto", 24000, 80),
+            ("staccatissimo", 6000, 80),
+            ("marcato", 15600, 98),
+            ("weicher akzent", 22080, 86),
+            ("atem", 18240, 80),
+        ] {
+            say(&mut e, 0, None, "ohne zeichen");
+            say(&mut e, 0, None, name);
+            assert_eq!((heard(&e)[0].1, heard(&e)[0].3), (end, velocity), "{name}");
+        }
+        say(&mut e, 0, None, "ohne zeichen");
+        say(&mut e, 0, None, "punkt");
+        say(&mut e, 0, None, "tenuto");
+        assert_eq!(heard(&e)[0].1, 18000, "Portato");
+    }
+    /// W10.04, MS-147 und MS-148.
+    #[test]
+    fn interruptions_happen_once() {
+        let mut e = piece(&quarters());
+        for i in 0..4 {
+            let bass = json!({"op":"insert","staff":1,"slot":i*Q,"pitch":-7,"length":-2});
+            ok(&mut e, &bass);
+        }
+        say(&mut e, Q, None, "zäsur");
+        assert_eq!(starts(&e)[4..6], [64800, 64800]);
+        say(&mut e, Q, None, "zäsur 1");
+        assert_eq!(starts(&e)[4], 96000);
+        let second = json!({"op":"expression","staff":1,"slot":Q,"text":"zäsur 1"});
+        ok(&mut e, &second);
+        assert_eq!(starts(&e)[4], 96000);
+        assert_eq!(starts(&e)[6], 120_000);
+        say(&mut e, Q, None, "ohne zeichen");
+        ok(
+            &mut e,
+            &json!({"op":"expression","staff":1,"slot":Q,"text":"atem 0"}),
+        );
+        assert_eq!(starts(&e)[4], 48000);
+        ok(
+            &mut e,
+            &json!({"op":"expression","staff":1,"slot":Q,"text":"atem 0,5"}),
+        );
+        assert_eq!(starts(&e)[4], 72000);
+    }
+    /// MS-149 und MS-156.
+    #[test]
+    fn ornaments_and_tremolo_fill_their_note() {
+        let mut e = piece(&[(0, 4, -1), (2 * Q, 4, -1), (4 * Q, 4, -1), (6 * Q, 4, -1)]);
+        for (i, name) in ["triller", "mordent", "doppelschlag", "tremolo 2"]
+            .iter()
+            .enumerate()
+        {
+            say(&mut e, 2 * i * Q, None, name);
+        }
+        let sound = heard(&e);
+        let part = |i: u64| -> Vec<_> {
+            let inside = |n: &&(u64, u64, u8, u8)| (48000 * i..48000 * (i + 1)).contains(&n.0);
+            sound.iter().filter(inside).copied().collect()
+        };
+        let pitches = |i| part(i).iter().map(|n| n.2).collect::<Vec<_>>();
+        // Zwölf Anschläge je Sekunde auf 0,92 s ergeben gerundet zwölf.
+        assert_eq!(pitches(0), [67, 69].repeat(6));
+        assert_eq!(pitches(1), [67, 65, 67]);
+        assert_eq!(pitches(2), [69, 67, 65, 67]);
+        assert_eq!(pitches(3), [67; 8]);
+        for i in 0..4 {
+            assert!(part(i).iter().all(|n| n.1 <= 48000 * (i + 1)));
+        }
+        let gaps: Vec<_> = part(3).windows(2).map(|w| w[1].0 - w[0].0).collect();
+        assert!(gaps.iter().all(|g| *g == gaps[0]), "{gaps:?}");
+    }
+    /// MS-142: ein Bogen über den Umbruch, alle Einsätze bleiben.
+    #[test]
+    fn slur_crosses_the_system_and_connects() {
+        let mut e = piece(&[(15 * Q, 0, -2), (16 * Q, 1, -2), (17 * Q, 2, -2)]);
+        let state = say(&mut e, 15 * Q, Some(17 * Q), "bogen");
+        let marks = state["marks"].as_array().unwrap();
+        assert_eq!(marks.len(), 1);
+        let arcs = marks[0]["arcs"].as_array().unwrap();
+        assert_eq!(
+            arcs.iter().map(|a| a[0].as_u64()).collect::<Vec<_>>(),
+            [Some(0), Some(1)]
+        );
+        let sound = heard(&e);
+        let edges: Vec<_> = sound.iter().map(|n| (n.0, n.1)).collect();
+        let first = 15 * 24000;
+        // Gebundene Töne überlappen um 20 ms, der letzte klingt normal aus.
+        assert_eq!(
+            edges,
+            [
+                (first, first + 24960),
+                (first + 24000, first + 48960),
+                (first + 48000, first + 70080)
+            ]
+        );
+        // Ohne Bereich entfernt derselbe Befehl den Bogen wieder.
+        assert_eq!(say(&mut e, 15 * Q, None, "bogen")["marks"], json!([]));
+    }
+    /// Löschen nimmt gebundene Zeichen mit, Kopieren erhält sie.
+    #[test]
+    fn signs_follow_their_notes() {
+        let mut e = piece(&quarters());
+        say(&mut e, 0, Some(Q), "bogen");
+        say(&mut e, 0, None, "akzent");
+        say(&mut e, 0, None, "finger 3");
+        let copy = json!({"op":"copy","staff":0,"slot":0,"last":3*Q});
+        ok(&mut e, &copy);
+        let state = ok(&mut e, &json!({"op":"paste","staff":1,"slot":4*Q}));
+        assert_eq!(state["marks"].as_array().unwrap().len(), 2);
+        assert_eq!(state["marks"][1]["staff"], 1);
+        assert_eq!(state["events"][4]["signs"], json!(["accent"]));
+        let state = ok(&mut e, &json!({"op":"erase","staff":0,"slot":0,"pitch":0}));
+        assert_eq!(state["marks"].as_array().unwrap().len(), 1);
+        assert_eq!(e.session.document().scores[0].marks.len(), 3);
+        let state = ok(&mut e, &json!({"op":"undo"}));
+        assert_eq!(state["marks"].as_array().unwrap().len(), 2);
+        assert_eq!(state["events"][0]["signs"], json!(["accent"]));
+        let shift = json!({"op":"shift","staff":0,"slot":0,"last":3*Q,"target":8*Q});
+        let state = ok(&mut e, &shift);
+        assert_eq!(state["marks"].as_array().unwrap().len(), 2);
+        let path = std::env::temp_dir().join(format!("{}.velin", id().unwrap()));
+        ok(&mut e, &json!({"op":"save","path":path}));
+        let again = ok(&mut e, &json!({"op":"open","path":path}));
+        assert_eq!(again["marks"], state["marks"]);
+        assert_eq!(again["events"], state["events"]);
+        std::fs::remove_file(path).unwrap();
+    }
+    /// MS-220: Eine geänderte Ziffer betrifft nur ihren Ton.
+    #[test]
+    fn fingers_belong_to_single_heads() {
+        let mut e = piece(&[(0, 0, -2), (0, 2, -2), (0, 4, -2)]);
+        say(&mut e, 0, None, "finger 1 3 5");
+        let before = e.session.document().scores[0].marks.clone();
+        say(&mut e, 0, None, "finger 1 2 5");
+        let after = &e.session.document().scores[0].marks;
+        let changed = before.iter().zip(after).filter(|(a, b)| a != b);
+        assert_eq!((before.len(), changed.count()), (3, 1));
+    }
+    /// MS-135 und W10.05: eigene Dynamik einer Stimme. MS-134: fp.
+    #[test]
+    fn a_voice_can_have_its_own_dynamics() {
+        let mut e = piece(&quarters());
+        let low = json!({"op":"insert","staff":0,"voice":1,"slot":0,"pitch":-5,"length":0});
+        ok(&mut e, &low);
+        say(&mut e, 0, None, "stimme 2 mf");
+        say(&mut e, 0, Some(3 * Q), "p < f");
+        let mut sound = heard(&e);
+        sound.sort_by_key(|n| (n.2 >= 60, n.0));
+        let loud: Vec<_> = sound.iter().map(|n| n.3).collect();
+        assert_eq!(loud, [80, 48, 64, 80, 96]);
+        let mut e = piece(&quarters());
+        say(&mut e, 0, None, "fp");
+        let score = &e.session.document().scores[0];
+        let line = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+        assert_eq!((line.notes[0].velocity, line.notes[0].settle), (96, 48));
+        assert_eq!(line.notes[1].velocity, 48);
+    }
+}

@@ -146,6 +146,7 @@ fn write(
     }
     let mut built: HashMap<(Lane, usize), Vec<(Event, usize)>> = HashMap::new();
     let mut copies: HashMap<(ObjectId, Lane), ObjectId> = HashMap::new();
+    let mut places: HashMap<(ObjectId, Lane), ObjectId> = HashMap::new();
     let mut tuplets: HashMap<(Lane, usize, usize), ObjectId> = HashMap::new();
     // Pausen folgen zuletzt und nur dort, wo keine Note derselben Stimme steht.
     let (notes, rests): (Vec<_>, Vec<_>) = parts
@@ -217,6 +218,7 @@ fn write(
             events.len() - 1
         };
         let event = &mut events[index].0;
+        places.insert((part.event.id(), part.to), event.id());
         for head in &part.heads {
             let written = source.written(head, part.from.staff, part.to.staff)?;
             let same = heads(event).iter().find(|h| h.written == written);
@@ -254,6 +256,25 @@ fn write(
             {
                 order += 1;
                 edit.tie(first, second, order)?;
+            }
+        }
+    }
+    // Artikulationen und Bögen folgen ihren Noten in jede Zielzeile.
+    for mark in &score.marks {
+        for &lane in &lanes {
+            let place = |event: ObjectId| places.get(&(event, lane)).copied();
+            let anchor = match mark.anchor {
+                MarkAnchor::Event { event_id } => {
+                    place(event_id).map(|event_id| MarkAnchor::Event { event_id })
+                }
+                MarkAnchor::EventRange { first, last } => place(first)
+                    .zip(place(last))
+                    .map(|(first, last)| MarkAnchor::EventRange { first, last }),
+                _ => None,
+            };
+            if let (Some(anchor), Some(line)) = (anchor, score.staff_at(lane.staff)) {
+                order += 1;
+                edit.sign(mark, anchor, line.id(), order)?;
             }
         }
     }

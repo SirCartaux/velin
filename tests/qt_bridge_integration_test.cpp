@@ -44,6 +44,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesVoices();
     void buildsEnsembles();
     void opensParts();
+    void writesSigns();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -1271,6 +1272,139 @@ void QtBridgeIntegrationTest::buildsEnsembles() {
 }
 
 // Auszug und geschriebene Ansicht: eigene Musik, Vorzeichnung und Rückweg.
+void QtBridgeIntegrationTest::writesSigns() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1400, 950);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto photo = [&](const char* name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QLatin1Char('-') +
+                                  QLatin1String(name) + QStringLiteral(".png"));
+    };
+    const auto key = [&](Qt::Key code, Qt::KeyboardModifiers more = Qt::NoModifier) {
+        QTest::keyClick(window, code, more);
+    };
+    const auto command = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+        QCOMPARE(window->property("warning").toString(), QString());
+    };
+    const auto signsAt = [&](quint32 index) {
+        const auto events = window->property("stateData").value<QJSValue>().property("events");
+        const auto signs = events.property(index).property(QStringLiteral("signs"));
+        return signs.isUndefined() ? QString() : signs.toString();
+    };
+    const auto marks = [&] {
+        const auto list = window->property("stateData").value<QJSValue>().property("marks");
+        return list.property(QStringLiteral("length")).toInt();
+    };
+    // Beim Schreiben gilt das Zeichen der zuletzt gesetzten Note.
+    key(Qt::Key_N);
+    key(Qt::Key_C);
+    key(Qt::Key_S, Qt::ShiftModifier);
+    key(Qt::Key_D);
+    key(Qt::Key_V, Qt::ShiftModifier);
+    key(Qt::Key_E);
+    key(Qt::Key_F);
+    key(Qt::Key_Escape);
+    QCOMPARE(signsAt(0), QStringLiteral("staccato"));
+    QCOMPARE(signsAt(1), QStringLiteral("accent"));
+    QCOMPARE(signsAt(2), QString());
+    // In der Auswahl schalten Tasten und Schaltflächen dasselbe um.
+    window->setProperty("slot", 96);
+    key(Qt::Key_N, Qt::ShiftModifier);
+    QCOMPARE(signsAt(2), QStringLiteral("tenuto"));
+    window->setProperty("slot", 0);
+    key(Qt::Key_Right, Qt::ShiftModifier);
+    key(Qt::Key_Right, Qt::ShiftModifier);
+    key(Qt::Key_S);
+    QCOMPARE(marks(), 1);
+    QCOMPARE(window->property("slurred").toBool(), true);
+    window->setProperty("rangeEnd", -1);
+    key(Qt::Key_S);
+    QCOMPARE(marks(), 0);
+    window->setProperty("propertiesOpen", true);
+    const std::function<QQuickItem*(QQuickItem*)> find = [&](QQuickItem* item) -> QQuickItem* {
+        if (item->objectName() == QStringLiteral("sign-trill") && item->isVisible())
+            return item;
+        for (auto* child : item->childItems())
+            if (auto* found = find(child))
+                return found;
+        return nullptr;
+    };
+    auto* button = find(window->contentItem());
+    QVERIFY(button);
+    QTRY_VERIFY(button->isVisible() && button->isEnabled());
+    QMetaObject::invokeMethod(button, "clicked");
+    QCOMPARE(signsAt(0), QStringLiteral("staccato,trill"));
+    command("ohne zeichen");
+    QCOMPARE(signsAt(0), QString());
+    // Ein dichtes Beispiel mit Bögen, Lagen und mehreren Stimmen.
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":12,"meter":"4/4","title":"Zeichen","ensemble":["violin","piano"]})"));
+    const QList<int> line{4, 6, 9, 13, 15, 11, 8, 5, 2, 0, -2, 3, 7, 10, 12, 16};
+    for (int i = 0; i < line.size(); ++i)
+        bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":0,"slot":%1,"pitch":%2,"length":%3})")
+                .arg(i * 48)
+                .arg(line.at(i))
+                .arg(-2));
+    for (int i = 0; i < 16; ++i) {
+        bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":1,"slot":%1,"pitch":%2,"length":-3})")
+                .arg(i * 24)
+                .arg(i % 8 - 3));
+        bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":2,"slot":%1,"pitch":%2,"length":-3})")
+                .arg(i * 24)
+                .arg(-8 - i % 5));
+    }
+    const auto say = [&](int staff, int slot, int end, const char* text) {
+        const auto reply = bridge.request(
+            QStringLiteral(R"({"op":"expression","staff":%1,"slot":%2,"end":%3,"text":"%4"})")
+                .arg(staff)
+                .arg(slot)
+                .arg(end)
+                .arg(QString::fromUtf8(text)));
+        QVERIFY2(!reply.contains(QStringLiteral("\"error\"")), qPrintable(reply));
+    };
+    say(0, 0, 144, "bogen");
+    say(0, 192, 480, "bogen");
+    say(0, 528, 672, "bogen");
+    say(0, 144, 0, "akzent");
+    say(0, 192, 0, "triller");
+    say(0, 240, 0, "staccato");
+    say(0, 288, 0, "tenuto");
+    say(0, 288, 0, "staccato");
+    say(0, 336, 0, "marcato");
+    say(0, 384, 0, "atem");
+    say(0, 480, 0, "ff");
+    say(0, 528, 720, "p < f");
+    say(0, 624, 0, "aufstrich");
+    say(0, 720, 0, "fermate");
+    say(0, 672, 0, "tempo 96");
+    say(1, 0, 72, "bogen");
+    say(1, 96, 168, "bogen");
+    say(1, 0, 0, "mf");
+    say(1, 192, 360, "staccato");
+    say(1, 24, 0, "tremolo 2");
+    say(2, 0, 168, "akzent");
+    say(2, 192, 360, "staccatissimo");
+    say(2, 360, 0, "zäsur");
+    QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, QVariant::fromValue(nullptr)),
+                              Q_ARG(QVariant, false));
+    QMetaObject::invokeMethod(window, "resetPosition");
+    photo("signs");
+}
 void QtBridgeIntegrationTest::opensParts() {
     VelinBridge bridge;
     QQmlEngine engine;

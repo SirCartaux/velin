@@ -7,6 +7,8 @@ use velin_playback::{RATE, Timeline};
 const VOICES: usize = 96;
 const RELEASE: u64 = 1440;
 const ATTACK: u64 = 192;
+/// Frames from the attack of an fp to its quiet continuation.
+const SETTLE: u32 = 4800;
 #[derive(Clone, Copy, Default)]
 struct Voice {
     start: u64,
@@ -16,6 +18,9 @@ struct Voice {
     ds: f64,
     dc: f64,
     gain: f32,
+    /// Factor per frame and frames left until the level settles.
+    fall: f32,
+    falling: u32,
     left: f32,
     right: f32,
 }
@@ -32,6 +37,10 @@ impl Voice {
         let tone = s * (1. + 0.48 * c + 0.12 * (4. * c * c - 1.));
         let out = tone * self.gain * attack * release;
         self.gain *= 0.999982;
+        if self.falling > 0 {
+            self.falling -= 1;
+            self.gain *= self.fall;
+        }
         (out * self.left, out * self.right)
     }
 }
@@ -60,6 +69,14 @@ impl Player {
                 ds,
                 dc,
                 gain: 0.14 * f32::from(note.velocity) / 127.,
+                fall: (f32::from(note.settle.max(1)) / f32::from(note.velocity.max(1)))
+                    .min(1.)
+                    .powf(1. / SETTLE as f32),
+                falling: if note.settle < note.velocity {
+                    SETTLE
+                } else {
+                    0
+                },
                 left: 1. - pan,
                 right: 1. + pan,
             });
@@ -123,6 +140,9 @@ mod tests {
     use super::*;
     use velin_playback::Note;
     fn player(velocity: u8) -> Player {
+        fading(velocity, velocity)
+    }
+    fn fading(velocity: u8, settle: u8) -> Player {
         Player::new(Timeline {
             frames: vec![0; 129],
             notes: vec![Note {
@@ -130,6 +150,7 @@ mod tests {
                 start: 123,
                 end: 6123,
                 velocity,
+                settle,
             }],
             end: 6200,
         })
@@ -150,5 +171,22 @@ mod tests {
         player(48).render(&mut blocks);
         let energy = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>();
         assert!(energy(&blocks) < energy(&whole) * 0.4);
+    }
+    /// MS-134: Dem kräftigen Ansatz folgt ein leiserer Verlauf.
+    #[test]
+    fn forte_piano_settles_after_its_attack() {
+        let energy = |v: &[f32]| v.iter().map(|x| x * x).sum::<f32>();
+        let render = |mut player: Player| {
+            let mut buffer = vec![0.; 13000];
+            player.render(&mut buffer);
+            (energy(&buffer[..2000]), energy(&buffer[11000..12000]))
+        };
+        let (loud, soft, both) = (
+            render(player(96)),
+            render(player(48)),
+            render(fading(96, 48)),
+        );
+        assert!(both.0 > 3. * soft.0 && both.0 < loud.0);
+        assert!(both.1 < 1.1 * soft.1);
     }
 }

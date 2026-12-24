@@ -3,11 +3,13 @@ mod arrange;
 mod ensemble;
 mod expression;
 mod key;
+mod labels;
 mod lens;
 mod meter;
 mod notes;
 mod range;
 mod recovery;
+mod signs;
 mod transpose;
 mod view;
 use serde::Deserialize;
@@ -845,7 +847,7 @@ mod tests {
             velin_playback::Timeline::piano(&editor.session.document().scores[0], 0, 1., None)?;
         assert_eq!(
             (plan.notes[0].end, plan.notes[1].start, plan.end),
-            (36000, 36000, 72000)
+            (33120, 36000, 72000)
         );
         Ok(())
     }

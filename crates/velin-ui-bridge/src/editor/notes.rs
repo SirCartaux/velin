@@ -817,10 +817,10 @@ mod tests {
         assert_eq!(
             sound(&e),
             [
-                (0, 18000, 60),
-                (18000, 24000, 62),
-                (24000, 27000, 64),
-                (27000, 28500, 65)
+                (0, 16560, 60),
+                (18000, 23520, 62),
+                (24000, 26760, 64),
+                (27000, 28380, 65)
             ]
         );
         let short = json!({"op":"insert","staff":0,"slot":60,"pitch":1,"length":-6,"dotted":true});
@@ -837,7 +837,7 @@ mod tests {
         assert_eq!(rhythm(&view), [(168, 24), (192, 120 - 24), (288, 24)]);
         assert_eq!(view["events"][0]["tied"], true);
         assert_eq!(view["events"][2]["held"], true);
-        assert_eq!(sound(&e), [(84000, 156000, 60)]);
+        assert_eq!(sound(&e), [(84000, 155040, 60)]);
         // Tonhöhe, weitere Töne und Löschen gelten für die ganze Kette.
         let view = ok(
             &mut e,
@@ -847,15 +847,15 @@ mod tests {
             assert_eq!(view["events"][i]["pitches"], json!([1]));
         }
         put(&mut e, 192, 3, -2, Value::Null);
-        assert_eq!(sound(&e), [(84000, 156000, 62), (84000, 156000, 65)]);
+        assert_eq!(sound(&e), [(84000, 155040, 62), (84000, 155040, 65)]);
         ok(&mut e, json!({"op":"erase","staff":0,"slot":288,"pitch":1}));
-        assert_eq!(sound(&e), [(84000, 156000, 65)]);
+        assert_eq!(sound(&e), [(84000, 155040, 65)]);
         // Kürzen löst nur die betroffene Bindung.
         ok(
             &mut e,
             json!({"op":"resize","staff":0,"slot":168,"length":-4}),
         );
-        assert_eq!(sound(&e), [(84000, 90000, 65), (96000, 156000, 65)]);
+        assert_eq!(sound(&e), [(84000, 89520, 65), (96000, 155040, 65)]);
         let last = ok(&mut e, json!({"op":"state"}));
         for _ in 0..5 {
             ok(&mut e, json!({"op":"undo"}));
@@ -879,7 +879,7 @@ mod tests {
         put(&mut e, 96, 1, -2, Value::Null);
         let tie = |slot: usize| json!({"op":"tie","staff":0,"slot":slot,"length":-2});
         ok(&mut e, tie(0));
-        assert_eq!(sound(&e), [(0, 48000, 60), (48000, 72000, 62)]);
+        assert_eq!(sound(&e), [(0, 46080, 60), (48000, 70080, 62)]);
         ok(&mut e, tie(0));
         assert_eq!(sound(&e).len(), 3);
         assert!(ask(&mut e, tie(48))["error"].is_string());
@@ -887,7 +887,7 @@ mod tests {
         // Hinter dem letzten Ton hängt derselbe Ton gebunden an.
         let view = ok(&mut e, tie(144));
         assert_eq!(rhythm(&view)[3], (144, 48));
-        assert_eq!(sound(&e)[2], (48000, 96000, 62));
+        assert_eq!(sound(&e)[2], (48000, 94080, 62));
         // Transponieren verlangt weiterhin die ganze Kette.
         let part = json!({"op":"transpose","staff":0,"slot":96,"last":96,"number":2,
             "quality":"major","preview":true});
@@ -904,7 +904,7 @@ mod tests {
         put(&mut e, 32, 2, -3, Value::Null);
         assert_eq!(
             sound(&e),
-            [(0, 8000, 60), (8000, 16000, 62), (16000, 24000, 64)]
+            [(0, 7360, 60), (8000, 15360, 62), (16000, 23360, 64)]
         );
         let score = &e.session.document().scores[0];
         let event = &score.instruments[0].staves[0].measures[0].voices.voices[0][1];
@@ -953,7 +953,7 @@ mod tests {
         let tie = |slot: usize| json!({"op":"tie","staff":0,"slot":slot,"length":-3});
         ok(&mut e, tie(8));
         ok(&mut e, tie(16));
-        assert_eq!(sound(&e), [(0, 16000, 60), (16000, 24000, 67)]);
+        assert_eq!(sound(&e), [(0, 15360, 60), (16000, 23360, 67)]);
         ok(&mut e, json!({"op":"undo"}));
         ok(&mut e, json!({"op":"undo"}));
         let rest = json!({"op":"erase","staff":0,"slot":16,"pitch":0});

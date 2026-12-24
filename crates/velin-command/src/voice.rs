@@ -80,6 +80,35 @@ impl<'a> VoiceEdit<'a> {
         self.marks.push(mark);
         Ok(())
     }
+    /// Repeat a sign at another anchor of the same kind. Equal signs at one
+    /// place stay single.
+    ///
+    /// # Errors
+    ///
+    /// Fails when no identity can be created.
+    pub fn sign(
+        &mut self,
+        source: &Mark,
+        anchor: MarkAnchor,
+        staff_id: ObjectId,
+        order: u64,
+    ) -> Result<()> {
+        let known = |m: &Mark| {
+            m.kind == source.kind && m.anchor == anchor && m.parameters == source.parameters
+        };
+        if self.marks.iter().any(known) {
+            return Ok(());
+        }
+        let id = ObjectId::new_v4().map_err(|_| "Keine neue ID verfügbar")?;
+        let copy = Mark::new(id, source.kind, anchor, order);
+        let mut copy = copy.map_err(|_| "Ungültiger Zeichenanker")?;
+        copy.scope = MarkScope::Staff { staff_id };
+        copy.visible = source.visible;
+        copy.playback = source.playback;
+        copy.parameters = source.parameters.clone();
+        self.marks.push(copy);
+        Ok(())
+    }
     /// Heads connected to this one by ties, in time order and including it.
     #[must_use]
     pub fn chain(&self, head: ObjectId) -> Vec<ObjectId> {
@@ -105,6 +134,50 @@ impl<'a> VoiceEdit<'a> {
             chain.push_back(second);
         }
         chain.into()
+    }
+
+    /// Drop signs whose note is gone and slurs that lost an end.
+    fn prune_signs(&mut self) -> Result<()> {
+        let anchored = |m: &Mark| {
+            m.kind != MarkKind::Tie
+                && !matches!(
+                    m.anchor,
+                    MarkAnchor::Position { .. } | MarkAnchor::TimeSpan { .. }
+                )
+        };
+        if !self.marks.iter().any(anchored) {
+            return Ok(());
+        }
+        let mut chords = HashMap::new();
+        let mut heads = HashSet::new();
+        for lane in self.lanes() {
+            for bar in 0..self.score.measures.len() {
+                for event in self.events(lane, bar)? {
+                    if let EventKind::Chord { heads: list } = &event.kind {
+                        chords.insert(event.id(), (lane, bar, event.offset));
+                        heads.extend(list.iter().map(NoteHead::id));
+                    }
+                }
+            }
+        }
+        self.marks.retain(|m| {
+            !anchored(m)
+                || match m.anchor {
+                    MarkAnchor::Event { event_id } => chords.contains_key(&event_id),
+                    MarkAnchor::Head { head_id } => heads.contains(&head_id),
+                    MarkAnchor::TwoHeads { first, second } => {
+                        heads.contains(&first) && heads.contains(&second)
+                    }
+                    MarkAnchor::EventRange { first, last } => {
+                        match (chords.get(&first), chords.get(&last)) {
+                            (Some(a), Some(b)) => a.0 == b.0 && (a.1, a.2) < (b.1, b.2),
+                            _ => false,
+                        }
+                    }
+                    _ => true,
+                }
+        });
+        Ok(())
     }
 
     /// Drop ties that no longer connect equal, adjacent heads.
@@ -176,6 +249,7 @@ impl<'a> VoiceEdit<'a> {
             self.tuplets.retain(|t| used.contains(&t.id()));
         }
         self.prune_ties()?;
+        self.prune_signs()?;
         let lines: Vec<_> = self.score.staves().collect();
         let mut bars = Vec::new();
         for (&(lane, bar), events) in &self.bars {

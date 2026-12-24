@@ -23,6 +23,7 @@ class ScorePage final : public QQuickPaintedItem {
     void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
     void rebuildTitle();
     void setMarks(const QJsonArray& marks);
+    static void drawSlur(QPainterPath& path, QPointF from, QPointF to, qreal height);
     void setBars(const QJsonArray& bars);
     void drawPlan(qsizetype index, const QJsonObject& plan);
     QJsonArray m_marks, m_geometry;

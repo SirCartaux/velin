@@ -1,0 +1,197 @@
+//! Zeichen, die an einem Einsatz sitzen: Artikulationen, Spieltechniken,
+//! Verzierungen, Tremolo, Atemzeichen und Fingersätze.
+use super::{Entry, Extent, Plan};
+
+/// Name im Dokument, Zeichen darüber und darunter, Breite und Höhe in sp.
+struct Look(&'static str, char, char, f64, f64, Place);
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    /// Nahe am Kopf, auch zwischen den Linien.
+    Near,
+    /// Auf der Seite der Artikulationen, außerhalb der Linien.
+    Side,
+    /// Immer über der Zeile.
+    Above,
+    /// Rechts hinter dem Einsatz.
+    After,
+}
+/// In der Reihenfolge ab Kopf: Dauer, Akzent, Technik, Verzierung.
+const LOOKS: [Look; 19] = [
+    Look(
+        "staccato",
+        '\u{e4a2}',
+        '\u{e4a3}',
+        0.336,
+        0.336,
+        Place::Near,
+    ),
+    Look(
+        "staccatissimo",
+        '\u{e4a8}',
+        '\u{e4a9}',
+        0.36,
+        1.16,
+        Place::Side,
+    ),
+    Look("tenuto", '\u{e4a4}', '\u{e4a5}', 1.35, 0.192, Place::Near),
+    Look(
+        "soft-accent",
+        '\u{ed40}',
+        '\u{ed41}',
+        2.83,
+        0.98,
+        Place::Side,
+    ),
+    Look("accent", '\u{e4a0}', '\u{e4a1}', 1.356, 0.98, Place::Side),
+    Look("marcato", '\u{e4ac}', '\u{e4ac}', 0.94, 1.012, Place::Above),
+    Look("harmonic", '\u{e614}', '\u{e614}', 0.8, 0.8, Place::Above),
+    Look("open", '\u{e5e7}', '\u{e5e7}', 1.216, 1.216, Place::Above),
+    Look(
+        "stopped",
+        '\u{e5e5}',
+        '\u{e5e5}',
+        1.088,
+        1.088,
+        Place::Above,
+    ),
+    Look("snap", '\u{e631}', '\u{e631}', 0.8, 1.2, Place::Above),
+    Look(
+        "down-bow",
+        '\u{e610}',
+        '\u{e610}',
+        1.248,
+        1.272,
+        Place::Above,
+    ),
+    Look("up-bow", '\u{e612}', '\u{e612}', 1., 1.98, Place::Above),
+    Look("trill", '\u{e566}', '\u{e566}', 2.084, 1.56, Place::Above),
+    Look(
+        "short-trill",
+        '\u{e56c}',
+        '\u{e56c}',
+        2.9,
+        0.98,
+        Place::Above,
+    ),
+    Look("mordent", '\u{e56d}', '\u{e56d}', 2.92, 1.276, Place::Above),
+    Look("turn", '\u{e567}', '\u{e567}', 1.84, 0.872, Place::Above),
+    Look(
+        "turn-inverted",
+        '\u{e568}',
+        '\u{e568}',
+        1.84,
+        0.872,
+        Place::Above,
+    ),
+    Look("breath", '\u{e4ce}', '\u{e4ce}', 0.61, 1., Place::After),
+    Look("caesura", '\u{e4d1}', '\u{e4d1}', 1.54, 2.13, Place::After),
+];
+
+/// Ein Zeichen als Nummer in der Reihenfolge ab Kopf.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Sign(u8);
+impl Sign {
+    /// Das Zeichen dieses Namens.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        let place = LOOKS.iter().position(|l| l.0 == name)?;
+        u8::try_from(place).ok().map(Self)
+    }
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        self.look().0
+    }
+    fn look(self) -> &'static Look {
+        &LOOKS[usize::from(self.0)]
+    }
+}
+
+/// Zusätzlicher Platz links und rechts des Kopfes in sp.
+pub(super) fn space(entry: &Entry) -> (f64, f64) {
+    let mut room = (0_f64, 0_f64);
+    for sign in &entry.signs {
+        let Look(.., width, _, place) = *sign.look();
+        if place == Place::After {
+            room.1 = room.1.max(width + 0.7);
+        } else {
+            let over = (width / 2. - 0.75).max(0.);
+            room = (room.0.max(over), room.1.max(over));
+        }
+    }
+    room
+}
+
+/// Setzt alle Zeichen eines Einsatzes und erweitert seinen Umriss.
+pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent, many: bool) {
+    let onset = plan.x(entry.start);
+    let half = if entry.base == 0 { 0.844 } else { 0.59 };
+    let middle = onset + dx + half;
+    let up = extent.up.unwrap_or(false);
+    // Einstimmig gegenüber dem Hals, mehrstimmig auf der Halsseite.
+    let above = up == many;
+    let (top, bottom) = entry.range();
+    if entry.strokes > 0 {
+        let code = 0xe21f + u32::from(entry.strokes);
+        let (x, y) = match extent.stem {
+            Some((x, tip)) => {
+                let beams = entry.beams() as f64;
+                let inner = if beams > 0. { 0.5 + 0.75 * beams } else { 0. };
+                let head = if up { top - 0.5 } else { bottom + 0.5 };
+                (x, (tip + if up { inner } else { -inner } + head) / 2.)
+            }
+            None => (middle, top - 1.6),
+        };
+        plan.glyph(char::from_u32(code).unwrap_or(' '), x, y);
+        if extent.stem.is_none() {
+            extent.top = extent.top.min(y - 1.2);
+        }
+    }
+    for sign in &entry.signs {
+        let Look(_, over, under, width, height, place) = *sign.look();
+        let x = middle - width / 2.;
+        match place {
+            Place::After => {
+                let end = plan.x(entry.end());
+                let y = if sign.name() == "caesura" { -1. } else { -1.8 };
+                plan.glyph(over, end - width - 0.6, y);
+            }
+            Place::Near => {
+                let edge = if above { extent.top } else { extent.bottom };
+                let away = if above { -1. } else { 1. };
+                let mut center = edge + away * 0.5;
+                if center.abs() < 2.4 {
+                    // Zwischen den Linien nur in einem Zwischenraum.
+                    center = away * ((away * center - 0.5).ceil() + 0.5);
+                }
+                let (glyph, y) = if above {
+                    (over, center + height / 2.)
+                } else {
+                    (under, center - height / 2.)
+                };
+                plan.glyph(glyph, x, y);
+                extend(extent, center, height / 2.);
+            }
+            Place::Side if !above => {
+                let y = extent.bottom.max(2.) + 0.4;
+                plan.glyph(under, x, y);
+                extent.bottom = y + height;
+            }
+            Place::Side | Place::Above => {
+                let y = extent.top.min(-2.) - 0.4;
+                plan.glyph(over, x, y);
+                extent.top = y - height;
+            }
+        }
+    }
+    // Fingersätze stehen in Akkordfolge übereinander.
+    for &finger in entry.fingers.iter() {
+        let y = extent.top.min(-2.) - 0.4;
+        let code = 0xed10 + u32::from(finger.min(5));
+        plan.glyph(char::from_u32(code).unwrap_or(' '), middle - 0.45, y);
+        extent.top = y - 1.3;
+    }
+}
+fn extend(extent: &mut Extent, center: f64, half: f64) {
+    extent.top = extent.top.min(center - half);
+    extent.bottom = extent.bottom.max(center + half);
+}

@@ -42,8 +42,10 @@ pub enum MarkKind {
     HammerOn,
     /// Zweinotentremolo zwischen Ereignissen.
     TwoNoteTremolo,
-    /// Artikulation an einem Ereignis.
+    /// Artikulation oder Spieltechnik an einem Ereignis, benannt im Text.
     Articulation,
+    /// Verzierung an einem Ereignis, benannt im Text.
+    Ornament,
     /// Tremolo an einem Ereignis.
     Tremolo,
     /// Liedsilbe an einem Ereignis.
@@ -82,7 +84,7 @@ impl MarkKind {
     pub const fn anchor_kind(self) -> MarkAnchorKind {
         match self {
             Self::Fingering => MarkAnchorKind::Head,
-            Self::Articulation | Self::Tremolo | Self::Lyric | Self::Breath => {
+            Self::Articulation | Self::Ornament | Self::Tremolo | Self::Lyric | Self::Breath => {
                 MarkAnchorKind::Event
             }
             Self::Tie | Self::Glissando | Self::HammerOn => MarkAnchorKind::TwoHeads,

@@ -1,10 +1,9 @@
 //! Sample-accurate playback planning for the editor's piano subset.
 //! The planner owns no GUI data and runs entirely outside the audio callback.
 #![forbid(unsafe_code)]
-use std::collections::HashMap;
-use velin_model::{
-    EventKind, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid,
-};
+mod level;
+mod realize;
+use velin_model::{MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid};
 
 pub const RATE: u32 = 48_000;
 /// Seconds per tick at one quarter per minute.
@@ -17,7 +16,10 @@ pub struct Note {
     pub start: u64,
     pub end: u64,
     pub midi: u8,
+    /// Strength of the attack.
     pub velocity: u8,
+    /// Strength shortly after the attack, lower only after fp.
+    pub settle: u8,
 }
 #[derive(Debug, Clone)]
 pub struct Timeline {
@@ -35,7 +37,15 @@ enum Tempo {
 struct Timing {
     tempo: Vec<Option<Tempo>>,
     stretch: Vec<f64>,
+    /// Silence for everyone in seconds, inserted before a tick.
+    pause: Vec<f64>,
     boundaries: Vec<usize>,
+}
+/// Frame of every tick, once as an onset and once as a release. They differ
+/// only where a common interruption lies between both.
+struct Clock {
+    starts: Vec<u64>,
+    stops: Vec<u64>,
 }
 impl Timing {
     fn new(bounds: &[usize]) -> Self {
@@ -43,6 +53,7 @@ impl Timing {
         Self {
             tempo: vec![None; size],
             stretch: vec![1.; size],
+            pause: vec![0.; size + 1],
             boundaries: bounds.to_vec(),
         }
     }
@@ -51,11 +62,12 @@ impl Timing {
             *f = f.max(factor);
         }
     }
-    fn map(&self, speed: f64) -> Result<Vec<u64>> {
+    fn map(&self, speed: f64) -> Result<Clock> {
         if !(0.25..=4.).contains(&speed) {
             return Err("Ungültiges Übetempo");
         }
-        let mut frames = vec![0; self.tempo.len() + 1];
+        let mut starts = vec![0; self.tempo.len() + 1];
+        let mut stops = starts.clone();
         let mut bar = 0;
         let mut total: f64 = 0.;
         let mut bpm: f64 = 120.;
@@ -97,10 +109,12 @@ impl Timing {
             if !total.is_finite() || total <= 0. {
                 return Err("Ungültiger Zeitverlauf");
             }
-            frames[i + 1] = total.round_ties_even() as u64;
+            stops[i + 1] = total.round_ties_even() as u64;
+            total += self.pause[i + 1] * f64::from(RATE) / speed;
+            starts[i + 1] = total.round_ties_even() as u64;
             bpm += slope;
         }
-        Ok(frames)
+        Ok(Clock { starts, stops })
     }
 }
 fn dynamic(text: &str) -> Result<u8> {
@@ -140,14 +154,6 @@ impl Timeline {
         let grid = TickGrid::new(score)?;
         let slots = grid.end();
         let staves = score.staves().count();
-        // Zu jeder Zeile ihr Instrument. Dynamik gilt je Instrument.
-        let owners: Vec<_> = score
-            .instruments
-            .iter()
-            .enumerate()
-            .flat_map(|(i, part)| part.staves.iter().map(move |_| i))
-            .collect();
-        let parts = score.instruments.len();
         if score.measures.is_empty()
             || score.instruments.is_empty()
             || start >= slots
@@ -155,196 +161,55 @@ impl Timeline {
         {
             return Err("Unbekannte Besetzung");
         }
+        let mut piece = realize::Piece::read(score, &grid)?;
         let mut timing = Timing::new(grid.bounds());
-        let mut dynamics = vec![vec![None; slots + 1]; parts];
-        let mut ramps = Vec::new();
-        let mut accents = vec![vec![false; slots]; parts];
-        let mut durations = vec![vec![0usize; slots]; staves];
-        let mut raw = Vec::new();
-        let mut last = 0;
-        for (staff, line) in score.staves().enumerate() {
-            if line.measures.len() != score.measures.len() {
-                return Err("Unvollständige Taktfolge");
-            }
-            for (bar, m) in line.measures.iter().enumerate() {
-                for e in m.voices.voices.iter().flatten() {
-                    let i = grid.bounds()[bar] + TickGrid::ticks(e.offset)?;
-                    let len = grid.duration(e)?;
-                    if i.saturating_add(len) > grid.bounds()[bar + 1] {
-                        return Err("Überhang");
-                    }
-                    durations[staff][i] = len.max(durations[staff][i]);
-                    last = last.max(i + len);
-                    if e.playback == PlaybackMode::Off
-                        || preview.is_some_and(|s| s != staff || i != start)
-                    {
-                        continue;
-                    }
-                    if let EventKind::Chord { heads } = &e.kind {
-                        for head in heads {
-                            let pitch = head.sounding.semitones();
-                            if pitch.denominator() != 1 || !(0..=127).contains(&pitch.numerator()) {
-                                return Err("Ungültiger Klavierton");
-                            }
-                            raw.push((
-                                i,
-                                i + len,
-                                pitch.numerator() as u8,
-                                head.id(),
-                                owners[staff],
-                            ));
-                        }
-                    }
-                }
-            }
-        }
-        // Gebundene Köpfe erklingen als ein Anschlag bis zum Ende der Kette.
-        let ties: HashMap<_, _> = score
-            .marks
-            .iter()
-            .filter(|m| m.kind == MarkKind::Tie && m.playback != PlaybackMode::Off)
-            .filter_map(|m| match m.anchor {
-                MarkAnchor::TwoHeads { first, second } => Some((first, second)),
-                _ => None,
-            })
-            .collect();
-        if !ties.is_empty() && preview.is_none() {
-            let ends: HashMap<_, _> = raw.iter().map(|n| (n.3, n.1)).collect();
-            let held: std::collections::HashSet<_> = ties.values().copied().collect();
-            raw.retain(|n| !held.contains(&n.3));
-            for note in &mut raw {
-                let mut head = note.3;
-                while let Some(end) = ties.get(&head).and_then(|next| ends.get(next)) {
-                    note.1 = *end;
-                    head = ties[&head];
-                }
-            }
-        }
+        let mut levels = level::Levels::new(score, slots);
         for mark in &score.marks {
             if mark.playback == PlaybackMode::Off || mark.kind == MarkKind::Tie {
                 continue;
             }
             let point = |time| grid.position(time);
-            let part = match mark.scope {
-                MarkScope::Instrument { instrument_id } => score
-                    .instruments
-                    .iter()
-                    .position(|i| i.id() == instrument_id)
-                    .ok_or("Instrument fehlt")?,
-                _ => 0,
-            };
-            if let MarkAnchor::TimeSpan { start, end } = mark.anchor
-                && mark.kind == MarkKind::Hairpin
-            {
-                let (from, to) = (point(start)?, point(end)?);
-                if from >= to {
-                    return Err("Ungültige Gabel");
+            match mark.anchor {
+                MarkAnchor::TimeSpan { start, end } if mark.kind == MarkKind::Hairpin => {
+                    levels.ramp(mark, point(start)?, point(end)?)?;
                 }
-                ramps.push((
-                    part,
-                    from,
-                    to,
-                    mark.parameters == MarkParameters::Text("<".into()),
-                ));
-                continue;
-            }
-            let MarkAnchor::Position { time } = mark.anchor else {
-                return Err("Unbekannter Zeitanker");
-            };
-            let i = point(time)?;
-            if i == slots {
-                if let (MarkKind::Dynamic, MarkParameters::Text(t)) = (mark.kind, &mark.parameters)
-                {
-                    dynamics[part][i] = Some(dynamic(t)?);
+                MarkAnchor::Position { time } => {
+                    let i = point(time)?;
+                    match (mark.kind, &mark.parameters) {
+                        (MarkKind::Dynamic, _) => levels.set(mark, i)?,
+                        _ if i == slots => {}
+                        (MarkKind::Tempo, p) => timing.tempo[i] = Some(tempo(p)?),
+                        (MarkKind::Fermata, MarkParameters::Numeric(n))
+                            if (100..=1600).contains(n) =>
+                        {
+                            let MarkScope::Staff { staff_id } = mark.scope else {
+                                return Err("Zeile fehlt");
+                            };
+                            let line = score.staves().position(|s| s.id() == staff_id);
+                            let length = piece.longest(line.ok_or("Zeile fehlt")?, i);
+                            timing.hold(i, i + length, *n as f64 / 100.);
+                        }
+                        _ => return Err("Noch nicht unterstütztes Zeichen"),
+                    }
                 }
-                continue;
-            }
-            match (mark.kind, &mark.parameters) {
-                (MarkKind::Tempo, p) => timing.tempo[i] = Some(tempo(p)?),
-                (MarkKind::Dynamic, MarkParameters::Text(t)) if t == "sfz" => {
-                    accents[part][i] = true
-                }
-                (MarkKind::Dynamic, MarkParameters::Text(t)) => {
-                    dynamics[part][i] = Some(dynamic(t)?);
-                }
-                (MarkKind::Fermata, MarkParameters::Numeric(n)) if (100..=1600).contains(n) => {
-                    let MarkScope::Staff { staff_id } = mark.scope else {
-                        return Err("Zeile fehlt");
-                    };
-                    let line = score
-                        .staves()
-                        .position(|s| s.id() == staff_id)
-                        .ok_or("Zeile fehlt")?;
-                    timing.hold(i, i + durations[line][i], *n as f64 / 100.);
-                }
-                _ => return Err("Noch nicht unterstütztes Zeichen"),
+                _ => piece.mark(mark, &mut timing)?,
             }
         }
-        let mut frames = timing.map(speed)?;
-        let origin = frames[start];
-        for frame in &mut frames {
-            *frame = frame.saturating_sub(origin);
-        }
-        ramps.sort_unstable();
-        for (part, from, to, up) in ramps {
-            let dynamics = &mut dynamics[part];
-            let initial = dynamics[..=from]
-                .iter()
-                .rev()
-                .flatten()
-                .copied()
-                .next()
-                .unwrap_or(80);
-            let target = dynamics[to].unwrap_or_else(|| {
-                if up {
-                    initial.saturating_add(16).min(127)
-                } else {
-                    initial.saturating_sub(16)
-                }
-            });
-            for (i, item) in dynamics.iter_mut().enumerate().take(to + 1).skip(from + 1) {
-                if item.is_some() {
-                    break;
-                }
-                let ratio = (i - from) as f64 / (to - from) as f64;
-                *item = Some(
-                    (f64::from(initial) + (f64::from(target) - f64::from(initial)) * ratio)
-                        .round_ties_even() as u8,
-                );
-            }
-        }
-        let mut velocities = vec![vec![0; slots]; parts];
-        for part in 0..parts {
-            let mut velocity = 80;
-            for i in 0..slots {
-                velocity = dynamics[part][i].unwrap_or(velocity);
-                velocities[part][i] = if accents[part][i] {
-                    (velocity + 20).min(127)
-                } else {
-                    velocity
-                };
-            }
-        }
-        let mut notes = Vec::new();
-        for (i, j, midi, _, part) in raw {
-            if j <= start {
-                continue;
-            }
-            notes.push(Note {
-                start: frames[i],
-                end: if preview.is_some() { 8640 } else { frames[j] },
-                midi,
-                velocity: velocities[part][i],
-            });
-        }
+        let clock = timing.map(speed)?;
+        let origin = clock.starts[start];
+        let frames = clock.starts.iter();
+        let frames = frames.map(|f| f.saturating_sub(origin)).collect();
+        let mut notes = match preview {
+            Some(staff) => piece.sample(staff, start, &levels),
+            None => piece.play(score, &clock, &levels, start)?,
+        };
         notes.sort_by_key(|n| (n.start, n.midi));
         if notes.is_empty() {
             return Err("Keine spielbaren Noten ab dieser Position");
         }
-        let end = if preview.is_some() {
-            8640
-        } else {
-            frames[last]
+        let end = match preview {
+            Some(_) => realize::SAMPLE,
+            None => clock.stops[piece.last()].saturating_sub(origin),
         };
         Ok(Self { frames, notes, end })
     }
@@ -357,18 +222,18 @@ mod tests {
     fn w10_01_and_02_linear_ritardando() {
         let mut timing = Timing::new(&[0, 8 * E, 16 * E]);
         timing.tempo[0] = Some(Tempo::Ramp(Some(90.)));
-        let frames = timing.map(1.).unwrap();
+        let frames = timing.map(1.).unwrap().starts;
         assert_eq!((frames[4 * E], frames[8 * E]), (51276, 110470));
-        assert_eq!(timing.map(0.5).unwrap()[8 * E], 220940);
+        assert_eq!(timing.map(0.5).unwrap().starts[8 * E], 220940);
         timing.tempo[8 * E] = Some(Tempo::Restore);
-        assert_eq!(timing.map(1.).unwrap()[16 * E], 206470);
+        assert_eq!(timing.map(1.).unwrap().starts[16 * E], 206470);
     }
     #[test]
     fn w10_03_duplicate_fermata() {
         let mut timing = Timing::new(&[0, 8 * E, 16 * E]);
         timing.hold(2 * E, 4 * E, 1.5);
         timing.hold(2 * E, 4 * E, 1.5);
-        let f = timing.map(1.).unwrap();
+        let f = timing.map(1.).unwrap().starts;
         assert_eq!((f[4 * E], f[8 * E]), (60000, 108000));
     }
 }

@@ -246,6 +246,7 @@ impl Editor {
         let mut events = Vec::new();
         let mut lines = Vec::with_capacity(count);
         let ties = notes::Ties::new(score);
+        let mut signs = signs::Signs::read(score)?;
         for (line, staff) in score.staves().enumerate() {
             if !shown.contains(&line) {
                 continue;
@@ -319,6 +320,13 @@ impl Editor {
                         }
                         None => 0,
                     };
+                    let own = signs.of(e.id());
+                    let voice = e.voice.get() - 1;
+                    signs.visit(e.id(), row, grid.bounds()[bar] + tick, voice);
+                    let fingers = match &e.kind {
+                        EventKind::Chord { heads } => signs.fingers(heads),
+                        EventKind::Rest(_) => Vec::new(),
+                    };
                     let mut text = String::with_capacity(160);
                     write!(
                         text,
@@ -331,6 +339,15 @@ impl Editor {
                         !held.is_empty(),
                         tuplet > 0
                     )?;
+                    for (key, list) in [
+                        ("signs", serde_json::to_string(&own.names)?),
+                        ("fingers", serde_json::to_string(&fingers)?),
+                    ] {
+                        if list != "[]" {
+                            text.pop();
+                            write!(text, r#","{key}":{list}}}"#)?;
+                        }
+                    }
                     events.push(text);
                     entries.push(velin_layout::Entry {
                         start: u16::try_from(tick)?,
@@ -345,7 +362,10 @@ impl Editor {
                         ties: tied,
                         held,
                         tuplet: u8::try_from(tuplet)?,
-                        voice: e.voice.get() - 1,
+                        voice,
+                        signs: own.signs,
+                        strokes: own.strokes,
+                        fingers,
                     });
                 }
                 entries.sort_by_key(|e| (e.voice, e.start));
@@ -364,10 +384,26 @@ impl Editor {
                 )?;
             }
         }
+        let plans = self.layout.chunks(bars.len());
+        let plans = plans.map(|line| line.iter().filter_map(|c| c.plan()).collect());
+        let mut sheet = velin_layout::Sheet::new(&bars, plans.collect());
+        let mut marks = signs.slurs(&mut sheet);
+        marks.extend(expression::within(expression::snapshot(score)?, &shown));
+        let below: Vec<_> = score
+            .instruments
+            .iter()
+            .flat_map(|part| {
+                let count = part.staves.len();
+                (0..count).map(move |i| count > 1 && i + 1 == count)
+            })
+            .skip(shown.start)
+            .take(count)
+            .collect();
+        labels::arrange(&mut marks, &mut sheet, &below);
         Ok(View {
             bars: bars.into_iter().zip(key_names).collect(),
             events,
-            marks: expression::within(expression::snapshot(score)?, &shown).into(),
+            marks: marks.into(),
             end: grid.end(),
         })
     }

@@ -24,6 +24,8 @@ pub struct PianoClip {
     /// Complete tuplets with their first and exclusive last position.
     tuplets: Vec<(Tuplet, usize, usize)>,
     ties: Vec<(ObjectId, ObjectId)>,
+    /// Articulations, slurs and further signs bound to the notes.
+    signs: Vec<Mark>,
     duration: usize,
 }
 
@@ -255,11 +257,22 @@ impl PianoClip {
             }
             _ => None,
         });
+        let ties = ties.collect();
+        let events: std::collections::HashSet<_> = entries.iter().map(|e| e.source.id()).collect();
+        let signs = score.marks.iter().filter(|m| match m.anchor {
+            MarkAnchor::Event { event_id } => events.contains(&event_id),
+            MarkAnchor::Head { head_id } => heads.contains(&head_id),
+            MarkAnchor::EventRange { first, last } => {
+                events.contains(&first) && events.contains(&last)
+            }
+            _ => false,
+        });
         Ok(Self {
             source: from,
             transposition: transposition(score, from),
             duration,
-            ties: ties.collect(),
+            ties,
+            signs: signs.cloned().collect(),
             tuplets,
             entries,
         })
@@ -340,6 +353,7 @@ impl PianoClip {
             edit.tuplets.push(copy);
         }
         let mut heads_by_source = HashMap::new();
+        let mut events_by_source = HashMap::new();
         for (i, e) in self.entries.iter().enumerate() {
             last = target + scaled(e.start)?;
             let (bar, offset) = grid.locate(last)?;
@@ -350,6 +364,7 @@ impl PianoClip {
                 return Err(format!("Ein Notenwert reicht über Takt {} hinaus.", bar + 1).into());
             }
             let event_id = ObjectId::new_v4()?;
+            events_by_source.insert(e.source.id(), event_id);
             let creation_order = order
                 .checked_add(i as u64)
                 .ok_or("Erstellungsreihenfolge zu groß")?;
@@ -392,6 +407,22 @@ impl PianoClip {
         }
         for (first, second) in &self.ties {
             edit.tie(heads_by_source[first], heads_by_source[second], order)?;
+        }
+        for sign in &self.signs {
+            let anchor = match sign.anchor {
+                MarkAnchor::Event { event_id } => MarkAnchor::Event {
+                    event_id: events_by_source[&event_id],
+                },
+                MarkAnchor::Head { head_id } => MarkAnchor::Head {
+                    head_id: heads_by_source[&head_id],
+                },
+                MarkAnchor::EventRange { first, last } => MarkAnchor::EventRange {
+                    first: events_by_source[&first],
+                    last: events_by_source[&last],
+                },
+                other => other,
+            };
+            edit.sign(sign, anchor, dest.id(), order)?;
         }
         Ok((
             edit.finish("piano.paste", "Noten einsetzen", "Paste notes")?,

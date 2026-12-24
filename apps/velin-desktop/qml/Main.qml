@@ -223,6 +223,18 @@ Window {
     readonly property int stride: triplet ? value*2/3:value
     // Kleinster Schritt des Cursors, höchstens eine Achtel.
     readonly property int grain: Math.min(24,value)
+    // Beim Schreiben steht der Cursor schon hinter der gemeinten Note.
+    readonly property var signed: {
+        if(!writing && selected && selected.pitches.length)return selected
+        const before=eventsIn(staff,stateData.bars[barOf(Math.max(0,slot-1))] || {start:0,ticks:0})
+        return writing ? before.find(e=>e.voice===voice && e.slot+e.ticks===slot && e.pitches.length):undefined
+    }
+    function sign(text) {
+        if(!signed){warning="Wähle zuerst eine Note.";return false}
+        return send({op:"expression",staff:staff,voice:voice,slot:signed.slot,end:!writing && rangeEnd>slot ? rangeEnd:null,text:text})
+    }
+    function hasSign(name) { return !!signed && (signed.signs || []).includes(name) }
+    readonly property bool slurred: !!signed && stateData.marks.some(m=>m.kind==="slur" && m.staff===staff && m.voice===voice && m.slot===signed.slot)
     function toggleTriplet() {
         if(!writing && selected){send({op:"triplet",staff:staff,voice:voice,slot:slot});return}
         writing=true;dotted=false;warning=""
@@ -1398,7 +1410,7 @@ Window {
     }
     Popup {
         id: commands
-        width: 480; height: 270
+        width: 480; height: 350
         x: Math.round((root.width-width)/2); y: 112
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -1418,21 +1430,22 @@ Window {
                     Accessible.name: "Musikbefehl oder Takt"
                     onAccepted: root.command(text)
                     onTextEdited: root.warning=""
-                    Text { visible: !query.text; text: "mf, rit 90, d-dur, 3/4 oder takt 8"; color: root.muted; font.pixelSize: 14 }
+                    Text { visible: !query.text; text: "mf, staccato, rit 90, d-dur, 3/4 oder takt 8"; color: root.muted; font.pixelSize: 14 }
                 }
             }
             Row {
                 spacing: 2
                 Repeater {
-                    model: ["ppp","pp","p","mp","mf","f","ff","fff","sfz"]
+                    model: ["ppp","pp","p","mp","mf","f","ff","fff","sfz","fp"]
                     delegate: Tool {
                         required property string modelData
-                        width: 47; text: modelData
+                        width: 42; text: modelData
                         chosen: root.stateData.marks.some(m=>m.slot===root.slot && m.kind==="dynamic" && m.value===modelData)
                         onClicked: root.command(text)
                     }
                 }
             }
+            Signs { width: 448 }
             Row {
                 spacing: 2
                 Tool {text:"Fermate"; onClicked: root.command("fermate 150%")}
@@ -1473,6 +1486,7 @@ Window {
         property bool chosen: false
         property bool music: false
         property bool small: false
+        property int glyph: 19
         property string hint: text
         width: Math.max(32,label.implicitWidth+20)
         height: 32
@@ -1496,7 +1510,7 @@ Window {
             text: control.text
             color: control.chosen ? (root.dark?"#171717":"white") : root.ink
             font.family: control.music ? "Bravura" : "Inter"
-            font.pixelSize: control.music ? 19 : control.small ? 11 : 13
+            font.pixelSize: control.music ? control.glyph : control.small ? 11 : 13
             font.weight: control.music ? Font.Normal : Font.Medium
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -1507,6 +1521,27 @@ Window {
             scale: root.reduce ? 1 : control.down ? 0.93 : control.hovered ? 1.03 : 1
             Behavior on scale {
                 NumberAnimation { duration: root.reduce ? 0 : control.down ? 55 : control.hovered ? 160:105; easing.type: control.down ? Easing.OutQuad : Easing.OutBack }
+            }
+        }
+    }
+    component Signs: Flow {
+        spacing: 2
+        enabled: !!root.signed
+        Repeater {
+            model: [
+                ["staccato","\ue4a2","Staccato (⇧S)"],["tenuto","\ue4a4","Tenuto (⇧N)"],
+                ["accent","\ue4a0","Akzent (⇧V)"],["marcato","\ue4ac","Marcato (⇧O)"],
+                ["staccatissimo","\ue4a8","Staccatissimo"],["down-bow","\ue610","Abstrich"],["up-bow","\ue612","Aufstrich"],
+                ["trill","\ue566","Triller"],["short-trill","\ue56c","Praller"],["mordent","\ue56d","Mordent"],["turn","\ue567","Doppelschlag"],
+                ["tremolo 3","\ue222","Tremolo, 1 bis 4 Striche mit /tremolo 2"],["breath","\ue4ce","Atemzeichen"],["caesura","\ue4d1","Zäsur"]
+            ]
+            delegate: Tool {
+                required property var modelData
+                objectName: "sign-"+modelData[0]
+                width: 36; music: true; glyph: 25
+                text: modelData[1]; hint: modelData[2]
+                chosen: root.hasSign(modelData[0])
+                onClicked: root.sign(modelData[0])
             }
         }
     }
@@ -1661,6 +1696,9 @@ Window {
                 Tool {text:"Triole";hint:"Triole (⌘3)";chosen:!!root.selected && root.selected.triplet;onClicked:root.toggleTriplet()}
                 Tool {text:"Haltebogen";hint:"Haltebogen (T)";enabled:root.chosenPitch!==null;chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
             }
+            Text { text: root.rangeEnd>root.slot ? "Zeichen für die Auswahl":"Zeichen"; color: root.muted }
+            Signs { width: 268 }
+            Tool {text:"Legatobogen";objectName:"slurButton";hint:"Legatobogen zur nächsten Note oder über die Auswahl (S)";enabled:!!root.signed;chosen:root.slurred;onClicked:root.sign("bogen")}
             Row {
                 spacing:2
                 Text {text:"Stimme";width:72;height:32;verticalAlignment:Text.AlignVCenter;color:root.muted}
@@ -1705,7 +1743,7 @@ Window {
             }
             Text {
                 width:265; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13
-                text:"Umschalt-Klick wählt bis zum letzten Einsatz einer Zeile. Ziehen verschiebt die Auswahl. R wiederholt Noten und Pausen. Ausdruckszeichen bleiben an ihrer Position."
+                text:"Umschalt-Klick wählt bis zum letzten Einsatz einer Zeile. Ziehen verschiebt die Auswahl. R wiederholt Noten und Pausen. Artikulationen und Bögen gehen mit, Dynamik und Tempo bleiben an ihrer Position."
             }
         }
         }
@@ -1746,6 +1784,9 @@ Window {
             if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
             else if (key===Qt.Key_Slash) commands.open()
+            else if ((event.modifiers & Qt.ShiftModifier) && [Qt.Key_S,Qt.Key_N,Qt.Key_V,Qt.Key_O].includes(key))
+                root.sign({[Qt.Key_S]:"staccato",[Qt.Key_N]:"tenuto",[Qt.Key_V]:"accent",[Qt.Key_O]:"marcato"}[key])
+            else if (key===Qt.Key_S && !event.isAutoRepeat) root.sign("bogen")
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null;root.rangeEnd=-1}
             else if(key===Qt.Key_R && !event.isAutoRepeat)root.repeatNotes()

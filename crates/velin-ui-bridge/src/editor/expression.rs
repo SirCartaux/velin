@@ -2,7 +2,7 @@
 use super::*;
 use velin_command::SetMarksCommand;
 
-const DYNAMICS: [&str; 9] = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz"];
+const DYNAMICS: [&str; 10] = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp"];
 
 fn parse(input: &str) -> Result<(MarkKind, Option<MarkParameters>)> {
     use MarkKind::{Dynamic, Fermata, Tempo};
@@ -55,8 +55,16 @@ pub(super) fn command(
 ) -> Result<()> {
     let lane = lane.into();
     let input = text.trim().to_lowercase();
+    if signs::command(session, lane, slot, end, &input)? {
+        return Ok(());
+    }
+    let (own, input) = own_voice(&input)?;
+    let lane = Lane {
+        voice: own.unwrap_or(lane.voice),
+        ..lane
+    };
     if !input.contains(['<', '>']) && input != "ohne gabel" {
-        return apply(session, lane, slot, &input);
+        return apply_to(session, lane, slot, input, own.is_some());
     }
     let grid = TickGrid::new(&session.document().scores[0])?;
     if slot >= grid.end() {
@@ -66,8 +74,14 @@ pub(super) fn command(
     let missing = "Diese Notenzeile gibt es nicht.";
     let instrument = score.instrument_at(lane.staff).ok_or(missing)?;
     let start = grid.anchor(slot)?;
-    let scope = MarkScope::Instrument {
-        instrument_id: instrument.id(),
+    let scope = match own {
+        Some(_) => MarkScope::Voice {
+            staff_id: score.staff_at(lane.staff).ok_or(missing)?.id(),
+            voice: lane.number()?,
+        },
+        None => MarkScope::Instrument {
+            instrument_id: instrument.id(),
+        },
     };
     let mut list = score.marks.clone();
     list.retain(|m|!matches!(m.anchor, MarkAnchor::TimeSpan{start:a,..} if m.kind==MarkKind::Hairpin && a==start && m.scope==scope));
@@ -106,6 +120,7 @@ pub(super) fn command(
                 end: other,
             } = m.anchor
                 && m.kind == MarkKind::Hairpin
+                && m.scope == scope
                 && grid.position(old)? < target
                 && grid.position(other)? > slot
             {
@@ -146,13 +161,34 @@ pub(super) fn command(
     Ok(())
 }
 
-pub(super) fn apply(
+/// „stimme 2 p“ gilt nur für diese Stimme statt für das ganze Instrument.
+fn own_voice(input: &str) -> Result<(Option<usize>, &str)> {
+    let Some(rest) = input.strip_prefix("stimme ") else {
+        return Ok((None, input));
+    };
+    let (number, rest) = rest.trim().split_once(' ').ok_or("Dynamik fehlt")?;
+    match number.parse::<usize>() {
+        Ok(n @ 1..=Lane::VOICES) => Ok((Some(n - 1), rest.trim())),
+        _ => Err("Wähle Stimme 1 bis 4.".into()),
+    }
+}
+
+#[cfg(test)]
+fn apply(
     session: &mut DocumentSession,
     lane: impl Into<Lane>,
     slot: usize,
     text: &str,
 ) -> Result<()> {
-    let lane = lane.into();
+    apply_to(session, lane.into(), slot, text, false)
+}
+fn apply_to(
+    session: &mut DocumentSession,
+    lane: Lane,
+    slot: usize,
+    text: &str,
+    own: bool,
+) -> Result<()> {
     let grid = TickGrid::new(&session.document().scores[0])?;
     if slot >= grid.end() {
         return Err("Außerhalb des Stücks".into());
@@ -173,6 +209,11 @@ pub(super) fn apply(
         MarkKind::Fermata => MarkScope::Staff {
             staff_id: line.id(),
         },
+        MarkKind::Dynamic if own => MarkScope::Voice {
+            staff_id: line.id(),
+            voice: lane.number()?,
+        },
+        _ if own => return Err("Nur Dynamik gilt für einzelne Stimmen.".into()),
         MarkKind::Dynamic => MarkScope::Instrument {
             instrument_id: instrument.id(),
         },
@@ -236,13 +277,21 @@ pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
     }
     let top = |scope: MarkScope| match scope {
         MarkScope::Instrument { instrument_id } => tops.get(&instrument_id).copied(),
+        MarkScope::Voice { staff_id, .. } => score.staves().position(|s| s.id() == staff_id),
         _ => None,
     };
     let grid = TickGrid::new(score)?;
     let mut result = Vec::new();
     let error = "Das Stück enthält ein noch nicht unterstütztes Zeichen.";
     for mark in &score.marks {
-        if mark.kind == MarkKind::Tie && mark.visible && mark.playback == PlaybackMode::Auto {
+        if mark.visible
+            && mark.playback == PlaybackMode::Auto
+            && !matches!(
+                mark.anchor,
+                MarkAnchor::Position { .. } | MarkAnchor::TimeSpan { .. }
+            )
+        {
+            // Haltebögen und Zeichen an Noten liest der Satz selbst.
             continue;
         }
         if !mark.visible || mark.playback != PlaybackMode::Auto || !mark.style_overrides.is_empty()

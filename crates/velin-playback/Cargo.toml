@@ -12,4 +12,5 @@ workspace = true
 
 [dependencies]
 velin-model.workspace = true
+velin-notation.workspace = true
 velin-time.workspace = true

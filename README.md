@@ -16,6 +16,10 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | ⌥1 bis ⌥4 | Stimme wählen. Beim Schreiben gilt sie für neue Noten, in der Auswahl wechseln die gewählten Noten in diese Stimme. Ein Klick wählt die Stimme mit der näheren Note. `/stimmen 1 2` tauscht zwei Stimmen in den gewählten Takten. |
 | „Verteilen …“ und „Zusammenfassen …“ unter Eigenschaften oder `/verteilen`, `/zusammenfassen` | Die gewählten Takte einer Zeile auf mehrere verteilen oder mehrere Zeilen in der aktuellen vereinen, als Akkordtöne oder Stimmen. ↑ ↓ und Leertaste wählen Zeilen, Eingabe übernimmt. |
 | „Partitur“ unten oder `/partitur`, `/auszug flöte`, `/klingend`, `/geschrieben` | Ganze Partitur oder Einzelstimme zeigen und bearbeiten. Auszüge stehen in der geschriebenen Tonlage. Der Export gibt die gezeigte Ansicht aus. |
+| S | Legatobogen zur nächsten Note oder über die Auswahl. |
+| ⇧S, ⇧N, ⇧V, ⇧O | Staccato, Tenuto, Akzent, Marcato. Beim Schreiben gilt die zuletzt gesetzte Note. |
+| `/triller`, `/mordent`, `/doppelschlag`, `/tremolo 2`, `/atem`, `/zäsur 1,5`, `/finger 1 3 5`, `/abstrich`, `/ohne zeichen` | Zeichen an der Note oder Auswahl, auch als Knöpfe unter „Eigenschaften“. |
+| `/stimme 2 p` | Dynamik nur für eine Stimme. `/fp` klingt stark an und leise weiter. |
 | ⌘3 | Triole. Beim Schreiben entstehen fortlaufend Dreiergruppen, in der Auswahl wird der Einsatz geteilt oder wieder zusammengefasst. |
 | Punkt | Werte von der Ganzen bis zur Zweiunddreißigstel punktieren oder den Punkt entfernen |
 | Taktart in der Werkzeugleiste oder / | Zum Beispiel `7/8 2+2+3` eingeben, Geltungsbereich prüfen und übernehmen. Die Taktzahl bleibt erhalten. Zu lange Noten werden vorab gemeldet. |

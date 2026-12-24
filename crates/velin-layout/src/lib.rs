@@ -2,11 +2,16 @@
 //! All positions are relative to the first onset and middle staff line, in sp.
 //! Invisible time gaps are filled graphically, without creating score events.
 #![forbid(unsafe_code)]
+mod place;
+mod sign;
+pub use place::{Arc, End, Sheet};
 use serde::Serialize;
+pub use sign::Sign;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-const SPACE: f64 = 1120.0 * 1.75 / 210.0;
+/// Page units per staff space.
+pub const SPACE: f64 = 1120.0 * 1.75 / 210.0;
 /// Ticks of a whole and an eighth note, see `TickGrid`.
 pub const WHOLE: u16 = 192;
 const EIGHTH: u16 = WHOLE / 8;
@@ -212,7 +217,8 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
                 0.
             };
             let space: &mut (f64, f64) = onsets.entry(e.start).or_default();
-            *space = (space.0.max(left), space.1.max(note.room));
+            let own = sign::space(e);
+            *space = (space.0.max(left).max(own.0), space.1.max(note.room + own.1));
         }
     }
     let starts: Vec<_> = onsets.into_iter().chain([(bar.ticks, (0., 0.))]).collect();
@@ -385,6 +391,12 @@ pub struct Entry {
     pub tuplet: u8,
     /// Voice 0 to 3. Even voices have stems up as soon as others join.
     pub voice: u8,
+    /// Signs in their order from the head outwards.
+    pub signs: Vec<Sign>,
+    /// Tremolo strokes, 0 to 4.
+    pub strokes: u8,
+    /// Fingers from the lowest to the highest head.
+    pub fingers: Vec<u8>,
 }
 impl Entry {
     /// An event outside any tuplet.
@@ -665,9 +677,23 @@ struct Extent {
     top: f64,
     bottom: f64,
     up: Option<bool>,
+    /// Position and end of the stem.
+    stem: Option<(f64, f64)>,
+}
+/// Outline of a chord with its signs, for slurs and labels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Span {
+    start: u16,
+    voice: u8,
+    x: f64,
+    top: f64,
+    bottom: f64,
+    up: Option<bool>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Plan {
+    #[serde(skip)]
+    spans: Vec<Span>,
     #[serde(skip)]
     columns: Vec<(u16, f64)>,
     pub glyphs: Vec<(char, f64, f64)>,
@@ -838,6 +864,7 @@ impl Plan {
                 top: a - 0.5,
                 bottom: b + 0.5,
                 up: Some(up),
+                stem: None,
             });
             if e.base == 0 {
                 continue;
@@ -862,6 +889,7 @@ impl Plan {
                 let at = |x: f64| base + slope * (x - x1);
                 for (&(x, y, _), extent) in stems.iter().zip(&mut extents) {
                     self.line(x, y, x, at(x), 0.12);
+                    extent.stem = Some((x, at(x)));
                     if up {
                         extent.top = at(x) - 0.25;
                     } else {
@@ -905,6 +933,7 @@ impl Plan {
             }
             [(x, y, end)] => {
                 self.line(x, y, x, end, 0.12);
+                extents[0].stem = Some((x, end));
                 if up {
                     extents[0].top = end;
                 } else {
@@ -985,6 +1014,8 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
         {
             return Err("Ungültige Taktbelegung");
         }
+        e.signs.sort_unstable();
+        e.signs.dedup();
         e.heads.sort_unstable();
         if e.heads.windows(2).any(|p| p[0].0 == p[1].0)
             || e.heads.iter().any(|(_, a)| !(-1..=1).contains(a))
@@ -1030,6 +1061,7 @@ impl Plan {
                     top: notes[i].rest_y - 1.5,
                     bottom: notes[i].rest_y + 1.5,
                     up: many.then_some(e.voice.is_multiple_of(2)),
+                    stem: None,
                 });
                 i += 1;
                 continue;
@@ -1045,6 +1077,18 @@ impl Plan {
                 }
             }
             let (up, mut group) = self.group(&notes[i..next], many);
+            for (note, extent) in notes[i..next].iter().zip(&mut group) {
+                let e = &note.entry;
+                sign::draw(self, e, note.dx, extent, many);
+                self.spans.push(Span {
+                    start: e.start,
+                    voice: e.voice,
+                    x: self.x(e.start) + note.dx,
+                    top: extent.top,
+                    bottom: extent.bottom,
+                    up: extent.up,
+                });
+            }
             extents.append(&mut group);
             for note in &notes[i..next] {
                 self.ties(note, bar, up, many);

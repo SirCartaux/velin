@@ -1,0 +1,499 @@
+//! Ausführung der geschriebenen Noten: Haltebögen, klingende Längen,
+//! Akzente, Legatobögen, Verzierungen, Tremoli und Atemzeichen.
+use crate::level::{Heard, Levels};
+use crate::{Clock, Note, RATE, Result, Timing};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use velin_model::{
+    Event, EventKind, Mark, MarkAnchor, MarkKind, MarkParameters, ObjectId, PlaybackMode, Score,
+    TickGrid,
+};
+use velin_notation::{key_alterations, key_at};
+use velin_time::Rational64;
+
+/// Länge eines Hörbeispiels bei der Eingabe.
+pub(crate) const SAMPLE: u64 = 8640;
+/// Anschläge je Sekunde bei Trillern und ungemessenen Tremoli.
+const RAPID: f64 = 12.;
+/// Halbtöne der Stufen C bis H.
+const NATURAL: [i64; 7] = [0, 2, 4, 5, 7, 9, 11];
+
+/// Ein klingender Einsatz mit seinen Zeichen.
+struct Sound<'a> {
+    event: &'a Event,
+    staff: usize,
+    from: usize,
+    to: usize,
+    signs: Signs,
+}
+#[derive(Default, Clone, Copy)]
+struct Signs {
+    /// Anteil der notierten Dauer in Hundertsteln.
+    length: Option<u64>,
+    /// Staccato und Tenuto treffen als Portato zusammen.
+    dot: bool,
+    line: bool,
+    accent: u8,
+    ornament: Option<Ornament>,
+    strokes: u32,
+    /// Lokales Atemzeichen, das nur den Ton kürzt.
+    breath: bool,
+    /// Bogen zum nächsten Einsatz derselben Stimme.
+    legato: bool,
+}
+#[derive(Clone, Copy)]
+enum Ornament {
+    Trill,
+    /// Folge aus Hauptton (0), oberem (1) und unterem (−1) Nachbarn.
+    Figure(&'static [i8]),
+}
+impl Signs {
+    fn shorten(&mut self, percent: u64) {
+        self.length = Some(self.length.map_or(percent, |old| old.min(percent)));
+    }
+    fn gate(&self) -> Option<u64> {
+        match (self.dot, self.line, self.length) {
+            (true, true, None) => Some(75),
+            (true, _, None) => Some(50),
+            (false, true, None) => Some(100),
+            (true, _, Some(other)) => Some(other.min(50)),
+            (_, _, other) => other,
+        }
+    }
+}
+
+pub(crate) struct Piece<'a> {
+    /// Geordnet nach Zeile, Stimme und Beginn.
+    sounds: Vec<Sound<'a>>,
+    index: HashMap<ObjectId, usize>,
+    ties: HashMap<ObjectId, ObjectId>,
+    /// Längster Einsatz je Zeile und Beginn, auch Pausen.
+    spans: Vec<HashMap<usize, usize>>,
+    last: usize,
+    pauses: Vec<usize>,
+}
+
+impl<'a> Piece<'a> {
+    pub fn read(score: &'a Score, grid: &TickGrid<'_>) -> Result<Self> {
+        let mut sounds = Vec::new();
+        let mut spans = Vec::new();
+        let mut last = 0;
+        for (staff, line) in score.staves().enumerate() {
+            if line.measures.len() != score.measures.len() {
+                return Err("Unvollständige Taktfolge");
+            }
+            let mut starts: HashMap<usize, usize> = HashMap::new();
+            for (bar, measure) in line.measures.iter().enumerate() {
+                for event in measure.voices.voices.iter().flatten() {
+                    let from = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
+                    let to = from.saturating_add(grid.duration(event)?);
+                    if to > grid.bounds()[bar + 1] {
+                        return Err("Überhang");
+                    }
+                    let longest = starts.entry(from).or_default();
+                    *longest = (*longest).max(to - from);
+                    last = last.max(to);
+                    if event.playback != PlaybackMode::Off
+                        && matches!(event.kind, EventKind::Chord { .. })
+                    {
+                        sounds.push(Sound {
+                            event,
+                            staff,
+                            from,
+                            to,
+                            signs: Signs::default(),
+                        });
+                    }
+                }
+            }
+            spans.push(starts);
+        }
+        sounds.sort_by_key(|s| (s.staff, s.event.voice, s.from));
+        let index = sounds.iter().enumerate();
+        let ties = score
+            .marks
+            .iter()
+            .filter(|m| m.kind == MarkKind::Tie && m.playback != PlaybackMode::Off);
+        Ok(Self {
+            index: index.map(|(i, s)| (s.event.id(), i)).collect(),
+            ties: ties
+                .filter_map(|m| match m.anchor {
+                    MarkAnchor::TwoHeads { first, second } => Some((first, second)),
+                    _ => None,
+                })
+                .collect(),
+            sounds,
+            spans,
+            last,
+            pauses: Vec::new(),
+        })
+    }
+    /// Ende des letzten Einsatzes.
+    pub const fn last(&self) -> usize {
+        self.last
+    }
+    pub fn longest(&self, staff: usize, slot: usize) -> usize {
+        self.spans[staff].get(&slot).copied().unwrap_or(0)
+    }
+
+    /// Ordnet ein an Einsätze gebundenes Zeichen zu.
+    pub fn mark(&mut self, mark: &Mark, timing: &mut Timing) -> Result<()> {
+        let unknown = "Noch nicht unterstütztes Zeichen";
+        if let MarkAnchor::EventRange { first, last } = mark.anchor {
+            if mark.kind != MarkKind::Slur {
+                return Err(unknown);
+            }
+            if let (Some(&a), Some(&b)) = (self.index.get(&first), self.index.get(&last))
+                && a < b
+                && self.lane(a) == self.lane(b)
+            {
+                for sound in &mut self.sounds[a..b] {
+                    sound.signs.legato = true;
+                }
+            }
+            return Ok(());
+        }
+        let MarkAnchor::Event { event_id } = mark.anchor else {
+            // Fingersätze an Köpfen klingen nicht.
+            return Ok(());
+        };
+        let Some(&at) = self.index.get(&event_id) else {
+            return Ok(());
+        };
+        let end = self.sounds[at].to;
+        let signs = &mut self.sounds[at].signs;
+        match (mark.kind, &mark.parameters) {
+            (MarkKind::Articulation, MarkParameters::Text(name)) => match name.as_str() {
+                "staccato" => signs.dot = true,
+                "tenuto" => signs.line = true,
+                "staccatissimo" => signs.shorten(25),
+                "marcato" => {
+                    signs.shorten(65);
+                    signs.accent = signs.accent.max(18);
+                }
+                "accent" => signs.accent = signs.accent.max(12),
+                "soft-accent" => signs.accent = signs.accent.max(6),
+                _ => {}
+            },
+            (MarkKind::Ornament, MarkParameters::Text(name)) => {
+                signs.ornament = Some(match name.as_str() {
+                    "trill" => Ornament::Trill,
+                    "short-trill" => Ornament::Figure(&[0, 1, 0]),
+                    "mordent" => Ornament::Figure(&[0, -1, 0]),
+                    "turn" => Ornament::Figure(&[1, 0, -1, 0]),
+                    "turn-inverted" => Ornament::Figure(&[-1, 0, 1, 0]),
+                    _ => return Err(unknown),
+                });
+            }
+            (MarkKind::Tremolo, MarkParameters::Numeric(n)) if (1..=4).contains(n) => {
+                signs.strokes = *n as u32;
+            }
+            (MarkKind::Breath, MarkParameters::Text(text)) => {
+                let (name, time) = text.split_once(' ').unwrap_or((text, ""));
+                let time = match time {
+                    "" => None,
+                    n => Some(n.parse::<u32>().map_err(|_| unknown)?),
+                };
+                let seconds = match (name, time) {
+                    ("breath", None) => {
+                        signs.breath = true;
+                        return Ok(());
+                    }
+                    ("caesura", None) => 0.35,
+                    ("breath" | "caesura", Some(n)) if n <= 10_000 => f64::from(n) / 1000.,
+                    _ => return Err(unknown),
+                };
+                // Mehrere Zeilen an derselben Stelle atmen gemeinsam.
+                timing.pause[end] = timing.pause[end].max(seconds);
+                if seconds > 0. {
+                    self.pauses.push(end);
+                }
+            }
+            (MarkKind::Lyric, _) => {}
+            _ => return Err(unknown),
+        }
+        Ok(())
+    }
+    fn lane(&self, i: usize) -> (usize, usize) {
+        (self.sounds[i].staff, self.sounds[i].event.voice.index())
+    }
+    /// Unmittelbar folgender Klang derselben Stimme.
+    fn following(&self, i: usize) -> Option<&Sound<'a>> {
+        let next = self.sounds.get(i + 1)?;
+        (self.lane(i) == self.lane(i + 1) && next.from == self.sounds[i].to).then_some(next)
+    }
+
+    /// Kurzes Hörbeispiel eines Einsatzes.
+    pub fn sample(&self, staff: usize, slot: usize, levels: &Levels) -> Vec<Note> {
+        let heard = levels.heard();
+        let here = |s: &&Sound| s.staff == staff && s.from == slot;
+        let sounds = self.sounds.iter().filter(here);
+        sounds
+            .flat_map(|sound| {
+                let voice = sound.event.voice.index();
+                let (velocity, settle) = heard.at(staff, voice, slot, sound.signs.accent);
+                pitches(sound.event).flatten().map(move |(_, midi)| Note {
+                    start: 0,
+                    end: SAMPLE,
+                    midi,
+                    velocity,
+                    settle,
+                })
+            })
+            .collect()
+    }
+
+    /// Alle Noten ab `start`, Frames zählen ab dort.
+    pub fn play(
+        &mut self,
+        score: &Score,
+        clock: &Clock,
+        levels: &Levels,
+        start: usize,
+    ) -> Result<Vec<Note>> {
+        self.pauses.sort_unstable();
+        self.pauses.dedup();
+        let held: HashSet<_> = self.ties.values().copied().collect();
+        let mut homes = HashMap::new();
+        for (i, sound) in self.sounds.iter().enumerate() {
+            for item in pitches(sound.event) {
+                homes.insert(item?.0, i);
+            }
+        }
+        let keys = Keys::new(score);
+        let heard = levels.heard();
+        let origin = clock.starts[start];
+        let mut notes = Vec::new();
+        for (i, sound) in self.sounds.iter().enumerate() {
+            let voice = sound.event.voice.index();
+            let level = heard.at(sound.staff, voice, sound.from, sound.signs.accent);
+            let top = pitches(sound.event).flatten().map(|p| p.1).max();
+            for item in pitches(sound.event) {
+                let (head, midi) = item?;
+                if held.contains(&head) {
+                    continue;
+                }
+                // Gebundene Köpfe erklingen als ein Anschlag, der letzte
+                // Wert bestimmt die Freigabe.
+                let (mut end, mut link) = (i, head);
+                while let Some((&next, &home)) = self
+                    .ties
+                    .get(&link)
+                    .and_then(|next| Some((next, homes.get(next)?)))
+                {
+                    if home <= end {
+                        break;
+                    }
+                    (end, link) = (home, next);
+                }
+                let tail = &self.sounds[end];
+                if tail.to <= start {
+                    continue;
+                }
+                let release = self.release(clock, end, midi);
+                let note = Note {
+                    start: clock.starts[sound.from],
+                    end: release,
+                    midi,
+                    velocity: level.0,
+                    settle: level.1,
+                };
+                let first = notes.len();
+                let signs = sound.signs;
+                if signs.strokes > 0 {
+                    repeat(&mut notes, &note, strokes(sound, tail, signs.strokes));
+                } else if let Some(ornament) = signs.ornament.filter(|_| Some(midi) == top) {
+                    let near = |by| keys.neighbour(score, sound, head, midi, by);
+                    decorate(&mut notes, &note, ornament, near);
+                } else {
+                    self.sustain(&mut notes, &note, clock, sound.from, tail.to, &heard, sound);
+                }
+                for note in notes.split_off(first) {
+                    if note.end > origin {
+                        notes.push(Note {
+                            start: note.start.saturating_sub(origin),
+                            end: note.end - origin,
+                            ..note
+                        });
+                    }
+                }
+            }
+        }
+        Ok(notes)
+    }
+    /// Klingendes Ende eines Tons im Einsatz `i`.
+    fn release(&self, clock: &Clock, i: usize, midi: u8) -> u64 {
+        let sound = &self.sounds[i];
+        let (from, stop) = (clock.starts[sound.from], clock.stops[sound.to]);
+        let full = stop - from;
+        let signs = sound.signs;
+        let end = match signs.gate() {
+            Some(percent) => from + share(full, percent),
+            None if signs.legato && clock.starts[sound.to] == stop => match self.following(i) {
+                Some(next) => {
+                    let length = clock.stops[next.to] - clock.starts[next.from];
+                    let again = pitches(next.event).flatten().any(|p| p.1 == midi);
+                    let over = share(length, 5).min(u64::from(RATE) / 50);
+                    stop + if again { 0 } else { over }
+                }
+                None => from + share(full, 92),
+            },
+            None => from + share(full, 92),
+        };
+        let cut = if signs.breath {
+            (u64::from(RATE) * 80 / 1000).min(share(end - from, 25))
+        } else {
+            0
+        };
+        (end - cut).max(from + 1)
+    }
+    /// Gewöhnlicher Ton. Eine gemeinsame Unterbrechung lässt ihn los, danach
+    /// setzt er mit dem dort gültigen Pegel wieder ein.
+    #[allow(clippy::too_many_arguments)]
+    fn sustain(
+        &self,
+        notes: &mut Vec<Note>,
+        note: &Note,
+        clock: &Clock,
+        from: usize,
+        to: usize,
+        heard: &Heard<'_>,
+        sound: &Sound<'_>,
+    ) {
+        let mut open = note.clone();
+        for &pause in self.pauses.iter().filter(|p| (from + 1..to).contains(p)) {
+            open.end = clock.stops[pause];
+            let voice = sound.event.voice.index();
+            let level = heard.at(sound.staff, voice, pause, 0);
+            notes.push(open);
+            open = Note {
+                start: clock.starts[pause],
+                velocity: level.0,
+                settle: level.1,
+                ..note.clone()
+            };
+        }
+        if open.end > open.start {
+            notes.push(open);
+        }
+    }
+}
+
+fn share(frames: u64, percent: u64) -> u64 {
+    // Rundung zur nächsten Zahl, Gleichstand zur geraden.
+    (frames as f64 * percent as f64 / 100.).round_ties_even() as u64
+}
+fn pitches(event: &Event) -> impl Iterator<Item = Result<(ObjectId, u8)>> {
+    let heads = match &event.kind {
+        EventKind::Chord { heads } => &heads[..],
+        EventKind::Rest(_) => &[],
+    };
+    heads.iter().map(|head| {
+        let pitch = head.sounding.semitones();
+        match u8::try_from(pitch.numerator()) {
+            Ok(midi) if pitch.denominator() == 1 && midi < 128 => Ok((head.id(), midi)),
+            _ => Err("Ungültiger Klavierton"),
+        }
+    })
+}
+/// Anzahl der Anschläge eines gemessenen Tremolos.
+fn strokes(sound: &Sound<'_>, tail: &Sound<'_>, strokes: u32) -> u64 {
+    let base = u32::from(sound.event.base_value.exponent().min(-2).unsigned_abs());
+    let unit = TickGrid::WHOLE as f64 / 2f64.powi((base + strokes) as i32);
+    let count = (tail.to - sound.from) as f64 / unit;
+    (count.round() as u64).max(2)
+}
+/// Gleichmäßige Anschläge derselben Höhe.
+fn repeat(notes: &mut Vec<Note>, note: &Note, count: u64) {
+    split(notes, note, count, |_| note.midi);
+}
+fn split(notes: &mut Vec<Note>, note: &Note, count: u64, pitch: impl Fn(u64) -> u8) {
+    let length = note.end - note.start;
+    let count = count.min(length.max(1));
+    let at = |k: u64| note.start + length * k / count;
+    for k in 0..count {
+        notes.push(Note {
+            start: at(k),
+            end: at(k + 1).max(at(k) + 1),
+            midi: pitch(k),
+            ..note.clone()
+        });
+    }
+}
+fn decorate(notes: &mut Vec<Note>, note: &Note, ornament: Ornament, near: impl Fn(i8) -> u8) {
+    let length = note.end - note.start;
+    match ornament {
+        Ornament::Trill => {
+            let hits = length as f64 / f64::from(RATE) * RAPID;
+            // Eine gerade Anzahl endet auf der Nebennote.
+            let count = 2 * (hits / 2.).round().max(1.) as u64;
+            let upper = near(1);
+            split(notes, note, count, |k| {
+                if k.is_multiple_of(2) {
+                    note.midi
+                } else {
+                    upper
+                }
+            });
+        }
+        Ornament::Figure(steps) => {
+            // Die Figur belegt die erste Hälfte, ihr letzter Ton klingt aus.
+            let count = steps.len() as u64;
+            let at = |k: u64| note.start + length * k / (2 * count);
+            for (k, &step) in (0..).zip(steps) {
+                notes.push(Note {
+                    start: at(k),
+                    end: if k + 1 == count { note.end } else { at(k + 1) }.max(at(k) + 1),
+                    midi: near(step),
+                    ..note.clone()
+                });
+            }
+        }
+    }
+}
+
+/// Leitereigene Nachbarn in der klingenden Tonart.
+struct Keys {
+    bars: BTreeMap<ObjectId, [i8; 7]>,
+}
+impl Keys {
+    fn new(score: &Score) -> Self {
+        let line = score.staves().next();
+        let alterations = |bar| {
+            let key = key_at(score, line?, bar, Rational64::ZERO)?;
+            key_alterations(key)
+        };
+        let bars = score.measures.iter().enumerate();
+        Self {
+            bars: bars
+                .map(|(i, m)| (m.id(), alterations(i).unwrap_or_default().values()))
+                .collect(),
+        }
+    }
+    fn neighbour(&self, score: &Score, sound: &Sound<'_>, head: ObjectId, midi: u8, by: i8) -> u8 {
+        let EventKind::Chord { heads } = &sound.event.kind else {
+            return midi;
+        };
+        let (Some(head), Some(part)) = (
+            heads.iter().find(|h| h.id() == head),
+            score.instrument_at(sound.staff),
+        ) else {
+            return midi;
+        };
+        if by == 0 {
+            return midi;
+        }
+        // Stufe in der klingenden Partitur, danach ihr Vorzeichen.
+        let written = i64::from(head.written.octave()) * 7 + head.written.step() as i64;
+        let own = written + i64::from(part.transposition.diatonic_steps());
+        let key = self.bars.get(&sound.event.measure_id);
+        let height = |step: i64| {
+            let letter = step.rem_euclid(7) as usize;
+            let sign = key.map_or(0, |k| i64::from(k[letter]));
+            12 * (step.div_euclid(7) + 1) + NATURAL[letter] + sign
+        };
+        let near = height(own + i64::from(by));
+        // Oktavierende Schlüssel verschieben nur um ganze Oktaven.
+        let shift = (i64::from(midi) - near + 6).div_euclid(12) * 12;
+        u8::try_from(near + shift).unwrap_or(midi).min(127)
+    }
+}

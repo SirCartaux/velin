@@ -375,6 +375,14 @@ Auszüge entstehen nicht als eigene Dokumente. `Lens` wählt Instrument und Schr
 
 Hätte ein Instrument mehr als sieben Vorzeichen, steht es enharmonisch verwechselt. Klingend H-Dur wird für das Altsaxofon As-Dur statt Gis-Dur. Ein ausdrücklich gewähltes Vorzeichen, das dabei dreifach würde, erscheint einfach umgeschrieben. Der Tonartdialog nennt immer die klingende Tonart.
 
+### DEC-0041 — Zeichen an Noten
+
+Artikulationen, Verzierungen (neue Art `MarkKind::Ornament`), Tremolo, Atemzeichen, Fingersätze und Legatobögen sind einzelne `Mark`-Objekte mit Anker an Einsatz oder Kopf. Ihre Art steht als Name im Text, damit neue Zeichen das Dateiformat nicht ändern. Jede Notenbearbeitung über `VoiceEdit` entfernt Zeichen verlorener Noten im selben Schritt. Kopieren, Verschieben und Verteilen nehmen sie mit.
+
+Die Wiedergabe folgt W05: ohne Zeichen klingen 92 % der Dauer. Sechs ältere Tests erwarteten 100 % und wurden an den Bauplan angepasst. Dynamik mit `MarkScope::Voice` geht der des Instruments vor.
+
+Die Höhe jeder Beschriftung bestimmt `velin_layout::Sheet` aus den Umrissen der Noten. Dynamik und Gabeln einer Zeile teilen sich je System eine Grundlinie.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

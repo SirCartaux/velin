@@ -319,6 +319,17 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
     }
     m_bars[i] = path;
 }
+// Zwei Kurven mit gleichen Enden, in der Mitte am dicksten.
+void ScorePage::drawSlur(QPainterPath& path, QPointF from, QPointF to, qreal height) {
+    const QPointF third = (to - from) / 3;
+    // Der Scheitel einer kubischen Kurve erreicht 3/4 der Kontrollhöhe.
+    const QPointF outer(0, height * 4 / 3);
+    const QPointF inner(0, outer.y() - std::copysign(0.28 * sp, height));
+    path.moveTo(from);
+    path.cubicTo(from + third + outer, to - third + outer, to);
+    path.cubicTo(to - third + inner, from + third + inner, from);
+    path.closeSubpath();
+}
 void ScorePage::setMarks(const QJsonArray& marks) {
     if (marks == m_marks)
         return;
@@ -336,10 +347,19 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         auto& expression = m_expression[system / m_frame.rows];
         const qreal x = column(slot);
         const qreal y = staffY(system, staff);
-        const auto& line = m_frame.staves.at(staff);
-        // Unter der letzten Zeile eines Instruments steht die Fermate kopfüber.
-        const bool below = line.parts > 1 && line.part == line.parts - 1;
-        if (kind == QStringLiteral("hairpin")) {
+        // Der Kern nennt die Höhe, auf der nichts anderes im Weg steht.
+        const qreal base = y + m.value(QStringLiteral("y")).toDouble();
+        if (kind == QStringLiteral("slur")) {
+            for (const auto& part : m.value(QStringLiteral("arcs")).toArray()) {
+                const auto arc = part.toArray();
+                const int row = arc.at(0).toInt();
+                const qreal middle = staffY(row, staff);
+                drawSlur(m_expression[row / m_frame.rows],
+                         {arc.at(1).toDouble(), middle + arc.at(2).toDouble()},
+                         {arc.at(3).toDouble(), middle + arc.at(4).toDouble()},
+                         arc.at(5).toDouble());
+            }
+        } else if (kind == QStringLiteral("hairpin")) {
             const auto end = m.value(QStringLiteral("end")).toInt();
             const auto opening = [&](int at) {
                 const qreal fraction =
@@ -360,7 +380,9 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                     to = 1014;
                 else if (endTick == end && end != rowStart(row + 1))
                     to = column(end) - 7;
-                const qreal center = staffY(row, staff) + 53;
+                const qreal center =
+                    staffY(row, staff) +
+                    m[QStringLiteral("rows")].toArray().at(row - system).toDouble();
                 for (const int sign : {-1, 1}) {
                     stroke(m_expression[row / m_frame.rows],
                            {from, center + sign * opening(startTick)},
@@ -392,17 +414,19 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             }
             QPainterPath path;
             appendGlyph(path, text, 0, 0);
-            expression.addPath(path.translated(x + 5 - path.boundingRect().center().x(), y + 58));
+            expression.addPath(path.translated(x + 5 - path.boundingRect().center().x(), base));
         } else if (kind == QStringLiteral("fermata")) {
-            appendGlyph(expression, below ? QStringLiteral("\uE4C1") : QStringLiteral("\uE4C0"),
-                        x - 6, y + (below ? 38 : -38));
+            appendGlyph(expression,
+                        m.value(QStringLiteral("below")).toBool() ? QStringLiteral("\uE4C1")
+                                                                  : QStringLiteral("\uE4C0"),
+                        x - 6, base);
         } else if (kind == QStringLiteral("tempo")) {
             if (value.toInt() > 0) {
                 QPainterPath symbol;
                 appendGlyph(symbol, QStringLiteral("\uE1D5"), 0, 0);
                 expression.addPath(
-                    QTransform::fromScale(0.65, 0.65).map(symbol).translated(x, y - 48));
-                expression.addText(x + 12, y - 48, font(QStringLiteral("Inter"), 15),
+                    QTransform::fromScale(0.65, 0.65).map(symbol).translated(x, base));
+                expression.addText(x + 12, base, font(QStringLiteral("Inter"), 15),
                                    QStringLiteral("= ") + value);
             } else {
                 auto italic = font(QStringLiteral("Source Serif 4"), 18);
@@ -412,7 +436,7 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                     label.replace(0, 3, QStringLiteral("rit."));
                 if (label.startsWith(QStringLiteral("accel")))
                     label.replace(0, 5, QStringLiteral("accel."));
-                expression.addText(x, y - 49, italic, label);
+                expression.addText(x, base - 1, italic, label);
             }
         }
     }

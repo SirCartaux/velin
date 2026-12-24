@@ -22,7 +22,8 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Offen bei der Besetzung: übrige Profile, Schlagzeug, geschriebene Ansicht, Schlüsselwechsel, Zusatzzeilen, Instrumentenwechsel, eigene Klammern, Klänge je Instrument.
 - Verteilen und Zusammenfassen (DEC-0039): Kern in `crates/velin-command/src/arrange.rs`, Anfrage `arrange`, Dialog `arrangeDialog`. `execute_visible` in `editor.rs` lehnt Schritte ab, die Noten aus der darstellbaren Höhe schieben würden.
 - Auszüge und geschriebene Ansicht (DEC-0040): `crates/velin-ui-bridge/src/editor/lens.rs`, Anfrage `lens`, Funktion `look` in `Main.qml`. `Bar::staves` in `velin-layout` trägt die Vorzeichnung je Zeile.
-- Nächster Schritt: Mehrtaktpausen im Auszug, danach Klänge je Instrument.
+- Zeichen an Noten (DEC-0041): Befehle in `editor/signs.rs`, Satz in `velin-layout/src/sign.rs`, Bögen und freie Höhen in `velin-layout/src/place.rs`, Ausführung in `velin-playback/src/realize.rs`.
+- Nächster Schritt: Zeilenabstände je System nach Bedarf, danach Liedtext, Akkordsymbole und Texte.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 
