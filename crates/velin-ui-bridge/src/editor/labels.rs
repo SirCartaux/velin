@@ -164,7 +164,8 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
     for mark in marks.iter_mut().filter(|m| m["kind"] == "tempo") {
         let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
         let (row, x) = sheet.at(slot);
-        let width = 30. + 9. * mark["value"].as_str().map_or(0, |v| v.chars().count()) as f64;
+        let text = mark["text"].as_str().or(mark["value"].as_str());
+        let width = 30. + 9. * text.map_or(0, |v| v.chars().count()) as f64;
         let y = sheet.free(staff, row, (x, x + width), true, (48., 0., 4.));
         sheet.take(staff, row, (x, x + width), true, y - 18.);
         mark["y"] = y.into();

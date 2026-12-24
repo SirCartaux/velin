@@ -64,7 +64,7 @@ QString VelinBridge::exportPage(const QUrl& file) {
         if (m_exporting)
             return QStringLiteral("Eine Audiodatei wird bereits erstellt.");
         auto player =
-            std::shared_ptr<VelinPlayer>(velin_player_new(m_editor, 0, 1.0, -1), velin_player_free);
+            std::shared_ptr<VelinPlayer>(velin_player_new(m_editor, 0, 1.0, -2), velin_player_free);
         if (!player)
             return QStringLiteral("Keine spielbaren Noten.");
         m_exporting = true;

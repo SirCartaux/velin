@@ -511,7 +511,7 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             } else {
                 auto italic = font(QStringLiteral("Source Serif 4"), 18);
                 italic.setItalic(true);
-                auto label = value;
+                auto label = m.value(QStringLiteral("text")).toString(value);
                 if (label.startsWith(QStringLiteral("rit")))
                     label.replace(0, 3, QStringLiteral("rit."));
                 if (label.startsWith(QStringLiteral("accel")))

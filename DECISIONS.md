@@ -397,6 +397,14 @@ Einzige Quelle der Form sind die `form_links` des Satzes, Wiederholungsstriche l
 
 `velin_playback::form` berechnet die Besuchsfolge nach W02. Jeder zusammenhängende Abschnitt spielt im geschriebenen Zustand vor seinem Ziel, übersprungene Klammern zählen dabei nicht. Eine Klammer für den letzten Durchlauf darf fehlen, dann geht es hinter den Klammern weiter. Fehlt ein Ziel, startet weder Wiedergabe noch WAV-Ausgabe, bis der Nutzer es setzt oder Wiederholungen ausdrücklich abschaltet.
 
+### DEC-0044 — Transport, Metronom und Swing
+
+Schleife, Klick, Einzähler und Bereichsende sind Hörwünsche (`velin_playback::Options`) und nie Teil der Partitur. Die Anfrage `transport` setzt sie für das nächste Abspielen, eine Ausgabe als Datei ignoriert sie. Ein gewählter Bereich spielt vom enthaltenen Start bis zum ausgeschlossenen Ende im geschriebenen Zustand ohne Sprünge. Ohne Bereich schließt eine Schleife am Taktstrich hinter dem letzten Ton.
+
+Der Spieler hält für Schleifen die ungerundete Länge einer Runde. Jede Runde beginnt am gerundeten Vielfachen, sodass lange Schleifen nicht wandern. Der Einzähler liegt vor `Timeline::lead` und wiederholt sich nicht. Die Pause blendet im Audiothread über 240 Frames aus, danach fordert er keine Töne mehr an, bis fortgesetzt wird.
+
+Swing ist ein Tempozeichen mit Text („swing 8 60“, „swing 16 2/3“, „gerade“) und darf neben einem Tempo stehen. Er verschiebt nur die gemeinsame Grenze zweier gleich langer, ungeteilter Werte innerhalb einer geraden Zählzeit und nie über Tempo- oder Fermatengrenzen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

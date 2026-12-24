@@ -7,7 +7,7 @@ const DYNAMICS: [&str; 10] = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "s
 fn parse(input: &str) -> Result<(MarkKind, Option<MarkParameters>)> {
     use MarkKind::{Dynamic, Fermata, Tempo};
     use MarkParameters::{Numeric, Text};
-    let text = input.trim().to_lowercase();
+    let text = input.trim().to_lowercase().replace(" %", "%");
     let words: Vec<_> = text.split_whitespace().collect();
     Ok(match words.as_slice() {
         [d] if DYNAMICS.contains(d) => (Dynamic, Some(Text((*d).into()))),
@@ -39,6 +39,22 @@ fn parse(input: &str) -> Result<(MarkKind, Option<MarkParameters>)> {
             )
         }
         ["a", "tempo"] | ["rit"] => (Tempo, Some(Text(words.join(" ")))),
+        ["gerade"] => (Tempo, Some(Text("gerade".into()))),
+        ["swing", rest @ ..] => {
+            let (unit, ratio) = match rest {
+                [] => ("8", "60"),
+                ["8" | "16"] => (rest[0], "60"),
+                [ratio] => ("8", *ratio),
+                [unit, ratio] => (*unit, *ratio),
+                _ => ("", ""),
+            };
+            let text = format!("swing {unit} {}", ratio.trim_end_matches('%'));
+            if velin_playback::swing::parse(&text).is_none() {
+                return Err("Swing von 50 bis 80 % oder 2/3 wählen, etwa swing 16 55.".into());
+            }
+            (Tempo, Some(Text(text)))
+        }
+        ["ohne", "swing"] => (Tempo, None),
         ["ohne", "dynamik"] => (Dynamic, None),
         ["ohne", "fermate"] => (Fermata, None),
         ["ohne", "tempo"] => (Tempo, None),
@@ -223,9 +239,12 @@ fn apply_to(
         time: TimeAnchor::measure_offset(score.measures[bar].id(), offset),
     };
     let mut list = score.marks.clone();
-    let old = list
-        .iter()
-        .position(|m| m.kind == kind && m.anchor == anchor && m.scope == scope);
+    // Swing und Tempo dürfen an derselben Stelle stehen.
+    let swing = text.contains("swing") || text.trim() == "gerade";
+    let swings = |m: &Mark| label(&m.parameters).is_some();
+    let old = list.iter().position(|m| {
+        m.kind == kind && m.anchor == anchor && m.scope == scope && swings(m) == swing
+    });
     match (old, parameters) {
         (Some(i), Some(p)) => list[i].parameters = p,
         (Some(i), None) => {
@@ -254,6 +273,22 @@ fn apply_to(
     Ok(())
 }
 
+/// Druckbild eines Swingzeichens, sonst nichts.
+fn label(parameters: &MarkParameters) -> Option<String> {
+    let MarkParameters::Text(text) = parameters else {
+        return None;
+    };
+    let swing = velin_playback::swing::parse(text)?;
+    let Some(swing) = swing else {
+        return Some("Gerade".into());
+    };
+    let unit = if swing.unit < TickGrid::EIGHTH {
+        " (Sechzehntel)"
+    } else {
+        ""
+    };
+    Some(format!("Swing{unit}"))
+}
 /// Zeichen der gezeigten Zeilen. Tempo gilt für alle und steht immer oben.
 pub(super) fn within(marks: Vec<Value>, shown: &std::ops::Range<usize>) -> Vec<Value> {
     let place = |mut mark: Value| {
@@ -360,9 +395,12 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
             }
             _ => return Err(error.into()),
         };
-        result.push(
-            json!({"kind":kind,"staff":staff,"slot":slot,"value":value,"all":kind == "tempo"}),
-        );
+        let mut entry =
+            json!({"kind":kind,"staff":staff,"slot":slot,"value":value,"all":kind == "tempo"});
+        if let Some(text) = label(&mark.parameters).filter(|_| kind == "tempo") {
+            entry["text"] = text.into();
+        }
+        result.push(entry);
     }
     Ok(result)
 }

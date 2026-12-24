@@ -194,6 +194,27 @@ Window {
     property bool paused: false
     property int playingSlot: -1
     property real speed: 1
+    // Schleife, Klick und Einzähler gelten nur beim Hören.
+    property bool looped: false
+    property bool click: false
+    property int countIn: 0
+    // Ausgeschlossenes Ende des gewählten Bereichs, sonst nichts.
+    readonly property var rangeStop: {
+        if(rangeEnd<=slot)return null
+        const last=eventAt(staff,voice,rangeEnd)
+        return last ? last.slot+last.ticks:rangeEnd+grain
+    }
+    function toggleLoop() { looped=!looped;warning="" }
+    function transportCommand(input) {
+        const found=input.match(/^(schleife|klick|metronom|einzähler|vorzählen)(?: +(aus|[0-4]))?$/)
+        if(!found)return false
+        const off=found[2]==="aus"
+        if(found[1]==="schleife")looped=off ? false:!looped
+        else if(found[1]==="klick" || found[1]==="metronom")click=off ? false:!click
+        else countIn=off ? 0:found[2] ? Number(found[2]):countIn ? 0:1
+        warning=""
+        return true
+    }
     function stopPlayback() {
         velinBridge.stop()
         playing=false
@@ -208,7 +229,10 @@ Window {
         }
         stopPlayback()
         if(!formReady())return
-        const start=fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>slot) ? 0:slot
+        // Ein gewählter Bereich begrenzt die Wiedergabe.
+        const stop=fromBeginning ? null:rangeStop
+        const start=stop===null && (fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>slot)) ? 0:slot
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:countIn,stop:stop}))
         warning=velinBridge.play(start,speed,-1)
         if(!warning){playingSlot=start;playing=true;keepVisible()}
     }
@@ -1397,6 +1421,10 @@ Window {
     }
     function command(text) {
         const input=text.trim().toLowerCase()
+        if(transportCommand(input)){
+            commands.close()
+            return
+        }
         const formed=formCommand(input)
         if(formed!==null){
             if(formed)commands.close()
@@ -1472,7 +1500,7 @@ Window {
             Qt.callLater(function(){root.editKey(input.replace(/^tonart */,""))})
             return
         }
-        if(input.includes("/")){
+        if(input.includes("/") && !input.startsWith("swing")){
             commands.close()
             Qt.callLater(function(){root.editMeter(input)})
             return
@@ -1644,7 +1672,8 @@ Window {
             Tool { text:"■"; hint:"Stopp"; enabled:root.playing; onClicked:root.stopPlayback() }
             Tool {
                 visible: root.width>=1024
-                text: Math.round(root.speed*100)+" %"; hint:"Übetempo wählen"; enabled:!root.playing
+                text: Math.round(root.speed*100)+" %"; hint:"Übetempo, Schleife und Metronom"; enabled:!root.playing
+                chosen: root.looped || root.click || root.countIn>0
                 onClicked: speedMenu.open()
                 Menu {
                     id: speedMenu
@@ -1661,6 +1690,19 @@ Window {
                         objectName:"repeatsItem"
                         text:"Wiederholungen spielen";checkable:true;checked:root.stateData.repeats!==false
                         onTriggered:root.send({op:"repeats",on:root.stateData.repeats===false})
+                    }
+                    MenuItem {
+                        objectName:"loopItem"
+                        text:"Schleife";checkable:true;checked:root.looped
+                        onTriggered:root.toggleLoop()
+                    }
+                    MenuItem {
+                        text:"Metronom";checkable:true;checked:root.click
+                        onTriggered:root.click=!root.click
+                    }
+                    MenuItem {
+                        text:"Einen Takt vorzählen";checkable:true;checked:root.countIn>0
+                        onTriggered:root.countIn=root.countIn ? 0:1
                     }
                 }
             }

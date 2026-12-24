@@ -9,6 +9,8 @@ const RELEASE: u64 = 1440;
 const ATTACK: u64 = 192;
 /// Frames from the attack of an fp to its quiet continuation.
 const SETTLE: u32 = 4800;
+/// Length of a metronome click.
+const CLICK: u64 = 1200;
 #[derive(Clone, Copy, Default)]
 struct Voice {
     start: u64,
@@ -23,6 +25,8 @@ struct Voice {
     falling: u32,
     left: f32,
     right: f32,
+    /// Metronome click instead of a string.
+    click: bool,
 }
 impl Voice {
     fn sample(&mut self, frame: u64) -> (f32, f32) {
@@ -32,6 +36,13 @@ impl Voice {
             self.sine * self.dc + self.cosine * self.ds,
             self.cosine * self.dc - self.sine * self.ds,
         );
+        if self.click {
+            // 25 ms Sinus mit 1 ms Anstieg und linearem Abfall.
+            let rise = (frame - self.start).min(48) as f32 / 48.;
+            let fall = (self.end - frame) as f32 / CLICK as f32;
+            let out = s * self.gain * rise * fall;
+            return (out, out);
+        }
         let attack = (frame - self.start).min(ATTACK) as f32 / ATTACK as f32;
         let release = (self.end - frame).min(RELEASE) as f32 / RELEASE as f32;
         let tone = s * (1. + 0.48 * c + 0.12 * (4. * c * c - 1.));
@@ -53,10 +64,13 @@ pub struct Player {
     line: Timeline,
     frame: u64,
     end: u64,
+    /// First voice behind the count-in and rounds already played.
+    home: usize,
+    round: u32,
 }
 impl Player {
     pub fn new(mut timeline: Timeline) -> Self {
-        let mut queue = Vec::with_capacity(timeline.notes.len());
+        let mut queue = Vec::with_capacity(timeline.notes.len() + timeline.clicks.len());
         for note in std::mem::take(&mut timeline.notes) {
             let frequency = 440. * 2f64.powf((f64::from(note.midi) - 69.) / 12.);
             let (ds, dc) = (TAU * frequency / f64::from(RATE)).sin_cos();
@@ -79,8 +93,25 @@ impl Player {
                 },
                 left: 1. - pan,
                 right: 1. + pan,
+                click: false,
             });
         }
+        for &(start, frequency) in &timeline.clicks {
+            let (ds, dc) = (TAU * frequency / f64::from(RATE)).sin_cos();
+            queue.push(Voice {
+                start,
+                end: start + CLICK,
+                cosine: 1.,
+                ds,
+                dc,
+                // −12 dB.
+                gain: 0.25,
+                click: true,
+                ..Voice::default()
+            });
+        }
+        queue.sort_by_key(|v| v.start);
+        let home = queue.partition_point(|v| v.start < timeline.lead);
         Self {
             queue,
             next: 0,
@@ -89,10 +120,25 @@ impl Player {
             frame: 0,
             end: timeline.end,
             line: timeline,
+            home,
+            round: 0,
         }
     }
+    /// Frames left, without end while looping.
     pub fn remaining(&self) -> u64 {
+        if self.line.cycle.is_some() {
+            return u64::MAX;
+        }
         self.end.saturating_sub(self.frame)
+    }
+    /// Start the next round. Sums of exact lengths keep long loops in time.
+    fn rewind(&mut self, length: f64) {
+        self.round = self.round.wrapping_add(1);
+        let edge = |round: u32| (f64::from(round) * length).round_ties_even() as u64;
+        self.frame = self.line.lead;
+        self.end = self.line.lead + (edge(self.round + 1) - edge(self.round)).max(1);
+        self.next = self.home;
+        self.count = 0;
     }
     pub fn slot(&self) -> usize {
         self.line.slot(self.frame)
@@ -100,8 +146,13 @@ impl Player {
     /// Fill interleaved stereo frames. Any tail after the piece is silent.
     pub fn render(&mut self, buffer: &mut [f32]) -> usize {
         buffer.fill(0.);
-        let n = (buffer.len() / 2).min(self.remaining() as usize);
+        let n = (buffer.len() / 2).min(usize::try_from(self.remaining()).unwrap_or(usize::MAX));
         for pair in buffer[..2 * n].as_chunks_mut::<2>().0 {
+            if let Some(length) = self.line.cycle
+                && self.frame >= self.end
+            {
+                self.rewind(length);
+            }
             let mut j = 0;
             while j < self.count {
                 if self.active[j].end <= self.frame {
@@ -151,6 +202,7 @@ mod tests {
                 settle,
             }],
             end: 6200,
+            ..Timeline::default()
         })
     }
     #[test]

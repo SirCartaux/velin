@@ -89,6 +89,29 @@ impl<'a> TickGrid<'a> {
         }
         Ok(ticks)
     }
+    /// Length of every counted beat. Eighths and shorter count in threes or
+    /// pairs unless the meter names its groups.
+    pub fn beats(meter: &TimeSignature) -> Result<Vec<usize>> {
+        let groups = meter.groups();
+        let mut beats = Vec::new();
+        for group in groups {
+            let unit = Self::WHOLE / usize::from(group.denominator()).max(1);
+            let count = usize::from(group.count());
+            if group.denominator() < 8 || count == 1 {
+                beats.extend(vec![unit; count]);
+            } else if groups.len() > 1 {
+                beats.push(count * unit);
+            } else if count.is_multiple_of(3) {
+                beats.extend(vec![3 * unit; count / 3]);
+            } else {
+                beats.extend(vec![2 * unit; count / 2]);
+                if count % 2 == 1 {
+                    *beats.last_mut().ok_or("Ungültige Zählgruppen")? += unit;
+                }
+            }
+        }
+        Ok(beats)
+    }
     /// Measure boundaries.
     pub fn bounds(&self) -> &[usize] {
         &self.bounds

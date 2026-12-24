@@ -343,6 +343,12 @@ pub(super) fn problem(score: &Score) -> Value {
 mod tests {
     use super::*;
     const BAR: usize = 192;
+    fn options(repeats: bool) -> velin_playback::Options {
+        velin_playback::Options {
+            linear: !repeats,
+            ..Default::default()
+        }
+    }
 
     fn ask(e: &mut Editor, command: Value) -> Value {
         e.request(command.to_string().as_bytes())
@@ -377,7 +383,7 @@ mod tests {
     }
     fn heard(e: &Editor, repeats: bool) -> Vec<(usize, u8)> {
         let score = &e.session.document().scores[0];
-        let line = velin_playback::Timeline::play(score, 0, 1., repeats).unwrap();
+        let line = velin_playback::Timeline::play(score, 0, 1., options(repeats)).unwrap();
         for (k, note) in line.notes.iter().enumerate() {
             assert_eq!(note.start, k as u64 * 96_000);
         }
@@ -493,8 +499,8 @@ mod tests {
         assert_eq!(state["form"]["bar"], 2);
         assert!(state["form"]["text"].as_str().unwrap().contains("Coda"));
         let score = &e.session.document().scores[0];
-        assert!(velin_playback::Timeline::play(score, 0, 1., true).is_err());
-        assert!(velin_playback::Timeline::play(score, 0, 1., false).is_ok());
+        assert!(velin_playback::Timeline::play(score, 0, 1., options(true)).is_err());
+        assert!(velin_playback::Timeline::play(score, 0, 1., options(false)).is_ok());
         let path = std::env::temp_dir().join(format!("{}.velin", id().unwrap()));
         ok(&mut e, json!({"op":"save","path":path}));
         let again = ok(&mut e, json!({"op":"open","path":path}));
@@ -539,14 +545,14 @@ mod tests {
         );
         set(&mut e, "repeat", 2, 2, json!({}));
         let score = &e.session.document().scores[0];
-        let line = velin_playback::Timeline::play(score, 0, 1., true).unwrap();
+        let line = velin_playback::Timeline::play(score, 0, 1., options(true)).unwrap();
         let notes: Vec<_> = line.notes.iter().map(|n| (n.start, n.end)).collect();
         assert_eq!(notes.len(), 2);
         assert_eq!(notes[0].0, 72_000);
         assert_eq!(notes[1].0, 192_000);
         assert!(notes[0].1 <= 192_000);
         // Ab der Mitte zählt der erste Besuch.
-        let line = velin_playback::Timeline::play(score, BAR, 1., true).unwrap();
+        let line = velin_playback::Timeline::play(score, BAR, 1., options(true)).unwrap();
         assert_eq!(line.slot(0), BAR);
         assert_eq!(line.slot(96_000), BAR);
     }

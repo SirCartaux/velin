@@ -22,7 +22,11 @@ OSStatus renderBlock(void* context, AudioUnitRenderActionFlags*, const AudioTime
 }
 }  // namespace
 #endif
-static_assert(std::atomic<int>::is_always_lock_free);
+static_assert(std::atomic<int>::is_always_lock_free && std::atomic<bool>::is_always_lock_free);
+namespace {
+/// 5 ms bei 48 kHz.
+constexpr uint32_t FADE = 240;
+}  // namespace
 PianoOutput::~PianoOutput() {
     stop();
 #ifdef Q_OS_MACOS
@@ -34,41 +38,65 @@ PianoOutput::~PianoOutput() {
 #endif
 }
 void PianoOutput::render(float* samples, uint32_t frames) noexcept {
+    const bool paused = m_paused.load(std::memory_order_relaxed);
+    // Beim Anhalten klingt nur noch die Blende, der Rest folgt beim Fortsetzen.
+    const auto wanted = paused ? std::min(frames, m_level) : frames;
     uint32_t slot = 0;
-    for (uint32_t offset = 0; offset < frames;) {
-        const auto count = std::min<uint32_t>(frames - offset, 128);
-        const auto n = velin_player_render(m_player, samples + 2 * offset, count, &slot);
-        offset += count;
-        if (n < count) {
-            std::fill(samples + offset * 2, samples + frames * 2, 0.0F);
-            m_position.store(-1);
-            return;
-        }
+    uint32_t done = 0;
+    bool finished = false;
+    while (done < wanted && !finished) {
+        const auto count = std::min<uint32_t>(wanted - done, 128);
+        const auto n = velin_player_render(m_player, samples + 2 * done, count, &slot);
+        done += n;
+        finished = n < count;
     }
-    m_position.store(static_cast<int>(slot));
+    std::fill(samples + 2 * done, samples + 2 * frames, 0.0F);
+    for (uint32_t i = 0; i < done && (paused || m_level < FADE); ++i) {
+        m_level = paused ? m_level - 1 : m_level + 1;
+        const auto gain = static_cast<float>(m_level) / static_cast<float>(FADE);
+        samples[2 * i] *= gain;
+        samples[2 * i + 1] *= gain;
+    }
+    if (finished)
+        m_position.store(-1);
+    else if (wanted > 0)
+        m_position.store(static_cast<int>(slot));
 }
 int PianoOutput::position() const {
     return m_position.load();
 }
 bool PianoOutput::pause(bool paused) {
+    if (!m_player)
+        return false;
+    m_paused.store(paused);
+    return true;
+}
+void PianoOutput::load(VelinPlayer* player, int slot) {
+    stop();
+    m_player = player;
+    m_paused.store(false);
+    m_level = FADE;
+    m_position.store(slot);
+}
+bool PianoOutput::run(bool on) {
 #ifdef Q_OS_MACOS
     if (!m_unit || !m_player)
         return false;
-    if (m_running == paused) {
+    if (m_running != on) {
         const auto unit = static_cast<AudioUnit>(m_unit);
-        if ((paused ? AudioOutputUnitStop(unit) : AudioOutputUnitStart(unit)) != noErr)
+        if ((on ? AudioOutputUnitStart(unit) : AudioOutputUnitStop(unit)) != noErr)
             return false;
-        m_running = !paused;
+        m_running = on;
     }
     return true;
 #else
-    Q_UNUSED(paused)
+    Q_UNUSED(on)
     return false;
 #endif
 }
 void PianoOutput::stop() {
 #ifdef Q_OS_MACOS
-    if (m_running && !pause(true)) {
+    if (m_running && !run(false)) {
         auto unit = static_cast<AudioUnit>(m_unit);
         AudioUnitUninitialize(unit);
         AudioComponentInstanceDispose(unit);
@@ -108,9 +136,8 @@ QString PianoOutput::start(VelinPlayer* player, int slot) {
         }
         m_unit = unit;
     }
-    m_player = source.release();
-    m_position.store(slot);
-    if (!pause(false)) {
+    load(source.release(), slot);
+    if (!run(true)) {
         stop();
         return error;
     }

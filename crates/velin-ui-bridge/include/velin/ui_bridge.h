@@ -47,7 +47,8 @@ int32_t velin_editor_request(VelinEditor* editor, const char* request, void* con
                              void (*reply)(void*, const char*));
 
 /* Independent, immutable score snapshot. Create on GUI thread. previewStaff
- * -1 plays the piece, 0 or 1 previews a chord. Render exclusively on one
+ * -2 plays the piece for a file, -1 as chosen by the "transport" request (then
+ * possibly endless), other values preview a chord. Render exclusively on one
  * audio thread. Stop and join callbacks before freeing on the GUI thread. */
 typedef struct VelinPlayer VelinPlayer;
 VelinPlayer* velin_player_new(const VelinEditor* editor, uint32_t start, double speed,

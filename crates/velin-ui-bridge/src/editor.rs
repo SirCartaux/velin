@@ -14,11 +14,13 @@ mod range;
 mod recovery;
 mod signs;
 mod texts;
+mod transport;
 mod transpose;
 mod view;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
+use transport::Transport;
 use velin_command::DocumentSession;
 use velin_model::*;
 use velin_notation::Concert;
@@ -146,6 +148,8 @@ enum Request {
     Repeats {
         on: bool,
     },
+    /// Schleife, Klick, Einzähler und Bereichsende für das nächste Abspielen.
+    Transport(Transport),
     /// Lässt Akkordsymbole als Begleitung klingen.
     Listen {
         on: bool,
@@ -250,6 +254,7 @@ pub(crate) struct Editor {
     lens: lens::Lens,
     /// Hören ohne Wiederholungen und Sprünge.
     linear: bool,
+    transport: Transport,
     link: view::Link,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
@@ -281,6 +286,7 @@ impl Editor {
             layout: Vec::new(),
             lens: lens::Lens::default(),
             linear: false,
+            transport: Transport::default(),
             link: view::Link::default(),
             session,
             file: None,
@@ -301,6 +307,7 @@ impl Editor {
             | Request::Recover { .. }
             | Request::Forget { .. }
             | Request::Backup
+            | Request::Transport(_)
             | Request::Instruments
             | Request::Catalog { .. }
             | Request::Lens(_)
@@ -490,6 +497,7 @@ impl Editor {
                     layout: Vec::new(),
                     lens: lens::Lens::default(),
                     linear: false,
+                    transport: Transport::default(),
                     link: view::Link::default(),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
@@ -544,6 +552,10 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
+            Request::Transport(transport) => {
+                self.transport = transport;
+                Value::Null
+            }
             Request::Instruments => ensemble::list(&self.session.document().scores[0]),
             Request::Catalog { text } => ensemble::catalog(&text),
             Request::Page => self.attach_page(),
@@ -593,6 +605,7 @@ impl Editor {
         start: usize,
         speed: f64,
         preview: Option<usize>,
+        export: bool,
     ) -> Option<velin_audio::Player> {
         let score = self.session.document().scores.first()?;
         let first = self.lens.staves(score).start;
@@ -600,7 +613,8 @@ impl Editor {
         let timeline = if preview.is_some() {
             velin_playback::Timeline::piano(score, start, speed, preview)
         } else {
-            velin_playback::Timeline::play(score, start, speed, !self.linear)
+            let options = self.transport.options(self.linear, export);
+            velin_playback::Timeline::play(score, start, speed, options)
         };
         timeline.ok().map(velin_audio::Player::new)
     }

@@ -49,19 +49,11 @@ pub(super) fn bar(meter: &TimeSignature, start: usize) -> Result<Bar> {
     let count = ticks as u16 / unit;
     let groups = if items.len() > 1 {
         items.iter().map(|g| g.count() * unit).collect()
-    } else if denominator >= 8 && count > 1 {
-        // Dreiergruppen, sonst Paare mit einer Dreiergruppe am Ende.
-        let mut groups = if count.is_multiple_of(3) {
-            vec![3 * unit; usize::from(count / 3)]
-        } else {
-            vec![2 * unit; usize::from(count / 2)]
-        };
-        if !count.is_multiple_of(3) && count % 2 == 1 {
-            *groups.last_mut().ok_or("Ungültige Zählgruppen")? += unit;
-        }
-        groups
     } else {
-        vec![unit; usize::from(count)]
+        let beats = TickGrid::beats(meter)?.into_iter();
+        beats
+            .map(u16::try_from)
+            .collect::<std::result::Result<_, _>>()?
     };
     Ok(Bar::new(start, groups, count, denominator)?)
 }

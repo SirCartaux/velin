@@ -5,6 +5,7 @@ mod chords;
 pub mod form;
 mod level;
 mod realize;
+pub mod swing;
 use velin_model::{
     Mark, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid,
 };
@@ -25,7 +26,7 @@ pub struct Note {
     /// Strength shortly after the attack, lower only after fp.
     pub settle: u8,
 }
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Timeline {
     /// Onset of every played tick in hearing order, then the end.
     pub frames: Vec<u64>,
@@ -33,6 +34,24 @@ pub struct Timeline {
     pub spans: Vec<(usize, usize)>,
     pub notes: Vec<Note>,
     pub end: u64,
+    /// Metronome and count-in as frame and frequency.
+    pub clicks: Vec<(u64, f64)>,
+    /// First frame of the music behind the count-in.
+    pub lead: u64,
+    /// Exact length of one round if the music repeats from `lead`.
+    pub cycle: Option<f64>,
+}
+/// How to listen. None of this belongs to the piece.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    /// Play every written bar once.
+    pub linear: bool,
+    /// Exclusive end of a selected stretch, played as written.
+    pub stop: Option<usize>,
+    pub cycle: bool,
+    pub click: bool,
+    /// Bars counted in before the start.
+    pub count: u8,
 }
 #[derive(Clone, Copy, Debug)]
 enum Tempo {
@@ -53,6 +72,10 @@ struct Timing {
 struct Clock {
     starts: Vec<u64>,
     stops: Vec<u64>,
+    /// The same before rounding.
+    exact: Vec<(f64, f64)>,
+    /// Frames per tick by tempo alone.
+    rate: Vec<f64>,
 }
 impl Timing {
     fn new(bounds: &[usize]) -> Self {
@@ -75,6 +98,8 @@ impl Timing {
         }
         let mut starts = vec![0; self.tempo.len() + 1];
         let mut stops = starts.clone();
+        let mut exact = vec![(0., 0.); starts.len()];
+        let mut rate = Vec::with_capacity(starts.len());
         let mut bar = 0;
         let mut total: f64 = 0.;
         let mut bpm: f64 = 120.;
@@ -112,16 +137,32 @@ impl Timing {
             } else {
                 TICK * (slope / bpm).ln_1p() / slope
             };
+            rate.push(seconds * f64::from(RATE) / speed);
             total += seconds * self.stretch[i] * f64::from(RATE) / speed;
             if !total.is_finite() || total <= 0. {
                 return Err("Ungültiger Zeitverlauf");
             }
             stops[i + 1] = total.round_ties_even() as u64;
+            exact[i + 1].1 = total;
             total += self.pause[i + 1] * f64::from(RATE) / speed;
             starts[i + 1] = total.round_ties_even() as u64;
+            exact[i + 1].0 = total;
             bpm += slope;
         }
-        Ok(Clock { starts, stops })
+        Ok(Clock {
+            starts,
+            stops,
+            exact,
+            rate,
+        })
+    }
+    /// Neither tempo nor hold changes inside a stretch.
+    fn steady(&self, from: usize, to: usize) -> bool {
+        self.tempo[from + 1..to].iter().all(Option::is_none)
+            && self.pause[from + 1..to].iter().all(|p| *p == 0.)
+            && self.stretch[from..to]
+                .iter()
+                .all(|s| *s == self.stretch[from])
     }
 }
 fn dynamic(text: &str) -> Result<u8> {
@@ -175,6 +216,7 @@ impl<'a> Context<'a> {
         let mut timing = Timing::new(grid.bounds());
         let mut levels = level::Levels::new(score, slots);
         let mut chords = Vec::new();
+        let mut swings = Vec::new();
         let omitted = |i: usize| skipped.iter().any(|s| (s.0..s.1).contains(&i));
         for mark in &score.marks {
             if mark.playback == PlaybackMode::Off || mark.kind == MarkKind::Tie {
@@ -197,7 +239,12 @@ impl<'a> Context<'a> {
                         (MarkKind::Text | MarkKind::Expression | MarkKind::RehearsalMark, _) => {}
                         (MarkKind::ChordSymbol, _) => chords.push((i, mark)),
                         _ if i == slots => {}
-                        (MarkKind::Tempo, p) => timing.tempo[i] = Some(tempo(p)?),
+                        (MarkKind::Tempo, p) => match p {
+                            MarkParameters::Text(t) if swing::parse(t).is_some() => {
+                                swings.push((i, swing::parse(t).flatten()));
+                            }
+                            _ => timing.tempo[i] = Some(tempo(p)?),
+                        },
                         (MarkKind::Fermata, MarkParameters::Numeric(n))
                             if (100..=1600).contains(n) =>
                         {
@@ -216,6 +263,7 @@ impl<'a> Context<'a> {
         }
         chords.sort_by_key(|c| (c.0, c.1.creation_order));
         piece.settle();
+        swing::apply(&mut piece, score, grid, &timing, &mut swings)?;
         Ok(Self {
             skipped,
             clock: timing.map(speed)?,
@@ -241,7 +289,7 @@ impl Timeline {
     /// This preserves tempo, dynamic state and notes sustained across the cut.
     pub fn piano(score: &Score, start: usize, speed: f64, preview: Option<usize>) -> Result<Self> {
         let Some(staff) = preview else {
-            return Self::play(score, start, speed, true);
+            return Self::play(score, start, speed, Options::default());
         };
         let grid = TickGrid::new(score)?;
         if staff >= score.staves().count() || start >= grid.end() {
@@ -257,16 +305,21 @@ impl Timeline {
             spans: vec![(0, start)],
             notes,
             end: realize::SAMPLE,
+            ..Self::default()
         })
     }
-    /// Plan the piece from `start`, following its form unless `repeats` is off.
-    pub fn play(score: &Score, start: usize, speed: f64, repeats: bool) -> Result<Self> {
+    /// Plan the piece from `start`, following its form unless told otherwise.
+    pub fn play(score: &Score, start: usize, speed: f64, options: Options) -> Result<Self> {
         let grid = TickGrid::new(score)?;
         if score.measures.is_empty() || score.instruments.is_empty() || start >= grid.end() {
             return Err("Unbekannte Besetzung");
         }
         let bounds = grid.bounds();
         let bar = grid.locate(start)?.0;
+        if options.stop.is_some_and(|b| b <= start || b > grid.end()) {
+            return Err("Ungültiger Bereich");
+        }
+        let repeats = !options.linear && options.stop.is_none();
         let mut runs = if repeats && !score.form_links.is_empty() {
             let broken = "Die Form ist nicht eindeutig";
             let form = form::Form::read(score, &grid).map_err(|_| broken)?;
@@ -303,20 +356,20 @@ impl Timeline {
         while runs.len() > 1 && runs.last().is_some_and(|r| bounds[r.from] >= last) {
             runs.pop();
         }
-        let mut line = Self {
-            frames: Vec::new(),
-            spans: Vec::new(),
-            notes: Vec::new(),
-            end: 0,
-        };
+        let mut line = Self::default();
+        let opening = &contexts[order[0]].clock;
+        line.count_in(&grid, score, start, opening.rate[start], options.count)?;
+        line.end = line.lead;
+        let mut exact = 0.;
         for (k, run) in runs.iter().enumerate() {
             let context = &contexts[order[k]];
             let closed = k + 1 < runs.len();
+            let stop = options.stop.filter(|_| !closed);
             let cut = Cut {
                 from: if k == 0 { start } else { bounds[run.from] },
-                to: bounds[run.to],
-                fresh: k > 0,
-                closed,
+                to: stop.unwrap_or(bounds[run.to]),
+                fresh: k > 0 || stop.is_some(),
+                closed: closed || stop.is_some(),
             };
             let clock = &context.clock;
             let origin = clock.starts[cut.from];
@@ -331,22 +384,57 @@ impl Timeline {
                 end: base + n.end,
                 ..n
             }));
-            let stop = if closed {
-                clock.starts[cut.to]
+            if options.click {
+                for (bar, &begin) in bounds.iter().enumerate().take(run.to).skip(run.from) {
+                    let beats = pulses(score, bar, begin)?;
+                    let beats = beats
+                        .into_iter()
+                        .filter(|b| (cut.from..cut.to).contains(&b.0));
+                    let clicks = beats.map(|(at, tone)| (base + clock.starts[at] - origin, tone));
+                    line.clicks.extend(clicks);
+                }
+            }
+            let (stop, precise) = if closed {
+                (clock.starts[cut.to], clock.exact[cut.to].0)
             } else {
-                clock.stops[last.min(cut.to)]
+                // Eine Schleife schließt am Taktstrich, sonst endet der letzte Ton.
+                let edge = bounds.iter().copied().find(|b| options.cycle && *b >= last);
+                let to = stop.unwrap_or(edge.unwrap_or(last).min(cut.to));
+                (clock.stops[to], clock.exact[to].1)
             };
+            exact += precise - clock.exact[cut.from].0;
             line.end = base + stop.saturating_sub(origin);
             if line.end > DAY {
                 return Err("Die Wiedergabe wäre länger als ein Tag.");
             }
         }
         line.frames.push(line.end);
+        line.cycle = options.cycle.then_some(exact);
         line.notes.sort_by_key(|n| (n.start, n.midi));
         if line.notes.is_empty() {
             return Err(SILENT);
         }
         Ok(line)
+    }
+    /// Full bars in the opening tempo.
+    fn count_in(
+        &mut self,
+        grid: &TickGrid<'_>,
+        score: &Score,
+        start: usize,
+        rate: f64,
+        bars: u8,
+    ) -> Result<()> {
+        let bar = grid.locate(start)?.0;
+        let length = grid.bounds()[bar + 1] - grid.bounds()[bar];
+        let frame = |tick: usize| (tick as f64 * rate).round_ties_even() as u64;
+        for k in 0..usize::from(bars.min(4)) {
+            for (at, tone) in pulses(score, bar, k * length)? {
+                self.clicks.push((frame(at), tone));
+            }
+            self.lead = frame((k + 1) * length);
+        }
+        Ok(())
     }
     /// Written position sounding at a frame.
     pub fn slot(&self, frame: u64) -> usize {
@@ -357,6 +445,18 @@ impl Timeline {
         let (first, slot) = self.spans[span.saturating_sub(1)];
         slot + index - first
     }
+}
+/// Beats of a bar from `start` on with the tone of their click.
+fn pulses(score: &Score, bar: usize, start: usize) -> Result<Vec<(usize, f64)>> {
+    let mut at = start;
+    let beats = TickGrid::beats(score.measures[bar].nominal())?.into_iter();
+    let pulse = beats.map(|beat| {
+        let tone = if at == start { 1760. } else { 1320. };
+        let pulse = (at, tone);
+        at += beat;
+        pulse
+    });
+    Ok(pulse.collect())
 }
 const SILENT: &str = "Keine spielbaren Noten ab dieser Position";
 /// Longest planned piece in frames.

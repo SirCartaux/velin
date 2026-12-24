@@ -28,7 +28,9 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Form (DEC-0043): Planer in `velin-playback/src/form.rs`, Abschnitte in `Timeline::play`, Befehl `SetFormCommand`, Anfragen `form` und `repeats` in `editor/form.rs`, Menü unter „Takte“ und `formCommand` in `Main.qml`.
 - Offen bei der Form: Haltebögen in mehrere Klammern (MS-169), Wiederholungen nach einem Sprung, Fine mit „Immer beenden“, Taktwiederholungszeichen, mehrere Sätze.
 - Messung vom 24. Dezember 2026 nach DEC-0042, gleiches Verfahren wie oben: Median bis zum fertigen Fensterbild 12,1 ms im Klavierstück (langsamster Wert 14,3 ms) und 22,1 ms im Quartett (26,8 ms), Kern 4,8 und 12,9 ms.
-- Nächster Schritt: Schleife, Einzähler, Metronom und Swing (MS-255 bis 261, W10.06, W10.11), danach Mehrtaktpausen im Auszug (MS-112, MS-113).
+- Transport (DEC-0044): `editor/transport.rs`, `velin_playback::Options` und `swing.rs`, Rundenlogik in `velin-audio`, Pausenblende in `PianoOutput::render`. Bedienung im Tempomenü und über `transportCommand` in `Main.qml`.
+- Offen beim Transport: Unterteilungen und eigener Pegel des Klicks, Schleife über Sprünge hinweg, Swing je System oder Stimme, Auswahl solo.
+- Nächster Schritt: Mehrtaktpausen im Auszug (MS-112, MS-113), danach Klänge je Instrument und Mischer (MS-263 bis 265).
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

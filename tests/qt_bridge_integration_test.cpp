@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "PianoOutput.h"
 #include "VelinBridge.h"
 #include "velin/ui_bridge.h"
 
@@ -21,10 +22,12 @@
 #include <QTest>
 #include <QUrl>
 #include <QtEndian>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
+#include <vector>
 
 // Zeitschritte einer Achtel im gemeinsamen Raster von Editor und Wiedergabe.
 constexpr int E = 24;
@@ -47,6 +50,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesSigns();
     void writesTexts();
     void buildsForm();
+    void loopsAndPauses();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -1336,6 +1340,77 @@ void QtBridgeIntegrationTest::buildsForm() {
     QCOMPARE(state().value(QStringLiteral("repeats")).toBool(), false);
     command(1, 8, "ohne form");
     QVERIFY(!bar(3, "close"));
+}
+void QtBridgeIntegrationTest::loopsAndPauses() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTest::keyClick(window, Qt::Key_N);
+    for (int i = 0; i < 8; ++i)
+        QTest::keyClick(window, Qt::Key_C + i % 5);
+    QTest::keyClick(window, Qt::Key_N);
+    root->setProperty("slot", 48);
+    root->setProperty("rangeEnd", 96);
+    QCOMPARE(root->property("rangeStop").toInt(), 144);
+    const auto command = [&](const char* text) {
+        QMetaObject::invokeMethod(root.get(), "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+        QCOMPARE(root->property("warning").toString(), QString());
+    };
+    command("schleife");
+    command("klick");
+    command("vorzählen 2");
+    QVERIFY(root->property("looped").toBool() && root->property("click").toBool());
+    QCOMPARE(root->property("countIn").toInt(), 2);
+    command("schleife aus");
+    command("klick aus");
+    command("vorzählen aus");
+    QCOMPARE(root->property("rangeEnd").toInt(), 96);
+    auto* loop = root->findChild<QObject*>(QStringLiteral("loopItem"));
+    QVERIFY(loop);
+    QMetaObject::invokeMethod(loop, "triggered");
+    QVERIFY(root->property("looped").toBool());
+    command("swing 2/3");
+    const auto marks = root->property("stateData").value<QJSValue>().toVariant().toMap();
+    const auto swing = marks.value(QStringLiteral("marks")).toList().constFirst().toMap();
+    QCOMPARE(swing.value(QStringLiteral("text")).toString(), QStringLiteral("Swing"));
+
+    // Pause blendet über 240 Frames aus und verliert keinen Ton.
+    const std::unique_ptr<VelinEditor, decltype(&velin_editor_free)> editor(velin_editor_new(),
+                                                                            velin_editor_free);
+    const auto ask = [&](const char* text) {
+        velin_editor_request(editor.get(), text, nullptr, [](void*, const char*) {});
+    };
+    ask(R"({"op":"insert","staff":0,"slot":0,"pitch":0,"length":0})");
+    PianoOutput plain;
+    PianoOutput held;
+    QVERIFY(!plain.pause(true));
+    plain.load(velin_player_new(editor.get(), 0, 1.0, -1), 0);
+    held.load(velin_player_new(editor.get(), 0, 1.0, -1), 0);
+    std::vector<float> whole(8000);
+    std::vector<float> parts(8000);
+    plain.render(whole.data(), 4000);
+    held.render(parts.data(), 1000);
+    QVERIFY(std::equal(parts.begin(), parts.begin() + 2000, whole.begin()));
+    QVERIFY(held.pause(true));
+    held.render(parts.data(), 512);
+    QVERIFY(std::any_of(parts.begin(), parts.begin() + 400, [](float x) { return x != 0.0F; }));
+    QVERIFY(
+        std::all_of(parts.begin() + 478, parts.begin() + 1024, [](float x) { return x == 0.0F; }));
+    const auto position = held.position();
+    held.render(parts.data(), 4000);
+    QVERIFY(std::all_of(parts.begin(), parts.end(), [](float x) { return x == 0.0F; }));
+    QCOMPARE(held.position(), position);
+    QVERIFY(held.pause(false));
+    held.render(parts.data(), 2000);
+    // Nach der Blende folgt genau der Ton hinter Frame 1240.
+    QVERIFY(std::equal(parts.begin() + 480, parts.begin() + 4000, whole.begin() + 2960));
 }
 void QtBridgeIntegrationTest::writesTexts() {
     VelinBridge bridge;

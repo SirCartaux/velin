@@ -1,6 +1,7 @@
 //! Ausführung der geschriebenen Noten: Haltebögen, klingende Längen,
 //! Akzente, Legatobögen, Verzierungen, Tremoli und Atemzeichen.
 use crate::level::Heard;
+use crate::swing::Swing;
 use crate::{Clock, Cut, Note, RATE, Result, Timing};
 use std::collections::{BTreeMap, HashMap};
 use velin_model::{
@@ -24,6 +25,29 @@ struct Sound<'a> {
     from: usize,
     to: usize,
     signs: Signs,
+    /// Swing, wenn dieser Einsatz ein Paar beginnt oder beendet.
+    leads: Option<Swing>,
+    trails: Option<Swing>,
+}
+impl Sound<'_> {
+    /// Frame des Einsatzes.
+    fn begin(&self, clock: &Clock) -> u64 {
+        match self.trails {
+            Some(s) => middle(clock, self.from - s.unit, s),
+            None => clock.starts[self.from],
+        }
+    }
+    /// Frame des geschriebenen Endes.
+    fn finish(&self, clock: &Clock) -> u64 {
+        match self.leads {
+            Some(s) => middle(clock, self.from, s),
+            None => clock.stops[self.to],
+        }
+    }
+}
+fn middle(clock: &Clock, from: usize, swing: Swing) -> u64 {
+    let (a, b) = (clock.starts[from], clock.stops[from + 2 * swing.unit]);
+    a + ((b - a) as f64 * swing.ratio).round_ties_even() as u64
 }
 #[derive(Default, Clone, Copy)]
 struct Signs {
@@ -105,6 +129,8 @@ impl<'a> Piece<'a> {
                             from,
                             to,
                             signs: Signs::default(),
+                            leads: None,
+                            trails: None,
                         });
                     }
                 }
@@ -146,6 +172,16 @@ impl<'a> Piece<'a> {
     }
     pub fn longest(&self, staff: usize, slot: usize) -> usize {
         self.spans[staff].get(&slot).copied().unwrap_or(0)
+    }
+
+    /// Verschiebt die Grenze zwischen zwei benachbarten Einsätzen.
+    pub fn swing(&mut self, first: ObjectId, second: ObjectId, swing: Swing) {
+        if let Some(&i) = self.index.get(&first) {
+            self.sounds[i].leads = Some(swing);
+        }
+        if let Some(&i) = self.index.get(&second) {
+            self.sounds[i].trails = Some(swing);
+        }
     }
 
     /// Ordnet ein an Einsätze gebundenes Zeichen zu.
@@ -298,7 +334,7 @@ impl<'a> Piece<'a> {
                 }
                 let release = self.release(clock, end, midi);
                 let note = Note {
-                    start: clock.starts[sound.from],
+                    start: sound.begin(clock),
                     end: release,
                     midi,
                     velocity: level.0,
@@ -335,20 +371,22 @@ impl<'a> Piece<'a> {
     /// Klingendes Ende eines Tons im Einsatz `i`.
     fn release(&self, clock: &Clock, i: usize, midi: u8) -> u64 {
         let sound = &self.sounds[i];
-        let (from, stop) = (clock.starts[sound.from], clock.stops[sound.to]);
+        let (from, stop) = (sound.begin(clock), sound.finish(clock));
         let full = stop - from;
         let signs = sound.signs;
         let end = match signs.gate() {
             Some(percent) => from + share(full, percent),
-            None if signs.legato && clock.starts[sound.to] == stop => match self.following(i) {
-                Some(next) => {
-                    let length = clock.stops[next.to] - clock.starts[next.from];
-                    let again = pitches(next.event).flatten().any(|p| p.1 == midi);
-                    let over = share(length, 5).min(u64::from(RATE) / 50);
-                    stop + if again { 0 } else { over }
+            None if signs.legato && clock.starts[sound.to] == clock.stops[sound.to] => {
+                match self.following(i) {
+                    Some(next) => {
+                        let length = next.finish(clock) - next.begin(clock);
+                        let again = pitches(next.event).flatten().any(|p| p.1 == midi);
+                        let over = share(length, 5).min(u64::from(RATE) / 50);
+                        stop + if again { 0 } else { over }
+                    }
+                    None => from + share(full, 92),
                 }
-                None => from + share(full, 92),
-            },
+            }
             None => from + share(full, 92),
         };
         let cut = if signs.breath {
