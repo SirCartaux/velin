@@ -736,6 +736,17 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
         notes.sort_unstable_by_key(|n| (n.0, n.2, n.1));
         let events = notes.into_iter();
         track.extend(events.map(|n| (n.0, Message::Note(channel, n.1, n.2))));
+        // Das Pedal hebt sich vor dem Anschlag und senkt sich danach.
+        for &(_, down, up) in line.pedals.iter().filter(|p| usize::from(p.0) == owner) {
+            for (frame, value) in [(up, 0), (down, 127)] {
+                let time = place(frame).0;
+                let at = track.partition_point(|e| {
+                    let first = matches!(e.1, Message::Name(_) | Message::Program(..));
+                    first || e.0 < time || value > 0 && e.0 == time
+                });
+                track.insert(at, (time, Message::Control(channel, 64, value)));
+            }
+        }
         tracks.push(track);
     }
     Ok((File { division, tracks }, worst))

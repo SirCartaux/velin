@@ -3167,3 +3167,257 @@ fn ms247_a_second_movement_starts_afresh() {
         (&json!(7), &json!("end"))
     );
 }
+/// MS-293: Wiederholung, Pedal, Tempowechsel und zwei Instrumente stehen in
+/// der MIDI-Datei in der Reihenfolge des Spiels.
+#[test]
+fn ms293_midi_files_carry_everything_in_playing_order() {
+    use velin_midi::Message;
+    let mut e = new(4, "4/4", &["piano", "violoncello"]);
+    for beat in 0..16 {
+        put(&mut e, 0, beat * Q, beat as i32 % 7, -2);
+        put(&mut e, 2, beat * Q, -7, -2);
+    }
+    for command in [
+        json!({"op":"form","kind":"repeat","first":0,"last":1,"count":2}),
+        json!({"op":"expression","staff":0,"slot":0,"end":3 * Q,"text":"pedal"}),
+        json!({"op":"expression","staff":0,"slot":4 * Q,"end":5 * Q,"text":"pedal"}),
+        json!({"op":"expression","staff":0,"slot":8 * Q,"text":"tempo 60"}),
+        json!({"op":"expression","staff":0,"slot":0,"text":"tempo 120"}),
+    ] {
+        ok(&mut e, command);
+    }
+    let path = std::env::var_os("VELIN_MIDI").map_or_else(
+        || std::env::temp_dir().join(format!("{}.mid", id().unwrap())),
+        PathBuf::from,
+    );
+    ok(&mut e, json!({"op":"midi","path":path}));
+    let file = velin_midi::File::read(&std::fs::read(&path).unwrap()).unwrap();
+    if std::env::var_os("VELIN_MIDI").is_none() {
+        std::fs::remove_file(path).unwrap();
+    }
+    let quarter = u64::from(file.division);
+    // Das Tempo zählt gespielte Viertel: Takt 3 beginnt nach vier Takten.
+    let tempi = file.tracks[0].iter().filter_map(|m| match m.1 {
+        Message::Tempo(t) => Some((m.0 / quarter, t)),
+        _ => None,
+    });
+    let tempi: Vec<_> = tempi.collect();
+    assert_eq!(tempi, [(0, 500_000), (16, 1_000_000)]);
+    let onsets = |track: usize| {
+        let all = file.tracks[track].iter().filter_map(|m| match m.1 {
+            Message::Note(_, pitch, 1..) => Some((m.0, pitch)),
+            _ => None,
+        });
+        all.collect::<Vec<_>>()
+    };
+    let order = [0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7]
+        .into_iter()
+        .chain(8..16);
+    let scale = [60, 62, 64, 65, 67, 69, 71];
+    let wanted = order.enumerate();
+    let wanted: Vec<_> = wanted
+        .map(|(i, n)| (i as u64 * quarter, scale[n % 7]))
+        .collect();
+    assert_eq!(onsets(1), wanted);
+    assert_eq!(onsets(2).len(), 24);
+    assert!(onsets(2).iter().all(|n| n.1 == 48));
+    // Zweimal zwei Pedale nur beim Klavier. Beim Wechsel hebt es sich, bevor
+    // der neue Ton klingt, und senkt sich danach.
+    let pedal = |track: usize| {
+        let all = file.tracks[track].iter().filter_map(|m| match m.1 {
+            Message::Control(_, 64, value) => Some((m.0 / quarter, value)),
+            _ => None,
+        });
+        all.collect::<Vec<_>>()
+    };
+    let once = [(0, 127), (4, 0), (4, 127), (6, 0)];
+    let again = once.map(|p| (p.0 + 8, p.1));
+    assert_eq!(pedal(1), [once, again].concat());
+    assert_eq!(pedal(2), []);
+    let at = |wanted: &dyn Fn(&Message) -> bool| {
+        let mut own = file.tracks[1].iter();
+        own.position(|m| m.0 == 4 * quarter && wanted(&m.1))
+            .unwrap()
+    };
+    let up = at(&|m| matches!(m, Message::Control(_, 64, 0)));
+    let strike = at(&|m| matches!(m, Message::Note(_, _, 1..)));
+    let down = at(&|m| matches!(m, Message::Control(_, 64, 127)));
+    assert!(up < strike && strike < down);
+    // Die Taste selbst geht am Ende ihres Notenwerts hoch.
+    let release = file.tracks[1].iter().find_map(|m| match m.1 {
+        Message::Note(_, 60, 0) => Some(m.0),
+        _ => None,
+    });
+    assert!(release.unwrap() <= quarter);
+}
+/// MS-280: Ein Projekt mit Bildern und zwei Auszügen kommt ohne Netz und
+/// ohne die ursprünglichen Dateien auf einem zweiten Rechner an.
+#[test]
+fn ms280_a_package_carries_pictures_and_excerpts() {
+    let folder = std::env::temp_dir().join(id().unwrap().to_string());
+    let files = drawings(&folder);
+    let mut e = new(12, "4/4", &["violin", "violoncello"]);
+    for bar in 0..12 {
+        put(&mut e, 0, bar * 4 * Q, bar as i32 % 5, 0);
+        put(&mut e, 1, bar * 4 * Q, -9, 0);
+    }
+    for (i, file) in files.iter().enumerate() {
+        ok(
+            &mut e,
+            json!({"op":"frame","bar":4 * i,"kind":"above","size":10,"path":file}),
+        );
+    }
+    // Jeder Auszug hat eine eigene Einrichtung.
+    for part in 0..2 {
+        ok(&mut e, json!({"op":"lens","part":part,"written":true}));
+        ok(
+            &mut e,
+            json!({"op":"paging","size":if part == 0 { 80 } else { 120 }}),
+        );
+    }
+    let seen = |e: &mut Editor| {
+        let mut all = Vec::new();
+        for part in [Value::Null, json!(0), json!(1)] {
+            ok(
+                e,
+                json!({"op":"lens","part":part,"written":!part.is_null()}),
+            );
+            let now = state(e);
+            all.push(json!([
+                now["frame"]["page"],
+                now["events"],
+                now["marks"],
+                now["bars"]
+            ]));
+        }
+        ok(e, json!({"op":"lens","part":null,"written":false}));
+        all
+    };
+    let own = seen(&mut e);
+    assert_eq!(own[1][0]["size"], 80);
+    assert_eq!(own[2][0]["size"], 120);
+    let path = folder.join("Projekt.velin");
+    ok(&mut e, json!({"op":"save","path":path}));
+    for file in &files {
+        std::fs::remove_file(file).unwrap();
+    }
+    // Der zweite Rechner kennt nur die eine Datei in einem anderen Ordner.
+    let other = std::env::temp_dir().join(id().unwrap().to_string());
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::rename(&path, other.join("Kopie.velin")).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    let mut again = Editor::new().unwrap();
+    ok(
+        &mut again,
+        json!({"op":"open","path":other.join("Kopie.velin")}),
+    );
+    std::fs::remove_dir_all(&other).unwrap();
+    assert_eq!(seen(&mut again), own);
+    let bytes = |e: &Editor| {
+        let all = e.session.document().resources.iter();
+        let own = all.filter_map(|r| r.content.as_ref());
+        let mut own: Vec<_> = own.map(|c| (c.name.clone(), c.bytes.clone())).collect();
+        own.sort();
+        own
+    };
+    assert_eq!(bytes(&again).len(), 3);
+    assert_eq!(bytes(&again), bytes(&e));
+}
+/// MS-287: Zwei Stimmen, Quintole, Text, Gabel und Überbindung behalten auf
+/// dem Weg durch MusicXML jeden Anker und jede rationale Dauer.
+#[test]
+fn ms287_musicxml_keeps_anchors_and_rational_lengths() {
+    let mut e = new(3, "4/4", &["piano"]);
+    for i in 0..5 {
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"voice":0,"slot":i * E * 4 / 5,"pitch":7 + i,"length":-3,"tuplet":[5,4]}),
+        );
+    }
+    put(&mut e, 0, 2 * Q, 9, -1);
+    put(&mut e, 0, 4 * Q, 9, -1);
+    ok(
+        &mut e,
+        json!({"op":"tie","staff":0,"voice":0,"slot":2 * Q,"length":-1}),
+    );
+    for beat in 0..8 {
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"voice":1,"slot":beat * Q,"pitch":0,"length":-2}),
+        );
+    }
+    write(&mut e, "text", 2 * Q, "dolce");
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":2 * Q,"text":"<"}),
+    );
+    // Alles Rationale aus dem Dokument selbst, ohne Umweg über das Raster.
+    let content = |e: &Editor| {
+        let score = &e.session.document().scores[0];
+        let mut all = Vec::new();
+        for (row, staff) in score.staves().enumerate() {
+            for (bar, measure) in staff.measures.iter().enumerate() {
+                for (voice, events) in measure.voices.voices.iter().enumerate() {
+                    for event in events {
+                        let ties = match &event.kind {
+                            EventKind::Chord { heads } => heads
+                                .iter()
+                                .map(|h| {
+                                    let tied = score.marks.iter().any(|m| {
+                                        m.kind == MarkKind::Tie
+                                            && matches!(m.anchor, MarkAnchor::TwoHeads { first, .. } if first == h.id())
+                                    });
+                                    (h.sounding.semitones(), tied)
+                                })
+                                .collect(),
+                            _ => Vec::new(),
+                        };
+                        let ratio = event.tuplet_ids.iter().filter_map(|id| {
+                            let own = score.tuplets.iter().find(|t| t.id() == *id)?;
+                            Some((own.ratio, own.start.offset(), own.end.offset()))
+                        });
+                        let ratio: Vec<_> = ratio.collect();
+                        all.push(format!(
+                            "{row}/{bar}/{voice} {} {:?} {:?} {ties:?} {ratio:?}",
+                            event.offset, event.base_value, event.dots
+                        ));
+                    }
+                }
+            }
+        }
+        all
+    };
+    let marks = |e: &mut Editor| {
+        let all = state(e)["marks"].as_array().unwrap().clone();
+        let own = all.iter().map(|m| {
+            let part = |name: &str| m[name].to_string();
+            [
+                part("kind"),
+                part("slot"),
+                part("end"),
+                part("staff"),
+                part("value"),
+            ]
+            .join(" ")
+        });
+        // Die Reihenfolge im Speicher sagt nichts über die Musik.
+        let mut own: Vec<_> = own.collect();
+        own.sort();
+        own
+    };
+    let path = std::env::temp_dir().join(format!("{}.musicxml", id().unwrap()));
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut again = Editor::new().unwrap();
+    let report = ok(&mut again, json!({"op":"import","path":path}));
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(report["selection"]["report"], json!([]));
+    let (own, back) = (content(&e), content(&again));
+    assert!(own[1].contains("1/10"), "{own:#?}");
+    assert_eq!(back, own);
+    assert_eq!(marks(&mut again), marks(&mut e));
+    assert!(marks(&mut e).len() >= 2);
+    assert_eq!(events(&mut again, 0), events(&mut e, 0));
+    // Und ein zweites Mal hinaus ergibt dieselbe Datei.
+    let text = |e: &Editor| super::musicxml::export(e.session.document()).unwrap();
+    assert_eq!(text(&again), text(&e));
+}

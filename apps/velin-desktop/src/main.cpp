@@ -2,14 +2,13 @@
 
 #include "Batch.h"
 #include "VelinBridge.h"
+#include "Works.h"
 #include "velin/ui_bridge.h"
 
 #include <QCoreApplication>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
-#include <QQmlApplicationEngine>
-#include <QQmlContext>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTextStream>
@@ -67,33 +66,31 @@ int main(int argc, char* argv[]) {
     }
     const bool smokeTest = arguments.contains(QStringLiteral("--smoke-test"));
 
-    VelinBridge bridge;
-    if (!smokeTest) {
-        bridge.useRecordedSounds();
-        bridge.enableMidi();
-        bridge.enableSettings(
-            QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
-            QStringLiteral("/Einstellungen.ini"));
-        bridge.enableTemplates(
-            QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
-            QStringLiteral("/Vorlagen"));
-        const auto folder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
-                            QStringLiteral("/Recovery");
-        if (const auto error = bridge.enableRecovery(folder); !error.isEmpty())
-            qWarning("Vélin: Automatische Sicherung nicht verfügbar: %s", qUtf8Printable(error));
+    const auto data = [](const char* name) {
+        return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
+               QString::fromLatin1(name);
+    };
+    // Jedes Fenster bekommt einen eigenen Dokumentkern mit denselben Ordnern.
+    Works works(
+        QUrl(QStringLiteral("qrc:/qt/qml/Velin/Desktop/qml/Main.qml")), [&](VelinBridge& bridge) {
+            if (smokeTest)
+                return;
+            bridge.useRecordedSounds();
+            bridge.enableMidi();
+            bridge.enableSettings(data("/Einstellungen.ini"));
+            bridge.enableTemplates(data("/Vorlagen"));
+            if (const auto error = bridge.enableRecovery(data("/Recovery")); !error.isEmpty())
+                qWarning("Vélin: Automatische Sicherung nicht verfügbar: %s",
+                         qUtf8Printable(error));
+        });
+    if (!works.open()) {
+        qCritical("Vélin: QML-Ressource Main.qml konnte nicht geladen werden.");
+        return 2;
     }
     if (const auto at = arguments.indexOf(QStringLiteral("--diagnose"));
         at >= 0 && at + 1 < arguments.size()) {
-        if (const auto error = bridge.diagnose(arguments.at(at + 1)); !error.isEmpty())
+        if (const auto error = works.bridge(0)->diagnose(arguments.at(at + 1)); !error.isEmpty())
             qWarning("Vélin: Kein Protokoll: %s", qUtf8Printable(error));
-    }
-    QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
-    engine.load(QUrl(QStringLiteral("qrc:/qt/qml/Velin/Desktop/qml/Main.qml")));
-
-    if (engine.rootObjects().isEmpty()) {
-        qCritical("Vélin: QML-Ressource Main.qml konnte nicht geladen werden.");
-        return 2;
     }
 
     if (smokeTest) {
@@ -102,9 +99,9 @@ int main(int argc, char* argv[]) {
 
     const int exitCode = application.exec();
     if (smokeTest && exitCode == 0) {
-        QTextStream(stdout) << "VELIN_SMOKE_OK core=" << bridge.coreVersion()
-                            << " abi=" << bridge.abiVersion()
-                            << " application=" << bridge.applicationName() << '\n';
+        QTextStream(stdout) << "VELIN_SMOKE_OK core=" << works.bridge(0)->coreVersion()
+                            << " abi=" << works.bridge(0)->abiVersion()
+                            << " application=" << works.bridge(0)->applicationName() << '\n';
     }
     return exitCode;
 }

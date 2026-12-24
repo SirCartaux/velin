@@ -14,6 +14,7 @@
 #include <QThreadPool>
 #include <QTimer>
 class ScorePage;
+class Works;
 #include <QString>
 #include <QUrl>
 
@@ -31,6 +32,21 @@ class VelinBridge final : public QObject {
     explicit VelinBridge(QObject* parent = nullptr);
 
     Q_INVOKABLE QString play(int slot, double speed, int previewStaff);
+    /// Spielt ohne Gerät und nur so weit, wie `advance` verlangt. Für Tests.
+    void hearSilently() {
+        m_silent = true;
+    }
+    void advance(int frames);
+    /// Verbindet das Fenster mit den übrigen offenen Werken.
+    void join(Works* works) {
+        m_works = works;
+    }
+    /// Öffnet ein weiteres Fenster, auf Wunsch mit einer Datei.
+    Q_INVOKABLE bool openWork(const QString& file = {});
+    /// Holt ein anderes Fenster nach vorn, das diese Datei schon zeigt.
+    Q_INVOKABLE bool showWork(const QString& file);
+    /// Offene Fenster, 0 ohne Verbindung.
+    Q_INVOKABLE int works() const;
     Q_INVOKABLE bool pause(bool paused);
     Q_INVOKABLE void stop();
     Q_INVOKABLE int position() const;
@@ -113,6 +129,8 @@ class VelinBridge final : public QObject {
     bool m_exporting = false;
     QString m_sound, m_templates;
     QPointer<ScorePage> m_page;
+    Works* m_works = nullptr;
+    bool m_silent = false;
     VelinEditor* m_editor = nullptr;
     int m_abiVersion;
     QString m_coreVersion;

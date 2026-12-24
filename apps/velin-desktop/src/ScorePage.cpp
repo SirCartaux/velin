@@ -1178,6 +1178,15 @@ void ScorePage::paint(QPainter* painter) {
         painter->restore();
     }
 }
+QImage ScorePage::preview(int page, int width, bool dark) const {
+    if (page < 0 || page >= pages() || m_bars.size() != m_geometry.size() * m_frame.staves.size())
+        return {};
+    QImage image(width, static_cast<int>(std::round(width * m_frame.height / m_frame.width)),
+                 QImage::Format_RGB32);
+    QPainter painter(&image);
+    draw(painter, width / m_frame.width, dark, page);
+    return image;
+}
 void ScorePage::prepare(QPdfWriter& pdf, const QString& title) const {
     pdf.setTitle(title);
     pdf.setCreator(QStringLiteral("Vélin"));

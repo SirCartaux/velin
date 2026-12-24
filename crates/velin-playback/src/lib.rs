@@ -62,6 +62,8 @@ pub struct Timeline {
     /// Stützpunkte in der Reihenfolge des Hörens, zuletzt das Ende.
     pub points: Vec<Point>,
     pub notes: Vec<Note>,
+    /// Channel and frames of every held pedal, in playing order.
+    pub pedals: Vec<(u16, u64, u64)>,
     pub end: u64,
     /// Metronome and count-in as frame and frequency.
     pub clicks: Vec<(u64, f64)>,
@@ -83,6 +85,9 @@ pub struct Options {
     pub click: bool,
     /// Bars counted in before the start.
     pub count: u8,
+    /// Keep the written release of notes under a pedal, for formats that
+    /// carry the pedal itself.
+    pub keys: bool,
 }
 fn dynamic(text: &str) -> Result<u8> {
     Ok(match text {
@@ -142,7 +147,9 @@ impl<'a> Context<'a> {
     }
     /// Notes released while the pedal is down sound until it comes up or the
     /// same key is struck again.
-    fn hold(&self, notes: &mut [Note], cut: Cut) {
+    /// Returns the pedals of this stretch as channel, first and last frame.
+    fn hold(&self, notes: &mut [Note], cut: Cut, keys: bool) -> Vec<(u16, u64, u64)> {
+        let mut held = Vec::new();
         let origin = self.clock.start(cut.from);
         let mut strikes: HashMap<(u16, u8), Vec<u64>> = HashMap::new();
         if !self.pedals.is_empty() {
@@ -157,7 +164,8 @@ impl<'a> Context<'a> {
             }
             let down = self.clock.start(from.max(cut.from)) - origin;
             let up = self.clock.stop(to.min(cut.to)) - origin;
-            for note in notes.iter_mut().filter(|n| n.channel == channel) {
+            held.push((channel, down, up));
+            for note in notes.iter_mut().filter(|n| n.channel == channel && !keys) {
                 if note.end > down && note.end < up {
                     let again = strikes[&(channel, note.midi)].iter().copied();
                     let next = again.filter(|s| *s >= note.end).min();
@@ -165,6 +173,7 @@ impl<'a> Context<'a> {
                 }
             }
         }
+        held
     }
     fn read(
         score: &'a Score,
@@ -421,7 +430,9 @@ impl Timeline {
                 slot,
             }));
             let mut notes = context.piece.play(score, clock, &context.heard, cut)?;
-            context.hold(&mut notes, cut);
+            let held = context.hold(&mut notes, cut, options.keys).into_iter();
+            line.pedals
+                .extend(held.map(|p| (p.0, base + p.1, base + p.2)));
             drums(score, &mut notes);
             notes.extend(chords::play(score, context, cut, last)?);
             // In eine Klammer gebundene Töne klingen weiter statt neu.

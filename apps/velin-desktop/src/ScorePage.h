@@ -25,6 +25,8 @@ class ScorePage final : public QQuickPaintedItem {
     void paint(QPainter* painter) override;
     QString exportFile(const QString& fileName, int from = 1, int to = 0) const;
     [[nodiscard]] int pages() const;
+    /// Eine Seite als kleines Bild, leer außerhalb des Stücks.
+    [[nodiscard]] QImage preview(int page, int width, bool dark) const;
     /// Titel und Papier eines PDFs, danach folgen beliebig viele Ansichten.
     void prepare(QPdfWriter& pdf, const QString& title) const;
     /// Alle Seiten der gezeigten Ansicht. `more` beginnt mit einer neuen Seite.

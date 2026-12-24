@@ -5,6 +5,8 @@ add_library(velin_qt_bridge STATIC
     src/Batch.h
     src/VelinBridge.cpp
     src/VelinBridge.h
+    src/Works.cpp
+    src/Works.h
     src/ScorePage.cpp
     src/ScorePage.h
     src/PianoOutput.cpp

@@ -22,6 +22,7 @@ impl Transport {
             cycle: wanted.cycle,
             click: wanted.click,
             count: wanted.count,
+            keys: false,
         }
     }
 }

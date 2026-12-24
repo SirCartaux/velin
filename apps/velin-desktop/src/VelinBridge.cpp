@@ -4,6 +4,7 @@
 
 #include "Printer.h"
 #include "ScorePage.h"
+#include "Works.h"
 #include "velin/ui_bridge.h"
 
 #include <QDateTime>
@@ -17,14 +18,39 @@
 #include <QJsonObject>
 #include <QPainter>
 #include <QPdfWriter>
+#include <QQmlEngine>
+#include <QQuickImageProvider>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSysInfo>
 #include <QTemporaryDir>
 #include <algorithm>
+#include <array>
 #include <iterator>
 
+namespace {
+/// Verkleinerte Seiten für die Übersicht: `image://page/<Seite>/<Stand>/<dunkel>`.
+class PageImages final : public QQuickImageProvider {
+  public:
+    explicit PageImages(ScorePage* page) : QQuickImageProvider(Image), m_page(page) {}
+    QImage requestImage(const QString& id, QSize* size, const QSize& wanted) override {
+        const auto parts = id.split(QLatin1Char('/'));
+        const auto image = m_page
+                               ? m_page->preview(parts.at(0).toInt(), std::max(16, wanted.width()),
+                                                 parts.last() == QLatin1String("1"))
+                               : QImage();
+        if (size)
+            *size = image.size();
+        return image;
+    }
+
+  private:
+    QPointer<ScorePage> m_page;
+};
+}  // namespace
 bool VelinBridge::hasOutput() const {
+    if (m_silent)
+        return true;
 #ifdef Q_OS_MACOS
     return QGuiApplication::platformName() != QStringLiteral("offscreen");
 #else
@@ -44,6 +70,10 @@ QString VelinBridge::play(int slot, double speed, int previewStaff) {
     const auto problem = loadInstruments();
     m_instruments->silence();
     auto* player = velin_player_new(m_editor, static_cast<uint32_t>(slot), speed, previewStaff);
+    if (m_silent) {
+        m_output.load(player, slot);
+        return player ? QString() : QStringLiteral("Ab hier stehen keine spielbaren Noten.");
+    }
     const auto result = m_output.start(player, slot);
     if (result.isEmpty() && previewStaff >= 0)
         m_previewStop.start(420);
@@ -51,6 +81,20 @@ QString VelinBridge::play(int slot, double speed, int previewStaff) {
     if (result.isEmpty() && previewStaff < 0 && !problem.isEmpty())
         emit audioExported(problem);
     return result;
+}
+void VelinBridge::advance(int frames) {
+    std::array<float, 1024> dropped{};
+    for (; frames > 0 && m_silent && m_output.position() >= 0; frames -= 512)
+        m_output.render(dropped.data(), static_cast<uint32_t>(std::min(frames, 512)));
+}
+bool VelinBridge::openWork(const QString& file) {
+    return m_works && (m_works->show(file) || m_works->open(file));
+}
+bool VelinBridge::showWork(const QString& file) {
+    return m_works && m_works->show(file, this);
+}
+int VelinBridge::works() const {
+    return m_works ? m_works->count() : 0;
 }
 bool VelinBridge::pause(bool paused) {
     return m_output.pause(paused);
@@ -128,6 +172,8 @@ void VelinBridge::attachPage(QObject* parent) {
     auto* item = qobject_cast<QQuickItem*>(parent);
     if (item && !m_page) {
         m_page = new ScorePage(item);
+        if (auto* engine = qmlEngine(item))
+            engine->addImageProvider(QStringLiteral("page"), new PageImages(m_page));
         request(QStringLiteral(R"({"op":"page"})"));
     }
 }

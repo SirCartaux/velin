@@ -926,7 +926,8 @@ impl Editor {
             Request::Midi { path } => {
                 let sounding = repeats::resolve(self.session.document())?;
                 let score = &sounding.scores[0];
-                let options = self.transport.options(self.linear, true);
+                let mut options = self.transport.options(self.linear, true);
+                options.keys = true;
                 let line = velin_playback::Timeline::play(score, 0, 1., options)?;
                 let (file, _) = midi::export(score, &line)?;
                 velin_format::replace_file(&path, &file.write())?;

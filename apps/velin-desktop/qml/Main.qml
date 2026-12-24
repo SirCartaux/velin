@@ -632,6 +632,11 @@ Window {
         const start=again>=0 ? again:stop===null && (fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>slot)) ? 0:slot
         startAt(start,countIn,stop)
     }
+    // Spielt nach der Pause genau dort weiter, wo sie den Klang anhielt.
+    function resume() {
+        if(paused && velinBridge.pause(false))paused=false
+        else play(false)
+    }
     function startAt(start,count,stop) {
         velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:count,stop:stop}))
         warning=velinBridge.play(start,speed,-1)
@@ -976,6 +981,8 @@ Window {
     }
     function openFile(path) {
         const own=/\.velin$/i.test(path)
+        // Dieselbe Datei steht nie in zwei Fenstern.
+        if(own && velinBridge.showWork(path))return true
         if(!send({op:own ? "open":"import",path:path}))return false
         resetPosition()
         const report=own ? []:stateData.selection.report
@@ -1166,7 +1173,7 @@ Window {
         target: velinBridge
         function onMidiDevicesChanged() { root.midiDevices=velinBridge.midiDevices() }
         function onMidiKey(pitch,velocity) {
-            if(velocity<1)return
+            if(velocity<1 || !root.active && velinBridge.works()>1)return
             if(!root.struck.includes(pitch))root.struck=root.struck.concat([pitch])
             if(!gathering.running)gathering.start()
         }
@@ -1324,7 +1331,16 @@ Window {
     }
     // Grundeinstellungen überdauern das Beenden.
     property bool ready: false
-    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,piano:pianoOpen,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent,midi:midiDevice,spelling:midiSpelling})
+    /// Datei beim Start und ob schon ein anderes Fenster offen ist.
+    property string startFile: ""
+    property bool companion: false
+    readonly property string workPath: stateData.path || ""
+    // Zuletzt geöffnete Dateien gelten für alle Fenster.
+    onActiveChanged: if(active && ready){const own=velinBridge.settings().recent;if(own)recent=own}
+    function openWindow(path) {
+        if(!velinBridge.openWork(path || ""))warning="Hier lässt sich kein weiteres Fenster öffnen."
+    }
+    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -1336,6 +1352,8 @@ Window {
         restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
         padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
+        pagesOpen=own.overview ?? pagesOpen; timeOpen=own.timeline ?? timeOpen; timeFolded=own.timeFolded ?? timeFolded; timeWidth=own.timeWidth ?? timeWidth
+        if(own.timeMeta && own.timeMeta.length===4)timeMeta=own.timeMeta
         midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
         ready=true
@@ -1357,6 +1375,7 @@ Window {
         scheme="light"; dark=false; whitePaper=false; english=false; saveDelay=500; folder=""; pianoOpen=false
         reduce=false; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
+        pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
         padsOpen=true; padNotes=false; midiDevice=""; midiSpelling=""
     }
     Component.onCompleted: {
@@ -1364,7 +1383,8 @@ Window {
         area.updateViewport()
         send({op:"state"})
         recall()
-        Qt.callLater(recoveryDialog.offer,false)
+        if(startFile)openFile(startFile)
+        else if(!companion)Qt.callLater(recoveryDialog.offer,false)
     }
 
     FileDialog {
@@ -1393,6 +1413,12 @@ Window {
             if(root.send({op:"save",path:velinBridge.localPath(selectedFile)}) && next)root.proceed(root.pending)
         }
         onRejected: root.proceedAfterSave=false
+    }
+    FileDialog {
+        id: windowDialog
+        nameFilters: openDialog.nameFilters
+        currentFolder: root.startFolder
+        onAccepted: root.openWindow(velinBridge.localPath(selectedFile))
     }
     FileDialog {
         id: exportDialog
@@ -1463,6 +1489,9 @@ Window {
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Preferences]; onActivated: settingsDialog.open() }
     Shortcut { enabled: root.scoreKeys; sequence: "Ctrl+I"; onActivated: root.toggleProperties() }
     Shortcut { sequences: [StandardKey.FullScreen]; onActivated: root.toggleFull() }
+    Shortcut { sequence: "Ctrl+Shift+N"; onActivated: root.openWindow() }
+    Shortcut { sequence: "Ctrl+Shift+O"; onActivated: windowDialog.open() }
+    Shortcut { enabled: root.scoreKeys; sequence: "Ctrl+Shift+M"; onActivated: root.pagesOpen=!root.pagesOpen }
     Shortcut { sequences: [StandardKey.New]; onActivated: root.guard("new") }
 
     function insertBars(after,count) {
@@ -3331,6 +3360,9 @@ Window {
             root.mixerOpen=!root.mixerOpen
             return
         }
+        if(input==="übersicht" || input==="seiten"){commands.close();pagesOpen=!pagesOpen;if(pagesOpen && seamless)warning="Die Seitenübersicht erscheint in der Seitenansicht.";return}
+        if(input==="zeitachse"){commands.close();timeOpen=!timeOpen;return}
+        if(input==="fenster"){commands.close();openWindow();return}
         if(input==="klavier"){commands.close();pianoOpen=!pianoOpen;if(pianoOpen && kit)warning="Das Klavier erscheint bei Zeilen mit Tonhöhen.";return}
         if(input==="einstellungen"){commands.close();Qt.callLater(settingsDialog.open);return}
         if(input==="pads" || input==="set"){
@@ -4001,6 +4033,8 @@ Window {
                     objectName: "openMenu"
                     y: parent.height; width: 420
                     MenuItem { text:"Datei wählen …   ⌘O"; onTriggered:root.guard("open") }
+                    MenuItem { objectName:"windowItem"; text:"In neuem Fenster …   ⇧⌘O"; onTriggered:windowDialog.open() }
+                    MenuItem { objectName:"blankItem"; text:"Leeres neues Fenster   ⇧⌘N"; onTriggered:root.openWindow() }
                     MenuItem { objectName:"versionsItem"; text:"Frühere Fassungen dieser Datei …"; enabled:!!root.stateData.path; onTriggered:root.guard("versions") }
                     MenuSeparator {}
                     Repeater {
@@ -4175,7 +4209,7 @@ Window {
 
     Rectangle {
         id: propertiesPanel
-        width: 304; height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight; y: 100; x: root.width-width
+        width: 304; height: area.height; y: 100; x: root.width-width
         z: 1
         visible: root.propertiesOpen
         Keys.onEscapePressed: root.closeProperties()
@@ -4405,6 +4439,291 @@ Window {
             }
         }
         }
+    }
+    // Seitenübersicht links und Zeitachse unten.
+    property bool pagesOpen: false
+    property bool timeOpen: false
+    readonly property bool pagesShown: pagesOpen && !seamless
+    // Seite in der Mitte des Fensters.
+    readonly property int pageInView: {
+        const y=area.contentY+area.height/2-sheet.y, x=area.contentX+area.width/2-sheet.x
+        const row=Math.max(0,Math.floor(y/(sheet.pageHeight+24))), column=Math.max(0,Math.min(sheet.across-1,Math.floor(x/(sheet.pageWidth+24))))
+        return Math.max(0,Math.min(pages-1,row*sheet.across+column))
+    }
+    function showPage(page) {
+        area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.pageTop(page)-12))
+        area.contentX=sheet.pageWidth+48<area.width ? Math.max(0,Math.min(area.contentWidth-area.width,sheet.x+sheet.columnLeft(page)-(area.width-sheet.pageWidth)/2)):sheet.x+sheet.columnLeft(page)-24
+    }
+    Rectangle {
+        id: pagesPanel
+        objectName: "pagesPanel"
+        width: 168; height: area.height; y: 100; z: 1
+        visible: root.pagesShown
+        color: root.surface
+        // Neue Bilder erst, wenn die Eingabe kurz ruht.
+        property int revision: 0
+        Timer { id: pagesTimer; interval: 300; onTriggered: ++pagesPanel.revision }
+        Connections { target: root; enabled: pagesPanel.visible; function onStateDataChanged() { pagesTimer.restart() } }
+        onVisibleChanged: if(visible){++revision;Qt.callLater(()=>pageList.positionViewAtIndex(root.pageInView,ListView.Contain))}
+        MouseArea { anchors.fill: parent }
+        ListView {
+            id: pageList
+            objectName: "pageList"
+            x: 20; width: parent.width-x-1; height: parent.height; clip: true; spacing: 10; topMargin: 10; bottomMargin: 10
+            model: pagesPanel.visible ? root.pages:0
+            currentIndex: root.pageInView
+            onCurrentIndexChanged: if(!moving)positionViewAtIndex(currentIndex,ListView.Contain)
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            delegate: AbstractButton {
+                id: pageThumb
+                required property int index
+                objectName: "thumb"+(index+1)
+                width: 128; height: sheet128.height+20
+                Accessible.name: "Seite "+(index+1)
+                Accessible.selected: index===root.pageInView
+                onClicked: root.showPage(index)
+                contentItem: Item {
+                    Rectangle {
+                        id: sheet128
+                        width: 128; height: Math.round(128*root.sheetPage.height/root.sheetPage.width)
+                        color: root.sheetPaper; border.width: pageThumb.index===root.pageInView || pageThumb.visualFocus ? 2:1
+                        border.color: pageThumb.index===root.pageInView || pageThumb.visualFocus ? root.ink:root.separator
+                        clip: true
+                        Image { anchors.fill: parent; anchors.margins: 1; cache: false; sourceSize.width: 256; source: "image://page/"+pageThumb.index+"/"+pagesPanel.revision+"/"+(root.darkPaper ? 1:0) }
+                        // Sichtbarer Ausschnitt des Fensters.
+                        Rectangle {
+                            objectName: "thumbView"+(pageThumb.index+1)
+                            readonly property real rate: sheet128.width/sheet.pageWidth
+                            readonly property real across: area.contentX-sheet.x-sheet.columnLeft(pageThumb.index)
+                            readonly property real down: area.contentY-sheet.y-sheet.pageTop(pageThumb.index)
+                            x: Math.max(0,across*rate); y: Math.max(0,down*rate)
+                            width: Math.min(sheet128.width,(across+area.width)*rate)-x; height: Math.min(sheet128.height,(down+area.height)*rate)-y
+                            visible: width>0 && height>0
+                            color: Qt.alpha(root.ink,0.08); border.color: Qt.alpha(root.ink,0.5); radius: 2
+                        }
+                    }
+                    Text { y: sheet128.height+3; width: 128; horizontalAlignment: Text.AlignHCenter; text: pageThumb.index+1; color: pageThumb.index===root.pageInView ? root.ink:root.muted; font.pixelSize: 11; font.weight: pageThumb.index===root.pageInView ? Font.DemiBold:Font.Normal }
+                }
+            }
+        }
+        Rectangle { x: parent.width-1; width: 1; height: parent.height; color: root.separator }
+    }
+    // Zeitachse: Metazeilen in eigener Reihenfolge, darunter je Instrument eine
+    // Zeile. Ein gefülltes Feld enthält Noten, ein leeres nur Pausen.
+    readonly property var timeKinds: ({tempo:"Tempo",meter:"Taktart",key:"Tonart",mark:"Marken"})
+    property var timeMeta: ["tempo","meter","key","mark"]
+    property bool timeFolded: false
+    property var timeHidden: []
+    property real timeWidth: 26
+    readonly property var timeLines: {
+        const list=[]
+        frame.staves.forEach((s,i)=>{
+            const last=list[list.length-1]
+            if(last && last.instrument===s.instrument)last.to=i
+            else list.push({instrument:s.instrument,name:s.name,from:i,to:i})
+        })
+        return list
+    }
+    readonly property var timeRows: timeLines.filter(l=>!timeHidden.includes(l.instrument))
+    // Angaben und gefüllte Felder je Takt, nur solange die Achse offen ist.
+    readonly property var timeFacts: {
+        if(!timeOpen || !stateData.bars)return {notes:[],tempo:{},meter:{},key:{},mark:{}}
+        const notes=frame.staves.map(()=>({})), facts={notes:notes,tempo:{},meter:{},key:{},mark:{}}
+        for(const e of stateData.events)if(e.pitches.length)notes[e.staff][barOf(e.slot)]=true
+        for(const m of stateData.marks){
+            if(m.kind==="tempo")facts.tempo[barOf(Math.min(m.slot,stateData.end-1))]=m.text || (/^\d+$/.test(m.value) ? "♩="+m.value:m.value)
+            else if(["mark","segno","coda","movement"].includes(m.kind))facts.mark[barOf(Math.min(m.slot,stateData.end-1))]=m.kind==="segno" ? "Segno":m.kind==="coda" ? "Coda":m.value
+        }
+        stateData.bars.forEach((b,i)=>{
+            const old=stateData.bars[i-1]
+            if(!old || old.numerator!==b.numerator || old.denominator!==b.denominator)facts.meter[i]=b.numerator+"/"+b.denominator
+            if(!old || old.key_name!==b.key_name)facts.key[i]=b.key_name
+        })
+        return facts
+    }
+    function moveMeta(kind,by) {
+        const list=timeMeta.slice(), at=list.indexOf(kind), to=Math.max(0,Math.min(list.length-1,at+by))
+        list.splice(at,1)
+        list.splice(to,0,kind)
+        timeMeta=list
+    }
+    function zoomTime(factor) {
+        const at=barOf(Math.min(slot,stateData.end-1)), before=at*timeWidth-timeView.contentX
+        timeWidth=Math.max(6,Math.min(120,timeWidth*factor))
+        timeView.contentX=Math.max(0,Math.min(timeView.contentWidth-timeView.width,at*timeWidth-before))
+    }
+    // Wählt ein Rechteck aus Zeilen und Takten auf der Seite.
+    function selectCells(one,two,first,last) {
+        const rows=[timeRows[Math.min(one,two)],timeRows[Math.max(one,two)]], bars=[stateData.bars[Math.min(first,last)],stateData.bars[Math.max(first,last)]]
+        if(!rows[0] || !rows[1] || !bars[0] || !bars[1] || proof)return
+        staff=rows[0].from; voice=0; slot=bars[0].start
+        blockTo(rows[1].to,bars[0].start,bars[1].start+bars[1].ticks)
+        block={from:rows[0].from,to:rows[1].to,slot:bars[0].start,end:bars[1].start+bars[1].ticks}
+        Qt.callLater(keepVisible)
+    }
+    Rectangle {
+        id: timePanel
+        objectName: "timePanel"
+        readonly property int rowHeight: 20
+        readonly property int side: 148
+        readonly property int metas: root.timeFolded ? 0:root.timeMeta.length
+        width: parent.width; height: Math.min(250,56+(metas+root.timeRows.length)*rowHeight+14)
+        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight; z: 1
+        visible: root.timeOpen && !root.proof
+        color: root.surface
+        Rectangle { width: parent.width; height: 1; color: root.separator }
+        MouseArea { anchors.fill: parent }
+        Row {
+            x: 8; y: 1; spacing: 2
+            Tool { objectName:"timeFold"; text:(root.timeFolded ? "▸":"▾")+"  Zeitachse"; hint:root.timeFolded ? "Tempo, Taktart, Tonart und Marken zeigen":"Tempo, Taktart, Tonart und Marken einklappen"; onClicked:root.timeFolded=!root.timeFolded }
+            Tool { objectName:"timeAll"; visible:root.timeHidden.length>0; text:root.timeHidden.length===1 ? "1 ausgeblendet":root.timeHidden.length+" ausgeblendet"; hint:"Alle Instrumente zeigen"; onClicked:root.timeHidden=[] }
+        }
+        Row {
+            anchors.right: parent.right; anchors.rightMargin: 8; y: 1; spacing: 2
+            Tool { objectName:"timeOut"; text:"−"; hint:"Mehr Takte zeigen"; onClicked:root.zoomTime(1/1.4) }
+            Tool { objectName:"timeIn"; text:"+"; hint:"Takte breiter zeigen"; onClicked:root.zoomTime(1.4) }
+            Tool { text:"×"; hint:"Zeitachse schließen (/zeitachse)"; onClicked:root.timeOpen=false }
+        }
+        Flickable {
+            id: timeSide
+            y: 34; width: timePanel.side; height: parent.height-y; clip: true
+            contentHeight: timeView.contentHeight; contentY: timeView.contentY; interactive: false
+            Column {
+                y: 20
+                Repeater {
+                    model: root.timeFolded ? []:root.timeMeta
+                    delegate: Item {
+                        id: metaRow
+                        required property string modelData
+                        required property int index
+                        objectName: "meta-"+modelData
+                        width: timePanel.side; height: timePanel.rowHeight; z: metaDrag.active ? 2:0
+                        Text { x:16; height:parent.height; verticalAlignment:Text.AlignVCenter; text:root.timeKinds[metaRow.modelData]; color:root.muted; font.pixelSize:12; opacity:metaDrag.active ? 0.5:1 }
+                        HoverHandler { id: metaHover; cursorShape: Qt.SizeVerCursor }
+                        // Ziehen ordnet die Zeilen, die Pfeile tun dasselbe.
+                        DragHandler { id: metaDrag; target: null; xAxis.enabled: false
+                            // Beim Loslassen ist der Weg schon gelöscht.
+                            property real way: 0
+                            onActiveTranslationChanged: if(active)way=activeTranslation.y
+                            onActiveChanged: if(active)way=0;else {const by=Math.round(way/timePanel.rowHeight);if(by)Qt.callLater(root.moveMeta,metaRow.modelData,by)} }
+                        Row {
+                            anchors.right: parent.right; visible: metaHover.hovered && !metaDrag.active
+                            Tool { objectName:"metaUp-"+metaRow.modelData; width:20; height:20; small:true; text:"↑"; hint:"Zeile nach oben"; enabled:metaRow.index>0; onClicked:root.moveMeta(metaRow.modelData,-1) }
+                            Tool { objectName:"metaDown-"+metaRow.modelData; width:20; height:20; small:true; text:"↓"; hint:"Zeile nach unten"; enabled:metaRow.index<root.timeMeta.length-1; onClicked:root.moveMeta(metaRow.modelData,1) }
+                        }
+                    }
+                }
+                Repeater {
+                    model: root.timeRows
+                    delegate: Item {
+                        id: nameRow
+                        required property var modelData
+                        width: timePanel.side; height: timePanel.rowHeight
+                        HoverHandler { id: nameRowHover }
+                        Text { x:16; width:parent.width-44; height:parent.height; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:nameRow.modelData.name; color:root.staff>=nameRow.modelData.from && root.staff<=nameRow.modelData.to ? root.ink:root.muted; font.pixelSize:12; font.weight:root.staff>=nameRow.modelData.from && root.staff<=nameRow.modelData.to ? Font.DemiBold:Font.Normal }
+                        Tool { objectName:"timeHide-"+nameRow.modelData.name; anchors.right:parent.right; anchors.rightMargin:4; width:20; height:20; small:true; text:"–"; hint:"In der Zeitachse ausblenden"; opacity:nameRowHover.hovered || visualFocus ? 1:0; enabled:root.timeRows.length>1; onClicked:root.timeHidden=root.timeHidden.concat(nameRow.modelData.instrument) }
+                    }
+                }
+            }
+        }
+        Flickable {
+            id: timeView
+            objectName: "timeView"
+            x: timePanel.side; y: 34; width: parent.width-x; height: parent.height-y; clip: true
+            contentWidth: Math.max(width,root.stateData.bars.length*root.timeWidth+12)
+            contentHeight: 20+(timePanel.metas+root.timeRows.length)*timePanel.rowHeight+12
+            boundsBehavior: Flickable.StopAtBounds; interactive: false
+            ScrollBar.horizontal: ScrollBar {}
+            ScrollBar.vertical: ScrollBar {}
+            onContentXChanged: cells.requestPaint()
+            onContentYChanged: cells.requestPaint()
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: event=>{
+                    const dx=event.pixelDelta.x || event.angleDelta.x/2, dy=event.pixelDelta.y || event.angleDelta.y/2
+                    if(event.modifiers & Qt.ControlModifier){root.zoomTime(Math.exp(dy*0.01));return}
+                    const side=Math.abs(dx)>Math.abs(dy) || timeView.contentHeight<=timeView.height
+                    if(side)timeView.contentX=Math.max(0,Math.min(timeView.contentWidth-timeView.width,timeView.contentX-(dx || dy)))
+                    else timeView.contentY=Math.max(0,Math.min(timeView.contentHeight-timeView.height,timeView.contentY-dy))
+                }
+            }
+            Canvas {
+                id: cells
+                objectName: "timeCells"
+                x: timeView.contentX; y: timeView.contentY; width: timeView.width; height: timeView.height
+                readonly property var facts: root.timeFacts
+                readonly property var look: [facts,root.timeRows,root.timeMeta,root.timeFolded,root.timeWidth,root.dark,root.block,root.slot,root.staff]
+                onLookChanged: requestPaint()
+                onPaint: {
+                    const c=getContext("2d"), w=root.timeWidth, h=timePanel.rowHeight, bars=root.stateData.bars, left=timeView.contentX, top=timeView.contentY
+                    c.reset()
+                    c.translate(-left,-top)
+                    const first=Math.max(0,Math.floor(left/w)), last=Math.min(bars.length-1,Math.ceil((left+width)/w))
+                    c.font="11px Inter"
+                    c.textBaseline="middle"
+                    const every=[1,2,5,10,20,50].find(n=>n*w>=28) || 100
+                    c.fillStyle=String(root.muted)
+                    for(let i=first;i<=last;++i)if(i%every===0)c.fillText(String(bars[i].number || ""),i*w+3,10)
+                    const metas=root.timeFolded ? []:root.timeMeta
+                    metas.forEach((kind,row)=>{
+                        const y=20+row*h, own=facts[kind]
+                        c.fillStyle=String(root.separator)
+                        c.fillRect(left,y+h-1,width,1)
+                        // Eine lange Angabe reicht bis zur nächsten.
+                        const at=Object.keys(own).map(Number)
+                        at.forEach((bar,k)=>{
+                            const next=at[k+1]===undefined ? bars.length:at[k+1], room=(next-bar)*w-6
+                            if(next<first || bar>last)return
+                            c.fillStyle=String(root.ink)
+                            c.fillRect(bar*w,y+3,2,h-7)
+                            let text=String(own[bar])
+                            while(text.length>1 && c.measureText(text).width>room)text=text.slice(0,-1)
+                            if(room>8)c.fillText(text,bar*w+5,y+h/2)
+                        })
+                    })
+                    root.timeRows.forEach((line,row)=>{
+                        const y=20+(metas.length+row)*h
+                        for(let i=first;i<=last;++i){
+                            let full=false
+                            for(let s=line.from;s<=line.to;++s)full=full || !!(facts.notes[s] || {})[i]
+                            if(full){c.fillStyle=root.dark ? "#9a9a9a":"#6d6d6d";c.fillRect(i*w+1,y+2,w-2,h-4)}
+                            else {c.strokeStyle=root.dark ? "#484848":"#d2d2d2";c.lineWidth=1;c.strokeRect(i*w+1.5,y+2.5,w-3,h-5)}
+                        }
+                    })
+                    // Auswahl oder Ort des Cursors.
+                    const own=root.block, y0=20+metas.length*h
+                    const rows=root.timeRows.map((l,i)=>i).filter(i=>own ? root.timeRows[i].to>=own.from && root.timeRows[i].from<=own.to:root.timeRows[i].from<=root.staff && root.timeRows[i].to>=root.staff)
+                    const from=root.barOf(own ? own.slot:Math.min(root.slot,root.stateData.end-1)), to=own ? root.barOf(own.end-1):from
+                    if(rows.length){c.strokeStyle=String(root.ink);c.lineWidth=2;c.strokeRect(from*w+1,y0+rows[0]*h+1,(to-from+1)*w-2,(rows[rows.length-1]-rows[0]+1)*h-2)}
+                }
+            }
+            MouseArea {
+                objectName: "timeMouse"
+                width: timeView.contentWidth; height: timeView.contentHeight
+                property var from: null
+                function cell(mouse) {
+                    return {row:Math.max(0,Math.min(root.timeRows.length-1,Math.floor((mouse.y-20)/timePanel.rowHeight)-timePanel.metas)),bar:Math.max(0,Math.min(root.stateData.bars.length-1,Math.floor(mouse.x/root.timeWidth)))}
+                }
+                onPressed: function(mouse) {
+                    const at=cell(mouse)
+                    area.forceActiveFocus()
+                    if(mouse.y<20+timePanel.metas*timePanel.rowHeight){
+                        from=null
+                        root.release()
+                        root.slot=root.stateData.bars[at.bar].start
+                        Qt.callLater(root.keepVisible)
+                        return
+                    }
+                    from=mouse.modifiers & Qt.ShiftModifier && root.block ? {row:Math.max(0,root.timeRows.findIndex(l=>l.to>=root.block.from)),bar:root.barOf(root.block.slot)}:at
+                    root.selectCells(from.row,at.row,from.bar,at.bar)
+                }
+                onPositionChanged: function(mouse) { if(from){const at=cell(mouse);root.selectCells(from.row,at.row,from.bar,at.bar)} }
+                onReleased: from=null
+                onCanceled: from=null
+            }
+        }
+        Rectangle { x: timePanel.side-1; y: 34; width: 1; height: parent.height-34; color: root.separator }
     }
     Rectangle {
         id: mixerPanel
@@ -4849,7 +5168,7 @@ Window {
     Flickable {
         id: area
         objectName: "scoreArea"
-        y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight
+        x: root.pagesShown ? pagesPanel.width:0; y: 100; width: parent.width-x-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight-(timePanel.visible ? timePanel.height:0)
         Accessible.name: "Noten"
         // Zuletzt angesagter Text.
         property string told: ""
@@ -4904,6 +5223,7 @@ Window {
                 if(key===Qt.Key_Left || key===Qt.Key_Right)root.shiftNotes({step:key===Qt.Key_Left ? -1:1})
                 else if(key===Qt.Key_Up || key===Qt.Key_Down)root.shiftNotes({to:Math.max(0,Math.min(root.frame.staves.length-1,root.staff+(key===Qt.Key_Up ? -1:1)))})
                 else if(key>=Qt.Key_1 && key<=Qt.Key_4)root.setVoice(key-Qt.Key_1)
+                else if(key===Qt.Key_Space && !event.isAutoRepeat)root.resume()
                 else return
                 event.accepted=true
                 return
@@ -5919,6 +6239,8 @@ Window {
                     MenuItem { text:"Seiten nebeneinander"; checkable:true; checked:root.pagesAcross===0; enabled:!root.seamless; onTriggered:root.pagesAcross=0 }
                     MenuSeparator {}
                     MenuItem { text:"Vollbild"; checkable:true; checked:root.visibility===Window.FullScreen; onTriggered:root.toggleFull() }
+                    MenuItem { objectName:"overviewItem"; text:"Seitenübersicht     ⇧⌘M"; checkable:true; checked:root.pagesOpen; enabled:!root.seamless; onTriggered:root.pagesOpen=!root.pagesOpen }
+                    MenuItem { objectName:"timeItem"; text:"Zeitachse"; checkable:true; checked:root.timeOpen; enabled:!root.proof; onTriggered:root.timeOpen=!root.timeOpen }
                     MenuItem { objectName:"sparingItem"; text:(root.sheetPage.sparing ? "✓  ":"")+"Leere Zeilen ausblenden"; enabled:root.frame.part===null; onTriggered:root.toggleSparing() }
                 }
             }

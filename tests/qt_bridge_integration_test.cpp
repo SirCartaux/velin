@@ -3,6 +3,7 @@
 #include "Batch.h"
 #include "PianoOutput.h"
 #include "VelinBridge.h"
+#include "Works.h"
 #include "velin/ui_bridge.h"
 
 #ifdef __APPLE__
@@ -24,6 +25,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRegularExpression>
@@ -91,6 +93,10 @@ class QtBridgeIntegrationTest final : public QObject {
     void setsUpPages();
     void keepsSignsApart();
     void framesPicturesAndMovements();
+    void opensSeveralWorks();
+    void jumpsInThePageOverview();
+    void showsTheTimeline();
+    void pausesFollowsAndRestarts();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -5830,6 +5836,313 @@ void QtBridgeIntegrationTest::framesPicturesAndMovements() {
     QTest::keyClick(window, Qt::Key_Escape);
 }
 
+void QtBridgeIntegrationTest::opensSeveralWorks() {
+    QTemporaryDir folder;
+    const auto page =
+        QUrl::fromLocalFile(QStringLiteral(VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml"));
+    Works works(page, [&](VelinBridge& bridge) {
+        bridge.enableSettings(folder.filePath(QStringLiteral("E.ini")));
+    });
+    QVERIFY(works.open());
+    QVERIFY(QTest::qWaitForWindowExposed(works.window(0)));
+    QVERIFY(works.bridge(0)->openWork());
+    QCOMPARE(works.count(), 2);
+    QVERIFY(QTest::qWaitForWindowExposed(works.window(1)));
+    const auto send = [&](int work, const QVariantMap& command) {
+        QVariant done;
+        QMetaObject::invokeMethod(works.window(work), "send", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, command));
+        return done.toBool();
+    };
+    const auto pitches = [&](int work) {
+        const auto state =
+            works.window(work)->property("stateData").value<QJSValue>().toVariant().toMap();
+        QList<int> found;
+        for (const auto& event : state[QStringLiteral("events")].toList())
+            for (const auto& pitch : event.toMap()[QStringLiteral("pitches")].toList())
+                found.append(pitch.toInt());
+        return found;
+    };
+    const auto insert = [&](int work, int slot, int pitch) {
+        return send(
+            work,
+            {{"op", "insert"}, {"staff", 0}, {"slot", slot}, {"pitch", pitch}, {"length", -2}});
+    };
+    QVERIFY(insert(0, 0, 0) && insert(1, 0, 4) && insert(0, 2 * E, 1) && insert(1, 2 * E, 5));
+    // Rückgängig in A berührt weder Noten noch Verlauf von B.
+    QVERIFY(send(0, {{"op", "undo"}}) && send(0, {{"op", "undo"}}));
+    QCOMPARE(pitches(0), QList<int>());
+    QCOMPARE(pitches(1), QList<int>({4, 5}));
+    QVERIFY(send(1, {{"op", "undo"}}));
+    QCOMPARE(pitches(1), QList<int>({4}));
+    QVERIFY(send(1, {{"op", "redo"}}) && send(0, {{"op", "redo"}}));
+    QCOMPARE(pitches(0), QList<int>({0}));
+    QCOMPARE(pitches(1), QList<int>({4, 5}));
+
+    // Eine offene Datei wird nach vorn geholt, nicht ein zweites Mal geladen.
+    const auto file = folder.filePath(QStringLiteral("B.velin"));
+    QVERIFY(send(1, {{"op", "save"}, {"path", file}}));
+    QCOMPARE(works.window(1)->property("workPath").toString(), file);
+    QVERIFY(works.bridge(0)->openWork(file));
+    QCOMPARE(works.count(), 2);
+    QVERIFY(works.bridge(0)->showWork(file));
+    QVERIFY(!works.bridge(1)->showWork(file));
+    QVariant opened;
+    QMetaObject::invokeMethod(works.window(0), "openFile", Q_RETURN_ARG(QVariant, opened),
+                              Q_ARG(QVariant, file));
+    QVERIFY(opened.toBool());
+    QCOMPARE(pitches(0), QList<int>({0}));
+
+    // Schließen beendet nur dieses Werk, danach lässt sich die Datei neu öffnen.
+    works.window(1)->close();
+    QTRY_COMPARE(works.count(), 1);
+    QCOMPARE(pitches(0), QList<int>({0}));
+    QVERIFY(works.bridge(0)->openWork(file));
+    QCOMPARE(works.count(), 2);
+    QCOMPARE(pitches(1), QList<int>({4, 5}));
+}
+void QtBridgeIntegrationTest::jumpsInThePageOverview() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"}, {"count", 120}, {"meter", "4/4"}, {"title", "Lang"}});
+    for (int i = 0; i < 120; ++i)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", 8 * i * E}, {"pitch", i % 7}, {"length", 0}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QVERIFY(window->property("pages").toInt() >= 4);
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    const auto wide = area->width();
+    window->setProperty("pagesOpen", true);
+    QTRY_VERIFY(bench.item(QStringLiteral("thumb3")));
+    QCOMPARE(area->x(), 168.);
+    QCOMPARE(area->width(), wide - 168);
+    QCOMPARE(window->property("pageInView").toInt(), 0);
+    // Das kleine Bild zeigt wirklich Noten.
+    auto* provider =
+        static_cast<QQuickImageProvider*>(bench.engine.imageProvider(QStringLiteral("page")));
+    QVERIFY(provider);
+    QSize size;
+    const auto small = provider->requestImage(QStringLiteral("2/1/0"), &size, QSize(256, 0));
+    QCOMPARE(size, QSize(256, 362));
+    int dark = 0;
+    for (int y = 0; y < small.height(); ++y)
+        for (int x = 0; x < small.width(); ++x)
+            dark += qGray(small.pixel(x, y)) < 160;
+    QVERIFY(dark > 100);
+    QVERIFY(provider->requestImage(QStringLiteral("99/1/0"), &size, QSize(256, 0)).isNull());
+
+    QVERIFY(bench.click(QStringLiteral("thumb3")));
+    QTRY_COMPARE(window->property("pageInView").toInt(), 2);
+    QTRY_VERIFY(bench.item(QStringLiteral("thumbView3")));
+    const auto top = bench.item(QStringLiteral("thumbView3"))->y();
+    bench.shoot(QStringLiteral("overview"));
+    // Das Sichtfenster folgt dem Scrollen, auch auf die nächste Seite.
+    area->setProperty("contentY", area->property("contentY").toDouble() + 200);
+    QVERIFY(bench.item(QStringLiteral("thumbView3"))->y() > top);
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    area->setProperty("contentY", area->property("contentY").toDouble() +
+                                      sheet->property("pageHeight").toInt());
+    QCOMPARE(window->property("pageInView").toInt(), 3);
+    QTRY_VERIFY(bench.item(QStringLiteral("thumbView4")));
+    // Ohne Seiten gibt es nichts zu übersehen.
+    window->setProperty("viewMode", 3);
+    QTRY_VERIFY(!bench.item(QStringLiteral("pagesPanel")));
+    QCOMPARE(area->x(), 0.);
+}
+void QtBridgeIntegrationTest::showsTheTimeline() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 12},
+                {"meter", "4/4"},
+                {"title", "Achse"},
+                {"ensemble", QJsonArray{"flute", "violin", "violoncello"}}});
+    for (int staff = 0; staff < 3; ++staff)
+        for (int bar = 0; bar < 12; ++bar)
+            if (staff != 0 || bar != 5)
+                bench.send({{"op", "insert"},
+                            {"staff", staff},
+                            {"slot", 8 * bar * E},
+                            {"pitch", 0},
+                            {"length", -2}});
+    bench.send({{"op", "expression"}, {"staff", 0}, {"slot", 5 * 8 * E}, {"text", "tempo 96"}});
+    bench.send({{"op", "meter"}, {"first", 8}, {"last", 11}, {"text", "3/4"}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    window->setProperty("timeOpen", true);
+    QTRY_VERIFY(bench.item(QStringLiteral("timeCells")));
+    const auto facts = [&] {
+        return window->property("timeFacts").value<QJSValue>().toVariant().toMap();
+    };
+    QCOMPARE(facts()[QStringLiteral("tempo")].toMap()[QStringLiteral("5")].toString(),
+             QStringLiteral("♩=96"));
+    QCOMPARE(facts()[QStringLiteral("meter")].toMap()[QStringLiteral("8")].toString(),
+             QStringLiteral("3/4"));
+    const auto notes = facts()[QStringLiteral("notes")].toList();
+    QVERIFY(!notes[0].toMap().contains(QStringLiteral("5")));
+    QVERIFY(notes[0].toMap().contains(QStringLiteral("4")));
+    QVERIFY(notes[1].toMap().contains(QStringLiteral("5")));
+
+    // Der Mittelpunkt einer Zelle im Fenster, gezählt ab null.
+    const auto cell = [&](int row, int bar) {
+        auto* view = bench.item(QStringLiteral("timeView"));
+        const auto w = window->property("timeWidth").toDouble();
+        const int metas = window->property("timeFolded").toBool() ? 0 : 4;
+        const QPointF at((bar + 0.5) * w - view->property("contentX").toDouble(),
+                         20 + (metas + row + 0.5) * 20 - view->property("contentY").toDouble());
+        return view->mapToScene(at).toPoint();
+    };
+    bench.shoot(QStringLiteral("timeline"));
+    // Leere und gefüllte Zellen sehen verschieden aus.
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        const auto shot = window->grabWindow();
+        const auto rate = shot.devicePixelRatio();
+        const auto tone = [&](int row, int bar) {
+            return qGray(shot.pixel((QPointF(cell(row, bar)) * rate).toPoint()));
+        };
+        QVERIFY(tone(0, 5) > tone(0, 4) + 60);
+        QVERIFY(std::abs(tone(1, 5) - tone(0, 4)) < 10);
+    }
+    // Ziehen über Takte 3 bis 5 und zwei Instrumente.
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, cell(1, 2));
+    QTest::mouseMove(window, cell(1, 3));
+    QTest::mouseMove(window, cell(2, 4));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, cell(2, 4));
+    const auto block = window->property("block").value<QJSValue>().toVariant().toMap();
+    QCOMPARE(block[QStringLiteral("from")].toInt(), 1);
+    QCOMPARE(block[QStringLiteral("to")].toInt(), 2);
+    QCOMPARE(block[QStringLiteral("slot")].toInt(), 2 * 8 * E);
+    QCOMPARE(block[QStringLiteral("end")].toInt(), 5 * 8 * E);
+    bench.shoot(QStringLiteral("selected"));
+
+    // Anpassen lässt die Taktposition des Cursors stehen.
+    const auto order = [&] {
+        return window->property("timeMeta").value<QJSValue>().toVariant().toStringList();
+    };
+    auto* tempo = bench.item(QStringLiteral("meta-tempo"));
+    QVERIFY(tempo);
+    const auto from = tempo->mapToScene(QPointF(40, 10)).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    for (int y = 4; y <= 44; y += 8)
+        QTest::mouseMove(window, from + QPoint(0, y));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, from + QPoint(0, 44));
+    QTRY_COMPARE(order(), QStringList({"meter", "key", "tempo", "mark"}));
+    QMetaObject::invokeMethod(window, "moveMeta", Q_ARG(QVariant, "tempo"), Q_ARG(QVariant, 1));
+    QCOMPARE(order(), QStringList({"meter", "key", "mark", "tempo"}));
+    QVERIFY(bench.click(QStringLiteral("timeFold")));
+    QTRY_VERIFY(!bench.item(QStringLiteral("meta-tempo")));
+    auto* view = bench.item(QStringLiteral("timeView"));
+    const auto seen = [&] {
+        return 2.5 * window->property("timeWidth").toDouble() -
+               view->property("contentX").toDouble();
+    };
+    const auto rows = [&] {
+        return window->property("timeRows").value<QJSValue>().toVariant().toList().size();
+    };
+    QCOMPARE(rows(), 3);
+    window->setProperty("timeHidden", QVariantList{QVariant::fromValue(window->property("timeRows")
+                                                                           .value<QJSValue>()
+                                                                           .property(0)
+                                                                           .property("instrument")
+                                                                           .toVariant())});
+    QTRY_COMPARE(rows(), 2);
+    QVERIFY(bench.click(QStringLiteral("timeIn")));
+    QVERIFY(bench.click(QStringLiteral("timeIn")));
+    QCOMPARE(window->property("slot").toInt(), 2 * 8 * E);
+    QVERIFY(seen() > 0 && seen() < view->width());
+    // Die erste sichtbare Zeile ist jetzt die Violine.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, cell(0, 3));
+    QCOMPARE(window->property("staff").toInt(), 1);
+    QCOMPARE(window->property("slot").toInt(), 3 * 8 * E);
+    QVERIFY(bench.click(QStringLiteral("timeAll")));
+    QTRY_COMPARE(rows(), 3);
+}
+void QtBridgeIntegrationTest::pausesFollowsAndRestarts() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"}, {"count", 40}, {"meter", "4/4"}, {"title", "Lauf"}});
+    for (int i = 0; i < 160; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", 2 * i * E},
+                    {"pitch", i % 7},
+                    {"length", -2}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    const auto playing = [&] { return window->property("playing").toBool(); };
+    const auto at = [&] { return window->property("playingSlot").toInt(); };
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    area->forceActiveFocus();
+
+    // Ab der Mitte starten, anhalten und am selben Punkt weiterspielen.
+    window->setProperty("slot", 160 * E);
+    QTest::keyClick(window, Qt::Key_Space);
+    QVERIFY(playing());
+    QCOMPARE(bench.bridge.position(), 160 * E);
+    bench.bridge.advance(48000);
+    const auto held = bench.bridge.position();
+    QVERIFY(held > 161 * E);
+    QTRY_COMPARE(at(), held);
+    QTest::keyClick(window, Qt::Key_Space);
+    QVERIFY(window->property("paused").toBool());
+    bench.bridge.advance(96000);
+    const auto still = bench.bridge.position();
+    QVERIFY(still >= held && still < held + E / 4);
+    QTest::keyClick(window, Qt::Key_Space, Qt::AltModifier);
+    QVERIFY(playing() && !window->property("paused").toBool());
+    QCOMPARE(bench.bridge.position(), still);
+    bench.bridge.advance(512);
+    QVERIFY(bench.bridge.position() >= still && bench.bridge.position() < still + E / 4);
+
+    // Die Ansicht folgt dem Einsatz in spätere Systeme, die Auswahl bleibt.
+    window->setProperty("slot", 2 * E);
+    window->setProperty("staff", 0);
+    window->setProperty("rangeEnd", -1);
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, true));
+    window->setProperty("slot", 2 * E);
+    window->setProperty("rangeEnd", 6 * E);
+    const auto row = [&](int slot) {
+        QVariant answer;
+        QMetaObject::invokeMethod(window, "rowOf", Q_RETURN_ARG(QVariant, answer),
+                                  Q_ARG(QVariant, slot));
+        return answer.toInt();
+    };
+    const auto before = area->property("contentY").toDouble();
+    while (playing() && row(at()) < 6) {
+        bench.bridge.advance(24000);
+        QTRY_COMPARE(at(), bench.bridge.position());
+    }
+    QVERIFY(playing());
+    QTRY_VERIFY(area->property("contentY").toDouble() > before);
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    QVariant height;
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, height), Q_ARG(QVariant, at()),
+                              Q_ARG(QVariant, 0));
+    const auto line = sheet->y() + sheet->property("unit").toDouble() * height.toDouble() -
+                      area->property("contentY").toDouble();
+    QVERIFY(line > 0 && line < area->height());
+    QCOMPARE(window->property("slot").toInt(), 2 * E);
+    QCOMPARE(window->property("rangeEnd").toInt(), 6 * E);
+
+    // Ein Klick beim Spielen setzt die Wiedergabe an dieser Note fort.
+    const int wanted = at() / (8 * E) * 8 * E + 4 * E;
+    QVariant across;
+    QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, across),
+                              Q_ARG(QVariant, wanted));
+    const auto unit = sheet->property("unit").toDouble();
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, height),
+                              Q_ARG(QVariant, wanted), Q_ARG(QVariant, 0));
+    const auto pitch = wanted / (2 * E) % 7;
+    const auto spot = sheet->mapToScene(
+        QPointF(across.toDouble() * unit, (height.toDouble() + (6 - pitch) * 14. / 3) * unit));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot.toPoint());
+    QVERIFY(playing());
+    QCOMPARE(window->property("slot").toInt(), wanted);
+    QCOMPARE(bench.bridge.position(), wanted);
+    window->setProperty("playing", false);
+}
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     QtBridgeIntegrationTest test;

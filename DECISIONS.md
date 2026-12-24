@@ -664,6 +664,16 @@ Bilder liegen als eigene Dateien im Ordner `media` des Pakets, ihre Maße liest 
 
 Sätze nutzen die vorhandenen Abschnitte des Modells in einem gemeinsamen Taktverlauf. Der Anfang eines Satzes löst keine alte Vorzeichnung auf und nennt die Taktart neu. Die Pause geht als Unterbrechung vor dem ersten Schlag in Wiedergabe und Audioexport ein.
 
+### DEC-0081 — Mehrere Werke, Seitenübersicht und Zeitachse
+
+Jedes offene Werk hat ein eigenes Fenster mit eigenem Dokumentkern, eigener Oberfläche und eigenem Verlauf (`Works`). Gemeinsam sind nur Einstellungen, Vorlagen und der Sicherungsordner, dessen Dateien je Sitzung gesperrt sind. Dieselbe Datei steht nie in zwei Fenstern, sonst überschriebe eine Fassung die andere. Gespielte MIDI-Tasten gelten bei mehreren Fenstern nur für das aktive. Nur das erste Fenster bietet Wiederherstellungen an.
+
+Die Seitenübersicht zeichnet ihre Bilder mit derselben Seite wie das Blatt (`ScorePage::preview`), nur für sichtbare Einträge und erst 300 ms nach der letzten Änderung. Die Zeitachse rechnet ihre Angaben nur, solange sie offen ist. Ihre Reihenfolge, Breite und Einklappung gehören zum Programm und nicht zum Werk, ausgeblendete Instrumente gelten bis zum Schließen.
+
+Die Leertaste beginnt nach einer Pause weiterhin an der letzten Startstelle, `⌥ Leertaste` spielt an der angehaltenen Stelle weiter. MIDI-Dateien tragen das Haltepedal als Controller 64, die Noten enden dort mit der Taste statt mit dem Pedal. Beim Pedalwechsel hebt es sich vor dem Anschlag und senkt sich danach.
+
+Für Tests spielt die Brücke ohne Gerät genau so viele Samples, wie verlangt werden (`hearSilently`, `advance`).
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
