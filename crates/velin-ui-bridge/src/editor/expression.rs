@@ -213,6 +213,19 @@ pub(super) fn apply(
     Ok(())
 }
 
+/// Zeichen der gezeigten Zeilen. Tempo gilt für alle und steht immer oben.
+pub(super) fn within(marks: Vec<Value>, shown: &std::ops::Range<usize>) -> Vec<Value> {
+    let place = |mut mark: Value| {
+        if mark["kind"] != "tempo" {
+            let staff = usize::try_from(mark["staff"].as_u64()?).ok()?;
+            let row = shown.contains(&staff).then(|| staff - shown.start)?;
+            mark["staff"] = row.into();
+        }
+        Some(mark)
+    };
+    marks.into_iter().filter_map(place).collect()
+}
+
 pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
     // Erste Zeile jedes Instruments, dort steht seine Dynamik.
     let mut tops = std::collections::HashMap::new();

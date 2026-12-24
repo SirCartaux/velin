@@ -3,6 +3,7 @@
 //! Invisible time gaps are filled graphically, without creating score events.
 #![forbid(unsafe_code)]
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 const SPACE: f64 = 1120.0 * 1.75 / 210.0;
@@ -28,6 +29,9 @@ pub struct Bar {
     pub key: [i8; 7],
     /// Previous signature whose surplus signs need naturals, else 0.
     pub cancel: i8,
+    /// Own signature and cancelled signature of each staff, if transposing
+    /// instruments are shown as written. Empty when all staves agree.
+    pub staves: Vec<(i8, i8)>,
     /// Whether a signature is printed in front of this bar.
     pub signature: bool,
     pub key_x: f64,
@@ -70,6 +74,7 @@ impl Bar {
             fifths: 0,
             key: [0; 7],
             cancel: 0,
+            staves: Vec::new(),
             signature: false,
             key_x: 119.,
             meter_x: 141.,
@@ -142,9 +147,30 @@ impl Bar {
             })
             .collect()
     }
+    /// The bar with the signature of one staff.
+    pub fn of_staff(&self, line: usize) -> Cow<'_, Self> {
+        let Some(&(fifths, cancel)) = self.staves.get(line) else {
+            return Cow::Borrowed(self);
+        };
+        let mut key = [0; 7];
+        for step in 0..fifths.unsigned_abs().min(7) {
+            // F C G D A E H als Stufen, B-Tonarten beginnen am anderen Ende.
+            let step = if fifths > 0 { step } else { 6 - step };
+            key[usize::from((3 + 4 * step) % 7)] = fifths.signum();
+        }
+        Cow::Owned(Self {
+            fifths,
+            cancel,
+            key,
+            ..self.clone()
+        })
+    }
     fn signature_width(&self) -> f64 {
-        let glyphs = self.signature_glyphs();
-        glyphs.last().map_or(0., |g| g.1 + advance(g.0))
+        let width = |line: usize| {
+            let glyphs = self.of_staff(line).signature_glyphs();
+            glyphs.last().map_or(0., |g| g.1 + advance(g.0))
+        };
+        (0..self.staves.len().max(1)).map(width).fold(0., f64::max)
     }
 }
 /// Notes of one staff: height of its middle line and one list per bar.
@@ -170,8 +196,9 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
     // Je Einsatz der Platz links und rechts des Kopfes in sp.
     let mut onsets = BTreeMap::from([(0, (0., 0.))]);
     let mut fine = false;
-    for &(middle, bars) in lines {
+    for (line, &(middle, bars)) in lines.iter().enumerate() {
         let entries = bars.get(index).map_or(&[][..], |e| e);
+        let bar = &*bar.of_staff(line);
         let Ok(voices) = arrange(entries, bar, middle) else {
             continue;
         };
@@ -230,6 +257,14 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
         let before = if i == 0 { 0 } else { bars[i - 1].fifths };
         bars[i].cancel = if before == bars[i].fifths { 0 } else { before };
         bars[i].signature = before != bars[i].fifths;
+        for line in 0..bars[i].staves.len() {
+            let own = bars[i].staves[line].0;
+            let before = match i {
+                0 => 0,
+                _ => bars[i - 1].staves.get(line).map_or(0, |s| s.0),
+            };
+            bars[i].staves[line].1 = if before == own { 0 } else { before };
+        }
     }
     let meter = |b: &Bar| match (b.changed, b.numerator >= 10) {
         (false, _) => 0.,
@@ -687,6 +722,8 @@ impl Plan {
                 match sign {
                     -1 => '\u{e260}',
                     1 => '\u{e262}',
+                    -2 => '\u{e264}',
+                    2 => '\u{e263}',
                     _ => '\u{e261}',
                 },
                 onset - note.pull - 1.25 - col as f64 * 1.25,

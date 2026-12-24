@@ -51,6 +51,10 @@ fn bar_text((bar, name): &(Bar, String)) -> Result<String> {
     let mut value = serde_json::to_value(bar)?;
     value["key_name"] = name.clone().into();
     value["key_glyphs"] = serde_json::to_value(bar.signature_glyphs())?;
+    if !bar.staves.is_empty() {
+        let own = (0..bar.staves.len()).map(|line| bar.of_staff(line).signature_glyphs());
+        value["key_lines"] = serde_json::to_value(own.collect::<Vec<_>>())?;
+    }
     Ok(value.to_string())
 }
 /// Kleinster zusammenhängender Austausch als `[Beginn, Anzahl, [neu]]`.
@@ -70,7 +74,7 @@ impl Editor {
         let view = self.collect()?;
         let bars = view.bars.iter().map(bar_text).collect::<Result<Vec<_>>>()?;
         let mut state = self.head(&view);
-        state["frame"] = ensemble::frame(&self.session.document().scores[0])?;
+        state["frame"] = ensemble::frame(&self.session.document().scores[0], &self.lens)?;
         state["bars"] = serde_json::from_str(&format!("[{}]", bars.join(",")))?;
         state["events"] = serde_json::from_str(&format!("[{}]", view.events.join(",")))?;
         let plans = self.layout.iter().map(|cache| cache.plan());
@@ -117,7 +121,7 @@ impl Editor {
             .unwrap_or_else(|e| json!({"error":e.to_string()}).to_string())
     }
     fn deliver(&mut self, since: Option<u64>, selection: &Value) -> Result<String> {
-        let frame = ensemble::frame(&self.session.document().scores[0])?;
+        let frame = ensemble::frame(&self.session.document().scores[0], &self.lens)?;
         let reframed = frame != self.link.frame;
         if reframed {
             self.layout.clear();
@@ -224,7 +228,16 @@ impl Editor {
             .map(|(i, m)| meter::bar(m.nominal(), grid.bounds()[i]))
             .collect::<Result<Vec<_>>>()?;
         let key_names = key::apply_to_bars(score, &mut bars)?;
-        let count = score.staves().count();
+        let shown = self.lens.staves(score);
+        let count = shown.len();
+        if self.lens.written {
+            for bar in &mut bars {
+                let own = shown
+                    .clone()
+                    .map(|s| lens::written_key(score, s, bar.fifths));
+                bar.staves = own.map(|key| (key.0, 0)).collect();
+            }
+        }
         if self.layout.len() != count * bars.len() {
             self.layout.clear();
             self.layout
@@ -234,6 +247,9 @@ impl Editor {
         let mut lines = Vec::with_capacity(count);
         let ties = notes::Ties::new(score);
         for (line, staff) in score.staves().enumerate() {
+            if !shown.contains(&line) {
+                continue;
+            }
             let middle = ensemble::middle(staff).ok_or(msg)?;
             let concert = ensemble::concert(score, line);
             let range = score.instrument_at(line).and_then(|i| i.playing_range);
@@ -258,17 +274,23 @@ impl Editor {
                         return Err(msg.into());
                     }
                     let mut heights = Vec::new();
+                    let row = line - shown.start;
                     let mut alterations = Vec::new();
                     let (mut tied, mut held) = (Vec::new(), Vec::new());
                     let mut beyond = 0;
                     if let EventKind::Chord { heads } = &e.kind {
                         for h in heads {
                             beyond = beyond.max(range.map_or(0, |r| outside(r, h)));
-                            let pitch = concert.show(h.written)?;
+                            let pitch = if self.lens.written {
+                                let step = lens::written_key(score, line, bars[bar].fifths).1;
+                                lens::written(h.written, step)?
+                            } else {
+                                concert.show(h.written)?
+                            };
                             let height = written_height(pitch);
                             let alter = pitch.alteration();
                             if alter.denominator() != 1
-                                || !(-1..=1).contains(&alter.numerator())
+                                || !(-2..=2).contains(&alter.numerator())
                                 || heights.contains(&height)
                                 || !(-35..=35).contains(&height)
                             {
@@ -300,7 +322,7 @@ impl Editor {
                     let mut text = String::with_capacity(160);
                     write!(
                         text,
-                        r#"{{"staff":{line},"voice":{},"slot":{},"length":{},"ticks":{ticks},"dotted":{},"pitches":{heights:?},"alterations":{alterations:?},"tied":{},"held":{},"triplet":{},"beyond":{beyond}}}"#,
+                        r#"{{"staff":{row},"voice":{},"slot":{},"length":{},"ticks":{ticks},"dotted":{},"pitches":{heights:?},"alterations":{alterations:?},"tied":{},"held":{},"triplet":{},"beyond":{beyond}}}"#,
                         e.voice.index(),
                         grid.bounds()[bar] + tick,
                         e.base_value.exponent(),
@@ -332,16 +354,20 @@ impl Editor {
             lines.push((middle, bars_of_line));
         }
         let views: Vec<velin_layout::Line> = lines.iter().map(|l| (l.0, &l.1[..])).collect();
-        velin_layout::layout_systems(&mut bars, &views, ensemble::inset(score));
+        velin_layout::layout_systems(&mut bars, &views, ensemble::inset(score, &self.lens));
         for (line, (middle, entries)) in lines.iter().enumerate() {
             for (bar, entries) in entries.iter().enumerate() {
-                self.layout[bars.len() * line + bar].update_bar(entries, &bars[bar], *middle)?;
+                self.layout[bars.len() * line + bar].update_bar(
+                    entries,
+                    &bars[bar].of_staff(line),
+                    *middle,
+                )?;
             }
         }
         Ok(View {
             bars: bars.into_iter().zip(key_names).collect(),
             events,
-            marks: expression::snapshot(score)?.into(),
+            marks: expression::within(expression::snapshot(score)?, &shown).into(),
             end: grid.end(),
         })
     }

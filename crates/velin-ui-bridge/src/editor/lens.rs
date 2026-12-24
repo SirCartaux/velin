@@ -1,0 +1,300 @@
+//! Blick auf die Partitur: ganze Partitur oder Einzelstimme, klingend oder
+//! geschrieben. Der Blick ändert weder Noten noch Wiedergabe. Anfragen aus
+//! dem Fenster zählen Zeilen und Tonhöhen so, wie das Fenster sie zeigt, und
+//! werden hier in Zeilen und klingende Höhen der Partitur übersetzt.
+use super::*;
+use std::ops::Range;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Lens {
+    part: Option<ObjectId>,
+    pub(super) written: bool,
+}
+#[derive(Deserialize)]
+pub(super) struct Look {
+    /// Nummer des Instruments, ohne Angabe die ganze Partitur.
+    part: Option<usize>,
+    #[serde(default)]
+    written: bool,
+}
+
+impl Lens {
+    pub(super) fn new(score: &Score, look: &Look) -> Result<Self> {
+        let part = match look.part {
+            Some(index) => {
+                let part = score.instruments.get(index);
+                Some(part.ok_or("Dieses Instrument gibt es nicht.")?.id())
+            }
+            None => None,
+        };
+        Ok(Self {
+            part,
+            written: look.written,
+        })
+    }
+    /// Gezeigtes Instrument, sofern es noch besetzt ist.
+    pub(super) fn part(&self, score: &Score) -> Option<usize> {
+        let part = self.part?;
+        score.instruments.iter().position(|i| i.id() == part)
+    }
+    /// Gezeigte Zeilen, gezählt über die ganze Partitur.
+    pub(super) fn staves(&self, score: &Score) -> Range<usize> {
+        let Some(part) = self.part(score) else {
+            return 0..score.staves().count();
+        };
+        let before = &score.instruments[..part];
+        let start = before.iter().map(|i| i.staves.len()).sum();
+        start..start + score.instruments[part].staves.len()
+    }
+}
+
+/// Vorzeichnung einer Zeile in der geschriebenen Ansicht und der Schritt, um
+/// den sie enharmonisch ausweicht, damit nie mehr als sieben Zeichen stehen.
+pub(super) fn written_key(score: &Score, staff: usize, fifths: i8) -> (i8, i16) {
+    let by = ensemble::concert(score, staff).transposition();
+    let own = i16::from(fifths) - (7 * by.chromatic_semitones() - 12 * by.diatonic_steps());
+    let (own, step) = match own {
+        8.. => (own - 12, 1),
+        ..=-8 => (own + 12, -1),
+        _ => (own, 0),
+    };
+    (own as i8, step)
+}
+/// Geschriebene Höhe in der gezeigten Vorzeichnung.
+pub(super) fn written(pitch: WrittenPitch, step: i16) -> Result<WrittenPitch> {
+    let by = Transposition::new(step, 0);
+    Ok(velin_notation::transpose_by_interval(pitch, by)?)
+}
+
+impl Editor {
+    /// Übersetzt Zeilen und Höhen einer Anfrage in die der Partitur.
+    pub(super) fn translate(&self, bytes: &[u8]) -> Result<Value> {
+        let mut request: Value = serde_json::from_slice(bytes)?;
+        let Some(score) = self.session.document().scores.first() else {
+            return Ok(request);
+        };
+        let op = request["op"].as_str().unwrap_or("").to_owned();
+        let first = self.lens.staves(score).start;
+        if op != "ensemble" && first > 0 {
+            for key in ["staff", "to"] {
+                if let Some(staff) = request[key].as_u64() {
+                    request[key] = (staff + first as u64).into();
+                }
+            }
+            if let Some(lines) = request.get_mut("lines").and_then(Value::as_array_mut) {
+                for line in lines {
+                    *line = (line.as_u64().unwrap_or(0) + first as u64).into();
+                }
+            }
+        }
+        if !self.lens.written || !matches!(op.as_str(), "insert" | "move" | "erase") {
+            return Ok(request);
+        }
+        let number = |key: &str| request[key].as_i64();
+        let (Some(staff), Some(slot), Some(pitch)) =
+            (number("staff"), number("slot"), number("pitch"))
+        else {
+            return Ok(request);
+        };
+        let (staff, slot) = (usize::try_from(staff)?, usize::try_from(slot)?);
+        let Ok((bar, _)) = TickGrid::new(score)?.locate(slot) else {
+            return Ok(request);
+        };
+        let by = ensemble::concert(score, staff).transposition();
+        let (_, step) = written_key(score, staff, key::fifths(score, bar)?);
+        let by = Transposition::new(by.diatonic_steps() - step, by.chromatic_semitones());
+        let moved = pitch + i64::from(by.diatonic_steps());
+        request["pitch"] = moved.into();
+        if let Some(sign) = number_of(&request, "alter") {
+            // Ein ausdrückliches Vorzeichen gilt für die geschriebene Note.
+            let delta = number_of(&request, "delta").unwrap_or(0);
+            let target = spell(i8::try_from(pitch + delta)?, i8::try_from(sign)?)?;
+            let mut target = velin_notation::transpose_by_interval(target, by)?;
+            if target.alteration().numerator().abs() > 2 {
+                // Ein dreifaches Vorzeichen entfällt, der Klang bleibt.
+                let plain = velin_notation::KeyAlterations::NEUTRAL;
+                let prefer = velin_notation::EnharmonicPreference::Key;
+                target = velin_notation::respell(target, plain, prefer)?;
+                let height = i64::from(written_height(target));
+                if request.get("delta").is_some() {
+                    request["delta"] = (height - moved).into();
+                } else {
+                    request["pitch"] = height.into();
+                }
+            }
+            request["alter"] = target.alteration().numerator().into();
+        }
+        Ok(request)
+    }
+}
+fn number_of(request: &Value, key: &str) -> Option<i64> {
+    request.get(key).and_then(Value::as_i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask(e: &mut Editor, command: &Value) -> Value {
+        let reply = e.request(command.to_string().as_bytes());
+        assert!(reply.get("error").is_none(), "{command}: {reply}");
+        reply
+    }
+    fn create(ensemble: &[&str], key: &str) -> Editor {
+        let mut e = Editor::new().unwrap();
+        ask(
+            &mut e,
+            &json!({"op":"create","count":4,"meter":"4/4","title":"Probe","key":key,"ensemble":ensemble}),
+        );
+        e
+    }
+    fn heard(e: &Editor) -> Vec<(u64, u8, u8)> {
+        let score = &e.session.document().scores[0];
+        let line = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+        line.notes
+            .iter()
+            .map(|n| (n.start, n.midi, n.velocity))
+            .collect()
+    }
+
+    /// MS-119: Geschriebenes C4 der B-Klarinette erscheint klingend als B3.
+    #[test]
+    fn switching_the_view_keeps_every_sound() {
+        let mut e = create(&["bb-clarinet", "piano"], "C-Dur");
+        ask(&mut e, &json!({"op":"lens","part":null,"written":true}));
+        let state = ask(
+            &mut e,
+            &json!({"op":"insert","staff":0,"slot":0,"pitch":0,"length":-2,"alter":0}),
+        );
+        assert_eq!(state["events"][0]["pitches"], json!([0]));
+        assert_eq!(state["events"][0]["alterations"], json!([0]));
+        // Klingend C-Dur steht für die Klarinette in D-Dur, fürs Klavier in C.
+        assert_eq!(
+            state["bars"][0]["key_lines"][0].as_array().unwrap().len(),
+            2
+        );
+        assert_eq!(state["bars"][0]["key_lines"][1], json!([]));
+        let (sound, saved) = (heard(&e), e.session.revision());
+        assert_eq!(sound[0].1, 58);
+        let state = ask(&mut e, &json!({"op":"lens","part":null,"written":false}));
+        assert_eq!(state["events"][0]["pitches"], json!([-1]));
+        assert_eq!(state["events"][0]["alterations"], json!([-1]));
+        assert_eq!(heard(&e), sound);
+        assert_eq!(e.session.revision(), saved);
+    }
+    /// Eingabe nach Vorzeichnung, Versetzen und Löschen in beiden Ansichten.
+    #[test]
+    fn writing_in_the_written_view_follows_its_signature() {
+        for profile in [
+            "bb-clarinet",
+            "alto-saxophone",
+            "horn",
+            "eb-clarinet",
+            "contrabass",
+            "piccolo",
+        ] {
+            for key in ["C-Dur", "E-Dur", "H-Dur", "Des-Dur", "Fis-Dur"] {
+                let mut e = create(&[profile], key);
+                let state = ask(&mut e, &json!({"op":"lens","part":0,"written":true}));
+                let signs = state["bars"][0]["key_lines"][0].as_array().unwrap().len();
+                assert!(signs <= 7, "{profile} {key}");
+                let (mut seen, mut slot) = (0, 0);
+                for pitch in 0..7 {
+                    let state = ask(
+                        &mut e,
+                        &json!({"op":"insert","staff":0,"slot":slot,"pitch":pitch,"length":-3}),
+                    );
+                    let event = &state["events"][pitch as usize];
+                    assert_eq!(event["pitches"], json!([pitch]), "{profile} {key}");
+                    let sign = event["alterations"][0].as_i64().unwrap();
+                    assert!(sign.abs() <= 1);
+                    seen += sign.abs();
+                    slot += TickGrid::EIGHTH;
+                }
+                // Jede Stufe folgt der gezeigten Vorzeichnung.
+                assert_eq!(seen, signs as i64, "{profile} {key}");
+                let state = ask(
+                    &mut e,
+                    &json!({"op":"move","staff":0,"slot":0,"pitch":0,"delta":2,"alter":1}),
+                );
+                // Eis darf in weit entfernten Tonarten als F stehen.
+                let event = &state["events"][0];
+                let now = (
+                    event["pitches"][0].as_i64(),
+                    event["alterations"][0].as_i64(),
+                );
+                assert!(
+                    [(Some(2), Some(1)), (Some(3), Some(0))].contains(&now),
+                    "{profile} {key} {now:?}"
+                );
+                let state = ask(
+                    &mut e,
+                    &json!({"op":"erase","staff":0,"slot":0,"pitch":now.0}),
+                );
+                assert_eq!(state["events"][0]["pitches"], json!([]));
+                ask(&mut e, &json!({"op":"lens","part":null,"written":false}));
+            }
+        }
+    }
+    /// MS-076: Drei Auszüge mit eigener Musik und gemeinsamem Tempo.
+    #[test]
+    fn three_parts_show_their_music_and_the_shared_tempo() {
+        let mut e = create(&["flute", "bb-clarinet", "piano"], "C-Dur");
+        for (staff, pitch) in [(0, 7), (1, 4), (3, -7)] {
+            ask(
+                &mut e,
+                &json!({"op":"insert","staff":staff,"slot":48,"pitch":pitch,"length":-2}),
+            );
+        }
+        ask(
+            &mut e,
+            &json!({"op":"expression","staff":0,"slot":0,"end":null,"text":"tempo 96"}),
+        );
+        ask(
+            &mut e,
+            &json!({"op":"expression","staff":3,"slot":48,"end":null,"text":"ff"}),
+        );
+        let sound = heard(&e);
+        for (part, name, staves, staff, shown) in [
+            (0, "Flöte", 1, 0, 7),
+            (1, "B-Klarinette", 1, 0, 5),
+            (2, "Klavier", 2, 1, -7),
+        ] {
+            let state = ask(&mut e, &json!({"op":"lens","part":part,"written":true}));
+            assert_eq!(state["frame"]["label"], name);
+            assert_eq!(state["frame"]["staves"].as_array().unwrap().len(), staves);
+            let events = state["events"].as_array().unwrap().iter();
+            let notes: Vec<_> = events.filter(|x| x["pitches"] != json!([])).collect();
+            assert_eq!(notes.len(), 1);
+            assert_eq!(notes[0]["staff"], staff);
+            assert_eq!(notes[0]["pitches"], json!([shown]));
+            let marks = state["marks"].as_array().unwrap();
+            assert!(
+                marks
+                    .iter()
+                    .any(|m| m["kind"] == "tempo" && m["value"] == "96")
+            );
+            assert_eq!(marks.iter().any(|m| m["kind"] == "dynamic"), part == 2);
+        }
+        // Bearbeiten im Auszug wirkt in der Partitur an der richtigen Zeile.
+        ask(
+            &mut e,
+            &json!({"op":"insert","staff":0,"slot":96,"pitch":0,"length":-2}),
+        );
+        let state = ask(&mut e, &json!({"op":"lens","part":null,"written":false}));
+        let added = state["events"].as_array().unwrap().iter();
+        assert_eq!(
+            added.filter(|x| x["staff"] == 2 && x["slot"] == 96).count(),
+            1
+        );
+        ask(&mut e, &json!({"op":"undo"}));
+        assert_eq!(heard(&e), sound);
+        // Entfällt das gezeigte Instrument, erscheint wieder die Partitur.
+        ask(&mut e, &json!({"op":"lens","part":1,"written":true}));
+        let state = ask(
+            &mut e,
+            &json!({"op":"ensemble","action":"remove","index":1}),
+        );
+        assert_eq!(state["frame"]["staves"].as_array().unwrap().len(), 3);
+    }
+}

@@ -1,5 +1,6 @@
 //! Besetzung: Instrumente anlegen, ordnen, benennen und entfernen. Dazu das
 //! Zeilenbild einer Akkolade für Zeichnung und Oberfläche.
+use super::lens::Lens;
 use super::*;
 use velin_command::{Ensemble, SetEnsembleCommand};
 use velin_instruments::{Family, PROFILES, Profile, StaffClef, TEMPLATES, profile, search};
@@ -329,8 +330,8 @@ pub(super) fn catalog(text: &str) -> Value {
 
 /// Einzug der ersten und aller weiteren Akkoladen für die Namen links davon.
 /// Ein einzelnes Instrument steht im Kopf der Seite und braucht keinen.
-pub(super) fn inset(score: &Score) -> [f64; 2] {
-    if score.instruments.len() < 2 {
+pub(super) fn inset(score: &Score, lens: &Lens) -> [f64; 2] {
+    if score.instruments.len() < 2 || lens.part(score).is_some() {
         return [0.; 2];
     }
     let names = numbered(&score.instruments);
@@ -342,16 +343,22 @@ pub(super) fn inset(score: &Score) -> [f64; 2] {
 }
 
 /// Zeilenbild einer Akkolade in Einheiten der Seite.
-pub(super) fn frame(score: &Score) -> Result<Value> {
+pub(super) fn frame(score: &Score, lens: &Lens) -> Result<Value> {
     let message = "Diese Partitur enthält ein Instrument oder einen Schlüssel, den die Ansicht noch nicht zeigt.";
     fits(&score.instruments)?;
-    let names = numbered(&score.instruments);
+    let part = lens.part(score);
+    let base = part.unwrap_or(0);
+    let shown = match part {
+        Some(i) => &score.instruments[i..=i],
+        None => &score.instruments[..],
+    };
+    let names = &numbered(&score.instruments)[base..];
     let mut staves = Vec::new();
     let mut spans = Vec::new();
     let mut groups = Vec::new();
     let mut y = 0.;
     // Zeilen eines Instruments stehen dichter beieinander als fremde.
-    for (i, part) in score.instruments.iter().enumerate() {
+    for (i, part) in shown.iter().enumerate() {
         if part.staves.is_empty() {
             return Err(message.into());
         }
@@ -364,7 +371,7 @@ pub(super) fn frame(score: &Score) -> Result<Value> {
             }
             staves.push(json!({
                 "y": y, "clef": glyph, "clef_y": clef_y, "middle": middle, "shift": shift,
-                "home": home, "instrument": i, "part": k, "parts": part.staves.len(),
+                "home": home, "instrument": base + i, "part": k, "parts": part.staves.len(),
                 "name": names[i].0, "short": names[i].1
             }));
         }
@@ -373,12 +380,12 @@ pub(super) fn frame(score: &Score) -> Result<Value> {
             groups.push(json!({"from":from,"to":staves.len() - 1,"brace":true}));
         }
     }
-    let family = |i: usize| profile(&score.instruments[i].profile_id).map(|p| p.family);
+    let family = |i: usize| profile(&shown[i].profile_id).map(|p| p.family);
     let mut lines: Vec<(usize, usize)> = Vec::new();
     let mut i = 0;
     while i < spans.len() {
         let mut end = i;
-        let grouped = |k: usize| score.instruments[k].staves.len() == 1 && family(k).is_some();
+        let grouped = |k: usize| shown[k].staves.len() == 1 && family(k).is_some();
         while end + 1 < spans.len()
             && family(end + 1) == family(i)
             && grouped(i)
@@ -408,14 +415,15 @@ pub(super) fn frame(score: &Score) -> Result<Value> {
     // Ein Klavier behält vier Akkoladen, einzelne Zeilen stehen dichter.
     let most = if staves.len() == 1 { 8. } else { 4. };
     let rows = (((1215. - y) / (y + 142.)).floor() + 1.).clamp(1., most);
-    let [first, further] = inset(score);
-    let label = if score.instruments.len() == 1 {
+    let [first, further] = inset(score, lens);
+    let label = if shown.len() == 1 {
         names[0].0.as_str()
     } else {
         ""
     };
     Ok(json!({
         "staves": staves, "height": y, "pitch": y + 142., "rows": rows as u8,
+        "part": part, "written": lens.written,
         "groups": groups, "lines": lines, "label": label, "left": [80. + first, 80. + further]
     }))
 }

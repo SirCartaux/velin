@@ -26,7 +26,12 @@ impl Concert {
             Self(instrument)
         }
     }
-    /// Gezeigte Tonhöhe. Doppelte Vorzeichen werden einfach geschrieben.
+    /// Abstand von geschrieben nach gezeigt.
+    #[must_use]
+    pub const fn transposition(self) -> Transposition {
+        self.0
+    }
+    /// Gezeigte Tonhöhe.
     ///
     /// # Errors
     ///
@@ -35,11 +40,7 @@ impl Concert {
         if self.0 == Transposition::IDENTITY {
             return Ok(written);
         }
-        let shown = transpose_by_interval(written, self.0)?;
-        if (-1..=1).contains(&shown.alteration().numerator()) {
-            return Ok(shown);
-        }
-        respell(shown, KeyAlterations::NEUTRAL, EnharmonicPreference::Key)
+        transpose_by_interval(written, self.0)
     }
     /// Gespeicherte Tonhöhe zu einer gezeigten.
     ///

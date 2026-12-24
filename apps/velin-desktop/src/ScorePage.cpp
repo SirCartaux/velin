@@ -212,7 +212,10 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         for (int k = 0; k < count; ++k) {
             const auto bar = m_geometry.at(first + k);
             // Die Vorzeichnung folgt der Lage des Schlüssels.
-            for (const auto& item : bar[QStringLiteral("key_glyphs")].toArray()) {
+            const auto own = bar[QStringLiteral("key_lines")].toArray();
+            const auto signs = own.isEmpty() ? bar[QStringLiteral("key_glyphs")].toArray()
+                                             : own.at(staff).toArray();
+            for (const auto& item : signs) {
                 const auto g = item.toArray();
                 appendGlyph(lines, g.at(0).toString(),
                             bar[QStringLiteral("key_x")].toDouble() + g.at(1).toDouble(),

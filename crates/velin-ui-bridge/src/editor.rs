@@ -3,6 +3,7 @@ mod arrange;
 mod ensemble;
 mod expression;
 mod key;
+mod lens;
 mod meter;
 mod notes;
 mod range;
@@ -44,7 +45,7 @@ fn spell(height: i8, alter: i8) -> Result<WrittenPitch> {
     if !(-21..=21).contains(&height) {
         return Err("Ton außerhalb des Bereichs".into());
     }
-    if !(-1..=1).contains(&alter) {
+    if !(-2..=2).contains(&alter) {
         return Err("Ungültiges Vorzeichen".into());
     }
     Ok(WrittenPitch::new(
@@ -93,6 +94,8 @@ enum Request {
     },
     /// Verteilt eine Zeile oder fasst mehrere zusammen.
     Arrange(arrange::Arrange),
+    /// Wechselt zwischen Partitur und Auszug, klingend und geschrieben.
+    Lens(lens::Look),
     /// Ändert die Besetzung.
     Ensemble(ensemble::Change),
     /// Liste der Instrumente im Stück.
@@ -191,7 +194,16 @@ fn execute_visible(
                 let EventKind::Chord { heads } = &event.kind else {
                     continue;
                 };
-                if heads.iter().any(|h| height(concert, h).abs() > 35) {
+                let mut heights: Vec<_> = heads.iter().map(|h| height(concert, h)).collect();
+                heights.sort_unstable();
+                if heights.windows(2).any(|pair| pair[0] == pair[1]) {
+                    return Err(format!(
+                        "In Takt {} stünden zwei Noten eines Akkords auf derselben Höhe.",
+                        bar + 1
+                    )
+                    .into());
+                }
+                if heights.iter().any(|h| h.abs() > 35) {
                     return Err(format!(
                         "In Takt {} läge eine Note außerhalb des darstellbaren Bereichs.",
                         bar + 1
@@ -209,6 +221,7 @@ fn execute_visible(
 pub(crate) struct Editor {
     clipboard: Option<velin_command::PianoClip>,
     layout: Vec<velin_layout::MeasureCache>,
+    lens: lens::Lens,
     link: view::Link,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
@@ -238,6 +251,7 @@ impl Editor {
         Ok(Self {
             clipboard: None,
             layout: Vec::new(),
+            lens: lens::Lens::default(),
             link: view::Link::default(),
             session,
             file: None,
@@ -260,6 +274,7 @@ impl Editor {
             | Request::Backup
             | Request::Instruments
             | Request::Catalog { .. }
+            | Request::Lens(_)
             | Request::Page => return Err("Nur über die Sicherung verfügbar.".into()),
             Request::Arrange(wanted) => arrange::run(&mut self.session, &wanted)?,
             Request::Ensemble(change) => ensemble::change(&mut self.session, change)?,
@@ -434,6 +449,7 @@ impl Editor {
                 let mut candidate = Self {
                     clipboard: None,
                     layout: Vec::new(),
+                    lens: lens::Lens::default(),
                     link: view::Link::default(),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
@@ -469,7 +485,7 @@ impl Editor {
     }
 
     fn handle(&mut self, bytes: &[u8]) -> Result<view::Reply> {
-        let reply = match serde_json::from_slice(bytes)? {
+        let reply = match serde_json::from_value(self.translate(bytes)?)? {
             Request::Meter {
                 first,
                 last,
@@ -491,10 +507,19 @@ impl Editor {
             Request::Instruments => ensemble::list(&self.session.document().scores[0]),
             Request::Catalog { text } => ensemble::catalog(&text),
             Request::Page => self.attach_page(),
+            Request::Lens(look) => {
+                self.lens = lens::Lens::new(&self.session.document().scores[0], &look)?;
+                self.layout.clear();
+                return Ok(view::Reply::View(Value::Null));
+            }
             Request::Shift(shift) => {
                 let before = self.session.revision().get();
                 let selection = self.shift(&shift)?;
                 self.track(recovery::Effect::Edit, before);
+                let mut selection = selection;
+                let first = self.lens.staves(&self.session.document().scores[0]).start;
+                let staff = selection["staff"].as_u64().unwrap_or(0) as usize;
+                selection["staff"] = staff.saturating_sub(first).into();
                 return Ok(view::Reply::View(selection));
             }
             request => {
@@ -524,6 +549,8 @@ impl Editor {
         preview: Option<usize>,
     ) -> Option<velin_audio::Player> {
         let score = self.session.document().scores.first()?;
+        let first = self.lens.staves(score).start;
+        let preview = preview.map(|staff| staff + first);
         velin_playback::Timeline::piano(score, start, speed, preview)
             .ok()
             .map(velin_audio::Player::new)

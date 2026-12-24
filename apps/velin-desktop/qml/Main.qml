@@ -32,6 +32,18 @@ Window {
         staff=Math.max(0,Math.min(frame.staves.length-1,l))
         step=line.home
     }
+    // Der Blick zeigt die Partitur oder einen Auszug, klingend oder geschrieben.
+    function look(part,written) {
+        const from=line, others=frame.part===null
+        if(!send({op:"lens",part:part,written:written}))return false
+        const here=frame.staves.findIndex(s=>s.instrument===from.instrument && s.part===from.part)
+        if(here>=0){if(here!==staff)staff=here}
+        else {staff=0;step=line.home}
+        if(others!==(frame.part===null))area.contentY=0
+        Qt.callLater(keepVisible)
+        return true
+    }
+    function partNames() { return JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments.map(i=>i.name) }
     // Erster Takt jedes Systems.
     readonly property var systems: stateData.bars.reduce((list,bar,i)=>{if(bar.first)list.push(i);return list},[])
     readonly property int pages: Math.max(1,Math.ceil(systems.length/frame.rows))
@@ -51,7 +63,7 @@ Window {
     readonly property color separator: dark ? "#404040" : "#dadada"
     readonly property color paper: dark ? "#303030" : "#ffffff"
     property var stateData: ({events:[],marks:[],bars:[],end:1536,author:"", title:"Ohne Titel",
-        frame:{rows:4,pitch:246,height:104,left:[80,80],staves:[{y:0,middle:6,home:0,part:0,parts:1,name:"",instrument:0}]}})
+        frame:{part:null,written:false,rows:4,pitch:246,height:104,left:[80,80],staves:[{y:0,middle:6,home:0,part:0,parts:1,name:"",instrument:0}]}})
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
@@ -135,7 +147,7 @@ Window {
     function pitchName(p,i) {
         const sign=selected.alterations[i]
         if(sign===-1 && (p%7+7)%7===6)return "B"+(4+Math.floor(p/7))
-        return "CDEFGAH"[(p%7+7)%7]+["♭","","♯"][sign+1]+(4+Math.floor(p/7))
+        return "CDEFGAH"[(p%7+7)%7]+["♭♭","♭","","♯","♯♯"][sign+2]+(4+Math.floor(p/7))
     }
     property bool rest: false
     property int length: -2
@@ -254,7 +266,7 @@ Window {
             response.events=patched(stateData.events,response.events_cut)
         }
         if(!response.frame)response.frame=stateData.frame
-        if(playing && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
+        if(playing && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
         warning = ""
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
@@ -471,8 +483,10 @@ Window {
                     Menu {
                         id:templateMenu
                         y:parent.height
-                        Repeater {
+                        Instantiator {
                             model:newScore.templates
+                            onObjectAdded:(index,item)=>templateMenu.insertItem(index,item)
+                            onObjectRemoved:(index,item)=>templateMenu.removeItem(item)
                             delegate:MenuItem {
                                 required property int index
                                 required property var modelData
@@ -1304,6 +1318,19 @@ Window {
             Qt.callLater(root.arrange,input==="zusammenfassen")
             return
         }
+        if(input==="partitur" || input==="klingend" || input==="geschrieben"){
+            if(!root.look(input==="partitur" ? null:frame.part,input==="geschrieben"))return
+            commands.close()
+            return
+        }
+        if(input.startsWith("auszug")){
+            const names=partNames(), wanted=input.slice(6).trim()
+            const found=wanted ? names.findIndex(n=>n.toLowerCase().startsWith(wanted)):line.instrument
+            if(found<0){warning="Kein Instrument heißt so. Zum Beispiel: auszug "+names[0].toLowerCase();return}
+            if(!root.look(found,true))return
+            commands.close()
+            return
+        }
         if(input==="besetzung" || input==="instrumente"){
             commands.close()
             Qt.callLater(ensembleDialog.open)
@@ -1527,7 +1554,7 @@ Window {
             Tool {visible:root.width>=1024;text:"‿";objectName:"tieButton";hint:"Haltebogen (T)";chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
             Tool {visible:root.width>=1024;text:"3";objectName:"tripletButton";hint:"Triole (⌘3)";chosen:root.writing ? root.triplet:!!root.selected && root.selected.triplet;onClicked:root.toggleTriplet()}
             Tool { text:root.currentBar ? root.currentBar.numerator+"/"+root.currentBar.denominator:"4/4";hint:"Taktart ändern";onClicked:root.editMeter("") }
-            Tool { visible:root.width>=1060; objectName:"keyButton"; text:root.currentBar ? root.currentBar.key_name:"C-Dur";hint:"Tonart ändern (/tonart)";onClicked:root.editKey("") }
+            Tool { visible:root.width>=1060; objectName:"keyButton"; text:root.currentBar ? root.currentBar.key_name:"C-Dur";hint:root.frame.written ? "Klingende Tonart ändern (/tonart)":"Tonart ändern (/tonart)";onClicked:root.editKey("") }
             Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; onClicked: commands.open() }
             Tool { visible:root.width>=1360; text:"Transponieren"; hint:"Akkord oder Bereich transponieren (⇧⌘T)"; enabled:!!root.selected; onClicked:root.editTranspose() }
             Tool { text: "Löschen"; hint: "Notenkopf oder Pause entfernen"; onClicked: root.erase() }
@@ -1933,7 +1960,7 @@ Window {
         y: parent.height-32; height: 32; width: parent.width; color: root.surface
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
-            width: parent.width-(root.width>=860 ? 550:450); elide: Text.ElideRight
+            width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
             text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   ↑ ↓ Zeile wechseln")))
         }
         Row {
@@ -1949,6 +1976,34 @@ Window {
                     MenuItem { text:"4 Takte danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),4) }
                     MenuItem { text:"8 Takte am Ende anhängen";onTriggered:root.insertBars(root.stateData.bars.length-1,8) }
                     MenuItem { text:"Leeren Takt entfernen";enabled:root.barOf(root.slot)>0;onTriggered:root.send({op:"removebar",bar:root.barOf(root.slot)}) }
+                }
+            }
+            Tool {
+                objectName:"lensButton"
+                visible:root.width>=960
+                text:(root.frame.part===null ? "Partitur":root.line.name)+(root.frame.written && root.frame.part===null ? " geschrieben":"")+"  ▴"
+                hint:"Partitur oder Einzelstimme zeigen (/partitur, /auszug)"
+                onClicked:{lensMenu.names=root.partNames();lensMenu.open()}
+                Menu {
+                    id:lensMenu
+                    objectName:"lensMenu"
+                    property var names: []
+                    y:-height; width:240
+                    MenuItem {text:"Partitur klingend";checkable:true;checked:root.frame.part===null && !root.frame.written;onTriggered:root.look(null,false)}
+                    MenuItem {text:"Partitur geschrieben";checkable:true;checked:root.frame.part===null && root.frame.written;onTriggered:root.look(null,true)}
+                    MenuSeparator {}
+                    Instantiator {
+                        model:lensMenu.names
+                        onObjectAdded:(index,item)=>lensMenu.insertItem(3+index,item)
+                        onObjectRemoved:(index,item)=>lensMenu.removeItem(item)
+                        delegate:MenuItem {
+                            required property int index
+                            required property string modelData
+                            text:"Auszug "+modelData;checkable:true
+                            checked:root.frame.part===index
+                            onTriggered:root.look(index,true)
+                        }
+                    }
                 }
             }
             Tool {objectName:"ensembleButton";visible:root.width>=860;text:"Besetzung"; hint:"Instrumente hinzufügen und ordnen (/besetzung)"; enabled:!root.proof; onClicked:ensembleDialog.open()}

@@ -43,6 +43,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesFineRhythm();
     void writesVoices();
     void buildsEnsembles();
+    void opensParts();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -1267,6 +1268,88 @@ void QtBridgeIntegrationTest::buildsEnsembles() {
         create(QStringLiteral(R"("piano")"), QStringLiteral("C-Dur"));
         photo("piano");
     }
+}
+
+// Auszug und geschriebene Ansicht: eigene Musik, Vorzeichnung und Rückweg.
+void QtBridgeIntegrationTest::opensParts() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto photo = [&](const char* name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QLatin1Char('-') +
+                                  QLatin1String(name) + QStringLiteral(".png"));
+    };
+    const auto keys = [&](const QList<Qt::Key>& list) {
+        for (const auto key : list)
+            QTest::keyClick(window, key);
+    };
+    const auto command = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+    };
+    const auto state = [&] { return window->property("stateData").value<QJSValue>(); };
+    const auto shown = [&] {
+        QStringList result;
+        const auto events = state().property(QStringLiteral("events"));
+        for (quint32 i = 0; i < events.property(QStringLiteral("length")).toUInt(); ++i) {
+            const auto event = events.property(i);
+            const auto pitches = event.property(QStringLiteral("pitches"));
+            if (pitches.property(QStringLiteral("length")).toInt() > 0)
+                result += QStringLiteral("%1:%2")
+                              .arg(event.property(QStringLiteral("staff")).toInt())
+                              .arg(pitches.property(0).toInt());
+        }
+        return result.join(QLatin1Char(' '));
+    };
+    // Klarinette, Altsaxofon und Klavier in Es-Dur.
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":8,"meter":"4/4","title":"Auszug","key":"Es-Dur","ensemble":["bb-clarinet","alto-saxophone","piano"]})"));
+    QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, QVariant::fromValue(nullptr)),
+                              Q_ARG(QVariant, false));
+    QMetaObject::invokeMethod(window, "resetPosition");
+    keys({Qt::Key_N, Qt::Key_C, Qt::Key_D, Qt::Key_Escape});
+    window->setProperty("slot", 0);
+    keys({Qt::Key_Down, Qt::Key_Down, Qt::Key_N, Qt::Key_G, Qt::Key_Escape});
+    QCOMPARE(shown(), QStringLiteral("0:0 0:1 2:-3"));
+    window->setProperty("slot", 0);
+    window->setProperty("staff", 0);
+    photo("concert");
+    command("geschrieben");
+    QCOMPARE(window->property("warning").toString(), QString());
+    // Die Klarinette liest einen Ton höher, das Klavier unverändert.
+    QCOMPARE(shown(), QStringLiteral("0:1 0:2 2:-3"));
+    photo("written");
+    command("auszug b-klar");
+    QCOMPARE(state().property(QStringLiteral("frame")).property(QStringLiteral("label")).toString(),
+             QStringLiteral("B-Klarinette"));
+    QCOMPARE(shown(), QStringLiteral("0:1 0:2"));
+    window->setProperty("slot", 2 * 48);
+    window->setProperty("step", 2);
+    keys({Qt::Key_N, Qt::Key_E, Qt::Key_Escape});
+    QCOMPARE(shown(), QStringLiteral("0:1 0:2 0:2"));
+    auto* menu = window->findChild<QObject*>(QStringLiteral("lensMenu"));
+    auto* button = window->findChild<QQuickItem*>(QStringLiteral("lensButton"));
+    QVERIFY(menu && button);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      button->mapToScene(QPointF(10, 10)).toPoint());
+    QTRY_VERIFY(menu->property("opened").toBool());
+    QCOMPARE(menu->property("count").toInt(), 6);
+    photo("part");
+    keys({Qt::Key_Escape});
+    command("partitur");
+    // Zurück in der Partitur klingt alles wie zuvor, nur mit dem neuen Ton.
+    QCOMPARE(shown(), QStringLiteral("0:0 0:1 0:1 2:-3"));
+    QCOMPARE(window->property("staff").toInt(), 0);
 }
 
 int main(int argc, char** argv) {

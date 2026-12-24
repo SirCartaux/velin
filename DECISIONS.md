@@ -369,6 +369,12 @@ Das Zeilenbild einer Akkolade kommt aus dem Kern (`ensemble::frame`). Zeichnung 
 
 Beide Vorgänge arbeiten mit ganzen Takten der Auswahl. „Akkordtöne“ verteilt jede Quellstimme für sich, gehaltene Köpfe bleiben in ihrer Zeile. Beim Zusammenfassen entstehen Akkorde nur, wenn zwei Zeilen im ganzen Bereich dieselben Einsätze, Dauern und Teilungen haben, sonst wird die Zeile eine eigene Stimme. Zwei gleiche Tonhöhen im selben Akkord werden ein Kopf, weil die Ansicht keine doppelten Köpfe in einem Akkord zeigt. Das weicht von N02-03 ab, wo gleich hohe Köpfe ihre Herkunft behalten.
 
+### DEC-0040 — Auszug und geschriebene Ansicht als Blick
+
+Auszüge entstehen nicht als eigene Dokumente. `Lens` wählt Instrument und Schreibweise, die Musik bleibt dieselbe, und der Wechsel ist kein Bearbeitungsschritt. Anfragen zählen Zeilen und Tonhöhen wie im Fenster, `Editor::translate` rechnet sie in die Partitur um. Ein Auszug öffnet geschrieben, die Partitur klingend.
+
+Hätte ein Instrument mehr als sieben Vorzeichen, steht es enharmonisch verwechselt. Klingend H-Dur wird für das Altsaxofon As-Dur statt Gis-Dur. Ein ausdrücklich gewähltes Vorzeichen, das dabei dreifach würde, erscheint einfach umgeschrieben. Der Tonartdialog nennt immer die klingende Tonart.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

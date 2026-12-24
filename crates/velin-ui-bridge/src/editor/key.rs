@@ -59,6 +59,11 @@ fn at_bar(score: &Score, bar: usize) -> KeySignature {
     .unwrap_or_else(major)
 }
 
+/// Vorzeichen der klingenden Tonart, B-Tonarten negativ.
+pub(super) fn fifths(score: &Score, bar: usize) -> Result<i8> {
+    supported(&at_bar(score, bar))
+}
+
 pub(super) fn alterations(score: &Score, bar: usize) -> KeyAlterations {
     key_alterations(&at_bar(score, bar)).unwrap_or_default()
 }
