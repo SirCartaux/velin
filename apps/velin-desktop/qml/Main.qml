@@ -50,6 +50,14 @@ Window {
     property bool restsSingle: false
     readonly property bool gathers: frame.part!==null && !restsSingle
     function unfold(change) { if(gathers)send(Object.assign({op:"unfold"},change)) }
+    // Schreibt über die gewählten Takte das Zeichen für ihre Vorgänger.
+    function repeatBars(bars) {
+        const own=region(), hold=slot
+        if(!send({op:"again",staff:own.staff,to:own.to,slot:own.slot,end:own.end,bars:bars}))return false
+        slot=hold
+        warning=bars===0 ? "Taktwiederholung entfernt.":bars===1 ? "Wiederholt den Takt davor.":"Wiederholt die "+(bars===2 ? "zwei":"vier")+" Takte davor."
+        return true
+    }
     function breakRest() {
         if(!gathers){warning="Mehrtaktpausen gibt es nur im Auszug.";return false}
         return send({op:"restbreak",staff:staff,slot:slot})
@@ -1682,7 +1690,7 @@ Window {
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
         const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl"}
-        const marks={slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl"}
+        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
     onChosenPartChanged: if(chosenPart)rangeEnd=-1
@@ -2646,6 +2654,11 @@ Window {
         const tool=phraseCommand(input)
         if(tool!==null){
             if(tool)commands.close()
+            return
+        }
+        const again=/^(?:faulenzer|takte? wiederholen)(?: (1|2|4|ein|zwei|vier|aus|weg))?$/.exec(input)
+        if(again){
+            if(repeatBars({ein:1,zwei:2,vier:4,aus:0,weg:0}[again[1]] ?? Number(again[1] || 1)))commands.close()
             return
         }
         if(input==="pause teilen"){
@@ -4799,6 +4812,14 @@ Window {
                         MenuItem { text:"Alle Umbrüche freigeben";onTriggered:root.send({op:"lock",on:false}) }
                     }
                     MenuItem { text:"Seite einrichten …";onTriggered:pageDialog.open() }
+                    Menu {
+                        title: "Takte davor wiederholen"
+                        MenuItem { text:"Ein Takt     /faulenzer";onTriggered:root.repeatBars(1) }
+                        MenuItem { text:"Zwei Takte     /faulenzer 2";onTriggered:root.repeatBars(2) }
+                        MenuItem { text:"Vier Takte     /faulenzer 4";onTriggered:root.repeatBars(4) }
+                        MenuSeparator {}
+                        MenuItem { text:"Zeichen entfernen     /faulenzer aus";onTriggered:root.repeatBars(0) }
+                    }
                     MenuItem { text:"Pausenblock hier teilen oder verbinden";enabled:root.gathers;onTriggered:root.breakRest() }
                     MenuItem { text:"Formzeichen entfernen";enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
                     MenuSeparator {}

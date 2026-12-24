@@ -82,6 +82,8 @@ pub enum MarkKind {
     Hairpin,
     /// Teilt eine Mehrtaktpause im Auszug eines Instruments.
     RestBreak,
+    /// Wiederholt die Takte davor. Die Zahl nennt ein, zwei oder vier Takte.
+    BarRepeat,
 }
 
 impl MarkKind {
@@ -103,7 +105,8 @@ impl MarkKind {
             | Self::ChordSymbol
             | Self::HarpPedal
             | Self::Fermata
-            | Self::RestBreak => MarkAnchorKind::Position,
+            | Self::RestBreak
+            | Self::BarRepeat => MarkAnchorKind::Position,
             Self::Pedal | Self::OctaveLine | Self::TechniqueLine | Self::Hairpin => {
                 MarkAnchorKind::TimeSpan
             }

@@ -664,6 +664,8 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
     let mut clefs: Vec<Vec<(usize, Clef)>> = vec![Vec::new(); part.staves];
     let mut wedges: HashMap<String, (usize, Wedge)> = HashMap::new();
     let mut pedal: Option<usize> = None;
+    // Beginn und Länge jeder Taktwiederholung, 0 beendet sie.
+    let mut repeats: Vec<Vec<(usize, usize)>> = vec![Vec::new(); part.staves];
     let staves = score.staves().skip(part.first).take(part.staves);
     let staves: Vec<_> = staves.map(Staff::id).collect();
     let mut octaves: HashMap<(usize, String), (usize, i64)> = HashMap::new();
@@ -712,8 +714,21 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                             None => work.report.add("Nicht unterstützte Schlüssel"),
                         }
                     }
-                    if node.child("measure-style").is_some() {
-                        work.report.add("Taktwiederholungen und Sonderpausen");
+                    for style in node.all("measure-style") {
+                        let Some(sign) = style.child("measure-repeat") else {
+                            // Mehrtaktpausen fasst der Auszug selbst zusammen.
+                            if style.child("multiple-rest").is_none() {
+                                work.report.add("Rhythmische Schrägstriche");
+                            }
+                            continue;
+                        };
+                        let own = style.attribute("number").and_then(|n| n.parse().ok());
+                        let own = own.map_or(0..part.staves, |n: usize| n.max(1) - 1..n.max(1));
+                        for track in repeats.iter_mut().skip(own.start).take(own.len()) {
+                            let bars = style.number("measure-repeat").unwrap_or(1_usize);
+                            let start = sign.attribute("type") != Some("stop");
+                            track.push((bar, if start { bars } else { 0 }));
+                        }
                     }
                 }
                 "backup" => now = now.saturating_sub(duration),
@@ -1000,6 +1015,39 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
             match list {
                 Some(list) => behind(list, bar, left, &mut work.report),
                 None => work.report.add("Vorschlagsnoten"),
+            }
+        }
+    }
+    for (own, track) in repeats.iter().enumerate() {
+        for (i, &(from, bars)) in track.iter().enumerate() {
+            let to = track.get(i + 1).map_or(count, |next| next.0);
+            if bars == 0 {
+                continue;
+            }
+            if !matches!(bars, 1 | 2 | 4) {
+                work.report.add("Taktwiederholungen anderer Länge");
+                continue;
+            }
+            for bar in (from..to).step_by(bars).filter(|b| b + bars <= count) {
+                // Ausgeschriebene Noten sagen dasselbe und bleiben.
+                let written = part.voices.iter().any(|((staff, _), list)| {
+                    *staff == own
+                        && list[bar..bar + bars]
+                            .iter()
+                            .flatten()
+                            .any(|i| !i.heads.is_empty())
+                });
+                if written {
+                    continue;
+                }
+                let anchor = MarkAnchor::Position {
+                    time: grid.anchor(grid.bounds()[bar])?,
+                };
+                let scope = MarkScope::Staff {
+                    staff_id: staves[own],
+                };
+                let bars = MarkParameters::Numeric(bars as i64);
+                work.mark(MarkKind::BarRepeat, anchor, scope, bars)?;
             }
         }
     }
@@ -1705,6 +1753,7 @@ struct Index<'a> {
     links: HashMap<ObjectId, Vec<(&'static str, String)>>,
     /// Instrument, Set und Schlag je Kennung.
     strokes: HashMap<ObjectId, (usize, &'a Kit, &'a Stroke)>,
+    repeats: Vec<repeats::Sign>,
 }
 impl<'a> Index<'a> {
     fn stroke(&self, head: &NoteHead) -> Option<(usize, &'a Kit, &'a Stroke)> {
@@ -1721,6 +1770,7 @@ pub(super) fn export(document: &Document) -> Result<String> {
         ties: notes::Ties::new(score),
         links: links::written(score)?,
         strokes: HashMap::new(),
+        repeats: repeats::active(score)?,
     };
     for (i, part) in score.instruments.iter().enumerate() {
         if let Some(kit) = &part.kit {
@@ -1900,6 +1950,31 @@ fn write_bar(
             );
             if by.diatonic_steps() / 7 != 0 {
                 out.leaf("octave-change", by.diatonic_steps() / 7);
+            }
+            Ok(())
+        })?;
+    }
+    let repeats = &index.repeats;
+    for (k, own) in (first..first + part.staves.len()).enumerate() {
+        let begins = |bar: usize| repeats.iter().find(|r| (r.staff, r.bar) == (own, bar));
+        let here = begins(bar);
+        let before = repeats
+            .iter()
+            .find(|r| r.staff == own && r.bar + r.bars == bar);
+        // Gleich lange Wiederholungen in Folge bilden eine Strecke.
+        if here.map(|r| r.bars) == before.map(|r| r.bars) {
+            continue;
+        }
+        inner.within(&format!("measure-style number=\"{}\"", k + 1), |out| {
+            match here {
+                Some(sign) if sign.bars == 1 => {
+                    out.line("<measure-repeat type=\"start\">1</measure-repeat>");
+                }
+                Some(sign) => out.line(&format!(
+                    "<measure-repeat type=\"start\" slashes=\"{0}\">{0}</measure-repeat>",
+                    sign.bars
+                )),
+                None => out.line("<measure-repeat type=\"stop\"/>"),
             }
             Ok(())
         })?;

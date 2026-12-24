@@ -107,6 +107,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | ⌥-Klick | Erreicht der Reihe nach alle Elemente, die übereinander liegen. |
 | `Eigenschaften`, `Auswahl ▾` | Ganzer Akkord, Ähnliche, Alles und Zeichen auf eine Höhe. |
 | `Eigenschaften`, `Filter ▾` | Lässt beim Kopieren Stimmen, Liedtext, Dynamik oder Noten aus. `Nur Zeichen übertragen` kopiert Artikulationen allein. |
+| `/faulenzer`, `/faulenzer 2`, `/faulenzer 4` | Schreibt über die gewählten Takte das Zeichen für einen, zwei oder vier Takte davor. `/faulenzer aus` entfernt es. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

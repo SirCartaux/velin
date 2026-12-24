@@ -215,7 +215,8 @@ impl<'a> Context<'a> {
                             MarkKind::Text
                             | MarkKind::Expression
                             | MarkKind::RehearsalMark
-                            | MarkKind::RestBreak,
+                            | MarkKind::RestBreak
+                            | MarkKind::BarRepeat,
                             _,
                         ) => {}
                         (MarkKind::ChordSymbol, _) => chords.push((i, mark)),

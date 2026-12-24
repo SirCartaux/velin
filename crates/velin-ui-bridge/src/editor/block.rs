@@ -261,7 +261,7 @@ fn capture(score: &Score, block: &Block) -> Result<Clip> {
 }
 impl Editor {
     /// Führt alles in einem Schritt aus. Bei einem Fehler bleibt nichts davon.
-    fn at_once(
+    pub(super) fn at_once(
         &mut self,
         name: &'static str,
         run: impl FnOnce(&mut Self) -> Result<()>,
@@ -339,7 +339,7 @@ impl Editor {
         }
     }
     /// Entfernt Noten und Zeichen, die der Filter zulässt.
-    fn empty(
+    pub(super) fn empty(
         &mut self,
         staff: usize,
         staves: usize,
@@ -383,6 +383,40 @@ impl Editor {
             self.session.execute(Box::new(command))?;
         }
         Ok(())
+    }
+    /// Schreibt einen Bereich an anderer Stelle derselben Zeile noch einmal.
+    /// Eigene Dynamik im Ziel gilt weiter.
+    pub(super) fn repeat(
+        &mut self,
+        staff: usize,
+        source: (usize, usize),
+        target: (usize, usize),
+    ) -> Result<()> {
+        let score = &self.session.document().scores[0];
+        let grid = TickGrid::new(score)?;
+        let own = |m: &Mark| {
+            staff_of(score, m) == Some(staff)
+                && class(m.kind) == Some("dynamic")
+                && span(&grid, m.anchor).is_some_and(|s| (target.0..target.1).contains(&s.0))
+        };
+        let skip = score.marks.iter().any(own).then(|| "dynamic".to_owned());
+        let mut block = Block {
+            action: String::new(),
+            staff,
+            to: staff,
+            slot: source.0,
+            end: source.1,
+            skip: skip
+                .into_iter()
+                .chain(["text".into(), "chord".into()])
+                .collect(),
+        };
+        // Ein leeres Vorbild bleibt auch beim zweiten Mal still.
+        let Ok(clip) = capture(score, &block) else {
+            return Ok(());
+        };
+        block.slot = target.0;
+        self.place(&clip, &block)
     }
     fn place(&mut self, clip: &Clip, block: &Block) -> Result<()> {
         let score = &self.session.document().scores[0];

@@ -4220,6 +4220,23 @@ void QtBridgeIntegrationTest::selectsAcrossStaves() {
         if (!item.toMap()[QStringLiteral("signs")].toList().isEmpty())
             signed_.append(item.toMap()[QStringLiteral("slot")].toInt() / (2 * E));
     QCOMPARE(signed_, QList<int>({0, 2, 5}));
+    // Zwei Takte wiederholen die beiden davor.
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 16 * E);
+    QMetaObject::invokeMethod(window, "repeatBars", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, 2));
+    QVERIFY(done.toBool());
+    window->setProperty("staff", 1);
+    QMetaObject::invokeMethod(window, "repeatBars", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, 1));
+    window->setProperty("staff", 2);
+    window->setProperty("slot", 64 * E);
+    QMetaObject::invokeMethod(window, "repeatBars", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, 4));
+    QVERIFY(done.toBool());
+    bench.shoot(QStringLiteral("again"));
+    for (int i = 0; i < 3; ++i)
+        key(Qt::Key_Z, Qt::ControlModifier);
     // Alles wählen und leeren.
     key(Qt::Key_A, Qt::ControlModifier);
     QMetaObject::invokeMethod(window, "erase");

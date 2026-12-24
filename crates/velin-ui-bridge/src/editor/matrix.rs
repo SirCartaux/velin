@@ -1445,3 +1445,125 @@ fn ms055_signs_move_without_their_notes() {
     assert_eq!(signs(0), signs(2));
     assert_ne!(signs(0), signs(1));
 }
+
+/// Töne des ersten Instruments in einem Ausschnitt, bezogen auf dessen Beginn.
+fn sounding(e: &Editor, from: usize, to: usize) -> Vec<(u64, u8)> {
+    let whole = repeats::resolve(e.session.document()).unwrap();
+    let line = Timeline::play(&whole.scores[0], 0, 1., Default::default()).unwrap();
+    // Viertel bei 120 Schlägen dauern eine halbe Sekunde.
+    let frame = |slot: usize| (slot * RATE as usize / 2 / Q) as u64;
+    let own = line.notes.iter();
+    let own = own.filter(|n| n.channel == 0 && (frame(from)..frame(to)).contains(&n.start));
+    let mut all: Vec<_> = own.map(|n| (n.start - frame(from), n.midi)).collect();
+    all.sort_unstable();
+    all
+}
+#[test]
+fn ms172_bar_repeats_sound_like_their_models() {
+    const BAR: usize = 4 * Q;
+    let mut e = new(16, "4/4", &["flute", "violoncello"]);
+    for beat in 0..16 {
+        put(&mut e, 0, beat * Q, (beat % 7) as i64, -2);
+    }
+    put(&mut e, 1, 0, -7, 0);
+    say(&mut e, 0, "staccato");
+    let again = |e: &mut Editor, bar: usize, bars: usize| {
+        ok(
+            e,
+            json!({"op":"again","staff":0,"slot":bar*BAR,"bars":bars}),
+        )
+    };
+    // Vier Takte, danach zwei und einer, jeweils auf das Vorige bezogen.
+    again(&mut e, 4, 4);
+    again(&mut e, 8, 2);
+    again(&mut e, 10, 1);
+    let models = [(0, 4, 4), (6, 8, 2), (9, 10, 1)];
+    for (from, to, bars) in models {
+        let model = sounding(&e, from * BAR, (from + bars) * BAR);
+        assert_eq!(model.len(), 4 * bars);
+        assert_eq!(sounding(&e, to * BAR, (to + bars) * BAR), model, "{bars}");
+    }
+    assert!(sounding(&e, 11 * BAR, 16 * BAR).is_empty());
+    let whole = repeats::resolve(e.session.document()).unwrap();
+    let line = Timeline::play(&whole.scores[0], 0, 1., Default::default()).unwrap();
+    assert_eq!(line.notes.iter().filter(|n| n.channel != 0).count(), 1);
+    // Auf der Seite bleiben die Takte leer und tragen ihr Zeichen.
+    let written = state(&mut e);
+    let signs = |state: &Value| -> Vec<(u64, String)> {
+        let marks = state["marks"].as_array().unwrap().iter();
+        let marks = marks.filter(|m| m["kind"] == "again");
+        let mut all: Vec<_> = marks
+            .map(|m| {
+                (
+                    m["slot"].as_u64().unwrap() / BAR as u64,
+                    m["value"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        all.sort();
+        all
+    };
+    let expected = vec![(4, "4".into()), (8, "2".into()), (10, "1".into())];
+    assert_eq!(signs(&written), expected);
+    assert_eq!(events(&mut e, 0).len(), 16);
+    let mut back = reopened(&mut e);
+    assert_eq!(signs(&state(&mut back)), expected);
+    // MusicXML nennt Beginn, Länge und Ende.
+    let path = std::env::temp_dir().join(format!("{}.musicxml", id().unwrap()));
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.matches("<measure-repeat type=\"start\"").count(), 3);
+    assert_eq!(text.matches("<measure-repeat type=\"stop\"/>").count(), 1);
+    let mut read = Editor::new().unwrap();
+    ok(&mut read, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(signs(&state(&mut read)), expected);
+    assert_eq!(
+        sounding(&read, 4 * BAR, 11 * BAR),
+        sounding(&e, 4 * BAR, 11 * BAR)
+    );
+    // Eigene Noten gehen vor, Zurücknehmen bringt das Zeichen wieder.
+    put(&mut e, 0, 10 * BAR, 3, 0);
+    assert_eq!(signs(&state(&mut e)).len(), 2);
+    assert_eq!(sounding(&e, 10 * BAR, 11 * BAR).len(), 1);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(signs(&state(&mut e)), expected);
+    ok(
+        &mut e,
+        json!({"op":"again","staff":0,"slot":4*BAR,"end":12*BAR,"bars":0}),
+    );
+    assert!(signs(&state(&mut e)).is_empty());
+}
+#[test]
+fn a_bar_repeat_needs_an_equal_model() {
+    const BAR: usize = 4 * Q;
+    let mut e = new(8, "4/4", &["flute"]);
+    put(&mut e, 0, 0, 3, 0);
+    let refuse = |e: &mut Editor, bar: usize, bars: usize| {
+        let wish = json!({"op":"again","staff":0,"slot":bar*BAR,"bars":bars});
+        let reply = e.request(wish.to_string().as_bytes());
+        reply["error"].as_str().expect("refused").to_owned()
+    };
+    refuse(&mut e, 0, 1);
+    refuse(&mut e, 1, 2);
+    refuse(&mut e, 6, 4);
+    refuse(&mut e, 2, 3);
+    assert!(state(&mut e)["marks"].as_array().unwrap().is_empty());
+    // Eine Strecke bekommt je Takt ein Zeichen und ersetzt Vorhandenes.
+    put(&mut e, 0, 2 * BAR, 5, 0);
+    ok(
+        &mut e,
+        json!({"op":"again","staff":0,"slot":BAR,"end":5*BAR,"bars":1}),
+    );
+    assert_eq!(state(&mut e)["marks"].as_array().unwrap().len(), 4);
+    assert_eq!(events(&mut e, 0).len(), 1);
+    assert_eq!(sounding(&e, 0, 8 * BAR).len(), 5);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(events(&mut e, 0).len(), 2);
+    // Hinter einem Taktartwechsel passt das Vorbild nicht.
+    ok(
+        &mut e,
+        json!({"op":"meter","first":4,"last":7,"text":"3/4"}),
+    );
+    refuse(&mut e, 4, 1);
+}

@@ -268,8 +268,9 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
     let mut result = Vec::new();
     let error = "Das Stück enthält ein noch nicht unterstütztes Zeichen.";
     for mark in &score.marks {
-        if mark.kind == MarkKind::RestBreak {
-            // Wirkt nur im Auszug und steht nie auf der Seite.
+        if matches!(mark.kind, MarkKind::RestBreak | MarkKind::BarRepeat) {
+            // Pausengrenzen stehen nie auf der Seite, Taktwiederholungen
+            // liest ihr eigenes Modul.
             continue;
         }
         if mark.visible

@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Taktwiederholungen (DEC-0072): `editor/repeats.rs`, Anfrage `again` mit `bars` 1, 2, 4 oder 0. Wer die Partitur hören will, nimmt `repeats::resolve(document)` statt des Dokuments. `Bar.again` unterdrückt die Ganztaktpause, `ScorePage` zeichnet `kind:"again"`.
 - Auswahl (DEC-0071): `editor/block.rs`, `velin-command/src/joined.rs`, Anfragen `block` und `each`. Im Fenster `block`, `picked`, `skip`, `lanes()` und `sendAll()`. `ScorePage::partsAt` nennt alle Teile einer Stelle. Fenstertest `selectsAcrossStaves`.
 - Dateien (DEC-0070): `editor/files.rs` mit `about`, `details`, `versions`, `restore`, `template`, `templates`, `create.template`, `place::adopt` für `style`. Fenster `aboutDialog`, `versionsDialog`, `templateDialog`, `partsDialog`. `VelinBridge::exportParts` schaltet die Ansicht um, der Aufrufer stellt sie wieder her. `PianoOutput::save` schreibt WAV, FLAC und AAC.
 - Leere Zeilen (DEC-0069): `ensemble::silent`, `place::sparing/keep`, `Sheet::hide/host`, dritte Angabe in `System` nur bei ausgeblendeten Zeilen, `ScorePage::isHidden`. Anfragen `paging` mit `sparing` und `keep`. Fenstertest `hidesSilentStaves`.

@@ -83,6 +83,11 @@ pub struct Bar {
     /// Small clefs in front of the closing barline: staff, glyph, x and y.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub turns: Vec<(usize, char, f64, i8)>,
+    /// Staves whose empty bar carries a repeat sign instead of its rest.
+    #[serde(skip)]
+    pub again: Vec<usize>,
+    #[serde(skip)]
+    blank: bool,
     /// Bars of a multi-bar rest starting here, 0 within one, else 1.
     #[serde(skip_serializing_if = "alone")]
     pub block: u16,
@@ -205,6 +210,8 @@ impl Bar {
             wrap: Wrap::Free,
             clefs: Vec::new(),
             turns: Vec::new(),
+            again: Vec::new(),
+            blank: false,
         })
     }
     /// The last `ticks` of this bar as a pickup.
@@ -294,8 +301,15 @@ impl Bar {
     }
     /// The bar with the signature of one staff.
     pub fn of_staff(&self, line: usize) -> Cow<'_, Self> {
+        let blank = self.again.contains(&line);
         let Some(&(fifths, cancel)) = self.staves.get(line) else {
-            return Cow::Borrowed(self);
+            return match blank {
+                false => Cow::Borrowed(self),
+                true => Cow::Owned(Self {
+                    blank,
+                    ..self.clone()
+                }),
+            };
         };
         let mut key = [0; 7];
         for step in 0..fifths.unsigned_abs().min(7) {
@@ -307,6 +321,7 @@ impl Bar {
             fifths,
             cancel,
             key,
+            blank,
             ..self.clone()
         })
     }
@@ -1634,6 +1649,9 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
         ..Default::default()
     };
     let center = (bar.right - bar.origin - 19.) / (2. * SPACE) - 0.58;
+    if entries.is_empty() && bar.blank {
+        return Ok(plan);
+    }
     if entries.is_empty() {
         plan.glyph('\u{e4e3}', center, -1.);
         return Ok(plan);

@@ -27,6 +27,7 @@ mod phrase;
 mod place;
 mod range;
 mod recovery;
+mod repeats;
 mod rests;
 mod signs;
 mod sounds;
@@ -299,6 +300,8 @@ enum Request {
     /// Effekte eines Kanalzugs.
     Rack(mixer::Rack),
     /// Teilt die Mehrtaktpause vor einem Takt oder verbindet sie wieder.
+    /// Taktwiederholung, auch Faulenzer genannt.
+    Again(repeats::Again),
     RestBreak {
         staff: usize,
         slot: usize,
@@ -682,6 +685,7 @@ impl Editor {
             Request::Clef { staff, slot, text } => {
                 clefs::change(&mut self.session, staff, slot, &text)?;
             }
+            Request::Again(wish) => self.again(&wish)?,
             Request::RestBreak { staff, slot } => rests::toggle(&mut self.session, staff, slot)?,
             Request::Unfold { bar, all } => {
                 self.unfold = match (all, bar) {
@@ -838,7 +842,8 @@ impl Editor {
                 return Ok(view::Reply::View(json!({"report": report})));
             }
             Request::Midi { path } => {
-                let score = &self.session.document().scores[0];
+                let sounding = repeats::resolve(self.session.document())?;
+                let score = &sounding.scores[0];
                 let options = self.transport.options(self.linear, true);
                 let line = velin_playback::Timeline::play(score, 0, 1., options)?;
                 let (file, _) = midi::export(score, &line)?;
@@ -927,7 +932,8 @@ impl Editor {
         export: bool,
         guests: Guests,
     ) -> Option<velin_audio::Player> {
-        let score = self.session.document().scores.first()?;
+        let sounding = repeats::resolve(self.session.document()).ok()?;
+        let score = sounding.scores.first()?;
         let first = self.lens.staves(score).start;
         let preview = preview.map(|staff| staff + first);
         let keys = self.audition.take();

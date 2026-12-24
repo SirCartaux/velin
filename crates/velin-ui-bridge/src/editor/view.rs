@@ -486,6 +486,8 @@ impl Editor {
         let views: Vec<velin_layout::Line> = lines.iter().map(|l| (l.0, &l.1[..])).collect();
         let labels = expression::read(score, self.lens.written)?;
         let mut labels = expression::within(labels, &shown);
+        labels.extend(expression::within(repeats::labels(score, &grid)?, &shown));
+        repeats::blank(&labels, &mut bars);
         labels.extend(form::labels(score, &grid));
         form::barlines(score, &grid, &mut bars);
         for mark in labels.iter().filter(|m| m["kind"] == "chord") {
@@ -538,6 +540,7 @@ impl Editor {
             .take(count)
             .collect();
         labels::arrange(&mut marks, &mut sheet, &below);
+        repeats::draw(&mut marks, &bars);
         let usual = frame["staves"].as_array().ok_or(msg)?.iter();
         let usual: Vec<_> = usual.filter_map(|s| s["y"].as_f64()).collect();
         // Mit ausgeblendeten Zeilen entscheidet allein der Platz.

@@ -742,6 +742,18 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             QPainterPath path;
             appendGlyph(path, text, 0, 0);
             expression.addPath(path.translated(x + 5 - path.boundingRect().center().x(), base));
+        } else if (kind == QStringLiteral("again")) {
+            const int bars = value.toInt();
+            const auto centred = [&](const QString& text, qreal height) {
+                QPainterPath path;
+                appendGlyph(path, text, 0, 0);
+                const qreal middle = path.boundingRect().center().x();
+                expression.addPath(
+                    path.translated(m.value(QStringLiteral("x")).toDouble() - middle, y + height));
+            };
+            centred(QString(QChar(bars == 1 ? 0xe500 : bars == 2 ? 0xe501 : 0xe502)), 0);
+            if (bars > 1)
+                centred(QString(QChar(0xe080 + bars)), -3.1 * sp);
         } else if (kind == QStringLiteral("fermata")) {
             appendGlyph(expression,
                         m.value(QStringLiteral("below")).toBool() ? QStringLiteral("\uE4C1")

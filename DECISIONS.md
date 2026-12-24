@@ -586,6 +586,14 @@ Ein Block hat eine oberste und unterste Zeile, einen Beginn und ein ausgeschloss
 
 Viele gleiche Änderungen laufen über `each`. `DocumentSession::begin`, `finish` und `cancel` machen daraus einen Schritt. Schlägt eine Änderung fehl, bleiben Dokument und Wiederholen-Verlauf wie zuvor. Dynamik eines ganzen Instruments zählt zu dessen oberster Zeile.
 
+### DEC-0072 — Taktwiederholungen
+
+Ein Faulenzer ist ein Zeichen `BarRepeat` am Beginn leerer Takte einer Zeile. Seine Zahl nennt einen, zwei oder vier Takte. Die Takte selbst bleiben leer, eine Änderung am Vorbild gilt deshalb sofort für alle Wiederholungen. Stehen in den Takten eigene Noten, gelten diese und das Zeichen ruht.
+
+Für Wiedergabe, WAV, AAC, FLAC und MIDI schreibt `repeats::resolve` die Vorbilder in eine flüchtige Kopie der Partitur. Artikulationen und Dynamik klingen mit. Steht im Zieltakt eigene Dynamik, bleibt es bei dieser. Ohne Zeichen entsteht keine Kopie.
+
+Das Vorbild muss gleich lang sein. MusicXML verwendet `measure-repeat`. Enthält eine fremde Datei dort ausgeschriebene Noten, bleiben die Noten stehen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
