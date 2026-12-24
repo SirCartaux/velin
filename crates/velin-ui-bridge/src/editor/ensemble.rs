@@ -414,7 +414,8 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
             let mut row = json!({
                 "y": y, "clef": look.glyph, "clef_y": look.y, "middle": look.middle, "shift": look.shift,
                 "id": staff.id().to_string(), "home": home, "instrument": parts[i], "part": k, "parts": part.staves.len(),
-                "name": names[i].0, "short": names[i].1
+                "name": names[i].0, "short": names[i].1,
+                "sounds": part.transposition.chromatic_semitones()
             });
             if let Some(kit) = &part.kit {
                 row["kit"] = kit::describe(kit)?;

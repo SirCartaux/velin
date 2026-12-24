@@ -86,6 +86,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesLongValuesAndTargets();
     void runsJobsWithoutAWindow();
     void logsOnlyOnRequest();
+    void playsTheScreenPiano();
+    void keepsPreferences();
     void arrangesPagesAndZoom();
     void showsChosenInstruments();
     void dividesBars();
@@ -1745,7 +1747,7 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
         pinch(Qt::EndNativeGesture, 0);
         QVERIFY(window->property("zoom").toDouble() > 1.2 * zoom);
         QVERIFY(std::abs(point().x() - under.x()) < 1);
-        window->setProperty("dark", true);
+        window->setProperty("scheme", "dark");
         // Eine PDF entsteht trotzdem mit Seitenumbrüchen.
         window->setProperty("viewMode", 0);
         QCOMPARE(rows(), pages);
@@ -5049,6 +5051,123 @@ void QtBridgeIntegrationTest::printsWhatItShows() {
     QCOMPARE(shapes, QStringList({"1/s/v", "2/s/v", "1/s/o", "1/s/o", "2/b/v"}));
 #endif
 }
+void QtBridgeIntegrationTest::playsTheScreenPiano() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    QVERIFY(
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("klavier"))));
+    QTRY_VERIFY(bench.item("pianoPanel")->isVisible());
+    const auto press = [&](int key, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        auto* item = bench.item(QStringLiteral("key-%1").arg(key));
+        QVERIFY(item);
+        const auto at = item->mapToScene({item->width() / 2, item->height() - 6}).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, with, at);
+        QTest::qWait(80);
+    };
+    const auto events = [&] {
+        return bench.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+    };
+    // Beim Zuhören ändert ein Klick nichts am Stück.
+    press(60);
+    QCOMPARE(events().size(), 0);
+    window->setProperty("writing", true);
+    press(60);
+    QCOMPARE(events().size(), 1);
+    QCOMPARE(events().at(0)[QStringLiteral("pitches")][0].toInt(-9), 0);
+    // ⇧ baut denselben Einsatz zum Akkord aus.
+    press(64, Qt::ShiftModifier);
+    press(68, Qt::ShiftModifier);
+    QCOMPARE(events().size(), 1);
+    QCOMPARE(events().at(0)[QStringLiteral("pitches")].toArray().size(), 3);
+    press(65);
+    QCOMPARE(events().size(), 2);
+    // Die Auswahl im Notentext markiert die zugehörigen Tasten.
+    window->setProperty("writing", false);
+    window->setProperty("slot", 0);
+    const auto lit = [&] {
+        QList<int> keys;
+        for (int key = 24; key < 109; ++key)
+            if (auto* item = bench.item(QStringLiteral("key-%1").arg(key));
+                item && item->property("lit").toBool())
+                keys += key;
+        return keys;
+    };
+    QCOMPARE(lit(), QList<int>({60, 64, 68}));
+    bench.shoot("piano");
+    window->setProperty("slot", 2 * E);
+    QCOMPARE(lit(), QList<int>({65}));
+    // Die dunkle Oberfläche ändert keine Druckfarbe.
+    const QTemporaryDir directory;
+    const auto drawn = [&](const QString& name) {
+        const auto path = directory.filePath(name);
+        const auto problem = bench.bridge.exportPage(QUrl::fromLocalFile(path));
+        QFile file(path);
+        return problem.isEmpty() && file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const auto light = drawn(QStringLiteral("hell.svg"));
+    QVERIFY(!light.isEmpty());
+    window->setProperty("scheme", "dark");
+    bench.shoot("piano-dark");
+    QCOMPARE(drawn(QStringLiteral("dunkel.svg")), light);
+    window->setProperty("whitePaper", true);
+    bench.shoot("piano-white");
+    QCOMPARE(drawn(QStringLiteral("papier.svg")), light);
+    QVERIFY(QMetaObject::invokeMethod(window, "command",
+                                      Q_ARG(QVariant, QStringLiteral("einstellungen"))));
+    QTRY_VERIFY(bench.show("settingsDialog"));
+    bench.shoot("settings");
+}
+
+void QtBridgeIntegrationTest::keepsPreferences() {
+    const QTemporaryDir directory;
+    const auto file = directory.filePath(QStringLiteral("Einstellungen.ini"));
+    const auto open = [&](VelinBridge& bridge, QQmlEngine& engine) {
+        bridge.enableSettings(file);
+        engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                             VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+        return std::unique_ptr<QObject>(component.create());
+    };
+    {
+        VelinBridge bridge;
+        QQmlEngine engine;
+        const auto root = open(bridge, engine);
+        QVERIFY(root);
+        // Das Farbschema folgt dem System oder einer festen Wahl.
+        root->setProperty("scheme", "system");
+        QCOMPARE(root->property("dark"), root->property("systemDark"));
+        root->setProperty("scheme", "dark");
+        QVERIFY(root->property("dark").toBool() && root->property("darkPaper").toBool());
+        root->setProperty("whitePaper", true);
+        QVERIFY(!root->property("darkPaper").toBool());
+        root->setProperty("saveDelay", 30000);
+        root->setProperty("preview", false);
+        root->setProperty("folder", directory.path());
+        root->setProperty("english", true);
+    }
+    {
+        VelinBridge bridge;
+        QQmlEngine engine;
+        const auto root = open(bridge, engine);
+        QVERIFY(root);
+        QVERIFY(root->property("dark").toBool() && root->property("whitePaper").toBool());
+        QCOMPARE(root->property("saveDelay").toInt(), 30000);
+        QVERIFY(!root->property("preview").toBool());
+        QVERIFY(root->property("english").toBool());
+        QCOMPARE(root->property("startFolder").toUrl().toLocalFile(), directory.path());
+        QVERIFY(QMetaObject::invokeMethod(root.get(), "resetHabits"));
+        QCOMPARE(root->property("saveDelay").toInt(), 500);
+        QVERIFY(!root->property("dark").toBool());
+    }
+    VelinBridge bridge;
+    QQmlEngine engine;
+    const auto root = open(bridge, engine);
+    QVERIFY(root);
+    QVERIFY(!root->property("dark").toBool() && !root->property("english").toBool());
+    QVERIFY(root->property("folder").toString().isEmpty());
+}
+
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     QtBridgeIntegrationTest test;

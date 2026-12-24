@@ -121,6 +121,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `⌃⌘F` oder `/vollbild` | Vollbild und zurück zum vorigen Fenstermaß. |
 | `⌘I` oder `/eigenschaften` | Öffnet die Eigenschaften und springt hinein. `⎋` kehrt zur Note zurück und sagt sie an. |
 | `/projektordner sichern`, `/projektordner öffnen` | Schreibt das Stück als offenen Ordner einzelner Dateien und liest ihn wieder. |
+| `/klavier` | Zeigt ein Bildschirmklavier. Beim Schreiben setzt ein Klick den gewählten Notenwert, mit `⇧` wächst der Akkord. Die gewählte Note markiert ihre Tasten. |
+| `⌘,` oder `/einstellungen` | Voreinstellungen: Farbschema hell, dunkel oder wie das System, weißes Papier im Dunkeln, Notennamen mit H und B oder B und B♭, Ton bei Eingabe, Animationen, Sicherungsabstand und Standardordner. „Zurücksetzen …“ stellt den Anfang her. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

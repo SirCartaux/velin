@@ -618,6 +618,14 @@ Takte dürfen kürzer oder länger als ihre Taktart sein. Ein kürzerer Takt beh
 
 Die fließende Ansicht nutzt denselben Umbruch mit der Breite des Fensters und ohne Seiten. Ausgaben entstehen immer mit den Seiten.
 
+### DEC-0076 — Bildschirmklavier und Voreinstellungen
+
+Das Bildschirmklavier speist seine Tasten in denselben Weg wie ein MIDI-Klavier. Schreibweise, Eingabearten und Transposition gelten dadurch unverändert. Bei Schlagzeugzeilen stehen an seiner Stelle die Pads.
+
+Die Farben auf dem Blatt richten sich nach dem Papier, nicht nach der Oberfläche. So bleibt weißes Papier im dunklen Fenster lesbar. Der Export kennt nur Druckfarben.
+
+Die Notennamen gelten je Bedienfaden im Kern, damit Vorschauen, Meldungen und Vergleiche dieselbe Sprache sprechen. Partituren enthalten keine Namen und ändern sich nicht. Zurücksetzen betrifft nur die Voreinstellungen. Werke, Vorlagen und Sicherungen liegen in eigenen Ordnern.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -267,6 +267,12 @@ enum Request {
     Audition {
         midi: Vec<u8>,
     },
+    /// Voreinstellungen, die der Kern kennen muss.
+    Prefer {
+        english: bool,
+        /// Längste Zeit bis zur Sicherung in Millisekunden.
+        delay: u64,
+    },
     /// Setzt oder entfernt den Auftakt.
     Pickup {
         text: String,
@@ -502,6 +508,7 @@ impl Editor {
             | Request::Forget { .. }
             | Request::Backup
             | Request::About
+            | Request::Prefer { .. }
             | Request::Compare { .. }
             | Request::Versions
             | Request::Template { .. }
@@ -840,6 +847,11 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
+            Request::Prefer { english, delay } => {
+                velin_notation::use_english_names(english);
+                self.save_within(delay);
+                json!({})
+            }
             Request::Compare { path } => {
                 let other = self.sibling(&path)?;
                 compare::run(self.session.document(), &other)?

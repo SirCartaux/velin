@@ -62,6 +62,14 @@ impl Editor {
         json!({"backup": self.recovery.as_ref().and_then(|r| r.save.error())})
     }
 
+    /// Zwischen einer halben Sekunde und fünf Minuten.
+    pub(super) fn save_within(&self, millis: u64) {
+        if let Some(recovery) = &self.recovery {
+            let delay = std::time::Duration::from_millis(millis.clamp(500, 300_000));
+            recovery.save.delay(delay);
+        }
+    }
+
     pub(super) fn recoveries(&self) -> Result<Value> {
         let Some(recovery) = &self.recovery else {
             return Ok(json!({"recoveries": []}));

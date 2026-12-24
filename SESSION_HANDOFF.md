@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Bildschirmklavier und Voreinstellungen (DEC-0076): `pianoPanel`, `settingsDialog`, `habits`/`recall`/`resetHabits` in `Main.qml`, Anfrage `prefer`, `velin_notation::pitch_name`, `AutoSave::delay`. Fenstertests `playsTheScreenPiano`, `keepsPreferences`.
 - Ansichten und Takte (DEC-0075): `editor/lens.rs` (`parts`, `voice`, `flow`), `editor/bars.rs` (`splitbar`, `joinbars`, `lasting`), Anfrage `folder`, `ScorePage::setViewport` mit `across`. Fenstertests `arrangesPagesAndZoom`, `showsChosenInstruments`, `dividesBars`, `worksWithoutAMouse`, `writesByClicking`, `survivesBeingKilled`, `printsWhatItShows`.
 - Ohne Fenster (DEC-0074): `apps/velin-desktop/src/Batch.cpp`, Kernanfrage `compare` in `editor/compare.rs`. `VelinBridge::diagnose` schreibt das Protokoll. Fenstertests `runsJobsWithoutAWindow`, `logsOnlyOnRequest`.
 - Lange Werte und Form (DEC-0073): `TickGrid::LONGEST`, `MAX_BAR` = 4 Ganze, Satzzeiten als `u32`. `FormLinkKind::Place`/`GoTo` mit `name`, `MarkKind::TieIn`, `velin_playback::entering`, `form::later`/`others`. Fenstertest `writesLongValuesAndTargets`.

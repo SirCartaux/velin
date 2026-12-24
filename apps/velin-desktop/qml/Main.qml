@@ -14,7 +14,20 @@ Window {
     visible: true
     title: name + (stateData.dirty ? " •" : "") + " — Vélin"
     color: dark ? "#181818" : "#e9e9e9"
+    // Das Farbschema folgt auf Wunsch dem System.
+    property string scheme: "light"
+    readonly property bool systemDark: Application.styleHints.colorScheme===Qt.ColorScheme.Dark
     property bool dark: false
+    function settleScheme() { if(scheme==="system")dark=systemDark }
+    onSystemDarkChanged: settleScheme()
+    onSchemeChanged: { if(scheme==="system")settleScheme(); else dark=scheme==="dark" }
+    /// Weißes Papier auch in der dunklen Oberfläche.
+    property bool whitePaper: false
+    readonly property bool darkPaper: dark && !proof && !whitePaper
+    onDarkPaperChanged: refreshPaper()
+    property bool english: false
+    property int saveDelay: 500
+    property string folder: ""
     property bool reduce: false
     property int viewMode: 0
     readonly property bool proof: viewMode===2
@@ -123,7 +136,7 @@ Window {
         return best
     }
     function rowStart(row) { return row<systems.length ? barStart(systems[row]):stateData.end }
-    function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,dark && !proof)}
+    function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,darkPaper)}
     onViewModeChanged: {
         if(proof) {propertiesOpen=false; writing=false; stopPlayback()}
         if(!!frame.endless!==(viewMode===3) || !!frame.flow!==(viewMode===4))send(lensOf(frame.part,frame.written))
@@ -138,6 +151,9 @@ Window {
     readonly property color surface: dark ? "#222222" : "#f8f8f8"
     readonly property color separator: dark ? "#404040" : "#dadada"
     readonly property color paper: dark ? "#303030" : "#ffffff"
+    // Farben auf dem Blatt richten sich nach dem Papier.
+    readonly property color sheetInk: darkPaper ? "#f6f6f6" : "#191919"
+    readonly property color sheetPaper: darkPaper ? "#303030" : "#ffffff"
     property var stateData: ({events:[],marks:[],bars:[],end:1536,author:"", title:"Ohne Titel",
         systems:[[0,[205]]],frame:{page:{width:1120,height:1584,right:1040,mm:[210,297],paper:"A4",size:100,margin:15},part:null,written:false,left:[80,80],staves:[{y:0,middle:6,home:0,part:0,parts:1,name:"",instrument:0}]}})
     readonly property string name: stateData.path ? fileName(stateData.path) : stateData.title
@@ -280,7 +296,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !textEntry.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible
     function copyNotes() {
         if(block || skip.length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
@@ -336,11 +352,12 @@ Window {
         const slots=stateData.events.filter(e=>e.staff===staff && e.voice===voice && (e.slot-slot)*dir>0).map(e=>e.slot)
         slot=slots.length ? (dir>0 ? Math.min(...slots):Math.max(...slots)):Math.max(0,Math.min(stateData.end-grain,slot+dir*grain))
     }
+    readonly property string letters: english ? "CDEFGAB":"CDEFGAH"
     function pitchName(p,i) {
         if(selected.strokes)return selected.strokes[i]
         const sign=selected.alterations[i]
-        if(sign===-1 && (p%7+7)%7===6)return "B"+(4+Math.floor(p/7))
-        return "CDEFGAH"[(p%7+7)%7]+["♭♭","♭","","♯","♯♯"][sign+2]+(4+Math.floor(p/7))
+        if(!english && sign===-1 && (p%7+7)%7===6)return "B"+(4+Math.floor(p/7))
+        return letters[(p%7+7)%7]+["♭♭","♭","","♯","♯♯"][sign+2]+(4+Math.floor(p/7))
     }
     property bool rest: false
     property int length: -2
@@ -977,7 +994,7 @@ Window {
     readonly property string entryHint: entry==="push" ? "C D E F G A H schiebt ein, alles Folgende rückt weiter   ·   ⌫ rückt zurück   ·   Esc Auswahl":entry==="rhythm" ? "1–7 setzt den Rhythmus   ·   0 Pause   ·   Esc Auswahl":
         entry==="replace" ? "C D E F G A H ersetzt den nächsten Ton   ·   ⇧ Akkord   ·   Esc Auswahl":
         waitingKeys.length ? waitingKeys.length+(waitingKeys.length===1 ? " Taste":" Tasten")+" vorgemerkt   ·   1–7 setzt   ·   Esc verwirft":
-        waiting.length ? "Vorgemerkt: "+waiting.map(w=>w.sign===-1 && (w.pitch%7+7)%7===6 ? "B":"CDEFGAH"[(w.pitch%7+7)%7]+({"-1":"♭","1":"♯"}[String(w.sign)] || "")).join(" ")+"   ·   1–7 setzt   ·   Esc verwirft":"Töne vormerken, dann 1–7 für die Dauer   ·   Esc Auswahl"
+        waiting.length ? "Vorgemerkt: "+waiting.map(w=>!english && w.sign===-1 && (w.pitch%7+7)%7===6 ? "B":letters[(w.pitch%7+7)%7]+({"-1":"♭","1":"♯"}[String(w.sign)] || "")).join(" ")+"   ·   1–7 setzt   ·   Esc verwirft":"Töne vormerken, dann 1–7 für die Dauer   ·   Esc Auswahl"
     /// Vorgemerkte Höhen mit Vorzeichen oder gespielte Tasten.
     property var waiting: []
     property var waitingKeys: []
@@ -1154,6 +1171,28 @@ Window {
     property var lastHit: ({slot:-1,next:-1,ids:[]})
     readonly property bool padsShown: !!kit && padsOpen && !proof
     readonly property int padsHeight: padsShown ? 40+Math.min(3,Math.ceil(kit.pads.filter(p=>!p.hidden).length/kit.columns))*46:0
+    // Bildschirmklavier: Tasten gehen denselben Weg wie ein MIDI-Klavier.
+    property bool pianoOpen: false
+    readonly property bool pianoShown: pianoOpen && !kit && !proof
+    readonly property int pianoHeight: pianoShown ? 132:0
+    /// Zuletzt gesetzte Tasten für ⇧, das einen Akkord aufbaut.
+    property var pressedKeys: ({slot:-1,keys:[]})
+    readonly property var soundingKeys: {
+        if(!pianoShown || !selected || !selected.pitches.length)return []
+        const by=[0,2,4,5,7,9,11], more=frame.staves[selected.staff].sounds || 0
+        return selected.pitches.map((p,i)=>60+12*Math.floor(p/7)+by[(p%7+7)%7]+selected.alterations[i]+more)
+    }
+    function pressKey(key,join) {
+        area.forceActiveFocus()
+        if(playing)return
+        const onto=join && writing && pressedKeys.slot>=0 && eventAt(staff,voice,pressedKeys.slot)
+        const keys=onto ? pressedKeys.keys.filter(k=>k!==key).concat([key]):[key]
+        if(onto)slot=pressedKeys.slot
+        const at=slot
+        struck=keys
+        enterKeys()
+        pressedKeys=writing ? {slot:at,keys:keys}:{slot:-1,keys:[]}
+    }
     function padNear(l,pitch) {
         const pads=frame.staves[l].kit.pads.filter(p=>!p.hidden)
         const far=p=>Math.abs(p.height-pitch)-(lastHit.ids.includes(p.id) ? 0.5:0)
@@ -1243,11 +1282,14 @@ Window {
     }
     // Grundeinstellungen überdauern das Beenden.
     property bool ready: false
-    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,dark:dark,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,piano:pianoOpen,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
-        dark=own.dark ?? dark; reduce=own.reduce ?? reduce; zoom=own.zoom ?? zoom
+        // Ältere Einstellungen kennen nur Hell und Dunkel.
+        scheme=own.scheme ?? (own.dark ? "dark":scheme); whitePaper=own.whitePaper ?? whitePaper
+        english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen
+        reduce=own.reduce ?? reduce; zoom=own.zoom ?? zoom
         preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; speed=own.speed ?? speed
         restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
@@ -1255,6 +1297,25 @@ Window {
         midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
         ready=true
+        prefer()
+    }
+    function prefer() {
+        const reply=JSON.parse(velinBridge.request(JSON.stringify({op:"prefer",english:english,delay:saveDelay})) || "{}")
+        if(reply && reply.error)warning=reply.error
+    }
+    onEnglishChanged: if(ready)prefer()
+    onSaveDelayChanged: if(ready)prefer()
+    readonly property url startFolder: folder ? velinBridge.fileUrl(folder):""
+    onStartFolderChanged: {
+        if(!folder)return
+        for(const dialog of [openDialog,saveDialog,exportDialog,projectOpen,projectSave,partsFolder])dialog.currentFolder=startFolder
+    }
+    /// Alles auf Anfang. Werke, Vorlagen und Sicherungen liegen woanders.
+    function resetHabits() {
+        scheme="light"; dark=false; whitePaper=false; english=false; saveDelay=500; folder=""; pianoOpen=false
+        reduce=false; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; speed=1
+        restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
+        padsOpen=true; padNotes=false; midiDevice=""; midiSpelling=""
     }
     Component.onCompleted: {
         velinBridge.attachPage(sheet)
@@ -1263,7 +1324,6 @@ Window {
         recall()
         Qt.callLater(recoveryDialog.offer,false)
     }
-    onDarkChanged: refreshPaper()
 
     FileDialog {
         id: openDialog
@@ -1361,6 +1421,7 @@ Window {
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Find]; onActivated: root.ask("suche ") }
+    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Preferences]; onActivated: settingsDialog.open() }
     Shortcut { enabled: root.scoreKeys; sequence: "Ctrl+I"; onActivated: root.toggleProperties() }
     Shortcut { sequences: [StandardKey.FullScreen]; onActivated: root.toggleFull() }
     Shortcut { sequences: [StandardKey.New]; onActivated: root.guard("new") }
@@ -2676,6 +2737,8 @@ Window {
             root.mixerOpen=!root.mixerOpen
             return
         }
+        if(input==="klavier"){commands.close();pianoOpen=!pianoOpen;if(pianoOpen && kit)warning="Das Klavier erscheint bei Zeilen mit Tonhöhen.";return}
+        if(input==="einstellungen"){commands.close();Qt.callLater(settingsDialog.open);return}
         if(input==="pads" || input==="set"){
             if(!kit){warning="Wähle zuerst eine Schlagzeugzeile.";return}
             commands.close()
@@ -3391,7 +3454,7 @@ Window {
             anchors.right: parent.right; anchors.rightMargin: 12; y: 10; spacing: 4
             Tool { text: root.width<920 ? "Fx":"Animation"; hint:"Animationen"; chosen: !root.reduce; onClicked: root.reduce = !root.reduce }
             Tool { text: root.width<920 ? "Info":"Eigenschaften"; enabled:!root.proof; chosen: root.propertiesOpen; onClicked: root.propertiesOpen=!root.propertiesOpen }
-            Tool { text: root.dark ? "Hell":"Dunkel"; onClicked: root.dark = !root.dark }
+            Tool { text: root.dark ? "Hell":"Dunkel"; onClicked: root.scheme=root.dark ? "light":"dark" }
         }
         Rectangle { y: 51; width: parent.width; height: 1; color: root.separator }
         Row {
@@ -3489,7 +3552,7 @@ Window {
 
     Rectangle {
         id: propertiesPanel
-        width: 304; height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight; y: 100; x: root.width-width
+        width: 304; height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight; y: 100; x: root.width-width
         z: 1
         visible: root.propertiesOpen
         Keys.onEscapePressed: root.closeProperties()
@@ -3816,6 +3879,117 @@ Window {
             }
         }
     }
+    Rectangle {
+        id: pianoPanel
+        objectName: "pianoPanel"
+        x: 0; z: 1
+        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)
+        width: parent.width; height: root.pianoHeight
+        visible: root.pianoShown
+        color: root.surface
+        // Sieben Oktaven, bei wenig Platz die mittleren.
+        readonly property int octaves: Math.max(3,Math.min(7,Math.floor((width-24)/7/18)))
+        readonly property int low: 60-12*Math.ceil((octaves-1)/2)
+        readonly property real keyWidth: (width-24)/(7*octaves)
+        Rectangle { width: parent.width; height: 1; color: root.separator }
+        MouseArea { anchors.fill: parent }
+        Text {
+            x: 16; height: 34; verticalAlignment: Text.AlignVCenter; color: root.muted; font.pixelSize: 13
+            text: root.writing ? "Klick setzt den gewählten Notenwert   ·   ⇧ baut einen Akkord":(root.preview ? "Klick lässt den Ton hören":"Ton bei Eingabe ist aus")+"   ·   N schreibt"
+        }
+        Tool { anchors.right:parent.right; anchors.rightMargin:8; y:2; text:"×"; hint:"Klavier schließen (/klavier)"; onClicked:root.pianoOpen=false }
+        Repeater {
+            model: pianoPanel.visible ? 12*pianoPanel.octaves:0
+            delegate: AbstractButton {
+                id: pianoKey
+                required property int index
+                readonly property int tone: index%12
+                readonly property bool black: [1,3,6,8,10].includes(tone)
+                readonly property int key: pianoPanel.low+index
+                readonly property bool lit: root.soundingKeys.includes(key)
+                readonly property real place: [0,0.65,1,1.75,2,3,3.6,4,4.7,5,5.8,6][tone]
+                objectName: "key-"+key
+                focusPolicy: Qt.NoFocus; z: black ? 1:0
+                x: 12+(7*Math.floor(index/12)+place)*pianoPanel.keyWidth; y: 36
+                width: black ? pianoPanel.keyWidth*0.6:pianoPanel.keyWidth-1; height: black ? 54:88
+                Accessible.name: (root.english ? ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","B♭","B"]:["C","Cis","D","Dis","E","F","Fis","G","Gis","A","B","H"])[tone]+(Math.floor(key/12)-1)
+                Accessible.selected: lit
+                background: Rectangle {
+                    radius: 4; border.width: pianoKey.lit ? 2:1; border.color: pianoKey.lit ? root.ink:pianoKey.black ? "#191919":root.dark ? "#191919":"#c9c9c9"
+                    color: pianoKey.down ? "#9a9a9a":pianoKey.lit ? "#b9b9b9":pianoKey.black ? (pianoKey.hovered ? "#444444":"#222222"):root.dark ? "#d4d4d4":"#ffffff"
+                    Behavior on color { ColorAnimation { duration: root.reduce ? 0:90 } }
+                }
+                contentItem: Text {
+                    visible: !pianoKey.black && (pianoKey.tone===0 || pianoKey.lit)
+                    text: pianoKey.Accessible.name; color: "#333333"; font.pixelSize: 10
+                    horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignBottom; bottomPadding: 4
+                }
+                MouseArea {
+                    anchors.fill: parent; hoverEnabled: true
+                    onPressed: function(mouse) { root.pressKey(pianoKey.key,!!(mouse.modifiers & Qt.ShiftModifier)) }
+                }
+            }
+        }
+    }
+    FolderDialog { id:folderDialog; title:"Standardordner wählen"; onAccepted:root.folder=velinBridge.localPath(selectedFolder) }
+    MessageDialog {
+        id: resetDialog
+        title: "Voreinstellungen zurücksetzen?"
+        text: "Partituren, eigene Vorlagen und Sicherungen bleiben erhalten."
+        buttons: MessageDialog.Reset | MessageDialog.Cancel
+        onButtonClicked: function(button, role) { if (button === MessageDialog.Reset) root.resetHabits() }
+    }
+    Popup {
+        id: settingsDialog
+        objectName: "settingsDialog"
+        width: 520; height: 420
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true; modal: true; padding: 16
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        onClosed: area.forceActiveFocus()
+        contentItem: Column {
+            spacing: 10
+            Text { text:"Voreinstellungen"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Repeater {
+                model: [
+                    {key:"scheme",name:"Farbschema",all:[["Hell","light"],["Dunkel","dark"],["System","system"]]},
+                    {key:"whitePaper",name:"Papier im Dunkeln",all:[["dunkel",false],["weiß",true]]},
+                    {key:"english",name:"Notennamen",all:[["H und B",false],["B und B♭",true]]},
+                    {key:"preview",name:"Ton bei Eingabe",all:[["an",true],["aus",false]]},
+                    {key:"reduce",name:"Animationen",all:[["an",false],["aus",true]]},
+                    {key:"saveDelay",name:"Sicherung spätestens nach",all:[["½ s",500],["5 s",5000],["30 s",30000],["2 min",120000]]}
+                ]
+                delegate: Row {
+                    id: preference
+                    required property var modelData
+                    spacing: 2
+                    Text { width:200; height:32; verticalAlignment:Text.AlignVCenter; text:preference.modelData.name; color:root.ink; font.pixelSize:14 }
+                    Repeater {
+                        model: preference.modelData.all
+                        delegate: Tool {
+                            required property var modelData
+                            objectName: preference.modelData.key+"-"+modelData[1]
+                            text: modelData[0]; chosen: root[preference.modelData.key]===modelData[1]
+                            onClicked: root[preference.modelData.key]=modelData[1]
+                        }
+                    }
+                }
+            }
+            Row {
+                spacing: 2
+                Text { width:200; height:32; verticalAlignment:Text.AlignVCenter; text:"Standardordner"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"folderButton"; text:root.folder ? root.fileName(root.folder)+" …":"Wählen …"; hint:"Öffnen, Speichern und Export beginnen hier"; onClicked:folderDialog.open() }
+                Tool { visible:!!root.folder; text:"×"; hint:"Kein fester Ordner"; onClicked:root.folder="" }
+            }
+            Row {
+                spacing: 4
+                Tool { text:"Fertig"; chosen:true; onClicked:settingsDialog.close() }
+                Tool { objectName:"resetButton"; text:"Zurücksetzen …"; onClicked:resetDialog.open() }
+            }
+            Text { width:488; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13; text:root.warning || "Gilt für alle Partituren und bleibt nach dem Beenden." }
+        }
+    }
     Popup {
         id: kitDialog
         objectName: "kitDialog"
@@ -4027,7 +4201,7 @@ Window {
     Flickable {
         id: area
         objectName: "scoreArea"
-        y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight
+        y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight
         Accessible.name: "Noten"
         // Zuletzt angesagter Text.
         property string told: ""
@@ -4252,7 +4426,7 @@ Window {
                     readonly property var place: root.placeOf(index)
                     y: (place.top-65)*sheet.unit+sheet.pageTop(place.page)
                     width: sheet.width; height:(place.height+130)*sheet.unit
-                    color:root.paper; opacity:index===root.activeRow ? 0:0.55
+                    color:root.sheetPaper; opacity:index===root.activeRow ? 0:0.55
                     Behavior on opacity { NumberAnimation { duration:root.reduce?0:105 } }
                 }
             }
@@ -4263,8 +4437,8 @@ Window {
                 height: 64*sheet.unit
                 opacity: root.many ? 0:root.veiled ? 0.3:1
                 width: (root.writing ? 2:24)*sheet.unit
-                radius: root.writing ? 0:4; color: root.writing ? root.ink:"transparent"
-                border.color: root.ink; border.width: root.writing ? 0:1.5
+                radius: root.writing ? 0:4; color: root.writing ? root.sheetInk:"transparent"
+                border.color: root.sheetInk; border.width: root.writing ? 0:1.5
             }
             Repeater {
                 model: !root.proof && root.rangeEnd>root.slot && (!root.playing || root.paused) ? root.systems.length:0
@@ -4276,7 +4450,7 @@ Window {
                     x: (sheet.xPos(first)-6)*sheet.unit
                     width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
                     y: (sheet.yPos(first,root.staff)-32)*sheet.unit
-                    height: 64*sheet.unit; radius: 4; color: "transparent"; border.color: root.ink; border.width: 1.5
+                    height: 64*sheet.unit; radius: 4; color: "transparent"; border.color: root.sheetInk; border.width: 1.5
                 }
             }
             Repeater {
@@ -4293,7 +4467,7 @@ Window {
                     width: visible ? Math.max(0,((last===closing.start+closing.ticks ? closing.right-3:sheet.xIn(last)-6)-sheet.xIn(first)+8)*sheet.unit):0
                     y: (head-32)*sheet.unit
                     height: root.block ? (sheet.yPos(first,root.block.to)-head+64)*sheet.unit:0
-                    radius: 4; color: Qt.alpha(root.ink,0.06); border.color: root.ink; border.width: 1.5
+                    radius: 4; color: Qt.alpha(root.sheetInk,0.06); border.color: root.sheetInk; border.width: 1.5
                 }
             }
             Repeater {
@@ -4310,7 +4484,7 @@ Window {
                         x: pickedItem.note ? (sheet.xPos(Number(pickedItem.place[3]))-6)*sheet.unit:0
                         y: pickedItem.note ? (sheet.yPos(Number(pickedItem.place[3]),Number(pickedItem.place[1]))-32)*sheet.unit:0
                         width: 24*sheet.unit; height: 64*sheet.unit; radius: 4
-                        color: Qt.alpha(root.ink,0.08); border.color: root.ink; border.width: 1.5
+                        color: Qt.alpha(root.sheetInk,0.08); border.color: root.sheetInk; border.width: 1.5
                     }
                     Repeater {
                         model: pickedItem.boxes
@@ -4319,7 +4493,7 @@ Window {
                             x: (modelData.box.x-3)*sheet.unit+sheet.pageLeft(modelData.page)
                             y: (modelData.box.y-3)*sheet.unit+sheet.pageTop(modelData.page)
                             width: (modelData.box.width+6)*sheet.unit; height: (modelData.box.height+6)*sheet.unit
-                            radius: 4; color: Qt.alpha(root.ink,0.08); border.color: root.ink; border.width: 1.5
+                            radius: 4; color: Qt.alpha(root.sheetInk,0.08); border.color: root.sheetInk; border.width: 1.5
                         }
                     }
                 }
@@ -4334,7 +4508,7 @@ Window {
                     x: (sheet.xPos(first)-6)*sheet.unit
                     width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
                     y: sheet.drop ? (sheet.yPos(first,sheet.drop.staff)-32)*sheet.unit:0
-                    height: 64*sheet.unit; radius:4; color:"transparent"; border.color:root.ink; border.width:1.5
+                    height: 64*sheet.unit; radius:4; color:"transparent"; border.color:root.sheetInk; border.width:1.5
                 }
             }
             Rectangle {
@@ -4343,7 +4517,7 @@ Window {
                 antialiasing: true
                 x: root.playing ? (sheet.flow(root.playingAt)-5)*sheet.unit:0
                 y: (sheet.yPos(Math.max(0,root.playingSlot),0)-26)*sheet.unit
-                height: (root.placeOf(root.activeRow).height+52)*sheet.unit; width: 2; color:root.ink; opacity:0.65
+                height: (root.placeOf(root.activeRow).height+52)*sheet.unit; width: 2; color:root.sheetInk; opacity:0.65
             }
             Text {
                 readonly property var pos: sheet.ghost
@@ -4351,7 +4525,7 @@ Window {
                 text: root.rest ? ["\ue4e1","\ue4e2","\ue4e3","\ue4e4","\ue4e5","\ue4e6","\ue4e7","\ue4e8","\ue4e9"][2-root.length]
                      : pos && pos.glyphs ? pos.glyphs[Math.max(0,Math.min(2,-root.length))]:root.length===2 ? "\ue0a1":root.length===1 ? "\ue0a0":root.length===0 ? "\ue0a2":root.length===-1 ? "\ue0a3":"\ue0a4"
                 font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
-                color: root.ink; opacity: 0.4
+                color: root.sheetInk; opacity: 0.4
                 x: pos ? sheet.xPos(pos.slot)*sheet.unit : 0
                 y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):(root.middleOf(pos.staff,root.barOf(pos.slot))-pos.pitch)*(14/3)))*sheet.unit-baselineOffset:0
             }
@@ -4363,7 +4537,7 @@ Window {
                     objectName: "waiting"
                     text: ({"-1":"\ue260","0":"\ue261","1":"\ue262"}[String(modelData.sign)] || "")+"\ue0a4"
                     font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
-                    color: root.ink; opacity: 0.4
+                    color: root.sheetInk; opacity: 0.4
                     x: sheet.xPos(root.slot)*sheet.unit
                     y: (sheet.yPos(root.slot,root.staff)+(root.middleOf(root.staff,root.barOf(root.slot))-modelData.pitch)*(14/3))*sheet.unit-baselineOffset
                 }
@@ -4424,19 +4598,19 @@ Window {
                     x: (modelData.box.x+by.x-5)*sheet.unit+sheet.pageLeft(modelData.page)
                     y: sheet.pageTop(modelData.page)+(modelData.box.y+by.y-5)*sheet.unit
                     width: (modelData.box.width+10)*sheet.unit; height: (modelData.box.height+10)*sheet.unit
-                    radius: 4; color: "transparent"; border.color: root.ink; border.width: 1.5
+                    radius: 4; color: "transparent"; border.color: root.sheetInk; border.width: 1.5
                 }
             }
             Rectangle {
                 visible: !!sheet.carry && sheet.carry.guideX!==null
                 x: visible ? sheet.carry.guideX*sheet.unit+sheet.pageLeft(sheet.carry.page):0; y: visible ? sheet.pageTop(sheet.carry.page):0
-                width: 1; height: sheet.pageHeight; color: root.ink; opacity: 0.45
+                width: 1; height: sheet.pageHeight; color: root.sheetInk; opacity: 0.45
             }
             Rectangle {
                 visible: !!sheet.carry && sheet.carry.guideY!==null
                 x: visible ? sheet.pageLeft(sheet.carry.page):0
                 y: visible ? sheet.pageTop(sheet.carry.page)+sheet.carry.guideY*sheet.unit:0
-                width: sheet.pageWidth; height: 1; color: root.ink; opacity: 0.45
+                width: sheet.pageWidth; height: 1; color: root.sheetInk; opacity: 0.45
             }
             // Einrasten: ursprüngliche Lage, Blattmitte, Ränder und die
             // Grundlinie gleicher Zeichen im selben System.
@@ -4478,7 +4652,7 @@ Window {
                 visible: part!==""
                 z: 3
                 width: Math.max(30*sheet.unit,typing.contentWidth)+14; height: typing.height+6
-                radius: 4; color: root.paper; border.color: root.ink; border.width: 1.5
+                radius: 4; color: root.sheetPaper; border.color: root.sheetInk; border.width: 1.5
                 x: sheet.pageLeft(spot.page)+spot.x*sheet.unit-(spot.align===0 ? 7:spot.align===1 ? width/2:width-7)
                 y: sheet.pageTop(spot.page)+spot.y*sheet.unit-typing.baselineOffset-3
                 function show(name) {
@@ -4543,7 +4717,7 @@ Window {
                     id: typing
                     objectName: "inlineField"
                     x: 7; y: 3; width: parent.width-14
-                    color: root.ink; selectByMouse: true; maximumLength: 128
+                    color: root.sheetInk; selectByMouse: true; maximumLength: 128
                     font.family: inlineEdit.spot.face; font.pixelSize: Math.max(1,Math.round(inlineEdit.spot.size*sheet.unit))
                     font.weight: inlineEdit.spot.weight; font.italic: inlineEdit.spot.italic
                     horizontalAlignment: [TextInput.AlignLeft,TextInput.AlignHCenter,TextInput.AlignRight][inlineEdit.spot.align]
@@ -4587,7 +4761,7 @@ Window {
                     return {x:sheet.xIn(root.slot),y:place.lines[Math.min(root.staff,place.lines.length-1)]+(under ? 50+v:-42),size:kind==="chord" || kind==="mark" ? 19:17}
                 }
                 width: Math.max(36*sheet.unit,field.contentWidth)+14; height: field.height+6
-                radius: 4; color: root.paper; border.color: root.ink; border.width: 1.5
+                radius: 4; color: root.sheetPaper; border.color: root.sheetInk; border.width: 1.5
                 x: Math.max(8,Math.min(sheet.width-width-8,sheet.pageLeft(place.page)+spot.x*sheet.unit-7))
                 y: visible ? sheet.pageTop(place.page)+spot.y*sheet.unit-field.baselineOffset-3:0
                 function load() {
@@ -4663,7 +4837,7 @@ Window {
                     id: field
                     objectName: "textField"
                     x:7; y:3; width:parent.width-14
-                    color:root.ink; selectByMouse:true; font.family:"Source Serif 4"; font.pixelSize:Math.max(1,Math.round(textEntry.spot.size*sheet.unit))
+                    color:root.sheetInk; selectByMouse:true; font.family:"Source Serif 4"; font.pixelSize:Math.max(1,Math.round(textEntry.spot.size*sheet.unit))
                     font.italic:["text","expression"].includes(textEntry.kind); font.weight:["score","mark"].includes(textEntry.kind) ? Font.DemiBold:Font.Normal
                     Accessible.name:textEntry.kinds[textEntry.kind] || ""
                     onTextEdited: {root.warning="";if(textEntry.kind==="lyric")textEntry.sing()}

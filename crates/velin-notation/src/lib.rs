@@ -24,6 +24,6 @@ pub use key::{
     transpose_key,
 };
 pub use transpose::{
-    EnharmonicPreference, IntervalQuality, KeyAlterations, PitchError, german_name, interval,
-    respell, transpose_by_interval, transpose_diatonic,
+    EnharmonicPreference, IntervalQuality, KeyAlterations, PitchError, interval, pitch_name,
+    respell, transpose_by_interval, transpose_diatonic, use_english_names,
 };

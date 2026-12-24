@@ -3,7 +3,7 @@ use super::*;
 use std::collections::BTreeMap;
 use velin_command::{TransposeCommand, TransposeIssue, TransposeOperation};
 use velin_notation::{
-    EnharmonicPreference, IntervalQuality, german_name, interval, respell, transpose_by_interval,
+    EnharmonicPreference, IntervalQuality, interval, pitch_name, respell, transpose_by_interval,
 };
 
 #[derive(Clone, Debug, Deserialize)]
@@ -100,8 +100,8 @@ pub(super) fn check_view(
             return Err(issue(
                 format!(
                     "Aus {} würde {}. Die Ansicht reicht von C1 bis C7.",
-                    german_name(from),
-                    german_name(to)
+                    pitch_name(from),
+                    pitch_name(to)
                 ),
                 "Wähle ein kleineres Intervall oder die andere Richtung.",
             ));
@@ -125,15 +125,15 @@ pub(super) fn check_view(
             return Err(issue(
                 format!(
                     "Aus {} würde {}. Die Ansicht zeigt nur einfache Vorzeichen.",
-                    german_name(from),
-                    german_name(to)
+                    pitch_name(from),
+                    pitch_name(to)
                 ),
                 &simple.map_or_else(
                     || "Wähle ein anderes Intervall.".to_owned(),
                     |p| {
                         format!(
                             "Wähle die Schreibweise „Einfach“, dann entsteht {}.",
-                            german_name(p)
+                            pitch_name(p)
                         )
                     },
                 ),
@@ -147,8 +147,8 @@ pub(super) fn check_view(
             return Err(issue(
                 format!(
                     "{} und {} lägen im selben Akkord auf einer Stufe.",
-                    german_name(*other),
-                    german_name(to)
+                    pitch_name(*other),
+                    pitch_name(to)
                 ),
                 "Wähle die Schreibweise „Wie Intervall“.",
             ));
@@ -230,7 +230,7 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
         let names = |pick: fn(&velin_command::PitchChange) -> WrittenPitch| {
             heads
                 .iter()
-                .map(|c| german_name(pick(c)))
+                .map(|c| pitch_name(pick(c)))
                 .collect::<Vec<_>>()
                 .join("  ")
         };

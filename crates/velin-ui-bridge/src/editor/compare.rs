@@ -3,7 +3,7 @@
 use super::*;
 use std::collections::BTreeMap;
 use velin_model::{Document, MarkAnchor, MarkKind, MarkParameters, MarkScope};
-use velin_notation::german_name;
+use velin_notation::pitch_name;
 
 /// Noten und Zeichen je Zeile und Zeitpunkt als lesbarer Text.
 type Found = BTreeMap<(usize, usize, usize), Vec<String>>;
@@ -21,7 +21,7 @@ fn notes(score: &Score) -> Result<Found> {
                             let mut all: Vec<_> = heads.iter().map(|h| h.written).collect();
                             all.sort_by_key(|p| written_height(*p));
                             all.into_iter()
-                                .map(german_name)
+                                .map(pitch_name)
                                 .collect::<Vec<_>>()
                                 .join(" ")
                         }
@@ -93,7 +93,7 @@ fn signs(score: &Score) -> Result<Found> {
                     homes.insert(event.id(), (place, String::new()));
                     if let EventKind::Chord { heads } = &event.kind {
                         for head in heads {
-                            homes.insert(head.id(), (place, german_name(head.written)));
+                            homes.insert(head.id(), (place, pitch_name(head.written)));
                         }
                     }
                 }

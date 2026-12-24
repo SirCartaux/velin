@@ -11,7 +11,7 @@ use velin_model::{
     SoundingPitch, Transposition, WrittenPitch,
 };
 use velin_notation::{
-    Concert, EnharmonicPreference, KeyAlterations, german_name, key_alterations, key_at, respell,
+    Concert, EnharmonicPreference, KeyAlterations, key_alterations, key_at, pitch_name, respell,
     transpose_by_interval, transpose_diatonic,
 };
 
@@ -195,7 +195,7 @@ impl TransposeCommand {
                         let shown = concert
                             .show(head.written)
                             .map_err(|e| issue(format!("{e}."), "Prüfe die Tonhöhe."))?;
-                        let name = german_name(shown);
+                        let name = pitch_name(shown);
                         if head.string_fret.is_some() {
                             return Err(issue(
                                 format!("{name} ist an Saite und Bund gebunden."),

@@ -1903,3 +1903,29 @@ fn ms281_an_open_folder_holds_the_same_piece() {
     let packed = reopened(&mut e);
     assert_eq!(open.session.document(), packed.session.document());
 }
+
+#[test]
+fn ms336_names_follow_the_chosen_language() {
+    let mut e = new(1, "4/4", &["piano"]);
+    // B3, H3 und C4 in deutscher Benennung.
+    for (at, pitch, alter) in [(0, -1, -1), (1, -1, 0), (2, 0, 0)] {
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":at * Q,"pitch":pitch,"length":-2,"alter":alter}),
+        );
+    }
+    let names = |e: &mut Editor| -> Vec<String> {
+        (0..3)
+            .map(|at| {
+                let plan = ok(e, json!({"op":"transpose","staff":0,"slot":at * Q,"last":at * Q,
+                    "mode":"interval","number":8,"quality":"perfect","down":false,"spelling":"","preview":true}));
+                plan["examples"][0]["before"].as_str().unwrap().to_owned()
+            })
+            .collect()
+    };
+    assert_eq!(names(&mut e), ["B3", "H3", "C4"]);
+    ok(&mut e, json!({"op":"prefer","english":true,"delay":500}));
+    assert_eq!(names(&mut e), ["B♭3", "B3", "C4"]);
+    ok(&mut e, json!({"op":"prefer","english":false,"delay":500}));
+    assert_eq!(names(&mut e), ["B3", "H3", "C4"]);
+}

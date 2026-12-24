@@ -51,6 +51,7 @@ enum Message {
     Adopt(Box<Journal>),
     Change(DocumentSnapshot),
     Flush(Sender<()>),
+    Delay(Duration),
 }
 
 /// Schreibt Änderungen im Hintergrund in ein lokales Journal.
@@ -114,6 +115,11 @@ impl AutoSave {
         self.send(Message::Change(snapshot));
     }
 
+    /// Ändert die längste Wartezeit für alle folgenden Änderungen.
+    pub fn delay(&self, delay: Duration) {
+        self.send(Message::Delay(delay));
+    }
+
     /// Wartet, bis alle bisherigen Aufträge abgearbeitet sind.
     pub fn flush(&self) {
         let (reply, done) = channel();
@@ -166,6 +172,14 @@ impl Writer {
                         .take()
                         .map_or_else(|| Instant::now() + self.timing.delay, |(_, due)| due);
                     pending = Some((next, due));
+                    continue;
+                }
+                Ok(Message::Delay(delay)) => {
+                    self.timing.delay = delay;
+                    // Schon Vorgemerktes wartet nicht länger als neu gewählt.
+                    if let Some((_, due)) = &mut pending {
+                        *due = (*due).min(Instant::now() + delay);
+                    }
                     continue;
                 }
                 Ok(Message::Reset(base, source)) => {

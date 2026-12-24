@@ -370,6 +370,9 @@ void VelinBridge::useRecordedSounds() {
     ask({{QStringLiteral("op"), QStringLiteral("recorded")}, {QStringLiteral("on"), true}});
 }
 
+QUrl VelinBridge::fileUrl(const QString& path) const {
+    return QUrl::fromLocalFile(path);
+}
 QString VelinBridge::localPath(const QUrl& url) const {
     return url.toLocalFile();
 }

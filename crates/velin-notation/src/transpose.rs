@@ -252,19 +252,28 @@ pub fn respell(
         .ok_or(PitchError::Alteration)
 }
 
+thread_local! {
+    static ENGLISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Wählt für diesen Faden englische (B♭, B) statt deutscher Namen (B, H).
+pub fn use_english_names(on: bool) {
+    ENGLISH.set(on);
+}
 /// Deutscher Tonname mit Oktavnummer, C4 entspricht MIDI 60.
 ///
 /// Die natürliche siebte Stufe heißt H, ihre einfache Erniedrigung B.
 #[must_use]
-pub fn german_name(pitch: WrittenPitch) -> String {
-    let letter = ["C", "D", "E", "F", "G", "A", "H"][pitch.step() as usize];
+pub fn pitch_name(pitch: WrittenPitch) -> String {
+    let english = ENGLISH.get();
+    let last = if english { "B" } else { "H" };
+    let letter = ["C", "D", "E", "F", "G", "A", last][pitch.step() as usize];
     let alteration = pitch.alteration();
     let octave = pitch.octave();
     if alteration.denominator() != 1 {
         return format!("{letter}({alteration}){octave}");
     }
     match (pitch.step(), alteration.numerator()) {
-        (PitchStep::B, -1) => format!("B{octave}"),
+        (PitchStep::B, -1) if !english => format!("B{octave}"),
         (_, n) => {
             let sign = if n < 0 { "♭" } else { "♯" };
             format!("{letter}{}{octave}", sign.repeat(n.unsigned_abs() as usize))
@@ -286,7 +295,7 @@ mod tests {
     }
     fn moved(from: WrittenPitch, number: u8, quality: IntervalQuality, down: bool) -> String {
         let step = interval(number, quality, down).expect("Intervall");
-        german_name(transpose_by_interval(from, step).expect("Ziel"))
+        pitch_name(transpose_by_interval(from, step).expect("Ziel"))
     }
 
     #[test]
@@ -372,7 +381,7 @@ mod tests {
     #[test]
     fn diatonic_steps_follow_the_key() {
         use PitchStep::*;
-        let up = |p, key| german_name(transpose_diatonic(p, 1, key).expect("Stufe"));
+        let up = |p, key| pitch_name(transpose_diatonic(p, 1, key).expect("Stufe"));
         assert_eq!(up(pitch(E, 4, 0), KeyAlterations::NEUTRAL), "F4");
         assert_eq!(up(pitch(B, 4, 0), KeyAlterations::NEUTRAL), "C5");
         assert_eq!(up(pitch(F, 4, 1), KeyAlterations::NEUTRAL), "G♯4");
@@ -386,7 +395,7 @@ mod tests {
         use EnharmonicPreference::{Flats, Key, Sharps};
         use PitchStep::*;
         let name =
-            |p, key, preference| german_name(respell(p, key, preference).expect("Schreibweise"));
+            |p, key, preference| pitch_name(respell(p, key, preference).expect("Schreibweise"));
         let neutral = KeyAlterations::NEUTRAL;
         assert_eq!(name(pitch(D, 4, -1), neutral, Key), "C♯4");
         assert_eq!(name(pitch(C, 4, 1), neutral, Flats), "D♭4");

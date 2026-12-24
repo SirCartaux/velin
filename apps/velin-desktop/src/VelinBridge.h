@@ -83,6 +83,7 @@ class VelinBridge final : public QObject {
     /// Startet die automatische Sicherung. Tests übergeben einen eigenen Ordner.
     QString enableRecovery(const QString& directory);
     Q_INVOKABLE QString localPath(const QUrl& url) const;
+    Q_INVOKABLE QUrl fileUrl(const QString& path) const;
 
     [[nodiscard]] QString coreVersion() const;
     [[nodiscard]] int abiVersion() const;
