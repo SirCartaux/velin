@@ -24,6 +24,8 @@ pub enum ModelError {
     TooManyTupletLevels(usize),
     /// Eine Taktart braucht mindestens eine Gruppe.
     EmptyTimeSignature,
+    /// Nur 4/4 und 2/2 haben ein altes Zeichen.
+    NoClassicSign,
     /// Eine Taktartgruppe verletzt die Grenzen für Zähler und Nenner.
     InvalidMeterGroup {
         /// Der Zähler der Gruppe.
@@ -82,6 +84,7 @@ impl fmt::Display for ModelError {
             Self::EmptyTimeSignature => {
                 formatter.write_str("Taktart braucht mindestens eine Gruppe")
             }
+            Self::NoClassicSign => formatter.write_str("Nur 4/4 und 2/2 haben ein altes Zeichen"),
             Self::InvalidMeterGroup { count, denominator } => {
                 write!(
                     formatter,

@@ -71,6 +71,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void dividesValues();
     void writesDrums();
     void entersByPitchAndRhythm();
+    void changesBarsAndDots();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -2046,6 +2047,87 @@ void QtBridgeIntegrationTest::linksNotes() {
     }
     click(0, "arpeggioButton");
     QVERIFY(!kinds().contains(QStringLiteral("arpeggio")));
+}
+void QtBridgeIntegrationTest::changesBarsAndDots() {
+    VelinBridge bridge;
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":6,"meter":"4/4","title":"Takte","ensemble":["flute"]})"));
+    for (int i = 0; i < 6; ++i)
+        bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":0,"slot":%1,"pitch":%2,"length":0})")
+                .arg(i * 8 * E)
+                .arg(3 + i));
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY2(window, qPrintable(component.errorString()));
+    window->resize(1300, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->setProperty("preview", false);
+    const auto state = [&] {
+        return window->property("stateData").value<QJSValue>().toVariant().toMap();
+    };
+    const auto shot = [&](const char* name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QLatin1String(name));
+    };
+    const auto click = [&](const char* name) {
+        QTest::qWait(60);
+        auto* button = window->findChild<QQuickItem*>(QLatin1String(name));
+        QVERIFY2(button && button->isVisible(), name);
+        const auto at = button->mapToScene({button->width() / 2, button->height() / 2}).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    };
+    // Ganze Noten passen nicht in 3/4, also schlägt das Fenster das Weiterlaufen vor.
+    window->setProperty("slot", 8 * E);
+    window->setProperty("rangeEnd", 40 * E);
+    QMetaObject::invokeMethod(window, "editMeter", Q_ARG(QVariant, QStringLiteral("3/4")));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("meterDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    const auto proposal = [&] {
+        const auto own = dialog->property("proposal").value<QJSValue>().toVariant().toMap();
+        return own.value(QStringLiteral("error")).toString();
+    };
+    QVERIFY2(dialog->property("flow").toBool(), qPrintable(proposal()));
+    shot("-meter.png");
+    click("meterKeep");
+    QVERIFY(!proposal().isEmpty());
+    click("meterFlow");
+    QMetaObject::invokeMethod(dialog, "apply");
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(state().value(QStringLiteral("bars")).toList().size(), 8);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    window->setProperty("slot", 8 * E);
+    window->setProperty("rangeEnd", 15 * E);
+    QMetaObject::invokeMethod(window, "removeBars");
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(state().value(QStringLiteral("bars")).toList().size(), 6);
+    // Zwei Punkte über das Tastenkürzel, noch einmal nimmt sie zurück.
+    window->setProperty("slot", 0);
+    window->setProperty("rangeEnd", -1);
+    window->setProperty("writing", false);
+    QMetaObject::invokeMethod(window, "selectDuration", Q_ARG(QVariant, -2));
+    QMetaObject::invokeMethod(window, "toggleDot", Q_ARG(QVariant, 2));
+    const auto dots = [&] {
+        const auto first = state().value(QStringLiteral("events")).toList().first().toMap();
+        return first.value(QStringLiteral("dotted")).toInt();
+    };
+    QCOMPARE(dots(), 2);
+    QMetaObject::invokeMethod(
+        window, "send",
+        Q_ARG(QVariant, QVariantMap({{QStringLiteral("op"), QStringLiteral("meter")},
+                                     {QStringLiteral("first"), 0},
+                                     {QStringLiteral("last"), 0},
+                                     {QStringLiteral("text"), QStringLiteral("C")}})));
+    shot("-dots.png");
+    click("doubleDotButton");
+    QCOMPARE(dots(), 0);
 }
 void QtBridgeIntegrationTest::dressesSingleNotes() {
     VelinBridge bridge;

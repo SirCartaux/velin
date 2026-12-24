@@ -131,16 +131,16 @@ struct Item {
 type Voices = BTreeMap<(usize, usize), Vec<Vec<Item>>>;
 
 /// Wert mit genau dieser Länge, sofern es ihn gibt.
-fn value(ticks: usize) -> Option<(i8, bool)> {
-    let all = (TickGrid::SHORTEST..=0).flat_map(|n| [(n, false), (n, true)]);
+fn value(ticks: usize) -> Option<(i8, u8)> {
+    let all = (TickGrid::SHORTEST..=0).flat_map(|n| [(n, 0), (n, 1), (n, 2)]);
     all.rev()
         .find(|&(n, dotted)| TickGrid::value(n, dotted) == Ok(ticks))
 }
 /// Zerlegt eine Länge in möglichst große Werte.
-fn split(mut ticks: usize) -> Option<Vec<(i8, bool, usize)>> {
+fn split(mut ticks: usize) -> Option<Vec<(i8, u8, usize)>> {
     let mut parts = Vec::new();
     while ticks > 0 {
-        let all = (TickGrid::SHORTEST..=0).flat_map(|n| [(n, false), (n, true)]);
+        let all = (TickGrid::SHORTEST..=0).flat_map(|n| [(n, 0), (n, 1)]);
         let sizes = all.filter_map(|v| Some((TickGrid::value(v.0, v.1).ok()?, v)));
         let (size, (base, dotted)) = sizes.filter(|s| s.0 <= ticks).max()?;
         parts.push((base, dotted, size));
@@ -493,6 +493,7 @@ fn meters(parts: &[Part<'_>], count: usize) -> Result<Vec<String>> {
                 .next();
             if let Some(time) = time {
                 let beats = time.value("beats").unwrap_or("4");
+                let symbol = time.attribute("symbol").unwrap_or("");
                 let sum = beats
                     .split('+')
                     .map(|n| n.trim().parse::<u16>().unwrap_or(0));
@@ -500,6 +501,11 @@ fn meters(parts: &[Part<'_>], count: usize) -> Result<Vec<String>> {
                 now = format!("{}/{unit}", sum.sum::<u16>());
                 if beats.contains('+') {
                     write!(now, " {beats}")?;
+                }
+                match (symbol, now.as_str()) {
+                    ("common", "4/4") => now = "C".into(),
+                    ("cut", "2/2") => now = "C|".into(),
+                    _ => {}
                 }
                 meter::parse(&now).map_err(|_| {
                     let bar = bar + 1;
@@ -1206,7 +1212,10 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         Some(_) => {
                             value(whole(item.ticks, ratio)).map(|v| vec![(v.0, v.1, item.ticks)])
                         }
-                        None => split(item.ticks),
+                        None => match value(item.ticks) {
+                            Some(own) => Some(vec![(own.0, own.1, item.ticks)]),
+                            None => split(item.ticks),
+                        },
                     };
                     let Some(values) = values else {
                         work.report.add("Töne in nicht unterstützten Teilungen");
@@ -1276,7 +1285,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                             offset: Rational64::new(i64::try_from(at)?, TickGrid::WHOLE as i64)?,
                             voice: number,
                             base_value: NoteValue::new(base)?,
-                            dots: if dotted { Dots::ONE } else { Dots::NONE },
+                            dots: Dots::new(dotted)?,
                             kind,
                             creation_order: work.order,
                         })?;
@@ -1347,7 +1356,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
 struct Small {
     tones: Vec<Tone>,
     base: i8,
-    dotted: bool,
+    dotted: u8,
     slash: bool,
     /// Ausdrücklich hinter der vorigen Note.
     after: bool,
@@ -1359,7 +1368,7 @@ impl Small {
         Self {
             tones: vec![tone],
             base: node.value("type").and_then(kind).map_or(-3, |b: i8| -b),
-            dotted: node.child("dot").is_some(),
+            dotted: node.all("dot").count().min(2) as u8,
             slash: own.is_some_and(|g| g.attribute("slash") == Some("yes")),
             after: own.is_some_and(|g| g.attribute("steal-time-previous").is_some()),
         }
@@ -1377,7 +1386,7 @@ fn small_group(
         let own = id()?;
         let heads = small.tones.iter().map(|tone| tone.head(own, by, order));
         let heads = heads.collect::<Result<Vec<_>>>()?;
-        let dots = if small.dotted { Dots::ONE } else { Dots::NONE };
+        let dots = Dots::new(small.dotted)?;
         let value = NoteValue::new(small.base)?;
         group
             .notes
@@ -1414,7 +1423,7 @@ fn write_small(
                 if let Some((part, kit, own)) = stroke {
                     strokes::write_link(out, part, own, kit);
                 }
-                let value = (note.base_value.exponent(), note.dots == Dots::ONE);
+                let value = (note.base_value.exponent(), note.dots.count());
                 close(out, place, Some(value));
                 let plain = EventLook::default();
                 strokes::write_look(out, stroke.map(|s| s.2), plain, head.look);
@@ -1464,7 +1473,7 @@ fn group(items: &[Item]) -> Option<usize> {
         shortest = shortest.min(whole(item.ticks, ratio));
         let total = end - items[0].start;
         let unit = total / usize::from(ratio.1);
-        if total.is_multiple_of(ratio.1.into()) && value(unit).is_some_and(|v| !v.1) {
+        if total.is_multiple_of(ratio.1.into()) && value(unit).is_some_and(|v| v.1 == 0) {
             if item.closes {
                 return Some(i + 1);
             }
@@ -1703,7 +1712,12 @@ fn write_bar(
             .iter()
             .map(|g| g.count().to_string())
             .collect();
-        inner.within("time", |out| {
+        let open = match (meter.is_classic(), meter.groups()[0].denominator()) {
+            (false, _) => "time",
+            (true, 2) => "time symbol=\"cut\"",
+            (true, _) => "time symbol=\"common\"",
+        };
+        inner.within(open, |out| {
             out.leaf("beats", groups.join("+"));
             out.leaf("beat-type", meter.groups()[0].denominator());
             Ok(())
@@ -1791,11 +1805,11 @@ fn write_bar(
     barlines(out, score, grid, bar, false)
 }
 type Place = (usize, usize, bool);
-fn close(out: &mut Out, (staff, voice, many): Place, kind: Option<(i8, bool)>) {
+fn close(out: &mut Out, (staff, voice, many): Place, kind: Option<(i8, u8)>) {
     out.leaf("voice", 4 * staff + voice + 1);
     if let Some((base, dotted)) = kind {
         out.leaf("type", kind_of(base));
-        if dotted {
+        for _ in 0..dotted {
             out.line("<dot/>");
         }
     }
@@ -1881,7 +1895,7 @@ fn note(
             let linked = |id: ObjectId| index.links.get(&id).into_iter().flatten();
             let pair = linked(event.id()).find(|l| l.0 == "tremolo");
             let base = event.base_value.exponent() + i8::from(pair.is_some());
-            close(out, place, Some((base, event.dots == Dots::ONE)));
+            close(out, place, Some((base, event.dots.count())));
             if let Some(head) = head {
                 strokes::write_sign(out, head);
             }

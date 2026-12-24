@@ -319,8 +319,15 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                 appendGlyph(symbol, digits, 0, baseline);
                 meter.addPath(symbol.translated(middle - symbol.boundingRect().center().x(), 0));
             };
-            number(bar[QStringLiteral("numerator")].toInt(), y - sp);
-            number(bar[QStringLiteral("denominator")].toInt(), y + sp);
+            const int unit = bar[QStringLiteral("denominator")].toInt();
+            if (bar[QStringLiteral("classic")].toBool()) {
+                QPainterPath symbol;
+                appendGlyph(symbol, QChar(static_cast<ushort>(unit == 2 ? 0xe08b : 0xe08a)), 0, y);
+                meter.addPath(symbol.translated(middle - symbol.boundingRect().center().x(), 0));
+            } else {
+                number(bar[QStringLiteral("numerator")].toInt(), y - sp);
+                number(unit, y + sp);
+            }
             add(named("meter", staff, first + k), meter);
         }
     }

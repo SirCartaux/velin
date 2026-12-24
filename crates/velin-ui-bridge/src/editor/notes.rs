@@ -7,6 +7,20 @@ use velin_command::{DocumentSession, VoiceEdit};
 use velin_model::*;
 use velin_notation::Concert;
 
+/// Punkte als Zahl oder als Ja und Nein für einen einzelnen.
+pub(super) fn dots<'de, D: serde::Deserializer<'de>>(from: D) -> std::result::Result<u8, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Wish {
+        One(bool),
+        Many(u8),
+    }
+    Ok(match Wish::deserialize(from)? {
+        Wish::One(own) => own.into(),
+        Wish::Many(own) => own,
+    })
+}
+
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Place {
     #[serde(flatten)]
@@ -21,8 +35,8 @@ pub(super) struct Insert {
     pub pitch: Option<i8>,
     pub alter: Option<i8>,
     pub length: i8,
-    #[serde(default)]
-    pub dotted: bool,
+    #[serde(default, deserialize_with = "dots")]
+    pub dotted: u8,
     /// Beginnt an einer freien Stelle eine Triole aus diesem Wert.
     #[serde(default)]
     pub triplet: bool,
@@ -37,8 +51,8 @@ pub(super) struct Resize {
     pub lane: Lane,
     pub slot: usize,
     pub length: i8,
-    #[serde(default)]
-    pub dotted: bool,
+    #[serde(default, deserialize_with = "dots")]
+    pub dotted: u8,
 }
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Repitch {
@@ -61,6 +75,8 @@ pub(super) struct Nudge {
     pub pitch: Option<i8>,
     #[serde(default)]
     pub down: bool,
+    /// Beim Umschreiben nur Töne mit dem anderen Vorzeichen.
+    pub flats: Option<bool>,
 }
 #[derive(Clone, Deserialize)]
 pub(super) struct Enter {
@@ -68,8 +84,8 @@ pub(super) struct Enter {
     pub lane: Lane,
     pub slot: usize,
     pub length: i8,
-    #[serde(default)]
-    pub dotted: bool,
+    #[serde(default, deserialize_with = "dots")]
+    pub dotted: u8,
     #[serde(default)]
     pub triplet: bool,
     pub tuplet: Option<Shape>,
@@ -90,8 +106,8 @@ pub(super) struct Tie {
     pub slot: usize,
     /// Wert der angehängten Note, wenn der Cursor hinter einem Akkord steht.
     pub length: i8,
-    #[serde(default)]
-    pub dotted: bool,
+    #[serde(default, deserialize_with = "dots")]
+    pub dotted: u8,
 }
 
 /// So viele Werte in der Zeit von so vielen.
@@ -265,7 +281,7 @@ impl<'a> Work<'a> {
     pub fn put(
         &mut self,
         place: Place,
-        value: (i8, bool),
+        value: (i8, u8),
         pitches: &[WrittenPitch],
         tuplet: Option<ObjectId>,
     ) -> Result<Vec<ObjectId>> {
@@ -284,7 +300,7 @@ impl<'a> Work<'a> {
             offset,
             voice: place.lane.number()?,
             base_value: NoteValue::new(value.0)?,
-            dots: if value.1 { Dots::ONE } else { Dots::NONE },
+            dots: Dots::new(value.1)?,
             kind: if heads.is_empty() {
                 rest()
             } else {
@@ -333,7 +349,7 @@ impl<'a> Work<'a> {
     fn put_long(
         &mut self,
         place: Place,
-        value: (i8, bool),
+        value: (i8, u8),
         pitches: &[WrittenPitch],
         held: Vec<ObjectId>,
     ) -> Result<()> {
@@ -345,7 +361,7 @@ impl<'a> Work<'a> {
         &mut self,
         place: Place,
         end: usize,
-        value: Option<(i8, bool)>,
+        value: Option<(i8, u8)>,
         pitches: &[WrittenPitch],
         mut held: Vec<ObjectId>,
     ) -> Result<()> {
@@ -383,13 +399,13 @@ fn rest() -> EventKind {
     })
 }
 /// Zerlegt eine Dauer in möglichst wenige Werte. Pausen bleiben ohne Punkt.
-pub(super) fn split(mut ticks: usize, dots: bool) -> Result<Vec<(i8, bool)>> {
+pub(super) fn split(mut ticks: usize, dots: bool) -> Result<Vec<(i8, u8)>> {
     let mut parts = Vec::new();
     while ticks > 0 {
         let part = (TickGrid::SHORTEST..=0)
             .rev()
-            .flat_map(|n| [(n, true), (n, false)])
-            .filter(|part| dots || !part.1)
+            .flat_map(|n| [(n, 1), (n, 0)])
+            .filter(|part| dots || part.1 == 0)
             .find(|&(n, dot)| TickGrid::value(n, dot).is_ok_and(|size| size <= ticks))
             .ok_or("Dieser Rest liegt außerhalb des Rasters.")?;
         ticks -= TickGrid::value(part.0, part.1)?;
@@ -465,7 +481,7 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
 fn set(
     work: &mut Work<'_>,
     place: Place,
-    value: (i8, bool),
+    value: (i8, u8),
     shape: Option<Shape>,
     pitches: &[WrittenPitch],
 ) -> Result<()> {
@@ -747,16 +763,16 @@ pub(super) fn write_spans(
 fn start_tuplet(
     work: &mut Work<'_>,
     place: Place,
-    (length, dotted): (i8, bool),
+    (length, dotted): (i8, u8),
     shape: Shape,
     pitches: &[WrittenPitch],
 ) -> Result<()> {
     let Place { lane, slot } = place;
     let name = named(shape);
-    if dotted {
+    if dotted > 0 {
         return Err(format!("Eine {name} beginnt mit einem Wert ohne Punkt.").into());
     }
-    let part = shrink(TickGrid::value(length, false)?, shape)?;
+    let part = shrink(TickGrid::value(length, 0)?, shape)?;
     let end = slot + usize::from(shape.0) * part;
     let bar = work.grid.locate(slot)?.0;
     if end > work.grid.bounds()[bar + 1] {
@@ -773,7 +789,7 @@ fn start_tuplet(
             slot: slot + i * part,
         };
         let pitches = if i == 0 { pitches } else { &[] };
-        work.put(place, (length, false), pitches, Some(group))?;
+        work.put(place, (length, 0), pitches, Some(group))?;
     }
     Ok(())
 }
@@ -834,14 +850,14 @@ pub(super) fn divide(session: &mut DocumentSession, wanted: Divide) -> Result<()
         let (value, group) = if let Some(shape) = shape {
             let units = (TickGrid::SHORTEST..=0).rev();
             let mut units = units.filter(|n| {
-                TickGrid::value(*n, false).is_ok_and(|t| t * usize::from(shape.1) == total)
+                TickGrid::value(*n, 0).is_ok_and(|t| t * usize::from(shape.1) == total)
             });
             let unit = units.next().ok_or_else(|| {
                 let (actual, normal) = shape;
                 format!("Diese Dauer lässt sich nicht in {actual} statt {normal} Werte teilen.")
             })?;
             let group = work.group(place, start + total, unit, shape)?;
-            ((unit, false), Some(group))
+            ((unit, 0), Some(group))
         } else {
             let [value] = split(total, true)?[..] else {
                 return Err("Diese Dauer braucht mehr als einen Notenwert.".into());
@@ -855,10 +871,10 @@ pub(super) fn divide(session: &mut DocumentSession, wanted: Divide) -> Result<()
             event.tuplet_ids = group.into_iter().collect();
             event.offset = offset;
             event.base_value = NoteValue::new(value.0)?;
-            event.dots = if value.1 { Dots::ONE } else { Dots::NONE };
+            event.dots = Dots::new(value.1)?;
         }
         if let Some(shape) = shape {
-            let part = shrink(TickGrid::value(value.0, false)?, shape)?;
+            let part = shrink(TickGrid::value(value.0, 0)?, shape)?;
             for i in 1..usize::from(shape.0) {
                 let slot = start + i * part;
                 work.put(Place { lane, slot }, value, &[], group)?;
@@ -1037,15 +1053,37 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
             }
         } else {
             let stop = place.slot + ticks;
+            // Pausen weichen, was von ihnen übrig ist, bleibt sichtbar.
+            let mut gone = vec![event.id()];
+            let mut free = stop;
+            for span in spans.iter().filter(|s| s.0 > place.slot && s.0 < stop) {
+                if matches!(span.2.kind, EventKind::Rest(_)) && span.2.tuplet_ids.is_empty() {
+                    gone.push(span.2.id());
+                    free = free.max(span.1);
+                }
+            }
             if stop > work.grid.bounds()[bar + 1]
-                || !work.is_free(place.lane, place.slot, stop, &[event.id()])?
+                || !work.is_free(place.lane, place.slot, stop, &gone)?
             {
                 return Err("Zu wenig Platz bis zum nächsten Einsatz oder Taktstrich.".into());
+            }
+            gone.remove(0);
+            work.edit
+                .events_mut(place.lane, bar)?
+                .retain(|e| !gone.contains(&e.id()));
+            let mut at = stop;
+            for part in split(free - stop, false)?.into_iter().rev() {
+                let slot = Place {
+                    lane: place.lane,
+                    slot: at,
+                };
+                work.put(slot, part, &[], None)?;
+                at += TickGrid::value(part.0, part.1)?;
             }
         }
         let event = work.event_mut(place)?;
         event.base_value = NoteValue::new(resize.length)?;
-        event.dots = if resize.dotted { Dots::ONE } else { Dots::NONE };
+        event.dots = Dots::new(resize.dotted)?;
         Ok(())
     })
 }
@@ -1126,7 +1164,12 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
                         work.wanted = vec![next.id()];
                         concert.show(spell(next.height(), 0)?)?
                     } else if respell {
-                        respelled(shown(concert, head))?
+                        let own = shown(concert, head);
+                        let sign = own.alteration().numerator().signum();
+                        match wanted.flats {
+                            Some(flats) if sign != if flats { 1 } else { -1 } => continue,
+                            _ => respelled(own)?,
+                        }
                     } else {
                         neighbour(shown(concert, head), wanted.down, key)?
                     };

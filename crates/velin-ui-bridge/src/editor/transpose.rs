@@ -254,7 +254,7 @@ mod tests {
             pitch,
             alter: Some(alter),
             length: -2,
-            dotted: false,
+            dotted: 0,
         }))
     }
     fn send(e: &mut Editor, command: Value) -> Value {

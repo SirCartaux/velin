@@ -42,7 +42,7 @@ struct Plan {
 fn fragment_value(remaining: Rational64) -> Result<(NoteValue, Dots, Rational64), CommandError> {
     for exp in (-10..=3).rev() {
         let base = NoteValue::new(exp).expect("gültiger Grundwert");
-        for count in (0..=4).rev() {
+        for count in (0..=velin_model::TickGrid::DOTS).rev() {
             let dots = Dots::new(count).expect("gültige Punktierung");
             let length = notated_duration(base, dots, &[]).expect("binärer Wert");
             if length <= remaining {

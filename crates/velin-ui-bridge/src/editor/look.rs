@@ -232,7 +232,7 @@ fn fill(work: &mut Work<'_>, wanted: &Change) -> Result<bool> {
         let (mut at, end) = (work.grid.bounds()[bar], work.grid.bounds()[bar + 1]);
         work.edit.events_mut(wanted.lane, bar)?.clear();
         let eighths = !(end - at).is_multiple_of(2 * TickGrid::EIGHTH);
-        let beat = if eighths { (-3, false) } else { (-2, false) };
+        let beat = if eighths { (-3, 0) } else { (-2, 0) };
         let size = TickGrid::value(beat.0, beat.1)?;
         while at + size <= end {
             let middle = spell(6, 0)?;

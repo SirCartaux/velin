@@ -79,6 +79,9 @@ impl MeterGroup {
 pub struct TimeSignature {
     groups: Vec<MeterGroup>,
     duration: Rational64,
+    /// C für 4/4 und durchgestrichenes C für 2/2 statt der Zahlen.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    classic: bool,
 }
 
 impl<'de> serde::Deserialize<'de> for TimeSignature {
@@ -87,9 +90,14 @@ impl<'de> serde::Deserialize<'de> for TimeSignature {
         struct Raw {
             groups: Vec<MeterGroup>,
             duration: Rational64,
+            #[serde(default)]
+            classic: bool,
         }
         let raw = Raw::deserialize(deserializer)?;
-        let value = Self::new(raw.groups).map_err(serde::de::Error::custom)?;
+        let mut value = Self::new(raw.groups).map_err(serde::de::Error::custom)?;
+        if raw.classic {
+            value = value.classic().map_err(serde::de::Error::custom)?;
+        }
         if raw.duration != value.duration {
             return Err(serde::de::Error::custom(
                 "Inconsistent TimeSignature.duration",
@@ -117,7 +125,34 @@ impl TimeSignature {
                 .checked_add(group.duration())
                 .map_err(|_| ModelError::TimeSignatureOverflow)?;
         }
-        Ok(Self { groups, duration })
+        Ok(Self {
+            groups,
+            duration,
+            classic: false,
+        })
+    }
+
+    /// Schreibt 4/4 als C und 2/2 als durchgestrichenes C.
+    ///
+    /// # Errors
+    ///
+    /// Andere Taktarten haben kein solches Zeichen.
+    pub fn classic(mut self) -> Result<Self, ModelError> {
+        let pair = match self.groups[..] {
+            [only] => (only.count(), only.denominator()),
+            _ => (0, 0),
+        };
+        if !matches!(pair, (4, 4) | (2, 2)) {
+            return Err(ModelError::NoClassicSign);
+        }
+        self.classic = true;
+        Ok(self)
+    }
+
+    /// Ob statt der Zahlen das alte Zeichen steht.
+    #[must_use]
+    pub const fn is_classic(&self) -> bool {
+        self.classic
     }
 
     /// Erzeugt eine einfache Taktart wie `4/4`.

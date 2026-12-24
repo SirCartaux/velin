@@ -59,26 +59,25 @@ impl<'a> TickGrid<'a> {
         )
         .map_err(|_| "Zeitüberlauf")
     }
-    /// Ticks of a plain or once dotted value outside any tuplet.
-    pub fn value(exponent: i8, dotted: bool) -> Result<usize> {
+    /// Most dots a value may carry.
+    pub const DOTS: u8 = 2;
+    /// Ticks of a value with up to two dots outside any tuplet.
+    pub fn value(exponent: i8, dots: u8) -> Result<usize> {
         if !(Self::SHORTEST..=0).contains(&exponent) {
             return Err("Dieser Notenwert wird in der Klavieransicht nicht unterstützt.");
         }
         let plain = Self::WHOLE >> exponent.unsigned_abs();
-        if !dotted {
-            Ok(plain)
-        } else if exponent > Self::SHORTEST {
-            Ok(plain / 2 * 3)
+        if dots > Self::DOTS {
+            Err("Ein Wert trägt höchstens zwei Punkte.")
+        } else if exponent - (dots as i8) < Self::SHORTEST {
+            Err("Punkte unter einer Vierundsechzigstel gibt es nicht.")
         } else {
-            Err("Die Vierundsechzigstel ist der kürzeste Wert und hat keinen Punkt.")
+            Ok(2 * plain - (plain >> dots))
         }
     }
     /// Sounding length of an event, including its tuplets.
     pub fn duration(&self, event: &Event) -> Result<usize> {
-        if event.dots.count() > 1 {
-            return Err("Mehrfach punktierte Werte werden noch nicht unterstützt.");
-        }
-        let mut ticks = Self::value(event.base_value.exponent(), event.dots == Dots::ONE)?;
+        let mut ticks = Self::value(event.base_value.exponent(), event.dots.count())?;
         for id in &event.tuplet_ids {
             let ratio = self.ratios.get(id).ok_or("Die Teilung fehlt.")?;
             let scaled = ticks * usize::from(ratio.normal());

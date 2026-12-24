@@ -5,8 +5,25 @@ use velin_layout::Bar;
 
 pub(super) fn parse(input: &str) -> Result<TimeSignature> {
     let syntax = "Beispiel für eine Taktart: 3/4 oder 7/8 2+2+3.";
+    let classic = |count, unit| Ok(TimeSignature::simple(count, unit)?.classic()?);
+    match input.trim().to_lowercase().as_str() {
+        "c" => return classic(4, 4),
+        "c|" | "¢" | "alla breve" => return classic(2, 2),
+        _ => {}
+    }
     let mut parts = input.split_whitespace();
-    let (top, bottom) = parts.next().and_then(|p| p.split_once('/')).ok_or(syntax)?;
+    let (mut top, bottom) = parts.next().and_then(|p| p.split_once('/')).ok_or(syntax)?;
+    // 2+2+3/8 meint dasselbe wie 7/8 2+2+3.
+    let sum;
+    let mut groups = "";
+    if top.contains('+') {
+        groups = top;
+        let own = top.split('+').map(str::parse::<u16>);
+        let own = own.collect::<std::result::Result<Vec<_>, _>>();
+        let own = own.map_err(|_| syntax)?.into_iter().map(u32::from);
+        sum = own.sum::<u32>().to_string();
+        top = &sum;
+    }
     let count = top.parse::<u16>().map_err(|_| syntax)?;
     let denominator = bottom.parse::<u16>().map_err(|_| syntax)?;
     if !matches!(denominator, 2 | 4 | 8 | 16)
@@ -15,7 +32,10 @@ pub(super) fn parse(input: &str) -> Result<TimeSignature> {
     {
         return Err("Nenner 2, 4, 8 oder 16 und höchstens zwölf Achtel je Takt wählen.".into());
     }
-    let rest = parts.collect::<String>();
+    let mut rest = parts.collect::<String>();
+    if rest.is_empty() {
+        rest.push_str(groups);
+    }
     if rest.is_empty() {
         return Ok(TimeSignature::simple(count, denominator)?);
     }
@@ -55,15 +75,91 @@ pub(super) fn bar(meter: &TimeSignature, start: usize) -> Result<Bar> {
             .map(u16::try_from)
             .collect::<std::result::Result<_, _>>()?
     };
-    Ok(Bar::new(start, groups, count, denominator)?)
+    let mut bar = Bar::new(start, groups, count, denominator)?;
+    bar.classic = meter.is_classic();
+    Ok(bar)
 }
-pub(super) fn change(
-    session: &mut DocumentSession,
+/// Bereich und Art eines Taktwechsels.
+#[derive(Clone, Copy, serde::Deserialize)]
+pub(super) struct Wanted {
+    pub first: usize,
+    pub last: usize,
+    #[serde(default)]
+    pub preview: bool,
+    /// Lässt die Musik über die neuen Taktstriche weiterlaufen. Sonst behält
+    /// jeder Takt seine Noten.
+    #[serde(default)]
+    pub flow: bool,
+}
+/// Verteilt die Noten auf neue Takte. Was über einen Taktstrich ragt, wird
+/// geteilt und gebunden, der letzte Takt füllt sich mit Pausen.
+fn flowing(
+    doc: &Document,
     first: usize,
     last: usize,
-    input: &str,
-    preview: bool,
-) -> Result<Value> {
+    meter: &TimeSignature,
+    pickup: Option<Measure>,
+) -> Result<(Box<dyn EditCommand>, usize)> {
+    let score = &doc.scores[0];
+    let grid = TickGrid::new(score)?;
+    let bounds = &grid.bounds()[first..=last + 1];
+    let size = TickGrid::ticks(meter.duration())?;
+    let count = (bounds[last + 1 - first] - bounds[0]).div_ceil(size);
+    if score.measures.len() - (last + 1 - first) + count > MAX_BARS {
+        return Err(format!("Ein Stück hat höchstens {MAX_BARS} Takte.").into());
+    }
+    let mut ids = Vec::with_capacity(count);
+    let mut fresh = Vec::new();
+    for at in (0..count).map(|k| bounds[0] + k * size) {
+        let old = bounds[..=last - first].binary_search(&at);
+        ids.push(match old {
+            Ok(k) => score.measures[first + k].id(),
+            Err(_) => {
+                fresh.push(id()?);
+                fresh[fresh.len() - 1]
+            }
+        });
+    }
+    let kept = |id: ObjectId| ids.contains(&id);
+    let old = score.measures[first..=last].iter().map(Measure::id);
+    let gone: Vec<_> = old.filter(|id| !kept(*id)).collect();
+    let keys = score.staves().flat_map(|s| &s.key_track);
+    if keys
+        .filter_map(|k| k.anchor.measure_id())
+        .any(|m| gone.contains(&m))
+    {
+        return Err("Ein Tonartwechsel läge danach mitten im Takt.".into());
+    }
+    let ends = [first, last].map(|bar| score.measures[bar].id());
+    let main = velin_command::RedistributeMeasuresCommand::new(
+        score.id(),
+        ends[0],
+        ends[1],
+        meter.clone(),
+        fresh,
+    );
+    let info = main.metadata();
+    let right = score.measures[last].right_barline();
+    let tail = ids[count - 1];
+    let left = match count {
+        1 => score.measures[first].left_barline(),
+        _ => Barline::Single,
+    };
+    let full = Measure::new(tail, meter.clone(), meter.duration(), left, right)?;
+    let measures = pickup.into_iter().chain([full]).collect();
+    let steps: Vec<Box<dyn EditCommand>> = vec![
+        place::cleaned(doc, Box::new(main), &gone)?,
+        Box::new(velin_command::SetMeasuresCommand::new(score.id(), measures)),
+    ];
+    Ok((Box::new(CommandGroup::new(info, steps)?), count))
+}
+pub(super) fn change(session: &mut DocumentSession, wanted: &Wanted, input: &str) -> Result<Value> {
+    let Wanted {
+        first,
+        last,
+        preview,
+        flow,
+    } = *wanted;
     let score = &session.document().scores[0];
     // Ein Auftakt behält seine Länge und zeigt nur die neue Taktart.
     let mut pickup = None;
@@ -83,6 +179,17 @@ pub(super) fn change(
     }
     let meter = parse(input)?;
     let plan = bar(&meter, 0)?;
+    if flow {
+        let (command, changed) = flowing(session.document(), first, last, &meter, pickup)?;
+        let result = if preview {
+            session.rehearse(command)
+        } else {
+            session.execute(command).map(drop)
+        };
+        result
+            .map_err(|e| format!("Die Noten lassen sich so nicht neu auf Takte verteilen: {e}"))?;
+        return Ok(json!({"bar":plan,"changed":changed,"released":0}));
+    }
     let range = &score.measures[first..=last];
     let check = |anchor: TimeAnchor| -> Result<()> {
         if let Some(i) = anchor.measure_id().and_then(|id| score.measure_index(id))
@@ -129,11 +236,13 @@ pub(super) fn change(
         commands.push(Box::new(own));
     }
     let cmd = CommandGroup::new(info, commands)?;
-    session.preview(&cmd).map_err(|_|"Ein Einsatz oder Zeichen passt nicht in den neuen Takt. Kürze ihn zuerst oder wähle einen anderen Bereich.")?;
     let changed = range.iter().filter(|m| m.nominal() != &meter).count();
-    if !preview && changed > 0 {
-        session.execute(Box::new(cmd))?;
-    }
+    let result = match (preview, changed) {
+        (true, _) => session.rehearse(Box::new(cmd)),
+        (_, 0) => Ok(()),
+        _ => session.execute(Box::new(cmd)).map(drop),
+    };
+    result.map_err(|_| "Ein Einsatz oder Zeichen passt nicht in den neuen Takt. Kürze ihn, lass die Noten weiterlaufen oder wähle einen anderen Bereich.")?;
     Ok(json!({"bar":plan,"changed":changed,"released":released}))
 }
 
@@ -141,6 +250,14 @@ pub(super) fn change(
 mod tests {
     use super::*;
     const E: usize = TickGrid::EIGHTH;
+    fn keep(first: usize, last: usize, preview: bool) -> Wanted {
+        Wanted {
+            first,
+            last,
+            preview,
+            flow: false,
+        }
+    }
     #[test]
     fn mixed_meters_preserve_music_and_audio_positions() -> Result<()> {
         let mut editor = Editor::new()?;
@@ -149,7 +266,7 @@ mod tests {
                 stroke: None,
                 triplet: false,
                 tuplet: None,
-                dotted: false,
+                dotted: 0,
                 lane: 0.into(),
                 slot,
                 pitch: Some(2),
@@ -159,10 +276,10 @@ mod tests {
         }
         expression::command(&mut editor.session, 0, 8 * E, None, "mf")?;
         let initial = editor.snapshot()?;
-        let preview = change(&mut editor.session, 0, 1, "7/8 2+2+3", true)?;
+        let preview = change(&mut editor.session, &keep(0, 1, true), "7/8 2+2+3")?;
         assert_eq!(preview["changed"], 2);
         assert_eq!(editor.snapshot()?, initial);
-        change(&mut editor.session, 0, 1, "7/8 2+2+3", false)?;
+        change(&mut editor.session, &keep(0, 1, false), "7/8 2+2+3")?;
         let mixed = editor.snapshot()?;
         assert_eq!(mixed["events"][2]["slot"], 14 * E);
         assert_eq!(mixed["marks"][0]["slot"], 7 * E);
@@ -188,7 +305,7 @@ mod tests {
             stroke: None,
             triplet: false,
             tuplet: None,
-            dotted: false,
+            dotted: 0,
             lane: 0.into(),
             slot: 6 * E,
             pitch: None,
@@ -206,7 +323,7 @@ mod tests {
             (0, "2/4 0+2"),
             (0, "15/8"),
         ] {
-            assert!(change(&mut editor.session, index, index, input, false).is_err());
+            assert!(change(&mut editor.session, &keep(index, index, false), input).is_err());
             assert_eq!(editor.snapshot()?, before);
         }
         Ok(())

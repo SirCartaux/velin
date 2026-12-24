@@ -57,7 +57,7 @@ impl Editor {
             for event in shift.lane.at(line, bar)? {
                 let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
                 if (shift.slot..=shift.last).contains(&at) && event.tuplet_ids.is_empty() {
-                    unit = unit.min(TickGrid::value(event.base_value.exponent(), false)?);
+                    unit = unit.min(TickGrid::value(event.base_value.exponent(), 0)?);
                 }
             }
         }

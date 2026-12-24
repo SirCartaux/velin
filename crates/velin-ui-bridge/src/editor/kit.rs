@@ -19,8 +19,8 @@ pub(super) struct Strike {
     /// Ausdrücklich gewählte Stimme, sonst gilt die des Schlags.
     pub voice: Option<usize>,
     pub length: i8,
-    #[serde(default)]
-    pub dotted: bool,
+    #[serde(default, deserialize_with = "notes::dots")]
+    pub dotted: u8,
     pub tuplet: Option<notes::Shape>,
     /// Kennungen der Schläge.
     #[serde(default)]

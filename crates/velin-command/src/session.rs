@@ -217,6 +217,25 @@ impl DocumentSession {
         command.preview(&self.document)
     }
 
+    /// Probiert einen Befehl an einer Kopie samt Musikprüfung. Anders als
+    /// [`Self::preview`] findet das auch Hindernisse in Befehlsgruppen.
+    ///
+    /// # Errors
+    ///
+    /// Liefert denselben Fehler wie das Ausführen.
+    pub fn rehearse(&self, mut command: Box<dyn EditCommand>) -> Result<(), CommandError> {
+        if self.poisoned {
+            return Err(CommandError::SessionPoisoned);
+        }
+        let mut document = Document::clone(&self.document);
+        let mut context = CommandContext {
+            selection: self.selection.clone(),
+            cursor: self.cursor.clone(),
+        };
+        command.execute(&mut document, &mut context)?;
+        document.validate().map_err(CommandError::Validation)
+    }
+
     /// Führt einen Befehl gegen die aktuelle Revision aus.
     ///
     /// Die Operation prüft den Befehl, die Musikvalidierung und die

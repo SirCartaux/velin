@@ -14,6 +14,8 @@ mod lens;
 mod links;
 mod look;
 mod lyrics;
+#[cfg(test)]
+mod matrix;
 mod meter;
 mod midi;
 mod mixer;
@@ -140,13 +142,16 @@ enum Request {
     },
     Removebar {
         bar: usize,
+        /// Letzter Takt, sonst nur der eine.
+        last: Option<usize>,
+        /// Nimmt auch Takte mit Noten und Zeichen weg.
+        #[serde(default)]
+        full: bool,
     },
     Meter {
-        first: usize,
-        last: usize,
         text: String,
-        #[serde(default)]
-        preview: bool,
+        #[serde(flatten)]
+        wanted: meter::Wanted,
     },
     Credits {
         title: String,
@@ -549,39 +554,16 @@ impl Editor {
                 self.session
                     .execute(Box::new(CommandGroup::new(info, commands)?))?;
             }
-            Request::Removebar { bar: 0 }
+            Request::Removebar { bar: 0, .. }
                 if self.session.document().scores[0].measures[0].is_pickup() =>
             {
                 bars::pickup(&mut self.session, "")?;
             }
-            Request::Removebar { bar } => {
-                let score = &self.session.document().scores[0];
-                if score.measures.len() < 2 || bar == 0 {
-                    return Err("Der erste Takt trägt die Schlüssel und bleibt erhalten.".into());
-                }
-                if bar >= score.measures.len() {
-                    return Err("Der Takt fehlt.".into());
-                }
-                if score
-                    .staves()
-                    .any(|s| s.measures[bar].voices.voices.iter().any(|v| !v.is_empty()))
-                {
-                    return Err("Es lassen sich nur leere Takte entfernen.".into());
-                }
-                let command = key::remove_bar(score, bar)?;
-                let gone = [score.measures[bar].id()];
-                let command = place::cleaned(self.session.document(), command, &gone)?;
-                self.session
-                    .execute(command)
-                    .map_err(|_| "Dieser Takt trägt noch Zeichen oder Verweise.")?;
+            Request::Removebar { bar, last, full } => {
+                bars::remove_range(&mut self.session, bar, last.unwrap_or(bar), full)?;
             }
-            Request::Meter {
-                first,
-                last,
-                text,
-                preview,
-            } => {
-                meter::change(&mut self.session, first, last, &text, preview)?;
+            Request::Meter { text, wanted } => {
+                meter::change(&mut self.session, &wanted, &text)?;
             }
             Request::Credits { title, author } => {
                 let (title, author) = (title.trim(), author.trim());
@@ -727,12 +709,9 @@ impl Editor {
 
     fn handle(&mut self, bytes: &[u8]) -> Result<view::Reply> {
         let reply = match serde_json::from_value(self.translate(bytes)?)? {
-            Request::Meter {
-                first,
-                last,
-                text,
-                preview: true,
-            } => meter::change(&mut self.session, first, last, &text, true)?,
+            Request::Meter { text, wanted } if wanted.preview => {
+                meter::change(&mut self.session, &wanted, &text)?
+            }
             Request::Key(params) if params.preview => key::change(&mut self.session, &params)?,
             Request::Transpose(params) if params.preview => {
                 transpose::run(&mut self.session, &params)?
@@ -900,7 +879,7 @@ mod tests {
                 stroke: None,
                 triplet: false,
                 tuplet: None,
-                dotted: false,
+                dotted: 0,
                 lane: 0.into(),
                 slot,
                 alter: None,
@@ -918,7 +897,7 @@ mod tests {
             assert_eq!(editor.snapshot()?, before);
         }
         editor.edit(Request::Resize(notes::Resize {
-            dotted: false,
+            dotted: 0,
             lane: 0.into(),
             slot: 0,
             length: -3,
@@ -946,7 +925,7 @@ mod tests {
                 tuplet: None,
                 lane: 0.into(),
                 slot,
-                dotted: false,
+                dotted: 0,
                 pitch: Some(0),
                 alter: Some(-1),
                 length: -2,
@@ -1031,7 +1010,7 @@ mod tests {
                 tuplet: None,
                 lane: 0.into(),
                 slot,
-                dotted: false,
+                dotted: 0,
                 pitch,
                 alter: None,
                 length: -2,
@@ -1077,7 +1056,7 @@ mod tests {
                 stroke: None,
                 triplet: false,
                 tuplet: None,
-                dotted: false,
+                dotted: 0,
                 lane: 0.into(),
                 slot,
                 pitch: Some(3),
@@ -1102,7 +1081,7 @@ mod tests {
             stroke: None,
             triplet: false,
             tuplet: None,
-            dotted: false,
+            dotted: 0,
             lane: 0.into(),
             slot: 0,
             pitch: Some(6),
@@ -1123,7 +1102,7 @@ mod tests {
             pitch: Some(0),
             lane: 1.into(),
             length: -2,
-            dotted: true,
+            dotted: 1,
             alter: None,
         }))?;
         expression::command(&mut e.session, 1, 6 * E, None, "mf")?;
@@ -1140,7 +1119,14 @@ mod tests {
         assert_eq!(e.snapshot()?["bars"], initial["bars"]);
         e.edit(Request::Redo)?;
         assert_eq!(e.session.document().scores[0].measures[16].id(), id);
-        assert!(e.edit(Request::Removebar { bar: 32 }).is_err());
+        assert!(
+            e.edit(Request::Removebar {
+                bar: 32,
+                last: None,
+                full: false
+            })
+            .is_err()
+        );
         assert!(
             e.edit(Request::Extend {
                 after: 0,
@@ -1149,7 +1135,11 @@ mod tests {
             .is_err()
         );
         assert_eq!(e.snapshot()?, grown);
-        e.edit(Request::Removebar { bar: 31 })?;
+        e.edit(Request::Removebar {
+            bar: 31,
+            last: None,
+            full: false,
+        })?;
         assert_eq!(e.snapshot()?["events"][0]["slot"], 186 * E);
         e.edit(Request::Undo)?;
         assert_eq!(e.snapshot()?["events"], grown["events"]);
@@ -1158,7 +1148,13 @@ mod tests {
     #[test]
     fn dotted_values_survive_editing_and_playback() -> Result<()> {
         let mut editor = Editor::new()?;
-        meter::change(&mut editor.session, 0, 0, "6/8", false)?;
+        let here = meter::Wanted {
+            first: 0,
+            last: 0,
+            preview: false,
+            flow: false,
+        };
+        meter::change(&mut editor.session, &here, "6/8")?;
         for slot in [0, 3].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 stroke: None,
@@ -1166,7 +1162,7 @@ mod tests {
                 tuplet: None,
                 lane: 0.into(),
                 slot,
-                dotted: true,
+                dotted: 1,
                 pitch: Some(0),
                 alter: None,
                 length: -2,
@@ -1180,7 +1176,7 @@ mod tests {
                     lane: 0.into(),
                     slot: 0,
                     length: -1,
-                    dotted: true
+                    dotted: 1
                 }))
                 .is_err()
         );
@@ -1208,7 +1204,7 @@ mod tests {
                 stroke: None,
                 triplet: false,
                 tuplet: None,
-                dotted: false,
+                dotted: 0,
                 lane: 0.into(),
                 slot: 0,
                 alter: None,
@@ -1220,7 +1216,7 @@ mod tests {
             stroke: None,
             triplet: false,
             tuplet: None,
-            dotted: false,
+            dotted: 0,
             lane: 1.into(),
             slot: 127 * E,
             alter: None,

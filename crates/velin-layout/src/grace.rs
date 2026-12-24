@@ -36,7 +36,7 @@ pub(super) fn space(note: &Note) -> (f64, f64) {
     let right = if note.after.is_empty() {
         0.
     } else {
-        width(&note.after) + if note.entry.dotted { 1.3 } else { 0.5 }
+        width(&note.after) + 0.5 + 0.8 * f64::from(note.entry.dotted)
     };
     (left, right)
 }
@@ -52,7 +52,7 @@ pub(super) fn draw(plan: &mut Plan, note: &Note, many: bool) {
         plan.curve(places[0] + 0.4, onset + note.dx + 0.15, edge, !up);
     }
     if !note.after.is_empty() {
-        let from = onset + note.room + if note.entry.dotted { 2.4 } else { 1.6 };
+        let from = onset + note.room + 1.6 + 0.8 * f64::from(note.entry.dotted);
         let places = group(plan, &note.after, from, up);
         let (top, bottom) = note.entry.range();
         let edge = edge(&note.after, up);
@@ -194,7 +194,7 @@ mod tests {
     /// Ein kurzer Vorschlag steht vor der Hauptnote und nimmt ihr nichts.
     #[test]
     fn grace_notes_stand_beside_their_note() {
-        let mut main = Entry::plain(crate::EIGHTH, -2, false, vec![(0, 1)]);
+        let mut main = Entry::plain(crate::EIGHTH, -2, 0, vec![(0, 1)]);
         let plain = engrave(std::slice::from_ref(&main)).unwrap();
         main.before = vec![small(-3, true, &[(-1, 1)])];
         main.after = vec![small(-4, false, &[(1, 0)]), small(-4, false, &[(0, 1)])];
@@ -219,7 +219,7 @@ mod tests {
         let bar = || crate::Bar::new(0, vec![2 * crate::EIGHTH; 4], 4, 4).unwrap();
         let width = |graces: usize| {
             let mut entries: Vec<_> = (0..16)
-                .map(|i| Entry::plain(crate::EIGHTH / 2 * i, -4, false, vec![(0, 0)]))
+                .map(|i| Entry::plain(crate::EIGHTH / 2 * i, -4, 0, vec![(0, 0)]))
                 .collect();
             entries[5].before = vec![small(-4, false, &[(1, 0)]); graces];
             let list = [entries];

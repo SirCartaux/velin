@@ -546,6 +546,10 @@ Das Aussehen steht getrennt vom Inhalt in `EventLook` (Hals, Länge, Balken, Sch
 
 Alle vier sind Zeichen zwischen Einsätzen oder Köpfen und verändern keine geschriebene Dauer. Ein Arpeggio ordnet alle beteiligten Töne nach ihrer Höhe und setzt sie in Schritten von höchstens 45 ms, zusammen höchstens die halbe Dauer; sie enden gemeinsam. Ein Glissando füllt die Dauer der ersten Note mit Halbtonschritten. Ein Portamento gleitet im eigenen Klang stufenlos; Audio Units und MIDI-Dateien kennen nur feste Tasten und bekommen dieselben Halbtöne. Ein Wechseltremolo zeigt beide Noten mit der doppelten Dauer und bleibt innerhalb ihrer Zeit. Passt ein Zeichen nach einer Kürzung nicht mehr, ruht es ohne Fehlermeldung. MusicXML überträgt alle vier, ein gemeinsames Arpeggio über mehrere Zeilen kommt dort je Zeile einzeln zurück.
 
+### DEC-0066 — Taktwechsel mit weiterlaufenden Noten, Takte mit Inhalt entfernen, Doppelpunkt
+
+Ein Taktwechsel kennt zwei Arten. Entweder behält jeder Takt seine Noten, oder die Musik läuft über die neuen Taktstriche weiter und Überhänge werden geteilt und gebunden. Das Fenster schlägt die zweite Art vor, sobald die erste nicht passt. Der letzte Takt wird mit Pausen gefüllt, statt einen verkürzten Takt zu erzeugen; endet der Bereich vor dem Schluss, rückt das Folgende entsprechend nach hinten. Die Vorschau führt den Wechsel an einer Kopie aus, weil Befehlsgruppen Hindernisse sonst erst beim Übernehmen melden. Entfernte Takte nehmen ihre Zeichen mit, Tempo und Swing gehen auf den nächsten Takt über. Notenwerte tragen bis zu zwei Punkte; geteilte Werte und Pausen verwenden weiterhin höchstens einen. Beim Verlängern weichen Pausen, ihr Rest bleibt sichtbar.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

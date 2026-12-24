@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const SPACE: f64 = 1120.0 * 1.75 / 210.0;
 /// Ticks of a whole and an eighth note, see `TickGrid`.
 pub const WHOLE: u16 = 20_160;
+/// Abstand zweier Punkte.
+const DOT: f64 = 0.7;
 const EIGHTH: u16 = WHOLE / 8;
 const MAX_BAR: u16 = 12 * EIGHTH;
 /// Bars per system unless dense music needs more room.
@@ -40,6 +42,8 @@ pub struct Bar {
     pub groups: Vec<u16>,
     pub numerator: u16,
     pub denominator: u16,
+    /// Ob C oder durchgestrichenes C statt der Zahlen steht.
+    pub classic: bool,
     pub changed: bool,
     /// Signed number of sharps, negative for flats.
     pub fifths: i8,
@@ -163,6 +167,7 @@ impl Bar {
             ticks,
             numerator,
             denominator,
+            classic: false,
             changed: false,
             fifths: 0,
             key: [0; 7],
@@ -536,6 +541,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         bars[i].changed = i == 0
             || bars[i].numerator != bars[i - 1].numerator
             || bars[i].denominator != bars[i - 1].denominator
+            || bars[i].classic != bars[i - 1].classic
             || bars[i].whole != bars[i - 1].whole;
         let before = if i == 0 { 0 } else { bars[i - 1].fifths };
         bars[i].cancel = if before == bars[i].fifths { 0 } else { before };
@@ -698,7 +704,7 @@ pub struct Entry {
     pub ticks: u16,
     /// Written value as a power of two, 0 being a whole note.
     pub base: i8,
-    pub dotted: bool,
+    pub dotted: u8,
     /// Diatonic offsets down from the middle line and signed alterations.
     pub heads: Vec<(i8, i8)>,
     /// Lines tied to the next event and lines held from the previous one.
@@ -820,11 +826,11 @@ impl Entry {
         own.map_or(Face::Oval, |f| f.1)
     }
     /// An event outside any tuplet.
-    pub fn plain(start: u16, base: i8, dotted: bool, heads: Vec<(i8, i8)>) -> Self {
+    pub fn plain(start: u16, base: i8, dotted: u8, heads: Vec<(i8, i8)>) -> Self {
         let ticks = WHOLE >> base.unsigned_abs().min(15);
         Self {
             start,
-            ticks: if dotted { ticks / 2 * 3 } else { ticks },
+            ticks: ticks + (ticks - (ticks >> dotted.min(15))),
             base,
             dotted,
             heads,
@@ -870,10 +876,10 @@ fn fill(entries: &[Entry], bar: &Bar) -> Result<Vec<Entry>, &'static str> {
                 until
             };
             let rest = if triple && limit - cursor == 3 * unit {
-                Entry::plain(cursor, if unit == EIGHTH { -2 } else { -3 }, true, vec![])
+                Entry::plain(cursor, if unit == EIGHTH { -2 } else { -3 }, 1, vec![])
             } else {
                 (0..=6)
-                    .map(|n| Entry::plain(cursor, -n, false, vec![]))
+                    .map(|n| Entry::plain(cursor, -n, 0, vec![]))
                     .find(|r| cursor.is_multiple_of(r.ticks) && r.end() <= limit)
                     .ok_or("Ungültige Taktbelegung")?
             };
@@ -946,7 +952,7 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
         own.sort_by_key(|e| e.start);
         let full = own.is_empty();
         let own = if full {
-            vec![Entry::plain(0, 0, false, vec![])]
+            vec![Entry::plain(0, 0, 0, vec![])]
         } else {
             fill(&own, bar)?
         };
@@ -1235,8 +1241,9 @@ impl Plan {
         let x = self.x(event.start);
         let y = note.rest_y + if event.base == 0 { -1. } else { 0. };
         self.glyph(c, x, y);
-        if event.dotted {
-            self.glyph('\u{e1e7}', x + 1.55, note.rest_y - 0.5);
+        for i in 0..event.dotted {
+            let x = x + 1.55 + f64::from(i) * DOT;
+            self.glyph('\u{e1e7}', x, note.rest_y - 0.5);
         }
     }
     fn heads(&mut self, note: &Note, up: bool, flag: bool, many: bool) {
@@ -1293,7 +1300,7 @@ impl Plan {
             }
             prior = Some(step);
         }
-        if event.dotted {
+        if event.dotted > 0 {
             let mut last = None;
             let x = onset
                 + note.room
@@ -1314,7 +1321,9 @@ impl Plan {
                 if let Some(y) = last {
                     dot = dot.max(y + 2);
                 }
-                self.glyph('\u{e1e7}', x, f64::from(dot) / 2.);
+                for i in 0..event.dotted {
+                    self.glyph('\u{e1e7}', x + f64::from(i) * DOT, f64::from(dot) / 2.);
+                }
                 last = Some(dot);
             }
         }
@@ -1569,7 +1578,8 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
         if e.start < cursor.1
             || e.voice > 3
             || !(-6..=0).contains(&e.base)
-            || (e.dotted && e.base == -6)
+            || e.dotted > 2
+            || e.base - (e.dotted as i8) < -6
             || e.ticks == 0
             || (e.tuplet == 0 && e.ticks != written)
             || e.start
@@ -1784,7 +1794,7 @@ mod tests {
     use super::*;
     const E: u16 = EIGHTH;
     fn eighth(start: u16, step: i8) -> Entry {
-        Entry::plain(start * E, -3, false, vec![(step, 0)])
+        Entry::plain(start * E, -3, 0, vec![(step, 0)])
     }
     /// Width of one eighth in an evenly spaced bar.
     fn step(bar: &Bar) -> f64 {
@@ -1852,7 +1862,7 @@ mod tests {
         let original = cache.update(&[eighth(0, 0)]).unwrap().clone();
         assert!(cache.update(&[eighth(0, 0), eighth(0, 2)]).is_err());
         assert_eq!(cache.plan(), Some(&original));
-        assert!(engrave(&[Entry::plain(u16::MAX, -3, false, vec![(1, 0)])]).is_err());
+        assert!(engrave(&[Entry::plain(u16::MAX, -3, 0, vec![(1, 0)])]).is_err());
     }
     #[test]
     fn accidentals_cancel_and_beam_slope_is_bounded() {
@@ -1912,7 +1922,7 @@ mod tests {
     fn accidentals_are_relative_to_the_signature() {
         let mut bar = common();
         bar.key = [1, 0, 0, 1, 0, 0, 0];
-        let note = |start: u16, sign| Entry::plain(start * E, -3, false, vec![(3, sign)]);
+        let note = |start: u16, sign| Entry::plain(start * E, -3, 0, vec![(3, sign)]);
         // Zeile 3 unter der Mitte ist F4 im Violinschlüssel.
         let count = |notes: &[Entry], middle| {
             let plan = engrave_bar(notes, &bar, middle).unwrap();
@@ -1938,16 +1948,16 @@ mod tests {
     fn short_values_get_beams_stubs_flags_and_rests() {
         let note = |start, base, dotted| Entry::plain(start, base, dotted, vec![(3, 0)]);
         // Vier Sechzehntel: zwei durchgehende Balken.
-        let plan = engrave(&[0, 1, 2, 3].map(|t| note(t * E / 2, -4, false))).unwrap();
+        let plan = engrave(&[0, 1, 2, 3].map(|t| note(t * E / 2, -4, 0))).unwrap();
         let bars = beams(&plan);
         assert_eq!(bars.len(), 2);
         assert_eq!(bars[0], bars[1]);
         // Punktierte Achtel und Sechzehntel: Stummel zeigt zurück.
-        let plan = engrave(&[note(0, -3, true), note(3 * E / 2, -4, false)]).unwrap();
+        let plan = engrave(&[note(0, -3, 1), note(3 * E / 2, -4, 0)]).unwrap();
         let bars = beams(&plan);
         assert!(bars[1].0 > bars[0].0 && (bars[1].1 - bars[0].1).abs() < 0.001);
         // Umgekehrt zeigt er nach vorn.
-        let plan = engrave(&[note(0, -4, false), note(E / 2, -3, true)]).unwrap();
+        let plan = engrave(&[note(0, -4, 0), note(E / 2, -3, 1)]).unwrap();
         let bars = beams(&plan);
         assert!((bars[1].0 - bars[0].0).abs() < 0.001 && bars[1].1 < bars[0].1);
         // Einzeln trägt jeder Wert sein Fähnchen, der Rest wird Pause.
@@ -1956,11 +1966,11 @@ mod tests {
             (-5, '\u{e244}', '\u{e4e8}'),
             (-6, '\u{e246}', '\u{e4e9}'),
         ] {
-            let plan = engrave(&[note(0, base, false)]).unwrap();
+            let plan = engrave(&[note(0, base, 0)]).unwrap();
             assert_eq!((count(&plan, flag), count(&plan, rest)), (1, 1));
             assert_eq!(count(&plan, '\u{e4e4}'), 1);
         }
-        assert!(engrave(&[note(0, -6, true)]).is_err());
+        assert!(engrave(&[note(0, -6, 1)]).is_err());
     }
     #[test]
     fn dense_bars_widen_and_break_systems_earlier() {
@@ -1970,7 +1980,7 @@ mod tests {
         space_systems(&mut bars);
         assert_eq!(bars.iter().map(|b| b.row).max(), Some(2));
         // Eine einzelne Sechzehntel verändert den Umbruch noch nicht.
-        notes[5] = vec![Entry::plain(E / 2, -4, false, vec![(3, 1)])];
+        notes[5] = vec![Entry::plain(E / 2, -4, 0, vec![(3, 1)])];
         layout_systems(&mut bars, &[(6, &notes)], [0.; 2]);
         assert_eq!(bars.iter().map(|b| b.row).max(), Some(2));
         // Dichte Takte: kein Zusammenstoß, jeder Takt in genau einem System.
@@ -1982,7 +1992,7 @@ mod tests {
                         Entry::plain(
                             i * size,
                             base,
-                            false,
+                            0,
                             vec![(3, if base == -6 { 0 } else { i as i8 % 2 })],
                         )
                     })
@@ -2012,9 +2022,9 @@ mod tests {
         let mut bars = [common(), common()];
         bars[1].start = usize::from(WHOLE);
         space_systems(&mut bars);
-        let mut first = Entry::plain(6 * E, -2, false, vec![(3, 1)]);
+        let mut first = Entry::plain(6 * E, -2, 0, vec![(3, 1)]);
         first.ties = vec![3];
-        let mut second = Entry::plain(0, -2, false, vec![(3, 1)]);
+        let mut second = Entry::plain(0, -2, 0, vec![(3, 1)]);
         second.held = vec![3];
         let plan = engrave_bar(&[first], &bars[0], 6).unwrap();
         assert_eq!((plan.curves.len(), count(&plan, '\u{e262}')), (1, 1));
@@ -2022,7 +2032,7 @@ mod tests {
         assert!(reach < bars[1].origin && reach > bars[0].right);
         // Hals nach oben, Bogen nach unten.
         assert!(plan.curves[0].3 > 0.);
-        let again = Entry::plain(2 * E, -2, false, vec![(3, 1)]);
+        let again = Entry::plain(2 * E, -2, 0, vec![(3, 1)]);
         let plan = engrave_bar(&[second.clone(), again], &bars[1], 6).unwrap();
         assert_eq!((plan.curves.len(), count(&plan, '\u{e262}')), (0, 1));
         // Am Systemanfang bleibt ein offenes Ende sichtbar.
@@ -2062,7 +2072,7 @@ mod tests {
                 ticks: 4 * E / 5,
                 share: (5, 0),
                 tuplet: 1,
-                ..Entry::plain(0, -3, false, vec![(3, 0)])
+                ..Entry::plain(0, -3, 0, vec![(3, 0)])
             })
             .collect();
         assert_eq!(beams(&engrave(&notes).unwrap()).len(), 1);
@@ -2078,7 +2088,7 @@ mod tests {
                     share,
                     open,
                     tuplet: 1,
-                    ..Entry::plain(0, -4, false, vec![(3, 0)])
+                    ..Entry::plain(0, -4, 0, vec![(3, 0)])
                 })
                 .collect();
             let mut mixed = notes.clone();
@@ -2105,7 +2115,7 @@ mod tests {
     }
 
     fn voiced(start: u16, base: i8, voice: u8, heads: &[(i8, i8)]) -> Entry {
-        let entry = Entry::plain(start * E, base, false, heads.to_vec());
+        let entry = Entry::plain(start * E, base, 0, heads.to_vec());
         Entry { voice, ..entry }
     }
     fn at(plan: &Plan, glyph: char) -> Vec<(f64, f64)> {

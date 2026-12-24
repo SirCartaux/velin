@@ -411,13 +411,13 @@ Window {
         if(backupError)backupTimer.restart()
     }
     Timer { id:backupTimer; interval:1500; onTriggered:root.checkBackup() }
-    property bool dotted:false
+    property int dotted:0
     property bool triplet:false
     // Teilung aus so vielen Werten in der Zeit von so vielen.
     property var ratio:[3,2]
     readonly property int whole: 20160
     readonly property int eighth: whole/8
-    readonly property int value: (dotted ? 3*whole/2:whole) * Math.pow(2,length)
+    readonly property int value: whole*(2-Math.pow(2,-dotted)) * Math.pow(2,length)
     readonly property int stride: triplet ? value*ratio[1]/ratio[0]:value
     // Kleinster Schritt des Cursors, höchstens eine Achtel.
     readonly property int grain: Math.min(eighth,value)
@@ -521,7 +521,7 @@ Window {
             if(!warning)ratio=wanted
             return
         }
-        writing=true;dotted=false;warning=""
+        writing=true;dotted=0;warning=""
         triplet=!triplet || ratio[0]!==wanted[0] || ratio[1]!==wanted[1]
         ratio=wanted
     }
@@ -535,11 +535,14 @@ Window {
         if(added && writing)slot=Math.min(stateData.end,slot+distance)
         keepVisible()
     }
-    function toggleDot(){
+    readonly property int dots: writing ? dotted:selected ? selected.dotted:0
+    // Ein oder zwei Punkte. Derselbe Griff noch einmal nimmt sie zurück.
+    function toggleDot(count){
+        const n=count || 1
         if(!writing && selected){
-            send({op:"resize",slot:slot,staff:staff,voice:voice,length:selected.length,dotted:!selected.dotted})
-        }else if(length===-6)warning="Die Vierundsechzigstel ist der kürzeste Wert und hat keinen Punkt."
-        else {writing=true;triplet=false;dotted=!dotted;warning=""}
+            send({op:"resize",slot:slot,staff:staff,voice:voice,length:selected.length,dotted:selected.dotted===n ? 0:n})
+        }else if(length-n< -6)warning="Punkte unter einer Vierundsechzigstel gibt es nicht."
+        else {writing=true;triplet=false;dotted=dotted===n ? 0:n;warning=""}
     }
     function barOf(t) {
         const bars=stateData.bars
@@ -670,7 +673,7 @@ Window {
         return true
     }
     function resetPosition() {
-        accidental=null; dotted=false; triplet=false; staff = 0; voice = 0; slot = 0; step = 0; writing = false; rest = false
+        accidental=null; dotted=0; triplet=false; staff = 0; voice = 0; slot = 0; step = 0; writing = false; rest = false
         area.contentX = 0; area.contentY = 0; viewMode=viewMode===3 ? 3:0
     }
     function proceed(action) {
@@ -804,14 +807,14 @@ Window {
     }
     function selectDuration(n) {
         if(writing && (entry==="rhythm" || entry==="pitch" && (waiting.length || waitingKeys.length))){
-            if(n===-6)dotted=false
+            dotted=Math.min(dotted,n+6)
             length=n
             if(entry==="rhythm")writeAt(staff,slot,step,rest,true)
             else placeWaiting()
             return
         }
-        if (!writing && selected) {send({op:"resize",staff:staff,voice:voice,slot:slot,length:n,dotted:n!==-6 && selected.dotted});return}
-        if(n===-6)dotted=false
+        if (!writing && selected) {send({op:"resize",staff:staff,voice:voice,slot:slot,length:n,dotted:Math.min(selected.dotted,n+6)});return}
+        dotted=Math.min(dotted,n+6)
         length = n; writing = true
     }
     function writeAt(line, tick, pitch, pause, advance, explicitSign=null) {
@@ -1558,32 +1561,50 @@ Window {
             Text { width:388; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13; text:root.warning || "Jede Änderung wirkt sofort und ist ein Schritt für ⌘Z." }
         }
     }
+    // Ganze Takte der Auswahl, sonst der Takt der Einfügemarke.
+    function removeBars(){
+        const bar=barOf(slot)
+        send({op:"removebar",bar:bar,last:rangeEnd>slot ? barOf(rangeEnd):bar,full:true})
+    }
     function editMeter(input){
         const b=currentBar
         if(!b || proof)return
-        const base=b.numerator+"/"+b.denominator
+        const base=b.classic ? (b.denominator===2 ? "C|":"C"):b.numerator+"/"+b.denominator
+        meterDialog.wish=null
         meterDialog.first=barOf(slot)
         meterDialog.last=rangeEnd>slot ? barOf(rangeEnd):meterDialog.first
-        meterField.text=input || base+(b.denominator>=8 && b.groups.length>1 ? " "+b.groups.map(g=>g*b.denominator/root.whole).join("+"):"")
+        meterField.text=input || base+(!b.classic && b.denominator>=8 && b.groups.length>1 ? " "+b.groups.map(g=>g*b.denominator/root.whole).join("+"):"")
         meterDialog.open()
     }
     Popup {
         id: meterDialog
-        readonly property int unit: proposal.bar && proposal.bar.denominator===16 ? 12:24
+        readonly property int unit: proposal.bar && proposal.bar.denominator===16 ? root.whole/16:root.whole/8
         objectName:"meterDialog"
         property int first:0
         property int last:0
         property var proposal: ({})
-        width:420; height:334
+        width:420; height:372
+        // Von Hand gewählt, sonst entscheidet, was die Noten zulassen.
+        property var wish:null
+        property bool flow:false
         x:Math.round((root.width-width)/2); y:Math.min(112,(root.height-height)/2)
         focus:true;modal:true;padding:16
         closePolicy:Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background:Rectangle {radius:14;color:root.surface;border.color:root.separator}
         function request(preview){
-            return {op:"meter",text:meterField.text,first:first,last:last,preview:preview}
+            return {op:"meter",text:meterField.text,first:first,last:last,preview:preview,flow:flow}
         }
         function validate(){
-            proposal=JSON.parse(velinBridge.request(JSON.stringify(request(true))))
+            const ask=()=>JSON.parse(velinBridge.request(JSON.stringify(request(true))))
+            flow=wish===true
+            let answer=ask()
+            if(answer.error && wish===null){
+                flow=true
+                const other=ask()
+                if(other.error)flow=false
+                else answer=other
+            }
+            proposal=answer
         }
         function apply(){
             if(!proposal.bar)return
@@ -1607,10 +1628,10 @@ Window {
             Row {
                 spacing:2
                 Repeater {
-                    model:["2/4","3/4","4/4","5/4","6/8","7/8","12/8"]
+                    model:["2/4","3/4","4/4","5/4","6/8","7/8","12/8","C","C|"]
                     delegate:Tool {
                         required property string modelData
-                        text:modelData;width:53;chosen:meterField.text.split(" ")[0]===modelData
+                        text:modelData;width:41;chosen:meterField.text.split(" ")[0]===modelData
                         onClicked:{meterField.text=modelData;meterField.forceActiveFocus()}
                     }
                 }
@@ -1622,19 +1643,24 @@ Window {
                 Tool {text:"Alle Takte";chosen:meterDialog.first===0 && meterDialog.last===root.stateData.bars.length-1;onClicked:{meterDialog.first=0;meterDialog.last=root.stateData.bars.length-1;meterDialog.validate()}}
             }
             Row {
+                spacing:4
+                Tool {objectName:"meterKeep";text:"Noten im Takt lassen";chosen:!meterDialog.flow;onClicked:{meterDialog.wish=false;meterDialog.validate()}}
+                Tool {objectName:"meterFlow";text:"Noten weiterlaufen lassen";chosen:meterDialog.flow;onClicked:{meterDialog.wish=true;meterDialog.validate()}}
+            }
+            Row {
                 spacing:4;height:22
                 Repeater {
                     model:meterDialog.proposal.bar ? meterDialog.proposal.bar.groups:[]
                     delegate:Rectangle {
                         required property int modelData
-                        width:Math.max(14,modelData*7/6);height:22;radius:5;color:root.ink
+                        width:Math.max(14,modelData*224/root.whole);height:22;radius:5;color:root.ink
                         Text {anchors.centerIn:parent;text:parent.modelData/meterDialog.unit;color:root.surface;font.pixelSize:12}
                     }
                 }
             }
             Text {
                 width:388;height:56;wrapMode:Text.Wrap;color:root.muted;font.pixelSize:12
-                text:meterDialog.proposal.error || (meterDialog.proposal.changed+" Takte ändern sich. Die Taktzahl bleibt erhalten."+(meterDialog.proposal.released ? " Haltebögen am Taktstrich werden gelöst: "+meterDialog.proposal.released+".":"")+" Die Balkengruppen stehen in "+(meterDialog.unit===12 ? "Sechzehnteln":"Achteln")+". Beispiel für eigene Gruppen: 7/8 2+2+3.")
+                text:meterDialog.proposal.error || (meterDialog.flow ? "Alles bleibt zur selben Zeit. Was über einen Taktstrich ragt, wird gebunden, der letzte Takt mit Pausen gefüllt. Neue Takte: "+meterDialog.proposal.changed+".":meterDialog.proposal.changed+" Takte ändern sich. Die Taktzahl bleibt erhalten."+(meterDialog.proposal.released ? " Haltebögen am Taktstrich werden gelöst: "+meterDialog.proposal.released+".":"")+" Die Balkengruppen stehen in "+(meterDialog.unit===root.whole/16 ? "Sechzehnteln":"Achteln")+". Beispiel für eigene Gruppen: 7/8 2+2+3.")
             }
             Row {
                 spacing:4
@@ -2073,6 +2099,12 @@ Window {
         if(/^(enharmonisch|umschreiben)$/.test(input)){
             commands.close()
             nudge(false,true)
+            return
+        }
+        const spelled=input.match(/^(?:umschreiben|enharmonisch) +(b|be|kreuz)$/)
+        if(spelled){
+            const end=rangeEnd
+            if(send({op:"respell",staff:staff,voice:voice,slot:slot,last:Math.max(slot,end),flats:spelled[1]!=="kreuz"})){if(end>slot)rangeEnd=end;commands.close()}
             return
         }
         const tool=phraseCommand(input)
@@ -2741,7 +2773,8 @@ Window {
                     onClicked: root.alter(index-1)
                 }
             }
-            Tool {text:"·";hint:"Punktierung (.)";chosen:root.writing ? root.dotted:!!root.selected && root.selected.dotted; onClicked:root.toggleDot()}
+            Tool {text:"·";hint:"Punktierung (.)";chosen:root.dots===1; onClicked:root.toggleDot()}
+            Tool {objectName:"doubleDotButton";visible:root.width>=1280;text:"··";hint:"Zwei Punkte (⇧.)";chosen:root.dots===2; onClicked:root.toggleDot(2)}
             Tool {visible:root.width>=1024;text:"‿";objectName:"tieButton";hint:"Haltebogen (T)";chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
             Tool {visible:root.width>=1024;text:String((root.groupShown || root.ratio)[0]);objectName:"tripletButton";hint:"Teilung wählen (⌘3 Triole, ⌘5 Quintole …)";chosen:!!root.groupShown;onClicked:tupletMenu.open()
                 Menu {
@@ -2761,7 +2794,7 @@ Window {
                     }
                 }
             }
-            Tool { text:root.currentBar ? root.currentBar.numerator+"/"+root.currentBar.denominator:"4/4";hint:"Taktart ändern";onClicked:root.editMeter("") }
+            Tool { text:!root.currentBar ? "4/4":root.currentBar.classic ? (root.currentBar.denominator===2 ? "C|":"C"):root.currentBar.numerator+"/"+root.currentBar.denominator;hint:"Taktart ändern";onClicked:root.editMeter("") }
             Tool { visible:root.width>=1060; objectName:"keyButton"; text:root.currentBar ? root.currentBar.key_name:"C-Dur";hint:root.frame.written ? "Klingende Tonart ändern (/tonart)":"Tonart ändern (/tonart)";onClicked:root.editKey("") }
             Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; onClicked: commands.open() }
             Tool { visible:root.width>=1360; text:"Transponieren"; hint:"Akkord oder Bereich transponieren (⇧⌘T)"; enabled:!!root.selected; onClicked:root.editTranspose() }
@@ -2827,13 +2860,14 @@ Window {
                         required property string modelData
                         text: modelData; width: 38; small: true
                         chosen: !!root.selected && root.selected.length===-index
-                        onClicked: root.send({op:"resize",staff:root.staff,voice:root.voice,slot:root.slot,length:-index,dotted:index!==6 && root.selected.dotted})
+                        onClicked: root.send({op:"resize",staff:root.staff,voice:root.voice,slot:root.slot,length:-index,dotted:Math.min(root.selected.dotted,6-index)})
                     }
                 }
             }
             Row {
                 visible: !!root.selected
-                Tool {text:"Punkt";hint:"Punktierung (.)";chosen:!!root.selected && root.selected.dotted;onClicked:root.toggleDot()}
+                Tool {text:"Punkt";hint:"Punktierung (.)";chosen:!!root.selected && root.selected.dotted===1;onClicked:root.toggleDot()}
+                Tool {text:"Zwei Punkte";hint:"Doppelte Punktierung (⇧.)";chosen:!!root.selected && root.selected.dotted===2;onClicked:root.toggleDot(2)}
                 Tool {text:"Teilung";hint:"Teilung wählen (⌘3 Triole, ⌘5 Quintole …)";chosen:!!root.selected && root.selected.triplet;onClicked:tupletMenu.open()}
                 Tool {text:"Haltebogen";hint:"Haltebogen (T)";enabled:root.chosenPitch!==null;chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
             }
@@ -3374,7 +3408,7 @@ Window {
             else if (key===Qt.Key_Delete || key===Qt.Key_Backspace) root.erase()
             else if (key===Qt.Key_T && !event.isAutoRepeat) root.toggleTie()
             else if (key>=Qt.Key_1 && key<=Qt.Key_7) root.selectDuration(key-Qt.Key_7)
-            else if (key===Qt.Key_Period)root.toggleDot()
+            else if (key===Qt.Key_Period || key===Qt.Key_Colon)root.toggleDot(event.modifiers & Qt.ShiftModifier ? 2:1)
             else if (key===Qt.Key_Plus || key===Qt.Key_Equal || key===Qt.Key_Minus) root.alter(key===Qt.Key_Plus ? 1:key===Qt.Key_Minus ? -1:0)
             else if (root.writing && key===Qt.Key_0) root.writeAt(root.staff,root.slot,0,true,true)
             else if (root.writing && event.text.length===1 && "CDEFGAHB".includes(event.text.toUpperCase())) {
@@ -4084,7 +4118,7 @@ Window {
                     MenuItem { text:"Pausenblock hier teilen oder verbinden";enabled:root.gathers;onTriggered:root.breakRest() }
                     MenuItem { text:"Formzeichen entfernen";enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
                     MenuSeparator {}
-                    MenuItem { text:"Leeren Takt entfernen";enabled:root.barOf(root.slot)>0 || root.lead>0;onTriggered:root.send({op:"removebar",bar:root.barOf(root.slot)}) }
+                    MenuItem { objectName:"removeBars";text:root.rangeEnd>root.slot && root.barOf(root.rangeEnd)>root.barOf(root.slot) ? "Takte entfernen":"Takt entfernen";enabled:root.barOf(root.slot)>0 || root.lead>0;onTriggered:root.removeBars() }
                 }
             }
             Tool {

@@ -362,7 +362,7 @@ impl PianoClip {
             last = target + scaled(e.start)?;
             let (bar, offset) = grid.locate(last)?;
             let power = e.source.base_value.exponent() + scale;
-            TickGrid::value(power, e.source.dots == Dots::ONE)
+            TickGrid::value(power, e.source.dots.count())
                 .map_err(|_| "Der skalierte Notenwert liegt außerhalb der Klavieransicht.")?;
             if last + scaled(e.ticks)? > grid.bounds()[bar + 1] {
                 return Err(format!("Ein Notenwert reicht über Takt {} hinaus.", bar + 1).into());

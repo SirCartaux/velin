@@ -417,7 +417,7 @@ impl Editor {
                         e.voice.index(),
                         grid.bounds()[bar] + tick,
                         e.base_value.exponent(),
-                        e.dots == Dots::ONE,
+                        e.dots.count(),
                         !tied.is_empty(),
                         !held.is_empty(),
                         tuplet > 0
@@ -445,7 +445,7 @@ impl Editor {
                         start: u16::try_from(tick)?,
                         ticks: u16::try_from(ticks)?,
                         base: e.base_value.exponent(),
-                        dotted: e.dots == Dots::ONE,
+                        dotted: e.dots.count(),
                         heads: heights
                             .iter()
                             .zip(&alterations)

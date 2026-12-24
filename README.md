@@ -81,6 +81,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `/arpeggio`, `/arpeggio auf`, `/arpeggio ab`, dahinter `beide` | Bricht den Akkord, auch als Knopf in den Eigenschaften. `beide` zieht die Welle durch alle Zeilen des Instruments. |
 | `/glissando`, `/portamento` | Übergang zur nächsten Note: in Halbtönen mit Welle oder stufenlos mit gerader Linie. |
 | `/wechseltremolo 3` | Die gewählte und die nächste Note wechseln einander ab, 1 bis 4 Balken. |
+| `.` und `⇧.` | Ein Punkt oder zwei Punkte, noch einmal gedrückt weg damit. |
+| Taktart `3/4`, `2+2+3/8`, `C`, `C\|` | Im Fenster wählbar: Noten im Takt lassen oder weiterlaufen lassen. Beim Weiterlaufen bleibt jede Note zu ihrer Zeit, Überhänge werden gebunden. |
+| `Takte ▴`, dann `Takt entfernen` | Nimmt den Takt oder alle Takte der Auswahl aus allen Zeilen, auch mit Noten. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

@@ -17,7 +17,7 @@ fn length(text: &str) -> Result<usize> {
         return Err(wrong.into());
     }
     let ticks = TickGrid::ticks(Rational64::new(top, bottom)?)?;
-    if !ticks.is_multiple_of(TickGrid::value(TickGrid::SHORTEST, false)?) {
+    if !ticks.is_multiple_of(TickGrid::value(TickGrid::SHORTEST, 0)?) {
         return Err(wrong.into());
     }
     Ok(ticks)
@@ -131,6 +131,105 @@ fn opening(score: &Score, from: ObjectId, to: ObjectId) -> Result<Vec<Box<dyn Ed
         Box::new(SetKeyCommand::from_tracks(score.id(), keys)),
         Box::new(SetMarksCommand::new(score.id(), marks)),
     ])
+}
+
+/// Entfernt Takte aus allen Zeilen, auf Wunsch mit allem, was in ihnen steht.
+/// Tempo und Swing gehen auf den nächsten Takt über.
+pub(super) fn remove_range(
+    session: &mut DocumentSession,
+    first: usize,
+    last: usize,
+    full: bool,
+) -> Result<()> {
+    let score = &session.document().scores[0];
+    if first == 0 {
+        return Err("Der erste Takt trägt die Schlüssel und bleibt erhalten.".into());
+    }
+    if first > last || last >= score.measures.len() {
+        return Err("Der Takt fehlt.".into());
+    }
+    let filled = |s: &Staff| {
+        let mut own = s.measures[first..=last].iter();
+        own.any(|m| m.voices.voices.iter().any(|v| !v.is_empty()))
+    };
+    if !full && score.staves().any(filled) {
+        return Err("Es lassen sich nur leere Takte entfernen.".into());
+    }
+    let mut scratch = session.document().clone();
+    let mut steps: Vec<Box<dyn EditCommand>> = Vec::new();
+    let mut info = None;
+    if full {
+        let clear = || -> Result<_> {
+            let mut edit = velin_command::VoiceEdit::new(score);
+            for lane in edit.lanes() {
+                for bar in first..=last {
+                    if !edit.events(lane, bar)?.is_empty() {
+                        edit.events_mut(lane, bar)?.clear();
+                    }
+                }
+            }
+            let grid = TickGrid::new(score)?;
+            let (from, to) = (grid.bounds()[first], grid.bounds()[last + 1]);
+            let after = grid.anchor(to)?;
+            let known = score.marks.clone();
+            let mut kept = Vec::with_capacity(edit.marks.len());
+            for mut mark in std::mem::take(&mut edit.marks) {
+                let gone = |time| Ok::<_, &str>((from..to).contains(&grid.position(time)?));
+                match &mut mark.anchor {
+                    MarkAnchor::Position { time } if gone(*time)? => {
+                        let own = (mark.kind, mark.scope);
+                        let moves = mark.kind == MarkKind::Tempo && to < grid.end();
+                        let taken = known.iter().any(|m| {
+                            (m.kind, m.scope) == own
+                                && m.anchor == MarkAnchor::Position { time: after }
+                        });
+                        if !moves || taken {
+                            continue;
+                        }
+                        *time = after;
+                    }
+                    MarkAnchor::TimeSpan { start, end } => {
+                        for time in [&mut *start, &mut *end] {
+                            if gone(*time)? {
+                                *time = after;
+                            }
+                        }
+                        if grid.position(*start)? >= grid.position(*end)? {
+                            continue;
+                        }
+                    }
+                    _ => {}
+                }
+                kept.push(mark);
+            }
+            edit.marks = kept;
+            Ok(edit.finish("measure.remove", "Takte entfernen", "Remove measures")?)
+        };
+        let own = clear()?;
+        if own.changes() {
+            info = Some(own.metadata());
+            clear()?.execute(&mut scratch, &mut Default::default())?;
+            steps.push(Box::new(own));
+        }
+    }
+    for _ in first..=last {
+        let plan = || -> Result<_> {
+            let score = &scratch.scores[0];
+            let command = key::remove_bar(score, first)?;
+            let gone = [score.measures[first].id()];
+            place::cleaned(&scratch, command, &gone)
+        };
+        let (own, mut trial) = (plan()?, plan()?);
+        trial
+            .execute(&mut scratch, &mut Default::default())
+            .map_err(|_| "Dieser Takt trägt noch Zeichen oder Verweise.")?;
+        steps.push(own);
+    }
+    let info = info.unwrap_or_else(|| steps[0].metadata());
+    session
+        .execute(Box::new(CommandGroup::new(info, steps)?))
+        .map_err(|_| "Dieser Takt trägt noch Zeichen oder Verweise.")?;
+    Ok(())
 }
 
 /// Name einer Strichform in Anfragen und auf der Seite, einfach ist leer.

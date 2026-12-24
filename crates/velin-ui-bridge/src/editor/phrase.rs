@@ -123,7 +123,7 @@ fn lay(work: &mut Work<'_>, lane: Lane, item: Item, keeps: bool) -> Result<Vec<O
                 own.measure_id = work.line(lane)?.measures[bar].measure_id;
                 own.offset = offset;
                 own.base_value = NoteValue::new(part.0)?;
-                own.dots = if part.1 { Dots::ONE } else { Dots::NONE };
+                own.dots = Dots::new(part.1)?;
                 work.edit.events_mut(lane, bar)?.push(own);
             } else {
                 let next = work.put(Place { lane, slot: at }, part, &pitches, None)?;
@@ -472,7 +472,7 @@ fn repitch(work: &mut Work<'_>, lane: Lane, slot: usize, step: &Step) -> Result<
             pitch: *pitch,
             alter: *alter,
             length: 0,
-            dotted: false,
+            dotted: 0,
             triplet: false,
             tuplet: None,
             stroke: None,

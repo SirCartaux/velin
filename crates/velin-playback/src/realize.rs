@@ -552,10 +552,10 @@ impl<'a> Piece<'a> {
         };
         let full = sound.finish(clock) - sound.begin(clock);
         if !group.slashed {
-            let part = if sound.event.dots == velin_model::Dots::ONE {
-                full * 2 / 3
-            } else {
-                full / 2
+            // Eine punktierte Note gibt die Zeit ohne ihre Punkte ab.
+            let part = match sound.event.dots.count() {
+                0 => full / 2,
+                dots => (full << dots) / ((2 << dots) - 1),
             };
             return (part, false);
         }
@@ -664,11 +664,7 @@ fn key(head: &NoteHead) -> Result<u8> {
 fn grace(from: u64, to: u64, group: &GraceGroup, emit: &mut dyn FnMut(u64, u64, u8)) -> Result<()> {
     let weight = |note: &velin_model::GraceNote| {
         let own = 2f64.powi(note.base_value.exponent().into());
-        own * if note.dots == velin_model::Dots::ONE {
-            1.5
-        } else {
-            1.
-        }
+        own * (2. - 0.5f64.powi(note.dots.count().into()))
     };
     let whole: f64 = group.notes.iter().map(weight).sum();
     let mut done = 0.;
