@@ -352,7 +352,9 @@ impl Signs {
             (Some(a), Some(b)) => b.1.slot.saturating_sub(a.1.slot),
             _ => 0,
         };
-        self.slurs.sort_by_key(|s| (length(s), s.first, s.last));
+        let place = |s: &Slur| s.from.map(|f| (f.0, f.1.slot, f.1.voice));
+        self.slurs
+            .sort_by_key(|s| (length(s), place(s), s.first, s.last));
         let mut result = Vec::new();
         for slur in &self.slurs {
             let (Some((row, from)), Some((_, to))) = (slur.from, slur.to) else {

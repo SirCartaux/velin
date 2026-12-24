@@ -45,6 +45,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void buildsEnsembles();
     void opensParts();
     void writesSigns();
+    void writesTexts();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -1272,6 +1273,91 @@ void QtBridgeIntegrationTest::buildsEnsembles() {
 }
 
 // Auszug und geschriebene Ansicht: eigene Musik, Vorzeichnung und Rückweg.
+void QtBridgeIntegrationTest::writesTexts() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1400, 950);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto photo = [&](const char* name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QLatin1Char('-') +
+                                  QLatin1String(name) + QStringLiteral(".png"));
+    };
+    const auto type = [&](const char* text) {
+        for (const char c : QByteArray(text))
+            QTest::keyClick(window, c);
+    };
+    const auto values = [&](const QString& kind) {
+        QStringList result;
+        const auto state = root->property("stateData").value<QJSValue>().toVariant().toMap();
+        for (const auto& item : state.value(QStringLiteral("marks")).toList()) {
+            const auto mark = item.toMap();
+            if (mark.value(QStringLiteral("kind")) == kind)
+                result += mark.value(QStringLiteral("value")).toString();
+        }
+        return result;
+    };
+    auto* area = root->findChild<QQuickItem*>(QStringLiteral("textEntry"));
+    QVERIFY(area);
+    QTest::keyClick(window, Qt::Key_N);
+    type("cdefgahcde");
+    QTest::keyClick(window, Qt::Key_N);
+    root->setProperty("slot", 0);
+    // Silben wandern beim Tippen von Note zu Note.
+    type("l");
+    QVERIFY(area->isVisible());
+    type("Son-ne scheint__ auf Schlauch-boo-te");
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(!area->isVisible());
+    QCOMPARE(values(QStringLiteral("lyric")).join(QLatin1Char(' ')),
+             QStringLiteral("Son ne scheint auf Schlauch boo te"));
+    root->setProperty("slot", 0);
+    type("l");
+    QTest::keyClick(window, Qt::Key_Down);
+    type("Mond und Stern");
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(values(QStringLiteral("lyric")).size(), 10);
+    // Akkorde rücken mit der Leertaste zur nächsten Zählzeit.
+    root->setProperty("slot", 0);
+    type("k");
+    type("Cmaj7 F#m7b5/C G7b9 ");
+    type("N.C.");
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(values(QStringLiteral("chord")),
+             (QStringList{QStringLiteral("Cmaj7"), QStringLiteral("F\u266fm7\u266d5/C"),
+                          QStringLiteral("G7\u266d9"), QStringLiteral("N.C.")}));
+    root->setProperty("slot", 192);
+    type("m");
+    QCOMPARE(values(QStringLiteral("mark")), QStringList{QStringLiteral("A")});
+    type("x");
+    type("dolce");
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(values(QStringLiteral("expression")), QStringList{QStringLiteral("dolce")});
+    type("x");
+    type("solo");
+    photo("entry");
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(values(QStringLiteral("text")), QStringList{QStringLiteral("solo")});
+    photo("texts");
+    // Escape verwirft, Tasten schreiben danach wieder in die Partitur.
+    type("x");
+    type("weg");
+    QTest::keyClick(window, Qt::Key_Escape);
+    QCOMPARE(values(QStringLiteral("text")), QStringList{QStringLiteral("solo")});
+    type("m");
+    QVERIFY(values(QStringLiteral("mark")).isEmpty());
+}
 void QtBridgeIntegrationTest::writesSigns() {
     VelinBridge bridge;
     QQmlEngine engine;

@@ -263,6 +263,7 @@ impl Editor {
         let mut lines = Vec::with_capacity(count);
         let ties = notes::Ties::new(score);
         let mut signs = signs::Signs::read(score)?;
+        let texts = lyrics::Texts::read(score);
         for (line, staff) in score.staves().enumerate() {
             if !shown.contains(&line) {
                 continue;
@@ -382,6 +383,7 @@ impl Editor {
                         signs: own.signs,
                         strokes: own.strokes,
                         fingers,
+                        text: texts.width(e.id()),
                     });
                 }
                 entries.sort_by_key(|e| (e.voice, e.start));
@@ -390,6 +392,16 @@ impl Editor {
             lines.push((middle, bars_of_line));
         }
         let views: Vec<velin_layout::Line> = lines.iter().map(|l| (l.0, &l.1[..])).collect();
+        let labels = expression::read(score, self.lens.written)?;
+        let labels = expression::within(labels, &shown);
+        for mark in labels.iter().filter(|m| m["kind"] == "chord") {
+            let place = |key: &str| mark[key].as_u64().unwrap_or(0) as usize;
+            let bar = grid.locate(place("slot"))?.0;
+            let tick = place("slot") - grid.bounds()[bar];
+            let width = labels::chord_width(mark).ceil() as u16;
+            let label = (place("staff"), u16::try_from(tick)?, width);
+            bars[bar].labels.push(label);
+        }
         velin_layout::layout_systems(&mut bars, &views, ensemble::inset(score, &self.lens));
         for (line, (middle, entries)) in lines.iter().enumerate() {
             for (bar, entries) in entries.iter().enumerate() {
@@ -404,7 +416,8 @@ impl Editor {
         let plans = plans.map(|line| line.iter().filter_map(|c| c.plan()).collect());
         let mut sheet = velin_layout::Sheet::new(&bars, plans.collect());
         let mut marks = signs.slurs(&mut sheet);
-        marks.extend(expression::within(expression::snapshot(score)?, &shown));
+        marks.extend(lyrics::arrange(score, &texts, &mut sheet, &shown)?);
+        marks.extend(labels);
         let below: Vec<_> = score
             .instruments
             .iter()

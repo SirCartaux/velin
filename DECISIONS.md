@@ -383,6 +383,14 @@ Die Wiedergabe folgt W05: ohne Zeichen klingen 92 % der Dauer. Sechs ältere Tes
 
 Die Höhe jeder Beschriftung bestimmt `velin_layout::Sheet` aus den Umrissen der Noten. Dynamik und Gabeln einer Zeile teilen sich je System eine Grundlinie.
 
+### DEC-0042 — Zeilenabstände, Liedtext, Akkorde und Texte
+
+`Sheet::stack` in `velin-layout` verteilt Systeme auf Seiten. Zeilen behalten ihren üblichen Abstand und rücken nur dort auseinander, wo sich Umrisse sonst berührten. Bildschirm, Klickerkennung und Export lesen dieselben Lagen aus `systems`.
+
+Eine Silbe ist ein `Mark` am Einsatz mit `MarkParameters::Lyric`. Akkordsymbole, Texte und Probenmarken hängen an einer Zeit und bestehen auch ohne Note. Akkorde speichern die Eingabe klingend, `velin_notation::ChordSymbol` liest daraus Grundton, Struktur, veränderte Stufen und Bass. `B` meint wie bei der Noteneingabe den Ton B, `H` den Halbton darüber. Marken ohne eigenen Text zählen nach ihrer Lage, daher sind sie nach jedem Einschub wieder geordnet.
+
+Akkorde begleiten die Wiedergabe nur nach ausdrücklichem Einschalten. Textbreiten misst der Kern aus festen Tabellen der mitgelieferten Schrift, damit der Umbruch nicht vom System abhängt. Über gesungenem Text steht die Dynamik über der Zeile.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -18,6 +18,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | „Partitur“ unten oder `/partitur`, `/auszug flöte`, `/klingend`, `/geschrieben` | Ganze Partitur oder Einzelstimme zeigen und bearbeiten. Auszüge stehen in der geschriebenen Tonlage. Der Export gibt die gezeigte Ansicht aus. |
 | S | Legatobogen zur nächsten Note oder über die Auswahl. |
 | ⇧S, ⇧N, ⇧V, ⇧O | Staccato, Tenuto, Akzent, Marcato. Beim Schreiben gilt die zuletzt gesetzte Note. |
+| L | Liedtext ab der gewählten Note. Leerzeichen trennt Wörter, Bindestrich Silben, Unterstrich verlängert, ↑ ↓ wechselt die Strophe. Eingefügter Text verteilt sich auf die Noten. |
+| K | Akkordsymbol, etwa `Cmaj7`, `F#m7b5/C` oder `N.C.`. Leertaste springt zur nächsten Zählzeit. |
+| X | Text für das Instrument, mit Tab für alle oder als Ausdruck wie dolce |
+| M | Probenmarke am Taktanfang setzen oder entfernen, Buchstaben ordnen sich selbst |
+| `/akkorde hören`, `/akkorde stumm`, `/akkorde ausschreiben` | Akkordsymbole als Begleitung oder als Noten |
 | `/triller`, `/mordent`, `/doppelschlag`, `/tremolo 2`, `/atem`, `/zäsur 1,5`, `/finger 1 3 5`, `/abstrich`, `/ohne zeichen` | Zeichen an der Note oder Auswahl, auch als Knöpfe unter „Eigenschaften“. |
 | `/stimme 2 p` | Dynamik nur für eine Stimme. `/fp` klingt stark an und leise weiter. |
 | ⌘3 | Triole. Beim Schreiben entstehen fortlaufend Dreiergruppen, in der Auswahl wird der Einsatz geteilt oder wieder zusammengefasst. |

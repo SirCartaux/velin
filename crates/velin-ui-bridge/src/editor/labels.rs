@@ -21,12 +21,45 @@ fn dynamic_width(text: &str) -> f64 {
     sum * SPACE
 }
 const BASE: f64 = 58.;
+const TEXT: f64 = 17.;
+const CHORD: f64 = 19.;
+
+/// Teile eines Akkordsymbols: Grundton, hochgestellte Struktur, Bass.
+fn chord(mark: &Value, x: f64, y: f64) -> (fonts::Runs, f64) {
+    let mut runs = fonts::Runs::default();
+    let part = |i: usize| mark["parts"][i].as_str().unwrap_or("");
+    let style = fonts::Style::Roman;
+    let mut end = runs.add(part(0), (x, y), CHORD, style);
+    let (lift, size) = if part(0).is_empty() {
+        (0., CHORD)
+    } else {
+        (5., 0.76 * CHORD)
+    };
+    end = runs.add(part(1), (end + 0.5, y - lift), size, style);
+    if !part(2).is_empty() {
+        end = runs.add(&format!("/{}", part(2)), (end, y), 0.9 * CHORD, style);
+    }
+    (runs, end - x)
+}
+pub(super) fn chord_width(mark: &Value) -> f64 {
+    chord(mark, 0., 0.).1
+}
+fn expression_width(mark: &Value) -> f64 {
+    fonts::serif(mark["value"].as_str().unwrap_or(""), TEXT)
+}
 
 /// Ergänzt je Zeichen `y`, bei Gabeln je System in `rows`. `below` nennt die
 /// Zeilen, unter denen Fermaten kopfüber stehen.
 pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]) {
     let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
     let mut wide = Vec::new();
+    let mut starts = Vec::new();
+    // Über gesungenem Text steht die Dynamik oben.
+    let sung: std::collections::BTreeSet<_> = marks
+        .iter()
+        .filter(|m| m["kind"] == "lyric")
+        .map(|m| number(m, "staff"))
+        .collect();
     for mark in marks.iter() {
         let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
         let (row, x) = sheet.at(slot);
@@ -34,6 +67,21 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
             Some("dynamic") => {
                 let half = dynamic_width(mark["value"].as_str().unwrap_or("")) / 2.;
                 wide.push((staff, row, (x + 5. - half, x + 5. + half), 1.6 * SPACE));
+            }
+            Some("expression") => {
+                // Steht hinter einem gleichzeitigen Dynamikzeichen.
+                let before = marks.iter().find(|m| {
+                    m["kind"] == "dynamic"
+                        && number(m, "staff") == staff
+                        && number(m, "slot") == slot
+                });
+                let shift = before.map_or(0., |m| {
+                    11. + dynamic_width(m["value"].as_str().unwrap_or("")) / 2.
+                });
+                let width = expression_width(mark);
+                let from = (x + shift).min(sheet.edges(row).1 - width).max(60.);
+                starts.push(from);
+                wide.push((staff, row, (from, from + width), 1.4 * SPACE));
             }
             Some("hairpin") => {
                 let end = number(mark, "end");
@@ -49,19 +97,34 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
         }
     }
     for &(staff, row, range, ascent) in &wide {
-        let y = sheet.free(staff, row, range, false, (BASE, ascent, 0.6 * SPACE));
-        let line = lines.entry((staff, row)).or_insert(BASE);
-        *line = line.max(y);
+        let above = sung.contains(&staff);
+        let least = if above { 40. } else { BASE };
+        let y = sheet.free(staff, row, range, above, (least, ascent, 0.6 * SPACE));
+        let line = lines.entry((staff, row)).or_insert(y);
+        *line = if above { line.min(y) } else { line.max(y) };
     }
-    for (staff, row, range, _) in wide {
+    for (staff, row, range, ascent) in wide {
         let y = lines[&(staff, row)];
-        sheet.take(staff, row, range, false, y + 0.6 * SPACE);
+        let above = sung.contains(&staff);
+        let edge = if above { y - ascent } else { y + 0.6 * SPACE };
+        sheet.take(staff, row, range, above, edge);
     }
+    let mut starts = starts.into_iter();
     for mark in marks.iter_mut() {
         let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
         let (row, x) = sheet.at(slot);
         match mark["kind"].as_str() {
             Some("dynamic") => mark["y"] = lines[&(staff, row)].into(),
+            Some("expression") => {
+                let y = lines[&(staff, row)];
+                let from = starts.next().unwrap_or(x);
+                let mut runs = fonts::Runs::default();
+                let text = mark["value"].as_str().unwrap_or("");
+                runs.add(text, (from, y), TEXT, fonts::Style::Italic);
+                mark["x"] = from.into();
+                mark["y"] = y.into();
+                mark["runs"] = runs.0.into();
+            }
             Some("hairpin") => {
                 let last = sheet.at(number(mark, "end") - 1).0;
                 let rows = (row..=last).map(|r| lines[&(staff, r)] - 5.);
@@ -80,6 +143,23 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
             _ => {}
         }
     }
+    chords(marks, sheet);
+    for mark in marks.iter_mut() {
+        if mark["kind"] == "text" || mark["kind"] == "score" {
+            let style = if mark["kind"] == "text" {
+                fonts::Style::Italic
+            } else {
+                fonts::Style::Bold
+            };
+            let text = mark["value"].as_str().unwrap_or("").to_owned();
+            let width = fonts::width(&text, TEXT, style);
+            let (staff, row, x, y) = over(mark, sheet, width, (38., 13., 4.));
+            sheet.take(staff, row, (x, x + width), true, y - 13.);
+            let mut runs = fonts::Runs::default();
+            runs.add(&text, (x, y), TEXT, style);
+            mark["runs"] = runs.0.into();
+        }
+    }
     for mark in marks.iter_mut().filter(|m| m["kind"] == "tempo") {
         let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
         let (row, x) = sheet.at(slot);
@@ -87,6 +167,54 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
         let y = sheet.free(staff, row, (x, x + width), true, (48., 0., 4.));
         sheet.take(staff, row, (x, x + width), true, y - 18.);
         mark["y"] = y.into();
+    }
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "mark") {
+        let text = mark["value"].as_str().unwrap_or("").to_owned();
+        let inner = fonts::width(&text, CHORD, fonts::Style::Bold);
+        let frame = (inner + 12.).max(24.);
+        let (staff, row, x, y) = over(mark, sheet, frame, (46., 20., 6.));
+        sheet.take(staff, row, (x, x + frame), true, y - 20.);
+        let mut runs = fonts::Runs::default();
+        let start = x + (frame - inner) / 2.;
+        runs.add(&text, (start, y), CHORD, fonts::Style::Bold);
+        mark["runs"] = runs.0.into();
+        mark["box"] = json!([x, y - 18.5, frame, 24.]);
+    }
+}
+/// Freier Platz über der Zeile. Lange Texte rücken vom Rand nach innen.
+fn over(
+    mark: &mut Value,
+    sheet: &Sheet<'_>,
+    width: f64,
+    room: (f64, f64, f64),
+) -> (usize, usize, f64, f64) {
+    let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
+    let (row, x) = sheet.at(slot);
+    let x = x.min(sheet.edges(row).1 - width).max(60.);
+    let y = sheet.free(staff, row, (x, x + width), true, room);
+    mark["x"] = x.into();
+    mark["y"] = y.into();
+    (staff, row, x, y)
+}
+/// Akkordsymbole einer Zeile teilen sich je System eine Grundlinie.
+fn chords(marks: &mut [Value], sheet: &mut Sheet<'_>) {
+    let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+    let mut placed = Vec::new();
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "chord") {
+        let width = chord_width(mark);
+        let (staff, row, x, y) = over(mark, sheet, width, (36., 18., 4.));
+        let line = lines.entry((staff, row)).or_insert(y);
+        *line = line.min(y);
+        placed.push((staff, row, (x, x + width)));
+    }
+    for &(staff, row, range) in &placed {
+        sheet.take(staff, row, range, true, lines[&(staff, row)] - 18.);
+    }
+    let own = marks.iter_mut().filter(|m| m["kind"] == "chord");
+    for (mark, (staff, row, (x, _))) in own.zip(placed) {
+        let y = lines[&(staff, row)];
+        mark["y"] = y.into();
+        mark["runs"] = chord(mark, x, y).0.0.into();
     }
 }
 

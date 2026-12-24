@@ -360,6 +360,47 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         const qreal y = staffY(system, staff);
         // Der Kern nennt die Höhe, auf der nichts anderes im Weg steht.
         const qreal base = y + m.value(QStringLiteral("y")).toDouble();
+        // Fertig gesetzte Textstücke, Rahmen, Trennstriche und Haltelinien.
+        for (const auto& piece : m.value(QStringLiteral("runs")).toArray()) {
+            const auto run = piece.toArray();
+            const int style = run.at(4).toInt();
+            auto face = font(
+                style == 3 ? QStringLiteral("Bravura") : QStringLiteral("Source Serif 4"), 100);
+            face.setItalic(style == 1);
+            if (style == 2)
+                face.setWeight(QFont::DemiBold);
+            QPainterPath text;
+            text.addText(0, 0, face, run.at(3).toString());
+            const qreal size = run.at(2).toDouble() / 100;
+            expression.addPath(QTransform::fromScale(size, size)
+                                   .map(text)
+                                   .translated(run.at(0).toDouble(), y + run.at(1).toDouble()));
+        }
+        if (const auto box = m.value(QStringLiteral("box")).toArray(); !box.isEmpty()) {
+            const QRectF frame(box.at(0).toDouble(), y + box.at(1).toDouble(), box.at(2).toDouble(),
+                               box.at(3).toDouble());
+            const qreal width = 0.16 * sp;
+            const qreal half = width / 2;
+            stroke(expression, frame.topLeft() - QPointF(half, 0),
+                   frame.topRight() + QPointF(half, 0), width);
+            stroke(expression, frame.bottomLeft() - QPointF(half, 0),
+                   frame.bottomRight() + QPointF(half, 0), width);
+            stroke(expression, frame.topLeft(), frame.bottomLeft(), width);
+            stroke(expression, frame.topRight(), frame.bottomRight(), width);
+        }
+        for (const auto& piece : m.value(QStringLiteral("dashes")).toArray()) {
+            const auto dash = piece.toArray();
+            const int row = dash.at(0).toInt();
+            const QPointF at(dash.at(1).toDouble(), staffY(row, staff) + dash.at(2).toDouble() - 5);
+            stroke(m_expression[row], at - QPointF(3.2, 0), at + QPointF(3.2, 0), 0.15 * sp);
+        }
+        for (const auto& piece : m.value(QStringLiteral("lines")).toArray()) {
+            const auto line = piece.toArray();
+            const int row = line.at(0).toInt();
+            const qreal height = staffY(row, staff) + line.at(3).toDouble();
+            stroke(m_expression[row], {line.at(1).toDouble(), height},
+                   {line.at(2).toDouble(), height}, 0.12 * sp);
+        }
         if (kind == QStringLiteral("slur")) {
             for (const auto& part : m.value(QStringLiteral("arcs")).toArray()) {
                 const auto arc = part.toArray();

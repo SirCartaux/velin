@@ -180,12 +180,15 @@ pub(super) fn change(session: &mut DocumentSession, params: &Params) -> Result<V
             heads = plan.changes().len();
             commands.push(Box::new(plan));
         }
+        if let Some(chords) = super::texts::moved(score, first..=last, interval)? {
+            commands.push(Box::new(chords));
+        }
     }
     let keys = SetKeyCommand::plan(score, first, &wanted)?;
     let changed = keys.changes(score);
     let reply = json!({"name":german_key_name(&target),"from":german_key_name(&old),
         "fifths":supported(&target)?,"heads":heads,"changed":changed || heads > 0});
-    if !params.preview && (changed || heads > 0) {
+    if !params.preview && (changed || !commands.is_empty()) {
         let metadata = keys.metadata();
         commands.insert(0, Box::new(keys));
         session.execute(Box::new(CommandGroup::new(metadata, commands)?))?;

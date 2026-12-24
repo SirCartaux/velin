@@ -2,14 +2,17 @@
 mod arrange;
 mod ensemble;
 mod expression;
+mod fonts;
 mod key;
 mod labels;
 mod lens;
+mod lyrics;
 mod meter;
 mod notes;
 mod range;
 mod recovery;
 mod signs;
+mod texts;
 mod transpose;
 mod view;
 use serde::Deserialize;
@@ -131,6 +134,20 @@ enum Request {
         lane: Lane,
         slot: usize,
         text: String,
+    },
+    /// Setzt oder entfernt Akkordsymbole, Texte und Probenmarken.
+    Text(texts::Text),
+    /// Verteilt Silben auf die Noten einer Stimme.
+    Lyrics(lyrics::Lyrics),
+    /// Lässt Akkordsymbole als Begleitung klingen.
+    Listen {
+        on: bool,
+    },
+    /// Schreibt Akkordsymbole als Noten aus.
+    Realize {
+        #[serde(flatten)]
+        lane: Lane,
+        slot: usize,
     },
     Undo,
     Redo,
@@ -421,6 +438,14 @@ impl Editor {
                 text,
                 end,
             } => expression::command(&mut self.session, lane, slot, end, &text)?,
+            Request::Text(text) => {
+                texts::set(&mut self.session, &text, self.lens.written)?;
+            }
+            Request::Lyrics(text) => {
+                lyrics::write(&mut self.session, &text)?;
+            }
+            Request::Listen { on } => texts::listen(&mut self.session, on)?,
+            Request::Realize { lane, slot } => texts::realize(&mut self.session, lane, slot)?,
             Request::Undo => {
                 self.session.undo()?;
             }
@@ -513,6 +538,12 @@ impl Editor {
                 self.lens = lens::Lens::new(&self.session.document().scores[0], &look)?;
                 self.layout.clear();
                 return Ok(view::Reply::View(Value::Null));
+            }
+            Request::Lyrics(text) => {
+                let before = self.session.revision().get();
+                let place = lyrics::write(&mut self.session, &text)?;
+                self.track(recovery::Effect::Edit, before);
+                return Ok(view::Reply::View(place));
             }
             Request::Shift(shift) => {
                 let before = self.session.revision().get();

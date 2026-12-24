@@ -7,15 +7,17 @@
 //! Grenzen: keine Satzentscheidung, keine Darstellung und keine Geräte. Instrumenten- und Stimmungsdaten werden referenziert.
 //!
 //! Umgesetzt sind bisher Tonarten, Intervalle, Transposition und enharmonische Wahl
-//! nach N03. Die übrige Semantik folgt in den zuständigen Etappen.
+//! nach N03 sowie Akkordsymbole nach N09. Die übrige Semantik folgt in den zuständigen Etappen.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod chord;
 mod concert;
 mod key;
 mod transpose;
 
+pub use chord::{ChordSymbol, Tone};
 pub use concert::{Concert, rewrite};
 pub use key::{
     german_key_name, key_alterations, key_at, key_fifths, key_interval, parse_german_key,

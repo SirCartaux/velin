@@ -257,7 +257,7 @@ fn apply_to(
 /// Zeichen der gezeigten Zeilen. Tempo gilt für alle und steht immer oben.
 pub(super) fn within(marks: Vec<Value>, shown: &std::ops::Range<usize>) -> Vec<Value> {
     let place = |mut mark: Value| {
-        if mark["kind"] != "tempo" {
+        if mark["all"] != true {
             let staff = usize::try_from(mark["staff"].as_u64()?).ok()?;
             let row = shown.contains(&staff).then(|| staff - shown.start)?;
             mark["staff"] = row.into();
@@ -267,7 +267,12 @@ pub(super) fn within(marks: Vec<Value>, shown: &std::ops::Range<usize>) -> Vec<V
     marks.into_iter().filter_map(place).collect()
 }
 
-pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
+#[cfg(test)]
+fn snapshot(score: &Score) -> Result<Vec<Value>> {
+    read(score, false)
+}
+pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
+    let texts = texts::Reader::new(score, written)?;
     // Erste Zeile jedes Instruments, dort steht seine Dynamik.
     let mut tops = std::collections::HashMap::new();
     let mut next = 0;
@@ -293,6 +298,15 @@ pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
         {
             // Haltebögen und Zeichen an Noten liest der Satz selbst.
             continue;
+        }
+        if let (true, MarkAnchor::Position { time }) = (mark.visible, mark.anchor) {
+            let staff = top(mark.scope).unwrap_or(0);
+            if let Some(mut text) = texts.describe(mark, staff)? {
+                text["staff"] = staff.into();
+                text["slot"] = grid.position(time)?.into();
+                result.push(text);
+                continue;
+            }
         }
         if !mark.visible || mark.playback != PlaybackMode::Auto || !mark.style_overrides.is_empty()
         {
@@ -346,7 +360,9 @@ pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
             }
             _ => return Err(error.into()),
         };
-        result.push(json!({"kind":kind,"staff":staff,"slot":slot,"value":value}));
+        result.push(
+            json!({"kind":kind,"staff":staff,"slot":slot,"value":value,"all":kind == "tempo"}),
+        );
     }
     Ok(result)
 }

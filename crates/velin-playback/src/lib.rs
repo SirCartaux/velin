@@ -1,6 +1,7 @@
 //! Sample-accurate playback planning for the editor's piano subset.
 //! The planner owns no GUI data and runs entirely outside the audio callback.
 #![forbid(unsafe_code)]
+mod chords;
 mod level;
 mod realize;
 use velin_model::{MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid};
@@ -164,6 +165,7 @@ impl Timeline {
         let mut piece = realize::Piece::read(score, &grid)?;
         let mut timing = Timing::new(grid.bounds());
         let mut levels = level::Levels::new(score, slots);
+        let mut chords = Vec::new();
         for mark in &score.marks {
             if mark.playback == PlaybackMode::Off || mark.kind == MarkKind::Tie {
                 continue;
@@ -177,6 +179,8 @@ impl Timeline {
                     let i = point(time)?;
                     match (mark.kind, &mark.parameters) {
                         (MarkKind::Dynamic, _) => levels.set(mark, i)?,
+                        (MarkKind::Text | MarkKind::Expression | MarkKind::RehearsalMark, _) => {}
+                        (MarkKind::ChordSymbol, _) => chords.push((i, mark)),
                         _ if i == slots => {}
                         (MarkKind::Tempo, p) => timing.tempo[i] = Some(tempo(p)?),
                         (MarkKind::Fermata, MarkParameters::Numeric(n))
@@ -201,7 +205,18 @@ impl Timeline {
         let frames = frames.map(|f| f.saturating_sub(origin)).collect();
         let mut notes = match preview {
             Some(staff) => piece.sample(staff, start, &levels),
-            None => piece.play(score, &clock, &levels, start)?,
+            None => {
+                let mut notes = piece.play(score, &clock, &levels, start)?;
+                notes.extend(chords::play(
+                    score,
+                    chords,
+                    &clock,
+                    &levels,
+                    start,
+                    piece.last(),
+                )?);
+                notes
+            }
         };
         notes.sort_by_key(|n| (n.start, n.midi));
         if notes.is_empty() {

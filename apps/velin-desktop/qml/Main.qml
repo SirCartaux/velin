@@ -113,7 +113,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !textEntry.visible
     function copyNotes() {
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
@@ -248,6 +248,22 @@ Window {
         if(!signed){warning="Wähle zuerst eine Note.";return false}
         return send({op:"expression",staff:staff,voice:voice,slot:signed.slot,end:!writing && rangeEnd>slot ? rangeEnd:null,text:text})
     }
+    // Liedtext, Akkorde und Texte entstehen direkt an der Note.
+    function editText(kind) {
+        if(proof)return
+        if(playing)stopPlayback()
+        textEntry.show(kind)
+    }
+    function markAt(kind) {
+        const at=kind==="mark" ? barStart(barOf(slot)):slot
+        return stateData.marks.find(m=>m.kind===kind && m.slot===at && (m.all || m.staff===staff || m.staff===staff-line.part))
+    }
+    function toggleMark() {
+        if(proof)return
+        send({op:"text",kind:"mark",staff:staff,slot:slot,text:"",remove:!!markAt("mark")})
+    }
+    readonly property bool hasChords: stateData.marks.some(m=>m.kind==="chord")
+    readonly property bool chordsHeard: stateData.marks.some(m=>m.kind==="chord" && m.heard)
     function hasSign(name) { return !!signed && (signed.signs || []).includes(name) }
     readonly property bool slurred: !!signed && stateData.marks.some(m=>m.kind==="slur" && m.staff===staff && m.voice===voice && m.slot===signed.slot)
     function toggleTriplet() {
@@ -1352,6 +1368,21 @@ Window {
     }
     function command(text) {
         const input=text.trim().toLowerCase()
+        const written=text.trim().match(/^(liedtext|akkord|text|alle|ausdruck|marke)(?: +(.+))?$/i)
+        if(written){
+            const kind={liedtext:"lyric",akkord:"chord",text:"text",alle:"score",ausdruck:"expression",marke:"mark"}[written[1].toLowerCase()]
+            if(kind==="mark" && !written[2])toggleMark()
+            else if(!written[2]){commands.close();Qt.callLater(root.editText,kind);return}
+            else if(kind==="lyric"){if(!send({op:"lyrics",staff:staff,voice:voice,slot:signed ? signed.slot:slot,text:written[2]}))return}
+            else if(!send({op:"text",kind:kind,staff:staff,slot:slot,text:written[2]}))return
+            commands.close()
+            return
+        }
+        if(/^akkorde +(hören|stumm|ausschreiben)$/.test(input)){
+            if(!send(input.endsWith("ausschreiben") ? {op:"realize",staff:staff,voice:voice,slot:slot}:{op:"listen",on:input.endsWith("hören")}))return
+            commands.close()
+            return
+        }
         if(/^(wiederherst|sicherung)/.test(input)){
             commands.close()
             Qt.callLater(root.guard,"recover")
@@ -1446,7 +1477,7 @@ Window {
                     Accessible.name: "Musikbefehl oder Takt"
                     onAccepted: root.command(text)
                     onTextEdited: root.warning=""
-                    Text { visible: !query.text; text: "mf, staccato, rit 90, d-dur, 3/4 oder takt 8"; color: root.muted; font.pixelSize: 14 }
+                    Text { visible: !query.text; text: "mf, staccato, rit 90, d-dur, 3/4, akkord Am7 oder takt 8"; color: root.muted; font.pixelSize: 14 }
                 }
             }
             Row {
@@ -1715,6 +1746,18 @@ Window {
             Text { text: root.rangeEnd>root.slot ? "Zeichen für die Auswahl":"Zeichen"; color: root.muted }
             Signs { width: 268 }
             Tool {text:"Legatobogen";objectName:"slurButton";hint:"Legatobogen zur nächsten Note oder über die Auswahl (S)";enabled:!!root.signed;chosen:root.slurred;onClicked:root.sign("bogen")}
+            Text { text: "Text"; color: root.muted }
+            Row {
+                Tool {text:"Liedtext";objectName:"lyricButton";hint:"Liedtext unter die Noten schreiben (L)";enabled:!!root.signed;onClicked:root.editText("lyric")}
+                Tool {text:"Akkord";objectName:"chordButton";hint:"Akkordsymbol über der Zeile (K)";onClicked:root.editText("chord")}
+                Tool {text:"Text";objectName:"textButton";hint:"Spielanweisung oder Ausdruck (X)";onClicked:root.editText("text")}
+                Tool {text:"Marke";objectName:"markButton";hint:"Probenmarke am Taktanfang (M)";chosen:!!root.markAt("mark");onClicked:root.toggleMark()}
+            }
+            Row {
+                visible:root.hasChords
+                Tool {text:"Akkorde hören";objectName:"listenButton";hint:"Akkordsymbole begleiten die Wiedergabe";chosen:root.chordsHeard;onClicked:root.send({op:"listen",on:!root.chordsHeard})}
+                Tool {text:"Ausschreiben";objectName:"realizeButton";hint:"Akkorde ab hier als Noten in diese Stimme schreiben";onClicked:root.send({op:"realize",staff:root.staff,voice:root.voice,slot:root.slot})}
+            }
             Row {
                 spacing:2
                 Text {text:"Stimme";width:72;height:32;verticalAlignment:Text.AlignVCenter;color:root.muted}
@@ -1806,6 +1849,8 @@ Window {
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null;root.rangeEnd=-1}
             else if(key===Qt.Key_R && !event.isAutoRepeat)root.repeatNotes()
+            else if(key===Qt.Key_M && !event.isAutoRepeat)root.toggleMark()
+            else if([Qt.Key_L,Qt.Key_K,Qt.Key_X].includes(key) && !event.isAutoRepeat)root.editText({[Qt.Key_L]:"lyric",[Qt.Key_K]:"chord",[Qt.Key_X]:"text"}[key])
             else if((key===Qt.Key_Left || key===Qt.Key_Right) && (event.modifiers & Qt.ShiftModifier))root.extendSelection(key===Qt.Key_Left?-1:1)
             else if (key===Qt.Key_Left) root.navigate(-1)
             else if (key===Qt.Key_Right) root.navigate(1)
@@ -1955,6 +2000,125 @@ Window {
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
                 return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch}
             }
+            // Texte lassen sich an ihrer Stelle wieder öffnen.
+            function textAt(px,py) {
+                const page=Math.floor(py/(pageHeight+24)), x=px/unit, y=(py-page*(pageHeight+24))/unit
+                return root.stateData.marks.find(m=>{
+                    if(!m.runs || !m.runs.length)return false
+                    const place=root.placeOf(root.rowOf(m.slot)), last=m.runs[m.runs.length-1]
+                    if(place.page!==page || Math.abs(y+5-place.lines[m.staff]-m.y)>12)return false
+                    return x>m.runs[0][0]-6 && x<last[0]+0.5*last[2]*last[3].length+6
+                })
+            }
+            Rectangle {
+                id: textEntry
+                objectName: "textEntry"
+                property string kind: ""
+                property int verse: 1
+                property string original: ""
+                readonly property var kinds: ({lyric:"Liedtext",chord:"Akkord",text:"Für das Instrument",score:"Für alle",expression:"Ausdruck",mark:"Probenmarke"})
+                readonly property var place: { root.stateData; return root.placeOf(root.rowOf(root.slot)) }
+                visible: kind!==""
+                z: 3
+                width: Math.max(130,field.contentWidth+26); height: 58
+                radius: 10; color: root.surface; border.color: root.muted
+                x: Math.max(8,Math.min(sheet.width-width-8,sheet.xPos(root.slot)*sheet.unit-12))
+                y: visible ? sheet.yPos(root.slot,root.staff)*sheet.unit+(kind==="lyric" || kind==="expression" ? 30*sheet.unit:-30*sheet.unit-height):0
+                function load() {
+                    const old=kind==="lyric" ? root.stateData.marks.find(m=>m.kind==="lyric" && m.staff===root.staff && m.voice===root.voice && m.verse===verse && m.slot===root.slot):root.markAt(kind)
+                    original=old && !old.auto ? old.value+(old.hyphen ? "-":old.extend ? "_":""):""
+                    field.text=original
+                    field.forceActiveFocus()
+                    field.selectAll()
+                }
+                function show(wanted) {
+                    if(wanted==="lyric"){
+                        if(!root.signed){root.warning="Wähle zuerst eine Note für den Liedtext.";return}
+                        root.slot=root.signed.slot
+                    }
+                    if(root.slot>=root.stateData.end)root.slot=Math.max(0,root.stateData.end-root.grain)
+                    root.writing=false;root.rangeEnd=-1;root.warning=""
+                    kind=wanted
+                    load()
+                }
+                function close() {
+                    kind=""
+                    area.forceActiveFocus()
+                }
+                // Übernimmt den Inhalt. Liefert falsch, wenn er abgelehnt wurde.
+                function store(text) {
+                    if(text===original)return true
+                    if(kind!=="lyric" && !root.send({op:"text",kind:kind,staff:root.staff,slot:root.slot,text:text}))return false
+                    if(kind==="lyric" && !root.send({op:"lyrics",staff:root.staff,voice:root.voice,slot:root.slot,verse:verse,text:text}))return false
+                    const unknown=kind==="chord" ? (root.markAt("chord") || {}).unknown:""
+                    if(unknown)root.warning="„"+unknown+"“ ist kein bekannter Akkordzusatz. Das Symbol bleibt stehen und klingt nicht."
+                    return true
+                }
+                // Eine Silbe endet mit Leerzeichen, Bindestrich oder Unterstrich.
+                function sing() {
+                    if(!/[ \-_\n]/.test(field.text))return
+                    const text=/^[ \-_]$/.test(field.text) ? "_":field.text
+                    if(!root.send({op:"lyrics",staff:root.staff,voice:root.voice,slot:root.slot,verse:verse,text:text}))return
+                    const next=root.stateData.selection || {}
+                    if(next.rest)root.warning="Ohne Note blieb: "+next.rest
+                    if(next.slot===null || next.slot===undefined){close();return}
+                    root.slot=next.slot
+                    root.keepVisible()
+                    load()
+                }
+                function step(direction) {
+                    if(!store(field.text))return
+                    const bar=root.currentBar
+                    if(kind==="lyric"){
+                        const own=root.stateData.events.filter(e=>e.staff===root.staff && e.voice===root.voice && e.pitches.length && !e.held)
+                        const next=direction>0 ? own.find(e=>e.slot>root.slot):own.filter(e=>e.slot<root.slot).pop()
+                        if(next)root.slot=next.slot
+                    } else {
+                        const beat=192/bar.denominator, at=root.slot-bar.start
+                        const next=bar.start+(direction>0 ? Math.floor(at/beat)+1:Math.ceil(at/beat)-1)*beat
+                        root.slot=Math.max(0,Math.min(root.stateData.end-beat,next))
+                    }
+                    root.keepVisible()
+                    load()
+                }
+                Text {
+                    x:13; y:7; color:root.muted; font.pixelSize:11
+                    text:textEntry.kinds[textEntry.kind]===undefined ? "":textEntry.kinds[textEntry.kind]+(textEntry.kind==="lyric" ? "   ·   Strophe "+textEntry.verse:"")
+                }
+                TextInput {
+                    id: field
+                    objectName: "textField"
+                    x:13; y:24; width:parent.width-26; height:26
+                    color:root.ink; selectByMouse:true; font.family:"Source Serif 4"; font.pixelSize:18
+                    verticalAlignment:TextInput.AlignVCenter
+                    Accessible.name:textEntry.kinds[textEntry.kind] || ""
+                    onTextEdited: {root.warning="";if(textEntry.kind==="lyric")textEntry.sing()}
+                    onAccepted: if(textEntry.store(text))textEntry.close()
+                    onActiveFocusChanged: if(!activeFocus && textEntry.visible && root.active){if(textEntry.store(text))textEntry.kind=""}
+                    Keys.onPressed: function(event) {
+                        const free=["text","score","expression"]
+                        const key=event.key
+                        if(key===Qt.Key_Escape)textEntry.close()
+                        else if(key===Qt.Key_Space && textEntry.kind==="chord")textEntry.step(1)
+                        else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && free.includes(textEntry.kind)){
+                            const kept=text
+                            textEntry.kind=free[(free.indexOf(textEntry.kind)+1)%3]
+                            textEntry.load()
+                            if(kept && !text)text=kept
+                        }
+                        else if(key===Qt.Key_Tab || key===Qt.Key_Backtab)textEntry.step(key===Qt.Key_Tab ? 1:-1)
+                        else if(key===Qt.Key_Left && cursorPosition===0 && !selectedText)textEntry.step(-1)
+                        else if(key===Qt.Key_Right && cursorPosition===length && !selectedText)textEntry.step(1)
+                        else if(textEntry.kind==="lyric" && (key===Qt.Key_Up || key===Qt.Key_Down)){
+                            if(!textEntry.store(text))return
+                            textEntry.verse=Math.max(1,Math.min(9,textEntry.verse+(key===Qt.Key_Up ? -1:1)))
+                            textEntry.load()
+                        }
+                        else return
+                        event.accepted=true
+                    }
+                }
+            }
             MouseArea {
                 id: pointer
                 anchors.fill: parent; hoverEnabled: true
@@ -1997,6 +2161,14 @@ Window {
                 }
                 onExited: sheet.ghost=null
                 onDoubleClicked: function(mouse) {
+                    const text=root.proof ? undefined:sheet.textAt(mouse.x,mouse.y)
+                    if(text){
+                        root.staff=text.staff;root.slot=text.slot
+                        if(text.voice!==undefined)root.voice=text.voice
+                        if(text.verse)textEntry.verse=text.verse
+                        textEntry.show(text.kind)
+                        return
+                    }
                     if(!root.proof){
                         const page=Math.floor(mouse.y/(sheet.pageHeight+24))
                         const x=mouse.x/sheet.unit, y=(mouse.y-page*(sheet.pageHeight+24))/sheet.unit
@@ -2016,6 +2188,7 @@ Window {
                 onClicked: function(mouse) {
                     area.forceActiveFocus()
                     if(root.proof || dragged)return
+                    if(sheet.textAt(mouse.x,mouse.y) && !root.writing)return
                     if(mouse.y/sheet.unit<145){root.editCredits();return}
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if (!pos) return

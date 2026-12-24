@@ -56,8 +56,10 @@ pub enum MarkKind {
     Dynamic,
     /// Tempozeichen an einer Position.
     Tempo,
-    /// Freier Text an einer Position.
+    /// Spielanweisung an einer Position, über der Zeile.
     Text,
+    /// Ausdruckstext wie dolce, auf der Linie der Dynamik.
+    Expression,
     /// Probenzeichen an einer Position.
     RehearsalMark,
     /// Akkordsymbol an einer Position.
@@ -92,6 +94,7 @@ impl MarkKind {
             Self::Dynamic
             | Self::Tempo
             | Self::Text
+            | Self::Expression
             | Self::RehearsalMark
             | Self::ChordSymbol
             | Self::HarpPedal
@@ -218,6 +221,21 @@ pub enum MarkParameters {
     Text(String),
     /// Ein numerischer Parameter.
     Numeric(i64),
+    /// Eine gesungene Silbe.
+    Lyric(Syllable),
+}
+
+/// Silbe unter einer Note.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Syllable {
+    /// Strophe ab 1.
+    pub verse: u8,
+    /// Gedruckter Text.
+    pub text: String,
+    /// Das Wort geht mit einem Trennstrich weiter.
+    pub hyphen: bool,
+    /// Die Silbe wird über folgende Töne gehalten.
+    pub extend: bool,
 }
 
 /// Endsymbol einer Linie.

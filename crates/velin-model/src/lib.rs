@@ -58,7 +58,7 @@ pub use form::{FormLink, FormLinkKind, TimeTrack, TimeTrackKind};
 pub use layout::{Paper, ViewBreak, ViewBreakKind, ViewPositionOverride};
 pub use mark::{
     LineData, LineEnd, LinePoint, LineTrajectory, Mark, MarkAnchor, MarkAnchorKind, MarkKind,
-    MarkParameters, MarkScope, PlaybackMode,
+    MarkParameters, MarkScope, PlaybackMode, Syllable,
 };
 pub use meter::{Barline, Measure, MeasureNumberRule, MeterGroup, TimeSignature, measure_starts};
 pub use mixer::{Mixer, MixerTarget, MixerTrack};

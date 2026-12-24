@@ -52,6 +52,9 @@ pub struct Bar {
     pub after: f64,
     /// Rhythmic columns as tick and page position, including the bar's end.
     pub columns: Vec<(u16, f64)>,
+    /// Chord symbols as line, tick and width, only for spacing.
+    #[serde(skip)]
+    pub labels: Vec<(usize, u16, u16)>,
 }
 impl Bar {
     pub fn new(
@@ -90,6 +93,7 @@ impl Bar {
             first: true,
             after: 387.,
             columns: vec![(0, 190.), (ticks, 190. + 25. * f64::from(ticks / EIGHTH))],
+            labels: Vec::new(),
         })
     }
     fn group_end(&self, slot: u16) -> u16 {
@@ -230,15 +234,68 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
             ((w[0].0, (NATURAL * time.powf(0.6)).max(least)), least)
         })
         .collect::<Vec<_>>();
-    let (gaps, least): (Vec<_>, Vec<_>) = gaps.into_iter().unzip();
+    let (mut gaps, mut least): (Vec<_>, Vec<_>) = gaps.into_iter().unzip();
+    let mut lead = (starts[0].1.0 * SPACE - 14.).max(0.);
+    for &(_, bars) in lines {
+        let entries = bars.get(index).map_or(&[][..], |e| e);
+        let texts = entries.iter().filter(|e| e.text > 0);
+        let texts = texts.map(|e| (e.start, f64::from(e.text) / 20., f64::from(e.text) / 20.));
+        let (room, moved) = spread(texts.collect(), bar.ticks, &mut gaps, &mut least);
+        lead = lead.max(room);
+        fine |= moved;
+    }
+    for line in 0..lines.len() {
+        let own = bar.labels.iter().filter(|l| l.0 == line);
+        let texts = own.map(|l| (l.1, 0., f64::from(l.2)));
+        fine |= spread(texts.collect(), bar.ticks, &mut gaps, &mut least).1;
+    }
     Demand {
-        lead: (starts[0].1.0 * SPACE - 14.).max(0.),
+        lead,
         least,
         width: gaps.iter().map(|g| g.1).sum(),
         gaps,
         fine,
     }
 }
+
+/// Widen the columns until no text touches the next one. `texts` holds onset,
+/// room to the left and room to the right in page units. Returns the room the
+/// first text needs left of its note and whether anything moved.
+fn spread(
+    mut texts: Vec<(u16, f64, f64)>,
+    end: u16,
+    gaps: &mut [(u16, f64)],
+    least: &mut [f64],
+) -> (f64, bool) {
+    texts.sort_by_key(|t| t.0);
+    let Some(&(_, first, _)) = texts.first() else {
+        return (0., false);
+    };
+    let mut moved = false;
+    let mut widen = |from: u16, to: u16, need: f64| {
+        let start = gaps.partition_point(|g| g.0 < from);
+        let stop = gaps.partition_point(|g| g.0 < to);
+        let sum: f64 = gaps[start..stop].iter().map(|g| g.1).sum();
+        if start == stop || need <= sum {
+            return;
+        }
+        moved = true;
+        let extra = (need - sum) / (stop - start) as f64;
+        for i in start..stop {
+            gaps[i].1 += extra;
+            least[i] = least[i].max(gaps[i].1);
+        }
+    };
+    for pair in texts.windows(2) {
+        widen(pair[0].0, pair[1].0, pair[0].2 + pair[1].1 + SYLLABLE);
+    }
+    let last = texts[texts.len() - 1];
+    // Zwischen Taktende und nächster Note liegen 22 Einheiten.
+    widen(last.0, end, last.2 + SYLLABLE - 4.);
+    ((first - 18.).max(0.), moved)
+}
+/// Least distance between two texts, 0.75 sp.
+const SYLLABLE: f64 = 0.75 * SPACE;
 
 /// Allocate shared columns without notes, for previews and tests.
 pub fn space_systems(bars: &mut [Bar]) {
@@ -397,6 +454,8 @@ pub struct Entry {
     pub strokes: u8,
     /// Fingers from the lowest to the highest head.
     pub fingers: Vec<u8>,
+    /// Width of the widest syllable in tenths of a page unit.
+    pub text: u16,
 }
 impl Entry {
     /// An event outside any tuplet.

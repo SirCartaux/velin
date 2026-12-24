@@ -23,7 +23,9 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Verteilen und Zusammenfassen (DEC-0039): Kern in `crates/velin-command/src/arrange.rs`, Anfrage `arrange`, Dialog `arrangeDialog`. `execute_visible` in `editor.rs` lehnt Schritte ab, die Noten aus der darstellbaren Höhe schieben würden.
 - Auszüge und geschriebene Ansicht (DEC-0040): `crates/velin-ui-bridge/src/editor/lens.rs`, Anfrage `lens`, Funktion `look` in `Main.qml`. `Bar::staves` in `velin-layout` trägt die Vorzeichnung je Zeile.
 - Zeichen an Noten (DEC-0041): Befehle in `editor/signs.rs`, Satz in `velin-layout/src/sign.rs`, Bögen und freie Höhen in `velin-layout/src/place.rs`, Ausführung in `velin-playback/src/realize.rs`.
-- Nächster Schritt: Zeilenabstände je System nach Bedarf, danach Liedtext, Akkordsymbole und Texte.
+- Zeilenabstände, Liedtext, Akkorde und Texte (DEC-0042): `Sheet::stack` in `velin-layout/src/place.rs`, Parser `velin-notation/src/chord.rs`, Begleitung `velin-playback/src/chords.rs`, Anfragen `lyrics`, `text`, `listen`, `realize` in `editor/lyrics.rs` und `editor/texts.rs`, Lage in `editor/labels.rs`, Eingabefeld `textEntry` in `Main.qml`.
+- Offen dabei: Silbenlinien von Hand verschieben (MS-218), Griffbilder, Stufen und Generalbass (MS-225 bis 227), Akkorde bei der Transposition einer Auswahl mitführen, Kolumnentitel (MS-229).
+- Nächster Schritt: Wiederholungen, Klammern und Sprünge (MS-162 bis 168, W10.07, W10.08, W10.14).
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

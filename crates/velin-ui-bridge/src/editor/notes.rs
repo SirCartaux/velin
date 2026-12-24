@@ -228,21 +228,31 @@ impl<'a> Work<'a> {
         place: Place,
         value: (i8, bool),
         pitches: &[WrittenPitch],
+        held: Vec<ObjectId>,
+    ) -> Result<()> {
+        let end = place.slot + TickGrid::value(value.0, value.1)?;
+        self.put_span(place, end, Some(value), pitches, held)
+    }
+    /// Füllt eine Zeitspanne mit gebundenen Werten.
+    fn put_span(
+        &mut self,
+        place: Place,
+        end: usize,
+        value: Option<(i8, bool)>,
+        pitches: &[WrittenPitch],
         mut held: Vec<ObjectId>,
     ) -> Result<()> {
         let Place { lane, slot } = place;
-        let end = slot + TickGrid::value(value.0, value.1)?;
         if !self.is_free(lane, slot, end, &[])? {
             return Err("Zu wenig Platz bis zum nächsten Einsatz.".into());
         }
         let mut at = slot;
         while at < end {
             let limit = self.grid.bounds()[self.grid.locate(at)?.0 + 1].min(end);
-            let whole = at == slot && limit == end;
-            let mut parts = if whole {
-                vec![value]
-            } else {
-                split(limit - at, true)?
+            let whole = value.filter(|_| at == slot && limit == end);
+            let mut parts = match whole {
+                Some(value) => vec![value],
+                None => split(limit - at, true)?,
             };
             // Vor dem Taktstrich stehen die kurzen Werte zuerst.
             if limit < end {
@@ -374,6 +384,27 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
                     work.edit.tie(pair[0], pair[1], work.order)?;
                 }
             }
+        }
+        Ok(())
+    })
+}
+
+/// Schreibt klingende Akkorde über ganze Zeitspannen in eine freie Stimme.
+pub(super) fn write_spans(
+    session: &mut DocumentSession,
+    lane: Lane,
+    spans: &[(usize, usize, Vec<WrittenPitch>)],
+) -> Result<()> {
+    let names = ("chords.realize", "Akkorde ausschreiben", "Realize chords");
+    run(session, names, |work| {
+        let concert = work.concert(lane);
+        for (slot, end, pitches) in spans {
+            let own: std::result::Result<Vec<_>, _> =
+                pitches.iter().map(|p| concert.store(*p)).collect();
+            work.put_span(Place { lane, slot: *slot }, *end, None, &own?, Vec::new())
+                .map_err(
+                    |_| "In dieser Stimme stehen schon Noten. Wähle eine freie Zeile oder Stimme.",
+                )?;
         }
         Ok(())
     })
