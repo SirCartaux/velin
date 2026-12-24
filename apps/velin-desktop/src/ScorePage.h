@@ -192,7 +192,13 @@ class ScorePage final : public QQuickPaintedItem {
     QHash<int, QPainterPath> m_lifted;
     QList<Part> m_headerParts, m_headParts, m_markParts;
     QList<QList<Part>> m_staffParts;
-    QHash<QString, QPointF> m_placements;
+    /// Versatz und Größe einzelner Teile gegenüber ihrem üblichen Satz.
+    struct Shift {
+        QPointF by;
+        qreal size = 1;
+        bool operator==(const Shift&) const = default;
+    };
+    QHash<QString, Shift> m_placements;
     QString m_lift;
     QPointF m_liftBy;
     bool m_liftVisible = true;

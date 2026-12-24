@@ -102,6 +102,9 @@ class QtBridgeIntegrationTest final : public QObject {
     void setsLocalKeys();
     void linksPartsToTheScore();
     void printsMetersAndHeads();
+    void collectsPalettes();
+    void rebindsKeys();
+    void tailorsTheWorkspace();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -6584,6 +6587,286 @@ void QtBridgeIntegrationTest::printsMetersAndHeads() {
     QTRY_VERIFY(bench.item(QStringLiteral("ambitusRows")));
     QTRY_COMPARE(bench.item(QStringLiteral("ambitusRows"))->property("count").toInt(), 4);
     bench.shoot(QStringLiteral("ambitus"));
+}
+
+void QtBridgeIntegrationTest::collectsPalettes() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Paletten"},
+                {"ensemble", QJsonArray{"violin"}}});
+    bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", 4}, {"length", -2}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    const auto state = [&] { return bench.send({{"op", "state"}}); };
+    const auto slots_ = [&](const char* kind) {
+        QList<int> found;
+        for (const auto& mark : state()[QStringLiteral("marks")].toArray())
+            if (mark[QStringLiteral("kind")].toString() == QLatin1StringView(kind))
+                found.append(mark[QStringLiteral("slot")].toInt());
+        return found;
+    };
+    window->setProperty("palettesOpen", true);
+    window->setProperty("foldedPalettes", QStringList{QStringLiteral("Dynamik")});
+    QTest::qWait(150);
+    const auto fermata = QStringLiteral("stamp-Tempo-Fermate");
+    QVERIFY(bench.item(fermata));
+    bench.shoot(QStringLiteral("panel"));
+
+    // Ein Klick wirkt auf die gewählte Note, Ziehen auf die Pause darunter.
+    window->setProperty("slot", 0);
+    QVERIFY(bench.click(fermata));
+    QCOMPARE(slots_("fermata"), QList<int>{0});
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto unit = sheet->property("unit").toDouble();
+    QVariant x, y;
+    QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, 8 * E));
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, 8 * E),
+                              Q_ARG(QVariant, 0));
+    const auto rest = sheet->mapToScene({(x.toDouble() + 5) * unit, y.toDouble() * unit}).toPoint();
+    auto* tool = bench.item(fermata);
+    const auto from = tool->mapToScene({tool->width() / 2, tool->height() / 2}).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    for (int i = 1; i <= 12; ++i)
+        QTest::mouseMove(window, from + (rest - from) * i / 12, 12);
+    bench.shoot(QStringLiteral("drag"));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, rest);
+    QTRY_COMPARE(slots_("fermata").size(), 2);
+    QVERIFY(slots_("fermata").constLast() >= 8 * E);
+
+    // Über der Ganztaktpause steht sie in der Mitte des Takts.
+    const auto paused = state()[QStringLiteral("marks")].toArray().last().toObject();
+    const auto held =
+        bench.bridge.part(QStringLiteral("mark/") + paused[QStringLiteral("id")].toString());
+    const auto box = held[QStringLiteral("boxes")].toList().value(0).toMap()[QStringLiteral("box")];
+    QVERIFY(box.toRectF().center().x() > x.toDouble() + 30);
+
+    // Eigene Palette mit einem selbst gebauten Zeichen, geordnet und dauerhaft.
+    QVERIFY(bench.click(QStringLiteral("newPalette")));
+    QTRY_VERIFY(bench.item(QStringLiteral("paletteName")));
+    QTest::qWait(60);
+    for (const char letter : QByteArray("Probe"))
+        QTest::keyClick(window, letter);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(window->property("ownPalettes").toList().size(), 1);
+    const auto collect = [&](const char* id) {
+        QMetaObject::invokeMethod(
+            window, "collect", Q_ARG(QVariant, 0),
+            Q_ARG(QVariant, QVariantMap({{"id", id}, {"name", id}, {"glyph", ""}})));
+    };
+    collect("staccato");
+    collect("fermata");
+    QVERIFY(bench.click(QStringLiteral("newStamp")));
+    QTest::qWait(80);
+    bench.item(QStringLiteral("stampName"))->setProperty("text", QStringLiteral("Dämpfer"));
+    bench.item(QStringLiteral("stampGo"))->setProperty("text", QStringLiteral("text con sord."));
+    bench.shoot(QStringLiteral("own"));
+    QVERIFY(bench.click(QStringLiteral("stampKeep")));
+    QMetaObject::invokeMethod(window, "shiftStamp", Q_ARG(QVariant, 0), Q_ARG(QVariant, 2),
+                              Q_ARG(QVariant, -2));
+    const auto names = [](QObject* own) {
+        QStringList all;
+        const auto items =
+            own->property("ownPalettes").toList().value(0).toMap()[QStringLiteral("items")];
+        for (const auto& item : items.toList())
+            all.append(item.toMap()[QStringLiteral("name")].toString());
+        return all;
+    };
+    const QStringList order{QStringLiteral("Dämpfer"), QStringLiteral("staccato"),
+                            QStringLiteral("fermata")};
+    QTRY_COMPARE(names(window), order);
+    QTest::qWait(80);
+    window->setProperty("slot", 0);
+    QVERIFY(bench.click(QStringLiteral("stamp-Probe-Dämpfer")));
+    QCOMPARE(slots_("text"), QList<int>{0});
+    const auto kept = window->property("habits").toMap()[QStringLiteral("ownPalettes")];
+    const auto text = QJsonDocument::fromVariant(kept).toJson();
+    window->setProperty("ownPalettes", QJsonDocument::fromJson(text).toVariant());
+    QCOMPARE(names(window), order);
+
+    // Ein seltenes Zeichen steht in der Suche über alle Zeichen.
+    auto* search = bench.item(QStringLiteral("stampSearch"));
+    search->setProperty("text", QStringLiteral("coda"));
+    QTRY_VERIFY(bench.item(QStringLiteral("found-0")));
+    bench.shoot(QStringLiteral("search"));
+
+    // Zwei Größen erscheinen als gemischt und werden gemeinsam zu 90 %.
+    bench.send(
+        {{"op", "text"}, {"kind", "text"}, {"staff", 0}, {"slot", 16 * E}, {"text", "arco"}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QStringList texts;
+    for (const auto& mark : state()[QStringLiteral("marks")].toArray())
+        if (mark[QStringLiteral("kind")].toString() == QStringLiteral("text"))
+            texts.append(QStringLiteral("mark/") + mark[QStringLiteral("id")].toString());
+    QCOMPARE(texts.size(), 2);
+    const auto wide = [&](int i) {
+        const auto boxes = bench.bridge.part(texts[i])[QStringLiteral("boxes")].toList();
+        return boxes.value(0).toMap()[QStringLiteral("box")].toRectF().width();
+    };
+    const qreal usual = wide(0);
+    window->setProperty("propertiesOpen", true);
+    window->setProperty("picked", QStringList{texts[0]});
+    QVariant done;
+    QMetaObject::invokeMethod(window, "resizeParts", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, 150), Q_ARG(QVariant, 0));
+    QTRY_VERIFY(std::abs(wide(0) - 1.5 * usual) < 0.5);
+    window->setProperty("picked", texts);
+    QTRY_VERIFY(bench.item(QStringLiteral("mixedHint")));
+    bench.shoot(QStringLiteral("mixed"));
+    auto* field = bench.item(QStringLiteral("sizeField"));
+    field->forceActiveFocus();
+    for (const char digit : QByteArray("90"))
+        QTest::keyClick(window, digit);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(field->property("text").toString(), QStringLiteral("90 %"));
+    QVERIFY(std::abs(wide(0) - 0.9 * usual) < 0.5);
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "undo"}})));
+    QTRY_VERIFY(std::abs(wide(0) - 1.5 * usual) < 0.5);
+}
+
+void QtBridgeIntegrationTest::rebindsKeys() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Tasten"},
+                {"ensemble", QJsonArray{"violin"}}});
+    bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", 4}, {"length", -2}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    const auto signs = [&] {
+        const auto event = bench.send({{"op", "state"}})[QStringLiteral("events")][0];
+        return QJsonDocument(event[QStringLiteral("signs")].toArray())
+            .toJson(QJsonDocument::Compact);
+    };
+    // Der Triller bekommt die Taste des Staccato, der Konflikt erscheint vorher.
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("tasten")));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("keysDialog"));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    bench.item(QStringLiteral("keysSearch"))->setProperty("text", QStringLiteral("triller"));
+    QTRY_VERIFY(bench.item(QStringLiteral("key-trill")));
+    QTest::qWait(60);
+    QVERIFY(bench.click(QStringLiteral("key-trill")));
+    QTest::keyClick(window, Qt::Key_C);
+    QVERIFY(window->property("warning").toString().contains(QStringLiteral("bleibt fest")));
+    QTest::keyClick(window, Qt::Key_S, Qt::ShiftModifier);
+    QTRY_VERIFY(bench.item(QStringLiteral("clashText")));
+    QVERIFY(bench.item(QStringLiteral("clashText"))
+                ->property("text")
+                .toString()
+                .contains(QStringLiteral("Staccato")));
+    QVERIFY(window->property("keymap").toMap().isEmpty());
+    bench.shoot(QStringLiteral("clash"));
+    QVERIFY(bench.click(QStringLiteral("clashTake")));
+    const QVariantMap wanted{{QStringLiteral("trill"), QStringLiteral("Shift+S")},
+                             {QStringLiteral("staccato"), QString()}};
+    QTRY_COMPARE(window->property("keymap").toMap(), wanted);
+    bench.item(QStringLiteral("keysSearch"))->setProperty("text", QString());
+    QTest::qWait(60);
+    bench.shoot(QStringLiteral("list"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    window->setProperty("slot", 0);
+    QTest::keyClick(window, Qt::Key_S, Qt::ShiftModifier);
+    QTRY_COMPARE(signs(), QByteArray("[\"trill\"]"));
+
+    // Eine feste Kürzeltaste wechselt ebenfalls den Besitzer.
+    QMetaObject::invokeMethod(window, "assignKey", Q_ARG(QVariant, QStringLiteral("mixer")),
+                              Q_ARG(QVariant, QStringLiteral("Ctrl+I")));
+    QTest::qWait(30);
+    QTest::keyClick(window, Qt::Key_I, Qt::ControlModifier);
+    QTRY_VERIFY(window->property("mixerOpen").toBool());
+    QVERIFY(!window->property("propertiesOpen").toBool());
+
+    // Datei schreiben, zurücksetzen und wieder einlesen.
+    QTemporaryDir folder;
+    const auto file = QUrl::fromLocalFile(folder.filePath(QStringLiteral("tasten.json")));
+    const auto keys = window->property("keymap").toMap();
+    QCOMPARE(bench.bridge.storeSetup(file, {{QStringLiteral("keymap"), keys}}), QString());
+    window->setProperty("keymap", QVariantMap());
+    QMetaObject::invokeMethod(dialog, "adopt", Q_ARG(QVariant, bench.bridge.readSetup(file)));
+    QCOMPARE(window->property("keymap").toMap(), keys);
+    // Zwei Befehle auf einer Taste lässt der Import nicht zu.
+    QMetaObject::invokeMethod(
+        dialog, "adopt",
+        Q_ARG(QVariant, QVariantMap({{"keymap", QVariantMap({{"mixer", "Ctrl+Z"}})}})));
+    QCOMPARE(window->property("keymap").toMap(), keys);
+    QVERIFY(window->property("warning").toString().contains(QStringLiteral("zwei Befehlen")));
+}
+
+void QtBridgeIntegrationTest::tailorsTheWorkspace() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 860);
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Bereiche"},
+                {"ensemble", QJsonArray{"violin"}}});
+    bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", 4}, {"length", -2}});
+    bench.send(
+        {{"op", "triplet"}, {"staff", 0}, {"voice", 0}, {"slot", 0}, {"tuplet", QJsonArray{3, 2}}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QTest::qWait(80);
+    // Ausgeblendete Werkzeuge bleiben in der Suche.
+    QVERIFY(bench.item(QStringLiteral("eraseButton")));
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("werkzeuge")));
+    QTRY_VERIFY(bench.item(QStringLiteral("tool-erase")));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("tool-erase")));
+    QTRY_VERIFY(!bench.item(QStringLiteral("eraseButton")));
+    bench.shoot(QStringLiteral("tools"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::qWait(80);
+    QTest::keyClick(window, Qt::Key_Slash);
+    QTRY_VERIFY(bench.item(QStringLiteral("commandInput")));
+    bench.item(QStringLiteral("commandInput"))->setProperty("text", QStringLiteral("lösch"));
+    QTRY_COMPARE(bench.item(QStringLiteral("foundList"))->property("count").toInt(), 1);
+    bench.shoot(QStringLiteral("commands"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::qWait(80);
+    QMetaObject::invokeMethod(window, "tuck", Q_ARG(QVariant, QStringLiteral("erase")),
+                              Q_ARG(QVariant, false));
+    QTRY_VERIFY(bench.item(QStringLiteral("eraseButton")));
+
+    // Zwei Arbeitsbereiche, Musik und Rückgängig bleiben unberührt.
+    const auto facts = [&] {
+        const auto now = bench.send({{"op", "state"}});
+        return QJsonObject{{"undo", now[QStringLiteral("undo")]},
+                           {"events", now[QStringLiteral("events")]},
+                           {"dirty", now[QStringLiteral("dirty")]}};
+    };
+    const auto before = facts();
+    window->setProperty("propertiesOpen", true);
+    const auto say = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+    };
+    say("arbeitsbereich sichern Probe");
+    say("arbeitsbereich mischen");
+    QVERIFY(window->property("mixerOpen").toBool());
+    QVERIFY(!window->property("propertiesOpen").toBool());
+    QTest::qWait(80);
+    bench.shoot(QStringLiteral("mixing"));
+    say("arbeitsbereich probe");
+    QVERIFY(!window->property("mixerOpen").toBool());
+    QVERIFY(window->property("propertiesOpen").toBool());
+    QCOMPARE(facts(), before);
+    say("arbeitsbereich löschen Probe");
+    QVERIFY(window->property("ownSpaces").toList().isEmpty());
+
+    // F1 auf einer Triole öffnet den Artikel über Teilungen.
+    window->setProperty("slot", 0);
+    bench.item(QStringLiteral("sheet"))->parentItem()->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_F1);
+    QTRY_VERIFY(bench.item(QStringLiteral("helpTitle")));
+    QCOMPARE(bench.item(QStringLiteral("helpTitle"))->property("text").toString(),
+             QStringLiteral("Triolen und andere Teilungen"));
+    QTest::qWait(80);
+    bench.shoot(QStringLiteral("help"));
 }
 
 int main(int argc, char** argv) {

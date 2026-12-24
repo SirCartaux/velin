@@ -162,9 +162,14 @@ fn apply_to(
         }
         _ => parse(text)?,
     };
+    // Ein leerer Takt zeigt seine Ganztaktpause, die Fermate gilt dann ihr.
+    let voices = &line.measures[bar].voices.voices;
+    let silent = kind == MarkKind::Fermata && voices.iter().all(Vec::is_empty);
+    let offset = if silent { Rational64::ZERO } else { offset };
     if kind == MarkKind::Fermata
         && parameters.is_some()
         && !lane.at(line, bar)?.iter().any(|e| e.offset == offset)
+        && !silent
     {
         return Err("Für eine Fermate zuerst eine Note oder Pause auswählen.".into());
     }
@@ -450,13 +455,7 @@ mod tests {
     fn expression_round_trip_and_scopes() -> Result<()> {
         let mut editor = Editor::new()?;
         let session = &mut editor.session;
-        for bad in [
-            "tempo 0",
-            "rit -90",
-            "fermate 102%",
-            "fermate 150%",
-            "mf extra",
-        ] {
+        for bad in ["tempo 0", "rit -90", "fermate 102%", "mf extra"] {
             assert!(apply(session, 0, 0, bad).is_err());
         }
         assert!(!session.is_dirty());
@@ -480,6 +479,8 @@ mod tests {
             alter: None,
             length: -2,
         }))?;
+        // Mitten in der Note beginnt nichts, was sich halten ließe.
+        assert!(apply(&mut editor.session, 1, E, "fermate 150%").is_err());
         for (i, text) in [
             "fermate 150%",
             "tempo 120",

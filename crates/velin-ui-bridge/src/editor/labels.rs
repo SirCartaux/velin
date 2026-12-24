@@ -150,6 +150,9 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
                 });
             }
             Some("fermata") => {
+                let slot = number(mark, "slot");
+                let x = sheet.silence(staff, slot).map_or(x, |own| own - 5.5);
+                mark["x"] = x.into();
                 let range = (x - 6., x + 17.);
                 let height = 1.33 * SPACE;
                 let under = below.get(staff).copied().unwrap_or(false);

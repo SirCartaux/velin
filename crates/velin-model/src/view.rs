@@ -151,6 +151,22 @@ pub struct Placement {
     pub x: i32,
     /// Versatz nach unten in Hundertsteln eines Linienabstands.
     pub y: i32,
+    /// Größe in Prozent, sofern sie von der üblichen abweicht.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u16>,
+}
+
+impl Placement {
+    /// Versatz in üblicher Größe.
+    #[must_use]
+    pub const fn new(part: String, x: i32, y: i32) -> Self {
+        Self {
+            part,
+            x,
+            y,
+            size: None,
+        }
+    }
 }
 
 impl ScoreView {

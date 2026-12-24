@@ -58,6 +58,13 @@ class VelinBridge final : public QObject {
     /// Grundeinstellungen des Programms, leer ohne enableSettings.
     Q_INVOKABLE QVariantMap settings() const;
     Q_INVOKABLE void remember(const QVariantMap& values);
+    /// Tastenfolge eines Tastendrucks, für das Speichern oder zum Lesen.
+    Q_INVOKABLE QString keyName(int key, int modifiers) const;
+    Q_INVOKABLE QString keyLabel(const QString& name) const;
+    /// Tastenbelegung oder Paletten als eigene Datei. Leer bedeutet Erfolg.
+    Q_INVOKABLE QString storeSetup(const QUrl& file, const QVariantMap& values) const;
+    /// Inhalt einer solchen Datei, bei Fehlern nur `error`.
+    Q_INVOKABLE QVariantMap readSetup(const QUrl& file) const;
     void enableSettings(const QString& file);
     Q_INVOKABLE void attachPage(QObject* parent);
     /// Greifbare Teile der Seite, siehe ScorePage.

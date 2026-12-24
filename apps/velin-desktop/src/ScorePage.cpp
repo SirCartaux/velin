@@ -156,11 +156,12 @@ void ScorePage::apply(const QJsonObject& change) {
         }
     }
     if (change.contains(QStringLiteral("placements"))) {
-        QHash<QString, QPointF> places;
+        QHash<QString, Shift> places;
         const auto given = change.value(QStringLiteral("placements")).toObject();
         for (auto it = given.begin(); it != given.end(); ++it) {
             const auto by = it.value().toArray();
-            places.insert(it.key(), QPointF(by.at(0).toDouble(), by.at(1).toDouble()) * sp / 100);
+            places.insert(it.key(), {QPointF(by.at(0).toDouble(), by.at(1).toDouble()) * sp / 100,
+                                     by.at(2).toDouble(100) / 100});
         }
         if (places != m_placements) {
             m_placements = places;
@@ -852,7 +853,7 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             appendGlyph(expression,
                         m.value(QStringLiteral("below")).toBool() ? QStringLiteral("\uE4C1")
                                                                   : QStringLiteral("\uE4C0"),
-                        x - 6, base);
+                        m.value(QStringLiteral("x")).toDouble(x) - 6, base);
         } else if (kind == QStringLiteral("tempo")) {
             if (m.contains(QStringLiteral("runs"))) {
                 // Schon oben als fertige Textstücke gezeichnet.
@@ -1034,14 +1035,24 @@ void ScorePage::rebuildTitle() {
     rebuildHeads();
 }
 QPointF ScorePage::offset(const QString& name) const {
-    return m_placements.value(name);
+    return m_placements.value(name).by;
 }
 void ScorePage::place(QPainterPath& target, QList<Part>& parts, const QString& name, int page,
                       const QPainterPath& path, bool thin) {
     if (path.isEmpty())
         return;
-    const auto by = offset(name);
-    const auto moved = by.isNull() ? path : path.translated(by);
+    const auto own = m_placements.value(name);
+    auto moved = own.by.isNull() ? path : path.translated(own.by);
+    if (own.size != 1) {
+        // Zeichen wachsen um ihre Mitte, lange Texte vom Anfang der Zeile aus.
+        const auto box = moved.boundingRect();
+        const QPointF from(box.left() + std::min(box.width() / 2, box.height()), box.center().y());
+        QTransform grow;
+        grow.translate(from.x(), from.y());
+        grow.scale(own.size, own.size);
+        grow.translate(-from.x(), -from.y());
+        moved = grow.map(moved);
+    }
     parts.append({name, page, moved, moved.boundingRect(), thin});
     if (name != m_lift) {
         target.addPath(moved);
@@ -1096,7 +1107,8 @@ QVariantMap ScorePage::part(const QString& name) const {
     return {{QStringLiteral("name"), name},
             {QStringLiteral("boxes"), boxes},
             {QStringLiteral("x"), by.x()},
-            {QStringLiteral("y"), by.y()}};
+            {QStringLiteral("y"), by.y()},
+            {QStringLiteral("size"), qRound(m_placements.value(name).size * 100)}};
 }
 void ScorePage::redraw() {
     m_lifted.clear();

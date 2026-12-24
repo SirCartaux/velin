@@ -412,6 +412,14 @@ impl<'a> Sheet<'a> {
         });
     }
 
+    /// Mitte der Ganztaktpause, wenn sie allein im Takt steht.
+    pub fn silence(&self, staff: usize, slot: usize) -> Option<f64> {
+        let i = self.bar(slot);
+        match self.plans[staff][i].glyphs[..] {
+            [('\u{e4e3}', x, _)] => Some(self.bars[i].origin + (x + 0.56) * SPACE),
+            _ => None,
+        }
+    }
     /// Umriss eines Einsatzes in Einheiten der Seite, die Höhen der Köpfe
     /// zählen ab der Mittellinie.
     pub fn chord(&self, staff: usize, end: End) -> Option<Outline> {

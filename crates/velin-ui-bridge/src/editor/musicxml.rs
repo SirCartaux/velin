@@ -985,7 +985,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                 let own = work.marks[from..]
                     .iter()
                     .map(|m| format!("mark/{}", m.id()));
-                let own: Vec<_> = own.map(|part| Placement { part, x, y }).collect();
+                let own: Vec<_> = own.map(|part| Placement::new(part, x, y)).collect();
                 work.moved.extend(own);
             }
             if node.name == "direction" && work.take == Take::Look {
@@ -1785,6 +1785,13 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                 }
                 for item in own {
                     if item.heads.is_empty() && tuplet.is_none() {
+                        if item.fermata && items.len() == 1 {
+                            let anchor = MarkAnchor::Position {
+                                time: grid.anchor(begin)?,
+                            };
+                            let hold = MarkParameters::Numeric(150);
+                            work.mark(MarkKind::Fermata, anchor, scope, hold)?;
+                        }
                         continue;
                     }
                     let values = match tuplet {
@@ -2577,6 +2584,20 @@ fn write_bar(
                     out.line("<rest measure=\"yes\"/>");
                     out.leaf("duration", length);
                     close(out, lane, None);
+                    let staff = MarkScope::Staff {
+                        staff_id: staff.id(),
+                    };
+                    let time = TimeAnchor::measure_start(score.measures[bar].id());
+                    let at = MarkAnchor::Position { time };
+                    let holds = |m: &Mark| {
+                        m.kind == MarkKind::Fermata && m.scope == staff && m.anchor == at
+                    };
+                    if voice == 0 && score.marks.iter().any(holds) {
+                        out.within("notations", |out| {
+                            out.line("<fermata/>");
+                            Ok(())
+                        })?;
+                    }
                     Ok(())
                 })?;
                 continue;

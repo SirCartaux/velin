@@ -167,6 +167,14 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | „Seite einrichten“ → „Notenköpfe“ | Runde Köpfe, Formnoten nach der Stufe der Tonart oder Tonbuchstaben. |
 | Zwei Noten verschiedener Zeilen oder Stimmen wählen, dann `S` oder „Legatobogen“ | Bogen über Zeilen und Stimmen eines Instruments, noch einmal entfernt ihn. |
 | `/ambitus` | Tiefster und höchster Ton je Instrument, in der Auswahl oder im ganzen Stück. |
+| „Paletten“ oben rechts, `⇧⌘P` | Leiste mit allen Zeichen. Klick wirkt auf die Auswahl, Ziehen auf die Note oder Pause unter dem Zeiger. Die Suche oben findet auch seltene Zeichen. |
+| „Neue Palette“, „Eigenes Zeichen“ | Eigene Sammlungen mit eigener Reihenfolge. Ein eigenes Zeichen ist jede Eingabe, die das Befehlsfeld versteht. Rechtsklick nimmt ein Zeichen auf oder ordnet es. |
+| `/` und ein Name, `↓` | Findet jeden Befehl der App, auch aus ausgeblendeten Werkzeugen. |
+| `/tasten` oder Einstellungen → „Tasten“ | Jede Taste neu belegen. Eine vergebene Taste wird gemeldet, bevor etwas geändert wird. Export und Import als Datei. |
+| Rechtsklick auf ein Werkzeug, `/werkzeuge` | Werkzeuge aus- und einblenden. |
+| `/arbeitsbereich Eingeben`, `Mischen`, `sichern Name`, `löschen Name` | Leisten und Ansicht auf einmal wechseln, die Musik bleibt unberührt. |
+| `F1` | Hilfe zur Auswahl, ohne Netz. |
+| „Eigenschaften“ → „Größe“, `+` und `−` auf gewählten Zeichen | Größe einzelner Zeichen von 25 bis 400 %, bei verschiedenen Werten steht dort „gemischt“. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

@@ -130,7 +130,7 @@ pub(super) fn change(session: &mut DocumentSession, lens: &Lens, wish: &Room) ->
         view.placements.extend(new.map(|(part, value)| {
             let down = wish.kind == Kind::Row;
             let (x, y) = if down { (0, value) } else { (value, 0) };
-            Placement { part, x, y }
+            Placement::new(part, x, y)
         }));
         Ok(())
     })

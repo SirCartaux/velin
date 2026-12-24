@@ -47,6 +47,7 @@ qt_add_qml_module(velin_desktop
     VERSION 1.0
     QML_FILES
         qml/Main.qml
+        qml/Acts.js
     NO_CACHEGEN
     NO_GENERATE_QMLDIR
     NO_GENERATE_EXTRA_QMLDIRS

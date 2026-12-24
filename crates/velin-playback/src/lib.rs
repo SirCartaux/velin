@@ -258,7 +258,14 @@ impl<'a> Context<'a> {
                                 return Err("Zeile fehlt");
                             };
                             let line = score.staves().position(|s| s.id() == staff_id);
-                            let length = piece.longest(line.ok_or("Zeile fehlt")?, i);
+                            // Über einer Ganztaktpause hält sie den ganzen Takt.
+                            let length = match piece.longest(line.ok_or("Zeile fehlt")?, i) {
+                                0 => {
+                                    let next = grid.bounds().iter().find(|b| **b > i);
+                                    next.map_or(0, |b| b - i)
+                                }
+                                own => own,
+                            };
                             timing.hold(i, i + length, *n as f64 / 100.);
                         }
                         _ => return Err("Noch nicht unterstütztes Zeichen"),

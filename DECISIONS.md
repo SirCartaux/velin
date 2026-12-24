@@ -704,6 +704,16 @@ Bögen dürfen in eine andere Zeile oder Stimme desselben Instruments reichen. `
 
 Offen bleibt die lokale Taktart (MS-094), bei der eine Zeile 18/16 gegen 3/4 der übrigen zählt.
 
+## DEC-0085 · Ein Verzeichnis aller Befehle für Paletten, Suche, Tasten und Hilfe
+
+`Acts.js` führt jeden Befehl einmal mit Namen, Gruppe, Zeichen und Standardtaste. Paletten, Befehlssuche, Tastendialog und Werkzeugauswahl lesen dieselbe Liste, damit ein ausgeblendetes Werkzeug immer auffindbar bleibt. Ein Palettenzeichen ist entweder ein Befehl oder ein Text für das Befehlsfeld. Dadurch brauchen eigene Zeichen kein zusätzliches Format.
+
+Eigene Paletten, Tasten, Arbeitsbereiche und ausgeblendete Werkzeuge gehören zur App und nicht zur Partitur. „Einstellungen zurücksetzen“ lässt eigene Paletten und Arbeitsbereiche stehen, weil sie Arbeit enthalten. Buchstaben zum Schreiben, Pfeile und Löschen bleiben fest.
+
+Die Größe einzelner Zeichen liegt neben ihrer Verschiebung in `Placement::size`. Sie wirkt um den Ankerpunkt und ändert die Vermeidung von Überschneidungen nicht.
+
+Eine Fermate ließ sich bisher nur auf geschriebene Noten und Pausen setzen. Ein leerer Takt zeigt aber eine Ganztaktpause. Dort gilt sie jetzt dem ganzen Takt, steht über seiner Mitte, hält in der Wiedergabe den Takt und übersteht MusicXML. Mitten in einer Note wird sie weiter abgelehnt, der Test dafür prüft nun genau diese Stelle.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

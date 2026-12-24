@@ -18,10 +18,10 @@ use velin_time::Rational64;
 pub(super) struct Place {
     part: String,
     /// Versatz in Hundertsteln eines Linienabstands, null setzt zurück.
-    #[serde(default)]
-    x: i32,
-    #[serde(default)]
-    y: i32,
+    x: Option<i32>,
+    y: Option<i32>,
+    /// Größe in Prozent. Allein genannt bleibt die Lage.
+    size: Option<u16>,
     /// Im Auszug: `true` folgt wieder der Partitur, `false` behält die Lage.
     link: Option<bool>,
 }
@@ -293,7 +293,11 @@ pub(super) fn read(doc: &Document, lens: &Lens) -> Value {
     let base = inherited(doc, lens).iter();
     let base = base.filter(|p| p.part.starts_with("mark/"));
     let all = base.chain(placements(doc, lens));
-    all.map(|p| (p.part.clone(), json!([p.x, p.y])))
+    let place = |p: &Placement| match p.size {
+        Some(size) => json!([p.x, p.y, size]),
+        None => json!([p.x, p.y]),
+    };
+    all.map(|p| (p.part.clone(), place(p)))
         .collect::<Map<_, _>>()
         .into()
 }
@@ -310,21 +314,36 @@ pub(super) fn set(session: &mut DocumentSession, lens: &Lens, place: &Place) -> 
     if place.part.is_empty() || place.part.len() > 200 {
         return Err("Dieses Element lässt sich nicht verschieben.".into());
     }
-    if far(place.x) || far(place.y) {
+    if place.x.is_some_and(far) || place.y.is_some_and(far) {
         return Err("Diese Lage ist zu weit entfernt.".into());
+    }
+    if place.size.is_some_and(|s| !(25..=400).contains(&s)) {
+        return Err("Eine Größe liegt zwischen 25 und 400 %.".into());
     }
     let doc = session.document();
     let follows = place.part.starts_with("mark/") && master(doc) != find(doc, lens);
-    let (mut x, mut y) = (place.x, place.y);
+    let mut base = placements(doc, lens).iter().chain(
+        inherited(doc, lens)
+            .iter()
+            .filter(|_| place.part.starts_with("mark/")),
+    );
+    let now = base.find(|p| p.part == place.part);
+    let (mut x, mut y) = (place.x.unwrap_or(0), place.y.unwrap_or(0));
+    let mut size = now.and_then(|p| p.size);
+    if let Some(new) = place.size {
+        size = Some(new).filter(|s| *s != 100);
+        if place.x.is_none() && place.y.is_none() {
+            (x, y) = now.map_or((0, 0), |p| (p.x, p.y));
+        }
+    }
     let name = match place.link.filter(|_| follows) {
         Some(true) => "Lage an die Partitur koppeln",
         Some(false) => {
             // Entkoppelt bleibt das Zeichen zunächst, wo es steht.
-            let mut own = placements(doc, lens).iter().chain(inherited(doc, lens));
-            let own = own.find(|p| p.part == place.part);
-            (x, y) = own.map_or((0, 0), |p| (p.x, p.y));
+            (x, y) = now.map_or((0, 0), |p| (p.x, p.y));
             "Lage von der Partitur lösen"
         }
+        None if place.size.is_some() => "Größe ändern",
         None => "Element verschieben",
     };
     if place.link.is_some() && !follows {
@@ -332,27 +351,24 @@ pub(super) fn set(session: &mut DocumentSession, lens: &Lens, place: &Place) -> 
     }
     edit(session, lens, name, |view| {
         let all = &mut view.placements;
+        let new = Placement {
+            size,
+            ..Placement::new(place.part.clone(), x, y)
+        };
         if follows {
             all.retain(|p| p.part != place.part);
             if place.link != Some(true) {
-                all.push(Placement {
-                    part: place.part.clone(),
-                    x,
-                    y,
-                });
+                all.push(new);
             }
             return Ok(());
         }
+        let plain = (x, y, size) == (0, 0, None);
         match all.iter().position(|p| p.part == place.part) {
-            Some(i) if (x, y) == (0, 0) => {
+            Some(i) if plain => {
                 all.remove(i);
             }
-            Some(i) => (all[i].x, all[i].y) = (x, y),
-            None if (x, y) != (0, 0) => all.push(Placement {
-                part: place.part.clone(),
-                x,
-                y,
-            }),
+            Some(i) => all[i] = new,
+            None if !plain => all.push(new),
             None => {}
         }
         Ok(())

@@ -1,0 +1,240 @@
+.pragma library
+// Befehle mit Name und Vorgabetaste, mitgelieferte Paletten und Hilfetexte.
+// Suche, Paletten, Tastenbelegung und Werkzeugleiste greifen hierauf zu.
+
+// Kennung, Name, Gruppe, Taste, Wortlaut für das Befehlsfeld, Zeichen.
+// Ohne Wortlaut kennt die Oberfläche die Handlung unter ihrer Kennung.
+const doing = [
+    ["new", "Neue Partitur", "Datei", "Ctrl+N"],
+    ["open", "Öffnen", "Datei", "Ctrl+O"],
+    ["openWindow", "In neuem Fenster öffnen", "Datei", "Ctrl+Shift+O"],
+    ["window", "Neues Fenster", "Datei", "Ctrl+Shift+N"],
+    ["save", "Speichern", "Datei", "Ctrl+S"],
+    ["saveAs", "Speichern unter", "Datei", "Ctrl+Shift+S"],
+    ["export", "Exportieren", "Datei", ""],
+    ["print", "Drucken", "Datei", "Ctrl+P"],
+    ["settings", "Voreinstellungen", "Datei", "Ctrl+,"],
+    ["help", "Hilfe", "Datei", "F1"],
+
+    ["undo", "Rückgängig", "Bearbeiten", "Ctrl+Z"],
+    ["redo", "Wiederholen", "Bearbeiten", "Ctrl+Shift+Z"],
+    ["cut", "Ausschneiden", "Bearbeiten", "Ctrl+X"],
+    ["copy", "Kopieren", "Bearbeiten", "Ctrl+C"],
+    ["paste", "Einsetzen", "Bearbeiten", "Ctrl+V"],
+    ["trade", "Mit der Zwischenablage tauschen", "Bearbeiten", "Ctrl+Shift+V"],
+    ["trim", "Zeit entfernen", "Bearbeiten", "Ctrl+Shift+X"],
+    ["selectAll", "Alles wählen", "Bearbeiten", "Ctrl+A"],
+    ["growUp", "Zeile darüber dazu", "Bearbeiten", "Alt+Shift+Up"],
+    ["growDown", "Zeile darunter dazu", "Bearbeiten", "Alt+Shift+Down"],
+    ["repeat", "Auswahl dahinter wiederholen", "Bearbeiten", "R"],
+    ["erase", "Löschen", "Bearbeiten", ""],
+    ["transpose", "Transponieren", "Bearbeiten", "Ctrl+Shift+T"],
+    ["respell", "Enharmonisch umschreiben", "Bearbeiten", "J"],
+    ["find", "Suchen", "Bearbeiten", "Ctrl+F"],
+    ["commands", "Befehlsfeld", "Bearbeiten", "/"],
+
+    ["write", "Schreiben", "Eingabe", "N"],
+    ["rest", "Pause schreiben", "Eingabe", ""],
+    ["long9", "Longa", "Eingabe", "9"],
+    ["long8", "Brevis", "Eingabe", "8"],
+    ["long7", "Ganze", "Eingabe", "7"],
+    ["long6", "Halbe", "Eingabe", "6"],
+    ["long5", "Viertel", "Eingabe", "5"],
+    ["long4", "Achtel", "Eingabe", "4"],
+    ["long3", "Sechzehntel", "Eingabe", "3"],
+    ["long2", "Zweiunddreißigstel", "Eingabe", "2"],
+    ["long1", "Vierundsechzigstel", "Eingabe", "1"],
+    ["dot", "Punktierung", "Eingabe", "."],
+    ["doubleDot", "Zwei Punkte", "Eingabe", ":"],
+    ["tie", "Haltebogen", "Eingabe", "T"],
+    ["flat", "Erniedrigen", "Eingabe", "-"],
+    ["natural", "Auflösen", "Eingabe", "="],
+    ["sharp", "Erhöhen", "Eingabe", "+"],
+    ["voice1", "Stimme 1", "Eingabe", "Alt+1"],
+    ["voice2", "Stimme 2", "Eingabe", "Alt+2"],
+    ["voice3", "Stimme 3", "Eingabe", "Alt+3"],
+    ["voice4", "Stimme 4", "Eingabe", "Alt+4"],
+    ["group2", "Duole", "Eingabe", "Ctrl+2", "duole"],
+    ["group3", "Triole", "Eingabe", "Ctrl+3", "triole"],
+    ["group4", "Quartole", "Eingabe", "Ctrl+4", "quartole"],
+    ["group5", "Quintole", "Eingabe", "Ctrl+5", "quintole"],
+    ["group6", "Sextole", "Eingabe", "Ctrl+6", "sextole"],
+    ["group7", "Septole", "Eingabe", "Ctrl+7", "septole"],
+    ["group9", "Nonole", "Eingabe", "Ctrl+9", "nonole"],
+    ["lyric", "Liedtext", "Eingabe", "L"],
+    ["chord", "Akkordsymbol", "Eingabe", "K"],
+    ["text", "Text an der Zeile", "Eingabe", "X"],
+    ["mark", "Probenmarke", "Eingabe", "M"],
+    ["meter", "Taktart", "Eingabe", ""],
+    ["key", "Tonart", "Eingabe", ""],
+
+    ["play", "Wiedergabe oder Pause", "Wiedergabe", "Space"],
+    ["resume", "Ab der letzten Stelle weiterspielen", "Wiedergabe", "Alt+Space"],
+    ["click", "Metronom", "Wiedergabe", ""],
+    ["loop", "Schleife", "Wiedergabe", ""],
+    ["preview", "Ton bei Eingabe", "Wiedergabe", ""],
+    ["place", "Ort ansagen", "Wiedergabe", "W"],
+
+    ["properties", "Eigenschaften", "Ansicht", "Ctrl+I"],
+    ["palettes", "Paletten", "Ansicht", "Ctrl+Shift+P"],
+    ["mixer", "Mischer", "Ansicht", ""],
+    ["pages", "Seitenübersicht", "Ansicht", "Ctrl+Shift+M"],
+    ["timeline", "Zeitachse", "Ansicht", ""],
+    ["piano", "Klavier", "Ansicht", ""],
+    ["ensemble", "Besetzung", "Ansicht", ""],
+    ["about", "Titel und Angaben", "Ansicht", ""],
+    ["page", "Seite einrichten", "Ansicht", ""],
+    ["animation", "Animationen", "Ansicht", ""],
+    ["theme", "Hell oder dunkel", "Ansicht", ""],
+    ["full", "Vollbild", "Ansicht", ""],
+
+    ["ppp", "Pianissimo possibile", "Dynamik", "", "ppp", "\ue52a"],
+    ["pp", "Pianissimo", "Dynamik", "", "pp", "\ue52b"],
+    ["p", "Piano", "Dynamik", "", "p", "\ue520"],
+    ["mp", "Mezzopiano", "Dynamik", "", "mp", "\ue52c"],
+    ["mf", "Mezzoforte", "Dynamik", "", "mf", "\ue52d"],
+    ["f", "Forte", "Dynamik", "", "f", "\ue522"],
+    ["ff", "Fortissimo", "Dynamik", "", "ff", "\ue52f"],
+    ["fff", "Forte fortissimo", "Dynamik", "", "fff", "\ue530"],
+    ["sfz", "Sforzato", "Dynamik", "", "sfz", "\ue539"],
+    ["fp", "Fortepiano", "Dynamik", "", "fp", "\ue534"],
+    ["cresc", "Crescendo als Gabel", "Dynamik", "", "p < f", "\ue53e"],
+    ["decresc", "Decrescendo als Gabel", "Dynamik", "", "f > p", "\ue53f"],
+    ["crescWord", "Crescendo als Wort", "Dynamik", "", "cresc."],
+    ["dimWord", "Diminuendo als Wort", "Dynamik", "", "dim."],
+
+    ["fermata", "Fermate", "Tempo", "", "fermate 150%", "\ue4c0"],
+    ["allegro", "Allegro", "Tempo", "", "tempo Allegro"],
+    ["andante", "Andante", "Tempo", "", "tempo Andante"],
+    ["adagio", "Adagio", "Tempo", "", "tempo Adagio"],
+    ["rit", "Ritardando", "Tempo", "", "rit 90"],
+    ["accel", "Accelerando", "Tempo", "", "accel 140"],
+    ["atempo", "A tempo", "Tempo", "", "a tempo"],
+
+    ["pedal", "Pedal", "Linien", "", "pedal", "\ue650"],
+    ["pedalChange", "Pedalwechsel", "Linien", "", "pedalwechsel"],
+    ["8va", "Oktave höher", "Linien", "", "8va", "\ue511"],
+    ["8vb", "Oktave tiefer", "Linien", "", "8vb", "\ue51c"],
+    ["15ma", "Zwei Oktaven höher", "Linien", "", "15ma", "\ue515"],
+    ["line", "Textlinie", "Linien", "", "linie"],
+    ["arrow", "Pfeil", "Linien", "", "pfeil"],
+
+    ["single", "Einfacher Taktstrich", "Takt und Form", "", "taktstrich einfach", "\ue030"],
+    ["double", "Doppelstrich", "Takt und Form", "", "taktstrich doppelt", "\ue031"],
+    ["final", "Schlussstrich", "Takt und Form", "", "taktstrich schluss", "\ue032"],
+    ["dashed", "Gestrichelter Taktstrich", "Takt und Form", "", "taktstrich gestrichelt", "\ue036"],
+    ["repeatBars", "Auswahl als Wiederholung", "Takt und Form", "", "wiederholung", "\ue040"],
+    ["volta1", "Erste Klammer", "Takt und Form", "", "klammer 1"],
+    ["volta2", "Zweite Klammer", "Takt und Form", "", "klammer 2"],
+    ["segno", "Segno", "Takt und Form", "", "segno", "\ue047"],
+    ["coda", "Coda", "Takt und Form", "", "coda", "\ue048"],
+    ["fine", "Fine", "Takt und Form", "", "fine"],
+    ["dacapo", "Da capo", "Takt und Form", "", "d.c."],
+    ["dalsegno", "Dal segno", "Takt und Form", "", "d.s."],
+    ["simile", "Takt davor wiederholen", "Takt und Form", "", "faulenzer", "\ue500"],
+    ["newLine", "Neue Zeile ab hier", "Takt und Form", "", "neue zeile"],
+    ["newPage", "Neue Seite ab hier", "Takt und Form", "", "neue seite"],
+    ["split", "Takt am Cursor teilen", "Takt und Form", "", "takt teilen"],
+    ["join", "Mit dem nächsten Takt verbinden", "Takt und Form", "", "takte verbinden"],
+
+    ["treble", "Violinschlüssel", "Schlüssel", "", "schlüssel violin", "\ue050"],
+    ["bass", "Bassschlüssel", "Schlüssel", "", "schlüssel bass", "\ue062"],
+    ["alto", "Altschlüssel", "Schlüssel", "", "schlüssel alt", "\ue05c"],
+    ["tenor", "Tenorschlüssel", "Schlüssel", "", "schlüssel tenor", "\ue05c"],
+    ["drums", "Schlagzeugschlüssel", "Schlüssel", "", "schlüssel schlagzeug", "\ue069"],
+
+    ["ambitus", "Ambitus", "Werkzeuge", "", "ambitus"],
+    ["clean", "Satzbild bereinigen", "Werkzeuge", "", "bereinigen"],
+    ["snippet", "Ausschnitt als Bild", "Werkzeuge", "", "ausschnitt"],
+    ["double2", "Dauern verdoppeln", "Werkzeuge", "", "doppelt"],
+    ["halve", "Dauern halbieren", "Werkzeuge", "", "halb"],
+    ["reverse", "Krebs", "Werkzeuge", "", "krebs"],
+    ["mirror", "Umkehrung", "Werkzeuge", "", "spiegeln"],
+    ["distribute", "Takte auf Zeilen verteilen", "Werkzeuge", "", "verteilen"],
+    ["gather", "Zeilen zusammenfassen", "Werkzeuge", "", "zusammenfassen"]
+]
+// Zeichen an der Note: Wortlaut, Name, Gruppe, Taste, Zeichen.
+const signs = [
+    ["staccato", "Staccato", "Artikulation", "Shift+S", "\ue4a2"],
+    ["tenuto", "Tenuto", "Artikulation", "Shift+N", "\ue4a4"],
+    ["accent", "Akzent", "Artikulation", "Shift+V", "\ue4a0"],
+    ["marcato", "Marcato", "Artikulation", "Shift+O", "\ue4ac"],
+    ["staccatissimo", "Staccatissimo", "Artikulation", "", "\ue4a8"],
+    ["down-bow", "Abstrich", "Artikulation", "", "\ue610"],
+    ["up-bow", "Aufstrich", "Artikulation", "", "\ue612"],
+    ["breath", "Atemzeichen", "Artikulation", "", "\ue4ce"],
+    ["caesura", "Zäsur", "Artikulation", "", "\ue4d1"],
+    ["laissez-vibrer", "Laissez vibrer", "Artikulation", "", "\ue4ba"],
+    ["bogen", "Legatobogen", "Artikulation", "S", ""],
+    ["trill", "Triller", "Verzierungen", "", "\ue566"],
+    ["short-trill", "Praller", "Verzierungen", "", "\ue56c"],
+    ["mordent", "Mordent", "Verzierungen", "", "\ue56d"],
+    ["turn", "Doppelschlag", "Verzierungen", "", "\ue567"],
+    ["vorschlag", "Vorschlag", "Verzierungen", "", "\ue560"],
+    ["vorschlag lang", "Langer Vorschlag", "Verzierungen", "", "\ue562"],
+    ["tremolo 1", "Tremolo mit einem Strich", "Verzierungen", "", "\ue220"],
+    ["tremolo 2", "Tremolo mit zwei Strichen", "Verzierungen", "", "\ue221"],
+    ["tremolo 3", "Tremolo mit drei Strichen", "Verzierungen", "", "\ue222"],
+    ["arpeggio", "Arpeggio", "Verzierungen", "", ""],
+    ["glissando", "Glissando", "Verzierungen", "", ""],
+    ["portamento", "Portamento", "Verzierungen", "", ""],
+    ["einklammern", "Runde Klammern", "Verzierungen", "", ""],
+    ["akkordklammer", "Eckige Klammer", "Verzierungen", "", ""]
+]
+const all = doing.map(a => ({ id: a[0], name: a[1], group: a[2], key: a[3], go: a[4] || "", glyph: a[5] || "", sign: false }))
+    .concat(signs.map(s => ({ id: s[0], name: s[1], group: s[2], key: s[3], go: s[0], glyph: s[4], sign: true })))
+const byId = all.reduce((found, a) => { found[a.id] = a; return found }, {})
+// Gruppen, die als fertige Paletten erscheinen.
+const palettes = ["Dynamik", "Artikulation", "Verzierungen", "Tempo", "Linien", "Takt und Form", "Schlüssel"]
+
+function matches(list, text) {
+    const words = text.trim().toLowerCase().split(/\s+/).filter(w => w)
+    if (!words.length)
+        return []
+    const full = a => (a.name + " " + a.group + " " + a.go).toLowerCase()
+    const found = list.filter(a => words.every(w => full(a).includes(w)))
+    // Wer mit dem Gesuchten beginnt, steht oben.
+    const rank = a => a.name.toLowerCase().startsWith(words[0]) ? 0 : 1
+    return found.map((a, i) => [rank(a), i, a]).sort((l, r) => l[0] - r[0] || l[1] - r[1]).map(a => a[2])
+}
+
+// Werkzeuge, die sich aus den Leisten nehmen lassen.
+const optional = ["rest", "flat", "dot", "doubleDot", "tie", "group3", "meter", "key", "transpose", "erase", "export", "click", "preview", "animation", "theme", "mixer", "ensemble", "about"]
+const toolNames = { flat: "Vorzeichen", group3: "Teilungen", click: "Übetempo und Metronom", preview: "Vorhören", about: "Titel" }
+function toolName(id) { return toolNames[id] || byId[id].name }
+
+// Mitgelieferte Arbeitsbereiche.
+const spaces = [
+    { name: "Eingeben", look: { properties: false, mixer: false, overview: false, timeline: false, palettes: true, view: 0, tucked: [] } },
+    { name: "Mischen", look: { properties: false, mixer: true, overview: false, timeline: true, palettes: false, view: 0, tucked: ["rest", "flat", "dot", "doubleDot", "tie", "group3"] } }
+]
+
+// Hilfe: Kennung, Titel, Suchwörter, Absätze.
+const help = [
+    ["start", "Erste Schritte", "anfang neu grundlagen", ["Neu legt eine Partitur mit Besetzung, Taktart und Tonart an. N beginnt das Schreiben, Esc kehrt zur Auswahl zurück.", "Beim Schreiben wählt eine Ziffer den Notenwert: 5 ist eine Viertel, 4 eine Achtel, 6 eine Halbe. C D E F G A H setzen den Ton, 0 setzt eine Pause.", "Das Befehlsfeld öffnet sich mit /. Dort findest du jeden Befehl nach seinem Namen."]],
+    ["schreiben", "Noten schreiben", "eingabe note pause wert dauer tippen", ["Ziffern 1 bis 9 wählen den Wert, ein Punkt punktiert. Der Ton landet in der Oktave, die am nächsten liegt.", "⇧ mit einem Buchstaben ergänzt den vorigen Akkord. Pfeil hoch und runter verschieben um einen Halbton, mit ⇧ um eine Stufe.", "Ein zweiter Klick auf Schreiben wählt eine andere Eingabeart, etwa erst die Tonhöhe und dann den Wert."]],
+    ["auswahl", "Auswählen und verschieben", "markieren kopieren ziehen bereich", ["Ein Klick wählt eine Note, ⇧-Klick alles bis zu einer anderen. Über Zeilen hinweg entsteht ein Block. ⌘-Klick nimmt einzelne Noten oder Zeichen dazu.", "Jeder Teil der Seite lässt sich ziehen oder mit den Pfeiltasten schieben. Doppelklick bearbeitet Texte an Ort und Stelle.", "⌥ mit einem Klick wählt nacheinander, was übereinander liegt."]],
+    ["teilungen", "Triolen und andere Teilungen", "triole duole quintole verhältnis klammer n-tole", ["⌘3 macht aus der gewählten Note eine Triole, ⌘5 eine Quintole. Beim Schreiben gilt die Teilung für die nächsten Noten.", "Freie Verhältnisse schreibst du ins Befehlsfeld, zum Beispiel 7:5.", "Zahl, Verhältnis und Klammer lassen sich im Menü der Teilung zeigen oder verstecken. Derselbe Befehl auf einer Triole löst sie wieder auf."]],
+    ["boegen", "Bögen", "legato haltebogen bindung bogen", ["T hält den Ton bis zur nächsten gleichen Note, S setzt einen Legatobogen über die Auswahl.", "Zwei gewählte Noten verschiedener Zeilen oder Stimmen verbindet S ebenfalls.", "Ein gewählter Bogen endet mit ⌥← oder ⌥→ eine Note früher oder später, mit ⇧ einen Takt."]],
+    ["dynamik", "Dynamik und Gabeln", "piano forte crescendo laut leise lautstärke", ["Schreibe mf, p < f oder cresc. ins Befehlsfeld. Eine Gabel reicht über die Auswahl.", "Die Wiedergabe folgt der Dynamik. Zwischen zwei Stärken wächst oder fällt sie über die ganze Gabel.", "Doppelklick auf eine Gabel öffnet Neigung, Öffnung und Text."]],
+    ["zeichen", "Artikulation und Verzierungen", "staccato akzent triller fermate palette symbol", ["⇧S setzt Staccato, ⇧N Tenuto, ⇧V Akzent, ⇧O Marcato. Alles Weitere steht in den Paletten und in den Eigenschaften.", "Ein Zeichen aus der Palette wirkt auf die Auswahl. Gezogen landet es dort, wo du es loslässt.", "Ein gewähltes Zeichen wird mit + und − größer oder kleiner."]],
+    ["tempo", "Tempo", "allegro ritardando metronom schneller langsamer", ["Zum Beispiel tempo 96, tempo Allegro, rit 90 oder a tempo im Befehlsfeld. Die Zahl hinter rit ist das Zieltempo.", "Das Übetempo oben ändert nur die Wiedergabe, nicht die Partitur."]],
+    ["text", "Liedtext und Texte", "singen silbe strophe text ausdruck probenmarke", ["L schreibt Liedtext unter die Noten. Leertaste geht zur nächsten Note, ein Bindestrich trennt Silben, ein Unterstrich dehnt.", "X setzt einen Text an die Zeile, M eine Probenmarke an den Takt."]],
+    ["akkorde", "Akkordsymbole", "harmonie changes griff", ["K öffnet die Eingabe über der Zeile, zum Beispiel Am7 oder C/E. Leertaste geht weiter.", "In den Eigenschaften lassen sich die Akkorde anhören oder als Noten ausschreiben."]],
+    ["takte", "Takte und Taktarten", "taktstrich auftakt taktart einfügen löschen", ["Das Menü Takte unten rechts fügt Takte ein, entfernt, teilt und verbindet sie.", "Der Dialog der Taktart nimmt auch 7/8 2+2+3, 5/8 als 3+2/8 oder 9/4 frei.", "auftakt 1/8 im Befehlsfeld verkürzt den ersten Takt."]],
+    ["tonart", "Tonarten und Schlüssel", "vorzeichen kreuz be schlüssel", ["Die Tonart gilt ab dem gewählten Takt. Im Dialog wählst du, ob Noten bleiben oder mitwandern und ob nur ein Instrument betroffen ist.", "J schreibt eine Note enharmonisch um."]],
+    ["form", "Wiederholungen und Sprünge", "klammer segno coda da capo", ["Wähle die Takte und schreibe wiederholung, klammer 1 oder segno ins Befehlsfeld. Die Wiedergabe folgt der Form.", "Eine unvollständige Form nennt die Wiedergabe mit dem Takt, an dem etwas fehlt."]],
+    ["seite", "Seite und Umbrüche", "layout papier rand umbruch abstand", ["Das Menü Seite unten rechts richtet Papier, Ränder, Notengröße und Abstände ein. neue zeile und neue seite setzen Umbrüche.", "Die Druckprobe zeigt, was auf dem Papier steht."]],
+    ["auszuege", "Partitur und Auszüge", "stimme stimmen transponierend", ["Unten rechts wechselst du zwischen Partitur und Auszug. Beide zeigen dieselben Noten, jede Änderung gilt für beide.", "Lagen von Zeichen folgen der Partitur, bis du sie im Auszug verschiebst. K koppelt sie wieder."]],
+    ["klang", "Wiedergabe und Mischer", "abspielen lautstärke panorama audio unit instrument effekt", ["Leertaste spielt ab der gewählten Note, noch einmal hält an. ⌥ Leertaste spielt dort weiter, wo die Pause begann.", "Im Mischer hat jedes Instrument Pegel, Panorama, Stumm, Solo, Effekte und auf Wunsch eine Audio Unit als Klang."]],
+    ["schlagzeug", "Schlagzeug", "drums set pads", ["In einer Schlagzeugzeile setzen Buchstaben und Pads die Schläge. Das Set mit Tasten, Köpfen und Plätzen öffnet set im Befehlsfeld."]],
+    ["austausch", "Import und Export", "musicxml midi pdf audio datei", ["Öffnen liest Vélin, MusicXML und MIDI. Ein Bericht nennt, was nicht übernommen wurde.", "Export schreibt PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML und MIDI."]],
+    ["anpassen", "Paletten, Tasten und Arbeitsbereiche", "einstellungen tastenkürzel werkzeugleiste anpassen", ["Eigene Paletten sammeln, was du oft brauchst, auch eigene Zeichen aus einem Befehl. Rechtsklick auf ein Zeichen nimmt es auf.", "Unter Voreinstellungen, Tasten belegst du jeden Befehl neu. Eine vergebene Taste wird vorher genannt.", "Rechtsklick auf ein Werkzeug blendet es aus. arbeitsbereich sichern Probe merkt sich die geöffneten Leisten."]]
+].map(h => ({ id: h[0], title: h[1], words: h[2], text: h[3] }))
+function article(id) { return help.find(h => h.id === id) || help[0] }
+function helpFor(text) {
+    const words = text.trim().toLowerCase().split(/\s+/).filter(w => w)
+    return help.filter(h => words.every(w => (h.title + " " + h.words + " " + h.text.join(" ")).toLowerCase().includes(w)))
+}
+// Artikel zu einem gewählten Zeichen.
+const topics = { slur: "boegen", dynamic: "dynamik", hairpin: "dynamik", tempo: "tempo", lyric: "text", text: "text", expression: "text", score: "text", mark: "text", chord: "akkorde", volta: "form", segno: "form", coda: "form", jump: "form", place: "form", meter: "takte", key: "tonart", clef: "tonart", turn: "tonart" }

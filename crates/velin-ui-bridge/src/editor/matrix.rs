@@ -4158,3 +4158,69 @@ fn ms143_a_slur_reaches_the_other_staff() {
     std::fs::remove_file(path).unwrap();
     assert!(drop(&mut back).1 > 80.);
 }
+/// MS-060: Zwei Zeichen verschiedener Größe bekommen gemeinsam 90 %.
+#[test]
+fn ms060_two_sizes_become_one_and_return() {
+    let mut e = new(4, "4/4", &["violin"]);
+    put(&mut e, 0, 0, 4, 0);
+    write(&mut e, "text", 0, "dolce");
+    write(&mut e, "text", 4 * Q, "cantabile");
+    let marks = found(&mut e, "text");
+    let [one, two] = [0, 1].map(|i| format!("mark/{}", marks[i]["id"].as_str().unwrap()));
+    let size = |part: &str, size: u16| json!({"op":"place","part":part,"size":size});
+    let all = |e: &mut Editor| state(e)["placements"].clone();
+    ok(&mut e, json!({"op":"place","part":one,"x":30,"y":-40}));
+    ok(&mut e, size(&one, 120));
+    ok(&mut e, size(&two, 70));
+    let before = json!({one.as_str():[30,-40,120],two.as_str():[0,0,70]});
+    assert_eq!(all(&mut e), before);
+    ok(
+        &mut e,
+        json!({"op":"each","list":[size(&one, 90),size(&two, 90)]}),
+    );
+    let both = json!({one.as_str():[30,-40,90],two.as_str():[0,0,90]});
+    assert_eq!(all(&mut e), both);
+    assert_eq!(all(&mut reopened(&mut e)), both);
+    // Ein Rückgängig stellt beide Größen her.
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(all(&mut e), before);
+    // 100 % hinterlässt keinen Eintrag, die Lage bleibt.
+    ok(&mut e, size(&one, 100));
+    ok(&mut e, size(&two, 100));
+    assert_eq!(all(&mut e), json!({one.as_str():[30,-40]}));
+    assert!(e.request(size(&one, 5).to_string().as_bytes())["error"].is_string());
+}
+/// MS-059: Fermate auf einer Note und auf der Pause eines leeren Takts.
+#[test]
+fn ms059_a_fermata_holds_a_note_and_an_empty_bar() {
+    let mut e = new(3, "4/4", &["violin"]);
+    put(&mut e, 0, 0, 4, -2);
+    put(&mut e, 0, 8 * Q, 4, -2);
+    let last = |e: &Editor| heard(e).last().unwrap().start;
+    let plain = last(&e);
+    say(&mut e, 0, "fermate 150%");
+    let held = last(&e);
+    assert!(held > plain);
+    // Irgendwo im leeren Takt gesetzt, gehört sie zu seiner Pause.
+    say(&mut e, 6 * Q, "fermate 150%");
+    assert!(last(&e) > held);
+    let marks = found(&mut e, "fermata");
+    let slots: Vec<_> = marks.iter().map(|m| m["slot"].clone()).collect();
+    assert_eq!(slots, [json!(0), json!(4 * Q)]);
+    // Sie steht über der Mitte des Takts.
+    let bar = state(&mut e)["bars"][1].clone();
+    let [left, right] = ["left", "right"].map(|k| bar[k].as_f64().unwrap());
+    let x = marks[1]["x"].as_f64().unwrap();
+    assert!(
+        (x - f64::midpoint(left, right)).abs() < 0.2 * (right - left),
+        "{x}"
+    );
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut back = Editor::new().unwrap();
+    ok(&mut back, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    let again = found(&mut back, "fermata");
+    let again: Vec<_> = again.iter().map(|m| m["slot"].clone()).collect();
+    assert_eq!(again, slots);
+}

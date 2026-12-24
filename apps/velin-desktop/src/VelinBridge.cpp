@@ -169,6 +169,42 @@ void VelinBridge::remember(const QVariantMap& values) {
         m_settings->setValue(QStringLiteral("window"),
                              QString::fromUtf8(text.toJson(QJsonDocument::Compact)));
 }
+QString VelinBridge::keyName(int key, int modifiers) const {
+    const auto kept = Qt::KeyboardModifiers(modifiers) & (Qt::ShiftModifier | Qt::ControlModifier |
+                                                          Qt::AltModifier | Qt::MetaModifier);
+    auto own = kept;
+    // Bei Satzzeichen gehört die Umschalttaste schon zum Zeichen.
+    if (key > Qt::Key_Space && key < Qt::Key_AsciiTilde + 1 &&
+        !(key >= Qt::Key_A && key <= Qt::Key_Z) && !(key >= Qt::Key_0 && key <= Qt::Key_9))
+        own.setFlag(Qt::ShiftModifier, false);
+    return QKeySequence(QKeyCombination(own, Qt::Key(key))).toString(QKeySequence::PortableText);
+}
+QString VelinBridge::keyLabel(const QString& name) const {
+    return QKeySequence(name, QKeySequence::PortableText).toString(QKeySequence::NativeText);
+}
+QString VelinBridge::storeSetup(const QUrl& file, const QVariantMap& values) const {
+    auto own = QJsonObject::fromVariantMap(values);
+    own.insert(QStringLiteral("format"), QStringLiteral("velin-setup"));
+    QSaveFile target(file.toLocalFile());
+    const auto text = QJsonDocument(own).toJson();
+    if (!target.open(QIODevice::WriteOnly) || target.write(text) != text.size() || !target.commit())
+        return QStringLiteral("Die Datei ließ sich nicht speichern: ") + target.errorString();
+    return {};
+}
+QVariantMap VelinBridge::readSetup(const QUrl& file) const {
+    const auto failed = [](const QString& text) {
+        return QVariantMap{{QStringLiteral("error"), text}};
+    };
+    QFile source(file.toLocalFile());
+    if (!source.open(QIODevice::ReadOnly))
+        return failed(QStringLiteral("Die Datei ließ sich nicht öffnen: ") + source.errorString());
+    if (source.size() > 1024 * 1024)
+        return failed(QStringLiteral("Diese Datei ist zu groß für eine Belegung."));
+    const auto own = QJsonDocument::fromJson(source.readAll()).object();
+    if (own[QStringLiteral("format")] != QStringLiteral("velin-setup"))
+        return failed(QStringLiteral("Das ist keine Belegung von Vélin."));
+    return own.toVariantMap();
+}
 void VelinBridge::attachPage(QObject* parent) {
     auto* item = qobject_cast<QQuickItem*>(parent);
     if (item && !m_page) {
