@@ -246,7 +246,7 @@ impl<'a> Sheet<'a> {
             }
             let wish = self.bars.iter().find(|b| b.row == row).map(|b| b.wrap);
             let forced = !page.endless && wish == Some(Wrap::Page);
-            let room = lowest - FIRST;
+            let room = lowest - FIRST - page.head;
             let height = lines[count - 1];
             if height > room {
                 // Eine zu hohe Akkolade bleibt vollständig auf der Seite.
@@ -265,7 +265,7 @@ impl<'a> Sheet<'a> {
             });
             let top = match next {
                 Some(top) if !forced && used < most && top + height + extra <= lowest => top,
-                None => FIRST + above,
+                None => FIRST + page.head + above,
                 Some(_) => {
                     sheet += 1;
                     used = 0;

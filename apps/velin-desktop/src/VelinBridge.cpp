@@ -6,11 +6,19 @@
 #include "velin/ui_bridge.h"
 
 #include <QDebug>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
+#include <QPdfWriter>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <algorithm>
+#include <iterator>
 
 bool VelinBridge::hasOutput() const {
 #ifdef Q_OS_MACOS
@@ -108,7 +116,10 @@ QString VelinBridge::exportPage(const QUrl& file, int bits) {
     if (!m_page || !file.isLocalFile())
         return QStringLiteral("Lokalen Speicherort wählen.");
     const auto path = file.toLocalFile();
-    if (QFileInfo(path).suffix().toLower() == QStringLiteral("wav")) {
+    const auto kind = QFileInfo(path).suffix().toLower();
+    if (const QStringList audio{QStringLiteral("wav"), QStringLiteral("flac"),
+                                QStringLiteral("m4a")};
+        audio.contains(kind)) {
         if (m_exporting)
             return QStringLiteral("Eine Audiodatei wird bereits erstellt.");
         // Fremde Instrumente spielen immer nur an einer Stelle.
@@ -126,10 +137,11 @@ QString VelinBridge::exportPage(const QUrl& file, int bits) {
         }
         m_exporting = true;
         m_exports.start([this, path, player, bits] {
-            const auto result = PianoOutput::wave(path, player.get(), bits);
+            const auto result = PianoOutput::save(path, player.get(), bits);
             emit waveFinished(result);
         });
-        return QStringLiteral("WAV wird erstellt …");
+        m_sound = kind.toUpper();
+        return m_sound + QStringLiteral(" wird erstellt …");
     }
     return m_page->exportFile(path);
 }
@@ -148,7 +160,8 @@ VelinBridge::VelinBridge(QObject* parent)
         [this](const QString& result) {
             m_exporting = false;
             m_instruments->offline(false);
-            emit audioExported(result.isEmpty() ? QStringLiteral("WAV gespeichert.") : result);
+            emit audioExported(result.isEmpty() ? m_sound + QStringLiteral(" gespeichert.")
+                                                : result);
         },
         Qt::QueuedConnection);
     m_previewStop.setSingleShot(true);
@@ -157,6 +170,86 @@ VelinBridge::VelinBridge(QObject* parent)
     if (!m_editor)
         qFatal("Unable to initialize the piano document");
     m_instruments = std::make_unique<Instruments>(m_editor);
+}
+
+QStringList VelinBridge::partFiles(const QUrl& folder, const QVariantList& parts) {
+    const auto list = ask({{QStringLiteral("op"), QStringLiteral("instruments")}});
+    const auto all = list[QStringLiteral("instruments")].toArray();
+    const auto title = m_page ? m_page->title() : QString();
+    QStringList files;
+    for (const auto& value : parts) {
+        const int part = value.toInt();
+        auto name = part < 0 ? title
+                             : title + QStringLiteral(" - ") +
+                                   all.at(part)[QStringLiteral("name")].toString();
+        name.replace(QRegularExpression(QStringLiteral(R"([/:\\])")), QStringLiteral("-"));
+        while (name.startsWith(QLatin1Char('.')))
+            name.remove(0, 1);
+        const QDir target(folder.toLocalFile());
+        auto path = target.filePath(name + QStringLiteral(".pdf"));
+        for (int i = 2; files.contains(path, Qt::CaseInsensitive); ++i)
+            path = target.filePath(QStringLiteral("%1 %2.pdf").arg(name).arg(i));
+        files.append(path);
+    }
+    return files;
+}
+QStringList VelinBridge::existing(const QStringList& files) const {
+    QStringList found;
+    std::ranges::copy_if(files, std::back_inserter(found),
+                         [](const QString& f) { return QFileInfo::exists(f); });
+    return found;
+}
+QString VelinBridge::exportParts(const QStringList& files, const QVariantList& parts) {
+    if (!m_page || parts.isEmpty() || (files.size() != 1 && files.size() != parts.size()))
+        return QStringLiteral("Wähle mindestens eine Stimme.");
+    const bool together = files.size() == 1;
+    const auto show = [&](int part) {
+        const auto wanted = part < 0 ? QJsonValue(QJsonValue::Null) : QJsonValue(part);
+        return !ask({{QStringLiteral("op"), QStringLiteral("lens")},
+                     {QStringLiteral("part"), wanted},
+                     {QStringLiteral("written"), part >= 0}})
+                    .contains(QStringLiteral("error"));
+    };
+    const auto error = QStringLiteral("Die Stimmen konnten nicht ausgegeben werden.");
+    if (!together) {
+        for (int i = 0; i < files.size(); ++i) {
+            if (!show(parts.at(i).toInt()))
+                return error;
+            if (const auto problem = m_page->exportFile(files.at(i)); !problem.isEmpty())
+                return problem;
+        }
+        return {};
+    }
+    QSaveFile file(files.constFirst());
+    if (!file.open(QIODevice::WriteOnly))
+        return file.errorString();
+    QPdfWriter pdf(&file);
+    std::unique_ptr<QPainter> painter;
+    for (const auto& part : parts) {
+        if (!show(part.toInt()))
+            return error;
+        const bool more = painter != nullptr;
+        if (!more) {
+            m_page->prepare(pdf, m_page->title());
+            painter = std::make_unique<QPainter>(&pdf);
+        }
+        if (!painter->isActive() || !m_page->print(pdf, *painter, more))
+            return error;
+    }
+    if (!painter->end())
+        return error;
+    painter.reset();
+    return file.commit() ? QString() : file.errorString();
+}
+void VelinBridge::enableTemplates(const QString& folder) {
+    m_templates = folder;
+}
+QString VelinBridge::templateFolder() const {
+    return m_templates;
+}
+bool VelinBridge::discardTemplate(const QString& name) {
+    const auto path = m_templates + QLatin1Char('/') + name + QStringLiteral(".velin");
+    return !m_templates.isEmpty() && !name.contains(QLatin1Char('/')) && QFile::moveToTrash(path);
 }
 
 QString VelinBridge::coreVersion() const {

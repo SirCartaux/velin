@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Dateien (DEC-0070): `editor/files.rs` mit `about`, `details`, `versions`, `restore`, `template`, `templates`, `create.template`, `place::adopt` für `style`. Fenster `aboutDialog`, `versionsDialog`, `templateDialog`, `partsDialog`. `VelinBridge::exportParts` schaltet die Ansicht um, der Aufrufer stellt sie wieder her. `PianoOutput::save` schreibt WAV, FLAC und AAC.
 - Leere Zeilen (DEC-0069): `ensemble::silent`, `place::sparing/keep`, `Sheet::hide/host`, dritte Angabe in `System` nur bei ausgeblendeten Zeilen, `ScorePage::isHidden`. Anfragen `paging` mit `sparing` und `keep`. Fenstertest `hidesSilentStaves`.
 - Gabeln, Nebennoten, Zählung (DEC-0068): `velin-playback/src/wedge.rs`, `editor/wedges.rs`, `labels::hairpin`, `signs::relative/neighbour/distance`, `place::count/numbers/recount`. Anfragen `wedge` und `count`, `paging` mit `every` und `bare`, `tupletnumber` mit `side`. Fenstertest `shapesHairpinsAndNumbers`.
 - Zeitwerkzeuge (DEC-0067): `editor/time.rs` (`open`, `trim`), `Work.gone`, Anfragen `trim` und `trade`, Feld `push` an `insert` und `enter`. Oberfläche: `tradeNotes`, `trimTime`, `closeUp`, `tellPlace`, `stopAndSelect`. Fenstertest `movesTime`.

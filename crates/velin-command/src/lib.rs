@@ -38,9 +38,9 @@ pub use commands::{
     Ensemble, InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, PitchChange,
     RedistributeMeasuresCommand, RemoveChordHeadCommand, ReplaceKindCommand, SetClefCommand,
     SetCreditsCommand, SetEnsembleCommand, SetEventValueCommand, SetFormCommand,
-    SetHeadPitchCommand, SetKeyCommand, SetMarksCommand, SetMeasuresCommand, SetMixerCommand,
-    SetTimeSignatureKeepCountCommand, SetViewsCommand, SplitMeasureCommand, TransposeCommand,
-    TransposeIssue, TransposeOperation,
+    SetHeadPitchCommand, SetKeyCommand, SetMarksCommand, SetMeasuresCommand, SetMetadataCommand,
+    SetMixerCommand, SetTimeSignatureKeepCountCommand, SetViewsCommand, SplitMeasureCommand,
+    TransposeCommand, TransposeIssue, TransposeOperation,
 };
 pub use error::CommandError;
 pub use group::CommandGroup;

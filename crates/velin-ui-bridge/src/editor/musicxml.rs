@@ -452,6 +452,7 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
     }) {
         document.metadata.author = author.text().chars().take(128).collect();
     }
+    details(root, &mut document.metadata);
     for (i, (name, short)) in names.into_iter().enumerate() {
         let part = &mut document.scores[0].instruments[i];
         part.transposition = transposition(parts[i].node);
@@ -1606,6 +1607,40 @@ fn signs(
     Ok(())
 }
 
+/// Untertitel, Textdichter, Rechte und eigene Felder einer Datei.
+fn details(root: &Node, metadata: &mut velin_model::Metadata) {
+    let clean = |text: &str, most: usize| -> String {
+        let line = text.replace(char::is_control, " ");
+        line.trim().chars().take(most).collect()
+    };
+    if let Some(own) = root.child("identification") {
+        let poet = own.all("creator").find(|c| {
+            let kind = c.attribute("type");
+            kind.is_some_and(|t| t == "lyricist" || t == "poet")
+        });
+        metadata.lyricist = poet.map(|p| clean(p.text(), 128)).unwrap_or_default();
+        let rights: Vec<_> = own.all("rights").map(|r| r.text()).collect();
+        metadata.rights = clean(&rights.join(" "), 256);
+        let fields = own.child("miscellaneous");
+        for field in fields.iter().flat_map(|m| m.all("miscellaneous-field")) {
+            let name = clean(field.attribute("name").unwrap_or(""), 256);
+            let known = metadata.fields.iter().any(|f| f.name == name);
+            if !name.is_empty() && !known && metadata.fields.len() < 64 {
+                let value = clean(field.text(), 256);
+                metadata
+                    .fields
+                    .push(velin_model::MetadataField { name, value });
+            }
+        }
+    }
+    let credit = root
+        .all("credit")
+        .find(|c| c.value("credit-type") == Some("subtitle"));
+    let subtitle = credit
+        .and_then(|c| c.value("credit-words"))
+        .map(|t| clean(t, 256));
+    metadata.subtitle = subtitle.filter(|s| !s.is_empty());
+}
 /// Schreibt Elemente mit Einrückung.
 pub(super) struct Out(String, usize);
 impl Out {
@@ -1727,11 +1762,38 @@ pub(super) fn export(document: &Document) -> Result<String> {
                 let name = escape(&document.metadata.author);
                 out.line(&format!("<creator type=\"composer\">{name}</creator>"));
             }
+            let about = &document.metadata;
+            if !about.lyricist.is_empty() {
+                let name = escape(&about.lyricist);
+                out.line(&format!("<creator type=\"lyricist\">{name}</creator>"));
+            }
+            if !about.rights.is_empty() {
+                out.leaf("rights", &about.rights);
+            }
             out.within("encoding", |out| {
                 out.leaf("software", "Vélin");
                 Ok(())
+            })?;
+            if about.fields.is_empty() {
+                return Ok(());
+            }
+            out.within("miscellaneous", |out| {
+                for field in &about.fields {
+                    let (name, value) = (escape(&field.name), escape(&field.value));
+                    out.line(&format!(
+                        "<miscellaneous-field name=\"{name}\">{value}</miscellaneous-field>"
+                    ));
+                }
+                Ok(())
             })
         })?;
+        if let Some(subtitle) = &document.metadata.subtitle {
+            out.within("credit page=\"1\"", |out| {
+                out.leaf("credit-type", "subtitle");
+                out.leaf("credit-words", subtitle);
+                Ok(())
+            })?;
+        }
         out.within("part-list", |out| {
             for (i, part) in score.instruments.iter().enumerate() {
                 out.within(&format!("score-part id=\"P{}\"", i + 1), |out| {

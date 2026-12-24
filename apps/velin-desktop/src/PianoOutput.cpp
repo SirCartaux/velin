@@ -4,10 +4,14 @@
 #include "velin/ui_bridge.h"
 
 #include <QDataStream>
+#include <QFileInfo>
 #include <QSaveFile>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 #ifdef Q_OS_MACOS
 #include <AudioToolbox/AudioToolbox.h>
@@ -180,12 +184,38 @@ QString PianoOutput::start(VelinPlayer* player, int slot) {
 #endif
 }
 
+namespace {
+/// Rechnet alles in ganze Zahlen um und reicht jeden Block weiter.
+template <typename Sink> bool drain(VelinPlayer* player, uint32_t width, Sink sink) {
+    std::array<float, 8192> samples{};
+    std::array<char, 24576> bytes{};
+    uint32_t slot = 0;
+    while (velin_player_remaining(player) > 0) {
+        const auto count = velin_player_render(player, samples.data(), 4096, &slot);
+        for (size_t i = 0; i < 2U * count; ++i) {
+            const auto v = static_cast<uint32_t>(
+                std::lrint(samples[i] * (width == 2U ? 32767.0F : 8388607.0F)));
+            for (size_t k = 0; k < width; ++k)
+                bytes[width * i + k] = static_cast<char>((v >> (8U * k)) & 255U);
+        }
+        if (count == 0 || !sink(bytes.data(), count))
+            return false;
+    }
+    return true;
+}
+const auto broken = QStringLiteral("Fehler beim Schreiben der Audiodaten.");
+}  // namespace
+
+QString PianoOutput::save(const QString& path, VelinPlayer* player, int bits) {
+    if (velin_player_remaining(player) == 0)
+        return QStringLiteral("Keine spielbaren Noten.");
+    return path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive) ? wave(path, player, bits)
+                                                                      : coded(path, player, bits);
+}
 QString PianoOutput::wave(const QString& path, VelinPlayer* player, int bits) {
     const auto width = bits == 16 ? 2U : 3U;
     const auto block = 2U * width;
     const auto frames = velin_player_remaining(player);
-    if (frames == 0)
-        return QStringLiteral("Keine spielbaren Noten.");
     if (frames > (std::numeric_limits<quint32>::max() - 36U) / block)
         return QStringLiteral("Die WAV-Datei wäre zu groß.");
     const auto size = static_cast<quint32>(frames * block);
@@ -201,22 +231,79 @@ QString PianoOutput::wave(const QString& path, VelinPlayer* player, int bits) {
         << quint16(block) << quint16(8U * width);
     out.writeRawData("data", 4);
     out << size;
-    std::array<float, 8192> samples{};
-    std::array<char, 24576> bytes{};
-    uint32_t slot = 0;
-    while (velin_player_remaining(player) > 0) {
-        const auto count = velin_player_render(player, samples.data(), 4096, &slot);
-        for (size_t i = 0; i < 2U * count; ++i) {
-            const auto v = static_cast<uint32_t>(
-                std::lrint(samples[i] * (width == 2U ? 32767.0F : 8388607.0F)));
-            for (size_t k = 0; k < width; ++k)
-                bytes[width * i + k] = static_cast<char>((v >> (8U * k)) & 255U);
-        }
+    const bool done = drain(player, width, [&](const char* bytes, uint32_t count) {
         const auto n = static_cast<qint64>(block * count);
-        if (count == 0 || file.write(bytes.data(), n) != n)
-            return QStringLiteral("Fehler beim Schreiben der Audiodaten.");
-    }
+        return file.write(bytes, n) == n;
+    });
+    if (!done)
+        return broken;
     if (out.status() != QDataStream::Ok || !file.commit())
         return file.errorString();
     return {};
+}
+QString PianoOutput::coded(const QString& path, VelinPlayer* player, int bits) {
+#ifdef Q_OS_MACOS
+    const bool flac = path.endsWith(QStringLiteral(".flac"), Qt::CaseInsensitive);
+    const auto width = bits == 16 ? 2U : 3U;
+    const auto block = 2U * width;
+    // Erst die fertige Datei tritt an die Stelle einer vorhandenen.
+    const QTemporaryDir folder(QFileInfo(path).absolutePath() + QStringLiteral("/.velin-XXXXXX"));
+    if (!folder.isValid())
+        return folder.errorString();
+    const auto draft = folder.filePath(QStringLiteral("audio"));
+    AudioStreamBasicDescription wanted{};
+    wanted.mSampleRate = 48000;
+    wanted.mChannelsPerFrame = 2;
+    wanted.mFormatID = flac ? kAudioFormatFLAC : kAudioFormatMPEG4AAC;
+    if (flac)
+        wanted.mFormatFlags = bits == 16 ? kAppleLosslessFormatFlag_16BitSourceData
+                                         : kAppleLosslessFormatFlag_24BitSourceData;
+    const auto url = QUrl::fromLocalFile(draft).toCFURL();
+    ExtAudioFileRef file = nullptr;
+    const auto made = ExtAudioFileCreateWithURL(url, flac ? kAudioFileFLACType : kAudioFileM4AType,
+                                                &wanted, nullptr, kAudioFileFlags_EraseFile, &file);
+    CFRelease(url);
+    if (made != noErr)
+        return QStringLiteral("Dieses Audioformat steht auf diesem Mac nicht bereit.");
+    const AudioStreamBasicDescription pcm{48000,
+                                          kAudioFormatLinearPCM,
+                                          kLinearPCMFormatFlagIsSignedInteger |
+                                              kAudioFormatFlagIsPacked,
+                                          block,
+                                          1,
+                                          block,
+                                          2,
+                                          8U * width,
+                                          0};
+    bool good = ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, sizeof(pcm),
+                                        &pcm) == noErr;
+    if (good && !flac) {
+        AudioConverterRef converter = nullptr;
+        UInt32 size = sizeof(converter);
+        const UInt32 rate = 256000;
+        good = ExtAudioFileGetProperty(file, kExtAudioFileProperty_AudioConverter, &size,
+                                       &converter) == noErr &&
+               AudioConverterSetProperty(converter, kAudioConverterEncodeBitRate, sizeof(rate),
+                                         &rate) == noErr;
+        CFArrayRef none = nullptr;
+        good = good && ExtAudioFileSetProperty(file, kExtAudioFileProperty_ConverterConfig,
+                                               sizeof(none), static_cast<void*>(&none)) == noErr;
+    }
+    good = good && drain(player, width, [&](const char* bytes, uint32_t count) {
+               // Die Schnittstelle liest nur, nimmt aber keinen konstanten Zeiger.
+               AudioBufferList list{1, {{2, block * count, const_cast<char*>(bytes)}}};
+               return ExtAudioFileWrite(file, count, &list) == noErr;
+           });
+    good = ExtAudioFileDispose(file) == noErr && good;
+    if (!good)
+        return broken;
+    std::error_code problem;
+    std::filesystem::rename(draft.toStdString(), path.toStdString(), problem);
+    return problem ? QString::fromStdString(problem.message()) : QString();
+#else
+    Q_UNUSED(path)
+    Q_UNUSED(player)
+    Q_UNUSED(bits)
+    return QStringLiteral("Dieses Audioformat gibt es bisher nur auf dem Mac.");
+#endif
 }

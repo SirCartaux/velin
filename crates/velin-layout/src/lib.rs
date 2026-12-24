@@ -135,6 +135,8 @@ pub struct Page {
     pub endless: bool,
     /// A new signature is printed without naturals for the old one.
     pub bare: bool,
+    /// Further room below the title on the first page.
+    pub head: f64,
 }
 impl Default for Page {
     fn default() -> Self {
@@ -143,6 +145,7 @@ impl Default for Page {
             lowest: 1420.,
             endless: false,
             bare: false,
+            head: 0.,
         }
     }
 }

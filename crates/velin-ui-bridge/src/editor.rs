@@ -4,6 +4,7 @@ mod bars;
 mod clefs;
 mod ensemble;
 mod expression;
+mod files;
 mod fonts;
 mod form;
 mod grace;
@@ -134,6 +135,9 @@ enum Request {
         /// Kennungen der Instrumente, ohne Angabe ein Klavier.
         #[serde(default)]
         ensemble: Vec<String>,
+        /// Datei einer eigenen Vorlage, sie bestimmt dann die Besetzung.
+        #[serde(default)]
+        template: Option<PathBuf>,
     },
     /// Verteilt eine Zeile oder fasst mehrere zusammen.
     Arrange(arrange::Arrange),
@@ -168,6 +172,26 @@ enum Request {
     Credits {
         title: String,
         author: String,
+    },
+    /// Alle Werkangaben samt eigenen Feldern, zum Lesen und Ändern.
+    About,
+    Details(files::Details),
+    /// Frühere Fassungen der offenen Datei, und eine davon zurückholen.
+    Versions,
+    Restore {
+        index: usize,
+    },
+    /// Sichert die Besetzung ohne Noten als Vorlage.
+    Template {
+        path: PathBuf,
+    },
+    /// Vorlagen eines Ordners.
+    Templates {
+        path: PathBuf,
+    },
+    /// Papier und Stil einer anderen Partitur.
+    Style {
+        path: PathBuf,
     },
     /// Versetzt einen Teil der Seite gegenüber seiner gesetzten Lage.
     Place(place::Place),
@@ -423,22 +447,7 @@ impl Editor {
             ensemble,
         )?)?;
         session.mark_saved();
-        Ok(Self {
-            clipboard: None,
-            layout: Vec::new(),
-            lens: lens::Lens::default(),
-            linear: false,
-            transport: Transport::default(),
-            audition: RefCell::default(),
-            unfold: Default::default(),
-            desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
-            link: view::Link::default(),
-            bank: None,
-            hall: false,
-            session,
-            file: None,
-            recovery: None,
-        })
+        Ok(Self::around(session, None))
     }
     fn replace(&mut self, mut other: Self) {
         other.clipboard = self.clipboard.take();
@@ -457,6 +466,10 @@ impl Editor {
             | Request::Recover { .. }
             | Request::Forget { .. }
             | Request::Backup
+            | Request::About
+            | Request::Versions
+            | Request::Template { .. }
+            | Request::Templates { .. }
             | Request::Transport(_)
             | Request::Import { .. }
             | Request::Musicxml { .. }
@@ -523,11 +536,15 @@ impl Editor {
                 title,
                 key,
                 mut ensemble,
+                template,
             } => {
                 if ensemble.is_empty() {
                     ensemble.push("piano".to_owned());
                 }
                 let mut created = Self::create(count, &meter, &title, &ensemble)?;
+                if let Some(path) = template {
+                    created.session = files::from_template(&path, created.session.document())?;
+                }
                 if !key.trim().is_empty() {
                     let signatures = vec![key::parse(&key)?; count];
                     let score = &created.session.document().scores[0];
@@ -595,6 +612,12 @@ impl Editor {
                             author.into(),
                         )))?;
                 }
+            }
+            Request::Details(wish) => files::describe(&mut self.session, &wish)?,
+            Request::Restore { index } => self.restore(index)?,
+            Request::Style { path } => {
+                let other = velin_format::read_velin(&path)?.document;
+                place::adopt(&mut self.session, &self.lens, &other)?;
             }
             Request::Breaks { list } => place::breaks(&mut self.session, &self.lens, &list)?,
             Request::Lock { on } => {
@@ -678,22 +701,8 @@ impl Editor {
                 if hash != velin_format::file_sha256(&path)? {
                     return Err("Datei wurde während des Lesens geändert".into());
                 }
-                let mut candidate = Self {
-                    clipboard: None,
-                    layout: Vec::new(),
-                    lens: lens::Lens::default(),
-                    linear: false,
-                    transport: Transport::default(),
-                    audition: RefCell::default(),
-                    unfold: Default::default(),
-                    desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
-                    link: view::Link::default(),
-                    bank: None,
-                    hall: false,
-                    session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
-                    file: Some((path, hash)),
-                    recovery: None,
-                };
+                let session = DocumentSession::from_saved(loaded.document, loaded.revision)?;
+                let mut candidate = Self::around(session, Some((path, hash)));
                 candidate.snapshot()?;
                 self.replace(candidate);
             }
@@ -781,6 +790,13 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
+            Request::About => files::details(&self.session.document().metadata),
+            Request::Versions => files::versions(self.file.as_ref().map(|f| f.0.as_path())),
+            Request::Template { path } => {
+                self.template(&path)?;
+                Value::Null
+            }
+            Request::Templates { path } => files::templates(&path),
             Request::Voices { strip, place } => self.voices(strip, place)?,
             Request::Recorded { on } => {
                 self.bank = if on { sounds::bank() } else { None };
@@ -862,6 +878,7 @@ impl Editor {
                     Request::New
                     | Request::Create { .. }
                     | Request::Open { .. }
+                    | Request::Restore { .. }
                     | Request::Save { .. }
                     | Request::Discard => recovery::Effect::Settled,
                     _ => recovery::Effect::Edit,

@@ -112,22 +112,8 @@ impl Editor {
         let (Some(document), Some(revision)) = (content.document, content.revision) else {
             return Err("Diese Sicherung enthält keinen vollständigen Stand.".into());
         };
-        let mut candidate = Self {
-            audition: Default::default(),
-            bank: None,
-            hall: false,
-            linear: false,
-            transport: Default::default(),
-            unfold: Default::default(),
-            desk: std::cell::RefCell::new(std::sync::Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
-            clipboard: None,
-            layout: Vec::new(),
-            lens: super::lens::Lens::default(),
-            link: super::view::Link::default(),
-            session: DocumentSession::from_recovered(document, revision)?,
-            file: None,
-            recovery: None,
-        };
+        let session = DocumentSession::from_recovered(document, revision)?;
+        let mut candidate = Self::around(session, None);
         let view = candidate.snapshot()?;
         self.replace(candidate);
         if let Some(recovery) = &self.recovery {

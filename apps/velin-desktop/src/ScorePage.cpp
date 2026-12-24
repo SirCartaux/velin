@@ -27,6 +27,32 @@ void stroke(QPainterPath& path, QPointF from, QPointF to, qreal width) {
     path.lineTo(from - normal);
     path.closeSubpath();
 }
+/// Werkangaben im Format, das PDF-Programme und Archive lesen.
+QByteArray describe(const QString& title, const QString& subtitle, const QString& author,
+                    const QString& lyricist, const QString& rights) {
+    const auto item = [](const char* name, const char* list, const QString& text) {
+        if (text.isEmpty())
+            return QString();
+        const auto tag = QLatin1StringView(name);
+        const auto kind = QLatin1StringView(list);
+        const bool alternative = kind == QLatin1StringView("Alt");
+        return QStringLiteral("<dc:%1><rdf:%2><rdf:li%3>%4</rdf:li></rdf:%2></dc:%1>")
+            .arg(tag, kind, alternative ? QStringLiteral(" xml:lang=\"x-default\"") : QString(),
+                 text.toHtmlEscaped());
+    };
+    return (QStringLiteral("<?xpacket begin=\"\uFEFF\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>"
+                           "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">"
+                           "<rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">"
+                           "<rdf:Description rdf:about=\"\""
+                           " xmlns:dc=\"http://purl.org/dc/elements/1.1/\""
+                           " xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\">") +
+            item("title", "Alt", title) + item("description", "Alt", subtitle) +
+            item("creator", "Seq", author) + item("contributor", "Bag", lyricist) +
+            item("rights", "Alt", rights) +
+            QStringLiteral("<xmp:CreatorTool>Vélin</xmp:CreatorTool></rdf:Description></rdf:RDF>"
+                           "</x:xmpmeta><?xpacket end=\"w\"?>"))
+        .toUtf8();
+}
 QFont font(const QString& name, int size) {
     QFont result(name);
     result.setPixelSize(size);
@@ -238,6 +264,13 @@ void ScorePage::setFrame(const QJsonObject& frame) {
     m_frame.right = page[QStringLiteral("right")].toDouble(1040);
     const auto paper = page[QStringLiteral("mm")].toArray();
     m_frame.paper = {paper.at(0).toDouble(210), paper.at(1).toDouble(297)};
+    m_frame.weight = page[QStringLiteral("weight")].toDouble(100) / 100;
+    if (page[QStringLiteral("face")].toInt() == 1)
+        m_frame.face = QStringLiteral("Inter");
+    const auto texts = page[QStringLiteral("texts")].toArray();
+    m_frame.subtitle = texts.at(0).toString();
+    m_frame.lyricist = texts.at(1).toString();
+    m_frame.rights = texts.at(2).toString();
     m_geometry = {};
     m_marks = {};
     m_layout.clear();
@@ -288,7 +321,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         const auto& line = m_frame.staves.at(staff);
         const auto y = staffY(row, staff);
         for (int i = -2; i <= 2; ++i)
-            stroke(lines, {left, y + i * sp}, {end, y + i * sp}, 0.1 * sp);
+            stroke(lines, {left, y + i * sp}, {end, y + i * sp}, 0.1 * sp * m_frame.weight);
         // Wechselt eine Zeile den Schlüssel, nennt ihn jeder Takt selbst.
         const auto look = [&](int bar) {
             return m_geometry.at(bar)[QStringLiteral("clefs")].toArray().at(staff).toObject();
@@ -350,7 +383,8 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
     }
     const qreal top = staffY(row, 0);
     if (shown.size() > 1)
-        stroke(lines, {left, top - 2 * sp}, {left, staffY(row, staves - 1) + 2 * sp}, 0.16 * sp);
+        stroke(lines, {left, top - 2 * sp}, {left, staffY(row, staves - 1) + 2 * sp},
+               0.16 * sp * m_frame.weight);
     for (int k = 0; k < count; ++k) {
         const auto bar = m_geometry.at(first + k);
         const qreal x = bar[QStringLiteral("right")].toDouble();
@@ -366,8 +400,8 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             for (const int staff : shown) {
                 const qreal y = staffY(row, staff);
                 stroke(lines, {from, y}, {to, y}, sp);
-                stroke(lines, {from, y - sp}, {from, y + sp}, 0.16 * sp);
-                stroke(lines, {to, y - sp}, {to, y + sp}, 0.16 * sp);
+                stroke(lines, {from, y - sp}, {from, y + sp}, 0.16 * sp * m_frame.weight);
+                stroke(lines, {to, y - sp}, {to, y + sp}, 0.16 * sp * m_frame.weight);
                 lines.addPath(number.translated(middle, y - 3.1 * sp));
             }
         }
@@ -410,7 +444,8 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                         if (dotted)
                             lines.addEllipse(QPointF(x, at), 0.16 * sp, 0.16 * sp);
                         else
-                            stroke(lines, {x, at}, {x, std::min(at + 0.5 * sp, low)}, 0.16 * sp);
+                            stroke(lines, {x, at}, {x, std::min(at + 0.5 * sp, low)},
+                                   0.16 * sp * m_frame.weight);
                     }
                 }
             }
@@ -436,7 +471,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             lines.addPath(fit.map(brace));
         } else {
             const qreal x = left - 0.95 * sp;
-            stroke(lines, {x, from - 0.2 * sp}, {x, to + 0.2 * sp}, 0.45 * sp);
+            stroke(lines, {x, from - 0.2 * sp}, {x, to + 0.2 * sp}, 0.45 * sp * m_frame.weight);
             appendGlyph(lines, QStringLiteral("\uE003"), x - 0.225 * sp, from - 0.2 * sp);
             appendGlyph(lines, QStringLiteral("\uE004"), x - 0.225 * sp, to + 0.2 * sp);
         }
@@ -607,8 +642,7 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         for (const auto& piece : m.value(QStringLiteral("runs")).toArray()) {
             const auto run = piece.toArray();
             const int style = run.at(4).toInt();
-            auto face = font(
-                style == 3 ? QStringLiteral("Bravura") : QStringLiteral("Source Serif 4"), 100);
+            auto face = font(style == 3 ? QStringLiteral("Bravura") : m_frame.face, 100);
             face.setItalic(style == 1);
             if (style == 2)
                 face.setWeight(QFont::DemiBold);
@@ -624,7 +658,7 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         if (const auto box = m.value(QStringLiteral("box")).toArray(); !box.isEmpty()) {
             const QRectF frame(box.at(0).toDouble(), y + box.at(1).toDouble(), box.at(2).toDouble(),
                                box.at(3).toDouble());
-            const qreal width = 0.16 * sp;
+            const qreal width = 0.16 * sp * m_frame.weight;
             const qreal half = width / 2;
             stroke(expression, frame.topLeft() - QPointF(half, 0),
                    frame.topRight() + QPointF(half, 0), width);
@@ -638,7 +672,8 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             const int row = line.at(0).toInt();
             const qreal middle = staffY(row, staff);
             stroke(own[row], {line.at(1).toDouble(), middle + line.at(2).toDouble()},
-                   {line.at(3).toDouble(), middle + line.at(4).toDouble()}, 0.13 * sp);
+                   {line.at(3).toDouble(), middle + line.at(4).toDouble()},
+                   0.13 * sp * m_frame.weight);
         }
         for (const auto& piece : m.value(QStringLiteral("waves")).toArray()) {
             const auto wave = piece.toArray();
@@ -653,7 +688,8 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             const auto dash = piece.toArray();
             const int row = dash.at(0).toInt();
             const QPointF at(dash.at(1).toDouble(), staffY(row, staff) + dash.at(2).toDouble() - 5);
-            stroke(own[row], at - QPointF(3.2, 0), at + QPointF(3.2, 0), 0.15 * sp);
+            stroke(own[row], at - QPointF(3.2, 0), at + QPointF(3.2, 0),
+                   0.15 * sp * m_frame.weight);
         }
         for (const auto& piece : m.value(QStringLiteral("dashed")).toArray()) {
             const auto line = piece.toArray();
@@ -661,7 +697,8 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             const qreal height = staffY(row, staff) + line.at(2).toDouble();
             const qreal to = line.at(3).toDouble();
             for (qreal from = line.at(1).toDouble(); from < to; from += 13)
-                stroke(own[row], {from, height}, {std::min(from + 7, to), height}, 0.13 * sp);
+                stroke(own[row], {from, height}, {std::min(from + 7, to), height},
+                       0.13 * sp * m_frame.weight);
         }
         for (const auto& piece : m.value(QStringLiteral("lines")).toArray()) {
             const auto line = piece.toArray();
@@ -721,7 +758,7 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                 expression.addText(x + 12, base, font(QStringLiteral("Inter"), 15),
                                    QStringLiteral("= ") + value);
             } else {
-                auto italic = font(QStringLiteral("Source Serif 4"), 18);
+                auto italic = font(m_frame.face, 18);
                 italic.setItalic(true);
                 auto label = m.value(QStringLiteral("text")).toString(value);
                 if (label.startsWith(QStringLiteral("rit")))
@@ -757,27 +794,50 @@ void ScorePage::rebuildTitle() {
         path.addText(0, y, face, text);
         return path.translated(middle - path.boundingRect().center().x(), 0);
     };
-    const auto small = font(QStringLiteral("Source Serif 4"), 22);
+    const auto small = font(m_frame.face, 22);
     place(m_runningTitle, m_headerParts, QStringLiteral("running"), 1,
           centred(small, 94,
                   QFontMetrics(small).elidedText(m_title, Qt::ElideMiddle,
                                                  static_cast<int>(m_frame.width - 340))));
-    auto titleFont = font(QStringLiteral("Source Serif 4"), 45);
+    auto titleFont = font(m_frame.face, 45);
     titleFont.setWeight(QFont::DemiBold);
     place(m_header, m_headerParts, QStringLiteral("title"), 0,
           centred(titleFont, 104,
                   QFontMetrics(titleFont).elidedText(m_title, Qt::ElideMiddle,
                                                      static_cast<int>(m_frame.width - 180))));
-    if (!m_author.isEmpty()) {
-        const auto authorFont = font(QStringLiteral("Source Serif 4"), 20);
-        const auto name = QFontMetrics(authorFont).elidedText(m_author, Qt::ElideRight, 380);
-        QPainterPath author;
-        author.addText(0, 137, authorFont, name);
-        place(m_header, m_headerParts, QStringLiteral("author"), 0,
-              author.translated(m_frame.right - author.boundingRect().right(), 0));
+    const auto plain = font(m_frame.face, 20);
+    const auto side = [&](const char* name, const QString& text, bool right) {
+        QPainterPath path;
+        path.addText(0, 137, plain, QFontMetrics(plain).elidedText(text, Qt::ElideRight, 380));
+        const auto box = path.boundingRect();
+        const auto x =
+            right ? m_frame.right - box.right() : m_frame.width - m_frame.right - box.left();
+        place(m_header, m_headerParts, QLatin1StringView(name), 0, path.translated(x, 0));
+    };
+    if (!m_author.isEmpty())
+        side("author", m_author, true);
+    if (!m_frame.lyricist.isEmpty())
+        side("lyricist", m_frame.lyricist, false);
+    const bool own = !m_frame.subtitle.isEmpty();
+    if (own) {
+        // Zwischen Textdichter und Komponist bleibt der Platz frei.
+        const bool sided = !m_author.isEmpty() || !m_frame.lyricist.isEmpty();
+        const auto face = font(m_frame.face, 23);
+        const auto room = m_frame.width - (sided ? 2. * 420 : 180.);
+        place(m_header, m_headerParts, QStringLiteral("subtitle"), 0,
+              centred(face, 137,
+                      QFontMetrics(face).elidedText(m_frame.subtitle, Qt::ElideRight,
+                                                    static_cast<int>(room))));
     }
     place(m_header, m_headerParts, QStringLiteral("label"), 0,
-          centred(font(QStringLiteral("Inter"), 17), 137, m_frame.label));
+          centred(font(QStringLiteral("Inter"), 17), own ? 164 : 137, m_frame.label));
+    if (!m_frame.rights.isEmpty()) {
+        const auto face = font(m_frame.face, 14);
+        const auto text = QFontMetrics(face).elidedText(m_frame.rights, Qt::ElideRight,
+                                                        static_cast<int>(m_frame.width - 180));
+        place(m_header, m_headerParts, QStringLiteral("rights"), 0,
+              centred(face, m_frame.height - 42, text));
+    }
 }
 QPointF ScorePage::offset(const QString& name) const {
     return m_placements.value(name);
@@ -936,6 +996,31 @@ void ScorePage::paint(QPainter* painter) {
         painter->restore();
     }
 }
+void ScorePage::prepare(QPdfWriter& pdf, const QString& title) const {
+    pdf.setTitle(title);
+    pdf.setCreator(QStringLiteral("Vélin"));
+    pdf.setDocumentXmpMetadata(
+        describe(title, m_frame.subtitle, m_author, m_frame.lyricist, m_frame.rights));
+    pdf.setResolution(1200);
+    pdf.setPageSize(QPageSize(m_frame.paper, QPageSize::Millimeter));
+    pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
+}
+bool ScorePage::print(QPdfWriter& pdf, QPainter& painter, bool more) const {
+    const int count = pages();
+    if (!count || m_bars.size() != m_frame.staves.size() * m_geometry.size())
+        return false;
+    // Jede Ansicht hat ihr eigenes Papier.
+    if (more)
+        pdf.setPageSize(QPageSize(m_frame.paper, QPageSize::Millimeter));
+    for (int page = 0; page < count; ++page) {
+        if ((page || more) && !pdf.newPage())
+            return false;
+        painter.save();
+        draw(painter, pdf.width() / m_frame.width, false, page);
+        painter.restore();
+    }
+    return true;
+}
 QString ScorePage::exportFile(const QString& fileName) const {
     const auto suffix = QFileInfo(fileName).suffix().toLower();
     if (suffix != QStringLiteral("pdf") && suffix != QStringLiteral("svg") &&
@@ -972,21 +1057,9 @@ QString ScorePage::exportFile(const QString& fileName) const {
     const auto error = QStringLiteral("Die Notenseite konnte nicht ausgegeben werden.");
     if (suffix == QStringLiteral("pdf")) {
         QPdfWriter pdf(&file);
-        pdf.setTitle(m_title);
-        pdf.setResolution(1200);
-        pdf.setPageSize(QPageSize(m_frame.paper, QPageSize::Millimeter));
-        pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
+        prepare(pdf, m_title);
         QPainter painter(&pdf);
-        if (!painter.isActive())
-            return error;
-        for (int page = 0; page < pages; ++page) {
-            if (page && !pdf.newPage())
-                return error;
-            painter.save();
-            draw(painter, pdf.width() / m_frame.width, false, page);
-            painter.restore();
-        }
-        if (!painter.end())
+        if (!painter.isActive() || !print(pdf, painter, false) || !painter.end())
             return error;
     } else {
         QSvgGenerator svg;

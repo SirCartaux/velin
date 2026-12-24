@@ -27,8 +27,9 @@ pub mod xml;
 pub use error::FormatError;
 pub use journal::{Journal, JournalBase, JournalRecovery, journal_in_use, recover_journal};
 pub use package::{
-    FORMAT_NAME, FORMAT_VERSION, LoadedDocument, MEASURES_PER_BLOCK, SaveReport, create_velin,
-    file_sha256, read_folder, read_velin, save_velin, write_folder, write_velin,
+    BACKUPS, FORMAT_NAME, FORMAT_VERSION, LoadedDocument, MEASURES_PER_BLOCK, SaveReport,
+    backup_path, create_velin, file_sha256, read_folder, read_velin, save_velin, write_folder,
+    write_velin,
 };
 
 /// Schreibt eine Datei vollständig neben das Ziel und ersetzt es dann.

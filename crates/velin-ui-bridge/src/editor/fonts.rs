@@ -10,6 +10,22 @@ const SERIF: [u16; 95] = [
     598, 496, 267, 270, 267, 496, 472, 400, 460, 524, 432, 520, 440, 316, 468, 546, 264, 248, 488,
     264, 800, 546, 480, 528, 504, 372, 388, 300, 552, 476, 720, 452, 480, 410, 328, 276, 328, 500,
 ];
+/// Inter in derselben Einheit, für Seiten in Grotesk.
+const SANS: [u16; 95] = [
+    219, 195, 211, 571, 550, 792, 534, 121, 253, 253, 438, 574, 195, 376, 195, 261, 556, 305, 536,
+    531, 579, 509, 521, 516, 519, 521, 195, 193, 574, 574, 574, 449, 942, 595, 604, 660, 651, 559,
+    532, 676, 672, 187, 505, 546, 510, 832, 709, 685, 549, 685, 578, 550, 589, 660, 595, 884, 580,
+    596, 595, 253, 260, 253, 338, 432, 221, 490, 546, 497, 546, 512, 237, 546, 521, 153, 156, 414,
+    153, 804, 521, 517, 546, 546, 263, 447, 230, 521, 487, 719, 476, 487, 446, 333, 210, 333, 574,
+];
+thread_local! {
+    /// Die Schriftart der Ansicht, die gerade gesetzt wird.
+    static PLAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Alle folgenden Breiten gelten für Grotesk oder wieder für Serifen.
+pub(super) fn choose(plain: bool) {
+    PLAIN.set(plain);
+}
 /// Schnitt eines Textstücks auf der Seite.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Style {
@@ -65,7 +81,16 @@ pub(super) fn width(text: &str, size: f64, style: Style) -> f64 {
 }
 /// Breite in Seiteneinheiten bei `size`.
 pub(super) fn serif(text: &str, size: f64) -> f64 {
+    let plain = PLAIN.get();
     let width = |c: char| match c {
+        ' '..='~' if plain => SANS[c as usize - 32],
+        'ä' if plain => 490,
+        'ö' if plain => 517,
+        'ü' if plain => 521,
+        'Ä' if plain => 595,
+        'Ö' if plain => 685,
+        'Ü' if plain => 660,
+        'ß' if plain => 516,
         ' '..='~' => SERIF[c as usize - 32],
         'ä' => 460,
         'ö' => 480,

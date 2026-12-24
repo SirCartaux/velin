@@ -75,8 +75,8 @@ pub use rhythm::{
     notated_duration,
 };
 pub use structure::{
-    Document, Instrument, InstrumentChange, Metadata, SchemaVersion, Score, Section, Staff,
-    StaffFamily, StaffMeasure, StaffType, VoiceNumber, Voices,
+    Document, Instrument, InstrumentChange, Metadata, MetadataField, SchemaVersion, Score, Section,
+    Staff, StaffFamily, StaffMeasure, StaffType, VoiceNumber, Voices,
 };
 pub use style::{Style, StyleSetting, StyleValue};
 pub use validation::{ValidationCode, ValidationError};

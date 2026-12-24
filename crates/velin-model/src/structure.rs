@@ -47,6 +47,15 @@ impl SchemaVersion {
     }
 }
 
+/// Ein frei benanntes Feld der Werkangaben, etwa „Werkverzeichnis“.
+#[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MetadataField {
+    /// Name des Felds.
+    pub name: String,
+    /// Wert des Felds.
+    pub value: String,
+}
+
 /// Dokumentmetadaten nach D01.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Metadata {
@@ -60,6 +69,12 @@ pub struct Metadata {
     pub rights: String,
     /// Sprache des Dokuments.
     pub language: String,
+    /// Textdichter.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub lyricist: String,
+    /// Eigene Felder in ihrer Reihenfolge.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<MetadataField>,
 }
 
 impl Metadata {
@@ -77,6 +92,8 @@ impl Metadata {
             author: author.into(),
             rights: rights.into(),
             language: language.into(),
+            lyricist: String::new(),
+            fields: Vec::new(),
         }
     }
 }

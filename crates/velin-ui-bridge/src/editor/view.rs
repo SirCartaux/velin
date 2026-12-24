@@ -296,6 +296,7 @@ impl Editor {
         let ties = notes::Ties::new(score);
         let mut signs = signs::Signs::read(score)?;
         let mut links = links::Links::read(score)?;
+        fonts::choose(place::format(doc, &self.lens).plain);
         let texts = lyrics::Texts::read(score);
         let octaves = spans::Octaves::read(score, &grid)?;
         for (line, staff) in score.staves().enumerate() {

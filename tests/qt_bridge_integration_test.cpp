@@ -18,6 +18,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -25,6 +26,7 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
@@ -32,6 +34,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -75,6 +78,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void movesTime();
     void shapesHairpinsAndNumbers();
     void hidesSilentStaves();
+    void keepsWorkDetails();
+    void exportsPartsAndSounds();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -3713,13 +3718,323 @@ void QtBridgeIntegrationTest::opensParts() {
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                       button->mapToScene(QPointF(10, 10)).toPoint());
     QTRY_VERIFY(menu->property("opened").toBool());
-    QCOMPARE(menu->property("count").toInt(), 7);
+    QCOMPARE(menu->property("count").toInt(), 8);
     photo("part");
     keys({Qt::Key_Escape});
     command("partitur");
     // Zurück in der Partitur klingt alles wie zuvor, nur mit dem neuen Ton.
     QCOMPARE(shown(), QStringLiteral("0:0 0:1 0:1 2:-3"));
     QCOMPARE(window->property("staff").toInt(), 0);
+}
+
+namespace {
+/// Fenster mit eigener Brücke, wie das Programm es öffnet.
+struct Bench {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    std::unique_ptr<QObject> root;
+    QQuickWindow* window = nullptr;
+    bool open() {
+        engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                             VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+        root.reset(component.create());
+        window = qobject_cast<QQuickWindow*>(root.get());
+        if (!window)
+            return false;
+        window->resize(1200, 850);
+        return QTest::qWaitForWindowExposed(window);
+    }
+    QJsonObject send(const QJsonObject& command) {
+        const auto text = QJsonDocument(command).toJson(QJsonDocument::Compact);
+        return QJsonDocument::fromJson(bridge.request(QString::fromUtf8(text)).toUtf8()).object();
+    }
+    QQuickItem* item(const QString& name) {
+        const std::function<QQuickItem*(QQuickItem*)> search = [&](QQuickItem* from) {
+            if (from->objectName() == name && from->isVisible())
+                return from;
+            for (auto* child : from->childItems())
+                if (auto* found = search(child))
+                    return found;
+            return static_cast<QQuickItem*>(nullptr);
+        };
+        return search(window->contentItem());
+    }
+    bool click(const QString& name) {
+        auto* target = item(name);
+        if (!target)
+            return false;
+        const auto at = target->mapToScene({target->width() / 2, target->height() / 2});
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at.toPoint());
+        return true;
+    }
+    bool show(const char* dialog) {
+        auto* popup = window->findChild<QObject*>(QString::fromLatin1(dialog));
+        return popup && QMetaObject::invokeMethod(popup, "open") &&
+               QTest::qWaitFor([&] { return popup->property("opened").toBool(); });
+    }
+    void shoot(const QString& name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QStringLiteral("-") +
+                                  name + QStringLiteral(".png"));
+    }
+};
+}  // namespace
+
+void QtBridgeIntegrationTest::keepsWorkDetails() {
+    QTemporaryDir folder;
+    Bench bench;
+    bench.bridge.enableTemplates(folder.filePath(QStringLiteral("Vorlagen")));
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    QVERIFY(bench.show("aboutDialog"));
+    const auto fill = [&](const QString& name, const QString& text) {
+        auto* field = bench.item(name);
+        return field && field->setProperty("text", text);
+    };
+    QVERIFY(fill(QStringLiteral("about-title"), QStringLiteral("Morgenlicht")));
+    QVERIFY(fill(QStringLiteral("about-subtitle"), QStringLiteral("Drei Skizzen für Klavier")));
+    QVERIFY(fill(QStringLiteral("about-author"), QStringLiteral("A. Bach")));
+    QVERIFY(fill(QStringLiteral("about-lyricist"), QStringLiteral("B. Feld")));
+    QVERIFY(fill(QStringLiteral("about-rights"), QStringLiteral("© 2026 A. Bach")));
+    QVERIFY(bench.click(QStringLiteral("aboutAdd")));
+    QTRY_VERIFY(bench.item(QStringLiteral("fieldValue0")));
+    auto* value = bench.item(QStringLiteral("fieldValue0"));
+    value->forceActiveFocus();
+    for (const auto c : std::string("Op. 12"))
+        QTest::keyClick(window, c);
+    bench.shoot(QStringLiteral("about"));
+    QVERIFY(bench.click(QStringLiteral("aboutStore")));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("aboutDialog"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    const auto about = bench.send({{"op", "about"}});
+    QCOMPARE(about[QStringLiteral("lyricist")].toString(), QStringLiteral("B. Feld"));
+    QCOMPARE(about[QStringLiteral("fields")].toArray().at(0).toArray(),
+             QJsonArray({QStringLiteral("Werkverzeichnis"), QStringLiteral("Op. 12")}));
+    // Alle Teile stehen auf der Seite und überdecken sich nicht.
+    QList<QRectF> boxes;
+    for (const auto* name : {"title", "subtitle", "author", "lyricist", "rights"}) {
+        const auto list = bench.bridge.part(QString::fromLatin1(name))[QStringLiteral("boxes")];
+        QVERIFY2(!list.toList().isEmpty(), name);
+        boxes.append(list.toList().at(0).toMap()[QStringLiteral("box")].toRectF());
+    }
+    for (int i = 0; i < boxes.size(); ++i)
+        for (int k = 0; k < i; ++k)
+            QVERIFY(!boxes.at(i).intersects(boxes.at(k)));
+    bench.shoot(QStringLiteral("page"));
+    // Die Dateieigenschaften nennen dieselben Angaben.
+    const auto print = folder.filePath(QStringLiteral("Druck.pdf"));
+    QCOMPARE(bench.bridge.exportPage(QUrl::fromLocalFile(print)), QString());
+    QFile pdf(print);
+    QVERIFY(pdf.open(QIODevice::ReadOnly));
+    const auto properties = pdf.readAll();
+    for (const auto* text : {">Morgenlicht<", ">Drei Skizzen für Klavier<", ">A. Bach<",
+                             ">B. Feld<", ">© 2026 A. Bach<"})
+        QVERIFY2(properties.contains(text), text);
+
+    // Stil: Grotesk und kräftigere Linien.
+    QVERIFY(bench.show("pageDialog"));
+    QTRY_VERIFY(bench.item(QStringLiteral("face1")));
+    QVERIFY(bench.click(QStringLiteral("face1")));
+    const auto page = [&] { return window->property("sheetPage").toMap(); };
+    QTRY_COMPARE(page()[QStringLiteral("face")].toInt(), 1);
+    bench.shoot(QStringLiteral("style"));
+    QMetaObject::invokeMethod(window->findChild<QObject*>(QStringLiteral("pageDialog")), "close");
+
+    // Zwei Fassungen, die ältere kommt über das Fenster zurück.
+    const auto path = folder.filePath(QStringLiteral("Werk.velin"));
+    const auto save = [&] {
+        QVariant done;
+        QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, QVariantMap({{"op", "save"}, {"path", path}})));
+        return done.toBool();
+    };
+    const auto rename = [&](const QString& title) {
+        QMetaObject::invokeMethod(window, "describe",
+                                  Q_ARG(QVariant, QVariantMap({{"title", title}})));
+    };
+    QVERIFY(save());
+    rename(QStringLiteral("Zweite Fassung"));
+    QVERIFY(save());
+    QMetaObject::invokeMethod(window, "proceed", Q_ARG(QVariant, QStringLiteral("versions")));
+    QTRY_VERIFY(bench.item(QStringLiteral("version1")));
+    QTest::qWait(300);
+    bench.shoot(QStringLiteral("versions"));
+    QVERIFY(bench.click(QStringLiteral("version1")));
+    const auto title = [&] {
+        return window->property("stateData").toMap()[QStringLiteral("title")].toString();
+    };
+    QTRY_COMPARE(title(), QStringLiteral("Morgenlicht"));
+
+    // Vorlage sichern und unter Neu wiederfinden.
+    QVERIFY(bench.show("templateDialog"));
+    QVERIFY(bench.click(QStringLiteral("templateStore")));
+    const auto file = folder.filePath(QStringLiteral("Vorlagen/Meine Besetzung.velin"));
+    QTRY_VERIFY(QFile::exists(file));
+    QVariant own;
+    QMetaObject::invokeMethod(window, "ownTemplates", Q_RETURN_ARG(QVariant, own));
+    QCOMPARE(own.toList().size(), 1);
+}
+
+#ifdef Q_OS_MACOS
+/// Abtastwerte einer Audiodatei, gelesen vom Decoder des Systems.
+static QList<qint32> decoded(const QString& path, double* rate = nullptr) {
+    const auto url = QUrl::fromLocalFile(path).toCFURL();
+    ExtAudioFileRef file = nullptr;
+    const auto opened = ExtAudioFileOpenURL(url, &file);
+    CFRelease(url);
+    if (opened != noErr)
+        return {};
+    AudioStreamBasicDescription own{};
+    UInt32 size = sizeof(own);
+    ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileDataFormat, &size, &own);
+    if (rate)
+        *rate = own.mSampleRate;
+    const AudioStreamBasicDescription wanted{48000,
+                                             kAudioFormatLinearPCM,
+                                             kLinearPCMFormatFlagIsSignedInteger |
+                                                 kAudioFormatFlagIsPacked,
+                                             8,
+                                             1,
+                                             8,
+                                             2,
+                                             32,
+                                             0};
+    ExtAudioFileSetProperty(file, kExtAudioFileProperty_ClientDataFormat, sizeof(wanted), &wanted);
+    QList<qint32> all;
+    std::array<qint32, 8192> block{};
+    for (;;) {
+        AudioBufferList list{1, {{2, sizeof(block), block.data()}}};
+        UInt32 frames = 4096;
+        if (ExtAudioFileRead(file, &frames, &list) != noErr || frames == 0)
+            break;
+        for (UInt32 i = 0; i < 2 * frames; ++i)
+            all.append(block.at(i));
+    }
+    ExtAudioFileDispose(file);
+    return all;
+}
+#endif
+
+void QtBridgeIntegrationTest::exportsPartsAndSounds() {
+    QTemporaryDir folder;
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto send = [&](const QJsonObject& command) {
+        QVariant done;
+        QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, command.toVariantMap()));
+        return done.toBool();
+    };
+    QVERIFY(send({{"op", "create"},
+                  {"count", 40},
+                  {"meter", "4/4"},
+                  {"title", "Duo"},
+                  {"ensemble", QJsonArray({"flute", "bb-clarinet"})}}));
+    for (int bar = 0; bar < 40; ++bar)
+        for (int staff = 0; staff < 2; ++staff)
+            bench.send({{"op", "insert"},
+                        {"staff", staff},
+                        {"slot", bar * 8 * E},
+                        {"pitch", 5 - staff},
+                        {"length", bar % 3 ? -2 : 0}});
+    QVERIFY(send({{"op", "lens"}, {"part", 1}, {"written", true}}));
+    QVERIFY(send({{"op", "paging"}, {"paper", "A5"}}));
+    QVERIFY(send({{"op", "lens"}, {"part", QJsonValue::Null}}));
+    QVERIFY(bench.show("partsDialog"));
+    bench.shoot(QStringLiteral("parts"));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("partsDialog"));
+    // Seiten und Papier jeder Ansicht.
+    const auto sizes = [](const QString& path) {
+        QFile file(path);
+        QList<int> widths;
+        if (!file.open(QIODevice::ReadOnly))
+            return widths;
+        const auto text = QString::fromLatin1(file.readAll());
+        static const QRegularExpression box(
+            QStringLiteral(R"(/MediaBox \[0 0 ([0-9.]+) [0-9.]+\])"));
+        for (const auto& found : box.globalMatch(text))
+            widths.append(qRound(found.captured(1).toDouble()));
+        return widths;
+    };
+    const QVariantList all{-1, 0, 1};
+    const auto files = bench.bridge.partFiles(QUrl::fromLocalFile(folder.path()), all);
+    QCOMPARE(files.size(), 3);
+    QVERIFY(files.at(0).endsWith(QStringLiteral("/Duo.pdf")));
+    QVERIFY(bench.bridge.existing(files).isEmpty());
+    QMetaObject::invokeMethod(dialog, "run", Q_ARG(QVariant, files));
+    QCOMPARE(window->property("warning").toString(), QStringLiteral("3 PDFs gespeichert."));
+    QCOMPARE(bench.bridge.existing(files).size(), 3);
+    QCOMPARE(window->property("frame").toMap()[QStringLiteral("staves")].toList().size(), 2);
+    QList<int> apart;
+    for (const auto& file : files) {
+        QVERIFY(!sizes(file).isEmpty());
+        apart += sizes(file);
+    }
+    QCOMPARE(apart.first(), 595);
+    QCOMPARE(apart.last(), 420);
+    const auto one = folder.filePath(QStringLiteral("Alles.pdf"));
+    QCOMPARE(bench.bridge.exportParts({one}, all), QString());
+    QCOMPARE(sizes(one), apart);
+#ifdef Q_OS_MACOS
+    QSignalSpy done(&bench.bridge, &VelinBridge::audioExported);
+    const auto sound = [&](const QString& name, int bits) {
+        done.clear();
+        const auto path = folder.filePath(name);
+        bench.bridge.exportPage(QUrl::fromLocalFile(path), bits);
+        const bool ready = QTest::qWaitFor([&] { return done.size() == 1; }, 60000);
+        return ready && done.at(0).at(0).toString().endsWith(QStringLiteral("gespeichert."))
+                   ? path
+                   : QString();
+    };
+    for (const int bits : {24, 16}) {
+        const auto wave = decoded(sound(QStringLiteral("%1.wav").arg(bits), bits));
+        double rate = 0;
+        const auto path = sound(QStringLiteral("%1.flac").arg(bits), bits);
+        const auto flac = decoded(path, &rate);
+        QVERIFY(wave.size() > 48000);
+        QCOMPARE(rate, 48000.);
+        QVERIFY(std::ranges::any_of(wave, [](qint32 v) { return v != 0; }));
+        QCOMPARE(flac.size(), wave.size());
+        QVERIFY(flac == wave);
+        QVERIFY(QFileInfo(path).size() < wave.size() / 2 * bits / 4);
+        // Ein fremder Decoder, sofern vorhanden, liefert dieselben Werte.
+        const auto tool = QStandardPaths::findExecutable(
+            QStringLiteral("ffmpeg"),
+            {QStringLiteral("/opt/homebrew/bin"), QStringLiteral("/usr/local/bin")});
+        if (tool.isEmpty())
+            continue;
+        QProcess process;
+        process.start(tool,
+                      {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-i"), path,
+                       QStringLiteral("-f"), QStringLiteral("s32le"), QStringLiteral("-")});
+        QVERIFY(process.waitForFinished(60000));
+        const auto raw = process.readAllStandardOutput();
+        QCOMPARE(raw.size(), wave.size() * 4);
+        QVERIFY(std::memcmp(raw.constData(), wave.constData(), static_cast<size_t>(raw.size())) ==
+                0);
+    }
+    // AAC: links die Flöte, rechts die Klarinette, beide am richtigen Ort.
+    for (const auto& [strip, pan] : {std::pair{0, -100}, std::pair{1, 100}})
+        QVERIFY(!bench.send({{"op", "mix"}, {"strip", strip}, {"pan", pan}})
+                     .contains(QStringLiteral("error")));
+    bench.send({{"op", "mix"}, {"strip", 1}, {"mute", true}});
+    const auto wave = decoded(sound(QStringLiteral("links.wav"), 24));
+    const auto coded = decoded(sound(QStringLiteral("links.m4a"), 24));
+    const auto energy = [](const QList<qint32>& all, int channel) {
+        double sum = 0;
+        for (qsizetype i = channel; i < all.size(); i += 2)
+            sum += std::pow(all.at(i) / 2147483648., 2);
+        return sum;
+    };
+    QVERIFY(energy(wave, 0) > 20 * energy(wave, 1));
+    QVERIFY(energy(coded, 0) > 20 * energy(coded, 1));
+    QVERIFY(std::abs(energy(coded, 0) / energy(wave, 0) - 1) < 0.05);
+    QVERIFY(std::abs(coded.size() - wave.size()) < 2 * 2200);
+#endif
 }
 
 int main(int argc, char** argv) {

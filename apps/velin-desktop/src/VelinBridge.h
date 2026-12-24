@@ -48,6 +48,17 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE void lift(const QString& name, qreal x, qreal y, bool visible);
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
     Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24);
+    /// Dateien für Partitur (−1) und Stimmen in einem Ordner.
+    Q_INVOKABLE QStringList partFiles(const QUrl& folder, const QVariantList& parts);
+    Q_INVOKABLE QStringList existing(const QStringList& files) const;
+    /// Je Stimme ein PDF, oder alle in der einen genannten Datei. Danach zeigt
+    /// das Blatt die letzte Stimme, der Aufrufer stellt seine Ansicht her.
+    Q_INVOKABLE QString exportParts(const QStringList& files, const QVariantList& parts);
+    /// Ordner eigener Vorlagen, leer ohne enableTemplates.
+    void enableTemplates(const QString& folder);
+    Q_INVOKABLE QString templateFolder() const;
+    /// Legt eine Vorlage in den Papierkorb.
+    Q_INVOKABLE bool discardTemplate(const QString& name);
     /// Installierte Instrumente oder Effekte für den Mischer.
     Q_INVOKABLE QVariantList instruments(bool effects = false) const;
     /// Lädt die Instrumente der Partitur, zurück kommt eine Meldung.
@@ -87,6 +98,7 @@ class VelinBridge final : public QObject {
     std::unique_ptr<MidiInput> m_midi;
     QThreadPool m_exports;
     bool m_exporting = false;
+    QString m_sound, m_templates;
     QPointer<ScorePage> m_page;
     VelinEditor* m_editor = nullptr;
     int m_abiVersion;

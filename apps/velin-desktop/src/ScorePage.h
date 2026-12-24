@@ -9,6 +9,7 @@
 #include <utility>
 
 /// Cached vector outlines shared by the Qt Quick surface and file export.
+class QPdfWriter;
 class ScorePage final : public QQuickPaintedItem {
   public:
     explicit ScorePage(QQuickItem* parent);
@@ -19,6 +20,13 @@ class ScorePage final : public QQuickPaintedItem {
     void setAppearance(const QString& name, const QString& author, bool dark);
     void paint(QPainter* painter) override;
     QString exportFile(const QString& fileName) const;
+    /// Titel und Papier eines PDFs, danach folgen beliebig viele Ansichten.
+    void prepare(QPdfWriter& pdf, const QString& title) const;
+    /// Alle Seiten der gezeigten Ansicht. `more` beginnt mit einer neuen Seite.
+    bool print(QPdfWriter& pdf, QPainter& painter, bool more) const;
+    [[nodiscard]] QString title() const {
+        return m_title;
+    }
     /// Greifbarer Teil an einer Stelle, leer ohne Treffer.
     QVariantMap partAt(int page, QPointF at, qreal reach) const;
     /// Lage und Versatz eines Teils nach Namen.
@@ -93,6 +101,10 @@ class ScorePage final : public QQuickPaintedItem {
         qreal height = 1584;
         qreal right = 1040;
         QSizeF paper{210, 297};
+        /// Schriftart der Texte und Stärke der Linien gegenüber der üblichen.
+        QString face = QStringLiteral("Source Serif 4");
+        qreal weight = 1;
+        QString subtitle, lyricist, rights;
     } m_frame;
     void setFrame(const QJsonObject& frame);
     qreal staffY(int row, int staff) const;

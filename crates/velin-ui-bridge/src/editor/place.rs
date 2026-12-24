@@ -41,6 +41,10 @@ pub(super) struct Paging {
     bare: Option<i64>,
     /// 1 blendet schweigende Instrumente je System aus.
     sparing: Option<i64>,
+    /// 1 setzt alle Texte in Grotesk statt mit Serifen.
+    face: Option<i64>,
+    /// Stärke der Linien in Prozent.
+    weight: Option<i64>,
 }
 /// Ob ein Instrument auch schweigend sichtbar bleibt.
 #[derive(Deserialize)]
@@ -73,6 +77,8 @@ const MARGIN: &str = "page.margin";
 const EVERY: &str = "number.every";
 const BARE: &str = "key.bare";
 const SPARING: &str = "staves.sparing";
+const FACE: &str = "text.face";
+const WEIGHT: &str = "line.weight";
 /// Davor steht die Kennung eines Instruments, das immer sichtbar bleibt.
 const KEEP: &str = "staves.keep/";
 
@@ -185,6 +191,8 @@ pub(super) struct Format {
     pub(super) shift: f64,
     /// Abstand der Taktzahlen, siehe `Paging`.
     pub(super) every: i64,
+    /// Texte in Grotesk statt mit Serifen.
+    pub(super) plain: bool,
     pub(super) state: Value,
 }
 #[allow(clippy::cast_precision_loss)]
@@ -195,6 +203,11 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     let margin = number(own, MARGIN, 15).clamp(5, 40);
     let every = number(own, EVERY, 0).clamp(-1, 100);
     let bare = number(own, BARE, 0) == 1;
+    let face = number(own, FACE, 0).clamp(0, 1);
+    let about = &doc.metadata;
+    let subtitle = about.subtitle.as_deref().unwrap_or("");
+    let score = &doc.scores[0];
+    let single = lens.part(score).is_some() || score.instruments.len() == 1;
     let mm = |r: Rational64| r.numerator() as f64 / r.denominator() as f64;
     let (wide, high) = (mm(paper.width_mm), mm(paper.height_mm));
     // Die Größe der Noten bleibt in Einheiten gleich, die Seite ändert sich.
@@ -205,16 +218,25 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         lowest: units(high) - 84. - edge,
         endless: lens.endless,
         bare,
+        // Neben dem Untertitel braucht der Name des Instruments eine eigene Zeile.
+        head: if single && !subtitle.is_empty() {
+            26.
+        } else {
+            0.
+        },
     };
     let state = json!({
         "width": units(wide), "height": units(high), "right": page.right, "mm": [wide, high],
         "paper": paper.name, "size": size, "margin": margin, "every": every, "bare": u8::from(bare),
-        "sparing": number(own, SPARING, 0)
+        "sparing": number(own, SPARING, 0), "face": face,
+        "weight": number(own, WEIGHT, 100).clamp(50, 200),
+        "texts": [subtitle, about.lyricist, about.rights]
     });
     Format {
         page,
         shift: edge - 80.,
         every,
+        plain: face == 1,
         state,
     }
 }
@@ -232,6 +254,8 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             (EVERY, wish.every, -1..=100),
             (BARE, wish.bare, 0..=1),
             (SPARING, wish.sparing, 0..=1),
+            (FACE, wish.face, 0..=1),
+            (WEIGHT, wish.weight, 50..=200),
         ];
         for (key, value, range) in ranges {
             let Some(value) = value else { continue };
@@ -243,6 +267,20 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             let value = StyleValue::Number(Rational64::new(value, 1)?);
             view.style_overrides.push(StyleSetting::new(key, value));
         }
+        Ok(())
+    })
+}
+/// Übernimmt Papier und Stil der Partitur einer anderen Datei. Umbrüche,
+/// Lagen und sichtbare Instrumente gehören zur Musik und bleiben.
+pub(super) fn adopt(session: &mut DocumentSession, lens: &Lens, other: &Document) -> Result<()> {
+    let source = master(other).ok_or("Diese Datei hat keine Partituransicht.")?;
+    let source = &other.views[source];
+    let own = |s: &StyleSetting| s.key == SPARING || s.key.starts_with(KEEP);
+    edit(session, lens, "Stil übernehmen", |view| {
+        view.paper = source.paper.clone();
+        view.style_overrides.retain(own);
+        let new = source.style_overrides.iter().filter(|s| !own(s));
+        view.style_overrides.extend(new.cloned());
         Ok(())
     })
 }

@@ -96,6 +96,12 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `Seite ▴`, dann `Seite einrichten` | Taktzahlen je Zeile, jeden, alle 5 oder 10 Takte oder keine. Neue Tonart mit oder ohne Auflösungszeichen. |
 | `Takte ▴`, dann `Zählung` | Einen Takt nicht mitzählen oder hier neu mit 1 beginnen. |
 | `Seite ▴`, dann `Leere Zeilen ausblenden` | Schweigende Instrumente weichen ab dem zweiten System. `immer` in der Besetzung hält ein Instrument sichtbar. |
+| `Titel` oder `/angaben` | Untertitel, Textdichter, Rechte und eigene Felder wie „Werkverzeichnis“. Alles steht auch in PDF und MusicXML. |
+| `Öffnen`, dann `Frühere Fassungen dieser Datei` | Holt eine der letzten fünf gespeicherten Fassungen zurück. |
+| `Besetzung`, dann `Als Vorlage …` | Eigene Vorlage für `Neu`, mit Namen, Klängen, Stimmen und Seite. |
+| `Seite einrichten` | Dazu Linienstärke, Schrift und `Stil aus anderer Partitur …`. |
+| `Partitur ▴`, dann `Stimmen als PDF …` | Partitur und Stimmen einzeln oder in einer gemeinsamen Datei. |
+| `Export` | Jetzt auch FLAC mit 24 oder 16 Bit und AAC. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

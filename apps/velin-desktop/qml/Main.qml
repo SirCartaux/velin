@@ -756,6 +756,7 @@ Window {
             newScore.open()
         }
         if (action === "recover") recoveryDialog.offer(true)
+        if (action === "versions") versionsDialog.show()
         if (action === "close") { send({op:"discard"}); closingApproved=true; root.close() }
     }
     function guard(action) {
@@ -1070,15 +1071,15 @@ Window {
     FileDialog {
         id: exportDialog
         fileMode: FileDialog.SaveFile
-        defaultSuffix: ["pdf","svg","png","wav","wav","musicxml","mxl","mid"][selectedNameFilter.index] || "pdf"
-        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Bilder mit 300 dpi (*.png)","Audio, 24 Bit (*.wav)","Audio, 16 Bit (*.wav)","MusicXML (*.musicxml)","MusicXML, komprimiert (*.mxl)","MIDI (*.mid)"]
+        defaultSuffix: ["pdf","svg","png","wav","wav","flac","flac","m4a","musicxml","mxl","mid"][selectedNameFilter.index] || "pdf"
+        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Bilder mit 300 dpi (*.png)","Audio, 24 Bit (*.wav)","Audio, 16 Bit (*.wav)","FLAC, 24 Bit (*.flac)","FLAC, 16 Bit (*.flac)","AAC, 256 kbit/s (*.m4a)","MusicXML (*.musicxml)","MusicXML, komprimiert (*.mxl)","MIDI (*.mid)"]
         onAccepted: {
             const path=velinBridge.localPath(selectedFile)
             if(/\.(musicxml|xml|mxl)$/i.test(path)){
                 if(root.send({op:"musicxml",path:path}))root.warning="MusicXML gespeichert."
                 return
             }
-            if(/\.(wav|mid|midi)$/i.test(path) && !root.formReady())return
+            if(/\.(wav|flac|m4a|mid|midi)$/i.test(path) && !root.formReady())return
             if(/\.midi?$/i.test(path)){
                 if(root.send({op:"midi",path:path}))root.warning="MIDI gespeichert."
                 return
@@ -1086,7 +1087,7 @@ Window {
             // Seiten entstehen immer mit Umbrüchen, auch aus der Endloszeile.
             const endless=root.frame.endless, look=e=>root.send({op:"lens",part:root.frame.part,written:root.frame.written,single:root.restsSingle,endless:e})
             if(endless){look(false);area.updateViewport()}
-            const answer=velinBridge.exportPage(selectedFile,selectedNameFilter.index===4 ? 16:24)
+            const answer=velinBridge.exportPage(selectedFile,[4,6].includes(selectedNameFilter.index) ? 16:24)
             if(endless)look(true)
             root.warning=answer
         }
@@ -1165,13 +1166,13 @@ Window {
         property int template: 0
         onOpened: {
             template=0
-            templates=root.catalog("").templates
+            templates=root.catalog("").templates.concat(root.ownTemplates())
             root.warning="";scoreTitle.forceActiveFocus();scoreTitle.selectAll()
         }
         onClosed: {root.warning="";area.forceActiveFocus()}
         function create() {
             if(!/^[0-9]{1,3}$/.test(scoreCount.text)){root.warning="Wähle 1 bis 256 Takte.";return}
-            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,key:scoreKey.text,ensemble:templates[template].instruments})){
+            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,key:scoreKey.text,ensemble:templates[template].instruments || [],template:templates[template].path})){
                 root.resetPosition()
                 close()
             }
@@ -1217,10 +1218,22 @@ Window {
                             delegate:MenuItem {
                                 required property int index
                                 required property var modelData
-                                text:modelData.name
+                                text:modelData.name+(modelData.path ? "     eigene Vorlage":"")
                                 onTriggered:newScore.template=index
                             }
                         }
+                    }
+                }
+                Tool {
+                    readonly property var own: newScore.templates[newScore.template] || ({})
+                    objectName:"templateDiscard"
+                    visible:!!own.path; text:"×"; hint:"Eigene Vorlage in den Papierkorb legen"
+                    onClicked:{
+                        const name=own.name
+                        if(!velinBridge.discardTemplate(name))return
+                        newScore.template=0
+                        newScore.templates=root.catalog("").templates.concat(root.ownTemplates())
+                        root.warning=name+" liegt im Papierkorb."
                     }
                 }
             }
@@ -1231,6 +1244,10 @@ Window {
                 Tool {text:"Abbrechen";onClicked:newScore.close()}
             }
         }
+    }
+    function ownTemplates() {
+        const folder=velinBridge.templateFolder()
+        return folder ? JSON.parse(velinBridge.request(JSON.stringify({op:"templates",path:folder}))).templates:[]
     }
     function catalog(text) { return JSON.parse(velinBridge.request(JSON.stringify({op:"catalog",text:text}))) }
     Popup {
@@ -1303,7 +1320,8 @@ Window {
         contentItem:Column {
             spacing:8
             Row {
-                Text {text:"Besetzung";width:326;height:32;verticalAlignment:Text.AlignVCenter;color:root.ink;font.pixelSize:17;font.weight:Font.DemiBold}
+                Text {text:"Besetzung";width:226;height:32;verticalAlignment:Text.AlignVCenter;color:root.ink;font.pixelSize:17;font.weight:Font.DemiBold}
+                Tool {objectName:"templateSave";width:100;text:"Als Vorlage …";hint:"Besetzung, Namen, Klänge und Seite für neue Werke sichern (/vorlage)";enabled:velinBridge.templateFolder()!=="";onClicked:templateDialog.open()}
                 Tool {text:"Rückgängig";hint:"Letzte Änderung zurücknehmen";enabled:!!root.stateData.undo;onClicked:{root.send({op:"undo"});ensembleDialog.refresh()}}
                 Tool {text:"×";hint:"Schließen (Esc)";onClicked:ensembleDialog.close()}
             }
@@ -1507,12 +1525,15 @@ Window {
         area.contentY=0
         inlineEdit.show("title")
     }
+    // Alle Werkangaben, Änderungen daran sind ein Schritt.
+    function about() { return JSON.parse(velinBridge.request('{"op":"about"}')) }
+    function describe(change) { return send(Object.assign({op:"details"},about(),change)) }
     // Jeder gezeichnete Teil lässt sich wählen, versetzen und oft bearbeiten.
     property string chosenPart: ""
     readonly property var partInfo: {stateData; return chosenPart ? velinBridge.part(chosenPart):({})}
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
-        const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl"}
+        const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl"}
         const marks={slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
@@ -1542,7 +1563,7 @@ Window {
         const m=partMark
         if(m && m.kind==="lyric"){send({op:"lyrics",staff:m.staff,voice:m.voice,slot:m.slot,verse:m.verse,text:""});chosenPart=""}
         else if(m){if(send({op:"remove",id:m.id}))chosenPart=""}
-        else if(chosenPart==="author"){if(send({op:"credits",title:stateData.title,author:""}))chosenPart=""}
+        else if(["author","subtitle","lyricist","rights"].includes(chosenPart)){if(describe({[chosenPart]:""}))chosenPart=""}
         else if(partInfo.x || partInfo.y)placePart(chosenPart,0,0)
         else warning=partName+" lässt sich verschieben, aber nicht löschen."
     }
@@ -1558,7 +1579,7 @@ Window {
             slot=mark.slot
             textEntry.show(mark.kind)
         }
-        else if(["title","running","author","label","name","brief"].includes(kind) || mark && ["tempo","dynamic"].includes(mark.kind))inlineEdit.show(name)
+        else if(["title","running","author","subtitle","lyricist","rights","label","name","brief"].includes(kind) || mark && ["tempo","dynamic"].includes(mark.kind))inlineEdit.show(name)
         else warning=partName+" lässt sich verschieben. Ein Text zum Bearbeiten gehört nicht dazu."
     }
     function partKey(event) {
@@ -1637,7 +1658,7 @@ Window {
     Popup {
         id: pageDialog
         objectName: "pageDialog"
-        width: 420; height: 344
+        width: 420; height: 452
         x: Math.round((root.width-width)/2); y: 112
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -1672,7 +1693,7 @@ Window {
                 }
             }
             Repeater {
-                model: [{key:"size",name:"Notengröße",unit:" %",by:5},{key:"margin",name:"Rand",unit:" mm",by:1}]
+                model: [{key:"size",name:"Notengröße",unit:" %",by:5},{key:"margin",name:"Rand",unit:" mm",by:1},{key:"weight",name:"Linienstärke",unit:" %",by:10}]
                 delegate: Row {
                     required property var modelData
                     spacing: 4
@@ -1683,7 +1704,7 @@ Window {
                 }
             }
             Repeater {
-                model: [{key:"every",name:"Taktzahlen",all:[["Zeile",0],["1",1],["5",5],["10",10],["keine",-1]]},{key:"bare",name:"Neue Tonart",all:[["mit Auflösung",0],["nur neue",1]]}]
+                model: [{key:"every",name:"Taktzahlen",all:[["Zeile",0],["1",1],["5",5],["10",10],["keine",-1]]},{key:"bare",name:"Neue Tonart",all:[["mit Auflösung",0],["nur neue",1]]},{key:"face",name:"Schrift",all:[["mit Serifen",0],["Grotesk",1]]}]
                 delegate: Row {
                     id: rule
                     required property var modelData
@@ -1700,8 +1721,218 @@ Window {
                     }
                 }
             }
+            Tool { objectName:"styleButton"; text:"Stil aus anderer Partitur …"; hint:"Papier, Notengröße, Schrift und Linien übernehmen (/stil)"; onClicked:styleDialog.open() }
             Text { width:388; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13; text:root.warning || "Jede Änderung wirkt sofort und ist ein Schritt für ⌘Z." }
         }
+    }
+    FileDialog {
+        id: styleDialog
+        nameFilters: ["Vélin (*.velin)"]
+        onAccepted: if(root.send({op:"style",path:velinBridge.localPath(selectedFile)}))root.warning="Stil übernommen."
+    }
+    component Panel: Popup {
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true; modal: true; padding: 16
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        onClosed: area.forceActiveFocus()
+    }
+    Panel {
+        id: templateDialog
+        objectName: "templateDialog"
+        width: 420; height: 172
+        readonly property string path: velinBridge.templateFolder()+"/"+templateName.text.trim()+".velin"
+        readonly property bool known: opened && velinBridge.existing([path]).length>0
+        function store() {
+            const name=templateName.text.trim()
+            if(!name || /[\/:]/.test(name) || name.startsWith(".")){root.warning="Gib der Vorlage einen Namen ohne / und :";return}
+            if(!root.send({op:"template",path:path}))return
+            root.warning="Vorlage „"+name+"“ gesichert. Du findest sie unter Neu."
+            close()
+        }
+        onOpened: {root.warning="";templateName.forceActiveFocus();templateName.selectAll()}
+        contentItem: Column {
+            spacing: 10
+            Text { text:"Besetzung als Vorlage sichern"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            FormField { id:templateName; objectName:"templateName"; width:388; maximumLength:60; text:"Meine Besetzung"; Accessible.name:"Name der Vorlage"; onAccepted:templateDialog.store() }
+            Text { width:388; color:root.muted; font.pixelSize:12; text:root.warning || (templateDialog.known ? "Diese Vorlage gibt es schon, sie wird ersetzt.":"Ohne Noten, mit Namen, Klängen, Stimmen und Seite.") }
+            Row {
+                spacing: 8
+                Tool { objectName:"templateStore"; text:templateDialog.known ? "Ersetzen":"Sichern"; chosen:true; onClicked:templateDialog.store() }
+                Tool { text:"Abbrechen"; onClicked:templateDialog.close() }
+            }
+        }
+    }
+    Panel {
+        id: aboutDialog
+        objectName: "aboutDialog"
+        width: 480; height: Math.min(root.height-140,368+Math.min(3,aboutOwn.count)*44)
+        function add(name,value) { aboutOwn.append({name:name,value:value}) }
+        function store() {
+            const fields=[]
+            for(let i=0;i<aboutOwn.count;++i)fields.push([aboutOwn.get(i).name,aboutOwn.get(i).value])
+            const wish={op:"details",fields:fields}
+            for(const row of aboutRows.children)if(row.key)wish[row.key]=row.value
+            if(root.send(wish))close()
+        }
+        onOpened: {
+            root.stopPlayback(); root.warning=""
+            const now=root.about()
+            for(const row of aboutRows.children)if(row.key)row.value=now[row.key]
+            aboutOwn.clear()
+            for(const field of now.fields)add(field[0],field[1])
+            aboutRows.children[0].focusField()
+        }
+        ListModel { id: aboutOwn }
+        contentItem: Column {
+            spacing: 10
+            Text { text:"Werkangaben"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Column {
+                id: aboutRows
+                spacing: 6
+                Repeater {
+                    model: [["title","Titel",128],["subtitle","Untertitel",256],["author","Komponist",128],["lyricist","Textdichter",128],["rights","Rechte",256]]
+                    delegate: Row {
+                        required property var modelData
+                        readonly property string key: modelData[0]
+                        property alias value: aboutEntry.text
+                        function focusField() { aboutEntry.forceActiveFocus(); aboutEntry.selectAll() }
+                        Text { width:108; height:38; verticalAlignment:Text.AlignVCenter; text:parent.modelData[1]; color:root.muted; font.pixelSize:13 }
+                        FormField { id:aboutEntry; objectName:"about-"+parent.key; width:340; maximumLength:parent.modelData[2]; Accessible.name:parent.modelData[1]; onAccepted:aboutDialog.store() }
+                    }
+                }
+            }
+            ListView {
+                objectName: "aboutFields"
+                width: 448; height: Math.min(3,aboutOwn.count)*44; visible: aboutOwn.count>0
+                clip: true; spacing: 6; boundsBehavior: Flickable.StopAtBounds
+                model: aboutOwn
+                delegate: Row {
+                    required property int index
+                    required property string name
+                    required property string value
+                    spacing: 8
+                    FormField { objectName:"fieldName"+parent.index; width:146; maximumLength:256; text:parent.name; Accessible.name:"Name des Felds"; onTextEdited:aboutOwn.setProperty(parent.index,"name",text); onAccepted:aboutDialog.store() }
+                    FormField { objectName:"fieldValue"+parent.index; width:246; maximumLength:256; text:parent.value; Accessible.name:"Wert des Felds"; onTextEdited:aboutOwn.setProperty(parent.index,"value",text); onAccepted:aboutDialog.store() }
+                    Tool { text:"×"; hint:"Feld entfernen"; onClicked:aboutOwn.remove(parent.index) }
+                }
+            }
+            Row {
+                spacing: 8
+                Tool { objectName:"aboutStore"; text:"Übernehmen"; chosen:true; onClicked:aboutDialog.store() }
+                Tool { text:"Abbrechen"; onClicked:aboutDialog.close() }
+                Tool { objectName:"aboutAdd"; text:"+ Eigenes Feld"; hint:"Etwa Werkverzeichnis oder Anlass"; onClicked:aboutDialog.add(aboutOwn.count ? "":"Werkverzeichnis","") }
+            }
+            Text { width:448; elide:Text.ElideRight; color:root.muted; font.pixelSize:12; text:root.warning || "Titel und Namen stehen auf der ersten Seite, Rechte an deren Fuß." }
+        }
+    }
+    Panel {
+        id: versionsDialog
+        objectName: "versionsDialog"
+        width: 420; height: 100+entriesOfFile.length*38
+        property var entriesOfFile: []
+        function show() {
+            entriesOfFile=JSON.parse(velinBridge.request('{"op":"versions"}')).versions || []
+            if(entriesOfFile.length)open()
+            else root.warning="Von dieser Datei gibt es noch keine frühere Fassung."
+        }
+        function restore(index) {
+            if(!root.send({op:"restore",index:index}))return
+            close()
+            root.resetPosition()
+            root.warning="Frühere Fassung geöffnet. Erst Speichern ersetzt die Datei."
+        }
+        contentItem: Column {
+            spacing: 10
+            Text { text:"Frühere Fassungen"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Column {
+                Repeater {
+                    model: versionsDialog.entriesOfFile
+                    delegate: Row {
+                        required property var modelData
+                        Text { width:290; height:38; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; color:root.ink; font.pixelSize:13; text:new Date(parent.modelData.time*1000).toLocaleString(Qt.locale("de"),"d. MMM yyyy, HH:mm")+"   ·   "+parent.modelData.title }
+                        Tool { objectName:"version"+parent.modelData.index; height:38; text:"Öffnen"; hint:"Fassung vom "+new Date(parent.modelData.time*1000).toLocaleString(Qt.locale("de"),"d. MMMM, HH:mm")+" öffnen"; onClicked:versionsDialog.restore(parent.modelData.index) }
+                    }
+                }
+            }
+            Text { width:388; color:root.muted; font.pixelSize:12; text:"Bei jedem Speichern bleiben die letzten fünf Fassungen erhalten." }
+        }
+    }
+    Panel {
+        id: partsDialog
+        objectName: "partsDialog"
+        width: 420; height: Math.min(root.height-140,188+names.length*34)
+        property var names: []
+        property var picked: []
+        property bool together: false
+        property var waiting: []
+        function toggle(part) { picked=(picked.includes(part) ? picked.filter(p=>p!==part):picked.concat(part)).sort((a,b)=>a-b) }
+        // Danach zeigt das Blatt wieder dieselbe Ansicht wie zuvor.
+        function run(files) {
+            const frame=root.frame
+            const problem=velinBridge.exportParts(files,picked)
+            root.send({op:"lens",part:frame.part,written:frame.written,single:root.restsSingle,endless:frame.endless})
+            root.warning=problem || (files.length===1 ? "PDF gespeichert.":files.length+" PDFs gespeichert.")
+            if(!problem)close()
+        }
+        function into(folder) {
+            const files=velinBridge.partFiles(folder,picked), old=velinBridge.existing(files)
+            if(!old.length){run(files);return}
+            waiting=files
+            replaceDialog.text=old.length===1 ? "„"+root.fileName(old[0])+"“ gibt es dort schon.":old.length+" dieser Dateien gibt es dort schon."
+            replaceDialog.open()
+        }
+        onOpened: {
+            root.stopPlayback(); root.warning=""
+            names=["Partitur"].concat(root.partNames())
+            picked=names.map((n,i)=>i-1)
+        }
+        contentItem: Column {
+            spacing: 10
+            Text { text:"Stimmen als PDF"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            ListView {
+                width: 388; height: partsDialog.height-186; clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                model: partsDialog.names
+                delegate: Tool {
+                    required property int index
+                    required property string modelData
+                    objectName: "pick"+index
+                    height: 34
+                    text: (partsDialog.picked.includes(index-1) ? "✓   ":"      ")+modelData
+                    Accessible.checkable: true
+                    Accessible.checked: partsDialog.picked.includes(index-1)
+                    onClicked: partsDialog.toggle(index-1)
+                }
+            }
+            Row {
+                spacing: 4
+                Tool { objectName:"partsApart"; text:"Je eine Datei"; chosen:!partsDialog.together; onClicked:partsDialog.together=false }
+                Tool { objectName:"partsTogether"; text:"Eine gemeinsame Datei"; chosen:partsDialog.together; onClicked:partsDialog.together=true }
+            }
+            Row {
+                spacing: 8
+                Tool { text:partsDialog.together ? "Speicherort wählen …":"Ordner wählen …"; chosen:true; enabled:partsDialog.picked.length>0; onClicked:partsDialog.together ? partsFile.open():partsFolder.open() }
+                Tool { text:"Abbrechen"; onClicked:partsDialog.close() }
+            }
+            Text { width:388; color:root.muted; font.pixelSize:12; text:root.warning || "Jede Stimme behält ihr eigenes Papier und ihre Umbrüche." }
+        }
+    }
+    FolderDialog { id:partsFolder; title:"Ordner für die Stimmen"; onAccepted:partsDialog.into(selectedFolder) }
+    FileDialog {
+        id: partsFile
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "pdf"
+        nameFilters: ["PDF (*.pdf)"]
+        onAccepted: partsDialog.run([velinBridge.localPath(selectedFile)])
+    }
+    MessageDialog {
+        id: replaceDialog
+        title: "Vorhandene Dateien ersetzen?"
+        informativeText: "Die bisherigen PDFs gehen dabei verloren."
+        buttons: MessageDialog.Save | MessageDialog.Cancel
+        onButtonClicked: button=>{if(button===MessageDialog.Save)partsDialog.run(partsDialog.waiting)}
     }
     // Ganze Takte der Auswahl, sonst der Takt der Einfügemarke.
     function removeBars(){
@@ -2227,6 +2458,10 @@ Window {
             if(send({op:"paging",[names[paging[1]]]:paging[1]==="papier" ? paper || value:parseInt(value) || 0}))commands.close()
             return
         }
+        const windows={angaben:aboutDialog,stimmen:partsDialog,vorlage:templateDialog}
+        if(windows[input]){commands.close();Qt.callLater(windows[input].open);return}
+        if(input==="stil"){commands.close();Qt.callLater(styleDialog.open);return}
+        if(input==="fassungen"){commands.close();if(stateData.path)Qt.callLater(guard,"versions");else warning="Speichere die Partitur zuerst.";return}
         if(input==="seite" || input==="seite einrichten"){commands.close();Qt.callLater(pageDialog.open);return}
         if(/^(auftakt|ohne auftakt)/.test(input)){
             const size=input.startsWith("ohne") ? "":input.slice(7).trim()
@@ -2796,12 +3031,13 @@ Window {
             Tool {
                 objectName: "openButton"
                 text: "Öffnen"
-                onClicked: root.recent.length ? openMenu.open():root.guard("open")
+                onClicked: root.recent.length || root.stateData.path ? openMenu.open():root.guard("open")
                 Menu {
                     id: openMenu
                     objectName: "openMenu"
                     y: parent.height; width: 420
                     MenuItem { text:"Datei wählen …   ⌘O"; onTriggered:root.guard("open") }
+                    MenuItem { objectName:"versionsItem"; text:"Frühere Fassungen dieser Datei …"; enabled:!!root.stateData.path; onTriggered:root.guard("versions") }
                     MenuSeparator {}
                     Repeater {
                         model: root.recent
@@ -3864,7 +4100,7 @@ Window {
                     root.writing=false; root.warning=""
                     const kind=name.split("/")[0], info=velinBridge.part(name), first=(info.boxes || [])[0]
                     const box=first ? first.box:Qt.rect(root.sheetPage.right,120,0,17), dx=info.x || 0, dy=info.y || 0
-                    const mid=box.x+box.width/2, serif="Source Serif 4"
+                    const mid=box.x+box.width/2, serif=root.sheetPage.face ? "Inter":"Source Serif 4"
                     const base={page:first ? first.page:0,weight:400,italic:false}
                     const mark=root.stateData.marks.find(m=>"mark/"+m.id===name)
                     const all=["label","name","brief"].includes(kind) ? JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments:[]
@@ -3872,12 +4108,15 @@ Window {
                     if(kind==="title")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:104+dy,align:1,size:45,face:serif,weight:Font.DemiBold})
                     else if(kind==="running")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:94+dy,align:1,size:22,face:serif})
                     else if(kind==="author")spot=Object.assign(base,{x:root.sheetPage.right+dx,y:137+dy,align:2,size:20,face:serif})
-                    else if(kind==="label")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:137+dy,align:1,size:17,face:"Inter"})
+                    else if(kind==="lyricist")spot=Object.assign(base,{x:root.sheetPage.width-root.sheetPage.right+dx,y:137+dy,align:0,size:20,face:serif})
+                    else if(kind==="subtitle")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:137+dy,align:1,size:23,face:serif})
+                    else if(kind==="rights")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:root.sheetPage.height-42+dy,align:1,size:14,face:serif})
+                    else if(kind==="label")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:(root.sheetPage.texts[0] ? 164:137)+dy,align:1,size:17,face:"Inter"})
                     else if(index>=0)spot=Object.assign(base,{x:box.x+box.width,y:box.y+box.height,align:2,size:14,face:"Inter"})
                     else if(mark && mark.kind==="tempo")spot=Object.assign(base,{x:box.x,y:root.placeOf(root.rowOf(mark.slot)).lines[0]+mark.y+dy,align:0,size:18,face:serif,italic:true})
                     else if(mark)spot=Object.assign(base,{x:mid,y:root.placeOf(root.rowOf(mark.slot)).lines[mark.staff]+mark.y+dy,align:1,size:20,face:serif,weight:Font.DemiBold,italic:true})
                     else return
-                    original=mark ? mark.text || mark.value:index>=0 ? (kind==="brief" ? all[index].short:all[index].long):kind==="author" ? root.stateData.author:root.stateData.title
+                    original=mark ? mark.text || mark.value:index>=0 ? (kind==="brief" ? all[index].short:all[index].long):kind==="author" ? root.stateData.author:["subtitle","lyricist","rights"].includes(kind) ? root.about()[kind]:root.stateData.title
                     velinBridge.lift(name,0,0,false)
                     part=name; root.chosenPart=name
                     typing.text=original
@@ -3894,6 +4133,7 @@ Window {
                     if(text===original)return true
                     if(kind==="title" || kind==="running")return !text || root.send({op:"credits",title:text,author:root.stateData.author})
                     if(kind==="author")return root.send({op:"credits",title:root.stateData.title,author:text})
+                    if(["subtitle","lyricist","rights"].includes(kind))return root.describe({[kind]:text})
                     const mark=root.partMark
                     if(mark){
                         if(!text)return root.send({op:"remove",id:mark.id})
@@ -4311,6 +4551,7 @@ Window {
                     y:-height; width:240
                     MenuItem {text:"Partitur klingend";checkable:true;checked:root.frame.part===null && !root.frame.written;onTriggered:root.look(null,false)}
                     MenuItem {text:"Partitur geschrieben";checkable:true;checked:root.frame.part===null && root.frame.written;onTriggered:root.look(null,true)}
+                    MenuItem {objectName:"partsItem";text:"Stimmen als PDF …";onTriggered:partsDialog.open()}
                     MenuItem {
                         objectName:"gatherItem"
                         text:"Leere Takte zusammenfassen";checkable:true;checked:!root.restsSingle;enabled:root.frame.part!==null
@@ -4319,7 +4560,7 @@ Window {
                     MenuSeparator {}
                     Instantiator {
                         model:lensMenu.names
-                        onObjectAdded:(index,item)=>lensMenu.insertItem(4+index,item)
+                        onObjectAdded:(index,item)=>lensMenu.insertItem(5+index,item)
                         onObjectRemoved:(index,item)=>lensMenu.removeItem(item)
                         delegate:MenuItem {
                             required property int index
@@ -4333,7 +4574,7 @@ Window {
             }
             Tool {objectName:"mixerButton";visible:root.width>=1060;text:"Mischer";hint:"Pegel, Panorama, Stumm und Solo (/mischer)";enabled:!root.proof;chosen:root.mixerOpen;onClicked:root.mixerOpen=!root.mixerOpen}
             Tool {objectName:"ensembleButton";visible:root.width>=860;text:"Besetzung"; hint:"Instrumente hinzufügen und ordnen (/besetzung)"; enabled:!root.proof; onClicked:ensembleDialog.open()}
-            Tool {text:"Titel"; hint:"Werktitel und Autor bearbeiten"; enabled:!root.proof; onClicked:root.editCredits()}
+            Tool {objectName:"aboutButton";text:"Titel"; hint:"Titel, Namen, Rechte und eigene Felder (/angaben)"; enabled:!root.proof; onClicked:aboutDialog.open()}
             Tool {
                 text:["Seite","Fokus","Druckprobe","Fortlaufend"][root.viewMode]+"  ▴"; hint:"Ansicht wählen"
                 onClicked:views.open()

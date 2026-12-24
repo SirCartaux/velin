@@ -1108,3 +1108,173 @@ fn a_tempo_over_a_hidden_flute_clears_the_notes_below() {
     ok(&mut e, json!({"op":"paging","sparing":1}));
     assert!(height(&mut e) < before - 28.);
 }
+
+/// Eigener Ordner eines Tests, er verschwindet am Ende.
+struct Folder(std::path::PathBuf);
+impl Folder {
+    fn new(name: &str) -> Self {
+        let own = format!("velin-{name}-{}", std::process::id());
+        let path = std::env::temp_dir().join(own);
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+    fn file(&self, name: &str) -> std::path::PathBuf {
+        self.0.join(name)
+    }
+}
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+#[test]
+fn ms005_own_fields_survive_saving_and_exchange() {
+    let folder = Folder::new("ms005");
+    let mut e = new(2, "4/4", &["flute"]);
+    let wish = json!({
+        "op":"details","title":"Morgen","subtitle":"Drei Skizzen","author":"A. Bach",
+        "lyricist":"B. Feld","rights":"© 2026 & „frei“",
+        "fields":[["Werkverzeichnis"," Op. 12 Nr. 3 "],["",""],["Anlass","<Feier>"]]
+    });
+    ok(&mut e, wish);
+    let about = ok(&mut e, json!({"op":"about"}));
+    let fields = json!([["Werkverzeichnis", "Op. 12 Nr. 3"], ["Anlass", "<Feier>"]]);
+    assert_eq!(about["fields"], fields);
+    let path = folder.file("Morgen.velin");
+    ok(&mut e, json!({"op":"save","path":path}));
+    let mut next = Editor::new().unwrap();
+    let state = ok(&mut next, json!({"op":"open","path":path}));
+    assert_eq!(ok(&mut next, json!({"op":"about"})), about);
+    // Die Seite zeigt dieselben Texte und rückt neben dem Namen auf.
+    let texts = json!(["Drei Skizzen", "B. Feld", "© 2026 & „frei“"]);
+    assert_eq!(state["frame"]["page"]["texts"], texts);
+    // MusicXML trägt alle Angaben mit.
+    let file = folder.file("Morgen.musicxml");
+    ok(&mut next, json!({"op":"musicxml","path":file}));
+    let mut third = Editor::new().unwrap();
+    ok(&mut third, json!({"op":"import","path":file}));
+    assert_eq!(ok(&mut third, json!({"op":"about"})), about);
+    // Ein Schritt nimmt alles zurück, Fehler ändern nichts.
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(ok(&mut e, json!({"op":"about"}))["fields"], json!([]));
+    for bad in [
+        json!({"op":"details","title":" "}),
+        json!({"op":"details","title":"A","fields":[["","x"]]}),
+        json!({"op":"details","title":"A","fields":[["a","x"],["a","y"]]}),
+    ] {
+        assert!(e.request(bad.to_string().as_bytes())["error"].is_string());
+    }
+    assert_eq!(ok(&mut e, json!({"op":"about"}))["title"], "Prüfung");
+}
+#[test]
+fn ms009_an_earlier_version_comes_back_from_the_same_file() {
+    let folder = Folder::new("ms009");
+    let path = folder.file("Werk.velin");
+    let mut e = new(2, "4/4", &["piano"]);
+    let name = |e: &mut Editor, title: &str| {
+        ok(e, json!({"op":"credits","title":title,"author":""}));
+        ok(e, json!({"op":"save","path":path}));
+    };
+    let none = ok(&mut e, json!({"op":"versions"}));
+    assert_eq!(none["versions"], json!([]));
+    name(&mut e, "Erste Fassung");
+    put(&mut e, 0, 0, 3, -2);
+    name(&mut e, "Zweite Fassung");
+    let list = ok(&mut e, json!({"op":"versions"}));
+    assert_eq!(list["versions"].as_array().unwrap().len(), 1);
+    assert_eq!(list["versions"][0]["title"], "Erste Fassung");
+    let back = ok(&mut e, json!({"op":"restore","index":1}));
+    assert_eq!(back["title"], "Erste Fassung");
+    assert_eq!(back["dirty"], true);
+    assert!(events(&mut e, 0).iter().all(|e| e.2.is_empty()));
+    // Bis zum Speichern bleibt die Datei unberührt, danach ist sie die ältere.
+    let file = velin_format::read_velin(&path).unwrap().document;
+    assert_eq!(file.metadata.title, "Zweite Fassung");
+    ok(&mut e, json!({"op":"save","path":path}));
+    let list = ok(&mut e, json!({"op":"versions"}));
+    assert_eq!(list["versions"][0]["title"], "Zweite Fassung");
+    assert!(e.request(br#"{"op":"restore","index":9}"#)["error"].is_string());
+}
+#[test]
+fn ms323_two_works_from_one_template_stay_apart() {
+    let folder = Folder::new("ms323");
+    let path = folder.file("Vorlagen/Meine Band.velin");
+    let mut e = new(3, "3/4", &["alto-saxophone", "piano", "drumset"]);
+    ok(
+        &mut e,
+        json!({"op":"ensemble","action":"name","index":0,"name":"Sax solo","short":"Sx."}),
+    );
+    put(&mut e, 0, 0, 3, -2);
+    say(&mut e, 0, "mf");
+    ok(&mut e, json!({"op":"paging","size":80}));
+    ok(&mut e, json!({"op":"lens","part":1}));
+    ok(&mut e, json!({"op":"paging","size":120}));
+    ok(&mut e, json!({"op":"lens"}));
+    ok(&mut e, json!({"op":"template","path":path}));
+    ok(&mut e, json!({"op":"template","path":path}));
+    let list = ok(
+        &mut e,
+        json!({"op":"templates","path":folder.file("Vorlagen")}),
+    );
+    assert_eq!(list["templates"].as_array().unwrap().len(), 1);
+    assert_eq!(list["templates"][0]["name"], "Meine Band");
+    assert_eq!(list["templates"][0]["parts"][0], "Sax solo");
+    let start = |title: &str, count: usize| {
+        let mut own = Editor::new().unwrap();
+        let state = ok(
+            &mut own,
+            json!({"op":"create","count":count,"meter":"5/4","title":title,"key":"D-Dur","template":path}),
+        );
+        assert_eq!(state["bars"].as_array().unwrap().len(), count);
+        assert_eq!(state["title"], title);
+        assert_eq!(state["frame"]["page"]["size"], 80);
+        assert_eq!(state["marks"], json!([]));
+        assert_eq!(state["path"], Value::Null);
+        assert_eq!(state["dirty"], false);
+        let part = ok(&mut own, json!({"op":"lens","part":1}));
+        assert_eq!(part["frame"]["page"]["size"], 120);
+        ok(&mut own, json!({"op":"lens"}));
+        own
+    };
+    let (mut one, mut two) = (start("Eins", 2), start("Zwei", 7));
+    let id = |e: &Editor| e.session.document().id();
+    assert_ne!(id(&one), id(&two));
+    let before = std::fs::read(&path).unwrap();
+    put(&mut one, 0, 0, 5, -2);
+    assert!(events(&mut two, 0).iter().all(|e| e.2.is_empty()));
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    ok(
+        &mut two,
+        json!({"op":"save","path":folder.file("Zwei.velin")}),
+    );
+    reopened(&mut one);
+}
+#[test]
+fn ms324_a_style_moves_without_music() {
+    let folder = Folder::new("ms324");
+    let path = folder.file("Quelle.velin");
+    let mut source = new(2, "4/4", &["piano"]);
+    let paging = json!({"op":"paging","size":75,"face":1,"weight":140,"paper":"A3","margin":20});
+    let wanted = ok(&mut source, paging)["frame"]["page"].clone();
+    ok(&mut source, json!({"op":"save","path":path}));
+    let mut e = sparse();
+    ok(&mut e, json!({"op":"paging","sparing":1}));
+    let before = (0..5).map(|s| events(&mut e, s)).collect::<Vec<_>>();
+    let names = state(&mut e)["frame"]["staves"].as_array().unwrap().len();
+    let new = ok(&mut e, json!({"op":"style","path":path}))["frame"]["page"].clone();
+    for key in ["size", "face", "weight", "paper", "margin", "mm"] {
+        assert_eq!(new[key], wanted[key], "{key}");
+    }
+    assert_eq!(new["sparing"], 1);
+    let after = (0..5).map(|s| events(&mut e, s)).collect::<Vec<_>>();
+    assert_eq!(after, before);
+    let state = state(&mut e);
+    assert_eq!(state["frame"]["staves"].as_array().unwrap().len(), names);
+    ok(&mut e, json!({"op":"undo"}));
+    let mut e = reopened(&mut e);
+    assert_eq!(
+        ok(&mut e, json!({"op":"state"}))["frame"]["page"]["size"],
+        100
+    );
+}

@@ -338,7 +338,7 @@ fn backup_existing(path: &Path, expected: Option<&str>) -> Result<Option<PathBuf
         drop(file);
         step()?;
 
-        let backups = (1..=5)
+        let backups = (1..=BACKUPS)
             .map(|index| backup_path(path, index))
             .collect::<Vec<_>>();
         if backups[4].exists() {
@@ -359,7 +359,12 @@ fn backup_existing(path: &Path, expected: Option<&str>) -> Result<Option<PathBuf
     result.map(Some)
 }
 
-fn backup_path(path: &Path, index: usize) -> PathBuf {
+/// So viele frühere Fassungen bleiben neben der Datei erhalten.
+pub const BACKUPS: usize = 5;
+
+/// Pfad einer früheren Fassung, 1 nennt die jüngste.
+#[must_use]
+pub fn backup_path(path: &Path, index: usize) -> PathBuf {
     let mut name = path
         .file_name()
         .map(|name| name.to_os_string())

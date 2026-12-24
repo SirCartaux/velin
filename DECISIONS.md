@@ -570,6 +570,16 @@ Ein Instrument weicht je System nur ganz und nur, wenn es dort weder Noten noch 
 
 Eine ausgeblendete Zeile behält ihre Nummer und nennt die Mittellinie einer Nachbarzeile. Tempo und Probenmarken der obersten Zeile weichen so den Noten der sichtbaren Zeile aus. Die Zahl der Systeme je Seite richtet sich dann allein nach dem Platz.
 
+### DEC-0070 — Werkangaben, Fassungen, Vorlagen und Stimmenpakete
+
+Eigene Felder und der Textdichter ergänzen `Metadata` mit Vorgabewerten, ältere Dateien bleiben lesbar. Untertitel, Textdichter und Rechte sind greifbare Teile der ersten Seite. Neben einem Untertitel erhält der Name eines einzelnen Instruments eine eigene Zeile, dafür rückt das erste System um 26 Einheiten.
+
+Frühere Fassungen kommen aus der vorhandenen Sicherungskette `.bak1` bis `.bak5`. Eine zurückgeholte Fassung gilt als ungespeichert, erst Speichern ersetzt die Datei. Eine Vorlage ist eine gewöhnliche `.velin`-Datei ohne Noten im Ordner `Vorlagen` der Programmdaten. Ein neues Werk übernimmt daraus nie die Kennung.
+
+Ein Stil besteht aus Papier, Notengröße, Rand, Schrift, Linienstärke und Regeln für Zahlen und Vorzeichnung. Er kommt direkt aus einer anderen Partitur, ein eigenes Dateiformat ist nicht nötig. Die Breiten von Inter stammen wie die der Serifenschrift aus der Schriftdatei.
+
+FLAC und AAC schreibt der Encoder von macOS. FLAC erhält dieselben ganzen Zahlen wie WAV, ohne Dither. MP3 und Ogg Vorbis brauchen fremde Bibliotheken und bleiben offen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
