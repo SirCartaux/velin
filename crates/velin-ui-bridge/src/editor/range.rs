@@ -50,10 +50,8 @@ impl Editor {
     fn step_width(&self, shift: &Shift) -> Result<usize> {
         let score = &self.session.document().scores[0];
         let grid = TickGrid::new(score)?;
-        let line = &score.instruments[0].staves;
-        let line = line
-            .get(shift.lane.staff)
-            .ok_or("Ungültige Klavierzeile.")?;
+        let line = score.staff_at(shift.lane.staff);
+        let line = line.ok_or("Diese Notenzeile gibt es nicht.")?;
         let mut unit = TickGrid::EIGHTH;
         for bar in grid.locate(shift.slot)?.0..=grid.locate(shift.last)?.0 {
             for event in shift.lane.at(line, bar)? {

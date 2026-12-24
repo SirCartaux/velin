@@ -1,10 +1,11 @@
 # Vélin · Klaviereditor in Entwicklung
 
-Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 1 bis 256 Takten und wechselnden Taktarten. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Der Export zeichnet alle Seiten als mehrseitiges A4-PDF oder untereinander in eine SVG-Datei mit Vektorpfaden. Ungespeicherte Änderungen sichert die App nach spätestens einer halben Sekunde im Hintergrund und bietet sie nach einem Absturz als Kopie an. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
+Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Notenzeilen, mit 1 bis 256 Takten und wechselnden Taktarten. Je Zeile sind vier Stimmen, Akkorde, Pausen und einfache Vorzeichen möglich. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Der Export zeichnet alle Seiten als mehrseitiges A4-PDF oder untereinander in eine SVG-Datei mit Vektorpfaden. Ungespeicherte Änderungen sichert die App nach spätestens einer halben Sekunde im Hintergrund und bietet sie nach einem Absturz als Kopie an. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
 
 | Bedienung | Wirkung |
 |---|---|
-| Neu oder ⌘N | Titel, Anzahl der Takte und Taktart eingeben. Eingabe springt zum nächsten Feld. |
+| Neu oder ⌘N | Titel, Anzahl der Takte, Taktart und Besetzung wählen. Vorlagen reichen vom Klavier bis zum Streichorchester. Eingabe springt zum nächsten Feld. |
+| „Besetzung“ unten rechts oder `/besetzung` | Instrument suchen (z. B. „Bratsche“ oder „Bb Clarinet“) und mit Eingabe hinzufügen. Es landet an seinem üblichen Platz. ↑ ↓ × ordnen und entfernen, die Felder ändern Lang- und Kurznamen. Jede Änderung ist ein Schritt für ⌘Z. |
 | Takte unten rechts | Takte einfügen, am Ende anhängen oder einen leeren Takt ab Takt 2 entfernen. |
 | / und dann `+12 takte` | 12 Takte nach dem aktuellen Takt in derselben Taktart einfügen. ⌘Z nimmt alle 12 auf einmal zurück. |
 | Bild ↑ / Bild ↓ | Zum Anfang der vorherigen oder nächsten Seite springen |
@@ -18,7 +19,7 @@ Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 1 bis 256 Takten und wechs
 | Taktart in der Werkzeugleiste oder / | Zum Beispiel `7/8 2+2+3` eingeben, Geltungsbereich prüfen und übernehmen. Die Taktzahl bleibt erhalten. Zu lange Noten werden vorab gemeldet. |
 | − / = / + | Erniedrigen, auflösen oder erhöhen |
 | Esc, dann Notenkopf anklicken | Auswählen und unter Eigenschaften Tonhöhe oder Dauer ändern |
-| ↑ / ↓, mit Umschalt | Hand wechseln, mit Umschalt Tonstufe ändern |
+| ↑ / ↓, mit Umschalt | Zeile wechseln, mit Umschalt Tonstufe ändern |
 | Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz derselben Hand erweitern |
 | ⌘C, Ziel anklicken, ⌘V | Noten und Pausen mit ihren Abständen in einen freien Bereich einer Hand kopieren |
 | R | Auswahl direkt dahinter wiederholen. Erneut drücken wiederholt die Kopie. |

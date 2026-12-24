@@ -42,6 +42,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void changesTheKey();
     void writesFineRhythm();
     void writesVoices();
+    void buildsEnsembles();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -1123,6 +1124,121 @@ void QtBridgeIntegrationTest::transposeWithPreview() {
     QTemporaryDir directory;
     for (const auto& suffix : {QStringLiteral("/t.pdf"), QStringLiteral("/t.svg")})
         QCOMPARE(bridge.exportPage(QUrl::fromLocalFile(directory.path() + suffix)), QString());
+}
+
+// Besetzung: Vorlage, Suche, Reihenfolge, Eingabe je Zeile und Umfang.
+void QtBridgeIntegrationTest::buildsEnsembles() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto photo = [&](const char* name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QLatin1Char('-') +
+                                  QLatin1String(name) + QStringLiteral(".png"));
+    };
+    const auto names = [&] {
+        QStringList result;
+        const auto staves = window->property("stateData")
+                                .value<QJSValue>()
+                                .property(QStringLiteral("frame"))
+                                .property(QStringLiteral("staves"));
+        for (quint32 i = 0; i < staves.property(QStringLiteral("length")).toUInt(); ++i)
+            result += staves.property(i).property(QStringLiteral("short")).toString();
+        return result.join(QLatin1Char(' '));
+    };
+    const auto keys = [&](const QList<Qt::Key>& list) {
+        for (const auto key : list)
+            QTest::keyClick(window, key);
+    };
+    const auto type = [&](const char* text) {
+        for (const auto* c = text; *c; ++c)
+            QTest::keyClick(window, *c);
+    };
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("ensembleDialog"));
+    auto* search = window->findChild<QObject*>(QStringLiteral("instrumentSearch"));
+    QVERIFY(dialog && search);
+    keys({Qt::Key_N, Qt::Key_C, Qt::Key_Escape});
+    // Der Befehl öffnet die Besetzung, die Suche ist sofort bereit.
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, "besetzung"));
+    QTRY_VERIFY(search->property("activeFocus").toBool());
+    type("brat");
+    keys({Qt::Key_Return});
+    QCOMPARE(names(), QStringLiteral("Klav. Klav. Vla."));
+    type("klarinette in b");
+    keys({Qt::Key_Return});
+    // Holzbläser stehen über dem Klavier, die Noten bleiben beim Klavier.
+    QCOMPARE(names(), QStringLiteral("Klar. Klav. Klav. Vla."));
+    const auto staffOf = [&](quint32 i) {
+        return window->property("stateData")
+            .value<QJSValue>()
+            .property(QStringLiteral("events"))
+            .property(i)
+            .property(QStringLiteral("staff"))
+            .toInt();
+    };
+    QCOMPARE(staffOf(0), 1);
+    photo("ensemble");
+    QMetaObject::invokeMethod(dialog, "move", Q_ARG(QVariant, 2), Q_ARG(QVariant, 0));
+    QCOMPARE(names(), QStringLiteral("Vla. Klar. Klav. Klav."));
+    keys({Qt::Key_Escape});
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    // Der Cursor steht in der verschobenen Bratsche.
+    QCOMPARE(window->property("staff").toInt(), 0);
+    keys({Qt::Key_Down, Qt::Key_N, Qt::Key_5, Qt::Key_C, Qt::Key_D, Qt::Key_E, Qt::Key_F});
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(staffOf(0), 1);
+    keys({Qt::Key_Escape, Qt::Key_Up, Qt::Key_N, Qt::Key_C, Qt::Key_E, Qt::Key_G, Qt::Key_Escape});
+    QCOMPARE(staffOf(0), 0);
+    keys({Qt::Key_Left});
+    // Ein Klick trifft jede Zeile.
+    auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+    for (int staff = 0; staff < 4; ++staff) {
+        QVariant x;
+        QVariant y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, 0));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, 0),
+                                  Q_ARG(QVariant, staff));
+        const auto unit = sheet->property("unit").toReal();
+        const QPointF at((x.toReal() + 5) * unit, y.toReal() * unit);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, sheet->mapToScene(at).toPoint());
+        QCOMPARE(window->property("staff").toInt(), staff);
+    }
+    window->setProperty("propertiesOpen", true);
+    photo("score");
+    window->setProperty("propertiesOpen", false);
+    // Eine Vorlage beginnt ein ganzes Stück.
+    const auto create = [&](const QString& list, const QString& key) {
+        const auto sent = bridge.request(
+            QStringLiteral(
+                R"({"op":"create","count":12,"meter":"4/4","title":"Vorlage","key":"%1","ensemble":[%2]})")
+                .arg(key, list));
+        QVERIFY2(!sent.contains(QStringLiteral("\"error\"")), qPrintable(sent));
+        QMetaObject::invokeMethod(window, "resetPosition");
+        window->setProperty("stateData",
+                            engine.evaluate(QStringLiteral("(%1)").arg(sent)).toVariant());
+    };
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        create(QStringLiteral(R"("violin","violin","viola","violoncello")"),
+               QStringLiteral("Es-Dur"));
+        photo("quartet");
+        create(QStringLiteral(R"("soprano","alto","tenor","bass","piano")"),
+               QStringLiteral("A-Dur"));
+        photo("choir");
+        create(QStringLiteral(R"("violin")"), QStringLiteral("D-Dur"));
+        photo("solo");
+        create(QStringLiteral(R"("piano")"), QStringLiteral("C-Dur"));
+        photo("piano");
+    }
 }
 
 int main(int argc, char** argv) {

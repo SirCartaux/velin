@@ -46,11 +46,8 @@ impl<'a> VoiceEdit<'a> {
         if let Some(events) = self.bars.get(&(lane, bar)) {
             return Ok(events);
         }
-        let line = self.score.instruments.first().ok_or("Instrument fehlt")?;
-        let line = line
-            .staves
-            .get(lane.staff)
-            .ok_or("Ungültige Klavierzeile.")?;
+        let line = self.score.staff_at(lane.staff);
+        let line = line.ok_or("Diese Notenzeile gibt es nicht.")?;
         Ok(lane.at(line, bar)?)
     }
     /// Mutable events of a measure. Their order does not matter.
@@ -65,9 +62,9 @@ impl<'a> VoiceEdit<'a> {
         };
         Ok(self.bars.entry((lane, bar)).or_insert(current))
     }
-    /// All voices of the instrument.
+    /// All voices of all staves.
     pub fn lanes(&self) -> impl Iterator<Item = Lane> + use<> {
-        let staves = self.score.instruments.first().map_or(0, |i| i.staves.len());
+        let staves = self.score.staves().count();
         (0..staves).flat_map(|staff| (0..Lane::VOICES).map(move |voice| Lane { staff, voice }))
     }
     /// Connect two heads. Invalid ties are dropped when finishing.
@@ -179,10 +176,10 @@ impl<'a> VoiceEdit<'a> {
             self.tuplets.retain(|t| used.contains(&t.id()));
         }
         self.prune_ties()?;
-        let line = &self.score.instruments[0];
+        let lines: Vec<_> = self.score.staves().collect();
         let mut bars = Vec::new();
         for (&(lane, bar), events) in &self.bars {
-            if lane.at(&line.staves[lane.staff], bar)? != events {
+            if lane.at(lines[lane.staff], bar)? != events {
                 bars.push((lane, bar, events.clone()));
             }
         }
@@ -272,15 +269,16 @@ impl VoiceCommand {
             .find(|s| s.id() == self.score)
             .ok_or(CommandError::InvalidTarget(self.score))?;
         let known = |(lane, bar): (Lane, usize)| {
-            let line = score.instruments.first();
-            let line = line.and_then(|i| i.staves.get(lane.staff));
+            let line = score.staff_at(lane.staff);
             line.is_some_and(|s| lane.at(s, bar).is_ok())
         };
         if !self.bars.iter().all(|b| known((b.0, b.1))) {
             return Err(CommandError::InvalidTarget(self.score));
         }
+        let lines = score.instruments.iter_mut().flat_map(|i| &mut i.staves);
+        let mut lines: Vec<_> = lines.collect();
         for (lane, bar, events) in &mut self.bars {
-            let measure = &mut score.instruments[0].staves[lane.staff].measures[*bar];
+            let measure = &mut lines[lane.staff].measures[*bar];
             std::mem::swap(&mut measure.voices.voices[lane.voice], events);
         }
         std::mem::swap(&mut score.marks, &mut self.marks);

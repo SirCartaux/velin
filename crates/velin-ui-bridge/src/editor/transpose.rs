@@ -90,7 +90,7 @@ pub(super) fn check_view(
 ) -> std::result::Result<(), TransposeIssue> {
     let mut chords: BTreeMap<_, Vec<WrittenPitch>> = BTreeMap::new();
     for change in plan.changes() {
-        let (from, to) = (change.before(), change.after());
+        let (from, to) = change.shown();
         let issue = |cause: String, remedy: &str| TransposeIssue {
             measure: Some(change.measure),
             cause,
@@ -170,10 +170,9 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
     let (operation, name) = params.operation()?;
     let score = &document.scores[0];
     let grid = TickGrid::new(score)?;
-    let staff = score.instruments[0]
-        .staves
-        .get(params.lane.staff)
-        .ok_or("Ungültige Klavierzeile.")?;
+    let staff = score
+        .staff_at(params.lane.staff)
+        .ok_or("Diese Notenzeile gibt es nicht.")?;
     if params.last < params.slot {
         return Err("Ungültiger Bereich".into());
     }
@@ -215,7 +214,7 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
     let changes = plan.changes();
     let example = |id: ObjectId| {
         let mut heads: Vec<_> = changes.iter().filter(|c| c.event_id == id).collect();
-        heads.sort_by_key(|c| written_height(c.before()));
+        heads.sort_by_key(|c| written_height(c.shown().0));
         let names = |pick: fn(&velin_command::PitchChange) -> WrittenPitch| {
             heads
                 .iter()
@@ -223,7 +222,7 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
                 .collect::<Vec<_>>()
                 .join("  ")
         };
-        json!({"bar":heads[0].measure + 1,"before":names(|c| c.before()),"after":names(|c| c.after())})
+        json!({"bar":heads[0].measure + 1,"before":names(|c| c.shown().0),"after":names(|c| c.shown().1)})
     };
     let (first, last) = (changes[0].event_id, changes[changes.len() - 1].event_id);
     let mut examples = vec![example(first)];
@@ -381,7 +380,7 @@ mod tests {
 
     #[test]
     fn range_across_the_page_break_leaves_everything_else() -> Result<()> {
-        let mut e = Editor::create(20, "4/4", "Seiten")?;
+        let mut e = Editor::create(20, "4/4", "Seiten", &["piano".into()])?;
         for (staff, slot, pitch) in [
             (0, 124, Some(0)),
             (0, 126, Some(6)),
@@ -501,7 +500,7 @@ mod tests {
 
     #[test]
     fn a_full_length_hand_moves_in_one_step() -> Result<()> {
-        let mut e = Editor::create(256, "4/4", "Lang")?;
+        let mut e = Editor::create(256, "4/4", "Lang", &["piano".into()])?;
         for slot in (0..2048 * E).step_by(2 * E) {
             insert(&mut e, 0, slot, Some((slot / (2 * E) % 7) as i8), 0)?;
         }

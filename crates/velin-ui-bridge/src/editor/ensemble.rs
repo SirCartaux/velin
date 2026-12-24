@@ -1,0 +1,678 @@
+//! Besetzung: Instrumente anlegen, ordnen, benennen und entfernen. Dazu das
+//! Zeilenbild einer Akkolade für Zeichnung und Oberfläche.
+use super::*;
+use velin_command::{Ensemble, SetEnsembleCommand};
+use velin_instruments::{Family, PROFILES, Profile, StaffClef, TEMPLATES, profile, search};
+
+/// Mehr Zeilen passen mit lesbarem Abstand nicht auf eine Seite.
+const MAX_STAVES: usize = 16;
+
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+pub(super) enum Change {
+    Add {
+        profile: String,
+    },
+    Remove {
+        index: usize,
+    },
+    Move {
+        index: usize,
+        to: usize,
+    },
+    Name {
+        index: usize,
+        name: String,
+        short: String,
+    },
+}
+
+pub(super) fn clef(clef: StaffClef) -> Clef {
+    let (line, octave_shift) = (2, 0);
+    match clef {
+        StaffClef::Treble => Clef::G { line, octave_shift },
+        StaffClef::TrebleDown => Clef::G {
+            line,
+            octave_shift: -1,
+        },
+        StaffClef::Alto => Clef::C {
+            line: 3,
+            octave_shift,
+        },
+        StaffClef::Bass => Clef::F {
+            line: 4,
+            octave_shift,
+        },
+    }
+}
+/// Zeichen, Höhe der Grundlinie in sp, Höhe der Mittellinie, Versatz der
+/// Vorzeichnung gegenüber dem Violinschlüssel und Beginn der Eingabe.
+fn clef_look(clef: Clef) -> Option<(char, i8, i8, i8, i8)> {
+    Some(match clef {
+        Clef::G {
+            line: 2,
+            octave_shift: 0,
+        } => ('\u{e050}', 1, 6, 0, 0),
+        Clef::G {
+            line: 2,
+            octave_shift: -1,
+        } => ('\u{e052}', 1, 6, 0, 0),
+        Clef::C {
+            line: 3,
+            octave_shift: 0,
+        } => ('\u{e05c}', 0, 0, 1, 0),
+        Clef::F {
+            line: 4,
+            octave_shift: 0,
+        } => ('\u{e062}', -1, -6, 2, -7),
+        _ => return None,
+    })
+}
+/// Höhe der Mittellinie einer Zeile, sofern ihr Schlüssel bekannt ist.
+pub(super) fn middle(staff: &Staff) -> Option<i8> {
+    let first = staff.clef_track.first()?;
+    clef_look(first.clef).map(|look| look.2)
+}
+/// Notation im Klang des Instruments, zu dem die Zeile gehört.
+pub(super) fn concert(score: &Score, staff: usize) -> Concert {
+    let instrument = score.instrument_at(staff);
+    Concert::new(instrument.map_or(Transposition::IDENTITY, |i| i.transposition))
+}
+
+fn build(profile: &Profile, score: &Score) -> Result<(Instrument, MixerTrack)> {
+    let (steps, semitones) = profile.transposition;
+    let transposition = Transposition::new(steps, semitones);
+    let mut part = Instrument::new(
+        id()?,
+        profile.id,
+        profile.name,
+        profile.short,
+        transposition,
+    );
+    let range = |(low, high): (u8, u8)| -> Result<SoundingRange> {
+        let pitch = |n: u8| Rational64::new(i64::from(n), 1).map(|n| SoundingPitch::new(n, 0));
+        Ok(SoundingRange::new(pitch(low)?, pitch(high)?))
+    };
+    part.playing_range = Some(PlayingRange::new(
+        range(profile.comfortable)?,
+        range(profile.extended)?,
+    ));
+    let channel = id()?;
+    part.sound_channel = Some(channel);
+    let target = MixerTarget::Instrument {
+        instrument_id: part.id(),
+    };
+    let start = TimeAnchor::measure_start(score.measures[0].id());
+    for &kind in profile.staves {
+        let mut staff = Staff::new(id()?, part.id(), StaffType::new(StaffFamily::Standard, 5)?);
+        staff
+            .clef_track
+            .push(ClefChange::new(id()?, start, clef(kind)));
+        // Die Tonart des Stücks gilt für alle Zeilen klingend.
+        if let Some(other) = score.staff_at(0) {
+            for change in &other.key_track {
+                let change = KeyChange::new(id()?, change.anchor, change.signature.clone());
+                staff.key_track.push(change);
+            }
+        }
+        let bars = score.measures.iter();
+        staff.measures = bars.map(|m| StaffMeasure::empty(m.id())).collect();
+        part.staves.push(staff);
+    }
+    Ok((part, MixerTrack::new(channel, profile.name, target)))
+}
+fn view_staves(instruments: &[Instrument]) -> Vec<ViewStaff> {
+    let staves = instruments.iter().flat_map(|i| &i.staves);
+    let shown = |staff: &Staff| ViewStaff {
+        staff_id: staff.id(),
+        voices: VoiceMask::ALL,
+    };
+    staves.map(shown).collect()
+}
+fn known(id: &str) -> Result<&'static Profile> {
+    Ok(profile(id).ok_or("Dieses Instrument ist noch nicht im Katalog.")?)
+}
+fn fits(instruments: &[Instrument]) -> Result<()> {
+    if instruments.iter().map(|i| i.staves.len()).sum::<usize>() > MAX_STAVES {
+        return Err(format!("Eine Partitur zeigt höchstens {MAX_STAVES} Notenzeilen.").into());
+    }
+    Ok(())
+}
+
+/// Neues, leeres Stück für die genannten Instrumente.
+pub(super) fn compose(
+    count: usize,
+    meter: &TimeSignature,
+    title: &str,
+    profiles: &[String],
+) -> Result<Document> {
+    if !(1..=MAX_BARS).contains(&count) {
+        return Err("Wähle zwischen 1 und 256 Takten.".into());
+    }
+    if profiles.is_empty() {
+        return Err("Wähle mindestens ein Instrument.".into());
+    }
+    let mut doc = Document::new(id()?, Metadata::new(title, "", "", "de"));
+    let mut score = Score::new(id()?, "Partitur");
+    for _ in 0..count {
+        let (left, right) = (Barline::Single, Barline::Single);
+        let measure = Measure::from_signature(id()?, meter.clone(), left, right)?;
+        score.measures.push(measure);
+    }
+    for profile in profiles {
+        let (part, track) = build(known(profile)?, &score)?;
+        score.instruments.push(part);
+        doc.mixer.tracks.push(track);
+    }
+    fits(&score.instruments)?;
+    let mut view = ScoreView::new(id()?, "Partitur", ViewKind::Master, PitchDisplay::Sounding);
+    let mut source = ViewSource::new(score.id());
+    source.staves = view_staves(&score.instruments);
+    view.sources.push(source);
+    doc.master_view = Some(view.id());
+    doc.views.push(view);
+    let style = id()?;
+    doc.style = Some(style);
+    doc.styles.push(Style::new(style, "Buch"));
+    doc.scores.push(score);
+    Ok(doc)
+}
+
+/// Entfernt, was nur zu diesem Instrument gehört.
+fn detach(all: &mut Ensemble, part: &Instrument) {
+    let staves: Vec<_> = part.staves.iter().map(Staff::id).collect();
+    let mut heads = std::collections::HashSet::new();
+    let measures = part.staves.iter().flat_map(|s| &s.measures);
+    for event in measures.flat_map(|m| m.voices.voices.iter().flatten()) {
+        if let EventKind::Chord { heads: list } = &event.kind {
+            heads.extend(list.iter().map(NoteHead::id));
+        }
+    }
+    all.tuplets.retain(|t| !staves.contains(&t.staff_id));
+    all.tracks.retain(|t| Some(t.id()) != part.sound_channel);
+    all.marks.retain(|mark| {
+        let scoped = match mark.scope {
+            MarkScope::Instrument { instrument_id } => instrument_id == part.id(),
+            MarkScope::Staff { staff_id } => staves.contains(&staff_id),
+            _ => false,
+        };
+        let tied =
+            matches!(mark.anchor, MarkAnchor::TwoHeads { first, .. } if heads.contains(&first));
+        !scoped && !tied
+    });
+}
+
+pub(super) fn change(session: &mut DocumentSession, change: Change) -> Result<()> {
+    let document = session.document();
+    let score = &document.scores[0];
+    let mut all = SetEnsembleCommand::current(document, score.id()).ok_or("Partitur fehlt")?;
+    let missing = "Dieses Instrument gibt es nicht.";
+    let name = match change {
+        Change::Add { profile } => {
+            let new = known(&profile)?;
+            let (part, track) = build(new, score)?;
+            let rank = |id: &str| PROFILES.iter().position(|p| p.id == id);
+            // Hinter dem letzten Instrument, das in der Partitur davor steht.
+            let before = |i: &Instrument| rank(&i.profile_id) <= rank(new.id);
+            let at = all
+                .instruments
+                .iter()
+                .rposition(before)
+                .map_or(0, |i| i + 1);
+            all.instruments.insert(at, part);
+            all.tracks.push(track);
+            fits(&all.instruments)?;
+            "Instrument hinzufügen"
+        }
+        Change::Remove { index } => {
+            if index >= all.instruments.len() {
+                return Err(missing.into());
+            }
+            if all.instruments.len() == 1 {
+                return Err("Das letzte Instrument bleibt erhalten.".into());
+            }
+            let part = all.instruments.remove(index);
+            detach(&mut all, &part);
+            "Instrument entfernen"
+        }
+        Change::Move { index, to } => {
+            if index.max(to) >= all.instruments.len() {
+                return Err(missing.into());
+            }
+            if index == to {
+                return Ok(());
+            }
+            let part = all.instruments.remove(index);
+            all.instruments.insert(to, part);
+            "Instrument verschieben"
+        }
+        Change::Name { index, name, short } => {
+            let part = all.instruments.get_mut(index).ok_or(missing)?;
+            let clean = |text: &str| -> Result<String> {
+                let text = text.trim();
+                if text.is_empty()
+                    || text.chars().count() > 40
+                    || text.chars().any(char::is_control)
+                {
+                    return Err("Ein Name hat 1 bis 40 Zeichen.".into());
+                }
+                Ok(text.to_owned())
+            };
+            let (name, short) = (clean(&name)?, clean(&short)?);
+            if part.long_name == name && part.short_name == short {
+                return Ok(());
+            }
+            (part.long_name, part.short_name) = (name, short);
+            "Instrument benennen"
+        }
+    };
+    all.staves = view_staves(&all.instruments);
+    let command = SetEnsembleCommand::new(score.id(), name, all);
+    session.execute(Box::new(command))?;
+    Ok(())
+}
+
+/// Gleich benannte Instrumente erhalten laufende Nummern ab 1, Streicher
+/// wie üblich römische.
+fn numbered(instruments: &[Instrument]) -> Vec<(String, String)> {
+    let same = |a: &Instrument, b: &Instrument| a.long_name == b.long_name;
+    let name = |(i, part): (usize, &Instrument)| {
+        if instruments.iter().filter(|other| same(part, other)).count() == 1 {
+            return (part.long_name.clone(), part.short_name.clone());
+        }
+        let earlier = instruments[..i].iter().filter(|other| same(part, other));
+        let number = earlier.count() + 1;
+        let strings = profile(&part.profile_id).is_some_and(|p| p.family == Family::Strings);
+        let number = match (strings, number) {
+            (true, 1..=8) => {
+                ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"][number - 1].to_owned()
+            }
+            _ => number.to_string(),
+        };
+        (
+            format!("{} {number}", part.long_name),
+            format!("{} {number}", part.short_name),
+        )
+    };
+    instruments.iter().enumerate().map(name).collect()
+}
+
+/// Liste für den Besetzungsdialog.
+pub(super) fn list(score: &Score) -> Value {
+    let names = numbered(&score.instruments);
+    let rows = score.instruments.iter().zip(names).map(|(part, name)| {
+        let sounds = |bar: &usize| {
+            let events = part.staves.iter().filter_map(|s| s.measures.get(*bar));
+            let mut events = events.flat_map(|m| m.voices.voices.iter().flatten());
+            events.any(|e| matches!(e.kind, EventKind::Chord { .. }))
+        };
+        json!({
+            "name": name.0, "long": part.long_name, "short": part.short_name,
+            "profile": part.profile_id, "staves": part.staves.len(),
+            "bars": (0..score.measures.len()).filter(sounds).count()
+        })
+    });
+    json!({"instruments": rows.collect::<Vec<_>>()})
+}
+/// Suchtreffer im Katalog und Vorlagen mit passendem Namen.
+pub(super) fn catalog(text: &str) -> Value {
+    let found: Vec<_> = search(text)
+        .into_iter()
+        .map(|p| json!({"id":p.id,"name":p.name}))
+        .collect();
+    let templates: Vec<_> = TEMPLATES
+        .iter()
+        .map(|t| json!({"name":t.name,"instruments":t.instruments}))
+        .collect();
+    json!({"found": found, "templates": templates})
+}
+
+/// Einzug der ersten und aller weiteren Akkoladen für die Namen links davon.
+/// Ein einzelnes Instrument steht im Kopf der Seite und braucht keinen.
+pub(super) fn inset(score: &Score) -> [f64; 2] {
+    if score.instruments.len() < 2 {
+        return [0.; 2];
+    }
+    let names = numbered(&score.instruments);
+    let width = |name: &String| 7.8 * f64::from(u8::try_from(name.chars().count()).unwrap_or(40));
+    let room = |widest: f64| (widest + 72. - 80.).clamp(0., 170.).round();
+    let long = names.iter().map(|n| width(&n.0)).fold(0., f64::max);
+    let short = names.iter().map(|n| width(&n.1)).fold(0., f64::max);
+    [room(long), room(short)]
+}
+
+/// Zeilenbild einer Akkolade in Einheiten der Seite.
+pub(super) fn frame(score: &Score) -> Result<Value> {
+    let message = "Diese Partitur enthält ein Instrument oder einen Schlüssel, den die Ansicht noch nicht zeigt.";
+    fits(&score.instruments)?;
+    let names = numbered(&score.instruments);
+    let mut staves = Vec::new();
+    let mut spans = Vec::new();
+    let mut groups = Vec::new();
+    let mut y = 0.;
+    // Zeilen eines Instruments stehen dichter beieinander als fremde.
+    for (i, part) in score.instruments.iter().enumerate() {
+        if part.staves.is_empty() {
+            return Err(message.into());
+        }
+        let from = staves.len();
+        for (k, staff) in part.staves.iter().enumerate() {
+            let first = staff.clef_track.first().ok_or(message)?;
+            let (glyph, clef_y, middle, shift, home) = clef_look(first.clef).ok_or(message)?;
+            if !staves.is_empty() {
+                y += if k == 0 { 112. } else { 104. };
+            }
+            staves.push(json!({
+                "y": y, "clef": glyph, "clef_y": clef_y, "middle": middle, "shift": shift,
+                "home": home, "instrument": i, "part": k, "parts": part.staves.len(),
+                "name": names[i].0, "short": names[i].1
+            }));
+        }
+        spans.push((from, staves.len() - 1));
+        if part.staves.len() > 1 {
+            groups.push(json!({"from":from,"to":staves.len() - 1,"brace":true}));
+        }
+    }
+    let family = |i: usize| profile(&score.instruments[i].profile_id).map(|p| p.family);
+    let mut lines: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < spans.len() {
+        let mut end = i;
+        let grouped = |k: usize| score.instruments[k].staves.len() == 1 && family(k).is_some();
+        while end + 1 < spans.len()
+            && family(end + 1) == family(i)
+            && grouped(i)
+            && grouped(end + 1)
+        {
+            end += 1;
+        }
+        if end > i {
+            groups.push(json!({"from":spans[i].0,"to":spans[end].1,"brace":false}));
+        }
+        // Singstimmen behalten eigene Taktstriche, damit der Text frei steht.
+        if family(i) == Some(Family::Voice) {
+            lines.extend(&spans[i..=end]);
+        } else {
+            lines.push((spans[i].0, spans[end].1));
+        }
+        i = end + 1;
+    }
+    let most = 1240.;
+    if y > most {
+        for staff in &mut staves {
+            let old = staff["y"].as_f64().unwrap_or(0.);
+            staff["y"] = (old * most / y).into();
+        }
+        y = most;
+    }
+    // Ein Klavier behält vier Akkoladen, einzelne Zeilen stehen dichter.
+    let most = if staves.len() == 1 { 8. } else { 4. };
+    let rows = (((1215. - y) / (y + 142.)).floor() + 1.).clamp(1., most);
+    let [first, further] = inset(score);
+    let label = if score.instruments.len() == 1 {
+        names[0].0.as_str()
+    } else {
+        ""
+    };
+    Ok(json!({
+        "staves": staves, "height": y, "pitch": y + 142., "rows": rows as u8,
+        "groups": groups, "lines": lines, "label": label, "left": [80. + first, 80. + further]
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask(e: &mut Editor, command: &Value) -> Value {
+        e.request(command.to_string().as_bytes())
+    }
+    fn ok(e: &mut Editor, command: &Value) -> Value {
+        let reply = ask(e, command);
+        assert!(reply.get("error").is_none(), "{command}: {reply}");
+        reply
+    }
+    fn create(ensemble: &[&str]) -> (Editor, Value) {
+        let mut e = Editor::new().unwrap();
+        let state = ok(
+            &mut e,
+            &json!({"op":"create","count":4,"meter":"4/4","title":"Probe","ensemble":ensemble}),
+        );
+        (e, state)
+    }
+    fn note(e: &mut Editor, staff: usize, slot: usize, pitch: i32, alter: i32) -> Value {
+        ok(
+            e,
+            &json!({"op":"insert","staff":staff,"slot":slot,"pitch":pitch,"length":-2,"dotted":false,"alter":alter}),
+        )
+    }
+    fn first_head(e: &Editor, staff: usize) -> NoteHead {
+        let score = &e.session.document().scores[0];
+        let events = &score.staff_at(staff).unwrap().measures[0].voices.voices[0];
+        let EventKind::Chord { heads } = &events[0].kind else {
+            panic!("Kein Akkord")
+        };
+        heads[0].clone()
+    }
+
+    #[test]
+    fn every_template_and_profile_opens_saves_and_plays() -> Result<()> {
+        let singles = PROFILES.iter().map(|p| vec![p.id]);
+        for ensemble in TEMPLATES
+            .iter()
+            .map(|t| t.instruments.to_vec())
+            .chain(singles)
+        {
+            let (mut e, state) = create(&ensemble);
+            let count = state["frame"]["staves"].as_array().unwrap().len();
+            for staff in 0..count {
+                let middle = state["frame"]["staves"][staff]["middle"].as_i64().unwrap();
+                let state = note(&mut e, staff, 0, middle as i32, 1);
+                let event = &state["events"].as_array().unwrap().iter();
+                let event = event
+                    .clone()
+                    .find(|x| x["staff"] == staff && x["slot"] == 0);
+                assert_eq!(event.unwrap()["pitches"], json!([middle]), "{ensemble:?}");
+            }
+            assert!(e.player(0, 1., None).is_some(), "{ensemble:?}");
+            e.session.document().validate()?;
+        }
+        Ok(())
+    }
+    /// Klingendes H3 wird für die B-Klarinette als cis1 gespeichert.
+    #[test]
+    fn transposing_instruments_store_written_pitch() {
+        let (mut e, _) = create(&["bb-clarinet", "violoncello"]);
+        note(&mut e, 0, 0, -1, 0);
+        let head = first_head(&e, 0);
+        assert_eq!(head.written.step(), PitchStep::C);
+        assert_eq!(head.written.alteration().numerator(), 1);
+        assert_eq!(head.sounding.semitones().numerator(), 59);
+        // Verschoben zum Cello bleibt der Klang, die Schreibweise wechselt.
+        ok(
+            &mut e,
+            &json!({"op":"shift","staff":0,"slot":0,"last":0,"to":1}),
+        );
+        let head = first_head(&e, 1);
+        assert_eq!(head.written.step(), PitchStep::B);
+        assert_eq!(head.sounding.semitones().numerator(), 59);
+    }
+    #[test]
+    fn instruments_come_and_go_as_single_steps() {
+        let (mut e, _) = create(&["violin", "violoncello"]);
+        note(&mut e, 1, 0, -7, 0);
+        ok(
+            &mut e,
+            &json!({"op":"expression","staff":1,"slot":0,"end":null,"text":"ff"}),
+        );
+        let before = e.session.document().clone();
+        let state = ok(
+            &mut e,
+            &json!({"op":"ensemble","action":"add","profile":"viola"}),
+        );
+        let names: Vec<_> = state["frame"]["staves"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(names, ["Violine", "Viola", "Violoncello"]);
+        assert_eq!(state["marks"][0]["staff"], 2);
+        ok(&mut e, &json!({"op":"undo"}));
+        assert_eq!(e.session.document().scores, before.scores);
+        assert_eq!(e.session.document().mixer, before.mixer);
+
+        // Zwei gleiche Instrumente werden nummeriert.
+        let state = ok(
+            &mut e,
+            &json!({"op":"ensemble","action":"add","profile":"violin"}),
+        );
+        assert_eq!(state["frame"]["staves"][1]["name"], "Violine II");
+        let moved = ok(
+            &mut e,
+            &json!({"op":"ensemble","action":"move","index":2,"to":0}),
+        );
+        assert_eq!(moved["events"][0]["staff"], 0);
+        // Entfernen nimmt Noten und Zeichen mit, ein Schritt holt sie zurück.
+        let less = ok(
+            &mut e,
+            &json!({"op":"ensemble","action":"remove","index":0}),
+        );
+        assert_eq!(less["marks"], json!([]));
+        assert_eq!(e.session.document().mixer.tracks.len(), 2);
+        let back = ok(&mut e, &json!({"op":"undo"}));
+        assert_eq!(back["marks"][0]["value"], "ff");
+        ok(
+            &mut e,
+            &json!({"op":"ensemble","action":"remove","index":0}),
+        );
+        ok(
+            &mut e,
+            &json!({"op":"ensemble","action":"remove","index":0}),
+        );
+        assert!(
+            ask(
+                &mut e,
+                &json!({"op":"ensemble","action":"remove","index":0})
+            )["error"]
+                .is_string()
+        );
+    }
+    #[test]
+    fn dynamics_belong_to_one_instrument() -> Result<()> {
+        let (mut e, _) = create(&["violin", "violoncello"]);
+        note(&mut e, 0, 0, 6, 0);
+        note(&mut e, 1, 0, -7, 0);
+        ok(
+            &mut e,
+            &json!({"op":"expression","staff":1,"slot":0,"end":null,"text":"ff"}),
+        );
+        let timeline =
+            velin_playback::Timeline::piano(&e.session.document().scores[0], 0, 1., None)?;
+        let loud: Vec<_> = timeline.notes.iter().map(|n| n.velocity).collect();
+        assert_eq!(loud.len(), 2);
+        assert_ne!(loud[0], loud[1]);
+        Ok(())
+    }
+    #[test]
+    fn range_and_size_limits_are_reported() {
+        let (mut e, _) = create(&["violin"]);
+        assert_eq!(note(&mut e, 0, 0, -7, 0)["events"][0]["beyond"], 2);
+        assert_eq!(note(&mut e, 0, 48, 6, 0)["events"][1]["beyond"], 0);
+        for _ in 0..15 {
+            ok(
+                &mut e,
+                &json!({"op":"ensemble","action":"add","profile":"flute"}),
+            );
+        }
+        let full = ask(
+            &mut e,
+            &json!({"op":"ensemble","action":"add","profile":"flute"}),
+        );
+        assert!(full["error"].as_str().unwrap().contains("16"));
+        assert_eq!(ask(&mut e, &json!({"op":"state"}))["frame"]["rows"], 1);
+        assert!(
+            ask(
+                &mut e,
+                &json!({"op":"ensemble","action":"add","profile":"kazoo"})
+            )["error"]
+                .is_string()
+        );
+    }
+
+    fn names(state: &Value) -> Vec<&str> {
+        let staves = state["frame"]["staves"].as_array().unwrap();
+        staves.iter().map(|s| s["name"].as_str().unwrap()).collect()
+    }
+    /// MS-001 und MS-002: freie Besetzung und Vorlage.
+    #[test]
+    fn two_flutes_with_piano_and_the_quartet_template() {
+        let (e, state) = create(&["flute", "flute", "piano"]);
+        assert_eq!(e.session.document().scores[0].instruments.len(), 3);
+        assert_eq!(names(&state), ["Flöte 1", "Flöte 2", "Klavier", "Klavier"]);
+        let quartet = TEMPLATES.iter().find(|t| t.name == "Streichquartett");
+        let (_, state) = create(quartet.unwrap().instruments);
+        assert_eq!(
+            names(&state),
+            ["Violine I", "Violine II", "Viola", "Violoncello"]
+        );
+    }
+    /// MS-063: Noten, Taktwechsel und Kanäle folgen ihrem Instrument.
+    #[test]
+    fn an_oboe_moves_above_the_flute_with_everything() {
+        let (mut e, _) = create(&["flute", "oboe"]);
+        note(&mut e, 0, 0, 7, 0);
+        note(&mut e, 1, 48, 9, 0);
+        ok(
+            &mut e,
+            &json!({"op":"meter","first":2,"last":2,"text":"3/4"}),
+        );
+        let by_id = |e: &Editor| {
+            let mut parts = e.session.document().scores[0].instruments.clone();
+            parts.sort_by_key(|p| p.profile_id.clone());
+            parts
+        };
+        let before = by_id(&e);
+        let mixer = e.session.document().mixer.clone();
+        let state = ok(
+            &mut e,
+            &json!({"op":"ensemble","action":"move","index":1,"to":0}),
+        );
+        assert_eq!(names(&state), ["Oboe", "Flöte"]);
+        assert_eq!(state["events"][0]["pitches"], json!([9]));
+        assert_eq!(state["bars"][2]["numerator"], 3);
+        assert_eq!(by_id(&e), before);
+        assert_eq!(e.session.document().mixer, mixer);
+    }
+    /// MS-072: Klammern bleiben nach neuem Umbruch bestehen.
+    #[test]
+    fn woodwinds_share_a_bracket_and_the_piano_a_brace() {
+        let (mut e, state) = create(&["flute", "oboe", "bb-clarinet", "piano"]);
+        let groups = json!([
+            {"from":0,"to":2,"brace":false}, {"from":3,"to":4,"brace":true}
+        ]);
+        let sorted = |state: &Value| {
+            let mut list = state["frame"]["groups"].as_array().unwrap().clone();
+            list.sort_by_key(|g| g["from"].as_u64());
+            Value::from(list)
+        };
+        assert_eq!(sorted(&state), groups);
+        let state = ok(&mut e, &json!({"op":"extend","after":0,"count":9}));
+        assert_eq!(state["bars"][12]["row"], 3);
+        assert_eq!(sorted(&state), groups);
+    }
+    /// Zwischenstände kommen beim nächsten Öffnen vollständig zurück.
+    #[test]
+    fn an_ensemble_survives_saving() -> Result<()> {
+        let path = std::env::temp_dir().join(format!("velin-{}.velin", id()?));
+        let (mut e, _) = create(&["bb-clarinet", "viola", "piano"]);
+        note(&mut e, 0, 0, 2, -1);
+        let saved = ok(&mut e, &json!({"op":"save","path":path}));
+        let mut other = Editor::new()?;
+        let opened = ok(&mut other, &json!({"op":"open","path":path}));
+        std::fs::remove_file(&path)?;
+        assert_eq!(opened["frame"], saved["frame"]);
+        assert_eq!(opened["events"], saved["events"]);
+        Ok(())
+    }
+}

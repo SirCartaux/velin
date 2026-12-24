@@ -18,7 +18,9 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Offen beim Rhythmus: andere Teilungen, mehrfache Punkte, Rhythmen neu gruppieren, Freigabe gebundener und freier Noten nach W10.09, getrennte Haltekette, offene Bögen.
 - Stimmen (DEC-0037): `Lane` in `velin-model` benennt Zeile und Stimme und ersetzt in Befehlen und Anfragen die feste erste Stimme. JSON-Anfragen tragen `voice` ab null, ohne Angabe gilt Stimme 1. `arrange` in `velin-layout` ordnet Köpfe, Pausen und Vorzeichen je Einsatz über alle Stimmen. `swap_voices` tauscht zwei Stimmen, `shift` mit `into` wechselt die Stimme.
 - Offen bei Stimmen: Zeichen für nur eine Stimme (MS-135), Auswahl über mehrere Stimmen, Ausweichen von Balken und Pausen bei drei und vier Stimmen, Hals von Hand wenden (X).
-- Nächster Schritt: Instrumente statt des festen Klaviers.
+- Besetzung (DEC-0038): Katalog und Vorlagen in `crates/velin-instruments/src/lib.rs`, klingende Schreibweise in `crates/velin-notation/src/concert.rs`, `SetEnsembleCommand` in `velin-command`, Anfragen `ensemble`, `instruments`, `catalog` und das Zeilenbild in `crates/velin-ui-bridge/src/editor/ensemble.rs`. Der Zustand enthält `frame`, bei Folgeantworten nur nach einer Änderung. Ereignisse tragen `beyond` (0 bequem, 1 erweitert, 2 außerhalb des Umfangs). Dialog `ensembleDialog` in `Main.qml`.
+- Offen bei der Besetzung: übrige Profile, Schlagzeug, geschriebene Ansicht, Schlüsselwechsel, Zusatzzeilen, Instrumentenwechsel, eigene Klammern, Klänge je Instrument.
+- Nächster Schritt: Verteilen und Zusammenfassen von Zeilen, danach geschriebene Ansicht und Einzelstimmen.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

@@ -2,11 +2,290 @@
 //!
 //! **Instrumentenkatalog und Besetzungsdaten**
 //!
-//! Verantwortung: stabile Instrumentprofile, Familien, Varianten, Suchnamen, Schlüssel, Transposition, Tonumfang, Staff-Vorlagen und Schlagwerk-Sets.
+//! Verantwortung: stabile Instrumentprofile, Familien, Suchnamen, Schlüssel,
+//! Transposition, Tonumfang und Besetzungsvorlagen. Die Kennungen stammen aus
+//! `Inventar.tsv`. Der Katalog enthält bisher eine Auswahl davon.
 //!
-//! Grenzen: keine Darstellung und keine Audiosteuerung. Notation, Satz und Wiedergabe konsumieren die Profile; eine Familie ist kein Ersatz für eine Variante. Die fachliche Implementierung beginnt in Etappe 2.
-//!
-//! Diese Crate ist in Etappe 1 eine verbindliche Modulgrenze. Die fachliche
-//! Implementierung folgt in Etappe 2.
+//! Grenzen: keine Darstellung und keine Audiosteuerung.
 
 #![forbid(unsafe_code)]
+
+/// Familien in der Reihenfolge einer Orchesterpartitur.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Family {
+    /// Holzbläser.
+    Woodwind,
+    /// Blechbläser.
+    Brass,
+    /// Stabspiele.
+    Percussion,
+    /// Zupfinstrumente.
+    Plucked,
+    /// Tasteninstrumente.
+    Keyboard,
+    /// Gesang.
+    Voice,
+    /// Streicher.
+    Strings,
+}
+
+/// Schlüssel einer Notenzeile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StaffClef {
+    /// Violinschlüssel.
+    Treble,
+    /// Violinschlüssel, eine Oktave tiefer klingend.
+    TrebleDown,
+    /// Altschlüssel.
+    Alto,
+    /// Bassschlüssel.
+    Bass,
+}
+
+/// Unveränderliche Angaben eines Instruments.
+#[derive(Debug)]
+pub struct Profile {
+    /// Stabile Kennung aus dem Inventar.
+    pub id: &'static str,
+    /// Familie für Reihenfolge und Klammer.
+    pub family: Family,
+    /// Langer Name.
+    pub name: &'static str,
+    /// Kurzer Name.
+    pub short: &'static str,
+    /// Weitere Suchnamen, durch `|` getrennt.
+    pub aliases: &'static str,
+    /// Zeilen von oben nach unten.
+    pub staves: &'static [StaffClef],
+    /// Tonstufen und Halbtöne von geschrieben nach klingend.
+    pub transposition: (i16, i16),
+    /// Bequemer klingender Umfang als MIDI-Tonhöhen.
+    pub comfortable: (u8, u8),
+    /// Erweiterter klingender Umfang als MIDI-Tonhöhen.
+    pub extended: (u8, u8),
+}
+
+use Family::{Brass, Keyboard, Percussion, Plucked, Strings, Voice, Woodwind};
+use StaffClef::{Alto, Bass, Treble, TrebleDown};
+
+const TREBLE: &[StaffClef] = &[Treble];
+const DOWN: &[StaffClef] = &[TrebleDown];
+const ALTO: &[StaffClef] = &[Alto];
+const BASS: &[StaffClef] = &[Bass];
+const GRAND: &[StaffClef] = &[Treble, Bass];
+
+macro_rules! profiles {
+    ($($id:literal $family:ident $name:literal $short:literal $aliases:literal
+       $staves:expr, $transposition:expr, $comfortable:expr, $extended:expr;)*) => {
+        &[$(Profile {
+            id: $id, family: $family, name: $name, short: $short, aliases: $aliases,
+            staves: $staves, transposition: $transposition,
+            comfortable: $comfortable, extended: $extended,
+        }),*]
+    };
+}
+
+/// Alle Profile in Partiturreihenfolge.
+pub static PROFILES: &[Profile] = profiles![
+    "piccolo" Woodwind "Piccoloflöte" "Picc." "Piccolo" TREBLE, (7, 12), (74, 105), (74, 108);
+    "flute" Woodwind "Flöte" "Fl." "Flute|Querflöte" TREBLE, (0, 0), (60, 93), (59, 98);
+    "alto-flute" Woodwind "Altflöte" "Afl." "Alto Flute" TREBLE, (-3, -5), (55, 86), (55, 91);
+    "soprano-recorder" Woodwind "Sopranblockflöte" "Sbfl." "Soprano Recorder|Blockflöte" TREBLE, (7, 12), (72, 98), (72, 103);
+    "alto-recorder" Woodwind "Altblockflöte" "Abfl." "Alto Recorder|Blockflöte" TREBLE, (0, 0), (65, 91), (65, 96);
+    "oboe" Woodwind "Oboe" "Ob." "" TREBLE, (0, 0), (58, 87), (58, 93);
+    "english-horn" Woodwind "Englischhorn" "Eh." "English Horn|Cor Anglais" TREBLE, (-4, -7), (52, 81), (52, 86);
+    "eb-clarinet" Woodwind "Es-Klarinette" "Es-Klar." "Eb Clarinet|Klarinette in Es" TREBLE, (2, 3), (55, 91), (55, 96);
+    "bb-clarinet" Woodwind "B-Klarinette" "Klar." "Bb Clarinet|B♭ Clarinet|Klarinette in B|Clarinet" TREBLE, (-1, -2), (50, 89), (50, 94);
+    "a-clarinet" Woodwind "A-Klarinette" "A-Klar." "A Clarinet|Klarinette in A" TREBLE, (-2, -3), (49, 88), (49, 93);
+    "bb-bass-clarinet" Woodwind "Bassklarinette" "Bkl." "Bass Clarinet|Bb Bass Clarinet" TREBLE, (-8, -14), (38, 77), (34, 82);
+    "soprano-saxophone" Woodwind "Sopransaxofon" "Ssax." "Soprano Saxophone|Sopransaxophon" TREBLE, (-1, -2), (56, 87), (56, 91);
+    "alto-saxophone" Woodwind "Altsaxofon" "Asax." "Alto Saxophone|Altsaxophon" TREBLE, (-5, -9), (49, 80), (49, 92);
+    "tenor-saxophone" Woodwind "Tenorsaxofon" "Tsax." "Tenor Saxophone|Tenorsaxophon" TREBLE, (-8, -14), (44, 75), (44, 87);
+    "baritone-saxophone" Woodwind "Baritonsaxofon" "Bsax." "Baritone Saxophone|Baritonsaxophon" TREBLE, (-12, -21), (37, 68), (36, 80);
+    "bassoon" Woodwind "Fagott" "Fg." "Bassoon" BASS, (0, 0), (34, 72), (34, 76);
+    "contrabassoon" Woodwind "Kontrafagott" "Kfg." "Contrabassoon" BASS, (-7, -12), (22, 53), (22, 58);
+    "horn" Brass "Horn in F" "Hr." "Horn|F Horn|Waldhorn|French Horn" TREBLE, (-4, -7), (41, 77), (35, 77);
+    "bb-trumpet" Brass "B-Trompete" "Trp." "Bb Trumpet|B♭ Trumpet|Trompete in B|Trumpet" TREBLE, (-1, -2), (52, 82), (52, 87);
+    "c-trumpet" Brass "C-Trompete" "C-Trp." "C Trumpet|Trompete in C" TREBLE, (0, 0), (54, 84), (54, 89);
+    "flugelhorn" Brass "Flügelhorn" "Flhr." "Flugelhorn" TREBLE, (-1, -2), (52, 80), (52, 84);
+    "trombone" Brass "Posaune" "Pos." "Trombone|Tenorposaune" BASS, (0, 0), (40, 70), (34, 77);
+    "bass-trombone" Brass "Bassposaune" "Bpos." "Bass Trombone" BASS, (0, 0), (34, 67), (31, 72);
+    "euphonium" Brass "Euphonium" "Euph." "" BASS, (0, 0), (40, 70), (34, 77);
+    "tuba" Brass "Tuba" "Tb." "" BASS, (0, 0), (29, 58), (26, 65);
+    "glockenspiel" Percussion "Glockenspiel" "Glsp." "" TREBLE, (14, 24), (79, 108), (77, 112);
+    "xylophone" Percussion "Xylofon" "Xyl." "Xylophone|Xylophon" TREBLE, (7, 12), (65, 108), (65, 108);
+    "vibraphone" Percussion "Vibrafon" "Vib." "Vibraphone|Vibraphon" TREBLE, (0, 0), (53, 89), (48, 96);
+    "marimba" Percussion "Marimba" "Mar." "Marimbafon" GRAND, (0, 0), (45, 96), (36, 96);
+    "harp" Plucked "Harfe" "Hrf." "Harp" GRAND, (0, 0), (24, 103), (23, 104);
+    "guitar-nylon" Plucked "Klassische Gitarre" "Git." "Classical Guitar|Konzertgitarre|Nylon" DOWN, (-7, -12), (40, 83), (40, 83);
+    "guitar-steel" Plucked "Westerngitarre" "Git." "Acoustic Guitar|Akustische Gitarre|Steel" DOWN, (-7, -12), (40, 83), (40, 86);
+    "electric-guitar" Plucked "E-Gitarre" "E-Git." "Electric Guitar|Elektrische Gitarre" DOWN, (-7, -12), (40, 84), (40, 88);
+    "bass-guitar" Plucked "E-Bass" "Bass" "Bass Guitar|Electric Bass|Bassgitarre" BASS, (-7, -12), (28, 65), (28, 67);
+    "ukulele" Plucked "Ukulele" "Uke" "" TREBLE, (0, 0), (60, 81), (60, 84);
+    "piano" Keyboard "Klavier" "Klav." "Piano|Flügel|Pianoforte" GRAND, (0, 0), (21, 108), (21, 108);
+    "celesta" Keyboard "Celesta" "Cel." "" GRAND, (7, 12), (60, 108), (60, 108);
+    "harpsichord" Keyboard "Cembalo" "Cemb." "Harpsichord" GRAND, (0, 0), (29, 89), (29, 89);
+    "accordion" Keyboard "Akkordeon" "Akk." "Accordion" GRAND, (0, 0), (41, 93), (28, 96);
+    "electric-piano" Keyboard "E-Piano" "E-P." "Electric Piano|Rhodes" GRAND, (0, 0), (28, 103), (28, 103);
+    "pipe-organ" Keyboard "Orgel" "Org." "Organ|Pipe Organ|Pfeifenorgel" &[Treble, Bass, Bass], (0, 0), (36, 96), (24, 108);
+    "voice" Voice "Gesang" "Ges." "Voice|Stimme|Lead" TREBLE, (0, 0), (57, 76), (53, 84);
+    "soprano" Voice "Sopran" "S." "Soprano" TREBLE, (0, 0), (60, 79), (57, 84);
+    "alto" Voice "Alt" "A." "" TREBLE, (0, 0), (55, 74), (52, 79);
+    "tenor" Voice "Tenor" "T." "" DOWN, (-7, -12), (48, 69), (48, 72);
+    "baritone" Voice "Bariton" "Bar." "Baritone" BASS, (0, 0), (43, 64), (41, 69);
+    "bass" Voice "Bass" "B." "Bassstimme" BASS, (0, 0), (40, 60), (36, 65);
+    "violin" Strings "Violine" "Vl." "Violin|Geige" TREBLE, (0, 0), (55, 88), (55, 103);
+    "viola" Strings "Viola" "Vla." "Bratsche" ALTO, (0, 0), (48, 79), (48, 93);
+    "violoncello" Strings "Violoncello" "Vc." "Cello" BASS, (0, 0), (36, 67), (36, 84);
+    "contrabass" Strings "Kontrabass" "Kb." "Contrabass|Double Bass" BASS, (-7, -12), (28, 55), (28, 67);
+];
+
+/// Eine Besetzung zum schnellen Beginn.
+#[derive(Debug)]
+pub struct Template {
+    /// Name in der Oberfläche.
+    pub name: &'static str,
+    /// Kennungen der Instrumente in Partiturreihenfolge.
+    pub instruments: &'static [&'static str],
+}
+/// Alle Vorlagen, die häufigste zuerst.
+pub static TEMPLATES: &[Template] = &[
+    Template {
+        name: "Klavier",
+        instruments: &["piano"],
+    },
+    Template {
+        name: "Gesang und Klavier",
+        instruments: &["voice", "piano"],
+    },
+    Template {
+        name: "Streichquartett",
+        instruments: &["violin", "violin", "viola", "violoncello"],
+    },
+    Template {
+        name: "Chor SATB",
+        instruments: &["soprano", "alto", "tenor", "bass"],
+    },
+    Template {
+        name: "Chor und Klavier",
+        instruments: &["soprano", "alto", "tenor", "bass", "piano"],
+    },
+    Template {
+        name: "Bläserquintett",
+        instruments: &["flute", "oboe", "bb-clarinet", "horn", "bassoon"],
+    },
+    Template {
+        name: "Blechquintett",
+        instruments: &["bb-trumpet", "bb-trumpet", "horn", "trombone", "tuba"],
+    },
+    Template {
+        name: "Saxofonquartett",
+        instruments: &[
+            "soprano-saxophone",
+            "alto-saxophone",
+            "tenor-saxophone",
+            "baritone-saxophone",
+        ],
+    },
+    Template {
+        name: "Streichorchester",
+        instruments: &["violin", "violin", "viola", "violoncello", "contrabass"],
+    },
+];
+
+/// Profil zu einer Kennung.
+#[must_use]
+pub fn profile(id: &str) -> Option<&'static Profile> {
+    PROFILES.iter().find(|p| p.id == id)
+}
+
+fn plain(text: &str) -> String {
+    let text = text.trim().to_lowercase().replace('♭', "b");
+    text.replace('-', " ")
+}
+/// Suche nach exaktem Namen, Wortanfang, Teilwort und Kennung (N02).
+/// Ohne Text kommen alle Profile in Partiturreihenfolge.
+#[must_use]
+pub fn search(text: &str) -> Vec<&'static Profile> {
+    let wanted = plain(text);
+    let rank = |profile: &Profile| -> Option<u8> {
+        let names = std::iter::once(profile.name).chain(profile.aliases.split('|'));
+        let names: Vec<_> = names.map(plain).filter(|n| !n.is_empty()).collect();
+        let any = |test: &dyn Fn(&str) -> bool| names.iter().any(|n| test(n));
+        if any(&|n| n == wanted) {
+            Some(0)
+        } else if any(&|n| {
+            n.split(' ').any(|word| word.starts_with(&wanted)) || n.starts_with(&wanted)
+        }) {
+            Some(1)
+        } else if any(&|n| n.contains(&wanted)) {
+            Some(2)
+        } else {
+            plain(profile.id).contains(&wanted).then_some(3)
+        }
+    };
+    let mut found: Vec<_> = PROFILES
+        .iter()
+        .filter_map(|p| rank(p).map(|r| (r, p)))
+        .collect();
+    found.sort_by_key(|f| f.0);
+    found.into_iter().map(|f| f.1).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_profile_is_consistent_and_listed() {
+        let inventory = include_str!("../../../Inventar.tsv");
+        let listed: std::collections::HashSet<_> = inventory
+            .lines()
+            .filter_map(|line| line.strip_prefix("Instrument\t"))
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        for p in PROFILES {
+            assert!(listed.contains(p.id), "{} fehlt im Inventar", p.id);
+            assert!(seen.insert(p.id), "{} doppelt", p.id);
+            assert!(!p.staves.is_empty() && !p.short.is_empty());
+            assert!(p.extended.0 <= p.comfortable.0 && p.comfortable.0 < p.comfortable.1);
+            assert!(
+                p.comfortable.1 <= p.extended.1 && p.extended.1 <= 127,
+                "{}",
+                p.id
+            );
+            let (steps, semitones) = p.transposition;
+            assert!((semitones * 7 - steps * 12).abs() <= 12, "{}", p.id);
+        }
+        assert!(PROFILES.windows(2).all(|p| p[0].family <= p[1].family));
+        for template in TEMPLATES {
+            assert!(template.instruments.iter().all(|id| profile(id).is_some()));
+        }
+    }
+    /// Referenzfälle aus REQ-N02-01.
+    #[test]
+    fn reference_profiles_match_the_plan() {
+        for (id, transposition, comfortable, extended) in [
+            ("piano", (0, 0), (21, 108), (21, 108)),
+            ("violin", (0, 0), (55, 88), (55, 103)),
+            ("piccolo", (7, 12), (74, 105), (74, 108)),
+            ("bb-clarinet", (-1, -2), (50, 89), (50, 94)),
+            ("alto-saxophone", (-5, -9), (49, 80), (49, 92)),
+            ("guitar-nylon", (-7, -12), (40, 83), (40, 83)),
+            ("tenor", (-7, -12), (48, 69), (48, 72)),
+        ] {
+            let p = profile(id).unwrap();
+            assert_eq!(
+                (p.transposition, p.comfortable, p.extended),
+                (transposition, comfortable, extended)
+            );
+        }
+        for text in ["Bb Clarinet", "B-Klarinette", "Klarinette in B"] {
+            assert_eq!(search(text)[0].id, "bb-clarinet");
+        }
+        assert_eq!(search("brat")[0].id, "viola");
+        assert_eq!(search("bass")[0].id, "bass");
+        assert_eq!(search("").len(), PROFILES.len());
+        assert!(search("zzz").is_empty());
+    }
+}

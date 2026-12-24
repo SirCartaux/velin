@@ -122,7 +122,7 @@ pub unsafe extern "C" fn velin_player_new(
     speed: f64,
     preview: i32,
 ) -> *mut VelinPlayer {
-    if editor.is_null() || !(-1..=1).contains(&preview) {
+    if editor.is_null() || preview < -1 {
         return std::ptr::null_mut();
     }
     catch_unwind(AssertUnwindSafe(|| {

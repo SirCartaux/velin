@@ -47,7 +47,7 @@ fn supported(signature: &KeySignature) -> Result<i8> {
         })
 }
 
-/// Tonart am Beginn eines Takts, für beide Hände gleich.
+/// Klingende Tonart am Beginn eines Takts, für alle Zeilen gleich.
 fn at_bar(score: &Score, bar: usize) -> KeySignature {
     key_at(
         score,
@@ -65,13 +65,13 @@ pub(super) fn alterations(score: &Score, bar: usize) -> KeyAlterations {
 
 /// Überträgt die Vorzeichnung ins Satzbild und liefert die Namen je Takt.
 pub(super) fn apply_to_bars(score: &Score, bars: &mut [Bar]) -> Result<Vec<String>> {
-    let staves = &score.instruments[0].staves;
-    let msg = "Diese Vorschau zeigt nur Tonarten, die am Taktanfang für beide Hände gelten.";
+    let staves: Vec<_> = score.staves().collect();
+    let msg = "Diese Vorschau zeigt nur Tonarten, die am Taktanfang für alle Zeilen gelten.";
     let track = |staff: &Staff| -> Vec<_> {
         let changes = staff.key_track.iter();
         changes.map(|c| (c.anchor, c.signature.clone())).collect()
     };
-    if staves.iter().any(|staff| track(staff) != track(&staves[0]))
+    if staves.iter().any(|staff| track(staff) != track(staves[0]))
         || staves[0].key_track.iter().any(|change| {
             change
                 .anchor
@@ -150,9 +150,8 @@ pub(super) fn change(session: &mut DocumentSession, params: &Params) -> Result<V
                     })?;
             }
         }
-        let events: Vec<_> = score.instruments[0]
-            .staves
-            .iter()
+        let events: Vec<_> = score
+            .staves()
             .flat_map(|staff| &staff.measures[first..=last])
             .flat_map(|measure| measure.voices.voices.iter().flatten())
             .filter(|event| matches!(event.kind, EventKind::Chord { .. }))

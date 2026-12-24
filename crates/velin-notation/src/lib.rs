@@ -12,9 +12,11 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod concert;
 mod key;
 mod transpose;
 
+pub use concert::{Concert, rewrite};
 pub use key::{
     german_key_name, key_alterations, key_at, key_fifths, key_interval, parse_german_key,
     transpose_key,

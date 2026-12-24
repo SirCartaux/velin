@@ -18,9 +18,23 @@ Window {
     property int viewMode: 0
     readonly property bool proof: viewMode===2
     readonly property int activeRow: rowOf(playing ? playingSlot:slot)
-    // Erster Takt jedes Systems, vier Systeme ergeben eine Seite.
+    // Zeilenbild einer Akkolade: Lage, Schlüssel und Namen aller Zeilen.
+    readonly property var frame: stateData.frame
+    readonly property var line: frame.staves[Math.min(staff,frame.staves.length-1)]
+    function lineName(l) {
+        const s=frame.staves[Math.min(l,frame.staves.length-1)]
+        if(s.parts===1)return s.name
+        const hand=["Rechte Hand","Linke Hand","Pedal"][s.part]
+        return s.parts===frame.staves.length ? hand:s.name+", "+(s.part<2 ? hand.toLowerCase().replace("hand","Hand"):hand)
+    }
+    function selectLine(l) {
+        rangeEnd=-1; voice=0
+        staff=Math.max(0,Math.min(frame.staves.length-1,l))
+        step=line.home
+    }
+    // Erster Takt jedes Systems.
     readonly property var systems: stateData.bars.reduce((list,bar,i)=>{if(bar.first)list.push(i);return list},[])
-    readonly property int pages: Math.max(1,Math.ceil(systems.length/4))
+    readonly property int pages: Math.max(1,Math.ceil(systems.length/frame.rows))
     function rowStart(row) { return row<systems.length ? barStart(systems[row]):stateData.end }
     function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,dark && !proof)}
     onViewModeChanged: {
@@ -36,7 +50,8 @@ Window {
     readonly property color surface: dark ? "#222222" : "#f8f8f8"
     readonly property color separator: dark ? "#404040" : "#dadada"
     readonly property color paper: dark ? "#303030" : "#ffffff"
-    property var stateData: ({events:[],marks:[],bars:[],end:1536,author:"", title:"Ohne Titel"})
+    property var stateData: ({events:[],marks:[],bars:[],end:1536,author:"", title:"Ohne Titel",
+        frame:{rows:4,pitch:246,height:104,left:[80,80],staves:[{y:0,middle:6,home:0,part:0,parts:1,name:"",instrument:0}]}})
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
@@ -71,7 +86,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible
     function copyNotes() {
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
@@ -142,7 +157,7 @@ Window {
     function swapVoices(first,second) {
         return send({op:"swap",staff:staff,first:barOf(slot),last:barOf(Math.max(slot,rangeEnd)),voices:[first-1,second-1]})
     }
-    readonly property string place: (staff===0 ? "Rechte Hand":"Linke Hand")+(voice>0 ? "   /   Stimme "+(voice+1):"")
+    readonly property string place: lineName(staff)+(voice>0 ? "   /   Stimme "+(voice+1):"")
     onWritingChanged: rangeEnd=-1
     property int step: 0
     property real zoom: 1
@@ -238,12 +253,14 @@ Window {
             response.bars=patched(stateData.bars,response.bars_cut)
             response.events=patched(stateData.events,response.events_cut)
         }
+        if(!response.frame)response.frame=stateData.frame
         if(playing && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
         warning = ""
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
         const atEnd=slot===stateData.end
         sheet.ghost=null
+        if(staff>=response.frame.staves.length)staff=response.frame.staves.length-1
         stateData = response
         if(response.dirty || backupError)backupTimer.restart()
         if(cmd.op==="removebar" || cmd.op==="meter" || cmd.op==="key" || cmd.op==="undo" || cmd.op==="redo"){
@@ -306,9 +323,9 @@ Window {
     function keepVisible() {
         const active=playing ? playingSlot:Math.min(stateData.end-1,slot)
         if(viewMode===1){
-            area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(sheet.yPos(active,0)+52)-area.height/2))
+            area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(sheet.yPos(active,0)+frame.height/2)-area.height/2))
         }
-        const target = sheet.y + sheet.unit * (sheet.yPos(active,0) + (playing ? 52:staff*104))
+        const target = sheet.y + sheet.unit * (playing ? sheet.yPos(active,0)+frame.height/2:sheet.yPos(active,staff))
         const cx=sheet.x+sheet.unit*sheet.xPos(active)
         if(cx<area.contentX+16 || cx>area.contentX+area.width-32)
             area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,cx-area.width/2))
@@ -386,10 +403,10 @@ Window {
         return true
     }
     function turnPage(direction) {
-        const page=Math.max(0,Math.min(pages-1,Math.floor(activeRow/4)+direction))
+        const page=Math.max(0,Math.min(pages-1,Math.floor(activeRow/frame.rows)+direction))
         stopPlayback()
         rangeEnd=-1
-        slot=rowStart(page*4)
+        slot=rowStart(page*frame.rows)
         area.contentY=Math.min(area.contentHeight-area.height,page*(sheet.pageHeight+24))
         keepVisible()
     }
@@ -400,23 +417,29 @@ Window {
     }
     Popup {
         id:newScore
-        width:420; height:368
+        width:420; height:430
         x:Math.round((root.width-width)/2); y:112
         focus:true; modal:true; padding:16
         closePolicy: Popup.CloseOnEscape
         background:Rectangle { radius:14; color:root.surface; border.color:root.separator }
-        onOpened: {root.warning="";scoreTitle.forceActiveFocus();scoreTitle.selectAll()}
+        property var templates: []
+        property int template: 0
+        onOpened: {
+            template=0
+            templates=root.catalog("").templates
+            root.warning="";scoreTitle.forceActiveFocus();scoreTitle.selectAll()
+        }
         onClosed: {root.warning="";area.forceActiveFocus()}
         function create() {
             if(!/^[0-9]{1,3}$/.test(scoreCount.text)){root.warning="Wähle 1 bis 256 Takte.";return}
-            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,key:scoreKey.text})){
+            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,key:scoreKey.text,ensemble:templates[template].instruments})){
                 root.resetPosition()
                 close()
             }
         }
         contentItem:Column {
             spacing:10
-            Text {text:"Neue Klavierpartitur"; color:root.ink; font.pixelSize:17;font.weight:Font.DemiBold}
+            Text {text:"Neue Partitur"; color:root.ink; font.pixelSize:17;font.weight:Font.DemiBold}
             Text {text:"Werktitel";color:root.muted}
             FormField {id:scoreTitle;objectName:"scoreTitle";width:388;maximumLength:128;Accessible.name:"Werktitel";onAccepted:{scoreCount.forceActiveFocus();scoreCount.selectAll()}}
             Row {
@@ -437,11 +460,182 @@ Window {
                 Text {text:"Tonart   ·   z. B. Es-Dur oder fis-Moll";color:root.muted}
                 FormField {id:scoreKey;objectName:"scoreKey";width:388;maximumLength:30;Accessible.name:"Tonart";onAccepted:newScore.create()}
             }
+            Row {
+                spacing:6
+                Text {text:"Besetzung";width:86;height:32;verticalAlignment:Text.AlignVCenter;color:root.muted}
+                Tool {
+                    objectName:"templateButton"
+                    text:(newScore.templates.length ? newScore.templates[newScore.template].name:"Klavier")+"  ▾"
+                    hint:"Vorlage wählen, weitere Instrumente folgen unter Besetzung"
+                    onClicked:templateMenu.open()
+                    Menu {
+                        id:templateMenu
+                        y:parent.height
+                        Repeater {
+                            model:newScore.templates
+                            delegate:MenuItem {
+                                required property int index
+                                required property var modelData
+                                text:modelData.name
+                                onTriggered:newScore.template=index
+                            }
+                        }
+                    }
+                }
+            }
             Text {text:root.warning || "Auch mit Zählgruppen, z. B. 7/8  2+2+3";color:root.muted; width:388; height:36; wrapMode:Text.Wrap}
             Row {
                 spacing:8
                 Tool {text:"Erstellen";chosen:true;onClicked:newScore.create()}
                 Tool {text:"Abbrechen";onClicked:newScore.close()}
+            }
+        }
+    }
+    function catalog(text) { return JSON.parse(velinBridge.request(JSON.stringify({op:"catalog",text:text}))) }
+    Popup {
+        id:ensembleDialog
+        objectName:"ensembleDialog"
+        width:480; height:Math.min(root.height-140,592)
+        x:Math.round((root.width-width)/2); y:100
+        focus:true; modal:true; padding:16
+        closePolicy:Popup.CloseOnEscape
+        background:Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property var rows: []
+        property var found: []
+        property int current: 0
+        property int hit: 0
+        readonly property var part: rows[current] || {long:"",short:"",name:""}
+        function refresh() {
+            rows=JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments
+            current=Math.max(0,Math.min(current,rows.length-1))
+            partName.text=part.long
+            partShort.text=part.short
+        }
+        function find() { found=root.catalog(search.text).found; hit=0; matches.positionViewAtBeginning() }
+        function change(command) {
+            const done=root.send(Object.assign({op:"ensemble"},command))
+            refresh()
+            return done
+        }
+        function add(profile) {
+            const before=rows.length
+            if(!change({action:"add",profile:profile}) || rows.length===before)return
+            // Das neue Instrument steht an seinem Platz in der Partitur.
+            const at=rows.map((r,i)=>r.profile===profile ? i:-1)
+            select(Math.max(...at))
+            root.warning=part.name+" hinzugefügt."
+            search.selectAll()
+        }
+        function remove(i) {
+            const row=rows[i]
+            if(change({action:"remove",index:i}))root.warning=row.name+" entfernt"+(row.bars ? ", mit Noten in "+row.bars+(row.bars===1 ? " Takt.":" Takten."):".")
+        }
+        function move(i,to) {
+            if(to<0 || to>=rows.length || !change({action:"move",index:i,to:to}))return
+            select(to)
+        }
+        function select(i) {
+            current=i
+            partName.text=part.long
+            partShort.text=part.short
+            parts.positionViewAtIndex(i,ListView.Contain)
+        }
+        function rename() {
+            if(partName.text===part.long && partShort.text===part.short)return
+            change({action:"name",index:current,name:partName.text,short:partShort.text})
+        }
+        onOpened: {
+            root.stopPlayback()
+            root.warning=""
+            search.clear()
+            current=root.line.instrument
+            refresh(); find()
+            search.forceActiveFocus()
+        }
+        onClosed: {
+            root.warning=""
+            const first=root.frame.staves.findIndex(s=>s.instrument===current)
+            if(first>=0 && root.line.instrument!==current)root.selectLine(first)
+            area.forceActiveFocus()
+            root.keepVisible()
+        }
+        contentItem:Column {
+            spacing:8
+            Row {
+                Text {text:"Besetzung";width:326;height:32;verticalAlignment:Text.AlignVCenter;color:root.ink;font.pixelSize:17;font.weight:Font.DemiBold}
+                Tool {text:"Rückgängig";hint:"Letzte Änderung zurücknehmen";enabled:!!root.stateData.undo;onClicked:{root.send({op:"undo"});ensembleDialog.refresh()}}
+                Tool {text:"×";hint:"Schließen (Esc)";onClicked:ensembleDialog.close()}
+            }
+            ListView {
+                id:parts
+                objectName:"ensembleParts"
+                width:448; height:Math.max(76,ensembleDialog.height-394); clip:true
+                boundsBehavior:Flickable.StopAtBounds
+                ScrollBar.vertical:ScrollBar {}
+                model:ensembleDialog.rows
+                delegate:Rectangle {
+                    id:partRow
+                    required property int index
+                    required property var modelData
+                    width:436; height:38; radius:8
+                    color:index===ensembleDialog.current ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
+                    MouseArea { anchors.fill:parent; onClicked:ensembleDialog.select(partRow.index) }
+                    Text {
+                        x:10; width:218; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight
+                        text:partRow.modelData.name; color:root.ink; font.pixelSize:14
+                    }
+                    Text {
+                        x:232; anchors.verticalCenter:parent.verticalCenter; color:root.muted; font.pixelSize:12
+                        text:partRow.modelData.bars===0 ? "leer":partRow.modelData.bars+(partRow.modelData.bars===1 ? " Takt":" Takte")
+                    }
+                    Row {
+                        anchors.right:parent.right; anchors.rightMargin:4; anchors.verticalCenter:parent.verticalCenter
+                        Tool {text:"↑";hint:partRow.modelData.name+" nach oben";enabled:partRow.index>0;onClicked:ensembleDialog.move(partRow.index,partRow.index-1)}
+                        Tool {text:"↓";hint:partRow.modelData.name+" nach unten";enabled:partRow.index<ensembleDialog.rows.length-1;onClicked:ensembleDialog.move(partRow.index,partRow.index+1)}
+                        Tool {text:"×";hint:partRow.modelData.name+" entfernen";enabled:ensembleDialog.rows.length>1;onClicked:ensembleDialog.remove(partRow.index)}
+                    }
+                }
+            }
+            Row {
+                spacing:8
+                FormField {id:partName;objectName:"partName";width:300;maximumLength:40;Accessible.name:"Name des Instruments";onEditingFinished:ensembleDialog.rename()}
+                FormField {id:partShort;objectName:"partShort";width:140;maximumLength:40;Accessible.name:"Kurzer Name";onEditingFinished:ensembleDialog.rename()}
+            }
+            Rectangle {width:448;height:1;color:root.separator}
+            FormField {
+                id:search
+                objectName:"instrumentSearch"
+                width:448; maximumLength:40
+                Accessible.name:"Instrument suchen und hinzufügen"
+                onTextEdited:ensembleDialog.find()
+                onAccepted:{
+                    const wanted=ensembleDialog.found[ensembleDialog.hit]
+                    if(wanted)ensembleDialog.add(wanted.id)
+                    else root.warning="Kein passendes Instrument gefunden."
+                }
+                Keys.onUpPressed:{ensembleDialog.hit=Math.max(0,ensembleDialog.hit-1);matches.positionViewAtIndex(ensembleDialog.hit,ListView.Contain)}
+                Keys.onDownPressed:{ensembleDialog.hit=Math.min(ensembleDialog.found.length-1,ensembleDialog.hit+1);matches.positionViewAtIndex(ensembleDialog.hit,ListView.Contain)}
+                Text {x:10;anchors.verticalCenter:parent.verticalCenter;visible:!search.text;text:"Instrument hinzufügen, z. B. Bratsche";color:root.muted}
+            }
+            ListView {
+                id:matches
+                width:448; height:144; clip:true
+                boundsBehavior:Flickable.StopAtBounds
+                ScrollBar.vertical:ScrollBar {}
+                model:ensembleDialog.found
+                delegate:Rectangle {
+                    id:match
+                    required property int index
+                    required property var modelData
+                    width:436; height:30; radius:8
+                    color:index===ensembleDialog.hit || over.containsMouse ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
+                    Text {x:10;anchors.verticalCenter:parent.verticalCenter;text:match.modelData.name;color:root.ink;font.pixelSize:13}
+                    MouseArea {id:over;anchors.fill:parent;hoverEnabled:true;onClicked:ensembleDialog.add(match.modelData.id)}
+                }
+            }
+            Text {
+                width:448; height:32; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12
+                text:root.warning || "Eingabetaste fügt den markierten Treffer hinzu. Alle Instrumente klingen bisher mit demselben Klang."
             }
         }
     }
@@ -776,7 +970,7 @@ Window {
             Text {
                 readonly property int from:root.barOf(transposeDialog.first)+1
                 readonly property int to:root.barOf(transposeDialog.last)+1
-                text:"Transponieren   ·   "+(from===to ? "Takt "+from:"Takte "+from+" bis "+to)+"   ·   "+(root.staff===0?"Rechte":"Linke")+" Hand"
+                text:"Transponieren   ·   "+(from===to ? "Takt "+from:"Takte "+from+" bis "+to)+"   ·   "+root.lineName(root.staff)
                 color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold
             }
             Row {
@@ -985,6 +1179,11 @@ Window {
             root.setVoice(Number(input.slice(-1))-1)
             return
         }
+        if(input==="besetzung" || input==="instrumente"){
+            commands.close()
+            Qt.callLater(ensembleDialog.open)
+            return
+        }
         if(input==="triole" || input==="haltebogen"){
             commands.close()
             if(input==="triole")root.toggleTriplet()
@@ -1024,7 +1223,7 @@ Window {
         background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
         contentItem: Column {
             spacing: 8
-            Text { text: "Ausdruck   ·   Takt "+(root.barOf(root.slot)+1)+"   ·   "+(root.staff===0?"Rechte":"Linke")+" Hand"; color: root.ink; font.pixelSize:15; font.weight: Font.DemiBold }
+            Text { text: "Ausdruck   ·   Takt "+(root.barOf(root.slot)+1)+"   ·   "+root.lineName(root.staff); color: root.ink; font.pixelSize:15; font.weight: Font.DemiBold }
             Rectangle {
                 height: 40; width: 448; radius: 8; color: root.paper; border.color: root.muted
                 TextInput {
@@ -1240,10 +1439,16 @@ Window {
                 Text { text: "Eigenschaften"; width: 240; height: 32; font.pixelSize: 15; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter; color: root.ink }
                 Tool { text: "×"; hint: "Panel schließen"; onClicked: root.propertiesOpen=false }
             }
-            Text { text: root.slot<root.stateData.end ? "Takt "+(root.barOf(root.slot)+1)+"   ·   "+(root.staff===0?"Rechte":"Linke")+" Hand":"Ende des Stücks"; color: root.muted }
+            Text { text: root.slot<root.stateData.end ? "Takt "+(root.barOf(root.slot)+1)+"   ·   "+root.lineName(root.staff):"Ende des Stücks"; color: root.muted }
             Text {
                 text: !root.selected ? "Kein Einsatz ausgewählt":root.chosenPitch===null ? "Pause":root.selected.pitches.map(root.pitchName).join("  ")
                 color: root.ink; font.pixelSize: 18; width: 270; wrapMode: Text.Wrap
+            }
+            Text {
+                objectName:"rangeHint"
+                visible:!!root.selected && root.selected.beyond>0
+                text:!root.selected || root.selected.beyond<2 ? "Außerhalb der bequemen Lage":"Außerhalb des Tonumfangs"
+                color:root.ink;font.pixelSize:13;font.weight:Font.Medium
             }
             Row {
                 visible: root.chosenPitch!==null
@@ -1298,7 +1503,9 @@ Window {
                 enabled:!!root.selected
                 Tool {text:"←";hint:"Früher (⌥←)";onClicked:root.shiftNotes({step:-1})}
                 Tool {text:"→";hint:"Später (⌥→)";onClicked:root.shiftNotes({step:1})}
-                Tool {text:"Andere Hand";hint:"In die andere Hand verschieben (⌥↑ ⌥↓)";onClicked:root.shiftNotes({to:1-root.staff})}
+                Tool {visible:root.line.parts===2;text:"Andere Hand";hint:"In die andere Hand verschieben (⌥↑ ⌥↓)";onClicked:root.shiftNotes({to:root.staff+(root.line.part===0 ? 1:-1)})}
+                Tool {visible:root.line.parts!==2 && root.staff>0;text:"Zeile ↑";hint:"In die Zeile darüber verschieben (⌥↑)";onClicked:root.shiftNotes({to:root.staff-1})}
+                Tool {visible:root.line.parts!==2 && root.staff<root.frame.staves.length-1;text:"Zeile ↓";hint:"In die Zeile darunter verschieben (⌥↓)";onClicked:root.shiftNotes({to:root.staff+1})}
                 Tool {text:"Wiederholen";hint:"Direkt dahinter wiederholen (R)";onClicked:root.repeatNotes()}
             }
             Tool {text:"Transponieren …";hint:"Akkord oder Bereich transponieren (⇧⌘T)";enabled:!!root.selected;onClicked:root.editTranspose()}
@@ -1309,7 +1516,7 @@ Window {
             }
             Text {
                 width:265; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13
-                text:"Umschalt-Klick wählt bis zum letzten Einsatz einer Hand. Ziehen verschiebt die Auswahl. R wiederholt Noten und Pausen. Ausdruckszeichen bleiben an ihrer Position."
+                text:"Umschalt-Klick wählt bis zum letzten Einsatz einer Zeile. Ziehen verschiebt die Auswahl. R wiederholt Noten und Pausen. Ausdruckszeichen bleiben an ihrer Position."
             }
         }
         }
@@ -1331,7 +1538,7 @@ Window {
             const key = event.key
             if(event.modifiers & Qt.AltModifier && !root.proof){
                 if(key===Qt.Key_Left || key===Qt.Key_Right)root.shiftNotes({step:key===Qt.Key_Left ? -1:1})
-                else if(key===Qt.Key_Up || key===Qt.Key_Down)root.shiftNotes({to:key===Qt.Key_Up ? 0:1})
+                else if(key===Qt.Key_Up || key===Qt.Key_Down)root.shiftNotes({to:Math.max(0,Math.min(root.frame.staves.length-1,root.staff+(key===Qt.Key_Up ? -1:1)))})
                 else if(key>=Qt.Key_1 && key<=Qt.Key_4)root.setVoice(key-Qt.Key_1)
                 else return
                 event.accepted=true
@@ -1358,7 +1565,7 @@ Window {
             else if (key===Qt.Key_Right) root.navigate(1)
             else if (key===Qt.Key_Up || key===Qt.Key_Down) {
                 if(event.modifiers & Qt.ShiftModifier) root.moveNote(key===Qt.Key_Up ? 1:-1)
-                else {root.rangeEnd=-1; root.voice=0; root.staff=key===Qt.Key_Up ? 0:1;root.step=root.staff===0 ? 0:-7}
+                else root.selectLine(root.staff+(key===Qt.Key_Up ? -1:1))
             }
             else if (key===Qt.Key_Delete || key===Qt.Key_Backspace) root.erase()
             else if (key===Qt.Key_T && !event.isAutoRepeat) root.toggleTie()
@@ -1393,7 +1600,7 @@ Window {
             onWidthChanged:area.updateViewport()
             onYChanged:area.updateViewport()
             x: Math.round((area.contentWidth-width)/2)
-            y: root.viewMode===1 ? Math.max(24,area.height/2-257*unit):24
+            y: root.viewMode===1 ? Math.max(24,area.height/2-(205+root.frame.height/2)*unit):24
             readonly property real unit: width/1120
             property var ghost: null
             property var drop: null
@@ -1411,13 +1618,16 @@ Window {
                 while(i<c.length-1 && c[i][1]<=x)++i
                 return c[i-1][0]+(c[i][0]-c[i-1][0])*(x-c[i-1][1])/(c[i][1]-c[i-1][1])
             }
-            function yPos(t,l) { return 205+root.rowOf(t)%4*246+l*104+Math.floor(root.rowOf(t)/4)*(pageHeight+24)/unit }
+            function yPos(t,l) {
+                const f=root.frame, row=root.rowOf(t)
+                return 205+row%f.rows*f.pitch+f.staves[Math.min(l,f.staves.length-1)].y+Math.floor(row/f.rows)*(pageHeight+24)/unit
+            }
             Repeater {
                 model:root.viewMode===1 ? root.systems.length:0
                 delegate: Rectangle {
                     required property int index
-                    y: (140+index%4*246)*sheet.unit+Math.floor(index/4)*(sheet.pageHeight+24)
-                    width: sheet.width; height:246*sheet.unit
+                    y: (140+index%root.frame.rows*root.frame.pitch)*sheet.unit+Math.floor(index/root.frame.rows)*(sheet.pageHeight+24)
+                    width: sheet.width; height:root.frame.pitch*sheet.unit
                     color:root.paper; opacity:index===root.activeRow ? 0:0.55
                     Behavior on opacity { NumberAnimation { duration:root.reduce?0:105 } }
                 }
@@ -1460,7 +1670,7 @@ Window {
                 visible: root.playing
                 x: (sheet.xPos(Math.max(0,root.playingSlot))-5)*sheet.unit
                 y: (sheet.yPos(Math.max(0,root.playingSlot),0)-26)*sheet.unit
-                height: 156*sheet.unit; width: 2; color:root.ink; opacity:0.65
+                height: (root.frame.height+52)*sheet.unit; width: 2; color:root.ink; opacity:0.65
             }
             Text {
                 readonly property var pos: sheet.ghost
@@ -1470,21 +1680,23 @@ Window {
                 font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
                 color: root.ink; opacity: 0.4
                 x: pos ? sheet.xPos(pos.slot)*sheet.unit : 0
-                y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):((pos.staff===0?6:-6)-pos.pitch)*(14/3)))*sheet.unit-baselineOffset:0
+                y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):(root.frame.staves[pos.staff].middle-pos.pitch)*(14/3)))*sheet.unit-baselineOffset:0
             }
             function hit(px,py) {
                 const page=Math.floor(py/(pageHeight+24))
                 const x=px/unit, y=(py-page*(pageHeight+24))/unit
-                const local=Math.round((y-257)/246)
-                const row=page*4+local
-                const line=y>257+246*local ? 1:0
-                const dy=y-(205+local*246+line*104)
-                if (local<0 || local>3 || x>1040 || Math.abs(dy)>52) return null
+                const f=root.frame
+                const local=Math.round((y-205-f.height/2)/f.pitch)
+                const row=page*f.rows+local
+                const away=l=>Math.abs(y-205-local*f.pitch-f.staves[l].y)
+                const line=f.staves.reduce((best,s,l)=>away(l)<away(best) ? l:best,0)
+                const dy=y-(205+local*f.pitch+f.staves[line].y)
+                if (local<0 || local>=f.rows || x>1040 || Math.abs(dy)>52) return null
                 const lead=root.stateData.bars[root.systems[row]]
                 if (!lead || x<lead.left) return null
                 const bar=root.stateData.bars.slice(root.systems[row],root.systems[row+1]).find(b=>x<=b.right)
                 if(!bar)return null
-                const pitch=(line===0?6:-6)+Math.round(-dy*3/14)
+                const pitch=f.staves[line].middle+Math.round(-dy*3/14)
                 const raw=tickAt(bar,x-5)
                 const snap=!root.writing ? root.grain:root.triplet ? 3*root.stride:root.stride
                 const near=e=>Math.abs(x-xPos(e.slot)-5)
@@ -1540,9 +1752,10 @@ Window {
                     if(!root.proof){
                         const page=Math.floor(mouse.y/(sheet.pageHeight+24))
                         const x=mouse.x/sheet.unit, y=(mouse.y-page*(sheet.pageHeight+24))/sheet.unit
-                        const row=Math.round((y-257)/246)
-                        const bar=row>=0 && row<4 ? root.stateData.bars[root.systems[page*4+row]]:null
-                        if(bar && x>=114 && Math.abs(y-257-246*row)<80 && x<bar.left-4){
+                        const f=root.frame, center=205+f.height/2
+                        const row=Math.round((y-center)/f.pitch)
+                        const bar=row>=0 && row<f.rows ? root.stateData.bars[root.systems[page*f.rows+row]]:null
+                        if(bar && x>=f.left[page+row>0 ? 1:0]+34 && Math.abs(y-center-f.pitch*row)<f.height/2+28 && x<bar.left-4){
                             root.slot=bar.start
                             if(bar.changed && Math.abs(x-bar.meter_x)<18)root.editMeter("")
                             else root.editKey("")
@@ -1590,8 +1803,8 @@ Window {
         y: parent.height-32; height: 32; width: parent.width; color: root.surface
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
-            width: parent.width-450; elide: Text.ElideRight
-            text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben   ·   ↑ ↓ Hand wechseln"))
+            width: parent.width-(root.width>=860 ? 550:450); elide: Text.ElideRight
+            text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   ↑ ↓ Zeile wechseln")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10
@@ -1608,6 +1821,7 @@ Window {
                     MenuItem { text:"Leeren Takt entfernen";enabled:root.barOf(root.slot)>0;onTriggered:root.send({op:"removebar",bar:root.barOf(root.slot)}) }
                 }
             }
+            Tool {objectName:"ensembleButton";visible:root.width>=860;text:"Besetzung"; hint:"Instrumente hinzufügen und ordnen (/besetzung)"; enabled:!root.proof; onClicked:ensembleDialog.open()}
             Tool {text:"Titel"; hint:"Werktitel und Autor bearbeiten"; enabled:!root.proof; onClicked:root.editCredits()}
             Tool {
                 text:["Seite","Fokus","Druckprobe"][root.viewMode]+"  ▴"; hint:"Ansicht wählen"

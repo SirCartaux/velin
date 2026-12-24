@@ -357,6 +357,14 @@ Stimme 1 zeigt freie Zeit immer als Pause, die Stimmen 2 bis 4 nur in Takten, in
 
 ⌥1 bis ⌥4 folgt der Regel der Dauertasten. Beim Schreiben wählt die Taste den Wert für neue Noten, in der Auswahl ändert sie die gewählten. Steht am selben Einsatz in der Zielstimme schon eine Note, wird sie stattdessen ausgewählt.
 
+### DEC-0038 — Besetzung und klingende Partitur
+
+Zeilen zählen über alle Instrumente von oben nach unten. `Lane.staff` ist diese Nummer, der Kern leitet daraus das Instrument ab. Köpfe speichern wie bisher die geschriebene Höhe ihres Instruments. Die Partitur zeigt und erwartet die klingende Höhe, reine Oktaven wie bei Kontrabass, Gitarre, Tenor und Piccolo bleiben geschrieben. Die gespeicherte Tonart ist die klingende und gilt für alle Zeilen. Kopieren und Verschieben zwischen Instrumenten erhält den Klang.
+
+Mehrfach besetzte Instrumente erhalten arabische Nummern (N02), Streicher römische. MS-002 verlangt „Violine I“ und „Violine II“, das ist für Streicher üblich.
+
+Das Zeilenbild einer Akkolade kommt aus dem Kern (`ensemble::frame`). Zeichnung und Oberfläche rechnen mit denselben Werten. Eine Partitur zeigt höchstens 16 Zeilen, weil sonst der Abstand auf A4 nicht mehr lesbar ist.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

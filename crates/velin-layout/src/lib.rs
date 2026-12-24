@@ -209,13 +209,14 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
 
 /// Allocate shared columns without notes, for previews and tests.
 pub fn space_systems(bars: &mut [Bar]) {
-    layout_systems(bars, &[]);
+    layout_systems(bars, &[], [0.; 2]);
 }
 /// Break the piece into systems and allocate one shared column grid per
 /// grand staff. A key or meter change within a system reserves its own space
 /// before any rhythmic columns. Systems without values below an eighth keep
-/// four bars and even spacing; denser ones follow the notes.
-pub fn layout_systems(bars: &mut [Bar], lines: &[Line]) {
+/// four bars and even spacing; denser ones follow the notes. `inset` moves
+/// the first and all further systems to the right, for instrument names.
+pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
     let demands: Vec<_> = bars
         .iter()
         .enumerate()
@@ -248,6 +249,8 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line]) {
     let (mut begin, mut row) = (0, 0);
     while begin < bars.len() {
         bars[begin].signature = true;
+        let inset = inset[usize::from(row > 0)];
+        let room = 871. - inset;
         let lead = lead(&bars[begin]);
         let mut fine = demands[begin].fine;
         let mut used = lead + 46. + demands[begin].lead + demands[begin].width;
@@ -255,7 +258,7 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line]) {
         while end < bars.len() && end < begin + ROW {
             fine |= demands[end].fine;
             used += cost(&bars[end]) + 46. + demands[end].lead + demands[end].width;
-            if fine && used > 871. {
+            if fine && used > room {
                 fine = demands[begin..end].iter().any(|d| d.fine);
                 break;
             }
@@ -264,7 +267,7 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line]) {
         let costs: Vec<_> = (begin..end)
             .map(|i| demands[i].lead + if i == begin { 0. } else { cost(&bars[i]) })
             .collect();
-        let available = 871. - lead - costs.iter().map(|c| c + 46.).sum::<f64>();
+        let available = room - lead - costs.iter().map(|c| c + 46.).sum::<f64>();
         // Auch ruhige Takte weichen ab, sobald ein Kopf sonst anstieße.
         let ticks = (begin..end).map(|i| f64::from(bars[i].ticks)).sum::<f64>();
         let per_tick = available / ticks;
@@ -284,16 +287,16 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line]) {
         };
         let weights: Vec<_> = (begin..end).map(weight).collect();
         let total = weights.iter().sum::<f64>();
-        let mut x = 169. + lead;
+        let mut x = 169. + inset + lead;
         for (k, b) in bars[begin..end].iter_mut().enumerate() {
             let width = 46. + available * weights[k] / total;
             b.row = row;
             b.first = k == 0;
             b.left = x;
             b.origin = x + costs[k] + 20.;
-            b.key_x = if k == 0 { 119. } else { x + 8. };
+            b.key_x = if k == 0 { 119. + inset } else { x + 8. };
             b.meter_x = if k == 0 {
-                141. + lead
+                141. + inset + lead
             } else {
                 b.origin - demands[begin + k].lead - (meter(b) + 20.) / 2. - 5.
             };
@@ -1268,7 +1271,7 @@ mod tests {
         assert_eq!(bars.iter().map(|b| b.row).max(), Some(2));
         // Eine einzelne Sechzehntel verändert den Umbruch noch nicht.
         notes[5] = vec![Entry::plain(12, -4, false, vec![(3, 1)])];
-        layout_systems(&mut bars, &[(6, &notes)]);
+        layout_systems(&mut bars, &[(6, &notes)], [0.; 2]);
         assert_eq!(bars.iter().map(|b| b.row).max(), Some(2));
         // Dichte Takte: kein Zusammenstoß, jeder Takt in genau einem System.
         for base in [-4, -5, -6] {
@@ -1285,7 +1288,7 @@ mod tests {
                     })
                     .collect();
             }
-            layout_systems(&mut bars, &[(6, &notes), (-6, &[])]);
+            layout_systems(&mut bars, &[(6, &notes), (-6, &[])], [0.; 2]);
             assert_eq!((bars[3].row, bars[4].row), (0, 1));
             assert_eq!(bars[8].row, if base == -4 { 3 } else { 5 });
             for (i, b) in bars.iter().enumerate() {
@@ -1425,17 +1428,17 @@ mod tests {
             })
             .collect();
         let quiet: Vec<Vec<Entry>> = (0..4).map(|_| vec![voiced(0, -2, 0, &[(3, 0)])]).collect();
-        layout_systems(&mut bars, &[(6, &quiet)]);
+        layout_systems(&mut bars, &[(6, &quiet)], [0.; 2]);
         let even = bars.clone();
         let mut chords = quiet.clone();
         chords[1] = vec![voiced(0, -2, 0, &[(1, 1), (3, 1), (5, 1)])];
-        layout_systems(&mut bars, &[(6, &chords)]);
+        layout_systems(&mut bars, &[(6, &chords)], [0.; 2]);
         let plan = engrave_bar(&chords[1], &bars[1], 6).unwrap();
         let first = plan.glyphs.iter().map(|g| g.1).fold(0., f64::min);
         assert!(bars[1].origin + first * SPACE > bars[1].left + 4.);
         // Einzelne Vorzeichen lassen die gleichmäßige Teilung bestehen.
         chords[1] = vec![voiced(0, -2, 0, &[(3, 1)])];
-        layout_systems(&mut bars, &[(6, &chords)]);
+        layout_systems(&mut bars, &[(6, &chords)], [0.; 2]);
         assert_eq!(bars, even);
         // Enge Achtel mit zwei Vorzeichen rücken auseinander.
         chords[1] = (0..8)
@@ -1448,7 +1451,7 @@ mod tests {
                 )
             })
             .collect();
-        layout_systems(&mut bars, &[(6, &chords)]);
+        layout_systems(&mut bars, &[(6, &chords)], [0.; 2]);
         let gap = bars[1].columns[2].1 - bars[1].columns[1].1;
         assert!(gap >= HEAD + 2.5 * SPACE - 1e-6, "{gap}");
     }

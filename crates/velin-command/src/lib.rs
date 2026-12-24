@@ -33,9 +33,9 @@ pub use clipboard::{MoveError, PianoClip, move_range, remove_range};
 pub use command::{CommandPreview, EditCommand};
 pub use commands::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,
-    InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, PitchChange,
+    Ensemble, InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, PitchChange,
     RedistributeMeasuresCommand, RemoveChordHeadCommand, ReplaceKindCommand, SetCreditsCommand,
-    SetEventValueCommand, SetHeadPitchCommand, SetKeyCommand, SetMarksCommand,
+    SetEnsembleCommand, SetEventValueCommand, SetHeadPitchCommand, SetKeyCommand, SetMarksCommand,
     SetTimeSignatureKeepCountCommand, SplitMeasureCommand, TransposeCommand, TransposeIssue,
     TransposeOperation,
 };

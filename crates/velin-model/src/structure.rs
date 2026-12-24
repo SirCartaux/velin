@@ -533,6 +533,27 @@ impl Score {
             .position(|measure| measure.id() == measure_id)
     }
 
+    /// Alle Notenzeilen von oben nach unten über alle Instrumente.
+    pub fn staves(&self) -> impl Iterator<Item = &Staff> {
+        self.instruments.iter().flat_map(|i| &i.staves)
+    }
+
+    /// Notenzeile nach ihrer Nummer von oben.
+    #[must_use]
+    pub fn staff_at(&self, index: usize) -> Option<&Staff> {
+        self.staves().nth(index)
+    }
+
+    /// Instrument, zu dem eine Notenzeile gehört.
+    #[must_use]
+    pub fn instrument_at(&self, index: usize) -> Option<&Instrument> {
+        let mut lines = self
+            .instruments
+            .iter()
+            .flat_map(|i| i.staves.iter().map(move |_| i));
+        lines.nth(index)
+    }
+
     /// Sucht eine Zeile im Satz.
     #[must_use]
     pub fn staff(&self, staff_id: ObjectId) -> Option<&Staff> {

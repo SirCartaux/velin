@@ -17,6 +17,7 @@ workspace = true
 velin-model.workspace = true
 velin-command.workspace = true
 velin-notation.workspace = true
+velin-instruments = { path = "../velin-instruments" }
 velin-format.workspace = true
 velin-session = { path = "../velin-session" }
 velin-time.workspace = true

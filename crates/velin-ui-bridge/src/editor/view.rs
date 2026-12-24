@@ -19,6 +19,20 @@ pub(super) struct Link {
     bars: Vec<(Bar, String)>,
     texts: Vec<String>,
     events: Vec<String>,
+    frame: Value,
+}
+
+/// 0 im bequemen, 1 im erweiterten und 2 außerhalb des Umfangs.
+fn outside(range: PlayingRange, head: &NoteHead) -> u8 {
+    let pitch = head.sounding.semitones();
+    let within = |r: SoundingRange| (r.low.semitones()..=r.high.semitones()).contains(&pitch);
+    if within(range.simple) {
+        0
+    } else if within(range.extended) {
+        1
+    } else {
+        2
+    }
 }
 
 struct View {
@@ -56,6 +70,7 @@ impl Editor {
         let view = self.collect()?;
         let bars = view.bars.iter().map(bar_text).collect::<Result<Vec<_>>>()?;
         let mut state = self.head(&view);
+        state["frame"] = ensemble::frame(&self.session.document().scores[0])?;
         state["bars"] = serde_json::from_str(&format!("[{}]", bars.join(",")))?;
         state["events"] = serde_json::from_str(&format!("[{}]", view.events.join(",")))?;
         let plans = self.layout.iter().map(|cache| cache.plan());
@@ -102,6 +117,14 @@ impl Editor {
             .unwrap_or_else(|e| json!({"error":e.to_string()}).to_string())
     }
     fn deliver(&mut self, since: Option<u64>, selection: &Value) -> Result<String> {
+        let frame = ensemble::frame(&self.session.document().scores[0])?;
+        let reframed = frame != self.link.frame;
+        if reframed {
+            self.layout.clear();
+            self.link.bars.clear();
+            self.link.texts.clear();
+            self.link.events.clear();
+        }
         let view = self.collect()?;
         let mut state = self.head(&view);
         if !selection.is_null() {
@@ -115,9 +138,12 @@ impl Editor {
             });
         }
         let bars = cut(&self.link.texts, &texts);
-        let known = since == Some(self.link.seq);
+        let known = since == Some(self.link.seq) && !reframed;
         self.link.seq += 1;
         state["seq"] = self.link.seq.into();
+        if !known {
+            state["frame"] = frame.clone();
+        }
         let mut text = state.to_string();
         text.pop();
         if known {
@@ -129,7 +155,12 @@ impl Editor {
         }
         if self.link.page {
             let marks = &view.marks;
-            write!(text, "\n{{\"bars\":{bars},\"marks\":{marks},\"plans\":[")?;
+            text.push('\n');
+            text.push('{');
+            if reframed {
+                write!(text, "\"frame\":{frame},")?;
+            }
+            write!(text, "\"bars\":{bars},\"marks\":{marks},\"plans\":[")?;
             let mut comma = "";
             for (i, cache) in self.layout.iter_mut().enumerate() {
                 if let Some(plan) = cache.take_fresh() {
@@ -142,6 +173,7 @@ impl Editor {
         self.link.bars = view.bars;
         self.link.texts = texts;
         self.link.events = view.events;
+        self.link.frame = frame;
         Ok(text)
     }
     #[cfg(test)]
@@ -160,20 +192,18 @@ impl Editor {
             .unwrap_or_else(|e| json!({"error":e.to_string()}))
     }
 
+    /// Ändert sich das Zeilenbild, beginnt die Übertragung von vorn.
     fn collect(&mut self) -> Result<View> {
         let doc = self.session.document();
-        let msg = "Diese Vorschau öffnet nur einfache Vélin-Klavierstücke mit 1 bis 256 Takten und Werten bis zur Vierundsechzigstel.";
+        let msg = "Diese Vorschau öffnet nur einfache Vélin-Stücke mit 1 bis 256 Takten und Werten bis zur Vierundsechzigstel.";
         let score = doc.scores.first().ok_or(msg)?;
         let grid = TickGrid::new(score)?;
         if doc.scores.len() != 1
-            || score.instruments.len() != 1
+            || score.instruments.is_empty()
             || !(1..=MAX_BARS).contains(&score.measures.len())
-            || score.instruments[0].profile_id != "piano"
-            || score.instruments[0].transposition != Transposition::IDENTITY
-            || !score.instruments[0].change_lane.is_empty()
+            || score.instruments.iter().any(|i| !i.change_lane.is_empty())
             || !score.time_tracks.is_empty()
             || !score.form_links.is_empty()
-            || score.instruments[0].staves.len() != 2
             || score.tuplets.iter().any(|t| !notes::is_triplet(t))
             || score.measures.iter().any(|m| {
                 m.is_pickup()
@@ -194,30 +224,23 @@ impl Editor {
             .map(|(i, m)| meter::bar(m.nominal(), grid.bounds()[i]))
             .collect::<Result<Vec<_>>>()?;
         let key_names = key::apply_to_bars(score, &mut bars)?;
-        if self.layout.len() != 2 * bars.len() {
+        let count = score.staves().count();
+        if self.layout.len() != count * bars.len() {
             self.layout.clear();
-            self.layout.resize_with(2 * bars.len(), Default::default);
+            self.layout
+                .resize_with(count * bars.len(), Default::default);
         }
         let mut events = Vec::new();
-        let mut lines = Vec::with_capacity(2);
+        let mut lines = Vec::with_capacity(count);
         let ties = notes::Ties::new(score);
-        for (line, staff) in score.instruments[0].staves.iter().enumerate() {
-            let clef = if line == 0 {
-                Clef::G {
-                    line: 2,
-                    octave_shift: 0,
-                }
-            } else {
-                Clef::F {
-                    line: 4,
-                    octave_shift: 0,
-                }
-            };
+        for (line, staff) in score.staves().enumerate() {
+            let middle = ensemble::middle(staff).ok_or(msg)?;
+            let concert = ensemble::concert(score, line);
+            let range = score.instrument_at(line).and_then(|i| i.playing_range);
             if staff.measures.len() != bars.len()
                 || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
                 || staff.source.is_some()
                 || staff.clef_track.len() != 1
-                || staff.clef_track[0].clef != clef
                 || staff.clef_track[0].anchor != TimeAnchor::measure_start(score.measures[0].id())
             {
                 return Err(msg.into());
@@ -237,25 +260,28 @@ impl Editor {
                     let mut heights = Vec::new();
                     let mut alterations = Vec::new();
                     let (mut tied, mut held) = (Vec::new(), Vec::new());
-                    let middle = notes::middle(line);
+                    let mut beyond = 0;
                     if let EventKind::Chord { heads } = &e.kind {
                         for h in heads {
-                            let alter = h.written.alteration();
+                            beyond = beyond.max(range.map_or(0, |r| outside(r, h)));
+                            let pitch = concert.show(h.written)?;
+                            let height = written_height(pitch);
+                            let alter = pitch.alteration();
                             if alter.denominator() != 1
                                 || !(-1..=1).contains(&alter.numerator())
-                                || heights.contains(&height(h))
-                                || !(-21..=21).contains(&height(h))
+                                || heights.contains(&height)
+                                || !(-35..=35).contains(&height)
                             {
                                 return Err(msg.into());
                             }
-                            let step = middle - height(h) as i8;
+                            let step = middle - height as i8;
                             if ties.leaves(h.id()) {
                                 tied.push(step);
                             }
                             if ties.reaches(h.id()) {
                                 held.push(step);
                             }
-                            heights.push(height(h));
+                            heights.push(height);
                             alterations.push(alter.numerator());
                         }
                     }
@@ -274,7 +300,7 @@ impl Editor {
                     let mut text = String::with_capacity(160);
                     write!(
                         text,
-                        r#"{{"staff":{line},"voice":{},"slot":{},"length":{},"ticks":{ticks},"dotted":{},"pitches":{heights:?},"alterations":{alterations:?},"tied":{},"held":{},"triplet":{}}}"#,
+                        r#"{{"staff":{line},"voice":{},"slot":{},"length":{},"ticks":{ticks},"dotted":{},"pitches":{heights:?},"alterations":{alterations:?},"tied":{},"held":{},"triplet":{},"beyond":{beyond}}}"#,
                         e.voice.index(),
                         grid.bounds()[bar] + tick,
                         e.base_value.exponent(),
@@ -303,10 +329,10 @@ impl Editor {
                 entries.sort_by_key(|e| (e.voice, e.start));
                 bars_of_line.push(entries);
             }
-            lines.push((notes::middle(line), bars_of_line));
+            lines.push((middle, bars_of_line));
         }
         let views: Vec<velin_layout::Line> = lines.iter().map(|l| (l.0, &l.1[..])).collect();
-        velin_layout::layout_systems(&mut bars, &views);
+        velin_layout::layout_systems(&mut bars, &views, ensemble::inset(score));
         for (line, (middle, entries)) in lines.iter().enumerate() {
             for (bar, entries) in entries.iter().enumerate() {
                 self.layout[bars.len() * line + bar].update_bar(entries, &bars[bar], *middle)?;

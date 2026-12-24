@@ -1,4 +1,5 @@
 //! First editable piano view. All mutations use the shared command session.
+mod ensemble;
 mod expression;
 mod key;
 mod meter;
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use velin_command::DocumentSession;
 use velin_model::*;
+use velin_notation::Concert;
 use velin_time::Rational64;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -30,8 +32,12 @@ fn id() -> Result<ObjectId> {
 fn written_height(pitch: WrittenPitch) -> i32 {
     (i32::from(pitch.octave()) - 4) * 7 + pitch.step() as i32
 }
-fn height(head: &NoteHead) -> i32 {
-    written_height(head.written)
+/// Höhe eines Kopfes, wie ihn die klingende Partitur zeigt.
+fn height(concert: Concert, head: &NoteHead) -> i32 {
+    written_height(shown(concert, head))
+}
+fn shown(concert: Concert, head: &NoteHead) -> WrittenPitch {
+    concert.show(head.written).unwrap_or(head.written)
 }
 fn spell(height: i8, alter: i8) -> Result<WrittenPitch> {
     if !(-21..=21).contains(&height) {
@@ -47,75 +53,6 @@ fn spell(height: i8, alter: i8) -> Result<WrittenPitch> {
     ))
 }
 const MAX_BARS: usize = 256;
-fn piano(count: usize, meter: TimeSignature, title: &str) -> Result<Document> {
-    if !(1..=MAX_BARS).contains(&count) {
-        return Err("Wähle zwischen 1 und 256 Takten.".into());
-    }
-    let mut doc = Document::new(id()?, Metadata::new(title, "", "", "de"));
-    let mut score = Score::new(id()?, "Klavier");
-    for _ in 0..count {
-        score.measures.push(Measure::from_signature(
-            id()?,
-            meter.clone(),
-            Barline::Single,
-            Barline::Single,
-        )?);
-    }
-    let mut view = ScoreView::new(id()?, "Partitur", ViewKind::Master, PitchDisplay::Sounding);
-    let mut source = ViewSource::new(score.id());
-    let mut piano = Instrument::new(id()?, "piano", "Klavier", "Klav.", Transposition::IDENTITY);
-    let channel = id()?;
-    let range = SoundingRange::new(
-        SoundingPitch::new(Rational64::new(21, 1)?, 0),
-        SoundingPitch::new(Rational64::new(108, 1)?, 0),
-    );
-    piano.playing_range = Some(PlayingRange::new(range, range));
-    piano.sound_channel = Some(channel);
-    doc.mixer.tracks.push(MixerTrack::new(
-        channel,
-        "Klavier",
-        MixerTarget::Instrument {
-            instrument_id: piano.id(),
-        },
-    ));
-    for clef in [
-        Clef::G {
-            line: 2,
-            octave_shift: 0,
-        },
-        Clef::F {
-            line: 4,
-            octave_shift: 0,
-        },
-    ] {
-        let mut staff = Staff::new(id()?, piano.id(), StaffType::new(StaffFamily::Standard, 5)?);
-        staff.clef_track.push(ClefChange::new(
-            id()?,
-            TimeAnchor::measure_start(score.measures[0].id()),
-            clef,
-        ));
-        staff.measures = score
-            .measures
-            .iter()
-            .map(|m| StaffMeasure::empty(m.id()))
-            .collect();
-        source.staves.push(ViewStaff {
-            staff_id: staff.id(),
-            voices: VoiceMask::ALL,
-        });
-        piano.staves.push(staff);
-    }
-    score.instruments.push(piano);
-    view.sources.push(source);
-    doc.master_view = Some(view.id());
-    doc.views.push(view);
-    let style = id()?;
-    doc.style = Some(style);
-    doc.styles.push(Style::new(style, "Buch"));
-    doc.scores.push(score);
-    Ok(doc)
-}
-
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
@@ -149,6 +86,18 @@ enum Request {
         title: String,
         #[serde(default)]
         key: String,
+        /// Kennungen der Instrumente, ohne Angabe ein Klavier.
+        #[serde(default)]
+        ensemble: Vec<String>,
+    },
+    /// Ändert die Besetzung.
+    Ensemble(ensemble::Change),
+    /// Liste der Instrumente im Stück.
+    Instruments,
+    /// Suche im Instrumentenkatalog.
+    Catalog {
+        #[serde(default)]
+        text: String,
     },
     Extend {
         after: usize,
@@ -234,21 +183,22 @@ pub(crate) struct Editor {
 
 impl Editor {
     pub(crate) fn new() -> Result<Self> {
-        Self::create(16, "4/4", "Ohne Titel")
+        Self::create(16, "4/4", "Ohne Titel", &["piano".to_owned()])
     }
-    fn create(count: usize, meter: &str, title: &str) -> Result<Self> {
+    fn create(count: usize, meter: &str, title: &str, ensemble: &[String]) -> Result<Self> {
         let title = title.trim();
         if title.chars().count() > 128 || title.chars().any(char::is_control) {
             return Err("Ungültiger Titel".into());
         }
-        let mut session = DocumentSession::new(piano(
+        let mut session = DocumentSession::new(ensemble::compose(
             count,
-            meter::parse(meter)?,
+            &meter::parse(meter)?,
             if title.is_empty() {
                 "Ohne Titel"
             } else {
                 title
             },
+            ensemble,
         )?)?;
         session.mark_saved();
         Ok(Self {
@@ -274,7 +224,10 @@ impl Editor {
             | Request::Recover { .. }
             | Request::Forget { .. }
             | Request::Backup
+            | Request::Instruments
+            | Request::Catalog { .. }
             | Request::Page => return Err("Nur über die Sicherung verfügbar.".into()),
+            Request::Ensemble(change) => ensemble::change(&mut self.session, change)?,
             Request::Cut(cut) => self.cut(&cut)?,
             Request::Shift(shift) => {
                 self.shift(&shift)?;
@@ -320,8 +273,12 @@ impl Editor {
                 meter,
                 title,
                 key,
+                mut ensemble,
             } => {
-                let mut created = Self::create(count, &meter, &title)?;
+                if ensemble.is_empty() {
+                    ensemble.push("piano".to_owned());
+                }
+                let mut created = Self::create(count, &meter, &title, &ensemble)?;
                 if !key.trim().is_empty() {
                     let signatures = vec![key::parse(&key)?; count];
                     let score = &created.session.document().scores[0];
@@ -376,9 +333,8 @@ impl Editor {
                 if bar >= score.measures.len() {
                     return Err("Der Takt fehlt.".into());
                 }
-                if score.instruments[0]
-                    .staves
-                    .iter()
+                if score
+                    .staves()
                     .any(|s| s.measures[bar].voices.voices.iter().any(|v| !v.is_empty()))
                 {
                     return Err("Es lassen sich nur leere Takte entfernen.".into());
@@ -497,6 +453,8 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
+            Request::Instruments => ensemble::list(&self.session.document().scores[0]),
+            Request::Catalog { text } => ensemble::catalog(&text),
             Request::Page => self.attach_page(),
             Request::Shift(shift) => {
                 let before = self.session.revision().get();
@@ -754,7 +712,7 @@ mod tests {
     }
     #[test]
     fn grow_and_shrink_preserves_the_next_measure_and_its_anchors() -> Result<()> {
-        let mut e = Editor::create(2, "6/8", "Ballade")?;
+        let mut e = Editor::create(2, "6/8", "Ballade", &["piano".into()])?;
         e.edit(Request::Insert(notes::Insert {
             triplet: false,
             slot: 6 * E,

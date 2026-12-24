@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QPainterPath>
 #include <QQuickPaintedItem>
+#include <utility>
 
 /// Cached vector outlines shared by the Qt Quick surface and file export.
 class ScorePage final : public QQuickPaintedItem {
@@ -25,6 +26,34 @@ class ScorePage final : public QQuickPaintedItem {
     void setBars(const QJsonArray& bars);
     void drawPlan(qsizetype index, const QJsonObject& plan);
     QJsonArray m_marks, m_geometry;
+    /// Zeilenbild einer Akkolade aus dem Dokumentkern.
+    struct Staff {
+        qreal y;
+        QString clef;
+        qreal clefY;
+        int shift;
+        int part;
+        int parts;
+        QString name;
+        QString brief;
+    };
+    struct Group {
+        int from;
+        int to;
+        bool brace;
+    };
+    struct Frame {
+        QList<Staff> staves;
+        QList<Group> groups;
+        QList<std::pair<int, int>> lines;
+        qreal pitch = 246;
+        int rows = 4;
+        qreal left = 80;
+        qreal further = 80;
+        QString label;
+    } m_frame;
+    void setFrame(const QJsonObject& frame);
+    qreal staffY(int row, int staff) const;
     /// Takte eines Systems: erster Takt und Anzahl.
     struct System {
         int first;

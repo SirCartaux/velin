@@ -4,6 +4,7 @@
 use crate::voice::{VoiceCommand, VoiceEdit};
 use std::collections::HashMap;
 use velin_model::*;
+use velin_notation::rewrite;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -18,6 +19,7 @@ struct Entry {
 #[derive(Clone, Debug)]
 pub struct PianoClip {
     source: Lane,
+    transposition: Transposition,
     entries: Vec<Entry>,
     /// Complete tuplets with their first and exclusive last position.
     tuplets: Vec<(Tuplet, usize, usize)>,
@@ -28,11 +30,13 @@ pub struct PianoClip {
 fn line(score: &Score, lane: Lane) -> Result<&Staff> {
     lane.number()?;
     score
-        .instruments
-        .first()
-        .and_then(|i| i.staves.get(lane.staff))
+        .staff_at(lane.staff)
         .filter(|s| s.measures.len() == score.measures.len())
-        .ok_or_else(|| "Ungültige Klavierzeile.".into())
+        .ok_or_else(|| "Diese Notenzeile gibt es nicht.".into())
+}
+fn transposition(score: &Score, lane: Lane) -> Transposition {
+    let instrument = score.instrument_at(lane.staff);
+    instrument.map_or(Transposition::IDENTITY, |i| i.transposition)
 }
 
 /// Grund, weshalb ein Bereich nicht verschoben werden kann.
@@ -157,6 +161,13 @@ pub fn move_range(
         for entry in &clip.entries {
             let (bar, offset) = grid.locate(target + entry.start)?;
             let mut event = entry.source.clone();
+            if let EventKind::Chord { heads } = &mut event.kind {
+                // Der Klang bleibt, die Schreibweise folgt dem Instrument.
+                for head in heads {
+                    head.written =
+                        rewrite(head.written, clip.transposition, transposition(score, to))?;
+                }
+            }
             event.staff_id = dest.id();
             event.voice = number;
             event.measure_id = dest.measures[bar].measure_id;
@@ -246,6 +257,7 @@ impl PianoClip {
         });
         Ok(Self {
             source: from,
+            transposition: transposition(score, from),
             duration,
             ties: ties.collect(),
             tuplets,
@@ -349,7 +361,7 @@ impl PianoClip {
                         let mut copy = NoteHead::new(
                             ObjectId::new_v4()?,
                             event_id,
-                            h.written,
+                            rewrite(h.written, self.transposition, transposition(score, to))?,
                             h.sounding,
                             creation_order,
                         );

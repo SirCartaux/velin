@@ -139,22 +139,30 @@ impl Timeline {
     pub fn piano(score: &Score, start: usize, speed: f64, preview: Option<usize>) -> Result<Self> {
         let grid = TickGrid::new(score)?;
         let slots = grid.end();
+        let staves = score.staves().count();
+        // Zu jeder Zeile ihr Instrument. Dynamik gilt je Instrument.
+        let owners: Vec<_> = score
+            .instruments
+            .iter()
+            .enumerate()
+            .flat_map(|(i, part)| part.staves.iter().map(move |_| i))
+            .collect();
+        let parts = score.instruments.len();
         if score.measures.is_empty()
-            || score.instruments.len() != 1
-            || score.instruments[0].staves.len() != 2
+            || score.instruments.is_empty()
             || start >= slots
-            || preview.is_some_and(|p| p > 1)
+            || preview.is_some_and(|p| p >= staves)
         {
-            return Err("Unbekannte Klavierbesetzung");
+            return Err("Unbekannte Besetzung");
         }
         let mut timing = Timing::new(grid.bounds());
-        let mut dynamics = vec![None; slots + 1];
+        let mut dynamics = vec![vec![None; slots + 1]; parts];
         let mut ramps = Vec::new();
-        let mut accents = vec![false; slots];
-        let mut durations = vec![vec![0usize; slots]; 2];
+        let mut accents = vec![vec![false; slots]; parts];
+        let mut durations = vec![vec![0usize; slots]; staves];
         let mut raw = Vec::new();
         let mut last = 0;
-        for (staff, line) in score.instruments[0].staves.iter().enumerate() {
+        for (staff, line) in score.staves().enumerate() {
             if line.measures.len() != score.measures.len() {
                 return Err("Unvollständige Taktfolge");
             }
@@ -178,7 +186,13 @@ impl Timeline {
                             if pitch.denominator() != 1 || !(0..=127).contains(&pitch.numerator()) {
                                 return Err("Ungültiger Klavierton");
                             }
-                            raw.push((i, i + len, pitch.numerator() as u8, head.id()));
+                            raw.push((
+                                i,
+                                i + len,
+                                pitch.numerator() as u8,
+                                head.id(),
+                                owners[staff],
+                            ));
                         }
                     }
                 }
@@ -211,6 +225,14 @@ impl Timeline {
                 continue;
             }
             let point = |time| grid.position(time);
+            let part = match mark.scope {
+                MarkScope::Instrument { instrument_id } => score
+                    .instruments
+                    .iter()
+                    .position(|i| i.id() == instrument_id)
+                    .ok_or("Instrument fehlt")?,
+                _ => 0,
+            };
             if let MarkAnchor::TimeSpan { start, end } = mark.anchor
                 && mark.kind == MarkKind::Hairpin
             {
@@ -219,6 +241,7 @@ impl Timeline {
                     return Err("Ungültige Gabel");
                 }
                 ramps.push((
+                    part,
                     from,
                     to,
                     mark.parameters == MarkParameters::Text("<".into()),
@@ -232,21 +255,24 @@ impl Timeline {
             if i == slots {
                 if let (MarkKind::Dynamic, MarkParameters::Text(t)) = (mark.kind, &mark.parameters)
                 {
-                    dynamics[i] = Some(dynamic(t)?);
+                    dynamics[part][i] = Some(dynamic(t)?);
                 }
                 continue;
             }
             match (mark.kind, &mark.parameters) {
                 (MarkKind::Tempo, p) => timing.tempo[i] = Some(tempo(p)?),
-                (MarkKind::Dynamic, MarkParameters::Text(t)) if t == "sfz" => accents[i] = true,
-                (MarkKind::Dynamic, MarkParameters::Text(t)) => dynamics[i] = Some(dynamic(t)?),
+                (MarkKind::Dynamic, MarkParameters::Text(t)) if t == "sfz" => {
+                    accents[part][i] = true
+                }
+                (MarkKind::Dynamic, MarkParameters::Text(t)) => {
+                    dynamics[part][i] = Some(dynamic(t)?);
+                }
                 (MarkKind::Fermata, MarkParameters::Numeric(n)) if (100..=1600).contains(n) => {
                     let MarkScope::Staff { staff_id } = mark.scope else {
                         return Err("Zeile fehlt");
                     };
-                    let line = score.instruments[0]
-                        .staves
-                        .iter()
+                    let line = score
+                        .staves()
                         .position(|s| s.id() == staff_id)
                         .ok_or("Zeile fehlt")?;
                     timing.hold(i, i + durations[line][i], *n as f64 / 100.);
@@ -260,7 +286,8 @@ impl Timeline {
             *frame = frame.saturating_sub(origin);
         }
         ramps.sort_unstable();
-        for (from, to, up) in ramps {
+        for (part, from, to, up) in ramps {
+            let dynamics = &mut dynamics[part];
             let initial = dynamics[..=from]
                 .iter()
                 .rev()
@@ -286,18 +313,20 @@ impl Timeline {
                 );
             }
         }
-        let mut velocity = 80;
-        let mut velocities = vec![0; slots];
-        for i in 0..slots {
-            velocity = dynamics[i].unwrap_or(velocity);
-            velocities[i] = if accents[i] {
-                (velocity + 20).min(127)
-            } else {
-                velocity
-            };
+        let mut velocities = vec![vec![0; slots]; parts];
+        for part in 0..parts {
+            let mut velocity = 80;
+            for i in 0..slots {
+                velocity = dynamics[part][i].unwrap_or(velocity);
+                velocities[part][i] = if accents[part][i] {
+                    (velocity + 20).min(127)
+                } else {
+                    velocity
+                };
+            }
         }
         let mut notes = Vec::new();
-        for (i, j, midi, _) in raw {
+        for (i, j, midi, _, part) in raw {
             if j <= start {
                 continue;
             }
@@ -305,7 +334,7 @@ impl Timeline {
                 start: frames[i],
                 end: if preview.is_some() { 8640 } else { frames[j] },
                 midi,
-                velocity: velocities[i],
+                velocity: velocities[part][i],
             });
         }
         notes.sort_by_key(|n| (n.start, n.midi));

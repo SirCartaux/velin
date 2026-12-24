@@ -59,11 +59,12 @@ pub(super) fn command(
         return apply(session, lane, slot, &input);
     }
     let grid = TickGrid::new(&session.document().scores[0])?;
-    if lane.staff > 1 || slot >= grid.end() {
+    if slot >= grid.end() {
         return Err("Ungültige Auswahl".into());
     }
     let score = &session.document().scores[0];
-    let instrument = &score.instruments[0];
+    let missing = "Diese Notenzeile gibt es nicht.";
+    let instrument = score.instrument_at(lane.staff).ok_or(missing)?;
     let start = grid.anchor(slot)?;
     let scope = MarkScope::Instrument {
         instrument_id: instrument.id(),
@@ -90,7 +91,7 @@ pub(super) fn command(
         }
         let (bar, offset) = grid.locate(slot)?;
         let event = lane
-            .at(&instrument.staves[lane.staff], bar)?
+            .at(score.staff_at(lane.staff).ok_or(missing)?, bar)?
             .iter()
             .find(|e| e.offset == offset)
             .ok_or("Wähle zuerst einen Einsatz.")?;
@@ -153,12 +154,13 @@ pub(super) fn apply(
 ) -> Result<()> {
     let lane = lane.into();
     let grid = TickGrid::new(&session.document().scores[0])?;
-    if slot >= grid.end() || lane.staff > 1 {
+    if slot >= grid.end() {
         return Err("Außerhalb des Stücks".into());
     }
     let score = &session.document().scores[0];
-    let instrument = &score.instruments[0];
-    let line = &instrument.staves[lane.staff];
+    let missing = "Diese Notenzeile gibt es nicht.";
+    let instrument = score.instrument_at(lane.staff).ok_or(missing)?;
+    let line = score.staff_at(lane.staff).ok_or(missing)?;
     let (bar, offset) = grid.locate(slot)?;
     let (kind, parameters) = parse(text)?;
     if kind == MarkKind::Fermata
@@ -212,7 +214,17 @@ pub(super) fn apply(
 }
 
 pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
-    let instrument = &score.instruments[0];
+    // Erste Zeile jedes Instruments, dort steht seine Dynamik.
+    let mut tops = std::collections::HashMap::new();
+    let mut next = 0;
+    for part in &score.instruments {
+        tops.insert(part.id(), next);
+        next += part.staves.len();
+    }
+    let top = |scope: MarkScope| match scope {
+        MarkScope::Instrument { instrument_id } => tops.get(&instrument_id).copied(),
+        _ => None,
+    };
     let grid = TickGrid::new(score)?;
     let mut result = Vec::new();
     let error = "Das Stück enthält ein noch nicht unterstütztes Zeichen.";
@@ -228,16 +240,11 @@ pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
             let MarkParameters::Text(value) = &mark.parameters else {
                 return Err(error.into());
             };
-            if mark.kind != MarkKind::Hairpin
-                || !matches!(value.as_str(), "<" | ">")
-                || mark.scope
-                    != (MarkScope::Instrument {
-                        instrument_id: instrument.id(),
-                    })
-            {
+            let staff = top(mark.scope).ok_or(error)?;
+            if mark.kind != MarkKind::Hairpin || !matches!(value.as_str(), "<" | ">") {
                 return Err(error.into());
             }
-            result.push(json!({"kind":"hairpin","slot":grid.position(start)?,"end":grid.position(end)?,"value":value,"staff":0}));
+            result.push(json!({"kind":"hairpin","slot":grid.position(start)?,"end":grid.position(end)?,"value":value,"staff":staff}));
             continue;
         }
         let MarkAnchor::Position { time } = mark.anchor else {
@@ -248,21 +255,18 @@ pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
             return Err(error.into());
         }
         let (kind, staff, value) = match (&mark.kind, &mark.parameters, mark.scope) {
-            (
-                MarkKind::Dynamic,
-                MarkParameters::Text(t),
-                MarkScope::Instrument { instrument_id },
-            ) if instrument_id == instrument.id() && DYNAMICS.contains(&t.as_str()) => {
-                ("dynamic", 0, t.clone())
+            (MarkKind::Dynamic, MarkParameters::Text(t), scope)
+                if DYNAMICS.contains(&t.as_str()) =>
+            {
+                ("dynamic", top(scope).ok_or(error)?, t.clone())
             }
             (MarkKind::Fermata, MarkParameters::Numeric(n), MarkScope::Staff { staff_id })
                 if (100..=1600).contains(n) && n % 5 == 0 =>
             {
                 (
                     "fermata",
-                    instrument
-                        .staves
-                        .iter()
+                    score
+                        .staves()
                         .position(|s| s.id() == staff_id)
                         .ok_or(error)?,
                     n.to_string(),

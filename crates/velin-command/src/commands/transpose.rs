@@ -11,7 +11,7 @@ use velin_model::{
     SoundingPitch, Transposition, WrittenPitch,
 };
 use velin_notation::{
-    EnharmonicPreference, KeyAlterations, german_name, key_alterations, key_at, respell,
+    Concert, EnharmonicPreference, KeyAlterations, german_name, key_alterations, key_at, respell,
     transpose_by_interval, transpose_diatonic,
 };
 
@@ -76,9 +76,15 @@ pub struct PitchChange {
     pub measure: usize,
     before: HeadState,
     after: HeadState,
+    shown: (WrittenPitch, WrittenPitch),
 }
 
 impl PitchChange {
+    /// Tonhöhe vor und nach der Änderung, wie die klingende Partitur sie zeigt.
+    #[must_use]
+    pub const fn shown(&self) -> (WrittenPitch, WrittenPitch) {
+        self.shown
+    }
     /// Geschriebene Tonhöhe vor der Änderung.
     #[must_use]
     pub const fn before(&self) -> WrittenPitch {
@@ -152,7 +158,10 @@ impl TransposeCommand {
     ) -> Result<Self, TransposeIssue> {
         let mut missing: HashSet<_> = events.iter().copied().collect();
         let mut changes = Vec::new();
-        for staff in score.instruments.iter().flat_map(|i| &i.staves) {
+        let lines = score.instruments.iter();
+        let lines = lines.flat_map(|i| i.staves.iter().map(move |s| (s, i.transposition)));
+        for (staff, transposition) in lines {
+            let concert = Concert::new(transposition);
             for (measure, content) in staff.measures.iter().enumerate() {
                 for event in content.voices.voices.iter().flatten() {
                     if !missing.remove(&event.id()) {
@@ -183,30 +192,35 @@ impl TransposeCommand {
                         if head.percussion_id.is_some() {
                             continue;
                         }
-                        let name = german_name(head.written);
+                        let shown = concert
+                            .show(head.written)
+                            .map_err(|e| issue(format!("{e}."), "Prüfe die Tonhöhe."))?;
+                        let name = german_name(shown);
                         if head.string_fret.is_some() {
                             return Err(issue(
                                 format!("{name} ist an Saite und Bund gebunden."),
                                 "Entferne zuerst die Griffangabe.",
                             ));
                         }
-                        let written = match operation {
+                        let target = match operation {
                             TransposeOperation::Interval {
                                 interval,
                                 respell: spelling,
-                            } => transpose_by_interval(head.written, interval).and_then(|p| {
+                            } => transpose_by_interval(shown, interval).and_then(|p| {
                                 spelling.map_or(Ok(p), |preference| respell(p, key, preference))
                             }),
                             TransposeOperation::Diatonic { steps } => {
-                                transpose_diatonic(head.written, steps, key)
+                                transpose_diatonic(shown, steps, key)
                             }
                         }
+                        .and_then(|shown| Ok((shown, concert.store(shown)?)))
                         .map_err(|e| {
                             issue(
                                 format!("{name} lässt sich so nicht versetzen. {e}."),
                                 "Wähle ein kleineres Intervall oder die andere Richtung.",
                             )
                         })?;
+                        let (after, written) = target;
                         // Der Klang wandert um denselben Abstand. Feinstimmung und
                         // eine abweichende klingende Höhe bleiben erhalten.
                         let sounding = written
@@ -242,6 +256,7 @@ impl TransposeCommand {
                                 sounding,
                                 accidental,
                             },
+                            shown: (shown, after),
                         });
                     }
                 }

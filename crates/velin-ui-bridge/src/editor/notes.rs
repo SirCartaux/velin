@@ -1,10 +1,11 @@
 //! Noteneingabe und Änderung einzelner Einsätze einer Stimme.
 //! Haltebögen und Triolen folgen jeder Änderung im selben Undo-Schritt.
-use super::{Result, height, id, key, spell};
+use super::{Result, ensemble, height, id, key, shown, spell};
 use serde::Deserialize;
 use std::collections::HashSet;
 use velin_command::{DocumentSession, VoiceEdit};
 use velin_model::*;
+use velin_notation::Concert;
 
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Place {
@@ -55,10 +56,6 @@ pub(super) struct Tie {
     pub dotted: bool,
 }
 
-/// Höhe der Mittellinie einer Klavierzeile.
-pub(super) const fn middle(staff: usize) -> i8 {
-    if staff == 0 { 6 } else { -6 }
-}
 /// Drei Werte in der Zeit von zweien, ohne äußere Teilung.
 pub(super) fn is_triplet(tuplet: &Tuplet) -> bool {
     tuplet.parent.is_none() && (tuplet.ratio.actual(), tuplet.ratio.normal()) == (3, 2)
@@ -107,8 +104,11 @@ impl<'a> Work<'a> {
         })
     }
     fn line(&self, lane: Lane) -> Result<&'a Staff> {
-        let line = self.score.instruments[0].staves.get(lane.staff);
-        Ok(line.ok_or("Außerhalb des Klavierstücks")?)
+        let line = self.score.staff_at(lane.staff);
+        Ok(line.ok_or("Diese Notenzeile gibt es nicht.")?)
+    }
+    fn concert(&self, lane: Lane) -> Concert {
+        ensemble::concert(self.score, lane.staff)
     }
     /// Unveränderter Einsatz an einer Stelle.
     fn at(&self, lane: Lane, slot: usize) -> Result<Option<&'a Event>> {
@@ -188,7 +188,7 @@ impl<'a> Work<'a> {
         let event_id = id()?;
         let mut heads = Vec::with_capacity(pitches.len());
         for &written in pitches {
-            heads.push(self.head(event_id, written)?);
+            heads.push(self.head(place.lane, event_id, written)?);
         }
         let ids = heads.iter().map(NoteHead::id).collect();
         let mut event = Event::new(EventSpec {
@@ -210,12 +210,14 @@ impl<'a> Work<'a> {
         self.edit.events_mut(place.lane, bar)?.push(event);
         Ok(ids)
     }
-    fn head(&self, event: ObjectId, written: WrittenPitch) -> Result<NoteHead> {
+    /// Neuer Kopf aus der geschriebenen Höhe des Instruments.
+    fn head(&self, lane: Lane, event: ObjectId, written: WrittenPitch) -> Result<NoteHead> {
+        let instrument = self.score.instrument_at(lane.staff);
         Ok(NoteHead::from_written(
             id()?,
             event,
             written,
-            Transposition::IDENTITY,
+            instrument.map_or(Transposition::IDENTITY, |i| i.transposition),
             0,
             self.order,
         )?)
@@ -297,12 +299,15 @@ fn entered(work: &Work<'_>, insert: &Insert, step: i8) -> Result<WrittenPitch> {
     let (bar, _) = work.grid.locate(insert.slot)?;
     let spans = work.spans(insert.lane, bar)?;
     let before = spans.iter().rev().filter(|s| s.0 < insert.slot);
+    let concert = work.concert(insert.lane);
     let previous = before
         .filter_map(|s| match &s.2.kind {
-            EventKind::Chord { heads } => heads.iter().find(|h| height(h) == i32::from(step)),
+            EventKind::Chord { heads } => {
+                heads.iter().find(|h| height(concert, h) == i32::from(step))
+            }
             EventKind::Rest(_) => None,
         })
-        .map(|h| h.written.alteration().numerator() as i8)
+        .map(|h| shown(concert, h).alteration().numerator() as i8)
         .next();
     let regular = key::alterations(work.score, bar).values()[step.rem_euclid(7) as usize];
     spell(step, insert.alter.or(previous).unwrap_or(regular))
@@ -315,10 +320,12 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
             lane: insert.lane,
             slot: insert.slot,
         };
+        let concert = work.concert(place.lane);
         let value = (insert.length, insert.dotted);
         let ticks = TickGrid::value(value.0, value.1)?;
         let written = match insert.pitch {
-            Some(step) => Some(entered(work, insert, step)?),
+            // Eingegeben wird klingend, gespeichert wie geschrieben.
+            Some(step) => Some(concert.store(entered(work, insert, step)?)?),
             None => None,
         };
         let Some(event) = work.at(place.lane, place.slot)? else {
@@ -335,12 +342,12 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
             (EventKind::Rest(_), None) => {}
             (EventKind::Chord { .. }, None) => work.event_mut(place)?.kind = rest(),
             (EventKind::Rest(_), Some(written)) => {
-                let head = work.head(event.id(), written)?;
+                let head = work.head(place.lane, event.id(), written)?;
                 work.event_mut(place)?.kind = EventKind::Chord { heads: vec![head] };
             }
             (EventKind::Chord { heads }, Some(written)) => {
-                let step = super::written_height(written);
-                if let Some(old) = heads.iter().find(|h| height(h) == step) {
+                let step = super::written_height(concert.show(written)?);
+                if let Some(old) = heads.iter().find(|h| height(concert, h) == step) {
                     if old.written != written {
                         return Err("Ändere das Vorzeichen in der Auswahl.".into());
                     }
@@ -352,7 +359,7 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
                 work.change(place.lane, &chain, |e| owners.push(e.id()))?;
                 let mut added = Vec::new();
                 for owner in owners {
-                    let head = work.head(owner, written)?;
+                    let head = work.head(place.lane, owner, written)?;
                     added.push(head.id());
                     let mut head = Some(head);
                     work.change(place.lane, &chain, |e| {
@@ -504,7 +511,7 @@ pub(super) fn tie(session: &mut DocumentSession, tie: &Tie) -> Result<()> {
             };
             let mut copies = Vec::with_capacity(heads.len());
             for old in &heads {
-                let copy = work.head(pause.id(), old.written)?;
+                let copy = work.head(lane, pause.id(), old.written)?;
                 work.edit.tie(old.id(), copy.id(), work.order)?;
                 copies.push(copy);
             }
@@ -627,11 +634,12 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
         let EventKind::Chord { heads } = &work.chosen(place)?.kind else {
             return Err("Pausen haben keine Tonhöhe.".into());
         };
+        let concert = work.concert(place.lane);
         let head = heads
             .iter()
-            .min_by_key(|h| height(h).abs_diff(i32::from(shift.pitch)))
+            .min_by_key(|h| height(concert, h).abs_diff(i32::from(shift.pitch)))
             .ok_or("Kein Notenkopf")?;
-        let new_height = height(head) + i32::from(shift.delta);
+        let new_height = height(concert, head) + i32::from(shift.delta);
         let bar = work.grid.locate(place.slot)?.0;
         let written = spell(
             i8::try_from(new_height)?,
@@ -639,13 +647,14 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
                 // Eine Stufe weiter bleibt der Ton in der Tonart.
                 let key = key::alterations(work.score, bar).values();
                 let at = |height: i32| key[height.rem_euclid(7) as usize];
-                let shown = head.written.alteration().numerator() as i8;
-                shown - at(height(head)) + at(new_height)
+                let sign = shown(concert, head).alteration().numerator() as i8;
+                sign - at(height(concert, head)) + at(new_height)
             }),
         )?;
+        let written = concert.store(written)?;
         // Eine Haltekette wandert immer als Ganzes.
         let chain = work.edit.chain(head.id());
-        let changed = work.head(head.chord_id, written)?;
+        let changed = work.head(place.lane, head.chord_id, written)?;
         let mut double = false;
         work.change(place.lane, &chain, |event| {
             let EventKind::Chord { heads } = &mut event.kind else {
@@ -653,7 +662,7 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
             };
             double |= heads
                 .iter()
-                .any(|h| !chain.contains(&h.id()) && height(h) == new_height);
+                .any(|h| !chain.contains(&h.id()) && height(concert, h) == new_height);
             for head in heads.iter_mut().filter(|h| chain.contains(&h.id())) {
                 head.written = written;
                 head.sounding = changed.sounding;
@@ -674,10 +683,11 @@ pub(super) fn erase(session: &mut DocumentSession, place: Place, pitch: Option<i
         let event = work.chosen(place)?;
         let (bar, _) = work.grid.locate(place.slot)?;
         if let (EventKind::Chord { heads }, Some(pitch)) = (&event.kind, pitch) {
+            let concert = work.concert(place.lane);
             let single = heads.len() == 1;
             let head = heads
                 .iter()
-                .find(|h| single || height(h) == i32::from(pitch))
+                .find(|h| single || height(concert, h) == i32::from(pitch))
                 .ok_or("Kein Notenkopf")?;
             let chain = work.edit.chain(head.id());
             return work.change(place.lane, &chain, |event| {
@@ -720,7 +730,7 @@ pub(super) fn release_ties(
     gap_after: impl Fn(usize) -> bool,
 ) -> Option<(velin_command::SetMarksCommand, usize)> {
     let mut bars = std::collections::HashMap::new();
-    for staff in &score.instruments[0].staves {
+    for staff in score.staves() {
         for (bar, measure) in staff.measures.iter().enumerate() {
             for event in measure.voices.voices.iter().flatten() {
                 if let EventKind::Chord { heads } = &event.kind {
