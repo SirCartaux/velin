@@ -7,6 +7,7 @@
 
 #ifdef __APPLE__
 #include <AudioToolbox/AudioToolbox.h>
+#include <CoreGraphics/CoreGraphics.h>
 #include <CoreMIDI/CoreMIDI.h>
 #endif
 #include <QDir>
@@ -85,6 +86,13 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesLongValuesAndTargets();
     void runsJobsWithoutAWindow();
     void logsOnlyOnRequest();
+    void arrangesPagesAndZoom();
+    void showsChosenInstruments();
+    void dividesBars();
+    void worksWithoutAMouse();
+    void writesByClicking();
+    void survivesBeingKilled();
+    void printsWhatItShows();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -3748,7 +3756,12 @@ struct Bench {
         if (!window)
             return false;
         window->resize(1200, 850);
-        return QTest::qWaitForWindowExposed(window);
+        // Erst mit der neuen Größe stimmen berechnete Klickpunkte.
+        return QTest::qWaitForWindowExposed(window) && QTest::qWaitFor([&] {
+                   const auto* area = item(QStringLiteral("scoreArea"));
+                   return window->contentItem()->width() == 1200 && area &&
+                          area->property("contentX").toDouble() > -1;
+               });
     }
     QJsonObject send(const QJsonObject& command) {
         const auto text = QJsonDocument(command).toJson(QJsonDocument::Compact);
@@ -4486,6 +4499,556 @@ void QtBridgeIntegrationTest::logsOnlyOnRequest() {
     QVERIFY(!text.contains(QStringLiteral("61")));
 }
 
+void QtBridgeIntegrationTest::arrangesPagesAndZoom() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto run = [&](const char* text) {
+        QVERIFY(
+            QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text))));
+        QTest::qWait(30);
+    };
+    const auto state = [&] {
+        return window->property("stateData").value<QJSValue>().toVariant().toMap();
+    };
+    const auto update = [&] {
+        QVariant done;
+        QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    };
+    bench.send({{"op", "create"},
+                {"count", 48},
+                {"meter", "4/4"},
+                {"title", "Seiten"},
+                {"ensemble", QJsonArray({"violin", "violoncello"})}});
+    for (int i = 0; i < 48; ++i)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", i * 8 * E}, {"pitch", i % 7}, {"length", 0}});
+    bench.send(
+        {{"op", "breaks"}, {"list", QJsonArray({QJsonObject({{"bar", 2}, {"kind", "line"}})})}});
+    update();
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    QVERIFY(sheet && area);
+    const int pages = window->property("pages").toInt();
+    QVERIFY(pages >= 2);
+    const auto rows = [&] {
+        QStringList list;
+        for (const auto& bar : state()[QStringLiteral("bars")].toList())
+            list += bar.toMap()[QStringLiteral("row")].toString();
+        return list.join(u' ');
+    };
+    const auto printed = rows();
+    // MS-010: Gewählt bleibt gewählt, die Umbrüche bleiben, ein Klick trifft.
+    const int late = 46 * 8 * E;
+    window->setProperty("slot", late);
+    const auto across = sheet->width();
+    const auto spot = [&](int slot) {
+        QVariant x, y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                                  Q_ARG(QVariant, 0));
+        return QPointF(x.toDouble() + 5, y.toDouble()) * sheet->property("unit").toDouble();
+    };
+    const auto below = spot(late);
+    run("seiten nebeneinander");
+    QCOMPARE(rows(), printed);
+    QCOMPARE(window->property("slot").toInt(), late);
+    QVERIFY(sheet->width() > (pages - 0.1) * across);
+    const auto beside = spot(late);
+    QVERIFY(beside.x() > across && beside.y() < below.y());
+    window->setProperty("slot", 0);
+    const auto click = [&](int slot) {
+        const auto at = spot(slot);
+        area->setProperty("contentX", std::max(0., sheet->x() + at.x() - 300));
+        area->setProperty("contentY", std::max(0., sheet->y() + at.y() - 200));
+        QTest::qWait(30);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, sheet->mapToScene(at).toPoint());
+    };
+    click(late);
+    QCOMPARE(window->property("slot").toInt(), late);
+    bench.shoot(QStringLiteral("beside"));
+    run("seiten untereinander");
+    QCOMPARE(sheet->width(), across);
+    click(4 * 8 * E);
+    QCOMPARE(window->property("slot").toInt(), 4 * 8 * E);
+    // MS-013: Jede Stufe zeigt genau ihren Ausschnitt.
+    const auto paper = state()[QStringLiteral("frame")].toMap()[QStringLiteral("page")].toMap();
+    const auto wide = [&] { return sheet->property("pageWidth").toDouble(); };
+    const auto high = [&] { return sheet->property("pageHeight").toDouble(); };
+    const auto inside = [&](double x, double y) {
+        const auto at = sheet->mapToItem(area, QPointF(x, y));
+        return at.x() >= 0 && at.x() <= area->width() && at.y() >= 0 && at.y() <= area->height();
+    };
+    run("zoom 100");
+    QCOMPARE(window->property("zoom").toDouble(), 1.);
+    run("zoom breite");
+    QVERIFY(std::abs(wide() + 48 - area->width()) < 3);
+    run("zoom seite");
+    QVERIFY(inside(0, 0) && inside(wide(), high()));
+    QVERIFY(std::abs(high() + 48 - area->height()) < 4);
+    run("zoom doppelseite");
+    QCOMPARE(sheet->property("across").toInt(), 2);
+    QTest::qWait(60);
+    QVERIFY(inside(0, 0) && inside(2 * wide() + 24, high()));
+    bench.shoot(QStringLiteral("spread"));
+    QCOMPARE(state()[QStringLiteral("frame")].toMap()[QStringLiteral("page")].toMap(), paper);
+    QCOMPARE(rows(), printed);
+    // MS-012: Das halbe Fenster bricht in mehr Zeilen um, der Druck bleibt.
+    run("zoom 100");
+    run("fließend");
+    const auto lines = [&] {
+        return window->property("systems").value<QJSValue>().property("length").toInt();
+    };
+    window->resize(1600, 850);
+    QTRY_COMPARE(window->property("flowWidth").toInt(),
+                 state()[QStringLiteral("frame")].toMap()[QStringLiteral("flow")].toInt());
+    QTest::qWait(80);
+    const int few = lines();
+    bench.shoot(QStringLiteral("flowing"));
+    window->resize(800, 850);
+    QTRY_VERIFY(lines() > few);
+    QTRY_COMPARE(window->property("flowWidth").toInt(),
+                 state()[QStringLiteral("frame")].toMap()[QStringLiteral("flow")].toInt());
+    QTest::qWait(80);
+    QCOMPARE(window->property("pages").toInt(), 1);
+    click(late);
+    QCOMPARE(window->property("slot").toInt(), late);
+    window->setProperty("viewMode", 0);
+    QCOMPARE(rows(), printed);
+    // MS-238: Eine gesperrte Zeile meldet, wenn sie nicht mehr passt.
+    window->resize(1200, 850);
+    QJsonArray keep(
+        {QJsonObject({{"bar", 4}, {"kind", "line"}}), QJsonObject({{"bar", 8}, {"kind", "line"}})});
+    for (int bar = 5; bar < 8; ++bar)
+        keep.append(QJsonObject({{"bar", bar}, {"kind", "keep"}}));
+    bench.send({{"op", "breaks"}, {"list", keep}});
+    update();
+    const auto row = [&](int bar) {
+        return state()[QStringLiteral("bars")]
+            .toList()
+            .at(bar)
+            .toMap()[QStringLiteral("row")]
+            .toInt();
+    };
+    QCOMPARE(row(4), row(7));
+    QCOMPARE(window->property("brokenLock").toInt(), -1);
+    const auto fill = [&](int bar, int length) {
+        const int step = length == -4 ? E / 2 : E / 8;
+        const auto old = bench.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+        for (const auto& own : old)
+            if (const int slot = own[QStringLiteral("slot")].toInt(); slot / (8 * E) == bar)
+                bench.send({{"op", "delete"}, {"staff", 0}, {"slot", slot}});
+        for (int at = 0; at < 8 * E; at += step)
+            bench.send({{"op", "insert"},
+                        {"staff", 0},
+                        {"slot", bar * 8 * E + at},
+                        {"pitch", at / step % 2 * 4},
+                        {"length", length}});
+        update();
+    };
+    fill(5, -4);
+    QCOMPARE(row(4), row(7));
+    for (int bar = 4; bar < 8; ++bar)
+        fill(bar, -6);
+    QVERIFY(window->property("brokenLock").toInt() > 4);
+    QTRY_VERIFY(window->property("warning").toString().contains(QStringLiteral("gesperrte Zeile")));
+    // MS-358: Vollbild und zurück.
+    window->setProperty("slot", late);
+    const auto size = window->size();
+    run("vollbild");
+    QTRY_COMPARE(window->visibility(), QWindow::FullScreen);
+    window->setProperty("slot", 8 * E);
+    run("vollbild");
+    QTRY_COMPARE(window->visibility(), QWindow::Windowed);
+    QTRY_COMPARE(window->size(), size);
+    QCOMPARE(window->property("slot").toInt(), 8 * E);
+    QTest::qWait(50);
+    const auto at = sheet->mapToItem(area, spot(8 * E));
+    QVERIFY(at.y() > 0 && at.y() < area->height());
+}
+void QtBridgeIntegrationTest::showsChosenInstruments() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto run = [&](const char* text) {
+        QVERIFY(
+            QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text))));
+    };
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Bläser"},
+                {"ensemble", QJsonArray({"flute", "bb-clarinet", "oboe", "violoncello"})}});
+    QVariant done;
+    QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    const auto names = [&] {
+        QStringList list;
+        const auto frame = window->property("frame").value<QJSValue>().toVariant().toMap();
+        for (const auto& staff : frame[QStringLiteral("staves")].toList())
+            list += staff.toMap()[QStringLiteral("name")].toString();
+        return list.join(u' ');
+    };
+    run("auszug flöte + oboe");
+    QCOMPARE(names(), QStringLiteral("Flöte Oboe"));
+    bench.shoot(QStringLiteral("pair"));
+    QCOMPARE(bench.item(QStringLiteral("lensButton"))->property("text").toString(),
+             QStringLiteral("Flöte, Oboe  ▴"));
+    // Der Ausdruck enthält nur diese beiden.
+    QTemporaryDir folder;
+    const auto path = folder.filePath(QStringLiteral("zwei.pdf"));
+    QCOMPARE(bench.bridge.exportPage(QUrl::fromLocalFile(path)), QString());
+    QVERIFY(QFileInfo(path).size() > 2000);
+    run("auszug cello stimme 9");
+    QVERIFY(!window->property("warning").toString().isEmpty());
+    run("partitur");
+    QVERIFY(bench.show("partsDialog"));
+    for (const auto* part : {"pick0", "pick2", "pick4"})
+        QVERIFY(bench.click(QString::fromLatin1(part)));
+    bench.shoot(QStringLiteral("parts"));
+    QVERIFY(bench.click(QStringLiteral("partsShow")));
+    QCOMPARE(names(), QStringLiteral("Flöte Oboe"));
+    run("auszug flöte stimme 2");
+    QCOMPARE(names(), QStringLiteral("Flöte"));
+}
+void QtBridgeIntegrationTest::dividesBars() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto run = [&](const char* text) {
+        QVERIFY(
+            QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text))));
+    };
+    const auto ticks = [&] {
+        QStringList list;
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        for (const auto& bar : state[QStringLiteral("bars")].toList().first(3))
+            list += QString::number(bar.toMap()[QStringLiteral("ticks")].toInt() / E);
+        return list.join(u' ');
+    };
+    window->setProperty("slot", 2 * E);
+    run("takt teilen");
+    QCOMPARE(ticks(), QStringLiteral("2 6 8"));
+    window->setProperty("slot", 0);
+    run("takte verbinden");
+    QCOMPARE(ticks(), QStringLiteral("8 8 8"));
+    run("taktlänge 2/4");
+    QCOMPARE(ticks(), QStringLiteral("4 8 8"));
+    bench.shoot(QStringLiteral("short"));
+    run("taktlänge aus");
+    QCOMPARE(ticks(), QStringLiteral("8 8 8"));
+}
+void QtBridgeIntegrationTest::worksWithoutAMouse() {
+    QTemporaryDir folder;
+    const auto file = folder.filePath(QStringLiteral("Tasten.velin"));
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    bench.send({{"op", "save"}, {"path", file}});
+    const auto type = [&](const char* text) {
+        QTest::keyClick(window, Qt::Key_Slash);
+        QTest::qWait(30);
+        for (const auto letter : QString::fromUtf8(text))
+            QTest::keyClick(window, letter.toLatin1());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(area->hasActiveFocus());
+    };
+    // Werk öffnen, Takt wählen, Note schreiben.
+    QVERIFY(QMetaObject::invokeMethod(window, "proceed",
+                                      Q_ARG(QVariant, QStringLiteral("open:") + file)));
+    type("takt 3");
+    QCOMPARE(window->property("slot").toInt(), 16 * E);
+    QTest::keyClick(window, Qt::Key_N);
+    QTest::keyClick(window, Qt::Key_5);
+    const int value = window->property("value").toInt();
+    for (const auto key : {Qt::Key_C, Qt::Key_D, Qt::Key_E, Qt::Key_F})
+        QTest::keyClick(window, key);
+    QTest::keyClick(window, Qt::Key_Escape);
+    const auto notes = [&] {
+        QStringList list;
+        const auto state = bench.send({{"op", "state"}});
+        for (const auto& own : state[QStringLiteral("events")].toArray())
+            if (!own[QStringLiteral("pitches")].toArray().isEmpty())
+                list += QStringLiteral("%1:%2")
+                            .arg((own[QStringLiteral("slot")].toInt() - 16 * E) / value)
+                            .arg(own[QStringLiteral("pitches")].toArray().at(0).toInt());
+        return list.join(u' ');
+    };
+    QCOMPARE(notes(), QStringLiteral("0:0 1:1 2:2 3:3"));
+    // Eigenschaften: hinein, etwas ändern, hinaus. Fokus und Ansage kehren
+    // zur gewählten Note zurück.
+    type("takt 3");
+    const auto slot = window->property("slot").toInt();
+    QTest::keyClick(window, Qt::Key_I, Qt::ControlModifier);
+    QVERIFY(window->property("propertiesOpen").toBool());
+    QVERIFY(bench.item(QStringLiteral("propertiesClose"))->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_Tab);
+    auto* up = window->activeFocusItem();
+    QVERIFY(up != area && up->property("text").isValid());
+    QTest::keyClick(window, Qt::Key_Space);
+    QCOMPARE(notes(), QStringLiteral("0:-7 1:1 2:2 3:3"));
+    area->setProperty("told", QString());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!window->property("propertiesOpen").toBool());
+    QVERIFY(area->hasActiveFocus());
+    QCOMPARE(window->property("slot").toInt(), slot);
+    const auto told = area->property("told").toString();
+    QVERIFY2(told.contains(QStringLiteral("Takt 3")) && told.contains(QStringLiteral("C3")),
+             qPrintable(told));
+    // Ein Dialog lässt sich verlassen, dann speichern.
+    QTest::keyClick(window, Qt::Key_Slash);
+    QTest::qWait(30);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(area->hasActiveFocus());
+    QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+    const auto saved = window->property("stateData").value<QJSValue>();
+    QVERIFY(!saved.property("dirty").toBool());
+    VelinBridge fresh;
+    const auto reply = fresh.request(QStringLiteral(R"({"op":"open","path":"%1"})").arg(file));
+    QVERIFY(reply.contains(QStringLiteral("\"pitches\":[-7]")));
+    // Der Fokus wandert durch die ganze Oberfläche und kommt zurück.
+    area->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_I, Qt::ControlModifier);
+    int steps = 0;
+    QTest::keyClick(window, Qt::Key_Tab);
+    while (window->activeFocusItem() != bench.item(QStringLiteral("propertiesClose")) &&
+           ++steps < 200)
+        QTest::keyClick(window, Qt::Key_Tab);
+    QVERIFY2(steps > 5 && steps < 200, qPrintable(QString::number(steps)));
+}
+void QtBridgeIntegrationTest::writesByClicking() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    window->setProperty("writing", true);
+    window->setProperty("length", -2);
+    const auto unit = sheet->property("unit").toDouble();
+    // Linie, Zwischenraum, Linie, Zwischenraum, von unten nach oben.
+    for (int i = 0; i < 4; ++i) {
+        QVariant x, y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x),
+                                  Q_ARG(QVariant, i * 2 * E));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, 0),
+                                  Q_ARG(QVariant, 0));
+        const QPointF at((x.toDouble() + 5) * unit, (y.toDouble() + (6 - 2 - i) * 14. / 3) * unit);
+        const auto point = sheet->mapToScene(at).toPoint();
+        QTest::mouseMove(window, point);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, point);
+        const auto events = bench.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+        QStringList notes;
+        for (const auto& own : events)
+            if (!own[QStringLiteral("pitches")].toArray().isEmpty())
+                notes += QStringLiteral("%1:%2")
+                             .arg(own[QStringLiteral("slot")].toInt() / (2 * E))
+                             .arg(own[QStringLiteral("pitches")].toArray().at(0).toInt());
+        QCOMPARE(notes.size(), i + 1);
+        QCOMPARE(notes.at(i), QStringLiteral("%1:%2").arg(i).arg(2 + i));
+    }
+}
+void QtBridgeIntegrationTest::survivesBeingKilled() {
+    const auto folder = qEnvironmentVariable("VELIN_KILLED");
+    const auto notes = [](const QJsonObject& state) {
+        return state[QStringLiteral("events")].toArray().size();
+    };
+    if (!folder.isEmpty()) {
+        // Zweiter Prozess: sichern, weiterschreiben, auf das Ende warten.
+        Bench bench;
+        QVERIFY(bench.bridge.enableRecovery(folder + QStringLiteral("/Recovery")).isEmpty());
+        QVERIFY(bench.open());
+        bench.send({{"op", "save"}, {"path", folder + QStringLiteral("/Stück.velin")}});
+        QVariant done;
+        QMetaObject::invokeMethod(
+            bench.window, "send", Q_RETURN_ARG(QVariant, done),
+            Q_ARG(
+                QVariant,
+                QVariantMap(
+                    {{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", 4}, {"length", -2}})));
+        QVERIFY(done.toBool());
+        // Das übliche Intervall der Sicherung samt Luft.
+        QTest::qWait(3000);
+        QFile ready(folder + QStringLiteral("/bereit"));
+        QVERIFY(ready.open(QIODevice::WriteOnly));
+        ready.close();
+        QTest::qWait(60000);
+        return;
+    }
+    QTemporaryDir directory;
+    QProcess other;
+    auto surroundings = QProcessEnvironment::systemEnvironment();
+    surroundings.insert(QStringLiteral("VELIN_KILLED"), directory.path());
+    surroundings.remove(QStringLiteral("VELIN_PREVIEW"));
+    other.setProcessEnvironment(surroundings);
+    other.start(QCoreApplication::applicationFilePath(), {QStringLiteral("survivesBeingKilled")});
+    QVERIFY(other.waitForStarted());
+    QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(directory.filePath(QStringLiteral("bereit"))),
+                             20000);
+    other.kill();
+    QVERIFY(other.waitForFinished());
+    QCOMPARE(other.exitStatus(), QProcess::CrashExit);
+    VelinBridge bridge;
+    QVERIFY(bridge.enableRecovery(directory.filePath(QStringLiteral("Recovery"))).isEmpty());
+    const auto ask = [&](const QJsonObject& command) {
+        const auto text = QJsonDocument(command).toJson(QJsonDocument::Compact);
+        return QJsonDocument::fromJson(bridge.request(QString::fromUtf8(text)).toUtf8()).object();
+    };
+    const auto list = ask({{"op", "recoveries"}});
+    const auto found = list[QStringLiteral("recoveries")].toArray();
+    QCOMPARE(found.size(), 1);
+    const auto after = [&](const QJsonObject& command) {
+        const auto reply = ask(command);
+        return reply.contains(QStringLiteral("error")) ? -1 : notes(ask({{"op", "state"}}));
+    };
+    QCOMPARE(after({{"op", "recover"}, {"id", found.at(0)[QStringLiteral("id")]}}), 1);
+    // Die gespeicherte Datei blieb unberührt.
+    QCOMPARE(after({{"op", "open"}, {"path", directory.filePath(QStringLiteral("Stück.velin"))}}),
+             0);
+}
+void QtBridgeIntegrationTest::printsWhatItShows() {
+#ifdef Q_OS_MACOS
+    Bench bench;
+    QVERIFY(bench.open());
+    QTemporaryDir folder;
+    bench.send({{"op", "create"},
+                {"count", 40},
+                {"meter", "4/4"},
+                {"title", "Druckbild"},
+                {"ensemble", QJsonArray({"voice", "piano"})}});
+    const std::array kinds{"single", "double", "dashed", "dotted", "end"};
+    for (int i = 0; i < 5; ++i)
+        bench.send({{"op", "barline"}, {"bar", i}, {"kind", kinds.at(static_cast<size_t>(i))}});
+    QVariant done;
+    QMetaObject::invokeMethod(bench.window, "send", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    bench.bridge.appearance(QStringLiteral("Druckbild"), QString(), false);
+    const auto path = folder.filePath(QStringLiteral("blatt.pdf"));
+    QCOMPARE(bench.bridge.exportPage(QUrl::fromLocalFile(path)), QString());
+    QCOMPARE(
+        bench.bridge.exportPage(QUrl::fromLocalFile(folder.filePath(QStringLiteral("blatt.png")))),
+        QString());
+    // Das System liest und zeichnet die Datei, unabhängig von Vélin.
+    const auto name = path.toUtf8();
+    auto* url = CFURLCreateFromFileSystemRepresentation(
+        nullptr, reinterpret_cast<const UInt8*>(name.constData()), name.size(), false);
+    auto* pdf = CGPDFDocumentCreateWithURL(url);
+    CFRelease(url);
+    QVERIFY(pdf);
+    const int pages = bench.window->property("pages").toInt();
+    QVERIFY(pages >= 2);
+    QCOMPARE(static_cast<int>(CGPDFDocumentGetNumberOfPages(pdf)), pages);
+    QImage first;
+    for (int page = 0; page < pages; ++page) {
+        const QImage own(folder.filePath(QStringLiteral("blatt-%1.png").arg(page + 1)));
+        QVERIFY(!own.isNull());
+        QImage drawn(own.size(), QImage::Format_ARGB32_Premultiplied);
+        drawn.fill(Qt::white);
+        auto* sheet = CGPDFDocumentGetPage(pdf, static_cast<size_t>(page + 1));
+        const auto box = CGPDFPageGetBoxRect(sheet, kCGPDFMediaBox);
+        QVERIFY(std::abs(box.size.width / 72 * 25.4 - 210) < 0.5);
+        QVERIFY(std::abs(box.size.height / 72 * 25.4 - 297) < 0.5);
+        auto* space = CGColorSpaceCreateDeviceRGB();
+        auto* context = CGBitmapContextCreate(
+            drawn.bits(), static_cast<size_t>(drawn.width()), static_cast<size_t>(drawn.height()),
+            8, static_cast<size_t>(drawn.bytesPerLine()), space,
+            static_cast<uint32_t>(kCGImageAlphaPremultipliedFirst) |
+                static_cast<uint32_t>(kCGBitmapByteOrder32Little));
+        QVERIFY(context);
+        CGContextScaleCTM(context, drawn.width() / box.size.width,
+                          drawn.height() / box.size.height);
+        CGContextDrawPDFPage(context, sheet);
+        CGContextRelease(context);
+        CGColorSpaceRelease(space);
+        // Beide Bilder stimmen bis auf einen Bildpunkt überein. So viel macht
+        // die unterschiedliche Kantenglättung aus.
+        const auto near = [&](int x, int y, const auto& inked) {
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx)
+                    if (own.valid(x + dx, y + dy) && inked(x + dx, y + dy))
+                        return true;
+            return false;
+        };
+        const auto here = [&](int x, int y) { return qAlpha(own.pixel(x, y)); };
+        const auto there = [&](int x, int y) { return 255 - qGray(drawn.pixel(x, y)); };
+        qint64 ink = 0, apart = 0;
+        for (int y = 0; y < own.height(); ++y)
+            for (int x = 0; x < own.width(); ++x) {
+                const bool left = here(x, y) > 200, right = there(x, y) > 200;
+                ink += left;
+                apart += left && !near(x, y, [&](int a, int b) { return there(a, b) > 60; });
+                apart += right && !near(x, y, [&](int a, int b) { return here(a, b) > 60; });
+            }
+        QVERIFY(ink > 20000);
+        QVERIFY2(apart * 200 < ink, qPrintable(QStringLiteral("%1 von %2").arg(apart).arg(ink)));
+        if (page == 0)
+            first = drawn;
+    }
+    CGPDFDocumentRelease(pdf);
+    // MS-108: Form jedes Strichs im gedruckten Bild. MS-109: Der Strich verbindet
+    // das Klavier und endet vor der Singstimme.
+    const auto state = bench.send({{"op", "state"}});
+    const auto systems = state[QStringLiteral("systems")].toArray();
+    const auto bars = state[QStringLiteral("bars")].toArray();
+    const double scale =
+        first.width() /
+        state[QStringLiteral("frame")][QStringLiteral("page")][QStringLiteral("width")].toDouble();
+    const auto dark = [&](double x, double y) {
+        return qGray(first.pixel(static_cast<int>(x * scale), static_cast<int>(y * scale))) < 128;
+    };
+    constexpr double SPACE = 28. / 3;
+    QStringList shapes;
+    for (int i = 0; i < 5; ++i) {
+        const auto bar = bars.at(i);
+        const auto lines = systems.at(bar[QStringLiteral("row")].toInt())[1].toArray();
+        const double middle = lines.at(1).toDouble(),
+                     right = bar[QStringLiteral("right")].toDouble();
+        // Spalten mit Tinte abseits der Notenlinien.
+        QList<double> columns;
+        const double step = 1 / scale;
+        for (double x = right - 12; x < right + 4; x += step) {
+            int hits = 0;
+            for (double y = middle - 1.9 * SPACE; y < middle + 1.9 * SPACE; y += step)
+                hits += dark(x, y) && std::abs(std::remainder(y - middle, SPACE)) > 1.6;
+            if (hits > 6)
+                columns.append(x);
+        }
+        QVERIFY2(!columns.isEmpty(), kinds.at(static_cast<size_t>(i)));
+        int strokes = 1;
+        for (qsizetype k = 1; k < columns.size(); ++k)
+            strokes += columns.at(k) - columns.at(k - 1) > 1.5 * step;
+        const double last = columns.at(columns.size() - 1);
+        const double width = [&] {
+            double wide = step;
+            for (auto k = columns.size() - 1;
+                 k > 0 && columns.at(k) - columns.at(k - 1) < 1.5 * step; --k)
+                wide += step;
+            return wide;
+        }();
+        int gaps = 0;
+        bool before = true;
+        const double center = last - width / 2 + step / 2;
+        for (double y = middle - 1.9 * SPACE; y < middle + 1.9 * SPACE; y += step) {
+            const bool now = dark(center, y);
+            gaps += before && !now;
+            before = now;
+        }
+        shapes += QStringLiteral("%1/%2/%3")
+                      .arg(strokes)
+                      .arg(width > 3 ? 'b' : 's')
+                      .arg(gaps ? 'o' : 'v');
+        if (i == 0) {
+            const auto between = [&](int upper) {
+                const double y = (lines.at(upper).toDouble() + lines.at(upper + 1).toDouble()) / 2;
+                return dark(center, y);
+            };
+            QVERIFY(!between(0));
+            QVERIFY(between(1));
+        }
+    }
+    QCOMPARE(shapes, QStringList({"1/s/v", "2/s/v", "1/s/o", "1/s/o", "2/b/v"}));
+#endif
+}
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     QtBridgeIntegrationTest test;

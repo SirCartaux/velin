@@ -64,9 +64,9 @@ int VelinBridge::position() const {
     return m_output.position();
 }
 
-void VelinBridge::viewport(const QRectF& view, qreal unit, const QSizeF& endless) {
+void VelinBridge::viewport(const QRectF& view, qreal unit, const QSizeF& endless, int across) {
     if (m_page)
-        m_page->setViewport(view, unit, endless);
+        m_page->setViewport(view, unit, endless, std::max(1, across));
 }
 void VelinBridge::log(const QString& text) {
     if (!m_log)

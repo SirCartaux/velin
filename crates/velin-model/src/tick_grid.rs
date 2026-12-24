@@ -117,11 +117,42 @@ impl<'a> TickGrid<'a> {
         }
         Ok(beats)
     }
-    /// Beats of one measure. A pickup keeps the last ones of its meter.
-    pub fn beats_of(measure: &Measure) -> Result<Vec<usize>> {
+    /// Beats of one measure. A pickup keeps the last ones of its meter, and so
+    /// does a short bar that completes the one before. Any other short bar
+    /// keeps the first ones, a longer bar starts over.
+    pub fn beats_of(score: &Score, bar: usize) -> Result<Vec<usize>> {
+        let measure = score.measures.get(bar).ok_or("Takt außerhalb des Stücks")?;
         let mut beats = Self::beats(measure.nominal())?;
-        if measure.is_pickup() {
-            cut_front(&mut beats, Self::ticks(measure.effective_duration())?);
+        let whole = beats.iter().sum::<usize>();
+        let own = Self::ticks(measure.effective_duration())?;
+        if own == whole {
+            return Ok(beats);
+        }
+        if own > whole {
+            let mut left = own - whole;
+            for i in 0.. {
+                if left == 0 {
+                    break;
+                }
+                let next = beats[i].min(left);
+                beats.push(next);
+                left -= next;
+            }
+            return Ok(beats);
+        }
+        let completes = || -> Result<bool> {
+            let Some(before) = bar.checked_sub(1).map(|b| &score.measures[b]) else {
+                return Ok(false);
+            };
+            let sum = Self::ticks(before.effective_duration())? + own;
+            Ok(before.nominal() == measure.nominal() && sum == whole)
+        };
+        if measure.is_pickup() || completes()? {
+            cut_front(&mut beats, own);
+        } else {
+            beats.reverse();
+            cut_front(&mut beats, own);
+            beats.reverse();
         }
         Ok(beats)
     }

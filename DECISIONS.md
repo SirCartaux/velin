@@ -610,6 +610,14 @@ Eine Auftragsliste ist eine JSON-Liste mit `in`, `out`, `parts`, `style`, `key`,
 
 Der Vergleich nennt Werkangaben, Besetzung, Takte, Töne und Zeichen mit Takt und Zeile. Kennungen und Datumsangaben zählen nicht.
 
+### DEC-0075 — Ansichten, Auszüge und Takte mit eigener Länge
+
+Ein Auszug kann mehrere Instrumente oder eine einzelne Stimme zeigen. Der Kern übersetzt Zeilen und Stimmen. Eine Auswahl, die über verdeckte Zeilen oder Stimmen ginge, lehnt er ab, damit nichts Unsichtbares geändert wird. Jede Zusammenstellung hat ihre eigene gespeicherte Ansicht.
+
+Takte dürfen kürzer oder länger als ihre Taktart sein. Ein kürzerer Takt behält deren erste Zählzeiten, nach einem kurzen Takt, den er ergänzt, die letzten. Diese Regel steht einmal in `TickGrid::beats_of` und gilt für Balken, Metronom und Swing. Der zweite Teil eines geteilten Takts zählt nicht mit. MusicXML übernimmt solche Takte in beide Richtungen.
+
+Die fließende Ansicht nutzt denselben Umbruch mit der Breite des Fensters und ohne Seiten. Ausgaben entstehen immer mit den Seiten.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

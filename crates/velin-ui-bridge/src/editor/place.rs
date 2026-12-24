@@ -82,9 +82,18 @@ const WEIGHT: &str = "line.weight";
 /// Davor steht die Kennung eines Instruments, das immer sichtbar bleibt.
 const KEEP: &str = "staves.keep/";
 
-fn staves(doc: &Document, part: usize) -> Vec<ObjectId> {
-    let staves = doc.scores[0].instruments[part].staves.iter();
-    staves.map(velin_model::Staff::id).collect()
+/// Gezeigte Zeilen und Stimmen eines Auszugs.
+fn staves(score: &Score, lens: &Lens) -> Vec<ViewStaff> {
+    let voices = lens.voice(score).map(|v| VoiceMask::new(1 << v));
+    let voices = voices.and_then(std::result::Result::ok);
+    let voices = voices.unwrap_or(VoiceMask::ALL);
+    let parts = lens.parts(score).into_iter();
+    let own = parts.flat_map(|p| &score.instruments[p].staves);
+    own.map(|s| ViewStaff {
+        staff_id: s.id(),
+        voices,
+    })
+    .collect()
 }
 fn master(doc: &Document) -> Option<usize> {
     let own = |v: &ScoreView| Some(v.id()) == doc.master_view;
@@ -92,15 +101,12 @@ fn master(doc: &Document) -> Option<usize> {
 }
 /// Eigene Ansicht eines Auszugs oder die der Partitur.
 fn find(doc: &Document, lens: &Lens) -> Option<usize> {
-    let Some(part) = lens.part(&doc.scores[0]) else {
+    let wanted = staves(&doc.scores[0], lens);
+    if wanted.is_empty() {
         return master(doc);
-    };
-    let wanted = staves(doc, part);
+    }
     doc.views.iter().position(|v| {
-        let mut own = v.sources.iter().flat_map(|s| &s.staves).map(|s| s.staff_id);
-        v.kind == ViewKind::Excerpt
-            && v.sources.len() == 1
-            && own.by_ref().eq(wanted.iter().copied())
+        v.kind == ViewKind::Excerpt && v.sources.len() == 1 && v.sources[0].staves == wanted
     })
 }
 /// Ohne eigene Ansicht gelten Papier und Größe der Partitur.
@@ -119,17 +125,13 @@ fn edit(
         at
     } else {
         let score = &doc.scores[0];
-        let part = lens
-            .part(score)
-            .ok_or("Diese Partitur hat keine Ansicht.")?;
-        let title = score.instruments[part].long_name.clone();
+        let title = lens.title(score);
+        if title.is_empty() {
+            return Err("Diese Partitur hat keine Ansicht.".into());
+        }
         let mut own = ScoreView::new(id()?, title, ViewKind::Excerpt, PitchDisplay::Written);
         let mut source = ViewSource::new(score.id());
-        let voices = VoiceMask::ALL;
-        let lines = staves(doc, part).into_iter();
-        source.staves = lines
-            .map(|staff_id| ViewStaff { staff_id, voices })
-            .collect();
+        source.staves = staves(score, lens);
         own.sources.push(source);
         if let Some(base) = master(doc).map(|i| &doc.views[i]) {
             own.paper = base.paper.clone();
@@ -213,9 +215,13 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     // Die Größe der Noten bleibt in Einheiten gleich, die Seite ändert sich.
     let units = |mm: f64| mm * 1120. / 210. * 100. / size as f64;
     let edge = units(margin as f64);
+    let width = lens.flow.map_or(units(wide), f64::from);
     let page = velin_layout::Page {
-        right: (units(wide) - edge).max(480.),
-        lowest: units(high) - 84. - edge,
+        right: (width - edge).max(480.),
+        lowest: match lens.flow {
+            Some(_) => 1e7,
+            None => units(high) - 84. - edge,
+        },
         endless: lens.endless,
         bare,
         // Neben dem Untertitel braucht der Name des Instruments eine eigene Zeile.
@@ -226,7 +232,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         },
     };
     let state = json!({
-        "width": units(wide), "height": units(high), "right": page.right, "mm": [wide, high],
+        "width": width, "height": units(high), "right": page.right, "mm": [wide, high],
         "paper": paper.name, "size": size, "margin": margin, "every": every, "bare": u8::from(bare),
         "sparing": number(own, SPARING, 0), "face": face,
         "weight": number(own, WEIGHT, 100).clamp(50, 200),
@@ -362,6 +368,10 @@ pub(super) fn recount(session: &mut DocumentSession, wish: &Count) -> Result<()>
 }
 /// Trägt die Wünsche der Ansicht in die Takte ein.
 pub(super) fn wrap(doc: &Document, lens: &Lens, bars: &mut [velin_layout::Bar]) {
+    // Fließend zählt nur die Breite des Fensters.
+    if lens.flow.is_some() {
+        return;
+    }
     for wish in view(doc, lens).into_iter().flat_map(|v| &v.local_breaks) {
         let TimeAnchor::Measure { measure_id, .. } = wish.anchor else {
             continue;

@@ -83,11 +83,7 @@ pub(super) fn look(clef: Clef, sound: Transposition) -> Option<ClefLook> {
     })
 }
 /// Schlüssel je Takt und Zeile. Leer, solange keine Zeile wechselt.
-pub(super) fn read(
-    score: &Score,
-    shown: &std::ops::Range<usize>,
-    bars: &mut [velin_layout::Bar],
-) -> Result<()> {
+pub(super) fn read(score: &Score, shown: &[usize], bars: &mut [velin_layout::Bar]) -> Result<()> {
     let error = "Das Stück enthält einen noch nicht unterstützten Schlüssel.";
     let staves = || {
         score

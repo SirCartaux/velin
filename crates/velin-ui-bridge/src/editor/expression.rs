@@ -234,11 +234,11 @@ fn label(parameters: &MarkParameters) -> Option<String> {
     Some(format!("Swing{unit}"))
 }
 /// Zeichen der gezeigten Zeilen. Tempo gilt für alle und steht immer oben.
-pub(super) fn within(marks: Vec<Value>, shown: &std::ops::Range<usize>) -> Vec<Value> {
+pub(super) fn within(marks: Vec<Value>, shown: &[usize]) -> Vec<Value> {
     let place = |mut mark: Value| {
         if mark["all"] != true {
             let staff = usize::try_from(mark["staff"].as_u64()?).ok()?;
-            let row = shown.contains(&staff).then(|| staff - shown.start)?;
+            let row = shown.iter().position(|&s| s == staff)?;
             mark["staff"] = row.into();
         }
         Some(mark)

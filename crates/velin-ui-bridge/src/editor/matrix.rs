@@ -1697,3 +1697,209 @@ fn ms169_only_the_entered_ending_continues_the_tie() {
     ok(&mut e, json!({"op":"undo"}));
     assert_eq!(tones(&e), joined);
 }
+/// Alle Zeilen der gezeigten Ansicht mit ihren Tonhöhen.
+fn shown(state: &Value) -> Vec<(u64, u64, Vec<i64>)> {
+    let all = state["events"].as_array().unwrap().iter();
+    all.filter(|e| e["pitches"] != json!([]))
+        .map(|e| {
+            let pitches = e["pitches"].as_array().unwrap().iter();
+            (
+                e["staff"].as_u64().unwrap(),
+                e["slot"].as_u64().unwrap(),
+                pitches.map(|p| p.as_i64().unwrap()).collect(),
+            )
+        })
+        .collect()
+}
+#[test]
+fn ms077_two_chosen_instruments_share_one_part() {
+    let mut e = new(4, "4/4", &["flute", "bb-clarinet", "oboe", "violoncello"]);
+    for (staff, pitch) in [(0, 7), (1, 4), (2, 5), (3, -7)] {
+        put(&mut e, staff, 0, pitch, -2);
+    }
+    let sound = heard(&e);
+    let wish = json!({"op":"lens","part":{"parts":[2,0]},"written":true});
+    let state = ok(&mut e, wish.clone());
+    let frame = &state["frame"];
+    assert_eq!(frame["part"], json!({"parts":[0,2]}));
+    assert_eq!(frame["title"], "Flöte, Oboe");
+    assert_eq!(frame["staves"].as_array().unwrap().len(), 2);
+    assert_eq!(shown(&state), [(0, 0, vec![7]), (1, 0, vec![5])]);
+    // Die zweite gezeigte Zeile ist die dritte der Partitur.
+    put(&mut e, 1, Q, 6, -2);
+    // Eine Auswahl über beide Zeilen träfe die verdeckte Klarinette mit.
+    let cut = json!({"op":"block","action":"clear","staff":0,"to":1,"slot":0,"end":4 * Q});
+    let reply = e.request(cut.to_string().as_bytes());
+    assert!(reply["error"].as_str().unwrap().contains("ausgeblendete"));
+    // Eine Zeile, die nicht gezeigt wird, gibt es hier nicht.
+    let far = json!({"op":"insert","staff":2,"slot":0,"pitch":0,"length":-2});
+    assert!(e.request(far.to_string().as_bytes())["error"].is_string());
+    // Papier und Größe gehören nur diesem Auszug.
+    ok(&mut e, json!({"op":"paging","size":80}));
+    let page = |state: &Value| state["frame"]["page"]["size"].clone();
+    let all = ok(&mut e, json!({"op":"lens","part":null}));
+    assert_eq!(page(&all), 100);
+    assert_eq!(shown(&all).len(), 5);
+    assert!(shown(&all).contains(&(2, Q as u64, vec![6])));
+    let alone = ok(&mut e, json!({"op":"lens","part":0,"written":true}));
+    assert_eq!(page(&alone), 100);
+    let mut e = reopened(&mut e);
+    let state = ok(&mut e, wish);
+    assert_eq!((page(&state), shown(&state).len()), (json!(80), 3));
+    assert_eq!(heard(&e).len(), sound.len() + 1);
+}
+#[test]
+fn ms078_one_voice_of_a_staff_stands_alone() {
+    let mut e = new(4, "4/4", &["piano", "flute"]);
+    let voice = |e: &mut Editor, voice: usize, slot: usize, pitch: i64| {
+        let own =
+            json!({"op":"insert","staff":0,"voice":voice,"slot":slot,"pitch":pitch,"length":-2});
+        ok(e, own);
+    };
+    for i in 0..4 {
+        voice(&mut e, 0, i * Q, 9 + i as i64);
+        voice(&mut e, 1, i * Q, 2 - i as i64);
+    }
+    for (own, text) in [(0, "so-pran"), (1, "al-to")] {
+        ok(
+            &mut e,
+            json!({"op":"lyrics","staff":0,"voice":own,"slot":0,"text":text}),
+        );
+    }
+    let tones = |e: &Editor| -> Vec<_> { heard(e).iter().map(|n| (n.start, n.midi)).collect() };
+    let sound = tones(&e);
+    let wish = json!({"op":"lens","part":{"parts":[0],"voice":2}});
+    let state = ok(&mut e, wish.clone());
+    let altos: Vec<_> = (0..4)
+        .map(|i| (0, i * Q as u64, vec![2 - i as i64]))
+        .collect();
+    assert_eq!(shown(&state), altos);
+    assert_eq!(state["frame"]["label"], "Klavier, Stimme 2");
+    let marks = state["marks"].as_array().unwrap().iter();
+    let sung: Vec<_> = marks
+        .filter(|m| m["kind"] == "lyric")
+        .map(|m| m["value"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(sung, ["al", "to"]);
+    // Eine Änderung trifft den Alt, auch wenn das Fenster Stimme 1 nennt.
+    ok(
+        &mut e,
+        json!({"op":"move","staff":0,"voice":0,"slot":0,"pitch":2,"delta":1}),
+    );
+    let all = ok(&mut e, json!({"op":"lens","part":null}));
+    let first: Vec<_> = shown(&all).into_iter().filter(|n| n.1 == 0).collect();
+    assert_eq!(first, [(0, 0, vec![9]), (0, 0, vec![3])]);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(tones(&e), sound);
+    // Mehrere Instrumente zeigen immer alle Stimmen.
+    let wrong = json!({"op":"lens","part":{"parts":[0,1],"voice":2}});
+    assert!(e.request(wrong.to_string().as_bytes())["error"].is_string());
+}
+#[test]
+fn ms079_part_and_score_are_one_piece() {
+    let mut e = new(4, "4/4", &["flute", "bb-clarinet"]);
+    for (slot, pitch) in [(0, 4), (Q, 5)] {
+        put(&mut e, 1, slot, pitch, -2);
+    }
+    let part = json!({"op":"lens","part":1,"written":true});
+    ok(&mut e, part.clone());
+    ok(
+        &mut e,
+        json!({"op":"move","staff":0,"slot":0,"pitch":5,"delta":1}),
+    );
+    let all = ok(&mut e, json!({"op":"lens","part":null}));
+    assert_eq!(shown(&all), [(1, 0, vec![5]), (1, Q as u64, vec![5])]);
+    ok(&mut e, json!({"op":"erase","staff":1,"slot":Q,"pitch":5}));
+    let own = ok(&mut e, part);
+    assert_eq!(shown(&own), [(0, 0, vec![6])]);
+}
+/// Länge, Taktart und Zahl jedes Takts.
+fn lengths(state: &Value) -> Vec<(u64, u64, u64)> {
+    let bars = state["bars"].as_array().unwrap().iter();
+    let own = |b: &Value, key: &str| b[key].as_u64().unwrap();
+    bars.map(|b| (own(b, "ticks"), own(b, "numerator"), own(b, "number")))
+        .collect()
+}
+#[test]
+fn ms087_a_split_bar_joins_again() {
+    let mut e = new(3, "4/4", &["piano", "flute"]);
+    for i in 0..12 {
+        put(&mut e, 0, i * Q, i as i64 % 7, -2);
+    }
+    put(&mut e, 2, 4 * Q, 7, -2);
+    say(&mut e, 6 * Q, "f");
+    let (before, sound) = (state(&mut e), heard(&e).len());
+    let document = e.session.document().scores[0].clone();
+    let (whole, q) = (4 * Q as u64, Q as u64);
+    let split = ok(&mut e, json!({"op":"splitbar","slot":5 * Q}));
+    assert_eq!(
+        lengths(&split),
+        [(whole, 4, 1), (q, 4, 2), (3 * q, 4, 0), (whole, 4, 3)]
+    );
+    // Jeder Einsatz bleibt, wo er war, auch nach dem Speichern.
+    assert_eq!(split["events"], before["events"]);
+    assert_eq!(heard(&e).len(), sound);
+    let mut again = reopened(&mut e);
+    assert_eq!(lengths(&state(&mut again)), lengths(&split));
+    let (mut again, _) = exchanged(&mut e);
+    assert_eq!(lengths(&state(&mut again)), lengths(&split));
+    let joined = ok(&mut e, json!({"op":"joinbars","bar":1}));
+    assert_eq!(joined["events"], before["events"]);
+    let own = &e.session.document().scores[0];
+    assert_eq!(own.measures, document.measures);
+    assert!(own.staves().eq(document.staves()));
+    assert_eq!(own.marks, document.marks);
+    // Teilen und Verbinden sind je ein Schritt.
+    ok(&mut e, json!({"op":"undo"}));
+    let undone = ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(lengths(&undone), lengths(&before));
+    // Ein klingender Ton wird nicht zerschnitten.
+    let half = json!({"op":"splitbar","slot":E});
+    assert!(e.request(half.to_string().as_bytes())["error"].is_string());
+}
+#[test]
+fn ms088_a_shortened_bar_keeps_its_meter() {
+    let mut e = new(3, "3/4", &["piano"]);
+    for i in 0..9 {
+        put(&mut e, 0, i * Q, 0, -2);
+    }
+    let short = json!({"op":"lasting","bar":1,"text":"2/4"});
+    // Erst muss der letzte Ton weichen.
+    assert!(e.request(short.to_string().as_bytes())["error"].is_string());
+    ok(
+        &mut e,
+        json!({"op":"erase","staff":0,"slot":5 * Q,"pitch":0}),
+    );
+    let state = ok(&mut e, short);
+    let (q, own) = (Q as u64, lengths(&state));
+    assert_eq!(own, [(3 * q, 3, 1), (2 * q, 3, 2), (3 * q, 3, 3)]);
+    assert!(e.session.document().scores[0].measures[1].is_compensation());
+    let notes = heard(&e);
+    assert_eq!(notes.len(), 8);
+    // Der nächste Takt beginnt zwei Viertel später, also nach 2,5 Sekunden.
+    assert_eq!(notes[5].start, 5 * u64::from(RATE) / 2);
+    let (again, text) = exchanged(&mut e);
+    assert_eq!(text.matches("<beats>").count(), 1);
+    assert_eq!(heard(&again)[5].start, notes[5].start);
+    let state = ok(&mut e, json!({"op":"lasting","bar":1,"text":""}));
+    assert_eq!(lengths(&state)[1], (3 * q, 3, 2));
+}
+#[test]
+fn ms281_an_open_folder_holds_the_same_piece() {
+    let mut e = new(20, "4/4", &["flute", "piano"]);
+    put(&mut e, 0, 0, 7, -2);
+    put(&mut e, 2, 70 * Q, -7, -1);
+    say(&mut e, 0, "tempo 96");
+    let folder = std::env::temp_dir().join(id().unwrap().to_string());
+    ok(&mut e, json!({"op":"folder","path":folder}));
+    assert!(std::fs::read_dir(&folder).unwrap().count() > 1);
+    // Ein vorhandener Ordner wird nie überschrieben.
+    let twice = json!({"op":"folder","path":folder});
+    assert!(e.request(twice.to_string().as_bytes())["error"].is_string());
+    let mut open = Editor::new().unwrap();
+    let state = ok(&mut open, json!({"op":"import","path":folder}));
+    assert_eq!(state["selection"]["report"], json!([]));
+    std::fs::remove_dir_all(folder).unwrap();
+    let packed = reopened(&mut e);
+    assert_eq!(open.session.document(), packed.session.document());
+}

@@ -235,6 +235,20 @@ impl Bar {
         ];
         self
     }
+    /// This bar with the length and beats it really has.
+    #[must_use]
+    pub fn lasting(mut self, groups: Vec<u32>) -> Self {
+        self.ticks = groups.iter().sum();
+        self.groups = groups;
+        self.columns = vec![
+            (0, 190.),
+            (
+                self.ticks,
+                190. + 25. * f64::from(self.ticks) / f64::from(EIGHTH),
+            ),
+        ];
+        self
+    }
     /// Height of the middle line in this bar.
     pub fn middle(&self, line: usize, usual: i8) -> i8 {
         self.clefs.get(line).map_or(usual, |c| c.middle)

@@ -438,7 +438,7 @@ impl Timeline {
             if options.click {
                 for (bar, &begin) in bounds.iter().enumerate().take(run.to).skip(run.from) {
                     let measure = &score.measures[bar];
-                    let beats = TickGrid::beats_of(measure)?;
+                    let beats = TickGrid::beats_of(score, bar)?;
                     let beats = pulses(beats, begin, !measure.is_pickup());
                     let beats = beats
                         .into_iter()

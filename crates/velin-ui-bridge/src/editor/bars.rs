@@ -1,14 +1,15 @@
 //! Auftakt am Anfang des Stücks und die Form der Taktstriche.
 use super::*;
 use velin_command::{
-    CommandGroup, DeleteMeasureCommand, EditCommand, InsertMeasureCommand, SetClefCommand,
-    SetKeyCommand, SetMarksCommand, SetMeasuresCommand,
+    CommandGroup, DeleteMeasureCommand, EditCommand, InsertMeasureCommand, JoinMeasureCommand,
+    SetClefCommand, SetKeyCommand, SetMarksCommand, SetMeasuresCommand, SplitMeasureCommand,
 };
 
+const PLACE: &str = "Diesen Takt gibt es nicht.";
 const FULL: &str = "Lösche zuerst die Noten und Zeichen im Auftakt.";
 
 fn length(text: &str) -> Result<usize> {
-    let wrong = "Gib den Auftakt als Bruch an, etwa 1/8 oder 3/16.";
+    let wrong = "Gib die Länge als Bruch an, etwa 1/8 oder 3/16.";
     let (top, bottom) = text.trim().split_once('/').ok_or(wrong)?;
     let top = top.trim().parse::<i64>().map_err(|_| wrong)?;
     let bottom = bottom.trim().parse::<i64>().map_err(|_| wrong)?;
@@ -69,6 +70,124 @@ pub(super) fn pickup(session: &mut DocumentSession, text: &str) -> Result<()> {
     steps.extend(opening(score, from, to)?);
     session.execute(Box::new(CommandGroup::new(info, steps)?))?;
     Ok(())
+}
+/// Tatsächliche Länge eines Takts, die Taktart bleibt. Leer gilt wieder sie.
+fn last(session: &mut DocumentSession, bar: usize, text: &str) -> Result<()> {
+    let score = &session.document().scores[0];
+    let own = score.measures.get(bar).ok_or(PLACE)?;
+    if own.is_pickup() {
+        return pickup(session, text);
+    }
+    let duration = match text.trim() {
+        "" => own.nominal().duration(),
+        text => TickGrid::time(length(text)?)?,
+    };
+    if TickGrid::ticks(duration)? > TickGrid::MAX_BAR {
+        return Err("Ein Takt dauert höchstens vier Ganze.".into());
+    }
+    let mut measure = own.clone();
+    measure.set_effective_duration(duration)?;
+    measure.set_compensation(duration != own.nominal().duration());
+    if measure != *own {
+        let command = SetMeasuresCommand::new(score.id(), vec![measure]);
+        session
+            .execute(Box::new(command))
+            .map_err(|_| "Die Noten in diesem Takt brauchen mehr Platz.")?;
+    }
+    Ok(())
+}
+/// Kennzeichnet einen Takt nach seiner Länge. Der zweite Teil eines geteilten
+/// Takts erhält keine eigene Zahl.
+fn settle(session: &mut DocumentSession, bar: usize, counted: Option<bool>) -> Result<()> {
+    let score = &session.document().scores[0];
+    let mut own = score.measures.get(bar).ok_or(PLACE)?.clone();
+    let odd = own.effective_duration() != own.nominal().duration();
+    own.set_compensation(odd && !own.is_pickup());
+    if let Some(counted) = counted {
+        let mut rule = own.numbering();
+        rule.counted = counted;
+        own.set_numbering(rule);
+    }
+    if own != score.measures[bar] {
+        session.execute(Box::new(SetMeasuresCommand::new(score.id(), vec![own])))?;
+    }
+    Ok(())
+}
+impl Editor {
+    /// Ändert die Länge eines Takts. Pausen, die nicht mehr passen, entfallen.
+    pub(super) fn lasting(&mut self, bar: usize, text: &str) -> Result<()> {
+        self.at_once("Taktlänge ändern", |editor| {
+            let score = &editor.session.document().scores[0];
+            let own = score.measures.get(bar).ok_or(PLACE)?;
+            if !text.trim().is_empty() && !own.is_pickup() {
+                let (grid, end) = (TickGrid::new(score)?, length(text)?);
+                let mut late = Vec::new();
+                for (staff, line) in score.staves().enumerate() {
+                    for event in line.measures[bar].voices.voices.iter().flatten() {
+                        let start = TickGrid::ticks(event.offset)?;
+                        let silent = matches!(event.kind, EventKind::Rest(_));
+                        if silent && start + grid.duration(event)? > end {
+                            let voice = usize::from(event.voice.get() - 1);
+                            let lane = Lane { staff, voice };
+                            late.push((lane, grid.bounds()[bar] + start));
+                        }
+                    }
+                }
+                for (lane, slot) in late {
+                    let place = notes::Place { lane, slot };
+                    notes::erase(&mut editor.session, place, None)?;
+                }
+            }
+            last(&mut editor.session, bar, text)
+        })
+    }
+    /// Teilt einen Takt an einer Stelle in zwei kürzere derselben Taktart.
+    pub(super) fn split_bar(&mut self, slot: usize) -> Result<()> {
+        self.at_once("Takt teilen", |editor| {
+            let score = &editor.session.document().scores[0];
+            if score.measures.len() >= MAX_BARS {
+                return Err("Mehr als 256 Takte sind nicht möglich.".into());
+            }
+            let (bar, offset) = TickGrid::new(score)?.locate(slot)?;
+            if offset == Rational64::ZERO {
+                return Err("Setze den Cursor in den Takt, dorthin, wo er enden soll.".into());
+            }
+            let command =
+                SplitMeasureCommand::new(score.id(), score.measures[bar].id(), offset, id()?);
+            editor
+                .session
+                .execute(Box::new(command))
+                .map_err(|_| "Hier klingt noch eine Note. Teile sie zuerst.")?;
+            settle(&mut editor.session, bar, None)?;
+            settle(&mut editor.session, bar + 1, Some(false))
+        })
+    }
+    /// Verbindet einen Takt mit dem folgenden.
+    pub(super) fn join_bar(&mut self, bar: usize) -> Result<()> {
+        self.at_once("Takte verbinden", |editor| {
+            let score = &editor.session.document().scores[0];
+            let (Some(own), Some(next)) = (score.measures.get(bar), score.measures.get(bar + 1))
+            else {
+                return Err("Danach folgt kein Takt mehr.".into());
+            };
+            let length = own
+                .effective_duration()
+                .checked_add(next.effective_duration())?;
+            if TickGrid::ticks(length)? > TickGrid::MAX_BAR {
+                return Err("Der gemeinsame Takt wäre länger als vier Ganze.".into());
+            }
+            if own.nominal() != next.nominal() {
+                return Err("Diese Takte haben verschiedene Taktarten.".into());
+            }
+            let (score, own, next) = (score.id(), own.id(), next.id());
+            settle(&mut editor.session, bar + 1, Some(true))?;
+            let command = JoinMeasureCommand::new(score, own, next);
+            editor.session.execute(Box::new(command)).map_err(|_| {
+                "Zwischen diesen Takten steht ein Taktstrich, eine Wiederholung oder ein Abschnitt."
+            })?;
+            settle(&mut editor.session, bar, None)
+        })
+    }
 }
 fn remove(session: &mut DocumentSession) -> Result<()> {
     let score = &session.document().scores[0];

@@ -3,58 +3,190 @@
 //! dem Fenster zählen Zeilen und Tonhöhen so, wie das Fenster sie zeigt, und
 //! werden hier in Zeilen und klingende Höhen der Partitur übersetzt.
 use super::*;
-use std::ops::Range;
+use std::borrow::Cow;
+use velin_model::{Document, MarkAnchor, MarkScope, VoiceNumber};
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(super) struct Lens {
-    part: Option<ObjectId>,
+    /// Gezeigte Instrumente, leer für die ganze Partitur.
+    parts: Vec<ObjectId>,
+    /// Nur diese Stimme eines einzelnen Instruments, gezählt ab 0.
+    voice: Option<u8>,
     pub(super) written: bool,
     /// Leere Takte eines Auszugs einzeln statt zusammengefasst.
     pub(super) single: bool,
     /// Alles in einer fortlaufenden Zeile.
     pub(super) endless: bool,
+    /// Fließende Ansicht: Zeilen dieser Breite ohne Seiten.
+    pub(super) flow: Option<u32>,
+}
+/// Ein Instrument, oder mehrere samt gewünschter Stimme ab 1.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Wanted {
+    One(usize),
+    Some {
+        parts: Vec<usize>,
+        #[serde(default)]
+        voice: Option<u8>,
+    },
 }
 #[derive(Deserialize)]
 pub(super) struct Look {
-    /// Nummer des Instruments, ohne Angabe die ganze Partitur.
-    part: Option<usize>,
+    /// Ohne Angabe die ganze Partitur.
+    part: Option<Wanted>,
     #[serde(default)]
     written: bool,
     #[serde(default)]
     single: bool,
     #[serde(default)]
     endless: bool,
+    #[serde(default)]
+    flow: Option<u32>,
 }
 
 impl Lens {
     pub(super) fn new(score: &Score, look: &Look) -> Result<Self> {
-        let part = match look.part {
-            Some(index) => {
-                let part = score.instruments.get(index);
-                Some(part.ok_or("Dieses Instrument gibt es nicht.")?.id())
+        let (mut wanted, voice) = match &look.part {
+            None => (Vec::new(), None),
+            Some(Wanted::One(part)) => (vec![*part], None),
+            Some(Wanted::Some { parts, .. }) if parts.is_empty() => {
+                return Err("Wähle mindestens ein Instrument.".into());
             }
-            None => None,
+            Some(Wanted::Some { parts, voice }) => (parts.clone(), *voice),
         };
+        wanted.sort_unstable();
+        wanted.dedup();
+        if voice.is_some_and(|v| !(1..=4).contains(&v)) {
+            return Err("Es gibt die Stimmen 1 bis 4.".into());
+        }
+        if voice.is_some() && wanted.len() > 1 {
+            return Err("Eine einzelne Stimme zeigt nur der Auszug eines Instruments.".into());
+        }
+        let parts = wanted.into_iter().map(|index| {
+            let part = score.instruments.get(index);
+            Ok(part.ok_or("Dieses Instrument gibt es nicht.")?.id())
+        });
         Ok(Self {
-            part,
+            parts: parts.collect::<Result<_>>()?,
+            voice: voice.map(|v| v - 1),
             written: look.written,
             single: look.single,
             endless: look.endless,
+            flow: look
+                .flow
+                .map(|w| w.clamp(600, 20_000))
+                .filter(|_| !look.endless),
         })
     }
-    /// Gezeigtes Instrument, sofern es noch besetzt ist.
+    /// Gezeigte Instrumente, sofern noch besetzt. Leer für die Partitur.
+    pub(super) fn parts(&self, score: &Score) -> Vec<usize> {
+        let own = score.instruments.iter().enumerate();
+        own.filter(|(_, i)| self.parts.contains(&i.id()))
+            .map(|(i, _)| i)
+            .collect()
+    }
+    /// Das eine gezeigte Instrument eines Auszugs.
     pub(super) fn part(&self, score: &Score) -> Option<usize> {
-        let part = self.part?;
-        score.instruments.iter().position(|i| i.id() == part)
+        match self.parts(score)[..] {
+            [part] => Some(part),
+            _ => None,
+        }
+    }
+    /// Die eine gezeigte Stimme, gezählt ab 0.
+    pub(super) fn voice(&self, score: &Score) -> Option<u8> {
+        self.voice.filter(|_| self.part(score).is_some())
     }
     /// Gezeigte Zeilen, gezählt über die ganze Partitur.
-    pub(super) fn staves(&self, score: &Score) -> Range<usize> {
-        let Some(part) = self.part(score) else {
-            return 0..score.staves().count();
+    pub(super) fn staves(&self, score: &Score) -> Vec<usize> {
+        let parts = self.parts(score);
+        let owners = score.instruments.iter().enumerate();
+        let owners = owners.flat_map(|(i, part)| part.staves.iter().map(move |_| i));
+        owners
+            .enumerate()
+            .filter(|(_, owner)| parts.is_empty() || parts.contains(owner))
+            .map(|(staff, _)| staff)
+            .collect()
+    }
+    /// Name des Auszugs, leer für die Partitur.
+    pub(super) fn title(&self, score: &Score) -> String {
+        let parts = self.parts(score);
+        let names: Vec<_> = parts
+            .iter()
+            .map(|&p| score.instruments[p].long_name.as_str())
+            .collect();
+        match self.voice(score) {
+            Some(voice) => format!("{}, Stimme {}", names[0], voice + 1),
+            None => names.join(", "),
+        }
+    }
+    /// Auswahl, wie das Fenster sie nennt und zurückgibt.
+    pub(super) fn wanted(&self, score: &Score) -> Value {
+        match (&self.parts(score)[..], self.voice(score)) {
+            ([], _) => Value::Null,
+            ([part], None) => json!(part),
+            (parts, None) => json!({"parts":parts}),
+            (parts, Some(voice)) => json!({"parts":parts,"voice":voice + 1}),
+        }
+    }
+    /// Partitur, wie dieser Blick sie zeigt. Eine einzelne Stimme steht darin
+    /// allein und deshalb als erste, damit sie Hälse und Pausen wie eine
+    /// Einzelstimme erhält.
+    pub(super) fn filter<'a>(&self, doc: &'a Document) -> Result<Cow<'a, Document>> {
+        let Some(voice) = self.voice(&doc.scores[0]) else {
+            return Ok(Cow::Borrowed(doc));
         };
-        let before = &score.instruments[..part];
-        let start = before.iter().map(|i| i.staves.len()).sum();
-        start..start + score.instruments[part].staves.len()
+        let (own, first) = (VoiceNumber::new(voice + 1)?, VoiceNumber::new(1)?);
+        let part = self.part(&doc.scores[0]).unwrap_or(0);
+        let mut doc = doc.clone();
+        let score = &mut doc.scores[0];
+        let mut gone = std::collections::HashSet::new();
+        let mut lines = std::collections::HashSet::new();
+        for staff in &mut score.instruments[part].staves {
+            lines.insert(staff.id());
+            for measure in &mut staff.measures {
+                let voices = &mut measure.voices.voices;
+                voices.swap(0, usize::from(voice));
+                for event in voices[1..].iter_mut().flat_map(std::mem::take) {
+                    gone.insert(event.id());
+                    if let EventKind::Chord { heads } = &event.kind {
+                        gone.extend(heads.iter().map(velin_model::NoteHead::id));
+                    }
+                }
+                for event in &mut voices[0] {
+                    event.voice = first;
+                }
+            }
+        }
+        let foreign = |staff: ObjectId, voice| lines.contains(&staff) && voice != own;
+        score.tuplets.retain(|t| !foreign(t.staff_id, t.voice));
+        for tuplet in &mut score.tuplets {
+            if lines.contains(&tuplet.staff_id) {
+                tuplet.voice = first;
+            }
+        }
+        score.marks.retain(|mark| {
+            let kept = match mark.anchor {
+                MarkAnchor::Head { head_id } => !gone.contains(&head_id),
+                MarkAnchor::Event { event_id } => !gone.contains(&event_id),
+                MarkAnchor::TwoHeads { first, second } => {
+                    !gone.contains(&first) && !gone.contains(&second)
+                }
+                MarkAnchor::EventRange { first, last } => {
+                    !gone.contains(&first) && !gone.contains(&last)
+                }
+                _ => true,
+            };
+            kept && !matches!(mark.scope, MarkScope::Voice { staff_id, voice } if foreign(staff_id, voice))
+        });
+        for mark in &mut score.marks {
+            if let MarkScope::Voice { staff_id, voice } = &mut mark.scope
+                && lines.contains(staff_id)
+            {
+                *voice = first;
+            }
+        }
+        Ok(Cow::Owned(doc))
     }
 }
 
@@ -86,18 +218,33 @@ impl Editor {
             return Ok(request);
         };
         let op = request["op"].as_str().unwrap_or("").to_owned();
-        let first = self.lens.staves(score).start;
-        if op != "ensemble" && first > 0 {
+        let shown = self.lens.staves(score);
+        let gaps = shown.windows(2).any(|w| w[1] != w[0] + 1);
+        let voice = self.lens.voice(score);
+        if op == "block" && (gaps || voice.is_some()) {
+            // Sonst träfe die Änderung auch, was gerade nicht zu sehen ist.
+            return Err("Diese Auswahl ginge über ausgeblendete Zeilen oder Stimmen hinweg. Zeige dafür die Partitur.".into());
+        }
+        if op != "ensemble" && shown.len() < score.staves().count() {
+            let place = |line: u64| {
+                let line = usize::try_from(line).unwrap_or(usize::MAX);
+                shown.get(line).copied().unwrap_or(usize::from(u16::MAX))
+            };
             for key in ["staff", "to"] {
                 if let Some(staff) = request[key].as_u64() {
-                    request[key] = (staff + first as u64).into();
+                    request[key] = place(staff).into();
                 }
             }
             if let Some(lines) = request.get_mut("lines").and_then(Value::as_array_mut) {
                 for line in lines {
-                    *line = (line.as_u64().unwrap_or(0) + first as u64).into();
+                    *line = place(line.as_u64().unwrap_or(0)).into();
                 }
             }
+        }
+        if let Some(voice) = voice
+            && request.get("staff").is_some()
+        {
+            request["voice"] = voice.into();
         }
         if !self.lens.written
             || !matches!(

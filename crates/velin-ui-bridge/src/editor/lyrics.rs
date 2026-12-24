@@ -222,14 +222,13 @@ pub(super) fn arrange(
     score: &Score,
     texts: &Texts<'_>,
     sheet: &mut Sheet<'_>,
-    shown: &std::ops::Range<usize>,
+    shown: &[usize],
 ) -> Result<Vec<Value>> {
     let mut result = Vec::new();
     if texts.is_empty() {
         return Ok(result);
     }
-    for line in shown.clone() {
-        let staff = line - shown.start;
+    for (staff, &line) in shown.iter().enumerate() {
         let mut verses: BTreeMap<(usize, u8), Vec<Placed<'_>>> = BTreeMap::new();
         let mut lanes = Vec::new();
         for voice in 0..Lane::VOICES {

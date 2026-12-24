@@ -37,7 +37,8 @@ class VelinBridge final : public QObject {
     /// Genaue Schreibposition des hörbaren Tons.
     Q_INVOKABLE double place() const;
     Q_INVOKABLE bool hasOutput() const;
-    Q_INVOKABLE void viewport(const QRectF& view, qreal unit, const QSizeF& endless);
+    Q_INVOKABLE void viewport(const QRectF& view, qreal unit, const QSizeF& endless,
+                              int across = 1);
     /// Grundeinstellungen des Programms, leer ohne enableSettings.
     Q_INVOKABLE QVariantMap settings() const;
     Q_INVOKABLE void remember(const QVariantMap& values);

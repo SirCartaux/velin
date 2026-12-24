@@ -65,7 +65,7 @@ ScorePage::ScorePage(QQuickItem* parent) : QQuickPaintedItem(parent) {
 }
 // Keep the texture bounded even for a 256-bar score. The extra space lets
 // small scrolls reuse the existing texture without repainting.
-void ScorePage::setViewport(const QRectF& view, qreal unit, const QSizeF& endless) {
+void ScorePage::setViewport(const QRectF& view, qreal unit, const QSizeF& endless, int across) {
     const auto w = parentItem()->width();
     const auto h = parentItem()->height();
     if (w <= 0 || h <= 0 || view.height() <= 0 || unit <= 0)
@@ -81,12 +81,13 @@ void ScorePage::setViewport(const QRectF& view, qreal unit, const QSizeF& endles
         return std::clamp(from, 0., whole) >= at &&
                std::clamp(from + span, 0., whole) <= at + extent && at + extent <= whole;
     };
-    if (unit == m_unit && endless == m_endless && size() == QSizeF(wide, tall) &&
-        inside(view.top(), view.height(), y(), tall, h) &&
+    if (unit == m_unit && across == m_across && endless == m_endless &&
+        size() == QSizeF(wide, tall) && inside(view.top(), view.height(), y(), tall, h) &&
         inside(view.left(), view.width(), x(), wide, w))
         return;
     m_unit = unit;
     m_endless = endless;
+    m_across = across;
     setPosition({left, top});
     setSize({wide, tall});
     update();
@@ -974,6 +975,10 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
     for (int row = 0; row < m_systems.size(); ++row) {
         if (m_layout.at(row).page != page)
             continue;
+        const auto& lines = m_layout.at(row).lines;
+        if (!seen.isEmpty() && !lines.isEmpty() &&
+            (lines.constLast() < seen.top() - 260 || lines.constFirst() > seen.bottom() + 260))
+            continue;
         painter.fillPath(m_staff.at(row), ink);
         painter.fillPath(m_expression.at(row), ink);
         const auto [first, bars] = m_systems.at(row);
@@ -998,16 +1003,17 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
 void ScorePage::paint(QPainter* painter) {
     if (m_bars.size() != m_geometry.size() * m_frame.staves.size())
         return;
-    const auto whole = parentItem()->width();
-    const auto h = m_endless.isEmpty() ? std::round(whole * m_frame.height / m_frame.width)
+    const auto w = m_endless.isEmpty() ? m_frame.width * m_unit : parentItem()->width();
+    const auto h = m_endless.isEmpty() ? std::round(w * m_frame.height / m_frame.width)
                                        : m_endless.height() * m_unit;
     painter->setClipRect(QRectF({}, size()));
     for (int page = 0; page < pages(); ++page) {
-        const qreal top = page * (h + 24) - y();
-        if (top + h <= 0 || top >= height())
+        const qreal left = page % m_across * (w + 24) - x();
+        const qreal top = page / m_across * (h + 24) - y();
+        if (top + h <= 0 || top >= height() || left + w <= 0 || left >= width())
             continue;
         painter->save();
-        painter->translate(-x(), top);
+        painter->translate(left, top);
         draw(*painter, m_unit, m_dark, page, Target::Screen);
         painter->restore();
     }

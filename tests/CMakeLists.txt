@@ -3,7 +3,8 @@ add_executable(velin_qt_integration_test
 )
 target_compile_features(velin_qt_integration_test PRIVATE cxx_std_20)
 if(APPLE)
-    target_link_libraries(velin_qt_integration_test PRIVATE "-framework CoreMIDI")
+    target_link_libraries(velin_qt_integration_test PRIVATE "-framework CoreMIDI"
+                          "-framework CoreGraphics")
 endif()
 target_link_libraries(velin_qt_integration_test
     PRIVATE

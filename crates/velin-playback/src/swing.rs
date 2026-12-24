@@ -40,9 +40,9 @@ pub(crate) fn apply(
         return Ok(());
     }
     changes.sort_by_key(|c| c.0);
-    for (bar, measure) in score.measures.iter().enumerate() {
+    for bar in 0..score.measures.len() {
         let start = grid.bounds()[bar];
-        let beats = TickGrid::beats_of(measure)?;
+        let beats = TickGrid::beats_of(score, bar)?;
         for line in score.staves() {
             for voice in &line.measures[bar].voices.voices {
                 for pair in voice.windows(2) {

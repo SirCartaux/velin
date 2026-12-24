@@ -306,7 +306,7 @@ pub(super) fn silent(
 ) -> Vec<Vec<bool>> {
     let score = &doc.scores[0];
     let (hide, kept) = place::sparing(doc, lens);
-    if !hide || lens.part(score).is_some() || lens.endless {
+    if !hide || !lens.parts(score).is_empty() || lens.endless {
         return Vec::new();
     }
     let rows = bars.last().map_or(0, |b| b.row + 1);
@@ -363,7 +363,11 @@ pub(super) fn inset(score: &Score, lens: &Lens) -> [f64; 2] {
     if score.instruments.len() < 2 || lens.part(score).is_some() {
         return [0.; 2];
     }
-    let names = numbered(&score.instruments);
+    let parts = lens.parts(score);
+    let mut names = numbered(&score.instruments);
+    if !parts.is_empty() {
+        names = parts.iter().map(|&p| names[p].clone()).collect();
+    }
     let width = |name: &String| 7.8 * f64::from(u8::try_from(name.chars().count()).unwrap_or(40));
     let room = |widest: f64| (widest + 72. - 80.).clamp(0., 170.).round();
     let long = names.iter().map(|n| width(&n.0)).fold(0., f64::max);
@@ -377,13 +381,14 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
     let format = super::place::format(doc, lens);
     let message = "Diese Partitur enthält ein Instrument oder einen Schlüssel, den die Ansicht noch nicht zeigt.";
     fits(&score.instruments)?;
-    let part = lens.part(score);
-    let base = part.unwrap_or(0);
-    let shown = match part {
-        Some(i) => &score.instruments[i..=i],
-        None => &score.instruments[..],
-    };
-    let names = &numbered(&score.instruments)[base..];
+    let mut parts = lens.parts(score);
+    let excerpt = !parts.is_empty();
+    if !excerpt {
+        parts = (0..score.instruments.len()).collect();
+    }
+    let shown: Vec<_> = parts.iter().map(|&i| &score.instruments[i]).collect();
+    let names = numbered(&score.instruments);
+    let names: Vec<_> = parts.iter().map(|&i| names[i].clone()).collect();
     let mut staves = Vec::new();
     let mut spans = Vec::new();
     let mut groups = Vec::new();
@@ -408,7 +413,7 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
             }
             let mut row = json!({
                 "y": y, "clef": look.glyph, "clef_y": look.y, "middle": look.middle, "shift": look.shift,
-                "id": staff.id().to_string(), "home": home, "instrument": base + i, "part": k, "parts": part.staves.len(),
+                "id": staff.id().to_string(), "home": home, "instrument": parts[i], "part": k, "parts": part.staves.len(),
                 "name": names[i].0, "short": names[i].1
             });
             if let Some(kit) = &part.kit {
@@ -459,13 +464,17 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
         .clamp(1., most);
     let [first, further] = inset(score, lens).map(|i| i + 80. + format.shift);
     let label = if shown.len() == 1 {
-        names[0].0.as_str()
+        match lens.voice(score) {
+            Some(voice) => format!("{}, Stimme {}", names[0].0, voice + 1),
+            None => names[0].0.clone(),
+        }
     } else {
-        ""
+        String::new()
     };
     Ok(json!({
         "staves": staves, "rows": rows as u8,
-        "part": part, "written": lens.written, "single": lens.single, "endless": lens.endless,
+        "part": lens.wanted(score), "title": lens.title(score),
+        "gathers": excerpt && shown.len() == 1, "written": lens.written, "single": lens.single, "endless": lens.endless, "flow": lens.flow,
         "groups": groups, "lines": lines, "label": label, "left": [first, further], "page": format.state
     }))
 }

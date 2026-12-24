@@ -219,8 +219,10 @@ impl Editor {
     /// Je Takt, ob er eine Zeile beginnt, und sein Wunsch.
     pub(super) fn rows(&mut self) -> Result<Vec<(bool, velin_layout::Wrap)>> {
         let endless = std::mem::replace(&mut self.lens.endless, false);
+        let flow = self.lens.flow.take();
         let view = self.collect();
         self.lens.endless = endless;
+        self.lens.flow = flow;
         self.layout.clear();
         self.link.frame = Value::Null;
         Ok(view?.bars.iter().map(|b| (b.0.first, b.0.wrap)).collect())
@@ -231,7 +233,7 @@ impl Editor {
         self.collect_in(&frame)
     }
     fn collect_in(&mut self, frame: &Value) -> Result<View> {
-        let doc = self.session.document();
+        let doc = &*self.lens.filter(self.session.document())?;
         let msg = "Diese Vorschau öffnet nur einfache Vélin-Stücke mit 1 bis 256 Takten und Werten bis zur Vierundsechzigstel.";
         let score = doc.scores.first().ok_or(msg)?;
         let grid = TickGrid::new(score)?;
@@ -245,11 +247,9 @@ impl Editor {
                 (m.is_pickup() && i > 0)
                     || m.is_unmeasured()
                     || m.is_hidden_duration()
-                    || m.is_compensation()
                     || m.left_barline() != Barline::Single
                     || bars::line_name(m.right_barline()).is_none()
                     || (m.is_pickup() && m.effective_duration() >= m.nominal().duration())
-                    || (!m.is_pickup() && m.effective_duration() != m.nominal().duration())
             })
         {
             return Err(msg.into());
@@ -263,6 +263,10 @@ impl Editor {
                 if m.is_pickup() {
                     let ticks = TickGrid::ticks(m.effective_duration())?;
                     bar = bar.into_pickup(u32::try_from(ticks)?);
+                } else if m.effective_duration() != m.nominal().duration() {
+                    let beats = TickGrid::beats_of(score, i)?.into_iter();
+                    let beats = beats.map(u32::try_from);
+                    bar = bar.lasting(beats.collect::<std::result::Result<_, _>>()?);
                 }
                 bar.line = bars::line_name(m.right_barline()).unwrap_or("");
                 Ok(bar)
@@ -272,10 +276,10 @@ impl Editor {
         let shown = self.lens.staves(score);
         let count = shown.len();
         let drums = |s: usize| score.instrument_at(s).is_some_and(|i| i.kit.is_some());
-        if self.lens.written || shown.clone().any(drums) {
+        if self.lens.written || shown.iter().any(|&s| drums(s)) {
             for bar in &mut bars {
                 let (fifths, cancel) = (bar.fifths, bar.cancel);
-                let own = shown.clone().map(|s| {
+                let own = shown.iter().map(|&s| {
                     if drums(s) {
                         (0, 0)
                     } else if self.lens.written {
@@ -304,9 +308,9 @@ impl Editor {
         let texts = lyrics::Texts::read(score);
         let octaves = spans::Octaves::read(score, &grid)?;
         for (line, staff) in score.staves().enumerate() {
-            if !shown.contains(&line) {
+            let Some(row) = shown.iter().position(|&s| s == line) else {
                 continue;
-            }
+            };
             let first = staff.clef_track.first().ok_or(msg)?;
             let sound = score.instrument_at(line).ok_or(msg)?.transposition;
             let usual = clefs::look(first.clef, sound).ok_or(msg)?.middle;
@@ -322,7 +326,7 @@ impl Editor {
             let mut bars_of_line = Vec::with_capacity(bars.len());
             for (bar, measure) in staff.measures.iter().enumerate() {
                 let mut entries = Vec::new();
-                let middle = bars[bar].middle(line - shown.start, usual);
+                let middle = bars[bar].middle(row, usual);
                 for e in measure.voices.voices.iter().flatten() {
                     let tick = TickGrid::ticks(e.offset)?;
                     let ticks = grid.duration(e)?;
@@ -332,7 +336,6 @@ impl Editor {
                         return Err(msg.into());
                     }
                     let mut heights = Vec::new();
-                    let row = line - shown.start;
                     let mut alterations = Vec::new();
                     let (mut tied, mut held) = (Vec::new(), Vec::new());
                     let mut joined = Vec::new();
@@ -544,8 +547,9 @@ impl Editor {
                 let count = part.staves.len();
                 (0..count).map(move |i| count > 1 && i + 1 == count)
             })
-            .skip(shown.start)
-            .take(count)
+            .enumerate()
+            .filter(|(line, _)| shown.contains(line))
+            .map(|(_, below)| below)
             .collect();
         labels::arrange(&mut marks, &mut sheet, &below);
         repeats::draw(&mut marks, &bars);
@@ -553,6 +557,7 @@ impl Editor {
         let usual: Vec<_> = usual.filter_map(|s| s["y"].as_f64()).collect();
         // Mit ausgeblendeten Zeilen entscheidet allein der Platz.
         let most = match compact {
+            _ if self.lens.flow.is_some() => usize::MAX,
             true => 8,
             false => frame["rows"].as_u64().unwrap_or(1) as usize,
         };

@@ -271,6 +271,23 @@ enum Request {
     Pickup {
         text: String,
     },
+    /// Tatsächliche Länge eines Takts, leer gilt die Taktart.
+    Lasting {
+        bar: usize,
+        text: String,
+    },
+    /// Teilt einen Takt an dieser Stelle.
+    Splitbar {
+        slot: usize,
+    },
+    /// Verbindet einen Takt mit dem nächsten.
+    Joinbars {
+        bar: usize,
+    },
+    /// Schreibt das Stück als offenen Ordner.
+    Folder {
+        path: PathBuf,
+    },
     /// Form des Strichs am Ende eines Takts.
     Barline {
         bar: usize,
@@ -493,6 +510,7 @@ impl Editor {
             | Request::Import { .. }
             | Request::Musicxml { .. }
             | Request::Midi { .. }
+            | Request::Folder { .. }
             | Request::Mixer
             | Request::Voices { .. }
             | Request::Recorded { .. }
@@ -744,6 +762,9 @@ impl Editor {
                 self.audition.replace(midi);
             }
             Request::Pickup { text } => bars::pickup(&mut self.session, &text)?,
+            Request::Lasting { bar, text } => self.lasting(bar, &text)?,
+            Request::Splitbar { slot } => self.split_bar(slot)?,
+            Request::Joinbars { bar } => self.join_bar(bar)?,
             Request::Barline { bar, kind } => bars::barline(&mut self.session, bar, &kind)?,
             Request::Insert(insert) => notes::insert(&mut self.session, &insert)?,
             Request::Resize(resize) => notes::resize(&mut self.session, &resize)?,
@@ -843,6 +864,11 @@ impl Editor {
                 self.track(recovery::Effect::Settled, before);
                 return Ok(view::Reply::View(json!({"report": report})));
             }
+            Request::Folder { path } => {
+                let session = &self.session;
+                velin_format::write_folder(session.document(), session.revision(), &path)?;
+                Value::Null
+            }
             Request::Midi { path } => {
                 let sounding = repeats::resolve(self.session.document())?;
                 let score = &sounding.scores[0];
@@ -894,9 +920,14 @@ impl Editor {
                     _ => Value::Null,
                 };
                 self.track(recovery::Effect::Edit, before);
-                let first = self.lens.staves(&self.session.document().scores[0]).start;
+                let score = &self.session.document().scores[0];
                 let staff = selection["staff"].as_u64().unwrap_or(0) as usize;
-                selection["staff"] = staff.saturating_sub(first).into();
+                let shown = self.lens.staves(score);
+                let row = shown.iter().position(|&s| s == staff).unwrap_or(0);
+                selection["staff"] = row.into();
+                if self.lens.voice(score).is_some() && selection["voice"].is_u64() {
+                    selection["voice"] = 0.into();
+                }
                 return Ok(view::Reply::View(selection));
             }
             request => {
@@ -919,8 +950,14 @@ impl Editor {
     }
 }
 
-/// Liest eine MIDI- oder MusicXML-Datei als neues Stück mit Bericht.
+/// Liest eine MIDI- oder MusicXML-Datei oder einen Projektordner als neues Stück mit Bericht.
 fn foreign(path: &std::path::Path) -> Result<(Editor, Vec<String>)> {
+    if path.is_dir() {
+        let loaded = velin_format::read_folder(path)?;
+        let mut editor = Editor::around(DocumentSession::new(loaded.document)?, None);
+        editor.snapshot()?;
+        return Ok((editor, Vec::new()));
+    }
     let mut start = [0; 4];
     let read = std::io::Read::read(&mut std::fs::File::open(path)?, &mut start)?;
     if start[..read] == *b"MThd" {
@@ -960,8 +997,8 @@ impl Editor {
     ) -> Option<velin_audio::Player> {
         let sounding = repeats::resolve(self.session.document()).ok()?;
         let score = sounding.scores.first()?;
-        let first = self.lens.staves(score).start;
-        let preview = preview.map(|staff| staff + first);
+        let shown = self.lens.staves(score);
+        let preview = preview.and_then(|staff| shown.get(staff).copied());
         let keys = self.audition.take();
         let timeline = if let Some(staff) = preview.filter(|_| !keys.is_empty()) {
             velin_playback::Timeline::strike(score, staff, &keys)

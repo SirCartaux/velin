@@ -113,6 +113,14 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Haltebogen vor Klammern | Der letzte Ton des Stammteils bindet in jede Klammer, die mit demselben Ton beginnt. |
 | `velin-desktop --export stück.pdf stück.velin` | Arbeitet ohne Fenster. Dazu `--parts Ordner`, `--style`, `--transpose P5`, `--key G-Dur`, `--jobs liste.json`, `--info` und `--compare alt neu`. `--help` nennt alles. |
 | `velin-desktop --diagnose protokoll.txt` | Schreibt Programmstand, Audioausgabe und eingehende MIDI-Töne mit. Ohne diese Angabe entsteht kein Protokoll. |
+| `/auszug flöte + oboe`, „Stimmen zeigen oder als PDF …“ | Zeigt mehrere Instrumente als gemeinsamen Auszug mit eigenem Papier und eigenen Umbrüchen. `/auszug chor stimme 2` zeigt nur diese Stimme. |
+| „Takte“ > „Teilen und Länge“ oder `/takt teilen`, `/takte verbinden`, `/taktlänge 2/4`, `/taktlänge aus` | Teilt einen Takt am Cursor, verbindet ihn mit dem nächsten oder gibt ihm eine andere tatsächliche Länge. Die Taktart bleibt. |
+| „Fließend“ unten rechts oder `/fließend` | Zeilen folgen der Fensterbreite, ohne Seiten. Der Druck behält seine Umbrüche. |
+| `/seiten nebeneinander`, `/doppelseiten`, `/seiten untereinander` | Ordnet die Seiten auf dem Bildschirm an. |
+| Klick auf die Prozentzahl oder `/zoom 120`, `/zoom breite`, `/zoom seite`, `/zoom doppelseite` | Wählt eine Zoomstufe. |
+| `⌃⌘F` oder `/vollbild` | Vollbild und zurück zum vorigen Fenstermaß. |
+| `⌘I` oder `/eigenschaften` | Öffnet die Eigenschaften und springt hinein. `⎋` kehrt zur Note zurück und sagt sie an. |
+| `/projektordner sichern`, `/projektordner öffnen` | Schreibt das Stück als offenen Ordner einzelner Dateien und liest ihn wieder. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

@@ -680,11 +680,11 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
             let meter = measure.nominal();
             let count: u16 = meter.groups().iter().map(|g| g.count()).sum();
             let own = measure.effective_duration();
-            let meter = if measure.is_pickup() {
-                (
-                    u8::try_from(own.numerator())?,
-                    u8::try_from(own.denominator())?,
-                )
+            let meter = if own != meter.duration() {
+                // Ein gekürzter Takt heißt 2/4, nicht 1/2.
+                let unit = i64::from(meter.groups()[0].denominator()).max(own.denominator());
+                let count = own.numerator() * unit / own.denominator();
+                (u8::try_from(count)?, u8::try_from(unit)?)
             } else {
                 (
                     u8::try_from(count)?,

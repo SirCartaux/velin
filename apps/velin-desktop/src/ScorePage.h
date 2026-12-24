@@ -14,7 +14,8 @@ class ScorePage final : public QQuickPaintedItem {
   public:
     explicit ScorePage(QQuickItem* parent);
     /// Sichtbarer Ausschnitt des Blatts, Maßstab und Größe einer Endloszeile.
-    void setViewport(const QRectF& view, qreal unit, const QSizeF& endless);
+    /// `across` Seiten stehen nebeneinander.
+    void setViewport(const QRectF& view, qreal unit, const QSizeF& endless, int across);
     /// Übernimmt geänderte Takte, Ausdruckszeichen und Notenbilder.
     void apply(const QJsonObject& change);
     void setAppearance(const QString& name, const QString& author, bool dark);
@@ -119,6 +120,7 @@ class ScorePage final : public QQuickPaintedItem {
         int count;
     };
     QList<System> m_systems;
+    int m_across = 1;
     qreal m_unit = 1;
     QSizeF m_endless;
     QList<int> m_starts, m_rows;

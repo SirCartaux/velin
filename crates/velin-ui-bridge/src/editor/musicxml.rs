@@ -445,6 +445,7 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
             work.ask(json!({"op":"meter","first":bar,"last":count-1,"text":meters[bar]}))?;
         }
     }
+    lengths(&mut work, &parts, &meters, usize::from(pickup))?;
     keys(&mut work, &parts, count)?;
     form(&mut work, &parts, count)?;
     let mut document = work.editor.session.document().clone();
@@ -1102,12 +1103,43 @@ fn behind(list: &mut [Vec<Item>], bar: usize, small: Vec<Small>, report: &mut Re
         None => small.iter().for_each(|_| report.add("Vorschlagsnoten")),
     }
 }
-/// Belegte Länge eines Takts in Schritten.
-fn extent(measure: &Node) -> usize {
+/// Takte, die in allen Stimmen kürzer oder länger sind als ihre Taktart.
+fn lengths(work: &mut Import, parts: &[Part<'_>], meters: &[String], from: usize) -> Result<()> {
+    let mut longest = vec![0; meters.len()];
+    let mut uncounted = vec![false; meters.len()];
+    for part in parts {
+        let mut divisions = 1;
+        for (bar, measure) in measures(part).enumerate().take(meters.len()) {
+            let own = measure.all("attributes");
+            let own = own.filter_map(|a| a.number::<usize>("divisions"));
+            divisions = own.filter(|n| *n > 0).last().unwrap_or(divisions);
+            longest[bar] = longest[bar].max(extent(measure) * divided(measure) / divisions);
+            uncounted[bar] |= measure.attribute("implicit") == Some("yes");
+        }
+    }
+    for bar in from..meters.len() {
+        let whole = TickGrid::ticks(meter::parse(&meters[bar])?.duration())?;
+        let (own, step) = (longest[bar], TickGrid::value(TickGrid::SHORTEST, 0)?);
+        if own > 0 && own != whole && own <= TickGrid::MAX_BAR && own.is_multiple_of(step) {
+            let text = format!("{own}/{}", TickGrid::WHOLE);
+            work.ask(json!({"op":"lasting","bar":bar,"text":text}))?;
+        }
+        if uncounted[bar] {
+            work.ask(json!({"op":"count","bar":bar,"counted":false}))?;
+        }
+    }
+    Ok(())
+}
+/// Eigene Teilung eines Takts, ohne Angabe 1.
+fn divided(measure: &Node) -> usize {
     let own = measure
         .all("attributes")
         .find_map(|a| a.number::<usize>("divisions"));
-    let divisions = own.filter(|n| *n > 0).unwrap_or(1);
+    own.filter(|n| *n > 0).unwrap_or(1)
+}
+/// Belegte Länge eines Takts in Schritten.
+fn extent(measure: &Node) -> usize {
+    let divisions = divided(measure);
     let (mut now, mut most) = (0_usize, 0);
     for node in &measure.children {
         let duration = node.number::<usize>("duration").unwrap_or(0);
@@ -1884,7 +1916,12 @@ pub(super) fn export(document: &Document) -> Result<String> {
             out.within(&format!("part id=\"P{}\"", i + 1), |out| {
                 for bar in 0..score.measures.len() {
                     let lead = usize::from(score.measures[0].is_pickup());
-                    let implicit = if bar < lead { " implicit=\"yes\"" } else { "" };
+                    let counted = score.measures[bar].numbering().counted;
+                    let implicit = if bar < lead || !counted {
+                        " implicit=\"yes\""
+                    } else {
+                        ""
+                    };
                     let head = format!("measure number=\"{}\"{implicit}", bar + 1 - lead);
                     out.within(&head, |out| {
                         write_bar(out, score, &grid, &index, (i, first, bar))
