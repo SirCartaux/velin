@@ -33,9 +33,17 @@ Window {
         step=line.home
     }
     // Der Blick zeigt die Partitur oder einen Auszug, klingend oder geschrieben.
+    // Ein Auszug fasst leere Takte zusammen, beim Schreiben stehen sie einzeln.
+    property bool restsSingle: false
+    readonly property bool gathers: frame.part!==null && !restsSingle
+    function unfold(change) { if(gathers)send(Object.assign({op:"unfold"},change)) }
+    function breakRest() {
+        if(!gathers){warning="Mehrtaktpausen gibt es nur im Auszug.";return false}
+        return send({op:"restbreak",staff:staff,slot:slot})
+    }
     function look(part,written) {
         const from=line, others=frame.part===null
-        if(!send({op:"lens",part:part,written:written}))return false
+        if(!send({op:"lens",part:part,written:written,single:restsSingle}))return false
         const here=frame.staves.findIndex(s=>s.instrument===from.instrument && s.part===from.part)
         if(here>=0){if(here!==staff)staff=here}
         else {staff=0;step=line.home}
@@ -185,7 +193,10 @@ Window {
         return send({op:"swap",staff:staff,first:barOf(slot),last:barOf(Math.max(slot,rangeEnd)),voices:[first-1,second-1]})
     }
     readonly property string place: lineName(staff)+(voice>0 ? "   /   Stimme "+(voice+1):"")
-    onWritingChanged: rangeEnd=-1
+    onWritingChanged: {
+        rangeEnd=-1
+        if(gathers){unfold({all:writing});Qt.callLater(keepVisible)}
+    }
     property int step: 0
     property real zoom: 1
     property string warning: ""
@@ -1421,6 +1432,10 @@ Window {
     }
     function command(text) {
         const input=text.trim().toLowerCase()
+        if(input==="pause teilen"){
+            if(breakRest())commands.close()
+            return
+        }
         if(transportCommand(input)){
             commands.close()
             return
@@ -2262,6 +2277,12 @@ Window {
                             else root.editKey("")
                             return
                         }
+                        // Ein Pausenblock zeigt seine Takte, bis die Auswahl weiterzieht.
+                        const at=sheet.hit(mouse.x,mouse.y)
+                        if(at && root.stateData.bars[root.barOf(at.slot)].block!==undefined){
+                            root.unfold({bar:root.barOf(at.slot)})
+                            return
+                        }
                         mouse.accepted=false;return
                     }
                     const pos=sheet.hit(mouse.x,mouse.y)
@@ -2342,6 +2363,7 @@ Window {
                         MenuItem { text:"D.S. al Fine";onTriggered:root.form("dalsegno",{until:"fine"}) }
                         MenuItem { text:"D.S. al Coda";onTriggered:root.form("dalsegno",{until:"coda"}) }
                     }
+                    MenuItem { text:"Pausenblock hier teilen oder verbinden";enabled:root.gathers;onTriggered:root.breakRest() }
                     MenuItem { text:"Formzeichen entfernen";enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
                     MenuSeparator {}
                     MenuItem { text:"Leeren Takt entfernen";enabled:root.barOf(root.slot)>0;onTriggered:root.send({op:"removebar",bar:root.barOf(root.slot)}) }
@@ -2360,10 +2382,15 @@ Window {
                     y:-height; width:240
                     MenuItem {text:"Partitur klingend";checkable:true;checked:root.frame.part===null && !root.frame.written;onTriggered:root.look(null,false)}
                     MenuItem {text:"Partitur geschrieben";checkable:true;checked:root.frame.part===null && root.frame.written;onTriggered:root.look(null,true)}
+                    MenuItem {
+                        objectName:"gatherItem"
+                        text:"Leere Takte zusammenfassen";checkable:true;checked:!root.restsSingle;enabled:root.frame.part!==null
+                        onTriggered:{root.restsSingle=!root.restsSingle;root.look(root.frame.part,root.frame.written)}
+                    }
                     MenuSeparator {}
                     Instantiator {
                         model:lensMenu.names
-                        onObjectAdded:(index,item)=>lensMenu.insertItem(3+index,item)
+                        onObjectAdded:(index,item)=>lensMenu.insertItem(4+index,item)
                         onObjectRemoved:(index,item)=>lensMenu.removeItem(item)
                         delegate:MenuItem {
                             required property int index

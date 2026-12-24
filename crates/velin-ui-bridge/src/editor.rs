@@ -12,6 +12,7 @@ mod meter;
 mod notes;
 mod range;
 mod recovery;
+mod rests;
 mod signs;
 mod texts;
 mod transport;
@@ -148,6 +149,18 @@ enum Request {
     Repeats {
         on: bool,
     },
+    /// Teilt die Mehrtaktpause vor einem Takt oder verbindet sie wieder.
+    RestBreak {
+        staff: usize,
+        slot: usize,
+    },
+    /// Zeigt zusammengefasste Takte vorübergehend einzeln.
+    Unfold {
+        #[serde(default)]
+        bar: Option<usize>,
+        #[serde(default)]
+        all: bool,
+    },
     /// Schleife, Klick, Einzähler und Bereichsende für das nächste Abspielen.
     Transport(Transport),
     /// Lässt Akkordsymbole als Begleitung klingen.
@@ -255,6 +268,7 @@ pub(crate) struct Editor {
     /// Hören ohne Wiederholungen und Sprünge.
     linear: bool,
     transport: Transport,
+    unfold: rests::Unfold,
     link: view::Link,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
@@ -287,6 +301,7 @@ impl Editor {
             lens: lens::Lens::default(),
             linear: false,
             transport: Transport::default(),
+            unfold: Default::default(),
             link: view::Link::default(),
             session,
             file: None,
@@ -463,6 +478,14 @@ impl Editor {
             }
             Request::Form(change) => form::change(&mut self.session, &change)?,
             Request::Repeats { on } => self.linear = !on,
+            Request::RestBreak { staff, slot } => rests::toggle(&mut self.session, staff, slot)?,
+            Request::Unfold { bar, all } => {
+                self.unfold = match (all, bar) {
+                    (true, _) => rests::Unfold::All,
+                    (false, Some(bar)) => rests::Unfold::Around(bar),
+                    (false, None) => rests::Unfold::Nothing,
+                };
+            }
             Request::Listen { on } => texts::listen(&mut self.session, on)?,
             Request::Realize { lane, slot } => texts::realize(&mut self.session, lane, slot)?,
             Request::Undo => {
@@ -498,6 +521,7 @@ impl Editor {
                     lens: lens::Lens::default(),
                     linear: false,
                     transport: Transport::default(),
+                    unfold: Default::default(),
                     link: view::Link::default(),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
@@ -561,6 +585,7 @@ impl Editor {
             Request::Page => self.attach_page(),
             Request::Lens(look) => {
                 self.lens = lens::Lens::new(&self.session.document().scores[0], &look)?;
+                self.unfold = rests::Unfold::Nothing;
                 self.layout.clear();
                 return Ok(view::Reply::View(Value::Null));
             }

@@ -115,6 +115,7 @@ impl Editor {
         let mut candidate = Self {
             linear: false,
             transport: Default::default(),
+            unfold: Default::default(),
             clipboard: None,
             layout: Vec::new(),
             lens: super::lens::Lens::default(),

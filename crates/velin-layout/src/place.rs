@@ -210,6 +210,19 @@ impl<'a> Sheet<'a> {
         }
         systems
     }
+    /// Hält den Platz über den Zahlen der Mehrtaktpausen frei.
+    pub fn reserve_counts(&mut self) {
+        for bar in self.bars {
+            let Some((_, from, to)) = bar.gathered else {
+                continue;
+            };
+            let middle = f64::midpoint(from, to);
+            for staff in 0..self.plans.len() {
+                let range = (middle - 2. * SPACE, middle + 2. * SPACE);
+                self.take(staff, bar.row, range, true, -4.2 * SPACE);
+            }
+        }
+    }
     /// Merkt eine Beschriftung vor, damit spätere ihr ausweichen.
     pub fn take(
         &mut self,

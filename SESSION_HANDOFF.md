@@ -30,7 +30,8 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Messung vom 24. Dezember 2026 nach DEC-0042, gleiches Verfahren wie oben: Median bis zum fertigen Fensterbild 12,1 ms im Klavierstück (langsamster Wert 14,3 ms) und 22,1 ms im Quartett (26,8 ms), Kern 4,8 und 12,9 ms.
 - Transport (DEC-0044): `editor/transport.rs`, `velin_playback::Options` und `swing.rs`, Rundenlogik in `velin-audio`, Pausenblende in `PianoOutput::render`. Bedienung im Tempomenü und über `transportCommand` in `Main.qml`.
 - Offen beim Transport: Unterteilungen und eigener Pegel des Klicks, Schleife über Sprünge hinweg, Swing je System oder Stimme, Auswahl solo.
-- Nächster Schritt: Mehrtaktpausen im Auszug (MS-112, MS-113), danach Klänge je Instrument und Mischer (MS-263 bis 265).
+- Mehrtaktpausen (DEC-0045): `editor/rests.rs`, `layout_systems` mit `Bar::block` und `Bar::gathered`, Zeichnung in `ScorePage.cpp`. Offen sind Stichnoten und Mehrtaktpausen in der Partitur.
+- Nächster Schritt: Klänge je Instrument und Mischer (MS-263 bis 265).
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

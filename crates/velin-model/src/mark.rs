@@ -78,6 +78,8 @@ pub enum MarkKind {
     TechniqueLine,
     /// Gabel (Crescendo/Decrescendo).
     Hairpin,
+    /// Teilt eine Mehrtaktpause im Auszug eines Instruments.
+    RestBreak,
 }
 
 impl MarkKind {
@@ -98,7 +100,8 @@ impl MarkKind {
             | Self::RehearsalMark
             | Self::ChordSymbol
             | Self::HarpPedal
-            | Self::Fermata => MarkAnchorKind::Position,
+            | Self::Fermata
+            | Self::RestBreak => MarkAnchorKind::Position,
             Self::Pedal | Self::OctaveLine | Self::TechniqueLine | Self::Hairpin => {
                 MarkAnchorKind::TimeSpan
             }

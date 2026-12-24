@@ -1696,13 +1696,29 @@ void QtBridgeIntegrationTest::opensParts() {
     window->setProperty("step", 2);
     keys({Qt::Key_N, Qt::Key_E, Qt::Key_Escape});
     QCOMPARE(shown(), QStringLiteral("0:1 0:2 0:2"));
+    // Sieben leere Takte stehen als eine Mehrtaktpause, beim Schreiben einzeln.
+    const auto block = [&](quint32 bar) {
+        const auto item = state().property(QStringLiteral("bars")).property(bar);
+        return item.property(QStringLiteral("block")).toString();
+    };
+    QCOMPARE(block(1), QStringLiteral("7"));
+    window->setProperty("slot", 4 * 192);
+    command("pause teilen");
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(block(1) + block(4), QStringLiteral("34"));
+    photo("rests");
+    QTest::keyClick(window, Qt::Key_N);
+    QCOMPARE(block(1), QStringLiteral("undefined"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QCOMPARE(block(1), QStringLiteral("3"));
+    window->setProperty("slot", 0);
     auto* menu = window->findChild<QObject*>(QStringLiteral("lensMenu"));
     auto* button = window->findChild<QQuickItem*>(QStringLiteral("lensButton"));
     QVERIFY(menu && button);
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
                       button->mapToScene(QPointF(10, 10)).toPoint());
     QTRY_VERIFY(menu->property("opened").toBool());
-    QCOMPARE(menu->property("count").toInt(), 6);
+    QCOMPARE(menu->property("count").toInt(), 7);
     photo("part");
     keys({Qt::Key_Escape});
     command("partitur");

@@ -405,6 +405,11 @@ impl Editor {
             let label = (place("staff"), u16::try_from(tick)?, width);
             bars[bar].labels.push(label);
         }
+        let part = self.lens.part(score).filter(|_| !self.lens.single);
+        if let Some(part) = part {
+            let part = score.instruments[part].id();
+            rests::gather(score, &grid, part, &lines, &labels, self.unfold, &mut bars)?;
+        }
         velin_layout::layout_systems(&mut bars, &views, ensemble::inset(score, &self.lens));
         for (line, (middle, entries)) in lines.iter().enumerate() {
             for (bar, entries) in entries.iter().enumerate() {
@@ -418,6 +423,7 @@ impl Editor {
         let plans = self.layout.chunks(bars.len());
         let plans = plans.map(|line| line.iter().filter_map(|c| c.plan()).collect());
         let mut sheet = velin_layout::Sheet::new(&bars, plans.collect());
+        sheet.reserve_counts();
         let mut marks = signs.slurs(&mut sheet);
         marks.extend(lyrics::arrange(score, &texts, &mut sheet, &shown)?);
         marks.extend(labels);

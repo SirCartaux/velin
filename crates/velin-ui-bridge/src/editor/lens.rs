@@ -9,6 +9,8 @@ use std::ops::Range;
 pub(super) struct Lens {
     part: Option<ObjectId>,
     pub(super) written: bool,
+    /// Leere Takte eines Auszugs einzeln statt zusammengefasst.
+    pub(super) single: bool,
 }
 #[derive(Deserialize)]
 pub(super) struct Look {
@@ -16,6 +18,8 @@ pub(super) struct Look {
     part: Option<usize>,
     #[serde(default)]
     written: bool,
+    #[serde(default)]
+    single: bool,
 }
 
 impl Lens {
@@ -30,6 +34,7 @@ impl Lens {
         Ok(Self {
             part,
             written: look.written,
+            single: look.single,
         })
     }
     /// Gezeigtes Instrument, sofern es noch besetzt ist.

@@ -236,7 +236,13 @@ impl<'a> Context<'a> {
                     }
                     match (mark.kind, &mark.parameters) {
                         (MarkKind::Dynamic, _) => levels.set(mark, i)?,
-                        (MarkKind::Text | MarkKind::Expression | MarkKind::RehearsalMark, _) => {}
+                        (
+                            MarkKind::Text
+                            | MarkKind::Expression
+                            | MarkKind::RehearsalMark
+                            | MarkKind::RestBreak,
+                            _,
+                        ) => {}
                         (MarkKind::ChordSymbol, _) => chords.push((i, mark)),
                         _ if i == slots => {}
                         (MarkKind::Tempo, p) => match p {

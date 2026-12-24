@@ -60,6 +60,16 @@ pub struct Bar {
     /// Chord symbols as line, tick and width, only for spacing.
     #[serde(skip)]
     pub labels: Vec<(usize, u16, u16)>,
+    /// Bars of a multi-bar rest starting here, 0 within one, else 1.
+    #[serde(skip_serializing_if = "alone")]
+    pub block: u16,
+    /// Count and both ends of the sign of a multi-bar rest.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gathered: Option<(u16, f64, f64)>,
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn alone(block: &u16) -> bool {
+    *block == 1
 }
 impl Bar {
     pub fn new(
@@ -102,6 +112,8 @@ impl Bar {
             close: false,
             open_x: 169.,
             labels: Vec::new(),
+            block: 1,
+            gathered: None,
         })
     }
     fn group_end(&self, slot: u16) -> u16 {
@@ -259,6 +271,11 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
         let texts = own.map(|l| (l.1, 0., f64::from(l.2)));
         fine |= spread(texts.collect(), bar.ticks, &mut gaps, &mut least).1;
     }
+    if bar.block > 1 {
+        let need = count_width(bar.block) + 2. * SPACE;
+        gaps[0].1 = gaps[0].1.max(need);
+        least[0] = least[0].max(need);
+    }
     if bar.close {
         // Zwei Punkte und der dicke Strich stehen noch im Takt.
         let last = gaps.len() - 1;
@@ -313,6 +330,11 @@ fn spread(
 /// Least distance between two texts, 0.75 sp.
 const SYLLABLE: f64 = 0.75 * SPACE;
 
+/// Width of the sign for a multi-bar rest.
+fn count_width(bars: u16) -> f64 {
+    let digits = bars.checked_ilog10().unwrap_or(0) + 1;
+    SPACE * (6. + 0.6 * f64::from(digits))
+}
 /// Allocate shared columns without notes, for previews and tests.
 pub fn space_systems(bars: &mut [Bar]) {
     layout_systems(bars, &[], [0.; 2]);
@@ -323,6 +345,60 @@ pub fn space_systems(bars: &mut [Bar]) {
 /// four bars and even spacing; denser ones follow the notes. `inset` moves
 /// the first and all further systems to the right, for instrument names.
 pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
+    if bars.iter().all(|b| b.block == 1) {
+        return layout_rows(bars, lines, inset);
+    }
+    // Jeder Block wird wie ein Takt gesetzt, danach teilen sich seine Takte
+    // die Breite. So bleiben Klick, Cursor und Wiedergabemarke eindeutig.
+    let kept: Vec<_> = (0..bars.len()).filter(|&i| bars[i].block > 0).collect();
+    let last = |i: usize| i + usize::from(bars[i].block) - 1;
+    let mut heads: Vec<_> = kept.iter().map(|&i| bars[i].clone()).collect();
+    for (head, &i) in heads.iter_mut().zip(&kept) {
+        head.close = bars[last(i)].close;
+    }
+    let own = |line: &[Vec<Entry>]| -> Vec<_> {
+        let bars = kept.iter().map(|&i| line.get(i).cloned());
+        bars.map(Option::unwrap_or_default).collect()
+    };
+    let entries: Vec<_> = lines.iter().map(|l| (l.0, own(l.1))).collect();
+    let views: Vec<Line> = entries.iter().map(|l| (l.0, &l.1[..])).collect();
+    layout_rows(&mut heads, &views, inset);
+    for (head, &i) in heads.iter().zip(&kept) {
+        let count = usize::from(head.block);
+        if count == 1 {
+            bars[i] = head.clone();
+            continue;
+        }
+        let end = head.columns[head.columns.len() - 1].1;
+        let edge = |k: usize| head.origin + (end - head.origin) * k as f64 / count as f64;
+        let wall = head.right - if head.close { GATE } else { 0. };
+        let middle = f64::midpoint(head.origin - 14., wall);
+        let half = count_width(head.block) / 2.;
+        for (k, bar) in bars[i..i + count].iter_mut().enumerate() {
+            let mut part = head.clone();
+            part.start = bar.start;
+            part.block = bar.block;
+            part.close = bar.close;
+            part.origin = edge(k);
+            part.columns = vec![(0, edge(k)), (bar.ticks, edge(k + 1))];
+            if k == 0 {
+                part.gathered = Some((head.block, middle - half, middle + half));
+            } else {
+                part.left = edge(k);
+                (part.first, part.open) = (false, false);
+                (part.changed, part.signature, part.cancel) = (false, false, 0);
+                part.staves.iter_mut().for_each(|s| s.1 = 0);
+                part.labels.clear();
+            }
+            if k + 1 < count {
+                part.right = edge(k + 1);
+                part.after = edge(k + 1);
+            }
+            *bar = part;
+        }
+    }
+}
+fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
     let demands: Vec<_> = bars
         .iter()
         .enumerate()
@@ -1073,6 +1149,10 @@ pub fn engrave(input: &[Entry]) -> Result<Plan, &'static str> {
 }
 /// `middle` is the diatonic height of the middle line, C4 being zero.
 pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'static str> {
+    if bar.block != 1 {
+        // Das gemeinsame Zeichen steht am Anfang des Blocks.
+        return Ok(Plan::default());
+    }
     if bar.groups.is_empty()
         || bar.ticks == 0
         || bar.ticks > MAX_BAR

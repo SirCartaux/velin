@@ -324,6 +324,10 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
     let mut result = Vec::new();
     let error = "Das Stück enthält ein noch nicht unterstütztes Zeichen.";
     for mark in &score.marks {
+        if mark.kind == MarkKind::RestBreak {
+            // Wirkt nur im Auszug und steht nie auf der Seite.
+            continue;
+        }
         if mark.visible
             && mark.playback == PlaybackMode::Auto
             && !matches!(

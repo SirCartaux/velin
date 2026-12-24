@@ -252,6 +252,23 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
     for (int k = 0; k < count; ++k) {
         const auto bar = m_geometry.at(first + k);
         const qreal x = bar[QStringLiteral("right")].toDouble();
+        if (const auto rest = bar[QStringLiteral("gathered")].toArray(); !rest.isEmpty()) {
+            const qreal from = rest.at(1).toDouble();
+            const qreal to = rest.at(2).toDouble();
+            QString digits;
+            for (const auto c : QString::number(rest.at(0).toInt()))
+                digits.append(QChar(static_cast<ushort>(0xe080 + c.digitValue())));
+            QPainterPath number;
+            appendGlyph(number, digits, 0, 0);
+            const qreal middle = (from + to) / 2 - number.boundingRect().center().x();
+            for (int staff = 0; staff < staves; ++staff) {
+                const qreal y = staffY(row, staff);
+                stroke(lines, {from, y}, {to, y}, sp);
+                stroke(lines, {from, y - sp}, {from, y + sp}, 0.16 * sp);
+                stroke(lines, {to, y - sp}, {to, y + sp}, 0.16 * sp);
+                lines.addPath(number.translated(middle, y - 3.1 * sp));
+            }
+        }
         const bool close = bar[QStringLiteral("close")].toBool();
         const auto wall = [&](qreal at, qreal width) {
             for (const auto& [from, to] : m_frame.lines)
@@ -272,7 +289,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         if (close || final) {
             wall(x - 0.25 * sp, 0.5);
             wall(x - 0.98 * sp, 0.16);
-        } else {
+        } else if (m_geometry.at(first + k + 1)[QStringLiteral("block")].toInt(1) != 0) {
             wall(x, 0.16);
         }
         if (close)

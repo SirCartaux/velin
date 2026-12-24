@@ -24,6 +24,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | M | Probenmarke am Taktanfang setzen oder entfernen, Buchstaben ordnen sich selbst |
 | `/akkorde hören`, `/akkorde stumm`, `/akkorde ausschreiben` | Akkordsymbole als Begleitung oder als Noten |
 | `/wiederholung`, `/wiederholung 3`, `/klammer 1 3` | Gewählte Takte wiederholen oder als Klammer für Durchläufe setzen, auch im Menü „Takte“ |
+| `/pause teilen` | Mehrtaktpause im Auszug vor dem gewählten Takt teilen oder wieder verbinden, ein Doppelklick zeigt ihre Takte |
 | `/schleife`, `/klick`, `/vorzählen 2` | Auswahl oder Stück wiederholen, Metronom, Takte vorzählen, auch im Tempomenü |
 | `/swing`, `/swing 2/3`, `/swing 16 55`, `/gerade` | Achtel oder Sechzehntel schwingen lassen und wieder gerade spielen |
 | `/segno`, `/coda`, `/zur coda`, `/fine`, `/d.c. al fine`, `/d.s. al coda`, `/ohne form` | Sprünge und ihre Ziele |
