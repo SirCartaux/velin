@@ -56,6 +56,8 @@ pub struct Form {
     fines: HashSet<usize>,
     codas: Vec<Jump>,
     jumps: Vec<Jump>,
+    /// Sprünge zu frei benannten Zielen mit deren Namen.
+    gotos: Vec<(Jump, String)>,
     count: usize,
 }
 /// Zusammenhängend gespielte Takte. `skipped` nennt übersprungene Klammern,
@@ -85,6 +87,7 @@ impl Form {
             fines: HashSet::new(),
             codas: Vec::new(),
             jumps: Vec::new(),
+            gotos: Vec::new(),
             count,
         };
         let fault = |bar: usize, link: ObjectId, text: &str| Problem {
@@ -143,7 +146,12 @@ impl Form {
                 FormLinkKind::Segno
                 | FormLinkKind::Coda
                 | FormLinkKind::DoubleSegno
-                | FormLinkKind::DoubleCoda => {}
+                | FormLinkKind::DoubleCoda
+                | FormLinkKind::Place => {}
+                FormLinkKind::GoTo => {
+                    let name = link.name.clone().unwrap_or_default();
+                    form.gotos.push((jump(goal()), name));
+                }
             }
         }
         endings.sort_by_key(|e| e.1);
@@ -230,7 +238,7 @@ impl Form {
             if visits > MOST {
                 return Err(Problem {
                     bar,
-                    link: self.blocks.first().map_or(self.jumps[0].id, |b| b.id),
+                    link: self.blocks[0].id,
                     text: "Diese Form endet nicht.".into(),
                     open: false,
                 });
@@ -267,6 +275,14 @@ impl Form {
                 } else if let Some((_, None)) = back {
                     return Ok(runs);
                 }
+            }
+            if goto.is_none()
+                && let Some((jump, name)) = self.gotos.iter().find(|(j, _)| j.bar == bar)
+                && used.insert(jump.id)
+            {
+                goto = Some(jump.target.ok_or_else(|| {
+                    missing(jump, &format!("Das Sprungziel „{name}“ gibt es nicht."))
+                })?);
             }
             match goto {
                 Some(target) => {

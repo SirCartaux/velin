@@ -321,7 +321,7 @@ pub(super) fn silent(
         let (staff, from) = (number(mark, "staff"), number(mark, "slot"));
         let to = number(mark, "end").max(from + 1);
         for bar in bars {
-            if bar.start < to && bar.start + usize::from(bar.ticks) > from {
+            if bar.start < to && bar.start + bar.ticks as usize > from {
                 busy[bar.row][staff] = true;
             }
         }

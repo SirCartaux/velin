@@ -108,6 +108,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `Eigenschaften`, `Auswahl ▾` | Ganzer Akkord, Ähnliche, Alles und Zeichen auf eine Höhe. |
 | `Eigenschaften`, `Filter ▾` | Lässt beim Kopieren Stimmen, Liedtext, Dynamik oder Noten aus. `Nur Zeichen übertragen` kopiert Artikulationen allein. |
 | `/faulenzer`, `/faulenzer 2`, `/faulenzer 4` | Schreibt über die gewählten Takte das Zeichen für einen, zwei oder vier Takte davor. `/faulenzer aus` entfernt es. |
+| `8`, `9` | Brevis und Longa, sobald der Takt sie fasst. Takte dürfen bis zu vier Ganze lang sein. |
+| `/ziel Refrain`, `/weiter bei Refrain` | Setzt ein benanntes Sprungziel am Taktbeginn und einen Sprung dorthin am Taktende. Fehlt das Ziel, nennt Vélin Takt und Namen. |
+| Haltebogen vor Klammern | Der letzte Ton des Stammteils bindet in jede Klammer, die mit demselben Ton beginnt. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

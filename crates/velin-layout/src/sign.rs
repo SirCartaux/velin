@@ -132,7 +132,11 @@ pub(super) fn space(entry: &Entry) -> (f64, f64) {
 /// Setzt alle Zeichen eines Einsatzes und erweitert seinen Umriss.
 pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent, many: bool) {
     let onset = plan.x(entry.start);
-    let half = if entry.base == 0 { 0.844 } else { 0.59 };
+    let half = match entry.base {
+        1 => 1.2,
+        0 | 2 => 0.844,
+        _ => 0.59,
+    };
     let middle = onset + dx + half;
     let up = extent.up.unwrap_or(false);
     // Einstimmig gegenüber dem Hals, mehrstimmig auf der Halsseite.

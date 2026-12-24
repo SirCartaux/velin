@@ -594,6 +594,14 @@ Für Wiedergabe, WAV, AAC, FLAC und MIDI schreibt `repeats::resolve` die Vorbild
 
 Das Vorbild muss gleich lang sein. MusicXML verwendet `measure-repeat`. Enthält eine fremde Datei dort ausgeschriebene Noten, bleiben die Noten stehen.
 
+### DEC-0073 — Lange Werte, benannte Ziele, Bindungen in Klammern
+
+Takte fassen bis zu vier Ganze statt zwölf Achtel. Der Satz rechnet Zeiten dafür mit 32 Bit. Brevis und Longa haben die Exponenten 1 und 2.
+
+Ein freies Ziel (`Place`) und sein Sprung (`GoTo`) finden sich über den Namen. Der Sprung gilt einmal je Vortrag, danach geht es an seiner Stelle weiter. Verschwindet das Ziel, bleibt der Sprung offen, die Diagnose nennt ihn und die Wiedergabe beginnt nicht. MusicXML schreibt Text und `sound segno`/`dalsegno` mit dem Namen.
+
+Ein Haltebogen verbindet weiterhin nur benachbarte Töne. Den Anschluss in eine spätere Klammer trägt ein eigenes Zeichen `TieIn` an deren erstem Kopf. Beim Übergang zweier Abschnitte verlängert die Wiedergabe den letzten Ton, sofern beide Seiten zusammenpassen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

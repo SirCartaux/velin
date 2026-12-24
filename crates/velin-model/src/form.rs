@@ -72,6 +72,10 @@ pub enum FormLinkKind {
     DoubleSegno,
     /// Doppelte Coda.
     DoubleCoda,
+    /// Frei benanntes Ziel am Beginn eines Takts.
+    Place,
+    /// Sprung zu einem frei benannten Ziel, einmal je Vortrag.
+    GoTo,
 }
 
 /// Punkt, an dem der Rückweg nach D.C. oder D.S. endet.
@@ -107,6 +111,9 @@ pub struct FormLink {
     /// Endpunkt des Rückwegs, nur bei D.C. und D.S.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<JumpEnd>,
+    /// Name eines freien Ziels oder des Ziels, das ein Sprung sucht.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 impl FormLink {
@@ -122,6 +129,7 @@ impl FormLink {
             repeat_count: None,
             volta_numbers: Vec::new(),
             until: None,
+            name: None,
         }
     }
 

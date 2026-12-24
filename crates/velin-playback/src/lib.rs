@@ -181,7 +181,8 @@ impl<'a> Context<'a> {
         let mut pedals = Vec::new();
         let omitted = |i: usize| skipped.iter().any(|s| (s.0..s.1).contains(&i));
         for mark in &score.marks {
-            if mark.playback == PlaybackMode::Off || mark.kind == MarkKind::Tie {
+            let tie = matches!(mark.kind, MarkKind::Tie | MarkKind::TieIn);
+            if mark.playback == PlaybackMode::Off || tie {
                 continue;
             }
             let point = |time| grid.position(time);
@@ -257,6 +258,16 @@ impl<'a> Context<'a> {
             pedals,
         })
     }
+}
+/// Köpfe, in die ein Haltebogen aus dem Stammteil führt.
+#[must_use]
+pub fn entering(score: &Score) -> std::collections::HashSet<velin_model::ObjectId> {
+    let marks = score.marks.iter().filter(|m| m.kind == MarkKind::TieIn);
+    let heads = marks.filter_map(|m| match m.anchor {
+        MarkAnchor::Head { head_id } => Some(head_id),
+        _ => None,
+    });
+    heads.collect()
 }
 /// Ticks played without interruption.
 #[derive(Clone, Copy)]
@@ -349,6 +360,7 @@ impl Timeline {
                 skipped: Vec::new(),
             }]
         };
+        let entering = entering(score);
         let mut contexts: Vec<Context<'_>> = Vec::new();
         let mut order = Vec::with_capacity(runs.len());
         for run in &runs {
@@ -400,6 +412,24 @@ impl Timeline {
             context.hold(&mut notes, cut);
             drums(score, &mut notes);
             notes.extend(chords::play(score, context, cut, last)?);
+            // In eine Klammer gebundene Töne klingen weiter statt neu.
+            if k > 0 && !entering.is_empty() {
+                let before = &contexts[order[k - 1]].piece;
+                let left = before.edge(|s| s.1 == bounds[runs[k - 1].to], None);
+                let into = context.piece.edge(|s| s.0 == cut.from, Some(&entering));
+                for key in into.iter().filter(|key| left.contains(key)) {
+                    let own = |n: &Note| (n.channel, n.midi) == *key;
+                    let new = notes.iter().position(|n| own(n) && n.start == 0);
+                    let old = line
+                        .notes
+                        .iter_mut()
+                        .filter(|n| own(n))
+                        .max_by_key(|n| n.start);
+                    if let (Some(new), Some(old)) = (new, old) {
+                        old.end = base + notes.remove(new).end;
+                    }
+                }
+            }
             line.notes.extend(notes.into_iter().map(|n| Note {
                 start: base + n.start,
                 end: base + n.end,

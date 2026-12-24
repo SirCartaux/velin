@@ -84,7 +84,7 @@ pub(super) fn gather(
         let last = grid.locate(end - 1)?.0;
         let starts = slot == grid.bounds()[bar];
         match mark["kind"].as_str().unwrap_or("") {
-            "mark" | "score" | "tempo" | "segno" | "coda" if starts => edge[bar] = true,
+            "mark" | "score" | "tempo" | "segno" | "coda" | "place" if starts => edge[bar] = true,
             "volta" => (edge[bar], edge[last + 1]) = (true, true),
             "jump" | "times" => edge[last + 1] = true,
             _ => empty[bar..=last].fill(false),

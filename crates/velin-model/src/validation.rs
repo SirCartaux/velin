@@ -632,6 +632,12 @@ fn validate_form_links(
             return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
         }
 
+        let named = matches!(link.kind, FormLinkKind::Place | FormLinkKind::GoTo);
+        let name = link.name.as_deref().unwrap_or("");
+        if link.name.is_some() != named || named && name.trim().is_empty() {
+            return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
+        }
+
         let target_kind = match link.target {
             Some(target_id) => {
                 let Some(target) = links.get(&target_id) else {
@@ -648,7 +654,9 @@ fn validate_form_links(
             | FormLinkKind::Fine
             | FormLinkKind::DaCapo
             | FormLinkKind::DoubleSegno
-            | FormLinkKind::DoubleCoda => target_kind.is_none(),
+            | FormLinkKind::DoubleCoda
+            | FormLinkKind::Place => target_kind.is_none(),
+            FormLinkKind::GoTo => matches!(target_kind, None | Some(FormLinkKind::Place)),
             FormLinkKind::Volta => target_kind == Some(FormLinkKind::Repeat),
             // Ohne Ziel bleibt der Sprung offen, die Formanalyse meldet ihn.
             FormLinkKind::DalSegno => matches!(

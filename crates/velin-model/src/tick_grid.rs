@@ -19,7 +19,9 @@ impl<'a> TickGrid<'a> {
     /// Ticks in an eighth note.
     pub const EIGHTH: usize = Self::WHOLE / 8;
     /// Longest supported measure, twelve eighths.
-    pub const MAX_BAR: usize = 12 * Self::EIGHTH;
+    pub const MAX_BAR: usize = 4 * Self::WHOLE;
+    /// Exponent of the longest value, a longa.
+    pub const LONGEST: i8 = 2;
     /// Shortest supported note value as a power of two, a 64th.
     pub const SHORTEST: i8 = -6;
 
@@ -29,7 +31,7 @@ impl<'a> TickGrid<'a> {
         for m in &score.measures {
             let count = Self::ticks(m.effective_duration())?;
             if !(1..=Self::MAX_BAR).contains(&count) {
-                return Err("Die Klavieransicht unterstützt Taktlängen bis zwölf Achtel.");
+                return Err("Die Klavieransicht unterstützt Taktlängen bis vier Ganze.");
             }
             let last = bounds.last().copied().unwrap_or(0);
             bounds.push(last.checked_add(count).ok_or("Zeitüberlauf")?);
@@ -63,10 +65,13 @@ impl<'a> TickGrid<'a> {
     pub const DOTS: u8 = 2;
     /// Ticks of a value with up to two dots outside any tuplet.
     pub fn value(exponent: i8, dots: u8) -> Result<usize> {
-        if !(Self::SHORTEST..=0).contains(&exponent) {
+        if !(Self::SHORTEST..=Self::LONGEST).contains(&exponent) {
             return Err("Dieser Notenwert wird in der Klavieransicht nicht unterstützt.");
         }
-        let plain = Self::WHOLE >> exponent.unsigned_abs();
+        let plain = match exponent {
+            1.. => Self::WHOLE << exponent,
+            _ => Self::WHOLE >> exponent.unsigned_abs(),
+        };
         if dots > Self::DOTS {
             Err("Ein Wert trägt höchstens zwei Punkte.")
         } else if exponent - (dots as i8) < Self::SHORTEST {

@@ -201,6 +201,21 @@ impl<'a> Piece<'a> {
     pub const fn last(&self) -> usize {
         self.last
     }
+    /// Kanal und Tonhöhe aller Köpfe, deren Einsatz mit Beginn und Ende
+    /// `at` erfüllt, auf Wunsch nur unter den genannten.
+    pub fn edge(
+        &self,
+        at: impl Fn((usize, usize)) -> bool,
+        among: Option<&std::collections::HashSet<ObjectId>>,
+    ) -> Vec<(u16, u8)> {
+        let sounds = self.sounds.iter().filter(|s| at((s.from, s.to)));
+        let heads = sounds.flat_map(|s| {
+            let own = pitches(s.event).flatten();
+            own.map(|(head, midi)| (head, (self.channels[s.staff], midi)))
+        });
+        let heads = heads.filter(|h| among.is_none_or(|a| a.contains(&h.0)));
+        heads.map(|h| h.1).collect()
+    }
     pub fn longest(&self, staff: usize, slot: usize) -> usize {
         self.spans[staff].get(&slot).copied().unwrap_or(0)
     }

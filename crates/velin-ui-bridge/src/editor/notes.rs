@@ -414,7 +414,7 @@ fn rest() -> EventKind {
 pub(super) fn split(mut ticks: usize, dots: bool) -> Result<Vec<(i8, u8)>> {
     let mut parts = Vec::new();
     while ticks > 0 {
-        let part = (TickGrid::SHORTEST..=0)
+        let part = (TickGrid::SHORTEST..=TickGrid::LONGEST)
             .rev()
             .flat_map(|n| [(n, 1), (n, 0)])
             .filter(|part| dots || part.1 == 0)
@@ -875,7 +875,7 @@ pub(super) fn divide(session: &mut DocumentSession, wanted: Divide) -> Result<()
         };
         let place = Place { lane, slot: start };
         let (value, group) = if let Some(shape) = shape {
-            let units = (TickGrid::SHORTEST..=0).rev();
+            let units = (TickGrid::SHORTEST..=TickGrid::LONGEST).rev();
             let mut units = units.filter(|n| {
                 TickGrid::value(*n, 0).is_ok_and(|t| t * usize::from(shape.1) == total)
             });
@@ -1006,7 +1006,21 @@ pub(super) fn tie(session: &mut DocumentSession, tie: &Tie) -> Result<()> {
                 }
             }
         }
-        if pairs.is_empty() {
+        // Der Stammteil bindet auch in die weiteren Klammern.
+        let mut others = Vec::new();
+        for slot in super::form::others(work.score, &work.grid, next) {
+            let there = work.at(lane, slot)?.map(heads_of).unwrap_or_default();
+            for other in &there {
+                for head in &heads {
+                    if head.sounding.same_height(other.sounding)? {
+                        others.push(other.id());
+                    }
+                }
+            }
+        }
+        let known = velin_playback::entering(work.score);
+        let joined = others.iter().all(|h| known.contains(h));
+        if pairs.is_empty() && others.is_empty() {
             return Err("Direkt dahinter steht kein gleicher Ton.".into());
         }
         let exists = |marks: &[Mark], pair: (ObjectId, ObjectId)| {
@@ -1023,7 +1037,20 @@ pub(super) fn tie(session: &mut DocumentSession, tie: &Tie) -> Result<()> {
             .filter(|&&p| !exists(&work.edit.marks, p))
             .copied()
             .collect();
-        if missing.is_empty() {
+        if missing.is_empty() && joined {
+            work.edit.marks.retain(|m| {
+                let into = matches!(m.anchor, MarkAnchor::Head { head_id }
+                    if m.kind == MarkKind::TieIn && others.contains(&head_id));
+                !into
+            });
+        } else {
+            for head_id in others.into_iter().filter(|h| !known.contains(h)) {
+                let anchor = MarkAnchor::Head { head_id };
+                let mark = Mark::new(id()?, MarkKind::TieIn, anchor, work.order)?;
+                work.edit.marks.push(mark);
+            }
+        }
+        if missing.is_empty() && joined {
             work.edit.marks.retain(|m| {
                 !matches!(m.anchor, MarkAnchor::TwoHeads { first, second }
                     if m.kind == MarkKind::Tie && pairs.contains(&(first, second)))

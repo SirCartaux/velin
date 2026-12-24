@@ -15,11 +15,11 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Page units per staff space.
 pub const SPACE: f64 = 1120.0 * 1.75 / 210.0;
 /// Ticks of a whole and an eighth note, see `TickGrid`.
-pub const WHOLE: u16 = 20_160;
+pub const WHOLE: u32 = 20_160;
 /// Abstand zweier Punkte.
 const DOT: f64 = 0.7;
-const EIGHTH: u16 = WHOLE / 8;
-const MAX_BAR: u16 = 12 * EIGHTH;
+const EIGHTH: u32 = WHOLE / 8;
+const MAX_BAR: u32 = 4 * WHOLE;
 /// Bars per system unless dense music needs more room.
 const ROW: usize = 4;
 
@@ -38,8 +38,8 @@ pub struct ClefLook {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Bar {
     pub start: usize,
-    pub ticks: u16,
-    pub groups: Vec<u16>,
+    pub ticks: u32,
+    pub groups: Vec<u32>,
     pub numerator: u16,
     pub denominator: u16,
     /// Ob C oder durchgestrichenes C statt der Zahlen steht.
@@ -68,7 +68,7 @@ pub struct Bar {
     /// First column of the next bar, or the end of the system.
     pub after: f64,
     /// Rhythmic columns as tick and page position, including the bar's end.
-    pub columns: Vec<(u16, f64)>,
+    pub columns: Vec<(u32, f64)>,
     /// Whether a repeat opens in front of this bar or closes behind it.
     pub open: bool,
     pub close: bool,
@@ -76,7 +76,7 @@ pub struct Bar {
     pub open_x: f64,
     /// Chord symbols as line, tick and width, only for spacing.
     #[serde(skip)]
-    pub labels: Vec<(usize, u16, u16)>,
+    pub labels: Vec<(usize, u32, u16)>,
     /// Clef of every staff, empty while no staff ever changes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub clefs: Vec<ClefLook>,
@@ -96,7 +96,7 @@ pub struct Bar {
     pub gathered: Option<(u16, f64, f64)>,
     /// Groups of the whole meter, longer than `groups` in a pickup.
     #[serde(skip)]
-    whole: Vec<u16>,
+    whole: Vec<u32>,
     /// Shorter bar before the first counted one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pickup: bool,
@@ -161,19 +161,19 @@ fn alone(block: &u16) -> bool {
 impl Bar {
     pub fn new(
         start: usize,
-        groups: Vec<u16>,
+        groups: Vec<u32>,
         numerator: u16,
         denominator: u16,
     ) -> Result<Self, &'static str> {
-        let ticks = groups.iter().map(|n| usize::from(*n)).sum::<usize>();
-        if !(1..=usize::from(MAX_BAR)).contains(&ticks)
+        let ticks = groups.iter().map(|n| *n as usize).sum::<usize>();
+        if !(1..=(MAX_BAR as usize)).contains(&ticks)
             || groups.contains(&0)
             || !matches!(denominator, 2 | 4 | 8 | 16)
-            || usize::from(numerator) * usize::from(WHOLE) != ticks * usize::from(denominator)
+            || usize::from(numerator) * WHOLE as usize != ticks * usize::from(denominator)
         {
             return Err("Ungültige Zählgruppen");
         }
-        let ticks = ticks as u16;
+        let ticks = ticks as u32;
         Ok(Self {
             start,
             whole: groups.clone(),
@@ -216,7 +216,7 @@ impl Bar {
     }
     /// The last `ticks` of this bar as a pickup.
     #[must_use]
-    pub fn into_pickup(mut self, ticks: u16) -> Self {
+    pub fn into_pickup(mut self, ticks: u32) -> Self {
         let mut drop = self.ticks.saturating_sub(ticks);
         while let Some(first) = self.groups.first_mut().filter(|_| drop > 0) {
             if *first > drop {
@@ -239,7 +239,7 @@ impl Bar {
     pub fn middle(&self, line: usize, usual: i8) -> i8 {
         self.clefs.get(line).map_or(usual, |c| c.middle)
     }
-    fn group_end(&self, slot: u16) -> u16 {
+    fn group_end(&self, slot: u32) -> u32 {
         let mut end = 0;
         for g in &self.groups {
             end += g;
@@ -250,7 +250,7 @@ impl Bar {
         end
     }
     /// Page position of a tick, interpolated between columns.
-    pub fn x(&self, tick: u16) -> f64 {
+    pub fn x(&self, tick: u32) -> f64 {
         let next = self.columns.partition_point(|c| c.0 <= tick);
         let next = next.clamp(1, self.columns.len() - 1);
         let ((a, from), (b, to)) = (self.columns[next - 1], self.columns[next]);
@@ -339,7 +339,7 @@ pub type Line<'a> = (i8, &'a [Vec<Entry>]);
 /// Onsets of one bar over all staves with the space each one asks for.
 struct Demand {
     /// Tick, natural distance to the next column.
-    gaps: Vec<(u16, f64)>,
+    gaps: Vec<(u32, f64)>,
     /// Least distances in the same order.
     least: Vec<f64>,
     width: f64,
@@ -440,9 +440,9 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
 /// room to the left and room to the right in page units. Returns the room the
 /// first text needs left of its note and whether anything moved.
 fn spread(
-    mut texts: Vec<(u16, f64, f64)>,
-    end: u16,
-    gaps: &mut [(u16, f64)],
+    mut texts: Vec<(u32, f64, f64)>,
+    end: u32,
+    gaps: &mut [(u32, f64)],
     least: &mut [f64],
 ) -> (f64, bool) {
     texts.sort_by_key(|t| t.0);
@@ -450,7 +450,7 @@ fn spread(
         return (0., false);
     };
     let mut moved = false;
-    let mut widen = |from: u16, to: u16, need: f64| {
+    let mut widen = |from: u32, to: u32, need: f64| {
         let start = gaps.partition_point(|g| g.0 < from);
         let stop = gaps.partition_point(|g| g.0 < to);
         let sum: f64 = gaps[start..stop].iter().map(|g| g.1).sum();
@@ -659,7 +659,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         let per_tick = available / ticks;
         fine |= endless;
         fine |= (begin..end).any(|i| {
-            let share = |tick: u16| f64::from(tick) * per_tick * (1. - 22. / available);
+            let share = |tick: u32| f64::from(tick) * per_tick * (1. - 22. / available);
             let ends = demands[i].gaps.iter().map(|g| g.0).skip(1);
             let ends = ends.chain([bars[i].ticks]);
             let mut gaps = demands[i].gaps.iter().zip(ends).zip(&demands[i].least);
@@ -732,9 +732,9 @@ fn snap(v: f64) -> f64 {
 /// One written event. A rest has no heads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Entry {
-    pub start: u16,
+    pub start: u32,
     /// Sounding length, including the tuplet.
-    pub ticks: u16,
+    pub ticks: u32,
     /// Written value as a power of two, 0 being a whole note.
     pub base: i8,
     pub dotted: u8,
@@ -743,6 +743,8 @@ pub struct Entry {
     /// Lines tied to the next event and lines held from the previous one.
     pub ties: Vec<i8>,
     pub held: Vec<i8>,
+    /// Heads with a tie from a place before the previous ending.
+    pub entering: Vec<i8>,
     /// Number of the tuplet within the bar and voice, 0 outside.
     pub tuplet: u8,
     /// Printed number and what it replaces. Zero hides either.
@@ -833,8 +835,17 @@ impl Face {
             Self::Slash => ('\u{e102}', '\u{e103}', '\u{e101}'),
             Self::Empty => ('\u{e0a5}', '\u{e0a5}', '\u{e0a5}'),
         };
+        match (base, self) {
+            (2, Self::Oval) => return '\u{e0a1}',
+            (1.., Self::Oval) => return '\u{e0a0}',
+            (1.., Self::Cross) => return '\u{e0a6}',
+            (1.., Self::Circled) => return '\u{e0b0}',
+            (1.., Self::Diamond) => return '\u{e0d7}',
+            (1.., Self::Triangle) => return '\u{e0ba}',
+            _ => {}
+        }
         match base {
-            0 => whole,
+            0.. => whole,
             -1 => half,
             _ => black,
         }
@@ -861,8 +872,11 @@ impl Entry {
         own.map_or(Face::Oval, |f| f.1)
     }
     /// An event outside any tuplet.
-    pub fn plain(start: u16, base: i8, dotted: u8, heads: Vec<(i8, i8)>) -> Self {
-        let ticks = WHOLE >> base.unsigned_abs().min(15);
+    pub fn plain(start: u32, base: i8, dotted: u8, heads: Vec<(i8, i8)>) -> Self {
+        let ticks = match base {
+            1.. => WHOLE << base.min(2),
+            _ => WHOLE >> base.unsigned_abs().min(15),
+        };
         Self {
             start,
             ticks: ticks + (ticks - (ticks >> dotted.min(15))),
@@ -878,8 +892,17 @@ impl Entry {
             f64::from(self.heads[self.heads.len() - 1].0) / 2.,
         )
     }
-    fn end(&self) -> u16 {
+    fn end(&self) -> u32 {
         self.start + self.ticks
+    }
+    /// Width of an oval head of this value.
+    fn broad(&self) -> f64 {
+        match self.base {
+            2 => 1.66,
+            1 => 2.4,
+            0 => 1.7,
+            _ => 1.15,
+        }
     }
     /// Beams or flags, 0 from a quarter upwards.
     fn beams(&self) -> usize {
@@ -898,7 +921,7 @@ impl Entry {
 /// Cover every gap with rests. Values start on their own raster and never
 /// hide the groups of a compound or additive meter.
 fn fill(entries: &[Entry], bar: &Bar) -> Result<Vec<Entry>, &'static str> {
-    let unit = WHOLE / bar.denominator.max(8);
+    let unit = WHOLE / u32::from(bar.denominator.max(8));
     let triple = bar.groups.contains(&(3 * unit));
     let mut result = Vec::with_capacity(entries.len() + 4);
     let mut cursor = 0;
@@ -913,7 +936,7 @@ fn fill(entries: &[Entry], bar: &Bar) -> Result<Vec<Entry>, &'static str> {
             let rest = if triple && limit - cursor == 3 * unit {
                 Entry::plain(cursor, if unit == EIGHTH { -2 } else { -3 }, 1, vec![])
             } else {
-                (0..=6)
+                (-2..=6)
                     .map(|n| Entry::plain(cursor, -n, 0, vec![]))
                     .find(|r| cursor.is_multiple_of(r.ticks) && r.end() <= limit)
                     .ok_or("Ungültige Taktbelegung")?
@@ -1014,7 +1037,7 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
                 .collect(),
         );
     }
-    let mut onsets: BTreeMap<u16, Vec<(usize, usize)>> = BTreeMap::new();
+    let mut onsets: BTreeMap<u32, Vec<(usize, usize)>> = BTreeMap::new();
     for (v, notes) in voices.iter().enumerate() {
         for (i, note) in notes.iter().enumerate() {
             onsets.entry(note.entry.start).or_default().push((v, i));
@@ -1144,8 +1167,12 @@ fn settle(voices: &mut [Vec<Note>], places: &[(usize, usize)]) {
     }
     // Sekunden im Akkord brauchen neben der anderen Stimme eigenen Platz.
     let wide = placed.iter().any(|p| has_second(&voices[p.0][p.1].entry));
-    let whole = placed.iter().any(|p| voices[p.0][p.1].entry.base == 0);
-    let width = SHIFT + if wide { 1.06 } else { 0. } + if whole { 0.6 } else { 0. };
+    let whole = placed.iter().any(|p| voices[p.0][p.1].entry.base >= 0);
+    let long = placed.iter().any(|p| voices[p.0][p.1].entry.base == 1);
+    let width = SHIFT
+        + if wide { 1.06 } else { 0. }
+        + if whole { 0.6 } else { 0. }
+        + if long { 0.7 } else { 0. };
     let room = placed.iter().map(|p| p.2).max().unwrap_or(0) as f64 * width;
     for &(v, i, level) in &placed {
         voices[v][i].dx = level as f64 * width;
@@ -1195,7 +1222,7 @@ struct Extent {
 /// Outline of a chord with its signs, for slurs and labels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Span {
-    start: u16,
+    start: u32,
     voice: u8,
     x: f64,
     /// Left edge with accidentals, and the heads without signs.
@@ -1221,7 +1248,7 @@ pub struct Plan {
     #[serde(skip)]
     spans: Vec<Span>,
     #[serde(skip)]
-    columns: Vec<(u16, f64)>,
+    columns: Vec<(u32, f64)>,
     pub glyphs: Vec<(char, f64, f64)>,
     /// Glyphs at 70 % for grace notes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1241,7 +1268,7 @@ pub struct Plan {
 }
 impl Plan {
     /// Position of an onset, which always owns a column in dense bars.
-    fn x(&self, tick: u16) -> f64 {
+    fn x(&self, tick: u32) -> f64 {
         let next = self.columns.partition_point(|c| c.0 <= tick);
         let next = next.clamp(1, self.columns.len() - 1);
         let ((a, from), (b, to)) = (self.columns[next - 1], self.columns[next]);
@@ -1271,8 +1298,8 @@ impl Plan {
             return;
         }
         let event = &note.entry;
-        // Ganze bis Vierundsechzigstel liegen im Zeichensatz hintereinander.
-        let c = char::from_u32(0xe4e3 + u32::from(event.base.unsigned_abs())).unwrap_or(' ');
+        // Longa bis Vierundsechzigstel liegen im Zeichensatz hintereinander.
+        let c = char::from_u32((0xe4e3 - i32::from(event.base)) as u32).unwrap_or(' ');
         let x = self.x(event.start);
         let y = note.rest_y + if event.base == 0 { -1. } else { 0. };
         self.glyph(c, x, y);
@@ -1340,8 +1367,8 @@ impl Plan {
             let x = onset
                 + note.room
                 + event.wider()
-                + if event.base == 0 {
-                    2.1
+                + if event.base >= 0 {
+                    event.broad() + 0.4
                 } else if up && (flag || has_second(event)) {
                     2.6
                 } else {
@@ -1383,15 +1410,17 @@ impl Plan {
                 } else {
                     bar.after / SPACE - origin - if bar.after > bar.right { 0.1 } else { 0.3 }
                 };
-                let from = x + if event.base == 0 { 1.8 } else { 1.25 };
+                let from = x + event.broad() + 0.1;
                 self.curve(from, end.max(from + 0.8), y, above);
             }
             let open = event.signs.iter().any(|s| s.name() == "laissez-vibrer");
             if open && !event.ties.contains(&step) {
-                let from = x + if event.base == 0 { 1.8 } else { 1.25 };
+                let from = x + event.broad() + 0.1;
                 self.curve(from, from + 1.7, y, above);
             }
-            if event.held.contains(&step) && bar.first && event.start == 0 {
+            if event.entering.contains(&step)
+                || event.held.contains(&step) && bar.first && event.start == 0
+            {
                 self.curve(x - 1.9, x - 0.1, y, above);
             }
         }
@@ -1424,10 +1453,15 @@ impl Plan {
                 up: Some(up),
                 stem: None,
             });
-            if e.base == 0 || e.bare {
+            if matches!(e.base, 0 | 1) || e.bare {
                 continue;
             }
-            let side = if up { 1.12 + e.wider() } else { 0.06 };
+            let side = match (e.base, up) {
+                // Der Hals einer Longa steht immer rechts.
+                (2, _) => e.broad() - 0.06,
+                (_, true) => 1.12 + e.wider(),
+                (_, false) => 0.06,
+            };
             let x = self.x(e.start) + note.dx + side;
             // Ab dem dritten Balken wächst der Hals mit.
             let length = 3.5 + 0.75 * e.beams().saturating_sub(2) as f64;
@@ -1619,7 +1653,7 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
         let written = Entry::plain(0, e.base, e.dotted, vec![]).ticks >> u8::from(e.doubled);
         if e.start < cursor.1
             || e.voice > 3
-            || !(-6..=0).contains(&e.base)
+            || !(-6..=2).contains(&e.base)
             || e.dotted > 2
             || e.base - (e.dotted as i8) < -6
             || e.ticks == 0
@@ -1690,7 +1724,7 @@ impl Plan {
                 // Eine Gruppe aus lauter kurzen Werten teilt sich einen Balken.
                 let mut members = notes.iter().filter(|n| n.entry.tuplet == e.tuplet);
                 let mut limit = if e.tuplet > 0 && members.all(|n| n.entry.beams() > 0) {
-                    u16::MAX
+                    u32::MAX
                 } else {
                     bar.group_end(e.start)
                 };
@@ -1837,8 +1871,8 @@ impl MeasureCache {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const E: u16 = EIGHTH;
-    fn eighth(start: u16, step: i8) -> Entry {
+    const E: u32 = EIGHTH;
+    fn eighth(start: u32, step: i8) -> Entry {
         Entry::plain(start * E, -3, 0, vec![(step, 0)])
     }
     /// Width of one eighth in an evenly spaced bar.
@@ -1888,7 +1922,7 @@ mod tests {
         let mut cache = MeasureCache::default();
         for b in &bars[..3] {
             let plan = cache
-                .update_bar(&input[..usize::from(b.ticks / E)], b, 6)
+                .update_bar(&input[..(b.ticks / E) as usize], b, 6)
                 .unwrap();
             let beams: Vec<_> = plan.lines.iter().filter(|l| l.4 == 0.5).collect();
             assert_eq!(beams.len(), b.groups.len());
@@ -1907,7 +1941,7 @@ mod tests {
         let original = cache.update(&[eighth(0, 0)]).unwrap().clone();
         assert!(cache.update(&[eighth(0, 0), eighth(0, 2)]).is_err());
         assert_eq!(cache.plan(), Some(&original));
-        assert!(engrave(&[Entry::plain(u16::MAX, -3, 0, vec![(1, 0)])]).is_err());
+        assert!(engrave(&[Entry::plain(u32::MAX - WHOLE, -3, 0, vec![(1, 0)])]).is_err());
     }
     #[test]
     fn accidentals_cancel_and_beam_slope_is_bounded() {
@@ -1943,8 +1977,7 @@ mod tests {
             for to in -7..=7 {
                 let mut bars: Vec<_> = (0..8)
                     .map(|i| {
-                        let mut bar =
-                            Bar::new(usize::from(WHOLE) * i, vec![2 * E; 4], 4, 4).unwrap();
+                        let mut bar = Bar::new(WHOLE as usize * i, vec![2 * E; 4], 4, 4).unwrap();
                         bar.fifths = if i % 2 == 0 { from } else { to };
                         bar
                     })
@@ -1967,7 +2000,7 @@ mod tests {
     fn accidentals_are_relative_to_the_signature() {
         let mut bar = common();
         bar.key = [1, 0, 0, 1, 0, 0, 0];
-        let note = |start: u16, sign| Entry::plain(start * E, -3, 0, vec![(3, sign)]);
+        let note = |start: u32, sign| Entry::plain(start * E, -3, 0, vec![(3, sign)]);
         // Zeile 3 unter der Mitte ist F4 im Violinschlüssel.
         let count = |notes: &[Entry], middle| {
             let plan = engrave_bar(notes, &bar, middle).unwrap();
@@ -2019,7 +2052,7 @@ mod tests {
     }
     #[test]
     fn dense_bars_widen_and_break_systems_earlier() {
-        let bar = |i: usize| Bar::new(usize::from(WHOLE) * i, vec![2 * E; 4], 4, 4).unwrap();
+        let bar = |i: usize| Bar::new(WHOLE as usize * i, vec![2 * E; 4], 4, 4).unwrap();
         let mut bars: Vec<_> = (0..12).map(bar).collect();
         let mut notes = vec![Vec::new(); 12];
         space_systems(&mut bars);
@@ -2065,7 +2098,7 @@ mod tests {
     #[test]
     fn ties_reach_the_next_bar_and_hide_repeated_signs() {
         let mut bars = [common(), common()];
-        bars[1].start = usize::from(WHOLE);
+        bars[1].start = WHOLE as usize;
         space_systems(&mut bars);
         let mut first = Entry::plain(6 * E, -2, 0, vec![(3, 1)]);
         first.ties = vec![3];
@@ -2087,7 +2120,7 @@ mod tests {
     }
     #[test]
     fn triplets_show_a_number_and_a_bracket_when_needed() {
-        let part = |i: u16, base: i8, heads: Vec<(i8, i8)>| Entry {
+        let part = |i: u32, base: i8, heads: Vec<(i8, i8)>| Entry {
             start: i * 2 * E / 3,
             ticks: 2 * E / 3,
             share: (3, 0),
@@ -2159,7 +2192,7 @@ mod tests {
         assert_eq!(digits(&bar((0, 0), false).1), "");
     }
 
-    fn voiced(start: u16, base: i8, voice: u8, heads: &[(i8, i8)]) -> Entry {
+    fn voiced(start: u32, base: i8, voice: u8, heads: &[(i8, i8)]) -> Entry {
         let entry = Entry::plain(start * E, base, 0, heads.to_vec());
         Entry { voice, ..entry }
     }
@@ -2229,7 +2262,7 @@ mod tests {
     fn stacked_accidentals_stay_clear_of_the_barline() {
         let mut bars: Vec<_> = (0..4)
             .map(|i| Bar {
-                start: usize::from(WHOLE) * i,
+                start: WHOLE as usize * i,
                 ..common()
             })
             .collect();

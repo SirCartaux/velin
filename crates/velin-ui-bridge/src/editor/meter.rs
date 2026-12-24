@@ -28,9 +28,9 @@ pub(super) fn parse(input: &str) -> Result<TimeSignature> {
     let denominator = bottom.parse::<u16>().map_err(|_| syntax)?;
     if !matches!(denominator, 2 | 4 | 8 | 16)
         || count == 0
-        || u32::from(count) * 8 > 12 * u32::from(denominator)
+        || u32::from(count) > 4 * u32::from(denominator)
     {
-        return Err("Nenner 2, 4, 8 oder 16 und höchstens zwölf Achtel je Takt wählen.".into());
+        return Err("Nenner 2, 4, 8 oder 16 und höchstens vier Ganze je Takt wählen.".into());
     }
     let mut rest = parts.collect::<String>();
     if rest.is_empty() {
@@ -44,7 +44,7 @@ pub(super) fn parse(input: &str) -> Result<TimeSignature> {
         .map(|s| s.parse::<u16>().map(|n| (n, denominator)))
         .collect::<std::result::Result<_, _>>()
         .map_err(|_| syntax)?;
-    if groups.len() > 24
+    if groups.len() > 64
         || groups.iter().any(|g| g.0 == 0)
         || groups.iter().map(|g| u32::from(g.0)).sum::<u32>() != u32::from(count)
     {
@@ -61,18 +61,18 @@ pub(super) fn bar(meter: &TimeSignature, start: usize) -> Result<Bar> {
     {
         return Err("Gemischte Nenner werden in der Klavieransicht noch nicht unterstützt.".into());
     }
-    let unit = velin_layout::WHOLE / denominator;
+    let unit = velin_layout::WHOLE / u32::from(denominator);
     let ticks = TickGrid::ticks(meter.duration())?;
     if !(1..=TickGrid::MAX_BAR).contains(&ticks) {
         return Err("Taktlänge außerhalb der Klavieransicht".into());
     }
-    let count = ticks as u16 / unit;
+    let count = (ticks as u32 / unit) as u16;
     let groups = if items.len() > 1 {
-        items.iter().map(|g| g.count() * unit).collect()
+        items.iter().map(|g| u32::from(g.count()) * unit).collect()
     } else {
         let beats = TickGrid::beats(meter)?.into_iter();
         beats
-            .map(u16::try_from)
+            .map(u32::try_from)
             .collect::<std::result::Result<_, _>>()?
     };
     let mut bar = Bar::new(start, groups, count, denominator)?;
@@ -323,11 +323,14 @@ mod tests {
             (0, "0/4"),
             (0, "1/0"),
             (0, "2/4 0+2"),
-            (0, "15/8"),
+            (0, "33/8"),
         ] {
             assert!(change(&mut editor.session, &keep(index, index, false), input).is_err());
             assert_eq!(editor.snapshot()?, before);
         }
+        // Bis zu vier Ganze je Takt sind möglich.
+        change(&mut editor.session, &keep(0, 0, false), "32/8")?;
+        assert_eq!(editor.snapshot()?["bars"][0]["ticks"], 32 * E);
         Ok(())
     }
 }

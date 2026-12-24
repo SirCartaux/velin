@@ -81,6 +81,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void keepsWorkDetails();
     void exportsPartsAndSounds();
     void selectsAcrossStaves();
+    void writesLongValuesAndTargets();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -4243,6 +4244,73 @@ void QtBridgeIntegrationTest::selectsAcrossStaves() {
     QCOMPARE(pitches(0, 0, 96 * E) + pitches(1, 0, 96 * E) + pitches(2, 0, 96 * E), QString());
     key(Qt::Key_Z, Qt::ControlModifier);
     QCOMPARE(pitches(0, 0, 8 * E), upper);
+}
+
+void QtBridgeIntegrationTest::writesLongValuesAndTargets() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 6},
+                {"meter", "16/4"},
+                {"title", "Lange Werte"},
+                {"ensemble", QJsonArray({"flute", "violoncello"})}});
+    QVariant done;
+    QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+    QVERIFY(area);
+    area->forceActiveFocus();
+    // 9 wählt die Longa, 8 die Brevis, danach schreiben Buchstaben.
+    for (const auto [which, letter] :
+         {std::pair{Qt::Key_9, Qt::Key_G}, {Qt::Key_8, Qt::Key_A}, {Qt::Key_8, Qt::Key_H}}) {
+        QTest::keyClick(window, which);
+        QTest::keyClick(window, letter);
+    }
+    QTest::keyClick(window, Qt::Key_Escape);
+    QStringList lengths;
+    for (const auto& item : window->property("stateData").toMap()["events"].toList())
+        lengths.append(item.toMap()[QStringLiteral("length")].toString());
+    QCOMPARE(lengths, QStringList({"2", "1", "1"}));
+    bench.send({{"op", "insert"}, {"staff", 1}, {"slot", 0}, {"pitch", -3}, {"length", 2}});
+    bench.send({{"op", "insert"}, {"staff", 1}, {"slot", 32 * E}, {"pitch", -8}, {"length", 1}});
+    const auto command = [&](const QString& text) {
+        QMetaObject::invokeMethod(window, "formCommand", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, text.toLower()), Q_ARG(QVariant, text));
+        return done.toBool();
+    };
+    window->setProperty("slot", 4 * 32 * E);
+    QVERIFY(command(QStringLiteral("ziel Schluss")));
+    window->setProperty("slot", 32 * E);
+    QVERIFY(command(QStringLiteral("weiter bei Schluss")));
+    const auto form = [&] {
+        return window->property("stateData").toMap()[QStringLiteral("form")].toMap();
+    };
+    QVERIFY(form().isEmpty());
+    bench.shoot(QStringLiteral("long"));
+    // Keine zwei Knöpfe der Leiste überdecken sich.
+    QList<QRectF> tools;
+    const std::function<void(QQuickItem*)> collect = [&](QQuickItem* item) {
+        if (!item->isVisible())
+            return;
+        const auto box = item->mapRectToScene(item->boundingRect());
+        if (item->property("hint").isValid() && box.top() > 52 && box.bottom() < 100)
+            tools.append(box.adjusted(1, 1, -1, -1));
+        for (auto* child : item->childItems())
+            collect(child);
+    };
+    collect(qobject_cast<QQuickWindow*>(window)->contentItem());
+    QVERIFY(tools.size() > 15);
+    for (int i = 0; i < tools.size(); ++i)
+        for (int k = 0; k < i; ++k)
+            QVERIFY(!tools.at(i).intersects(tools.at(k)));
+    window->setProperty("slot", 4 * 32 * E);
+    QVERIFY(command(QStringLiteral("ziel Schluss")));
+    QVERIFY(form()[QStringLiteral("text")].toString().contains(QStringLiteral("Schluss")));
+    // Abspielen geht nicht los, sondern zeigt den Takt mit dem offenen Sprung.
+    QMetaObject::invokeMethod(window, "formReady", Q_RETURN_ARG(QVariant, done));
+    QVERIFY(!done.toBool());
+    QCOMPARE(window->property("slot").toInt(), 32 * E);
 }
 
 int main(int argc, char** argv) {

@@ -262,7 +262,7 @@ impl Editor {
                 let mut bar = meter::bar(m.nominal(), grid.bounds()[i])?;
                 if m.is_pickup() {
                     let ticks = TickGrid::ticks(m.effective_duration())?;
-                    bar = bar.into_pickup(u16::try_from(ticks)?);
+                    bar = bar.into_pickup(u32::try_from(ticks)?);
                 }
                 bar.line = bars::line_name(m.right_barline()).unwrap_or("");
                 Ok(bar)
@@ -296,6 +296,8 @@ impl Editor {
         let mut events = Vec::new();
         let mut lines = Vec::with_capacity(count);
         let ties = notes::Ties::new(score);
+        let entering = velin_playback::entering(score);
+        let later = form::later(score, &grid);
         let mut signs = signs::Signs::read(score)?;
         let mut links = links::Links::read(score)?;
         fonts::choose(place::format(doc, &self.lens).plain);
@@ -333,6 +335,7 @@ impl Editor {
                     let row = line - shown.start;
                     let mut alterations = Vec::new();
                     let (mut tied, mut held) = (Vec::new(), Vec::new());
+                    let mut joined = Vec::new();
                     let mut beyond = 0;
                     let kit = score.instrument_at(line).and_then(|i| i.kit.as_ref());
                     let (mut faces, mut stem, mut strokes) = (Vec::new(), None, Vec::new());
@@ -367,6 +370,10 @@ impl Editor {
                             }
                             if ties.reaches(h.id()) {
                                 held.push(step);
+                            }
+                            if entering.contains(&h.id()) && later.contains(&bar) {
+                                held.push(step);
+                                joined.push(step);
                             }
                             if let Some(stroke) = kit.and_then(|k| k.matching(h)) {
                                 faces.push((step, kit::face(stroke)));
@@ -448,8 +455,8 @@ impl Editor {
                     }
                     events.push(text);
                     let mut entry = velin_layout::Entry {
-                        start: u16::try_from(tick)?,
-                        ticks: u16::try_from(ticks)?,
+                        start: u32::try_from(tick)?,
+                        ticks: u32::try_from(ticks)?,
                         base: e.base_value.exponent(),
                         dotted: e.dots.count(),
                         heads: heights
@@ -459,6 +466,7 @@ impl Editor {
                             .collect(),
                         ties: tied,
                         held,
+                        entering: joined,
                         tuplet: u8::try_from(tuplet)?,
                         share,
                         open: group.is_some_and(|t| t.bracket == TupletBracket::Hide),
@@ -495,7 +503,7 @@ impl Editor {
             let bar = grid.locate(place("slot"))?.0;
             let tick = place("slot") - grid.bounds()[bar];
             let width = labels::chord_width(mark).ceil() as u16;
-            let label = (place("staff"), u16::try_from(tick)?, width);
+            let label = (place("staff"), u32::try_from(tick)?, width);
             bars[bar].labels.push(label);
         }
         place::wrap(doc, &self.lens, &mut bars);

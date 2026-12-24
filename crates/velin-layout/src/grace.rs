@@ -225,7 +225,7 @@ mod tests {
             let list = [entries];
             let mut bars = [bar()];
             layout_systems(&mut bars, &[(6, &list[..])], [0., 0.]);
-            let x = |n: u16| bars[0].x(crate::EIGHTH / 2 * n);
+            let x = |n: u32| bars[0].x(crate::EIGHTH / 2 * n);
             (x(5) - x(4)) / (x(4) - x(3))
         };
         assert!((width(0) - 1.).abs() < 0.01);

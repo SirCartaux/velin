@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Lange Werte und Form (DEC-0073): `TickGrid::LONGEST`, `MAX_BAR` = 4 Ganze, Satzzeiten als `u32`. `FormLinkKind::Place`/`GoTo` mit `name`, `MarkKind::TieIn`, `velin_playback::entering`, `form::later`/`others`. Fenstertest `writesLongValuesAndTargets`.
 - Taktwiederholungen (DEC-0072): `editor/repeats.rs`, Anfrage `again` mit `bars` 1, 2, 4 oder 0. Wer die Partitur hören will, nimmt `repeats::resolve(document)` statt des Dokuments. `Bar.again` unterdrückt die Ganztaktpause, `ScorePage` zeichnet `kind:"again"`.
 - Auswahl (DEC-0071): `editor/block.rs`, `velin-command/src/joined.rs`, Anfragen `block` und `each`. Im Fenster `block`, `picked`, `skip`, `lanes()` und `sendAll()`. `ScorePage::partsAt` nennt alle Teile einer Stelle. Fenstertest `selectsAcrossStaves`.
 - Dateien (DEC-0070): `editor/files.rs` mit `about`, `details`, `versions`, `restore`, `template`, `templates`, `create.template`, `place::adopt` für `style`. Fenster `aboutDialog`, `versionsDialog`, `templateDialog`, `partsDialog`. `VelinBridge::exportParts` schaltet die Ansicht um, der Aufrufer stellt sie wieder her. `PianoOutput::save` schreibt WAV, FLAC und AAC.

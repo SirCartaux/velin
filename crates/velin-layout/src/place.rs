@@ -100,7 +100,7 @@ impl<'a> Sheet<'a> {
     #[must_use]
     pub fn at(&self, slot: usize) -> (usize, f64) {
         let bar = &self.bars[self.bar(slot)];
-        let tick = u16::try_from(slot - bar.start).unwrap_or(bar.ticks);
+        let tick = u32::try_from(slot - bar.start).unwrap_or(bar.ticks);
         (bar.row, bar.x(tick.min(bar.ticks)))
     }
     /// Endet hier ein System?
@@ -111,7 +111,7 @@ impl<'a> Sheet<'a> {
             || {
                 self.bars
                     .last()
-                    .is_none_or(|b| slot > b.start + usize::from(b.ticks) - 1)
+                    .is_none_or(|b| slot > b.start + (b.ticks as usize) - 1)
             },
             |b| b.first,
         )
@@ -136,7 +136,7 @@ impl<'a> Sheet<'a> {
     pub fn slots(&self, row: usize) -> (usize, usize) {
         let bars = self.row(row);
         let last = &self.bars[bars.end - 1];
-        let end = last.start + usize::from(last.ticks);
+        let end = last.start + (last.ticks as usize);
         (self.bars[bars.start].start, end)
     }
     /// Linker und rechter Rand der Musik eines Systems.
@@ -318,7 +318,7 @@ impl<'a> Sheet<'a> {
         let i = self.bar(end.slot);
         let bar = &self.bars[i];
         let tick = end.slot - bar.start;
-        let own = |s: &&super::Span| usize::from(s.start) == tick && s.voice == end.voice;
+        let own = |s: &&super::Span| (s.start as usize) == tick && s.voice == end.voice;
         let span = self.plans[staff][i].spans.iter().find(own)?;
         Some(Outline {
             row: bar.row,
@@ -337,7 +337,7 @@ impl<'a> Sheet<'a> {
             let tick = end.slot - bar.start;
             let spans = &self.plans[staff][i].spans;
             let many = spans.iter().any(|s| s.voice != spans[0].voice);
-            let own = |s: &&super::Span| usize::from(s.start) == tick && s.voice == end.voice;
+            let own = |s: &&super::Span| (s.start as usize) == tick && s.voice == end.voice;
             let span = spans.iter().find(own)?;
             Some((bar.row, bar.origin + span.x * SPACE, *span, many))
         };
@@ -353,7 +353,7 @@ impl<'a> Sheet<'a> {
             !bars.into_iter().all(|i| {
                 let start = self.bars[i].start;
                 let spans = &self.plans[staff][i].spans;
-                let inside = |s: &&super::Span| between.contains(&(start + usize::from(s.start)));
+                let inside = |s: &&super::Span| between.contains(&(start + (s.start as usize)));
                 spans.iter().filter(inside).all(|s| s.up == Some(true))
             })
         };

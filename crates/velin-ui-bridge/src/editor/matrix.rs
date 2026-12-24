@@ -1567,3 +1567,133 @@ fn a_bar_repeat_needs_an_equal_model() {
     );
     refuse(&mut e, 4, 1);
 }
+
+/// Über MusicXML in ein neues Stück und zurück als Text.
+fn exchanged(e: &mut Editor) -> (Editor, String) {
+    let path = std::env::temp_dir().join(format!("{}.musicxml", id().unwrap()));
+    ok(e, json!({"op":"musicxml","path":path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut read = Editor::new().unwrap();
+    let reply = ok(&mut read, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(reply["report"].as_array().map_or(0, Vec::len), 0, "{reply}");
+    (read, text)
+}
+#[test]
+fn ms350_breve_and_longa_last_two_and_four_wholes() {
+    const W: usize = TickGrid::WHOLE;
+    let mut e = new(4, "16/4", &["flute"]);
+    put(&mut e, 0, 0, 3, 2);
+    put(&mut e, 0, 4 * W, 3, 1);
+    put(&mut e, 0, 6 * W, 4, 0);
+    let own = events(&mut e, 0);
+    let spans: Vec<_> = own.iter().map(|e| (e.0, e.1)).collect();
+    assert_eq!(spans, [(0, 4 * W), (4 * W, 2 * W), (6 * W, W)]);
+    let whole = 2 * u64::from(RATE);
+    let notes = heard(&e);
+    let starts: Vec<_> = notes.iter().map(|n| n.start).collect();
+    assert_eq!(starts, [0, 4 * whole, 6 * whole]);
+    assert!(notes[0].end > 3 * whole && notes[0].end <= 4 * whole);
+    // Danach folgt im selben Takt eine ganze Pause, der leere Takt behält seine.
+    let (mut read, text) = exchanged(&mut e);
+    assert!(text.contains("<type>long</type>") && text.contains("<type>breve</type>"));
+    assert_eq!(events(&mut read, 0), own);
+    let mut back = reopened(&mut e);
+    assert_eq!(events(&mut back, 0), own);
+    // Mehr als der Takt fasst, geht nicht hinein.
+    let long = json!({"op":"insert","staff":0,"slot":9*W,"pitch":1,"length":3});
+    assert!(e.request(long.to_string().as_bytes())["error"].is_string());
+}
+#[test]
+fn ms168_a_jump_without_its_target_is_named_and_stops_playback() {
+    const BAR: usize = 4 * Q;
+    let mut e = new(8, "4/4", &["flute"]);
+    for bar in 0..8 {
+        put(&mut e, 0, bar * BAR, bar as i64 - 2, 0);
+    }
+    let form = |e: &mut Editor, kind: &str, bar: usize, name: &str| {
+        ok(
+            e,
+            json!({"op":"form","kind":kind,"first":bar,"last":bar,"name":name}),
+        )
+    };
+    form(&mut e, "goto", 3, "Schluss & Ende");
+    form(&mut e, "place", 6, "Schluss & Ende");
+    assert!(state(&mut e)["form"].is_null());
+    let bars = |e: &Editor| -> Vec<u64> {
+        let all = heard(e);
+        let first = all.iter().map(|n| n.midi).min().unwrap();
+        let scale = [0, 2, 3, 5, 7, 8, 10, 12];
+        all.iter()
+            .map(|n| scale.iter().position(|s| *s == n.midi - first).unwrap() as u64)
+            .collect()
+    };
+    assert_eq!(bars(&e), [0, 1, 2, 3, 6, 7]);
+    let (mut read, _) = exchanged(&mut e);
+    assert_eq!(bars(&read), [0, 1, 2, 3, 6, 7]);
+    assert!(
+        state(&mut read)["marks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["kind"] != "text")
+    );
+    // Rückwärts gilt der Sprung einmal, danach geht es weiter.
+    form(&mut e, "place", 1, "Refrain");
+    form(&mut e, "goto", 7, "Refrain");
+    assert_eq!(bars(&e), [0, 1, 2, 3, 6, 7, 1, 2, 3, 4, 5, 6, 7]);
+    // Ohne Ziel nennt die Diagnose Takt und Namen, die Wiedergabe endet.
+    form(&mut e, "place", 6, "Schluss & Ende");
+    let found = state(&mut e)["form"].clone();
+    assert_eq!(found["bar"], 3);
+    assert!(
+        found["text"].as_str().unwrap().contains("Schluss & Ende"),
+        "{found}"
+    );
+    let score = &e.session.document().scores[0];
+    assert!(Timeline::play(score, 0, 1., Default::default()).is_err());
+    // Ein neues Ziel gleichen Namens schließt den offenen Sprung.
+    form(&mut e, "place", 5, "Schluss & Ende");
+    assert!(state(&mut e)["form"].is_null());
+    let twice = json!({"op":"form","kind":"place","first":2,"last":2,"name":"Refrain"});
+    assert!(e.request(twice.to_string().as_bytes())["error"].is_string());
+}
+#[test]
+fn ms169_only_the_entered_ending_continues_the_tie() {
+    const BAR: usize = 4 * Q;
+    let mut e = new(5, "4/4", &["flute"]);
+    for (bar, pitch) in [(0, 1), (1, 3), (2, 3), (3, 3), (4, 5)] {
+        put(&mut e, 0, bar * BAR, pitch, 0);
+    }
+    ok(
+        &mut e,
+        json!({"op":"form","kind":"volta","first":2,"last":2,"numbers":[1]}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"form","kind":"volta","first":3,"last":3,"numbers":[2]}),
+    );
+    let bar = 2 * u64::from(RATE);
+    let tones = |e: &Editor| -> Vec<(u64, u64)> {
+        heard(e)
+            .iter()
+            .map(|n| (n.start / bar, (n.end - n.start).div_ceil(bar)))
+            .collect()
+    };
+    let apart = (0..7).map(|k| (k, 1)).collect::<Vec<_>>();
+    assert_eq!(tones(&e), apart);
+    let tie = json!({"op":"tie","staff":0,"slot":BAR,"length":0});
+    ok(&mut e, tie.clone());
+    // Stammteil und erste Klammer, dann Stammteil und zweite Klammer.
+    let joined = [(0, 1), (1, 2), (3, 1), (4, 2), (6, 1)];
+    assert_eq!(tones(&e), joined);
+    let (read, text) = exchanged(&mut e);
+    assert_eq!(text.matches("<tie type=\"stop\"/>").count(), 2);
+    assert_eq!(tones(&read), joined);
+    assert_eq!(tones(&reopened(&mut e)), joined);
+    // Ohne erste Klammer mit gleichem Ton bleibt nur der Bogen in die zweite.
+    ok(&mut e, tie);
+    assert_eq!(tones(&e), apart);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(tones(&e), joined);
+}

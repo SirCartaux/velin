@@ -183,8 +183,8 @@ Window {
     function whereText() {
         if(slot>=stateData.end)return "Ende des Stücks"
         const b=currentBar, beat=1+(slot-b.start)*b.denominator/whole
-        const names=["Ganze","Halbe","Viertel","Achtel","Sechzehntel","Zweiunddreißigstel","Vierundsechzigstel"]
-        const what=!selected ? "frei":["","punktierte ","doppelt punktierte "][selected.dotted]+names[-selected.length]+" "+(selected.pitches.length ? selected.pitches.map(pitchName).join(" "):"Pause")
+        const names=["Longa","Brevis","Ganze","Halbe","Viertel","Achtel","Sechzehntel","Zweiunddreißigstel","Vierundsechzigstel"]
+        const what=!selected ? "frei":["","punktierte ","doppelt punktierte "][selected.dotted]+names[2-selected.length]+" "+(selected.pitches.length ? selected.pitches.map(pitchName).join(" "):"Pause")
         return barTitle(barOf(slot))+", Schlag "+(+beat.toFixed(2)).toString().replace(".",",")+", Stimme "+(voice+1)+", "+lineName(staff)+", "+what
     }
     function tellPlace() {
@@ -682,13 +682,18 @@ Window {
         return send({op:"breaks",list:list})
     }
     // Wiederholungen, Klammern und Sprünge gelten für ganze Takte.
+    // Öffnet das Befehlsfeld mit einem Anfang, der nur noch zu ergänzen ist.
+    function ask(start) { commands.open(); query.text=start }
     function form(kind,more) {
         if(proof)return false
         const at=Math.min(slot,stateData.end-1)
         const change={op:"form",kind:kind,first:barOf(at),last:barOf(rangeEnd>at ? rangeEnd:at)}
         return send(Object.assign(change,more || {}))
     }
-    function formCommand(input) {
+    function formCommand(input,plain) {
+        // Der Name behält seine Schreibweise.
+        const named=/^(ziel|weiter bei|springe zu|sprung zu)\s+(.+)$/i.exec(plain || input)
+        if(named)return form(named[1].toLowerCase()==="ziel" ? "place":"goto",{name:named[2].trim()})
         const found=input.match(/^(wiederholung|klammer|volta|segno|coda|fine|zur coda|d\.? ?c\.?|da capo|d\.? ?s\.?|dal segno|ohne form)(?: +al +(fine|coda))?((?: *[0-9]+[.,]?)*)$/)
         if(!found)return null
         const numbers=(found[3].match(/[0-9]+/g) || []).map(Number), until=found[2] ? {until:found[2]}:{}
@@ -1289,7 +1294,7 @@ Window {
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
-    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Find]; onActivated: {commands.open();query.text="suche "} }
+    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Find]; onActivated: root.ask("suche ") }
     Shortcut { sequences: [StandardKey.New]; onActivated: root.guard("new") }
 
     function insertBars(after,count) {
@@ -1690,7 +1695,7 @@ Window {
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
         const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl"}
-        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl"}
+        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",place:"Sprungziel"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
     onChosenPartChanged: if(chosenPart)rangeEnd=-1
@@ -2669,7 +2674,7 @@ Window {
             commands.close()
             return
         }
-        const formed=formCommand(input)
+        const formed=formCommand(input,text.trim())
         if(formed!==null){
             if(formed)commands.close()
             return
@@ -3312,15 +3317,18 @@ Window {
             Tool { text: "Pause"; chosen: root.rest && root.writing; onClicked: {root.rest=!root.rest; root.writing=true} }
             Divider {}
             Repeater {
-                model: ["\ue1d2","\ue1d3","\ue1d5","\ue1d7","\ue1d9","\ue1db","\ue1dd"]
+                model: ["\ue1d1","\ue1d0","\ue1d2","\ue1d3","\ue1d5","\ue1d7","\ue1d9","\ue1db","\ue1dd"]
                 delegate: Tool {
                     required property int index
                     required property string modelData
-                    visible: index<4 || root.width>=[0,0,0,0,1024,1200,1280][index] || chosen
+                    readonly property int power: 2-index
+                    // Longa und Brevis brauchen einen Takt, der sie fasst.
+                    visible: power>0 ? root.currentBar && root.currentBar.ticks>=root.whole*Math.pow(2,power) || chosen
+                                     : index<6 || root.width>=[1024,1200,1280][index-6]+(root.currentBar && root.currentBar.ticks>=2*root.whole ? 180:0) || chosen
                     text: modelData; music: true; width: 32
-                    hint: ["Ganze (7)","Halbe (6)","Viertel (5)","Achtel (4)","Sechzehntel (3)","Zweiunddreißigstel (2)","Vierundsechzigstel (1)"][index]
-                    chosen: root.length === -index
-                    onClicked: root.selectDuration(-index)
+                    hint: ["Longa (9)","Brevis (8)","Ganze (7)","Halbe (6)","Viertel (5)","Achtel (4)","Sechzehntel (3)","Zweiunddreißigstel (2)","Vierundsechzigstel (1)"][index]
+                    chosen: root.length === power
+                    onClicked: root.selectDuration(power)
                 }
             }
             Divider {}
@@ -3417,13 +3425,15 @@ Window {
             Row {
                 visible: !!root.selected
                 Repeater {
-                    model: ["1","1/2","1/4","1/8","1/16","1/32","1/64"]
+                    model: ["4","2","1","1/2","1/4","1/8","1/16","1/32","1/64"]
                     delegate: Tool {
                         required property int index
                         required property string modelData
+                        readonly property int power: 2-index
+                        visible: power<1 || root.currentBar && root.currentBar.ticks>=root.whole*Math.pow(2,power) || chosen
                         text: modelData; width: 38; small: true
-                        chosen: !!root.selected && root.selected.length===-index
-                        onClicked: root.send({op:"resize",staff:root.staff,voice:root.voice,slot:root.slot,length:-index,dotted:Math.min(root.selected.dotted,6-index)})
+                        chosen: !!root.selected && root.selected.length===power
+                        onClicked: root.send({op:"resize",staff:root.staff,voice:root.voice,slot:root.slot,length:power,dotted:Math.min(root.selected.dotted,6+power)})
                     }
                 }
             }
@@ -4019,7 +4029,7 @@ Window {
             }
             else if (key===Qt.Key_Delete || key===Qt.Key_Backspace) root.erase()
             else if (key===Qt.Key_T && !event.isAutoRepeat) root.toggleTie()
-            else if (key>=Qt.Key_1 && key<=Qt.Key_7) root.selectDuration(key-Qt.Key_7)
+            else if (key>=Qt.Key_1 && key<=Qt.Key_9) root.selectDuration(key-Qt.Key_7)
             else if (key===Qt.Key_Period || key===Qt.Key_Colon)root.toggleDot(event.modifiers & Qt.ShiftModifier ? 2:1)
             else if (key===Qt.Key_Plus || key===Qt.Key_Equal || key===Qt.Key_Minus) root.alter(key===Qt.Key_Plus ? 1:key===Qt.Key_Minus ? -1:0)
             else if (root.writing && key===Qt.Key_0) root.writeAt(root.staff,root.slot,0,true,true)
@@ -4220,8 +4230,8 @@ Window {
             Text {
                 readonly property var pos: sheet.ghost
                 visible: root.writing && !!pos
-                text: root.rest ? ["\ue4e3","\ue4e4","\ue4e5","\ue4e6","\ue4e7","\ue4e8","\ue4e9"][-root.length]
-                     : pos && pos.glyphs ? pos.glyphs[Math.min(2,-root.length)]:root.length===0 ? "\ue0a2":root.length===-1 ? "\ue0a3":"\ue0a4"
+                text: root.rest ? ["\ue4e1","\ue4e2","\ue4e3","\ue4e4","\ue4e5","\ue4e6","\ue4e7","\ue4e8","\ue4e9"][2-root.length]
+                     : pos && pos.glyphs ? pos.glyphs[Math.max(0,Math.min(2,-root.length))]:root.length===2 ? "\ue0a1":root.length===1 ? "\ue0a0":root.length===0 ? "\ue0a2":root.length===-1 ? "\ue0a3":"\ue0a4"
                 font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
                 color: root.ink; opacity: 0.4
                 x: pos ? sheet.xPos(pos.slot)*sheet.unit : 0
@@ -4777,6 +4787,8 @@ Window {
                     }
                     Menu {
                         title:"Sprünge"
+                        MenuItem { text:"Benanntes Ziel …     /ziel";onTriggered:root.ask("ziel ") }
+                        MenuItem { text:"Sprung zum Ziel …     /weiter bei";onTriggered:root.ask("weiter bei ") }
                         MenuItem { text:"Segno";onTriggered:root.form("segno") }
                         MenuItem { text:"Coda";onTriggered:root.form("coda") }
                         MenuItem { text:"Fine";onTriggered:root.form("fine") }
@@ -4821,7 +4833,7 @@ Window {
                         MenuItem { text:"Zeichen entfernen     /faulenzer aus";onTriggered:root.repeatBars(0) }
                     }
                     MenuItem { text:"Pausenblock hier teilen oder verbinden";enabled:root.gathers;onTriggered:root.breakRest() }
-                    MenuItem { text:"Formzeichen entfernen";enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
+                    MenuItem { text:"Formzeichen entfernen";enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump","place"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
                     MenuSeparator {}
                     MenuItem { objectName:"removeBars";text:root.rangeEnd>root.slot && root.barOf(root.rangeEnd)>root.barOf(root.slot) ? "Takte entfernen":"Takt entfernen";enabled:root.barOf(root.slot)>0 || root.lead>0;onTriggered:root.removeBars() }
                 }

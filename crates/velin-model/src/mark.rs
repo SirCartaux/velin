@@ -84,6 +84,8 @@ pub enum MarkKind {
     RestBreak,
     /// Wiederholt die Takte davor. Die Zahl nennt ein, zwei oder vier Takte.
     BarRepeat,
+    /// Haltebogen aus dem Stammteil in den ersten Ton einer späteren Klammer.
+    TieIn,
 }
 
 impl MarkKind {
@@ -91,7 +93,7 @@ impl MarkKind {
     #[must_use]
     pub const fn anchor_kind(self) -> MarkAnchorKind {
         match self {
-            Self::Fingering => MarkAnchorKind::Head,
+            Self::Fingering | Self::TieIn => MarkAnchorKind::Head,
             Self::Articulation | Self::Ornament | Self::Tremolo | Self::Lyric | Self::Breath => {
                 MarkAnchorKind::Event
             }

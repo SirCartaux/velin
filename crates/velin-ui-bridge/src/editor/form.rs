@@ -17,6 +17,10 @@ pub(super) enum Kind {
     ToCoda,
     DaCapo,
     DalSegno,
+    /// Benanntes Ziel und der Sprung dorthin.
+    Place,
+    #[serde(rename = "goto")]
+    GoTo,
     /// Entfernt alle Formzeichen der Takte.
     Clear,
 }
@@ -32,6 +36,9 @@ pub(super) struct Change {
     numbers: Vec<u8>,
     /// `fine` oder `coda`.
     until: Option<String>,
+    /// Name eines freien Ziels.
+    #[serde(default)]
+    name: String,
 }
 
 /// Eintrag mit Taktnummern statt Ankern.
@@ -69,12 +76,20 @@ fn connect(links: &mut [FormLink]) {
         let first = found.next()?.id();
         found.next().is_none().then_some(first)
     };
+    let places: Vec<_> = links
+        .iter()
+        .filter(|l| l.kind == FormLinkKind::Place)
+        .map(|l| (l.name.clone(), l.id()))
+        .collect();
     let segno = only([FormLinkKind::Segno, FormLinkKind::DoubleSegno]);
     let coda = only([FormLinkKind::Coda, FormLinkKind::DoubleCoda]);
     for link in links.iter_mut().filter(|l| l.target.is_none()) {
         match link.kind {
             FormLinkKind::DalSegno => link.target = segno,
             FormLinkKind::ToCoda => link.target = coda,
+            FormLinkKind::GoTo => {
+                link.target = places.iter().find(|p| p.0 == link.name).map(|p| p.1);
+            }
             _ => {}
         }
     }
@@ -195,6 +210,31 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Change) -> Result<(
             toggle(&mut links, same(kind), point(kind, from)?);
             release(&mut links);
         }
+        Kind::Place | Kind::GoTo => {
+            let name = wanted.name.trim();
+            if name.is_empty() || name.chars().count() > 40 {
+                return Err("Nenne das Sprungziel, etwa: ziel Refrain.".into());
+            }
+            let (kind, bar) = match wanted.kind {
+                Kind::Place => (FormLinkKind::Place, from),
+                _ => (FormLinkKind::GoTo, last),
+            };
+            let taken = |l: &&FormLink| l.kind == kind && l.name.as_deref() == Some(name);
+            let old = known.iter().find(|e| e.link.kind == kind && e.from == bar);
+            let equal = old.is_some_and(|o| o.link.name.as_deref() == Some(name));
+            if kind == FormLinkKind::Place && !equal && links.iter().any(|l| taken(&l)) {
+                return Err(format!("Ein Ziel „{name}“ gibt es schon.").into());
+            }
+            if let Some(old) = old {
+                links.retain(|l| l.id() != old.link.id());
+            }
+            if !equal {
+                let mut link = point(kind, bar)?;
+                link.name = Some(name.to_owned());
+                links.push(link);
+            }
+            release(&mut links);
+        }
         // Diese Zeichen wirken am Ende des letzten gewählten Takts.
         Kind::Fine | Kind::ToCoda | Kind::DaCapo | Kind::DalSegno => {
             let kind = match wanted.kind {
@@ -281,6 +321,28 @@ pub(super) fn barlines(score: &Score, grid: &TickGrid<'_>, bars: &mut [Bar]) {
         }
     }
 }
+/// Erste Takte aller Klammern, die nicht unmittelbar auf ihren Stammteil folgen.
+pub(super) fn later(score: &Score, grid: &TickGrid<'_>) -> Vec<usize> {
+    let Ok(form) = Form::read(score, grid) else {
+        return Vec::new();
+    };
+    let endings = form.blocks.iter().flat_map(|b| b.endings.iter().skip(1));
+    endings.map(|e| e.from).collect()
+}
+/// Beginn der weiteren Klammern, wenn an `slot` die erste einer Reihe beginnt.
+pub(super) fn others(score: &Score, grid: &TickGrid<'_>, slot: usize) -> Vec<usize> {
+    let bounds = grid.bounds();
+    let Ok(form) = Form::read(score, grid) else {
+        return Vec::new();
+    };
+    let own = |e: &velin_playback::form::Ending| bounds[e.from] == slot;
+    let block = form
+        .blocks
+        .iter()
+        .find(|b| b.endings.first().is_some_and(own));
+    let rest = block.into_iter().flat_map(|b| b.endings.iter().skip(1));
+    rest.map(|e| bounds[e.from]).collect()
+}
 /// Klammern und Sprungzeichen für Satz und Fenster.
 pub(super) fn labels(score: &Score, grid: &TickGrid<'_>) -> Vec<Value> {
     let known = entries(score, grid);
@@ -321,6 +383,8 @@ pub(super) fn labels(score: &Score, grid: &TickGrid<'_>) -> Vec<Value> {
             FormLinkKind::Coda | FormLinkKind::DoubleCoda => with("coda", "\u{E048}".into()),
             FormLinkKind::Fine => with("jump", "Fine".into()),
             FormLinkKind::ToCoda => with("jump", "Zur Coda".into()),
+            FormLinkKind::Place => with("place", link.name.clone()?),
+            FormLinkKind::GoTo => with("jump", format!("Weiter bei {}", link.name.clone()?)),
             FormLinkKind::DaCapo => with("jump", format!("D.C.{until}")),
             FormLinkKind::DalSegno => with("jump", format!("D.S.{until}")),
         }

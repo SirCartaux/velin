@@ -83,6 +83,8 @@ impl Report {
 struct Head {
     tone: Tone,
     tied: bool,
+    /// Ein Bogen endet hier.
+    stops: bool,
     /// Name und Nummer eines Übergangs und ob er hier beginnt.
     glides: Vec<(&'static str, String, bool)>,
 }
@@ -137,7 +139,7 @@ type Voices = BTreeMap<(usize, usize), Vec<Vec<Item>>>;
 
 /// Wert mit genau dieser Länge, sofern es ihn gibt.
 fn value(ticks: usize) -> Option<(i8, u8)> {
-    let all = (TickGrid::SHORTEST..=0).flat_map(|n| [(n, 0), (n, 1), (n, 2)]);
+    let all = (TickGrid::SHORTEST..=TickGrid::LONGEST).flat_map(|n| [(n, 0), (n, 1), (n, 2)]);
     all.rev()
         .find(|&(n, dotted)| TickGrid::value(n, dotted) == Ok(ticks))
 }
@@ -145,7 +147,7 @@ fn value(ticks: usize) -> Option<(i8, u8)> {
 fn split(mut ticks: usize) -> Option<Vec<(i8, u8, usize)>> {
     let mut parts = Vec::new();
     while ticks > 0 {
-        let all = (TickGrid::SHORTEST..=0).flat_map(|n| [(n, 0), (n, 1)]);
+        let all = (TickGrid::SHORTEST..=TickGrid::LONGEST).flat_map(|n| [(n, 0), (n, 1)]);
         let sizes = all.filter_map(|v| Some((TickGrid::value(v.0, v.1).ok()?, v)));
         let (size, (base, dotted)) = sizes.filter(|s| s.0 <= ticks).max()?;
         parts.push((base, dotted, size));
@@ -551,6 +553,7 @@ fn keys(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
     Ok(())
 }
 fn form(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
+    let mut places = Vec::new();
     let Some(part) = parts.first() else {
         return Ok(());
     };
@@ -600,10 +603,19 @@ fn form(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
                 _ => {}
             }
         }
-        for sound in measure.children.iter().flat_map(|c| {
-            let own = (c.name == "sound").then_some(c);
-            own.into_iter().chain(c.all("sound"))
-        }) {
+        for (name, onward) in measure.children.iter().filter_map(place_of) {
+            let kind = if onward { "goto" } else { "place" };
+            places.push(json!({"op":"form","kind":kind,"first":bar,"last":bar,"name":name}));
+        }
+        for sound in measure
+            .children
+            .iter()
+            .filter(|c| place_of(c).is_none())
+            .flat_map(|c| {
+                let own = (c.name == "sound").then_some(c);
+                own.into_iter().chain(c.all("sound"))
+            })
+        {
             for (name, kind) in [
                 ("segno", "segno"),
                 ("coda", "coda"),
@@ -639,6 +651,7 @@ fn form(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
         }
         wanted.push(jump);
     }
+    wanted.append(&mut places);
     for command in wanted {
         if command["last"].as_u64().unwrap_or(0) as usize >= count || work.ask(command).is_err() {
             work.report.add("Wiederholungen oder Sprünge");
@@ -810,13 +823,13 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         work.report.add("Schläge ohne Tonhöhe");
                         continue;
                     };
-                    let tied = node
-                        .all("tie")
-                        .any(|t| t.attribute("type") == Some("start"));
+                    let ties = |kind| node.all("tie").any(|t| t.attribute("type") == Some(kind));
+                    let (tied, stops) = (ties("start"), ties("stop"));
                     if let Some(own) = list[bar].last_mut().filter(|i| i.start == at) {
                         own.heads.push(Head {
                             tone,
                             tied,
+                            stops,
                             glides: glides(node),
                         });
                     }
@@ -909,7 +922,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                     let all = ["fine", "tocoda", "dacapo", "dalsegno"];
                                     all.iter().any(|name| s.attribute(name).is_some())
                                 });
-                                if text.is_empty() || jump {
+                                if text.is_empty() || jump || place_of(node).is_some() {
                                     continue;
                                 }
                                 let mut lines = node.all("direction-type");
@@ -1271,6 +1284,7 @@ const ACCIDENTALS: [(&str, i64); 6] = [
 fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<()> {
     let by = transposition(part.node);
     let score = document.scores[0].clone();
+    let later = super::form::later(&score, &TickGrid::new(&score)?);
     let grid = TickGrid::new(&score)?;
     for (&(line, voice), bars) in &part.voices {
         let staff = score.staff_at(part.first + line).ok_or("Zeile fehlt")?.id();
@@ -1366,6 +1380,10 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                                 let anchor = MarkAnchor::TwoHeads { first, second: own };
                                 let none = MarkParameters::None;
                                 work.mark(MarkKind::Tie, anchor, MarkScope::Default, none)?;
+                            } else if head.stops && k == 0 && later.contains(&bar) {
+                                let anchor = MarkAnchor::Head { head_id: own };
+                                let none = MarkParameters::None;
+                                work.mark(MarkKind::TieIn, anchor, MarkScope::Default, none)?;
                             }
                             for (name, number, starts) in &head.glides {
                                 let key = (*name, number.as_str());
@@ -1741,8 +1759,9 @@ fn glides(node: &Node) -> Vec<(&'static str, String, bool)> {
 }
 /// Bezeichnung eines Werts in MusicXML.
 fn kind_of(base: i8) -> &'static str {
-    ["whole", "half", "quarter", "eighth", "16th", "32nd", "64th"]
-        [usize::from(base.unsigned_abs()).min(6)]
+    [
+        "long", "breve", "whole", "half", "quarter", "eighth", "16th", "32nd", "64th",
+    ][usize::try_from(2 - base).unwrap_or(0).min(8)]
 }
 /// Alle Zeichen, nach Ereignis und Kopf geordnet.
 struct Index<'a> {
@@ -1754,6 +1773,8 @@ struct Index<'a> {
     /// Instrument, Set und Schlag je Kennung.
     strokes: HashMap<ObjectId, (usize, &'a Kit, &'a Stroke)>,
     repeats: Vec<repeats::Sign>,
+    /// Köpfe mit einem Bogen aus dem Stammteil.
+    entering: std::collections::HashSet<ObjectId>,
 }
 impl<'a> Index<'a> {
     fn stroke(&self, head: &NoteHead) -> Option<(usize, &'a Kit, &'a Stroke)> {
@@ -1771,6 +1792,7 @@ pub(super) fn export(document: &Document) -> Result<String> {
         links: links::written(score)?,
         strokes: HashMap::new(),
         repeats: repeats::active(score)?,
+        entering: velin_playback::entering(score),
     };
     for (i, part) in score.instruments.iter().enumerate() {
         if let Some(kit) = &part.kit {
@@ -2101,7 +2123,8 @@ fn note(
             }
             out.leaf("duration", ticks);
             let (stop, start) = head.map_or((false, false), |h| {
-                (index.ties.reaches(h.id()), index.ties.leaves(h.id()))
+                let stop = index.ties.reaches(h.id()) || index.entering.contains(&h.id());
+                (stop, index.ties.leaves(h.id()))
             });
             for (wanted, kind) in [(stop, "stop"), (start, "start")] {
                 if wanted {
@@ -2548,6 +2571,20 @@ fn harmony(out: &mut Out, text: &str, by: Transposition, offset: usize) -> Resul
         Ok(())
     })
 }
+/// Beginn eines Sprungs zu einem benannten Ziel.
+const ONWARD: &str = "Weiter bei ";
+/// Name eines freien Ziels und ob die Angabe dorthin springt. Segno und Dal
+/// Segno anderer Programme tragen ihren Namen nie im Text.
+fn place_of(direction: &Node) -> Option<(String, bool)> {
+    let sound = direction.child("sound")?;
+    let mut words = direction.all("direction-type").flat_map(|t| t.all("words"));
+    let words = words.next()?.text().trim().to_owned();
+    if sound.attribute("segno") == Some(words.as_str()) {
+        return Some((words, false));
+    }
+    let name = words.strip_prefix(ONWARD)?;
+    (sound.attribute("dalsegno") == Some(name)).then(|| (name.to_owned(), true))
+}
 /// Sprünge eines Takts: ob sie am Anfang stehen, Zeichen und Wirkung.
 fn form_marks(score: &Score, bar: usize) -> Vec<(bool, String, String)> {
     let start = TimeAnchor::measure_start(score.measures[bar].id());
@@ -2578,7 +2615,18 @@ fn form_marks(score: &Score, bar: usize) -> Vec<(bool, String, String)> {
                 words(&format!("D.S.{until}")),
                 "dalsegno=\"1\"".into(),
             ),
-            _ => return None,
+            FormLinkKind::Place | FormLinkKind::GoTo => {
+                let name = velin_format::xml::escape(link.name.as_deref()?);
+                match link.kind {
+                    FormLinkKind::Place => (true, words(&name), format!("segno=\"{name}\"")),
+                    _ => (
+                        false,
+                        words(&format!("{ONWARD}{name}")),
+                        format!("dalsegno=\"{name}\""),
+                    ),
+                }
+            }
+            FormLinkKind::Repeat | FormLinkKind::Volta => return None,
         })
     })
     .collect()

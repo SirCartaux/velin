@@ -504,7 +504,8 @@ fn form(marks: &mut [Value], sheet: &mut Sheet<'_>) {
         let text = mark["value"].as_str().unwrap_or("").to_owned();
         let target = mark["kind"] == "segno" || mark["kind"] == "coda";
         let ends = mark["kind"] == "jump" || mark["kind"] == "times";
-        if !target && !ends {
+        let named = mark["kind"] == "place";
+        if !target && !ends && !named {
             continue;
         }
         let style = if target {
@@ -518,7 +519,7 @@ fn form(marks: &mut [Value], sheet: &mut Sheet<'_>) {
         } else {
             fonts::width(&text, size, style)
         };
-        let (row, x) = if target {
+        let (row, x) = if target || named {
             let (row, left, _) = sheet.walls(number(mark, "slot"));
             (row, left - 4.)
         } else {
