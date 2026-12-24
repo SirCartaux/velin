@@ -48,11 +48,11 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE void lift(const QString& name, qreal x, qreal y, bool visible);
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
     Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24);
-    /// Installierte Instrumente für den Mischer.
-    Q_INVOKABLE QVariantList instruments() const;
+    /// Installierte Instrumente oder Effekte für den Mischer.
+    Q_INVOKABLE QVariantList instruments(bool effects = false) const;
     /// Lädt die Instrumente der Partitur, zurück kommt eine Meldung.
     Q_INVOKABLE QString loadInstruments();
-    Q_INVOKABLE QString showInstrument(int strip);
+    Q_INVOKABLE QString showInstrument(int strip, int place = -1);
     /// Schreibt geänderte Einstellungen der Instrumente in die Partitur.
     Q_INVOKABLE bool storeInstruments();
     /// Verbindet die MIDI-Tastaturen dieses Rechners.

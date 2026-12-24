@@ -530,6 +530,10 @@ Eine Ganze hat 20160 statt 192 Schritte. Damit sind Teilungen durch 3, 5, 7 und 
 
 Ein Instrument mit Set trägt seine Schläge selbst (`Instrument.kit`). Jeder Kopf verweist mit `percussion_id` auf seinen Schlag, geschriebener Platz und Klang werden daraus abgeleitet. Deshalb wirken neue Plätze und Klänge sofort auf vorhandene Noten, ohne deren Kennungen zu ändern. Eine Schlagzeugzeile nimmt nur Schläge auf, andere Zeilen nur Töne. Das prüft das Modell beim Speichern und Öffnen. Auf demselben Platz steht je Stimme und Zeitpunkt nur ein Schlag, ein zweiter ersetzt ihn. Bei anderer Dauer dient die erste freie Stimme, nichts wird gekürzt. Schläge klingen frei aus, nur eine gemeinsame Dämpfgruppe beendet sie. Der Klang kommt aus dem ersten Schlagzeug der Klangbank von macOS, ohne Klangbank erklingt der Ersatzton. Set und Pads werden mit der Partitur gespeichert, noch nicht als eigenes Profil.
 
+### DEC-0062 — Effektkette vor dem Regler
+
+Jeder Kanalzug, auch Hall und Summe, trägt bis zu 16 Effekte (`MixerTrack.inserts`). Der Klang läuft von oben nach unten hindurch und danach in Regler, Panorama und Hallanteil. Eigene Effekte sind Equalizer, Kompressor und Echo. Fremde Audio Units bekommen über `velin_editor_effect` (ABI 5) je Block den Klang ihres Zugs und verändern ihn an Ort und Stelle. Der Mischer rechnet seitdem blockweise, höchstens 512 Frames. Reglerwerte und Überbrücken wirken gleitend im laufenden Klang. Hinzufügen, Entfernen und Umordnen setzen die Wiedergabe an derselben Stelle neu an, weil neue Effekte Speicher brauchen und der Audiothread keinen anfordert. Ein unbekannter oder nicht installierter Effekt lässt den Klang unverändert und bleibt in der Datei. Die Verzögerung fremder Effekte wird noch nicht ausgeglichen. Die Zugbreite bleibt 88, das Panel ist mit 290 statt 264 etwas höher, damit Effekte und Hall eigene Zeilen haben.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -262,7 +262,8 @@ Window {
     property var levels: []
     function loadMixer() {
         if(!mixerOpen)return
-        const next=JSON.parse(velinBridge.request('{"op":"mixer"}')).strips || []
+        const reply=JSON.parse(velinBridge.request('{"op":"mixer"}')), next=reply.strips || []
+        if(!effects.length)effects=reply.effects || []
         if(JSON.stringify(next)!==JSON.stringify(strips))strips=next
     }
     function mix(strip,change,live) {
@@ -272,10 +273,11 @@ Window {
     }
     // Instrument eines Kanalzugs: eigener Klang oder ein installiertes Plugin.
     property int voiceStrip: 0
-    function chooseVoice(strip) {
+    function chooseVoice(strip,effects) {
         voiceStrip=strip
         voicePicker.search=""
-        voicePicker.all=velinBridge.instruments()
+        voicePicker.effects=!!effects
+        voicePicker.all=velinBridge.instruments(!!effects)
         voicePicker.open()
     }
     function assignVoice(id,name) {
@@ -285,6 +287,34 @@ Window {
         const problem=velinBridge.loadInstruments()
         if(problem)warning=problem
         else if(id)warning=velinBridge.hasOutput() ? velinBridge.showInstrument(voiceStrip):""
+    }
+    // Effektkette eines Zugs. Regler wirken sofort, ein anderer Aufbau setzt
+    // die Wiedergabe an derselben Stelle neu an.
+    property var effects: []
+    property int rackStrip: 0
+    readonly property var rack: (strips[rackStrip] || {}).inserts || []
+    function openRack(strip) { rackStrip=strip; rackDialog.open() }
+    function changeRack(action,change,live) {
+        const command=Object.assign({op:"rack",strip:rackStrip,action:action},change)
+        if(live){velinBridge.request(JSON.stringify(Object.assign({live:true},command)));return true}
+        if(action==="knob" || action==="bypass")return send(command)
+        const at=playing && !paused ? looped ? playedFrom:Math.max(0,playingSlot):-1
+        stopPlayback()
+        if(!send(command))return false
+        loadMixer()
+        const problem=velinBridge.loadInstruments()
+        if(at>=0)startAt(at,0,null)
+        if(problem)warning=problem
+        return true
+    }
+    function addEffect(kind,id,name) {
+        if(!changeRack("add",{kind:kind,id:id || "",name:name || ""}))return
+        if(id && !warning && velinBridge.hasOutput())warning=velinBridge.showInstrument(rackStrip,rack.length-1)
+    }
+    function knobText(knob,value) {
+        if(knob.unit==="dB")return (value>0 ? "+":"")+(value/10).toFixed(1).replace(".",",")+" dB"
+        if(knob.unit===":1")return (value/10).toFixed(1).replace(".",",")+" : 1"
+        return value+" "+knob.unit
     }
     function clearLevels() { levels=[] }
     function meter() {
@@ -341,7 +371,10 @@ Window {
         // Ein gewählter Bereich begrenzt die Wiedergabe.
         const stop=fromBeginning ? null:rangeStop
         const start=again>=0 ? again:stop===null && (fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>slot)) ? 0:slot
-        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:countIn,stop:stop}))
+        startAt(start,countIn,stop)
+    }
+    function startAt(start,count,stop) {
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:count,stop:stop}))
         warning=velinBridge.play(start,speed,-1)
         if(!warning){playedFrom=start;playingSlot=start;playingAt=start;playing=true;keepVisible()}
     }
@@ -2219,6 +2252,8 @@ Window {
         objectName: "voicePicker"
         property var all: []
         property string search: ""
+        /// Sucht Effekte statt Instrumente.
+        property bool effects: false
         readonly property var own: root.strips[root.voiceStrip] || {name:"",plugin:null}
         readonly property var found: voicePicker.all.filter(p=>(p.name+" "+p.maker).toLowerCase().includes(voicePicker.search.trim().toLowerCase()))
         parent: Overlay.overlay; anchors.centerIn: parent
@@ -2226,18 +2261,18 @@ Window {
         background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
         onOpened: voiceSearch.forceActiveFocus()
         onClosed: area.forceActiveFocus()
-        function pick(id,name) { close(); root.assignVoice(id,name) }
+        function pick(id,name) { close(); if(effects)root.addEffect("plugin",id,name); else root.assignVoice(id,name) }
         contentItem: Item {
-            Text { text: "Instrument für "+voicePicker.own.name; color: root.ink; font.pixelSize: 15; font.weight: Font.DemiBold; width: parent.width; elide: Text.ElideRight }
+            Text { text: (voicePicker.effects ? "Effekt für ":"Instrument für ")+voicePicker.own.name; color: root.ink; font.pixelSize: 15; font.weight: Font.DemiBold; width: parent.width; elide: Text.ElideRight }
             Row {
-                y: 28; spacing: 6
+                y: 28; spacing: 6; visible: !voicePicker.effects
                 Tool { objectName: "ownVoice"; text: "Klang von Vélin"; hint: "Eingebauten Klang verwenden"; chosen: !voicePicker.own.plugin; onClicked: voicePicker.pick("","") }
                 Tool { visible: !!voicePicker.own.plugin; text: "Fenster öffnen"; hint: "Klänge und Regler von "+voicePicker.own.plugin; onClicked: {voicePicker.close();root.warning=velinBridge.showInstrument(root.voiceStrip)} }
             }
             FormField {
                 id: voiceSearch
                 objectName: "voiceSearch"
-                y: 68; width: parent.width; height: 34; text: voicePicker.search; onTextEdited: voicePicker.search=text
+                y: voicePicker.effects ? 34:68; width: parent.width; height: 34; text: voicePicker.search; onTextEdited: voicePicker.search=text
                 Text { visible: !voiceSearch.text; x: 10; height: parent.height; verticalAlignment: Text.AlignVCenter; text: "Audio Unit suchen"; color: root.muted; font.pixelSize: 13 }
                 Keys.onDownPressed: voiceList.incrementCurrentIndex()
                 Keys.onUpPressed: voiceList.decrementCurrentIndex()
@@ -2246,7 +2281,7 @@ Window {
             ListView {
                 id: voiceList
                 objectName: "voiceList"
-                y: 110; width: parent.width; height: parent.height-y; clip: true
+                y: voicePicker.effects ? 76:110; width: parent.width; height: parent.height-y; clip: true
                 model: voicePicker.found; currentIndex: 0
                 ScrollBar.vertical: ScrollBar {}
                 delegate: Rectangle {
@@ -2259,17 +2294,89 @@ Window {
                     HoverHandler { id: voiceHover }
                     TapHandler { onTapped: voicePicker.pick(parent.modelData.id,parent.modelData.name) }
                 }
-                Text { visible: voicePicker.found.length===0; anchors.centerIn: parent; text: "Kein Instrument gefunden"; color: root.muted; font.pixelSize: 13 }
+                Text { visible: voicePicker.found.length===0; anchors.centerIn: parent; text: voicePicker.effects ? "Kein Effekt gefunden":"Kein Instrument gefunden"; color: root.muted; font.pixelSize: 13 }
+            }
+        }
+    }
+    // Effektkette eines Zugs. Das Fenster bleibt beim Hören offen.
+    Popup {
+        id: rackDialog
+        objectName: "rackDialog"
+        readonly property var own: root.strips[root.rackStrip] || {name:""}
+        parent: Overlay.overlay
+        x: Math.round((parent.width-width)/2); y: Math.max(108,Math.round((parent.height-height)/2)-60)
+        width: 440; height: Math.min(parent.height-y-20,Math.max(200,rackList.contentHeight+132)); padding: 16
+        focus: true; closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
+        onClosed: area.forceActiveFocus()
+        contentItem: Item {
+            Text { text: "Effekte  ·  "+rackDialog.own.name; color: root.ink; font.pixelSize: 15; font.weight: Font.DemiBold; width: parent.width-40; elide: Text.ElideRight }
+            Tool { objectName: "rackClose"; anchors.right: parent.right; y: -6; text: "×"; hint: "Schließen"; onClicked: rackDialog.close() }
+            Text { visible: root.rack.length===0; y: 44; width: parent.width; text: "Der Klang läuft von oben nach unten durch die Effekte und dann in den Regler."; wrapMode: Text.WordWrap; color: root.muted; font.pixelSize: 13 }
+            ListView {
+                id: rackList
+                objectName: "rackList"
+                y: 34; width: parent.width; height: parent.height-y-44; clip: true; spacing: 8
+                boundsBehavior: Flickable.StopAtBounds
+                model: root.rack.length
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    id: unit
+                    required property int index
+                    readonly property var insert: root.rack[index] || {kind:"",name:"",on:true,values:[]}
+                    readonly property var knobs: (root.effects.find(e=>e.kind===insert.kind) || {knobs:[]}).knobs
+                    objectName: "unit"+index
+                    width: ListView.view.width; height: 40+(knobs.length ? knobs.length*28+6:0); radius: 10
+                    color: root.dark ? "#363636":"#f0f0f0"
+                    Tool { objectName: "power"+unit.index; x: 4; y: 4; width: 44; text: unit.insert.on ? "An":"Aus"; chosen: unit.insert.on; hint: unit.insert.on ? "Überbrücken":"Einschalten"; onClicked: root.changeRack("bypass",{place:unit.index,on:unit.insert.on}) }
+                    Text { x: 58; height: 40; width: parent.width-x-(ends.width+8); text: unit.insert.name; elide: Text.ElideRight; color: unit.insert.on ? root.ink:root.muted; font.pixelSize: 13; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter }
+                    Row {
+                        id: ends
+                        anchors.right: parent.right; anchors.rightMargin: 4; y: 4
+                        Tool { visible: unit.insert.kind==="plugin"; text: "Öffnen"; hint: "Fenster von "+unit.insert.name; onClicked: {root.stopPlayback();root.warning=velinBridge.showInstrument(root.rackStrip,unit.index)} }
+                        Tool { objectName: "up"+unit.index; text: "↑"; hint: "Früher im Klangweg"; enabled: unit.index>0; onClicked: root.changeRack("move",{place:unit.index,to:unit.index-1}) }
+                        Tool { objectName: "down"+unit.index; text: "↓"; hint: "Später im Klangweg"; enabled: unit.index<root.rack.length-1; onClicked: root.changeRack("move",{place:unit.index,to:unit.index+1}) }
+                        Tool { objectName: "drop"+unit.index; text: "×"; hint: unit.insert.name+" entfernen"; onClicked: root.changeRack("remove",{place:unit.index}) }
+                    }
+                    Repeater {
+                        model: unit.knobs.length
+                        delegate: Item {
+                            id: turn
+                            required property int index
+                            readonly property var knob: unit.knobs[index]
+                            readonly property int amount: unit.insert.values[index] ?? knob.home
+                            y: 40+index*28; width: unit.width; height: 28; opacity: unit.insert.on ? 1:0.5
+                            Text { x: 14; height: 28; text: turn.knob.name; color: root.muted; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                            Control {
+                                id: dial
+                                objectName: "knob"+unit.index+"-"+turn.index
+                                x: 110; width: parent.width-x-90; height: 28
+                                from: turn.knob.least; to: turn.knob.most; now: turn.amount; home: turn.knob.home
+                                label: turn.knob.name+" "+unit.insert.name
+                                onPicked: (amount,live)=>root.changeRack("knob",{place:unit.index,knob:turn.index,value:amount},live)
+                            }
+                            Text { anchors.right: parent.right; anchors.rightMargin: 14; height: 28; text: root.knobText(turn.knob,Math.round(dial.value)); color: root.ink; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+                }
+            }
+            Row {
+                anchors.bottom: parent.bottom; spacing: 2; enabled: root.rack.length<16
+                Repeater {
+                    model: root.effects
+                    delegate: Tool { required property var modelData; objectName: "add-"+modelData.kind; text: "+ "+modelData.name; hint: modelData.name+" anhängen"; onClicked: root.addEffect(modelData.kind) }
+                }
+                Tool { objectName: "add-plugin"; text: "+ Audio Unit …"; hint: "Installierten Effekt anhängen"; onClicked: root.chooseVoice(root.rackStrip,true) }
             }
         }
     }
     component Channel: Item {
         id: channel
         required property int index
-        readonly property var strip: root.strips[index] || {name:"",kind:"part",volume:0,home:0,pan:0,hall:null,hall_home:-180,mute:false,solo:false,plugin:null}
+        readonly property var strip: root.strips[index] || {name:"",kind:"part",volume:0,home:0,pan:0,hall:null,hall_home:-180,mute:false,solo:false,plugin:null,inserts:[]}
         readonly property var peaks: root.levels[index] || []
         function decibels(tenths) { return (tenths>0 ? "+":"")+(tenths/10).toFixed(1).replace(".",",")+" dB" }
-        width: 88; height: 232
+        width: 88; height: 258
         Text {
             id: channelName
             x: 8; width: parent.width-16; height: 28
@@ -2286,9 +2393,19 @@ Window {
             hint: "Instrument von "+channel.strip.name+" wählen"
             onClicked: root.chooseVoice(channel.index)
         }
+        Tool {
+            objectName: "rack"+channel.index
+            readonly property int count: channel.strip.inserts.length
+            readonly property bool off: count>0 && channel.strip.inserts.every(e=>!e.on)
+            x: 4; y: 54; width: parent.width-8; height: 24; small: true
+            text: count===0 ? "Effekte":count===1 ? channel.strip.inserts[0].name:count+" Effekte"
+            chosen: count>0 && !off; opacity: count>0 && !off ? 1:0.6
+            hint: count ? channel.strip.inserts.map(e=>e.name+(e.on ? "":" (aus)")).join(" → "):"Effekte für "+channel.strip.name
+            onClicked: root.openRack(channel.index)
+        }
         Control {
             objectName: "pan"+channel.index
-            x: 10; y: 82; width: parent.width-20; height: 24
+            x: 10; y: 108; width: parent.width-20; height: 24
             from: -100; to: 100; now: channel.strip.pan
             label: "Panorama "+channel.strip.name
             shown: value===0 ? "Mitte":(value<0 ? "L ":"R ")+Math.abs(Math.round(value))
@@ -2297,17 +2414,17 @@ Window {
         Control {
             objectName: "hall"+channel.index
             visible: channel.strip.hall!==null
-            x: 38; y: 56; width: parent.width-48; height: 24
+            x: 38; y: 82; width: parent.width-48; height: 24
             from: -600; to: 120; now: channel.strip.hall ?? -600; home: channel.strip.hall_home
             label: "Hall "+channel.strip.name
             shown: value<=-600 ? "Hall aus":"Hall "+channel.decibels(Math.round(value))
             onPicked: (amount,live)=>root.mix(channel.index,{hall:amount},live)
         }
-        Text { visible: channel.strip.hall!==null; x: 10; y: 56; height: 24; text: "Hall"; color: root.muted; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
+        Text { visible: channel.strip.hall!==null; x: 10; y: 82; height: 24; text: "Hall"; color: root.muted; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
         Control {
             objectName: "fader"+channel.index
             orientation: Qt.Vertical
-            x: 14; y: 108; width: 28; height: 70
+            x: 14; y: 134; width: 28; height: 70
             from: -600; to: 120; now: channel.strip.volume; home: channel.strip.home
             label: "Pegel "+channel.strip.name
             onPicked: (amount,live)=>root.mix(channel.index,{volume:amount},live)
@@ -2318,7 +2435,7 @@ Window {
                 id: bar
                 required property int index
                 readonly property var side: channel.peaks[index] || {level:-600,top:-600,over:false}
-                x: 54+index*8; y: 108; width: 5; height: 70; radius: 2
+                x: 54+index*8; y: 134; width: 5; height: 70; radius: 2
                 color: root.separator
                 Rectangle {
                     anchors.bottom: parent.bottom; width: parent.width; radius: 2
@@ -2330,12 +2447,12 @@ Window {
             }
         }
         Text {
-            y: 180; width: parent.width; height: 22
+            y: 206; width: parent.width; height: 22
             text: channel.decibels(channel.strip.volume); color: root.muted; font.pixelSize: 11
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
         }
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter; y: 203; spacing: 4
+            anchors.horizontalCenter: parent.horizontalCenter; y: 229; spacing: 4
             Tool { objectName: "mute"+channel.index; width: 32; height: 26; text: "M"; hint: channel.strip.name+" stumm"; chosen: channel.strip.mute; onClicked: root.mix(channel.index,{mute:!channel.strip.mute},false) }
             Tool { objectName: "solo"+channel.index; visible: channel.strip.kind==="part" || channel.strip.kind==="chords"; width: 32; height: 26; text: "S"; hint: channel.strip.name+" allein"; chosen: channel.strip.solo; onClicked: root.mix(channel.index,{solo:!channel.strip.solo},false) }
         }
@@ -2628,7 +2745,7 @@ Window {
         id: mixerPanel
         objectName: "mixerPanel"
         x: 0; y: parent.height-32-height; z: 1
-        width: parent.width; height: 264
+        width: parent.width; height: 290
         visible: root.mixerOpen && !root.proof
         color: root.surface
         Rectangle { width: parent.width; height: 1; color: root.separator }

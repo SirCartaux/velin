@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(line(&e, 2, 0), [(0, 96 * U, vec![48])]);
         let tempi = score.marks.iter().filter(|m| m.kind == MarkKind::Tempo);
         assert_eq!(tempi.count(), 2);
-        assert!(e.player(0, 1., None, false, Vec::new()).is_some());
+        assert!(e.player(0, 1., None, false, Guests::default()).is_some());
         ask(&mut e, json!({"op":"undo"}));
     }
     /// Wiederholung, Tempoverlauf und zwei Instrumente in Spielreihenfolge.

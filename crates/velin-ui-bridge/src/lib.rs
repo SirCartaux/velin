@@ -20,7 +20,7 @@
 use std::ffi::c_char;
 
 /// Version der C-ABI-Schnittstelle.
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 
 static CORE_VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
 static APPLICATION_NAME: &[u8] = "Vélin\0".as_bytes();
@@ -54,7 +54,7 @@ use std::ffi::{CStr, CString, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Opaque editor session.
-pub struct VelinEditor(editor::Editor, Vec<Guest>);
+pub struct VelinEditor(editor::Editor, Vec<Guest>, Vec<Insert>);
 
 /// Key pressed or, with velocity 0, released at a frame of the block.
 #[repr(C)]
@@ -125,6 +125,50 @@ pub unsafe extern "C" fn velin_editor_instrument(
         context,
     }));
 }
+/// Changes `frames` interleaved stereo frames in place, at most 512, on the
+/// audio thread.
+pub type VelinEffect = unsafe extern "C" fn(*mut c_void, *mut f32, u32);
+#[derive(Clone, Copy)]
+struct Insert {
+    strip: u16,
+    place: u16,
+    render: VelinEffect,
+    context: *mut c_void,
+}
+// SAFETY: The caller of `velin_editor_effect` guarantees a context that one
+// audio thread at a time may use.
+unsafe impl Send for Insert {}
+impl velin_audio::Effect for Insert {
+    fn render(&mut self, sound: &mut [[f32; 2]]) {
+        let frames = sound.len() as u32;
+        // SAFETY: The buffer lives for the call and has the stated length.
+        unsafe { (self.render)(self.context, sound.as_mut_ptr().cast(), frames) }
+    }
+}
+/// Let a foreign effect work at a place of a mixer strip's rack in players
+/// created later. Without a function the place passes the sound unchanged.
+///
+/// # Safety
+/// As for `velin_editor_instrument`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_editor_effect(
+    editor: *mut VelinEditor,
+    strip: u16,
+    place: u16,
+    render: Option<VelinEffect>,
+    context: *mut c_void,
+) {
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return;
+    };
+    editor.2.retain(|e| (e.strip, e.place) != (strip, place));
+    editor.2.extend(render.map(|render| Insert {
+        strip,
+        place,
+        render,
+        context,
+    }));
+}
 
 /// Create a piano document or return null on initialization failure.
 #[unsafe(no_mangle)]
@@ -132,7 +176,7 @@ pub extern "C" fn velin_editor_new() -> *mut VelinEditor {
     catch_unwind(|| {
         editor::Editor::new()
             .ok()
-            .map(|e| Box::into_raw(Box::new(VelinEditor(e, Vec::new()))))
+            .map(|e| Box::into_raw(Box::new(VelinEditor(e, Vec::new(), Vec::new()))))
     })
     .ok()
     .flatten()
@@ -202,6 +246,14 @@ pub unsafe extern "C" fn velin_player_new(
                 Box::new(Hosted(*g, [VelinKey::default(); 64]));
             (g.channel, own)
         });
+        let effects = editor.2.iter().map(|e| {
+            let own: Box<dyn velin_audio::Effect> = Box::new(*e);
+            (e.strip, e.place, own)
+        });
+        let guests = editor::Guests {
+            instruments: guests.collect(),
+            effects: effects.collect(),
+        };
         editor
             .0
             .player(
@@ -209,7 +261,7 @@ pub unsafe extern "C" fn velin_player_new(
                 speed,
                 usize::try_from(preview).ok(),
                 preview == -2,
-                guests.collect(),
+                guests,
             )
             .map(|p| Box::into_raw(Box::new(VelinPlayer(p))))
     }))

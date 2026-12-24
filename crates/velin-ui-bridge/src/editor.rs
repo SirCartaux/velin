@@ -181,6 +181,8 @@ enum Request {
     /// Fremde Instrumente je Kanalzug oder die Einstellungen eines Zugs.
     Voices {
         strip: Option<usize>,
+        /// Platz in der Effektkette, ohne Angabe das Instrument.
+        place: Option<usize>,
     },
     /// Setzt das Instrument eines Kanalzugs.
     Voice(mixer::Voice),
@@ -233,6 +235,8 @@ enum Request {
     Mixer,
     Meters,
     Mix(mixer::Change),
+    /// Effekte eines Kanalzugs.
+    Rack(mixer::Rack),
     /// Teilt die Mehrtaktpause vor einem Takt oder verbindet sie wieder.
     RestBreak {
         staff: usize,
@@ -612,6 +616,7 @@ impl Editor {
             Request::Form(change) => form::change(&mut self.session, &change)?,
             Request::Repeats { on } => self.linear = !on,
             Request::Mix(change) => self.mix(&change)?,
+            Request::Rack(change) => self.rack(change)?,
             Request::Clef { staff, slot, text } => {
                 clefs::change(&mut self.session, staff, slot, &text)?;
             }
@@ -729,7 +734,7 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
-            Request::Voices { strip } => self.voices(strip)?,
+            Request::Voices { strip, place } => self.voices(strip, place)?,
             Request::Recorded { on } => {
                 self.bank = if on { sounds::bank() } else { None };
                 self.hall = on;
@@ -767,6 +772,10 @@ impl Editor {
             Request::Meters => self.meters(),
             Request::Mix(change) if change.live => {
                 self.mix(&change)?;
+                Value::Null
+            }
+            Request::Rack(change) if change.live() => {
+                self.rack(change)?;
                 Value::Null
             }
             Request::Transport(transport) => {
@@ -817,6 +826,12 @@ impl Editor {
     }
 }
 
+/// Was fremde Klangerzeuger und Effekte zu einer Wiedergabe beitragen.
+#[derive(Default)]
+pub(crate) struct Guests {
+    pub instruments: Vec<(u16, Box<dyn velin_audio::Instrument>)>,
+    pub effects: Vec<velin_audio::Placed>,
+}
 impl Editor {
     pub(crate) fn player(
         &self,
@@ -824,7 +839,7 @@ impl Editor {
         speed: f64,
         preview: Option<usize>,
         export: bool,
-        guests: Vec<(u16, Box<dyn velin_audio::Instrument>)>,
+        guests: Guests,
     ) -> Option<velin_audio::Player> {
         let score = self.session.document().scores.first()?;
         let first = self.lens.staves(score).start;
@@ -851,7 +866,8 @@ impl Editor {
         let sounds = velin_audio::Sounds {
             bank: self.bank.clone(),
             programs: programs.collect(),
-            guests,
+            guests: guests.instruments,
+            effects: guests.effects,
         };
         Some(velin_audio::Player::with(timeline.ok()?, desk, sounds))
     }

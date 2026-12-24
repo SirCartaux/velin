@@ -4,11 +4,13 @@
 #![forbid(unsafe_code)]
 mod bank;
 mod desk;
+mod effect;
 mod hall;
 use bank::Tone;
 pub use bank::{Bank, DRUMS};
-pub use desk::Desk;
 use desk::Strips;
+pub use desk::{Desk, Placed};
+pub use effect::{Effect, Kind, Knob, Slot};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 use velin_playback::{RATE, Timeline};
@@ -48,6 +50,8 @@ pub struct Sounds {
     pub programs: Vec<u8>,
     /// Channels played by foreign instruments.
     pub guests: Vec<(u16, Box<dyn Instrument>)>,
+    /// Foreign effects, each with its strip and place in the rack.
+    pub effects: Vec<Placed>,
 }
 struct Guest {
     instrument: Box<dyn Instrument>,
@@ -187,7 +191,7 @@ impl Player {
     }
     /// Play with recorded sounds and foreign instruments.
     pub fn with(mut timeline: Timeline, desk: Arc<Desk>, sounds: Sounds) -> Self {
-        let strips = Strips::new(&desk);
+        let strips = Strips::new(&desk, sounds.effects);
         let own = sounds.guests.into_iter();
         let guests: Vec<_> = own
             .map(|(channel, own)| Guest::new(channel, own, &timeline, strips.index(channel)))
@@ -197,9 +201,8 @@ impl Player {
         } else {
             0
         };
-        // Nach 1,4 s liegt der Hall 60 dB tiefer.
-        let tail = if timeline.cycle.is_none() && desk.rings() {
-            TAIL + TAIL / 2
+        let tail = if timeline.cycle.is_none() {
+            tail.max(desk.tail())
         } else {
             tail
         };
@@ -358,27 +361,31 @@ impl Player {
             for guest in &mut self.guests {
                 guest.render(self.frame, count);
             }
-            for (i, pair) in pairs[done..done + count].iter_mut().enumerate() {
-                self.step(bank.as_deref());
+            for i in 0..count {
+                self.step(i, bank.as_deref());
                 for guest in &self.guests {
                     let [left, right] = guest.out[i];
-                    self.strips.add(guest.strip, (left, right));
-                }
-                *pair = self.strips.mix();
-                let left = self.end + self.tail - self.frame;
-                if self.tail > 0 && left < FADE {
-                    let fade = left as f32 / FADE as f32;
-                    *pair = pair.map(|v| v * fade);
+                    self.strips.add(guest.strip, i, (left, right));
                 }
                 self.frame += 1;
+            }
+            let out = &mut pairs[done..done + count];
+            self.strips.mix(out);
+            for (i, pair) in out.iter_mut().rev().enumerate() {
+                let left = self.end + self.tail - self.frame + i as u64 + 1;
+                if self.tail == 0 || left >= FADE {
+                    break;
+                }
+                let fade = left as f32 / FADE as f32;
+                *pair = pair.map(|v| v * fade);
             }
             done += count;
         }
         self.strips.store(&self.desk);
         n
     }
-    /// Every own voice at the current frame.
-    fn step(&mut self, bank: Option<&Bank>) {
+    /// Every own voice at the current frame, `at` in its block.
+    fn step(&mut self, at: usize, bank: Option<&Bank>) {
         let mut j = 0;
         while j < self.count {
             if self.active[j].end <= self.frame {
@@ -397,7 +404,7 @@ impl Player {
         }
         for voice in &mut self.active[..self.count] {
             let sample = voice.play(self.frame, bank);
-            self.strips.add(voice.strip, sample);
+            self.strips.add(voice.strip, at, sample);
         }
     }
 }
@@ -433,6 +440,7 @@ mod tests {
                 bank: Bank::read(&bank::sample(1000)).map(Arc::new),
                 programs: vec![40, 40],
                 guests: Vec::new(),
+                effects: Vec::new(),
             };
             Player::with(line(None), Arc::new(Desk::new(&[[1.; 2]; 3])), sounds)
         };
@@ -469,6 +477,7 @@ mod tests {
         let log = Log::default();
         let sounds = Sounds {
             guests: vec![(1, Box::new(Probe(log.clone())))],
+            effects: Vec::new(),
             ..Sounds::default()
         };
         // Der Zug des Gasts ist halb so laut.

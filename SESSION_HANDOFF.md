@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Effekte (DEC-0062): `velin-audio/src/effect.rs` und `desk.rs`, Bearbeitung `editor/mixer.rs::rack`, Audio Units `Instruments.mm::change`. Prüfung in `mixesInstruments` und `hostsAudioUnits`. Offen: Latenzausgleich, Aux 2, eigener Hilfsprozess für Plugins, VST3 (SDK-Zustimmung nötig).
 - Schlagwerk (DEC-0061): Modell `velin-model/src/kit.rs`, Katalog `velin_instruments::beats`, Bearbeitung `editor/kit.rs` und `notes::strike`, MusicXML `editor/strokes.rs`, Klang `velin_playback::drums` und `Bank` mit Programm 128. Fenstertest `writesDrums`. Offen: Handsatz R/L, Pressewirbel, eigenes Profil speichern, einlinige Zeilen.
 - Teilungen (DEC-0060): `TickGrid::WHOLE = 20160`, `notes::divide`, `start_tuplet`, `shrink`, `Entry.share`, `clock.rs`. Beispiele in Tests rechnen mit `U = WHOLE / 192`. Test `dividesValues`.
 - MIDI-Tastatur (DEC-0059): `MidiInput.mm`, `notes::enter`, `Timeline::strike`, Fenster `enterKeys`. Tests `entersPlayedChords`, `readsMidiDevices` (virtuelle Geräte).

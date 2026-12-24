@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define VELIN_ABI_VERSION 4u
+#define VELIN_ABI_VERSION 5u
 
 /*
  * Gibt die ABI-Version zurück. Ein C++-Aufrufer muss diesen Wert gegen
@@ -60,6 +60,11 @@ typedef void (*VelinInstrument)(void* context, const VelinKey* keys, uint32_t co
                                 uint32_t frames);
 void velin_editor_instrument(VelinEditor* editor, uint16_t channel, VelinInstrument render,
                              void* context);
+/* Foreign effect at one place of a mixer strip's rack, under the same rules.
+ * It changes all frames in place. A null function removes it. */
+typedef void (*VelinEffect)(void* context, float* stereo, uint32_t frames);
+void velin_editor_effect(VelinEditor* editor, uint16_t strip, uint16_t place, VelinEffect render,
+                         void* context);
 
 /* Independent, immutable score snapshot. Create on GUI thread. previewStaff
  * -2 plays the piece for a file, -1 as chosen by the "transport" request (then

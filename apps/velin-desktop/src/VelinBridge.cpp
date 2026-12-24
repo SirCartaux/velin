@@ -186,8 +186,8 @@ QJsonObject VelinBridge::ask(const QJsonObject& command) {
     const auto text = QJsonDocument(command).toJson(QJsonDocument::Compact);
     return QJsonDocument::fromJson(request(QString::fromUtf8(text)).toUtf8()).object();
 }
-QVariantList VelinBridge::instruments() const {
-    return Instruments::available();
+QVariantList VelinBridge::instruments(bool effects) const {
+    return Instruments::available(effects);
 }
 QString VelinBridge::loadInstruments() {
     const auto op = QStringLiteral("op");
@@ -195,15 +195,17 @@ QString VelinBridge::loadInstruments() {
     const auto voices = ask({{op, kind}})[kind].toArray();
     if (m_exporting && !m_instruments->empty())
         return QStringLiteral("Die Audiodatei entsteht gerade, danach geht es weiter.");
-    return m_instruments->sync(voices, [&](int strip) {
-        return ask({{op, kind}, {QStringLiteral("strip"), strip}})[QStringLiteral("state")]
-            .toString();
+    return m_instruments->sync(voices, [&](int strip, int place) {
+        QJsonObject wanted{{op, kind}, {QStringLiteral("strip"), strip}};
+        if (place >= 0)
+            wanted[QStringLiteral("place")] = place;
+        return ask(wanted)[QStringLiteral("state")].toString();
     });
 }
-QString VelinBridge::showInstrument(int strip) {
+QString VelinBridge::showInstrument(int strip, int place) {
     stop();
     const auto problem = loadInstruments();
-    return problem.isEmpty() ? m_instruments->show(strip) : problem;
+    return problem.isEmpty() ? m_instruments->show(strip, place) : problem;
 }
 bool VelinBridge::storeInstruments() {
     bool any = false;
@@ -212,15 +214,24 @@ bool VelinBridge::storeInstruments() {
     for (const auto& value : voices) {
         const auto voice = value.toObject();
         const auto strip = voice[QStringLiteral("strip")];
-        const auto state = m_instruments->changed(strip.toInt());
+        const auto place = voice[QStringLiteral("place")];
+        const auto state = m_instruments->changed(strip.toInt(), place.toInt(-1));
         if (state.isEmpty())
             continue;
+        any = true;
+        if (place.isDouble()) {
+            ask({{QStringLiteral("op"), QStringLiteral("rack")},
+                 {QStringLiteral("action"), QStringLiteral("state")},
+                 {QStringLiteral("strip"), strip},
+                 {QStringLiteral("place"), place},
+                 {QStringLiteral("state"), state}});
+            continue;
+        }
         ask({{QStringLiteral("op"), QStringLiteral("voice")},
              {QStringLiteral("strip"), strip},
              {QStringLiteral("id"), voice[QStringLiteral("id")]},
              {QStringLiteral("name"), voice[QStringLiteral("name")]},
              {QStringLiteral("state"), state}});
-        any = true;
     }
     if (any) {
         stop();

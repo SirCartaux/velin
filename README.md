@@ -71,6 +71,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | ⌘2 bis ⌘9 | Duole, Triole, Quartole, Quintole, Sextole, Septole und Nonole. In der Auswahl teilt derselbe Befehl den Einsatz neu, noch einmal gedrückt fasst er ihn zusammen. Freie Verhältnisse wie `7:5` gehen über `/`. Zahl, Verhältnis und Klammer stehen im Menü der Taste. |
 | Schlagzeugzeile | Unter der Partitur liegen die Pads. „Anhören“ spielt nur, „Schreiben“ setzt den gewählten Notenwert, „Akkord“ bleibt an der Stelle bis „Weiter“. Beim Schreiben gehen auch die Buchstaben auf den Pads (B Bassdrum, S Snare, H und O Hi-Hat …), mit ⇧ kommt ein Schlag zum vorigen dazu. MIDI-Pads und Klicks ins System setzen dieselben Schläge. |
 | `/set` | Set anpassen: Name, Klang, Taste, MIDI-Taste, Platz, Kopf, Stimme, Hals und Dämpfung je Schlag. Ziehen tauscht Pads. `/pads` blendet die Leiste ein und aus. |
+| „Effekte“ im Mischer | Öffnet die Effektkette des Zugs mit bis zu 16 Plätzen. Equalizer, Kompressor und Echo bringt Vélin mit, „Audio Unit …“ sucht in den installierten Effekten. „An“ überbrückt, die Pfeile ändern die Reihenfolge, ein Doppelklick auf einen Regler stellt die Vorgabe her. Regler wirken beim Hören sofort. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

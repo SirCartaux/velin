@@ -43,7 +43,7 @@ mod tests {
                 json!({"op":"strike","staff":0,"slot":0,"midi":[38, 63],"length":-1})
             };
             ask(&mut e, note);
-            let mut player = e.player(0, 1., None, false, Vec::new()).unwrap();
+            let mut player = e.player(0, 1., None, false, Guests::default()).unwrap();
             let mut sound = vec![0.; 48_000];
             player.render(&mut sound);
             let loud = (sound.iter().map(|x| x * x).sum::<f32>() / 48_000.).sqrt();

@@ -53,6 +53,44 @@ mod shared {
     }
 }
 
+/// Ein Platz in der Effektkette eines Streifens.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Insert {
+    id: ObjectId,
+    /// Art des eigenen Effekts oder `plugin`. Unbekannte Arten bleiben stumm
+    /// erhalten.
+    pub kind: String,
+    /// Reglerwerte in der Reihenfolge der Art, fehlende stehen auf Vorgabe.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<i32>,
+    /// Fremder Effekt mit seinen Einstellungen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<Plugin>,
+    /// Überbrückt, der Klang geht unverändert hindurch.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bypassed: bool,
+}
+impl Insert {
+    /// Höchstzahl der Plätze je Streifen.
+    pub const MOST: usize = 16;
+    /// Ein aktiver Effekt mit den Vorgaben seiner Art.
+    #[must_use]
+    pub fn new(id: ObjectId, kind: impl Into<String>) -> Self {
+        Self {
+            id,
+            kind: kind.into(),
+            values: Vec::new(),
+            plugin: None,
+            bypassed: false,
+        }
+    }
+    /// Gibt die Identität des Platzes zurück.
+    #[must_use]
+    pub const fn id(&self) -> ObjectId {
+        self.id
+    }
+}
+
 /// Ein Mischerstreifen.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MixerTrack {
@@ -75,6 +113,9 @@ pub struct MixerTrack {
     /// Fremdes Instrument statt des eigenen Klangs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin: Option<Plugin>,
+    /// Effekte vor dem Regler, in der Reihenfolge des Klangwegs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inserts: Vec<Insert>,
 }
 
 impl MixerTrack {
@@ -91,6 +132,7 @@ impl MixerTrack {
             solo: false,
             hall_decibels: None,
             plugin: None,
+            inserts: Vec::new(),
         }
     }
 

@@ -480,7 +480,7 @@ mod tests {
                 }
             }
             assert!(
-                e.player(0, 1., None, false, Vec::new()).is_some(),
+                e.player(0, 1., None, false, Guests::default()).is_some(),
                 "{ensemble:?}"
             );
             e.session.document().validate()?;

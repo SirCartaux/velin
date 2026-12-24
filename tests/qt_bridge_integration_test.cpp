@@ -5,6 +5,7 @@
 #include "velin/ui_bridge.h"
 
 #ifdef __APPLE__
+#include <AudioToolbox/AudioToolbox.h>
 #include <CoreMIDI/CoreMIDI.h>
 #endif
 #include <QDir>
@@ -1457,6 +1458,32 @@ void QtBridgeIntegrationTest::exchangesMusicXml() {
     QCOMPARE(qFromLittleEndian<quint32>(pcm.constData() + 40), quint32(pcm.size() - 44));
 }
 
+#ifdef Q_OS_MACOS
+/// Einstellungen von Apples Tiefpass mit dieser Grenze in Hertz.
+static QString lowpass(float cutoff) {
+    const AudioComponentDescription wanted{kAudioUnitType_Effect, kAudioUnitSubType_LowPassFilter,
+                                           kAudioUnitManufacturer_Apple, 0, 0};
+    AudioUnit unit = nullptr;
+    if (AudioComponentInstanceNew(AudioComponentFindNext(nullptr, &wanted), &unit) != noErr)
+        return {};
+    AudioUnitSetParameter(unit, kLowPassParam_CutoffFrequency, kAudioUnitScope_Global, 0, cutoff,
+                          0);
+    CFPropertyListRef plist = nullptr;
+    UInt32 size = sizeof(plist);
+    QByteArray bytes;
+    if (AudioUnitGetProperty(unit, kAudioUnitProperty_ClassInfo, kAudioUnitScope_Global, 0, &plist,
+                             &size) == noErr &&
+        plist) {
+        CFDataRef data =
+            CFPropertyListCreateData(nullptr, plist, kCFPropertyListBinaryFormat_v1_0, 0, nullptr);
+        bytes = QByteArray::fromCFData(data);
+        CFRelease(data);
+        CFRelease(plist);
+    }
+    AudioComponentInstanceDispose(unit);
+    return QString::fromLatin1(bytes.toBase64());
+}
+#endif
 /// Apples eigener Synthesizer vertritt hier jedes installierte Instrument.
 void QtBridgeIntegrationTest::hostsAudioUnits() {
 #ifndef Q_OS_MACOS
@@ -1485,7 +1512,7 @@ void QtBridgeIntegrationTest::hostsAudioUnits() {
         return window->property("strips").value<QJSValue>().property(strip).property(
             QStringLiteral("plugin"));
     };
-    QMetaObject::invokeMethod(window, "chooseVoice", Q_ARG(QVariant, 1));
+    QMetaObject::invokeMethod(window, "chooseVoice", Q_ARG(QVariant, 1), Q_ARG(QVariant, false));
     auto* picker = window->findChild<QObject*>(QStringLiteral("voicePicker"));
     QTRY_VERIFY(picker->property("opened").toBool());
     if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
@@ -1541,6 +1568,48 @@ void QtBridgeIntegrationTest::hostsAudioUnits() {
     QMetaObject::invokeMethod(window, "openFile", Q_ARG(QVariant, path));
     const auto again = energy(QStringLiteral("again.wav"));
     QVERIFY(std::abs(again[1] - hosted[1]) < 0.05 * hosted[1]);
+    // Apples Tiefpass dämpft als Effekt nur seinen Zug.
+    const auto effects = bridge.instruments(true);
+    const auto pass = std::find_if(effects.begin(), effects.end(), [](const QVariant& value) {
+        return value.toMap().value(QStringLiteral("id")) == QStringLiteral("au:aufx:lpas:appl");
+    });
+    QVERIFY(pass != effects.end());
+    QMetaObject::invokeMethod(window, "openRack", Q_ARG(QVariant, 0));
+    QMetaObject::invokeMethod(window, "addEffect", Q_ARG(QVariant, QStringLiteral("equalizer")),
+                              Q_ARG(QVariant, QString()), Q_ARG(QVariant, QString()));
+    QMetaObject::invokeMethod(window, "chooseVoice", Q_ARG(QVariant, 0), Q_ARG(QVariant, true));
+    QTRY_VERIFY(picker->property("opened").toBool());
+    for (const char key : QByteArrayLiteral("AULowp"))
+        QTest::keyClick(window, key);
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(bridge.request(QStringLiteral(R"({"op":"voices"})"))
+                .contains(QStringLiteral("au:aufx:lpas:appl")));
+    QCOMPARE(window->property("warning").toString(), QString());
+    const auto open = energy(QStringLiteral("open.wav"));
+    QVERIFY(std::abs(open[1] - again[1]) < 0.05 * again[1]);
+    QVERIFY2(open[0] > 0.8 * again[0], qPrintable(QString::number(open[0] / again[0])));
+    // Umgangen klingt der Zug wieder wie vorher.
+    const auto bypass = [&](bool on) {
+        bridge.request(
+            QStringLiteral(R"({"op":"rack","strip":0,"action":"bypass","place":1,"on":%1})")
+                .arg(on ? QStringLiteral("true") : QStringLiteral("false")));
+    };
+    // Grenze bei 200 Hz statt 6,9 kHz.
+    const auto low = lowpass(200);
+    QVERIFY(!low.isEmpty());
+    bridge.request(
+        QStringLiteral(R"({"op":"rack","strip":0,"action":"state","place":1,"state":"%1"})")
+            .arg(low));
+    const auto closed = energy(QStringLiteral("closed.wav"));
+    QVERIFY2(closed[0] < 0.3 * again[0], qPrintable(QString::number(closed[0] / again[0])));
+    bypass(true);
+    const auto around = energy(QStringLiteral("around.wav"));
+    QVERIFY(std::abs(around[0] - again[0]) < 0.01 * again[0]);
+    bypass(false);
+    QVERIFY(!send("save").contains(QStringLiteral("error\":")));
+    QMetaObject::invokeMethod(window, "openFile", Q_ARG(QVariant, path));
+    const auto kept = energy(QStringLiteral("kept.wav"));
+    QVERIFY(std::abs(kept[0] - closed[0]) < 0.01 * closed[0]);
     // Ein fehlendes Instrument wird benannt und bleibt in der Partitur.
     bridge.request(QStringLiteral(
         R"({"op":"voice","strip":0,"id":"au:aumu:none:none","name":"Fremd","state":"QUJD"})"));
@@ -2557,6 +2626,55 @@ void QtBridgeIntegrationTest::mixesInstruments() {
         window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
                                   QStringLiteral("-mixer.png"));
     }
+    // Zwei Effekte, einer überbrückt, dann getauscht (MS-266).
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre("rack0"));
+    auto* rack = window->findChild<QObject*>(QStringLiteral("rackDialog"));
+    QVERIFY(rack);
+    QTRY_VERIFY(rack->property("opened").toBool());
+    const auto chain = [&] {
+        QStringList list;
+        for (const auto& value : strip(0, "inserts").toVariant().toList()) {
+            const auto own = value.toMap();
+            list.append(
+                own.value(QStringLiteral("name")).toString() +
+                (own.value(QStringLiteral("on")).toBool() ? QString() : QStringLiteral(" aus")));
+        }
+        return list.join(QLatin1Char(' '));
+    };
+    const auto press = [&](const char* name) {
+        QVERIFY2(item(name), name);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre(name));
+        QTest::qWait(30);
+    };
+    // Erst nach dem ersten Bild liegen die Schaltflächen nebeneinander.
+    QTRY_VERIFY(item("add-compressor") && item("add-compressor")->x() > 0);
+    press("add-compressor");
+    press("add-echo");
+    QCOMPARE(chain(), QStringLiteral("Kompressor Echo"));
+    press("power0");
+    press("up1");
+    QCOMPARE(chain(), QStringLiteral("Echo Kompressor aus"));
+    QTRY_VERIFY(item("knob0-2"));
+    auto* knob = item("knob0-2");
+    knob->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Right);
+    QVERIFY(knob->hasActiveFocus());
+    const auto values = [&] {
+        return strip(0, "inserts").property(0).property(QStringLiteral("values")).toVariant();
+    };
+    QCOMPARE(values().toList().at(2).toInt(), 26);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-rack.png"));
+    }
+    press("drop1");
+    press("drop0");
+    QCOMPARE(chain(), QString());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!rack->property("visible").toBool());
+    for (int i = 0; i < 7; ++i)
+        bridge.request(QStringLiteral(R"({"op":"undo"})"));
     // Zurück nimmt auch die Regler im Panel zurück.
     QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("mischer")));
     QVERIFY(!item("mixerPanel")->isVisible());

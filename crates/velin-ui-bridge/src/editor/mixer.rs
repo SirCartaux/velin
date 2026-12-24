@@ -2,9 +2,9 @@
 //! Hall und Summe. Beim Ziehen ändert sich nur das Pult, erst das Loslassen
 //! schreibt einen Schritt in die Partitur.
 use super::*;
-use velin_audio::Desk;
+use velin_audio::{Desk, Kind, Slot};
 use velin_command::SetMixerCommand;
-use velin_model::{Document, MixerTarget, MixerTrack, Plugin};
+use velin_model::{Document, Insert, MixerTarget, MixerTrack, Plugin};
 
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Change {
@@ -34,6 +34,76 @@ pub(super) struct Voice {
     name: String,
     #[serde(default)]
     state: String,
+}
+/// Ändert die Effektkette eines Zugs.
+#[derive(Deserialize)]
+pub(super) struct Rack {
+    strip: usize,
+    #[serde(flatten)]
+    step: Step,
+}
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "lowercase")]
+enum Step {
+    /// Hängt einen Effekt an, `id` und `name` nennen einen fremden.
+    Add {
+        kind: String,
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        name: String,
+    },
+    Remove {
+        place: usize,
+    },
+    Move {
+        place: usize,
+        to: usize,
+    },
+    Bypass {
+        place: usize,
+        on: bool,
+    },
+    Knob {
+        place: usize,
+        knob: usize,
+        value: i32,
+        /// Nur hören, noch nicht schreiben.
+        #[serde(default)]
+        live: bool,
+    },
+    /// Merkt sich die Einstellungen eines fremden Effekts.
+    State {
+        place: usize,
+        state: String,
+    },
+}
+impl Rack {
+    pub fn live(&self) -> bool {
+        matches!(self.step, Step::Knob { live: true, .. })
+    }
+}
+fn kind(insert: &Insert) -> Option<Kind> {
+    let all = Kind::OWN.into_iter().chain([Kind::Foreign]);
+    all.into_iter().find(|k| k.id() == insert.kind)
+}
+/// Unbekannte Effekte lassen den Klang unverändert.
+fn slot(insert: &Insert) -> Slot {
+    let on = !insert.bypassed;
+    match kind(insert) {
+        Some(kind) => Slot::new(kind, on, &insert.values),
+        None => Slot::new(Kind::Foreign, false, &[]),
+    }
+}
+fn racks(list: &[MixerTrack]) -> Vec<Vec<Slot>> {
+    let rack = |t: &MixerTrack| t.inserts.iter().map(slot).collect();
+    list.iter().map(rack).collect()
+}
+/// Alle Reglerwerte, fehlende mit ihrer Vorgabe.
+fn values(insert: &Insert) -> Vec<i32> {
+    let knobs = kind(insert).map_or(&[][..], Kind::knobs).iter().enumerate();
+    let value = |(i, k): (usize, &velin_audio::Knob)| insert.values.get(i).map_or(k.home, |v| *v);
+    knobs.map(value).collect()
 }
 /// Größte gespeicherte Einstellung eines Instruments.
 const STATE: usize = 48 * 1024 * 1024;
@@ -155,11 +225,12 @@ impl Editor {
     /// Eigenes Pult mit den geschriebenen Werten.
     pub(super) fn desk(&self) -> Result<Desk> {
         let list = strips(self.session.document())?;
-        Ok(if self.hall {
+        let desk = if self.hall {
             Desk::with_hall(&gains(&list), &sends(&list))
         } else {
             Desk::new(&gains(&list))
-        })
+        };
+        Ok(desk.with_racks(racks(&list)))
     }
     pub(super) fn mixer(&self) -> Result<Value> {
         let document = self.session.document();
@@ -183,24 +254,52 @@ impl Editor {
                 "hall": hall(track), "hall_home": 10 * HALL,
                 "mute": track.muted, "solo": track.solo,
                 "plugin": track.plugin.as_ref().map(|p| &*p.name),
+                "inserts": track.inserts.iter().map(|own| json!({
+                    "kind": own.kind, "on": !own.bypassed, "values": values(own),
+                    "name": match (&own.plugin, kind(own)) {
+                        (Some(plugin), _) => &*plugin.name,
+                        (None, Some(kind)) => kind.name(),
+                        _ => "Unbekannter Effekt",
+                    },
+                })).collect::<Vec<_>>(),
             })
         });
-        Ok(json!({"strips": rows.collect::<Vec<_>>()}))
+        let effects = Kind::OWN.map(|kind| {
+            let knobs = kind.knobs().iter();
+            let knobs = knobs.map(|k| {
+                json!({"name": k.name, "unit": k.unit, "least": k.least,
+                    "most": k.most, "home": k.home})
+            });
+            json!({"kind": kind.id(), "name": kind.name(), "knobs": knobs.collect::<Vec<_>>()})
+        });
+        Ok(json!({"strips": rows.collect::<Vec<_>>(), "effects": effects}))
     }
-    /// Fremde Instrumente je Kanal. Die Einstellungen selbst gibt es einzeln.
-    pub(super) fn voices(&self, strip: Option<usize>) -> Result<Value> {
+    /// Fremde Instrumente je Kanal und Effekte mit ihrem Platz. Die
+    /// Einstellungen selbst gibt es einzeln.
+    pub(super) fn voices(&self, strip: Option<usize>, place: Option<usize>) -> Result<Value> {
         let list = strips(self.session.document())?;
         if let Some(strip) = strip {
-            let plugin = list.get(strip).and_then(|t| t.plugin.as_ref());
+            let plugin = list.get(strip).and_then(|t| match place {
+                Some(place) => t.inserts.get(place)?.plugin.as_ref(),
+                None => t.plugin.as_ref(),
+            });
             return Ok(json!({"state": plugin.map(|p| &*p.state)}));
         }
-        let rows = list.iter().enumerate().filter_map(|(i, track)| {
-            let own = track.plugin.as_ref()?;
-            Some(
-                json!({"strip": i, "key": track.id(), "id": own.id, "name": own.name,
-                "mark": mark(&own.state)}),
-            )
-        });
+        let row = |strip: usize, key, place: Option<usize>, own: &Plugin| {
+            json!({"strip": strip, "place": place, "key": key, "id": own.id,
+                "name": own.name, "mark": mark(&own.state)})
+        };
+        let rows =
+            list.iter().enumerate().flat_map(|(i, track)| {
+                let voice = track
+                    .plugin
+                    .iter()
+                    .map(move |p| row(i, track.id(), None, p));
+                let effects = track.inserts.iter().enumerate();
+                voice.chain(effects.filter_map(move |(k, own)| {
+                    Some(row(i, own.id(), Some(k), own.plugin.as_ref()?))
+                }))
+            });
         Ok(json!({"voices": rows.collect::<Vec<_>>()}))
     }
     pub(super) fn voice(&mut self, wanted: Voice) -> Result<()> {
@@ -219,6 +318,84 @@ impl Editor {
             state: wanted.state.into(),
         });
         self.write(list, wanted.strip)
+    }
+    pub(super) fn rack(&mut self, change: Rack) -> Result<()> {
+        let mut list = strips(self.session.document())?;
+        let track = list.get_mut(change.strip);
+        let track = track.ok_or("Diesen Kanalzug gibt es nicht.")?;
+        let chain = &mut track.inserts;
+        let gone = "Diesen Effekt gibt es nicht.";
+        let live = change.live();
+        // Regler wirken sofort, ein neuer Aufbau erst mit dem nächsten Start.
+        let mut heard = None;
+        match change.step {
+            Step::Add {
+                kind: wanted,
+                id: plugin,
+                name,
+            } => {
+                if chain.len() >= Insert::MOST {
+                    return Err("Je Zug sind 16 Effekte möglich.".into());
+                }
+                let mut own = Insert::new(id()?, wanted);
+                match kind(&own) {
+                    Some(Kind::Foreign) if plugin.is_empty() => {
+                        return Err("Einen Effekt wählen.".into());
+                    }
+                    Some(Kind::Foreign) => {
+                        own.plugin = Some(Plugin {
+                            id: plugin,
+                            name,
+                            state: "".into(),
+                        });
+                    }
+                    Some(_) => own.values = values(&own),
+                    None => return Err("Diesen Effekt kennt Vélin nicht.".into()),
+                }
+                chain.push(own);
+            }
+            Step::Remove { place } if place < chain.len() => {
+                chain.remove(place);
+            }
+            Step::Move { place, to } if place.max(to) < chain.len() => {
+                let own = chain.remove(place);
+                chain.insert(to, own);
+            }
+            Step::Bypass { place, on } => {
+                chain.get_mut(place).ok_or(gone)?.bypassed = on;
+                heard = Some(place);
+            }
+            Step::Knob {
+                place, knob, value, ..
+            } => {
+                let own = chain.get_mut(place).ok_or(gone)?;
+                let knobs = kind(own).map_or(&[][..], Kind::knobs);
+                let bounds = knobs.get(knob).ok_or("Diesen Regler gibt es nicht.")?;
+                if !(bounds.least..=bounds.most).contains(&value) {
+                    return Err("Der Wert liegt außerhalb des Reglers.".into());
+                }
+                own.values = values(own);
+                own.values[knob] = value;
+                heard = Some(place);
+            }
+            Step::State { place, state } => {
+                if state.len() > STATE {
+                    return Err("Die Einstellungen des Effekts sind zu groß.".into());
+                }
+                let own = chain.get_mut(place).and_then(|e| e.plugin.as_mut());
+                own.ok_or(gone)?.state = state.into();
+            }
+            _ => return Err(gone.into()),
+        }
+        if let Some(place) = heard {
+            let own = &chain[place];
+            let desk = self.desk.borrow();
+            desk.tune(change.strip, place, !own.bypassed, &own.values);
+        }
+        if live {
+            return Ok(());
+        }
+        self.write(list, change.strip)
     }
     /// Spitzen je Zug als Zehntel Dezibel, ab −60.
     pub(super) fn meters(&self) -> Value {
@@ -318,7 +495,7 @@ mod tests {
     }
     /// Lautstärke links und rechts je Takt.
     fn heard(e: &Editor, bars: usize) -> Vec<[f32; 2]> {
-        let mut player = e.player(0, 1., None, false, Vec::new()).unwrap();
+        let mut player = e.player(0, 1., None, false, Guests::default()).unwrap();
         let bar = |_| {
             let mut sound = vec![0.; 192_000];
             player.render(&mut sound);
@@ -392,7 +569,7 @@ mod tests {
         e.hall = true;
         // Beide Instrumente ruhen, zu hören bleibt nur der Hall.
         let wet = |e: &Editor, bar: usize| {
-            let mut player = e.player(0, 1., None, true, Vec::new()).unwrap();
+            let mut player = e.player(0, 1., None, true, Guests::default()).unwrap();
             let mut sound = vec![0.; 192_000 * bar + 20_000];
             player.render(&mut sound);
             let rest = &sound[192_000 * bar + 10_000..];
@@ -422,12 +599,128 @@ mod tests {
         let bad = json!({"op":"mix","strip":3,"hall":0}).to_string();
         assert!(e.request(bad.as_bytes()).get("error").is_some());
     }
+    /// MS-266: Zwei Effekte, einer überbrückt. Reihenfolge und Zustand
+    /// bestimmen den Klang und überleben die Datei.
+    #[test]
+    fn a_rack_keeps_its_order_and_its_bypass() {
+        let mut e = relay(&["flute", "oboe"]);
+        let sound = |e: &Editor| {
+            let mut sound = vec![0.; 400_000];
+            let mut player = e.player(0, 1., None, true, Guests::default()).unwrap();
+            player.render(&mut sound);
+            sound
+        };
+        let step = |e: &mut Editor, own: Value| {
+            let mut all = json!({"op":"rack","strip":0});
+            all.as_object_mut()
+                .unwrap()
+                .extend(own.as_object().unwrap().clone());
+            ok(e, all)
+        };
+        let dry = sound(&e);
+        step(&mut e, json!({"action":"add","kind":"compressor"}));
+        step(&mut e, json!({"action":"add","kind":"echo"}));
+        for (place, knob, value) in [
+            (0, 0, -400),
+            (0, 1, 200),
+            (1, 0, 200),
+            (1, 1, 60),
+            (1, 2, 90),
+        ] {
+            step(
+                &mut e,
+                json!({"action":"knob","place":place,"knob":knob,"value":value}),
+            );
+        }
+        let both = sound(&e);
+        step(&mut e, json!({"action":"move","place":1,"to":0}));
+        let turned = sound(&e);
+        assert_ne!(both, turned);
+        // Das zweite Instrument bleibt unberührt, sobald das Echo verklingt.
+        step(&mut e, json!({"action":"bypass","place":0,"on":true}));
+        let squeezed = sound(&e);
+        assert_ne!(squeezed, turned);
+        assert_eq!(squeezed[200_000..], dry[200_000..]);
+        let rows = |e: &mut Editor| ok(e, json!({"op":"mixer"}))["strips"][0]["inserts"].clone();
+        let chain = rows(&mut e);
+        assert_eq!(
+            (&chain[0]["kind"], &chain[0]["on"]),
+            (&json!("echo"), &json!(false))
+        );
+        assert_eq!(chain[1]["values"], json!([-400, 200, 150, 0]));
+        let path = std::env::temp_dir().join(format!("velin-{}.velin", id().unwrap()));
+        ok(&mut e, json!({"op":"save","path":path}));
+        step(&mut e, json!({"action":"bypass","place":1,"on":true}));
+        assert_eq!(sound(&e), dry);
+        ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(sound(&e), squeezed);
+        ok(&mut e, json!({"op":"open","path":path}));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!((rows(&mut e), sound(&e)), (chain, squeezed));
+        step(&mut e, json!({"action":"remove","place":1}));
+        step(&mut e, json!({"action":"remove","place":0}));
+        assert_eq!(sound(&e), dry);
+        for bad in [
+            json!({"action":"add","kind":"zauber"}),
+            json!({"action":"add","kind":"plugin"}),
+            json!({"action":"remove","place":0}),
+        ] {
+            let mut all = json!({"op":"rack","strip":0});
+            all.as_object_mut()
+                .unwrap()
+                .extend(bad.as_object().unwrap().clone());
+            assert!(e.request(all.to_string().as_bytes()).get("error").is_some());
+        }
+    }
+    /// Ein fremder Effekt sitzt an seinem Platz und behält seine Werte.
+    #[test]
+    fn a_foreign_effect_works_at_its_place() {
+        struct Half;
+        impl velin_audio::Effect for Half {
+            fn render(&mut self, sound: &mut [[f32; 2]]) {
+                sound.iter_mut().flatten().for_each(|x| *x *= 0.5);
+            }
+        }
+        let mut e = relay(&["flute", "oboe"]);
+        let dry = heard(&e, 2);
+        ok(
+            &mut e,
+            json!({"op":"rack","strip":1,"action":"add","kind":"equalizer"}),
+        );
+        ok(
+            &mut e,
+            json!({"op":"rack","strip":1,"action":"add","kind":"plugin","id":"au:y","name":"Halb"}),
+        );
+        ok(
+            &mut e,
+            json!({"op":"rack","strip":1,"action":"state","place":1,"state":"QUJD"}),
+        );
+        let list = ok(&mut e, json!({"op":"voices"}))["voices"].clone();
+        assert_eq!(
+            (&list[0]["strip"], &list[0]["place"]),
+            (&json!(1), &json!(1))
+        );
+        assert_eq!(
+            ok(&mut e, json!({"op":"voices","strip":1,"place":1}))["state"],
+            "QUJD"
+        );
+        let guests = Guests {
+            effects: vec![(1, 1, Box::new(Half))],
+            ..Guests::default()
+        };
+        let mut player = e.player(0, 1., None, false, guests).unwrap();
+        let mut sound = vec![0.; 384_000];
+        player.render(&mut sound);
+        let level = |s: &[f32]| s.iter().step_by(2).map(|x| x * x).sum::<f32>().sqrt();
+        assert!(near(level(&sound[..192_000]), dry[0][0]));
+        assert!((level(&sound[192_000..]) / dry[1][0] - 0.5).abs() < 0.01);
+    }
     /// Ziehen wirkt im laufenden Klang gleitend und ohne eigenen Schritt.
     #[test]
     fn dragging_is_heard_without_a_written_step() {
         let mut e = relay(&["flute"]);
         let saved = e.session.revision();
-        let mut player = e.player(0, 1., None, false, Vec::new()).unwrap();
+        let mut player = e.player(0, 1., None, false, Guests::default()).unwrap();
         let mut sound = vec![0.; 20_000];
         player.render(&mut sound);
         let peaks = e.request(br#"{"op":"meters"}"#);
@@ -440,8 +733,10 @@ mod tests {
         player.render(&mut sound);
         assert!(sound[..200].iter().any(|x| x.abs() > 0.01));
         assert!(sound[480..].iter().all(|x| x.abs() < 1e-6));
+        // Auch ein gezogener Effektregler klingt sofort und schreibt nichts.
+        assert_eq!(e.session.revision(), saved);
         // Eine Ausgabe als Datei folgt nur den geschriebenen Werten.
-        let mut export = e.player(0, 1., None, true, Vec::new()).unwrap();
+        let mut export = e.player(0, 1., None, true, Guests::default()).unwrap();
         export.render(&mut sound);
         assert!(sound.iter().any(|x| x.abs() > 0.05));
     }

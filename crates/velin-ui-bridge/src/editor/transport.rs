@@ -203,12 +203,15 @@ mod tests {
             json!({"op":"transport","cycle":true,"click":true,"count":2,"stop":Q}),
         );
         assert_eq!(
-            e.player(0, 1., None, false, Vec::new())
+            e.player(0, 1., None, false, Guests::default())
                 .unwrap()
                 .remaining(),
             u64::MAX
         );
-        let clean = e.player(0, 1., None, true, Vec::new()).unwrap().remaining();
+        let clean = e
+            .player(0, 1., None, true, Guests::default())
+            .unwrap()
+            .remaining();
         assert_eq!(clean, 8 * BEAT);
     }
 }

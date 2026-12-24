@@ -1640,6 +1640,12 @@ impl Document {
             HashMap::with_capacity(self.mixer.tracks.len());
         for track in &self.mixer.tracks {
             insert_id(&mut ids, track.id())?;
+            if track.inserts.len() > crate::Insert::MOST {
+                return Err(invalid_at(ValidationCode::InvalidMixer, track.id()));
+            }
+            for insert in &track.inserts {
+                insert_id(&mut ids, insert.id())?;
+            }
             mixer_tracks.insert(track.id(), track);
         }
         validate_mixer(self, &mixer_tracks)?;
