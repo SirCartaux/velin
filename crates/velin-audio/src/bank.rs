@@ -232,6 +232,7 @@ impl Bank {
             at: 0.,
             step: wave.rate / rate * 2f64.powf((f64::from(key) - region.root) / 12.),
             bend: 1.,
+            slope: 1.,
             gain: region.gain * force * force,
             level: 0.,
             rise: (1. / (seconds(shape.attack) * rate).max(48.)) as f32,
@@ -264,6 +265,8 @@ pub(crate) struct Tone {
     at: f64,
     step: f64,
     bend: f64,
+    /// Wachstum der Schrittweite je 32 Frames, solange der Ton klingt.
+    slope: f64,
     gain: f32,
     level: f32,
     rise: f32,
@@ -278,6 +281,10 @@ pub(crate) struct Tone {
     depth: f64,
 }
 impl Tone {
+    /// Derselbe Ton mit gleitender Höhe.
+    pub fn gliding(self, slope: f64) -> Self {
+        Self { slope, ..self }
+    }
     /// Lautstärke, sobald der Ton losgelassen ist.
     pub fn released(&self) -> Option<f32> {
         (self.state == State::Release).then_some(self.level * self.gain)
@@ -307,6 +314,9 @@ impl Tone {
         if self.age.is_multiple_of(32) && self.age > self.quiet && self.depth != 0. {
             let phase = f64::from(self.age - self.quiet) * self.turn;
             self.bend = 1. + self.depth * phase.sin();
+        }
+        if self.age.is_multiple_of(32) && self.hold > 0 {
+            self.step *= self.slope;
         }
         let whole = self.at as usize;
         let part = (self.at - whole as f64) as f32;

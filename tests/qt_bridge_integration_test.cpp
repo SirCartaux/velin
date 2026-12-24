@@ -72,6 +72,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesDrums();
     void entersByPitchAndRhythm();
     void dressesSingleNotes();
+    void linksNotes();
     void readsMidiDevices();
     void findsPlacesAndRecentFiles();
     void drawsPedalsAndOctaves();
@@ -1981,6 +1982,71 @@ void QtBridgeIntegrationTest::entersPlayedChords() {
 }
 
 /// MS-031 bis MS-034 und die Werkzeuge für Phrasen.
+void QtBridgeIntegrationTest::linksNotes() {
+    VelinBridge bridge;
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":8,"meter":"4/4","title":"Verbindungen","ensemble":["piano"]})"));
+    const auto put = [&](int staff, int slot, int pitch, int length) {
+        bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":%1,"slot":%2,"pitch":%3,"length":%4})")
+                .arg(staff)
+                .arg(slot * E)
+                .arg(pitch)
+                .arg(length));
+    };
+    for (const int pitch : {2, 4, 7})
+        put(0, 0, pitch, -1);
+    for (const int pitch : {-7, -3})
+        put(1, 0, pitch, -1);
+    put(0, 4, 2, -2);
+    put(0, 6, 7, -2);
+    put(0, 8, 1, -2);
+    put(0, 10, 5, -2);
+    put(0, 12, 3, -1);
+    put(0, 16, 8, -1);
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY2(window, qPrintable(component.errorString()));
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->setProperty("preview", false);
+    window->setProperty("propertiesOpen", true);
+    const auto kinds = [&] {
+        QStringList list;
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        for (const auto& mark : state.value(QStringLiteral("marks")).toList())
+            list.append(mark.toMap().value(QStringLiteral("kind")).toString());
+        return list.join(QLatin1Char(' '));
+    };
+    const auto click = [&](int slot, const char* name) {
+        window->setProperty("slot", slot * E);
+        QTest::qWait(60);
+        auto* button = window->findChild<QQuickItem*>(QLatin1String(name));
+        QVERIFY(button && button->isVisible());
+        const auto at = button->mapToScene({button->width() / 2, button->height() / 2}).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+        QCOMPARE(window->property("warning").toString(), QString());
+    };
+    click(4, "portamentoButton");
+    click(8, "pairButton");
+    click(12, "glissandoButton");
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "command",
+                              Q_ARG(QVariant, QStringLiteral("arpeggio auf beide")));
+    QCOMPARE(kinds().split(QLatin1Char(' ')).count(QStringLiteral("glissando")), 2);
+    QCOMPARE(kinds().split(QLatin1Char(' ')).count(QStringLiteral("arpeggio")), 1);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-links.png"));
+    }
+    click(0, "arpeggioButton");
+    QVERIFY(!kinds().contains(QStringLiteral("arpeggio")));
+}
 void QtBridgeIntegrationTest::dressesSingleNotes() {
     VelinBridge bridge;
     bridge.request(QStringLiteral(

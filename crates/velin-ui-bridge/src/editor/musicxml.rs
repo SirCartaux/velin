@@ -82,6 +82,8 @@ impl Report {
 struct Head {
     tone: Tone,
     tied: bool,
+    /// Name und Nummer eines Übergangs und ob er hier beginnt.
+    glides: Vec<(&'static str, String, bool)>,
 }
 /// Geschriebene Höhe und im Schlagwerk der Schlag dazu.
 #[derive(Clone, Debug)]
@@ -118,6 +120,10 @@ struct Item {
     /// Bogennummer und ob er hier beginnt.
     slurs: Vec<(String, bool)>,
     fermata: bool,
+    /// Richtung eines Arpeggios.
+    roll: Option<&'static str>,
+    /// Balken eines Wechseltremolos und ob es hier beginnt.
+    pair: Option<(i64, bool)>,
     /// Kleine Noten davor und dahinter.
     before: Vec<Small>,
     after: Vec<Small>,
@@ -781,7 +787,11 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         .all("tie")
                         .any(|t| t.attribute("type") == Some("start"));
                     if let Some(own) = list[bar].last_mut().filter(|i| i.start == at) {
-                        own.heads.push(Head { tone, tied });
+                        own.heads.push(Head {
+                            tone,
+                            tied,
+                            glides: glides(node),
+                        });
                     }
                 }
                 "direction" => {
@@ -1049,7 +1059,20 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
         Some((actual, r.number::<u8>("normal-notes")?))
     });
     let ratio = ratio.filter(|r| r.0 > 1 && r.1 > 0 && r.0 != r.1);
+    let pair = node.all("notations").find_map(|n| {
+        let sign = n.all("ornaments").find_map(|o| o.child("tremolo"))?;
+        let starts = match sign.attribute("type")? {
+            "start" => true,
+            "stop" => false,
+            _ => return None,
+        };
+        Some((sign.text().trim().parse().ok()?, starts))
+    });
+    let pair = pair.filter(|p| (1..=4).contains(&p.0));
+    // Ein Wechseltremolo schreibt die doppelte Dauer, keine Teilung.
+    let ratio = ratio.filter(|r| pair.is_none() || *r != (2, 1));
     let mut item = Item {
+        pair,
         start,
         ticks,
         ratio,
@@ -1079,6 +1102,13 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
             };
         }
         item.fermata |= notations.child("fermata").is_some();
+        if let Some(roll) = notations.child("arpeggiate") {
+            item.roll = Some(match roll.attribute("direction") {
+                Some("up") => "up",
+                Some("down") => "down",
+                _ => "",
+            });
+        }
         for (group, element, name) in SIGNS {
             if notations.all(group).any(|g| g.child(element).is_some()) {
                 item.signs.push(name.into());
@@ -1087,7 +1117,7 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
         let strokes = notations
             .all("ornaments")
             .find_map(|o| o.number::<u8>("tremolo"));
-        if let Some(strokes @ 1..=4) = strokes {
+        if let Some(strokes @ 1..=4) = strokes.filter(|_| pair.is_none()) {
             item.signs.push(format!("tremolo {strokes}"));
         }
     }
@@ -1121,6 +1151,8 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
         // Offene Haltebögen: Ende, Tonhöhe und Kopf.
         let mut open: Vec<(usize, WrittenPitch, ObjectId)> = Vec::new();
         let mut slurs: HashMap<&str, ObjectId> = HashMap::new();
+        let mut glides: HashMap<(&str, &str), ObjectId> = HashMap::new();
+        let mut pair: Option<ObjectId> = None;
         for (bar, items) in bars.iter().enumerate() {
             let begin = grid.bounds()[bar];
             let measure = score.measures[bar].id();
@@ -1203,6 +1235,19 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                                 let none = MarkParameters::None;
                                 work.mark(MarkKind::Tie, anchor, MarkScope::Default, none)?;
                             }
+                            for (name, number, starts) in &head.glides {
+                                let key = (*name, number.as_str());
+                                if *starts && k + 1 == pieces {
+                                    glides.insert(key, own);
+                                } else if !*starts
+                                    && k == 0
+                                    && let Some(first) = glides.remove(&key)
+                                {
+                                    let anchor = MarkAnchor::TwoHeads { first, second: own };
+                                    let name = MarkParameters::Text((*name).into());
+                                    work.mark(MarkKind::Glissando, anchor, scope, name)?;
+                                }
+                            }
                             if head.tied || k + 1 < pieces {
                                 open.push((slot + ticks, pitch, own));
                             }
@@ -1240,6 +1285,30 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         new.look = item.look;
                         events.push(new);
                         if k == 0 {
+                            if let Some(way) = item.roll {
+                                let anchor = MarkAnchor::EventRange {
+                                    first: event,
+                                    last: event,
+                                };
+                                let way = MarkParameters::Text(way.into());
+                                work.mark(MarkKind::Arpeggio, anchor, scope, way)?;
+                            }
+                            match item.pair {
+                                Some((_, true)) => pair = Some(event),
+                                Some((strokes, false)) => {
+                                    if let Some(first) = pair.take() {
+                                        let anchor = MarkAnchor::EventRange { first, last: event };
+                                        let strokes = MarkParameters::Numeric(strokes);
+                                        work.mark(
+                                            MarkKind::TwoNoteTremolo,
+                                            anchor,
+                                            scope,
+                                            strokes,
+                                        )?;
+                                    }
+                                }
+                                None => pair = None,
+                            }
                             signs(work, item, event, scope, grid.anchor(slot)?)?;
                             for (name, starts) in &item.slurs {
                                 if *starts {
@@ -1479,6 +1548,23 @@ impl Out {
         Ok(())
     }
 }
+/// Glissandi und Portamenti eines Kopfs, Enden zuerst.
+fn glides(node: &Node) -> Vec<(&'static str, String, bool)> {
+    let mut all = Vec::new();
+    for notations in node.all("notations") {
+        for (tag, name) in [("glissando", "glissando"), ("slide", "portamento")] {
+            for own in notations.all(tag) {
+                let number = own.attribute("number").unwrap_or("1").to_owned();
+                match own.attribute("type") {
+                    Some("start") => all.push((name, number, true)),
+                    Some("stop") => all.insert(0, (name, number, false)),
+                    _ => {}
+                }
+            }
+        }
+    }
+    all
+}
 /// Bezeichnung eines Werts in MusicXML.
 fn kind_of(base: i8) -> &'static str {
     ["whole", "half", "quarter", "eighth", "16th", "32nd", "64th"]
@@ -1489,6 +1575,8 @@ struct Index<'a> {
     events: HashMap<ObjectId, Vec<&'a Mark>>,
     slurs: HashMap<ObjectId, Vec<(usize, bool)>>,
     ties: notes::Ties,
+    /// Arpeggien, Übergänge und Wechseltremoli je Einsatz oder Kopf.
+    links: HashMap<ObjectId, Vec<(&'static str, String)>>,
     /// Instrument, Set und Schlag je Kennung.
     strokes: HashMap<ObjectId, (usize, &'a Kit, &'a Stroke)>,
 }
@@ -1505,6 +1593,7 @@ pub(super) fn export(document: &Document) -> Result<String> {
         events: HashMap::new(),
         slurs: HashMap::new(),
         ties: notes::Ties::new(score),
+        links: links::written(score)?,
         strokes: HashMap::new(),
     };
     for (i, part) in score.instruments.iter().enumerate() {
@@ -1789,18 +1878,18 @@ fn note(
             if let Some((part, kit, own)) = stroke {
                 strokes::write_link(out, part, own, kit);
             }
-            close(
-                out,
-                place,
-                Some((event.base_value.exponent(), event.dots == Dots::ONE)),
-            );
+            let linked = |id: ObjectId| index.links.get(&id).into_iter().flatten();
+            let pair = linked(event.id()).find(|l| l.0 == "tremolo");
+            let base = event.base_value.exponent() + i8::from(pair.is_some());
+            close(out, place, Some((base, event.dots == Dots::ONE)));
             if let Some(head) = head {
                 strokes::write_sign(out, head);
             }
-            if let Some(own) = own {
+            let ratio = own.map(|own| (own.ratio.actual(), own.ratio.normal()));
+            if let Some(ratio) = ratio.or(pair.map(|_| (2, 1))) {
                 out.within("time-modification", |out| {
-                    out.leaf("actual-notes", own.ratio.actual());
-                    out.leaf("normal-notes", own.ratio.normal());
+                    out.leaf("actual-notes", ratio.0);
+                    out.leaf("normal-notes", ratio.1);
                     Ok(())
                 })?;
             }
@@ -1816,7 +1905,16 @@ fn note(
                     inner.line(&format!("<tied type=\"{kind}\"/>"));
                 }
             }
+            for link in linked(event.id()).filter(|l| l.0 == "chord") {
+                inner.line(&link.1);
+            }
+            if let Some(head) = head {
+                linked(head.id()).for_each(|l| inner.line(&l.1));
+            }
             if k == 0 {
+                if let Some(pair) = pair {
+                    inner.line(&format!("<ornaments>{}</ornaments>", pair.1));
+                }
                 for (number, starts) in index.slurs.get(&event.id()).into_iter().flatten() {
                     let kind = if *starts { "start" } else { "stop" };
                     inner.line(&format!("<slur number=\"{number}\" type=\"{kind}\"/>"));

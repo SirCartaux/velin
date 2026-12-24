@@ -108,6 +108,12 @@ pub(crate) struct Piece<'a> {
     spans: Vec<HashMap<usize, usize>>,
     /// Mischerzug je Zeile.
     channels: Vec<u16>,
+    /// Platz eines Kopfs im gebrochenen Akkord und Anzahl der Töne.
+    rolls: HashMap<ObjectId, (u64, u64)>,
+    /// Ziel eines Übergangs in Halbtönen und ob er stufenlos ist.
+    glides: HashMap<ObjectId, (i8, bool)>,
+    /// Partner eines Wechseltremolos, Balken und ob er folgt.
+    pairs: HashMap<usize, (usize, u32, bool)>,
     last: usize,
     pauses: Vec<usize>,
 }
@@ -180,6 +186,9 @@ impl<'a> Piece<'a> {
                 .enumerate()
                 .flat_map(|(i, part)| part.staves.iter().map(move |_| crate::channel(i)))
                 .collect(),
+            rolls: HashMap::new(),
+            glides: HashMap::new(),
+            pairs: HashMap::new(),
             last,
             pauses: Vec::new(),
         })
@@ -206,8 +215,32 @@ impl<'a> Piece<'a> {
     pub fn mark(&mut self, mark: &Mark, timing: &mut Timing) -> Result<()> {
         let unknown = "Noch nicht unterstütztes Zeichen";
         if let MarkAnchor::EventRange { first, last } = mark.anchor {
-            if mark.kind != MarkKind::Slur {
-                return Err(unknown);
+            let ends = (self.index.get(&first), self.index.get(&last));
+            match (mark.kind, ends) {
+                (MarkKind::Slur, _) => {}
+                (MarkKind::Arpeggio, (Some(&a), Some(&b))) => {
+                    let down = mark.parameters == MarkParameters::Text("down".into());
+                    self.roll(a, b, down)?;
+                    return Ok(());
+                }
+                (MarkKind::TwoNoteTremolo, (Some(&a), Some(&b))) => {
+                    let MarkParameters::Numeric(n @ 1..=4) = mark.parameters else {
+                        return Err(unknown);
+                    };
+                    // Nach dem Kürzen einer Note ruht das Zeichen.
+                    let (one, two) = (&self.sounds[a], &self.sounds[b]);
+                    if self.lane(a) == self.lane(b)
+                        && one.to == two.from
+                        && one.event.base_value == two.event.base_value
+                        && one.event.dots == two.event.dots
+                    {
+                        self.pairs.insert(a, (b, n as u32, true));
+                        self.pairs.insert(b, (a, n as u32, false));
+                    }
+                    return Ok(());
+                }
+                (MarkKind::Arpeggio | MarkKind::TwoNoteTremolo, _) => return Ok(()),
+                _ => return Err(unknown),
             }
             if let (Some(&a), Some(&b)) = (self.index.get(&first), self.index.get(&last))
                 && a < b
@@ -216,6 +249,22 @@ impl<'a> Piece<'a> {
                 for sound in &mut self.sounds[a..b] {
                     sound.signs.legato = true;
                 }
+            }
+            return Ok(());
+        }
+        if let MarkAnchor::TwoHeads { first, second } = mark.anchor
+            && mark.kind == MarkKind::Glissando
+        {
+            let find = |head| {
+                let own = self.sounds.get(*self.homes.get(&head)?)?;
+                let mut all = pitches(own.event).flatten();
+                all.find(|p| p.0 == head).map(|p| i16::from(p.1))
+            };
+            if let (Some(a), Some(b)) = (find(first), find(second)) {
+                let smooth = mark.parameters == MarkParameters::Text("portamento".into());
+                let by = i8::try_from(b - a).unwrap_or(0);
+                self.glides.insert(first, (by, smooth));
+                self.sounds[self.homes[&first]].signs.legato = true;
             }
             return Ok(());
         }
@@ -279,6 +328,35 @@ impl<'a> Piece<'a> {
         }
         Ok(())
     }
+    /// Ordnet alle Töne zwischen zwei Akkorden nach ihrer Höhe.
+    fn roll(&mut self, a: usize, b: usize, down: bool) -> Result<()> {
+        let (first, last) = (&self.sounds[a], &self.sounds[b]);
+        if first.from != last.from {
+            return Ok(());
+        }
+        let lines = first.staff..=last.staff;
+        let alone = a == b;
+        let mut keys = Vec::new();
+        for (i, sound) in self.sounds.iter().enumerate() {
+            let within = lines.contains(&sound.staff) && sound.from == first.from;
+            if (alone && i == a) || (!alone && within) {
+                for item in pitches(sound.event) {
+                    let (head, midi) = item?;
+                    if !self.held.contains_key(&head) {
+                        keys.push((midi, head));
+                    }
+                }
+            }
+        }
+        keys.sort_unstable();
+        if down {
+            keys.reverse();
+        }
+        let count = keys.len() as u64;
+        self.rolls
+            .extend((0..).zip(keys).map(|(k, (_, head))| (head, (k, count))));
+        Ok(())
+    }
     fn lane(&self, i: usize) -> (usize, usize) {
         (self.sounds[i].staff, self.sounds[i].event.voice.index())
     }
@@ -304,6 +382,7 @@ impl<'a> Piece<'a> {
                     settle,
                     channel: self.channels[staff],
                     rings: false,
+                    glide: 0,
                 })
             })
             .collect()
@@ -352,6 +431,7 @@ impl<'a> Piece<'a> {
                         settle: level.0,
                         channel: self.channels[sound.staff],
                         rings: false,
+                        glide: 0,
                     });
                 })
             };
@@ -364,6 +444,37 @@ impl<'a> Piece<'a> {
                 small(end - sound.late(clock), end, group, &mut emit)?;
             }
             let begin = if early { begin } else { begin + take };
+            if let Some(&(partner, count, leads)) = self.pairs.get(&i) {
+                // Der erste Einsatz spielt beide im Wechsel.
+                if leads {
+                    let whole = Note {
+                        start: begin,
+                        end: self.release(clock, partner, 0).max(begin + 1),
+                        midi: 0,
+                        velocity: level.0,
+                        settle: level.0,
+                        channel: self.channels[sound.staff],
+                        rings: false,
+                        glide: 0,
+                    };
+                    let base = sound.event.base_value.exponent().saturating_add(1).min(-2);
+                    let unit = TickGrid::WHOLE as f64 / 2f64.powi(i32::from(-base) + count as i32);
+                    let ticks = self.sounds[partner].to - sound.from;
+                    let count = 2 * ((ticks as f64 / unit / 2.).round() as u64).max(1);
+                    let mut beats = Vec::new();
+                    split(&mut beats, &whole, count, |_| 0);
+                    let sides = [sound.event, self.sounds[partner].event];
+                    for (k, beat) in beats.iter().enumerate() {
+                        for item in pitches(sides[k % 2]) {
+                            emit(Note {
+                                midi: item?.1,
+                                ..beat.clone()
+                            });
+                        }
+                    }
+                }
+                continue;
+            }
             for item in pitches(sound.event) {
                 let (head, midi) = item?;
                 // Nach einem Sprung fehlt der haltende Ton, dann erklingt
@@ -390,6 +501,14 @@ impl<'a> Piece<'a> {
                     continue;
                 }
                 let release = self.release(clock, end, midi);
+                // Gebrochene Akkorde setzen in kleinen Schritten ein.
+                let begin = match self.rolls.get(&head) {
+                    Some(&(k, count)) => {
+                        let room = release.saturating_sub(begin) / (2 * count.max(1));
+                        begin + k * room.min(u64::from(RATE) * 45 / 1000)
+                    }
+                    None => begin,
+                };
                 let note = Note {
                     start: begin,
                     end: release.max(begin + 1),
@@ -398,6 +517,7 @@ impl<'a> Piece<'a> {
                     settle: level.1,
                     channel: self.channels[sound.staff],
                     rings: false,
+                    glide: 0,
                 };
                 let mut own = Vec::new();
                 let signs = sound.signs;
@@ -408,6 +528,15 @@ impl<'a> Piece<'a> {
                     decorate(&mut own, &note, ornament, near);
                 } else {
                     self.sustain(&mut own, &note, clock, sound.from, tail.to, heard, sound);
+                }
+                if let (Some(&(by, smooth)), Some(note)) = (self.glides.get(&link), own.last_mut())
+                {
+                    note.glide = by;
+                    if !smooth {
+                        let steps = note.steps();
+                        own.pop();
+                        own.extend(steps);
+                    }
                 }
                 own.into_iter().for_each(&mut emit);
             }

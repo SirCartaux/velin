@@ -51,6 +51,7 @@ pub(crate) fn play(
                 settle,
                 channel: crate::channel(score.instruments.len()),
                 rings: false,
+                glide: 0,
             });
         }
     }

@@ -170,6 +170,10 @@ impl<'a> VoiceEdit<'a> {
                     }
                     MarkAnchor::EventRange { first, last } => {
                         match (chords.get(&first), chords.get(&last)) {
+                            // Ein Arpeggio verbindet Gleichzeitiges, auch über Zeilen.
+                            (Some(a), Some(b)) if m.kind == MarkKind::Arpeggio => {
+                                (a.1, a.2) == (b.1, b.2)
+                            }
                             (Some(a), Some(b)) => a.0 == b.0 && (a.1, a.2) < (b.1, b.2),
                             _ => false,
                         }

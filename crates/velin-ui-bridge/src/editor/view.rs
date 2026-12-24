@@ -295,6 +295,7 @@ impl Editor {
         let mut lines = Vec::with_capacity(count);
         let ties = notes::Ties::new(score);
         let mut signs = signs::Signs::read(score)?;
+        let mut links = links::Links::read(score)?;
         let texts = lyrics::Texts::read(score);
         let octaves = spans::Octaves::read(score, &grid)?;
         for (line, staff) in score.staves().enumerate() {
@@ -400,7 +401,11 @@ impl Editor {
                     own.names
                         .extend(small.names.iter().map(|n| (*n).to_owned()));
                     let voice = e.voice.get() - 1;
-                    signs.visit(e.id(), row, grid.bounds()[bar] + tick, voice);
+                    own.names.extend(links.names(e));
+                    let slot = grid.bounds()[bar] + tick;
+                    signs.visit(e.id(), row, slot, voice);
+                    let steps: Vec<i8> = heights.iter().map(|&h| middle - h as i8).collect();
+                    links.visit(e, &steps, row, velin_layout::End { slot, voice });
                     let fingers = match &e.kind {
                         EventKind::Chord { heads } => signs.fingers(heads),
                         EventKind::Rest(_) => Vec::new(),
@@ -463,6 +468,7 @@ impl Editor {
                         ..Default::default()
                     };
                     look::dress(e, &mut entry);
+                    links.dress(e.id(), &mut entry);
                     entries.push(entry);
                 }
                 entries.sort_by_key(|e| (e.voice, e.start));
@@ -506,6 +512,7 @@ impl Editor {
         let mut sheet = velin_layout::Sheet::new(&bars, plans.collect());
         sheet.reserve_counts();
         let mut marks = signs.slurs(&mut sheet);
+        marks.extend(links.draw(&sheet));
         marks.extend(lyrics::arrange(score, &texts, &mut sheet, &shown)?);
         marks.extend(labels);
         let below: Vec<_> = score

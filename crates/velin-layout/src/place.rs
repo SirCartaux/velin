@@ -42,6 +42,17 @@ pub struct End {
 }
 const CLEAR: f64 = 0.35 * SPACE;
 
+/// Lage eines Akkords auf der Seite.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outline {
+    pub row: usize,
+    /// Linker Rand der Köpfe und davor der Vorzeichen.
+    pub x: f64,
+    pub left: f64,
+    /// Oberster und unterster Kopf.
+    pub top: f64,
+    pub bottom: f64,
+}
 impl<'a> Sheet<'a> {
     #[must_use]
     pub fn new(bars: &'a [Bar], plans: Vec<Vec<&'a Plan>>) -> Self {
@@ -254,6 +265,23 @@ impl<'a> Sheet<'a> {
             to,
             edge,
         });
+    }
+
+    /// Umriss eines Einsatzes in Einheiten der Seite, die Höhen der Köpfe
+    /// zählen ab der Mittellinie.
+    pub fn chord(&self, staff: usize, end: End) -> Option<Outline> {
+        let i = self.bar(end.slot);
+        let bar = &self.bars[i];
+        let tick = end.slot - bar.start;
+        let own = |s: &&super::Span| usize::from(s.start) == tick && s.voice == end.voice;
+        let span = self.plans[staff][i].spans.iter().find(own)?;
+        Some(Outline {
+            row: bar.row,
+            x: bar.origin + span.x * SPACE,
+            left: bar.origin + span.left * SPACE,
+            top: span.heads.0 * SPACE,
+            bottom: span.heads.1 * SPACE,
+        })
     }
 
     /// Legatobogen zwischen zwei Einsätzen einer Zeile, je System ein Teil.

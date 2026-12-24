@@ -753,6 +753,7 @@ Window {
         keepVisible()
         return true
     }
+    function pairOf() { for(let n=1;n<5;++n)if(hasSign("wechseltremolo "+n))return n; return 0 }
     // Aussehen der gewählten Noten. Im Akkord gilt es dem gewählten Kopf.
     function lookOf(name) {
         const own=selected ? selected.look:null
@@ -2839,6 +2840,13 @@ Window {
             Text { text: root.rangeEnd>root.slot ? "Zeichen für die Auswahl":"Zeichen"; color: root.muted }
             Signs { width: 268 }
             Tool {text:"Legatobogen";objectName:"slurButton";hint:"Legatobogen zur nächsten Note oder über die Auswahl (S)";enabled:!!root.signed;chosen:root.slurred;onClicked:root.sign("bogen")}
+            Flow {
+                width: 275; enabled: !!root.signed
+                Tool {text:"Arpeggio";objectName:"arpeggioButton";hint:"Akkord brechen (/arpeggio auf, ab, beide für beide Hände)";chosen:root.hasSign("arpeggio") || root.hasSign("arpeggio auf") || root.hasSign("arpeggio ab");onClicked:root.sign(root.hasSign("arpeggio auf") ? "arpeggio auf":root.hasSign("arpeggio ab") ? "arpeggio ab":"arpeggio")}
+                Tool {text:"Glissando";objectName:"glissandoButton";hint:"In Halbtönen zur nächsten Note (/glissando)";chosen:root.hasSign("glissando");onClicked:root.sign("glissando")}
+                Tool {text:"Portamento";objectName:"portamentoButton";hint:"Stufenlos zur nächsten Note (/portamento)";chosen:root.hasSign("portamento");onClicked:root.sign("portamento")}
+                Tool {text:"Wechseltremolo";objectName:"pairButton";hint:"Mit der nächsten Note im Wechsel (/wechseltremolo 2)";chosen:root.pairOf()>0;onClicked:root.sign("wechseltremolo "+(root.pairOf() || 3))}
+            }
             Text { visible: !!root.selected && root.chosenPitch!==null; text: "Notenbild"; color: root.muted }
             Flow {
                 visible: !!root.selected && root.chosenPitch!==null

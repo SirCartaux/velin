@@ -542,6 +542,10 @@ Alle Werkzeuge arbeiten auf der Auswahl einer Stimme und sind je ein Rückgängi
 
 Das Aussehen steht getrennt vom Inhalt in `EventLook` (Hals, Länge, Balken, Schrägstrich, Sichtbarkeit) und `HeadLook` (Form, Vorzeichen, Farbe, Seite). Die Vorgabe schreibt nichts in die Datei, alte Dateien bleiben deshalb unverändert lesbar. Ein Balken über eine Pause oder Zählzeit entsteht nur auf ausdrücklichen Wunsch; der zweite Balken bricht dort ab. Unsichtbare Noten kommen als eigener blasser Teil in den Bildschirmplan, jede Ausgabe lässt sie weg, sie klingen weiter. Schrägstriche behalten ihre Tonhöhen und schweigen. MusicXML überträgt Kopfform, Farbe, Warnvorzeichen, unsichtbare und halslose Noten; Halsrichtungen fremder Dateien gelten nicht als Wunsch, weil sie dort an jeder Note stehen. Von Hand gesetzte Balken stehen noch nicht in MusicXML.
 
+### DEC-0065 — Arpeggio, Glissando, Portamento und Wechseltremolo
+
+Alle vier sind Zeichen zwischen Einsätzen oder Köpfen und verändern keine geschriebene Dauer. Ein Arpeggio ordnet alle beteiligten Töne nach ihrer Höhe und setzt sie in Schritten von höchstens 45 ms, zusammen höchstens die halbe Dauer; sie enden gemeinsam. Ein Glissando füllt die Dauer der ersten Note mit Halbtonschritten. Ein Portamento gleitet im eigenen Klang stufenlos; Audio Units und MIDI-Dateien kennen nur feste Tasten und bekommen dieselben Halbtöne. Ein Wechseltremolo zeigt beide Noten mit der doppelten Dauer und bleibt innerhalb ihrer Zeit. Passt ein Zeichen nach einer Kürzung nicht mehr, ruht es ohne Fehlermeldung. MusicXML überträgt alle vier, ein gemeinsames Arpeggio über mehrere Zeilen kommt dort je Zeile einzeln zurück.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

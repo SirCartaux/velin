@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Verbindungen (DEC-0065): `editor/links.rs`, Wiedergabe in `realize.rs` (`rolls`, `glides`, `pairs`), `Note.glide`. Zeichnung über `waves` in `ScorePage`. Fenstertest `linksNotes`.
 - Notenbild (DEC-0064): `velin-model/look.rs`, `editor/look.rs`, im Notensatz `Entry.beam`, `shows`, `ghost`, `tinted`. Fenstertest `dressesSingleNotes`. Offen: Balkenneigung und Fächer (MS-102), Balken über Taktstriche (MS-101), Balken in MusicXML. Der C++-Analyzer prüft vier Dateien zugleich.
 - Phrasen und Eingabearten (DEC-0063): `editor/phrase.rs`, in `Main.qml` `entry`, `waiting`, `phrase()`. Fenstertest `entersByPitchAndRhythm`. Offen: Echtzeitaufnahme mit Puls (MS-035, MS-036), Einfügemodus (MS-349), Zeit entfernen (MS-347).
 - Effekte (DEC-0062): `velin-audio/src/effect.rs` und `desk.rs`, Bearbeitung `editor/mixer.rs::rack`, Audio Units `Instruments.mm::change`. Prüfung in `mixesInstruments` und `hostsAudioUnits`. Offen: Latenzausgleich, Aux 2, eigener Hilfsprozess für Plugins, VST3 (SDK-Zustimmung nötig).

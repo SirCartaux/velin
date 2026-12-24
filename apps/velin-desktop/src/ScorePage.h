@@ -49,6 +49,7 @@ class ScorePage final : public QQuickPaintedItem {
     void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
     void rebuildTitle();
     void setMarks(const QJsonArray& marks);
+    static void drawWave(QPainterPath& path, QPointF from, QPointF to, bool arrow);
     static void drawSlur(QPainterPath& path, QPointF from, QPointF to, qreal height);
     /// Seite eines Systems und Mittellinien seiner Zeilen.
     struct Place {

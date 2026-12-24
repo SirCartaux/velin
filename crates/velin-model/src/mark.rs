@@ -42,6 +42,8 @@ pub enum MarkKind {
     HammerOn,
     /// Zweinotentremolo zwischen Ereignissen.
     TwoNoteTremolo,
+    /// Gebrochener Akkord, vom obersten bis zum untersten beteiligten Ereignis.
+    Arpeggio,
     /// Artikulation oder Spieltechnik an einem Ereignis, benannt im Text.
     Articulation,
     /// Verzierung an einem Ereignis, benannt im Text.
@@ -92,7 +94,7 @@ impl MarkKind {
                 MarkAnchorKind::Event
             }
             Self::Tie | Self::Glissando | Self::HammerOn => MarkAnchorKind::TwoHeads,
-            Self::Slur | Self::TwoNoteTremolo => MarkAnchorKind::EventRange,
+            Self::Slur | Self::TwoNoteTremolo | Self::Arpeggio => MarkAnchorKind::EventRange,
             Self::Dynamic
             | Self::Tempo
             | Self::Text

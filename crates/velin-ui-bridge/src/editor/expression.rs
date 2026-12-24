@@ -73,6 +73,7 @@ pub(super) fn command(
     let input = text.trim().to_lowercase();
     if grace::command(session, lane, slot, &input)?
         || signs::command(session, lane, slot, end, &input)?
+        || links::command(session, lane, slot, end, &input)?
         || spans::command(session, lane, slot, end, &input)?
     {
         return Ok(());

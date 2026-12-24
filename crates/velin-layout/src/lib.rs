@@ -6,7 +6,7 @@ mod grace;
 mod place;
 mod sign;
 pub use grace::Grace;
-pub use place::{Arc, End, FIRST, Sheet, System};
+pub use place::{Arc, End, FIRST, Outline, Sheet, System};
 use serde::Serialize;
 pub use sign::Sign;
 use std::borrow::Cow;
@@ -343,6 +343,7 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
             } else {
                 0.
             };
+            let left = if e.rolled { note.front + 1.3 } else { left };
             let space: &mut (f64, f64) = onsets.entry(e.start).or_default();
             let own = sign::space(e);
             let small = grace::space(note);
@@ -726,6 +727,12 @@ pub struct Entry {
     /// Grace notes in front of the event and behind it.
     pub before: Vec<Grace>,
     pub after: Vec<Grace>,
+    /// Room for the wave of a rolled chord.
+    pub rolled: bool,
+    /// Beams shared with the next event of a two-note tremolo.
+    pub pair: u8,
+    /// Printed with twice its length, as both notes of such a tremolo.
+    pub doubled: bool,
     /// No stem, flag or beam.
     pub bare: bool,
     /// Extra length of the stem in half spaces.
@@ -1150,6 +1157,9 @@ struct Span {
     start: u16,
     voice: u8,
     x: f64,
+    /// Left edge with accidentals, and the heads without signs.
+    left: f64,
+    heads: (f64, f64),
     top: f64,
     bottom: f64,
     up: Option<bool>,
@@ -1401,6 +1411,16 @@ impl Plan {
                         extent.bottom = at(x) + 0.25;
                     }
                 }
+                if entries[0].pair > 0 {
+                    // Die Balken eines Wechseltremolos stehen frei zwischen den Hälsen.
+                    let inset = 0.6_f64.min((x2 - x1) / 4.);
+                    for level in 0..entries[0].pair {
+                        let shift = -away * (0.75 * f64::from(level) + 0.5);
+                        let (a, b) = (x1 + inset, x2 - inset);
+                        self.line(a, at(a) + shift, b, at(b) + shift, 0.50);
+                    }
+                    return (up, extents);
+                }
                 self.line(x1 - 0.06, at(x1), x2 + 0.06, at(x2), 0.50);
                 let most = entries.iter().map(|e| e.beams()).max().unwrap_or(0);
                 for level in 2..=most {
@@ -1456,6 +1476,18 @@ impl Plan {
                     // Fähnchen wechseln je Wert zwischen oben und unten ab.
                     let code = 0xe240 + 2 * level + u32::from(!up);
                     self.glyph(char::from_u32(code).unwrap_or(' '), x - 0.06, end);
+                }
+            }
+            _ if entries[0].pair > 0 && notes.len() == 2 => {
+                // Ganze haben keinen Hals, ihre Balken liegen zwischen den Köpfen.
+                let from = self.x(entries[0].start) + notes[0].dx + 2.2;
+                let to = self.x(entries[1].start) + notes[1].dx - notes[1].front - 0.5;
+                let middle = |e: &Entry| (e.range().0 + e.range().1) / 2.;
+                let (a, b) = (middle(entries[0]), middle(entries[1]));
+                let half = 0.375 * f64::from(entries[0].pair - 1);
+                for level in 0..entries[0].pair {
+                    let shift = 0.75 * f64::from(level) - half;
+                    self.line(from, a + shift, to.max(from + 0.8), b + shift, 0.50);
                 }
             }
             _ => {}
@@ -1533,7 +1565,7 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
         if cursor.0 != e.voice {
             cursor = (e.voice, 0);
         }
-        let written = Entry::plain(0, e.base, e.dotted, vec![]).ticks;
+        let written = Entry::plain(0, e.base, e.dotted, vec![]).ticks >> u8::from(e.doubled);
         if e.start < cursor.1
             || e.voice > 3
             || !(-6..=0).contains(&e.base)
@@ -1628,6 +1660,9 @@ impl Plan {
                     next = k + 1;
                 }
             }
+            if e.pair > 0 && notes.get(i + 1).is_some_and(|n| !n.entry.heads.is_empty()) {
+                next = i + 2;
+            }
             let known = (self.glyphs.len(), self.lines.len(), self.tinted.len());
             let all = &notes[i..next];
             let members: Vec<_> = all.iter().filter(|n| !n.entry.heads.is_empty()).collect();
@@ -1659,6 +1694,8 @@ impl Plan {
                     start: e.start,
                     voice: e.voice,
                     x: self.x(e.start) + note.dx,
+                    left: self.x(e.start) - note.front,
+                    heads: e.range(),
                     top: extent.top,
                     bottom: extent.bottom,
                     up: extent.up,

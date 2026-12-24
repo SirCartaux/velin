@@ -13,7 +13,7 @@ pub use desk::{Desk, Placed};
 pub use effect::{Effect, Kind, Knob, Slot};
 use std::f64::consts::TAU;
 use std::sync::Arc;
-use velin_playback::{RATE, Timeline};
+use velin_playback::{Note, RATE, Timeline};
 
 const VOICES: usize = 96;
 const RELEASE: u64 = 1440;
@@ -69,6 +69,7 @@ impl Guest {
         // Eine Schleife lässt jeden Ton noch in ihrer Runde los.
         let last = line.cycle.map_or(u64::MAX, |_| line.end.saturating_sub(1));
         let mut keys: Vec<_> = own
+            .flat_map(Note::steps)
             .flat_map(|n| {
                 let end = n.end.max(n.start + 1).min(last);
                 [(n.start, n.midi, n.velocity.max(1)), (end, n.midi, 0)]
@@ -106,6 +107,9 @@ impl Guest {
 struct Voice {
     start: u64,
     end: u64,
+    /// Angle per frame and its growth while sliding.
+    angle: f64,
+    slope: f64,
     sine: f64,
     cosine: f64,
     ds: f64,
@@ -152,6 +156,10 @@ impl Voice {
             let fall = (self.end - frame) as f32 / CLICK as f32;
             let out = s * self.gain * rise * fall;
             return (out, out);
+        }
+        if self.slope != 1. && (frame - self.start) % 32 == 31 {
+            self.angle *= self.slope;
+            (self.ds, self.dc) = self.angle.sin_cos();
         }
         let attack = (frame - self.start).min(ATTACK) as f32 / ATTACK as f32;
         let release = (self.end - frame).min(RELEASE) as f32 / RELEASE as f32;
@@ -227,7 +235,13 @@ impl Player {
             let wide = tone.is_none() || program < 8;
             let pan = ((f32::from(note.midi) - 60.) / 96.).clamp(-0.4, 0.4);
             let pan = if wide { pan } else { 0. };
+            // Die Tonhöhe rückt alle 32 Frames gleichmäßig weiter.
+            let length = note.end.saturating_sub(note.start).max(1) as f64;
+            let slope = 2f64.powf(f64::from(note.glide) / 12. * 32. / length);
+            let tone = tone.map(|t| t.gliding(slope));
             queue.push(Voice {
+                angle: TAU * frequency / f64::from(RATE),
+                slope,
                 start: note.start,
                 end: if tone.is_some() { u64::MAX } else { note.end },
                 sine: 0.,
@@ -263,6 +277,7 @@ impl Player {
                 ds,
                 dc,
                 gain: 1.,
+                slope: 1.,
                 click: true,
                 strip: strips.index(timeline.click_channel),
                 ..Voice::default()
@@ -423,6 +438,7 @@ mod tests {
             settle: 100,
             channel,
             rings: false,
+            glide: 0,
         };
         Timeline {
             points: vec![velin_playback::Point::default(); 2],
@@ -507,6 +523,7 @@ mod tests {
                     settle,
                     channel: 0,
                     rings: false,
+                    glide: 0,
                 }],
                 end: 6200,
                 ..Timeline::default()

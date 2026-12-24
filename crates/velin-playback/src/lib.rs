@@ -31,6 +31,30 @@ pub struct Note {
     pub channel: u16,
     /// A stroke that rings out by itself, whatever its written length.
     pub rings: bool,
+    /// Semitones the pitch slides until the end.
+    pub glide: i8,
+}
+impl Note {
+    /// The chromatic steps of a slide, for sounds without gliding pitch.
+    #[must_use]
+    pub fn steps(&self) -> Vec<Self> {
+        let count = u64::from(self.glide.unsigned_abs());
+        if count == 0 {
+            return vec![self.clone()];
+        }
+        let length = self.end.saturating_sub(self.start).max(count);
+        let at = |k: u64| self.start + length * k / count;
+        let way = i16::from(self.glide.signum());
+        (0..count)
+            .map(|k| Self {
+                start: at(k),
+                end: at(k + 1),
+                midi: (i16::from(self.midi) + way * k as i16).clamp(0, 127) as u8,
+                glide: 0,
+                ..self.clone()
+            })
+            .collect()
+    }
 }
 #[derive(Debug, Clone, Default)]
 pub struct Timeline {
@@ -283,6 +307,7 @@ impl Timeline {
             settle: 80,
             channel: own,
             rings: false,
+            glide: 0,
         };
         let mut notes: Vec<_> = keys.iter().map(note).collect();
         drums(score, &mut notes);

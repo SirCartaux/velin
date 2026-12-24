@@ -78,6 +78,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Notenbild in den Eigenschaften | Kopfform, Hals, Balken, Vorzeichen, Farbe, Schrägstriche, Spiegeln und Ausblenden für die gewählte Note oder den Bereich. Ein Haken zeigt, was gilt. „Zurücksetzen“ macht alles wieder automatisch. |
 | `/kopf kreuz`, `/hals ab`, `/balken verbinden`, `/vorzeichen klammer`, `/farbe blau` … | Dasselbe über die Tastatur. Dazu `/hals länger`, `/tonklassen` für zwölf Farben, `/ausblenden`, `/notenbild zurücksetzen`. |
 | `/schrägstriche`, `/rhythmus` | Ein leerer Takt bekommt einen stummen Schrägstrich je Schlag. Vorhandene Noten zeigen nur noch ihren Rhythmus und schweigen, die Tonhöhen bleiben für `/ohne schrägstriche` erhalten. |
+| `/arpeggio`, `/arpeggio auf`, `/arpeggio ab`, dahinter `beide` | Bricht den Akkord, auch als Knopf in den Eigenschaften. `beide` zieht die Welle durch alle Zeilen des Instruments. |
+| `/glissando`, `/portamento` | Übergang zur nächsten Note: in Halbtönen mit Welle oder stufenlos mit gerader Linie. |
+| `/wechseltremolo 3` | Die gewählte und die nächste Note wechseln einander ab, 1 bis 4 Balken. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

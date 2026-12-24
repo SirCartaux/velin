@@ -584,6 +584,12 @@ fn spelled(pitch: i32, fifths: i32) -> (&'static str, i32, i32) {
 /// Schreibt die hörbare Fassung als MIDI-Datei vom Typ 1. Zurück kommt der
 /// größte Zeitfehler eines Einsatzes in Millisekunden.
 pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
+    // Die Datei kennt nur feste Tonhöhen, ein Portamento steht in Halbtönen.
+    let tones: Vec<_> = line
+        .notes
+        .iter()
+        .flat_map(velin_playback::Note::steps)
+        .collect();
     let grid = TickGrid::new(score)?;
     // Gespielte Schritte zu 1/960 Viertel. Ein Einsatz auf diesem Raster
     // legt den Verlauf fest, dazwischen darf er gerade sein.
@@ -599,7 +605,7 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
         (0, first.frame),
         (fine(last.tick as f64).round() as usize, last.frame),
     ]);
-    for note in &line.notes {
+    for note in &tones {
         if let (_, Some(at)) = step(note.start) {
             nodes.entry(at).or_insert(note.start as f64);
         }
@@ -698,10 +704,7 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
     let mut tracks = vec![master];
     let mut worst: f64 = 0.;
     for owner in 0..=score.instruments.len() {
-        let own = line
-            .notes
-            .iter()
-            .filter(|n| usize::from(n.channel) == owner);
+        let own = tones.iter().filter(|n| usize::from(n.channel) == owner);
         let part = score.instruments.get(owner);
         if part.is_none() && own.clone().next().is_none() {
             continue;

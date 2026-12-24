@@ -266,6 +266,9 @@ impl PianoClip {
             MarkAnchor::EventRange { first, last } => {
                 events.contains(&first) && events.contains(&last)
             }
+            MarkAnchor::TwoHeads { first, second } => {
+                m.kind != MarkKind::Tie && heads.contains(&first) && heads.contains(&second)
+            }
             _ => false,
         });
         Ok(Self {
@@ -431,6 +434,10 @@ impl PianoClip {
                 MarkAnchor::EventRange { first, last } => MarkAnchor::EventRange {
                     first: events_by_source[&first],
                     last: events_by_source[&last],
+                },
+                MarkAnchor::TwoHeads { first, second } => MarkAnchor::TwoHeads {
+                    first: heads_by_source[&first],
+                    second: heads_by_source[&second],
                 },
                 other => other,
             };

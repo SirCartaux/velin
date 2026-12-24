@@ -518,6 +518,33 @@ void ScorePage::drawSlur(QPainterPath& path, QPointF from, QPointF to, qreal hei
     path.cubicTo(to - third + inner, from + third + inner, from);
     path.closeSubpath();
 }
+// Wellenlinie gleicher Dicke, auf Wunsch mit einer Pfeilspitze am Ende.
+void ScorePage::drawWave(QPainterPath& path, QPointF from, QPointF to, bool arrow) {
+    const QLineF line(from, to);
+    const QPointF along = (to - from) / std::max(line.length(), 1.);
+    const QPointF aside(-along.y(), along.x());
+    const qreal length = line.length() - (arrow ? 0.9 * sp : 0);
+    // Eine Welle ist rund einen Linienabstand lang und endet voll.
+    const int count = std::max(1, static_cast<int>(std::round(length / (0.5 * sp))));
+    const qreal half = length / count;
+    QPainterPath curve(from);
+    for (int i = 0; i < count; ++i) {
+        const qreal side = (i % 2 ? -0.42 : 0.42) * sp;
+        const QPointF start = from + along * half * i;
+        curve.cubicTo(start + along * half * 0.36 + aside * side,
+                      start + along * half * 0.64 + aside * side, start + along * half);
+    }
+    QPainterPathStroker pen;
+    pen.setWidth(0.17 * sp);
+    pen.setCapStyle(Qt::RoundCap);
+    path.addPath(pen.createStroke(curve).simplified());
+    if (arrow) {
+        path.moveTo(to);
+        path.lineTo(to - along * 1.1 * sp + aside * 0.45 * sp);
+        path.lineTo(to - along * 1.1 * sp - aside * 0.45 * sp);
+        path.closeSubpath();
+    }
+}
 void ScorePage::setMarks(const QJsonArray& marks) {
     if (marks == m_marks)
         return;
@@ -575,6 +602,15 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             const qreal middle = staffY(row, staff);
             stroke(own[row], {line.at(1).toDouble(), middle + line.at(2).toDouble()},
                    {line.at(3).toDouble(), middle + line.at(4).toDouble()}, 0.13 * sp);
+        }
+        for (const auto& piece : m.value(QStringLiteral("waves")).toArray()) {
+            const auto wave = piece.toArray();
+            const int row = wave.at(0).toInt();
+            const QPointF from(wave.at(2).toDouble(),
+                               staffY(row, wave.at(1).toInt()) + wave.at(3).toDouble());
+            const QPointF to(wave.at(5).toDouble(),
+                             staffY(row, wave.at(4).toInt()) + wave.at(6).toDouble());
+            drawWave(own[row], from, to, !wave.at(7).toString().isEmpty());
         }
         for (const auto& piece : m.value(QStringLiteral("dashes")).toArray()) {
             const auto dash = piece.toArray();
