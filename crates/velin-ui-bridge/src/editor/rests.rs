@@ -2,7 +2,7 @@
 //! Takte und Taktzahlen der Partitur bleiben unverändert.
 use super::*;
 use velin_command::SetMarksCommand;
-use velin_layout::{Bar, Entry};
+use velin_layout::{Bar, Entry, Wrap};
 use velin_model::Barline;
 
 /// Was der Auszug vorübergehend einzeln zeigt.
@@ -69,7 +69,8 @@ pub(super) fn gather(
             && a.clefs == b.clefs;
         let (left, right) = (&score.measures[i], &score.measures[i + 1]);
         let plain = left.right_barline() == Barline::Single && left.section() == right.section();
-        edge[i + 1] = !same || !plain || a.close || b.open;
+        let wish = matches!(b.wrap, Wrap::Line | Wrap::Page);
+        edge[i + 1] = !same || !plain || a.close || b.open || wish;
     }
     for mark in marks {
         let number = |key: &str| mark[key].as_u64().and_then(|n| usize::try_from(n).ok());

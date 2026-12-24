@@ -1,6 +1,6 @@
 //! Bögen und Beschriftungen über Taktgrenzen hinweg. Alles hier rechnet in
 //! Seiteneinheiten, Höhen zählen ab der Mittellinie einer Zeile nach unten.
-use super::{Bar, Plan, SPACE};
+use super::{Bar, Page, Plan, SPACE, Wrap};
 
 /// Fertig gesetzte Takte aller gezeigten Zeilen.
 pub struct Sheet<'a> {
@@ -29,9 +29,8 @@ pub struct Arc {
 /// Seite eines Systems und Mittellinien seiner Zeilen auf ihr.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct System(pub usize, pub Vec<f64>);
-/// Höhe der ersten Mittellinie einer Seite und tiefste Lage der letzten.
-const FIRST: f64 = 205.;
-const LOWEST: f64 = 1420.;
+/// Höhe der ersten Mittellinie einer Seite.
+pub const FIRST: f64 = 205.;
 /// Üblicher Abstand zwischen zwei Systemen.
 const BETWEEN: f64 = 142.;
 
@@ -147,7 +146,8 @@ impl<'a> Sheet<'a> {
     /// sich Umrisse sonst berührten. `base` nennt die üblichen Mittellinien
     /// ab der ersten Zeile, `most` die höchste Zahl von Systemen je Seite.
     #[must_use]
-    pub fn stack(&self, base: &[f64], most: usize) -> Vec<System> {
+    pub fn stack(&self, base: &[f64], most: usize, page: Page) -> Vec<System> {
+        let lowest = page.lowest;
         // Kleinster Abstand zweier Zeilen, damit sich nichts berührt.
         let apart = |lower: &[(f64, f64, f64)], upper: &[(f64, f64, f64)]| {
             let staff = 2. * SPACE;
@@ -167,7 +167,7 @@ impl<'a> Sheet<'a> {
         let rows = self.bars.last().map_or(0, |b| b.row + 1);
         let mut systems: Vec<System> = Vec::with_capacity(rows);
         let mut below = Vec::new();
-        let (mut page, mut used) = (0, 0);
+        let (mut sheet, mut used) = (0, 0);
         for row in 0..rows {
             let tops: Vec<_> = (0..count).map(|s| self.outline(s, row, true)).collect();
             let bottoms: Vec<_> = (0..count).map(|s| self.outline(s, row, false)).collect();
@@ -177,7 +177,9 @@ impl<'a> Sheet<'a> {
                 let gap = usual.max(apart(&bottoms[staff - 1], &tops[staff]));
                 lines.push(lines[staff - 1] + gap);
             }
-            let room = LOWEST - FIRST;
+            let wish = self.bars.iter().find(|b| b.row == row).map(|b| b.wrap);
+            let forced = !page.endless && wish == Some(Wrap::Page);
+            let room = lowest - FIRST;
             let height = lines[count - 1];
             if height > room {
                 // Eine zu hohe Akkolade bleibt vollständig auf der Seite.
@@ -195,16 +197,16 @@ impl<'a> Sheet<'a> {
                 last + BETWEEN.max(apart(&below, &tops[0]) + 1.5 * SPACE).ceil()
             });
             let top = match next {
-                Some(top) if used < most && top + height + extra <= LOWEST => top,
+                Some(top) if !forced && used < most && top + height + extra <= lowest => top,
                 None => FIRST + above,
                 Some(_) => {
-                    page += 1;
+                    sheet += 1;
                     used = 0;
                     FIRST + (above - 60.).max(0.)
                 }
             };
             used += 1;
-            systems.push(System(page, lines.iter().map(|y| top + y).collect()));
+            systems.push(System(sheet, lines.iter().map(|y| top + y).collect()));
             below.clone_from(&bottoms[count - 1]);
         }
         systems

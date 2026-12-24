@@ -240,8 +240,11 @@ pub(super) fn change(session: &mut DocumentSession, change: Change) -> Result<()
         }
     };
     all.staves = view_staves(&all.instruments);
-    let command = SetEnsembleCommand::new(score.id(), name, all);
-    session.execute(Box::new(command))?;
+    let kept: Vec<_> = all.staves.iter().map(|s| s.staff_id).collect();
+    let gone = score.staves().map(velin_model::Staff::id);
+    let gone: Vec<_> = gone.filter(|s| !kept.contains(s)).collect();
+    let command = Box::new(SetEnsembleCommand::new(score.id(), name, all));
+    session.execute(super::place::cleaned(document, command, &gone)?)?;
     Ok(())
 }
 
@@ -315,7 +318,9 @@ pub(super) fn inset(score: &Score, lens: &Lens) -> [f64; 2] {
 }
 
 /// Zeilenbild einer Akkolade in Einheiten der Seite.
-pub(super) fn frame(score: &Score, lens: &Lens) -> Result<Value> {
+pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
+    let score = &doc.scores[0];
+    let format = super::place::format(doc, lens);
     let message = "Diese Partitur enthält ein Instrument oder einen Schlüssel, den die Ansicht noch nicht zeigt.";
     fits(&score.instruments)?;
     let part = lens.part(score);
@@ -378,7 +383,7 @@ pub(super) fn frame(score: &Score, lens: &Lens) -> Result<Value> {
         }
         i = end + 1;
     }
-    let most = 1240.;
+    let most = format.page.lowest - 180.;
     if y > most {
         for staff in &mut staves {
             let old = staff["y"].as_f64().unwrap_or(0.);
@@ -388,8 +393,9 @@ pub(super) fn frame(score: &Score, lens: &Lens) -> Result<Value> {
     }
     // Ein Klavier behält vier Akkoladen, einzelne Zeilen stehen dichter.
     let most = if staves.len() == 1 { 8. } else { 4. };
-    let rows = (((1215. - y) / (y + 142.)).floor() + 1.).clamp(1., most);
-    let [first, further] = inset(score, lens);
+    let rows = (((format.page.lowest - velin_layout::FIRST - y) / (y + 142.)).floor() + 1.)
+        .clamp(1., most);
+    let [first, further] = inset(score, lens).map(|i| i + 80. + format.shift);
     let label = if shown.len() == 1 {
         names[0].0.as_str()
     } else {
@@ -398,7 +404,7 @@ pub(super) fn frame(score: &Score, lens: &Lens) -> Result<Value> {
     Ok(json!({
         "staves": staves, "rows": rows as u8,
         "part": part, "written": lens.written, "single": lens.single, "endless": lens.endless,
-        "groups": groups, "lines": lines, "label": label, "left": [80. + first, 80. + further]
+        "groups": groups, "lines": lines, "label": label, "left": [first, further], "page": format.state
     }))
 }
 

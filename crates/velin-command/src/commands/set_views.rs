@@ -1,24 +1,24 @@
-//! Atomic change of the hand-placed parts of a view.
+//! Atomic change of the views: paper, breaks and hand-placed parts.
 use crate::{
     command::EditCommand,
     error::CommandError,
     metadata::{CommandCategory, CommandMetadata, DirtyAreas},
     selection::CommandContext,
 };
-use velin_model::{Document, ObjectId, Placement};
+use velin_model::{Document, ScoreView};
 
-/// Exchange all hand-made offsets of one view.
-pub struct SetPlacementsCommand {
-    view: ObjectId,
-    alternate: Vec<Placement>,
+/// Exchange all views of the document.
+pub struct SetViewsCommand {
+    name: &'static str,
+    alternate: Vec<ScoreView>,
     applied: bool,
 }
-impl SetPlacementsCommand {
-    /// Construct a transaction from the new offsets.
+impl SetViewsCommand {
+    /// Construct a transaction from the new views and its German name.
     #[must_use]
-    pub fn new(view: ObjectId, alternate: Vec<Placement>) -> Self {
+    pub fn new(name: &'static str, alternate: Vec<ScoreView>) -> Self {
         Self {
-            view,
+            name,
             alternate,
             applied: false,
         }
@@ -26,28 +26,24 @@ impl SetPlacementsCommand {
     fn apply(&mut self, doc: &mut Document, apply: bool) -> Result<(), CommandError> {
         if self.applied == apply {
             return Err(CommandError::internal(
-                "Ungültige Reihenfolge beim Tausch der Lagen",
+                "Ungültige Reihenfolge beim Tausch der Ansichten",
             ));
         }
-        let mut views = doc.views.iter_mut();
-        let view = views
-            .find(|v| v.id() == self.view)
-            .ok_or(CommandError::InvalidTarget(self.view))?;
-        std::mem::swap(&mut self.alternate, &mut view.placements);
+        std::mem::swap(&mut self.alternate, &mut doc.views);
         self.applied = apply;
         Ok(())
     }
 }
-impl EditCommand for SetPlacementsCommand {
+impl EditCommand for SetViewsCommand {
     fn metadata(&self) -> CommandMetadata {
         CommandMetadata {
-            id: "view.set_placements",
-            name_german: "Element verschieben",
-            name_english: "Move element",
+            id: "document.set_views",
+            name_german: self.name,
+            name_english: "Edit layout",
             aliases_german: &[],
             aliases_english: &[],
             category: CommandCategory::Structure,
-            keywords: &["Lage", "Versatz", "Titel", "Schlüssel"],
+            keywords: &["Lage", "Umbruch", "Papier", "Notengröße"],
             default_shortcut: None,
             dirty: DirtyAreas::MUSIC,
         }

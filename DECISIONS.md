@@ -494,9 +494,15 @@ Fingerbewegungen verschieben das Blatt unmittelbar auf beiden Achsen, weil Qts e
 
 ### DEC-0055 — Frei versetzte Teile der Seite
 
-`ViewPositionOverride` benennt Objekte mit eigener Kennung. Titel, Schlüssel, Taktarten und Taktzahlen haben keine. `ScoreView::placements` speichert deshalb den Versatz unter einem Namen aus Art und Kennungen, etwa `clef/<Zeile>/<Takt>` oder `mark/<Zeichen>`, in Hundertsteln eines Linienabstands. Alte Dateien bleiben lesbar, ohne Versatz ändert sich ihr Inhalt nicht. Auszüge führen eigene Lagen mit der Kennung des Instruments als Vorsatz. Der Satz weicht versetzten Teilen nicht aus, die Lage gehört der Person am Blatt. Takte, Notenlinien und Klammern bleiben fest, Noten wandern weiterhin in Zeit und Tonhöhe.
+`ViewPositionOverride` benennt Objekte mit eigener Kennung. Titel, Schlüssel, Taktarten und Taktzahlen haben keine. `ScoreView::placements` speichert deshalb den Versatz unter einem Namen aus Art und Kennungen, etwa `clef/<Zeile>/<Takt>` oder `mark/<Zeichen>`, in Hundertsteln eines Linienabstands. Alte Dateien bleiben lesbar, ohne Versatz ändert sich ihr Inhalt nicht. Auszüge führen eigene Lagen. Der Satz weicht versetzten Teilen nicht aus, die Lage gehört der Person am Blatt. Takte, Notenlinien und Klammern bleiben fest, Noten wandern weiterhin in Zeit und Tonhöhe.
 
 Texte entstehen in einem Feld an ihrer Stelle in ihrer Schrift. Der Dialog für Titel und Name entfällt.
+
+### DEC-0056 — Seite, Umbrüche und eigene Ansicht der Auszüge
+
+Die Zeichnung rechnet weiter in Einheiten des Notensystems (ein Linienabstand misst 28/3). Notengröße, Papier und Rand ändern deshalb die Maße des Blatts und nicht die der Zeichen. Umbrüche stehen als `ViewBreak` vor einem Takt. Neu ist die Art `Keep`: Der Takt bleibt beim vorherigen, solange die Zeile höchstens auf 60 % gestaucht wird. „Alle Zeilen festhalten“ schreibt den jetzigen Umbruch als solche Wünsche fest.
+
+Ein Auszug erhält beim ersten eigenen Wunsch eine Ansicht vom Typ `Excerpt` mit Papier und Größe der Partitur. Dort liegen auch seine versetzten Teile, der Vorsatz aus DEC-0055 entfällt. Entfernte Takte und Instrumente nehmen ihre Umbrüche und Ansichten im selben Schritt mit.
 
 ## 2. Offene Entscheidungen
 

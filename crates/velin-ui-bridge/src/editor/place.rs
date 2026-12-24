@@ -1,10 +1,17 @@
-//! Frei verschobene und gelöschte Teile der Seite.
-use super::Result;
+//! Ansichten: Papier, Notengröße, Umbrüche und frei verschobene Teile.
 use super::lens::Lens;
+use super::{Result, id};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
-use velin_command::{DocumentSession, SetFormCommand, SetMarksCommand, SetPlacementsCommand};
-use velin_model::{Document, FormLinkKind, Placement, ScoreView};
+use velin_command::{
+    CommandGroup, DocumentSession, EditCommand, SetFormCommand, SetMarksCommand, SetViewsCommand,
+};
+use velin_layout::Wrap;
+use velin_model::{
+    Document, FormLinkKind, ObjectId, Paper, PitchDisplay, Placement, ScoreView, StyleSetting,
+    StyleValue, TimeAnchor, ViewBreak, ViewBreakKind, ViewKind, ViewSource, ViewStaff, VoiceMask,
+};
+use velin_time::Rational64;
 
 #[derive(Deserialize)]
 pub(super) struct Place {
@@ -13,54 +20,263 @@ pub(super) struct Place {
     x: i32,
     y: i32,
 }
-
-fn view(doc: &Document) -> Option<&ScoreView> {
-    let master = doc.views.iter().find(|v| Some(v.id()) == doc.master_view);
-    master.or(doc.views.first())
+/// Wunsch vor einem Takt: `line`, `page`, `keep` oder `free`.
+#[derive(Deserialize)]
+pub(super) struct Break {
+    pub(super) bar: usize,
+    pub(super) kind: String,
 }
-/// Auszüge haben eigene Lagen, damit sie die Partitur nicht verändern.
-fn prefix(doc: &Document, lens: &Lens) -> String {
-    let score = &doc.scores[0];
-    let part = lens.part(score).map(|i| score.instruments[i].id());
-    part.map_or(String::new(), |id| format!("{id}:"))
+#[derive(Deserialize)]
+pub(super) struct Paging {
+    /// Name aus `PAPERS`.
+    paper: Option<String>,
+    /// Notengröße in Prozent.
+    size: Option<i64>,
+    /// Seitenrand in Millimetern.
+    margin: Option<i64>,
+}
+/// Name, Breite und Höhe in Zehntelmillimetern.
+const PAPERS: [(&str, i64, i64); 8] = [
+    ("A4", 2100, 2970),
+    ("A4 quer", 2970, 2100),
+    ("A3", 2970, 4200),
+    ("A3 quer", 4200, 2970),
+    ("A5", 1480, 2100),
+    ("Letter", 2159, 2794),
+    ("Letter quer", 2794, 2159),
+    ("B4", 2500, 3530),
+];
+const SIZE: &str = "staff.size";
+const MARGIN: &str = "page.margin";
+
+fn staves(doc: &Document, part: usize) -> Vec<ObjectId> {
+    let staves = doc.scores[0].instruments[part].staves.iter();
+    staves.map(velin_model::Staff::id).collect()
+}
+fn master(doc: &Document) -> Option<usize> {
+    let own = |v: &ScoreView| Some(v.id()) == doc.master_view;
+    doc.views.iter().position(own)
+}
+/// Eigene Ansicht eines Auszugs oder die der Partitur.
+fn find(doc: &Document, lens: &Lens) -> Option<usize> {
+    let Some(part) = lens.part(&doc.scores[0]) else {
+        return master(doc);
+    };
+    let wanted = staves(doc, part);
+    doc.views.iter().position(|v| {
+        let mut own = v.sources.iter().flat_map(|s| &s.staves).map(|s| s.staff_id);
+        v.kind == ViewKind::Excerpt
+            && v.sources.len() == 1
+            && own.by_ref().eq(wanted.iter().copied())
+    })
+}
+/// Ohne eigene Ansicht gelten Papier und Größe der Partitur.
+fn view<'a>(doc: &'a Document, lens: &Lens) -> Option<&'a ScoreView> {
+    find(doc, lens).map(|i| &doc.views[i])
+}
+fn edit(
+    session: &mut DocumentSession,
+    lens: &Lens,
+    name: &'static str,
+    change: impl FnOnce(&mut ScoreView) -> Result<()>,
+) -> Result<()> {
+    let doc = session.document();
+    let mut views = doc.views.clone();
+    let at = if let Some(at) = find(doc, lens) {
+        at
+    } else {
+        let score = &doc.scores[0];
+        let part = lens
+            .part(score)
+            .ok_or("Diese Partitur hat keine Ansicht.")?;
+        let title = score.instruments[part].long_name.clone();
+        let mut own = ScoreView::new(id()?, title, ViewKind::Excerpt, PitchDisplay::Written);
+        let mut source = ViewSource::new(score.id());
+        let voices = VoiceMask::ALL;
+        let lines = staves(doc, part).into_iter();
+        source.staves = lines
+            .map(|staff_id| ViewStaff { staff_id, voices })
+            .collect();
+        own.sources.push(source);
+        if let Some(base) = master(doc).map(|i| &doc.views[i]) {
+            own.paper = base.paper.clone();
+            own.style_overrides.clone_from(&base.style_overrides);
+        }
+        views.push(own);
+        views.len() - 1
+    };
+    change(&mut views[at])?;
+    if views != doc.views {
+        session.execute(Box::new(SetViewsCommand::new(name, views)))?;
+    }
+    Ok(())
 }
 /// Alle Lagen der gezeigten Ansicht nach Namen.
 pub(super) fn read(doc: &Document, lens: &Lens) -> Value {
-    let prefix = prefix(doc, lens);
-    let all = view(doc).into_iter().flat_map(|v| &v.placements);
-    let own = all.filter_map(|p| {
-        let part = p.part.strip_prefix(&prefix)?;
-        (!part.contains(':')).then(|| (part.to_owned(), json!([p.x, p.y])))
-    });
-    own.collect::<Map<_, _>>().into()
+    let all = view(doc, lens).into_iter().flat_map(|v| &v.placements);
+    all.map(|p| (p.part.clone(), json!([p.x, p.y])))
+        .collect::<Map<_, _>>()
+        .into()
 }
 pub(super) fn set(session: &mut DocumentSession, lens: &Lens, place: &Place) -> Result<()> {
-    let doc = session.document();
     let far = |v: i32| v.unsigned_abs() > 100_000;
-    let part = format!("{}{}", prefix(doc, lens), place.part);
-    if place.part.is_empty() || place.part.contains(':') || part.len() > 200 {
+    if place.part.is_empty() || place.part.len() > 200 {
         return Err("Dieses Element lässt sich nicht verschieben.".into());
     }
     if far(place.x) || far(place.y) {
         return Err("Diese Lage ist zu weit entfernt.".into());
     }
-    let view = view(doc).ok_or("Diese Partitur hat keine Ansicht.")?;
-    let mut all = view.placements.clone();
-    let old = all.iter().position(|p| p.part == part);
-    let (x, y) = (place.x, place.y);
-    match old {
-        Some(i) if (x, y) == (0, 0) => {
-            all.remove(i);
+    edit(session, lens, "Element verschieben", |view| {
+        let all = &mut view.placements;
+        let (x, y) = (place.x, place.y);
+        match all.iter().position(|p| p.part == place.part) {
+            Some(i) if (x, y) == (0, 0) => {
+                all.remove(i);
+            }
+            Some(i) => (all[i].x, all[i].y) = (x, y),
+            None if (x, y) != (0, 0) => all.push(Placement {
+                part: place.part.clone(),
+                x,
+                y,
+            }),
+            None => {}
         }
-        Some(i) => (all[i].x, all[i].y) = (x, y),
-        None if (x, y) != (0, 0) => all.push(Placement { part, x, y }),
-        None => {}
+        Ok(())
+    })
+}
+fn number(view: Option<&ScoreView>, key: &str, usual: i64) -> i64 {
+    let own = view.and_then(|v| v.style_overrides.iter().find(|s| s.key == key));
+    match own.map(|s| &s.value) {
+        Some(StyleValue::Number(n)) if n.denominator() == 1 => n.numerator(),
+        _ => usual,
     }
-    if all != view.placements {
-        let id = view.id();
-        session.execute(Box::new(SetPlacementsCommand::new(id, all)))?;
+}
+/// Maße der Seite in Einheiten der Zeichnung.
+pub(super) struct Format {
+    pub(super) page: velin_layout::Page,
+    /// Rand gegenüber den üblichen 80 Einheiten.
+    pub(super) shift: f64,
+    pub(super) state: Value,
+}
+#[allow(clippy::cast_precision_loss)]
+pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
+    let own = view(doc, lens).or(master(doc).map(|i| &doc.views[i]));
+    let paper = own.map_or_else(Paper::default, |v| v.paper.clone());
+    let size = number(own, SIZE, 100).clamp(50, 200);
+    let margin = number(own, MARGIN, 15).clamp(5, 40);
+    let mm = |r: Rational64| r.numerator() as f64 / r.denominator() as f64;
+    let (wide, high) = (mm(paper.width_mm), mm(paper.height_mm));
+    // Die Größe der Noten bleibt in Einheiten gleich, die Seite ändert sich.
+    let units = |mm: f64| mm * 1120. / 210. * 100. / size as f64;
+    let edge = units(margin as f64);
+    let page = velin_layout::Page {
+        right: (units(wide) - edge).max(480.),
+        lowest: units(high) - 84. - edge,
+        endless: lens.endless,
+    };
+    let state = json!({
+        "width": units(wide), "height": units(high), "right": page.right, "mm": [wide, high],
+        "paper": paper.name, "size": size, "margin": margin
+    });
+    Format {
+        page,
+        shift: edge - 80.,
+        state,
     }
-    Ok(())
+}
+pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) -> Result<()> {
+    edit(session, lens, "Seite einrichten", |view| {
+        if let Some(name) = &wish.paper {
+            let known = PAPERS.iter().find(|p| p.0 == name);
+            let (name, wide, high) = known.ok_or("Dieses Papierformat gibt es nicht.")?;
+            let mm = |tenths| Rational64::new(tenths, 10);
+            view.paper = Paper::new(*name, mm(*wide)?, mm(*high)?);
+        }
+        let ranges = [(SIZE, wish.size, 50..=200), (MARGIN, wish.margin, 5..=40)];
+        for (key, value, range) in ranges {
+            let Some(value) = value else { continue };
+            if !range.contains(&value) {
+                let (from, to) = (range.start(), range.end());
+                return Err(format!("Der Wert liegt zwischen {from} und {to}.").into());
+            }
+            view.style_overrides.retain(|s| s.key != key);
+            let value = StyleValue::Number(Rational64::new(value, 1)?);
+            view.style_overrides.push(StyleSetting::new(key, value));
+        }
+        Ok(())
+    })
+}
+/// Trägt die Wünsche der Ansicht in die Takte ein.
+pub(super) fn wrap(doc: &Document, lens: &Lens, bars: &mut [velin_layout::Bar]) {
+    for wish in view(doc, lens).into_iter().flat_map(|v| &v.local_breaks) {
+        let TimeAnchor::Measure { measure_id, .. } = wish.anchor else {
+            continue;
+        };
+        if let Some(bar) = doc.scores[0].measure_index(measure_id) {
+            bars[bar].wrap = match wish.kind {
+                ViewBreakKind::Line => Wrap::Line,
+                ViewBreakKind::Page => Wrap::Page,
+                ViewBreakKind::Keep => Wrap::Keep,
+            };
+        }
+    }
+}
+/// Setzt Wünsche vor Takten. Der erste Takt beginnt immer eine Zeile.
+pub(super) fn breaks(session: &mut DocumentSession, lens: &Lens, wishes: &[Break]) -> Result<()> {
+    let measures = &session.document().scores[0].measures;
+    let mut list = Vec::new();
+    for wish in wishes.iter().filter(|w| w.bar > 0) {
+        let measure = measures.get(wish.bar).ok_or("Der Takt fehlt.")?.id();
+        let kind = match wish.kind.as_str() {
+            "line" => Some(ViewBreakKind::Line),
+            "page" => Some(ViewBreakKind::Page),
+            "keep" => Some(ViewBreakKind::Keep),
+            "free" => None,
+            _ => return Err("Diesen Umbruch gibt es nicht.".into()),
+        };
+        list.push((
+            id()?,
+            TimeAnchor::measure_offset(measure, Rational64::ZERO),
+            kind,
+        ));
+    }
+    edit(session, lens, "Umbruch ändern", |view| {
+        for (id, anchor, kind) in list {
+            let old = view.local_breaks.iter().position(|b| b.anchor == anchor);
+            match (old, kind) {
+                (Some(i), Some(kind)) => view.local_breaks[i].kind = kind,
+                (Some(i), None) => {
+                    view.local_breaks.remove(i);
+                }
+                (None, Some(kind)) => view.local_breaks.push(ViewBreak::new(id, anchor, kind)),
+                (None, None) => {}
+            }
+        }
+        Ok(())
+    })
+}
+/// Ergänzt einen Befehl, damit keine Ansicht auf Entferntes verweist.
+pub(super) fn cleaned(
+    doc: &Document,
+    command: Box<dyn EditCommand>,
+    gone: &[ObjectId],
+) -> Result<Box<dyn EditCommand>> {
+    let mut views = doc.views.clone();
+    for view in &mut views {
+        let lost = |b: &ViewBreak| b.anchor.measure_id().is_some_and(|m| gone.contains(&m));
+        view.local_breaks.retain(|b| !lost(b));
+    }
+    views.retain(|v| {
+        let mut staves = v.sources.iter().flat_map(|s| &s.staves);
+        v.kind == ViewKind::Master || !staves.any(|s| gone.contains(&s.staff_id))
+    });
+    if views == doc.views {
+        return Ok(command);
+    }
+    let first = SetViewsCommand::new("Ansichten anpassen", views);
+    let steps: Vec<Box<dyn EditCommand>> = vec![Box::new(first), command];
+    let info = steps[1].metadata();
+    Ok(Box::new(CommandGroup::new(info, steps)?))
 }
 /// Entfernt ein Zeichen, einen Text, eine Klammer oder einen Sprung.
 pub(super) fn discard(session: &mut DocumentSession, id: &str) -> Result<()> {
@@ -127,13 +343,86 @@ mod tests {
         assert_eq!(home["placements"], json!({"clef/a/b":[3,3]}));
         let revision = home["undo"].clone();
         assert_eq!(ok(&mut e, place("title", 0, 0))["undo"], revision);
+        for bad in [place("", 1, 1), place("title", 200_000, 0)] {
+            assert!(e.request(bad.to_string().as_bytes())["error"].is_string());
+        }
+    }
+    fn rows(state: &Value) -> Vec<u64> {
+        let bars = state["bars"].as_array().unwrap().iter();
+        bars.map(|b| b["row"].as_u64().unwrap()).collect()
+    }
+    #[test]
+    fn breaks_hold_rows_and_follow_their_bar() {
+        let mut e = Editor::new().unwrap();
+        let ensemble = ["flute", "violoncello"];
+        let state = ok(
+            &mut e,
+            json!({"op":"create","count":12,"meter":"4/4","title":"Lage","ensemble":ensemble}),
+        );
+        assert_eq!(rows(&state), [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]);
+        let wish = |bar: usize, kind: &str| json!({"op":"breaks","list":[{"bar":bar,"kind":kind}]});
+        let state = ok(&mut e, wish(2, "line"));
+        assert_eq!(rows(&state), [0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3]);
+        assert_eq!(state["bars"][2]["wrap"], "line");
+        let state = ok(&mut e, wish(6, "keep"));
+        assert_eq!(rows(&state)[..7], [0, 0, 1, 1, 1, 1, 1]);
+        let state = ok(&mut e, wish(7, "page"));
+        assert_eq!(state["systems"][2][0], 1);
+        // Der Auszug bricht unabhängig um.
+        let part = ok(&mut e, json!({"op":"lens","part":0,"single":true}));
+        assert_eq!(rows(&part)[..5], [0, 0, 0, 0, 1]);
+        ok(&mut e, wish(3, "line"));
+        let whole = ok(&mut e, json!({"op":"lens","part":null}));
+        assert_eq!(rows(&whole)[..4], [0, 0, 1, 1]);
+        // Ein eingefügter Takt schiebt den Umbruch mit, ein entfernter löscht ihn.
+        let more = ok(&mut e, json!({"op":"extend","after":0,"count":1}));
+        assert_eq!(more["bars"][3]["wrap"], "line");
+        let less = ok(&mut e, json!({"op":"removebar","bar":3}));
+        assert!(
+            less["bars"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|b| b["wrap"] != "line")
+        );
+        ok(&mut e, json!({"op":"ensemble","action":"remove","index":0}));
+        let back = ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(back["frame"]["staves"].as_array().unwrap().len(), 2);
+        let part = ok(&mut e, json!({"op":"lens","part":0,"single":true}));
+        assert_eq!(part["bars"][3]["wrap"], "line");
+    }
+    #[test]
+    fn paper_and_size_change_the_room() {
+        let mut e = Editor::new().unwrap();
+        ok(
+            &mut e,
+            json!({"op":"create","count":32,"meter":"4/4","title":"Blatt"}),
+        );
+        let state = ok(&mut e, json!({"op":"state"}));
+        assert_eq!(state["frame"]["page"]["right"], 1040.0);
+        assert_eq!(state["bars"][3]["right"], 1040.0);
+        let pages = |s: &Value| s["systems"].as_array().unwrap().last().unwrap()[0].clone();
+        assert_eq!(pages(&state), 1);
+        let small = ok(&mut e, json!({"op":"paging","size":80}));
+        assert_eq!(rows(&small)[..6], [0, 0, 0, 0, 0, 1]);
+        let right = small["bars"][4]["right"].as_f64().unwrap();
+        assert!((right - 1300.).abs() < 0.01, "{right}");
+        let wide = ok(&mut e, json!({"op":"paging","paper":"A4 quer","size":100}));
+        assert_eq!(rows(&wide)[..7], [0, 0, 0, 0, 0, 0, 1]);
+        let right = wide["bars"][5]["right"].as_f64().unwrap();
+        assert!(
+            (right - (297. * 1120. / 210. - 80.)).abs() < 0.01,
+            "{right}"
+        );
+        assert_eq!(pages(&wide), 1);
         for bad in [
-            place("", 1, 1),
-            place("a:b", 1, 1),
-            place("title", 200_000, 0),
+            json!({"op":"paging","size":10}),
+            json!({"op":"paging","paper":"A9"}),
         ] {
             assert!(e.request(bad.to_string().as_bytes())["error"].is_string());
         }
+        let back = ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(back["frame"]["page"]["size"], 80);
     }
     #[test]
     fn marks_disappear_by_their_id() {

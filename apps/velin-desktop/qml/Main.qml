@@ -21,6 +21,8 @@ Window {
     readonly property int activeRow: rowOf(playing ? playingSlot:slot)
     // Zeilenbild einer Akkolade: Lage, Schlüssel und Namen aller Zeilen.
     readonly property var frame: stateData.frame
+    // Maße des Blatts in Einheiten der Zeichnung.
+    readonly property var sheetPage: frame.page
     readonly property var line: frame.staves[Math.min(staff,frame.staves.length-1)]
     function lineName(l) {
         const s=frame.staves[Math.min(l,frame.staves.length-1)]
@@ -94,7 +96,7 @@ Window {
     readonly property color separator: dark ? "#404040" : "#dadada"
     readonly property color paper: dark ? "#303030" : "#ffffff"
     property var stateData: ({events:[],marks:[],bars:[],end:1536,author:"", title:"Ohne Titel",
-        systems:[[0,[205]]],frame:{part:null,written:false,left:[80,80],staves:[{y:0,middle:6,home:0,part:0,parts:1,name:"",instrument:0}]}})
+        systems:[[0,[205]]],frame:{page:{width:1120,height:1584,right:1040,mm:[210,297],paper:"A4",size:100,margin:15},part:null,written:false,left:[80,80],staves:[{y:0,middle:6,home:0,part:0,parts:1,name:"",instrument:0}]}})
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
@@ -390,6 +392,37 @@ Window {
         if(proof)return
         send({op:"text",kind:"mark",staff:staff,slot:slot,text:"",remove:!!markAt("mark")})
     }
+    // Umbrüche gelten vor dem Takt am Cursor, bei einem Bereich für alle Takte.
+    readonly property string wrapHere: stateData.bars.length ? stateData.bars[turnBar].wrap || "free":"free"
+    readonly property int turnBar: barOf(Math.min(slot,stateData.end-1))
+    function breakAt(kind) {
+        const bar=turnBar
+        if(bar<1){warning="Vor dem ersten Takt gibt es keinen Umbruch.";return false}
+        const now=stateData.bars[bar].wrap || "free"
+        return send({op:"breaks",list:[{bar:bar,kind:now===kind ? "free":kind}]})
+    }
+    function keepTogether() {
+        const from=turnBar, to=rangeEnd>slot ? barOf(rangeEnd):from
+        if(to===from){warning="Wähle zuerst einen Bereich über mehrere Takte.";return false}
+        const list=[{bar:from,kind:"line"}]
+        for(let bar=from+1;bar<=to;++bar)list.push({bar:bar,kind:"keep"})
+        return send({op:"breaks",list:list})
+    }
+    // Schiebt den Takt am Cursor in die Zeile darunter oder darüber.
+    function shiftBar(down) {
+        const bar=turnBar, row=stateData.bars[bar].row, next=systems[row+1]
+        if(down){
+            if(stateData.bars[bar].first){warning="Der erste Takt einer Zeile bleibt in ihr.";return false}
+            const list=[{bar:bar,kind:"line"}]
+            for(let k=bar+1;k<=(next===undefined ? bar:next);++k)list.push({bar:k,kind:"keep"})
+            return send({op:"breaks",list:list})
+        }
+        if(row<1){warning="Darüber gibt es keine Zeile.";return false}
+        const list=[]
+        for(let k=systems[row];k<=bar;++k)list.push({bar:k,kind:"keep"})
+        if(bar+1<stateData.bars.length)list.push({bar:bar+1,kind:"line"})
+        return send({op:"breaks",list:list})
+    }
     // Wiederholungen, Klammern und Sprünge gelten für ganze Takte.
     function form(kind,more) {
         if(proof)return false
@@ -586,6 +619,12 @@ Window {
         if (target > area.contentY + area.height-56)
             area.contentY = Math.min(area.contentHeight-area.height,target-area.height+90)
         if (target < area.contentY+40) area.contentY = Math.max(0,target-90)
+    }
+    // Volle Größe oder kleiner, bis das Blatt in die Breite passt.
+    function fitWidth() {
+        zoom=1
+        if(!frame.endless && sheet.width+48>area.width)zoom=Math.max(0.3,(area.width-48)/sheet.width)
+        area.contentX=0
     }
     function changeZoom(delta) {
         zoomAt(Math.round((zoom+delta)*10)/10,Qt.point(area.width/2,area.height/2))
@@ -1137,6 +1176,57 @@ Window {
         }
     }
 
+    Popup {
+        id: pageDialog
+        objectName: "pageDialog"
+        width: 420; height: 292
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true; modal: true; padding: 16
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        onOpened: papers.forceActiveFocus()
+        onClosed: area.forceActiveFocus()
+        readonly property var names: ["A4","A4 quer","A3","A3 quer","A5","Letter","Letter quer","B4"]
+        function step(key,by) {
+            const now=root.sheetPage[key]
+            root.send(Object.assign({op:"paging"},{[key]:now+by}))
+        }
+        contentItem: Column {
+            spacing: 10
+            Text { text:"Seite einrichten"+(root.frame.part===null ? "":"   ·   nur dieser Auszug"); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Flow {
+                id: papers
+                width: 388; spacing: 4
+                Keys.onPressed: function(event) {
+                    const by={[Qt.Key_Left]:-1,[Qt.Key_Right]:1}[event.key]
+                    if(!by)return
+                    const at=pageDialog.names.indexOf(root.sheetPage.paper)
+                    root.send({op:"paging",paper:pageDialog.names[Math.max(0,Math.min(pageDialog.names.length-1,at+by))]})
+                    event.accepted=true
+                }
+                Repeater {
+                    model: pageDialog.names
+                    delegate: Tool {
+                        required property string modelData
+                        text: modelData; chosen: root.sheetPage.paper===modelData
+                        onClicked: root.send({op:"paging",paper:modelData})
+                    }
+                }
+            }
+            Repeater {
+                model: [{key:"size",name:"Notengröße",unit:" %",by:5},{key:"margin",name:"Rand",unit:" mm",by:1}]
+                delegate: Row {
+                    required property var modelData
+                    spacing: 4
+                    Text { width:200; height:32; verticalAlignment:Text.AlignVCenter; text:modelData.name; color:root.ink; font.pixelSize:14 }
+                    Tool { text:"−"; hint:modelData.name+" verkleinern"; onClicked:pageDialog.step(modelData.key,-modelData.by) }
+                    Text { width:64; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:root.sheetPage[modelData.key]+modelData.unit; color:root.ink; font.pixelSize:14 }
+                    Tool { text:"+"; hint:modelData.name+" vergrößern"; onClicked:pageDialog.step(modelData.key,modelData.by) }
+                }
+            }
+            Text { width:388; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13; text:root.warning || "Jede Änderung wirkt sofort und ist ein Schritt für ⌘Z." }
+        }
+    }
     function editMeter(input){
         const b=currentBar
         if(!b || proof)return
@@ -1621,6 +1711,19 @@ Window {
             if(setClef(input.slice(9)))commands.close()
             return
         }
+        const wraps={"umbruch":()=>breakAt("line"),"neue zeile":()=>breakAt("line"),"neue seite":()=>breakAt("page"),"seitenumbruch":()=>breakAt("page"),"zeilen festhalten":()=>send({op:"lock",on:true}),"umbrüche freigeben":()=>send({op:"lock",on:false})}
+        if(wraps[input]){
+            if(wraps[input]())commands.close()
+            return
+        }
+        const paging=input.match(/^(notengröße|rand|papier) +(.+)$/)
+        if(paging){
+            const names={notengröße:"size",rand:"margin",papier:"paper"}, value=paging[2].replace(/ *(%|mm)$/,"")
+            const paper=pageDialog.names.find(n=>n.toLowerCase()===value)
+            if(send({op:"paging",[names[paging[1]]]:paging[1]==="papier" ? paper || value:parseInt(value) || 0}))commands.close()
+            return
+        }
+        if(input==="seite" || input==="seite einrichten"){commands.close();Qt.callLater(pageDialog.open);return}
         if(input==="pause teilen"){
             if(breakRest())commands.close()
             return
@@ -2405,11 +2508,11 @@ Window {
             id: sheet
             objectName: "sheet"
             // Breite und Höhe der Endloszeile in Seiteneinheiten.
-            readonly property real span: root.stateData.bars.length ? root.stateData.bars[root.stateData.bars.length-1].right+80:1120
+            readonly property real span: root.stateData.bars.length ? root.stateData.bars[root.stateData.bars.length-1].right+80:root.sheetPage.width
             readonly property real tall: root.placeOf(0).top+root.placeOf(0).height+150
-            readonly property real unit: Math.round(Math.max(680,Math.min(area.width-64,1120))*root.zoom)/1120
-            width: root.frame.endless ? span*unit:1120*unit
-            readonly property int pageHeight: Math.round(root.frame.endless ? tall*unit:width*297/210)
+            readonly property real unit: Math.round(Math.max(680,Math.min(area.width-64,1120))*root.sheetPage.mm[0]/210*root.zoom)/root.sheetPage.width
+            width: root.frame.endless ? span*unit:root.sheetPage.width*unit
+            readonly property int pageHeight: Math.round(root.frame.endless ? tall*unit:width*root.sheetPage.height/root.sheetPage.width)
             onSpanChanged:area.updateViewport()
             onTallChanged:area.updateViewport()
             height: root.pages*(pageHeight+24)-24
@@ -2543,7 +2646,8 @@ Window {
                 const away=l=>Math.abs(y-place.lines[l])
                 const line=f.staves.reduce((best,s,l)=>away(l)<away(best) ? l:best,0)
                 const dy=y-place.lines[line]
-                if (x>1040 || Math.abs(dy)>52) return null
+                const last=root.stateData.bars[(root.systems[row+1] || root.stateData.bars.length)-1]
+                if (x>last.right || Math.abs(dy)>52) return null
                 const lead=root.stateData.bars[root.systems[row]]
                 if (!lead || x<lead.left) return null
                 const bar=root.stateData.bars.slice(root.systems[row],root.systems[row+1]).find(b=>x<=b.right)
@@ -2558,6 +2662,20 @@ Window {
                 if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(24,hit.ticks))-xPos(hit.slot))/2))return {staff:line,voice:hit.voice,slot:hit.slot,pitch:pitch}
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
                 return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch}
+            }
+            // Kleine Zeichen über den Takten mit gewünschtem Umbruch.
+            Repeater {
+                model: root.proof || root.frame.endless || root.playing ? []:root.stateData.bars.map((b,i)=>i).filter(i=>["line","page"].includes(root.stateData.bars[i].wrap))
+                delegate: Text {
+                    required property var modelData
+                    readonly property var bar: root.stateData.bars[modelData] || {first:true,left:0,start:0}
+                    readonly property var place: root.placeOf(root.rowOf(bar.start)-1)
+                    x: (root.sheetPage.right+12)*sheet.unit
+                    y: place.page*(sheet.pageHeight+24)+(place.lines[0]-9)*sheet.unit
+                    text: bar.wrap==="page" ? "⤓":"↵"
+                    visible: !!bar.wrap; color: root.muted; font.pixelSize: Math.max(9,Math.round(17*sheet.unit))
+                    Accessible.name: bar.wrap==="page" ? "Seitenumbruch":"Zeilenumbruch"
+                }
             }
             // Versatz während des Ziehens und eingerastete Achsen.
             property var carry: null
@@ -2588,9 +2706,9 @@ Window {
             function settle(grip,dx,dy,free) {
                 const box=grip.box, near=7/unit
                 const best=(list,at)=>list.reduce((a,c)=>Math.abs(c.at-at)<Math.abs((a ? a.at:1e9)-at) ? c:a,null)
-                const middle=root.frame.endless ? (area.contentX+area.width/2-sheet.x)/unit:560
+                const middle=root.frame.endless ? (area.contentX+area.width/2-sheet.x)/unit:root.sheetPage.width/2
                 const xs=[{at:-grip.part.x,line:box.x-grip.part.x+box.width/2},{at:middle-box.x-box.width/2,line:middle},
-                    {at:root.frame.left[0]-box.x,line:root.frame.left[0]},{at:1040-box.x-box.width,line:1040}]
+                    {at:root.frame.left[0]-box.x,line:root.frame.left[0]},{at:root.sheetPage.right-box.x-box.width,line:root.sheetPage.right}]
                 const ys=[{at:-grip.part.y,line:box.y-grip.part.y+box.height}]
                 for(const y of grip.levels)ys.push({at:y,line:box.y+y+box.height})
                 const x=best(xs,dx), y=best(ys,dy)
@@ -2627,16 +2745,16 @@ Window {
                     if(root.playing)root.stopPlayback()
                     root.writing=false; root.warning=""
                     const kind=name.split("/")[0], info=velinBridge.part(name), first=(info.boxes || [])[0]
-                    const box=first ? first.box:Qt.rect(1040,120,0,17), dx=info.x || 0, dy=info.y || 0
+                    const box=first ? first.box:Qt.rect(root.sheetPage.right,120,0,17), dx=info.x || 0, dy=info.y || 0
                     const mid=box.x+box.width/2, serif="Source Serif 4"
                     const base={page:first ? first.page:0,weight:400,italic:false}
                     const mark=root.stateData.marks.find(m=>"mark/"+m.id===name)
                     const all=["label","name","brief"].includes(kind) ? JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments:[]
                     const index=kind==="label" ? root.frame.staves[0].instrument:all.length ? root.frame.staves.find(s=>s.id===name.split("/")[1]).instrument:-1
-                    if(kind==="title")spot=Object.assign(base,{x:560+dx,y:104+dy,align:1,size:45,face:serif,weight:Font.DemiBold})
-                    else if(kind==="running")spot=Object.assign(base,{x:560+dx,y:94+dy,align:1,size:22,face:serif})
-                    else if(kind==="author")spot=Object.assign(base,{x:1040+dx,y:137+dy,align:2,size:20,face:serif})
-                    else if(kind==="label")spot=Object.assign(base,{x:560+dx,y:137+dy,align:1,size:17,face:"Inter"})
+                    if(kind==="title")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:104+dy,align:1,size:45,face:serif,weight:Font.DemiBold})
+                    else if(kind==="running")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:94+dy,align:1,size:22,face:serif})
+                    else if(kind==="author")spot=Object.assign(base,{x:root.sheetPage.right+dx,y:137+dy,align:2,size:20,face:serif})
+                    else if(kind==="label")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:137+dy,align:1,size:17,face:"Inter"})
                     else if(index>=0)spot=Object.assign(base,{x:box.x+box.width,y:box.y+box.height,align:2,size:14,face:"Inter"})
                     else if(mark && mark.kind==="tempo")spot=Object.assign(base,{x:box.x,y:root.placeOf(root.rowOf(mark.slot)).lines[0]+mark.y+dy,align:0,size:18,face:serif,italic:true})
                     else if(mark)spot=Object.assign(base,{x:mid,y:root.placeOf(root.rowOf(mark.slot)).lines[mark.staff]+mark.y+dy,align:1,size:20,face:serif,weight:Font.DemiBold,italic:true})
@@ -2701,7 +2819,7 @@ Window {
             Text {
                 objectName: "authorHint"
                 visible: !root.proof && !root.writing && !root.stateData.author && !inlineEdit.visible && pointer.containsMouse && pointer.mouseY<150*sheet.unit
-                x: 1040*sheet.unit-width; y: 137*sheet.unit-baselineOffset
+                x: root.sheetPage.right*sheet.unit-width; y: 137*sheet.unit-baselineOffset
                 text: "Name hinzufügen"; color: root.muted
                 font.family: "Source Serif 4"; font.pixelSize: Math.max(1,Math.round(20*sheet.unit))
             }
@@ -2931,7 +3049,7 @@ Window {
                     if(held)return
                     root.chosenPart=""
                     if(mouse.y/sheet.unit<145 && !root.writing){
-                        if(!root.stateData.author && mouse.x/sheet.unit>820)inlineEdit.show("author")
+                        if(!root.stateData.author && mouse.x/sheet.unit>root.sheetPage.right-220)inlineEdit.show("author")
                         return
                     }
                     const pos=sheet.hit(mouse.x,mouse.y)
@@ -3020,6 +3138,18 @@ Window {
                         MenuItem { text:"Tenorschlüssel";onTriggered:root.setClef("tenor") }
                         MenuItem { text:"Schlagzeugschlüssel";onTriggered:root.setClef("schlagzeug") }
                     }
+                    Menu {
+                        title:"Umbruch"
+                        MenuItem { text:(root.wrapHere==="line" ? "✓  ":"")+"Neue Zeile ab hier";onTriggered:root.breakAt("line") }
+                        MenuItem { text:(root.wrapHere==="page" ? "✓  ":"")+"Neue Seite ab hier";onTriggered:root.breakAt("page") }
+                        MenuItem { text:"Takt in die nächste Zeile";onTriggered:root.shiftBar(true) }
+                        MenuItem { text:"Takt in die vorige Zeile";onTriggered:root.shiftBar(false) }
+                        MenuItem { text:"Auswahl in einer Zeile halten";onTriggered:root.keepTogether() }
+                        MenuSeparator {}
+                        MenuItem { text:"Alle Zeilen festhalten";onTriggered:root.send({op:"lock",on:true}) }
+                        MenuItem { text:"Alle Umbrüche freigeben";onTriggered:root.send({op:"lock",on:false}) }
+                    }
+                    MenuItem { text:"Seite einrichten …";onTriggered:pageDialog.open() }
                     MenuItem { text:"Pausenblock hier teilen oder verbinden";enabled:root.gathers;onTriggered:root.breakRest() }
                     MenuItem { text:"Formzeichen entfernen";enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
                     MenuSeparator {}
@@ -3075,7 +3205,7 @@ Window {
                 }
             }
             Tool {text:"−";hint:"Verkleinern";onClicked:root.changeZoom(-0.1)}
-            Tool {text:Math.round(root.zoom*100)+" %";hint:"Auf Breite anpassen";onClicked:root.zoom=1}
+            Tool {text:Math.round(root.zoom*100)+" %";hint:"Auf Breite anpassen";onClicked:root.fitWidth()}
             Tool {text:"+";hint:"Vergrößern";onClicked:root.changeZoom(0.1)}
         }
     }

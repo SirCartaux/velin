@@ -4,10 +4,12 @@
 #include "VelinBridge.h"
 #include "velin/ui_bridge.h"
 
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QImage>
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -17,6 +19,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -57,6 +60,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void hostsAudioUnits();
     void flowsZoomsAndRemembers();
     void movesAndEditsEveryPart();
+    void arrangesThePage();
     void continuesFromTheChosenNote();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
@@ -1584,6 +1588,18 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
             QTest::qWait(250);
             window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + "-flow.png");
         }
+        // Auch weit rechts der alten Blattkante trifft ein Klick seine Note.
+        window->setProperty("slot", 30 * 48);
+        QMetaObject::invokeMethod(window, "keepVisible");
+        QVariant far;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, far),
+                                  Q_ARG(QVariant, 30 * 48));
+        QVERIFY(far.toDouble() > 1100);
+        window->setProperty("slot", 0);
+        const auto scale = sheet->property("unit").toDouble();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                          sheet->mapToScene(QPointF(far.toDouble() + 5, 205) * scale).toPoint());
+        QCOMPARE(window->property("slot").toInt(), 30 * 48);
         // Zwei Finger schieben schräg, Spreizen vergrößert unter dem Zeiger.
         const QPointF at(500, 400);
         const auto wheel = [&](QPoint by, Qt::ScrollPhase phase) {
@@ -1636,6 +1652,81 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
     QVERIFY(root->property("dark").toBool());
     QCOMPARE(root->property("viewMode").toInt(), 3);
     QVERIFY(root->property("zoom").toDouble() > 1.2);
+}
+
+void QtBridgeIntegrationTest::arrangesThePage() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto photo = [&](const char* name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(150);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QLatin1String(name));
+    };
+    const auto command = [&](const char* text) {
+        QVERIFY(
+            QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text))));
+    };
+    const auto rows = [&] {
+        QStringList result;
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        for (const auto& bar : state.value(QStringLiteral("bars")).toList())
+            result += bar.toMap().value(QStringLiteral("row")).toString();
+        return result.join(QLatin1Char(' '));
+    };
+    const auto usual = rows();
+    QCOMPARE(usual, QStringLiteral("0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3"));
+    window->setProperty("slot", 2 * 192);
+    command("umbruch");
+    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4"));
+    photo("-breaks.png");
+    // Den letzten Takt der Zeile nach unten und wieder nach oben schieben.
+    const auto shift = [&](bool down) {
+        QVERIFY(QMetaObject::invokeMethod(window, "shiftBar", Q_ARG(QVariant, down)));
+    };
+    window->setProperty("slot", 5 * 192);
+    shift(true);
+    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 2 2 2 2 3 3 3 3 4 4 4"));
+    shift(false);
+    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4"));
+    // Festgehaltene Zeilen überstehen größere Noten.
+    command("zeilen festhalten");
+    command("notengröße 115");
+    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4"));
+    command("umbrüche freigeben");
+    QCOMPARE(rows().section(QLatin1Char(' '), 0, 4), QStringLiteral("0 0 0 1 1"));
+    // Querformat: Zeichnung, Klickziel und Ausgabe folgen dem Blatt.
+    command("notengröße 100");
+    QCOMPARE(rows(), usual);
+    command("papier a4 quer");
+    auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+    QVERIFY(sheet);
+    QVERIFY(std::abs(sheet->property("pageHeight").toDouble() / sheet->width() - 210. / 297.) <
+            0.01);
+    photo("-landscape.png");
+    const QTemporaryDir directory;
+    const auto file = directory.filePath(QStringLiteral("quer.pdf"));
+    QVERIFY(bridge.exportPage(QUrl::fromLocalFile(file)).isEmpty());
+    QFile pdf(file);
+    QVERIFY(pdf.open(QIODevice::ReadOnly));
+    const QRegularExpression frame(QStringLiteral(R"(/MediaBox \[0 0 ([\d.]+) ([\d.]+)\])"));
+    const auto match = frame.match(QString::fromLatin1(pdf.readAll()));
+    QVERIFY(match.hasMatch());
+    QVERIFY(std::abs(match.captured(1).toDouble() / 72 * 25.4 - 297) < 0.5);
+    QVERIFY(std::abs(match.captured(2).toDouble() / 72 * 25.4 - 210) < 0.5);
+    const auto picture = directory.filePath(QStringLiteral("quer.png"));
+    QVERIFY(bridge.exportPage(QUrl::fromLocalFile(picture)).isEmpty());
+    const auto files = QDir(directory.path()).entryList({QStringLiteral("quer*.png")});
+    QVERIFY(!files.isEmpty());
+    QCOMPARE(QImage(directory.filePath(files.first())).size(), QSize(3508, 2480));
 }
 
 void QtBridgeIntegrationTest::movesAndEditsEveryPart() {

@@ -77,7 +77,7 @@ impl Editor {
         let view = self.collect()?;
         let bars = view.bars.iter().map(bar_text).collect::<Result<Vec<_>>>()?;
         let mut state = self.head(&view);
-        state["frame"] = ensemble::frame(&self.session.document().scores[0], &self.lens)?;
+        state["frame"] = ensemble::frame(self.session.document(), &self.lens)?;
         state["systems"] = serde_json::to_value(&view.systems)?;
         state["bars"] = serde_json::from_str(&format!("[{}]", bars.join(",")))?;
         state["events"] = serde_json::from_str(&format!("[{}]", view.events.join(",")))?;
@@ -128,7 +128,7 @@ impl Editor {
             .unwrap_or_else(|e| json!({"error":e.to_string()}).to_string())
     }
     fn deliver(&mut self, since: Option<u64>, selection: &Value) -> Result<String> {
-        let frame = ensemble::frame(&self.session.document().scores[0], &self.lens)?;
+        let frame = ensemble::frame(self.session.document(), &self.lens)?;
         let reframed = frame != self.link.frame;
         if reframed {
             self.layout.clear();
@@ -214,9 +214,18 @@ impl Editor {
             .unwrap_or_else(|e| json!({"error":e.to_string()}))
     }
 
+    /// Je Takt, ob er eine Zeile beginnt, und sein Wunsch.
+    pub(super) fn rows(&mut self) -> Result<Vec<(bool, velin_layout::Wrap)>> {
+        let endless = std::mem::replace(&mut self.lens.endless, false);
+        let view = self.collect();
+        self.lens.endless = endless;
+        self.layout.clear();
+        self.link.frame = Value::Null;
+        Ok(view?.bars.iter().map(|b| (b.0.first, b.0.wrap)).collect())
+    }
     /// Ändert sich das Zeilenbild, beginnt die Übertragung von vorn.
     fn collect(&mut self) -> Result<View> {
-        let frame = ensemble::frame(&self.session.document().scores[0], &self.lens)?;
+        let frame = ensemble::frame(self.session.document(), &self.lens)?;
         self.collect_in(&frame)
     }
     fn collect_in(&mut self, frame: &Value) -> Result<View> {
@@ -418,17 +427,15 @@ impl Editor {
             let label = (place("staff"), u16::try_from(tick)?, width);
             bars[bar].labels.push(label);
         }
+        place::wrap(doc, &self.lens, &mut bars);
         let part = self.lens.part(score).filter(|_| !self.lens.single);
         if let Some(part) = part {
             let part = score.instruments[part].id();
             rests::gather(score, &grid, part, &lines, &labels, self.unfold, &mut bars)?;
         }
-        let inset = ensemble::inset(score, &self.lens);
-        if self.lens.endless {
-            velin_layout::layout_endless(&mut bars, &views, inset);
-        } else {
-            velin_layout::layout_systems(&mut bars, &views, inset);
-        }
+        let format = place::format(doc, &self.lens);
+        let inset = ensemble::inset(score, &self.lens).map(|i| i + format.shift);
+        velin_layout::layout_page(&mut bars, &views, inset, format.page);
         for (line, (middle, entries)) in lines.iter().enumerate() {
             for (bar, entries) in entries.iter().enumerate() {
                 self.layout[bars.len() * line + bar].update_bar(
@@ -459,7 +466,7 @@ impl Editor {
         let usual = frame["staves"].as_array().ok_or(msg)?.iter();
         let usual: Vec<_> = usual.filter_map(|s| s["y"].as_f64()).collect();
         let most = frame["rows"].as_u64().unwrap_or(1) as usize;
-        let systems = sheet.stack(&usual, most);
+        let systems = sheet.stack(&usual, most, format.page);
         Ok(View {
             bars: bars
                 .into_iter()

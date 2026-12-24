@@ -20,8 +20,8 @@ mod set_head_pitch;
 mod set_key;
 mod set_marks;
 mod set_mixer;
-mod set_placements;
 mod set_time_signature_keep_count;
+mod set_views;
 mod split_measure;
 mod transpose;
 
@@ -43,7 +43,7 @@ pub use set_head_pitch::SetHeadPitchCommand;
 pub use set_key::SetKeyCommand;
 pub use set_marks::SetMarksCommand;
 pub use set_mixer::SetMixerCommand;
-pub use set_placements::SetPlacementsCommand;
 pub use set_time_signature_keep_count::SetTimeSignatureKeepCountCommand;
+pub use set_views::SetViewsCommand;
 pub use split_measure::SplitMeasureCommand;
 pub use transpose::{PitchChange, TransposeCommand, TransposeIssue, TransposeOperation};

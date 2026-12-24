@@ -47,6 +47,8 @@ pub enum ViewBreakKind {
     Line,
     /// Seitenumbruch.
     Page,
+    /// Kein Umbruch: Der Takt bleibt beim vorherigen.
+    Keep,
 }
 
 /// Ein lokaler Umbruch einer Sicht.

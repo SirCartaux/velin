@@ -14,9 +14,7 @@
 #include <utility>
 
 namespace {
-constexpr qreal pageWidth = 1120.0;
-constexpr qreal pageHeight = pageWidth * 297.0 / 210.0;
-constexpr qreal sp = pageWidth * 1.75 / 210.;
+constexpr qreal sp = 1120. * 1.75 / 210.;
 void stroke(QPainterPath& path, QPointF from, QPointF to, qreal width) {
     const auto vector = to - from;
     const auto length = std::hypot(vector.x(), vector.y());
@@ -79,7 +77,7 @@ int ScorePage::rowStart(int row) const {
 }
 qreal ScorePage::column(int slot) const {
     if (slot >= m_starts.last())
-        return 1020;
+        return rowEnd(static_cast<int>(m_systems.size()) - 1) - 20;
     const auto index = barIndex(slot);
     const auto columns = m_geometry.at(index)[QStringLiteral("columns")].toArray();
     const auto tick = slot - barStart(index);
@@ -200,7 +198,8 @@ void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
         const int page = layout.at(row).page;
         if (page > 0 && layout.at(row - 1).page != page) {
             QPainterPath number;
-            number.addText(1015, 94, font(QStringLiteral("Inter"), 16), QString::number(1 + page));
+            number.addText(m_frame.right - 25, 94, font(QStringLiteral("Inter"), 16),
+                           QString::number(1 + page));
             place(lines, m_staffParts[row], QStringLiteral("folio/%1").arg(page), page, number);
         }
         drawSystem(lines, row);
@@ -231,6 +230,12 @@ void ScorePage::setFrame(const QJsonObject& frame) {
     m_frame.left = frame[QStringLiteral("left")].toArray().at(0).toDouble();
     m_frame.further = frame[QStringLiteral("left")].toArray().at(1).toDouble();
     m_frame.label = frame[QStringLiteral("label")].toString();
+    const auto page = frame[QStringLiteral("page")].toObject();
+    m_frame.width = page[QStringLiteral("width")].toDouble(1120);
+    m_frame.height = page[QStringLiteral("height")].toDouble(1584);
+    m_frame.right = page[QStringLiteral("right")].toDouble(1040);
+    const auto paper = page[QStringLiteral("mm")].toArray();
+    m_frame.paper = {paper.at(0).toDouble(210), paper.at(1).toDouble(297)};
     m_geometry = {};
     m_marks = {};
     m_layout.clear();
@@ -240,6 +245,10 @@ void ScorePage::setFrame(const QJsonObject& frame) {
     m_staffParts.clear();
     m_expression.clear();
     rebuildTitle();
+}
+qreal ScorePage::rowEnd(int row) const {
+    const auto [first, count] = m_systems.at(row);
+    return m_geometry.at(first + count - 1)[QStringLiteral("right")].toDouble();
 }
 qreal ScorePage::staffY(int row, int staff) const {
     return m_layout.at(row).lines.at(staff);
@@ -557,9 +566,9 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                         : m_geometry.at(m_systems.at(row).first)[QStringLiteral("left")]
                                   .toDouble() +
                               6;
-                qreal to = 1032;
+                qreal to = rowEnd(row) - 8;
                 if (endTick == end && end == m_starts.last())
-                    to = 1014;
+                    to = rowEnd(row) - 26;
                 else if (endTick == end && end != rowStart(row + 1))
                     to = column(end) - 7;
                 const qreal center =
@@ -639,26 +648,30 @@ void ScorePage::rebuildTitle() {
     // Buchstaben haben überlappende Konturen, die sonst Löcher ergäben.
     m_header.setFillRule(Qt::WindingFill);
     m_runningTitle.setFillRule(Qt::WindingFill);
-    const auto centred = [](const QFont& face, qreal y, const QString& text) {
+    const qreal middle = m_frame.width / 2;
+    const auto centred = [middle](const QFont& face, qreal y, const QString& text) {
         QPainterPath path;
         path.addText(0, y, face, text);
-        return path.translated(560 - path.boundingRect().center().x(), 0);
+        return path.translated(middle - path.boundingRect().center().x(), 0);
     };
     const auto small = font(QStringLiteral("Source Serif 4"), 22);
     place(m_runningTitle, m_headerParts, QStringLiteral("running"), 1,
-          centred(small, 94, QFontMetrics(small).elidedText(m_title, Qt::ElideMiddle, 780)));
+          centred(small, 94,
+                  QFontMetrics(small).elidedText(m_title, Qt::ElideMiddle,
+                                                 static_cast<int>(m_frame.width - 340))));
     auto titleFont = font(QStringLiteral("Source Serif 4"), 45);
     titleFont.setWeight(QFont::DemiBold);
-    place(
-        m_header, m_headerParts, QStringLiteral("title"), 0,
-        centred(titleFont, 104, QFontMetrics(titleFont).elidedText(m_title, Qt::ElideMiddle, 940)));
+    place(m_header, m_headerParts, QStringLiteral("title"), 0,
+          centred(titleFont, 104,
+                  QFontMetrics(titleFont).elidedText(m_title, Qt::ElideMiddle,
+                                                     static_cast<int>(m_frame.width - 180))));
     if (!m_author.isEmpty()) {
         const auto authorFont = font(QStringLiteral("Source Serif 4"), 20);
         const auto name = QFontMetrics(authorFont).elidedText(m_author, Qt::ElideRight, 380);
         QPainterPath author;
         author.addText(0, 137, authorFont, name);
         place(m_header, m_headerParts, QStringLiteral("author"), 0,
-              author.translated(1040 - author.boundingRect().right(), 0));
+              author.translated(m_frame.right - author.boundingRect().right(), 0));
     }
     place(m_header, m_headerParts, QStringLiteral("label"), 0,
           centred(font(QStringLiteral("Inter"), 17), 137, m_frame.label));
@@ -762,7 +775,7 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, bool p
     painter.scale(scale, scale);
     painter.setRenderHint(QPainter::Antialiasing);
     if (paper)
-        painter.fillRect(m_endless.isEmpty() ? QRectF(0, 0, pageWidth, pageHeight)
+        painter.fillRect(m_endless.isEmpty() ? QRectF(0, 0, m_frame.width, m_frame.height)
                                              : QRectF({}, m_endless),
                          dark ? QColor(48, 48, 48) : QColor(Qt::white));
     const QColor ink = dark ? QColor(245, 245, 245) : QColor(23, 23, 23);
@@ -799,7 +812,7 @@ void ScorePage::paint(QPainter* painter) {
     if (m_bars.size() != m_geometry.size() * m_frame.staves.size())
         return;
     const auto whole = parentItem()->width();
-    const auto h = m_endless.isEmpty() ? std::round(whole * pageHeight / pageWidth)
+    const auto h = m_endless.isEmpty() ? std::round(whole * m_frame.height / m_frame.width)
                                        : m_endless.height() * m_unit;
     painter->setClipRect(QRectF({}, size()));
     for (int page = 0; page < pages(); ++page) {
@@ -821,16 +834,18 @@ QString ScorePage::exportFile(const QString& fileName) const {
     if (!pages || m_bars.size() != m_frame.staves.size() * m_geometry.size())
         return QStringLiteral("Noch keine Seite verfügbar.");
     if (suffix == QStringLiteral("png")) {
-        // A4 bei 300 dpi mit durchsichtigem Grund, je Seite ein Bild.
+        // 300 dpi mit durchsichtigem Grund, je Seite ein Bild.
         const QFileInfo target(fileName);
         for (int page = 0; page < pages; ++page) {
-            QImage image(2480, 3508, QImage::Format_ARGB32_Premultiplied);
+            QImage image(static_cast<int>(std::round(m_frame.paper.width() / 25.4 * 300)),
+                         static_cast<int>(std::round(m_frame.paper.height() / 25.4 * 300)),
+                         QImage::Format_ARGB32_Premultiplied);
             image.setDotsPerMeterX(11811);
             image.setDotsPerMeterY(11811);
             image.fill(Qt::transparent);
             QPainter painter(&image);
             painter.setRenderHint(QPainter::Antialiasing);
-            draw(painter, image.width() / pageWidth, false, page, false);
+            draw(painter, image.width() / m_frame.width, false, page, false);
             painter.end();
             const auto number = pages == 1 ? QString() : QStringLiteral("-%1").arg(page + 1);
             QSaveFile file(
@@ -848,7 +863,7 @@ QString ScorePage::exportFile(const QString& fileName) const {
         QPdfWriter pdf(&file);
         pdf.setTitle(m_title);
         pdf.setResolution(1200);
-        pdf.setPageSize(QPageSize(QPageSize::A4));
+        pdf.setPageSize(QPageSize(m_frame.paper, QPageSize::Millimeter));
         pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
         QPainter painter(&pdf);
         if (!painter.isActive())
@@ -857,7 +872,7 @@ QString ScorePage::exportFile(const QString& fileName) const {
             if (page && !pdf.newPage())
                 return error;
             painter.save();
-            draw(painter, pdf.width() / pageWidth, false, page);
+            draw(painter, pdf.width() / m_frame.width, false, page);
             painter.restore();
         }
         if (!painter.end())
@@ -866,15 +881,16 @@ QString ScorePage::exportFile(const QString& fileName) const {
         QSvgGenerator svg;
         svg.setOutputDevice(&file);
         svg.setResolution(254);
-        svg.setSize(QSize(2100, 2970 * pages));
-        svg.setViewBox(QRectF(0, 0, pageWidth, pageHeight * pages));
+        svg.setSize({static_cast<int>(std::round(m_frame.paper.width() * 10)),
+                     static_cast<int>(std::round(m_frame.paper.height() * 10)) * pages});
+        svg.setViewBox(QRectF(0, 0, m_frame.width, m_frame.height * pages));
         svg.setTitle(m_title);
         QPainter painter(&svg);
         if (!painter.isActive())
             return error;
         for (int page = 0; page < pages; ++page) {
             draw(painter, 1, false, page);
-            painter.translate(0, pageHeight);
+            painter.translate(0, m_frame.height);
         }
         if (!painter.end())
             return error;

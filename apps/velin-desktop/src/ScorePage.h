@@ -82,9 +82,15 @@ class ScorePage final : public QQuickPaintedItem {
         qreal left = 80;
         qreal further = 80;
         QString label;
+        /// Blatt in Einheiten der Zeichnung und in Millimetern.
+        qreal width = 1120;
+        qreal height = 1584;
+        qreal right = 1040;
+        QSizeF paper{210, 297};
     } m_frame;
     void setFrame(const QJsonObject& frame);
     qreal staffY(int row, int staff) const;
+    qreal rowEnd(int row) const;
     /// Takte eines Systems: erster Takt und Anzahl.
     struct System {
         int first;

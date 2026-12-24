@@ -6,7 +6,7 @@ mod grace;
 mod place;
 mod sign;
 pub use grace::Grace;
-pub use place::{Arc, End, Sheet, System};
+pub use place::{Arc, End, FIRST, Sheet, System};
 use serde::Serialize;
 pub use sign::Sign;
 use std::borrow::Cow;
@@ -85,6 +85,45 @@ pub struct Bar {
     /// Count and both ends of the sign of a multi-bar rest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gathered: Option<(u16, f64, f64)>,
+    /// Wished break in front of this bar.
+    #[serde(skip_serializing_if = "Wrap::is_free")]
+    pub wrap: Wrap,
+}
+/// Whether a system starts in front of a bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Wrap {
+    /// Wherever the space ends.
+    #[default]
+    Free,
+    Line,
+    Page,
+    /// Stays with the bar before as long as that remains readable.
+    Keep,
+}
+impl Wrap {
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    fn is_free(&self) -> bool {
+        *self == Self::Free
+    }
+}
+/// Printable area in units of the staff, a tenth of it being about a space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Page {
+    pub right: f64,
+    /// Lowest middle line of a page.
+    pub lowest: f64,
+    /// One row without end, wishes are ignored.
+    pub endless: bool,
+}
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            right: 1040.,
+            lowest: 1420.,
+            endless: false,
+        }
+    }
 }
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn alone(block: &u16) -> bool {
@@ -133,6 +172,7 @@ impl Bar {
             labels: Vec::new(),
             block: 1,
             gathered: None,
+            wrap: Wrap::Free,
             clefs: Vec::new(),
             turns: Vec::new(),
         })
@@ -383,13 +423,10 @@ pub fn space_systems(bars: &mut [Bar]) {
 /// four bars and even spacing; denser ones follow the notes. `inset` moves
 /// the first and all further systems to the right, for instrument names.
 pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
-    layout(bars, lines, inset, false);
+    layout_page(bars, lines, inset, Page::default());
 }
-/// All bars in one endless row, each at its natural width.
-pub fn layout_endless(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
-    layout(bars, lines, inset, true);
-}
-fn layout(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], endless: bool) {
+/// The same for any page, or one row with every bar at its natural width.
+pub fn layout_page(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
     for i in 1..bars.len() {
         let (before, next) = bars.split_at_mut(i);
         let own = &mut before[i - 1];
@@ -398,7 +435,7 @@ fn layout(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], endless: bool) {
         own.turns = turns.map(|(k, (_, b))| (k, b.glyph, 0., b.y)).collect();
     }
     if bars.iter().all(|b| b.block == 1) {
-        return layout_rows(bars, lines, inset, endless);
+        return layout_rows(bars, lines, inset, page);
     }
     // Jeder Block wird wie ein Takt gesetzt, danach teilen sich seine Takte
     // die Breite. So bleiben Klick, Cursor und Wiedergabemarke eindeutig.
@@ -415,7 +452,7 @@ fn layout(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], endless: bool) {
     };
     let entries: Vec<_> = lines.iter().map(|l| (l.0, own(l.1))).collect();
     let views: Vec<Line> = entries.iter().map(|l| (l.0, &l.1[..])).collect();
-    layout_rows(&mut heads, &views, inset, endless);
+    layout_rows(&mut heads, &views, inset, page);
     for (head, &i) in heads.iter().zip(&kept) {
         let count = usize::from(head.block);
         if count == 1 {
@@ -452,7 +489,10 @@ fn layout(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], endless: bool) {
         }
     }
 }
-fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], endless: bool) {
+fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
+    let endless = page.endless;
+    // Breitere Blätter und kleinere Noten fassen mehr Takte.
+    let most = ((page.right - 169.) / 871. * ROW as f64).round().max(1.) as usize;
     let demands: Vec<_> = bars
         .iter()
         .enumerate()
@@ -496,15 +536,26 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], endless: bool)
     while begin < bars.len() {
         bars[begin].signature = true;
         let inset = inset[usize::from(row > 0)];
-        let room = 871. - inset;
+        let room = page.right - 169. - inset;
         let lead = lead(&bars[begin]);
         let mut fine = demands[begin].fine;
         let mut used = lead + gate(&bars[begin]) + 46. + demands[begin].lead + demands[begin].width;
         let mut end = begin + 1;
-        while end < bars.len() && (endless || end < begin + ROW) {
+        let more = |end: usize| match bars[end].wrap {
+            _ if endless => true,
+            Wrap::Free => end < begin + most,
+            Wrap::Keep => true,
+            Wrap::Line | Wrap::Page => false,
+        };
+        while end < bars.len() && more(end) {
             fine |= demands[end].fine;
             used += cost(&bars[end]) + 46. + demands[end].lead + demands[end].width;
-            if !endless && fine && used > room {
+            // Ein gewünschter Zusammenhalt staucht auf höchstens 60 %.
+            let limit = match bars[end].wrap {
+                Wrap::Keep => room / 0.6,
+                _ => room,
+            };
+            if !endless && fine && used > limit {
                 fine = demands[begin..end].iter().any(|d| d.fine);
                 break;
             }

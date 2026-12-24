@@ -143,6 +143,16 @@ enum Request {
     },
     /// Versetzt einen Teil der Seite gegenüber seiner gesetzten Lage.
     Place(place::Place),
+    /// Wünsche für Zeilen und Seiten.
+    Breaks {
+        list: Vec<place::Break>,
+    },
+    /// Hält alle Zeilen der gezeigten Ansicht fest oder gibt sie frei.
+    Lock {
+        on: bool,
+    },
+    /// Papier, Notengröße und Rand.
+    Paging(place::Paging),
     /// Löscht ein Zeichen nach seiner Kennung.
     Remove {
         id: String,
@@ -509,6 +519,8 @@ impl Editor {
                     return Err("Es lassen sich nur leere Takte entfernen.".into());
                 }
                 let command = key::remove_bar(score, bar)?;
+                let gone = [score.measures[bar].id()];
+                let command = place::cleaned(self.session.document(), command, &gone)?;
                 self.session
                     .execute(command)
                     .map_err(|_| "Dieser Takt trägt noch Zeichen oder Verweise.")?;
@@ -532,6 +544,22 @@ impl Editor {
                         )))?;
                 }
             }
+            Request::Breaks { list } => place::breaks(&mut self.session, &self.lens, &list)?,
+            Request::Lock { on } => {
+                let mut list = Vec::new();
+                for (bar, own) in self.rows()?.into_iter().enumerate() {
+                    let kind = match own {
+                        _ if !on => "free",
+                        (_, velin_layout::Wrap::Page) => "page",
+                        (true, _) => "line",
+                        (false, _) => "keep",
+                    };
+                    let kind = kind.to_owned();
+                    list.push(place::Break { bar, kind });
+                }
+                place::breaks(&mut self.session, &self.lens, &list)?;
+            }
+            Request::Paging(wish) => place::paging(&mut self.session, &self.lens, &wish)?,
             Request::Place(place) => place::set(&mut self.session, &self.lens, &place)?,
             Request::Remove { id } => place::discard(&mut self.session, &id)?,
             Request::Expression {
