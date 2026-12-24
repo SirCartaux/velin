@@ -445,6 +445,7 @@ dependencies = [
  "velin-model",
  "velin-notation",
  "velin-playback",
+ "velin-session",
  "velin-time",
 ]
 

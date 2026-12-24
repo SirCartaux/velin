@@ -9,6 +9,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QStandardPaths>
 #include <QStringList>
 #include <QTextStream>
 #include <QTimer>
@@ -54,6 +55,12 @@ int main(int argc, char* argv[]) {
     const bool smokeTest = arguments.contains(QStringLiteral("--smoke-test"));
 
     VelinBridge bridge;
+    if (!smokeTest) {
+        const auto folder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
+                            QStringLiteral("/Recovery");
+        if (const auto error = bridge.enableRecovery(folder); !error.isEmpty())
+            qWarning("Vélin: Automatische Sicherung nicht verfügbar: %s", qUtf8Printable(error));
+    }
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
     engine.load(QUrl(QStringLiteral("qrc:/qt/qml/Velin/Desktop/qml/Main.qml")));

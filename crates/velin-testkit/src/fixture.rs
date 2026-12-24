@@ -270,11 +270,11 @@ pub fn generate_fixture(
     manifest_bytes.push(b'\n');
     let manifest_sha256 = hex_encode(&Sha256::digest(&manifest_bytes));
 
-    if let Some(parent) = manifest_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)
-                .map_err(|source| FixtureError::io("Manifestordner anlegen", parent, source))?;
-        }
+    if let Some(parent) = manifest_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|source| FixtureError::io("Manifestordner anlegen", parent, source))?;
     }
     fs::write(&manifest_path, &manifest_bytes)
         .map_err(|source| FixtureError::io("Manifest schreiben", &manifest_path, source))?;
@@ -299,11 +299,11 @@ pub fn write_summary(
     fixtures: &[GeneratedFixture],
     summary_path: &Path,
 ) -> Result<(), FixtureError> {
-    if let Some(parent) = summary_path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)
-                .map_err(|source| FixtureError::io("Summary-Ordner anlegen", parent, source))?;
-        }
+    if let Some(parent) = summary_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)
+            .map_err(|source| FixtureError::io("Summary-Ordner anlegen", parent, source))?;
     }
 
     let file = File::create(summary_path)
@@ -343,7 +343,7 @@ pub fn write_summary(
 fn validate_profile_shape(profile: P03Profile, spec: P03Spec) -> Result<(), FixtureError> {
     if spec.staff_count == 0
         || spec.measure_count == 0
-        || spec.measure_count % 8 != 0
+        || !spec.measure_count.is_multiple_of(8)
         || spec.part_view_count != spec.staff_count
     {
         return Err(FixtureError::CountMismatch {

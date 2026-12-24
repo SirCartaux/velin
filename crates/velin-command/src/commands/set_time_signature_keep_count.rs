@@ -221,12 +221,12 @@ fn check_anchor(
     if let TimeAnchor::Measure {
         measure_id, offset, ..
     } = anchor
+        && measure_ids.contains(&measure_id)
+        && offset >= new_duration
     {
-        if measure_ids.contains(&measure_id) && offset >= new_duration {
-            return Err(CommandError::InvalidArgument(
-                "Ein Zeitanker ragt über die neue Taktgrenze".to_owned(),
-            ));
-        }
+        return Err(CommandError::InvalidArgument(
+            "Ein Zeitanker ragt über die neue Taktgrenze".to_owned(),
+        ));
     }
     Ok(())
 }

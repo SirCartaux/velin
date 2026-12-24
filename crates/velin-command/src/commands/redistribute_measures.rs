@@ -195,11 +195,10 @@ impl Plan {
         if let TimeAnchor::Measure {
             measure_id, offset, ..
         } = anchor
+            && let Some((new_id, new_offset)) = self.position(*measure_id, *offset)?
         {
-            if let Some((new_id, new_offset)) = self.position(*measure_id, *offset)? {
-                *measure_id = new_id;
-                *offset = new_offset;
-            }
+            *measure_id = new_id;
+            *offset = new_offset;
         }
         Ok(())
     }
@@ -779,11 +778,11 @@ fn remap_context(context: &mut CommandContext, plan: &Plan) -> Result<(), Comman
         }
     }
     deduplicate(&mut context.selection.measure_ids);
-    if let Some(cursor) = &mut context.cursor {
-        if let Some((measure_id, offset)) = plan.position(cursor.measure_id, cursor.offset)? {
-            cursor.measure_id = measure_id;
-            cursor.offset = offset;
-        }
+    if let Some(cursor) = &mut context.cursor
+        && let Some((measure_id, offset)) = plan.position(cursor.measure_id, cursor.offset)?
+    {
+        cursor.measure_id = measure_id;
+        cursor.offset = offset;
     }
     Ok(())
 }

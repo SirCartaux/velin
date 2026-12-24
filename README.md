@@ -1,6 +1,6 @@
 # Vélin · Klaviereditor in Entwicklung
 
-Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 1 bis 256 Takten und wechselnden Taktarten. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Der Export zeichnet alle Seiten als mehrseitiges A4-PDF oder untereinander in eine SVG-Datei mit Vektorpfaden. Speichere regelmäßig. Der Desktop hat noch keine automatische Wiederherstellung. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
+Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 1 bis 256 Takten und wechselnden Taktarten. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Der Export zeichnet alle Seiten als mehrseitiges A4-PDF oder untereinander in eine SVG-Datei mit Vektorpfaden. Ungespeicherte Änderungen sichert die App nach spätestens einer halben Sekunde im Hintergrund und bietet sie nach einem Absturz als Kopie an. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
 
 | Bedienung | Wirkung |
 |---|---|

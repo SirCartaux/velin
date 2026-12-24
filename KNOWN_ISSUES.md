@@ -40,7 +40,7 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 | ISSUE-019 | Hoch | IN_PROGRESS | Etappe 3 | Etappe 3 ist unvollständig: Taktartdialog/Gültigkeitsmodi, automatische Noten-/Pausenteilung mit Haltebögen, Fragmentierung alter Teilungen, die Pausenauffüllung/UI für „Taktzahl halten“, Überschreiben/Bindungen, Zwischenablage/Transposition/Skalierung und Zeitabschnittsregeln fehlen; Takt einfügen/löschen, eine erste Taktart-/Taktlängenänderung, einfache Taktteilung/-verbindung, eine konservative Zeiterhalt-Umverteilung sowie ein konservatives „Taktzahl halten“ sind vorhanden. | Etappenabschluss, D03–D05. |
 | ISSUE-020 | Mittel | IN_PROGRESS | Format/X01 | Der vorläufige `.velin`-Writer hat offene X01-Abweichungen: Ressourcen in `score.json` statt `assets/`/`foreign/`, kein `preview.png`, optionale Feld-/Vererbungssemantik, Feldregister, Migrationen und read-only Öffnen fehlen. | P0.7, X01-Vertrag, langfristige Dateikompatibilität. |
 | ISSUE-021 | Mittel | OPEN | Verifikation | Nach den Etappe-3-Änderungen wurden `./scripts/check.sh`, `./scripts/build-release.sh` und `./scripts/reproducibility-check.sh` nicht erneut ausgeführt; neue Kernschnittstellen sind nicht in C-ABI/Qt eingebunden. | Etappenabschluss, Plattform-/Produktnachweis. |
-| ISSUE-022 | Mittel | IN_PROGRESS | Sicherung | Journal und atomare Speicherung sind über `velin-session::DocumentWorkspace` automatisch an Execute/Undo/Redo angebunden und synchronisieren jeden Eintrag. Offen bleiben 60-s-/200-Änderungen-Kadenz, Schreibabbruch an jedem Schritt, Voll-Datenträger, Ordneraktualisierung und Wiederherstellungs-UI. | X01-03, Wiederherstellungsverhalten. |
+| ISSUE-022 | Mittel | IN_PROGRESS | Sicherung | Automatische Sicherung und Wiederherstellung sind im Desktop angebunden. Offen bleiben „Vergleichen“, Lesemodus, Ordneraktualisierung und Prüfungen auf Windows und Ubuntu. | X01-03, Wiederherstellungsverhalten. |
 | RESOLVED-001 | — | RESOLVED | Übergabe | Ein Ordner `specification` ist nicht vorhanden; die Dateien liegen in der Projektwurzel. | Erledigt durch DEC-0001; keine Umbenennung. |
 
 ## 2. Einzelbeschreibungen
@@ -197,12 +197,12 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 - Auswirkung: Die vertraglich vorgesehene vollständige Qualitäts- und Reproduzierbarkeitsprüfung ist für den aktuellen HEAD nicht belegt. Die sichtbare Anwendung enthält weiterhin keine Befehlssitzung und kein Speichern.
 - Nächster Schritt: Vor einem Etappenabschluss Format, Clippy, Lizenz/Register, CMake/CTest, Release und Reproduzierbarkeit vollständig laufen lassen und die Logs/Nachweise in `TESTING.md`/`SESSION_HANDOFF.md` nachführen; C-ABI-Anbindung separat planen.
 
-### ISSUE-022 · Journal/Autosave: Sitzungsanbindung vorhanden, UI- und Abbruchpfade offen
+### ISSUE-022 · Sicherung: Restpunkte aus X01-03
 
 - Status: `IN_PROGRESS`.
-- Befund: `Journal::begin`/`append`/`recover_journal`, `save_velin` und `create_velin` sind als Rust-API vorhanden. `velin-session::DocumentWorkspace` journalisiert nach jeder veröffentlichten Änderung, jedem Undo und jedem Redo, synchronisiert jeden Eintrag, kann neue Dokumente, Kopien (`save_copy`) und wiederhergestellte Journalstände als neue Kopie speichern und liefert über `inspect_recovery` Dateiname, Änderungszeit, gültige Einträge und ersten ungültigen Block. Offen sind eine separate 60-s-/200-Änderungen-Kadenz, die UI-Auswahl und sichtbare Anzeige, Schreibabbruch an jedem Schritt, Voll-Datenträger/Zielwechsel und Ordneraktualisierung.
-- Auswirkung: X01-03 ist teilweise umgesetzt. Der Sitzungsdienst nutzt die Journalisierung automatisch; die Anwendung/Qt-Oberfläche ist noch nicht angebunden, und die Wiederherstellungsauswahl/Zeitanzeige fehlt.
-- Nächster Schritt: UI-Auswahl Original/Kopie mit Zeit/Dateiname und Zahl der Änderungen, 60-s-/200-Änderungen-Kadenz, Schreibabbruch-/Datenträgervolltests sowie C-ABI/UI-Anbindung umsetzen.
+- Befund: Automatische Sicherung, Wiederherstellungsauswahl, Warnleiste und Abbruchtests sind im Desktop vorhanden (DEC-0033). Offen sind „Vergleichen“ bei einer Fremdfassung, Lesemodus für einen zweiten Schreiber und die Aktualisierung des Ordnerformats.
+- Auswirkung: Ein harter Abbruch kann die letzte halbe Sekunde Eingabe kosten. Der volle Datenträger ist nur als simulierter Schreibfehler geprüft, das Verhalten auf Windows und Ubuntu gar nicht.
+- Nächster Schritt: Dialog für Fremdfassungen beim Speichern.
 
 ### RESOLVED-001 · Abweichung beim Spezifikationspfad
 

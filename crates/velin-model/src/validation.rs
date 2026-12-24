@@ -549,10 +549,10 @@ fn validate_time_tracks(
         if track.name.trim().is_empty() {
             return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
         }
-        if let crate::form::TimeTrackKind::Custom(name) = &track.kind {
-            if name.trim().is_empty() {
-                return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
-            }
+        if let crate::form::TimeTrackKind::Custom(name) = &track.kind
+            && name.trim().is_empty()
+        {
+            return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
         }
         let mut seen = HashSet::new();
         let mut previous = None;
@@ -607,10 +607,10 @@ fn validate_form_links(
         if requires_end != end.is_some() {
             return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
         }
-        if let Some(count) = link.repeat_count {
-            if link.kind != FormLinkKind::Repeat || !(2..=99).contains(&count) {
-                return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
-            }
+        if let Some(count) = link.repeat_count
+            && (link.kind != FormLinkKind::Repeat || !(2..=99).contains(&count))
+        {
+            return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
         }
         if link.kind == FormLinkKind::Volta {
             if link.volta_numbers.is_empty() {
@@ -706,15 +706,15 @@ fn validate_resource(
     {
         return Err(invalid_at(ValidationCode::InvalidResource, resource.id()));
     }
-    if let Some(replacement) = resource.replacement {
-        if !resources.contains_key(&replacement) {
-            return Err(invalid_at(ValidationCode::MissingReference, replacement));
-        }
+    if let Some(replacement) = resource.replacement
+        && !resources.contains_key(&replacement)
+    {
+        return Err(invalid_at(ValidationCode::MissingReference, replacement));
     }
-    if let Some(preview) = resource.preview {
-        if !resources.contains_key(&preview) {
-            return Err(invalid_at(ValidationCode::MissingReference, preview));
-        }
+    if let Some(preview) = resource.preview
+        && !resources.contains_key(&preview)
+    {
+        return Err(invalid_at(ValidationCode::MissingReference, preview));
     }
     Ok(())
 }
@@ -1621,10 +1621,10 @@ impl Document {
 
         for score in &self.scores {
             for mark in &score.marks {
-                if let Some(style_ref) = mark.style_ref {
-                    if !styles.contains_key(&style_ref) {
-                        return Err(invalid_at(ValidationCode::MissingReference, style_ref));
-                    }
+                if let Some(style_ref) = mark.style_ref
+                    && !styles.contains_key(&style_ref)
+                {
+                    return Err(invalid_at(ValidationCode::MissingReference, style_ref));
                 }
             }
         }
@@ -1701,10 +1701,10 @@ fn validate_view(
     {
         return Err(invalid_at(ValidationCode::InvalidView, view.id()));
     }
-    if let Some(style_base) = view.style_base {
-        if !styles.contains_key(&style_base) {
-            return Err(invalid_at(ValidationCode::MissingReference, style_base));
-        }
+    if let Some(style_base) = view.style_base
+        && !styles.contains_key(&style_base)
+    {
+        return Err(invalid_at(ValidationCode::MissingReference, style_base));
     }
     validate_style_settings(&view.style_overrides, view.id())?;
 

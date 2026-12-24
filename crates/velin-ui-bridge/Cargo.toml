@@ -18,6 +18,7 @@ velin-model.workspace = true
 velin-command.workspace = true
 velin-notation.workspace = true
 velin-format.workspace = true
+velin-session = { path = "../velin-session" }
 velin-time.workspace = true
 serde.workspace = true
 serde_json.workspace = true

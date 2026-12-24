@@ -146,12 +146,12 @@ pub fn save_velin(
     } else {
         None
     };
-    if let Some(expected) = expected_sha256 {
-        if existing_sha256.as_deref() != Some(expected) {
-            return Err(FormatError::ConcurrentModification(
-                path.display().to_string(),
-            ));
-        }
+    if let Some(expected) = expected_sha256
+        && existing_sha256.as_deref() != Some(expected)
+    {
+        return Err(FormatError::ConcurrentModification(
+            path.display().to_string(),
+        ));
     }
 
     let entries = build_entries(document, revision)?;
@@ -162,22 +162,25 @@ pub fn save_velin(
         fs::create_dir_all(parent)?;
     }
     let temporary = create_temporary_file(path)?;
-    let result = (|| -> Result<(), FormatError> {
+    let result = (|| -> Result<_, FormatError> {
         write_zip_package(&entries, &temporary)?;
         read_velin(&temporary)?;
-        Ok(())
+        step()?;
+        let sha256 = file_sha256(&temporary)?;
+        let backup = backup_existing(path, existing_sha256.as_deref())?;
+        step()?;
+        fs::rename(&temporary, path)?;
+        Ok((sha256, backup))
     })();
-    if let Err(error) = result {
-        let _ = fs::remove_file(&temporary);
-        return Err(error);
-    }
-    let sha256 = file_sha256(&temporary)?;
-    let backup = backup_existing(path)?;
-    if let Err(error) = fs::rename(&temporary, path) {
-        let _ = fs::remove_file(&temporary);
-        return Err(error.into());
-    }
-    sync_parent_directory(path)?;
+    let (sha256, backup) = match result {
+        Ok(saved) => saved,
+        Err(error) => {
+            let _ = fs::remove_file(&temporary);
+            return Err(error);
+        }
+    };
+    // Ab hier ist die neue Fassung veröffentlicht.
+    let _ = sync_parent_directory(path);
     Ok(SaveReport {
         revision,
         sha256,
@@ -266,26 +269,74 @@ fn write_zip_package(entries: &BTreeMap<String, Vec<u8>>, path: &Path) -> Result
             .large_file(true);
         archive.start_file(name.as_str(), options)?;
         archive.write_all(bytes)?;
+        step()?;
     }
     let file = archive.finish()?;
+    step()?;
     file.sync_all()?;
     Ok(())
 }
 
-fn backup_existing(path: &Path) -> Result<Option<PathBuf>, FormatError> {
+/// Schreibschritt. Im Test bricht hier wahlweise ein Fehler oder ein Absturz
+/// den Vorgang ab, sonst ist der Aufruf wirkungslos.
+#[cfg(not(test))]
+#[inline(always)]
+const fn step() -> Result<(), FormatError> {
+    Ok(())
+}
+#[cfg(test)]
+use fault::step;
+
+#[cfg(test)]
+mod fault {
+    use super::FormatError;
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Fault {
+        DiskFull,
+        Crash,
+    }
+    thread_local! {
+        pub static NEXT: Cell<Option<(u32, Fault)>> = const { Cell::new(None) };
+    }
+    pub fn step() -> Result<(), FormatError> {
+        match NEXT.get() {
+            Some((0, fault)) => {
+                NEXT.set(None);
+                assert!(fault != Fault::Crash, "simulierter Absturz");
+                Err(std::io::Error::from(std::io::ErrorKind::StorageFull).into())
+            }
+            Some((n, fault)) => {
+                NEXT.set(Some((n - 1, fault)));
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+}
+
+fn backup_existing(path: &Path, expected: Option<&str>) -> Result<Option<PathBuf>, FormatError> {
     if !path.exists() {
         return Ok(None);
     }
     let bytes = fs::read(path)?;
+    if expected != Some(sha256_hex(&bytes).as_str()) {
+        return Err(FormatError::ConcurrentModification(
+            path.display().to_string(),
+        ));
+    }
     let temporary_backup = create_temporary_file(path)?;
     let result = (|| -> Result<PathBuf, FormatError> {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&temporary_backup)?;
+        step()?;
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
+        step()?;
 
         let backups = (1..=5)
             .map(|index| backup_path(path, index))
@@ -296,6 +347,7 @@ fn backup_existing(path: &Path) -> Result<Option<PathBuf>, FormatError> {
         for index in (1..5).rev() {
             if backups[index - 1].exists() {
                 fs::rename(&backups[index - 1], &backups[index])?;
+                step()?;
             }
         }
         fs::rename(&temporary_backup, &backups[0])?;
@@ -879,5 +931,134 @@ fn create_temporary_directory(target: &Path) -> Result<PathBuf, FormatError> {
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error.into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fault::{Fault, NEXT};
+    use super::*;
+    use velin_model::*;
+    use velin_time::Rational64;
+
+    fn titled(id: ObjectId, title: &str) -> Document {
+        let mut document = Document::new(id, Metadata::new(title, "", "", "de"));
+        let new_id = || ObjectId::new_v4().unwrap();
+        let mut score = Score::new(new_id(), "Satz");
+        let bar = Measure::from_signature(
+            new_id(),
+            TimeSignature::simple(4, 4).unwrap(),
+            Barline::Single,
+            Barline::Single,
+        );
+        let bar = bar.unwrap();
+        let mut piano =
+            Instrument::new(new_id(), "piano", "Klavier", "Kl.", Transposition::IDENTITY);
+        let staff_type = StaffType::new(StaffFamily::Standard, 5).unwrap();
+        let mut staff = Staff::new(new_id(), piano.id(), staff_type);
+        staff.measures.push(StaffMeasure::empty(bar.id()));
+        let mut source = ViewSource::new(score.id());
+        source.staves.push(ViewStaff {
+            staff_id: staff.id(),
+            voices: VoiceMask::ALL,
+        });
+        let range = SoundingRange::new(
+            SoundingPitch::new(Rational64::new(21, 1).unwrap(), 0),
+            SoundingPitch::new(Rational64::new(108, 1).unwrap(), 0),
+        );
+        piano.playing_range = Some(PlayingRange::new(range, range));
+        let track = MixerTrack::new(
+            new_id(),
+            "Klavier",
+            MixerTarget::Instrument {
+                instrument_id: piano.id(),
+            },
+        );
+        piano.sound_channel = Some(track.id());
+        document.mixer.tracks.push(track);
+        piano.staves.push(staff);
+        score.instruments.push(piano);
+        score.measures.push(bar);
+        let mut view = ScoreView::new(
+            new_id(),
+            "Partitur",
+            ViewKind::Master,
+            PitchDisplay::Sounding,
+        );
+        view.sources.push(source);
+        let style = Style::new(new_id(), "Stil");
+        document.style = Some(style.id());
+        document.styles.push(style);
+        document.master_view = Some(view.id());
+        document.views.push(view);
+        document.scores.push(score);
+        document
+    }
+
+    #[test]
+    fn every_interrupted_write_step_keeps_a_complete_version() {
+        let directory = std::env::temp_dir().join(format!("velin-{}", ObjectId::new_v4().unwrap()));
+        let path = directory.join("Stück.velin");
+        let id = ObjectId::new_v4().unwrap();
+        let title = |path: &Path| read_velin(path).unwrap().document.metadata.title;
+        let mut saved = "0".to_owned();
+        let mut hash = create_velin(&titled(id, &saved), Revision::INITIAL, &path)
+            .unwrap()
+            .sha256;
+        // Mehrere Sicherungen, damit auch die Rotation durchlaufen wird.
+        for n in 1..=6 {
+            saved = n.to_string();
+            hash = save_velin(&titled(id, &saved), Revision::new(n), &path, Some(&hash))
+                .unwrap()
+                .sha256;
+        }
+        let mut revision = 6;
+        for fault in [Fault::DiskFull, Fault::Crash] {
+            let mut failures = 0;
+            loop {
+                revision += 1;
+                let next = titled(id, &revision.to_string());
+                NEXT.set(Some((failures, fault)));
+                let result = std::panic::catch_unwind(|| {
+                    save_velin(&next, Revision::new(revision), &path, Some(&hash))
+                });
+                let finished = NEXT.take().is_some();
+                if finished {
+                    saved = revision.to_string();
+                    hash = result.unwrap().unwrap().sha256;
+                    assert_eq!(title(&path), saved);
+                    break;
+                }
+                assert_eq!(result.is_err(), fault == Fault::Crash);
+                assert_eq!(title(&path), saved, "{fault:?} nach Schritt {failures}");
+                assert_eq!(file_sha256(&path).unwrap(), hash);
+                for index in 1..=5 {
+                    let backup = backup_path(&path, index);
+                    assert!(!backup.exists() || read_velin(&backup).is_ok());
+                }
+                failures += 1;
+            }
+            assert!(failures >= 10, "nur {failures} Schritte geprüft");
+            let leftovers = fs::read_dir(&directory)
+                .unwrap()
+                .filter(|e| e.as_ref().unwrap().path().extension() == Some("tmp".as_ref()))
+                .count();
+            if fault == Fault::DiskFull {
+                assert_eq!(leftovers, 0);
+            }
+        }
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn a_foreign_change_during_saving_is_not_replaced() {
+        let path = std::env::temp_dir().join(format!("{}.velin", ObjectId::new_v4().unwrap()));
+        fs::write(&path, b"fremd").unwrap();
+        assert!(matches!(
+            backup_existing(&path, Some("andere")),
+            Err(FormatError::ConcurrentModification(_))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), b"fremd");
+        fs::remove_file(path).unwrap();
     }
 }

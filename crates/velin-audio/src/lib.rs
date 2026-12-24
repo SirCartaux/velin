@@ -87,7 +87,7 @@ impl Player {
     pub fn render(&mut self, buffer: &mut [f32]) -> usize {
         buffer.fill(0.);
         let n = (buffer.len() / 2).min(self.remaining() as usize);
-        for pair in buffer[..2 * n].chunks_exact_mut(2) {
+        for pair in buffer[..2 * n].as_chunks_mut::<2>().0 {
             let mut j = 0;
             while j < self.count {
                 if self.active[j].end <= self.frame {

@@ -87,12 +87,12 @@ impl ChangeMeasureSignatureCommand {
     }
 
     fn apply_new(&self, document: &mut Document) -> Result<(), CommandError> {
-        if let Some(duration) = self.effective_duration {
-            if !duration.is_positive() {
-                return Err(CommandError::InvalidArgument(
-                    "Wirksame Taktlänge muss positiv sein".to_owned(),
-                ));
-            }
+        if let Some(duration) = self.effective_duration
+            && !duration.is_positive()
+        {
+            return Err(CommandError::InvalidArgument(
+                "Wirksame Taktlänge muss positiv sein".to_owned(),
+            ));
         }
         let score =
             score_mut(document, self.score_id).ok_or(CommandError::InvalidTarget(self.score_id))?;

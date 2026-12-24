@@ -339,12 +339,11 @@ impl EditCommand for DeleteMeasureCommand {
                 .selection
                 .measure_ids
                 .retain(|measure_id| *measure_id != self.measure_id);
-            if let Some(range) = &context.selection.range {
-                if range.start.measure_id() == Some(self.measure_id)
-                    || range.end.measure_id() == Some(self.measure_id)
-                {
-                    context.selection.range = None;
-                }
+            if let Some(range) = &context.selection.range
+                && (range.start.measure_id() == Some(self.measure_id)
+                    || range.end.measure_id() == Some(self.measure_id))
+            {
+                context.selection.range = None;
             }
             if context
                 .cursor

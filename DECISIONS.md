@@ -331,6 +331,10 @@ D05 im Klaviereditor. PianoClip in velin-command übernimmt eine Auswahl einer H
 
 Der Nutzer hat am 24. Dezember 2026 ausdrücklich erlaubt, von den Arbeitsvorgaben im Projekt abzuweichen, wenn das erheblich schneller zu einem sinnvoll umgesetzten Bauplan führt. Folge: durchgehend nutzbare Funktionen haben Vorrang vor strenger Etappenreihenfolge, der Stand wird nur noch in `SESSION_HANDOFF.md` ausführlich gepflegt. Unverändert gelten Undo/Redo, Dateischutz, exakte Zeit, automatische Tests, ehrliche Statusangaben und die Regeln des Nutzers zu Kosten und Veröffentlichung.
 
+### DEC-0033 — Automatische Sicherung in einem eigenen Thread
+
+Der Editor übergibt nach jeder Änderung nur einen geteilten Schnappschuss. Ein Schreiber fasst schnelle Folgen zusammen und synchronisiert spätestens 0,5 s nach der ersten Änderung einen vollständigen Stand (X01 erlaubt 1 s). Nach 60 s, 200 Einträgen oder 32 MiB ersetzt er die Datei atomar durch einen verdichteten Zwischenstand. Jede Sitzung besitzt eine eigene, gesperrte Datei, sodass eine zweite Instanz laufende Arbeit nicht anbietet. Speichern, Öffnen und ausdrückliches Verwerfen entfernen das Journal, ein normales Programmende mit ungesicherter Musik nicht. Eine Wiederherstellung öffnet immer als Kopie ohne Dateiziel. Ein zusammengefasster Eintrag kann mehrere Änderungen enthalten, gezählt wird deshalb die Revisionsdifferenz. Die Dateisperren der Standardbibliothek heben die Rust-Mindestversion von 1.85 auf 1.89, die gepinnte Toolchain bleibt 1.99.0.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
@@ -353,7 +357,7 @@ Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöst
 | OPEN-014 | Windows-/Ubuntu-Toolchains und Testsysteme | P04, P07, E16 | `OPEN` | Etappe 1 wurde unter macOS 27 ausgeführt. Windows 11 x64 und Ubuntu 24.04 x64 (Wayland/X11) sind nicht verfügbar. |
 | OPEN-015 | Nativer P03-/`.velin`-Writer und Fixture-Konvertierung | P03, X01, E02/E03 | `PARTIAL` | Der Generator schreibt weiterhin das Testkit-Format. Ein vorläufiger `.velin`-Writer/Reader existiert seit Etappe 3 (DEC-0020, Commit `d6feaa7`); endgültiger Feldvertrag, read-only Öffnen, Migrationen, Asset-/Fremdblöcke und eine native P03-Fixturesuite fehlen. |
 | OPEN-016 | D01-Modellfelder für Stil, Mixer, Ressourcen, Form-/Zeitspuren, Schlüssel-/Tonartspuren und Sicht-Layout | D01, N02/N03, L01–L04, W02/W03/W08 | `RESOLVED` | Durch DEC-0019 in Etappe 2 nachimplementiert: Stil-/Ressourcen-/Mixermodelle, Zeit-/Formspuren, Instrumentenwechsel- und Zeilenspuren, Sicht-Layout, lokale Stilabweichungen und W06-Ausführungswerte sind vorhanden und getestet. Die fachliche Auswertung in L/W bleibt spätere Etappenarbeit. |
-| OPEN-017 | Automatische Sitzungssicherung, Journalanbindung und Wiederherstellungsoberfläche | X01-03, D05-03, P01 | `PARTIAL` | `DocumentWorkspace` journalisiert jede veröffentlichte Änderung automatisch, speichert geprüft, legt neue Dateien exklusiv an, kann Kopien und wiederhergestellte Stände sichern und liefert über `inspect_recovery` Dateiname, Änderungszeit, gültige Einträge und ersten ungültigen Block; das Journal kann ausdrücklich verworfen werden. Offen bleiben die separate 60-s-/200-Änderungen-Kadenz, Schreibabbruch-/Datenträgervolltests, die UI-Auswahl Original/Kopie mit sichtbarer Anzeige und die C-ABI/UI-Anbindung. |
+| OPEN-017 | Automatische Sitzungssicherung, Journalanbindung und Wiederherstellungsoberfläche | X01-03, D05-03, P01 | `PARTIAL` | Durch DEC-0033 weitgehend gelöst: Hintergrundsicherung, Kadenz, Abbruchtests und Auswahl im Desktop. Offen sind „Vergleichen“, Lesemodus für einen zweiten Schreiber, Ordneraktualisierung sowie Windows und Ubuntu. |
 
 ## 3. Umgang mit Widersprüchen
 

@@ -159,7 +159,7 @@ impl Plan {
             } else {
                 [8, 4, 2, 1]
                     .into_iter()
-                    .find(|t| start % t == 0 && start + t <= limit)
+                    .find(|t| start.is_multiple_of(*t) && start + t <= limit)
                     .unwrap_or(1)
             };
             self.rest(start, ticks);

@@ -124,6 +124,17 @@ QString VelinBridge::localPath(const QUrl& url) const {
     return url.toLocalFile();
 }
 
+QString VelinBridge::enableRecovery(const QString& directory) {
+    const QJsonObject command{{QStringLiteral("op"), QStringLiteral("recovery")},
+                              {QStringLiteral("path"), directory}};
+    const auto reply =
+        request(QString::fromUtf8(QJsonDocument(command).toJson(QJsonDocument::Compact)));
+    return QJsonDocument::fromJson(reply.toUtf8())
+        .object()
+        .value(QStringLiteral("error"))
+        .toString();
+}
+
 QString VelinBridge::request(const QString& command) {
     QString response;
     const auto bytes = command.toUtf8();

@@ -8,6 +8,7 @@
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QJSValue>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQmlComponent>
@@ -31,6 +32,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void pianoEditor();
     void pianoExample();
     void transposeWithPreview();
+    void recoversUnsavedMusic();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -478,6 +480,86 @@ void QtBridgeIntegrationTest::pianoExample() {
         QTRY_COMPARE_WITH_TIMEOUT(complete.size(), 1, 15000);
         QCOMPARE(complete.at(0).at(0).toString(), QStringLiteral("WAV gespeichert."));
     }
+}
+
+void QtBridgeIntegrationTest::recoversUnsavedMusic() {
+    QTemporaryDir directory;
+    const auto folder = directory.filePath(QStringLiteral("Recovery"));
+    const auto file = directory.filePath(QStringLiteral("Abendlied.velin"));
+    const auto insert = [](VelinBridge& bridge, int slot) {
+        const auto reply = bridge.request(
+            QStringLiteral(
+                R"({"op":"insert","staff":0,"slot":%1,"pitch":%2,"length":-2,"dotted":false})")
+                .arg(slot)
+                .arg(slot / 2));
+        return QJsonDocument::fromJson(reply.toUtf8()).object();
+    };
+    QJsonArray lost;
+    {
+        VelinBridge bridge;
+        QCOMPARE(bridge.enableRecovery(folder), QString());
+        insert(bridge, 0);
+        QVERIFY(!bridge.request(QStringLiteral(R"({"op":"save","path":"%1"})").arg(file))
+                     .contains(QStringLiteral("\"error\"")));
+        insert(bridge, 2);
+        lost = insert(bridge, 4).value(QStringLiteral("events")).toArray();
+        QCOMPARE(lost.size(), 3);
+    }
+    VelinBridge bridge;
+    QCOMPARE(bridge.enableRecovery(folder), QString());
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(760, 520);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("recoveryDialog"));
+    auto* detail = window->findChild<QObject*>(QStringLiteral("recoveryDetail"));
+    auto* restore = window->findChild<QObject*>(QStringLiteral("recoveryRestore"));
+    QVERIFY(dialog && detail && restore);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTRY_VERIFY(restore->property("activeFocus").toBool());
+    QVERIFY(detail->property("text").toString().contains(
+        QStringLiteral("2 Änderungen seit dem letzten Speichern")));
+    auto* content = dialog->property("contentItem").value<QQuickItem*>();
+    QVERIFY(content->childrenRect().bottom() <= content->height());
+    QVERIFY(content->childrenRect().right() <= content->width());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+        QVERIFY(window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                          QStringLiteral("-recovery.png")));
+    // „Später“ behält die Sicherung, der Befehl holt sie zurück.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window, "command",
+                                      Q_ARG(QVariant, QStringLiteral("wiederherstellen"))));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTRY_VERIFY(restore->property("activeFocus").toBool());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    const auto state = window->property("stateData").value<QJSValue>();
+    QCOMPARE(state.property("events").property("length").toInt(), 3);
+    QVERIFY(state.property("dirty").toBool());
+    QVERIFY(!state.property("path").isString());
+
+    // Ein blockierter Ordner führt zu einer bleibenden Warnung.
+    auto* warning = window->findChild<QQuickItem*>(QStringLiteral("backupWarning"));
+    QVERIFY(warning && !warning->isVisible());
+    const auto blocked = directory.filePath(QStringLiteral("blockiert"));
+    QFile obstacle(blocked);
+    QVERIFY(obstacle.open(QIODevice::WriteOnly));
+    obstacle.close();
+    QCOMPARE(bridge.enableRecovery(blocked), QString());
+    QVERIFY(QMetaObject::invokeMethod(window, "writeAt", Q_ARG(QVariant, 0), Q_ARG(QVariant, 6),
+                                      Q_ARG(QVariant, 3), Q_ARG(QVariant, false),
+                                      Q_ARG(QVariant, false), Q_ARG(QVariant, 0)));
+    QTRY_VERIFY(warning->isVisible());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+        QVERIFY(window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                          QStringLiteral("-backup.png")));
 }
 
 void QtBridgeIntegrationTest::transposeWithPreview() {

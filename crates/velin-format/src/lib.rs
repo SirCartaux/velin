@@ -24,7 +24,7 @@ mod json;
 mod package;
 
 pub use error::FormatError;
-pub use journal::{Journal, JournalRecovery, recover_journal};
+pub use journal::{Journal, JournalBase, JournalRecovery, journal_in_use, recover_journal};
 pub use package::{
     FORMAT_NAME, FORMAT_VERSION, LoadedDocument, MEASURES_PER_BLOCK, SaveReport, create_velin,
     file_sha256, read_folder, read_velin, save_velin, write_folder, write_velin,

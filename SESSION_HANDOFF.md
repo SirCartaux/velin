@@ -1,13 +1,19 @@
 # SESSION_HANDOFF.md — Wiedereinstieg in die nächste Sitzung
 
-## Aktueller Stand · Transponieren mit Vorschau · 24. Dezember 2026
+## Aktueller Stand · Automatische Sicherung · 24. Dezember 2026
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
+
+- Fertig: Der Desktop sichert ungespeicherte Änderungen im Hintergrund und bietet sie beim Start als Kopie an (DEC-0033). Schreiber und Suche in `crates/velin-session/src/autosave.rs`, Journal in `crates/velin-format/src/journal.rs`, Anbindung in `crates/velin-ui-bridge/src/editor/recovery.rs`, Dialog `recoveryDialog` und Warnleiste `backupWarning` in `Main.qml`.
+- Ablage: `AppLocalDataLocation/Recovery`. Smoke-Test und Tests nutzen diesen Ordner nie. Tests rufen `VelinBridge::enableRecovery` mit einem temporären Ordner auf.
+- Offen in X01-03: „Vergleichen“ bei Fremdfassungen, Lesemodus für einen zweiten Schreiber, Aktualisierung des Ordnerformats, Prüfung mit echtem vollem Datenträger, Windows und Ubuntu.
+- Nächster Schritt: Ausschneiden und Verschieben (D05), danach Tonarten durchgehend (Vorzeichnung, Eingabe, Satz, Transposition) und die Ablösung von Achtelraster und fester Klavierbesetzung.
+
+## Transponieren mit Vorschau · 24. Dezember 2026
 
 - Fertig: Akkord oder Bereich einer Hand transponieren, mit Vorschau, genau einem Undo-Schritt und Schutz vor veralteter Vorschau (DEC-0031). Kern in `crates/velin-notation/src/transpose.rs`, Befehl in `crates/velin-command/src/commands/transpose.rs`, Ansichtsgrenzen in `crates/velin-ui-bridge/src/editor/transpose.rs`, Dialog `transposeDialog` in `Main.qml`.
 - Offen dazu: Tonarten. MS-120 bleibt deshalb `IN_PROGRESS`. Doppelte Vorzeichen, beide Hände zugleich, Eingabe als reine Halbtonzahl und das Mitführen von Akkordsymbolen fehlen.
 - Arbeitsweise: Der Nutzer erlaubt Abweichungen vom Projektplan, wenn sie deutlich schneller zum Bauplan führen (DEC-0032).
-- Nächster Schritt: Desktop-Editor an `velin-session::DocumentWorkspace` anschließen, damit automatische Sicherung und Wiederherstellung greifen (X01, Datenverlustrisiko). Danach Tonarten durchgehend (Vorzeichnung, Eingabe, Satz, Transposition) und die Ablösung von Achtelraster und fester Klavierbesetzung.
 
 ## Noten kopieren und skaliert einsetzen · 24. Dezember 2026
 

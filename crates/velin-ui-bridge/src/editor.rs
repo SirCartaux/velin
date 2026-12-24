@@ -1,6 +1,7 @@
 //! First editable piano view. All mutations use the shared command session.
 mod expression;
 mod meter;
+mod recovery;
 mod transpose;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -173,6 +174,20 @@ enum Request {
     Save {
         path: PathBuf,
     },
+    /// Startet die automatische Sicherung in einem lokalen Ordner.
+    Recovery {
+        path: PathBuf,
+    },
+    Recoveries,
+    Recover {
+        id: String,
+    },
+    Forget {
+        id: String,
+    },
+    /// Verwirft die ungespeicherten Änderungen vor dem Schließen.
+    Discard,
+    Backup,
     Insert {
         staff: usize,
         slot: usize,
@@ -212,6 +227,7 @@ pub(crate) struct Editor {
     layout: Vec<velin_layout::MeasureCache>,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
+    recovery: Option<recovery::Recovery>,
 }
 
 impl Editor {
@@ -238,15 +254,22 @@ impl Editor {
             layout: Vec::new(),
             session,
             file: None,
+            recovery: None,
         })
     }
     fn replace(&mut self, mut other: Self) {
         other.clipboard = self.clipboard.take();
+        other.recovery = self.recovery.take();
         *self = other;
     }
     fn edit(&mut self, req: Request) -> Result<()> {
         match req {
-            Request::State => {}
+            Request::State | Request::Discard => {}
+            Request::Recovery { .. }
+            | Request::Recoveries
+            | Request::Recover { .. }
+            | Request::Forget { .. }
+            | Request::Backup => return Err("Nur über die Sicherung verfügbar.".into()),
             Request::Copy { staff, slot, last } => {
                 self.clipboard = Some(velin_command::PianoClip::capture(
                     &self.session.document().scores[0],
@@ -390,6 +413,7 @@ impl Editor {
                     layout: Vec::new(),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
+                    recovery: None,
                 };
                 candidate.snapshot()?;
                 self.replace(candidate);
@@ -725,8 +749,23 @@ impl Editor {
                 Request::Transpose(params) if params.preview => {
                     transpose::run(&mut self.session, &params)
                 }
+                Request::Recovery { path } => self.start_recovery(path),
+                Request::Recoveries => self.recoveries(),
+                Request::Recover { id } => self.recover(&id),
+                Request::Forget { id } => self.forget(&id),
+                Request::Backup => Ok(self.backup_state()),
                 _ => {
+                    let effect = match r {
+                        Request::New
+                        | Request::Create { .. }
+                        | Request::Open { .. }
+                        | Request::Save { .. }
+                        | Request::Discard => recovery::Effect::Settled,
+                        _ => recovery::Effect::Edit,
+                    };
+                    let before = self.session.revision().get();
                     self.edit(r)?;
+                    self.track(effect, before);
                     self.snapshot()
                 }
             });

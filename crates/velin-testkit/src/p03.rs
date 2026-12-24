@@ -167,7 +167,7 @@ impl P03Profile {
     ) -> Result<(), E> {
         let spec = self.spec();
         debug_assert!(spec.staff_count > 0);
-        debug_assert!(spec.measure_count > 0 && spec.measure_count % 8 == 0);
+        debug_assert!(spec.measure_count > 0 && spec.measure_count.is_multiple_of(8));
 
         let eighth = Rational64::new(1, 8).expect("1/8 ist ein gültiger Bruch");
         let quarter = Rational64::new(1, 4).expect("1/4 ist ein gültiger Bruch");

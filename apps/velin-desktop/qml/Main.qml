@@ -53,7 +53,7 @@ Window {
     function erase() {
         send({op:"erase",staff:staff,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible && !transposeDialog.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible && !transposeDialog.visible
     function copyNotes() {
         if(send({op:"copy",staff:staff,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
@@ -151,6 +151,13 @@ Window {
     }
     property bool closingApproved: false
     property string pending: ""
+    property string backupError: ""
+    property bool proceedAfterSave: false
+    function checkBackup() {
+        backupError=JSON.parse(velinBridge.request('{"op":"backup"}')).backup || ""
+        if(backupError)backupTimer.restart()
+    }
+    Timer { id:backupTimer; interval:1500; onTriggered:root.checkBackup() }
     property bool dotted:false
     readonly property int stride: (dotted ? 12:8) * Math.pow(2,length)
     function toggleDot(){
@@ -180,6 +187,7 @@ Window {
         const atEnd=slot===stateData.end
         sheet.ghost=null
         stateData = response
+        if(response.dirty || backupError)backupTimer.restart()
         if(cmd.op==="removebar" || cmd.op==="meter" || cmd.op==="undo" || cmd.op==="redo"){
             const bar=response.bars[Math.min(oldIndex,response.bars.length-1)]
             slot=atEnd ? stateData.end:bar.start+Math.min(offset,bar.ticks-1)
@@ -202,7 +210,8 @@ Window {
             scoreMeter.text="4/4"
             newScore.open()
         }
-        if (action === "close") { closingApproved=true; root.close() }
+        if (action === "recover") recoveryDialog.offer(true)
+        if (action === "close") { send({op:"discard"}); closingApproved=true; root.close() }
     }
     function guard(action) {
         if (!stateData.dirty) { proceed(action); return }
@@ -213,8 +222,9 @@ Window {
         if (!closingApproved && stateData.dirty) { event.accepted = false; guard("close") }
     }
     function save() {
-        if (stateData.path) send({op:"save",path:stateData.path})
-        else saveDialog.open()
+        if (stateData.path) return send({op:"save",path:stateData.path})
+        saveDialog.open()
+        return false
     }
     function selectDuration(n) {
         if (!writing && selected) {send({op:"resize",staff:staff,slot:slot,length:n,dotted:n!==-3 && selected.dotted});return}
@@ -256,6 +266,7 @@ Window {
         velinBridge.attachPage(sheet)
         area.updateViewport()
         send({op:"state"})
+        Qt.callLater(recoveryDialog.offer,false)
     }
     onDarkChanged: refreshPaper()
 
@@ -269,7 +280,12 @@ Window {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "velin"
         nameFilters: ["Vélin (*.velin)"]
-        onAccepted: root.send({op:"save",path:velinBridge.localPath(selectedFile)})
+        onAccepted: {
+            const next=root.proceedAfterSave
+            root.proceedAfterSave=false
+            if(root.send({op:"save",path:velinBridge.localPath(selectedFile)}) && next)root.proceed(root.pending)
+        }
+        onRejected: root.proceedAfterSave=false
     }
     FileDialog {
         id: exportDialog
@@ -280,10 +296,17 @@ Window {
     }
     MessageDialog {
         id: confirmDialog
-        title: "Änderungen verwerfen?"
+        objectName: "confirmDialog"
+        title: "Änderungen speichern?"
         text: "Deine Änderungen sind noch nicht gespeichert."
-        buttons: MessageDialog.Discard | MessageDialog.Cancel
-        onButtonClicked: function(button, role) { if (button === MessageDialog.Discard) root.proceed(root.pending) }
+        buttons: MessageDialog.Save | MessageDialog.Discard | MessageDialog.Cancel
+        onButtonClicked: function(button, role) {
+            if (button === MessageDialog.Discard) root.proceed(root.pending)
+            if (button === MessageDialog.Save) {
+                root.proceedAfterSave=!root.stateData.path
+                if(root.save())root.proceed(root.pending)
+            }
+        }
     }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
@@ -661,8 +684,108 @@ Window {
             }
         }
     }
+    Popup {
+        id: recoveryDialog
+        objectName: "recoveryDialog"
+        width:420; height:264
+        x:Math.round((root.width-width)/2); y:112
+        focus:true; modal:true; padding:16
+        closePolicy:Popup.CloseOnEscape
+        background:Rectangle {radius:14;color:root.surface;border.color:root.separator}
+        property var entries: []
+        property int index: 0
+        readonly property var entry: entries[index] || ({})
+        function show(reply){
+            entries=reply.recoveries || []
+            index=Math.min(index,Math.max(0,entries.length-1))
+            if(entries.length)open()
+            else close()
+        }
+        function offer(asked){
+            index=0
+            const reply=JSON.parse(velinBridge.request('{"op":"recoveries"}'))
+            show(reply)
+            if(reply.error)root.warning=reply.error
+            else if(asked && !entries.length)root.warning="Es gibt keine ungespeicherten Sicherungen."
+        }
+        function restore(){
+            if(entry.error || !root.send({op:"recover",id:entry.id}))return
+            close()
+            root.resetPosition()
+            root.warning="Als Kopie wiederhergestellt. Speichere sie unter einem neuen Namen."
+        }
+        function original(){
+            if(!root.send({op:"open",path:entry.original}))return
+            close()
+            root.resetPosition()
+            root.warning="Original geöffnet. Die Sicherung bleibt erhalten."
+        }
+        function forget(){
+            const reply=JSON.parse(velinBridge.request(JSON.stringify({op:"forget",id:entry.id})))
+            if(reply.error)root.warning=reply.error
+            else show(reply)
+        }
+        onOpened:{root.warning="";(entry.error ? recoveryLater:recoveryRestore).forceActiveFocus()}
+        onClosed:area.forceActiveFocus()
+        contentItem:Column {
+            spacing:10
+            Text {text:"Ungespeicherte Arbeit gefunden";color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold}
+            Rectangle {
+                width:388;height:108;radius:8;color:root.paper;border.color:root.separator
+                Accessible.role:Accessible.StaticText
+                Accessible.name:recoveryTitle.text+". "+recoveryDetail.text
+                Column {
+                    x:12;y:10;spacing:6
+                    Text {
+                        id:recoveryTitle
+                        width:364;elide:Text.ElideMiddle;color:root.ink;font.pixelSize:14;font.weight:Font.DemiBold
+                        text:recoveryDialog.entry.file || recoveryDialog.entry.title || "Unlesbare Sicherung"
+                    }
+                    Text {
+                        id:recoveryDetail
+                        objectName:"recoveryDetail"
+                        width:364;height:64;wrapMode:Text.Wrap;elide:Text.ElideRight;color:root.ink;font.pixelSize:13
+                        text:{
+                            const e=recoveryDialog.entry
+                            const lines=[e.time ? new Date(e.time).toLocaleString(Qt.locale("de"),"d. MMMM yyyy, HH:mm")+" Uhr":"Zeitpunkt unbekannt"]
+                            if(e.error)lines.push(e.error)
+                            else {
+                                lines.push(e.changes+(e.changes===1 ? " Änderung":" Änderungen")+(e.file ? " seit dem letzten Speichern":", noch nie gespeichert"))
+                                if(e.damaged)lines.push("Ab Block "+e.damaged+" beschädigt, der Stand davor ist vollständig.")
+                            }
+                            return lines.join("\n")
+                        }
+                    }
+                }
+            }
+            Text {
+                width:388;wrapMode:Text.Wrap;color:root.muted;font.pixelSize:12
+                text:root.warning || "Die Sicherung öffnet sich als Kopie. Deine Originaldatei bleibt unverändert."
+            }
+            Row {
+                spacing:4
+                Tool {id:recoveryRestore;objectName:"recoveryRestore";text:"Kopie öffnen";chosen:true;enabled:!recoveryDialog.entry.error;Keys.onReturnPressed:recoveryDialog.restore();Keys.onEnterPressed:recoveryDialog.restore();onClicked:recoveryDialog.restore()}
+                Tool {visible:!!recoveryDialog.entry.original;text:"Original";hint:"Zuletzt gespeicherte Datei öffnen, Sicherung behalten";onClicked:recoveryDialog.original()}
+                Tool {id:recoveryLater;text:"Später";hint:"Sicherung behalten (Esc)";onClicked:recoveryDialog.close()}
+                Tool {objectName:"recoveryForget";text:"Löschen";hint:"Diese Sicherung endgültig löschen";onClicked:recoveryForgetDialog.open()}
+                Tool {visible:recoveryDialog.entries.length>1;text:(recoveryDialog.index+1)+" / "+recoveryDialog.entries.length+"  ›";hint:"Nächste Sicherung";onClicked:recoveryDialog.index=(recoveryDialog.index+1)%recoveryDialog.entries.length}
+            }
+        }
+    }
+    MessageDialog {
+        id: recoveryForgetDialog
+        title: "Sicherung löschen?"
+        text: "Diese ungespeicherten Änderungen lassen sich danach nicht mehr wiederherstellen."
+        buttons: MessageDialog.Discard | MessageDialog.Cancel
+        onButtonClicked: function(button, role) { if (button === MessageDialog.Discard) recoveryDialog.forget() }
+    }
     function command(text) {
         const input=text.trim().toLowerCase()
+        if(/^(wiederherst|sicherung)/.test(input)){
+            commands.close()
+            Qt.callLater(root.guard,"recover")
+            return
+        }
         if(/^(transpo|intervall)/.test(input)){
             commands.close()
             Qt.callLater(root.editTranspose)
@@ -1134,6 +1257,23 @@ Window {
                     } else {root.rangeEnd=-1;root.staff=pos.staff;root.slot=pos.slot;root.step=pos.pitch;root.warning=""}
                 }
             }
+        }
+    }
+    Rectangle {
+        objectName:"backupWarning"
+        visible:root.backupError.length>0
+        y:parent.height-72;height:40;width:parent.width;z:1;color:root.ink
+        Accessible.role:Accessible.AlertMessage
+        Accessible.name:backupText.text
+        Text {
+            id:backupText
+            x:16;width:parent.width-230;anchors.verticalCenter:parent.verticalCenter;elide:Text.ElideRight
+            color:root.surface;font.pixelSize:13;font.weight:Font.Medium
+            text:"Automatische Sicherung pausiert: "+root.backupError+" Deine Noten bleiben geöffnet."
+        }
+        Tool {
+            anchors.right:parent.right;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter
+            chosen:true;text:"Anderen Ort wählen …";hint:"Partitur an einem anderen Ort speichern";onClicked:saveDialog.open()
         }
     }
     Rectangle {

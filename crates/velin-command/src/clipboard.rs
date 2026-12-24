@@ -91,7 +91,7 @@ impl PianoClip {
         let scaled = |n: usize| -> Result<usize> {
             match scale {
                 0 => Ok(n),
-                -1 if n % 2 == 0 => Ok(n / 2),
+                -1 if n.is_multiple_of(2) => Ok(n / 2),
                 1 => Ok(n * 2),
                 _ => Err("Diese Skalierung passt nicht ins Achtelraster.".into()),
             }
