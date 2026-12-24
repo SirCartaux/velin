@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import shlex
 import shutil
@@ -88,17 +90,22 @@ def main() -> int:
         print("Keine eigenen C++-Quellen in der Compile-Datenbank gefunden.", file=sys.stderr)
         return 2
 
-    failed = False
-    for entry in sorted(entries, key=lambda item: item["file"]):
-        source = Path(entry["file"])
-        print(f"Analysiere {source.relative_to(root)}")
-        result = subprocess.run(
+    def analyze(entry: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
             analyzer_command(entry, compiler),
             cwd=entry["directory"],
             capture_output=True,
             text=True,
             check=False,
         )
+
+    # Mehrere Dateien zugleich, die Ausgabe bleibt in fester Reihenfolge.
+    failed = False
+    entries.sort(key=lambda item: item["file"])
+    with ThreadPoolExecutor(max_workers=min(4, os.cpu_count() or 1)) as pool:
+        results = list(pool.map(analyze, entries))
+    for entry, result in zip(entries, results):
+        print(f"Analysiert {Path(entry['file']).relative_to(root)}")
         if result.stdout:
             print(result.stdout, end="")
         if result.stderr:

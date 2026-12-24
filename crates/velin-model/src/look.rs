@@ -1,0 +1,107 @@
+//! Von Hand gewähltes Aussehen einzelner Noten. Klang, Dauer und Lage im
+//! Takt bleiben davon unberührt; die Vorgabe schreibt nichts in die Datei.
+use crate::StrokeHead;
+
+/// Hals eines Einsatzes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StemLook {
+    /// Nach Lage und Stimme.
+    #[default]
+    Auto,
+    /// Aufwärts.
+    Up,
+    /// Abwärts.
+    Down,
+    /// Ohne Hals, Fähnchen und Balken.
+    None,
+}
+
+/// Verbindung eines kurzen Werts mit dem vorigen.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BeamLook {
+    /// Nach der Taktart.
+    #[default]
+    Auto,
+    /// Hier beginnt ein neuer Balken.
+    Break,
+    /// Nur der erste Balken läuft weiter.
+    Inner,
+    /// Der Balken läuft weiter, auch über Zählzeit und Pausen.
+    Join,
+    /// Eigenes Fähnchen.
+    Alone,
+}
+
+/// Darstellung als Schrägstrich statt mit Tonhöhe.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SlashLook {
+    /// Gewöhnliche Noten.
+    #[default]
+    None,
+    /// Mit Hals und Balken, der Rhythmus ist verbindlich.
+    Rhythm,
+    /// Ohne Hals, nur der Puls.
+    Beat,
+}
+
+/// Versetzungszeichen eines Kopfs.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SignLook {
+    /// Nach Tonart und Takt.
+    #[default]
+    Auto,
+    /// Immer sichtbar.
+    Show,
+    /// Immer sichtbar und in Klammern.
+    Bracket,
+    /// Nie sichtbar.
+    Hide,
+}
+
+/// Aussehen eines Einsatzes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct EventLook {
+    /// Hals.
+    #[serde(skip_serializing_if = "is_default")]
+    pub stem: StemLook,
+    /// Zusätzliche Halslänge in halben Linienabständen.
+    #[serde(skip_serializing_if = "is_default")]
+    pub longer: i8,
+    /// Balken zum vorigen Wert.
+    #[serde(skip_serializing_if = "is_default")]
+    pub beam: BeamLook,
+    /// Schrägstrich statt Tonhöhe.
+    #[serde(skip_serializing_if = "is_default")]
+    pub slash: SlashLook,
+    /// Nur in der Bearbeitung blass sichtbar, nicht in der Ausgabe.
+    #[serde(skip_serializing_if = "is_default")]
+    pub hidden: bool,
+}
+
+/// Aussehen eines Kopfs.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct HeadLook {
+    /// Form, ohne Angabe oval oder nach dem Schlagwerkset.
+    #[serde(skip_serializing_if = "is_default")]
+    pub shape: Option<StrokeHead>,
+    /// Versetzungszeichen.
+    #[serde(skip_serializing_if = "is_default")]
+    pub sign: SignLook,
+    /// Farbe als Rot, Grün und Blau.
+    #[serde(skip_serializing_if = "is_default")]
+    pub color: Option<[u8; 3]>,
+    /// Auf der anderen Seite des Halses.
+    #[serde(skip_serializing_if = "is_default")]
+    pub flipped: bool,
+}
+
+/// Ob ein Wert der Vorgabe entspricht und nicht geschrieben werden muss.
+pub(crate) fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}

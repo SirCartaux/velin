@@ -25,6 +25,10 @@ pub enum StrokeHead {
     Diamond,
     /// Dreieck.
     Triangle,
+    /// Schrägstrich.
+    Slash,
+    /// Kein sichtbarer Kopf.
+    Empty,
 }
 
 /// Richtung der Hälse eines Schlags.

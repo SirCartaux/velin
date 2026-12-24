@@ -5,11 +5,13 @@ use std::collections::HashMap;
 use velin_format::xml::Node;
 use velin_instruments::{Beat, beats, drum_name};
 
-const HEADS: [(&str, StrokeHead); 4] = [
+const HEADS: [(&str, StrokeHead); 6] = [
     ("x", StrokeHead::Cross),
     ("circle-x", StrokeHead::Circled),
     ("diamond", StrokeHead::Diamond),
     ("triangle", StrokeHead::Triangle),
+    ("slash", StrokeHead::Slash),
+    ("none", StrokeHead::Empty),
 ];
 
 /// Woran die Datei einen Schlag erkennt: Kennung, Platz und Kopfform.
@@ -182,13 +184,78 @@ pub(super) fn write_link(out: &mut Out, part: usize, stroke: &Stroke, kit: &Kit)
     out.line(&format!("<instrument id=\"{id}\"/>"));
 }
 /// Hals und Kopfform, hinter Wert und Teilung.
-pub(super) fn write_look(out: &mut Out, stroke: &Stroke) {
-    match stroke.stem {
-        StrokeStem::Auto => {}
-        StrokeStem::Up => out.leaf("stem", "up"),
-        StrokeStem::Down => out.leaf("stem", "down"),
+pub(super) fn write_look(out: &mut Out, stroke: Option<&Stroke>, look: EventLook, head: HeadLook) {
+    let own = stroke.map_or(StrokeStem::Auto, |s| s.stem);
+    let bare = look.slash == SlashLook::Beat;
+    match (look.stem, own) {
+        (StemLook::None, _) => out.leaf("stem", "none"),
+        (StemLook::Auto, _) if bare => out.leaf("stem", "none"),
+        (StemLook::Up, _) | (StemLook::Auto, StrokeStem::Up) => out.leaf("stem", "up"),
+        (StemLook::Down, _) | (StemLook::Auto, StrokeStem::Down) => out.leaf("stem", "down"),
+        (StemLook::Auto, StrokeStem::Auto) => {}
     }
-    if let Some(head) = HEADS.iter().find(|h| h.1 == stroke.head) {
-        out.leaf("notehead", head.0);
+    let shape = if look.slash == SlashLook::None {
+        head.shape.or(stroke.map(|s| s.head))
+    } else {
+        Some(StrokeHead::Slash)
+    };
+    let name = HEADS.iter().find(|h| Some(h.1) == shape).map(|h| h.0);
+    let color = head
+        .color
+        .map(|c| format!(" color=\"{}\"", look::hex(c)))
+        .unwrap_or_default();
+    if name.is_some() || !color.is_empty() {
+        let name = name.unwrap_or("normal");
+        out.line(&format!("<notehead{color}>{name}</notehead>"));
+    }
+}
+/// Ausdrücklich gezeigtes Vorzeichen, hinter den Punkten.
+pub(super) fn write_sign(out: &mut Out, head: &NoteHead) {
+    let how = match head.look.sign {
+        SignLook::Show => " cautionary=\"yes\"",
+        SignLook::Bracket => " cautionary=\"yes\" parentheses=\"yes\"",
+        SignLook::Auto | SignLook::Hide => return,
+    };
+    let name = match head.written.alteration().numerator() {
+        -2 => "flat-flat",
+        -1 => "flat",
+        1 => "sharp",
+        2 => "double-sharp",
+        _ => "natural",
+    };
+    out.line(&format!("<accidental{how}>{name}</accidental>"));
+}
+/// Aussehen eines Kopfs aus der Datei.
+pub(super) fn read_look(note: &Node) -> HeadLook {
+    let head = note.child("notehead");
+    let name = head.map(Node::text).unwrap_or_default();
+    let sign = note.child("accidental");
+    let set = |name: &str| sign.is_some_and(|s| s.attribute(name) == Some("yes"));
+    let color = head.and_then(|h| h.attribute("color"));
+    let color = color.or(note.attribute("color")).and_then(look::color);
+    HeadLook {
+        shape: HEADS.iter().find(|h| h.0 == name).map(|h| h.1),
+        sign: if set("parentheses") {
+            SignLook::Bracket
+        } else if set("cautionary") {
+            SignLook::Show
+        } else {
+            SignLook::Auto
+        },
+        // Schwarz ist die Vorgabe.
+        color: color.filter(|c| *c != [0; 3]),
+        flipped: false,
+    }
+}
+/// Aussehen des ganzen Einsatzes. Halsrichtungen stehen in vielen Dateien an
+/// jeder Note und gelten deshalb nicht als Wunsch.
+pub(super) fn read_own(note: &Node) -> EventLook {
+    EventLook {
+        stem: match note.value("stem") {
+            Some("none") => StemLook::None,
+            _ => StemLook::Auto,
+        },
+        hidden: note.attribute("print-object") == Some("no") && note.child("rest").is_none(),
+        ..EventLook::default()
     }
 }

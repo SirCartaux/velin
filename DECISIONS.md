@@ -538,6 +538,10 @@ Jeder Kanalzug, auch Hall und Summe, trägt bis zu 16 Effekte (`MixerTrack.inser
 
 Alle Werkzeuge arbeiten auf der Auswahl einer Stimme und sind je ein Rückgängig-Schritt. Einsätze behalten Kennung, Artikulation, Bögen und Liedtext. Reicht ein Wert über einen Taktstrich, klingt er gebunden weiter. Teilungsgruppen gehen nur als Ganzes mit und bleiben in ihrem Takt. Verdoppeln verdrängt höchstens reine Pausen, nie Noten. Der Krebs dreht auch die Enden der Bögen. Gespiegelt wird am ersten Ton, im Akkord am obersten, mit gleichem Intervall oder leitereigen. Dynamik und Tempo bleiben wie beim Verschieben an ihrer Position. „Nur Tonhöhe“ sucht ab dem Cursor den nächsten Akkord, überspringt Pausen und behandelt gebundene Töne als einen. Die Eingabeart gilt bis zum Beenden der App und wird nicht gespeichert.
 
+### DEC-0064 — Notenbild von Hand
+
+Das Aussehen steht getrennt vom Inhalt in `EventLook` (Hals, Länge, Balken, Schrägstrich, Sichtbarkeit) und `HeadLook` (Form, Vorzeichen, Farbe, Seite). Die Vorgabe schreibt nichts in die Datei, alte Dateien bleiben deshalb unverändert lesbar. Ein Balken über eine Pause oder Zählzeit entsteht nur auf ausdrücklichen Wunsch; der zweite Balken bricht dort ab. Unsichtbare Noten kommen als eigener blasser Teil in den Bildschirmplan, jede Ausgabe lässt sie weg, sie klingen weiter. Schrägstriche behalten ihre Tonhöhen und schweigen. MusicXML überträgt Kopfform, Farbe, Warnvorzeichen, unsichtbare und halslose Noten; Halsrichtungen fremder Dateien gelten nicht als Wunsch, weil sie dort an jeder Note stehen. Von Hand gesetzte Balken stehen noch nicht in MusicXML.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

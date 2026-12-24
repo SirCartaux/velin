@@ -2,6 +2,7 @@
 
 use crate::ObjectId;
 use crate::error::ModelError;
+use crate::look::{EventLook, HeadLook};
 use crate::mark::PlaybackMode;
 use crate::pitch::{Accidental, SoundingPitch, Transposition, WrittenPitch};
 use crate::rhythm::{Dots, NoteValue};
@@ -85,6 +86,9 @@ pub struct NoteHead {
     pub string_fret: Option<StringFret>,
     /// Optionale Schlag-ID für Schlagwerk.
     pub percussion_id: Option<ObjectId>,
+    /// Von Hand gewähltes Aussehen.
+    #[serde(default, skip_serializing_if = "crate::look::is_default")]
+    pub look: HeadLook,
     /// Stabile Erstellungsreihenfolge.
     #[serde(with = "crate::serde_u64")]
     pub creation_order: u64,
@@ -108,6 +112,12 @@ impl NoteHead {
             accidental: None,
             string_fret: None,
             percussion_id: None,
+            look: HeadLook {
+                shape: None,
+                sign: crate::SignLook::Auto,
+                color: None,
+                flipped: false,
+            },
             creation_order,
         }
     }
@@ -163,6 +173,9 @@ pub struct Event {
     pub playback: PlaybackMode,
     /// Ausführungswerte.
     pub execution: EventExecution,
+    /// Von Hand gewähltes Aussehen.
+    #[serde(default, skip_serializing_if = "crate::look::is_default")]
+    pub look: EventLook,
     /// Stabile Erstellungsreihenfolge.
     #[serde(with = "crate::serde_u64")]
     pub creation_order: u64,
@@ -225,6 +238,7 @@ impl Event {
             grace: Vec::new(),
             playback: PlaybackMode::Auto,
             execution: EventExecution::default(),
+            look: EventLook::default(),
             creation_order: spec.creation_order,
         })
     }

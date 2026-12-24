@@ -71,6 +71,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void dividesValues();
     void writesDrums();
     void entersByPitchAndRhythm();
+    void dressesSingleNotes();
     void readsMidiDevices();
     void findsPlacesAndRecentFiles();
     void drawsPedalsAndOctaves();
@@ -1980,6 +1981,84 @@ void QtBridgeIntegrationTest::entersPlayedChords() {
 }
 
 /// MS-031 bis MS-034 und die Werkzeuge für Phrasen.
+void QtBridgeIntegrationTest::dressesSingleNotes() {
+    VelinBridge bridge;
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":8,"meter":"4/4","title":"Notenbild","ensemble":["flute"]})"));
+    const QList<int> steps{4, 5, 6, 7, 8, 7, 6, 5};
+    for (int i = 0; i < steps.size(); ++i)
+        bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":0,"slot":%1,"pitch":%2,"length":-3})")
+                .arg(i * E)
+                .arg(steps.at(i)));
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->setProperty("preview", false);
+    window->setProperty("propertiesOpen", true);
+    const auto look = [&](int at) {
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        const auto events = state.value(QStringLiteral("events")).toList();
+        return events.at(at).toMap().value(QStringLiteral("look")).toMap();
+    };
+    const auto command = [&](int slot, const char* text) {
+        window->setProperty("slot", slot * E);
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+    };
+    window->setProperty("slot", 0);
+    QTest::qWait(80);
+    auto* hide = window->findChild<QQuickItem*>(QStringLiteral("hideButton"));
+    QVERIFY(hide && hide->isVisible());
+    const auto at = hide->mapToScene({hide->width() / 2, hide->height() / 2}).toPoint();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    QVERIFY(look(0).value(QStringLiteral("hidden")).toBool());
+    command(1, "kopf kreuz");
+    command(1, "vorzeichen klammer");
+    command(2, "balken verbinden");
+    command(3, "hals ab");
+    command(4, "farbe blau");
+    command(5, "kopf raute");
+    command(6, "rhythmus");
+    command(8, "schrägstriche");
+    const auto heads = look(1).value(QStringLiteral("heads")).toList().at(0).toMap();
+    QCOMPARE(heads.value(QStringLiteral("shape")).toString(), QStringLiteral("cross"));
+    QCOMPARE(heads.value(QStringLiteral("sign")).toString(), QStringLiteral("bracket"));
+    QCOMPARE(look(2).value(QStringLiteral("beam")).toString(), QStringLiteral("join"));
+    QCOMPARE(look(3).value(QStringLiteral("stem")).toString(), QStringLiteral("down"));
+    QCOMPARE(look(6).value(QStringLiteral("slash")).toString(), QStringLiteral("rhythm"));
+    QCOMPARE(look(11).value(QStringLiteral("slash")).toString(), QStringLiteral("beat"));
+    window->setProperty("slot", E);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-look.png"));
+    }
+    // Die ausgeblendete Note fehlt nur in der Ausgabe.
+    const QTemporaryDir folder;
+    const auto save = [&](const char* name) {
+        const auto path = folder.filePath(QLatin1String(name));
+        const auto error = bridge.exportPage(QUrl::fromLocalFile(path));
+        QImage image(path);
+        qint64 dark = 0;
+        for (int y = 0; y < image.height(); ++y)
+            for (int x = 0; x < image.width(); ++x)
+                dark += qAlpha(image.pixel(x, y)) > 200;
+        return error.isEmpty() ? dark : -1;
+    };
+    const auto without = save("ohne.png");
+    QVERIFY(without > 0);
+    command(0, "einblenden");
+    QVERIFY(look(0).isEmpty());
+    QVERIFY(save("mit.png") > without + 500);
+    command(1, "notenbild zurücksetzen");
+    QVERIFY(look(1).isEmpty());
+}
 void QtBridgeIntegrationTest::entersByPitchAndRhythm() {
     VelinBridge bridge;
     bridge.request(QStringLiteral(

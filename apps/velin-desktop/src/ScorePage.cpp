@@ -482,7 +482,30 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
         path.cubicTo({to.x() - third, inner}, {from.x() + third, inner}, from);
         path.closeSubpath();
     }
-    m_bars[i] = path;
+    Bar own;
+    own.ink = path;
+    for (const auto& item : bar[QStringLiteral("tinted")].toArray()) {
+        const auto g = item.toArray();
+        const auto rgb = g.at(3).toArray();
+        QPainterPath head;
+        head.setFillRule(Qt::WindingFill);
+        appendGlyph(head, g.at(0).toString(), x + g.at(1).toDouble() * sp,
+                    y + g.at(2).toDouble() * sp);
+        own.tints.append({head, QColor(rgb.at(0).toInt(), rgb.at(1).toInt(), rgb.at(2).toInt())});
+    }
+    const auto ghost = bar[QStringLiteral("ghost")].toObject();
+    own.ghost.setFillRule(Qt::WindingFill);
+    for (const auto& item : ghost[QStringLiteral("glyphs")].toArray()) {
+        const auto g = item.toArray();
+        appendGlyph(own.ghost, g.at(0).toString(), x + g.at(1).toDouble() * sp,
+                    y + g.at(2).toDouble() * sp);
+    }
+    for (const auto& item : ghost[QStringLiteral("lines")].toArray()) {
+        const auto l = item.toArray();
+        stroke(own.ghost, {x + l.at(0).toDouble() * sp, y + l.at(1).toDouble() * sp},
+               {x + l.at(2).toDouble() * sp, y + l.at(3).toDouble() * sp}, l.at(4).toDouble() * sp);
+    }
+    m_bars[i] = own;
 }
 // Zwei Kurven mit gleichen Enden, in der Mitte am dicksten.
 void ScorePage::drawSlur(QPainterPath& path, QPointF from, QPointF to, qreal height) {
@@ -807,10 +830,10 @@ void ScorePage::setAppearance(const QString& name, const QString& author, bool d
     m_dark = dark;
     update();
 }
-void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, bool paper) const {
+void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target target) const {
     painter.scale(scale, scale);
     painter.setRenderHint(QPainter::Antialiasing);
-    if (paper)
+    if (target != Target::Image)
         painter.fillRect(m_endless.isEmpty() ? QRectF(0, 0, m_frame.width, m_frame.height)
                                              : QRectF({}, m_endless),
                          dark ? QColor(48, 48, 48) : QColor(Qt::white));
@@ -838,8 +861,14 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, bool p
             painter.save();
             painter.translate(0, staffY(row, staff));
             for (int i = first; i < first + bars; ++i)
-                if (!hidden(i))
-                    painter.fillPath(m_bars.at(staff * count + i), ink);
+                if (!hidden(i)) {
+                    const auto& bar = m_bars.at(staff * count + i);
+                    painter.fillPath(bar.ink, ink);
+                    for (const auto& [head, color] : bar.tints)
+                        painter.fillPath(head, dark ? color.lighter(135) : color);
+                    if (target == Target::Screen)
+                        painter.fillPath(bar.ghost, QColor(ink.red(), ink.green(), ink.blue(), 80));
+                }
             painter.restore();
         }
     }
@@ -857,7 +886,7 @@ void ScorePage::paint(QPainter* painter) {
             continue;
         painter->save();
         painter->translate(-x(), top);
-        draw(*painter, m_unit, m_dark, page);
+        draw(*painter, m_unit, m_dark, page, Target::Screen);
         painter->restore();
     }
 }
@@ -881,7 +910,7 @@ QString ScorePage::exportFile(const QString& fileName) const {
             image.fill(Qt::transparent);
             QPainter painter(&image);
             painter.setRenderHint(QPainter::Antialiasing);
-            draw(painter, image.width() / m_frame.width, false, page, false);
+            draw(painter, image.width() / m_frame.width, false, page, Target::Image);
             painter.end();
             const auto number = pages == 1 ? QString() : QStringLiteral("-%1").arg(page + 1);
             QSaveFile file(

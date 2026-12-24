@@ -753,7 +753,44 @@ Window {
         keepVisible()
         return true
     }
+    // Aussehen der gewählten Noten. Im Akkord gilt es dem gewählten Kopf.
+    function lookOf(name) {
+        const own=selected ? selected.look:null
+        if(!own)return name==="shape" || name==="color" ? null:name==="hidden" || name==="flipped" ? false:name==="slash" ? "none":"auto"
+        return ["shape","sign","color","flipped"].includes(name) ? own.heads[Math.max(0,selected.pitches.indexOf(chosenPitch))][name]:own[name]
+    }
+    function dress(action,more) {
+        const end=rangeEnd, single=end<=slot
+        const change={op:"look",action:action,staff:staff,voice:voice,slot:slot,last:Math.max(slot,end)}
+        if(single && selected && selected.pitches.length>1 && ["head","sign","color","flip"].includes(action))change.pitch=chosenPitch
+        if(!send(Object.assign(change,more)))return false
+        if(!single)rangeEnd=end
+        return true
+    }
+    readonly property var shapes: [["Normal",null],["Kreuz","cross"],["Kreis mit Kreuz","circled"],["Raute","diamond"],["Dreieck","triangle"],["Schrägstrich","slash"],["Ohne Kopf","empty"]]
+    readonly property var stems: [["Automatisch","auto"],["Aufwärts","up"],["Abwärts","down"],["Ohne Hals","none"]]
+    readonly property var beams: [["Automatisch","auto"],["Hier trennen","break"],["Mit voriger verbinden","join"],["Zweiten Balken trennen","inner"],["Einzeln","alone"]]
+    readonly property var warnings: [["Automatisch","auto"],["Immer zeigen","show"],["In Klammern","bracket"],["Ausblenden","hide"]]
+    readonly property var slashes: [["Noten","none"],["Rhythmus","rhythm"],["Puls","beat"]]
+    readonly property var colors: [["Wie das Blatt",null],["Rot","#d63031"],["Orange","#e1661c"],["Grün","#0f915c"],["Blau","#2c5bd1"],["Violett","#9634be"]]
+    function lookCommand(input) {
+        const part=input.match(/^(kopf|hals|balken|vorzeichen|farbe) +(.+)$/)
+        const simple={ausblenden:["hide"],einblenden:["hide"],"kopf spiegeln":["flip"],"notenbild zurücksetzen":["reset"],tonklassen:["classes"],"schrägstriche":["slash",{slash:"beat"}],rhythmus:["slash",{slash:"rhythm"}],"ohne schrägstriche":["slash",{slash:"none"}],"hals länger":["length",{by:1}],"hals kürzer":["length",{by:-1}],"farbe tonklassen":["classes"]}[input]
+        if(simple){
+            if(input==="einblenden" && !lookOf("hidden"))return true
+            return dress(simple[0],simple[1])
+        }
+        if(!part)return null
+        const own={kopf:["head","shape",shapes,{ohne:"empty",strich:"slash",kreis:"circled"}],hals:["stem","stem",stems,{auto:"auto",auf:"up",ab:"down",ohne:"none"}],balken:["beam","beam",beams,{auto:"auto",trennen:"break",verbinden:"join",innen:"inner"}],
+            vorzeichen:["sign","sign",warnings,{auto:"auto",zeigen:"show",klammer:"bracket",aus:"hide"}],farbe:["color","color",colors,{ohne:null,schwarz:null}]}[part[1]]
+        const known=own[2].find(o=>o[0].toLowerCase()===part[2])
+        const value=known ? known[1]:part[2] in own[3] ? own[3][part[2]]:part[1]==="farbe" && part[2][0]==="#" ? part[2]:undefined
+        if(value===undefined){warning="Möglich sind: "+Object.keys(own[3]).concat(own[2].map(o=>o[0].toLowerCase())).join(", ");return false}
+        return dress(own[0],{[own[1]]:value})
+    }
     function phraseCommand(input) {
+        const look=lookCommand(input)
+        if(look!==null)return look
         const simple={doppelt:"double",verdoppeln:"double",halb:"halve",halbieren:"halve",krebs:"reverse",umkehren:"reverse",spiegeln:"mirror",halten:"legato","bis folgeton":"legato"}[input]
         if(simple)return phrase(simple)
         if(input==="spiegeln tonart")return phrase("mirror",{diatonic:true})
@@ -2272,6 +2309,29 @@ Window {
             }
         }
     }
+    // Knopf mit einer kurzen Liste, der geltende Eintrag trägt einen Haken.
+    component Choice: Tool {
+        id: choice
+        property var options: []
+        property string change
+        property string field: change
+        readonly property var now: root.selected ? root.lookOf(field):undefined
+        chosen: root.selected!==null && root.selected!==undefined && now!==options[0][1]
+        onClicked: list.open()
+        Menu {
+            id: list
+            y: choice.height
+            Repeater {
+                model: choice.options
+                MenuItem {
+                    required property var modelData
+                    objectName: choice.objectName+"-"+modelData[1]
+                    text: modelData[0]; checkable: true; checked: choice.now===modelData[1]
+                    onTriggered: root.dress(choice.change,{[choice.field]:modelData[1]})
+                }
+            }
+        }
+    }
     component Signs: Flow {
         spacing: 2
         enabled: !!root.signed
@@ -2779,6 +2839,20 @@ Window {
             Text { text: root.rangeEnd>root.slot ? "Zeichen für die Auswahl":"Zeichen"; color: root.muted }
             Signs { width: 268 }
             Tool {text:"Legatobogen";objectName:"slurButton";hint:"Legatobogen zur nächsten Note oder über die Auswahl (S)";enabled:!!root.signed;chosen:root.slurred;onClicked:root.sign("bogen")}
+            Text { visible: !!root.selected && root.chosenPitch!==null; text: "Notenbild"; color: root.muted }
+            Flow {
+                visible: !!root.selected && root.chosenPitch!==null
+                width: 275
+                Choice {objectName:"headChoice";text:"Kopf";hint:"Kopfform (/kopf kreuz)";change:"head";field:"shape";options:root.shapes}
+                Choice {objectName:"stemChoice";text:"Hals";hint:"Halsrichtung (/hals ab), Länge mit /hals länger";change:"stem";options:root.stems}
+                Choice {objectName:"beamChoice";text:"Balken";hint:"Balken zur vorigen Note (/balken trennen)";change:"beam";options:root.beams}
+                Choice {visible:!root.kit;objectName:"signChoice";text:"Vorzeichen";hint:"Vorzeichen zeigen, klammern oder ausblenden (/vorzeichen klammer)";change:"sign";options:root.warnings}
+                Choice {objectName:"colorChoice";text:"Farbe";hint:"Farbe der Köpfe (/farbe blau, /tonklassen)";change:"color";options:root.colors}
+                Choice {visible:!root.kit;objectName:"slashChoice";text:"Schrägstriche";hint:"Rhythmus oder Puls statt Tonhöhen, stumm (/rhythmus)";change:"slash";options:root.slashes}
+                Tool {objectName:"flipButton";text:"Spiegeln";hint:"Kopf auf die andere Seite des Halses";chosen:!!root.selected && root.lookOf("flipped");onClicked:root.dress("flip")}
+                Tool {objectName:"hideButton";text:"Ausblenden";hint:"Nur beim Bearbeiten blass sichtbar, klingt weiter (/ausblenden)";chosen:!!root.selected && root.lookOf("hidden");onClicked:root.dress("hide")}
+                Tool {visible:!!root.selected && !!root.selected.look;objectName:"plainButton";text:"Zurücksetzen";hint:"Notenbild wieder automatisch";onClicked:root.dress("reset")}
+            }
             Text { text: "Text"; color: root.muted }
             Row {
                 Tool {text:"Liedtext";objectName:"lyricButton";hint:"Liedtext unter die Noten schreiben (L)";enabled:!!root.signed;onClicked:root.editText("lyric")}

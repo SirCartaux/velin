@@ -27,7 +27,10 @@ class ScorePage final : public QQuickPaintedItem {
     void lift(const QString& name, QPointF by, bool visible);
 
   private:
-    void draw(QPainter& painter, qreal scale, bool dark, int page, bool paper = true) const;
+    /// Die Ausgabe lässt das Papier frei oder unsichtbare Noten weg.
+    enum class Target { Screen, Print, Image };
+    void draw(QPainter& painter, qreal scale, bool dark, int page,
+              Target target = Target::Print) const;
     /// Ein benannter Teil der Seite mit seiner endgültigen Lage.
     struct Part {
         QString name;
@@ -108,7 +111,11 @@ class ScorePage final : public QQuickPaintedItem {
     /// Zeichen und Linien je System, Takte je Zeile ab ihrer Mittellinie.
     QList<QPainterPath> m_expression, m_staff;
     QHash<QString, QPainterPath> m_glyphs;
-    QList<QPainterPath> m_bars;
+    struct Bar {
+        QPainterPath ink, ghost;
+        QList<std::pair<QPainterPath, QColor>> tints;
+    };
+    QList<Bar> m_bars;
     QPainterPath m_header, m_runningTitle, m_lifted;
     QList<Part> m_headerParts, m_markParts;
     QList<QList<Part>> m_staffParts;

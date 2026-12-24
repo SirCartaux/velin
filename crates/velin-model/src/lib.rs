@@ -33,6 +33,7 @@ mod form;
 mod kit;
 mod lane;
 mod layout;
+mod look;
 mod mark;
 mod meter;
 mod tick_grid;
@@ -58,6 +59,7 @@ pub use error::ModelError;
 pub use form::{FormLink, FormLinkKind, JumpEnd, TimeTrack, TimeTrackKind};
 pub use kit::{Kit, Stroke, StrokeHead, StrokeStem, rebind};
 pub use layout::{Paper, ViewBreak, ViewBreakKind, ViewPositionOverride};
+pub use look::{BeamLook, EventLook, HeadLook, SignLook, SlashLook, StemLook};
 pub use mark::{
     LineData, LineEnd, LinePoint, LineTrajectory, Mark, MarkAnchor, MarkAnchorKind, MarkKind,
     MarkParameters, MarkScope, PlaybackMode, Syllable,

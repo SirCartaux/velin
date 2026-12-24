@@ -88,6 +88,7 @@ struct Head {
 struct Tone {
     pitch: WrittenPitch,
     stroke: Option<Stroke>,
+    look: HeadLook,
 }
 impl Tone {
     fn head(&self, event: ObjectId, by: Transposition, order: u64) -> Result<NoteHead> {
@@ -95,6 +96,7 @@ impl Tone {
         if let Some(stroke) = &self.stroke {
             stroke.apply(&mut head);
         }
+        head.look = self.look;
         Ok(head)
     }
 }
@@ -109,6 +111,7 @@ struct Item {
     closes: bool,
     number: Option<TupletNumberFormat>,
     bare: bool,
+    look: EventLook,
     heads: Vec<Head>,
     lyrics: Vec<Syllable>,
     signs: Vec<String>,
@@ -265,12 +268,14 @@ impl Part<'_> {
             return Some(Tone {
                 pitch,
                 stroke: Some(stroke),
+                look: HeadLook::default(),
             });
         }
         let pitch = pitch(note)?;
         Some(Tone {
             pitch,
             stroke: None,
+            look: strokes::read_look(note),
         })
     }
 }
@@ -1048,6 +1053,7 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
         start,
         ticks,
         ratio,
+        look: strokes::read_own(node),
         ..Item::default()
     };
     for notations in node.all("notations") {
@@ -1231,6 +1237,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         })?;
                         new.tuplet_ids.extend(tuplet);
                         new.grace = grace;
+                        new.look = item.look;
                         events.push(new);
                         if k == 0 {
                             signs(work, item, event, scope, grid.anchor(slot)?)?;
@@ -1340,9 +1347,8 @@ fn write_small(
                 }
                 let value = (note.base_value.exponent(), note.dots == Dots::ONE);
                 close(out, place, Some(value));
-                if let Some((.., own)) = stroke {
-                    strokes::write_look(out, own);
-                }
+                let plain = EventLook::default();
+                strokes::write_look(out, stroke.map(|s| s.2), plain, head.look);
                 if place.2 {
                     out.leaf("staff", place.0 + 1);
                 }
@@ -1756,7 +1762,12 @@ fn note(
     let here = TimeAnchor::measure_offset(event.measure_id, event.offset);
     for k in 0..heads.len().max(1) {
         let head = heads.get(k);
-        out.within("note", |out| {
+        let open = if event.look.hidden {
+            "note print-object=\"no\""
+        } else {
+            "note"
+        };
+        out.within(open, |out| {
             if k > 0 {
                 out.line("<chord/>");
             }
@@ -1783,6 +1794,9 @@ fn note(
                 place,
                 Some((event.base_value.exponent(), event.dots == Dots::ONE)),
             );
+            if let Some(head) = head {
+                strokes::write_sign(out, head);
+            }
             if let Some(own) = own {
                 out.within("time-modification", |out| {
                     out.leaf("actual-notes", own.ratio.actual());
@@ -1790,8 +1804,8 @@ fn note(
                     Ok(())
                 })?;
             }
-            if let Some((.., own)) = stroke {
-                strokes::write_look(out, own);
+            if let Some(head) = head {
+                strokes::write_look(out, stroke.map(|s| s.2), event.look, head.look);
             }
             if place.2 {
                 out.leaf("staff", place.0 + 1);

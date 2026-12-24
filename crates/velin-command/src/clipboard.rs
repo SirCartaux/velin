@@ -383,6 +383,7 @@ impl PianoClip {
                             creation_order,
                         );
                         copy.accidental = h.accidental;
+                        copy.look = h.look;
                         rebind(&mut copy, h, kit)?;
                         heads_by_source.insert(h.id(), copy.id());
                         copies.push(copy);
@@ -402,6 +403,7 @@ impl PianoClip {
                 creation_order,
             })?;
             inserted.playback = e.source.playback;
+            inserted.look = e.source.look;
             inserted.execution = e.source.execution;
             inserted.grace = copy_grace(&e.source.grace, creation_order, kit, |h| {
                 Ok(rewrite(

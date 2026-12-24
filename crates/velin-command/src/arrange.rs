@@ -189,6 +189,7 @@ fn write(
                 creation_order: order,
             })?;
             event.playback = part.event.playback;
+            event.look = part.event.look;
             event.execution = part.event.execution;
             if let Some(tuplet) = source.tuplet(part.event) {
                 let from = source.grid.position(tuplet.start)?;
@@ -237,6 +238,7 @@ fn write(
                 order,
             );
             copy.accidental = head.accidental;
+            copy.look = head.look;
             rebind(&mut copy, head, kit)?;
             copies.insert((head.id(), part.to), copy.id());
             match &mut event.kind {

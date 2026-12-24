@@ -417,6 +417,10 @@ impl Editor {
                         !held.is_empty(),
                         tuplet > 0
                     )?;
+                    if let Some(own) = look::describe(e) {
+                        text.pop();
+                        write!(text, r#","look":{own}}}"#)?;
+                    }
                     if let Some(ratio) = ratio {
                         text.pop();
                         write!(text, r#","ratio":[{},{}]}}"#, ratio.0, ratio.1)?;
@@ -432,7 +436,7 @@ impl Editor {
                         }
                     }
                     events.push(text);
-                    entries.push(velin_layout::Entry {
+                    let mut entry = velin_layout::Entry {
                         start: u16::try_from(tick)?,
                         ticks: u16::try_from(ticks)?,
                         base: e.base_value.exponent(),
@@ -456,7 +460,10 @@ impl Editor {
                         text: texts.width(e.id()),
                         before: small.before,
                         after: small.after,
-                    });
+                        ..Default::default()
+                    };
+                    look::dress(e, &mut entry);
+                    entries.push(entry);
                 }
                 entries.sort_by_key(|e| (e.voice, e.start));
                 bars_of_line.push(entries);

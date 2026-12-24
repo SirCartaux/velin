@@ -726,8 +726,41 @@ pub struct Entry {
     /// Grace notes in front of the event and behind it.
     pub before: Vec<Grace>,
     pub after: Vec<Grace>,
+    /// No stem, flag or beam.
+    pub bare: bool,
+    /// Extra length of the stem in half spaces.
+    pub longer: i8,
+    pub beam: Beam,
+    /// Faint while editing and missing from any output.
+    pub hidden: bool,
+    /// Accidentals that do not follow key and bar.
+    pub shows: Vec<(i8, Show)>,
+    /// Heads moved to the other side of the stem.
+    pub flipped: Vec<i8>,
+    pub colors: Vec<(i8, [u8; 3])>,
 }
-/// Shape of a percussion head.
+/// Connection of a short value to the previous one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Beam {
+    #[default]
+    Auto,
+    /// A new beam starts here.
+    Break,
+    /// Only the first beam goes on.
+    Inner,
+    /// The beam goes on, even across beats and rests.
+    Join,
+    /// A flag of its own.
+    Alone,
+}
+/// Display of an accidental against the rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Show {
+    Always,
+    Bracket,
+    Never,
+}
+/// Shape of a head.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Face {
     #[default]
@@ -736,6 +769,8 @@ pub enum Face {
     Circled,
     Diamond,
     Triangle,
+    Slash,
+    Empty,
 }
 impl Face {
     /// Glyph for a value of the given power.
@@ -747,6 +782,8 @@ impl Face {
             Self::Circled => ('\u{e0b1}', '\u{e0b2}', '\u{e0b3}'),
             Self::Diamond => ('\u{e0d8}', '\u{e0d9}', '\u{e0db}'),
             Self::Triangle => ('\u{e0bb}', '\u{e0bc}', '\u{e0be}'),
+            Self::Slash => ('\u{e102}', '\u{e103}', '\u{e101}'),
+            Self::Empty => ('\u{e0a5}', '\u{e0a5}', '\u{e0a5}'),
         };
         match base {
             0 => whole,
@@ -761,8 +798,13 @@ impl Face {
             Self::Circled => 0.1,
             Self::Triangle if up => -0.45,
             Self::Triangle => 0.45,
+            Self::Slash => 1.,
             _ => 0.,
         }
+    }
+    /// What the head is wider than an oval one.
+    fn wider(self) -> f64 {
+        if self == Self::Slash { 0.94 } else { 0. }
     }
 }
 impl Entry {
@@ -793,7 +835,15 @@ impl Entry {
     }
     /// Beams or flags, 0 from a quarter upwards.
     fn beams(&self) -> usize {
+        if self.bare {
+            return 0;
+        }
         usize::try_from(-2 - self.base).unwrap_or(0)
+    }
+    /// What its widest head is wider than an oval one.
+    fn wider(&self) -> f64 {
+        let all = self.heads.iter().map(|h| self.face(h.0).wider());
+        all.fold(0., f64::max)
     }
 }
 
@@ -838,7 +888,7 @@ struct Note {
     dx: f64,
     room: f64,
     /// Line, sign and column of printed accidentals left of the onset.
-    signs: Vec<(i8, i8, usize)>,
+    signs: Vec<(i8, i8, usize, bool)>,
     /// Displaced heads left of the onset push accidentals further out.
     pull: f64,
     rest_y: f64,
@@ -853,7 +903,7 @@ struct Note {
 const SHIFT: f64 = 1.2;
 
 fn has_second(e: &Entry) -> bool {
-    e.heads.windows(2).any(|p| p[0].0.abs_diff(p[1].0) == 1)
+    !e.flipped.is_empty() || e.heads.windows(2).any(|p| p[0].0.abs_diff(p[1].0) == 1)
 }
 /// Whether two simultaneous chords cannot share one column.
 fn collide(a: &Entry, b: &Entry) -> bool {
@@ -968,19 +1018,26 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
         let mut printed = Vec::new();
         for &(step, sign, held, v, i) in &heads {
             let clash = heads.iter().any(|h| h.0 == step && h.1 != sign);
+            let shows = &voices[v][i].entry.shows;
+            let show = shows.iter().find(|s| s.0 == step).map(|s| s.1);
             // Ein gehaltener Ton wiederholt sein Vorzeichen nicht.
-            if held || printed.contains(&(step, sign)) {
+            if show == Some(Show::Never)
+                || (held && show.is_none())
+                || printed.contains(&(step, sign))
+            {
                 continue;
             }
             let regular = key_sign(bar, middle, step);
             let before = state.get(&step).copied().unwrap_or(regular);
-            if !clash && before == sign {
+            if !clash && before == sign && show.is_none() {
                 continue;
             }
             printed.push((step, sign));
             let free = columns.iter().position(|old| step.abs_diff(*old) >= 8);
-            let column = if sign == -2 {
-                // Ein Doppel-Be ist breiter und belegt zwei Spalten.
+            let bracket = show == Some(Show::Bracket);
+            let column = if sign == -2 || bracket {
+                // Ein Doppel-Be ist breiter und belegt zwei Spalten, Klammern
+                // brauchen ebenso viel.
                 columns.push(step);
                 columns.len()
             } else {
@@ -991,7 +1048,10 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
             } else {
                 columns[column] = step;
             }
-            voices[v][i].signs.push((step, sign, column));
+            if bracket && sign == -2 {
+                columns.push(step);
+            }
+            voices[v][i].signs.push((step, sign, column, bracket));
         }
         for &(step, sign, held, ..) in &heads {
             if heads.iter().any(|h| h.0 == step && h.1 != sign) {
@@ -1094,6 +1154,17 @@ struct Span {
     bottom: f64,
     up: Option<bool>,
 }
+/// Parts of a plan that only show up while editing.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Ghost {
+    pub glyphs: Vec<(char, f64, f64)>,
+    pub lines: Vec<(f64, f64, f64, f64, f64)>,
+}
+impl Ghost {
+    fn is_empty(&self) -> bool {
+        self.glyphs.is_empty() && self.lines.is_empty()
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Plan {
     #[serde(skip)]
@@ -1104,6 +1175,12 @@ pub struct Plan {
     /// Glyphs at 70 % for grace notes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub small: Vec<(char, f64, f64)>,
+    /// Coloured heads.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tinted: Vec<(char, f64, f64, [u8; 3])>,
+    /// Glyphs and lines of hidden notes.
+    #[serde(skip_serializing_if = "Ghost::is_empty")]
+    pub ghost: Ghost,
     /// Outline of grace notes as position, top and bottom.
     #[serde(skip)]
     around: Vec<(f64, f64, f64)>,
@@ -1156,7 +1233,15 @@ impl Plan {
         let event = &note.entry;
         let onset = self.x(event.start);
         let x = onset + note.dx;
-        for &(step, sign, col) in &note.signs {
+        for &(step, sign, col, bracket) in &note.signs {
+            let y = f64::from(step) / 2.;
+            let mut left = onset - note.pull - 1.25 - col as f64 * 1.25;
+            if bracket {
+                self.glyph('\u{e26b}', left + 0.55, y);
+                left -= 0.45;
+                let wide = if sign == -2 { 1.25 } else { 0. };
+                self.glyph('\u{e26a}', left - 0.75 - wide / 2., y);
+            }
             self.glyph(
                 match sign {
                     -1 => '\u{e260}',
@@ -1165,8 +1250,8 @@ impl Plan {
                     2 => '\u{e263}',
                     _ => '\u{e261}',
                 },
-                onset - note.pull - 1.25 - col as f64 * 1.25,
-                f64::from(step) / 2.,
+                left,
+                y,
             );
         }
         let (top, bottom) = event.range();
@@ -1184,22 +1269,25 @@ impl Plan {
         for i in 0..event.heads.len() {
             let step = event.heads[if up { event.heads.len() - 1 - i } else { i }].0;
             shifted = !shifted && prior.is_some_and(|p| p.abs_diff(step) == 1);
-            let dx = if shifted {
+            let dx = if shifted != event.flipped.contains(&step) {
                 if up { 1.06 } else { -1.06 }
             } else {
                 0.
             };
-            self.glyph(
-                event.face(step).glyph(event.base),
-                x + dx,
-                f64::from(step) / 2.,
-            );
+            let glyph = event.face(step).glyph(event.base);
+            let y = f64::from(step) / 2.;
+            if let Some(color) = event.colors.iter().find(|c| c.0 == step) {
+                self.tinted.push((glyph, snap(x + dx), snap(y), color.1));
+            } else {
+                self.glyph(glyph, x + dx, y);
+            }
             prior = Some(step);
         }
         if event.dotted {
             let mut last = None;
             let x = onset
                 + note.room
+                + event.wider()
                 + if event.base == 0 {
                     2.1
                 } else if up && (flag || has_second(event)) {
@@ -1249,7 +1337,7 @@ impl Plan {
             }
         }
     }
-    fn group(&mut self, notes: &[Note], many: bool) -> (bool, Vec<Extent>) {
+    fn group(&mut self, notes: &[&Note], many: bool) -> (bool, Vec<Extent>) {
         let entries: Vec<_> = notes.iter().map(|n| &n.entry).collect();
         let (top, bottom) = entries
             .iter()
@@ -1257,7 +1345,7 @@ impl Plan {
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (c, d)| {
                 (a.min(c), b.max(d))
             });
-        let up = if let Some(up) = entries[0].stem {
+        let up = if let Some(up) = entries.iter().find_map(|e| e.stem) {
             up
         } else if many {
             entries[0].voice.is_multiple_of(2)
@@ -1277,16 +1365,19 @@ impl Plan {
                 up: Some(up),
                 stem: None,
             });
-            if e.base == 0 {
+            if e.base == 0 || e.bare {
                 continue;
             }
-            let x = self.x(e.start) + note.dx + if up { 1.12 } else { 0.06 };
+            let side = if up { 1.12 + e.wider() } else { 0.06 };
+            let x = self.x(e.start) + note.dx + side;
             // Ab dem dritten Balken wächst der Hals mit.
             let length = 3.5 + 0.75 * e.beams().saturating_sub(2) as f64;
-            let y = if up {
-                (a - length).min(0.)
-            } else {
-                (b + length).max(0.)
+            let length = (length + f64::from(e.longer) / 2.).max(1.);
+            let y = match (up, e.longer) {
+                (true, 0) => (a - length).min(0.),
+                (false, 0) => (b + length).max(0.),
+                (true, _) => a - length,
+                (false, _) => b + length,
             };
             // Kreuze berührt der Hals nur an ihrer Spitze.
             let own = if up { e.heads.last() } else { e.heads.first() };
@@ -1321,7 +1412,12 @@ impl Plan {
                             continue;
                         }
                         let from = i;
-                        while i < entries.len() && entries[i].beams() >= level {
+                        i += 1;
+                        while i < entries.len()
+                            && entries[i].beams() >= level
+                            && entries[i].beam != Beam::Inner
+                            && entries[i].start == entries[i - 1].end()
+                        {
                             i += 1;
                         }
                         let (mut left, mut right) = (stems[from].0, stems[i - 1].0);
@@ -1503,24 +1599,60 @@ impl Plan {
                 continue;
             }
             let mut next = i + 1;
-            if e.beams() > 0 {
+            if e.beams() > 0 && e.beam != Beam::Alone && !e.hidden {
                 // Eine Gruppe aus lauter kurzen Werten teilt sich einen Balken.
                 let mut members = notes.iter().filter(|n| n.entry.tuplet == e.tuplet);
-                let limit = if e.tuplet > 0 && members.all(|n| n.entry.beams() > 0) {
+                let mut limit = if e.tuplet > 0 && members.all(|n| n.entry.beams() > 0) {
                     u16::MAX
                 } else {
                     bar.group_end(e.start)
                 };
-                while notes.get(next).is_some_and(|n| {
-                    let n = &n.entry;
-                    n.start < limit && n.beams() > 0 && !n.heads.is_empty() && n.tuplet == e.tuplet
-                }) {
-                    next += 1;
+                let sounds = |k: &usize| !notes[*k].entry.heads.is_empty();
+                // Nur ausdrücklich verbundene Werte überspannen Pausen.
+                while let Some(k) = (next..notes.len()).find(sounds) {
+                    let n = &notes[k].entry;
+                    let own = match n.beam {
+                        Beam::Break | Beam::Alone => false,
+                        Beam::Join => true,
+                        Beam::Auto | Beam::Inner => {
+                            k == next && n.start < limit && n.tuplet == e.tuplet
+                        }
+                    };
+                    let short = (next..=k).all(|k| notes[k].entry.beams() > 0);
+                    if !own || !short || n.hidden {
+                        break;
+                    }
+                    if n.start >= limit {
+                        limit = bar.group_end(n.start);
+                    }
+                    next = k + 1;
                 }
             }
-            let (up, mut group) = self.group(&notes[i..next], many);
-            for (note, extent) in notes[i..next].iter().zip(&mut group) {
+            let known = (self.glyphs.len(), self.lines.len(), self.tinted.len());
+            let all = &notes[i..next];
+            let members: Vec<_> = all.iter().filter(|n| !n.entry.heads.is_empty()).collect();
+            let (up, own) = self.group(&members, many);
+            let mut own = own.into_iter();
+            let mut group = Vec::with_capacity(all.len());
+            for note in all {
+                let extent = if note.entry.heads.is_empty() {
+                    self.rest(note);
+                    None
+                } else {
+                    own.next()
+                };
+                group.push(extent.unwrap_or(Extent {
+                    top: note.rest_y - 1.5,
+                    bottom: note.rest_y + 1.5,
+                    up: many.then_some(note.entry.voice.is_multiple_of(2)),
+                    stem: None,
+                }));
+            }
+            for (note, extent) in all.iter().zip(&mut group) {
                 let e = &note.entry;
+                if e.heads.is_empty() {
+                    continue;
+                }
                 sign::draw(self, e, note.dx, extent, many);
                 grace::draw(self, note, many);
                 self.spans.push(Span {
@@ -1533,8 +1665,14 @@ impl Plan {
                 });
             }
             extents.append(&mut group);
-            for note in &notes[i..next] {
+            for note in all.iter().filter(|n| !n.entry.hidden) {
                 self.ties(note, bar, up, many);
+            }
+            if notes[i].entry.hidden {
+                self.ghost.glyphs.extend(self.glyphs.drain(known.0..));
+                self.ghost.lines.extend(self.lines.drain(known.1..));
+                let tinted = self.tinted.drain(known.2..);
+                self.ghost.glyphs.extend(tinted.map(|t| (t.0, t.1, t.2)));
             }
             beams.insert((i, next));
             i = next;

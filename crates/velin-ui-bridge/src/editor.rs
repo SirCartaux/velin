@@ -11,6 +11,7 @@ mod key;
 mod kit;
 mod labels;
 mod lens;
+mod look;
 mod lyrics;
 mod meter;
 mod midi;
@@ -105,6 +106,8 @@ enum Request {
     Transpose(transpose::Params),
     Cut(range::Cut),
     Shift(range::Shift),
+    /// Aussehen der gewählten Noten.
+    Look(look::Change),
     /// Werkzeuge für die gewählte Phrase.
     Phrase(phrase::Phrase),
     Create {
@@ -448,6 +451,7 @@ impl Editor {
             Request::Shift(shift) => {
                 self.shift(&shift)?;
             }
+            Request::Look(change) => look::apply(&mut self.session, &change)?,
             Request::Phrase(phrase) => {
                 phrase::apply(&mut self.session, &phrase)?;
             }

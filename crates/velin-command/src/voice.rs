@@ -415,6 +415,7 @@ pub(crate) fn copy_grace(
                 let own = ObjectId::new_v4()?;
                 let mut new = NoteHead::new(own, id, written(head)?, head.sounding, order);
                 new.accidental = head.accidental;
+                new.look = head.look;
                 rebind(&mut new, head, kit)?;
                 heads.push(new);
             }

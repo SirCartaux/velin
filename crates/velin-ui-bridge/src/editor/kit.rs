@@ -3,12 +3,12 @@ use super::*;
 use velin_command::{EditCommand, SetEnsembleCommand};
 use velin_instruments::{Beat, Profile, beats};
 
-const FACES: [(char, StrokeHead, velin_layout::Face); 5] = [
-    ('o', StrokeHead::Oval, velin_layout::Face::Oval),
-    ('x', StrokeHead::Cross, velin_layout::Face::Cross),
-    ('c', StrokeHead::Circled, velin_layout::Face::Circled),
-    ('d', StrokeHead::Diamond, velin_layout::Face::Diamond),
-    ('t', StrokeHead::Triangle, velin_layout::Face::Triangle),
+const FACES: [(char, StrokeHead); 5] = [
+    ('o', StrokeHead::Oval),
+    ('x', StrokeHead::Cross),
+    ('c', StrokeHead::Circled),
+    ('d', StrokeHead::Diamond),
+    ('t', StrokeHead::Triangle),
 ];
 
 /// Schläge für einen oder mehrere Einsätze an derselben Stelle.
@@ -114,8 +114,7 @@ pub(super) fn home(kit: &Kit) -> i32 {
         .map_or(0, |s| s.height().into())
 }
 pub(super) fn face(stroke: &Stroke) -> velin_layout::Face {
-    let own = FACES.iter().find(|f| f.1 == stroke.head);
-    own.map_or(velin_layout::Face::Oval, |f| f.2)
+    look::face(stroke.head)
 }
 /// Pads für die Oberfläche in ihrer Reihenfolge.
 pub(super) fn describe(kit: &Kit) -> Result<Value> {

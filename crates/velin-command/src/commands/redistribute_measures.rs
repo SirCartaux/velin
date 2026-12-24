@@ -103,6 +103,7 @@ impl Plan {
                                 head.creation_order,
                             );
                             copy.string_fret = head.string_fret;
+                            copy.look = head.look;
                             copy.percussion_id = head.percussion_id;
                             result.push(copy);
                             self.fragments.new_ties.push(
@@ -136,6 +137,7 @@ impl Plan {
                 })
                 .map_err(|_| CommandError::internal("Fragment ungültig"))?;
                 next.playback = source.playback;
+                next.look = source.look;
                 next
             };
             part.measure_id = self.new_ids[index];
