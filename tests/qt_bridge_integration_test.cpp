@@ -1372,7 +1372,7 @@ void QtBridgeIntegrationTest::exchangesMusicXml() {
 <clef><sign>G</sign><line>2</line></clef>
 <transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>
 <direction><direction-type><dynamics><mf/></dynamics></direction-type></direction>
-<note><grace/><pitch><step>A</step><octave>4</octave></pitch></note>
+<note><grace/><unpitched/></note><note><grace/><pitch><step>A</step><octave>4</octave></pitch></note>
 <note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration>
 <notations><slur type="start"/></notations><lyric><text>Lied</text></lyric></note>
 <note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration>
@@ -1401,18 +1401,18 @@ void QtBridgeIntegrationTest::exchangesMusicXml() {
     }
     const auto notes = [&] { return read().value(QStringLiteral("events")).toArray().size(); };
     const auto before = notes();
-    // MIDI kennt nur Töne, beide Noten kommen wieder herein.
+    // MIDI kennt nur Töne: beide Noten und der ausgespielte Vorschlag.
     const QString prefix = qEnvironmentVariable("VELIN_PREVIEW", directory.filePath("ausgabe"));
     const auto midi = prefix + QStringLiteral(".mid");
     bridge.request(QStringLiteral(R"({"op":"midi","path":"%1"})").arg(midi));
     QMetaObject::invokeMethod(window, "openFile", Q_ARG(QVariant, midi));
     QCOMPARE(window->property("warning").toString(), QString());
-    QCOMPARE(notes(), before);
+    QCOMPARE(notes(), before + 1);
     QCOMPARE(read().value(QStringLiteral("frame"))["staves"].toArray().size(), 1);
     QMetaObject::invokeMethod(window, "openFile",
                               Q_ARG(QVariant, directory.filePath(QStringLiteral("fehlt.mid"))));
     QVERIFY(!window->property("warning").toString().isEmpty());
-    QCOMPARE(notes(), before);
+    QCOMPARE(notes(), before + 1);
 
     const auto picture = prefix + QStringLiteral("-300.png");
     QCOMPARE(bridge.exportPage(QUrl::fromLocalFile(picture)), QString());
@@ -1991,6 +1991,48 @@ void QtBridgeIntegrationTest::writesSigns() {
     QCOMPARE(signsAt(0), QStringLiteral("staccato,trill"));
     command("ohne zeichen");
     QCOMPARE(signsAt(0), QString());
+    // Der Vorschlag steht in derselben Leiste, eigene Töne nennt der Befehl.
+    const std::function<QQuickItem*(QQuickItem*)> grace = [&](QQuickItem* item) -> QQuickItem* {
+        if (item->objectName() == QStringLiteral("sign-vorschlag") && item->isVisible())
+            return item;
+        for (auto* child : item->childItems())
+            if (auto* found = grace(child))
+                return found;
+        return nullptr;
+    };
+    auto* small = grace(window->contentItem());
+    QVERIFY(small);
+    QMetaObject::invokeMethod(small, "clicked");
+    QCOMPARE(signsAt(0), QStringLiteral("vorschlag"));
+    QMetaObject::invokeMethod(small, "clicked");
+    QCOMPARE(signsAt(0), QString());
+    command("vorschlag lang d");
+    QCOMPARE(signsAt(0), QStringLiteral("vorschlag lang"));
+    // Kurz, lang, als Gruppe, mehrstimmig, mit Vorzeichen und als Nachschlag.
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":4,"meter":"4/4","title":"Vorschläge","ensemble":["violin"]})"));
+    const QList<int> tones{4, 8, 11, 6, 3, 9, 7, 13};
+    for (int i = 0; i < tones.size(); ++i)
+        bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":0,"slot":%1,"pitch":%2,"length":-2})")
+                .arg(i * 48)
+                .arg(tones.at(i)));
+    const QStringList texts{QStringLiteral("vorschlag"),         QStringLiteral("vorschlag cis"),
+                            QStringLiteral("vorschlag lang a"),  QStringLiteral("vorschlag g a h"),
+                            QStringLiteral("vorschlag c+e"),     QStringLiteral("nachschlag d e"),
+                            QStringLiteral("vorschlag fis gis"), QStringLiteral("vorschlag b")};
+    for (int i = 0; i < texts.size(); ++i) {
+        const auto reply =
+            bridge.request(QStringLiteral(R"({"op":"expression","staff":0,"slot":%1,"text":"%2"})")
+                               .arg(i * 48)
+                               .arg(texts.at(i)));
+        QVERIFY2(!reply.contains(QStringLiteral("\"error\"")), qPrintable(reply));
+    }
+    QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, QVariant::fromValue(nullptr)),
+                              Q_ARG(QVariant, false));
+    window->setProperty("propertiesOpen", false);
+    photo("grace");
+    window->setProperty("propertiesOpen", true);
     // Ein dichtes Beispiel mit Bögen, Lagen und mehreren Stimmen.
     bridge.request(QStringLiteral(
         R"({"op":"create","count":12,"meter":"4/4","title":"Zeichen","ensemble":["violin","piano"]})"));

@@ -5,6 +5,7 @@ mod ensemble;
 mod expression;
 mod fonts;
 mod form;
+mod grace;
 mod key;
 mod labels;
 mod lens;

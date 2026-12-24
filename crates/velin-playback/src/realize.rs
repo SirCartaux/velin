@@ -5,8 +5,8 @@ use crate::swing::Swing;
 use crate::{Clock, Cut, Note, RATE, Result, Timing};
 use std::collections::{BTreeMap, HashMap};
 use velin_model::{
-    Event, EventKind, Mark, MarkAnchor, MarkKind, MarkParameters, ObjectId, PlaybackMode, Score,
-    TickGrid,
+    Event, EventKind, GraceGroup, GracePlacement, Mark, MarkAnchor, MarkKind, MarkParameters,
+    NoteHead, ObjectId, PlaybackMode, Score, TickGrid,
 };
 use velin_notation::{key_alterations, key_at};
 use velin_time::Rational64;
@@ -15,6 +15,8 @@ use velin_time::Rational64;
 pub(crate) const SAMPLE: u64 = 8640;
 /// Anschläge je Sekunde bei Trillern und ungemessenen Tremoli.
 const RAPID: f64 = 12.;
+/// Längste Gruppe kurzer Vorschläge: 80 ms.
+const CRUSH: u64 = RATE as u64 * 80 / 1000;
 /// Halbtöne der Stufen C bis H.
 const NATURAL: [i64; 7] = [0, 2, 4, 5, 7, 9, 11];
 
@@ -30,6 +32,14 @@ struct Sound<'a> {
     trails: Option<Swing>,
 }
 impl Sound<'_> {
+    fn group(&self, placement: GracePlacement) -> Option<&GraceGroup> {
+        self.event.grace.iter().find(|g| g.placement == placement)
+    }
+    /// Dauer des Nachschlags am Ende.
+    fn late(&self, clock: &Clock) -> u64 {
+        let own = self.group(GracePlacement::After);
+        own.map_or(0, |_| (self.finish(clock) - self.begin(clock)) / 4)
+    }
     /// Frame des Einsatzes.
     fn begin(&self, clock: &Clock) -> u64 {
         match self.trails {
@@ -316,6 +326,43 @@ impl<'a> Piece<'a> {
             let voice = sound.event.voice.index();
             let level = heard.at(sound.staff, voice, sound.from, sound.signs.accent);
             let top = pitches(sound.event).flatten().map(|p| p.1).max();
+            let mut emit = |note: Note| {
+                let end = if cut.closed {
+                    note.end.min(clock.stops[cut.to])
+                } else {
+                    note.end
+                };
+                if end > origin.max(note.start) {
+                    notes.push(Note {
+                        start: note.start.saturating_sub(origin),
+                        end: end - origin,
+                        ..note
+                    });
+                }
+            };
+            let begin = sound.begin(clock);
+            let (take, early) = self.lead(clock, i, sound.from <= cut.from);
+            let small = |from: u64, to: u64, group: &GraceGroup, emit: &mut dyn FnMut(Note)| {
+                grace(from, to, group, &mut |start, end, midi| {
+                    emit(Note {
+                        start,
+                        end,
+                        midi,
+                        velocity: level.0,
+                        settle: level.0,
+                        channel: self.channels[sound.staff],
+                    });
+                })
+            };
+            if let Some(group) = sound.group(GracePlacement::Before) {
+                let from = if early { begin - take } else { begin };
+                small(from, from + take, group, &mut emit)?;
+            }
+            if let Some(group) = sound.group(GracePlacement::After) {
+                let end = sound.finish(clock);
+                small(end - sound.late(clock), end, group, &mut emit)?;
+            }
+            let begin = if early { begin } else { begin + take };
             for item in pitches(sound.event) {
                 let (head, midi) = item?;
                 // Nach einem Sprung fehlt der haltende Ton, dann erklingt
@@ -343,45 +390,66 @@ impl<'a> Piece<'a> {
                 }
                 let release = self.release(clock, end, midi);
                 let note = Note {
-                    start: sound.begin(clock),
-                    end: release,
+                    start: begin,
+                    end: release.max(begin + 1),
                     midi,
                     velocity: level.0,
                     settle: level.1,
                     channel: self.channels[sound.staff],
                 };
-                let first = notes.len();
+                let mut own = Vec::new();
                 let signs = sound.signs;
                 if signs.strokes > 0 {
-                    repeat(&mut notes, &note, strokes(sound, tail, signs.strokes));
+                    repeat(&mut own, &note, strokes(sound, tail, signs.strokes));
                 } else if let Some(ornament) = signs.ornament.filter(|_| Some(midi) == top) {
                     let near = |by| keys.neighbour(score, sound, head, midi, by);
-                    decorate(&mut notes, &note, ornament, near);
+                    decorate(&mut own, &note, ornament, near);
                 } else {
-                    self.sustain(&mut notes, &note, clock, sound.from, tail.to, heard, sound);
+                    self.sustain(&mut own, &note, clock, sound.from, tail.to, heard, sound);
                 }
-                for note in notes.split_off(first) {
-                    let end = if cut.closed {
-                        note.end.min(clock.stops[cut.to])
-                    } else {
-                        note.end
-                    };
-                    if end > origin.max(note.start) {
-                        notes.push(Note {
-                            start: note.start.saturating_sub(origin),
-                            end: end - origin,
-                            ..note
-                        });
-                    }
-                }
+                own.into_iter().for_each(&mut emit);
             }
         }
         Ok(notes)
     }
+    /// Dauer eines Vorschlags und ob er vor dem Schlag erklingt. Ohne
+    /// Vorgänger geht auch ein kurzer von der Hauptnote ab.
+    fn lead(&self, clock: &Clock, i: usize, alone: bool) -> (u64, bool) {
+        let sound = &self.sounds[i];
+        let Some(group) = sound.group(GracePlacement::Before) else {
+            return (0, false);
+        };
+        let full = sound.finish(clock) - sound.begin(clock);
+        if !group.slashed {
+            let part = if sound.event.dots == velin_model::Dots::ONE {
+                full * 2 / 3
+            } else {
+                full / 2
+            };
+            return (part, false);
+        }
+        let prior = i
+            .checked_sub(1)
+            .filter(|&p| !alone && self.lane(p) == self.lane(i));
+        let prior = prior
+            .map(|p| &self.sounds[p])
+            .filter(|p| p.to == sound.from);
+        match prior {
+            Some(p) => (
+                (p.finish(clock) - p.begin(clock)).div_euclid(4).min(CRUSH),
+                true,
+            ),
+            None => ((full / 4).min(CRUSH), false),
+        }
+    }
     /// Klingendes Ende eines Tons im Einsatz `i`.
     fn release(&self, clock: &Clock, i: usize, midi: u8) -> u64 {
         let sound = &self.sounds[i];
-        let (from, stop) = (sound.begin(clock), sound.finish(clock));
+        let (begin, stop) = (sound.begin(clock), sound.finish(clock));
+        // Ein langer Vorschlag und ein Nachschlag verkürzen die Hauptnote.
+        let (take, early) = self.lead(clock, i, false);
+        let from = if early { begin } else { begin + take };
+        let stop = stop - sound.late(clock);
         let full = stop - from;
         let signs = sound.signs;
         let end = match signs.gate() {
@@ -404,7 +472,12 @@ impl<'a> Piece<'a> {
         } else {
             0
         };
-        (end - cut).max(from + 1)
+        // Ein kurzer Vorschlag der nächsten Note beginnt vor deren Schlag.
+        let next = self.following(i).map(|_| self.lead(clock, i + 1, false));
+        let next = next
+            .filter(|n| n.1)
+            .map_or(u64::MAX, |n| stop - n.0.min(stop));
+        (end - cut).min(next).max(from + 1)
     }
     /// Gewöhnlicher Ton. Eine gemeinsame Unterbrechung lässt ihn los, danach
     /// setzt er mit dem dort gültigen Pegel wieder ein.
@@ -447,13 +520,36 @@ fn pitches(event: &Event) -> impl Iterator<Item = Result<(ObjectId, u8)>> {
         EventKind::Chord { heads } => &heads[..],
         EventKind::Rest(_) => &[],
     };
-    heads.iter().map(|head| {
-        let pitch = head.sounding.semitones();
-        match u8::try_from(pitch.numerator()) {
-            Ok(midi) if pitch.denominator() == 1 && midi < 128 => Ok((head.id(), midi)),
-            _ => Err("Ungültiger Klavierton"),
+    heads.iter().map(|head| Ok((head.id(), key(head)?)))
+}
+fn key(head: &NoteHead) -> Result<u8> {
+    let pitch = head.sounding.semitones();
+    match u8::try_from(pitch.numerator()) {
+        Ok(midi) if pitch.denominator() == 1 && midi < 128 => Ok(midi),
+        _ => Err("Ungültiger Klavierton"),
+    }
+}
+/// Verteilt eine Gruppe nach ihren geschriebenen Werten auf eine Zeitspanne.
+fn grace(from: u64, to: u64, group: &GraceGroup, emit: &mut dyn FnMut(u64, u64, u8)) -> Result<()> {
+    let weight = |note: &velin_model::GraceNote| {
+        let own = 2f64.powi(note.base_value.exponent().into());
+        own * if note.dots == velin_model::Dots::ONE {
+            1.5
+        } else {
+            1.
         }
-    })
+    };
+    let whole: f64 = group.notes.iter().map(weight).sum();
+    let mut done = 0.;
+    let at = |part: f64| from + ((to - from) as f64 * part / whole).round_ties_even() as u64;
+    for note in &group.notes {
+        let start = at(done);
+        done += weight(note);
+        for head in &note.heads {
+            emit(start, at(done).max(start + 1), key(head)?);
+        }
+    }
+    Ok(())
 }
 /// Anzahl der Anschläge eines gemessenen Tremolos.
 fn strokes(sound: &Sound<'_>, tail: &Sound<'_>, strokes: u32) -> u64 {

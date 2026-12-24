@@ -94,6 +94,9 @@ struct Item {
     /// Bogennummer und ob er hier beginnt.
     slurs: Vec<(String, bool)>,
     fermata: bool,
+    /// Kleine Noten davor und dahinter.
+    before: Vec<Small>,
+    after: Vec<Small>,
 }
 type Voices = BTreeMap<(usize, usize), Vec<Vec<Item>>>;
 
@@ -574,6 +577,8 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
         };
         // Genaue Lage in Teilen einer Viertel, Vielfache von `divisions`.
         let (mut now, mut before) = (0_usize, 0_usize);
+        // Vorschläge warten auf die nächste Note ihrer Stimme.
+        let mut small: HashMap<(usize, String), Vec<Small>> = HashMap::new();
         for node in &measure.children {
             let duration = node.number::<usize>("duration").unwrap_or(0);
             let staff = node.number::<usize>("staff").unwrap_or(1);
@@ -608,7 +613,17 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                 "forward" => now += duration,
                 "note" => {
                     if node.child("grace").is_some() {
-                        work.report.add("Vorschlagsnoten");
+                        let name = node.value("voice").unwrap_or("1").to_owned();
+                        let own = pitch(node).filter(|_| staff <= part.staves);
+                        let Some(pitch) = own else {
+                            work.report.add("Vorschlagsnoten");
+                            continue;
+                        };
+                        let list = small.entry((staff, name)).or_default();
+                        match list.last_mut().filter(|_| node.child("chord").is_some()) {
+                            Some(last) => last.tones.push(pitch),
+                            None => list.push(Small::new(node, pitch)),
+                        }
                         continue;
                     }
                     let joined = node.child("chord").is_some();
@@ -632,6 +647,11 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         continue;
                     }
                     let name = node.value("voice").unwrap_or("1").to_owned();
+                    let waiting = if joined {
+                        None
+                    } else {
+                        small.remove(&(staff, name.clone()))
+                    };
                     let known = part.names.iter().filter(|n| n.0.0 == staff).count();
                     let voice = *part.names.entry((staff, name)).or_insert(known);
                     if voice >= Lane::VOICES {
@@ -640,7 +660,18 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     }
                     let empty = || (0..count).map(|_| Vec::new()).collect();
                     let list = part.voices.entry((staff - 1, voice)).or_insert_with(empty);
-                    if !joined {
+                    if let Some(waiting) = waiting {
+                        // Vor einer Pause oder ausdrücklich dahinter gehören sie
+                        // zur Note davor.
+                        let rest = node.child("rest").is_some();
+                        let (after, first): (Vec<_>, Vec<_>) =
+                            waiting.into_iter().partition(|s| rest || s.after);
+                        behind(list, bar, after, &mut work.report);
+                        list[bar].push(item(node, at, length_of));
+                        if let Some(own) = list[bar].last_mut() {
+                            own.before = first;
+                        }
+                    } else if !joined {
                         list[bar].push(item(node, at, length_of));
                     }
                     if node.child("rest").is_some() {
@@ -772,6 +803,14 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                 _ => {}
             }
         }
+        for ((staff, name), left) in small {
+            let voice = part.names.get(&(staff, name)).copied();
+            let list = voice.and_then(|v| part.voices.get_mut(&(staff - 1, v)));
+            match list {
+                Some(list) => behind(list, bar, left, &mut work.report),
+                None => work.report.add("Vorschlagsnoten"),
+            }
+        }
     }
     let starts: Vec<_> = score
         .measures
@@ -803,6 +842,13 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
         staff.clef_track = track;
     }
     Ok(())
+}
+/// Hängt kleine Noten an die letzte Note des Takts.
+fn behind(list: &mut [Vec<Item>], bar: usize, small: Vec<Small>, report: &mut Report) {
+    match list[bar].last_mut().filter(|i| !i.heads.is_empty()) {
+        Some(own) => own.after.extend(small),
+        None => small.iter().for_each(|_| report.add("Vorschlagsnoten")),
+    }
 }
 /// Belegte Länge eines Takts in Schritten.
 fn extent(measure: &Node) -> usize {
@@ -993,6 +1039,16 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                                 open.push((slot + ticks, head.pitch, own));
                             }
                         }
+                        let groups = [
+                            (GracePlacement::Before, &item.before, k == 0),
+                            (GracePlacement::After, &item.after, k + 1 == pieces),
+                        ];
+                        let mut grace = Vec::new();
+                        for (placement, list, _) in groups.iter().filter(|g| g.2) {
+                            if !list.is_empty() && !heads.is_empty() {
+                                grace.push(small_group(*placement, list, by, work.order)?);
+                            }
+                        }
                         let kind = if heads.is_empty() {
                             EventKind::Rest(Rest {
                                 kind: RestKind::Normal,
@@ -1012,6 +1068,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                             creation_order: work.order,
                         })?;
                         new.tuplet_ids.extend(tuplet);
+                        new.grace = grace;
                         events.push(new);
                         if k == 0 {
                             signs(work, item, event, scope, grid.anchor(slot)?)?;
@@ -1046,6 +1103,94 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
         }
     }
     Ok(())
+}
+/// Eine kleine Note der Datei.
+#[derive(Clone, Debug, Default)]
+struct Small {
+    tones: Vec<WrittenPitch>,
+    base: i8,
+    dotted: bool,
+    slash: bool,
+    /// Ausdrücklich hinter der vorigen Note.
+    after: bool,
+}
+impl Small {
+    fn new(node: &Node, pitch: WrittenPitch) -> Self {
+        let own = node.child("grace");
+        let kind = |k: &str| (0..=6).find(|b| kind_of(-b) == k);
+        Self {
+            tones: vec![pitch],
+            base: node.value("type").and_then(kind).map_or(-3, |b: i8| -b),
+            dotted: node.child("dot").is_some(),
+            slash: own.is_some_and(|g| g.attribute("slash") == Some("yes")),
+            after: own.is_some_and(|g| g.attribute("steal-time-previous").is_some()),
+        }
+    }
+}
+fn small_group(
+    placement: GracePlacement,
+    list: &[Small],
+    by: Transposition,
+    order: u64,
+) -> Result<GraceGroup> {
+    let mut group = GraceGroup::new(id()?, placement);
+    group.slashed = list[0].slash;
+    for small in list {
+        let own = id()?;
+        let heads = small.tones.iter().map(|tone| -> Result<NoteHead> {
+            Ok(NoteHead::from_written(id()?, own, *tone, by, 0, order)?)
+        });
+        let heads = heads.collect::<Result<Vec<_>>>()?;
+        let dots = if small.dotted { Dots::ONE } else { Dots::NONE };
+        let value = NoteValue::new(small.base)?;
+        group
+            .notes
+            .push(GraceNote::new(own, value, dots, heads, order)?);
+    }
+    Ok(group)
+}
+/// Schreibt eine Gruppe kleiner Noten ohne eigene Dauer.
+fn write_small(
+    out: &mut Out,
+    event: &Event,
+    placement: GracePlacement,
+    place: Place,
+) -> Result<()> {
+    let group = event.grace.iter().find(|g| g.placement == placement);
+    let sign = match (placement, group.is_some_and(|g| g.slashed)) {
+        (GracePlacement::After, _) => "<grace steal-time-previous=\"25\"/>",
+        (_, true) => "<grace slash=\"yes\"/>",
+        _ => "<grace/>",
+    };
+    for note in group.into_iter().flat_map(|g| &g.notes) {
+        for (k, head) in note.heads.iter().enumerate() {
+            out.within("note", |out| {
+                out.line(sign);
+                if k > 0 {
+                    out.line("<chord/>");
+                }
+                write_pitch(out, head.written)?;
+                let value = (note.base_value.exponent(), note.dots == Dots::ONE);
+                close(out, place, Some(value));
+                if place.2 {
+                    out.leaf("staff", place.0 + 1);
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
+}
+fn write_pitch(out: &mut Out, pitch: WrittenPitch) -> Result<()> {
+    out.within("pitch", |out| {
+        let step = ["C", "D", "E", "F", "G", "A", "B"][pitch.step() as usize];
+        out.leaf("step", step);
+        if pitch.alteration() != Rational64::ZERO {
+            out.leaf("alter", pitch.alteration().numerator());
+        }
+        out.leaf("octave", pitch.octave());
+        Ok(())
+    })
 }
 /// Länge einer vollständigen Triolengruppe am Anfang der Liste.
 fn group(items: &[Item]) -> Option<usize> {
@@ -1325,7 +1470,9 @@ fn write_bar(
             for event in events {
                 let at = TickGrid::ticks(event.offset)?;
                 gap(out, at - cursor, lane)?;
+                write_small(out, event, GracePlacement::Before, lane)?;
                 note(out, score, grid, index, event, lane)?;
+                write_small(out, event, GracePlacement::After, lane)?;
                 cursor = at + grid.duration(event)?;
             }
             gap(out, length - cursor, lane)?;
@@ -1399,17 +1546,7 @@ fn note(
                 out.line("<chord/>");
             }
             match head {
-                Some(head) => out.within("pitch", |out| {
-                    out.leaf(
-                        "step",
-                        ["C", "D", "E", "F", "G", "A", "B"][head.written.step() as usize],
-                    );
-                    if head.written.alteration() != Rational64::ZERO {
-                        out.leaf("alter", head.written.alteration().numerator());
-                    }
-                    out.leaf("octave", head.written.octave());
-                    Ok(())
-                })?,
+                Some(head) => write_pitch(out, head.written)?,
                 None => out.line("<rest/>"),
             }
             out.leaf("duration", ticks);
@@ -1961,7 +2098,7 @@ mod tests {
     fn gaps_are_reported_and_bad_files_refused() {
         let source = file(&format!(
             "<measure number='1'><attributes><divisions>10</divisions></attributes>\
-             <note><grace/><pitch><step>C</step><octave>5</octave></pitch></note>{}{}</measure>",
+             <note><grace/><unpitched/></note>{}{}</measure>",
             tone("C", 5, 8, ""),
             tone("D", 5, 32, "")
         ));

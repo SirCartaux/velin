@@ -305,6 +305,9 @@ pub struct GraceGroup {
     pub placement: GracePlacement,
     /// Geordnete Vorschlagsnoten.
     pub notes: Vec<GraceNote>,
+    /// Durchgestrichen und damit kurz vor dem Schlag.
+    #[serde(default)]
+    pub slashed: bool,
 }
 
 impl GraceGroup {
@@ -315,6 +318,7 @@ impl GraceGroup {
             id,
             placement,
             notes: Vec::new(),
+            slashed: matches!(placement, GracePlacement::Before),
         }
     }
 

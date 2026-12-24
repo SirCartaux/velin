@@ -368,6 +368,15 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
         appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp,
                     y + g.at(2).toDouble() * sp);
     }
+    // Vorschläge stehen in 70 % Größe.
+    for (const auto& item : bar[QStringLiteral("small")].toArray()) {
+        const auto g = item.toArray();
+        QPainterPath small;
+        appendGlyph(small, g.at(0).toString(), 0, 0);
+        const QTransform place(0.7, 0, 0, 0.7, x + g.at(1).toDouble() * sp,
+                               y + g.at(2).toDouble() * sp);
+        path.addPath(place.map(small));
+    }
     const auto lines = bar[QStringLiteral("lines")].toArray();
     for (const auto& item : lines) {
         const auto l = item.toArray();

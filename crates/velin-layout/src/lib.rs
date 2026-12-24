@@ -2,8 +2,10 @@
 //! All positions are relative to the first onset and middle staff line, in sp.
 //! Invisible time gaps are filled graphically, without creating score events.
 #![forbid(unsafe_code)]
+mod grace;
 mod place;
 mod sign;
+pub use grace::Grace;
 pub use place::{Arc, End, Sheet, System};
 use serde::Serialize;
 pub use sign::Sign;
@@ -270,7 +272,12 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
             };
             let space: &mut (f64, f64) = onsets.entry(e.start).or_default();
             let own = sign::space(e);
-            *space = (space.0.max(left).max(own.0), space.1.max(note.room + own.1));
+            let small = grace::space(note);
+            fine |= small != (0., 0.);
+            *space = (
+                space.0.max(left).max(own.0).max(small.0),
+                space.1.max(note.room + own.1 + small.1),
+            );
         }
     }
     let starts: Vec<_> = onsets.into_iter().chain([(bar.ticks, (0., 0.))]).collect();
@@ -605,6 +612,9 @@ pub struct Entry {
     pub fingers: Vec<u8>,
     /// Width of the widest syllable in tenths of a page unit.
     pub text: u16,
+    /// Grace notes in front of the event and behind it.
+    pub before: Vec<Grace>,
+    pub after: Vec<Grace>,
 }
 impl Entry {
     /// An event outside any tuplet.
@@ -682,6 +692,10 @@ struct Note {
     hidden: bool,
     /// Rest for a bar in which only this voice is silent.
     full: bool,
+    /// Room of every accidental at this onset.
+    front: f64,
+    before: Vec<grace::Small>,
+    after: Vec<grace::Small>,
 }
 const SHIFT: f64 = 1.2;
 
@@ -742,6 +756,9 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
                     },
                     hidden: false,
                     full,
+                    front: 0.,
+                    before: Vec::new(),
+                    after: Vec::new(),
                 })
                 .collect(),
         );
@@ -776,6 +793,22 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
             }
         }
         heads.sort_unstable();
+        // Kleine Noten zeigen ihre Vorzeichen in Lesefolge.
+        let small = |list: &[Grace], state: &mut BTreeMap<i8, i8>| {
+            let set = |own: &Grace| {
+                let mut signs = own.heads.clone();
+                signs.retain(|&(step, sign)| {
+                    let old = state.insert(step, sign);
+                    old.unwrap_or(key_sign(bar, middle, step)) != sign
+                });
+                let own = own.clone();
+                grace::Small { own, signs }
+            };
+            list.iter().map(set).collect::<Vec<_>>()
+        };
+        for &(v, i) in places {
+            voices[v][i].before = small(&voices[v][i].entry.before, &mut state);
+        }
         let mut columns: Vec<i8> = Vec::new();
         let mut printed = Vec::new();
         for &(step, sign, held, v, i) in &heads {
@@ -809,6 +842,8 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
         }
         for &(v, i) in places {
             voices[v][i].pull = pull;
+            voices[v][i].front = pull + 1.25 * columns.len() as f64;
+            voices[v][i].after = small(&voices[v][i].entry.after, &mut state);
         }
     }
     Ok(voices)
@@ -905,6 +940,12 @@ pub struct Plan {
     #[serde(skip)]
     columns: Vec<(u16, f64)>,
     pub glyphs: Vec<(char, f64, f64)>,
+    /// Glyphs at 70 % for grace notes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub small: Vec<(char, f64, f64)>,
+    /// Outline of grace notes as position, top and bottom.
+    #[serde(skip)]
+    around: Vec<(f64, f64, f64)>,
     pub lines: Vec<(f64, f64, f64, f64, f64)>,
     /// Ties as start, end, height of the ends and signed bulge.
     pub curves: Vec<(f64, f64, f64, f64)>,
@@ -919,6 +960,9 @@ impl Plan {
     }
     fn glyph(&mut self, c: char, x: f64, y: f64) {
         self.glyphs.push((c, snap(x), snap(y)));
+    }
+    fn small(&mut self, c: char, x: f64, y: f64) {
+        self.small.push((c, snap(x), snap(y)));
     }
     fn line(&mut self, x: f64, y: f64, end_x: f64, end_y: f64, w: f64) {
         self.lines
@@ -1292,6 +1336,7 @@ impl Plan {
             for (note, extent) in notes[i..next].iter().zip(&mut group) {
                 let e = &note.entry;
                 sign::draw(self, e, note.dx, extent, many);
+                grace::draw(self, note, many);
                 self.spans.push(Span {
                     start: e.start,
                     voice: e.voice,

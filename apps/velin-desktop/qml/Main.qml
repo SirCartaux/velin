@@ -1779,7 +1779,8 @@ Window {
                 ["accent","\ue4a0","Akzent (⇧V)"],["marcato","\ue4ac","Marcato (⇧O)"],
                 ["staccatissimo","\ue4a8","Staccatissimo"],["down-bow","\ue610","Abstrich"],["up-bow","\ue612","Aufstrich"],
                 ["trill","\ue566","Triller"],["short-trill","\ue56c","Praller"],["mordent","\ue56d","Mordent"],["turn","\ue567","Doppelschlag"],
-                ["tremolo 3","\ue222","Tremolo, 1 bis 4 Striche mit /tremolo 2"],["breath","\ue4ce","Atemzeichen"],["caesura","\ue4d1","Zäsur"]
+                ["tremolo 3","\ue222","Tremolo, 1 bis 4 Striche mit /tremolo 2"],["breath","\ue4ce","Atemzeichen"],["caesura","\ue4d1","Zäsur"],
+                ["vorschlag","\ue560","Vorschlag, eigene Töne mit /vorschlag cis d"],["vorschlag lang","\ue562","Langer Vorschlag, eigene Töne mit /vorschlag lang e"]
             ]
             delegate: Tool {
                 required property var modelData
@@ -2322,10 +2323,11 @@ Window {
             }
             // Weg der Wiedergabelinie: ohne Sprung am Taktstrich und mit
             // weichen Übergängen zwischen engen und weiten Notenabständen.
-            property var track: null
+            // Zwischenspeicher, am Ort geändert, damit keine Bindung ihn beobachtet.
+            readonly property var track: ({row:-1})
             function flow(t) {
                 const row=root.rowOf(Math.floor(t))
-                if(!track || track.row!==row || track.state!==root.stateData){
+                if(track.row!==row || track.state!==root.stateData){
                     const points=[], end=row+1<root.systems.length ? root.systems[row+1]:root.stateData.bars.length
                     const from=root.barStart(root.systems[row]), to=root.barStart(end)
                     const starts=new Set()
@@ -2342,7 +2344,7 @@ Window {
                     const pace=points.slice(1).map((p,i)=>(p[1]-points[i][1])/(p[0]-points[i][0]))
                     const slope=points.map((p,i)=>i===0 ? pace[0]:i===pace.length ? pace[i-1]:
                         pace[i-1]>0 && pace[i]>0 ? 2*pace[i-1]*pace[i]/(pace[i-1]+pace[i]):0)
-                    track={row:row,state:root.stateData,points:points,slope:slope}
+                    Object.assign(track,{row:row,state:root.stateData,points:points,slope:slope})
                 }
                 const p=track.points, m=track.slope
                 let low=0, high=p.length-1

@@ -71,7 +71,9 @@ pub(super) fn command(
 ) -> Result<()> {
     let lane = lane.into();
     let input = text.trim().to_lowercase();
-    if signs::command(session, lane, slot, end, &input)? {
+    if grace::command(session, lane, slot, &input)?
+        || signs::command(session, lane, slot, end, &input)?
+    {
         return Ok(());
     }
     let (own, input) = own_voice(&input)?;

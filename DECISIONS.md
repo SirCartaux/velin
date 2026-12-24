@@ -475,6 +475,17 @@ Rauschen kehrt mit gleicher Leistung zurück. Frühe Reflexionen bleiben auf der
 
 Der Aufbau eines Zugs folgt jetzt den Höhen aus W08. Zahlen zu Panorama und Hall erscheinen beim Zeigen und Ziehen.
 
+### DEC-0053 — Vorschläge und Nachschläge
+
+- **Datum:** 24. Dezember 2026
+- **Status:** `ACCEPTED`
+
+Kleine Noten hängen als `GraceGroup` an ihrer Hauptnote und haben keine eigene Zeit. `GraceGroup::slashed` trennt den kurzen vom langen Vorschlag. Eingegeben werden sie über die Zeichenleiste oder als Befehl mit deutschen Tonnamen (`editor/grace.rs`). Jeder Ton liegt in der Oktave, die dem vorigen am nächsten ist. Ohne Tonnamen gilt der obere Nachbarton nach Tonart, derselbe Befehl nimmt ihn wieder weg.
+
+Der Satz steht in `velin-layout/src/grace.rs`: 70 % Größe, eigener Platz vor den Vorzeichen der Hauptnote, Balken ab zwei Noten, waagerechter Bindebogen. Die Wiedergabe folgt W06. Kurze Vorschläge erklingen höchstens 80 ms vor dem Schlag und verkürzen den Vorgänger, lange nehmen die Hälfte oder bei Punktierung zwei Drittel der Hauptnote, Nachschläge das letzte Viertel. Beginnt die Wiedergabe genau bei einer Note, gilt ihr kurzer Vorschlag als ohne Vorgänger.
+
+Kopieren, Verteilen, Transponieren und MusicXML nehmen die Gruppen mit. Beim Export trägt ein Nachschlag `steal-time-previous`. Offen sind Vorlagen, freie Werte, eigene Zeichen an kleinen Noten und das Anklicken einzelner kleiner Noten.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

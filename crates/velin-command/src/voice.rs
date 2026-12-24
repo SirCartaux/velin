@@ -237,6 +237,12 @@ impl<'a> VoiceEdit<'a> {
     ) -> Result<VoiceCommand> {
         for events in self.bars.values_mut() {
             events.sort_by_key(|e| e.offset);
+            // Vorschläge gehören zu einer Note, eine Pause trägt keine.
+            for event in events {
+                if matches!(event.kind, EventKind::Rest(_)) {
+                    event.grace.clear();
+                }
+            }
         }
         if self.tuplets != self.score.tuplets || !self.score.tuplets.is_empty() {
             let mut used = HashSet::new();
@@ -388,4 +394,32 @@ impl EditCommand for VoiceCommand {
     fn redo(&mut self, doc: &mut Document) -> std::result::Result<(), CommandError> {
         self.swap(doc, true)
     }
+}
+
+type Failure = Box<dyn std::error::Error>;
+/// Kopiert Vorschläge mit neuen Kennungen und passender Schreibweise.
+pub(crate) fn copy_grace(
+    groups: &[GraceGroup],
+    order: u64,
+    written: impl Fn(&NoteHead) -> std::result::Result<WrittenPitch, Failure>,
+) -> std::result::Result<Vec<GraceGroup>, Failure> {
+    let mut all = Vec::with_capacity(groups.len());
+    for group in groups {
+        let mut copy = GraceGroup::new(ObjectId::new_v4()?, group.placement);
+        copy.slashed = group.slashed;
+        for note in &group.notes {
+            let id = ObjectId::new_v4()?;
+            let mut heads = Vec::with_capacity(note.heads.len());
+            for head in &note.heads {
+                let own = ObjectId::new_v4()?;
+                let mut new = NoteHead::new(own, id, written(head)?, head.sounding, order);
+                new.accidental = head.accidental;
+                heads.push(new);
+            }
+            let note = GraceNote::new(id, note.base_value, note.dots, heads, order)?;
+            copy.notes.push(note);
+        }
+        all.push(copy);
+    }
+    Ok(all)
 }

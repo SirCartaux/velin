@@ -1,6 +1,7 @@
 //! Verteilen einer Zeile auf mehrere und Zusammenfassen mehrerer Zeilen
 //! (N02). Beides arbeitet mit ganzen Takten und Kopien. Der Klang jedes Kopfs
 //! bleibt, die Schreibweise folgt dem Zielinstrument.
+use crate::voice::copy_grace;
 use crate::voice::{VoiceCommand, VoiceEdit};
 use std::collections::{HashMap, HashSet};
 use velin_model::*;
@@ -239,6 +240,20 @@ fn write(
                 EventKind::Chord { heads } => heads.push(copy),
                 EventKind::Rest(_) => event.kind = EventKind::Chord { heads: vec![copy] },
             }
+        }
+        // Vorschläge begleiten den höchsten Ton ihrer Note.
+        let top = heads(part.event)
+            .iter()
+            .max_by_key(|h| h.sounding.semitones());
+        if event.grace.is_empty()
+            && part
+                .heads
+                .iter()
+                .any(|h| top.is_some_and(|t| t.id() == h.id()))
+        {
+            event.grace = copy_grace(&part.event.grace, order, |h| {
+                source.written(h, part.from.staff, part.to.staff)
+            })?;
         }
     }
     let mut lanes: Vec<_> = built.keys().map(|k| k.0).collect();

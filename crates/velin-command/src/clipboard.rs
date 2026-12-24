@@ -1,6 +1,7 @@
 //! Internal piano clipboard. The source document can be closed after capture.
 //! One voice at a time, including written rests, implicit gaps, complete
 //! tuplets and ties within the selection. Expression marks stay in place.
+use crate::voice::copy_grace;
 use crate::voice::{VoiceCommand, VoiceEdit};
 use std::collections::HashMap;
 use velin_model::*;
@@ -211,7 +212,7 @@ impl PianoClip {
                 if !(first..=last).contains(&start) {
                     continue;
                 }
-                if event.tuplet_ids.len() > 1 || !event.grace.is_empty() {
+                if event.tuplet_ids.len() > 1 {
                     return Err("Diese Gruppe kann noch nicht kopiert werden.".into());
                 }
                 entries.push(Entry {
@@ -400,6 +401,13 @@ impl PianoClip {
             })?;
             inserted.playback = e.source.playback;
             inserted.execution = e.source.execution;
+            inserted.grace = copy_grace(&e.source.grace, creation_order, |h| {
+                Ok(rewrite(
+                    h.written,
+                    self.transposition,
+                    transposition(score, to),
+                )?)
+            })?;
             for id in &e.source.tuplet_ids {
                 inserted.tuplet_ids.push(tuplets[id]);
             }

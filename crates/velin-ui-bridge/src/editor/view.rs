@@ -288,8 +288,7 @@ impl Editor {
                 for e in measure.voices.voices.iter().flatten() {
                     let tick = TickGrid::ticks(e.offset)?;
                     let ticks = grid.duration(e)?;
-                    if !e.grace.is_empty()
-                        || e.tuplet_ids.len() > 1
+                    if e.tuplet_ids.len() > 1
                         || matches!(&e.kind,EventKind::Rest(r) if r.kind!=RestKind::Normal)
                     {
                         return Err(msg.into());
@@ -299,15 +298,19 @@ impl Editor {
                     let mut alterations = Vec::new();
                     let (mut tied, mut held) = (Vec::new(), Vec::new());
                     let mut beyond = 0;
+                    let show = |written: WrittenPitch| -> Result<WrittenPitch> {
+                        Ok(if self.lens.written {
+                            let step = lens::written_key(score, line, bars[bar].fifths).1;
+                            lens::written(written, step)?
+                        } else {
+                            concert.show(written)?
+                        })
+                    };
+                    let small = grace::read(e, middle, show)?;
                     if let EventKind::Chord { heads } = &e.kind {
                         for h in heads {
                             beyond = beyond.max(range.map_or(0, |r| outside(r, h)));
-                            let pitch = if self.lens.written {
-                                let step = lens::written_key(score, line, bars[bar].fifths).1;
-                                lens::written(h.written, step)?
-                            } else {
-                                concert.show(h.written)?
-                            };
+                            let pitch = show(h.written)?;
                             let height = written_height(pitch);
                             let alter = pitch.alteration();
                             if alter.denominator() != 1
@@ -340,7 +343,9 @@ impl Editor {
                         }
                         None => 0,
                     };
-                    let own = signs.of(e.id());
+                    let mut own = signs.of(e.id());
+                    own.names
+                        .extend(small.names.iter().map(|n| (*n).to_owned()));
                     let voice = e.voice.get() - 1;
                     signs.visit(e.id(), row, grid.bounds()[bar] + tick, voice);
                     let fingers = match &e.kind {
@@ -387,6 +392,8 @@ impl Editor {
                         strokes: own.strokes,
                         fingers,
                         text: texts.width(e.id()),
+                        before: small.before,
+                        after: small.after,
                     });
                 }
                 entries.sort_by_key(|e| (e.voice, e.start));

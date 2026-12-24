@@ -89,10 +89,9 @@ impl<'a> Sheet<'a> {
         self.row(row).flat_map(move |i| {
             let origin = self.bars[i].origin;
             let plan = self.plans[staff][i];
-            plan.spans.iter().map(move |s| {
-                let x = origin + s.x * SPACE;
-                (x, s.top * SPACE, s.bottom * SPACE)
-            })
+            let notes = plan.spans.iter().map(|s| (s.x, s.top, s.bottom));
+            let all = notes.chain(plan.around.iter().copied());
+            all.map(move |s| (origin + s.0 * SPACE, s.1 * SPACE, s.2 * SPACE))
         })
     }
     /// Äußerste Kante von Noten und schon gesetzten Zeichen in einem Bereich.

@@ -42,8 +42,9 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Austausch (DEC-0048): `velin-format/src/xml.rs`, `velin-midi`, `editor/musicxml.rs`, `editor/midi.rs`. Anfragen `import`, `musicxml` und `midi`, Dialog `importReport` in `Main.qml`. PNG in `ScorePage::exportFile`, Bittiefe in `PianoOutput::wave`.
 - Messung am 24. Dezember 2026, Release-Build, Apple Silicon, ein Lauf, erzeugtes Quartett mit 256 Takten und 16.384 Noten: MusicXML lesen und aufbauen 0,34 s, schreiben 0,26 s, MIDI schreiben 2 ms, MIDI einlesen 0,52 s. Nur der Kern, ohne Fensteraufbau.
 - Release-Build und Rauchtest nach `1a57472` bestanden. Eingabe bis zum fertigen Fensterbild, gleiches Verfahren wie oben (256 Takte, 60 Eingaben, Qt offscreen): Median 12,3 ms im Klavierstück (Höchstwert 13,7 ms) und 22,5 ms im Quartett (25,9 ms).
-- Offen beim Austausch: Vorschläge, Quintolen und andere Teilungen, Oktavierungslinien, Pedal, Schlagzeug, Umbrüche, isolierter Parserprozess, Prüfung gegen Schema und fremdes Korpus, Karaoke, MEI, FLAC, MP3, Auszugspakete, PNG-Auswahl.
-- Nächster Schritt: weitere Teilungen und Vorschlagsnoten, danach Inserts im Mischer.
+- Vorschläge (DEC-0053): `editor/grace.rs`, `velin-layout/src/grace.rs`, `lead` und `grace` in `velin-playback/src/realize.rs`, `copy_grace` in `velin-command/src/voice.rs`. Offen sind Vorlagen, freie Werte und das Anklicken kleiner Noten.
+- Offen beim Austausch: Quintolen und andere Teilungen, Oktavierungslinien, Pedal, Schlagzeug, Umbrüche, isolierter Parserprozess, Prüfung gegen Schema und fremdes Korpus, Karaoke, MEI, FLAC, MP3, Auszugspakete, PNG-Auswahl.
+- Nächster Schritt: Quintolen und andere Teilungen, dafür braucht `TickGrid` ein feineres Raster. Danach Inserts im Mischer.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

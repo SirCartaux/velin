@@ -52,6 +52,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | / | Ausdruck öffnen. Beispiele sind mf, ff, tempo 120, rit 90, accel 140, a tempo, fermate 150% und takt 8. |
 | Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Esc stoppt. |
 | Umschalt-Klick im Auswahlmodus, dann / | Gabelziel wählen und mit p < f oder f > p bestätigen. Bei einer Note ist deren Ende das Ziel. |
+| /vorschlag, /vorschlag cis d, /vorschlag lang e+g, /nachschlag c h | Kurzer oder langer Vorschlag und Nachschlag an der gewählten Note, mit eigenen Tönen oder dem oberen Nachbarton. /ohne vorschlag entfernt ihn. |
 | Klick auf den Titel oder unten auf Titel | Werktitel und Komponist bearbeiten |
 | Ansicht unten rechts | Seite, Fokus oder Druckprobe wählen. Esc verlässt die Druckprobe. |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
