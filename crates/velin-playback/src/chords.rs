@@ -49,6 +49,7 @@ pub(crate) fn play(
                 midi,
                 velocity,
                 settle,
+                channel: crate::channel(score.instruments.len()),
             });
         }
     }

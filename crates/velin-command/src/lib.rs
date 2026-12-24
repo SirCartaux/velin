@@ -38,8 +38,8 @@ pub use commands::{
     Ensemble, InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, PitchChange,
     RedistributeMeasuresCommand, RemoveChordHeadCommand, ReplaceKindCommand, SetCreditsCommand,
     SetEnsembleCommand, SetEventValueCommand, SetFormCommand, SetHeadPitchCommand, SetKeyCommand,
-    SetMarksCommand, SetTimeSignatureKeepCountCommand, SplitMeasureCommand, TransposeCommand,
-    TransposeIssue, TransposeOperation,
+    SetMarksCommand, SetMixerCommand, SetTimeSignatureKeepCountCommand, SplitMeasureCommand,
+    TransposeCommand, TransposeIssue, TransposeOperation,
 };
 pub use error::CommandError;
 pub use group::CommandGroup;

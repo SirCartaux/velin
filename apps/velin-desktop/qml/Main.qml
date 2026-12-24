@@ -3,6 +3,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
+import QtQuick.Templates as T
 
 Window {
     id: root
@@ -215,6 +216,45 @@ Window {
         const last=eventAt(staff,voice,rangeEnd)
         return last ? last.slot+last.ticks:rangeEnd+grain
     }
+    // Mischer: Ziehen wirkt sofort im Klang, das Loslassen schreibt.
+    property bool mixerOpen: false
+    property var strips: []
+    property var levels: []
+    function loadMixer() {
+        if(!mixerOpen)return
+        const next=JSON.parse(velinBridge.request('{"op":"mixer"}')).strips || []
+        if(JSON.stringify(next)!==JSON.stringify(strips))strips=next
+    }
+    function mix(strip,change,live) {
+        const command=Object.assign({op:"mix",strip:strip},change)
+        if(live)velinBridge.request(JSON.stringify(Object.assign({live:true},command)))
+        else send(command)
+    }
+    function clearLevels() { levels=[] }
+    function meter() {
+        const peaks=JSON.parse(velinBridge.request('{"op":"meters"}')).peaks || [], now=Date.now()
+        const back=0.18*Math.max(0,now-(meterTimer.last || now))
+        meterTimer.last=now
+        // Zehntel Dezibel: 18 dB je Sekunde Rücklauf, Spitzen stehen 1,5 s.
+        levels=peaks.map((pair,i)=>pair.map((peak,side)=>{
+            const old=(levels[i] || [])[side] || {level:-600,top:-600,since:0,over:false}
+            const level=Math.max(peak,old.level-back,-600)
+            const fresh=level>=old.top || now-old.since>1500
+            return {level:level,top:fresh ? level:old.top,since:fresh ? now:old.since,over:old.over || peak>=0}
+        }))
+    }
+    onMixerOpenChanged: {
+        loadMixer()
+        Qt.callLater(keepVisible)
+    }
+    onStateDataChanged: loadMixer()
+    Timer {
+        id: meterTimer
+        property double last: 0
+        interval: 40; repeat: true
+        running: root.mixerOpen && (root.playing && !root.paused || root.levels.some(pair=>pair.some(side=>side.level>-600)))
+        onTriggered: root.meter()
+    }
     function toggleLoop() { looped=!looped;warning="" }
     function transportCommand(input) {
         const found=input.match(/^(schleife|klick|metronom|einzähler|vorzählen)(?: +(aus|[0-4]))?$/)
@@ -403,7 +443,7 @@ Window {
         }
         if(!response.frame)response.frame=stateData.frame
         if(!response.systems)response.systems=stateData.systems
-        if(playing && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
+        if(playing && cmd.op!=="mix" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
         warning = ""
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
@@ -1432,6 +1472,11 @@ Window {
     }
     function command(text) {
         const input=text.trim().toLowerCase()
+        if(input==="mischer" || input==="mixer"){
+            commands.close()
+            root.mixerOpen=!root.mixerOpen
+            return
+        }
         if(input==="pause teilen"){
             if(breakRest())commands.close()
             return
@@ -1669,6 +1714,96 @@ Window {
             }
         }
     }
+    component Control: T.Slider {
+        id: knob
+        property int now: 0
+        property int home: 0
+        property string label: ""
+        signal picked(int amount,bool live)
+        padding: 0
+        focusPolicy: Qt.TabFocus
+        stepSize: 1
+        Accessible.name: label
+        Binding on value { value: knob.now; when: !knob.pressed; restoreMode: Binding.RestoreNone }
+        onMoved: picked(Math.round(value),pressed)
+        onPressedChanged: if(!pressed && Math.round(value)!==now)picked(Math.round(value),false)
+        TapHandler { onDoubleTapped: knob.picked(knob.home,false) }
+        background: Rectangle {
+            x: knob.horizontal ? 0:(knob.width-width)/2; y: knob.horizontal ? (knob.height-height)/2:0
+            width: knob.horizontal ? knob.width:3; height: knob.horizontal ? 3:knob.height
+            radius: 1.5; color: root.separator
+        }
+        handle: Rectangle {
+            x: knob.horizontal ? knob.visualPosition*(knob.width-width):(knob.width-width)/2
+            y: knob.horizontal ? (knob.height-height)/2:knob.visualPosition*(knob.height-height)
+            width: knob.horizontal ? 10:22; height: knob.horizontal ? 16:10; radius: 4
+            color: root.ink; border.width: knob.visualFocus ? 2:0; border.color: root.muted
+        }
+    }
+    // Ein Kanalzug des Mischers, 88 breit.
+    component Channel: Item {
+        id: channel
+        required property int index
+        readonly property var strip: root.strips[index] || {name:"",kind:"part",volume:0,home:0,pan:0,mute:false,solo:false}
+        readonly property var peaks: root.levels[index] || []
+        function decibels(tenths) { return (tenths>0 ? "+":"")+(tenths/10).toFixed(1).replace(".",",")+" dB" }
+        width: 88; height: 232
+        Text {
+            id: channelName
+            x: 8; width: parent.width-16; height: 28
+            text: channel.strip.name; elide: Text.ElideRight; color: root.ink; font.pixelSize: 12
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+            HoverHandler { id: nameHover }
+            ToolTip.text: text; ToolTip.visible: nameHover.hovered && truncated; ToolTip.delay: 520
+        }
+        Control {
+            objectName: "pan"+channel.index
+            x: 10; y: 30; width: parent.width-20; height: 20
+            from: -100; to: 100; now: channel.strip.pan
+            label: "Panorama "+channel.strip.name
+            onPicked: (amount,live)=>root.mix(channel.index,{pan:amount},live)
+        }
+        Text {
+            y: 50; width: parent.width; horizontalAlignment: Text.AlignHCenter
+            text: channel.strip.pan===0 ? "Mitte":(channel.strip.pan<0 ? "L ":"R ")+Math.abs(channel.strip.pan)
+            color: root.muted; font.pixelSize: 11
+        }
+        Control {
+            objectName: "fader"+channel.index
+            orientation: Qt.Vertical
+            x: 14; y: 72; width: 28; height: 92
+            from: -600; to: 120; now: channel.strip.volume; home: channel.strip.home
+            label: "Pegel "+channel.strip.name
+            onPicked: (amount,live)=>root.mix(channel.index,{volume:amount},live)
+        }
+        Repeater {
+            model: 2
+            delegate: Rectangle {
+                id: bar
+                required property int index
+                readonly property var side: channel.peaks[index] || {level:-600,top:-600,over:false}
+                x: 54+index*8; y: 72; width: 5; height: 92; radius: 2
+                color: root.separator
+                Rectangle {
+                    anchors.bottom: parent.bottom; width: parent.width; radius: 2
+                    height: parent.height*(Math.min(120,bar.side.level)+600)/720; color: root.muted
+                }
+                Rectangle { visible: bar.side.top>-600; width: parent.width; height: 1; y: parent.height*(1-(Math.min(120,bar.side.top)+600)/720); color: root.ink }
+                Rectangle { visible: bar.side.over; width: parent.width; height: 5; radius: 2; color: "#c4302b" }
+                TapHandler { onTapped: root.clearLevels() }
+            }
+        }
+        Text {
+            y: 168; width: parent.width; height: 24
+            text: channel.decibels(channel.strip.volume); color: root.muted; font.pixelSize: 11
+            horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+        }
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter; y: 194; spacing: 4
+            Tool { objectName: "mute"+channel.index; width: 32; height: 26; text: "M"; hint: channel.strip.name+" stumm"; chosen: channel.strip.mute; onClicked: root.mix(channel.index,{mute:!channel.strip.mute},false) }
+            Tool { objectName: "solo"+channel.index; visible: channel.strip.kind==="part" || channel.strip.kind==="chords"; width: 32; height: 26; text: "S"; hint: channel.strip.name+" allein"; chosen: channel.strip.solo; onClicked: root.mix(channel.index,{solo:!channel.strip.solo},false) }
+        }
+    }
     component Divider: Rectangle { width: 1; height: 20; y: 6; color: root.separator }
     Rectangle {
         width: parent.width; height: 100; color: root.surface
@@ -1785,7 +1920,7 @@ Window {
 
     Rectangle {
         id: propertiesPanel
-        width: 304; height: parent.height-132; y: 100; x: root.width-width
+        width: 304; height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0); y: 100; x: root.width-width
         z: 1
         visible: root.propertiesOpen
         color: root.surface
@@ -1904,9 +2039,42 @@ Window {
         }
         }
     }
+    Rectangle {
+        id: mixerPanel
+        objectName: "mixerPanel"
+        x: 0; y: parent.height-32-height; z: 1
+        width: parent.width; height: 264
+        visible: root.mixerOpen && !root.proof
+        color: root.surface
+        Rectangle { width: parent.width; height: 1; color: root.separator }
+        MouseArea { anchors.fill: parent }
+        Text { x: 16; height: 32; text: "Mischer"; font.pixelSize: 13; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter; color: root.ink }
+        Row {
+            anchors.right: parent.right; anchors.rightMargin: 8
+            Tool { text: "Anzeige zurücksetzen"; hint: "Übersteuerung und Spitzen löschen"; enabled: root.levels.length>0; onClicked: root.clearLevels() }
+            Tool { text: "×"; hint: "Mischer schließen (/mischer)"; onClicked: root.mixerOpen=false }
+        }
+        Flickable {
+            objectName: "mixerStrips"
+            y: 32; width: parent.width-88; height: parent.height-32
+            contentWidth: channels.width; clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.horizontal: ScrollBar {}
+            Row {
+                id: channels
+                Repeater { model: Math.max(0,root.strips.length-1); delegate: Channel {} }
+            }
+        }
+        Channel {
+            index: root.strips.length-1
+            visible: root.strips.length>0
+            x: parent.width-width; y: 32
+            Rectangle { width: 1; height: parent.height; color: root.separator }
+        }
+    }
     Flickable {
         id: area
-        y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132
+        y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)
         function updateViewport(){velinBridge.viewport(contentY-sheet.y,height)}
         onContentYChanged:updateViewport()
         onHeightChanged:updateViewport()
@@ -2402,6 +2570,7 @@ Window {
                     }
                 }
             }
+            Tool {objectName:"mixerButton";visible:root.width>=1060;text:"Mischer";hint:"Pegel, Panorama, Stumm und Solo (/mischer)";enabled:!root.proof;chosen:root.mixerOpen;onClicked:root.mixerOpen=!root.mixerOpen}
             Tool {objectName:"ensembleButton";visible:root.width>=860;text:"Besetzung"; hint:"Instrumente hinzufügen und ordnen (/besetzung)"; enabled:!root.proof; onClicked:ensembleDialog.open()}
             Tool {text:"Titel"; hint:"Werktitel und Autor bearbeiten"; enabled:!root.proof; onClicked:root.editCredits()}
             Tool {

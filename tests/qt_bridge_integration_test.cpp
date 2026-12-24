@@ -51,6 +51,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesTexts();
     void buildsForm();
     void loopsAndPauses();
+    void mixesInstruments();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -1340,6 +1341,82 @@ void QtBridgeIntegrationTest::buildsForm() {
     QCOMPARE(state().value(QStringLiteral("repeats")).toBool(), false);
     command(1, 8, "ohne form");
     QVERIFY(!bar(3, "close"));
+}
+void QtBridgeIntegrationTest::mixesInstruments() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":8,"meter":"4/4","title":"Mischer","ensemble":["flute","violoncello","piano"]})"));
+    QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, QVariant::fromValue(nullptr)),
+                              Q_ARG(QVariant, false));
+    // Elemente eines Repeaters hängen nur im sichtbaren Baum.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> find =
+        [&](QQuickItem* parent, const QString& name) -> QQuickItem* {
+        if (parent->objectName() == name)
+            return parent;
+        for (auto* child : parent->childItems())
+            if (auto* found = find(child, name))
+                return found;
+        return nullptr;
+    };
+    const auto item = [&](const char* name) {
+        return find(window->contentItem(), QLatin1String(name));
+    };
+    const auto centre = [&](const char* name) {
+        const auto* found = item(name);
+        return found->mapToScene(QPointF(found->width() / 2, found->height() / 2)).toPoint();
+    };
+    const auto strip = [&](quint32 index, const char* key) {
+        return window->property("strips").value<QJSValue>().property(index).property(
+            QLatin1String(key));
+    };
+    QVERIFY(item("mixerButton"));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre("mixerButton"));
+    QVERIFY(item("mixerPanel")->isVisible());
+    // Drei Instrumente, Akkordsymbole, Metronom und Summe.
+    QCOMPARE(window->property("strips").value<QJSValue>().property("length").toInt(), 6);
+    QTRY_VERIFY(item("fader1") && item("fader5"));
+    // Ziehen am Regler: ein Schritt beim Loslassen, nur für diesen Zug.
+    const auto revision = [&] {
+        return window->property("stateData").value<QJSValue>().property("seq").toInt();
+    };
+    const auto* fader = item("fader1");
+    const auto handle = fader->property("handle").value<QQuickItem*>();
+    QVERIFY(handle);
+    const auto from = handle->mapToScene(QPointF(11, 5)).toPoint();
+    const auto before = revision();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    for (int i = 1; i <= 6; ++i)
+        QTest::mouseMove(window, from + QPoint(0, 4 * i));
+    QCOMPARE(revision(), before);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, from + QPoint(0, 24));
+    QCOMPARE(revision(), before + 1);
+    QVERIFY(strip(1, "volume").toInt() < -100);
+    QCOMPARE(strip(0, "volume").toInt(), 0);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre("mute0"));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, centre("solo2"));
+    QVERIFY(strip(0, "mute").toBool() && strip(2, "solo").toBool());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-mixer.png"));
+    }
+    // Zurück nimmt auch die Regler im Panel zurück.
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("mischer")));
+    QVERIFY(!item("mixerPanel")->isVisible());
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("mischer")));
+    bridge.request(QStringLiteral(R"({"op":"undo"})"));
+    QMetaObject::invokeMethod(window, "loadMixer");
+    QVERIFY(!strip(2, "solo").toBool() && strip(0, "mute").toBool());
 }
 void QtBridgeIntegrationTest::loopsAndPauses() {
     VelinBridge bridge;

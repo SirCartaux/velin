@@ -31,7 +31,9 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Transport (DEC-0044): `editor/transport.rs`, `velin_playback::Options` und `swing.rs`, Rundenlogik in `velin-audio`, Pausenblende in `PianoOutput::render`. Bedienung im Tempomenü und über `transportCommand` in `Main.qml`.
 - Offen beim Transport: Unterteilungen und eigener Pegel des Klicks, Schleife über Sprünge hinweg, Swing je System oder Stimme, Auswahl solo.
 - Mehrtaktpausen (DEC-0045): `editor/rests.rs`, `layout_systems` mit `Bar::block` und `Bar::gathered`, Zeichnung in `ScorePage.cpp`. Offen sind Stichnoten und Mehrtaktpausen in der Partitur.
-- Nächster Schritt: Klänge je Instrument und Mischer (MS-263 bis 265).
+- Mischer (DEC-0046): `editor/mixer.rs`, `velin-audio/src/desk.rs`, `SetMixerCommand`, Panel in `Main.qml` (`Channel`, `Control`). Anfragen `mixer`, `mix` und `meters`.
+- Offen beim Mischer: Klangwahl je Zug, Inserts, Aux-Wege mit Hall, Profile, Spurfilter und eigene Züge je Klangwechsel. Alle Instrumente klingen noch mit dem Klavierersatz.
+- Nächster Schritt: Schlüsselwechsel und weitere Schlüssel (MS-114, MS-115), Austauschformate (Etappe 12), Klänge je Instrument.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

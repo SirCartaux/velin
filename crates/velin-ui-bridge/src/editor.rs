@@ -9,6 +9,7 @@ mod labels;
 mod lens;
 mod lyrics;
 mod meter;
+mod mixer;
 mod notes;
 mod range;
 mod recovery;
@@ -20,7 +21,9 @@ mod transpose;
 mod view;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::sync::Arc;
 use transport::Transport;
 use velin_command::DocumentSession;
 use velin_model::*;
@@ -149,6 +152,10 @@ enum Request {
     Repeats {
         on: bool,
     },
+    /// Züge des Mischers, ihre Spitzenwerte und eine Änderung.
+    Mixer,
+    Meters,
+    Mix(mixer::Change),
     /// Teilt die Mehrtaktpause vor einem Takt oder verbindet sie wieder.
     RestBreak {
         staff: usize,
@@ -269,6 +276,8 @@ pub(crate) struct Editor {
     linear: bool,
     transport: Transport,
     unfold: rests::Unfold,
+    /// Pult des zuletzt gestarteten Spielers.
+    desk: RefCell<Arc<velin_audio::Desk>>,
     link: view::Link,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
@@ -302,6 +311,7 @@ impl Editor {
             linear: false,
             transport: Transport::default(),
             unfold: Default::default(),
+            desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
             link: view::Link::default(),
             session,
             file: None,
@@ -323,6 +333,8 @@ impl Editor {
             | Request::Forget { .. }
             | Request::Backup
             | Request::Transport(_)
+            | Request::Mixer
+            | Request::Meters
             | Request::Instruments
             | Request::Catalog { .. }
             | Request::Lens(_)
@@ -478,6 +490,7 @@ impl Editor {
             }
             Request::Form(change) => form::change(&mut self.session, &change)?,
             Request::Repeats { on } => self.linear = !on,
+            Request::Mix(change) => self.mix(&change)?,
             Request::RestBreak { staff, slot } => rests::toggle(&mut self.session, staff, slot)?,
             Request::Unfold { bar, all } => {
                 self.unfold = match (all, bar) {
@@ -522,6 +535,7 @@ impl Editor {
                     linear: false,
                     transport: Transport::default(),
                     unfold: Default::default(),
+                    desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
                     link: view::Link::default(),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
@@ -576,6 +590,12 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
+            Request::Mixer => self.mixer()?,
+            Request::Meters => self.meters(),
+            Request::Mix(change) if change.live => {
+                self.mix(&change)?;
+                Value::Null
+            }
             Request::Transport(transport) => {
                 self.transport = transport;
                 Value::Null
@@ -641,7 +661,12 @@ impl Editor {
             let options = self.transport.options(self.linear, export);
             velin_playback::Timeline::play(score, start, speed, options)
         };
-        timeline.ok().map(velin_audio::Player::new)
+        // Eine Ausgabe behält ihre Werte, das Hören folgt den Reglern.
+        let desk = Arc::new(self.desk().ok()?);
+        if !export {
+            self.desk.replace(desk.clone());
+        }
+        Some(velin_audio::Player::new(timeline.ok()?, desk))
     }
 }
 

@@ -55,6 +55,9 @@ mod tests {
     fn line(e: &Editor, start: usize, speed: f64, options: Options) -> Timeline {
         Timeline::play(&e.session.document().scores[0], start, speed, options).unwrap()
     }
+    fn sound_of(e: &Editor, line: Timeline) -> velin_audio::Player {
+        velin_audio::Player::new(line, e.desk().unwrap().into())
+    }
     fn starts(line: &Timeline) -> Vec<u64> {
         line.notes.iter().map(|n| n.start).collect()
     }
@@ -71,7 +74,7 @@ mod tests {
         let plan = line(&e, Q, 1., options);
         assert_eq!(starts(&plan), [0, BEAT]);
         assert_eq!((plan.end, plan.cycle), (2 * BEAT, Some(48_000.)));
-        let mut player = velin_audio::Player::new(plan);
+        let mut player = sound_of(&e, plan);
         assert_eq!(player.remaining(), u64::MAX);
         let mut rounds = vec![vec![0.; 96_000]; 3];
         for round in &mut rounds {
@@ -96,13 +99,13 @@ mod tests {
         let plan = line(&e, 0, 1., options);
         let exact = 48_000. * 60. / 131.;
         assert!((plan.cycle.unwrap() - exact).abs() < 1e-6);
-        let mut player = velin_audio::Player::new(plan);
+        let mut player = sound_of(&e, plan);
         // Der Anschlag der 101. Runde liegt auf dem gerundeten Vielfachen.
         let edge = (100. * exact).round() as usize;
         let mut sound = vec![0.; 2 * (edge + 400)];
         player.render(&mut sound);
         let mut first = vec![0.; 800];
-        velin_audio::Player::new(line(&e, 0, 1., options)).render(&mut first);
+        sound_of(&e, line(&e, 0, 1., options)).render(&mut first);
         assert!(sound[2 * edge..] == first[..]);
     }
     /// MS-260: vier Schläge vor dem ersten Ton, der erste hervorgehoben.
@@ -120,7 +123,7 @@ mod tests {
         assert_eq!((plan.lead, plan.notes[0].start), (4 * BEAT, 4 * BEAT));
         assert_eq!((plan.slot(10), plan.slot(5 * BEAT)), (0, Q));
         let mut sound = vec![0.; 192_000];
-        velin_audio::Player::new(plan).render(&mut sound);
+        sound_of(&e, plan).render(&mut sound);
         for beat in 0..4 {
             let at = 2 * 24_000 * beat;
             assert!(sound[at..at + 2400].iter().any(|x| x.abs() > 0.1));

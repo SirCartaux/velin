@@ -25,6 +25,8 @@ pub struct Note {
     pub velocity: u8,
     /// Strength shortly after the attack, lower only after fp.
     pub settle: u8,
+    /// Index of the instrument, one more for chord symbols.
+    pub channel: u16,
 }
 #[derive(Debug, Clone, Default)]
 pub struct Timeline {
@@ -36,6 +38,8 @@ pub struct Timeline {
     pub end: u64,
     /// Metronome and count-in as frame and frequency.
     pub clicks: Vec<(u64, f64)>,
+    /// Channel of the clicks, behind instruments and chord symbols.
+    pub click_channel: u16,
     /// First frame of the music behind the count-in.
     pub lead: u64,
     /// Exact length of one round if the music repeats from `lead`.
@@ -362,7 +366,10 @@ impl Timeline {
         while runs.len() > 1 && runs.last().is_some_and(|r| bounds[r.from] >= last) {
             runs.pop();
         }
-        let mut line = Self::default();
+        let mut line = Self {
+            click_channel: channel(score.instruments.len() + 1),
+            ..Self::default()
+        };
         let opening = &contexts[order[0]].clock;
         line.count_in(&grid, score, start, opening.rate[start], options.count)?;
         line.end = line.lead;
@@ -463,6 +470,9 @@ fn pulses(score: &Score, bar: usize, start: usize) -> Result<Vec<(usize, f64)>> 
         pulse
     });
     Ok(pulse.collect())
+}
+fn channel(index: usize) -> u16 {
+    u16::try_from(index).unwrap_or(u16::MAX)
 }
 const SILENT: &str = "Keine spielbaren Noten ab dieser Position";
 /// Longest planned piece in frames.

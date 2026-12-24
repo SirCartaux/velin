@@ -411,6 +411,14 @@ Nur die Ansicht eines Auszugs fasst leere Takte zusammen, die Partitur zeigt imm
 
 Der manuelle Aufbruch ist ein Zeichen `MarkKind::RestBreak` am Taktanfang mit dem Instrument als Geltungsbereich. Er wird gespeichert, steht nie auf der Seite und wirkt nicht auf andere Auszüge. Beim Schreiben und nach einem Doppelklick zeigt der Auszug die Takte vorübergehend einzeln.
 
+### DEC-0046 — Mischer
+
+Jede Note trägt ihren Kanalzug, dahinter folgen Akkordsymbole, Metronom und Summe. `velin_audio::Desk` hält Verstärkung und Spitzenwerte als atomare Werte, die Oberfläche und Audiothread gemeinsam nutzen. Der Audiothread wartet dabei nie und gleitet über 240 Frames auf neue Werte. Ein Export erhält ein eigenes Pult mit den geschriebenen Werten.
+
+Beim Ziehen ändert sich nur das Pult. Das Loslassen schreibt einen Schritt mit `SetMixerCommand`. Stumm gewinnt gegen Solo, Metronom und Summe nehmen am Solo nicht teil. Fehlende Züge für Akkordsymbole, Metronom und Summe entstehen erst bei ihrer ersten Änderung in der Datei.
+
+Die Summe bleibt bis 0,8 linear, nur Spitzen darüber werden weich begrenzt. Vorher verformte die Begrenzung jeden Pegel, sodass kein Regler exakt gewirkt hätte. Die Anzeige misst vor der Begrenzung.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

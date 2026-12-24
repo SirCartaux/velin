@@ -96,6 +96,8 @@ pub(crate) struct Piece<'a> {
     homes: HashMap<ObjectId, usize>,
     /// Längster Einsatz je Zeile und Beginn, auch Pausen.
     spans: Vec<HashMap<usize, usize>>,
+    /// Mischerzug je Zeile.
+    channels: Vec<u16>,
     last: usize,
     pauses: Vec<usize>,
 }
@@ -162,6 +164,12 @@ impl<'a> Piece<'a> {
             homes,
             sounds,
             spans,
+            channels: score
+                .instruments
+                .iter()
+                .enumerate()
+                .flat_map(|(i, part)| part.staves.iter().map(move |_| crate::channel(i)))
+                .collect(),
             last,
             pauses: Vec::new(),
         })
@@ -285,6 +293,7 @@ impl<'a> Piece<'a> {
                     midi,
                     velocity,
                     settle,
+                    channel: self.channels[staff],
                 })
             })
             .collect()
@@ -339,6 +348,7 @@ impl<'a> Piece<'a> {
                     midi,
                     velocity: level.0,
                     settle: level.1,
+                    channel: self.channels[sound.staff],
                 };
                 let first = notes.len();
                 let signs = sound.signs;

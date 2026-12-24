@@ -1,7 +1,11 @@
 //! Compact harmonic piano preview. All storage and pitch coefficients are
 //! prepared on the control thread. Rendering uses fixed-size voice slots.
 #![forbid(unsafe_code)]
+mod desk;
+pub use desk::Desk;
+use desk::Strips;
 use std::f64::consts::TAU;
+use std::sync::Arc;
 use velin_playback::{RATE, Timeline};
 
 const VOICES: usize = 96;
@@ -27,6 +31,8 @@ struct Voice {
     right: f32,
     /// Metronome click instead of a string.
     click: bool,
+    /// Mixer strip.
+    strip: usize,
 }
 impl Voice {
     fn sample(&mut self, frame: u64) -> (f32, f32) {
@@ -67,9 +73,13 @@ pub struct Player {
     /// First voice behind the count-in and rounds already played.
     home: usize,
     round: u32,
+    desk: Arc<Desk>,
+    strips: Strips,
 }
 impl Player {
-    pub fn new(mut timeline: Timeline) -> Self {
+    /// Play through a desk whose controls may move meanwhile.
+    pub fn new(mut timeline: Timeline, desk: Arc<Desk>) -> Self {
+        let strips = Strips::new(&desk);
         let mut queue = Vec::with_capacity(timeline.notes.len() + timeline.clicks.len());
         for note in std::mem::take(&mut timeline.notes) {
             let frequency = 440. * 2f64.powf((f64::from(note.midi) - 69.) / 12.);
@@ -94,6 +104,7 @@ impl Player {
                 left: 1. - pan,
                 right: 1. + pan,
                 click: false,
+                strip: strips.index(note.channel),
             });
         }
         for &(start, frequency) in &timeline.clicks {
@@ -104,9 +115,9 @@ impl Player {
                 cosine: 1.,
                 ds,
                 dc,
-                // −12 dB.
-                gain: 0.25,
+                gain: 1.,
                 click: true,
+                strip: strips.index(timeline.click_channel),
                 ..Voice::default()
             });
         }
@@ -122,6 +133,8 @@ impl Player {
             line: timeline,
             home,
             round: 0,
+            desk,
+            strips,
         }
     }
     /// Frames left, without end while looping.
@@ -147,6 +160,7 @@ impl Player {
     pub fn render(&mut self, buffer: &mut [f32]) -> usize {
         buffer.fill(0.);
         let n = (buffer.len() / 2).min(usize::try_from(self.remaining()).unwrap_or(usize::MAX));
+        self.strips.load(&self.desk);
         for pair in buffer[..2 * n].as_chunks_mut::<2>().0 {
             if let Some(length) = self.line.cycle
                 && self.frame >= self.end
@@ -171,15 +185,13 @@ impl Player {
                 }
             }
             for voice in &mut self.active[..self.count] {
-                let (l, r) = voice.sample(self.frame);
-                pair[0] += l;
-                pair[1] += r;
+                let sample = voice.sample(self.frame);
+                self.strips.add(voice.strip, sample);
             }
-            for x in pair {
-                *x /= 1. + x.abs();
-            }
+            *pair = self.strips.mix();
             self.frame += 1;
         }
+        self.strips.store(&self.desk);
         n
     }
 }
@@ -191,19 +203,23 @@ mod tests {
         fading(velocity, velocity)
     }
     fn fading(velocity: u8, settle: u8) -> Player {
-        Player::new(Timeline {
-            frames: vec![0; 129],
-            spans: vec![(0, 0)],
-            notes: vec![Note {
-                midi: 69,
-                start: 123,
-                end: 6123,
-                velocity,
-                settle,
-            }],
-            end: 6200,
-            ..Timeline::default()
-        })
+        Player::new(
+            Timeline {
+                frames: vec![0; 129],
+                spans: vec![(0, 0)],
+                notes: vec![Note {
+                    midi: 69,
+                    start: 123,
+                    end: 6123,
+                    velocity,
+                    settle,
+                    channel: 0,
+                }],
+                end: 6200,
+                ..Timeline::default()
+            },
+            Arc::new(Desk::new(&[[1.; 2]; 2])),
+        )
     }
     #[test]
     fn exact_boundaries_and_block_invariance() {

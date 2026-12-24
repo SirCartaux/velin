@@ -116,6 +116,7 @@ impl Editor {
             linear: false,
             transport: Default::default(),
             unfold: Default::default(),
+            desk: std::cell::RefCell::new(std::sync::Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
             clipboard: None,
             layout: Vec::new(),
             lens: super::lens::Lens::default(),
