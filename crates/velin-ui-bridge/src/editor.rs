@@ -15,6 +15,7 @@ mod form;
 mod frames;
 mod fret;
 mod grace;
+mod grip;
 mod guitar;
 mod harp;
 mod heads;
@@ -386,6 +387,14 @@ enum Request {
     Strings(fret::Wish),
     /// Bund auf einer Saite.
     Fret(fret::Press),
+    /// Griffbild an einer Stelle.
+    Grip(grip::Wish),
+    /// Vorschläge für ein Griffbild.
+    Grips {
+        #[serde(flatten)]
+        lane: Lane,
+        slot: usize,
+    },
     /// Derselbe Ton auf einer anderen Saite.
     String(fret::Shift),
     /// Druck und Wirkung einer angesagten Spielweise.
@@ -580,6 +589,7 @@ impl Editor {
         match req {
             Request::State | Request::Discard => {}
             Request::Recovery { .. }
+            | Request::Grips { .. }
             | Request::Recoveries
             | Request::Recover { .. }
             | Request::Forget { .. }
@@ -807,6 +817,7 @@ impl Editor {
             Request::Rule(wish) => rules::apply(&mut self.session, &wish)?,
             Request::Strings(wish) => fret::tune(&mut self.session, &wish)?,
             Request::Fret(wish) => fret::press(&mut self.session, &wish)?,
+            Request::Grip(wish) => grip::apply(&mut self.session, &wish)?,
             Request::String(wish) => fret::shift(&mut self.session, &wish)?,
             Request::Voicing(wish) => expression::voicing(&mut self.session, &wish)?,
             Request::Tuning(wish) => mixer::tune(&mut self.session, &wish)?,
@@ -934,6 +945,9 @@ impl Editor {
                 meter::change(&mut self.session, &wanted, &text)?
             }
             Request::Key(params) if params.preview => key::change(&mut self.session, &params)?,
+            Request::Grips { lane, slot } => {
+                grip::describe(&self.session.document().scores[0], lane, slot)?
+            }
             Request::Transpose(params) if params.preview => {
                 transpose::run(&mut self.session, &params)?
             }

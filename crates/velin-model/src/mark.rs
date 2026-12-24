@@ -68,6 +68,8 @@ pub enum MarkKind {
     ChordSymbol,
     /// Harfenpedal an einer Position.
     HarpPedal,
+    /// Griffbild, Bünde je Saite im Text.
+    Fretboard,
     /// Fermate an einer Position.
     Fermata,
     /// Atem- oder Zäsurzeichen an einem Ereignis.
@@ -140,6 +142,7 @@ impl MarkKind {
             | Self::RehearsalMark
             | Self::ChordSymbol
             | Self::HarpPedal
+            | Self::Fretboard
             | Self::Fermata
             | Self::RestBreak
             | Self::BarRepeat

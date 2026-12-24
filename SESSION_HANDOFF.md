@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- 0089: Griffbilder, Griffübersicht und mitwandernde Akkordsymbole (MS-190, MS-191, MS-123). Damit ist der Abschnitt Gitarre und Tabulatur vollständig.
 - 0088: Gitarrentechniken (MS-192 bis MS-198) mit hörbaren Kurven, Tabulatur, MIDI und MusicXML. Offen bleibt die Kurve für fremde AU-Instrumente. Nächstes Paket sind Griffbilder (MS-190, MS-191, MS-123).
 - Notenlinien, Kopplung und Tabulatur (DEC-0087): `editor/rules.rs`, `editor/fret.rs`, `velin-model/src/strings.rs`, `StaffType::styled`, `Staff::type_at`, `velin_tuning::places`, `velin_layout::Rule`, `Face::Fret`, Anfragen `rule`, `strings`, `fret`, `string`, `ensemble` mit `couple`, `Main.qml` `rulePanel`, `stringPanel`, `fretKey`. Tests `writesTablatureAndStaffLines`, Matrix `ms067`, `ms071`, `ms182`, `ms183` bis `ms189`.
 - Instrumentenwechsel, Spielweisen und Stimmung (DEC-0086): `editor/switch.rs`, `velin-playback/src/color.rs`, `velin-model/src/tuning.rs`, `velin-tuning`, `Score::{change_at,transposition_at}`, Anfragen `switch`, `voicing`, `tuning`, `ScorePage::setGuides`, `Main.qml` `switchPanel` und `tuningPanel`. Tests `changesInstrumentsAndTuning`, Matrix `ms070`, `ms272`, `ms273`, `ms279`.

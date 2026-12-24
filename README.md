@@ -189,6 +189,10 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Gitarre: Bending und vorgezogener Ton | `/bend 1/2`, `/bend 1 zurück`, `/prebend 1 zurück` |
 | Gitarre: Tremolohebel | `/dive 2`, `/dive 1 hinab`, `/symbol hebel` |
 | Gitarre: Flageolett und Barré | `/flageolett natürlich`, `/flageolett künstlich`, `/barré 5` |
+| `/griff`, dann klicken oder `V` | Griffbild an der gewählten Stelle: Punkte, leere und gedämpfte Saiten, Barré, Finger und Startbund. `V` schlägt Griffe zum Akkordsymbol vor. |
+| `/griff x32010`, `/griff 133211 barré 1 finger 134211` | Setzt einen Griff direkt, von der tiefsten zur höchsten Saite. |
+| `/griffe`, `/ohne griffe` | Ergänzt alle Akkordsymbole um ihr Griffbild oder entfernt die Bilder, auch nur in der Auswahl. |
+| `/griffübersicht` | Zeigt am Anfang jeden verschiedenen Griff einmal. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

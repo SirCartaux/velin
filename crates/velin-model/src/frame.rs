@@ -12,6 +12,8 @@ pub enum FrameKind {
     Beside,
     /// Über einem System, so hoch wie sein Text.
     Text,
+    /// Über einem System, zeigt jedes Griffbild des Stücks einmal.
+    Grips,
 }
 /// Ausrichtung eines Texts in seinem Rahmen.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]

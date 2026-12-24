@@ -514,7 +514,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !gripPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
     function copyNotes() {
         if(block || skip.length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
@@ -2170,7 +2170,7 @@ Window {
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
         const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl",head:"Kolumnentitel",joint:"Silbenlinie",divider:"Akkoladentrenner","divider-right":"Akkoladentrenner"}
-        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",frame:"Rahmen",picture:"Bild",movement:"Satz",place:"Sprungziel",switch:"Instrumentenwechsel",hammer:"Bindung",glissando:"Übergang",harmonic:"Flageolett",bend:"Bending",dive:"Tremolohebel"}
+        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",grip:"Griffbild",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",frame:"Rahmen",picture:"Bild",movement:"Satz",place:"Sprungziel",switch:"Instrumentenwechsel",hammer:"Bindung",glissando:"Übergang",harmonic:"Flageolett",bend:"Bending",dive:"Tremolohebel"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
     onChosenPartChanged: if(chosenPart)rangeEnd=-1
@@ -2228,6 +2228,7 @@ Window {
         else if(mark && ["frame","picture"].includes(mark.kind))framePanel.open()
         else if(mark && mark.kind==="movement")movementPanel.open()
         else if(mark && mark.kind==="switch"){staff=mark.staff;slot=mark.slot;switchPanel.open()}
+        else if(mark && mark.kind==="grip"){slot=mark.slot;if(!frame.staves[staff] || frame.staves[staff].instrument!==frame.staves[mark.staff].instrument)staff=mark.staff;gripPanel.open()}
         else if(mark && mark.kind==="harp")send({op:"expression",staff:mark.staff,voice:0,slot:mark.slot,end:null,text:mark.value.endsWith("text") ? "pedale diagramm":"pedale text"})
         else if(mark && textEntry.kinds[mark.kind]){
             if(mark.verse)textEntry.verse=mark.verse
@@ -2468,14 +2469,15 @@ Window {
         onOpened: {if(now)own=now;root.warning="";frameText.text=own.value || "";if(framed)frameText.forceActiveFocus()}
         onAboutToHide: store()
         onClosed: area.forceActiveFocus()
+        readonly property bool legend: own.frame==="grips"
         function store() { return !framed || !now || frameText.text.replace(/\s+$/,"")===(own.value || "") || root.shape({text:frameText.text}) }
         function change(wish) { return store() && root.shape(wish) }
         function decimal(hundredths) { return (Math.round(hundredths/10)/10).toString().replace(".",",") }
         contentItem: Column {
             spacing: 8
-            Text { text:({above:"Raum über der Zeile",beside:"Lücke vor dem Takt",text:"Textblock"})[framePanel.framed ? framePanel.own.frame:""] || "Bild"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Text { text:({above:"Raum über der Zeile",beside:"Lücke vor dem Takt",text:"Textblock",grips:"Griffübersicht"})[framePanel.framed ? framePanel.own.frame:""] || "Bild"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
             Rectangle {
-                visible: framePanel.framed
+                visible: framePanel.framed && !framePanel.legend
                 width: 392; height: 104; radius: 8; color: root.paper; border.color: frameText.activeFocus ? root.ink:root.separator
                 Flickable {
                     id: frameView
@@ -2499,7 +2501,7 @@ Window {
                 }
             }
             Row {
-                visible: framePanel.framed
+                visible: framePanel.framed && !framePanel.legend
                 spacing: 2
                 Tool { text:"K"; hint:"Kursiv (⌘I), auch *so*"; onClicked:{root.markUp(frameText,"*");frameText.forceActiveFocus()} }
                 Tool { text:"F"; hint:"Fett (⌘B), auch **so**"; onClicked:{root.markUp(frameText,"**");frameText.forceActiveFocus()} }
@@ -2514,7 +2516,7 @@ Window {
                 }
             }
             Row {
-                visible: framePanel.framed
+                visible: framePanel.framed && !framePanel.legend
                 spacing: 2
                 Text { width:118; height:32; verticalAlignment:Text.AlignVCenter; text:"Schriftgröße"; color:root.ink; font.pixelSize:14 }
                 Tool { objectName:"frameSmaller"; text:"−"; hint:"Schrift verkleinern"; onClicked:framePanel.change({scale:framePanel.own.scale-10}) }
@@ -2522,7 +2524,7 @@ Window {
                 Tool { objectName:"frameLarger"; text:"+"; hint:"Schrift vergrößern"; onClicked:framePanel.change({scale:framePanel.own.scale+10}) }
             }
             Row {
-                visible: framePanel.framed && framePanel.own.frame!=="text"
+                visible: framePanel.framed && !["text","grips"].includes(framePanel.own.frame)
                 spacing: 2
                 Text { width:118; height:32; verticalAlignment:Text.AlignVCenter; text:framePanel.own.frame==="beside" ? "Breite":"Höhe"; color:root.ink; font.pixelSize:14 }
                 Tool { objectName:"frameLess"; text:"−"; hint:"Weniger Raum (⌥ mit Pfeiltasten)"; onClicked:framePanel.change({size:Math.max(100,framePanel.own.size-100)}) }
@@ -2530,6 +2532,7 @@ Window {
                 Tool { objectName:"frameMore"; text:"+"; hint:"Mehr Raum (⌥ mit Pfeiltasten)"; onClicked:framePanel.change({size:framePanel.own.size+100}) }
             }
             Row {
+                visible: !framePanel.legend
                 spacing: 2
                 Text { width:118; height:32; verticalAlignment:Text.AlignVCenter; text:"Bild"; color:root.ink; font.pixelSize:14 }
                 Tool { visible:!framePanel.own.picture; objectName:"framePicture"; text:"Einfügen …"; hint:"PNG, JPEG oder SVG in diesen Rahmen setzen"; onClicked:if(framePanel.store())picturePicker.show(true) }
@@ -2795,6 +2798,245 @@ Window {
                 Tool { objectName:"ruleForget"; y:3; visible:!!rulePanel.known; text:"Vergessen"; hint:rulePanel.known ? "„"+rulePanel.known.name+"“ nicht mehr anbieten":""; onClicked:root.ownRules=root.ownRules.filter(r=>r!==rulePanel.known) }
             }
             Text { width:364; visible:!!text; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning || (rulePanel.tab ? "Eine Tabulatur hat eine Linie je Saite. Der Befehl „saiten“ öffnet die Stimmung.":"") }
+        }
+    }
+    // Griffbild an der gewählten Stelle: anklicken, vorschlagen, schreiben.
+    Popup {
+        id: gripPanel
+        objectName: "gripPanel"
+        width: 396; padding: 14
+        x: Math.round((root.width-width)/2); y: 104
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property var tuned: []
+        property var proposals: []
+        property int turn: -1
+        property int stringAt: 0
+        property int fretAt: 1
+        // Griff im Aufbau, Saiten von der tiefsten zur höchsten.
+        property var own: ({strings:[],barres:[],fingers:[],from:null})
+        property int first: 1
+        readonly property int rows: 5
+        readonly property var mark: (root.stateData.marks || []).find(m=>m.kind==="grip" && m.slot===root.slot && root.frame.staves[m.staff] && root.frame.staves[m.staff].instrument===root.line.instrument)
+        function blank() { return {strings:tuned.map(()=>null),barres:[],fingers:tuned.map(()=>0),from:null} }
+        function load() {
+            const grip=mark && mark.grip
+            own=grip && grip.strings.length===tuned.length ? {strings:grip.strings.slice(),barres:grip.barres.slice(),fingers:grip.fingers.slice(),from:grip.from}:blank()
+            first=grip ? grip.start:1
+            stringAt=Math.min(stringAt,Math.max(0,tuned.length-1))
+        }
+        function textOf(grip) {
+            const wide=grip.strings.some(f=>f>9)
+            const barres=grip.barres.filter(b=>grip.strings.includes(b))
+            const names=grip.strings.map(f=>f===null ? "x":String(f)).join(wide ? "-":"")
+            return names+(grip.from ? " ab "+grip.from:"")+(barres.length ? " barré "+barres.join("+"):"")+(grip.fingers.some(f=>f) ? " finger "+grip.fingers.map(f=>f===5 ? "T":f).join(""):"")
+        }
+        function store(grip) {
+            const keep=root.slot
+            const empty=grip.strings.every(f=>f===null)
+            root.warning=""
+            const done=root.send({op:"grip",staff:root.staff,slot:root.slot,text:empty ? "":textOf(grip)})
+            root.slot=keep
+            if(done){const at=first;load();if(!own.from)first=Math.min(at,own.strings.reduce((a,f)=>f>0 ? Math.min(a,f):a,99));if(first>90)first=at}
+            return done
+        }
+        function put(string,fret) {
+            const grip=JSON.parse(JSON.stringify(own))
+            grip.strings[string]=grip.strings[string]===fret && fret>0 ? null:fret
+            if(!grip.strings[string])grip.fingers[string]=0
+            stringAt=string;turn=-1
+            return store(grip)
+        }
+        function cap(string) { put(string,own.strings[string]===0 ? null:0) }
+        function finger(string,value) {
+            if(!own.strings[string])return
+            const grip=JSON.parse(JSON.stringify(own))
+            grip.fingers[string]=value
+            store(grip)
+        }
+        function barre(fret) {
+            if(!own.strings.includes(fret)){root.warning="Setze zuerst einen Punkt an Bund "+fret+".";return}
+            const grip=JSON.parse(JSON.stringify(own))
+            grip.barres=grip.barres.includes(fret) ? grip.barres.filter(b=>b!==fret):grip.barres.concat([fret]).sort((a,b)=>a-b)
+            store(grip)
+        }
+        function propose(by) {
+            if(!proposals.length){root.warning="Setze zuerst ein Akkordsymbol oder einen Akkord.";return}
+            turn=(turn<0 ? (by>0 ? 0:proposals.length-1):turn+by+proposals.length)%proposals.length
+            root.warning=""
+            const keep=root.slot
+            if(root.send({op:"grip",staff:root.staff,slot:root.slot,text:proposals[turn]})){root.slot=keep;load()}
+        }
+        function scroll(by) {
+            const next=Math.max(1,Math.min(20,first+by))
+            first=next
+            fretAt=Math.max(next,Math.min(next+rows-1,fretAt))
+        }
+        onAboutToShow: {
+            root.warning="";turn=-1
+            const answer=JSON.parse(velinBridge.request(JSON.stringify({op:"grips",staff:root.staff,slot:root.slot})))
+            tuned=answer.open || []
+            proposals=answer.grips || []
+            load()
+            fretAt=first
+        }
+        onOpened: gripKeys.forceActiveFocus()
+        onClosed: area.forceActiveFocus()
+        contentItem: Column {
+            id: gripKeys
+            focus: true
+            spacing: 8
+            Keys.onPressed: function(event) {
+                const p=gripPanel, count=p.tuned.length
+                if(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier))return
+                if(event.key===Qt.Key_Left)p.stringAt=(p.stringAt+count-1)%count
+                else if(event.key===Qt.Key_Right)p.stringAt=(p.stringAt+1)%count
+                else if(event.key===Qt.Key_Down){p.fretAt=Math.min(24,p.fretAt+1);if(p.fretAt>=p.first+p.rows)p.first=p.fretAt-p.rows+1}
+                else if(event.key===Qt.Key_Up){p.fretAt=Math.max(1,p.fretAt-1);p.first=Math.min(p.first,p.fretAt)}
+                else if(event.key===Qt.Key_Space || event.key===Qt.Key_Return || event.key===Qt.Key_Enter)p.put(p.stringAt,p.fretAt)
+                else if(event.key===Qt.Key_X)p.put(p.stringAt,null)
+                else if(event.key===Qt.Key_0 || event.key===Qt.Key_O)p.put(p.stringAt,0)
+                else if(event.key>=Qt.Key_1 && event.key<=Qt.Key_4)p.finger(p.stringAt,event.key-Qt.Key_0)
+                else if(event.key===Qt.Key_T)p.finger(p.stringAt,5)
+                else if(event.key===Qt.Key_B)p.barre(p.fretAt)
+                else if(event.key===Qt.Key_V)p.propose(event.modifiers & Qt.ShiftModifier ? -1:1)
+                else if(event.key===Qt.Key_Backspace || event.key===Qt.Key_Delete)p.store(p.blank())
+                else return
+                event.accepted=true
+            }
+            Text { width:368; elide:Text.ElideRight; text:"Griffbild   ·   "+root.barTitle(root.barOf(root.slot)); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Item {
+                id: gripBoard
+                objectName: "gripBoard"
+                readonly property real gap: 40
+                readonly property real high: 34
+                readonly property int count: gripPanel.tuned.length
+                width: 368; height: 30+gripPanel.rows*high+30
+                readonly property real margin: (width-(count-1)*gap)/2
+                Accessible.role: Accessible.StaticText
+                Accessible.name: "Griff "+gripPanel.textOf(gripPanel.own)
+                // Offene und gedämpfte Saiten.
+                Repeater {
+                    model: gripBoard.count
+                    delegate: Item {
+                        id: gripString
+                        required property int index
+                        readonly property var fret: gripPanel.own.strings[index]
+                        x: gripBoard.margin+index*gripBoard.gap-gripBoard.gap/2; width: gripBoard.gap; height: gripBoard.height
+                        Tool {
+                            objectName: "gripCap-"+gripString.index
+                            anchors.horizontalCenter: parent.horizontalCenter; width:32; height:28
+                            text: gripString.fret===null || gripString.fret===undefined ? "×":gripString.fret===0 ? "○":"·"
+                            hint: root.midiName(gripPanel.tuned[gripString.index] || 0)+": leer oder gedämpft (0, X)"
+                            onClicked: gripPanel.cap(gripString.index)
+                        }
+                        Rectangle { x: gripBoard.gap/2-0.5; y:30; width:1; height: gripPanel.rows*gripBoard.high; color: root.muted }
+                        Tool {
+                            objectName: "gripFinger-"+gripString.index
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 30+gripPanel.rows*gripBoard.high+2; width:32; height:28
+                            readonly property int own: gripPanel.own.fingers[gripString.index] || 0
+                            enabled: gripString.fret>0
+                            text: own===5 ? "T":own || "–"
+                            hint: "Finger (1 bis 4, T)"
+                            onClicked: gripPanel.finger(gripString.index,(own+1)%6)
+                        }
+                    }
+                }
+                Repeater {
+                    model: gripPanel.rows+1
+                    delegate: Rectangle {
+                        required property int index
+                        x: gripBoard.margin; y: 30+index*gripBoard.high-(index===0 && gripPanel.first===1 ? 2:0)
+                        width: (gripBoard.count-1)*gripBoard.gap+1; height: index===0 && gripPanel.first===1 ? 4:1
+                        color: index===0 && gripPanel.first===1 ? root.ink:root.muted
+                    }
+                }
+                Repeater {
+                    model: gripPanel.rows
+                    delegate: Item {
+                        id: gripRow
+                        required property int index
+                        readonly property int fret: gripPanel.first+index
+                        readonly property bool flat: gripPanel.own.barres.includes(fret)
+                        y: 30+index*gripBoard.high; height: gripBoard.high; width: gripBoard.width
+                        Tool {
+                            objectName: "gripBarre-"+gripRow.fret
+                            x: -2; y:2; height:30; width: 40
+                            text: gripRow.fret; chosen: gripRow.flat
+                            hint: gripRow.flat ? "Barré lösen (B)":"Barré an Bund "+gripRow.fret+" (B)"
+                            onClicked: gripPanel.barre(gripRow.fret)
+                        }
+                        Rectangle {
+                            readonly property var held: gripPanel.own.strings.reduce((a,f,i)=>f===gripRow.fret ? [Math.min(a[0],i),Math.max(a[1],i)]:a,[99,-1])
+                            readonly property int stop: held[1]>held[0] ? held[1]:gripPanel.own.strings.reduce((a,f,i)=>f>=gripRow.fret ? i:a,held[1])
+                            visible: gripRow.flat && held[1]>=0
+                            x: gripBoard.margin+held[0]*gripBoard.gap-9; width: (stop-held[0])*gripBoard.gap+18; height:12; radius:6
+                            anchors.verticalCenter: parent.verticalCenter; color: root.ink
+                        }
+                        Repeater {
+                            model: gripBoard.count
+                            delegate: Item {
+                                id: gripCell
+                                required property int index
+                                objectName: "gripCell-"+index+"-"+gripRow.fret
+                                x: gripBoard.margin+(index-0.5)*gripBoard.gap; width: gripBoard.gap; height: gripBoard.high
+                                readonly property bool on: gripPanel.own.strings[index]===gripRow.fret
+                                readonly property bool here: gripKeys.activeFocus && gripPanel.stringAt===index && gripPanel.fretAt===gripRow.fret
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.name: "Saite "+(gripBoard.count-index)+", Bund "+gripRow.fret
+                                Accessible.checked: on
+                                Rectangle {
+                                    anchors.centerIn: parent; width:22; height:22; radius:11
+                                    color: gripCell.on ? root.ink:gripTap.containsMouse ? root.separator:"transparent"
+                                    border.width: gripCell.here ? 2:0
+                                    border.color: gripCell.on ? root.muted:root.ink
+                                }
+                                MouseArea { id:gripTap; anchors.fill:parent; hoverEnabled:true; onClicked:{gripPanel.fretAt=gripRow.fret;gripPanel.put(gripCell.index,gripRow.fret);gripKeys.forceActiveFocus()} }
+                            }
+                        }
+                    }
+                }
+                WheelHandler { onWheel: event=>gripPanel.scroll(event.angleDelta.y>0 ? -1:1) }
+            }
+            Row {
+                spacing: 2
+                Tool { objectName:"gripBefore"; text:"‹"; hint:"Voriger Vorschlag (⇧V)"; enabled:gripPanel.proposals.length>0; onClicked:gripPanel.propose(-1) }
+                Text { width:112; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; color:gripPanel.proposals.length ? root.ink:root.muted; font.pixelSize:13; text:!gripPanel.proposals.length ? "kein Vorschlag":gripPanel.turn<0 ? gripPanel.proposals.length+(gripPanel.proposals.length===1 ? " Vorschlag":" Vorschläge"):"Vorschlag "+(gripPanel.turn+1)+" / "+gripPanel.proposals.length }
+                Tool { objectName:"gripNext"; text:"›"; hint:"Nächster Vorschlag (V)"; enabled:gripPanel.proposals.length>0; onClicked:gripPanel.propose(1) }
+                Divider {}
+                Tool { objectName:"gripUp"; text:"−"; hint:"Bünde näher am Sattel zeigen"; enabled:gripPanel.first>1; onClicked:gripPanel.scroll(-1) }
+                Text { width:58; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; color:root.ink; font.pixelSize:13; text:"ab "+gripPanel.first }
+                Tool { objectName:"gripDown"; text:"+"; hint:"Höhere Bünde zeigen"; onClicked:gripPanel.scroll(1) }
+            }
+            Row {
+                spacing: 2
+                FormField {
+                    id: gripText
+                    objectName: "gripText"
+                    width: 198; height: 32
+                    Accessible.name: "Griff als Text, etwa x32010"
+                    readonly property string now: gripPanel.mark ? gripPanel.mark.value:""
+                    onNowChanged: text=now
+                    Component.onCompleted: text=now
+                    onAccepted: {
+                        const keep=root.slot
+                        root.warning=""
+                        if(root.send({op:"grip",staff:root.staff,slot:root.slot,text:text})){root.slot=keep;gripPanel.load()}
+                        gripKeys.forceActiveFocus()
+                    }
+                    Text { visible:!gripText.text; x:10; height:parent.height; verticalAlignment:Text.AlignVCenter; text:"x32010"; color:root.muted; font.pixelSize:14 }
+                }
+                Tool { objectName:"gripClear"; text:"Entfernen"; hint:"Griffbild entfernen (⌫)"; enabled:!!gripPanel.mark; onClicked:gripPanel.store(gripPanel.blank()) }
+                Tool {
+                    objectName:"gripLegend"; text:"Übersicht"; hint:"Jeden Griff einmal am Anfang zeigen (/griffübersicht)"
+                    chosen: (root.stateData.marks || []).some(m=>m.kind==="frame" && m.frame==="grips")
+                    enabled: chosen || (root.stateData.marks || []).some(m=>m.kind==="grip")
+                    onClicked: {const keep=root.slot;root.warning="";root.send({op:"expression",staff:root.staff,voice:0,slot:root.slot,end:null,text:chosen ? "ohne griffübersicht":"griffübersicht"});root.slot=keep}
+                }
+            }
+            Text { width:368; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning || "← → Saite   ·   ↑ ↓ Bund   ·   Leertaste Punkt   ·   0 leer   ·   X gedämpft   ·   1–4 Finger   ·   B Barré   ·   V Vorschlag" }
         }
     }
     // Stimmung der Saiten und Kapodaster.
@@ -4309,6 +4551,7 @@ Window {
         property bool down: false
         property bool diatonic: false
         property string spelling: "interval"
+        property bool symbols: true
         property var proposal: ({})
         readonly property bool valid: !!proposal.token
         readonly property var qualities: [1,4,5,8].includes(number)
@@ -4323,7 +4566,7 @@ Window {
         function request(preview){
             const own=root.many ? root.lanes(true)[0] || {}:{staff:root.staff,voice:root.voice,slot:first,last:last}
             return {op:"transpose",staff:own.staff,voice:own.voice,slot:own.slot,last:own.last,number:number,quality:quality,
-                down:down,diatonic:diatonic,spelling:spelling,preview:preview,token:proposal.token || ""}
+                down:down,diatonic:diatonic,spelling:spelling,symbols:symbols,preview:preview,token:proposal.token || ""}
         }
         function validate(){proposal=JSON.parse(velinBridge.request(JSON.stringify(request(true))))}
         function choose(n){
@@ -4472,6 +4715,7 @@ Window {
                 spacing:4
                 Tool {text:"Abbrechen";Keys.onReturnPressed:transposeDialog.close();Keys.onEnterPressed:transposeDialog.close();onClicked:transposeDialog.close()}
                 Tool {objectName:"transposeApply";text:"Übernehmen";chosen:true;enabled:transposeDialog.valid;onClicked:transposeDialog.apply()}
+                Tool {objectName:"transposeSymbols";visible:(transposeDialog.proposal.symbols || 0)>0;text:(transposeDialog.symbols ? "✓ ":"")+"Akkordsymbole und Griffe";hint:transposeDialog.symbols ? "Sie wandern mit":"Sie bleiben stehen";chosen:false;onClicked:transposeDialog.symbols=!transposeDialog.symbols}
             }
         }
     }
@@ -4607,6 +4851,11 @@ Window {
             commands.close()
             const own=frame.staves.findIndex(s=>s.instrument===line.instrument && s.tab)
             if(own>=0)selectLine(own)
+            return
+        }
+        if(input==="griff" || input==="griffbild"){
+            commands.close()
+            Qt.callLater(gripPanel.open)
             return
         }
         const capoed=/^(?:saiten|kapodaster|kapo|capo)(?: +(\d+))?$/.exec(input)

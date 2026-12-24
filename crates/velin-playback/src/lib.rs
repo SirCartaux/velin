@@ -244,6 +244,7 @@ impl<'a> Context<'a> {
                             | MarkKind::RestBreak
                             | MarkKind::BarRepeat
                             | MarkKind::HarpPedal
+                            | MarkKind::Fretboard
                             | MarkKind::Analysis
                             | MarkKind::Figures,
                             _,

@@ -108,6 +108,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void changesInstrumentsAndTuning();
     void writesTablatureAndStaffLines();
     void playsGuitarTechniques();
+    void drawsGrips();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -7181,6 +7182,106 @@ void QtBridgeIntegrationTest::playsGuitarTechniques() {
     window->setProperty("slot", 23 * quarter);
     QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("bend 1 zurück")));
     QTRY_COMPARE(marks("bend"), 10);
+    window->setProperty("scheme", QStringLiteral("dark"));
+    QTest::qWait(250);
+    bench.shoot(QStringLiteral("dark"));
+}
+
+void QtBridgeIntegrationTest::drawsGrips() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 860);
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Griffbilder"},
+                {"ensemble", QJsonArray{"guitar-nylon"}}});
+    const int whole = 20160;
+    const char* chords[] = {"C", "G", "Am", "F", "C", "D7", "G", "C"};
+    for (int bar = 0; bar < 8; ++bar) {
+        bench.send({{"op", "text"},
+                    {"kind", "chord"},
+                    {"staff", 0},
+                    {"slot", bar * whole},
+                    {"text", QString::fromUtf8(chords[bar])}});
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", bar * whole}, {"pitch", 7}, {"length", -1}});
+    }
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QTest::qWait(80);
+    const auto say = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+        QTest::qWait(120);
+    };
+    const auto grips = [&] {
+        QStringList all;
+        for (const auto& mark : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray())
+            if (mark[QStringLiteral("kind")].toString() == QLatin1String("grip"))
+                all.append(mark[QStringLiteral("value")].toString());
+        return all;
+    };
+    const auto key = [&](Qt::Key key) { QTest::keyClick(window, key); };
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 0);
+    say("griff");
+    QTRY_VERIFY(bench.item(QStringLiteral("gripBoard")));
+    QTest::qWait(150);
+    // Vorschlag aus dem Symbol.
+    QVERIFY(bench.click(QStringLiteral("gripNext")));
+    QTRY_COMPARE(grips(), QStringList{QStringLiteral("x32010 finger 032010")});
+    // Punkt setzen, Saite dämpfen, Finger ändern.
+    QVERIFY(bench.click(QStringLiteral("gripCell-5-3")));
+    QTRY_COMPARE(grips(), QStringList{QStringLiteral("x32013 finger 032010")});
+    QVERIFY(bench.click(QStringLiteral("gripFinger-5")));
+    QTRY_COMPARE(grips(), QStringList{QStringLiteral("x32013 finger 032011")});
+    QVERIFY(bench.click(QStringLiteral("gripCap-5")));
+    QVERIFY(bench.click(QStringLiteral("gripCap-5")));
+    QTRY_COMPARE(grips(), QStringList{QStringLiteral("x3201x finger 032010")});
+    bench.shoot(QStringLiteral("panel"));
+    // Dasselbe mit der Tastatur: alles löschen, F als Barré.
+    bench.item(QStringLiteral("gripBoard"))->parentItem()->forceActiveFocus();
+    key(Qt::Key_Backspace);
+    QTRY_COMPARE(grips(), QStringList{});
+    window->setProperty("slot", 3 * whole);
+    auto* panel = window->findChild<QObject*>(QStringLiteral("gripPanel"));
+    QVERIFY(panel);
+    panel->setProperty("stringAt", 0);
+    panel->setProperty("fretAt", 1);
+    for (const int down : {0, 2, 0, -1, 0, 0}) {
+        for (int i = 0; i < down; ++i)
+            key(Qt::Key_Down);
+        for (int i = 0; i > down; --i)
+            key(Qt::Key_Up);
+        key(Qt::Key_Space);
+        key(Qt::Key_Right);
+        if (panel->property("stringAt").toInt() == 4)
+            key(Qt::Key_Up);
+    }
+    key(Qt::Key_B);
+    QTRY_COMPARE(grips(), QStringList{QStringLiteral("133211 barré 1")});
+    bench.shoot(QStringLiteral("barre"));
+    key(Qt::Key_Escape);
+    QTRY_VERIFY(!bench.item(QStringLiteral("gripBoard")));
+    // Alle übrigen Akkorde auf einmal, dann die Übersicht.
+    window->setProperty("slot", 0);
+    window->setProperty("rangeEnd", -1);
+    say("griffe");
+    QTRY_COMPARE(grips().size(), 8);
+    say("griffübersicht");
+    QTest::qWait(250);
+    bench.shoot(QStringLiteral("overview"));
+    // Transponieren nimmt sie mit.
+    window->setProperty("slot", 0);
+    window->setProperty("rangeEnd", 7 * whole);
+    QMetaObject::invokeMethod(window, "editTranspose");
+    QTRY_VERIFY(bench.item(QStringLiteral("transposeSymbols")));
+    QTest::qWait(150);
+    bench.shoot(QStringLiteral("transpose"));
+    QVERIFY(bench.click(QStringLiteral("transposeApply")));
+    QTRY_COMPARE(grips().filter(QStringLiteral("xx0232")).size(), 3);
+    // F stand im üblichen Griff und wird zum üblichen G.
+    QCOMPARE(grips().filter(QStringLiteral("320003")).size(), 1);
     window->setProperty("scheme", QStringLiteral("dark"));
     QTest::qWait(250);
     bench.shoot(QStringLiteral("dark"));

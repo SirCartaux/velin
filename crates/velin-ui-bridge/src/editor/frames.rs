@@ -194,6 +194,9 @@ pub(super) fn change(session: &mut DocumentSession, wish: &Change) -> Result<()>
     if frame.kind == FrameKind::Beside && frame.measure.is_none() {
         return Err("Ein waagerechter Rahmen steht vor einem Takt.".into());
     }
+    if frame_count(&plan.frames) > 1 {
+        return Err("Die Griffübersicht steht nur einmal im Stück.".into());
+    }
     let own = &plan.frames[index];
     if own.kind != FrameKind::Beside && tall(&plan.resources, own) > f64::from(HIGH) / 100. * SPACE
     {
@@ -201,6 +204,33 @@ pub(super) fn change(session: &mut DocumentSession, wish: &Change) -> Result<()>
     }
     if plan.frames == score.frames {
         return Ok(());
+    }
+    let command = plan.finish(doc, &score.marks);
+    session.execute(Box::new(command))?;
+    Ok(())
+}
+fn frame_count(frames: &[Frame]) -> usize {
+    frames.iter().filter(|f| f.kind == FrameKind::Grips).count()
+}
+/// Setzt die Übersicht aller Griffbilder an den Anfang oder nimmt sie weg.
+pub(super) fn overview(session: &mut DocumentSession, on: bool) -> Result<()> {
+    let doc = session.document();
+    let score = &doc.scores[0];
+    let mut plan = Plan::new(doc);
+    plan.frames.retain(|f| f.kind != FrameKind::Grips);
+    let had = plan.frames.len() < score.frames.len();
+    match (had, on) {
+        (true, true) => return Err("Die Griffübersicht steht schon im Stück.".into()),
+        (false, false) => return Err("Hier steht keine Griffübersicht.".into()),
+        (true, false) => {}
+        (false, true) => {
+            if !score.marks.iter().any(|m| m.kind == MarkKind::Fretboard) {
+                return Err("Setze zuerst ein Griffbild, etwa griff x32010.".into());
+            }
+            let first = score.measures.first().map(Measure::id);
+            let own = Frame::new(id()?, FrameKind::Grips, first, 1000);
+            plan.frames.push(own);
+        }
     }
     let command = plan.finish(doc, &score.marks);
     session.execute(Box::new(command))?;
@@ -416,6 +446,9 @@ fn wrapped(text: &str, size: f64, room: f64) -> Vec<String> {
     }
     lines
 }
+fn number_of(value: &Value) -> usize {
+    value.as_u64().unwrap_or(0) as usize
+}
 const fn units(hundredths: i32) -> f64 {
     hundredths as f64 / 100. * SPACE
 }
@@ -457,9 +490,19 @@ pub(super) struct Frames<'a> {
     /// Satzspiegel links und rechts.
     sides: (f64, f64),
     endless: bool,
+    /// Verschiedene Griffe mit ihrem Symbol für die Übersicht.
+    grips: Vec<(String, velin_notation::Grip)>,
 }
+/// Schriftgröße der Symbole und Abstand der Bilder in der Übersicht.
+const NAME: f64 = 15.;
+const APART: f64 = 26.;
 impl<'a> Frames<'a> {
-    pub(super) fn read(doc: &'a Document, page: velin_layout::Page, shift: f64) -> Self {
+    pub(super) fn read(
+        doc: &'a Document,
+        page: velin_layout::Page,
+        shift: f64,
+        labels: &[Value],
+    ) -> Self {
         let score = &doc.scores[0];
         let at = |f: &Frame| f.measure.and_then(|m| score.measure_index(m));
         let starts = score.sections.iter();
@@ -471,6 +514,10 @@ impl<'a> Frames<'a> {
                 .collect(),
             sides: (80. + shift, page.right),
             endless: page.endless,
+            grips: match frame_count(&score.frames) {
+                0 => Vec::new(),
+                _ => grip::distinct(labels),
+            },
         }
     }
     fn score(&self) -> &'a Score {
@@ -507,8 +554,62 @@ impl<'a> Frames<'a> {
     fn high(&self, frame: &Frame) -> f64 {
         match frame.kind {
             FrameKind::Text => content(&self.doc.resources, frame, self.width()).2 + 2. * INSIDE,
+            FrameKind::Grips => {
+                let rows = self.grip_rows();
+                rows.iter().map(|r| r.2).sum::<f64>() + 2. * INSIDE
+            }
             _ => units(frame.size),
         }
+    }
+    /// Bilder der Übersicht je Zeile, deren Breite und Höhe.
+    fn grip_rows(&self) -> Vec<(std::ops::Range<usize>, f64, f64)> {
+        let mut rows: Vec<(std::ops::Range<usize>, f64, f64)> = Vec::new();
+        for (i, (name, own)) in self.grips.iter().enumerate() {
+            let (_, wide, high) = grip::size(own);
+            let wide = wide.max(rich::width(name, NAME, Style::Roman)) + APART;
+            let high = high + 1.5 * NAME;
+            match rows.last_mut() {
+                Some(row) if row.1 + wide <= self.width() => {
+                    row.0.end = i + 1;
+                    row.1 += wide;
+                    row.2 = row.2.max(high);
+                }
+                _ => rows.push((i..i + 1, wide, high)),
+            }
+        }
+        rows
+    }
+    fn draw_grips(
+        &self,
+        frame: &Frame,
+        (left, top, wide, _): (f64, f64, f64, f64),
+        mark: &mut Value,
+    ) {
+        let row = number_of(&mark["row"]);
+        let (mut runs, mut fills) = (Vec::new(), Vec::new());
+        let mut y = top + INSIDE;
+        for (range, own, high) in self.grip_rows() {
+            let mut x = match frame.align {
+                FrameAlign::Left => left + INSIDE,
+                FrameAlign::Right => left + wide - INSIDE - own + APART,
+                _ => left + (wide - own + APART) / 2.,
+            };
+            for (name, own) in &self.grips[range] {
+                let (grid, whole, _) = grip::size(own);
+                let text = rich::width(name, NAME, Style::Roman);
+                let cell = whole.max(text);
+                let from = x + (cell - whole) / 2.;
+                let mut line = fonts::Runs::default();
+                let at = (from + (grid - text) / 2., y + NAME);
+                rich::line(&mut line, name, at, NAME, Style::Roman);
+                runs.extend(line.0);
+                grip::draw(own, (from, y + 1.3 * NAME), row, &mut runs, &mut fills);
+                x += cell + APART;
+            }
+            y += high;
+        }
+        mark["runs"] = runs.into();
+        mark["fills"] = fills.into();
     }
     const TITLE_ROOM: f64 = 1.25 * TITLE + 2. * INSIDE;
     /// Höhe über jedem System und unter dem letzten.
@@ -618,7 +719,11 @@ impl<'a> Frames<'a> {
                 }
             };
             mark["area"] = json!([area.0, area.1, area.2, area.3]);
-            self.fill(frame, area, &mut mark);
+            if frame.kind == FrameKind::Grips {
+                self.draw_grips(frame, area, &mut mark);
+            } else {
+                self.fill(frame, area, &mut mark);
+            }
             result.push(mark);
         }
         result

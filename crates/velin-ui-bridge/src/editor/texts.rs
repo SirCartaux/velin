@@ -177,25 +177,9 @@ pub(super) fn moved(
         .clone()
         .filter_map(|s| Some(score.instrument_at(s)?.id()))
         .collect();
-    let mut list = score.marks.clone();
-    for mark in &mut list {
-        if matches!(mark.scope, MarkScope::Instrument { instrument_id } if !parts.contains(&instrument_id))
-        {
-            continue;
-        }
-        let (MarkKind::ChordSymbol, MarkAnchor::Position { time }) = (mark.kind, mark.anchor)
-        else {
-            continue;
-        };
-        let bar = grid.locate(grid.position(time)?)?.0;
-        if let (true, MarkParameters::Text(text)) = (bars.contains(&bar), &mark.parameters)
-            && !ChordSymbol::is_number(text)
-        {
-            let chord = ChordSymbol::parse(text).moved(by)?;
-            mark.parameters = MarkParameters::Text(chord.text());
-        }
-    }
-    Ok((list != score.marks).then(|| SetMarksCommand::new(score.id(), list)))
+    let range = grid.bounds()[*bars.start()]..grid.bounds()[*bars.end() + 1];
+    let moved = grip::carried(score, &grid, &parts, range, by)?;
+    Ok(moved.map(|(list, _)| SetMarksCommand::new(score.id(), list)))
 }
 /// Schreibt die Akkorde eines Instruments ab `slot` als Noten in eine Stimme.
 pub(super) fn realize(session: &mut DocumentSession, lane: Lane, slot: usize) -> Result<()> {
@@ -315,6 +299,7 @@ impl<'a> Reader<'a> {
             (MarkKind::HarpPedal, MarkParameters::Text(text)) => {
                 json!({"kind":"harp","value":text})
             }
+            (MarkKind::Fretboard, MarkParameters::Text(text)) => grip::parts(text),
             (MarkKind::ChordSymbol, MarkParameters::Text(text)) => {
                 let mut chord = ChordSymbol::parse(text);
                 if self.written {

@@ -22,6 +22,8 @@ pub(super) struct Params {
     diatonic: bool,
     #[serde(default)]
     spelling: String,
+    /// Ob Akkordsymbole und Griffbilder mitwandern, üblich ist ja.
+    symbols: Option<bool>,
     #[serde(default)]
     pub(super) preview: bool,
     /// Kennung aus der Vorschau. Pflicht bei der Übernahme.
@@ -201,12 +203,14 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
     );
     let mut events = Vec::new();
     let mut rests = 0;
+    let mut end = params.last + 1;
     for bar in first_bar..=last_bar {
         for event in params.lane.at(staff, bar)? {
             let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
             if (params.slot..=params.last).contains(&at) {
                 rests += usize::from(matches!(event.kind, EventKind::Rest(_)));
                 events.push(event.id());
+                end = end.max(at + grid.duration(event)?);
             }
         }
     }
@@ -223,8 +227,27 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
         }
         Err(issue) => return Err(format!("{} {}", issue.cause, issue.remedy).into()),
     };
+    // Symbole gehören zum ganzen Instrument. Sie folgen seiner obersten Zeile,
+    // damit eine Auswahl über mehrere Zeilen sie nur einmal versetzt.
+    let part = score.instrument_at(params.lane.staff);
+    let part = part.ok_or("Diese Notenzeile gibt es nicht.")?;
+    let leads = part.staves.first().is_some_and(|s| s.id() == staff.id())
+        && params.lane == Lane::from(params.lane.staff);
+    let carried = match operation {
+        TransposeOperation::Interval { interval, .. } if leads => {
+            grip::carried(score, &grid, &[part.id()], params.slot..end, interval)?
+        }
+        _ => None,
+    };
     if !params.preview {
-        session.execute_at(revision, Box::new(plan))?;
+        let mut steps: Vec<Box<dyn velin_command::EditCommand>> = vec![Box::new(plan)];
+        if let Some((list, _)) = carried.filter(|_| params.symbols != Some(false)) {
+            let own = velin_command::SetMarksCommand::new(score.id(), list);
+            steps.push(Box::new(own));
+        }
+        let info = steps[0].metadata();
+        let group = velin_command::CommandGroup::new(info, steps)?;
+        session.execute_at(revision, Box::new(group))?;
         return Ok(Value::Null);
     }
     // Erster und letzter betroffener Einsatz als Vorher/Nachher-Beispiel.
@@ -247,7 +270,8 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
         examples.push(example(last));
     }
     Ok(json!({"token":token,"name":name,"examples":examples,
-        "events":events.len() - rests,"heads":changes.len(),"rests":rests}))
+        "events":events.len() - rests,"heads":changes.len(),"rests":rests,
+        "symbols":carried.map_or(0, |c| c.1)}))
 }
 
 #[cfg(test)]

@@ -1499,13 +1499,25 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     }
                 }
                 "harmony" => {
-                    let Some(text) = chord(node).filter(|_| here.is_some()) else {
-                        work.report.add("Akkordsymbole");
-                        continue;
-                    };
                     let slot = start + here.unwrap_or(0).min(length - 1);
                     let anchor = MarkAnchor::Position {
                         time: grid.anchor(slot)?,
+                    };
+                    let grip = grip::import(node).filter(|_| here.is_some());
+                    if let Some(own) = &grip {
+                        let own = MarkParameters::Text(own.clone());
+                        work.mark(MarkKind::Fretboard, anchor, instrument, own)?;
+                    }
+                    // Ein Griffbild allein steht unter einem leeren Akkord.
+                    let bare = node.child("kind");
+                    let bare =
+                        bare.is_some_and(|k| k.text() == "none" && k.attribute("text") == Some(""));
+                    if grip.is_some() && bare {
+                        continue;
+                    }
+                    let Some(text) = chord(node).filter(|_| here.is_some()) else {
+                        work.report.add("Akkordsymbole");
+                        continue;
                     };
                     let by = Concert::new(transposition(part.node, bar)).transposition();
                     let text = match by == Transposition::IDENTITY {
@@ -3379,7 +3391,34 @@ fn directions(
                 }
                 let by = score.change_at(part, bar);
                 let by = by.map_or(part.transposition, |c| c.transposition);
-                harmony(out, text, by, slot - bounds[bar])?;
+                let grip = score.marks.iter().find(|m| {
+                    m.kind == MarkKind::Fretboard
+                        && m.scope == mark.scope
+                        && m.anchor == mark.anchor
+                });
+                let grip = grip.and_then(frame_of).unwrap_or_default();
+                harmony(out, text, by, slot - bounds[bar], &grip)?;
+            }
+            MarkKind::Fretboard => {
+                let named = |m: &Mark| {
+                    let known = matches!(&m.parameters, MarkParameters::Text(t) if !ChordSymbol::is_number(t));
+                    m.kind == MarkKind::ChordSymbol
+                        && known
+                        && m.scope == mark.scope
+                        && m.anchor == mark.anchor
+                };
+                if let Some(grip) = frame_of(mark).filter(|_| !score.marks.iter().any(named)) {
+                    out.within("harmony", |out| {
+                        out.within("root", |out| {
+                            out.line("<root-step text=\"\">C</root-step>");
+                            Ok(())
+                        })?;
+                        out.line("<kind text=\"\">none</kind>");
+                        out.line(&grip);
+                        out.leaf("offset", slot - bounds[bar]);
+                        Ok(())
+                    })?;
+                }
             }
             _ => {}
         }
@@ -3401,7 +3440,13 @@ fn letter(score: &Score, mark: &Mark) -> String {
         .unwrap_or("")
         .to_owned()
 }
-fn harmony(out: &mut Out, text: &str, by: Transposition, offset: usize) -> Result<()> {
+fn frame_of(mark: &Mark) -> Option<String> {
+    match &mark.parameters {
+        MarkParameters::Text(text) => grip::export(text),
+        _ => None,
+    }
+}
+fn harmony(out: &mut Out, text: &str, by: Transposition, offset: usize, grip: &str) -> Result<()> {
     let by = Concert::new(by).transposition();
     let mut symbol = ChordSymbol::parse(text);
     if by != Transposition::IDENTITY {
@@ -3452,6 +3497,9 @@ fn harmony(out: &mut Out, text: &str, by: Transposition, offset: usize) -> Resul
                 Ok(())
             })?;
             out.line(&format!("<kind text=\"{}\">none</kind>", escape(&text)));
+            if !grip.is_empty() {
+                out.line(grip);
+            }
             out.leaf("offset", offset);
             Ok(())
         });
@@ -3478,6 +3526,9 @@ fn harmony(out: &mut Out, text: &str, by: Transposition, offset: usize) -> Resul
                 }
                 Ok(())
             })?;
+        }
+        if !grip.is_empty() {
+            out.line(grip);
         }
         out.leaf("offset", offset);
         Ok(())

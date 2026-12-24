@@ -4962,3 +4962,131 @@ fn ms198_a_dive_returns() {
     say(&mut e, 0, "dive 2 hinab");
     assert_eq!(pulled(&e)[6], -400.);
 }
+fn grip(e: &mut Editor, slot: usize, text: &str) {
+    ok(e, json!({"op":"grip","staff":0,"slot":slot,"text":text}));
+}
+fn grip_texts(e: &mut Editor) -> Vec<String> {
+    let all = found(e, "grip").into_iter();
+    all.map(|m| m["value"].as_str().unwrap().to_owned())
+        .collect()
+}
+/// MS-190: Leere und gedämpfte Saiten, Barré, Finger und Startbund.
+#[test]
+fn ms190_a_diagram_keeps_every_detail() {
+    let mut e = guitar(2);
+    let all = [
+        "x32010 finger 032010",
+        "x-10-12-12-12-10 ab 9 barré 10 finger 012341",
+    ];
+    for (i, text) in all.iter().enumerate() {
+        grip(&mut e, i * 4 * Q, text);
+    }
+    let mut again = reopened(&mut e);
+    assert_eq!(grip_texts(&mut again), all);
+    let own = found(&mut again, "grip");
+    let parts = &own[1]["grip"];
+    assert_eq!(parts["strings"], json!([null, 10, 12, 12, 12, 10]));
+    assert_eq!(
+        (&parts["start"], &parts["barres"]),
+        (&json!(9), &json!([10]))
+    );
+    let glyphs = |m: &Value, text: &str| {
+        let runs = m["runs"].as_array().unwrap().iter();
+        runs.filter(|r| r[3] == text).count()
+    };
+    assert_eq!(glyphs(&own[0], "\u{E859}"), 1);
+    assert_eq!(glyphs(&own[0], "\u{E85A}"), 2);
+    assert_eq!((glyphs(&own[1], "IX"), glyphs(&own[1], "4")), (1, 1));
+    // Fremde Programme erhalten dieselben Angaben, auch ohne Akkordsymbol.
+    write(&mut e, "chord", 0, "C");
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut other = Editor::new().unwrap();
+    ok(&mut other, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(grip_texts(&mut other), all);
+    let chords = found(&mut other, "chord");
+    assert_eq!((chords.len(), &chords[0]["value"]), (1, &json!("C")));
+    // Zu viele Bünde oder falsche Saiten werden abgelehnt.
+    for text in ["x3201", "1-2-3-9-0-0"] {
+        let wrong = json!({"op":"grip","staff":0,"slot":0,"text":text});
+        assert!(e.request(wrong.to_string().as_bytes())["error"].is_string());
+    }
+    grip(&mut e, 0, "");
+    assert_eq!(found(&mut e, "grip").len(), 1);
+}
+/// MS-191: Dreimal derselbe Griff ergibt ein Bild in der Übersicht.
+#[test]
+fn ms191_the_overview_shows_each_grip_once() {
+    let mut e = guitar(4);
+    for (bar, chord) in ["C", "G", "C", "C"].into_iter().enumerate() {
+        write(&mut e, "chord", bar * 4 * Q, chord);
+    }
+    say(&mut e, 0, "griffe");
+    let own = grip_texts(&mut e);
+    assert_eq!(own.len(), 4);
+    assert!(own[0].starts_with("x32010") && own[1].starts_with("320003"));
+    say(&mut e, 0, "griffübersicht");
+    let mut e = reopened(&mut e);
+    let names = |e: &mut Editor| -> Vec<String> {
+        let own = found(e, "frame").remove(0);
+        let runs = own["runs"].as_array().unwrap().clone();
+        let names = runs.iter().filter(|r| r[2] == 15.);
+        names.map(|r| r[3].as_str().unwrap().to_owned()).collect()
+    };
+    assert_eq!(names(&mut e), ["C", "G"]);
+    // Ein anderer Griff desselben Akkords kommt hinzu.
+    grip(&mut e, 12 * Q, "x35553");
+    assert_eq!(names(&mut e), ["C", "G", "C"]);
+    let twice = json!({"op":"expression","staff":0,"slot":0,"text":"griffübersicht"});
+    assert!(e.request(twice.to_string().as_bytes())["error"].is_string());
+    say(&mut e, 0, "ohne griffübersicht");
+    assert!(found(&mut e, "frame").is_empty());
+}
+/// MS-123: Noten, Symbol und Griff wandern zusammen einen Ganzton höher.
+#[test]
+fn ms123_symbol_and_grip_follow_the_transposition() {
+    let mut e = guitar(2);
+    for (string, own) in [(5, 3), (4, 2), (3, 0), (2, 1), (1, 0)] {
+        fret(&mut e, 0, string, own);
+    }
+    write(&mut e, "chord", 0, "C");
+    write(&mut e, "chord", 4 * Q, "C");
+    // Ein eigener Griff wandert mit, ein vorgeschlagener wird der übliche.
+    grip(&mut e, 0, "x35553 barré 3");
+    ok(&mut e, json!({"op":"grip","staff":0,"slot":4 * Q}));
+    put(&mut e, 0, 4 * Q, 0, -2);
+    let wish = |preview: bool, token: &str| {
+        json!({"op":"transpose","staff":0,"slot":0,"last":4 * Q,"number":2,
+            "quality":"major","preview":preview,"token":token})
+    };
+    let plan = ok(&mut e, wish(true, ""));
+    assert_eq!(plan["symbols"], 4);
+    let undo = e.session.undo_len();
+    ok(&mut e, wish(false, plan["token"].as_str().unwrap()));
+    assert_eq!(e.session.undo_len(), undo + 1);
+    let mut again = reopened(&mut e);
+    let chords = found(&mut again, "chord");
+    assert!(chords.iter().all(|c| c["value"] == "D"));
+    let texts = grip_texts(&mut again);
+    assert!(texts[0].starts_with("x57775"), "{texts:?}");
+    assert!(texts[1].starts_with("xx0232"), "{texts:?}");
+    for text in &texts {
+        let own = velin_notation::Grip::parse(text).unwrap();
+        let mut keys = own.keys(&[40, 45, 50, 55, 59, 64]);
+        for key in &mut keys {
+            *key %= 12;
+        }
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys, [2, 6, 9]);
+    }
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(found(&mut e, "chord")[0]["value"], "C");
+    // Auf Wunsch bleiben die Symbole stehen.
+    let plan = ok(&mut e, wish(true, ""));
+    let mut own = wish(false, plan["token"].as_str().unwrap());
+    own["symbols"] = false.into();
+    ok(&mut e, own);
+    assert_eq!(found(&mut e, "chord")[0]["value"], "C");
+}

@@ -752,6 +752,13 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Glissando, Portamento und Slide verbinden über einen Bereich jetzt jede Note mit der nächsten statt nur die erste mit der letzten.
 - Fremde AU-Instrumente erhalten die Kurve noch nicht.
 
+## DEC-0089 · Griffbilder und Übersicht
+
+- Ein Griffbild ist ein Zeichen an einer Stelle des Instruments. Sein Text nennt die Bünde von der tiefsten zur höchsten Saite, dahinter Startbund, Barré und Finger. Daraus entsteht dasselbe Bild nach jedem Öffnen.
+- Vorschläge berechnet `velin-notation::grips` aus den Tönen des Akkordsymbols oder aus einem geschriebenen Akkord. Es gibt keine feste Grifftabelle, daher gelten sie auch für eigene Stimmungen, Kapodaster, Bass und Ukulele. Instrumente ohne Griffbrett verwenden die Gitarre.
+- Die Übersicht ist ein eigener Rahmen. Ihr Inhalt entsteht aus den Griffbildern und wird nicht gespeichert. Sie zeigt Symbol und Griff zusammen nur einmal.
+- Beim Transponieren nach festem Intervall wandern Akkordsymbole und Griffbilder der gewählten Stellen mit, abschaltbar im Dialog. Ein üblicher Griff wird zum üblichen Griff des neuen Akkords, ein eigener verschiebt sich auf dem Griffbrett. Damit nichts doppelt wandert, folgen sie nur der ersten Stimme der obersten Zeile. Tonstufen lassen Symbole unverändert.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

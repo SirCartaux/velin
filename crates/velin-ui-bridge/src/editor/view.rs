@@ -640,7 +640,7 @@ impl Editor {
         }
         place::wrap(doc, &self.lens, &mut bars);
         let format = place::format(doc, &self.lens);
-        let frames = frames::Frames::read(doc, format.page, format.shift);
+        let frames = frames::Frames::read(doc, format.page, format.shift, &labels);
         frames.wrap(&mut bars);
         let part = self.lens.part(score).filter(|_| !self.lens.single);
         if let Some(part) = part {

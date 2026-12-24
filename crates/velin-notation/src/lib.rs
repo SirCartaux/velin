@@ -14,11 +14,13 @@
 
 mod chord;
 mod concert;
+mod diagram;
 mod key;
 mod transpose;
 
 pub use chord::{ChordSymbol, Tone};
 pub use concert::{Concert, rewrite};
+pub use diagram::{Grip, grips};
 pub use key::{
     custom_key, german_key_name, key_alterations, key_at, key_fifths, key_interval,
     parse_german_key, transpose_key,

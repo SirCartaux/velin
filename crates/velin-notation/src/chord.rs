@@ -365,6 +365,38 @@ impl ChordSymbol {
             ..self.clone()
         })
     }
+    /// Tonklassen mit der Angabe, ob sie unverzichtbar sind, und der Bass.
+    /// `None`, wenn das Symbol keine Töne nennt.
+    #[must_use]
+    pub fn classes(&self) -> Option<(Vec<(u8, bool)>, u8)> {
+        let root = self.root.filter(|_| self.unknown.is_empty())?;
+        let of = |tone: Tone| {
+            let own = tone.above(48).ok()?.semitone().ok()?;
+            u8::try_from(own.numerator().rem_euclid(12)).ok()
+        };
+        let root = of(root)?;
+        let mut all: Vec<(u8, bool)> = Vec::new();
+        let count = self.members.len();
+        let highest = self.members.iter().map(|m| m.0).max();
+        for &(degree, height) in &self.members {
+            let tone = (root + height) % 12;
+            // Bei vier und mehr Tönen darf die reine Quinte fehlen, bei
+            // großen Akkorden auch, was zwischen Septime und Spitze liegt.
+            let free = (degree, height) == (5, 7) && count > 3
+                || count > 4 && degree > 7 && Some(degree) != highest;
+            if !all.iter().any(|t| t.0 == tone) {
+                all.push((tone, !free));
+            }
+        }
+        let bass = match self.bass {
+            Some(bass) => of(bass)?,
+            None => root,
+        };
+        if !all.iter().any(|t| t.0 == bass) {
+            all.push((bass, true));
+        }
+        (all.len() > 1).then_some((all, bass))
+    }
     /// Klingende Töne in der Lage nach N09: Grundton ab C3, Basston ab C2.
     ///
     /// # Errors

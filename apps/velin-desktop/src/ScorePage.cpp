@@ -807,6 +807,16 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             stroke(expression, frame.topLeft(), frame.bottomLeft(), width);
             stroke(expression, frame.topRight(), frame.bottomRight(), width);
         }
+        // Flächen mit runden Ecken, etwa Punkte und Linien eines Griffbilds.
+        for (const auto& piece : m.value(QStringLiteral("fills")).toArray()) {
+            const auto fill = piece.toArray();
+            const int row = fill.at(0).toInt();
+            const qreal round = fill.at(5).toDouble();
+            own[row].addRoundedRect(QRectF(fill.at(1).toDouble(),
+                                           staffY(row, staff) + fill.at(2).toDouble(),
+                                           fill.at(3).toDouble(), fill.at(4).toDouble()),
+                                    round, round);
+        }
         for (const auto& piece : m.value(QStringLiteral("strokes")).toArray()) {
             const auto line = piece.toArray();
             const int row = line.at(0).toInt();

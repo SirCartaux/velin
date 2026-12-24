@@ -85,6 +85,7 @@ fn class(kind: MarkKind) -> Option<&'static str> {
         | MarkKind::Dive
         | MarkKind::Picture
         | MarkKind::HarpPedal
+        | MarkKind::Fretboard
         | MarkKind::OctaveLine => "sign",
         _ => return None,
     })
