@@ -303,6 +303,7 @@ impl<'a> Piece<'a> {
                     velocity,
                     settle,
                     channel: self.channels[staff],
+                    rings: false,
                 })
             })
             .collect()
@@ -350,6 +351,7 @@ impl<'a> Piece<'a> {
                         velocity: level.0,
                         settle: level.0,
                         channel: self.channels[sound.staff],
+                        rings: false,
                     });
                 })
             };
@@ -395,6 +397,7 @@ impl<'a> Piece<'a> {
                     velocity: level.0,
                     settle: level.1,
                     channel: self.channels[sound.staff],
+                    rings: false,
                 };
                 let mut own = Vec::new();
                 let signs = sound.signs;

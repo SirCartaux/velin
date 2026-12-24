@@ -81,18 +81,17 @@ pub(super) fn import(file: &File, name: &str) -> Result<(Editor, Vec<String>)> {
             .collect();
         for (time, message) in track.iter().chain(&rest) {
             match *message {
-                Message::Note(9, _, velocity) => {
-                    if velocity > 0 {
-                        *report.entry("Schläge").or_default() += 1;
-                    }
-                }
                 Message::Note(channel, pitch, velocity) => {
                     let known = open.iter().position(|o| (o.0, o.1) == (channel, pitch));
                     if let Some(known) = known {
                         let start = open.remove(known).2;
                         let take = takes.entry((t, channel)).or_insert_with(|| Take {
                             name: named.clone().unwrap_or_default(),
-                            program: programs[usize::from(channel)],
+                            program: if channel == 9 {
+                                velin_instruments::DRUM_PROGRAM
+                            } else {
+                                programs[usize::from(channel)]
+                            },
                             tones: Vec::new(),
                         });
                         take.tones.push(Tone {
@@ -142,6 +141,9 @@ pub(super) fn import(file: &File, name: &str) -> Result<(Editor, Vec<String>)> {
                 let part = Part::new(take, &bars, &mut report);
                 out.within(&format!("score-part id=\"P{i}\""), |out| {
                     out.leaf("part-name", part.label(take));
+                    if part.drums() {
+                        return part.kit(out);
+                    }
                     out.within(&format!("score-instrument id=\"I{i}\""), |out| {
                         out.leaf("instrument-name", part.profile.name);
                         Ok(())
@@ -200,6 +202,15 @@ fn round(time: f64, step: usize) -> usize {
     let step = step as f64;
     ((time / step - 0.5).ceil() * step).max(0.) as usize
 }
+/// Grundschlag zu einer Taste, auch über einen verwandten Klang.
+fn beat_of(key: u8) -> Option<&'static velin_instruments::Beat> {
+    let find = |key: u8| {
+        let all = velin_instruments::beats("drumset").iter();
+        let mut all = all.chain(velin_instruments::beats("percussion"));
+        all.find(|b| b.key == key)
+    };
+    find(key).or_else(|| find(velin_instruments::kin(key)))
+}
 struct Part {
     profile: &'static velin_instruments::Profile,
     /// Stimmen je Zeile.
@@ -236,6 +247,13 @@ impl Part {
         let wide = take.tones.iter().any(|t| t.pitch < 57);
         let wide = wide && take.tones.iter().any(|t| t.pitch > 64);
         let profile = velin_instruments::general_midi(take.program, wide);
+        if take.program == velin_instruments::DRUM_PROGRAM {
+            return Self {
+                profile,
+                voices: vec![Self::beats(take, bars, snap)],
+                thirds,
+            };
+        }
         let mut lines: Vec<BTreeMap<(usize, usize), Vec<u8>>> =
             vec![BTreeMap::new(); profile.staves.len()];
         for tone in &take.tones {
@@ -287,6 +305,60 @@ impl Part {
             voices,
             thirds,
         }
+    }
+    fn drums(&self) -> bool {
+        !velin_instruments::beats(self.profile.id).is_empty()
+    }
+    /// Namen und Klänge aller vorkommenden Schläge.
+    fn kit(&self, out: &mut Out) -> Result<()> {
+        let all = self.voices.iter().flatten().flatten();
+        let keys: std::collections::BTreeSet<u8> =
+            all.flat_map(|c| c.pitches.iter().copied()).collect();
+        for key in &keys {
+            out.within(&format!("score-instrument id=\"S{key}\""), |out| {
+                out.leaf("instrument-name", velin_instruments::drum_name(*key));
+                Ok(())
+            })?;
+        }
+        for key in &keys {
+            out.within(&format!("midi-instrument id=\"S{key}\""), |out| {
+                out.leaf("midi-channel", 10);
+                out.leaf("midi-unpitched", u32::from(*key) + 1);
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+    /// Schläge dauern bis zum nächsten ihrer Stimme, höchstens bis zum Ende
+    /// ihres Viertels.
+    fn beats(take: &Take, bars: &[Bar], snap: impl Fn(f64) -> (usize, usize)) -> Vec<Vec<Chord>> {
+        let mut lines: [BTreeMap<usize, Vec<u8>>; 2] = Default::default();
+        for tone in &take.tones {
+            let voice = beat_of(tone.pitch).map_or(1, |b| b.voice);
+            let line = &mut lines[usize::from(voice == 2)];
+            line.entry(snap(tone.start).0).or_default().push(tone.pitch);
+        }
+        let voices = lines.into_iter().map(|line| {
+            let starts: Vec<_> = line.keys().copied().collect();
+            let chords = line
+                .into_iter()
+                .enumerate()
+                .map(|(i, (start, mut pitches))| {
+                    pitches.sort_unstable();
+                    pitches.dedup();
+                    let bar = bars.iter().rfind(|b| b.start <= start);
+                    let bar = bar.map_or(0, |b| b.start);
+                    let beat = bar + ((start - bar) / QUARTER + 1) * QUARTER;
+                    let end = starts.get(i + 1).map_or(beat, |next| beat.min(*next));
+                    Chord {
+                        start,
+                        end,
+                        pitches,
+                    }
+                });
+            chords.collect()
+        });
+        voices.collect()
     }
     fn label(&self, take: &Take) -> String {
         if take.name.is_empty() {
@@ -437,7 +509,7 @@ impl Part {
             }
             return out.within("note", |out| {
                 out.line("<rest/>");
-                self.tail(out, to - from, triplet, (staff, voice), &[])
+                self.tail(out, to - from, triplet, (staff, voice), &[], None)
             });
         };
         for (i, pitch) in chord.pitches.iter().enumerate() {
@@ -445,20 +517,27 @@ impl Part {
                 if i > 0 {
                     out.line("<chord/>");
                 }
-                let written = i32::from(*pitch) - i32::from(self.profile.transposition.1);
-                let (step, alter, octave) = spelled(written, fifths);
-                out.within("pitch", |out| {
-                    out.leaf("step", step);
-                    out.leaf("alter", alter);
-                    out.leaf("octave", octave);
-                    Ok(())
-                })?;
+                let beat = beat_of(*pitch).filter(|_| self.drums());
+                if self.drums() {
+                    let place = beat.map_or(4, |b| b.position);
+                    strokes::write_place(out, place)?;
+                } else {
+                    let written = i32::from(*pitch) - i32::from(self.profile.transposition.1);
+                    let (step, alter, octave) = spelled(written, fifths);
+                    out.within("pitch", |out| {
+                        out.leaf("step", step);
+                        out.leaf("alter", alter);
+                        out.leaf("octave", octave);
+                        Ok(())
+                    })?;
+                }
                 let ties: Vec<_> = [(chord.start < from, "stop"), (chord.end > to, "start")]
                     .into_iter()
                     .filter(|t| t.0)
                     .map(|t| t.1)
                     .collect();
-                self.tail(out, to - from, triplet, (staff, voice), &ties)
+                let link = self.drums().then_some(*pitch);
+                self.tail(out, to - from, triplet, (staff, voice), &ties, link)
             })?;
         }
         Ok(())
@@ -470,10 +549,14 @@ impl Part {
         triplet: bool,
         (staff, voice): (usize, usize),
         ties: &[&str],
+        drum: Option<u8>,
     ) -> Result<()> {
         out.leaf("duration", ticks);
         for kind in ties {
             out.line(&format!("<tie type=\"{kind}\"/>"));
+        }
+        if let Some(key) = drum {
+            out.line(&format!("<instrument id=\"S{key}\"/>"));
         }
         out.leaf("voice", 4 * staff + voice + 1);
         if triplet {
@@ -624,9 +707,15 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
             continue;
         }
         // Kanal 10 gehört dem Schlagzeug.
+        let drums = part.is_some_and(|p| p.kit.is_some());
         let channel = u8::try_from(owner % 15)?;
-        let channel = if channel >= 9 { channel + 1 } else { channel };
-        let program = part.map_or(0, |p| velin_instruments::program(&p.profile_id));
+        let channel = match channel {
+            _ if drums => 9,
+            9.. => channel + 1,
+            _ => channel,
+        };
+        let program = part.filter(|_| !drums);
+        let program = program.map_or(0, |p| velin_instruments::program(&p.profile_id));
         let name = part.map_or("Akkorde", |p| &p.long_name);
         let mut track: Track = vec![
             (0, Message::Name(name.to_owned())),
@@ -755,10 +844,11 @@ mod tests {
             tracks: vec![track],
         };
         let (mut e, report) = import(&file, "").unwrap();
-        assert_eq!(report, ["Schläge: 1"]);
+        assert_eq!(report, Vec::<String>::new());
         let score = &e.session.document().scores[0];
         let ids: Vec<_> = score.instruments.iter().map(|p| &*p.profile_id).collect();
-        assert_eq!(ids, ["bb-clarinet", "piano"]);
+        assert_eq!(ids, ["bb-clarinet", "piano", "drumset"]);
+        assert_eq!(line(&e, 3, 1), [(0, 48 * U, vec![36])]);
         assert_eq!(line(&e, 0, 0), [(0, 48 * U, vec![71])]);
         let staff = score.staff_at(0).unwrap();
         let EventKind::Chord { heads } = &staff.measures[0].voices.voices[0][0].kind else {

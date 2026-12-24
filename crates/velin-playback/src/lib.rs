@@ -29,6 +29,8 @@ pub struct Note {
     pub settle: u8,
     /// Index of the instrument, one more for chord symbols.
     pub channel: u16,
+    /// A stroke that rings out by itself, whatever its written length.
+    pub rings: bool,
 }
 #[derive(Debug, Clone, Default)]
 pub struct Timeline {
@@ -253,10 +255,11 @@ impl Timeline {
             return Err("Unbekannte Besetzung");
         }
         let context = Context::read(score, &grid, speed, Vec::new())?;
-        let notes = context.piece.sample(staff, start, &context.heard);
+        let mut notes = context.piece.sample(staff, start, &context.heard);
         if notes.is_empty() {
             return Err(SILENT);
         }
+        drums(score, &mut notes);
         Ok(Self {
             points: still(start),
             notes,
@@ -279,10 +282,13 @@ impl Timeline {
             velocity: 80,
             settle: 80,
             channel: own,
+            rings: false,
         };
+        let mut notes: Vec<_> = keys.iter().map(note).collect();
+        drums(score, &mut notes);
         Ok(Self {
             points: still(0),
-            notes: keys.iter().map(note).collect(),
+            notes,
             end: realize::SAMPLE,
             ..Self::default()
         })
@@ -365,6 +371,7 @@ impl Timeline {
             }));
             let mut notes = context.piece.play(score, clock, &context.heard, cut)?;
             context.hold(&mut notes, cut);
+            drums(score, &mut notes);
             notes.extend(chords::play(score, context, cut, last)?);
             line.notes.extend(notes.into_iter().map(|n| Note {
                 start: base + n.start,
@@ -520,6 +527,35 @@ fn pulses(beats: Vec<usize>, start: usize, full: bool) -> Vec<(usize, f64)> {
         pulse
     });
     pulse.collect()
+}
+/// Schläge klingen frei aus, bis ein anderer derselben Gruppe sie dämpft.
+fn drums(score: &Score, notes: &mut [Note]) {
+    for (i, part) in score.instruments.iter().enumerate() {
+        let Some(kit) = &part.kit else { continue };
+        let own = channel(i);
+        let group = |midi: u8| {
+            let stroke = kit.strokes.iter().find(|s| s.key == midi);
+            stroke.map_or(0, |s| s.damping)
+        };
+        let mut strikes: Vec<(u8, u64)> = notes
+            .iter()
+            .filter(|n| n.channel == own)
+            .map(|n| (group(n.midi), n.start))
+            .filter(|s| s.0 > 0)
+            .collect();
+        strikes.sort_unstable();
+        for note in notes.iter_mut().filter(|n| n.channel == own) {
+            let wanted = (group(note.midi), note.start);
+            let next = strikes.partition_point(|s| *s <= wanted);
+            let next = strikes
+                .get(next)
+                .filter(|s| wanted.0 > 0 && s.0 == wanted.0);
+            note.rings = next.is_none();
+            if let Some(next) = next {
+                note.end = next.1;
+            }
+        }
+    }
 }
 fn channel(index: usize) -> u16 {
     u16::try_from(index).unwrap_or(u16::MAX)

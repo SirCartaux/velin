@@ -835,7 +835,10 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
     for instrument in &score.instruments {
         insert_id(ids, instrument.id())?;
         instrument_ids.insert(instrument.id());
-        if instrument.profile_id.trim().is_empty() || instrument.long_name.trim().is_empty() {
+        if instrument.profile_id.trim().is_empty()
+            || instrument.long_name.trim().is_empty()
+            || instrument.kit.as_ref().is_some_and(|k| k.check().is_err())
+        {
             return Err(invalid_at(
                 ValidationCode::InvalidInstrument,
                 instrument.id(),
@@ -1022,6 +1025,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
                                         ));
                                     }
                                     validate_head(head)?;
+                                    validate_stroke(instrument, head)?;
                                     if heads
                                         .insert(head.id(), HeadLocation::Event { event, head })
                                         .is_some()
@@ -1093,6 +1097,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
                                         ));
                                     }
                                     validate_head(head)?;
+                                    validate_stroke(instrument, head)?;
                                     if heads
                                         .insert(head.id(), HeadLocation::Grace { head })
                                         .is_some()
@@ -1373,6 +1378,20 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
     }
 
     Ok(())
+}
+
+/// Schläge gehören zu ihrem Set, andere Töne kennen keines.
+fn validate_stroke(instrument: &Instrument, head: &NoteHead) -> Result<(), ValidationError> {
+    let known = match (&instrument.kit, head.percussion_id) {
+        (None, None) => true,
+        (Some(kit), Some(id)) => kit.stroke(id).is_some(),
+        _ => false,
+    };
+    if known {
+        Ok(())
+    } else {
+        Err(invalid_at(ValidationCode::InvalidNoteHead, head.id()))
+    }
 }
 
 fn validate_head(head: &NoteHead) -> Result<(), ValidationError> {

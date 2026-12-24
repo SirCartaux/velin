@@ -709,6 +709,10 @@ pub struct Entry {
     pub share: (u8, u8),
     /// Suppress the bracket of the tuplet.
     pub open: bool,
+    /// Heads of a percussion stroke by their offset, others are oval.
+    pub faces: Vec<(i8, Face)>,
+    /// Fixed direction of the stem, upwards if true.
+    pub stem: Option<bool>,
     /// Voice 0 to 3. Even voices have stems up as soon as others join.
     pub voice: u8,
     /// Signs in their order from the head outwards.
@@ -723,7 +727,49 @@ pub struct Entry {
     pub before: Vec<Grace>,
     pub after: Vec<Grace>,
 }
+/// Shape of a percussion head.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Face {
+    #[default]
+    Oval,
+    Cross,
+    Circled,
+    Diamond,
+    Triangle,
+}
+impl Face {
+    /// Glyph for a value of the given power.
+    #[must_use]
+    pub fn glyph(self, base: i8) -> char {
+        let (whole, half, black) = match self {
+            Self::Oval => ('\u{e0a2}', '\u{e0a3}', '\u{e0a4}'),
+            Self::Cross => ('\u{e0a7}', '\u{e0a8}', '\u{e0a9}'),
+            Self::Circled => ('\u{e0b1}', '\u{e0b2}', '\u{e0b3}'),
+            Self::Diamond => ('\u{e0d8}', '\u{e0d9}', '\u{e0db}'),
+            Self::Triangle => ('\u{e0bb}', '\u{e0bc}', '\u{e0be}'),
+        };
+        match base {
+            0 => whole,
+            -1 => half,
+            _ => black,
+        }
+    }
+    /// How far the stem stays off the middle of the head, up and down.
+    fn gap(self, up: bool) -> f64 {
+        match self {
+            Self::Cross => 0.44,
+            Self::Circled => 0.1,
+            Self::Triangle if up => -0.45,
+            Self::Triangle => 0.45,
+            _ => 0.,
+        }
+    }
+}
 impl Entry {
+    fn face(&self, step: i8) -> Face {
+        let own = self.faces.iter().find(|f| f.0 == step);
+        own.map_or(Face::Oval, |f| f.1)
+    }
     /// An event outside any tuplet.
     pub fn plain(start: u16, base: i8, dotted: bool, heads: Vec<(i8, i8)>) -> Self {
         let ticks = WHOLE >> base.unsigned_abs().min(15);
@@ -882,7 +928,9 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
             settle(&mut voices, places);
         }
         let up = |e: &Entry| {
-            if many {
+            if let Some(up) = e.stem {
+                up
+            } else if many {
                 e.voice.is_multiple_of(2)
             } else {
                 stem_up(e)
@@ -1142,11 +1190,7 @@ impl Plan {
                 0.
             };
             self.glyph(
-                match event.base {
-                    0 => '\u{e0a2}',
-                    -1 => '\u{e0a3}',
-                    _ => '\u{e0a4}',
-                },
+                event.face(step).glyph(event.base),
                 x + dx,
                 f64::from(step) / 2.,
             );
@@ -1213,7 +1257,9 @@ impl Plan {
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (c, d)| {
                 (a.min(c), b.max(d))
             });
-        let up = if many {
+        let up = if let Some(up) = entries[0].stem {
+            up
+        } else if many {
             entries[0].voice.is_multiple_of(2)
         } else {
             bottom + top > 0.
@@ -1242,7 +1288,10 @@ impl Plan {
             } else {
                 (b + length).max(0.)
             };
-            stems.push((x, if up { b } else { a }, y));
+            // Kreuze berührt der Hals nur an ihrer Spitze.
+            let own = if up { e.heads.last() } else { e.heads.first() };
+            let gap = own.map_or(0., |h| e.face(h.0).gap(up));
+            stems.push((x, if up { b - gap } else { a + gap }, y));
         }
         match *stems.as_slice() {
             [(x1, _, a), .., (x2, _, b)] => {

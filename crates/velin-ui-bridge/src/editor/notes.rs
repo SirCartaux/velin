@@ -28,6 +28,8 @@ pub(super) struct Insert {
     pub triplet: bool,
     /// Andere Teilung statt der Triole.
     pub tuplet: Option<Shape>,
+    /// Gemeinter Schlag, wo mehrere auf derselben Höhe liegen.
+    pub stroke: Option<ObjectId>,
 }
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Resize {
@@ -161,6 +163,8 @@ struct Work<'a> {
     edit: VoiceEdit<'a>,
     order: u64,
     octaves: super::spans::Octaves,
+    /// Gemeinte Schläge, wo ein Set mehrere auf derselben Höhe hat.
+    wanted: Vec<ObjectId>,
 }
 impl<'a> Work<'a> {
     fn new(session: &'a DocumentSession) -> Result<Self> {
@@ -171,6 +175,7 @@ impl<'a> Work<'a> {
             octaves: super::spans::Octaves::read(score, &grid)?,
             grid,
             edit: VoiceEdit::new(score),
+            wanted: Vec::new(),
             order: session
                 .revision()
                 .get()
@@ -290,14 +295,35 @@ impl<'a> Work<'a> {
     /// Neuer Kopf aus der geschriebenen Höhe des Instruments.
     fn head(&self, lane: Lane, event: ObjectId, written: WrittenPitch) -> Result<NoteHead> {
         let instrument = self.score.instrument_at(lane.staff);
-        Ok(NoteHead::from_written(
+        let mut head = NoteHead::from_written(
             id()?,
             event,
             written,
             instrument.map_or(Transposition::IDENTITY, |i| i.transposition),
             0,
             self.order,
-        )?)
+        )?;
+        if let Some(kit) = self.kit(lane) {
+            let height = super::written_height(written);
+            self.stroke(kit, height)?.apply(&mut head);
+        }
+        Ok(head)
+    }
+    /// Schlagwerkset des Instruments einer Zeile.
+    fn kit(&self, lane: Lane) -> Option<&'a Kit> {
+        self.score.instrument_at(lane.staff)?.kit.as_ref()
+    }
+    /// Gemeinter oder erster Schlag auf einer Höhe.
+    fn stroke(&self, kit: &'a Kit, height: i32) -> Result<&'a Stroke> {
+        let here = || {
+            let all = kit.strokes.iter();
+            all.filter(|s| i32::from(s.height()) == height)
+        };
+        let wanted = here().find(|s| self.wanted.contains(&s.id()));
+        Ok(wanted
+            .or_else(|| here().find(|s| !s.hidden))
+            .or_else(|| here().next())
+            .ok_or("Auf dieser Höhe liegt kein Schlag des Sets.")?)
     }
     /// Setzt einen Wert ein. An Taktstrichen wird er geteilt und gebunden.
     fn put_long(
@@ -397,6 +423,12 @@ fn entered(work: &Work<'_>, insert: &Insert, step: i8) -> Result<WrittenPitch> {
         })
         .map(|p| p.alteration().numerator() as i8)
         .next();
+    if let Some(kit) = work.kit(insert.lane) {
+        // Ein Klick trifft den nächsten Schlag des Sets.
+        let all = kit.strokes.iter().filter(|s| !s.hidden).map(Stroke::height);
+        let near = all.min_by_key(|h| h.abs_diff(step));
+        return spell(near.ok_or("Das Set ist leer.")?, 0);
+    }
     let regular = key::alterations(work.score, bar).values()[step.rem_euclid(7) as usize];
     spell(step, insert.alter.or(previous).unwrap_or(regular))
 }
@@ -409,6 +441,9 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
             slot: insert.slot,
         };
         let concert = work.concert(place.lane, place.slot);
+        if let (Some(_), Some(id)) = (work.kit(place.lane), insert.stroke) {
+            work.wanted.push(id);
+        }
         let value = (insert.length, insert.dotted);
         TickGrid::value(value.0, value.1)?;
         let written = match insert.pitch {
@@ -416,50 +451,150 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
             Some(step) => Some(concert.store(entered(work, insert, step)?)?),
             None => None,
         };
-        let Some(event) = work.at(place.lane, place.slot)? else {
-            let pitches: Vec<_> = written.into_iter().collect();
-            let shape = insert.tuplet.or(insert.triplet.then_some(TRIPLET));
-            let Some(shape) = shape else {
-                return work.put_long(place, value, &pitches, Vec::new());
-            };
-            return start_tuplet(work, place, value, shape, &pitches);
+        let shape = insert.tuplet.or(insert.triplet.then_some(TRIPLET));
+        let pitches: Vec<_> = written.into_iter().collect();
+        set(work, place, value, shape, &pitches)
+    })
+}
+/// Setzt Töne an eine freie Stelle, in eine Pause oder zu einem Akkord dazu.
+/// Ohne Töne entsteht eine Pause.
+fn set(
+    work: &mut Work<'_>,
+    place: Place,
+    value: (i8, bool),
+    shape: Option<Shape>,
+    pitches: &[WrittenPitch],
+) -> Result<()> {
+    let concert = work.concert(place.lane, place.slot);
+    let Some(event) = work.at(place.lane, place.slot)? else {
+        return match shape {
+            Some(shape) => start_tuplet(work, place, value, shape, pitches),
+            None => work.put_long(place, value, pitches, Vec::new()),
         };
-        match (&event.kind, written) {
-            (EventKind::Rest(_), None) => {}
-            (EventKind::Chord { .. }, None) => work.event_mut(place)?.kind = rest(),
-            (EventKind::Rest(_), Some(written)) => {
-                let head = work.head(place.lane, event.id(), written)?;
-                work.event_mut(place)?.kind = EventKind::Chord { heads: vec![head] };
+    };
+    let EventKind::Chord { heads } = &event.kind else {
+        if !pitches.is_empty() {
+            let new = pitches
+                .iter()
+                .map(|p| work.head(place.lane, event.id(), *p));
+            let heads = new.collect::<Result<_>>()?;
+            work.event_mut(place)?.kind = EventKind::Chord { heads };
+        }
+        return Ok(());
+    };
+    if pitches.is_empty() {
+        work.event_mut(place)?.kind = rest();
+    }
+    for &written in pitches {
+        let step = super::written_height(concert.show(written)?);
+        // Ein gebundener Akkord erhält den Ton in ganzer Länge.
+        let chain = work.edit.chain(heads[0].id());
+        if let Some(old) = heads.iter().find(|h| height(concert, h) == step) {
+            let new = work.head(place.lane, event.id(), written)?;
+            if new.percussion_id != old.percussion_id {
+                // Derselbe Platz trägt immer nur einen Schlag.
+                let own = work.edit.chain(old.id());
+                work.change(place.lane, &own, |e| adopt(e, &own, &new))?;
+            } else if old.written != written {
+                return Err("Ändere das Vorzeichen in der Auswahl.".into());
             }
-            (EventKind::Chord { heads }, Some(written)) => {
-                let step = super::written_height(concert.show(written)?);
-                if let Some(old) = heads.iter().find(|h| height(concert, h) == step) {
-                    if old.written != written {
-                        return Err("Ändere das Vorzeichen in der Auswahl.".into());
-                    }
-                    return Ok(());
+            continue;
+        }
+        let mut owners = Vec::new();
+        work.change(place.lane, &chain, |e| owners.push(e.id()))?;
+        let mut added = Vec::new();
+        for owner in owners {
+            let head = work.head(place.lane, owner, written)?;
+            added.push(head.id());
+            let mut head = Some(head);
+            work.change(place.lane, &chain, |e| {
+                if e.id() == owner
+                    && let EventKind::Chord { heads } = &mut e.kind
+                {
+                    heads.extend(head.take());
                 }
-                // Ein gebundener Akkord erhält den Ton in ganzer Länge.
-                let chain = work.edit.chain(heads[0].id());
-                let mut owners = Vec::new();
-                work.change(place.lane, &chain, |e| owners.push(e.id()))?;
-                let mut added = Vec::new();
-                for owner in owners {
-                    let head = work.head(place.lane, owner, written)?;
-                    added.push(head.id());
-                    let mut head = Some(head);
-                    work.change(place.lane, &chain, |e| {
-                        if e.id() == owner
-                            && let EventKind::Chord { heads } = &mut e.kind
-                        {
-                            heads.extend(head.take());
-                        }
-                    })?;
-                }
-                for pair in added.windows(2) {
-                    work.edit.tie(pair[0], pair[1], work.order)?;
-                }
+            })?;
+        }
+        for pair in added.windows(2) {
+            work.edit.tie(pair[0], pair[1], work.order)?;
+        }
+    }
+    Ok(())
+}
+/// Gibt den genannten Köpfen eines Einsatzes die Höhe eines anderen.
+fn adopt(event: &mut Event, own: &[ObjectId], new: &NoteHead) {
+    if let EventKind::Chord { heads } = &mut event.kind {
+        for head in heads.iter_mut().filter(|h| own.contains(&h.id())) {
+            head.written = new.written;
+            head.sounding = new.sounding;
+            head.percussion_id = new.percussion_id;
+        }
+    }
+}
+
+/// Setzt Schläge an eine Stelle, jeden in seine Stimme. Steht dort schon ein
+/// Einsatz anderer Dauer, dient die erste freie Stimme.
+pub(super) fn strike(session: &mut DocumentSession, wanted: &super::kit::Strike) -> Result<()> {
+    let names = ("event.strike", "Schlag einsetzen", "Insert stroke");
+    run(session, names, |work| {
+        let kit = work.kit(wanted.staff.into());
+        let kit = kit.ok_or("Hier steht kein Schlagwerk.")?;
+        let chosen: Vec<&Stroke> = kit
+            .strokes
+            .iter()
+            .filter(|s| {
+                let played = s.trigger.is_some_and(|t| wanted.midi.contains(&t));
+                played || wanted.strokes.contains(&s.id().to_string())
+            })
+            .collect();
+        if chosen.is_empty() {
+            return Err("Dieser Taste ist kein Schlag zugeordnet.".into());
+        }
+        work.wanted = chosen.iter().map(|s| s.id()).collect();
+        let value = (wanted.length, wanted.dotted);
+        let length = TickGrid::value(value.0, value.1)?;
+        let length = match wanted.tuplet {
+            Some(shape) => shrink(length, shape)?,
+            None => length,
+        };
+        let fits = |work: &Work<'_>, voice: usize| -> Result<bool> {
+            let lane = Lane {
+                staff: wanted.staff,
+                voice,
+            };
+            match work.at(lane, wanted.slot)? {
+                Some(event) => Ok(matches!(event.kind, EventKind::Rest(_))
+                    || work.grid.duration(event)? == length),
+                None => work.is_free(lane, wanted.slot, wanted.slot + length, &[]),
             }
+        };
+        let mut groups: std::collections::BTreeMap<usize, Vec<WrittenPitch>> =
+            std::collections::BTreeMap::new();
+        for stroke in chosen {
+            let usual = wanted.voice.unwrap_or(stroke.voice.index());
+            let mut order = std::iter::once(usual).chain((0..Lane::VOICES).filter(|v| *v != usual));
+            let voice = loop {
+                let voice = order
+                    .next()
+                    .ok_or("Alle vier Stimmen sind an dieser Stelle belegt.")?;
+                if fits(work, voice)? {
+                    break voice;
+                }
+            };
+            groups
+                .entry(voice)
+                .or_default()
+                .push(spell(stroke.height(), 0)?);
+        }
+        for (voice, pitches) in groups {
+            let place = Place {
+                lane: Lane {
+                    staff: wanted.staff,
+                    voice,
+                },
+                slot: wanted.slot,
+            };
+            set(work, place, value, wanted.tuplet, &pitches)?;
         }
         Ok(())
     })
@@ -469,6 +604,21 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
 /// und tauscht die Töne.
 pub(super) fn enter(session: &mut DocumentSession, wanted: &Enter) -> Result<()> {
     use velin_notation::{EnharmonicPreference, respell, transpose_by_interval};
+    let score = &session.document().scores[0];
+    let drums = score.instrument_at(wanted.lane.staff);
+    if drums.is_some_and(|i| i.kit.is_some()) {
+        let strike = super::kit::Strike {
+            staff: wanted.lane.staff,
+            slot: wanted.slot,
+            voice: None,
+            length: wanted.length,
+            dotted: wanted.dotted,
+            tuplet: wanted.tuplet.or(wanted.triplet.then_some(TRIPLET)),
+            strokes: Vec::new(),
+            midi: wanted.midi.clone(),
+        };
+        return self::strike(session, &strike);
+    }
     let names = ("event.enter", "Akkord eingeben", "Enter chord");
     run(session, names, |work| {
         let place = Place {
@@ -737,6 +887,7 @@ pub(super) fn tie(session: &mut DocumentSession, tie: &Tie) -> Result<()> {
             if heads.is_empty() {
                 return Err("Vor dieser Stelle steht kein Ton zum Binden.".into());
             }
+            work.wanted = heads.iter().filter_map(|h| h.percussion_id).collect();
             let place = Place {
                 lane,
                 slot: tie.slot,
@@ -932,7 +1083,14 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
                     if moves.iter().any(|m| m.0.contains(&head.id())) {
                         continue;
                     }
-                    let next = if respell {
+                    let next = if let Some(kit) = work.kit(wanted.lane) {
+                        if respell {
+                            return Err("Schläge haben nur eine Schreibweise.".into());
+                        }
+                        let next = beside(kit, head, wanted.down)?;
+                        work.wanted = vec![next.id()];
+                        concert.show(spell(next.height(), 0)?)?
+                    } else if respell {
                         respelled(shown(concert, head))?
                     } else {
                         neighbour(shown(concert, head), wanted.down, key)?
@@ -952,15 +1110,12 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
         let all: Vec<_> = moves.iter().flat_map(|m| m.0.iter().copied()).collect();
         let mut double = false;
         work.change(wanted.lane, &all, |event| {
-            let EventKind::Chord { heads } = &mut event.kind else {
+            for (own, new) in &moves {
+                adopt(event, own, new);
+            }
+            let EventKind::Chord { heads } = &event.kind else {
                 return;
             };
-            for head in heads.iter_mut() {
-                if let Some((_, new)) = moves.iter().find(|m| m.0.contains(&head.id())) {
-                    head.written = new.written;
-                    head.sounding = new.sounding;
-                }
-            }
             let sounds = |i: usize| heads[i].sounding.semitones();
             let place = |i: usize| super::written_height(heads[i].written);
             double |= (1..heads.len())
@@ -972,6 +1127,31 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
         Ok(())
     })
 }
+/// Nächster Schlag des Sets darüber oder darunter, auch auf derselben Höhe.
+fn beside<'a>(kit: &'a Kit, head: &NoteHead, down: bool) -> Result<&'a Stroke> {
+    let mut all: Vec<_> = kit.strokes.iter().enumerate().collect();
+    all.sort_by_key(|(i, s)| (s.height(), *i));
+    let own = |s: &(usize, &Stroke)| Some(s.1.id()) == head.percussion_id;
+    let at = all.iter().position(own).ok_or("Unbekannter Schlag")?;
+    let next = if down {
+        at.checked_sub(1)
+    } else {
+        Some(at + 1)
+    };
+    let next = next.and_then(|i| all.get(i));
+    Ok(next.ok_or("Das Set hat hier keinen weiteren Schlag.")?.1)
+}
+/// Höhe mit einem Schlag, in der gewählten Richtung zuerst.
+fn nearest(kit: &Kit, wanted: i32, down: bool) -> Result<i32> {
+    let all = kit.strokes.iter().map(|s| i32::from(s.height()));
+    let far = |h: &i32| {
+        (
+            if down { *h > wanted } else { *h < wanted },
+            h.abs_diff(wanted),
+        )
+    };
+    Ok(all.min_by_key(far).ok_or("Das Set ist leer.")?)
+}
 pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<()> {
     let names = ("note.set_pitch", "Tonhöhe ändern", "Change pitch");
     run(session, names, |work| {
@@ -982,16 +1162,25 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
         let EventKind::Chord { heads } = &work.chosen(place)?.kind else {
             return Err("Pausen haben keine Tonhöhe.".into());
         };
+        if shift.alter.is_some() && work.kit(place.lane).is_some() {
+            return Err("Schläge haben kein Vorzeichen.".into());
+        }
         let concert = work.concert(place.lane, place.slot);
         let head = heads
             .iter()
             .min_by_key(|h| height(concert, h).abs_diff(i32::from(shift.pitch)))
             .ok_or("Kein Notenkopf")?;
-        let new_height = height(concert, head) + i32::from(shift.delta);
+        let mut new_height = height(concert, head) + i32::from(shift.delta);
+        if let Some(kit) = work.kit(place.lane) {
+            new_height = nearest(kit, new_height, shift.delta < 0)?;
+        }
         let bar = work.grid.locate(place.slot)?.0;
         let written = spell(
             i8::try_from(new_height)?,
             shift.alter.unwrap_or_else(|| {
+                if head.percussion_id.is_some() {
+                    return 0;
+                }
                 // Eine Stufe weiter bleibt der Ton in der Tonart.
                 let key = key::alterations(work.score, bar).values();
                 let at = |height: i32| key[height.rem_euclid(7) as usize];
@@ -1005,16 +1194,13 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
         let changed = work.head(place.lane, head.chord_id, written)?;
         let mut double = false;
         work.change(place.lane, &chain, |event| {
-            let EventKind::Chord { heads } = &mut event.kind else {
+            let EventKind::Chord { heads } = &event.kind else {
                 return;
             };
             double |= heads
                 .iter()
                 .any(|h| !chain.contains(&h.id()) && height(concert, h) == new_height);
-            for head in heads.iter_mut().filter(|h| chain.contains(&h.id())) {
-                head.written = written;
-                head.sounding = changed.sounding;
-            }
+            adopt(event, &chain, &changed);
         })?;
         if double {
             return Err("Ton bereits im Akkord.".into());

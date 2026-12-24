@@ -526,6 +526,10 @@ Die Suche läuft über das Befehlsfeld. Zuletzt geöffnete Stücke liegen in den
 
 Eine Ganze hat 20160 statt 192 Schritte. Damit sind Teilungen durch 3, 5, 7 und 9 bis zu kurzen Werten ganzzahlig und klingen ohne Rundung im Raster. Andere Teiler wie 11 weist Vélin mit einer Meldung ab, statt sie zu verfälschen. Gespeichert werden weiterhin Brüche, vorhandene Dateien ändern sich nicht. Der Zeitverlauf der Wiedergabe (`clock.rs`) besteht jetzt aus Abschnitten gleichen oder gleichmäßig wachsenden Tempos statt aus einem Eintrag je Schritt. Alle früheren Sollzeiten der Tests blieben unverändert, nur die Positionsangaben der Beispiele sind umgerechnet. Verschachtelte Teilungen (MS-106) zeigt die Ansicht noch nicht.
 
+### DEC-0061 — Schlagwerksets im Instrument
+
+Ein Instrument mit Set trägt seine Schläge selbst (`Instrument.kit`). Jeder Kopf verweist mit `percussion_id` auf seinen Schlag, geschriebener Platz und Klang werden daraus abgeleitet. Deshalb wirken neue Plätze und Klänge sofort auf vorhandene Noten, ohne deren Kennungen zu ändern. Eine Schlagzeugzeile nimmt nur Schläge auf, andere Zeilen nur Töne. Das prüft das Modell beim Speichern und Öffnen. Auf demselben Platz steht je Stimme und Zeitpunkt nur ein Schlag, ein zweiter ersetzt ihn. Bei anderer Dauer dient die erste freie Stimme, nichts wird gekürzt. Schläge klingen frei aus, nur eine gemeinsame Dämpfgruppe beendet sie. Der Klang kommt aus dem ersten Schlagzeug der Klangbank von macOS, ohne Klangbank erklingt der Ersatzton. Set und Pads werden mit der Partitur gespeichert, noch nicht als eigenes Profil.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

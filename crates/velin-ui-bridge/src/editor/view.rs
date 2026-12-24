@@ -269,12 +269,20 @@ impl Editor {
         let key_names = key::apply_to_bars(score, &mut bars)?;
         let shown = self.lens.staves(score);
         let count = shown.len();
-        if self.lens.written {
+        let drums = |s: usize| score.instrument_at(s).is_some_and(|i| i.kit.is_some());
+        if self.lens.written || shown.clone().any(drums) {
             for bar in &mut bars {
-                let own = shown
-                    .clone()
-                    .map(|s| lens::written_key(score, s, bar.fifths));
-                bar.staves = own.map(|key| (key.0, 0)).collect();
+                let (fifths, cancel) = (bar.fifths, bar.cancel);
+                let own = shown.clone().map(|s| {
+                    if drums(s) {
+                        (0, 0)
+                    } else if self.lens.written {
+                        (lens::written_key(score, s, fifths).0, 0)
+                    } else {
+                        (fifths, cancel)
+                    }
+                });
+                bar.staves = own.collect();
             }
         }
         if self.layout.len() != count * bars.len() {
@@ -297,7 +305,8 @@ impl Editor {
             let sound = score.instrument_at(line).ok_or(msg)?.transposition;
             let usual = clefs::look(first.clef, sound).ok_or(msg)?.middle;
             let usual_concert = ensemble::concert(score, line);
-            let range = score.instrument_at(line).and_then(|i| i.playing_range);
+            let range = score.instrument_at(line).filter(|i| i.kit.is_none());
+            let range = range.and_then(|i| i.playing_range);
             if staff.measures.len() != bars.len()
                 || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
                 || staff.source.is_some()
@@ -321,6 +330,8 @@ impl Editor {
                     let mut alterations = Vec::new();
                     let (mut tied, mut held) = (Vec::new(), Vec::new());
                     let mut beyond = 0;
+                    let kit = score.instrument_at(line).and_then(|i| i.kit.as_ref());
+                    let (mut faces, mut stem, mut strokes) = (Vec::new(), None, Vec::new());
                     let by = octaves.at(line, bars[bar].start + tick);
                     let concert = usual_concert.lifted(by);
                     let raised = Concert::new(Transposition::IDENTITY).lifted(by);
@@ -352,6 +363,14 @@ impl Editor {
                             }
                             if ties.reaches(h.id()) {
                                 held.push(step);
+                            }
+                            if let Some(stroke) = kit.and_then(|k| k.matching(h)) {
+                                faces.push((step, kit::face(stroke)));
+                                stem = match stroke.stem {
+                                    StrokeStem::Auto => stem,
+                                    side => stem.or(Some(side == StrokeStem::Up)),
+                                };
+                                strokes.push(stroke.name.as_str());
                             }
                             heights.push(height);
                             alterations.push(alter.numerator());
@@ -405,6 +424,7 @@ impl Editor {
                     for (key, list) in [
                         ("signs", serde_json::to_string(&own.names)?),
                         ("fingers", serde_json::to_string(&fingers)?),
+                        ("strokes", serde_json::to_string(&strokes)?),
                     ] {
                         if list != "[]" {
                             text.pop();
@@ -427,6 +447,8 @@ impl Editor {
                         tuplet: u8::try_from(tuplet)?,
                         share,
                         open: group.is_some_and(|t| t.bracket == TupletBracket::Hide),
+                        faces,
+                        stem,
                         voice,
                         signs: own.signs,
                         strokes: own.strokes,

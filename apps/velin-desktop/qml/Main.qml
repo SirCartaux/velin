@@ -206,6 +206,7 @@ Window {
         slot=slots.length ? (dir>0 ? Math.min(...slots):Math.max(...slots)):Math.max(0,Math.min(stateData.end-grain,slot+dir*grain))
     }
     function pitchName(p,i) {
+        if(selected.strokes)return selected.strokes[i]
         const sign=selected.alterations[i]
         if(sign===-1 && (p%7+7)%7===6)return "B"+(4+Math.floor(p/7))
         return "CDEFGAH"[(p%7+7)%7]+["♭♭","♭","","♯","♯♯"][sign+2]+(4+Math.floor(p/7))
@@ -675,6 +676,7 @@ Window {
         length = n; writing = true
     }
     function writeAt(line, tick, pitch, pause, advance, explicitSign=null) {
+        if(!pause && frame.staves[line].kit){staff=line;strike([padNear(line,pitch).id],tick,advance && !padChord);return}
         if (tick >= stateData.end) { warning = "Ende des Stücks"; return }
         const existing=eventAt(line,voice,tick)
         const distance=existing ? existing.ticks : stride
@@ -707,6 +709,14 @@ Window {
         const keys=struck
         struck=[]
         if(playing || !keys.length)return
+        if(kitDialog.visible && kitDialog.learning){kitDialog.learn(keys[0]);return}
+        if(kit){
+            const pads=kit.pads.filter(p=>keys.includes(p.trigger))
+            if(!pads.length)warning="Taste "+keys[0]+" ist keinem Schlag zugeordnet."
+            else if(writing && scoreKeys)strike(pads.map(p=>p.id),slot,!padChord)
+            else hear(pads)
+            return
+        }
         if(!writing || !scoreKeys){
             if(preview && send({op:"audition",midi:keys}))warning=velinBridge.play(0,1,staff)
             return
@@ -721,6 +731,53 @@ Window {
         slot=Math.min(stateData.end,at+distance)
         keepVisible()
     }
+    // Schlagwerk: Pads, Buchstaben und MIDI-Pads setzen dieselben Schläge.
+    readonly property var kit: line.kit || null
+    property bool padsOpen: true
+    property bool padNotes: false
+    property bool padChord: false
+    /// Letzter Schlag: Stelle, folgende Stelle und getroffene Pads.
+    property var lastHit: ({slot:-1,next:-1,ids:[]})
+    readonly property bool padsShown: !!kit && padsOpen && !proof
+    readonly property int padsHeight: padsShown ? 40+Math.min(3,Math.ceil(kit.pads.filter(p=>!p.hidden).length/kit.columns))*46:0
+    function padNear(l,pitch) {
+        const pads=frame.staves[l].kit.pads.filter(p=>!p.hidden)
+        const far=p=>Math.abs(p.height-pitch)-(lastHit.ids.includes(p.id) ? 0.5:0)
+        return pads.reduce((a,b)=>a && far(a)<=far(b) ? a:b,null)
+    }
+    function hear(pads) {
+        if(!pads.length)return
+        lastHit={slot:-1,next:-1,ids:pads.map(p=>p.id)}
+        if(send({op:"audition",midi:pads.map(p=>p.key)}))warning=velinBridge.play(0,1,staff)
+    }
+    function strike(ids,tick,advance) {
+        if(tick>=stateData.end){warning="Ende des Stücks";return false}
+        const cmd={op:"strike",staff:staff,slot:tick,length:length,dotted:dotted,tuplet:triplet ? ratio:null,strokes:ids}
+        // Die erste Stimme überlässt dem Set die Wahl.
+        if(voice>0)cmd.voice=voice
+        if(!send(cmd))return false
+        const next=Math.min(stateData.end,tick+stride)
+        lastHit={slot:tick,next:next,ids:ids}
+        step=kit.pads.find(p=>ids.includes(p.id)).height
+        slot=advance ? next:tick
+        if(preview)warning=velinBridge.play(tick,1,staff)
+        keepVisible()
+        return true
+    }
+    function hitPad(pad,chord) {
+        if(!writing){hear([pad]);return}
+        if(!chord || slot!==lastHit.next || lastHit.slot<0){strike([pad.id],slot,!padChord && !chord);return}
+        // Mit ⇧ kommt der Schlag zum vorigen dazu.
+        const next=slot
+        if(strike([pad.id],lastHit.slot,false)){slot=next;lastHit={slot:lastHit.slot,next:next,ids:lastHit.ids}}
+    }
+    function padKey(event) {
+        const pad=event.text.length===1 ? kit.pads.find(p=>p.letter===event.text.toUpperCase()):null
+        if(!pad)return false
+        if(!event.isAutoRepeat)hitPad(pad,!!(event.modifiers & Qt.ShiftModifier))
+        return true
+    }
+    function editKit(change) { return send(Object.assign({op:"kit",staff:staff},change)) }
     function keepVisible() {
         const active=playing ? playingSlot:Math.min(stateData.end-1,slot)
         if(viewMode===1){
@@ -756,7 +813,7 @@ Window {
     }
     // Grundeinstellungen überdauern das Beenden.
     property bool ready: false
-    readonly property var habits: ({dark:dark,reduce:reduce,view:viewMode===2 ? 0:viewMode,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,dark:dark,reduce:reduce,view:viewMode===2 ? 0:viewMode,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -764,6 +821,7 @@ Window {
         preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; speed=own.speed ?? speed
         restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode
+        padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
         midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
         ready=true
@@ -1832,6 +1890,13 @@ Window {
             root.mixerOpen=!root.mixerOpen
             return
         }
+        if(input==="pads" || input==="set"){
+            if(!kit){warning="Wähle zuerst eine Schlagzeugzeile.";return}
+            commands.close()
+            if(input==="set")Qt.callLater(kitDialog.open)
+            else padsOpen=!padsOpen
+            return
+        }
         if(input.startsWith("schlüssel")){
             if(setClef(input.slice(9)))commands.close()
             return
@@ -2440,7 +2505,7 @@ Window {
 
     Rectangle {
         id: propertiesPanel
-        width: 304; height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0); y: 100; x: root.width-width
+        width: 304; height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight; y: 100; x: root.width-width
         z: 1
         visible: root.propertiesOpen
         color: root.surface
@@ -2469,7 +2534,7 @@ Window {
                 color:root.ink;font.pixelSize:13;font.weight:Font.Medium
             }
             Row {
-                visible: root.chosenPitch!==null
+                visible: root.chosenPitch!==null && !root.kit
                 Tool { text: "− Oktave"; onClicked: root.moveNote(-7) }
                 Tool { text: "↓"; hint: "Eine Stufe tiefer"; onClicked: root.moveNote(-1) }
                 Tool { text: "↑"; hint: "Eine Stufe höher"; onClicked: root.moveNote(1) }
@@ -2592,10 +2657,306 @@ Window {
             Rectangle { width: 1; height: parent.height; color: root.separator }
         }
     }
+    component Pad: AbstractButton {
+        id: padButton
+        property var pad: ({})
+        property bool chosen: false
+        height: 42; opacity: pad.hidden ? 0.45:1
+        focusPolicy: Qt.NoFocus; hoverEnabled: true
+        Accessible.name: pad.name
+        ToolTip.text: pad.name+(pad.letter ? "   ·   Taste "+pad.letter:"")
+        ToolTip.visible: hovered && !pressed; ToolTip.delay: 520
+        background: Rectangle {
+            radius: 8
+            color: padButton.down ? (root.dark ? "#5a5a5a":"#cfcfcf"):padButton.hovered ? (root.dark ? "#424242":"#e2e2e2"):(root.dark ? "#363636":"#ececec")
+            border.width: padButton.chosen ? 1.5:0; border.color: root.ink
+            Behavior on color { ColorAnimation { duration: root.reduce ? 0:90 } }
+        }
+        contentItem: Item {
+            Text {
+                visible: !root.padNotes
+                x: 10; width: parent.width-34; height: parent.height
+                text: padButton.pad.name || ""; color: root.ink; font.pixelSize: 13; font.weight: Font.Medium
+                elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            }
+            // Kleines System mit dem Kopf an seinem Platz.
+            Item {
+                visible: root.padNotes
+                x: 12; width: parent.width-40; height: parent.height
+                Repeater {
+                    model: 5
+                    Rectangle { required property int index; y: 13+index*4; width: parent.width; height: 1; color: root.muted }
+                }
+                Text {
+                    x: Math.round((parent.width-width)/2); y: 13.5+(padButton.pad.position || 0)*2-baselineOffset
+                    text: (padButton.pad.glyphs || ["","",""])[2]; font.family: "Bravura"; font.pixelSize: 16; color: root.ink
+                }
+            }
+            Text { anchors.right: parent.right; anchors.rightMargin: 9; height: parent.height; text: padButton.pad.letter || ""; color: root.muted; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
+        }
+        scale: root.reduce ? 1:down ? 0.97:1
+        Behavior on scale { NumberAnimation { duration: root.reduce ? 0:80; easing.type: Easing.OutQuad } }
+    }
+    Rectangle {
+        id: padPanel
+        objectName: "padPanel"
+        x: 0; z: 1
+        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)
+        width: parent.width; height: root.padsHeight
+        visible: root.padsShown
+        color: root.surface
+        readonly property var pads: root.kit ? root.kit.pads.filter(p=>!p.hidden):[]
+        Rectangle { width: parent.width; height: 1; color: root.separator }
+        MouseArea { anchors.fill: parent }
+        Row {
+            x: 12; y: 4; spacing: 2
+            Tool { objectName:"padListen"; text:"Anhören"; hint:"Pads klingen, ohne zu schreiben (N)"; chosen:!root.writing; onClicked:root.writing=false }
+            Tool { objectName:"padWrite"; text:"Schreiben"; hint:"Pads setzen den gewählten Notenwert (N)"; chosen:root.writing; onClicked:{root.writing=true;root.rest=false} }
+            Rectangle { width:1; height:18; y:7; color:root.separator }
+            Tool { objectName:"padChord"; text:"Akkord"; hint:"Weitere Schläge an derselben Stelle, einzeln auch mit ⇧"; chosen:root.padChord; enabled:root.writing; onClicked:root.padChord=!root.padChord }
+            Tool { objectName:"padNext"; visible:root.padChord && root.writing; text:"Weiter"; hint:"Zur nächsten Stelle (→)"; onClicked:root.slot=Math.min(root.stateData.end,root.slot+root.stride) }
+        }
+        Row {
+            anchors.right: parent.right; anchors.rightMargin: 8; y: 4; spacing: 2
+            Tool { objectName:"padView"; text:root.padNotes ? "Namen zeigen":"Noten zeigen"; hint:"Beschriftung der Pads"; onClicked:root.padNotes=!root.padNotes }
+            Tool { objectName:"kitButton"; text:"Set anpassen …"; hint:"Schläge, Tasten und Anordnung ändern (/set)"; onClicked:kitDialog.open() }
+            Tool { text:"×"; hint:"Pads schließen (/pads)"; onClicked:root.padsOpen=false }
+        }
+        Flickable {
+            objectName: "padGrid"
+            x: 12; y: 40; width: parent.width-24; height: parent.height-40
+            contentHeight: grid.height; clip: true; boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            Grid {
+                id: grid
+                columns: root.kit ? root.kit.columns:8; spacing: 4
+                Repeater {
+                    model: padPanel.pads
+                    delegate: Pad {
+                        required property var modelData
+                        objectName: "pad-"+modelData.name
+                        pad: modelData
+                        width: Math.min(150,(padPanel.width-24)/grid.columns-4)
+                        chosen: root.lastHit.ids.includes(modelData.id)
+                        onPressed: root.hitPad(modelData,false)
+                        onClicked: area.forceActiveFocus()
+                    }
+                }
+            }
+        }
+    }
+    Popup {
+        id: kitDialog
+        objectName: "kitDialog"
+        width: 760; height: 500
+        x: Math.round((root.width-width)/2); y: 108
+        focus: true; modal: true; padding: 16
+        closePolicy: Popup.CloseOnEscape
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property string own: ""
+        property bool learning: false
+        property var drums: []
+        readonly property var pads: root.kit ? root.kit.pads:[]
+        readonly property var pad: pads.find(p=>p.id===own) || pads[0] || ({name:"",key:38,position:0,head:"oval",voice:0,stem:"up",damping:0,hidden:false,letter:null,trigger:null,glyphs:["","",""]})
+        onOpened: {
+            root.warning=""; learning=false
+            drums=root.catalog("").drums
+            if(!pads.some(p=>p.id===own))own=root.lastHit.ids[0] || pads[0].id
+            if(!pads.some(p=>p.id===own))own=pads[0].id
+        }
+        onClosed: { root.warning=""; area.forceActiveFocus() }
+        onOwnChanged: { learning=false; root.warning="" }
+        function set(change) {
+            const p=pad
+            const stroke=Object.assign({name:p.name,key:p.key,trigger:p.trigger,letter:p.letter,position:p.position,head:p.head,voice:p.voice,stem:p.stem,damping:p.damping,hidden:p.hidden},change)
+            return root.editKit({action:"set",id:p.id,stroke:stroke})
+        }
+        function learn(key) { learning=false; set({trigger:key}) }
+        function add() {
+            const known=pads.map(p=>p.id)
+            const free=drums.find(d=>!pads.some(p=>p.trigger===d.key || p.key===d.key)) || drums[3]
+            const taken=pads.some(p=>p.trigger===free.key)
+            if(root.editKit({action:"set",stroke:{name:free.name,key:free.key,trigger:taken ? null:free.key,letter:null,position:4,head:"oval",voice:0,stem:"up"}}))
+                own=pads.find(p=>!known.includes(p.id)).id
+        }
+        function remove(instead) {
+            const at=pads.findIndex(p=>p.id===pad.id)
+            if(root.editKit({action:"remove",id:pad.id,instead:instead})){own=pads[Math.min(at,pads.length-1)].id;return}
+            if(root.warning.includes("Ersatz") && !instead)insteadMenu.open()
+        }
+        contentItem: Item {
+            Text { text:"Set anpassen   ·   "+root.lineName(root.staff); color:root.ink; font.pixelSize:17; font.weight:Font.DemiBold }
+            // Links die Pads: antippen wählt und klingt, ziehen tauscht.
+            Flickable {
+                y: 34; width: 400; height: 360; clip: true
+                contentHeight: kitGrid.height; boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                interactive: !kitMouse.pressed
+                Grid {
+                    id: kitGrid
+                    columns: root.kit ? root.kit.columns:8; spacing: 4
+                    readonly property real cell: 400/columns-4
+                    Repeater {
+                        model: kitDialog.pads
+                        delegate: Pad {
+                            required property var modelData
+                            required property int index
+                            objectName: "kit-"+modelData.name
+                            pad: modelData; width: kitGrid.cell
+                            chosen: modelData.id===kitDialog.pad.id
+                            opacity: kitMouse.target===index ? 0.6:modelData.hidden ? 0.45:1
+                        }
+                    }
+                }
+                MouseArea {
+                    id: kitMouse
+                    objectName: "kitMouse"
+                    width: kitGrid.width; height: kitGrid.height
+                    preventStealing: true
+                    property int from: -1
+                    property int target: -1
+                    function at(m) {
+                        const i=Math.floor(m.y/46)*kitGrid.columns+Math.floor(m.x/(kitGrid.cell+4))
+                        return m.x>=0 && m.y>=0 && m.x<kitGrid.width && i<kitDialog.pads.length ? i:-1
+                    }
+                    onPressed: function(m) {
+                        from=at(m)
+                        if(from<0)return
+                        kitDialog.own=kitDialog.pads[from].id
+                        root.hear([kitDialog.pads[from]])
+                    }
+                    onPositionChanged: function(m) { const i=at(m); target=i!==from ? i:-1 }
+                    onReleased: {
+                        const a=from,b=target
+                        from=-1; target=-1
+                        if(a>=0 && b>=0)root.editKit({action:"swap",a:kitDialog.pads[a].id,b:kitDialog.pads[b].id})
+                    }
+                    onCanceled: { from=-1; target=-1 }
+                }
+            }
+            Row {
+                y: 402
+                Text { text:"Spalten"; width:64; height:32; verticalAlignment:Text.AlignVCenter; color:root.muted; font.pixelSize:13 }
+                Tool { objectName:"kitLess"; text:"−"; hint:"Weniger Spalten"; onClicked:root.editKit({action:"columns",count:root.kit.columns-1}) }
+                Text { width:28; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:root.kit ? root.kit.columns:""; color:root.ink; font.pixelSize:13 }
+                Tool { text:"+"; hint:"Mehr Spalten"; onClicked:root.editKit({action:"columns",count:root.kit.columns+1}) }
+                Tool { objectName:"kitAdd"; text:"Neuer Schlag"; onClicked:kitDialog.add() }
+                Tool { text:"Zurücksetzen"; hint:"Grundausstattung herstellen, Noten bleiben"; onClicked:root.editKit({action:"reset"}) }
+            }
+            Column {
+                x: 424; y: 34; spacing: 6
+                component Line: Row {
+                    property string name: ""
+                    spacing: 2
+                    Text { text:parent.name; width:84; height:32; verticalAlignment:Text.AlignVCenter; color:root.muted; font.pixelSize:13 }
+                }
+                Line {
+                    name: "Name"
+                    FormField {
+                        objectName: "kitName"
+                        width: 220; height: 32; maximumLength: 40; Accessible.name: "Name des Schlags"
+                        text: kitDialog.pad.name
+                        onEditingFinished: if(text.trim() && text!==kitDialog.pad.name)kitDialog.set({name:text})
+                    }
+                }
+                Line {
+                    name: "Klang"
+                    Tool {
+                        objectName: "kitSound"
+                        text: (kitDialog.drums.find(d=>d.key===kitDialog.pad.key) || {name:"Klang "+kitDialog.pad.key}).name+"  ▾"
+                        hint: "Klang des Schlags"
+                        onClicked: soundMenu.open()
+                        Menu {
+                            id: soundMenu
+                            height: Math.min(implicitHeight,320)
+                            Repeater {
+                                model: soundMenu.visible ? kitDialog.drums:[]
+                                MenuItem { required property var modelData; text:(modelData.key===kitDialog.pad.key ? "✓  ":"")+modelData.name; onTriggered:{if(kitDialog.set({key:modelData.key}))root.hear([kitDialog.pad])} }
+                            }
+                        }
+                    }
+                }
+                Line {
+                    name: "Taste"
+                    FormField {
+                        objectName: "kitLetter"
+                        width: 40; height: 32; maximumLength: 1; horizontalAlignment: TextInput.AlignHCenter; leftPadding: 4; rightPadding: 4
+                        Accessible.name: "Buchstabe der Rechnertastatur"
+                        text: kitDialog.pad.letter || ""
+                        onEditingFinished: { const own=text.trim().toUpperCase() || null; if(own!==kitDialog.pad.letter && !kitDialog.set({letter:own}))text=kitDialog.pad.letter || "" }
+                    }
+                    Text { leftPadding:12; text:"MIDI"; width:50; height:32; verticalAlignment:Text.AlignVCenter; color:root.muted; font.pixelSize:13 }
+                    Tool { objectName:"kitLearn"; text:kitDialog.learning ? "Taste spielen …":kitDialog.pad.trigger===null ? "Zuordnen":"Taste "+kitDialog.pad.trigger; hint:"Die nächste gespielte MIDI-Taste löst diesen Schlag aus"; chosen:kitDialog.learning; onClicked:kitDialog.learning=!kitDialog.learning }
+                    Tool { visible:kitDialog.pad.trigger!==null; text:"×"; hint:"MIDI-Taste lösen"; onClicked:kitDialog.set({trigger:null}) }
+                }
+                Line {
+                    name: "Platz"
+                    Tool { objectName:"kitUp"; text:"↑"; hint:"Höher setzen"; onClicked:kitDialog.set({position:kitDialog.pad.position-1}) }
+                    Tool { text:"↓"; hint:"Tiefer setzen"; onClicked:kitDialog.set({position:kitDialog.pad.position+1}) }
+                    Item {
+                        width: 72; height: 32
+                        Repeater { model:5; Rectangle { required property int index; x:8; y:8+index*4; width:56; height:1; color:root.muted } }
+                        Text { x:Math.round((72-width)/2); y:8.5+kitDialog.pad.position*2-baselineOffset; text:kitDialog.pad.glyphs[2]; font.family:"Bravura"; font.pixelSize:16; color:root.ink }
+                    }
+                }
+                Line {
+                    name: "Kopf"
+                    Repeater {
+                        model: [["oval","\ue0a4","Oval"],["cross","\ue0a9","Kreuz"],["circled","\ue0b3","Kreuz im Kreis"],["diamond","\ue0db","Raute"],["triangle","\ue0be","Dreieck"]]
+                        delegate: Tool { required property var modelData; objectName:"head-"+modelData[0]; music:true; glyph:22; text:modelData[1]; hint:modelData[2]; chosen:kitDialog.pad.head===modelData[0]; onClicked:kitDialog.set({head:modelData[0]}) }
+                    }
+                }
+                Line {
+                    name: "Stimme"
+                    Repeater {
+                        model: 4
+                        delegate: Tool { required property int index; objectName:"kitVoice"+index; text:index+1; hint:"Stimme "+(index+1); chosen:kitDialog.pad.voice===index; onClicked:kitDialog.set({voice:index}) }
+                    }
+                }
+                Line {
+                    name: "Hals"
+                    Repeater {
+                        model: [["auto","Nach Lage"],["up","Auf"],["down","Ab"]]
+                        delegate: Tool { required property var modelData; objectName:"stem-"+modelData[0]; text:modelData[1]; chosen:kitDialog.pad.stem===modelData[0]; onClicked:kitDialog.set({stem:modelData[0]}) }
+                    }
+                }
+                Line {
+                    name: "Dämpfung"
+                    Repeater {
+                        model: 4
+                        delegate: Tool { required property int index; text:index || "Keine"; hint:index ? "Schläge der Gruppe "+index+" beenden einander":"Klingt frei aus"; chosen:kitDialog.pad.damping===index; onClicked:kitDialog.set({damping:index}) }
+                    }
+                }
+                Row {
+                    Tool { objectName:"kitHide"; text:kitDialog.pad.hidden ? "Pad zeigen":"Pad ausblenden"; hint:"Noten mit diesem Schlag bleiben"; onClicked:kitDialog.set({hidden:!kitDialog.pad.hidden}) }
+                    Tool {
+                        objectName: "kitRemove"
+                        text: "Entfernen"; hint: "Schlag aus dem Set nehmen"; enabled: kitDialog.pads.length>1
+                        onClicked: kitDialog.remove(null)
+                        Menu {
+                            id: insteadMenu
+                            objectName: "insteadMenu"
+                            height: Math.min(implicitHeight,320)
+                            MenuItem { text:"Vorhandene Noten übernimmt …"; enabled:false }
+                            Repeater {
+                                model: insteadMenu.visible ? kitDialog.pads.filter(p=>p.id!==kitDialog.pad.id):[]
+                                MenuItem { required property var modelData; text:modelData.name; onTriggered:kitDialog.remove(modelData.id) }
+                            }
+                        }
+                    }
+                }
+            }
+            Text {
+                y: 442; width: 600; color: root.muted; font.pixelSize: 13; elide: Text.ElideRight
+                text: root.warning || "Ziehen tauscht zwei Pads. Jede Änderung ist ein Schritt für ⌘Z."
+            }
+            Tool { objectName:"kitDone"; anchors.right:parent.right; y:434; text:"Fertig"; chosen:true; onClicked:kitDialog.close() }
+        }
+    }
     Flickable {
         id: area
         objectName: "scoreArea"
-        y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)
+        y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight
         function updateViewport(){velinBridge.viewport(Qt.rect(contentX-sheet.x,contentY-sheet.y,width,height),sheet.unit,root.frame.endless ? Qt.size(sheet.span,sheet.tall):Qt.size(0,0))}
         onContentYChanged:updateViewport()
         onContentXChanged:updateViewport()
@@ -2661,6 +3022,7 @@ Window {
                 return
             }
             if(root.chosenPart && root.partInfo.boxes && root.partKey(event)){event.accepted=true;return}
+            if(root.writing && root.kit && !root.proof && root.padKey(event)){event.accepted=true;return}
             if(root.proof) {
                 if(key===Qt.Key_Escape){root.viewMode=0;event.accepted=true}
                 return
@@ -2835,7 +3197,7 @@ Window {
                 readonly property var pos: sheet.ghost
                 visible: root.writing && !!pos
                 text: root.rest ? ["\ue4e3","\ue4e4","\ue4e5","\ue4e6","\ue4e7","\ue4e8","\ue4e9"][-root.length]
-                     : root.length===0 ? "\ue0a2":root.length===-1 ? "\ue0a3":"\ue0a4"
+                     : pos && pos.glyphs ? pos.glyphs[Math.min(2,-root.length)]:root.length===0 ? "\ue0a2":root.length===-1 ? "\ue0a3":"\ue0a4"
                 font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
                 color: root.ink; opacity: 0.4
                 x: pos ? sheet.xPos(pos.slot)*sheet.unit : 0
@@ -2857,16 +3219,19 @@ Window {
                 if (!lead || x<lead.left) return null
                 const bar=root.stateData.bars.slice(root.systems[row],root.systems[row+1]).find(b=>x<=b.right)
                 if(!bar)return null
-                const pitch=root.middleOf(line,root.barOf(bar.start))+Math.round(-dy*3/14)
+                const height=root.middleOf(line,root.barOf(bar.start))+Math.round(-dy*3/14)
+                // Beim Schreiben rastet der Zeiger auf den Schlägen des Sets ein.
+                const pad=root.writing && f.staves[line].kit ? root.padNear(line,height):null
+                const pitch=pad ? pad.height:height, glyphs=pad ? pad.glyphs:null
                 const raw=tickAt(bar,x-5)
                 const snap=!root.writing ? root.grain:root.triplet ? root.ratio[0]*root.stride:root.stride
                 const near=e=>Math.abs(x-xPos(e.slot)-5)
                 // Bei gleichem Einsatz entscheidet die Höhe über die Stimme.
                 const cost=e=>near(e)+Math.min(8,...e.pitches.map(p=>0.8*Math.abs(p-pitch)))
                 const hit=root.eventsIn(line,bar).filter(e=>!root.writing || e.voice===root.voice).reduce((a,b)=>a && cost(a)<=cost(b) ? a:b,null)
-                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(root.eighth,hit.ticks))-xPos(hit.slot))/2))return {staff:line,voice:hit.voice,slot:hit.slot,pitch:pitch}
+                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(root.eighth,hit.ticks))-xPos(hit.slot))/2))return {staff:line,voice:hit.voice,slot:hit.slot,pitch:pitch,glyphs:glyphs}
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
-                return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch}
+                return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch,glyphs:glyphs}
             }
             // Kleine Zeichen über den Takten mit gewünschtem Umbruch.
             Repeater {
@@ -3296,7 +3661,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
-            text: root.warning || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
+            text: root.warning || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.writing && root.kit ? "Buchstaben der Pads   ·   ⇧ dazu   ·   0 Pause   ·   Esc Auswahl":root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10

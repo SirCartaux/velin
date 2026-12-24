@@ -30,6 +30,7 @@ mod attributes;
 mod content;
 mod error;
 mod form;
+mod kit;
 mod lane;
 mod layout;
 mod mark;
@@ -55,6 +56,7 @@ pub use content::{
 };
 pub use error::ModelError;
 pub use form::{FormLink, FormLinkKind, JumpEnd, TimeTrack, TimeTrackKind};
+pub use kit::{Kit, Stroke, StrokeHead, StrokeStem, rebind};
 pub use layout::{Paper, ViewBreak, ViewBreakKind, ViewPositionOverride};
 pub use mark::{
     LineData, LineEnd, LinePoint, LineTrajectory, Mark, MarkAnchor, MarkAnchorKind, MarkKind,

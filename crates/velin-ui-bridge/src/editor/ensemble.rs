@@ -44,6 +44,7 @@ pub(super) fn clef(clef: StaffClef) -> Clef {
             line: 4,
             octave_shift,
         },
+        StaffClef::Drums => Clef::Percussion,
     }
 }
 /// Notation im Klang des Instruments, zu dem die Zeile gehört.
@@ -66,6 +67,7 @@ fn build(profile: &Profile, score: &Score) -> Result<(Instrument, MixerTrack)> {
         let pitch = |n: u8| Rational64::new(i64::from(n), 1).map(|n| SoundingPitch::new(n, 0));
         Ok(SoundingRange::new(pitch(low)?, pitch(high)?))
     };
+    part.kit = kit::fresh(profile)?;
     part.playing_range = Some(PlayingRange::new(
         range(profile.comfortable)?,
         range(profile.extended)?,
@@ -300,7 +302,9 @@ pub(super) fn catalog(text: &str) -> Value {
         .iter()
         .map(|t| json!({"name":t.name,"instruments":t.instruments}))
         .collect();
-    json!({"found": found, "templates": templates})
+    let drums = (35..=81).map(|key| json!({"key":key,"name":velin_instruments::drum_name(key)}));
+    let drums: Vec<_> = drums.collect();
+    json!({"found": found, "templates": templates, "drums": drums})
 }
 
 /// Einzug der ersten und aller weiteren Akkoladen für die Namen links davon.
@@ -344,15 +348,23 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
             let first = staff.clef_track.first().ok_or(message)?;
             let look = clefs::look(first.clef, part.transposition).ok_or(message)?;
             // Eingabe beginnt bei C4, im Bassbereich eine Oktave tiefer.
-            let home = if look.middle < -3 { -7 } else { 0 };
+            let home = match &part.kit {
+                Some(kit) => kit::home(kit),
+                None if look.middle < -3 => -7,
+                None => 0,
+            };
             if !staves.is_empty() {
                 y += if k == 0 { 112. } else { 104. };
             }
-            staves.push(json!({
+            let mut row = json!({
                 "y": y, "clef": look.glyph, "clef_y": look.y, "middle": look.middle, "shift": look.shift,
                 "id": staff.id().to_string(), "home": home, "instrument": base + i, "part": k, "parts": part.staves.len(),
                 "name": names[i].0, "short": names[i].1
-            }));
+            });
+            if let Some(kit) = &part.kit {
+                row["kit"] = kit::describe(kit)?;
+            }
+            staves.push(row);
         }
         spans.push((from, staves.len() - 1));
         if part.staves.len() > 1 {
@@ -462,7 +474,10 @@ mod tests {
                 let event = event
                     .clone()
                     .find(|x| x["staff"] == staff && x["slot"] == 0);
-                assert_eq!(event.unwrap()["pitches"], json!([middle]), "{ensemble:?}");
+                // Ein Set hat nur auf manchen Höhen einen Schlag.
+                if state["frame"]["staves"][staff]["kit"].is_null() {
+                    assert_eq!(event.unwrap()["pitches"], json!([middle]), "{ensemble:?}");
+                }
             }
             assert!(
                 e.player(0, 1., None, false, Vec::new()).is_some(),

@@ -369,6 +369,7 @@ impl PianoClip {
             let creation_order = order
                 .checked_add(i as u64)
                 .ok_or("Erstellungsreihenfolge zu groß")?;
+            let kit = score.instrument_at(to.staff).and_then(|i| i.kit.as_ref());
             let kind = match &e.source.kind {
                 EventKind::Rest(r) => EventKind::Rest(*r),
                 EventKind::Chord { heads } => {
@@ -382,6 +383,7 @@ impl PianoClip {
                             creation_order,
                         );
                         copy.accidental = h.accidental;
+                        rebind(&mut copy, h, kit)?;
                         heads_by_source.insert(h.id(), copy.id());
                         copies.push(copy);
                     }
@@ -401,7 +403,7 @@ impl PianoClip {
             })?;
             inserted.playback = e.source.playback;
             inserted.execution = e.source.execution;
-            inserted.grace = copy_grace(&e.source.grace, creation_order, |h| {
+            inserted.grace = copy_grace(&e.source.grace, creation_order, kit, |h| {
                 Ok(rewrite(
                     h.written,
                     self.transposition,

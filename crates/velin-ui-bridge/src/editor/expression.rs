@@ -476,6 +476,7 @@ mod tests {
         let mut editor = Editor::new()?;
         for slot in [0, 2, 4, 6, 126].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
+                stroke: None,
                 triplet: false,
                 tuplet: None,
                 dotted: false,
@@ -531,6 +532,7 @@ mod tests {
         assert_eq!(snapshot(&session.document().scores[0])?[0]["value"], "p");
         session.redo()?;
         editor.edit(Request::Insert(notes::Insert {
+            stroke: None,
             triplet: false,
             tuplet: None,
             dotted: false,

@@ -5,8 +5,8 @@
 mod bank;
 mod desk;
 mod hall;
-pub use bank::Bank;
 use bank::Tone;
+pub use bank::{Bank, DRUMS};
 pub use desk::Desk;
 use desk::Strips;
 use std::f64::consts::TAU;
@@ -213,7 +213,11 @@ impl Player {
             }
             let program = sounds.programs.get(usize::from(note.channel)).copied();
             let program = program.unwrap_or(0);
-            let hold = note.end.saturating_sub(note.start);
+            let hold = if note.rings {
+                u64::MAX
+            } else {
+                note.end.saturating_sub(note.start)
+            };
             let tone = sounds.bank.as_ref();
             let tone = tone.and_then(|b| b.tone(program, note.midi, note.velocity, hold));
             // Nur Tasteninstrumente liegen von links nach rechts.
@@ -411,6 +415,7 @@ mod tests {
             velocity: 100,
             settle: 100,
             channel,
+            rings: false,
         };
         Timeline {
             points: vec![velin_playback::Point::default(); 2],
@@ -492,6 +497,7 @@ mod tests {
                     velocity,
                     settle,
                     channel: 0,
+                    rings: false,
                 }],
                 end: 6200,
                 ..Timeline::default()

@@ -246,6 +246,7 @@ mod tests {
         alter: i8,
     ) -> Result<()> {
         e.edit(Request::Insert(notes::Insert {
+            stroke: None,
             triplet: false,
             tuplet: None,
             lane: staff.into(),

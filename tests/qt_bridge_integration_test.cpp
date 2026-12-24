@@ -68,6 +68,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void arrangesThePage();
     void entersPlayedChords();
     void dividesValues();
+    void writesDrums();
     void readsMidiDevices();
     void findsPlacesAndRecentFiles();
     void drawsPedalsAndOctaves();
@@ -1906,6 +1907,161 @@ void QtBridgeIntegrationTest::entersPlayedChords() {
     QCOMPARE(events().size(), 2);
     QCOMPARE(events().at(0).toMap().value(QStringLiteral("pitches")).toList(),
              QVariantList({0, 2, 4}));
+}
+
+/// MS-199 bis MS-203: Pads, Buchstaben, MIDI-Pads und Klicks setzen Schläge,
+/// das Set lässt sich anpassen.
+void QtBridgeIntegrationTest::writesDrums() {
+    VelinBridge bridge;
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":4,"meter":"4/4","title":"Beat","ensemble":["drumset"]})"));
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->setProperty("preview", false);
+    const auto state = [&] {
+        return window->property("stateData").value<QJSValue>().toVariant().toMap();
+    };
+    const auto pads = [&] {
+        const auto staves =
+            state().value(QStringLiteral("frame")).toMap().value(QStringLiteral("staves")).toList();
+        const auto kit = staves.at(0).toMap().value(QStringLiteral("kit")).toMap();
+        return kit.value(QStringLiteral("pads")).toList();
+    };
+    const auto strokes = [&](int slot, int voice) {
+        for (const auto& event : state().value(QStringLiteral("events")).toList()) {
+            const auto own = event.toMap();
+            if (own.value(QStringLiteral("slot")).toInt() == slot &&
+                own.value(QStringLiteral("voice")).toInt() == voice)
+                return own.value(QStringLiteral("strokes")).toStringList();
+        }
+        return QStringList();
+    };
+    // Wiederholer sind keine Kinder im Objektbaum, darum über die Anzeige.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> find =
+        [&](QQuickItem* item, const QString& name) -> QQuickItem* {
+        if (item->objectName() == name && item->isVisible())
+            return item;
+        for (auto* child : item->childItems())
+            if (auto* found = find(child, name))
+                return found;
+        return nullptr;
+    };
+    const auto point = [&](const QString& name) {
+        auto* item = find(window->contentItem(), name);
+        if (!item)
+            return QPoint();
+        return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+    };
+    const auto click = [&](const QString& name) {
+        const auto at = point(name);
+        if (at.isNull())
+            qWarning() << "fehlt" << name;
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+        QTest::qWait(20);
+    };
+    const auto shoot = [&](const char* name) {
+        if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            return;
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + QLatin1Char('-') +
+                                  QLatin1String(name) + QStringLiteral(".png"));
+    };
+    QMetaObject::invokeMethod(window, "requestActivate");
+    // Anhören schreibt nichts.
+    click(QStringLiteral("pad-Snare"));
+    QVERIFY(state().value(QStringLiteral("events")).toList().isEmpty());
+    click(QStringLiteral("padWrite"));
+    QVERIFY(window->property("writing").toBool());
+    window->setProperty("length", -3);
+    // Bassdrum und Hi-Hat am selben Schlag, mit ⇧ dazu.
+    click(QStringLiteral("pad-Bassdrum"));
+    QCOMPARE(window->property("slot").toInt(), E);
+    QTest::keyClick(window, Qt::Key_H, Qt::ShiftModifier);
+    QCOMPARE(window->property("slot").toInt(), E);
+    QCOMPARE(strokes(0, 0), QStringList({QStringLiteral("Hi-Hat geschlossen")}));
+    QCOMPARE(strokes(0, 1), QStringList({QStringLiteral("Bassdrum")}));
+    QTest::keyClick(window, Qt::Key_O);
+    QCOMPARE(strokes(E, 0), QStringList({QStringLiteral("Hi-Hat offen")}));
+    // Zwei gemeinsam geschlagene MIDI-Pads ergeben einen Schritt.
+    emit bridge.midiKey(38, 90);
+    emit bridge.midiKey(42, 90);
+    QTRY_COMPARE(window->property("slot").toInt(), 3 * E);
+    QCOMPARE(strokes(2 * E, 0).size(), 2);
+    QTest::keyClick(window, Qt::Key_H);
+    // „Akkord“ hält die Stelle, bis „Weiter“ folgt.
+    click(QStringLiteral("padChord"));
+    click(QStringLiteral("pad-Crash"));
+    click(QStringLiteral("pad-Snare"));
+    QCOMPARE(window->property("slot").toInt(), 4 * E);
+    QCOMPARE(strokes(4 * E, 0).size(), 2);
+    click(QStringLiteral("padNext"));
+    QCOMPARE(window->property("slot").toInt(), 5 * E);
+    click(QStringLiteral("padChord"));
+    shoot("pads");
+    // Dieselbe Stelle trifft in der Notenansicht denselben Schlag.
+    const auto at = point(QStringLiteral("pad-Ride"));
+    click(QStringLiteral("padView"));
+    QCOMPARE(point(QStringLiteral("pad-Ride")), at);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    QCOMPARE(strokes(5 * E, 0), QStringList({QStringLiteral("Ride")}));
+    shoot("notes");
+    // Ein Klick ins System rastet auf dem nächsten Schlag ein.
+    auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+    QVERIFY(sheet);
+    QMetaObject::invokeMethod(window, "writeAt", Q_ARG(QVariant, 0), Q_ARG(QVariant, 6 * E),
+                              Q_ARG(QVariant, 13), Q_ARG(QVariant, false), Q_ARG(QVariant, true),
+                              Q_ARG(QVariant, 0));
+    QCOMPARE(strokes(6 * E, 0), QStringList({QStringLiteral("Kuhglocke")}));
+
+    click(QStringLiteral("kitButton"));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("kitDialog"));
+    QVERIFY(dialog);
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    // Ziehen tauscht die Pads.
+    const auto from = point(QStringLiteral("kit-Bassdrum")),
+               to = point(QStringLiteral("kit-Snare"));
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(window, (from + to) / 2);
+    QTest::mouseMove(window, to);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+    QCOMPARE(pads().at(0).toMap().value(QStringLiteral("name")).toString(),
+             QStringLiteral("Snare"));
+    click(QStringLiteral("kit-Snare"));
+    click(QStringLiteral("head-diamond"));
+    click(QStringLiteral("kitUp"));
+    click(QStringLiteral("stem-down"));
+    click(QStringLiteral("kitVoice2"));
+    click(QStringLiteral("kitLearn"));
+    emit bridge.midiKey(61, 90);
+    QTRY_COMPARE(pads().at(0).toMap().value(QStringLiteral("trigger")).toInt(), 61);
+    const auto snare = pads().at(0).toMap();
+    QCOMPARE(snare.value(QStringLiteral("head")).toString(), QStringLiteral("diamond"));
+    QCOMPARE(snare.value(QStringLiteral("position")).toInt(), 2);
+    QCOMPARE(snare.value(QStringLiteral("stem")).toString(), QStringLiteral("down"));
+    QCOMPARE(snare.value(QStringLiteral("voice")).toInt(), 2);
+    for (int i = 0; i < 4; ++i)
+        click(QStringLiteral("kitLess"));
+    shoot("kit");
+    // Ein benutzter Schlag verlangt einen Ersatz.
+    click(QStringLiteral("kitRemove"));
+    QVERIFY(window->property("warning").toString().contains(QStringLiteral("Ersatz")));
+    QCOMPARE(pads().size(), 13);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::qWait(250);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    window->setProperty("writing", true);
+    window->setProperty("slot", 8 * E);
+    emit bridge.midiKey(61, 90);
+    QTRY_COMPARE(strokes(8 * E, 2), QStringList({QStringLiteral("Snare")}));
+    shoot("after");
 }
 
 /// Zwei virtuelle Geräte, nur das gewählte zählt.

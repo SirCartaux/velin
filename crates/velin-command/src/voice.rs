@@ -401,6 +401,7 @@ type Failure = Box<dyn std::error::Error>;
 pub(crate) fn copy_grace(
     groups: &[GraceGroup],
     order: u64,
+    kit: Option<&Kit>,
     written: impl Fn(&NoteHead) -> std::result::Result<WrittenPitch, Failure>,
 ) -> std::result::Result<Vec<GraceGroup>, Failure> {
     let mut all = Vec::with_capacity(groups.len());
@@ -414,6 +415,7 @@ pub(crate) fn copy_grace(
                 let own = ObjectId::new_v4()?;
                 let mut new = NoteHead::new(own, id, written(head)?, head.sounding, order);
                 new.accidental = head.accidental;
+                rebind(&mut new, head, kit)?;
                 heads.push(new);
             }
             let note = GraceNote::new(id, note.base_value, note.dots, heads, order)?;

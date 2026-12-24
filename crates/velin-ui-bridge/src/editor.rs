@@ -8,6 +8,7 @@ mod fonts;
 mod form;
 mod grace;
 mod key;
+mod kit;
 mod labels;
 mod lens;
 mod lyrics;
@@ -23,6 +24,7 @@ mod rests;
 mod signs;
 mod sounds;
 mod spans;
+mod strokes;
 mod texts;
 mod transport;
 mod transpose;
@@ -190,6 +192,10 @@ enum Request {
     Nudge(notes::Nudge),
     /// Schreibt denselben Klang mit einem anderen Tonnamen.
     Respell(notes::Nudge),
+    /// Setzt Schläge eines Schlagwerksets.
+    Strike(kit::Strike),
+    /// Ändert Schläge und Pads eines Sets.
+    Kit(kit::Change),
     /// Setzt gemeinsam gespielte MIDI-Tasten als Akkord ein.
     Enter(notes::Enter),
     /// Diese Tasten erklingen beim nächsten Vorhören.
@@ -668,6 +674,8 @@ impl Editor {
             Request::Voice(voice) => self.voice(voice)?,
             Request::Nudge(nudge) => notes::nudge(&mut self.session, &nudge, false)?,
             Request::Respell(nudge) => notes::nudge(&mut self.session, &nudge, true)?,
+            Request::Strike(strike) => notes::strike(&mut self.session, &strike)?,
+            Request::Kit(change) => kit::change(&mut self.session, change)?,
             Request::Enter(enter) => notes::enter(&mut self.session, &enter)?,
             Request::Audition { midi } => {
                 self.audition.replace(midi);
@@ -836,7 +844,10 @@ impl Editor {
             self.desk.replace(desk.clone());
         }
         let programs = score.instruments.iter();
-        let programs = programs.map(|p| velin_instruments::program(&p.profile_id));
+        let programs = programs.map(|p| match p.kit {
+            Some(_) => velin_audio::DRUMS,
+            None => velin_instruments::program(&p.profile_id),
+        });
         let sounds = velin_audio::Sounds {
             bank: self.bank.clone(),
             programs: programs.collect(),
@@ -856,6 +867,7 @@ mod tests {
         let send = |editor: &mut Editor, cmd: Value| editor.request(cmd.to_string().as_bytes());
         for slot in [0, 2].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
+                stroke: None,
                 triplet: false,
                 tuplet: None,
                 dotted: false,
@@ -899,6 +911,7 @@ mod tests {
         let mut e = Editor::new()?;
         for slot in [0, 2, 4, 6].map(|slot| slot * E) {
             e.edit(Request::Insert(notes::Insert {
+                stroke: None,
                 triplet: false,
                 tuplet: None,
                 lane: 0.into(),
@@ -983,6 +996,7 @@ mod tests {
         let mut e = Editor::new()?;
         for (slot, pitch) in [(0, Some(0)), (0, Some(2)), (4 * E, None), (10 * E, Some(1))] {
             e.edit(Request::Insert(notes::Insert {
+                stroke: None,
                 triplet: false,
                 tuplet: None,
                 lane: 0.into(),
@@ -1030,6 +1044,7 @@ mod tests {
         let mut editor = Editor::new()?;
         for slot in [0, 2, 8].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
+                stroke: None,
                 triplet: false,
                 tuplet: None,
                 dotted: false,
@@ -1054,6 +1069,7 @@ mod tests {
         assert_eq!(editor.snapshot()?["events"], notes);
         editor.edit(Request::Redo)?;
         editor.edit(Request::Insert(notes::Insert {
+            stroke: None,
             triplet: false,
             tuplet: None,
             dotted: false,
@@ -1070,6 +1086,7 @@ mod tests {
     fn grow_and_shrink_preserves_the_next_measure_and_its_anchors() -> Result<()> {
         let mut e = Editor::create(2, "6/8", "Ballade", &["piano".into()])?;
         e.edit(Request::Insert(notes::Insert {
+            stroke: None,
             triplet: false,
             tuplet: None,
             slot: 6 * E,
@@ -1114,6 +1131,7 @@ mod tests {
         meter::change(&mut editor.session, 0, 0, "6/8", false)?;
         for slot in [0, 3].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
+                stroke: None,
                 triplet: false,
                 tuplet: None,
                 lane: 0.into(),
@@ -1157,6 +1175,7 @@ mod tests {
         editor.edit(Request::Redo)?;
         for pitch in [0, 2, 4] {
             editor.edit(Request::Insert(notes::Insert {
+                stroke: None,
                 triplet: false,
                 tuplet: None,
                 dotted: false,
@@ -1168,6 +1187,7 @@ mod tests {
             }))?;
         }
         editor.edit(Request::Insert(notes::Insert {
+            stroke: None,
             triplet: false,
             tuplet: None,
             dotted: false,

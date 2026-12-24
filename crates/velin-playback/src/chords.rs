@@ -50,6 +50,7 @@ pub(crate) fn play(
                 velocity,
                 settle,
                 channel: crate::channel(score.instruments.len()),
+                rings: false,
             });
         }
     }

@@ -100,6 +100,14 @@ pub(super) fn command(
         let key = key::alterations(score, bar).values();
         let mut near = pitches(concert, event).max().unwrap_or(0);
         let mut tones = wanted.tones;
+        // Schläge erhalten ihren eigenen Vorschlag, den Flam.
+        let kit = instrument.and_then(|i| i.kit.as_ref());
+        if kit.is_some() {
+            if !tones.is_empty() {
+                return Err("Ein Vorschlag wiederholt im Schlagwerk den Schlag der Note.".into());
+            }
+            tones.push(vec![(near.rem_euclid(7), 0)]);
+        }
         if tones.is_empty() {
             let step = near + 1;
             let alter = key[step.rem_euclid(7) as usize];
@@ -122,14 +130,20 @@ pub(super) fn command(
                     up - 7
                 };
                 let pitch = spell(i8::try_from(near)?, i8::try_from(alter)?)?;
-                heads.push(NoteHead::from_written(
+                let mut head = NoteHead::from_written(
                     id()?,
                     own,
                     concert.store(pitch)?,
                     transposition,
                     0,
                     order,
-                )?);
+                )?;
+                if let (Some(kit), EventKind::Chord { heads }) = (kit, &event.kind) {
+                    let above = |h: &&NoteHead| height(concert, h) == near;
+                    let stroke = heads.iter().find(above).and_then(|h| kit.matching(h));
+                    stroke.ok_or("Unbekannter Schlag")?.apply(&mut head);
+                }
+                heads.push(head);
             }
             let note = GraceNote::new(own, NoteValue::new(value)?, Dots::NONE, heads, order)?;
             group.notes.push(note);

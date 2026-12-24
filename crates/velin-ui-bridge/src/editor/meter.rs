@@ -146,6 +146,7 @@ mod tests {
         let mut editor = Editor::new()?;
         for slot in [0, 8, 16].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
+                stroke: None,
                 triplet: false,
                 tuplet: None,
                 dotted: false,
@@ -184,6 +185,7 @@ mod tests {
     fn reject_invalid_changes_before_mutating() -> Result<()> {
         let mut editor = Editor::new()?;
         editor.edit(Request::Insert(notes::Insert {
+            stroke: None,
             triplet: false,
             tuplet: None,
             dotted: false,

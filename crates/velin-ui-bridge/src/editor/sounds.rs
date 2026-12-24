@@ -37,10 +37,12 @@ mod tests {
                 profile.comfortable.1.into(),
             ));
             let pitch = (key - 60).div_euclid(12) * 7 + 2;
-            ask(
-                &mut e,
-                json!({"op":"insert","staff":0,"slot":0,"pitch":pitch,"length":-1}),
-            );
+            let note = if velin_instruments::beats(profile.id).is_empty() {
+                json!({"op":"insert","staff":0,"slot":0,"pitch":pitch,"length":-1})
+            } else {
+                json!({"op":"strike","staff":0,"slot":0,"midi":[38, 63],"length":-1})
+            };
+            ask(&mut e, note);
             let mut player = e.player(0, 1., None, false, Vec::new()).unwrap();
             let mut sound = vec![0.; 48_000];
             player.render(&mut sound);

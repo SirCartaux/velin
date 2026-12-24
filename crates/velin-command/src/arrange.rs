@@ -220,6 +220,8 @@ fn write(
         };
         let event = &mut events[index].0;
         places.insert((part.event.id(), part.to), event.id());
+        let kit = score.instrument_at(part.to.staff);
+        let kit = kit.and_then(|i| i.kit.as_ref());
         for head in &part.heads {
             let written = source.written(head, part.from.staff, part.to.staff)?;
             let same = heads(event).iter().find(|h| h.written == written);
@@ -235,6 +237,7 @@ fn write(
                 order,
             );
             copy.accidental = head.accidental;
+            rebind(&mut copy, head, kit)?;
             copies.insert((head.id(), part.to), copy.id());
             match &mut event.kind {
                 EventKind::Chord { heads } => heads.push(copy),
@@ -251,7 +254,7 @@ fn write(
                 .iter()
                 .any(|h| top.is_some_and(|t| t.id() == h.id()))
         {
-            event.grace = copy_grace(&part.event.grace, order, |h| {
+            event.grace = copy_grace(&part.event.grace, order, kit, |h| {
                 source.written(h, part.from.staff, part.to.staff)
             })?;
         }

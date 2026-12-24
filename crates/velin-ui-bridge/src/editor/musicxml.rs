@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
+use strokes::Strokes;
 use velin_format::xml::{Node, escape};
 use velin_instruments::PROFILES;
 use velin_model::{
@@ -79,8 +80,23 @@ impl Report {
     }
 }
 struct Head {
-    pitch: WrittenPitch,
+    tone: Tone,
     tied: bool,
+}
+/// Geschriebene Höhe und im Schlagwerk der Schlag dazu.
+#[derive(Clone, Debug)]
+struct Tone {
+    pitch: WrittenPitch,
+    stroke: Option<Stroke>,
+}
+impl Tone {
+    fn head(&self, event: ObjectId, by: Transposition, order: u64) -> Result<NoteHead> {
+        let mut head = NoteHead::from_written(id()?, event, self.pitch, by, 0, order)?;
+        if let Some(stroke) = &self.stroke {
+            stroke.apply(&mut head);
+        }
+        Ok(head)
+    }
 }
 /// Eine Note, ein Akkord oder eine Pause mit Zeichen.
 #[derive(Default)]
@@ -218,6 +234,7 @@ fn profile(names: [&str; 2], staves: usize, clef: Option<Clef>) -> &'static str 
             own.map(|a| a.len()).max().unwrap_or(0)
         };
         let fits = PROFILES.iter().filter(|p| p.staves.len() == staves);
+        let fits = fits.filter(|p| velin_instruments::beats(p.id).is_empty());
         // Bei Gleichstand gilt das erste Profil.
         let best = fits.rev().max_by_key(score);
         best.filter(|p| score(p) > 0)
@@ -238,6 +255,24 @@ struct Part<'a> {
     first: usize,
     voices: Voices,
     names: HashMap<(usize, String), usize>,
+    strokes: Option<Strokes>,
+}
+impl Part<'_> {
+    fn tone(&self, note: &Node) -> Option<Tone> {
+        if let Some(strokes) = &self.strokes {
+            let stroke = strokes.of(note)?.clone();
+            let pitch = spell(stroke.height(), 0).ok()?;
+            return Some(Tone {
+                pitch,
+                stroke: Some(stroke),
+            });
+        }
+        let pitch = pitch(note)?;
+        Some(Tone {
+            pitch,
+            stroke: None,
+        })
+    }
 }
 struct Import {
     editor: Editor,
@@ -333,7 +368,16 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
         let opening = attributes().find_map(|a| a.child("clef")).and_then(clef);
         let sound = listed(node).and_then(|p| p.child("score-instrument"));
         let sound = sound.and_then(|s| s.value("instrument-name")).unwrap_or("");
-        ensemble.push(profile([text("part-name"), sound], staves, opening).to_owned());
+        let strokes = if staves == 1 {
+            strokes::read(node, listed(node))?
+        } else {
+            None
+        };
+        ensemble.push(match &strokes {
+            Some(own) if own.kit.strokes[0].key >= 60 => "percussion".to_owned(),
+            Some(_) => "drumset".to_owned(),
+            None => profile([text("part-name"), sound], staves, opening).to_owned(),
+        });
         names.push((
             text("part-name").to_owned(),
             text("part-abbreviation").to_owned(),
@@ -344,6 +388,7 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
             first,
             voices: Voices::new(),
             names: HashMap::new(),
+            strokes,
         });
         first += staves;
     }
@@ -394,6 +439,10 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
     for (i, (name, short)) in names.into_iter().enumerate() {
         let part = &mut document.scores[0].instruments[i];
         part.transposition = transposition(parts[i].node);
+        if let Some(own) = &parts[i].strokes {
+            part.kit = Some(own.kit.clone());
+            part.transposition = Transposition::IDENTITY;
+        }
         let clean = |s: String| s.replace(char::is_control, " ").trim().to_owned();
         if !name.trim().is_empty() {
             part.long_name = clean(name);
@@ -649,15 +698,15 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                 "note" => {
                     if node.child("grace").is_some() {
                         let name = node.value("voice").unwrap_or("1").to_owned();
-                        let own = pitch(node).filter(|_| staff <= part.staves);
-                        let Some(pitch) = own else {
+                        let own = part.tone(node).filter(|_| staff <= part.staves);
+                        let Some(tone) = own else {
                             work.report.add("Vorschlagsnoten");
                             continue;
                         };
                         let list = small.entry((staff, name)).or_default();
                         match list.last_mut().filter(|_| node.child("chord").is_some()) {
-                            Some(last) => last.tones.push(pitch),
-                            None => list.push(Small::new(node, pitch)),
+                            Some(last) => last.tones.push(tone),
+                            None => list.push(Small::new(node, tone)),
                         }
                         continue;
                     }
@@ -688,12 +737,19 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         small.remove(&(staff, name.clone()))
                     };
                     let known = part.names.iter().filter(|n| n.0.0 == staff).count();
+                    // Im Schlagwerk zählt die Nummer, die Bassdrum allein steht
+                    // sonst in der ersten Stimme.
+                    let known = match &part.strokes {
+                        Some(_) => strokes::voice(&name),
+                        None => known,
+                    };
                     let voice = *part.names.entry((staff, name)).or_insert(known);
                     if voice >= Lane::VOICES {
                         work.report.add("Töne ab der fünften Stimme");
                         continue;
                     }
                     let empty = || (0..count).map(|_| Vec::new()).collect();
+                    let own = part.tone(node);
                     let list = part.voices.entry((staff - 1, voice)).or_insert_with(empty);
                     if let Some(waiting) = waiting {
                         // Vor einer Pause oder ausdrücklich dahinter gehören sie
@@ -712,7 +768,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     if node.child("rest").is_some() {
                         continue;
                     }
-                    let Some(pitch) = pitch(node) else {
+                    let Some(tone) = own else {
                         work.report.add("Schläge ohne Tonhöhe");
                         continue;
                     };
@@ -720,7 +776,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         .all("tie")
                         .any(|t| t.attribute("type") == Some("start"));
                     if let Some(own) = list[bar].last_mut().filter(|i| i.start == at) {
-                        own.heads.push(Head { pitch, tied });
+                        own.heads.push(Head { tone, tied });
                     }
                 }
                 "direction" => {
@@ -1125,23 +1181,24 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         let mut heads: Vec<NoteHead> = Vec::new();
                         let slot = begin + at;
                         for head in &item.heads {
-                            if heads.iter().any(|h| h.written == head.pitch) {
+                            let pitch = head.tone.pitch;
+                            let new = head.tone.head(event, by, work.order)?;
+                            if let Some(old) = heads.iter().find(|h| h.written == pitch) {
+                                if old.percussion_id != new.percussion_id {
+                                    work.report.add("Zwei Schläge auf demselben Platz");
+                                }
                                 continue;
                             }
-                            let own = id()?;
-                            heads.push(NoteHead::from_written(
-                                own, event, head.pitch, by, 0, work.order,
-                            )?);
-                            if let Some(i) =
-                                open.iter().position(|o| (o.0, o.1) == (slot, head.pitch))
-                            {
+                            let own = new.id();
+                            heads.push(new);
+                            if let Some(i) = open.iter().position(|o| (o.0, o.1) == (slot, pitch)) {
                                 let first = open.remove(i).2;
                                 let anchor = MarkAnchor::TwoHeads { first, second: own };
                                 let none = MarkParameters::None;
                                 work.mark(MarkKind::Tie, anchor, MarkScope::Default, none)?;
                             }
                             if head.tied || k + 1 < pieces {
-                                open.push((slot + ticks, head.pitch, own));
+                                open.push((slot + ticks, pitch, own));
                             }
                         }
                         let groups = [
@@ -1212,7 +1269,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
 /// Eine kleine Note der Datei.
 #[derive(Clone, Debug, Default)]
 struct Small {
-    tones: Vec<WrittenPitch>,
+    tones: Vec<Tone>,
     base: i8,
     dotted: bool,
     slash: bool,
@@ -1220,11 +1277,11 @@ struct Small {
     after: bool,
 }
 impl Small {
-    fn new(node: &Node, pitch: WrittenPitch) -> Self {
+    fn new(node: &Node, tone: Tone) -> Self {
         let own = node.child("grace");
         let kind = |k: &str| (0..=6).find(|b| kind_of(-b) == k);
         Self {
-            tones: vec![pitch],
+            tones: vec![tone],
             base: node.value("type").and_then(kind).map_or(-3, |b: i8| -b),
             dotted: node.child("dot").is_some(),
             slash: own.is_some_and(|g| g.attribute("slash") == Some("yes")),
@@ -1242,9 +1299,7 @@ fn small_group(
     group.slashed = list[0].slash;
     for small in list {
         let own = id()?;
-        let heads = small.tones.iter().map(|tone| -> Result<NoteHead> {
-            Ok(NoteHead::from_written(id()?, own, *tone, by, 0, order)?)
-        });
+        let heads = small.tones.iter().map(|tone| tone.head(own, by, order));
         let heads = heads.collect::<Result<Vec<_>>>()?;
         let dots = if small.dotted { Dots::ONE } else { Dots::NONE };
         let value = NoteValue::new(small.base)?;
@@ -1257,6 +1312,7 @@ fn small_group(
 /// Schreibt eine Gruppe kleiner Noten ohne eigene Dauer.
 fn write_small(
     out: &mut Out,
+    index: &Index<'_>,
     event: &Event,
     placement: GracePlacement,
     place: Place,
@@ -1274,9 +1330,19 @@ fn write_small(
                 if k > 0 {
                     out.line("<chord/>");
                 }
-                write_pitch(out, head.written)?;
+                let stroke = index.stroke(head);
+                match stroke {
+                    Some((.., own)) => strokes::write_place(out, own.position)?,
+                    None => write_pitch(out, head.written)?,
+                }
+                if let Some((part, kit, own)) = stroke {
+                    strokes::write_link(out, part, own, kit);
+                }
                 let value = (note.base_value.exponent(), note.dots == Dots::ONE);
                 close(out, place, Some(value));
+                if let Some((.., own)) = stroke {
+                    strokes::write_look(out, own);
+                }
                 if place.2 {
                     out.leaf("staff", place.0 + 1);
                 }
@@ -1417,6 +1483,13 @@ struct Index<'a> {
     events: HashMap<ObjectId, Vec<&'a Mark>>,
     slurs: HashMap<ObjectId, Vec<(usize, bool)>>,
     ties: notes::Ties,
+    /// Instrument, Set und Schlag je Kennung.
+    strokes: HashMap<ObjectId, (usize, &'a Kit, &'a Stroke)>,
+}
+impl<'a> Index<'a> {
+    fn stroke(&self, head: &NoteHead) -> Option<(usize, &'a Kit, &'a Stroke)> {
+        self.strokes.get(&head.percussion_id?).copied()
+    }
 }
 /// Ganze Partitur als MusicXML 4.0.
 pub(super) fn export(document: &Document) -> Result<String> {
@@ -1426,7 +1499,14 @@ pub(super) fn export(document: &Document) -> Result<String> {
         events: HashMap::new(),
         slurs: HashMap::new(),
         ties: notes::Ties::new(score),
+        strokes: HashMap::new(),
     };
+    for (i, part) in score.instruments.iter().enumerate() {
+        if let Some(kit) = &part.kit {
+            let all = kit.strokes.iter().map(|s| (s.id(), (i, kit, s)));
+            index.strokes.extend(all);
+        }
+    }
     let mut slurs = 0;
     for mark in &score.marks {
         match mark.anchor {
@@ -1471,6 +1551,9 @@ pub(super) fn export(document: &Document) -> Result<String> {
                 out.within(&format!("score-part id=\"P{}\"", i + 1), |out| {
                     out.leaf("part-name", &part.long_name);
                     out.leaf("part-abbreviation", &part.short_name);
+                    if let Some(kit) = &part.kit {
+                        strokes::write_list(out, i, kit)?;
+                    }
                     Ok(())
                 })?;
             }
@@ -1602,9 +1685,9 @@ fn write_bar(
             for event in events {
                 let at = TickGrid::ticks(event.offset)?;
                 gap(out, at - cursor, lane)?;
-                write_small(out, event, GracePlacement::Before, lane)?;
+                write_small(out, index, event, GracePlacement::Before, lane)?;
                 note(out, score, grid, index, event, lane)?;
-                write_small(out, event, GracePlacement::After, lane)?;
+                write_small(out, index, event, GracePlacement::After, lane)?;
                 cursor = at + grid.duration(event)?;
             }
             gap(out, length - cursor, lane)?;
@@ -1677,9 +1760,11 @@ fn note(
             if k > 0 {
                 out.line("<chord/>");
             }
-            match head {
-                Some(head) => write_pitch(out, head.written)?,
-                None => out.line("<rest/>"),
+            let stroke = head.and_then(|h| index.stroke(h));
+            match (head, stroke) {
+                (_, Some((.., own))) => strokes::write_place(out, own.position)?,
+                (Some(head), _) => write_pitch(out, head.written)?,
+                (None, _) => out.line("<rest/>"),
             }
             out.leaf("duration", ticks);
             let (stop, start) = head.map_or((false, false), |h| {
@@ -1689,6 +1774,9 @@ fn note(
                 if wanted {
                     out.line(&format!("<tie type=\"{kind}\"/>"));
                 }
+            }
+            if let Some((part, kit, own)) = stroke {
+                strokes::write_link(out, part, own, kit);
             }
             close(
                 out,
@@ -1701,6 +1789,9 @@ fn note(
                     out.leaf("normal-notes", own.ratio.normal());
                     Ok(())
                 })?;
+            }
+            if let Some((.., own)) = stroke {
+                strokes::write_look(out, own);
             }
             if place.2 {
                 out.leaf("staff", place.0 + 1);

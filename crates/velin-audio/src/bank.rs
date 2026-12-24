@@ -14,6 +14,8 @@ struct Region {
     gain: f32,
     /// Beginn und Länge der Schleife in Abtastwerten.
     cycle: Option<(u32, u32)>,
+    /// Eigene Hüllkurve eines Schlags.
+    shape: Option<Shape>,
 }
 #[derive(Clone, Copy, Debug)]
 struct Wave {
@@ -40,7 +42,11 @@ struct Sound {
     regions: Vec<Region>,
     shape: Option<Shape>,
 }
-/// Alle melodischen Klänge einer Datei.
+/// Programm des Schlagzeugs, hinter den 128 melodischen Klängen.
+pub const DRUMS: u8 = 128;
+/// Kennzeichen eines Schlagzeugsets in der Datei.
+const DRUM_BANK: u32 = 0x8000_0000;
+/// Alle Grundklänge einer Datei.
 #[derive(Debug, Default)]
 pub struct Bank {
     data: Vec<f32>,
@@ -173,9 +179,11 @@ impl Bank {
         };
         for (_, own) in root.find(b"lins")?.blocks().filter(|b| b.0 == b"ins ") {
             let head = own.find(b"insh")?;
-            // Nur die Grundklänge, weder Varianten noch Schlagzeug.
-            let (0, Ok(program)) = (head.long(4)?, u8::try_from(head.long(8)?)) else {
-                continue;
+            // Nur die Grundklänge und das erste Schlagzeug, keine Varianten.
+            let program = match (head.long(4)?, head.long(8)?) {
+                (0, program @ 0..=127) => program as u8,
+                (DRUM_BANK, 0) => DRUMS,
+                _ => continue,
             };
             let art = own.find(b"lart").and_then(|l| l.find(b"art1"));
             let mut sound = Sound {
@@ -185,6 +193,7 @@ impl Bank {
             for (_, region) in own.find(b"lrgn")?.blocks().filter(|b| b.0 == b"rgn ") {
                 let head = region.find(b"rgnh")?;
                 let wave = wave_of(region.find(b"wlnk")?.long(8)?)?;
+                let art = region.find(b"lart").and_then(|l| l.find(b"art1"));
                 let own = region.find(b"wsmp").and_then(pitch);
                 let Some(own) = own.as_ref().or(found[wave].1.as_ref()) else {
                     continue;
@@ -197,6 +206,7 @@ impl Bank {
                     root: own.root,
                     gain: own.gain,
                     cycle: own.cycle.filter(|c| u64::from(c.0) + u64::from(c.1) <= len),
+                    shape: art.and_then(shape),
                 });
             }
             bank.sounds.insert(program, sound);
@@ -209,7 +219,7 @@ impl Bank {
         let own = |r: &&Region| (r.low..=r.high).contains(&u16::from(key));
         let region = sound.regions.iter().find(own)?;
         let wave = self.waves[region.wave];
-        let shape = sound.shape?;
+        let shape = region.shape.or(sound.shape)?;
         let rate = f64::from(RATE);
         // Ein Abfall von 96 dB in der angegebenen Zeit.
         let fall = |cents: f64| 10f64.powf(-96. / 20. / (seconds(cents) * rate).max(1.)) as f32;

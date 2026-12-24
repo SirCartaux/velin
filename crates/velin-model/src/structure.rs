@@ -6,6 +6,7 @@ use crate::attributes::{ClefChange, KeyChange};
 use crate::content::Event;
 use crate::error::ModelError;
 use crate::form::{FormLink, TimeTrack};
+use crate::kit::Kit;
 use crate::mark::Mark;
 use crate::meter::Measure;
 use crate::mixer::Mixer;
@@ -407,6 +408,9 @@ pub struct Instrument {
     pub sound_channel: Option<ObjectId>,
     /// Solistisches Hervorhebungsflag.
     pub solo: bool,
+    /// Schläge eines Schlagwerksets, sonst nichts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kit: Option<Kit>,
 }
 
 impl Instrument {
@@ -430,6 +434,7 @@ impl Instrument {
             change_lane: Vec::new(),
             sound_channel: None,
             solo: false,
+            kit: None,
         }
     }
 
