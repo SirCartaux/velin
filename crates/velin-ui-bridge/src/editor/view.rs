@@ -1,0 +1,399 @@
+//! Zustand für Oberfläche und Seitenzeichnung. Nach jeder Änderung gehen nur
+//! neue Takte und Ereignisse über die Schnittstelle, damit eine Eingabe auch
+//! in langen, dichten Stücken sofort sichtbar ist.
+use super::*;
+use std::fmt::Write;
+use velin_layout::Bar;
+
+pub(super) enum Reply {
+    Value(Value),
+    /// Ganzer Zustand, nach einer Verschiebung mit der neuen Auswahl.
+    View(Value),
+}
+
+/// Zuletzt übertragener Stand.
+#[derive(Default)]
+pub(super) struct Link {
+    page: bool,
+    seq: u64,
+    bars: Vec<(Bar, String)>,
+    texts: Vec<String>,
+    events: Vec<String>,
+}
+
+struct View {
+    bars: Vec<(Bar, String)>,
+    events: Vec<String>,
+    marks: Value,
+    end: usize,
+}
+
+#[derive(Deserialize)]
+struct Since {
+    since: Option<u64>,
+}
+
+fn bar_text((bar, name): &(Bar, String)) -> Result<String> {
+    let mut value = serde_json::to_value(bar)?;
+    value["key_name"] = name.clone().into();
+    value["key_glyphs"] = serde_json::to_value(bar.signature_glyphs())?;
+    Ok(value.to_string())
+}
+/// Kleinster zusammenhängender Austausch als `[Beginn, Anzahl, [neu]]`.
+fn cut(old: &[String], new: &[String]) -> String {
+    let most = old.len().min(new.len());
+    let same = |pair: &(&String, &String)| pair.0 == pair.1;
+    let start = old.iter().zip(new).take_while(same).count();
+    let tail = old.iter().rev().zip(new.iter().rev()).take(most - start);
+    let tail = tail.take_while(same).count();
+    let items = new[start..new.len() - tail].join(",");
+    format!("[{start},{},[{items}]]", old.len() - start - tail)
+}
+
+impl Editor {
+    /// Vollständiger Zustand, für Prüfungen und die Annahme fremder Dateien.
+    pub(super) fn snapshot(&mut self) -> Result<Value> {
+        let view = self.collect()?;
+        let bars = view.bars.iter().map(bar_text).collect::<Result<Vec<_>>>()?;
+        let mut state = self.head(&view);
+        state["bars"] = serde_json::from_str(&format!("[{}]", bars.join(",")))?;
+        state["events"] = serde_json::from_str(&format!("[{}]", view.events.join(",")))?;
+        let plans = self.layout.iter().map(|cache| cache.plan());
+        state["plans"] = serde_json::to_value(plans.collect::<Vec<_>>())?;
+        Ok(state)
+    }
+    fn head(&self, view: &View) -> Value {
+        let metadata = &self.session.document().metadata;
+        json!({
+            "clip": self.clipboard.as_ref().map(|c| json!({
+                "version": 1, "staff": c.source_staff(), "count": c.count(), "ticks": c.duration()
+            })),
+            "end": view.end,
+            "marks": view.marks,
+            "undo": self.session.can_undo(),
+            "redo": self.session.can_redo(),
+            "dirty": self.session.is_dirty(),
+            "path": self.file.as_ref().map(|f| &f.0),
+            "title": metadata.title,
+            "author": metadata.author
+        })
+    }
+    pub(super) fn attach_page(&mut self) -> Value {
+        self.layout.clear();
+        self.link = Link {
+            page: true,
+            seq: self.link.seq + 1,
+            ..Link::default()
+        };
+        Value::Null
+    }
+
+    /// Antwort als Text. Mit Seitenzeichnung folgt nach einem Zeilenumbruch
+    /// deren eigener Teil. `since` nennt den Stand, den der Aufrufer besitzt.
+    pub(crate) fn respond(&mut self, bytes: &[u8]) -> String {
+        let since = serde_json::from_slice(bytes)
+            .ok()
+            .and_then(|s: Since| s.since);
+        self.handle(bytes)
+            .and_then(|reply| match reply {
+                Reply::Value(value) => Ok(value.to_string()),
+                Reply::View(selection) => self.deliver(since, &selection),
+            })
+            .unwrap_or_else(|e| json!({"error":e.to_string()}).to_string())
+    }
+    fn deliver(&mut self, since: Option<u64>, selection: &Value) -> Result<String> {
+        let view = self.collect()?;
+        let mut state = self.head(&view);
+        if !selection.is_null() {
+            state["selection"] = selection.clone();
+        }
+        let mut texts = Vec::with_capacity(view.bars.len());
+        for (i, bar) in view.bars.iter().enumerate() {
+            texts.push(match self.link.bars.get(i) {
+                Some(old) if old == bar => self.link.texts[i].clone(),
+                _ => bar_text(bar)?,
+            });
+        }
+        let bars = cut(&self.link.texts, &texts);
+        let known = since == Some(self.link.seq);
+        self.link.seq += 1;
+        state["seq"] = self.link.seq.into();
+        let mut text = state.to_string();
+        text.pop();
+        if known {
+            let events = cut(&self.link.events, &view.events);
+            write!(text, r#","bars_cut":{bars},"events_cut":{events}}}"#)?;
+        } else {
+            let (bars, events) = (texts.join(","), view.events.join(","));
+            write!(text, r#","bars":[{bars}],"events":[{events}]}}"#)?;
+        }
+        if self.link.page {
+            let marks = &view.marks;
+            write!(text, "\n{{\"bars\":{bars},\"marks\":{marks},\"plans\":[")?;
+            let mut comma = "";
+            for (i, cache) in self.layout.iter_mut().enumerate() {
+                if let Some(plan) = cache.take_fresh() {
+                    write!(text, "{comma}[{i},{}]", serde_json::to_string(plan)?)?;
+                    comma = ",";
+                }
+            }
+            text.push_str("]}");
+        }
+        self.link.bars = view.bars;
+        self.link.texts = texts;
+        self.link.events = view.events;
+        Ok(text)
+    }
+    #[cfg(test)]
+    pub(crate) fn request(&mut self, bytes: &[u8]) -> Value {
+        self.handle(bytes)
+            .and_then(|reply| match reply {
+                Reply::Value(value) => Ok(value),
+                Reply::View(selection) => {
+                    let mut state = self.snapshot()?;
+                    if !selection.is_null() {
+                        state["selection"] = selection;
+                    }
+                    Ok(state)
+                }
+            })
+            .unwrap_or_else(|e| json!({"error":e.to_string()}))
+    }
+
+    fn collect(&mut self) -> Result<View> {
+        let doc = self.session.document();
+        let msg = "Diese Vorschau öffnet nur einfache Vélin-Klavierstücke mit 1 bis 256 Takten und Werten bis zur Vierundsechzigstel.";
+        let score = doc.scores.first().ok_or(msg)?;
+        let grid = TickGrid::new(score)?;
+        if doc.scores.len() != 1
+            || score.instruments.len() != 1
+            || !(1..=MAX_BARS).contains(&score.measures.len())
+            || score.instruments[0].profile_id != "piano"
+            || score.instruments[0].transposition != Transposition::IDENTITY
+            || !score.instruments[0].change_lane.is_empty()
+            || !score.time_tracks.is_empty()
+            || !score.form_links.is_empty()
+            || score.instruments[0].staves.len() != 2
+            || score.tuplets.iter().any(|t| !notes::is_triplet(t))
+            || score.measures.iter().any(|m| {
+                m.is_pickup()
+                    || m.is_unmeasured()
+                    || m.is_hidden_duration()
+                    || m.is_compensation()
+                    || m.left_barline() != Barline::Single
+                    || m.right_barline() != Barline::Single
+                    || m.effective_duration() != m.nominal().duration()
+            })
+        {
+            return Err(msg.into());
+        }
+        let mut bars = score
+            .measures
+            .iter()
+            .enumerate()
+            .map(|(i, m)| meter::bar(m.nominal(), grid.bounds()[i]))
+            .collect::<Result<Vec<_>>>()?;
+        let key_names = key::apply_to_bars(score, &mut bars)?;
+        if self.layout.len() != 2 * bars.len() {
+            self.layout.clear();
+            self.layout.resize_with(2 * bars.len(), Default::default);
+        }
+        let mut events = Vec::new();
+        let mut lines = Vec::with_capacity(2);
+        let ties = notes::Ties::new(score);
+        for (line, staff) in score.instruments[0].staves.iter().enumerate() {
+            let clef = if line == 0 {
+                Clef::G {
+                    line: 2,
+                    octave_shift: 0,
+                }
+            } else {
+                Clef::F {
+                    line: 4,
+                    octave_shift: 0,
+                }
+            };
+            if staff.measures.len() != bars.len()
+                || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
+                || staff.source.is_some()
+                || staff.clef_track.len() != 1
+                || staff.clef_track[0].clef != clef
+                || staff.clef_track[0].anchor != TimeAnchor::measure_start(score.measures[0].id())
+            {
+                return Err(msg.into());
+            }
+            let mut bars_of_line = Vec::with_capacity(bars.len());
+            for (bar, measure) in staff.measures.iter().enumerate() {
+                if measure.voices.voices[1..].iter().any(|v| !v.is_empty()) {
+                    return Err(msg.into());
+                }
+                let mut entries = Vec::new();
+                for e in &measure.voices.voices[0] {
+                    let tick = TickGrid::ticks(e.offset)?;
+                    let ticks = grid.duration(e)?;
+                    if !e.grace.is_empty()
+                        || e.tuplet_ids.len() > 1
+                        || matches!(&e.kind,EventKind::Rest(r) if r.kind!=RestKind::Normal)
+                    {
+                        return Err(msg.into());
+                    }
+                    let mut heights = Vec::new();
+                    let mut alterations = Vec::new();
+                    let (mut tied, mut held) = (Vec::new(), Vec::new());
+                    let middle = notes::middle(line);
+                    if let EventKind::Chord { heads } = &e.kind {
+                        for h in heads {
+                            let alter = h.written.alteration();
+                            if alter.denominator() != 1
+                                || !(-1..=1).contains(&alter.numerator())
+                                || heights.contains(&height(h))
+                                || !(-21..=21).contains(&height(h))
+                            {
+                                return Err(msg.into());
+                            }
+                            let step = middle - height(h) as i8;
+                            if ties.leaves(h.id()) {
+                                tied.push(step);
+                            }
+                            if ties.reaches(h.id()) {
+                                held.push(step);
+                            }
+                            heights.push(height(h));
+                            alterations.push(alter.numerator());
+                        }
+                    }
+                    let tuplet = match e.tuplet_ids.first() {
+                        Some(id) => {
+                            1 + score
+                                .tuplets
+                                .iter()
+                                .filter(|t| t.staff_id == staff.id())
+                                .filter(|t| t.start.measure_id() == Some(measure.measure_id))
+                                .position(|t| t.id() == *id)
+                                .ok_or(msg)?
+                        }
+                        None => 0,
+                    };
+                    let mut text = String::with_capacity(160);
+                    write!(
+                        text,
+                        r#"{{"staff":{line},"slot":{},"length":{},"ticks":{ticks},"dotted":{},"pitches":{heights:?},"alterations":{alterations:?},"tied":{},"held":{},"triplet":{}}}"#,
+                        grid.bounds()[bar] + tick,
+                        e.base_value.exponent(),
+                        e.dots == Dots::ONE,
+                        !tied.is_empty(),
+                        !held.is_empty(),
+                        tuplet > 0
+                    )?;
+                    events.push(text);
+                    entries.push(velin_layout::Entry {
+                        start: u16::try_from(tick)?,
+                        ticks: u16::try_from(ticks)?,
+                        base: e.base_value.exponent(),
+                        dotted: e.dots == Dots::ONE,
+                        heads: heights
+                            .iter()
+                            .zip(&alterations)
+                            .map(|(&h, &sign)| (middle - h as i8, sign as i8))
+                            .collect(),
+                        ties: tied,
+                        held,
+                        tuplet: u8::try_from(tuplet)?,
+                    });
+                }
+                entries.sort_by_key(|e| e.start);
+                bars_of_line.push(entries);
+            }
+            lines.push((notes::middle(line), bars_of_line));
+        }
+        let views: Vec<velin_layout::Line> = lines.iter().map(|l| (l.0, &l.1[..])).collect();
+        velin_layout::layout_systems(&mut bars, &views);
+        for (line, (middle, entries)) in lines.iter().enumerate() {
+            for (bar, entries) in entries.iter().enumerate() {
+                self.layout[bars.len() * line + bar].update_bar(entries, &bars[bar], *middle)?;
+            }
+        }
+        Ok(View {
+            bars: bars.into_iter().zip(key_names).collect(),
+            events,
+            marks: expression::snapshot(score)?.into(),
+            end: grid.end(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Baut aus Änderungen den vollen Zustand nach, wie die Oberfläche.
+    fn merge(old: &mut Vec<Value>, cut: &Value) {
+        let at = |i: usize| cut[i].as_u64().unwrap() as usize;
+        let new = cut[2].as_array().unwrap().iter().cloned();
+        old.splice(at(0)..at(0) + at(1), new);
+    }
+    #[test]
+    fn changes_rebuild_the_complete_state() {
+        let mut e = Editor::new().unwrap();
+        e.respond(br#"{"op":"page"}"#);
+        let (mut bars, mut events) = (Vec::new(), Vec::new());
+        let (mut page, mut plans): (Vec<Value>, Vec<Value>) = Default::default();
+        let mut seq = None::<u64>;
+        let insert = |slot: usize, length: i8| json!({"op":"insert","staff":0,"slot":slot,"pitch":3,"length":length});
+        let commands = [
+            json!({"op":"state"}),
+            insert(0, -2),
+            insert(96, -4),
+            insert(108, -5),
+            json!({"op":"insert","staff":1,"slot":120,"pitch":-7,"length":-1}),
+            insert(100, 0),
+            json!({"op":"key","first":2,"last":4,"text":"es-moll","notes":"keep"}),
+            json!({"op":"key","first":2,"last":4,"text":"ges-dur","notes":"keep"}),
+            json!({"op":"extend","after":0,"count":3}),
+            json!({"op":"shift","staff":0,"slot":0,"last":0,"target":192}),
+            json!({"op":"undo"}),
+            json!({"op":"undo"}),
+            json!({"op":"expression","staff":0,"slot":0,"text":"mf"}),
+            json!({"op":"create","count":16,"meter":"6/8","title":"Neu"}),
+            insert(12, -4),
+            json!({"op":"undo"}),
+        ];
+        for (step, mut command) in commands.into_iter().enumerate() {
+            command["since"] = seq.into();
+            let text = e.respond(command.to_string().as_bytes());
+            if step == 5 {
+                assert!(text.contains("error"), "{text}");
+                continue;
+            }
+            let (state, own) = text.split_once('\n').ok_or(&text).unwrap();
+            let state: Value = serde_json::from_str(state).unwrap();
+            let own: Value = serde_json::from_str(own).unwrap();
+            assert_eq!(state["bars_cut"].is_null(), step == 0);
+            if step == 0 {
+                bars = state["bars"].as_array().unwrap().clone();
+                events = state["events"].as_array().unwrap().clone();
+            } else {
+                merge(&mut bars, &state["bars_cut"]);
+                merge(&mut events, &state["events_cut"]);
+            }
+            seq = state["seq"].as_u64();
+            let count = page.len();
+            merge(&mut page, &own["bars"]);
+            if page.len() != count {
+                plans = vec![Value::Null; 2 * page.len()];
+            }
+            for change in own["plans"].as_array().unwrap() {
+                plans[change[0].as_u64().unwrap() as usize] = change[1].clone();
+            }
+            let full = e.snapshot().unwrap();
+            assert_eq!(full["bars"], json!(bars), "{step}");
+            assert_eq!(full["bars"], json!(page), "{step}");
+            assert_eq!(full["events"], json!(events), "{step}");
+            assert_eq!(full["plans"], json!(plans), "{step}");
+            assert_eq!(full["marks"], own["marks"], "{step}");
+        }
+        // Ein fremder Stand erhält immer alles.
+        let text = e.respond(br#"{"op":"state","since":1}"#);
+        assert!(text.contains(r#""events":["#));
+    }
+}

@@ -98,8 +98,8 @@ pub unsafe extern "C" fn velin_editor_request(
     catch_unwind(AssertUnwindSafe(|| {
         let response = unsafe { &mut *editor }
             .0
-            .request(unsafe { CStr::from_ptr(request) }.to_bytes());
-        let Ok(text) = CString::new(response.to_string()) else {
+            .respond(unsafe { CStr::from_ptr(request) }.to_bytes());
+        let Ok(text) = CString::new(response) else {
             return -2;
         };
         unsafe { reply(context, text.as_ptr()) };

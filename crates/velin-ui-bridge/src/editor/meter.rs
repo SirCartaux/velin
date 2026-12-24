@@ -1,6 +1,6 @@
 //! Meter preview and mutation share the very same validation path.
 use super::*;
-use velin_command::SetTimeSignatureKeepCountCommand;
+use velin_command::{CommandGroup, EditCommand, SetTimeSignatureKeepCountCommand};
 use velin_layout::Bar;
 
 pub(super) fn parse(input: &str) -> Result<TimeSignature> {
@@ -108,12 +108,24 @@ pub(super) fn change(
         score.measures[last].id(),
         meter.clone(),
     );
+    let longer = |bar: usize| {
+        (first..=last).contains(&bar) && score.measures[bar].nominal().duration() < meter.duration()
+    };
+    let mut commands: Vec<Box<dyn EditCommand>> = Vec::new();
+    let mut released = 0;
+    if let Some((ties, count)) = notes::release_ties(score, longer) {
+        commands.push(Box::new(ties));
+        released = count;
+    }
+    let info = cmd.metadata();
+    commands.push(Box::new(cmd));
+    let cmd = CommandGroup::new(info, commands)?;
     session.preview(&cmd).map_err(|_|"Ein Einsatz oder Zeichen passt nicht in den neuen Takt. Kürze ihn zuerst oder wähle einen anderen Bereich.")?;
     let changed = range.iter().filter(|m| m.nominal() != &meter).count();
     if !preview && changed > 0 {
         session.execute(Box::new(cmd))?;
     }
-    Ok(json!({"bar":plan,"changed":changed}))
+    Ok(json!({"bar":plan,"changed":changed,"released":released}))
 }
 
 #[cfg(test)]

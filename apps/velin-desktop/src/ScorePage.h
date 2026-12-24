@@ -2,6 +2,7 @@
 #pragma once
 #include <QHash>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QPainterPath>
 #include <QQuickPaintedItem>
 
@@ -10,9 +11,8 @@ class ScorePage final : public QQuickPaintedItem {
   public:
     explicit ScorePage(QQuickItem* parent);
     void setViewport(qreal top, qreal span);
-    void setMarks(const QJsonArray& marks);
-    void setBars(const QJsonArray& bars);
-    void setPlans(const QJsonArray& plans);
+    /// Übernimmt geänderte Takte, Ausdruckszeichen und Notenbilder.
+    void apply(const QJsonObject& change);
     void setAppearance(const QString& name, const QString& author, bool dark);
     void paint(QPainter* painter) override;
     QString exportFile(const QString& fileName) const;
@@ -21,7 +21,10 @@ class ScorePage final : public QQuickPaintedItem {
     void draw(QPainter& painter, qreal scale, bool dark, int page) const;
     void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
     void rebuildTitle();
-    QJsonArray m_plans, m_marks, m_geometry;
+    void setMarks(const QJsonArray& marks);
+    void setBars(const QJsonArray& bars);
+    void drawPlan(qsizetype index, const QJsonObject& plan);
+    QJsonArray m_marks, m_geometry;
     /// Takte eines Systems: erster Takt und Anzahl.
     struct System {
         int first;

@@ -47,8 +47,10 @@ void VelinBridge::viewport(qreal top, qreal span) {
 }
 void VelinBridge::attachPage(QObject* parent) {
     auto* item = qobject_cast<QQuickItem*>(parent);
-    if (item && !m_page)
+    if (item && !m_page) {
         m_page = new ScorePage(item);
+        request(QStringLiteral(R"({"op":"page"})"));
+    }
 }
 void VelinBridge::appearance(const QString& title, const QString& author, bool dark) {
     if (m_page)
@@ -144,14 +146,13 @@ QString VelinBridge::request(const QString& command) {
         });
     if (status != 0)
         return QStringLiteral(R"({"error":"Fehler im Dokumentkern"})");
-    if (m_page) {
-        auto snapshot = QJsonDocument::fromJson(response.toUtf8()).object();
-        if (snapshot.contains(QStringLiteral("plans"))) {
-            m_page->setBars(snapshot.value(QStringLiteral("bars")).toArray());
-            m_page->setMarks(snapshot.value(QStringLiteral("marks")).toArray());
-            m_page->setPlans(snapshot.take(QStringLiteral("plans")).toArray());
-            return QString::fromUtf8(QJsonDocument(snapshot).toJson(QJsonDocument::Compact));
-        }
+    // Hinter dem Zeilenumbruch steht der Teil für die Seitenzeichnung.
+    const auto line = response.indexOf(QLatin1Char('\n'));
+    if (line >= 0) {
+        if (m_page)
+            m_page->apply(
+                QJsonDocument::fromJson(QStringView(response).sliced(line + 1).toUtf8()).object());
+        response.truncate(line);
     }
     return response;
 }

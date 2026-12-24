@@ -208,11 +208,21 @@ Window {
     function rowOf(t) { const bar=stateData.bars[barOf(t)]; return bar ? bar.row:0 }
     function barStart(i) { return i<stateData.bars.length ? stateData.bars[i].start:stateData.end }
     readonly property var currentBar: stateData.bars[barOf(slot)]
+    function patched(list,cut) {
+        const result=list.slice()
+        result.splice(cut[0],cut[1],...cut[2])
+        return result
+    }
     function send(cmd) {
-        const response = JSON.parse(velinBridge.request(JSON.stringify(cmd)))
+        const response = JSON.parse(velinBridge.request(JSON.stringify(Object.assign({since:stateData.seq},cmd))))
         if (response.error) {
             warning = response.error
             return false
+        }
+        // Bei bekanntem Stand kommen nur die geänderten Takte und Ereignisse.
+        if(response.bars_cut) {
+            response.bars=patched(stateData.bars,response.bars_cut)
+            response.events=patched(stateData.events,response.events_cut)
         }
         if(playing && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
         warning = ""
@@ -541,7 +551,7 @@ Window {
             }
             Text {
                 width:388;height:56;wrapMode:Text.Wrap;color:root.muted;font.pixelSize:12
-                text:meterDialog.proposal.error || (meterDialog.proposal.changed+" Takte ändern sich. Die Taktzahl bleibt erhalten. Die Balkengruppen stehen in "+(meterDialog.unit===12 ? "Sechzehnteln":"Achteln")+". Beispiel für eigene Gruppen: 7/8 2+2+3.")
+                text:meterDialog.proposal.error || (meterDialog.proposal.changed+" Takte ändern sich. Die Taktzahl bleibt erhalten."+(meterDialog.proposal.released ? " Haltebögen am Taktstrich werden gelöst: "+meterDialog.proposal.released+".":"")+" Die Balkengruppen stehen in "+(meterDialog.unit===12 ? "Sechzehnteln":"Achteln")+". Beispiel für eigene Gruppen: 7/8 2+2+3.")
             }
             Row {
                 spacing:4

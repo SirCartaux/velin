@@ -115,6 +115,7 @@ impl Editor {
         let mut candidate = Self {
             clipboard: None,
             layout: Vec::new(),
+            link: super::view::Link::default(),
             session: DocumentSession::from_recovered(document, revision)?,
             file: None,
             recovery: None,

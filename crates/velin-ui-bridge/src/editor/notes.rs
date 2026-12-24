@@ -708,6 +708,35 @@ pub(super) fn erase(session: &mut DocumentSession, place: Place, pitch: Option<i
     })
 }
 
+/// Löst Haltebögen über Taktstriche, hinter denen eine Lücke entsteht.
+/// Liefert den Befehl und die Anzahl oder nichts, wenn keiner betroffen ist.
+pub(super) fn release_ties(
+    score: &Score,
+    gap_after: impl Fn(usize) -> bool,
+) -> Option<(velin_command::SetMarksCommand, usize)> {
+    let mut bars = std::collections::HashMap::new();
+    for staff in &score.instruments[0].staves {
+        for (bar, measure) in staff.measures.iter().enumerate() {
+            for event in &measure.voices.voices[0] {
+                if let EventKind::Chord { heads } = &event.kind {
+                    bars.extend(heads.iter().map(|head| (head.id(), bar)));
+                }
+            }
+        }
+    }
+    let mut marks = score.marks.clone();
+    marks.retain(|mark| match mark.anchor {
+        MarkAnchor::TwoHeads { first, second } if mark.kind == MarkKind::Tie => {
+            let (from, to) = (bars.get(&first), bars.get(&second));
+            from == to || !from.is_some_and(|bar| gap_after(*bar))
+        }
+        _ => true,
+    });
+    let released = score.marks.len() - marks.len();
+    let command = velin_command::SetMarksCommand::new(score.id(), marks);
+    (released > 0).then_some((command, released))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::Editor;
@@ -944,5 +973,38 @@ mod tests {
         let rows = bars[255]["row"].as_u64().unwrap();
         assert!(rows >= 64, "{rows}");
         assert_eq!(sound(&e).len(), 4097);
+    }
+
+    /// Was Takte auseinanderzieht oder nur eine Seite versetzt, darf nie an
+    /// einem Haltebogen über den Taktstrich scheitern.
+    #[test]
+    fn structural_changes_release_ties_at_the_barline() {
+        let tied = |s: &Value| {
+            let events = s["events"].as_array().unwrap();
+            events.iter().filter(|e| e["tied"] == true).count()
+        };
+        for (command, left) in [
+            (json!({"op":"extend","after":0,"count":2}), 0),
+            (json!({"op":"extend","after":1,"count":1}), 1),
+            (json!({"op":"meter","first":0,"last":0,"text":"5/4"}), 0),
+            (json!({"op":"meter","first":1,"last":1,"text":"5/4"}), 1),
+            (
+                json!({"op":"key","first":0,"last":0,"text":"D-Dur","notes":"keep"}),
+                1,
+            ),
+            (
+                json!({"op":"key","first":0,"last":3,"text":"D-Dur","notes":"near"}),
+                1,
+            ),
+        ] {
+            let mut e = Editor::new().unwrap();
+            put(&mut e, 144, 0, -1, Value::Null);
+            let before = ok(&mut e, json!({"op":"state"}));
+            assert_eq!(tied(&before), 1);
+            let after = ok(&mut e, command.clone());
+            assert_eq!(tied(&after), left, "{command}");
+            let undone = ok(&mut e, json!({"op":"undo"}));
+            assert_eq!(undone["events"], before["events"], "{command}");
+        }
     }
 }

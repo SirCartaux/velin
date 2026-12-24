@@ -12,6 +12,9 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Offen bei Tonarten: lokale Tonart je Zeile oder Instrument, eigene Vorzeichnungen, Wechsel mitten im Takt, Vorankündigung am Systemende, Anzeigeregel „Nur neue Vorzeichnung“.
 - Feiner Rhythmus (DEC-0035): `TickGrid` in `velin-model` (192 Schritte je Ganze) ersetzt das Achtelraster in Editor, Satz und Wiedergabe. `VoiceEdit` und `VoiceCommand` in `crates/velin-command/src/voice.rs` tauschen Takte einer Stimme samt Haltebögen und Teilungen in einem Schritt. Eingabe in `crates/velin-ui-bridge/src/editor/notes.rs`. `layout_systems` in `velin-layout` bestimmt Spalten und Umbruch, die Oberfläche liest `row`, `first` und `columns` je Takt.
 - Alle Positionen der JSON-Schnittstelle (`slot`, `last`, `target`, `end`, `ticks`) zählen in diesen Schritten, eine Achtel sind 24.
+- Schnittstelle (DEC-0036): `crates/velin-ui-bridge/src/editor/view.rs` sendet nach einer Änderung nur neue Takte, Ereignisse und Notenbilder. `since` nennt den bekannten Stand, ohne ihn kommt alles. `ScorePage::apply` und `patched` in `Main.qml` setzen die Änderungen ein.
+- Messung vom 24. Dezember 2026, Release-Build, Qt offscreen, Apple Silicon: 256 Takte mit 4096 Sechzehnteln, 60 Eingaben in der linken Hand, `QElapsedTimer` in einem vorübergehenden Qt-Test. Anfrage über die Brücke im Median 4,1 ms (vorher 28,3), Eingabe mit Oberfläche 18,4 ms (43,2), mit fertigem Fensterbild 24,7 ms (48,8), langsamster Wert 55,8 ms. Kein Nachweis für P03, weil Bildschirm und Zielgeräte fehlen.
+- Takte einfügen und längere Taktarten lösen Haltebögen, hinter denen eine Lücke entsteht, im selben Undo-Schritt (`release_ties` in `notes.rs`).
 - Offen beim Rhythmus: andere Teilungen, mehrfache Punkte, Rhythmen neu gruppieren, Freigabe gebundener und freier Noten nach W10.09, getrennte Haltekette, offene Bögen.
 - Nächster Schritt: mehrere Stimmen je Zeile, danach Instrumente statt des festen Klaviers.
 

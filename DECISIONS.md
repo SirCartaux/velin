@@ -347,6 +347,10 @@ Editor, Satz und Wiedergabe teilen ein Ganzzahlraster mit 192 Schritten je Ganze
 
 Systeme ohne Werte unter einer Achtel behalten vier Takte und gleichmäßige Abstände, damit bestehende Stücke unverändert aussehen. Sobald ein System feinere Werte enthält, richten sich Spalten und Taktzahl nach dem Platzbedarf der Noten und Vorzeichen.
 
+### DEC-0036 — Nur Änderungen über die Brücke
+
+Bisher ging nach jeder Eingabe die ganze Partitur als JSON an Qt, wurde dort gelesen, neu geschrieben und in QML erneut gelesen. In dichten Stücken kostete das mehr als Befehl, Prüfung und Satz zusammen. Der Rust-Teil merkt sich jetzt den zuletzt gesendeten Stand und liefert einen zusammenhängenden Austausch für Takte und Ereignisse sowie einzelne geänderte Notenbilder. Die Notenbilder gehen direkt an die Seitenzeichnung und nicht mehr durch QML. Kennt der Aufrufer den Stand nicht, erhält er alles. Die Partitur bleibt allein in `DocumentSession`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

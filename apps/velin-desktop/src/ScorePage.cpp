@@ -82,12 +82,36 @@ qreal ScorePage::column(int slot) const {
 }
 // Nur Seiten und Takte mit neuer Geometrie werden neu gezeichnet, damit eine
 // Eingabe auch in langen Stücken sofort sichtbar ist.
+void ScorePage::apply(const QJsonObject& change) {
+    const auto cut = change.value(QStringLiteral("bars")).toArray();
+    const auto start = cut.at(0).toInteger();
+    const auto removed = cut.at(1).toInteger();
+    const auto added = cut.at(2).toArray();
+    if (removed > 0 || !added.isEmpty()) {
+        QJsonArray bars;
+        for (qsizetype i = 0; i < start; ++i)
+            bars.append(m_geometry.at(i));
+        for (const auto& bar : added)
+            bars.append(bar);
+        for (qsizetype i = start + removed; i < m_geometry.size(); ++i)
+            bars.append(m_geometry.at(i));
+        setBars(bars);
+    }
+    setMarks(change.value(QStringLiteral("marks")).toArray());
+    const auto plans = change.value(QStringLiteral("plans")).toArray();
+    for (const auto& item : plans) {
+        const auto plan = item.toArray();
+        const auto index = plan.at(0).toInteger();
+        if (index >= 0 && index < m_bars.size())
+            drawPlan(index, plan.at(1).toObject());
+    }
+    update();
+}
 void ScorePage::setBars(const QJsonArray& bars) {
     if (bars.isEmpty() || bars == m_geometry)
         return;
     const auto old = std::exchange(m_geometry, bars);
     const auto oldSystems = std::exchange(m_systems, {});
-    const auto oldPlans = std::exchange(m_plans, {});
     const auto oldPaths = std::exchange(m_bars, {});
     const auto count = bars.size();
     QList<bool> same(count, false);
@@ -106,16 +130,12 @@ void ScorePage::setBars(const QJsonArray& bars) {
     }
     m_marks = {};
     // Unveränderte Takte behalten ihr Bild.
-    QJsonArray plans;
     m_bars.resize(2 * count);
     for (qsizetype i = 0; i < 2 * count; ++i) {
         const auto source = i < count ? i : i - count + old.size();
-        const bool keep = same.at(i % count) && source < oldPlans.size();
-        plans.append(keep ? oldPlans.at(source) : QJsonValue());
-        if (keep)
+        if (same.at(i % count) && source < oldPaths.size())
             m_bars[i] = oldPaths.at(source);
     }
-    m_plans = plans;
     const auto pages = (m_systems.size() + 3) / 4;
     m_expression.clear();
     m_expression.resize(pages);
@@ -190,50 +210,39 @@ void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, q
     }
     path.addPath(m_glyphs.value(glyph).translated(x, y));
 }
-void ScorePage::setPlans(const QJsonArray& plans) {
-    if (plans.size() != 2 * m_geometry.size() || plans == m_plans)
-        return;
-    m_bars.resize(plans.size());
+void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
     const auto n = m_geometry.size();
-    for (qsizetype i = 0; i < plans.size(); ++i) {
-        if (i < m_plans.size() && plans[i] == m_plans[i])
-            continue;
-        const auto bar = plans.at(i);
-        QPainterPath path;
-        path.setFillRule(Qt::WindingFill);
-        const qreal x = m_geometry.at(i % n)[QStringLiteral("origin")].toDouble();
-        const qreal y = 205 + 246 * (m_rows.at(i % n) % 4) + 104 * static_cast<int>(i / n);
-        const auto glyphs = bar[QStringLiteral("glyphs")].toArray();
-        for (const auto& item : glyphs) {
-            const auto g = item.toArray();
-            appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp,
-                        y + g.at(2).toDouble() * sp);
-        }
-        const auto lines = bar[QStringLiteral("lines")].toArray();
-        for (const auto& item : lines) {
-            const auto l = item.toArray();
-            stroke(path, {x + l.at(0).toDouble() * sp, y + l.at(1).toDouble() * sp},
-                   {x + l.at(2).toDouble() * sp, y + l.at(3).toDouble() * sp},
-                   l.at(4).toDouble() * sp);
-        }
-        const auto curves = bar[QStringLiteral("curves")].toArray();
-        for (const auto& item : curves) {
-            const auto c = item.toArray();
-            const QPointF from(x + c.at(0).toDouble() * sp, y + c.at(2).toDouble() * sp);
-            const QPointF to(x + c.at(1).toDouble() * sp, from.y());
-            const qreal third = (to.x() - from.x()) / 3;
-            // Der Scheitel einer kubischen Kurve erreicht 3/4 der Kontrollhöhe.
-            const qreal outer = from.y() + c.at(3).toDouble() * sp * 4 / 3;
-            const qreal inner = outer - std::copysign(0.24 * sp, c.at(3).toDouble());
-            path.moveTo(from);
-            path.cubicTo({from.x() + third, outer}, {to.x() - third, outer}, to);
-            path.cubicTo({to.x() - third, inner}, {from.x() + third, inner}, from);
-            path.closeSubpath();
-        }
-        m_bars[i] = path;
+    QPainterPath path;
+    path.setFillRule(Qt::WindingFill);
+    const qreal x = m_geometry.at(i % n)[QStringLiteral("origin")].toDouble();
+    const qreal y = 205 + 246 * (m_rows.at(i % n) % 4) + 104 * static_cast<int>(i / n);
+    const auto glyphs = bar[QStringLiteral("glyphs")].toArray();
+    for (const auto& item : glyphs) {
+        const auto g = item.toArray();
+        appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp,
+                    y + g.at(2).toDouble() * sp);
     }
-    m_plans = plans;
-    update();
+    const auto lines = bar[QStringLiteral("lines")].toArray();
+    for (const auto& item : lines) {
+        const auto l = item.toArray();
+        stroke(path, {x + l.at(0).toDouble() * sp, y + l.at(1).toDouble() * sp},
+               {x + l.at(2).toDouble() * sp, y + l.at(3).toDouble() * sp}, l.at(4).toDouble() * sp);
+    }
+    const auto curves = bar[QStringLiteral("curves")].toArray();
+    for (const auto& item : curves) {
+        const auto c = item.toArray();
+        const QPointF from(x + c.at(0).toDouble() * sp, y + c.at(2).toDouble() * sp);
+        const QPointF to(x + c.at(1).toDouble() * sp, from.y());
+        const qreal third = (to.x() - from.x()) / 3;
+        // Der Scheitel einer kubischen Kurve erreicht 3/4 der Kontrollhöhe.
+        const qreal outer = from.y() + c.at(3).toDouble() * sp * 4 / 3;
+        const qreal inner = outer - std::copysign(0.24 * sp, c.at(3).toDouble());
+        path.moveTo(from);
+        path.cubicTo({from.x() + third, outer}, {to.x() - third, outer}, to);
+        path.cubicTo({to.x() - third, inner}, {from.x() + third, inner}, from);
+        path.closeSubpath();
+    }
+    m_bars[i] = path;
 }
 void ScorePage::setMarks(const QJsonArray& marks) {
     if (marks == m_marks)
@@ -400,7 +409,7 @@ QString ScorePage::exportFile(const QString& fileName) const {
     if (suffix != QStringLiteral("pdf") && suffix != QStringLiteral("svg"))
         return QStringLiteral("Bitte .pdf oder .svg wählen.");
     const int pages = static_cast<int>(m_staff.size());
-    if (!pages || m_plans.size() != 2 * m_geometry.size())
+    if (!pages || m_bars.size() != 2 * m_geometry.size())
         return QStringLiteral("Noch keine Seite verfügbar.");
     QSaveFile file(fileName);
     if (!file.open(QIODevice::WriteOnly))

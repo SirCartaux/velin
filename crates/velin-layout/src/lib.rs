@@ -807,10 +807,17 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
     Ok(plan)
 }
 
+struct Cached {
+    events: Vec<Entry>,
+    plan: Plan,
+    bar: Bar,
+    middle: i8,
+    fresh: bool,
+}
 /// One slot per visible staff measure. A cache entry is replaced only upon
 /// successful engraving, so a failed read cannot leave a partial plan.
 #[derive(Default)]
-pub struct MeasureCache(Option<(Vec<Entry>, Plan, Bar, i8)>);
+pub struct MeasureCache(Option<Cached>);
 impl MeasureCache {
     pub fn update(&mut self, events: &[Entry]) -> Result<&Plan, &'static str> {
         self.update_bar(events, &common(), 6)
@@ -824,16 +831,26 @@ impl MeasureCache {
         if self
             .0
             .as_ref()
-            .is_none_or(|(key, _, old, line)| key != events || old != bar || *line != middle)
+            .is_none_or(|c| c.events != events || c.bar != *bar || c.middle != middle)
         {
-            self.0 = Some((
-                events.to_vec(),
-                engrave_bar(events, bar, middle)?,
-                bar.clone(),
+            self.0 = Some(Cached {
+                events: events.to_vec(),
+                plan: engrave_bar(events, bar, middle)?,
+                bar: bar.clone(),
                 middle,
-            ));
+                fresh: true,
+            });
         }
-        Ok(&self.0.as_ref().expect("populated above").1)
+        Ok(&self.0.as_ref().expect("populated above").plan)
+    }
+    /// The current plan, if any.
+    pub fn plan(&self) -> Option<&Plan> {
+        self.0.as_ref().map(|c| &c.plan)
+    }
+    /// The plan if it changed since the last call.
+    pub fn take_fresh(&mut self) -> Option<&Plan> {
+        let cached = self.0.as_mut()?;
+        std::mem::take(&mut cached.fresh).then_some(&cached.plan)
     }
 }
 
@@ -909,7 +926,7 @@ mod tests {
         let mut cache = MeasureCache::default();
         let original = cache.update(&[eighth(0, 0)]).unwrap().clone();
         assert!(cache.update(&[eighth(0, 0), eighth(0, 2)]).is_err());
-        assert_eq!(cache.0.unwrap().1, original);
+        assert_eq!(cache.plan(), Some(&original));
         assert!(engrave(&[eighth(2000, 1)]).is_err());
     }
     #[test]

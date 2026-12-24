@@ -6,6 +6,7 @@ mod notes;
 mod range;
 mod recovery;
 mod transpose;
+mod view;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -193,6 +194,8 @@ enum Request {
     /// Verwirft die ungespeicherten Änderungen vor dem Schließen.
     Discard,
     Backup,
+    /// Die Seitenzeichnung erhält ab jetzt nur noch Änderungen.
+    Page,
     Insert(notes::Insert),
     Resize(notes::Resize),
     Move(notes::Repitch),
@@ -211,6 +214,7 @@ enum Request {
 pub(crate) struct Editor {
     clipboard: Option<velin_command::PianoClip>,
     layout: Vec<velin_layout::MeasureCache>,
+    link: view::Link,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
     recovery: Option<recovery::Recovery>,
@@ -238,6 +242,7 @@ impl Editor {
         Ok(Self {
             clipboard: None,
             layout: Vec::new(),
+            link: view::Link::default(),
             session,
             file: None,
             recovery: None,
@@ -246,6 +251,7 @@ impl Editor {
     fn replace(&mut self, mut other: Self) {
         other.clipboard = self.clipboard.take();
         other.recovery = self.recovery.take();
+        other.link = std::mem::take(&mut self.link);
         *self = other;
     }
     fn edit(&mut self, req: Request) -> Result<()> {
@@ -255,7 +261,8 @@ impl Editor {
             | Request::Recoveries
             | Request::Recover { .. }
             | Request::Forget { .. }
-            | Request::Backup => return Err("Nur über die Sicherung verfügbar.".into()),
+            | Request::Backup
+            | Request::Page => return Err("Nur über die Sicherung verfügbar.".into()),
             Request::Cut(cut) => self.cut(&cut)?,
             Request::Shift(shift) => {
                 self.shift(&shift)?;
@@ -343,6 +350,9 @@ impl Editor {
                 info.id = "measure.insert_many";
                 info.name_german = "Takte einfügen";
                 info.name_english = "Insert measures";
+                if let Some((ties, _)) = notes::release_ties(score, |bar| bar == after) {
+                    commands.insert(0, Box::new(ties));
+                }
                 self.session
                     .execute(Box::new(CommandGroup::new(info, commands)?))?;
             }
@@ -421,6 +431,7 @@ impl Editor {
                 let mut candidate = Self {
                     clipboard: None,
                     layout: Vec::new(),
+                    link: view::Link::default(),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
                     recovery: None,
@@ -441,207 +452,49 @@ impl Editor {
         Ok(())
     }
 
-    fn snapshot(&mut self) -> Result<Value> {
-        let doc = self.session.document();
-        let msg = "Diese Vorschau öffnet nur einfache Vélin-Klavierstücke mit 1 bis 256 Takten und Werten bis zur Vierundsechzigstel.";
-        let score = doc.scores.first().ok_or(msg)?;
-        let grid = TickGrid::new(score)?;
-        if doc.scores.len() != 1
-            || score.instruments.len() != 1
-            || !(1..=MAX_BARS).contains(&score.measures.len())
-            || score.instruments[0].profile_id != "piano"
-            || score.instruments[0].transposition != Transposition::IDENTITY
-            || !score.instruments[0].change_lane.is_empty()
-            || !score.time_tracks.is_empty()
-            || !score.form_links.is_empty()
-            || score.instruments[0].staves.len() != 2
-            || score.tuplets.iter().any(|t| !notes::is_triplet(t))
-            || score.measures.iter().any(|m| {
-                m.is_pickup()
-                    || m.is_unmeasured()
-                    || m.is_hidden_duration()
-                    || m.is_compensation()
-                    || m.left_barline() != Barline::Single
-                    || m.right_barline() != Barline::Single
-                    || m.effective_duration() != m.nominal().duration()
-            })
-        {
-            return Err(msg.into());
-        }
-        let mut bars = score
-            .measures
-            .iter()
-            .enumerate()
-            .map(|(i, m)| meter::bar(m.nominal(), grid.bounds()[i]))
-            .collect::<Result<Vec<_>>>()?;
-        let key_names = key::apply_to_bars(score, &mut bars)?;
-        self.layout.resize_with(2 * bars.len(), Default::default);
-        let mut notes = Vec::new();
-        let mut lines = Vec::with_capacity(2);
-        let ties = notes::Ties::new(score);
-        for (line, staff) in score.instruments[0].staves.iter().enumerate() {
-            let clef = if line == 0 {
-                Clef::G {
-                    line: 2,
-                    octave_shift: 0,
-                }
-            } else {
-                Clef::F {
-                    line: 4,
-                    octave_shift: 0,
-                }
-            };
-            if staff.measures.len() != bars.len()
-                || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
-                || staff.source.is_some()
-                || staff.clef_track.len() != 1
-                || staff.clef_track[0].clef != clef
-                || staff.clef_track[0].anchor != TimeAnchor::measure_start(score.measures[0].id())
-            {
-                return Err(msg.into());
+    fn handle(&mut self, bytes: &[u8]) -> Result<view::Reply> {
+        let reply = match serde_json::from_slice(bytes)? {
+            Request::Meter {
+                first,
+                last,
+                text,
+                preview: true,
+            } => meter::change(&mut self.session, first, last, &text, true)?,
+            Request::Key(params) if params.preview => key::change(&mut self.session, &params)?,
+            Request::Transpose(params) if params.preview => {
+                transpose::run(&mut self.session, &params)?
             }
-            let mut bars_of_line = Vec::with_capacity(bars.len());
-            for (bar, measure) in staff.measures.iter().enumerate() {
-                if measure.voices.voices[1..].iter().any(|v| !v.is_empty()) {
-                    return Err(msg.into());
-                }
-                let mut entries = Vec::new();
-                for e in &measure.voices.voices[0] {
-                    let tick = TickGrid::ticks(e.offset)?;
-                    let ticks = grid.duration(e)?;
-                    if !e.grace.is_empty()
-                        || e.tuplet_ids.len() > 1
-                        || matches!(&e.kind,EventKind::Rest(r) if r.kind!=RestKind::Normal)
-                    {
-                        return Err(msg.into());
-                    }
-                    let mut heights = Vec::new();
-                    let mut alterations = Vec::new();
-                    let (mut tied, mut held) = (Vec::new(), Vec::new());
-                    let middle = notes::middle(line);
-                    if let EventKind::Chord { heads } = &e.kind {
-                        for h in heads {
-                            let alter = h.written.alteration();
-                            if alter.denominator() != 1
-                                || !(-1..=1).contains(&alter.numerator())
-                                || heights.contains(&height(h))
-                                || !(-21..=21).contains(&height(h))
-                            {
-                                return Err(msg.into());
-                            }
-                            let step = middle - height(h) as i8;
-                            if ties.leaves(h.id()) {
-                                tied.push(step);
-                            }
-                            if ties.reaches(h.id()) {
-                                held.push(step);
-                            }
-                            heights.push(height(h));
-                            alterations.push(alter.numerator());
-                        }
-                    }
-                    let tuplet = match e.tuplet_ids.first() {
-                        Some(id) => {
-                            1 + score
-                                .tuplets
-                                .iter()
-                                .filter(|t| t.staff_id == staff.id())
-                                .filter(|t| t.start.measure_id() == Some(measure.measure_id))
-                                .position(|t| t.id() == *id)
-                                .ok_or(msg)?
-                        }
-                        None => 0,
-                    };
-                    notes.push(json!({"staff":line,"slot":grid.bounds()[bar]+tick,"length":e.base_value.exponent(),"ticks":ticks,"dotted":e.dots==Dots::ONE,"pitches":heights,"alterations":alterations,"tied":!tied.is_empty(),"held":!held.is_empty(),"triplet":tuplet>0}));
-                    entries.push(velin_layout::Entry {
-                        start: u16::try_from(tick)?,
-                        ticks: u16::try_from(ticks)?,
-                        base: e.base_value.exponent(),
-                        dotted: e.dots == Dots::ONE,
-                        heads: heights
-                            .iter()
-                            .zip(&alterations)
-                            .map(|(&h, &sign)| (middle - h as i8, sign as i8))
-                            .collect(),
-                        ties: tied,
-                        held,
-                        tuplet: u8::try_from(tuplet)?,
-                    });
-                }
-                entries.sort_by_key(|e| e.start);
-                bars_of_line.push(entries);
+            Request::Recovery { path } => self.start_recovery(path)?,
+            Request::Recoveries => self.recoveries()?,
+            Request::Recover { id } => {
+                self.recover(&id)?;
+                return Ok(view::Reply::View(Value::Null));
             }
-            lines.push((notes::middle(line), bars_of_line));
-        }
-        let views: Vec<velin_layout::Line> = lines.iter().map(|l| (l.0, &l.1[..])).collect();
-        velin_layout::layout_systems(&mut bars, &views);
-        let mut plans = Vec::with_capacity(2 * bars.len());
-        for (line, (middle, entries)) in lines.iter().enumerate() {
-            for (bar, entries) in entries.iter().enumerate() {
-                let cache = &mut self.layout[bars.len() * line + bar];
-                plans.push(serde_json::to_value(
-                    cache.update_bar(entries, &bars[bar], *middle)?,
-                )?);
+            Request::Forget { id } => self.forget(&id)?,
+            Request::Backup => self.backup_state(),
+            Request::Page => self.attach_page(),
+            Request::Shift(shift) => {
+                let before = self.session.revision().get();
+                let selection = self.shift(&shift)?;
+                self.track(recovery::Effect::Edit, before);
+                return Ok(view::Reply::View(selection));
             }
-        }
-        let bars = bars
-            .iter()
-            .zip(key_names)
-            .map(|(bar, name)| {
-                let mut value = serde_json::to_value(bar)?;
-                value["key_name"] = name.into();
-                value["key_glyphs"] = serde_json::to_value(bar.signature_glyphs())?;
-                Ok(value)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        Ok(
-            json!({"clip":self.clipboard.as_ref().map(|c|json!({"version":1,"staff":c.source_staff(),"count":c.count(),"ticks":c.duration()})),"bars":bars,"end":grid.end(),"marks":expression::snapshot(score)?,"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
-            "path":self.file.as_ref().map(|f|&f.0),"title":doc.metadata.title,"author":doc.metadata.author}),
-        )
-    }
-    pub(crate) fn request(&mut self, bytes: &[u8]) -> Value {
-        let result = serde_json::from_slice(bytes)
-            .map_err(Into::into)
-            .and_then(|r| match r {
-                Request::Meter {
-                    first,
-                    last,
-                    text,
-                    preview: true,
-                } => meter::change(&mut self.session, first, last, &text, true),
-                Request::Key(params) if params.preview => key::change(&mut self.session, &params),
-                Request::Transpose(params) if params.preview => {
-                    transpose::run(&mut self.session, &params)
-                }
-                Request::Recovery { path } => self.start_recovery(path),
-                Request::Recoveries => self.recoveries(),
-                Request::Recover { id } => self.recover(&id),
-                Request::Forget { id } => self.forget(&id),
-                Request::Backup => Ok(self.backup_state()),
-                Request::Shift(shift) => {
-                    let before = self.session.revision().get();
-                    let selection = self.shift(&shift)?;
-                    self.track(recovery::Effect::Edit, before);
-                    let mut view = self.snapshot()?;
-                    view["selection"] = selection;
-                    Ok(view)
-                }
-                _ => {
-                    let effect = match r {
-                        Request::New
-                        | Request::Create { .. }
-                        | Request::Open { .. }
-                        | Request::Save { .. }
-                        | Request::Discard => recovery::Effect::Settled,
-                        _ => recovery::Effect::Edit,
-                    };
-                    let before = self.session.revision().get();
-                    self.edit(r)?;
-                    self.track(effect, before);
-                    self.snapshot()
-                }
-            });
-        result.unwrap_or_else(|e| json!({"error":e.to_string()}))
+            request => {
+                let effect = match request {
+                    Request::New
+                    | Request::Create { .. }
+                    | Request::Open { .. }
+                    | Request::Save { .. }
+                    | Request::Discard => recovery::Effect::Settled,
+                    _ => recovery::Effect::Edit,
+                };
+                let before = self.session.revision().get();
+                self.edit(request)?;
+                self.track(effect, before);
+                return Ok(view::Reply::View(Value::Null));
+            }
+        };
+        Ok(view::Reply::Value(reply))
     }
 }
 
