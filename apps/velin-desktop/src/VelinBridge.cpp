@@ -53,9 +53,23 @@ int VelinBridge::position() const {
     return m_output.position();
 }
 
-void VelinBridge::viewport(qreal top, qreal span) {
+void VelinBridge::viewport(const QRectF& view, qreal unit, const QSizeF& endless) {
     if (m_page)
-        m_page->setViewport(top, span);
+        m_page->setViewport(view, unit, endless);
+}
+void VelinBridge::enableSettings(const QString& file) {
+    m_settings = std::make_unique<QSettings>(file, QSettings::IniFormat);
+}
+QVariantMap VelinBridge::settings() const {
+    const auto text =
+        m_settings ? m_settings->value(QStringLiteral("window")).toString() : QString();
+    return QJsonDocument::fromJson(text.toUtf8()).object().toVariantMap();
+}
+void VelinBridge::remember(const QVariantMap& values) {
+    const auto text = QJsonDocument(QJsonObject::fromVariantMap(values));
+    if (m_settings)
+        m_settings->setValue(QStringLiteral("window"),
+                             QString::fromUtf8(text.toJson(QJsonDocument::Compact)));
 }
 void VelinBridge::attachPage(QObject* parent) {
     auto* item = qobject_cast<QQuickItem*>(parent);

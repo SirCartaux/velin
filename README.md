@@ -37,7 +37,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Taktart in der Werkzeugleiste oder / | Zum Beispiel `7/8 2+2+3` eingeben, Geltungsbereich prüfen und übernehmen. Die Taktzahl bleibt erhalten. Zu lange Noten werden vorab gemeldet. |
 | − / = / + | Erniedrigen, auflösen oder erhöhen |
 | Esc, dann Notenkopf anklicken | Auswählen und unter Eigenschaften Tonhöhe oder Dauer ändern |
-| ↑ / ↓ | Gewählte Note oder Auswahl um einen Halbton verschieben und hören. Ohne gewählte Note die Zeile wechseln. |
+| ↑ / ↓ | Gewählte Note oder Auswahl um einen Halbton verschieben und hören, beim Schreiben sofort die zuletzt gesetzte Note. Ohne Note die Zeile wechseln. |
 | ⌘↑ / ⌘↓ | Zeile immer wechseln |
 | ⇧↑ / ⇧↓ | Gewählte Note um eine Tonstufe verschieben |
 | Klick auf eine Note beim Spielen oder in der Pause | Note wählen. Beim Spielen geht es sofort dort weiter, sonst startet die Leertaste dort. |
@@ -50,17 +50,20 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Eigenschaften → Zwischenablage | Halb oder doppelt so lange einsetzen. Der Zielbereich muss frei sein und kein Wert darf kürzer als eine Vierundsechzigstel werden. |
 | Rückschritt | Kopf entfernen, letzten Kopf in Pause verwandeln oder Pause löschen |
 | / | Ausdruck öffnen. Beispiele sind mf, ff, tempo 120, rit 90, accel 140, a tempo, fermate 150% und takt 8. |
-| Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Esc stoppt. |
+| Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Nach einer Pause beginnt die Leertaste wieder an der letzten Startstelle. Esc stoppt. |
 | Umschalt-Klick im Auswahlmodus, dann / | Gabelziel wählen und mit p < f oder f > p bestätigen. Bei einer Note ist deren Ende das Ziel. |
 | /vorschlag, /vorschlag cis d, /vorschlag lang e+g, /nachschlag c h | Kurzer oder langer Vorschlag und Nachschlag an der gewählten Note, mit eigenen Tönen oder dem oberen Nachbarton. /ohne vorschlag entfernt ihn. |
 | Klick auf den Titel oder unten auf Titel | Werktitel und Komponist bearbeiten |
-| Ansicht unten rechts | Seite, Fokus oder Druckprobe wählen. Esc verlässt die Druckprobe. |
+| Ansicht unten rechts | Seite, Fortlaufend (alles in einer Zeile ohne Umbruch), Fokus oder Druckprobe wählen. Export und Druckprobe behalten die Seiten. Esc verlässt die Druckprobe. |
+| Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
 | Öffnen | Auch MusicXML (`.musicxml`, `.xml`, `.mxl`) und MIDI (`.mid`). Ein Bericht nennt, was nicht übernommen wurde. Die Quelldatei bleibt unverändert. |
 | Mischer, Knopf unter dem Namen eines Zugs | Klang von Vélin oder ein installiertes Audio-Unit-Instrument wählen. „Fenster öffnen“ zeigt die Regler des Instruments. VST3 fehlt noch. |
 | Mischer, Regler „Hall“ | Anteil des Instruments am Hall. Der Zug „Hall“ regelt den Raum insgesamt. Doppelklick stellt bei jedem Regler die Vorgabe her. |
 | Export | PDF, SVG, PNG mit 300 dpi und durchsichtigem Grund, WAV mit 24 oder 16 Bit, MusicXML, MXL und MIDI |
+
+Darstellung, Ansicht, Zoom, Vorhören, Tempo, Metronom und offene Bereiche bleiben über das Beenden hinaus erhalten (`Einstellungen.ini` im Datenordner der App).
 
 ### Mit einem Beispiel beginnen
 

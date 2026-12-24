@@ -7,6 +7,8 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QRectF>
+#include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
 class ScorePage;
@@ -33,7 +35,11 @@ class VelinBridge final : public QObject {
     /// Genaue Schreibposition des hörbaren Tons.
     Q_INVOKABLE double place() const;
     Q_INVOKABLE bool hasOutput() const;
-    Q_INVOKABLE void viewport(qreal top, qreal span);
+    Q_INVOKABLE void viewport(const QRectF& view, qreal unit, const QSizeF& endless);
+    /// Grundeinstellungen des Programms, leer ohne enableSettings.
+    Q_INVOKABLE QVariantMap settings() const;
+    Q_INVOKABLE void remember(const QVariantMap& values);
+    void enableSettings(const QString& file);
     Q_INVOKABLE void attachPage(QObject* parent);
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
     Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24);
@@ -65,6 +71,7 @@ class VelinBridge final : public QObject {
     QJsonObject ask(const QJsonObject& command);
     PianoOutput m_output;
     QTimer m_previewStop;
+    std::unique_ptr<QSettings> m_settings;
     std::unique_ptr<Instruments> m_instruments;
     QThreadPool m_exports;
     bool m_exporting = false;

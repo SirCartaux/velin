@@ -486,6 +486,12 @@ Der Satz steht in `velin-layout/src/grace.rs`: 70 % Größe, eigener Platz vor d
 
 Kopieren, Verteilen, Transponieren und MusicXML nehmen die Gruppen mit. Beim Export trägt ein Nachschlag `steal-time-previous`. Offen sind Vorlagen, freie Werte, eigene Zeichen an kleinen Noten und das Anklicken einzelner kleiner Noten.
 
+### DEC-0054 — Fortlaufende Ansicht, Trackpad und Einstellungen
+
+Die Ansicht „Fortlaufend“ ist eine Eigenschaft der Ansicht im Kern (`Lens::endless`), kein zweiter Satz: `layout_endless` nutzt dieselben Regeln, setzt aber alle Takte in natürlicher Breite in eine Zeile. Das Dokument ändert sich nicht. Der Export schaltet für die Ausgabe auf Seiten zurück. Die Zeichenfläche bleibt in beiden Achsen auf den sichtbaren Ausschnitt begrenzt.
+
+Fingerbewegungen verschieben das Blatt unmittelbar auf beiden Achsen, weil Qts eigenes Scrollen auf eine Achse einrastet. Einstellungen liegen als eine JSON-Zeile in `Einstellungen.ini`, nur `main.cpp` schaltet sie ein. Tests und Smoke-Test berühren sie nie.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

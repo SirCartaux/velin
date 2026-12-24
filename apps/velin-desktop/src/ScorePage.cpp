@@ -41,20 +41,30 @@ ScorePage::ScorePage(QQuickItem* parent) : QQuickPaintedItem(parent) {
 }
 // Keep the texture bounded even for a 256-bar score. The extra space lets
 // small scrolls reuse the existing texture without repainting.
-void ScorePage::setViewport(qreal top, qreal span) {
+void ScorePage::setViewport(const QRectF& view, qreal unit, const QSizeF& endless) {
     const auto w = parentItem()->width();
     const auto h = parentItem()->height();
-    if (w <= 0 || h <= 0 || span <= 0)
+    if (w <= 0 || h <= 0 || view.height() <= 0 || unit <= 0)
         return;
-    const auto first = std::clamp(top, 0., h);
-    const auto last = std::clamp(top + span, 0., h);
     constexpr qreal buffer = 192;
-    const auto extent = std::min(h, std::ceil(span + 2 * buffer));
-    if (width() == w && height() == extent && y() <= first && last <= y() + height() &&
-        y() + height() <= h)
+    const auto fit = [](qreal from, qreal span, qreal whole, qreal room) {
+        const auto extent = std::min(whole, std::ceil(span + 2 * room));
+        return std::pair{std::clamp(std::floor(from - room), 0., whole - extent), extent};
+    };
+    const auto [top, tall] = fit(view.top(), view.height(), h, buffer);
+    const auto [left, wide] = fit(view.left(), view.width(), w, view.width() / 2);
+    const auto inside = [](qreal from, qreal span, qreal at, qreal extent, qreal whole) {
+        return std::clamp(from, 0., whole) >= at &&
+               std::clamp(from + span, 0., whole) <= at + extent && at + extent <= whole;
+    };
+    if (unit == m_unit && endless == m_endless && size() == QSizeF(wide, tall) &&
+        inside(view.top(), view.height(), y(), tall, h) &&
+        inside(view.left(), view.width(), x(), wide, w))
         return;
-    setY(std::clamp(std::floor(first - buffer), 0., h - extent));
-    setSize({w, extent});
+    m_unit = unit;
+    m_endless = endless;
+    setPosition({left, top});
+    setSize({wide, tall});
     update();
 }
 int ScorePage::barStart(int bar) const {
@@ -214,12 +224,13 @@ qreal ScorePage::staffY(int row, int staff) const {
 void ScorePage::drawSystem(QPainterPath& lines, int row) {
     const auto [first, count] = m_systems.at(row);
     const qreal left = row == 0 ? m_frame.left : m_frame.further;
+    const qreal end = m_geometry.at(first + count - 1)[QStringLiteral("right")].toDouble();
     const auto staves = static_cast<int>(m_frame.staves.size());
     for (int staff = 0; staff < staves; ++staff) {
         const auto& line = m_frame.staves.at(staff);
         const auto y = staffY(row, staff);
         for (int i = -2; i <= 2; ++i)
-            stroke(lines, {left, y + i * sp}, {1040, y + i * sp}, 0.1 * sp);
+            stroke(lines, {left, y + i * sp}, {end, y + i * sp}, 0.1 * sp);
         // Wechselt eine Zeile den Schlüssel, nennt ihn jeder Takt selbst.
         const auto look = [&](int bar) {
             return m_geometry.at(bar)[QStringLiteral("clefs")].toArray().at(staff).toObject();
@@ -608,12 +619,20 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, bool p
     painter.scale(scale, scale);
     painter.setRenderHint(QPainter::Antialiasing);
     if (paper)
-        painter.fillRect(QRectF(0, 0, pageWidth, pageHeight),
+        painter.fillRect(m_endless.isEmpty() ? QRectF(0, 0, pageWidth, pageHeight)
+                                             : QRectF({}, m_endless),
                          dark ? QColor(48, 48, 48) : QColor(Qt::white));
     const QColor ink = dark ? QColor(245, 245, 245) : QColor(23, 23, 23);
     painter.fillPath(page == 0 ? m_header : m_runningTitle, ink);
     const auto count = static_cast<int>(m_geometry.size());
     const auto staves = static_cast<int>(m_frame.staves.size());
+    // Eine Endloszeile zeichnet nur die sichtbaren Takte.
+    const auto seen = m_endless.isEmpty() ? QRectF() : painter.clipBoundingRect();
+    const auto hidden = [&](int i) {
+        return !seen.isEmpty() &&
+               (m_geometry.at(i)[QStringLiteral("right")].toDouble() < seen.left() - 60 ||
+                m_geometry.at(i)[QStringLiteral("origin")].toDouble() > seen.right() + 120);
+    };
     for (int row = 0; row < m_systems.size(); ++row) {
         if (m_layout.at(row).page != page)
             continue;
@@ -624,7 +643,8 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, bool p
             painter.save();
             painter.translate(0, staffY(row, staff));
             for (int i = first; i < first + bars; ++i)
-                painter.fillPath(m_bars.at(staff * count + i), ink);
+                if (!hidden(i))
+                    painter.fillPath(m_bars.at(staff * count + i), ink);
             painter.restore();
         }
     }
@@ -632,14 +652,17 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, bool p
 void ScorePage::paint(QPainter* painter) {
     if (m_bars.size() != m_geometry.size() * m_frame.staves.size())
         return;
-    const auto h = std::round(width() * pageHeight / pageWidth);
+    const auto whole = parentItem()->width();
+    const auto h = m_endless.isEmpty() ? std::round(whole * pageHeight / pageWidth)
+                                       : m_endless.height() * m_unit;
+    painter->setClipRect(QRectF({}, size()));
     for (int page = 0; page < pages(); ++page) {
         const qreal top = page * (h + 24) - y();
         if (top + h <= 0 || top >= height())
             continue;
         painter->save();
-        painter->translate(0, top);
-        draw(*painter, width() / pageWidth, m_dark, page);
+        painter->translate(-x(), top);
+        draw(*painter, m_unit, m_dark, page);
         painter->restore();
     }
 }

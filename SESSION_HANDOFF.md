@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Fortlaufende Ansicht, Trackpad, Einstellungen (DEC-0054): `layout_endless` in `velin-layout`, `Lens::endless`, `ScorePage::setViewport` mit Ausschnitt in beiden Achsen, `zoomAt`, `push`, `habits`, `recall` in `Main.qml`. Leertaste beginnt nach einer Pause wieder bei `playedFrom`. Test `flowsZoomsAndRemembers`. Offen: Prüfung mit echten Fingern auf dem Trackpad.
 - Fertig: Der Desktop sichert ungespeicherte Änderungen im Hintergrund und bietet sie beim Start als Kopie an (DEC-0033). Schreiber und Suche in `crates/velin-session/src/autosave.rs`, Journal in `crates/velin-format/src/journal.rs`, Anbindung in `crates/velin-ui-bridge/src/editor/recovery.rs`, Dialog `recoveryDialog` und Warnleiste `backupWarning` in `Main.qml`.
 - Ablage: `AppLocalDataLocation/Recovery`. Smoke-Test und Tests nutzen diesen Ordner nie. Tests rufen `VelinBridge::enableRecovery` mit einem temporären Ordner auf.
 - Offen in X01-03: „Vergleichen“ bei Fremdfassungen, Lesemodus für einen zweiten Schreiber, Aktualisierung des Ordnerformats, Prüfung mit echtem vollem Datenträger, Windows und Ubuntu.

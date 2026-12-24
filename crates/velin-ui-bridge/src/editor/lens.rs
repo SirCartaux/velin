@@ -11,6 +11,8 @@ pub(super) struct Lens {
     pub(super) written: bool,
     /// Leere Takte eines Auszugs einzeln statt zusammengefasst.
     pub(super) single: bool,
+    /// Alles in einer fortlaufenden Zeile.
+    pub(super) endless: bool,
 }
 #[derive(Deserialize)]
 pub(super) struct Look {
@@ -20,6 +22,8 @@ pub(super) struct Look {
     written: bool,
     #[serde(default)]
     single: bool,
+    #[serde(default)]
+    endless: bool,
 }
 
 impl Lens {
@@ -35,6 +39,7 @@ impl Lens {
             part,
             written: look.written,
             single: look.single,
+            endless: look.endless,
         })
     }
     /// Gezeigtes Instrument, sofern es noch besetzt ist.

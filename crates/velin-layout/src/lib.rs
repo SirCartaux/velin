@@ -383,6 +383,13 @@ pub fn space_systems(bars: &mut [Bar]) {
 /// four bars and even spacing; denser ones follow the notes. `inset` moves
 /// the first and all further systems to the right, for instrument names.
 pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
+    layout(bars, lines, inset, false);
+}
+/// All bars in one endless row, each at its natural width.
+pub fn layout_endless(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
+    layout(bars, lines, inset, true);
+}
+fn layout(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], endless: bool) {
     for i in 1..bars.len() {
         let (before, next) = bars.split_at_mut(i);
         let own = &mut before[i - 1];
@@ -391,7 +398,7 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
         own.turns = turns.map(|(k, (_, b))| (k, b.glyph, 0., b.y)).collect();
     }
     if bars.iter().all(|b| b.block == 1) {
-        return layout_rows(bars, lines, inset);
+        return layout_rows(bars, lines, inset, endless);
     }
     // Jeder Block wird wie ein Takt gesetzt, danach teilen sich seine Takte
     // die Breite. So bleiben Klick, Cursor und Wiedergabemarke eindeutig.
@@ -408,7 +415,7 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
     };
     let entries: Vec<_> = lines.iter().map(|l| (l.0, own(l.1))).collect();
     let views: Vec<Line> = entries.iter().map(|l| (l.0, &l.1[..])).collect();
-    layout_rows(&mut heads, &views, inset);
+    layout_rows(&mut heads, &views, inset, endless);
     for (head, &i) in heads.iter().zip(&kept) {
         let count = usize::from(head.block);
         if count == 1 {
@@ -445,7 +452,7 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
         }
     }
 }
-fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
+fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], endless: bool) {
     let demands: Vec<_> = bars
         .iter()
         .enumerate()
@@ -494,10 +501,10 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
         let mut fine = demands[begin].fine;
         let mut used = lead + gate(&bars[begin]) + 46. + demands[begin].lead + demands[begin].width;
         let mut end = begin + 1;
-        while end < bars.len() && end < begin + ROW {
+        while end < bars.len() && (endless || end < begin + ROW) {
             fine |= demands[end].fine;
             used += cost(&bars[end]) + 46. + demands[end].lead + demands[end].width;
-            if fine && used > room {
+            if !endless && fine && used > room {
                 fine = demands[begin..end].iter().any(|d| d.fine);
                 break;
             }
@@ -513,10 +520,16 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
                     }
             })
             .collect();
-        let available = room - lead - costs.iter().map(|c| c + 46.).sum::<f64>();
+        let natural = |i: usize| demands[i].width.max(0.6 * f64::from(bars[i].ticks));
+        let available = if endless {
+            (begin..end).map(natural).sum()
+        } else {
+            room - lead - costs.iter().map(|c| c + 46.).sum::<f64>()
+        };
         // Auch ruhige Takte weichen ab, sobald ein Kopf sonst anstieße.
         let ticks = (begin..end).map(|i| f64::from(bars[i].ticks)).sum::<f64>();
         let per_tick = available / ticks;
+        fine |= endless;
         fine |= (begin..end).any(|i| {
             let share = |tick: u16| f64::from(tick) * per_tick * (1. - 22. / available);
             let ends = demands[i].gaps.iter().map(|g| g.0).skip(1);
@@ -525,7 +538,9 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
             gaps.any(|((gap, end), least)| *least > HEAD && share(end - gap.0) < *least)
         });
         let weight = |i: usize| {
-            if fine {
+            if endless {
+                natural(i)
+            } else if fine {
                 demands[i].width
             } else {
                 f64::from(bars[i].ticks)

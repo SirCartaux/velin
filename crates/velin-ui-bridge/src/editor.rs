@@ -364,6 +364,7 @@ impl Editor {
         other.recovery = self.recovery.take();
         other.bank = self.bank.take();
         other.hall = self.hall;
+        other.lens.endless = self.lens.endless;
         other.link = std::mem::take(&mut self.link);
         *self = other;
     }

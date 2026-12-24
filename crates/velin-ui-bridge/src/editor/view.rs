@@ -419,7 +419,12 @@ impl Editor {
             let part = score.instruments[part].id();
             rests::gather(score, &grid, part, &lines, &labels, self.unfold, &mut bars)?;
         }
-        velin_layout::layout_systems(&mut bars, &views, ensemble::inset(score, &self.lens));
+        let inset = ensemble::inset(score, &self.lens);
+        if self.lens.endless {
+            velin_layout::layout_endless(&mut bars, &views, inset);
+        } else {
+            velin_layout::layout_systems(&mut bars, &views, inset);
+        }
         for (line, (middle, entries)) in lines.iter().enumerate() {
             for (bar, entries) in entries.iter().enumerate() {
                 self.layout[bars.len() * line + bar].update_bar(

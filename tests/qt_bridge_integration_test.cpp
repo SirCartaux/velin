@@ -55,6 +55,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void changesTheClef();
     void exchangesMusicXml();
     void hostsAudioUnits();
+    void flowsZoomsAndRemembers();
     void continuesFromTheChosenNote();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
@@ -1529,6 +1530,109 @@ void QtBridgeIntegrationTest::hostsAudioUnits() {
     QVERIFY(bridge.request(QStringLiteral(R"({"op":"voices","strip":0})"))
                 .contains(QStringLiteral("QUJD")));
 #endif
+}
+
+void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
+    const QTemporaryDir directory;
+    const auto file = directory.filePath(QStringLiteral("Einstellungen.ini"));
+    const auto open = [&](VelinBridge& bridge, QQmlEngine& engine) {
+        bridge.enableSettings(file);
+        engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+        QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                             VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+        return std::unique_ptr<QObject>(component.create());
+    };
+    {
+        VelinBridge bridge;
+        QQmlEngine engine;
+        const auto root = open(bridge, engine);
+        auto* window = qobject_cast<QQuickWindow*>(root.get());
+        QVERIFY(window);
+        window->resize(1200, 850);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        // Direkt nach dem Setzen verschieben die Pfeiltasten den neuen Ton.
+        const auto pitch = [&](quint32 index) {
+            const auto events = window->property("stateData").value<QJSValue>().property("events");
+            return events.property(index).property("pitches").property(0).toInt();
+        };
+        for (const auto key : {Qt::Key_N, Qt::Key_C, Qt::Key_D})
+            QTest::keyClick(window, key);
+        const auto before = pitch(1);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Up);
+        QCOMPARE(pitch(1), before + 1);
+        QCOMPARE(pitch(0), before - 1);
+        QVERIFY(window->property("writing").toBool());
+        QCOMPARE(window->property("slot").toInt(), 96);
+        for (int i = 0; i < 30; ++i)
+            QTest::keyClick(window, Qt::Key_C + i % 4);
+        QTest::keyClick(window, Qt::Key_Escape);
+        // Fortlaufend steht alles in einer Zeile, die Seiten kommen zurück.
+        const auto rows = [&] {
+            return window->property("systems").value<QJSValue>().property("length").toInt();
+        };
+        const auto pages = rows();
+        QVERIFY(pages > 1);
+        window->setProperty("viewMode", 3);
+        QCOMPARE(rows(), 1);
+        auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+        auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+        QVERIFY(sheet && area && sheet->width() > 2 * area->width());
+        if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+            QTest::qWait(250);
+            window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + "-flow.png");
+        }
+        // Zwei Finger schieben schräg, Spreizen vergrößert unter dem Zeiger.
+        const QPointF at(500, 400);
+        const auto wheel = [&](QPoint by, Qt::ScrollPhase phase) {
+            QWheelEvent event(at, window->mapToGlobal(at), by, by * 2, Qt::NoButton, Qt::NoModifier,
+                              phase, false);
+            QCoreApplication::sendEvent(window, &event);
+        };
+        // Der Ansichtswechsel rückt den Cursor erst danach ins Bild.
+        QTRY_VERIFY(area->property("contentX").toDouble() > 0);
+        area->setProperty("contentX", 200);
+        area->setProperty("contentY", 0);
+        wheel({0, 0}, Qt::ScrollBegin);
+        for (int i = 0; i < 6; ++i) {
+            QTest::qWait(16);
+            wheel({-20, 15}, Qt::ScrollUpdate);
+        }
+        wheel({0, 0}, Qt::ScrollEnd);
+        QCOMPARE(area->property("contentX").toDouble(), 320.);
+        QCOMPARE(area->property("contentY").toDouble(), 0.);
+        wheel({30, -20}, Qt::ScrollUpdate);
+        QCOMPARE(area->property("contentX").toDouble(), 290.);
+        QCOMPARE(area->property("contentY").toDouble(), 20.);
+        const auto point = [&] {
+            return sheet->mapFromScene(at) / sheet->property("unit").toDouble();
+        };
+        const auto under = point();
+        const auto zoom = window->property("zoom").toDouble();
+        const auto pinch = [&](Qt::NativeGestureType type, double value) {
+            QNativeGestureEvent event(type, QPointingDevice::primaryPointingDevice(), 2, at, at,
+                                      window->mapToGlobal(at), value, {});
+            QCoreApplication::sendEvent(window, &event);
+        };
+        pinch(Qt::BeginNativeGesture, 0);
+        for (int i = 0; i < 5; ++i)
+            pinch(Qt::ZoomNativeGesture, 0.05);
+        pinch(Qt::EndNativeGesture, 0);
+        QVERIFY(window->property("zoom").toDouble() > 1.2 * zoom);
+        QVERIFY(std::abs(point().x() - under.x()) < 1);
+        window->setProperty("dark", true);
+        // Eine PDF entsteht trotzdem mit Seitenumbrüchen.
+        window->setProperty("viewMode", 0);
+        QCOMPARE(rows(), pages);
+        window->setProperty("viewMode", 3);
+    }
+    VelinBridge bridge;
+    QQmlEngine engine;
+    const auto root = open(bridge, engine);
+    QVERIFY(root);
+    QVERIFY(root->property("dark").toBool());
+    QCOMPARE(root->property("viewMode").toInt(), 3);
+    QVERIFY(root->property("zoom").toDouble() > 1.2);
 }
 
 void QtBridgeIntegrationTest::continuesFromTheChosenNote() {

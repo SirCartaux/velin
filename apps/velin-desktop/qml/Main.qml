@@ -50,7 +50,7 @@ Window {
     }
     function look(part,written) {
         const from=line, others=frame.part===null
-        if(!send({op:"lens",part:part,written:written,single:restsSingle}))return false
+        if(!send({op:"lens",part:part,written:written,single:restsSingle,endless:viewMode===3}))return false
         const here=frame.staves.findIndex(s=>s.instrument===from.instrument && s.part===from.part)
         if(here>=0){if(here!==staff)staff=here}
         else {staff=0;step=line.home}
@@ -81,6 +81,7 @@ Window {
     function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,dark && !proof)}
     onViewModeChanged: {
         if(proof) {propertiesOpen=false; writing=false; stopPlayback()}
+        if(!!frame.endless!==(viewMode===3))send({op:"lens",part:frame.part,written:frame.written,single:restsSingle,endless:viewMode===3})
         refreshPaper()
         area.forceActiveFocus()
         Qt.callLater(keepVisible)
@@ -118,17 +119,17 @@ Window {
     }
     // Ein gewählter Kopf oder alle Töne eines Bereichs, danach erklingt es neu.
     function nudge(down) {
-        const single=rangeEnd<=slot
-        const pitch=single ? chosenPitch:null, end=rangeEnd
-        const before=selected ? selected.pitches.slice():[]
-        if(!send({op:"nudge",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd),pitch:pitch,down:down}))return
+        const single=writing || rangeEnd<=slot, at=writing ? signed.slot:slot
+        const before=writing ? signed.pitches.slice():selected ? selected.pitches.slice():[], end=rangeEnd
+        const pitch=!single ? null:writing ? before.reduce((a,b)=>Math.abs(b-step)<Math.abs(a-step) ? b:a):chosenPitch
+        if(!send({op:"nudge",staff:staff,voice:voice,slot:at,last:writing ? at:Math.max(slot,rangeEnd),pitch:pitch,down:down}))return
         if(!single)rangeEnd=end
         else {
-            const moved=selected.pitches.filter(p=>!before.includes(p))
+            const moved=(writing ? signed:selected).pitches.filter(p=>!before.includes(p))
             if(moved.length)step=moved[0]
         }
         keepVisible()
-        if(preview)warning=velinBridge.play(slot,1,staff)
+        if(preview)warning=velinBridge.play(at,1,staff)
     }
     function shiftNotes(change) {
         if(!selected){warning="Wähle zuerst eine Note oder einen Bereich.";return}
@@ -225,6 +226,7 @@ Window {
     property bool playing: false
     property bool paused: false
     property int playingSlot: -1
+    property int playedFrom: 0
     property real playingAt: 0
     property real speed: 1
     // Schleife, Klick und Einzähler gelten nur beim Hören.
@@ -310,19 +312,21 @@ Window {
         playingSlot=-1
     }
     function play(fromBeginning) {
-        if(playing && !fromBeginning) {
-            if(velinBridge.pause(!paused))paused=!paused
+        if(playing && !paused && !fromBeginning) {
+            if(velinBridge.pause(true))paused=true
             else {stopPlayback();warning="Das Audiogerät ist nicht verfügbar."}
             return
         }
+        // Nach der Pause geht es wieder dort los, wo zuletzt gestartet wurde.
+        const again=paused && !fromBeginning ? playedFrom:-1
         stopPlayback()
         if(!formReady())return
         // Ein gewählter Bereich begrenzt die Wiedergabe.
         const stop=fromBeginning ? null:rangeStop
-        const start=stop===null && (fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>slot)) ? 0:slot
+        const start=again>=0 ? again:stop===null && (fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>slot)) ? 0:slot
         velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:countIn,stop:stop}))
         warning=velinBridge.play(start,speed,-1)
-        if(!warning){playingSlot=start;playingAt=start;playing=true;keepVisible()}
+        if(!warning){playedFrom=start;playingSlot=start;playingAt=start;playing=true;keepVisible()}
     }
     // Eine andere Stelle zu wählen beendet die Pause, weiter geht es von dort.
     Connections {
@@ -337,6 +341,8 @@ Window {
             if(pos<0){root.stopPlayback();return}
             const at=Math.min(root.stateData.end-0.001,velinBridge.place())
             root.playingAt=at
+            // Die Endloszeile gleitet unter der Linie mit.
+            if(root.frame.endless && !area.moving && Date.now()-area.touchedAt>1500)area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,sheet.x+sheet.unit*sheet.flow(at)-area.width*0.35))
             const now=Math.floor(at)
             if(root.playingSlot!==now){root.playingSlot=now;root.keepVisible()}
         }
@@ -519,7 +525,7 @@ Window {
     }
     function resetPosition() {
         accidental=null; dotted=false; triplet=false; staff = 0; voice = 0; slot = 0; step = 0; writing = false; rest = false
-        area.contentX = 0; area.contentY = 0; viewMode=0
+        area.contentX = 0; area.contentY = 0; viewMode=viewMode===3 ? 3:0
     }
     function proceed(action) {
         if (action === "open") openDialog.open()
@@ -573,6 +579,7 @@ Window {
         }
         const target = sheet.y + sheet.unit * (playing ? sheet.yPos(active,0)+placeOf(activeRow).height/2:sheet.yPos(active,staff))
         const cx=sheet.x+sheet.unit*sheet.xPos(active)
+        if(playing && !paused && frame.endless)return
         if(cx<area.contentX+16 || cx>area.contentX+area.width-32)
             area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,cx-area.width/2))
         if(viewMode===1)return
@@ -581,13 +588,34 @@ Window {
         if (target < area.contentY+40) area.contentY = Math.max(0,target-90)
     }
     function changeZoom(delta) {
-        zoom = Math.max(0.7,Math.min(1.6,Math.round((zoom+delta)*10)/10))
-        Qt.callLater(keepVisible)
+        zoomAt(Math.round((zoom+delta)*10)/10,Qt.point(area.width/2,area.height/2))
+    }
+    // Der Punkt unter dem Zeiger bleibt beim Vergrößern stehen.
+    function zoomAt(next,point) {
+        const x=(area.contentX+point.x-sheet.x)/sheet.unit, y=(area.contentY+point.y-sheet.y)/sheet.unit
+        zoom=Math.max(0.3,Math.min(4,next))
+        area.touchedAt=Date.now()
+        const clamp=(at,size,span,before,after)=>Math.max(-before,Math.min(Math.max(0,size-span)+after,at))
+        area.contentX=clamp(sheet.x+x*sheet.unit-point.x,area.contentWidth,area.width,area.leftMargin,area.rightMargin)
+        area.contentY=clamp(sheet.y+y*sheet.unit-point.y,area.contentHeight,area.height,area.topMargin,area.bottomMargin)
+    }
+    // Grundeinstellungen überdauern das Beenden.
+    property bool ready: false
+    readonly property var habits: ({dark:dark,reduce:reduce,view:viewMode===2 ? 0:viewMode,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed})
+    onHabitsChanged: if(ready)velinBridge.remember(habits)
+    function recall() {
+        const own=velinBridge.settings()
+        dark=own.dark ?? dark; reduce=own.reduce ?? reduce; zoom=own.zoom ?? zoom
+        preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; speed=own.speed ?? speed
+        restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
+        viewMode=own.view ?? viewMode
+        ready=true
     }
     Component.onCompleted: {
         velinBridge.attachPage(sheet)
         area.updateViewport()
         send({op:"state"})
+        recall()
         Qt.callLater(recoveryDialog.offer,false)
     }
     onDarkChanged: refreshPaper()
@@ -625,7 +653,12 @@ Window {
                 if(root.send({op:"midi",path:path}))root.warning="MIDI gespeichert."
                 return
             }
-            root.warning=velinBridge.exportPage(selectedFile,selectedNameFilter.index===4 ? 16:24)
+            // Seiten entstehen immer mit Umbrüchen, auch aus der Endloszeile.
+            const endless=root.frame.endless, look=e=>root.send({op:"lens",part:root.frame.part,written:root.frame.written,single:root.restsSingle,endless:e})
+            if(endless){look(false);area.updateViewport()}
+            const answer=velinBridge.exportPage(selectedFile,selectedNameFilter.index===4 ? 16:24)
+            if(endless)look(true)
+            root.warning=answer
         }
     }
     MessageDialog {
@@ -2221,10 +2254,42 @@ Window {
     }
     Flickable {
         id: area
+        objectName: "scoreArea"
         y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)
-        function updateViewport(){velinBridge.viewport(contentY-sheet.y,height)}
+        function updateViewport(){velinBridge.viewport(Qt.rect(contentX-sheet.x,contentY-sheet.y,width,height),sheet.unit,root.frame.endless ? Qt.size(sheet.span,sheet.tall):Qt.size(0,0))}
         onContentYChanged:updateViewport()
+        onContentXChanged:updateViewport()
+        onWidthChanged:updateViewport()
         onHeightChanged:updateViewport()
+        // Zwei Finger schieben frei in jede Richtung, auch über den Rand.
+        flickableDirection: Flickable.HorizontalAndVerticalFlick
+        leftMargin: width*0.4; rightMargin: width*0.4; bottomMargin: height*0.4
+        PinchHandler {
+            target: null
+            onScaleChanged: delta=>root.zoomAt(root.zoom*delta,area.mapFromItem(null,centroid.scenePosition))
+        }
+        // Beide Achsen folgen den Fingern unmittelbar, ohne Einrasten.
+        property real touchedAt: 0
+        function push(dx,dy) {
+            touchedAt=Date.now()
+            const clamp=(at,size,span,before,after)=>Math.max(-before,Math.min(Math.max(0,size-span)+after,at))
+            if(dx)contentX=clamp(contentX-dx,contentWidth,width,leftMargin,rightMargin)
+            if(dy)contentY=clamp(contentY-dy,contentHeight,height,topMargin,bottomMargin)
+        }
+        WheelHandler {
+            id: fingers
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event=>{
+                const by=event.pixelDelta.y || event.angleDelta.y/2
+                if(event.modifiers & Qt.ControlModifier)root.zoomAt(root.zoom*Math.exp(by*0.01),area.mapFromItem(null,fingers.point.scenePosition))
+                else area.push(0,by)
+            }
+        }
+        WheelHandler {
+            orientation: Qt.Horizontal
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event=>{if(!(event.modifiers & Qt.ControlModifier))area.push(event.pixelDelta.x || event.angleDelta.x/2,0)}
+        }
         contentWidth: Math.max(width,sheet.width+48)
         contentHeight: Math.max(height,sheet.height+sheet.y+24)
         boundsBehavior: Flickable.StopAtBounds
@@ -2273,7 +2338,7 @@ Window {
             else if (key===Qt.Key_Right) root.navigate(1)
             else if (key===Qt.Key_Up || key===Qt.Key_Down) {
                 if(event.modifiers & Qt.ShiftModifier) root.moveNote(key===Qt.Key_Up ? 1:-1)
-                else if(!root.writing && root.chosenPitch!==null)root.nudge(key===Qt.Key_Down)
+                else if(root.writing ? !!root.signed:root.chosenPitch!==null)root.nudge(key===Qt.Key_Down)
                 else root.selectLine(root.staff+(key===Qt.Key_Up ? -1:1))
             }
             else if (key===Qt.Key_Delete || key===Qt.Key_Backspace) root.erase()
@@ -2302,15 +2367,20 @@ Window {
         Item {
             id: sheet
             objectName: "sheet"
-            width: Math.round(Math.max(680,Math.min(area.width-64,1120))*root.zoom)
-            readonly property int pageHeight: Math.round(width*297/210)
+            // Breite und Höhe der Endloszeile in Seiteneinheiten.
+            readonly property real span: root.stateData.bars.length ? root.stateData.bars[root.stateData.bars.length-1].right+80:1120
+            readonly property real tall: root.placeOf(0).top+root.placeOf(0).height+150
+            readonly property real unit: Math.round(Math.max(680,Math.min(area.width-64,1120))*root.zoom)/1120
+            width: root.frame.endless ? span*unit:1120*unit
+            readonly property int pageHeight: Math.round(root.frame.endless ? tall*unit:width*297/210)
+            onSpanChanged:area.updateViewport()
+            onTallChanged:area.updateViewport()
             height: root.pages*(pageHeight+24)-24
             onHeightChanged:area.updateViewport()
             onWidthChanged:area.updateViewport()
             onYChanged:area.updateViewport()
             x: Math.round((area.contentWidth-width)/2)
             y: root.viewMode===1 ? Math.max(24,area.height/2-(root.placeOf(0).top+root.placeOf(0).height/2)*unit):24
-            readonly property real unit: width/1120
             property var ghost: null
             property var drop: null
             function xPos(t) {
@@ -2379,7 +2449,8 @@ Window {
                 y: (sheet.yPos(root.slot,root.staff)-32)*sheet.unit
                 height: 64*sheet.unit
                 width: (root.writing ? 2:24)*sheet.unit
-                color: root.ink; opacity: root.writing ? 1:0.13
+                radius: root.writing ? 0:4; color: root.writing ? root.ink:"transparent"
+                border.color: root.ink; border.width: root.writing ? 0:1.5
             }
             Repeater {
                 model: !root.proof && root.rangeEnd>root.slot && (!root.playing || root.paused) ? root.systems.length:0
@@ -2391,7 +2462,7 @@ Window {
                     x: (sheet.xPos(first)-6)*sheet.unit
                     width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
                     y: (sheet.yPos(first,root.staff)-32)*sheet.unit
-                    height: 64*sheet.unit; color: root.ink; opacity:0.11
+                    height: 64*sheet.unit; radius: 4; color: "transparent"; border.color: root.ink; border.width: 1.5
                 }
             }
             Repeater {
@@ -2686,7 +2757,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
-            text: root.warning || (!root.playing && root.stateData.form ? "Takt "+(root.stateData.form.bar+1)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+(!root.writing && root.chosenPitch!==null ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
+            text: root.warning || (!root.playing && root.stateData.form ? "Takt "+(root.stateData.form.bar+1)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10
@@ -2776,12 +2847,13 @@ Window {
             Tool {objectName:"ensembleButton";visible:root.width>=860;text:"Besetzung"; hint:"Instrumente hinzufügen und ordnen (/besetzung)"; enabled:!root.proof; onClicked:ensembleDialog.open()}
             Tool {text:"Titel"; hint:"Werktitel und Autor bearbeiten"; enabled:!root.proof; onClicked:root.editCredits()}
             Tool {
-                text:["Seite","Fokus","Druckprobe"][root.viewMode]+"  ▴"; hint:"Ansicht wählen"
+                text:["Seite","Fokus","Druckprobe","Fortlaufend"][root.viewMode]+"  ▴"; hint:"Ansicht wählen"
                 onClicked:views.open()
                 Menu {
                     id:views
                     y:-height
                     MenuItem { text:"Seite"; onTriggered:root.viewMode=0 }
+                    MenuItem { text:"Fortlaufend"; onTriggered:root.viewMode=3 }
                     MenuItem { text:"Fokus"; onTriggered:root.viewMode=1 }
                     MenuItem { text:"Druckprobe"; onTriggered:root.viewMode=2 }
                 }
