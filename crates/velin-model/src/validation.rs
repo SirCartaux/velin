@@ -627,6 +627,11 @@ fn validate_form_links(
             return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
         }
 
+        let returns = matches!(link.kind, FormLinkKind::DaCapo | FormLinkKind::DalSegno);
+        if link.until.is_some() && !returns {
+            return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
+        }
+
         let target_kind = match link.target {
             Some(target_id) => {
                 let Some(target) = links.get(&target_id) else {
@@ -645,13 +650,14 @@ fn validate_form_links(
             | FormLinkKind::DoubleSegno
             | FormLinkKind::DoubleCoda => target_kind.is_none(),
             FormLinkKind::Volta => target_kind == Some(FormLinkKind::Repeat),
+            // Ohne Ziel bleibt der Sprung offen, die Formanalyse meldet ihn.
             FormLinkKind::DalSegno => matches!(
                 target_kind,
-                Some(FormLinkKind::Segno | FormLinkKind::DoubleSegno)
+                None | Some(FormLinkKind::Segno | FormLinkKind::DoubleSegno)
             ),
             FormLinkKind::ToCoda => matches!(
                 target_kind,
-                Some(FormLinkKind::Coda | FormLinkKind::DoubleCoda)
+                None | Some(FormLinkKind::Coda | FormLinkKind::DoubleCoda)
             ),
         };
         if !target_matches {

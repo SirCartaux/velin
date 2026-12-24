@@ -50,14 +50,14 @@ pub struct Player {
     next: usize,
     active: [Voice; VOICES],
     count: usize,
-    frames: Vec<u64>,
+    line: Timeline,
     frame: u64,
     end: u64,
 }
 impl Player {
-    pub fn new(timeline: Timeline) -> Self {
+    pub fn new(mut timeline: Timeline) -> Self {
         let mut queue = Vec::with_capacity(timeline.notes.len());
-        for note in timeline.notes {
+        for note in std::mem::take(&mut timeline.notes) {
             let frequency = 440. * 2f64.powf((f64::from(note.midi) - 69.) / 12.);
             let (ds, dc) = (TAU * frequency / f64::from(RATE)).sin_cos();
             let pan = ((f32::from(note.midi) - 60.) / 96.).clamp(-0.4, 0.4);
@@ -86,19 +86,16 @@ impl Player {
             next: 0,
             active: [Voice::default(); VOICES],
             count: 0,
-            frames: timeline.frames,
             frame: 0,
             end: timeline.end,
+            line: timeline,
         }
     }
     pub fn remaining(&self) -> u64 {
         self.end.saturating_sub(self.frame)
     }
     pub fn slot(&self) -> usize {
-        self.frames
-            .partition_point(|&f| f <= self.frame)
-            .saturating_sub(1)
-            .min(self.frames.len().saturating_sub(2))
+        self.line.slot(self.frame)
     }
     /// Fill interleaved stereo frames. Any tail after the piece is silent.
     pub fn render(&mut self, buffer: &mut [f32]) -> usize {
@@ -145,6 +142,7 @@ mod tests {
     fn fading(velocity: u8, settle: u8) -> Player {
         Player::new(Timeline {
             frames: vec![0; 129],
+            spans: vec![(0, 0)],
             notes: vec![Note {
                 midi: 69,
                 start: 123,

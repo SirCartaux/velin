@@ -63,6 +63,17 @@ impl<'a> Sheet<'a> {
         let tick = u16::try_from(slot - bar.start).unwrap_or(bar.ticks);
         (bar.row, bar.x(tick.min(bar.ticks)))
     }
+    /// System und Taktstriche links und rechts eines Zeitpunkts.
+    #[must_use]
+    pub fn walls(&self, slot: usize) -> (usize, f64, f64) {
+        let bar = &self.bars[self.bar(slot)];
+        let left = if bar.first {
+            bar.origin - 14.
+        } else {
+            bar.left
+        };
+        (bar.row, left, bar.right)
+    }
     fn row(&self, row: usize) -> std::ops::Range<usize> {
         let start = self.bars.partition_point(|b| b.row < row);
         start..self.bars.partition_point(|b| b.row <= row)

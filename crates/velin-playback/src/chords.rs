@@ -1,41 +1,35 @@
 //! Begleitung aus Akkordsymbolen nach N09. Ein Akkord gilt bis zum nächsten
 //! Symbol desselben Instruments, „N.C.“ beendet ihn.
-use crate::level::Levels;
-use crate::{Clock, Note, Result};
-use velin_model::{Mark, MarkParameters, MarkScope, PlaybackMode, Score};
+use crate::{Context, Cut, Note, Result};
+use velin_model::{MarkParameters, MarkScope, PlaybackMode, Score};
 use velin_notation::ChordSymbol;
 
+/// Akkorde eines Abschnitts, höchstens bis zum letzten Einsatz `last`.
 pub(crate) fn play(
     score: &Score,
-    mut chords: Vec<(usize, &Mark)>,
-    clock: &Clock,
-    levels: &Levels,
-    start: usize,
+    context: &Context<'_>,
+    cut: Cut,
     last: usize,
 ) -> Result<Vec<Note>> {
-    chords.sort_by_key(|c| (c.0, c.1.creation_order));
-    let heard = levels.heard();
-    let origin = clock.starts[start];
+    let clock = &context.clock;
+    let origin = clock.starts[cut.from];
+    let chords = &context.chords;
     let mut notes = Vec::new();
     for (i, &(from, mark)) in chords.iter().enumerate() {
         let MarkParameters::Text(text) = &mark.parameters else {
             continue;
         };
         let next = chords[i + 1..].iter().find(|c| c.1.scope == mark.scope);
-        let to = next.map_or(last, |c| c.0).min(last);
-        if mark.playback != PlaybackMode::On || to <= start.max(from) {
+        let to = next.map_or(last, |c| c.0).min(last).min(cut.to);
+        if mark.playback != PlaybackMode::On || to <= cut.from.max(from) {
             continue;
         }
         let MarkScope::Instrument { instrument_id } = mark.scope else {
             return Err("Instrument fehlt");
         };
-        let mut staff = 0;
-        for part in &score.instruments {
-            if part.id() == instrument_id {
-                break;
-            }
-            staff += part.staves.len();
-        }
+        let parts = score.instruments.iter();
+        let before = parts.take_while(|part| part.id() != instrument_id);
+        let staff = before.map(|part| part.staves.len()).sum();
         let pitches = ChordSymbol::parse(text).pitches();
         let mut keys = Vec::new();
         for pitch in pitches.map_err(|_| "Akkord nicht spielbar")? {
@@ -47,7 +41,7 @@ pub(crate) fn play(
         // Gleiche Töne klingen nur einmal.
         keys.sort_unstable();
         keys.dedup();
-        let (velocity, settle) = heard.at(staff, 0, from, 0);
+        let (velocity, settle) = context.heard.at(staff, 0, from, 0);
         for midi in keys {
             notes.push(Note {
                 start: clock.starts[from].saturating_sub(origin),

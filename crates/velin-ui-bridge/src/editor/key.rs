@@ -100,20 +100,23 @@ pub(super) fn apply_to_bars(score: &Score, bars: &mut [Bar]) -> Result<Vec<Strin
 pub(super) fn remove_bar(score: &Score, bar: usize) -> Result<Box<dyn EditCommand>> {
     let target = score.measures.get(bar).ok_or("Der Takt fehlt.")?;
     let delete = DeleteMeasureCommand::new(score.id(), target.id());
+    let mut steps: Vec<Box<dyn EditCommand>> =
+        super::form::without(score, bar)?.into_iter().collect();
     let starts_here = score.instruments[0].staves[0]
         .key_track
         .iter()
         .any(|change| change.anchor.measure_id() == Some(target.id()));
-    if !starts_here || bar == 0 {
+    if (!starts_here || bar == 0) && steps.is_empty() {
         return Ok(Box::new(delete));
     }
     // Der Bereich endet hinter dem Takt, dort wird die Tonart neu gesetzt.
-    let keys = SetKeyCommand::plan(score, bar, &[at_bar(score, bar - 1)])?;
+    if starts_here && bar > 0 {
+        let keys = SetKeyCommand::plan(score, bar, &[at_bar(score, bar - 1)])?;
+        steps.push(Box::new(keys));
+    }
     let metadata = delete.metadata();
-    Ok(Box::new(CommandGroup::new(
-        metadata,
-        vec![Box::new(keys), Box::new(delete)],
-    )?))
+    steps.push(Box::new(delete));
+    Ok(Box::new(CommandGroup::new(metadata, steps)?))
 }
 
 pub(super) fn change(session: &mut DocumentSession, params: &Params) -> Result<Value> {

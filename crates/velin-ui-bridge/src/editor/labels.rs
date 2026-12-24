@@ -160,6 +160,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
             mark["runs"] = runs.0.into();
         }
     }
+    form(marks, sheet);
     for mark in marks.iter_mut().filter(|m| m["kind"] == "tempo") {
         let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
         let (row, x) = sheet.at(slot);
@@ -179,6 +180,82 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
         runs.add(&text, (start, y), CHORD, fonts::Style::Bold);
         mark["runs"] = runs.0.into();
         mark["box"] = json!([x, y - 18.5, frame, 24.]);
+    }
+}
+/// Klammern, Sprünge und ihre Ziele über der obersten Zeile.
+fn form(marks: &mut [Value], sheet: &mut Sheet<'_>) {
+    // Alle Klammern eines Systems teilen sich eine Höhe.
+    let mut lines: BTreeMap<usize, f64> = BTreeMap::new();
+    for mark in marks.iter().filter(|m| m["kind"] == "volta") {
+        let (first, left, _) = sheet.walls(number(mark, "slot"));
+        let (last, _, right) = sheet.walls(number(mark, "end") - 1);
+        for row in first..=last {
+            let (start, stop) = sheet.edges(row);
+            let from = if row == first { left } else { start - 14. };
+            let to = if row == last { right } else { stop };
+            let y = sheet.free(0, row, (from, to), true, (40., 16., 2.));
+            let line = lines.entry(row).or_insert(y);
+            *line = line.min(y);
+        }
+    }
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "volta") {
+        let (slot, end) = (number(mark, "slot"), number(mark, "end"));
+        let (first, left, _) = sheet.walls(slot);
+        let (last, _, right) = sheet.walls(end - 1);
+        let text = mark["value"].as_str().unwrap_or("").to_owned();
+        let mut strokes = Vec::new();
+        for row in first..=last {
+            let (start, stop) = sheet.edges(row);
+            let from = if row == first { left + 2. } else { start - 14. };
+            let to = if row == last { right - 2. } else { stop };
+            let y = lines[&row];
+            sheet.take(0, row, (from, to), true, y - 17.);
+            strokes.push(json!([row, from, y - 16., to, y - 16.]));
+            if row == first {
+                strokes.push(json!([row, from, y - 16., from, y - 1.]));
+                let mut runs = fonts::Runs::default();
+                runs.add(&text, (from + 6., y - 1.), 15., fonts::Style::Roman);
+                mark["runs"] = runs.0.into();
+                mark["y"] = y.into();
+            }
+            if row == last && mark["closed"] == true {
+                strokes.push(json!([row, to, y - 16., to, y - 1.]));
+            }
+        }
+        mark["strokes"] = strokes.into();
+    }
+    for mark in marks.iter_mut() {
+        let text = mark["value"].as_str().unwrap_or("").to_owned();
+        let target = mark["kind"] == "segno" || mark["kind"] == "coda";
+        let ends = mark["kind"] == "jump" || mark["kind"] == "times";
+        if !target && !ends {
+            continue;
+        }
+        let style = if target {
+            fonts::Style::Music
+        } else {
+            fonts::Style::Bold
+        };
+        let (size, height) = if target { (27., 24.) } else { (16., 13.) };
+        let width = if target {
+            22.
+        } else {
+            fonts::width(&text, size, style)
+        };
+        let (row, x) = if target {
+            let (row, left, _) = sheet.walls(number(mark, "slot"));
+            (row, left - 4.)
+        } else {
+            let (row, _, right) = sheet.walls(number(mark, "end") - 1);
+            (row, right - width)
+        };
+        let y = sheet.free(0, row, (x, x + width), true, (36., height, 4.));
+        sheet.take(0, row, (x, x + width), true, y - height);
+        mark["x"] = x.into();
+        mark["y"] = y.into();
+        // Ein Zeichen am Taktende darf in ein anderes System gehören.
+        mark["row"] = row.into();
+        mark["runs"] = json!([[x, y, size, text, style as u8]]);
     }
 }
 /// Freier Platz über der Zeile. Lange Texte rücken vom Rand nach innen.

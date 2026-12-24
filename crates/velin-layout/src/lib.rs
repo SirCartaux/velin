@@ -52,6 +52,11 @@ pub struct Bar {
     pub after: f64,
     /// Rhythmic columns as tick and page position, including the bar's end.
     pub columns: Vec<(u16, f64)>,
+    /// Whether a repeat opens in front of this bar or closes behind it.
+    pub open: bool,
+    pub close: bool,
+    /// Left edge of the opening sign.
+    pub open_x: f64,
     /// Chord symbols as line, tick and width, only for spacing.
     #[serde(skip)]
     pub labels: Vec<(usize, u16, u16)>,
@@ -93,6 +98,9 @@ impl Bar {
             first: true,
             after: 387.,
             columns: vec![(0, 190.), (ticks, 190. + 25. * f64::from(ticks / EIGHTH))],
+            open: false,
+            close: false,
+            open_x: 169.,
             labels: Vec::new(),
         })
     }
@@ -196,6 +204,8 @@ struct Demand {
     /// Room in front of the first onset beyond the usual margin.
     lead: f64,
 }
+/// Room of a repeat sign, in page units.
+const GATE: f64 = 16.;
 /// Notehead with its minimum distance, in page units.
 const HEAD: f64 = 13.;
 /// Natural width of an eighth in dense systems.
@@ -248,6 +258,12 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
         let own = bar.labels.iter().filter(|l| l.0 == line);
         let texts = own.map(|l| (l.1, 0., f64::from(l.2)));
         fine |= spread(texts.collect(), bar.ticks, &mut gaps, &mut least).1;
+    }
+    if bar.close {
+        // Zwei Punkte und der dicke Strich stehen noch im Takt.
+        let last = gaps.len() - 1;
+        gaps[last].1 += GATE;
+        least[last] += GATE;
     }
     Demand {
         lead,
@@ -334,10 +350,12 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
         (true, false) => 27.,
         (true, true) => 39.,
     };
-    let cost = |b: &Bar| {
+    let change = |b: &Bar| {
         let width = b.signature_width();
         meter(b) + if width > 0. { width + 8. } else { 0. }
     };
+    let gate = |b: &Bar| if b.open { GATE } else { 0. };
+    let cost = |b: &Bar| change(b) + gate(b);
     // Clef and meter already reserve 50 units at the start of a system.
     let lead = |b: &Bar| match b.signature_width() {
         0. => 0.,
@@ -351,7 +369,7 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
         let room = 871. - inset;
         let lead = lead(&bars[begin]);
         let mut fine = demands[begin].fine;
-        let mut used = lead + 46. + demands[begin].lead + demands[begin].width;
+        let mut used = lead + gate(&bars[begin]) + 46. + demands[begin].lead + demands[begin].width;
         let mut end = begin + 1;
         while end < bars.len() && end < begin + ROW {
             fine |= demands[end].fine;
@@ -363,7 +381,14 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
             end += 1;
         }
         let costs: Vec<_> = (begin..end)
-            .map(|i| demands[i].lead + if i == begin { 0. } else { cost(&bars[i]) })
+            .map(|i| {
+                demands[i].lead
+                    + if i == begin {
+                        gate(&bars[i])
+                    } else {
+                        cost(&bars[i])
+                    }
+            })
             .collect();
         let available = room - lead - costs.iter().map(|c| c + 46.).sum::<f64>();
         // Auch ruhige Takte weichen ab, sobald ein Kopf sonst anstieße.
@@ -396,7 +421,13 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
             b.meter_x = if k == 0 {
                 141. + inset + lead
             } else {
-                b.origin - demands[begin + k].lead - (meter(b) + 20.) / 2. - 5.
+                b.origin - demands[begin + k].lead - gate(b) - (meter(b) + 20.) / 2. - 5.
+            };
+            // Ohne Wechsel sitzt der Beginn auf dem Taktstrich.
+            b.open_x = if k > 0 && change(b) == 0. {
+                x
+            } else {
+                b.origin - demands[begin + k].lead - GATE - 14.
             };
             let span = width - 22.;
             let need = &demands[begin + k];

@@ -91,6 +91,8 @@ impl Editor {
                 "version": 1, "staff": c.source_staff(), "count": c.count(), "ticks": c.duration()
             })),
             "end": view.end,
+            "form": form::problem(&self.session.document().scores[0]),
+            "repeats": !self.linear,
             "marks": view.marks,
             "undo": self.session.can_undo(),
             "redo": self.session.can_redo(),
@@ -223,7 +225,6 @@ impl Editor {
             || !(1..=MAX_BARS).contains(&score.measures.len())
             || score.instruments.iter().any(|i| !i.change_lane.is_empty())
             || !score.time_tracks.is_empty()
-            || !score.form_links.is_empty()
             || score.tuplets.iter().any(|t| !notes::is_triplet(t))
             || score.measures.iter().any(|m| {
                 m.is_pickup()
@@ -393,7 +394,9 @@ impl Editor {
         }
         let views: Vec<velin_layout::Line> = lines.iter().map(|l| (l.0, &l.1[..])).collect();
         let labels = expression::read(score, self.lens.written)?;
-        let labels = expression::within(labels, &shown);
+        let mut labels = expression::within(labels, &shown);
+        labels.extend(form::labels(score, &grid));
+        form::barlines(score, &grid, &mut bars);
         for mark in labels.iter().filter(|m| m["kind"] == "chord") {
             let place = |key: &str| mark[key].as_u64().unwrap_or(0) as usize;
             let bar = grid.locate(place("slot"))?.0;

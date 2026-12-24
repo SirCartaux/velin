@@ -3,6 +3,7 @@ mod arrange;
 mod ensemble;
 mod expression;
 mod fonts;
+mod form;
 mod key;
 mod labels;
 mod lens;
@@ -139,6 +140,12 @@ enum Request {
     Text(texts::Text),
     /// Verteilt Silben auf die Noten einer Stimme.
     Lyrics(lyrics::Lyrics),
+    /// Setzt Wiederholungen, Klammern und Sprünge.
+    Form(form::Change),
+    /// Folgt beim Hören der Form oder spielt jeden Takt einmal.
+    Repeats {
+        on: bool,
+    },
     /// Lässt Akkordsymbole als Begleitung klingen.
     Listen {
         on: bool,
@@ -241,6 +248,8 @@ pub(crate) struct Editor {
     clipboard: Option<velin_command::PianoClip>,
     layout: Vec<velin_layout::MeasureCache>,
     lens: lens::Lens,
+    /// Hören ohne Wiederholungen und Sprünge.
+    linear: bool,
     link: view::Link,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
@@ -271,6 +280,7 @@ impl Editor {
             clipboard: None,
             layout: Vec::new(),
             lens: lens::Lens::default(),
+            linear: false,
             link: view::Link::default(),
             session,
             file: None,
@@ -444,6 +454,8 @@ impl Editor {
             Request::Lyrics(text) => {
                 lyrics::write(&mut self.session, &text)?;
             }
+            Request::Form(change) => form::change(&mut self.session, &change)?,
+            Request::Repeats { on } => self.linear = !on,
             Request::Listen { on } => texts::listen(&mut self.session, on)?,
             Request::Realize { lane, slot } => texts::realize(&mut self.session, lane, slot)?,
             Request::Undo => {
@@ -477,6 +489,7 @@ impl Editor {
                     clipboard: None,
                     layout: Vec::new(),
                     lens: lens::Lens::default(),
+                    linear: false,
                     link: view::Link::default(),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
@@ -584,9 +597,12 @@ impl Editor {
         let score = self.session.document().scores.first()?;
         let first = self.lens.staves(score).start;
         let preview = preview.map(|staff| staff + first);
-        velin_playback::Timeline::piano(score, start, speed, preview)
-            .ok()
-            .map(velin_audio::Player::new)
+        let timeline = if preview.is_some() {
+            velin_playback::Timeline::piano(score, start, speed, preview)
+        } else {
+            velin_playback::Timeline::play(score, start, speed, !self.linear)
+        };
+        timeline.ok().map(velin_audio::Player::new)
     }
 }
 

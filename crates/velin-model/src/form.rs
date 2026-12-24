@@ -74,6 +74,15 @@ pub enum FormLinkKind {
     DoubleCoda,
 }
 
+/// Punkt, an dem der Rückweg nach D.C. oder D.S. endet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum JumpEnd {
+    /// Bis zum Fine.
+    Fine,
+    /// Bis „Zur Coda“, danach weiter in der Coda.
+    Coda,
+}
+
 /// Ein Formeintrag beziehungsweise eine Formverbindung.
 ///
 /// Formeinträge tragen stabile Identitäten und Zeitanker. Die spätere
@@ -95,6 +104,9 @@ pub struct FormLink {
     pub repeat_count: Option<u8>,
     /// Durchlaufnummern einer Volte.
     pub volta_numbers: Vec<u8>,
+    /// Endpunkt des Rückwegs, nur bei D.C. und D.S.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<JumpEnd>,
 }
 
 impl FormLink {
@@ -109,6 +121,7 @@ impl FormLink {
             target: None,
             repeat_count: None,
             volta_numbers: Vec::new(),
+            until: None,
         }
     }
 

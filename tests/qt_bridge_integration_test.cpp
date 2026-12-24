@@ -46,6 +46,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void opensParts();
     void writesSigns();
     void writesTexts();
+    void buildsForm();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -1273,6 +1274,69 @@ void QtBridgeIntegrationTest::buildsEnsembles() {
 }
 
 // Auszug und geschriebene Ansicht: eigene Musik, Vorzeichnung und Rückweg.
+void QtBridgeIntegrationTest::buildsForm() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1400, 950);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto state = [&] {
+        return root->property("stateData").value<QJSValue>().toVariant().toMap();
+    };
+    const auto command = [&](int first, int last, const char* text) {
+        root->setProperty("slot", (first - 1) * 192);
+        root->setProperty("rangeEnd", last > first ? (last - 1) * 192 : -1);
+        QMetaObject::invokeMethod(root.get(), "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+        QCOMPARE(root->property("warning").toString(), QString());
+    };
+    const auto bar = [&](int number, const char* key) {
+        return state()
+            .value(QStringLiteral("bars"))
+            .toList()
+            .at(number - 1)
+            .toMap()
+            .value(QLatin1String(key))
+            .toBool();
+    };
+    QTest::keyClick(window, Qt::Key_N);
+    for (int i = 0; i < 32; ++i)
+        QTest::keyClick(window, Qt::Key_C + i % 5);
+    QTest::keyClick(window, Qt::Key_N);
+    command(2, 3, "Wiederholung");
+    QVERIFY(bar(2, "open") && bar(3, "close"));
+    command(3, 3, "klammer 1");
+    command(4, 4, "klammer 2");
+    command(5, 5, "segno");
+    command(6, 6, "zur coda");
+    command(7, 7, "d.s. al coda");
+    // Ohne Ziel nennt die Statuszeile den Sprung und nichts spielt.
+    QCOMPARE(state().value(QStringLiteral("form")).toMap().value(QStringLiteral("bar")).toInt(), 5);
+    QMetaObject::invokeMethod(root.get(), "play", Q_ARG(QVariant, true));
+    QVERIFY(root->property("warning").toString().contains(QStringLiteral("Coda")));
+    QVERIFY(!root->property("playing").toBool());
+    QCOMPARE(root->property("slot").toInt(), 5 * 192);
+    root->setProperty("warning", QString());
+    command(8, 8, "coda");
+    QVERIFY(!state().value(QStringLiteral("form")).toMap().contains(QStringLiteral("bar")));
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-form.png"));
+    }
+    // Ein eigener Schalter überspringt alle Rückläufe beim Hören.
+    auto* repeats = root->findChild<QObject*>(QStringLiteral("repeatsItem"));
+    QVERIFY(repeats);
+    QMetaObject::invokeMethod(repeats, "triggered");
+    QCOMPARE(state().value(QStringLiteral("repeats")).toBool(), false);
+    command(1, 8, "ohne form");
+    QVERIFY(!bar(3, "close"));
+}
 void QtBridgeIntegrationTest::writesTexts() {
     VelinBridge bridge;
     QQmlEngine engine;

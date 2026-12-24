@@ -250,10 +250,33 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
     if (staves > 1)
         stroke(lines, {left, top - 2 * sp}, {left, staffY(row, staves - 1) + 2 * sp}, 0.16 * sp);
     for (int k = 0; k < count; ++k) {
-        const qreal x = m_geometry.at(first + k)[QStringLiteral("right")].toDouble();
-        for (const auto& [from, to] : m_frame.lines)
-            stroke(lines, {x, staffY(row, from) - 2 * sp}, {x, staffY(row, to) + 2 * sp},
-                   0.16 * sp);
+        const auto bar = m_geometry.at(first + k);
+        const qreal x = bar[QStringLiteral("right")].toDouble();
+        const bool close = bar[QStringLiteral("close")].toBool();
+        const auto wall = [&](qreal at, qreal width) {
+            for (const auto& [from, to] : m_frame.lines)
+                stroke(lines, {at, staffY(row, from) - 2 * sp}, {at, staffY(row, to) + 2 * sp},
+                       width * sp);
+        };
+        const auto dots = [&](qreal at) {
+            for (int staff = 0; staff < staves; ++staff)
+                appendGlyph(lines, QStringLiteral("\uE043"), at, staffY(row, staff) + 2 * sp);
+        };
+        if (bar[QStringLiteral("open")].toBool()) {
+            const qreal at = bar[QStringLiteral("open_x")].toDouble();
+            wall(at + 0.25 * sp, 0.5);
+            wall(at + 0.98 * sp, 0.16);
+            dots(at + 1.4 * sp);
+        }
+        const bool final = first + k + 1 == m_geometry.size();
+        if (close || final) {
+            wall(x - 0.25 * sp, 0.5);
+            wall(x - 0.98 * sp, 0.16);
+        } else {
+            wall(x, 0.16);
+        }
+        if (close)
+            dots(x - 1.85 * sp);
     }
     for (const auto& group : m_frame.groups) {
         const qreal from = staffY(row, group.from) - 2 * sp;
@@ -354,7 +377,7 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         const auto kind = m.value(QStringLiteral("kind")).toString();
         const auto value = m.value(QStringLiteral("value")).toString();
         const int staff = m.value(QStringLiteral("staff")).toInt();
-        const int system = m_rows.at(barIndex(slot));
+        const int system = m.value(QStringLiteral("row")).toInt(m_rows.at(barIndex(slot)));
         auto& expression = m_expression[system];
         const qreal x = column(slot);
         const qreal y = staffY(system, staff);
@@ -387,6 +410,13 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                    frame.bottomRight() + QPointF(half, 0), width);
             stroke(expression, frame.topLeft(), frame.bottomLeft(), width);
             stroke(expression, frame.topRight(), frame.bottomRight(), width);
+        }
+        for (const auto& piece : m.value(QStringLiteral("strokes")).toArray()) {
+            const auto line = piece.toArray();
+            const int row = line.at(0).toInt();
+            const qreal middle = staffY(row, staff);
+            stroke(m_expression[row], {line.at(1).toDouble(), middle + line.at(2).toDouble()},
+                   {line.at(3).toDouble(), middle + line.at(4).toDouble()}, 0.13 * sp);
         }
         for (const auto& piece : m.value(QStringLiteral("dashes")).toArray()) {
             const auto dash = piece.toArray();

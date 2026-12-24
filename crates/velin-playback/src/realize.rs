@@ -1,8 +1,8 @@
 //! Ausführung der geschriebenen Noten: Haltebögen, klingende Längen,
 //! Akzente, Legatobögen, Verzierungen, Tremoli und Atemzeichen.
-use crate::level::{Heard, Levels};
-use crate::{Clock, Note, RATE, Result, Timing};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use crate::level::Heard;
+use crate::{Clock, Cut, Note, RATE, Result, Timing};
+use std::collections::{BTreeMap, HashMap};
 use velin_model::{
     Event, EventKind, Mark, MarkAnchor, MarkKind, MarkParameters, ObjectId, PlaybackMode, Score,
     TickGrid,
@@ -66,6 +66,10 @@ pub(crate) struct Piece<'a> {
     sounds: Vec<Sound<'a>>,
     index: HashMap<ObjectId, usize>,
     ties: HashMap<ObjectId, ObjectId>,
+    /// Kopf zu dem Kopf, der ihn gebunden hält.
+    held: HashMap<ObjectId, ObjectId>,
+    /// Kopf zu seinem Einsatz.
+    homes: HashMap<ObjectId, usize>,
     /// Längster Einsatz je Zeile und Beginn, auch Pausen.
     spans: Vec<HashMap<usize, usize>>,
     last: usize,
@@ -113,14 +117,23 @@ impl<'a> Piece<'a> {
             .marks
             .iter()
             .filter(|m| m.kind == MarkKind::Tie && m.playback != PlaybackMode::Off);
+        let ties: HashMap<_, _> = ties
+            .filter_map(|m| match m.anchor {
+                MarkAnchor::TwoHeads { first, second } => Some((first, second)),
+                _ => None,
+            })
+            .collect();
+        let mut homes = HashMap::new();
+        for (i, sound) in sounds.iter().enumerate() {
+            for item in pitches(sound.event) {
+                homes.insert(item?.0, i);
+            }
+        }
         Ok(Self {
             index: index.map(|(i, s)| (s.event.id(), i)).collect(),
-            ties: ties
-                .filter_map(|m| match m.anchor {
-                    MarkAnchor::TwoHeads { first, second } => Some((first, second)),
-                    _ => None,
-                })
-                .collect(),
+            held: ties.iter().map(|(a, b)| (*b, *a)).collect(),
+            ties,
+            homes,
             sounds,
             spans,
             last,
@@ -223,8 +236,7 @@ impl<'a> Piece<'a> {
     }
 
     /// Kurzes Hörbeispiel eines Einsatzes.
-    pub fn sample(&self, staff: usize, slot: usize, levels: &Levels) -> Vec<Note> {
-        let heard = levels.heard();
+    pub fn sample(&self, staff: usize, slot: usize, heard: &Heard) -> Vec<Note> {
         let here = |s: &&Sound| s.staff == staff && s.from == slot;
         let sounds = self.sounds.iter().filter(here);
         sounds
@@ -242,34 +254,29 @@ impl<'a> Piece<'a> {
             .collect()
     }
 
-    /// Alle Noten ab `start`, Frames zählen ab dort.
-    pub fn play(
-        &mut self,
-        score: &Score,
-        clock: &Clock,
-        levels: &Levels,
-        start: usize,
-    ) -> Result<Vec<Note>> {
+    /// Ordnet gemeinsame Unterbrechungen, sobald alle Zeichen gelesen sind.
+    pub fn settle(&mut self) {
         self.pauses.sort_unstable();
         self.pauses.dedup();
-        let held: HashSet<_> = self.ties.values().copied().collect();
-        let mut homes = HashMap::new();
-        for (i, sound) in self.sounds.iter().enumerate() {
-            for item in pitches(sound.event) {
-                homes.insert(item?.0, i);
-            }
-        }
+    }
+    /// Alle Noten eines Abschnitts, Frames zählen ab dessen Beginn.
+    pub fn play(&self, score: &Score, clock: &Clock, heard: &Heard, cut: Cut) -> Result<Vec<Note>> {
         let keys = Keys::new(score);
-        let heard = levels.heard();
-        let origin = clock.starts[start];
+        let origin = clock.starts[cut.from];
         let mut notes = Vec::new();
         for (i, sound) in self.sounds.iter().enumerate() {
+            if sound.from >= cut.to || (cut.fresh && sound.from < cut.from) {
+                continue;
+            }
             let voice = sound.event.voice.index();
             let level = heard.at(sound.staff, voice, sound.from, sound.signs.accent);
             let top = pitches(sound.event).flatten().map(|p| p.1).max();
             for item in pitches(sound.event) {
                 let (head, midi) = item?;
-                if held.contains(&head) {
+                // Nach einem Sprung fehlt der haltende Ton, dann erklingt
+                // der gebundene Kopf neu.
+                let source = self.held.get(&head).and_then(|h| self.homes.get(h));
+                if source.is_some_and(|&s| !cut.fresh || self.sounds[s].from >= cut.from) {
                     continue;
                 }
                 // Gebundene Köpfe erklingen als ein Anschlag, der letzte
@@ -278,15 +285,15 @@ impl<'a> Piece<'a> {
                 while let Some((&next, &home)) = self
                     .ties
                     .get(&link)
-                    .and_then(|next| Some((next, homes.get(next)?)))
+                    .and_then(|next| Some((next, self.homes.get(next)?)))
                 {
-                    if home <= end {
+                    if home <= end || self.sounds[home].from >= cut.to {
                         break;
                     }
                     (end, link) = (home, next);
                 }
                 let tail = &self.sounds[end];
-                if tail.to <= start {
+                if tail.to <= cut.from {
                     continue;
                 }
                 let release = self.release(clock, end, midi);
@@ -305,13 +312,18 @@ impl<'a> Piece<'a> {
                     let near = |by| keys.neighbour(score, sound, head, midi, by);
                     decorate(&mut notes, &note, ornament, near);
                 } else {
-                    self.sustain(&mut notes, &note, clock, sound.from, tail.to, &heard, sound);
+                    self.sustain(&mut notes, &note, clock, sound.from, tail.to, heard, sound);
                 }
                 for note in notes.split_off(first) {
-                    if note.end > origin {
+                    let end = if cut.closed {
+                        note.end.min(clock.stops[cut.to])
+                    } else {
+                        note.end
+                    };
+                    if end > origin.max(note.start) {
                         notes.push(Note {
                             start: note.start.saturating_sub(origin),
-                            end: note.end - origin,
+                            end: end - origin,
                             ..note
                         });
                     }
@@ -356,7 +368,7 @@ impl<'a> Piece<'a> {
         clock: &Clock,
         from: usize,
         to: usize,
-        heard: &Heard<'_>,
+        heard: &Heard,
         sound: &Sound<'_>,
     ) {
         let mut open = note.clone();

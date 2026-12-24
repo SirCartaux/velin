@@ -62,8 +62,8 @@ pub(crate) struct Levels {
     tracks: HashMap<Owner, Track>,
 }
 /// Fertige Werte zum Nachschlagen.
-pub(crate) struct Heard<'a> {
-    levels: &'a Levels,
+pub(crate) struct Heard {
+    levels: Levels,
     filled: HashMap<Owner, Vec<Option<u8>>>,
 }
 impl Levels {
@@ -122,14 +122,14 @@ impl Levels {
         self.track(mark.scope)?.ramps.push((from, to, up));
         Ok(())
     }
-    pub fn heard(&self) -> Heard<'_> {
+    pub fn heard(self) -> Heard {
         Heard {
-            levels: self,
             filled: self.tracks.iter().map(|(k, t)| (*k, t.filled())).collect(),
+            levels: self,
         }
     }
 }
-impl Heard<'_> {
+impl Heard {
     /// Anschlag und Pegel danach. `accent` zählt zur Dynamik.
     pub fn at(&self, staff: usize, voice: usize, slot: usize, accent: u8) -> (u8, u8) {
         let part = Owner::Part(self.levels.owners[staff]);

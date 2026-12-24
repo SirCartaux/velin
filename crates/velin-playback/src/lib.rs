@@ -2,9 +2,12 @@
 //! The planner owns no GUI data and runs entirely outside the audio callback.
 #![forbid(unsafe_code)]
 mod chords;
+pub mod form;
 mod level;
 mod realize;
-use velin_model::{MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid};
+use velin_model::{
+    Mark, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid,
+};
 
 pub const RATE: u32 = 48_000;
 /// Seconds per tick at one quarter per minute.
@@ -24,7 +27,10 @@ pub struct Note {
 }
 #[derive(Debug, Clone)]
 pub struct Timeline {
+    /// Onset of every played tick in hearing order, then the end.
     pub frames: Vec<u64>,
+    /// Index into `frames` and written position of each stretch.
+    pub spans: Vec<(usize, usize)>,
     pub notes: Vec<Note>,
     pub end: u64,
 }
@@ -148,24 +154,28 @@ fn tempo(p: &MarkParameters) -> Result<Tempo> {
     }
 }
 
-impl Timeline {
-    /// Build a frame map for the entire piece before slicing at the cursor.
-    /// This preserves tempo, dynamic state and notes sustained across the cut.
-    pub fn piano(score: &Score, start: usize, speed: f64, preview: Option<usize>) -> Result<Self> {
-        let grid = TickGrid::new(score)?;
+/// Everything heard in one written context. Marks inside skipped endings do
+/// not count, so an omitted first ending never colours the second.
+struct Context<'a> {
+    skipped: Vec<(usize, usize)>,
+    piece: realize::Piece<'a>,
+    clock: Clock,
+    heard: level::Heard,
+    chords: Vec<(usize, &'a Mark)>,
+}
+impl<'a> Context<'a> {
+    fn read(
+        score: &'a Score,
+        grid: &TickGrid<'_>,
+        speed: f64,
+        skipped: Vec<(usize, usize)>,
+    ) -> Result<Self> {
         let slots = grid.end();
-        let staves = score.staves().count();
-        if score.measures.is_empty()
-            || score.instruments.is_empty()
-            || start >= slots
-            || preview.is_some_and(|p| p >= staves)
-        {
-            return Err("Unbekannte Besetzung");
-        }
-        let mut piece = realize::Piece::read(score, &grid)?;
+        let mut piece = realize::Piece::read(score, grid)?;
         let mut timing = Timing::new(grid.bounds());
         let mut levels = level::Levels::new(score, slots);
         let mut chords = Vec::new();
+        let omitted = |i: usize| skipped.iter().any(|s| (s.0..s.1).contains(&i));
         for mark in &score.marks {
             if mark.playback == PlaybackMode::Off || mark.kind == MarkKind::Tie {
                 continue;
@@ -173,10 +183,15 @@ impl Timeline {
             let point = |time| grid.position(time);
             match mark.anchor {
                 MarkAnchor::TimeSpan { start, end } if mark.kind == MarkKind::Hairpin => {
-                    levels.ramp(mark, point(start)?, point(end)?)?;
+                    if !omitted(point(start)?) {
+                        levels.ramp(mark, point(start)?, point(end)?)?;
+                    }
                 }
                 MarkAnchor::Position { time } => {
                     let i = point(time)?;
+                    if omitted(i) {
+                        continue;
+                    }
                     match (mark.kind, &mark.parameters) {
                         (MarkKind::Dynamic, _) => levels.set(mark, i)?,
                         (MarkKind::Text | MarkKind::Expression | MarkKind::RehearsalMark, _) => {}
@@ -199,36 +214,154 @@ impl Timeline {
                 _ => piece.mark(mark, &mut timing)?,
             }
         }
-        let clock = timing.map(speed)?;
-        let origin = clock.starts[start];
-        let frames = clock.starts.iter();
-        let frames = frames.map(|f| f.saturating_sub(origin)).collect();
-        let mut notes = match preview {
-            Some(staff) => piece.sample(staff, start, &levels),
-            None => {
-                let mut notes = piece.play(score, &clock, &levels, start)?;
-                notes.extend(chords::play(
-                    score,
-                    chords,
-                    &clock,
-                    &levels,
-                    start,
-                    piece.last(),
-                )?);
-                notes
-            }
-        };
-        notes.sort_by_key(|n| (n.start, n.midi));
-        if notes.is_empty() {
-            return Err("Keine spielbaren Noten ab dieser Position");
-        }
-        let end = match preview {
-            Some(_) => realize::SAMPLE,
-            None => clock.stops[piece.last()].saturating_sub(origin),
-        };
-        Ok(Self { frames, notes, end })
+        chords.sort_by_key(|c| (c.0, c.1.creation_order));
+        piece.settle();
+        Ok(Self {
+            skipped,
+            clock: timing.map(speed)?,
+            heard: levels.heard(),
+            piece,
+            chords,
+        })
     }
 }
+/// Ticks played without interruption.
+#[derive(Clone, Copy)]
+struct Cut {
+    from: usize,
+    to: usize,
+    /// Reached by a jump: nothing written before it still sounds.
+    fresh: bool,
+    /// Another stretch follows, so everything ends at `to`.
+    closed: bool,
+}
+
+impl Timeline {
+    /// Build a frame map for the entire piece before slicing at the cursor.
+    /// This preserves tempo, dynamic state and notes sustained across the cut.
+    pub fn piano(score: &Score, start: usize, speed: f64, preview: Option<usize>) -> Result<Self> {
+        let Some(staff) = preview else {
+            return Self::play(score, start, speed, true);
+        };
+        let grid = TickGrid::new(score)?;
+        if staff >= score.staves().count() || start >= grid.end() {
+            return Err("Unbekannte Besetzung");
+        }
+        let context = Context::read(score, &grid, speed, Vec::new())?;
+        let notes = context.piece.sample(staff, start, &context.heard);
+        if notes.is_empty() {
+            return Err(SILENT);
+        }
+        Ok(Self {
+            frames: vec![0, realize::SAMPLE],
+            spans: vec![(0, start)],
+            notes,
+            end: realize::SAMPLE,
+        })
+    }
+    /// Plan the piece from `start`, following its form unless `repeats` is off.
+    pub fn play(score: &Score, start: usize, speed: f64, repeats: bool) -> Result<Self> {
+        let grid = TickGrid::new(score)?;
+        if score.measures.is_empty() || score.instruments.is_empty() || start >= grid.end() {
+            return Err("Unbekannte Besetzung");
+        }
+        let bounds = grid.bounds();
+        let bar = grid.locate(start)?.0;
+        let mut runs = if repeats && !score.form_links.is_empty() {
+            let broken = "Die Form ist nicht eindeutig";
+            let form = form::Form::read(score, &grid).map_err(|_| broken)?;
+            let mut runs = form.runs(0).map_err(|_| broken)?;
+            // Der erste Besuch des Starttakts zählt.
+            match runs.iter().position(|r| (r.from..r.to).contains(&bar)) {
+                Some(first) => runs.drain(..first).for_each(drop),
+                None => runs = form.runs(bar).map_err(|_| broken)?,
+            }
+            runs
+        } else {
+            vec![form::Run {
+                from: bar,
+                to: score.measures.len(),
+                skipped: Vec::new(),
+            }]
+        };
+        let mut contexts: Vec<Context<'_>> = Vec::new();
+        let mut order = Vec::with_capacity(runs.len());
+        for run in &runs {
+            let skipped = run.skipped.iter();
+            let skipped: Vec<_> = skipped.map(|s| (bounds[s.0], bounds[s.1])).collect();
+            let known = contexts.iter().position(|c| c.skipped == skipped);
+            order.push(match known {
+                Some(known) => known,
+                None => {
+                    contexts.push(Context::read(score, &grid, speed, skipped)?);
+                    contexts.len() - 1
+                }
+            });
+        }
+        // Leere Takte am Schluss klingen nicht nach.
+        let last = contexts[0].piece.last();
+        while runs.len() > 1 && runs.last().is_some_and(|r| bounds[r.from] >= last) {
+            runs.pop();
+        }
+        let mut line = Self {
+            frames: Vec::new(),
+            spans: Vec::new(),
+            notes: Vec::new(),
+            end: 0,
+        };
+        for (k, run) in runs.iter().enumerate() {
+            let context = &contexts[order[k]];
+            let closed = k + 1 < runs.len();
+            let cut = Cut {
+                from: if k == 0 { start } else { bounds[run.from] },
+                to: bounds[run.to],
+                fresh: k > 0,
+                closed,
+            };
+            let clock = &context.clock;
+            let origin = clock.starts[cut.from];
+            let base = line.end;
+            line.spans.push((line.frames.len(), cut.from));
+            let frames = clock.starts[cut.from..cut.to].iter();
+            line.frames.extend(frames.map(|f| base + f - origin));
+            let mut notes = context.piece.play(score, clock, &context.heard, cut)?;
+            notes.extend(chords::play(score, context, cut, last)?);
+            line.notes.extend(notes.into_iter().map(|n| Note {
+                start: base + n.start,
+                end: base + n.end,
+                ..n
+            }));
+            let stop = if closed {
+                clock.starts[cut.to]
+            } else {
+                clock.stops[last.min(cut.to)]
+            };
+            line.end = base + stop.saturating_sub(origin);
+            if line.end > DAY {
+                return Err("Die Wiedergabe wäre länger als ein Tag.");
+            }
+        }
+        line.frames.push(line.end);
+        line.notes.sort_by_key(|n| (n.start, n.midi));
+        if line.notes.is_empty() {
+            return Err(SILENT);
+        }
+        Ok(line)
+    }
+    /// Written position sounding at a frame.
+    pub fn slot(&self, frame: u64) -> usize {
+        let index = self.frames.partition_point(|&f| f <= frame);
+        let index = index.saturating_sub(1);
+        let index = index.min(self.frames.len().saturating_sub(2));
+        let span = self.spans.partition_point(|s| s.0 <= index);
+        let (first, slot) = self.spans[span.saturating_sub(1)];
+        slot + index - first
+    }
+}
+const SILENT: &str = "Keine spielbaren Noten ab dieser Position";
+/// Longest planned piece in frames.
+const DAY: u64 = 86_400 * RATE as u64;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -23,6 +23,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | X | Text für das Instrument, mit Tab für alle oder als Ausdruck wie dolce |
 | M | Probenmarke am Taktanfang setzen oder entfernen, Buchstaben ordnen sich selbst |
 | `/akkorde hören`, `/akkorde stumm`, `/akkorde ausschreiben` | Akkordsymbole als Begleitung oder als Noten |
+| `/wiederholung`, `/wiederholung 3`, `/klammer 1 3` | Gewählte Takte wiederholen oder als Klammer für Durchläufe setzen, auch im Menü „Takte“ |
+| `/segno`, `/coda`, `/zur coda`, `/fine`, `/d.c. al fine`, `/d.s. al coda`, `/ohne form` | Sprünge und ihre Ziele |
 | `/triller`, `/mordent`, `/doppelschlag`, `/tremolo 2`, `/atem`, `/zäsur 1,5`, `/finger 1 3 5`, `/abstrich`, `/ohne zeichen` | Zeichen an der Note oder Auswahl, auch als Knöpfe unter „Eigenschaften“. |
 | `/stimme 2 p` | Dynamik nur für eine Stimme. `/fp` klingt stark an und leise weiter. |
 | ⌘3 | Triole. Beim Schreiben entstehen fortlaufend Dreiergruppen, in der Auswahl wird der Einsatz geteilt oder wieder zusammengefasst. |

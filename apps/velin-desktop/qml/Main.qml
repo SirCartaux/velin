@@ -207,6 +207,7 @@ Window {
             return
         }
         stopPlayback()
+        if(!formReady())return
         const start=fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>slot) ? 0:slot
         warning=velinBridge.play(start,speed,-1)
         if(!warning){playingSlot=start;playing=true;keepVisible()}
@@ -261,6 +262,31 @@ Window {
     function toggleMark() {
         if(proof)return
         send({op:"text",kind:"mark",staff:staff,slot:slot,text:"",remove:!!markAt("mark")})
+    }
+    // Wiederholungen, Klammern und Sprünge gelten für ganze Takte.
+    function form(kind,more) {
+        if(proof)return false
+        const at=Math.min(slot,stateData.end-1)
+        const change={op:"form",kind:kind,first:barOf(at),last:barOf(rangeEnd>at ? rangeEnd:at)}
+        return send(Object.assign(change,more || {}))
+    }
+    function formCommand(input) {
+        const found=input.match(/^(wiederholung|klammer|volta|segno|coda|fine|zur coda|d\.? ?c\.?|da capo|d\.? ?s\.?|dal segno|ohne form)(?: +al +(fine|coda))?((?: *[0-9]+[.,]?)*)$/)
+        if(!found)return null
+        const numbers=(found[3].match(/[0-9]+/g) || []).map(Number), until=found[2] ? {until:found[2]}:{}
+        const word=found[1].replace(/[. ]/g,"")
+        if(word==="wiederholung")return form("repeat",numbers.length ? {count:numbers[0]}:{})
+        if(word==="klammer" || word==="volta")return form("volta",{numbers:numbers})
+        const kinds={segno:"segno",coda:"coda",fine:"fine",zurcoda:"tocoda",dc:"dacapo",dacapo:"dacapo",ds:"dalsegno",dalsegno:"dalsegno",ohneform:"clear"}
+        return form(kinds[word],until)
+    }
+    // Ein offener Sprung hält die Wiedergabe an und zeigt seinen Takt.
+    function formReady() {
+        const open=stateData.form
+        if(!open || stateData.repeats===false)return true
+        rangeEnd=-1;slot=barStart(open.bar);keepVisible()
+        warning="Takt "+(open.bar+1)+": "+open.text+" Ohne Wiederholungen hören geht über das Tempomenü."
+        return false
     }
     readonly property bool hasChords: stateData.marks.some(m=>m.kind==="chord")
     readonly property bool chordsHeard: stateData.marks.some(m=>m.kind==="chord" && m.heard)
@@ -456,7 +482,10 @@ Window {
         fileMode: FileDialog.SaveFile
         defaultSuffix: ["pdf","svg","wav"][selectedNameFilter.index] || "pdf"
         nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Audio (*.wav)"]
-        onAccepted: root.warning=velinBridge.exportPage(selectedFile)
+        onAccepted: {
+            if(/\.wav$/i.test(selectedFile.toString()) && !root.formReady())return
+            root.warning=velinBridge.exportPage(selectedFile)
+        }
     }
     MessageDialog {
         id: confirmDialog
@@ -1368,6 +1397,11 @@ Window {
     }
     function command(text) {
         const input=text.trim().toLowerCase()
+        const formed=formCommand(input)
+        if(formed!==null){
+            if(formed)commands.close()
+            return
+        }
         const written=text.trim().match(/^(liedtext|akkord|text|alle|ausdruck|marke)(?: +(.+))?$/i)
         if(written){
             const kind={liedtext:"lyric",akkord:"chord",text:"text",alle:"score",ausdruck:"expression",marke:"mark"}[written[1].toLowerCase()]
@@ -1621,6 +1655,12 @@ Window {
                             text: Math.round(modelData*100)+" %"
                             onTriggered: root.speed=modelData
                         }
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        objectName:"repeatsItem"
+                        text:"Wiederholungen spielen";checkable:true;checked:root.stateData.repeats!==false
+                        onTriggered:root.send({op:"repeats",on:root.stateData.repeats===false})
                     }
                 }
             }
@@ -2224,7 +2264,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
-            text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   ↑ ↓ Zeile wechseln")))
+            text: root.warning || (!root.playing && root.stateData.form ? "Takt "+(root.stateData.form.bar+1)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   ↑ ↓ Zeile wechseln")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10
@@ -2238,6 +2278,30 @@ Window {
                     MenuItem { text:"1 Takt danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),1) }
                     MenuItem { text:"4 Takte danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),4) }
                     MenuItem { text:"8 Takte am Ende anhängen";onTriggered:root.insertBars(root.stateData.bars.length-1,8) }
+                    MenuSeparator {}
+                    MenuItem { objectName:"repeatItem"; text:"Auswahl wiederholen";onTriggered:root.form("repeat") }
+                    Menu {
+                        title:"Klammern"
+                        MenuItem { text:"1. Klammer";onTriggered:root.form("volta",{numbers:[1]}) }
+                        MenuItem { text:"2. Klammer";onTriggered:root.form("volta",{numbers:[2]}) }
+                        MenuItem { text:"3. Klammer";onTriggered:root.form("volta",{numbers:[3]}) }
+                    }
+                    Menu {
+                        title:"Sprünge"
+                        MenuItem { text:"Segno";onTriggered:root.form("segno") }
+                        MenuItem { text:"Coda";onTriggered:root.form("coda") }
+                        MenuItem { text:"Fine";onTriggered:root.form("fine") }
+                        MenuItem { text:"Zur Coda";onTriggered:root.form("tocoda") }
+                        MenuSeparator {}
+                        MenuItem { text:"D.C.";onTriggered:root.form("dacapo") }
+                        MenuItem { text:"D.C. al Fine";onTriggered:root.form("dacapo",{until:"fine"}) }
+                        MenuItem { text:"D.C. al Coda";onTriggered:root.form("dacapo",{until:"coda"}) }
+                        MenuItem { text:"D.S.";onTriggered:root.form("dalsegno") }
+                        MenuItem { text:"D.S. al Fine";onTriggered:root.form("dalsegno",{until:"fine"}) }
+                        MenuItem { text:"D.S. al Coda";onTriggered:root.form("dalsegno",{until:"coda"}) }
+                    }
+                    MenuItem { text:"Formzeichen entfernen";enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
+                    MenuSeparator {}
                     MenuItem { text:"Leeren Takt entfernen";enabled:root.barOf(root.slot)>0;onTriggered:root.send({op:"removebar",bar:root.barOf(root.slot)}) }
                 }
             }

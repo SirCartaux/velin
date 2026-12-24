@@ -391,6 +391,12 @@ Eine Silbe ist ein `Mark` am Einsatz mit `MarkParameters::Lyric`. Akkordsymbole,
 
 Akkorde begleiten die Wiedergabe nur nach ausdrücklichem Einschalten. Textbreiten misst der Kern aus festen Tabellen der mitgelieferten Schrift, damit der Umbruch nicht vom System abhängt. Über gesungenem Text steht die Dynamik über der Zeile.
 
+### DEC-0043 — Wiederholungen, Klammern und Sprünge
+
+Einzige Quelle der Form sind die `form_links` des Satzes, Wiederholungsstriche leitet der Satz daraus ab. Bereiche reichen von Taktanfang zu Taktanfang. Segno und Coda gelten am Anfang ihres Takts, Fine, „Zur Coda“, D.C. und D.S. an dessen Ende. `FormLink::until` nennt den Endpunkt des Rückwegs und fehlt in älteren Dateien. D.S. und „Zur Coda“ dürfen ohne Ziel gespeichert sein, damit ein gelöschtes Ziel den Sprung nicht mitreißt.
+
+`velin_playback::form` berechnet die Besuchsfolge nach W02. Jeder zusammenhängende Abschnitt spielt im geschriebenen Zustand vor seinem Ziel, übersprungene Klammern zählen dabei nicht. Eine Klammer für den letzten Durchlauf darf fehlen, dann geht es hinter den Klammern weiter. Fehlt ein Ziel, startet weder Wiedergabe noch WAV-Ausgabe, bis der Nutzer es setzt oder Wiederholungen ausdrücklich abschaltet.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

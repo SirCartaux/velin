@@ -54,7 +54,7 @@ pub use content::{
     Rest, RestKind, StringFret,
 };
 pub use error::ModelError;
-pub use form::{FormLink, FormLinkKind, TimeTrack, TimeTrackKind};
+pub use form::{FormLink, FormLinkKind, JumpEnd, TimeTrack, TimeTrackKind};
 pub use layout::{Paper, ViewBreak, ViewBreakKind, ViewPositionOverride};
 pub use mark::{
     LineData, LineEnd, LinePoint, LineTrajectory, Mark, MarkAnchor, MarkAnchorKind, MarkKind,

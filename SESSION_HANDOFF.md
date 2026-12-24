@@ -25,7 +25,10 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Zeichen an Noten (DEC-0041): Befehle in `editor/signs.rs`, Satz in `velin-layout/src/sign.rs`, Bögen und freie Höhen in `velin-layout/src/place.rs`, Ausführung in `velin-playback/src/realize.rs`.
 - Zeilenabstände, Liedtext, Akkorde und Texte (DEC-0042): `Sheet::stack` in `velin-layout/src/place.rs`, Parser `velin-notation/src/chord.rs`, Begleitung `velin-playback/src/chords.rs`, Anfragen `lyrics`, `text`, `listen`, `realize` in `editor/lyrics.rs` und `editor/texts.rs`, Lage in `editor/labels.rs`, Eingabefeld `textEntry` in `Main.qml`.
 - Offen dabei: Silbenlinien von Hand verschieben (MS-218), Griffbilder, Stufen und Generalbass (MS-225 bis 227), Akkorde bei der Transposition einer Auswahl mitführen, Kolumnentitel (MS-229).
-- Nächster Schritt: Wiederholungen, Klammern und Sprünge (MS-162 bis 168, W10.07, W10.08, W10.14).
+- Form (DEC-0043): Planer in `velin-playback/src/form.rs`, Abschnitte in `Timeline::play`, Befehl `SetFormCommand`, Anfragen `form` und `repeats` in `editor/form.rs`, Menü unter „Takte“ und `formCommand` in `Main.qml`.
+- Offen bei der Form: Haltebögen in mehrere Klammern (MS-169), Wiederholungen nach einem Sprung, Fine mit „Immer beenden“, Taktwiederholungszeichen, mehrere Sätze.
+- Messung vom 24. Dezember 2026 nach DEC-0042, gleiches Verfahren wie oben: Median bis zum fertigen Fensterbild 12,1 ms im Klavierstück (langsamster Wert 14,3 ms) und 22,1 ms im Quartett (26,8 ms), Kern 4,8 und 12,9 ms.
+- Nächster Schritt: Schleife, Einzähler, Metronom und Swing (MS-255 bis 261, W10.06, W10.11), danach Mehrtaktpausen im Auszug (MS-112, MS-113).
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 
