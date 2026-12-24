@@ -45,6 +45,18 @@ pub(super) struct Repitch {
     pub delta: i8,
     pub alter: Option<i8>,
 }
+/// Versetzt einen Kopf oder alle Töne eines Bereichs um einen Halbton.
+#[derive(Clone, Copy, Deserialize)]
+pub(super) struct Nudge {
+    #[serde(flatten)]
+    pub lane: Lane,
+    pub slot: usize,
+    #[serde(default)]
+    pub last: usize,
+    /// Nur dieser Kopf, sonst ganze Akkorde.
+    pub pitch: Option<i8>,
+    pub down: bool,
+}
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Tie {
     #[serde(flatten)]
@@ -655,6 +667,89 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
     })
 }
 
+/// Schreibweise einen Halbton weiter: möglichst leitereigen, sonst aufwärts
+/// mit Kreuz und abwärts mit Be.
+fn neighbour(pitch: WrittenPitch, down: bool, key: [i8; 7]) -> Result<WrittenPitch> {
+    const HALF: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+    let sound = |height: i32, alter: i32| {
+        12 * height.div_euclid(7) + HALF[height.rem_euclid(7) as usize] + alter
+    };
+    let now = super::written_height(pitch);
+    let alter = pitch.alteration().numerator() as i32;
+    let wanted = sound(now, alter) + if down { -1 } else { 1 };
+    let near = (now - 2..=now + 2).map(|height| (height, wanted - sound(height, 0)));
+    let best = near
+        .filter(|n| n.1.abs() <= 1)
+        .min_by_key(|&(height, alter)| {
+            let own = i32::from(key[height.rem_euclid(7) as usize]);
+            let against = alter == if down { 1 } else { -1 };
+            // Leitereigen, dann ohne Zeichen, dann mit dem der Richtung.
+            (alter != own, alter != 0, against, height.abs_diff(now))
+        });
+    let (height, alter) = best.ok_or("Ton außerhalb des Bereichs")?;
+    spell(i8::try_from(height)?, i8::try_from(alter)?)
+}
+pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge) -> Result<()> {
+    let names = (
+        "note.nudge",
+        "Um einen Halbton verschieben",
+        "Move by semitone",
+    );
+    run(session, names, |work| {
+        let concert = work.concert(wanted.lane);
+        let last = wanted.last.max(wanted.slot);
+        let mut moves: Vec<(Vec<ObjectId>, NoteHead)> = Vec::new();
+        for bar in work.grid.locate(wanted.slot)?.0..=work.grid.locate(last)?.0 {
+            let key = key::alterations(work.score, bar).values();
+            for (at, _, event) in work.spans(wanted.lane, bar)? {
+                let EventKind::Chord { heads } = &event.kind else {
+                    continue;
+                };
+                if !(wanted.slot..=last).contains(&at) {
+                    continue;
+                }
+                let near = wanted.pitch.and_then(|pitch| {
+                    let far = |h: &&NoteHead| height(concert, h).abs_diff(i32::from(pitch));
+                    heads.iter().min_by_key(far).map(NoteHead::id)
+                });
+                for head in heads.iter().filter(|h| near.is_none_or(|n| n == h.id())) {
+                    if moves.iter().any(|m| m.0.contains(&head.id())) {
+                        continue;
+                    }
+                    let next = neighbour(shown(concert, head), wanted.down, key)?;
+                    // Eine Haltekette wandert immer als Ganzes.
+                    let chain = work.edit.chain(head.id());
+                    moves.push((
+                        chain,
+                        work.head(wanted.lane, event.id(), concert.store(next)?)?,
+                    ));
+                }
+            }
+        }
+        if moves.is_empty() {
+            return Err("Wähle zuerst eine Note.".into());
+        }
+        let all: Vec<_> = moves.iter().flat_map(|m| m.0.iter().copied()).collect();
+        let mut double = false;
+        work.change(wanted.lane, &all, |event| {
+            let EventKind::Chord { heads } = &mut event.kind else {
+                return;
+            };
+            for head in heads.iter_mut() {
+                if let Some((_, new)) = moves.iter().find(|m| m.0.contains(&head.id())) {
+                    head.written = new.written;
+                    head.sounding = new.sounding;
+                }
+            }
+            let sounds = |i: usize| heads[i].sounding.semitones();
+            double |= (1..heads.len()).any(|i| (0..i).any(|j| sounds(i) == sounds(j)));
+        })?;
+        if double {
+            return Err("Ton bereits im Akkord.".into());
+        }
+        Ok(())
+    })
+}
 pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<()> {
     let names = ("note.set_pitch", "Tonhöhe ändern", "Change pitch");
     run(session, names, |work| {
@@ -1159,5 +1254,84 @@ mod tests {
         assert_eq!(undone["events"], after["events"]);
         let same = json!({"op":"swap","staff":0,"first":0,"last":0,"voices":[1, 1]});
         assert!(!e.request(same.to_string().as_bytes())["error"].is_null());
+    }
+}
+
+#[cfg(test)]
+mod nudge_tests {
+    use super::super::*;
+
+    fn ask(e: &mut Editor, command: Value) -> Value {
+        let reply = e.request(command.to_string().as_bytes());
+        assert!(reply.get("error").is_none(), "{command}: {reply}");
+        reply
+    }
+    fn sounds(e: &Editor) -> Vec<Vec<i64>> {
+        let staff = e.session.document().scores[0].staff_at(0).unwrap();
+        let events = staff.measures.iter().flat_map(|m| &m.voices.voices[0]);
+        let chords = events.filter_map(|event| match &event.kind {
+            EventKind::Chord { heads } => Some(heads),
+            EventKind::Rest(_) => None,
+        });
+        chords
+            .map(|c| {
+                let mut own: Vec<_> = c
+                    .iter()
+                    .map(|h| h.sounding.semitones().numerator())
+                    .collect();
+                own.sort_unstable();
+                own
+            })
+            .collect()
+    }
+    /// Zwölf Halbtöne ergeben eine Oktave, jeder Schritt klingt einen weiter.
+    #[test]
+    fn twelve_steps_are_an_octave_in_every_key() {
+        for key in ["c-dur", "a-dur", "des-dur", "fis-moll"] {
+            let mut e = Editor::new().unwrap();
+            ask(
+                &mut e,
+                json!({"op":"key","first":0,"last":15,"text":key,"notes":"keep"}),
+            );
+            ask(
+                &mut e,
+                json!({"op":"insert","staff":0,"slot":0,"pitch":4,"length":-2,"alter":0}),
+            );
+            for down in [false, true] {
+                let start = sounds(&e)[0][0];
+                for i in 1..=12 {
+                    ask(&mut e, json!({"op":"nudge","staff":0,"slot":0,"down":down}));
+                    let step = if down { -i } else { i };
+                    assert_eq!(sounds(&e), [[start + step]], "{key}");
+                }
+            }
+            for _ in 0..24 {
+                ask(&mut e, json!({"op":"undo"}));
+            }
+            assert_eq!(sounds(&e), [[67]]);
+        }
+    }
+    /// Ein Kopf wandert allein, ein Bereich ganz, Halteketten zusammen.
+    #[test]
+    fn single_heads_ranges_and_ties() {
+        let mut e = Editor::new().unwrap();
+        for (slot, pitch, length) in [(0, 0, -2), (0, 2, -2), (48, 4, -2), (144, 7, -1)] {
+            ask(
+                &mut e,
+                json!({"op":"insert","staff":0,"slot":slot,"pitch":pitch,"length":length,"alter":0}),
+            );
+        }
+        ask(
+            &mut e,
+            json!({"op":"nudge","staff":0,"slot":0,"pitch":2,"down":false}),
+        );
+        assert_eq!(sounds(&e), [vec![60, 65], vec![67], vec![72], vec![72]]);
+        ask(
+            &mut e,
+            json!({"op":"nudge","staff":0,"slot":0,"last":144,"down":true}),
+        );
+        assert_eq!(sounds(&e), [vec![59, 64], vec![66], vec![71], vec![71]]);
+        let bad = json!({"op":"nudge","staff":0,"slot":96,"down":true}).to_string();
+        assert!(e.request(bad.as_bytes()).get("error").is_some());
     }
 }

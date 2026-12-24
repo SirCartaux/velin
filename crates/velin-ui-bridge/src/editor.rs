@@ -18,6 +18,7 @@ mod range;
 mod recovery;
 mod rests;
 mod signs;
+mod sounds;
 mod texts;
 mod transport;
 mod transpose;
@@ -155,6 +156,18 @@ enum Request {
     Repeats {
         on: bool,
     },
+    /// Fremde Instrumente je Kanalzug oder die Einstellungen eines Zugs.
+    Voices {
+        strip: Option<usize>,
+    },
+    /// Setzt das Instrument eines Kanalzugs.
+    Voice(mixer::Voice),
+    /// Spielt mit aufgenommenen Klängen, wo es sie gibt.
+    Recorded {
+        on: bool,
+    },
+    /// Verschiebt um einen Halbton.
+    Nudge(notes::Nudge),
     /// Liest MusicXML oder MXL als neue Partitur, die Antwort nennt Lücken.
     Import {
         path: PathBuf,
@@ -300,6 +313,8 @@ pub(crate) struct Editor {
     /// Pult des zuletzt gestarteten Spielers.
     desk: RefCell<Arc<velin_audio::Desk>>,
     link: view::Link,
+    /// Aufgenommene Klänge, sofern gewünscht und vorhanden.
+    bank: Option<Arc<velin_audio::Bank>>,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
     recovery: Option<recovery::Recovery>,
@@ -334,6 +349,7 @@ impl Editor {
             unfold: Default::default(),
             desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
             link: view::Link::default(),
+            bank: None,
             session,
             file: None,
             recovery: None,
@@ -342,6 +358,7 @@ impl Editor {
     fn replace(&mut self, mut other: Self) {
         other.clipboard = self.clipboard.take();
         other.recovery = self.recovery.take();
+        other.bank = self.bank.take();
         other.link = std::mem::take(&mut self.link);
         *self = other;
     }
@@ -358,6 +375,8 @@ impl Editor {
             | Request::Musicxml { .. }
             | Request::Midi { .. }
             | Request::Mixer
+            | Request::Voices { .. }
+            | Request::Recorded { .. }
             | Request::Meters
             | Request::Instruments
             | Request::Catalog { .. }
@@ -564,6 +583,7 @@ impl Editor {
                     unfold: Default::default(),
                     desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
                     link: view::Link::default(),
+                    bank: None,
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
                     recovery: None,
@@ -571,6 +591,8 @@ impl Editor {
                 candidate.snapshot()?;
                 self.replace(candidate);
             }
+            Request::Voice(voice) => self.voice(voice)?,
+            Request::Nudge(nudge) => notes::nudge(&mut self.session, &nudge)?,
             Request::Insert(insert) => notes::insert(&mut self.session, &insert)?,
             Request::Resize(resize) => notes::resize(&mut self.session, &resize)?,
             Request::Move(shift) => notes::repitch(&mut self.session, &shift)?,
@@ -617,6 +639,11 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
+            Request::Voices { strip } => self.voices(strip)?,
+            Request::Recorded { on } => {
+                self.bank = if on { sounds::bank() } else { None };
+                json!({"recorded": self.bank.is_some()})
+            }
             Request::Import { path } => {
                 let before = self.session.revision().get();
                 let mut start = [0; 4];
@@ -706,6 +733,7 @@ impl Editor {
         speed: f64,
         preview: Option<usize>,
         export: bool,
+        guests: Vec<(u16, Box<dyn velin_audio::Instrument>)>,
     ) -> Option<velin_audio::Player> {
         let score = self.session.document().scores.first()?;
         let first = self.lens.staves(score).start;
@@ -721,7 +749,14 @@ impl Editor {
         if !export {
             self.desk.replace(desk.clone());
         }
-        Some(velin_audio::Player::new(timeline.ok()?, desk))
+        let programs = score.instruments.iter();
+        let programs = programs.map(|p| velin_instruments::program(&p.profile_id));
+        let sounds = velin_audio::Sounds {
+            bank: self.bank.clone(),
+            programs: programs.collect(),
+            guests,
+        };
+        Some(velin_audio::Player::with(timeline.ok()?, desk, sounds))
     }
 }
 

@@ -116,6 +116,20 @@ Window {
             warning=n===1?"1 Einsatz ausgeschnitten":n+" Einsätze ausgeschnitten"
         }
     }
+    // Ein gewählter Kopf oder alle Töne eines Bereichs, danach erklingt es neu.
+    function nudge(down) {
+        const single=rangeEnd<=slot
+        const pitch=single ? chosenPitch:null, end=rangeEnd
+        const before=selected ? selected.pitches.slice():[]
+        if(!send({op:"nudge",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd),pitch:pitch,down:down}))return
+        if(!single)rangeEnd=end
+        else {
+            const moved=selected.pitches.filter(p=>!before.includes(p))
+            if(moved.length)step=moved[0]
+        }
+        keepVisible()
+        if(preview)warning=velinBridge.play(slot,1,staff)
+    }
     function shiftNotes(change) {
         if(!selected){warning="Wähle zuerst eine Note oder einen Bereich.";return}
         if(!send(Object.assign({op:"shift",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)},change)))return
@@ -211,6 +225,7 @@ Window {
     property bool playing: false
     property bool paused: false
     property int playingSlot: -1
+    property real playingAt: 0
     property real speed: 1
     // Schleife, Klick und Einzähler gelten nur beim Hören.
     property bool looped: false
@@ -235,6 +250,22 @@ Window {
         const command=Object.assign({op:"mix",strip:strip},change)
         if(live)velinBridge.request(JSON.stringify(Object.assign({live:true},command)))
         else send(command)
+    }
+    // Instrument eines Kanalzugs: eigener Klang oder ein installiertes Plugin.
+    property int voiceStrip: 0
+    function chooseVoice(strip) {
+        voiceStrip=strip
+        voicePicker.search=""
+        voicePicker.all=velinBridge.instruments()
+        voicePicker.open()
+    }
+    function assignVoice(id,name) {
+        velinBridge.stop()
+        if(!send({op:"voice",strip:voiceStrip,id:id,name:name}))return
+        loadMixer()
+        const problem=velinBridge.loadInstruments()
+        if(problem)warning=problem
+        else if(id)warning=velinBridge.hasOutput() ? velinBridge.showInstrument(voiceStrip):""
     }
     function clearLevels() { levels=[] }
     function meter() {
@@ -291,14 +322,23 @@ Window {
         const start=stop===null && (fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>slot)) ? 0:slot
         velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:countIn,stop:stop}))
         warning=velinBridge.play(start,speed,-1)
-        if(!warning){playingSlot=start;playing=true;keepVisible()}
+        if(!warning){playingSlot=start;playingAt=start;playing=true;keepVisible()}
     }
-    Timer {
-        interval: 25; running: root.playing && !root.paused; repeat: true
+    // Eine andere Stelle zu wählen beendet die Pause, weiter geht es von dort.
+    Connections {
+        target: root
+        function onSlotChanged() { if(root.paused)root.stopPlayback() }
+        function onStaffChanged() { if(root.paused)root.stopPlayback() }
+    }
+    FrameAnimation {
+        running: root.playing && !root.paused
         onTriggered: {
             const pos=velinBridge.position()
-            if(pos<0)root.stopPlayback()
-            else if(root.playingSlot!==pos){root.playingSlot=pos;root.keepVisible()}
+            if(pos<0){root.stopPlayback();return}
+            const at=Math.min(root.stateData.end-0.001,velinBridge.place())
+            root.playingAt=at
+            const now=Math.floor(at)
+            if(root.playingSlot!==now){root.playingSlot=now;root.keepVisible()}
         }
     }
     Connections {
@@ -494,6 +534,7 @@ Window {
         if (action === "close") { send({op:"discard"}); closingApproved=true; root.close() }
     }
     function guard(action) {
+        if(velinBridge.storeInstruments())send({op:"state"})
         if (!stateData.dirty) { proceed(action); return }
         pending = action
         confirmDialog.open()
@@ -502,6 +543,7 @@ Window {
         if (!closingApproved && stateData.dirty) { event.accepted = false; guard("close") }
     }
     function save() {
+        if(velinBridge.storeInstruments())send({op:"state"})
         if (stateData.path) return send({op:"save",path:stateData.path})
         saveDialog.open()
         return false
@@ -1776,13 +1818,62 @@ Window {
         }
     }
     // Ein Kanalzug des Mischers, 88 breit.
+    Popup {
+        id: voicePicker
+        objectName: "voicePicker"
+        property var all: []
+        property string search: ""
+        readonly property var own: root.strips[root.voiceStrip] || {name:"",plugin:null}
+        readonly property var found: voicePicker.all.filter(p=>(p.name+" "+p.maker).toLowerCase().includes(voicePicker.search.trim().toLowerCase()))
+        parent: Overlay.overlay; anchors.centerIn: parent
+        width: 380; height: 460; padding: 16; modal: true; focus: true
+        background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
+        onOpened: voiceSearch.forceActiveFocus()
+        onClosed: area.forceActiveFocus()
+        function pick(id,name) { close(); root.assignVoice(id,name) }
+        contentItem: Item {
+            Text { text: "Instrument für "+voicePicker.own.name; color: root.ink; font.pixelSize: 15; font.weight: Font.DemiBold; width: parent.width; elide: Text.ElideRight }
+            Row {
+                y: 28; spacing: 6
+                Tool { objectName: "ownVoice"; text: "Klang von Vélin"; hint: "Eingebauten Klang verwenden"; chosen: !voicePicker.own.plugin; onClicked: voicePicker.pick("","") }
+                Tool { visible: !!voicePicker.own.plugin; text: "Fenster öffnen"; hint: "Klänge und Regler von "+voicePicker.own.plugin; onClicked: {voicePicker.close();root.warning=velinBridge.showInstrument(root.voiceStrip)} }
+            }
+            FormField {
+                id: voiceSearch
+                objectName: "voiceSearch"
+                y: 68; width: parent.width; height: 34; text: voicePicker.search; onTextEdited: voicePicker.search=text
+                Text { visible: !voiceSearch.text; x: 10; height: parent.height; verticalAlignment: Text.AlignVCenter; text: "Audio Unit suchen"; color: root.muted; font.pixelSize: 13 }
+                Keys.onDownPressed: voiceList.incrementCurrentIndex()
+                Keys.onUpPressed: voiceList.decrementCurrentIndex()
+                Keys.onReturnPressed: { const p=voicePicker.found[voiceList.currentIndex]; if(p)voicePicker.pick(p.id,p.name) }
+            }
+            ListView {
+                id: voiceList
+                objectName: "voiceList"
+                y: 110; width: parent.width; height: parent.height-y; clip: true
+                model: voicePicker.found; currentIndex: 0
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    required property int index
+                    required property var modelData
+                    width: ListView.view.width; height: 40; radius: 8
+                    color: ListView.isCurrentItem || voiceHover.hovered ? root.separator:"transparent"
+                    Text { x: 10; y: 4; width: parent.width-20; elide: Text.ElideRight; text: parent.modelData.name; color: root.ink; font.pixelSize: 13 }
+                    Text { x: 10; y: 21; width: parent.width-20; elide: Text.ElideRight; text: parent.modelData.maker; color: root.muted; font.pixelSize: 11 }
+                    HoverHandler { id: voiceHover }
+                    TapHandler { onTapped: voicePicker.pick(parent.modelData.id,parent.modelData.name) }
+                }
+                Text { visible: voicePicker.found.length===0; anchors.centerIn: parent; text: "Kein Instrument gefunden"; color: root.muted; font.pixelSize: 13 }
+            }
+        }
+    }
     component Channel: Item {
         id: channel
         required property int index
-        readonly property var strip: root.strips[index] || {name:"",kind:"part",volume:0,home:0,pan:0,mute:false,solo:false}
+        readonly property var strip: root.strips[index] || {name:"",kind:"part",volume:0,home:0,pan:0,mute:false,solo:false,plugin:null}
         readonly property var peaks: root.levels[index] || []
         function decibels(tenths) { return (tenths>0 ? "+":"")+(tenths/10).toFixed(1).replace(".",",")+" dB" }
-        width: 88; height: 232
+        width: 88; height: 256
         Text {
             id: channelName
             x: 8; width: parent.width-16; height: 28
@@ -1791,22 +1882,30 @@ Window {
             HoverHandler { id: nameHover }
             ToolTip.text: text; ToolTip.visible: nameHover.hovered && truncated; ToolTip.delay: 520
         }
+        Tool {
+            objectName: "voice"+channel.index
+            visible: channel.strip.kind==="part" || channel.strip.kind==="chords"
+            x: 4; y: 28; width: parent.width-8; height: 24; small: true
+            text: channel.strip.plugin || "Vélin"; chosen: !!channel.strip.plugin
+            hint: "Instrument von "+channel.strip.name+" wählen"
+            onClicked: root.chooseVoice(channel.index)
+        }
         Control {
             objectName: "pan"+channel.index
-            x: 10; y: 30; width: parent.width-20; height: 20
+            x: 10; y: 54; width: parent.width-20; height: 20
             from: -100; to: 100; now: channel.strip.pan
             label: "Panorama "+channel.strip.name
             onPicked: (amount,live)=>root.mix(channel.index,{pan:amount},live)
         }
         Text {
-            y: 50; width: parent.width; horizontalAlignment: Text.AlignHCenter
+            y: 74; width: parent.width; horizontalAlignment: Text.AlignHCenter
             text: channel.strip.pan===0 ? "Mitte":(channel.strip.pan<0 ? "L ":"R ")+Math.abs(channel.strip.pan)
             color: root.muted; font.pixelSize: 11
         }
         Control {
             objectName: "fader"+channel.index
             orientation: Qt.Vertical
-            x: 14; y: 72; width: 28; height: 92
+            x: 14; y: 96; width: 28; height: 92
             from: -600; to: 120; now: channel.strip.volume; home: channel.strip.home
             label: "Pegel "+channel.strip.name
             onPicked: (amount,live)=>root.mix(channel.index,{volume:amount},live)
@@ -1817,7 +1916,7 @@ Window {
                 id: bar
                 required property int index
                 readonly property var side: channel.peaks[index] || {level:-600,top:-600,over:false}
-                x: 54+index*8; y: 72; width: 5; height: 92; radius: 2
+                x: 54+index*8; y: 96; width: 5; height: 92; radius: 2
                 color: root.separator
                 Rectangle {
                     anchors.bottom: parent.bottom; width: parent.width; radius: 2
@@ -1829,12 +1928,12 @@ Window {
             }
         }
         Text {
-            y: 168; width: parent.width; height: 24
+            y: 192; width: parent.width; height: 24
             text: channel.decibels(channel.strip.volume); color: root.muted; font.pixelSize: 11
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
         }
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter; y: 194; spacing: 4
+            anchors.horizontalCenter: parent.horizontalCenter; y: 218; spacing: 4
             Tool { objectName: "mute"+channel.index; width: 32; height: 26; text: "M"; hint: channel.strip.name+" stumm"; chosen: channel.strip.mute; onClicked: root.mix(channel.index,{mute:!channel.strip.mute},false) }
             Tool { objectName: "solo"+channel.index; visible: channel.strip.kind==="part" || channel.strip.kind==="chords"; width: 32; height: 26; text: "S"; hint: channel.strip.name+" allein"; chosen: channel.strip.solo; onClicked: root.mix(channel.index,{solo:!channel.strip.solo},false) }
         }
@@ -2078,7 +2177,7 @@ Window {
         id: mixerPanel
         objectName: "mixerPanel"
         x: 0; y: parent.height-32-height; z: 1
-        width: parent.width; height: 264
+        width: parent.width; height: 288
         visible: root.mixerOpen && !root.proof
         color: root.surface
         Rectangle { width: parent.width; height: 1; color: root.separator }
@@ -2130,6 +2229,11 @@ Window {
                 event.accepted=true
                 return
             }
+            if((event.modifiers & Qt.ControlModifier) && !root.proof && (key===Qt.Key_Up || key===Qt.Key_Down)){
+                root.selectLine(root.staff+(key===Qt.Key_Up ? -1:1))
+                event.accepted=true
+                return
+            }
             if (event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier)) return
             if(key===Qt.Key_PageUp || key===Qt.Key_PageDown){
                 root.turnPage(key===Qt.Key_PageUp?-1:1)
@@ -2156,6 +2260,7 @@ Window {
             else if (key===Qt.Key_Right) root.navigate(1)
             else if (key===Qt.Key_Up || key===Qt.Key_Down) {
                 if(event.modifiers & Qt.ShiftModifier) root.moveNote(key===Qt.Key_Up ? 1:-1)
+                else if(!root.writing && root.chosenPitch!==null)root.nudge(key===Qt.Key_Down)
                 else root.selectLine(root.staff+(key===Qt.Key_Up ? -1:1))
             }
             else if (key===Qt.Key_Delete || key===Qt.Key_Backspace) root.erase()
@@ -2203,6 +2308,36 @@ Window {
                 while(i<c.length-1 && c[i][0]<=at)++i
                 return c[i-1][1]+(c[i][1]-c[i-1][1])*(at-c[i-1][0])/(c[i][0]-c[i-1][0])
             }
+            // Weg der Wiedergabelinie: ohne Sprung am Taktstrich und mit
+            // weichen Übergängen zwischen engen und weiten Notenabständen.
+            property var track: null
+            function flow(t) {
+                const row=root.rowOf(Math.floor(t))
+                if(!track || track.row!==row || track.state!==root.stateData){
+                    const points=[], end=row+1<root.systems.length ? root.systems[row+1]:root.stateData.bars.length
+                    const from=root.barStart(root.systems[row]), to=root.barStart(end)
+                    const starts=new Set()
+                    for(const e of root.stateData.events)if(e.slot>=from && e.slot<to && e.pitches.length)starts.add(e.slot)
+                    for(let k=root.systems[row];k<end;++k){
+                        const b=root.stateData.bars[k]
+                        // Gleichmäßige Abstände fehlen in den Spalten, deshalb
+                        // zählen auch die Einsätze der Noten.
+                        const places=new Set(b.columns.map(c=>b.start+c[0]))
+                        for(const t of starts)if(t>=b.start)places.add(t)
+                        for(const t of [...places].sort((l,r)=>l-r))if(t<b.start+b.ticks)points.push([t,xPos(t)])
+                        if(k===end-1)points.push([b.start+b.ticks,b.columns[b.columns.length-1][1]])
+                    }
+                    const pace=points.slice(1).map((p,i)=>(p[1]-points[i][1])/(p[0]-points[i][0]))
+                    const slope=points.map((p,i)=>i===0 ? pace[0]:i===pace.length ? pace[i-1]:
+                        pace[i-1]>0 && pace[i]>0 ? 2*pace[i-1]*pace[i]/(pace[i-1]+pace[i]):0)
+                    track={row:row,state:root.stateData,points:points,slope:slope}
+                }
+                const p=track.points, m=track.slope
+                let low=0, high=p.length-1
+                while(high-low>1){const mid=(low+high)>>1; if(p[mid][0]<=t)low=mid; else high=mid}
+                const h=p[high][0]-p[low][0], u=Math.max(0,Math.min(1,(t-p[low][0])/h)), v=u*u
+                return p[low][1]*(1-3*v+2*v*u)+p[high][1]*(3*v-2*v*u)+h*((u-2*v+v*u)*m[low]+(v*u-v)*m[high])
+            }
             function tickAt(b,x) {
                 const c=b.columns
                 let i=1
@@ -2225,7 +2360,7 @@ Window {
                 }
             }
             Rectangle {
-                visible: !root.proof && !root.playing && root.slot<root.stateData.end
+                visible: !root.proof && (!root.playing || root.paused) && root.slot<root.stateData.end
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
                 y: (sheet.yPos(root.slot,root.staff)-32)*sheet.unit
                 height: 64*sheet.unit
@@ -2233,7 +2368,7 @@ Window {
                 color: root.ink; opacity: root.writing ? 1:0.13
             }
             Repeater {
-                model: !root.proof && root.rangeEnd>root.slot && !root.playing ? root.systems.length:0
+                model: !root.proof && root.rangeEnd>root.slot && (!root.playing || root.paused) ? root.systems.length:0
                 delegate: Rectangle {
                     required property int index
                     readonly property int first: Math.max(root.slot,root.rowStart(index))
@@ -2260,7 +2395,9 @@ Window {
             }
             Rectangle {
                 visible: root.playing
-                x: (sheet.xPos(Math.max(0,root.playingSlot))-5)*sheet.unit
+                objectName: "playhead"
+                antialiasing: true
+                x: root.playing ? (sheet.flow(root.playingAt)-5)*sheet.unit:0
                 y: (sheet.yPos(Math.max(0,root.playingSlot),0)-26)*sheet.unit
                 height: (root.placeOf(root.activeRow).height+52)*sheet.unit; width: 2; color:root.ink; opacity:0.65
             }
@@ -2429,7 +2566,7 @@ Window {
                 onPressed: function(mouse) {
                     dragged=false
                     grip=null
-                    if(root.writing || root.proof || root.playing || mouse.modifiers!==Qt.NoModifier)return
+                    if(root.writing || root.proof || root.playing && !root.paused || mouse.modifiers!==Qt.NoModifier)return
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if(!pos || !root.eventAt(pos.staff,pos.voice,pos.slot))return
                     const inside=pos.staff===root.staff && pos.voice===root.voice && root.rangeEnd>root.slot && pos.slot>=root.slot && pos.slot<=root.rangeEnd
@@ -2498,12 +2635,17 @@ Window {
                     if(mouse.y/sheet.unit<145){root.editCredits();return}
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if (!pos) return
+                    // In der Pause gilt die gewählte Note als neuer Beginn, beim
+                    // Spielen geht es dort gleich weiter.
+                    const go=root.playing && !root.paused && !root.writing
+                    if(root.playing)root.stopPlayback()
                     if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
                     else if((mouse.modifiers & Qt.ShiftModifier) && root.selected && root.staff===pos.staff && root.voice===pos.voice && root.eventAt(pos.staff,pos.voice,pos.slot)) {
                         const end=Math.max(root.slot,pos.slot)
                         root.slot=Math.min(root.slot,pos.slot)
                         root.rangeEnd=end
                     } else {root.rangeEnd=-1;root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.warning=""}
+                    if(go)root.play(false)
                 }
             }
         }
@@ -2530,7 +2672,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
-            text: root.warning || (!root.playing && root.stateData.form ? "Takt "+(root.stateData.form.bar+1)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   ↑ ↓ Zeile wechseln")))
+            text: root.warning || (!root.playing && root.stateData.form ? "Takt "+(root.stateData.form.bar+1)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+(!root.writing && root.chosenPitch!==null ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10

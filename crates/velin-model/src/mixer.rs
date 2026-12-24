@@ -31,6 +31,28 @@ pub enum MixerTarget {
     Master,
 }
 
+/// Ein fremdes Instrument mit seinen Einstellungen.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Plugin {
+    /// Format und Kennung, etwa `au:aumu:dls :appl`.
+    pub id: String,
+    /// Name für die Anzeige, falls das Instrument auf einem Gerät fehlt.
+    pub name: String,
+    /// Einstellungen in Base64. Geteilt, weil sie sehr groß sein können.
+    #[serde(with = "shared")]
+    pub state: std::sync::Arc<str>,
+}
+mod shared {
+    use serde::{Deserialize, Deserializer, Serializer};
+    use std::sync::Arc;
+    pub fn serialize<S: Serializer>(text: &Arc<str>, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_str(text)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Arc<str>, D::Error> {
+        String::deserialize(from).map(Into::into)
+    }
+}
+
 /// Ein Mischerstreifen.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct MixerTrack {
@@ -47,6 +69,9 @@ pub struct MixerTrack {
     pub muted: bool,
     /// Solistenschaltung.
     pub solo: bool,
+    /// Fremdes Instrument statt des eigenen Klangs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<Plugin>,
 }
 
 impl MixerTrack {
@@ -61,6 +86,7 @@ impl MixerTrack {
             pan: Rational64::ZERO,
             muted: false,
             solo: false,
+            plugin: None,
         }
     }
 

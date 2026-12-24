@@ -1,0 +1,436 @@
+//! Klangbank im Format DLS 1. Gelesen wird vor der Wiedergabe, im
+//! Audiothread liegen alle Abtastwerte fertig bereit.
+use std::collections::BTreeMap;
+use velin_playback::RATE;
+
+/// Bereich einer Aufnahme mit Tonhöhe, Lautstärke und Schleife.
+#[derive(Clone, Copy, Debug)]
+struct Region {
+    low: u16,
+    high: u16,
+    wave: usize,
+    /// Tonhöhe der Aufnahme als MIDI-Zahl.
+    root: f64,
+    gain: f32,
+    /// Beginn und Länge der Schleife in Abtastwerten.
+    cycle: Option<(u32, u32)>,
+}
+#[derive(Clone, Copy, Debug)]
+struct Wave {
+    start: usize,
+    len: usize,
+    rate: f64,
+}
+/// Hüllkurve und Vibrato eines Klangs, Zeiten in Zeitcents.
+#[derive(Clone, Copy, Debug)]
+struct Shape {
+    attack: f64,
+    decay: f64,
+    decay_key: f64,
+    /// Haltepegel zwischen 0 und 1.
+    sustain: f64,
+    release: f64,
+    speed: f64,
+    delay: f64,
+    /// Ausschlag des Vibratos in Cent.
+    depth: f64,
+}
+#[derive(Debug, Default)]
+struct Sound {
+    regions: Vec<Region>,
+    shape: Option<Shape>,
+}
+/// Alle melodischen Klänge einer Datei.
+#[derive(Debug, Default)]
+pub struct Bank {
+    data: Vec<f32>,
+    waves: Vec<Wave>,
+    sounds: BTreeMap<u8, Sound>,
+}
+
+#[derive(Clone, Copy)]
+struct Bytes<'a>(&'a [u8]);
+impl<'a> Bytes<'a> {
+    fn long(self, at: usize) -> Option<u32> {
+        let own = self.0.get(at..at + 4)?;
+        Some(u32::from_le_bytes(own.try_into().ok()?))
+    }
+    fn short(self, at: usize) -> Option<u16> {
+        let own = self.0.get(at..at + 2)?;
+        Some(u16::from_le_bytes(own.try_into().ok()?))
+    }
+    /// Blöcke mit Kennung, Listen tragen die Kennung ihres Inhalts.
+    fn blocks(self) -> impl Iterator<Item = (&'a [u8], Bytes<'a>)> {
+        let mut rest = self.0;
+        std::iter::from_fn(move || {
+            let size = Bytes(rest).long(4)? as usize;
+            let body = rest.get(8..8usize.checked_add(size)?)?;
+            let name = &rest[..4];
+            rest = rest.get(8 + size + size % 2..).unwrap_or(&[]);
+            Some(match name {
+                b"LIST" | b"RIFF" if size >= 4 => (&body[..4], Bytes(&body[4..])),
+                _ => (name, Bytes(body)),
+            })
+        })
+    }
+    fn find(self, name: &[u8]) -> Option<Self> {
+        self.blocks().find(|b| b.0 == name).map(|b| b.1)
+    }
+}
+struct Pitch {
+    root: f64,
+    gain: f32,
+    cycle: Option<(u32, u32)>,
+}
+fn pitch(own: Bytes<'_>) -> Option<Pitch> {
+    let fine = f64::from(own.short(6)? as i16);
+    let decibel = f64::from(own.long(8)? as i32) / 655_360.;
+    let size = own.long(0)? as usize;
+    Some(Pitch {
+        root: f64::from(own.short(4)?) - fine / 100.,
+        gain: 10f64.powf(decibel / 20.) as f32,
+        cycle: match own.long(16)? {
+            0 => None,
+            _ => Some((own.long(size + 8)?, own.long(size + 12)?)).filter(|c| c.1 > 1),
+        },
+    })
+}
+fn shape(own: Bytes<'_>) -> Option<Shape> {
+    let mut shape = Shape {
+        attack: -32768.,
+        decay: -32768.,
+        decay_key: 0.,
+        sustain: 1.,
+        release: -4000.,
+        speed: 0.,
+        delay: -32768.,
+        depth: 0.,
+    };
+    for i in 0..own.long(4)? as usize {
+        let at = own.long(0)? as usize + 12 * i;
+        let raw = f64::from(own.long(at + 8)? as i32);
+        let value = raw / 65536.;
+        match (own.short(at)?, own.short(at + 2)?, own.short(at + 4)?) {
+            (0, 0, 0x206) => shape.attack = value,
+            (0, 0, 0x207) => shape.decay = value,
+            (3, 0, 0x207) => shape.decay_key = value,
+            (0, 0, 0x209) => shape.release = value,
+            // Promille, in manchen Dateien ohne die übliche Skalierung.
+            (0, 0, 0x20A) => {
+                shape.sustain = if raw > 1000. { value } else { raw } / 1000.;
+            }
+            (0, 0, 0x104) => shape.speed = 440. * 2f64.powf((value - 6900.) / 1200.),
+            (0, 0, 0x105) => shape.delay = value,
+            (1, 0, 3) => shape.depth = value,
+            _ => {}
+        }
+    }
+    Some(shape)
+}
+fn seconds(cents: f64) -> f64 {
+    2f64.powf(cents.min(6000.) / 1200.)
+}
+impl Bank {
+    /// Liest eine Klangbank, bei fremdem Aufbau gibt es keine.
+    #[must_use]
+    pub fn read(bytes: &[u8]) -> Option<Self> {
+        let root = Bytes(bytes).find(b"DLS ")?;
+        let mut bank = Self::default();
+        let pool = root.find(b"wvpl")?;
+        let mut found = Vec::new();
+        for (_, wave) in pool.blocks().filter(|b| b.0 == b"wave") {
+            let format = wave.find(b"fmt ")?;
+            let data = wave.find(b"data")?.0;
+            let start = bank.data.len();
+            if format.short(2)? != 1 {
+                return None;
+            }
+            match format.short(14)? {
+                8 => {
+                    let own = data.iter().map(|b| (f32::from(*b) - 128.) / 128.);
+                    bank.data.extend(own);
+                }
+                16 => {
+                    let own = data.as_chunks().0.iter();
+                    let own = own.map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.);
+                    bank.data.extend(own);
+                }
+                _ => return None,
+            }
+            bank.waves.push(Wave {
+                start,
+                len: bank.data.len() - start,
+                rate: f64::from(format.long(4)?),
+            });
+            // Lage im Block, darauf zeigt die Verweistabelle.
+            let at = wave.0.as_ptr() as usize - pool.0.as_ptr() as usize - 12;
+            found.push((at, wave.find(b"wsmp").and_then(pitch)));
+        }
+        let table = root.find(b"ptbl")?;
+        let wave_of = |index: u32| {
+            let at = table.long(table.long(0)? as usize + 4 * index as usize)? as usize;
+            found.iter().position(|f| f.0 == at)
+        };
+        for (_, own) in root.find(b"lins")?.blocks().filter(|b| b.0 == b"ins ") {
+            let head = own.find(b"insh")?;
+            // Nur die Grundklänge, weder Varianten noch Schlagzeug.
+            let (0, Ok(program)) = (head.long(4)?, u8::try_from(head.long(8)?)) else {
+                continue;
+            };
+            let art = own.find(b"lart").and_then(|l| l.find(b"art1"));
+            let mut sound = Sound {
+                regions: Vec::new(),
+                shape: art.and_then(shape),
+            };
+            for (_, region) in own.find(b"lrgn")?.blocks().filter(|b| b.0 == b"rgn ") {
+                let head = region.find(b"rgnh")?;
+                let wave = wave_of(region.find(b"wlnk")?.long(8)?)?;
+                let own = region.find(b"wsmp").and_then(pitch);
+                let Some(own) = own.as_ref().or(found[wave].1.as_ref()) else {
+                    continue;
+                };
+                let len = bank.waves[wave].len as u64;
+                sound.regions.push(Region {
+                    low: head.short(0)?,
+                    high: head.short(2)?,
+                    wave,
+                    root: own.root,
+                    gain: own.gain,
+                    cycle: own.cycle.filter(|c| u64::from(c.0) + u64::from(c.1) <= len),
+                });
+            }
+            bank.sounds.insert(program, sound);
+        }
+        (!bank.sounds.is_empty()).then_some(bank)
+    }
+    /// Klang für einen Ton, der `hold` Frames gehalten wird.
+    pub(crate) fn tone(&self, program: u8, key: u8, velocity: u8, hold: u64) -> Option<Tone> {
+        let sound = self.sounds.get(&program)?;
+        let own = |r: &&Region| (r.low..=r.high).contains(&u16::from(key));
+        let region = sound.regions.iter().find(own)?;
+        let wave = self.waves[region.wave];
+        let shape = sound.shape?;
+        let rate = f64::from(RATE);
+        // Ein Abfall von 96 dB in der angegebenen Zeit.
+        let fall = |cents: f64| 10f64.powf(-96. / 20. / (seconds(cents) * rate).max(1.)) as f32;
+        let force = f32::from(velocity) / 127.;
+        let decay = shape.decay + shape.decay_key * f64::from(key) / 128.;
+        Some(Tone {
+            start: wave.start,
+            len: wave.len as f64,
+            cycle: region.cycle.map(|c| (f64::from(c.0 + c.1), f64::from(c.1))),
+            at: 0.,
+            step: wave.rate / rate * 2f64.powf((f64::from(key) - region.root) / 12.),
+            bend: 1.,
+            gain: region.gain * force * force,
+            level: 0.,
+            rise: (1. / (seconds(shape.attack) * rate).max(48.)) as f32,
+            decay: fall(decay),
+            sustain: 10f64.powf(-96. / 20. * (1. - shape.sustain.clamp(0., 1.))) as f32,
+            // Mindestens 5 ms, sonst knackt das Ende.
+            release: fall(shape.release.max(-7000.)),
+            state: State::Rise,
+            hold,
+            age: 0,
+            quiet: (seconds(shape.delay) * rate) as u32,
+            turn: std::f64::consts::TAU * shape.speed / rate,
+            depth: shape.depth * std::f64::consts::LN_2 / 1200.,
+        })
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum State {
+    Rise,
+    Hold,
+    Release,
+}
+/// Eine klingende Aufnahme.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Tone {
+    start: usize,
+    len: f64,
+    /// Ende und Länge der Schleife.
+    cycle: Option<(f64, f64)>,
+    at: f64,
+    step: f64,
+    bend: f64,
+    gain: f32,
+    level: f32,
+    rise: f32,
+    decay: f32,
+    sustain: f32,
+    release: f32,
+    state: State,
+    hold: u64,
+    age: u32,
+    quiet: u32,
+    turn: f64,
+    depth: f64,
+}
+impl Tone {
+    /// Lautstärke, sobald der Ton losgelassen ist.
+    pub fn released(&self) -> Option<f32> {
+        (self.state == State::Release).then_some(self.level * self.gain)
+    }
+    /// Nächster Abtastwert, am Schluss des Tons keiner.
+    pub fn next(&mut self, bank: &Bank) -> Option<f32> {
+        if self.hold == 0 {
+            self.state = State::Release;
+        } else {
+            self.hold -= 1;
+        }
+        match self.state {
+            State::Rise => {
+                self.level += self.rise;
+                if self.level >= 1. {
+                    self.level = 1.;
+                    self.state = State::Hold;
+                }
+            }
+            State::Hold => self.level = (self.level * self.decay).max(self.sustain.min(self.level)),
+            State::Release => self.level *= self.release,
+        }
+        if self.level < 2e-5 && self.state != State::Rise || self.at >= self.len {
+            return None;
+        }
+        self.age = self.age.saturating_add(1);
+        if self.age.is_multiple_of(32) && self.age > self.quiet && self.depth != 0. {
+            let phase = f64::from(self.age - self.quiet) * self.turn;
+            self.bend = 1. + self.depth * phase.sin();
+        }
+        let whole = self.at as usize;
+        let part = (self.at - whole as f64) as f32;
+        let read = |i: usize| {
+            let mut i = i as f64;
+            if let Some((end, length)) = self.cycle
+                && i >= end
+            {
+                i -= length;
+            }
+            if i < self.len {
+                bank.data[self.start + i as usize]
+            } else {
+                0.
+            }
+        };
+        let before = if whole == 0 { 0. } else { read(whole - 1) };
+        let (a, b, c) = (read(whole), read(whole + 1), read(whole + 2));
+        // Kubische Kurve durch vier Werte.
+        let slope = 0.5 * (b - before);
+        let bow = before - 2.5 * a + 2. * b - 0.5 * c;
+        let turn = 0.5 * (c - before) + 1.5 * (a - b);
+        let value = ((turn * part + bow) * part + slope) * part + a;
+        self.at += self.step * self.bend;
+        if let Some((end, length)) = self.cycle {
+            while self.at >= end {
+                self.at -= length;
+            }
+        }
+        Some(value * self.level * self.gain)
+    }
+}
+
+/// Kleine Klangbank mit einem Rechteckton für Tests.
+#[cfg(test)]
+pub(crate) fn sample(sustain: i32) -> Vec<u8> {
+    fn block(name: &[u8], body: &[u8]) -> Vec<u8> {
+        let size = u32::try_from(body.len()).unwrap().to_le_bytes();
+        let mut out = [name, &size, body].concat();
+        out.resize(out.len().next_multiple_of(2), 0);
+        out
+    }
+    let list = |name: &[u8], body: &[Vec<u8>]| block(b"LIST", &[name, &body.concat()].concat());
+    let longs = |v: &[i32]| v.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<_>>();
+    let shorts = |v: &[u16]| v.iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<_>>();
+    // 48 Werte je Schwingung bei 48 kHz sind 1000 Hz, notiert als Ton 60.
+    let data: Vec<u8> = (0..480)
+        .map(|i| if i % 48 < 24 { 192 } else { 64 })
+        .collect();
+    let wsmp = [
+        longs(&[20]),
+        shorts(&[60, 0]),
+        longs(&[0, 0, 1, 16, 0, 0, 480]),
+    ]
+    .concat();
+    let format = [shorts(&[1, 1]), longs(&[48000, 48000]), shorts(&[1, 8])].concat();
+    let wave = [
+        block(b"fmt ", &format),
+        block(b"wsmp", &wsmp),
+        block(b"data", &data),
+    ];
+    let link = |to: u16, scale: i32| [shorts(&[0, 0, to, 0]), longs(&[scale])].concat();
+    let art = [
+        longs(&[8, 3]),
+        link(0x207, 0),
+        link(0x20A, sustain),
+        link(0x209, -1200 << 16),
+    ]
+    .concat();
+    let region = [
+        block(b"rgnh", &shorts(&[0, 127, 0, 127, 0, 0])),
+        block(b"wlnk", &longs(&[0, 1, 0])),
+    ];
+    let ins = [
+        block(b"insh", &longs(&[1, 0, 40])),
+        list(b"lrgn", &[list(b"rgn ", &region)]),
+        list(b"lart", &[block(b"art1", &art)]),
+    ];
+    let body = [
+        b"DLS ".to_vec(),
+        list(b"lins", &[list(b"ins ", &ins)]),
+        block(b"ptbl", &longs(&[8, 1, 0])),
+        list(b"wvpl", &[list(b"wave", &wave)]),
+    ];
+    block(b"RIFF", &body.concat())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn play(sustain: i32, key: u8, hold: u64) -> Vec<f32> {
+        let bank = Bank::read(&sample(sustain)).unwrap();
+        let mut tone = bank.tone(40, key, 127, hold).unwrap();
+        std::iter::from_fn(|| tone.next(&bank))
+            .take(96_000)
+            .collect()
+    }
+    fn crossings(samples: &[f32]) -> usize {
+        samples
+            .windows(2)
+            .filter(|w| w[0] <= 0. && w[1] > 0.)
+            .count()
+    }
+    #[test]
+    fn pitch_envelope_and_release() {
+        let plain = play(1000, 60, 48_000);
+        assert!(crossings(&plain[..48_000]).abs_diff(1000) <= 1);
+        let octave = play(1000, 72, 48_000);
+        assert!(crossings(&octave[..48_000]).abs_diff(2000) <= 1);
+        let peak = |s: &[f32]| s.iter().fold(0f32, |a, b| a.max(b.abs()));
+        // Voller Haltepegel bleibt, sonst fallen 96 dB in einer Sekunde.
+        assert!(peak(&plain[47_000..48_000]) > 0.45);
+        let falling = play(0, 60, 48_000);
+        let (early, late) = (peak(&falling[..4800]), peak(&falling[24_000..24_100]));
+        assert!((20. * (late / early).log10() + 48.).abs() < 2.);
+        // Nach dem Loslassen klingt der Ton aus und endet.
+        assert!(
+            plain.len() > 60_000 && plain.len() < 80_000,
+            "{}",
+            plain.len()
+        );
+    }
+    #[test]
+    fn damaged_banks_are_refused() {
+        let good = sample(1000);
+        for end in (0..good.len() - 1).step_by(7) {
+            assert!(Bank::read(&good[..end]).is_none(), "{end}");
+        }
+        assert!(
+            Bank::read(&sample(1000))
+                .unwrap()
+                .tone(41, 60, 80, 1)
+                .is_none()
+        );
+    }
+}

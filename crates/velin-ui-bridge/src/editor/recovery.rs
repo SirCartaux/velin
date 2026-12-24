@@ -113,6 +113,7 @@ impl Editor {
             return Err("Diese Sicherung enthält keinen vollständigen Stand.".into());
         };
         let mut candidate = Self {
+            bank: None,
             linear: false,
             transport: Default::default(),
             unfold: Default::default(),

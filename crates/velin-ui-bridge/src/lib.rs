@@ -20,7 +20,7 @@
 use std::ffi::c_char;
 
 /// Version der C-ABI-Schnittstelle.
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 
 static CORE_VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
 static APPLICATION_NAME: &[u8] = "Vélin\0".as_bytes();
@@ -54,7 +54,77 @@ use std::ffi::{CStr, CString, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// Opaque editor session.
-pub struct VelinEditor(editor::Editor);
+pub struct VelinEditor(editor::Editor, Vec<Guest>);
+
+/// Key pressed or, with velocity 0, released at a frame of the block.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct VelinKey {
+    /// Frame inside the block.
+    pub offset: u32,
+    /// MIDI pitch.
+    pub pitch: u8,
+    /// Attack, 0 releases the key.
+    pub velocity: u8,
+}
+/// Fills `frames` interleaved stereo frames, at most 512, on the audio thread.
+pub type VelinInstrument = unsafe extern "C" fn(*mut c_void, *const VelinKey, u32, *mut f32, u32);
+#[derive(Clone, Copy)]
+struct Guest {
+    channel: u16,
+    render: VelinInstrument,
+    context: *mut c_void,
+}
+struct Hosted(Guest, [VelinKey; 64]);
+// SAFETY: The caller of `velin_editor_instrument` guarantees a context that
+// one audio thread at a time may use.
+unsafe impl Send for Hosted {}
+impl velin_audio::Instrument for Hosted {
+    fn render(&mut self, events: &[velin_audio::Event], out: &mut [[f32; 2]]) {
+        // Mehr als 64 Tasten in 11 ms spielt kein Stück, der Rest entfällt.
+        let count = events.len().min(self.1.len());
+        for (key, event) in self.1.iter_mut().zip(events) {
+            *key = VelinKey {
+                offset: event.offset,
+                pitch: event.pitch,
+                velocity: event.velocity,
+            };
+        }
+        // SAFETY: Both buffers live for the call and have the stated length.
+        unsafe {
+            (self.0.render)(
+                self.0.context,
+                self.1.as_ptr(),
+                count as u32,
+                out.as_mut_ptr().cast(),
+                out.len() as u32,
+            );
+        }
+    }
+}
+/// Let a foreign instrument play a mixer channel in players created later.
+/// Without a function the channel returns to its own sound.
+///
+/// # Safety
+/// Pass a live editor. The context must outlive every player created
+/// meanwhile, and only one of them may render at a time.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_editor_instrument(
+    editor: *mut VelinEditor,
+    channel: u16,
+    render: Option<VelinInstrument>,
+    context: *mut c_void,
+) {
+    let Some(editor) = (unsafe { editor.as_mut() }) else {
+        return;
+    };
+    editor.1.retain(|g| g.channel != channel);
+    editor.1.extend(render.map(|render| Guest {
+        channel,
+        render,
+        context,
+    }));
+}
 
 /// Create a piano document or return null on initialization failure.
 #[unsafe(no_mangle)]
@@ -62,7 +132,7 @@ pub extern "C" fn velin_editor_new() -> *mut VelinEditor {
     catch_unwind(|| {
         editor::Editor::new()
             .ok()
-            .map(|e| Box::into_raw(Box::new(VelinEditor(e))))
+            .map(|e| Box::into_raw(Box::new(VelinEditor(e, Vec::new()))))
     })
     .ok()
     .flatten()
@@ -126,13 +196,20 @@ pub unsafe extern "C" fn velin_player_new(
         return std::ptr::null_mut();
     }
     catch_unwind(AssertUnwindSafe(|| {
-        unsafe { &*editor }
+        let editor = unsafe { &*editor };
+        let guests = editor.1.iter().map(|g| {
+            let own: Box<dyn velin_audio::Instrument> =
+                Box::new(Hosted(*g, [VelinKey::default(); 64]));
+            (g.channel, own)
+        });
+        editor
             .0
             .player(
                 start as usize,
                 speed,
                 usize::try_from(preview).ok(),
                 preview == -2,
+                guests.collect(),
             )
             .map(|p| Box::into_raw(Box::new(VelinPlayer(p))))
     }))
@@ -170,6 +247,20 @@ pub unsafe extern "C" fn velin_player_render(
         *slot = player.slot() as u32;
     }
     written as u32
+}
+/// Exact written position of the next frame, `speed` gets ticks per frame.
+///
+/// # Safety
+/// Pass a live player from the rendering thread and a writable number.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_player_place(player: *const VelinPlayer, speed: *mut f64) -> f64 {
+    let (Some(player), Some(speed)) = (unsafe { player.as_ref() }, unsafe { speed.as_mut() })
+    else {
+        return 0.;
+    };
+    let (at, own) = player.0.place();
+    *speed = own;
+    at
 }
 /// Destroy a detached player.
 ///

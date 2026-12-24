@@ -54,6 +54,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void mixesInstruments();
     void changesTheClef();
     void exchangesMusicXml();
+    void hostsAudioUnits();
+    void continuesFromTheChosenNote();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -1436,6 +1438,188 @@ void QtBridgeIntegrationTest::exchangesMusicXml() {
     QCOMPARE(qFromLittleEndian<quint32>(pcm.constData() + 40), quint32(pcm.size() - 44));
 }
 
+/// Apples eigener Synthesizer vertritt hier jedes installierte Instrument.
+void QtBridgeIntegrationTest::hostsAudioUnits() {
+#ifndef Q_OS_MACOS
+    QSKIP("Audio Units gibt es nur auf dem Mac.");
+#else
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":2,"meter":"4/4","title":"AU","ensemble":["flute","violoncello"]})"));
+    bridge.request(QStringLiteral(R"({"op":"insert","staff":0,"slot":0,"pitch":7,"length":-1})"));
+    bridge.request(
+        QStringLiteral(R"({"op":"insert","staff":1,"slot":192,"pitch":-7,"length":-1})"));
+    QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, QVariant::fromValue(nullptr)),
+                              Q_ARG(QVariant, false));
+    window->setProperty("mixerOpen", true);
+    const auto plugin = [&](quint32 strip) {
+        return window->property("strips").value<QJSValue>().property(strip).property(
+            QStringLiteral("plugin"));
+    };
+    QMetaObject::invokeMethod(window, "chooseVoice", Q_ARG(QVariant, 1));
+    auto* picker = window->findChild<QObject*>(QStringLiteral("voicePicker"));
+    QTRY_VERIFY(picker->property("opened").toBool());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-au.png"));
+    }
+    for (const char key : QByteArrayLiteral("DLSMusic"))
+        QTest::keyClick(window, key);
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(plugin(1).toString(), QStringLiteral("DLSMusicDevice"));
+    QVERIFY(plugin(0).isNull());
+    // Nur der zweite Takt kommt vom fremden Instrument, beide klingen.
+    const QTemporaryDir directory;
+    const auto energy = [&](const QString& name) {
+        QSignalSpy exported(&bridge, &VelinBridge::audioExported);
+        const auto path = directory.filePath(name);
+        bridge.exportPage(QUrl::fromLocalFile(path));
+        if (!exported.wait(10000))
+            return QList<double>();
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly))
+            return QList<double>();
+        const auto pcm = file.readAll().sliced(44);
+        QList<double> sums{0, 0};
+        for (qsizetype i = 0; i + 6 <= pcm.size(); i += 6) {
+            const auto sample = qFromLittleEndian<qint16>(pcm.constData() + i + 1) / 32768.0;
+            sums[std::min<qsizetype>(1, i / 6 / 96000)] += sample * sample;
+        }
+        return sums;
+    };
+    const auto hosted = energy(QStringLiteral("au.wav"));
+    QCOMPARE(hosted.size(), 2);
+    // Dieselbe Note direkt mit Apples Synthesizer gespielt ergibt 3,625
+    // (Taste 48, Anschlag 80, 0,92 s, linke Seite). Der Mischer ändert nichts.
+    QVERIFY2(hosted[0] > 10 && std::abs(hosted[1] - 3.625) < 0.05,
+             qPrintable(QStringLiteral("%1 %2").arg(hosted[0]).arg(hosted[1])));
+    QVERIFY(!bridge.storeInstruments());
+    // Nach dem Öffnen lädt dasselbe Instrument und klingt gleich.
+    const auto path = directory.filePath(QStringLiteral("au.velin"));
+    const auto send = [&](const char* op) {
+        return bridge.request(
+            QStringLiteral(R"({"op":"%1","path":"%2"})").arg(QLatin1String(op), path));
+    };
+    QVERIFY(!send("save").contains(QStringLiteral("error\":")));
+    QMetaObject::invokeMethod(window, "assignVoice", Q_ARG(QVariant, QString()),
+                              Q_ARG(QVariant, QString()));
+    QVERIFY(plugin(1).isNull());
+    const auto own = energy(QStringLiteral("own.wav"));
+    QVERIFY(std::abs(own[0] - hosted[0]) < 0.01 * own[0]);
+    QVERIFY(std::abs(own[1] - hosted[1]) > 0.1 * own[1]);
+    QMetaObject::invokeMethod(window, "openFile", Q_ARG(QVariant, path));
+    const auto again = energy(QStringLiteral("again.wav"));
+    QVERIFY(std::abs(again[1] - hosted[1]) < 0.05 * hosted[1]);
+    // Ein fehlendes Instrument wird benannt und bleibt in der Partitur.
+    bridge.request(QStringLiteral(
+        R"({"op":"voice","strip":0,"id":"au:aumu:none:none","name":"Fremd","state":"QUJD"})"));
+    QVERIFY(bridge.loadInstruments().contains(QStringLiteral("Fremd ist")));
+    QVERIFY(bridge.request(QStringLiteral(R"({"op":"voices","strip":0})"))
+                .contains(QStringLiteral("QUJD")));
+#endif
+}
+
+void QtBridgeIntegrationTest::continuesFromTheChosenNote() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    QTest::keyClick(window, Qt::Key_N);
+    for (int i = 0; i < 16; ++i)
+        QTest::keyClick(window, Qt::Key_C + i % 4);
+    QTest::keyClick(window, Qt::Key_Escape);
+    const auto pitches = [&](int slot) {
+        QVariant result;
+        QMetaObject::invokeMethod(window, "eventAt", Q_RETURN_ARG(QVariant, result),
+                                  Q_ARG(QVariant, 0), Q_ARG(QVariant, 0), Q_ARG(QVariant, slot));
+        const auto own = result.value<QJSValue>();
+        return own.property(QStringLiteral("pitches")).property(0).toInt();
+    };
+    // Vier Halbtöne führen von C zum E, danach vier zurück.
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "selectLine", Q_ARG(QVariant, 0));
+    const auto start = pitches(0);
+    for (int i = 0; i < 4; ++i)
+        QTest::keyClick(window, Qt::Key_Up);
+    QCOMPARE(pitches(0), start + 2);
+    QCOMPARE(window->property("staff").toInt(), 0);
+    for (int i = 0; i < 4; ++i)
+        QTest::keyClick(window, Qt::Key_Down);
+    QCOMPARE(pitches(0), start);
+    QTest::keyClick(window, Qt::Key_Down, Qt::ControlModifier);
+    QCOMPARE(window->property("staff").toInt(), 1);
+    QTest::keyClick(window, Qt::Key_Up, Qt::ControlModifier);
+    // Ein Bereich wandert ganz und bleibt gewählt.
+    window->setProperty("rangeEnd", 48);
+    QTest::keyClick(window, Qt::Key_Up);
+    QCOMPARE(window->property("rangeEnd").toInt(), 48);
+    QTest::keyClick(window, Qt::Key_Down);
+    window->setProperty("rangeEnd", -1);
+
+    // In der Pause wählt ein Klick die Note und beendet die Pause.
+    auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+    QVERIFY(sheet);
+    const auto call = [&](const char* name, double t) {
+        QVariant result;
+        QMetaObject::invokeMethod(sheet, name, Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, t));
+        return result.toDouble();
+    };
+    QVariant line;
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, line), Q_ARG(QVariant, 96),
+                              Q_ARG(QVariant, 0));
+    const auto unit = sheet->property("unit").toDouble();
+    const auto note = sheet->mapToScene(QPointF(call("xPos", 96) * unit, line.toDouble() * unit));
+    window->setProperty("playing", true);
+    window->setProperty("paused", true);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, note.toPoint());
+    QCOMPARE(window->property("slot").toInt(), 96);
+    QVERIFY(!window->property("playing").toBool());
+    // Auch die Pfeiltasten verlassen die Pause.
+    window->setProperty("playing", true);
+    window->setProperty("paused", true);
+    QTest::keyClick(window, Qt::Key_Right);
+    QVERIFY(!window->property("playing").toBool());
+
+    // Die Linie trifft jede Note und läuft dazwischen ohne Sprung vorwärts.
+    const auto end = window->property("stateData").value<QJSValue>().property("bars").property(2);
+    const auto limit = end.property(QStringLiteral("start")).toInt();
+    double last = call("flow", 0);
+    double widest = 0;
+    for (int i = 1; i < limit * 8; ++i) {
+        const auto at = i / 8.0;
+        const auto now = call("flow", at);
+        QVERIFY2(now >= last, qPrintable(QString::number(at)));
+        widest = std::max(widest, now - last);
+        last = now;
+    }
+    QVERIFY2(widest < 1, qPrintable(QString::number(widest)));
+    for (int slot = 0; slot < limit; slot += 48)
+        QVERIFY2(std::abs(call("flow", slot) - call("xPos", slot)) < 0.01,
+                 qPrintable(QStringLiteral("%1: %2 %3")
+                                .arg(slot)
+                                .arg(call("flow", slot))
+                                .arg(call("xPos", slot))));
+}
+
 void QtBridgeIntegrationTest::changesTheClef() {
     VelinBridge bridge;
     QQmlEngine engine;
@@ -1904,7 +2088,9 @@ void QtBridgeIntegrationTest::opensParts() {
     QMetaObject::invokeMethod(window, "resetPosition");
     keys({Qt::Key_N, Qt::Key_C, Qt::Key_D, Qt::Key_Escape});
     window->setProperty("slot", 0);
-    keys({Qt::Key_Down, Qt::Key_Down, Qt::Key_N, Qt::Key_G, Qt::Key_Escape});
+    QTest::keyClick(window, Qt::Key_Down, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_Down, Qt::ControlModifier);
+    keys({Qt::Key_N, Qt::Key_G, Qt::Key_Escape});
     QCOMPARE(shown(), QStringLiteral("0:0 0:1 2:-3"));
     window->setProperty("slot", 0);
     window->setProperty("staff", 0);

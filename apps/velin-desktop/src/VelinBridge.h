@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Instruments.h"
 #include "PianoOutput.h"
 
 #include <QObject>
@@ -12,6 +13,7 @@ class ScorePage;
 #include <QString>
 #include <QUrl>
 
+class QJsonObject;
 struct VelinEditor;
 /// Owns one Rust session for this window. All requests run on the GUI thread.
 class VelinBridge final : public QObject {
@@ -28,11 +30,22 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE bool pause(bool paused);
     Q_INVOKABLE void stop();
     Q_INVOKABLE int position() const;
+    /// Genaue Schreibposition des hörbaren Tons.
+    Q_INVOKABLE double place() const;
     Q_INVOKABLE bool hasOutput() const;
     Q_INVOKABLE void viewport(qreal top, qreal span);
     Q_INVOKABLE void attachPage(QObject* parent);
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
     Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24);
+    /// Installierte Instrumente für den Mischer.
+    Q_INVOKABLE QVariantList instruments() const;
+    /// Lädt die Instrumente der Partitur, zurück kommt eine Meldung.
+    Q_INVOKABLE QString loadInstruments();
+    Q_INVOKABLE QString showInstrument(int strip);
+    /// Schreibt geänderte Einstellungen der Instrumente in die Partitur.
+    Q_INVOKABLE bool storeInstruments();
+    /// Spielt mit aufgenommenen Klängen statt des einfachen Klaviers.
+    void useRecordedSounds();
     ~VelinBridge() override;
     Q_INVOKABLE QString request(const QString& command);
     /// Startet die automatische Sicherung. Tests übergeben einen eigenen Ordner.
@@ -49,8 +62,10 @@ class VelinBridge final : public QObject {
     void audioExported(const QString& message);
 
   private:
+    QJsonObject ask(const QJsonObject& command);
     PianoOutput m_output;
     QTimer m_previewStop;
+    std::unique_ptr<Instruments> m_instruments;
     QThreadPool m_exports;
     bool m_exporting = false;
     QPointer<ScorePage> m_page;

@@ -61,7 +61,7 @@ pub use mark::{
     MarkParameters, MarkScope, PlaybackMode, Syllable,
 };
 pub use meter::{Barline, Measure, MeasureNumberRule, MeterGroup, TimeSignature, measure_starts};
-pub use mixer::{Mixer, MixerTarget, MixerTrack};
+pub use mixer::{Mixer, MixerTarget, MixerTrack, Plugin};
 pub use pitch::{
     Accidental, PitchStep, PlayingRange, SoundingPitch, SoundingRange, Transposition, WrittenPitch,
 };

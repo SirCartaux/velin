@@ -1,7 +1,11 @@
-//! Compact harmonic piano preview. All storage and pitch coefficients are
+//! Players for a sound bank, foreign instruments and a compact harmonic
+//! piano as fallback. All storage and pitch coefficients are
 //! prepared on the control thread. Rendering uses fixed-size voice slots.
 #![forbid(unsafe_code)]
+mod bank;
 mod desk;
+pub use bank::Bank;
+use bank::Tone;
 pub use desk::Desk;
 use desk::Strips;
 use std::f64::consts::TAU;
@@ -15,6 +19,84 @@ const ATTACK: u64 = 192;
 const SETTLE: u32 = 4800;
 /// Length of a metronome click.
 const CLICK: u64 = 1200;
+/// Time for sampled notes to ring out behind the last one, faded at its end.
+const TAIL: u64 = RATE as u64;
+const FADE: u64 = 2400;
+/// Level of sampled notes against the harmonic piano.
+const LEVEL: f32 = 0.9;
+/// Longest stretch handed to a foreign instrument at once.
+const BLOCK: usize = 512;
+
+/// A key pressed or, without velocity, released inside a block.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Event {
+    pub offset: u32,
+    pub pitch: u8,
+    pub velocity: u8,
+}
+/// An instrument that renders a whole channel. It runs on the audio thread.
+pub trait Instrument: Send {
+    /// Fill one block, at most 512 frames, with the events inside it.
+    fn render(&mut self, events: &[Event], out: &mut [[f32; 2]]);
+}
+/// Where the channels get their sound from.
+#[derive(Default)]
+pub struct Sounds {
+    pub bank: Option<Arc<Bank>>,
+    /// General MIDI program per channel.
+    pub programs: Vec<u8>,
+    /// Channels played by foreign instruments.
+    pub guests: Vec<(u16, Box<dyn Instrument>)>,
+}
+struct Guest {
+    instrument: Box<dyn Instrument>,
+    strip: usize,
+    /// Every key movement in time order.
+    keys: Vec<(u64, u8, u8)>,
+    next: usize,
+    home: usize,
+    events: Vec<Event>,
+    out: [[f32; 2]; BLOCK],
+}
+impl Guest {
+    fn new(channel: u16, instrument: Box<dyn Instrument>, line: &Timeline, strip: usize) -> Self {
+        let own = line.notes.iter().filter(|n| n.channel == channel);
+        // Eine Schleife lässt jeden Ton noch in ihrer Runde los.
+        let last = line.cycle.map_or(u64::MAX, |_| line.end.saturating_sub(1));
+        let mut keys: Vec<_> = own
+            .flat_map(|n| {
+                let end = n.end.max(n.start + 1).min(last);
+                [(n.start, n.midi, n.velocity.max(1)), (end, n.midi, 0)]
+            })
+            .collect();
+        keys.sort_unstable_by_key(|k| (k.0, k.2, k.1));
+        Self {
+            instrument,
+            strip,
+            home: keys.partition_point(|k| k.0 < line.lead),
+            // Mehr Bewegungen passen nie in einen Block.
+            events: Vec::with_capacity(keys.len()),
+            keys,
+            next: 0,
+            out: [[0.; 2]; BLOCK],
+        }
+    }
+    fn render(&mut self, frame: u64, count: usize) {
+        self.events.clear();
+        while let Some(&(at, pitch, velocity)) = self.keys.get(self.next)
+            && at < frame + count as u64
+        {
+            self.events.push(Event {
+                offset: at.saturating_sub(frame) as u32,
+                pitch,
+                velocity,
+            });
+            self.next += 1;
+        }
+        self.out[..count].fill([0.; 2]);
+        self.instrument.render(&self.events, &mut self.out[..count]);
+    }
+}
 #[derive(Clone, Copy, Default)]
 struct Voice {
     start: u64,
@@ -33,8 +115,25 @@ struct Voice {
     click: bool,
     /// Mixer strip.
     strip: usize,
+    /// Recording instead of a computed string.
+    tone: Option<Tone>,
 }
 impl Voice {
+    fn play(&mut self, frame: u64, bank: Option<&Bank>) -> (f32, f32) {
+        let (Some(tone), Some(bank)) = (&mut self.tone, bank) else {
+            return self.sample(frame);
+        };
+        let Some(mut out) = tone.next(bank) else {
+            self.end = frame;
+            return (0., 0.);
+        };
+        if self.falling > 0 {
+            self.falling -= 1;
+            self.gain *= self.fall;
+        }
+        out *= self.gain;
+        (out * self.left, out * self.right)
+    }
     fn sample(&mut self, frame: u64) -> (f32, f32) {
         let s = self.sine as f32;
         let c = self.cosine as f32;
@@ -75,24 +174,57 @@ pub struct Player {
     round: u32,
     desk: Arc<Desk>,
     strips: Strips,
+    bank: Option<Arc<Bank>>,
+    guests: Vec<Guest>,
+    /// Frames to ring out behind the music.
+    tail: u64,
 }
 impl Player {
     /// Play through a desk whose controls may move meanwhile.
-    pub fn new(mut timeline: Timeline, desk: Arc<Desk>) -> Self {
+    pub fn new(timeline: Timeline, desk: Arc<Desk>) -> Self {
+        Self::with(timeline, desk, Sounds::default())
+    }
+    /// Play with recorded sounds and foreign instruments.
+    pub fn with(mut timeline: Timeline, desk: Arc<Desk>, sounds: Sounds) -> Self {
         let strips = Strips::new(&desk);
+        let own = sounds.guests.into_iter();
+        let guests: Vec<_> = own
+            .map(|(channel, own)| Guest::new(channel, own, &timeline, strips.index(channel)))
+            .collect();
+        let tail = if timeline.cycle.is_none() && (sounds.bank.is_some() || !guests.is_empty()) {
+            TAIL
+        } else {
+            0
+        };
         let mut queue = Vec::with_capacity(timeline.notes.len() + timeline.clicks.len());
         for note in std::mem::take(&mut timeline.notes) {
             let frequency = 440. * 2f64.powf((f64::from(note.midi) - 69.) / 12.);
             let (ds, dc) = (TAU * frequency / f64::from(RATE)).sin_cos();
+            let strip = strips.index(note.channel);
+            if guests.iter().any(|g| g.strip == strip) {
+                continue;
+            }
+            let program = sounds.programs.get(usize::from(note.channel)).copied();
+            let program = program.unwrap_or(0);
+            let hold = note.end.saturating_sub(note.start);
+            let tone = sounds.bank.as_ref();
+            let tone = tone.and_then(|b| b.tone(program, note.midi, note.velocity, hold));
+            // Nur Tasteninstrumente liegen von links nach rechts.
+            let wide = tone.is_none() || program < 8;
             let pan = ((f32::from(note.midi) - 60.) / 96.).clamp(-0.4, 0.4);
+            let pan = if wide { pan } else { 0. };
             queue.push(Voice {
                 start: note.start,
-                end: note.end,
+                end: if tone.is_some() { u64::MAX } else { note.end },
                 sine: 0.,
                 cosine: 1.,
                 ds,
                 dc,
-                gain: 0.14 * f32::from(note.velocity) / 127.,
+                gain: if tone.is_some() {
+                    LEVEL
+                } else {
+                    0.14 * f32::from(note.velocity) / 127.
+                },
                 fall: (f32::from(note.settle.max(1)) / f32::from(note.velocity.max(1)))
                     .min(1.)
                     .powf(1. / SETTLE as f32),
@@ -104,7 +236,8 @@ impl Player {
                 left: 1. - pan,
                 right: 1. + pan,
                 click: false,
-                strip: strips.index(note.channel),
+                strip,
+                tone,
             });
         }
         for &(start, frequency) in &timeline.clicks {
@@ -135,6 +268,9 @@ impl Player {
             round: 0,
             desk,
             strips,
+            bank: sounds.bank,
+            guests,
+            tail,
         }
     }
     /// Frames left, without end while looping.
@@ -142,7 +278,7 @@ impl Player {
         if self.line.cycle.is_some() {
             return u64::MAX;
         }
-        self.end.saturating_sub(self.frame)
+        (self.end + self.tail).saturating_sub(self.frame)
     }
     /// Start the next round. Sums of exact lengths keep long loops in time.
     fn rewind(&mut self, length: f64) {
@@ -151,7 +287,40 @@ impl Player {
         self.frame = self.line.lead;
         self.end = self.line.lead + (edge(self.round + 1) - edge(self.round)).max(1);
         self.next = self.home;
-        self.count = 0;
+        for guest in &mut self.guests {
+            guest.next = guest.home;
+        }
+        // Aufnahmen klingen über die Naht hinweg aus.
+        let mut kept = 0;
+        for i in 0..self.count {
+            if self.active[i].tone.is_some() {
+                self.active[kept] = self.active[i];
+                kept += 1;
+            }
+        }
+        self.count = kept;
+    }
+    /// A slot for a new voice, if need be from the quietest released one.
+    fn admit(&mut self, voice: Voice) {
+        if self.count < VOICES {
+            self.active[self.count] = voice;
+            self.count += 1;
+            return;
+        }
+        let released = self.active.iter_mut().filter_map(|v| {
+            let level = v.tone.as_ref()?.released()?;
+            Some((level, v))
+        });
+        if let Some((_, slot)) = released.min_by(|a, b| a.0.total_cmp(&b.0)) {
+            *slot = voice;
+        }
+    }
+    /// Exact position and its speed in ticks per frame.
+    pub fn place(&self) -> (f64, f64) {
+        let (at, speed) = self.line.place(self.frame);
+        // Vor dem Beginn und im Ausklang steht die Linie.
+        let still = self.frame < self.line.lead || self.frame >= self.end;
+        (at, if still { 0. } else { speed })
     }
     pub fn slot(&self) -> usize {
         self.line.slot(self.frame)
@@ -161,44 +330,148 @@ impl Player {
         buffer.fill(0.);
         let n = (buffer.len() / 2).min(usize::try_from(self.remaining()).unwrap_or(usize::MAX));
         self.strips.load(&self.desk);
-        for pair in buffer[..2 * n].as_chunks_mut::<2>().0 {
+        let bank = self.bank.clone();
+        let pairs = buffer[..2 * n].as_chunks_mut::<2>().0;
+        let mut done = 0;
+        while done < n {
             if let Some(length) = self.line.cycle
                 && self.frame >= self.end
             {
                 self.rewind(length);
             }
-            let mut j = 0;
-            while j < self.count {
-                if self.active[j].end <= self.frame {
-                    self.count -= 1;
-                    self.active[j] = self.active[self.count];
-                } else {
-                    j += 1;
+            // Ein Abschnitt endet spätestens an der Naht einer Schleife.
+            let mut count = (n - done).min(BLOCK);
+            if self.line.cycle.is_some() {
+                count = count.min((self.end - self.frame) as usize);
+            }
+            for guest in &mut self.guests {
+                guest.render(self.frame, count);
+            }
+            for (i, pair) in pairs[done..done + count].iter_mut().enumerate() {
+                self.step(bank.as_deref());
+                for guest in &self.guests {
+                    let [left, right] = guest.out[i];
+                    self.strips.add(guest.strip, (left, right));
                 }
-            }
-            while self.next < self.queue.len() && self.queue[self.next].start <= self.frame {
-                let voice = self.queue[self.next];
-                self.next += 1;
-                if self.count < VOICES && voice.end > self.frame {
-                    self.active[self.count] = voice;
-                    self.count += 1;
+                *pair = self.strips.mix();
+                let left = self.end + self.tail - self.frame;
+                if self.tail > 0 && left < FADE {
+                    let fade = left as f32 / FADE as f32;
+                    *pair = pair.map(|v| v * fade);
                 }
+                self.frame += 1;
             }
-            for voice in &mut self.active[..self.count] {
-                let sample = voice.sample(self.frame);
-                self.strips.add(voice.strip, sample);
-            }
-            *pair = self.strips.mix();
-            self.frame += 1;
+            done += count;
         }
         self.strips.store(&self.desk);
         n
+    }
+    /// Every own voice at the current frame.
+    fn step(&mut self, bank: Option<&Bank>) {
+        let mut j = 0;
+        while j < self.count {
+            if self.active[j].end <= self.frame {
+                self.count -= 1;
+                self.active[j] = self.active[self.count];
+            } else {
+                j += 1;
+            }
+        }
+        while self.next < self.queue.len() && self.queue[self.next].start <= self.frame {
+            let voice = self.queue[self.next];
+            self.next += 1;
+            if voice.end > self.frame {
+                self.admit(voice);
+            }
+        }
+        for voice in &mut self.active[..self.count] {
+            let sample = voice.play(self.frame, bank);
+            self.strips.add(voice.strip, sample);
+        }
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
     use velin_playback::Note;
+
+    fn line(cycle: Option<f64>) -> Timeline {
+        let note = |start, channel| Note {
+            midi: 60,
+            start,
+            end: start + 4000,
+            velocity: 100,
+            settle: 100,
+            channel,
+        };
+        Timeline {
+            frames: vec![0; 129],
+            spans: vec![(0, 0)],
+            notes: vec![note(700, 0), note(6000, 1)],
+            end: 10_000,
+            cycle,
+            ..Timeline::default()
+        }
+    }
+    /// Aufnahmen klingen nach dem letzten Ton aus und enden in Stille.
+    #[test]
+    fn recorded_sounds_ring_out_without_a_click() {
+        let make = || {
+            let sounds = Sounds {
+                bank: Bank::read(&bank::sample(1000)).map(Arc::new),
+                programs: vec![40, 40],
+                guests: Vec::new(),
+            };
+            Player::with(line(None), Arc::new(Desk::new(&[[1.; 2]; 3])), sounds)
+        };
+        let mut whole = vec![0.; 2 * 60_000];
+        assert_eq!(make().render(&mut whole), 10_000 + TAIL as usize);
+        assert!(whole[..1400].iter().all(|x| *x == 0.));
+        assert!(whole[20_000..21_000].iter().any(|x| x.abs() > 0.05));
+        let edge = 2 * (10_000 + TAIL as usize);
+        assert!(whole[edge - 200..].iter().all(|x| x.abs() < 1e-3));
+        let mut blocks = vec![0.; whole.len()];
+        let mut player = make();
+        for b in blocks.chunks_mut(334) {
+            player.render(b);
+        }
+        assert_eq!(blocks, whole);
+    }
+    /// Fremde Instrumente bekommen ihre Tasten bildgenau, auch in Schleifen.
+    #[test]
+    fn guests_get_exact_keys_and_their_own_strip() {
+        type Log = Arc<Mutex<(u64, Vec<(u64, u8)>)>>;
+        struct Probe(Log);
+        impl Instrument for Probe {
+            fn render(&mut self, events: &[Event], out: &mut [[f32; 2]]) {
+                let mut log = self.0.lock().unwrap();
+                for event in events {
+                    assert!((event.offset as usize) < out.len());
+                    let at = log.0 + u64::from(event.offset);
+                    log.1.push((at, event.velocity));
+                }
+                log.0 += out.len() as u64;
+                out.fill([0.25, 0.5]);
+            }
+        }
+        let log = Log::default();
+        let sounds = Sounds {
+            guests: vec![(1, Box::new(Probe(log.clone())))],
+            ..Sounds::default()
+        };
+        // Der Zug des Gasts ist halb so laut.
+        let desk = Arc::new(Desk::new(&[[1.; 2], [0.5; 2], [1.; 2]]));
+        let mut player = Player::with(line(Some(10_000.)), desk, sounds);
+        let mut buffer = vec![0.; 2 * 1000];
+        player.render(&mut buffer);
+        assert_eq!(buffer[..2], [0.125, 0.25]);
+        for _ in 0..20 {
+            player.render(&mut buffer);
+        }
+        let keys = [(6000, 100), (9999, 0), (16_000, 100), (19_999, 0)];
+        assert_eq!(log.lock().unwrap().1, keys);
+    }
     fn player(velocity: u8) -> Player {
         fading(velocity, velocity)
     }

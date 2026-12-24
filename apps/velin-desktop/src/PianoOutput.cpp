@@ -5,19 +5,22 @@
 
 #include <QDataStream>
 #include <QSaveFile>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
 #ifdef Q_OS_MACOS
 #include <AudioToolbox/AudioToolbox.h>
+#include <CoreAudio/HostTime.h>
 namespace {
-OSStatus renderBlock(void* context, AudioUnitRenderActionFlags*, const AudioTimeStamp*, UInt32,
+OSStatus renderBlock(void* context, AudioUnitRenderActionFlags*, const AudioTimeStamp* time, UInt32,
                      UInt32 frames, AudioBufferList* data) {
     if (!data || data->mNumberBuffers != 1 || !data->mBuffers[0].mData ||
         data->mBuffers[0].mDataByteSize / 8 < frames)
         return kAudio_ParamError;
-    static_cast<PianoOutput*>(context)->render(static_cast<float*>(data->mBuffers[0].mData),
-                                               frames);
+    static_cast<PianoOutput*>(context)->render(
+        static_cast<float*>(data->mBuffers[0].mData), frames,
+        time->mFlags & kAudioTimeStampHostTimeValid ? time->mHostTime : 0);
     return noErr;
 }
 }  // namespace
@@ -37,10 +40,38 @@ PianoOutput::~PianoOutput() {
     }
 #endif
 }
-void PianoOutput::render(float* samples, uint32_t frames) noexcept {
+double PianoOutput::place() const {
+#ifdef Q_OS_MACOS
+    for (int i = 0; i < 4; ++i) {
+        const auto version = m_version.load(std::memory_order_acquire);
+        const auto place = m_place.load(std::memory_order_relaxed);
+        const auto speed = m_speed.load(std::memory_order_relaxed);
+        const auto heard = m_heard.load(std::memory_order_relaxed);
+        std::atomic_thread_fence(std::memory_order_acquire);
+        if (version % 2 || version != m_version.load(std::memory_order_relaxed))
+            continue;
+        if (heard == 0)
+            break;
+        const auto now = AudioGetCurrentHostTime();
+        const auto apart = now > heard ? 1e-9 * double(AudioConvertHostTimeToNanos(now - heard))
+                                       : -1e-9 * double(AudioConvertHostTimeToNanos(heard - now));
+        // Weiter als ein paar Blöcke voraus wird nie geschätzt.
+        return std::max(0.0, place + speed * std::clamp(apart, -0.1, 0.1));
+    }
+#endif
+    return m_position.load();
+}
+void PianoOutput::render(float* samples, uint32_t frames, uint64_t heard) noexcept {
     const bool paused = m_paused.load(std::memory_order_relaxed);
     // Beim Anhalten klingt nur noch die Blende, der Rest folgt beim Fortsetzen.
     const auto wanted = paused ? std::min(frames, m_level) : frames;
+    double speed = 0;
+    const auto place = velin_player_place(m_player, &speed);
+    m_version.fetch_add(1, std::memory_order_acq_rel);
+    m_place.store(place, std::memory_order_relaxed);
+    m_speed.store(wanted > 0 ? speed * 48000 : 0, std::memory_order_relaxed);
+    m_heard.store(heard, std::memory_order_relaxed);
+    m_version.fetch_add(1, std::memory_order_release);
     uint32_t slot = 0;
     uint32_t done = 0;
     bool finished = false;
@@ -76,6 +107,7 @@ void PianoOutput::load(VelinPlayer* player, int slot) {
     m_player = player;
     m_paused.store(false);
     m_level = FADE;
+    m_heard.store(0);
     m_position.store(slot);
 }
 bool PianoOutput::run(bool on) {

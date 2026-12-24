@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Vélin C ABI, Version 3.
+ * Vélin C ABI, Version 4.
  *
  * Alle Funktionen sind für den Aufruf aus dem Qt-/C++-Hauptthread vorgesehen.
  * Metadata strings are static. An editor is owned by one caller on the GUI
@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define VELIN_ABI_VERSION 3u
+#define VELIN_ABI_VERSION 4u
 
 /*
  * Gibt die ABI-Version zurück. Ein C++-Aufrufer muss diesen Wert gegen
@@ -46,6 +46,21 @@ void velin_editor_free(VelinEditor* editor);
 int32_t velin_editor_request(VelinEditor* editor, const char* request, void* context,
                              void (*reply)(void*, const char*));
 
+/* Foreign instrument for one mixer channel of players created later. The
+ * function runs on the audio thread, adds nothing and fills all frames (at
+ * most 512) of an interleaved stereo buffer. Keys are ordered by offset,
+ * velocity 0 releases. A null function restores the own sound. The context
+ * must outlive all players, only one of which may render at a time. */
+typedef struct VelinKey {
+    uint32_t offset;
+    uint8_t pitch;
+    uint8_t velocity;
+} VelinKey;
+typedef void (*VelinInstrument)(void* context, const VelinKey* keys, uint32_t count, float* stereo,
+                                uint32_t frames);
+void velin_editor_instrument(VelinEditor* editor, uint16_t channel, VelinInstrument render,
+                             void* context);
+
 /* Independent, immutable score snapshot. Create on GUI thread. previewStaff
  * -2 plays the piece for a file, -1 as chosen by the "transport" request (then
  * possibly endless), other values preview a chord. Render exclusively on one
@@ -55,6 +70,9 @@ VelinPlayer* velin_player_new(const VelinEditor* editor, uint32_t start, double 
                               int32_t previewStaff);
 uint64_t velin_player_remaining(const VelinPlayer* player);
 uint32_t velin_player_render(VelinPlayer* player, float* stereo, uint32_t frames, uint32_t* slot);
+/* Exact written position of the next frame and its speed in ticks per frame.
+ * Call on the rendering thread. */
+double velin_player_place(const VelinPlayer* player, double* speed);
 void velin_player_free(VelinPlayer* player);
 #ifdef __cplusplus
 }

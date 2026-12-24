@@ -19,7 +19,10 @@ class PianoOutput final {
     /// Takes ownership of the player without starting a device.
     void load(VelinPlayer* player, int slot);
     int position() const;
-    void render(float* samples, uint32_t frames) noexcept;
+    /// Schreibposition mit Bruchteil, passend zum gerade hörbaren Ton.
+    double place() const;
+    /// `heard` nennt die Hostzeit, zu der der Block erklingt, 0 ist unbekannt.
+    void render(float* samples, uint32_t frames, uint64_t heard = 0) noexcept;
     static QString wave(const QString& path, VelinPlayer* player, int bits = 24);
 
   private:
@@ -28,6 +31,10 @@ class PianoOutput final {
     VelinPlayer* m_player = nullptr;
     std::atomic<int> m_position{-1};
     std::atomic<bool> m_paused{false};
+    /// Position, Geschwindigkeit je Sekunde und Hostzeit des letzten Blocks.
+    std::atomic<double> m_place{0}, m_speed{0};
+    std::atomic<uint64_t> m_heard{0};
+    std::atomic<uint32_t> m_version{0};
     /// Steps of the fade still open, owned by the audio thread.
     uint32_t m_level = 0;
     bool m_running = false;

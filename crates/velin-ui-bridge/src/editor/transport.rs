@@ -200,8 +200,13 @@ mod tests {
             &mut e,
             json!({"op":"transport","cycle":true,"click":true,"count":2,"stop":Q}),
         );
-        assert_eq!(e.player(0, 1., None, false).unwrap().remaining(), u64::MAX);
-        let clean = e.player(0, 1., None, true).unwrap().remaining();
+        assert_eq!(
+            e.player(0, 1., None, false, Vec::new())
+                .unwrap()
+                .remaining(),
+            u64::MAX
+        );
+        let clean = e.player(0, 1., None, true, Vec::new()).unwrap().remaining();
         assert_eq!(clean, 8 * BEAT);
     }
 }

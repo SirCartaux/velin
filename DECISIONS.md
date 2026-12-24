@@ -435,6 +435,35 @@ Beim Rastern von MIDI weicht Vélin von X02 ab: Reicht ein Zehntel mehr Länge b
 
 Der MIDI-Export folgt `Timeline::play`, also Wiederholungen, Verzierungen, Swing und Längen, wie sie klingen. Der Tempoverlauf wird nur an Einsätzen festgelegt, jeder Einsatz liegt höchstens 1 ms daneben. Fremde MusicXML-Dateien wurden nur aus selbst geschriebenen Beispielen geprüft, ein Testkorpus (OPEN-007) und das Schema fehlen offline.
 
+### DEC-0049 — Aufgenommene Klänge aus der Klangbank des Systems
+
+- **Datum:** 24. Dezember 2026
+- **Status:** `ACCEPTED`, vorläufig bis zur mitgelieferten Bank nach W07
+
+Vélin liest auf dem Mac die DLS-Bank von macOS (`gs_instruments.dls`) zur Laufzeit. Sie wird weder kopiert noch weitergegeben. Damit klingt jedes der 51 Katalogprofile mit einem eigenen, aufgenommenen Klang, ohne Download. Der Leser steht in `velin-audio/src/bank.rs`. W07 verlangt dagegen eine mitgelieferte FluidR3-Bank. Sie fehlt, weil ihr Download noch nicht freigegeben ist. Ohne Systembank bleibt der bisherige Klavierersatz.
+
+Der Kern schaltet die Aufnahmen nur auf Anfrage ein (`recorded`), die Anwendung tut das beim Start. Ältere Klangtests prüfen dadurch unverändert den berechneten Klang.
+
+### DEC-0050 — Fremde Instrumente als Audio Units im Mischer
+
+- **Datum:** 24. Dezember 2026
+- **Status:** `ACCEPTED` für macOS, Hilfsprozess und VST3 bleiben offen (OPEN-005)
+
+Jeder Instrumentenzug und der Zug der Akkordsymbole kann ein installiertes Audio-Unit-Instrument spielen. Die Partitur speichert Kennung, Name und Einstellungen (`Plugin` in `velin-model`), die Zuweisung ist ein Undo-Schritt. Über die ABI 4 ruft der Audiokern je Block eine Funktion des Gastgebers auf und übergibt Tasten mit genauer Position im Block. Ein fehlendes Instrument wird genannt, beim Hören springt der Klang von Vélin ein, ein WAV-Export bricht mit Meldung ab. Der gespeicherte Zustand bleibt erhalten.
+
+Bewusste Abweichungen von W07: Das Instrument läuft im Prozess von Vélin, ein Absturz des Instruments beendet also auch Vélin. Latenzausgleich, Sperrliste und Freigabe vor dem Laden fehlen. Einstellungen im Plugin-Fenster gelangen beim Speichern oder Schließen in die Partitur, nicht in die automatische Sicherung. VST3 braucht Steinbergs SDK, das auf diesem Rechner nicht vorliegt.
+
+### DEC-0051 — Halbtöne mit den Pfeiltasten und Wiedergabe ab der Auswahl
+
+- **Datum:** 24. Dezember 2026
+- **Status:** `ACCEPTED`, Wunsch des Nutzers
+
+↑ und ↓ versetzen im Auswahlmodus den gewählten Kopf oder alle Töne eines Bereichs um einen Halbton und spielen sie an. Leitereigene Töne behalten ihre Schreibweise, sonst gilt aufwärts ein Kreuz und abwärts ein Be. Halteketten wandern als Ganzes. Die Zeile wechselt bei gewählter Note mit ⌘↑ und ⌘↓.
+
+Eine andere Stelle zu wählen beendet die Pause, die Leertaste startet dort. Ein Klick beim Spielen setzt die Wiedergabe an dieser Note fort.
+
+Die Wiedergabelinie erhält Position und Geschwindigkeit samt Hostzeit aus dem Audioblock und wird je Bildschirmbild neu gesetzt. Zwischen den Einsätzen verläuft sie stetig, auch über Taktstriche.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
@@ -445,7 +474,7 @@ Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöst
 | OPEN-002 | C-ABI-Vertrag und Versionierung | P01, P02 | `PARTIAL` | ABI v1 für Metadaten durch DEC-0012 festgelegt. Handle-, Puffer-, Fehler- und Threadvertrag für veränderliche Sitzungen bleiben P0.7. |
 | OPEN-003 | Qt-Quick-Rendererintegration und Textshaping | P01, P02, L01–L04 | `OPEN` | Die Spezifikation nennt Szenengraph, Glyphenatlas und Pfade, nicht die konkrete Einbindung. Vergleich mit C-ABI-Grenzen, Renderthread-Regeln und CPU-Referenzweg steht aus. |
 | OPEN-004 | Konkrete Audio-Backends und Gerätemodell | W08, W09, P03 | `OPEN` | Zielplattformen sind benannt, konkrete Backends/Lizenzen noch nicht. Plattform-Backends, Latenz- und Geräteausfallkonzept in P0.5/E10 prüfen. |
-| OPEN-005 | VST3-SDK, Hilfsprozessmodell und Zustandssicherung | W07, W09, P01 | `OPEN` | Verortung in `velin-audio` (W07) ist durch DEC-0010 geklärt; SDK-Lizenz, Scans, Latenzausgleich und Ersatzverhalten sind zu entwerfen. |
+| OPEN-005 | VST3-SDK, Hilfsprozessmodell und Zustandssicherung | W07, W09, P01 | `PARTIAL` | Audio-Unit-Instrumente samt gespeichertem Zustand laufen seit DEC-0050 im eigenen Prozess. Verortung in `velin-audio` (W07) ist durch DEC-0010 geklärt; SDK-Lizenz, Scans, Latenzausgleich und Ersatzverhalten sind zu entwerfen. |
 | OPEN-006 | Fontdateien, Lizenzen und Packaging | U01, V04, A01 | `RESOLVED` | Durch DEC-0014: Dateien, SHA-256 und OFL-Texte im Projekt; Registrierung in Qt. Qt-/Bundle-Packaging bleibt OPEN-012. |
 | OPEN-007 | Referenz- und Altformat-Testkorpora | X02, MS-282–MS-301, MS-314–MS-316 | `OPEN` | Die Spezifikation nennt Formate und Beispielinhalte, nicht die konkreten Dateien. Lizenzierte Dateien mit Erwartungswerten und Prüfsummen in P0.5/P0.8 anlegen. |
 | OPEN-008 | Feld- und Befehlsregister: Schema und Codegenerierung | X01, P01, P0.7 | `OPEN` | Die Pflichtinhalte sind beschrieben; Darstellung und Werkzeuge sind offen. Schema, Beispiele und Roundtrip-/Validierungstests in P0.7 festlegen. |

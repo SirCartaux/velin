@@ -7,6 +7,7 @@ add_library(velin_qt_bridge STATIC
     src/ScorePage.h
     src/PianoOutput.cpp
     src/PianoOutput.h
+    src/Instruments.h
 )
 target_compile_features(velin_qt_bridge PUBLIC cxx_std_20)
 target_include_directories(velin_qt_bridge
@@ -67,5 +68,13 @@ if(APPLE)
     )
 endif()
 if(APPLE)
-    target_link_libraries(velin_qt_bridge PRIVATE "-framework AudioToolbox")
+    target_sources(velin_qt_bridge PRIVATE src/Instruments.mm)
+    set_source_files_properties(src/Instruments.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+else()
+    target_sources(velin_qt_bridge PRIVATE src/InstrumentsNone.cpp)
+endif()
+if(APPLE)
+    target_link_libraries(velin_qt_bridge PRIVATE "-framework AudioToolbox"
+        "-framework AppKit" "-framework CoreAudioKit"
+        "-framework CoreAudio")
 endif()

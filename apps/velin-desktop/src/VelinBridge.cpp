@@ -8,6 +8,7 @@
 #include <QDebug>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -24,10 +25,18 @@ QString VelinBridge::play(int slot, double speed, int previewStaff) {
     if (slot < 0)
         return QStringLiteral("Start außerhalb des Stücks.");
     m_previewStop.stop();
+    if (m_exporting && !m_instruments->empty())
+        return QStringLiteral("Die Audiodatei entsteht gerade, danach geht es weiter.");
+    m_output.stop();
+    const auto problem = loadInstruments();
+    m_instruments->silence();
     auto* player = velin_player_new(m_editor, static_cast<uint32_t>(slot), speed, previewStaff);
     const auto result = m_output.start(player, slot);
     if (result.isEmpty() && previewStaff >= 0)
-        m_previewStop.start(240);
+        m_previewStop.start(420);
+    // Fehlt ein Instrument, spielt Vélin seinen eigenen Klang.
+    if (result.isEmpty() && previewStaff < 0 && !problem.isEmpty())
+        emit audioExported(problem);
     return result;
 }
 bool VelinBridge::pause(bool paused) {
@@ -36,6 +45,9 @@ bool VelinBridge::pause(bool paused) {
 void VelinBridge::stop() {
     m_previewStop.stop();
     m_output.stop();
+}
+double VelinBridge::place() const {
+    return m_output.place();
 }
 int VelinBridge::position() const {
     return m_output.position();
@@ -63,10 +75,19 @@ QString VelinBridge::exportPage(const QUrl& file, int bits) {
     if (QFileInfo(path).suffix().toLower() == QStringLiteral("wav")) {
         if (m_exporting)
             return QStringLiteral("Eine Audiodatei wird bereits erstellt.");
+        // Fremde Instrumente spielen immer nur an einer Stelle.
+        if (const auto problem = loadInstruments(); !problem.isEmpty())
+            return problem;
+        if (!m_instruments->empty())
+            stop();
+        m_instruments->silence();
+        m_instruments->offline(true);
         auto player =
             std::shared_ptr<VelinPlayer>(velin_player_new(m_editor, 0, 1.0, -2), velin_player_free);
-        if (!player)
+        if (!player) {
+            m_instruments->offline(false);
             return QStringLiteral("Keine spielbaren Noten.");
+        }
         m_exporting = true;
         m_exports.start([this, path, player, bits] {
             const auto result = PianoOutput::wave(path, player.get(), bits);
@@ -90,6 +111,7 @@ VelinBridge::VelinBridge(QObject* parent)
         this, &VelinBridge::waveFinished, this,
         [this](const QString& result) {
             m_exporting = false;
+            m_instruments->offline(false);
             emit audioExported(result.isEmpty() ? QStringLiteral("WAV gespeichert.") : result);
         },
         Qt::QueuedConnection);
@@ -98,6 +120,7 @@ VelinBridge::VelinBridge(QObject* parent)
     m_editor = velin_editor_new();
     if (!m_editor)
         qFatal("Unable to initialize the piano document");
+    m_instruments = std::make_unique<Instruments>(m_editor);
 }
 
 QString VelinBridge::coreVersion() const {
@@ -119,7 +142,58 @@ bool VelinBridge::debugBuild() const {
 VelinBridge::~VelinBridge() {
     stop();
     m_exports.waitForDone();
+    m_instruments.reset();
     velin_editor_free(m_editor);
+}
+
+QJsonObject VelinBridge::ask(const QJsonObject& command) {
+    const auto text = QJsonDocument(command).toJson(QJsonDocument::Compact);
+    return QJsonDocument::fromJson(request(QString::fromUtf8(text)).toUtf8()).object();
+}
+QVariantList VelinBridge::instruments() const {
+    return Instruments::available();
+}
+QString VelinBridge::loadInstruments() {
+    const auto op = QStringLiteral("op");
+    const auto kind = QStringLiteral("voices");
+    const auto voices = ask({{op, kind}})[kind].toArray();
+    if (m_exporting && !m_instruments->empty())
+        return QStringLiteral("Die Audiodatei entsteht gerade, danach geht es weiter.");
+    return m_instruments->sync(voices, [&](int strip) {
+        return ask({{op, kind}, {QStringLiteral("strip"), strip}})[QStringLiteral("state")]
+            .toString();
+    });
+}
+QString VelinBridge::showInstrument(int strip) {
+    stop();
+    const auto problem = loadInstruments();
+    return problem.isEmpty() ? m_instruments->show(strip) : problem;
+}
+bool VelinBridge::storeInstruments() {
+    bool any = false;
+    const auto kind = QStringLiteral("voices");
+    const auto voices = ask({{QStringLiteral("op"), kind}})[kind].toArray();
+    for (const auto& value : voices) {
+        const auto voice = value.toObject();
+        const auto strip = voice[QStringLiteral("strip")];
+        const auto state = m_instruments->changed(strip.toInt());
+        if (state.isEmpty())
+            continue;
+        ask({{QStringLiteral("op"), QStringLiteral("voice")},
+             {QStringLiteral("strip"), strip},
+             {QStringLiteral("id"), voice[QStringLiteral("id")]},
+             {QStringLiteral("name"), voice[QStringLiteral("name")]},
+             {QStringLiteral("state"), state}});
+        any = true;
+    }
+    if (any) {
+        stop();
+        loadInstruments();
+    }
+    return any;
+}
+void VelinBridge::useRecordedSounds() {
+    ask({{QStringLiteral("op"), QStringLiteral("recorded")}, {QStringLiteral("on"), true}});
 }
 
 QString VelinBridge::localPath(const QUrl& url) const {

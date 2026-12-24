@@ -56,6 +56,7 @@ int main(int argc, char* argv[]) {
 
     VelinBridge bridge;
     if (!smokeTest) {
+        bridge.useRecordedSounds();
         const auto folder = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
                             QStringLiteral("/Recovery");
         if (const auto error = bridge.enableRecovery(folder); !error.isEmpty())

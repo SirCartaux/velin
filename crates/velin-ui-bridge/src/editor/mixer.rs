@@ -4,7 +4,7 @@
 use super::*;
 use velin_audio::Desk;
 use velin_command::SetMixerCommand;
-use velin_model::{Document, MixerTarget, MixerTrack};
+use velin_model::{Document, MixerTarget, MixerTrack, Plugin};
 
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Change {
@@ -19,6 +19,28 @@ pub(super) struct Change {
     /// Nur hören, noch nicht schreiben.
     #[serde(default)]
     pub live: bool,
+}
+
+/// Wählt das Instrument eines Zugs oder merkt sich dessen Einstellungen.
+#[derive(Deserialize)]
+pub(super) struct Voice {
+    strip: usize,
+    /// Leer steht für den eigenen Klang.
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    state: String,
+}
+/// Größte gespeicherte Einstellung eines Instruments.
+const STATE: usize = 48 * 1024 * 1024;
+/// Kurze Kennung, an der sich geänderte Einstellungen erkennen lassen.
+fn mark(state: &str) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    state.hash(&mut hasher);
+    format!("{:x}", hasher.finish())
 }
 
 /// Alle Züge in Partiturreihenfolge, fehlende mit ihren Vorgaben.
@@ -121,9 +143,43 @@ impl Editor {
                 "home": 10 * home(track.target),
                 "pan": number(track.pan).round() as i64,
                 "mute": track.muted, "solo": track.solo,
+                "plugin": track.plugin.as_ref().map(|p| &*p.name),
             })
         });
         Ok(json!({"strips": rows.collect::<Vec<_>>()}))
+    }
+    /// Fremde Instrumente je Kanal. Die Einstellungen selbst gibt es einzeln.
+    pub(super) fn voices(&self, strip: Option<usize>) -> Result<Value> {
+        let list = strips(self.session.document())?;
+        if let Some(strip) = strip {
+            let plugin = list.get(strip).and_then(|t| t.plugin.as_ref());
+            return Ok(json!({"state": plugin.map(|p| &*p.state)}));
+        }
+        let rows = list.iter().enumerate().filter_map(|(i, track)| {
+            let own = track.plugin.as_ref()?;
+            Some(
+                json!({"strip": i, "key": track.id(), "id": own.id, "name": own.name,
+                "mark": mark(&own.state)}),
+            )
+        });
+        Ok(json!({"voices": rows.collect::<Vec<_>>()}))
+    }
+    pub(super) fn voice(&mut self, wanted: Voice) -> Result<()> {
+        let mut list = strips(self.session.document())?;
+        let track = list.get_mut(wanted.strip);
+        let track = track.ok_or("Diesen Kanalzug gibt es nicht.")?;
+        if matches!(track.target, MixerTarget::Metronome | MixerTarget::Master) {
+            return Err("Dieser Zug hat kein Instrument.".into());
+        }
+        if wanted.state.len() > STATE {
+            return Err("Die Einstellungen des Instruments sind zu groß.".into());
+        }
+        track.plugin = (!wanted.id.is_empty()).then(|| Plugin {
+            id: wanted.id,
+            name: wanted.name,
+            state: wanted.state.into(),
+        });
+        self.write(list, wanted.strip)
     }
     /// Spitzen je Zug als Zehntel Dezibel, ab −60.
     pub(super) fn meters(&self) -> Value {
@@ -138,6 +194,9 @@ impl Editor {
         if change.live {
             return Ok(());
         }
+        self.write(list, change.strip)
+    }
+    fn write(&mut self, list: Vec<MixerTrack>, strip: usize) -> Result<()> {
         // Unveränderte Vorgaben brauchen keinen Eintrag in der Datei.
         let known = &self.session.document().mixer.tracks;
         let written = |t: &MixerTrack| known.iter().any(|k| k.id() == t.id());
@@ -146,7 +205,7 @@ impl Editor {
             if written(&track) {
                 let own = all.iter_mut().find(|k| k.id() == track.id());
                 *own.ok_or("Der Kanalzug fehlt.")? = track;
-            } else if i == change.strip {
+            } else if i == strip {
                 all.push(track);
             }
         }
@@ -181,9 +240,43 @@ mod tests {
         }
         e
     }
+    /// Ein fremdes Instrument überlebt Speichern und Rückgängig.
+    #[test]
+    fn a_plugin_belongs_to_its_strip() {
+        let mut e = relay(&["violin", "violoncello"]);
+        let voices = |e: &mut Editor| ok(e, json!({"op":"voices"}))["voices"].clone();
+        assert_eq!(voices(&mut e), json!([]));
+        ok(
+            &mut e,
+            json!({"op":"voice","strip":1,"id":"au:x","name":"Probe","state":"QUJD"}),
+        );
+        let list = voices(&mut e);
+        assert_eq!(
+            (&list[0]["strip"], &list[0]["id"]),
+            (&json!(1), &json!("au:x"))
+        );
+        assert_eq!(
+            ok(&mut e, json!({"op":"voices","strip":1}))["state"],
+            "QUJD"
+        );
+        let strips = ok(&mut e, json!({"op":"mixer"}))["strips"].clone();
+        assert_eq!(
+            (&strips[0]["plugin"], &strips[1]["plugin"]),
+            (&Value::Null, &json!("Probe"))
+        );
+        let path = std::env::temp_dir().join(format!("velin-{}.velin", id().unwrap()));
+        ok(&mut e, json!({"op":"save","path":path}));
+        ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(voices(&mut e), json!([]));
+        ok(&mut e, json!({"op":"open","path":path}));
+        assert_eq!(voices(&mut e), list);
+        std::fs::remove_file(path).unwrap();
+        let bad = json!({"op":"voice","strip":3,"id":"au:x"}).to_string();
+        assert!(e.request(bad.as_bytes()).get("error").is_some());
+    }
     /// Lautstärke links und rechts je Takt.
     fn heard(e: &Editor, bars: usize) -> Vec<[f32; 2]> {
-        let mut player = e.player(0, 1., None, false).unwrap();
+        let mut player = e.player(0, 1., None, false, Vec::new()).unwrap();
         let bar = |_| {
             let mut sound = vec![0.; 192_000];
             player.render(&mut sound);
@@ -254,7 +347,7 @@ mod tests {
     fn dragging_is_heard_without_a_written_step() {
         let mut e = relay(&["flute"]);
         let saved = e.session.revision();
-        let mut player = e.player(0, 1., None, false).unwrap();
+        let mut player = e.player(0, 1., None, false, Vec::new()).unwrap();
         let mut sound = vec![0.; 20_000];
         player.render(&mut sound);
         let peaks = e.request(br#"{"op":"meters"}"#);
@@ -268,7 +361,7 @@ mod tests {
         assert!(sound[..200].iter().any(|x| x.abs() > 0.01));
         assert!(sound[480..].iter().all(|x| x.abs() < 1e-6));
         // Eine Ausgabe als Datei folgt nur den geschriebenen Werten.
-        let mut export = e.player(0, 1., None, true).unwrap();
+        let mut export = e.player(0, 1., None, true, Vec::new()).unwrap();
         export.render(&mut sound);
         assert!(sound.iter().any(|x| x.abs() > 0.05));
     }

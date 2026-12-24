@@ -449,6 +449,18 @@ impl Timeline {
         }
         Ok(())
     }
+    /// Exact written position at a frame and its speed in ticks per frame.
+    pub fn place(&self, frame: u64) -> (f64, f64) {
+        let index = self
+            .frames
+            .partition_point(|&f| f <= frame)
+            .saturating_sub(1);
+        let index = index.min(self.frames.len().saturating_sub(2));
+        let (from, to) = (self.frames[index], self.frames[index + 1]);
+        let length = to.saturating_sub(from).max(1) as f64;
+        let part = (frame.saturating_sub(from) as f64 / length).min(1.);
+        (self.slot(frame) as f64 + part, 1. / length)
+    }
     /// Written position sounding at a frame.
     pub fn slot(&self, frame: u64) -> usize {
         let index = self.frames.partition_point(|&f| f <= frame);

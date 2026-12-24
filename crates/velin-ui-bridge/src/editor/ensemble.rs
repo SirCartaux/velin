@@ -456,7 +456,10 @@ mod tests {
                     .find(|x| x["staff"] == staff && x["slot"] == 0);
                 assert_eq!(event.unwrap()["pitches"], json!([middle]), "{ensemble:?}");
             }
-            assert!(e.player(0, 1., None, false).is_some(), "{ensemble:?}");
+            assert!(
+                e.player(0, 1., None, false, Vec::new()).is_some(),
+                "{ensemble:?}"
+            );
             e.session.document().validate()?;
         }
         Ok(())
