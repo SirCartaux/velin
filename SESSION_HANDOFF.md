@@ -36,6 +36,7 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Schlüssel (DEC-0047): `editor/clefs.rs`, `SetClefCommand`, `Bar::clefs` und `Bar::turns`. Offen sind Tabulatur und Wechsel innerhalb eines Takts.
 - Austausch (DEC-0048): `velin-format/src/xml.rs`, `velin-midi`, `editor/musicxml.rs`, `editor/midi.rs`. Anfragen `import`, `musicxml` und `midi`, Dialog `importReport` in `Main.qml`. PNG in `ScorePage::exportFile`, Bittiefe in `PianoOutput::wave`.
 - Messung am 24. Dezember 2026, Release-Build, Apple Silicon, ein Lauf, erzeugtes Quartett mit 256 Takten und 16.384 Noten: MusicXML lesen und aufbauen 0,34 s, schreiben 0,26 s, MIDI schreiben 2 ms, MIDI einlesen 0,52 s. Nur der Kern, ohne Fensteraufbau.
+- Release-Build und Rauchtest nach `1a57472` bestanden. Eingabe bis zum fertigen Fensterbild, gleiches Verfahren wie oben (256 Takte, 60 Eingaben, Qt offscreen): Median 12,3 ms im Klavierstück (Höchstwert 13,7 ms) und 22,5 ms im Quartett (25,9 ms).
 - Offen beim Austausch: Vorschläge, Quintolen und andere Teilungen, Oktavierungslinien, Pedal, Schlagzeug, Umbrüche, isolierter Parserprozess, Prüfung gegen Schema und fremdes Korpus, Karaoke, MEI, FLAC, MP3, Auszugspakete, PNG-Auswahl.
 - Nächster Schritt: weitere Teilungen und Vorschlagsnoten, danach Klänge je Instrument.
 
