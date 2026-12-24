@@ -16,7 +16,7 @@ pub(super) enum Reply {
 pub(super) struct Link {
     page: bool,
     seq: u64,
-    bars: Vec<(Bar, String, String)>,
+    bars: Vec<(Bar, Vec<String>, String)>,
     texts: Vec<String>,
     events: Vec<String>,
     frame: Value,
@@ -39,7 +39,7 @@ fn outside(range: PlayingRange, head: &NoteHead) -> u8 {
 }
 
 struct View {
-    bars: Vec<(Bar, String, String)>,
+    bars: Vec<(Bar, Vec<String>, String)>,
     events: Vec<String>,
     marks: Value,
     systems: Vec<velin_layout::System>,
@@ -51,9 +51,12 @@ struct Since {
     since: Option<u64>,
 }
 
-fn bar_text((bar, name, id): &(Bar, String, String)) -> Result<String> {
+fn bar_text((bar, names, id): &(Bar, Vec<String>, String)) -> Result<String> {
     let mut value = serde_json::to_value(bar)?;
-    value["key_name"] = name.clone().into();
+    value["key_name"] = names.first().cloned().into();
+    if names.iter().any(|n| *n != names[0]) {
+        value["key_names"] = names.clone().into();
+    }
     value["id"] = id.clone().into();
     value["key_glyphs"] = serde_json::to_value(bar.signature_glyphs())?;
     if !bar.staves.is_empty() {
@@ -104,6 +107,7 @@ impl Editor {
             "repeats": !self.linear,
             "marks": view.marks,
             "placements": place::read(self.session.document(), &self.lens),
+            "unlinked": place::unlinked(self.session.document(), &self.lens),
             "undo": self.session.can_undo(),
             "redo": self.session.can_redo(),
             "dirty": self.session.is_dirty(),
@@ -302,25 +306,9 @@ impl Editor {
                 Ok(bar)
             })
             .collect::<Result<Vec<_>>>()?;
-        let key_names = key::apply_to_bars(score, &mut bars)?;
         let shown = self.lens.staves(score);
+        let key_names = key::apply_to_bars(score, &shown, self.lens.written, &mut bars)?;
         let count = shown.len();
-        let drums = |s: usize| score.instrument_at(s).is_some_and(|i| i.kit.is_some());
-        if self.lens.written || shown.iter().any(|&s| drums(s)) {
-            for bar in &mut bars {
-                let (fifths, cancel) = (bar.fifths, bar.cancel);
-                let own = shown.iter().map(|&s| {
-                    if drums(s) {
-                        (0, 0)
-                    } else if self.lens.written {
-                        (lens::written_key(score, s, fifths).0, 0)
-                    } else {
-                        (fifths, cancel)
-                    }
-                });
-                bar.staves = own.collect();
-            }
-        }
         if self.layout.len() != count * bars.len() {
             self.layout.clear();
             self.layout
@@ -403,9 +391,12 @@ impl Editor {
                     let by = octaves.at(line, bars[bar].start + tick);
                     let concert = usual_concert.lifted(by);
                     let raised = Concert::new(Transposition::IDENTITY).lifted(by);
+                    let step = match self.lens.written {
+                        true => key::written(score, line, bar)?.1,
+                        false => 0,
+                    };
                     let show = |written: WrittenPitch| -> Result<WrittenPitch> {
                         Ok(if self.lens.written {
-                            let step = lens::written_key(score, line, bars[bar].fifths).1;
                             raised.show(lens::written(written, step)?)?
                         } else {
                             concert.show(written)?
@@ -638,6 +629,35 @@ impl Editor {
             }
         }
         let compact = !silent.is_empty();
+        // Tempo und Systemtexte stehen auf Wunsch auch über weiteren Gruppen.
+        // Es bleibt dasselbe Zeichen, nur noch einmal gezeichnet.
+        let owners = place::above(doc);
+        let mut heads = Vec::new();
+        for (row, &staff) in shown.iter().enumerate().skip(1) {
+            let part = |s: usize| score.instrument_at(s).map(Instrument::id);
+            let own = part(staff);
+            if own != part(shown[row - 1]) && own.is_some_and(|p| owners.contains(&p)) {
+                heads.push(row);
+            }
+        }
+        let system = |m: &&Value| {
+            let kind = m["kind"].as_str().unwrap_or("");
+            m["all"] == true && ["tempo", "score", "mark"].contains(&kind)
+        };
+        let mut echoes = Vec::new();
+        for mark in labels.iter().filter(system) {
+            let slot = mark["slot"].as_u64().unwrap_or(0) as usize;
+            let row = bars[grid.locate(slot)?.0].row;
+            for &staff in &heads {
+                if silent.get(row).is_none_or(|own| !own[staff]) {
+                    let mut echo = mark.clone();
+                    echo["staff"] = staff.into();
+                    echo["echo"] = true.into();
+                    echoes.push(echo);
+                }
+            }
+        }
+        labels.extend(echoes);
         sheet.hide(silent);
         sheet.reserve_counts();
         let mut marks = signs.slurs(&mut sheet);

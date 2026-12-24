@@ -3609,3 +3609,326 @@ fn write_on(e: &mut Editor, staff: usize, slot: usize, text: &str) {
         json!({"op":"text","kind":"text","staff":staff,"slot":slot,"text":text}),
     );
 }
+/// Vorzeichen einer Zeile vor einem Takt als Zeichen.
+fn key_signs(e: &mut Editor, line: usize, bar: usize) -> Vec<String> {
+    let bar = state(e)["bars"][bar].clone();
+    let own = match bar["key_lines"].is_null() {
+        true => bar["key_glyphs"].clone(),
+        false => bar["key_lines"][line].clone(),
+    };
+    let all = own.as_array().unwrap().iter();
+    all.map(|g| g[0].as_str().unwrap().to_owned()).collect()
+}
+const SHARP: &str = "\u{e262}";
+const FLAT: &str = "\u{e260}";
+/// MS-117: Nur die Oboe erhält eine eigene Tonart.
+#[test]
+fn ms117_a_local_key_stays_with_its_staff() {
+    let mut e = new(8, "4/4", &["flute", "oboe", "bb-clarinet"]);
+    ok(
+        &mut e,
+        json!({"op":"key","first":0,"last":7,"text":"F-Dur","notes":"keep"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"key","first":2,"last":4,"staff":1,"to":1,"text":"D-Dur","notes":"keep"}),
+    );
+    assert_eq!(key_signs(&mut e, 0, 0), [FLAT]);
+    assert_eq!(key_signs(&mut e, 1, 0), [FLAT]);
+    // Nur die Oboe löst auf und zeigt zwei Kreuze, danach wieder ein Be.
+    assert_eq!(key_signs(&mut e, 0, 2), Vec::<String>::new());
+    assert_eq!(key_signs(&mut e, 1, 2), ["\u{e261}", SHARP, SHARP]);
+    assert_eq!(key_signs(&mut e, 1, 5), ["\u{e261}", "\u{e261}", FLAT]);
+    let names = state(&mut e)["bars"][2]["key_names"].clone();
+    assert_eq!(names, json!(["F-Dur", "D-Dur", "F-Dur"]));
+    // Dieselbe Stufe F klingt in der Oboe als Fis.
+    for staff in 0..3 {
+        put(&mut e, staff, 8 * Q, 3, -2);
+    }
+    let mut tones: Vec<_> = heard(&e).iter().map(|n| n.midi).collect();
+    tones.sort_unstable();
+    assert_eq!(tones, [65, 65, 66]);
+    let shows = |e: &mut Editor| -> Vec<Vec<String>> {
+        let bars = [0, 2, 5].iter().flat_map(|&b| (0..3).map(move |s| (s, b)));
+        let bars: Vec<_> = bars.collect();
+        bars.into_iter().map(|(s, b)| key_signs(e, s, b)).collect()
+    };
+    let before = shows(&mut e);
+    let mut again = reopened(&mut e);
+    assert_eq!(shows(&mut again), before);
+    // Auch MusicXML trägt die eigene Tonart, samt transponierender Klarinette.
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut back = Editor::new().unwrap();
+    ok(&mut back, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(shows(&mut back), before);
+    let line = |e: &Editor| {
+        heard(e)
+            .iter()
+            .map(|n| (n.start, n.midi))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(line(&back), line(&e));
+    // Geschrieben hat die Klarinette zwei Kreuze mehr, hier also eines.
+    ok(&mut e, json!({"op":"lens","part":null,"written":true}));
+    assert_eq!(key_signs(&mut e, 2, 0), [SHARP]);
+    assert_eq!(key_signs(&mut e, 1, 2), ["\u{e261}", SHARP, SHARP]);
+    ok(&mut e, json!({"op":"lens","part":null,"written":false}));
+    // Mitgenommen werden nur die Noten der Oboe.
+    ok(
+        &mut e,
+        json!({"op":"key","first":2,"last":4,"staff":1,"text":"E-Dur","notes":"up"}),
+    );
+    let mut tones: Vec<_> = heard(&e).iter().map(|n| n.midi).collect();
+    tones.sort_unstable();
+    assert_eq!(tones, [65, 65, 68]);
+    // Zurück bis vor die drei Noten.
+    for _ in 0..4 {
+        ok(&mut e, json!({"op":"undo"}));
+    }
+    // Ein gelöschter Takt ändert die Tonarten rechts davon nicht.
+    ok(&mut e, json!({"op":"removebar","bar":2}));
+    let names = state(&mut e)["bars"][2]["key_names"].clone();
+    assert_eq!(names, json!(["F-Dur", "D-Dur", "F-Dur"]));
+}
+/// MS-118: Atonal und frei zusammengesetzt, beide verschieden von C-Dur.
+#[test]
+fn ms118_open_and_custom_signatures_differ_from_c_major() {
+    let mut e = new(6, "4/4", &["violin", "bb-clarinet"]);
+    let key = |e: &mut Editor, first: usize, text: &str| {
+        ok(
+            e,
+            json!({"op":"key","first":first,"last":5,"text":text,"notes":"keep"}),
+        )
+    };
+    key(&mut e, 1, "atonal");
+    key(&mut e, 3, "fis b");
+    let names = |e: &mut Editor| -> Vec<Value> {
+        let bars = state(e)["bars"].as_array().unwrap().clone();
+        bars.iter().map(|b| b["key_name"].clone()).collect()
+    };
+    let all = [
+        "C-Dur",
+        "Atonal",
+        "Atonal",
+        "Vorzeichen Fis B",
+        "Vorzeichen Fis B",
+        "Vorzeichen Fis B",
+    ];
+    assert_eq!(names(&mut e), all);
+    assert_eq!(key_signs(&mut e, 0, 3), [SHARP, FLAT]);
+    // Die Eingabe folgt beiden Zeichen: F, H und C.
+    for (i, pitch) in [3, 6, 7].into_iter().enumerate() {
+        put(&mut e, 0, 12 * Q + i * Q, pitch, -2);
+    }
+    let tones = |e: &Editor| heard(e).iter().map(|n| n.midi).collect::<Vec<_>>();
+    assert_eq!(tones(&e), [66, 70, 72]);
+    assert!(drawn_signs(&mut e).is_empty());
+    // Die geschriebene Klarinette: Gis und C statt Fis und B, atonal ohne Zeichen.
+    ok(&mut e, json!({"op":"lens","part":null,"written":true}));
+    assert_eq!(key_signs(&mut e, 1, 0), [SHARP, SHARP]);
+    assert_eq!(key_signs(&mut e, 1, 1), ["\u{e261}", "\u{e261}"]);
+    assert_eq!(key_signs(&mut e, 1, 3), [SHARP, SHARP]);
+    ok(&mut e, json!({"op":"lens","part":null,"written":false}));
+    let mut again = reopened(&mut e);
+    assert_eq!(names(&mut again), all);
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("<mode>none</mode>") && text.contains("<key-step>F</key-step>"));
+    let mut back = Editor::new().unwrap();
+    ok(&mut back, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(names(&mut back), all);
+    assert_eq!(tones(&back), [66, 70, 72]);
+    // Auch Doppelzeichen stehen in der gewählten Reihenfolge.
+    key(&mut e, 4, "heses cisis es");
+    assert_eq!(
+        key_signs(&mut e, 0, 4),
+        ["\u{e261}", "\u{e264}", "\u{e263}", FLAT]
+    );
+    for bad in ["fis fis", "xis", "c"] {
+        let wish = json!({"op":"key","first":0,"last":0,"text":bad,"notes":"keep"});
+        assert!(
+            e.request(wish.to_string().as_bytes())["error"].is_string(),
+            "{bad}"
+        );
+    }
+}
+/// Vorzeichen vor Noten in der ersten Zeile.
+fn drawn_signs(e: &mut Editor) -> Vec<String> {
+    let view = state(e);
+    let count = view["bars"].as_array().unwrap().len();
+    let plans = view["plans"].as_array().unwrap()[..count].iter();
+    let glyphs = plans.flat_map(|p| p["glyphs"].as_array().unwrap().clone());
+    let names = glyphs.map(|g| g[0].as_str().unwrap().to_owned());
+    names
+        .filter(|g| ("\u{e260}".."\u{e265}").contains(&g.as_str()))
+        .collect()
+}
+/// MS-064: Ein Tempo steht über Holz und Streichern und bleibt ein Zeichen.
+#[test]
+fn ms064_one_tempo_stands_above_several_groups() {
+    let mut e = new(8, "4/4", &["flute", "oboe", "violin", "violoncello"]);
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"text":"tempo 96"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"keep","index":2,"on":true,"above":true}),
+    );
+    let tempo = |e: &mut Editor| found(e, "tempo");
+    let both = tempo(&mut e);
+    let rows: Vec<_> = both.iter().map(|m| m["staff"].clone()).collect();
+    assert_eq!(rows, [0, 2]);
+    assert_eq!(both[0]["id"], both[1]["id"]);
+    assert_ne!(both[0]["y"], Value::Null);
+    // Eine Änderung trifft beide, gespielt wird nur ein Tempo.
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":2,"slot":0,"text":"tempo 60"}),
+    );
+    let both = tempo(&mut e);
+    assert_eq!(both.len(), 2);
+    assert!(both.iter().all(|m| m["value"] == "60"), "{both:?}");
+    let marks = &e.session.document().scores[0].marks;
+    let count = |k: MarkKind| marks.iter().filter(|m| m.kind == k).count();
+    assert_eq!(count(MarkKind::Tempo), 1);
+    // Im Auszug der Geige steht es einmal, nach dem Öffnen wieder zweimal.
+    ok(&mut e, json!({"op":"lens","part":2,"written":false}));
+    assert_eq!(tempo(&mut e).len(), 1);
+    ok(&mut e, json!({"op":"lens","part":null,"written":false}));
+    let mut again = reopened(&mut e);
+    assert_eq!(tempo(&mut again).len(), 2);
+    ok(
+        &mut e,
+        json!({"op":"keep","index":2,"on":false,"above":true}),
+    );
+    assert_eq!(tempo(&mut e).len(), 1);
+}
+/// MS-081: Ein Text löst sich im Auszug und folgt danach wieder der Partitur.
+#[test]
+fn ms081_a_text_leaves_the_score_position_and_returns() {
+    let mut e = new(4, "4/4", &["flute", "violin"]);
+    put(&mut e, 1, 0, 4, -2);
+    write_on(&mut e, 1, 0, "dolce");
+    let id = found(&mut e, "text")[0]["id"].as_str().unwrap().to_owned();
+    let part = format!("mark/{id}");
+    let lens = |e: &mut Editor, part: Value| {
+        ok(e, json!({"op":"lens","part":part,"written":false}));
+    };
+    let at = |e: &mut Editor| state(e)["placements"][&part].clone();
+    let place = |e: &mut Editor, x: i32| {
+        ok(e, json!({"op":"place","part":part,"x":x,"y":0}));
+    };
+    place(&mut e, 100);
+    lens(&mut e, json!(1));
+    assert_eq!(at(&mut e), json!([100, 0]));
+    assert_eq!(state(&mut e)["unlinked"], json!([]));
+    // Gelöst bleibt der Text stehen, auch wenn die Partitur sich ändert.
+    ok(&mut e, json!({"op":"place","part":part,"link":false}));
+    assert_eq!(at(&mut e), json!([100, 0]));
+    lens(&mut e, Value::Null);
+    place(&mut e, 250);
+    lens(&mut e, json!(1));
+    assert_eq!(at(&mut e), json!([100, 0]));
+    place(&mut e, -300);
+    assert_eq!(at(&mut e), json!([-300, 0]));
+    assert_eq!(state(&mut e)["unlinked"], json!([part]));
+    lens(&mut e, Value::Null);
+    assert_eq!(at(&mut e), json!([250, 0]));
+    lens(&mut e, json!(1));
+    ok(&mut e, json!({"op":"place","part":part,"link":true}));
+    assert_eq!(at(&mut e), json!([250, 0]));
+    lens(&mut e, Value::Null);
+    place(&mut e, 40);
+    lens(&mut e, json!(1));
+    assert_eq!(at(&mut e), json!([40, 0]));
+}
+/// MS-082: Zwei von drei Auszügen teilen einen Stil.
+#[test]
+fn ms082_two_of_three_parts_share_a_style() {
+    let mut e = new(4, "4/4", &["flute", "oboe", "violin"]);
+    let lens = |e: &mut Editor, part: usize| {
+        ok(e, json!({"op":"lens","part":part,"written":false}));
+    };
+    let size = |e: &mut Editor, part: usize| {
+        lens(e, part);
+        let page = state(e)["frame"]["page"].clone();
+        (page["size"].as_i64().unwrap(), page["style"].clone())
+    };
+    lens(&mut e, 0);
+    ok(&mut e, json!({"op":"share","name":"Stimmen"}));
+    ok(&mut e, json!({"op":"share","name":"Stimmen","part":1}));
+    ok(&mut e, json!({"op":"paging","size":120}));
+    assert_eq!(size(&mut e, 0), (120, json!("Stimmen")));
+    assert_eq!(size(&mut e, 1), (120, json!("Stimmen")));
+    assert_eq!(size(&mut e, 2), (100, Value::Null));
+    let mut again = reopened(&mut e);
+    assert_eq!(size(&mut again, 1), (120, json!("Stimmen")));
+    // Gelöst behält ein Auszug sein Aussehen und folgt nicht mehr.
+    ok(&mut e, json!({"op":"share","name":null,"part":1}));
+    lens(&mut e, 0);
+    ok(&mut e, json!({"op":"paging","size":90}));
+    assert_eq!(size(&mut e, 0).0, 90);
+    assert_eq!(size(&mut e, 1), (120, Value::Null));
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(size(&mut e, 0).0, 120);
+    ok(&mut e, json!({"op":"lens","part":null,"written":false}));
+    assert_eq!(state(&mut e)["frame"]["page"]["size"], 100);
+}
+/// MS-083: Ein Bogen über mehrere Systeme behält im Auszug gültige Enden.
+#[test]
+fn ms083_a_long_slur_shortens_inside_a_part() {
+    let mut e = new(12, "4/4", &["flute", "violin"]);
+    for bar in 0..12 {
+        put(&mut e, 1, bar * 4 * Q, 4, 0);
+    }
+    ok(&mut e, json!({"op":"lens","part":1,"written":false}));
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"voice":0,"slot":0,"end":11 * 4 * Q,"text":"bogen"}),
+    );
+    let ends = |e: &Editor| {
+        let score = &e.session.document().scores[0];
+        let known: Vec<_> = score.staves().nth(1).unwrap().measures.iter().collect();
+        let own = score.marks.iter().filter(|m| m.kind == MarkKind::Slur);
+        let bars = own.map(|m| {
+            let MarkAnchor::EventRange { first, last } = m.anchor else {
+                panic!("{:?}", m.anchor)
+            };
+            [first, last].map(|id| {
+                let has = |m: &&StaffMeasure| {
+                    let mut all = m.voices.voices.iter().flatten();
+                    all.any(|e| e.id() == id)
+                };
+                known.iter().position(has).unwrap()
+            })
+        });
+        bars.collect::<Vec<_>>()
+    };
+    assert_eq!(ends(&e), [[0, 11]]);
+    let row = |e: &mut Editor, bar: usize| state(e)["bars"][bar]["row"].clone();
+    assert_ne!(row(&mut e, 0), row(&mut e, 11));
+    let id = found(&mut e, "slur")[0]["id"].clone();
+    let bow = |e: &mut Editor, wish: Value| {
+        let mut own = wish;
+        (own["op"], own["id"]) = ("bow".into(), id.clone());
+        ok(e, own);
+    };
+    bow(&mut e, json!({"bars":-6}));
+    assert_eq!(ends(&e), [[0, 5]]);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(ends(&e), [[0, 11]]);
+    bow(&mut e, json!({"by":-6}));
+    assert_eq!(ends(&e), [[0, 5]]);
+    bow(&mut e, json!({"by":-20}));
+    assert_eq!(ends(&e), [[0, 1]]);
+    ok(&mut e, json!({"op":"undo"}));
+    let mut again = reopened(&mut e);
+    ok(&mut again, json!({"op":"lens","part":1,"written":false}));
+    assert_eq!(ends(&again), [[0, 5]]);
+    assert_eq!(found(&mut again, "slur").len(), 1);
+}

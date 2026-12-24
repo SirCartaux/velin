@@ -8,7 +8,7 @@ use velin_command::{
 };
 use velin_layout::Wrap;
 use velin_model::{
-    Document, FormLinkKind, ObjectId, Paper, PitchDisplay, Placement, Score, ScoreView,
+    Document, FormLinkKind, ObjectId, Paper, PitchDisplay, Placement, Score, ScoreView, Style,
     StyleSetting, StyleValue, TimeAnchor, ViewBreak, ViewBreakKind, ViewKind, ViewSource,
     ViewStaff, VoiceMask,
 };
@@ -18,8 +18,19 @@ use velin_time::Rational64;
 pub(super) struct Place {
     part: String,
     /// Versatz in Hundertsteln eines Linienabstands, null setzt zurück.
+    #[serde(default)]
     x: i32,
+    #[serde(default)]
     y: i32,
+    /// Im Auszug: `true` folgt wieder der Partitur, `false` behält die Lage.
+    link: Option<bool>,
+}
+/// Gemeinsamer Stil mehrerer Ansichten. Ohne Namen gilt wieder ein eigener.
+#[derive(Deserialize)]
+pub(super) struct Shared {
+    name: Option<String>,
+    /// Auszug dieses Instruments, sonst die gezeigte Ansicht.
+    part: Option<usize>,
 }
 /// Wunsch vor einem Takt: `line`, `page`, `keep` oder `free`.
 #[derive(Deserialize)]
@@ -68,6 +79,9 @@ pub(super) struct Paging {
 pub(super) struct Keep {
     index: usize,
     on: bool,
+    /// Stattdessen: ob Tempo und Systemtexte auch darüber stehen.
+    #[serde(default)]
+    above: bool,
 }
 /// Zählung ab einem Takt.
 #[derive(Deserialize)]
@@ -107,6 +121,12 @@ const ODD: &str = "head.odd";
 const EVEN: &str = "head.even";
 /// Davor steht die Kennung eines Instruments, das immer sichtbar bleibt.
 const KEEP: &str = "staves.keep/";
+/// Davor steht die Kennung eines Instruments mit eigenem Tempo darüber.
+const ABOVE: &str = "marks.above/";
+/// Was zur Besetzung gehört und nie in einen gemeinsamen Stil wandert.
+fn personal(s: &StyleSetting) -> bool {
+    s.key == SPARING || s.key.starts_with(KEEP) || s.key.starts_with(ABOVE)
+}
 
 /// Gezeigte Zeilen und Stimmen eines Auszugs.
 fn staves(score: &Score, lens: &Lens) -> Vec<ViewStaff> {
@@ -145,8 +165,18 @@ pub(super) fn edit(
     name: &'static str,
     change: impl FnOnce(&mut ScoreView) -> Result<()>,
 ) -> Result<()> {
+    edit_styled(session, lens, name, |view, _| change(view))
+}
+/// Wie `edit`, dazu die gemeinsamen Stile des Stücks.
+fn edit_styled(
+    session: &mut DocumentSession,
+    lens: &Lens,
+    name: &'static str,
+    change: impl FnOnce(&mut ScoreView, &mut Vec<Style>) -> Result<()>,
+) -> Result<()> {
     let doc = session.document();
     let mut views = doc.views.clone();
+    let mut styles = doc.styles.clone();
     let at = if let Some(at) = find(doc, lens) {
         at
     } else {
@@ -161,27 +191,105 @@ pub(super) fn edit(
         own.sources.push(source);
         if let Some(base) = master(doc).map(|i| &doc.views[i]) {
             own.paper = base.paper.clone();
+            own.style_base = base.style_base;
             own.style_overrides.clone_from(&base.style_overrides);
         }
         views.push(own);
         views.len() - 1
     };
-    change(&mut views[at])?;
-    if views != doc.views {
+    change(&mut views[at], &mut styles)?;
+    if styles != doc.styles {
+        let command = SetViewsCommand::new(name, views).with_styles(styles);
+        session.execute(Box::new(command))?;
+    } else if views != doc.views {
         session.execute(Box::new(SetViewsCommand::new(name, views)))?;
     }
     Ok(())
 }
-/// Lagen und Abstände der gezeigten Ansicht.
+/// Vorgaben dort, wo sie für diese Ansicht gelten: im gemeinsamen Stil oder
+/// in ihr selbst.
+fn settings<'a>(view: &'a mut ScoreView, styles: &'a mut [Style]) -> &'a mut Vec<StyleSetting> {
+    let base = view.style_base;
+    match styles.iter_mut().find(|s| Some(s.id()) == base) {
+        Some(style) => &mut style.settings,
+        None => &mut view.style_overrides,
+    }
+}
+/// Die Ansicht samt allem, was sie aus ihrem gemeinsamen Stil erbt.
+fn resolved(doc: &Document, view: &ScoreView) -> ScoreView {
+    let mut own = view.clone();
+    let style = doc.styles.iter().find(|s| Some(s.id()) == view.style_base);
+    for setting in style.into_iter().flat_map(|s| &s.settings) {
+        if !own.style_overrides.iter().any(|s| s.key == setting.key) {
+            own.style_overrides.push(setting.clone());
+        }
+    }
+    own
+}
+/// Gibt einer Ansicht einen gemeinsamen Stil dieses Namens. Den ersten füllt
+/// ihr eigener, danach gilt jede Änderung für alle, die ihn teilen.
+pub(super) fn share(session: &mut DocumentSession, lens: &Lens, wish: &Shared) -> Result<()> {
+    let of_part = wish
+        .part
+        .map(|part| Lens::of_part(&session.document().scores[0], part));
+    let of_part = of_part.transpose()?;
+    let lens = of_part.as_ref().unwrap_or(lens);
+    let name = wish.name.as_deref().map(str::trim);
+    if name.is_some_and(|n| n.is_empty() || n.chars().count() > 60) {
+        return Err("Der Name eines Stils hat 1 bis 60 Zeichen.".into());
+    }
+    let fresh = id()?;
+    edit_styled(session, lens, "Stil zuweisen", |view, styles| {
+        let old = styles.iter().find(|s| Some(s.id()) == view.style_base);
+        if old.map(|s| s.name.as_str()) == name {
+            return Ok(());
+        }
+        // Zuerst wird der Stil zum eigenen, damit nichts springt.
+        for setting in old.into_iter().flat_map(|s| s.settings.clone()) {
+            if !view.style_overrides.iter().any(|s| s.key == setting.key) {
+                view.style_overrides.push(setting);
+            }
+        }
+        view.style_base = None;
+        let Some(name) = name else { return Ok(()) };
+        let known = styles.iter().find(|s| s.name == name).map(Style::id);
+        if known.is_none() {
+            let mut style = Style::new(fresh, name);
+            let own = view.style_overrides.iter().filter(|s| !personal(s));
+            style.settings.extend(own.cloned());
+            styles.push(style);
+        }
+        view.style_overrides.retain(personal);
+        view.style_base = Some(known.unwrap_or(fresh));
+        Ok(())
+    })
+}
+/// Lage eines Zeichens in der Partitur, der Auszüge folgen.
+fn inherited<'a>(doc: &'a Document, lens: &Lens) -> &'a [Placement] {
+    let base = master(doc).filter(|&i| find(doc, lens) != Some(i));
+    base.map_or(&[], |i| &doc.views[i].placements)
+}
+/// Eigene Lagen und Abstände der gezeigten Ansicht.
 pub(super) fn placements<'a>(doc: &'a Document, lens: &Lens) -> &'a [Placement] {
     view(doc, lens).map_or(&[], |v| &v.placements)
 }
 /// Alle Lagen der gezeigten Ansicht nach Namen.
 pub(super) fn read(doc: &Document, lens: &Lens) -> Value {
-    let all = view(doc, lens).into_iter().flat_map(|v| &v.placements);
+    // Zeichen folgen im Auszug der Partitur, bis sie dort eine eigene haben.
+    let base = inherited(doc, lens).iter();
+    let base = base.filter(|p| p.part.starts_with("mark/"));
+    let all = base.chain(placements(doc, lens));
     all.map(|p| (p.part.clone(), json!([p.x, p.y])))
         .collect::<Map<_, _>>()
         .into()
+}
+/// Zeichen, die in diesem Auszug nicht der Partitur folgen.
+pub(super) fn unlinked(doc: &Document, lens: &Lens) -> Vec<String> {
+    if master(doc) == find(doc, lens) {
+        return Vec::new();
+    }
+    let own = placements(doc, lens).iter().map(|p| &p.part);
+    own.filter(|p| p.starts_with("mark/")).cloned().collect()
 }
 pub(super) fn set(session: &mut DocumentSession, lens: &Lens, place: &Place) -> Result<()> {
     let far = |v: i32| v.unsigned_abs() > 100_000;
@@ -191,9 +299,36 @@ pub(super) fn set(session: &mut DocumentSession, lens: &Lens, place: &Place) -> 
     if far(place.x) || far(place.y) {
         return Err("Diese Lage ist zu weit entfernt.".into());
     }
-    edit(session, lens, "Element verschieben", |view| {
+    let doc = session.document();
+    let follows = place.part.starts_with("mark/") && master(doc) != find(doc, lens);
+    let (mut x, mut y) = (place.x, place.y);
+    let name = match place.link.filter(|_| follows) {
+        Some(true) => "Lage an die Partitur koppeln",
+        Some(false) => {
+            // Entkoppelt bleibt das Zeichen zunächst, wo es steht.
+            let mut own = placements(doc, lens).iter().chain(inherited(doc, lens));
+            let own = own.find(|p| p.part == place.part);
+            (x, y) = own.map_or((0, 0), |p| (p.x, p.y));
+            "Lage von der Partitur lösen"
+        }
+        None => "Element verschieben",
+    };
+    if place.link.is_some() && !follows {
+        return Err("Nur Zeichen eines Auszugs folgen der Partitur.".into());
+    }
+    edit(session, lens, name, |view| {
         let all = &mut view.placements;
-        let (x, y) = (place.x, place.y);
+        if follows {
+            all.retain(|p| p.part != place.part);
+            if place.link != Some(true) {
+                all.push(Placement {
+                    part: place.part.clone(),
+                    x,
+                    y,
+                });
+            }
+            return Ok(());
+        }
         match all.iter().position(|p| p.part == place.part) {
             Some(i) if (x, y) == (0, 0) => {
                 all.remove(i);
@@ -244,6 +379,11 @@ pub(super) struct Format {
 #[allow(clippy::cast_precision_loss)]
 pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     let own = view(doc, lens).or(master(doc).map(|i| &doc.views[i]));
+    let own = own.map(|v| resolved(doc, v));
+    let own = own.as_ref();
+    let base = own.and_then(|v| v.style_base);
+    let used = |s: &&Style| doc.views.iter().any(|v| v.style_base == Some(s.id()));
+    let styles = doc.styles.iter().filter(used);
     let paper = own.map_or_else(Paper::default, |v| v.paper.clone());
     let size = number(own, SIZE, 100).clamp(50, 200);
     let margin = number(own, MARGIN, 15).clamp(5, 40);
@@ -298,7 +438,9 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         "dividerSize": number(own, DIVIDER_SIZE, 100).clamp(50, 300),
         "headFirst": number(own, HEAD_FIRST, 0).clamp(0, 1),
         "odd": heads(own, ODD, mirrored), "even": heads(own, EVEN, mirrored),
-        "texts": [subtitle, about.lyricist, about.rights]
+        "texts": [subtitle, about.lyricist, about.rights],
+        "style": styles.clone().find(|s| Some(s.id()) == base).map(|s| &s.name),
+        "styles": styles.map(|s| &s.name).collect::<Vec<_>>()
     });
     Format {
         page,
@@ -309,7 +451,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     }
 }
 pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) -> Result<()> {
-    edit(session, lens, "Seite einrichten", |view| {
+    edit_styled(session, lens, "Seite einrichten", |view, styles| {
         if let Some(name) = &wish.paper {
             let known = PAPERS.iter().find(|p| p.0 == name);
             let (name, wide, high) = known.ok_or("Dieses Papierformat gibt es nicht.")?;
@@ -337,11 +479,15 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             if texts.iter().any(|t| t.chars().count() > 200) {
                 return Err("Ein Kolumnentitel hat höchstens 200 Zeichen.".into());
             }
-            view.style_overrides.retain(|s| s.key != key);
-            let mirrored = number(Some(view), MIRROR, 0) == 1;
+            let list = settings(view, styles);
+            list.retain(|s| s.key != key);
+            let one = Rational64::new(1, 1)?;
+            let mirrored = list
+                .iter()
+                .any(|s| s.key == MIRROR && s.value == StyleValue::Number(one));
             if *texts != heads(None, key, mirrored) {
                 let value = StyleValue::Text(serde_json::to_string(texts)?);
-                view.style_overrides.push(StyleSetting::new(key, value));
+                list.push(StyleSetting::new(key, value));
             }
         }
         for (key, value, range) in ranges {
@@ -350,9 +496,13 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
                 let (from, to) = (range.start(), range.end());
                 return Err(format!("Der Wert liegt zwischen {from} und {to}.").into());
             }
-            view.style_overrides.retain(|s| s.key != key);
+            let list = match key {
+                SPARING => &mut view.style_overrides,
+                _ => settings(view, styles),
+            };
+            list.retain(|s| s.key != key);
             let value = StyleValue::Number(Rational64::new(value, 1)?);
-            view.style_overrides.push(StyleSetting::new(key, value));
+            list.push(StyleSetting::new(key, value));
         }
         Ok(())
     })
@@ -361,13 +511,13 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
 /// Lagen und sichtbare Instrumente gehören zur Musik und bleiben.
 pub(super) fn adopt(session: &mut DocumentSession, lens: &Lens, other: &Document) -> Result<()> {
     let source = master(other).ok_or("Diese Datei hat keine Partituransicht.")?;
-    let source = &other.views[source];
-    let own = |s: &StyleSetting| s.key == SPARING || s.key.starts_with(KEEP);
-    edit(session, lens, "Stil übernehmen", |view| {
+    let source = resolved(other, &other.views[source]);
+    edit_styled(session, lens, "Stil übernehmen", |view, styles| {
         view.paper = source.paper.clone();
-        view.style_overrides.retain(own);
-        let new = source.style_overrides.iter().filter(|s| !own(s));
-        view.style_overrides.extend(new.cloned());
+        let list = settings(view, styles);
+        list.retain(personal);
+        let new = source.style_overrides.iter().filter(|s| !personal(s));
+        list.extend(new.cloned());
         Ok(())
     })
 }
@@ -380,24 +530,44 @@ pub(super) fn sparing(doc: &Document, lens: &Lens) -> (bool, Vec<ObjectId>) {
     let kept = parts.filter(|id| kept.contains(&id.to_string().as_str()));
     (number(own, SPARING, 0) == 1, kept.collect())
 }
+/// Gemeinsamer Stil im Auszug eines Instruments.
+pub(super) fn style<'a>(doc: &'a Document, part: &ObjectId) -> Option<&'a str> {
+    let index = doc.scores[0]
+        .instruments
+        .iter()
+        .position(|i| i.id() == *part)?;
+    let lens = Lens::of_part(&doc.scores[0], index).ok()?;
+    let base = view(doc, &lens)?.style_base?;
+    let style = doc.styles.iter().find(|s| s.id() == base)?;
+    Some(&style.name)
+}
+/// Instrumente, über denen Tempo und Systemtexte noch einmal stehen.
+pub(super) fn above(doc: &Document) -> Vec<ObjectId> {
+    let own = master(doc).map(|i| &doc.views[i]);
+    let keys = own.into_iter().flat_map(|v| &v.style_overrides);
+    let kept: Vec<_> = keys.filter_map(|s| s.key.strip_prefix(ABOVE)).collect();
+    let parts = doc.scores[0].instruments.iter().map(|i| i.id());
+    parts
+        .filter(|id| kept.contains(&id.to_string().as_str()))
+        .collect()
+}
 pub(super) fn keep(session: &mut DocumentSession, wish: &Keep) -> Result<()> {
     let parts = &session.document().scores[0].instruments;
     let part = parts.get(wish.index);
     let id = part.ok_or("Dieses Instrument gibt es nicht.")?.id();
-    let key = format!("{KEEP}{id}");
-    edit(
-        session,
-        &Lens::default(),
-        "Instrument immer zeigen",
-        |view| {
-            view.style_overrides.retain(|s| s.key != key);
-            if wish.on {
-                let value = StyleValue::Number(Rational64::new(1, 1)?);
-                view.style_overrides.push(StyleSetting::new(key, value));
-            }
-            Ok(())
-        },
-    )
+    let key = format!("{}{id}", if wish.above { ABOVE } else { KEEP });
+    let name = match wish.above {
+        true => "Tempo über Instrument",
+        false => "Instrument immer zeigen",
+    };
+    edit(session, &Lens::default(), name, |view| {
+        view.style_overrides.retain(|s| s.key != key);
+        if wish.on {
+            let value = StyleValue::Number(Rational64::new(1, 1)?);
+            view.style_overrides.push(StyleSetting::new(key, value));
+        }
+        Ok(())
+    })
 }
 /// Zählt die Takte. Auftakte und ausgenommene Takte erhalten keine Zahl.
 pub(super) fn count(score: &Score, bars: &mut [velin_layout::Bar]) {

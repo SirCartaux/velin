@@ -5,12 +5,13 @@ use crate::{
     metadata::{CommandCategory, CommandMetadata, DirtyAreas},
     selection::CommandContext,
 };
-use velin_model::{Document, ScoreView};
+use velin_model::{Document, ScoreView, Style};
 
 /// Exchange all views of the document.
 pub struct SetViewsCommand {
     name: &'static str,
     alternate: Vec<ScoreView>,
+    styles: Option<Vec<Style>>,
     applied: bool,
 }
 impl SetViewsCommand {
@@ -20,8 +21,15 @@ impl SetViewsCommand {
         Self {
             name,
             alternate,
+            styles: None,
             applied: false,
         }
+    }
+    /// Tauscht im selben Schritt auch die gemeinsamen Stile.
+    #[must_use]
+    pub fn with_styles(mut self, styles: Vec<Style>) -> Self {
+        self.styles = Some(styles);
+        self
     }
     fn apply(&mut self, doc: &mut Document, apply: bool) -> Result<(), CommandError> {
         if self.applied == apply {
@@ -30,6 +38,9 @@ impl SetViewsCommand {
             ));
         }
         std::mem::swap(&mut self.alternate, &mut doc.views);
+        if let Some(styles) = &mut self.styles {
+            std::mem::swap(styles, &mut doc.styles);
+        }
         self.applied = apply;
         Ok(())
     }

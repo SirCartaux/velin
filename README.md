@@ -155,6 +155,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `/ausschnitt`, `/ausschnitt 25,4 x 40` oder „Export“ → „Ausschnitt als Bild …“ | Rahmen um die Auswahl, sonst um die Zeile. Ziehen verschiebt, Griffe und Maße in Millimetern ändern die Größe. `⏎` sichert als PNG mit 300 dpi, SVG oder PDF, `⌘C` kopiert. |
 | `/bereinigen` oder „Seite ▴“ → „Satzbild bereinigen …“ | Setzt Hälse, Lagen, Abstände und Umbrüche einzeln zurück, im ganzen Stück oder in den gewählten Takten. |
 | „Besetzung“ → „Umfang“ und „Zeilen“ | Ändert den klingenden Tonumfang eines Instruments und gibt ihm bis zu vier unabhängige Zeilen. |
+| Tonart-Dialog → „Nur Oboe“ oder „Nur diese Zeile“ | Eigene Tonart für ein Instrument oder eine Zeile. Eine Folge von Tönen wie `fis b` ergibt eine frei zusammengesetzte Vorzeichnung, `atonal` eine offene. |
+| „Besetzung“ → „mit Tempo“ | Tempo, Systemtexte und Probenmarken stehen auch über diesem Instrument, etwa über den Streichern. Es bleibt ein einziges Zeichen. |
+| Im Auszug ein Zeichen wählen → „Lage folgt der Partitur“ oder `K` | Löst die Lage im Auszug und koppelt sie wieder. Verschieben löst sie von selbst. |
+| Im Auszug „Seite einrichten“ → „Gemeinsamer Stil“ | Auszüge mit demselben Stilnamen teilen Notengröße, Ränder, Schrift und Linien. |
+| Bogen wählen, `⌥ ←` / `⌥ →` | Bewegt das Ende um eine Note, mit `⇧` um einen Takt. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

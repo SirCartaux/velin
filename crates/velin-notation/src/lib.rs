@@ -20,8 +20,8 @@ mod transpose;
 pub use chord::{ChordSymbol, Tone};
 pub use concert::{Concert, rewrite};
 pub use key::{
-    german_key_name, key_alterations, key_at, key_fifths, key_interval, parse_german_key,
-    transpose_key,
+    custom_key, german_key_name, key_alterations, key_at, key_fifths, key_interval,
+    parse_german_key, transpose_key,
 };
 pub use transpose::{
     EnharmonicPreference, IntervalQuality, KeyAlterations, PitchError, english_names, interval,

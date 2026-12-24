@@ -461,7 +461,8 @@ pub(super) fn entered(work: &Work<'_>, insert: &Insert, step: i8) -> Result<Writ
         let near = all.min_by_key(|h| h.abs_diff(step));
         return spell(near.ok_or("Das Set ist leer.")?, 0);
     }
-    let regular = key::alterations(work.score, bar).values()[step.rem_euclid(7) as usize];
+    let regular =
+        key::alterations(work.score, insert.lane.staff, bar).values()[step.rem_euclid(7) as usize];
     spell(step, insert.alter.or(previous).unwrap_or(regular))
 }
 
@@ -659,7 +660,7 @@ pub(super) fn played(
         return Err("Spiele einen bis sechzehn Töne.".into());
     }
     let bar = work.grid.locate(slot)?.0;
-    let key = key::alterations(work.score, bar);
+    let key = key::alterations(work.score, lane.staff, bar);
     let prefer = match spelling {
         "sharps" => EnharmonicPreference::Sharps,
         "flats" => EnharmonicPreference::Flats,
@@ -1200,7 +1201,7 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
         let last = wanted.last.max(wanted.slot);
         let mut moves: Vec<(Vec<ObjectId>, NoteHead)> = Vec::new();
         for bar in work.grid.locate(wanted.slot)?.0..=work.grid.locate(last)?.0 {
-            let key = key::alterations(work.score, bar).values();
+            let key = key::alterations(work.score, wanted.lane.staff, bar).values();
             for (at, _, event) in work.spans(wanted.lane, bar)? {
                 let EventKind::Chord { heads } = &event.kind else {
                     continue;
@@ -1342,7 +1343,7 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
                     return 0;
                 }
                 // Eine Stufe weiter bleibt der Ton in der Tonart.
-                let key = key::alterations(work.score, bar).values();
+                let key = key::alterations(work.score, place.lane.staff, bar).values();
                 let at = |height: i32| key[height.rem_euclid(7) as usize];
                 let sign = shown(concert, head).alteration().numerator() as i8;
                 sign - at(height(concert, head)) + at(new_height)

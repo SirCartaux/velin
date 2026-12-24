@@ -111,9 +111,14 @@ pub(super) fn check_view(
                 TransposeOperation::Interval { interval, .. } => {
                     transpose_by_interval(from, interval)
                         .and_then(|p| {
+                            let has = |s: &Staff| {
+                                let own = &s.measures[change.measure].voices.voices;
+                                own.iter().flatten().any(|e| e.id() == change.event_id)
+                            };
+                            let staff = score.staves().position(has).unwrap_or(0);
                             respell(
                                 p,
-                                key::alterations(score, change.measure),
+                                key::alterations(score, staff, change.measure),
                                 EnharmonicPreference::Key,
                             )
                         })

@@ -34,6 +34,46 @@ pub struct ClefLook {
     /// Offset of key signatures against the treble clef.
     pub shift: i8,
 }
+/// Printed signature: a place in the circle of fifths or free signs as steps
+/// from C with their alteration, in printed order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Signature {
+    pub fifths: i8,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub free: Vec<(i8, i8)>,
+}
+impl Signature {
+    pub const fn usual(fifths: i8) -> Self {
+        Self {
+            fifths,
+            free: Vec::new(),
+        }
+    }
+    /// Signs as steps from C with their alteration.
+    fn signs(&self) -> Vec<(i8, i8)> {
+        if !self.free.is_empty() {
+            return self.free.clone();
+        }
+        let count = self.fifths.unsigned_abs().min(7) as i8;
+        // F C G D A E H as steps, flats start at the other end.
+        let step = |k: i8| match self.fifths > 0 {
+            true => (3 + 4 * k) % 7,
+            false => (6 + 3 * k) % 7,
+        };
+        (0..count)
+            .map(|k| (step(k), self.fifths.signum()))
+            .collect()
+    }
+}
+/// Signature of one staff and the one it replaces.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Own {
+    pub now: Signature,
+    /// Previous signature whose surplus signs need naturals.
+    pub old: Signature,
+    /// Whether this staff prints its signature in front of the bar.
+    pub shown: bool,
+}
 /// The same columns drive hit testing, playback cursor and engraving.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Bar {
@@ -51,9 +91,11 @@ pub struct Bar {
     pub key: [i8; 7],
     /// Previous signature whose surplus signs need naturals, else 0.
     pub cancel: i8,
-    /// Own signature and cancelled signature of each staff, if transposing
-    /// instruments are shown as written. Empty when all staves agree.
-    pub staves: Vec<(i8, i8)>,
+    /// Signature of each staff. Empty when all staves agree on a usual one.
+    pub staves: Vec<Own>,
+    /// Free signs of this and the replaced signature, set by `of_staff`.
+    #[serde(skip)]
+    pub free: [Vec<(i8, i8)>; 2],
     /// Whether a signature is printed in front of this bar.
     pub signature: bool,
     pub key_x: f64,
@@ -213,6 +255,7 @@ impl Bar {
             key: [0; 7],
             cancel: 0,
             staves: Vec::new(),
+            free: Default::default(),
             signature: false,
             key_x: 119.,
             meter_x: 141.,
@@ -298,7 +341,12 @@ impl Bar {
     }
 }
 fn advance(glyph: char) -> f64 {
-    SPACE * if glyph == '\u{e261}' { 0.8 } else { 1.0 }
+    SPACE
+        * match glyph {
+            '\u{e261}' => 0.8,
+            '\u{e264}' => 1.8,
+            _ => 1.0,
+        }
 }
 /// Diatonic offsets below the middle line in a treble staff, sharps first.
 const SHARPS: [i8; 7] = [-4, -1, -5, -2, 1, -3, 0];
@@ -311,24 +359,38 @@ impl Bar {
         if !self.signature {
             return Vec::new();
         }
-        let order = |fifths: i8| if fifths > 0 { SHARPS } else { FLATS };
-        let count = |fifths: i8| usize::from(fifths.unsigned_abs());
-        let same_side = self.cancel.signum() == self.fifths.signum();
-        let kept = if same_side { count(self.fifths) } else { 0 };
-        let naturals = order(self.cancel)
-            .into_iter()
-            .take(count(self.cancel))
-            .skip(kept)
-            .map(|y| ('\u{e261}', y));
-        let sign = if self.fifths > 0 {
-            '\u{e262}'
-        } else {
-            '\u{e260}'
+        let [now, old] = [(self.fifths, 0), (self.cancel, 1)].map(|(fifths, i)| Signature {
+            fifths,
+            free: self.free[i].clone(),
+        });
+        // Each step has its fixed height among sharps and among flats.
+        let height = |step: i8, alter: i8| {
+            let find = |k: &i8| {
+                step == if alter > 0 {
+                    (3 + 4 * k) % 7
+                } else {
+                    (6 + 3 * k) % 7
+                }
+            };
+            let k = (0..7).find(find).unwrap_or(0) as usize;
+            if alter > 0 { SHARPS[k] } else { FLATS[k] }
         };
-        let signs = order(self.fifths)
-            .into_iter()
-            .take(count(self.fifths))
-            .map(|y| (sign, y));
+        let signs = now.signs();
+        let usual = now.free.is_empty() && old.free.is_empty();
+        let same_side = old.fifths.signum() == now.fifths.signum();
+        let kept = |step: i8| (!usual || same_side) && signs.iter().any(|s| s.0 == step);
+        let naturals = old.signs().into_iter().filter(|s| !kept(s.0));
+        let naturals = naturals.map(|(step, alter)| ('\u{e261}', height(step, alter)));
+        let signs = signs.iter().map(|&(step, alter)| {
+            let glyph = match alter {
+                2.. => '\u{e263}',
+                1 => '\u{e262}',
+                0 => '\u{e261}',
+                -1 => '\u{e260}',
+                _ => '\u{e264}',
+            };
+            (glyph, height(step, alter))
+        });
         let mut x = 0.;
         naturals
             .chain(signs)
@@ -342,7 +404,7 @@ impl Bar {
     /// The bar with the signature of one staff.
     pub fn of_staff(&self, line: usize) -> Cow<'_, Self> {
         let blank = self.again.contains(&line);
-        let Some(&(fifths, cancel)) = self.staves.get(line) else {
+        let Some(own) = self.staves.get(line) else {
             return match blank {
                 false => Cow::Borrowed(self),
                 true => Cow::Owned(Self {
@@ -352,14 +414,14 @@ impl Bar {
             };
         };
         let mut key = [0; 7];
-        for step in 0..fifths.unsigned_abs().min(7) {
-            // F C G D A E H als Stufen, B-Tonarten beginnen am anderen Ende.
-            let step = if fifths > 0 { step } else { 6 - step };
-            key[usize::from((3 + 4 * step) % 7)] = fifths.signum();
+        for (step, alter) in own.now.signs() {
+            key[step as usize % 7] = alter;
         }
         Cow::Owned(Self {
-            fifths,
-            cancel,
+            fifths: own.now.fifths,
+            cancel: own.old.fifths,
+            free: [own.now.free.clone(), own.old.free.clone()],
+            signature: self.signature && own.shown,
             key,
             blank,
             ..self.clone()
@@ -603,7 +665,9 @@ pub fn layout_page(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page
                 part.left = edge(k);
                 (part.first, part.open) = (false, false);
                 (part.changed, part.signature, part.cancel) = (false, false, 0);
-                part.staves.iter_mut().for_each(|s| s.1 = 0);
+                part.staves
+                    .iter_mut()
+                    .for_each(|s| s.old = Signature::default());
                 part.labels.clear();
             }
             if k + 1 < count {
@@ -633,19 +697,28 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             || bars[i].whole != bars[i - 1].whole;
         let before = if opens { 0 } else { bars[i - 1].fifths };
         // In C-Dur bleiben die Auflösungszeichen, sonst stünde dort nichts.
-        let cancel = |own: i8, before: i8| match own == before || (page.bare && own != 0) {
+        let own = bars[i].fifths;
+        bars[i].cancel = match own == before || (page.bare && own != 0) {
             true => 0,
             false => before,
         };
-        bars[i].cancel = cancel(bars[i].fifths, before);
         bars[i].signature = before != bars[i].fifths;
         for line in 0..bars[i].staves.len() {
-            let own = bars[i].staves[line].0;
             let before = match opens {
-                true => 0,
-                false => bars[i - 1].staves.get(line).map_or(0, |s| s.0),
+                true => None,
+                false => bars[i - 1].staves.get(line).map(|s| s.now.clone()),
             };
-            bars[i].staves[line].1 = cancel(own, before);
+            let before = before.unwrap_or_default();
+            let bare = page.bare;
+            let own = &mut bars[i].staves[line];
+            own.shown = before != own.now;
+            own.old = match !own.shown || (bare && own.now != Signature::default()) {
+                true => Signature::default(),
+                false => before,
+            };
+        }
+        if !bars[i].staves.is_empty() {
+            bars[i].signature = bars[i].staves.iter().any(|s| s.shown);
         }
     }
     let meter = |b: &Bar| match (b.changed, b.numerator >= 10) {
@@ -668,6 +741,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
     let (mut begin, mut row) = (0, 0);
     while begin < bars.len() {
         bars[begin].signature = true;
+        bars[begin].staves.iter_mut().for_each(|s| s.shown = true);
         let inset = inset[usize::from(row > 0 && !bars[begin].fresh)] + bars[begin].gap;
         let room = page.right - 169. - inset;
         let lead = lead(&bars[begin]);

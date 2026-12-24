@@ -461,7 +461,7 @@ fn mirror(
         let Some(center) = axis.or(top) else { continue };
         axis = Some(center);
         let bar = work.grid.locate(item.start)?.0;
-        let key = key::alterations(work.score, bar).values();
+        let key = key::alterations(work.score, lane.staff, bar).values();
         for head in heads(&item.event) {
             if moves.iter().any(|m| m.0.contains(&head.id())) {
                 continue;
@@ -497,7 +497,7 @@ fn add(work: &mut Work<'_>, lane: Lane, first: usize, last: usize, number: i8) -
         let Some((edge, base)) = edge else { continue };
         let wanted = edge + if number > 0 { steps } else { -steps };
         let bar = work.grid.locate(item.start)?.0;
-        let key = key::alterations(work.score, bar).values();
+        let key = key::alterations(work.score, lane.staff, bar).values();
         let written = spell(i8::try_from(wanted)?, key[wanted.rem_euclid(7) as usize])?;
         let head = work.head(lane, item.event.id(), concert.store(written)?)?;
         pairs.push((base, head.id()));

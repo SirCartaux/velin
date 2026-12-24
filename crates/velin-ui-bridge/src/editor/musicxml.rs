@@ -676,31 +676,148 @@ fn meters(parts: &[Part<'_>], count: usize) -> Result<Vec<String>> {
     }
     Ok(meters)
 }
+/// Tonarten je Zeile. Die erste Stimme gibt sie vor, andere Zeilen weichen
+/// nur ab, wo sie anders klingen.
 fn keys(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
-    let Some(part) = parts.first() else {
+    let mut all: Vec<Option<Vec<Option<Key>>>> = Vec::new();
+    for part in parts {
+        let mut own = vec![vec![None; count]; part.staves];
+        for (bar, measure) in measures(part).enumerate() {
+            for node in measure.all("attributes").flat_map(|a| a.all("key")) {
+                let Some(key) = Key::read(node, part.node)? else {
+                    continue;
+                };
+                let line = node
+                    .attribute("number")
+                    .and_then(|n| n.parse::<usize>().ok());
+                for (i, own) in own.iter_mut().enumerate() {
+                    if line.is_none_or(|n| n == i + 1) {
+                        own[bar] = Some(key.clone());
+                    }
+                }
+            }
+        }
+        for own in own {
+            let silent = part.strokes.is_some() || own.iter().all(Option::is_none);
+            all.push((!silent).then_some(own));
+        }
+    }
+    let Some(lead) = all.iter().flatten().next().cloned() else {
         return Ok(());
     };
-    let by = transposition(part.node);
-    let by = Concert::new(by).transposition();
-    let mut last = (0, false);
-    for (bar, measure) in measures(part).enumerate() {
-        let own = || measure.all("attributes").filter_map(|a| a.child("key"));
-        let Some(fifths) = own().find_map(|k| k.number::<i16>("fifths")) else {
-            continue;
-        };
-        let minor = own().any(|k| k.value("mode") == Some("minor"));
-        let sound = fifths + 7 * by.chromatic_semitones() - 12 * by.diatonic_steps();
-        let sound = (sound + 7).rem_euclid(12) - 7;
-        let names = if minor { MINOR } else { MAJOR };
-        let name = usize::try_from(sound + 7).ok().and_then(|i| names.get(i));
-        let name = name.ok_or("Unbekannte Tonart")?;
-        if last != (sound, minor) {
-            let mode = if minor { "moll" } else { "dur" };
-            work.ask(json!({"op":"key","first":bar,"last":count-1,"text":format!("{name}-{mode}"),"notes":"keep"}))?;
-            last = (sound, minor);
+    let mut set = |lines: Option<usize>, own: &[Option<Key>], from: Option<&[Option<Key>]>| {
+        let usual = || Key::usual(0, false);
+        let (mut last, mut other) = (usual(), usual());
+        for (bar, key) in own.iter().enumerate() {
+            let shift = from.is_some_and(|f| match &f[bar] {
+                Some(new) if new.sound() != other.sound() => {
+                    other = new.clone();
+                    true
+                }
+                _ => false,
+            });
+            let new = key.as_ref().is_some_and(|k| match from {
+                Some(_) => k.sound() != last.sound(),
+                None => *k != last,
+            });
+            if let Some(key) = key.as_ref().filter(|_| new) {
+                last = key.clone();
+            }
+            if new || shift {
+                let mut wish = json!({"op":"key","first":bar,"last":count - 1,"text":last.name()?,"notes":"keep"});
+                if let Some(line) = lines {
+                    wish["staff"] = line.into();
+                }
+                work.ask(wish)?;
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    set(None, &lead, None)?;
+    let sounds = |own: &[Option<Key>]| {
+        let mut last = Key::usual(0, false).sound();
+        let all = own.iter().map(|k| {
+            if let Some(k) = k {
+                last = k.sound();
+            }
+            last.clone()
+        });
+        all.collect::<Vec<_>>()
+    };
+    let usual = sounds(&lead);
+    for (line, own) in all.iter().enumerate() {
+        if let Some(own) = own.as_ref().filter(|own| sounds(own) != usual) {
+            set(Some(line), own, Some(&lead))?;
         }
     }
     Ok(())
+}
+/// Klingende Tonart einer Datei.
+#[derive(Clone, PartialEq)]
+enum Key {
+    Usual(i16, bool),
+    Open,
+    Free(KeySignature),
+}
+impl Key {
+    const fn usual(fifths: i16, minor: bool) -> Self {
+        Self::Usual(fifths, minor)
+    }
+    fn read(node: &Node, part: &Node) -> Result<Option<Self>> {
+        let by = Concert::new(transposition(part)).transposition();
+        let steps = node.all("key-step").map(|s| s.text().to_owned());
+        let alters = node
+            .all("key-alter")
+            .map(|a| a.text().parse::<f64>().unwrap_or(0.));
+        let signs = steps.zip(alters).filter_map(|(step, alter)| {
+            let step = ["C", "D", "E", "F", "G", "A", "B"]
+                .iter()
+                .position(|s| *s == step)?;
+            Some((step as i8, alter.round().clamp(-2., 2.) as i8))
+        });
+        let signs: Vec<_> = signs.collect();
+        if !signs.is_empty() {
+            let own = key::custom(&signs);
+            let same = by.diatonic_steps() % 7 == 0 && by.chromatic_semitones() % 12 == 0;
+            let own = if same {
+                own
+            } else {
+                key::custom(&key::moved(&own, by)?)
+            };
+            return Ok(Some(Self::Free(own)));
+        }
+        let Some(fifths) = node.number::<i16>("fifths") else {
+            return Ok(None);
+        };
+        if node.value("mode") == Some("none") && fifths == 0 {
+            return Ok(Some(Self::Open));
+        }
+        let sound = fifths + 7 * by.chromatic_semitones() - 12 * by.diatonic_steps();
+        let minor = node.value("mode") == Some("minor");
+        Ok(Some(Self::Usual((sound + 7).rem_euclid(12) - 7, minor)))
+    }
+    /// Gleich klingende Vorzeichnungen, ob Dur, Moll oder enharmonisch.
+    fn sound(&self) -> Self {
+        match self {
+            Self::Usual(fifths, _) => Self::Usual(fifths.rem_euclid(12), false),
+            other => other.clone(),
+        }
+    }
+    fn name(&self) -> Result<String> {
+        Ok(match self {
+            Self::Open => "atonal".to_owned(),
+            Self::Free(own) => velin_notation::german_key_name(own),
+            &Self::Usual(fifths, minor) => {
+                let (names, mode) = if minor {
+                    (MINOR, "moll")
+                } else {
+                    (MAJOR, "dur")
+                };
+                let name = usize::try_from(fifths + 7).ok().and_then(|i| names.get(i));
+                format!("{}-{mode}", name.ok_or("Unbekannte Tonart")?)
+            }
+        })
+    }
 }
 fn form(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
     let mut places = Vec::new();
@@ -2280,17 +2397,46 @@ fn write_bar(
     }
     barlines(out, score, grid, bar, true)?;
     let mut inner = Out(String::new(), out.1 + 1);
-    let fifths =
-        |bar| -> Result<i8> { Ok(lens::written_key(score, first, key::fifths(score, bar)?).0) };
+    let drums = part.kit.is_some();
+    let keys = |bar| -> Result<Vec<(velin_layout::Signature, bool)>> {
+        let own = (first..first + part.staves.len()).map(|s| match drums {
+            true => Ok(Default::default()),
+            false => Ok((key::written(score, s, bar)?.0, key::open(score, s, bar))),
+        });
+        own.collect()
+    };
     if bar == 0 {
         inner.leaf("divisions", QUARTER);
     }
-    if bar == 0 || fifths(bar)? != fifths(bar - 1)? {
-        let own = fifths(bar)?;
-        inner.within("key", |out| {
-            out.leaf("fifths", own);
-            Ok(())
-        })?;
+    if bar == 0 || keys(bar)? != keys(bar - 1)? {
+        let own = keys(bar)?;
+        let same = own.iter().all(|k| *k == own[0]);
+        for (i, (own, open)) in own
+            .iter()
+            .enumerate()
+            .take(if same { 1 } else { own.len() })
+        {
+            let tag = match same {
+                true => "key".to_owned(),
+                false => format!("key number=\"{}\"", i + 1),
+            };
+            inner.within(&tag, |out| {
+                for (step, alter) in &own.free {
+                    out.leaf(
+                        "key-step",
+                        ["C", "D", "E", "F", "G", "A", "B"][*step as usize % 7],
+                    );
+                    out.leaf("key-alter", alter);
+                }
+                if own.free.is_empty() {
+                    out.leaf("fifths", own.fifths);
+                    if *open {
+                        out.leaf("mode", "none");
+                    }
+                }
+                Ok(())
+            })?;
+        }
     }
     let meter = score.measures[bar].nominal();
     if bar == 0 || *meter != *score.measures[bar - 1].nominal() {
@@ -3313,7 +3459,7 @@ mod tests {
         ));
         let (e, _) = load(&source);
         let score = &e.session.document().scores[0];
-        assert_eq!(key::fifths(score, 0).unwrap(), 0);
+        assert_eq!(key::fifths(score, 0, 0).unwrap(), 0);
         let event = &score.staff_at(0).unwrap().measures[0].voices.voices[0][0];
         let EventKind::Chord { heads } = &event.kind else {
             panic!("Kein Ton")

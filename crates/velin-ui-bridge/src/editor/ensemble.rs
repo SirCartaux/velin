@@ -392,6 +392,7 @@ fn numbered(instruments: &[Instrument]) -> Vec<(String, String)> {
 pub(super) fn list(doc: &Document, lens: &Lens) -> Value {
     let score = &doc.scores[0];
     let (hide, kept) = place::sparing(doc, lens);
+    let above = place::above(doc);
     let names = numbered(&score.instruments);
     let rows = score.instruments.iter().zip(names).map(|(part, name)| {
         let sounds = |bar: &usize| {
@@ -401,7 +402,8 @@ pub(super) fn list(doc: &Document, lens: &Lens) -> Value {
         };
         json!({
             "name": name.0, "long": part.long_name, "short": part.short_name,
-            "profile": part.profile_id, "staves": part.staves.len(), "kept": kept.contains(&part.id()),
+            "profile": part.profile_id, "staves": part.staves.len(), "kept": kept.contains(&part.id()), "above": above.contains(&part.id()),
+            "style": place::style(doc, &part.id()),
             "range": part.playing_range.map(|r| [r.extended.low, r.extended.high].map(|p| p.semitones().numerator() / p.semitones().denominator())),
             "bars": (0..score.measures.len()).filter(sounds).count()
         })

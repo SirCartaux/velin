@@ -99,6 +99,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void pausesFollowsAndRestarts();
     void cutsPicturesFromThePage();
     void cleansAndExtendsInstruments();
+    void setsLocalKeys();
+    void linksPartsToTheScore();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -6343,6 +6345,155 @@ void QtBridgeIntegrationTest::cleansAndExtendsInstruments() {
         QVERIFY(done.toBool());
         QCOMPARE(wishes()[QStringLiteral("breaks")].toInt(), count);
     }
+}
+void QtBridgeIntegrationTest::setsLocalKeys() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Tonarten"},
+                {"ensemble", QJsonArray{"flute", "oboe", "piano"}}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    window->setProperty("staff", 1);
+    window->setProperty("slot", 0);
+    const auto names = [&](int bar) {
+        const auto own = bench.send({{"op", "state"}})[QStringLiteral("bars")][bar].toObject();
+        QStringList list;
+        for (const auto& name : own[QStringLiteral("key_names")].toArray())
+            list.append(name.toString());
+        return list.isEmpty() ? own[QStringLiteral("key_name")].toString()
+                              : list.join(QLatin1Char('|'));
+    };
+    QMetaObject::invokeMethod(window, "editKey", Q_ARG(QVariant, QStringLiteral("D-Dur")));
+    QTRY_VERIFY(bench.item(QStringLiteral("keyLocal")));
+    QTest::qWait(80);
+    QCOMPARE(bench.item(QStringLiteral("keyLocal"))->property("text").toString(),
+             QStringLiteral("Nur Oboe"));
+    QVERIFY(bench.click(QStringLiteral("keyLocal")));
+    bench.shoot(QStringLiteral("dialog"));
+    bench.item(QStringLiteral("keyField"))->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(names(0), QStringLiteral("C-Dur|D-Dur|C-Dur|C-Dur"));
+    // Ein zweiter Aufruf betrifft wieder nur die Oboe, hier mit eigenen Zeichen.
+    QMetaObject::invokeMethod(window, "editKey", Q_ARG(QVariant, QStringLiteral("fis b")));
+    QTRY_VERIFY(bench.item(QStringLiteral("keyLocal")));
+    QTest::qWait(80);
+    QVERIFY(bench.item(QStringLiteral("keyLocal"))->property("chosen").toBool());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(names(0), QStringLiteral("C-Dur|Vorzeichen Fis B|C-Dur|C-Dur"));
+    bench.shoot(QStringLiteral("score"));
+    // Ein Klavier kann je Zeile verschieden stehen.
+    window->setProperty("staff", 3);
+    QMetaObject::invokeMethod(window, "editKey", Q_ARG(QVariant, QStringLiteral("As-Dur")));
+    QTRY_VERIFY(bench.item(QStringLiteral("keyEverywhere")));
+    QTest::qWait(80);
+    QVERIFY(bench.item(QStringLiteral("keyEverywhere"))->property("chosen").toBool());
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(names(0), QStringLiteral("As-Dur"));
+}
+void QtBridgeIntegrationTest::linksPartsToTheScore() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 12},
+                {"meter", "4/4"},
+                {"title", "Stimmen"},
+                {"ensemble", QJsonArray{"flute", "oboe", "violin"}}});
+    for (int bar = 0; bar < 12; ++bar)
+        bench.send(
+            {{"op", "insert"}, {"staff", 2}, {"slot", bar * 8 * E}, {"pitch", 4}, {"length", 0}});
+    const auto say = [&](int staff, int slot, const QString& text, const QJsonValue& end) {
+        return bench.send({{"op", "expression"},
+                           {"staff", staff},
+                           {"voice", 0},
+                           {"slot", slot},
+                           {"end", end},
+                           {"text", text}});
+    };
+    say(0, 0, QStringLiteral("tempo 96"), QJsonValue::Null);
+    say(2, 0, QStringLiteral("bogen"), 88 * E);
+    bench.send({{"op", "text"}, {"kind", "text"}, {"staff", 2}, {"slot", 0}, {"text", "dolce"}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    const auto state = [&] { return bench.send({{"op", "state"}}); };
+    const auto marks = [&](const char* kind) {
+        QList<QJsonObject> found;
+        for (const auto& mark : state()[QStringLiteral("marks")].toArray())
+            if (mark[QStringLiteral("kind")].toString() == QLatin1StringView(kind))
+                found.append(mark.toObject());
+        return found;
+    };
+    // Tempo auch über der Geige.
+    QVERIFY(bench.show("ensembleDialog"));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("ensembleDialog"));
+    QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, 2));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("tempoAbove")));
+    QTRY_COMPARE(marks("tempo").size(), 2);
+    QVERIFY(bench.item(QStringLiteral("tempoAbove"))->property("chosen").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::qWait(80);
+    const auto tempo =
+        QStringLiteral("mark/") + marks("tempo").at(0)[QStringLiteral("id")].toString();
+    QCOMPARE(bench.bridge.part(tempo)[QStringLiteral("boxes")].toList().size(), 2);
+    bench.shoot(QStringLiteral("tempo"));
+
+    // Der Text folgt im Auszug, löst sich beim Schieben und kehrt zurück.
+    QMetaObject::invokeMethod(
+        window, "send",
+        Q_ARG(QVariant, QVariantMap({{"op", "lens"}, {"part", 2}, {"written", false}})));
+    const auto text =
+        QStringLiteral("mark/") + marks("text").at(0)[QStringLiteral("id")].toString();
+    QMetaObject::invokeMethod(window, "choosePart", Q_ARG(QVariant, text));
+    QTRY_VERIFY(bench.item(QStringLiteral("linkPart")));
+    QVERIFY(bench.item(QStringLiteral("linkPart"))->property("chosen").toBool());
+    bench.item(QStringLiteral("sheet"))->parentItem()->forceActiveFocus();
+    QMetaObject::invokeMethod(window, "placePart", Q_ARG(QVariant, text), Q_ARG(QVariant, 28),
+                              Q_ARG(QVariant, 0));
+    QTRY_VERIFY(!bench.item(QStringLiteral("linkPart"))->property("chosen").toBool());
+    bench.shoot(QStringLiteral("link"));
+    QCOMPARE(state()[QStringLiteral("placements")][text][0].toInt(), 300);
+    QVERIFY(bench.click(QStringLiteral("linkPart")));
+    QTRY_VERIFY(bench.item(QStringLiteral("linkPart"))->property("chosen").toBool());
+    QVERIFY(state()[QStringLiteral("placements")][text].isUndefined());
+
+    // ⌥← verkürzt den gewählten Bogen um eine Note.
+    const auto slur = marks("slur").at(0);
+    QMetaObject::invokeMethod(
+        window, "choosePart",
+        Q_ARG(QVariant, QStringLiteral("mark/") + slur[QStringLiteral("id")].toString()));
+    QCOMPARE(slur[QStringLiteral("end")].toInt(), 88 * E);
+    auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+    if (area)
+        area->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+    QTRY_COMPARE(marks("slur").at(0)[QStringLiteral("end")].toInt(), 80 * E);
+    QTest::keyClick(window, Qt::Key_Escape);
+
+    // Zwei Auszüge teilen einen Stil, der dritte nicht.
+    QVERIFY(bench.show("pageDialog"));
+    QTRY_VERIFY(bench.item(QStringLiteral("styleName")));
+    auto* field = bench.item(QStringLiteral("styleName"));
+    field->forceActiveFocus();
+    field->setProperty("text", QStringLiteral("Stimmen"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(bench.item(QStringLiteral("stylePart0")));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("stylePart0")));
+    QTRY_VERIFY(bench.item(QStringLiteral("stylePart0"))->property("chosen").toBool());
+    QVERIFY(bench.click(QStringLiteral("sizeMore")));
+    bench.shoot(QStringLiteral("style"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    const auto size = [&](int part) {
+        bench.send({{"op", "lens"}, {"part", part}, {"written", false}});
+        return state()[QStringLiteral("frame")][QStringLiteral("page")][QStringLiteral("size")]
+            .toInt();
+    };
+    QCOMPARE(size(2), 105);
+    QCOMPARE(size(0), 105);
+    QCOMPARE(size(1), 100);
 }
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);

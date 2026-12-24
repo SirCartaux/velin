@@ -245,6 +245,10 @@ enum Request {
     Room(spaces::Room),
     /// Zeigt ein Instrument auch in Systemen, in denen es schweigt.
     Keep(place::Keep),
+    /// Versetzt das Ende eines Bogens.
+    Bow(signs::Bow),
+    /// Gemeinsamer Stil mehrerer Auszüge.
+    Share(place::Shared),
     /// Zählung ab einem Takt.
     Count(place::Count),
     /// Bild oder Länge einer Gabel.
@@ -757,7 +761,9 @@ impl Editor {
                 let text = own.unwrap_or(text);
                 expression::command(&mut self.session, lane, slot, end, &text)?;
             }
+            Request::Bow(wish) => signs::bow(&mut self.session, &wish)?,
             Request::Keep(wish) => place::keep(&mut self.session, &wish)?,
+            Request::Share(wish) => place::share(&mut self.session, &self.lens, &wish)?,
             Request::Count(change) => place::recount(&mut self.session, &change)?,
             Request::Text(text) => {
                 texts::set(&mut self.session, &text, self.lens.written)?;

@@ -1743,8 +1743,9 @@ Window {
             }
             Row {
                 spacing:8
-                FormField {id:partName;objectName:"partName";width:300;maximumLength:40;Accessible.name:"Name des Instruments";onEditingFinished:ensembleDialog.rename()}
+                FormField {id:partName;objectName:"partName";width:ensembleDialog.rows.length>1 ? 206:300;maximumLength:40;Accessible.name:"Name des Instruments";onEditingFinished:ensembleDialog.rename()}
                 FormField {id:partShort;objectName:"partShort";width:140;maximumLength:40;Accessible.name:"Kurzer Name";onEditingFinished:ensembleDialog.rename()}
+                Tool {objectName:"tempoAbove";y:3;visible:ensembleDialog.rows.length>1;enabled:ensembleDialog.current>0;text:"mit Tempo";hint:"Tempo, Systemtexte und Probenmarken auch über diesem Instrument";chosen:!!ensembleDialog.part.above || ensembleDialog.current===0;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.above,above:true});ensembleDialog.refresh()}}
             }
             Row {
                 spacing:8
@@ -1956,6 +1957,10 @@ Window {
     function placePart(name,x,y) {
         return send({op:"place",part:name,x:Math.round(x*300/28),y:Math.round(y*300/28)})
     }
+    // Ein Zeichen folgt im Auszug der Partitur, bis es dort versetzt wird.
+    readonly property bool linkable: !!partMark && frame.part!==null
+    readonly property bool linked: linkable && !(stateData.unlinked || []).includes(chosenPart)
+    function linkPart() { return linkable && send({op:"place",part:chosenPart,link:!linked}) }
     function discardPart() {
         const m=partMark
         if(m && m.kind==="lyric"){send({op:"lyrics",staff:m.staff,voice:m.voice,slot:m.slot,verse:m.verse,text:""});chosenPart=""}
@@ -1999,9 +2004,10 @@ Window {
         if(event.modifiers===Qt.AltModifier || event.modifiers===(Qt.AltModifier | Qt.ShiftModifier)){
             if(by && partMark && ["frame","picture"].includes(partMark.kind))return resizePart(by[0]*far*50,by[1]*far*50)
             // ⌥ verschiebt das Ende einer Gabel oder Linie um Einsätze, mit ⇧ um Takte.
-            if(!partMark || !["hairpin","line"].includes(partMark.kind) || !by || !by[0])return false
+            if(!partMark || !["hairpin","line","slur"].includes(partMark.kind) || !by || !by[0])return false
             const reach=far===10 ? {bars:by[0]}:{by:by[0]}
-            if(partMark.kind==="line")rope(reach)
+            if(partMark.kind==="slur")send(Object.assign({op:"bow",id:partMark.id},reach))
+            else if(partMark.kind==="line")rope(reach)
             else wedge(reach)
             return true
         }
@@ -2010,6 +2016,7 @@ Window {
         else if(key===Qt.Key_Escape)chosenPart=""
         else if(key===Qt.Key_Return || key===Qt.Key_Enter)editPart(chosenPart)
         else if(key===Qt.Key_Delete || key===Qt.Key_Backspace)discardPart()
+        else if(key===Qt.Key_K && linkable)linkPart()
         else return false
         return true
     }
@@ -2453,6 +2460,20 @@ Window {
             Tool { y:3; text:"×"; hint:"Schließen (Esc)"; onClicked:{root.snip=null;root.warning="";area.forceActiveFocus()} }
         }
     }
+    Rectangle {
+        z: 3; visible: root.linkable && !root.proof && !root.snip && !inlineEdit.visible
+        width: linkTool.width+12; height: 44; radius: 12
+        x: Math.round(area.x+(area.width-width)/2); y: area.y+area.height-height-16
+        color: root.surface; border.color: root.separator
+        Tool {
+            id: linkTool
+            objectName: "linkPart"; x: 6; y: 6
+            text: root.linked ? "Lage folgt der Partitur":"Eigene Lage in diesem Auszug"
+            hint: root.linked ? "Lage lösen (K). Verschieben löst sie auch.":"Wieder der Partitur folgen (K)"
+            chosen: root.linked
+            onClicked: root.linkPart()
+        }
+    }
     // Zeichen der Musikschrift, für einen Text oder die gewählten Noten.
     Popup {
         id: symbolPicker
@@ -2584,6 +2605,14 @@ Window {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
         property int tab: 0
+        property var members: []
+        // Auszüge mit demselben Namen teilen Größe, Ränder, Schrift und Linien.
+        function share(name,part) {
+            root.send(Object.assign({op:"share",name:name},part===undefined ? {}:{part:part}))
+            readParts(); papers.forceActiveFocus()
+        }
+        function readParts() { members=typeof root.frame.part==="number" ? JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments:[] }
+        onAboutToShow: readParts()
         function showTab(index) { tab=index; open() }
         onOpened: if(tab===2)(headFields.itemAt(0) as HeadFields).focusFirst();else if(tab===0)papers.forceActiveFocus()
         onAboutToHide: if(tab===2)storeHeads()
@@ -2648,7 +2677,7 @@ Window {
         }
         contentItem: Column {
             spacing: 10
-            Text { text:"Seite einrichten"+(root.frame.part===null ? "":"   ·   nur dieser Auszug"); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Text { text:"Seite einrichten"+(root.frame.part===null ? "":root.sheetPage.style ? "   ·   Stil „"+root.sheetPage.style+"“":"   ·   nur dieser Auszug"); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
             Row {
                 spacing: 2
                 Repeater {
@@ -2692,6 +2721,44 @@ Window {
                 Repeater {
                     model: [{key:"mirror",name:"Satz",all:[["einseitig",0],["beidseitig",1]]},{key:"face",name:"Schrift",all:[["mit Serifen",0],["Grotesk",1]]}]
                     delegate: Rule {}
+                }
+                Column {
+                    visible: typeof root.frame.part==="number"
+                    spacing: 4
+                    Row {
+                        spacing: 8
+                        Text { width:128; height:36; verticalAlignment:Text.AlignVCenter; text:"Gemeinsamer Stil"; color:root.ink; font.pixelSize:14 }
+                        FormField {
+                            id: styleName; objectName:"styleName"; width:200; height:36; maximumLength:60
+                            text: root.sheetPage.style || ""; Accessible.name:"Name des gemeinsamen Stils"
+                            Text { x:10; anchors.verticalCenter:parent.verticalCenter; visible:!styleName.text; text:"eigener"; color:root.muted; font.pixelSize:styleName.font.pixelSize }
+                            onAccepted: pageDialog.share(text.trim() || null)
+                        }
+                        Tool { y:2; visible:!!root.sheetPage.style; objectName:"styleOwn"; text:"Lösen"; hint:"Dieser Auszug behält sein Aussehen, aber folgt dem Stil nicht mehr"; onClicked:pageDialog.share(null) }
+                    }
+                    Flow {
+                        width: 420; spacing: 2
+                        visible: !root.sheetPage.style && (root.sheetPage.styles || []).length>0
+                        Repeater {
+                            model: root.sheetPage.styles || []
+                            delegate: Tool { required property string modelData; text:modelData; hint:"Diesen Stil übernehmen"; onClicked:pageDialog.share(modelData) }
+                        }
+                    }
+                    Flow {
+                        width: 420; spacing: 2
+                        visible: !!root.sheetPage.style
+                        Text { height:32; rightPadding:6; verticalAlignment:Text.AlignVCenter; text:"Gilt für"; color:root.muted; font.pixelSize:13 }
+                        Repeater {
+                            model: pageDialog.members
+                            delegate: Tool {
+                                required property int index
+                                required property var modelData
+                                objectName: "stylePart"+index
+                                text: modelData.name; chosen: modelData.style===root.sheetPage.style
+                                onClicked: pageDialog.share(chosen ? null:root.sheetPage.style,index)
+                            }
+                        }
+                    }
                 }
                 Tool { objectName:"styleButton"; text:"Stil aus anderer Partitur …"; hint:"Papier, Notengröße, Schrift und Linien übernehmen (/stil)"; onClicked:styleDialog.open() }
             }
@@ -3107,14 +3174,18 @@ Window {
             }
         }
     }
+    function keyName(bar) { const b=stateData.bars[bar];return b ? b.key_names && b.key_names[staff] || b.key_name:"" }
     function editKey(input){
         const bars=stateData.bars, here=barOf(slot)
         if(!bars.length || proof)return
         keyDialog.first=rangeEnd>slot || here>0 ? here:0
         keyDialog.last=rangeEnd>slot ? barOf(rangeEnd):keyDialog.untilChange(keyDialog.first)
         keyDialog.keep=true
-        keyDialog.minor=/moll/i.test(input || bars[here].key_name)
-        keyField.text=input || bars[here].key_name
+        // Steht hier schon eine eigene Tonart, betrifft die Änderung wieder nur sie.
+        const names=bars[here].key_names
+        keyDialog.only=names && names.filter(n=>n===names[staff]).length<=names.length/2 ? keyDialog.ownLines:null
+        keyDialog.minor=/moll/i.test(input || keyName(here))
+        keyField.text=input || keyName(here)
         keyDialog.open()
     }
     Popup {
@@ -3125,22 +3196,26 @@ Window {
         property bool keep:true
         property bool minor:false
         property string direction:"near"
+        /// Zeilen der eigenen Tonart, sonst gilt sie für alle.
+        property var only:null
         property var proposal:({})
         readonly property var majors:["Ces","Ges","Des","As","Es","B","F","C","G","D","A","E","H","Fis","Cis"]
         readonly property var minors:["as","es","b","f","c","g","d","a","e","h","fis","cis","gis","dis","ais"]
-        width:420;height:364
+        width:420;height:root.frame.staves.length>1 ? 404:364
         x:Math.round((root.width-width)/2); y:Math.min(112,(root.height-height)/2)
         focus:true;modal:true;padding:16
         closePolicy:Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background:Rectangle {radius:14;color:root.surface;border.color:root.separator}
         function untilChange(from){
-            const bars=root.stateData.bars
+            const bars=root.stateData.bars, name=root.keyName(from)
             let end=from
-            while(end+1<bars.length && bars[end+1].key_name===bars[from].key_name)++end
+            while(end+1<bars.length && root.keyName(end+1)===name)++end
             return end
         }
+        readonly property var ownLines:{const s=root.frame.staves[root.staff];return s ? [root.staff-s.part,root.staff-s.part+s.parts-1]:[0,0]}
+        function scope(own){only=own;validate();keyField.forceActiveFocus()}
         function request(preview){
-            return {op:"key",text:keyField.text,first:first,last:last,notes:keep ? "keep":direction,preview:preview}
+            return Object.assign({op:"key",text:keyField.text,first:first,last:last,notes:keep ? "keep":direction,preview:preview},only ? {staff:only[0],to:only[1]}:{})
         }
         function validate(){proposal=JSON.parse(velinBridge.request(JSON.stringify(request(true))))}
         function range(from,to){first=from;last=to;validate();keyField.forceActiveFocus()}
@@ -3165,7 +3240,7 @@ Window {
                 TextInput {
                     id:keyField;objectName:"keyField"
                     Accessible.name:"Tonart"
-                    font.pixelSize:17;color:root.ink;maximumLength:30
+                    font.pixelSize:17;color:root.ink;maximumLength:60
                     width:260;height:36;leftPadding:10;clip:true;selectByMouse:true
                     verticalAlignment:TextInput.AlignVCenter
                     Rectangle {z:-1;anchors.fill:parent;radius:8;color:root.paper;border.color:root.muted}
@@ -3198,6 +3273,13 @@ Window {
                 Tool {id:keyAll;text:"Alle Takte";onClicked:keyDialog.range(0,root.stateData.bars.length-1);chosen:keyDialog.first===0 && keyDialog.last===root.stateData.bars.length-1}
             }
             Row {
+                visible:root.frame.staves.length>1
+                spacing:4
+                Tool {objectName:"keyEverywhere";text:"Alle Zeilen";hint:"Die Tonart gilt für das ganze Ensemble";chosen:!keyDialog.only;onClicked:keyDialog.scope(null)}
+                Tool {objectName:"keyLocal";readonly property var own:root.frame.staves[root.staff] || ({name:""});text:"Nur "+(own.name || "dieses Instrument");hint:"Eigene Tonart, alle anderen behalten ihre";chosen:!!keyDialog.only && keyDialog.only[0]===keyDialog.ownLines[0] && keyDialog.only[1]===keyDialog.ownLines[1];onClicked:keyDialog.scope(keyDialog.ownLines)}
+                Tool {visible:keyDialog.ownLines[0]!==keyDialog.ownLines[1];text:"Nur diese Zeile";hint:"Etwa für zwei Tonarten am Klavier";chosen:!!keyDialog.only && keyDialog.only[0]===keyDialog.only[1];onClicked:keyDialog.scope([root.staff,root.staff])}
+            }
+            Row {
                 spacing:4
                 Tool {text:"Klang bleibt";hint:"Nur die Vorzeichnung ändern";chosen:keyDialog.keep;onClicked:keyDialog.move("keep")}
                 Tool {objectName:"keyMove";text:"Noten mitnehmen";hint:"In die neue Tonart transponieren, kürzester Weg";chosen:!keyDialog.keep && keyDialog.direction==="near";onClicked:keyDialog.move("near")}
@@ -3212,7 +3294,7 @@ Window {
                     if(p.error)return p.error
                     if(!p.name)return ""
                     if(!p.changed)return "Hier gilt bereits "+p.name+"."
-                    const signs=p.fifths===0 ? "ohne Vorzeichen":Math.abs(p.fifths)+(p.fifths>0 ? " ♯":" ♭")
+                    const signs=p.own ? "nach dieser Reihenfolge":p.fifths===0 ? "ohne Vorzeichen":Math.abs(p.fifths)+(p.fifths>0 ? " ♯":" ♭")
                     return p.from+"   →   "+p.name+", "+signs+"\n"+(keyDialog.keep ? "Alle Töne klingen wie bisher.":p.heads===1 ? "1 Ton wandert mit.":p.heads+" Töne wandern mit.")
                 }
             }

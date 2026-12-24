@@ -2,7 +2,8 @@
 
 use crate::transpose::KeyAlterations;
 use velin_model::{
-    KeyChange, KeyMode, KeySignature, PitchStep, Score, Staff, Transposition, WrittenPitch,
+    KeyAccidental, KeyChange, KeyMode, KeySignature, PitchStep, Score, Staff, Transposition,
+    WrittenPitch,
 };
 use velin_time::Rational64;
 
@@ -104,6 +105,57 @@ pub fn key_at<'a>(
         .map(|change| &change.signature)
 }
 
+fn tone_name(step: PitchStep, count: i64) -> String {
+    let letter = ["C", "D", "E", "F", "G", "A", "H"][step as usize];
+    match (letter, count) {
+        ("H", -1) => "B".to_owned(),
+        ("E" | "A", n) if n < 0 => {
+            format!("{letter}s{}", "es".repeat(n.unsigned_abs() as usize - 1))
+        }
+        (_, n) if n < 0 => format!("{letter}{}", "es".repeat(n.unsigned_abs() as usize)),
+        (_, n) => format!("{letter}{}", "is".repeat(n.unsigned_abs() as usize)),
+    }
+}
+
+/// Eigene Vorzeichnung aus Stufen und Alterationen in dieser Reihenfolge.
+#[must_use]
+pub fn custom_key(signs: &[(PitchStep, i8)]) -> KeySignature {
+    let signs = signs.iter().filter(|s| s.1 != 0);
+    let alterations = signs
+        .zip(0_u8..)
+        .map(|(&(step, alter), order)| KeyAccidental {
+            step,
+            alteration: Rational64::new(alter.into(), 1).unwrap_or(Rational64::ZERO),
+            symbol: None,
+            order,
+            octave: None,
+        });
+    KeySignature::Custom {
+        alterations: alterations.collect(),
+    }
+}
+
+/// Liest eine eigene Vorzeichnung wie `fis b` oder `Vorzeichen es ais`.
+fn parse_custom(text: &str) -> Option<KeySignature> {
+    let text = text.strip_prefix("vorzeichen ").unwrap_or(text);
+    let mut signs: Vec<(PitchStep, i8)> = Vec::new();
+    for word in text.split([' ', ',']).filter(|w| !w.is_empty()) {
+        let names = STEPS
+            .iter()
+            .flat_map(|&step| [-2, -1, 1, 2].map(|n| (step, n)));
+        let mut names = names.filter(|&(step, n)| tone_name(step, n.into()).to_lowercase() == word);
+        let (step, alter) = match word {
+            "heses" => (PitchStep::B, -2),
+            _ => names.next()?,
+        };
+        if signs.iter().any(|s| s.0 == step) {
+            return None;
+        }
+        signs.push((step, alter));
+    }
+    (!signs.is_empty()).then(|| custom_key(&signs))
+}
+
 /// Deutscher Name, etwa `Es-Dur`, `fis-Moll` oder `D dorisch`.
 #[must_use]
 pub fn german_key_name(signature: &KeySignature) -> String {
@@ -114,22 +166,19 @@ pub fn german_key_name(signature: &KeySignature) -> String {
     } = signature
     else {
         return match signature {
-            KeySignature::Free => "Ohne Vorzeichnung",
-            KeySignature::Atonal => "Atonal",
-            _ => "Eigene Vorzeichnung",
-        }
-        .to_owned();
+            KeySignature::Free => "Ohne Vorzeichnung".to_owned(),
+            KeySignature::Custom { alterations } if !alterations.is_empty() => {
+                let mut list: Vec<_> = alterations.iter().collect();
+                list.sort_by_key(|a| a.order);
+                let names = list
+                    .iter()
+                    .map(|a| tone_name(a.step, a.alteration.numerator()));
+                format!("Vorzeichen {}", names.collect::<Vec<_>>().join(" "))
+            }
+            _ => "Atonal".to_owned(),
+        };
     };
-    let letter = ["C", "D", "E", "F", "G", "A", "H"][*tonic as usize];
-    let count = tonic_alteration.numerator();
-    let tonic = match (letter, count) {
-        ("H", -1) => "B".to_owned(),
-        ("E" | "A", n) if n < 0 => {
-            format!("{letter}s{}", "es".repeat(n.unsigned_abs() as usize - 1))
-        }
-        (_, n) if n < 0 => format!("{letter}{}", "es".repeat(n.unsigned_abs() as usize)),
-        (_, n) => format!("{letter}{}", "is".repeat(n.unsigned_abs() as usize)),
-    };
+    let tonic = tone_name(*tonic, tonic_alteration.numerator());
     match mode_info(*mode).1 {
         "Dur" => format!("{tonic}-Dur"),
         name if name.ends_with("Moll") => {
@@ -155,6 +204,9 @@ pub fn parse_german_key(input: &str) -> Option<KeySignature> {
         }
         "atonal" => return Some(KeySignature::Atonal),
         _ => {}
+    }
+    if let Some(custom) = parse_custom(&text) {
+        return Some(custom);
     }
     let (tonic, mode) = text.split_once(' ')?;
     let mode = match mode {

@@ -694,7 +694,7 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
             if known.0.replace(meter) != Some(meter) {
                 master.push((time, Message::Meter(meter.0, meter.1)));
             }
-            let key = key::fifths(score, bar)?;
+            let key = key::fifths(score, 0, bar)?;
             if known.1.replace(key) != Some(key) {
                 master.push((time, Message::Key(key, false)));
             }
@@ -835,7 +835,7 @@ mod tests {
         ];
         assert_eq!(line(&e, 0, 0), expected.map(|n| (n.0, n.1, vec![n.2])));
         let score = &e.session.document().scores[0];
-        assert_eq!(key::fifths(score, 0).unwrap(), -3);
+        assert_eq!(key::fifths(score, 0, 0).unwrap(), -3);
         assert_eq!(score.instruments[0].profile_id, "violin");
         assert_eq!(e.session.document().metadata.title, "Probe");
         e.session.document().validate().unwrap();

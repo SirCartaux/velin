@@ -79,6 +79,14 @@ impl Lens {
                 .filter(|_| !look.endless),
         })
     }
+    /// Der Auszug eines einzelnen Instruments.
+    pub(super) fn of_part(score: &Score, index: usize) -> Result<Self> {
+        let part = score.instruments.get(index);
+        Ok(Self {
+            parts: vec![part.ok_or("Dieses Instrument gibt es nicht.")?.id()],
+            ..Self::default()
+        })
+    }
     /// Gezeigte Instrumente, sofern noch besetzt. Leer für die Partitur.
     pub(super) fn parts(&self, score: &Score) -> Vec<usize> {
         let own = score.instruments.iter().enumerate();
@@ -265,7 +273,7 @@ impl Editor {
             return Ok(request);
         };
         let by = ensemble::concert(score, staff).transposition();
-        let (_, step) = written_key(score, staff, key::fifths(score, bar)?);
+        let (_, step) = key::written(score, staff, bar)?;
         let by = Transposition::new(by.diatonic_steps() - step, by.chromatic_semitones());
         let moved = pitch + i64::from(by.diatonic_steps());
         request["pitch"] = moved.into();

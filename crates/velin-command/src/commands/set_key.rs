@@ -49,14 +49,32 @@ impl SetKeyCommand {
         first: usize,
         signatures: &[KeySignature],
     ) -> Result<Self, CommandError> {
-        let end = first + signatures.len();
-        if signatures.is_empty() || end > score.measures.len() {
-            return Err(CommandError::InvalidArgument(
-                "Ungültiger Taktbereich".into(),
-            ));
-        }
+        let count = score.staves().count();
+        Self::plan_lines(score, first, &vec![Some(signatures.to_vec()); count])
+    }
+
+    /// Plant je Zeile eine eigene Folge. `None` lässt eine Zeile unberührt.
+    ///
+    /// # Errors
+    ///
+    /// Liefert einen Fehler, wenn der Bereich außerhalb des Satzes liegt.
+    pub fn plan_lines(
+        score: &Score,
+        first: usize,
+        lines: &[Option<Vec<KeySignature>>],
+    ) -> Result<Self, CommandError> {
         let mut tracks = Vec::new();
-        for staff in score.instruments.iter().flat_map(|i| &i.staves) {
+        for (line, staff) in score.staves().enumerate() {
+            let Some(signatures) = lines.get(line).and_then(Option::as_ref) else {
+                tracks.push((staff.id(), staff.key_track.clone()));
+                continue;
+            };
+            let end = first + signatures.len();
+            if signatures.is_empty() || end > score.measures.len() {
+                return Err(CommandError::InvalidArgument(
+                    "Ungültiger Taktbereich".into(),
+                ));
+            }
             let mut wanted: Vec<(TimeAnchor, KeySignature, Option<ObjectId>)> = Vec::new();
             for change in &staff.key_track {
                 if index(score, change)? < first {

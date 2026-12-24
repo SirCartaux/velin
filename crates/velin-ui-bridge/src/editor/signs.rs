@@ -207,7 +207,7 @@ pub(super) fn relative(
     let top = heads.iter().max_by_key(|h| h.sounding.semitones());
     let written = top.ok_or("Wähle zuerst eine Note.")?.written;
     let shown = if lens.written {
-        let step = lens::written_key(score, lane.staff, key::fifths(score, bar)?).1;
+        let step = key::written(score, lane.staff, bar)?.1;
         lens::written(written, step)?
     } else {
         ensemble::concert(score, lane.staff).show(written)?
@@ -384,6 +384,62 @@ pub(super) struct Own {
     pub(super) strokes: u8,
     /// Namen, wie sie der Befehl annimmt.
     pub(super) names: Vec<String>,
+}
+/// Neues Ende eines Bogens, um Einsätze oder Takte versetzt.
+#[derive(Deserialize)]
+pub(super) struct Bow {
+    id: String,
+    #[serde(default)]
+    by: i32,
+    #[serde(default)]
+    bars: i32,
+}
+pub(super) fn bow(session: &mut DocumentSession, wish: &Bow) -> Result<()> {
+    let score = &session.document().scores[0];
+    let mut list = score.marks.clone();
+    let mut own = list.iter_mut();
+    let own = own.find(|m| m.kind == MarkKind::Slur && m.id().to_string() == wish.id);
+    let own = own.ok_or("Diesen Bogen gibt es nicht mehr.")?;
+    let MarkAnchor::EventRange { first, last } = own.anchor else {
+        return Err("Dieser Bogen verbindet keine Einsätze.".into());
+    };
+    // Das Ende wandert in der Zeile und Stimme, in der es steht.
+    let mut found = None;
+    for staff in score.staves() {
+        for voice in 0..4 {
+            let bars = staff.measures.iter().enumerate();
+            let notes = bars.flat_map(|(bar, m)| {
+                let events = m.voices.voices.get(voice).into_iter().flatten();
+                let chords = events.filter(|e| matches!(e.kind, EventKind::Chord { .. }));
+                chords.map(move |e| (bar, e.id()))
+            });
+            let notes: Vec<_> = notes.collect();
+            if let Some(at) = notes.iter().position(|n| n.1 == last) {
+                found = Some((notes, at));
+            }
+        }
+    }
+    let (notes, at) = found.ok_or("Der Einsatz am Ende des Bogens fehlt.")?;
+    let start = notes.iter().position(|n| n.1 == first);
+    let least = start.map_or(0, |s| s + 1);
+    let mut next = at.saturating_add_signed(isize::try_from(wish.by)?);
+    if wish.bars != 0 {
+        let bar = notes[at]
+            .0
+            .saturating_add_signed(isize::try_from(wish.bars)?);
+        let within = notes.partition_point(|n| n.0 <= bar);
+        next = within.saturating_sub(1);
+    }
+    let next = next.clamp(least, notes.len() - 1);
+    if next == at {
+        return Ok(());
+    }
+    own.anchor = MarkAnchor::EventRange {
+        first,
+        last: notes[next].1,
+    };
+    session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
+    Ok(())
 }
 /// Bogenende mit gezeigter Zeile, falls es im Bild liegt.
 type Place = Option<(usize, End)>;

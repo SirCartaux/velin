@@ -216,7 +216,10 @@ pub(super) fn run(one: &Document, two: &Document) -> Result<Value> {
             let groups: Vec<_> = groups
                 .map(|g| format!("{}/{}", g.count(), g.denominator()))
                 .collect();
-            Ok(format!("{} {}", groups.join("+"), key::fifths(score, bar)?))
+            let lines = 0..score.staves().count();
+            let mut keys = lines.map(|s| key::name(score, s, bar)).collect::<Vec<_>>();
+            keys.dedup();
+            Ok(format!("{}, {}", groups.join("+"), keys.join(" / ")))
         })
         .collect()
     };
@@ -225,11 +228,7 @@ pub(super) fn run(one: &Document, two: &Document) -> Result<Value> {
         let before = bar.checked_sub(1).map(|p| (&bars[p], &others[p]));
         // Nur wo der Unterschied beginnt.
         if old != new && before != Some((old, new)) {
-            let split = |s: &str| {
-                let (meter, key) = s.rsplit_once(' ').unwrap_or((s, ""));
-                format!("{meter}, {key} Vorzeichen")
-            };
-            add("meter", Some(bar), None, &split(old), &split(new));
+            add("meter", Some(bar), None, old, new);
         }
     }
     if bars.len() != others.len() {

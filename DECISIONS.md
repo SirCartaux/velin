@@ -684,6 +684,16 @@ Das Bereinigen kennt vier Klassen: Hälse, Lagen, Abstände, Umbrüche. Jede geh
 
 Ein Instrument hat höchstens vier Zeilen. Eine neue Zeile übernimmt Schlüssel und Tonarten der untersten. Entfernen nimmt die unterste Zeile mit allem, was an ihren Noten hängt. Beim Ändern des Umfangs bleibt die bequeme Lage des Katalogs, soweit sie hineinpasst.
 
+## DEC-0083 · Tonarten je Zeile, gekoppelte Lagen und gemeinsame Stile
+
+Jede Zeile trägt ihre eigene Tonartspur, die Ansicht verlangt keine gleichen Spuren mehr. Eine Tonart gilt in der Voreinstellung für alle Zeilen. Steht an der Marke schon eine eigene, betrifft die nächste Änderung wieder nur dieses Instrument. Eingabe, Vorzeichen, Umkehrung, Verzierungen und Harfenpedale richten sich nach der Tonart ihrer Zeile. Eine freie Vorzeichnung ist eine geordnete Folge von Stufen mit Vorzeichen. Beim Transponieren wandern alle sieben Stufen mit, die Zeichen folgen danach dem Quintenzirkel. Offene Tonarten zeigen auch in transponierenden Stimmen kein Zeichen. MIDI-Dateien tragen nur die Tonart der ersten Zeile.
+
+Tempo, Systemtexte und Probenmarken bleiben ein Zeichen und werden über gewählten Instrumenten ein zweites Mal gezeichnet. Wo ein Instrument ausgeblendet ist, entfällt die Wiederholung.
+
+Zeichen folgen im Auszug der Lage in der Partitur, bis sie dort eine eigene haben. Das gilt nur für Zeichen, denn Takte und Umbrüche liegen im Auszug anders. In älteren Dateien erscheinen in der Partitur verschobene Zeichen damit auch im Auszug versetzt, sofern er keine eigene Lage hat.
+
+Ein gemeinsamer Stil liegt als `Style` im Dokument, Auszüge verweisen mit `style_base` darauf. Papierformat, sichtbare Instrumente und Umbrüche bleiben bei der Ansicht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

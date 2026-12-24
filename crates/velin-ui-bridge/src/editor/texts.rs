@@ -168,11 +168,20 @@ pub(super) fn listen(session: &mut DocumentSession, on: bool) -> Result<()> {
 pub(super) fn moved(
     score: &Score,
     bars: std::ops::RangeInclusive<usize>,
+    lines: &std::ops::RangeInclusive<usize>,
     by: Transposition,
 ) -> Result<Option<SetMarksCommand>> {
     let grid = TickGrid::new(score)?;
+    let parts: Vec<_> = lines
+        .clone()
+        .filter_map(|s| Some(score.instrument_at(s)?.id()))
+        .collect();
     let mut list = score.marks.clone();
     for mark in &mut list {
+        if matches!(mark.scope, MarkScope::Instrument { instrument_id } if !parts.contains(&instrument_id))
+        {
+            continue;
+        }
         let (MarkKind::ChordSymbol, MarkAnchor::Position { time }) = (mark.kind, mark.anchor)
         else {
             continue;
@@ -204,7 +213,7 @@ pub(super) fn realize(session: &mut DocumentSession, lane: Lane, slot: usize) ->
             (own, mark.anchor, &mark.parameters)
         {
             let at = grid.position(time)?;
-            let key = key::fifths(score, grid.locate(at)?.0)?;
+            let key = key::fifths(score, lane.staff, grid.locate(at)?.0)?;
             chords.push((at, ChordSymbol::in_key(text, key)));
         }
     }
@@ -270,7 +279,7 @@ impl<'a> Reader<'a> {
                 let key = match mark.anchor {
                     MarkAnchor::Position { time } => {
                         let grid = TickGrid::new(self.score)?;
-                        key::fifths(self.score, grid.locate(grid.position(time)?)?.0)?
+                        key::fifths(self.score, staff, grid.locate(grid.position(time)?)?.0)?
                     }
                     _ => 0,
                 };

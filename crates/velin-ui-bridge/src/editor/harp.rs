@@ -86,7 +86,7 @@ pub(super) fn command(
             return Err("Setze zuerst Pedale, etwa pedale fis cis.".into());
         }
         _ => {
-            let key = key::fifths(score, grid.locate(slot)?.0)?;
+            let key = key::fifths(score, lane.staff, grid.locate(slot)?.0)?;
             // Quinten der sieben Stufen, F beginnt.
             let mut all = ORDER.map(|step| {
                 let place = [1, 3, 5, 0, 2, 4, 6][step as usize];

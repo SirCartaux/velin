@@ -4,7 +4,7 @@ use velin_command::{
     CommandGroup, DeleteMeasureCommand, EditCommand, SetKeyCommand, TransposeCommand,
     TransposeOperation,
 };
-use velin_layout::Bar;
+use velin_layout::{Bar, Signature};
 use velin_notation::{
     KeyAlterations, german_key_name, key_alterations, key_at, key_fifths, key_interval,
     parse_german_key, transpose_key,
@@ -18,6 +18,9 @@ pub(super) struct Params {
     /// `keep` erhält den Klang, `up`, `down` und `near` nehmen die Noten mit.
     #[serde(default)]
     notes: String,
+    /// Nur diese Zeile oder die Zeilen bis `to`, sonst alle.
+    staff: Option<usize>,
+    to: Option<usize>,
     #[serde(default)]
     pub(super) preview: bool,
 }
@@ -31,13 +34,25 @@ pub(super) fn major() -> KeySignature {
 }
 
 pub(super) fn parse(text: &str) -> Result<KeySignature> {
-    let signature =
-        parse_german_key(text).ok_or("Beispiele: D-Dur, fis-Moll, D dorisch oder atonal.")?;
+    let signature = parse_german_key(text)
+        .ok_or("Beispiele: D-Dur, fis-Moll, D dorisch, atonal oder eigene Zeichen wie fis b.")?;
     supported(&signature)?;
     Ok(signature)
 }
 
 fn supported(signature: &KeySignature) -> Result<i8> {
+    if let KeySignature::Custom { alterations } = signature {
+        let signs = alterations.iter().map(|a| a.alteration);
+        if signs
+            .clone()
+            .any(|a| a.denominator() != 1 || a.numerator().abs() > 2)
+        {
+            return Err("Die Ansicht zeigt nur einfache und doppelte Vorzeichen.".into());
+        }
+        // Jedes Kreuz zählt eine Quinte aufwärts, jedes Be eine abwärts.
+        let sum: i64 = signs.map(|a| a.numerator()).sum();
+        return Ok(sum.clamp(-7, 7) as i8);
+    }
     key_fifths(signature)
         .filter(|fifths| (-7..=7).contains(fifths))
         .and_then(|fifths| i8::try_from(fifths).ok())
@@ -47,51 +62,150 @@ fn supported(signature: &KeySignature) -> Result<i8> {
         })
 }
 
-/// Klingende Tonart am Beginn eines Takts, für alle Zeilen gleich.
-fn at_bar(score: &Score, bar: usize) -> KeySignature {
-    key_at(
-        score,
-        &score.instruments[0].staves[0],
-        bar,
-        Rational64::ZERO,
-    )
-    .cloned()
-    .unwrap_or_else(major)
+/// Klingende Tonart einer Zeile am Beginn eines Takts.
+fn at_bar(score: &Score, staff: usize, bar: usize) -> KeySignature {
+    let staff = score.staff_at(staff);
+    let own = staff.and_then(|s| key_at(score, s, bar, Rational64::ZERO));
+    own.cloned().unwrap_or_else(major)
 }
 
 /// Vorzeichen der klingenden Tonart, B-Tonarten negativ.
-pub(super) fn fifths(score: &Score, bar: usize) -> Result<i8> {
-    supported(&at_bar(score, bar))
+pub(super) fn fifths(score: &Score, staff: usize, bar: usize) -> Result<i8> {
+    supported(&at_bar(score, staff, bar))
 }
 
-pub(super) fn alterations(score: &Score, bar: usize) -> KeyAlterations {
-    key_alterations(&at_bar(score, bar)).unwrap_or_default()
+/// Ob die Zeile hier bewusst ohne Tonart steht.
+pub(super) fn open(score: &Score, staff: usize, bar: usize) -> bool {
+    let own = at_bar(score, staff, bar);
+    matches!(own, KeySignature::Free | KeySignature::Atonal)
+}
+pub(super) fn name(score: &Score, staff: usize, bar: usize) -> String {
+    german_key_name(&at_bar(score, staff, bar))
 }
 
-/// Überträgt die Vorzeichnung ins Satzbild und liefert die Namen je Takt.
-pub(super) fn apply_to_bars(score: &Score, bars: &mut [Bar]) -> Result<Vec<String>> {
-    let staves: Vec<_> = score.staves().collect();
-    let msg = "Diese Vorschau zeigt nur Tonarten, die am Taktanfang für alle Zeilen gelten.";
-    let track = |staff: &Staff| -> Vec<_> {
-        let changes = staff.key_track.iter();
-        changes.map(|c| (c.anchor, c.signature.clone())).collect()
+pub(super) fn alterations(score: &Score, staff: usize, bar: usize) -> KeyAlterations {
+    key_alterations(&at_bar(score, staff, bar)).unwrap_or_default()
+}
+
+/// Versetzt eigene Vorzeichen samt der Stufen ohne Vorzeichen. Kreuze und Be
+/// folgen danach dem Quintenzirkel.
+pub(super) fn moved(signature: &KeySignature, by: Transposition) -> Result<Vec<(i8, i8)>> {
+    let values = key_alterations(signature).unwrap_or_default().values();
+    let mut signs = [0_i8; 7];
+    for (step, alter) in STEPS.into_iter().zip(values) {
+        let tone = WrittenPitch::new(step, 4, Rational64::new(alter.into(), 1)?);
+        let tone = velin_notation::transpose_by_interval(tone, by)?;
+        signs[tone.step() as usize] = i8::try_from(tone.alteration().numerator())?;
+    }
+    if signs.iter().any(|a| a.abs() > 2) {
+        return Err("Diese Vorzeichnung bräuchte dreifache Vorzeichen.".into());
+    }
+    let sharps = [3, 0, 4, 1, 5, 2, 6].map(|s| (s, signs[s as usize]));
+    let flats = sharps.iter().rev().filter(|s| s.1 < 0);
+    let all = sharps.iter().filter(|s| s.1 > 0).chain(flats);
+    Ok(all.copied().collect())
+}
+const STEPS: [PitchStep; 7] = [
+    PitchStep::C,
+    PitchStep::D,
+    PitchStep::E,
+    PitchStep::F,
+    PitchStep::G,
+    PitchStep::A,
+    PitchStep::B,
+];
+/// Eigene Vorzeichnung aus Stufen über C.
+pub(super) fn custom(signs: &[(i8, i8)]) -> KeySignature {
+    let signs = signs
+        .iter()
+        .filter_map(|s| Some((*STEPS.get(usize::try_from(s.0).ok()?)?, s.1)));
+    velin_notation::custom_key(&signs.collect::<Vec<_>>())
+}
+/// Klingende Vorzeichnung einer Zeile für das Satzbild.
+fn sounding(signature: &KeySignature) -> Result<Signature> {
+    let fifths = supported(signature)?;
+    let KeySignature::Custom { alterations } = signature else {
+        return Ok(Signature::usual(fifths));
     };
-    if staves.iter().any(|staff| track(staff) != track(staves[0]))
-        || staves[0].key_track.iter().any(|change| {
-            change
-                .anchor
-                .measure_id()
-                .is_none_or(|id| change.anchor != TimeAnchor::measure_start(id))
-        })
-    {
+    let mut list: Vec<_> = alterations.iter().collect();
+    list.sort_by_key(|a| a.order);
+    let free = list
+        .iter()
+        .map(|a| (a.step as i8, a.alteration.numerator() as i8));
+    Ok(Signature {
+        fifths: 0,
+        free: free.collect(),
+    })
+}
+/// Vorzeichnung in der geschriebenen Ansicht und der Schritt, um den sie
+/// enharmonisch ausweicht. Ohne Tonart steht auch transponiert kein Zeichen.
+pub(super) fn written(score: &Score, staff: usize, bar: usize) -> Result<(Signature, i16)> {
+    let own = at_bar(score, staff, bar);
+    match &own {
+        KeySignature::Free | KeySignature::Atonal => Ok((Signature::default(), 0)),
+        KeySignature::Custom { .. } => {
+            let by = ensemble::concert(score, staff).transposition();
+            if by.diatonic_steps() % 7 == 0 && by.chromatic_semitones() % 12 == 0 {
+                return Ok((sounding(&own)?, 0));
+            }
+            let by = Transposition::new(-by.diatonic_steps(), -by.chromatic_semitones());
+            let free = moved(&own, by)?;
+            Ok((Signature { fifths: 0, free }, 0))
+        }
+        KeySignature::Key { .. } => {
+            let (fifths, step) = lens::written_key(score, staff, supported(&own)?);
+            Ok((Signature::usual(fifths), step))
+        }
+    }
+}
+
+/// Überträgt die Vorzeichnungen der gezeigten Zeilen ins Satzbild und liefert
+/// je Takt die Namen je Zeile.
+pub(super) fn apply_to_bars(
+    score: &Score,
+    shown: &[usize],
+    as_written: bool,
+    bars: &mut [Bar],
+) -> Result<Vec<Vec<String>>> {
+    let msg = "Diese Vorschau zeigt nur Tonarten, die am Taktanfang beginnen.";
+    let mut changes = score.staves().flat_map(|s| &s.key_track);
+    if changes.any(|change| {
+        let id = change.anchor.measure_id();
+        id.is_none_or(|id| change.anchor != TimeAnchor::measure_start(id))
+    }) {
         return Err(msg.into());
     }
+    let drums = |s: usize| score.instrument_at(s).is_some_and(|i| i.kit.is_some());
+    let mut own = Vec::with_capacity(bars.len());
     let mut names = Vec::with_capacity(bars.len());
     for (index, bar) in bars.iter_mut().enumerate() {
-        let signature = at_bar(score, index);
-        bar.fifths = supported(&signature)?;
-        bar.key = alterations(score, index).values();
-        names.push(german_key_name(&signature));
+        let first = at_bar(score, shown.first().copied().unwrap_or(0), index);
+        bar.fifths = supported(&first)?;
+        bar.key = key_alterations(&first).unwrap_or_default().values();
+        let lines = shown.iter().map(|&s| match (drums(s), as_written) {
+            (true, _) => Ok(Signature::default()),
+            (_, true) => Ok(written(score, s, index)?.0),
+            _ => sounding(&at_bar(score, s, index)),
+        });
+        own.push(lines.collect::<Result<Vec<_>>>()?);
+        let all = shown
+            .iter()
+            .map(|&s| german_key_name(&at_bar(score, s, index)));
+        names.push(all.collect::<Vec<_>>());
+    }
+    // Gleiche übliche Vorzeichnungen stehen einmal für alle Zeilen.
+    let same = |(lines, bar): (&Vec<Signature>, &Bar)| {
+        let usual = Signature::usual(bar.fifths);
+        lines.iter().all(|s| *s == usual)
+    };
+    if as_written || !own.iter().zip(&*bars).all(same) {
+        for (bar, lines) in bars.iter_mut().zip(own) {
+            let lines = lines.into_iter().map(|now| velin_layout::Own {
+                now,
+                ..Default::default()
+            });
+            bar.staves = lines.collect();
+        }
     }
     Ok(names)
 }
@@ -103,16 +217,18 @@ pub(super) fn remove_bar(score: &Score, bar: usize) -> Result<Box<dyn EditComman
     let mut steps: Vec<Box<dyn EditCommand>> =
         super::form::without(score, bar)?.into_iter().collect();
     steps.extend(super::clefs::without(score, bar)?);
-    let starts_here = score.instruments[0].staves[0]
-        .key_track
-        .iter()
-        .any(|change| change.anchor.measure_id() == Some(target.id()));
+    let mut changes = score.staves().flat_map(|s| &s.key_track);
+    let starts_here = changes.any(|c| c.anchor.measure_id() == Some(target.id()));
     if (!starts_here || bar == 0) && steps.is_empty() {
         return Ok(Box::new(delete));
     }
     // Der Bereich endet hinter dem Takt, dort wird die Tonart neu gesetzt.
     if starts_here && bar > 0 {
-        let keys = SetKeyCommand::plan(score, bar, &[at_bar(score, bar - 1)])?;
+        let lines = 0..score.staves().count();
+        let before: Vec<_> = lines
+            .map(|s| Some(vec![at_bar(score, s, bar - 1)]))
+            .collect();
+        let keys = SetKeyCommand::plan_lines(score, bar, &before)?;
         steps.push(Box::new(keys));
     }
     let metadata = delete.metadata();
@@ -127,8 +243,22 @@ pub(super) fn change(session: &mut DocumentSession, params: &Params) -> Result<V
         return Err("Ungültiger Taktbereich".into());
     }
     let target = parse(&params.text)?;
-    let old = at_bar(score, first);
-    let mut wanted = vec![target.clone(); last - first + 1];
+    let count = score.staves().count();
+    let lines = match params.staff {
+        Some(staff) => staff..=params.to.unwrap_or(staff),
+        None => 0..=count - 1,
+    };
+    if lines.is_empty() || *lines.end() >= count {
+        return Err("Diese Notenzeile gibt es nicht.".into());
+    }
+    let old = at_bar(score, *lines.start(), first);
+    let mut wanted: Vec<_> = (0..count)
+        .map(|s| {
+            lines
+                .contains(&s)
+                .then(|| vec![target.clone(); last - first + 1])
+        })
+        .collect();
     let mut commands: Vec<Box<dyn EditCommand>> = Vec::new();
     let mut heads = 0;
     if params.notes != "keep" {
@@ -145,8 +275,11 @@ pub(super) fn change(session: &mut DocumentSession, params: &Params) -> Result<V
             _ => return Err("Unbekannte Notenbehandlung".into()),
         };
         // Spätere Wechsel im Bereich wandern um dasselbe Intervall mit.
-        for (offset, signature) in wanted.iter_mut().enumerate() {
-            let before = at_bar(score, first + offset);
+        let each = wanted.iter_mut().enumerate();
+        let each =
+            each.flat_map(|(s, own)| own.iter_mut().flatten().enumerate().map(move |o| (s, o)));
+        for (staff, (offset, signature)) in each {
+            let before = at_bar(score, staff, first + offset);
             if before != old {
                 *signature = transpose_key(&before, interval)
                     .filter(|key| supported(key).is_ok())
@@ -161,7 +294,9 @@ pub(super) fn change(session: &mut DocumentSession, params: &Params) -> Result<V
         }
         let events: Vec<_> = score
             .staves()
-            .flat_map(|staff| &staff.measures[first..=last])
+            .enumerate()
+            .filter(|(s, _)| lines.contains(s))
+            .flat_map(|(_, staff)| &staff.measures[first..=last])
             .flat_map(|measure| measure.voices.voices.iter().flatten())
             .filter(|event| matches!(event.kind, EventKind::Chord { .. }))
             .map(Event::id)
@@ -184,14 +319,14 @@ pub(super) fn change(session: &mut DocumentSession, params: &Params) -> Result<V
             heads = plan.changes().len();
             commands.push(Box::new(plan));
         }
-        if let Some(chords) = super::texts::moved(score, first..=last, interval)? {
+        if let Some(chords) = super::texts::moved(score, first..=last, &lines, interval)? {
             commands.push(Box::new(chords));
         }
     }
-    let keys = SetKeyCommand::plan(score, first, &wanted)?;
+    let keys = SetKeyCommand::plan_lines(score, first, &wanted)?;
     let changed = keys.changes(score);
     let reply = json!({"name":german_key_name(&target),"from":german_key_name(&old),
-        "fifths":supported(&target)?,"heads":heads,"changed":changed || heads > 0});
+        "fifths":supported(&target)?,"own":matches!(target, KeySignature::Custom { .. }),"heads":heads,"changed":changed || heads > 0});
     if !params.preview && (changed || !commands.is_empty()) {
         let metadata = keys.metadata();
         commands.insert(0, Box::new(keys));

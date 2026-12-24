@@ -97,7 +97,7 @@ pub(super) fn command(
         let order = order.ok_or("Revision zu groß")?;
         let instrument = score.instrument_at(lane.staff);
         let transposition = instrument.map_or(Transposition::IDENTITY, |i| i.transposition);
-        let key = key::alterations(score, bar).values();
+        let key = key::alterations(score, lane.staff, bar).values();
         let mut near = pitches(concert, event).max().unwrap_or(0);
         let mut tones = wanted.tones;
         // Schläge erhalten ihren eigenen Vorschlag, den Flam.
