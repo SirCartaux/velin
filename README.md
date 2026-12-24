@@ -10,8 +10,10 @@ Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 1 bis 256 Takten und wechs
 | Bild ↑ / Bild ↓ | Zum Anfang der vorherigen oder nächsten Seite springen |
 | N, anschließend C D E F G A H oder B | Schreiben umschalten und Ton eingeben. B klingt einen Halbton tiefer als H. |
 | Umschalt + Tonname | Akkord um einen höheren Ton erweitern |
-| 4 / 5 / 6 / 7 und 0 | Achtel bis Ganze wählen, mit 0 eine Pause setzen |
-| Punkt | Ganze, Halbe und Viertel punktieren oder den Punkt entfernen |
+| 1 bis 7 und 0 | Vierundsechzigstel (1) über Sechzehntel (3), Achtel (4) und Viertel (5) bis Ganze (7) wählen, mit 0 eine Pause setzen. Ein zu langer Wert wird am Taktstrich geteilt und gebunden. |
+| T | Haltebogen zum nächsten gleichen Ton setzen oder lösen. Beim Schreiben verlängert T den letzten Ton um den gewählten Wert. |
+| ⌘3 | Triole. Beim Schreiben entstehen fortlaufend Dreiergruppen, in der Auswahl wird der Einsatz geteilt oder wieder zusammengefasst. |
+| Punkt | Werte von der Ganzen bis zur Zweiunddreißigstel punktieren oder den Punkt entfernen |
 | Taktart in der Werkzeugleiste oder / | Zum Beispiel `7/8 2+2+3` eingeben, Geltungsbereich prüfen und übernehmen. Die Taktzahl bleibt erhalten. Zu lange Noten werden vorab gemeldet. |
 | − / = / + | Erniedrigen, auflösen oder erhöhen |
 | Esc, dann Notenkopf anklicken | Auswählen und unter Eigenschaften Tonhöhe oder Dauer ändern |
@@ -22,7 +24,7 @@ Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 1 bis 256 Takten und wechs
 | Ausschneiden, verschieben, Bereich löschen | ⌘X, Auswahl ziehen oder ⌥ mit Pfeiltasten (↑ ↓ wechselt die Hand), Entf |
 | „C-Dur“ in der Werkzeugleiste, Doppelklick auf die Vorzeichnung oder `/d-dur`, `/tonart` | Tonart ab einem Takt ändern. ↑ ↓ wandert im Quintenzirkel. „Klang bleibt“ ändert nur die Vorzeichnung, „Noten mitnehmen“ transponiert beide Hände in die neue Tonart. |
 | ⇧⌘T, „Transponieren“ oder `/transponieren` | Akkord oder Bereich einer Hand versetzen. Im Dialog: ↑ ↓ Richtung, 1 bis 8 Intervall, ← → Qualität, T Tonstufen, S Schreibweise. Eingabe übernimmt, Esc verwirft. |
-| Eigenschaften → Zwischenablage | Halb oder doppelt so lange einsetzen. Der Zielbereich muss frei sein und die Notenwerte müssen ins Achtelraster passen. |
+| Eigenschaften → Zwischenablage | Halb oder doppelt so lange einsetzen. Der Zielbereich muss frei sein und kein Wert darf kürzer als eine Vierundsechzigstel werden. |
 | Rückschritt | Kopf entfernen, letzten Kopf in Pause verwandeln oder Pause löschen |
 | / | Ausdruck öffnen. Beispiele sind mf, ff, tempo 120, rit 90, accel 140, a tempo, fermate 150% und takt 8. |
 | Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Esc stoppt. |

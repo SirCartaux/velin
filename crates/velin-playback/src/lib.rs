@@ -1,11 +1,14 @@
 //! Sample-accurate playback planning for the editor's piano subset.
 //! The planner owns no GUI data and runs entirely outside the audio callback.
 #![forbid(unsafe_code)]
+use std::collections::HashMap;
 use velin_model::{
-    EighthGrid, EventKind, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score,
+    EventKind, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid,
 };
 
 pub const RATE: u32 = 48_000;
+/// Seconds per tick at one quarter per minute.
+const TICK: f64 = 240. / TickGrid::WHOLE as f64;
 
 type Result<T> = std::result::Result<T, &'static str>;
 
@@ -83,12 +86,12 @@ impl Timing {
                 }
                 None => {}
             }
-            // Integral of 60 / tempo over half a quarter. Accumulate before
+            // Integral of 60 / tempo over one tick. Accumulate before
             // rounding so subdivisions do not introduce timing drift.
             let seconds = if slope.abs() < 1e-10 {
-                30. / bpm
+                TICK / bpm
             } else {
-                30. * (slope / bpm).ln_1p() / slope
+                TICK * (slope / bpm).ln_1p() / slope
             };
             total += seconds * self.stretch[i] * f64::from(RATE) / speed;
             if !total.is_finite() || total <= 0. {
@@ -134,7 +137,7 @@ impl Timeline {
     /// Build a frame map for the entire piece before slicing at the cursor.
     /// This preserves tempo, dynamic state and notes sustained across the cut.
     pub fn piano(score: &Score, start: usize, speed: f64, preview: Option<usize>) -> Result<Self> {
-        let grid = EighthGrid::new(score)?;
+        let grid = TickGrid::new(score)?;
         let slots = grid.end();
         if score.measures.is_empty()
             || score.instruments.len() != 1
@@ -157,16 +160,8 @@ impl Timeline {
             }
             for (bar, m) in line.measures.iter().enumerate() {
                 for e in &m.voices.voices[0] {
-                    let i = grid.bounds()[bar] + EighthGrid::ticks(e.offset)?;
-                    let exp = e.base_value.exponent();
-                    if !(-3..=0).contains(&exp) {
-                        return Err("Unbekannte Dauer");
-                    }
-                    let len = EighthGrid::ticks(
-                        score
-                            .event_duration(e)
-                            .map_err(|_| "Ungültige Notendauer")?,
-                    )?;
+                    let i = grid.bounds()[bar] + TickGrid::ticks(e.offset)?;
+                    let len = grid.duration(e)?;
                     if i.saturating_add(len) > grid.bounds()[bar + 1] {
                         return Err("Überhang");
                     }
@@ -183,14 +178,36 @@ impl Timeline {
                             if pitch.denominator() != 1 || !(0..=127).contains(&pitch.numerator()) {
                                 return Err("Ungültiger Klavierton");
                             }
-                            raw.push((i, i + len, pitch.numerator() as u8));
+                            raw.push((i, i + len, pitch.numerator() as u8, head.id()));
                         }
                     }
                 }
             }
         }
+        // Gebundene Köpfe erklingen als ein Anschlag bis zum Ende der Kette.
+        let ties: HashMap<_, _> = score
+            .marks
+            .iter()
+            .filter(|m| m.kind == MarkKind::Tie && m.playback != PlaybackMode::Off)
+            .filter_map(|m| match m.anchor {
+                MarkAnchor::TwoHeads { first, second } => Some((first, second)),
+                _ => None,
+            })
+            .collect();
+        if !ties.is_empty() && preview.is_none() {
+            let ends: HashMap<_, _> = raw.iter().map(|n| (n.3, n.1)).collect();
+            let held: std::collections::HashSet<_> = ties.values().copied().collect();
+            raw.retain(|n| !held.contains(&n.3));
+            for note in &mut raw {
+                let mut head = note.3;
+                while let Some(end) = ties.get(&head).and_then(|next| ends.get(next)) {
+                    note.1 = *end;
+                    head = ties[&head];
+                }
+            }
+        }
         for mark in &score.marks {
-            if mark.playback == PlaybackMode::Off {
+            if mark.playback == PlaybackMode::Off || mark.kind == MarkKind::Tie {
                 continue;
             }
             let point = |time| grid.position(time);
@@ -280,7 +297,7 @@ impl Timeline {
             };
         }
         let mut notes = Vec::new();
-        for (i, j, midi) in raw {
+        for (i, j, midi, _) in raw {
             if j <= start {
                 continue;
             }
@@ -306,22 +323,23 @@ impl Timeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const E: usize = TickGrid::EIGHTH;
     #[test]
     fn w10_01_and_02_linear_ritardando() {
-        let mut timing = Timing::new(&[0, 8, 16]);
+        let mut timing = Timing::new(&[0, 8 * E, 16 * E]);
         timing.tempo[0] = Some(Tempo::Ramp(Some(90.)));
         let frames = timing.map(1.).unwrap();
-        assert_eq!((frames[4], frames[8]), (51276, 110470));
-        assert_eq!(timing.map(0.5).unwrap()[8], 220940);
-        timing.tempo[8] = Some(Tempo::Restore);
-        assert_eq!(timing.map(1.).unwrap()[16], 206470);
+        assert_eq!((frames[4 * E], frames[8 * E]), (51276, 110470));
+        assert_eq!(timing.map(0.5).unwrap()[8 * E], 220940);
+        timing.tempo[8 * E] = Some(Tempo::Restore);
+        assert_eq!(timing.map(1.).unwrap()[16 * E], 206470);
     }
     #[test]
     fn w10_03_duplicate_fermata() {
-        let mut timing = Timing::new(&[0, 8, 16]);
-        timing.hold(2, 4, 1.5);
-        timing.hold(2, 4, 1.5);
+        let mut timing = Timing::new(&[0, 8 * E, 16 * E]);
+        timing.hold(2 * E, 4 * E, 1.5);
+        timing.hold(2 * E, 4 * E, 1.5);
         let f = timing.map(1.).unwrap();
-        assert_eq!((f[4], f[8]), (60000, 108000));
+        assert_eq!((f[4 * E], f[8 * E]), (60000, 108000));
     }
 }

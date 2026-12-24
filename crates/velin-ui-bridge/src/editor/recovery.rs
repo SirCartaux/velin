@@ -136,6 +136,7 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const E: usize = velin_model::TickGrid::EIGHTH;
     use crate::editor::id;
 
     fn ask(editor: &mut Editor, request: Value) -> Value {
@@ -146,7 +147,7 @@ mod tests {
     fn note(editor: &mut Editor, slot: usize) -> Value {
         ask(
             editor,
-            json!({"op":"insert","staff":0,"slot":slot,"pitch":1,"length":-2}),
+            json!({"op":"insert","staff":0,"slot":slot * E,"pitch":1,"length":-2}),
         )
     }
 

@@ -57,7 +57,7 @@ pub(super) fn command(
     if !input.contains(['<', '>']) && input != "ohne gabel" {
         return apply(session, staff, slot, &input);
     }
-    let grid = EighthGrid::new(&session.document().scores[0])?;
+    let grid = TickGrid::new(&session.document().scores[0])?;
     if staff > 1 || slot >= grid.end() {
         return Err("Ungültige Auswahl".into());
     }
@@ -92,7 +92,7 @@ pub(super) fn command(
             .iter()
             .find(|e| e.offset == offset)
             .ok_or("Wähle zuerst einen Einsatz.")?;
-        let target = end.unwrap_or(slot + EighthGrid::ticks(score.event_duration(event)?)?);
+        let target = end.unwrap_or(slot + grid.duration(event)?);
         if target <= slot || target > grid.end() {
             return Err("Das Ziel muss nach dem Start liegen.".into());
         }
@@ -149,7 +149,7 @@ pub(super) fn apply(
     slot: usize,
     text: &str,
 ) -> Result<()> {
-    let grid = EighthGrid::new(&session.document().scores[0])?;
+    let grid = TickGrid::new(&session.document().scores[0])?;
     if slot >= grid.end() || staff > 1 {
         return Err("Außerhalb des Stücks".into());
     }
@@ -212,10 +212,13 @@ pub(super) fn apply(
 
 pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
     let instrument = &score.instruments[0];
-    let grid = EighthGrid::new(score)?;
+    let grid = TickGrid::new(score)?;
     let mut result = Vec::new();
     let error = "Das Stück enthält ein noch nicht unterstütztes Zeichen.";
     for mark in &score.marks {
+        if mark.kind == MarkKind::Tie && mark.visible && mark.playback == PlaybackMode::Auto {
+            continue;
+        }
         if !mark.visible || mark.playback != PlaybackMode::Auto || !mark.style_overrides.is_empty()
         {
             return Err(error.into());
@@ -283,28 +286,30 @@ pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const E: usize = TickGrid::EIGHTH;
     #[test]
     fn hairpin_is_one_edit_and_has_exact_velocities() -> Result<()> {
         let mut editor = Editor::new()?;
-        for slot in [0, 2, 4, 6, 126] {
-            editor.edit(Request::Insert {
+        for slot in [0, 2, 4, 6, 126].map(|slot| slot * E) {
+            editor.edit(Request::Insert(notes::Insert {
+                triplet: false,
                 dotted: false,
                 staff: 0,
                 slot,
                 pitch: Some(0),
                 alter: None,
                 length: -2,
-            })?;
+            }))?;
         }
-        command(&mut editor.session, 0, 0, Some(6), "p < f")?;
+        command(&mut editor.session, 0, 0, Some(6 * E), "p < f")?;
         let marks = editor.snapshot()?["marks"].clone();
         assert_eq!(marks.as_array().unwrap().len(), 3);
         editor.edit(Request::Undo)?;
         assert_eq!(editor.snapshot()?["marks"], json!([]));
         editor.edit(Request::Redo)?;
         assert_eq!(editor.snapshot()?["marks"], marks);
-        assert!(command(&mut editor.session, 0, 2, None, "mf < ff").is_err());
-        command(&mut editor.session, 0, 126, None, "f > p")?;
+        assert!(command(&mut editor.session, 0, 2 * E, None, "mf < ff").is_err());
+        command(&mut editor.session, 0, 126 * E, None, "f > p")?;
         let plan =
             velin_playback::Timeline::piano(&editor.session.document().scores[0], 0, 1., None)?;
         assert_eq!(
@@ -340,14 +345,15 @@ mod tests {
         session.undo()?;
         assert_eq!(snapshot(&session.document().scores[0])?[0]["value"], "p");
         session.redo()?;
-        editor.edit(Request::Insert {
+        editor.edit(Request::Insert(notes::Insert {
+            triplet: false,
             dotted: false,
             staff: 1,
             slot: 0,
             pitch: None,
             alter: None,
             length: -2,
-        })?;
+        }))?;
         for (i, text) in [
             "fermate 150%",
             "tempo 120",
@@ -358,7 +364,7 @@ mod tests {
         .iter()
         .enumerate()
         {
-            apply(&mut editor.session, 1, i * 8, text)?;
+            apply(&mut editor.session, 1, i * 8 * E, text)?;
         }
         let marks = editor.snapshot()?["marks"].clone();
         assert_eq!(marks.as_array().unwrap().len(), 6);

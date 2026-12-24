@@ -339,6 +339,14 @@ Der Editor übergibt nach jeder Änderung nur einen geteilten Schnappschuss. Ein
 
 Eine Tonart gilt ab einem Taktanfang für beide Hände. Der Bereich reicht bis zum nächsten Wechsel, bis zum Ende oder über alle Takte, danach gilt wieder die bisherige Tonart. Eine neue Vorzeichnung ändert ohne ausdrücklichen Wunsch keinen Klang. „Noten mitnehmen“ transponiert um das Intervall der Grundtöne, bis zum Tritonus aufwärts, darüber abwärts. Spätere Wechsel im Bereich wandern um dasselbe Intervall mit. Entfallene Vorzeichen werden nach N03 zuerst aufgelöst. Beim Löschen eines Takts bleibt die Tonart rechts der Naht erhalten (D05). Tonarten mit mehr als sieben Vorzeichen lehnt die Ansicht ab, der Kern kennt sie.
 
+### DEC-0035 — Feines Raster, Haltebögen und Triolen
+
+Editor, Satz und Wiedergabe teilen ein Ganzzahlraster mit 192 Schritten je Ganze. Damit sind Vierundsechzigstel, punktierte Zweiunddreißigstel und Triolen exakt. Die Partitur selbst speichert weiter gekürzte Brüche (D02), das Raster ist nur die Sicht der Klavieransicht. Fünfergruppen brauchen später ein feineres Raster oder eine ereignisbasierte Zeitkarte.
+
+Änderungen an einer Stimme laufen über einen Befehl, der ganze Takte samt Haltebögen und Teilungen tauscht. Ein Haltebogen bleibt nur, solange beide Köpfe bestehen, aneinandergrenzen und gleich klingen (N01). Tonhöhe, weitere Akkordtöne und Löschen gelten für die ganze Haltekette. Werte über den Taktstrich werden geteilt und gebunden.
+
+Systeme ohne Werte unter einer Achtel behalten vier Takte und gleichmäßige Abstände, damit bestehende Stücke unverändert aussehen. Sobald ein System feinere Werte enthält, richten sich Spalten und Taktzahl nach dem Platzbedarf der Noten und Vorzeichen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

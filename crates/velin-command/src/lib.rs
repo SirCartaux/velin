@@ -27,6 +27,7 @@ mod history;
 mod metadata;
 mod selection;
 mod session;
+mod voice;
 
 pub use clipboard::{MoveError, PianoClip, move_range, remove_range};
 pub use command::{CommandPreview, EditCommand};
@@ -43,3 +44,4 @@ pub use group::CommandGroup;
 pub use metadata::{CommandCategory, CommandMetadata, DirtyAreas};
 pub use selection::{CommandContext, Cursor, Selection, SelectionRange};
 pub use session::{CommandResult, DocumentSession};
+pub use voice::{VoiceCommand, VoiceEdit};

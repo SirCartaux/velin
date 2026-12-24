@@ -1,0 +1,948 @@
+//! Noteneingabe und Änderung einzelner Einsätze einer Hand.
+//! Haltebögen und Triolen folgen jeder Änderung im selben Undo-Schritt.
+use super::{Result, height, id, key, spell};
+use serde::Deserialize;
+use std::collections::HashSet;
+use velin_command::{DocumentSession, VoiceEdit};
+use velin_model::*;
+
+#[derive(Clone, Copy, Deserialize)]
+pub(super) struct Place {
+    pub staff: usize,
+    pub slot: usize,
+}
+#[derive(Clone, Copy, Deserialize)]
+pub(super) struct Insert {
+    pub staff: usize,
+    pub slot: usize,
+    pub pitch: Option<i8>,
+    pub alter: Option<i8>,
+    pub length: i8,
+    #[serde(default)]
+    pub dotted: bool,
+    /// Beginnt an einer freien Stelle eine Triole aus diesem Wert.
+    #[serde(default)]
+    pub triplet: bool,
+}
+#[derive(Clone, Copy, Deserialize)]
+pub(super) struct Resize {
+    pub staff: usize,
+    pub slot: usize,
+    pub length: i8,
+    #[serde(default)]
+    pub dotted: bool,
+}
+#[derive(Clone, Copy, Deserialize)]
+pub(super) struct Repitch {
+    pub staff: usize,
+    pub slot: usize,
+    pub pitch: i8,
+    pub delta: i8,
+    pub alter: Option<i8>,
+}
+#[derive(Clone, Copy, Deserialize)]
+pub(super) struct Tie {
+    pub staff: usize,
+    pub slot: usize,
+    /// Wert der angehängten Note, wenn der Cursor hinter einem Akkord steht.
+    pub length: i8,
+    #[serde(default)]
+    pub dotted: bool,
+}
+
+/// Höhe der Mittellinie einer Klavierzeile.
+pub(super) const fn middle(staff: usize) -> i8 {
+    if staff == 0 { 6 } else { -6 }
+}
+/// Drei Werte in der Zeit von zweien, ohne äußere Teilung.
+pub(super) fn is_triplet(tuplet: &Tuplet) -> bool {
+    tuplet.parent.is_none() && (tuplet.ratio.actual(), tuplet.ratio.normal()) == (3, 2)
+}
+
+/// Köpfe mit abgehendem und ankommendem Haltebogen.
+pub(super) struct Ties(HashSet<ObjectId>, HashSet<ObjectId>);
+impl Ties {
+    pub(super) fn new(score: &Score) -> Self {
+        let ties = score.marks.iter().filter_map(|m| match m.anchor {
+            MarkAnchor::TwoHeads { first, second } if m.kind == MarkKind::Tie => {
+                Some((first, second))
+            }
+            _ => None,
+        });
+        let (left, right) = ties.unzip();
+        Self(left, right)
+    }
+    pub(super) fn leaves(&self, head: ObjectId) -> bool {
+        self.0.contains(&head)
+    }
+    pub(super) fn reaches(&self, head: ObjectId) -> bool {
+        self.1.contains(&head)
+    }
+}
+
+/// Arbeitsstand einer Änderung mit Raster und Erstellungsreihenfolge.
+struct Work<'a> {
+    score: &'a Score,
+    grid: TickGrid<'a>,
+    edit: VoiceEdit<'a>,
+    order: u64,
+}
+impl<'a> Work<'a> {
+    fn new(session: &'a DocumentSession) -> Result<Self> {
+        let score = &session.document().scores[0];
+        Ok(Self {
+            score,
+            grid: TickGrid::new(score)?,
+            edit: VoiceEdit::new(score),
+            order: session
+                .revision()
+                .get()
+                .checked_add(1)
+                .ok_or("Revision zu groß")?,
+        })
+    }
+    fn line(&self, staff: usize) -> Result<&'a Staff> {
+        let line = self.score.instruments[0].staves.get(staff);
+        Ok(line.ok_or("Außerhalb des Klavierstücks")?)
+    }
+    /// Unveränderter Einsatz an einer Stelle.
+    fn at(&self, staff: usize, slot: usize) -> Result<Option<&'a Event>> {
+        let (bar, offset) = self.grid.locate(slot)?;
+        let events = &self.line(staff)?.measures[bar].voices.voices[0];
+        Ok(events.iter().find(|e| e.offset == offset))
+    }
+    fn chosen(&self, place: Place) -> Result<&'a Event> {
+        Ok(self
+            .at(place.staff, place.slot)?
+            .ok_or("Kein Einsatz gewählt")?)
+    }
+    /// Beginn und Ende aller Einsätze ab einem Takt, in Zeitfolge.
+    fn spans(&self, staff: usize, bar: usize) -> Result<Vec<(usize, usize, &'a Event)>> {
+        let mut spans = Vec::new();
+        for event in &self.line(staff)?.measures[bar].voices.voices[0] {
+            let start = self.grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
+            spans.push((start, start + self.grid.duration(event)?, event));
+        }
+        spans.sort_by_key(|s| s.0);
+        Ok(spans)
+    }
+    /// Prüft einen Zeitraum auf fremde Einsätze.
+    fn is_free(&self, staff: usize, from: usize, to: usize, own: &[ObjectId]) -> Result<bool> {
+        if to > self.grid.end() {
+            return Err("Zu wenig Platz am Ende. Hänge zuerst Takte an.".into());
+        }
+        for bar in self.grid.locate(from)?.0..=self.grid.locate(to - 1)?.0 {
+            for (start, end, event) in self.spans(staff, bar)? {
+                if start < to && from < end && !own.contains(&event.id()) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
+    /// Ändert jeden Einsatz, der einen der Köpfe trägt.
+    fn change(
+        &mut self,
+        staff: usize,
+        heads: &[ObjectId],
+        mut change: impl FnMut(&mut Event),
+    ) -> Result<()> {
+        for bar in 0..self.score.measures.len() {
+            let carries = |e: &Event| match &e.kind {
+                EventKind::Chord { heads: own } => own.iter().any(|h| heads.contains(&h.id())),
+                EventKind::Rest(_) => false,
+            };
+            if self.edit.events(staff, bar)?.iter().any(carries) {
+                for event in self.edit.events_mut(staff, bar)? {
+                    if carries(event) {
+                        change(event);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+    fn event_mut(&mut self, place: Place) -> Result<&mut Event> {
+        let (bar, offset) = self.grid.locate(place.slot)?;
+        let events = self.edit.events_mut(place.staff, bar)?;
+        Ok(events
+            .iter_mut()
+            .find(|e| e.offset == offset)
+            .ok_or("Kein Einsatz gewählt")?)
+    }
+    /// Setzt einen neuen Einsatz ohne Prüfung des Platzes.
+    fn put(
+        &mut self,
+        place: Place,
+        value: (i8, bool),
+        pitches: &[WrittenPitch],
+        tuplet: Option<ObjectId>,
+    ) -> Result<Vec<ObjectId>> {
+        let line = self.line(place.staff)?;
+        let (bar, offset) = self.grid.locate(place.slot)?;
+        let event_id = id()?;
+        let mut heads = Vec::with_capacity(pitches.len());
+        for &written in pitches {
+            heads.push(self.head(event_id, written)?);
+        }
+        let ids = heads.iter().map(NoteHead::id).collect();
+        let mut event = Event::new(EventSpec {
+            id: event_id,
+            staff_id: line.id(),
+            measure_id: line.measures[bar].measure_id,
+            offset,
+            voice: VoiceNumber::ONE,
+            base_value: NoteValue::new(value.0)?,
+            dots: if value.1 { Dots::ONE } else { Dots::NONE },
+            kind: if heads.is_empty() {
+                rest()
+            } else {
+                EventKind::Chord { heads }
+            },
+            creation_order: self.order,
+        })?;
+        event.tuplet_ids.extend(tuplet);
+        self.edit.events_mut(place.staff, bar)?.push(event);
+        Ok(ids)
+    }
+    fn head(&self, event: ObjectId, written: WrittenPitch) -> Result<NoteHead> {
+        Ok(NoteHead::from_written(
+            id()?,
+            event,
+            written,
+            Transposition::IDENTITY,
+            0,
+            self.order,
+        )?)
+    }
+    /// Setzt einen Wert ein. An Taktstrichen wird er geteilt und gebunden.
+    fn put_long(
+        &mut self,
+        place: Place,
+        value: (i8, bool),
+        pitches: &[WrittenPitch],
+        mut held: Vec<ObjectId>,
+    ) -> Result<()> {
+        let Place { staff, slot } = place;
+        let end = slot + TickGrid::value(value.0, value.1)?;
+        if !self.is_free(staff, slot, end, &[])? {
+            return Err("Zu wenig Platz bis zum nächsten Einsatz.".into());
+        }
+        let mut at = slot;
+        while at < end {
+            let limit = self.grid.bounds()[self.grid.locate(at)?.0 + 1].min(end);
+            let whole = at == slot && limit == end;
+            let mut parts = if whole {
+                vec![value]
+            } else {
+                split(limit - at, true)?
+            };
+            // Vor dem Taktstrich stehen die kurzen Werte zuerst.
+            if limit < end {
+                parts.reverse();
+            }
+            for part in parts {
+                let heads = self.put(Place { staff, slot: at }, part, pitches, None)?;
+                for (&first, &second) in held.iter().zip(&heads) {
+                    self.edit.tie(first, second, self.order)?;
+                }
+                held = heads;
+                at += TickGrid::value(part.0, part.1)?;
+            }
+        }
+        Ok(())
+    }
+}
+fn rest() -> EventKind {
+    EventKind::Rest(Rest {
+        kind: RestKind::Normal,
+    })
+}
+/// Zerlegt eine Dauer in möglichst wenige Werte. Pausen bleiben ohne Punkt.
+fn split(mut ticks: usize, dots: bool) -> Result<Vec<(i8, bool)>> {
+    let mut parts = Vec::new();
+    while ticks > 0 {
+        let part = (TickGrid::SHORTEST..=0)
+            .rev()
+            .flat_map(|n| [(n, true), (n, false)])
+            .filter(|part| dots || !part.1)
+            .find(|&(n, dot)| TickGrid::value(n, dot).is_ok_and(|size| size <= ticks))
+            .ok_or("Dieser Rest liegt außerhalb des Rasters.")?;
+        ticks -= TickGrid::value(part.0, part.1)?;
+        parts.push(part);
+    }
+    Ok(parts)
+}
+fn run(
+    session: &mut DocumentSession,
+    names: (&'static str, &'static str, &'static str),
+    build: impl FnOnce(&mut Work<'_>) -> Result<()>,
+) -> Result<()> {
+    let mut work = Work::new(session)?;
+    build(&mut work)?;
+    let command = work.edit.finish(names.0, names.1, names.2)?;
+    if command.changes() {
+        session.execute(Box::new(command))?;
+    }
+    Ok(())
+}
+
+/// Tonhöhe der Eingabe: ausdrücklich, wie zuvor im Takt oder nach Tonart.
+fn entered(work: &Work<'_>, insert: &Insert, step: i8) -> Result<WrittenPitch> {
+    let (bar, _) = work.grid.locate(insert.slot)?;
+    let spans = work.spans(insert.staff, bar)?;
+    let before = spans.iter().rev().filter(|s| s.0 < insert.slot);
+    let previous = before
+        .filter_map(|s| match &s.2.kind {
+            EventKind::Chord { heads } => heads.iter().find(|h| height(h) == i32::from(step)),
+            EventKind::Rest(_) => None,
+        })
+        .map(|h| h.written.alteration().numerator() as i8)
+        .next();
+    let regular = key::alterations(work.score, bar).values()[step.rem_euclid(7) as usize];
+    spell(step, insert.alter.or(previous).unwrap_or(regular))
+}
+
+pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<()> {
+    let names = ("event.insert", "Ereignis einsetzen", "Insert event");
+    run(session, names, |work| {
+        let place = Place {
+            staff: insert.staff,
+            slot: insert.slot,
+        };
+        let value = (insert.length, insert.dotted);
+        let ticks = TickGrid::value(value.0, value.1)?;
+        let written = match insert.pitch {
+            Some(step) => Some(entered(work, insert, step)?),
+            None => None,
+        };
+        let Some(event) = work.at(place.staff, place.slot)? else {
+            let pitches: Vec<_> = written.into_iter().collect();
+            if !insert.triplet {
+                return work.put_long(place, value, &pitches, Vec::new());
+            }
+            if insert.dotted {
+                return Err("Eine Triole beginnt mit einem Wert ohne Punkt.".into());
+            }
+            return start_triplet(work, place, insert.length, 2 * ticks, &pitches);
+        };
+        match (&event.kind, written) {
+            (EventKind::Rest(_), None) => {}
+            (EventKind::Chord { .. }, None) => work.event_mut(place)?.kind = rest(),
+            (EventKind::Rest(_), Some(written)) => {
+                let head = work.head(event.id(), written)?;
+                work.event_mut(place)?.kind = EventKind::Chord { heads: vec![head] };
+            }
+            (EventKind::Chord { heads }, Some(written)) => {
+                let step = super::written_height(written);
+                if let Some(old) = heads.iter().find(|h| height(h) == step) {
+                    if old.written != written {
+                        return Err("Ändere das Vorzeichen in der Auswahl.".into());
+                    }
+                    return Ok(());
+                }
+                // Ein gebundener Akkord erhält den Ton in ganzer Länge.
+                let chain = work.edit.chain(heads[0].id());
+                let mut owners = Vec::new();
+                work.change(place.staff, &chain, |e| owners.push(e.id()))?;
+                let mut added = Vec::new();
+                for owner in owners {
+                    let head = work.head(owner, written)?;
+                    added.push(head.id());
+                    let mut head = Some(head);
+                    work.change(place.staff, &chain, |e| {
+                        if e.id() == owner
+                            && let EventKind::Chord { heads } = &mut e.kind
+                        {
+                            heads.extend(head.take());
+                        }
+                    })?;
+                }
+                for pair in added.windows(2) {
+                    work.edit.tie(pair[0], pair[1], work.order)?;
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Drei gleiche Werte, der erste mit den Tönen, der Rest als Pausen.
+fn start_triplet(
+    work: &mut Work<'_>,
+    place: Place,
+    length: i8,
+    total: usize,
+    pitches: &[WrittenPitch],
+) -> Result<()> {
+    let Place { staff, slot } = place;
+    let end = slot + total;
+    let bar = work.grid.locate(slot)?.0;
+    if end > work.grid.bounds()[bar + 1] {
+        return Err("Die Triole reicht über den Taktstrich hinaus.".into());
+    }
+    if !work.is_free(staff, slot, end, &[])? {
+        return Err("Zu wenig Platz für eine Triole bis zum nächsten Einsatz.".into());
+    }
+    let group = triplet_at(work, place, end, length)?;
+    for i in 0..3 {
+        let place = Place {
+            staff,
+            slot: slot + i * total / 3,
+        };
+        let pitches = if i == 0 { pitches } else { &[] };
+        work.put(place, (length, false), pitches, Some(group))?;
+    }
+    Ok(())
+}
+fn triplet_at(work: &mut Work<'_>, place: Place, end: usize, length: i8) -> Result<ObjectId> {
+    TickGrid::value(length, false)?;
+    let tuplet = Tuplet::new(
+        id()?,
+        work.line(place.staff)?.id(),
+        VoiceNumber::ONE,
+        work.grid.anchor(place.slot)?,
+        work.grid.anchor(end)?,
+        TupletRatio::new(2, 3)?,
+        NoteValue::new(length)?,
+    );
+    let id = tuplet.id();
+    work.edit.tuplets.push(tuplet);
+    Ok(id)
+}
+
+pub(super) fn triplet(session: &mut DocumentSession, place: Place) -> Result<()> {
+    let names = ("tuplet.toggle", "Triole ändern", "Toggle triplet");
+    run(session, names, |work| {
+        let event = work.chosen(place)?;
+        let (bar, _) = work.grid.locate(place.slot)?;
+        if let Some(&group) = event.tuplet_ids.first() {
+            // Zurück zu einem Einsatz über die ganze Dauer.
+            let members: Vec<_> = work.spans(place.staff, bar)?;
+            let members: Vec<_> = members
+                .iter()
+                .filter(|s| s.2.tuplet_ids.contains(&group))
+                .collect();
+            let mut notes = members
+                .iter()
+                .filter(|s| matches!(s.2.kind, EventKind::Chord { .. }));
+            let keep = notes.next().unwrap_or(&members[0]).2.id();
+            if notes.next().is_some() {
+                return Err("Die Triole enthält mehrere Töne. Lösche sie zuerst.".into());
+            }
+            let (start, end) = (members[0].0, members[members.len() - 1].1);
+            let value = split(end - start, true)?;
+            let [value] = value[..] else {
+                return Err("Diese Dauer braucht mehr als einen Notenwert.".into());
+            };
+            let offset = work.grid.locate(start)?.1;
+            let events = work.edit.events_mut(place.staff, bar)?;
+            events.retain(|e| e.id() == keep || !e.tuplet_ids.contains(&group));
+            for event in events.iter_mut().filter(|e| e.id() == keep) {
+                event.tuplet_ids.clear();
+                event.offset = offset;
+                event.base_value = NoteValue::new(value.0)?;
+                event.dots = if value.1 { Dots::ONE } else { Dots::NONE };
+            }
+            return Ok(());
+        }
+        if event.dots != Dots::NONE {
+            return Err("Wähle für eine Triole einen Wert ohne Punkt.".into());
+        }
+        let total = work.grid.duration(event)?;
+        let length = event.base_value.exponent() - 1;
+        let group = triplet_at(work, place, place.slot + total, length)?;
+        let event = work.event_mut(place)?;
+        event.base_value = NoteValue::new(length)?;
+        event.tuplet_ids.push(group);
+        for i in 1..3 {
+            let place = Place {
+                staff: place.staff,
+                slot: place.slot + i * total / 3,
+            };
+            work.put(place, (length, false), &[], Some(group))?;
+        }
+        Ok(())
+    })
+}
+
+pub(super) fn tie(session: &mut DocumentSession, tie: &Tie) -> Result<()> {
+    let names = ("tie.toggle", "Haltebogen ändern", "Toggle tie");
+    run(session, names, |work| {
+        let staff = tie.staff;
+        let heads_of = |event: &Event| match &event.kind {
+            EventKind::Chord { heads } => heads.clone(),
+            EventKind::Rest(_) => Vec::new(),
+        };
+        if tie.slot >= work.grid.end() {
+            return Err("Ende des Stücks. Hänge zuerst Takte an.".into());
+        }
+        let here = work.at(staff, tie.slot)?;
+        let chord = here.filter(|e| matches!(e.kind, EventKind::Chord { .. }));
+        let Some(event) = chord else {
+            // Am Cursor klingt der vorige Akkord weiter, auch in eine Pause.
+            let bar = work.grid.locate(tie.slot.saturating_sub(1))?.0;
+            let spans = work.spans(staff, bar)?;
+            let before = spans.iter().find(|s| s.1 == tie.slot);
+            let heads = before.map(|s| heads_of(s.2)).unwrap_or_default();
+            if heads.is_empty() {
+                return Err("Vor dieser Stelle steht kein Ton zum Binden.".into());
+            }
+            let place = Place {
+                staff,
+                slot: tie.slot,
+            };
+            let Some(pause) = here else {
+                let pitches: Vec<_> = heads.iter().map(|h| h.written).collect();
+                let held = heads.iter().map(NoteHead::id).collect();
+                return work.put_long(place, (tie.length, tie.dotted), &pitches, held);
+            };
+            let mut copies = Vec::with_capacity(heads.len());
+            for old in &heads {
+                let copy = work.head(pause.id(), old.written)?;
+                work.edit.tie(old.id(), copy.id(), work.order)?;
+                copies.push(copy);
+            }
+            work.event_mut(place)?.kind = EventKind::Chord { heads: copies };
+            return Ok(());
+        };
+        let heads = heads_of(event);
+        let next = tie.slot + work.grid.duration(event)?;
+        let following = if next < work.grid.end() {
+            work.at(staff, next)?.map(heads_of).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let mut pairs = Vec::new();
+        for head in &heads {
+            for other in &following {
+                if head.sounding.same_height(other.sounding)? {
+                    pairs.push((head.id(), other.id()));
+                }
+            }
+        }
+        if pairs.is_empty() {
+            return Err("Direkt dahinter steht kein gleicher Ton.".into());
+        }
+        let exists = |marks: &[Mark], pair: (ObjectId, ObjectId)| {
+            let anchor = MarkAnchor::TwoHeads {
+                first: pair.0,
+                second: pair.1,
+            };
+            marks
+                .iter()
+                .any(|m| m.kind == MarkKind::Tie && m.anchor == anchor)
+        };
+        let missing: Vec<_> = pairs
+            .iter()
+            .filter(|&&p| !exists(&work.edit.marks, p))
+            .copied()
+            .collect();
+        if missing.is_empty() {
+            work.edit.marks.retain(|m| {
+                !matches!(m.anchor, MarkAnchor::TwoHeads { first, second }
+                    if m.kind == MarkKind::Tie && pairs.contains(&(first, second)))
+            });
+        }
+        for (first, second) in missing {
+            work.edit.tie(first, second, work.order)?;
+        }
+        Ok(())
+    })
+}
+
+pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<()> {
+    let names = ("event.set_value", "Notenwert ändern", "Change note value");
+    run(session, names, |work| {
+        let place = Place {
+            staff: resize.staff,
+            slot: resize.slot,
+        };
+        let event = work.chosen(place)?;
+        let mut ticks = TickGrid::value(resize.length, resize.dotted)?;
+        let bar = work.grid.locate(place.slot)?.0;
+        let spans = work.spans(place.staff, bar)?;
+        if let Some(&group) = event.tuplet_ids.first() {
+            if !ticks.is_multiple_of(3) || ticks < 3 {
+                return Err("Dieser Wert ist in einer Triole zu kurz.".into());
+            }
+            ticks = ticks / 3 * 2;
+            let members = spans.iter().filter(|s| s.2.tuplet_ids.contains(&group));
+            let end = members.clone().map(|s| s.1).max().unwrap_or(place.slot);
+            let stop = place.slot + ticks;
+            let mut free = place.slot + work.grid.duration(event)?;
+            let mut gone = Vec::new();
+            for span in members.filter(|s| s.0 > place.slot && s.0 < stop) {
+                if !matches!(span.2.kind, EventKind::Rest(_)) {
+                    return Err("Zu wenig Platz bis zum nächsten Ton der Triole.".into());
+                }
+                gone.push(span.2.id());
+                free = free.max(span.1);
+            }
+            if stop > end {
+                return Err("Der Wert reicht über die Triole hinaus.".into());
+            }
+            work.edit
+                .events_mut(place.staff, bar)?
+                .retain(|e| !gone.contains(&e.id()));
+            // Freie Zeit in der Triole bleibt als Pause sichtbar.
+            let mut at = stop;
+            let mut parts = split((free - stop) / 2 * 3, false)?;
+            parts.reverse();
+            for part in parts {
+                let slot = Place {
+                    staff: place.staff,
+                    slot: at,
+                };
+                work.put(slot, part, &[], Some(group))?;
+                at += TickGrid::value(part.0, part.1)? / 3 * 2;
+            }
+        } else {
+            let stop = place.slot + ticks;
+            if stop > work.grid.bounds()[bar + 1]
+                || !work.is_free(place.staff, place.slot, stop, &[event.id()])?
+            {
+                return Err("Zu wenig Platz bis zum nächsten Einsatz oder Taktstrich.".into());
+            }
+        }
+        let event = work.event_mut(place)?;
+        event.base_value = NoteValue::new(resize.length)?;
+        event.dots = if resize.dotted { Dots::ONE } else { Dots::NONE };
+        Ok(())
+    })
+}
+
+pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<()> {
+    let names = ("note.set_pitch", "Tonhöhe ändern", "Change pitch");
+    run(session, names, |work| {
+        let place = Place {
+            staff: shift.staff,
+            slot: shift.slot,
+        };
+        let EventKind::Chord { heads } = &work.chosen(place)?.kind else {
+            return Err("Pausen haben keine Tonhöhe.".into());
+        };
+        let head = heads
+            .iter()
+            .min_by_key(|h| height(h).abs_diff(i32::from(shift.pitch)))
+            .ok_or("Kein Notenkopf")?;
+        let new_height = height(head) + i32::from(shift.delta);
+        let bar = work.grid.locate(place.slot)?.0;
+        let written = spell(
+            i8::try_from(new_height)?,
+            shift.alter.unwrap_or_else(|| {
+                // Eine Stufe weiter bleibt der Ton in der Tonart.
+                let key = key::alterations(work.score, bar).values();
+                let at = |height: i32| key[height.rem_euclid(7) as usize];
+                let shown = head.written.alteration().numerator() as i8;
+                shown - at(height(head)) + at(new_height)
+            }),
+        )?;
+        // Eine Haltekette wandert immer als Ganzes.
+        let chain = work.edit.chain(head.id());
+        let changed = work.head(head.chord_id, written)?;
+        let mut double = false;
+        work.change(place.staff, &chain, |event| {
+            let EventKind::Chord { heads } = &mut event.kind else {
+                return;
+            };
+            double |= heads
+                .iter()
+                .any(|h| !chain.contains(&h.id()) && height(h) == new_height);
+            for head in heads.iter_mut().filter(|h| chain.contains(&h.id())) {
+                head.written = written;
+                head.sounding = changed.sounding;
+            }
+        })?;
+        if double {
+            return Err("Ton bereits im Akkord.".into());
+        }
+        Ok(())
+    })
+}
+
+/// Entfernt einen Kopf, macht den letzten zur Pause oder löscht die Pause.
+/// Ohne Tonhöhe verschwindet der ganze Einsatz.
+pub(super) fn erase(session: &mut DocumentSession, place: Place, pitch: Option<i8>) -> Result<()> {
+    let names = ("event.delete", "Ereignis löschen", "Delete event");
+    run(session, names, |work| {
+        let event = work.chosen(place)?;
+        let (bar, _) = work.grid.locate(place.slot)?;
+        if let (EventKind::Chord { heads }, Some(pitch)) = (&event.kind, pitch) {
+            let single = heads.len() == 1;
+            let head = heads
+                .iter()
+                .find(|h| single || height(h) == i32::from(pitch))
+                .ok_or("Kein Notenkopf")?;
+            let chain = work.edit.chain(head.id());
+            return work.change(place.staff, &chain, |event| {
+                if let EventKind::Chord { heads } = &mut event.kind {
+                    heads.retain(|h| !chain.contains(&h.id()));
+                    if heads.is_empty() {
+                        event.kind = rest();
+                    }
+                }
+            });
+        }
+        let id = event.id();
+        let group = event.tuplet_ids.first().copied();
+        let events = work.edit.events_mut(place.staff, bar)?;
+        let Some(group) = group else {
+            events.retain(|e| e.id() != id);
+            return Ok(());
+        };
+        let others = |e: &&mut Event| e.id() != id && e.tuplet_ids.contains(&group);
+        if events
+            .iter_mut()
+            .filter(others)
+            .any(|e| matches!(e.kind, EventKind::Chord { .. }))
+        {
+            if matches!(event.kind, EventKind::Rest(_)) {
+                return Err("Pausen einer Triole bleiben, solange sie Töne enthält.".into());
+            }
+            work.event_mut(place)?.kind = rest();
+        } else {
+            events.retain(|e| !e.tuplet_ids.contains(&group));
+        }
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Editor;
+    use super::*;
+    use serde_json::{Value, json};
+    const E: usize = TickGrid::EIGHTH;
+
+    fn ask(editor: &mut Editor, request: Value) -> Value {
+        editor.request(request.to_string().as_bytes())
+    }
+    fn ok(editor: &mut Editor, request: Value) -> Value {
+        let reply = ask(editor, request);
+        assert!(reply["error"].is_null(), "{reply}");
+        reply
+    }
+    fn put(editor: &mut Editor, slot: usize, pitch: i64, length: i8, more: Value) -> Value {
+        let mut request =
+            json!({"op":"insert","staff":0,"slot":slot,"pitch":pitch,"length":length});
+        for (key, value) in more.as_object().into_iter().flatten() {
+            request[key] = value.clone();
+        }
+        ok(editor, request)
+    }
+    /// Beginn und Dauer aller Einsätze der rechten Hand.
+    fn rhythm(view: &Value) -> Vec<(u64, u64)> {
+        let events = view["events"].as_array().unwrap();
+        let number = |v: &Value| v.as_u64().unwrap();
+        events
+            .iter()
+            .map(|e| (number(&e["slot"]), number(&e["ticks"])))
+            .collect()
+    }
+    /// Anschlag, Ende in Frames und Tonhöhe.
+    fn sound(editor: &Editor) -> Vec<(u64, u64, u8)> {
+        let score = &editor.session.document().scores[0];
+        let line = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+        line.notes
+            .iter()
+            .map(|n| (n.start, n.end, n.midi))
+            .collect()
+    }
+    fn round_trip(editor: &mut Editor) {
+        let before = ok(editor, json!({"op":"state"}));
+        let path = std::env::temp_dir().join(format!("{}.velin", id().unwrap()));
+        ok(editor, json!({"op":"save","path":path}));
+        ok(editor, json!({"op":"new"}));
+        let after = ok(editor, json!({"op":"open","path":path}));
+        std::fs::remove_file(path).unwrap();
+        for key in ["events", "plans", "bars"] {
+            assert_eq!(after[key], before[key]);
+        }
+    }
+
+    #[test]
+    fn short_values_are_exact_in_time_sound_and_file() {
+        let mut e = Editor::new().unwrap();
+        // Punktierte Achtel, Sechzehntel, Zweiunddreißigstel, Vierundsechzigstel.
+        put(&mut e, 0, 0, -3, json!({"dotted":true}));
+        put(&mut e, 36, 1, -4, Value::Null);
+        put(&mut e, 48, 2, -5, Value::Null);
+        let view = put(&mut e, 54, 3, -6, Value::Null);
+        assert_eq!(rhythm(&view), [(0, 36), (36, 12), (48, 6), (54, 3)]);
+        assert_eq!(
+            sound(&e),
+            [
+                (0, 18000, 60),
+                (18000, 24000, 62),
+                (24000, 27000, 64),
+                (27000, 28500, 65)
+            ]
+        );
+        let short = json!({"op":"insert","staff":0,"slot":60,"pitch":1,"length":-6,"dotted":true});
+        assert!(ask(&mut e, short)["error"].is_string());
+        round_trip(&mut e);
+    }
+
+    /// Ein Wert über den Taktstrich wird geteilt, gebunden und erklingt einmal.
+    #[test]
+    fn long_values_cross_the_barline_as_one_sound() {
+        let mut e = Editor::new().unwrap();
+        let empty = ok(&mut e, json!({"op":"state"}));
+        let view = put(&mut e, 7 * E, 0, -1, json!({"dotted":true}));
+        assert_eq!(rhythm(&view), [(168, 24), (192, 120 - 24), (288, 24)]);
+        assert_eq!(view["events"][0]["tied"], true);
+        assert_eq!(view["events"][2]["held"], true);
+        assert_eq!(sound(&e), [(84000, 156000, 60)]);
+        // Tonhöhe, weitere Töne und Löschen gelten für die ganze Kette.
+        let view = ok(
+            &mut e,
+            json!({"op":"move","staff":0,"slot":192,"pitch":0,"delta":1}),
+        );
+        for i in 0..3 {
+            assert_eq!(view["events"][i]["pitches"], json!([1]));
+        }
+        put(&mut e, 192, 3, -2, Value::Null);
+        assert_eq!(sound(&e), [(84000, 156000, 62), (84000, 156000, 65)]);
+        ok(&mut e, json!({"op":"erase","staff":0,"slot":288,"pitch":1}));
+        assert_eq!(sound(&e), [(84000, 156000, 65)]);
+        // Kürzen löst nur die betroffene Bindung.
+        ok(
+            &mut e,
+            json!({"op":"resize","staff":0,"slot":168,"length":-4}),
+        );
+        assert_eq!(sound(&e), [(84000, 90000, 65), (96000, 156000, 65)]);
+        let last = ok(&mut e, json!({"op":"state"}));
+        for _ in 0..5 {
+            ok(&mut e, json!({"op":"undo"}));
+        }
+        let blank = ok(&mut e, json!({"op":"state"}));
+        assert_eq!(blank["events"], empty["events"]);
+        assert!(e.session.document().scores[0].marks.is_empty());
+        for _ in 0..5 {
+            ok(&mut e, json!({"op":"redo"}));
+        }
+        assert_eq!(ok(&mut e, json!({"op":"state"}))["events"], last["events"]);
+        round_trip(&mut e);
+    }
+
+    /// MS-140: zwei gleich hohe Viertel, ein Anschlag über eine Halbe.
+    #[test]
+    fn ties_toggle_and_extend_at_the_cursor() {
+        let mut e = Editor::new().unwrap();
+        put(&mut e, 0, 0, -2, Value::Null);
+        put(&mut e, 48, 0, -2, Value::Null);
+        put(&mut e, 96, 1, -2, Value::Null);
+        let tie = |slot: usize| json!({"op":"tie","staff":0,"slot":slot,"length":-2});
+        ok(&mut e, tie(0));
+        assert_eq!(sound(&e), [(0, 48000, 60), (48000, 72000, 62)]);
+        ok(&mut e, tie(0));
+        assert_eq!(sound(&e).len(), 3);
+        assert!(ask(&mut e, tie(48))["error"].is_string());
+        assert!(ask(&mut e, tie(168))["error"].is_string());
+        // Hinter dem letzten Ton hängt derselbe Ton gebunden an.
+        let view = ok(&mut e, tie(144));
+        assert_eq!(rhythm(&view)[3], (144, 48));
+        assert_eq!(sound(&e)[2], (48000, 96000, 62));
+        // Transponieren verlangt weiterhin die ganze Kette.
+        let part = json!({"op":"transpose","staff":0,"slot":96,"last":96,"number":2,
+            "quality":"major","preview":true});
+        assert!(ask(&mut e, part)["problem"]["cause"].is_string());
+    }
+
+    /// MS-104: drei Achtel im Verhältnis 3 zu 2 belegen ein Viertel.
+    #[test]
+    fn triplets_fill_a_quarter_exactly() {
+        let mut e = Editor::new().unwrap();
+        let view = put(&mut e, 0, 0, -3, json!({"triplet":true}));
+        assert_eq!(rhythm(&view), [(0, 16), (16, 16), (32, 16)]);
+        put(&mut e, 16, 1, -3, Value::Null);
+        put(&mut e, 32, 2, -3, Value::Null);
+        assert_eq!(
+            sound(&e),
+            [(0, 8000, 60), (8000, 16000, 62), (16000, 24000, 64)]
+        );
+        let score = &e.session.document().scores[0];
+        let event = &score.instruments[0].staves[0].measures[0].voices.voices[0][1];
+        let twelfth = velin_time::Rational64::new(1, 12).unwrap();
+        assert_eq!(score.event_duration(event).unwrap(), twelfth);
+        round_trip(&mut e);
+
+        // Kopieren und Verschieben erhalten die Gruppe, nie nur einen Teil.
+        ok(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":32}));
+        assert!(
+            ask(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":16}))["error"].is_string()
+        );
+        let view = ok(&mut e, json!({"op":"paste","staff":0,"slot":48,"scale":0}));
+        assert_eq!(rhythm(&view)[3..], [(48, 16), (64, 16), (80, 16)]);
+        let view = ok(&mut e, json!({"op":"paste","staff":0,"slot":96,"scale":-1}));
+        assert_eq!(rhythm(&view)[6..], [(96, 8), (104, 8), (112, 8)]);
+        let view = ok(
+            &mut e,
+            json!({"op":"shift","staff":0,"slot":96,"last":112,"target":192}),
+        );
+        assert_eq!(rhythm(&view)[6..], [(192, 8), (200, 8), (208, 8)]);
+        assert_eq!(e.session.document().scores[0].tuplets.len(), 3);
+        ok(&mut e, json!({"op":"cut","staff":0,"slot":192,"last":208}));
+        assert_eq!(e.session.document().scores[0].tuplets.len(), 2);
+        round_trip(&mut e);
+    }
+
+    #[test]
+    fn values_inside_a_triplet_keep_its_length() {
+        let mut e = Editor::new().unwrap();
+        put(&mut e, 0, 0, -2, Value::Null);
+        let toggle = json!({"op":"triplet","staff":0,"slot":0});
+        let view = ok(&mut e, toggle.clone());
+        assert_eq!(rhythm(&view), [(0, 16), (16, 16), (32, 16)]);
+        // Triolenviertel verschluckt eine Pause, der Rest bleibt stehen.
+        let resize = |length: i8| json!({"op":"resize","staff":0,"slot":0,"length":length});
+        let view = ok(&mut e, resize(-2));
+        assert_eq!(rhythm(&view), [(0, 32), (32, 16)]);
+        let view = ok(&mut e, resize(-4));
+        assert_eq!(rhythm(&view), [(0, 8), (8, 8), (16, 16), (32, 16)]);
+        assert!(ask(&mut e, resize(-1))["error"].is_string());
+        put(&mut e, 32, 4, -3, Value::Null);
+        assert!(ask(&mut e, resize(-1))["error"].is_string());
+        assert!(ask(&mut e, toggle.clone())["error"].is_string());
+        // Ein Haltebogen füllt eine Pause der Triole.
+        let tie = |slot: usize| json!({"op":"tie","staff":0,"slot":slot,"length":-3});
+        ok(&mut e, tie(8));
+        ok(&mut e, tie(16));
+        assert_eq!(sound(&e), [(0, 16000, 60), (16000, 24000, 67)]);
+        ok(&mut e, json!({"op":"undo"}));
+        ok(&mut e, json!({"op":"undo"}));
+        let rest = json!({"op":"erase","staff":0,"slot":16,"pitch":0});
+        assert!(ask(&mut e, rest)["error"].is_string());
+        ok(&mut e, json!({"op":"erase","staff":0,"slot":32,"pitch":4}));
+        let view = ok(&mut e, toggle);
+        assert_eq!(rhythm(&view), [(0, 48)]);
+        assert!(e.session.document().scores[0].tuplets.is_empty());
+        // Über den Taktstrich beginnt keine Triole.
+        let late = json!({"op":"insert","staff":0,"slot":168,"pitch":0,"length":-3,"triplet":true});
+        assert!(ask(&mut e, late)["error"].is_string());
+    }
+
+    #[test]
+    fn a_dense_full_length_piece_stays_editable() {
+        let mut e = Editor::new().unwrap();
+        ok(
+            &mut e,
+            json!({"op":"create","count":256,"meter":"4/4","title":"Dicht"}),
+        );
+        for i in 0..16 {
+            put(&mut e, i * 12, i as i64 % 7, -4, Value::Null);
+        }
+        for bar in [1, 2, 4, 8, 16, 32, 64, 128] {
+            let last = bar * 192 - 12;
+            ok(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":last}));
+            ok(&mut e, json!({"op":"paste","staff":0,"slot":bar * 192}));
+        }
+        let view = put(&mut e, 0, 4, -4, Value::Null);
+        assert_eq!(view["events"].as_array().unwrap().len(), 4096);
+        let bars = view["bars"].as_array().unwrap();
+        let rows = bars[255]["row"].as_u64().unwrap();
+        assert!(rows >= 64, "{rows}");
+        assert_eq!(sound(&e).len(), 4097);
+    }
+}

@@ -18,7 +18,10 @@ Window {
     property int viewMode: 0
     readonly property bool proof: viewMode===2
     readonly property int activeRow: rowOf(playing ? playingSlot:slot)
-    readonly property int pages: Math.max(1,Math.ceil(stateData.bars.length/16))
+    // Erster Takt jedes Systems, vier Systeme ergeben eine Seite.
+    readonly property var systems: stateData.bars.reduce((list,bar,i)=>{if(bar.first)list.push(i);return list},[])
+    readonly property int pages: Math.max(1,Math.ceil(systems.length/4))
+    function rowStart(row) { return row<systems.length ? barStart(systems[row]):stateData.end }
     function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,dark && !proof)}
     onViewModeChanged: {
         if(proof) {propertiesOpen=false; writing=false; stopPlayback()}
@@ -33,7 +36,7 @@ Window {
     readonly property color surface: dark ? "#222222" : "#f8f8f8"
     readonly property color separator: dark ? "#404040" : "#dadada"
     readonly property color paper: dark ? "#303030" : "#ffffff"
-    property var stateData: ({events:[],marks:[],bars:[],end:128,author:"", title:"Ohne Titel"})
+    property var stateData: ({events:[],marks:[],bars:[],end:1536,author:"", title:"Ohne Titel"})
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
@@ -112,7 +115,7 @@ Window {
     function navigate(dir) {
         rangeEnd=-1
         const slots=stateData.events.filter(e=>e.staff===staff && (e.slot-slot)*dir>0).map(e=>e.slot)
-        slot=slots.length ? (dir>0 ? Math.min(...slots):Math.max(...slots)):Math.max(0,Math.min(stateData.end-1,slot+dir))
+        slot=slots.length ? (dir>0 ? Math.min(...slots):Math.max(...slots)):Math.max(0,Math.min(stateData.end-grain,slot+dir*grain))
     }
     function pitchName(p,i) {
         const sign=selected.alterations[i]
@@ -174,19 +177,35 @@ Window {
     }
     Timer { id:backupTimer; interval:1500; onTriggered:root.checkBackup() }
     property bool dotted:false
-    readonly property int stride: (dotted ? 12:8) * Math.pow(2,length)
+    property bool triplet:false
+    readonly property int value: (dotted ? 288:192) * Math.pow(2,length)
+    readonly property int stride: triplet ? value*2/3:value
+    // Kleinster Schritt des Cursors, höchstens eine Achtel.
+    readonly property int grain: Math.min(24,value)
+    function toggleTriplet() {
+        if(!writing && selected){send({op:"triplet",staff:staff,slot:slot});return}
+        writing=true;dotted=false;warning=""
+        triplet=!triplet
+    }
+    function toggleTie() {
+        const here=selected, added=!here || !here.pitches.length
+        const distance=here ? here.ticks:value
+        if(!send({op:"tie",staff:staff,slot:slot,length:length,dotted:dotted}))return
+        if(added && writing)slot=Math.min(stateData.end,slot+distance)
+        keepVisible()
+    }
     function toggleDot(){
         if(!writing && selected){
             send({op:"resize",slot:slot,staff:staff,length:selected.length,dotted:!selected.dotted})
-        }else if(length===-3)warning="Punktierte Achtel benötigen ein feineres Raster."
-        else {writing=true;dotted=!dotted;warning=""}
+        }else if(length===-6)warning="Die Vierundsechzigstel ist der kürzeste Wert und hat keinen Punkt."
+        else {writing=true;triplet=false;dotted=!dotted;warning=""}
     }
     function barOf(t) {
         const bars=stateData.bars
         for(let i=bars.length-1;i>0;--i)if(t>=bars[i].start)return i
         return 0
     }
-    function rowOf(t) { return Math.floor(barOf(t)/4) }
+    function rowOf(t) { const bar=stateData.bars[barOf(t)]; return bar ? bar.row:0 }
     function barStart(i) { return i<stateData.bars.length ? stateData.bars[i].start:stateData.end }
     readonly property var currentBar: stateData.bars[barOf(slot)]
     function send(cmd) {
@@ -205,7 +224,7 @@ Window {
         if(response.dirty || backupError)backupTimer.restart()
         if(cmd.op==="removebar" || cmd.op==="meter" || cmd.op==="key" || cmd.op==="undo" || cmd.op==="redo"){
             const bar=response.bars[Math.min(oldIndex,response.bars.length-1)]
-            slot=atEnd ? stateData.end:bar.start+Math.min(offset,bar.ticks-1)
+            slot=atEnd ? stateData.end:bar.start+Math.max(0,Math.min(offset,bar.ticks-grain))
             sheet.ghost=null
             Qt.callLater(keepVisible)
         }
@@ -214,7 +233,7 @@ Window {
         return true
     }
     function resetPosition() {
-        accidental=null; dotted=false;staff = 0; slot = 0; step = 0; writing = false; rest = false
+        accidental=null; dotted=false; triplet=false; staff = 0; slot = 0; step = 0; writing = false; rest = false
         area.contentX = 0; area.contentY = 0; viewMode=0
     }
     function proceed(action) {
@@ -243,15 +262,15 @@ Window {
         return false
     }
     function selectDuration(n) {
-        if (!writing && selected) {send({op:"resize",staff:staff,slot:slot,length:n,dotted:n!==-3 && selected.dotted});return}
-        if(n===-3)dotted=false
+        if (!writing && selected) {send({op:"resize",staff:staff,slot:slot,length:n,dotted:n!==-6 && selected.dotted});return}
+        if(n===-6)dotted=false
         length = n; writing = true
     }
     function writeAt(line, tick, pitch, pause, advance, explicitSign=null) {
         if (tick >= stateData.end) { warning = "Ende des Stücks"; return }
         const existing=stateData.events.find(e=>e.slot===tick && e.staff===line)
         const distance=existing ? existing.ticks : stride
-        if (!send({op:"insert",staff:line,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,alter:explicitSign===null ? accidental:explicitSign})) return
+        if (!send({op:"insert",staff:line,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,triplet:triplet,alter:explicitSign===null ? accidental:explicitSign})) return
         staff = line
         if (!pause) {
             step=pitch; accidental=null
@@ -330,6 +349,7 @@ Window {
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Cut]; onActivated: root.cutNotes() }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
     Shortcut { enabled: root.scoreKeys; sequences: ["Ctrl+Shift+T"]; onActivated: root.editTranspose() }
+    Shortcut { enabled: root.scoreKeys; sequences: ["Ctrl+3"]; onActivated: root.toggleTriplet() }
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
@@ -345,7 +365,7 @@ Window {
         const page=Math.max(0,Math.min(pages-1,Math.floor(activeRow/4)+direction))
         stopPlayback()
         rangeEnd=-1
-        slot=barStart(page*16)
+        slot=rowStart(page*4)
         area.contentY=Math.min(area.contentHeight-area.height,page*(sheet.pageHeight+24))
         keepVisible()
     }
@@ -451,11 +471,12 @@ Window {
         const base=b.numerator+"/"+b.denominator
         meterDialog.first=barOf(slot)
         meterDialog.last=rangeEnd>slot ? barOf(rangeEnd):meterDialog.first
-        meterField.text=input || base+(b.denominator===8 && b.groups.length>1 ? " "+b.groups.join("+"):"")
+        meterField.text=input || base+(b.denominator>=8 && b.groups.length>1 ? " "+b.groups.map(g=>g*b.denominator/192).join("+"):"")
         meterDialog.open()
     }
     Popup {
         id: meterDialog
+        readonly property int unit: proposal.bar && proposal.bar.denominator===16 ? 12:24
         objectName:"meterDialog"
         property int first:0
         property int last:0
@@ -513,14 +534,14 @@ Window {
                     model:meterDialog.proposal.bar ? meterDialog.proposal.bar.groups:[]
                     delegate:Rectangle {
                         required property int modelData
-                        width:Math.max(14,modelData*28);height:22;radius:5;color:root.ink
-                        Text {anchors.centerIn:parent;text:parent.modelData;color:root.surface;font.pixelSize:12}
+                        width:Math.max(14,modelData*7/6);height:22;radius:5;color:root.ink
+                        Text {anchors.centerIn:parent;text:parent.modelData/meterDialog.unit;color:root.surface;font.pixelSize:12}
                     }
                 }
             }
             Text {
                 width:388;height:56;wrapMode:Text.Wrap;color:root.muted;font.pixelSize:12
-                text:meterDialog.proposal.error || (meterDialog.proposal.changed+" Takte ändern sich. Die Taktzahl bleibt erhalten. Die Balkengruppen stehen in Achteln. Beispiel für eigene Gruppen: 7/8 2+2+3.")
+                text:meterDialog.proposal.error || (meterDialog.proposal.changed+" Takte ändern sich. Die Taktzahl bleibt erhalten. Die Balkengruppen stehen in "+(meterDialog.unit===12 ? "Sechzehnteln":"Achteln")+". Beispiel für eigene Gruppen: 7/8 2+2+3.")
             }
             Row {
                 spacing:4
@@ -929,6 +950,12 @@ Window {
             Qt.callLater(root.editTranspose)
             return
         }
+        if(input==="triole" || input==="haltebogen"){
+            commands.close()
+            if(input==="triole")root.toggleTriplet()
+            else root.toggleTie()
+            return
+        }
         if(input==="tonart" || /^(tonart +)?([a-h](is|es|s)?[ -]+(dur|moll|.*isch)|atonal|frei|ohne vorz.*)/.test(input)){
             commands.close()
             Qt.callLater(function(){root.editKey(input.replace(/^tonart */,""))})
@@ -1027,6 +1054,7 @@ Window {
         id: control
         property bool chosen: false
         property bool music: false
+        property bool small: false
         property string hint: text
         width: Math.max(32,label.implicitWidth+20)
         height: 32
@@ -1050,7 +1078,7 @@ Window {
             text: control.text
             color: control.chosen ? (root.dark?"#171717":"white") : root.ink
             font.family: control.music ? "Bravura" : "Inter"
-            font.pixelSize: control.music ? 19 : 13
+            font.pixelSize: control.music ? 19 : control.small ? 11 : 13
             font.weight: control.music ? Font.Normal : Font.Medium
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
@@ -1112,12 +1140,13 @@ Window {
             Tool { text: "Pause"; chosen: root.rest && root.writing; onClicked: {root.rest=!root.rest; root.writing=true} }
             Divider {}
             Repeater {
-                model: ["\ue1d2","\ue1d3","\ue1d5","\ue1d7"]
+                model: ["\ue1d2","\ue1d3","\ue1d5","\ue1d7","\ue1d9","\ue1db","\ue1dd"]
                 delegate: Tool {
                     required property int index
                     required property string modelData
-                    text: modelData; music: true; width: 36
-                    hint: ["Ganze (7)","Halbe (6)","Viertel (5)","Achtel (4)"][index]
+                    visible: index<4 || root.width>=[0,0,0,0,1024,1200,1280][index] || chosen
+                    text: modelData; music: true; width: 32
+                    hint: ["Ganze (7)","Halbe (6)","Viertel (5)","Achtel (4)","Sechzehntel (3)","Zweiunddreißigstel (2)","Vierundsechzigstel (1)"][index]
                     chosen: root.length === -index
                     onClicked: root.selectDuration(-index)
                 }
@@ -1129,17 +1158,19 @@ Window {
                     required property int index
                     required property string modelData
                     visible: root.width>=1024
-                    text: modelData; music: true; width: 32
+                    text: modelData; music: true; width: 30
                     hint: ["Erniedrigen (−)","Auflösen (=)","Erhöhen (+)"][index]
                     chosen: root.writing && root.accidental===index-1
                     onClicked: root.alter(index-1)
                 }
             }
             Tool {text:"·";hint:"Punktierung (.)";chosen:root.writing ? root.dotted:!!root.selected && root.selected.dotted; onClicked:root.toggleDot()}
+            Tool {visible:root.width>=1024;text:"‿";objectName:"tieButton";hint:"Haltebogen (T)";chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
+            Tool {visible:root.width>=1024;text:"3";objectName:"tripletButton";hint:"Triole (⌘3)";chosen:root.writing ? root.triplet:!!root.selected && root.selected.triplet;onClicked:root.toggleTriplet()}
             Tool { text:root.currentBar ? root.currentBar.numerator+"/"+root.currentBar.denominator:"4/4";hint:"Taktart ändern";onClicked:root.editMeter("") }
             Tool { visible:root.width>=1060; objectName:"keyButton"; text:root.currentBar ? root.currentBar.key_name:"C-Dur";hint:"Tonart ändern (/tonart)";onClicked:root.editKey("") }
             Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; onClicked: commands.open() }
-            Tool { visible:root.width>=1200; text:"Transponieren"; hint:"Akkord oder Bereich transponieren (⇧⌘T)"; enabled:!!root.selected; onClicked:root.editTranspose() }
+            Tool { visible:root.width>=1360; text:"Transponieren"; hint:"Akkord oder Bereich transponieren (⇧⌘T)"; enabled:!!root.selected; onClicked:root.editTranspose() }
             Tool { text: "Löschen"; hint: "Notenkopf oder Pause entfernen"; onClicked: root.erase() }
         }
         Row {
@@ -1190,15 +1221,21 @@ Window {
             Row {
                 visible: !!root.selected
                 Repeater {
-                    model: ["1","1/2","1/4","1/8"]
+                    model: ["1","1/2","1/4","1/8","1/16","1/32","1/64"]
                     delegate: Tool {
                         required property int index
                         required property string modelData
-                        text: modelData; width: 64
+                        text: modelData; width: 38; small: true
                         chosen: !!root.selected && root.selected.length===-index
-                        onClicked: root.send({op:"resize",staff:root.staff,slot:root.slot,length:-index,dotted:index!==3 && root.selected.dotted})
+                        onClicked: root.send({op:"resize",staff:root.staff,slot:root.slot,length:-index,dotted:index!==6 && root.selected.dotted})
                     }
                 }
+            }
+            Row {
+                visible: !!root.selected
+                Tool {text:"Punkt";hint:"Punktierung (.)";chosen:!!root.selected && root.selected.dotted;onClicked:root.toggleDot()}
+                Tool {text:"Triole";hint:"Triole (⌘3)";chosen:!!root.selected && root.selected.triplet;onClicked:root.toggleTriplet()}
+                Tool {text:"Haltebogen";hint:"Haltebogen (T)";enabled:root.chosenPitch!==null;chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
             }
             Rectangle {width:268;height:1;color:root.separator}
             Text {text:root.stateData.clip?"Zwischenablage   ·   "+root.stateData.clip.count+" kopiert":"Zwischenablage";color:root.muted}
@@ -1273,7 +1310,8 @@ Window {
                 else {root.rangeEnd=-1; root.staff=key===Qt.Key_Up ? 0:1;root.step=root.staff===0 ? 0:-7}
             }
             else if (key===Qt.Key_Delete || key===Qt.Key_Backspace) root.erase()
-            else if (key>=Qt.Key_4 && key<=Qt.Key_7) root.selectDuration(key-Qt.Key_7)
+            else if (key===Qt.Key_T && !event.isAutoRepeat) root.toggleTie()
+            else if (key>=Qt.Key_1 && key<=Qt.Key_7) root.selectDuration(key-Qt.Key_7)
             else if (key===Qt.Key_Period)root.toggleDot()
             else if (key===Qt.Key_Plus || key===Qt.Key_Equal || key===Qt.Key_Minus) root.alter(key===Qt.Key_Plus ? 1:key===Qt.Key_Minus ? -1:0)
             else if (root.writing && key===Qt.Key_0) root.writeAt(root.staff,root.slot,0,true,true)
@@ -1310,11 +1348,21 @@ Window {
             property var drop: null
             function xPos(t) {
                 const b=root.stateData.bars[root.barOf(t)]
-                return b ? b.origin+(t-b.start)*b.step:190
+                if(!b)return 190
+                const c=b.columns, at=t-b.start
+                let i=1
+                while(i<c.length-1 && c[i][0]<=at)++i
+                return c[i-1][1]+(c[i][1]-c[i-1][1])*(at-c[i-1][0])/(c[i][0]-c[i-1][0])
+            }
+            function tickAt(b,x) {
+                const c=b.columns
+                let i=1
+                while(i<c.length-1 && c[i][1]<=x)++i
+                return c[i-1][0]+(c[i][0]-c[i-1][0])*(x-c[i-1][1])/(c[i][1]-c[i-1][1])
             }
             function yPos(t,l) { return 205+root.rowOf(t)%4*246+l*104+Math.floor(root.rowOf(t)/4)*(pageHeight+24)/unit }
             Repeater {
-                model:root.viewMode===1 ? Math.ceil(root.stateData.bars.length/4):0
+                model:root.viewMode===1 ? root.systems.length:0
                 delegate: Rectangle {
                     required property int index
                     y: (140+index%4*246)*sheet.unit+Math.floor(index/4)*(sheet.pageHeight+24)
@@ -1332,11 +1380,11 @@ Window {
                 color: root.ink; opacity: root.writing ? 1:0.13
             }
             Repeater {
-                model: !root.proof && root.rangeEnd>root.slot && !root.playing ? Math.ceil(root.stateData.bars.length/4):0
+                model: !root.proof && root.rangeEnd>root.slot && !root.playing ? root.systems.length:0
                 delegate: Rectangle {
                     required property int index
-                    readonly property int first: Math.max(root.slot,root.barStart(index*4))
-                    readonly property int last: Math.min(root.rangeEnd,root.barStart(index*4+4)-1)
+                    readonly property int first: Math.max(root.slot,root.rowStart(index))
+                    readonly property int last: Math.min(root.rangeEnd,root.rowStart(index+1)-root.grain)
                     visible: first<=last
                     x: (sheet.xPos(first)-6)*sheet.unit
                     width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
@@ -1345,11 +1393,11 @@ Window {
                 }
             }
             Repeater {
-                model: sheet.drop ? Math.ceil(root.stateData.bars.length/4):0
+                model: sheet.drop ? root.systems.length:0
                 delegate: Rectangle {
                     required property int index
-                    readonly property int first: sheet.drop ? Math.max(sheet.drop.first,root.barStart(index*4)):0
-                    readonly property int last: sheet.drop ? Math.min(sheet.drop.last,root.barStart(index*4+4)-1):-1
+                    readonly property int first: sheet.drop ? Math.max(sheet.drop.first,root.rowStart(index)):0
+                    readonly property int last: sheet.drop ? Math.min(sheet.drop.last,root.rowStart(index+1)-root.grain):-1
                     visible: first<=last
                     x: (sheet.xPos(first)-6)*sheet.unit
                     width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
@@ -1366,7 +1414,7 @@ Window {
             Text {
                 readonly property var pos: sheet.ghost
                 visible: root.writing && !!pos
-                text: root.rest ? ["\ue4e3","\ue4e4","\ue4e5","\ue4e6"][-root.length]
+                text: root.rest ? ["\ue4e3","\ue4e4","\ue4e5","\ue4e6","\ue4e7","\ue4e8","\ue4e9"][-root.length]
                      : root.length===0 ? "\ue0a2":root.length===-1 ? "\ue0a3":"\ue0a4"
                 font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
                 color: root.ink; opacity: 0.4
@@ -1381,15 +1429,16 @@ Window {
                 const line=y>257+246*local ? 1:0
                 const dy=y-(205+local*246+line*104)
                 if (local<0 || local>3 || x>1040 || Math.abs(dy)>52) return null
-                const lead=root.stateData.bars[row*4]
+                const lead=root.stateData.bars[root.systems[row]]
                 if (!lead || x<lead.left) return null
-                const bar=root.stateData.bars.slice(row*4,row*4+4).find(b=>x<=b.right)
+                const bar=root.stateData.bars.slice(root.systems[row],root.systems[row+1]).find(b=>x<=b.right)
                 if(!bar)return null
                 const pitch=(line===0?6:-6)+Math.round(-dy*3/14)
-                const raw=(x-bar.origin-5)/bar.step
-                const snap=root.writing ? root.stride:1
-                const hit=root.stateData.events.find(e=>e.staff===line && e.slot>=bar.start && e.slot<bar.start+bar.ticks && Math.abs(x-xPos(e.slot)-5)<Math.min(12,bar.step/2))
-                if(hit)return {staff:line,slot:hit.slot,pitch:pitch}
+                const raw=tickAt(bar,x-5)
+                const snap=!root.writing ? root.grain:root.triplet ? 3*root.stride:root.stride
+                const near=e=>Math.abs(x-xPos(e.slot)-5)
+                const hit=root.stateData.events.filter(e=>e.staff===line && e.slot>=bar.start && e.slot<bar.start+bar.ticks).reduce((a,b)=>a && near(a)<=near(b) ? a:b,null)
+                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(24,hit.ticks))-xPos(hit.slot))/2))return {staff:line,slot:hit.slot,pitch:pitch}
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
                 return {staff:line,slot:bar.start+t,pitch:pitch}
             }
@@ -1439,9 +1488,9 @@ Window {
                         const page=Math.floor(mouse.y/(sheet.pageHeight+24))
                         const x=mouse.x/sheet.unit, y=(mouse.y-page*(sheet.pageHeight+24))/sheet.unit
                         const row=Math.round((y-257)/246)
-                        if(page*16+row*4<root.stateData.bars.length && row>=0 && row<4 && x>=114 && Math.abs(y-257-246*row)<80 && x<root.stateData.bars[page*16+row*4].left-4){
-                            const bar=root.stateData.bars[page*16+row*4]
-                            root.slot=root.barStart(page*16+row*4)
+                        const bar=row>=0 && row<4 ? root.stateData.bars[root.systems[page*4+row]]:null
+                        if(bar && x>=114 && Math.abs(y-257-246*row)<80 && x<bar.left-4){
+                            root.slot=bar.start
                             if(bar.changed && Math.abs(x-bar.meter_x)<18)root.editMeter("")
                             else root.editKey("")
                             return

@@ -192,6 +192,7 @@ pub(super) fn change(session: &mut DocumentSession, params: &Params) -> Result<V
 #[cfg(test)]
 mod tests {
     use super::*;
+    const E: usize = TickGrid::EIGHTH;
 
     fn ask(editor: &mut Editor, request: Value) -> Value {
         editor.request(request.to_string().as_bytes())
@@ -234,7 +235,7 @@ mod tests {
         let mut e = Editor::new().unwrap();
         set(&mut e, 0, 15, "D-Dur", "keep");
         note(&mut e, 0, 3); // F wird zu Fis
-        let view = note(&mut e, 2, 1); // D bleibt
+        let view = note(&mut e, 2 * E, 1); // D bleibt
         assert_eq!(midi(&e), [66, 62]);
         for sign in ['\u{e260}', '\u{e261}', '\u{e262}'] {
             assert_eq!(glyphs(&view, 0, sign), 0);
@@ -242,12 +243,12 @@ mod tests {
         // Eine Stufe höher bleibt in der Tonart, eine Abweichung wird gezeigt.
         ok(
             &mut e,
-            json!({"op":"move","staff":0,"slot":2,"pitch":1,"delta":2}),
+            json!({"op":"move","staff":0,"slot":2 * E,"pitch":1,"delta":2}),
         );
         assert_eq!(midi(&e), [66, 66]);
         let view = ok(
             &mut e,
-            json!({"op":"move","staff":0,"slot":2,"pitch":3,"delta":0,"alter":0}),
+            json!({"op":"move","staff":0,"slot":2 * E,"pitch":3,"delta":0,"alter":0}),
         );
         assert_eq!(glyphs(&view, 0, '\u{e261}'), 1);
     }
@@ -255,7 +256,7 @@ mod tests {
     #[test]
     fn a_new_signature_keeps_the_sound_and_ends_after_its_range() {
         let mut e = Editor::new().unwrap();
-        for slot in [0, 8, 24] {
+        for slot in [0, 8, 24].map(|slot| slot * E) {
             note(&mut e, slot, 3);
         }
         let before = midi(&e);
@@ -288,7 +289,7 @@ mod tests {
     #[test]
     fn a_passage_moves_to_the_target_key_with_its_signature() {
         let mut e = Editor::new().unwrap();
-        for (slot, pitch) in [(0, 0), (2, 2), (4, 4)] {
+        for (slot, pitch) in [(0, 0), (2 * E, 2), (4 * E, 4)] {
             note(&mut e, slot, pitch);
         }
         assert_eq!(midi(&e), [60, 64, 67]);
@@ -345,11 +346,11 @@ mod tests {
         );
         assert_eq!((keys(&view)[3], &view["dirty"]), ("As-Dur", &json!(false)));
         set(&mut e, 1, 3, "E-Dur", "keep");
-        for (slot, pitch) in [(0, 0), (8, 1)] {
+        for (slot, pitch) in [(0, 0), (8 * E, 1)] {
             note(&mut e, slot, pitch);
         }
         assert_eq!(midi(&e), [60, 63]);
-        let mut request = json!({"op":"transpose","staff":0,"slot":0,"last":8,"number":2,
+        let mut request = json!({"op":"transpose","staff":0,"slot":0,"last":8 * E,"number":2,
             "diatonic":true,"preview":true});
         let mut step = |e: &mut Editor, last: Value| {
             for (key, value) in last.as_object().unwrap() {

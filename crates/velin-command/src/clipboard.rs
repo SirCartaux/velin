@@ -1,7 +1,8 @@
 //! Internal piano clipboard. The source document can be closed after capture.
-//! One explicit voice, including written rests and implicit gaps. Global
-//! marks, linked objects and cross-staff relationships are outside this filter.
-use crate::{CommandGroup, DeleteEventCommand, EditCommand, InsertEventCommand};
+//! One explicit voice, including written rests, implicit gaps, complete
+//! tuplets and ties within the selection. Expression marks stay in place.
+use crate::voice::{VoiceCommand, VoiceEdit};
+use std::collections::HashMap;
 use velin_model::*;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -18,6 +19,9 @@ struct Entry {
 pub struct PianoClip {
     source_staff: usize,
     entries: Vec<Entry>,
+    /// Complete tuplets with their first and exclusive last position.
+    tuplets: Vec<(Tuplet, usize, usize)>,
+    ties: Vec<(ObjectId, ObjectId)>,
     duration: usize,
 }
 
@@ -56,22 +60,6 @@ impl std::fmt::Display for MoveError {
 }
 impl std::error::Error for MoveError {}
 
-fn group(
-    commands: Vec<Box<dyn EditCommand>>,
-    id: &'static str,
-    german: &'static str,
-    english: &'static str,
-) -> std::result::Result<CommandGroup, MoveError> {
-    let mut meta = commands
-        .first()
-        .ok_or_else(|| MoveError::new("Wähle eine Note oder Pause."))?
-        .metadata();
-    meta.id = id;
-    meta.name_german = german;
-    meta.name_english = english;
-    CommandGroup::new(meta, commands).map_err(MoveError::new)
-}
-
 /// Prüft, ob ein Zeitraum frei ist. Eigene Ereignisse zählen nicht mit.
 fn check_free(
     score: &Score,
@@ -80,7 +68,7 @@ fn check_free(
     stop: usize,
     own: &[ObjectId],
 ) -> Result<()> {
-    let grid = EighthGrid::new(score)?;
+    let grid = TickGrid::new(score)?;
     if stop > grid.end() {
         return Err("Zu wenig Platz am Ende. Hänge zuerst Takte an.".into());
     }
@@ -91,8 +79,8 @@ fn check_free(
             if own.contains(&event.id()) {
                 continue;
             }
-            let pos = grid.bounds()[bar] + EighthGrid::ticks(event.offset)?;
-            if pos < stop && target < pos + EighthGrid::ticks(score.event_duration(event)?)? {
+            let pos = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
+            if pos < stop && target < pos + grid.duration(event)? {
                 return Err(format!("Takt {} ist an dieser Stelle belegt.", bar + 1).into());
             }
         }
@@ -110,16 +98,12 @@ pub fn remove_range(
     staff: usize,
     first: usize,
     last: usize,
-) -> std::result::Result<CommandGroup, MoveError> {
+) -> std::result::Result<VoiceCommand, MoveError> {
     let clip = PianoClip::capture(score, staff, first, last).map_err(MoveError::new)?;
-    let delete = |e: &Entry| Box::new(DeleteEventCommand::new(e.source.id())) as _;
-    let commands = clip.entries.iter().map(delete).collect();
-    group(
-        commands,
-        "piano.remove",
-        "Bereich entfernen",
-        "Remove range",
-    )
+    let mut edit = VoiceEdit::new(score);
+    clip.take_from(&mut edit, first).map_err(MoveError::new)?;
+    edit.finish("piano.remove", "Bereich entfernen", "Remove range")
+        .map_err(MoveError::new)
 }
 
 /// Verschiebt einen Bereich in einem Schritt. Alle Identitäten bleiben
@@ -136,59 +120,79 @@ pub fn move_range(
     last: usize,
     to: usize,
     target: usize,
-) -> std::result::Result<CommandGroup, MoveError> {
+) -> std::result::Result<VoiceCommand, MoveError> {
     let clip = PianoClip::capture(score, staff, first, last).map_err(MoveError::new)?;
     let dest = line(score, to).map_err(MoveError::new)?;
-    let grid = EighthGrid::new(score).map_err(MoveError::new)?;
-    let mut commands: Vec<Box<dyn EditCommand>> = Vec::with_capacity(2 * clip.count());
-    let mut inserts: Vec<Box<dyn EditCommand>> = Vec::with_capacity(clip.count());
+    let grid = TickGrid::new(score).map_err(MoveError::new)?;
     let own: Vec<_> = clip.entries.iter().map(|e| e.source.id()).collect();
-    for entry in &clip.entries {
-        let start = target + entry.start;
-        if start + entry.ticks > grid.end() {
+    let bar_error = |bar: usize| MoveError {
+        message: format!("Ein Notenwert reicht über Takt {} hinaus.", bar + 1),
+        barline: true,
+    };
+    // Eine Teilung bleibt immer in einem Takt.
+    let spans = clip.tuplets.iter().map(|t| (t.1, t.2));
+    for (start, end) in clip
+        .entries
+        .iter()
+        .map(|e| (e.start, e.start + e.ticks))
+        .chain(spans)
+    {
+        if target + end > grid.end() {
             return Err(MoveError::new(
                 "Zu wenig Platz am Ende. Hänge zuerst Takte an.",
             ));
         }
-        let (bar, offset) = grid.locate(start).map_err(MoveError::new)?;
-        if start + entry.ticks > grid.bounds()[bar + 1] {
-            return Err(MoveError {
-                message: format!("Ein Notenwert reicht über Takt {} hinaus.", bar + 1),
-                barline: true,
-            });
+        let bar = grid.locate(target + start).map_err(MoveError::new)?.0;
+        if target + end > grid.bounds()[bar + 1] {
+            return Err(bar_error(bar));
         }
-        let mut event = entry.source.clone();
-        event.staff_id = dest.id();
-        event.measure_id = dest.measures[bar].measure_id;
-        event.offset = offset;
-        commands.push(Box::new(DeleteEventCommand::new(event.id())));
-        inserts.push(Box::new(InsertEventCommand::new(event)));
     }
     check_free(score, dest, target, target + clip.duration, &own).map_err(MoveError::new)?;
-    commands.append(&mut inserts);
-    group(commands, "piano.move", "Noten verschieben", "Move notes")
+    let mut edit = VoiceEdit::new(score);
+    let place = |edit: &mut VoiceEdit<'_>| -> Result<()> {
+        clip.take_from(edit, first)?;
+        for entry in &clip.entries {
+            let (bar, offset) = grid.locate(target + entry.start)?;
+            let mut event = entry.source.clone();
+            event.staff_id = dest.id();
+            event.measure_id = dest.measures[bar].measure_id;
+            event.offset = offset;
+            edit.events_mut(to, bar)?.push(event);
+        }
+        for (source, start, end) in &clip.tuplets {
+            let tuplet = edit.tuplets.iter_mut().find(|t| t.id() == source.id());
+            let tuplet = tuplet.ok_or("Die Teilung fehlt.")?;
+            tuplet.staff_id = dest.id();
+            tuplet.start = grid.anchor(target + start)?;
+            tuplet.end = grid.anchor(target + end)?;
+        }
+        Ok(())
+    };
+    place(&mut edit).map_err(MoveError::new)?;
+    edit.finish("piano.move", "Noten verschieben", "Move notes")
+        .map_err(MoveError::new)
 }
 
 impl PianoClip {
     /// Select both boundary onsets and preserve all gaps between them.
     pub fn capture(score: &Score, staff: usize, first: usize, last: usize) -> Result<Self> {
-        let grid = EighthGrid::new(score)?;
+        let grid = TickGrid::new(score)?;
         let source = line(score, staff)?;
         let mut entries = Vec::new();
         let lo = grid.locate(first)?.0;
         let hi = grid.locate(last)?.0;
         for bar in lo..=hi {
             for event in &source.measures[bar].voices.voices[0] {
-                let start = grid.bounds()[bar] + EighthGrid::ticks(event.offset)?;
+                let start = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
                 if !(first..=last).contains(&start) {
                     continue;
                 }
-                if !event.tuplet_ids.is_empty() || !event.grace.is_empty() {
+                if event.tuplet_ids.len() > 1 || !event.grace.is_empty() {
                     return Err("Diese Gruppe kann noch nicht kopiert werden.".into());
                 }
                 entries.push(Entry {
                     start: start - first,
-                    ticks: EighthGrid::ticks(score.event_duration(event)?)?,
+                    ticks: grid.duration(event)?,
                     source: event.clone(),
                 });
             }
@@ -200,11 +204,59 @@ impl PianoClip {
         if entries[0].start != 0 || first + end.start != last {
             return Err("Anfang und Ende müssen auf einem Einsatz liegen.".into());
         }
+        let duration = end.start + end.ticks;
+        let mut tuplets = Vec::new();
+        for tuplet in &score.tuplets {
+            if !entries
+                .iter()
+                .any(|e| e.source.tuplet_ids.contains(&tuplet.id()))
+            {
+                continue;
+            }
+            let (from, to) = (grid.position(tuplet.start)?, grid.position(tuplet.end)?);
+            if from < first || to > first + duration {
+                return Err("Wähle die Triole vollständig aus.".into());
+            }
+            tuplets.push((tuplet.clone(), from - first, to - first));
+        }
+        let mut heads = std::collections::HashSet::new();
+        for entry in &entries {
+            if let EventKind::Chord { heads: list } = &entry.source.kind {
+                heads.extend(list.iter().map(NoteHead::id));
+            }
+        }
+        let ties = score.marks.iter().filter_map(|m| match m.anchor {
+            MarkAnchor::TwoHeads { first, second }
+                if m.kind == MarkKind::Tie && heads.contains(&first) && heads.contains(&second) =>
+            {
+                Some((first, second))
+            }
+            _ => None,
+        });
         Ok(Self {
             source_staff: staff,
-            duration: end.start + end.ticks,
+            duration,
+            ties: ties.collect(),
+            tuplets,
             entries,
         })
+    }
+    /// Remove the captured events from their own staff.
+    fn take_from(&self, edit: &mut VoiceEdit<'_>, first: usize) -> Result<()> {
+        let bars: Vec<usize> = {
+            let grid = TickGrid::new(edit.score())?;
+            let at = |e: &Entry| grid.locate(first + e.start).map(|l| l.0);
+            self.entries
+                .iter()
+                .map(at)
+                .collect::<std::result::Result<_, _>>()?
+        };
+        for (entry, bar) in self.entries.iter().zip(bars) {
+            let id = entry.source.id();
+            edit.events_mut(self.source_staff, bar)?
+                .retain(|e| e.id() != id);
+        }
+        Ok(())
     }
     /// Index of the captured source staff.
     pub fn source_staff(&self) -> usize {
@@ -214,7 +266,7 @@ impl PianoClip {
     pub fn count(&self) -> usize {
         self.entries.len()
     }
-    /// Duration in eighths, including the complete final event.
+    /// Duration in ticks, including the complete final event.
     pub fn duration(&self) -> usize {
         self.duration
     }
@@ -227,28 +279,49 @@ impl PianoClip {
         target: usize,
         scale: i8,
         order: u64,
-    ) -> Result<(CommandGroup, usize)> {
+    ) -> Result<(VoiceCommand, usize)> {
         let scaled = |n: usize| -> Result<usize> {
             match scale {
                 0 => Ok(n),
                 -1 if n.is_multiple_of(2) => Ok(n / 2),
                 1 => Ok(n * 2),
-                _ => Err("Diese Skalierung passt nicht ins Achtelraster.".into()),
+                _ => Err("Diese Skalierung ergibt zu kurze Notenwerte.".into()),
             }
         };
-        let grid = EighthGrid::new(score)?;
+        let grid = TickGrid::new(score)?;
         let dest = line(score, staff)?;
         let stop = target + scaled(self.duration)?;
         check_free(score, dest, target, stop, &[])?;
-        let mut commands: Vec<Box<dyn EditCommand>> = Vec::with_capacity(self.count());
+        let mut edit = VoiceEdit::new(score);
         let mut last = target;
+        let mut tuplets = HashMap::new();
+        for (source, start, end) in &self.tuplets {
+            let (start, end) = (target + scaled(*start)?, target + scaled(*end)?);
+            let bar = grid.locate(start)?.0;
+            if end > grid.bounds()[bar + 1] {
+                return Err(format!("Eine Triole reicht über Takt {} hinaus.", bar + 1).into());
+            }
+            let mut copy = Tuplet::new(
+                ObjectId::new_v4()?,
+                dest.id(),
+                VoiceNumber::ONE,
+                grid.anchor(start)?,
+                grid.anchor(end)?,
+                source.ratio,
+                NoteValue::new(source.base_unit.exponent() + scale)?,
+            );
+            copy.bracket = source.bracket;
+            copy.number_format = source.number_format;
+            tuplets.insert(source.id(), copy.id());
+            edit.tuplets.push(copy);
+        }
+        let mut heads_by_source = HashMap::new();
         for (i, e) in self.entries.iter().enumerate() {
             last = target + scaled(e.start)?;
             let (bar, offset) = grid.locate(last)?;
             let power = e.source.base_value.exponent() + scale;
-            if !(-3..=0).contains(&power) || (power == -3 && e.source.dots == Dots::ONE) {
-                return Err("Der skalierte Notenwert liegt außerhalb des Achtelrasters.".into());
-            }
+            TickGrid::value(power, e.source.dots == Dots::ONE)
+                .map_err(|_| "Der skalierte Notenwert liegt außerhalb der Klavieransicht.")?;
             if last + scaled(e.ticks)? > grid.bounds()[bar + 1] {
                 return Err(format!("Ein Notenwert reicht über Takt {} hinaus.", bar + 1).into());
             }
@@ -269,6 +342,7 @@ impl PianoClip {
                             creation_order,
                         );
                         copy.accidental = h.accidental;
+                        heads_by_source.insert(h.id(), copy.id());
                         copies.push(copy);
                     }
                     EventKind::Chord { heads: copies }
@@ -287,12 +361,17 @@ impl PianoClip {
             })?;
             inserted.playback = e.source.playback;
             inserted.execution = e.source.execution;
-            commands.push(Box::new(InsertEventCommand::new(inserted)));
+            for id in &e.source.tuplet_ids {
+                inserted.tuplet_ids.push(tuplets[id]);
+            }
+            edit.events_mut(staff, bar)?.push(inserted);
         }
-        let mut meta = commands[0].metadata();
-        meta.id = "piano.paste";
-        meta.name_german = "Noten einsetzen";
-        meta.name_english = "Paste notes";
-        Ok((CommandGroup::new(meta, commands)?, last))
+        for (first, second) in &self.ties {
+            edit.tie(heads_by_source[first], heads_by_source[second], order)?;
+        }
+        Ok((
+            edit.finish("piano.paste", "Noten einsetzen", "Paste notes")?,
+            last,
+        ))
     }
 }

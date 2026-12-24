@@ -168,7 +168,7 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
     }
     let (operation, name) = params.operation()?;
     let score = &document.scores[0];
-    let grid = EighthGrid::new(score)?;
+    let grid = TickGrid::new(score)?;
     let staff = score.instruments[0]
         .staves
         .get(params.staff)
@@ -186,7 +186,7 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
     let mut rests = 0;
     for bar in first_bar..=last_bar {
         for event in &staff.measures[bar].voices.voices[0] {
-            let at = grid.bounds()[bar] + EighthGrid::ticks(event.offset)?;
+            let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
             if (params.slot..=params.last).contains(&at) {
                 rests += usize::from(matches!(event.kind, EventKind::Rest(_)));
                 events.push(event.id());
@@ -236,6 +236,7 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
 #[cfg(test)]
 mod tests {
     use super::*;
+    const E: usize = TickGrid::EIGHTH;
 
     fn insert(
         e: &mut Editor,
@@ -244,14 +245,15 @@ mod tests {
         pitch: Option<i8>,
         alter: i8,
     ) -> Result<()> {
-        e.edit(Request::Insert {
+        e.edit(Request::Insert(notes::Insert {
+            triplet: false,
             staff,
             slot,
             pitch,
             alter: Some(alter),
             length: -2,
             dotted: false,
-        })
+        }))
     }
     fn send(e: &mut Editor, command: Value) -> Value {
         e.request(command.to_string().as_bytes())
@@ -288,8 +290,8 @@ mod tests {
         for pitch in [0, 2, 4] {
             insert(&mut e, 0, 0, Some(pitch), 0)?;
         }
-        insert(&mut e, 0, 2, None, 0)?;
-        insert(&mut e, 0, 4, Some(0), 0)?;
+        insert(&mut e, 0, 2 * E, None, 0)?;
+        insert(&mut e, 0, 4 * E, Some(0), 0)?;
         insert(&mut e, 1, 0, Some(-14), 0)?;
         expression::command(&mut e.session, 0, 0, None, "mf")?;
         e.session.mark_saved();
@@ -357,14 +359,14 @@ mod tests {
     #[test]
     fn diatonic_step_and_descent_across_the_octave() -> Result<()> {
         let mut e = Editor::new()?;
-        for (slot, pitch) in [(0, 2), (2, 0), (4, 6)] {
+        for (slot, pitch) in [(0, 2), (2 * E, 0), (4 * E, 6)] {
             insert(&mut e, 0, slot, Some(pitch), 0)?;
         }
         let state = apply(&mut e, with(request(0, 0, 2, ""), "diatonic", json!(true)));
         assert_eq!(state["events"][0]["pitches"], json!([3]));
         assert_eq!(state["events"][0]["alterations"], json!([0]));
         // C4 und H4 eine kleine Sekunde abwärts ergeben H3 und Ais4.
-        let down = with(request(2, 4, 2, "minor"), "down", json!(true));
+        let down = with(request(2 * E, 4 * E, 2, "minor"), "down", json!(true));
         let preview = send(&mut e, down.clone());
         assert_eq!(preview["examples"][0]["after"], "H3");
         assert_eq!(preview["examples"][1]["after"], "A♯4");
@@ -388,10 +390,10 @@ mod tests {
             (1, 126, Some(-7)),
             (1, 130, Some(-5)),
         ] {
-            insert(&mut e, staff, slot, pitch, 0)?;
+            insert(&mut e, staff, slot * E, pitch, 0)?;
         }
         let before = e.snapshot()?;
-        let command = request(126, 130, 3, "minor");
+        let command = request(126 * E, 130 * E, 3, "minor");
         let preview = send(&mut e, command.clone());
         assert_eq!(
             (&preview["heads"], &preview["rests"]),
@@ -429,15 +431,15 @@ mod tests {
     fn outdated_previews_and_view_limits_change_nothing() -> Result<()> {
         let mut e = Editor::new()?;
         insert(&mut e, 0, 0, Some(0), 0)?;
-        insert(&mut e, 0, 8, Some(6), 1)?;
-        insert(&mut e, 0, 16, Some(20), 0)?;
-        insert(&mut e, 0, 24, None, 0)?;
-        insert(&mut e, 0, 32, Some(0), 0)?;
-        insert(&mut e, 0, 32, Some(1), -1)?;
+        insert(&mut e, 0, 8 * E, Some(6), 1)?;
+        insert(&mut e, 0, 16 * E, Some(20), 0)?;
+        insert(&mut e, 0, 24 * E, None, 0)?;
+        insert(&mut e, 0, 32 * E, Some(0), 0)?;
+        insert(&mut e, 0, 32 * E, Some(1), -1)?;
         let before = e.session.document().clone();
         let revision = e.session.revision();
         // Doppelkreuz: gesamter Bereich abgelehnt, Takt und Ausweg benannt.
-        let sharp = request(0, 8, 2, "major");
+        let sharp = request(0, 8 * E, 2, "major");
         let problem = send(&mut e, sharp.clone())["problem"].clone();
         assert_eq!(problem["bar"], 2);
         assert!(
@@ -455,16 +457,20 @@ mod tests {
         let simple = with(sharp, "spelling", json!("simple"));
         assert_eq!(send(&mut e, simple)["examples"][1]["after"], "D5");
         assert_eq!(
-            send(&mut e, request(16, 16, 3, "major"))["problem"]["bar"],
+            send(&mut e, request(16 * E, 16 * E, 3, "major"))["problem"]["bar"],
             3
         );
-        assert!(send(&mut e, request(24, 24, 3, "major"))["problem"]["cause"].is_string());
+        assert!(send(&mut e, request(24 * E, 24 * E, 3, "major"))["problem"]["cause"].is_string());
         // C4 und Des4 fielen bei freier Schreibweise auf eine Stufe.
-        let close = with(request(32, 32, 2, "major"), "spelling", json!("simple"));
+        let close = with(
+            request(32 * E, 32 * E, 2, "major"),
+            "spelling",
+            json!("simple"),
+        );
         assert_eq!(send(&mut e, close)["problem"]["bar"], 5);
         for bad in [
-            request(1, 1, 2, "major"),
-            request(999, 999, 2, "major"),
+            request(E, E, 2, "major"),
+            request(999 * E, 999 * E, 2, "major"),
             request(0, 0, 3, "perfect"),
             request(0, 0, 9, "major"),
             with(request(0, 0, 1, ""), "diatonic", json!(true)),
@@ -478,13 +484,13 @@ mod tests {
         let good = request(0, 0, 2, "major");
         let token = send(&mut e, good.clone())["token"].clone();
         let commit = with(with(good, "preview", json!(false)), "token", token);
-        insert(&mut e, 0, 40, Some(0), 0)?;
+        insert(&mut e, 0, 40 * E, Some(0), 0)?;
         let current = e.session.document().clone();
         assert!(send(&mut e, commit.clone())["error"].is_string());
         assert_eq!(e.session.document(), &current);
         // Ein anderes Dokument darf dieselbe Revisionsnummer tragen.
         let mut other = Editor::new()?;
-        for slot in [0, 2, 4, 6, 8, 10] {
+        for slot in [0, 2, 4, 6, 8, 10].map(|slot| slot * E) {
             insert(&mut other, 0, slot, Some(0), 0)?;
         }
         assert_eq!(other.session.revision(), revision);
@@ -495,12 +501,12 @@ mod tests {
     #[test]
     fn a_full_length_hand_moves_in_one_step() -> Result<()> {
         let mut e = Editor::create(256, "4/4", "Lang")?;
-        for slot in (0..2048).step_by(2) {
-            insert(&mut e, 0, slot, Some((slot / 2 % 7) as i8), 0)?;
+        for slot in (0..2048 * E).step_by(2 * E) {
+            insert(&mut e, 0, slot, Some((slot / (2 * E) % 7) as i8), 0)?;
         }
         let before = e.session.document().clone();
         let started = std::time::Instant::now();
-        let command = request(0, 2046, 5, "perfect");
+        let command = request(0, 2046 * E, 5, "perfect");
         let preview = send(&mut e, command.clone());
         let previewed = started.elapsed();
         assert_eq!(preview["heads"], 1024);

@@ -10,7 +10,10 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Ausschneiden, Bereich löschen und Verschieben (D05): `move_range` und `remove_range` in `crates/velin-command/src/clipboard.rs`, Anfragen in `crates/velin-ui-bridge/src/editor/range.rs`. IDs bleiben beim Verschieben erhalten, jeder Vorgang ist ein Undo-Schritt. Ausdruckszeichen wandern nicht mit.
 - Tonarten (DEC-0034): Lehre in `crates/velin-notation/src/key.rs`, Befehl `SetKeyCommand`, Ansicht in `crates/velin-ui-bridge/src/editor/key.rs`, Vorzeichnung und Platzbedarf in `velin-layout`, Dialog `keyDialog`. Eingabe, Versetzungszeichen, Tonstufen und Schreibweise folgen der Tonart am Ort.
 - Offen bei Tonarten: lokale Tonart je Zeile oder Instrument, eigene Vorzeichnungen, Wechsel mitten im Takt, Vorankündigung am Systemende, Anzeigeregel „Nur neue Vorzeichnung“.
-- Nächster Schritt: Ablösung des Achtelrasters (Sechzehntel, Triolen, Haltebögen über Taktstriche), danach mehrere Stimmen und Instrumente.
+- Feiner Rhythmus (DEC-0035): `TickGrid` in `velin-model` (192 Schritte je Ganze) ersetzt das Achtelraster in Editor, Satz und Wiedergabe. `VoiceEdit` und `VoiceCommand` in `crates/velin-command/src/voice.rs` tauschen Takte einer Stimme samt Haltebögen und Teilungen in einem Schritt. Eingabe in `crates/velin-ui-bridge/src/editor/notes.rs`. `layout_systems` in `velin-layout` bestimmt Spalten und Umbruch, die Oberfläche liest `row`, `first` und `columns` je Takt.
+- Alle Positionen der JSON-Schnittstelle (`slot`, `last`, `target`, `end`, `ticks`) zählen in diesen Schritten, eine Achtel sind 24.
+- Offen beim Rhythmus: andere Teilungen, mehrfache Punkte, Rhythmen neu gruppieren, Freigabe gebundener und freier Noten nach W10.09, getrennte Haltekette, offene Bögen.
+- Nächster Schritt: mehrere Stimmen je Zeile, danach Instrumente statt des festen Klaviers.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

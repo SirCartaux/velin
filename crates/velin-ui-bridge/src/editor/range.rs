@@ -3,7 +3,7 @@ use super::{Editor, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use velin_command::{PianoClip, move_range, remove_range};
-use velin_model::EighthGrid;
+use velin_model::TickGrid;
 
 #[derive(Deserialize)]
 pub(super) struct Cut {
@@ -42,17 +42,36 @@ impl Editor {
         Ok(())
     }
 
+    /// Achtelweise, bei kürzeren Werten im Bereich entsprechend feiner.
+    fn step_width(&self, shift: &Shift) -> Result<usize> {
+        let score = &self.session.document().scores[0];
+        let grid = TickGrid::new(score)?;
+        let line = &score.instruments[0].staves;
+        let line = line.get(shift.staff).ok_or("Ungültige Klavierzeile.")?;
+        let mut unit = TickGrid::EIGHTH;
+        for bar in grid.locate(shift.slot)?.0..=grid.locate(shift.last)?.0 {
+            for event in &line.measures[bar].voices.voices[0] {
+                let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
+                if (shift.slot..=shift.last).contains(&at) && event.tuplet_ids.is_empty() {
+                    unit = unit.min(TickGrid::value(event.base_value.exponent(), false)?);
+                }
+            }
+        }
+        Ok(unit)
+    }
+
     /// Verschiebt den Bereich und liefert die neue Auswahl.
     pub(super) fn shift(&mut self, shift: &Shift) -> Result<Value> {
         let score = &self.session.document().scores[0];
         let (first, last) = (shift.slot, shift.last);
         let to = shift.to.unwrap_or(shift.staff);
-        let end = EighthGrid::new(score)?.end();
+        let end = TickGrid::new(score)?.end();
         let mut target = shift.target.unwrap_or(first);
+        let unit = isize::try_from(self.step_width(shift)?)?;
         let command = loop {
             if shift.step != 0 {
                 target = target
-                    .checked_add_signed(isize::from(shift.step.signum()))
+                    .checked_add_signed(isize::from(shift.step.signum()) * unit)
                     .filter(|&target| target < end)
                     .ok_or("In dieser Richtung ist kein Platz mehr.")?;
             }
@@ -73,6 +92,7 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    const E: usize = TickGrid::EIGHTH;
 
     fn ask(editor: &mut Editor, request: Value) -> Value {
         editor.request(request.to_string().as_bytes())
@@ -102,14 +122,14 @@ mod tests {
     #[test]
     fn moving_keeps_identities_and_is_one_undo_step() -> Result<()> {
         let mut editor = Editor::new()?;
-        let start = fill(&mut editor, &[(0, 0, -2), (2, 2, -2), (4, 4, -3)]);
+        let start = fill(&mut editor, &[(0, 0, -2), (2 * E, 2, -2), (4 * E, 4, -3)]);
         let before = ids(&editor);
         // Ziel und Quelle dürfen sich überlappen.
         let moved = ask(
             &mut editor,
-            json!({"op":"shift","staff":0,"slot":0,"last":4,"step":1}),
+            json!({"op":"shift","staff":0,"slot":0,"last":4 * E,"step":1}),
         );
-        assert_eq!(moved["selection"], json!({"staff":0,"slot":1,"last":5}));
+        assert_eq!(moved["selection"], json!({"staff":0,"slot":E,"last":5 * E}));
         assert_eq!(ids(&editor), before);
         assert_eq!(
             ask(&mut editor, json!({"op":"undo"}))["events"],
@@ -118,10 +138,10 @@ mod tests {
 
         let moved = ask(
             &mut editor,
-            json!({"op":"shift","staff":0,"slot":0,"last":4,"to":1,"target":32}),
+            json!({"op":"shift","staff":0,"slot":0,"last":4 * E,"to":1,"target":32 * E}),
         );
         assert_eq!(moved["events"][0]["staff"], 1);
-        assert_eq!(moved["events"][2]["slot"], 36);
+        assert_eq!(moved["events"][2]["slot"], 36 * E);
         assert_eq!(ids(&editor), before);
         assert_eq!(
             ask(&mut editor, json!({"op":"undo"}))["events"],
@@ -133,19 +153,19 @@ mod tests {
     #[test]
     fn steps_skip_barlines_but_never_other_notes() -> Result<()> {
         let mut editor = Editor::new()?;
-        let start = fill(&mut editor, &[(6, 0, -2), (12, 1, -2)]);
-        let step = |editor: &mut Editor, slot: i32, step: i32| {
+        let start = fill(&mut editor, &[(6 * E, 0, -2), (12 * E, 1, -2)]);
+        let step = |editor: &mut Editor, slot: usize, step: i32| {
             ask(
                 editor,
                 json!({"op":"shift","staff":0,"slot":slot,"last":slot,"step":step}),
             )
         };
-        assert_eq!(step(&mut editor, 6, 1)["selection"]["slot"], 8);
-        assert_eq!(step(&mut editor, 8, -1)["selection"]["slot"], 6);
-        for slot in [6, 8, 9] {
+        assert_eq!(step(&mut editor, 6 * E, 1)["selection"]["slot"], 8 * E);
+        assert_eq!(step(&mut editor, 8 * E, -1)["selection"]["slot"], 6 * E);
+        for slot in [6, 8, 9].map(|slot| slot * E) {
             step(&mut editor, slot, 1);
         }
-        let blocked = step(&mut editor, 10, 1);
+        let blocked = step(&mut editor, 10 * E, 1);
         assert_eq!(blocked["error"], "Takt 2 ist an dieser Stelle belegt.");
         for _ in 0..5 {
             ask(&mut editor, json!({"op":"undo"}));
@@ -161,8 +181,11 @@ mod tests {
     #[test]
     fn cutting_fills_the_clipboard_and_removing_does_not() -> Result<()> {
         let mut editor = Editor::new()?;
-        let start = fill(&mut editor, &[(0, 0, -2), (2, 2, -2), (4, 4, -2)]);
-        let removed = ask(&mut editor, json!({"op":"cut","staff":0,"slot":0,"last":2}));
+        let start = fill(&mut editor, &[(0, 0, -2), (2 * E, 2, -2), (4 * E, 4, -2)]);
+        let removed = ask(
+            &mut editor,
+            json!({"op":"cut","staff":0,"slot":0,"last":2 * E}),
+        );
         assert_eq!(removed["events"].as_array().map(Vec::len), Some(1));
         assert_eq!(removed["clip"], Value::Null);
         assert_eq!(
@@ -171,14 +194,14 @@ mod tests {
         );
         let cut = ask(
             &mut editor,
-            json!({"op":"cut","staff":0,"slot":0,"last":2,"keep":true}),
+            json!({"op":"cut","staff":0,"slot":0,"last":2 * E,"keep":true}),
         );
         assert_eq!(cut["clip"]["count"], 2);
-        let pasted = ask(&mut editor, json!({"op":"paste","staff":1,"slot":8}));
+        let pasted = ask(&mut editor, json!({"op":"paste","staff":1,"slot":8 * E}));
         assert_eq!(pasted["events"].as_array().map(Vec::len), Some(3));
         let failed = ask(
             &mut editor,
-            json!({"op":"cut","staff":0,"slot":0,"last":3,"keep":true}),
+            json!({"op":"cut","staff":0,"slot":0,"last":3 * E,"keep":true}),
         );
         assert!(failed["error"].is_string());
         assert_eq!(ask(&mut editor, json!({"op":"state"}))["clip"]["count"], 2);

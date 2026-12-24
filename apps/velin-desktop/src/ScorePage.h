@@ -22,6 +22,15 @@ class ScorePage final : public QQuickPaintedItem {
     void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
     void rebuildTitle();
     QJsonArray m_plans, m_marks, m_geometry;
+    /// Takte eines Systems: erster Takt und Anzahl.
+    struct System {
+        int first;
+        int count;
+    };
+    QList<System> m_systems;
+    QList<int> m_starts, m_rows;
+    int rowStart(int row) const;
+    void drawSystem(QPainterPath& lines, int row);
     int barIndex(int slot) const;
     int barStart(int bar) const;
     qreal column(int slot) const;

@@ -9,11 +9,11 @@ pub(super) fn parse(input: &str) -> Result<TimeSignature> {
     let (top, bottom) = parts.next().and_then(|p| p.split_once('/')).ok_or(syntax)?;
     let count = top.parse::<u16>().map_err(|_| syntax)?;
     let denominator = bottom.parse::<u16>().map_err(|_| syntax)?;
-    if !matches!(denominator, 2 | 4 | 8)
+    if !matches!(denominator, 2 | 4 | 8 | 16)
         || count == 0
         || u32::from(count) * 8 > 12 * u32::from(denominator)
     {
-        return Err("Nenner 2, 4 oder 8 und höchstens zwölf Achtel je Takt wählen.".into());
+        return Err("Nenner 2, 4, 8 oder 16 und höchstens zwölf Achtel je Takt wählen.".into());
     }
     let rest = parts.collect::<String>();
     if rest.is_empty() {
@@ -24,7 +24,7 @@ pub(super) fn parse(input: &str) -> Result<TimeSignature> {
         .map(|s| s.parse::<u16>().map(|n| (n, denominator)))
         .collect::<std::result::Result<_, _>>()
         .map_err(|_| syntax)?;
-    if groups.len() > 12
+    if groups.len() > 24
         || groups.iter().any(|g| g.0 == 0)
         || groups.iter().map(|g| u32::from(g.0)).sum::<u32>() != u32::from(count)
     {
@@ -36,30 +36,34 @@ pub(super) fn parse(input: &str) -> Result<TimeSignature> {
 pub(super) fn bar(meter: &TimeSignature, start: usize) -> Result<Bar> {
     let items = meter.groups();
     let denominator = items[0].denominator();
-    if !matches!(denominator, 2 | 4 | 8) || items.iter().any(|m| m.denominator() != denominator) {
+    if !matches!(denominator, 2 | 4 | 8 | 16)
+        || items.iter().any(|m| m.denominator() != denominator)
+    {
         return Err("Gemischte Nenner werden in der Klavieransicht noch nicht unterstützt.".into());
     }
-    let unit = (8 / denominator) as u8;
-    let ticks = EighthGrid::ticks(meter.duration())?;
-    if !(1..=12).contains(&ticks) {
+    let unit = velin_layout::WHOLE / denominator;
+    let ticks = TickGrid::ticks(meter.duration())?;
+    if !(1..=TickGrid::MAX_BAR).contains(&ticks) {
         return Err("Taktlänge außerhalb der Klavieransicht".into());
     }
-    let count = ticks as u8 / unit;
+    let count = ticks as u16 / unit;
     let groups = if items.len() > 1 {
-        items.iter().map(|g| g.count() as u8 * unit).collect()
-    } else if denominator == 8 {
-        match count {
-            3 | 6 | 9 | 12 => vec![3; usize::from(count / 3)],
-            5 => vec![2, 3],
-            7 => vec![2, 2, 3],
-            11 => vec![2, 2, 2, 2, 3],
-            1 => vec![1],
-            _ => vec![2; usize::from(count / 2)],
+        items.iter().map(|g| g.count() * unit).collect()
+    } else if denominator >= 8 && count > 1 {
+        // Dreiergruppen, sonst Paare mit einer Dreiergruppe am Ende.
+        let mut groups = if count.is_multiple_of(3) {
+            vec![3 * unit; usize::from(count / 3)]
+        } else {
+            vec![2 * unit; usize::from(count / 2)]
+        };
+        if !count.is_multiple_of(3) && count % 2 == 1 {
+            *groups.last_mut().ok_or("Ungültige Zählgruppen")? += unit;
         }
+        groups
     } else {
         vec![unit; usize::from(count)]
     };
-    Ok(Bar::new(start, groups, count.into(), denominator)?)
+    Ok(Bar::new(start, groups, count, denominator)?)
 }
 pub(super) fn change(
     session: &mut DocumentSession,
@@ -115,28 +119,30 @@ pub(super) fn change(
 #[cfg(test)]
 mod tests {
     use super::*;
+    const E: usize = TickGrid::EIGHTH;
     #[test]
     fn mixed_meters_preserve_music_and_audio_positions() -> Result<()> {
         let mut editor = Editor::new()?;
-        for slot in [0, 8, 16] {
-            editor.edit(Request::Insert {
+        for slot in [0, 8, 16].map(|slot| slot * E) {
+            editor.edit(Request::Insert(notes::Insert {
+                triplet: false,
                 dotted: false,
                 staff: 0,
                 slot,
                 pitch: Some(2),
                 alter: None,
                 length: -2,
-            })?;
+            }))?;
         }
-        expression::command(&mut editor.session, 0, 8, None, "mf")?;
+        expression::command(&mut editor.session, 0, 8 * E, None, "mf")?;
         let initial = editor.snapshot()?;
         let preview = change(&mut editor.session, 0, 1, "7/8 2+2+3", true)?;
         assert_eq!(preview["changed"], 2);
         assert_eq!(editor.snapshot()?, initial);
         change(&mut editor.session, 0, 1, "7/8 2+2+3", false)?;
         let mixed = editor.snapshot()?;
-        assert_eq!(mixed["events"][2]["slot"], 14);
-        assert_eq!(mixed["marks"][0]["slot"], 7);
+        assert_eq!(mixed["events"][2]["slot"], 14 * E);
+        assert_eq!(mixed["marks"][0]["slot"], 7 * E);
         let plan =
             velin_playback::Timeline::piano(&editor.session.document().scores[0], 0, 1., None)?;
         assert_eq!(plan.notes[2].start, 168000);
@@ -155,15 +161,16 @@ mod tests {
     #[test]
     fn reject_invalid_changes_before_mutating() -> Result<()> {
         let mut editor = Editor::new()?;
-        editor.edit(Request::Insert {
+        editor.edit(Request::Insert(notes::Insert {
+            triplet: false,
             dotted: false,
             staff: 0,
-            slot: 6,
+            slot: 6 * E,
             pitch: None,
             alter: None,
             length: -2,
-        })?;
-        expression::command(&mut editor.session, 0, 14, None, "ff")?;
+        }))?;
+        expression::command(&mut editor.session, 0, 14 * E, None, "ff")?;
         let before = editor.snapshot()?;
         for (index, input) in [
             (0, "3/4"),
