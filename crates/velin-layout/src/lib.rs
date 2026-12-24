@@ -6,7 +6,7 @@ mod grace;
 mod place;
 mod sign;
 pub use grace::Grace;
-pub use place::{Arc, End, FIRST, Outline, Sheet, System};
+pub use place::{Arc, End, FIRST, Frames, Outline, Sheet, System};
 use serde::Serialize;
 pub use sign::Sign;
 use std::borrow::Cow;
@@ -114,6 +114,19 @@ pub struct Bar {
     /// Width against the usual one, 1 by default.
     #[serde(skip)]
     pub stretch: f64,
+    /// Free width in front of this bar, the staves pause there.
+    #[serde(skip_serializing_if = "none")]
+    pub gap: f64,
+    /// Opens a movement: signatures start afresh.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub opens: bool,
+    /// The system starting here shows the full names of its instruments.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub fresh: bool,
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn none(width: &f64) -> bool {
+    *width == 0.
 }
 /// Whether a system starts in front of a bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -218,6 +231,9 @@ impl Bar {
             gathered: None,
             wrap: Wrap::Free,
             stretch: 1.,
+            gap: 0.,
+            opens: false,
+            fresh: false,
             clefs: Vec::new(),
             turns: Vec::new(),
             again: Vec::new(),
@@ -609,12 +625,13 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         .map(|(i, bar)| demand(bar, lines, i))
         .collect();
     for i in 0..bars.len() {
-        bars[i].changed = i == 0
+        let opens = i == 0 || bars[i].opens;
+        bars[i].changed = opens
             || bars[i].numerator != bars[i - 1].numerator
             || bars[i].denominator != bars[i - 1].denominator
             || bars[i].classic != bars[i - 1].classic
             || bars[i].whole != bars[i - 1].whole;
-        let before = if i == 0 { 0 } else { bars[i - 1].fifths };
+        let before = if opens { 0 } else { bars[i - 1].fifths };
         // In C-Dur bleiben die Auflösungszeichen, sonst stünde dort nichts.
         let cancel = |own: i8, before: i8| match own == before || (page.bare && own != 0) {
             true => 0,
@@ -624,9 +641,9 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         bars[i].signature = before != bars[i].fifths;
         for line in 0..bars[i].staves.len() {
             let own = bars[i].staves[line].0;
-            let before = match i {
-                0 => 0,
-                _ => bars[i - 1].staves.get(line).map_or(0, |s| s.0),
+            let before = match opens {
+                true => 0,
+                false => bars[i - 1].staves.get(line).map_or(0, |s| s.0),
             };
             bars[i].staves[line].1 = cancel(own, before);
         }
@@ -641,7 +658,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         meter(b) + if width > 0. { width + 8. } else { 0. }
     };
     let gate = |b: &Bar| if b.open { GATE } else { 0. };
-    let cost = |b: &Bar| change(b) + gate(b);
+    let cost = |b: &Bar| change(b) + gate(b) + b.gap;
     // Clef and meter already reserve 50 units at the start of a system.
     let lead = |b: &Bar| match b.signature_width() {
         0. => 0.,
@@ -651,7 +668,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
     let (mut begin, mut row) = (0, 0);
     while begin < bars.len() {
         bars[begin].signature = true;
-        let inset = inset[usize::from(row > 0)];
+        let inset = inset[usize::from(row > 0 && !bars[begin].fresh)] + bars[begin].gap;
         let room = page.right - 169. - inset;
         let lead = lead(&bars[begin]);
         let mut fine = demands[begin].fine;
@@ -724,9 +741,11 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             let width = 46. + available * weights[k] / total;
             b.row = row;
             b.first = k == 0;
-            b.left = x;
+            // Vor dem ersten Takt rückt schon das ganze System ein.
+            let start = if k == 0 { x } else { x + b.gap };
+            b.left = start;
             b.origin = x + costs[k] + 20.;
-            b.key_x = if k == 0 { 119. + inset } else { x + 8. };
+            b.key_x = if k == 0 { 119. + inset } else { start + 8. };
             b.meter_x = if k == 0 {
                 141. + inset + lead
             } else {
@@ -734,7 +753,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             };
             // Ohne Wechsel sitzt der Beginn auf dem Taktstrich.
             b.open_x = if k > 0 && change(b) == 0. {
-                x
+                start
             } else {
                 b.origin - demands[begin + k].lead - GATE - 14.
             };

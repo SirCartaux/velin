@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <QHash>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QPainterPath>
 #include <QQuickPaintedItem>
 #include <QVariantMap>
+#include <memory>
 #include <utility>
 
 /// Cached vector outlines shared by the Qt Quick surface and file export.
 class QPdfWriter;
+class QSvgRenderer;
 class ScorePage final : public QQuickPaintedItem {
   public:
     explicit ScorePage(QQuickItem* parent);
@@ -66,6 +69,24 @@ class ScorePage final : public QQuickPaintedItem {
         return page % 2 ? m_frame.turn : 0;
     }
     void setMarks(const QJsonArray& marks);
+    /// Bilddateien nach ihrer Kennung, Vektoren bleiben Vektoren.
+    struct Picture {
+        QImage image;
+        std::shared_ptr<QSvgRenderer> drawing;
+    };
+    QHash<QString, Picture> m_pictures;
+    /// Wo ein Bild auf der Seite steht und zu welchem Teil es gehört.
+    struct Spot {
+        int row;
+        QRectF box;
+        QString picture;
+        QString part;
+    };
+    QList<Spot> m_spots;
+    /// Umrisse von Rahmen, nur auf dem Bildschirm zu sehen.
+    QList<std::pair<int, QRectF>> m_outlines;
+    void readPictures(const QJsonArray& pictures);
+    void drawPictures(QPainter& painter, int page) const;
     static void drawWave(QPainterPath& path, QPointF from, QPointF to, bool arrow);
     static void drawSlur(QPainterPath& path, QPointF from, QPointF to, qreal height);
     /// Seite eines Systems und Mittellinien seiner Zeilen.

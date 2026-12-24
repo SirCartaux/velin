@@ -70,6 +70,7 @@ pub(super) fn gather(
         let (left, right) = (&score.measures[i], &score.measures[i + 1]);
         let plain = left.right_barline() == Barline::Single && left.section() == right.section();
         let wish = matches!(b.wrap, Wrap::Line | Wrap::Page);
+        let wish = wish || b.opens || b.gap > 0.;
         edge[i + 1] = !same || !plain || a.close || b.open || wish;
     }
     for mark in marks {

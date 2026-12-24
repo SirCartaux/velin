@@ -11,6 +11,7 @@ mod figures;
 mod files;
 mod fonts;
 mod form;
+mod frames;
 mod grace;
 mod harp;
 mod key;
@@ -30,6 +31,7 @@ mod musicxml;
 mod near;
 mod notes;
 mod phrase;
+mod pictures;
 mod place;
 mod range;
 mod recovery;
@@ -152,6 +154,22 @@ enum Request {
     },
     /// Verteilt eine Zeile oder fasst mehrere zusammen.
     Arrange(arrange::Arrange),
+    /// Rahmen für Raum, Text oder ein Bild.
+    Frame(frames::Change),
+    /// Ein Satz mit eigenem Titel.
+    Movement(frames::Movement),
+    /// Ein Bild an einer Note.
+    Pin(frames::Pin),
+    /// Bilder des Stücks und der Palette im genannten Ordner.
+    Pictures {
+        path: Option<PathBuf>,
+    },
+    /// Legt ein Bild mit seiner Breite in die Palette.
+    Palette {
+        picture: String,
+        width: i32,
+        path: PathBuf,
+    },
     /// Wechselt zwischen Partitur und Auszug, klingend und geschrieben.
     Lens(lens::Look),
     /// Ändert die Besetzung.
@@ -540,6 +558,8 @@ impl Editor {
             | Request::Meters
             | Request::Instruments
             | Request::Symbols
+            | Request::Pictures { .. }
+            | Request::Palette { .. }
             | Request::Catalog { .. }
             | Request::Lens(_)
             | Request::Page => return Err("Nur über die Sicherung verfügbar.".into()),
@@ -706,6 +726,9 @@ impl Editor {
             Request::Room(wish) => spaces::change(&mut self.session, &self.lens, &wish)?,
             Request::Paging(wish) => place::paging(&mut self.session, &self.lens, &wish)?,
             Request::Place(place) => place::set(&mut self.session, &self.lens, &place)?,
+            Request::Frame(change) => frames::change(&mut self.session, &change)?,
+            Request::Movement(change) => frames::movement(&mut self.session, &change)?,
+            Request::Pin(change) => frames::pin(&mut self.session, &change)?,
             Request::Remove { id } => place::discard(&mut self.session, &id)?,
             Request::Wedge(change) => wedges::change(&mut self.session, &change)?,
             Request::Line(change) => lines::change(&mut self.session, &change)?,
@@ -930,6 +953,17 @@ impl Editor {
             }
             Request::Instruments => ensemble::list(self.session.document(), &self.lens),
             Request::Symbols => symbols::list(),
+            Request::Pictures { path } => pictures::list(self.session.document(), path.as_deref()),
+            Request::Palette {
+                picture,
+                width,
+                path,
+            } => {
+                let mut own = self.session.document().resources.iter();
+                let own = own.find(|r| r.id().to_string() == picture);
+                pictures::keep(&path, own.ok_or("Dieses Bild fehlt im Stück.")?, width)?;
+                pictures::list(self.session.document(), Some(&path))
+            }
             Request::Catalog { text } => ensemble::catalog(&text),
             Request::Page => self.attach_page(),
             Request::Lens(look) => {

@@ -47,6 +47,12 @@ pub const FIRST: f64 = 205.;
 /// Üblicher Abstand zwischen zwei Systemen.
 const BETWEEN: f64 = 142.;
 
+/// Raum der Rahmen über jedem System und unter dem letzten.
+#[derive(Clone, Copy, Default)]
+pub struct Frames<'a> {
+    pub above: &'a [f64],
+    pub tail: f64,
+}
 /// Verteilt den freien Raum jeder Seite auf ihre Lücken, höchstens
 /// `page.most` je Lücke. `depths` nennt, wie weit Zeichen unter ein System
 /// hinausragen.
@@ -259,9 +265,16 @@ impl<'a> Sheet<'a> {
     /// Verteilt alle Systeme auf Seiten. Zeilen rücken nur auseinander, wo
     /// sich Umrisse sonst berührten. `base` nennt die üblichen Mittellinien
     /// ab der ersten Zeile, `most` die höchste Zahl von Systemen je Seite und
-    /// `spacers` weiteren Raum über den Systemen.
+    /// `spacers` weiteren Raum über den Systemen, `frames` den ihrer Rahmen.
     #[must_use]
-    pub fn stack(&self, base: &[f64], most: usize, page: Page, spacers: &[f64]) -> Vec<System> {
+    pub fn stack(
+        &self,
+        base: &[f64],
+        most: usize,
+        page: Page,
+        spacers: &[f64],
+        frames: Frames<'_>,
+    ) -> Vec<System> {
         let lowest = page.lowest;
         // Kleinster Abstand zweier Zeilen, damit sich nichts berührt.
         let apart = |lower: &[(f64, f64, f64)], upper: &[(f64, f64, f64)]| {
@@ -312,19 +325,31 @@ impl<'a> Sheet<'a> {
             let reach =
                 |list: &[(f64, f64, f64)]| list.iter().map(|o| o.2.abs()).fold(0., f64::max);
             let above = (reach(&tops[head]) - 62.).max(0.).ceil();
-            let extra = (reach(&bottoms[foot]) - 90.).max(0.);
+            let tail = if row + 1 == rows { frames.tail } else { 0. };
+            let extra = if tail > 0. {
+                self.clear(row, false).1 + tail
+            } else {
+                (reach(&bottoms[foot]) - 90.).max(0.)
+            };
+            let frame = frames.above.get(row).copied().unwrap_or(0.);
             let next = systems.last().map(|s| {
                 let last = s.1[count - 1];
                 let extra = spacers.get(row).copied().unwrap_or(0.);
-                last + (BETWEEN.max(apart(&below, &tops[head]) + 1.5 * SPACE) + extra).ceil()
+                let usual = BETWEEN.max(apart(&below, &tops[head]) + 1.5 * SPACE);
+                // Ein Rahmen steht frei zwischen beiden Systemen.
+                let between = match frame > 0. {
+                    true => self.clear(row - 1, false).1 + frame + self.clear(row, true).1,
+                    false => 0.,
+                };
+                last + (usual.max(between) + extra).ceil()
             });
             let top = match next {
                 Some(top) if !forced && used < most && top + height + extra <= lowest => top,
-                None => FIRST + page.head + above,
+                None => FIRST + page.head + above + frame,
                 Some(_) => {
                     sheet += 1;
                     used = 0;
-                    FIRST + (above - 60.).max(0.)
+                    FIRST + (above - 60.).max(0.) + frame
                 }
             };
             used += 1;
@@ -338,6 +363,22 @@ impl<'a> Sheet<'a> {
             fill(&mut systems, &depths, page);
         }
         systems
+    }
+    /// Äußerste sichtbare Zeile eines Systems und wie weit ihre Zeichen von
+    /// der Mittellinie reichen, samt etwas Luft.
+    pub fn clear(&self, row: usize, above: bool) -> (usize, f64) {
+        let mut shown = (0..self.plans.len()).filter(|&s| !self.is_hidden(s, row));
+        let staff = if above {
+            shown.next()
+        } else {
+            shown.next_back()
+        };
+        let staff = staff.unwrap_or(0);
+        let own = self.outline(staff, row, above);
+        // Über der ersten Zeile steht noch die Taktzahl.
+        let least = if above { 5. } else { 2. } * SPACE;
+        let far = own.iter().map(|o| o.2.abs()).fold(least, f64::max);
+        (staff, far + SPACE)
     }
     /// Hält den Platz über den Zahlen der Mehrtaktpausen frei.
     pub fn reserve_counts(&mut self) {

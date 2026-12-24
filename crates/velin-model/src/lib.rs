@@ -27,9 +27,11 @@
 
 mod anchor;
 mod attributes;
+pub mod base64;
 mod content;
 mod error;
 mod form;
+mod frame;
 mod kit;
 mod lane;
 mod layout;
@@ -57,6 +59,7 @@ pub use content::{
 };
 pub use error::ModelError;
 pub use form::{FormLink, FormLinkKind, JumpEnd, TimeTrack, TimeTrackKind};
+pub use frame::{Frame, FrameAlign, FrameKind, FramePicture};
 pub use kit::{Kit, Stroke, StrokeHead, StrokeStem, rebind};
 pub use layout::{Paper, ViewBreak, ViewBreakKind, ViewPositionOverride};
 pub use look::{BeamLook, EventLook, FanLook, HeadLook, SignLook, SlashLook, StemLook};
@@ -69,7 +72,7 @@ pub use mixer::{Insert, Mixer, MixerTarget, MixerTrack, Plugin};
 pub use pitch::{
     Accidental, PitchStep, PlayingRange, SoundingPitch, SoundingRange, Transposition, WrittenPitch,
 };
-pub use resource::{EmbeddingRight, Resource, ResourceKind, ResourceOrigin};
+pub use resource::{Content, EmbeddingRight, Resource, ResourceKind, ResourceOrigin};
 pub use rhythm::{
     Dots, MAX_TUPLET_LEVELS, NoteValue, Tuplet, TupletBracket, TupletNumberFormat, TupletRatio,
     notated_duration,

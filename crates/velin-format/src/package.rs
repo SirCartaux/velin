@@ -523,8 +523,16 @@ fn build_entries(
         master_view: document.master_view,
         view_ids: document.views.iter().map(ScoreView::id).collect(),
         scores: skeleton_scores,
-        resources: document.resources.clone(),
+        resources: document.resources.iter().map(without_bytes).collect(),
     };
+    for resource in &document.resources {
+        if let Some(content) = &resource.content {
+            entries.insert(
+                media_path(resource.id(), &content.bytes),
+                content.bytes.to_vec(),
+            );
+        }
+    }
     entries.insert(SCORE_PATH.to_owned(), encode(&score_file)?);
     entries.insert(MIXER_PATH.to_owned(), encode(&document.mixer)?);
     for style in &document.styles {
@@ -766,6 +774,15 @@ fn assemble_document(entries: &BTreeMap<String, Vec<u8>>) -> Result<LoadedDocume
     document.views = views;
     document.mixer = mixer;
     document.resources = score_file.resources;
+    for resource in &mut document.resources {
+        let id = resource.id();
+        if let Some(content) = &mut resource.content {
+            let own = MEDIA_KINDS.map(|kind| format!("media/{id}.{kind}"));
+            let bytes = own.iter().find_map(|path| entries.get(path));
+            let bytes = bytes.ok_or_else(|| FormatError::MissingEntry(own[0].clone()))?;
+            content.bytes = bytes.as_slice().into();
+        }
+    }
     document.validate()?;
     Ok(LoadedDocument {
         document,
@@ -871,6 +888,25 @@ fn style_path(id: ObjectId) -> String {
 
 fn view_path(id: ObjectId) -> String {
     format!("views/{id}.json")
+}
+
+const MEDIA_KINDS: [&str; 3] = ["png", "jpg", "svg"];
+/// Bilder liegen unverändert im Paket, die Endung folgt ihrem Inhalt.
+fn media_path(id: ObjectId, bytes: &[u8]) -> String {
+    let kind = match bytes {
+        [0x89, ..] => MEDIA_KINDS[0],
+        [0xff, ..] => MEDIA_KINDS[1],
+        _ => MEDIA_KINDS[2],
+    };
+    format!("media/{id}.{kind}")
+}
+/// Verzeichniseintrag ohne die Bytes, die als eigene Datei folgen.
+fn without_bytes(resource: &Resource) -> Resource {
+    let mut own = resource.clone();
+    if let Some(content) = &mut own.content {
+        content.bytes = std::sync::Arc::default();
+    }
+    own
 }
 
 fn music_path(score_id: ObjectId, first_measure_id: ObjectId) -> String {

@@ -77,6 +77,7 @@ fn name(kind: MarkKind) -> &'static str {
         MarkKind::Sticking => "Handsatz",
         MarkKind::Pluck => "Zupfhand",
         MarkKind::StringNumber => "Saitennummer",
+        MarkKind::Picture => "Bild",
         MarkKind::Analysis => "Analyse",
         MarkKind::Figures => "Generalbass",
     }

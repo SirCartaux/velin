@@ -90,6 +90,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesRichTexts();
     void setsUpPages();
     void keepsSignsApart();
+    void framesPicturesAndMovements();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -5646,6 +5647,187 @@ void QtBridgeIntegrationTest::keepsSignsApart() {
     const auto first = QStringLiteral("joint/") + marks().at(0)[QStringLiteral("id")].toString();
     QVERIFY(box(first).isValid());
     bench.shoot("joints");
+}
+
+// MS-209, MS-230 und MS-244 bis MS-247: Rahmen, Bilder und Sätze im Fenster.
+void QtBridgeIntegrationTest::framesPicturesAndMovements() {
+    Bench bench;
+    QTemporaryDir folder;
+    bench.bridge.enableTemplates(folder.filePath(QStringLiteral("Vorlagen")));
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 12},
+                {"meter", "4/4"},
+                {"title", "Abendlied"},
+                {"ensemble", QJsonArray{"voice", "piano"}}});
+    for (int i = 0; i < 8; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", 2 * i * E},
+                    {"pitch", 5 + i % 3},
+                    {"length", -2}});
+    const auto refresh = [&] {
+        return QMetaObject::invokeMethod(window, "send",
+                                         Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    };
+    QVERIFY(refresh());
+    const auto command = [&](const char* text) {
+        return QMetaObject::invokeMethod(window, "command",
+                                         Q_ARG(QVariant, QString::fromUtf8(text)));
+    };
+    const auto found = [&](const char* kind) {
+        QJsonArray own;
+        const auto marks = bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray();
+        for (const auto& mark : marks)
+            if (mark[QStringLiteral("kind")] == QLatin1StringView(kind))
+                own.append(mark);
+        return own;
+    };
+    const auto type = [&](const char* text) {
+        for (const char* c = text; *c != 0; ++c)
+            QTest::keyClick(window, *c);
+    };
+    // Bilder mit bekannten Farben, damit die Seite sie nachweisbar zeigt.
+    const auto file = [&](const char* name) { return folder.filePath(QLatin1StringView(name)); };
+    QImage red(80, 40, QImage::Format_RGB32);
+    red.fill(QColor(220, 20, 20));
+    QVERIFY(red.save(file("rot.png")));
+    red.fill(QColor(20, 160, 20));
+    QVERIFY(red.save(file("gruen.jpg"), "JPEG", 95));
+    QFile drawing(file("blau.svg"));
+    QVERIFY(drawing.open(QIODevice::WriteOnly));
+    drawing.write("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 30\">"
+                  "<rect width=\"60\" height=\"30\" fill=\"#1428dc\"/></svg>");
+    drawing.close();
+
+    // Textblock nach dem Ende, über Befehl und Tastatur.
+    window->setProperty("slot", 0);
+    QVERIFY(command("textblock ende"));
+    auto* text = window->findChild<QQuickItem*>(QStringLiteral("frameText"));
+    QVERIFY(text);
+    QTRY_VERIFY(text->hasActiveFocus());
+    type("Der Mond");
+    QTest::keyClick(window, Qt::Key_Return);
+    type("ist aufgegangen");
+    QVERIFY(bench.click("frame-column"));
+    auto frame = found("frame").at(0).toObject();
+    QCOMPARE(frame[QStringLiteral("value")].toString(),
+             QStringLiteral("Der Mond\nist aufgegangen"));
+    QCOMPARE(frame[QStringLiteral("align")].toString(), QStringLiteral("column"));
+    QVERIFY(bench.click("frameLarger"));
+    // Der neue Block steht sichtbar über dem Fenster mit seinen Reglern.
+    const auto* mark = bench.item("partOutline");
+    QVERIFY(mark && mark->mapToScene({}).y() > 100);
+    QVERIFY(mark->mapToScene({0, mark->height()}).y() <
+            bench.item("frameText")->mapToScene({}).y());
+    bench.shoot("block");
+    text->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Return, Qt::ControlModifier);
+    auto* panel = window->findChild<QObject*>(QStringLiteral("framePanel"));
+    QTRY_VERIFY(!panel->property("visible").toBool());
+    QCOMPARE(found("frame").at(0)[QStringLiteral("scale")].toInt(), 110);
+
+    // Raum über einer Zeile, mit ⌥↓ größer, mit der Rücktaste entfernt.
+    window->setProperty("slot", 4 * 8 * E);
+    QVERIFY(command("rahmen 8"));
+    QTRY_VERIFY(panel->property("opened").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!panel->property("visible").toBool());
+    QTRY_VERIFY(bench.item("partSizer"));
+    QTest::keyClick(window, Qt::Key_Down, Qt::AltModifier);
+    QCOMPARE(found("frame").at(1)[QStringLiteral("size")].toInt(), 850);
+    // Der Griff zieht den Raum weiter auf.
+    auto* sizer = bench.item("partSizer");
+    const auto at = sizer->mapToScene({6, 6}).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, {}, at);
+    QTest::mouseMove(window, at + QPoint(0, 20));
+    QTest::mouseMove(window, at + QPoint(0, 40));
+    QTest::mouseRelease(window, Qt::LeftButton, {}, at + QPoint(0, 40));
+    QTRY_VERIFY(found("frame").at(1)[QStringLiteral("size")].toInt() > 1000);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(found("frame").size(), 1);
+
+    // Bilder im Rahmen und an der Note.
+    const auto id = frame[QStringLiteral("id")].toString();
+    bench.send({{"op", "frame"}, {"id", id}, {"path", file("rot.png")}, {"width", 1600}});
+    bench.send({{"op", "frame"},
+                {"kind", "beside"},
+                {"bar", 1},
+                {"size", 1200},
+                {"path", file("blau.svg")},
+                {"width", 900}});
+    bench.send({{"op", "pin"},
+                {"staff", 0},
+                {"voice", 0},
+                {"slot", 0},
+                {"path", file("gruen.jpg")},
+                {"width", 1000}});
+    for (const char* name : {"rot.png", "gruen.jpg", "blau.svg"})
+        QVERIFY(QFile::remove(file(name)));
+    QVERIFY(refresh());
+    const auto colors = [&](const QString& path) {
+        // Zählt deutlich rote, grüne und blaue Bildpunkte.
+        const QImage image(path);
+        std::array<int, 3> count{};
+        for (int y = 0; y < image.height(); y += 4)
+            for (int x = 0; x < image.width(); x += 4) {
+                const QColor c = image.pixelColor(x, y);
+                if (c.alpha() < 200)
+                    continue;
+                count[0] += c.red() > 180 && c.green() < 90 && c.blue() < 90;
+                count[1] += c.green() > 120 && c.red() < 90 && c.blue() < 90;
+                count[2] += c.blue() > 180 && c.red() < 90 && c.green() < 90;
+            }
+        return count;
+    };
+    const auto picture = file("Seite.png");
+    QCOMPARE(bench.bridge.exportPage(QUrl::fromLocalFile(picture), 24, 1, 0), QString());
+    const auto shown = colors(picture);
+    QVERIFY2(shown[0] > 200 && shown[1] > 100 && shown[2] > 80,
+             qPrintable(QStringLiteral("%1 %2 %3").arg(shown[0]).arg(shown[1]).arg(shown[2])));
+    bench.shoot("pictures");
+
+    // Halbe Breite, Palette und erneutes Platzieren.
+    window->setProperty("slot", 0);
+    QVERIFY(QMetaObject::invokeMethod(
+        window, "choosePart",
+        Q_ARG(QVariant,
+              QStringLiteral("mark/") + found("picture").at(0)[QStringLiteral("id")].toString())));
+    QVERIFY(QMetaObject::invokeMethod(panel, "open"));
+    QTRY_VERIFY(bench.item("pictureHalf"));
+    QVERIFY(bench.click("pictureHalf"));
+    QCOMPARE(found("picture").at(0)[QStringLiteral("picture")][QStringLiteral("width")].toInt(),
+             500);
+    QVERIFY(bench.click("pictureKeep"));
+    QCOMPARE(window->property("warning").toString(), QStringLiteral("In der Palette gemerkt."));
+    QVERIFY(QMetaObject::invokeMethod(panel, "close"));
+    QTRY_VERIFY(!panel->property("visible").toBool());
+    window->setProperty("slot", 4 * E);
+    QVERIFY(command("bild"));
+    QTRY_VERIFY(bench.item("kept-gruen"));
+    QTest::qWait(60);
+    bench.shoot("picker");
+    QVERIFY(bench.click("kept-gruen"));
+    QTRY_COMPARE(found("picture").size(), 2);
+    const auto again = found("picture").at(1)[QStringLiteral("pictures")].toArray().at(0).toArray();
+    QVERIFY(std::abs(again.at(3).toDouble() / again.at(4).toDouble() - 2) < 0.02);
+
+    // Ein neuer Satz mit Titel, Pause und Taktzahl 1.
+    window->setProperty("slot", 6 * 8 * E);
+    QVERIFY(command("satz"));
+    auto* title = window->findChild<QQuickItem*>(QStringLiteral("movementTitle"));
+    QTRY_VERIFY(title && title->hasActiveFocus());
+    type("II. Andante");
+    QVERIFY(bench.click("pauseMore"));
+    const auto movement = found("movement").at(0);
+    QCOMPARE(movement[QStringLiteral("value")].toString(), QStringLiteral("II. Andante"));
+    QCOMPARE(movement[QStringLiteral("pause")].toDouble(), 3.5);
+    const auto bars = bench.send({{"op", "state"}})[QStringLiteral("bars")].toArray();
+    QCOMPARE(bars.at(6)[QStringLiteral("number")].toInt(), 1);
+    QCOMPARE(bars.at(5)[QStringLiteral("line")].toString(), QStringLiteral("end"));
+    bench.shoot("movement");
+    QTest::keyClick(window, Qt::Key_Escape);
 }
 
 int main(int argc, char** argv) {

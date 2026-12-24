@@ -9,6 +9,7 @@
 #include <QPdfWriter>
 #include <QSaveFile>
 #include <QSvgGenerator>
+#include <QSvgRenderer>
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -140,6 +141,8 @@ void ScorePage::apply(const QJsonObject& change) {
             bars.append(m_geometry.at(i));
         geometry = bars;
     }
+    if (change.contains(QStringLiteral("pictures")))
+        readPictures(change.value(QStringLiteral("pictures")).toArray());
     auto systems = m_layout;
     if (change.contains(QStringLiteral("systems"))) {
         systems.clear();
@@ -202,6 +205,8 @@ void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
     }
     m_marks = {};
     m_markParts.clear();
+    m_spots.clear();
+    m_outlines.clear();
     // Unveränderte Takte behalten ihr Bild.
     const auto total = m_frame.staves.size() * count;
     m_bars.resize(total);
@@ -307,7 +312,11 @@ bool ScorePage::isHidden(int row, int staff) const {
 }
 void ScorePage::drawSystem(QPainterPath& lines, int row) {
     const auto [first, count] = m_systems.at(row);
-    const qreal left = row == 0 ? m_frame.left : m_frame.further;
+    const auto head = m_geometry.at(first).toObject();
+    // Ein neuer Satz nennt die vollen Namen, ein Rahmen davor rückt ein.
+    const bool opens = row == 0 || head[QStringLiteral("fresh")].toBool();
+    const qreal left =
+        (opens ? m_frame.left : m_frame.further) + head[QStringLiteral("gap")].toDouble();
     const qreal end = m_geometry.at(first + count - 1)[QStringLiteral("right")].toDouble();
     const auto staves = static_cast<int>(m_frame.staves.size());
     const int page = m_layout.at(row).page;
@@ -334,8 +343,19 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
     for (const int staff : shown) {
         const auto& line = m_frame.staves.at(staff);
         const auto y = staffY(row, staff);
-        for (int i = -2; i <= 2; ++i)
-            stroke(lines, {left, y + i * sp}, {end, y + i * sp}, 0.1 * sp * m_frame.weight);
+        qreal from = left;
+        const auto ruled = [&](qreal to) {
+            for (int i = -2; i <= 2; ++i)
+                stroke(lines, {from, y + i * sp}, {to, y + i * sp}, 0.1 * sp * m_frame.weight);
+        };
+        // In einem waagerechten Rahmen setzen die Linien aus.
+        for (int k = 1; k < count; ++k)
+            if (const auto bar = m_geometry.at(first + k);
+                bar[QStringLiteral("gap")].toDouble() > 0) {
+                ruled(m_geometry.at(first + k - 1)[QStringLiteral("right")].toDouble());
+                from = bar[QStringLiteral("left")].toDouble();
+            }
+        ruled(end);
         // Wechselt eine Zeile den Schlüssel, nennt ihn jeder Takt selbst.
         const auto look = [&](int bar) {
             return m_geometry.at(bar)[QStringLiteral("clefs")].toArray().at(staff).toObject();
@@ -418,6 +438,11 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                 stroke(lines, {to, y - sp}, {to, y + sp}, 0.16 * sp * m_frame.weight);
                 lines.addPath(number.translated(middle, y - 3.1 * sp));
             }
+        }
+        if (k > 0 && shown.size() > 1 && bar[QStringLiteral("gap")].toDouble() > 0) {
+            const qreal at = bar[QStringLiteral("left")].toDouble();
+            stroke(lines, {at, top - 2 * sp}, {at, staffY(row, staves - 1) + 2 * sp},
+                   0.16 * sp * m_frame.weight);
         }
         const bool close = bar[QStringLiteral("close")].toBool();
         const auto wall = [&](qreal at, qreal width) {
@@ -514,7 +539,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             if (isHidden(row, staff))
                 continue;
             const auto text =
-                metrics.elidedText(row == 0 ? line.name : line.brief, Qt::ElideRight, left - 58);
+                metrics.elidedText(opens ? line.name : line.brief, Qt::ElideRight, left - 58);
             const qreal y = (staffY(row, staff) + staffY(row, staff + line.parts - 1)) / 2;
             QPainterPath label;
             label.addText(left - 26 - metrics.horizontalAdvance(text), y + 5, names, text);
@@ -526,8 +551,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         const auto bar = m_geometry.at(first + k);
         if (!bar[QStringLiteral("numbered")].toBool())
             continue;
-        const qreal at =
-            k ? m_geometry.at(first + k - 1)[QStringLiteral("right")].toDouble() : left;
+        const qreal at = k ? m_geometry.at(first + k)[QStringLiteral("left")].toDouble() : left;
         QPainterPath number;
         number.addText(at - 2, top - 37, font(QStringLiteral("Inter"), 12),
                        QString::number(bar[QStringLiteral("number")].toInt()));
@@ -655,6 +679,8 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         path.setFillRule(Qt::WindingFill);
     }
     m_markParts.clear();
+    m_spots.clear();
+    m_outlines.clear();
     for (const auto& item : marks) {
         const auto m = item.toObject();
         QMap<int, QPainterPath> own;
@@ -821,6 +847,35 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                           kind == QStringLiteral("volta") || kind == QStringLiteral("pedal") ||
                           kind == QStringLiteral("octave");
         const auto name = QStringLiteral("mark/") + m.value(QStringLiteral("id")).toString();
+        const auto grip = [&](const QRectF& box) {
+            QPainterPath path;
+            path.addRect(box.translated(offset(name)));
+            m_markParts.append({name, m_layout.at(system).page, path, path.boundingRect(), false});
+        };
+        for (const auto& piece : m.value(QStringLiteral("pictures")).toArray()) {
+            const auto p = piece.toArray();
+            const QRectF box(p.at(1).toDouble(), y + p.at(2).toDouble(), p.at(3).toDouble(),
+                             p.at(4).toDouble());
+            m_spots.append({system, box, p.at(5).toString(), name});
+            if (kind == QStringLiteral("picture"))
+                grip(box);
+        }
+        // Ein Rahmen lässt sich auf seiner ganzen Fläche greifen.
+        if (const auto area = m.value(QStringLiteral("area")).toArray(); !area.isEmpty()) {
+            const QRectF box(area.at(0).toDouble(), y + area.at(1).toDouble(),
+                             area.at(2).toDouble(), area.at(3).toDouble());
+            grip(box);
+            m_outlines.append({system, box.translated(offset(name))});
+            for (auto it = own.begin(); it != own.end(); ++it) {
+                it.value().setFillRule(Qt::WindingFill);
+                const auto moved = it.value().translated(offset(name));
+                if (name == m_lift)
+                    m_lifted[m_layout.at(it.key()).page].addPath(moved);
+                else
+                    m_expression[it.key()].addPath(moved);
+            }
+            continue;
+        }
         for (auto it = own.begin(); it != own.end(); ++it) {
             it.value().setFillRule(Qt::WindingFill);
             place(m_expression[it.key()], m_markParts, name, m_layout.at(it.key()).page, it.value(),
@@ -829,6 +884,34 @@ void ScorePage::setMarks(const QJsonArray& marks) {
     }
     m_marks = marks;
     update();
+}
+void ScorePage::readPictures(const QJsonArray& pictures) {
+    for (const auto& item : pictures) {
+        const auto bytes =
+            QByteArray::fromBase64(item[QStringLiteral("data")].toString().toLatin1());
+        Picture own;
+        if (!own.image.loadFromData(bytes)) {
+            own.drawing = std::make_shared<QSvgRenderer>(bytes);
+            if (!own.drawing->isValid())
+                own.drawing.reset();
+        }
+        m_pictures.insert(item[QStringLiteral("id")].toString(), own);
+    }
+}
+void ScorePage::drawPictures(QPainter& painter, int page) const {
+    for (const auto& spot : m_spots) {
+        const bool lifted = spot.part == m_lift;
+        if (m_layout.at(spot.row).page != page || (lifted && !m_liftVisible))
+            continue;
+        const auto box = spot.box.translated(offset(spot.part) + (lifted ? m_liftBy : QPointF()));
+        const auto own = m_pictures.value(spot.picture);
+        if (own.drawing) {
+            own.drawing->render(&painter, box);
+        } else if (!own.image.isNull()) {
+            painter.setRenderHint(QPainter::SmoothPixmapTransform);
+            painter.drawImage(box, own.image);
+        }
+    }
 }
 // Kolumnentitel jeder Seite. Die Marken stehen für Titel, Auszug und Seitenzahl.
 void ScorePage::rebuildHeads() {
@@ -1040,6 +1123,15 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
                (m_geometry.at(i)[QStringLiteral("right")].toDouble() < seen.left() - 60 ||
                 m_geometry.at(i)[QStringLiteral("origin")].toDouble() > seen.right() + 120);
     };
+    if (target == Target::Screen) {
+        painter.save();
+        painter.setPen(QPen(QColor(128, 128, 128, 70), 1, Qt::DashLine));
+        for (const auto& [row, box] : m_outlines)
+            if (m_layout.at(row).page == page)
+                painter.drawRect(box);
+        painter.restore();
+    }
+    drawPictures(painter, page);
     for (int row = 0; row < m_systems.size(); ++row) {
         if (m_layout.at(row).page != page)
             continue;

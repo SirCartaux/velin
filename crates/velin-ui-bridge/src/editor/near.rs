@@ -6,12 +6,13 @@ use std::collections::{BTreeMap, HashMap};
 use velin_command::SetMarksCommand;
 use velin_layout::{End, SPACE, Sheet};
 
-pub(super) const KINDS: [MarkKind; 5] = [
+pub(super) const KINDS: [MarkKind; 6] = [
     MarkKind::Symbol,
     MarkKind::Enclosure,
     MarkKind::Sticking,
     MarkKind::Pluck,
     MarkKind::StringNumber,
+    MarkKind::Picture,
 ];
 const FINGERS: [(&str, char); 5] = [
     ("p", '\u{ED17}'),
@@ -265,6 +266,7 @@ impl Near {
             MarkKind::Pluck => 1,
             MarkKind::StringNumber => 2,
             MarkKind::Sticking => 3,
+            MarkKind::Picture => 5,
             _ => 4,
         };
         order.sort_by_key(|o| {
@@ -319,6 +321,22 @@ impl Near {
                     sheet.take(staff, row, range, above, edge);
                     mark["y"] = y.into();
                     mark["runs"] = json!([[from, y, EM, symbol.glyph.to_string(), music]]);
+                }
+                MarkKind::Picture => {
+                    let Some((own, height)) = frames::sizes(&own.text) else {
+                        continue;
+                    };
+                    let units = |n: i32| f64::from(n) / 100. * SPACE;
+                    let (wide, high) = (units(own.width), units(height));
+                    let from = middle - wide / 2.;
+                    let range = (from, from + wide);
+                    let y = sheet.free(staff, row, range, true, (24., high, 0.));
+                    sheet.take(staff, row, range, true, y - high);
+                    let resource = own.resource.to_string();
+                    mark["kind"] = "picture".into();
+                    mark["y"] = y.into();
+                    mark["picture"] = json!({"id":resource,"width":own.width});
+                    mark["pictures"] = json!([[row, from, y - high, wide, high, resource]]);
                 }
                 MarkKind::Pluck | MarkKind::StringNumber => {
                     let number = own.kind == MarkKind::StringNumber;

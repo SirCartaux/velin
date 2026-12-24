@@ -21,6 +21,8 @@ pub(super) struct Link {
     events: Vec<String>,
     frame: Value,
     systems: Vec<velin_layout::System>,
+    /// Schon übertragene Bilder.
+    pictures: Vec<ObjectId>,
 }
 
 /// 0 im bequemen, 1 im erweiterten und 2 außerhalb des Umfangs.
@@ -187,6 +189,17 @@ impl Editor {
             }
             let places = place::read(self.session.document(), &self.lens);
             write!(text, "\"placements\":{places},")?;
+            // Der Inhalt eines Bilds geht nur einmal über die Schnittstelle.
+            let all = self.session.document().resources.iter();
+            let fresh: Vec<_> = all
+                .filter(|r| !self.link.pictures.contains(&r.id()))
+                .filter_map(|r| Some((r.id(), pictures::show(r)?)))
+                .collect();
+            if !fresh.is_empty() {
+                let list: Vec<_> = fresh.iter().map(|f| &f.1).collect();
+                write!(text, "\"pictures\":{},", serde_json::to_string(&list)?)?;
+                self.link.pictures.extend(fresh.iter().map(|f| f.0));
+            }
             write!(text, "\"bars\":{bars},\"marks\":{marks},\"plans\":[")?;
             let mut comma = "";
             for (i, cache) in self.layout.iter_mut().enumerate() {
@@ -566,12 +579,14 @@ impl Editor {
             bars[bar].labels.push(label);
         }
         place::wrap(doc, &self.lens, &mut bars);
+        let format = place::format(doc, &self.lens);
+        let frames = frames::Frames::read(doc, format.page, format.shift);
+        frames.wrap(&mut bars);
         let part = self.lens.part(score).filter(|_| !self.lens.single);
         if let Some(part) = part {
             let part = score.instruments[part].id();
             rests::gather(score, &grid, part, &lines, &labels, self.unfold, &mut bars)?;
         }
-        let format = place::format(doc, &self.lens);
         let inset = ensemble::inset(score, &self.lens).map(|i| i + format.shift);
         place::count(score, &mut bars);
         velin_layout::layout_page(&mut bars, &views, inset, format.page);
@@ -653,7 +668,13 @@ impl Editor {
         };
         let ids: Vec<_> = score.measures.iter().map(|m| m.id()).collect();
         let rows = spaces.rows(&bars, &ids);
-        let systems = sheet.stack(&usual, most, format.page, &rows);
+        let (above, tail) = frames.rows(&bars);
+        let room = velin_layout::Frames {
+            above: &above,
+            tail,
+        };
+        let systems = sheet.stack(&usual, most, format.page, &rows, room);
+        marks.extend(frames.draw(&bars, &sheet, &systems));
         for (&(bar, row, target), down) in &mut gaps {
             let lines = &systems[bars[bar].row].1;
             let own = (lines[target] - lines[row]) / velin_layout::SPACE;

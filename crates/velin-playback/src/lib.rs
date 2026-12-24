@@ -175,6 +175,14 @@ impl<'a> Context<'a> {
         let slots = grid.end();
         let mut piece = realize::Piece::read(score, grid)?;
         let mut timing = Timing::new(grid.bounds());
+        for section in &score.sections {
+            let bar = score.measure_index(section.start_measure);
+            let pause = section.pause_before_seconds;
+            if let (Some(bar), Some(pause)) = (bar, pause) {
+                let seconds = pause.numerator() as f64 / pause.denominator() as f64;
+                timing.pause(grid.bounds()[bar], seconds.clamp(0., 60.));
+            }
+        }
         let mut levels = level::Levels::new(score);
         let mut chords = Vec::new();
         let mut swings = Vec::new();

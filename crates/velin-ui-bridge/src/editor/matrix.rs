@@ -2862,3 +2862,308 @@ fn ms229_heads_differ_between_odd_and_even_pages() {
     let page = ok(&mut e, json!({"op":"state"}))["frame"]["page"].clone();
     assert_eq!(page["odd"], json!(["", "{titel}", "{seite}"]));
 }
+fn numbers(value: &Value) -> Vec<f64> {
+    let all = value.as_array().unwrap().iter();
+    all.filter_map(Value::as_f64).collect()
+}
+/// Abstand zwischen der letzten Zeile eines Systems und dem nächsten.
+fn between(e: &mut Editor, row: usize) -> f64 {
+    let all = state(e)["systems"].clone();
+    assert_eq!(all[row][0], all[row + 1][0], "{all}");
+    numbers(&all[row + 1][1])[0] - numbers(&all[row][1]).last().unwrap()
+}
+/// MS-209: Die Zeilen einer Spalte teilen ihre linke Kante, die Spalte
+/// selbst steht in der Mitte des Satzspiegels.
+#[test]
+fn ms209_a_text_column_is_anchored_in_the_middle() {
+    let mut e = new(8, "4/4", &["piano"]);
+    let text = "Kurz\nEine deutlich längere Zeile\nMittel lang";
+    let made = json!({"op":"frame","kind":"text","end":true,"text":text,"align":"column"});
+    ok(&mut e, made);
+    let look = |e: &mut Editor| {
+        let own = found(e, "frame")[0].clone();
+        let runs = own["runs"].as_array().unwrap().iter();
+        let starts: Vec<_> = runs.map(|r| r[0].as_f64().unwrap()).collect();
+        (starts, own)
+    };
+    let (starts, own) = look(&mut e);
+    assert_eq!(starts.len(), 3);
+    assert!(starts.iter().all(|x| (x - starts[0]).abs() < 1e-9));
+    let area = numbers(&own["area"]);
+    let middle = area[0] + area[2] / 2.;
+    let width = fonts::width("Eine deutlich längere Zeile", 20., fonts::Style::Roman);
+    assert!((starts[0] + width / 2. - middle).abs() < 0.01);
+    // Eine kürzere längste Zeile rückt die ganze Spalte wieder in die Mitte.
+    let id = own["id"].clone();
+    ok(
+        &mut e,
+        json!({"op":"frame","id":id,"text":"Kurz\nMittel lang"}),
+    );
+    let (moved, _) = look(&mut e);
+    assert!(moved[0] > starts[0] && (moved[0] - moved[1]).abs() < 1e-9);
+    ok(&mut e, json!({"op":"frame","id":id,"align":"center"}));
+    let (centred, _) = look(&mut e);
+    assert!(centred[0] > centred[1]);
+}
+/// MS-230: Strophen nach dem Ende bleiben, was auch am letzten Takt geschieht.
+#[test]
+fn ms230_stanzas_stay_apart_from_the_last_bar() {
+    let mut e = new(8, "4/4", &["voice"]);
+    let text = "2. Der Mond ist *aufgegangen*,\ndie goldnen Sternlein prangen\n\n3. Wie ist die Welt so stille";
+    ok(
+        &mut e,
+        json!({"op":"frame","kind":"text","end":true,"text":text}),
+    );
+    let block = found(&mut e, "frame")[0].clone();
+    let bottom = |e: &mut Editor| {
+        let all = state(e)["systems"].clone();
+        let last = all.as_array().unwrap().len() - 1;
+        (last, numbers(&all[last][1])[0])
+    };
+    assert_eq!(block["row"], bottom(&mut e).0);
+    put(&mut e, 0, 7 * 4 * Q, 3, -2);
+    put(&mut e, 0, 7 * 4 * Q + Q, -9, -2);
+    ok(&mut e, json!({"op":"extend","after":7,"count":3}));
+    ok(&mut e, json!({"op":"removebar","bar":10,"full":true}));
+    ok(&mut e, json!({"op":"removebar","bar":9,"full":true}));
+    let now = found(&mut e, "frame")[0].clone();
+    assert_eq!((&now["value"], &now["bar"]), (&json!(text), &Value::Null));
+    assert_eq!(now["row"], bottom(&mut e).0);
+    // Der Block beginnt unter allem, was am letzten System hängt.
+    assert!(numbers(&now["area"])[1] >= 3. * velin_layout::SPACE);
+    let mut again = reopened(&mut e);
+    assert_eq!(found(&mut again, "frame")[0]["runs"], now["runs"]);
+}
+/// MS-244: Jeder Rahmen belegt seinen Raum und geht wieder ohne Rest.
+#[test]
+fn ms244_frames_take_their_room_and_leave_alone() {
+    let mut e = new(12, "4/4", &["piano"]);
+    ok(
+        &mut e,
+        json!({"op":"breaks","list":[{"bar":4,"kind":"line"},{"bar":8,"kind":"line"}]}),
+    );
+    let before = state(&mut e);
+    let usual = [between(&mut e, 0), between(&mut e, 1)];
+    let space = velin_layout::SPACE;
+    ok(
+        &mut e,
+        json!({"op":"frame","kind":"above","bar":4,"size":2000}),
+    );
+    let above = found(&mut e, "frame")[0].clone();
+    let area = numbers(&above["area"]);
+    assert!((area[3] - 20. * space).abs() < 0.01);
+    assert!(between(&mut e, 0) >= 20. * space + 4. * space);
+    assert!((between(&mut e, 1) - usual[1]).abs() < 1e-9);
+    ok(
+        &mut e,
+        json!({"op":"frame","kind":"text","bar":8,"text":"Eins\nZwei"}),
+    );
+    let text = found(&mut e, "frame")[1].clone();
+    let high = numbers(&text["area"])[3];
+    assert!((high - (2. * 25. + 1.5 * space)).abs() < 0.01);
+    ok(
+        &mut e,
+        json!({"op":"frame","id":text["id"],"text":"Eins\nZwei\nDrei\nVier\nFünf\nSechs"}),
+    );
+    let taller = found(&mut e, "frame")[1].clone();
+    assert!((numbers(&taller["area"])[3] - high - 100.).abs() < 0.01);
+    assert!(between(&mut e, 1) >= high + 100. + 4. * space);
+    // Waagerecht: Zwischen beiden Takten enden die Linien.
+    ok(
+        &mut e,
+        json!({"op":"frame","kind":"beside","bar":2,"size":1200}),
+    );
+    let bars = state(&mut e)["bars"].clone();
+    let (left, right) = (bars[2]["left"].as_f64(), bars[1]["right"].as_f64());
+    assert!((left.unwrap() - right.unwrap() - 12. * space).abs() < 0.01);
+    assert!((bars[3]["right"].as_f64().unwrap() - 1040.).abs() < 0.01);
+    let beside = found(&mut e, "frame")[2].clone();
+    let own = numbers(&beside["area"]);
+    assert!((own[0] - right.unwrap()).abs() < 0.01 && (own[2] - 12. * space).abs() < 0.01);
+    // Am Zeilenanfang rückt das ganze System ein.
+    ok(
+        &mut e,
+        json!({"op":"frame","kind":"beside","bar":8,"size":800}),
+    );
+    let indented = state(&mut e)["bars"][8]["key_x"].as_f64().unwrap();
+    let usual_x = before["bars"][8]["key_x"].as_f64().unwrap();
+    assert!((indented - usual_x - 8. * space).abs() < 0.01);
+    let all = found(&mut e, "frame");
+    assert_eq!(all.len(), 4);
+    ok(&mut e, json!({"op":"remove","id":above["id"]}));
+    assert!((between(&mut e, 0) - usual[0]).abs() < 1e-9);
+    assert_eq!(found(&mut e, "frame")[0]["area"], taller["area"]);
+    for frame in &all[1..] {
+        ok(&mut e, json!({"op":"remove","id":frame["id"]}));
+    }
+    let after = state(&mut e);
+    assert_eq!(after["bars"], before["bars"]);
+    assert_eq!(after["systems"], before["systems"]);
+    // Ein Rahmen wandert mit, wenn sein Takt verschwindet.
+    ok(
+        &mut e,
+        json!({"op":"frame","kind":"text","bar":8,"text":"Bleibt"}),
+    );
+    ok(&mut e, json!({"op":"removebar","bar":8,"full":true}));
+    assert_eq!(found(&mut e, "frame")[0]["bar"], 8);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(state(&mut e)["bars"].as_array().unwrap().len(), 12);
+    let wrong = json!({"op":"frame","kind":"beside","end":true});
+    assert!(e.request(wrong.to_string().as_bytes())["error"].is_string());
+}
+/// Kleinste Dateien mit bekannten Maßen.
+fn drawings(folder: &std::path::Path) -> [PathBuf; 3] {
+    std::fs::create_dir_all(folder).unwrap();
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    png.extend([0, 0, 0, 40, 0, 0, 0, 20, 8, 6, 0, 0, 0]);
+    let jpg = [
+        0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xc0, 0, 17, 8, 0, 30, 0, 10, 3,
+    ];
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 30 10\"/>";
+    let all = ["wappen.png", "foto.jpg", "zeichnung.svg"].map(|n| folder.join(n));
+    let data: [&[u8]; 3] = [&png, &jpg, svg];
+    for (path, bytes) in all.iter().zip(data) {
+        std::fs::write(path, bytes).unwrap();
+    }
+    all
+}
+/// MS-245: PNG, JPEG und SVG im Rahmen und an einer Note überstehen das
+/// Verschwinden ihrer Dateien.
+#[test]
+fn ms245_embedded_pictures_outlive_their_files() {
+    let folder = std::env::temp_dir().join(id().unwrap().to_string());
+    let files = drawings(&folder);
+    let mut e = new(8, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 4, -2);
+    for (path, ratio) in files.iter().zip([0.5, 3., 1. / 3.]) {
+        ok(
+            &mut e,
+            json!({"op":"frame","kind":"text","end":true,"path":path,"width":900}),
+        );
+        let own = found(&mut e, "frame").last().unwrap().clone();
+        let place = numbers(&own["pictures"][0]);
+        assert!((place[4] / place[3] - ratio).abs() < 0.01, "{own}");
+        ok(
+            &mut e,
+            json!({"op":"pin","staff":0,"voice":0,"slot":0,"path":path,"width":600}),
+        );
+    }
+    // Dieselbe Datei liegt nur einmal im Stück.
+    let known = ok(&mut e, json!({"op":"pictures"}))["own"].clone();
+    assert_eq!(known.as_array().unwrap().len(), 3);
+    let pinned = found(&mut e, "picture");
+    assert_eq!(pinned.len(), 3);
+    let tops: Vec<_> = pinned.iter().map(|p| numbers(&p["pictures"][0])).collect();
+    // Alle drei stehen übereinander über der Note, ohne sich zu berühren.
+    assert!(tops.windows(2).all(|t| t[1][2] + t[1][4] <= t[0][2]));
+    std::fs::remove_dir_all(&folder).unwrap();
+    let mut again = reopened(&mut e);
+    assert_eq!(ok(&mut again, json!({"op":"pictures"}))["own"], known);
+    assert_eq!(found(&mut again, "picture"), found(&mut e, "picture"));
+    // Ohne Verwendung verschwindet auch der Inhalt.
+    let ids = found(&mut again, "frame").into_iter();
+    for own in ids.chain(found(&mut again, "picture")) {
+        ok(&mut again, json!({"op":"remove","id":own["id"]}));
+    }
+    assert_eq!(ok(&mut again, json!({"op":"pictures"}))["own"], json!([]));
+}
+/// MS-246: Halbe Breite, Palette und erneutes Platzieren behalten das
+/// Verhältnis der Seiten.
+#[test]
+fn ms246_scaled_pictures_return_from_the_palette() {
+    let folder = std::env::temp_dir().join(id().unwrap().to_string());
+    let [png, ..] = drawings(&folder);
+    let mut e = new(8, "4/4", &["piano"]);
+    ok(
+        &mut e,
+        json!({"op":"frame","kind":"above","bar":4,"size":4000,"path":png,"width":3000}),
+    );
+    let own = found(&mut e, "frame")[0].clone();
+    let full = numbers(&own["pictures"][0]);
+    ok(&mut e, json!({"op":"frame","id":own["id"],"width":1500}));
+    let own = found(&mut e, "frame")[0].clone();
+    let half = numbers(&own["pictures"][0]);
+    assert!((half[3] * 2. - full[3]).abs() < 0.01 && (half[4] * 2. - full[4]).abs() < 0.01);
+    let palette = folder.join("Palette");
+    let list = ok(
+        &mut e,
+        json!({"op":"palette","picture":own["picture"]["id"],"width":own["picture"]["width"],"path":palette}),
+    );
+    let kept = &list["kept"][0];
+    assert_eq!(
+        (&kept["name"], &kept["width"]),
+        (&json!("wappen"), &json!(1500))
+    );
+    // In einem anderen Stück, die ursprüngliche Datei fehlt längst.
+    std::fs::remove_file(png).unwrap();
+    let mut other = new(8, "4/4", &["piano"]);
+    ok(
+        &mut other,
+        json!({"op":"frame","kind":"text","end":true,"path":kept["path"]}),
+    );
+    let again = numbers(&found(&mut other, "frame")[0]["pictures"][0]);
+    assert!((again[3] - half[3]).abs() < 0.01 && (again[4] - half[4]).abs() < 0.01);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+/// MS-247: Titel, Takt 1 und Pause des neuen Satzes, davor der Schlussstrich.
+#[test]
+fn ms247_a_second_movement_starts_afresh() {
+    let mut e = new(12, "4/4", &["piano"]);
+    ok(
+        &mut e,
+        json!({"op":"key","first":0,"last":5,"text":"Es-Dur","notes":"keep"}),
+    );
+    put(&mut e, 0, 5 * 4 * Q, 3, 0);
+    put(&mut e, 0, 6 * 4 * Q, 3, 0);
+    let slot = 6 * 4 * Q;
+    let starts = |e: &Editor| {
+        let all = heard(e);
+        (all[1].start - all[0].start) as f64 / f64::from(RATE)
+    };
+    let usual = starts(&e);
+    ok(
+        &mut e,
+        json!({"op":"movement","bar":6,"title":"II. Adagio","pause":4.5}),
+    );
+    let now = state(&mut e);
+    let bars = &now["bars"];
+    assert_eq!(
+        (&bars[5]["number"], &bars[5]["line"]),
+        (&json!(6), &json!("end"))
+    );
+    assert_eq!(
+        (&bars[6]["number"], &bars[7]["number"]),
+        (&json!(1), &json!(2))
+    );
+    assert_eq!(
+        (&bars[6]["first"], &bars[6]["changed"]),
+        (&json!(true), &json!(true))
+    );
+    // Ein neuer Satz löst die alte Vorzeichnung nicht auf.
+    assert_eq!(bars[6]["cancel"], 0);
+    let title = found(&mut e, "movement")[0].clone();
+    assert_eq!(
+        (&title["value"], &title["slot"]),
+        (&json!("II. Adagio"), &json!(slot))
+    );
+    assert_eq!(title["runs"][0][3], "II. Adagio");
+    assert!((starts(&e) - usual - 4.5).abs() < 0.001);
+    ok(
+        &mut e,
+        json!({"op":"movement","bar":6,"pause":0,"numbers":false}),
+    );
+    assert_eq!(state(&mut e)["bars"][6]["number"], 7);
+    assert!((starts(&e) - usual).abs() < 0.001);
+    ok(&mut e, json!({"op":"undo"}));
+    let mut again = reopened(&mut e);
+    assert_eq!(found(&mut again, "movement"), found(&mut e, "movement"));
+    // Mit seinem ersten Takt geht der Satz auf den nächsten über.
+    ok(&mut e, json!({"op":"removebar","bar":6,"full":true}));
+    assert_eq!(state(&mut e)["bars"][6]["number"], 1);
+    ok(&mut e, json!({"op":"remove","id":title["id"]}));
+    let now = state(&mut e);
+    assert_eq!(
+        (&now["bars"][6]["number"], &now["bars"][5]["line"]),
+        (&json!(7), &json!("end"))
+    );
+}

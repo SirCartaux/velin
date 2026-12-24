@@ -32,6 +32,11 @@ pub use package::{
     write_velin,
 };
 
+/// Prüfsumme beliebiger Bytes in der Schreibweise des Formats.
+#[must_use]
+pub fn sha256(bytes: &[u8]) -> String {
+    json::sha256_hex(bytes)
+}
 /// Schreibt eine Datei vollständig neben das Ziel und ersetzt es dann.
 ///
 /// # Errors

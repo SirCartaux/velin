@@ -80,6 +80,7 @@ fn class(kind: MarkKind) -> Option<&'static str> {
         | MarkKind::Sticking
         | MarkKind::Pluck
         | MarkKind::StringNumber
+        | MarkKind::Picture
         | MarkKind::HarpPedal
         | MarkKind::OctaveLine => "sign",
         _ => return None,

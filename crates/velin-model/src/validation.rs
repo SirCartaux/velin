@@ -68,6 +68,8 @@ pub enum ValidationCode {
     InvalidSection,
     /// Eine Sektion ist nicht korrekt mit Takt und Nummerierung verbunden.
     InvalidSectionOrder,
+    /// Rahmen ohne Ausdehnung oder mit unzulässiger Schriftgröße.
+    InvalidFrame,
     /// Ein Zeitanker liegt außerhalb seines Takts oder gehört nicht zum Satz.
     InvalidAnchor,
     /// Ein Zeitsummenlauf ist übergelaufen.
@@ -148,6 +150,7 @@ impl ValidationCode {
             Self::InvalidMeasure => "invalid-measure",
             Self::InvalidSection => "invalid-section",
             Self::InvalidSectionOrder => "invalid-section-order",
+            Self::InvalidFrame => "invalid-frame",
             Self::InvalidAnchor => "invalid-anchor",
             Self::TimeOverflow => "time-overflow",
             Self::InvalidStaffTrack => "invalid-staff-track",
@@ -715,6 +718,11 @@ fn validate_resource(
             &resource.origin,
             ResourceOrigin::External { path } if path.trim().is_empty()
         )
+        || resource.content.as_ref().is_some_and(|c| {
+            c.width == 0
+                || c.height == 0
+                || u64::try_from(c.bytes.len()).ok() != Some(resource.byte_count)
+        })
         || resource.replacement == Some(resource.id())
         || resource.preview == Some(resource.id())
     {
@@ -929,6 +937,19 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
                     section.id(),
                 ));
             }
+        }
+    }
+
+    for frame in &score.frames {
+        insert_id(ids, frame.id())?;
+        if let Some(measure) = frame.measure
+            && !measure_indices.contains_key(&measure)
+        {
+            return Err(invalid_at(ValidationCode::MissingReference, measure));
+        }
+        let wide = frame.picture.is_none_or(|p| p.width > 0);
+        if frame.size <= 0 || !(10..=1000).contains(&frame.scale) || !wide {
+            return Err(invalid_at(ValidationCode::InvalidFrame, frame.id()));
         }
     }
 
@@ -1659,6 +1680,14 @@ impl Document {
         validate_mixer(self, &mixer_tracks)?;
 
         for score in &self.scores {
+            for picture in score.frames.iter().filter_map(|f| f.picture) {
+                if !resources.contains_key(&picture.resource) {
+                    return Err(invalid_at(
+                        ValidationCode::MissingReference,
+                        picture.resource,
+                    ));
+                }
+            }
             for mark in &score.marks {
                 if let Some(style_ref) = mark.style_ref
                     && !styles.contains_key(&style_ref)

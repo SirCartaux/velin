@@ -53,6 +53,20 @@ pub enum EmbeddingRight {
     Forbidden,
 }
 
+/// Eingebetteter Inhalt eines Bilds.
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Content {
+    /// Name zur Auswahl, ohne Ordner und Endung.
+    pub name: String,
+    /// Breite in der Einheit der Datei.
+    pub width: u32,
+    /// Höhe in derselben Einheit.
+    pub height: u32,
+    /// Unveränderte Bytes der Datei.
+    #[serde(with = "crate::base64")]
+    pub bytes: std::sync::Arc<[u8]>,
+}
+
 /// Ein Eintrag des Ressourcenverzeichnisses.
 ///
 /// Eine Ressource beschreibt Inhalt und Herkunft; sie enthält keine zweite
@@ -75,6 +89,9 @@ pub struct Resource {
     pub replacement: Option<ObjectId>,
     /// Optionale Vorschauressource.
     pub preview: Option<ObjectId>,
+    /// Inhalt einer eingebetteten Ressource.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<Content>,
 }
 
 impl Resource {
@@ -97,6 +114,7 @@ impl Resource {
             embedding_right,
             replacement: None,
             preview: None,
+            content: None,
         }
     }
 

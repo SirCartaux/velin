@@ -6,6 +6,7 @@ use crate::attributes::{ClefChange, KeyChange};
 use crate::content::Event;
 use crate::error::ModelError;
 use crate::form::{FormLink, TimeTrack};
+use crate::frame::Frame;
 use crate::kit::Kit;
 use crate::mark::Mark;
 use crate::meter::Measure;
@@ -522,6 +523,9 @@ pub struct Score {
     pub time_tracks: Vec<TimeTrack>,
     /// Formeinträge und Formverbindungen.
     pub form_links: Vec<FormLink>,
+    /// Rahmen vor Takten und nach dem Ende, in ihrer Reihenfolge.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<Frame>,
 }
 
 impl Score {
@@ -538,6 +542,7 @@ impl Score {
             marks: Vec::new(),
             time_tracks: Vec::new(),
             form_links: Vec::new(),
+            frames: Vec::new(),
         }
     }
 

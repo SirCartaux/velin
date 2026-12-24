@@ -654,6 +654,16 @@ Eine gefüllte Seite verteilt nur, was nach dem engsten lesbaren Satz übrig ble
 
 Gedruckt wird immer über dasselbe PDF wie beim Export. Das Druckfenster stellt das System.
 
+### DEC-0080 — Rahmen, Bilder und Sätze
+
+Ein Rahmen gehört zum Stück und nicht zu einer Ansicht. Er hängt an der Kennung des Takts, vor dem er steht, oder ohne Takt am Ende. Verschwindet sein Takt, geht er auf den nächsten über. So kann keine Änderung an den Noten einen Text löschen oder überschreiben.
+
+Senkrechte Rahmen beginnen immer eine Zeile. Der Umbruch rechnet ihre Höhe zum Abstand der Systeme, gezählt ab dem äußersten Zeichen. Raum nach dem Ende zählt zum letzten System, das mit ihm auf die nächste Seite geht. Eine waagerechte Lücke verkleinert die Breite der Takte, in ihr setzen die Notenlinien aus.
+
+Bilder liegen als eigene Dateien im Ordner `media` des Pakets, ihre Maße liest der Kern am Inhalt. Gespeichert wird nur die Breite, die Höhe folgt aus der Datei. Dieselbe Datei liegt nur einmal im Stück. Zur Seite geht ihr Inhalt einmal je Sitzung. SVG bleibt in PDF und SVG eine Vektorgrafik.
+
+Sätze nutzen die vorhandenen Abschnitte des Modells in einem gemeinsamen Taktverlauf. Der Anfang eines Satzes löst keine alte Vorzeichnung auf und nennt die Taktart neu. Die Pause geht als Unterbrechung vor dem ersten Schlag in Wiedergabe und Audioexport ein.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

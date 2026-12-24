@@ -144,6 +144,10 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | „Abstand“ in den Eigenschaften, `/raum vor 2`, `/taktbreite 120`, `/raum über 3` | Raum vor einer Note, Breite eines Takts und Raum über einem System. Ein Klick auf den Wert setzt zurück. |
 | „Drucken …“ (⌘P) | Wählt Seiten der gezeigten Ansicht für das Druckfenster oder ein eigenes PDF. |
 | Silbenlinien ziehen | Trennstriche und Haltelinien des Liedtexts lassen sich einzeln anwählen und verschieben. |
+| Textblöcke, `/textblock Zeile / Zeile`, `/textblock ende` | Mehrzeiliger Text über einer Zeile oder nach dem Ende, links, mittig, rechts oder als Spalte in der Mitte. Bleibt bei jeder Änderung der Noten stehen. |
+| Freier Raum, `/rahmen 10`, `/lücke 6` | Raum über einer Zeile oder vor einem Takt in Linienabständen. Griff an der Ecke oder ⌥ mit Pfeiltasten ändern die Größe. |
+| Bilder, `/bild` | PNG, JPEG und SVG im Rahmen oder an einer Note. Das Stück enthält die Datei selbst. „In die Palette“ merkt ein Bild samt Breite für andere Stücke. |
+| Neuer Satz, `/satz II. Adagio` | Titel, Taktzahl 1, volle Namen und Pause beim Abspielen ab diesem Takt. Davor steht der Schlussstrich. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

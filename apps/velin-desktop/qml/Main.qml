@@ -300,7 +300,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !printDialog.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !picturePicker.visible && !printDialog.visible
     function copyNotes() {
         if(block || skip.length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
@@ -684,6 +684,18 @@ Window {
         if(!writing && selected && selected.pitches.length)return selected
         const before=eventsIn(staff,stateData.bars[barOf(Math.max(0,slot-1))] || {start:0,ticks:0})
         return writing ? before.find(e=>e.voice===voice && e.slot+e.ticks===slot && e.pitches.length):undefined
+    }
+    // Umschließt die Auswahl eines Textfelds mit einer Auszeichnung oder löst sie.
+    function markUp(field: TextEdit,sign: string) {
+        const from=field.selectionStart, to=field.selectionEnd, inner=field.text.slice(from,to), size=sign.length
+        if(field.text.slice(from-size,from)===sign && field.text.slice(to,to+size)===sign){
+            field.remove(to,to+size);field.remove(from-size,from)
+            field.select(from-size,to-size)
+            return
+        }
+        field.insert(to,sign);field.insert(from,sign)
+        if(inner)field.select(from+size,to+size)
+        else field.cursorPosition=from+size
     }
     // Setzt eine Linie und öffnet gleich ihre Texte.
     function addLine() {
@@ -1852,7 +1864,7 @@ Window {
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
         const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl",head:"Kolumnentitel",joint:"Silbenlinie",divider:"Akkoladentrenner","divider-right":"Akkoladentrenner"}
-        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",place:"Sprungziel"}
+        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",frame:"Rahmen",picture:"Bild",movement:"Satz",place:"Sprungziel"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
     onChosenPartChanged: if(chosenPart)rangeEnd=-1
@@ -1903,6 +1915,8 @@ Window {
         else if(kind==="clef" || kind==="turn")clefMenu.popup()
         else if(mark && mark.kind==="hairpin")wedgePanel.open()
         else if(mark && mark.kind==="line")linePanel.open()
+        else if(mark && ["frame","picture"].includes(mark.kind))framePanel.open()
+        else if(mark && mark.kind==="movement")movementPanel.open()
         else if(mark && mark.kind==="harp")send({op:"expression",staff:mark.staff,voice:0,slot:mark.slot,end:null,text:mark.value.endsWith("text") ? "pedale diagramm":"pedale text"})
         else if(mark && textEntry.kinds[mark.kind]){
             if(mark.verse)textEntry.verse=mark.verse
@@ -1916,6 +1930,7 @@ Window {
         const key=event.key, far=event.modifiers & Qt.ShiftModifier ? 10:1
         const by={[Qt.Key_Left]:[-1,0],[Qt.Key_Right]:[1,0],[Qt.Key_Up]:[0,-1],[Qt.Key_Down]:[0,1]}[key]
         if(event.modifiers===Qt.AltModifier || event.modifiers===(Qt.AltModifier | Qt.ShiftModifier)){
+            if(by && partMark && ["frame","picture"].includes(partMark.kind))return resizePart(by[0]*far*50,by[1]*far*50)
             // ⌥ verschiebt das Ende einer Gabel oder Linie um Einsätze, mit ⇧ um Takte.
             if(!partMark || !["hairpin","line"].includes(partMark.kind) || !by || !by[0])return false
             const reach=far===10 ? {bars:by[0]}:{by:by[0]}
@@ -1997,6 +2012,267 @@ Window {
                 Tool { text:"◂"; hint:"Bis zum vorigen Einsatz (⌥←)"; onClicked:root.rope({by:-1}) }
                 Tool { text:"▸"; hint:"Bis zum nächsten Einsatz (⌥→)"; onClicked:root.rope({by:1}) }
                 Tool { objectName:"lineBar"; text:"+Takt"; hint:"Ein Takt länger (⇧⌥→)"; onClicked:root.rope({bars:1}) }
+            }
+            Text { visible:!!root.warning; width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning }
+        }
+    }
+    // Rahmen, Bilder und Sätze.
+    function made(kind,action) {
+        const known=stateData.marks.filter(m=>m.kind===kind).map(m=>m.id)
+        if(!action())return null
+        const own=stateData.marks.find(m=>m.kind===kind && !known.includes(m.id))
+        if(own){choosePart("mark/"+own.id);Qt.callLater(revealPart)}
+        return own || null
+    }
+    // Rückt einen neuen Teil in die obere Hälfte des Fensters.
+    function revealPart() {
+        const at=(partInfo.boxes || [])[0]
+        if(!at)return
+        const top=sheet.y+sheet.pageTop(at.page)+at.box.y*sheet.unit, low=top+at.box.height*sheet.unit
+        if(top<area.contentY+20 || low>area.contentY+area.height/2)area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,top-area.height/5))
+    }
+    function addFrame(wish) {
+        const own=made("frame",()=>send(Object.assign({op:"frame"},wish.end ? {}:{bar:barOf(slot)},wish)))
+        if(own && !wish.text)framePanel.open()
+        return !!own
+    }
+    function addMovement(title) {
+        const bar=barOf(slot), old=stateData.marks.find(m=>m.kind==="movement" && m.bar===bar)
+        if(old && !title){choosePart("mark/"+old.id);movementPanel.open();return true}
+        const wish=Object.assign({op:"movement",bar:bar},title ? {title:title}:{})
+        if(old)return send(wish)
+        const own=made("movement",()=>send(wish))
+        if(own && !title)movementPanel.open()
+        return !!own
+    }
+    function shape(change) {
+        if(!partMark)return false
+        if(partMark.kind==="picture")return send(Object.assign({op:"pin",id:partMark.id},change))
+        return partMark.kind==="frame" && send(Object.assign({op:"frame",id:partMark.id},change))
+    }
+    // Größe über Griff oder ⌥ mit Pfeiltasten, in Hundertsteln eines Linienabstands.
+    function resizePart(dx,dy) {
+        const m=partMark
+        if(!m || !["frame","picture"].includes(m.kind))return false
+        if(m.kind==="frame" && m.frame!=="text")return shape({size:Math.max(100,m.size+Math.round(m.frame==="beside" ? dx:dy))})
+        return !!m.picture && shape({width:Math.max(50,m.picture.width+Math.round(Math.abs(dx)>Math.abs(dy) ? dx:dy))})
+    }
+    readonly property string pictureFolder: velinBridge.templateFolder() ? velinBridge.templateFolder()+"/Bilder":""
+    FileDialog {
+        id: pictureFile
+        title: "Bild wählen"
+        nameFilters: ["Bilder (*.png *.jpg *.jpeg *.svg)"]
+        onAccepted: picturePicker.take({path:velinBridge.localPath(selectedFile)})
+    }
+    // Bilder des Stücks und der eigenen Palette.
+    Popup {
+        id: picturePicker
+        objectName: "picturePicker"
+        width: 452; height: 392; padding: 14
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property var all: ({own:[],kept:[]})
+        // Ein gewählter Rahmen erhält das Bild, sonst steht es an der Note.
+        property bool within: false
+        function show(inside) {
+            all=JSON.parse(velinBridge.request(JSON.stringify({op:"pictures",path:root.pictureFolder || null})))
+            within=!!inside
+            root.warning=""
+            open()
+        }
+        function take(wish) {
+            let done
+            if(within)done=root.shape(wish)
+            else if(root.selected && root.selected.pitches.length)done=root.made("picture",()=>root.send(Object.assign({op:"pin",staff:root.staff,voice:root.voice,slot:root.slot},wish)))
+            else done=root.addFrame(Object.assign({kind:"text",text:""},wish))
+            if(done)close()
+        }
+        onClosed: if(!framePanel.visible)area.forceActiveFocus()
+        contentItem: Column {
+            spacing: 10
+            Row {
+                spacing: 6
+                Text { width:270; height:32; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:picturePicker.within ? "Bild im Rahmen":root.selected && root.selected.pitches.length ? "Bild an der Note":"Bild über der Zeile"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+                Tool { objectName:"pictureOpen"; text:"Aus Datei …"; hint:"PNG, JPEG oder SVG, das Bild liegt danach im Stück"; onClicked:pictureFile.open() }
+            }
+            Flickable {
+                width: 424; height: 284; clip: true; contentHeight: pictureGroups.height; boundsBehavior: Flickable.StopAtBounds
+                Column {
+                    id: pictureGroups
+                    width: 424; spacing: 8
+                    Repeater {
+                        model: [{name:"In diesem Stück",list:picturePicker.all.own},{name:"Palette",list:picturePicker.all.kept}].filter(g=>g.list.length)
+                        delegate: Column {
+                            id: pictureGroup
+                            required property var modelData
+                            required property int index
+                            spacing: 4
+                            Text { text:pictureGroup.modelData.name; color:root.muted; font.pixelSize:12 }
+                            Flow {
+                                width: 424; spacing: 6
+                                Repeater {
+                                    model: pictureGroup.modelData.list
+                                    delegate: AbstractButton {
+                                        id: thumb
+                                        required property var modelData
+                                        objectName: (modelData.path ? "kept-":"own-")+modelData.name
+                                        width: 98; height: 92; hoverEnabled: true
+                                        Accessible.name: modelData.name
+                                        readonly property string kind: modelData.data.startsWith("iVBOR") ? "png":modelData.data.startsWith("/9j") ? "jpeg":"svg+xml"
+                                        background: Rectangle { radius:8; color:root.paper; border.width:thumb.visualFocus ? 2:1; border.color:thumb.hovered || thumb.visualFocus ? root.muted:root.separator }
+                                        contentItem: Item {
+                                            Image { x:8; y:6; width:82; height:58; fillMode:Image.PreserveAspectFit; sourceSize:Qt.size(164,116); source:"data:image/"+thumb.kind+";base64,"+thumb.modelData.data }
+                                            Text { x:6; y:70; width:86; horizontalAlignment:Text.AlignHCenter; elide:Text.ElideMiddle; text:thumb.modelData.name; color:root.ink; font.pixelSize:11 }
+                                        }
+                                        onClicked: picturePicker.take(modelData.path ? {path:modelData.path}:{picture:modelData.id})
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text { visible:!picturePicker.all.own.length && !picturePicker.all.kept.length; width:410; wrapMode:Text.Wrap; text:"Noch keine Bilder. Eine Datei darf danach verschoben werden, das Stück behält seine eigene Fassung."; color:root.muted; font.pixelSize:13 }
+                }
+            }
+            Text { visible:!!root.warning; width:424; elide:Text.ElideRight; color:root.muted; font.pixelSize:12; text:root.warning }
+        }
+    }
+    // Inhalt und Raum des gewählten Rahmens oder Bilds.
+    Popup {
+        id: framePanel
+        objectName: "framePanel"
+        width: 420; padding: 14
+        x: Math.round((root.width-width)/2); y: Math.round(root.height-height-64)
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property var own: ({kind:"frame",frame:"text",value:"",align:"center",scale:100,size:1000})
+        readonly property var now: root.partMark && ["frame","picture"].includes(root.partMark.kind) ? root.partMark:null
+        readonly property bool framed: own.kind==="frame"
+        onNowChanged: if(now)own=now
+        onOpened: {if(now)own=now;root.warning="";frameText.text=own.value || "";if(framed)frameText.forceActiveFocus()}
+        onAboutToHide: store()
+        onClosed: area.forceActiveFocus()
+        function store() { return !framed || !now || frameText.text.replace(/\s+$/,"")===(own.value || "") || root.shape({text:frameText.text}) }
+        function change(wish) { return store() && root.shape(wish) }
+        function decimal(hundredths) { return (Math.round(hundredths/10)/10).toString().replace(".",",") }
+        contentItem: Column {
+            spacing: 8
+            Text { text:({above:"Raum über der Zeile",beside:"Lücke vor dem Takt",text:"Textblock"})[framePanel.framed ? framePanel.own.frame:""] || "Bild"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Rectangle {
+                visible: framePanel.framed
+                width: 392; height: 104; radius: 8; color: root.paper; border.color: frameText.activeFocus ? root.ink:root.separator
+                Flickable {
+                    id: frameView
+                    anchors.fill: parent; anchors.margins: 8; clip: true; contentHeight: frameText.height; boundsBehavior: Flickable.StopAtBounds
+                    TextEdit {
+                        id: frameText
+                        objectName: "frameText"
+                        width: frameView.width; height: Math.max(frameView.height,contentHeight)
+                        color: root.ink; selectByMouse: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
+                        font.family: "Source Serif 4"; font.pixelSize: 15
+                        Accessible.name: "Text im Rahmen"
+                        onCursorRectangleChanged: frameView.contentY=Math.max(0,Math.min(frameText.height-frameView.height,Math.max(cursorRectangle.y+cursorRectangle.height-frameView.height,Math.min(frameView.contentY,cursorRectangle.y))))
+                        Keys.onPressed: function(event) {
+                            const sign={[Qt.Key_I]:"*",[Qt.Key_B]:"**",[Qt.Key_Period]:"^"}[event.key]
+                            if(event.modifiers===Qt.ControlModifier && sign)root.markUp(frameText,sign)
+                            else if(event.modifiers===Qt.ControlModifier && [Qt.Key_Return,Qt.Key_Enter].includes(event.key))framePanel.close()
+                            else return
+                            event.accepted=true
+                        }
+                    }
+                }
+            }
+            Row {
+                visible: framePanel.framed
+                spacing: 2
+                Tool { text:"K"; hint:"Kursiv (⌘I), auch *so*"; onClicked:{root.markUp(frameText,"*");frameText.forceActiveFocus()} }
+                Tool { text:"F"; hint:"Fett (⌘B), auch **so**"; onClicked:{root.markUp(frameText,"**");frameText.forceActiveFocus()} }
+                Repeater {
+                    model: [["Links","left","Am linken Rand"],["Mitte","center","Jede Zeile mittig"],["Rechts","right","Am rechten Rand"],["Spalte","column","Linksbündige Zeilen, als Spalte in der Mitte"]]
+                    delegate: Tool {
+                        required property var modelData
+                        objectName: "frame-"+modelData[1]
+                        text: modelData[0]; hint: modelData[2]; chosen: framePanel.own.align===modelData[1]
+                        onClicked: framePanel.change({align:modelData[1]})
+                    }
+                }
+            }
+            Row {
+                visible: framePanel.framed
+                spacing: 2
+                Text { width:118; height:32; verticalAlignment:Text.AlignVCenter; text:"Schriftgröße"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"frameSmaller"; text:"−"; hint:"Schrift verkleinern"; onClicked:framePanel.change({scale:framePanel.own.scale-10}) }
+                Tool { width:72; text:(framePanel.own.scale || 100)+" %"; hint:"Zurück auf 100 %"; onClicked:framePanel.change({scale:100}) }
+                Tool { objectName:"frameLarger"; text:"+"; hint:"Schrift vergrößern"; onClicked:framePanel.change({scale:framePanel.own.scale+10}) }
+            }
+            Row {
+                visible: framePanel.framed && framePanel.own.frame!=="text"
+                spacing: 2
+                Text { width:118; height:32; verticalAlignment:Text.AlignVCenter; text:framePanel.own.frame==="beside" ? "Breite":"Höhe"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"frameLess"; text:"−"; hint:"Weniger Raum (⌥ mit Pfeiltasten)"; onClicked:framePanel.change({size:Math.max(100,framePanel.own.size-100)}) }
+                Text { width:72; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:framePanel.decimal(framePanel.own.size || 0)+" sp"; color:root.ink; font.pixelSize:13 }
+                Tool { objectName:"frameMore"; text:"+"; hint:"Mehr Raum (⌥ mit Pfeiltasten)"; onClicked:framePanel.change({size:framePanel.own.size+100}) }
+            }
+            Row {
+                spacing: 2
+                Text { width:118; height:32; verticalAlignment:Text.AlignVCenter; text:"Bild"; color:root.ink; font.pixelSize:14 }
+                Tool { visible:!framePanel.own.picture; objectName:"framePicture"; text:"Einfügen …"; hint:"PNG, JPEG oder SVG in diesen Rahmen setzen"; onClicked:if(framePanel.store())picturePicker.show(true) }
+                Tool { visible:!!framePanel.own.picture; text:"−"; hint:"Bild verkleinern"; onClicked:framePanel.change({width:Math.round(framePanel.own.picture.width*0.9)}) }
+                Text { visible:!!framePanel.own.picture; width:72; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:framePanel.own.picture ? framePanel.decimal(framePanel.own.picture.width)+" sp":""; color:root.ink; font.pixelSize:13 }
+                Tool { visible:!!framePanel.own.picture; text:"+"; hint:"Bild vergrößern"; onClicked:framePanel.change({width:Math.round(framePanel.own.picture.width/0.9)}) }
+                Tool { visible:!!framePanel.own.picture; objectName:"pictureHalf"; text:"½"; hint:"Halbe Breite, das Seitenverhältnis bleibt"; onClicked:framePanel.change({width:Math.round(framePanel.own.picture.width/2)}) }
+            }
+            Row {
+                visible: !!framePanel.own.picture
+                spacing: 2
+                Tool { objectName:"pictureKeep"; text:"In die Palette"; hint:"Mit dieser Breite für andere Stücke merken"; enabled:!!root.pictureFolder
+                    onClicked: {
+                        const answer=JSON.parse(velinBridge.request(JSON.stringify({op:"palette",picture:framePanel.own.picture.id,width:framePanel.own.picture.width,path:root.pictureFolder})))
+                        root.warning=answer.error || "In der Palette gemerkt."
+                    } }
+                Tool { text:"Tauschen …"; hint:"Ein anderes Bild an diese Stelle setzen"; onClicked:if(framePanel.store())picturePicker.show(true) }
+                Tool { visible:framePanel.framed; text:"Ohne Bild"; onClicked:framePanel.change({picture:""}) }
+            }
+            Text { width:392; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning || (framePanel.framed ? "Leere Rahmen halten nur Raum frei. ⌘⏎ schließt, Rücktaste auf der Seite entfernt den Rahmen.":"Rücktaste auf der Seite entfernt das Bild.") }
+        }
+    }
+    // Titel, Pause und Zählung eines neuen Satzes.
+    Popup {
+        id: movementPanel
+        objectName: "movementPanel"
+        width: 372; padding: 14
+        x: Math.round((root.width-width)/2); y: Math.round(root.height-height-64)
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property var own: ({value:"",pause:3,numbers:true,names:true,bar:1})
+        readonly property var now: root.partMark && root.partMark.kind==="movement" ? root.partMark:null
+        onNowChanged: if(now)own=now
+        onOpened: {if(now)own=now;root.warning="";movementTitle.text=own.value;movementTitle.forceActiveFocus();movementTitle.selectAll()}
+        onAboutToHide: store()
+        onClosed: area.forceActiveFocus()
+        function change(wish) { return store() && root.send(Object.assign({op:"movement",bar:own.bar},wish)) }
+        function store() {
+            const title=movementTitle.text.trim()
+            return !now || !title || title===own.value || root.send({op:"movement",bar:own.bar,title:title})
+        }
+        contentItem: Column {
+            spacing: 8
+            Text { text:"Satz"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            FormField { id:movementTitle; objectName:"movementTitle"; width:344; maximumLength:128; Accessible.name:"Titel des Satzes"; onAccepted:movementPanel.close() }
+            Row {
+                spacing: 2
+                Text { width:118; height:32; verticalAlignment:Text.AlignVCenter; text:"Pause davor"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"pauseLess"; text:"−"; hint:"Kürzere Pause beim Abspielen"; enabled:movementPanel.own.pause>0; onClicked:movementPanel.change({pause:Math.max(0,movementPanel.own.pause-0.5)}) }
+                Text { width:64; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:movementPanel.own.pause.toString().replace(".",",")+" s"; color:root.ink; font.pixelSize:13 }
+                Tool { objectName:"pauseMore"; text:"+"; hint:"Längere Pause beim Abspielen"; enabled:movementPanel.own.pause<60; onClicked:movementPanel.change({pause:Math.min(60,movementPanel.own.pause+0.5)}) }
+            }
+            Row {
+                spacing: 2
+                Tool { objectName:"movementNumbers"; text:"Ab Takt 1"; hint:"Die Taktzahlen beginnen neu"; chosen:movementPanel.own.numbers; onClicked:movementPanel.change({numbers:!movementPanel.own.numbers}) }
+                Tool { text:"Volle Namen"; hint:"Die erste Zeile nennt die Instrumente wieder ganz"; chosen:movementPanel.own.names; onClicked:movementPanel.change({names:!movementPanel.own.names}) }
             }
             Text { visible:!!root.warning; width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning }
         }
@@ -3071,6 +3347,16 @@ Window {
         const wraps={"umbruch":()=>breakAt("line"),"neue zeile":()=>breakAt("line"),"neue seite":()=>breakAt("page"),"seitenumbruch":()=>breakAt("page"),"zeilen festhalten":()=>send({op:"lock",on:true}),"umbrüche freigeben":()=>send({op:"lock",on:false})}
         if(wraps[input]){
             if(wraps[input]())commands.close()
+            return
+        }
+        if(input==="bild"){commands.close();Qt.callLater(picturePicker.show,false);return}
+        const framed=text.trim().match(/^(rahmen|textblock|lücke|satz)(?: +(ende))?(?: +([\s\S]+))?$/i)
+        if(framed){
+            const kind=framed[1].toLowerCase(), words=framed[3] || "", size=parseFloat(words.replace(",","."))
+            const free=kind==="lücke" || kind==="rahmen" && size>0
+            const wish=Object.assign({kind:{rahmen:"above",textblock:"text","lücke":"beside"}[kind]},framed[2] ? {end:true}:{},free ? (size>0 ? {size:Math.round(size*100)}:{}):{text:words.replace(/ *\/ */g,"\n")})
+            commands.close()
+            Qt.callLater(kind==="satz" ? addMovement:addFrame,kind==="satz" ? [framed[2],words].filter(w=>w).join(" "):wish)
             return
         }
         if(input==="drucken"){commands.close();Qt.callLater(printDialog.open);return}
@@ -5205,17 +5491,7 @@ Window {
                     text:textEntry.kinds[textEntry.kind]===undefined ? "":textEntry.kinds[textEntry.kind]+(textEntry.kind==="lyric" ? "   ·   Strophe "+textEntry.verse:"")
                 }
                 // Auszeichnung der Auswahl, sonst der Stelle am Cursor.
-                function mark(sign) {
-                    const from=field.selectionStart, to=field.selectionEnd, inner=field.text.slice(from,to), size=sign.length
-                    if(field.text.slice(from-size,from)===sign && field.text.slice(to,to+size)===sign){
-                        field.remove(to,to+size);field.remove(from-size,from)
-                        field.select(from-size,to-size)
-                        return
-                    }
-                    field.insert(to,sign);field.insert(from,sign)
-                    if(inner)field.select(from+size,to+size)
-                    else field.cursorPosition=from+size
-                }
+                function mark(sign) { root.markUp(field,sign) }
                 function symbol() {
                     const from=field.selectionStart, to=field.selectionEnd
                     picking=true
@@ -5279,6 +5555,30 @@ Window {
                         }
                         else return
                         event.accepted=true
+                    }
+                }
+            }
+            // Griff an der Ecke für Raum und Bildgröße.
+            Rectangle {
+                id: sizer
+                objectName: "partSizer"
+                property var from: null
+                readonly property var own: root.partMark && ["frame","picture"].includes(root.partMark.kind) && (root.partMark.picture || root.partMark.frame!=="text") && !root.proof ? (root.partInfo.boxes || [])[0]:null
+                visible: !!own && !framePanel.visible && !sheet.carry
+                z: 4; width: 12; height: 12; radius: 3
+                color: root.sheetPaper; border.color: root.sheetInk; border.width: 1.5
+                x: own ? (own.box.x+own.box.width)*sheet.unit+sheet.pageLeft(own.page)-6+(from ? from.dx:0):0
+                y: own ? sheet.pageTop(own.page)+(own.box.y+own.box.height)*sheet.unit-6+(from ? from.dy:0):0
+                MouseArea {
+                    anchors.fill: parent; anchors.margins: -5
+                    cursorShape: Qt.SizeFDiagCursor; preventStealing: true
+                    onPressed: function(mouse) { const at=mapToItem(sheet,mouse.x,mouse.y);sizer.from={x:at.x,y:at.y,dx:0,dy:0} }
+                    onPositionChanged: function(mouse) { if(!sizer.from)return;const at=mapToItem(sheet,mouse.x,mouse.y);sizer.from=Object.assign({},sizer.from,{dx:at.x-sizer.from.x,dy:at.y-sizer.from.y}) }
+                    onCanceled: sizer.from=null
+                    onReleased: {
+                        const by=sizer.from
+                        sizer.from=null
+                        if(by && Math.hypot(by.dx,by.dy)>2)root.resizePart(by.dx/sheet.unit*300/28,by.dy/sheet.unit*300/28)
                     }
                 }
             }
@@ -5376,7 +5676,7 @@ Window {
                         const x=(mouse.x-sheet.pageLeft(page))/sheet.unit, y=(mouse.y-sheet.pageTop(page))/sheet.unit
                         const row=root.rowNear(page,y), place=root.placeOf(row)
                         const bar=row>=0 ? root.stateData.bars[root.systems[row]]:null
-                        if(bar && x>=root.frame.left[row>0 ? 1:0]+34 && y>place.top-28 && y<place.top+place.height+28 && x<bar.left-4){
+                        if(bar && x>=root.frame.left[row>0 && !bar.fresh ? 1:0]+(bar.gap || 0)+34 && y>place.top-28 && y<place.top+place.height+28 && x<bar.left-4){
                             root.slot=bar.start
                             if(bar.changed && Math.abs(x-bar.meter_x)<18)root.editMeter("")
                             else root.editKey("")
@@ -5537,6 +5837,17 @@ Window {
                         MenuSeparator {}
                         MenuItem { text:"Alle Zeilen festhalten";onTriggered:root.send({op:"lock",on:true}) }
                         MenuItem { text:"Alle Umbrüche freigeben";onTriggered:root.send({op:"lock",on:false}) }
+                    }
+                    Menu {
+                        objectName:"frameMenu"
+                        title:"Rahmen, Bild und Satz"
+                        MenuItem { text:"Textblock über dieser Zeile     /textblock";onTriggered:root.addFrame({kind:"text"}) }
+                        MenuItem { text:"Textblock nach dem Ende     /textblock ende";onTriggered:root.addFrame({kind:"text",end:true}) }
+                        MenuItem { text:"Freier Raum über dieser Zeile     /rahmen 10";onTriggered:root.addFrame({kind:"above"}) }
+                        MenuItem { text:"Lücke vor diesem Takt     /lücke 6";onTriggered:root.addFrame({kind:"beside"}) }
+                        MenuItem { text:"Bild …     /bild";onTriggered:picturePicker.show(false) }
+                        MenuSeparator {}
+                        MenuItem { text:"Neuer Satz ab diesem Takt …     /satz";enabled:root.barOf(root.slot)>0;onTriggered:root.addMovement("") }
                     }
                     MenuItem { text:"Seite einrichten …";onTriggered:pageDialog.open() }
                     Menu {

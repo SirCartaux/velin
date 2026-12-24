@@ -38,7 +38,7 @@ pub use commands::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,
     Ensemble, InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, PitchChange,
     RedistributeMeasuresCommand, RemoveChordHeadCommand, ReplaceKindCommand, SetClefCommand,
-    SetCreditsCommand, SetEnsembleCommand, SetEventValueCommand, SetFormCommand,
+    SetCreditsCommand, SetEnsembleCommand, SetEventValueCommand, SetFormCommand, SetFramesCommand,
     SetHeadPitchCommand, SetKeyCommand, SetMarksCommand, SetMeasuresCommand, SetMetadataCommand,
     SetMixerCommand, SetTimeSignatureKeepCountCommand, SetViewsCommand, SplitMeasureCommand,
     TransposeCommand, TransposeIssue, TransposeOperation,

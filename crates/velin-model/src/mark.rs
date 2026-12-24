@@ -100,6 +100,8 @@ pub enum MarkKind {
     Analysis,
     /// Ziffern eines Generalbasses unter der Zeile.
     Figures,
+    /// Bild an einem Ereignis: Kennung der Bilddatei und Breite im Text.
+    Picture,
 }
 
 impl MarkKind {
@@ -116,6 +118,7 @@ impl MarkKind {
             | Self::Lyric
             | Self::Breath
             | Self::Symbol
+            | Self::Picture
             | Self::Enclosure
             | Self::Sticking => MarkAnchorKind::Event,
             Self::Tie | Self::Glissando | Self::HammerOn => MarkAnchorKind::TwoHeads,

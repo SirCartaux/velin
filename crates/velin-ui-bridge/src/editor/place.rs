@@ -404,6 +404,10 @@ pub(super) fn count(score: &Score, bars: &mut [velin_layout::Bar]) {
     let mut next = 1;
     for (bar, measure) in bars.iter_mut().zip(&score.measures) {
         let rule = measure.numbering();
+        let mut starts = score.sections.iter();
+        if starts.any(|s| s.start_measure == measure.id() && s.restart_measure_numbering) {
+            next = 1;
+        }
         next = rule.restart.unwrap_or(next);
         bar.number = 0;
         if rule.counted && !measure.is_pickup() {
@@ -515,16 +519,25 @@ pub(super) fn cleaned(
         let mut staves = v.sources.iter().flat_map(|s| &s.staves);
         v.kind == ViewKind::Master || !staves.any(|s| gone.contains(&s.staff_id))
     });
-    if views == doc.views {
+    let info = command.metadata();
+    let mut steps: Vec<Box<dyn EditCommand>> = Vec::new();
+    if views != doc.views {
+        steps.push(Box::new(SetViewsCommand::new("Ansichten anpassen", views)));
+    }
+    if let Some(moved) = super::frames::moved(doc, gone) {
+        steps.push(Box::new(moved));
+    }
+    if steps.is_empty() {
         return Ok(command);
     }
-    let first = SetViewsCommand::new("Ansichten anpassen", views);
-    let steps: Vec<Box<dyn EditCommand>> = vec![Box::new(first), command];
-    let info = steps[1].metadata();
+    steps.push(command);
     Ok(Box::new(CommandGroup::new(info, steps)?))
 }
 /// Entfernt ein Zeichen, einen Text, eine Klammer oder einen Sprung.
 pub(super) fn discard(session: &mut DocumentSession, id: &str) -> Result<()> {
+    if super::frames::discard(session, id)? {
+        return Ok(());
+    }
     let score = &session.document().scores[0];
     let mut marks = score.marks.clone();
     marks.retain(|m| m.id().to_string() != id);
