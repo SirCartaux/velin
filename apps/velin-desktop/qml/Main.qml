@@ -67,7 +67,7 @@ Window {
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
-    readonly property var selected: stateData.events.find(e=>e.staff===staff && e.voice===voice && e.slot===slot)
+    readonly property var selected: eventAt(staff,voice,slot)
     readonly property var chosenPitch: selected && selected.pitches.length
         ? selected.pitches.reduce((a,b)=>Math.abs(a-step)<=Math.abs(b-step)?a:b) : null
     function moveNote(delta) {
@@ -116,7 +116,7 @@ Window {
     }
     function repeatNotes() {
         const last=Math.max(slot,rangeEnd)
-        const event=stateData.events.find(e=>e.staff===staff && e.voice===voice && e.slot===last)
+        const event=eventAt(staff,voice,last)
         if(!event){warning="Wähle eine Note oder Pause.";return}
         const span=last+event.ticks-slot
         if(!send({op:"repeat",staff:staff,voice:voice,slot:slot,last:last}))return
@@ -160,7 +160,7 @@ Window {
     onStaffChanged: rangeEnd=-1
     onVoiceChanged: rangeEnd=-1
     function setVoice(n) {
-        const there=stateData.events.some(e=>e.staff===staff && e.voice===n && e.slot===slot)
+        const there=!!eventAt(staff,n,slot)
         // Ein gewählter Einsatz wechselt die Stimme, sofern sie dort frei ist.
         if(!writing && selected && n!==voice && (rangeEnd>slot || !there)){shiftNotes({into:n});return}
         voice=n
@@ -243,16 +243,48 @@ Window {
     }
     function barOf(t) {
         const bars=stateData.bars
-        for(let i=bars.length-1;i>0;--i)if(t>=bars[i].start)return i
-        return 0
+        let low=0, high=bars.length-1
+        while(low<high){
+            const mid=(low+high+1)>>1
+            if(t>=bars[mid].start)low=mid
+            else high=mid-1
+        }
+        return Math.max(0,low)
+    }
+    // Der Kern liefert Einsätze nach Zeile und Takt geordnet. Binäre Suche
+    // hält die Eingabe auch bei Zehntausenden Noten schnell.
+    function firstEvent(l,start) {
+        const events=stateData.events
+        let low=0, high=events.length
+        while(low<high){
+            const mid=(low+high)>>1, e=events[mid]
+            if(e.staff<l || (e.staff===l && e.slot<start))low=mid+1
+            else high=mid
+        }
+        return low
+    }
+    function eventsIn(l,bar) {
+        const first=firstEvent(l,bar.start)
+        return stateData.events.slice(first,Math.max(first,firstEvent(l,bar.start+bar.ticks)))
+    }
+    function eventAt(l,v,t) {
+        const events=stateData.events, bar=barOf(t), stop=barStart(bar+1)
+        // Alle früheren Takte liegen vor dem Taktbeginn, alle Stimmen dahinter.
+        for(let i=firstEvent(l,barStart(bar));i<events.length;++i){
+            const e=events[i]
+            if(e.staff!==l || e.slot>=stop)return undefined
+            if(e.voice===v && e.slot===t)return e
+        }
+        return undefined
     }
     function rowOf(t) { const bar=stateData.bars[barOf(t)]; return bar ? bar.row:0 }
     function barStart(i) { return i<stateData.bars.length ? stateData.bars[i].start:stateData.end }
     readonly property var currentBar: stateData.bars[barOf(slot)]
     function patched(list,cut) {
-        const result=list.slice()
-        result.splice(cut[0],cut[1],...cut[2])
-        return result
+        // Der alte Stand entfällt, deshalb genügt die Änderung am Ort.
+        if(cut[1]===cut[2].length)for(let i=0;i<cut[1];++i)list[cut[0]+i]=cut[2][i]
+        else list.splice(cut[0],cut[1],...cut[2])
+        return list
     }
     function send(cmd) {
         const response = JSON.parse(velinBridge.request(JSON.stringify(Object.assign({since:stateData.seq},cmd))))
@@ -321,7 +353,7 @@ Window {
     }
     function writeAt(line, tick, pitch, pause, advance, explicitSign=null) {
         if (tick >= stateData.end) { warning = "Ende des Stücks"; return }
-        const existing=stateData.events.find(e=>e.slot===tick && e.staff===line && e.voice===voice)
+        const existing=eventAt(line,voice,tick)
         const distance=existing ? existing.ticks : stride
         if (!send({op:"insert",staff:line,voice:voice,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,triplet:triplet,alter:explicitSign===null ? accidental:explicitSign})) return
         staff = line
@@ -1859,7 +1891,7 @@ Window {
                 const near=e=>Math.abs(x-xPos(e.slot)-5)
                 // Bei gleichem Einsatz entscheidet die Höhe über die Stimme.
                 const cost=e=>near(e)+Math.min(8,...e.pitches.map(p=>0.8*Math.abs(p-pitch)))
-                const hit=root.stateData.events.filter(e=>e.staff===line && (!root.writing || e.voice===root.voice) && e.slot>=bar.start && e.slot<bar.start+bar.ticks).reduce((a,b)=>a && cost(a)<=cost(b) ? a:b,null)
+                const hit=root.eventsIn(line,bar).filter(e=>!root.writing || e.voice===root.voice).reduce((a,b)=>a && cost(a)<=cost(b) ? a:b,null)
                 if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(24,hit.ticks))-xPos(hit.slot))/2))return {staff:line,voice:hit.voice,slot:hit.slot,pitch:pitch}
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
                 return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch}
@@ -1876,7 +1908,7 @@ Window {
                     grip=null
                     if(root.writing || root.proof || root.playing || mouse.modifiers!==Qt.NoModifier)return
                     const pos=sheet.hit(mouse.x,mouse.y)
-                    if(!pos || !root.stateData.events.some(e=>e.staff===pos.staff && e.voice===pos.voice && e.slot===pos.slot))return
+                    if(!pos || !root.eventAt(pos.staff,pos.voice,pos.slot))return
                     const inside=pos.staff===root.staff && pos.voice===root.voice && root.rangeEnd>root.slot && pos.slot>=root.slot && pos.slot<=root.rangeEnd
                     grip={x:mouse.x,y:mouse.y,staff:pos.staff,voice:pos.voice,slot:pos.slot,first:inside ? root.slot:pos.slot,last:inside ? root.rangeEnd:pos.slot,pitch:pos.pitch}
                 }
@@ -1930,7 +1962,7 @@ Window {
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if (!pos) return
                     if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
-                    else if((mouse.modifiers & Qt.ShiftModifier) && root.selected && root.staff===pos.staff && root.voice===pos.voice && root.stateData.events.some(e=>e.staff===pos.staff && e.voice===pos.voice && e.slot===pos.slot)) {
+                    else if((mouse.modifiers & Qt.ShiftModifier) && root.selected && root.staff===pos.staff && root.voice===pos.voice && root.eventAt(pos.staff,pos.voice,pos.slot)) {
                         const end=Math.max(root.slot,pos.slot)
                         root.slot=Math.min(root.slot,pos.slot)
                         root.rangeEnd=end
