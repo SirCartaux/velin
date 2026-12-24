@@ -2692,3 +2692,173 @@ fn texts_lines_and_figures_survive_musicxml() {
     assert_eq!(before.len(), after.len());
     assert_eq!(state(&mut again)["events"][0]["fingers"], json!([1, 3]));
 }
+fn paging(e: &mut Editor, wish: Value) -> Value {
+    let mut command = json!({"op":"paging"});
+    for (key, value) in wish.as_object().unwrap() {
+        command[key] = value.clone();
+    }
+    ok(e, command);
+    ok(e, json!({"op":"state"}))
+}
+/// MS-233: Innen- und Außenrand, gespiegelt auf geraden Seiten.
+#[test]
+fn ms233_mirrored_margins_swap_on_even_pages() {
+    let mut e = new(80, "4/4", &["piano"]);
+    let state = paging(&mut e, json!({"margin":20,"outer":12,"mirror":1}));
+    let page = &ok(&mut e, json!({"op":"state"}))["frame"]["page"].clone();
+    let page = if page.is_null() {
+        &state["frame"]["page"]
+    } else {
+        page
+    };
+    let mm = |v: f64| v * 210. / 1120.;
+    let number = |key: &str| page[key].as_f64().unwrap();
+    assert!((mm(number("left")) - 20.).abs() < 1e-9);
+    assert!((mm(number("width") - number("right")) - 12.).abs() < 1e-9);
+    // Gerade Seiten rücken um acht Millimeter nach links, dann liegt innen rechts.
+    assert!((mm(number("turn")) + 8.).abs() < 1e-9);
+    // Jedes System füllt genau den Satzspiegel.
+    for bar in state["bars"].as_array().unwrap() {
+        assert!(bar["right"].as_f64().unwrap() <= number("right") + 1e-6);
+    }
+    let last = state["bars"].as_array().unwrap().last().unwrap()["right"].clone();
+    assert!((last.as_f64().unwrap() - number("right")).abs() < 1e-6);
+    let state = paging(&mut e, json!({"mirror":0}));
+    assert_eq!(state["frame"]["page"]["turn"], 0.0);
+}
+/// MS-239: Raum vor einer Note und Breite eines Takts, danach zurück.
+#[test]
+fn ms239_room_before_a_note_and_wider_bars_return() {
+    let mut e = new(8, "4/4", &["piano"]);
+    for i in 0..16 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    let columns = |e: &mut Editor| state(e)["bars"].clone();
+    let before = columns(&mut e);
+    let width = |bars: &Value, i: usize| {
+        bars[i]["right"].as_f64().unwrap() - bars[i]["left"].as_f64().unwrap()
+    };
+    let room = |e: &mut Editor, kind: &str, slot: usize, wish: Value| {
+        let mut command = json!({"op":"room","kind":kind,"staff":0,"voice":0,"slot":slot});
+        for (key, value) in wish.as_object().unwrap() {
+            command[key] = value.clone();
+        }
+        ok(e, command);
+    };
+    room(&mut e, "bar", 4 * Q, json!({"by":50}));
+    let wide = columns(&mut e);
+    assert!(width(&wide, 1) > 1.2 * width(&before, 1));
+    room(&mut e, "bar", 4 * Q, json!({"to":0}));
+    assert_eq!(columns(&mut e), before);
+    room(&mut e, "note", Q, json!({"to":300}));
+    let own = state(&mut e);
+    assert_eq!(own["events"][1]["room"], 300);
+    let at = |bars: &Value, slot: usize| {
+        let list = bars[0]["columns"].as_array().unwrap().clone();
+        let own = list.iter().find(|c| c[0] == slot);
+        own.map(|c| c[1].as_f64().unwrap())
+    };
+    let gap = |slot: usize| at(&own["bars"], slot + Q).unwrap() - at(&own["bars"], slot).unwrap();
+    // Der Abstand vor der zweiten Note wächst gegenüber dem vor der dritten.
+    assert!(gap(0) > gap(Q) + velin_layout::SPACE);
+    assert_eq!(rings(&e).len(), 16);
+    room(&mut e, "note", Q, json!({"to":0}));
+    assert_eq!(columns(&mut e), before);
+}
+/// MS-241: Mehr Raum zwischen zwei Systemen gilt auch bei dichtem Umbruch.
+#[test]
+fn ms241_a_spacer_holds_its_minimum() {
+    let mut e = new(40, "4/4", &["piano"]);
+    let gap = |e: &mut Editor, row: usize| {
+        let all = state(e)["systems"].clone();
+        assert_eq!(all[row - 1][0], all[row][0]);
+        let last = all[row - 1][1].as_array().unwrap().last().unwrap().clone();
+        all[row][1][0].as_f64().unwrap() - last.as_f64().unwrap()
+    };
+    let slot = |e: &mut Editor, row: usize| {
+        let bars = state(e)["bars"].clone();
+        let bar = bars.as_array().unwrap().iter().find(|b| b["row"] == row);
+        bar.unwrap()["start"].as_u64().unwrap()
+    };
+    let (usual, other) = (gap(&mut e, 1), gap(&mut e, 2));
+    let at = slot(&mut e, 1);
+    ok(
+        &mut e,
+        json!({"op":"room","kind":"row","staff":0,"voice":0,"slot":at,"to":500}),
+    );
+    let own = 5. * velin_layout::SPACE;
+    assert!(gap(&mut e, 1) >= usual + own - 1.);
+    assert!((gap(&mut e, 2) - other).abs() < 1e-9);
+    // Kleinere Noten und mehr Takte je Zeile ändern die Untergrenze nicht.
+    paging(&mut e, json!({"size":60}));
+    let bars = state(&mut e)["bars"].clone();
+    let bar = bars.as_array().unwrap().iter().find(|b| b["start"] == at);
+    let row = bar.unwrap()["row"].clone();
+    let row = row.as_u64().unwrap() as usize;
+    if row > 0 {
+        assert!(gap(&mut e, row) >= usual + own - 1.);
+    }
+    ok(&mut e, json!({"op":"undo"}));
+    ok(&mut e, json!({"op":"undo"}));
+    assert!((gap(&mut e, 1) - usual).abs() < 1e-9);
+}
+/// MS-242: Drei Systeme füllen die Seite, höchstens bis zur Obergrenze.
+#[test]
+fn ms242_a_page_fills_within_its_limit() {
+    let mut e = new(12, "4/4", &["piano"]);
+    let lines = |state: &Value| -> Vec<Vec<f64>> {
+        let all = state["systems"].as_array().unwrap().iter();
+        let own = |s: &Value| {
+            let own = s[1].as_array().unwrap().iter();
+            own.map(|y| y.as_f64().unwrap()).collect()
+        };
+        all.map(own).collect()
+    };
+    let plain = lines(&paging(&mut e, json!({"most":4})));
+    assert_eq!(plain.len(), 3);
+    let limit = 4. * velin_layout::SPACE;
+    for mode in [1, 2] {
+        let own = lines(&paging(&mut e, json!({"spread":mode})));
+        assert_eq!(own[0][0], plain[0][0]);
+        for row in 0..3 {
+            let inner = |all: &[Vec<f64>]| all[row][1] - all[row][0];
+            let grown = inner(&own) - inner(&plain);
+            let wanted = if mode == 2 { limit } else { 0. };
+            assert!((grown - wanted).abs() < 1e-6, "{mode} {grown}");
+            if row > 0 {
+                let between = |all: &[Vec<f64>]| all[row][0] - all[row - 1][1];
+                let grown = between(&own) - between(&plain);
+                assert!((grown - limit).abs() < 1e-6, "{mode} {grown}");
+            }
+        }
+    }
+    // Ohne enge Obergrenze schließt das letzte System unten ab.
+    let state = paging(&mut e, json!({"spread":1,"most":60}));
+    let own = lines(&state);
+    let bottom = own[2][1];
+    let page = &state["frame"]["page"];
+    let height = page["height"].as_f64().unwrap() - 84. - page["left"].as_f64().unwrap();
+    assert!((bottom - height).abs() < 1., "{bottom} {height}");
+    let even = own[1][0] - own[0][1] - (own[2][0] - own[1][1]);
+    assert!(even.abs() < 1e-6);
+}
+/// MS-229: Kolumnentitel gehören zur Ansicht und überstehen das Öffnen.
+#[test]
+fn ms229_heads_differ_between_odd_and_even_pages() {
+    let mut e = new(80, "4/4", &["piano"]);
+    let state = state(&mut e);
+    assert_eq!(
+        state["frame"]["page"]["odd"],
+        json!(["", "{titel}", "{seite}"])
+    );
+    let odd = json!(["{auszug}", "", "{seite}"]);
+    let even = json!(["{seite}", "", "{titel}"]);
+    paging(&mut e, json!({"odd":odd,"even":even,"headFirst":1}));
+    let mut again = reopened(&mut e);
+    let page = ok(&mut again, json!({"op":"state"}))["frame"]["page"].clone();
+    assert_eq!((&page["odd"], &page["even"]), (&odd, &even));
+    assert_eq!(page["headFirst"], 1);
+    ok(&mut e, json!({"op":"undo"}));
+    let page = ok(&mut e, json!({"op":"state"}))["frame"]["page"].clone();
+    assert_eq!(page["odd"], json!(["", "{titel}", "{seite}"]));
+}

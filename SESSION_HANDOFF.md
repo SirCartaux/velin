@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Seite (DEC-0079): `editor/spaces.rs`, `place.rs` (Ränder, Kolumnentitel, Verteilung, Trenner), `velin_layout::place::fill`, `Printer.{h,mm}`, `PrinterNone.cpp`, `ScorePage::rebuildHeads`. Oberfläche: `pageDialog` mit drei Reitern, `printDialog`, `makeRoom`. Fenstertests `setsUpPages` und `keepsSignsApart`. Das Druckfenster selbst ist nicht automatisch geprüft.
 - Texte und Linien (DEC-0078): `editor/{rich, symbols, near, lines, harp, figures}.rs`, Anfragen `symbols` und `line`, in der Oberfläche `symbolPicker`, `linePanel` und `formatBar`. Fenstertest `writesRichTexts`. Knöpfe im Panel rollt `Bench::click` vorher ins Bild.
 - Balken (DEC-0077): `velin_layout::{beams, crosses, Side, Cross}`, `MeasureCache::update_joined`, `editor/beams.rs`, `EventLook::{tilt, fan, staff}`, `Editor::gaps`, Werkzeug `regroup` in `phrase.rs`. Fenstertest `shapesBeams`.
 - Bildschirmklavier und Voreinstellungen (DEC-0076): `pianoPanel`, `settingsDialog`, `habits`/`recall`/`resetHabits` in `Main.qml`, Anfrage `prefer`, `velin_notation::pitch_name`, `AutoSave::delay`. Fenstertests `playsTheScreenPiano`, `keepsPreferences`.

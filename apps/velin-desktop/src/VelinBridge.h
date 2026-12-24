@@ -50,7 +50,11 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QVariantMap part(const QString& name) const;
     Q_INVOKABLE void lift(const QString& name, qreal x, qreal y, bool visible);
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
-    Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24);
+    /// `from` und `to` wählen Seiten eines PDFs, gezählt ab 1.
+    Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24, int from = 1, int to = 0);
+    Q_INVOKABLE int pageCount() const;
+    /// Öffnet das Druckfenster des Systems mit genau diesen Seiten.
+    Q_INVOKABLE QString printPages(int from, int to);
     /// Dateien für Partitur (−1) und Stimmen in einem Ordner.
     Q_INVOKABLE QStringList partFiles(const QUrl& folder, const QVariantList& parts);
     Q_INVOKABLE QStringList existing(const QStringList& files) const;

@@ -111,6 +111,9 @@ pub struct Bar {
     /// Wished break in front of this bar.
     #[serde(skip_serializing_if = "Wrap::is_free")]
     pub wrap: Wrap,
+    /// Width against the usual one, 1 by default.
+    #[serde(skip)]
+    pub stretch: f64,
 }
 /// Whether a system starts in front of a bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
@@ -142,6 +145,10 @@ pub struct Page {
     pub bare: bool,
     /// Further room below the title on the first page.
     pub head: f64,
+    /// Fills a page: 0 not at all, 1 between systems, 2 between staves too.
+    pub spread: u8,
+    /// Most that filling adds to a single gap.
+    pub most: f64,
 }
 impl Default for Page {
     fn default() -> Self {
@@ -151,6 +158,8 @@ impl Default for Page {
             endless: false,
             bare: false,
             head: 0.,
+            spread: 0,
+            most: 0.,
         }
     }
 }
@@ -208,6 +217,7 @@ impl Bar {
             block: 1,
             gathered: None,
             wrap: Wrap::Free,
+            stretch: 1.,
             clefs: Vec::new(),
             turns: Vec::new(),
             again: Vec::new(),
@@ -374,6 +384,7 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
     // Je Einsatz der Platz links und rechts des Kopfes in sp.
     let mut onsets = BTreeMap::from([(0, (0., 0.))]);
     let mut fine = false;
+    let mut extras = BTreeMap::<u32, f64>::new();
     for (line, &(middle, bars)) in lines.iter().enumerate() {
         let entries = bars.get(index).map_or(&[][..], |e| e);
         let middle = bar.middle(line, middle);
@@ -397,12 +408,18 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
                 left
             };
             let wrap = if e.wrapped { 0.7 } else { 0. };
+            let extra = f64::from(e.room) / 100.;
+            if e.room > 0 {
+                fine = true;
+                let own = extras.entry(e.start).or_default();
+                *own = own.max(extra);
+            }
             let space: &mut (f64, f64) = onsets.entry(e.start).or_default();
             let own = sign::space(e);
             let small = grace::space(note);
             fine |= small != (0., 0.);
             *space = (
-                space.0.max(left).max(own.0).max(small.0),
+                space.0.max(left.max(own.0).max(small.0) + extra),
                 space.1.max(note.room + own.1 + small.1 + wrap),
             );
         }
@@ -413,7 +430,10 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
         .map(|w| {
             let time = f64::from(w[1].0 - w[0].0) / f64::from(EIGHTH);
             let least = HEAD + SPACE * (w[0].1.1 + w[1].1.0);
-            ((w[0].0, (NATURAL * time.powf(0.6)).max(least)), least)
+            // Eigener Raum kommt zum natürlichen Abstand hinzu.
+            let own = extras.get(&w[1].0).copied().unwrap_or(0.);
+            let natural = NATURAL * time.powf(0.6) + own * SPACE;
+            ((w[0].0, natural.max(least)), least)
         })
         .collect::<Vec<_>>();
     let (mut gaps, mut least): (Vec<_>, Vec<_>) = gaps.into_iter().unzip();
@@ -446,6 +466,9 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
         let last = gaps.len() - 1;
         gaps[last].1 += GATE;
         least[last] += GATE;
+    }
+    for (gap, least) in gaps.iter_mut().zip(&least) {
+        gap.1 = (gap.1 * bar.stretch).max(*least);
     }
     Demand {
         lead,
@@ -691,7 +714,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             } else if fine {
                 demands[i].width
             } else {
-                f64::from(bars[i].ticks)
+                f64::from(bars[i].ticks) * bars[i].stretch
             }
         };
         let weights: Vec<_> = (begin..end).map(weight).collect();
@@ -816,6 +839,8 @@ pub struct Entry {
     /// Heads moved to the other side of the stem.
     pub flipped: Vec<i8>,
     pub colors: Vec<(i8, [u8; 3])>,
+    /// Further room in front of the event in hundredths of a space.
+    pub room: u16,
 }
 /// Place of a chord on a neighbouring staff.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

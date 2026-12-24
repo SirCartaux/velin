@@ -20,11 +20,13 @@ class ScorePage final : public QQuickPaintedItem {
     void apply(const QJsonObject& change);
     void setAppearance(const QString& name, const QString& author, bool dark);
     void paint(QPainter* painter) override;
-    QString exportFile(const QString& fileName) const;
+    QString exportFile(const QString& fileName, int from = 1, int to = 0) const;
+    [[nodiscard]] int pages() const;
     /// Titel und Papier eines PDFs, danach folgen beliebig viele Ansichten.
     void prepare(QPdfWriter& pdf, const QString& title) const;
     /// Alle Seiten der gezeigten Ansicht. `more` beginnt mit einer neuen Seite.
-    bool print(QPdfWriter& pdf, QPainter& painter, bool more) const;
+    /// Mit `from` und `to` nur diese Seiten, gezählt ab 1.
+    bool print(QPdfWriter& pdf, QPainter& painter, bool more, int from = 1, int to = 0) const;
     [[nodiscard]] QString title() const {
         return m_title;
     }
@@ -59,6 +61,10 @@ class ScorePage final : public QQuickPaintedItem {
     void redraw();
     void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
     void rebuildTitle();
+    void rebuildHeads();
+    qreal turn(int page) const {
+        return page % 2 ? m_frame.turn : 0;
+    }
     void setMarks(const QJsonArray& marks);
     static void drawWave(QPainterPath& path, QPointF from, QPointF to, bool arrow);
     static void drawSlur(QPainterPath& path, QPointF from, QPointF to, qreal height);
@@ -71,7 +77,6 @@ class ScorePage final : public QQuickPaintedItem {
         bool operator==(const Place&) const = default;
     };
     QList<Place> m_layout;
-    int pages() const;
     void setBars(const QJsonArray& bars, const QList<Place>& layout);
     void drawPlan(qsizetype index, const QJsonObject& plan);
     QJsonArray m_marks, m_geometry;
@@ -103,6 +108,17 @@ class ScorePage final : public QQuickPaintedItem {
         qreal width = 1120;
         qreal height = 1584;
         qreal right = 1040;
+        /// Linker Rand, Versatz gerader Seiten und Mitte des Satzspiegels.
+        qreal margin = 80;
+        qreal turn = 0;
+        [[nodiscard]] qreal middle() const {
+            return (margin + right) / 2;
+        }
+        /// Kolumnentitel ungerader und gerader Seiten: links, Mitte, rechts.
+        QStringList odd, even;
+        bool headFirst = false;
+        int divider = 0;
+        qreal dividerSize = 1;
         QSizeF paper{210, 297};
         /// Schriftart der Texte und Stärke der Linien gegenüber der üblichen.
         QString face = QStringLiteral("Source Serif 4");
@@ -137,13 +153,15 @@ class ScorePage final : public QQuickPaintedItem {
         QList<std::pair<QPainterPath, QColor>> tints;
     };
     QList<Bar> m_bars;
-    QPainterPath m_header, m_runningTitle, m_lifted;
-    QList<Part> m_headerParts, m_markParts;
+    QPainterPath m_header;
+    /// Kolumnentitel je Seite und der gelöste Teil auf jeder seiner Seiten.
+    QList<QPainterPath> m_heads;
+    QHash<int, QPainterPath> m_lifted;
+    QList<Part> m_headerParts, m_headParts, m_markParts;
     QList<QList<Part>> m_staffParts;
     QHash<QString, QPointF> m_placements;
     QString m_lift;
     QPointF m_liftBy;
-    int m_liftPage = 0;
     bool m_liftVisible = true;
     QString m_title, m_author;
     bool m_dark = false;

@@ -39,6 +39,7 @@ Window {
     readonly property var frame: stateData.frame
     // Maße des Blatts in Einheiten der Zeichnung.
     readonly property var sheetPage: frame.page
+    readonly property real pageMiddle: (sheetPage.left+sheetPage.right)/2
     readonly property var line: frame.staves[Math.min(staff,frame.staves.length-1)]
     function lineName(l) {
         const s=frame.staves[Math.min(l,frame.staves.length-1)]
@@ -299,7 +300,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !printDialog.visible
     function copyNotes() {
         if(block || skip.length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
@@ -691,6 +692,11 @@ Window {
         const own=stateData.marks.find(m=>m.kind==="line" && !known.includes(m.id))
         if(own){choosePart("mark/"+own.id);linePanel.open()}
     }
+    // Raum vor der Note, Breite der Takte oder Raum über dem System.
+    function makeRoom(kind,wish) { return send(Object.assign({op:"room",kind:kind,staff:staff,voice:voice,slot:slot,last:rangeEnd>slot ? rangeEnd:null},wish)) }
+    readonly property var roomNow: ({note:selected ? (selected.room || 0)/100:0,
+        bar:100+((stateData.placements["stretch/"+(currentBar ? currentBar.id:"")] || [0])[0]),
+        row:currentBar ? Math.max(0,...stateData.bars.filter(b=>b.row===currentBar.row).map(b=>(stateData.placements["spacer/"+b.id] || [0,0])[1]))/100:0})
     function sign(text) {
         if(many){
             const own=lanes(true).filter(l=>picked.length || !stateData.events.some(e=>e.staff===l.staff && e.voice<l.voice && e.slot===l.slot))
@@ -1392,11 +1398,7 @@ Window {
                 if(root.send({op:"midi",path:path}))root.warning="MIDI gespeichert."
                 return
             }
-            // Seiten entstehen immer mit Umbrüchen, auch aus der Endloszeile.
-            const seamless=root.seamless, look=e=>root.send(Object.assign(root.lensOf(root.frame.part,root.frame.written),e ? {}:{endless:false,flow:null}))
-            if(seamless){look(false);area.updateViewport()}
-            const answer=velinBridge.exportPage(selectedFile,[4,6].includes(selectedNameFilter.index) ? 16:24)
-            if(seamless)look(true)
+            const answer=root.paged(()=>velinBridge.exportPage(selectedFile,[4,6].includes(selectedNameFilter.index) ? 16:24))
             root.warning=answer
         }
     }
@@ -1426,6 +1428,7 @@ Window {
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.SelectAll]; onActivated: root.selectAll() }
     Shortcut { enabled: root.scoreKeys; sequence: "Alt+Shift+Up"; onActivated: root.growBlock(-1) }
     Shortcut { enabled: root.scoreKeys; sequence: "Alt+Shift+Down"; onActivated: root.growBlock(1) }
+    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Print]; onActivated: printDialog.open() }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Copy]; onActivated: root.copyNotes() }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Cut]; onActivated: root.cutNotes() }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
@@ -1462,7 +1465,7 @@ Window {
         rangeEnd=-1
         slot=rowStart(stateData.systems.findIndex(s=>s[0]===page))
         area.contentY=Math.min(area.contentHeight-area.height,sheet.pageTop(page))
-        area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,sheet.x+sheet.pageLeft(page)-24))
+        area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,sheet.x+sheet.columnLeft(page)-24))
         keepVisible()
     }
     component FormField: TextInput {
@@ -1848,7 +1851,7 @@ Window {
     readonly property var partInfo: {stateData; return chosenPart ? velinBridge.part(chosenPart):({})}
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
-        const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl"}
+        const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl",head:"Kolumnentitel",joint:"Silbenlinie",divider:"Akkoladentrenner","divider-right":"Akkoladentrenner"}
         const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",place:"Sprungziel"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
@@ -1882,10 +1885,20 @@ Window {
         else if(partInfo.x || partInfo.y)placePart(chosenPart,0,0)
         else warning=partName+" lässt sich verschieben, aber nicht löschen."
     }
+    // Seiten entstehen immer mit Umbrüchen, auch aus der Endloszeile.
+    function paged(action) {
+        const before=seamless, look=e=>send(Object.assign(lensOf(frame.part,frame.written),e ? {}:{endless:false,flow:null}))
+        if(before){look(false);area.updateViewport()}
+        const answer=action()
+        if(before)look(true)
+        return answer
+    }
     function editPart(name) {
         const kind=name.split("/")[0]
         const mark=kind==="mark" ? stateData.marks.find(m=>"mark/"+m.id===name):undefined
-        if(kind==="meter")editMeter("")
+        if(kind==="folio" || kind==="head" || kind==="running" && (sheetPage.odd[1]!=="{titel}" || sheetPage.even[1]!=="{titel}"))pageDialog.showTab(2)
+        else if(kind.startsWith("divider"))pageDialog.showTab(1)
+        else if(kind==="meter")editMeter("")
         else if(kind==="key")editKey("")
         else if(kind==="clef" || kind==="turn")clefMenu.popup()
         else if(mark && mark.kind==="hairpin")wedgePanel.open()
@@ -2113,71 +2126,212 @@ Window {
     Popup {
         id: pageDialog
         objectName: "pageDialog"
-        width: 420; height: 452
+        width: 452
         x: Math.round((root.width-width)/2); y: 112
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
-        onOpened: papers.forceActiveFocus()
-        onClosed: area.forceActiveFocus()
+        property int tab: 0
+        function showTab(index) { tab=index; open() }
+        onOpened: if(tab===2)(headFields.itemAt(0) as HeadFields).focusFirst();else if(tab===0)papers.forceActiveFocus()
+        onAboutToHide: if(tab===2)storeHeads()
+        onClosed: {tab=0;area.forceActiveFocus()}
         readonly property var names: ["A4","A4 quer","A3","A3 quer","A5","Letter","Letter quer","B4"]
         function step(key,by) {
             const now=root.sheetPage[key]
             root.send(Object.assign({op:"paging"},{[key]:now+by}))
         }
+        function storeHeads() {
+            const odd=(headFields.itemAt(0) as HeadFields).texts(), even=(headFields.itemAt(1) as HeadFields).texts(), same=(a,b)=>a.every((t,i)=>t===b[i])
+            if(same(odd,root.sheetPage.odd) && same(even,root.sheetPage.even))return true
+            return root.send({op:"paging",odd:odd,even:even})
+        }
+        component HeadFields: Column {
+            id: heads
+            required property var modelData
+            spacing: 4
+            function texts() { return [0,1,2].map(i=>(headRow.itemAt(i) as FormField).text.trim()) }
+            function focusFirst() { headRow.itemAt(0).forceActiveFocus() }
+            Text { text:heads.modelData.name; color:root.muted; font.pixelSize:13 }
+            Row {
+                spacing: 6
+                Repeater {
+                    id: headRow
+                    model: ["links","in der Mitte","rechts"]
+                    delegate: FormField {
+                        required property int index
+                        required property string modelData
+                        objectName: heads.modelData.key+"Head"+index
+                        width: 136; maximumLength: 200
+                        text: root.sheetPage[heads.modelData.key][index]
+                        Accessible.name: heads.modelData.name+", "+modelData
+                        activeFocusOnTab: true
+                        onAccepted: pageDialog.storeHeads()
+                    }
+                }
+            }
+        }
+        component Amount: Row {
+            required property var modelData
+            spacing: 4
+            Text { width:200; height:32; verticalAlignment:Text.AlignVCenter; text:modelData.name; color:root.ink; font.pixelSize:14 }
+            Tool { objectName:modelData.key+"Less"; text:"−"; hint:modelData.name+" verkleinern"; onClicked:pageDialog.step(modelData.key,-modelData.by) }
+            Text { width:64; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:root.sheetPage[modelData.key]+modelData.unit; color:root.ink; font.pixelSize:14 }
+            Tool { objectName:modelData.key+"More"; text:"+"; hint:modelData.name+" vergrößern"; onClicked:pageDialog.step(modelData.key,modelData.by) }
+        }
+        component Rule: Row {
+            id: rule
+            required property var modelData
+            spacing: 2
+            Text { width:128; height:32; verticalAlignment:Text.AlignVCenter; text:rule.modelData.name; color:root.ink; font.pixelSize:14 }
+            Repeater {
+                model: rule.modelData.all
+                delegate: Tool {
+                    required property var modelData
+                    objectName: rule.modelData.key+modelData[1]
+                    text: modelData[0]; chosen: root.sheetPage[rule.modelData.key]===modelData[1]
+                    onClicked: root.send({op:"paging",[rule.modelData.key]:modelData[1]})
+                }
+            }
+        }
         contentItem: Column {
             spacing: 10
             Text { text:"Seite einrichten"+(root.frame.part===null ? "":"   ·   nur dieser Auszug"); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
-            Flow {
-                id: papers
-                width: 388; spacing: 4
-                Keys.onPressed: function(event) {
-                    const by={[Qt.Key_Left]:-1,[Qt.Key_Right]:1}[event.key]
-                    if(!by)return
-                    const at=pageDialog.names.indexOf(root.sheetPage.paper)
-                    root.send({op:"paging",paper:pageDialog.names[Math.max(0,Math.min(pageDialog.names.length-1,at+by))]})
-                    event.accepted=true
-                }
+            Row {
+                spacing: 2
                 Repeater {
-                    model: pageDialog.names
+                    model: ["Papier","Abstände","Kolumnentitel"]
                     delegate: Tool {
+                        required property int index
                         required property string modelData
-                        text: modelData; chosen: root.sheetPage.paper===modelData
-                        onClicked: root.send({op:"paging",paper:modelData})
+                        objectName: "pageTab"+index
+                        text: modelData; chosen: pageDialog.tab===index
+                        onClicked: {if(pageDialog.tab===2)pageDialog.storeHeads();pageDialog.tab=index}
                     }
                 }
             }
-            Repeater {
-                model: [{key:"size",name:"Notengröße",unit:" %",by:5},{key:"margin",name:"Rand",unit:" mm",by:1},{key:"weight",name:"Linienstärke",unit:" %",by:10}]
-                delegate: Row {
-                    required property var modelData
-                    spacing: 4
-                    Text { width:200; height:32; verticalAlignment:Text.AlignVCenter; text:modelData.name; color:root.ink; font.pixelSize:14 }
-                    Tool { text:"−"; hint:modelData.name+" verkleinern"; onClicked:pageDialog.step(modelData.key,-modelData.by) }
-                    Text { width:64; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:root.sheetPage[modelData.key]+modelData.unit; color:root.ink; font.pixelSize:14 }
-                    Tool { text:"+"; hint:modelData.name+" vergrößern"; onClicked:pageDialog.step(modelData.key,modelData.by) }
-                }
-            }
-            Repeater {
-                model: [{key:"every",name:"Taktzahlen",all:[["Zeile",0],["1",1],["5",5],["10",10],["keine",-1]]},{key:"bare",name:"Neue Tonart",all:[["mit Auflösung",0],["nur neue",1]]},{key:"face",name:"Schrift",all:[["mit Serifen",0],["Grotesk",1]]}]
-                delegate: Row {
-                    id: rule
-                    required property var modelData
-                    spacing: 2
-                    Text { width:104; height:32; verticalAlignment:Text.AlignVCenter; text:rule.modelData.name; color:root.ink; font.pixelSize:14 }
+            Rectangle { width:420; height:1; color:root.separator }
+            Column {
+                visible: pageDialog.tab===0
+                spacing: 8
+                Flow {
+                    id: papers
+                    width: 420; spacing: 4
+                    Keys.onPressed: function(event) {
+                        const by={[Qt.Key_Left]:-1,[Qt.Key_Right]:1}[event.key]
+                        if(!by)return
+                        const at=pageDialog.names.indexOf(root.sheetPage.paper)
+                        root.send({op:"paging",paper:pageDialog.names[Math.max(0,Math.min(pageDialog.names.length-1,at+by))]})
+                        event.accepted=true
+                    }
                     Repeater {
-                        model: rule.modelData.all
+                        model: pageDialog.names
                         delegate: Tool {
-                            required property var modelData
-                            objectName: rule.modelData.key+modelData[1]
-                            text: modelData[0]; chosen: root.sheetPage[rule.modelData.key]===modelData[1]
-                            onClicked: root.send({op:"paging",[rule.modelData.key]:modelData[1]})
+                            required property string modelData
+                            text: modelData; chosen: root.sheetPage.paper===modelData
+                            onClicked: root.send({op:"paging",paper:modelData})
                         }
                     }
                 }
+                Repeater {
+                    model: [{key:"size",name:"Notengröße",unit:" %",by:5},{key:"margin",name:root.sheetPage.mirror ? "Rand innen":"Rand links",unit:" mm",by:1},{key:"outer",name:root.sheetPage.mirror ? "Rand außen":"Rand rechts",unit:" mm",by:1},{key:"weight",name:"Linienstärke",unit:" %",by:10}]
+                    delegate: Amount {}
+                }
+                Repeater {
+                    model: [{key:"mirror",name:"Satz",all:[["einseitig",0],["beidseitig",1]]},{key:"face",name:"Schrift",all:[["mit Serifen",0],["Grotesk",1]]}]
+                    delegate: Rule {}
+                }
+                Tool { objectName:"styleButton"; text:"Stil aus anderer Partitur …"; hint:"Papier, Notengröße, Schrift und Linien übernehmen (/stil)"; onClicked:styleDialog.open() }
             }
-            Tool { objectName:"styleButton"; text:"Stil aus anderer Partitur …"; hint:"Papier, Notengröße, Schrift und Linien übernehmen (/stil)"; onClicked:styleDialog.open() }
-            Text { width:388; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13; text:root.warning || "Jede Änderung wirkt sofort und ist ein Schritt für ⌘Z." }
+            Column {
+                visible: pageDialog.tab===1
+                spacing: 8
+                Repeater {
+                    model: [{key:"spread",name:"Seite füllen",all:[["nein",0],["Systeme",1],["auch Zeilen",2]]}]
+                    delegate: Rule {}
+                }
+                Repeater {
+                    model: [{key:"most",name:"Höchstens je Lücke",unit:" sp",by:1}]
+                    delegate: Amount { enabled:root.sheetPage.spread>0; opacity:enabled ? 1:0.4 }
+                }
+                Repeater {
+                    model: [{key:"divider",name:"Akkoladentrenner",all:[["keine",0],["links",1],["beidseitig",2]]}]
+                    delegate: Rule {}
+                }
+                Repeater {
+                    model: [{key:"dividerSize",name:"Größe der Trenner",unit:" %",by:10}]
+                    delegate: Amount { enabled:root.sheetPage.divider>0; opacity:enabled ? 1:0.4 }
+                }
+                Repeater {
+                    model: [{key:"every",name:"Taktzahlen",all:[["Zeile",0],["1",1],["5",5],["10",10],["keine",-1]]},{key:"bare",name:"Neue Tonart",all:[["mit Auflösung",0],["nur neue",1]]}]
+                    delegate: Rule {}
+                }
+                Text { width:420; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:"1 sp ist der Abstand zweier Notenlinien. Eigenen Raum über einem System gibt es in den Eigenschaften." }
+            }
+            Column {
+                visible: pageDialog.tab===2
+                spacing: 8
+                Repeater {
+                    id: headFields
+                    model: [{key:"odd",name:"Ungerade Seiten"},{key:"even",name:"Gerade Seiten"}]
+                    delegate: HeadFields {}
+                }
+                Repeater {
+                    model: [{key:"headFirst",name:"Erste Seite",all:[["aussparen",0],["zeigen",1]]}]
+                    delegate: Rule {}
+                }
+                Text { width:420; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:"{titel}, {auszug}, {seite} und {seiten} werden auf jeder Seite ersetzt. ⏎ übernimmt." }
+            }
+            Text { width:420; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13; text:root.warning || "Jede Änderung wirkt sofort und ist ein Schritt für ⌘Z." }
+        }
+    }
+    // Druckt oder sichert einzelne Seiten der gezeigten Ansicht.
+    Popup {
+        id: printDialog
+        objectName: "printDialog"
+        width: 372; padding: 16
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true; modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property int count: 1
+        readonly property int from: parseInt(printFrom.text) || 0
+        readonly property int to: parseInt(printTo.text) || 0
+        readonly property bool fits: from>=1 && to>=from && to<=count
+        onAboutToShow: {root.warning="";root.paged(()=>{count=velinBridge.pageCount()});printFrom.text="1";printTo.text=count}
+        onOpened: {printFrom.forceActiveFocus();printFrom.selectAll()}
+        onClosed: area.forceActiveFocus()
+        function send() {
+            if(!fits){root.warning="Wähle Seiten von 1 bis "+count+".";return}
+            root.warning=root.paged(()=>velinBridge.printPages(from,to)) || ""
+            if(!root.warning)close()
+        }
+        contentItem: Column {
+            spacing: 10
+            Text { text:"Drucken   ·   "+(root.frame.part===null ? "Partitur":root.frame.label || "Auszug"); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Row {
+                spacing: 8
+                Text { height:38; verticalAlignment:Text.AlignVCenter; text:"Seiten"; color:root.ink; font.pixelSize:14 }
+                FormField { id:printFrom; objectName:"printFrom"; width:56; maximumLength:4; inputMethodHints:Qt.ImhDigitsOnly; Accessible.name:"Von Seite"; onAccepted:printDialog.send(); Keys.onTabPressed:{printTo.forceActiveFocus();printTo.selectAll()} }
+                Text { height:38; verticalAlignment:Text.AlignVCenter; text:"bis"; color:root.ink; font.pixelSize:14 }
+                FormField { id:printTo; objectName:"printTo"; width:56; maximumLength:4; inputMethodHints:Qt.ImhDigitsOnly; Accessible.name:"Bis Seite"; onAccepted:printDialog.send(); Keys.onTabPressed:{printFrom.forceActiveFocus();printFrom.selectAll()} }
+                Text { height:38; verticalAlignment:Text.AlignVCenter; text:"von "+printDialog.count; color:root.muted; font.pixelSize:14 }
+            }
+            Row {
+                spacing: 6
+                Tool { objectName:"printButton"; text:"Drucken …"; hint:"Weiter zum Druckfenster des Systems (⏎)"; chosen:true; enabled:printDialog.fits; onClicked:printDialog.send() }
+                Tool { objectName:"printFile"; text:"Als PDF sichern …"; hint:"Nur diese Seiten als Datei"; enabled:printDialog.fits; onClicked:pagesFile.open() }
+            }
+            Text { width:340; wrapMode:Text.Wrap; visible:!!root.warning; color:root.muted; font.pixelSize:13; text:root.warning }
+        }
+    }
+    FileDialog {
+        id: pagesFile
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "pdf"; nameFilters: ["PDF (*.pdf)"]
+        onAccepted: {
+            root.warning=root.paged(()=>velinBridge.exportPage(selectedFile,24,printDialog.from,printDialog.to))
+            if(!root.warning)printDialog.close()
         }
     }
     FileDialog {
@@ -2917,6 +3071,16 @@ Window {
         const wraps={"umbruch":()=>breakAt("line"),"neue zeile":()=>breakAt("line"),"neue seite":()=>breakAt("page"),"seitenumbruch":()=>breakAt("page"),"zeilen festhalten":()=>send({op:"lock",on:true}),"umbrüche freigeben":()=>send({op:"lock",on:false})}
         if(wraps[input]){
             if(wraps[input]())commands.close()
+            return
+        }
+        if(input==="drucken"){commands.close();Qt.callLater(printDialog.open);return}
+        if(input==="kolumnentitel" || input==="abstände"){commands.close();Qt.callLater(pageDialog.showTab,input==="abstände" ? 1:2);return}
+        // Eigener Raum in Linienabständen oder Prozent, ohne Zahl zurück auf üblich.
+        const room=input.match(/^(raum vor|raum über|taktbreite)(?: +([+-]?)([0-9]+(?:[.,][0-9])?) *%?)?$/)
+        if(room){
+            const kind={"raum vor":"note","raum über":"row",taktbreite:"bar"}[room[1]], value=Math.round(parseFloat((room[3] || "0").replace(",","."))*(kind==="bar" ? 1:100))
+            const wish=room[2] ? {by:room[2]==="-" ? -value:value}:{to:kind==="bar" && room[3] ? value-100:value}
+            if(makeRoom(kind,wish))commands.close()
             return
         }
         const paging=input.match(/^(notengröße|rand|papier) +(.+)$/)
@@ -3844,6 +4008,21 @@ Window {
                     }
                 }
             }
+            Text { text:"Abstand"; color:root.muted }
+            Repeater {
+                model: [{kind:"note",name:"Vor der Note",by:50,unit:" sp",hint:"Raum vor der Note (/raum vor 2)"},{kind:"bar",name:"Taktbreite",by:10,unit:" %",hint:"Breite des Takts (/taktbreite 120)"},{kind:"row",name:"Über dem System",by:100,unit:" sp",hint:"Mindestens so viel mehr Raum über dieser Zeile (/raum über 3)"}]
+                delegate: Row {
+                    id: roomRow
+                    required property var modelData
+                    readonly property real now: root.roomNow[modelData.kind]
+                    visible: modelData.kind!=="note" || !!root.selected
+                    spacing: 2
+                    Text { width:118; height:32; verticalAlignment:Text.AlignVCenter; text:roomRow.modelData.name; color:root.ink; font.pixelSize:13 }
+                    Tool { objectName:"room-"+roomRow.modelData.kind+"-less"; text:"−"; hint:roomRow.modelData.hint; onClicked:root.makeRoom(roomRow.modelData.kind,{by:-roomRow.modelData.by}) }
+                    Tool { objectName:"room-"+roomRow.modelData.kind+"-reset"; width:64; text:roomRow.now+roomRow.modelData.unit; hint:"Zurück auf üblich"; onClicked:root.makeRoom(roomRow.modelData.kind,{to:0}) }
+                    Tool { objectName:"room-"+roomRow.modelData.kind+"-more"; text:"+"; hint:roomRow.modelData.hint; onClicked:root.makeRoom(roomRow.modelData.kind,{by:roomRow.modelData.by}) }
+                }
+            }
             Rectangle {width:268;height:1;color:root.separator}
             Text {text:root.stateData.clip?"Zwischenablage   ·   "+root.stateData.clip.count+" kopiert":"Zwischenablage";color:root.muted}
             Row {
@@ -4534,7 +4713,9 @@ Window {
             readonly property real pageWidth: root.frame.endless ? span*unit:root.sheetPage.width*unit
             readonly property int pageHeight: Math.round(root.seamless ? tall*unit:pageWidth*root.sheetPage.height/root.sheetPage.width)
             width: across*(pageWidth+24)-24
-            function pageLeft(page) { return page%across*(pageWidth+24) }
+            function columnLeft(page) { return page%across*(pageWidth+24) }
+            // Im beidseitigen Satz rückt der Satzspiegel gerader Seiten.
+            function pageLeft(page) { return columnLeft(page)+(page%2 ? root.sheetPage.turn*unit:0) }
             function pageTop(page) { return Math.floor(page/across)*(pageHeight+24) }
             function pageOf(px,py) {
                 const column=Math.max(0,Math.min(across-1,Math.floor(px/(pageWidth+24))))
@@ -4791,7 +4972,7 @@ Window {
             }
             Rectangle {
                 visible: !!sheet.carry && sheet.carry.guideY!==null
-                x: visible ? sheet.pageLeft(sheet.carry.page):0
+                x: visible ? sheet.columnLeft(sheet.carry.page):0
                 y: visible ? sheet.pageTop(sheet.carry.page)+sheet.carry.guideY*sheet.unit:0
                 width: sheet.pageWidth; height: 1; color: root.sheetInk; opacity: 0.45
             }
@@ -4800,9 +4981,9 @@ Window {
             function settle(grip,dx,dy,free) {
                 const box=grip.box, near=7/unit
                 const best=(list,at)=>list.reduce((a,c)=>Math.abs(c.at-at)<Math.abs((a ? a.at:1e9)-at) ? c:a,null)
-                const middle=root.frame.endless ? (area.contentX+area.width/2-sheet.x)/unit:root.sheetPage.width/2
+                const middle=root.frame.endless ? (area.contentX+area.width/2-sheet.x)/unit:root.pageMiddle
                 const xs=[{at:-grip.part.x,line:box.x-grip.part.x+box.width/2},{at:middle-box.x-box.width/2,line:middle},
-                    {at:root.frame.left[0]-box.x,line:root.frame.left[0]},{at:root.sheetPage.right-box.x-box.width,line:root.sheetPage.right}]
+                    {at:root.frame.left[0]-box.x,line:root.frame.left[0]},{at:root.sheetPage.left-box.x,line:root.sheetPage.left},{at:root.sheetPage.right-box.x-box.width,line:root.sheetPage.right}]
                 const ys=[{at:-grip.part.y,line:box.y-grip.part.y+box.height}]
                 for(const y of grip.levels)ys.push({at:y,line:box.y+y+box.height})
                 const x=best(xs,dx), y=best(ys,dy)
@@ -4849,13 +5030,13 @@ Window {
                     const mark=root.stateData.marks.find(m=>"mark/"+m.id===name)
                     const all=["label","name","brief"].includes(kind) ? JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments:[]
                     const index=kind==="label" ? root.frame.staves[0].instrument:all.length ? root.frame.staves.find(s=>s.id===name.split("/")[1]).instrument:-1
-                    if(kind==="title")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:104+dy,align:1,size:45,face:serif,weight:Font.DemiBold})
-                    else if(kind==="running")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:94+dy,align:1,size:22,face:serif})
+                    if(kind==="title")spot=Object.assign(base,{x:root.pageMiddle+dx,y:104+dy,align:1,size:45,face:serif,weight:Font.DemiBold})
+                    else if(kind==="running")spot=Object.assign(base,{x:root.pageMiddle+dx,y:94+dy,align:1,size:22,face:serif})
                     else if(kind==="author")spot=Object.assign(base,{x:root.sheetPage.right+dx,y:137+dy,align:2,size:20,face:serif})
-                    else if(kind==="lyricist")spot=Object.assign(base,{x:root.sheetPage.width-root.sheetPage.right+dx,y:137+dy,align:0,size:20,face:serif})
-                    else if(kind==="subtitle")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:137+dy,align:1,size:23,face:serif})
-                    else if(kind==="rights")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:root.sheetPage.height-42+dy,align:1,size:14,face:serif})
-                    else if(kind==="label")spot=Object.assign(base,{x:root.sheetPage.width/2+dx,y:(root.sheetPage.texts[0] ? 164:137)+dy,align:1,size:17,face:"Inter"})
+                    else if(kind==="lyricist")spot=Object.assign(base,{x:root.sheetPage.left+dx,y:137+dy,align:0,size:20,face:serif})
+                    else if(kind==="subtitle")spot=Object.assign(base,{x:root.pageMiddle+dx,y:137+dy,align:1,size:23,face:serif})
+                    else if(kind==="rights")spot=Object.assign(base,{x:root.pageMiddle+dx,y:root.sheetPage.height-42+dy,align:1,size:14,face:serif})
+                    else if(kind==="label")spot=Object.assign(base,{x:root.pageMiddle+dx,y:(root.sheetPage.texts[0] ? 164:137)+dy,align:1,size:17,face:"Inter"})
                     else if(index>=0)spot=Object.assign(base,{x:box.x+box.width,y:box.y+box.height,align:2,size:14,face:"Inter"})
                     else if(mark && mark.kind==="tempo")spot=Object.assign(base,{x:box.x,y:root.placeOf(root.rowOf(mark.slot)).lines[0]+mark.y+dy,align:0,size:18,face:serif,italic:true})
                     else if(mark)spot=Object.assign(base,{x:mid,y:root.placeOf(root.rowOf(mark.slot)).lines[mark.staff]+mark.y+dy,align:1,size:20,face:serif,weight:Font.DemiBold,italic:true})
@@ -5420,6 +5601,7 @@ Window {
                     MenuItem { text:"Fließend"; onTriggered:root.viewMode=4 }
                     MenuItem { text:"Fokus"; onTriggered:root.viewMode=1 }
                     MenuItem { text:"Druckprobe"; onTriggered:root.viewMode=2 }
+                    MenuItem { text:"Drucken …     ⌘P"; onTriggered:printDialog.open() }
                     MenuSeparator {}
                     MenuItem { text:"Seiten untereinander"; checkable:true; checked:root.pagesAcross===1; enabled:!root.seamless; onTriggered:root.pagesAcross=1 }
                     MenuItem { text:"Doppelseiten"; checkable:true; checked:root.pagesAcross===2; enabled:!root.seamless; onTriggered:root.pagesAcross=2 }

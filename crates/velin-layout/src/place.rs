@@ -47,6 +47,55 @@ pub const FIRST: f64 = 205.;
 /// Üblicher Abstand zwischen zwei Systemen.
 const BETWEEN: f64 = 142.;
 
+/// Verteilt den freien Raum jeder Seite auf ihre Lücken, höchstens
+/// `page.most` je Lücke. `depths` nennt, wie weit Zeichen unter ein System
+/// hinausragen.
+fn fill(systems: &mut [System], depths: &[f64], page: Page) {
+    let mut from = 0;
+    while from < systems.len() {
+        let own = systems[from].0;
+        let count = systems[from..].iter().take_while(|s| s.0 == own).count();
+        let group = &mut systems[from..from + count];
+        let inner = |s: &System| {
+            let shown = s.1.len() - s.2.len();
+            if page.spread > 1 { shown.max(1) - 1 } else { 0 }
+        };
+        let gaps = count - 1 + group.iter().map(inner).sum::<usize>();
+        let last = group[count - 1].1.iter().copied().fold(0., f64::max);
+        let free = page.lowest - last - depths[from + count - 1];
+        if gaps > 0 && free > 0. {
+            let step = (free / gaps as f64).min(page.most);
+            let mut above = 0.;
+            for system in group {
+                let old = system.1.clone();
+                let hidden = system.2.clone();
+                let mut moved = Vec::with_capacity(old.len());
+                let mut first = true;
+                for (staff, y) in old.iter().enumerate() {
+                    if !hidden.contains(&staff) {
+                        if page.spread > 1 && !first {
+                            above += step;
+                        }
+                        first = false;
+                    }
+                    moved.push(y + above);
+                }
+                // Ausgeblendete Zeilen nennen weiter die Lage ihrer Nachbarin.
+                for &staff in &hidden {
+                    let near = old.iter().enumerate();
+                    let mut near = near.filter(|(s, y)| **y == old[staff] && !hidden.contains(s));
+                    if let Some((host, _)) = near.next() {
+                        moved[staff] = moved[host];
+                    }
+                }
+                system.1 = moved;
+                above += step;
+            }
+        }
+        from += count;
+    }
+}
+
 /// Einsatz als Bogenende.
 #[derive(Clone, Copy)]
 pub struct End {
@@ -209,9 +258,10 @@ impl<'a> Sheet<'a> {
     }
     /// Verteilt alle Systeme auf Seiten. Zeilen rücken nur auseinander, wo
     /// sich Umrisse sonst berührten. `base` nennt die üblichen Mittellinien
-    /// ab der ersten Zeile, `most` die höchste Zahl von Systemen je Seite.
+    /// ab der ersten Zeile, `most` die höchste Zahl von Systemen je Seite und
+    /// `spacers` weiteren Raum über den Systemen.
     #[must_use]
-    pub fn stack(&self, base: &[f64], most: usize, page: Page) -> Vec<System> {
+    pub fn stack(&self, base: &[f64], most: usize, page: Page, spacers: &[f64]) -> Vec<System> {
         let lowest = page.lowest;
         // Kleinster Abstand zweier Zeilen, damit sich nichts berührt.
         let apart = |lower: &[(f64, f64, f64)], upper: &[(f64, f64, f64)]| {
@@ -232,6 +282,7 @@ impl<'a> Sheet<'a> {
         let rows = self.bars.last().map_or(0, |b| b.row + 1);
         let mut systems: Vec<System> = Vec::with_capacity(rows);
         let mut below = Vec::new();
+        let mut depths = Vec::with_capacity(rows);
         let (mut sheet, mut used) = (0, 0);
         for row in 0..rows {
             let tops: Vec<_> = (0..count).map(|s| self.outline(s, row, true)).collect();
@@ -264,7 +315,8 @@ impl<'a> Sheet<'a> {
             let extra = (reach(&bottoms[foot]) - 90.).max(0.);
             let next = systems.last().map(|s| {
                 let last = s.1[count - 1];
-                last + BETWEEN.max(apart(&below, &tops[head]) + 1.5 * SPACE).ceil()
+                let extra = spacers.get(row).copied().unwrap_or(0.);
+                last + (BETWEEN.max(apart(&below, &tops[head]) + 1.5 * SPACE) + extra).ceil()
             });
             let top = match next {
                 Some(top) if !forced && used < most && top + height + extra <= lowest => top,
@@ -279,7 +331,11 @@ impl<'a> Sheet<'a> {
             let gone = (0..count).filter(|&s| self.is_hidden(s, row)).collect();
             let lines = lines.iter().map(|y| top + y).collect();
             systems.push(System(sheet, lines, gone));
+            depths.push(extra);
             below.clone_from(&bottoms[foot]);
+        }
+        if page.spread > 0 && !page.endless {
+            fill(&mut systems, &depths, page);
         }
         systems
     }

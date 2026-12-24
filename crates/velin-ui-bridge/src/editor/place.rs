@@ -45,6 +45,23 @@ pub(super) struct Paging {
     face: Option<i64>,
     /// Stärke der Linien in Prozent.
     weight: Option<i64>,
+    /// Äußerer Rand in Millimetern, sonst wie `margin`.
+    outer: Option<i64>,
+    /// 1 spiegelt die Ränder auf geraden Seiten.
+    mirror: Option<i64>,
+    /// Verteilung auf der Seite und ihre Obergrenze je Lücke.
+    spread: Option<i64>,
+    most: Option<i64>,
+    /// Trenner zwischen Akkoladen: keiner, links oder beidseitig.
+    divider: Option<i64>,
+    #[serde(rename = "dividerSize")]
+    divider_size: Option<i64>,
+    /// 1 zeigt den Kolumnentitel auch auf der ersten Seite.
+    #[serde(rename = "headFirst")]
+    head_first: Option<i64>,
+    /// Kolumnentitel ungerader und gerader Seiten: links, Mitte, rechts.
+    odd: Option<[String; 3]>,
+    even: Option<[String; 3]>,
 }
 /// Ob ein Instrument auch schweigend sichtbar bleibt.
 #[derive(Deserialize)]
@@ -79,6 +96,15 @@ const BARE: &str = "key.bare";
 const SPARING: &str = "staves.sparing";
 const FACE: &str = "text.face";
 const WEIGHT: &str = "line.weight";
+const OUTER: &str = "page.outer";
+const MIRROR: &str = "page.mirror";
+const SPREAD: &str = "page.spread";
+const MOST: &str = "page.spread.most";
+const DIVIDER: &str = "system.divider";
+const DIVIDER_SIZE: &str = "system.divider.size";
+const HEAD_FIRST: &str = "head.first";
+const ODD: &str = "head.odd";
+const EVEN: &str = "head.even";
 /// Davor steht die Kennung eines Instruments, das immer sichtbar bleibt.
 const KEEP: &str = "staves.keep/";
 
@@ -113,7 +139,7 @@ fn find(doc: &Document, lens: &Lens) -> Option<usize> {
 fn view<'a>(doc: &'a Document, lens: &Lens) -> Option<&'a ScoreView> {
     find(doc, lens).map(|i| &doc.views[i])
 }
-fn edit(
+pub(super) fn edit(
     session: &mut DocumentSession,
     lens: &Lens,
     name: &'static str,
@@ -145,6 +171,10 @@ fn edit(
         session.execute(Box::new(SetViewsCommand::new(name, views)))?;
     }
     Ok(())
+}
+/// Lagen und Abstände der gezeigten Ansicht.
+pub(super) fn placements<'a>(doc: &'a Document, lens: &Lens) -> &'a [Placement] {
+    view(doc, lens).map_or(&[], |v| &v.placements)
 }
 /// Alle Lagen der gezeigten Ansicht nach Namen.
 pub(super) fn read(doc: &Document, lens: &Lens) -> Value {
@@ -186,6 +216,20 @@ fn number(view: Option<&ScoreView>, key: &str, usual: i64) -> i64 {
         _ => usual,
     }
 }
+/// Eigener Kolumnentitel oder der übliche mit Titel und Seitenzahl.
+fn heads(view: Option<&ScoreView>, key: &str, mirrored: bool) -> [String; 3] {
+    let own = view.and_then(|v| v.style_overrides.iter().find(|s| s.key == key));
+    let own = own.and_then(|s| match &s.value {
+        StyleValue::Text(text) => serde_json::from_str(text).ok(),
+        _ => None,
+    });
+    let usual = if key == EVEN && mirrored {
+        ["{seite}", "{titel}", ""]
+    } else {
+        ["", "{titel}", "{seite}"]
+    };
+    own.unwrap_or_else(|| usual.map(String::from))
+}
 /// Maße der Seite in Einheiten der Zeichnung.
 pub(super) struct Format {
     pub(super) page: velin_layout::Page,
@@ -216,8 +260,12 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     let units = |mm: f64| mm * 1120. / 210. * 100. / size as f64;
     let edge = units(margin as f64);
     let width = lens.flow.map_or(units(wide), f64::from);
+    let outer = number(own, OUTER, margin).clamp(5, 60);
+    let free = lens.flow.is_some() || lens.endless;
+    let mirrored = number(own, MIRROR, 0) == 1;
+    let far = units(outer as f64);
     let page = velin_layout::Page {
-        right: (width - edge).max(480.),
+        right: (width - far).max(480.),
         lowest: match lens.flow {
             Some(_) => 1e7,
             None => units(high) - 84. - edge,
@@ -230,12 +278,26 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         } else {
             0.
         },
+        spread: if free {
+            0
+        } else {
+            number(own, SPREAD, 0).clamp(0, 2) as u8
+        },
+        most: number(own, MOST, 8).clamp(1, 60) as f64 * velin_layout::SPACE,
     };
     let state = json!({
         "width": width, "height": units(high), "right": page.right, "mm": [wide, high],
         "paper": paper.name, "size": size, "margin": margin, "every": every, "bare": u8::from(bare),
         "sparing": number(own, SPARING, 0), "face": face,
         "weight": number(own, WEIGHT, 100).clamp(50, 200),
+        "left": edge, "outer": outer, "mirror": u8::from(mirrored),
+        // So weit rückt der Satzspiegel auf geraden Seiten nach rechts.
+        "turn": if mirrored && !free { far - edge } else { 0. },
+        "spread": number(own, SPREAD, 0).clamp(0, 2), "most": number(own, MOST, 8).clamp(1, 60),
+        "divider": number(own, DIVIDER, 0).clamp(0, 2),
+        "dividerSize": number(own, DIVIDER_SIZE, 100).clamp(50, 300),
+        "headFirst": number(own, HEAD_FIRST, 0).clamp(0, 1),
+        "odd": heads(own, ODD, mirrored), "even": heads(own, EVEN, mirrored),
         "texts": [subtitle, about.lyricist, about.rights]
     });
     Format {
@@ -262,7 +324,26 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             (SPARING, wish.sparing, 0..=1),
             (FACE, wish.face, 0..=1),
             (WEIGHT, wish.weight, 50..=200),
+            (OUTER, wish.outer, 5..=60),
+            (MIRROR, wish.mirror, 0..=1),
+            (SPREAD, wish.spread, 0..=2),
+            (MOST, wish.most, 1..=60),
+            (DIVIDER, wish.divider, 0..=2),
+            (DIVIDER_SIZE, wish.divider_size, 50..=300),
+            (HEAD_FIRST, wish.head_first, 0..=1),
         ];
+        for (key, texts) in [(ODD, &wish.odd), (EVEN, &wish.even)] {
+            let Some(texts) = texts else { continue };
+            if texts.iter().any(|t| t.chars().count() > 200) {
+                return Err("Ein Kolumnentitel hat höchstens 200 Zeichen.".into());
+            }
+            view.style_overrides.retain(|s| s.key != key);
+            let mirrored = number(Some(view), MIRROR, 0) == 1;
+            if *texts != heads(None, key, mirrored) {
+                let value = StyleValue::Text(serde_json::to_string(texts)?);
+                view.style_overrides.push(StyleSetting::new(key, value));
+            }
+        }
         for (key, value, range) in ranges {
             let Some(value) = value else { continue };
             if !range.contains(&value) {

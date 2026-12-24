@@ -71,13 +71,13 @@ if(APPLE)
     )
 endif()
 if(APPLE)
-    target_sources(velin_qt_bridge PRIVATE src/Instruments.mm src/MidiInput.mm)
-    set_source_files_properties(src/Instruments.mm src/MidiInput.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_sources(velin_qt_bridge PRIVATE src/Instruments.mm src/MidiInput.mm src/Printer.mm)
+    set_source_files_properties(src/Instruments.mm src/MidiInput.mm src/Printer.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 else()
-    target_sources(velin_qt_bridge PRIVATE src/InstrumentsNone.cpp src/MidiInputNone.cpp)
+    target_sources(velin_qt_bridge PRIVATE src/InstrumentsNone.cpp src/MidiInputNone.cpp src/PrinterNone.cpp)
 endif()
 if(APPLE)
     target_link_libraries(velin_qt_bridge PRIVATE "-framework AudioToolbox"
-        "-framework AppKit" "-framework CoreAudioKit"
+        "-framework AppKit" "-framework PDFKit" "-framework CoreAudioKit"
         "-framework CoreAudio" "-framework CoreMIDI")
 endif()

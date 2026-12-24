@@ -239,13 +239,15 @@ impl Editor {
     fn collect_in(&mut self, frame: &Value) -> Result<View> {
         // Köpfe auf der Nachbarzeile hängen vom Abstand der Zeilen ab, und
         // der steht erst nach dem Verteilen fest.
-        loop {
+        // Das Ergebnis steht nach wenigen Durchgängen, sonst gilt das letzte.
+        for _ in 0..5 {
             let (view, gaps) = self.collect_with(frame)?;
             if gaps == self.gaps {
                 return Ok(view);
             }
             self.gaps = gaps;
         }
+        Ok(self.collect_with(frame)?.0)
     }
     fn collect_with(&mut self, frame: &Value) -> Result<(View, Gaps)> {
         let doc = &*self.lens.filter(self.session.document())?;
@@ -323,6 +325,10 @@ impl Editor {
         fonts::choose(place::format(doc, &self.lens).plain);
         let texts = lyrics::Texts::read(score);
         let octaves = spans::Octaves::read(score, &grid)?;
+        let spaces = spaces::Spaces::read(doc, &self.lens);
+        for (bar, m) in bars.iter_mut().zip(&score.measures) {
+            bar.stretch = spaces.stretch(m.id());
+        }
         let mut usuals = Vec::new();
         for (line, staff) in score.staves().enumerate() {
             let first = staff.clef_track.first().ok_or(msg)?;
@@ -485,6 +491,10 @@ impl Editor {
                         text.pop();
                         write!(text, r#","look":{own}}}"#)?;
                     }
+                    if let room @ 1.. = spaces.before(e.id()) {
+                        text.pop();
+                        write!(text, r#","room":{room}}}"#)?;
+                    }
                     if let Some(ratio) = ratio {
                         text.pop();
                         write!(text, r#","ratio":[{},{}]}}"#, ratio.0, ratio.1)?;
@@ -524,6 +534,7 @@ impl Editor {
                         strokes: own.strokes,
                         fingers,
                         text: texts.width(e.id()),
+                        room: spaces.before(e.id()),
                         before: small.before,
                         after: small.after,
                         cross,
@@ -640,7 +651,9 @@ impl Editor {
             true => 8,
             false => frame["rows"].as_u64().unwrap_or(1) as usize,
         };
-        let systems = sheet.stack(&usual, most, format.page);
+        let ids: Vec<_> = score.measures.iter().map(|m| m.id()).collect();
+        let rows = spaces.rows(&bars, &ids);
+        let systems = sheet.stack(&usual, most, format.page, &rows);
         for (&(bar, row, target), down) in &mut gaps {
             let lines = &systems[bars[bar].row].1;
             let own = (lines[target] - lines[row]) / velin_layout::SPACE;

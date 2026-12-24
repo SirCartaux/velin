@@ -138,6 +138,12 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `/handsatz R L`, `/wirbel`, `/diddle` | Handsatz über die Auswahl, ungemessener Wirbel und Doppelschläge. |
 | `/zupfen p i m`, `/saite 3` | Zupfhand und Saitennummer, unabhängig vom Fingersatz. |
 | `/pedale`, `/pedale fis b`, `/pedale text`, `/pedale diagramm` | Harfenpedale aus der Tonart oder nach Angabe, als Diagramm oder Text. |
+| „Seite einrichten“, Reiter „Papier“ | Linker und rechter Rand getrennt. „beidseitig“ macht daraus innen und außen und spiegelt gerade Seiten. |
+| „Seite einrichten“, Reiter „Abstände“ oder `/abstände` | Füllt die Seite mit gleichmäßigen Abständen bis zu einer Obergrenze. Dazu Akkoladentrenner mit eigener Größe, die sich auf dem Blatt verschieben lassen. |
+| „Seite einrichten“, Reiter „Kolumnentitel“ oder `/kolumnentitel` | Je drei Texte für ungerade und gerade Seiten, mit `{titel}`, `{auszug}`, `{seite}` und `{seiten}`. Die erste Seite bleibt auf Wunsch frei. |
+| „Abstand“ in den Eigenschaften, `/raum vor 2`, `/taktbreite 120`, `/raum über 3` | Raum vor einer Note, Breite eines Takts und Raum über einem System. Ein Klick auf den Wert setzt zurück. |
+| „Drucken …“ (⌘P) | Wählt Seiten der gezeigten Ansicht für das Druckfenster oder ein eigenes PDF. |
+| Silbenlinien ziehen | Trennstriche und Haltelinien des Liedtexts lassen sich einzeln anwählen und verschieben. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

@@ -38,6 +38,7 @@ mod rests;
 mod rich;
 mod signs;
 mod sounds;
+mod spaces;
 mod spans;
 mod strokes;
 mod symbols;
@@ -220,7 +221,9 @@ enum Request {
         on: bool,
     },
     /// Papier, Notengröße und Rand.
-    Paging(place::Paging),
+    Paging(Box<place::Paging>),
+    /// Eigener Raum vor einer Note, in Takten oder über einem System.
+    Room(spaces::Room),
     /// Zeigt ein Instrument auch in Systemen, in denen es schweigt.
     Keep(place::Keep),
     /// Zählung ab einem Takt.
@@ -700,6 +703,7 @@ impl Editor {
                 }
                 place::breaks(&mut self.session, &self.lens, &list)?;
             }
+            Request::Room(wish) => spaces::change(&mut self.session, &self.lens, &wish)?,
             Request::Paging(wish) => place::paging(&mut self.session, &self.lens, &wish)?,
             Request::Place(place) => place::set(&mut self.session, &self.lens, &place)?,
             Request::Remove { id } => place::discard(&mut self.session, &id)?,

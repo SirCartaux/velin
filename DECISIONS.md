@@ -644,6 +644,16 @@ Nashville-Zahlen werden erst beim Klingen in Akkorde übersetzt. Ein Tonartwechs
 
 MusicXML kennt keinen Text für die Fortsetzung einer Linie, keinen Kreis als Ende und keine Linie ohne Strich. Auch die Wahl zwischen Text und Diagramm bei Harfenpedalen geht dort verloren. Im eigenen Format bleibt alles erhalten.
 
+### DEC-0079 — Satzspiegel, Abstände und Druckauswahl
+
+Alle Lagen eines Takts gelten für eine ungerade Seite. Im beidseitigen Satz verschiebt erst das Zeichnen gerade Seiten um den Unterschied der Ränder. Treffer, Wiedergabelinie und Eingabefelder nutzen dieselbe Verschiebung. Der Umbruch hängt damit nicht davon ab, auf welcher Seite ein System steht.
+
+Eigener Raum vor Noten, in Takten und über Systemen steht wie andere Versätze in der Ansicht, benannt nach Einsatz oder Takt. Jeder Auszug hat deshalb eigene Abstände, und Zurücksetzen entfernt den Eintrag spurlos. Der Raum über einem System kommt zum nötigen Abstand hinzu und gilt nach jedem Umbruch für die Zeile, in der sein Takt steht.
+
+Eine gefüllte Seite verteilt nur, was nach dem engsten lesbaren Satz übrig bleibt. Die Obergrenze zählt je Lücke.
+
+Gedruckt wird immer über dasselbe PDF wie beim Export. Das Druckfenster stellt das System.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

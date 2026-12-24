@@ -86,7 +86,10 @@ void ScorePage::setViewport(const QRectF& view, qreal unit, const QSizeF& endles
         inside(view.left(), view.width(), x(), wide, w))
         return;
     m_unit = unit;
+    const bool changed = m_endless.isEmpty() != endless.isEmpty();
     m_endless = endless;
+    if (changed)
+        rebuildHeads();
     m_across = across;
     setPosition({left, top});
     setSize({wide, tall});
@@ -216,7 +219,8 @@ void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
         const auto now = m_systems.at(row);
         const auto before = oldSystems.value(row, {-1, 0});
         bool keep = !replaced && now.first == before.first && now.count == before.count &&
-                    row < oldLayout.size() && oldLayout.at(row) == layout.at(row);
+                    row < oldLayout.size() && oldLayout.at(row) == layout.at(row) &&
+                    (!m_frame.divider || row == 0 || oldLayout.at(row - 1) == layout.at(row - 1));
         for (int k = 0; k < now.count && keep; ++k)
             keep = same.at(now.first + k);
         if (keep)
@@ -224,16 +228,12 @@ void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
         QPainterPath lines;
         lines.setFillRule(Qt::WindingFill);
         m_staffParts[row].clear();
-        const int page = layout.at(row).page;
-        if (page > 0 && layout.at(row - 1).page != page) {
-            QPainterPath number;
-            number.addText(m_frame.right - 25, 94, font(QStringLiteral("Inter"), 16),
-                           QString::number(1 + page));
-            place(lines, m_staffParts[row], QStringLiteral("folio/%1").arg(page), page, number);
-        }
         drawSystem(lines, row);
         m_staff[row] = lines;
     }
+    // Titel, Auszug und Versätze erneuern sie an anderer Stelle.
+    if (m_heads.size() != (m_endless.isEmpty() ? pages() : 0))
+        rebuildHeads();
 }
 int ScorePage::pages() const {
     return m_layout.isEmpty() ? 0 : m_layout.last().page + 1;
@@ -263,6 +263,19 @@ void ScorePage::setFrame(const QJsonObject& frame) {
     m_frame.width = page[QStringLiteral("width")].toDouble(1120);
     m_frame.height = page[QStringLiteral("height")].toDouble(1584);
     m_frame.right = page[QStringLiteral("right")].toDouble(1040);
+    m_frame.margin = page[QStringLiteral("left")].toDouble(80);
+    m_frame.turn = page[QStringLiteral("turn")].toDouble();
+    const auto list = [&](const char* key) {
+        QStringList texts;
+        for (const auto& text : page[QLatin1StringView(key)].toArray())
+            texts.append(text.toString());
+        return texts;
+    };
+    m_frame.odd = list("odd");
+    m_frame.even = list("even");
+    m_frame.headFirst = page[QStringLiteral("headFirst")].toInt() == 1;
+    m_frame.divider = page[QStringLiteral("divider")].toInt();
+    m_frame.dividerSize = page[QStringLiteral("dividerSize")].toDouble(100) / 100;
     const auto paper = page[QStringLiteral("mm")].toArray();
     m_frame.paper = {paper.at(0).toDouble(210), paper.at(1).toDouble(297)};
     m_frame.weight = page[QStringLiteral("weight")].toDouble(100) / 100;
@@ -477,6 +490,22 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             appendGlyph(lines, QStringLiteral("\uE004"), x - 0.225 * sp, to + 0.2 * sp);
         }
     }
+    // Zwei Schrägstriche trennen das System vom vorigen derselben Seite.
+    if (m_frame.divider > 0 && shown.size() > 1 && row > 0 && m_layout.at(row - 1).page == page) {
+        const qreal above = m_layout.at(row - 1).lines.constLast() + 2 * sp;
+        const qreal middle = (above + staffY(row, 0) - 2 * sp) / 2;
+        QPainterPath symbol;
+        appendGlyph(symbol, QStringLiteral("\uE007"), 0, 0);
+        const auto box = symbol.boundingRect();
+        symbol = QTransform::fromScale(m_frame.dividerSize, m_frame.dividerSize)
+                     .map(symbol.translated(-box.center()));
+        const qreal half = box.width() / 2 * m_frame.dividerSize;
+        const auto id = m_geometry.at(first)[QStringLiteral("id")].toString();
+        add(QStringLiteral("divider/") + id, symbol.translated(m_frame.further - 8 + half, middle));
+        if (m_frame.divider > 1)
+            add(QStringLiteral("divider-right/") + id,
+                symbol.translated(m_frame.right - half, middle));
+    }
     if (m_frame.label.isEmpty()) {
         const auto names = font(QStringLiteral("Inter"), 14);
         const QFontMetricsF metrics(names);
@@ -686,11 +715,13 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                              staffY(row, wave.at(4).toInt()) + wave.at(6).toDouble());
             drawWave(own[row], from, to, !wave.at(7).toString().isEmpty());
         }
+        // Trennstriche und Haltelinien lassen sich getrennt von der Silbe greifen.
+        QMap<int, QPainterPath> joints;
         for (const auto& piece : m.value(QStringLiteral("dashes")).toArray()) {
             const auto dash = piece.toArray();
             const int row = dash.at(0).toInt();
             const QPointF at(dash.at(1).toDouble(), staffY(row, staff) + dash.at(2).toDouble() - 5);
-            stroke(own[row], at - QPointF(3.2, 0), at + QPointF(3.2, 0),
+            stroke(joints[row], at - QPointF(3.2, 0), at + QPointF(3.2, 0),
                    0.15 * sp * m_frame.weight);
         }
         for (const auto& piece : m.value(QStringLiteral("dashed")).toArray()) {
@@ -706,9 +737,13 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             const auto line = piece.toArray();
             const int row = line.at(0).toInt();
             const qreal height = staffY(row, staff) + line.at(3).toDouble();
-            stroke(own[row], {line.at(1).toDouble(), height}, {line.at(2).toDouble(), height},
+            stroke(joints[row], {line.at(1).toDouble(), height}, {line.at(2).toDouble(), height},
                    0.12 * sp);
         }
+        for (auto it = joints.begin(); it != joints.end(); ++it)
+            place(m_expression[it.key()], m_markParts,
+                  QStringLiteral("joint/") + m.value(QStringLiteral("id")).toString(),
+                  m_layout.at(it.key()).page, it.value());
         if (kind == QStringLiteral("slur")) {
             for (const auto& part : m.value(QStringLiteral("arcs")).toArray()) {
                 const auto arc = part.toArray();
@@ -795,24 +830,55 @@ void ScorePage::setMarks(const QJsonArray& marks) {
     m_marks = marks;
     update();
 }
+// Kolumnentitel jeder Seite. Die Marken stehen für Titel, Auszug und Seitenzahl.
+void ScorePage::rebuildHeads() {
+    m_heads.clear();
+    m_headParts.clear();
+    const int count = m_endless.isEmpty() ? pages() : 0;
+    const auto large = font(m_frame.face, 22);
+    const auto small = font(QStringLiteral("Inter"), 16);
+    const auto label = m_frame.label.isEmpty() ? QStringLiteral("Partitur") : m_frame.label;
+    for (int page = 0; page < count; ++page) {
+        QPainterPath own;
+        own.setFillRule(Qt::WindingFill);
+        const auto& texts = page % 2 ? m_frame.even : m_frame.odd;
+        for (int side = 0; side < texts.size() && (page > 0 || m_frame.headFirst); ++side) {
+            auto text = texts.at(side);
+            const bool number = text.contains(QStringLiteral("{seite}"));
+            // Eine Zahl allein steht in der Schrift der Taktzahlen.
+            const auto& face = text == QStringLiteral("{seite}") ? small : large;
+            text.replace(QStringLiteral("{seite}"), QString::number(1 + page));
+            text.replace(QStringLiteral("{seiten}"), QString::number(count));
+            text.replace(QStringLiteral("{auszug}"), label);
+            text.replace(QStringLiteral("{titel}"), m_title);
+            const qreal room = (m_frame.right - m_frame.margin) * (side == 1 ? 0.74 : 0.36);
+            QPainterPath path;
+            path.addText(
+                0, page == 0 ? 52 : 94, face,
+                QFontMetrics(face).elidedText(text, Qt::ElideMiddle, static_cast<int>(room)));
+            const auto box = path.boundingRect();
+            const qreal x = side == 0   ? m_frame.margin - box.left()
+                            : side == 1 ? m_frame.middle() - box.center().x()
+                                        : m_frame.right - box.right();
+            const auto name = side == 1 ? QStringLiteral("running")
+                              : number  ? QStringLiteral("folio/%1").arg(page)
+                                        : QStringLiteral("head/%1/%2").arg(page % 2).arg(side);
+            place(own, m_headParts, name, page, path.translated(x, 0));
+        }
+        m_heads.append(own);
+    }
+}
 void ScorePage::rebuildTitle() {
     m_header = QPainterPath();
-    m_runningTitle = QPainterPath();
     m_headerParts.clear();
     // Buchstaben haben überlappende Konturen, die sonst Löcher ergäben.
     m_header.setFillRule(Qt::WindingFill);
-    m_runningTitle.setFillRule(Qt::WindingFill);
-    const qreal middle = m_frame.width / 2;
+    const qreal middle = m_frame.middle();
     const auto centred = [middle](const QFont& face, qreal y, const QString& text) {
         QPainterPath path;
         path.addText(0, y, face, text);
         return path.translated(middle - path.boundingRect().center().x(), 0);
     };
-    const auto small = font(m_frame.face, 22);
-    place(m_runningTitle, m_headerParts, QStringLiteral("running"), 1,
-          centred(small, 94,
-                  QFontMetrics(small).elidedText(m_title, Qt::ElideMiddle,
-                                                 static_cast<int>(m_frame.width - 340))));
     auto titleFont = font(m_frame.face, 45);
     titleFont.setWeight(QFont::DemiBold);
     place(m_header, m_headerParts, QStringLiteral("title"), 0,
@@ -824,8 +890,7 @@ void ScorePage::rebuildTitle() {
         QPainterPath path;
         path.addText(0, 137, plain, QFontMetrics(plain).elidedText(text, Qt::ElideRight, 380));
         const auto box = path.boundingRect();
-        const auto x =
-            right ? m_frame.right - box.right() : m_frame.width - m_frame.right - box.left();
+        const auto x = right ? m_frame.right - box.right() : m_frame.margin - box.left();
         place(m_header, m_headerParts, QLatin1StringView(name), 0, path.translated(x, 0));
     };
     if (!m_author.isEmpty())
@@ -852,6 +917,7 @@ void ScorePage::rebuildTitle() {
         place(m_header, m_headerParts, QStringLiteral("rights"), 0,
               centred(face, m_frame.height - 42, text));
     }
+    rebuildHeads();
 }
 QPointF ScorePage::offset(const QString& name) const {
     return m_placements.value(name);
@@ -867,11 +933,13 @@ void ScorePage::place(QPainterPath& target, QList<Part>& parts, const QString& n
         target.addPath(moved);
         return;
     }
-    m_lifted.addPath(moved);
-    m_liftPage = page;
+    m_lifted[page].setFillRule(Qt::WindingFill);
+    m_lifted[page].addPath(moved);
 }
 template <typename Visit> void ScorePage::eachPart(Visit visit) const {
     for (const auto& part : m_headerParts)
+        visit(part);
+    for (const auto& part : m_headParts)
         visit(part);
     for (const auto& row : m_staffParts)
         for (const auto& part : row)
@@ -882,8 +950,7 @@ template <typename Visit> void ScorePage::eachPart(Visit visit) const {
 QStringList ScorePage::partsAt(int page, QPointF at, qreal reach) const {
     QList<std::pair<qreal, QString>> found;
     eachPart([&](const Part& part) {
-        // Der Kolumnentitel steht auf jeder Seite nach der ersten.
-        const bool here = part.page == page || (page > 0 && part.name == QStringLiteral("running"));
+        const bool here = part.page == page;
         const auto wide = part.box.adjusted(-reach, -reach, reach, reach);
         if (!here || !wide.contains(at) ||
             (part.thin &&
@@ -905,12 +972,9 @@ QVariantMap ScorePage::partAt(int page, QPointF at, qreal reach) const {
 QVariantMap ScorePage::part(const QString& name) const {
     QVariantList boxes;
     eachPart([&](const Part& part) {
-        if (part.name != name)
-            return;
-        const bool all = name == QStringLiteral("running");
-        for (int page = part.page; page < (all ? pages() : part.page + 1); ++page)
-            boxes.append(
-                QVariantMap{{QStringLiteral("page"), page}, {QStringLiteral("box"), part.box}});
+        if (part.name == name)
+            boxes.append(QVariantMap{{QStringLiteral("page"), part.page},
+                                     {QStringLiteral("box"), part.box}});
     });
     if (boxes.isEmpty())
         return {};
@@ -921,8 +985,7 @@ QVariantMap ScorePage::part(const QString& name) const {
             {QStringLiteral("y"), by.y()}};
 }
 void ScorePage::redraw() {
-    m_lifted = QPainterPath();
-    m_lifted.setFillRule(Qt::WindingFill);
+    m_lifted.clear();
     rebuildTitle();
     m_staffParts.clear();
     const auto marks = std::exchange(m_marks, {});
@@ -959,11 +1022,15 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
         painter.fillRect(m_endless.isEmpty() ? QRectF(0, 0, m_frame.width, m_frame.height)
                                              : QRectF({}, m_endless),
                          dark ? QColor(48, 48, 48) : QColor(Qt::white));
+    // Im beidseitigen Satz tauschen gerade Seiten ihre Ränder.
+    painter.translate(turn(page), 0);
     const QColor ink = dark ? QColor(245, 245, 245) : QColor(23, 23, 23);
-    painter.fillPath(page == 0 ? m_header : m_runningTitle, ink);
-    if (m_liftVisible && !m_lift.isEmpty() &&
-        (page == m_liftPage || (page > 0 && m_lift == QStringLiteral("running"))))
-        painter.fillPath(m_lifted.translated(m_liftBy), ink);
+    if (page == 0)
+        painter.fillPath(m_header, ink);
+    if (page < m_heads.size())
+        painter.fillPath(m_heads.at(page), ink);
+    if (m_liftVisible && !m_lift.isEmpty() && m_lifted.contains(page))
+        painter.fillPath(m_lifted.value(page).translated(m_liftBy), ink);
     const auto count = static_cast<int>(m_geometry.size());
     const auto staves = static_cast<int>(m_frame.staves.size());
     // Eine Endloszeile zeichnet nur die sichtbaren Takte.
@@ -1028,15 +1095,15 @@ void ScorePage::prepare(QPdfWriter& pdf, const QString& title) const {
     pdf.setPageSize(QPageSize(m_frame.paper, QPageSize::Millimeter));
     pdf.setPageMargins(QMarginsF(0, 0, 0, 0));
 }
-bool ScorePage::print(QPdfWriter& pdf, QPainter& painter, bool more) const {
-    const int count = pages();
-    if (!count || m_bars.size() != m_frame.staves.size() * m_geometry.size())
+bool ScorePage::print(QPdfWriter& pdf, QPainter& painter, bool more, int from, int to) const {
+    const int count = to > 0 ? std::min(to, pages()) : pages();
+    if (from < 1 || from > count || m_bars.size() != m_frame.staves.size() * m_geometry.size())
         return false;
     // Jede Ansicht hat ihr eigenes Papier.
     if (more)
         pdf.setPageSize(QPageSize(m_frame.paper, QPageSize::Millimeter));
-    for (int page = 0; page < count; ++page) {
-        if ((page || more) && !pdf.newPage())
+    for (int page = from - 1; page < count; ++page) {
+        if ((page >= from || more) && !pdf.newPage())
             return false;
         painter.save();
         draw(painter, pdf.width() / m_frame.width, false, page);
@@ -1044,7 +1111,7 @@ bool ScorePage::print(QPdfWriter& pdf, QPainter& painter, bool more) const {
     }
     return true;
 }
-QString ScorePage::exportFile(const QString& fileName) const {
+QString ScorePage::exportFile(const QString& fileName, int from, int to) const {
     const auto suffix = QFileInfo(fileName).suffix().toLower();
     if (suffix != QStringLiteral("pdf") && suffix != QStringLiteral("svg") &&
         suffix != QStringLiteral("png"))
@@ -1082,7 +1149,7 @@ QString ScorePage::exportFile(const QString& fileName) const {
         QPdfWriter pdf(&file);
         prepare(pdf, m_title);
         QPainter painter(&pdf);
-        if (!painter.isActive() || !print(pdf, painter, false) || !painter.end())
+        if (!painter.isActive() || !print(pdf, painter, false, from, to) || !painter.end())
             return error;
     } else {
         QSvgGenerator svg;
@@ -1096,7 +1163,9 @@ QString ScorePage::exportFile(const QString& fileName) const {
         if (!painter.isActive())
             return error;
         for (int page = 0; page < pages; ++page) {
+            painter.save();
             draw(painter, 1, false, page);
+            painter.restore();
             painter.translate(0, m_frame.height);
         }
         if (!painter.end())

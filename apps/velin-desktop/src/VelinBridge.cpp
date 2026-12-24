@@ -2,6 +2,7 @@
 
 #include "VelinBridge.h"
 
+#include "Printer.h"
 #include "ScorePage.h"
 #include "velin/ui_bridge.h"
 
@@ -19,6 +20,7 @@
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QSysInfo>
+#include <QTemporaryDir>
 #include <algorithm>
 #include <iterator>
 
@@ -146,7 +148,19 @@ void VelinBridge::appearance(const QString& title, const QString& author, bool d
     if (m_page)
         m_page->setAppearance(title, author, dark);
 }
-QString VelinBridge::exportPage(const QUrl& file, int bits) {
+int VelinBridge::pageCount() const {
+    return m_page ? m_page->pages() : 0;
+}
+QString VelinBridge::printPages(int from, int to) {
+    QTemporaryDir folder;
+    const auto path = folder.filePath(QStringLiteral("Druck.pdf"));
+    if (!m_page || !folder.isValid())
+        return QStringLiteral("Noch keine Seite verfügbar.");
+    if (const auto problem = m_page->exportFile(path, from, to); !problem.isEmpty())
+        return problem;
+    return Printer::show(path, m_page->title());
+}
+QString VelinBridge::exportPage(const QUrl& file, int bits, int from, int to) {
     if (!m_page || !file.isLocalFile())
         return QStringLiteral("Lokalen Speicherort wählen.");
     const auto path = file.toLocalFile();
@@ -177,7 +191,7 @@ QString VelinBridge::exportPage(const QUrl& file, int bits) {
         m_sound = kind.toUpper();
         return m_sound + QStringLiteral(" wird erstellt …");
     }
-    return m_page->exportFile(path);
+    return m_page->exportFile(path, from, to);
 }
 
 VelinBridge::VelinBridge(QObject* parent)

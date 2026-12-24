@@ -88,6 +88,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void logsOnlyOnRequest();
     void shapesBeams();
     void writesRichTexts();
+    void setsUpPages();
+    void keepsSignsApart();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -2347,6 +2349,8 @@ void QtBridgeIntegrationTest::shapesHairpinsAndNumbers() {
     QMetaObject::invokeMethod(page, "open");
     QTRY_VERIFY(page->property("opened").toBool());
     QTest::qWait(50);
+    QVERIFY(click("pageTab1"));
+    QTest::qWait(80);
     QVERIFY(click("every1"));
     const auto bars = state().value(QStringLiteral("bars")).toList();
     QVERIFY(bars.at(5).toMap().value(QStringLiteral("numbered")).toBool());
@@ -5380,6 +5384,268 @@ void QtBridgeIntegrationTest::writesRichTexts() {
     command(0, "finger 2");
     command(0, "akkord 4");
     bench.shoot("all");
+}
+
+void QtBridgeIntegrationTest::setsUpPages() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("propertiesOpen", true);
+    bench.send({{"op", "create"},
+                {"count", 80},
+                {"meter", "4/4"},
+                {"title", "Abendlied"},
+                {"ensemble", QJsonArray({"violin", "violoncello"})}});
+    const auto refresh = [&] {
+        QVERIFY(QMetaObject::invokeMethod(window, "send",
+                                          Q_ARG(QVariant, QVariantMap({{"op", "state"}}))));
+    };
+    refresh();
+    bench.bridge.appearance(QStringLiteral("Abendlied"), QString(), false);
+    const auto boxes = [&](const QString& name) {
+        return bench.bridge.part(name).value(QStringLiteral("boxes")).toList();
+    };
+    const auto box = [&](const QString& name) {
+        return boxes(name).value(0).toMap().value(QStringLiteral("box")).toRectF();
+    };
+    const auto page = [&](const char* key) {
+        const auto state = bench.send({{"op", "state"}});
+        return state[QStringLiteral("frame")][QStringLiteral("page")][QLatin1StringView(key)];
+    };
+    // Ein neuer Reiter liegt erst nach dem nächsten Bild unter seinen Knöpfen.
+    const auto turn = [&](const char* tab, const char* content) {
+        const auto below = [&] {
+            const auto* own = bench.item(content);
+            const auto* head = bench.item(tab);
+            return own && own->mapToScene({}).y() > head->mapToScene({0, head->height()}).y();
+        };
+        return bench.click(tab) && QTest::qWaitFor(below);
+    };
+    // MS-229 und MS-233 über den Dialog.
+    QVERIFY(bench.show("pageDialog"));
+    QVERIFY(bench.click("mirror1"));
+    for (int i = 0; i < 5; ++i)
+        QVERIFY(bench.click("marginMore"));
+    for (int i = 0; i < 3; ++i)
+        QVERIFY(bench.click("outerLess"));
+    QCOMPARE(page("margin").toInt(), 20);
+    bench.shoot("paper");
+    while (page("outer").toInt() > 12)
+        QVERIFY(bench.click("outerLess"));
+    QVERIFY(turn("pageTab2", "oddHead0"));
+    bench.item("oddHead0")->setProperty("text", "{auszug}");
+    bench.item("oddHead2")->setProperty("text", "Seite {seite} von {seiten}");
+    bench.shoot("heads");
+    QVERIFY(turn("pageTab1", "spread1"));
+    QCOMPARE(page("odd").toArray().at(0).toString(), QStringLiteral("{auszug}"));
+    QCOMPARE(page("even").toArray().at(0).toString(), QStringLiteral("{seite}"));
+    QVERIFY(bench.click("spread1"));
+    QVERIFY(bench.click("divider1"));
+    bench.shoot("spaces");
+    QMetaObject::invokeMethod(window->findChild<QObject*>(QStringLiteral("pageDialog")), "close");
+    const auto pages = window->property("pages").toInt();
+    QVERIFY(pages >= 3);
+    // Die erste Seite bleibt frei, danach steht der Titel auf jeder.
+    QCOMPARE(boxes(QStringLiteral("running")).size(), pages - 1);
+    QCOMPARE(boxes(QStringLiteral("folio/1")).size(), 1);
+    QVERIFY(box(QStringLiteral("folio/1")).left() < 200);
+    QVERIFY(box(QStringLiteral("folio/2")).right() > 900);
+    // Beide Ränder sind am fertigen Bild messbar.
+    QTemporaryDir folder;
+    QCOMPARE(bench.bridge.exportPage(QUrl::fromLocalFile(folder.filePath("blatt.png"))), QString());
+    const auto edges = [&](int number) {
+        const QImage image(folder.filePath(QStringLiteral("blatt-%1.png").arg(number)));
+        // Die Linien der ersten Zeile reichen von Rand zu Rand, davor steht der Name.
+        int right = 0;
+        const auto y = static_cast<int>(image.height() * 0.3);
+        for (int line = y; line < y + 200; ++line)
+            for (int x = image.width() - 1; x > right; --x)
+                if (qAlpha(image.pixel(x, line)) > 128) {
+                    right = x;
+                    break;
+                }
+        return (image.width() - 1 - right) / 300. * 25.4;
+    };
+    QVERIFY2(std::abs(edges(1) - 12) < 0.6, qPrintable(QString::number(edges(1))));
+    QVERIFY2(std::abs(edges(2) - 20) < 0.6, qPrintable(QString::number(edges(2))));
+    // MS-243: Trenner verschieben und vergrößern, auch im Druck.
+    const auto bars = bench.send({{"op", "state"}})[QStringLiteral("bars")].toArray();
+    QString divider;
+    for (const auto& bar : bars)
+        if (bar[QStringLiteral("row")].toInt() == 1 && divider.isEmpty())
+            divider = QStringLiteral("divider/") + bar[QStringLiteral("id")].toString();
+    const auto old = box(divider);
+    QVERIFY(old.isValid());
+    bench.send({{"op", "place"}, {"part", divider}, {"x", 200}, {"y", 50}});
+    bench.send({{"op", "paging"}, {"dividerSize", 200}});
+    refresh();
+    const auto now = box(divider);
+    QVERIFY(std::abs(now.height() - 2 * old.height()) < 0.1);
+    QVERIFY(now.center().y() > old.center().y() + 4);
+    QCOMPARE(bench.bridge.exportPage(QUrl::fromLocalFile(folder.filePath("trenner.png"))),
+             QString());
+    const QImage printed(folder.filePath(QStringLiteral("trenner-1.png")));
+    const auto scale = printed.width() / 1120.;
+    int inked = 0;
+    for (int y = static_cast<int>(now.top() * scale); y < now.bottom() * scale; ++y)
+        for (int x = static_cast<int>(now.left() * scale); x < now.right() * scale; ++x)
+            inked += qAlpha(printed.pixel(x, y)) > 128 ? 1 : 0;
+    QVERIFY(inked > 500);
+    bench.shoot("divider");
+    // MS-239 und MS-241 über die Eigenschaften.
+    const auto put =
+        QJsonObject({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", 4}, {"length", -2}});
+    bench.send(put);
+    refresh();
+    window->setProperty("slot", 0);
+    QVERIFY(bench.click("room-bar-more"));
+    QVERIFY(bench.click("room-note-more"));
+    QVERIFY(bench.click("room-row-more"));
+    QCOMPARE(bench.item("room-bar-reset")->property("text").toString(), QStringLiteral("110 %"));
+    QCOMPARE(bench.item("room-note-reset")->property("text").toString(), QStringLiteral("0.5 sp"));
+    QVERIFY(bench.click("room-bar-reset"));
+    QCOMPARE(bench.item("room-bar-reset")->property("text").toString(), QStringLiteral("100 %"));
+    // MS-249: Seiten 2 bis 3 eines Auszugs.
+    for (int bar = 0; bar < 80; ++bar)
+        bench.send({{"op", "insert"},
+                    {"staff", 1},
+                    {"slot", bar * 8 * E},
+                    {"pitch", -8 + bar % 5},
+                    {"length", 0}});
+    bench.send({{"op", "lens"}, {"part", 1}, {"written", true}});
+    bench.send({{"op", "paging"}, {"size", 200}});
+    refresh();
+    QVERIFY(bench.show("printDialog"));
+    QVERIFY(bench.bridge.pageCount() >= 3);
+    QCOMPARE(bench.item("printTo")->property("text").toString(),
+             QString::number(bench.bridge.pageCount()));
+    bench.item("printFrom")->setProperty("text", "2");
+    bench.item("printTo")->setProperty("text", "3");
+    QVERIFY(bench.item("printButton")->isEnabled());
+    bench.shoot("print");
+#ifdef Q_OS_MACOS
+    const auto count = [&](const QString& name, int from, int to) {
+        const auto path = folder.filePath(name);
+        if (!bench.bridge.exportPage(QUrl::fromLocalFile(path), 24, from, to).isEmpty())
+            return -1;
+        const auto bytes = path.toUtf8();
+        auto* url = CFURLCreateFromFileSystemRepresentation(
+            nullptr, reinterpret_cast<const UInt8*>(bytes.constData()), bytes.size(), false);
+        auto* pdf = CGPDFDocumentCreateWithURL(url);
+        CFRelease(url);
+        const auto pages = static_cast<int>(CGPDFDocumentGetNumberOfPages(pdf));
+        CGPDFDocumentRelease(pdf);
+        return pages;
+    };
+    QCOMPARE(count(QStringLiteral("auswahl.pdf"), 2, 3), 2);
+    QCOMPARE(count(QStringLiteral("alles.pdf"), 1, 0), bench.bridge.pageCount());
+    QCOMPARE(count(QStringLiteral("falsch.pdf"), 9999, 9999), -1);
+#endif
+    bench.item("printTo")->setProperty("text", "1");
+    QVERIFY(!bench.item("printButton")->isEnabled());
+}
+
+void QtBridgeIntegrationTest::keepsSignsApart() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Enge"},
+                {"ensemble", QJsonArray({"voice", "piano"})}});
+    // Tiefe Achtel mit Hilfslinien, dazu Silben und eine Gabel.
+    const std::array pitches{4, -2, -3, -4, -3, -2, 3, 5};
+    for (int i = 0; i < 8; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", i * E},
+                    {"pitch", pitches.at(static_cast<size_t>(i))},
+                    {"length", -3}});
+    bench.send({{"op", "lyrics"},
+                {"staff", 0},
+                {"voice", 0},
+                {"slot", 0},
+                {"verse", 1},
+                {"text", "Schlaf nun ein, still und sanft__"}});
+    bench.send(
+        {{"op", "expression"}, {"staff", 0}, {"slot", 0}, {"end", 7 * E}, {"text", "p < f"}});
+    QVERIFY(
+        QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}}))));
+    const auto state = bench.send({{"op", "state"}});
+    const auto box = [&](const QString& name) {
+        return bench.bridge.part(name)
+            .value(QStringLiteral("boxes"))
+            .toList()
+            .value(0)
+            .toMap()
+            .value(QStringLiteral("box"))
+            .toRectF();
+    };
+    // MS-234: Köpfe, Silben, Gabel und Dynamik berühren sich nirgends.
+    QList<QRectF> shapes;
+    const auto bar = state[QStringLiteral("bars")].toArray().at(0);
+    const auto columns = bar[QStringLiteral("columns")].toArray();
+    const auto middle =
+        state[QStringLiteral("systems")].toArray().at(0).toArray().at(1).toArray().at(0).toDouble();
+    constexpr double sp = 1120. * 1.75 / 210.;
+    for (size_t i = 0; i < pitches.size(); ++i) {
+        const auto tick = static_cast<int>(i) * E;
+        double x = 0;
+        for (qsizetype c = 1; c < columns.size(); ++c) {
+            const auto from = columns.at(c - 1).toArray();
+            const auto to = columns.at(c).toArray();
+            if (tick >= from.at(0).toInt() && tick < to.at(0).toInt())
+                x = std::lerp(from.at(1).toDouble(), to.at(1).toDouble(),
+                              double(tick - from.at(0).toInt()) /
+                                  (to.at(0).toInt() - from.at(0).toInt()));
+        }
+        shapes.append(QRectF(x, middle + ((6 - pitches.at(i)) - 1) * sp / 2, 1.18 * sp, sp));
+    }
+    int syllables = 0;
+    QString sung;
+    for (const auto& mark : state[QStringLiteral("marks")].toArray()) {
+        const auto kind = mark[QStringLiteral("kind")].toString();
+        const auto id = mark[QStringLiteral("id")].toString();
+        const auto own = box(QStringLiteral("mark/") + id);
+        QVERIFY2(own.isValid(), qPrintable(kind));
+        for (const auto& other : shapes)
+            QVERIFY2(!other.adjusted(0.2, 0.2, -0.2, -0.2).intersects(own), qPrintable(kind));
+        shapes.append(own);
+        syllables += kind == QStringLiteral("lyric") ? 1 : 0;
+        if (!mark[QStringLiteral("lines")].toArray().isEmpty())
+            sung = id;
+    }
+    QCOMPARE(syllables, 6);
+    bench.shoot("apart");
+    // MS-218: Die Haltelinie wandert ohne ihre Silbe, dann ein Trennstrich.
+    QVERIFY(!sung.isEmpty());
+    const auto line = QStringLiteral("joint/") + sung;
+    const auto word = box(QStringLiteral("mark/") + sung);
+    const auto old = box(line);
+    QVERIFY(old.isValid());
+    const auto marks = [&] {
+        auto list = bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray();
+        return list;
+    };
+    const auto before = marks();
+    window->setProperty("chosenPart", line);
+    QVERIFY(QMetaObject::invokeMethod(window, "placePart", Q_ARG(QVariant, line),
+                                      Q_ARG(QVariant, 0), Q_ARG(QVariant, 9)));
+    QVERIFY(std::abs(box(line).top() - old.top() - 9) < 0.2);
+    QCOMPARE(box(QStringLiteral("mark/") + sung), word);
+    QCOMPARE(marks(), before);
+    bench.send({{"op", "lyrics"},
+                {"staff", 0},
+                {"voice", 0},
+                {"slot", 0},
+                {"verse", 1},
+                {"text", "Schla-fe"}});
+    QVERIFY(
+        QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}}))));
+    const auto first = QStringLiteral("joint/") + marks().at(0)[QStringLiteral("id")].toString();
+    QVERIFY(box(first).isValid());
+    bench.shoot("joints");
 }
 
 int main(int argc, char** argv) {
