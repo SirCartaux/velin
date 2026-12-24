@@ -41,8 +41,8 @@ pub struct CommandResult {
 pub struct DocumentSession {
     document: Arc<Document>,
     revision: Revision,
-    undo: Vec<HistoryEntry>,
-    redo: Vec<HistoryEntry>,
+    pub(crate) undo: Vec<HistoryEntry>,
+    pub(crate) redo: Vec<HistoryEntry>,
     selection: Selection,
     cursor: Option<Cursor>,
     saved_document: Option<Document>,

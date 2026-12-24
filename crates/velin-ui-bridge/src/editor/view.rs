@@ -88,9 +88,11 @@ impl Editor {
     fn head(&self, view: &View) -> Value {
         let metadata = &self.session.document().metadata;
         json!({
-            "clip": self.clipboard.as_ref().map(|c| json!({
+            "clip": self.block.as_ref().map(|c| json!({
+                "version": 1, "staff": c.staff, "count": c.count, "ticks": c.ticks, "staves": c.staves
+            })).or(self.clipboard.as_ref().map(|c| json!({
                 "version": 1, "staff": c.source_staff(), "count": c.count(), "ticks": c.duration()
-            })),
+            }))),
             "end": view.end,
             "form": form::problem(&self.session.document().scores[0]),
             "repeats": !self.linear,

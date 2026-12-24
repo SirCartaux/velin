@@ -1278,3 +1278,170 @@ fn ms324_a_style_moves_without_music() {
         100
     );
 }
+
+fn marks_of(e: &mut Editor, kind: &str) -> Vec<(u64, u64, String)> {
+    let state = state(e);
+    let all = state["marks"].as_array().unwrap().iter();
+    let own = all.filter(|m| m["kind"] == kind);
+    let mut list: Vec<_> = own
+        .map(|m| {
+            let text = m["text"].as_str().or(m["value"].as_str()).unwrap_or("");
+            let number = |key: &str| m[key].as_u64().unwrap_or(0);
+            (number("staff"), number("slot"), text.to_owned())
+        })
+        .collect();
+    list.sort();
+    list
+}
+#[test]
+fn ms050_a_filter_leaves_lyrics_and_the_second_voice_alone() {
+    let mut e = new(4, "4/4", &["soprano", "alto", "piano"]);
+    let whole = 4 * Q;
+    for staff in 0..2 {
+        for beat in 0..4 {
+            put(&mut e, staff, beat * Q, 4 + beat as i64, -2);
+            put(&mut e, staff, whole + beat * Q, 8, -2);
+        }
+    }
+    let second = |e: &mut Editor, slot: usize, pitch: i64| {
+        ok(
+            e,
+            json!({"op":"insert","staff":1,"voice":1,"slot":slot,"pitch":pitch,"length":0}),
+        );
+    };
+    second(&mut e, 0, -2);
+    second(&mut e, whole, -4);
+    let sing = |e: &mut Editor, slot: usize, text: &str| {
+        ok(
+            e,
+            json!({"op":"lyrics","staff":0,"voice":0,"slot":slot,"verse":1,"text":text}),
+        );
+    };
+    sing(&mut e, 0, "neu");
+    sing(&mut e, whole, "alt");
+    say(&mut e, 0, "mf");
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":Q,"text":"staccato"}),
+    );
+    let copy = json!({"op":"block","action":"copy","staff":0,"to":1,"slot":0,"end":whole,
+        "skip":["lyric","voice2"]});
+    let state = ok(&mut e, copy);
+    assert_eq!(state["clip"]["staves"], 2);
+    let before = state["events"].clone();
+    ok(
+        &mut e,
+        json!({"op":"block","action":"paste","staff":0,"slot":whole}),
+    );
+    let own = |e: &mut Editor, staff: usize| {
+        let all = events(e, staff).into_iter();
+        let own = all.filter(|e| (whole..2 * whole).contains(&e.0));
+        own.map(|e| e.2[0]).collect::<Vec<_>>()
+    };
+    assert_eq!(own(&mut e, 0), [4, 5, 6, 7]);
+    let mut lower = own(&mut e, 1);
+    lower.sort_unstable();
+    assert_eq!(lower, [-4, 4, 5, 6, 7]);
+    let texts: Vec<_> = marks_of(&mut e, "lyric").into_iter().map(|m| m.2).collect();
+    assert_eq!(texts, ["neu", "alt"]);
+    let loud = marks_of(&mut e, "dynamic");
+    assert_eq!(
+        loud.iter().map(|m| m.1).collect::<Vec<_>>(),
+        [0, whole as u64]
+    );
+    // Alles war ein einziger Schritt.
+    let back = ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(back["events"], before);
+    ok(&mut e, json!({"op":"redo"}));
+    reopened(&mut e);
+}
+#[test]
+fn a_block_moves_between_staves_as_one_step() {
+    let mut e = new(4, "4/4", &["flute", "bb-clarinet", "violoncello"]);
+    for staff in 0..2 {
+        for beat in 0..3 {
+            put(&mut e, staff, beat * Q, 5 + staff as i64, -2);
+        }
+    }
+    let first = state(&mut e)["events"].clone();
+    let heard = sounds(&e);
+    ok(
+        &mut e,
+        json!({"op":"block","action":"cut","staff":0,"to":1,"slot":0,"end":4*Q}),
+    );
+    let silent = |e: &mut Editor| {
+        let all = (0..3).flat_map(|s| events(e, s)).collect::<Vec<_>>();
+        all.iter().all(|e| e.2.is_empty())
+    };
+    assert!(silent(&mut e));
+    // Unter der zweiten Zeile steht nur noch eine.
+    let bad = e.request(br#"{"op":"block","action":"paste","staff":2,"slot":0}"#);
+    assert!(bad["error"].as_str().unwrap().contains("fehlt eine"));
+    ok(
+        &mut e,
+        json!({"op":"block","action":"paste","staff":1,"slot":4*Q}),
+    );
+    // Der Klang bleibt, die Klarinette liest ihn einen Ton höher.
+    assert_eq!(sounds(&e).len(), heard.len());
+    ok(&mut e, json!({"op":"undo"}));
+    assert!(silent(&mut e));
+    let back = ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(back["events"], first);
+    ok(&mut e, json!({"op":"redo"}));
+    ok(&mut e, json!({"op":"redo"}));
+    assert_eq!(sounds(&e).len(), heard.len());
+}
+#[test]
+fn ms048_a_list_of_notes_changes_in_one_step() {
+    let mut e = new(2, "4/4", &["piano"]);
+    for i in 0..8 {
+        put(&mut e, 0, i * Q, 4, -2);
+    }
+    let list: Vec<_> = [0, 3, 6]
+        .iter()
+        .map(|i| json!({"op":"expression","staff":0,"voice":0,"slot":i*Q,"text":"accent"}))
+        .collect();
+    let signed = |state: &Value| {
+        let all = state["events"].as_array().unwrap().iter();
+        let own = all.filter(|e| e["signs"].as_array().is_some_and(|s| !s.is_empty()));
+        own.map(|e| e["slot"].as_u64().unwrap() as usize / Q)
+            .collect::<Vec<_>>()
+    };
+    let state = ok(&mut e, json!({"op":"each","list":list}));
+    assert_eq!(signed(&state), [0, 3, 6]);
+    let state = ok(&mut e, json!({"op":"undo"}));
+    assert!(signed(&state).is_empty());
+    assert_eq!(state["redo"], true);
+    // Ein Fehler mittendrin ändert nichts und behält auch das Wiederholen.
+    let half = json!([list[0], {"op":"expression","staff":9,"voice":0,"slot":0,"text":"accent"}]);
+    let bad = e.request(json!({"op":"each","list":half}).to_string().as_bytes());
+    assert!(bad["error"].is_string());
+    let state = ok(&mut e, json!({"op":"state"}));
+    assert!(signed(&state).is_empty());
+    assert_eq!(state["redo"], true);
+}
+#[test]
+fn ms055_signs_move_without_their_notes() {
+    let mut e = new(1, "4/4", &["piano"]);
+    for (i, pitch) in [4, 5, 6, 7].into_iter().enumerate() {
+        put(&mut e, 0, i * Q, pitch, -2);
+    }
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"text":"staccato"}),
+    );
+    let heights = |e: &mut Editor| events(e, 0).into_iter().map(|e| e.2).collect::<Vec<_>>();
+    let before = heights(&mut e);
+    ok(
+        &mut e,
+        json!({"op":"block","action":"copy","staff":0,"to":0,"slot":0,"end":Q,"skip":["notes"]}),
+    );
+    let state = ok(
+        &mut e,
+        json!({"op":"block","action":"paste","staff":0,"slot":2*Q}),
+    );
+    assert_eq!(heights(&mut e), before);
+    let signs = |i: usize| state["events"][i]["signs"].clone();
+    assert_eq!(signs(0), signs(2));
+    assert_ne!(signs(0), signs(1));
+}

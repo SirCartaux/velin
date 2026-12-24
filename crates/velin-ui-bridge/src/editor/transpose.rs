@@ -158,6 +158,18 @@ pub(super) fn check_view(
     Ok(())
 }
 
+/// Ohne eigene Vorschau, wenn viele Stellen zusammen wandern.
+pub(super) fn direct(session: &mut DocumentSession, mut params: Params) -> Result<()> {
+    params.preview = true;
+    let plan = run(session, &params)?;
+    plan["token"]
+        .as_str()
+        .unwrap_or("")
+        .clone_into(&mut params.token);
+    params.preview = false;
+    run(session, &params)?;
+    Ok(())
+}
 pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Value> {
     let document = session.document();
     let revision = session.revision();

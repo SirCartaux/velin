@@ -25,6 +25,7 @@ mod commands;
 mod error;
 mod group;
 mod history;
+mod joined;
 mod metadata;
 mod selection;
 mod session;
@@ -44,6 +45,7 @@ pub use commands::{
 };
 pub use error::CommandError;
 pub use group::CommandGroup;
+pub use joined::Start;
 pub use metadata::{CommandCategory, CommandMetadata, DirtyAreas};
 pub use selection::{CommandContext, Cursor, Selection, SelectionRange};
 pub use session::{CommandResult, DocumentSession};

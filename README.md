@@ -102,6 +102,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `Seite einrichten` | Dazu Linienstärke, Schrift und `Stil aus anderer Partitur …`. |
 | `Partitur ▴`, dann `Stimmen als PDF …` | Partitur und Stimmen einzeln oder in einer gemeinsamen Datei. |
 | `Export` | Jetzt auch FLAC mit 24 oder 16 Bit und AAC. |
+| ⇧-Klick in eine andere Zeile, `⌥⇧↓`, `⌘A` | Wählt einen Bereich über mehrere Zeilen. Kopieren, Einsetzen, Löschen, Transponieren und Zeichen gelten für alles darin. |
+| ⌘-Klick auf Noten oder Zeichen | Sammelt einzelne Noten und Zeichen für eine gemeinsame Änderung. |
+| ⌥-Klick | Erreicht der Reihe nach alle Elemente, die übereinander liegen. |
+| `Eigenschaften`, `Auswahl ▾` | Ganzer Akkord, Ähnliche, Alles und Zeichen auf eine Höhe. |
+| `Eigenschaften`, `Filter ▾` | Lässt beim Kopieren Stimmen, Liedtext, Dynamik oder Noten aus. `Nur Zeichen übertragen` kopiert Artikulationen allein. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

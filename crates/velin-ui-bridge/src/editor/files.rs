@@ -150,6 +150,7 @@ impl Editor {
     pub(super) fn around(session: DocumentSession, file: Option<(PathBuf, String)>) -> Self {
         Self {
             clipboard: None,
+            block: None,
             layout: Vec::new(),
             lens: lens::Lens::default(),
             linear: false,

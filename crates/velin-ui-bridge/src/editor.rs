@@ -1,6 +1,7 @@
 //! First editable piano view. All mutations use the shared command session.
 mod arrange;
 mod bars;
+mod block;
 mod clefs;
 mod ensemble;
 mod expression;
@@ -172,6 +173,12 @@ enum Request {
     Credits {
         title: String,
         author: String,
+    },
+    /// Kopiert, leert oder setzt einen Bereich über mehrere Zeilen.
+    Block(block::Block),
+    /// Dieselbe Änderung an vielen Stellen, als ein Schritt.
+    Each {
+        list: Vec<Value>,
     },
     /// Alle Werkangaben samt eigenen Feldern, zum Lesen und Ändern.
     About,
@@ -407,6 +414,8 @@ fn execute_visible(
 
 pub(crate) struct Editor {
     clipboard: Option<velin_command::PianoClip>,
+    /// Kopierter Bereich über mehrere Zeilen, er löst die Phrase ab.
+    block: Option<block::Clip>,
     layout: Vec<velin_layout::MeasureCache>,
     lens: lens::Lens,
     /// Hören ohne Wiederholungen und Sprünge.
@@ -451,6 +460,7 @@ impl Editor {
     }
     fn replace(&mut self, mut other: Self) {
         other.clipboard = self.clipboard.take();
+        other.block = self.block.take();
         other.recovery = self.recovery.take();
         other.bank = self.bank.take();
         other.hall = self.hall;
@@ -495,6 +505,7 @@ impl Editor {
             Request::Trim(wanted) => time::trim(&mut self.session, &wanted)?,
             Request::Trade { lane, slot, last } => self.trade(lane, slot, last)?,
             Request::Copy { lane, slot, last } => {
+                self.block = None;
                 self.clipboard = Some(velin_command::PianoClip::capture(
                     &self.session.document().scores[0],
                     lane,
@@ -613,6 +624,13 @@ impl Editor {
                         )))?;
                 }
             }
+            Request::Block(wish) => {
+                self.block(&wish)?;
+                if wish.keeps() {
+                    self.clipboard = None;
+                }
+            }
+            Request::Each { list } => self.each(list)?,
             Request::Details(wish) => files::describe(&mut self.session, &wish)?,
             Request::Restore { index } => self.restore(index)?,
             Request::Style { path } => {
@@ -769,6 +787,7 @@ impl Editor {
         let steps: Vec<Box<dyn EditCommand>> = vec![Box::new(clear()?), Box::new(paste)];
         let group = CommandGroup::new(info, steps)?;
         execute_visible(&mut self.session, Box::new(group))?;
+        self.block = None;
         self.clipboard = Some(taken);
         Ok(())
     }

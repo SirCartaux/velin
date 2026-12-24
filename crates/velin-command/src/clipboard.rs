@@ -281,6 +281,12 @@ impl PianoClip {
             entries,
         })
     }
+    /// Leaves out all signs of the kinds `keep` rejects.
+    #[must_use]
+    pub fn with_signs(mut self, keep: impl Fn(MarkKind) -> bool) -> Self {
+        self.signs.retain(|m| keep(m.kind));
+        self
+    }
     /// Remove the captured events from their own staff.
     fn take_from(&self, edit: &mut VoiceEdit<'_>, first: usize) -> Result<()> {
         let bars: Vec<usize> = {

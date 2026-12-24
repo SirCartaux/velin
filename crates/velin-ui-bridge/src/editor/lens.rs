@@ -79,7 +79,9 @@ pub(super) fn written(pitch: WrittenPitch, step: i16) -> Result<WrittenPitch> {
 impl Editor {
     /// Übersetzt Zeilen und Höhen einer Anfrage in die der Partitur.
     pub(super) fn translate(&self, bytes: &[u8]) -> Result<Value> {
-        let mut request: Value = serde_json::from_slice(bytes)?;
+        self.translate_value(serde_json::from_slice(bytes)?)
+    }
+    pub(super) fn translate_value(&self, mut request: Value) -> Result<Value> {
         let Some(score) = self.session.document().scores.first() else {
             return Ok(request);
         };

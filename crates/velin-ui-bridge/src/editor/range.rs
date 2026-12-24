@@ -41,6 +41,7 @@ impl Editor {
         let clip = if cut.keep { Some(clip?) } else { None };
         self.session.execute(Box::new(command))?;
         if clip.is_some() {
+            self.block = None;
             self.clipboard = clip;
         }
         Ok(())

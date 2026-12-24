@@ -29,6 +29,8 @@ class ScorePage final : public QQuickPaintedItem {
     }
     /// Greifbarer Teil an einer Stelle, leer ohne Treffer.
     QVariantMap partAt(int page, QPointF at, qreal reach) const;
+    /// Alle Teile an einer Stelle, der kleinste zuerst.
+    QStringList partsAt(int page, QPointF at, qreal reach) const;
     /// Lage und Versatz eines Teils nach Namen.
     QVariantMap part(const QString& name) const;
     /// Löst einen Teil heraus: verschoben gezeichnet oder unsichtbar.

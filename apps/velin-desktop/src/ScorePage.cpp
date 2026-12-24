@@ -865,9 +865,8 @@ template <typename Visit> void ScorePage::eachPart(Visit visit) const {
     for (const auto& part : m_markParts)
         visit(part);
 }
-QVariantMap ScorePage::partAt(int page, QPointF at, qreal reach) const {
-    const Part* best = nullptr;
-    qreal least = 0;
+QStringList ScorePage::partsAt(int page, QPointF at, qreal reach) const {
+    QList<std::pair<qreal, QString>> found;
     eachPart([&](const Part& part) {
         // Der Kolumnentitel steht auf jeder Seite nach der ersten.
         const bool here = part.page == page || (page > 0 && part.name == QStringLiteral("running"));
@@ -876,13 +875,18 @@ QVariantMap ScorePage::partAt(int page, QPointF at, qreal reach) const {
             (part.thin &&
              !part.path.intersects(QRectF(at.x() - reach, at.y() - reach, 2 * reach, 2 * reach))))
             return;
-        const qreal area = wide.width() * wide.height();
-        if (!best || area < least) {
-            best = &part;
-            least = area;
-        }
+        found.append({wide.width() * wide.height(), part.name});
     });
-    return best ? part(best->name) : QVariantMap();
+    std::ranges::stable_sort(found, {}, [](const auto& f) { return f.first; });
+    QStringList names;
+    for (const auto& [area, name] : found)
+        if (!names.contains(name))
+            names.append(name);
+    return names;
+}
+QVariantMap ScorePage::partAt(int page, QPointF at, qreal reach) const {
+    const auto names = partsAt(page, at, reach);
+    return names.isEmpty() ? QVariantMap() : part(names.constFirst());
 }
 QVariantMap ScorePage::part(const QString& name) const {
     QVariantList boxes;

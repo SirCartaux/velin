@@ -580,6 +580,12 @@ Ein Stil besteht aus Papier, Notengröße, Rand, Schrift, Linienstärke und Rege
 
 FLAC und AAC schreibt der Encoder von macOS. FLAC erhält dieselben ganzen Zahlen wie WAV, ohne Dither. MP3 und Ogg Vorbis brauchen fremde Bibliotheken und bleiben offen.
 
+### DEC-0071 — Bereiche über mehrere Zeilen
+
+Ein Block hat eine oberste und unterste Zeile, einen Beginn und ein ausgeschlossenes Ende. Beim Einsetzen ersetzt er im Ziel genau das, was der Filter zulässt. Ausgelassene Silben und Zeichen im Ziel hängen danach an den neuen Noten derselben Stelle. Fehlt dort eine Note, wird nichts geändert und der Takt genannt.
+
+Viele gleiche Änderungen laufen über `each`. `DocumentSession::begin`, `finish` und `cancel` machen daraus einen Schritt. Schlägt eine Änderung fehl, bleiben Dokument und Wiederholen-Verlauf wie zuvor. Dynamik eines ganzen Instruments zählt zu dessen oberster Zeile.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
