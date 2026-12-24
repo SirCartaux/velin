@@ -159,13 +159,13 @@ impl Timeline {
                 return Err("Unvollständige Taktfolge");
             }
             for (bar, m) in line.measures.iter().enumerate() {
-                for e in &m.voices.voices[0] {
+                for e in m.voices.voices.iter().flatten() {
                     let i = grid.bounds()[bar] + TickGrid::ticks(e.offset)?;
                     let len = grid.duration(e)?;
                     if i.saturating_add(len) > grid.bounds()[bar + 1] {
                         return Err("Überhang");
                     }
-                    durations[staff][i] = len;
+                    durations[staff][i] = len.max(durations[staff][i]);
                     last = last.max(i + len);
                     if e.playback == PlaybackMode::Off
                         || preview.is_some_and(|s| s != staff || i != start)

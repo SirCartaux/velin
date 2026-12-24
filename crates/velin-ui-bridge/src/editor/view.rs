@@ -224,11 +224,8 @@ impl Editor {
             }
             let mut bars_of_line = Vec::with_capacity(bars.len());
             for (bar, measure) in staff.measures.iter().enumerate() {
-                if measure.voices.voices[1..].iter().any(|v| !v.is_empty()) {
-                    return Err(msg.into());
-                }
                 let mut entries = Vec::new();
-                for e in &measure.voices.voices[0] {
+                for e in measure.voices.voices.iter().flatten() {
                     let tick = TickGrid::ticks(e.offset)?;
                     let ticks = grid.duration(e)?;
                     if !e.grace.is_empty()
@@ -267,7 +264,7 @@ impl Editor {
                             1 + score
                                 .tuplets
                                 .iter()
-                                .filter(|t| t.staff_id == staff.id())
+                                .filter(|t| t.staff_id == staff.id() && t.voice == e.voice)
                                 .filter(|t| t.start.measure_id() == Some(measure.measure_id))
                                 .position(|t| t.id() == *id)
                                 .ok_or(msg)?
@@ -277,7 +274,8 @@ impl Editor {
                     let mut text = String::with_capacity(160);
                     write!(
                         text,
-                        r#"{{"staff":{line},"slot":{},"length":{},"ticks":{ticks},"dotted":{},"pitches":{heights:?},"alterations":{alterations:?},"tied":{},"held":{},"triplet":{}}}"#,
+                        r#"{{"staff":{line},"voice":{},"slot":{},"length":{},"ticks":{ticks},"dotted":{},"pitches":{heights:?},"alterations":{alterations:?},"tied":{},"held":{},"triplet":{}}}"#,
+                        e.voice.index(),
                         grid.bounds()[bar] + tick,
                         e.base_value.exponent(),
                         e.dots == Dots::ONE,
@@ -299,9 +297,10 @@ impl Editor {
                         ties: tied,
                         held,
                         tuplet: u8::try_from(tuplet)?,
+                        voice: e.voice.get() - 1,
                     });
                 }
-                entries.sort_by_key(|e| e.start);
+                entries.sort_by_key(|e| (e.voice, e.start));
                 bars_of_line.push(entries);
             }
             lines.push((notes::middle(line), bars_of_line));

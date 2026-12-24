@@ -154,7 +154,7 @@ pub(super) fn change(session: &mut DocumentSession, params: &Params) -> Result<V
             .staves
             .iter()
             .flat_map(|staff| &staff.measures[first..=last])
-            .flat_map(|measure| &measure.voices.voices[0])
+            .flat_map(|measure| measure.voices.voices.iter().flatten())
             .filter(|event| matches!(event.kind, EventKind::Chord { .. }))
             .map(Event::id)
             .collect();

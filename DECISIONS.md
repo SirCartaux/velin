@@ -351,6 +351,12 @@ Systeme ohne Werte unter einer Achtel behalten vier Takte und gleichmäßige Abs
 
 Bisher ging nach jeder Eingabe die ganze Partitur als JSON an Qt, wurde dort gelesen, neu geschrieben und in QML erneut gelesen. In dichten Stücken kostete das mehr als Befehl, Prüfung und Satz zusammen. Der Rust-Teil merkt sich jetzt den zuletzt gesendeten Stand und liefert einen zusammenhängenden Austausch für Takte und Ereignisse sowie einzelne geänderte Notenbilder. Die Notenbilder gehen direkt an die Seitenzeichnung und nicht mehr durch QML. Kennt der Aufrufer den Stand nicht, erhält er alles. Die Partitur bleibt allein in `DocumentSession`.
 
+### DEC-0037 — Vier Stimmen je Zeile
+
+Stimme 1 zeigt freie Zeit immer als Pause, die Stimmen 2 bis 4 nur in Takten, in denen sie Noten oder Pausen enthalten (D02). Sobald eine weitere Stimme im Takt steht, zeigen die Hälse der Stimmen 1 und 3 nach oben und die der Stimmen 2 und 4 nach unten (N04). Gleiche Köpfe gleicher Dauer teilen sich eine Position, Sekunden, Kreuzungen und verschiedene Kopfformen weichen nach rechts aus. Gleiche Pausen aller Stimmen stehen nur einmal da. Verschiedene Vorzeichen auf derselben Linie erscheinen gemeinsam und gelten danach als offen (NT03).
+
+⌥1 bis ⌥4 folgt der Regel der Dauertasten. Beim Schreiben wählt die Taste den Wert für neue Noten, in der Auswahl ändert sie die gewählten. Steht am selben Einsatz in der Zielstimme schon eine Note, wird sie stattdessen ausgewählt.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

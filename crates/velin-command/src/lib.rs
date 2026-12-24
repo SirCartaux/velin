@@ -44,4 +44,4 @@ pub use group::CommandGroup;
 pub use metadata::{CommandCategory, CommandMetadata, DirtyAreas};
 pub use selection::{CommandContext, Cursor, Selection, SelectionRange};
 pub use session::{CommandResult, DocumentSession};
-pub use voice::{VoiceCommand, VoiceEdit};
+pub use voice::{VoiceCommand, VoiceEdit, swap_voices};

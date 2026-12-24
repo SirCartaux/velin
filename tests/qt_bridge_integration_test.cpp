@@ -23,6 +23,7 @@
 #include <QtEndian>
 #include <array>
 #include <cmath>
+#include <functional>
 #include <memory>
 
 // Zeitschritte einer Achtel im gemeinsamen Raster von Editor und Wiedergabe.
@@ -40,6 +41,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void movesAndCutsNotes();
     void changesTheKey();
     void writesFineRhythm();
+    void writesVoices();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -687,6 +689,132 @@ void QtBridgeIntegrationTest::writesFineRhythm() {
     window->setProperty("slot", 144);
     window->setProperty("propertiesOpen", true);
     QVERIFY(shoot(QStringLiteral("-rhythm-panel.png")));
+}
+
+void QtBridgeIntegrationTest::writesVoices() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+    QVERIFY(sheet);
+    // Stimme, Beginn und erste Tonhöhe aller Einsätze der rechten Hand.
+    const auto voices = [&] {
+        QStringList result;
+        const auto events =
+            window->property("stateData").value<QJSValue>().property(QStringLiteral("events"));
+        for (quint32 i = 0; i < events.property(QStringLiteral("length")).toUInt(); ++i) {
+            const auto event = events.property(i);
+            result += QStringLiteral("%1:%2:%3")
+                          .arg(event.property(QStringLiteral("voice")).toInt() + 1)
+                          .arg(event.property(QStringLiteral("slot")).toInt() / E)
+                          .arg(event.property(QStringLiteral("pitches")).property(0).toInt());
+        }
+        return result.join(QLatin1Char(' '));
+    };
+    const auto keys = [&](const QList<Qt::Key>& list) {
+        for (const auto key : list)
+            QTest::keyClick(window, key);
+    };
+    const auto alt = [&](Qt::Key key) { QTest::keyClick(window, key, Qt::AltModifier); };
+    window->setProperty("step", 4);
+    keys({Qt::Key_N, Qt::Key_5, Qt::Key_G, Qt::Key_A, Qt::Key_H, Qt::Key_A});
+    // ⌥2 schreibt darunter weiter, ohne die erste Stimme zu berühren.
+    window->setProperty("slot", 0);
+    alt(Qt::Key_2);
+    QCOMPARE(window->property("voice").toInt(), 1);
+    keys({Qt::Key_6, Qt::Key_E, Qt::Key_4, Qt::Key_F, Qt::Key_E, Qt::Key_5, Qt::Key_F});
+    QCOMPARE(window->property("warning").toString(), QString());
+    const auto written = QStringLiteral("1:0:4 1:2:5 1:4:6 1:6:5 2:0:2 2:4:3 2:5:2 2:6:3");
+    QCOMPARE(voices(), written);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(200);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + "-voices.png");
+    }
+    // Ein Klick wählt am selben Einsatz die Stimme mit der näheren Höhe.
+    keys({Qt::Key_Escape});
+    const auto click = [&](int slot, int pitch) {
+        QVariant x;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x),
+                                  Q_ARG(QVariant, slot * E));
+        const auto unit = sheet->property("unit").toReal();
+        const QPointF at((x.toReal() + 5) * unit, (205 + (6 - pitch) * 14 / 3.) * unit);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, sheet->mapToScene(at).toPoint());
+    };
+    click(0, 4);
+    QCOMPARE(window->property("voice").toInt(), 0);
+    click(0, 2);
+    QCOMPARE(window->property("voice").toInt(), 1);
+    // Pfeile bleiben in der Stimme.
+    keys({Qt::Key_Right, Qt::Key_Right});
+    QCOMPARE(window->property("slot").toInt(), 5 * E);
+    // Eine Auswahl wechselt mit ⌥3 die Stimme und bleibt gewählt.
+    alt(Qt::Key_3);
+    QCOMPARE(voices(), QStringLiteral("1:0:4 1:2:5 1:4:6 1:6:5 2:0:2 2:4:3 2:6:3 3:5:2"));
+    QCOMPARE(window->property("voice").toInt(), 2);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(voices(), written);
+    // Der Befehl tauscht zwei Stimmen im Takt.
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, "stimmen 1 2 tauschen"));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(voices(), QStringLiteral("1:0:2 1:4:3 1:5:2 1:6:3 2:0:4 2:2:5 2:4:6 2:6:5"));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    // Die Tafel zeigt die Stimme der Auswahl.
+    click(4, 3);
+    QCOMPARE(window->property("slot").toInt(), 4 * E);
+    QCOMPARE(window->property("voice").toInt(), 1);
+    window->setProperty("propertiesOpen", true);
+    // Vervielfältigte Knöpfe hängen nur im sichtbaren Baum.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> find =
+        [&](QQuickItem* item, const QString& name) -> QQuickItem* {
+        if (item->objectName() == name)
+            return item;
+        const auto children = item->childItems();
+        for (auto* child : children) {
+            if (auto* found = find(child, name))
+                return found;
+        }
+        return nullptr;
+    };
+    auto* second = find(window->contentItem(), QStringLiteral("voice2"));
+    QVERIFY(second);
+    QVERIFY(second->property("chosen").toBool());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        // Sekunden, Pausen und Vorzeichen zweier Stimmen für die Sichtprüfung.
+        const auto insert = [&](int voice, int slot, int pitch, int length, int alter) {
+            bridge.request(
+                QStringLiteral(
+                    R"({"op":"insert","staff":0,"voice":%1,"slot":%2,"pitch":%3,"length":%4,"alter":%5})")
+                    .arg(voice)
+                    .arg(slot * E)
+                    .arg(pitch)
+                    .arg(length)
+                    .arg(alter));
+        };
+        insert(0, 8, 3, -2, 1);
+        insert(1, 8, 3, -2, 0);
+        insert(0, 10, 3, -2, 0);
+        insert(1, 10, 2, -2, 0);
+        insert(0, 12, 8, -1, 0);
+        insert(1, 13, 5, -3, -1);
+        insert(0, 16, 9, 0, 0);
+        insert(1, 18, 2, -2, 0);
+        insert(2, 16, 6, -1, 0);
+        insert(3, 20, -1, -1, 0);
+        insert(1, 24, 8, 0, 0);
+        window->setProperty("propertiesOpen", false);
+        QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+        QTest::qWait(300);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + "-voices2.png");
+    }
 }
 
 void QtBridgeIntegrationTest::movesAndCutsNotes() {

@@ -12,10 +12,10 @@ use velin_model::*;
 
 type Result<T> = std::result::Result<T, &'static str>;
 
-/// Working copy of the first voice in the touched measures of a piano score.
+/// Working copy of the touched voices and measures of a piano score.
 pub struct VoiceEdit<'a> {
     score: &'a Score,
-    bars: BTreeMap<(usize, usize), Vec<Event>>,
+    bars: BTreeMap<(Lane, usize), Vec<Event>>,
     /// Marks of the score, including ties.
     pub marks: Vec<Mark>,
     /// Tuplets of the score.
@@ -42,26 +42,33 @@ impl<'a> VoiceEdit<'a> {
     /// # Errors
     ///
     /// Fails for an unknown staff or measure.
-    pub fn events(&self, staff: usize, bar: usize) -> Result<&[Event]> {
-        if let Some(events) = self.bars.get(&(staff, bar)) {
+    pub fn events(&self, lane: Lane, bar: usize) -> Result<&[Event]> {
+        if let Some(events) = self.bars.get(&(lane, bar)) {
             return Ok(events);
         }
         let line = self.score.instruments.first().ok_or("Instrument fehlt")?;
-        let line = line.staves.get(staff).ok_or("Ungültige Klavierzeile.")?;
-        let measure = line.measures.get(bar).ok_or("Der Takt fehlt.")?;
-        Ok(&measure.voices.voices[0])
+        let line = line
+            .staves
+            .get(lane.staff)
+            .ok_or("Ungültige Klavierzeile.")?;
+        Ok(lane.at(line, bar)?)
     }
     /// Mutable events of a measure. Their order does not matter.
     ///
     /// # Errors
     ///
     /// Fails for an unknown staff or measure.
-    pub fn events_mut(&mut self, staff: usize, bar: usize) -> Result<&mut Vec<Event>> {
-        let current = match self.bars.contains_key(&(staff, bar)) {
+    pub fn events_mut(&mut self, lane: Lane, bar: usize) -> Result<&mut Vec<Event>> {
+        let current = match self.bars.contains_key(&(lane, bar)) {
             true => Vec::new(),
-            false => self.events(staff, bar)?.to_vec(),
+            false => self.events(lane, bar)?.to_vec(),
         };
-        Ok(self.bars.entry((staff, bar)).or_insert(current))
+        Ok(self.bars.entry((lane, bar)).or_insert(current))
+    }
+    /// All voices of the instrument.
+    pub fn lanes(&self) -> impl Iterator<Item = Lane> + use<> {
+        let staves = self.score.instruments.first().map_or(0, |i| i.staves.len());
+        (0..staves).flat_map(|staff| (0..Lane::VOICES).map(move |voice| Lane { staff, voice }))
     }
     /// Connect two heads. Invalid ties are dropped when finishing.
     ///
@@ -114,14 +121,14 @@ impl<'a> VoiceEdit<'a> {
         let durations = TickGrid::new(&timing)?;
         let grid = TickGrid::new(self.score)?;
         let mut heads = HashMap::new();
-        for staff in 0..self.score.instruments[0].staves.len() {
+        for lane in self.lanes() {
             for bar in 0..self.score.measures.len() {
-                for event in self.events(staff, bar)? {
+                for event in self.events(lane, bar)? {
                     let start = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
                     let end = start + durations.duration(event)?;
                     if let EventKind::Chord { heads: list } = &event.kind {
                         for head in list {
-                            heads.insert(head.id(), (staff, start, end, head.sounding));
+                            heads.insert(head.id(), (lane, start, end, head.sounding));
                         }
                     }
                 }
@@ -163,9 +170,9 @@ impl<'a> VoiceEdit<'a> {
         }
         if self.tuplets != self.score.tuplets || !self.score.tuplets.is_empty() {
             let mut used = HashSet::new();
-            for staff in 0..self.score.instruments[0].staves.len() {
+            for lane in self.lanes() {
                 for bar in 0..self.score.measures.len() {
-                    let events = self.events(staff, bar)?;
+                    let events = self.events(lane, bar)?;
                     used.extend(events.iter().flat_map(|e| e.tuplet_ids.iter().copied()));
                 }
             }
@@ -174,9 +181,9 @@ impl<'a> VoiceEdit<'a> {
         self.prune_ties()?;
         let line = &self.score.instruments[0];
         let mut bars = Vec::new();
-        for (&(staff, bar), events) in &self.bars {
-            if line.staves[staff].measures[bar].voices.voices[0] != *events {
-                bars.push((staff, bar, events.clone()));
+        for (&(lane, bar), events) in &self.bars {
+            if lane.at(&line.staves[lane.staff], bar)? != events {
+                bars.push((lane, bar, events.clone()));
             }
         }
         Ok(VoiceCommand {
@@ -193,6 +200,50 @@ impl<'a> VoiceEdit<'a> {
     }
 }
 
+/// Exchange two voices of one staff over whole measures. Ties across the
+/// borders of the range end there.
+///
+/// # Errors
+///
+/// Fails for equal or unknown voices and an invalid range.
+pub fn swap_voices(
+    score: &Score,
+    staff: usize,
+    voices: (usize, usize),
+    first: usize,
+    last: usize,
+) -> Result<VoiceCommand> {
+    let lanes = [voices.0, voices.1].map(|voice| Lane { staff, voice });
+    let numbers = [lanes[0].number()?, lanes[1].number()?];
+    if lanes[0] == lanes[1] {
+        return Err("Wähle zwei verschiedene Stimmen.");
+    }
+    if first > last || last >= score.measures.len() {
+        return Err("Ungültiger Taktbereich");
+    }
+    let mut edit = VoiceEdit::new(score);
+    let mut moved = HashMap::new();
+    for bar in first..=last {
+        let [a, b] = [edit.events(lanes[0], bar)?, edit.events(lanes[1], bar)?];
+        let mut taken = [b.to_vec(), a.to_vec()];
+        for (events, number) in taken.iter_mut().zip(numbers) {
+            for event in events {
+                event.voice = number;
+                moved.extend(event.tuplet_ids.iter().map(|id| (*id, number)));
+            }
+        }
+        let [a, b] = taken;
+        *edit.events_mut(lanes[0], bar)? = a;
+        *edit.events_mut(lanes[1], bar)? = b;
+    }
+    for tuplet in &mut edit.tuplets {
+        if let Some(number) = moved.get(&tuplet.id()) {
+            tuplet.voice = *number;
+        }
+    }
+    edit.finish("voice.swap", "Stimmen tauschen", "Swap voices")
+}
+
 /// Exchange of voice contents, marks and tuplets. Swapping keeps all
 /// identities across both history directions.
 #[derive(Debug)]
@@ -200,7 +251,7 @@ pub struct VoiceCommand {
     score: ObjectId,
     names: (&'static str, &'static str, &'static str),
     changed: bool,
-    bars: Vec<(usize, usize, Vec<Event>)>,
+    bars: Vec<(Lane, usize, Vec<Event>)>,
     marks: Vec<Mark>,
     tuplets: Vec<Tuplet>,
     applied: bool,
@@ -220,16 +271,17 @@ impl VoiceCommand {
             .iter_mut()
             .find(|s| s.id() == self.score)
             .ok_or(CommandError::InvalidTarget(self.score))?;
-        let known = |(staff, bar): (usize, usize)| {
-            let line = score.instruments.first().and_then(|i| i.staves.get(staff));
-            line.is_some_and(|s| bar < s.measures.len())
+        let known = |(lane, bar): (Lane, usize)| {
+            let line = score.instruments.first();
+            let line = line.and_then(|i| i.staves.get(lane.staff));
+            line.is_some_and(|s| lane.at(s, bar).is_ok())
         };
         if !self.bars.iter().all(|b| known((b.0, b.1))) {
             return Err(CommandError::InvalidTarget(self.score));
         }
-        for (staff, bar, events) in &mut self.bars {
-            let measure = &mut score.instruments[0].staves[*staff].measures[*bar];
-            std::mem::swap(&mut measure.voices.voices[0], events);
+        for (lane, bar, events) in &mut self.bars {
+            let measure = &mut score.instruments[0].staves[lane.staff].measures[*bar];
+            std::mem::swap(&mut measure.voices.voices[lane.voice], events);
         }
         std::mem::swap(&mut score.marks, &mut self.marks);
         std::mem::swap(&mut score.tuplets, &mut self.tuplets);

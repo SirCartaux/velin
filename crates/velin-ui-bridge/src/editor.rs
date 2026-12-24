@@ -121,18 +121,21 @@ fn piano(count: usize, meter: TimeSignature, title: &str) -> Result<Document> {
 enum Request {
     State,
     Copy {
-        staff: usize,
+        #[serde(flatten)]
+        lane: Lane,
         slot: usize,
         last: usize,
     },
     Paste {
-        staff: usize,
+        #[serde(flatten)]
+        lane: Lane,
         slot: usize,
         #[serde(default)]
         scale: i8,
     },
     Repeat {
-        staff: usize,
+        #[serde(flatten)]
+        lane: Lane,
         slot: usize,
         last: usize,
     },
@@ -167,7 +170,8 @@ enum Request {
     },
     Expression {
         end: Option<usize>,
-        staff: usize,
+        #[serde(flatten)]
+        lane: Lane,
         slot: usize,
         text: String,
     },
@@ -204,11 +208,19 @@ enum Request {
     /// Teilt den Einsatz in eine Triole oder fasst sie wieder zusammen.
     Triplet(notes::Place),
     Erase {
-        staff: usize,
+        #[serde(flatten)]
+        lane: Lane,
         slot: usize,
         pitch: i8,
     },
     Delete(notes::Place),
+    /// Tauscht zwei Stimmen einer Zeile über ganze Takte.
+    Swap {
+        staff: usize,
+        first: usize,
+        last: usize,
+        voices: (usize, usize),
+    },
 }
 
 pub(crate) struct Editor {
@@ -267,15 +279,15 @@ impl Editor {
             Request::Shift(shift) => {
                 self.shift(&shift)?;
             }
-            Request::Copy { staff, slot, last } => {
+            Request::Copy { lane, slot, last } => {
                 self.clipboard = Some(velin_command::PianoClip::capture(
                     &self.session.document().scores[0],
-                    staff,
+                    lane,
                     slot,
                     last,
                 )?);
             }
-            Request::Repeat { staff, slot, .. } | Request::Paste { staff, slot, .. } => {
+            Request::Repeat { lane, slot, .. } | Request::Paste { lane, slot, .. } => {
                 let score = &self.session.document().scores[0];
                 let order = self
                     .session
@@ -285,14 +297,14 @@ impl Editor {
                     .ok_or("Revision zu groß")?;
                 let (command, _) = match req {
                     Request::Repeat { last, .. } => {
-                        let clip = velin_command::PianoClip::capture(score, staff, slot, last)?;
-                        clip.paste(score, staff, slot + clip.duration(), 0, order)?
+                        let clip = velin_command::PianoClip::capture(score, lane, slot, last)?;
+                        clip.paste(score, lane, slot + clip.duration(), 0, order)?
                     }
                     Request::Paste { scale, .. } => self
                         .clipboard
                         .as_ref()
                         .ok_or("Kopiere zuerst Noten oder Pausen.")?
-                        .paste(score, staff, slot, scale, order)?,
+                        .paste(score, lane, slot, scale, order)?,
                     _ => unreachable!(),
                 };
                 self.session.execute(Box::new(command))?;
@@ -367,7 +379,7 @@ impl Editor {
                 if score.instruments[0]
                     .staves
                     .iter()
-                    .any(|s| !s.measures[bar].voices.voices[0].is_empty())
+                    .any(|s| s.measures[bar].voices.voices.iter().any(|v| !v.is_empty()))
                 {
                     return Err("Es lassen sich nur leere Takte entfernen.".into());
                 }
@@ -396,11 +408,11 @@ impl Editor {
                 }
             }
             Request::Expression {
-                staff,
+                lane,
                 slot,
                 text,
                 end,
-            } => expression::command(&mut self.session, staff, slot, end, &text)?,
+            } => expression::command(&mut self.session, lane, slot, end, &text)?,
             Request::Undo => {
                 self.session.undo()?;
             }
@@ -444,8 +456,21 @@ impl Editor {
             Request::Move(shift) => notes::repitch(&mut self.session, &shift)?,
             Request::Tie(tie) => notes::tie(&mut self.session, &tie)?,
             Request::Triplet(place) => notes::triplet(&mut self.session, place)?,
-            Request::Erase { staff, slot, pitch } => {
-                notes::erase(&mut self.session, notes::Place { staff, slot }, Some(pitch))?;
+            Request::Erase { lane, slot, pitch } => {
+                notes::erase(&mut self.session, notes::Place { lane, slot }, Some(pitch))?;
+            }
+            Request::Swap {
+                staff,
+                first,
+                last,
+                voices,
+            } => {
+                let score = &self.session.document().scores[0];
+                let command = velin_command::swap_voices(score, staff, voices, first, last)?;
+                if !command.changes() {
+                    return Err("In diesem Bereich sind beide Stimmen leer.".into());
+                }
+                self.session.execute(Box::new(command))?;
             }
             Request::Delete(place) => notes::erase(&mut self.session, place, None)?,
         }
@@ -524,7 +549,7 @@ mod tests {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
                 dotted: false,
-                staff: 0,
+                lane: 0.into(),
                 slot,
                 alter: None,
                 pitch: Some(0),
@@ -542,12 +567,12 @@ mod tests {
         }
         editor.edit(Request::Resize(notes::Resize {
             dotted: false,
-            staff: 0,
+            lane: 0.into(),
             slot: 0,
             length: -3,
         }))?;
         editor.edit(Request::Move(notes::Repitch {
-            staff: 0,
+            lane: 0.into(),
             slot: 0,
             pitch: 0,
             alter: None,
@@ -565,7 +590,7 @@ mod tests {
         for slot in [0, 2, 4, 6].map(|slot| slot * E) {
             e.edit(Request::Insert(notes::Insert {
                 triplet: false,
-                staff: 0,
+                lane: 0.into(),
                 slot,
                 dotted: false,
                 pitch: Some(0),
@@ -575,7 +600,7 @@ mod tests {
         }
         let rev = e.session.revision();
         e.edit(Request::Copy {
-            staff: 0,
+            lane: 0.into(),
             slot: 0,
             last: 6 * E,
         })?;
@@ -583,7 +608,7 @@ mod tests {
         for (target, scale) in [(0, 0), (7 * E, 0), (127 * E, 1), (8 * E, 2)] {
             assert!(
                 e.edit(Request::Paste {
-                    staff: 0,
+                    lane: 0.into(),
                     slot: target,
                     scale
                 })
@@ -592,7 +617,7 @@ mod tests {
             assert_eq!(e.session.revision(), rev);
         }
         e.edit(Request::Paste {
-            staff: 1,
+            lane: 1.into(),
             slot: 0,
             scale: -1,
         })?;
@@ -620,19 +645,19 @@ mod tests {
             pasted
         );
         e.edit(Request::Repeat {
-            staff: 1,
+            lane: 1.into(),
             slot: 0,
             last: E,
         })
         .expect_err("occupied");
         e.edit(Request::Repeat {
-            staff: 1,
+            lane: 1.into(),
             slot: 0,
             last: 3 * E,
         })?;
         e.edit(Request::New)?;
         e.edit(Request::Paste {
-            staff: 0,
+            lane: 0.into(),
             slot: 0,
             scale: 1,
         })?;
@@ -648,7 +673,7 @@ mod tests {
         for (slot, pitch) in [(0, Some(0)), (0, Some(2)), (4 * E, None), (10 * E, Some(1))] {
             e.edit(Request::Insert(notes::Insert {
                 triplet: false,
-                staff: 0,
+                lane: 0.into(),
                 slot,
                 dotted: false,
                 pitch,
@@ -657,14 +682,14 @@ mod tests {
             }))?;
         }
         e.edit(Request::Copy {
-            staff: 0,
+            lane: 0.into(),
             slot: 0,
             last: 4 * E,
         })?;
         let before = e.snapshot()?;
         assert!(
             e.edit(Request::Paste {
-                staff: 0,
+                lane: 0.into(),
                 slot: 8 * E,
                 scale: 0
             })
@@ -672,13 +697,13 @@ mod tests {
         );
         assert_eq!(e.snapshot()?, before);
         e.edit(Request::Repeat {
-            staff: 0,
+            lane: 0.into(),
             slot: 0,
             last: 4 * E,
         })
         .expect_err("end occupied");
         e.edit(Request::Paste {
-            staff: 1,
+            lane: 1.into(),
             slot: 8 * E,
             scale: 0,
         })?;
@@ -695,7 +720,7 @@ mod tests {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
                 dotted: false,
-                staff: 0,
+                lane: 0.into(),
                 slot,
                 pitch: Some(3),
                 length: -2,
@@ -707,7 +732,7 @@ mod tests {
             assert_eq!(notes[i]["alterations"], json!([expected]));
         }
         editor.edit(Request::Erase {
-            staff: 0,
+            lane: 0.into(),
             slot: 0,
             pitch: 3,
         })?;
@@ -718,7 +743,7 @@ mod tests {
         editor.edit(Request::Insert(notes::Insert {
             triplet: false,
             dotted: false,
-            staff: 0,
+            lane: 0.into(),
             slot: 0,
             pitch: Some(6),
             alter: Some(-1),
@@ -734,7 +759,7 @@ mod tests {
             triplet: false,
             slot: 6 * E,
             pitch: Some(0),
-            staff: 1,
+            lane: 1.into(),
             length: -2,
             dotted: true,
             alter: None,
@@ -775,7 +800,7 @@ mod tests {
         for slot in [0, 3].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
-                staff: 0,
+                lane: 0.into(),
                 slot,
                 dotted: true,
                 pitch: Some(0),
@@ -788,7 +813,7 @@ mod tests {
         assert!(
             editor
                 .edit(Request::Resize(notes::Resize {
-                    staff: 0,
+                    lane: 0.into(),
                     slot: 0,
                     length: -1,
                     dotted: true
@@ -818,7 +843,7 @@ mod tests {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
                 dotted: false,
-                staff: 0,
+                lane: 0.into(),
                 slot: 0,
                 alter: None,
                 pitch: Some(pitch),
@@ -828,7 +853,7 @@ mod tests {
         editor.edit(Request::Insert(notes::Insert {
             triplet: false,
             dotted: false,
-            staff: 1,
+            lane: 1.into(),
             slot: 127 * E,
             alter: None,
             pitch: None,
@@ -838,7 +863,10 @@ mod tests {
         editor.edit(Request::Save { path: path.clone() })?;
         let saved = editor.snapshot()?["events"].clone();
         assert_eq!(saved[0]["pitches"], json!([0, 2, 4]));
-        editor.edit(Request::Delete(notes::Place { staff: 0, slot: 0 }))?;
+        editor.edit(Request::Delete(notes::Place {
+            lane: 0.into(),
+            slot: 0,
+        }))?;
         editor.edit(Request::Undo)?;
         assert_eq!(editor.snapshot()?["events"], saved);
         editor.edit(Request::Redo)?;

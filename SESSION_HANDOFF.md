@@ -16,7 +16,9 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Messung vom 24. Dezember 2026, Release-Build, Qt offscreen, Apple Silicon: 256 Takte mit 4096 Sechzehnteln, 60 Eingaben in der linken Hand, `QElapsedTimer` in einem vorübergehenden Qt-Test. Anfrage über die Brücke im Median 4,1 ms (vorher 28,3), Eingabe mit Oberfläche 18,4 ms (43,2), mit fertigem Fensterbild 24,7 ms (48,8), langsamster Wert 55,8 ms. Kein Nachweis für P03, weil Bildschirm und Zielgeräte fehlen.
 - Takte einfügen und längere Taktarten lösen Haltebögen, hinter denen eine Lücke entsteht, im selben Undo-Schritt (`release_ties` in `notes.rs`).
 - Offen beim Rhythmus: andere Teilungen, mehrfache Punkte, Rhythmen neu gruppieren, Freigabe gebundener und freier Noten nach W10.09, getrennte Haltekette, offene Bögen.
-- Nächster Schritt: mehrere Stimmen je Zeile, danach Instrumente statt des festen Klaviers.
+- Stimmen (DEC-0037): `Lane` in `velin-model` benennt Zeile und Stimme und ersetzt in Befehlen und Anfragen die feste erste Stimme. JSON-Anfragen tragen `voice` ab null, ohne Angabe gilt Stimme 1. `arrange` in `velin-layout` ordnet Köpfe, Pausen und Vorzeichen je Einsatz über alle Stimmen. `swap_voices` tauscht zwei Stimmen, `shift` mit `into` wechselt die Stimme.
+- Offen bei Stimmen: Zeichen für nur eine Stimme (MS-135), Auswahl über mehrere Stimmen, Ausweichen von Balken und Pausen bei drei und vier Stimmen, Hals von Hand wenden (X).
+- Nächster Schritt: Instrumente statt des festen Klaviers.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 

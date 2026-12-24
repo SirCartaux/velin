@@ -1,5 +1,5 @@
 //! Internal piano clipboard. The source document can be closed after capture.
-//! One explicit voice, including written rests, implicit gaps, complete
+//! One voice at a time, including written rests, implicit gaps, complete
 //! tuplets and ties within the selection. Expression marks stay in place.
 use crate::voice::{VoiceCommand, VoiceEdit};
 use std::collections::HashMap;
@@ -17,7 +17,7 @@ struct Entry {
 /// Immutable selection from one hand of a piano score, version 1.
 #[derive(Clone, Debug)]
 pub struct PianoClip {
-    source_staff: usize,
+    source: Lane,
     entries: Vec<Entry>,
     /// Complete tuplets with their first and exclusive last position.
     tuplets: Vec<(Tuplet, usize, usize)>,
@@ -25,11 +25,12 @@ pub struct PianoClip {
     duration: usize,
 }
 
-fn line(score: &Score, staff: usize) -> Result<&Staff> {
+fn line(score: &Score, lane: Lane) -> Result<&Staff> {
+    lane.number()?;
     score
         .instruments
         .first()
-        .and_then(|i| i.staves.get(staff))
+        .and_then(|i| i.staves.get(lane.staff))
         .filter(|s| s.measures.len() == score.measures.len())
         .ok_or_else(|| "Ungültige Klavierzeile.".into())
 }
@@ -63,7 +64,7 @@ impl std::error::Error for MoveError {}
 /// Prüft, ob ein Zeitraum frei ist. Eigene Ereignisse zählen nicht mit.
 fn check_free(
     score: &Score,
-    dest: &Staff,
+    (dest, lane): (&Staff, Lane),
     target: usize,
     stop: usize,
     own: &[ObjectId],
@@ -75,7 +76,7 @@ fn check_free(
     let from = grid.locate(target)?.0;
     let through = grid.locate(stop - 1)?.0;
     for bar in from..=through {
-        for event in &dest.measures[bar].voices.voices[0] {
+        for event in lane.at(dest, bar)? {
             if own.contains(&event.id()) {
                 continue;
             }
@@ -95,11 +96,11 @@ fn check_free(
 /// Liefert die Ursache, wenn der Bereich nicht auf Einsätzen beginnt und endet.
 pub fn remove_range(
     score: &Score,
-    staff: usize,
+    from: impl Into<Lane>,
     first: usize,
     last: usize,
 ) -> std::result::Result<VoiceCommand, MoveError> {
-    let clip = PianoClip::capture(score, staff, first, last).map_err(MoveError::new)?;
+    let clip = PianoClip::capture(score, from, first, last).map_err(MoveError::new)?;
     let mut edit = VoiceEdit::new(score);
     clip.take_from(&mut edit, first).map_err(MoveError::new)?;
     edit.finish("piano.remove", "Bereich entfernen", "Remove range")
@@ -115,13 +116,15 @@ pub fn remove_range(
 /// einen Taktstrich reichen würde.
 pub fn move_range(
     score: &Score,
-    staff: usize,
+    from: impl Into<Lane>,
     first: usize,
     last: usize,
-    to: usize,
+    to: impl Into<Lane>,
     target: usize,
 ) -> std::result::Result<VoiceCommand, MoveError> {
-    let clip = PianoClip::capture(score, staff, first, last).map_err(MoveError::new)?;
+    let to = to.into();
+    let number = to.number().map_err(MoveError::new)?;
+    let clip = PianoClip::capture(score, from, first, last).map_err(MoveError::new)?;
     let dest = line(score, to).map_err(MoveError::new)?;
     let grid = TickGrid::new(score).map_err(MoveError::new)?;
     let own: Vec<_> = clip.entries.iter().map(|e| e.source.id()).collect();
@@ -147,7 +150,7 @@ pub fn move_range(
             return Err(bar_error(bar));
         }
     }
-    check_free(score, dest, target, target + clip.duration, &own).map_err(MoveError::new)?;
+    check_free(score, (dest, to), target, target + clip.duration, &own).map_err(MoveError::new)?;
     let mut edit = VoiceEdit::new(score);
     let place = |edit: &mut VoiceEdit<'_>| -> Result<()> {
         clip.take_from(edit, first)?;
@@ -155,6 +158,7 @@ pub fn move_range(
             let (bar, offset) = grid.locate(target + entry.start)?;
             let mut event = entry.source.clone();
             event.staff_id = dest.id();
+            event.voice = number;
             event.measure_id = dest.measures[bar].measure_id;
             event.offset = offset;
             edit.events_mut(to, bar)?.push(event);
@@ -163,6 +167,7 @@ pub fn move_range(
             let tuplet = edit.tuplets.iter_mut().find(|t| t.id() == source.id());
             let tuplet = tuplet.ok_or("Die Teilung fehlt.")?;
             tuplet.staff_id = dest.id();
+            tuplet.voice = number;
             tuplet.start = grid.anchor(target + start)?;
             tuplet.end = grid.anchor(target + end)?;
         }
@@ -175,14 +180,20 @@ pub fn move_range(
 
 impl PianoClip {
     /// Select both boundary onsets and preserve all gaps between them.
-    pub fn capture(score: &Score, staff: usize, first: usize, last: usize) -> Result<Self> {
+    pub fn capture(
+        score: &Score,
+        from: impl Into<Lane>,
+        first: usize,
+        last: usize,
+    ) -> Result<Self> {
+        let from = from.into();
         let grid = TickGrid::new(score)?;
-        let source = line(score, staff)?;
+        let source = line(score, from)?;
         let mut entries = Vec::new();
         let lo = grid.locate(first)?.0;
         let hi = grid.locate(last)?.0;
         for bar in lo..=hi {
-            for event in &source.measures[bar].voices.voices[0] {
+            for event in from.at(source, bar)? {
                 let start = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
                 if !(first..=last).contains(&start) {
                     continue;
@@ -213,11 +224,11 @@ impl PianoClip {
             {
                 continue;
             }
-            let (from, to) = (grid.position(tuplet.start)?, grid.position(tuplet.end)?);
-            if from < first || to > first + duration {
+            let (start, end) = (grid.position(tuplet.start)?, grid.position(tuplet.end)?);
+            if start < first || end > first + duration {
                 return Err("Wähle die Triole vollständig aus.".into());
             }
-            tuplets.push((tuplet.clone(), from - first, to - first));
+            tuplets.push((tuplet.clone(), start - first, end - first));
         }
         let mut heads = std::collections::HashSet::new();
         for entry in &entries {
@@ -234,7 +245,7 @@ impl PianoClip {
             _ => None,
         });
         Ok(Self {
-            source_staff: staff,
+            source: from,
             duration,
             ties: ties.collect(),
             tuplets,
@@ -253,14 +264,13 @@ impl PianoClip {
         };
         for (entry, bar) in self.entries.iter().zip(bars) {
             let id = entry.source.id();
-            edit.events_mut(self.source_staff, bar)?
-                .retain(|e| e.id() != id);
+            edit.events_mut(self.source, bar)?.retain(|e| e.id() != id);
         }
         Ok(())
     }
     /// Index of the captured source staff.
     pub fn source_staff(&self) -> usize {
-        self.source_staff
+        self.source.staff
     }
     /// Number of copied events, including explicit rests.
     pub fn count(&self) -> usize {
@@ -275,11 +285,13 @@ impl PianoClip {
     pub fn paste(
         &self,
         score: &Score,
-        staff: usize,
+        to: impl Into<Lane>,
         target: usize,
         scale: i8,
         order: u64,
     ) -> Result<(VoiceCommand, usize)> {
+        let to = to.into();
+        let number = to.number()?;
         let scaled = |n: usize| -> Result<usize> {
             match scale {
                 0 => Ok(n),
@@ -289,9 +301,9 @@ impl PianoClip {
             }
         };
         let grid = TickGrid::new(score)?;
-        let dest = line(score, staff)?;
+        let dest = line(score, to)?;
         let stop = target + scaled(self.duration)?;
-        check_free(score, dest, target, stop, &[])?;
+        check_free(score, (dest, to), target, stop, &[])?;
         let mut edit = VoiceEdit::new(score);
         let mut last = target;
         let mut tuplets = HashMap::new();
@@ -304,7 +316,7 @@ impl PianoClip {
             let mut copy = Tuplet::new(
                 ObjectId::new_v4()?,
                 dest.id(),
-                VoiceNumber::ONE,
+                number,
                 grid.anchor(start)?,
                 grid.anchor(end)?,
                 source.ratio,
@@ -353,7 +365,7 @@ impl PianoClip {
                 staff_id: dest.id(),
                 measure_id: dest.measures[bar].measure_id,
                 offset,
-                voice: VoiceNumber::ONE,
+                voice: number,
                 base_value: NoteValue::new(power)?,
                 dots: e.source.dots,
                 kind,
@@ -364,7 +376,7 @@ impl PianoClip {
             for id in &e.source.tuplet_ids {
                 inserted.tuplet_ids.push(tuplets[id]);
             }
-            edit.events_mut(staff, bar)?.push(inserted);
+            edit.events_mut(to, bar)?.push(inserted);
         }
         for (first, second) in &self.ties {
             edit.tie(heads_by_source[first], heads_by_source[second], order)?;

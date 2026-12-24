@@ -1,13 +1,14 @@
-//! Ausschneiden, Entfernen und Verschieben eines Bereichs einer Hand.
+//! Ausschneiden, Entfernen und Verschieben eines Bereichs einer Stimme.
 use super::{Editor, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use velin_command::{PianoClip, move_range, remove_range};
-use velin_model::TickGrid;
+use velin_model::{Lane, TickGrid};
 
 #[derive(Deserialize)]
 pub(super) struct Cut {
-    staff: usize,
+    #[serde(flatten)]
+    lane: Lane,
     slot: usize,
     last: usize,
     /// Übernimmt den Bereich vorher in die Zwischenablage.
@@ -17,11 +18,14 @@ pub(super) struct Cut {
 
 #[derive(Deserialize)]
 pub(super) struct Shift {
-    staff: usize,
+    #[serde(flatten)]
+    lane: Lane,
     slot: usize,
     last: usize,
     /// Zielzeile, sonst bleibt der Bereich in seiner Hand.
     to: Option<usize>,
+    /// Zielstimme, sonst bleibt der Bereich in seiner Stimme.
+    into: Option<usize>,
     /// Neuer Einsatz des ersten Ereignisses.
     target: Option<usize>,
     /// Alternativ zum Ziel: zur nächsten passenden Stelle vor oder zurück.
@@ -32,8 +36,8 @@ pub(super) struct Shift {
 impl Editor {
     pub(super) fn cut(&mut self, cut: &Cut) -> Result<()> {
         let score = &self.session.document().scores[0];
-        let command = remove_range(score, cut.staff, cut.slot, cut.last)?;
-        let clip = PianoClip::capture(score, cut.staff, cut.slot, cut.last);
+        let command = remove_range(score, cut.lane, cut.slot, cut.last)?;
+        let clip = PianoClip::capture(score, cut.lane, cut.slot, cut.last);
         let clip = if cut.keep { Some(clip?) } else { None };
         self.session.execute(Box::new(command))?;
         if clip.is_some() {
@@ -47,10 +51,12 @@ impl Editor {
         let score = &self.session.document().scores[0];
         let grid = TickGrid::new(score)?;
         let line = &score.instruments[0].staves;
-        let line = line.get(shift.staff).ok_or("Ungültige Klavierzeile.")?;
+        let line = line
+            .get(shift.lane.staff)
+            .ok_or("Ungültige Klavierzeile.")?;
         let mut unit = TickGrid::EIGHTH;
         for bar in grid.locate(shift.slot)?.0..=grid.locate(shift.last)?.0 {
-            for event in &line.measures[bar].voices.voices[0] {
+            for event in shift.lane.at(line, bar)? {
                 let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
                 if (shift.slot..=shift.last).contains(&at) && event.tuplet_ids.is_empty() {
                     unit = unit.min(TickGrid::value(event.base_value.exponent(), false)?);
@@ -64,7 +70,10 @@ impl Editor {
     pub(super) fn shift(&mut self, shift: &Shift) -> Result<Value> {
         let score = &self.session.document().scores[0];
         let (first, last) = (shift.slot, shift.last);
-        let to = shift.to.unwrap_or(shift.staff);
+        let to = Lane {
+            staff: shift.to.unwrap_or(shift.lane.staff),
+            voice: shift.into.unwrap_or(shift.lane.voice),
+        };
         let end = TickGrid::new(score)?.end();
         let mut target = shift.target.unwrap_or(first);
         let unit = isize::try_from(self.step_width(shift)?)?;
@@ -75,17 +84,19 @@ impl Editor {
                     .filter(|&target| target < end)
                     .ok_or("In dieser Richtung ist kein Platz mehr.")?;
             }
-            match move_range(score, shift.staff, first, last, to, target) {
+            match move_range(score, shift.lane, first, last, to, target) {
                 Ok(command) => break command,
                 // Nur Taktstriche werden übersprungen, nie fremde Noten.
                 Err(error) if shift.step != 0 && error.crosses_barline() => {}
                 Err(error) => return Err(error.into()),
             }
         };
-        if to != shift.staff || target != first {
+        if to != shift.lane || target != first {
             self.session.execute(Box::new(command))?;
         }
-        Ok(json!({"staff": to, "slot": target, "last": target + last - first}))
+        Ok(
+            json!({"staff": to.staff, "voice": to.voice, "slot": target, "last": target + last - first}),
+        )
     }
 }
 
@@ -129,7 +140,10 @@ mod tests {
             &mut editor,
             json!({"op":"shift","staff":0,"slot":0,"last":4 * E,"step":1}),
         );
-        assert_eq!(moved["selection"], json!({"staff":0,"slot":E,"last":5 * E}));
+        assert_eq!(
+            moved["selection"],
+            json!({"staff":0,"voice":0,"slot":E,"last":5 * E})
+        );
         assert_eq!(ids(&editor), before);
         assert_eq!(
             ask(&mut editor, json!({"op":"undo"}))["events"],

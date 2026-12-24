@@ -8,7 +8,8 @@ use velin_notation::{
 
 #[derive(Clone, Debug, Deserialize)]
 pub(super) struct Params {
-    staff: usize,
+    #[serde(flatten)]
+    lane: Lane,
     slot: usize,
     last: usize,
     /// Musikalische Stufenzahl, 1 für die Prime und 8 für die Oktave.
@@ -171,7 +172,7 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
     let grid = TickGrid::new(score)?;
     let staff = score.instruments[0]
         .staves
-        .get(params.staff)
+        .get(params.lane.staff)
         .ok_or("Ungültige Klavierzeile.")?;
     if params.last < params.slot {
         return Err("Ungültiger Bereich".into());
@@ -185,7 +186,7 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
     let mut events = Vec::new();
     let mut rests = 0;
     for bar in first_bar..=last_bar {
-        for event in &staff.measures[bar].voices.voices[0] {
+        for event in params.lane.at(staff, bar)? {
             let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
             if (params.slot..=params.last).contains(&at) {
                 rests += usize::from(matches!(event.kind, EventKind::Rest(_)));
@@ -247,7 +248,7 @@ mod tests {
     ) -> Result<()> {
         e.edit(Request::Insert(notes::Insert {
             triplet: false,
-            staff,
+            lane: staff.into(),
             slot,
             pitch,
             alter: Some(alter),

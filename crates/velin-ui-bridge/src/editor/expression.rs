@@ -48,17 +48,18 @@ fn parse(input: &str) -> Result<(MarkKind, Option<MarkParameters>)> {
 
 pub(super) fn command(
     session: &mut DocumentSession,
-    staff: usize,
+    lane: impl Into<Lane>,
     slot: usize,
     end: Option<usize>,
     text: &str,
 ) -> Result<()> {
+    let lane = lane.into();
     let input = text.trim().to_lowercase();
     if !input.contains(['<', '>']) && input != "ohne gabel" {
-        return apply(session, staff, slot, &input);
+        return apply(session, lane, slot, &input);
     }
     let grid = TickGrid::new(&session.document().scores[0])?;
-    if staff > 1 || slot >= grid.end() {
+    if lane.staff > 1 || slot >= grid.end() {
         return Err("Ungültige Auswahl".into());
     }
     let score = &session.document().scores[0];
@@ -88,7 +89,8 @@ pub(super) fn command(
             return Err("Richtung prüfen oder Gabel wenden.".into());
         }
         let (bar, offset) = grid.locate(slot)?;
-        let event = instrument.staves[staff].measures[bar].voices.voices[0]
+        let event = lane
+            .at(&instrument.staves[lane.staff], bar)?
             .iter()
             .find(|e| e.offset == offset)
             .ok_or("Wähle zuerst einen Einsatz.")?;
@@ -145,24 +147,23 @@ pub(super) fn command(
 
 pub(super) fn apply(
     session: &mut DocumentSession,
-    staff: usize,
+    lane: impl Into<Lane>,
     slot: usize,
     text: &str,
 ) -> Result<()> {
+    let lane = lane.into();
     let grid = TickGrid::new(&session.document().scores[0])?;
-    if slot >= grid.end() || staff > 1 {
+    if slot >= grid.end() || lane.staff > 1 {
         return Err("Außerhalb des Stücks".into());
     }
     let score = &session.document().scores[0];
     let instrument = &score.instruments[0];
-    let line = &instrument.staves[staff];
+    let line = &instrument.staves[lane.staff];
     let (bar, offset) = grid.locate(slot)?;
     let (kind, parameters) = parse(text)?;
     if kind == MarkKind::Fermata
         && parameters.is_some()
-        && !line.measures[bar].voices.voices[0]
-            .iter()
-            .any(|e| e.offset == offset)
+        && !lane.at(line, bar)?.iter().any(|e| e.offset == offset)
     {
         return Err("Für eine Fermate zuerst eine Note oder Pause auswählen.".into());
     }
@@ -294,7 +295,7 @@ mod tests {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
                 dotted: false,
-                staff: 0,
+                lane: 0.into(),
                 slot,
                 pitch: Some(0),
                 alter: None,
@@ -348,7 +349,7 @@ mod tests {
         editor.edit(Request::Insert(notes::Insert {
             triplet: false,
             dotted: false,
-            staff: 1,
+            lane: 1.into(),
             slot: 0,
             pitch: None,
             alter: None,

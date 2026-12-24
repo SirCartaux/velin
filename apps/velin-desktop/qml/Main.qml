@@ -40,59 +40,59 @@ Window {
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
-    readonly property var selected: stateData.events.find(e=>e.staff===staff && e.slot===slot)
+    readonly property var selected: stateData.events.find(e=>e.staff===staff && e.voice===voice && e.slot===slot)
     readonly property var chosenPitch: selected && selected.pitches.length
         ? selected.pitches.reduce((a,b)=>Math.abs(a-step)<=Math.abs(b-step)?a:b) : null
     function moveNote(delta) {
         const pitch=chosenPitch
         if(pitch===null){warning="Wähle zuerst eine Note."; return}
-        if(send({op:"move",staff:staff,slot:slot,pitch:pitch,delta:delta})) step=pitch+delta
+        if(send({op:"move",staff:staff,voice:voice,slot:slot,pitch:pitch,delta:delta})) step=pitch+delta
     }
     property var accidental: null
     function alter(value) {
         if(writing || chosenPitch===null) { writing=true; accidental=accidental===value ? null:value }
-        else send({op:"move",staff:staff,slot:slot,pitch:chosenPitch,delta:0,alter:value})
+        else send({op:"move",staff:staff,voice:voice,slot:slot,pitch:chosenPitch,delta:0,alter:value})
     }
     function cutNotes() {
-        if(send({op:"cut",staff:staff,slot:slot,last:Math.max(slot,rangeEnd),keep:true})){
+        if(send({op:"cut",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd),keep:true})){
             const n=stateData.clip.count
             warning=n===1?"1 Einsatz ausgeschnitten":n+" Einsätze ausgeschnitten"
         }
     }
     function shiftNotes(change) {
         if(!selected){warning="Wähle zuerst eine Note oder einen Bereich.";return}
-        if(!send(Object.assign({op:"shift",staff:staff,slot:slot,last:Math.max(slot,rangeEnd)},change)))return
+        if(!send(Object.assign({op:"shift",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)},change)))return
         const now=stateData.selection
-        staff=now.staff; slot=now.slot
+        staff=now.staff; voice=now.voice; slot=now.slot
         rangeEnd=now.last>now.slot ? now.last:-1
         keepVisible()
     }
     function erase() {
-        if(rangeEnd>slot){send({op:"cut",staff:staff,slot:slot,last:rangeEnd});return}
-        send({op:"erase",staff:staff,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
+        if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
+        send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
     readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible
     function copyNotes() {
-        if(send({op:"copy",staff:staff,slot:slot,last:Math.max(slot,rangeEnd)})){
+        if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
             warning=n===1?"1 Einsatz kopiert":n+" Einsätze kopiert"
         }
     }
     function pasteNotes(scale) {
         const first=slot
-        if(!send({op:"paste",staff:staff,slot:first,scale:scale}))return
+        if(!send({op:"paste",staff:staff,voice:voice,slot:first,scale:scale}))return
         writing=false
         const stop=first+stateData.clip.ticks*Math.pow(2,scale)
-        const last=stateData.events.filter(e=>e.staff===staff && e.slot>=first && e.slot<stop).reduce((a,b)=>Math.max(a,b.slot),first)
+        const last=stateData.events.filter(e=>e.staff===staff && e.voice===voice && e.slot>=first && e.slot<stop).reduce((a,b)=>Math.max(a,b.slot),first)
         rangeEnd=last>first?last:-1
         keepVisible()
     }
     function repeatNotes() {
         const last=Math.max(slot,rangeEnd)
-        const event=stateData.events.find(e=>e.staff===staff && e.slot===last)
+        const event=stateData.events.find(e=>e.staff===staff && e.voice===voice && e.slot===last)
         if(!event){warning="Wähle eine Note oder Pause.";return}
         const span=last+event.ticks-slot
-        if(!send({op:"repeat",staff:staff,slot:slot,last:last}))return
+        if(!send({op:"repeat",staff:staff,voice:voice,slot:slot,last:last}))return
         writing=false
         slot+=span
         rangeEnd=last+span>slot?last+span:-1
@@ -101,7 +101,7 @@ Window {
     function extendSelection(direction) {
         if(!selected)return
         const prev=Math.max(slot,rangeEnd)
-        const slots=stateData.events.filter(e=>e.staff===staff && (e.slot-prev)*direction>0).map(e=>e.slot)
+        const slots=stateData.events.filter(e=>e.staff===staff && e.voice===voice && (e.slot-prev)*direction>0).map(e=>e.slot)
         if(!slots.length)return
         if(direction>0)rangeEnd=Math.min(...slots)
         else if(rangeEnd>slot){
@@ -114,7 +114,7 @@ Window {
     }
     function navigate(dir) {
         rangeEnd=-1
-        const slots=stateData.events.filter(e=>e.staff===staff && (e.slot-slot)*dir>0).map(e=>e.slot)
+        const slots=stateData.events.filter(e=>e.staff===staff && e.voice===voice && (e.slot-slot)*dir>0).map(e=>e.slot)
         slot=slots.length ? (dir>0 ? Math.min(...slots):Math.max(...slots)):Math.max(0,Math.min(stateData.end-grain,slot+dir*grain))
     }
     function pitchName(p,i) {
@@ -125,10 +125,24 @@ Window {
     property bool rest: false
     property int length: -2
     property int staff: 0
+    /// Aktive Stimme ab null. Sie gilt für Eingabe, Auswahl und Bereich.
+    property int voice: 0
     property int slot: 0
     property int rangeEnd: -1
     onSlotChanged: rangeEnd=-1
     onStaffChanged: rangeEnd=-1
+    onVoiceChanged: rangeEnd=-1
+    function setVoice(n) {
+        const there=stateData.events.some(e=>e.staff===staff && e.voice===n && e.slot===slot)
+        // Ein gewählter Einsatz wechselt die Stimme, sofern sie dort frei ist.
+        if(!writing && selected && n!==voice && (rangeEnd>slot || !there)){shiftNotes({into:n});return}
+        voice=n
+        warning=""
+    }
+    function swapVoices(first,second) {
+        return send({op:"swap",staff:staff,first:barOf(slot),last:barOf(Math.max(slot,rangeEnd)),voices:[first-1,second-1]})
+    }
+    readonly property string place: (staff===0 ? "Rechte Hand":"Linke Hand")+(voice>0 ? "   /   Stimme "+(voice+1):"")
     onWritingChanged: rangeEnd=-1
     property int step: 0
     property real zoom: 1
@@ -183,20 +197,20 @@ Window {
     // Kleinster Schritt des Cursors, höchstens eine Achtel.
     readonly property int grain: Math.min(24,value)
     function toggleTriplet() {
-        if(!writing && selected){send({op:"triplet",staff:staff,slot:slot});return}
+        if(!writing && selected){send({op:"triplet",staff:staff,voice:voice,slot:slot});return}
         writing=true;dotted=false;warning=""
         triplet=!triplet
     }
     function toggleTie() {
         const here=selected, added=!here || !here.pitches.length
         const distance=here ? here.ticks:value
-        if(!send({op:"tie",staff:staff,slot:slot,length:length,dotted:dotted}))return
+        if(!send({op:"tie",staff:staff,voice:voice,slot:slot,length:length,dotted:dotted}))return
         if(added && writing)slot=Math.min(stateData.end,slot+distance)
         keepVisible()
     }
     function toggleDot(){
         if(!writing && selected){
-            send({op:"resize",slot:slot,staff:staff,length:selected.length,dotted:!selected.dotted})
+            send({op:"resize",slot:slot,staff:staff,voice:voice,length:selected.length,dotted:!selected.dotted})
         }else if(length===-6)warning="Die Vierundsechzigstel ist der kürzeste Wert und hat keinen Punkt."
         else {writing=true;triplet=false;dotted=!dotted;warning=""}
     }
@@ -243,7 +257,7 @@ Window {
         return true
     }
     function resetPosition() {
-        accidental=null; dotted=false; triplet=false; staff = 0; slot = 0; step = 0; writing = false; rest = false
+        accidental=null; dotted=false; triplet=false; staff = 0; voice = 0; slot = 0; step = 0; writing = false; rest = false
         area.contentX = 0; area.contentY = 0; viewMode=0
     }
     function proceed(action) {
@@ -272,15 +286,15 @@ Window {
         return false
     }
     function selectDuration(n) {
-        if (!writing && selected) {send({op:"resize",staff:staff,slot:slot,length:n,dotted:n!==-6 && selected.dotted});return}
+        if (!writing && selected) {send({op:"resize",staff:staff,voice:voice,slot:slot,length:n,dotted:n!==-6 && selected.dotted});return}
         if(n===-6)dotted=false
         length = n; writing = true
     }
     function writeAt(line, tick, pitch, pause, advance, explicitSign=null) {
         if (tick >= stateData.end) { warning = "Ende des Stücks"; return }
-        const existing=stateData.events.find(e=>e.slot===tick && e.staff===line)
+        const existing=stateData.events.find(e=>e.slot===tick && e.staff===line && e.voice===voice)
         const distance=existing ? existing.ticks : stride
-        if (!send({op:"insert",staff:line,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,triplet:triplet,alter:explicitSign===null ? accidental:explicitSign})) return
+        if (!send({op:"insert",staff:line,voice:voice,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,triplet:triplet,alter:explicitSign===null ? accidental:explicitSign})) return
         staff = line
         if (!pause) {
             step=pitch; accidental=null
@@ -704,7 +718,7 @@ Window {
         closePolicy:Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background:Rectangle {radius:14;color:root.surface;border.color:root.separator}
         function request(preview){
-            return {op:"transpose",staff:root.staff,slot:first,last:last,number:number,quality:quality,
+            return {op:"transpose",staff:root.staff,voice:root.voice,slot:first,last:last,number:number,quality:quality,
                 down:down,diatonic:diatonic,spelling:spelling,preview:preview,token:proposal.token || ""}
         }
         function validate(){proposal=JSON.parse(velinBridge.request(JSON.stringify(request(true))))}
@@ -960,6 +974,17 @@ Window {
             Qt.callLater(root.editTranspose)
             return
         }
+        const swap=input.match(/^stimmen +([1-4]) *(?:und|,|-)? *([1-4])(?: +tauschen)?$/)
+        if(swap){
+            if(!swapVoices(Number(swap[1]),Number(swap[2])))return
+            commands.close()
+            return
+        }
+        if(/^stimme +[1-4]$/.test(input)){
+            commands.close()
+            root.setVoice(Number(input.slice(-1))-1)
+            return
+        }
         if(input==="triole" || input==="haltebogen"){
             commands.close()
             if(input==="triole")root.toggleTriplet()
@@ -984,7 +1009,7 @@ Window {
             rangeEnd=-1
             slot=stateData.bars[number-1].start
             keepVisible()
-        } else if(!send({op:"expression",staff:staff,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:input}))return
+        } else if(!send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:input}))return
         warning=""
         commands.close()
     }
@@ -1237,7 +1262,7 @@ Window {
                         required property string modelData
                         text: modelData; width: 38; small: true
                         chosen: !!root.selected && root.selected.length===-index
-                        onClicked: root.send({op:"resize",staff:root.staff,slot:root.slot,length:-index,dotted:index!==6 && root.selected.dotted})
+                        onClicked: root.send({op:"resize",staff:root.staff,voice:root.voice,slot:root.slot,length:-index,dotted:index!==6 && root.selected.dotted})
                     }
                 }
             }
@@ -1246,6 +1271,21 @@ Window {
                 Tool {text:"Punkt";hint:"Punktierung (.)";chosen:!!root.selected && root.selected.dotted;onClicked:root.toggleDot()}
                 Tool {text:"Triole";hint:"Triole (⌘3)";chosen:!!root.selected && root.selected.triplet;onClicked:root.toggleTriplet()}
                 Tool {text:"Haltebogen";hint:"Haltebogen (T)";enabled:root.chosenPitch!==null;chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
+            }
+            Row {
+                spacing:2
+                Text {text:"Stimme";width:72;height:32;verticalAlignment:Text.AlignVCenter;color:root.muted}
+                Repeater {
+                    model:4
+                    delegate:Tool {
+                        required property int index
+                        objectName:"voice"+(index+1)
+                        text:index+1; width:38
+                        hint:(root.selected && !root.writing ? "In Stimme ":"Stimme ")+(index+1)+" (⌥"+(index+1)+")"
+                        chosen:root.voice===index
+                        onClicked:root.setVoice(index)
+                    }
+                }
             }
             Rectangle {width:268;height:1;color:root.separator}
             Text {text:root.stateData.clip?"Zwischenablage   ·   "+root.stateData.clip.count+" kopiert":"Zwischenablage";color:root.muted}
@@ -1292,6 +1332,7 @@ Window {
             if(event.modifiers & Qt.AltModifier && !root.proof){
                 if(key===Qt.Key_Left || key===Qt.Key_Right)root.shiftNotes({step:key===Qt.Key_Left ? -1:1})
                 else if(key===Qt.Key_Up || key===Qt.Key_Down)root.shiftNotes({to:key===Qt.Key_Up ? 0:1})
+                else if(key>=Qt.Key_1 && key<=Qt.Key_4)root.setVoice(key-Qt.Key_1)
                 else return
                 event.accepted=true
                 return
@@ -1317,7 +1358,7 @@ Window {
             else if (key===Qt.Key_Right) root.navigate(1)
             else if (key===Qt.Key_Up || key===Qt.Key_Down) {
                 if(event.modifiers & Qt.ShiftModifier) root.moveNote(key===Qt.Key_Up ? 1:-1)
-                else {root.rangeEnd=-1; root.staff=key===Qt.Key_Up ? 0:1;root.step=root.staff===0 ? 0:-7}
+                else {root.rangeEnd=-1; root.voice=0; root.staff=key===Qt.Key_Up ? 0:1;root.step=root.staff===0 ? 0:-7}
             }
             else if (key===Qt.Key_Delete || key===Qt.Key_Backspace) root.erase()
             else if (key===Qt.Key_T && !event.isAutoRepeat) root.toggleTie()
@@ -1331,7 +1372,7 @@ Window {
                 const sign=letter==="B" ? -1:letter==="H" ? 0:null
                 const p=k+7*Math.round((root.step-k)/7)
                 if (event.modifiers & Qt.ShiftModifier) {
-                    const previous=root.stateData.events.filter(e=>e.staff===root.staff && e.slot+e.ticks===root.slot)[0]
+                    const previous=root.stateData.events.filter(e=>e.staff===root.staff && e.voice===root.voice && e.slot+e.ticks===root.slot)[0]
                     if (previous && previous.pitches.length) {
                         const upper=k+7*(1+Math.floor((Math.max(...previous.pitches)-k)/7))
                         root.writeAt(root.staff,previous.slot,upper,false,true,sign)
@@ -1447,10 +1488,12 @@ Window {
                 const raw=tickAt(bar,x-5)
                 const snap=!root.writing ? root.grain:root.triplet ? 3*root.stride:root.stride
                 const near=e=>Math.abs(x-xPos(e.slot)-5)
-                const hit=root.stateData.events.filter(e=>e.staff===line && e.slot>=bar.start && e.slot<bar.start+bar.ticks).reduce((a,b)=>a && near(a)<=near(b) ? a:b,null)
-                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(24,hit.ticks))-xPos(hit.slot))/2))return {staff:line,slot:hit.slot,pitch:pitch}
+                // Bei gleichem Einsatz entscheidet die Höhe über die Stimme.
+                const cost=e=>near(e)+Math.min(8,...e.pitches.map(p=>0.8*Math.abs(p-pitch)))
+                const hit=root.stateData.events.filter(e=>e.staff===line && (!root.writing || e.voice===root.voice) && e.slot>=bar.start && e.slot<bar.start+bar.ticks).reduce((a,b)=>a && cost(a)<=cost(b) ? a:b,null)
+                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(24,hit.ticks))-xPos(hit.slot))/2))return {staff:line,voice:hit.voice,slot:hit.slot,pitch:pitch}
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
-                return {staff:line,slot:bar.start+t,pitch:pitch}
+                return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch}
             }
             MouseArea {
                 id: pointer
@@ -1464,9 +1507,9 @@ Window {
                     grip=null
                     if(root.writing || root.proof || root.playing || mouse.modifiers!==Qt.NoModifier)return
                     const pos=sheet.hit(mouse.x,mouse.y)
-                    if(!pos || !root.stateData.events.some(e=>e.staff===pos.staff && e.slot===pos.slot))return
-                    const inside=pos.staff===root.staff && root.rangeEnd>root.slot && pos.slot>=root.slot && pos.slot<=root.rangeEnd
-                    grip={x:mouse.x,y:mouse.y,staff:pos.staff,slot:pos.slot,first:inside ? root.slot:pos.slot,last:inside ? root.rangeEnd:pos.slot,pitch:pos.pitch}
+                    if(!pos || !root.stateData.events.some(e=>e.staff===pos.staff && e.voice===pos.voice && e.slot===pos.slot))return
+                    const inside=pos.staff===root.staff && pos.voice===root.voice && root.rangeEnd>root.slot && pos.slot>=root.slot && pos.slot<=root.rangeEnd
+                    grip={x:mouse.x,y:mouse.y,staff:pos.staff,voice:pos.voice,slot:pos.slot,first:inside ? root.slot:pos.slot,last:inside ? root.rangeEnd:pos.slot,pitch:pos.pitch}
                 }
                 onPositionChanged: function(mouse) {
                     if(root.writing)sheet.ghost=sheet.hit(mouse.x,mouse.y)
@@ -1482,7 +1525,7 @@ Window {
                     sheet.drop=null
                     grip=null
                     if(!dragged || !drop || (drop.staff===from.staff && drop.first===from.first))return
-                    root.staff=from.staff; root.slot=from.first; root.step=from.pitch
+                    root.staff=from.staff; root.voice=from.voice; root.slot=from.first; root.step=from.pitch
                     root.rangeEnd=from.last>from.first ? from.last:-1
                     root.shiftNotes({to:drop.staff,target:drop.first})
                 }
@@ -1508,7 +1551,7 @@ Window {
                         mouse.accepted=false;return
                     }
                     const pos=sheet.hit(mouse.x,mouse.y)
-                    if(pos){root.staff=pos.staff;root.slot=pos.slot;root.step=pos.pitch;root.viewMode=0}
+                    if(pos){root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.viewMode=0}
                 }
                 onClicked: function(mouse) {
                     area.forceActiveFocus()
@@ -1517,11 +1560,11 @@ Window {
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if (!pos) return
                     if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
-                    else if((mouse.modifiers & Qt.ShiftModifier) && root.selected && root.staff===pos.staff && root.stateData.events.some(e=>e.staff===pos.staff && e.slot===pos.slot)) {
+                    else if((mouse.modifiers & Qt.ShiftModifier) && root.selected && root.staff===pos.staff && root.voice===pos.voice && root.stateData.events.some(e=>e.staff===pos.staff && e.voice===pos.voice && e.slot===pos.slot)) {
                         const end=Math.max(root.slot,pos.slot)
                         root.slot=Math.min(root.slot,pos.slot)
                         root.rangeEnd=end
-                    } else {root.rangeEnd=-1;root.staff=pos.staff;root.slot=pos.slot;root.step=pos.pitch;root.warning=""}
+                    } else {root.rangeEnd=-1;root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.warning=""}
                 }
             }
         }
@@ -1548,7 +1591,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-450; elide: Text.ElideRight
-            text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+(root.staff===0?"Rechte Hand":"Linke Hand")+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben   ·   ↑ ↓ Hand wechseln"))
+            text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben   ·   ↑ ↓ Hand wechseln"))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10

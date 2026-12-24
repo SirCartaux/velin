@@ -154,8 +154,12 @@ pub type Line<'a> = (i8, &'a [Vec<Entry>]);
 struct Demand {
     /// Tick, natural distance to the next column.
     gaps: Vec<(u16, f64)>,
+    /// Least distances in the same order.
+    least: Vec<f64>,
     width: f64,
     fine: bool,
+    /// Room in front of the first onset beyond the usual margin.
+    lead: f64,
 }
 /// Notehead with its minimum distance, in page units.
 const HEAD: f64 = 13.;
@@ -163,42 +167,40 @@ const HEAD: f64 = 13.;
 const NATURAL: f64 = 19.;
 
 fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
-    let mut onsets = BTreeMap::from([(0, 0usize)]);
+    // Je Einsatz der Platz links und rechts des Kopfes in sp.
+    let mut onsets = BTreeMap::from([(0, (0., 0.))]);
     let mut fine = false;
     for &(middle, bars) in lines {
-        let Some(entries) = bars.get(index) else {
+        let entries = bars.get(index).map_or(&[][..], |e| e);
+        let Ok(voices) = arrange(entries, bar, middle) else {
             continue;
         };
-        let mut entries = entries.clone();
-        entries.sort_by_key(|e| e.start);
-        if entries.is_empty() {
-            continue;
-        }
-        let Ok(entries) = fill(&entries, bar) else {
-            continue;
-        };
-        let mut signs = BTreeMap::new();
-        for e in &entries {
+        for note in voices.iter().flatten().filter(|n| !n.full) {
+            let e = &note.entry;
             fine |= !e.start.is_multiple_of(EIGHTH) || !e.ticks.is_multiple_of(EIGHTH);
-            let columns = accidentals(e, &bar.key, middle, &mut signs)
-                .iter()
-                .map(|a| a.2 + 1)
-                .max()
-                .unwrap_or(0);
-            let space = onsets.entry(e.start).or_default();
-            *space = columns.max(*space);
+            let signs = note.signs.iter().map(|a| a.2 + 1).max().unwrap_or(0);
+            let left = if signs > 0 {
+                1.25 * signs as f64 + note.pull
+            } else {
+                0.
+            };
+            let space: &mut (f64, f64) = onsets.entry(e.start).or_default();
+            *space = (space.0.max(left), space.1.max(note.room));
         }
     }
-    let starts: Vec<_> = onsets.into_iter().chain([(bar.ticks, 0)]).collect();
+    let starts: Vec<_> = onsets.into_iter().chain([(bar.ticks, (0., 0.))]).collect();
     let gaps: Vec<_> = starts
         .windows(2)
         .map(|w| {
             let time = f64::from(w[1].0 - w[0].0) / f64::from(EIGHTH);
-            let least = HEAD + 1.25 * SPACE * w[1].1 as f64;
-            (w[0].0, (NATURAL * time.powf(0.6)).max(least))
+            let least = HEAD + SPACE * (w[0].1.1 + w[1].1.0);
+            ((w[0].0, (NATURAL * time.powf(0.6)).max(least)), least)
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let (gaps, least): (Vec<_>, Vec<_>) = gaps.into_iter().unzip();
     Demand {
+        lead: (starts[0].1.0 * SPACE - 14.).max(0.),
+        least,
         width: gaps.iter().map(|g| g.1).sum(),
         gaps,
         fine,
@@ -248,11 +250,11 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line]) {
         bars[begin].signature = true;
         let lead = lead(&bars[begin]);
         let mut fine = demands[begin].fine;
-        let mut used = lead + 46. + demands[begin].width;
+        let mut used = lead + 46. + demands[begin].lead + demands[begin].width;
         let mut end = begin + 1;
         while end < bars.len() && end < begin + ROW {
             fine |= demands[end].fine;
-            used += cost(&bars[end]) + 46. + demands[end].width;
+            used += cost(&bars[end]) + 46. + demands[end].lead + demands[end].width;
             if fine && used > 871. {
                 fine = demands[begin..end].iter().any(|d| d.fine);
                 break;
@@ -260,9 +262,19 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line]) {
             end += 1;
         }
         let costs: Vec<_> = (begin..end)
-            .map(|i| if i == begin { 0. } else { cost(&bars[i]) })
+            .map(|i| demands[i].lead + if i == begin { 0. } else { cost(&bars[i]) })
             .collect();
         let available = 871. - lead - costs.iter().map(|c| c + 46.).sum::<f64>();
+        // Auch ruhige Takte weichen ab, sobald ein Kopf sonst anstieße.
+        let ticks = (begin..end).map(|i| f64::from(bars[i].ticks)).sum::<f64>();
+        let per_tick = available / ticks;
+        fine |= (begin..end).any(|i| {
+            let share = |tick: u16| f64::from(tick) * per_tick * (1. - 22. / available);
+            let ends = demands[i].gaps.iter().map(|g| g.0).skip(1);
+            let ends = ends.chain([bars[i].ticks]);
+            let mut gaps = demands[i].gaps.iter().zip(ends).zip(&demands[i].least);
+            gaps.any(|((gap, end), least)| *least > HEAD && share(end - gap.0) < *least)
+        });
         let weight = |i: usize| {
             if fine {
                 demands[i].width
@@ -283,7 +295,7 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line]) {
             b.meter_x = if k == 0 {
                 141. + lead
             } else {
-                b.origin - (meter(b) + 20.) / 2. - 5.
+                b.origin - demands[begin + k].lead - (meter(b) + 20.) / 2. - 5.
             };
             let span = width - 22.;
             let need = &demands[begin + k];
@@ -331,8 +343,10 @@ pub struct Entry {
     /// Lines tied to the next event and lines held from the previous one.
     pub ties: Vec<i8>,
     pub held: Vec<i8>,
-    /// Number of the tuplet within the bar, 0 outside.
+    /// Number of the tuplet within the bar and voice, 0 outside.
     pub tuplet: u8,
+    /// Voice 0 to 3. Even voices have stems up as soon as others join.
+    pub voice: u8,
 }
 impl Entry {
     /// An event outside any tuplet.
@@ -396,34 +410,215 @@ fn fill(entries: &[Entry], bar: &Bar) -> Result<Vec<Entry>, &'static str> {
     Ok(result)
 }
 
-/// Accidentals of a chord as line, sign and column left of the head.
-fn accidentals(
-    event: &Entry,
-    key: &[i8; 7],
-    middle: i8,
-    signs: &mut BTreeMap<i8, i8>,
-) -> Vec<(i8, i8, usize)> {
-    let mut columns: Vec<i8> = Vec::new();
-    let mut result = Vec::new();
-    for &(step, sign) in &event.heads {
-        // Ein gehaltener Ton wiederholt sein Vorzeichen nicht.
-        if event.held.contains(&step) {
-            continue;
-        }
-        let regular = key[usize::from((middle - step).rem_euclid(7) as u8)];
-        if signs.insert(step, sign).unwrap_or(regular) == sign {
-            continue;
-        }
-        let free = columns.iter().position(|old| step.abs_diff(*old) >= 8);
-        let column = free.unwrap_or(columns.len());
-        if column == columns.len() {
-            columns.push(step);
-        } else {
-            columns[column] = step;
-        }
-        result.push((step, sign, column));
+/// An event with everything that depends on the other voices of its staff.
+struct Note {
+    entry: Entry,
+    /// Shift of the heads, and the largest shift at this onset.
+    dx: f64,
+    room: f64,
+    /// Line, sign and column of printed accidentals left of the onset.
+    signs: Vec<(i8, i8, usize)>,
+    /// Displaced heads left of the onset push accidentals further out.
+    pull: f64,
+    rest_y: f64,
+    hidden: bool,
+    /// Rest for a bar in which only this voice is silent.
+    full: bool,
+}
+const SHIFT: f64 = 1.2;
+
+fn has_second(e: &Entry) -> bool {
+    e.heads.windows(2).any(|p| p[0].0.abs_diff(p[1].0) == 1)
+}
+/// Whether two simultaneous chords cannot share one column.
+fn collide(a: &Entry, b: &Entry) -> bool {
+    if a.voice % 2 == b.voice % 2 {
+        return true;
     }
-    result
+    let (up, down) = if a.voice.is_multiple_of(2) {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let alike = up.dotted == down.dotted && up.base.max(-2) == down.base.max(-2);
+    up.heads.iter().any(|u| {
+        down.heads
+            .iter()
+            .any(|d| d.0 - u.0 < 2 && !(alike && u == d))
+    })
+}
+
+/// Split a staff measure into complete voices, then settle heads, rests and
+/// accidentals onset by onset. A lone first voice keeps its usual look.
+fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'static str> {
+    if input.is_empty() {
+        return Ok(Vec::new());
+    }
+    let many = input.iter().any(|e| e.voice > 0);
+    let mut voices: Vec<Vec<Note>> = Vec::new();
+    for voice in 0..4 {
+        let mut own: Vec<_> = input.iter().filter(|e| e.voice == voice).cloned().collect();
+        if own.is_empty() && voice > 0 {
+            continue;
+        }
+        own.sort_by_key(|e| e.start);
+        let full = own.is_empty();
+        let own = if full {
+            vec![Entry::plain(0, 0, false, vec![])]
+        } else {
+            fill(&own, bar)?
+        };
+        let place = f64::from(2 + 3 * (voice / 2));
+        voices.push(
+            own.into_iter()
+                .map(|entry| Note {
+                    entry: Entry { voice, ..entry },
+                    dx: 0.,
+                    room: 0.,
+                    signs: Vec::new(),
+                    pull: 0.,
+                    rest_y: match (many, voice % 2) {
+                        (false, _) => 0.,
+                        (true, 0) => -place,
+                        (true, _) => place,
+                    },
+                    hidden: false,
+                    full,
+                })
+                .collect(),
+        );
+    }
+    let mut onsets: BTreeMap<u16, Vec<(usize, usize)>> = BTreeMap::new();
+    for (v, notes) in voices.iter().enumerate() {
+        for (i, note) in notes.iter().enumerate() {
+            onsets.entry(note.entry.start).or_default().push((v, i));
+        }
+    }
+    let mut state = BTreeMap::new();
+    for places in onsets.values() {
+        if many {
+            settle(&mut voices, places);
+        }
+        let up = |e: &Entry| {
+            if many {
+                e.voice.is_multiple_of(2)
+            } else {
+                stem_up(e)
+            }
+        };
+        let mut pull = 0.;
+        let mut heads = Vec::new();
+        for &(v, i) in places {
+            let note = &voices[v][i];
+            if note.dx == 0. && has_second(&note.entry) && !up(&note.entry) {
+                pull = 1.06;
+            }
+            for &(step, sign) in &note.entry.heads {
+                heads.push((step, sign, note.entry.held.contains(&step), v, i));
+            }
+        }
+        heads.sort_unstable();
+        let mut columns: Vec<i8> = Vec::new();
+        let mut printed = Vec::new();
+        for &(step, sign, held, v, i) in &heads {
+            let clash = heads.iter().any(|h| h.0 == step && h.1 != sign);
+            // Ein gehaltener Ton wiederholt sein Vorzeichen nicht.
+            if held || printed.contains(&(step, sign)) {
+                continue;
+            }
+            let regular = key_sign(bar, middle, step);
+            let before = state.get(&step).copied().unwrap_or(regular);
+            if !clash && before == sign {
+                continue;
+            }
+            printed.push((step, sign));
+            let free = columns.iter().position(|old| step.abs_diff(*old) >= 8);
+            let column = free.unwrap_or(columns.len());
+            if column == columns.len() {
+                columns.push(step);
+            } else {
+                columns[column] = step;
+            }
+            voices[v][i].signs.push((step, sign, column));
+        }
+        for &(step, sign, held, ..) in &heads {
+            if heads.iter().any(|h| h.0 == step && h.1 != sign) {
+                // Danach ist das Vorzeichen offen und steht erneut.
+                state.insert(step, i8::MAX);
+            } else if !held {
+                state.insert(step, sign);
+            }
+        }
+        for &(v, i) in places {
+            voices[v][i].pull = pull;
+        }
+    }
+    Ok(voices)
+}
+fn key_sign(bar: &Bar, middle: i8, step: i8) -> i8 {
+    bar.key[usize::from((middle - step).rem_euclid(7) as u8)]
+}
+fn stem_up(e: &Entry) -> bool {
+    e.heads
+        .first()
+        .zip(e.heads.last())
+        .is_some_and(|(a, b)| a.0 + b.0 > 0)
+}
+/// Shift colliding heads and move rests of several voices apart.
+fn settle(voices: &mut [Vec<Note>], places: &[(usize, usize)]) {
+    let mut placed: Vec<(usize, usize, usize)> = Vec::new();
+    for &(v, i) in places {
+        let entry = &voices[v][i].entry;
+        if entry.heads.is_empty() {
+            continue;
+        }
+        let taken = |level: usize| {
+            placed
+                .iter()
+                .any(|p| p.2 == level && collide(&voices[p.0][p.1].entry, entry))
+        };
+        let level = (0..4).find(|&level| !taken(level)).unwrap_or(3);
+        placed.push((v, i, level));
+    }
+    // Sekunden im Akkord brauchen neben der anderen Stimme eigenen Platz.
+    let wide = placed.iter().any(|p| has_second(&voices[p.0][p.1].entry));
+    let whole = placed.iter().any(|p| voices[p.0][p.1].entry.base == 0);
+    let width = SHIFT + if wide { 1.06 } else { 0. } + if whole { 0.6 } else { 0. };
+    let room = placed.iter().map(|p| p.2).max().unwrap_or(0) as f64 * width;
+    for &(v, i, level) in &placed {
+        voices[v][i].dx = level as f64 * width;
+    }
+    for &(v, i) in places {
+        voices[v][i].room = room;
+    }
+    let steps: Vec<_> = placed
+        .iter()
+        .flat_map(|p| &voices[p.0][p.1].entry.heads)
+        .map(|h| f64::from(h.0) / 2.)
+        .collect();
+    let top = steps.iter().copied().fold(f64::INFINITY, f64::min);
+    let bottom = steps.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let look = |n: &Note| (n.entry.base, n.entry.dotted, n.entry.tuplet, n.full);
+    let first = look(&voices[places[0].0][places[0].1]);
+    // Gleiche Pausen aller Stimmen stehen nur einmal da.
+    let shared = placed.is_empty()
+        && places.len() == voices.len()
+        && !first.3
+        && places.iter().all(|&(v, i)| look(&voices[v][i]) == first);
+    for (k, &(v, i)) in places.iter().enumerate() {
+        let note = &mut voices[v][i];
+        if shared {
+            note.rest_y = 0.;
+            note.hidden = k > 0;
+        } else if !steps.is_empty() {
+            let far = f64::from(2 + 3 * (note.entry.voice / 2));
+            note.rest_y = if note.rest_y < 0. {
+                note.rest_y.min((top - far).floor())
+            } else {
+                note.rest_y.max((bottom + far).ceil())
+            };
+        }
+    }
 }
 
 /// Space an event occupies, for ties and tuplets.
@@ -437,11 +632,6 @@ struct Extent {
 pub struct Plan {
     #[serde(skip)]
     columns: Vec<(u16, f64)>,
-    /// Alterations by line position, derived from key and clef.
-    #[serde(skip)]
-    key: [i8; 7],
-    #[serde(skip)]
-    middle: i8,
     pub glyphs: Vec<(char, f64, f64)>,
     pub lines: Vec<(f64, f64, f64, f64, f64)>,
     /// Ties as start, end, height of the ends and signed bulge.
@@ -471,25 +661,32 @@ impl Plan {
             snap(if up { -height } else { height }),
         ));
     }
-    fn rest(&mut self, event: &Entry) {
+    fn rest(&mut self, note: &Note) {
+        if note.hidden {
+            return;
+        }
+        let event = &note.entry;
         // Ganze bis Vierundsechzigstel liegen im Zeichensatz hintereinander.
         let c = char::from_u32(0xe4e3 + u32::from(event.base.unsigned_abs())).unwrap_or(' ');
         let x = self.x(event.start);
-        self.glyph(c, x, if event.base == 0 { -1. } else { 0. });
+        let y = note.rest_y + if event.base == 0 { -1. } else { 0. };
+        self.glyph(c, x, y);
         if event.dotted {
-            self.glyph('\u{e1e7}', x + 1.55, -0.5);
+            self.glyph('\u{e1e7}', x + 1.55, note.rest_y - 0.5);
         }
     }
-    fn heads(&mut self, event: &Entry, up: bool, flag: bool, signs: &mut BTreeMap<i8, i8>) {
-        let x = self.x(event.start);
-        for (step, sign, col) in accidentals(event, &self.key, self.middle, signs) {
+    fn heads(&mut self, note: &Note, up: bool, flag: bool, many: bool) {
+        let event = &note.entry;
+        let onset = self.x(event.start);
+        let x = onset + note.dx;
+        for &(step, sign, col) in &note.signs {
             self.glyph(
                 match sign {
                     -1 => '\u{e260}',
                     1 => '\u{e262}',
                     _ => '\u{e261}',
                 },
-                x - 1.25 - col as f64 * 1.25,
+                onset - note.pull - 1.25 - col as f64 * 1.25,
                 f64::from(step) / 2.,
             );
         }
@@ -526,17 +723,20 @@ impl Plan {
         }
         if event.dotted {
             let mut last = None;
-            let x = x + if event.base == 0 {
-                2.1
-            } else if up && (flag || event.heads.windows(2).any(|p| p[0].0.abs_diff(p[1].0) == 1)) {
-                2.6
-            } else {
-                1.55
-            };
+            let x = onset
+                + note.room
+                + if event.base == 0 {
+                    2.1
+                } else if up && (flag || has_second(event)) {
+                    2.6
+                } else {
+                    1.55
+                };
             for &(step, _) in &event.heads {
                 let mut dot = i16::from(step);
                 if dot % 2 == 0 {
-                    dot -= 1;
+                    // Die untere Stimme punktiert im Zwischenraum darunter.
+                    dot += if many && !up { 1 } else { -1 };
                 }
                 if let Some(y) = last {
                     dot = dot.max(y + 2);
@@ -547,12 +747,18 @@ impl Plan {
         }
     }
     /// Curves away from the stem; chords split into upper and lower ones.
-    fn ties(&mut self, event: &Entry, bar: &Bar, up: bool) {
-        let x = self.x(event.start);
+    /// Several voices keep their ties on the stem side.
+    fn ties(&mut self, note: &Note, bar: &Bar, up: bool, many: bool) {
+        let event = &note.entry;
+        let x = self.x(event.start) + note.dx;
         let origin = bar.origin / SPACE;
         let count = event.heads.len();
         for (i, &(step, _)) in event.heads.iter().enumerate() {
-            let above = if count == 1 { !up } else { 2 * i < count };
+            let above = match (many, count) {
+                (true, _) => up,
+                (false, 1) => !up,
+                _ => 2 * i < count,
+            };
             let y = f64::from(step) / 2. + if above { -0.65 } else { 0.65 };
             if event.ties.contains(&step) {
                 let end = if event.end() < bar.ticks {
@@ -568,20 +774,26 @@ impl Plan {
             }
         }
     }
-    fn group(&mut self, entries: &[Entry], signs: &mut BTreeMap<i8, i8>) -> (bool, Vec<Extent>) {
+    fn group(&mut self, notes: &[Note], many: bool) -> (bool, Vec<Extent>) {
+        let entries: Vec<_> = notes.iter().map(|n| &n.entry).collect();
         let (top, bottom) = entries
             .iter()
-            .map(Entry::range)
+            .map(|e| e.range())
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (c, d)| {
                 (a.min(c), b.max(d))
             });
-        let up = bottom + top > 0.;
+        let up = if many {
+            entries[0].voice.is_multiple_of(2)
+        } else {
+            bottom + top > 0.
+        };
         let away = if up { -1. } else { 1. };
         let mut stems = Vec::new();
         let mut extents = Vec::new();
-        for e in entries {
+        for note in notes {
+            let e = &note.entry;
             let (a, b) = e.range();
-            self.heads(e, up, entries.len() == 1 && e.beams() > 0, signs);
+            self.heads(note, up, notes.len() == 1 && e.beams() > 0, many);
             extents.push(Extent {
                 top: a - 0.5,
                 bottom: b + 0.5,
@@ -590,7 +802,7 @@ impl Plan {
             if e.base == 0 {
                 continue;
             }
-            let x = self.x(e.start) + if up { 1.12 } else { 0.06 };
+            let x = self.x(e.start) + note.dx + if up { 1.12 } else { 0.06 };
             // Ab dem dritten Balken wächst der Hals mit.
             let length = 3.5 + 0.75 * e.beams().saturating_sub(2) as f64;
             let y = if up {
@@ -617,7 +829,7 @@ impl Plan {
                     }
                 }
                 self.line(x1 - 0.06, at(x1), x2 + 0.06, at(x2), 0.50);
-                let most = entries.iter().map(Entry::beams).max().unwrap_or(0);
+                let most = entries.iter().map(|e| e.beams()).max().unwrap_or(0);
                 for level in 2..=most {
                     let shift = -away * 0.75 * (level - 1) as f64;
                     let mut i = 0;
@@ -633,7 +845,7 @@ impl Plan {
                         let (mut left, mut right) = (stems[from].0, stems[i - 1].0);
                         if i - from == 1 {
                             // Ein Teilbalken zeigt zu seiner Zählzeit.
-                            let e = &entries[from];
+                            let e = entries[from];
                             let late = !e.start.is_multiple_of(2 * e.ticks.max(1));
                             if from > 0 && (late || i == entries.len()) {
                                 left = right - 1.1;
@@ -672,12 +884,12 @@ impl Plan {
         (up, extents)
     }
     /// Number on the stem side, with a bracket unless one beam spans all.
-    fn tuplet(&mut self, entries: &[Entry], extents: &[Extent], beamed: bool) {
+    fn tuplet(&mut self, notes: &[Note], extents: &[Extent], beamed: bool) {
         let ups = extents.iter().filter(|e| e.up == Some(true)).count();
         let downs = extents.iter().filter(|e| e.up == Some(false)).count();
         let above = ups >= downs;
-        let start = self.x(entries[0].start) - 0.1;
-        let end = self.x(entries[entries.len() - 1].start) + 1.3;
+        let start = self.x(notes[0].entry.start) - 0.1;
+        let end = self.x(notes[notes.len() - 1].entry.start) + 1.3;
         let middle = (start + end) / 2.;
         let edge = if above {
             extents.iter().map(|e| e.top).fold(-2., f64::min) - 0.9
@@ -714,11 +926,15 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
         return Err("Ungültiges Taktbild");
     }
     let mut entries = input.to_vec();
-    entries.sort_by_key(|e| e.start);
-    let mut cursor = 0;
+    entries.sort_by_key(|e| (e.voice, e.start));
+    let mut cursor = (0, 0);
     for e in &mut entries {
+        if cursor.0 != e.voice {
+            cursor = (e.voice, 0);
+        }
         let written = Entry::plain(0, e.base, e.dotted, vec![]).ticks;
-        if e.start < cursor
+        if e.start < cursor.1
+            || e.voice > 3
             || !(-6..=0).contains(&e.base)
             || (e.dotted && e.base == -6)
             || e.ticks == 0
@@ -735,7 +951,7 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
         {
             return Err("Ungültiger Akkord");
         }
-        cursor = e.end();
+        cursor.1 = e.end();
     }
     let mut plan = Plan {
         columns: bar
@@ -743,68 +959,75 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
             .iter()
             .map(|&(tick, x)| (tick, (x - bar.origin) / SPACE))
             .collect(),
-        key: bar.key,
-        middle,
         ..Default::default()
     };
+    let center = (bar.right - bar.origin - 19.) / (2. * SPACE) - 0.58;
     if entries.is_empty() {
-        plan.glyph(
-            '\u{e4e3}',
-            (bar.right - bar.origin - 19.) / (2. * SPACE) - 0.58,
-            -1.,
-        );
+        plan.glyph('\u{e4e3}', center, -1.);
         return Ok(plan);
     }
-    let entries = fill(&entries, bar)?;
-    let mut signs = BTreeMap::new();
-    let mut extents: Vec<Extent> = Vec::with_capacity(entries.len());
-    let mut beams = BTreeSet::new();
-    let mut i = 0;
-    while i < entries.len() {
-        let e = &entries[i];
-        if e.heads.is_empty() {
-            plan.rest(e);
-            extents.push(Extent {
-                top: -1.5,
-                bottom: 1.5,
-                up: None,
-            });
-            i += 1;
-            continue;
+    let voices = arrange(&entries, bar, middle)?;
+    let many = entries.iter().any(|e| e.voice > 0);
+    for notes in &voices {
+        if notes[0].full {
+            plan.glyph('\u{e4e3}', center, notes[0].rest_y - 1.);
+        } else {
+            plan.voice(notes, bar, many);
         }
-        let mut next = i + 1;
-        if e.beams() > 0 {
-            let limit = bar.group_end(e.start);
-            while entries.get(next).is_some_and(|n| {
-                n.start < limit && n.beams() > 0 && !n.heads.is_empty() && n.tuplet == e.tuplet
-            }) {
-                next += 1;
-            }
-        }
-        let (up, mut group) = plan.group(&entries[i..next], &mut signs);
-        extents.append(&mut group);
-        for event in &entries[i..next] {
-            plan.ties(event, bar, up);
-        }
-        beams.insert((i, next));
-        i = next;
-    }
-    let mut i = 0;
-    while i < entries.len() {
-        let mut next = i + 1;
-        if entries[i].tuplet > 0 {
-            while entries
-                .get(next)
-                .is_some_and(|n| n.tuplet == entries[i].tuplet)
-            {
-                next += 1;
-            }
-            let beamed = next - i > 1 && beams.contains(&(i, next));
-            plan.tuplet(&entries[i..next], &extents[i..next], beamed);
-        }
-        i = next;
     }
     Ok(plan)
+}
+impl Plan {
+    fn voice(&mut self, notes: &[Note], bar: &Bar, many: bool) {
+        let mut extents: Vec<Extent> = Vec::with_capacity(notes.len());
+        let mut beams = BTreeSet::new();
+        let mut i = 0;
+        while i < notes.len() {
+            let e = &notes[i].entry;
+            if e.heads.is_empty() {
+                self.rest(&notes[i]);
+                extents.push(Extent {
+                    top: notes[i].rest_y - 1.5,
+                    bottom: notes[i].rest_y + 1.5,
+                    up: many.then_some(e.voice.is_multiple_of(2)),
+                });
+                i += 1;
+                continue;
+            }
+            let mut next = i + 1;
+            if e.beams() > 0 {
+                let limit = bar.group_end(e.start);
+                while notes.get(next).is_some_and(|n| {
+                    let n = &n.entry;
+                    n.start < limit && n.beams() > 0 && !n.heads.is_empty() && n.tuplet == e.tuplet
+                }) {
+                    next += 1;
+                }
+            }
+            let (up, mut group) = self.group(&notes[i..next], many);
+            extents.append(&mut group);
+            for note in &notes[i..next] {
+                self.ties(note, bar, up, many);
+            }
+            beams.insert((i, next));
+            i = next;
+        }
+        let mut i = 0;
+        while i < notes.len() {
+            let mut next = i + 1;
+            if notes[i].entry.tuplet > 0 {
+                while notes
+                    .get(next)
+                    .is_some_and(|n| n.entry.tuplet == notes[i].entry.tuplet)
+                {
+                    next += 1;
+                }
+                let beamed = next - i > 1 && beams.contains(&(i, next));
+                self.tuplet(&notes[i..next], &extents[i..next], beamed);
+            }
+            i = next;
+        }
+    }
 }
 
 struct Cached {
@@ -1125,5 +1348,108 @@ mod tests {
         assert_eq!((beams(&plan).len(), thin(&plan)), (0, 6));
         assert_eq!(count(&plan, '\u{e4e6}'), 1);
         assert_eq!(count(&plan, '\u{e4e5}') + 2 * count(&plan, '\u{e4e4}'), 3);
+    }
+
+    fn voiced(start: u16, base: i8, voice: u8, heads: &[(i8, i8)]) -> Entry {
+        let entry = Entry::plain(start * E, base, false, heads.to_vec());
+        Entry { voice, ..entry }
+    }
+    fn at(plan: &Plan, glyph: char) -> Vec<(f64, f64)> {
+        let found = plan.glyphs.iter().filter(|g| g.0 == glyph);
+        found.map(|g| (g.1, g.2)).collect()
+    }
+    #[test]
+    fn stems_part_and_silent_voices_rest() {
+        let bar = common();
+        let plan = engrave(&[voiced(0, -2, 0, &[(4, 0)]), voiced(0, -2, 1, &[(6, 0)])]).unwrap();
+        let stems: Vec<_> = plan.lines.iter().filter(|l| l.4 < 0.13).collect();
+        // Beide Köpfe liegen unter der Mitte, dennoch zeigt Stimme 2 abwärts.
+        assert!(stems[0].3 < stems[0].1 && stems[1].3 > stems[1].1);
+        // Die restlichen Pausen beider Stimmen stehen nur einmal da.
+        assert_eq!(
+            at(&plan, '\u{e4e5}'),
+            [(snap((bar.x(2 * E) - 190.) / SPACE), 0.)]
+        );
+        assert_eq!(at(&plan, '\u{e4e4}').len(), 1);
+        // Schweigt Stimme 1 ganz, steht ihre Taktpause über der Zeile.
+        let plan = engrave(&[voiced(0, 0, 1, &[(6, 0)])]).unwrap();
+        assert_eq!(at(&plan, '\u{e4e3}')[0].1, -3.);
+        // Eine Pause weicht hohen Tönen der anderen Stimme aus.
+        let plan = engrave(&[voiced(4, -1, 0, &[(0, 0)]), voiced(0, 0, 1, &[(-4, 0)])]).unwrap();
+        assert_eq!(at(&plan, '\u{e4e4}')[0].1, -4.);
+    }
+    #[test]
+    fn heads_of_two_voices_share_or_shift() {
+        let x = |a: Entry, b: Entry, glyph| {
+            let plan = engrave(&[a, b]).unwrap();
+            at(&plan, glyph).iter().map(|g| g.0).collect::<Vec<_>>()
+        };
+        let black = '\u{e0a4}';
+        let q = |voice, step| voiced(0, -2, voice, &[(step, 0)]);
+        // Einklang gleicher Werte teilt sich den Kopf, auch mit Achteln.
+        assert_eq!(x(q(0, 2), q(1, 2), black), [0., 0.]);
+        assert_eq!(x(voiced(0, -3, 0, &[(2, 0)]), q(1, 2), black), [0., 0.]);
+        // Sekunde, Stimmkreuzung und andere Kopfform weichen nach rechts aus.
+        assert_eq!(x(q(0, 2), q(1, 3), black), [0., snap(SHIFT)]);
+        assert_eq!(x(q(0, 6), q(1, 2), black), [0., snap(SHIFT)]);
+        assert_eq!(
+            x(q(0, 2), voiced(0, -1, 1, &[(2, 0)]), '\u{e0a3}'),
+            [snap(SHIFT)]
+        );
+        assert_eq!(x(q(0, 2), q(1, 4), black), [0., 0.]);
+        assert_eq!(x(q(0, 0), q(2, 4), black), [0., snap(SHIFT)]);
+    }
+    /// NT03: F und Fis zugleich, danach wieder F.
+    #[test]
+    fn clashing_accidentals_print_together_and_again() {
+        let plan = engrave(&[
+            voiced(0, -2, 0, &[(3, 1)]),
+            voiced(0, -2, 1, &[(3, 0)]),
+            voiced(2, -2, 0, &[(3, 0)]),
+        ])
+        .unwrap();
+        assert_eq!(at(&plan, '\u{e262}').len(), 1);
+        assert_eq!(at(&plan, '\u{e261}').len(), 2);
+        let first = [at(&plan, '\u{e262}')[0].0, at(&plan, '\u{e261}')[0].0];
+        assert!((first[0] - first[1]).abs() >= 1.25);
+        // Ein gemeinsames Kreuz beider Stimmen steht nur einmal da.
+        let both = [voiced(0, -2, 0, &[(3, 1)]), voiced(0, -2, 1, &[(3, 1)])];
+        assert_eq!(at(&engrave(&both).unwrap(), '\u{e262}').len(), 1);
+    }
+    #[test]
+    fn stacked_accidentals_stay_clear_of_the_barline() {
+        let mut bars: Vec<_> = (0..4)
+            .map(|i| Bar {
+                start: 192 * i,
+                ..common()
+            })
+            .collect();
+        let quiet: Vec<Vec<Entry>> = (0..4).map(|_| vec![voiced(0, -2, 0, &[(3, 0)])]).collect();
+        layout_systems(&mut bars, &[(6, &quiet)]);
+        let even = bars.clone();
+        let mut chords = quiet.clone();
+        chords[1] = vec![voiced(0, -2, 0, &[(1, 1), (3, 1), (5, 1)])];
+        layout_systems(&mut bars, &[(6, &chords)]);
+        let plan = engrave_bar(&chords[1], &bars[1], 6).unwrap();
+        let first = plan.glyphs.iter().map(|g| g.1).fold(0., f64::min);
+        assert!(bars[1].origin + first * SPACE > bars[1].left + 4.);
+        // Einzelne Vorzeichen lassen die gleichmäßige Teilung bestehen.
+        chords[1] = vec![voiced(0, -2, 0, &[(3, 1)])];
+        layout_systems(&mut bars, &[(6, &chords)]);
+        assert_eq!(bars, even);
+        // Enge Achtel mit zwei Vorzeichen rücken auseinander.
+        chords[1] = (0..8)
+            .map(|i| {
+                voiced(
+                    i,
+                    -3,
+                    0,
+                    &[(1, i8::from(i % 2 == 0)), (3, i8::from(i % 2 == 0))],
+                )
+            })
+            .collect();
+        layout_systems(&mut bars, &[(6, &chords)]);
+        let gap = bars[1].columns[2].1 - bars[1].columns[1].1;
+        assert!(gap >= HEAD + 2.5 * SPACE - 1e-6, "{gap}");
     }
 }

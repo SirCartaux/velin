@@ -139,7 +139,7 @@ mod tests {
             editor.edit(Request::Insert(notes::Insert {
                 triplet: false,
                 dotted: false,
-                staff: 0,
+                lane: 0.into(),
                 slot,
                 pitch: Some(2),
                 alter: None,
@@ -176,7 +176,7 @@ mod tests {
         editor.edit(Request::Insert(notes::Insert {
             triplet: false,
             dotted: false,
-            staff: 0,
+            lane: 0.into(),
             slot: 6 * E,
             pitch: None,
             alter: None,
