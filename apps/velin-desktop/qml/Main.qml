@@ -1110,7 +1110,7 @@ Window {
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
         const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl"}
-        const marks={slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",volta:"Klammer",times:"Wiederholungszahl"}
+        const marks={slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
     onChosenPartChanged: if(chosenPart)rangeEnd=-1
@@ -1820,13 +1820,13 @@ Window {
             rangeEnd=-1
             slot=stateData.bars[number-1].start
             keepVisible()
-        } else if(!send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:input}))return
+        } else if(!send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:text.trim()}))return
         warning=""
         commands.close()
     }
     Popup {
         id: commands
-        width: 480; height: 350
+        width: 480; height: 386
         x: Math.round((root.width-width)/2); y: 112
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -1865,7 +1865,7 @@ Window {
             Row {
                 spacing: 2
                 Tool {text:"Fermate"; onClicked: root.command("fermate 150%")}
-                Tool {text:"Tempo"; onClicked: {query.text="tempo 120";query.select(6,9);query.forceActiveFocus()}}
+                Tool {text:"Tempo"; hint:"Zahl, Wort oder Notenwert: 120, Allegro, 4.=60, 4=4."; onClicked: {query.text="tempo Allegro";query.select(6,13);query.forceActiveFocus()}}
                 Tool {text:"rit."; onClicked: {query.text="rit 90";query.select(4,6);query.forceActiveFocus()}}
                 Tool {text:"accel."; onClicked: {query.text="accel 140";query.select(6,9);query.forceActiveFocus()}}
                 Tool {text:"a tempo"; onClicked: root.command("a tempo")}
@@ -1873,11 +1873,24 @@ Window {
             Row {
                 spacing: 2
                 Repeater {
-                    model: ["Dynamik","Fermate","Tempo","Gabel"]
+                    model: ["Dynamik","Fermate","Tempo","Gabel","Pedal","Oktave"]
                     delegate: Tool {
                         required property string modelData
                         text: "− "+modelData
                         onClicked: root.command("ohne "+modelData)
+                    }
+                }
+            }
+            Row {
+                spacing: 2
+                Tool {text:"Pedal"; hint:"Hält bis zum Ende der Auswahl, sonst bis Taktende"; onClicked:root.command(text)}
+                Tool {text:"Pedalwechsel"; onClicked:root.command(text)}
+                Repeater {
+                    model: ["8va","8vb","15ma","15mb"]
+                    delegate: Tool {
+                        required property string modelData
+                        text: modelData; hint: "Oktavlinie über der Auswahl, der Klang bleibt"
+                        onClicked: root.command(text)
                     }
                 }
             }
@@ -2779,7 +2792,7 @@ Window {
                     const mark=root.partMark
                     if(mark){
                         if(!text)return root.send({op:"remove",id:mark.id})
-                        return root.send({op:"expression",staff:mark.staff,voice:root.voice,slot:mark.slot,end:null,text:mark.kind==="tempo" && /^\d+$/.test(text) ? "tempo "+text:text})
+                        return root.send({op:"expression",staff:mark.staff,voice:root.voice,slot:mark.slot,end:null,text:mark.kind==="tempo" && !/^(rit|accel|a tempo|swing|gerade|tempo )/i.test(text) ? "tempo "+text:text})
                     }
                     if(!text)return true
                     const index=kind==="label" ? root.frame.staves[0].instrument:root.frame.staves.find(s=>s.id===part.split("/")[1]).instrument

@@ -504,6 +504,12 @@ Die Zeichnung rechnet weiter in Einheiten des Notensystems (ein Linienabstand mi
 
 Ein Auszug erhält beim ersten eigenen Wunsch eine Ansicht vom Typ `Excerpt` mit Papier und Größe der Partitur. Dort liegen auch seine versetzten Teile, der Vorsatz aus DEC-0055 entfällt. Entfernte Takte und Instrumente nehmen ihre Umbrüche und Ansichten im selben Schritt mit.
 
+### DEC-0057 — Pedal, Oktavlinien und Tempo in Worten
+
+Eine Oktavlinie ist ein Zeichen vom Typ `OctaveLine` mit der Zahl der Oktaven. Die Köpfe speichern weiter, was klingt. Nur Anzeige und Eingabe unter der Linie sind verschoben. So bleibt der Klang beim Setzen und Entfernen gleich (NT15), und MusicXML erhält dieselben Tonhöhen wie bisher. Das Pedal verlängert in der Wiedergabe die losgelassenen Töne bis zur Freigabe oder zum nächsten Anschlag derselben Taste. Das gilt damit für jeden Klangerzeuger, auch für fremde Instrumente ohne eigenes Haltepedal. Neue Linien kürzen vorhandene derselben Art, statt sie abzulehnen.
+
+Tempoworte stehen als Text im Zeichen, etwa `Allegro` oder `Groovig 4=96`. Übliche Wörter haben feste Werte in `velin_playback::tempo`, alle anderen brauchen eine Zahl.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

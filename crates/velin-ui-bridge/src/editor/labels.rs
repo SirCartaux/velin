@@ -51,6 +51,7 @@ fn expression_width(mark: &Value) -> f64 {
 /// Ergänzt je Zeichen `y`, bei Gabeln je System in `rows`. `below` nennt die
 /// Zeilen, unter denen Fermaten kopfüber stehen.
 pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]) {
+    octaves(marks, sheet);
     let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
     let mut wide = Vec::new();
     let mut starts = Vec::new();
@@ -143,6 +144,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
             _ => {}
         }
     }
+    pedals(marks, sheet);
     chords(marks, sheet);
     for mark in marks.iter_mut() {
         if mark["kind"] == "text" || mark["kind"] == "score" {
@@ -164,6 +166,20 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
     for mark in marks.iter_mut().filter(|m| m["kind"] == "tempo") {
         let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
         let (row, x) = sheet.at(slot);
+        let marking = mark["value"]
+            .as_str()
+            .and_then(velin_playback::tempo::parse);
+        if let Some(marking) = marking {
+            let (mut runs, end) = tempo(&marking, x);
+            let y = sheet.free(staff, row, (x, end), true, (48., 0., 4.));
+            sheet.take(staff, row, (x, end), true, y - 20.);
+            for run in &mut runs.0 {
+                run[1] = (y + run[1].as_f64().unwrap_or(0.)).into();
+            }
+            mark["runs"] = runs.0.into();
+            mark["y"] = y.into();
+            continue;
+        }
         let text = mark["text"].as_str().or(mark["value"].as_str());
         let width = 30. + 9. * text.map_or(0, |v| v.chars().count()) as f64;
         let y = sheet.free(staff, row, (x, x + width), true, (48., 0., 4.));
@@ -181,6 +197,175 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
         runs.add(&text, (start, y), CHORD, fonts::Style::Bold);
         mark["runs"] = runs.0.into();
         mark["box"] = json!([x, y - 18.5, frame, 24.]);
+    }
+}
+/// Worte, Notenwerte und Zahl einer Tempoangabe auf der Grundlinie null.
+fn tempo(marking: &velin_playback::tempo::Marking, x: f64) -> (fonts::Runs, f64) {
+    use velin_playback::tempo::{Goal, Unit};
+    let mut runs = fonts::Runs::default();
+    let mut x = x;
+    if !marking.words.is_empty() {
+        let text = match marking.change() {
+            Some(velin_playback::tempo::Change::Primo) => marking.text(),
+            _ => marking.words.clone(),
+        };
+        x = runs.add(&text, (x, 0.), 18., fonts::Style::Bold) + 7.;
+    }
+    let Some((unit, goal)) = marking.equation else {
+        return (runs, x - 7.);
+    };
+    let value = |runs: &mut fonts::Runs, x: f64, unit: Unit| {
+        let (glyph, width) = match unit.part {
+            1 => ('\u{E1D2}', 11.),
+            2 => ('\u{E1D3}', 9.),
+            4 => ('\u{E1D5}', 9.),
+            8 => ('\u{E1D7}', 14.),
+            _ => ('\u{E1D9}', 14.),
+        };
+        let music = fonts::Style::Music as u8;
+        runs.0.push(json!([x, 0., 24., glyph.to_string(), music]));
+        if unit.dotted {
+            runs.0
+                .push(json!([x + width + 1., 0., 24., "\u{E1E7}", music]));
+        }
+        x + width + if unit.dotted { 7. } else { 1. }
+    };
+    let bracket = !marking.words.is_empty();
+    if bracket {
+        x = runs.add("(", (x, 0.), 16., fonts::Style::Roman) + 1.;
+    }
+    x = value(&mut runs, x, unit) + 3.;
+    x = runs.add("= ", (x, 0.), 16., fonts::Style::Roman);
+    x = match goal {
+        Goal::Rate(rate) => runs.add(&rate.to_string(), (x, 0.), 16., fonts::Style::Roman),
+        Goal::Unit(unit) => value(&mut runs, x, unit),
+    };
+    if bracket {
+        x = runs.add(")", (x, 0.), 16., fonts::Style::Roman);
+    }
+    (runs, x)
+}
+/// Abschnitte einer Linie je System als Zeile, Anfang und Ende. Ein Ende vor
+/// dem Zeilenende rückt um `gap` vom nächsten Einsatz ab.
+fn stretches(sheet: &Sheet<'_>, slot: usize, end: usize, gap: f64) -> Vec<(usize, f64, f64)> {
+    let (first, x) = sheet.at(slot);
+    let last = sheet.at(end - 1).0;
+    (first..=last)
+        .map(|row| {
+            let (left, right) = sheet.edges(row);
+            let from = if row == first { x - 3. } else { left };
+            let wall = sheet.walls(end - 1).2;
+            let to = if row == last && !sheet.closes(end) {
+                let next = sheet.at(end).1 - gap;
+                // Eine offene Lücke schließt vor dem Taktstrich.
+                if gap > 5. { next.min(wall - 3.) } else { next }
+            } else {
+                right - 2.
+            };
+            (row, from, to.max(from + 12.))
+        })
+        .collect()
+}
+/// Gestrichelte Linie über den hoch, unter den tief klingenden Noten.
+fn octaves(marks: &mut [Value], sheet: &mut Sheet<'_>) {
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "octave") {
+        let (staff, slot, end) = (
+            number(mark, "staff"),
+            number(mark, "slot"),
+            number(mark, "end"),
+        );
+        let (glyph, width, above) = match mark["value"].as_str().unwrap_or("") {
+            "8va" => ('\u{E511}', 24., true),
+            "15ma" => ('\u{E515}', 34., true),
+            "8vb" => ('\u{E51C}', 24., false),
+            _ => ('\u{E51D}', 34., false),
+        };
+        let mut runs = fonts::Runs::default();
+        let (mut dashed, mut strokes) = (Vec::new(), Vec::new());
+        let parts = stretches(sheet, slot, end, 8.);
+        for (i, &(row, from, to)) in parts.iter().enumerate() {
+            let to = to.max(from + width + 6.);
+            let y = sheet.free(staff, row, (from, to), above, (34., 13., 2.));
+            sheet.take(
+                staff,
+                row,
+                (from, to),
+                above,
+                if above { y - 14. } else { y + 3. },
+            );
+            let glyph = glyph.to_string();
+            let line = if above { y - 12. } else { y };
+            // In jeder Zeile steht die Angabe wieder am Anfang.
+            let music = fonts::Style::Music as u8;
+            runs.0.push(json!([from, y, 26., glyph, music, row]));
+            if i == 0 {
+                mark["y"] = y.into();
+            }
+            dashed.push(json!([row, from + width, line, to]));
+            if i + 1 == parts.len() {
+                let hook = if above { 9. } else { -9. };
+                strokes.push(json!([row, to, line, to, line + hook]));
+            }
+        }
+        mark["runs"] = runs.0.into();
+        mark["dashed"] = dashed.into();
+        mark["strokes"] = strokes.into();
+    }
+}
+/// Pedallinien stehen unter allem anderen, je System auf einer Höhe. Ein
+/// Wechsel ist eine Kerbe.
+fn pedals(marks: &mut [Value], sheet: &mut Sheet<'_>) {
+    const SIGN: f64 = 27.;
+    let list: Vec<_> = marks
+        .iter()
+        .filter(|m| m["kind"] == "pedal")
+        .map(|m| (number(m, "staff"), number(m, "slot"), number(m, "end")))
+        .collect();
+    let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+    for &(staff, slot, end) in &list {
+        for (row, from, to) in stretches(sheet, slot, end, 0.) {
+            let y = sheet.free(staff, row, (from, to), false, (BASE, 15., 3.));
+            let line = lines.entry((staff, row)).or_insert(y);
+            *line = line.max(y);
+        }
+    }
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "pedal") {
+        let (staff, slot, end) = (
+            number(mark, "staff"),
+            number(mark, "slot"),
+            number(mark, "end"),
+        );
+        let again = list.iter().any(|p| p.0 == staff && p.2 == slot);
+        let changes = list.iter().any(|p| p.0 == staff && p.1 == end);
+        let mut runs = fonts::Runs::default();
+        let mut strokes = Vec::new();
+        let parts = stretches(sheet, slot, end, if changes { 3. } else { 8. });
+        for (i, &(row, from, to)) in parts.iter().enumerate() {
+            let y = lines[&(staff, row)];
+            sheet.take(staff, row, (from, to), false, y + 3.);
+            let mut from = from;
+            if i == 0 {
+                mark["y"] = y.into();
+                if again {
+                    strokes.push(json!([row, from, y - 9., from + 5., y]));
+                    from += 5.;
+                } else {
+                    let sign = "\u{E650}";
+                    runs.0
+                        .push(json!([from, y, 25., sign, fonts::Style::Music as u8]));
+                    from += SIGN;
+                }
+            }
+            let closing = i + 1 == parts.len();
+            let slope = if closing && changes { 5. } else { 0. };
+            let to = to.max(from + slope + 3.);
+            strokes.push(json!([row, from, y, to - slope, y]));
+            if closing {
+                strokes.push(json!([row, to - slope, y, to, y - 9.]));
+            }
+        }
+        mark["runs"] = runs.0.into();
+        mark["strokes"] = strokes.into();
     }
 }
 /// Klammern, Sprünge und ihre Ziele über der obersten Zeile.

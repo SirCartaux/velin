@@ -73,8 +73,12 @@ pub(super) fn command(
     let input = text.trim().to_lowercase();
     if grace::command(session, lane, slot, &input)?
         || signs::command(session, lane, slot, end, &input)?
+        || spans::command(session, lane, slot, end, &input)?
     {
         return Ok(());
+    }
+    if let Some(marking) = tempo_text(text.trim(), &input)? {
+        return apply_to(session, lane, slot, &marking.text(), false);
     }
     let (own, input) = own_voice(&input)?;
     let lane = Lane {
@@ -191,6 +195,28 @@ fn own_voice(input: &str) -> Result<(Option<usize>, &str)> {
     }
 }
 
+/// Tempo in Worten wie „tempo Allegro“, „Andante 8=96“ oder „4=4.“.
+fn tempo_text(text: &str, input: &str) -> Result<Option<velin_playback::tempo::Marking>> {
+    use velin_playback::tempo;
+    if parse(input).is_ok() || input.contains(['<', '>']) {
+        return Ok(None);
+    }
+    let own = input.strip_prefix("tempo ").map(|_| text[6..].trim());
+    if let Some(own) = own {
+        if own.parse::<i64>().is_ok() {
+            return Ok(None);
+        }
+        let marking = tempo::parse(own);
+        return Ok(Some(marking.ok_or(
+            "Ergänze eine Zahl, etwa Tempo Groovig 96, oder einen Notenwert wie 4.=60.",
+        )?));
+    }
+    // Ohne „tempo“ nur, was eindeutig eines ist.
+    let first = input.split_whitespace().next().unwrap_or("");
+    let marking = tempo::parse(text);
+    Ok(marking.filter(|m| m.words.is_empty() || tempo::parse(first).is_some()))
+}
+
 #[cfg(test)]
 fn apply(
     session: &mut DocumentSession,
@@ -216,7 +242,13 @@ fn apply_to(
     let instrument = score.instrument_at(lane.staff).ok_or(missing)?;
     let line = score.staff_at(lane.staff).ok_or(missing)?;
     let (bar, offset) = grid.locate(slot)?;
-    let (kind, parameters) = parse(text)?;
+    let (kind, parameters) = match velin_playback::tempo::parse(text) {
+        Some(marking) if parse(text).is_err() => {
+            let text = MarkParameters::Text(marking.text());
+            (MarkKind::Tempo, Some(text))
+        }
+        _ => parse(text)?,
+    };
     if kind == MarkKind::Fermata
         && parameters.is_some()
         && !lane.at(line, bar)?.iter().any(|e| e.offset == offset)
@@ -354,6 +386,30 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
         {
             return Err(error.into());
         }
+        if let (MarkAnchor::TimeSpan { start, end }, MarkKind::Pedal | MarkKind::OctaveLine) =
+            (mark.anchor, mark.kind)
+        {
+            let (kind, staff, value) = match (&mark.parameters, mark.scope) {
+                (MarkParameters::None, MarkScope::Instrument { instrument_id }) => {
+                    // Das Pedal steht unter der letzten Zeile.
+                    let mut parts = score.instruments.iter();
+                    let part = parts.find(|i| i.id() == instrument_id).ok_or(error)?;
+                    let top = top(mark.scope).ok_or(error)?;
+                    ("pedal", top + part.staves.len() - 1, "")
+                }
+                (&MarkParameters::Numeric(n), MarkScope::Staff { staff_id }) => (
+                    "octave",
+                    score
+                        .staves()
+                        .position(|s| s.id() == staff_id)
+                        .ok_or(error)?,
+                    spans::octave_name(n).ok_or(error)?,
+                ),
+                _ => return Err(error.into()),
+            };
+            result.push(json!({"id":mark.id().to_string(),"kind":kind,"slot":grid.position(start)?,"end":grid.position(end)?,"value":value,"staff":staff}));
+            continue;
+        }
         if let MarkAnchor::TimeSpan { start, end } = mark.anchor {
             let MarkParameters::Text(value) = &mark.parameters else {
                 return Err(error.into());
@@ -396,7 +452,8 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
                 ("tempo", 0, n.to_string())
             }
             (MarkKind::Tempo, MarkParameters::Text(t), MarkScope::Default)
-                if parse(t).ok() == Some((MarkKind::Tempo, Some(mark.parameters.clone()))) =>
+                if parse(t).ok() == Some((MarkKind::Tempo, Some(mark.parameters.clone())))
+                    || velin_playback::tempo::parse(t).is_some_and(|m| m.text() == *t) =>
             {
                 ("tempo", 0, t.clone())
             }

@@ -62,6 +62,19 @@ impl<'a> Sheet<'a> {
         let tick = u16::try_from(slot - bar.start).unwrap_or(bar.ticks);
         (bar.row, bar.x(tick.min(bar.ticks)))
     }
+    /// Endet hier ein System?
+    #[must_use]
+    pub fn closes(&self, slot: usize) -> bool {
+        let next = self.bars.iter().find(|b| b.start == slot);
+        next.map_or_else(
+            || {
+                self.bars
+                    .last()
+                    .is_none_or(|b| slot > b.start + usize::from(b.ticks) - 1)
+            },
+            |b| b.first,
+        )
+    }
     /// System und Taktstriche links und rechts eines Zeitpunkts.
     #[must_use]
     pub fn walls(&self, slot: usize) -> (usize, f64, f64) {

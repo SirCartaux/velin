@@ -21,6 +21,7 @@ mod recovery;
 mod rests;
 mod signs;
 mod sounds;
+mod spans;
 mod texts;
 mod transport;
 mod transpose;

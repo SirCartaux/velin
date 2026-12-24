@@ -6,6 +6,8 @@ pub mod form;
 mod level;
 mod realize;
 pub mod swing;
+pub mod tempo;
+use std::collections::HashMap;
 use velin_model::{
     Mark, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid,
 };
@@ -62,6 +64,10 @@ enum Tempo {
     Bpm(f64),
     Ramp(Option<f64>),
     Restore,
+    /// Factor on the tempo so far.
+    Scale(f64),
+    /// Back to the tempo of the opening.
+    Primo,
 }
 
 struct Timing {
@@ -108,6 +114,7 @@ impl Timing {
         let mut total: f64 = 0.;
         let mut bpm: f64 = 120.;
         let mut prior = bpm;
+        let mut opening = bpm;
         let mut slope = 0.;
         for i in 0..self.tempo.len() {
             if i == self.boundaries[bar + 1] {
@@ -123,6 +130,14 @@ impl Timing {
                     bpm = prior;
                     slope = 0.;
                 }
+                Some(Tempo::Scale(by)) => {
+                    bpm = (bpm * by).clamp(1., 1000.);
+                    slope = 0.;
+                }
+                Some(Tempo::Primo) => {
+                    bpm = opening;
+                    slope = 0.;
+                }
                 Some(Tempo::Ramp(n)) => {
                     prior = bpm;
                     let remaining = self.boundaries[bar + 1] - i;
@@ -133,6 +148,9 @@ impl Timing {
                     slope = (target - bpm) / remaining as f64;
                 }
                 None => {}
+            }
+            if i == 0 {
+                opening = bpm;
             }
             // Integral of 60 / tempo over one tick. Accumulate before
             // rounding so subdivisions do not introduce timing drift.
@@ -187,6 +205,14 @@ fn tempo(p: &MarkParameters) -> Result<Tempo> {
         MarkParameters::Numeric(n) if (1..=1000).contains(n) => Ok(Tempo::Bpm(*n as f64)),
         MarkParameters::Text(t) if t == "a tempo" => Ok(Tempo::Restore),
         MarkParameters::Text(t) if t == "rit" => Ok(Tempo::Ramp(None)),
+        MarkParameters::Text(t) if !t.starts_with("rit ") && !t.starts_with("accel ") => {
+            let marking = tempo::parse(t).and_then(|m| m.change());
+            Ok(match marking.ok_or("Unbekanntes Tempo")? {
+                tempo::Change::Rate(rate) => Tempo::Bpm(rate),
+                tempo::Change::Scale(by) => Tempo::Scale(by),
+                tempo::Change::Primo => Tempo::Primo,
+            })
+        }
         MarkParameters::Text(t) => {
             let (kind, target) = t.split_once(' ').ok_or("Tempoziel fehlt")?;
             let n = target.parse::<u16>().map_err(|_| "Ungültiges Tempoziel")?;
@@ -207,8 +233,42 @@ struct Context<'a> {
     clock: Clock,
     heard: level::Heard,
     chords: Vec<(usize, &'a Mark)>,
+    /// Channel and ticks of every held pedal.
+    pedals: Vec<(u16, usize, usize)>,
 }
 impl<'a> Context<'a> {
+    /// End of the last sound, held by a pedal or not.
+    fn last(&self) -> usize {
+        let last = self.piece.last();
+        let held = self.pedals.iter().filter(|p| p.1 < last).map(|p| p.2);
+        held.fold(last, usize::max)
+    }
+    /// Notes released while the pedal is down sound until it comes up or the
+    /// same key is struck again.
+    fn hold(&self, notes: &mut [Note], cut: Cut) {
+        let origin = self.clock.starts[cut.from];
+        let mut strikes: HashMap<(u16, u8), Vec<u64>> = HashMap::new();
+        if !self.pedals.is_empty() {
+            for note in notes.iter() {
+                let own = strikes.entry((note.channel, note.midi)).or_default();
+                own.push(note.start);
+            }
+        }
+        for &(channel, from, to) in &self.pedals {
+            if from >= cut.to || to <= cut.from {
+                continue;
+            }
+            let down = self.clock.starts[from.max(cut.from)] - origin;
+            let up = self.clock.stops[to.min(cut.to)] - origin;
+            for note in notes.iter_mut().filter(|n| n.channel == channel) {
+                if note.end > down && note.end < up {
+                    let again = strikes[&(channel, note.midi)].iter().copied();
+                    let next = again.filter(|s| *s >= note.end).min();
+                    note.end = next.map_or(up, |n| n.min(up));
+                }
+            }
+        }
+    }
     fn read(
         score: &'a Score,
         grid: &TickGrid<'_>,
@@ -221,6 +281,7 @@ impl<'a> Context<'a> {
         let mut levels = level::Levels::new(score, slots);
         let mut chords = Vec::new();
         let mut swings = Vec::new();
+        let mut pedals = Vec::new();
         let omitted = |i: usize| skipped.iter().any(|s| (s.0..s.1).contains(&i));
         for mark in &score.marks {
             if mark.playback == PlaybackMode::Off || mark.kind == MarkKind::Tie {
@@ -233,6 +294,19 @@ impl<'a> Context<'a> {
                         levels.ramp(mark, point(start)?, point(end)?)?;
                     }
                 }
+                MarkAnchor::TimeSpan { start, end } if mark.kind == MarkKind::Pedal => {
+                    let MarkScope::Instrument { instrument_id } = mark.scope else {
+                        return Err("Instrument fehlt");
+                    };
+                    let mut parts = score.instruments.iter();
+                    let part = parts.position(|i| i.id() == instrument_id);
+                    let part = channel(part.ok_or("Instrument fehlt")?);
+                    if !omitted(point(start)?) {
+                        pedals.push((part, point(start)?, point(end)?));
+                    }
+                }
+                // Heads store what sounds, the line only moves their place.
+                MarkAnchor::TimeSpan { .. } if mark.kind == MarkKind::OctaveLine => {}
                 MarkAnchor::Position { time } => {
                     let i = point(time)?;
                     if omitted(i) {
@@ -280,6 +354,7 @@ impl<'a> Context<'a> {
             heard: levels.heard(),
             piece,
             chords,
+            pedals,
         })
     }
 }
@@ -362,7 +437,7 @@ impl Timeline {
             });
         }
         // Leere Takte am Schluss klingen nicht nach.
-        let last = contexts[0].piece.last();
+        let last = contexts[0].last();
         while runs.len() > 1 && runs.last().is_some_and(|r| bounds[r.from] >= last) {
             runs.pop();
         }
@@ -391,6 +466,7 @@ impl Timeline {
             let frames = clock.starts[cut.from..cut.to].iter();
             line.frames.extend(frames.map(|f| base + f - origin));
             let mut notes = context.piece.play(score, clock, &context.heard, cut)?;
+            context.hold(&mut notes, cut);
             notes.extend(chords::play(score, context, cut, last)?);
             line.notes.extend(notes.into_iter().map(|n| Note {
                 start: base + n.start,

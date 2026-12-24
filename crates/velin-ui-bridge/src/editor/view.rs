@@ -279,6 +279,7 @@ impl Editor {
         let ties = notes::Ties::new(score);
         let mut signs = signs::Signs::read(score)?;
         let texts = lyrics::Texts::read(score);
+        let octaves = spans::Octaves::read(score, &grid)?;
         for (line, staff) in score.staves().enumerate() {
             if !shown.contains(&line) {
                 continue;
@@ -286,7 +287,7 @@ impl Editor {
             let first = staff.clef_track.first().ok_or(msg)?;
             let sound = score.instrument_at(line).ok_or(msg)?.transposition;
             let usual = clefs::look(first.clef, sound).ok_or(msg)?.middle;
-            let concert = ensemble::concert(score, line);
+            let usual_concert = ensemble::concert(score, line);
             let range = score.instrument_at(line).and_then(|i| i.playing_range);
             if staff.measures.len() != bars.len()
                 || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
@@ -311,10 +312,13 @@ impl Editor {
                     let mut alterations = Vec::new();
                     let (mut tied, mut held) = (Vec::new(), Vec::new());
                     let mut beyond = 0;
+                    let by = octaves.at(line, bars[bar].start + tick);
+                    let concert = usual_concert.lifted(by);
+                    let raised = Concert::new(Transposition::IDENTITY).lifted(by);
                     let show = |written: WrittenPitch| -> Result<WrittenPitch> {
                         Ok(if self.lens.written {
                             let step = lens::written_key(score, line, bars[bar].fifths).1;
-                            lens::written(written, step)?
+                            raised.show(lens::written(written, step)?)?
                         } else {
                             concert.show(written)?
                         })

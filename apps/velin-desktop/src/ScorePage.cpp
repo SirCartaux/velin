@@ -505,9 +505,11 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             QPainterPath text;
             text.addText(0, 0, face, run.at(3).toString());
             const qreal size = run.at(2).toDouble() / 100;
-            expression.addPath(QTransform::fromScale(size, size)
-                                   .map(text)
-                                   .translated(run.at(0).toDouble(), y + run.at(1).toDouble()));
+            const int row = run.at(5).toInt(system);
+            own[row].addPath(
+                QTransform::fromScale(size, size)
+                    .map(text)
+                    .translated(run.at(0).toDouble(), staffY(row, staff) + run.at(1).toDouble()));
         }
         if (const auto box = m.value(QStringLiteral("box")).toArray(); !box.isEmpty()) {
             const QRectF frame(box.at(0).toDouble(), y + box.at(1).toDouble(), box.at(2).toDouble(),
@@ -533,6 +535,14 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             const int row = dash.at(0).toInt();
             const QPointF at(dash.at(1).toDouble(), staffY(row, staff) + dash.at(2).toDouble() - 5);
             stroke(own[row], at - QPointF(3.2, 0), at + QPointF(3.2, 0), 0.15 * sp);
+        }
+        for (const auto& piece : m.value(QStringLiteral("dashed")).toArray()) {
+            const auto line = piece.toArray();
+            const int row = line.at(0).toInt();
+            const qreal height = staffY(row, staff) + line.at(2).toDouble();
+            const qreal to = line.at(3).toDouble();
+            for (qreal from = line.at(1).toDouble(); from < to; from += 13)
+                stroke(own[row], {from, height}, {std::min(from + 7, to), height}, 0.13 * sp);
         }
         for (const auto& piece : m.value(QStringLiteral("lines")).toArray()) {
             const auto line = piece.toArray();
@@ -611,7 +621,9 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                                                                   : QStringLiteral("\uE4C0"),
                         x - 6, base);
         } else if (kind == QStringLiteral("tempo")) {
-            if (value.toInt() > 0) {
+            if (m.contains(QStringLiteral("runs"))) {
+                // Schon oben als fertige Textstücke gezeichnet.
+            } else if (value.toInt() > 0) {
                 QPainterPath symbol;
                 appendGlyph(symbol, QStringLiteral("\uE1D5"), 0, 0);
                 expression.addPath(
@@ -630,7 +642,8 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             }
         }
         const bool thin = kind == QStringLiteral("slur") || kind == QStringLiteral("hairpin") ||
-                          kind == QStringLiteral("volta");
+                          kind == QStringLiteral("volta") || kind == QStringLiteral("pedal") ||
+                          kind == QStringLiteral("octave");
         const auto name = QStringLiteral("mark/") + m.value(QStringLiteral("id")).toString();
         for (auto it = own.begin(); it != own.end(); ++it) {
             it.value().setFillRule(Qt::WindingFill);

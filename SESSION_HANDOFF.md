@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Pedal, Oktavlinien, Tempoworte (DEC-0057): `editor/spans.rs`, `velin_playback::tempo`, `Context::hold`, Zeichnung in `labels.rs` (`octaves`, `pedals`, `tempo`). Test `drawsPedalsAndOctaves`.
 - Seite und Umbrüche (DEC-0056): `editor/place.rs` (`breaks`, `lock`, `paging`), `SetViewsCommand`, `velin_layout::{Page, Wrap, layout_page}`, Fenster `breakAt`, `shiftBar`, `keepTogether`, `pageDialog`. Test `arrangesThePage`.
 - Freie Lagen (DEC-0055): Kern `editor/place.rs` (`place`, `remove`), Befehl `SetPlacementsCommand`, Zeichnung `ScorePage::place/partAt/part/lift`, Fenster `choosePart`, `settle`, `inlineEdit`, `textEntry`. Test `movesAndEditsEveryPart`.
 - Fortlaufende Ansicht, Trackpad, Einstellungen (DEC-0054): `layout_endless` in `velin-layout`, `Lens::endless`, `ScorePage::setViewport` mit Ausschnitt in beiden Achsen, `zoomAt`, `push`, `habits`, `recall` in `Main.qml`. Leertaste beginnt nach einer Pause wieder bei `playedFrom`. Test `flowsZoomsAndRemembers`. Offen: Prüfung mit echten Fingern auf dem Trackpad.

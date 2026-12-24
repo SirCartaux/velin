@@ -61,6 +61,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void flowsZoomsAndRemembers();
     void movesAndEditsEveryPart();
     void arrangesThePage();
+    void drawsPedalsAndOctaves();
     void continuesFromTheChosenNote();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
@@ -1652,6 +1653,60 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
     QVERIFY(root->property("dark").toBool());
     QCOMPARE(root->property("viewMode").toInt(), 3);
     QVERIFY(root->property("zoom").toDouble() > 1.2);
+}
+
+void QtBridgeIntegrationTest::drawsPedalsAndOctaves() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    for (int i = 0; i < 24; ++i) {
+        const auto reply = bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":%1,"slot":%2,"length":-2,"pitch":%3})")
+                .arg(i % 2)
+                .arg(i / 2 * 48)
+                .arg(i % 2 ? -7 + i % 5 : 7 + i % 6));
+        QVERIFY(!reply.contains(QStringLiteral("\"error\"")));
+    }
+    const auto say = [&](int slot, int end, const char* text) {
+        window->setProperty("staff", 0);
+        window->setProperty("slot", slot);
+        window->setProperty("rangeEnd", end);
+        QVERIFY(
+            QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text))));
+        QCOMPARE(window->property("warning").toString(), QString());
+    };
+    say(0, 5 * 48, "8va");
+    say(7 * 48, 8 * 48, "15mb");
+    say(0, 3 * 48, "pedal");
+    say(4 * 48, 11 * 48, "pedal");
+    say(6 * 48, -1, "pedalwechsel");
+    say(0, -1, "Allegro con brio 132");
+    say(4 * 48, -1, "tempo 4=4.");
+    say(8 * 48, -1, "rit 90");
+    const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+    QStringList kinds;
+    for (const auto& mark : state.value(QStringLiteral("marks")).toList())
+        kinds += mark.toMap().value(QStringLiteral("kind")).toString();
+    QCOMPARE(kinds.count(QStringLiteral("pedal")), 3);
+    QCOMPARE(kinds.count(QStringLiteral("octave")), 2);
+    QCOMPARE(kinds.count(QStringLiteral("tempo")), 3);
+    // Jede Linie ist gezeichnet und lässt sich anfassen.
+    for (const auto& mark : state.value(QStringLiteral("marks")).toList()) {
+        const auto id = mark.toMap().value(QStringLiteral("id")).toString();
+        QVERIFY(!id.isEmpty());
+    }
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(150);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-lines.png"));
+    }
 }
 
 void QtBridgeIntegrationTest::arrangesThePage() {

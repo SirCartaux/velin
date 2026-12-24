@@ -57,6 +57,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Ansicht unten rechts | Seite, Fortlaufend (alles in einer Zeile ohne Umbruch), Fokus oder Druckprobe wählen. Export und Druckprobe behalten die Seiten. Esc verlässt die Druckprobe. |
 | Klick auf Titel, Namen, Schlüssel, Vorzeichnung, Taktart, Taktzahl, Bogen oder Text | Element wählen. Ziehen verschiebt es frei und rastet an der ursprünglichen Lage, der Blattmitte, den Rändern und gleichen Zeichen ein. ⌘ schaltet das Einrasten ab, ⇧ hält die Achse. Pfeiltasten rücken fein, mit ⇧ grob. Entf löscht oder setzt zurück, Esc hebt die Wahl auf. |
 | Doppelklick oder Eingabe auf einem gewählten Element | Titel, Namen, Texte, Tempo und Dynamik direkt im Blatt schreiben. Tab wechselt zwischen Titel und Name. Schlüssel, Taktart und Tonart öffnen ihre Auswahl. |
+| `/pedal`, `/pedalwechsel`, `/ohne pedal` | Haltepedal über der Auswahl, sonst bis zum Taktende |
+| `/8va`, `/8vb`, `/15ma`, `/15mb`, `/loco` | Oktavlinie über der Auswahl. Vorhandene Noten behalten ihren Klang und rücken auf dem Blatt, neue klingen versetzt. |
+| `/tempo Allegro`, `/Groovig 96`, `/4.=60`, `/4=4.`, `/tempo primo` | Tempo in Worten, mit Notenwert, als Verhältnis zweier Werte oder zurück zum Anfang |
 | „Takte“ unten rechts, Umbruch, oder `/umbruch`, `/neue seite` | Zeile oder Seite ab dem Takt am Cursor beginnen, einen Takt in die Nachbarzeile schieben, eine Auswahl zusammenhalten oder alle Zeilen festhalten. Partitur und Auszüge brechen unabhängig um. |
 | „Seite einrichten …“ im selben Menü oder `/papier a4 quer`, `/notengröße 90`, `/rand 12` | Papierformat, Notengröße und Rand der gezeigten Ansicht |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |

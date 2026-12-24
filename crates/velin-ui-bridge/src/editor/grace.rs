@@ -76,7 +76,8 @@ pub(super) fn command(
     let score = &session.document().scores[0];
     let grid = TickGrid::new(score)?;
     let (bar, offset) = grid.locate(slot)?;
-    let concert = ensemble::concert(score, lane.staff);
+    let octaves = spans::Octaves::read(score, &grid)?.at(lane.staff, slot);
+    let concert = ensemble::concert(score, lane.staff).lifted(octaves);
     let line = score.staff_at(lane.staff);
     let line = line.ok_or("Diese Notenzeile gibt es nicht.")?;
     let event = lane.at(line, bar)?.iter().find(|e| e.offset == offset);

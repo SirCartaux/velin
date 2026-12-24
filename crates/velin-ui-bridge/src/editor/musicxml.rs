@@ -560,6 +560,10 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
     let mut divisions = 1_usize;
     let mut clefs: Vec<Vec<(usize, Clef)>> = vec![Vec::new(); part.staves];
     let mut wedges: HashMap<String, (usize, &str)> = HashMap::new();
+    let mut pedal: Option<usize> = None;
+    let staves = score.staves().skip(part.first).take(part.staves);
+    let staves: Vec<_> = staves.map(Staff::id).collect();
+    let mut octaves: HashMap<(usize, String), (usize, i64)> = HashMap::new();
     for (bar, measure) in measures(part).enumerate() {
         let start = grid.bounds()[bar];
         let length = grid.bounds()[bar + 1] - start;
@@ -694,9 +698,11 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     let at = ticks(at, divisions).map_or(0, |t| t + shift).min(length);
                     let slot = start + at;
                     if slot >= grid.end()
-                        && node
-                            .child("direction-type")
-                            .is_some_and(|t| t.child("wedge").is_none())
+                        && node.child("direction-type").is_some_and(|t| {
+                            !t.children.iter().any(|c| {
+                                matches!(c.name.as_str(), "wedge" | "pedal" | "octave-shift")
+                            })
+                        })
                     {
                         continue;
                     }
@@ -778,8 +784,55 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                 work.mark(kind, anchor, MarkScope::Default, text)?;
                             }
                             "metronome" | "segno" | "coda" => {}
-                            "pedal" => work.report.add("Pedalzeichen"),
-                            "octave-shift" => work.report.add("Oktavierungslinien"),
+                            "pedal" => {
+                                let sort = own.attribute("type").unwrap_or("");
+                                if matches!(sort, "stop" | "change" | "discontinue")
+                                    && let Some(from) = pedal.take().filter(|f| *f < slot)
+                                {
+                                    let anchor = MarkAnchor::TimeSpan {
+                                        start: grid.anchor(from)?,
+                                        end: grid.anchor(slot)?,
+                                    };
+                                    let none = MarkParameters::None;
+                                    work.mark(MarkKind::Pedal, anchor, instrument, none)?;
+                                }
+                                match sort {
+                                    "start" | "change" | "resume" => pedal = Some(slot),
+                                    "sostenuto" => work.report.add("Sostenutopedal"),
+                                    _ => {}
+                                }
+                            }
+                            "octave-shift" => {
+                                let staff = node.number::<usize>("staff").unwrap_or(1);
+                                let staff = staff.clamp(1, part.staves) - 1;
+                                let number = own.attribute("number").unwrap_or("1").to_owned();
+                                let size = own.attribute("size").unwrap_or("8");
+                                let by = if size == "15" { 2 } else { 1 };
+                                match own.attribute("type") {
+                                    Some("down") => {
+                                        octaves.insert((staff, number), (slot, by));
+                                    }
+                                    Some("up") => {
+                                        octaves.insert((staff, number), (slot, -by));
+                                    }
+                                    Some("stop") => {
+                                        let known = octaves.remove(&(staff, number));
+                                        let Some((from, by)) = known.filter(|o| o.0 < slot) else {
+                                            continue;
+                                        };
+                                        let anchor = MarkAnchor::TimeSpan {
+                                            start: grid.anchor(from)?,
+                                            end: grid.anchor(slot)?,
+                                        };
+                                        let scope = MarkScope::Staff {
+                                            staff_id: staves[staff],
+                                        };
+                                        let by = MarkParameters::Numeric(by);
+                                        work.mark(MarkKind::OctaveLine, anchor, scope, by)?;
+                                    }
+                                    _ => {}
+                                }
+                            }
                             _ => work.report.add("Weitere Zeichen"),
                         }
                     }
@@ -1673,7 +1726,7 @@ fn directions(
     let own = MarkScope::Instrument {
         instrument_id: part.id(),
     };
-    let emit = |out: &mut Out, body: &str, below: bool, slot: usize, sound: &str| {
+    let whole = |out: &mut Out, body: &str, below: bool, slot, sound: &str, staff: usize| {
         let place = if below { "below" } else { "above" };
         out.within(&format!("direction placement=\"{place}\""), |out| {
             out.within("direction-type", |out| {
@@ -1681,12 +1734,74 @@ fn directions(
                 Ok(())
             })?;
             out.leaf("offset", slot - bounds[bar]);
+            if staff > 0 {
+                out.leaf("staff", staff);
+            }
             if !sound.is_empty() {
                 out.line(&format!("<sound {sound}/>"));
             }
             Ok(())
         })
     };
+    let emit = |out: &mut Out, body: &str, below: bool, slot: usize, sound: &str| {
+        whole(out, body, below, slot, sound, 0)
+    };
+    // Linien in zeitlicher Folge, ein Ende vor dem nächsten Beginn.
+    let mut ends = Vec::new();
+    let pedals: Vec<_> = score
+        .marks
+        .iter()
+        .filter(|m| m.kind == MarkKind::Pedal && m.scope == own)
+        .filter_map(|m| match m.anchor {
+            MarkAnchor::TimeSpan { start, end } => Some((start, end)),
+            _ => None,
+        })
+        .collect();
+    for mark in &score.marks {
+        let MarkAnchor::TimeSpan { start, end } = mark.anchor else {
+            continue;
+        };
+        let (from, to) = (grid.position(start)?, grid.position(end)?);
+        match (mark.kind, &mark.parameters, mark.scope) {
+            (MarkKind::Hairpin, MarkParameters::Text(sign), scope) if scope == own => {
+                let kind = if sign == "<" {
+                    "crescendo"
+                } else {
+                    "diminuendo"
+                };
+                ends.push((to, 0, "<wedge type=\"stop\"/>".to_owned(), true, 0));
+                ends.push((from, 1, format!("<wedge type=\"{kind}\"/>"), true, 0));
+            }
+            (MarkKind::Pedal, _, scope) if scope == own => {
+                let staff = part.staves.len();
+                let line = |kind| format!("<pedal type=\"{kind}\" line=\"yes\"/>");
+                if !pedals.iter().any(|p| p.0 == end) {
+                    ends.push((to, 0, line("stop"), true, staff));
+                }
+                let change = pedals.iter().any(|p| p.1 == start);
+                let kind = if change { "change" } else { "start" };
+                ends.push((from, 1, line(kind), true, staff));
+            }
+            (MarkKind::OctaveLine, &MarkParameters::Numeric(by), MarkScope::Staff { staff_id }) => {
+                let Some(staff) = part.staves.iter().position(|s| s.id() == staff_id) else {
+                    continue;
+                };
+                let size = if by.abs() == 2 { 15 } else { 8 };
+                // „down“ heißt: unter dem Klang notiert.
+                let kind = if by > 0 { "down" } else { "up" };
+                let line = |kind| format!("<octave-shift type=\"{kind}\" size=\"{size}\"/>");
+                ends.push((to, 0, line("stop"), by < 0, staff + 1));
+                ends.push((from, 1, line(kind), by < 0, staff + 1));
+            }
+            _ => {}
+        }
+    }
+    ends.sort_by_key(|e| (e.0, e.1));
+    for (slot, _, body, below, staff) in ends {
+        if inside(slot) {
+            whole(out, &body, below, slot, "", staff)?;
+        }
+    }
     for (kind, body, sound) in form_marks(score, bar).into_iter().filter(|_| i == 0) {
         let slot = if kind { bounds[bar] } else { bounds[bar + 1] };
         emit(out, &body, false, slot, &sound)?;
@@ -1700,66 +1815,60 @@ fn directions(
             MarkParameters::Numeric(n) => n.to_string(),
             _ => String::new(),
         };
-        match (mark.kind, mark.anchor) {
-            (MarkKind::Hairpin, MarkAnchor::TimeSpan { start, end }) => {
-                let kind = if text == "&lt;" {
-                    "crescendo"
-                } else {
-                    "diminuendo"
-                };
-                let (start, end) = (grid.position(start)?, grid.position(end)?);
-                if inside(end) {
-                    emit(out, "<wedge type=\"stop\"/>", true, end, "")?;
-                }
-                if inside(start) {
-                    emit(out, &format!("<wedge type=\"{kind}\"/>"), true, start, "")?;
-                }
+        let (kind, MarkAnchor::Position { time }) = (mark.kind, mark.anchor) else {
+            continue;
+        };
+        let slot = grid.position(time)?;
+        if !inside(slot) {
+            continue;
+        }
+        match kind {
+            MarkKind::Dynamic => {
+                emit(
+                    out,
+                    &format!("<dynamics><{text}/></dynamics>"),
+                    true,
+                    slot,
+                    "",
+                )?;
             }
-            (kind, MarkAnchor::Position { time }) => {
-                let slot = grid.position(time)?;
-                if !inside(slot) {
+            MarkKind::Tempo if matches!(mark.parameters, MarkParameters::Numeric(_)) => {
+                let body = format!(
+                    "<metronome><beat-unit>quarter</beat-unit><per-minute>{text}</per-minute></metronome>"
+                );
+                emit(out, &body, false, slot, &format!("tempo=\"{text}\""))?;
+            }
+            MarkKind::Tempo | MarkKind::Text => {
+                let tempo = match velin_playback::tempo::parse(&text) {
+                    Some(tempo) if kind == MarkKind::Tempo => tempo.change(),
+                    _ => None,
+                };
+                let sound = match tempo {
+                    Some(velin_playback::tempo::Change::Rate(rate)) => {
+                        format!("tempo=\"{rate}\"")
+                    }
+                    _ => String::new(),
+                };
+                emit(out, &format!("<words>{text}</words>"), false, slot, &sound)?;
+            }
+            MarkKind::Expression => {
+                let body = format!("<words font-style=\"italic\">{text}</words>");
+                emit(out, &body, true, slot, "")?;
+            }
+            MarkKind::RehearsalMark => {
+                let text = if text.is_empty() {
+                    letter(score, mark)
+                } else {
+                    text
+                };
+                let body = format!("<rehearsal>{text}</rehearsal>");
+                emit(out, &body, false, slot, "")?;
+            }
+            MarkKind::ChordSymbol => {
+                let MarkParameters::Text(text) = &mark.parameters else {
                     continue;
-                }
-                match kind {
-                    MarkKind::Dynamic => {
-                        emit(
-                            out,
-                            &format!("<dynamics><{text}/></dynamics>"),
-                            true,
-                            slot,
-                            "",
-                        )?;
-                    }
-                    MarkKind::Tempo if matches!(mark.parameters, MarkParameters::Numeric(_)) => {
-                        let body = format!(
-                            "<metronome><beat-unit>quarter</beat-unit><per-minute>{text}</per-minute></metronome>"
-                        );
-                        emit(out, &body, false, slot, &format!("tempo=\"{text}\""))?;
-                    }
-                    MarkKind::Tempo | MarkKind::Text => {
-                        emit(out, &format!("<words>{text}</words>"), false, slot, "")?;
-                    }
-                    MarkKind::Expression => {
-                        let body = format!("<words font-style=\"italic\">{text}</words>");
-                        emit(out, &body, true, slot, "")?;
-                    }
-                    MarkKind::RehearsalMark => {
-                        let text = if text.is_empty() {
-                            letter(score, mark)
-                        } else {
-                            text
-                        };
-                        let body = format!("<rehearsal>{text}</rehearsal>");
-                        emit(out, &body, false, slot, "")?;
-                    }
-                    MarkKind::ChordSymbol => {
-                        let MarkParameters::Text(text) = &mark.parameters else {
-                            continue;
-                        };
-                        harmony(out, text, part.transposition, slot - bounds[bar])?;
-                    }
-                    _ => {}
-                }
+                };
+                harmony(out, text, part.transposition, slot - bounds[bar])?;
             }
             _ => {}
         }

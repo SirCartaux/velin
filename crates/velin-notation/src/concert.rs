@@ -31,6 +31,16 @@ impl Concert {
     pub const fn transposition(self) -> Transposition {
         self.0
     }
+    /// Dieselbe Anzeige unter einer Oktavlinie, die um so viele Oktaven
+    /// höher klingt, als sie zeigt.
+    #[must_use]
+    pub const fn lifted(self, octaves: i8) -> Self {
+        let by = octaves as i16;
+        Self(Transposition::new(
+            self.0.diatonic_steps() - 7 * by,
+            self.0.chromatic_semitones() - 12 * by,
+        ))
+    }
     /// Gezeigte Tonhöhe.
     ///
     /// # Errors

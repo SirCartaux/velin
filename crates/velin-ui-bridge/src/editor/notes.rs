@@ -100,13 +100,16 @@ struct Work<'a> {
     grid: TickGrid<'a>,
     edit: VoiceEdit<'a>,
     order: u64,
+    octaves: super::spans::Octaves,
 }
 impl<'a> Work<'a> {
     fn new(session: &'a DocumentSession) -> Result<Self> {
         let score = &session.document().scores[0];
+        let grid = TickGrid::new(score)?;
         Ok(Self {
             score,
-            grid: TickGrid::new(score)?,
+            octaves: super::spans::Octaves::read(score, &grid)?,
+            grid,
             edit: VoiceEdit::new(score),
             order: session
                 .revision()
@@ -119,8 +122,10 @@ impl<'a> Work<'a> {
         let line = self.score.staff_at(lane.staff);
         Ok(line.ok_or("Diese Notenzeile gibt es nicht.")?)
     }
-    fn concert(&self, lane: Lane) -> Concert {
-        ensemble::concert(self.score, lane.staff)
+    /// Anzeige an einer Stelle samt Oktavlinie.
+    fn concert(&self, lane: Lane, slot: usize) -> Concert {
+        let octaves = self.octaves.at(lane.staff, slot);
+        ensemble::concert(self.score, lane.staff).lifted(octaves)
     }
     /// Unveränderter Einsatz an einer Stelle.
     fn at(&self, lane: Lane, slot: usize) -> Result<Option<&'a Event>> {
@@ -321,15 +326,16 @@ fn entered(work: &Work<'_>, insert: &Insert, step: i8) -> Result<WrittenPitch> {
     let (bar, _) = work.grid.locate(insert.slot)?;
     let spans = work.spans(insert.lane, bar)?;
     let before = spans.iter().rev().filter(|s| s.0 < insert.slot);
-    let concert = work.concert(insert.lane);
     let previous = before
         .filter_map(|s| match &s.2.kind {
             EventKind::Chord { heads } => {
-                heads.iter().find(|h| height(concert, h) == i32::from(step))
+                let concert = work.concert(insert.lane, s.0);
+                let same = |h: &&NoteHead| height(concert, h) == i32::from(step);
+                heads.iter().find(same).map(|h| shown(concert, h))
             }
             EventKind::Rest(_) => None,
         })
-        .map(|h| shown(concert, h).alteration().numerator() as i8)
+        .map(|p| p.alteration().numerator() as i8)
         .next();
     let regular = key::alterations(work.score, bar).values()[step.rem_euclid(7) as usize];
     spell(step, insert.alter.or(previous).unwrap_or(regular))
@@ -342,7 +348,7 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
             lane: insert.lane,
             slot: insert.slot,
         };
-        let concert = work.concert(place.lane);
+        let concert = work.concert(place.lane, place.slot);
         let value = (insert.length, insert.dotted);
         let ticks = TickGrid::value(value.0, value.1)?;
         let written = match insert.pitch {
@@ -409,7 +415,7 @@ pub(super) fn write_spans(
 ) -> Result<()> {
     let names = ("chords.realize", "Akkorde ausschreiben", "Realize chords");
     run(session, names, |work| {
-        let concert = work.concert(lane);
+        let concert = ensemble::concert(work.score, lane.staff);
         for (slot, end, pitches) in spans {
             let own: std::result::Result<Vec<_>, _> =
                 pitches.iter().map(|p| concert.store(*p)).collect();
@@ -696,7 +702,6 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge) -> Result<()>
         "Move by semitone",
     );
     run(session, names, |work| {
-        let concert = work.concert(wanted.lane);
         let last = wanted.last.max(wanted.slot);
         let mut moves: Vec<(Vec<ObjectId>, NoteHead)> = Vec::new();
         for bar in work.grid.locate(wanted.slot)?.0..=work.grid.locate(last)?.0 {
@@ -708,6 +713,7 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge) -> Result<()>
                 if !(wanted.slot..=last).contains(&at) {
                     continue;
                 }
+                let concert = work.concert(wanted.lane, at);
                 let near = wanted.pitch.and_then(|pitch| {
                     let far = |h: &&NoteHead| height(concert, h).abs_diff(i32::from(pitch));
                     heads.iter().min_by_key(far).map(NoteHead::id)
@@ -760,7 +766,7 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
         let EventKind::Chord { heads } = &work.chosen(place)?.kind else {
             return Err("Pausen haben keine Tonhöhe.".into());
         };
-        let concert = work.concert(place.lane);
+        let concert = work.concert(place.lane, place.slot);
         let head = heads
             .iter()
             .min_by_key(|h| height(concert, h).abs_diff(i32::from(shift.pitch)))
@@ -809,7 +815,7 @@ pub(super) fn erase(session: &mut DocumentSession, place: Place, pitch: Option<i
         let event = work.chosen(place)?;
         let (bar, _) = work.grid.locate(place.slot)?;
         if let (EventKind::Chord { heads }, Some(pitch)) = (&event.kind, pitch) {
-            let concert = work.concert(place.lane);
+            let concert = work.concert(place.lane, place.slot);
             let single = heads.len() == 1;
             let head = heads
                 .iter()
