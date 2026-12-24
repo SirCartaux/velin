@@ -1,0 +1,517 @@
+//! Saiten, Bünde und Kapodaster. Der Klang einer Note steht fest, ihre Lage
+//! auf dem Griffbrett folgt daraus. Gespeichert wird nur die gewählte Saite.
+use super::notes::{Place, Shape, Work};
+use super::*;
+use std::borrow::Cow;
+use velin_format::xml::Node;
+use velin_layout::{Entry, Face};
+use velin_model::{StaffType, StringFret, Strings};
+use velin_notation::{EnharmonicPreference, KeyAlterations};
+
+const NONE: &str =
+    "Dieses Instrument hat kein Griffbrett. Gitarren, E-Bass und Ukulele haben eins.";
+
+/// Verschiebung der Schreibweise durch einen Kapodaster.
+fn interval(capo: u8) -> Transposition {
+    const STEPS: [i16; 13] = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6, 7];
+    let capo = capo.min(12);
+    Transposition::new(STEPS[usize::from(capo)], i16::from(capo))
+}
+fn less(from: Transposition, by: Transposition) -> Transposition {
+    Transposition::new(
+        from.diatonic_steps() - by.diatonic_steps(),
+        from.chromatic_semitones() - by.chromatic_semitones(),
+    )
+}
+fn capo(part: &Instrument) -> u8 {
+    part.strings.as_ref().map_or(0, |s| s.capo)
+}
+/// Transposition des Instruments ohne Kapodaster.
+pub(super) fn uncapped(part: &Instrument) -> Transposition {
+    less(part.transposition, interval(capo(part)))
+}
+/// Anteil des Kapodasters in einem Takt.
+pub(super) fn raised(score: &Score, staff: usize, bar: usize) -> Transposition {
+    let own = score.instrument_at(staff);
+    let own = own.filter(|p| score.change_at(p, bar).is_none());
+    interval(own.map_or(0, capo))
+}
+/// Transposition einer Zeile ohne Kapodaster.
+pub(super) fn pure(score: &Score, staff: usize, bar: usize) -> Transposition {
+    less(
+        score.transposition_at(staff, bar),
+        raised(score, staff, bar),
+    )
+}
+/// Saiten eines Instruments, eigene oder die üblichen.
+pub(super) fn strings(part: &Instrument) -> Option<Strings> {
+    let usual = || of_profile(&part.profile_id);
+    part.strings.clone().or_else(usual)
+}
+fn of_profile(id: &str) -> Option<Strings> {
+    let open = velin_instruments::strings(id);
+    (!open.is_empty()).then(|| Strings {
+        open: open.to_vec(),
+        frets: 24,
+        capo: 0,
+        fixed: false,
+    })
+}
+/// Zeilentyp einer neuen Tabulatur.
+pub(super) fn staff_type(part: &Instrument) -> Result<StaffType> {
+    let count = strings(part).ok_or(NONE)?.open.len();
+    let own = StaffType::new(StaffFamily::Tab, u8::try_from(count)?)?;
+    Ok(own.styled(150, false)?)
+}
+/// Gleicht die Linien der Tabulaturen an die Zahl der Saiten an.
+pub(super) fn fit(part: &mut Instrument) {
+    let Some(count) = strings(part).and_then(|s| u8::try_from(s.open.len()).ok()) else {
+        return;
+    };
+    for staff in &mut part.staves {
+        let track = staff.type_track.iter_mut().map(|c| &mut c.staff_type);
+        for own in track.chain([&mut staff.staff_type]) {
+            if own.family() == StaffFamily::Tab
+                && let Ok(new) = StaffType::new(StaffFamily::Tab, count)
+                && let Ok(new) = new.styled(own.spacing(), own.rhythm())
+            {
+                *own = new;
+            }
+        }
+    }
+}
+pub(super) fn describe(part: &Instrument, rhythm: bool) -> Value {
+    let own = strings(part);
+    json!({"rhythm":rhythm,"open":own.as_ref().map(|s| &s.open),"frets":own.as_ref().map(|s| s.frets),
+        "capo":capo(part),"fixed":own.is_some_and(|s| s.fixed)})
+}
+/// Griffbrett in einem Takt mit dem Bund, ab dem gezählt wird.
+struct Board {
+    /// Leere Saiten, ab dem Kapodaster gezählt.
+    open: Vec<u8>,
+    frets: u8,
+}
+impl Board {
+    fn new(own: &Strings) -> Self {
+        let from = if own.fixed { 0 } else { own.capo };
+        Self {
+            open: own.open.iter().map(|o| o + from).collect(),
+            frets: own.frets - from,
+        }
+    }
+    fn at(score: &Score, line: usize, bar: usize) -> Option<Self> {
+        let part = score.instrument_at(line)?;
+        let own = match score.change_at(part, bar) {
+            Some(change) => of_profile(&change.profile_id),
+            None => strings(part),
+        };
+        own.as_ref().map(Self::new)
+    }
+    fn places(&self, heads: &[NoteHead]) -> Vec<Option<(usize, u8)>> {
+        let notes = heads.iter().map(|h| {
+            let own = h.string_fret.map(|s| usize::from(s.string) - 1);
+            (midi(h).unwrap_or(u8::MAX), own)
+        });
+        velin_tuning::places(&self.open, self.frets, &notes.collect::<Vec<_>>())
+    }
+}
+fn midi(head: &NoteHead) -> Option<u8> {
+    let own = head.sounding.semitones();
+    u8::try_from(own.numerator().div_euclid(own.denominator())).ok()
+}
+/// Saite ab 1 und Bund je Kopf, wie die Tabulatur sie zeigt.
+pub(super) fn places(
+    score: &Score,
+    line: usize,
+    bar: usize,
+    heads: &[NoteHead],
+) -> Vec<Option<(usize, u8)>> {
+    let Some(board) = Board::at(score, line, bar) else {
+        return vec![None; heads.len()];
+    };
+    let own = board.places(heads).into_iter();
+    own.map(|p| p.map(|(string, fret)| (string + 1, fret)))
+        .collect()
+}
+/// Saite und Bund je Kopf eines Einsatzes.
+pub(super) fn of_event(
+    score: &Score,
+    event: &Event,
+    heads: &[NoteHead],
+) -> Vec<Option<(usize, u8)>> {
+    let line = score.staves().position(|s| s.id() == event.staff_id);
+    let bar = score.measures.iter();
+    let bar = bar.map(Measure::id).position(|m| m == event.measure_id);
+    match (line, bar) {
+        (Some(line), Some(bar)) => places(score, line, bar, heads),
+        _ => Vec::new(),
+    }
+}
+/// Griffangabe einer Note aus einer Datei.
+pub(super) fn read(note: &Node) -> Option<StringFret> {
+    let own = note.child("notations")?.child("technical")?;
+    let string = own.number::<u8>("string")?;
+    let fret = own.number::<u8>("fret")?;
+    ((1..=12).contains(&string) && fret <= 36).then_some(StringFret { string, fret })
+}
+/// Instrument mit so vielen Saiten, wie die Tabulatur Linien hat.
+pub(super) fn guess(part: &Node) -> &'static str {
+    let details = part.children.iter().flat_map(|m| m.all("attributes"));
+    let mut details = details.flat_map(|a| a.all("staff-details"));
+    match details.find_map(|d| d.number::<u8>("staff-lines").filter(|n| *n != 5)) {
+        Some(4) => "bass-guitar",
+        _ => "guitar-nylon",
+    }
+}
+/// Eine Stimme ohne ihre letzte Zeile, wenn diese eine Tabulatur ist. Dort
+/// stehen dieselben Noten ein zweites Mal.
+pub(super) fn untabbed(part: &Node) -> (Cow<'_, Node>, bool) {
+    let attributes = || part.children.iter().flat_map(|m| m.all("attributes"));
+    let staves = attributes().filter_map(|a| a.number::<usize>("staves"));
+    let last = staves.max().unwrap_or(1).to_string();
+    let tab = |c: &Node| c.value("sign") == Some("TAB") && c.attribute("number") == Some(&last);
+    if last == "1" || !attributes().any(|a| a.all("clef").any(tab)) {
+        return (Cow::Borrowed(part), false);
+    }
+    let mut own = part.clone();
+    for node in own.children.iter_mut().flat_map(|m| &mut m.children) {
+        if node.name == "note" && node.value("staff") == Some(&last) {
+            // Nur die erste Note eines Akkords rückt die Zeit weiter.
+            let still = node.child("chord").is_some() || node.child("grace").is_some();
+            let time = node.child("duration").filter(|_| !still).cloned();
+            *node = Node::new("forward", time.into_iter().collect());
+        }
+    }
+    for measure in &mut own.children {
+        let idle = |n: &Node| n.name == "forward" && n.children.is_empty();
+        measure.children.retain(|n| !idle(n));
+    }
+    (Cow::Owned(own), true)
+}
+/// Dasselbe Dokument ohne gekoppelte Zeilen, `None`, wenn es keine hat.
+pub(super) fn uncoupled(document: &Document) -> Option<Document> {
+    let score = document.scores.first()?;
+    if score.staves().all(|s| s.source.is_none()) {
+        return None;
+    }
+    let mut own = document.clone();
+    for part in &mut own.scores[0].instruments {
+        part.staves.retain(|s| s.source.is_none());
+    }
+    Some(own)
+}
+/// Macht aus einem Einsatz Zahlen auf Saiten.
+pub(super) fn dress(entry: &mut Entry, places: &[Option<(usize, u8)>], rhythm: bool) {
+    let rule = |string: usize| i8::try_from(2 * string).unwrap_or(0);
+    let lines = entry.rule.lines;
+    let first = velin_layout::Rule {
+        lines,
+        tab: Some(rhythm),
+        ..entry.rule
+    }
+    .first();
+    let old = std::mem::take(&mut entry.heads);
+    let held = std::mem::take(&mut entry.held);
+    entry.faces.clear();
+    let mut free = (0..usize::from(lines)).filter(|s| !places.contains(&Some((s + 1, 0))));
+    for ((step, _), place) in old.iter().zip(places) {
+        let string = match place {
+            Some((string, _)) => string - 1,
+            None => free.next().unwrap_or(0),
+        };
+        let own = first + rule(string);
+        if entry.heads.iter().any(|h| h.0 == own) {
+            continue;
+        }
+        entry.heads.push((own, 0));
+        let face = Face::Fret(place.map(|p| p.1), held.contains(step));
+        entry.faces.push((own, face));
+        entry.shows.push((own, velin_layout::Show::Never));
+    }
+    entry.ties.clear();
+    entry.entering.clear();
+    entry.signs.clear();
+    entry.fingers.clear();
+    entry.before.clear();
+    entry.after.clear();
+    entry.strokes = 0;
+    entry.cross = None;
+    entry.stem = Some(true);
+    entry.rolled = false;
+    entry.wrapped = false;
+    if !rhythm {
+        entry.bare = true;
+        entry.share = (0, 0);
+        entry.open = true;
+    }
+}
+
+/// Neue Stimmung der Saiten oder ein Kapodaster. Was fehlt, bleibt.
+#[derive(Deserialize)]
+pub(super) struct Wish {
+    staff: usize,
+    open: Option<Vec<u8>>,
+    frets: Option<u8>,
+    capo: Option<u8>,
+    /// Bundzahlen zählen weiter ab dem Sattel.
+    fixed: Option<bool>,
+    /// Beim Umstimmen bleiben die Bünde und der Klang folgt.
+    #[serde(default)]
+    keep_frets: bool,
+}
+pub(super) fn tune(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
+    let score = &session.document().scores[0];
+    let missing = "Diese Notenzeile gibt es nicht.";
+    let part = score.instrument_at(wish.staff).ok_or(missing)?;
+    let index = score.instruments.iter().position(|p| p.id() == part.id());
+    let old = strings(part).ok_or(NONE)?;
+    let mut new = old.clone();
+    if let Some(open) = &wish.open {
+        new.open.clone_from(open);
+    }
+    new.frets = wish.frets.unwrap_or(new.frets);
+    new.capo = wish.capo.unwrap_or(new.capo);
+    new.fixed = wish.fixed.unwrap_or(new.fixed);
+    if !new.is_valid() {
+        return Err("Möglich sind 1 bis 12 Saiten, 1 bis 36 Bünde und ein Kapodaster bis zum zwölften Bund.".into());
+    }
+    if new == old {
+        return Ok(());
+    }
+    let same = wish.keep_frets && new.open.len() == old.open.len();
+    let changes: Vec<_> = (0..score.measures.len())
+        .map(|bar| score.change_at(part, bar).is_some())
+        .collect();
+    let (before, after) = (Board::new(&old), Board::new(&new));
+    super::switch::write(
+        session,
+        index.ok_or(missing)?,
+        "Saiten stimmen",
+        |part, _| {
+            if same {
+                for staff in &mut part.staves {
+                    for (bar, measure) in staff.measures.iter_mut().enumerate() {
+                        if changes[bar] {
+                            continue;
+                        }
+                        for event in measure.voices.voices.iter_mut().flatten() {
+                            if let EventKind::Chord { heads } = &mut event.kind {
+                                follow(heads, &before, &after)?;
+                            }
+                        }
+                    }
+                }
+            }
+            let base = uncapped(part);
+            let by = interval(new.capo);
+            part.transposition = Transposition::new(
+                base.diatonic_steps() + by.diatonic_steps(),
+                base.chromatic_semitones() + by.chromatic_semitones(),
+            );
+            if let Some(range) = &mut part.playing_range
+                && new.open != old.open
+            {
+                let pitch =
+                    |n: u8| Rational64::new(i64::from(n), 1).map(|n| SoundingPitch::new(n, 0));
+                let low = new.open.iter().min().copied().unwrap_or(40);
+                let high = new.open.iter().max().copied().unwrap_or(64);
+                let (low, high) = (pitch(low)?, pitch((high + new.frets).min(127))?);
+                range.extended = SoundingRange::new(low, high);
+                range.simple = SoundingRange::new(low, range.simple.high);
+            }
+            part.strings = Some(new);
+            fit(part);
+            Ok(())
+        },
+    )
+}
+/// Köpfe behalten Saite und Bund und klingen nach der neuen Stimmung.
+fn follow(heads: &mut [NoteHead], before: &Board, after: &Board) -> Result<()> {
+    let places = before.places(heads);
+    for (head, place) in heads.iter_mut().zip(places) {
+        let Some((string, fret)) = place else {
+            continue;
+        };
+        head.string_fret = Some(StringFret {
+            string: u8::try_from(string + 1)?,
+            fret,
+        });
+        let by = i16::from(after.open[string]) - i16::from(before.open[string]);
+        if by == 0 {
+            continue;
+        }
+        let way = interval(u8::try_from(by.abs())?);
+        let way = match by < 0 {
+            true => Transposition::new(-way.diatonic_steps(), -way.chromatic_semitones()),
+            false => way,
+        };
+        let mut written = velin_notation::transpose_by_interval(head.written, way)?;
+        if written.alteration().numerator().abs() > 1 {
+            let key = KeyAlterations::NEUTRAL;
+            written = velin_notation::respell(written, key, EnharmonicPreference::Key)?;
+        }
+        head.written = written;
+        let sound = head.sounding;
+        let semitones = sound
+            .semitones()
+            .checked_add(Rational64::new(i64::from(by), 1)?)?;
+        head.sounding = SoundingPitch::new(semitones, sound.fine_millicents());
+    }
+    Ok(())
+}
+
+/// Ein Bund auf einer Saite. Steht dort schon ein Ton, ändert er sich.
+#[derive(Deserialize)]
+pub(super) struct Press {
+    #[serde(flatten)]
+    lane: Lane,
+    slot: usize,
+    length: i8,
+    #[serde(default)]
+    dotted: u8,
+    tuplet: Option<Shape>,
+    /// Saite ab 1.
+    string: usize,
+    /// Bund, wie die Tabulatur ihn zählt.
+    fret: u8,
+}
+pub(super) fn press(session: &mut DocumentSession, wish: &Press) -> Result<()> {
+    let names = ("event.fret", "Bund eingeben", "Enter fret");
+    super::notes::run(session, names, |work| {
+        let (lane, slot) = (wish.lane, wish.slot);
+        let bar = work.grid.locate(slot)?.0;
+        let board = Board::at(work.score, lane.staff, bar).ok_or(NONE)?;
+        let string = wish.string.checked_sub(1).filter(|s| *s < board.open.len());
+        let string = string.ok_or("Diese Saite gibt es nicht.")?;
+        if wish.fret > board.frets {
+            return Err(format!("Das Griffbrett endet am Bund {}.", board.frets).into());
+        }
+        let midi = board.open[string] + wish.fret;
+        let written = super::notes::played(work, lane, slot, &[midi], "")?[0];
+        let place = Place { lane, slot };
+        let known = work.at(lane, slot)?.and_then(|e| match &e.kind {
+            EventKind::Chord { heads } => Some((e.id(), heads)),
+            EventKind::Rest(_) => None,
+        });
+        let here = |heads: &[NoteHead]| {
+            let own = board.places(heads).into_iter();
+            own.zip(heads)
+                .find(|(p, _)| p.is_some_and(|p| p.0 == string))
+                .map(|(_, h)| h.id())
+        };
+        let twin = known.and_then(|(_, heads)| {
+            let concert = work.concert(lane, slot);
+            let wanted = concert.show(written).ok().map(super::written_height);
+            let old = here(heads);
+            let mut others = heads.iter().filter(|h| Some(h.id()) != old);
+            others.find(|h| Some(height(concert, h)) == wanted)
+        });
+        if twin.is_some() {
+            return Err("Dieser Ton steht im Akkord schon auf einer anderen Saite.".into());
+        }
+        let mut stay = Vec::new();
+        if let Some((_, heads)) = known {
+            // Die übrigen Töne bleiben, wo sie stehen.
+            for (place, head) in board.places(heads).into_iter().zip(heads) {
+                if let Some((s, fret)) = place.filter(|p| p.0 != string) {
+                    stay.push((work.edit.chain(head.id()), s, fret));
+                }
+            }
+        }
+        let old = known.and_then(|(event, heads)| Some((event, here(heads)?)));
+        let chain = if let Some((event, old)) = old {
+            let chain = work.edit.chain(old);
+            let new = work.head(place, event, written)?;
+            work.change(lane, &chain, |e| {
+                super::notes::adopt(e, &chain, &new);
+            })?;
+            chain
+        } else {
+            let value = (wish.length, wish.dotted);
+            super::notes::set(work, place, value, wish.tuplet, &[written])?;
+            let events = work.edit.events(lane, bar)?;
+            let offset = work.grid.locate(slot)?.1;
+            let event = events.iter().find(|e| e.offset == offset);
+            let EventKind::Chord { heads } = &event.ok_or("Kein Einsatz gewählt")?.kind else {
+                return Err("Kein Einsatz gewählt".into());
+            };
+            let own = heads.iter().find(|h| h.written == written);
+            work.edit.chain(own.ok_or("Kein Einsatz gewählt")?.id())
+        };
+        stay.push((chain, string, wish.fret));
+        for (chain, string, fret) in stay {
+            hold(work, lane, &chain, string, fret)?;
+        }
+        Ok(())
+    })
+}
+/// Schreibt die Saite an alle verbundenen Köpfe.
+fn hold(
+    work: &mut Work<'_>,
+    lane: Lane,
+    chain: &[ObjectId],
+    string: usize,
+    fret: u8,
+) -> Result<()> {
+    let own = StringFret {
+        string: u8::try_from(string + 1)?,
+        fret,
+    };
+    work.change(lane, chain, |e| {
+        if let EventKind::Chord { heads } = &mut e.kind {
+            let mut all = heads.iter_mut().filter(|h| chain.contains(&h.id()));
+            all.by_ref().for_each(|h| h.string_fret = Some(own));
+        }
+    })
+}
+
+/// Setzt einen Ton auf eine andere Saite, sein Klang bleibt.
+#[derive(Deserialize)]
+pub(super) struct Shift {
+    #[serde(flatten)]
+    lane: Lane,
+    slot: usize,
+    pitch: i32,
+    /// Saiten nach unten, negativ nach oben.
+    by: i32,
+}
+pub(super) fn shift(session: &mut DocumentSession, wish: &Shift) -> Result<()> {
+    let names = ("event.string", "Saite wechseln", "Change string");
+    super::notes::run(session, names, |work| {
+        let (lane, slot) = (wish.lane, wish.slot);
+        let bar = work.grid.locate(slot)?.0;
+        let board = Board::at(work.score, lane.staff, bar).ok_or(NONE)?;
+        let event = work.at(lane, slot)?.ok_or("Kein Einsatz gewählt")?;
+        let EventKind::Chord { heads } = &event.kind else {
+            return Err("Eine Pause liegt auf keiner Saite.".into());
+        };
+        let concert = work.concert(lane, slot);
+        let places = board.places(heads);
+        let own = heads.iter().position(|h| height(concert, h) == wish.pitch);
+        let own = own.ok_or("Wähle zuerst einen Ton.")?;
+        let sound = midi(&heads[own]).ok_or("Dieser Ton liegt auf keiner Saite.")?;
+        let step = wish.by.signum();
+        let mut string = places[own].map_or(-1, |p| p.0 as i32);
+        // Die nächste freie Saite, auf der dieser Ton liegt.
+        let target = loop {
+            string += step;
+            let next = usize::try_from(string).ok();
+            let Some(next) = next.filter(|s| *s < board.open.len()) else {
+                return Err("In dieser Richtung liegt der Ton auf keiner freien Saite.".into());
+            };
+            let fret = sound.checked_sub(board.open[next]);
+            let taken = places.iter().flatten().any(|p| p.0 == next);
+            if let Some(fret) = fret.filter(|f| *f <= board.frets && !taken) {
+                break (next, fret);
+            }
+        };
+        for (i, place) in places.iter().enumerate() {
+            let place = if i == own { Some(target) } else { *place };
+            if let Some((string, fret)) = place {
+                let chain = work.edit.chain(heads[i].id());
+                hold(work, lane, &chain, string, fret)?;
+            }
+        }
+        Ok(())
+    })
+}

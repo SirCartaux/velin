@@ -151,12 +151,16 @@ fn flowing(
     let gone: Vec<_> = old.filter(|id| !kept(*id)).collect();
     let keys = score.staves().flat_map(|s| &s.key_track).map(|k| k.anchor);
     let parts = score.instruments.iter().flat_map(|p| &p.change_lane);
+    let types = score.staves().flat_map(|s| &s.type_track);
     if keys
         .chain(parts.map(|c| c.start))
         .filter_map(|anchor| anchor.measure_id())
+        .chain(types.map(|c| c.measure_id))
         .any(|m| gone.contains(&m))
     {
-        return Err("Ein Tonart- oder Instrumentenwechsel läge danach mitten im Takt.".into());
+        return Err(
+            "Ein Wechsel von Tonart, Instrument oder Linien läge danach mitten im Takt.".into(),
+        );
     }
     let ends = [first, last].map(|bar| score.measures[bar].id());
     let main = velin_command::RedistributeMeasuresCommand::new(

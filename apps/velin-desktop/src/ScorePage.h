@@ -164,6 +164,8 @@ class ScorePage final : public QQuickPaintedItem {
     qreal staffY(int row, int staff) const;
     /// Schweigende Zeilen fehlen in einzelnen Systemen.
     bool isHidden(int row, int staff) const;
+    /// Ober- und Unterkante eines Taktstrichs um die Mitte einer Zeile.
+    std::pair<qreal, qreal> reach(int bar, int staff) const;
     qreal rowEnd(int row) const;
     /// Takte eines Systems: erster Takt und Anzahl.
     struct System {

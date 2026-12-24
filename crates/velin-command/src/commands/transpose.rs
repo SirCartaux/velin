@@ -195,12 +195,6 @@ impl TransposeCommand {
                             .show(head.written)
                             .map_err(|e| issue(format!("{e}."), "Prüfe die Tonhöhe."))?;
                         let name = pitch_name(shown);
-                        if head.string_fret.is_some() {
-                            return Err(issue(
-                                format!("{name} ist an Saite und Bund gebunden."),
-                                "Entferne zuerst die Griffangabe.",
-                            ));
-                        }
                         let target = match operation {
                             TransposeOperation::Interval {
                                 interval,

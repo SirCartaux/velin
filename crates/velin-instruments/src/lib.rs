@@ -282,6 +282,16 @@ const HANDS: &[Beat] = &[
     beat("Triangel offen", 81, -4, 'd', 1, 'O', 1),
     beat("Triangel gedämpft", 80, -4, 'x', 1, 'P', 1),
 ];
+/// Leere Saiten eines Instruments mit Bünden ab Saite 1, sonst nichts.
+#[must_use]
+pub fn strings(id: &str) -> &'static [u8] {
+    match id {
+        "guitar-nylon" | "guitar-steel" | "electric-guitar" => &[64, 59, 55, 50, 45, 40],
+        "bass-guitar" => &[43, 38, 33, 28],
+        "ukulele" => &[69, 64, 60, 67],
+        _ => &[],
+    }
+}
 /// Schläge eines Profils, bei Instrumenten mit Tonhöhe keine.
 #[must_use]
 pub fn beats(id: &str) -> &'static [Beat] {

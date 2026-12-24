@@ -312,6 +312,10 @@ qreal ScorePage::rowEnd(int row) const {
 qreal ScorePage::staffY(int row, int staff) const {
     return m_layout.at(row).lines.at(staff);
 }
+std::pair<qreal, qreal> ScorePage::reach(int bar, int staff) const {
+    const auto rule = m_geometry.at(bar)[QStringLiteral("rules")].toArray().at(staff).toArray();
+    return {rule.at(0).toDouble(-2) * sp, rule.at(1).toDouble(2) * sp};
+}
 bool ScorePage::isHidden(int row, int staff) const {
     return m_layout.at(row).hidden.contains(staff);
 }
@@ -383,14 +387,34 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             for (int i = -2; i <= 2; ++i)
                 stroke(lines, {from, y + i * sp}, {to, y + i * sp}, 0.1 * sp * m_frame.weight);
         };
+        const bool plain = head[QStringLiteral("rules")].toArray().isEmpty();
+        // Eigene Linien können in jedem Takt andere sein. In einer Tabulatur
+        // zeichnet sie der Takt, weil Zahlen sie unterbrechen.
+        for (int k = 0; !plain && k < count; ++k) {
+            const auto bar = m_geometry.at(first + k);
+            const auto rule = bar[QStringLiteral("rules")].toArray().at(staff).toArray();
+            const qreal inner = bar[QStringLiteral("left")].toDouble();
+            const bool gap = bar[QStringLiteral("gap")].toDouble() > 0;
+            const qreal start =
+                k == 0 ? left
+                : gap  ? inner
+                       : m_geometry.at(first + k - 1)[QStringLiteral("right")].toDouble();
+            const bool own = rule.at(3).toInt() > 0 && bar[QStringLiteral("block")].toInt(1) == 1;
+            const qreal stop = own ? inner : bar[QStringLiteral("right")].toDouble();
+            for (const auto& height : rule.at(2).toArray())
+                if (stop > start)
+                    stroke(lines, {start, y + height.toDouble() * sp},
+                           {stop, y + height.toDouble() * sp}, 0.1 * sp * m_frame.weight);
+        }
         // In einem waagerechten Rahmen setzen die Linien aus.
-        for (int k = 1; k < count; ++k)
+        for (int k = 1; plain && k < count; ++k)
             if (const auto bar = m_geometry.at(first + k);
                 bar[QStringLiteral("gap")].toDouble() > 0) {
                 ruled(m_geometry.at(first + k - 1)[QStringLiteral("right")].toDouble());
                 from = bar[QStringLiteral("left")].toDouble();
             }
-        ruled(end);
+        if (plain)
+            ruled(end);
         // Wechselt eine Zeile den Schlüssel, nennt ihn jeder Takt selbst.
         const auto look = [&](int bar) {
             return m_geometry.at(bar)[QStringLiteral("clefs")].toArray().at(staff).toObject();
@@ -419,11 +443,15 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             const auto signs = own.isEmpty() ? bar[QStringLiteral("key_glyphs")].toArray()
                                              : own.at(staff).toArray();
             QPainterPath key;
+            const auto rules = bar[QStringLiteral("rules")].toArray();
+            const auto rows = rules.at(staff)[2].toArray();
+            const qreal step =
+                rows.size() > 1 ? (rows.at(1).toDouble() - rows.at(0).toDouble()) * sp / 2 : sp / 2;
             for (const auto& item : signs) {
                 const auto g = item.toArray();
                 appendGlyph(key, g.at(0).toString(),
                             bar[QStringLiteral("key_x")].toDouble() + g.at(1).toDouble(),
-                            y + (g.at(2).toDouble() + shift) * sp / 2);
+                            y + (g.at(2).toDouble() + shift) * step);
             }
             add(named("key", staff, first + k), key);
             if (bar[QStringLiteral("changed")].toBool() && !m_frame.large && line.meter)
@@ -450,10 +478,19 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             add(named("meter", own.first(), first + k), grow.map(meterPath(bar, at.y())));
         }
     }
-    const qreal top = staffY(row, 0);
-    if (shown.size() > 1)
-        stroke(lines, {left, top - 2 * sp}, {left, staffY(row, staves - 1) + 2 * sp},
+    // Obere und untere Enden der Striche folgen den Linien beider Zeilen.
+    const auto above = [&](int bar, int staff) {
+        return staffY(row, staff) + reach(bar, staff).first;
+    };
+    const auto below = [&](int bar, int staff) {
+        return staffY(row, staff) + reach(bar, staff).second;
+    };
+    const auto joint = [&](int bar, qreal at) {
+        stroke(lines, {at, above(bar, shown.first())}, {at, below(bar, shown.last())},
                0.16 * sp * m_frame.weight);
+    };
+    if (shown.size() > 1)
+        joint(first, left);
     for (int k = 0; k < count; ++k) {
         const auto bar = m_geometry.at(first + k);
         const qreal x = bar[QStringLiteral("right")].toDouble();
@@ -475,15 +512,13 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             }
         }
         if (k > 0 && shown.size() > 1 && bar[QStringLiteral("gap")].toDouble() > 0) {
-            const qreal at = bar[QStringLiteral("left")].toDouble();
-            stroke(lines, {at, top - 2 * sp}, {at, staffY(row, staves - 1) + 2 * sp},
-                   0.16 * sp * m_frame.weight);
+            joint(first + k, bar[QStringLiteral("left")].toDouble());
         }
         const bool close = bar[QStringLiteral("close")].toBool();
         const auto wall = [&](qreal at, qreal width) {
             for (auto [from, to] : m_frame.lines)
                 if (visible(from, to))
-                    stroke(lines, {at, staffY(row, from) - 2 * sp}, {at, staffY(row, to) + 2 * sp},
+                    stroke(lines, {at, above(first + k, from)}, {at, below(first + k, to)},
                            width * sp);
         };
         const auto dots = [&](qreal at) {
@@ -512,8 +547,8 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                 for (auto [from, to] : m_frame.lines) {
                     if (!visible(from, to))
                         continue;
-                    const qreal low = staffY(row, to) + 2 * sp;
-                    qreal at = staffY(row, from) - 2 * sp;
+                    const qreal low = below(first + k, to);
+                    qreal at = above(first + k, from);
                     for (at += dotted ? 0.5 * sp : 0; at < low; at += dotted ? sp : 0.8 * sp) {
                         if (dotted)
                             lines.addEllipse(QPointF(x, at), 0.16 * sp, 0.16 * sp);
@@ -533,8 +568,8 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         // Eine Klammer um ein einziges übriges Instrument entfällt.
         if (!visible(group.from, group.to) || (!group.brace && group.from == group.to))
             continue;
-        const qreal from = staffY(row, group.from) - 2 * sp;
-        const qreal to = staffY(row, group.to) + 2 * sp;
+        const qreal from = above(first, group.from);
+        const qreal to = below(first, group.to);
         if (group.brace) {
             QPainterPath brace;
             appendGlyph(brace, QStringLiteral("\uE000"), 0, 0);
@@ -552,8 +587,8 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
     }
     // Zwei Schrägstriche trennen das System vom vorigen derselben Seite.
     if (m_frame.divider > 0 && shown.size() > 1 && row > 0 && m_layout.at(row - 1).page == page) {
-        const qreal above = m_layout.at(row - 1).lines.constLast() + 2 * sp;
-        const qreal middle = (above + staffY(row, 0) - 2 * sp) / 2;
+        const qreal foot = m_layout.at(row - 1).lines.constLast() + 2 * sp;
+        const qreal middle = (foot + staffY(row, 0) - 2 * sp) / 2;
         QPainterPath symbol;
         appendGlyph(symbol, QStringLiteral("\uE007"), 0, 0);
         const auto box = symbol.boundingRect();
@@ -588,7 +623,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             continue;
         const qreal at = k ? m_geometry.at(first + k)[QStringLiteral("left")].toDouble() : left;
         QPainterPath number;
-        number.addText(at - 2, top - 37, font(QStringLiteral("Inter"), 12),
+        number.addText(at - 2, staffY(row, 0) - 37, font(QStringLiteral("Inter"), 12),
                        QString::number(bar[QStringLiteral("number")].toInt()));
         add(QStringLiteral("number/") + bar[QStringLiteral("id")].toString(), number);
     }
@@ -613,6 +648,18 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
         const auto g = item.toArray();
         appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp,
                     y + g.at(2).toDouble() * sp);
+    }
+    for (const auto& item : bar[QStringLiteral("numbers")].toArray()) {
+        const auto g = item.toArray();
+        auto face = font(QStringLiteral("Inter"), 100);
+        face.setWeight(QFont::Medium);
+        QPainterPath text;
+        text.addText(0, 0, face, g.at(0).toString());
+        const auto box = text.boundingRect();
+        const qreal size = 1.95 * sp / 100;
+        const QTransform place(size, 0, 0, size, x + g.at(1).toDouble() * sp,
+                               y + g.at(2).toDouble() * sp);
+        path.addPath(place.map(text.translated(-box.center())));
     }
     // Vorschläge stehen in 70 % Größe.
     for (const auto& item : bar[QStringLiteral("small")].toArray()) {

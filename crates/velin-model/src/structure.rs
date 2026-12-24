@@ -259,6 +259,27 @@ pub enum StaffFamily {
 pub struct StaffType {
     family: StaffFamily,
     line_count: u8,
+    /// Abstand der Linien in Prozent des üblichen.
+    #[serde(default = "usual_spacing", skip_serializing_if = "is_usual_spacing")]
+    spacing: u8,
+    /// Tabulatur mit Hälsen, Balken und Pausen statt reiner Bundzahlen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rhythm: bool,
+}
+const fn usual_spacing() -> u8 {
+    100
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_usual_spacing(spacing: &u8) -> bool {
+    *spacing == 100
+}
+/// Anderer Zeilentyp ab einem Takt.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct StaffTypeChange {
+    /// Takt, an dessen Anfang der Typ beginnt.
+    pub measure_id: ObjectId,
+    /// Neuer Typ.
+    pub staff_type: StaffType,
 }
 
 impl StaffType {
@@ -269,7 +290,12 @@ impl StaffType {
     /// Liefert [`ModelError::InvalidStaffLineCount`] außerhalb von 1 bis 16.
     pub fn new(family: StaffFamily, line_count: u8) -> Result<Self, ModelError> {
         if (1..=16).contains(&line_count) {
-            Ok(Self { family, line_count })
+            Ok(Self {
+                family,
+                line_count,
+                spacing: 100,
+                rhythm: false,
+            })
         } else {
             Err(ModelError::InvalidStaffLineCount(line_count))
         }
@@ -285,6 +311,33 @@ impl StaffType {
     #[must_use]
     pub const fn line_count(self) -> u8 {
         self.line_count
+    }
+    /// Abstand der Linien in Prozent des üblichen.
+    #[must_use]
+    pub const fn spacing(self) -> u8 {
+        self.spacing
+    }
+    /// Ob eine Tabulatur Hälse, Balken und Pausen zeigt.
+    #[must_use]
+    pub const fn rhythm(self) -> bool {
+        self.rhythm
+    }
+    /// Derselbe Typ mit anderem Abstand und Rhythmusbild.
+    ///
+    /// # Errors
+    ///
+    /// Liefert [`ModelError::InvalidStaffLineCount`] außerhalb von 50 bis 250
+    /// Prozent.
+    pub fn styled(self, spacing: u8, rhythm: bool) -> Result<Self, ModelError> {
+        if (50..=250).contains(&spacing) {
+            Ok(Self {
+                spacing,
+                rhythm,
+                ..self
+            })
+        } else {
+            Err(ModelError::InvalidStaffLineCount(spacing))
+        }
     }
 }
 
@@ -329,6 +382,9 @@ pub struct Staff {
     /// Zeilenattribute bleiben gespeichert; die Ereignisse werden aus der
     /// Quelle aufgelöst.
     pub source: Option<ObjectId>,
+    /// Weitere Zeilentypen ab späteren Takten, nach Takten geordnet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub type_track: Vec<StaffTypeChange>,
 }
 
 impl Staff {
@@ -343,7 +399,21 @@ impl Staff {
             clef_track: Vec::new(),
             key_track: Vec::new(),
             source: None,
+            type_track: Vec::new(),
         }
+    }
+    /// Zeilentyp in einem Takt, gezählt ab 0.
+    #[must_use]
+    pub fn type_at(&self, bar: usize) -> StaffType {
+        if self.type_track.is_empty() {
+            return self.staff_type;
+        }
+        let bars = self.measures.iter().take(bar + 1).rev();
+        let mut own = bars.filter_map(|m| {
+            let mut track = self.type_track.iter();
+            track.find(|c| c.measure_id == m.measure_id)
+        });
+        own.next().map_or(self.staff_type, |c| c.staff_type)
     }
 
     /// Gibt die Identität der Zeile zurück.
@@ -429,6 +499,9 @@ pub struct Instrument {
     /// Schläge eines Schlagwerksets, sonst nichts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kit: Option<Kit>,
+    /// Eigene Saiten und Kapodaster, sonst gelten die des Profils.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strings: Option<crate::Strings>,
 }
 
 impl Instrument {
@@ -453,6 +526,7 @@ impl Instrument {
             sound_channel: None,
             solo: false,
             kit: None,
+            strings: None,
         }
     }
 

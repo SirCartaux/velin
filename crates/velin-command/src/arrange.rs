@@ -237,6 +237,7 @@ fn write(
             );
             copy.accidental = head.accidental;
             copy.look = head.look;
+            copy.string_fret = head.string_fret;
             rebind(&mut copy, head, kit)?;
             copies.insert((head.id(), part.to), copy.id());
             match &mut event.kind {

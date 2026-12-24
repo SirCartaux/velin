@@ -4473,3 +4473,284 @@ fn ms279_the_tuning_is_measurable() {
     let bad = e.request(br#"{"op":"tuning","reference":300}"#);
     assert!(bad["error"].is_string());
 }
+/// Zahlen einer Tabulaturzeile je Takt als Text und Saite ab 1.
+fn frets(e: &mut Editor, line: usize, bar: usize) -> Vec<(String, usize)> {
+    let view = e.snapshot().unwrap();
+    let bars = view["bars"].as_array().unwrap().len();
+    let rule = view["bars"][bar]["rules"][line].clone();
+    let own = view["plans"][bars * line + bar]["numbers"].clone();
+    let own = own.as_array().cloned().unwrap_or_default().into_iter();
+    own.map(|n| {
+        let near = |l: &Value| (l.as_f64().unwrap() - n[2].as_f64().unwrap()).abs() < 0.1;
+        let string = rule[2].as_array().unwrap().iter().position(near).unwrap();
+        (n[0].as_str().unwrap().to_owned(), string + 1)
+    })
+    .collect()
+}
+fn guitar(count: usize) -> Editor {
+    let mut e = new(count, "4/4", &["guitar-nylon"]);
+    ok(
+        &mut e,
+        json!({"op":"ensemble","action":"couple","index":0,"tab":true}),
+    );
+    e
+}
+fn fret(e: &mut Editor, slot: usize, string: usize, fret: u8) {
+    ok(
+        e,
+        json!({"op":"fret","staff":1,"slot":slot,"string":string,"fret":fret,"length":-2}),
+    );
+}
+fn keys(e: &Editor) -> Vec<u8> {
+    heard(e).iter().map(|n| n.midi).collect()
+}
+fn at(text: &str, string: usize) -> (String, usize) {
+    (text.to_owned(), string)
+}
+/// MS-071: Schlagwerk ab Takt 4 einlinig, ab Takt 8 wieder fünflinig.
+#[test]
+fn ms071_the_lines_change_and_return() {
+    let mut e = new(9, "4/4", &["drumset", "piano"]);
+    for bar in 0..9 {
+        put(&mut e, 0, bar * 4 * Q, 5, -2);
+        put(&mut e, 1, bar * 4 * Q, 0, -2);
+    }
+    let sound = keys(&e);
+    let columns = |e: &mut Editor| -> Vec<_> {
+        let bars = state(e)["bars"].as_array().unwrap().clone();
+        bars.iter().map(|b| b["columns"].clone()).collect()
+    };
+    let before = columns(&mut e);
+    ok(
+        &mut e,
+        json!({"op":"rule","staff":0,"slot":12 * Q,"last":28 * Q - 1,"lines":1}),
+    );
+    let lines = |e: &mut Editor| -> Vec<_> {
+        let bars = state(e)["bars"].as_array().unwrap().clone();
+        let count = |b: &Value| b["rules"][0][2].as_array().unwrap().len();
+        bars.iter().map(count).collect()
+    };
+    assert_eq!(lines(&mut e), [5, 5, 5, 1, 1, 1, 1, 5, 5]);
+    assert_eq!(columns(&mut e), before);
+    assert_eq!(keys(&e), sound);
+    // Das Klavier darunter behält seine fünf Linien.
+    assert_eq!(
+        state(&mut e)["bars"][4]["rules"][1][2]
+            .as_array()
+            .unwrap()
+            .len(),
+        5
+    );
+    let mut again = reopened(&mut e);
+    assert_eq!(lines(&mut again), [5, 5, 5, 1, 1, 1, 1, 5, 5]);
+    // Beim Löschen rückt der Wechsel auf den nächsten Takt.
+    ok(&mut e, json!({"op":"removebar","bar":3,"full":true}));
+    assert_eq!(lines(&mut e), [5, 5, 5, 1, 1, 1, 5, 5]);
+    ok(&mut e, json!({"op":"undo"}));
+    // Eingefügte Takte gehören zum Bereich davor.
+    ok(&mut e, json!({"op":"extend","after":4,"count":1}));
+    assert_eq!(lines(&mut e), [5, 5, 5, 1, 1, 1, 1, 1, 5, 5]);
+    // MusicXML nennt die Linienzahl an denselben Stellen.
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut back = Editor::new().unwrap();
+    ok(&mut back, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(lines(&mut back), [5, 5, 5, 1, 1, 1, 1, 1, 5, 5]);
+}
+/// MS-182: Drei Linien mit eigenem Abstand, zweimal verwendet.
+#[test]
+fn ms182_a_staff_of_three_wide_lines() {
+    let mut e = new(2, "4/4", &["violin", "viola"]);
+    put(&mut e, 0, 0, 8, -2);
+    let wish = |staff: usize| json!({"op":"rule","staff":staff,"slot":0,"lines":3,"spacing":150});
+    ok(&mut e, wish(0));
+    ok(&mut e, wish(1));
+    let mut again = reopened(&mut e);
+    let view = again.snapshot().unwrap();
+    for line in 0..2 {
+        assert_eq!(
+            view["bars"][0]["rules"][line],
+            json!([-1.5, 1.5, [-1.5, 0., 1.5], 0])
+        );
+    }
+    // Ein Kopf auf der oberen Linie wandert mit ihr nach außen.
+    let glyphs = view["plans"][0]["glyphs"].as_array().unwrap();
+    let head = glyphs.iter().find(|g| g[0] == "\u{e0a4}").unwrap();
+    assert_eq!(head[2], -1.5);
+    assert!(e.request(br#"{"op":"rule","staff":0,"slot":0,"lines":0}"#)["error"].is_string());
+}
+/// MS-067: Eine gekoppelte Zeile zeigt dieselben Noten und klingt nicht mit.
+#[test]
+fn ms067_a_coupled_staff_is_the_same_music() {
+    let mut e = new(2, "4/4", &["violin"]);
+    put(&mut e, 0, 0, 4, 0);
+    ok(&mut e, json!({"op":"ensemble","action":"couple","index":0}));
+    let pitches = |e: &mut Editor| -> Vec<_> {
+        let events = state(e)["events"].as_array().unwrap().clone();
+        events
+            .iter()
+            .map(|v| (v["staff"].clone(), v["pitches"][0].clone()))
+            .collect()
+    };
+    assert_eq!(
+        pitches(&mut e),
+        [(json!(0), json!(4)), (json!(1), json!(4))]
+    );
+    ok(
+        &mut e,
+        json!({"op":"move","staff":1,"slot":0,"pitch":4,"delta":2}),
+    );
+    assert_eq!(
+        pitches(&mut e),
+        [(json!(0), json!(6)), (json!(1), json!(6))]
+    );
+    assert_eq!(keys(&e), [71]);
+    put(&mut e, 1, 4 * Q, 0, 0);
+    assert_eq!(keys(&e), [71, 60]);
+    // Ein eigener Schlüssel ändert nur die Ansicht der zweiten Zeile.
+    ok(
+        &mut e,
+        json!({"op":"clef","staff":1,"slot":0,"text":"bass"}),
+    );
+    assert_eq!(keys(&reopened(&mut e)), [71, 60]);
+    ok(
+        &mut e,
+        json!({"op":"ensemble","action":"unstaff","index":0}),
+    );
+    assert_eq!(keys(&e), [71, 60]);
+}
+/// MS-183 bis MS-186: Tabulatur, Bundzahlen, Saitenwechsel und Stil.
+#[test]
+fn ms183_ms184_ms185_ms186_numbers_on_strings() {
+    let mut e = guitar(2);
+    // Leere hohe E-Saite, klingend E4, geschrieben eine Oktave höher.
+    ok(
+        &mut e,
+        json!({"op":"insert","staff":0,"slot":0,"pitch":9,"length":-2}),
+    );
+    assert_eq!(frets(&mut e, 1, 0), [at("0", 1)]);
+    assert_eq!(keys(&e), [64]);
+    fret(&mut e, Q, 1, 12);
+    assert_eq!(frets(&mut e, 1, 0), [at("0", 1), at("12", 1)]);
+    assert_eq!(keys(&e), [64, 76]);
+    // E4 von der leeren ersten auf den fünften Bund der zweiten Saite.
+    let move_to = |by: i32| json!({"op":"string","staff":1,"slot":0,"pitch":9,"by":by});
+    ok(&mut e, move_to(1));
+    assert_eq!(frets(&mut e, 1, 0), [at("5", 2), at("12", 1)]);
+    assert_eq!(keys(&e), [64, 76]);
+    assert!(
+        e.request(move_to(-2).to_string().as_bytes())
+            .get("error")
+            .is_none()
+    );
+    ok(&mut e, move_to(1));
+    // Ein Akkord nimmt freie Saiten, dieselbe Saite wird ersetzt.
+    fret(&mut e, 2 * Q, 2, 1);
+    fret(&mut e, 2 * Q, 3, 0);
+    fret(&mut e, 2 * Q, 2, 3);
+    assert_eq!(frets(&mut e, 1, 0)[2..].len(), 2);
+    assert_eq!(keys(&e)[2..], [55, 62]);
+    let plan = |e: &mut Editor| e.snapshot().unwrap()["plans"][2].clone();
+    let before = frets(&mut e, 1, 0);
+    // Reine Zahlen kennen weder Hals noch Pause.
+    let stems = |plan: &Value| {
+        let lines = plan["lines"].as_array().unwrap().iter();
+        lines.filter(|l| l[0] == l[2]).count()
+    };
+    let plain = plan(&mut e);
+    assert_eq!(
+        (stems(&plain), plain["glyphs"].as_array().unwrap().len()),
+        (0, 0)
+    );
+    ok(
+        &mut e,
+        json!({"op":"rule","staff":1,"slot":0,"rhythm":true}),
+    );
+    let full = plan(&mut e);
+    assert_eq!(
+        (stems(&full), full["glyphs"].as_array().unwrap().len()),
+        (3, 1)
+    );
+    assert_eq!(frets(&mut e, 1, 0), before);
+    assert_eq!(frets(&mut reopened(&mut e), 1, 0), before);
+    // Über die Datei für andere Programme bleiben Saite und Bund erhalten.
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert!(text.contains("<string>2</string>") && text.contains("<fret>5</fret>"));
+}
+/// MS-187 und MS-188: Kapodaster mit und ohne verschobene Bundzahlen.
+#[test]
+fn ms187_ms188_a_capo_keeps_the_sound() {
+    let mut e = guitar(1);
+    fret(&mut e, 0, 1, 2);
+    fret(&mut e, Q, 2, 5);
+    let sound = keys(&e);
+    assert_eq!(sound, [66, 64]);
+    let height = |e: &mut Editor| state(e)["events"][0]["pitches"][0].clone();
+    let sounding = height(&mut e);
+    ok(&mut e, json!({"op":"strings","staff":1,"capo":2}));
+    assert_eq!(keys(&e), sound);
+    assert_eq!(frets(&mut e, 1, 0), [at("0", 1), at("3", 2)]);
+    // Klingende Ansicht wie zuvor, gegriffene einen Ganzton tiefer.
+    assert_eq!(height(&mut e), sounding);
+    ok(&mut e, json!({"op":"lens","written":true}));
+    assert_eq!(
+        height(&mut e).as_i64().unwrap(),
+        sounding.as_i64().unwrap() - 1
+    );
+    ok(&mut e, json!({"op":"lens","written":false}));
+    // Ohne Verschiebung stehen wieder die ursprünglichen Zahlen da.
+    ok(&mut e, json!({"op":"strings","staff":1,"fixed":true}));
+    assert_eq!(frets(&mut e, 1, 0), [at("2", 1), at("5", 2)]);
+    let mut again = reopened(&mut e);
+    assert_eq!(frets(&mut again, 1, 0), [at("2", 1), at("5", 2)]);
+    assert_eq!(keys(&again), sound);
+}
+/// MS-189: Die tiefe E-Saite auf D, alle anderen bleiben.
+#[test]
+fn ms189_drop_d_moves_one_string() {
+    let mut e = guitar(2);
+    for (i, string) in (1..=6).enumerate() {
+        fret(&mut e, i * Q, string, 0);
+    }
+    assert_eq!(keys(&e), [64, 59, 55, 50, 45, 40]);
+    let open = [64, 59, 55, 50, 45, 38];
+    ok(
+        &mut e,
+        json!({"op":"strings","staff":1,"open":open,"keep_frets":true}),
+    );
+    assert_eq!(keys(&e), open);
+    assert_eq!(frets(&mut e, 1, 1)[1], at("0", 6));
+    ok(&mut e, json!({"op":"undo"}));
+    // Ohne diesen Wunsch bleibt der Klang und der Bund folgt.
+    ok(&mut e, json!({"op":"strings","staff":1,"open":open}));
+    assert_eq!(keys(&e), [64, 59, 55, 50, 45, 40]);
+    assert_eq!(frets(&mut e, 1, 1)[1], at("2", 6));
+    fret(&mut e, 6 * Q, 6, 0);
+    assert_eq!(keys(&reopened(&mut e)).last(), Some(&38));
+}
+/// Eine fremde Datei mit Noten und Tabulatur klingt nicht doppelt.
+#[test]
+fn a_foreign_tablature_is_coupled_again() {
+    let note = |staff: u8, more: &str| {
+        format!(
+            "<note><pitch><step>E</step><octave>4</octave></pitch><duration>4</duration><voice>{staff}</voice><type>whole</type><staff>{staff}</staff>{more}</note>"
+        )
+    };
+    let place = "<notations><technical><string>2</string><fret>5</fret></technical></notations>";
+    let text = format!(
+        "<score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Gitarre</part-name></score-part></part-list><part id=\"P1\"><measure number=\"1\"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves><clef number=\"1\"><sign>G</sign><line>2</line></clef><clef number=\"2\"><sign>TAB</sign></clef></attributes>{}<backup><duration>4</duration></backup>{}</measure></part></score-partwise>",
+        note(1, place),
+        note(2, place)
+    );
+    let path = sheet_file(&text);
+    let mut e = Editor::new().unwrap();
+    let reply = ok(&mut e, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert!(reply.to_string().contains("Tabulatur neu"), "{reply}");
+    assert_eq!(keys(&e), [64]);
+    assert_eq!(frets(&mut e, 1, 0), [at("5", 2)]);
+}

@@ -13,6 +13,7 @@ mod files;
 mod fonts;
 mod form;
 mod frames;
+mod fret;
 mod grace;
 mod harp;
 mod heads;
@@ -40,6 +41,7 @@ mod recovery;
 mod repeats;
 mod rests;
 mod rich;
+mod rules;
 mod signs;
 mod sounds;
 mod spaces;
@@ -377,6 +379,14 @@ enum Request {
     },
     /// Wechselt das Instrument ab einem Takt.
     Switch(switch::Wish),
+    /// Linienzahl und Abstand einer Zeile, auch nur für einige Takte.
+    Rule(rules::Wish),
+    /// Stimmung der Saiten und Kapodaster.
+    Strings(fret::Wish),
+    /// Bund auf einer Saite.
+    Fret(fret::Press),
+    /// Derselbe Ton auf einer anderen Saite.
+    String(fret::Shift),
     /// Druck und Wirkung einer angesagten Spielweise.
     Voicing(expression::Voicing),
     /// Kammerton und Stimmung des Stücks.
@@ -793,6 +803,10 @@ impl Editor {
             Request::Repeats { on } => self.linear = !on,
             Request::Mix(change) => self.mix(&change)?,
             Request::Switch(wish) => switch::apply(&mut self.session, &wish)?,
+            Request::Rule(wish) => rules::apply(&mut self.session, &wish)?,
+            Request::Strings(wish) => fret::tune(&mut self.session, &wish)?,
+            Request::Fret(wish) => fret::press(&mut self.session, &wish)?,
+            Request::String(wish) => fret::shift(&mut self.session, &wish)?,
             Request::Voicing(wish) => expression::voicing(&mut self.session, &wish)?,
             Request::Tuning(wish) => mixer::tune(&mut self.session, &wish)?,
             Request::Rack(change) => self.rack(change)?,

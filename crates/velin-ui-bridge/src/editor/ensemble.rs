@@ -38,6 +38,12 @@ pub(super) enum Change {
     Staff {
         index: usize,
     },
+    /// Eine Zeile mit denselben Noten wie die erste, als Noten oder Tabulatur.
+    Couple {
+        index: usize,
+        #[serde(default)]
+        tab: bool,
+    },
     /// Entfernt die unterste Zeile samt ihren Noten.
     Unstaff {
         index: usize,
@@ -65,6 +71,11 @@ pub(super) fn clef(clef: StaffClef) -> Clef {
 }
 /// Notation im Klang des Instruments, das eine Zeile in einem Takt spielt.
 pub(super) fn concert(score: &Score, staff: usize, bar: usize) -> Concert {
+    // Reine Oktaven bleiben auch mit Kapodaster geschrieben.
+    let own = Concert::new(fret::pure(score, staff, bar));
+    if own.transposition() == Transposition::IDENTITY {
+        return Concert::new(fret::raised(score, staff, bar));
+    }
     Concert::new(score.transposition_at(staff, bar))
 }
 
@@ -114,6 +125,12 @@ fn build(profile: &Profile, score: &Score) -> Result<(Instrument, MixerTrack)> {
         part.staves.push(staff);
     }
     Ok((part, MixerTrack::new(channel, profile.name, target)))
+}
+/// Zeile, aus der eine Zeile ihre Noten nimmt, sonst sie selbst.
+pub(super) fn source(score: &Score, line: usize) -> usize {
+    let own = score.staff_at(line).and_then(|s| s.source);
+    let place = |id| score.staves().position(|s| s.id() == id);
+    own.and_then(place).unwrap_or(line)
 }
 fn view_staves(instruments: &[Instrument]) -> Vec<ViewStaff> {
     let staves = instruments.iter().flat_map(|i| &i.staves);
@@ -337,6 +354,45 @@ pub(super) fn change(session: &mut DocumentSession, change: Change) -> Result<()
             fits(&all.instruments)?;
             "Zeile hinzufügen"
         }
+        Change::Couple { index, tab } => {
+            let part = all.instruments.get_mut(index).ok_or(missing)?;
+            if part.kit.is_some() {
+                return Err("Schlagwerk bleibt auf einer Zeile.".into());
+            }
+            if part.staves.len() >= MOST {
+                return Err(format!("Ein Instrument hat höchstens {MOST} Zeilen.").into());
+            }
+            let first = part.staves.first().ok_or(missing)?;
+            let kind = match tab {
+                true => fret::staff_type(part)?,
+                false => StaffType::new(StaffFamily::Standard, 5)?,
+            };
+            let mut staff = Staff::new(id()?, part.id(), kind);
+            staff.source = Some(first.id());
+            for change in first
+                .clef_track
+                .iter()
+                .take(if tab { 1 } else { usize::MAX })
+            {
+                let clef = if tab { Clef::TabStandard } else { change.clef };
+                staff
+                    .clef_track
+                    .push(ClefChange::new(id()?, change.anchor, clef));
+            }
+            for change in &first.key_track {
+                let own = KeyChange::new(id()?, change.anchor, change.signature.clone());
+                staff.key_track.push(own);
+            }
+            let bars = score.measures.iter();
+            staff.measures = bars.map(|m| StaffMeasure::empty(m.id())).collect();
+            part.staves.push(staff);
+            fits(&all.instruments)?;
+            if tab {
+                "Tabulatur koppeln"
+            } else {
+                "Zeile koppeln"
+            }
+        }
         Change::Unstaff { index } => {
             let part = all.instruments.get_mut(index).ok_or(missing)?;
             if part.staves.len() < 2 {
@@ -406,7 +462,7 @@ pub(super) fn list(doc: &Document, lens: &Lens) -> Value {
         };
         json!({
             "name": name.0, "long": part.long_name, "short": part.short_name,
-            "profile": part.profile_id, "staves": part.staves.len(), "kept": kept.contains(&part.id()), "above": above.contains(&part.id()), "meterless": meterless.contains(&part.id()),
+            "profile": part.profile_id, "strings": fret::strings(part).is_some(), "staves": part.staves.len(), "kept": kept.contains(&part.id()), "above": above.contains(&part.id()), "meterless": meterless.contains(&part.id()),
             "style": place::style(doc, &part.id()),
             "range": part.playing_range.map(|r| [r.extended.low, r.extended.high].map(|p| p.semitones().numerator() / p.semitones().denominator())),
             "bars": (0..score.measures.len()).filter(sounds).count()
@@ -522,7 +578,8 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
         let from = staves.len();
         for (k, staff) in part.staves.iter().enumerate() {
             let first = staff.clef_track.first().ok_or(message)?;
-            let look = clefs::look(first.clef, part.transposition).ok_or(message)?;
+            let look = clefs::look(first.clef, fret::uncapped(part)).ok_or(message)?;
+            let tab = rules::rule(staff.staff_type).tab;
             // Eingabe beginnt bei C4, im Bassbereich eine Oktave tiefer.
             let home = match &part.kit {
                 Some(kit) => kit::home(kit),
@@ -539,8 +596,16 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
                 "sounds": part.transposition.chromatic_semitones(),
                 "hands": profile(&part.profile_id).is_some_and(|p| p.staves.len() > 1)
             });
-            if meterless.contains(&part.id()) {
+            if meterless.contains(&part.id()) || staff.source.is_some() && tab.is_some() {
                 row["meterless"] = true.into();
+            }
+            if staff.source.is_some() {
+                row["coupled"] = true.into();
+            }
+            if let Some(rhythm) = tab {
+                row["tab"] = fret::describe(part, rhythm);
+            } else if fret::strings(part).is_some() {
+                row["board"] = fret::describe(part, false);
             }
             if let Some(kit) = &part.kit {
                 row["kit"] = kit::describe(kit)?;

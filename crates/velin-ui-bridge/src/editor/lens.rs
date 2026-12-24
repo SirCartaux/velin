@@ -249,6 +249,12 @@ impl Editor {
                 }
             }
         }
+        if !["clef", "rule", "ensemble", "couple"].contains(&op.as_str())
+            && let Some(line) = request["staff"].as_u64()
+        {
+            // Eine gekoppelte Zeile zeigt fremde Noten, geändert werden diese.
+            request["staff"] = ensemble::source(score, usize::try_from(line)?).into();
+        }
         if let Some(voice) = voice
             && request.get("staff").is_some()
         {
@@ -257,7 +263,7 @@ impl Editor {
         if !self.lens.written
             || !matches!(
                 op.as_str(),
-                "insert" | "move" | "erase" | "nudge" | "respell"
+                "insert" | "move" | "erase" | "nudge" | "respell" | "string"
             )
         {
             return Ok(request);

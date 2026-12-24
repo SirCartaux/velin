@@ -8,6 +8,8 @@
 //! Grenzen: keine MIDI- oder Audiogeräte. Die Anzeigeordnung darf den
 //! Klangwert nicht verändern.
 #![forbid(unsafe_code)]
+mod strings;
+pub use strings::places;
 use velin_model::{Temperament, Tuning};
 
 /// Abweichung der zwölf Töne über dem Grundton von der gleichstufigen

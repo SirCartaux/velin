@@ -48,7 +48,7 @@ Window {
         const s=frame.staves[Math.min(l,frame.staves.length-1)]
         if(s.parts===1)return s.name
         const hand=s.hands ? ["Rechte Hand","Linke Hand","Pedal","Zeile 4"][s.part]:"Zeile "+(s.part+1)
-        return s.parts===frame.staves.length ? hand:s.name+", "+(s.part<2 ? hand.toLowerCase().replace("hand","Hand"):hand)
+        return s.parts===frame.staves.length ? hand:s.name+", "+(s.part<2 ? hand.replace("Rechte","rechte").replace("Linke","linke"):hand)
     }
     function selectLine(l) {
         rangeEnd=-1; voice=0
@@ -61,6 +61,74 @@ Window {
     }
     // Der Blick zeigt die Partitur oder einen Auszug, klingend oder geschrieben.
     // Höhe der Mittellinie, nach einem Schlüsselwechsel je Takt verschieden.
+    // Linien einer Zeile in einem Takt, Abstände in Zwischenräumen.
+    function ruleOf(l,bar) {
+        const own=((stateData.bars[bar] || {}).rules || [])[l], rows=own ? own[2]:[-2,-1,0,1,2]
+        return {lines:rows.length,gap:rows.length>1 ? rows[1]-rows[0]:1,rhythm:!!own && own[3]>1}
+    }
+    // Halbe Höhe des Auswahlrahmens.
+    function reachOf(l,tick) {
+        const own=ruleOf(l,barOf(Math.max(0,Math.min(tick,stateData.end-1))))
+        return Math.max(32,(own.lines-1)*own.gap*14/3+14)
+    }
+    // Griffbrett: Saiten der gewählten Tabulatur oder ihrer Quelle.
+    readonly property var strung: line.tab || null
+    readonly property var board: strung || line.board || null
+    property int stringAt: 1
+    property var fretted: null
+    readonly property var chosenPlace: selected && selected.strings && chosenPitch!==null ? selected.strings[selected.pitches.indexOf(chosenPitch)]:null
+    // Höhe einer Saite gegen die Zeilenmitte.
+    function stringY(l,bar,number) { const own=ruleOf(l,bar); return ((number-1)-(own.lines-1)/2)*own.gap*28/3 }
+    function pickString(by) { stringAt=Math.max(1,Math.min(strung.open.length,stringAt+by)) }
+    function pressFret(tick,number,length_,dots) {
+        if(tick>=stateData.end){warning="Ende des Stücks";return false}
+        const own=eventAt(staff,voice,tick)
+        if(!send({op:"fret",staff:staff,voice:voice,slot:tick,string:number,length:own ? own.length:length,dotted:own ? own.dotted:dotted,tuplet:!own && triplet ? ratio:null,fret:length_}))return false
+        if(preview)warning=velinBridge.play(tick,1,staff)
+        const now=eventAt(staff,voice,tick), at=now && now.strings ? now.strings.findIndex(s=>s && s[0]===number):-1
+        if(at>=0)step=now.pitches[at]
+        return true
+    }
+    // Zwei Ziffern kurz nacheinander ergeben einen Bund ab 10.
+    function typeFret(digit) {
+        const now=Date.now(), old=fretted
+        if(old && now-old.time<900 && old.fret>0 && old.staff===staff && old.fret*10+digit<=strung.frets){
+            const next=slot
+            if(pressFret(old.slot,old.string,old.fret*10+digit))fretted=null
+            slot=next
+            return
+        }
+        const tick=slot, number=!writing && chosenPlace ? chosenPlace[0]:stringAt
+        if(!writing && !selected){warning="Mit N beginnst du zu schreiben. Ziffern sind Bünde.";return}
+        if(writing && rest){writeAt(staff,slot,0,true,true);return}
+        if(!pressFret(tick,number,digit))return
+        stringAt=number
+        fretted={staff:staff,slot:tick,string:number,fret:digit,time:now}
+        if(writing){const own=eventAt(staff,voice,tick);slot=Math.min(stateData.end,tick+(own ? own.ticks:stride))}
+    }
+    function shiftString(by) {
+        if(chosenPitch===null){warning="Wähle zuerst eine Note.";return}
+        if(send({op:"string",staff:staff,voice:voice,slot:slot,pitch:chosenPitch,by:by}) && chosenPlace)stringAt=chosenPlace[0]
+    }
+    // Tasten einer Tabulatur. Was hier nicht steht, wirkt wie überall.
+    function fretKey(event) {
+        const key=event.key, shift=event.modifiers & Qt.ShiftModifier
+        if(key>=Qt.Key_0 && key<=Qt.Key_9 && !shift)typeFret(key-Qt.Key_0)
+        else if(key===Qt.Key_Up || key===Qt.Key_Down){
+            const by=key===Qt.Key_Up ? -1:1
+            if(writing){
+                // Mit der Umschalttaste kommt die nächste Saite zum selben Griff.
+                if(shift && fretted){slot=fretted.slot;stringAt=fretted.string;fretted=null}
+                pickString(by)
+            } else if(shift)shiftString(by)
+            else return false
+        }
+        else if(writing && (key===Qt.Key_Plus || key===Qt.Key_Minus))length=Math.max(-6,Math.min(0,length+(key===Qt.Key_Plus ? 1:-1)))
+        else return false
+        return true
+    }
+    // Eigene Linienarten, in allen Stücken verfügbar.
+    property var ownRules: []
     function middleOf(l,bar) {
         const own=(stateData.bars[bar].clefs || [])[l]
         return own ? own.middle:frame.staves[l].middle
@@ -446,7 +514,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
     function copyNotes() {
         if(block || skip.length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
@@ -1508,7 +1576,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning="Hier lässt sich kein weiteres Fenster öffnen."
     }
-    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,recent:recent,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -1521,7 +1589,7 @@ Window {
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
         padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
         pagesOpen=own.overview ?? pagesOpen; timeOpen=own.timeline ?? timeOpen; timeFolded=own.timeFolded ?? timeFolded; timeWidth=own.timeWidth ?? timeWidth
-        keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces
+        keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules
         if(own.timeMeta && own.timeMeta.length===4)timeMeta=own.timeMeta
         midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
@@ -1876,7 +1944,7 @@ Window {
             ListView {
                 id:parts
                 objectName:"ensembleParts"
-                width:448; height:Math.max(76,ensembleDialog.height-438); clip:true
+                width:448; height:Math.max(76,ensembleDialog.height-478); clip:true
                 boundsBehavior:Flickable.StopAtBounds
                 ScrollBar.vertical:ScrollBar {}
                 model:ensembleDialog.rows
@@ -1922,6 +1990,12 @@ Window {
                 Tool {objectName:"staffLess";y:2;text:"−";hint:"Unterste Zeile mit ihren Noten entfernen";enabled:ensembleDialog.part.staves>1;onClicked:ensembleDialog.change({action:"unstaff",index:ensembleDialog.current})}
                 Text {objectName:"staffCount";width:18;height:36;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;text:ensembleDialog.part.staves || 1;color:root.ink;font.pixelSize:14}
                 Tool {objectName:"staffMore";y:2;text:"+";hint:"Eine unabhängige Zeile darunter";enabled:!!ensembleDialog.part.range && ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"staff",index:ensembleDialog.current})}
+            }
+            Row {
+                spacing:2
+                Text {width:152;height:32;verticalAlignment:Text.AlignVCenter;text:"Dieselben Noten auch als";color:root.muted;font.pixelSize:13}
+                Tool {objectName:"coupleStaff";text:"Notenzeile";hint:"Zweite Ansicht derselben Noten, klingt nur einmal";enabled:!!ensembleDialog.part.range && ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"couple",index:ensembleDialog.current})}
+                Tool {objectName:"coupleTab";text:"Tabulatur";hint:"Bundzahlen zu denselben Noten (/tabulatur)";visible:!!ensembleDialog.part.strings;enabled:ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"couple",index:ensembleDialog.current,tab:true})}
             }
             Rectangle {width:448;height:1;color:root.separator}
             FormField {
@@ -2645,6 +2719,160 @@ Window {
                 }
             }
             Text { width:400; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning || "Gilt für die eingebauten Klänge und den Audioexport, ab dem nächsten Start der Wiedergabe. a′ trifft immer den Kammerton." }
+        }
+    }
+    // Linienzahl und Abstand einer Zeile, ab einem Takt oder für die Auswahl.
+    Popup {
+        id: rulePanel
+        objectName: "rulePanel"
+        width: 392; padding: 14
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        onOpened: {root.warning="";ruleName.clear();ruleLess.forceActiveFocus()}
+        onClosed: area.forceActiveFocus()
+        readonly property var own: root.ruleOf(root.staff,root.barOf(Math.min(root.slot,root.stateData.end-1)))
+        readonly property int wide: Math.round(own.gap*100)
+        readonly property bool tab: !!root.strung
+        readonly property bool chosen: root.rangeEnd>root.slot || !!root.block
+        readonly property int first: root.barOf(root.block ? root.block.slot:root.slot)
+        readonly property int last: root.barOf(Math.max(0,root.region().end-1))
+        readonly property var known: root.ownRules.find(r=>r.lines===own.lines && r.spacing===wide)
+        function change(wish) {
+            const area=root.region(), hold=root.block, end=root.rangeEnd
+            const all=[]
+            for(let l=area.staff;l<=area.to;++l)all.push(Object.assign({op:"rule",staff:l,slot:area.slot},chosen ? {last:area.end-1}:{},wish))
+            root.warning=""
+            root.send({op:"each",list:all})
+            root.block=hold; root.rangeEnd=end
+        }
+        function keep() {
+            const name=ruleName.text.trim()
+            if(!name)return
+            root.ownRules=root.ownRules.filter(r=>r.name!==name).concat([{name:name,lines:own.lines,spacing:wide}])
+            ruleName.clear()
+        }
+        contentItem: Column {
+            spacing: 8
+            Text { width:364; elide:Text.ElideRight; text:"Notenlinien, "+root.lineName(root.staff); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Text { width:364; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:rulePanel.chosen ? (rulePanel.last>rulePanel.first ? root.barTitle(rulePanel.first)+" bis "+root.barTitle(rulePanel.last):"Nur "+root.barTitle(rulePanel.first)):rulePanel.first>0 ? "Ab "+root.barTitle(rulePanel.first)+". Mit einer Auswahl nur in ihren Takten.":"Ab dem Anfang. Mit einer Auswahl nur in ihren Takten." }
+            Row {
+                spacing: 2
+                Text { width:92; height:32; verticalAlignment:Text.AlignVCenter; text:"Linien"; color:root.ink; font.pixelSize:14 }
+                Tool { id:ruleLess; objectName:"ruleLess"; text:"−"; hint:"Eine Linie weniger"; enabled:!rulePanel.tab && rulePanel.own.lines>1; onClicked:rulePanel.change({lines:rulePanel.own.lines-1}) }
+                Text { objectName:"ruleLines"; width:48; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:rulePanel.own.lines; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"ruleMore"; text:"+"; hint:"Eine Linie mehr"; enabled:!rulePanel.tab && rulePanel.own.lines<10; onClicked:rulePanel.change({lines:rulePanel.own.lines+1}) }
+            }
+            Row {
+                spacing: 2
+                Text { width:92; height:32; verticalAlignment:Text.AlignVCenter; text:"Abstand"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"gapLess"; text:"−"; hint:"Linien enger"; enabled:rulePanel.own.lines>1 && rulePanel.wide>50; onClicked:rulePanel.change({spacing:Math.max(50,rulePanel.wide-10)}) }
+                Text { objectName:"ruleGap"; width:48; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:rulePanel.wide+" %"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"gapMore"; text:"+"; hint:"Linien weiter"; enabled:rulePanel.own.lines>1 && rulePanel.wide<250; onClicked:rulePanel.change({spacing:Math.min(250,rulePanel.wide+10)}) }
+            }
+            Row {
+                visible: rulePanel.tab
+                spacing: 2
+                Text { width:92; height:32; verticalAlignment:Text.AlignVCenter; text:"Zeigt"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"tabPlain"; text:"Nur Bünde"; chosen:!rulePanel.own.rhythm; onClicked:rulePanel.change({rhythm:false}) }
+                Tool { objectName:"tabFull"; text:"Bünde und Rhythmus"; chosen:rulePanel.own.rhythm; onClicked:rulePanel.change({rhythm:true}) }
+            }
+            Flow {
+                visible: !rulePanel.tab
+                width: 364; spacing: 2
+                Repeater {
+                    model: [{name:"Fünf Linien",lines:5,spacing:100},{name:"Eine Linie",lines:1,spacing:100}].concat(root.ownRules)
+                    delegate: Tool { required property int index; required property var modelData; objectName:"rule-"+index; text:modelData.name; hint:modelData.lines+(modelData.lines===1 ? " Linie":" Linien, Abstand "+modelData.spacing+" %"); chosen:rulePanel.own.lines===modelData.lines && (modelData.lines===1 || rulePanel.wide===modelData.spacing); onClicked:rulePanel.change({lines:modelData.lines,spacing:modelData.spacing}) }
+                }
+            }
+            Row {
+                visible: !rulePanel.tab
+                spacing: 6
+                FormField { id:ruleName; objectName:"ruleName"; width:180; maximumLength:24; Accessible.name:"Name für diese Linien"; onAccepted:rulePanel.keep()
+                    Text { visible:!ruleName.text; x:10; anchors.verticalCenter:parent.verticalCenter; text:"Name"; color:root.muted; font.pixelSize:13 } }
+                Tool { objectName:"ruleKeep"; y:3; text:"Merken"; hint:"Diese Linien auch in anderen Stücken anbieten"; enabled:!!ruleName.text.trim(); onClicked:rulePanel.keep() }
+                Tool { objectName:"ruleForget"; y:3; visible:!!rulePanel.known; text:"Vergessen"; hint:rulePanel.known ? "„"+rulePanel.known.name+"“ nicht mehr anbieten":""; onClicked:root.ownRules=root.ownRules.filter(r=>r!==rulePanel.known) }
+            }
+            Text { width:364; visible:!!text; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning || (rulePanel.tab ? "Eine Tabulatur hat eine Linie je Saite. Der Befehl „saiten“ öffnet die Stimmung.":"") }
+        }
+    }
+    // Stimmung der Saiten und Kapodaster.
+    Popup {
+        id: stringPanel
+        objectName: "stringPanel"
+        width: 428; padding: 14
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property bool keepFrets: false
+        readonly property var own: root.board || {open:[],capo:0,frets:24,fixed:false}
+        readonly property bool six: own.open.length===6
+        readonly property var tunings: [["Standard",[64,59,55,50,45,40]],["Drop D",[64,59,55,50,45,38]],["DADGAD",[62,57,55,50,45,38]],["Offen G",[62,59,55,50,43,38]],["Halbton tiefer",[63,58,54,49,44,39]]]
+        function change(wish) { root.warning=""; return root.send(Object.assign({op:"strings",staff:root.staff,keep_frets:keepFrets},wish)) }
+        function store(index,text) {
+            const note=root.midiOf(text)
+            if(note===own.open[index])return
+            if(note<0){root.warning="Töne heißen etwa E4, "+(root.english ? "F#3 oder Bb3":"Fis3 oder B3")+".";return}
+            change({open:own.open.map((n,i)=>i===index ? note:n)})
+        }
+        onOpened: {root.warning="";capoMore.forceActiveFocus()}
+        onClosed: area.forceActiveFocus()
+        contentItem: Column {
+            spacing: 8
+            Text { width:400; elide:Text.ElideRight; text:"Saiten, "+root.lineName(root.staff); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Flow {
+                width:400; spacing:4
+                Repeater {
+                    model: stringPanel.own.open.length
+                    delegate: Column {
+                        id: stringCell
+                        required property int index
+                        spacing: 1
+                        Text { width:63; horizontalAlignment:Text.AlignHCenter; text:stringCell.index+1; color:root.muted; font.pixelSize:12 }
+                        FormField {
+                            objectName: "string-"+(stringCell.index+1)
+                            width:63; height:32; maximumLength:5; horizontalAlignment:TextInput.AlignHCenter
+                            Accessible.name: "Saite "+(stringCell.index+1)
+                            readonly property string own: root.midiName(stringPanel.own.open[stringCell.index] || 0)
+                            onOwnChanged: text=own
+                            Component.onCompleted: text=own
+                            onEditingFinished: {stringPanel.store(stringCell.index,text);text=own}
+                        }
+                    }
+                }
+            }
+            Flow {
+                visible: stringPanel.six
+                width:400; spacing:2
+                Repeater {
+                    model: stringPanel.tunings
+                    delegate: Tool { required property int index; required property var modelData; objectName:"strings-"+index; text:modelData[0]; hint:modelData[1].slice().reverse().map(root.midiName).join("  "); chosen:JSON.stringify(modelData[1])===JSON.stringify(stringPanel.own.open); onClicked:stringPanel.change({open:modelData[1]}) }
+                }
+            }
+            Row {
+                spacing: 2
+                Text { width:126; height:32; verticalAlignment:Text.AlignVCenter; text:"Beim Umstimmen"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"keepSound"; text:"Klang bleibt"; hint:"Die Bundzahlen passen sich an"; chosen:!stringPanel.keepFrets; onClicked:stringPanel.keepFrets=false }
+                Tool { objectName:"keepFrets"; text:"Bünde bleiben"; hint:"Der Klang folgt der neuen Stimmung"; chosen:stringPanel.keepFrets; onClicked:stringPanel.keepFrets=true }
+            }
+            Rectangle { width:400; height:1; color:root.separator }
+            Row {
+                spacing: 2
+                Text { width:126; height:32; verticalAlignment:Text.AlignVCenter; text:"Kapodaster"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"capoLess"; text:"−"; hint:"Einen Bund tiefer"; enabled:stringPanel.own.capo>0; onClicked:stringPanel.change({capo:stringPanel.own.capo-1}) }
+                Text { objectName:"capoText"; width:72; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:stringPanel.own.capo ? "Bund "+stringPanel.own.capo:"ohne"; color:root.ink; font.pixelSize:14 }
+                Tool { id:capoMore; objectName:"capoMore"; text:"+"; hint:"Einen Bund höher"; enabled:stringPanel.own.capo<12; onClicked:stringPanel.change({capo:stringPanel.own.capo+1}) }
+            }
+            Row {
+                visible: stringPanel.own.capo>0
+                spacing: 2
+                Text { width:126; height:32; verticalAlignment:Text.AlignVCenter; text:"Bünde zählen"; color:root.ink; font.pixelSize:14 }
+                Tool { objectName:"capoShift"; text:"ab Kapodaster"; chosen:!stringPanel.own.fixed; onClicked:stringPanel.change({fixed:false}) }
+                Tool { objectName:"capoFixed"; text:"ab Sattel"; chosen:!!stringPanel.own.fixed; onClicked:stringPanel.change({fixed:true}) }
+            }
+            Text { width:400; visible:!!text; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning || (stringPanel.own.capo ? "Der Klang bleibt. Die geschriebene Ansicht zeigt die gegriffenen Töne.":"") }
         }
     }
     // Wünsche am Satzbild je Art, im gewählten Bereich oder im ganzen Stück.
@@ -4367,6 +4595,28 @@ Window {
             if(!tuned[1] && !own)Qt.callLater(tuningPanel.open)
             return
         }
+        const ruled=/^(?:noten)?linien(?: +(\d+))?$/.exec(input)
+        if(ruled){
+            commands.close()
+            Qt.callLater(()=>{if(ruled[1])rulePanel.change({lines:Number(ruled[1])});else rulePanel.open()})
+            return
+        }
+        if(input==="tabulatur" || input==="tab"){
+            const at=frame.staves.findIndex(s=>s.instrument===line.instrument && s.tab)
+            if(at<0 && !send({op:"ensemble",action:"couple",index:line.instrument,tab:true}))return
+            commands.close()
+            const own=frame.staves.findIndex(s=>s.instrument===line.instrument && s.tab)
+            if(own>=0)selectLine(own)
+            return
+        }
+        const capoed=/^(?:saiten|kapodaster|kapo|capo)(?: +(\d+))?$/.exec(input)
+        if(capoed){
+            if(!board){warning="Dieses Instrument hat kein Griffbrett.";return}
+            if(capoed[1] && !send({op:"strings",staff:staff,capo:Number(capoed[1])}))return
+            commands.close()
+            if(!capoed[1])Qt.callLater(stringPanel.open)
+            return
+        }
         const cut=input.match(/^ausschnitt(?:\s+(\d+(?:[.,]\d+)?)(?:\s*[x×]\s*(\d+(?:[.,]\d+)?))?)?$/)
         if(cut){commands.close();if(startSnip())sizeSnip(cut[1] ? Number(cut[1].replace(",",".")):0,cut[2] ? Number(cut[2].replace(",",".")):0);return}
         const helped=/^(?:hilfe|\?)(?: +(.+))?$/.exec(input)
@@ -5307,6 +5557,13 @@ Window {
                 Tool { text: "↓"; hint: "Eine Stufe tiefer"; onClicked: root.moveNote(-1) }
                 Tool { text: "↑"; hint: "Eine Stufe höher"; onClicked: root.moveNote(1) }
                 Tool { text: "+ Oktave"; onClicked: root.moveNote(7) }
+            }
+            Row {
+                visible: !!root.selected && !!root.selected.strings && root.chosenPitch!==null
+                Text { objectName:"placeText"; width:140; height:32; verticalAlignment:Text.AlignVCenter; text:root.chosenPlace ? "Saite "+root.chosenPlace[0]+", Bund "+root.chosenPlace[1]:"Auf keiner Saite"; color:root.ink; font.pixelSize:13 }
+                Tool { objectName:"stringUp"; text:"↑"; hint:"Auf einer höheren Saite, gleicher Ton (⇧↑)"; onClicked:root.shiftString(-1) }
+                Tool { objectName:"stringDown"; text:"↓"; hint:"Auf einer tieferen Saite, gleicher Ton (⇧↓)"; onClicked:root.shiftString(1) }
+                Tool { text:"Saiten …"; hint:"Stimmung und Kapodaster (/saiten)"; onClicked:stringPanel.open() }
             }
             Text { visible: techniques.visible; width:270; text:"Klang: "+(root.partMark ? root.partMark.technique || "":""); color:root.ink; font.pixelSize:13; elide:Text.ElideRight }
             Row {
@@ -6340,6 +6597,7 @@ Window {
                 if(key===Qt.Key_Escape){root.viewMode=0;event.accepted=true}
                 return
             }
+            if(root.strung && !root.pickedMarks.length && root.fretKey(event)){event.accepted=true;root.keepVisible();return}
             if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
             else if((key===Qt.Key_Return || key===Qt.Key_Enter) && root.playing)root.stopAndSelect()
@@ -6499,12 +6757,20 @@ Window {
             Rectangle {
                 visible: !root.proof && !root.chosenPart && (!root.playing || root.paused) && root.slot<root.stateData.end
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
-                y: (sheet.yPos(root.slot,root.staff+(root.selected ? root.lookOf("staff"):0))-32)*sheet.unit
-                height: 64*sheet.unit
+                readonly property real half: root.reachOf(root.staff,root.slot)
+                y: (sheet.yPos(root.slot,root.staff+(root.selected ? root.lookOf("staff"):0))-half)*sheet.unit
+                height: 2*half*sheet.unit
                 opacity: root.many ? 0:root.veiled ? 0.3:1
                 width: (root.writing ? 2:24)*sheet.unit
                 radius: root.writing ? 0:4; color: root.writing ? root.sheetInk:"transparent"
                 border.color: root.sheetInk; border.width: root.writing ? 0:1.5
+            }
+            Rectangle {
+                objectName: "stringCursor"
+                visible: root.writing && !!root.strung && !root.playing && root.slot<root.stateData.end
+                x: (sheet.xPos(root.slot)-3)*sheet.unit; width: 18*sheet.unit; height: 14*sheet.unit; radius: 3
+                y: visible ? (sheet.yPos(root.slot,root.staff)+root.stringY(root.staff,root.barOf(root.slot),root.stringAt)-7)*sheet.unit:0
+                color: "transparent"; border.color: root.sheetInk; border.width: 1.5
             }
             Repeater {
                 model: !root.proof && root.rangeEnd>root.slot && (!root.playing || root.paused) ? root.systems.length:0
@@ -6515,8 +6781,9 @@ Window {
                     visible: first<=last
                     x: (sheet.xPos(first)-6)*sheet.unit
                     width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
-                    y: (sheet.yPos(first,root.staff)-32)*sheet.unit
-                    height: 64*sheet.unit; radius: 4; color: "transparent"; border.color: root.sheetInk; border.width: 1.5
+                    readonly property real half: root.reachOf(root.staff,first)
+                    y: (sheet.yPos(first,root.staff)-half)*sheet.unit
+                    height: 2*half*sheet.unit; radius: 4; color: "transparent"; border.color: root.sheetInk; border.width: 1.5
                 }
             }
             Repeater {
@@ -6587,13 +6854,13 @@ Window {
             }
             Text {
                 readonly property var pos: sheet.ghost
-                visible: root.writing && !!pos
+                visible: root.writing && !!pos && !pos.string
                 text: root.rest ? ["\ue4e1","\ue4e2","\ue4e3","\ue4e4","\ue4e5","\ue4e6","\ue4e7","\ue4e8","\ue4e9"][2-root.length]
                      : pos && pos.glyphs ? pos.glyphs[Math.max(0,Math.min(2,-root.length))]:root.length===2 ? "\ue0a1":root.length===1 ? "\ue0a0":root.length===0 ? "\ue0a2":root.length===-1 ? "\ue0a3":"\ue0a4"
                 font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
                 color: root.sheetInk; opacity: 0.4
                 x: pos ? sheet.xPos(pos.slot)*sheet.unit : 0
-                y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):(root.middleOf(pos.staff,root.barOf(pos.slot))-pos.pitch)*(14/3)))*sheet.unit-baselineOffset:0
+                y: pos ? (sheet.yPos(pos.slot,pos.staff)+(root.rest ? (root.length===0?-9:0):(root.middleOf(pos.staff,root.barOf(pos.slot))-pos.pitch)*(14/3)*root.ruleOf(pos.staff,root.barOf(pos.slot)).gap))*sheet.unit-baselineOffset:0
             }
             // Vorgemerkte Töne stehen blass an der Eingabestelle.
             Repeater {
@@ -6605,7 +6872,7 @@ Window {
                     font.family: "Bravura"; font.pixelSize: Math.round(37.333*sheet.unit)
                     color: root.sheetInk; opacity: 0.4
                     x: sheet.xPos(root.slot)*sheet.unit
-                    y: (sheet.yPos(root.slot,root.staff)+(root.middleOf(root.staff,root.barOf(root.slot))-modelData.pitch)*(14/3))*sheet.unit-baselineOffset
+                    y: (sheet.yPos(root.slot,root.staff)+(root.middleOf(root.staff,root.barOf(root.slot))-modelData.pitch)*(14/3)*root.ruleOf(root.staff,root.barOf(root.slot)).gap)*sheet.unit-baselineOffset
                 }
             }
             function hit(px,py) {
@@ -6625,7 +6892,11 @@ Window {
                 if (!lead || x<lead.left) return null
                 const bar=root.stateData.bars.slice(root.systems[row],root.systems[row+1]).find(b=>x<=b.right)
                 if(!bar)return null
-                const height=root.middleOf(line,root.barOf(bar.start))+Math.round(-dy*3/14)
+                const own=root.ruleOf(line,root.barOf(bar.start)), tab=f.staves[line].tab
+                const height=root.middleOf(line,root.barOf(bar.start))+Math.round(-dy*3/14/own.gap)
+                const string=tab ? Math.max(1,Math.min(tab.open.length,Math.round(dy*3/28/own.gap+(own.lines-1)/2)+1)):0
+                // In einer Tabulatur zählt die Saite, nicht die Tonhöhe.
+                const onString=e=>e.strings ? e.pitches.map((p,i)=>[Math.abs((e.strings[i] || [99])[0]-string),p]).reduce((a,b)=>b[0]<a[0] ? b:a,[99,e.pitches[0] ?? height]):[0,height]
                 // Beim Schreiben rastet der Zeiger auf den Schlägen des Sets ein.
                 const pad=root.writing && f.staves[line].kit ? root.padNear(line,height):null
                 const pitch=pad ? pad.height:height, glyphs=pad ? pad.glyphs:null
@@ -6633,11 +6904,11 @@ Window {
                 const snap=!root.writing ? root.grain:root.triplet ? root.ratio[0]*root.stride:root.stride
                 const near=e=>Math.abs(x-xIn(e.slot)-5)
                 // Bei gleichem Einsatz entscheidet die Höhe über die Stimme.
-                const cost=e=>near(e)+Math.min(8,...e.pitches.map(p=>0.8*Math.abs(p-pitch)))
+                const cost=e=>near(e)+Math.min(8,...(tab ? [2*onString(e)[0]]:e.pitches.map(p=>0.8*Math.abs(p-pitch))))
                 const hit=root.eventsOn(line,bar).filter(e=>!root.writing || e.voice===root.voice).reduce((a,b)=>a && cost(a)<=cost(b) ? a:b,null)
-                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(root.eighth,hit.ticks))-xPos(hit.slot))/2))return {staff:hit.staff,voice:hit.voice,slot:hit.slot,pitch:pitch,glyphs:glyphs}
+                if(hit && near(hit)<Math.min(12,(xPos(hit.slot+Math.min(root.eighth,hit.ticks))-xPos(hit.slot))/2))return {staff:hit.staff,voice:hit.voice,slot:hit.slot,pitch:tab ? onString(hit)[1]:pitch,glyphs:glyphs,string:string}
                 const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
-                return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch,glyphs:glyphs}
+                return {staff:line,voice:line===root.staff ? root.voice:0,slot:bar.start+t,pitch:pitch,glyphs:glyphs,string:string}
             }
             // Kleine Zeichen über den Takten mit gewünschtem Umbruch.
             Repeater {
@@ -7182,7 +7453,9 @@ Window {
                     // Spielen geht es dort gleich weiter.
                     const go=root.playing && !root.paused && !root.writing
                     if(root.playing)root.stopPlayback()
-                    if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
+                    if(pos.string){root.stringAt=pos.string;root.fretted=null}
+                    if(root.writing && pos.string){root.staff=pos.staff;root.slot=pos.slot}
+                    else if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
                     else if((mouse.modifiers & Qt.ControlModifier) && root.eventAt(pos.staff,pos.voice,pos.slot))root.pick(["note",pos.staff,pos.voice,pos.slot].join("/"))
                     else if((mouse.modifiers & Qt.ShiftModifier) && (root.block || root.staff!==pos.staff)){
                         const at=root.eventAt(pos.staff,pos.voice,pos.slot), own=root.selected
@@ -7221,7 +7494,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
-            text: root.warning || root.manyText || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.veiled ? "Hier ausgeblendet, eine Note zeigt die Zeile wieder   ·   ":"")+(root.writing && !root.kit && root.entry!=="normal" ? root.entryHint:root.writing && root.kit ? "Buchstaben der Pads   ·   ⇧ dazu   ·   0 Pause   ·   Esc Auswahl":root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
+            text: root.warning || root.manyText || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.veiled ? "Hier ausgeblendet, eine Note zeigt die Zeile wieder   ·   ":"")+(root.writing && root.strung ? "Ziffern Bund   ·   ↑ ↓ Saite   ·   ⇧↓ zum Griff   ·   + − Dauer   ·   Esc Auswahl":root.selected && root.strung ? "Ziffern Bund   ·   ⇧↑ ⇧↓ andere Saite   ·   ↑ ↓ Halbton   ·   N zum Schreiben":root.writing && !root.kit && root.entry!=="normal" ? root.entryHint:root.writing && root.kit ? "Buchstaben der Pads   ·   ⇧ dazu   ·   0 Pause   ·   Esc Auswahl":root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10
@@ -7236,6 +7509,7 @@ Window {
                     MenuItem { text:"4 Takte danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),4) }
                     MenuItem { text:"8 Takte am Ende anhängen";onTriggered:root.insertBars(root.stateData.bars.length-1,8) }
                     MenuItem { objectName:"switchItem"; text:"Instrument wechseln …     /instrumentwechsel";enabled:!root.kit;onTriggered:switchPanel.open() }
+                    MenuItem { objectName:"ruleItem"; text:"Notenlinien …     /notenlinien";onTriggered:rulePanel.open() }
                     Menu {
                         id: pickupMenu
                         title:"Auftakt"

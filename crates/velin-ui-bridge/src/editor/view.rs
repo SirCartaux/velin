@@ -314,6 +314,7 @@ impl Editor {
                 .resize_with(count * bars.len(), Default::default);
         }
         clefs::read(score, &shown, &mut bars)?;
+        rules::read(score, &shown, &mut bars);
         let mut events = Vec::new();
         let mut lines = Vec::with_capacity(count);
         let ties = notes::Ties::new(score);
@@ -333,7 +334,7 @@ impl Editor {
         let mut usuals = Vec::new();
         for (line, staff) in score.staves().enumerate() {
             let first = staff.clef_track.first().ok_or(msg)?;
-            let sound = score.instrument_at(line).ok_or(msg)?.transposition;
+            let sound = fret::pure(score, line, 0);
             usuals.push(clefs::look(first.clef, sound).ok_or(msg)?.middle);
         }
         let heights = frame["staves"].as_array().ok_or(msg)?.iter();
@@ -346,13 +347,15 @@ impl Editor {
             let usual = usuals[line];
             let player = score.instrument_at(line).filter(|i| i.kit.is_none());
             if staff.measures.len() != bars.len()
-                || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
-                || staff.source.is_some()
+                || staff.staff_type.family() == StaffFamily::Mensural
             {
                 return Err(msg.into());
             }
+            // Eine gekoppelte Zeile zeigt die Noten ihrer Quelle.
+            let content = score.staff_at(ensemble::source(score, line)).ok_or(msg)?;
+            let coupled = staff.source.is_some();
             let mut bars_of_line = Vec::with_capacity(bars.len());
-            for (bar, measure) in staff.measures.iter().enumerate() {
+            for (bar, measure) in content.measures.iter().enumerate() {
                 let mut entries = Vec::new();
                 let range = player.and_then(|i| match score.change_at(i, bar) {
                     Some(change) => change.playing_range,
@@ -371,7 +374,7 @@ impl Editor {
                     let over = line.checked_add_signed(e.look.staff.into());
                     let over = over.filter(|&o| {
                         let part = |s| score.instrument_at(s).map(Instrument::id);
-                        o != line && part(o) == part(line)
+                        o != line && part(o) == part(line) && !coupled
                     });
                     let over = over.and_then(|o| Some((o, shown.iter().position(|&s| s == o)?)));
                     let cross = over.map(|(o, target)| {
@@ -456,7 +459,7 @@ impl Editor {
                             1 + score
                                 .tuplets
                                 .iter()
-                                .filter(|t| t.staff_id == staff.id() && t.voice == e.voice)
+                                .filter(|t| t.staff_id == content.id() && t.voice == e.voice)
                                 .filter(|t| t.start.measure_id() == Some(measure.measure_id))
                                 .position(|t| t.id() == *id)
                                 .ok_or(msg)?
@@ -480,12 +483,16 @@ impl Editor {
                     let voice = e.voice.get() - 1;
                     own.names.extend(links.names(e));
                     let slot = grid.bounds()[bar] + tick;
-                    signs.visit(e.id(), row, slot, voice);
+                    if !coupled {
+                        signs.visit(e.id(), row, slot, voice);
+                    }
                     let lower = cross.map_or(0, |c| (f64::from(c.down) / 500.).round() as i8);
                     let steps = heights.iter().map(|&h| middle - h as i8 + lower);
                     let steps: Vec<i8> = steps.collect();
-                    links.visit(e, &steps, row, velin_layout::End { slot, voice });
-                    near.visit(e, &steps, row, velin_layout::End { slot, voice });
+                    if !coupled {
+                        links.visit(e, &steps, row, velin_layout::End { slot, voice });
+                        near.visit(e, &steps, row, velin_layout::End { slot, voice });
+                    }
                     own.names.extend(near.names(e.id()));
                     let fingers = match &e.kind {
                         EventKind::Chord { heads } => signs.fingers(heads),
@@ -515,6 +522,17 @@ impl Editor {
                         text.pop();
                         write!(text, r#","ratio":[{},{}]}}"#, ratio.0, ratio.1)?;
                     }
+                    let tab = rules::rule(staff.type_at(bar)).tab;
+                    let strung = match (tab, &e.kind) {
+                        (Some(rhythm), EventKind::Chord { heads }) => {
+                            let own = fret::places(score, line, bar, heads);
+                            text.pop();
+                            write!(text, r#","strings":{}}}"#, serde_json::to_string(&own)?)?;
+                            Some((rhythm, own))
+                        }
+                        (Some(rhythm), EventKind::Rest(_)) => Some((rhythm, Vec::new())),
+                        (None, _) => None,
+                    };
                     for (key, list) in [
                         ("signs", serde_json::to_string(&own.names)?),
                         ("fingers", serde_json::to_string(&fingers)?),
@@ -556,9 +574,17 @@ impl Editor {
                         cross,
                         ..Default::default()
                     };
-                    look::dress(e, &mut entry);
-                    links.dress(e.id(), &mut entry);
-                    near.dress(e.id(), &mut entry);
+                    match strung {
+                        Some((rhythm, places)) => {
+                            entry.rule = rules::rule(staff.type_at(bar));
+                            fret::dress(&mut entry, &places, rhythm);
+                        }
+                        None => {
+                            look::dress(e, &mut entry);
+                            links.dress(e.id(), &mut entry);
+                            near.dress(e.id(), &mut entry);
+                        }
+                    }
                     entries.push(entry);
                 }
                 entries.sort_by_key(|e| (e.voice, e.start));

@@ -179,6 +179,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `pizz.`, `arco`, `con sord.`, `senza sord.` und deutsche Formen als Text | Ändern den Klang ab ihrer Stelle, auch beim Einstieg mittendrin. |
 | „Eigenschaften“ → „Gedruckt“, „Klingt“ | Druck und Wirkung einer solchen Angabe getrennt abschalten. Ohne Druck bleibt sie am Bildschirm blass sichtbar. |
 | Mischer → „Stimmung“, `/stimmung 442 werckmeister` | Kammerton von 380 bis 480 Hz, sieben Stimmungen mit Grundton und eigene Abweichungen in Cent. |
+| `/tabulatur`, „Besetzung“ → „Dieselben Noten auch als“ | Stellt unter Gitarre, E-Bass oder Ukulele eine Zeile mit Bundzahlen, oder eine zweite Notenzeile. Beide zeigen dieselben Noten und klingen nur einmal. |
+| In der Tabulatur: `N`, dann ↑ ↓ und Ziffern | Pfeile wählen die Saite, Ziffern den Bund, zwei kurz nacheinander ergeben 10 und mehr. ⇧↓ nimmt die nächste Saite zum letzten Griff, + und − ändern die Dauer. |
+| In der Tabulatur ohne Schreiben: ⇧↑, ⇧↓ | Legt den gewählten Ton auf eine andere Saite. Er klingt gleich. |
+| `/saiten`, `/kapodaster 2` | Stimmung jeder Saite, fünf fertige Stimmungen und Kapodaster. Beim Umstimmen bleibt der Klang oder der Bund. |
+| `/notenlinien`, `/notenlinien 1`, Menü „Takte“ | Zahl und Abstand der Linien ab dem gewählten Takt oder nur in der Auswahl. Eigene Linienarten merkt sich die App mit Namen. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

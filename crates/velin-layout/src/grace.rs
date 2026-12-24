@@ -48,14 +48,14 @@ pub(super) fn draw(plan: &mut Plan, note: &Note, many: bool) {
     if !note.before.is_empty() {
         let from = onset - space(note).0;
         let places = group(plan, &note.before, from, up);
-        let edge = edge(&note.before, up);
+        let edge = edge(plan.rule, &note.before, up);
         plan.curve(places[0] + 0.4, onset + note.dx + 0.15, edge, !up);
     }
     if !note.after.is_empty() {
         let from = onset + note.room + 1.6 + 0.8 * f64::from(note.entry.dotted);
         let places = group(plan, &note.after, from, up);
         let (top, bottom) = note.entry.range();
-        let edge = edge(&note.after, up);
+        let edge = edge(plan.rule, &note.after, up);
         let edge = if up {
             edge.max(bottom + 0.6)
         } else {
@@ -66,9 +66,9 @@ pub(super) fn draw(plan: &mut Plan, note: &Note, many: bool) {
     }
 }
 /// Höhe des Bogens gegenüber den Hälsen.
-fn edge(list: &[Small], up: bool) -> f64 {
+fn edge(rule: super::Rule, list: &[Small], up: bool) -> f64 {
     let steps = list.iter().flat_map(|s| &s.own.heads);
-    let steps = steps.map(|h| f64::from(h.0) / 2.);
+    let steps = steps.map(|h| rule.y(h.0));
     if up {
         steps.fold(f64::NEG_INFINITY, f64::max) + 0.6
     } else {
@@ -81,9 +81,10 @@ fn flags(grace: &Grace) -> usize {
 /// Zeichnet eine Gruppe ab `x` und nennt die Lage ihrer Köpfe.
 fn group(plan: &mut Plan, list: &[Small], mut x: f64, up: bool) -> Vec<f64> {
     let side = if up { -1. } else { 1. };
+    let rule = plan.rule;
     let beamed = list.len() > 1 && list.iter().all(|s| flags(&s.own) > 0);
     let far = |s: &Small| {
-        let steps = s.own.heads.iter().map(|h| side * f64::from(h.0) / 2.);
+        let steps = s.own.heads.iter().map(|h| side * rule.y(h.0));
         side * steps.fold(f64::NEG_INFINITY, f64::max)
     };
     let common = list.iter().map(|s| side * far(s));
@@ -99,7 +100,7 @@ fn group(plan: &mut Plan, list: &[Small], mut x: f64, up: bool) -> Vec<f64> {
                 2 => '\u{e263}',
                 _ => '\u{e261}',
             };
-            plan.small(glyph, x + SIGN * i as f64, f64::from(step) / 2.);
+            plan.small(glyph, x + SIGN * i as f64, rule.y(step));
         }
         x += SIGN * small.signs.len() as f64;
         let near = head(plan, &small.own, x, up);
@@ -117,7 +118,7 @@ fn group(plan: &mut Plan, list: &[Small], mut x: f64, up: bool) -> Vec<f64> {
             let code = 0xe240 + 2 * (count as u32 - 1) + u32::from(!up);
             plan.small(char::from_u32(code).unwrap_or(' '), stem - 0.045, tip);
         }
-        let steps = small.own.heads.iter().map(|h| f64::from(h.0) / 2.);
+        let steps = small.own.heads.iter().map(|h| rule.y(h.0));
         let (top, bottom) = steps.fold((tip, tip), |(a, b), y| (a.min(y - 0.4), b.max(y + 0.4)));
         plan.around.push((x + 0.4, top, bottom));
         places.push(x);
@@ -169,15 +170,14 @@ fn head(plan: &mut Plan, own: &Grace, x: f64, up: bool) -> f64 {
             -1 => '\u{e0a3}',
             _ => '\u{e0a4}',
         };
-        let y = f64::from(step) / 2.;
+        let y = plan.rule.y(step);
         plan.small(glyph, x + by, y);
-        for level in 3..=y.abs().floor() as i32 {
-            let level = f64::from(level).copysign(y);
+        for level in super::ledgers(plan.rule, step, step) {
             plan.line(x - 0.27, level, x + 1.1, level, 0.12);
         }
         prior = Some(step);
     }
-    f64::from(steps[0]) / 2. + if up { -0.12 } else { 0.12 }
+    plan.rule.y(steps[0]) + if up { -0.12 } else { 0.12 }
 }
 
 #[cfg(test)]

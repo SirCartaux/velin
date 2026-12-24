@@ -23,6 +23,66 @@ const MAX_BAR: u32 = 4 * WHOLE;
 /// Bars per system unless dense music needs more room.
 const ROW: usize = 4;
 
+/// Lines of a staff in one bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rule {
+    pub lines: u8,
+    /// Distance of the lines in percent of the usual one.
+    pub gap: u8,
+    /// Numbers on strings instead of heads, with or without their rhythm.
+    pub tab: Option<bool>,
+}
+impl Default for Rule {
+    fn default() -> Self {
+        Self {
+            lines: 5,
+            gap: 100,
+            tab: None,
+        }
+    }
+}
+impl Rule {
+    /// Step of the top line. Strings lie around the middle, other staves keep
+    /// a line on it.
+    #[must_use]
+    pub fn first(self) -> i8 {
+        let count = i8::try_from(self.lines).unwrap_or(5);
+        match self.tab {
+            Some(_) => 1 - count,
+            None => -2 * (count / 2),
+        }
+    }
+    #[must_use]
+    pub fn last(self) -> i8 {
+        self.first() + 2 * (i8::try_from(self.lines).unwrap_or(5) - 1)
+    }
+    /// Height of a step below the middle in spaces.
+    #[must_use]
+    pub fn y(self, step: i8) -> f64 {
+        f64::from(step) * f64::from(self.gap) / 200.
+    }
+    /// Ends of a barline in spaces.
+    #[must_use]
+    pub fn reach(self) -> (f64, f64) {
+        if self.lines == 1 {
+            return (-1., 1.);
+        }
+        (self.y(self.first()), self.y(self.last()))
+    }
+    /// Heights of all lines in spaces.
+    fn heights(self) -> impl Iterator<Item = f64> {
+        let steps = (self.first()..=self.last()).step_by(2);
+        steps.map(move |s| self.y(s))
+    }
+}
+impl Serialize for Rule {
+    /// Ends of a barline, all lines and 1 for a tablature, 2 with rhythm.
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let lines: Vec<_> = self.heights().collect();
+        let tab = self.tab.map_or(0, |rhythm| 1 + u8::from(rhythm));
+        (self.reach().0, self.reach().1, lines, tab).serialize(to)
+    }
+}
 /// How a clef looks and which height its middle line has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ClefLook {
@@ -125,6 +185,12 @@ pub struct Bar {
     /// Clef of every staff, empty while no staff ever changes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub clefs: Vec<ClefLook>,
+    /// Lines of every staff, empty while all have the usual five.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<Rule>,
+    /// Lines of one staff, set by `of_staff`.
+    #[serde(skip)]
+    pub rule: Rule,
     /// Small clefs in front of the closing barline: staff, glyph, x and y.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub turns: Vec<(usize, char, f64, i8)>,
@@ -285,6 +351,8 @@ impl Bar {
             opens: false,
             fresh: false,
             clefs: Vec::new(),
+            rules: Vec::new(),
+            rule: Rule::default(),
             turns: Vec::new(),
             again: Vec::new(),
             blank: false,
@@ -411,11 +479,13 @@ impl Bar {
     /// The bar with the signature of one staff.
     pub fn of_staff(&self, line: usize) -> Cow<'_, Self> {
         let blank = self.again.contains(&line);
+        let rule = self.rules.get(line).copied().unwrap_or_default();
         let Some(own) = self.staves.get(line) else {
-            return match blank {
+            return match blank || rule != Rule::default() {
                 false => Cow::Borrowed(self),
                 true => Cow::Owned(Self {
                     blank,
+                    rule,
                     ..self.clone()
                 }),
             };
@@ -431,6 +501,7 @@ impl Bar {
             signature: self.signature && own.shown,
             key,
             blank,
+            rule,
             ..self.clone()
         })
     }
@@ -952,6 +1023,8 @@ pub struct Entry {
     pub colors: Vec<(i8, [u8; 3])>,
     /// Further room in front of the event in hundredths of a space.
     pub room: u16,
+    /// Lines of its staff, set while engraving.
+    pub rule: Rule,
 }
 /// Place of a chord on a neighbouring staff.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -995,6 +1068,9 @@ pub enum Face {
     Empty,
     /// Own glyphs for a whole, a half and a black head.
     Printed([char; 3]),
+    /// Number on a string, in brackets while a tie holds it. Without a place
+    /// on any string a question mark stands there.
+    Fret(Option<u8>, bool),
 }
 impl Face {
     /// Glyph for a value of the given power.
@@ -1007,7 +1083,7 @@ impl Face {
             Self::Diamond => ('\u{e0d8}', '\u{e0d9}', '\u{e0db}'),
             Self::Triangle => ('\u{e0bb}', '\u{e0bc}', '\u{e0be}'),
             Self::Slash => ('\u{e102}', '\u{e103}', '\u{e101}'),
-            Self::Empty => ('\u{e0a5}', '\u{e0a5}', '\u{e0a5}'),
+            Self::Empty | Self::Fret(..) => ('\u{e0a5}', '\u{e0a5}', '\u{e0a5}'),
             Self::Printed([whole, half, black]) => (whole, half, black),
         };
         match (base, self) {
@@ -1064,8 +1140,8 @@ impl Entry {
     /// Highest and lowest head on their own staff.
     fn reach(&self) -> (f64, f64) {
         (
-            f64::from(self.heads[0].0) / 2.,
-            f64::from(self.heads[self.heads.len() - 1].0) / 2.,
+            self.rule.y(self.heads[0].0),
+            self.rule.y(self.heads[self.heads.len() - 1].0),
         )
     }
     /// The same, seen from the staff the voice belongs to.
@@ -1499,8 +1575,8 @@ fn settle(voices: &mut [Vec<Note>], places: &[(usize, usize)]) {
     let steps: Vec<_> = placed
         .iter()
         .filter(|p| voices[p.0][p.1].entry.cross.is_none())
-        .flat_map(|p| &voices[p.0][p.1].entry.heads)
-        .map(|h| f64::from(h.0) / 2.)
+        .map(|p| &voices[p.0][p.1].entry)
+        .flat_map(|e| e.heads.iter().map(|h| e.rule.y(h.0)))
         .collect();
     let top = steps.iter().copied().fold(f64::INFINITY, f64::min);
     let bottom = steps.iter().copied().fold(f64::NEG_INFINITY, f64::max);
@@ -1569,6 +1645,8 @@ pub struct Plan {
     spans: Vec<Span>,
     #[serde(skip)]
     columns: Vec<(u32, f64)>,
+    #[serde(skip)]
+    rule: Rule,
     pub glyphs: Vec<(char, f64, f64)>,
     /// Glyphs at 70 % for grace notes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -1583,6 +1661,9 @@ pub struct Plan {
     #[serde(skip)]
     around: Vec<(f64, f64, f64)>,
     pub lines: Vec<(f64, f64, f64, f64, f64)>,
+    /// Numbers of a tablature as text, middle and height.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<(String, f64, f64)>,
     /// Ties as start, end, height of the ends and signed bulge.
     pub curves: Vec<(f64, f64, f64, f64)>,
 }
@@ -1614,14 +1695,19 @@ impl Plan {
         ));
     }
     fn rest(&mut self, note: &Note) {
-        if note.hidden {
+        if note.hidden || self.rule.tab == Some(false) {
             return;
         }
         let event = &note.entry;
         // Longa bis Vierundsechzigstel liegen im Zeichensatz hintereinander.
         let c = char::from_u32((0xe4e3 - i32::from(event.base)) as u32).unwrap_or(' ');
         let x = self.x(event.start);
-        let y = note.rest_y + if event.base == 0 { -1. } else { 0. };
+        let y = note.rest_y
+            + if event.base == 0 {
+                hang(event.rule)
+            } else {
+                0.
+            };
         self.glyph(c, x, y);
         for i in 0..event.dotted {
             let x = x + 1.55 + f64::from(i) * DOT;
@@ -1633,7 +1719,7 @@ impl Plan {
         let onset = self.x(event.start);
         let x = onset + note.dx;
         for &(step, sign, col, bracket) in &note.signs {
-            let y = f64::from(step) / 2.;
+            let y = event.rule.y(step);
             let mut left = onset - note.pull - 1.25 - col as f64 * 1.25;
             if bracket {
                 self.glyph('\u{e26b}', left + 0.55, y);
@@ -1653,15 +1739,9 @@ impl Plan {
                 y,
             );
         }
-        let (top, bottom) = event.reach();
-        for level in 3..=top.abs().max(bottom.abs()).floor() as i32 {
-            let y = f64::from(level);
-            if bottom >= y {
-                self.line(x - 0.38, y, x + 1.56, y, 0.16);
-            }
-            if top <= -y {
-                self.line(x - 0.38, -y, x + 1.56, -y, 0.16);
-            }
+        let (low, high) = (event.heads[0].0, event.heads[event.heads.len() - 1].0);
+        for y in ledgers(event.rule, low, high) {
+            self.line(x - 0.38, y, x + 1.56, y, 0.16);
         }
         let mut prior = None::<i8>;
         let mut shifted = false;
@@ -1673,8 +1753,15 @@ impl Plan {
             } else {
                 0.
             };
+            if let Face::Fret(fret, held) = event.face(step) {
+                let text = fret.map_or_else(|| "?".to_owned(), |f| f.to_string());
+                let text = if held { format!("({text})") } else { text };
+                self.numbers
+                    .push((text, snap(x + 0.59), snap(event.rule.y(step))));
+                continue;
+            }
             let glyph = event.face(step).glyph(event.base);
-            let y = f64::from(step) / 2.;
+            let y = event.rule.y(step);
             if let Some(color) = event.colors.iter().find(|c| c.0 == step) {
                 self.tinted.push((glyph, snap(x + dx), snap(y), color.1));
             } else {
@@ -1682,7 +1769,7 @@ impl Plan {
             }
             prior = Some(step);
         }
-        if event.dotted > 0 {
+        if event.dotted > 0 && event.rule.tab != Some(false) {
             let mut last = None;
             let x = onset
                 + note.room
@@ -1703,8 +1790,9 @@ impl Plan {
                 if let Some(y) = last {
                     dot = dot.max(y + 2);
                 }
+                let y = event.rule.y(i8::try_from(dot).unwrap_or(step));
                 for i in 0..event.dotted {
-                    self.glyph('\u{e1e7}', x + f64::from(i) * DOT, f64::from(dot) / 2.);
+                    self.glyph('\u{e1e7}', x + f64::from(i) * DOT, y);
                 }
                 last = Some(dot);
             }
@@ -1723,7 +1811,7 @@ impl Plan {
                 (false, 1) => !up,
                 _ => 2 * i < count,
             };
-            let y = f64::from(step) / 2. + if above { -0.65 } else { 0.65 };
+            let y = event.rule.y(step) + if above { -0.65 } else { 0.65 };
             if event.ties.contains(&step) {
                 let end = if event.end() < bar.ticks {
                     self.x(event.end()) - 0.1
@@ -1838,6 +1926,14 @@ impl Plan {
             // Kreuze berührt der Hals nur an ihrer Spitze.
             let own = if up { e.heads.last() } else { e.heads.first() };
             let gap = own.map_or(0., |h| e.face(h.0).gap(up));
+            if e.rule.tab.is_some() {
+                // Über den Saiten stehen alle Hälse gleich hoch. Eine Halbe
+                // hat einen kurzen.
+                let y = e.rule.y(e.rule.first()) - length + 0.5;
+                let foot = if e.base == -1 { y + 1.4 } else { a - 0.95 };
+                stems.push((self.place(note) + 0.59, foot, y));
+                continue;
+            }
             stems.push((x, if up { b - gap } else { a + gap }, y));
         }
         match *stems.as_slice() {
@@ -2025,6 +2121,19 @@ impl Plan {
 }
 /// Reject invalid intervals before producing any graphics. Adjacent short
 /// notes share a beam only when they belong to the same beat.
+/// Height a whole rest hangs from, in spaces.
+fn hang(rule: Rule) -> f64 {
+    rule.y((-2).max(rule.first()))
+}
+/// Ledger lines for heads between two steps.
+fn ledgers(rule: Rule, top: i8, bottom: i8) -> Vec<f64> {
+    if rule.tab.is_some() {
+        return Vec::new();
+    }
+    let above = (top..rule.first()).rev().skip(1).step_by(2);
+    let below = (rule.last()..=bottom).skip(2).step_by(2);
+    above.chain(below).map(|s| rule.y(s)).collect()
+}
 pub fn engrave(input: &[Entry]) -> Result<Plan, &'static str> {
     engrave_bar(input, &common(), 6)
 }
@@ -2058,6 +2167,7 @@ fn engrave_joined(
     entries.sort_by_key(|e| (e.voice, e.start));
     let mut cursor = (0, 0);
     for e in &mut entries {
+        e.rule = bar.rule;
         if cursor.0 != e.voice {
             cursor = (e.voice, 0);
         }
@@ -2091,14 +2201,17 @@ fn engrave_joined(
             .iter()
             .map(|&(tick, x)| (tick, (x - bar.origin) / SPACE))
             .collect(),
+        rule: bar.rule,
         ..Default::default()
     };
     let center = (bar.right - bar.origin - 19.) / (2. * SPACE) - 0.58;
-    if entries.is_empty() && bar.blank {
+    if entries.is_empty() && (bar.blank || bar.rule.tab == Some(false)) {
+        plan.strings(bar);
         return Ok(plan);
     }
     if entries.is_empty() {
-        plan.glyph('\u{e4e3}', center, -1.);
+        plan.strings(bar);
+        plan.glyph('\u{e4e3}', center, hang(bar.rule));
         return Ok(plan);
     }
     let voices = arrange(&entries, bar, middle)?;
@@ -2109,6 +2222,7 @@ fn engrave_joined(
         };
         let mut own = side.entries.to_vec();
         for entry in &mut own {
+            entry.rule = side.bar.rule;
             entry.heads.sort_unstable();
         }
         let mut voices = arrange(&own, side.bar, side.middle)?;
@@ -2131,8 +2245,11 @@ fn engrave_joined(
         notes.iter().map(|n| &n.entry).collect()
     }
     for notes in &voices {
+        if notes[0].full && bar.rule.tab == Some(false) {
+            continue;
+        }
         if notes[0].full {
-            plan.glyph('\u{e4e3}', center, notes[0].rest_y - 1.);
+            plan.glyph('\u{e4e3}', center, notes[0].rest_y + hang(bar.rule));
             continue;
         }
         let voice = notes[0].entry.voice;
@@ -2154,9 +2271,35 @@ fn engrave_joined(
         }
         plan.voice(notes, bar, many, ([&before, &after], shared));
     }
+    plan.strings(bar);
     Ok(plan)
 }
 impl Plan {
+    /// Lines of a tablature, open around its numbers.
+    fn strings(&mut self, bar: &Bar) {
+        if bar.rule.tab.is_none() {
+            return;
+        }
+        let (left, right) = (bar.left - bar.origin, bar.right - bar.origin);
+        for y in bar.rule.heights() {
+            let own = self.numbers.iter().filter(|n| (n.2 - y).abs() < 0.1);
+            let mut holes: Vec<_> = own
+                .map(|n| {
+                    let half = 0.32 + 0.53 * n.0.chars().count() as f64;
+                    (n.1 - half, n.1 + half)
+                })
+                .collect();
+            holes.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut from = left / SPACE;
+            for (start, end) in holes {
+                if start > from {
+                    self.line(from, y, start, y, 0.1);
+                }
+                from = from.max(end);
+            }
+            self.line(from, y, right / SPACE, y, 0.1);
+        }
+    }
     fn voice(
         &mut self,
         notes: &[Note],

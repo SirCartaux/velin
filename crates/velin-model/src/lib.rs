@@ -46,6 +46,7 @@ mod pitch;
 mod resource;
 mod rhythm;
 pub mod serde_u64;
+mod strings;
 mod structure;
 mod style;
 mod tuning;
@@ -78,9 +79,10 @@ pub use rhythm::{
     Dots, MAX_TUPLET_LEVELS, NoteValue, Tuplet, TupletBracket, TupletNumberFormat, TupletRatio,
     notated_duration,
 };
+pub use strings::Strings;
 pub use structure::{
     Document, Instrument, InstrumentChange, Metadata, MetadataField, SchemaVersion, Score, Section,
-    Staff, StaffFamily, StaffMeasure, StaffType, VoiceNumber, Voices,
+    Staff, StaffFamily, StaffMeasure, StaffType, StaffTypeChange, VoiceNumber, Voices,
 };
 pub use style::{Style, StyleSetting, StyleValue};
 pub use tuning::{Temperament, Tuning};

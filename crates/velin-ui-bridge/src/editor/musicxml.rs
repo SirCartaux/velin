@@ -97,6 +97,7 @@ struct Tone {
     pitch: WrittenPitch,
     stroke: Option<Stroke>,
     look: HeadLook,
+    fret: Option<velin_model::StringFret>,
 }
 impl Tone {
     fn head(&self, event: ObjectId, by: Transposition, order: u64) -> Result<NoteHead> {
@@ -105,6 +106,7 @@ impl Tone {
             stroke.apply(&mut head);
         }
         head.look = self.look;
+        head.string_fret = self.fret;
         Ok(head)
     }
 }
@@ -394,6 +396,7 @@ impl Part<'_> {
                 pitch,
                 stroke: Some(stroke),
                 look: HeadLook::default(),
+                fret: None,
             });
         }
         let pitch = pitch(note)?;
@@ -401,6 +404,7 @@ impl Part<'_> {
             pitch,
             stroke: None,
             look: strokes::read_look(note),
+            fret: fret::read(note),
         })
     }
 }
@@ -495,8 +499,8 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
     if root.name != "score-partwise" {
         return Err("Die Datei enthält keine MusicXML-Partitur.".into());
     }
-    let nodes: Vec<_> = root.all("part").collect();
-    let count = nodes.iter().map(|p| p.all("measure").count()).max();
+    let nodes: Vec<_> = root.all("part").map(fret::untabbed).collect();
+    let count = nodes.iter().map(|p| p.0.all("measure").count()).max();
     let count = count.unwrap_or(0);
     if count == 0 || count > MAX_BARS {
         return Err(format!("Die Datei hat {count} Takte, möglich sind 1 bis {MAX_BARS}.").into());
@@ -510,15 +514,18 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
     let mut parts = Vec::new();
     let mut ensemble = Vec::new();
     let mut names = Vec::new();
+    let mut tabs = Vec::new();
     let mut first = 0;
-    for node in nodes {
+    for (node, tab) in &nodes {
+        let (node, tab) = (node.as_ref(), usize::from(*tab));
         let attributes = || node.children.iter().flat_map(|m| m.all("attributes"));
         let staves = attributes().filter_map(|a| a.number::<usize>("staves"));
-        let wanted = staves.max().unwrap_or(1).max(1);
+        let wanted = (staves.max().unwrap_or(1) - tab).max(1);
         if wanted > ensemble::MOST {
             report.add("Zeilen über die vierte hinaus");
         }
         let staves = wanted.min(ensemble::MOST);
+        tabs.push(tab > 0);
         let text = |key| listed(node).and_then(|p| p.value(key)).unwrap_or("");
         let opening = attributes().find_map(|a| a.child("clef")).and_then(clef);
         let sound = listed(node).and_then(|p| p.child("score-instrument"));
@@ -531,7 +538,12 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
         ensemble.push(match &strokes {
             Some(own) if own.kit.strokes[0].key >= 60 => "percussion".to_owned(),
             Some(_) => "drumset".to_owned(),
-            None => profile([text("part-name"), sound], staves.min(2), opening).to_owned(),
+            None => {
+                let own = profile([text("part-name"), sound], staves.min(2), opening);
+                // Eine Tabulatur braucht ein Griffbrett.
+                let plain = tab > 0 && velin_instruments::strings(own).is_empty();
+                if plain { fret::guess(node) } else { own }.to_owned()
+            }
         });
         names.push((
             text("part-name").to_owned(),
@@ -637,9 +649,24 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
     if take != Take::Music {
         arranged(&mut document, &parts, &mut work.moved)?;
     }
-    let lines = work.report.lines();
+    let mut lines = work.report.lines();
     let mut editor = work.editor;
     editor.session = DocumentSession::new(document)?;
+    let score = &editor.session.document().scores[0];
+    let wanted = tabs.iter().zip(&score.instruments).enumerate();
+    let wanted: Vec<_> = wanted
+        .filter(|(_, (tab, _))| **tab)
+        .map(|(i, (_, part))| (i, fret::strings(part).is_some()))
+        .collect();
+    for (index, playable) in wanted {
+        if playable {
+            let couple = json!({"op":"ensemble","action":"couple","index":index,"tab":true});
+            editor.handle(couple.to_string().as_bytes())?;
+            lines.push("Tabulatur neu aus den Noten gebildet".to_owned());
+        } else {
+            lines.push("Tabulatur ohne passendes Griffbrett weggelassen".to_owned());
+        }
+    }
     editor.snapshot()?;
     Ok((editor, lines))
 }
@@ -996,6 +1023,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
     };
     let mut divisions = 1_usize;
     let mut clefs: Vec<Vec<(usize, Clef)>> = vec![Vec::new(); part.staves];
+    let mut rules: Vec<Vec<(usize, u8)>> = vec![Vec::new(); part.staves];
     let mut wedges: HashMap<String, (usize, Wedge)> = HashMap::new();
     let mut ropes: HashMap<String, (usize, lines::Spec, LineEnd)> = HashMap::new();
     let mut pedal: Option<usize> = None;
@@ -1066,6 +1094,15 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                 track.push((bar + 1, clef));
                             }
                             None => work.report.add("Nicht unterstützte Schlüssel"),
+                        }
+                    }
+                    for own in node.all("staff-details") {
+                        let line = own.attribute("number").and_then(|n| n.parse().ok());
+                        let track = rules.get_mut(line.unwrap_or(1_usize).wrapping_sub(1));
+                        let count = own.number::<u8>("staff-lines");
+                        let count = count.filter(|n| (1..=10).contains(n));
+                        if let (Some(track), Some(count)) = (track, count) {
+                            track.push((bar, count));
                         }
                     }
                     for style in node.all("measure-style") {
@@ -1551,6 +1588,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
             }
         }
         staff.clef_track = track;
+        rules::adopt(staff, &rules[i])?;
     }
     Ok(())
 }
@@ -2347,6 +2385,9 @@ impl<'a> Index<'a> {
 }
 /// Ganze Partitur als MusicXML 4.0.
 pub(super) fn export(document: &Document) -> Result<String> {
+    // Gekoppelte Zeilen zeigen nur, was in ihrer Quelle steht.
+    let plain = fret::uncoupled(document);
+    let document = plain.as_ref().unwrap_or(document);
     let score = document.scores.first().ok_or("Die Partitur fehlt.")?;
     let grid = TickGrid::new(score)?;
     let mut index = Index {
@@ -2594,6 +2635,18 @@ fn write_bar(
             Ok(())
         })?;
     }
+    for (k, staff) in part.staves.iter().enumerate() {
+        let count = staff.type_at(bar).line_count();
+        let before = bar
+            .checked_sub(1)
+            .map_or(5, |b| staff.type_at(b).line_count());
+        if count != before {
+            inner.within(&format!("staff-details number=\"{}\"", k + 1), |out| {
+                out.leaf("staff-lines", count);
+                Ok(())
+            })?;
+        }
+    }
     let by = score.transposition_at(first, bar);
     let before = bar.checked_sub(1).map(|b| score.transposition_at(first, b));
     if before.unwrap_or(Transposition::IDENTITY) != by {
@@ -2808,6 +2861,10 @@ fn note(
         .and_then(|id| score.tuplets.iter().find(|t| t.id() == *id));
     let here = TimeAnchor::measure_offset(event.measure_id, event.offset);
     let played = playing(score, event).filter(|_| !heads.is_empty());
+    let strings = match heads.iter().any(|h| h.string_fret.is_some()) {
+        true => fret::of_event(score, event, heads),
+        false => Vec::new(),
+    };
     for k in 0..heads.len().max(1) {
         let head = heads.get(k);
         let open = if event.look.hidden {
@@ -2910,6 +2967,10 @@ fn note(
                 .filter(|l| l.0 == "technical")
                 .map(|l| l.1.as_str())
                 .collect();
+            let place = strings.get(k).copied().flatten();
+            let place =
+                place.map(|(string, fret)| format!("<string>{string}</string><fret>{fret}</fret>"));
+            let technical = technical + &place.unwrap_or_default();
             if !technical.is_empty() {
                 inner.line(&format!("<technical>{technical}</technical>"));
             }

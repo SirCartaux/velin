@@ -224,11 +224,20 @@ impl<'a> Sheet<'a> {
             (p.staff, p.row, p.above) == (staff, row, above) && p.from < to && p.to > from
         });
         let all = notes.chain(signs.map(|p| p.edge));
+        let half = self.half(staff, row, above);
         if above {
-            all.fold(-2. * SPACE, f64::min)
+            all.fold(-half, f64::min)
         } else {
-            all.fold(2. * SPACE, f64::max)
+            all.fold(half, f64::max)
         }
+    }
+    /// Abstand der äußersten Linie einer Zeile von ihrer Mitte.
+    fn half(&self, staff: usize, row: usize, above: bool) -> f64 {
+        let own = self.row(row).map(|i| {
+            let (top, bottom) = self.plans[staff][i].rule.reach();
+            if above { -top } else { bottom }
+        });
+        own.fold(0., f64::max) * SPACE
     }
     /// Grundlinie über oder unter allem, mindestens `least` von der Mitte.
     /// `ascent` und `descent` sind Höhe über und Tiefe unter der Grundlinie.
@@ -241,7 +250,10 @@ impl<'a> Sheet<'a> {
         above: bool,
         (least, ascent, descent): (f64, f64, f64),
     ) -> f64 {
-        let edge = self.contour(self.host(staff, row), row, range, above);
+        let host = self.host(staff, row);
+        let edge = self.contour(host, row, range, above);
+        // Ein höheres System schiebt auch den üblichen Platz hinaus.
+        let least = least + (self.half(host, row, above) - 2. * SPACE).max(0.);
         if above {
             (edge - CLEAR - descent).min(-least)
         } else {
@@ -255,11 +267,16 @@ impl<'a> Sheet<'a> {
             let edge = if above { s.1 } else { s.2 };
             (s.0 - 0.5 * SPACE, s.0 + 1.8 * SPACE, edge)
         });
+        let half = self.half(staff, row, above);
         let own = |p: &&Placed| (p.staff, p.row, p.above) == (staff, row, above);
         let signs = self.placed.iter().filter(own);
         notes
             .chain(signs.map(|p| (p.from, p.to, p.edge)))
-            .filter(|o| o.2.abs() > 2. * SPACE)
+            .filter(|o| o.2.abs() > half)
+            .chain((half > 2. * SPACE).then(|| {
+                let (from, to) = self.edges(row);
+                (from - 10. * SPACE, to, if above { -half } else { half })
+            }))
             .collect()
     }
     /// Verteilt alle Systeme auf Seiten. Zeilen rücken nur auseinander, wo

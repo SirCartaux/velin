@@ -854,6 +854,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         if instrument.profile_id.trim().is_empty()
             || instrument.long_name.trim().is_empty()
             || instrument.kit.as_ref().is_some_and(|k| k.check().is_err())
+            || instrument.strings.as_ref().is_some_and(|s| !s.is_valid())
         {
             return Err(invalid_at(
                 ValidationCode::InvalidInstrument,
@@ -979,6 +980,19 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
                 if staff_measure.measure_id != score.measures[index].id() {
                     return Err(invalid_at(ValidationCode::InvalidStaffTrack, staff.id()));
                 }
+            }
+            let place = |c: &crate::StaffTypeChange| score.measure_index(c.measure_id);
+            let places: Vec<_> = staff.type_track.iter().map(place).collect();
+            let ordered = places.windows(2).all(|p| p[0] < p[1]);
+            let types = staff.type_track.iter().map(|c| c.staff_type);
+            let mut types = types.chain([staff.staff_type]);
+            if !ordered
+                || places.iter().any(|p| p.is_none_or(|bar| bar == 0))
+                || types.any(|t| {
+                    !(1..=16).contains(&t.line_count()) || !(50..=250).contains(&t.spacing())
+                })
+            {
+                return Err(invalid_at(ValidationCode::InvalidStaffTrack, staff.id()));
             }
             if let Some(source) = staff.source {
                 if source == staff.id() {

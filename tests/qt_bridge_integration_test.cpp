@@ -106,6 +106,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void rebindsKeys();
     void tailorsTheWorkspace();
     void changesInstrumentsAndTuning();
+    void writesTablatureAndStaffLines();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -6978,6 +6979,136 @@ void QtBridgeIntegrationTest::changesInstrumentsAndTuning() {
     QCOMPARE(tuning()[QStringLiteral("cents")].toArray().at(4).toInt(), -137);
     QTest::qWait(80);
     bench.shoot(QStringLiteral("tuning"));
+}
+
+void QtBridgeIntegrationTest::writesTablatureAndStaffLines() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 860);
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Griffbrett"},
+                {"ensemble", QJsonArray{"guitar-nylon", "drumset"}}});
+    const int whole = 20160;
+    const auto refresh = [&] {
+        QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+        QTest::qWait(80);
+    };
+    const auto say = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+        QTest::qWait(80);
+    };
+    const auto key = [&](Qt::Key key, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        QTest::keyClick(window, key, with);
+    };
+    const auto strings = [&](int slot) {
+        QStringList own;
+        for (const auto& event : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            if (event[QStringLiteral("staff")].toInt() == 1 &&
+                event[QStringLiteral("slot")].toInt() == slot)
+                for (const auto& place : event[QStringLiteral("strings")].toArray())
+                    own.append(QStringLiteral("%1/%2").arg(place[0].toInt()).arg(place[1].toInt()));
+        own.sort();
+        return own.join(QLatin1Char(' '));
+    };
+    refresh();
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 0);
+    say("tabulatur");
+    QTRY_COMPARE(window->property("staff").toInt(), 1);
+    bench.item(QStringLiteral("scoreArea"))->forceActiveFocus();
+    // Schreiben: Saite mit den Pfeilen, Bund mit Ziffern.
+    window->setProperty("length", -2);
+    window->setProperty("stringAt", 1);
+    key(Qt::Key_N);
+    key(Qt::Key_0);
+    QTest::qWait(950);
+    key(Qt::Key_1);
+    key(Qt::Key_2);
+    QCOMPARE(strings(0), QStringLiteral("1/0"));
+    QCOMPARE(strings(whole / 4), QStringLiteral("1/12"));
+    // Ein Griff über drei Saiten.
+    QTest::qWait(950);
+    key(Qt::Key_Down);
+    key(Qt::Key_1);
+    key(Qt::Key_Down, Qt::ShiftModifier);
+    key(Qt::Key_0);
+    key(Qt::Key_Down, Qt::ShiftModifier);
+    key(Qt::Key_2);
+    QCOMPARE(strings(whole / 2), QStringLiteral("2/1 3/0 4/2"));
+    QCOMPARE(window->property("slot").toInt(), 3 * whole / 4);
+    bench.shoot(QStringLiteral("entry"));
+    key(Qt::Key_Escape);
+    // Derselbe Ton auf einer anderen Saite.
+    window->setProperty("slot", whole / 4);
+    window->setProperty("propertiesOpen", true);
+    QTRY_VERIFY(bench.item(QStringLiteral("stringDown")));
+    key(Qt::Key_Down, Qt::ShiftModifier);
+    QCOMPARE(strings(whole / 4), QStringLiteral("2/17"));
+    QVERIFY(bench.click(QStringLiteral("stringUp")));
+    QTRY_COMPARE(strings(whole / 4), QStringLiteral("1/12"));
+    // Kapodaster und Stimmung.
+    say("saiten");
+    QTRY_VERIFY(bench.item(QStringLiteral("capoMore")));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("strings-1")));
+    QVERIFY(bench.click(QStringLiteral("capoMore")));
+    QTest::qWait(80);
+    QTRY_COMPARE(strings(whole / 4), QStringLiteral("1/11"));
+    bench.shoot(QStringLiteral("strings"));
+    QVERIFY(bench.click(QStringLiteral("capoFixed")));
+    QTRY_COMPARE(strings(whole / 4), QStringLiteral("1/12"));
+    key(Qt::Key_Escape);
+    // Rhythmus in der Tabulatur.
+    window->setProperty("slot", 0);
+    say("notenlinien");
+    QTRY_VERIFY(bench.item(QStringLiteral("tabFull")));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("tabFull")));
+    QTest::qWait(120);
+    bench.shoot(QStringLiteral("rhythm"));
+    key(Qt::Key_Escape);
+    // Schlagzeug ab Takt 3 auf einer Linie, eigene Linienart mit Namen.
+    for (int bar = 0; bar < 8; ++bar)
+        bench.send(
+            {{"op", "insert"}, {"staff", 2}, {"slot", bar * whole}, {"pitch", 7}, {"length", -2}});
+    refresh();
+    window->setProperty("staff", 2);
+    window->setProperty("slot", 2 * whole);
+    say("notenlinien 1");
+    QTRY_COMPARE(
+        bench.send({{"op", "state"}})[QStringLiteral("bars")][5]["rules"][2][2].toArray().size(),
+        1);
+    window->setProperty("slot", 5 * whole);
+    say("notenlinien");
+    QTRY_VERIFY(bench.item(QStringLiteral("ruleMore")));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("ruleMore")));
+    QTest::qWait(60);
+    QVERIFY(bench.click(QStringLiteral("ruleMore")));
+    QTest::qWait(60);
+    for (int i = 0; i < 5; ++i) {
+        QVERIFY(bench.click(QStringLiteral("gapMore")));
+        QTest::qWait(40);
+    }
+    bench.item(QStringLiteral("ruleName"))->forceActiveFocus();
+    for (const char c : {'d', 'r', 'e', 'i'})
+        QTest::keyClick(window, c);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(bench.item(QStringLiteral("rule-2")));
+    QTest::qWait(80);
+    bench.shoot(QStringLiteral("lines"));
+    key(Qt::Key_Escape);
+    window->setProperty("propertiesOpen", false);
+    // Besetzung mit beiden Kopplungen.
+    window->setProperty("staff", 0);
+    say("besetzung");
+    QTRY_VERIFY(bench.item(QStringLiteral("coupleTab")));
+    QTest::qWait(120);
+    bench.shoot(QStringLiteral("ensemble"));
+    key(Qt::Key_Escape);
 }
 
 int main(int argc, char** argv) {

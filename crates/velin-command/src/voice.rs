@@ -423,6 +423,7 @@ pub(crate) fn copy_grace(
                 let mut new = NoteHead::new(own, id, written(head)?, head.sounding, order);
                 new.accidental = head.accidental;
                 new.look = head.look;
+                new.string_fret = head.string_fret;
                 rebind(&mut new, head, kit)?;
                 heads.push(new);
             }

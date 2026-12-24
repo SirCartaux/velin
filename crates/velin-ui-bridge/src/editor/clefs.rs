@@ -66,6 +66,8 @@ pub(super) fn look(clef: Clef, sound: Transposition) -> Option<ClefLook> {
             octave_shift: 0,
         } => ('\u{e05c}', line, 0, 0),
         Clef::Percussion => ('\u{e069}', 3, 6, 0),
+        Clef::TabStandard => ('\u{e06d}', 3, 6, 0),
+        Clef::TabSerif => ('\u{e06e}', 3, 6, 0),
         _ => return None,
     };
     let base = i8::try_from(3 - i16::from(line)).ok()?;
@@ -120,7 +122,7 @@ pub(super) fn read(score: &Score, shown: &[usize], bars: &mut [velin_layout::Bar
         }
         for (i, bar) in bars.iter_mut().enumerate() {
             let next = changes.partition_point(|c| c.0 <= i);
-            let sound = score.transposition_at(index, i);
+            let sound = fret::pure(score, index, i);
             let own = look(changes[next - 1].1, sound).ok_or(error)?;
             bar.clefs.push(own);
         }

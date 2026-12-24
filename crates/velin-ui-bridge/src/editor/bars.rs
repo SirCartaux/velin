@@ -180,7 +180,7 @@ impl Editor {
                 return Err("Diese Takte haben verschiedene Taktarten.".into());
             }
             if switch::begins(score, bar + 1) {
-                return Err("Im zweiten Takt wechselt ein Instrument.".into());
+                return Err("Im zweiten Takt wechselt ein Instrument oder die Linienzahl.".into());
             }
             let (score, own, next) = (score.id(), own.id(), next.id());
             settle(&mut editor.session, bar + 1, Some(true))?;

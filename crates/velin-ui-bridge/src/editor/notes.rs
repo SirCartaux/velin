@@ -225,7 +225,7 @@ impl<'a> Work<'a> {
         ensemble::concert(self.score, lane.staff, bar).lifted(octaves)
     }
     /// Unveränderter Einsatz an einer Stelle.
-    fn at(&self, lane: Lane, slot: usize) -> Result<Option<&'a Event>> {
+    pub fn at(&self, lane: Lane, slot: usize) -> Result<Option<&'a Event>> {
         let (bar, offset) = self.grid.locate(slot)?;
         let mut events = lane.at(self.line(lane)?, bar)?.iter();
         Ok(events.find(|e| e.offset == offset && !self.gone.contains(&e.id())))
@@ -261,7 +261,7 @@ impl<'a> Work<'a> {
         Ok(true)
     }
     /// Ändert jeden Einsatz, der einen der Köpfe trägt.
-    fn change(
+    pub fn change(
         &mut self,
         lane: Lane,
         heads: &[ObjectId],
@@ -527,7 +527,7 @@ fn room(value: (i8, u8), shape: Option<Shape>) -> Result<usize> {
 }
 /// Setzt Töne an eine freie Stelle, in eine Pause oder zu einem Akkord dazu.
 /// Ohne Töne entsteht eine Pause.
-fn set(
+pub(super) fn set(
     work: &mut Work<'_>,
     place: Place,
     value: (i8, u8),
@@ -589,7 +589,7 @@ fn set(
     Ok(())
 }
 /// Gibt den genannten Köpfen eines Einsatzes die Höhe eines anderen.
-fn adopt(event: &mut Event, own: &[ObjectId], new: &NoteHead) {
+pub(super) fn adopt(event: &mut Event, own: &[ObjectId], new: &NoteHead) {
     if let EventKind::Chord { heads } = &mut event.kind {
         for head in heads.iter_mut().filter(|h| own.contains(&h.id())) {
             head.written = new.written;

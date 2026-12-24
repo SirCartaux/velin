@@ -56,6 +56,8 @@ pub(super) fn apply(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
                 new.short.clone_into(&mut part.short_name);
             }
             part.transposition = transposition(new);
+            part.strings = None;
+            fret::fit(part);
             part.playing_range = Some(ensemble::ranges(new)?);
             // Ein nie geänderter Schlüssel folgt dem neuen Instrument.
             let kinds = old.map_or(&[][..], |o| o.staves);
@@ -101,7 +103,7 @@ fn transposition(profile: &Profile) -> Transposition {
 }
 /// Ändert ein Instrument und schreibt seine Noten so um, dass sie gleich
 /// klingen.
-fn write(
+pub(super) fn write(
     session: &mut DocumentSession,
     index: usize,
     name: &'static str,
@@ -181,7 +183,7 @@ pub(super) fn labels(score: &Score, grid: &TickGrid<'_>) -> Result<Vec<Value>> {
 pub(super) fn begins(score: &Score, bar: usize) -> bool {
     let start = score.measures.get(bar).map(|m| m.id());
     let mut lanes = score.instruments.iter().flat_map(|p| &p.change_lane);
-    start.is_some() && lanes.any(|c| c.start.measure_id() == start)
+    start.is_some() && lanes.any(|c| c.start.measure_id() == start) || rules::begins(score, bar)
 }
 /// Verlegt Wechsel vor dem Löschen eines Takts in den nächsten, sofern dort
 /// keiner beginnt.
@@ -197,6 +199,9 @@ pub(super) fn without(
     let next = score.measures.get(bar + 1).map(|m| m.id());
     let mut all = SetEnsembleCommand::current(document, score.id()).ok_or("Partitur fehlt")?;
     for part in &mut all.instruments {
+        for staff in &mut part.staves {
+            rules::leave(staff, bar);
+        }
         let lane = &mut part.change_lane;
         let taken = lane.iter().any(|c| c.start.measure_id() == next);
         match next {

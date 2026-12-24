@@ -412,6 +412,7 @@ impl PianoClip {
                         );
                         copy.accidental = h.accidental;
                         copy.look = h.look;
+                        copy.string_fret = h.string_fret;
                         rebind(&mut copy, h, kit)?;
                         heads_by_source.insert(h.id(), copy.id());
                         copies.push(copy);

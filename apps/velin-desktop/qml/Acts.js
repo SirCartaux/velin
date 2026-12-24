@@ -137,6 +137,9 @@ const doing = [
     ["split", "Takt am Cursor teilen", "Takt und Form", "", "takt teilen"],
     ["join", "Mit dem nächsten Takt verbinden", "Takt und Form", "", "takte verbinden"],
     ["switch", "Instrument wechseln", "Takt und Form", "", "instrumentwechsel"],
+    ["rules", "Notenlinien ändern", "Takt und Form", "", "notenlinien"],
+    ["tab", "Tabulatur zeigen", "Takt und Form", "", "tabulatur"],
+    ["strings", "Saiten und Kapodaster", "Werkzeuge", "", "saiten"],
 
     ["treble", "Violinschlüssel", "Schlüssel", "", "schlüssel violin", "\ue050"],
     ["bass", "Bassschlüssel", "Schlüssel", "", "schlüssel bass", "\ue062"],
@@ -230,6 +233,7 @@ const help = [
     ["auszuege", "Partitur und Auszüge", "stimme stimmen transponierend", ["Unten rechts wechselst du zwischen Partitur und Auszug. Beide zeigen dieselben Noten, jede Änderung gilt für beide.", "Lagen von Zeichen folgen der Partitur, bis du sie im Auszug verschiebst. K koppelt sie wieder."]],
     ["klang", "Wiedergabe und Mischer", "abspielen lautstärke panorama audio unit instrument effekt pizzicato dämpfer stimmung hertz instrumentenwechsel", ["Leertaste spielt ab der gewählten Note, noch einmal hält an. ⌥ Leertaste spielt dort weiter, wo die Pause begann.", "Im Mischer hat jedes Instrument Pegel, Panorama, Stumm, Solo, Effekte und auf Wunsch eine Audio Unit als Klang.", "Texte wie pizz., arco, con sord. oder senza sord. ändern den Klang ab ihrer Stelle. In den Eigenschaften lässt sich ihr Druck oder ihre Wirkung abschalten.", "instrumentwechsel Piccolo im Befehlsfeld wechselt das Instrument ab dem gewählten Takt. stimmung 442 stellt den Kammerton."]],
     ["schlagzeug", "Schlagzeug", "drums set pads", ["In einer Schlagzeugzeile setzen Buchstaben und Pads die Schläge. Das Set mit Tasten, Köpfen und Plätzen öffnet set im Befehlsfeld."]],
+    ["tabulatur", "Tabulatur und Griffbrett", "gitarre bass ukulele bund saite kapodaster scordatura stimmung notenlinien tab", ["tabulatur im Befehlsfeld stellt unter eine Gitarre, einen Bass oder eine Ukulele eine Zeile mit Bundzahlen. Beide Zeilen zeigen dieselben Noten.", "In der Tabulatur beginnt N das Schreiben. Pfeil hoch und runter wählt die Saite, Ziffern setzen den Bund, zwei Ziffern kurz nacheinander ergeben 10 und mehr. + und − ändern die Dauer.", "⇧ Pfeil hoch oder runter fügt beim Schreiben dem letzten Griff die nächste Saite hinzu. Ohne Schreiben legt es den gewählten Ton auf eine andere Saite.", "saiten öffnet Stimmung und Kapodaster, kapodaster 2 setzt ihn sofort. notenlinien ändert Zahl und Abstand der Linien ab dem gewählten Takt oder in der Auswahl."]],
     ["austausch", "Import und Export", "musicxml midi pdf audio datei", ["Öffnen liest Vélin, MusicXML und MIDI. Ein Bericht nennt, was nicht übernommen wurde.", "Export schreibt PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML und MIDI."]],
     ["anpassen", "Paletten, Tasten und Arbeitsbereiche", "einstellungen tastenkürzel werkzeugleiste anpassen", ["Eigene Paletten sammeln, was du oft brauchst, auch eigene Zeichen aus einem Befehl. Rechtsklick auf ein Zeichen nimmt es auf.", "Unter Voreinstellungen, Tasten belegst du jeden Befehl neu. Eine vergebene Taste wird vorher genannt.", "Rechtsklick auf ein Werkzeug blendet es aus. arbeitsbereich sichern Probe merkt sich die geöffneten Leisten."]]
 ].map(h => ({ id: h[0], title: h[1], words: h[2], text: h[3] }))

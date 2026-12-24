@@ -437,6 +437,11 @@ pub(super) fn read_note(node: &velin_format::xml::Node) -> (Found, Found) {
                 "pluck" if FINGERS.iter().any(|f| f.0 == text) => {
                     head.push((MarkKind::Pluck, MarkParameters::Text(text.into())));
                 }
+                // Mit Bund ist es eine Griffangabe, keine gedruckte Zahl.
+                "string"
+                    if notations
+                        .all("technical")
+                        .any(|t| t.child("fret").is_some()) => {}
                 "string" | "fingering" => {
                     let kind = if own.name == "string" {
                         (MarkKind::StringNumber, 1..=9)

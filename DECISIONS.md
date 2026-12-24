@@ -728,6 +728,20 @@ Die Druckprobe zeigt jetzt keine Bildschirmhilfen mehr. Vorher erschienen dort a
 
 Einschränkungen: Spielweisen und Stimmung erreichen fremde Audio Units nicht. Eine geänderte Stimmung gilt ab dem nächsten Start der Wiedergabe. Schlagzeug wechselt sein Instrument nur über die Besetzung.
 
+## DEC-0087 · Notenlinien, gekoppelte Zeilen und Tabulatur
+
+Linienzahl und Abstand gehören zum `StaffType`. Eine Spur `Staff::type_track` nennt die Takte, an denen sich der Typ ändert. Das Raster der Einsätze hängt nicht davon ab, darum bleiben alle Zeilen synchron. Die Geometrie nennt eigene Linien nur, wenn eine Zeile von fünf üblichen Linien abweicht. Gewöhnliche Partituren werden dadurch nicht größer.
+
+Eine gekoppelte Zeile hat keine eigenen Noten. Sie zeigt die Takte ihrer Quelle, und jede Änderung an ihr landet dort. Ein doppelter Klang ist damit ausgeschlossen. Schlüssel und Linien darf sie selbst bestimmen.
+
+Eine Tabulatur ist eine gekoppelte Zeile mit einer Linie je Saite. Gespeichert wird nur, welche Saite gewünscht ist. Der Bund wird immer aus der klingenden Höhe berechnet und kann ihr deshalb nie widersprechen. Ohne Wunsch wählt eine kleine Suche tiefe Bünde mit geringer Spannweite. Ein Ton, der auf keiner Saite liegt, erscheint als Fragezeichen.
+
+Ein Kapodaster verschiebt die Schreibweise und nicht den Klang. Die geschriebene Ansicht zeigt gegriffene Töne, die klingende den Klang. Die Bundzahlen zählen ab dem Kapodaster oder auf Wunsch weiter ab dem Sattel.
+
+MusicXML schreibt Linienzahl, Saite und Bund. Gekoppelte Zeilen lässt es weg, weil andere Programme ihre Noten sonst doppelt spielen. Beim Lesen wird eine Tabulatur als letzte Zeile einer Stimme erkannt und neu aus den Noten gebildet.
+
+Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Notenzeile. Ein Griffbrett haben Gitarren, E-Bass und Ukulele. Der Abstand der Linien und die Stimmung der Saiten stehen nicht im MusicXML. Kapodaster und Stimmung gelten für das ganze Stück.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
