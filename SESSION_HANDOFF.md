@@ -8,12 +8,14 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Ablage: `AppLocalDataLocation/Recovery`. Smoke-Test und Tests nutzen diesen Ordner nie. Tests rufen `VelinBridge::enableRecovery` mit einem temporären Ordner auf.
 - Offen in X01-03: „Vergleichen“ bei Fremdfassungen, Lesemodus für einen zweiten Schreiber, Aktualisierung des Ordnerformats, Prüfung mit echtem vollem Datenträger, Windows und Ubuntu.
 - Ausschneiden, Bereich löschen und Verschieben (D05): `move_range` und `remove_range` in `crates/velin-command/src/clipboard.rs`, Anfragen in `crates/velin-ui-bridge/src/editor/range.rs`. IDs bleiben beim Verschieben erhalten, jeder Vorgang ist ein Undo-Schritt. Ausdruckszeichen wandern nicht mit.
-- Nächster Schritt: Tonarten durchgehend (Vorzeichnung, Eingabe, Satz, Transposition) und die Ablösung von Achtelraster und fester Klavierbesetzung.
+- Tonarten (DEC-0034): Lehre in `crates/velin-notation/src/key.rs`, Befehl `SetKeyCommand`, Ansicht in `crates/velin-ui-bridge/src/editor/key.rs`, Vorzeichnung und Platzbedarf in `velin-layout`, Dialog `keyDialog`. Eingabe, Versetzungszeichen, Tonstufen und Schreibweise folgen der Tonart am Ort.
+- Offen bei Tonarten: lokale Tonart je Zeile oder Instrument, eigene Vorzeichnungen, Wechsel mitten im Takt, Vorankündigung am Systemende, Anzeigeregel „Nur neue Vorzeichnung“.
+- Nächster Schritt: Ablösung des Achtelrasters (Sechzehntel, Triolen, Haltebögen über Taktstriche), danach mehrere Stimmen und Instrumente.
 
 ## Transponieren mit Vorschau · 24. Dezember 2026
 
 - Fertig: Akkord oder Bereich einer Hand transponieren, mit Vorschau, genau einem Undo-Schritt und Schutz vor veralteter Vorschau (DEC-0031). Kern in `crates/velin-notation/src/transpose.rs`, Befehl in `crates/velin-command/src/commands/transpose.rs`, Ansichtsgrenzen in `crates/velin-ui-bridge/src/editor/transpose.rs`, Dialog `transposeDialog` in `Main.qml`.
-- Offen dazu: Tonarten. MS-120 bleibt deshalb `IN_PROGRESS`. Doppelte Vorzeichen, beide Hände zugleich, Eingabe als reine Halbtonzahl und das Mitführen von Akkordsymbolen fehlen.
+- Offen dazu: Doppelte Vorzeichen, beide Hände zugleich, Eingabe als reine Halbtonzahl und das Mitführen von Akkordsymbolen fehlen.
 - Arbeitsweise: Der Nutzer erlaubt Abweichungen vom Projektplan, wenn sie deutlich schneller zum Bauplan führen (DEC-0032).
 
 ## Noten kopieren und skaliert einsetzen · 24. Dezember 2026

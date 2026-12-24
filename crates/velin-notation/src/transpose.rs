@@ -106,6 +106,12 @@ impl KeyAlterations {
         Self(alterations)
     }
 
+    /// Alterationen der Stufen C bis H.
+    #[must_use]
+    pub const fn values(self) -> [i8; 7] {
+        self.0
+    }
+
     fn at(self, step: PitchStep) -> Result<Rational64, TimeError> {
         Rational64::new(i64::from(self.0[step as usize]), 1)
     }

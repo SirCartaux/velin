@@ -1,5 +1,6 @@
 //! First editable piano view. All mutations use the shared command session.
 mod expression;
+mod key;
 mod meter;
 mod range;
 mod recovery;
@@ -136,6 +137,7 @@ enum Request {
         slot: usize,
         last: usize,
     },
+    Key(key::Params),
     Transpose(transpose::Params),
     Cut(range::Cut),
     Shift(range::Shift),
@@ -143,6 +145,8 @@ enum Request {
         count: usize,
         meter: String,
         title: String,
+        #[serde(default)]
+        key: String,
     },
     Extend {
         after: usize,
@@ -307,6 +311,9 @@ impl Editor {
                 };
                 self.session.execute(Box::new(command))?;
             }
+            Request::Key(params) => {
+                key::change(&mut self.session, &params)?;
+            }
             Request::Transpose(params) => {
                 transpose::run(&mut self.session, &params)?;
             }
@@ -314,7 +321,24 @@ impl Editor {
                 count,
                 meter,
                 title,
-            } => self.replace(Self::create(count, &meter, &title)?),
+                key,
+            } => {
+                let mut created = Self::create(count, &meter, &title)?;
+                if !key.trim().is_empty() {
+                    let signatures = vec![key::parse(&key)?; count];
+                    let score = &created.session.document().scores[0];
+                    let command = velin_command::SetKeyCommand::plan(score, 0, &signatures)?;
+                    let mut document = created.session.document().clone();
+                    velin_command::EditCommand::execute(
+                        &mut { command },
+                        &mut document,
+                        &mut Default::default(),
+                    )?;
+                    created.session = DocumentSession::new(document)?;
+                    created.session.mark_saved();
+                }
+                self.replace(created);
+            }
             Request::Extend { after, count } => {
                 use velin_command::{CommandGroup, EditCommand, InsertMeasureCommand};
                 let score = &self.session.document().scores[0];
@@ -348,7 +372,9 @@ impl Editor {
                 if score.measures.len() < 2 || bar == 0 {
                     return Err("Der erste Takt trägt die Schlüssel und bleibt erhalten.".into());
                 }
-                let target = score.measures.get(bar).ok_or("Der Takt fehlt.")?;
+                if bar >= score.measures.len() {
+                    return Err("Der Takt fehlt.".into());
+                }
                 if score.instruments[0]
                     .staves
                     .iter()
@@ -356,11 +382,9 @@ impl Editor {
                 {
                     return Err("Es lassen sich nur leere Takte entfernen.".into());
                 }
+                let command = key::remove_bar(score, bar)?;
                 self.session
-                    .execute(Box::new(velin_command::DeleteMeasureCommand::new(
-                        score.id(),
-                        target.id(),
-                    )))
+                    .execute(command)
                     .map_err(|_| "Dieser Takt trägt noch Zeichen oder Verweise.")?;
             }
             Request::Meter {
@@ -503,7 +527,14 @@ impl Editor {
                     let new_height = height(head) + i32::from(delta);
                     let written = spell(
                         i8::try_from(new_height)?,
-                        alter.unwrap_or(head.written.alteration().numerator() as i8),
+                        alter.unwrap_or_else(|| {
+                            // Eine Stufe weiter bleibt der Ton in der Tonart.
+                            let key =
+                                key::alterations(&self.session.document().scores[0], bar).values();
+                            let at = |height: i32| key[height.rem_euclid(7) as usize];
+                            let shown = head.written.alteration().numerator() as i8;
+                            shown - at(height(head)) + at(new_height)
+                        }),
                     )?;
                     if written == head.written {
                         return Ok(());
@@ -567,7 +598,11 @@ impl Editor {
                             EventKind::Rest(_) => None,
                         })
                         .max_by_key(|item| item.0);
-                    let written = spell(step, alter.or(previous.map(|item| item.1)).unwrap_or(0))?;
+                    let written = spell(step, {
+                        let regular = key::alterations(&self.session.document().scores[0], bar)
+                            .values()[step.rem_euclid(7) as usize];
+                        alter.or(previous.map(|item| item.1)).unwrap_or(regular)
+                    })?;
                     let head = NoteHead::from_written(
                         id()?,
                         event_id,
@@ -658,6 +693,7 @@ impl Editor {
             .enumerate()
             .map(|(i, m)| meter::bar(m.nominal(), grid.bounds()[i]))
             .collect::<Result<Vec<_>>>()?;
+        let key_names = key::apply_to_bars(score, &mut bars)?;
         velin_layout::space_systems(&mut bars);
         self.layout.resize_with(2 * bars.len(), Default::default);
         let mut notes = Vec::new();
@@ -676,7 +712,6 @@ impl Editor {
             };
             if staff.measures.len() != bars.len()
                 || staff.staff_type != StaffType::new(StaffFamily::Standard, 5)?
-                || !staff.key_track.is_empty()
                 || staff.source.is_some()
                 || staff.clef_track.len() != 1
                 || staff.clef_track[0].clef != clef
@@ -734,10 +769,24 @@ impl Editor {
                     notes.push(json!({"staff":line,"slot":grid.bounds()[bar]+tick.numerator() as usize,"length":length,"ticks":ticks,"dotted":e.dots==Dots::ONE,"pitches":heights,"alterations":alterations}));
                 }
                 plans.push(serde_json::to_value(
-                    self.layout[bars.len() * line + bar].update_bar(&entries, &bars[bar])?,
+                    self.layout[bars.len() * line + bar].update_bar(
+                        &entries,
+                        &bars[bar],
+                        if line == 0 { 6 } else { -6 },
+                    )?,
                 )?);
             }
         }
+        let bars = bars
+            .iter()
+            .zip(key_names)
+            .map(|(bar, name)| {
+                let mut value = serde_json::to_value(bar)?;
+                value["key_name"] = name.into();
+                value["key_glyphs"] = serde_json::to_value(bar.signature_glyphs())?;
+                Ok(value)
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(
             json!({"clip":self.clipboard.as_ref().map(|c|json!({"version":1,"staff":c.source_staff(),"count":c.count(),"ticks":c.duration()})),"bars":bars,"end":grid.end(),"marks":expression::snapshot(score)?,"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
             "path":self.file.as_ref().map(|f|&f.0),"title":doc.metadata.title,"author":doc.metadata.author}),
@@ -753,6 +802,7 @@ impl Editor {
                     text,
                     preview: true,
                 } => meter::change(&mut self.session, first, last, &text, true),
+                Request::Key(params) if params.preview => key::change(&mut self.session, &params),
                 Request::Transpose(params) if params.preview => {
                     transpose::run(&mut self.session, &params)
                 }

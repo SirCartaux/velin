@@ -335,6 +335,10 @@ Der Nutzer hat am 24. Dezember 2026 ausdrücklich erlaubt, von den Arbeitsvorgab
 
 Der Editor übergibt nach jeder Änderung nur einen geteilten Schnappschuss. Ein Schreiber fasst schnelle Folgen zusammen und synchronisiert spätestens 0,5 s nach der ersten Änderung einen vollständigen Stand (X01 erlaubt 1 s). Nach 60 s, 200 Einträgen oder 32 MiB ersetzt er die Datei atomar durch einen verdichteten Zwischenstand. Jede Sitzung besitzt eine eigene, gesperrte Datei, sodass eine zweite Instanz laufende Arbeit nicht anbietet. Speichern, Öffnen und ausdrückliches Verwerfen entfernen das Journal, ein normales Programmende mit ungesicherter Musik nicht. Eine Wiederherstellung öffnet immer als Kopie ohne Dateiziel. Ein zusammengefasster Eintrag kann mehrere Änderungen enthalten, gezählt wird deshalb die Revisionsdifferenz. Die Dateisperren der Standardbibliothek heben die Rust-Mindestversion von 1.85 auf 1.89, die gepinnte Toolchain bleibt 1.99.0.
 
+### DEC-0034 — Tonarten in der Klavieransicht
+
+Eine Tonart gilt ab einem Taktanfang für beide Hände. Der Bereich reicht bis zum nächsten Wechsel, bis zum Ende oder über alle Takte, danach gilt wieder die bisherige Tonart. Eine neue Vorzeichnung ändert ohne ausdrücklichen Wunsch keinen Klang. „Noten mitnehmen“ transponiert um das Intervall der Grundtöne, bis zum Tritonus aufwärts, darüber abwärts. Spätere Wechsel im Bereich wandern um dasselbe Intervall mit. Entfallene Vorzeichen werden nach N03 zuerst aufgelöst. Beim Löschen eines Takts bleibt die Tonart rechts der Naht erhalten (D05). Tonarten mit mehr als sieben Vorzeichen lehnt die Ansicht ab, der Kern kennt sie.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

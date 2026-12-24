@@ -29,14 +29,25 @@ class QtBridgeIntegrationTest final : public QObject {
     Q_OBJECT
 
   private slots:
+    void initTestCase();
     void pianoEditor();
     void pianoExample();
     void transposeWithPreview();
     void recoversUnsavedMusic();
     void movesAndCutsNotes();
+    void changesTheKey();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
+
+void QtBridgeIntegrationTest::initTestCase() {
+    for (const auto& name : {QStringLiteral("Bravura.otf"), QStringLiteral("Inter-Variable.ttf"),
+                             QStringLiteral("SourceSerif4-Variable.ttf")}) {
+        QVERIFY(QFontDatabase::addApplicationFont(
+                    QStringLiteral(VELIN_SOURCE_DIR "/resources/fonts/") + name) >= 0);
+    }
+    QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
+}
 
 void QtBridgeIntegrationTest::rustAbiHeaderMatchesLibrary() {
     QCOMPARE(velin_abi_version(), VELIN_ABI_VERSION);
@@ -84,13 +95,6 @@ Item {
 }
 
 void QtBridgeIntegrationTest::pianoEditor() {
-    QVERIFY(QFontDatabase::addApplicationFont(
-                QStringLiteral(VELIN_SOURCE_DIR "/resources/fonts/Inter-Variable.ttf")) >= 0);
-    QVERIFY(QFontDatabase::addApplicationFont(QStringLiteral(
-                VELIN_SOURCE_DIR "/resources/fonts/SourceSerif4-Variable.ttf")) >= 0);
-    QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
-    QVERIFY(QFontDatabase::addApplicationFont(
-                QStringLiteral(VELIN_SOURCE_DIR "/resources/fonts/Bravura.otf")) >= 0);
     VelinBridge bridge;
     QQmlEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
@@ -378,11 +382,6 @@ void QtBridgeIntegrationTest::pianoExample() {
         qEnvironmentVariable("VELIN_EXAMPLE", directory.filePath(QStringLiteral("Morgenlicht")));
     const auto project = prefix + QStringLiteral(".velin");
     QVERIFY(!QFileInfo::exists(project));
-    for (const auto& font : {QStringLiteral("Bravura.otf"), QStringLiteral("Inter-Variable.ttf"),
-                             QStringLiteral("SourceSerif4-Variable.ttf")}) {
-        QVERIFY(QFontDatabase::addApplicationFont(
-                    QStringLiteral(VELIN_SOURCE_DIR "/resources/fonts/") + font) >= 0);
-    }
     VelinBridge bridge;
     QQuickItem surface;
     bridge.attachPage(&surface);
@@ -481,6 +480,104 @@ void QtBridgeIntegrationTest::pianoExample() {
         QTRY_COMPARE_WITH_TIMEOUT(complete.size(), 1, 15000);
         QCOMPARE(complete.at(0).at(0).toString(), QStringLiteral("WAV gespeichert."));
     }
+}
+
+void QtBridgeIntegrationTest::changesTheKey() {
+    VelinBridge bridge;
+    for (int slot = 0; slot < 24; slot += 2) {
+        bridge.request(
+            QStringLiteral(
+                R"({"op":"insert","staff":%1,"slot":%2,"pitch":%3,"length":-2,"dotted":false})")
+                .arg(slot / 2 % 2)
+                .arg(slot)
+                .arg(slot / 2 % 2 ? slot / 4 - 10 : slot / 4));
+    }
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("keyDialog"));
+    auto* field = window->findChild<QObject*>(QStringLiteral("keyField"));
+    auto* detail = window->findChild<QObject*>(QStringLiteral("keyDetail"));
+    auto* move = window->findChild<QObject*>(QStringLiteral("keyMove"));
+    QVERIFY(dialog && field && detail && move);
+    const auto shoot = [&](const QString& name) {
+        if (qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+            QTest::qWait(200);
+        return !qEnvironmentVariableIsSet("VELIN_PREVIEW") ||
+               window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + name);
+    };
+    const auto bar = [&](quint32 index, const QString& name) {
+        const auto state = window->property("stateData").value<QJSValue>();
+        return state.property(QStringLiteral("bars")).property(index).property(name).toVariant();
+    };
+    const auto name = QStringLiteral("key_name");
+    const auto run = [&](const QString& text) {
+        return QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, text));
+    };
+    const auto pitch = [&](quint32 event) {
+        const auto state = window->property("stateData").value<QJSValue>();
+        return state.property(QStringLiteral("events"))
+            .property(event)
+            .property(QStringLiteral("pitches"))
+            .property(0)
+            .toInt();
+    };
+    // Mitnehmen: C-Dur nach Es-Dur im ganzen Stück.
+    QCOMPARE(pitch(0), 0);
+    QVERIFY(run(QStringLiteral("es-dur")));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTRY_VERIFY(field->property("activeFocus").toBool());
+    QVERIFY(QMetaObject::invokeMethod(move, "clicked"));
+    QVERIFY(detail->property("text").toString().contains(QStringLiteral("12 Töne wandern mit")));
+    auto* content = dialog->property("contentItem").value<QQuickItem*>();
+    QVERIFY(content->childrenRect().bottom() <= content->height());
+    QVERIFY(content->childrenRect().right() <= content->width());
+    QVERIFY(shoot(QStringLiteral("-key.png")));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(bar(0, name).toString(), QStringLiteral("Es-Dur"));
+    QCOMPARE(bar(15, name).toString(), QStringLiteral("Es-Dur"));
+    QCOMPARE(pitch(0), 2);
+
+    // Ab Takt 3 A-Dur mit den Pfeiltasten: sechs Quinten höher.
+    QVERIFY(run(QStringLiteral("takt 3")));
+    QVERIFY(run(QStringLiteral("tonart")));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTRY_VERIFY(field->property("activeFocus").toBool());
+    for (int i = 0; i < 6; ++i)
+        QTest::keyClick(window, Qt::Key_Up);
+    QCOMPARE(field->property("text").toString(), QStringLiteral("A-Dur"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(bar(1, name).toString(), QStringLiteral("Es-Dur"));
+    QCOMPARE(bar(2, name).toString(), QStringLiteral("A-Dur"));
+    QVERIFY(shoot(QStringLiteral("-keys.png")));
+
+    // Unbekannte Namen lassen sich nicht übernehmen, Esc verwirft.
+    QVERIFY(run(QStringLiteral("tonart")));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    field->setProperty("text", QStringLiteral("x-dur"));
+    QVERIFY(detail->property("text").toString().startsWith(QStringLiteral("Beispiele")));
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(dialog->property("visible").toBool());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(bar(2, name).toString(), QStringLiteral("C-Dur"));
+    QCOMPARE(pitch(0), 0);
+    window->resize(760, 520);
+    QVERIFY(run(QStringLiteral("tonart fis-moll")));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QTest::qWait(150);
+    QVERIFY(shoot(QStringLiteral("-key-small.png")));
 }
 
 void QtBridgeIntegrationTest::movesAndCutsNotes() {
@@ -667,12 +764,6 @@ void QtBridgeIntegrationTest::recoversUnsavedMusic() {
 }
 
 void QtBridgeIntegrationTest::transposeWithPreview() {
-    for (const auto& font : {QStringLiteral("Bravura.otf"), QStringLiteral("Inter-Variable.ttf"),
-                             QStringLiteral("SourceSerif4-Variable.ttf")}) {
-        QVERIFY(QFontDatabase::addApplicationFont(
-                    QStringLiteral(VELIN_SOURCE_DIR "/resources/fonts/") + font) >= 0);
-    }
-    QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
     VelinBridge bridge;
     QQmlEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);

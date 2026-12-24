@@ -82,9 +82,10 @@ fn visible(pitch: WrittenPitch) -> bool {
 }
 
 /// Grenzen der Klavieransicht. Der Kern selbst kennt sie nicht.
-fn check_view(
+pub(super) fn check_view(
     plan: &TransposeCommand,
     operation: TransposeOperation,
+    score: &Score,
 ) -> std::result::Result<(), TransposeIssue> {
     let mut chords: BTreeMap<_, Vec<WrittenPitch>> = BTreeMap::new();
     for change in plan.changes() {
@@ -108,7 +109,13 @@ fn check_view(
             let simple = match operation {
                 TransposeOperation::Interval { interval, .. } => {
                     transpose_by_interval(from, interval)
-                        .and_then(|p| respell(p, Default::default(), EnharmonicPreference::Key))
+                        .and_then(|p| {
+                            respell(
+                                p,
+                                key::alterations(score, change.measure),
+                                EnharmonicPreference::Key,
+                            )
+                        })
                         .ok()
                         .filter(|&p| visible(p))
                 }
@@ -190,7 +197,7 @@ pub(super) fn run(session: &mut DocumentSession, params: &Params) -> Result<Valu
         return Err("Wähle zuerst eine Note oder einen Bereich.".into());
     }
     let planned = TransposeCommand::plan(score, &events, operation)
-        .and_then(|plan| check_view(&plan, operation).map(|()| plan));
+        .and_then(|plan| check_view(&plan, operation, score).map(|()| plan));
     let plan = match planned {
         Ok(plan) => plan,
         Err(issue) if params.preview => {

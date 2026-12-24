@@ -11,8 +11,8 @@ use velin_model::{
     SoundingPitch, Transposition, WrittenPitch,
 };
 use velin_notation::{
-    EnharmonicPreference, KeyAlterations, german_name, respell, transpose_by_interval,
-    transpose_diatonic,
+    EnharmonicPreference, KeyAlterations, german_name, key_alterations, key_at, respell,
+    transpose_by_interval, transpose_diatonic,
 };
 
 use crate::command::{CommandPreview, EditCommand};
@@ -167,13 +167,18 @@ impl TransposeCommand {
                         operation,
                         TransposeOperation::Interval { respell: None, .. }
                     );
-                    if follows_key && !staff.key_track.is_empty() {
-                        return Err(issue(
-                            "Diese Zeile hat eine Tonart, die hier noch nicht ausgewertet wird."
-                                .into(),
-                            "Wähle ein genaues Intervall mit der Schreibweise „Wie Intervall“.",
-                        ));
-                    }
+                    let signature = key_at(score, staff, measure, event.offset);
+                    let key = signature.map_or(Some(KeyAlterations::NEUTRAL), key_alterations);
+                    let key = match key {
+                        Some(key) => key,
+                        None if !follows_key => KeyAlterations::NEUTRAL,
+                        None => {
+                            return Err(issue(
+                                "Die eigene Vorzeichnung enthält Mikrotöne.".into(),
+                                "Wähle ein genaues Intervall mit der Schreibweise „Wie Intervall“.",
+                            ));
+                        }
+                    };
                     for head in heads(event) {
                         if head.percussion_id.is_some() {
                             continue;
@@ -185,7 +190,6 @@ impl TransposeCommand {
                                 "Entferne zuerst die Griffangabe.",
                             ));
                         }
-                        let key = KeyAlterations::NEUTRAL;
                         let written = match operation {
                             TransposeOperation::Interval {
                                 interval,

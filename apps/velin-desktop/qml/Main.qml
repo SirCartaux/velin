@@ -68,7 +68,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible && !transposeDialog.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !credits.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible
     function copyNotes() {
         if(send({op:"copy",staff:staff,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
@@ -203,7 +203,7 @@ Window {
         sheet.ghost=null
         stateData = response
         if(response.dirty || backupError)backupTimer.restart()
-        if(cmd.op==="removebar" || cmd.op==="meter" || cmd.op==="undo" || cmd.op==="redo"){
+        if(cmd.op==="removebar" || cmd.op==="meter" || cmd.op==="key" || cmd.op==="undo" || cmd.op==="redo"){
             const bar=response.bars[Math.min(oldIndex,response.bars.length-1)]
             slot=atEnd ? stateData.end:bar.start+Math.min(offset,bar.ticks-1)
             sheet.ghost=null
@@ -223,6 +223,7 @@ Window {
             scoreTitle.text="Ohne Titel"
             scoreCount.text="16"
             scoreMeter.text="4/4"
+            scoreKey.text="C-Dur"
             newScore.open()
         }
         if (action === "recover") recoveryDialog.offer(true)
@@ -355,7 +356,7 @@ Window {
     }
     Popup {
         id:newScore
-        width:420; height:292
+        width:420; height:368
         x:Math.round((root.width-width)/2); y:112
         focus:true; modal:true; padding:16
         closePolicy: Popup.CloseOnEscape
@@ -364,7 +365,7 @@ Window {
         onClosed: {root.warning="";area.forceActiveFocus()}
         function create() {
             if(!/^[0-9]{1,3}$/.test(scoreCount.text)){root.warning="Wähle 1 bis 256 Takte.";return}
-            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text})){
+            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,key:scoreKey.text})){
                 root.resetPosition()
                 close()
             }
@@ -386,6 +387,11 @@ Window {
                     Text {text:"Taktart";color:root.muted}
                     FormField {id:scoreMeter;objectName:"scoreMeter";width:226;maximumLength:40;Accessible.name:"Taktart";onAccepted:newScore.create()}
                 }
+            }
+            Column {
+                spacing:6
+                Text {text:"Tonart   ·   z. B. Es-Dur oder fis-Moll";color:root.muted}
+                FormField {id:scoreKey;objectName:"scoreKey";width:388;maximumLength:30;Accessible.name:"Tonart";onAccepted:newScore.create()}
             }
             Text {text:root.warning || "Auch mit Zählgruppen, z. B. 7/8  2+2+3";color:root.muted; width:388; height:36; wrapMode:Text.Wrap}
             Row {
@@ -520,6 +526,122 @@ Window {
                 spacing:4
                 Tool {text:"Abbrechen";onClicked:meterDialog.close()}
                 Tool {text:"Übernehmen";chosen:true;enabled:!!meterDialog.proposal.bar;onClicked:meterDialog.apply()}
+            }
+        }
+    }
+    function editKey(input){
+        const bars=stateData.bars, here=barOf(slot)
+        if(!bars.length || proof)return
+        keyDialog.first=rangeEnd>slot || here>0 ? here:0
+        keyDialog.last=rangeEnd>slot ? barOf(rangeEnd):keyDialog.untilChange(keyDialog.first)
+        keyDialog.keep=true
+        keyDialog.minor=/moll/i.test(input || bars[here].key_name)
+        keyField.text=input || bars[here].key_name
+        keyDialog.open()
+    }
+    Popup {
+        id:keyDialog
+        objectName:"keyDialog"
+        property int first:0
+        property int last:0
+        property bool keep:true
+        property bool minor:false
+        property string direction:"near"
+        property var proposal:({})
+        readonly property var majors:["Ces","Ges","Des","As","Es","B","F","C","G","D","A","E","H","Fis","Cis"]
+        readonly property var minors:["as","es","b","f","c","g","d","a","e","h","fis","cis","gis","dis","ais"]
+        width:420;height:364
+        x:Math.round((root.width-width)/2); y:Math.min(112,(root.height-height)/2)
+        focus:true;modal:true;padding:16
+        closePolicy:Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background:Rectangle {radius:14;color:root.surface;border.color:root.separator}
+        function untilChange(from){
+            const bars=root.stateData.bars
+            let end=from
+            while(end+1<bars.length && bars[end+1].key_name===bars[from].key_name)++end
+            return end
+        }
+        function request(preview){
+            return {op:"key",text:keyField.text,first:first,last:last,notes:keep ? "keep":direction,preview:preview}
+        }
+        function validate(){proposal=JSON.parse(velinBridge.request(JSON.stringify(request(true))))}
+        function range(from,to){first=from;last=to;validate();keyField.forceActiveFocus()}
+        function move(value){keep=value==="keep";if(!keep)direction=value;validate();keyField.forceActiveFocus()}
+        function pick(index){keyField.text=(minor ? minors[index]+"-Moll":majors[index]+"-Dur");keyField.forceActiveFocus()}
+        function shift(by){
+            const now=proposal.error ? 0:proposal.fifths
+            pick(Math.max(0,Math.min(14,now+by+7)))
+        }
+        function apply(){
+            if(!proposal.name)return
+            if(!proposal.changed){close();return}
+            if(root.send(request(false)))close()
+        }
+        onOpened:{validate();keyField.forceActiveFocus();keyField.selectAll()}
+        onClosed:area.forceActiveFocus()
+        contentItem:Column {
+            spacing:10
+            Text {text:"Tonart   ·   "+(keyDialog.first===keyDialog.last?"Takt "+(keyDialog.first+1):"Takte "+(keyDialog.first+1)+" bis "+(keyDialog.last+1));color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold}
+            Row {
+                spacing:8
+                TextInput {
+                    id:keyField;objectName:"keyField"
+                    Accessible.name:"Tonart"
+                    font.pixelSize:17;color:root.ink;maximumLength:30
+                    width:260;height:36;leftPadding:10;clip:true;selectByMouse:true
+                    verticalAlignment:TextInput.AlignVCenter
+                    Rectangle {z:-1;anchors.fill:parent;radius:8;color:root.paper;border.color:root.muted}
+                    onTextChanged:if(keyDialog.opened)keyDialog.validate()
+                    onAccepted:keyDialog.apply()
+                    Keys.onUpPressed:keyDialog.shift(1)
+                    Keys.onDownPressed:keyDialog.shift(-1)
+                }
+                Tool {y:2;text:"Dur";chosen:!keyDialog.minor;onClicked:{const n=keyDialog.proposal.fifths || 0;keyDialog.minor=false;keyDialog.pick(n+7)}}
+                Tool {y:2;text:"Moll";chosen:keyDialog.minor;onClicked:{const n=keyDialog.proposal.fifths || 0;keyDialog.minor=true;keyDialog.pick(n+7)}}
+            }
+            Grid {
+                columns:8;spacing:2
+                Repeater {
+                    model:15
+                    delegate:Tool {
+                        required property int index
+                        readonly property int count:Math.abs(index-7)
+                        width:46;text:(keyDialog.minor ? keyDialog.minors:keyDialog.majors)[index]
+                        hint:text+(keyDialog.minor ? "-Moll":"-Dur")+"   ·   "+(count ? count+(index>7 ? " ♯":" ♭"):"ohne Vorzeichen")
+                        chosen:!keyDialog.proposal.error && keyDialog.proposal.name===text+(keyDialog.minor ? "-Moll":"-Dur")
+                        onClicked:keyDialog.pick(index)
+                    }
+                }
+            }
+            Row {
+                spacing:4
+                Tool {text:"Bis zum Wechsel";hint:"Ab hier bis zum nächsten Tonartwechsel";chosen:!keyAll.chosen && keyDialog.last<root.stateData.bars.length-1 && keyDialog.last===keyDialog.untilChange(keyDialog.first);onClicked:{const b=root.barOf(root.slot);keyDialog.range(b,keyDialog.untilChange(b))}}
+                Tool {text:"Bis zum Ende";onClicked:keyDialog.range(root.barOf(root.slot),root.stateData.bars.length-1);chosen:!keyAll.chosen && !!root.stateData.bars.length && keyDialog.last===root.stateData.bars.length-1}
+                Tool {id:keyAll;text:"Alle Takte";onClicked:keyDialog.range(0,root.stateData.bars.length-1);chosen:keyDialog.first===0 && keyDialog.last===root.stateData.bars.length-1}
+            }
+            Row {
+                spacing:4
+                Tool {text:"Klang bleibt";hint:"Nur die Vorzeichnung ändern";chosen:keyDialog.keep;onClicked:keyDialog.move("keep")}
+                Tool {objectName:"keyMove";text:"Noten mitnehmen";hint:"In die neue Tonart transponieren, kürzester Weg";chosen:!keyDialog.keep && keyDialog.direction==="near";onClicked:keyDialog.move("near")}
+                Tool {text:"↑";hint:"Aufwärts transponieren";chosen:!keyDialog.keep && keyDialog.direction==="up";onClicked:keyDialog.move("up")}
+                Tool {text:"↓";hint:"Abwärts transponieren";chosen:!keyDialog.keep && keyDialog.direction==="down";onClicked:keyDialog.move("down")}
+            }
+            Text {
+                objectName:"keyDetail"
+                width:388;height:52;wrapMode:Text.Wrap;elide:Text.ElideRight;color:keyDialog.proposal.error ? root.ink:root.muted;font.pixelSize:13
+                text:{
+                    const p=keyDialog.proposal
+                    if(p.error)return p.error
+                    if(!p.name)return ""
+                    if(!p.changed)return "Hier gilt bereits "+p.name+"."
+                    const signs=p.fifths===0 ? "ohne Vorzeichen":Math.abs(p.fifths)+(p.fifths>0 ? " ♯":" ♭")
+                    return p.from+"   →   "+p.name+", "+signs+"\n"+(keyDialog.keep ? "Alle Töne klingen wie bisher.":p.heads===1 ? "1 Ton wandert mit.":p.heads+" Töne wandern mit.")
+                }
+            }
+            Row {
+                spacing:4
+                Tool {text:"Abbrechen";onClicked:keyDialog.close()}
+                Tool {text:"Übernehmen";chosen:true;enabled:!!keyDialog.proposal.name;onClicked:keyDialog.apply()}
             }
         }
     }
@@ -807,6 +929,11 @@ Window {
             Qt.callLater(root.editTranspose)
             return
         }
+        if(input==="tonart" || /^(tonart +)?([a-h](is|es|s)?[ -]+(dur|moll|.*isch)|atonal|frei|ohne vorz.*)/.test(input)){
+            commands.close()
+            Qt.callLater(function(){root.editKey(input.replace(/^tonart */,""))})
+            return
+        }
         if(input.includes("/")){
             commands.close()
             Qt.callLater(function(){root.editMeter(input)})
@@ -846,7 +973,7 @@ Window {
                     Accessible.name: "Musikbefehl oder Takt"
                     onAccepted: root.command(text)
                     onTextEdited: root.warning=""
-                    Text { visible: !query.text; text: "mf, rit 90, fermate 150% oder takt 8"; color: root.muted; font.pixelSize: 14 }
+                    Text { visible: !query.text; text: "mf, rit 90, d-dur, 3/4 oder takt 8"; color: root.muted; font.pixelSize: 14 }
                 }
             }
             Row {
@@ -1010,6 +1137,7 @@ Window {
             }
             Tool {text:"·";hint:"Punktierung (.)";chosen:root.writing ? root.dotted:!!root.selected && root.selected.dotted; onClicked:root.toggleDot()}
             Tool { text:root.currentBar ? root.currentBar.numerator+"/"+root.currentBar.denominator:"4/4";hint:"Taktart ändern";onClicked:root.editMeter("") }
+            Tool { visible:root.width>=1060; objectName:"keyButton"; text:root.currentBar ? root.currentBar.key_name:"C-Dur";hint:"Tonart ändern (/tonart)";onClicked:root.editKey("") }
             Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; onClicked: commands.open() }
             Tool { visible:root.width>=1200; text:"Transponieren"; hint:"Akkord oder Bereich transponieren (⇧⌘T)"; enabled:!!root.selected; onClicked:root.editTranspose() }
             Tool { text: "Löschen"; hint: "Notenkopf oder Pause entfernen"; onClicked: root.erase() }
@@ -1252,7 +1380,9 @@ Window {
                 const row=page*4+local
                 const line=y>257+246*local ? 1:0
                 const dy=y-(205+local*246+line*104)
-                if (local<0 || local>3 || x<169 || x>1040 || Math.abs(dy)>52) return null
+                if (local<0 || local>3 || x>1040 || Math.abs(dy)>52) return null
+                const lead=root.stateData.bars[row*4]
+                if (!lead || x<lead.left) return null
                 const bar=root.stateData.bars.slice(row*4,row*4+4).find(b=>x<=b.right)
                 if(!bar)return null
                 const pitch=(line===0?6:-6)+Math.round(-dy*3/14)
@@ -1309,8 +1439,12 @@ Window {
                         const page=Math.floor(mouse.y/(sheet.pageHeight+24))
                         const x=mouse.x/sheet.unit, y=(mouse.y-page*(sheet.pageHeight+24))/sheet.unit
                         const row=Math.round((y-257)/246)
-                        if(page*16+row*4<root.stateData.bars.length && row>=0 && row<4 && x>=120 && x<165 && Math.abs(y-257-246*row)<80){
-                            root.slot=root.barStart(page*16+row*4);root.editMeter("");return
+                        if(page*16+row*4<root.stateData.bars.length && row>=0 && row<4 && x>=114 && Math.abs(y-257-246*row)<80 && x<root.stateData.bars[page*16+row*4].left-4){
+                            const bar=root.stateData.bars[page*16+row*4]
+                            root.slot=root.barStart(page*16+row*4)
+                            if(bar.changed && Math.abs(x-bar.meter_x)<18)root.editMeter("")
+                            else root.editKey("")
+                            return
                         }
                         mouse.accepted=false;return
                     }

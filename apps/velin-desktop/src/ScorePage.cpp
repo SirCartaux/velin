@@ -99,12 +99,16 @@ void ScorePage::setBars(const QJsonArray& bars) {
                         y + (staff == 0 ? sp : -sp));
             for (int k = 0; k < count; ++k) {
                 const auto bar = bars.at(row * 4 + k);
+                // Im Bassschlüssel liegt die Vorzeichnung eine Linie tiefer.
+                for (const auto& item : bar[QStringLiteral("key_glyphs")].toArray()) {
+                    const auto g = item.toArray();
+                    appendGlyph(lines, g.at(0).toString(),
+                                bar[QStringLiteral("key_x")].toDouble() + g.at(1).toDouble(),
+                                y + (g.at(2).toDouble() + 2 * staff) * sp / 2);
+                }
                 if (!bar[QStringLiteral("changed")].toBool())
                     continue;
-                const qreal middle = k == 0 ? 141.
-                                            : bar[QStringLiteral("left")].toDouble() +
-                                                  bar[QStringLiteral("origin")].toDouble() * 0.5 -
-                                                  bar[QStringLiteral("left")].toDouble() * 0.5 - 5;
+                const qreal middle = bar[QStringLiteral("meter_x")].toDouble();
                 const auto number = [&](int n, qreal baseline) {
                     QString digits;
                     for (const auto c : QString::number(n))
@@ -192,7 +196,10 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             for (int row = barIndex(slot) / 4; row <= barIndex(end - 1) / 4; ++row) {
                 const int startTick = std::max(slot, barStart(row * 4));
                 const int endTick = std::min(end, barStart((row + 1) * 4));
-                const qreal from = startTick == slot ? x + 17 : 175;
+                const qreal from =
+                    startTick == slot
+                        ? x + 17
+                        : m_geometry.at(row * 4)[QStringLiteral("left")].toDouble() + 6;
                 qreal to = 1032;
                 if (endTick == end && end == barStart(static_cast<int>(m_geometry.size())))
                     to = 1014;

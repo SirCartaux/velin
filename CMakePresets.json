@@ -47,6 +47,9 @@
     {
       "name": "macos-debug",
       "configurePreset": "macos-debug",
+      "execution": {
+        "jobs": 4
+      },
       "output": {
         "outputOnFailure": true
       }
@@ -54,6 +57,9 @@
     {
       "name": "macos-release",
       "configurePreset": "macos-release",
+      "execution": {
+        "jobs": 4
+      },
       "output": {
         "outputOnFailure": true
       }
