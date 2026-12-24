@@ -5,6 +5,7 @@
 #include "ScorePage.h"
 #include "velin/ui_bridge.h"
 
+#include <QDateTime>
 #include <QDebug>
 #include <QDir>
 #include <QFile>
@@ -17,6 +18,7 @@
 #include <QPdfWriter>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSysInfo>
 #include <algorithm>
 #include <iterator>
 
@@ -36,6 +38,7 @@ QString VelinBridge::play(int slot, double speed, int previewStaff) {
     if (m_exporting && !m_instruments->empty())
         return QStringLiteral("Die Audiodatei entsteht gerade, danach geht es weiter.");
     m_output.stop();
+    log(QStringLiteral("Wiedergabe ab %1").arg(slot));
     const auto problem = loadInstruments();
     m_instruments->silence();
     auto* player = velin_player_new(m_editor, static_cast<uint32_t>(slot), speed, previewStaff);
@@ -64,6 +67,34 @@ int VelinBridge::position() const {
 void VelinBridge::viewport(const QRectF& view, qreal unit, const QSizeF& endless) {
     if (m_page)
         m_page->setViewport(view, unit, endless);
+}
+void VelinBridge::log(const QString& text) {
+    if (!m_log)
+        return;
+    const auto time = QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+    m_log->write((time + u' ' + text + u'\n').toUtf8());
+    m_log->flush();
+}
+QString VelinBridge::diagnose(const QString& path) {
+    auto file = std::make_unique<QFile>(path);
+    if (!file->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
+        return file->errorString();
+    m_log = std::move(file);
+    log(QStringLiteral("Vélin %1, Schnittstelle %2, Qt %3, %4")
+            .arg(m_coreVersion)
+            .arg(m_abiVersion)
+            .arg(QString::fromLatin1(qVersion()), QSysInfo::prettyProductName()));
+    log(QStringLiteral("Audio: ") + PianoOutput::describe());
+    const auto devices = midiDevices();
+    if (devices.isEmpty())
+        log(QStringLiteral("MIDI: kein Gerät"));
+    for (const auto& device : devices)
+        log(QStringLiteral("MIDI: ") + device.toMap()[QStringLiteral("name")].toString());
+    connect(this, &VelinBridge::midiKey, this, [this](int pitch, int velocity) {
+        log(velocity > 0 ? QStringLiteral("MIDI an %1, Stärke %2").arg(pitch).arg(velocity)
+                         : QStringLiteral("MIDI aus %1").arg(pitch));
+    });
+    return {};
 }
 void VelinBridge::enableMidi() {
     m_midi = std::make_unique<MidiInput>();

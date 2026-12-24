@@ -3,6 +3,7 @@ mod arrange;
 mod bars;
 mod block;
 mod clefs;
+mod compare;
 mod ensemble;
 mod expression;
 mod files;
@@ -300,6 +301,10 @@ enum Request {
     /// Effekte eines Kanalzugs.
     Rack(mixer::Rack),
     /// Teilt die Mehrtaktpause vor einem Takt oder verbindet sie wieder.
+    /// Unterschiede zu einer anderen Datei.
+    Compare {
+        path: PathBuf,
+    },
     /// Taktwiederholung, auch Faulenzer genannt.
     Again(repeats::Again),
     RestBreak {
@@ -480,6 +485,7 @@ impl Editor {
             | Request::Forget { .. }
             | Request::Backup
             | Request::About
+            | Request::Compare { .. }
             | Request::Versions
             | Request::Template { .. }
             | Request::Templates { .. }
@@ -813,6 +819,10 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
+            Request::Compare { path } => {
+                let other = self.sibling(&path)?;
+                compare::run(self.session.document(), &other)?
+            }
             Request::About => files::details(&self.session.document().metadata),
             Request::Versions => files::versions(self.file.as_ref().map(|f| f.0.as_path())),
             Request::Template { path } => {
@@ -828,15 +838,7 @@ impl Editor {
             }
             Request::Import { path } => {
                 let before = self.session.revision().get();
-                let mut start = [0; 4];
-                let read = std::io::Read::read(&mut std::fs::File::open(&path)?, &mut start)?;
-                let (editor, report) = if start[..read] == *b"MThd" {
-                    let file = velin_midi::File::read(&std::fs::read(&path)?)?;
-                    let name = path.file_stem().unwrap_or_default().to_string_lossy();
-                    midi::import(&file, &name)?
-                } else {
-                    musicxml::import(&velin_format::xml::read_music_xml(&path)?)?
-                };
+                let (editor, report) = foreign(&path)?;
                 self.replace(editor);
                 self.track(recovery::Effect::Settled, before);
                 return Ok(view::Reply::View(json!({"report": report})));
@@ -917,6 +919,30 @@ impl Editor {
     }
 }
 
+/// Liest eine MIDI- oder MusicXML-Datei als neues Stück mit Bericht.
+fn foreign(path: &std::path::Path) -> Result<(Editor, Vec<String>)> {
+    let mut start = [0; 4];
+    let read = std::io::Read::read(&mut std::fs::File::open(path)?, &mut start)?;
+    if start[..read] == *b"MThd" {
+        let file = velin_midi::File::read(&std::fs::read(path)?)?;
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        midi::import(&file, &name)
+    } else {
+        musicxml::import(&velin_format::xml::read_music_xml(path)?)
+    }
+}
+impl Editor {
+    /// Eine andere Fassung nur zum Lesen.
+    fn sibling(&self, path: &std::path::Path) -> Result<velin_model::Document> {
+        let own = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("velin"));
+        match own {
+            true => Ok(velin_format::read_velin(path)?.document),
+            false => Ok(foreign(path)?.0.session.document().clone()),
+        }
+    }
+}
 /// Was fremde Klangerzeuger und Effekte zu einer Wiedergabe beitragen.
 #[derive(Default)]
 pub(crate) struct Guests {

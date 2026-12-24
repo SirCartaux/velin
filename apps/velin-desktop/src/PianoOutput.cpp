@@ -44,6 +44,35 @@ PianoOutput::~PianoOutput() {
     }
 #endif
 }
+QString PianoOutput::describe() {
+#ifdef Q_OS_MACOS
+    const auto read = [](AudioObjectID object, AudioObjectPropertySelector what, auto& value) {
+        const AudioObjectPropertyAddress address{what, kAudioObjectPropertyScopeGlobal,
+                                                 kAudioObjectPropertyElementMain};
+        UInt32 size = sizeof(value);
+        return AudioObjectGetPropertyData(object, &address, 0, nullptr, &size, &value) == noErr;
+    };
+    AudioDeviceID device = kAudioObjectUnknown;
+    if (!read(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice, device) ||
+        device == kAudioObjectUnknown)
+        return QStringLiteral("keine Ausgabe");
+    CFStringRef name = nullptr;
+    read(device, kAudioObjectPropertyName, name);
+    Float64 rate = 0;
+    UInt32 frames = 0;
+    read(device, kAudioDevicePropertyNominalSampleRate, rate);
+    read(device, kAudioDevicePropertyBufferFrameSize, frames);
+    const auto text = QStringLiteral("%1, %2 Hz, %3 Frames je Block")
+                          .arg(QString::fromCFString(name))
+                          .arg(rate, 0, 'f', 0)
+                          .arg(frames);
+    if (name)
+        CFRelease(name);
+    return text;
+#else
+    return QStringLiteral("keine Ausgabe");
+#endif
+}
 double PianoOutput::place() const {
 #ifdef Q_OS_MACOS
     for (int i = 0; i < 4; ++i) {

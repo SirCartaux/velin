@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "Batch.h"
 #include "VelinBridge.h"
 #include "velin/ui_bridge.h"
 
@@ -37,6 +38,13 @@ bool registerBundledFont(const QString& resourcePath, const QString& expectedFam
 }  // namespace
 
 int main(int argc, char* argv[]) {
+    QStringList given;
+    for (int i = 0; i < argc; ++i)
+        given.append(QString::fromLocal8Bit(argv[i]));
+    // Aufträge laufen auch ohne angemeldeten Bildschirm.
+    const bool batch = Batch::wanted(given);
+    if (batch && !qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication application(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("Velin"));
     QCoreApplication::setOrganizationName(QStringLiteral("Velin"));
@@ -52,6 +60,11 @@ int main(int argc, char* argv[]) {
     QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
 
     const QStringList arguments = QCoreApplication::arguments();
+    if (batch) {
+        QTextStream out(stdout);
+        QTextStream err(stderr);
+        return Batch::run(arguments, out, err);
+    }
     const bool smokeTest = arguments.contains(QStringLiteral("--smoke-test"));
 
     VelinBridge bridge;
@@ -68,6 +81,11 @@ int main(int argc, char* argv[]) {
                             QStringLiteral("/Recovery");
         if (const auto error = bridge.enableRecovery(folder); !error.isEmpty())
             qWarning("Vélin: Automatische Sicherung nicht verfügbar: %s", qUtf8Printable(error));
+    }
+    if (const auto at = arguments.indexOf(QStringLiteral("--diagnose"));
+        at >= 0 && at + 1 < arguments.size()) {
+        if (const auto error = bridge.diagnose(arguments.at(at + 1)); !error.isEmpty())
+            qWarning("Vélin: Kein Protokoll: %s", qUtf8Printable(error));
     }
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);

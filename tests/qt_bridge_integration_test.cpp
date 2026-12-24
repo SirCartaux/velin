@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "Batch.h"
 #include "PianoOutput.h"
 #include "VelinBridge.h"
 #include "velin/ui_bridge.h"
@@ -82,6 +83,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void exportsPartsAndSounds();
     void selectsAcrossStaves();
     void writesLongValuesAndTargets();
+    void runsJobsWithoutAWindow();
+    void logsOnlyOnRequest();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -3749,7 +3752,12 @@ struct Bench {
     }
     QJsonObject send(const QJsonObject& command) {
         const auto text = QJsonDocument(command).toJson(QJsonDocument::Compact);
-        return QJsonDocument::fromJson(bridge.request(QString::fromUtf8(text)).toUtf8()).object();
+        const auto reply =
+            QJsonDocument::fromJson(bridge.request(QString::fromUtf8(text)).toUtf8()).object();
+        // Eine abgelehnte Vorbereitung soll den Test nicht still entwerten.
+        if (reply.contains(QStringLiteral("error")))
+            QTest::qFail(qPrintable(reply[QStringLiteral("error")].toString()), __FILE__, __LINE__);
+        return reply;
     }
     QQuickItem* item(const QString& name) {
         const std::function<QQuickItem*(QQuickItem*)> search = [&](QQuickItem* from) {
@@ -4311,6 +4319,171 @@ void QtBridgeIntegrationTest::writesLongValuesAndTargets() {
     QMetaObject::invokeMethod(window, "formReady", Q_RETURN_ARG(QVariant, done));
     QVERIFY(!done.toBool());
     QCOMPARE(window->property("slot").toInt(), 32 * E);
+}
+
+namespace {
+/// Inhalt eines PDFs ohne Zeitangaben und Kennungen.
+QByteArray settled(const QString& path) {
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return {};
+    auto text = QString::fromLatin1(file.readAll());
+    static const QRegularExpression stamps(QStringLiteral(
+        R"((/(CreationDate|ModDate) \([^)]*\))|(<xmp:\w+Date>[^<]*)|(uuid:[0-9a-f-]+)|(/ID \[[^\]]*\]))"));
+    return text.remove(stamps).toLatin1();
+}
+/// Ergebnis eines Aufrufs ohne Fenster: Rückgabewert, Antwort und Fehler.
+std::tuple<int, QJsonObject, QString> order(const QStringList& arguments) {
+    QString out, err;
+    QTextStream answers(&out), errors(&err);
+    const int code = Batch::run(QStringList(QStringLiteral("velin")) + arguments, answers, errors);
+    answers.flush();
+    errors.flush();
+    return {code, QJsonDocument::fromJson(out.toUtf8()).object(), err};
+}
+}  // namespace
+void QtBridgeIntegrationTest::runsJobsWithoutAWindow() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    QTemporaryDir folder;
+    const auto at = [&](const char* name) { return folder.filePath(QString::fromUtf8(name)); };
+    bench.send({{"op", "create"},
+                {"count", 24},
+                {"meter", "4/4"},
+                {"title", "Auftrag"},
+                {"ensemble", QJsonArray({"flute", "bb-clarinet", "violoncello"})}});
+    for (int i = 0; i < 12; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", i % 3},
+                    {"slot", i * 8 * E},
+                    {"pitch", i % 3 == 2 ? -7 : i % 5},
+                    {"length", -1}});
+    bench.send({{"op", "save"}, {"path", at("eins.velin")}});
+    QVariant done;
+    QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QTest::qWait(50);
+    // Dasselbe Blatt wie aus dem Fenster, auch jede Stimme einzeln.
+    QVERIFY(bench.bridge.exportPage(QUrl::fromLocalFile(at("fenster.pdf"))).isEmpty());
+    auto [code, answer, errors] =
+        order({QStringLiteral("--export=") + at("auftrag.pdf"), QStringLiteral("--info"),
+               QStringLiteral("--parts=") + at("Stimmen"), at("eins.velin")});
+    QCOMPARE(errors, QString());
+    QCOMPARE(code, 0);
+    QVERIFY(settled(at("fenster.pdf")).size() > 5000);
+    QVERIFY(settled(at("fenster.pdf")) == settled(at("auftrag.pdf")));
+    const auto first = answer[QStringLiteral("jobs")].toArray().at(0).toObject();
+    QCOMPARE(first[QStringLiteral("bars")].toInt(), 24);
+    QCOMPARE(first[QStringLiteral("details")].toObject()[QStringLiteral("title")].toString(),
+             QStringLiteral("Auftrag"));
+    QVariant names;
+    QMetaObject::invokeMethod(window, "partNames", Q_RETURN_ARG(QVariant, names));
+    QCOMPARE(first[QStringLiteral("parts")].toArray().toVariantList(),
+             names.value<QJSValue>().toVariant().toList());
+    const auto parts = QDir(at("Stimmen")).entryList({QStringLiteral("*.pdf")});
+    QCOMPARE(parts.size(), 3);
+    QVERIFY(bench.bridge
+                .exportParts(bench.bridge.partFiles(QUrl::fromLocalFile(folder.path()), {0, 1, 2}),
+                             {0, 1, 2})
+                .isEmpty());
+    for (const auto& name : parts)
+        QVERIFY(settled(folder.filePath(name)) == settled(at("Stimmen/") + name));
+    // Drei Aufträge, der mittlere ist fehlerhaft.
+    const auto write = [&](const char* name, const QByteArray& text) {
+        QFile file(at(name));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(text);
+    };
+    write("kaputt.velin", "keine Partitur");
+    write("liste.json", R"([{"in":"eins.velin","out":"a.mid"},
+        {"in":"kaputt.velin","out":"b.pdf"},{"in":"a.mid","out":["c.pdf","c.musicxml"]}])");
+    std::tie(code, answer, errors) = order({QStringLiteral("--jobs"), at("liste.json")});
+    QCOMPARE(code, 1);
+    QCOMPARE(answer[QStringLiteral("failed")].toInt(), 1);
+    QVERIFY(errors.contains(QStringLiteral("kaputt.velin")));
+    QCOMPARE(errors.count(u'\n'), 1);
+    for (const auto* name : {"a.mid", "c.pdf", "c.musicxml"})
+        QVERIFY2(QFileInfo::exists(at(name)), name);
+    QVERIFY(!QFileInfo::exists(at("b.pdf")));
+    // Ein Stil gilt nur für die Ausgabe, die Eingabe bleibt Byte für Byte.
+    QFile source(at("eins.velin"));
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    const auto before = source.readAll();
+    source.close();
+    // Die Auszüge ließen das Fenster auf der letzten Stimme stehen.
+    bench.send({{"op", "lens"}, {"part", QJsonValue::Null}});
+    bench.send({{"op", "paging"}, {"paper", "A3"}, {"size", 80}});
+    bench.send({{"op", "save"}, {"path", at("stil.velin")}});
+    std::tie(code, answer, errors) =
+        order({QStringLiteral("--style"), at("stil.velin"), QStringLiteral("--export"),
+               at("gross.pdf"), at("eins.velin")});
+    QCOMPARE(errors, QString());
+    QVERIFY(settled(at("gross.pdf")) != settled(at("auftrag.pdf")));
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    QVERIFY(source.readAll() == before);
+    source.close();
+    std::tie(code, answer, errors) =
+        order({QStringLiteral("--export"), at("eins.velin"), at("eins.velin")});
+    QCOMPARE(code, 1);
+    // Eine Quinte aufwärts klingt wie im Fenster.
+    std::tie(code, answer, errors) =
+        order({QStringLiteral("--transpose"), QStringLiteral("P5"), QStringLiteral("--export"),
+               at("quinte.velin"), at("eins.velin")});
+    QCOMPARE(errors, QString());
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "selectAll");
+    QVariantList lanes;
+    QMetaObject::invokeMethod(window, "lanes", Q_RETURN_ARG(QVariant, names),
+                              Q_ARG(QVariant, true));
+    for (const auto& lane : names.value<QJSValue>().toVariant().toList()) {
+        auto wish = lane.toMap();
+        wish.insert({{"op", "transpose"}, {"number", 5}, {"quality", "perfect"}, {"down", false}});
+        lanes.append(wish);
+    }
+    QMetaObject::invokeMethod(window, "sendAll", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, lanes));
+    QVERIFY(done.toBool());
+    bench.send({{"op", "save"}, {"path", at("fensterquinte.velin")}});
+    std::tie(code, answer, errors) =
+        order({QStringLiteral("--compare"), at("quinte.velin"), at("fensterquinte.velin")});
+    QCOMPARE(answer[QStringLiteral("changes")].toArray(), QJsonArray());
+    // Ein anderer Ton und ein anderer Titel, sonst nichts.
+    bench.send({{"op", "open"}, {"path", at("eins.velin")}});
+    bench.send(
+        {{"op", "move"}, {"staff", 0}, {"voice", 0}, {"slot", 24 * E}, {"pitch", 3}, {"delta", 1}});
+    bench.send({{"op", "credits"}, {"title", "Auftrag II"}, {"author", ""}});
+    bench.send({{"op", "save"}, {"path", at("zwei.velin")}});
+    std::tie(code, answer, errors) =
+        order({QStringLiteral("--compare"), at("eins.velin"), at("zwei.velin")});
+    QCOMPARE(errors, QString());
+    const auto changes = answer[QStringLiteral("changes")].toArray();
+    QCOMPARE(changes.size(), 2);
+    QCOMPARE(changes.at(0)[QStringLiteral("kind")].toString(), QStringLiteral("title"));
+    QCOMPARE(changes.at(1)[QStringLiteral("kind")].toString(), QStringLiteral("notes"));
+    QCOMPARE(changes.at(1)[QStringLiteral("bar")].toInt(), 4);
+    QCOMPARE(changes.at(1)[QStringLiteral("old")].toString(), QStringLiteral("F4, 1/2"));
+    QCOMPARE(changes.at(1)[QStringLiteral("new")].toString(), QStringLiteral("G4, 1/2"));
+    QCOMPARE(std::get<0>(order({QStringLiteral("--jobs"), at("fehlt.json")})), 2);
+    QVERIFY(!Batch::wanted({QStringLiteral("velin"), QStringLiteral("--smoke-test")}));
+}
+void QtBridgeIntegrationTest::logsOnlyOnRequest() {
+    QTemporaryDir folder;
+    const auto path = folder.filePath(QStringLiteral("protokoll.txt"));
+    VelinBridge bridge;
+    emit bridge.midiKey(61, 70);
+    QVERIFY(QDir(folder.path()).isEmpty());
+    QCOMPARE(bridge.diagnose(path), QString());
+    emit bridge.midiKey(60, 90);
+    emit bridge.midiKey(60, 0);
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto text = QString::fromUtf8(file.readAll());
+    for (const auto& part :
+         {bridge.coreVersion(), QStringLiteral("Audio: "), QStringLiteral("MIDI an 60, Stärke 90"),
+          QStringLiteral("MIDI aus 60")})
+        QVERIFY2(text.contains(part), qPrintable(text));
+    QVERIFY(!text.contains(QStringLiteral("61")));
 }
 
 int main(int argc, char** argv) {

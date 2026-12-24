@@ -23,6 +23,8 @@ class PianoOutput final {
     double place() const;
     /// `heard` nennt die Hostzeit, zu der der Block erklingt, 0 ist unbekannt.
     void render(float* samples, uint32_t frames, uint64_t heard = 0) noexcept;
+    /// Gerät, Abtastrate und Blockgröße der Ausgabe in Worten.
+    static QString describe();
     /// Schreibt WAV, FLAC oder AAC je nach Endung.
     static QString save(const QString& path, VelinPlayer* player, int bits = 24);
 

@@ -1,6 +1,8 @@
 set(VELIN_C_ABI_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/crates/velin-ui-bridge/include")
 
 add_library(velin_qt_bridge STATIC
+    src/Batch.cpp
+    src/Batch.h
     src/VelinBridge.cpp
     src/VelinBridge.h
     src/ScorePage.cpp

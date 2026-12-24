@@ -602,6 +602,14 @@ Ein freies Ziel (`Place`) und sein Sprung (`GoTo`) finden sich über den Namen. 
 
 Ein Haltebogen verbindet weiterhin nur benachbarte Töne. Den Anschluss in eine spätere Klammer trägt ein eigenes Zeichen `TieIn` an deren erstem Kopf. Beim Übergang zweier Abschnitte verlängert die Wiedergabe den letzten Ton, sofern beide Seiten zusammenpassen.
 
+### DEC-0074 — Aufträge ohne Fenster
+
+`Batch` nutzt dieselbe Brücke und dieselbe Seitenzeichnung wie das Fenster, nur ohne Einstellungen, Vorlagen und Sicherungen. Die PDFs sind bis auf Zeitangaben und Kennungen gleich. Eine Eingabedatei wird nie überschrieben.
+
+Eine Auftragsliste ist eine JSON-Liste mit `in`, `out`, `parts`, `style`, `key`, `transpose` und `info`. Pfade gelten ab ihrem Ordner. Ein fehlerhafter Auftrag hält die übrigen nicht auf. Der Rückgabewert ist dann 1, bei falschem Aufruf 2.
+
+Der Vergleich nennt Werkangaben, Besetzung, Takte, Töne und Zeichen mit Takt und Zeile. Kennungen und Datumsangaben zählen nicht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

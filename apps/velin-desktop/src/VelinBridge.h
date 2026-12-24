@@ -6,6 +6,7 @@
 #include "MidiInput.h"
 #include "PianoOutput.h"
 
+#include <QFile>
 #include <QObject>
 #include <QPointer>
 #include <QRectF>
@@ -67,6 +68,9 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QString showInstrument(int strip, int place = -1);
     /// Schreibt geänderte Einstellungen der Instrumente in die Partitur.
     Q_INVOKABLE bool storeInstruments();
+    /// Schreibt Programmstand, Audioausgabe und eingehende MIDI-Töne mit. Ohne
+    /// diesen Aufruf entsteht kein Protokoll.
+    QString diagnose(const QString& path);
     /// Verbindet die MIDI-Tastaturen dieses Rechners.
     void enableMidi();
     Q_INVOKABLE QVariantList midiDevices() const;
@@ -94,6 +98,8 @@ class VelinBridge final : public QObject {
     QJsonObject ask(const QJsonObject& command);
     PianoOutput m_output;
     QTimer m_previewStop;
+    void log(const QString& text);
+    std::unique_ptr<QFile> m_log;
     std::unique_ptr<QSettings> m_settings;
     std::unique_ptr<Instruments> m_instruments;
     std::unique_ptr<MidiInput> m_midi;
