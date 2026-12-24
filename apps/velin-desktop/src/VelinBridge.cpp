@@ -56,7 +56,7 @@ void VelinBridge::appearance(const QString& title, const QString& author, bool d
     if (m_page)
         m_page->setAppearance(title, author, dark);
 }
-QString VelinBridge::exportPage(const QUrl& file) {
+QString VelinBridge::exportPage(const QUrl& file, int bits) {
     if (!m_page || !file.isLocalFile())
         return QStringLiteral("Lokalen Speicherort wählen.");
     const auto path = file.toLocalFile();
@@ -68,8 +68,8 @@ QString VelinBridge::exportPage(const QUrl& file) {
         if (!player)
             return QStringLiteral("Keine spielbaren Noten.");
         m_exporting = true;
-        m_exports.start([this, path, player] {
-            const auto result = PianoOutput::wave(path, player.get());
+        m_exports.start([this, path, player, bits] {
+            const auto result = PianoOutput::wave(path, player.get(), bits);
             emit waveFinished(result);
         });
         return QStringLiteral("WAV wird erstellt …");

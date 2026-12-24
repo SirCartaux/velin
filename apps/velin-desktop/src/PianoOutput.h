@@ -20,7 +20,7 @@ class PianoOutput final {
     void load(VelinPlayer* player, int slot);
     int position() const;
     void render(float* samples, uint32_t frames) noexcept;
-    static QString wave(const QString& path, VelinPlayer* player);
+    static QString wave(const QString& path, VelinPlayer* player, int bits = 24);
 
   private:
     bool run(bool on);

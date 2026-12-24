@@ -53,6 +53,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void loopsAndPauses();
     void mixesInstruments();
     void changesTheClef();
+    void exchangesMusicXml();
     void rustAbiHeaderMatchesLibrary();
     void rustMetadataIsVisibleThroughQtQuick();
 };
@@ -236,6 +237,8 @@ void QtBridgeIntegrationTest::pianoEditor() {
             QVERIFY(content.contains("<path"));
             QVERIFY(!content.contains("<image"));
             QVERIFY(!content.contains("<text"));
+            // Nur Qts Kopfzeile nennt diese Regel, sie ließe Löcher in Buchstaben.
+            QCOMPARE(content.count("evenodd"), 1);
         }
     }
     QSignalSpy exported(&bridge, &VelinBridge::audioExported);
@@ -1343,6 +1346,96 @@ void QtBridgeIntegrationTest::buildsForm() {
     command(1, 8, "ohne form");
     QVERIFY(!bar(3, "close"));
 }
+void QtBridgeIntegrationTest::exchangesMusicXml() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const QTemporaryDir directory;
+    const auto path = directory.filePath(QStringLiteral("fremd.musicxml"));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(R"(<?xml version="1.0"?><score-partwise version="4.0">
+<work><work-title>Aus einem anderen Programm</work-title></work>
+<part-list><score-part id="P1"><part-name>Clarinet in Bb</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>2</divisions>
+<key><fifths>1</fifths></key><time><beats>3</beats><beat-type>4</beat-type></time>
+<clef><sign>G</sign><line>2</line></clef>
+<transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>
+<direction><direction-type><dynamics><mf/></dynamics></direction-type></direction>
+<note><grace/><pitch><step>A</step><octave>4</octave></pitch></note>
+<note><pitch><step>G</step><octave>4</octave></pitch><duration>2</duration>
+<notations><slur type="start"/></notations><lyric><text>Lied</text></lyric></note>
+<note><pitch><step>B</step><octave>4</octave></pitch><duration>4</duration>
+<notations><slur type="stop"/></notations></note></measure></part></score-partwise>)");
+    file.close();
+    QMetaObject::invokeMethod(window, "openFile", Q_ARG(QVariant, path));
+    QCOMPARE(window->property("warning").toString(), QString());
+    auto* report = window->findChild<QObject*>(QStringLiteral("importReport"));
+    QVERIFY(report);
+    QCOMPARE(report->property("informativeText").toString(), QStringLiteral("Vorschlagsnoten: 1"));
+    QMetaObject::invokeMethod(report, "close");
+    const auto read = [&] {
+        return QJsonDocument::fromJson(bridge.request(QStringLiteral(R"({"op":"state"})")).toUtf8())
+            .object();
+    };
+    const auto state = read();
+    QCOMPARE(state.value(QStringLiteral("title")).toString(),
+             QStringLiteral("Aus einem anderen Programm"));
+    // Die Quelle bleibt unberührt, gespeichert wird neu.
+    QVERIFY(state.value(QStringLiteral("dirty")).toBool());
+    QVERIFY(state.value(QStringLiteral("path")).toString().isEmpty());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-xml.png"));
+    }
+    const auto notes = [&] { return read().value(QStringLiteral("events")).toArray().size(); };
+    const auto before = notes();
+    // MIDI kennt nur Töne, beide Noten kommen wieder herein.
+    const QString prefix = qEnvironmentVariable("VELIN_PREVIEW", directory.filePath("ausgabe"));
+    const auto midi = prefix + QStringLiteral(".mid");
+    bridge.request(QStringLiteral(R"({"op":"midi","path":"%1"})").arg(midi));
+    QMetaObject::invokeMethod(window, "openFile", Q_ARG(QVariant, midi));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(notes(), before);
+    QCOMPARE(read().value(QStringLiteral("frame"))["staves"].toArray().size(), 1);
+    QMetaObject::invokeMethod(window, "openFile",
+                              Q_ARG(QVariant, directory.filePath(QStringLiteral("fehlt.mid"))));
+    QVERIFY(!window->property("warning").toString().isEmpty());
+    QCOMPARE(notes(), before);
+
+    const auto picture = prefix + QStringLiteral("-300.png");
+    QCOMPARE(bridge.exportPage(QUrl::fromLocalFile(picture)), QString());
+    const QImage image(picture);
+    QCOMPARE(image.size(), QSize(2480, 3508));
+    QCOMPARE(qRound(image.dotsPerMeterX() * 0.0254), 300);
+    QCOMPARE(image.pixelColor(5, 5).alpha(), 0);
+    bool ink = false;
+    for (int y = 0; y < image.height() && !ink; ++y)
+        for (int x = 0; x < image.width() && !ink; ++x)
+            ink = image.pixelColor(x, y).alpha() == 255;
+    QVERIFY(ink);
+
+    QSignalSpy exported(&bridge, &VelinBridge::audioExported);
+    const auto wave = prefix + QStringLiteral("-16.wav");
+    bridge.exportPage(QUrl::fromLocalFile(wave), 16);
+    QTRY_COMPARE(exported.size(), 1);
+    QFile result(wave);
+    QVERIFY(result.open(QIODevice::ReadOnly));
+    const auto pcm = result.readAll();
+    QCOMPARE(qFromLittleEndian<quint16>(pcm.constData() + 34), 16U);
+    QCOMPARE(qFromLittleEndian<quint16>(pcm.constData() + 32), 4U);
+    QCOMPARE(qFromLittleEndian<quint32>(pcm.constData() + 40), quint32(pcm.size() - 44));
+}
+
 void QtBridgeIntegrationTest::changesTheClef() {
     VelinBridge bridge;
     QQmlEngine engine;

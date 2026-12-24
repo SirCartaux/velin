@@ -53,6 +53,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Ansicht unten rechts | Seite, Fokus oder Druckprobe wählen. Esc verlässt die Druckprobe. |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
+| Öffnen | Auch MusicXML (`.musicxml`, `.xml`, `.mxl`) und MIDI (`.mid`). Ein Bericht nennt, was nicht übernommen wurde. Die Quelldatei bleibt unverändert. |
+| Export | PDF, SVG, PNG mit 300 dpi und durchsichtigem Grund, WAV mit 24 oder 16 Bit, MusicXML, MXL und MIDI |
 
 ### Mit einem Beispiel beginnen
 

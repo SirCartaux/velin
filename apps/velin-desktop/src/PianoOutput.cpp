@@ -148,13 +148,15 @@ QString PianoOutput::start(VelinPlayer* player, int slot) {
 #endif
 }
 
-QString PianoOutput::wave(const QString& path, VelinPlayer* player) {
+QString PianoOutput::wave(const QString& path, VelinPlayer* player, int bits) {
+    const auto width = bits == 16 ? 2U : 3U;
+    const auto block = 2U * width;
     const auto frames = velin_player_remaining(player);
     if (frames == 0)
         return QStringLiteral("Keine spielbaren Noten.");
-    if (frames > (std::numeric_limits<quint32>::max() - 36U) / 6U)
+    if (frames > (std::numeric_limits<quint32>::max() - 36U) / block)
         return QStringLiteral("Die WAV-Datei wäre zu groß.");
-    const auto size = static_cast<quint32>(frames * 6);
+    const auto size = static_cast<quint32>(frames * block);
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly))
         return file.errorString();
@@ -163,8 +165,8 @@ QString PianoOutput::wave(const QString& path, VelinPlayer* player) {
     out.writeRawData("RIFF", 4);
     out << quint32(size + 36U);
     out.writeRawData("WAVEfmt ", 8);
-    out << quint32(16) << quint16(1) << quint16(2) << quint32(48000) << quint32(288000)
-        << quint16(6) << quint16(24);
+    out << quint32(16) << quint16(1) << quint16(2) << quint32(48000) << quint32(48000U * block)
+        << quint16(block) << quint16(8U * width);
     out.writeRawData("data", 4);
     out << size;
     std::array<float, 8192> samples{};
@@ -173,12 +175,12 @@ QString PianoOutput::wave(const QString& path, VelinPlayer* player) {
     while (velin_player_remaining(player) > 0) {
         const auto count = velin_player_render(player, samples.data(), 4096, &slot);
         for (size_t i = 0; i < 2U * count; ++i) {
-            const auto v = static_cast<uint32_t>(std::lrint(samples[i] * 8388607.0F));
-            bytes[3 * i] = static_cast<char>(v & 255U);
-            bytes[3 * i + 1] = static_cast<char>((v >> 8) & 255U);
-            bytes[3 * i + 2] = static_cast<char>((v >> 16) & 255U);
+            const auto v = static_cast<uint32_t>(
+                std::lrint(samples[i] * (width == 2U ? 32767.0F : 8388607.0F)));
+            for (size_t k = 0; k < width; ++k)
+                bytes[width * i + k] = static_cast<char>((v >> (8U * k)) & 255U);
         }
-        const auto n = static_cast<qint64>(6U * count);
+        const auto n = static_cast<qint64>(block * count);
         if (count == 0 || file.write(bytes.data(), n) != n)
             return QStringLiteral("Fehler beim Schreiben der Audiodaten.");
     }

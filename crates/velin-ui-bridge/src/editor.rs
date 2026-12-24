@@ -10,7 +10,9 @@ mod labels;
 mod lens;
 mod lyrics;
 mod meter;
+mod midi;
 mod mixer;
+mod musicxml;
 mod notes;
 mod range;
 mod recovery;
@@ -152,6 +154,18 @@ enum Request {
     /// Folgt beim Hören der Form oder spielt jeden Takt einmal.
     Repeats {
         on: bool,
+    },
+    /// Liest MusicXML oder MXL als neue Partitur, die Antwort nennt Lücken.
+    Import {
+        path: PathBuf,
+    },
+    /// Schreibt die Wiedergabe als MIDI-Datei.
+    Midi {
+        path: PathBuf,
+    },
+    /// Schreibt die Partitur als MusicXML.
+    Musicxml {
+        path: PathBuf,
     },
     /// Schlüssel einer Zeile ab einem Takt.
     Clef {
@@ -340,6 +354,9 @@ impl Editor {
             | Request::Forget { .. }
             | Request::Backup
             | Request::Transport(_)
+            | Request::Import { .. }
+            | Request::Musicxml { .. }
+            | Request::Midi { .. }
             | Request::Mixer
             | Request::Meters
             | Request::Instruments
@@ -600,6 +617,34 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
+            Request::Import { path } => {
+                let before = self.session.revision().get();
+                let mut start = [0; 4];
+                let read = std::io::Read::read(&mut std::fs::File::open(&path)?, &mut start)?;
+                let (editor, report) = if start[..read] == *b"MThd" {
+                    let file = velin_midi::File::read(&std::fs::read(&path)?)?;
+                    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                    midi::import(&file, &name)?
+                } else {
+                    musicxml::import(&velin_format::xml::read_music_xml(&path)?)?
+                };
+                self.replace(editor);
+                self.track(recovery::Effect::Settled, before);
+                return Ok(view::Reply::View(json!({"report": report})));
+            }
+            Request::Midi { path } => {
+                let score = &self.session.document().scores[0];
+                let options = self.transport.options(self.linear, true);
+                let line = velin_playback::Timeline::play(score, 0, 1., options)?;
+                let (file, _) = midi::export(score, &line)?;
+                velin_format::replace_file(&path, &file.write())?;
+                Value::Null
+            }
+            Request::Musicxml { path } => {
+                let text = musicxml::export(self.session.document())?;
+                velin_format::xml::write_music_xml(&path, &text)?;
+                Value::Null
+            }
             Request::Mixer => self.mixer()?,
             Request::Meters => self.meters(),
             Request::Mix(change) if change.live => {

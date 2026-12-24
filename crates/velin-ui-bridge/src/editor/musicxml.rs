@@ -1,0 +1,1978 @@
+//! MusicXML nach X02. Der Import füllt eine neue Partitur und nennt alles,
+//! was sie noch nicht darstellen kann. Der Export schreibt Fassung 4.0.
+use super::*;
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write;
+use velin_format::xml::{Node, escape};
+use velin_instruments::PROFILES;
+use velin_model::{
+    Document, Dots, EventSpec, FormLinkKind, JumpEnd, NoteValue, PitchStep, Rest, Syllable, Tuplet,
+    TupletRatio, VoiceNumber,
+};
+use velin_notation::ChordSymbol;
+
+const QUARTER: usize = 48;
+const MAJOR: [&str; 15] = [
+    "ces", "ges", "des", "as", "es", "b", "f", "c", "g", "d", "a", "e", "h", "fis", "cis",
+];
+const MINOR: [&str; 15] = [
+    "as", "es", "b", "f", "c", "g", "d", "a", "e", "h", "fis", "cis", "gis", "dis", "ais",
+];
+/// Gruppe, Element und eigener Name eines Zeichens.
+const SIGNS: [(&str, &str, &str); 17] = [
+    ("articulations", "staccato", "staccato"),
+    ("articulations", "tenuto", "tenuto"),
+    ("articulations", "staccatissimo", "staccatissimo"),
+    ("articulations", "accent", "accent"),
+    ("articulations", "strong-accent", "marcato"),
+    ("articulations", "soft-accent", "soft-accent"),
+    ("technical", "down-bow", "down-bow"),
+    ("technical", "up-bow", "up-bow"),
+    ("technical", "open", "open"),
+    ("technical", "stopped", "stopped"),
+    ("technical", "harmonic", "harmonic"),
+    ("technical", "snap-pizzicato", "snap"),
+    ("ornaments", "trill-mark", "trill"),
+    ("ornaments", "inverted-mordent", "short-trill"),
+    ("ornaments", "mordent", "mordent"),
+    ("ornaments", "turn", "turn"),
+    ("ornaments", "inverted-turn", "turn-inverted"),
+];
+const DYNAMICS: [&str; 10] = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp"];
+const KINDS: [(&str, &str); 22] = [
+    ("major", ""),
+    ("minor", "m"),
+    ("dominant", "7"),
+    ("major-seventh", "maj7"),
+    ("minor-seventh", "m7"),
+    ("diminished", "dim"),
+    ("diminished-seventh", "dim7"),
+    ("augmented", "+"),
+    ("augmented-seventh", "+7"),
+    ("half-diminished", "m7b5"),
+    ("major-minor", "m(maj7)"),
+    ("major-sixth", "6"),
+    ("minor-sixth", "m6"),
+    ("dominant-ninth", "9"),
+    ("major-ninth", "maj9"),
+    ("minor-ninth", "m9"),
+    ("dominant-11th", "11"),
+    ("minor-11th", "m11"),
+    ("dominant-13th", "13"),
+    ("suspended-second", "sus2"),
+    ("suspended-fourth", "sus4"),
+    ("power", "5"),
+];
+
+/// Zählt, was nicht übernommen wurde.
+#[derive(Default)]
+struct Report(BTreeMap<&'static str, usize>);
+impl Report {
+    fn add(&mut self, what: &'static str) {
+        *self.0.entry(what).or_default() += 1;
+    }
+    fn lines(&self) -> Vec<String> {
+        self.0
+            .iter()
+            .map(|(what, n)| format!("{what}: {n}"))
+            .collect()
+    }
+}
+struct Head {
+    pitch: WrittenPitch,
+    tied: bool,
+}
+/// Eine Note, ein Akkord oder eine Pause mit Zeichen.
+#[derive(Default)]
+struct Item {
+    start: usize,
+    ticks: usize,
+    triplet: bool,
+    heads: Vec<Head>,
+    lyrics: Vec<Syllable>,
+    signs: Vec<String>,
+    /// Bogennummer und ob er hier beginnt.
+    slurs: Vec<(String, bool)>,
+    fermata: bool,
+}
+type Voices = BTreeMap<(usize, usize), Vec<Vec<Item>>>;
+
+/// Wert mit genau dieser Länge, sofern es ihn gibt.
+fn value(ticks: usize) -> Option<(i8, bool)> {
+    let all = (TickGrid::SHORTEST..=0).flat_map(|n| [(n, false), (n, true)]);
+    all.rev()
+        .find(|&(n, dotted)| TickGrid::value(n, dotted) == Ok(ticks))
+}
+/// Zerlegt eine Länge in möglichst große Werte.
+fn split(mut ticks: usize) -> Option<Vec<(i8, bool, usize)>> {
+    let mut parts = Vec::new();
+    while ticks > 0 {
+        let size = (1..=ticks).rev().find(|t| value(*t).is_some())?;
+        let (base, dotted) = value(size)?;
+        parts.push((base, dotted, size));
+        ticks -= size;
+    }
+    Some(parts)
+}
+fn step(name: &str) -> Option<PitchStep> {
+    "CDEFGAB"
+        .find(name)
+        .filter(|_| name.len() == 1)
+        .map(|i| STEPS[i])
+}
+fn pitch(note: &Node) -> Option<WrittenPitch> {
+    let own = note.child("pitch")?;
+    let alter: f64 = own.number("alter").unwrap_or(0.);
+    let alter = Rational64::new(alter.round() as i64, 1).ok()?;
+    let octave = own.number::<i8>("octave")?;
+    Some(WrittenPitch::new(step(own.value("step")?)?, octave, alter))
+}
+fn tone(node: &Node, what: &str) -> Option<String> {
+    let name = node.value(&format!("{what}-step"))?;
+    let alter: f64 = node.number(&format!("{what}-alter")).unwrap_or(0.);
+    // Deutsche Namen: B liegt einen Halbton unter H.
+    Some(match (name, alter.round() as i64) {
+        ("B", 0) => "H".into(),
+        ("B", -1) => "B".into(),
+        (name, 1) => format!("{name}#"),
+        (name, -1) => format!("{name}b"),
+        (name, _) => name.into(),
+    })
+}
+fn chord(node: &Node) -> Option<String> {
+    let root = node.child("root").and_then(|r| tone(r, "root"))?;
+    let kind = node.child("kind")?;
+    if kind.text() == "none" {
+        return Some("N.C.".into());
+    }
+    let known = KINDS.iter().find(|k| k.0 == kind.text()).map(|k| k.1);
+    let suffix = kind.attribute("text").or(known)?;
+    let mut text = format!("{root}{suffix}");
+    for degree in node.all("degree") {
+        let sign = match degree.value("degree-alter") {
+            Some("1") => "#",
+            Some("-1") => "b",
+            _ => "",
+        };
+        if kind.attribute("text").is_none() {
+            write!(text, "{sign}{}", degree.value("degree-value")?).ok()?;
+        }
+    }
+    if let Some(bass) = node.child("bass").and_then(|b| tone(b, "bass")) {
+        write!(text, "/{bass}").ok()?;
+    }
+    Some(text)
+}
+fn transposition(part: &Node) -> Transposition {
+    let own = part.children.iter().flat_map(|m| m.all("attributes"));
+    let Some(own) = own.filter_map(|a| a.child("transpose")).next() else {
+        return Transposition::IDENTITY;
+    };
+    let octave: i16 = own.number("octave-change").unwrap_or(0);
+    let chromatic: i16 = own.number("chromatic").unwrap_or(0);
+    // Ohne Angabe der Stufen gilt die übliche Schreibweise.
+    let usual = [0, 1, 1, 2, 2, 3, 3, 4, 5, 5, 6, 6];
+    let steps =
+        chromatic.signum() * usual[usize::from(chromatic.unsigned_abs() % 12)] + chromatic / 12 * 7;
+    let diatonic: i16 = own.number("diatonic").unwrap_or(steps);
+    Transposition::new(diatonic + 7 * octave, chromatic + 12 * octave)
+}
+fn clef(node: &Node) -> Option<Clef> {
+    let octave_shift = node.number("clef-octave-change").unwrap_or(0);
+    let line = |usual| node.number("line").unwrap_or(usual);
+    let clef = match node.value("sign")? {
+        "G" => Clef::G {
+            line: line(2),
+            octave_shift,
+        },
+        "F" => Clef::F {
+            line: line(4),
+            octave_shift,
+        },
+        "C" => Clef::C {
+            line: line(3),
+            octave_shift,
+        },
+        "percussion" => Clef::Percussion,
+        _ => return None,
+    };
+    clefs::look(clef, Transposition::IDENTITY).map(|_| clef)
+}
+/// Passendes Instrument aus dem Katalog nach Name, Zeilen und Schlüssel.
+fn profile(names: [&str; 2], staves: usize, clef: Option<Clef>) -> &'static str {
+    let words = |text: &str| text.to_lowercase().replace(['-', '.'], " ");
+    let best = names.into_iter().find_map(|name| {
+        let name = words(name);
+        let score = |p: &&velin_instruments::Profile| {
+            let own = p.aliases.split('|').chain([p.name, p.id]).map(words);
+            let own = own.filter(|a| a.len() > 2 && name.contains(a.trim()));
+            own.map(|a| a.len()).max().unwrap_or(0)
+        };
+        let fits = PROFILES.iter().filter(|p| p.staves.len() == staves);
+        // Bei Gleichstand gilt das erste Profil.
+        let best = fits.rev().max_by_key(score);
+        best.filter(|p| score(p) > 0)
+    });
+    match (best, staves, clef) {
+        (Some(best), _, _) => best.id,
+        (None, 2, _) => "piano",
+        (None, _, Some(Clef::F { .. })) => "violoncello",
+        (None, _, Some(Clef::C { .. })) => "viola",
+        _ => "violin",
+    }
+}
+
+/// Alles aus einer Stimme der Datei, was nicht sofort im Dokument steht.
+struct Part<'a> {
+    node: &'a Node,
+    staves: usize,
+    first: usize,
+    voices: Voices,
+    names: HashMap<(usize, String), usize>,
+}
+struct Import {
+    editor: Editor,
+    report: Report,
+    marks: Vec<Mark>,
+    order: u64,
+}
+impl Import {
+    fn ask(&mut self, command: Value) -> Result<()> {
+        self.editor.edit(serde_json::from_value(command)?)
+    }
+    fn mark(
+        &mut self,
+        kind: MarkKind,
+        anchor: MarkAnchor,
+        scope: MarkScope,
+        parameters: MarkParameters,
+    ) -> Result<()> {
+        let same = |m: &Mark| (m.kind, m.anchor, m.scope) == (kind, anchor, scope);
+        let single = !matches!(
+            anchor,
+            MarkAnchor::Event { .. } | MarkAnchor::TwoHeads { .. }
+        );
+        if single && self.marks.iter().any(same) {
+            return Ok(());
+        }
+        let mut mark = Mark::new(id()?, kind, anchor, self.order)?;
+        mark.scope = scope;
+        mark.parameters = parameters;
+        self.marks.push(mark);
+        Ok(())
+    }
+}
+
+/// Ordnet eine nach Takten sortierte Datei nach Stimmen.
+fn partwise(root: &Node) -> Node {
+    let mut parts: Vec<Node> = Vec::new();
+    for (bar, measure) in root.all("measure").enumerate() {
+        for own in measure.all("part") {
+            let same = |p: &Node| p.attribute("id") == own.attribute("id");
+            let at = parts.iter().position(same).unwrap_or_else(|| {
+                let mut part = own.clone();
+                part.children.clear();
+                parts.push(part);
+                parts.len() - 1
+            });
+            // Setzt eine Stimme aus, bleiben ihre Takte leer.
+            let empty = || Node::new("measure", Vec::new());
+            parts[at].children.resize_with(bar, empty);
+            let full = Node::new("measure", own.children.clone());
+            parts[at].children.push(full);
+        }
+    }
+    let mut result = root.clone();
+    result.name = "score-partwise".into();
+    result.children.retain(|c| c.name != "measure");
+    result.children.append(&mut parts);
+    result
+}
+/// Baut aus dem Wurzelelement eine neue Partitur und den Bericht.
+pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
+    if root.name == "score-timewise" {
+        return import(&partwise(root));
+    }
+    if root.name != "score-partwise" {
+        return Err("Die Datei enthält keine MusicXML-Partitur.".into());
+    }
+    let nodes: Vec<_> = root.all("part").collect();
+    let count = nodes.iter().map(|p| p.all("measure").count()).max();
+    let count = count.unwrap_or(0);
+    if count == 0 || count > MAX_BARS {
+        return Err(format!("Die Datei hat {count} Takte, möglich sind 1 bis {MAX_BARS}.").into());
+    }
+    let mut report = Report::default();
+    let list = root.child("part-list").ok_or("Die Stimmenliste fehlt.")?;
+    let listed = |part: &Node| {
+        let own = |p: &&Node| p.attribute("id") == part.attribute("id");
+        list.all("score-part").find(own)
+    };
+    let mut parts = Vec::new();
+    let mut ensemble = Vec::new();
+    let mut names = Vec::new();
+    let mut first = 0;
+    for node in nodes {
+        let attributes = || node.children.iter().flat_map(|m| m.all("attributes"));
+        let staves = attributes().filter_map(|a| a.number::<usize>("staves"));
+        let wanted = staves.max().unwrap_or(1).max(1);
+        if wanted > 2 {
+            report.add("Zeilen über die zweite hinaus");
+        }
+        let staves = wanted.min(2);
+        let text = |key| listed(node).and_then(|p| p.value(key)).unwrap_or("");
+        let opening = attributes().find_map(|a| a.child("clef")).and_then(clef);
+        let sound = listed(node).and_then(|p| p.child("score-instrument"));
+        let sound = sound.and_then(|s| s.value("instrument-name")).unwrap_or("");
+        ensemble.push(profile([text("part-name"), sound], staves, opening).to_owned());
+        names.push((
+            text("part-name").to_owned(),
+            text("part-abbreviation").to_owned(),
+        ));
+        parts.push(Part {
+            node,
+            staves,
+            first,
+            voices: Voices::new(),
+            names: HashMap::new(),
+        });
+        first += staves;
+    }
+    let title = root.child("work").and_then(|w| w.value("work-title"));
+    let title = title
+        .or(root.value("movement-title"))
+        .unwrap_or("")
+        .to_owned();
+    let title: String = title
+        .replace(char::is_control, " ")
+        .chars()
+        .take(128)
+        .collect();
+    let meters = meters(&parts, count)?;
+    let editor = Editor::create(count, &meters[0], &title, &ensemble)?;
+    let mut work = Import {
+        editor,
+        report,
+        marks: Vec::new(),
+        order: 1,
+    };
+    for bar in 1..count {
+        if meters[bar] != meters[bar - 1] {
+            work.ask(json!({"op":"meter","first":bar,"last":count-1,"text":meters[bar]}))?;
+        }
+    }
+    keys(&mut work, &parts, count)?;
+    form(&mut work, &parts, count)?;
+    let mut document = work.editor.session.document().clone();
+    if let Some(author) = root.child("identification").and_then(|i| {
+        let mut all = i.all("creator");
+        all.find(|c| c.attribute("type").is_none_or(|t| t == "composer"))
+    }) {
+        document.metadata.author = author.text().chars().take(128).collect();
+    }
+    for (i, (name, short)) in names.into_iter().enumerate() {
+        let part = &mut document.scores[0].instruments[i];
+        part.transposition = transposition(parts[i].node);
+        let clean = |s: String| s.replace(char::is_control, " ").trim().to_owned();
+        if !name.trim().is_empty() {
+            part.long_name = clean(name);
+            part.short_name = clean(short);
+            if part.short_name.is_empty() {
+                part.short_name = part.long_name.chars().take(4).collect();
+            }
+        }
+    }
+    for part in &mut parts {
+        read(&mut work, &mut document, part)?;
+    }
+    for part in &parts {
+        fill(&mut work, &mut document, part)?;
+    }
+    document.scores[0].marks.append(&mut work.marks);
+    let lines = work.report.lines();
+    let mut editor = work.editor;
+    editor.session = DocumentSession::new(document)?;
+    editor.snapshot()?;
+    Ok((editor, lines))
+}
+fn measures<'a>(part: &Part<'a>) -> impl Iterator<Item = &'a Node> + use<'a> {
+    part.node.children.iter().filter(|c| c.name == "measure")
+}
+fn meters(parts: &[Part<'_>], count: usize) -> Result<Vec<String>> {
+    let mut now = "4/4".to_owned();
+    let mut meters = vec![String::new(); count];
+    for (bar, own) in meters.iter_mut().enumerate() {
+        for part in parts {
+            let Some(measure) = measures(part).nth(bar) else {
+                continue;
+            };
+            let time = measure
+                .all("attributes")
+                .filter_map(|a| a.child("time"))
+                .next();
+            if let Some(time) = time {
+                let beats = time.value("beats").unwrap_or("4");
+                let sum = beats
+                    .split('+')
+                    .map(|n| n.trim().parse::<u16>().unwrap_or(0));
+                let unit = time.value("beat-type").unwrap_or("4");
+                now = format!("{}/{unit}", sum.sum::<u16>());
+                if beats.contains('+') {
+                    write!(now, " {beats}")?;
+                }
+                meter::parse(&now).map_err(|_| {
+                    let bar = bar + 1;
+                    format!("Takt {bar}: Die Taktart {now} wird noch nicht unterstützt.")
+                })?;
+                break;
+            }
+        }
+        own.clone_from(&now);
+    }
+    Ok(meters)
+}
+fn keys(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
+    let Some(part) = parts.first() else {
+        return Ok(());
+    };
+    let by = transposition(part.node);
+    let by = Concert::new(by).transposition();
+    let mut last = (0, false);
+    for (bar, measure) in measures(part).enumerate() {
+        let own = || measure.all("attributes").filter_map(|a| a.child("key"));
+        let Some(fifths) = own().find_map(|k| k.number::<i16>("fifths")) else {
+            continue;
+        };
+        let minor = own().any(|k| k.value("mode") == Some("minor"));
+        let sound = fifths + 7 * by.chromatic_semitones() - 12 * by.diatonic_steps();
+        let sound = (sound + 7).rem_euclid(12) - 7;
+        let names = if minor { MINOR } else { MAJOR };
+        let name = usize::try_from(sound + 7).ok().and_then(|i| names.get(i));
+        let name = name.ok_or("Unbekannte Tonart")?;
+        if last != (sound, minor) {
+            let mode = if minor { "moll" } else { "dur" };
+            work.ask(json!({"op":"key","first":bar,"last":count-1,"text":format!("{name}-{mode}"),"notes":"keep"}))?;
+            last = (sound, minor);
+        }
+    }
+    Ok(())
+}
+fn form(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
+    let Some(part) = parts.first() else {
+        return Ok(());
+    };
+    let (mut repeats, mut endings, mut jumps) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut from, mut ending) = (0, None::<(usize, Vec<u8>)>);
+    for (bar, measure) in measures(part).enumerate() {
+        for line in measure.all("barline") {
+            if let Some(own) = line.child("ending") {
+                let numbers = own.attribute("number").unwrap_or("1");
+                let numbers = numbers
+                    .split([',', ' '])
+                    .filter_map(|n| n.trim().parse().ok());
+                if own.attribute("type") == Some("start") {
+                    ending = Some((bar, numbers.collect()));
+                } else if let Some((first, numbers)) = ending.take() {
+                    endings.push((first, bar, numbers));
+                }
+            }
+            match line.child("repeat").and_then(|r| r.attribute("direction")) {
+                Some("forward") => from = bar,
+                Some("backward") => {
+                    let times = line.child("repeat").and_then(|r| r.attribute("times"));
+                    let times = times.and_then(|t| t.parse::<u8>().ok()).unwrap_or(2);
+                    // Folgeklammern gehören noch zur selben Wiederholung.
+                    let same = |r: &&mut (usize, usize, u8)| r.0 == from;
+                    match repeats.iter_mut().find(same) {
+                        Some(known) => (known.1, known.2) = (bar, known.2.max(times) + 1),
+                        None => repeats.push((from, bar, times)),
+                    }
+                    if ending.is_none() && !endings.iter().any(|e| e.1 == bar) {
+                        from = bar + 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        for sound in measure.children.iter().flat_map(|c| {
+            let own = (c.name == "sound").then_some(c);
+            own.into_iter().chain(c.all("sound"))
+        }) {
+            for (name, kind) in [
+                ("segno", "segno"),
+                ("coda", "coda"),
+                ("fine", "fine"),
+                ("tocoda", "tocoda"),
+                ("dacapo", "dacapo"),
+                ("dalsegno", "dalsegno"),
+            ] {
+                if sound.attribute(name).is_some() {
+                    jumps.push((bar, kind));
+                }
+            }
+        }
+    }
+    let has = |kind| jumps.iter().any(|j| j.1 == kind);
+    let until = if has("tocoda") {
+        Some("coda")
+    } else {
+        has("fine").then_some("fine")
+    };
+    let mut wanted = Vec::new();
+    for (first, last, times) in repeats {
+        wanted.push(json!({"op":"form","kind":"repeat","first":first,"last":last,"count":times}));
+    }
+    for (first, last, numbers) in endings {
+        wanted
+            .push(json!({"op":"form","kind":"volta","first":first,"last":last,"numbers":numbers}));
+    }
+    for (bar, kind) in jumps {
+        let mut jump = json!({"op":"form","kind":kind,"first":bar,"last":bar});
+        if let (Some(until), "dacapo" | "dalsegno") = (until, kind) {
+            jump["until"] = until.into();
+        }
+        wanted.push(jump);
+    }
+    for command in wanted {
+        if command["last"].as_u64().unwrap_or(0) as usize >= count || work.ask(command).is_err() {
+            work.report.add("Wiederholungen oder Sprünge");
+        }
+    }
+    Ok(())
+}
+
+/// Liest Noten und Zeichen einer Stimme der Datei.
+fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Result<()> {
+    let score = document.scores[0].clone();
+    let grid = TickGrid::new(&score)?;
+    let count = score.measures.len();
+    let owner = score
+        .instrument_at(part.first)
+        .ok_or("Instrument fehlt")?
+        .id();
+    let instrument = MarkScope::Instrument {
+        instrument_id: owner,
+    };
+    let by = Concert::new(transposition(part.node)).transposition();
+    let mut divisions = 1_usize;
+    let mut clefs: Vec<Vec<(usize, Clef)>> = vec![Vec::new(); part.staves];
+    let mut wedges: HashMap<String, (usize, &str)> = HashMap::new();
+    for (bar, measure) in measures(part).enumerate() {
+        let start = grid.bounds()[bar];
+        let length = grid.bounds()[bar + 1] - start;
+        // Ein Auftakt steht am Ende seines Takts, Pausen füllen den Anfang.
+        let shift = if bar == 0 {
+            length.saturating_sub(extent(measure))
+        } else {
+            0
+        };
+        let ticks = |n: usize, divisions: usize| {
+            let scaled = n * QUARTER;
+            scaled
+                .is_multiple_of(divisions)
+                .then_some(scaled / divisions)
+        };
+        // Genaue Lage in Teilen einer Viertel, Vielfache von `divisions`.
+        let (mut now, mut before) = (0_usize, 0_usize);
+        for node in &measure.children {
+            let duration = node.number::<usize>("duration").unwrap_or(0);
+            let staff = node.number::<usize>("staff").unwrap_or(1);
+            let here = ticks(now, divisions).map(|t| t + shift);
+            match node.name.as_str() {
+                "attributes" => {
+                    if let Some(n) = node.number::<usize>("divisions").filter(|n| *n > 0) {
+                        now = now * n / divisions;
+                        divisions = n;
+                    }
+                    for own in node.all("clef") {
+                        let line = own.attribute("number").and_then(|n| n.parse().ok());
+                        let line = line.unwrap_or(1_usize);
+                        let Some(track) = line.checked_sub(1).and_then(|i| clefs.get_mut(i)) else {
+                            continue;
+                        };
+                        match clef(own) {
+                            Some(clef) if now == 0 => track.push((bar, clef)),
+                            Some(clef) => {
+                                work.report
+                                    .add("Schlüsselwechsel auf den nächsten Takt gelegt");
+                                track.push((bar + 1, clef));
+                            }
+                            None => work.report.add("Nicht unterstützte Schlüssel"),
+                        }
+                    }
+                    if node.child("measure-style").is_some() {
+                        work.report.add("Taktwiederholungen und Sonderpausen");
+                    }
+                }
+                "backup" => now = now.saturating_sub(duration),
+                "forward" => now += duration,
+                "note" => {
+                    if node.child("grace").is_some() {
+                        work.report.add("Vorschlagsnoten");
+                        continue;
+                    }
+                    let joined = node.child("chord").is_some();
+                    let at = if joined { before } else { now };
+                    if !joined {
+                        before = now;
+                        now += duration;
+                    }
+                    if staff > part.staves {
+                        work.report.add("Töne in weggelassenen Zeilen");
+                        continue;
+                    }
+                    let place = ticks(at, divisions).zip(ticks(duration, divisions));
+                    let Some((at, length_of)) = place.filter(|p| p.1 > 0) else {
+                        work.report.add("Töne in nicht unterstützten Teilungen");
+                        continue;
+                    };
+                    let at = at + shift;
+                    if at + length_of > length {
+                        work.report.add("Töne hinter dem Taktende");
+                        continue;
+                    }
+                    let name = node.value("voice").unwrap_or("1").to_owned();
+                    let known = part.names.iter().filter(|n| n.0.0 == staff).count();
+                    let voice = *part.names.entry((staff, name)).or_insert(known);
+                    if voice >= Lane::VOICES {
+                        work.report.add("Töne ab der fünften Stimme");
+                        continue;
+                    }
+                    let empty = || (0..count).map(|_| Vec::new()).collect();
+                    let list = part.voices.entry((staff - 1, voice)).or_insert_with(empty);
+                    if !joined {
+                        list[bar].push(item(node, at, length_of));
+                    }
+                    if node.child("rest").is_some() {
+                        continue;
+                    }
+                    let Some(pitch) = pitch(node) else {
+                        work.report.add("Schläge ohne Tonhöhe");
+                        continue;
+                    };
+                    let tied = node
+                        .all("tie")
+                        .any(|t| t.attribute("type") == Some("start"));
+                    if let Some(own) = list[bar].last_mut().filter(|i| i.start == at) {
+                        own.heads.push(Head { pitch, tied });
+                    }
+                }
+                "direction" => {
+                    let offset = node.number::<i64>("offset").unwrap_or(0);
+                    let at = usize::try_from(now as i64 + offset).unwrap_or(0);
+                    let at = ticks(at, divisions).map_or(0, |t| t + shift).min(length);
+                    let slot = start + at;
+                    if slot >= grid.end()
+                        && node
+                            .child("direction-type")
+                            .is_some_and(|t| t.child("wedge").is_none())
+                    {
+                        continue;
+                    }
+                    let anchor = MarkAnchor::Position {
+                        time: grid.anchor(slot)?,
+                    };
+                    let tempo = tempo(node);
+                    if let Some(tempo) = tempo {
+                        let value = MarkParameters::Numeric(tempo);
+                        work.mark(MarkKind::Tempo, anchor, MarkScope::Default, value)?;
+                    }
+                    let types = node.all("direction-type").flat_map(|t| &t.children);
+                    for own in types {
+                        match own.name.as_str() {
+                            "dynamics" => {
+                                let name = own.children.first().map_or("", |d| d.name.as_str());
+                                let name = match name {
+                                    "sf" | "fz" | "sffz" | "rfz" => "sfz",
+                                    "pppp" => "ppp",
+                                    "ffff" => "fff",
+                                    other => other,
+                                };
+                                if DYNAMICS.contains(&name) {
+                                    let text = MarkParameters::Text(name.into());
+                                    work.mark(MarkKind::Dynamic, anchor, instrument, text)?;
+                                } else {
+                                    work.report.add("Dynamikzeichen");
+                                }
+                            }
+                            "wedge" => {
+                                let number = own.attribute("number").unwrap_or("1").to_owned();
+                                match own.attribute("type") {
+                                    Some("crescendo") => {
+                                        wedges.insert(number, (slot, "<"));
+                                    }
+                                    Some("diminuendo") => {
+                                        wedges.insert(number, (slot, ">"));
+                                    }
+                                    Some("stop") => {
+                                        let known = wedges.remove(&number);
+                                        let Some((from, sign)) = known.filter(|w| w.0 < slot)
+                                        else {
+                                            continue;
+                                        };
+                                        let anchor = MarkAnchor::TimeSpan {
+                                            start: grid.anchor(from)?,
+                                            end: grid.anchor(slot)?,
+                                        };
+                                        let text = MarkParameters::Text(sign.into());
+                                        work.mark(MarkKind::Hairpin, anchor, instrument, text)?;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            "words" => {
+                                let text = own.text().replace(char::is_control, " ");
+                                let text: String = text.chars().take(120).collect();
+                                let jump = node.child("sound").is_some_and(|s| {
+                                    let all = ["fine", "tocoda", "dacapo", "dalsegno"];
+                                    all.iter().any(|name| s.attribute(name).is_some())
+                                });
+                                if text.is_empty() || jump {
+                                    continue;
+                                }
+                                let below = node.attribute("placement") == Some("below");
+                                let (kind, scope) = match (tempo, below) {
+                                    (Some(_), _) => (MarkKind::Text, MarkScope::Default),
+                                    (None, true) => (MarkKind::Expression, instrument),
+                                    (None, false) => (MarkKind::Text, instrument),
+                                };
+                                work.mark(kind, anchor, scope, MarkParameters::Text(text))?;
+                            }
+                            "rehearsal" => {
+                                let text = MarkParameters::Text(own.text().to_owned());
+                                let anchor = MarkAnchor::Position {
+                                    time: grid.anchor(start)?,
+                                };
+                                let kind = MarkKind::RehearsalMark;
+                                work.mark(kind, anchor, MarkScope::Default, text)?;
+                            }
+                            "metronome" | "segno" | "coda" => {}
+                            "pedal" => work.report.add("Pedalzeichen"),
+                            "octave-shift" => work.report.add("Oktavierungslinien"),
+                            _ => work.report.add("Weitere Zeichen"),
+                        }
+                    }
+                }
+                "harmony" => {
+                    let Some(text) = chord(node).filter(|_| here.is_some()) else {
+                        work.report.add("Akkordsymbole");
+                        continue;
+                    };
+                    let slot = start + here.unwrap_or(0).min(length - 1);
+                    let anchor = MarkAnchor::Position {
+                        time: grid.anchor(slot)?,
+                    };
+                    let text = match by == Transposition::IDENTITY {
+                        true => text,
+                        false => ChordSymbol::parse(&text).moved(by)?.text(),
+                    };
+                    let text = MarkParameters::Text(text);
+                    work.mark(MarkKind::ChordSymbol, anchor, instrument, text)?;
+                }
+                _ => {}
+            }
+        }
+    }
+    let starts: Vec<_> = score
+        .measures
+        .iter()
+        .map(velin_model::Measure::id)
+        .collect();
+    for (i, changes) in clefs.into_iter().enumerate() {
+        let staves = document.scores[0]
+            .instruments
+            .iter_mut()
+            .flat_map(|p| &mut p.staves);
+        let staff = staves
+            .into_iter()
+            .nth(part.first + i)
+            .ok_or("Zeile fehlt")?;
+        let mut all: BTreeMap<usize, Clef> = BTreeMap::new();
+        all.insert(0, staff.clef_track[0].clef);
+        all.extend(changes.into_iter().filter(|c| c.0 < count));
+        let mut track: Vec<ClefChange> = Vec::new();
+        for (bar, clef) in all {
+            if track.last().is_none_or(|last| last.clef != clef) {
+                track.push(ClefChange::new(
+                    id()?,
+                    TimeAnchor::measure_start(starts[bar]),
+                    clef,
+                ));
+            }
+        }
+        staff.clef_track = track;
+    }
+    Ok(())
+}
+/// Belegte Länge eines Takts in Schritten.
+fn extent(measure: &Node) -> usize {
+    let own = measure
+        .all("attributes")
+        .find_map(|a| a.number::<usize>("divisions"));
+    let divisions = own.filter(|n| *n > 0).unwrap_or(1);
+    let (mut now, mut most) = (0_usize, 0);
+    for node in &measure.children {
+        let duration = node.number::<usize>("duration").unwrap_or(0);
+        match node.name.as_str() {
+            "backup" => now = now.saturating_sub(duration),
+            "forward" => now += duration,
+            "note" if node.child("chord").is_none() && node.child("grace").is_none() => {
+                now += duration;
+            }
+            _ => {}
+        }
+        most = most.max(now);
+    }
+    most * QUARTER / divisions
+}
+fn tempo(direction: &Node) -> Option<i64> {
+    let sound = direction.child("sound").and_then(|s| s.attribute("tempo"));
+    let quarters = match sound.and_then(|t| t.parse::<f64>().ok()) {
+        Some(tempo) => tempo,
+        None => {
+            let own = direction
+                .all("direction-type")
+                .find_map(|t| t.child("metronome"))?;
+            let unit = match own.value("beat-unit")? {
+                "whole" => 4.,
+                "half" => 2.,
+                "quarter" => 1.,
+                "eighth" => 0.5,
+                _ => return None,
+            };
+            let dot = if own.child("beat-unit-dot").is_some() {
+                1.5
+            } else {
+                1.
+            };
+            own.number::<f64>("per-minute")? * unit * dot
+        }
+    };
+    let quarters = quarters.round() as i64;
+    (1..=1000).contains(&quarters).then_some(quarters)
+}
+fn item(node: &Node, start: usize, ticks: usize) -> Item {
+    let ratio = node.child("time-modification");
+    let ratio = ratio.and_then(|r| {
+        let actual = r.number::<usize>("actual-notes")?;
+        Some((actual, r.number::<usize>("normal-notes")?))
+    });
+    let mut item = Item {
+        start,
+        ticks,
+        triplet: ratio.is_some_and(|(actual, normal)| 2 * actual == 3 * normal),
+        ..Item::default()
+    };
+    for notations in node.all("notations") {
+        for slur in notations.all("slur") {
+            let number = slur.attribute("number").unwrap_or("1").to_owned();
+            match slur.attribute("type") {
+                Some("start") => item.slurs.push((number, true)),
+                Some("stop") => item.slurs.insert(0, (number, false)),
+                _ => {}
+            }
+        }
+        item.fermata |= notations.child("fermata").is_some();
+        for (group, element, name) in SIGNS {
+            if notations.all(group).any(|g| g.child(element).is_some()) {
+                item.signs.push(name.into());
+            }
+        }
+        let strokes = notations
+            .all("ornaments")
+            .find_map(|o| o.number::<u8>("tremolo"));
+        if let Some(strokes @ 1..=4) = strokes {
+            item.signs.push(format!("tremolo {strokes}"));
+        }
+    }
+    for lyric in node.all("lyric") {
+        let verse = lyric
+            .attribute("number")
+            .and_then(|n| n.parse().ok())
+            .unwrap_or(1);
+        let text: Vec<_> = lyric.all("text").map(Node::text).collect();
+        if !text.is_empty() {
+            item.lyrics.push(Syllable {
+                verse,
+                text: text.join("\u{a0}"),
+                hyphen: matches!(lyric.value("syllabic"), Some("begin" | "middle")),
+                extend: lyric.child("extend").is_some(),
+            });
+        }
+    }
+    item
+}
+
+/// Schreibt die gelesenen Noten ins Dokument und verbindet sie.
+fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<()> {
+    let by = transposition(part.node);
+    let score = document.scores[0].clone();
+    let grid = TickGrid::new(&score)?;
+    for (&(line, voice), bars) in &part.voices {
+        let staff = score.staff_at(part.first + line).ok_or("Zeile fehlt")?.id();
+        let number = VoiceNumber::new(u8::try_from(voice + 1)?)?;
+        let scope = MarkScope::Staff { staff_id: staff };
+        // Offene Haltebögen: Ende, Tonhöhe und Kopf.
+        let mut open: Vec<(usize, WrittenPitch, ObjectId)> = Vec::new();
+        let mut slurs: HashMap<&str, ObjectId> = HashMap::new();
+        for (bar, items) in bars.iter().enumerate() {
+            let begin = grid.bounds()[bar];
+            let measure = score.measures[bar].id();
+            let mut events = Vec::new();
+            let mut cursor = 0;
+            let mut index = 0;
+            while index < items.len() {
+                let size = if items[index].triplet {
+                    group(&items[index..])
+                } else {
+                    Some(1)
+                };
+                let Some(size) = size else {
+                    work.report.add("Unvollständige Triolen");
+                    index += 1;
+                    continue;
+                };
+                let own = &items[index..index + size];
+                index += size;
+                if own[0].start < cursor {
+                    work.report.add("Überlappende Töne einer Stimme");
+                    continue;
+                }
+                cursor = own[size - 1].start + own[size - 1].ticks;
+                let mut tuplet = None;
+                if own[0].triplet {
+                    let total = cursor - own[0].start;
+                    let (unit, _) = value(total / 2).ok_or("Triole")?;
+                    let new = Tuplet::new(
+                        id()?,
+                        staff,
+                        number,
+                        grid.anchor(begin + own[0].start)?,
+                        grid.anchor(begin + cursor)?,
+                        TupletRatio::new(2, 3)?,
+                        NoteValue::new(unit)?,
+                    );
+                    tuplet = Some(new.id());
+                    document.scores[0].tuplets.push(new);
+                }
+                for item in own {
+                    if item.heads.is_empty() && tuplet.is_none() {
+                        continue;
+                    }
+                    let values = match tuplet {
+                        Some(_) => value(item.ticks * 3 / 2).map(|v| vec![(v.0, v.1, item.ticks)]),
+                        None => split(item.ticks),
+                    };
+                    let Some(values) = values else {
+                        work.report.add("Töne in nicht unterstützten Teilungen");
+                        continue;
+                    };
+                    let mut at = item.start;
+                    let pieces = values.len();
+                    for (k, (base, dotted, ticks)) in values.into_iter().enumerate() {
+                        let event = id()?;
+                        let mut heads: Vec<NoteHead> = Vec::new();
+                        let slot = begin + at;
+                        for head in &item.heads {
+                            if heads.iter().any(|h| h.written == head.pitch) {
+                                continue;
+                            }
+                            let own = id()?;
+                            heads.push(NoteHead::from_written(
+                                own, event, head.pitch, by, 0, work.order,
+                            )?);
+                            if let Some(i) =
+                                open.iter().position(|o| (o.0, o.1) == (slot, head.pitch))
+                            {
+                                let first = open.remove(i).2;
+                                let anchor = MarkAnchor::TwoHeads { first, second: own };
+                                let none = MarkParameters::None;
+                                work.mark(MarkKind::Tie, anchor, MarkScope::Default, none)?;
+                            }
+                            if head.tied || k + 1 < pieces {
+                                open.push((slot + ticks, head.pitch, own));
+                            }
+                        }
+                        let kind = if heads.is_empty() {
+                            EventKind::Rest(Rest {
+                                kind: RestKind::Normal,
+                            })
+                        } else {
+                            EventKind::Chord { heads }
+                        };
+                        let mut new = Event::new(EventSpec {
+                            id: event,
+                            staff_id: staff,
+                            measure_id: measure,
+                            offset: Rational64::new(i64::try_from(at)?, TickGrid::WHOLE as i64)?,
+                            voice: number,
+                            base_value: NoteValue::new(base)?,
+                            dots: if dotted { Dots::ONE } else { Dots::NONE },
+                            kind,
+                            creation_order: work.order,
+                        })?;
+                        new.tuplet_ids.extend(tuplet);
+                        events.push(new);
+                        if k == 0 {
+                            signs(work, item, event, scope, grid.anchor(slot)?)?;
+                            for (name, starts) in &item.slurs {
+                                if *starts {
+                                    slurs.insert(name, event);
+                                } else if let Some(first) = slurs.remove(name.as_str())
+                                    && first != event
+                                {
+                                    let anchor = MarkAnchor::EventRange { first, last: event };
+                                    let none = MarkParameters::None;
+                                    work.mark(MarkKind::Slur, anchor, scope, none)?;
+                                }
+                            }
+                        }
+                        at += ticks;
+                    }
+                }
+            }
+            let staves = document.scores[0]
+                .instruments
+                .iter_mut()
+                .flat_map(|p| &mut p.staves);
+            let own = staves
+                .into_iter()
+                .find(|s| s.id() == staff)
+                .ok_or("Zeile fehlt")?;
+            own.measures[bar].voices.voices[voice] = events;
+        }
+        if !slurs.is_empty() {
+            work.report.add("Bögen zwischen Zeilen oder Stimmen");
+        }
+    }
+    Ok(())
+}
+/// Länge einer vollständigen Triolengruppe am Anfang der Liste.
+fn group(items: &[Item]) -> Option<usize> {
+    let mut end = items[0].start;
+    for (i, item) in items.iter().enumerate() {
+        if !item.triplet || item.start != end {
+            return None;
+        }
+        end += item.ticks;
+        let total = end - items[0].start;
+        if value(total).is_some_and(|v| !v.1) && value(total / 2).is_some_and(|v| !v.1) {
+            return Some(i + 1);
+        }
+    }
+    None
+}
+fn signs(
+    work: &mut Import,
+    item: &Item,
+    event_id: ObjectId,
+    scope: MarkScope,
+    time: TimeAnchor,
+) -> Result<()> {
+    let anchor = MarkAnchor::Event { event_id };
+    if item.fermata {
+        let anchor = MarkAnchor::Position { time };
+        work.mark(
+            MarkKind::Fermata,
+            anchor,
+            scope,
+            MarkParameters::Numeric(150),
+        )?;
+    }
+    for name in &item.signs {
+        let Some((kind, parameters)) = signs::sign(name)? else {
+            continue;
+        };
+        let mut mark = Mark::new(id()?, kind, anchor, work.order)?;
+        mark.scope = scope;
+        mark.parameters = parameters;
+        let mut own = work.marks.iter().filter(|m| m.anchor == anchor);
+        if own.all(|m| m.kind == MarkKind::Lyric || signs::combine(m, &mark)) {
+            work.marks.push(mark);
+        } else {
+            work.report.add("Zeichen, die sich widersprechen");
+        }
+    }
+    for syllable in &item.lyrics {
+        let lyric = MarkParameters::Lyric(syllable.clone());
+        work.mark(MarkKind::Lyric, anchor, scope, lyric)?;
+    }
+    Ok(())
+}
+
+/// Schreibt Elemente mit Einrückung.
+pub(super) struct Out(String, usize);
+impl Out {
+    pub(super) fn new() -> Self {
+        Self(String::new(), 0)
+    }
+    pub(super) fn text(self) -> String {
+        self.0
+    }
+    pub(super) fn line(&mut self, text: &str) {
+        for _ in 0..self.1 {
+            self.0.push(' ');
+        }
+        self.0.push_str(text);
+        self.0.push('\n');
+    }
+    pub(super) fn leaf(&mut self, name: &str, value: impl std::fmt::Display) {
+        self.line(&format!("<{name}>{}</{name}>", escape(&value.to_string())));
+    }
+    pub(super) fn within(
+        &mut self,
+        tag: &str,
+        body: impl FnOnce(&mut Self) -> Result<()>,
+    ) -> Result<()> {
+        self.line(&format!("<{tag}>"));
+        self.1 += 1;
+        body(self)?;
+        self.1 -= 1;
+        let name = tag.split(' ').next().unwrap_or(tag);
+        self.line(&format!("</{name}>"));
+        Ok(())
+    }
+}
+/// Bezeichnung eines Werts in MusicXML.
+fn kind_of(base: i8) -> &'static str {
+    ["whole", "half", "quarter", "eighth", "16th", "32nd", "64th"]
+        [usize::from(base.unsigned_abs()).min(6)]
+}
+/// Alle Zeichen, nach Ereignis und Kopf geordnet.
+struct Index<'a> {
+    events: HashMap<ObjectId, Vec<&'a Mark>>,
+    slurs: HashMap<ObjectId, Vec<(usize, bool)>>,
+    ties: notes::Ties,
+}
+/// Ganze Partitur als MusicXML 4.0.
+pub(super) fn export(document: &Document) -> Result<String> {
+    let score = document.scores.first().ok_or("Die Partitur fehlt.")?;
+    let grid = TickGrid::new(score)?;
+    let mut index = Index {
+        events: HashMap::new(),
+        slurs: HashMap::new(),
+        ties: notes::Ties::new(score),
+    };
+    let mut slurs = 0;
+    for mark in &score.marks {
+        match mark.anchor {
+            MarkAnchor::Event { event_id } => index.events.entry(event_id).or_default().push(mark),
+            MarkAnchor::EventRange { first, last } if mark.kind == MarkKind::Slur => {
+                // Bögen dürfen sich überschneiden, darum eine eigene Nummer.
+                let number = 1 + slurs % 16;
+                slurs += 1;
+                index.slurs.entry(first).or_default().push((number, true));
+                index
+                    .slurs
+                    .entry(last)
+                    .or_default()
+                    .insert(0, (number, false));
+            }
+            _ => {}
+        }
+    }
+    let mut out = Out::new();
+    out.line("<?xml version=\"1.0\" encoding=\"UTF-8\"?>");
+    out.line(
+        "<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \
+         \"http://www.musicxml.org/dtds/partwise.dtd\">",
+    );
+    out.within("score-partwise version=\"4.0\"", |out| {
+        out.within("work", |out| {
+            out.leaf("work-title", &document.metadata.title);
+            Ok(())
+        })?;
+        out.within("identification", |out| {
+            if !document.metadata.author.is_empty() {
+                let name = escape(&document.metadata.author);
+                out.line(&format!("<creator type=\"composer\">{name}</creator>"));
+            }
+            out.within("encoding", |out| {
+                out.leaf("software", "Vélin");
+                Ok(())
+            })
+        })?;
+        out.within("part-list", |out| {
+            for (i, part) in score.instruments.iter().enumerate() {
+                out.within(&format!("score-part id=\"P{}\"", i + 1), |out| {
+                    out.leaf("part-name", &part.long_name);
+                    out.leaf("part-abbreviation", &part.short_name);
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })?;
+        let mut first = 0;
+        for (i, part) in score.instruments.iter().enumerate() {
+            out.within(&format!("part id=\"P{}\"", i + 1), |out| {
+                for bar in 0..score.measures.len() {
+                    out.within(&format!("measure number=\"{}\"", bar + 1), |out| {
+                        write_bar(out, score, &grid, &index, (i, first, bar))
+                    })?;
+                }
+                Ok(())
+            })?;
+            first += part.staves.len();
+        }
+        Ok(())
+    })?;
+    Ok(out.0)
+}
+fn write_bar(
+    out: &mut Out,
+    score: &Score,
+    grid: &TickGrid<'_>,
+    index: &Index<'_>,
+    (i, first, bar): (usize, usize, usize),
+) -> Result<()> {
+    let part = &score.instruments[i];
+    let length = grid.bounds()[bar + 1] - grid.bounds()[bar];
+    barlines(out, score, grid, bar, true)?;
+    let mut inner = Out(String::new(), out.1 + 1);
+    let fifths =
+        |bar| -> Result<i8> { Ok(lens::written_key(score, first, key::fifths(score, bar)?).0) };
+    if bar == 0 {
+        inner.leaf("divisions", QUARTER);
+    }
+    if bar == 0 || fifths(bar)? != fifths(bar - 1)? {
+        let own = fifths(bar)?;
+        inner.within("key", |out| {
+            out.leaf("fifths", own);
+            Ok(())
+        })?;
+    }
+    let meter = score.measures[bar].nominal();
+    if bar == 0 || *meter != *score.measures[bar - 1].nominal() {
+        let groups: Vec<_> = meter
+            .groups()
+            .iter()
+            .map(|g| g.count().to_string())
+            .collect();
+        inner.within("time", |out| {
+            out.leaf("beats", groups.join("+"));
+            out.leaf("beat-type", meter.groups()[0].denominator());
+            Ok(())
+        })?;
+    }
+    if bar == 0 && part.staves.len() > 1 {
+        inner.leaf("staves", part.staves.len());
+    }
+    let start = TimeAnchor::measure_start(score.measures[bar].id());
+    for (k, staff) in part.staves.iter().enumerate() {
+        let Some(change) = staff.clef_track.iter().find(|c| c.anchor == start) else {
+            continue;
+        };
+        let (sign, line, octave) = match change.clef {
+            Clef::G { line, octave_shift } => ("G", Some(line), octave_shift),
+            Clef::F { line, octave_shift } => ("F", Some(line), octave_shift),
+            Clef::C { line, octave_shift } => ("C", Some(line), octave_shift),
+            _ => ("percussion", None, 0),
+        };
+        inner.within(&format!("clef number=\"{}\"", k + 1), |out| {
+            out.leaf("sign", sign);
+            line.into_iter().for_each(|line| out.leaf("line", line));
+            if octave != 0 {
+                out.leaf("clef-octave-change", octave);
+            }
+            Ok(())
+        })?;
+    }
+    let by = part.transposition;
+    if bar == 0 && by != Transposition::IDENTITY {
+        inner.within("transpose", |out| {
+            out.leaf("diatonic", by.diatonic_steps() % 7);
+            out.leaf(
+                "chromatic",
+                by.chromatic_semitones() - by.diatonic_steps() / 7 * 12,
+            );
+            if by.diatonic_steps() / 7 != 0 {
+                out.leaf("octave-change", by.diatonic_steps() / 7);
+            }
+            Ok(())
+        })?;
+    }
+    if !inner.0.is_empty() {
+        out.within("attributes", |out| {
+            out.0.push_str(&inner.0);
+            Ok(())
+        })?;
+    }
+    directions(out, score, grid, (i, bar))?;
+    let mut moved = false;
+    for (k, staff) in part.staves.iter().enumerate() {
+        for (voice, events) in staff.measures[bar].voices.voices.iter().enumerate() {
+            if events.is_empty() && voice > 0 {
+                continue;
+            }
+            if moved {
+                out.within("backup", |out| {
+                    out.leaf("duration", length);
+                    Ok(())
+                })?;
+            }
+            moved = true;
+            let lane = (k, voice, part.staves.len() > 1);
+            if events.is_empty() {
+                out.within("note", |out| {
+                    out.line("<rest measure=\"yes\"/>");
+                    out.leaf("duration", length);
+                    close(out, lane, None);
+                    Ok(())
+                })?;
+                continue;
+            }
+            let mut cursor = 0;
+            for event in events {
+                let at = TickGrid::ticks(event.offset)?;
+                gap(out, at - cursor, lane)?;
+                note(out, score, grid, index, event, lane)?;
+                cursor = at + grid.duration(event)?;
+            }
+            gap(out, length - cursor, lane)?;
+        }
+    }
+    barlines(out, score, grid, bar, false)
+}
+type Place = (usize, usize, bool);
+fn close(out: &mut Out, (staff, voice, many): Place, kind: Option<(i8, bool)>) {
+    out.leaf("voice", 4 * staff + voice + 1);
+    if let Some((base, dotted)) = kind {
+        out.leaf("type", kind_of(base));
+        if dotted {
+            out.line("<dot/>");
+        }
+    }
+    if many && kind.is_none() {
+        out.leaf("staff", staff + 1);
+    }
+}
+fn gap(out: &mut Out, ticks: usize, place: Place) -> Result<()> {
+    if ticks == 0 {
+        return Ok(());
+    }
+    let values = split(ticks).ok_or("Ungültige Pause")?;
+    if place.1 > 0 {
+        return out.within("forward", |out| {
+            out.leaf("duration", ticks);
+            Ok(())
+        });
+    }
+    // Kurze Pausen zuerst, damit sie auf ihrem eigenen Raster liegen.
+    for (base, dotted, ticks) in values.into_iter().rev() {
+        out.within("note", |out| {
+            out.line("<rest/>");
+            out.leaf("duration", ticks);
+            close(out, place, Some((base, dotted)));
+            if place.2 {
+                out.leaf("staff", place.0 + 1);
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+fn note(
+    out: &mut Out,
+    score: &Score,
+    grid: &TickGrid<'_>,
+    index: &Index<'_>,
+    event: &Event,
+    place: Place,
+) -> Result<()> {
+    let none = Vec::new();
+    let marks = index.events.get(&event.id()).unwrap_or(&none);
+    let ticks = grid.duration(event)?;
+    let empty = Vec::new();
+    let heads = match &event.kind {
+        EventKind::Chord { heads } => heads,
+        EventKind::Rest(_) => &empty,
+    };
+    let own = event
+        .tuplet_ids
+        .first()
+        .and_then(|id| score.tuplets.iter().find(|t| t.id() == *id));
+    let here = TimeAnchor::measure_offset(event.measure_id, event.offset);
+    for k in 0..heads.len().max(1) {
+        let head = heads.get(k);
+        out.within("note", |out| {
+            if k > 0 {
+                out.line("<chord/>");
+            }
+            match head {
+                Some(head) => out.within("pitch", |out| {
+                    out.leaf(
+                        "step",
+                        ["C", "D", "E", "F", "G", "A", "B"][head.written.step() as usize],
+                    );
+                    if head.written.alteration() != Rational64::ZERO {
+                        out.leaf("alter", head.written.alteration().numerator());
+                    }
+                    out.leaf("octave", head.written.octave());
+                    Ok(())
+                })?,
+                None => out.line("<rest/>"),
+            }
+            out.leaf("duration", ticks);
+            let (stop, start) = head.map_or((false, false), |h| {
+                (index.ties.reaches(h.id()), index.ties.leaves(h.id()))
+            });
+            for (wanted, kind) in [(stop, "stop"), (start, "start")] {
+                if wanted {
+                    out.line(&format!("<tie type=\"{kind}\"/>"));
+                }
+            }
+            close(
+                out,
+                place,
+                Some((event.base_value.exponent(), event.dots == Dots::ONE)),
+            );
+            if own.is_some() {
+                out.within("time-modification", |out| {
+                    out.leaf("actual-notes", 3);
+                    out.leaf("normal-notes", 2);
+                    Ok(())
+                })?;
+            }
+            if place.2 {
+                out.leaf("staff", place.0 + 1);
+            }
+            let mut inner = Out(String::new(), out.1 + 1);
+            for (wanted, kind) in [(stop, "stop"), (start, "start")] {
+                if wanted {
+                    inner.line(&format!("<tied type=\"{kind}\"/>"));
+                }
+            }
+            if k == 0 {
+                for (number, starts) in index.slurs.get(&event.id()).into_iter().flatten() {
+                    let kind = if *starts { "start" } else { "stop" };
+                    inner.line(&format!("<slur number=\"{number}\" type=\"{kind}\"/>"));
+                }
+                if let Some(own) = own {
+                    let end = grid.position(here)? + ticks == grid.position(own.end)?;
+                    if own.start == here {
+                        inner.line("<tuplet type=\"start\"/>");
+                    }
+                    if end {
+                        inner.line("<tuplet type=\"stop\"/>");
+                    }
+                }
+                write_signs(&mut inner, marks, score, event, here)?;
+            }
+            if !inner.0.is_empty() {
+                out.within("notations", |out| {
+                    out.0.push_str(&inner.0);
+                    Ok(())
+                })?;
+            }
+            for mark in marks.iter().filter(|_| k == 0) {
+                let MarkParameters::Lyric(own) = &mark.parameters else {
+                    continue;
+                };
+                out.within(&format!("lyric number=\"{}\"", own.verse), |out| {
+                    out.leaf("syllabic", if own.hyphen { "begin" } else { "single" });
+                    out.leaf("text", &own.text);
+                    if own.extend {
+                        out.line("<extend/>");
+                    }
+                    Ok(())
+                })?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+fn write_signs(
+    out: &mut Out,
+    marks: &[&Mark],
+    score: &Score,
+    event: &Event,
+    here: TimeAnchor,
+) -> Result<()> {
+    for group in ["ornaments", "technical", "articulations"] {
+        let mut inner = Out(String::new(), out.1 + 1);
+        for (own, element, name) in SIGNS {
+            let wanted = signs::sign(name)?;
+            let has =
+                |m: &&Mark| Some((m.kind, &m.parameters)) == wanted.as_ref().map(|w| (w.0, &w.1));
+            if own == group && marks.iter().copied().any(|m| has(&m)) {
+                inner.line(&format!("<{element}/>"));
+            }
+        }
+        let tremolo = marks.iter().find(|m| m.kind == MarkKind::Tremolo);
+        if let (Some(MarkParameters::Numeric(n)), "ornaments") =
+            (tremolo.map(|m| &m.parameters), group)
+        {
+            inner.line(&format!("<tremolo type=\"single\">{n}</tremolo>"));
+        }
+        if !inner.0.is_empty() {
+            out.within(group, |out| {
+                out.0.push_str(&inner.0);
+                Ok(())
+            })?;
+        }
+    }
+    let staff = MarkScope::Staff {
+        staff_id: event.staff_id,
+    };
+    let at = MarkAnchor::Position { time: here };
+    let mut all = score.marks.iter().filter(|m| m.kind == MarkKind::Fermata);
+    if all.any(|m| m.anchor == at && m.scope == staff) {
+        out.line("<fermata/>");
+    }
+    Ok(())
+}
+/// Zeichen an Positionen stehen am Taktanfang mit ihrem Abstand.
+fn directions(
+    out: &mut Out,
+    score: &Score,
+    grid: &TickGrid<'_>,
+    (i, bar): (usize, usize),
+) -> Result<()> {
+    let part = &score.instruments[i];
+    let bounds = grid.bounds();
+    let last = bar + 1 == score.measures.len();
+    let inside = |slot: usize| slot >= bounds[bar] && (slot < bounds[bar + 1] || last);
+    let own = MarkScope::Instrument {
+        instrument_id: part.id(),
+    };
+    let emit = |out: &mut Out, body: &str, below: bool, slot: usize, sound: &str| {
+        let place = if below { "below" } else { "above" };
+        out.within(&format!("direction placement=\"{place}\""), |out| {
+            out.within("direction-type", |out| {
+                out.line(body);
+                Ok(())
+            })?;
+            out.leaf("offset", slot - bounds[bar]);
+            if !sound.is_empty() {
+                out.line(&format!("<sound {sound}/>"));
+            }
+            Ok(())
+        })
+    };
+    for (kind, body, sound) in form_marks(score, bar).into_iter().filter(|_| i == 0) {
+        let slot = if kind { bounds[bar] } else { bounds[bar + 1] };
+        emit(out, &body, false, slot, &sound)?;
+    }
+    for mark in &score.marks {
+        if mark.scope != own && !(i == 0 && mark.scope == MarkScope::Default) {
+            continue;
+        }
+        let text = match &mark.parameters {
+            MarkParameters::Text(text) => escape(text),
+            MarkParameters::Numeric(n) => n.to_string(),
+            _ => String::new(),
+        };
+        match (mark.kind, mark.anchor) {
+            (MarkKind::Hairpin, MarkAnchor::TimeSpan { start, end }) => {
+                let kind = if text == "&lt;" {
+                    "crescendo"
+                } else {
+                    "diminuendo"
+                };
+                let (start, end) = (grid.position(start)?, grid.position(end)?);
+                if inside(end) {
+                    emit(out, "<wedge type=\"stop\"/>", true, end, "")?;
+                }
+                if inside(start) {
+                    emit(out, &format!("<wedge type=\"{kind}\"/>"), true, start, "")?;
+                }
+            }
+            (kind, MarkAnchor::Position { time }) => {
+                let slot = grid.position(time)?;
+                if !inside(slot) {
+                    continue;
+                }
+                match kind {
+                    MarkKind::Dynamic => {
+                        emit(
+                            out,
+                            &format!("<dynamics><{text}/></dynamics>"),
+                            true,
+                            slot,
+                            "",
+                        )?;
+                    }
+                    MarkKind::Tempo if matches!(mark.parameters, MarkParameters::Numeric(_)) => {
+                        let body = format!(
+                            "<metronome><beat-unit>quarter</beat-unit><per-minute>{text}</per-minute></metronome>"
+                        );
+                        emit(out, &body, false, slot, &format!("tempo=\"{text}\""))?;
+                    }
+                    MarkKind::Tempo | MarkKind::Text => {
+                        emit(out, &format!("<words>{text}</words>"), false, slot, "")?;
+                    }
+                    MarkKind::Expression => {
+                        let body = format!("<words font-style=\"italic\">{text}</words>");
+                        emit(out, &body, true, slot, "")?;
+                    }
+                    MarkKind::RehearsalMark => {
+                        let text = if text.is_empty() {
+                            letter(score, mark)
+                        } else {
+                            text
+                        };
+                        let body = format!("<rehearsal>{text}</rehearsal>");
+                        emit(out, &body, false, slot, "")?;
+                    }
+                    MarkKind::ChordSymbol => {
+                        let MarkParameters::Text(text) = &mark.parameters else {
+                            continue;
+                        };
+                        harmony(out, text, part.transposition, slot - bounds[bar])?;
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+/// Buchstabe einer selbst gezählten Probenmarke.
+fn letter(score: &Score, mark: &Mark) -> String {
+    let texts = expression::read(score, false).unwrap_or_default();
+    let grid = TickGrid::new(score).ok();
+    let slot = match (mark.anchor, grid) {
+        (MarkAnchor::Position { time }, Some(grid)) => grid.position(time).ok(),
+        _ => None,
+    };
+    let own = texts
+        .iter()
+        .find(|t| t["kind"] == "mark" && t["slot"].as_u64() == slot.map(|s| s as u64));
+    own.and_then(|t| t["value"].as_str())
+        .unwrap_or("")
+        .to_owned()
+}
+fn harmony(out: &mut Out, text: &str, by: Transposition, offset: usize) -> Result<()> {
+    let by = Concert::new(by).transposition();
+    let mut symbol = ChordSymbol::parse(text);
+    if by != Transposition::IDENTITY {
+        // In der Datei steht jede Stimme geschrieben.
+        symbol = symbol.moved(Transposition::new(
+            -by.diatonic_steps(),
+            -by.chromatic_semitones(),
+        ))?;
+    }
+    let text = if by == Transposition::IDENTITY {
+        text.to_owned()
+    } else {
+        symbol.text()
+    };
+    let read = |text: &str| -> Option<(String, i8, usize)> {
+        let mut letters = text.chars();
+        let name = letters.next()?.to_ascii_uppercase();
+        let (step, base) = match name {
+            'H' => ('B', 0),
+            'B' => ('B', -1),
+            'A'..='G' => (name, 0),
+            _ => return None,
+        };
+        let sign = match letters.next() {
+            Some('#' | '♯') => 1,
+            Some('b' | '♭') if name != 'B' => -1,
+            _ => 0,
+        };
+        let size = name.len_utf8()
+            + if sign == 0 {
+                0
+            } else {
+                text.chars().nth(1)?.len_utf8()
+            };
+        Some((step.to_string(), base + sign, size))
+    };
+    let slash = text
+        .rsplit_once('/')
+        .and_then(|(a, b)| read(b.trim()).map(|b| (a, b)));
+    let (body, bass) = match slash {
+        Some((body, bass)) => (body, Some(bass)),
+        None => (text.as_str(), None),
+    };
+    let Some((step, alter, size)) = read(body).filter(|_| !symbol.is_silence()) else {
+        return out.within("harmony", |out| {
+            out.within("root", |out| {
+                out.line("<root-step text=\"\">C</root-step>");
+                Ok(())
+            })?;
+            out.line(&format!("<kind text=\"{}\">none</kind>", escape(&text)));
+            out.leaf("offset", offset);
+            Ok(())
+        });
+    };
+    let suffix = &body[size..];
+    let kind = KINDS
+        .iter()
+        .find(|k| k.1 == suffix)
+        .map_or("other", |k| k.0);
+    out.within("harmony", |out| {
+        out.within("root", |out| {
+            out.leaf("root-step", step);
+            if alter != 0 {
+                out.leaf("root-alter", alter);
+            }
+            Ok(())
+        })?;
+        out.line(&format!("<kind text=\"{}\">{kind}</kind>", escape(suffix)));
+        if let Some((step, alter, _)) = bass {
+            out.within("bass", |out| {
+                out.leaf("bass-step", step);
+                if alter != 0 {
+                    out.leaf("bass-alter", alter);
+                }
+                Ok(())
+            })?;
+        }
+        out.leaf("offset", offset);
+        Ok(())
+    })
+}
+/// Sprünge eines Takts: ob sie am Anfang stehen, Zeichen und Wirkung.
+fn form_marks(score: &Score, bar: usize) -> Vec<(bool, String, String)> {
+    let start = TimeAnchor::measure_start(score.measures[bar].id());
+    let own = score.form_links.iter().filter(|l| l.start == start);
+    let words = |text: &str| format!("<words>{text}</words>");
+    own.filter_map(|link| {
+        let until = match link.until {
+            Some(JumpEnd::Fine) => " al Fine",
+            Some(JumpEnd::Coda) => " al Coda",
+            None => "",
+        };
+        Some(match link.kind {
+            FormLinkKind::Segno | FormLinkKind::DoubleSegno => {
+                (true, "<segno/>".into(), "segno=\"1\"".into())
+            }
+            FormLinkKind::Coda | FormLinkKind::DoubleCoda => {
+                (true, "<coda/>".into(), "coda=\"1\"".into())
+            }
+            FormLinkKind::Fine => (false, words("Fine"), "fine=\"yes\"".into()),
+            FormLinkKind::ToCoda => (false, words("Zur Coda"), "tocoda=\"1\"".into()),
+            FormLinkKind::DaCapo => (
+                false,
+                words(&format!("D.C.{until}")),
+                "dacapo=\"yes\"".into(),
+            ),
+            FormLinkKind::DalSegno => (
+                false,
+                words(&format!("D.S.{until}")),
+                "dalsegno=\"1\"".into(),
+            ),
+            _ => return None,
+        })
+    })
+    .collect()
+}
+fn barlines(
+    out: &mut Out,
+    score: &Score,
+    grid: &TickGrid<'_>,
+    bar: usize,
+    left: bool,
+) -> Result<()> {
+    let edge = grid.bounds()[if left { bar } else { bar + 1 }];
+    let place = |link: &velin_model::FormLink| -> Result<usize> {
+        let time = if left { Some(link.start) } else { link.end };
+        Ok(time.map_or(Ok(usize::MAX), |t| grid.position(t))?)
+    };
+    let (mut repeat, mut ending) = (None, None);
+    for link in &score.form_links {
+        match link.kind {
+            FormLinkKind::Repeat if place(link)? == edge => {
+                repeat = Some(link.repeat_count.unwrap_or(2));
+            }
+            FormLinkKind::Volta if place(link)? == edge => {
+                let numbers = link.volta_numbers.iter().map(u8::to_string);
+                ending = Some(numbers.collect::<Vec<_>>().join(","));
+            }
+            _ => {}
+        }
+    }
+    if repeat.is_none() && ending.is_none() {
+        return Ok(());
+    }
+    let side = if left { "left" } else { "right" };
+    out.within(&format!("barline location=\"{side}\""), |out| {
+        if let Some(numbers) = ending {
+            let kind = if left { "start" } else { "stop" };
+            out.line(&format!("<ending number=\"{numbers}\" type=\"{kind}\"/>"));
+        }
+        if let Some(count) = repeat {
+            out.line(&if left {
+                "<repeat direction=\"forward\"/>".to_owned()
+            } else {
+                format!("<repeat direction=\"backward\" times=\"{count}\"/>")
+            });
+        }
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ask(e: &mut Editor, command: Value) {
+        e.edit(serde_json::from_value(command.clone()).unwrap())
+            .unwrap_or_else(|error| panic!("{command}: {error}"));
+    }
+    fn load(source: &str) -> (Editor, Vec<String>) {
+        import(&velin_format::xml::parse(source).unwrap()).unwrap()
+    }
+    /// Takte einer Stimme als vollständige Datei.
+    fn file(measures: &str) -> String {
+        format!(
+            "<score-partwise><part-list><score-part id='P1'><part-name>Violine</part-name>\
+             </score-part></part-list><part id='P1'>{measures}</part></score-partwise>"
+        )
+    }
+    fn tone(step: &str, octave: i8, duration: usize, more: &str) -> String {
+        format!(
+            "<note><pitch><step>{step}</step><octave>{octave}</octave></pitch>\
+             <duration>{duration}</duration>{more}</note>"
+        )
+    }
+    /// Zeile, Lage, Höhen und Länge aller Einsätze.
+    fn events(e: &mut Editor) -> Vec<Value> {
+        let state = e.snapshot().unwrap();
+        let mut all = state["events"].as_array().unwrap().clone();
+        for event in &mut all {
+            let own = event.as_object_mut().unwrap();
+            own.retain(|_, v| !v.is_null());
+        }
+        all
+    }
+
+    #[test]
+    fn round_trip_keeps_the_piece() {
+        let ensemble = ["bb-clarinet".to_owned(), "piano".to_owned()];
+        let mut e = Editor::create(6, "3/4", "Stück & <Probe>", &ensemble).unwrap();
+        let insert = |staff: usize, slot: usize, pitch: i32, length: i8, voice: usize| {
+            json!({"op":"insert","staff":staff,"slot":slot,"pitch":pitch,"length":length,
+                "dotted":false,"alter":0,"voice":voice})
+        };
+        for command in [
+            json!({"op":"key","first":0,"last":5,"text":"es-dur","notes":"keep"}),
+            insert(0, 0, 3, -2, 0),
+            insert(0, 48, 4, -2, 0),
+            insert(0, 96, 5, -2, 0),
+            insert(1, 0, 7, -1, 0),
+            insert(1, 0, 9, -1, 0),
+            insert(1, 24, 2, -2, 1),
+            insert(2, 144, -7, -2, 0),
+            json!({"op":"expression","staff":0,"slot":0,"text":"staccato"}),
+            json!({"op":"expression","staff":0,"slot":0,"end":96,"text":"bogen"}),
+            json!({"op":"expression","staff":0,"slot":48,"text":"mf"}),
+            json!({"op":"text","kind":"chord","staff":0,"slot":0,"text":"Bbm7/F"}),
+            json!({"op":"text","kind":"mark","staff":0,"slot":288,"text":""}),
+            json!({"op":"form","kind":"repeat","first":0,"last":2,"count":2}),
+            json!({"op":"form","kind":"volta","first":2,"last":2,"numbers":[1]}),
+            json!({"op":"form","kind":"volta","first":3,"last":3,"numbers":[2]}),
+            json!({"op":"clef","staff":2,"slot":288,"text":"violin"}),
+        ] {
+            ask(&mut e, command);
+        }
+        let text = export(e.session.document()).unwrap();
+        let (mut back, report) = load(&text);
+        assert_eq!(report, Vec::<String>::new());
+        assert_eq!(events(&mut back), events(&mut e));
+        let (a, b) = (e.session.document(), back.session.document());
+        assert_eq!(b.metadata.title, "Stück & <Probe>");
+        assert_eq!(a.scores[0].marks.len(), b.scores[0].marks.len());
+        assert_eq!(a.scores[0].form_links.len(), b.scores[0].form_links.len());
+        // Ein zweiter Durchgang ergibt dieselbe Datei.
+        assert_eq!(export(b).unwrap(), text);
+    }
+    #[test]
+    fn pickup_triplets_and_long_ties() {
+        let triplet = "<time-modification><actual-notes>3</actual-notes>\
+            <normal-notes>2</normal-notes></time-modification>";
+        let triplets: String = ["C", "D", "E"].map(|s| tone(s, 5, 2, triplet)).concat();
+        let source = file(&format!(
+            "<measure number='0'><attributes><divisions>6</divisions><time><beats>4</beats>\
+             <beat-type>4</beat-type></time></attributes>{}</measure>\
+             <measure number='1'>{triplets}{}{}</measure>",
+            tone("G", 4, 6, ""),
+            tone("F", 5, 15, ""),
+            tone("A", 4, 3, ""),
+        ));
+        let (e, report) = load(&source);
+        assert_eq!(report, Vec::<String>::new());
+        let score = &e.session.document().scores[0];
+        let bars = &score.staff_at(0).unwrap().measures;
+        let pickup = &bars[0].voices.voices[0];
+        assert_eq!(TickGrid::ticks(pickup[0].offset).unwrap(), 144);
+        // Fünf Achtel brauchen zwei Werte und einen Haltebogen.
+        assert_eq!(bars[1].voices.voices[0].len(), 6);
+        assert_eq!(score.tuplets.len(), 1);
+        let ties = score.marks.iter().filter(|m| m.kind == MarkKind::Tie);
+        assert_eq!(ties.count(), 1);
+        e.session.document().validate().unwrap();
+    }
+    #[test]
+    fn transposing_parts_keep_written_and_sounding_pitch() {
+        let source = file(&format!(
+            "<measure number='1'><attributes><divisions>1</divisions><key><fifths>2</fifths></key>\
+             <transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>\
+             {}</measure>",
+            tone("D", 5, 4, "")
+        ));
+        let (e, _) = load(&source);
+        let score = &e.session.document().scores[0];
+        assert_eq!(key::fifths(score, 0).unwrap(), 0);
+        let event = &score.staff_at(0).unwrap().measures[0].voices.voices[0][0];
+        let EventKind::Chord { heads } = &event.kind else {
+            panic!("Kein Ton")
+        };
+        assert_eq!(heads[0].written.step(), PitchStep::D);
+        assert_eq!(heads[0].sounding.semitones().numerator(), 72);
+    }
+    #[test]
+    fn timewise_files_and_archives_read_the_same() {
+        let bar = |step| tone(step, 5, 4, "");
+        let attributes = "<attributes><divisions>1</divisions></attributes>";
+        let timewise = format!(
+            "<score-timewise><part-list><score-part id='P1'><part-name>Violine</part-name>\
+             </score-part></part-list><measure number='1'><part id='P1'>{attributes}{}</part>\
+             </measure><measure number='2'><part id='P1'>{}</part></measure></score-timewise>",
+            bar("C"),
+            bar("D")
+        );
+        let plain = file(&format!(
+            "<measure number='1'>{attributes}{}</measure><measure number='2'>{}</measure>",
+            bar("C"),
+            bar("D")
+        ));
+        let (mut a, mut b) = (load(&timewise).0, load(&plain).0);
+        assert_eq!(events(&mut a), events(&mut b));
+        let text = export(a.session.document()).unwrap();
+        let base = std::env::temp_dir().join(format!("velin-{}", id().unwrap()));
+        for kind in ["mxl", "musicxml"] {
+            let path = base.with_extension(kind);
+            velin_format::xml::write_music_xml(&path, &text).unwrap();
+            let zipped = std::fs::read(&path).unwrap().starts_with(b"PK");
+            assert_eq!(zipped, kind == "mxl");
+            let mut back = import(&velin_format::xml::read_music_xml(&path).unwrap())
+                .unwrap()
+                .0;
+            assert_eq!(events(&mut back), events(&mut b));
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+    #[test]
+    fn gaps_are_reported_and_bad_files_refused() {
+        let source = file(&format!(
+            "<measure number='1'><attributes><divisions>10</divisions></attributes>\
+             <note><grace/><pitch><step>C</step><octave>5</octave></pitch></note>{}{}</measure>",
+            tone("C", 5, 8, ""),
+            tone("D", 5, 32, "")
+        ));
+        let (_, report) = load(&source);
+        assert!(report.contains(&"Vorschlagsnoten: 1".to_owned()));
+        assert!(
+            report.iter().any(|r| r.starts_with("Töne in nicht")),
+            "{report:?}"
+        );
+        for bad in ["<opus/>", "<score-partwise/>", "<score-timewise/>"] {
+            assert!(import(&velin_format::xml::parse(bad).unwrap()).is_err());
+        }
+    }
+}

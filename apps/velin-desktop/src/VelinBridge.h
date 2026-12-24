@@ -32,7 +32,7 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE void viewport(qreal top, qreal span);
     Q_INVOKABLE void attachPage(QObject* parent);
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
-    Q_INVOKABLE QString exportPage(const QUrl& file);
+    Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24);
     ~VelinBridge() override;
     Q_INVOKABLE QString request(const QString& command);
     /// Startet die automatische Sicherung. Tests übergeben einen eigenen Ordner.

@@ -425,6 +425,16 @@ Schlüssel wechseln je Zeile an Taktanfängen. `SetClefCommand` tauscht die Schl
 
 Wechselt eine gezeigte Zeile, nennt jeder Takt seinen Schlüssel in `Bar::clefs`, sonst bleibt das Feld leer. Das kleine Zeichen steht am Ende des Takts davor, auch am Zeilenende. Wird ein Takt entfernt, wandert sein Schlüssel in den nächsten.
 
+### DEC-0048 — Austausch über MusicXML und MIDI
+
+`velin-format::xml` liest XML mit eigenem kleinen Leser, weil offline keine passende Crate vorliegt. Er löst keine externen Verweise auf und begrenzt Größe (64 MB) und Tiefe (64). `velin-midi` liest Typ 0 und 1 und schreibt Typ 1. Erkannt wird am Inhalt, nicht an der Endung.
+
+Ein Import ergibt immer eine neue, ungespeicherte Partitur, die Quelle bleibt unverändert. Was Vélin nicht darstellen kann, nennt ein Bericht mit Anzahl, etwa Vorschlagsnoten oder Quintolen. MIDI wird gerastert, als MusicXML-Baum aufgebaut und geht dann denselben Weg. Dadurch gelten Aufteilung, Haltebögen und Triolen nur an einer Stelle.
+
+Beim Rastern von MIDI weicht Vélin von X02 ab: Reicht ein Zehntel mehr Länge bis zum nächsten Einsatz oder Achtel, gilt dieser Punkt als Ende. Sonst würden gewöhnlich gespielte Halbe zu gebundenen Resten. Triolen werden nur bei Vierteln und Halben als Zählzeit erkannt.
+
+Der MIDI-Export folgt `Timeline::play`, also Wiederholungen, Verzierungen, Swing und Längen, wie sie klingen. Der Tempoverlauf wird nur an Einsätzen festgelegt, jeder Einsatz liegt höchstens 1 ms daneben. Fremde MusicXML-Dateien wurden nur aus selbst geschriebenen Beispielen geprüft, ein Testkorpus (OPEN-007) und das Schema fehlen offline.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

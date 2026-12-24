@@ -444,6 +444,7 @@ dependencies = [
  "velin-format",
  "velin-instruments",
  "velin-layout",
+ "velin-midi",
  "velin-model",
  "velin-notation",
  "velin-playback",

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ScorePage.h"
 
+#include <QDir>
 #include <QFileInfo>
+#include <QImage>
 #include <QJsonObject>
 #include <QPainter>
 #include <QPdfWriter>
@@ -561,6 +563,9 @@ void ScorePage::setMarks(const QJsonArray& marks) {
 void ScorePage::rebuildTitle() {
     m_header = QPainterPath();
     m_runningTitle = QPainterPath();
+    // Buchstaben haben überlappende Konturen, die sonst Löcher ergäben.
+    m_header.setFillRule(Qt::WindingFill);
+    m_runningTitle.setFillRule(Qt::WindingFill);
     const auto small = font(QStringLiteral("Source Serif 4"), 22);
     m_runningTitle.addText(0, 94, small,
                            QFontMetrics(small).elidedText(m_title, Qt::ElideMiddle, 780));
@@ -590,11 +595,12 @@ void ScorePage::setAppearance(const QString& name, const QString& author, bool d
     m_dark = dark;
     update();
 }
-void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page) const {
+void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, bool paper) const {
     painter.scale(scale, scale);
     painter.setRenderHint(QPainter::Antialiasing);
-    painter.fillRect(QRectF(0, 0, pageWidth, pageHeight),
-                     dark ? QColor(48, 48, 48) : QColor(Qt::white));
+    if (paper)
+        painter.fillRect(QRectF(0, 0, pageWidth, pageHeight),
+                         dark ? QColor(48, 48, 48) : QColor(Qt::white));
     const QColor ink = dark ? QColor(245, 245, 245) : QColor(23, 23, 23);
     painter.fillPath(page == 0 ? m_header : m_runningTitle, ink);
     const auto count = static_cast<int>(m_geometry.size());
@@ -630,11 +636,32 @@ void ScorePage::paint(QPainter* painter) {
 }
 QString ScorePage::exportFile(const QString& fileName) const {
     const auto suffix = QFileInfo(fileName).suffix().toLower();
-    if (suffix != QStringLiteral("pdf") && suffix != QStringLiteral("svg"))
-        return QStringLiteral("Bitte .pdf oder .svg wählen.");
+    if (suffix != QStringLiteral("pdf") && suffix != QStringLiteral("svg") &&
+        suffix != QStringLiteral("png"))
+        return QStringLiteral("Bitte .pdf, .svg oder .png wählen.");
     const int pages = this->pages();
     if (!pages || m_bars.size() != m_frame.staves.size() * m_geometry.size())
         return QStringLiteral("Noch keine Seite verfügbar.");
+    if (suffix == QStringLiteral("png")) {
+        // A4 bei 300 dpi mit durchsichtigem Grund, je Seite ein Bild.
+        const QFileInfo target(fileName);
+        for (int page = 0; page < pages; ++page) {
+            QImage image(2480, 3508, QImage::Format_ARGB32_Premultiplied);
+            image.setDotsPerMeterX(11811);
+            image.setDotsPerMeterY(11811);
+            image.fill(Qt::transparent);
+            QPainter painter(&image);
+            painter.setRenderHint(QPainter::Antialiasing);
+            draw(painter, image.width() / pageWidth, false, page, false);
+            painter.end();
+            const auto number = pages == 1 ? QString() : QStringLiteral("-%1").arg(page + 1);
+            QSaveFile file(
+                target.dir().filePath(target.completeBaseName() + number + QStringLiteral(".png")));
+            if (!file.open(QIODevice::WriteOnly) || !image.save(&file, "PNG") || !file.commit())
+                return file.errorString();
+        }
+        return {};
+    }
     QSaveFile file(fileName);
     if (!file.open(QIODevice::WriteOnly))
         return file.errorString();

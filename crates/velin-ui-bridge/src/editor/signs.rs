@@ -31,6 +31,13 @@ const NAMES: [(&str, u8, &[&str]); 17] = [
         &["umgekehrter doppelschlag", "inverted turn"],
     ),
 ];
+/// Art und Angaben eines einzelnen Zeichens nach seinem Namen.
+pub(super) fn sign(name: &str) -> Result<Option<(MarkKind, MarkParameters)>> {
+    Ok(match parse(name)? {
+        Some(Wanted::Sign(kind, parameters)) => Some((kind, parameters)),
+        _ => None,
+    })
+}
 /// Alle Zeichen am Einsatz außer Liedtext, etwa für „ohne Zeichen“.
 const KINDS: [MarkKind; 4] = [
     MarkKind::Articulation,
@@ -115,7 +122,7 @@ fn group(mark: &Mark) -> (MarkKind, u8) {
     (mark.kind, known.map_or(0, |n| n.1))
 }
 /// Ob beide Zeichen nebeneinander bestehen dürfen.
-fn combine(a: &Mark, b: &Mark) -> bool {
+pub(super) fn combine(a: &Mark, b: &Mark) -> bool {
     let short = MarkParameters::Text("staccatissimo".into());
     group(a) != group(b)
         || (group(a) == (MarkKind::Articulation, 0)

@@ -22,6 +22,7 @@ mod error;
 mod journal;
 mod json;
 mod package;
+pub mod xml;
 
 pub use error::FormatError;
 pub use journal::{Journal, JournalBase, JournalRecovery, journal_in_use, recover_journal};
@@ -29,3 +30,19 @@ pub use package::{
     FORMAT_NAME, FORMAT_VERSION, LoadedDocument, MEASURES_PER_BLOCK, SaveReport, create_velin,
     file_sha256, read_folder, read_velin, save_velin, write_folder, write_velin,
 };
+
+/// Schreibt eine Datei vollständig neben das Ziel und ersetzt es dann.
+///
+/// # Errors
+///
+/// Liefert den Fehler des Dateisystems. Eine vorhandene Datei bleibt dann
+/// unverändert.
+pub fn replace_file(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    let id = velin_model::ObjectId::new_v4().map_err(std::io::Error::other)?;
+    let part = path.with_extension(format!("{id}.part"));
+    let written = std::fs::write(&part, bytes).and_then(|()| std::fs::rename(&part, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    written
+}

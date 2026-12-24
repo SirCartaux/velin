@@ -193,6 +193,96 @@ pub static TEMPLATES: &[Template] = &[
     },
 ];
 
+/// Klangprogramme nach General MIDI, ab null gezählt. Das erste Profil eines
+/// Programms gilt auch umgekehrt.
+const PROGRAMS: &[(&str, u8)] = &[
+    ("piano", 0),
+    ("electric-piano", 4),
+    ("harpsichord", 6),
+    ("celesta", 8),
+    ("glockenspiel", 9),
+    ("vibraphone", 11),
+    ("marimba", 12),
+    ("xylophone", 13),
+    ("pipe-organ", 19),
+    ("accordion", 21),
+    ("guitar-nylon", 24),
+    ("ukulele", 24),
+    ("guitar-steel", 25),
+    ("electric-guitar", 27),
+    ("bass-guitar", 33),
+    ("violin", 40),
+    ("viola", 41),
+    ("violoncello", 42),
+    ("contrabass", 43),
+    ("harp", 46),
+    ("voice", 52),
+    ("soprano", 52),
+    ("alto", 52),
+    ("tenor", 52),
+    ("baritone", 52),
+    ("bass", 52),
+    ("bb-trumpet", 56),
+    ("c-trumpet", 56),
+    ("flugelhorn", 56),
+    ("trombone", 57),
+    ("bass-trombone", 57),
+    ("tuba", 58),
+    ("euphonium", 58),
+    ("horn", 60),
+    ("soprano-saxophone", 64),
+    ("alto-saxophone", 65),
+    ("tenor-saxophone", 66),
+    ("baritone-saxophone", 67),
+    ("oboe", 68),
+    ("english-horn", 69),
+    ("bassoon", 70),
+    ("contrabassoon", 70),
+    ("bb-clarinet", 71),
+    ("eb-clarinet", 71),
+    ("a-clarinet", 71),
+    ("bb-bass-clarinet", 71),
+    ("piccolo", 72),
+    ("flute", 73),
+    ("alto-flute", 73),
+    ("soprano-recorder", 74),
+    ("alto-recorder", 74),
+];
+/// Klangprogramm eines Profils, ohne eigenes gilt das Klavier.
+#[must_use]
+pub fn program(id: &str) -> u8 {
+    PROGRAMS.iter().find(|p| p.0 == id).map_or(0, |p| p.1)
+}
+/// Profil für ein Klangprogramm. `wide` steht für Töne in beiden Händen.
+#[must_use]
+pub fn general_midi(program: u8, wide: bool) -> &'static Profile {
+    let own = match program {
+        1..=3 | 7 | 16..=20 => 0,
+        5 => 4,
+        10 | 14 | 15 => 9,
+        22 | 23 => 21,
+        26 | 28..=31 => 27,
+        32..=39 => 33,
+        53 | 54 => 52,
+        59 | 61..=63 => 56,
+        75..=79 => 73,
+        // Flächen und Effekte: ein Klavierauszug fasst jeden Umfang.
+        44 | 45 | 47..=51 | 55 | 80.. => {
+            if wide {
+                0
+            } else {
+                40
+            }
+        }
+        own => own,
+    };
+    let id = PROGRAMS
+        .iter()
+        .find(|p| p.1 == own)
+        .map_or("piano", |p| p.0);
+    profile(id).unwrap_or(&PROFILES[0])
+}
+
 /// Profil zu einer Kennung.
 #[must_use]
 pub fn profile(id: &str) -> Option<&'static Profile> {

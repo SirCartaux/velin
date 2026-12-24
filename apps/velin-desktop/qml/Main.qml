@@ -449,7 +449,7 @@ Window {
         }
         if(!response.frame)response.frame=stateData.frame
         if(!response.systems)response.systems=stateData.systems
-        if(playing && cmd.op!=="mix" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
+        if(playing && cmd.op!=="mix" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="state")stopPlayback()
         warning = ""
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
@@ -464,9 +464,18 @@ Window {
             sheet.ghost=null
             Qt.callLater(keepVisible)
         }
-        if(cmd.op!=="copy" && cmd.op!=="expression" && cmd.op!=="save")rangeEnd=-1
+        if(cmd.op!=="copy" && cmd.op!=="expression" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="save")rangeEnd=-1
         refreshPaper()
         return true
+    }
+    function openFile(path) {
+        const own=/\.velin$/i.test(path)
+        if(!send({op:own ? "open":"import",path:path}))return
+        resetPosition()
+        const report=own ? []:stateData.selection.report
+        if(!report.length)return
+        importReport.informativeText=report.join("\n")
+        importReport.open()
     }
     function resetPosition() {
         accidental=null; dotted=false; triplet=false; staff = 0; voice = 0; slot = 0; step = 0; writing = false; rest = false
@@ -543,8 +552,8 @@ Window {
 
     FileDialog {
         id: openDialog
-        nameFilters: ["Vélin (*.velin)"]
-        onAccepted: if (root.send({op:"open",path:velinBridge.localPath(selectedFile)})) root.resetPosition()
+        nameFilters: ["Noten (*.velin *.musicxml *.xml *.mxl *.mid *.midi)"]
+        onAccepted: root.openFile(velinBridge.localPath(selectedFile))
     }
     FileDialog {
         id: saveDialog
@@ -561,12 +570,28 @@ Window {
     FileDialog {
         id: exportDialog
         fileMode: FileDialog.SaveFile
-        defaultSuffix: ["pdf","svg","wav"][selectedNameFilter.index] || "pdf"
-        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Audio (*.wav)"]
+        defaultSuffix: ["pdf","svg","png","wav","wav","musicxml","mxl","mid"][selectedNameFilter.index] || "pdf"
+        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Bilder mit 300 dpi (*.png)","Audio, 24 Bit (*.wav)","Audio, 16 Bit (*.wav)","MusicXML (*.musicxml)","MusicXML, komprimiert (*.mxl)","MIDI (*.mid)"]
         onAccepted: {
-            if(/\.wav$/i.test(selectedFile.toString()) && !root.formReady())return
-            root.warning=velinBridge.exportPage(selectedFile)
+            const path=velinBridge.localPath(selectedFile)
+            if(/\.(musicxml|xml|mxl)$/i.test(path)){
+                if(root.send({op:"musicxml",path:path}))root.warning="MusicXML gespeichert."
+                return
+            }
+            if(/\.(wav|mid|midi)$/i.test(path) && !root.formReady())return
+            if(/\.midi?$/i.test(path)){
+                if(root.send({op:"midi",path:path}))root.warning="MIDI gespeichert."
+                return
+            }
+            root.warning=velinBridge.exportPage(selectedFile,selectedNameFilter.index===4 ? 16:24)
         }
+    }
+    MessageDialog {
+        id: importReport
+        objectName: "importReport"
+        title: "Import"
+        text: "Nicht alles aus der Datei ist enthalten."
+        buttons: MessageDialog.Ok
     }
     MessageDialog {
         id: confirmDialog
@@ -1822,7 +1847,7 @@ Window {
             Tool { text: "Neu"; onClicked: root.guard("new") }
             Tool { text: "Öffnen"; onClicked: root.guard("open") }
             Tool { text: "Speichern"; onClicked: root.save() }
-            Tool { text: "Export"; hint: "Als PDF, SVG oder WAV exportieren"; onClicked: exportDialog.open() }
+            Tool { text: "Export"; hint: "Als Noten, Bild, Audio, MusicXML oder MIDI exportieren"; onClicked: exportDialog.open() }
         }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter

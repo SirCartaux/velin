@@ -19,7 +19,7 @@ class ScorePage final : public QQuickPaintedItem {
     QString exportFile(const QString& fileName) const;
 
   private:
-    void draw(QPainter& painter, qreal scale, bool dark, int page) const;
+    void draw(QPainter& painter, qreal scale, bool dark, int page, bool paper = true) const;
     void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
     void rebuildTitle();
     void setMarks(const QJsonArray& marks);
