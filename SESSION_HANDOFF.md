@@ -1,5 +1,9 @@
 # SESSION_HANDOFF.md — Wiedereinstieg in die nächste Sitzung
 
+## Noten kopieren und skaliert einsetzen · 24. Dezember 2026
+
+D05 im Klaviereditor. PianoClip in velin-command übernimmt eine Auswahl einer Hand samt Pausen, Abständen, Tonhöhen und Punktierung in die interne Zwischenablage. Einsetzen skaliert wahlweise 1:2 oder 2:1, prüft freie Zeit und Taktgrenzen und erhält die Zwischenablage auch bei Dokumentwechsel. R wiederholt unabhängig davon. Die Oberfläche unterstützt Umschalt-Klick, Umschalt-Pfeile und den Inspektor. Ausdruck, Beziehungen, mehrere Stimmen und Systemzwischenablage bleiben offen. Keine Leistungsmessung. Nächster Schritt ist Transposition mit Vorschau.
+
 ## Mehrseitige Klavierpartituren · 24. Dezember 2026
 
 Neu führt durch Titel, Länge und Taktart. Die Qt-Oberfläche und die Rust-Fassade verarbeiten 1–256 Takte. Mehrere Takte einfügen ist ein einzelner CommandGroup-Schritt. Leere Takte ab dem zweiten sind entfernbar. ScorePage zeichnet vier Systeme pro Seite, hält die Textur auf Fensterhöhe plus Reserve und exportiert alle Seiten als PDF oder ein vertikales SVG. Feste Umbrüche, ein System mit maximal vier Takten, keine P03-Messung. Nächster Schritt ist D05 mit Kopieren und skaliertem Einsetzen.

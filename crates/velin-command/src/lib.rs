@@ -18,16 +18,17 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod clipboard;
 mod command;
 mod commands;
 mod error;
 mod group;
 mod history;
-pub use group::CommandGroup;
 mod metadata;
 mod selection;
 mod session;
 
+pub use clipboard::PianoClip;
 pub use command::{CommandPreview, EditCommand};
 pub use commands::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,
@@ -36,6 +37,7 @@ pub use commands::{
     SetHeadPitchCommand, SetMarksCommand, SetTimeSignatureKeepCountCommand, SplitMeasureCommand,
 };
 pub use error::CommandError;
+pub use group::CommandGroup;
 pub use metadata::{CommandCategory, CommandMetadata, DirtyAreas};
 pub use selection::{CommandContext, Cursor, Selection, SelectionRange};
 pub use session::{CommandResult, DocumentSession};

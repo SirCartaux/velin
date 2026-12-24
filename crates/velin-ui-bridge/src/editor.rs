@@ -114,6 +114,22 @@ fn piano(count: usize, meter: TimeSignature, title: &str) -> Result<Document> {
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
     State,
+    Copy {
+        staff: usize,
+        slot: usize,
+        last: usize,
+    },
+    Paste {
+        staff: usize,
+        slot: usize,
+        #[serde(default)]
+        scale: i8,
+    },
+    Repeat {
+        staff: usize,
+        slot: usize,
+        last: usize,
+    },
     Create {
         count: usize,
         meter: String,
@@ -187,6 +203,7 @@ enum Request {
 }
 
 pub(crate) struct Editor {
+    clipboard: Option<velin_command::PianoClip>,
     layout: Vec<velin_layout::MeasureCache>,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
@@ -212,19 +229,54 @@ impl Editor {
         )?)?;
         session.mark_saved();
         Ok(Self {
+            clipboard: None,
             layout: Vec::new(),
             session,
             file: None,
         })
     }
+    fn replace(&mut self, mut other: Self) {
+        other.clipboard = self.clipboard.take();
+        *self = other;
+    }
     fn edit(&mut self, req: Request) -> Result<()> {
         match req {
             Request::State => {}
+            Request::Copy { staff, slot, last } => {
+                self.clipboard = Some(velin_command::PianoClip::capture(
+                    &self.session.document().scores[0],
+                    staff,
+                    slot,
+                    last,
+                )?);
+            }
+            Request::Repeat { staff, slot, .. } | Request::Paste { staff, slot, .. } => {
+                let score = &self.session.document().scores[0];
+                let order = self
+                    .session
+                    .revision()
+                    .get()
+                    .checked_add(1)
+                    .ok_or("Revision zu groß")?;
+                let (command, _) = match req {
+                    Request::Repeat { last, .. } => {
+                        let clip = velin_command::PianoClip::capture(score, staff, slot, last)?;
+                        clip.paste(score, staff, slot + clip.duration(), 0, order)?
+                    }
+                    Request::Paste { scale, .. } => self
+                        .clipboard
+                        .as_ref()
+                        .ok_or("Kopiere zuerst Noten oder Pausen.")?
+                        .paste(score, staff, slot, scale, order)?,
+                    _ => unreachable!(),
+                };
+                self.session.execute(Box::new(command))?;
+            }
             Request::Create {
                 count,
                 meter,
                 title,
-            } => *self = Self::create(count, &meter, &title)?,
+            } => self.replace(Self::create(count, &meter, &title)?),
             Request::Extend { after, count } => {
                 use velin_command::{CommandGroup, EditCommand, InsertMeasureCommand};
                 let score = &self.session.document().scores[0];
@@ -305,7 +357,7 @@ impl Editor {
                 self.session.redo()?;
             }
             Request::New => {
-                *self = Self::new()?;
+                self.replace(Self::new()?);
             }
             Request::Save { path } => {
                 let doc = self.session.document();
@@ -326,12 +378,13 @@ impl Editor {
                     return Err("Datei wurde während des Lesens geändert".into());
                 }
                 let mut candidate = Self {
+                    clipboard: None,
                     layout: Vec::new(),
                     session: DocumentSession::from_saved(loaded.document, loaded.revision)?,
                     file: Some((path, hash)),
                 };
                 candidate.snapshot()?;
-                *self = candidate;
+                self.replace(candidate);
             }
             Request::Erase { staff, slot, .. }
             | Request::Move { staff, slot, .. }
@@ -647,7 +700,7 @@ impl Editor {
             }
         }
         Ok(
-            json!({"bars":bars,"end":grid.end(),"marks":expression::snapshot(score)?,"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
+            json!({"clip":self.clipboard.as_ref().map(|c|json!({"version":1,"staff":c.source_staff(),"count":c.count(),"ticks":c.duration()})),"bars":bars,"end":grid.end(),"marks":expression::snapshot(score)?,"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
             "path":self.file.as_ref().map(|f|&f.0),"title":doc.metadata.title,"author":doc.metadata.author}),
         )
     }
@@ -727,6 +780,133 @@ mod tests {
         editor.edit(Request::Undo)?;
         editor.edit(Request::Undo)?;
         assert_eq!(editor.snapshot()?["events"], before["events"]);
+        Ok(())
+    }
+    #[test]
+    fn scaled_clipboard_and_repeat_are_atomic() -> Result<()> {
+        let mut e = Editor::new()?;
+        for slot in [0, 2, 4, 6] {
+            e.edit(Request::Insert {
+                staff: 0,
+                slot,
+                dotted: false,
+                pitch: Some(0),
+                alter: Some(-1),
+                length: -2,
+            })?;
+        }
+        let rev = e.session.revision();
+        e.edit(Request::Copy {
+            staff: 0,
+            slot: 0,
+            last: 6,
+        })?;
+        assert_eq!(e.session.revision(), rev);
+        for (target, scale) in [(0, 0), (7, 0), (127, 1), (8, 2)] {
+            assert!(
+                e.edit(Request::Paste {
+                    staff: 0,
+                    slot: target,
+                    scale
+                })
+                .is_err()
+            );
+            assert_eq!(e.session.revision(), rev);
+        }
+        e.edit(Request::Paste {
+            staff: 1,
+            slot: 0,
+            scale: -1,
+        })?;
+        let source = &e.session.document().scores[0].instruments[0].staves;
+        let old = &source[0].measures[0].voices.voices[0][0];
+        let new = &source[1].measures[0].voices.voices[0][0];
+        assert_ne!(old.id(), new.id());
+        let (EventKind::Chord { heads: a }, EventKind::Chord { heads: b }) = (&old.kind, &new.kind)
+        else {
+            panic!()
+        };
+        assert_eq!(a[0].sounding, b[0].sounding);
+        assert_ne!(a[0].id(), b[0].id());
+        assert_eq!(new.id(), b[0].chord_id);
+        let pasted = new.id();
+        assert_eq!(e.snapshot()?["events"][7]["slot"], 3);
+        e.edit(Request::Undo)?;
+        assert_eq!(e.snapshot()?["events"].as_array().unwrap().len(), 4);
+        e.edit(Request::Redo)?;
+        assert_eq!(
+            e.session.document().scores[0].instruments[0].staves[1].measures[0]
+                .voices
+                .voices[0][0]
+                .id(),
+            pasted
+        );
+        e.edit(Request::Repeat {
+            staff: 1,
+            slot: 0,
+            last: 1,
+        })
+        .expect_err("occupied");
+        e.edit(Request::Repeat {
+            staff: 1,
+            slot: 0,
+            last: 3,
+        })?;
+        e.edit(Request::New)?;
+        e.edit(Request::Paste {
+            staff: 0,
+            slot: 0,
+            scale: 1,
+        })?;
+        let snap = e.snapshot()?;
+        assert_eq!(snap["events"][3]["slot"], 12);
+        assert_eq!(snap["events"][3]["ticks"], 4);
+        assert_eq!(snap["events"][3]["alterations"][0], -1);
+        Ok(())
+    }
+    #[test]
+    fn clipboard_protects_gaps_and_preserves_chords_and_rests() -> Result<()> {
+        let mut e = Editor::new()?;
+        for (slot, pitch) in [(0, Some(0)), (0, Some(2)), (4, None), (10, Some(1))] {
+            e.edit(Request::Insert {
+                staff: 0,
+                slot,
+                dotted: false,
+                pitch,
+                alter: None,
+                length: -2,
+            })?;
+        }
+        e.edit(Request::Copy {
+            staff: 0,
+            slot: 0,
+            last: 4,
+        })?;
+        let before = e.snapshot()?;
+        assert!(
+            e.edit(Request::Paste {
+                staff: 0,
+                slot: 8,
+                scale: 0
+            })
+            .is_err()
+        );
+        assert_eq!(e.snapshot()?, before);
+        e.edit(Request::Repeat {
+            staff: 0,
+            slot: 0,
+            last: 4,
+        })
+        .expect_err("end occupied");
+        e.edit(Request::Paste {
+            staff: 1,
+            slot: 8,
+            scale: 0,
+        })?;
+        let result = e.snapshot()?;
+        assert_eq!(result["events"][3]["pitches"], json!([0, 2]));
+        assert_eq!(result["events"][4]["pitches"], json!([]));
+        assert_eq!(result["events"][4]["slot"], 12);
         Ok(())
     }
     #[test]

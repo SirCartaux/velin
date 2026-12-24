@@ -407,3 +407,7 @@ Qt-Tastatureingabe für 7/8 2+2+3 mit Rückkehr zu 4/4 sowie Rust-Tests für Tak
 ## Mehrseitige Klavierpartituren · 24. Dezember 2026
 
 scripts/check.sh bestanden (9/9). Qt pianoEditor legt 256 Takte in 6/8 an, erweitert 16 auf 32 Takte, navigiert zu Takt 17, setzt und trifft eine Note auf Seite 2 und prüft PDF und SVG. pdfinfo meldet zwei A4-Seiten. Rust prüft Takt-IDs und Undo/Redo.
+
+## Noten kopieren und skaliert einsetzen · 24. Dezember 2026
+
+scripts/check.sh 9/9. Editor-Tests scaled_clipboard_and_repeat_are_atomic und clipboard_protects_gaps_and_preserves_chords_and_rests prüfen IDs, Platzkonflikte, Pausen, Akkorde, beide Skalierungen, Dokumentwechsel und Undo/Redo. Qt pianoEditor prüft Kopieren, Einsetzen, R, Undo/Redo auf Seite 2.

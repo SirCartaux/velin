@@ -315,6 +315,10 @@ Gemeinsames Achtelraster für Editor, Notensatz und Wiedergabe. Die Taktvorschau
 
 Neu führt durch Titel, Länge und Taktart. Die Qt-Oberfläche und die Rust-Fassade verarbeiten 1–256 Takte. Mehrere Takte einfügen ist ein einzelner CommandGroup-Schritt. Leere Takte ab dem zweiten sind entfernbar. ScorePage zeichnet vier Systeme pro Seite, hält die Textur auf Fensterhöhe plus Reserve und exportiert alle Seiten als PDF oder ein vertikales SVG. Feste Umbrüche, ein System mit maximal vier Takten, keine P03-Messung. Nächster Schritt ist D05 mit Kopieren und skaliertem Einsetzen.
 
+### DEC-0030 — Noten kopieren und skaliert einsetzen
+
+D05 im Klaviereditor. PianoClip in velin-command übernimmt eine Auswahl einer Hand samt Pausen, Abständen, Tonhöhen und Punktierung in die interne Zwischenablage. Einsetzen skaliert wahlweise 1:2 oder 2:1, prüft freie Zeit und Taktgrenzen und erhält die Zwischenablage auch bei Dokumentwechsel. R wiederholt unabhängig davon. Die Oberfläche unterstützt Umschalt-Klick, Umschalt-Pfeile und den Inspektor. Ausdruck, Beziehungen, mehrere Stimmen und Systemzwischenablage bleiben offen. Keine Leistungsmessung. Nächster Schritt ist Transposition mit Vorschau.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

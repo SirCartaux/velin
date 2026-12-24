@@ -4,6 +4,8 @@ Der Klaviereditor unterstützt eine Stimme je Zeile, 1 bis 256 Takte mit wechsel
 
 Das Vorhören nutzt einen synthetischen Klang und einen macOS-Ausgang. Noch keine Geräteprüfung, keine Samplebibliothek, kein nahtloser Wechsel bei schneller Vorschau. Die Wiedergabe endet am letzten expliziten Ereignis. Eine Änderung stoppt die Wiedergabe.
 
+Die Zwischenablage bleibt in der laufenden App und umfasst eine Hand. Ausdruckszeichen, globale Angaben und Verbindungen werden nicht kopiert. Einsetzen über einen Taktstrich ist nur möglich, wenn kein einzelner Notenwert geteilt werden muss.
+
 ## Ältere Befunde vor dem Klaviereditor
 
 Stand: 2026-12-23  

@@ -53,7 +53,49 @@ Window {
     function erase() {
         send({op:"erase",staff:staff,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
+    readonly property bool scoreKeys: !proof && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible
+    function copyNotes() {
+        if(send({op:"copy",staff:staff,slot:slot,last:Math.max(slot,rangeEnd)})){
+            const n=stateData.clip.count
+            warning=n===1?"1 Einsatz kopiert":n+" Einsätze kopiert"
+        }
+    }
+    function pasteNotes(scale) {
+        const first=slot
+        if(!send({op:"paste",staff:staff,slot:first,scale:scale}))return
+        writing=false
+        const stop=first+stateData.clip.ticks*Math.pow(2,scale)
+        const last=stateData.events.filter(e=>e.staff===staff && e.slot>=first && e.slot<stop).reduce((a,b)=>Math.max(a,b.slot),first)
+        rangeEnd=last>first?last:-1
+        keepVisible()
+    }
+    function repeatNotes() {
+        const last=Math.max(slot,rangeEnd)
+        const event=stateData.events.find(e=>e.staff===staff && e.slot===last)
+        if(!event){warning="Wähle eine Note oder Pause.";return}
+        const span=last+event.ticks-slot
+        if(!send({op:"repeat",staff:staff,slot:slot,last:last}))return
+        writing=false
+        slot+=span
+        rangeEnd=last+span>slot?last+span:-1
+        keepVisible()
+    }
+    function extendSelection(direction) {
+        if(!selected)return
+        const prev=Math.max(slot,rangeEnd)
+        const slots=stateData.events.filter(e=>e.staff===staff && (e.slot-prev)*direction>0).map(e=>e.slot)
+        if(!slots.length)return
+        if(direction>0)rangeEnd=Math.min(...slots)
+        else if(rangeEnd>slot){
+            const target=Math.max(...slots)
+            rangeEnd=target===slot?-1:target
+        }else{
+            rangeEnd=slot
+            slot=Math.max(...slots)
+        }
+    }
     function navigate(dir) {
+        rangeEnd=-1
         const slots=stateData.events.filter(e=>e.staff===staff && (e.slot-slot)*dir>0).map(e=>e.slot)
         slot=slots.length ? (dir>0 ? Math.min(...slots):Math.max(...slots)):Math.max(0,Math.min(stateData.end-1,slot+dir))
     }
@@ -131,7 +173,7 @@ Window {
             warning = response.error
             return false
         }
-        if(playing && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
+        if(playing && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
         warning = ""
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
@@ -144,7 +186,7 @@ Window {
             sheet.ghost=null
             Qt.callLater(keepVisible)
         }
-        if(cmd.op!=="expression" && cmd.op!=="save")rangeEnd=-1
+        if(cmd.op!=="copy" && cmd.op!=="expression" && cmd.op!=="save")rangeEnd=-1
         refreshPaper()
         return true
     }
@@ -243,8 +285,10 @@ Window {
         buttons: MessageDialog.Discard | MessageDialog.Cancel
         onButtonClicked: function(button, role) { if (button === MessageDialog.Discard) root.proceed(root.pending) }
     }
-    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible; sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
-    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible && !meterDialog.visible && !newScore.visible; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
+    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
+    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
+    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Copy]; onActivated: root.copyNotes() }
+    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
@@ -668,7 +712,12 @@ Window {
         color: root.surface
         Rectangle { width: 1; height: parent.height; color: root.separator }
         MouseArea { anchors.fill: parent }
+        Flickable {
+            anchors.fill: parent;clip:true;contentHeight:inspector.height+32
+            boundsBehavior:Flickable.StopAtBounds
+            ScrollBar.vertical:ScrollBar {}
         Column {
+            id:inspector
             x: 16; y: 16; spacing: 12
             Row {
                 Text { text: "Eigenschaften"; width: 240; height: 32; font.pixelSize: 15; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter; color: root.ink }
@@ -700,10 +749,23 @@ Window {
                     }
                 }
             }
-            Text {
-                width: 265; wrapMode: Text.Wrap; color: root.muted; font.pixelSize: 13
-                text: "Klicke im Auswahlmodus auf einen Notenkopf, um ihn zu verändern. Umschalt + ↑ oder ↓ bewegt ihn um eine Tonstufe."
+            Rectangle {width:268;height:1;color:root.separator}
+            Text {text:root.stateData.clip?"Zwischenablage   ·   "+root.stateData.clip.count+" kopiert":"Zwischenablage";color:root.muted}
+            Row {
+                Tool {text:"Kopieren";hint:"Auswahl kopieren";enabled:!!root.selected;onClicked:root.copyNotes()}
+                Tool {text:"Einsetzen";hint:"Am Cursor einsetzen";enabled:!!root.stateData.clip;onClicked:root.pasteNotes(0)}
+                Tool {text:"Wiederholen";hint:"Direkt dahinter wiederholen (R)";enabled:!!root.selected;onClicked:root.repeatNotes()}
             }
+            Row {
+                visible:!!root.stateData.clip
+                Tool {text:"Halb einsetzen";onClicked:root.pasteNotes(-1)}
+                Tool {text:"Doppelt einsetzen";onClicked:root.pasteNotes(1)}
+            }
+            Text {
+                width:265; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13
+                text:"Umschalt-Klick wählt bis zum letzten Einsatz einer Hand. R wiederholt Noten und Pausen. Ausdruckszeichen bleiben an ihrer Position."
+            }
+        }
         }
     }
     Flickable {
@@ -736,11 +798,13 @@ Window {
             else if (key===Qt.Key_Slash) commands.open()
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null;root.rangeEnd=-1}
+            else if(key===Qt.Key_R && !event.isAutoRepeat)root.repeatNotes()
+            else if((key===Qt.Key_Left || key===Qt.Key_Right) && (event.modifiers & Qt.ShiftModifier))root.extendSelection(key===Qt.Key_Left?-1:1)
             else if (key===Qt.Key_Left) root.navigate(-1)
             else if (key===Qt.Key_Right) root.navigate(1)
             else if (key===Qt.Key_Up || key===Qt.Key_Down) {
                 if(event.modifiers & Qt.ShiftModifier) root.moveNote(key===Qt.Key_Up ? 1:-1)
-                else {root.staff=key===Qt.Key_Up ? 0:1;root.step=root.staff===0 ? 0:-7}
+                else {root.rangeEnd=-1; root.staff=key===Qt.Key_Up ? 0:1;root.step=root.staff===0 ? 0:-7}
             }
             else if (key===Qt.Key_Delete || key===Qt.Key_Backspace) root.erase()
             else if (key>=Qt.Key_4 && key<=Qt.Key_7) root.selectDuration(key-Qt.Key_7)

@@ -16,6 +16,10 @@ Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 1 bis 256 Takten und wechs
 | − / = / + | Erniedrigen, auflösen oder erhöhen |
 | Esc, dann Notenkopf anklicken | Auswählen und unter Eigenschaften Tonhöhe oder Dauer ändern |
 | ↑ / ↓, mit Umschalt | Hand wechseln, mit Umschalt Tonstufe ändern |
+| Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz derselben Hand erweitern |
+| ⌘C, Ziel anklicken, ⌘V | Noten und Pausen mit ihren Abständen in einen freien Bereich einer Hand kopieren |
+| R | Auswahl direkt dahinter wiederholen. Erneut drücken wiederholt die Kopie. |
+| Eigenschaften → Zwischenablage | Halb oder doppelt so lange einsetzen. Der Zielbereich muss frei sein und die Notenwerte müssen ins Achtelraster passen. |
 | Rückschritt | Kopf entfernen, letzten Kopf in Pause verwandeln oder Pause löschen |
 | / | Ausdruck öffnen. Beispiele sind mf, ff, tempo 120, rit 90, accel 140, a tempo, fermate 150% und takt 8. |
 | Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Esc stoppt. |

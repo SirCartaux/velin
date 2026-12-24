@@ -337,6 +337,32 @@ void QtBridgeIntegrationTest::pianoEditor() {
         else
             QVERIFY(content.contains("1120 3168"));
     }
+    QTest::keyClick(window, Qt::Key_R);
+    QCOMPARE(count(), 16);
+    QCOMPARE(window->property("slot").toInt(), 128);
+    QTest::keyClick(window, Qt::Key_Left);
+    QTest::keyClick(window, Qt::Key_Right, Qt::ShiftModifier);
+    QCOMPARE(window->property("rangeEnd").toInt(), 128);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Copy));
+    QTRY_COMPARE(
+        window->property("stateData").value<QJSValue>().property("clip").property("count").toInt(),
+        2);
+    window->setProperty("slot", 135);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Paste));
+    QTRY_COMPARE(count(), 18);
+    QCOMPARE(window->property("rangeEnd").toInt(), 136);
+    QTest::keyClick(window, Qt::Key_R);
+    QCOMPARE(count(), 20);
+    QCOMPARE(window->property("slot").toInt(), 137);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QTRY_COMPARE(count(), 18);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Redo));
+    QTRY_COMPARE(count(), 20);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        window->setProperty("propertiesOpen", true);
+        QTest::qWait(220);
+        QVERIFY(window->grabWindow().save(prefix + QStringLiteral("-clip.png")));
+    }
 }
 
 void QtBridgeIntegrationTest::pianoExample() {
