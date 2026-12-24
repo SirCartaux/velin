@@ -264,6 +264,7 @@ mod tests {
         for slot in [0, 8, 16].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 stroke: None,
+                push: false,
                 triplet: false,
                 tuplet: None,
                 dotted: 0,
@@ -303,6 +304,7 @@ mod tests {
         let mut editor = Editor::new()?;
         editor.edit(Request::Insert(notes::Insert {
             stroke: None,
+            push: false,
             triplet: false,
             tuplet: None,
             dotted: 0,

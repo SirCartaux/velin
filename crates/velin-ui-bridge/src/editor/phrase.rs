@@ -48,12 +48,12 @@ enum Step {
 }
 
 /// Ein Einsatz auf dem Weg an seine neue Stelle.
-struct Item {
-    start: usize,
-    end: usize,
-    event: Event,
+pub(super) struct Item {
+    pub start: usize,
+    pub end: usize,
+    pub event: Event,
 }
-fn heads(event: &Event) -> &[NoteHead] {
+pub(super) fn heads(event: &Event) -> &[NoteHead] {
     match &event.kind {
         EventKind::Chord { heads } => heads,
         EventKind::Rest(_) => &[],
@@ -80,7 +80,7 @@ fn chosen(work: &Work<'_>, lane: Lane, first: usize, last: usize) -> Result<Vec<
     Ok(items)
 }
 /// Nimmt Einsätze aus der Stimme.
-fn take(work: &mut Work<'_>, lane: Lane, items: &[Item]) -> Result<()> {
+pub(super) fn take(work: &mut Work<'_>, lane: Lane, items: &[Item]) -> Result<()> {
     let own: Vec<_> = items.iter().map(|i| i.event.id()).collect();
     for item in items {
         let bar = work.grid.locate(item.start)?.0;
@@ -91,7 +91,12 @@ fn take(work: &mut Work<'_>, lane: Lane, items: &[Item]) -> Result<()> {
 }
 /// Setzt einen Einsatz samt Kennung und Zeichen an eine Stelle. Hinter einem
 /// Taktstrich klingt er gebunden weiter. Zurück kommen seine letzten Köpfe.
-fn lay(work: &mut Work<'_>, lane: Lane, item: Item, keeps: bool) -> Result<Vec<ObjectId>> {
+pub(super) fn lay(
+    work: &mut Work<'_>,
+    lane: Lane,
+    item: Item,
+    keeps: bool,
+) -> Result<Vec<ObjectId>> {
     let Item {
         start,
         end,
@@ -138,7 +143,7 @@ fn lay(work: &mut Work<'_>, lane: Lane, item: Item, keeps: bool) -> Result<Vec<O
     Ok(held)
 }
 /// Haltebögen eines geteilten Einsatzes gehen jetzt von seinem Ende aus.
-fn follow(work: &mut Work<'_>, known: usize, moved: &[(ObjectId, ObjectId)]) {
+pub(super) fn follow(work: &mut Work<'_>, known: usize, moved: &[(ObjectId, ObjectId)]) {
     for mark in &mut work.edit.marks[..known] {
         if mark.kind == MarkKind::Tie
             && let MarkAnchor::TwoHeads { first, .. } = &mut mark.anchor
@@ -476,6 +481,7 @@ fn repitch(work: &mut Work<'_>, lane: Lane, slot: usize, step: &Step) -> Result<
             triplet: false,
             tuplet: None,
             stroke: None,
+            push: false,
         };
         let step = pitch.ok_or("Spiele einen Ton.")?;
         vec![

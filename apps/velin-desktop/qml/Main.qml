@@ -124,6 +124,51 @@ Window {
             warning=n===1?"1 Einsatz ausgeschnitten":n+" Einsätze ausgeschnitten"
         }
     }
+    // Die Auswahl und die gleich lange Zwischenablage wechseln die Plätze.
+    function tradeNotes() {
+        const end=rangeEnd
+        if(!send({op:"trade",staff:staff,voice:voice,slot:slot,last:Math.max(slot,end)}))return
+        const own=stateData.events.filter(e=>e.staff===staff && e.voice===voice && e.slot>=slot && e.slot<slot+stateData.clip.ticks)
+        const last=own.reduce((a,b)=>Math.max(a,b.slot),slot)
+        rangeEnd=last>slot ? last:-1
+        warning="Getauscht. Die bisherigen Noten liegen in der Zwischenablage."
+    }
+    // Schneidet die Zeit der Auswahl aus allen Zeilen, der Rest des Takts rückt vor.
+    function trimTime() {
+        const end=rangeEnd>slot ? rangeStop:selected ? slot+selected.ticks:slot+value
+        const at=slot
+        if(send({op:"trim",staff:staff,voice:voice,slot:at,end:Math.min(stateData.end,end)})){slot=at;keepVisible()}
+    }
+    // Beim Einschieben nimmt die Rücktaste den Einsatz vor der Marke samt seiner Zeit.
+    function closeUp() {
+        const own=stateData.events.filter(e=>e.staff===staff && e.voice===voice && (e.slot===slot || e.slot+e.ticks===slot))
+        const event=own.find(e=>e.slot<slot) || own[0]
+        if(!event){warning="Vor der Marke steht nichts.";return}
+        if(send({op:"trim",alone:true,staff:staff,voice:voice,slot:event.slot,end:event.slot+event.ticks})){slot=event.slot;keepVisible()}
+    }
+    // Ort und Inhalt der Marke in Worten, auch für VoiceOver.
+    function whereText() {
+        if(slot>=stateData.end)return "Ende des Stücks"
+        const b=currentBar, beat=1+(slot-b.start)*b.denominator/whole
+        const names=["Ganze","Halbe","Viertel","Achtel","Sechzehntel","Zweiunddreißigstel","Vierundsechzigstel"]
+        const what=!selected ? "frei":["","punktierte ","doppelt punktierte "][selected.dotted]+names[-selected.length]+" "+(selected.pitches.length ? selected.pitches.map(pitchName).join(" "):"Pause")
+        return barTitle(barOf(slot))+", Schlag "+(+beat.toFixed(2)).toString().replace(".",",")+", Stimme "+(voice+1)+", "+lineName(staff)+", "+what
+    }
+    function tellPlace() {
+        warning=whereText()
+        area.tell(warning)
+    }
+    // Hält an und wählt die zuletzt gespielte Note der Zeile.
+    function stopAndSelect() {
+        const at=playingSlot
+        stopPlayback()
+        const own=stateData.events.filter(e=>e.staff===staff && e.pitches.length && e.slot<=at)
+        if(!own.length){slot=Math.max(0,at);return}
+        const event=own.reduce((a,b)=>b.slot>a.slot || b.slot===a.slot && b.voice===voice ? b:a)
+        writing=false;rangeEnd=-1
+        voice=event.voice;slot=event.slot;step=Math.max(...event.pitches)
+        keepVisible()
+    }
     // Ein gewählter Kopf oder alle Töne eines Bereichs, danach erklingt es neu.
     function nudge(down,respell=false) {
         const single=writing || rangeEnd<=slot, at=writing ? signed.slot:slot
@@ -156,6 +201,7 @@ Window {
         keepVisible()
     }
     function erase() {
+        if(writing && entry==="push" && !kit){closeUp();return}
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
@@ -709,8 +755,8 @@ Window {
     }
     // Eingabeart: Dauer zuerst, Ton zuerst, nur Rhythmus oder nur Tonhöhe.
     property string entry: "normal"
-    readonly property var entries: [["normal","Dauer zuerst"],["pitch","Ton zuerst"],["rhythm","Nur Rhythmus"],["replace","Nur Tonhöhe"]]
-    readonly property string entryHint: entry==="rhythm" ? "1–7 setzt den Rhythmus   ·   0 Pause   ·   Esc Auswahl":
+    readonly property var entries: [["normal","Dauer zuerst"],["pitch","Ton zuerst"],["rhythm","Nur Rhythmus"],["replace","Nur Tonhöhe"],["push","Einschieben"]]
+    readonly property string entryHint: entry==="push" ? "C D E F G A H schiebt ein, alles Folgende rückt weiter   ·   ⌫ rückt zurück   ·   Esc Auswahl":entry==="rhythm" ? "1–7 setzt den Rhythmus   ·   0 Pause   ·   Esc Auswahl":
         entry==="replace" ? "C D E F G A H ersetzt den nächsten Ton   ·   ⇧ Akkord   ·   Esc Auswahl":
         waitingKeys.length ? waitingKeys.length+(waitingKeys.length===1 ? " Taste":" Tasten")+" vorgemerkt   ·   1–7 setzt   ·   Esc verwirft":
         waiting.length ? "Vorgemerkt: "+waiting.map(w=>w.sign===-1 && (w.pitch%7+7)%7===6 ? "B":"CDEFGAH"[(w.pitch%7+7)%7]+({"-1":"♭","1":"♯"}[String(w.sign)] || "")).join(" ")+"   ·   1–7 setzt   ·   Esc verwirft":"Töne vormerken, dann 1–7 für die Dauer   ·   Esc Auswahl"
@@ -821,9 +867,9 @@ Window {
         if(!pause && frame.staves[line].kit){staff=line;strike([padNear(line,pitch).id],tick,advance && !padChord);return}
         if(entry==="replace" && !pause && !joining){staff=line;replaceAt(tick,{pitch:pitch,alter:explicitSign===null ? accidental:explicitSign});return}
         if (tick >= stateData.end) { warning = "Ende des Stücks"; return }
-        const existing=eventAt(line,voice,tick)
-        const distance=existing ? existing.ticks : stride
-        if (!send({op:"insert",staff:line,voice:voice,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,tuplet:triplet ? ratio:null,alter:explicitSign===null ? accidental:explicitSign})) return
+        const existing=eventAt(line,voice,tick), push=entry==="push" && !joining
+        const distance=existing && !push ? existing.ticks : stride
+        if (!send({op:"insert",push:push,staff:line,voice:voice,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,tuplet:triplet ? ratio:null,alter:explicitSign===null ? accidental:explicitSign})) return
         staff = line
         if (!pause) {
             step=pitch; accidental=null
@@ -872,8 +918,8 @@ Window {
         }
         const at=slot
         if(at>=stateData.end){warning="Ende des Stücks";return}
-        const existing=eventAt(staff,voice,at), distance=existing ? existing.ticks:stride
-        if(!send({op:"enter",staff:staff,voice:voice,slot:at,length:length,dotted:dotted,tuplet:triplet ? ratio:null,midi:keys,spelling:midiSpelling}))return
+        const existing=eventAt(staff,voice,at), push=entry==="push", distance=existing && !push ? existing.ticks:stride
+        if(!send({op:"enter",push:push,staff:staff,voice:voice,slot:at,length:length,dotted:dotted,tuplet:triplet ? ratio:null,midi:keys,spelling:midiSpelling}))return
         const now=eventAt(staff,voice,at)
         if(now && now.pitches.length)step=Math.max(...now.pitches)
         if(preview)warning=velinBridge.play(at,1,staff)
@@ -1051,6 +1097,8 @@ Window {
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Copy]; onActivated: root.copyNotes() }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Cut]; onActivated: root.cutNotes() }
     Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
+    Shortcut { enabled: root.scoreKeys; sequence: "Ctrl+Shift+V"; onActivated: root.tradeNotes() }
+    Shortcut { enabled: root.scoreKeys; sequence: "Ctrl+Shift+X"; onActivated: root.trimTime() }
     Shortcut { enabled: root.scoreKeys; sequences: ["Ctrl+Shift+T"]; onActivated: root.editTranspose() }
     Item {
         Repeater {
@@ -2107,6 +2155,8 @@ Window {
             if(send({op:"respell",staff:staff,voice:voice,slot:slot,last:Math.max(slot,end),flats:spelled[1]!=="kreuz"})){if(end>slot)rangeEnd=end;commands.close()}
             return
         }
+        const act={tauschen:tradeNotes,"zeit entfernen":trimTime,wo:tellPlace,ort:tellPlace}[input]
+        if(act){commands.close();Qt.callLater(act);return}
         const tool=phraseCommand(input)
         if(tool!==null){
             if(tool)commands.close()
@@ -2740,7 +2790,7 @@ Window {
                         MenuItem {
                             required property int index
                             required property var modelData
-                            text: (root.entry===modelData[0] ? "✓  ":"")+modelData[1]+["   Wert wählen, Töne setzen","   Töne vormerken, 1–7 setzt","   1–7 setzt sofort","   Töne ersetzen, Rhythmus bleibt"][index]
+                            text: (root.entry===modelData[0] ? "✓  ":"")+modelData[1]+["   Wert wählen, Töne setzen","   Töne vormerken, 1–7 setzt","   1–7 setzt sofort","   Töne ersetzen, Rhythmus bleibt","   Töne schieben alles Folgende weiter"][index]
                             onTriggered: root.enterBy(modelData[0])
                         }
                     }
@@ -2971,6 +3021,11 @@ Window {
                 visible:!!root.stateData.clip
                 Tool {text:"Halb einsetzen";onClicked:root.pasteNotes(-1)}
                 Tool {text:"Doppelt einsetzen";onClicked:root.pasteNotes(1)}
+            }
+            Row {
+                enabled:!!root.selected
+                Tool {objectName:"tradeButton";visible:!!root.stateData.clip;text:"Tauschen";hint:"Auswahl gegen die gleich lange Zwischenablage tauschen (⇧⌘V)";onClicked:root.tradeNotes()}
+                Tool {objectName:"trimButton";text:"Zeit entfernen";hint:"Diese Zeit aus allen Zeilen schneiden, der Rest des Takts rückt vor (⇧⌘X)";onClicked:root.trimTime()}
             }
             Text {
                 width:265; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13
@@ -3312,6 +3367,8 @@ Window {
         id: area
         objectName: "scoreArea"
         y: 100; width: parent.width-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight
+        Accessible.name: "Noten"
+        function tell(text) { Accessible.announce(text) }
         function updateViewport(){velinBridge.viewport(Qt.rect(contentX-sheet.x,contentY-sheet.y,width,height),sheet.unit,root.frame.endless ? Qt.size(sheet.span,sheet.tall):Qt.size(0,0))}
         onContentYChanged:updateViewport()
         onContentXChanged:updateViewport()
@@ -3384,6 +3441,8 @@ Window {
             }
             if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
+            else if((key===Qt.Key_Return || key===Qt.Key_Enter) && root.playing)root.stopAndSelect()
+            else if(key===Qt.Key_W && !event.isAutoRepeat)root.tellPlace()
             else if (key===Qt.Key_Slash) commands.open()
             else if ((event.modifiers & Qt.ShiftModifier) && [Qt.Key_S,Qt.Key_N,Qt.Key_V,Qt.Key_O].includes(key))
                 root.sign({[Qt.Key_S]:"staccato",[Qt.Key_N]:"tenuto",[Qt.Key_V]:"accent",[Qt.Key_O]:"marcato"}[key])

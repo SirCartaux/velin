@@ -31,6 +31,7 @@ mod sounds;
 mod spans;
 mod strokes;
 mod texts;
+mod time;
 mod transport;
 mod transpose;
 mod view;
@@ -113,6 +114,16 @@ enum Request {
     Look(look::Change),
     /// Werkzeuge für die gewählte Phrase.
     Phrase(phrase::Phrase),
+    /// Schneidet einen Zeitraum heraus, das Folgende rückt vor.
+    Trim(time::Trim),
+    /// Setzt die Zwischenablage an die Stelle einer gleich langen Phrase, die
+    /// dafür in die Zwischenablage kommt.
+    Trade {
+        #[serde(flatten)]
+        lane: Lane,
+        slot: usize,
+        last: usize,
+    },
     Create {
         count: usize,
         meter: String,
@@ -461,6 +472,8 @@ impl Editor {
             Request::Phrase(phrase) => {
                 phrase::apply(&mut self.session, &phrase)?;
             }
+            Request::Trim(wanted) => time::trim(&mut self.session, &wanted)?,
+            Request::Trade { lane, slot, last } => self.trade(lane, slot, last)?,
             Request::Copy { lane, slot, last } => {
                 self.clipboard = Some(velin_command::PianoClip::capture(
                     &self.session.document().scores[0],
@@ -707,6 +720,35 @@ impl Editor {
         Ok(())
     }
 
+    /// Tauscht eine Phrase gegen die Zwischenablage, in einem Schritt.
+    fn trade(&mut self, lane: Lane, slot: usize, last: usize) -> Result<()> {
+        use velin_command::{CommandGroup, CommandMetadata, EditCommand, PianoClip};
+        let missing = "Kopiere zuerst Noten oder Pausen.";
+        let clip = self.clipboard.as_ref().ok_or(missing)?;
+        let doc = self.session.document();
+        let taken = PianoClip::capture(&doc.scores[0], lane, slot, last)?;
+        if taken.duration() != clip.duration() {
+            return Err("Zum Tauschen müssen beide Phrasen gleich lang sein.".into());
+        }
+        let clear = || velin_command::remove_range(&doc.scores[0], lane, slot, last);
+        let mut scratch = doc.clone();
+        clear()?.execute(&mut scratch, &mut Default::default())?;
+        let order = self.session.revision().get().checked_add(1);
+        let order = order.ok_or("Revision zu groß")?;
+        let (paste, _) = clip.paste(&scratch.scores[0], lane, slot, 0, order)?;
+        let info = CommandMetadata {
+            id: "piano.swap",
+            name_german: "Mit der Zwischenablage tauschen",
+            name_english: "Swap with clipboard",
+            ..paste.metadata()
+        };
+        let steps: Vec<Box<dyn EditCommand>> = vec![Box::new(clear()?), Box::new(paste)];
+        let group = CommandGroup::new(info, steps)?;
+        execute_visible(&mut self.session, Box::new(group))?;
+        self.clipboard = Some(taken);
+        Ok(())
+    }
+
     fn handle(&mut self, bytes: &[u8]) -> Result<view::Reply> {
         let reply = match serde_json::from_value(self.translate(bytes)?)? {
             Request::Meter { text, wanted } if wanted.preview => {
@@ -877,6 +919,7 @@ mod tests {
         for slot in [0, 2].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 stroke: None,
+                push: false,
                 triplet: false,
                 tuplet: None,
                 dotted: 0,
@@ -921,6 +964,7 @@ mod tests {
         for slot in [0, 2, 4, 6].map(|slot| slot * E) {
             e.edit(Request::Insert(notes::Insert {
                 stroke: None,
+                push: false,
                 triplet: false,
                 tuplet: None,
                 lane: 0.into(),
@@ -1006,6 +1050,7 @@ mod tests {
         for (slot, pitch) in [(0, Some(0)), (0, Some(2)), (4 * E, None), (10 * E, Some(1))] {
             e.edit(Request::Insert(notes::Insert {
                 stroke: None,
+                push: false,
                 triplet: false,
                 tuplet: None,
                 lane: 0.into(),
@@ -1054,6 +1099,7 @@ mod tests {
         for slot in [0, 2, 8].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 stroke: None,
+                push: false,
                 triplet: false,
                 tuplet: None,
                 dotted: 0,
@@ -1079,6 +1125,7 @@ mod tests {
         editor.edit(Request::Redo)?;
         editor.edit(Request::Insert(notes::Insert {
             stroke: None,
+            push: false,
             triplet: false,
             tuplet: None,
             dotted: 0,
@@ -1096,6 +1143,7 @@ mod tests {
         let mut e = Editor::create(2, "6/8", "Ballade", &["piano".into()])?;
         e.edit(Request::Insert(notes::Insert {
             stroke: None,
+            push: false,
             triplet: false,
             tuplet: None,
             slot: 6 * E,
@@ -1158,6 +1206,7 @@ mod tests {
         for slot in [0, 3].map(|slot| slot * E) {
             editor.edit(Request::Insert(notes::Insert {
                 stroke: None,
+                push: false,
                 triplet: false,
                 tuplet: None,
                 lane: 0.into(),
@@ -1202,6 +1251,7 @@ mod tests {
         for pitch in [0, 2, 4] {
             editor.edit(Request::Insert(notes::Insert {
                 stroke: None,
+                push: false,
                 triplet: false,
                 tuplet: None,
                 dotted: 0,
@@ -1214,6 +1264,7 @@ mod tests {
         }
         editor.edit(Request::Insert(notes::Insert {
             stroke: None,
+            push: false,
             triplet: false,
             tuplet: None,
             dotted: 0,

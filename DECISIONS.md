@@ -550,6 +550,12 @@ Alle vier sind Zeichen zwischen Einsätzen oder Köpfen und verändern keine ges
 
 Ein Taktwechsel kennt zwei Arten. Entweder behält jeder Takt seine Noten, oder die Musik läuft über die neuen Taktstriche weiter und Überhänge werden geteilt und gebunden. Das Fenster schlägt die zweite Art vor, sobald die erste nicht passt. Der letzte Takt wird mit Pausen gefüllt, statt einen verkürzten Takt zu erzeugen; endet der Bereich vor dem Schluss, rückt das Folgende entsprechend nach hinten. Die Vorschau führt den Wechsel an einer Kopie aus, weil Befehlsgruppen Hindernisse sonst erst beim Übernehmen melden. Entfernte Takte nehmen ihre Zeichen mit, Tempo und Swing gehen auf den nächsten Takt über. Notenwerte tragen bis zu zwei Punkte; geteilte Werte und Pausen verwenden weiterhin höchstens einen. Beim Verlängern weichen Pausen, ihr Rest bleibt sichtbar.
 
+### DEC-0067 — Zeit einschieben, Zeit entfernen, Zwischenablage tauschen
+
+Einschieben verschiebt die Einsätze einer Stimme bis zum Ende des Stücks. Töne über einem Taktstrich werden geteilt und gebunden. Rücken sie weiter, wird ein nur am Taktstrich geteilter Ton wieder ein Einsatz, sofern das zweite Stück kein eigenes Zeichen trägt. Pausen am Schluss machen Platz, Noten nicht. Eine Teilung, die über einen Taktstrich geriete, verhindert den Schritt mit einem Hinweis. Zeichen an Zeitpunkten gehen mit, wenn sie nur dieser Stimme gehören.
+
+`Zeit entfernen` schneidet alle Zeilen zugleich und schließt nur bis zum nächsten Taktstrich auf, damit spätere Takte ihre Betonung behalten. Lange Töne werden kürzer, Dynamik und Tempo aus der entfernten Zeit gelten ab der Naht. Schlagzeugzeilen nehmen am Entfernen teil, das Einschieben gilt dort noch nicht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

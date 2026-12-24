@@ -72,6 +72,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesDrums();
     void entersByPitchAndRhythm();
     void changesBarsAndDots();
+    void movesTime();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -2128,6 +2129,86 @@ void QtBridgeIntegrationTest::changesBarsAndDots() {
     shot("-dots.png");
     click("doubleDotButton");
     QCOMPARE(dots(), 0);
+}
+void QtBridgeIntegrationTest::movesTime() {
+    VelinBridge bridge;
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":6,"meter":"4/4","title":"Zeit","ensemble":["flute","violin"]})"));
+    for (int i = 0; i < 12; ++i)
+        for (int staff = 0; staff < 2; ++staff)
+            bridge.request(
+                QStringLiteral(R"({"op":"insert","staff":%1,"slot":%2,"pitch":%3,"length":-2})")
+                    .arg(staff)
+                    .arg(i * 2 * E)
+                    .arg(i % 7));
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY2(window, qPrintable(component.errorString()));
+    window->resize(1300, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->setProperty("preview", false);
+    window->requestActivate();
+    auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+    QVERIFY(area);
+    area->forceActiveFocus();
+    const auto line = [&](int staff) {
+        QStringList list;
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        for (const auto& item : state.value(QStringLiteral("events")).toList()) {
+            const auto event = item.toMap();
+            const auto pitches = event.value(QStringLiteral("pitches")).toList();
+            if (event.value(QStringLiteral("staff")).toInt() == staff && !pitches.isEmpty())
+                list.append(QStringLiteral("%1:%2")
+                                .arg(event.value(QStringLiteral("slot")).toInt() / E)
+                                .arg(pitches[0].toInt()));
+        }
+        return list.join(QLatin1Char(' '));
+    };
+    const auto before = line(0);
+    // Einschieben über die Tastatur, danach mit der Rücktaste zurück.
+    window->setProperty("slot", 2 * E);
+    QMetaObject::invokeMethod(window, "enterBy", Q_ARG(QVariant, QStringLiteral("push")));
+    window->setProperty("length", -3);
+    QTest::keyClick(window, Qt::Key_G);
+    QCOMPARE(window->property("warning").toString(), QString());
+    QVERIFY2(line(0).startsWith(QStringLiteral("0:0 2:-3 3:1 5:2 7:3")), qPrintable(line(0)));
+    QCOMPARE(window->property("slot").toInt(), 3 * E);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(line(0), before);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QMetaObject::invokeMethod(window, "enterBy", Q_ARG(QVariant, QStringLiteral("normal")));
+    window->setProperty("writing", false);
+    // Zweiter Schlag weg in beiden Zeilen.
+    window->setProperty("slot", 2 * E);
+    QTest::keyClick(window, Qt::Key_X, Qt::ControlModifier | Qt::ShiftModifier);
+    for (int staff = 0; staff < 2; ++staff)
+        QVERIFY2(line(staff).startsWith(QStringLiteral("0:0 2:2 4:3 8:4")),
+                 qPrintable(line(staff)));
+    window->setProperty("slot", 10 * E);
+    QTest::keyClick(window, Qt::Key_W);
+    QCOMPARE(window->property("warning").toString(),
+             QStringLiteral("Takt 2, Schlag 2, Stimme 1, Flöte, Viertel A4"));
+    // Anhalten mit Auswahl nimmt die letzte Note vor der Linie.
+    window->setProperty("slot", 0);
+    window->setProperty("playing", true);
+    window->setProperty("playingSlot", 13 * E);
+    QMetaObject::invokeMethod(window, "stopAndSelect");
+    QCOMPARE(window->property("slot").toInt(), 12 * E);
+    QVERIFY(!window->property("playing").toBool());
+    QMetaObject::invokeMethod(window, "copyNotes");
+    window->setProperty("slot", 0);
+    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
+    QVERIFY2(line(0).startsWith(QStringLiteral("0:6 2:2")), qPrintable(line(0)));
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        window->setProperty("propertiesOpen", true);
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-time.png"));
+    }
 }
 void QtBridgeIntegrationTest::dressesSingleNotes() {
     VelinBridge bridge;

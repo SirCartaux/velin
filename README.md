@@ -84,6 +84,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `.` und `⇧.` | Ein Punkt oder zwei Punkte, noch einmal gedrückt weg damit. |
 | Taktart `3/4`, `2+2+3/8`, `C`, `C\|` | Im Fenster wählbar: Noten im Takt lassen oder weiterlaufen lassen. Beim Weiterlaufen bleibt jede Note zu ihrer Zeit, Überhänge werden gebunden. |
 | `Takte ▴`, dann `Takt entfernen` | Nimmt den Takt oder alle Takte der Auswahl aus allen Zeilen, auch mit Noten. |
+| `Schreiben ▾`, dann `Einschieben` | Neue Töne schieben alles Folgende der Stimme weiter. `⌫` nimmt den letzten Einsatz samt seiner Zeit zurück. |
+| `⇧⌘X`, `/zeit entfernen` | Schneidet die gewählte Zeit aus allen Zeilen, der Rest des Takts rückt vor. |
+| `⇧⌘V`, `/tauschen` | Tauscht die Auswahl gegen eine gleich lange Phrase in der Zwischenablage. |
+| `W`, `/wo` | Sagt Takt, Schlag, Stimme, Instrument und Noten an, auch über VoiceOver. |
+| `⏎` während der Wiedergabe | Hält an und wählt die zuletzt gespielte Note der Zeile. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

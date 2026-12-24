@@ -44,6 +44,9 @@ pub(super) struct Insert {
     pub tuplet: Option<Shape>,
     /// Gemeinter Schlag, wo mehrere auf derselben Höhe liegen.
     pub stroke: Option<ObjectId>,
+    /// Schiebt das Folgende weiter, statt freien Platz zu verlangen.
+    #[serde(default)]
+    pub push: bool,
 }
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Resize {
@@ -98,6 +101,9 @@ pub(super) struct Enter {
     /// „sharps“ oder „flats“, sonst nach der Tonart.
     #[serde(default)]
     pub spelling: String,
+    /// Schiebt das Folgende weiter, statt freien Platz zu verlangen.
+    #[serde(default)]
+    pub push: bool,
 }
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Tie {
@@ -185,6 +191,8 @@ pub(super) struct Work<'a> {
     octaves: super::spans::Octaves,
     /// Gemeinte Schläge, wo ein Set mehrere auf derselben Höhe hat.
     pub wanted: Vec<ObjectId>,
+    /// Einsätze, die dieser Schritt schon von ihrer Stelle genommen hat.
+    pub gone: Vec<ObjectId>,
 }
 impl<'a> Work<'a> {
     fn new(session: &'a DocumentSession) -> Result<Self> {
@@ -196,6 +204,7 @@ impl<'a> Work<'a> {
             grid,
             edit: VoiceEdit::new(score),
             wanted: Vec::new(),
+            gone: Vec::new(),
             order: session
                 .revision()
                 .get()
@@ -215,8 +224,8 @@ impl<'a> Work<'a> {
     /// Unveränderter Einsatz an einer Stelle.
     fn at(&self, lane: Lane, slot: usize) -> Result<Option<&'a Event>> {
         let (bar, offset) = self.grid.locate(slot)?;
-        let events = lane.at(self.line(lane)?, bar)?;
-        Ok(events.iter().find(|e| e.offset == offset))
+        let mut events = lane.at(self.line(lane)?, bar)?.iter();
+        Ok(events.find(|e| e.offset == offset && !self.gone.contains(&e.id())))
     }
     fn chosen(&self, place: Place) -> Result<&'a Event> {
         Ok(self
@@ -240,7 +249,8 @@ impl<'a> Work<'a> {
         }
         for bar in self.grid.locate(from)?.0..=self.grid.locate(to - 1)?.0 {
             for (start, end, event) in self.spans(lane, bar)? {
-                if start < to && from < end && !own.contains(&event.id()) {
+                let away = own.contains(&event.id()) || self.gone.contains(&event.id());
+                if start < to && from < end && !away {
                     return Ok(false);
                 }
             }
@@ -473,7 +483,18 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
         };
         let shape = insert.tuplet.or(insert.triplet.then_some(TRIPLET));
         let pitches: Vec<_> = written.into_iter().collect();
+        if insert.push {
+            super::time::open(work, place.lane, place.slot, room(value, shape)?)?;
+        }
         set(work, place, value, shape, &pitches)
+    })
+}
+/// Zeit für einen Wert oder die ganze Teilung, die er beginnt.
+fn room(value: (i8, u8), shape: Option<Shape>) -> Result<usize> {
+    let ticks = TickGrid::value(value.0, value.1)?;
+    Ok(match shape {
+        Some(shape) => usize::from(shape.0) * shrink(ticks, shape)?,
+        None => ticks,
     })
 }
 /// Setzt Töne an eine freie Stelle, in eine Pause oder zu einem Akkord dazu.
@@ -717,11 +738,17 @@ pub(super) fn enter(session: &mut DocumentSession, wanted: &Enter) -> Result<()>
                     triplet: false,
                     tuplet: None,
                     stroke: None,
+                    push: false,
                 };
                 own.push(concert.store(entered(work, &insert, pitch)?)?);
             }
             own
         };
+        let value = (wanted.length, wanted.dotted);
+        let shape = wanted.tuplet.or(wanted.triplet.then_some(TRIPLET));
+        if wanted.push {
+            super::time::open(work, place.lane, place.slot, room(value, shape)?)?;
+        }
         if let Some(event) = work.at(place.lane, place.slot)? {
             let id = event.id();
             let heads = pitches.iter().map(|p| work.head(place.lane, id, *p));
@@ -729,8 +756,6 @@ pub(super) fn enter(session: &mut DocumentSession, wanted: &Enter) -> Result<()>
             work.event_mut(place)?.kind = EventKind::Chord { heads };
             return Ok(());
         }
-        let value = (wanted.length, wanted.dotted);
-        let shape = wanted.tuplet.or(wanted.triplet.then_some(TRIPLET));
         let Some(shape) = shape else {
             return work.put_long(place, value, &pitches, Vec::new());
         };

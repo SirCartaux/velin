@@ -579,3 +579,126 @@ fn ms095_old_meter_signs_keep_the_length() {
         assert!(text.contains(if unit == 4 { "\"common\"" } else { "\"cut\"" }));
     }
 }
+
+#[test]
+fn ms056_a_trade_keeps_the_displaced_phrase() {
+    let mut e = new(4, "4/4", &["piano"]);
+    for (i, pitch) in [0, 1, 7, 8].into_iter().enumerate() {
+        put(&mut e, 0, [0, Q, 4 * Q, 5 * Q][i], pitch, -2);
+    }
+    say(&mut e, 0, "mf");
+    ok(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":Q}));
+    let before = events(&mut e, 0);
+    ok(
+        &mut e,
+        json!({"op":"trade","staff":0,"slot":4 * Q,"last":5 * Q}),
+    );
+    ok(&mut e, json!({"op":"trade","staff":0,"slot":0,"last":Q}));
+    let pitches = |e: &mut Editor| {
+        let own = events(e, 0).into_iter().filter(|e| !e.2.is_empty());
+        own.map(|e| (e.0, e.2[0])).collect::<Vec<_>>()
+    };
+    assert_eq!(pitches(&mut e), [(0, 7), (Q, 8), (4 * Q, 0), (5 * Q, 1)]);
+    ok(&mut e, json!({"op":"undo"}));
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(events(&mut e, 0), before);
+    // Beim Einsetzen kommt die verdrängte Phrase unverändert zurück.
+    ok(&mut e, json!({"op":"paste","staff":1,"slot":0}));
+    let own = events(&mut e, 1);
+    assert_eq!((own[0].2.clone(), own[1].2.clone()), (vec![0], vec![1]));
+    let wrong = json!({"op":"trade","staff":0,"slot":0,"last":0});
+    assert!(e.request(wrong.to_string().as_bytes())["error"].is_string());
+}
+#[test]
+fn ms347_removed_time_closes_the_bar_in_every_staff() {
+    let mut e = new(3, "4/4", &["flute", "violin"]);
+    for i in 0..5 {
+        put(&mut e, 0, i * Q, i as i32, -2);
+    }
+    // Eine Halbe über dem Schnitt wird kürzer.
+    put(&mut e, 1, 0, 2, -1);
+    put(&mut e, 1, 2 * Q, 4, -1);
+    say(&mut e, 2 * Q, "ff");
+    ok(&mut e, json!({"op":"trim","staff":0,"slot":Q,"end":2 * Q}));
+    let sounding = |e: &mut Editor, staff: usize| {
+        let own = events(e, staff).into_iter();
+        own.filter(|e| !e.2.is_empty()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        sounding(&mut e, 0),
+        [
+            (0, Q, vec![0]),
+            (Q, Q, vec![2]),
+            (2 * Q, Q, vec![3]),
+            (4 * Q, Q, vec![4])
+        ]
+    );
+    assert_eq!(sounding(&mut e, 1), [(0, Q, vec![2]), (Q, 2 * Q, vec![4])]);
+    let marks = state(&mut e)["marks"].clone();
+    let loud = marks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["value"] == "ff");
+    assert_eq!(loud.unwrap()["slot"], Q);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(sounding(&mut e, 0).len(), 5);
+}
+#[test]
+fn ms349_an_inserted_eighth_moves_what_follows() {
+    let mut e = new(4, "4/4", &["piano"]);
+    for i in 0..5 {
+        put(&mut e, 0, i * Q, i as i32, -2);
+    }
+    put(&mut e, 0, 5 * Q, 6, -1);
+    put(&mut e, 1, 0, -7, 0);
+    say(&mut e, 2 * Q, "nachschlag c");
+    let before = events(&mut e, 0);
+    let starts = |e: &Editor| {
+        let mut all = heard(e);
+        all.retain(|n| n.midi >= 60);
+        all.iter().map(|n| (n.midi, n.start)).collect::<Vec<_>>()
+    };
+    let old = starts(&e);
+    let push = |e: &mut Editor, slot: usize| {
+        ok(
+            e,
+            json!({"op":"insert","staff":0,"slot":slot,"pitch":9,"length":-3,"push":true}),
+        );
+    };
+    push(&mut e, Q);
+    assert_eq!(events(&mut e, 0)[1], (Q, E, vec![9]));
+    // Alles Folgende klingt genau eine Achtel später, auch über Taktstriche.
+    let step = u64::from(RATE) / 4;
+    let mut wanted: Vec<_> = old
+        .iter()
+        .map(|&(m, t)| (m, if t < 24_000 { t } else { t + step }))
+        .collect();
+    wanted.push((76, 24_000));
+    wanted.sort_by_key(|n| n.1);
+    assert_eq!(starts(&e), wanted);
+    assert_eq!(events(&mut e, 1), [(0, 4 * Q, vec![-7])]);
+    // Die zweite Achtel rückt die geteilten Noten wieder an ihren Platz.
+    push(&mut e, Q);
+    let own = events(&mut e, 0);
+    let moved: Vec<_> = before
+        .iter()
+        .skip(1)
+        .map(|e| (e.0 + Q, e.1, e.2.clone()))
+        .collect();
+    let sounding = |own: &[(usize, usize, Vec<i64>)]| {
+        own.iter()
+            .filter(|e| !e.2.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sounding(&own)[3..], sounding(&moved));
+    for _ in 0..2 {
+        ok(
+            &mut e,
+            json!({"op":"trim","alone":true,"staff":0,"slot":Q,"end":Q + E}),
+        );
+    }
+    assert_eq!(sounding(&events(&mut e, 0)), sounding(&before));
+    assert_eq!(starts(&e), old);
+}
