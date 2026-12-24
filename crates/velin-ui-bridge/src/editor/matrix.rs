@@ -1016,3 +1016,95 @@ fn new_signs_survive_musicxml() {
     assert_eq!(looks(&mut again), looks(&mut e));
     assert_eq!(sounds(&again), sounds(&e));
 }
+/// Seite, Mittellinien und ausgeblendete Zeilen je System.
+fn systems(e: &mut Editor) -> Vec<(usize, Vec<f64>, Vec<usize>)> {
+    let state = state(e);
+    let all = state["systems"].as_array().unwrap().iter();
+    let read = |s: &Value| {
+        let page = s[0].as_u64().unwrap() as usize;
+        let lines = serde_json::from_value(s[1].clone()).unwrap();
+        let hidden = s.get(2).cloned().unwrap_or(json!([]));
+        (page, lines, serde_json::from_value(hidden).unwrap())
+    };
+    all.map(read).collect()
+}
+/// Flöte, Klavier und Cello in drei Systemen zu je vier Takten. Die Flöte
+/// schweigt im zweiten, das Klavier überall außer im ersten.
+fn sparse() -> Editor {
+    let mut e = new(12, "4/4", &["flute", "piano", "violoncello"]);
+    let whole = 4 * Q;
+    for bar in 0..12 {
+        put(&mut e, 3, bar * whole, -7, 0);
+        if !(4..8).contains(&bar) {
+            put(&mut e, 0, bar * whole, 7, 0);
+        }
+    }
+    put(&mut e, 1, 0, 2, 0);
+    let rows = json!([{"bar":4,"kind":"line"},{"bar":8,"kind":"line"}]);
+    ok(&mut e, json!({"op":"breaks","list":rows}));
+    e
+}
+#[test]
+fn ms068_silent_staves_leave_only_where_they_rest() {
+    let mut e = sparse();
+    let full = systems(&mut e);
+    assert_eq!(full.len(), 3);
+    assert!(full.iter().all(|s| s.2.is_empty()));
+    let heard = sounds(&e);
+    ok(&mut e, json!({"op":"paging","sparing":1}));
+    let mut e = reopened(&mut e);
+    let own = systems(&mut e);
+    let hidden: Vec<_> = own.iter().map(|s| s.2.clone()).collect();
+    assert_eq!(hidden, [vec![], vec![0, 1, 2], vec![1, 2]]);
+    // Übrige Zeilen rücken zusammen, ausgeblendete nennen ihre Nachbarn.
+    assert!(own[1].1.iter().all(|y| *y == own[1].1[3]));
+    assert!(own[2].1[3] - own[2].1[0] < full[2].1[3] - full[2].1[0]);
+    assert_eq!(own[2].1[1], own[2].1[0]);
+    assert_eq!(sounds(&e), heard);
+    // Eine Note holt die Zeile zurück, eine Dynamik ebenso.
+    put(&mut e, 0, 20 * Q, 7, 0);
+    assert_eq!(systems(&mut e)[1].2, [1, 2]);
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":1,"slot":32*Q,"text":"p"}),
+    );
+    // Dynamik des Klaviers ohne Noten hält beide Zeilen.
+    assert!(systems(&mut e)[2].2.is_empty());
+    // Auszug und fortlaufende Ansicht zeigen immer alles.
+    ok(&mut e, json!({"op":"lens","endless":true}));
+    assert!(systems(&mut e).iter().all(|s| s.2.is_empty()));
+}
+#[test]
+fn ms069_a_kept_piano_stays_while_others_leave() {
+    let mut e = sparse();
+    ok(&mut e, json!({"op":"paging","sparing":1}));
+    ok(&mut e, json!({"op":"keep","index":1,"on":true}));
+    let mut e = reopened(&mut e);
+    let hidden: Vec<_> = systems(&mut e).into_iter().map(|s| s.2).collect();
+    assert_eq!(hidden, [vec![], vec![0], vec![]]);
+    let list = ok(&mut e, json!({"op":"instruments"}));
+    let kept: Vec<_> = (0..3)
+        .map(|i| list["instruments"][i]["kept"].clone())
+        .collect();
+    assert_eq!(kept, [json!(false), json!(true), json!(false)]);
+    ok(&mut e, json!({"op":"undo"}));
+}
+#[test]
+fn a_tempo_over_a_hidden_flute_clears_the_notes_below() {
+    let mut e = sparse();
+    // Hohe Noten im Cello des zweiten Systems, darüber das Tempo.
+    put(&mut e, 3, 16 * Q, 12, 0);
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":16*Q,"text":"tempo 90"}),
+    );
+    let height = |e: &mut Editor| {
+        let state = state(e);
+        let mut all = state["marks"].as_array().unwrap().iter();
+        let own = all.find(|m| m["kind"] == "tempo").unwrap();
+        own["y"].as_f64().unwrap()
+    };
+    let before = height(&mut e);
+    ok(&mut e, json!({"op":"paging","sparing":1}));
+    assert!(height(&mut e) < before - 28.);
+}

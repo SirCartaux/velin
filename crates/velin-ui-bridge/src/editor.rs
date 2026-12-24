@@ -181,6 +181,8 @@ enum Request {
     },
     /// Papier, Notengröße und Rand.
     Paging(place::Paging),
+    /// Zeigt ein Instrument auch in Systemen, in denen es schweigt.
+    Keep(place::Keep),
     /// Zählung ab einem Takt.
     Count(place::Count),
     /// Bild oder Länge einer Gabel.
@@ -624,6 +626,7 @@ impl Editor {
                 let text = own.unwrap_or(text);
                 expression::command(&mut self.session, lane, slot, end, &text)?;
             }
+            Request::Keep(wish) => place::keep(&mut self.session, &wish)?,
             Request::Count(change) => place::recount(&mut self.session, &change)?,
             Request::Text(text) => {
                 texts::set(&mut self.session, &text, self.lens.written)?;
@@ -826,7 +829,7 @@ impl Editor {
                 self.transport = transport;
                 Value::Null
             }
-            Request::Instruments => ensemble::list(&self.session.document().scores[0]),
+            Request::Instruments => ensemble::list(self.session.document(), &self.lens),
             Request::Catalog { text } => ensemble::catalog(&text),
             Request::Page => self.attach_page(),
             Request::Lens(look) => {

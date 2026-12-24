@@ -95,6 +95,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `/l.v.` | Laissez vibrer: offener Bogen, der Ton klingt aus. |
 | `Seite ▴`, dann `Seite einrichten` | Taktzahlen je Zeile, jeden, alle 5 oder 10 Takte oder keine. Neue Tonart mit oder ohne Auflösungszeichen. |
 | `Takte ▴`, dann `Zählung` | Einen Takt nicht mitzählen oder hier neu mit 1 beginnen. |
+| `Seite ▴`, dann `Leere Zeilen ausblenden` | Schweigende Instrumente weichen ab dem zweiten System. `immer` in der Besetzung hält ein Instrument sichtbar. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

@@ -114,9 +114,11 @@ void ScorePage::apply(const QJsonObject& change) {
     if (change.contains(QStringLiteral("systems"))) {
         systems.clear();
         for (const auto& item : change.value(QStringLiteral("systems")).toArray()) {
-            Place place{item.toArray().at(0).toInt(), {}};
+            Place place{item.toArray().at(0).toInt(), {}, {}};
             for (const auto& y : item.toArray().at(1).toArray())
                 place.lines.append(y.toDouble());
+            for (const auto& staff : item.toArray().at(2).toArray())
+                place.hidden.append(staff.toInt());
             systems.append(place);
         }
     }
@@ -253,6 +255,9 @@ qreal ScorePage::rowEnd(int row) const {
 qreal ScorePage::staffY(int row, int staff) const {
     return m_layout.at(row).lines.at(staff);
 }
+bool ScorePage::isHidden(int row, int staff) const {
+    return m_layout.at(row).hidden.contains(staff);
+}
 void ScorePage::drawSystem(QPainterPath& lines, int row) {
     const auto [first, count] = m_systems.at(row);
     const qreal left = row == 0 ? m_frame.left : m_frame.further;
@@ -267,7 +272,19 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
     const auto add = [&](const QString& name, const QPainterPath& path) {
         place(lines, m_staffParts[row], name, page, path);
     };
-    for (int staff = 0; staff < staves; ++staff) {
+    QList<int> shown;
+    for (int staff = 0; staff < staves; ++staff)
+        if (!isHidden(row, staff))
+            shown.append(staff);
+    // Sichtbarer Teil einer Gruppe von Zeilen.
+    const auto visible = [&](int& from, int& to) {
+        while (from <= to && isHidden(row, from))
+            ++from;
+        while (to >= from && isHidden(row, to))
+            --to;
+        return from <= to;
+    };
+    for (const int staff : shown) {
         const auto& line = m_frame.staves.at(staff);
         const auto y = staffY(row, staff);
         for (int i = -2; i <= 2; ++i)
@@ -332,7 +349,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         }
     }
     const qreal top = staffY(row, 0);
-    if (staves > 1)
+    if (shown.size() > 1)
         stroke(lines, {left, top - 2 * sp}, {left, staffY(row, staves - 1) + 2 * sp}, 0.16 * sp);
     for (int k = 0; k < count; ++k) {
         const auto bar = m_geometry.at(first + k);
@@ -346,7 +363,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             QPainterPath number;
             appendGlyph(number, digits, 0, 0);
             const qreal middle = (from + to) / 2 - number.boundingRect().center().x();
-            for (int staff = 0; staff < staves; ++staff) {
+            for (const int staff : shown) {
                 const qreal y = staffY(row, staff);
                 stroke(lines, {from, y}, {to, y}, sp);
                 stroke(lines, {from, y - sp}, {from, y + sp}, 0.16 * sp);
@@ -356,12 +373,13 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         }
         const bool close = bar[QStringLiteral("close")].toBool();
         const auto wall = [&](qreal at, qreal width) {
-            for (const auto& [from, to] : m_frame.lines)
-                stroke(lines, {at, staffY(row, from) - 2 * sp}, {at, staffY(row, to) + 2 * sp},
-                       width * sp);
+            for (auto [from, to] : m_frame.lines)
+                if (visible(from, to))
+                    stroke(lines, {at, staffY(row, from) - 2 * sp}, {at, staffY(row, to) + 2 * sp},
+                           width * sp);
         };
         const auto dots = [&](qreal at) {
-            for (int staff = 0; staff < staves; ++staff)
+            for (const int staff : shown)
                 appendGlyph(lines, QStringLiteral("\uE043"), at, staffY(row, staff) + 2 * sp);
         };
         if (bar[QStringLiteral("open")].toBool()) {
@@ -383,7 +401,9 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                 wall(x - 0.55 * sp, 0.16);
             } else if (shape != QStringLiteral("none")) {
                 const bool dotted = shape == QStringLiteral("dotted");
-                for (const auto& [from, to] : m_frame.lines) {
+                for (auto [from, to] : m_frame.lines) {
+                    if (!visible(from, to))
+                        continue;
                     const qreal low = staffY(row, to) + 2 * sp;
                     qreal at = staffY(row, from) - 2 * sp;
                     for (at += dotted ? 0.5 * sp : 0; at < low; at += dotted ? sp : 0.8 * sp) {
@@ -400,7 +420,10 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         if (close)
             dots(x - 1.85 * sp);
     }
-    for (const auto& group : m_frame.groups) {
+    for (auto group : m_frame.groups) {
+        // Eine Klammer um ein einziges übriges Instrument entfällt.
+        if (!visible(group.from, group.to) || (!group.brace && group.from == group.to))
+            continue;
         const qreal from = staffY(row, group.from) - 2 * sp;
         const qreal to = staffY(row, group.to) + 2 * sp;
         if (group.brace) {
@@ -423,6 +446,8 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         const QFontMetricsF metrics(names);
         for (int staff = 0; staff < staves; staff += std::max(1, m_frame.staves.at(staff).parts)) {
             const auto& line = m_frame.staves.at(staff);
+            if (isHidden(row, staff))
+                continue;
             const auto text =
                 metrics.elidedText(row == 0 ? line.name : line.brief, Qt::ElideRight, left - 58);
             const qreal y = (staffY(row, staff) + staffY(row, staff + line.parts - 1)) / 2;
@@ -877,6 +902,8 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
         painter.fillPath(m_expression.at(row), ink);
         const auto [first, bars] = m_systems.at(row);
         for (int staff = 0; staff < staves; ++staff) {
+            if (isHidden(row, staff))
+                continue;
             painter.save();
             painter.translate(0, staffY(row, staff));
             for (int i = first; i < first + bars; ++i)

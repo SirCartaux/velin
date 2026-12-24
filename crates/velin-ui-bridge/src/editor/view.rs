@@ -516,6 +516,9 @@ impl Editor {
         let plans = self.layout.chunks(bars.len());
         let plans = plans.map(|line| line.iter().filter_map(|c| c.plan()).collect());
         let mut sheet = velin_layout::Sheet::new(&bars, plans.collect());
+        let silent = ensemble::silent(doc, &self.lens, &bars, &lines, &labels);
+        let compact = !silent.is_empty();
+        sheet.hide(silent);
         sheet.reserve_counts();
         let mut marks = signs.slurs(&mut sheet);
         marks.extend(links.draw(&sheet));
@@ -534,7 +537,11 @@ impl Editor {
         labels::arrange(&mut marks, &mut sheet, &below);
         let usual = frame["staves"].as_array().ok_or(msg)?.iter();
         let usual: Vec<_> = usual.filter_map(|s| s["y"].as_f64()).collect();
-        let most = frame["rows"].as_u64().unwrap_or(1) as usize;
+        // Mit ausgeblendeten Zeilen entscheidet allein der Platz.
+        let most = match compact {
+            true => 8,
+            false => frame["rows"].as_u64().unwrap_or(1) as usize,
+        };
         let systems = sheet.stack(&usual, most, format.page);
         Ok(View {
             bars: bars

@@ -8,6 +8,8 @@ pub struct Sheet<'a> {
     /// Je Zeile die Bilder ihrer Takte.
     plans: Vec<Vec<&'a Plan>>,
     placed: Vec<Placed>,
+    /// Je System die ausgeblendeten Zeilen, leer solange alle stehen.
+    hidden: Vec<Vec<bool>>,
 }
 struct Placed {
     staff: usize,
@@ -26,9 +28,20 @@ pub struct Arc {
     /// Negativ nach oben.
     pub height: f64,
 }
-/// Seite eines Systems und Mittellinien seiner Zeilen auf ihr.
-#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
-pub struct System(pub usize, pub Vec<f64>);
+/// Seite eines Systems, Mittellinien seiner Zeilen auf ihr und die Nummern
+/// der ausgeblendeten. Diese nennen die Mittellinie einer Nachbarzeile.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct System(pub usize, pub Vec<f64>, pub Vec<usize>);
+impl serde::Serialize for System {
+    /// Die dritte Angabe steht nur, wo wirklich Zeilen fehlen.
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        if self.2.is_empty() {
+            (self.0, &self.1).serialize(to)
+        } else {
+            (self.0, &self.1, &self.2).serialize(to)
+        }
+    }
+}
 /// Höhe der ersten Mittellinie einer Seite.
 pub const FIRST: f64 = 205.;
 /// Üblicher Abstand zwischen zwei Systemen.
@@ -60,7 +73,24 @@ impl<'a> Sheet<'a> {
             bars,
             plans,
             placed: Vec::new(),
+            hidden: Vec::new(),
         }
+    }
+    /// Blendet Zeilen in einzelnen Systemen aus. Mindestens eine bleibt.
+    pub fn hide(&mut self, hidden: Vec<Vec<bool>>) {
+        self.hidden = hidden;
+    }
+    fn is_hidden(&self, staff: usize, row: usize) -> bool {
+        let own = self.hidden.get(row).and_then(|r| r.get(staff));
+        own.copied().unwrap_or(false)
+    }
+    /// Zeile, an der die Zeichen einer ausgeblendeten stehen: die nächste
+    /// sichtbare darüber, sonst die erste darunter.
+    fn host(&self, staff: usize, row: usize) -> usize {
+        let open = |s: &usize| !self.is_hidden(*s, row);
+        let above = (0..=staff).rev().find(open);
+        let below = || (staff..self.plans.len()).find(open);
+        above.or_else(below).unwrap_or(staff)
     }
     fn bar(&self, slot: usize) -> usize {
         let next = self.bars.partition_point(|b| b.start <= slot);
@@ -153,7 +183,7 @@ impl<'a> Sheet<'a> {
         above: bool,
         (least, ascent, descent): (f64, f64, f64),
     ) -> f64 {
-        let edge = self.contour(staff, row, range, above);
+        let edge = self.contour(self.host(staff, row), row, range, above);
         if above {
             (edge - CLEAR - descent).min(-least)
         } else {
@@ -203,11 +233,16 @@ impl<'a> Sheet<'a> {
         for row in 0..rows {
             let tops: Vec<_> = (0..count).map(|s| self.outline(s, row, true)).collect();
             let bottoms: Vec<_> = (0..count).map(|s| self.outline(s, row, false)).collect();
-            let mut lines = vec![0.];
-            for staff in 1..count {
-                let usual = base[staff] - base[staff - 1];
-                let gap = usual.max(apart(&bottoms[staff - 1], &tops[staff]));
-                lines.push(lines[staff - 1] + gap);
+            let shown: Vec<_> = (0..count).filter(|&s| !self.is_hidden(s, row)).collect();
+            let (head, foot) = (shown[0], shown[shown.len() - 1]);
+            let mut lines = vec![0.; count];
+            for pair in shown.windows(2) {
+                let usual = base[pair[1]] - base[pair[1] - 1];
+                let gap = usual.max(apart(&bottoms[pair[0]], &tops[pair[1]]));
+                lines[pair[1]] = lines[pair[0]] + gap;
+            }
+            for staff in 0..count {
+                lines[staff] = lines[self.host(staff, row)];
             }
             let wish = self.bars.iter().find(|b| b.row == row).map(|b| b.wrap);
             let forced = !page.endless && wish == Some(Wrap::Page);
@@ -222,11 +257,11 @@ impl<'a> Sheet<'a> {
             let height = lines[count - 1];
             let reach =
                 |list: &[(f64, f64, f64)]| list.iter().map(|o| o.2.abs()).fold(0., f64::max);
-            let above = (reach(&tops[0]) - 62.).max(0.).ceil();
-            let extra = (reach(&bottoms[count - 1]) - 90.).max(0.);
+            let above = (reach(&tops[head]) - 62.).max(0.).ceil();
+            let extra = (reach(&bottoms[foot]) - 90.).max(0.);
             let next = systems.last().map(|s| {
                 let last = s.1[count - 1];
-                last + BETWEEN.max(apart(&below, &tops[0]) + 1.5 * SPACE).ceil()
+                last + BETWEEN.max(apart(&below, &tops[head]) + 1.5 * SPACE).ceil()
             });
             let top = match next {
                 Some(top) if !forced && used < most && top + height + extra <= lowest => top,
@@ -238,8 +273,10 @@ impl<'a> Sheet<'a> {
                 }
             };
             used += 1;
-            systems.push(System(sheet, lines.iter().map(|y| top + y).collect()));
-            below.clone_from(&bottoms[count - 1]);
+            let gone = (0..count).filter(|&s| self.is_hidden(s, row)).collect();
+            let lines = lines.iter().map(|y| top + y).collect();
+            systems.push(System(sheet, lines, gone));
+            below.clone_from(&bottoms[foot]);
         }
         systems
     }
@@ -266,7 +303,7 @@ impl<'a> Sheet<'a> {
         edge: f64,
     ) {
         self.placed.push(Placed {
-            staff,
+            staff: self.host(staff, row),
             row,
             above,
             from,

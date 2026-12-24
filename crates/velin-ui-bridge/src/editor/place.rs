@@ -39,6 +39,14 @@ pub(super) struct Paging {
     every: Option<i64>,
     /// 1 zeigt bei einem Tonartwechsel nur die neue Vorzeichnung.
     bare: Option<i64>,
+    /// 1 blendet schweigende Instrumente je System aus.
+    sparing: Option<i64>,
+}
+/// Ob ein Instrument auch schweigend sichtbar bleibt.
+#[derive(Deserialize)]
+pub(super) struct Keep {
+    index: usize,
+    on: bool,
 }
 /// Zählung ab einem Takt.
 #[derive(Deserialize)]
@@ -64,6 +72,9 @@ const SIZE: &str = "staff.size";
 const MARGIN: &str = "page.margin";
 const EVERY: &str = "number.every";
 const BARE: &str = "key.bare";
+const SPARING: &str = "staves.sparing";
+/// Davor steht die Kennung eines Instruments, das immer sichtbar bleibt.
+const KEEP: &str = "staves.keep/";
 
 fn staves(doc: &Document, part: usize) -> Vec<ObjectId> {
     let staves = doc.scores[0].instruments[part].staves.iter();
@@ -197,7 +208,8 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     };
     let state = json!({
         "width": units(wide), "height": units(high), "right": page.right, "mm": [wide, high],
-        "paper": paper.name, "size": size, "margin": margin, "every": every, "bare": u8::from(bare)
+        "paper": paper.name, "size": size, "margin": margin, "every": every, "bare": u8::from(bare),
+        "sparing": number(own, SPARING, 0)
     });
     Format {
         page,
@@ -219,6 +231,7 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             (MARGIN, wish.margin, 5..=40),
             (EVERY, wish.every, -1..=100),
             (BARE, wish.bare, 0..=1),
+            (SPARING, wish.sparing, 0..=1),
         ];
         for (key, value, range) in ranges {
             let Some(value) = value else { continue };
@@ -232,6 +245,34 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
         }
         Ok(())
     })
+}
+/// Ob schweigende Instrumente weichen, und welche immer bleiben.
+pub(super) fn sparing(doc: &Document, lens: &Lens) -> (bool, Vec<ObjectId>) {
+    let own = view(doc, lens);
+    let keys = own.into_iter().flat_map(|v| &v.style_overrides);
+    let kept: Vec<_> = keys.filter_map(|s| s.key.strip_prefix(KEEP)).collect();
+    let parts = doc.scores[0].instruments.iter().map(|i| i.id());
+    let kept = parts.filter(|id| kept.contains(&id.to_string().as_str()));
+    (number(own, SPARING, 0) == 1, kept.collect())
+}
+pub(super) fn keep(session: &mut DocumentSession, wish: &Keep) -> Result<()> {
+    let parts = &session.document().scores[0].instruments;
+    let part = parts.get(wish.index);
+    let id = part.ok_or("Dieses Instrument gibt es nicht.")?.id();
+    let key = format!("{KEEP}{id}");
+    edit(
+        session,
+        &Lens::default(),
+        "Instrument immer zeigen",
+        |view| {
+            view.style_overrides.retain(|s| s.key != key);
+            if wish.on {
+                let value = StyleValue::Number(Rational64::new(1, 1)?);
+                view.style_overrides.push(StyleSetting::new(key, value));
+            }
+            Ok(())
+        },
+    )
 }
 /// Zählt die Takte. Auftakte und ausgenommene Takte erhalten keine Zahl.
 pub(super) fn count(score: &Score, bars: &mut [velin_layout::Bar]) {

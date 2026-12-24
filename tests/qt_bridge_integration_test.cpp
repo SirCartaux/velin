@@ -74,6 +74,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void changesBarsAndDots();
     void movesTime();
     void shapesHairpinsAndNumbers();
+    void hidesSilentStaves();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -2331,6 +2332,71 @@ void QtBridgeIntegrationTest::shapesHairpinsAndNumbers() {
         QTest::qWait(250);
         window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
                                   QStringLiteral("-numbers.png"));
+    }
+}
+void QtBridgeIntegrationTest::hidesSilentStaves() {
+    VelinBridge bridge;
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":12,"meter":"4/4","title":"Leere Zeilen","ensemble":["flute","violin","piano","violoncello"]})"));
+    const auto put = [&](int staff, int bar, int pitch) {
+        bridge.request(
+            QStringLiteral(R"({"op":"insert","staff":%1,"slot":%2,"pitch":%3,"length":0})")
+                .arg(staff)
+                .arg(bar * 8 * E)
+                .arg(pitch));
+    };
+    for (int bar = 0; bar < 12; ++bar) {
+        put(4, bar, -7);
+        if (bar < 4 || bar > 7)
+            put(0, bar, 7);
+        if (bar > 7)
+            put(1, bar, 5);
+    }
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY2(window, qPrintable(component.errorString()));
+    window->resize(1300, 1100);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->setProperty("preview", false);
+    window->requestActivate();
+    auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+    auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+    QVERIFY(area && sheet);
+    area->forceActiveFocus();
+    const auto hidden = [&](int row) {
+        QVariant place;
+        QMetaObject::invokeMethod(window, "placeOf", Q_RETURN_ARG(QVariant, place),
+                                  Q_ARG(QVariant, row));
+        QStringList list;
+        const auto own = place.value<QJSValue>().toVariant().toMap();
+        for (const auto& staff : own.value(QStringLiteral("hidden")).toList())
+            list.append(QString::number(staff.toInt()));
+        return list.join(QLatin1Char(' '));
+    };
+    QCOMPARE(hidden(1), QString());
+    QMetaObject::invokeMethod(window, "toggleSparing");
+    QCOMPARE(hidden(0), QString());
+    QCOMPARE(hidden(1), QStringLiteral("0 1 2 3"));
+    QCOMPARE(hidden(2), QStringLiteral("2 3"));
+    // ⌘↓ überspringt das ausgeblendete Klavier.
+    window->setProperty("slot", 64 * E);
+    window->setProperty("staff", 1);
+    QTest::keyClick(window, Qt::Key_Down, Qt::ControlModifier);
+    QCOMPARE(window->property("staff").toInt(), 4);
+    QTest::keyClick(window, Qt::Key_Up, Qt::ControlModifier);
+    QCOMPARE(window->property("staff").toInt(), 1);
+    QVERIFY(!window->property("veiled").toBool());
+    window->setProperty("slot", 32 * E);
+    QVERIFY(window->property("veiled").toBool());
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QMetaObject::invokeMethod(window, "goToBar", Q_ARG(QVariant, 0));
+        QTest::qWait(300);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-sparing.png"));
     }
 }
 void QtBridgeIntegrationTest::dressesSingleNotes() {

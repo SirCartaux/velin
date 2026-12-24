@@ -55,6 +55,8 @@ class ScorePage final : public QQuickPaintedItem {
     struct Place {
         int page;
         QList<qreal> lines;
+        /// Ausgeblendete Zeilen, sie nennen die Lage einer Nachbarzeile.
+        QList<int> hidden;
         bool operator==(const Place&) const = default;
     };
     QList<Place> m_layout;
@@ -94,6 +96,8 @@ class ScorePage final : public QQuickPaintedItem {
     } m_frame;
     void setFrame(const QJsonObject& frame);
     qreal staffY(int row, int staff) const;
+    /// Schweigende Zeilen fehlen in einzelnen Systemen.
+    bool isHidden(int row, int staff) const;
     qreal rowEnd(int row) const;
     /// Takte eines Systems: erster Takt und Anzahl.
     struct System {

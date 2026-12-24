@@ -32,7 +32,11 @@ Window {
     }
     function selectLine(l) {
         rangeEnd=-1; voice=0
-        staff=Math.max(0,Math.min(frame.staves.length-1,l))
+        // Ausgeblendete Zeilen dieses Systems werden übersprungen.
+        const last=frame.staves.length-1, hidden=placeOf(rowOf(slot)).hidden, way=l<staff ? -1:1
+        let next=Math.max(0,Math.min(last,l))
+        while(hidden.includes(next) && next+way>=0 && next+way<=last)next+=way
+        if(!hidden.includes(next))staff=next
         step=line.home
     }
     // Der Blick zeigt die Partitur oder einen Auszug, klingend oder geschrieben.
@@ -60,6 +64,9 @@ Window {
         Qt.callLater(keepVisible)
         return true
     }
+    // Die Zeile am Cursor fehlt in diesem System.
+    readonly property bool veiled: placeOf(activeRow).hidden.includes(staff)
+    function toggleSparing() { return send({op:"paging",sparing:sheetPage.sparing ? 0:1}) }
     function partNames() { return JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments.map(i=>i.name) }
     // Erster Takt jedes Systems.
     readonly property var systems: stateData.bars.reduce((list,bar,i)=>{if(bar.first)list.push(i);return list},[])
@@ -67,7 +74,7 @@ Window {
     // Seite, erste und letzte Mittellinie eines Systems, wie der Kern sie setzt.
     function placeOf(row) {
         const list=stateData.systems, s=list[Math.max(0,Math.min(row,list.length-1))]
-        return {page:s[0],lines:s[1],top:s[1][0],height:s[1][s[1].length-1]-s[1][0]}
+        return {page:s[0],lines:s[1],top:s[1][0],height:s[1][s[1].length-1]-s[1][0],hidden:s[2] || []}
     }
     // Nächstgelegenes System einer Seite.
     function rowNear(page,y) {
@@ -1315,15 +1322,16 @@ Window {
                     color:index===ensembleDialog.current ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
                     MouseArea { anchors.fill:parent; onClicked:ensembleDialog.select(partRow.index) }
                     Text {
-                        x:10; width:218; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight
+                        x:10; width:176; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight
                         text:partRow.modelData.name; color:root.ink; font.pixelSize:14
                     }
                     Text {
-                        x:232; anchors.verticalCenter:parent.verticalCenter; color:root.muted; font.pixelSize:12
+                        x:190; anchors.verticalCenter:parent.verticalCenter; color:root.muted; font.pixelSize:12
                         text:partRow.modelData.bars===0 ? "leer":partRow.modelData.bars+(partRow.modelData.bars===1 ? " Takt":" Takte")
                     }
                     Row {
                         anchors.right:parent.right; anchors.rightMargin:4; anchors.verticalCenter:parent.verticalCenter
+                        Tool {objectName:"keep"+partRow.index;visible:!!root.sheetPage.sparing;text:"immer";hint:"Auch zeigen, wo "+partRow.modelData.name+" schweigt";chosen:partRow.modelData.kept;onClicked:{root.send({op:"keep",index:partRow.index,on:!partRow.modelData.kept});ensembleDialog.refresh()}}
                         Tool {text:"↑";hint:partRow.modelData.name+" nach oben";enabled:partRow.index>0;onClicked:ensembleDialog.move(partRow.index,partRow.index-1)}
                         Tool {text:"↓";hint:partRow.modelData.name+" nach unten";enabled:partRow.index<ensembleDialog.rows.length-1;onClicked:ensembleDialog.move(partRow.index,partRow.index+1)}
                         Tool {text:"×";hint:partRow.modelData.name+" entfernen";enabled:ensembleDialog.rows.length>1;onClicked:ensembleDialog.remove(partRow.index)}
@@ -3680,6 +3688,7 @@ Window {
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
                 y: (sheet.yPos(root.slot,root.staff)-32)*sheet.unit
                 height: 64*sheet.unit
+                opacity: root.veiled ? 0.3:1
                 width: (root.writing ? 2:24)*sheet.unit
                 radius: root.writing ? 0:4; color: root.writing ? root.ink:"transparent"
                 border.color: root.ink; border.width: root.writing ? 0:1.5
@@ -3749,7 +3758,8 @@ Window {
                 if(row<0)return null
                 const place=root.placeOf(row)
                 const away=l=>Math.abs(y-place.lines[l])
-                const line=f.staves.reduce((best,s,l)=>away(l)<away(best) ? l:best,0)
+                const open=f.staves.map((s,l)=>l).filter(l=>!place.hidden.includes(l))
+                const line=open.reduce((best,l)=>away(l)<away(best) ? l:best,open[0])
                 const dy=y-place.lines[line]
                 const last=root.stateData.bars[(root.systems[row+1] || root.stateData.bars.length)-1]
                 if (x>last.right || Math.abs(dy)>52) return null
@@ -4199,7 +4209,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
-            text: root.warning || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.writing && !root.kit && root.entry!=="normal" ? root.entryHint:root.writing && root.kit ? "Buchstaben der Pads   ·   ⇧ dazu   ·   0 Pause   ·   Esc Auswahl":root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
+            text: root.warning || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.veiled ? "Hier ausgeblendet, eine Note zeigt die Zeile wieder   ·   ":"")+(root.writing && !root.kit && root.entry!=="normal" ? root.entryHint:root.writing && root.kit ? "Buchstaben der Pads   ·   ⇧ dazu   ·   0 Pause   ·   Esc Auswahl":root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10
@@ -4334,6 +4344,8 @@ Window {
                     MenuItem { text:"Fortlaufend"; onTriggered:root.viewMode=3 }
                     MenuItem { text:"Fokus"; onTriggered:root.viewMode=1 }
                     MenuItem { text:"Druckprobe"; onTriggered:root.viewMode=2 }
+                    MenuSeparator {}
+                    MenuItem { objectName:"sparingItem"; text:(root.sheetPage.sparing ? "✓  ":"")+"Leere Zeilen ausblenden"; enabled:root.frame.part===null; onTriggered:root.toggleSparing() }
                 }
             }
             Tool {text:"−";hint:"Verkleinern";onClicked:root.changeZoom(-0.1)}

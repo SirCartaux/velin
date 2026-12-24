@@ -564,6 +564,12 @@ Eine Verzierung speichert den Abstand ihrer Nebennote in Halbtönen statt eines 
 
 Die Zählung steht am Takt (`counted`, `restart`), der Abstand der Taktzahlen und die Vorzeichenregel an der Ansicht. In C-Dur bleiben die Auflösungszeichen auch bei „nur neue“, sonst wäre der Wechsel unsichtbar.
 
+### DEC-0069 — Schweigende Instrumente ausblenden
+
+Ein Instrument weicht je System nur ganz und nur, wenn es dort weder Noten noch Zeichen hat. Das erste System nennt immer die volle Besetzung, mindestens eine Zeile bleibt überall. Auszüge und die fortlaufende Ansicht zeigen alles. Die Wahl gehört zur Ansicht, ein Instrument lässt sich als „immer“ ausnehmen.
+
+Eine ausgeblendete Zeile behält ihre Nummer und nennt die Mittellinie einer Nachbarzeile. Tempo und Probenmarken der obersten Zeile weichen so den Noten der sichtbaren Zeile aus. Die Zahl der Systeme je Seite richtet sich dann allein nach dem Platz.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

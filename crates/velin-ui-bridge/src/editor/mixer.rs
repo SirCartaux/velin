@@ -234,8 +234,10 @@ impl Editor {
     }
     pub(super) fn mixer(&self) -> Result<Value> {
         let document = self.session.document();
-        let score = document.scores.first().ok_or("Die Partitur fehlt.")?;
-        let names = ensemble::list(score);
+        if document.scores.is_empty() {
+            return Err("Die Partitur fehlt.".into());
+        }
+        let names = ensemble::list(document, &lens::Lens::default());
         let list = strips(document)?;
         let rows = list.iter().enumerate().map(|(i, track)| {
             let name = names["instruments"][i]["name"].as_str();

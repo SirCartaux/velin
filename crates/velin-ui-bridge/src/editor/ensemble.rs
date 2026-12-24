@@ -276,7 +276,9 @@ fn numbered(instruments: &[Instrument]) -> Vec<(String, String)> {
 }
 
 /// Liste für den Besetzungsdialog.
-pub(super) fn list(score: &Score) -> Value {
+pub(super) fn list(doc: &Document, lens: &Lens) -> Value {
+    let score = &doc.scores[0];
+    let (hide, kept) = place::sparing(doc, lens);
     let names = numbered(&score.instruments);
     let rows = score.instruments.iter().zip(names).map(|(part, name)| {
         let sounds = |bar: &usize| {
@@ -286,11 +288,59 @@ pub(super) fn list(score: &Score) -> Value {
         };
         json!({
             "name": name.0, "long": part.long_name, "short": part.short_name,
-            "profile": part.profile_id, "staves": part.staves.len(),
+            "profile": part.profile_id, "staves": part.staves.len(), "kept": kept.contains(&part.id()),
             "bars": (0..score.measures.len()).filter(sounds).count()
         })
     });
-    json!({"instruments": rows.collect::<Vec<_>>()})
+    json!({"instruments": rows.collect::<Vec<_>>(), "sparing": hide})
+}
+/// Ausgeblendete Zeilen je System, leer solange alle stehen. Ein Instrument
+/// weicht nur ganz, und nur wo es weder Noten noch Zeichen hat. Das erste
+/// System nennt immer die ganze Besetzung.
+pub(super) fn silent(
+    doc: &Document,
+    lens: &Lens,
+    bars: &[velin_layout::Bar],
+    lines: &[(i8, Vec<Vec<velin_layout::Entry>>)],
+    labels: &[Value],
+) -> Vec<Vec<bool>> {
+    let score = &doc.scores[0];
+    let (hide, kept) = place::sparing(doc, lens);
+    if !hide || lens.part(score).is_some() || lens.endless {
+        return Vec::new();
+    }
+    let rows = bars.last().map_or(0, |b| b.row + 1);
+    let mut busy = vec![vec![false; lines.len()]; rows];
+    for (staff, (_, own)) in lines.iter().enumerate() {
+        for (bar, entries) in bars.iter().zip(own) {
+            busy[bar.row][staff] |= entries.iter().any(|e| !e.heads.is_empty());
+        }
+    }
+    let number = |m: &Value, key: &str| m[key].as_u64().unwrap_or(0) as usize;
+    for mark in labels.iter().filter(|m| m["all"] != true) {
+        let (staff, from) = (number(mark, "staff"), number(mark, "slot"));
+        let to = number(mark, "end").max(from + 1);
+        for bar in bars {
+            if bar.start < to && bar.start + usize::from(bar.ticks) > from {
+                busy[bar.row][staff] = true;
+            }
+        }
+    }
+    let mut hidden = vec![vec![false; lines.len()]; rows];
+    for (row, busy) in busy.iter().enumerate().skip(1) {
+        let mut first = 0;
+        for part in &score.instruments {
+            let own = first..first + part.staves.len();
+            first = own.end;
+            if !kept.contains(&part.id()) && !busy[own.clone()].contains(&true) {
+                hidden[row][own].fill(true);
+            }
+        }
+        if !hidden[row].contains(&false) {
+            hidden[row].fill(false);
+        }
+    }
+    hidden
 }
 /// Suchtreffer im Katalog und Vorlagen mit passendem Namen.
 pub(super) fn catalog(text: &str) -> Value {
