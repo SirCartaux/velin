@@ -302,7 +302,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !snip
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !snip
     function copyNotes() {
         if(block || skip.length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
@@ -733,6 +733,10 @@ Window {
         row:currentBar ? Math.max(0,...stateData.bars.filter(b=>b.row===currentBar.row).map(b=>(stateData.placements["spacer/"+b.id] || [0,0])[1]))/100:0})
     function sign(text) {
         if(many){
+            // Ein Bogen verbindet auch zwei Noten verschiedener Zeilen oder Stimmen.
+            const pair=text==="bogen" ? picked.filter(n=>n.startsWith("note/")).map(n=>n.split("/").slice(1).map(Number)).sort((a,b)=>a[2]-b[2]):[]
+            if(pair.length===2 && picked.length===2 && (pair[0][0]!==pair[1][0] || pair[0][1]!==pair[1][1]))
+                return send({op:"span",staff:pair[0][0],voice:pair[0][1],slot:pair[0][2],to:pair[1][0],to_voice:pair[1][1],last:pair[1][2]})
             const own=lanes(true).filter(l=>picked.length || !stateData.events.some(e=>e.staff===l.staff && e.voice<l.voice && e.slot===l.slot))
             const has=l=>((eventAt(l.staff,l.voice,l.slot) || {}).signs || []).includes(text)
             // Fehlt das Zeichen irgendwo, kommt es nur dort hinzu.
@@ -1743,8 +1747,9 @@ Window {
             }
             Row {
                 spacing:8
-                FormField {id:partName;objectName:"partName";width:ensembleDialog.rows.length>1 ? 206:300;maximumLength:40;Accessible.name:"Name des Instruments";onEditingFinished:ensembleDialog.rename()}
-                FormField {id:partShort;objectName:"partShort";width:140;maximumLength:40;Accessible.name:"Kurzer Name";onEditingFinished:ensembleDialog.rename()}
+                FormField {id:partName;objectName:"partName";width:ensembleDialog.rows.length>1 ? 166:300;maximumLength:40;Accessible.name:"Name des Instruments";onEditingFinished:ensembleDialog.rename()}
+                FormField {id:partShort;objectName:"partShort";width:ensembleDialog.rows.length>1 ? 84:140;maximumLength:40;Accessible.name:"Kurzer Name";onEditingFinished:ensembleDialog.rename()}
+                Tool {objectName:"meterShown";y:3;visible:ensembleDialog.rows.length>1;text:"Taktart";hint:"Taktart in diesem Instrument drucken. Das Metrum bleibt für alle gleich.";chosen:!ensembleDialog.part.meterless;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.meterless,meterless:true});ensembleDialog.refresh()}}
                 Tool {objectName:"tempoAbove";y:3;visible:ensembleDialog.rows.length>1;enabled:ensembleDialog.current>0;text:"mit Tempo";hint:"Tempo, Systemtexte und Probenmarken auch über diesem Instrument";chosen:!!ensembleDialog.part.above || ensembleDialog.current===0;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.above,above:true});ensembleDialog.refresh()}}
             }
             Row {
@@ -2388,6 +2393,43 @@ Window {
             }
         }
     }
+    // Tiefster und höchster Ton, immer nach dem letzten Stand.
+    Popup {
+        id: ambitusPanel
+        objectName: "ambitusPanel"
+        width: 360; padding: 16
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        readonly property bool chosen: !!root.block || root.rangeEnd>root.slot
+        readonly property var rows: {
+            root.stateData
+            if(!visible)return []
+            const own=root.region()
+            return JSON.parse(velinBridge.request(JSON.stringify(Object.assign({op:"ambitus"},chosen ? {from:own.slot,to:own.end}:{})))).ambitus || []
+        }
+        onClosed: area.forceActiveFocus()
+        contentItem: Column {
+            spacing: 6
+            Text { text:"Ambitus"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Text { text:(ambitusPanel.chosen ? "In der Auswahl":"Im ganzen Stück")+(root.frame.written ? ", geschriebene Töne":", klingende Töne"); color:root.muted; font.pixelSize:12 }
+            ListView {
+                objectName: "ambitusRows"
+                width: 328; height: Math.min(count*30,300); clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                model: ambitusPanel.rows
+                delegate: Item {
+                    id: ambitusRow
+                    required property var modelData
+                    width: 328; height: 30
+                    Text { width:200; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight; text:ambitusRow.modelData.name; color:root.ink; font.pixelSize:14 }
+                    Text { anchors.right:parent.right; anchors.verticalCenter:parent.verticalCenter; text:ambitusRow.modelData.low+"  bis  "+ambitusRow.modelData.high; color:root.ink; font.pixelSize:14 }
+                }
+            }
+            Text { visible:!ambitusPanel.rows.length; text:"Hier stehen noch keine Töne."; color:root.muted; font.pixelSize:13 }
+        }
+    }
     // Ausschnitt einer Seite in Seiteneinheiten ab der Ecke des Papiers.
     property var snip: null
     readonly property real millimetre: sheetPage.width/sheetPage.mm[0]
@@ -2782,7 +2824,7 @@ Window {
                     delegate: Amount { enabled:root.sheetPage.divider>0; opacity:enabled ? 1:0.4 }
                 }
                 Repeater {
-                    model: [{key:"every",name:"Taktzahlen",all:[["Zeile",0],["1",1],["5",5],["10",10],["keine",-1]]},{key:"bare",name:"Neue Tonart",all:[["mit Auflösung",0],["nur neue",1]]}]
+                    model: [{key:"every",name:"Taktzahlen",all:[["Zeile",0],["1",1],["5",5],["10",10],["keine",-1]]},{key:"bare",name:"Neue Tonart",all:[["mit Auflösung",0],["nur neue",1]]},{key:"large",name:"Taktarten",all:[["in jeder Zeile",0],["groß je Gruppe",1]]},{key:"heads",name:"Notenköpfe",all:[["rund",0],["Formnoten",1],["Buchstaben",2]]}]
                     delegate: Rule {}
                 }
                 Text { width:420; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:"1 sp ist der Abstand zweier Notenlinien. Eigenen Raum über einem System gibt es in den Eigenschaften." }
@@ -3078,7 +3120,8 @@ Window {
         meterDialog.wish=null
         meterDialog.first=barOf(slot)
         meterDialog.last=rangeEnd>slot ? barOf(rangeEnd):meterDialog.first
-        meterField.text=input || base+(!b.classic && b.denominator>=8 && b.groups.length>1 ? " "+b.groups.map(g=>g*b.denominator/root.whole).join("+"):"")
+        const face=b.face===undefined ? "":b.face ? " als "+b.face:" frei"
+        meterField.text=input || base+(!b.classic && b.denominator>=8 && b.groups.length>1 ? " "+b.groups.map(g=>g*b.denominator/root.whole).join("+"):"")+face
         meterDialog.open()
     }
     Popup {
@@ -3591,6 +3634,7 @@ Window {
         }
         const cut=input.match(/^ausschnitt(?:\s+(\d+(?:[.,]\d+)?)(?:\s*[x×]\s*(\d+(?:[.,]\d+)?))?)?$/)
         if(cut){commands.close();if(startSnip())sizeSnip(cut[1] ? Number(cut[1].replace(",",".")):0,cut[2] ? Number(cut[2].replace(",",".")):0);return}
+        if(input==="ambitus" || input==="umfang"){commands.close();Qt.callLater(ambitusPanel.open);return}
         if(input==="bereinigen"){commands.close();Qt.callLater(cleanPanel.open);return}
         if(input==="übersicht" || input==="seiten"){commands.close();pagesOpen=!pagesOpen;if(pagesOpen && seamless)warning="Die Seitenübersicht erscheint in der Seitenansicht.";return}
         if(input==="zeitachse"){commands.close();timeOpen=!timeOpen;return}
@@ -6462,6 +6506,7 @@ Window {
                         MenuItem { text:"Neuer Satz ab diesem Takt …     /satz";enabled:root.barOf(root.slot)>0;onTriggered:root.addMovement("") }
                     }
                     MenuItem { text:"Seite einrichten …";onTriggered:pageDialog.open() }
+                    MenuItem { objectName:"ambitusItem"; text:"Ambitus     /ambitus";onTriggered:ambitusPanel.open() }
                     MenuItem { objectName:"cleanItem"; text:"Satzbild bereinigen …     /bereinigen";onTriggered:cleanPanel.open() }
                     Menu {
                         title: "Takte davor wiederholen"

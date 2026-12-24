@@ -385,6 +385,61 @@ pub(super) struct Own {
     /// Namen, wie sie der Befehl annimmt.
     pub(super) names: Vec<String>,
 }
+/// Bogen zwischen zwei Einsätzen beliebiger Zeilen und Stimmen eines
+/// Instruments. Ein zweiter Aufruf entfernt ihn.
+#[derive(Deserialize)]
+pub(super) struct Span {
+    staff: usize,
+    voice: usize,
+    slot: usize,
+    to: usize,
+    to_voice: usize,
+    last: usize,
+}
+pub(super) fn span(session: &mut DocumentSession, wish: &Span) -> Result<()> {
+    let score = &session.document().scores[0];
+    let grid = TickGrid::new(score)?;
+    let part = |s: usize| score.instrument_at(s).map(Instrument::id);
+    if part(wish.staff).is_none() || part(wish.staff) != part(wish.to) {
+        return Err("Ein Bogen verbindet Noten eines Instruments.".into());
+    }
+    let find = |staff: usize, voice: usize, slot: usize| -> Result<ObjectId> {
+        let (bar, tick) = grid.locate(slot)?;
+        let line = score
+            .staff_at(staff)
+            .ok_or("Diese Notenzeile gibt es nicht.")?;
+        let events = line.measures[bar].voices.voices.get(voice);
+        for event in events.into_iter().flatten() {
+            let chord = matches!(event.kind, EventKind::Chord { .. });
+            if chord && event.offset == tick {
+                return Ok(event.id());
+            }
+        }
+        Err("Ein Bogen beginnt und endet an einer Note.".into())
+    };
+    let mut ends = [
+        (wish.slot, find(wish.staff, wish.voice, wish.slot)?),
+        (wish.last, find(wish.to, wish.to_voice, wish.last)?),
+    ];
+    ends.sort_by_key(|e| e.0);
+    if ends[0].0 == ends[1].0 {
+        return Err("Beide Noten beginnen zugleich.".into());
+    }
+    let anchor = MarkAnchor::EventRange {
+        first: ends[0].1,
+        last: ends[1].1,
+    };
+    let mut list = score.marks.clone();
+    let before = list.len();
+    list.retain(|m| m.kind != MarkKind::Slur || m.anchor != anchor);
+    if list.len() == before {
+        let order = session.revision().get().checked_add(1);
+        let order = order.ok_or("Das Stück hat zu viele Änderungen.")?;
+        list.push(Mark::new(id()?, MarkKind::Slur, anchor, order)?);
+    }
+    session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
+    Ok(())
+}
 /// Neues Ende eines Bogens, um Einsätze oder Takte versetzt.
 #[derive(Deserialize)]
 pub(super) struct Bow {
@@ -405,23 +460,26 @@ pub(super) fn bow(session: &mut DocumentSession, wish: &Bow) -> Result<()> {
     };
     // Das Ende wandert in der Zeile und Stimme, in der es steht.
     let mut found = None;
+    let mut from = None;
     for staff in score.staves() {
         for voice in 0..4 {
             let bars = staff.measures.iter().enumerate();
             let notes = bars.flat_map(|(bar, m)| {
                 let events = m.voices.voices.get(voice).into_iter().flatten();
                 let chords = events.filter(|e| matches!(e.kind, EventKind::Chord { .. }));
-                chords.map(move |e| (bar, e.id()))
+                chords.map(move |e| (bar, e.id(), e.offset))
             });
             let notes: Vec<_> = notes.collect();
+            let start = notes.iter().find(|n| n.1 == first);
+            from = from.or(start.map(|n| (n.0, n.2)));
             if let Some(at) = notes.iter().position(|n| n.1 == last) {
                 found = Some((notes, at));
             }
         }
     }
     let (notes, at) = found.ok_or("Der Einsatz am Ende des Bogens fehlt.")?;
-    let start = notes.iter().position(|n| n.1 == first);
-    let least = start.map_or(0, |s| s + 1);
+    let from = from.ok_or("Der Einsatz am Anfang des Bogens fehlt.")?;
+    let least = notes.partition_point(|n| (n.0, n.2) <= from).min(at);
     let mut next = at.saturating_add_signed(isize::try_from(wish.by)?);
     if wish.bars != 0 {
         let bar = notes[at]
@@ -546,7 +604,18 @@ impl Signs {
         }
     }
     /// Setzt alle Bögen, kurze zuerst, damit längere darüber laufen.
-    pub(super) fn slurs(&mut self, sheet: &mut Sheet<'_>) -> Vec<Value> {
+    /// Bögen in eine andere Zeile: Ende, eigene und andere Zeile.
+    pub(super) fn crossings(&self) -> Vec<(usize, usize, usize)> {
+        let ends = self.slurs.iter().filter_map(|s| Some((s.from?, s.to?)));
+        ends.filter(|(a, b)| a.0 != b.0)
+            .map(|(a, b)| (b.1.slot, a.0, b.0))
+            .collect()
+    }
+    pub(super) fn slurs(
+        &mut self,
+        sheet: &mut Sheet<'_>,
+        down: impl Fn(usize, usize, usize) -> f64,
+    ) -> Vec<Value> {
         let length = |s: &Slur| match (s.from, s.to) {
             (Some(a), Some(b)) => b.1.slot.saturating_sub(a.1.slot),
             _ => 0,
@@ -556,10 +625,11 @@ impl Signs {
             .sort_by_key(|s| (length(s), place(s), s.first, s.last));
         let mut result = Vec::new();
         for slur in &self.slurs {
-            let (Some((row, from)), Some((_, to))) = (slur.from, slur.to) else {
+            let (Some((row, from)), Some((other, to))) = (slur.from, slur.to) else {
                 continue;
             };
-            let arcs = sheet.slur(row, from, to);
+            let over = (other != row).then(|| (other, down(to.slot, row, other)));
+            let arcs = sheet.slur(row, from, to, over);
             let arcs: Vec<_> = arcs
                 .iter()
                 .map(|a| json!([a.row, a.from.0, a.from.1, a.to.0, a.to.1, a.height]))

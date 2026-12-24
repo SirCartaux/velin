@@ -84,6 +84,9 @@ pub struct Bar {
     pub denominator: u16,
     /// Ob C oder durchgestrichenes C statt der Zahlen steht.
     pub classic: bool,
+    /// Printed text instead of the numbers, empty if nothing is printed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub face: Option<String>,
     pub changed: bool,
     /// Signed number of sharps, negative for flats.
     pub fifths: i8,
@@ -198,6 +201,8 @@ pub struct Page {
     pub endless: bool,
     /// A new signature is printed without naturals for the old one.
     pub bare: bool,
+    /// One large meter for each group of staves.
+    pub large: bool,
     /// Further room below the title on the first page.
     pub head: f64,
     /// Fills a page: 0 not at all, 1 between systems, 2 between staves too.
@@ -212,6 +217,7 @@ impl Default for Page {
             lowest: 1420.,
             endless: false,
             bare: false,
+            large: false,
             head: 0.,
             spread: 0,
             most: 0.,
@@ -250,6 +256,7 @@ impl Bar {
             numerator,
             denominator,
             classic: false,
+            face: None,
             changed: false,
             fifths: 0,
             key: [0; 7],
@@ -694,7 +701,9 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             || bars[i].numerator != bars[i - 1].numerator
             || bars[i].denominator != bars[i - 1].denominator
             || bars[i].classic != bars[i - 1].classic
+            || bars[i].face != bars[i - 1].face
             || bars[i].whole != bars[i - 1].whole;
+        bars[i].changed &= bars[i].face.as_deref() != Some("");
         let before = if opens { 0 } else { bars[i - 1].fifths };
         // In C-Dur bleiben die Auflösungszeichen, sonst stünde dort nichts.
         let own = bars[i].fifths;
@@ -721,11 +730,17 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             bars[i].signature = bars[i].staves.iter().any(|s| s.shown);
         }
     }
-    let meter = |b: &Bar| match (b.changed, b.numerator >= 10) {
-        (false, _) => 0.,
-        (true, false) => 27.,
-        (true, true) => 39.,
+    let size = if page.large { 1.9 } else { 1. };
+    let meter = |b: &Bar| {
+        let longest = match &b.face {
+            Some(face) => face.split('/').map(str::len).max().unwrap_or(1),
+            None => b.numerator.to_string().len(),
+        };
+        let width = 15. + 12. * longest.max(1) as f64;
+        if b.changed { size * width } else { 0. }
     };
+    // What a wide meter needs beyond the room every system start has.
+    let wide = |b: &Bar| (meter(b) - 39.).max(0.);
     let change = |b: &Bar| {
         let width = b.signature_width();
         meter(b) + if width > 0. { width + 8. } else { 0. }
@@ -733,10 +748,13 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
     let gate = |b: &Bar| if b.open { GATE } else { 0. };
     let cost = |b: &Bar| change(b) + gate(b) + b.gap;
     // Clef and meter already reserve 50 units at the start of a system.
-    let lead = |b: &Bar| match b.signature_width() {
-        0. => 0.,
-        width if b.changed => width + 6.,
-        width => (width - 28.).max(0.),
+    let lead = |b: &Bar| {
+        let signs = match b.signature_width() {
+            0. => 0.,
+            width if b.changed => width + 6.,
+            width => (width - 28.).max(0.),
+        };
+        signs + wide(b)
     };
     let (mut begin, mut row) = (0, 0);
     while begin < bars.len() {
@@ -821,7 +839,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             b.origin = x + costs[k] + 20.;
             b.key_x = if k == 0 { 119. + inset } else { start + 8. };
             b.meter_x = if k == 0 {
-                141. + inset + lead
+                141. + inset + lead - wide(b) / 2.
             } else {
                 b.origin - demands[begin + k].lead - gate(b) - (meter(b) + 20.) / 2. - 5.
             };
@@ -975,6 +993,8 @@ pub enum Face {
     Triangle,
     Slash,
     Empty,
+    /// Own glyphs for a whole, a half and a black head.
+    Printed([char; 3]),
 }
 impl Face {
     /// Glyph for a value of the given power.
@@ -988,6 +1008,7 @@ impl Face {
             Self::Triangle => ('\u{e0bb}', '\u{e0bc}', '\u{e0be}'),
             Self::Slash => ('\u{e102}', '\u{e103}', '\u{e101}'),
             Self::Empty => ('\u{e0a5}', '\u{e0a5}', '\u{e0a5}'),
+            Self::Printed([whole, half, black]) => (whole, half, black),
         };
         match (base, self) {
             (2, Self::Oval) => return '\u{e0a1}',

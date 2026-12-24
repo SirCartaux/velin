@@ -252,7 +252,7 @@ void ScorePage::setFrame(const QJsonObject& frame) {
              s[QStringLiteral("clef_y")].toDouble(), s[QStringLiteral("shift")].toInt(),
              s[QStringLiteral("part")].toInt(), s[QStringLiteral("parts")].toInt(),
              s[QStringLiteral("name")].toString(), s[QStringLiteral("short")].toString(),
-             s[QStringLiteral("id")].toString()});
+             s[QStringLiteral("id")].toString(), !s[QStringLiteral("meterless")].toBool()});
     }
     for (const auto& item : frame[QStringLiteral("groups")].toArray()) {
         const auto g = item.toObject();
@@ -279,6 +279,7 @@ void ScorePage::setFrame(const QJsonObject& frame) {
     m_frame.odd = list("odd");
     m_frame.even = list("even");
     m_frame.headFirst = page[QStringLiteral("headFirst")].toInt() == 1;
+    m_frame.large = page[QStringLiteral("large")].toInt() == 1;
     m_frame.divider = page[QStringLiteral("divider")].toInt();
     m_frame.dividerSize = page[QStringLiteral("dividerSize")].toDouble(100) / 100;
     const auto paper = page[QStringLiteral("mm")].toArray();
@@ -340,6 +341,36 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             --to;
         return from <= to;
     };
+    // Zahlen, C oder ein eigener Text um die Mitte einer Zeile.
+    const auto meterPath = [&](const QJsonValue& bar, qreal y) {
+        const qreal middle = bar[QStringLiteral("meter_x")].toDouble();
+        QPainterPath meter;
+        const auto text = [&](const QString& own, qreal baseline) {
+            QString digits;
+            for (const auto c : own)
+                digits.append(QChar(
+                    static_cast<ushort>(c == QLatin1Char('+') ? 0xe08c : 0xe080 + c.digitValue())));
+            QPainterPath symbol;
+            appendGlyph(symbol, digits, 0, baseline);
+            meter.addPath(symbol.translated(middle - symbol.boundingRect().center().x(), 0));
+        };
+        const int unit = bar[QStringLiteral("denominator")].toInt();
+        const auto face = bar[QStringLiteral("face")];
+        if (face.isString()) {
+            const auto parts = face.toString().split(QLatin1Char('/'));
+            text(parts.first(), parts.size() > 1 ? y - sp : y);
+            if (parts.size() > 1)
+                text(parts.at(1), y + sp);
+        } else if (bar[QStringLiteral("classic")].toBool()) {
+            QPainterPath symbol;
+            appendGlyph(symbol, QChar(static_cast<ushort>(unit == 2 ? 0xe08b : 0xe08a)), 0, y);
+            meter.addPath(symbol.translated(middle - symbol.boundingRect().center().x(), 0));
+        } else {
+            text(QString::number(bar[QStringLiteral("numerator")].toInt()), y - sp);
+            text(QString::number(unit), y + sp);
+        }
+        return meter;
+    };
     for (const int staff : shown) {
         const auto& line = m_frame.staves.at(staff);
         const auto y = staffY(row, staff);
@@ -391,28 +422,28 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                             y + (g.at(2).toDouble() + shift) * sp / 2);
             }
             add(named("key", staff, first + k), key);
-            if (!bar[QStringLiteral("changed")].toBool())
+            if (bar[QStringLiteral("changed")].toBool() && !m_frame.large && line.meter)
+                add(named("meter", staff, first + k), meterPath(bar, y));
+        }
+    }
+    for (int k = 0; m_frame.large && k < count; ++k) {
+        const auto bar = m_geometry.at(first + k);
+        if (!bar[QStringLiteral("changed")].toBool())
+            continue;
+        for (const auto [from, to] : m_frame.lines) {
+            QList<int> own;
+            for (const int staff : shown)
+                if (staff >= from && staff <= to && m_frame.staves.at(staff).meter)
+                    own.append(staff);
+            if (own.isEmpty())
                 continue;
-            const qreal middle = bar[QStringLiteral("meter_x")].toDouble();
-            QPainterPath meter;
-            const auto number = [&](int n, qreal baseline) {
-                QString digits;
-                for (const auto c : QString::number(n))
-                    digits.append(QChar(static_cast<ushort>(0xe080 + c.digitValue())));
-                QPainterPath symbol;
-                appendGlyph(symbol, digits, 0, baseline);
-                meter.addPath(symbol.translated(middle - symbol.boundingRect().center().x(), 0));
-            };
-            const int unit = bar[QStringLiteral("denominator")].toInt();
-            if (bar[QStringLiteral("classic")].toBool()) {
-                QPainterPath symbol;
-                appendGlyph(symbol, QChar(static_cast<ushort>(unit == 2 ? 0xe08b : 0xe08a)), 0, y);
-                meter.addPath(symbol.translated(middle - symbol.boundingRect().center().x(), 0));
-            } else {
-                number(bar[QStringLiteral("numerator")].toInt(), y - sp);
-                number(unit, y + sp);
-            }
-            add(named("meter", staff, first + k), meter);
+            const QPointF at(bar[QStringLiteral("meter_x")].toDouble(),
+                             (staffY(row, own.first()) + staffY(row, own.last())) / 2);
+            QTransform grow;
+            grow.translate(at.x(), at.y());
+            grow.scale(1.9, 1.9);
+            grow.translate(-at.x(), -at.y());
+            add(named("meter", own.first(), first + k), grow.map(meterPath(bar, at.y())));
         }
     }
     const qreal top = staffY(row, 0);

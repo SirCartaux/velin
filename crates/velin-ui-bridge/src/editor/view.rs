@@ -323,7 +323,8 @@ impl Editor {
         let mut signs = signs::Signs::read(score)?;
         let mut links = links::Links::read(score)?;
         let mut near = near::Near::read(score);
-        fonts::choose(place::format(doc, &self.lens).plain);
+        let form = place::format(doc, &self.lens);
+        fonts::choose(form.plain);
         let texts = lyrics::Texts::read(score);
         let octaves = spans::Octaves::read(score, &grid)?;
         let spaces = spaces::Spaces::read(doc, &self.lens);
@@ -426,6 +427,15 @@ impl Editor {
                             if entering.contains(&h.id()) && later.contains(&bar) {
                                 held.push(step);
                                 joined.push(step);
+                            }
+                            if form.heads > 0 && kit.is_none() {
+                                let fifths = match self.lens.written {
+                                    true => key::written(score, line, bar)?.0.fifths,
+                                    false => key::fifths(score, line, bar)?,
+                                };
+                                let up = (middle - height as i8) > 0;
+                                let own = heads::face(form.heads, pitch, fifths, up);
+                                faces.extend(own.map(|f| (step, f)));
                             }
                             if let Some(stroke) = kit.and_then(|k| k.matching(h)) {
                                 faces.push((step, kit::face(stroke)));
@@ -554,6 +564,14 @@ impl Editor {
             }
             lines.push((usual, bars_of_line));
         }
+        // Auch ein Bogen in eine andere Zeile braucht deren Abstand.
+        for (slot, row, target) in signs.crossings() {
+            let usual = (heights[target] - heights[row]) / velin_layout::SPACE;
+            let usual = (usual * 1000.).round() as i32;
+            let key = (grid.locate(slot)?.0, row, target);
+            let down = self.gaps.get(&key).copied().unwrap_or(usual);
+            gaps.insert(key, down);
+        }
         let views: Vec<velin_layout::Line> = lines.iter().map(|l| (l.0, &l.1[..])).collect();
         let labels = expression::read(score, self.lens.written)?;
         let mut labels = expression::within(labels, &shown);
@@ -660,7 +678,12 @@ impl Editor {
         labels.extend(echoes);
         sheet.hide(silent);
         sheet.reserve_counts();
-        let mut marks = signs.slurs(&mut sheet);
+        let lower = |slot: usize, row: usize, target: usize| {
+            let bar = grid.locate(slot).map_or(0, |l| l.0);
+            let down = gaps.get(&(bar, row, target)).copied().unwrap_or(0);
+            f64::from(down) / 1000. * velin_layout::SPACE
+        };
+        let mut marks = signs.slurs(&mut sheet, lower);
         marks.extend(links.draw(&sheet));
         marks.extend(near.draw(&mut sheet));
         marks.extend(lyrics::arrange(score, &texts, &mut sheet, &shown)?);

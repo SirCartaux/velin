@@ -15,6 +15,7 @@ mod form;
 mod frames;
 mod grace;
 mod harp;
+mod heads;
 mod key;
 mod kit;
 mod labels;
@@ -245,6 +246,14 @@ enum Request {
     Room(spaces::Room),
     /// Zeigt ein Instrument auch in Systemen, in denen es schweigt.
     Keep(place::Keep),
+    /// Bogen über Zeilen und Stimmen hinweg.
+    Span(signs::Span),
+    /// Tiefster und höchster Ton je Instrument.
+    Ambitus {
+        #[serde(default)]
+        from: usize,
+        to: Option<usize>,
+    },
     /// Versetzt das Ende eines Bogens.
     Bow(signs::Bow),
     /// Gemeinsamer Stil mehrerer Auszüge.
@@ -566,6 +575,7 @@ impl Editor {
             | Request::Transport(_)
             | Request::Import { .. }
             | Request::Wishes { .. }
+            | Request::Ambitus { .. }
             | Request::Musicxml { .. }
             | Request::Midi { .. }
             | Request::Folder { .. }
@@ -761,6 +771,7 @@ impl Editor {
                 let text = own.unwrap_or(text);
                 expression::command(&mut self.session, lane, slot, end, &text)?;
             }
+            Request::Span(wish) => signs::span(&mut self.session, &wish)?,
             Request::Bow(wish) => signs::bow(&mut self.session, &wish)?,
             Request::Keep(wish) => place::keep(&mut self.session, &wish)?,
             Request::Share(wish) => place::share(&mut self.session, &self.lens, &wish)?,
@@ -930,6 +941,9 @@ impl Editor {
                 self.bank = if on { sounds::bank() } else { None };
                 self.hall = on;
                 json!({"recorded": self.bank.is_some()})
+            }
+            Request::Ambitus { from, to } => {
+                heads::ambitus(self.session.document(), &self.lens, from, to)?
             }
             Request::Wishes { first, last } => {
                 clean::count(self.session.document(), &self.lens, first, last)?

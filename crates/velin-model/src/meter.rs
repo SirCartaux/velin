@@ -82,6 +82,10 @@ pub struct TimeSignature {
     /// C für 4/4 und durchgestrichenes C für 2/2 statt der Zahlen.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     classic: bool,
+    /// Gedruckter Text statt der Zahlen, etwa `3+2/8` oder `5`. Leer steht
+    /// für eine Taktart, die nicht gezeigt wird.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    face: Option<String>,
 }
 
 impl<'de> serde::Deserialize<'de> for TimeSignature {
@@ -92,11 +96,16 @@ impl<'de> serde::Deserialize<'de> for TimeSignature {
             duration: Rational64,
             #[serde(default)]
             classic: bool,
+            #[serde(default)]
+            face: Option<String>,
         }
         let raw = Raw::deserialize(deserializer)?;
         let mut value = Self::new(raw.groups).map_err(serde::de::Error::custom)?;
         if raw.classic {
             value = value.classic().map_err(serde::de::Error::custom)?;
+        }
+        if let Some(face) = raw.face {
+            value = value.shown_as(face).map_err(serde::de::Error::custom)?;
         }
         if raw.duration != value.duration {
             return Err(serde::de::Error::custom(
@@ -129,7 +138,39 @@ impl TimeSignature {
             groups,
             duration,
             classic: false,
+            face: None,
         })
+    }
+
+    /// Druckt einen eigenen Text, leer bleibt die Taktart unsichtbar. Die
+    /// Länge des Takts und seine Zählgruppen ändern sich nicht.
+    ///
+    /// # Errors
+    ///
+    /// Erlaubt sind Zahlen und Pluszeichen, dazu ein Nenner hinter `/`.
+    pub fn shown_as(mut self, face: impl Into<String>) -> Result<Self, ModelError> {
+        let face = face.into();
+        let part = |text: &str| {
+            let mut numbers = text.split('+');
+            numbers.all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        };
+        let (top, bottom) = match face.split_once('/') {
+            Some((top, bottom)) => (top, Some(bottom)),
+            None => (face.as_str(), None),
+        };
+        let known = face.is_empty() || (part(top) && bottom.is_none_or(part));
+        if !known || face.len() > 16 {
+            return Err(ModelError::UnknownMeterFace);
+        }
+        self.classic = false;
+        self.face = Some(face);
+        Ok(self)
+    }
+
+    /// Eigener gedruckter Text, leer für eine unsichtbare Taktart.
+    #[must_use]
+    pub fn face(&self) -> Option<&str> {
+        self.face.as_deref()
     }
 
     /// Schreibt 4/4 als C und 2/2 als durchgestrichenes C.

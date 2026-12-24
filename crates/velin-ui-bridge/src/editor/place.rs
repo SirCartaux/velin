@@ -67,6 +67,10 @@ pub(super) struct Paging {
     divider: Option<i64>,
     #[serde(rename = "dividerSize")]
     divider_size: Option<i64>,
+    /// 1 druckt je Zeilengruppe eine große Taktart.
+    large: Option<i64>,
+    /// Notenköpfe: rund, Formnoten oder Buchstaben.
+    heads: Option<i64>,
     /// 1 zeigt den Kolumnentitel auch auf der ersten Seite.
     #[serde(rename = "headFirst")]
     head_first: Option<i64>,
@@ -82,6 +86,9 @@ pub(super) struct Keep {
     /// Stattdessen: ob Tempo und Systemtexte auch darüber stehen.
     #[serde(default)]
     above: bool,
+    /// Stattdessen: ob seine Taktart ausgeblendet ist.
+    #[serde(default)]
+    meterless: bool,
 }
 /// Zählung ab einem Takt.
 #[derive(Deserialize)]
@@ -116,6 +123,10 @@ const SPREAD: &str = "page.spread";
 const MOST: &str = "page.spread.most";
 const DIVIDER: &str = "system.divider";
 const DIVIDER_SIZE: &str = "system.divider.size";
+const LARGE: &str = "meter.large";
+const HEADS: &str = "note.heads";
+/// Davor steht die Kennung eines Instruments ohne sichtbare Taktart.
+const METERLESS: &str = "meter.hide/";
 const HEAD_FIRST: &str = "head.first";
 const ODD: &str = "head.odd";
 const EVEN: &str = "head.even";
@@ -125,7 +136,10 @@ const KEEP: &str = "staves.keep/";
 const ABOVE: &str = "marks.above/";
 /// Was zur Besetzung gehört und nie in einen gemeinsamen Stil wandert.
 fn personal(s: &StyleSetting) -> bool {
-    s.key == SPARING || s.key.starts_with(KEEP) || s.key.starts_with(ABOVE)
+    s.key == SPARING
+        || s.key.starts_with(KEEP)
+        || s.key.starts_with(ABOVE)
+        || s.key.starts_with(METERLESS)
 }
 
 /// Gezeigte Zeilen und Stimmen eines Auszugs.
@@ -374,6 +388,8 @@ pub(super) struct Format {
     pub(super) every: i64,
     /// Texte in Grotesk statt mit Serifen.
     pub(super) plain: bool,
+    /// Art der Notenköpfe, siehe `heads::face`.
+    pub(super) heads: i64,
     pub(super) state: Value,
 }
 #[allow(clippy::cast_precision_loss)]
@@ -412,6 +428,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         },
         endless: lens.endless,
         bare,
+        large: number(own, LARGE, 0) == 1,
         // Neben dem Untertitel braucht der Name des Instruments eine eigene Zeile.
         head: if single && !subtitle.is_empty() {
             26.
@@ -436,6 +453,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         "spread": number(own, SPREAD, 0).clamp(0, 2), "most": number(own, MOST, 8).clamp(1, 60),
         "divider": number(own, DIVIDER, 0).clamp(0, 2),
         "dividerSize": number(own, DIVIDER_SIZE, 100).clamp(50, 300),
+        "large": number(own, LARGE, 0).clamp(0, 1), "heads": number(own, HEADS, 0).clamp(0, 2),
         "headFirst": number(own, HEAD_FIRST, 0).clamp(0, 1),
         "odd": heads(own, ODD, mirrored), "even": heads(own, EVEN, mirrored),
         "texts": [subtitle, about.lyricist, about.rights],
@@ -447,6 +465,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         shift: edge - 80.,
         every,
         plain: face == 1,
+        heads: number(own, HEADS, 0).clamp(0, 2),
         state,
     }
 }
@@ -473,6 +492,8 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             (DIVIDER, wish.divider, 0..=2),
             (DIVIDER_SIZE, wish.divider_size, 50..=300),
             (HEAD_FIRST, wish.head_first, 0..=1),
+            (LARGE, wish.large, 0..=1),
+            (HEADS, wish.heads, 0..=2),
         ];
         for (key, texts) in [(ODD, &wish.odd), (EVEN, &wish.even)] {
             let Some(texts) = texts else { continue };
@@ -543,9 +564,16 @@ pub(super) fn style<'a>(doc: &'a Document, part: &ObjectId) -> Option<&'a str> {
 }
 /// Instrumente, über denen Tempo und Systemtexte noch einmal stehen.
 pub(super) fn above(doc: &Document) -> Vec<ObjectId> {
+    listed(doc, ABOVE)
+}
+/// Instrumente, deren Taktart nicht gedruckt wird.
+pub(super) fn meterless(doc: &Document) -> Vec<ObjectId> {
+    listed(doc, METERLESS)
+}
+fn listed(doc: &Document, key: &str) -> Vec<ObjectId> {
     let own = master(doc).map(|i| &doc.views[i]);
     let keys = own.into_iter().flat_map(|v| &v.style_overrides);
-    let kept: Vec<_> = keys.filter_map(|s| s.key.strip_prefix(ABOVE)).collect();
+    let kept: Vec<_> = keys.filter_map(|s| s.key.strip_prefix(key)).collect();
     let parts = doc.scores[0].instruments.iter().map(|i| i.id());
     parts
         .filter(|id| kept.contains(&id.to_string().as_str()))
@@ -555,11 +583,12 @@ pub(super) fn keep(session: &mut DocumentSession, wish: &Keep) -> Result<()> {
     let parts = &session.document().scores[0].instruments;
     let part = parts.get(wish.index);
     let id = part.ok_or("Dieses Instrument gibt es nicht.")?.id();
-    let key = format!("{}{id}", if wish.above { ABOVE } else { KEEP });
-    let name = match wish.above {
-        true => "Tempo über Instrument",
-        false => "Instrument immer zeigen",
+    let (key, name) = match (wish.above, wish.meterless) {
+        (true, _) => (ABOVE, "Tempo über Instrument"),
+        (_, true) => (METERLESS, "Taktart eines Instruments"),
+        _ => (KEEP, "Instrument immer zeigen"),
     };
+    let key = format!("{key}{id}");
     edit(session, &Lens::default(), name, |view| {
         view.style_overrides.retain(|s| s.key != key);
         if wish.on {

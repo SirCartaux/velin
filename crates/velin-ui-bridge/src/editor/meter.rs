@@ -3,8 +3,33 @@ use super::*;
 use velin_command::{CommandGroup, EditCommand, SetTimeSignatureKeepCountCommand};
 use velin_layout::Bar;
 
+/// Taktart mit eigenem Druckbild: `5/8 als 3+2/8`, `5/8 als 5`, `9/4 frei`.
 pub(super) fn parse(input: &str) -> Result<TimeSignature> {
-    let syntax = "Beispiel für eine Taktart: 3/4 oder 7/8 2+2+3.";
+    let text = input.trim().to_lowercase();
+    if let Some((own, face)) = text.split_once(" als ") {
+        let face = face.replace(' ', "");
+        if face.is_empty() {
+            return Err("Hinter „als“ steht, was gedruckt wird, etwa 3+2/8.".into());
+        }
+        let mut meter = numbers(own)?;
+        // Gedruckte Gruppen zählen auch so, wenn sie den Takt füllen.
+        let groups = face.split('/').next().unwrap_or("");
+        if groups.contains('+')
+            && !own.trim().contains(' ')
+            && let Ok(grouped) = numbers(&format!("{own} {groups}"))
+        {
+            meter = grouped;
+        }
+        return Ok(meter.shown_as(face)?);
+    }
+    let free = [" frei", " ohne"].iter().find_map(|w| text.strip_suffix(w));
+    match free {
+        Some(own) => Ok(numbers(own)?.shown_as("")?),
+        None => numbers(input),
+    }
+}
+fn numbers(input: &str) -> Result<TimeSignature> {
+    let syntax = "Beispiele: 3/4, 7/8 2+2+3, 5/8 als 3+2/8 oder 9/4 frei.";
     let classic = |count, unit| Ok(TimeSignature::simple(count, unit)?.classic()?);
     match input.trim().to_lowercase().as_str() {
         "c" => return classic(4, 4),
@@ -77,6 +102,7 @@ pub(super) fn bar(meter: &TimeSignature, start: usize) -> Result<Bar> {
     };
     let mut bar = Bar::new(start, groups, count, denominator)?;
     bar.classic = meter.is_classic();
+    bar.face = meter.face().map(str::to_owned);
     Ok(bar)
 }
 /// Bereich und Art eines Taktwechsels.

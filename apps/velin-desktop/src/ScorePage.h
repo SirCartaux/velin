@@ -121,6 +121,7 @@ class ScorePage final : public QQuickPaintedItem {
         QString name;
         QString brief;
         QString id;
+        bool meter = true;
     };
     struct Group {
         int from;
@@ -147,6 +148,8 @@ class ScorePage final : public QQuickPaintedItem {
         /// Kolumnentitel ungerader und gerader Seiten: links, Mitte, rechts.
         QStringList odd, even;
         bool headFirst = false;
+        /// Eine große Taktart je Zeilengruppe statt einer je Zeile.
+        bool large = false;
         int divider = 0;
         qreal dividerSize = 1;
         QSizeF paper{210, 297};

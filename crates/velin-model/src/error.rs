@@ -26,6 +26,8 @@ pub enum ModelError {
     EmptyTimeSignature,
     /// Nur 4/4 und 2/2 haben ein altes Zeichen.
     NoClassicSign,
+    /// Ein gedruckter Text ist keine Taktart.
+    UnknownMeterFace,
     /// Eine Taktartgruppe verletzt die Grenzen für Zähler und Nenner.
     InvalidMeterGroup {
         /// Der Zähler der Gruppe.
@@ -83,6 +85,9 @@ impl fmt::Display for ModelError {
             }
             Self::EmptyTimeSignature => {
                 formatter.write_str("Taktart braucht mindestens eine Gruppe")
+            }
+            Self::UnknownMeterFace => {
+                formatter.write_str("Eine gedruckte Taktart besteht aus Zahlen, + und /")
             }
             Self::NoClassicSign => formatter.write_str("Nur 4/4 und 2/2 haben ein altes Zeichen"),
             Self::InvalidMeterGroup { count, denominator } => {

@@ -694,6 +694,16 @@ Zeichen folgen im Auszug der Lage in der Partitur, bis sie dort eine eigene habe
 
 Ein gemeinsamer Stil liegt als `Style` im Dokument, Auszüge verweisen mit `style_base` darauf. Papierformat, sichtbare Instrumente und Umbrüche bleiben bei der Ansicht.
 
+## DEC-0084 · Druckbild der Taktart, Notenkopfsysteme und Bögen über Zeilen
+
+Eine Taktart trägt neben Länge und Zählgruppen einen eigenen gedruckten Text (`TimeSignature::shown_as`). Leer steht für einen freien Takt: er hat eine feste Länge, zeigt aber keine Taktart. Erlaubt sind Zahlen, Pluszeichen und ein Schrägstrich, damit die Zeichen der Notenschrift immer reichen. Zeitlich ändert das Druckbild nichts.
+
+Große Taktarten und Notenkopfsysteme sind Eigenschaften der Ansicht. Formnoten folgen den sieben Formen nach Aikin und der gezeigten Vorzeichnung, bei Moll also der parallelen Durtonart. Buchstaben folgen den deutschen Namen, das erniedrigte H heißt B. Schlagzeug behält seine eigenen Köpfe. Ausgeblendete Taktarten gelten je Instrument und in allen Ansichten.
+
+Bögen dürfen in eine andere Zeile oder Stimme desselben Instruments reichen. `velin-command` verwarf sie bisher bei jeder Notenänderung, weil beide Enden in derselben Stimme liegen mussten. Jetzt zählt nur noch, dass der Anfang vor dem Ende liegt. MusicXML liest und schreibt solche Bögen. Sie weichen Noten aus, Pausen nicht.
+
+Offen bleibt die lokale Taktart (MS-094), bei der eine Zeile 18/16 gegen 3/4 der übrigen zählt.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

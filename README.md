@@ -160,6 +160,13 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Im Auszug ein Zeichen wählen → „Lage folgt der Partitur“ oder `K` | Löst die Lage im Auszug und koppelt sie wieder. Verschieben löst sie von selbst. |
 | Im Auszug „Seite einrichten“ → „Gemeinsamer Stil“ | Auszüge mit demselben Stilnamen teilen Notengröße, Ränder, Schrift und Linien. |
 | Bogen wählen, `⌥ ←` / `⌥ →` | Bewegt das Ende um eine Note, mit `⇧` um einen Takt. |
+| Taktart-Dialog, Eingabe `5/8 als 3+2/8` oder `5/8 als 5` | Druckt den Text hinter „als“, der Takt bleibt ein 5/8. Gedruckte Gruppen bestimmen auch Zählung und Balken. |
+| Taktart-Dialog, Eingabe `9/4 frei` | Takt ohne gedruckte Taktart, hier mit neun Vierteln. |
+| „Seite einrichten“ → „Taktarten“ → „groß je Gruppe“ | Eine große Taktart je Zeilengruppe statt einer in jeder Zeile. |
+| „Besetzung“ → „Taktart“ | Druckt in diesem Instrument keine Taktart, das Metrum gilt weiter. |
+| „Seite einrichten“ → „Notenköpfe“ | Runde Köpfe, Formnoten nach der Stufe der Tonart oder Tonbuchstaben. |
+| Zwei Noten verschiedener Zeilen oder Stimmen wählen, dann `S` oder „Legatobogen“ | Bogen über Zeilen und Stimmen eines Instruments, noch einmal entfernt ihn. |
+| `/ambitus` | Tiefster und höchster Ton je Instrument, in der Auswahl oder im ganzen Stück. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

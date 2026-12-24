@@ -174,7 +174,10 @@ impl<'a> VoiceEdit<'a> {
                             (Some(a), Some(b)) if m.kind == MarkKind::Arpeggio => {
                                 (a.1, a.2) == (b.1, b.2)
                             }
-                            (Some(a), Some(b)) => a.0 == b.0 && (a.1, a.2) < (b.1, b.2),
+                            // Ein Bogen darf in eine andere Zeile oder Stimme reichen.
+                            (Some(a), Some(b)) => {
+                                (a.0 == b.0 || m.kind == MarkKind::Slur) && (a.1, a.2) < (b.1, b.2)
+                            }
                             _ => false,
                         }
                     }

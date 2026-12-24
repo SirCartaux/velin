@@ -430,9 +430,16 @@ impl<'a> Sheet<'a> {
         })
     }
 
-    /// Legatobogen zwischen zwei Einsätzen einer Zeile, je System ein Teil.
-    pub fn slur(&mut self, staff: usize, first: End, last: End) -> Vec<Arc> {
-        let find = |end: End| {
+    /// Legatobogen zwischen zwei Einsätzen, je System ein Teil. `over` nennt
+    /// die Zeile des zweiten und wie viel tiefer sie liegt.
+    pub fn slur(
+        &mut self,
+        staff: usize,
+        first: End,
+        last: End,
+        over: Option<(usize, f64)>,
+    ) -> Vec<Arc> {
+        let find = |staff: usize, end: End| {
             let i = self.bar(end.slot);
             let bar = &self.bars[i];
             let tick = end.slot - bar.start;
@@ -442,11 +449,12 @@ impl<'a> Sheet<'a> {
             let span = spans.iter().find(own)?;
             Some((bar.row, bar.origin + span.x * SPACE, *span, many))
         };
-        let (Some(a), Some(b)) = (find(first), find(last)) else {
+        let (Some(a), Some(b)) = (find(staff, first), find(over.map_or(staff, |o| o.0), last))
+        else {
             return Vec::new();
         };
         // Stehen alle Hälse oben, liegt der Bogen darunter.
-        let above = if a.3 || b.3 {
+        let above = if over.is_some() || a.3 || b.3 {
             first.voice.is_multiple_of(2)
         } else {
             let between = first.slot..=last.slot;
@@ -464,7 +472,8 @@ impl<'a> Sheet<'a> {
             let edge = if above { span.top } else { span.bottom } * SPACE;
             (x + shift * SPACE, edge + if above { -CLEAR } else { CLEAR })
         };
-        let (start, end) = (point(a), point(b));
+        let (start, mut end) = (point(a), point(b));
+        end.1 += over.map_or(0., |o| o.1);
         let mut arcs = Vec::new();
         for row in a.0..=b.0 {
             let (left, right) = self.edges(row);

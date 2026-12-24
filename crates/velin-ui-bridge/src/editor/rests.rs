@@ -66,6 +66,11 @@ pub(super) fn gather(
         let same = (a.numerator, a.denominator, a.fifths) == (b.numerator, b.denominator, b.fifths)
             && a.groups == b.groups
             && a.key == b.key
+            && a.face == b.face
+            && a.staves
+                .iter()
+                .map(|s| &s.now)
+                .eq(b.staves.iter().map(|s| &s.now))
             && a.clefs == b.clefs;
         let (left, right) = (&score.measures[i], &score.measures[i + 1]);
         let plain = left.right_barline() == Barline::Single && left.section() == right.section();

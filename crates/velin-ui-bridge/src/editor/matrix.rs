@@ -3932,3 +3932,229 @@ fn ms083_a_long_slur_shortens_inside_a_part() {
     assert_eq!(ends(&again), [[0, 5]]);
     assert_eq!(found(&mut again, "slur").len(), 1);
 }
+/// MS-090: Ein freier Takt aus neun Vierteln, danach geht es gebunden weiter.
+#[test]
+fn ms090_a_free_bar_lasts_exactly_its_nine_quarters() {
+    let mut e = new(4, "4/4", &["violin"]);
+    ok(
+        &mut e,
+        json!({"op":"meter","first":1,"last":1,"text":"9/4 frei"}),
+    );
+    let bars = state(&mut e)["bars"].clone();
+    assert_eq!(bars[1]["ticks"], 9 * Q);
+    assert_eq!(
+        (&bars[1]["face"], &bars[1]["changed"]),
+        (&json!(""), &json!(false))
+    );
+    assert_eq!(bars[2]["start"], (4 + 9) * Q);
+    assert_eq!(
+        (&bars[2]["face"], &bars[2]["changed"]),
+        (&Value::Null, &json!(true))
+    );
+    for beat in 0..9 {
+        put(&mut e, 0, (4 + beat) * Q, 4, -2);
+    }
+    put(&mut e, 0, 13 * Q, 7, -2);
+    let starts: Vec<_> = heard(&e).iter().map(|n| n.start).collect();
+    // Zehn gleiche Schritte, der letzte fällt auf den gebundenen Takt.
+    assert_eq!(starts.len(), 10);
+    assert!(
+        starts
+            .windows(2)
+            .all(|w| w[1] - w[0] == starts[1] - starts[0])
+    );
+    let mut again = reopened(&mut e);
+    assert_eq!(state(&mut again)["bars"][1]["face"], "");
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut back = Editor::new().unwrap();
+    ok(&mut back, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(state(&mut back)["bars"][1]["face"], "");
+    assert_eq!(heard(&back).len(), 10);
+}
+/// MS-093: Das Druckbild einer Taktart ändert keine Einsatzzeit.
+#[test]
+fn ms093_a_printed_meter_moves_no_onset() {
+    let mut e = new(3, "5/8", &["violin"]);
+    for i in 0..5 {
+        put(&mut e, 0, i * E, 4, -3);
+    }
+    let sound = |e: &Editor| {
+        heard(e)
+            .iter()
+            .map(|n| (n.start, n.end))
+            .collect::<Vec<_>>()
+    };
+    let before = sound(&e);
+    for (text, face) in [("5/8 als 3+2/8", "3+2/8"), ("5/8 als 5", "5")] {
+        ok(&mut e, json!({"op":"meter","first":0,"last":2,"text":text}));
+        let bar = state(&mut e)["bars"][0].clone();
+        assert_eq!(
+            (&bar["face"], &bar["changed"]),
+            (&json!(face), &json!(true))
+        );
+        assert_eq!(
+            (&bar["numerator"], &bar["ticks"]),
+            (&json!(5), &json!(5 * E))
+        );
+        if face.contains('+') {
+            assert_eq!(bar["groups"], json!([3 * E, 2 * E]));
+        }
+        assert_eq!(sound(&e), before);
+    }
+    for bad in ["5/8 als x", "5/8 als 3+/8", "5/8 als "] {
+        let wish = json!({"op":"meter","first":0,"last":0,"text":bad});
+        assert!(
+            e.request(wish.to_string().as_bytes())["error"].is_string(),
+            "{bad}"
+        );
+    }
+}
+/// MS-096: Groß je Gruppe und in einem Instrument unsichtbar, überall gilt
+/// dasselbe Metrum.
+#[test]
+fn ms096_large_and_hidden_meters_share_one_time() {
+    let mut e = new(4, "3/4", &["flute", "oboe", "violin"]);
+    let start = |e: &mut Editor| state(e)["bars"][0]["columns"][0][1].as_f64().unwrap();
+    let small = start(&mut e);
+    ok(&mut e, json!({"op":"paging","large":1}));
+    ok(
+        &mut e,
+        json!({"op":"keep","index":1,"on":true,"meterless":true}),
+    );
+    assert!(start(&mut e) > small);
+    let mut again = reopened(&mut e);
+    for e in [&mut e, &mut again] {
+        let view = state(e);
+        assert_eq!(view["frame"]["page"]["large"], 1);
+        let rows = view["frame"]["staves"].as_array().unwrap();
+        let hidden: Vec<_> = rows.iter().map(|r| r["meterless"] == true).collect();
+        assert_eq!(hidden, [false, true, false]);
+        assert_eq!(view["bars"][1]["start"], 3 * Q);
+    }
+}
+/// MS-126: Formnoten und Buchstaben ändern nur die Köpfe.
+#[test]
+fn ms126_shapes_and_letters_keep_every_pitch() {
+    let mut e = new(4, "4/4", &["violin"]);
+    ok(
+        &mut e,
+        json!({"op":"key","first":0,"last":3,"text":"B-Dur","notes":"keep"}),
+    );
+    // Tonleiter vom kleinen B aufwärts.
+    for (i, pitch) in (-1..7).enumerate() {
+        put(&mut e, 0, i * Q, pitch, -2);
+    }
+    let tones = |e: &Editor| heard(e).iter().map(|n| n.midi).collect::<Vec<_>>();
+    let scale = tones(&e);
+    let heads = |e: &mut Editor| {
+        let plans = state(e)["plans"].as_array().unwrap()[..2].to_vec();
+        let all = plans
+            .iter()
+            .flat_map(|p| p["glyphs"].as_array().unwrap().clone());
+        let all = all.map(|g| g[0].as_str().unwrap().chars().next().unwrap());
+        all.filter(|c| {
+            ('\u{e0a0}'..='\u{e0ff}').contains(c) || ('\u{e150}'..='\u{e1cf}').contains(c)
+        })
+        .map(u32::from)
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(scale, [58, 60, 62, 63, 65, 67, 69, 70]);
+    assert_eq!(heads(&mut e), [0xe0a4; 8]);
+    ok(&mut e, json!({"op":"paging","heads":1}));
+    // Do Dreieck, Re Mond, Mi Raute, Fa halbes Dreieck, So rund, La Quadrat,
+    // Ti Fächer.
+    let shapes = [
+        0xe1bb, 0xe1bd, 0xe1b9, 0xe1b5, 0xe1b1, 0xe1b3, 0xe1bf, 0xe1bb,
+    ];
+    assert_eq!(heads(&mut e), shapes);
+    assert_eq!(tones(&e), scale);
+    ok(&mut e, json!({"op":"paging","heads":2}));
+    // B C D Es F G A B: das deutsche B ist das erniedrigte H.
+    let letters = [4, 7, 10, 12, 16, 19, 1, 4].map(|i| 0xe196 + i);
+    assert_eq!(heads(&mut e), letters);
+    assert_eq!(tones(&e), scale);
+    assert_eq!(heads(&mut reopened(&mut e)), letters);
+}
+/// MS-127: Der Ambitus folgt der geänderten Spitzennote.
+#[test]
+fn ms127_the_ambitus_follows_the_highest_note() {
+    let mut e = new(4, "4/4", &["violin", "bb-clarinet"]);
+    for (i, pitch) in [1, 4, 11, 6].into_iter().enumerate() {
+        put(&mut e, 0, i * Q, pitch, -2);
+    }
+    let range = |e: &mut Editor| {
+        let own = ok(e, json!({"op":"ambitus"}))["ambitus"].clone();
+        assert_eq!(own.as_array().unwrap().len(), 1);
+        (own[0]["low"].clone(), own[0]["high"].clone())
+    };
+    assert_eq!(range(&mut e), (json!("D4"), json!("G5")));
+    ok(
+        &mut e,
+        json!({"op":"move","staff":0,"slot":2 * Q,"pitch":11,"delta":1}),
+    );
+    assert_eq!(range(&mut e), (json!("D4"), json!("A5")));
+    let part = ok(&mut e, json!({"op":"ambitus","from":0,"to":2 * Q}));
+    assert_eq!(part["ambitus"][0]["high"], "G4");
+}
+/// MS-143: Ein Bogen von der oberen in die untere Klavierzeile.
+#[test]
+fn ms143_a_slur_reaches_the_other_staff() {
+    let mut e = new(12, "4/4", &["piano"]);
+    put(&mut e, 0, 8 * Q, 9, -2);
+    put(&mut e, 1, 11 * Q, -5, -2);
+    ok(
+        &mut e,
+        json!({"op":"insert","staff":1,"voice":1,"slot":11 * Q,"pitch":-9,"length":-2}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"span","staff":0,"voice":0,"slot":8 * Q,"to":1,"to_voice":1,"last":11 * Q}),
+    );
+    let anchor = |e: &Editor| {
+        let marks = &e.session.document().scores[0].marks;
+        marks
+            .iter()
+            .find(|m| m.kind == MarkKind::Slur)
+            .unwrap()
+            .anchor
+    };
+    let before = anchor(&e);
+    let drop = |e: &mut Editor| {
+        let slur = found(e, "slur")[0].clone();
+        let arcs = slur["arcs"].as_array().unwrap().clone();
+        (arcs.len(), arcs.last().unwrap()[4].as_f64().unwrap())
+    };
+    // Kürzen endet hinter dem Anfang, auch in der anderen Zeile.
+    ok(
+        &mut e,
+        json!({"op":"insert","staff":1,"voice":1,"slot":4 * Q,"pitch":-9,"length":-2}),
+    );
+    let slur = found(&mut e, "slur")[0]["id"].clone();
+    ok(&mut e, json!({"op":"bow","id":slur,"by":-1}));
+    // Eine Notenänderung lässt ihn stehen.
+    assert_eq!(anchor(&e), before);
+    ok(&mut e, json!({"op":"undo"}));
+    // Das Ende liegt eine Zeile tiefer als die obere Mittellinie.
+    let (arcs, end) = drop(&mut e);
+    assert_eq!(arcs, 1);
+    assert!(end > 80., "{end}");
+    ok(
+        &mut e,
+        json!({"op":"breaks","list":[{"bar":2,"kind":"line"}]}),
+    );
+    ok(&mut e, json!({"op":"extend","after":0,"count":2}));
+    assert_eq!(anchor(&e), before);
+    assert!(drop(&mut e).1 > 80.);
+    assert_eq!(heard(&e).len(), 3);
+    let mut again = reopened(&mut e);
+    assert_eq!(anchor(&again), before);
+    assert!(drop(&mut again).1 > 80.);
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut back = Editor::new().unwrap();
+    ok(&mut back, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert!(drop(&mut back).1 > 80.);
+}

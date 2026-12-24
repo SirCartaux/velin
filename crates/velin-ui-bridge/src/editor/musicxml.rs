@@ -665,6 +665,9 @@ fn meters(parts: &[Part<'_>], count: usize) -> Result<Vec<String>> {
                     ("cut", "2/2") => now = "C|".into(),
                     _ => {}
                 }
+                if time.attribute("print-object") == Some("no") {
+                    now.push_str(" frei");
+                }
                 meter::parse(&now).map_err(|_| {
                     let bar = bar + 1;
                     format!("Takt {bar}: Die Taktart {now} wird noch nicht unterstützt.")
@@ -1722,6 +1725,8 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
     // Dateien ohne jeden Balken überlassen ihn dem Programm.
     let beamed = part.voices.values().flatten().flatten();
     let beamed = beamed.into_iter().any(|i| i.beams[0].is_some());
+    // Bogenenden ohne Gegenstück in ihrer Stimme: Name, Zeit, Note, Anfang.
+    let mut loose: Vec<(&str, usize, ObjectId, Option<MarkScope>)> = Vec::new();
     for (&(line, voice), bars) in &part.voices {
         let mut wishes = Vec::new();
         let staff = score.staff_at(part.first + line).ok_or("Zeile fehlt")?.id();
@@ -1729,7 +1734,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
         let scope = MarkScope::Staff { staff_id: staff };
         // Offene Haltebögen: Ende, Tonhöhe und Kopf.
         let mut open: Vec<(usize, WrittenPitch, ObjectId)> = Vec::new();
-        let mut slurs: HashMap<&str, ObjectId> = HashMap::new();
+        let mut slurs: HashMap<&str, (ObjectId, usize)> = HashMap::new();
         let mut glides: HashMap<(&str, &str), ObjectId> = HashMap::new();
         let mut pair: Option<ObjectId> = None;
         for (bar, items) in bars.iter().enumerate() {
@@ -1917,10 +1922,15 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                             signs(work, item, event, scope, grid.anchor(slot)?)?;
                             for (name, starts) in &item.slurs {
                                 if *starts {
-                                    slurs.insert(name, event);
-                                } else if let Some(first) = slurs.remove(name.as_str())
-                                    && first != event
-                                {
+                                    let old = slurs.insert(name, (event, slot));
+                                    loose.extend(old.map(|(e, at)| (&**name, at, e, Some(scope))));
+                                    continue;
+                                }
+                                let Some((first, _)) = slurs.remove(name.as_str()) else {
+                                    loose.push((name, slot, event, None));
+                                    continue;
+                                };
+                                if first != event {
                                     let anchor = MarkAnchor::EventRange { first, last: event };
                                     let none = MarkParameters::None;
                                     work.mark(MarkKind::Slur, anchor, scope, none)?;
@@ -1948,9 +1958,24 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
             };
             beams::adopt(&mut document.scores[0], lane, &wishes)?;
         }
-        if !slurs.is_empty() {
-            work.report.add("Bögen zwischen Zeilen oder Stimmen");
+        let rest = slurs.into_iter();
+        loose.extend(rest.map(|(name, (event, at))| (name, at, event, Some(scope))));
+    }
+    // Was übrig bleibt, reicht in eine andere Zeile oder Stimme.
+    loose.sort_by_key(|l| (l.1, l.3.is_some()));
+    let (starts, mut stops): (Vec<_>, Vec<_>) = loose.into_iter().partition(|l| l.3.is_some());
+    for (name, at, first, scope) in starts {
+        let own = stops.iter().position(|s| s.0 == name && s.1 > at);
+        if let (Some(own), Some(scope)) = (own, scope) {
+            let last = stops.remove(own).2;
+            let anchor = MarkAnchor::EventRange { first, last };
+            work.mark(MarkKind::Slur, anchor, scope, MarkParameters::None)?;
+        } else {
+            work.report.add("Bögen ohne Ende");
         }
+    }
+    if !stops.is_empty() {
+        work.report.add("Bögen ohne Anfang");
     }
     Ok(())
 }
@@ -2446,6 +2471,7 @@ fn write_bar(
             .map(|g| g.count().to_string())
             .collect();
         let open = match (meter.is_classic(), meter.groups()[0].denominator()) {
+            _ if meter.face() == Some("") => "time print-object=\"no\"",
             (false, _) => "time",
             (true, 2) => "time symbol=\"cut\"",
             (true, _) => "time symbol=\"common\"",

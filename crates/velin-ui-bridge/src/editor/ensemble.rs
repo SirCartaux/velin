@@ -393,6 +393,7 @@ pub(super) fn list(doc: &Document, lens: &Lens) -> Value {
     let score = &doc.scores[0];
     let (hide, kept) = place::sparing(doc, lens);
     let above = place::above(doc);
+    let meterless = place::meterless(doc);
     let names = numbered(&score.instruments);
     let rows = score.instruments.iter().zip(names).map(|(part, name)| {
         let sounds = |bar: &usize| {
@@ -402,7 +403,7 @@ pub(super) fn list(doc: &Document, lens: &Lens) -> Value {
         };
         json!({
             "name": name.0, "long": part.long_name, "short": part.short_name,
-            "profile": part.profile_id, "staves": part.staves.len(), "kept": kept.contains(&part.id()), "above": above.contains(&part.id()),
+            "profile": part.profile_id, "staves": part.staves.len(), "kept": kept.contains(&part.id()), "above": above.contains(&part.id()), "meterless": meterless.contains(&part.id()),
             "style": place::style(doc, &part.id()),
             "range": part.playing_range.map(|r| [r.extended.low, r.extended.high].map(|p| p.semitones().numerator() / p.semitones().denominator())),
             "bars": (0..score.measures.len()).filter(sounds).count()
@@ -508,6 +509,7 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
     let mut staves = Vec::new();
     let mut spans = Vec::new();
     let mut groups = Vec::new();
+    let meterless = place::meterless(doc);
     let mut y = 0.;
     // Zeilen eines Instruments stehen dichter beieinander als fremde.
     for (i, part) in shown.iter().enumerate() {
@@ -534,6 +536,9 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
                 "sounds": part.transposition.chromatic_semitones(),
                 "hands": profile(&part.profile_id).is_some_and(|p| p.staves.len() > 1)
             });
+            if meterless.contains(&part.id()) {
+                row["meterless"] = true.into();
+            }
             if let Some(kit) = &part.kit {
                 row["kit"] = kit::describe(kit)?;
             }

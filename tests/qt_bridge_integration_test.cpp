@@ -101,6 +101,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void cleansAndExtendsInstruments();
     void setsLocalKeys();
     void linksPartsToTheScore();
+    void printsMetersAndHeads();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -6495,6 +6496,96 @@ void QtBridgeIntegrationTest::linksPartsToTheScore() {
     QCOMPARE(size(0), 105);
     QCOMPARE(size(1), 100);
 }
+void QtBridgeIntegrationTest::printsMetersAndHeads() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "3/4"},
+                {"title", "Taktarten"},
+                {"ensemble", QJsonArray{"flute", "oboe", "violin", "piano"}}});
+    const auto put = [&](int staff, int slot, int pitch) {
+        bench.send(
+            {{"op", "insert"}, {"staff", staff}, {"slot", slot}, {"pitch", pitch}, {"length", -2}});
+    };
+    for (int i = 0; i < 9; ++i)
+        for (int staff = 0; staff < 3; ++staff)
+            put(staff, i * 2 * E, i + 1);
+    put(3, 0, 8);
+    put(4, 4 * E, -8);
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    const auto state = [&] { return bench.send({{"op", "state"}}); };
+    const auto meter = [&](int staff, int bar) {
+        const auto now = state();
+        const auto id = [](const QJsonValue& own) { return own[QStringLiteral("id")].toString(); };
+        return bench.bridge.part(
+            QStringLiteral("meter/%1/%2")
+                .arg(id(now[QStringLiteral("frame")][QStringLiteral("staves")][staff]),
+                     id(now[QStringLiteral("bars")][bar])));
+    };
+    const auto height = [&](int staff) {
+        const auto boxes = meter(staff, 0)[QStringLiteral("boxes")].toList();
+        return boxes.value(0).toMap()[QStringLiteral("box")].toRectF().height();
+    };
+    const qreal small = height(0);
+    QVERIFY(small > 0);
+
+    // Ein eigenes Druckbild über den Taktartdialog.
+    QMetaObject::invokeMethod(window, "editMeter",
+                              Q_ARG(QVariant, QStringLiteral("5/8 als 3+2/8")));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("meterDialog"));
+    dialog->setProperty("first", 6);
+    dialog->setProperty("last", 7);
+    QTest::qWait(120);
+    bench.shoot(QStringLiteral("dialog"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(state()[QStringLiteral("bars")][6][QStringLiteral("face")].toString(),
+                 QStringLiteral("3+2/8"));
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+
+    // Eine Taktart je Gruppe, dazu Formnoten.
+    bench.send({{"op", "paging"}, {"large", 1}, {"heads", 1}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QTRY_VERIFY(height(0) > 1.7 * small);
+    QCOMPARE(height(1), 0.);
+    bench.shoot(QStringLiteral("large"));
+    bench.send({{"op", "paging"}, {"large", 0}, {"heads", 2}});
+
+    // Die Oboe druckt keine Taktart.
+    QVERIFY(bench.show("ensembleDialog"));
+    auto* ensemble = window->findChild<QObject*>(QStringLiteral("ensembleDialog"));
+    QMetaObject::invokeMethod(ensemble, "select", Q_ARG(QVariant, 1));
+    QTest::qWait(80);
+    QVERIFY(bench.click(QStringLiteral("meterShown")));
+    QTRY_VERIFY(!bench.item(QStringLiteral("meterShown"))->property("chosen").toBool());
+    bench.shoot(QStringLiteral("ensemble"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_COMPARE(height(1), 0.);
+    QCOMPARE(height(0), small);
+
+    // Zwei gewählte Noten verschiedener Zeilen verbindet ein Bogen.
+    window->setProperty("picked", QStringList{QStringLiteral("note/3/0/0"),
+                                              QStringLiteral("note/4/0/%1").arg(4 * E)});
+    QVERIFY(window->property("many").toBool());
+    QVariant done;
+    QMetaObject::invokeMethod(window, "sign", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QStringLiteral("bogen")));
+    QVERIFY(done.toBool());
+    const auto marks = state()[QStringLiteral("marks")].toArray();
+    QCOMPARE(marks.size(), 1);
+    QCOMPARE(marks.at(0)[QStringLiteral("arcs")].toArray().size(), 1);
+    window->setProperty("picked", QStringList());
+    QTest::qWait(80);
+    bench.shoot(QStringLiteral("slur"));
+
+    // Der Ambitus nennt je Instrument die Grenzen.
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("ambitus")));
+    QTRY_VERIFY(bench.item(QStringLiteral("ambitusRows")));
+    QTRY_COMPARE(bench.item(QStringLiteral("ambitusRows"))->property("count").toInt(), 4);
+    bench.shoot(QStringLiteral("ambitus"));
+}
+
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     QtBridgeIntegrationTest test;
