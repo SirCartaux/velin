@@ -72,6 +72,13 @@ fn name(kind: MarkKind) -> &'static str {
         MarkKind::Hairpin => "Gabel",
         MarkKind::RestBreak => "Pausengrenze",
         MarkKind::BarRepeat => "Taktwiederholung",
+        MarkKind::Symbol => "Symbol",
+        MarkKind::Enclosure => "Akkordklammer",
+        MarkKind::Sticking => "Handsatz",
+        MarkKind::Pluck => "Zupfhand",
+        MarkKind::StringNumber => "Saitennummer",
+        MarkKind::Analysis => "Analyse",
+        MarkKind::Figures => "Generalbass",
     }
 }
 /// Alle Zeichen an ihrer Stelle. Ein Bogen nennt auch sein Ende.

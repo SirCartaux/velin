@@ -644,8 +644,9 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             const auto run = piece.toArray();
             const int style = run.at(4).toInt();
             auto face = font(style == 3 ? QStringLiteral("Bravura") : m_frame.face, 100);
-            face.setItalic(style == 1);
-            if (style == 2)
+            // 0 aufrecht, 1 kursiv, 2 fett, 3 Notenschrift, 4 kursiv und fett.
+            face.setItalic(style == 1 || style == 4);
+            if (style == 2 || style == 4)
                 face.setWeight(QFont::DemiBold);
             QPainterPath text;
             text.addText(0, 0, face, run.at(3).toString());

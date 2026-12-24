@@ -75,6 +75,9 @@ pub(super) fn command(
     if grace::command(session, lane, slot, &input)?
         || signs::command(session, lane, slot, end, &input)?
         || links::command(session, lane, slot, end, &input)?
+        || near::command(session, lane, slot, end, &input)?
+        || lines::command(session, lane, slot, end, text)?
+        || harp::command(session, lane, slot, text)?
         || spans::command(session, lane, slot, end, &input)?
     {
         return Ok(());
@@ -240,6 +243,11 @@ pub(super) fn within(marks: Vec<Value>, shown: &[usize]) -> Vec<Value> {
             let staff = usize::try_from(mark["staff"].as_u64()?).ok()?;
             let row = shown.iter().position(|&s| s == staff)?;
             mark["staff"] = row.into();
+            if let Some(foot) = mark["foot"].as_u64().and_then(|f| usize::try_from(f).ok()) {
+                // Fehlt die unterste Zeile im Auszug, steht die Stufe an der obersten.
+                let foot = shown.iter().position(|&s| s == foot).unwrap_or(row);
+                mark["foot"] = foot.into();
+            }
         }
         Some(mark)
     };
@@ -261,7 +269,9 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
     }
     let top = |scope: MarkScope| match scope {
         MarkScope::Instrument { instrument_id } => tops.get(&instrument_id).copied(),
-        MarkScope::Voice { staff_id, .. } => score.staves().position(|s| s.id() == staff_id),
+        MarkScope::Voice { staff_id, .. } | MarkScope::Staff { staff_id } => {
+            score.staves().position(|s| s.id() == staff_id)
+        }
         _ => None,
     };
     let grid = TickGrid::new(score)?;
@@ -296,6 +306,17 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
         if !mark.visible || mark.playback != PlaybackMode::Auto || !mark.style_overrides.is_empty()
         {
             return Err(error.into());
+        }
+        if let (MarkAnchor::TimeSpan { start, end }, MarkKind::TechniqueLine) =
+            (mark.anchor, mark.kind)
+        {
+            let mut line = lines::describe(mark).ok_or(error)?;
+            line["id"] = mark.id().to_string().into();
+            line["staff"] = top(mark.scope).ok_or(error)?.into();
+            line["slot"] = grid.position(start)?.into();
+            line["end"] = grid.position(end)?.into();
+            result.push(line);
+            continue;
         }
         if let (MarkAnchor::TimeSpan { start, end }, MarkKind::Pedal | MarkKind::OctaveLine) =
             (mark.anchor, mark.kind)

@@ -62,6 +62,8 @@ pub struct Outline {
     /// Linker Rand der Köpfe und davor der Vorzeichen.
     pub x: f64,
     pub left: f64,
+    /// Rechter Rand mit versetzten Köpfen und Punkten.
+    pub right: f64,
     /// Oberster und unterster Kopf.
     pub top: f64,
     pub bottom: f64,
@@ -325,6 +327,7 @@ impl<'a> Sheet<'a> {
             row: bar.row,
             x: bar.origin + span.x * SPACE,
             left: bar.origin + span.left * SPACE,
+            right: bar.origin + span.right * SPACE,
             top: span.heads.0 * SPACE,
             bottom: span.heads.1 * SPACE,
         })

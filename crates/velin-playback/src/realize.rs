@@ -325,8 +325,9 @@ impl<'a> Piece<'a> {
                     _ => return Err(unknown),
                 });
             }
-            (MarkKind::Tremolo, MarkParameters::Numeric(n)) if (1..=4).contains(n) => {
-                signs.strokes = *n as u32;
+            // Ein ungemessener Wirbel klingt so dicht wie vier Striche.
+            (MarkKind::Tremolo, MarkParameters::Numeric(n)) if (1..=5).contains(n) => {
+                signs.strokes = (*n as u32).min(4);
             }
             (MarkKind::Breath, MarkParameters::Text(text)) => {
                 let (name, time) = text.split_once(' ').unwrap_or((text, ""));

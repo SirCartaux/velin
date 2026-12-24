@@ -13,6 +13,13 @@ pub(super) struct Change {
     niente: Option<bool>,
     open: Option<u8>,
     tilt: Option<i8>,
+    #[serde(flatten)]
+    reach: Reach,
+}
+/// Neues Ende einer Gabel oder Linie.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub(super) struct Reach {
     /// Neues Ende als Stelle im Stück.
     end: Option<usize>,
     /// Ende um so viele Einsätze weiter.
@@ -184,7 +191,9 @@ fn onsets(score: &Score, grid: &TickGrid<'_>, scope: MarkScope) -> Result<Vec<us
     let mut list = vec![grid.end()];
     for (i, line) in score.staves().enumerate() {
         let inside = match scope {
-            MarkScope::Voice { staff_id, .. } => staff_id == line.id(),
+            MarkScope::Voice { staff_id, .. } | MarkScope::Staff { staff_id } => {
+                staff_id == line.id()
+            }
             MarkScope::Instrument { instrument_id } => score
                 .instrument_at(i)
                 .is_some_and(|p| p.id() == instrument_id),
@@ -202,10 +211,10 @@ fn onsets(score: &Score, grid: &TickGrid<'_>, scope: MarkScope) -> Result<Vec<us
     Ok(list)
 }
 /// Neues Ende nach den Angaben der Anfrage.
-fn target(
+pub(super) fn target(
     score: &Score,
     grid: &TickGrid<'_>,
-    change: &Change,
+    change: &Reach,
     scope: MarkScope,
     to: usize,
 ) -> Result<usize> {
@@ -263,7 +272,7 @@ pub(super) fn change(session: &mut DocumentSession, change: &Change) -> Result<(
         return Err("Diese Gabel ist nicht lesbar.".into());
     };
     let (from, to) = (grid.position(start)?, grid.position(end)?);
-    let wanted = target(score, &grid, change, scope, to)?;
+    let wanted = target(score, &grid, &change.reach, scope, to)?;
     if wanted != to {
         if wanted <= from || wanted > grid.end() {
             return Err("Das Ziel muss nach dem Start liegen.".into());

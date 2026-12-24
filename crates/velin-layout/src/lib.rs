@@ -391,13 +391,19 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
                 0.
             };
             let left = if e.rolled { note.front + 1.3 } else { left };
+            let left = if e.wrapped {
+                left.max(note.front + 0.8)
+            } else {
+                left
+            };
+            let wrap = if e.wrapped { 0.7 } else { 0. };
             let space: &mut (f64, f64) = onsets.entry(e.start).or_default();
             let own = sign::space(e);
             let small = grace::space(note);
             fine |= small != (0., 0.);
             *space = (
                 space.0.max(left).max(own.0).max(small.0),
-                space.1.max(note.room + own.1 + small.1),
+                space.1.max(note.room + own.1 + small.1 + wrap),
             );
         }
     }
@@ -775,7 +781,7 @@ pub struct Entry {
     pub voice: u8,
     /// Signs in their order from the head outwards.
     pub signs: Vec<Sign>,
-    /// Tremolo strokes, 0 to 4.
+    /// Tremolo strokes, 0 to 4, or 5 for a buzz roll.
     pub strokes: u8,
     /// Fingers from the lowest to the highest head.
     pub fingers: Vec<u8>,
@@ -786,6 +792,8 @@ pub struct Entry {
     pub after: Vec<Grace>,
     /// Room for the wave of a rolled chord.
     pub rolled: bool,
+    /// Room for brackets around the whole chord.
+    pub wrapped: bool,
     /// Beams shared with the next event of a two-note tremolo.
     pub pair: u8,
     /// Printed with twice its length, as both notes of such a tremolo.
@@ -1397,6 +1405,7 @@ struct Span {
     x: f64,
     /// Left edge with accidentals, and the heads without signs.
     left: f64,
+    right: f64,
     heads: (f64, f64),
     top: f64,
     bottom: f64,
@@ -2075,6 +2084,11 @@ impl Plan {
                     voice: e.voice,
                     x: self.x(e.start) + note.dx,
                     left: self.x(e.start) - note.front,
+                    right: self.x(e.start)
+                        + note.dx
+                        + 1.2
+                        + 0.6 * f64::from(e.dotted)
+                        + if has_second(e) { 1.06 } else { 0. },
                     heads: e.range(),
                     top: extent.top,
                     bottom: extent.bottom,

@@ -87,6 +87,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void runsJobsWithoutAWindow();
     void logsOnlyOnRequest();
     void shapesBeams();
+    void writesRichTexts();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -3790,6 +3791,17 @@ struct Bench {
         auto* target = item(name);
         if (!target)
             return false;
+        // Was in einem Rollbereich unterhalb des Sichtbaren liegt, wird vorher herangerollt.
+        for (auto* up = target->parentItem(); up; up = up->parentItem()) {
+            if (!up->inherits("QQuickFlickable") ||
+                up->objectName() == QLatin1StringView("scoreArea"))
+                continue;
+            const auto y = target->mapToItem(up, {0, 0}).y();
+            const auto over =
+                std::max(y + target->height() + 8 - up->height(), 0.) + std::min(y, 0.);
+            if (over != 0)
+                up->setProperty("contentY", up->property("contentY").toDouble() + over);
+        }
         const auto at = target->mapToScene({target->width() / 2, target->height() / 2});
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at.toPoint());
         return true;
@@ -5230,6 +5242,144 @@ void QtBridgeIntegrationTest::shapesBeams() {
     bench.shoot("fan");
     command(10, "notenbild zurücksetzen");
     QVERIFY(look(10, "fan").isUndefined() || look(10, "fan").toString() == u"none");
+}
+
+void QtBridgeIntegrationTest::writesRichTexts() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("propertiesOpen", true);
+    for (int i = 0; i < 8; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", 2 * i * E},
+                    {"pitch", 5 + i % 3},
+                    {"length", -2}});
+    QVERIFY(
+        QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}}))));
+    window->setProperty("slot", 0);
+    const auto type = [&](const char* text) {
+        for (const char* c = text; *c != 0; ++c)
+            QTest::keyClick(window, *c);
+    };
+    const auto found = [&](const char* kind) {
+        QJsonArray own;
+        const auto marks = bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray();
+        for (const auto& mark : marks)
+            if (mark[QStringLiteral("kind")] == QLatin1StringView(kind))
+                own.append(mark);
+        return own;
+    };
+    const auto value = [&](const char* kind) {
+        return found(kind).at(0)[QStringLiteral("value")].toString();
+    };
+    // MS-206: Wort ersetzen, Zeile umbrechen, zurückgehen.
+    bench.click("textButton");
+    auto* field = bench.item("textField");
+    QTRY_VERIFY(field->hasActiveFocus());
+    type("sehr zart");
+    QVERIFY(QMetaObject::invokeMethod(field, "select", Q_ARG(int, 5), Q_ARG(int, 9)));
+    type("ruhig");
+    QCOMPARE(field->property("text").toString(), QStringLiteral("sehr ruhig"));
+    // MS-208 und MS-207: auszeichnen und ein Zeichen einsetzen.
+    QVERIFY(QMetaObject::invokeMethod(field, "select", Q_ARG(int, 0), Q_ARG(int, 4)));
+    bench.click("formatItalic");
+    QCOMPARE(field->property("text").toString(), QStringLiteral("*sehr* ruhig"));
+    QVERIFY(field->hasActiveFocus());
+    bench.click("formatItalic");
+    QCOMPARE(field->property("text").toString(), QStringLiteral("sehr ruhig"));
+    QTest::keyClick(window, Qt::Key_B, Qt::ControlModifier);
+    QCOMPARE(field->property("text").toString(), QStringLiteral("**sehr** ruhig"));
+    QTest::keyClick(window, Qt::Key_End);
+    QTest::keyClick(window, Qt::Key_Return, Qt::ShiftModifier);
+    bench.click("formatSymbol");
+    auto* search = bench.item("symbolSearch");
+    QTRY_VERIFY(search->hasActiveFocus());
+    type("viertel");
+    bench.shoot("picker");
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(field->hasActiveFocus());
+    type(" \"so\"");
+    bench.shoot("typing");
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!bench.item("textEntry"));
+    QCOMPARE(value("text"), QStringLiteral("**sehr** ruhig\n{viertel} „so“"));
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(value("text"), QStringLiteral("**sehr** ruhig\n{viertel} \"so\""));
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(found("text").size(), 0);
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+    QCOMPARE(value("text"), QStringLiteral("**sehr** ruhig\n{viertel} „so“"));
+    // MS-207: Kopieren und Einfügen erhält Note und Sonderzeichen in einem Tempo.
+    QVERIFY(QMetaObject::invokeMethod(
+        window, "command", Q_ARG(QVariant, QStringLiteral("tempo {viertel} {coda} 96"))));
+    QCOMPARE(value("tempo"), QStringLiteral("{viertel} {coda} 4=96"));
+    bench.click("textButton");
+    QTRY_VERIFY(field->hasActiveFocus());
+    field->setProperty("text", QStringLiteral("{viertel} {coda}"));
+    QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_End);
+    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+    QCOMPARE(field->property("text").toString(),
+             QStringLiteral("{viertel} {coda}{viertel} {coda}"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!bench.item("textEntry"));
+    // Stufen laufen mit der Leertaste von Schlag zu Schlag.
+    window->setProperty("slot", 0);
+    bench.click("stageButton");
+    QTRY_VERIFY(field->hasActiveFocus());
+    type("I V65/V V7 I");
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(found("analysis").size(), 4);
+    QCOMPARE(found("analysis").at(1)[QStringLiteral("slot")].toInt(), 2 * E);
+    // Eine Linie über drei Noten mit Pfeil.
+    window->setProperty("slot", 2 * E);
+    window->setProperty("rangeEnd", 6 * E);
+    bench.click("lineButton");
+    auto* start = bench.item("lineStart");
+    QTRY_VERIFY(start->hasActiveFocus());
+    type("sul pont.");
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTest::keyClick(window, Qt::Key_Tab);
+    type("ord.");
+    bench.click("line-right-arrow");
+    bench.click("line-style-solid");
+    bench.click("lineBar");
+    bench.shoot("line");
+    QTest::keyClick(window, Qt::Key_Return);
+    const auto line = found("line").at(0);
+    QCOMPARE(line[QStringLiteral("value")].toString(), QStringLiteral("sul pont."));
+    QCOMPARE(line[QStringLiteral("finish")].toString(), QStringLiteral("ord."));
+    QCOMPARE(line[QStringLiteral("right")].toString(), QStringLiteral("arrow"));
+    QCOMPARE(line[QStringLiteral("end")].toInt(), 16 * E);
+    // Symbol, Klammer und Generalbass an der Note.
+    window->setProperty("chosenPart", QString());
+    window->setProperty("rangeEnd", -1);
+    window->setProperty("slot", 8 * E);
+    bench.click("roundButton");
+    QCOMPARE(found("enclosure").size(), 1);
+    bench.click("symbolButton");
+    QTRY_VERIFY(search->hasActiveFocus());
+    type("segno");
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(found("symbol").size(), 1);
+    const auto command = [&](int slot, const char* text) {
+        window->setProperty("slot", slot * E);
+        QVERIFY(
+            QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text))));
+        QCOMPARE(window->property("warning").toString(), QString());
+    };
+    command(10, "generalbass 6 4_");
+    command(12, "handsatz R");
+    command(14, "akkordklammer");
+    command(8, "pedale fis b");
+    command(0, "zupfen p");
+    command(0, "saite 3");
+    command(0, "finger 2");
+    command(0, "akkord 4");
+    bench.shoot("all");
 }
 
 int main(int argc, char** argv) {

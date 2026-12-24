@@ -90,6 +90,11 @@ fn parse(text: &str) -> Result<Option<Wanted>> {
     Ok(Some(match (*name, rest) {
         ("bogen" | "legato" | "legatobogen" | "slur", []) => Wanted::Slur,
         ("ohne", ["zeichen"]) => Wanted::Clear,
+        // Ein ungemessener Wirbel und ein Doppelschlag je Schlag.
+        ("wirbel", []) => Wanted::Sign(MarkKind::Tremolo, MarkParameters::Numeric(5)),
+        ("diddle" | "doppelschläge", []) => {
+            Wanted::Sign(MarkKind::Tremolo, MarkParameters::Numeric(1))
+        }
         ("tremolo", rest) => {
             let strokes = match rest {
                 [] => 3,
@@ -423,9 +428,12 @@ impl Signs {
                 (MarkAnchor::Event { event_id }, parameters) if KINDS.contains(&mark.kind) => {
                     let own = all.events.entry(event_id).or_default();
                     match parameters {
-                        MarkParameters::Numeric(n @ 1..=4) if mark.kind == MarkKind::Tremolo => {
+                        MarkParameters::Numeric(n @ 1..=5) if mark.kind == MarkKind::Tremolo => {
                             own.strokes = *n as u8;
-                            own.names.push(format!("tremolo {n}"));
+                            own.names.push(match n {
+                                5 => "wirbel".into(),
+                                n => format!("tremolo {n}"),
+                            });
                         }
                         MarkParameters::Text(text) if mark.kind != MarkKind::Tremolo => {
                             let name = text.split(' ').next().unwrap_or("");

@@ -86,6 +86,20 @@ pub enum MarkKind {
     BarRepeat,
     /// Haltebogen aus dem Stammteil in den ersten Ton einer späteren Klammer.
     TieIn,
+    /// Zeichen der Musikschrift an einem Ereignis, benannt im Text.
+    Symbol,
+    /// Klammer um einen ganzen Akkord.
+    Enclosure,
+    /// Hand für einen Schlag, R oder L.
+    Sticking,
+    /// Finger der Zupfhand an einem Kopf.
+    Pluck,
+    /// Nummer der Saite an einem Kopf.
+    StringNumber,
+    /// Stufen- oder Funktionsbezeichnung unter dem Instrument.
+    Analysis,
+    /// Ziffern eines Generalbasses unter der Zeile.
+    Figures,
 }
 
 impl MarkKind {
@@ -93,10 +107,17 @@ impl MarkKind {
     #[must_use]
     pub const fn anchor_kind(self) -> MarkAnchorKind {
         match self {
-            Self::Fingering | Self::TieIn => MarkAnchorKind::Head,
-            Self::Articulation | Self::Ornament | Self::Tremolo | Self::Lyric | Self::Breath => {
-                MarkAnchorKind::Event
+            Self::Fingering | Self::TieIn | Self::Pluck | Self::StringNumber => {
+                MarkAnchorKind::Head
             }
+            Self::Articulation
+            | Self::Ornament
+            | Self::Tremolo
+            | Self::Lyric
+            | Self::Breath
+            | Self::Symbol
+            | Self::Enclosure
+            | Self::Sticking => MarkAnchorKind::Event,
             Self::Tie | Self::Glissando | Self::HammerOn => MarkAnchorKind::TwoHeads,
             Self::Slur | Self::TwoNoteTremolo | Self::Arpeggio => MarkAnchorKind::EventRange,
             Self::Dynamic
@@ -108,7 +129,9 @@ impl MarkKind {
             | Self::HarpPedal
             | Self::Fermata
             | Self::RestBreak
-            | Self::BarRepeat => MarkAnchorKind::Position,
+            | Self::BarRepeat
+            | Self::Analysis
+            | Self::Figures => MarkAnchorKind::Position,
             Self::Pedal | Self::OctaveLine | Self::TechniqueLine | Self::Hairpin => {
                 MarkAnchorKind::TimeSpan
             }

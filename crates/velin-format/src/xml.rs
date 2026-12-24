@@ -37,6 +37,11 @@ impl Node {
     pub fn text(&self) -> &str {
         self.text.trim()
     }
+    /// Eigener Text mit allem Leerraum.
+    #[must_use]
+    pub fn raw(&self) -> &str {
+        &self.text
+    }
     /// Erstes Kind dieses Namens.
     #[must_use]
     pub fn child(&self, name: &str) -> Option<&Self> {

@@ -88,6 +88,8 @@ struct Head {
     stops: bool,
     /// Name und Nummer eines Übergangs und ob er hier beginnt.
     glides: Vec<(&'static str, String, bool)>,
+    /// Fingersatz, Zupfhand und Saite.
+    near: near::Found,
 }
 /// Geschriebene Höhe und im Schlagwerk der Schlag dazu.
 #[derive(Clone, Debug)]
@@ -187,6 +189,8 @@ struct Item {
     heads: Vec<Head>,
     lyrics: Vec<Syllable>,
     signs: Vec<String>,
+    /// Symbole, Klammern und Handsatz.
+    extras: near::Found,
     /// Bogennummer und ob er hier beginnt.
     slurs: Vec<(String, bool)>,
     fermata: bool,
@@ -740,6 +744,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
     let mut divisions = 1_usize;
     let mut clefs: Vec<Vec<(usize, Clef)>> = vec![Vec::new(); part.staves];
     let mut wedges: HashMap<String, (usize, Wedge)> = HashMap::new();
+    let mut ropes: HashMap<String, (usize, lines::Spec, LineEnd)> = HashMap::new();
     let mut pedal: Option<usize> = None;
     // Beginn und Länge jeder Taktwiederholung, 0 beendet sie.
     let mut repeats: Vec<Vec<(usize, usize)>> = vec![Vec::new(); part.staves];
@@ -898,6 +903,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                             tied,
                             stops,
                             glides: glides(node),
+                            near: near::read_note(node).1,
                         });
                     }
                 }
@@ -909,7 +915,10 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     if slot >= grid.end()
                         && node.child("direction-type").is_some_and(|t| {
                             !t.children.iter().any(|c| {
-                                matches!(c.name.as_str(), "wedge" | "pedal" | "octave-shift")
+                                matches!(
+                                    c.name.as_str(),
+                                    "wedge" | "pedal" | "octave-shift" | "bracket" | "dashes"
+                                )
                             })
                         })
                     {
@@ -924,8 +933,58 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         work.mark(MarkKind::Tempo, anchor, MarkScope::Default, value)?;
                     }
                     let types = node.all("direction-type").flat_map(|t| &t.children);
+                    let mut worded = false;
+                    let shown = node.number::<usize>("staff").unwrap_or(1);
+                    let line_scope = MarkScope::Staff {
+                        staff_id: staves[shown.clamp(1, part.staves) - 1],
+                    };
+                    let below = node.attribute("placement") == Some("below");
+                    // Text am Anfang oder Ende einer Linie gehört zu ihr.
+                    let lined = node.all("direction-type").any(|t| {
+                        let bracket = t.child("bracket").is_some();
+                        let dashes = t.child("dashes").and_then(|d| d.attribute("type"));
+                        bracket || dashes == Some("stop") && node.child("sound").is_none()
+                    });
                     for own in types {
                         match own.name.as_str() {
+                            "bracket" => {
+                                let number = own.attribute("number").unwrap_or("1").to_owned();
+                                let text = rich::gather(node, fonts::Style::Italic);
+                                let text: String = text.replace('\n', " ");
+                                let tip = lines::tip_of(own);
+                                match own.attribute("type") {
+                                    Some("start") => {
+                                        let line = lines::Spec::import(own, text, below);
+                                        ropes.insert(number, (slot, line, tip));
+                                    }
+                                    Some("stop") => {
+                                        let known = ropes.remove(&number).filter(|r| r.0 < slot);
+                                        let Some((from, mut line, left)) = known else {
+                                            continue;
+                                        };
+                                        line.finish = text;
+                                        let anchor = MarkAnchor::TimeSpan {
+                                            start: grid.anchor(from)?,
+                                            end: grid.anchor(slot)?,
+                                        };
+                                        let kind = MarkKind::TechniqueLine;
+                                        let mut mark = Mark::new(id()?, kind, anchor, work.order)?;
+                                        mark.scope = line_scope;
+                                        mark.parameters = line.parameters()?;
+                                        mark.line = Some(LineData {
+                                            left_end: left,
+                                            right_end: tip,
+                                            ..LineData::default()
+                                        });
+                                        work.marks.push(mark);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            "harp-pedals" => {
+                                let text = MarkParameters::Text(harp::import(own));
+                                work.mark(MarkKind::HarpPedal, anchor, instrument, text)?;
+                            }
                             "dynamics" => {
                                 let name = own.children.first().map_or("", |d| d.name.as_str());
                                 let name = match name {
@@ -982,9 +1041,15 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                     work.mark(MarkKind::Hairpin, anchor, instrument, text)?;
                                 }
                             }
-                            "words" => {
-                                let text = own.text().replace(char::is_control, " ");
-                                let text: String = text.chars().take(120).collect();
+                            "words" | "symbol" => {
+                                if std::mem::replace(&mut worded, true) || lined {
+                                    continue;
+                                }
+                                let base = match (tempo, below) {
+                                    (Some(_), _) => fonts::Style::Bold,
+                                    _ => fonts::Style::Italic,
+                                };
+                                let text = rich::gather(node, base);
                                 let jump = node.child("sound").is_some_and(|s| {
                                     let all = ["fine", "tocoda", "dacapo", "dalsegno"];
                                     all.iter().any(|name| s.attribute(name).is_some())
@@ -1000,7 +1065,6 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                     wedges.insert(format!("dashes {number}"), (slot, wedge));
                                     continue;
                                 }
-                                let below = node.attribute("placement") == Some("below");
                                 let (kind, scope) = match (tempo, below) {
                                     (Some(_), _) => (MarkKind::Text, MarkScope::Default),
                                     (None, true) => (MarkKind::Expression, instrument),
@@ -1068,6 +1132,43 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                             }
                             _ => work.report.add("Weitere Zeichen"),
                         }
+                    }
+                }
+                "figured-bass" => {
+                    // Folgende Spalten beginnen nach der Dauer der vorigen.
+                    let ahead = measure.children[..place].iter().rev();
+                    let ahead = ahead.take_while(|n| n.name == "figured-bass");
+                    let ahead: usize = ahead.filter_map(|n| n.number::<usize>("duration")).sum();
+                    let at = ticks(now + ahead, divisions).map(|t| t + shift);
+                    let Some(at) = at.filter(|a| *a < length) else {
+                        continue;
+                    };
+                    let mut later = measure.children[place..].iter();
+                    let later = later.find(|n| n.name == "note");
+                    let staff = later.and_then(|n| n.number::<usize>("staff")).unwrap_or(1);
+                    if let Some(text) = figures::import_column(node) {
+                        let staff_id = staves[staff.clamp(1, part.staves) - 1];
+                        let anchor = MarkAnchor::Position {
+                            time: grid.anchor(start + at)?,
+                        };
+                        let scope = MarkScope::Staff { staff_id };
+                        let text = MarkParameters::Text(text);
+                        work.mark(MarkKind::Figures, anchor, scope, text)?;
+                    }
+                }
+                "harmony" if figures::import(node).is_some() => {
+                    let offset = node.number::<i64>("offset").unwrap_or(0);
+                    let at = usize::try_from(now as i64 + offset).unwrap_or(0);
+                    let at = ticks(at, divisions).map_or(0, |t| t + shift);
+                    let anchor = MarkAnchor::Position {
+                        time: grid.anchor(start + at.min(length - 1))?,
+                    };
+                    if let Some((text, number)) = figures::import(node) {
+                        let kind = match number {
+                            true => MarkKind::ChordSymbol,
+                            false => MarkKind::Analysis,
+                        };
+                        work.mark(kind, anchor, instrument, MarkParameters::Text(text))?;
                     }
                 }
                 "harmony" => {
@@ -1272,6 +1373,7 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
         ticks,
         ratio,
         look: strokes::read_own(node),
+        extras: near::read_note(node).0,
         beams: ["1", "2"].map(|level| {
             let number = |b: &&Node| b.attribute("number").unwrap_or("1") == level;
             let own = node.all("beam").find(number);
@@ -1332,6 +1434,10 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
             .find_map(|o| o.number::<u8>("tremolo"));
         if let Some(strokes @ 1..=4) = strokes.filter(|_| pair.is_none()) {
             item.signs.push(format!("tremolo {strokes}"));
+        }
+        let mut rolls = notations.all("ornaments").flat_map(|o| o.all("tremolo"));
+        if rolls.any(|t| t.attribute("type") == Some("unmeasured")) {
+            item.signs.push("wirbel".into());
         }
     }
     for lyric in node.all("lyric") {
@@ -1491,6 +1597,10 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                                 let anchor = MarkAnchor::Head { head_id: own };
                                 let none = MarkParameters::None;
                                 work.mark(MarkKind::TieIn, anchor, MarkScope::Default, none)?;
+                            }
+                            for (kind, value) in head.near.iter().filter(|_| k == 0) {
+                                let anchor = MarkAnchor::Head { head_id: own };
+                                work.mark(*kind, anchor, scope, value.clone())?;
                             }
                             for (name, number, starts) in &head.glides {
                                 let key = (*name, number.as_str());
@@ -1695,7 +1805,7 @@ fn write_small(
                 let value = (note.base_value.exponent(), note.dots.count());
                 close(out, place, Some(value));
                 let plain = EventLook::default();
-                strokes::write_look(out, stroke.map(|s| s.2), plain, head.look);
+                strokes::write_look(out, stroke.map(|s| s.2), plain, head.look, false);
                 if place.2 {
                     out.leaf("staff", place.0 + 1);
                 }
@@ -1793,6 +1903,9 @@ fn signs(
         } else {
             work.report.add("Zeichen, die sich widersprechen");
         }
+    }
+    for (kind, value) in &item.extras {
+        work.mark(*kind, anchor, scope, value.clone())?;
     }
     for syllable in &item.lyrics {
         let lyric = MarkParameters::Lyric(syllable.clone());
@@ -1924,6 +2037,7 @@ pub(super) fn export(document: &Document) -> Result<String> {
         repeats: repeats::active(score)?,
         entering: velin_playback::entering(score),
     };
+    near::written(score, &mut index.links);
     for (i, part) in score.instruments.iter().enumerate() {
         if let Some(kit) = &part.kit {
             let all = kit.strokes.iter().map(|s| (s.id(), (i, kit, s)));
@@ -2163,7 +2277,14 @@ fn write_bar(
             }
             moved = true;
             let lane = (k, voice, part.staves.len() > 1);
+            let bass = |out: &mut Out, from: usize, to: usize| -> Result<()> {
+                if voice > 0 {
+                    return Ok(());
+                }
+                basses(out, score, grid, staff.id(), (bar, from, to))
+            };
             if events.is_empty() {
+                bass(out, 0, length)?;
                 out.within("note", |out| {
                     out.line("<rest measure=\"yes\"/>");
                     out.leaf("duration", length);
@@ -2175,16 +2296,54 @@ fn write_bar(
             let mut cursor = 0;
             for event in events {
                 let at = TickGrid::ticks(event.offset)?;
+                bass(out, cursor, at)?;
                 gap(out, at - cursor, lane)?;
+                bass(out, at, at + grid.duration(event)?)?;
                 write_small(out, index, event, GracePlacement::Before, lane)?;
                 note(out, score, grid, index, event, lane)?;
                 write_small(out, index, event, GracePlacement::After, lane)?;
                 cursor = at + grid.duration(event)?;
             }
+            bass(out, cursor, length)?;
             gap(out, length - cursor, lane)?;
         }
     }
     barlines(out, score, grid, bar, false)
+}
+/// Generalbass einer Strecke, vor der Note, unter der er steht.
+fn basses(
+    out: &mut Out,
+    score: &Score,
+    grid: &TickGrid<'_>,
+    staff_id: ObjectId,
+    (bar, from, to): (usize, usize, usize),
+) -> Result<()> {
+    let scope = MarkScope::Staff { staff_id };
+    let mut own = Vec::new();
+    let marks = score.marks.iter().filter(|m| m.kind == MarkKind::Figures);
+    for mark in marks.filter(|m| m.scope == scope) {
+        let (MarkAnchor::Position { time }, MarkParameters::Text(text)) =
+            (mark.anchor, &mark.parameters)
+        else {
+            continue;
+        };
+        let at = grid.position(time)?.checked_sub(grid.bounds()[bar]);
+        if let Some(at) = at.filter(|a| (from..to).contains(a)) {
+            own.push((at, text));
+        }
+    }
+    own.sort_by_key(|o| o.0);
+    if let Some(lead) = own.first().map(|o| o.0 - from).filter(|l| *l > 0) {
+        // Eine leere Spalte überbrückt den Weg bis zur ersten Ziffer.
+        out.line(&format!(
+            "<figured-bass><figure/><duration>{lead}</duration></figured-bass>"
+        ));
+    }
+    for (i, (at, text)) in own.iter().enumerate() {
+        let next = own.get(i + 1).map_or(to, |n| n.0);
+        out.line(&figures::export_column(text, next - at));
+    }
+    Ok(())
 }
 type Place = (usize, usize, bool);
 fn close(out: &mut Out, (staff, voice, many): Place, kind: Option<(i8, u8)>) {
@@ -2291,7 +2450,9 @@ fn note(
                 })?;
             }
             if let Some(head) = head {
-                strokes::write_look(out, stroke.map(|s| s.2), event.look, head.look);
+                let round = linked(event.id()).any(|l| l.0 == "round");
+                let own = stroke.map(|s| s.2);
+                strokes::write_look(out, own, event.look, head.look, round);
             }
             if place.2 {
                 let shown = place.0.saturating_add_signed(event.look.staff.into());
@@ -2323,7 +2484,27 @@ fn note(
                 inner.line(&link.1);
             }
             if let Some(head) = head {
-                linked(head.id()).for_each(|l| inner.line(&l.1));
+                let own = linked(head.id()).filter(|l| l.0 != "technical");
+                own.for_each(|l| inner.line(&l.1));
+                let bracket = linked(event.id()).any(|l| l.0 == "bracket");
+                let height = |h: &&NoteHead| h.sounding.semitones();
+                for (end, kind) in [
+                    (heads.iter().min_by_key(height), "bottom"),
+                    (heads.iter().max_by_key(height), "top"),
+                ] {
+                    if bracket && end.is_some_and(|h| h.id() == head.id()) {
+                        inner.line(&format!("<non-arpeggiate type=\"{kind}\"/>"));
+                    }
+                }
+            }
+            let technical = head.into_iter().flat_map(|h| linked(h.id()));
+            let technical = technical.chain(linked(event.id()).filter(|_| k == 0));
+            let technical: String = technical
+                .filter(|l| l.0 == "technical")
+                .map(|l| l.1.as_str())
+                .collect();
+            if !technical.is_empty() {
+                inner.line(&format!("<technical>{technical}</technical>"));
             }
             if k == 0 {
                 if let Some(pair) = pair {
@@ -2423,7 +2604,10 @@ fn write_signs(
         if let (Some(MarkParameters::Numeric(n)), "ornaments") =
             (tremolo.map(|m| &m.parameters), group)
         {
-            inner.line(&format!("<tremolo type=\"single\">{n}</tremolo>"));
+            inner.line(&match n {
+                5 => "<tremolo type=\"unmeasured\">0</tremolo>".to_owned(),
+                n => format!("<tremolo type=\"single\">{n}</tremolo>"),
+            });
         }
         if !inner.0.is_empty() {
             out.within(group, |out| {
@@ -2478,6 +2662,7 @@ fn directions(
     };
     // Linien in zeitlicher Folge, ein Ende vor dem nächsten Beginn.
     let mut ends = Vec::new();
+    let mut number = 0;
     let pedals: Vec<_> = score
         .marks
         .iter()
@@ -2534,6 +2719,17 @@ fn directions(
                 let change = pedals.iter().any(|p| p.1 == start);
                 let kind = if change { "change" } else { "start" };
                 ends.push((from, 1, line(kind), true, staff));
+            }
+            (MarkKind::TechniqueLine, _, MarkScope::Staff { staff_id }) => {
+                let Some(staff) = part.staves.iter().position(|s| s.id() == staff_id) else {
+                    continue;
+                };
+                number += 1;
+                let below = lines::Spec::read(mark).is_some_and(|s| s.below);
+                if let Some((start, stop)) = lines::export(mark, 1 + number % 16) {
+                    ends.push((to, 0, stop, below, staff + 1));
+                    ends.push((from, 1, start, below, staff + 1));
+                }
             }
             (MarkKind::OctaveLine, &MarkParameters::Numeric(by), MarkScope::Staff { staff_id }) => {
                 let Some(staff) = part.staves.iter().position(|s| s.id() == staff_id) else {
@@ -2602,10 +2798,20 @@ fn directions(
                     }
                     _ => String::new(),
                 };
-                emit(out, &format!("<words>{text}</words>"), false, slot, &sound)?;
+                let base = match (kind, mark.scope) {
+                    (MarkKind::Text, MarkScope::Instrument { .. }) => fonts::Style::Italic,
+                    _ => fonts::Style::Bold,
+                };
+                let MarkParameters::Text(raw) = &mark.parameters else {
+                    continue;
+                };
+                emit(out, &rich::export(raw, base), false, slot, &sound)?;
             }
             MarkKind::Expression => {
-                let body = format!("<words font-style=\"italic\">{text}</words>");
+                let MarkParameters::Text(raw) = &mark.parameters else {
+                    continue;
+                };
+                let body = rich::export(raw, fonts::Style::Italic);
                 emit(out, &body, true, slot, "")?;
             }
             MarkKind::RehearsalMark => {
@@ -2617,10 +2823,43 @@ fn directions(
                 let body = format!("<rehearsal>{text}</rehearsal>");
                 emit(out, &body, false, slot, "")?;
             }
+            MarkKind::HarpPedal => {
+                if let Some(body) = harp::export(&text) {
+                    emit(out, &body, false, slot, "")?;
+                }
+            }
+            MarkKind::Analysis => {
+                let MarkParameters::Text(text) = &mark.parameters else {
+                    continue;
+                };
+                let body = figures::export(text);
+                out.within("harmony placement=\"below\"", |out| {
+                    out.line(&body);
+                    out.leaf("offset", slot - bounds[bar]);
+                    out.leaf("staff", part.staves.len());
+                    Ok(())
+                })?;
+            }
             MarkKind::ChordSymbol => {
                 let MarkParameters::Text(text) = &mark.parameters else {
                     continue;
                 };
+                if ChordSymbol::is_number(text) {
+                    // Die Schreibweise der Eingabe bleibt auch in der Datei.
+                    let text = text.trim();
+                    let size = text.find(|c: char| c.is_ascii_digit()).unwrap_or(0);
+                    let (head, rest) = text.split_at(size + 1);
+                    let (digit, rest) = (&head[size..], escape(rest));
+                    out.within("harmony", |out| {
+                        out.line(&format!(
+                            "<numeral><numeral-root text=\"{head}\">{digit}</numeral-root></numeral>\
+                             <kind text=\"{rest}\">other</kind>"
+                        ));
+                        out.leaf("offset", slot - bounds[bar]);
+                        Ok(())
+                    })?;
+                    continue;
+                }
                 harmony(out, text, part.transposition, slot - bounds[bar])?;
             }
             _ => {}

@@ -2186,3 +2186,509 @@ fn beams_set_by_hand_survive_musicxml() {
             .all(|l| l["beam"] == "auto")
     );
 }
+
+/// Alle Zeichen der Ansicht dieser Art.
+fn found(e: &mut Editor, kind: &str) -> Vec<Value> {
+    let all = state(e)["marks"].as_array().unwrap().clone();
+    all.into_iter().filter(|m| m["kind"] == kind).collect()
+}
+fn write(e: &mut Editor, kind: &str, slot: usize, text: &str) {
+    ok(
+        e,
+        json!({"op":"text","kind":kind,"staff":0,"slot":slot,"text":text}),
+    );
+}
+/// MS-158: Eine Linie über zwei Systeme trägt ihre Texte am richtigen Teil.
+#[test]
+fn ms158_lines_carry_their_texts_across_systems() {
+    let mut e = new(12, "4/4", &["piano"]);
+    for bar in 0..8 {
+        put(&mut e, 0, bar * 4 * Q, 3, 0);
+    }
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":28 * Q,"text":"linie gestrichelt rit. … a tempo"}),
+    );
+    let line = found(&mut e, "line").remove(0);
+    let texts = |line: &Value| -> Vec<(u64, String)> {
+        let runs = line["runs"].as_array().unwrap().iter();
+        runs.map(|r| (r[5].as_u64().unwrap(), r[3].as_str().unwrap().to_owned()))
+            .collect()
+    };
+    assert_eq!(
+        texts(&line),
+        [
+            (0, "rit.".into()),
+            (1, "(rit.)".into()),
+            (1, "a tempo".into())
+        ]
+    );
+    let rows: Vec<_> = line["dashed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d[0].as_u64().unwrap())
+        .collect();
+    assert_eq!(rows, [0, 1]);
+    let id = line["id"].clone();
+    for (style, key) in [
+        ("solid", "strokes"),
+        ("dotted", "strokes"),
+        ("dashed", "dashed"),
+    ] {
+        ok(&mut e, json!({"op":"line","id":id,"style":style}));
+        let line = found(&mut e, "line").remove(0);
+        assert!(!line[key].as_array().unwrap().is_empty(), "{style}");
+        assert_eq!(line["style"], style);
+    }
+    // Der Klang bleibt von der Linie unberührt.
+    assert_eq!(rings(&e).len(), 8);
+}
+/// MS-159: Der Pfeil sitzt am letzten Abschnitt, auch nach dem Verlängern.
+#[test]
+fn ms159_arrow_and_bracket_follow_their_notes() {
+    let mut e = new(12, "4/4", &["piano"]);
+    for bar in 0..8 {
+        put(&mut e, 0, bar * 4 * Q, 3, 0);
+    }
+    put(&mut e, 0, 0, 5, 0);
+    say(&mut e, 0, "pfeil zum Steg");
+    let line = found(&mut e, "line").remove(0);
+    assert_eq!(line["right"], "arrow");
+    let rows = |line: &Value| -> Vec<u64> {
+        line["strokes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s[0].as_u64().unwrap())
+            .collect()
+    };
+    assert_eq!(rows(&line), [0, 0, 0]);
+    ok(&mut e, json!({"op":"line","id":line["id"],"bars":6}));
+    let line = found(&mut e, "line").remove(0);
+    // Zeile 0 trägt nur den Strich, Zeile 1 Strich und Spitze.
+    let mut all = rows(&line);
+    all.sort_unstable();
+    assert_eq!(all, [0, 1, 1, 1]);
+    ok(
+        &mut e,
+        json!({"op":"line","id":line["id"],"right":"hook","left":"circle"}),
+    );
+    say(&mut e, 0, "akkordklammer");
+    let bracket = found(&mut e, "enclosure").remove(0);
+    let strokes = bracket["strokes"].as_array().unwrap();
+    assert_eq!(strokes.len(), 3);
+    let (top, bottom) = (
+        strokes[0][2].as_f64().unwrap(),
+        strokes[0][4].as_f64().unwrap(),
+    );
+    put(&mut e, 0, 0, 9, 0);
+    let bracket = found(&mut e, "enclosure").remove(0);
+    assert!(bracket["strokes"][0][2].as_f64().unwrap() < top);
+    assert_eq!(bracket["strokes"][0][4].as_f64().unwrap(), bottom);
+}
+/// MS-160: Runde Klammern umfassen auch einen später ergänzten Ton.
+#[test]
+fn ms160_round_brackets_enclose_the_whole_chord() {
+    let mut e = new(4, "4/4", &["piano"]);
+    for pitch in [0, 2, 4] {
+        put(&mut e, 0, 0, pitch, -2);
+    }
+    say(&mut e, 0, "einklammern");
+    let reach = |e: &mut Editor| {
+        let own = found(e, "enclosure");
+        assert_eq!(own.len(), 1);
+        let all = own[0]["strokes"].as_array().unwrap().clone();
+        let y = |i: usize| all.iter().map(move |s| s[i].as_f64().unwrap());
+        (y(2).fold(f64::MAX, f64::min), y(4).fold(f64::MIN, f64::max))
+    };
+    let before = reach(&mut e);
+    put(&mut e, 0, 0, 8, -2);
+    let after = reach(&mut e);
+    // Vier Stufen höher sind zwei Linienabstände.
+    assert!((before.0 - after.0 - 2. * velin_layout::SPACE).abs() < 0.01);
+    assert!((before.1 - after.1).abs() < 0.01);
+    say(&mut e, 0, "einklammern");
+    assert!(found(&mut e, "enclosure").is_empty());
+}
+/// MS-161: Ein Symbol hängt an der Note und behält seinen Versatz.
+#[test]
+fn ms161_a_symbol_keeps_its_distance_to_the_note() {
+    let mut e = new(4, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 5, -2);
+    say(&mut e, 0, "symbol segno");
+    let own = found(&mut e, "symbol").remove(0);
+    let part = format!("mark/{}", own["id"].as_str().unwrap());
+    ok(&mut e, json!({"op":"place","part":part,"x":120,"y":-80}));
+    let placed = |e: &mut Editor| state(e)["placements"][&part].clone();
+    let before = placed(&mut e);
+    assert!(!before.is_null());
+    ok(
+        &mut e,
+        json!({"op":"shift","staff":0,"slot":0,"last":0,"target":4 * Q}),
+    );
+    let moved = found(&mut e, "symbol").remove(0);
+    assert_eq!(moved["slot"], 4 * Q);
+    assert_eq!(placed(&mut e), before);
+    assert!(moved["runs"][0][0].as_f64() > own["runs"][0][0].as_f64());
+    assert!(
+        e.request(
+            json!({"op":"expression","staff":0,"slot":4 * Q,"text":"symbol quatsch"})
+                .to_string()
+                .as_bytes()
+        )
+        .get("error")
+        .is_some()
+    );
+    let names = ok(&mut e, json!({"op":"symbols"}));
+    assert!(names.as_array().unwrap().len() >= 80);
+}
+/// MS-176 und MS-177: Register und Harfenpedale.
+#[test]
+fn ms176_ms177_registers_and_harp_pedals() {
+    let mut e = new(4, "4/4", &["flute", "piano"]);
+    for staff in 0..3 {
+        put(&mut e, staff, 0, 5, -2);
+    }
+    for (staff, text) in [(1, "symbol akkordeon"), (2, "symbol bass 8")] {
+        ok(
+            &mut e,
+            json!({"op":"expression","staff":staff,"slot":0,"text":text}),
+        );
+    }
+    let shown = |e: &mut Editor| -> Vec<Value> {
+        let all = found(e, "symbol").into_iter();
+        all.map(|m| m["runs"][0][3].clone()).collect()
+    };
+    assert_eq!(shown(&mut e), ["\u{E8AC}", "\u{E8BB}"]);
+    // Der Auszug zeigt beide Register, der einer anderen Stimme keines.
+    ok(&mut e, json!({"op":"lens","part":1}));
+    assert_eq!(shown(&mut e), ["\u{E8AC}", "\u{E8BB}"]);
+    ok(&mut e, json!({"op":"lens","part":0}));
+    assert_eq!(shown(&mut e), Vec::<Value>::new());
+    let mut e = new(4, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 5, -2);
+    ok(
+        &mut e,
+        json!({"op":"key","first":0,"last":3,"text":"d-dur","notes":"keep"}),
+    );
+    say(&mut e, 0, "pedale b");
+    let value = |e: &mut Editor| found(e, "harp")[0]["value"].as_str().unwrap().to_owned();
+    // D-Dur mit B: D natur, C und F Kreuz, H erniedrigt.
+    assert_eq!(value(&mut e), "0+-0+00");
+    assert_eq!(
+        found(&mut e, "harp")[0]["runs"].as_array().unwrap().len(),
+        8
+    );
+    say(&mut e, 0, "pedale text");
+    let text: Vec<_> = found(&mut e, "harp")[0]["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r[3].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(text.concat(), "D C\u{ED62} B\u{ED60}E F\u{ED62} G A");
+    say(&mut e, 0, "pedale diagramm");
+    assert_eq!(value(&mut e), "0+-0+00");
+}
+/// MS-204 und MS-205: Wirbel, Doppelschlag und Handsatz.
+#[test]
+fn ms204_ms205_rolls_diddles_and_sticking() {
+    let mut e = new(12, "4/4", &["piano"]);
+    for i in 0..40 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    say(&mut e, 0, "wirbel");
+    say(&mut e, Q, "diddle");
+    say(&mut e, 2 * Q, "tremolo 3");
+    let glyphs = serde_json::to_string(&drawn(&e)[0]).unwrap();
+    assert!(
+        ['\u{E22A}', '\u{E220}', '\u{E222}']
+            .iter()
+            .all(|g| glyphs.contains(*g)),
+        "{glyphs}"
+    );
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":39*Q,"text":"handsatz R L L"}),
+    );
+    let hands = found(&mut e, "sticking");
+    assert_eq!(hands.len(), 40);
+    for (i, hand) in hands.iter().enumerate() {
+        assert_eq!(hand["slot"], i * Q);
+        assert_eq!(hand["value"], ["R", "L", "L"][i % 3]);
+    }
+    // Nach einem neuen Zeilenumbruch steht jede Hand wieder über ihrer Note.
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":39*Q,"text":"pedal"}),
+    );
+    let apart = |e: &mut Editor| -> Vec<(Value, f64)> {
+        let state = state(e);
+        let heads: Vec<_> = state["events"].as_array().unwrap().clone();
+        let hands = found(e, "sticking");
+        assert_eq!(found(e, "pedal").len(), 1);
+        assert_eq!(hands.len(), 40);
+        assert!(
+            hands
+                .iter()
+                .all(|h| heads.iter().any(|n| n["slot"] == h["slot"]))
+        );
+        let own = hands.into_iter();
+        own.map(|h| (h["slot"].clone(), h["runs"][0][0].as_f64().unwrap()))
+            .collect()
+    };
+    let before = apart(&mut e);
+    ok(
+        &mut e,
+        json!({"op":"breaks","list":[{"bar":2,"kind":"line"}]}),
+    );
+    let after = apart(&mut e);
+    // Takt 3 beginnt jetzt eine Zeile, seine erste Hand steht weiter links.
+    assert!(after[8].1 < before[8].1);
+    assert_eq!(after[8].0, before[8].0);
+}
+/// MS-206 bis MS-211: Zeilen, Auszeichnung, Symbole und Anführungszeichen.
+#[test]
+fn ms206_to_ms211_rich_texts() {
+    let mut e = new(4, "4/4", &["piano"]);
+    write(&mut e, "text", 0, "sehr zart\nund ruhig");
+    let text = |e: &mut Editor| found(e, "text").remove(0);
+    let own = text(&mut e);
+    assert_eq!(own["runs"].as_array().unwrap().len(), 2);
+    assert!(own["runs"][1][1].as_f64() > own["runs"][0][1].as_f64());
+    assert_eq!(own["runs"][0][0], own["runs"][1][0]);
+    // Drei Auszeichnungen überstehen das Öffnen.
+    write(&mut e, "text", 0, "ein *freies* Wort **96** 1^mo^");
+    let styles = |e: &mut Editor| -> Vec<(String, i64, f64)> {
+        let own = text(e);
+        let runs = own["runs"].as_array().unwrap().iter();
+        runs.map(|r| {
+            (
+                r[3].as_str().unwrap().into(),
+                r[4].as_i64().unwrap(),
+                r[2].as_f64().unwrap(),
+            )
+        })
+        .collect()
+    };
+    let own = styles(&mut e);
+    let find = |name: &str| own.iter().find(|r| r.0 == name).unwrap().clone();
+    assert_eq!((find("freies").1, find("96").1), (0, 4));
+    assert!(find("mo").2 < find("96").2);
+    let mut again = reopened(&mut e);
+    assert_eq!(styles(&mut again), own);
+    // Symbole: Größe ändern lässt die Wörter unberührt.
+    write(&mut e, "text", 0, "nur {viertel} hier");
+    let small = styles(&mut e);
+    write(&mut e, "text", 0, "nur {viertel 200} hier");
+    let large = styles(&mut e);
+    assert_eq!((&small[0], &small[2]), (&large[0], &large[2]));
+    assert!((large[1].2 - 2. * small[1].2).abs() < 1e-9);
+    // Tempo mit Zeichen, unverändert nach dem Lesen.
+    say(&mut e, 0, "tempo Schwungvoll {achtel}{achtel} 120");
+    let tempo = found(&mut e, "tempo").remove(0);
+    assert_eq!(tempo["value"], "Schwungvoll {achtel}{achtel} 4=120");
+    assert!(
+        tempo["runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r[3] == "\u{E1D7}")
+            .count()
+            == 2
+    );
+    // Einmal rückgängig stellt die geraden Anführungszeichen her.
+    write(&mut e, "score", 0, "\"Los\"");
+    let value = |e: &mut Editor| found(e, "score")[0]["value"].clone();
+    assert_eq!(value(&mut e), "„Los“");
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(value(&mut e), "\"Los\"");
+}
+/// MS-221: Drei Rollen am selben Ton.
+#[test]
+fn ms221_left_hand_right_hand_and_string() {
+    let mut e = new(4, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 5, -2);
+    for text in ["finger 2", "zupfen m", "saite 3"] {
+        say(&mut e, 0, text);
+    }
+    let own = |e: &mut Editor, kind: &str| {
+        found(e, kind)
+            .iter()
+            .map(|m| m["value"].clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (own(&mut e, "pluck"), own(&mut e, "string")),
+        (vec![json!("m")], vec![json!("3")])
+    );
+    assert_eq!(state(&mut e)["events"][0]["fingers"], json!([2]));
+    say(&mut e, 0, "saite 2");
+    say(&mut e, 0, "finger");
+    assert_eq!(
+        (own(&mut e, "pluck"), own(&mut e, "string")),
+        (vec![json!("m")], vec![json!("2")])
+    );
+    assert!(state(&mut e)["events"][0]["fingers"].is_null());
+}
+/// MS-225 bis MS-227: Stufen, Nashville-Zahlen und Generalbass.
+#[test]
+fn ms225_to_ms227_analysis_numbers_and_figured_bass() {
+    let mut e = new(4, "4/4", &["piano"]);
+    for i in 0..4 {
+        put(&mut e, 0, i * Q, i as i64, -2);
+    }
+    for (i, text) in ["I", "ii⁶", "V7", "I"].iter().enumerate() {
+        write(&mut e, "analysis", i * Q, text);
+    }
+    let own = found(&mut e, "analysis");
+    let shown: Vec<_> = own
+        .iter()
+        .map(|m| {
+            let runs = m["runs"].as_array().unwrap().iter();
+            runs.map(|r| r[3].as_str().unwrap())
+                .collect::<Vec<_>>()
+                .join("|")
+        })
+        .collect();
+    assert_eq!(shown, ["I", "ii|6", "V|7", "I"]);
+    // Die Ziffer steht höher und kleiner, alle Stufen auf einer Linie unter dem Bass.
+    assert!(own[1]["runs"][1][1].as_f64() < own[1]["runs"][0][1].as_f64());
+    assert!(own.iter().all(|m| m["y"] == own[0]["y"] && m["staff"] == 1));
+    for (i, text) in ["1", "4", "5"].iter().enumerate() {
+        write(&mut e, "chord", i * Q, text);
+    }
+    let means = |e: &mut Editor| {
+        found(e, "chord")
+            .iter()
+            .map(|m| m["means"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(means(&mut e), ["C", "F", "G"]);
+    ok(&mut e, json!({"op":"listen","on":true}));
+    let low = |e: &Editor| {
+        let score = &e.session.document().scores[0];
+        let all = velin_playback::Timeline::piano(score, 0, 1., None)
+            .unwrap()
+            .notes;
+        all.iter().map(|n| n.midi).min().unwrap()
+    };
+    let before = low(&e);
+    ok(
+        &mut e,
+        json!({"op":"key","first":0,"last":3,"text":"d-dur","notes":"up"}),
+    );
+    assert_eq!(means(&mut e), ["D", "G", "A"]);
+    let values: Vec<_> = found(&mut e, "chord")
+        .iter()
+        .map(|m| m["value"].clone())
+        .collect();
+    assert_eq!(values, ["1", "4", "5"]);
+    assert_eq!(low(&e), before + 2);
+    // Generalbass: übereinander, mit Vorzeichen und Haltelinie.
+    write(&mut e, "figures", 0, "#6 4_");
+    let bass = found(&mut e, "figures").remove(0);
+    let runs = bass["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 3);
+    assert!(runs[2][1].as_f64() > runs[1][1].as_f64());
+    assert_eq!(bass["strokes"].as_array().unwrap().len(), 1);
+    let x = |e: &mut Editor| found(e, "figures")[0]["runs"][1][0].as_f64().unwrap();
+    let from = x(&mut e);
+    ok(
+        &mut e,
+        json!({"op":"shift","staff":0,"slot":0,"last":3*Q,"target":4 * Q}),
+    );
+    let bass = found(&mut e, "figures").remove(0);
+    assert_eq!(bass["slot"], 4 * Q);
+    assert!(x(&mut e) > from);
+    assert!(
+        e.request(
+            json!({"op":"text","kind":"figures","staff":0,"slot":0,"text":"sechs"})
+                .to_string()
+                .as_bytes()
+        )
+        .get("error")
+        .is_some()
+    );
+}
+/// Alles Neue übersteht den Weg über MusicXML.
+#[test]
+fn texts_lines_and_figures_survive_musicxml() {
+    let mut e = new(4, "4/4", &["piano"]);
+    for i in 0..8 {
+        put(&mut e, 0, i * Q, 2, -2);
+    }
+    put(&mut e, 0, 0, 5, -2);
+    for text in [
+        "einklammern",
+        "zupfen p m",
+        "saite 5 2",
+        "finger 1 3",
+        "symbol coda unten",
+        "handsatz L",
+        "pedale fis b",
+    ] {
+        say(&mut e, 0, text);
+    }
+    say(&mut e, Q, "akkordklammer");
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":Q,"end":5*Q,"text":"linie gepunktet unten haken zart … frei"}),
+    );
+    write(&mut e, "text", 0, "ein *freies* Wort\n**96** {segno 150}");
+    write(&mut e, "expression", 2 * Q, "*nicht* eilen");
+    for (i, text) in ["I", "V65/V", "bVII", "Sp"].iter().enumerate() {
+        write(&mut e, "analysis", i * Q, text);
+    }
+    write(&mut e, "chord", Q, "b7");
+    write(&mut e, "chord", 2 * Q, "2-7/5");
+    write(&mut e, "figures", 0, "6 4");
+    write(&mut e, "figures", E, "5 #3_");
+    let kinds = [
+        "enclosure",
+        "pluck",
+        "string",
+        "symbol",
+        "sticking",
+        "harp",
+        "line",
+        "text",
+        "expression",
+        "analysis",
+        "chord",
+        "figures",
+    ];
+    let told = |e: &mut Editor| -> Vec<Value> {
+        let mut all = Vec::new();
+        for kind in kinds {
+            for m in found(e, kind) {
+                all.push(json!([
+                    kind,
+                    m["slot"],
+                    m["end"],
+                    m["value"],
+                    m["next"],
+                    m["finish"],
+                    m["style"],
+                    m["right"],
+                    m["below"]
+                ]));
+            }
+        }
+        all.sort_by_key(Value::to_string);
+        all
+    };
+    let before = told(&mut e);
+    assert_eq!(before.len(), 20, "{before:#?}");
+    let xml = musicxml::export(e.session.document()).unwrap();
+    let node = velin_format::xml::parse(&xml).unwrap();
+    let (mut again, report) = musicxml::import(&node).unwrap();
+    assert_eq!(report, Vec::<String>::new());
+    let after = told(&mut again);
+    for (a, b) in before.iter().zip(&after) {
+        assert_eq!(a, b);
+    }
+    assert_eq!(before.len(), after.len());
+    assert_eq!(state(&mut again)["events"][0]["fingers"], json!([1, 3]));
+}

@@ -46,9 +46,13 @@ fn parse(text: &str) -> Result<Option<Wanted>> {
         _ => return Ok(None),
     }))
 }
-type Chord<'a> = (usize, usize, &'a Event, &'a [NoteHead]);
+pub(super) type Chord<'a> = (usize, usize, &'a Event, &'a [NoteHead]);
 /// Alle Akkorde einer Stimme mit Beginn und Ende.
-fn chords<'a>(score: &'a Score, grid: &TickGrid<'_>, lane: Lane) -> Result<Vec<Chord<'a>>> {
+pub(super) fn chords<'a>(
+    score: &'a Score,
+    grid: &TickGrid<'_>,
+    lane: Lane,
+) -> Result<Vec<Chord<'a>>> {
     let line = score.staff_at(lane.staff);
     let line = line.ok_or("Diese Notenzeile gibt es nicht.")?;
     let mut list = Vec::new();

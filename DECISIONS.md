@@ -634,6 +634,16 @@ Noten auf der Nachbarzeile behalten Zeile, Stimme und Klang. Nur ihre Darstellun
 
 Neigung und Fächer gelten für den ganzen Balken, gleich welche seiner Noten gewählt ist. MusicXML nennt jeden Balken ausdrücklich. Beim Lesen merkt sich Vélin nur, was von der Automatik abweicht.
 
+### DEC-0078 — Texte, Linien und Zeichen an Noten
+
+Ausgezeichnete Texte bleiben eine einzige Zeichenkette mit wenigen Marken. Nicht geschlossene Marken bleiben sichtbare Buchstaben. So gehen Kopieren, Suchen, Rückgängig und alte Dateien ohne Sonderweg. Musikzeichen stehen mit Namen im Text, nicht als Code der Schrift.
+
+Symbole, Klammern, Handsatz, Zupfhand und Saitennummer hängen am Einsatz oder Kopf und wandern mit ihm. Stufen und Ziffern hängen an der Zeit, weil sie auch ohne Note stehen dürfen. Beim Verschieben eines Bereichs nimmt Vélin die Ziffern des Generalbasses mit.
+
+Nashville-Zahlen werden erst beim Klingen in Akkorde übersetzt. Ein Tonartwechsel lässt sie deshalb unverändert.
+
+MusicXML kennt keinen Text für die Fortsetzung einer Linie, keinen Kreis als Ende und keine Linie ohne Strich. Auch die Wahl zwischen Text und Diagramm bei Harfenpedalen geht dort verloren. Im eigenen Format bleibt alles erhalten.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -128,6 +128,16 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | „Fächer“, `/fächer auf`, `/fächer zu`, `/fächer aus` | Balken, die für ein Accelerando auseinander- oder für ein Ritardando zusammenlaufen. |
 | „Zeile darunter“ und „Zeile darüber“, `/zeile darunter`, `/eigene zeile` | Zeigt Noten auf der anderen Klavierzeile. Der Balken liegt dann zwischen beiden Zeilen. |
 | „Zählzeiten zeigen“ oder `/zählzeiten` | Teilt und bindet gewählte Werte so, dass die Zählzeiten der Taktart sichtbar sind. |
+| „Text“ (X) mit Formatleiste | ⌘I kursiv, ⌘B fett, ⌘. hochgestellt, ⌘J Musikzeichen, ⇧⏎ neue Zeile. Als Schreibweise gelten auch `*kursiv*`, `**fett**`, `^hoch^`, `{viertel}` und `{segno 150}`. Gerade Anführungszeichen werden typografisch, ⌘Z stellt sie zurück. |
+| „Symbol …“ oder `/symbol coda` | Hängt eines von 80 Zeichen der Musikschrift an die Note, auch Akkordeonregister. „Zeichen suchen“ findet sie nach Namen. |
+| „Linie“, `/linie gestrichelt rit. … a tempo`, `/pfeil zum Steg` | Linie mit Text am Anfang, in jeder weiteren Zeile und am Ende. Doppelklick öffnet Strich, Enden, Lage und Länge, ⌥← und ⌥→ ändern die Länge. |
+| „( )“ und „[ :“, `/einklammern`, `/akkordklammer` | Klammern um oder vor dem ganzen Akkord. Später ergänzte Töne liegen mit darin. |
+| „Stufe“ oder `/analyse V7` | Stufen und Funktionen unter dem System, die Leertaste führt zum nächsten Schlag. |
+| `/generalbass 6 4_` | Ziffern übereinander, `_` hält eine Ziffer bis zum Taktende. Die Spalte bleibt an ihrem Basston. |
+| `/akkord 4`, `/akkord b7` | Nashville-Zahlen. Sie bleiben beim Tonartwechsel stehen und klingen in der neuen Tonart. |
+| `/handsatz R L`, `/wirbel`, `/diddle` | Handsatz über die Auswahl, ungemessener Wirbel und Doppelschläge. |
+| `/zupfen p i m`, `/saite 3` | Zupfhand und Saitennummer, unabhängig vom Fingersatz. |
+| `/pedale`, `/pedale fis b`, `/pedale text`, `/pedale diagramm` | Harfenpedale aus der Tonart oder nach Angabe, als Diagramm oder Text. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

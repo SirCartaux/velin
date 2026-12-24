@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Texte und Linien (DEC-0078): `editor/{rich, symbols, near, lines, harp, figures}.rs`, Anfragen `symbols` und `line`, in der Oberfläche `symbolPicker`, `linePanel` und `formatBar`. Fenstertest `writesRichTexts`. Knöpfe im Panel rollt `Bench::click` vorher ins Bild.
 - Balken (DEC-0077): `velin_layout::{beams, crosses, Side, Cross}`, `MeasureCache::update_joined`, `editor/beams.rs`, `EventLook::{tilt, fan, staff}`, `Editor::gaps`, Werkzeug `regroup` in `phrase.rs`. Fenstertest `shapesBeams`.
 - Bildschirmklavier und Voreinstellungen (DEC-0076): `pianoPanel`, `settingsDialog`, `habits`/`recall`/`resetHabits` in `Main.qml`, Anfrage `prefer`, `velin_notation::pitch_name`, `AutoSave::delay`. Fenstertests `playsTheScreenPiano`, `keepsPreferences`.
 - Ansichten und Takte (DEC-0075): `editor/lens.rs` (`parts`, `voice`, `flow`), `editor/bars.rs` (`splitbar`, `joinbars`, `lasting`), Anfrage `folder`, `ScorePage::setViewport` mit `across`. Fenstertests `arrangesPagesAndZoom`, `showsChosenInstruments`, `dividesBars`, `worksWithoutAMouse`, `writesByClicking`, `survivesBeingKilled`, `printsWhatItShows`.

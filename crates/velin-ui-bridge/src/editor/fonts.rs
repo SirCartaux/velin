@@ -34,6 +34,8 @@ pub(super) enum Style {
     Bold = 2,
     /// Bravura, für Vorzeichen in Akkordsymbolen.
     Music = 3,
+    /// Kursiv und fett.
+    Slanted = 4,
 }
 /// Fertig gesetzte Textstücke als `[x, y, Größe, Text, Schnitt]`.
 #[derive(Default)]
@@ -54,6 +56,7 @@ impl Runs {
             let glyph = match c {
                 '♭' => '\u{ED60}',
                 '♯' => '\u{ED62}',
+                '♮' => '\u{ED61}',
                 _ => {
                     part.push(c);
                     continue;
@@ -76,7 +79,10 @@ impl Runs {
 }
 /// Fette Schrift läuft etwas breiter.
 pub(super) fn width(text: &str, size: f64, style: Style) -> f64 {
-    let wide = if style == Style::Bold { 1.07 } else { 1. };
+    let wide = match style {
+        Style::Bold | Style::Slanted => 1.07,
+        _ => 1.,
+    };
     serif(text, size) * wide
 }
 /// Breite in Seiteneinheiten bei `size`.
@@ -102,6 +108,21 @@ pub(super) fn serif(text: &str, size: f64) -> f64 {
         // Vorzeichen kommen aus der Notenschrift.
         '♭' => 270,
         '♯' => 300,
+        '♮' => 200,
+        '„' | '“' | '”' => 380,
+        '’' | '‘' | '‚' => 200,
+        '–' => 470,
+        '…' => 760,
+        '·' => 270,
+        '°' => 330,
+        'á' | 'à' | 'â' | 'ã' | 'å' => 480,
+        'é' | 'è' | 'ê' | 'ë' => 460,
+        'í' | 'ì' | 'î' | 'ï' => 264,
+        'ó' | 'ò' | 'ô' | 'õ' | 'ø' => 495,
+        'ú' | 'ù' | 'û' => 535,
+        'ñ' => 540,
+        'ç' => 440,
+        'É' | 'È' => 540,
         _ => 640,
     };
     text.chars().map(|c| f64::from(width(c))).sum::<f64>() * size / 1000.

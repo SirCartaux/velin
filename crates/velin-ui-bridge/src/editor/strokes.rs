@@ -185,7 +185,13 @@ pub(super) fn write_link(out: &mut Out, part: usize, stroke: &Stroke, kit: &Kit)
     out.line(&format!("<instrument id=\"{id}\"/>"));
 }
 /// Hals und Kopfform, hinter Wert und Teilung.
-pub(super) fn write_look(out: &mut Out, stroke: Option<&Stroke>, look: EventLook, head: HeadLook) {
+pub(super) fn write_look(
+    out: &mut Out,
+    stroke: Option<&Stroke>,
+    look: EventLook,
+    head: HeadLook,
+    round: bool,
+) {
     let own = stroke.map_or(StrokeStem::Auto, |s| s.stem);
     let bare = look.slash == SlashLook::Beat;
     match (look.stem, own) {
@@ -205,9 +211,10 @@ pub(super) fn write_look(out: &mut Out, stroke: Option<&Stroke>, look: EventLook
         .color
         .map(|c| format!(" color=\"{}\"", look::hex(c)))
         .unwrap_or_default();
-    if name.is_some() || !color.is_empty() {
+    if name.is_some() || !color.is_empty() || round {
         let name = name.unwrap_or("normal");
-        out.line(&format!("<notehead{color}>{name}</notehead>"));
+        let round = if round { " parentheses=\"yes\"" } else { "" };
+        out.line(&format!("<notehead{color}{round}>{name}</notehead>"));
     }
 }
 /// Ausdrücklich gezeigtes Vorzeichen, hinter den Punkten.

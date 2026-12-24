@@ -204,7 +204,8 @@ impl<'a> Context<'a> {
                     }
                 }
                 // Heads store what sounds, the line only moves their place.
-                MarkAnchor::TimeSpan { .. } if mark.kind == MarkKind::OctaveLine => {}
+                MarkAnchor::TimeSpan { .. }
+                    if matches!(mark.kind, MarkKind::OctaveLine | MarkKind::TechniqueLine) => {}
                 MarkAnchor::Position { time } => {
                     let i = point(time)?;
                     if omitted(i) {
@@ -217,7 +218,10 @@ impl<'a> Context<'a> {
                             | MarkKind::Expression
                             | MarkKind::RehearsalMark
                             | MarkKind::RestBreak
-                            | MarkKind::BarRepeat,
+                            | MarkKind::BarRepeat
+                            | MarkKind::HarpPedal
+                            | MarkKind::Analysis
+                            | MarkKind::Figures,
                             _,
                         ) => {}
                         (MarkKind::ChordSymbol, _) => chords.push((i, mark)),

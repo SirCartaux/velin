@@ -319,6 +319,7 @@ impl Editor {
         let later = form::later(score, &grid);
         let mut signs = signs::Signs::read(score)?;
         let mut links = links::Links::read(score)?;
+        let mut near = near::Near::read(score);
         fonts::choose(place::format(doc, &self.lens).plain);
         let texts = lyrics::Texts::read(score);
         let octaves = spans::Octaves::read(score, &grid)?;
@@ -462,6 +463,8 @@ impl Editor {
                     let steps = heights.iter().map(|&h| middle - h as i8 + lower);
                     let steps: Vec<i8> = steps.collect();
                     links.visit(e, &steps, row, velin_layout::End { slot, voice });
+                    near.visit(e, &steps, row, velin_layout::End { slot, voice });
+                    own.names.extend(near.names(e.id()));
                     let fingers = match &e.kind {
                         EventKind::Chord { heads } => signs.fingers(heads),
                         EventKind::Rest(_) => Vec::new(),
@@ -528,6 +531,7 @@ impl Editor {
                     };
                     look::dress(e, &mut entry);
                     links.dress(e.id(), &mut entry);
+                    near.dress(e.id(), &mut entry);
                     entries.push(entry);
                 }
                 entries.sort_by_key(|e| (e.voice, e.start));
@@ -542,11 +546,11 @@ impl Editor {
         repeats::blank(&labels, &mut bars);
         labels.extend(form::labels(score, &grid));
         form::barlines(score, &grid, &mut bars);
-        for mark in labels.iter().filter(|m| m["kind"] == "chord") {
+        for (mark, width) in labels.iter().filter_map(|m| Some((m, labels::needed(m)?))) {
             let place = |key: &str| mark[key].as_u64().unwrap_or(0) as usize;
             let bar = grid.locate(place("slot"))?.0;
             let tick = place("slot") - grid.bounds()[bar];
-            let width = labels::chord_width(mark).ceil() as u16;
+            let width = width.ceil() as u16;
             let label = (place("staff"), u32::try_from(tick)?, width);
             bars[bar].labels.push(label);
         }
@@ -612,6 +616,7 @@ impl Editor {
         sheet.reserve_counts();
         let mut marks = signs.slurs(&mut sheet);
         marks.extend(links.draw(&sheet));
+        marks.extend(near.draw(&mut sheet));
         marks.extend(lyrics::arrange(score, &texts, &mut sheet, &shown)?);
         marks.extend(labels);
         let below: Vec<_> = score

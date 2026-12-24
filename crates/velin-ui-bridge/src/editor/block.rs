@@ -65,7 +65,7 @@ fn class(kind: MarkKind) -> Option<&'static str> {
         MarkKind::Lyric => "lyric",
         MarkKind::Dynamic | MarkKind::Hairpin | MarkKind::Expression => "dynamic",
         MarkKind::ChordSymbol => "chord",
-        MarkKind::Text => "text",
+        MarkKind::Text | MarkKind::Analysis | MarkKind::Figures | MarkKind::TechniqueLine => "text",
         MarkKind::Articulation
         | MarkKind::Ornament
         | MarkKind::Tremolo
@@ -75,6 +75,12 @@ fn class(kind: MarkKind) -> Option<&'static str> {
         | MarkKind::Arpeggio
         | MarkKind::Slur
         | MarkKind::Pedal
+        | MarkKind::Symbol
+        | MarkKind::Enclosure
+        | MarkKind::Sticking
+        | MarkKind::Pluck
+        | MarkKind::StringNumber
+        | MarkKind::HarpPedal
         | MarkKind::OctaveLine => "sign",
         _ => return None,
     })

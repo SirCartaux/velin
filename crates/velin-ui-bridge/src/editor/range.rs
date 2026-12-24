@@ -2,8 +2,10 @@
 use super::{Editor, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use velin_command::{PianoClip, move_range, remove_range};
-use velin_model::{Lane, TickGrid};
+use velin_command::{
+    CommandGroup, EditCommand, PianoClip, SetMarksCommand, move_range, remove_range,
+};
+use velin_model::{Lane, Mark, MarkAnchor, MarkKind, MarkScope, Score, TickGrid};
 
 #[derive(Deserialize)]
 pub(super) struct Cut {
@@ -91,12 +93,65 @@ impl Editor {
             }
         };
         if to != shift.lane || target != first {
-            super::execute_visible(&mut self.session, Box::new(command))?;
+            let mut steps: Vec<Box<dyn EditCommand>> = Vec::new();
+            let metadata = command.metadata();
+            let basses = basses(score, shift, to.staff, target)?;
+            steps.push(Box::new(command));
+            if let Some(basses) = basses {
+                steps.push(Box::new(basses));
+            }
+            let group = CommandGroup::new(metadata, steps)?;
+            super::execute_visible(&mut self.session, Box::new(group))?;
         }
         Ok(
             json!({"staff": to.staff, "voice": to.voice, "slot": target, "last": target + last - first}),
         )
     }
+}
+
+/// Ziffern eines Generalbasses bleiben an ihrem Basston. Am Ziel ersetzen sie
+/// vorhandene.
+fn basses(
+    score: &Score,
+    shift: &Shift,
+    staff: usize,
+    target: usize,
+) -> Result<Option<SetMarksCommand>> {
+    if !score.marks.iter().any(|m| m.kind == MarkKind::Figures) {
+        return Ok(None);
+    }
+    let grid = TickGrid::new(score)?;
+    let missing = "Diese Notenzeile gibt es nicht.";
+    let line = score.staff_at(shift.lane.staff).ok_or(missing)?;
+    let (bar, offset) = grid.locate(shift.last)?;
+    let own = shift.lane.at(line, bar)?.iter();
+    let last = own.into_iter().find(|e| e.offset == offset);
+    let end = shift.last + last.map_or(Ok(1), |e| grid.duration(e))?;
+    let scope = |id| MarkScope::Staff { staff_id: id };
+    let (from, to) = (
+        scope(line.id()),
+        scope(score.staff_at(staff).ok_or(missing)?.id()),
+    );
+    let mut list = score.marks.clone();
+    let mut moved = Vec::new();
+    for mark in &mut list {
+        let (MarkKind::Figures, MarkAnchor::Position { time }) = (mark.kind, mark.anchor) else {
+            continue;
+        };
+        let at = grid.position(time)?;
+        if mark.scope == from && (shift.slot..end).contains(&at) {
+            mark.scope = to;
+            let time = grid.anchor(target + at - shift.slot)?;
+            mark.anchor = MarkAnchor::Position { time };
+            moved.push((mark.id(), mark.anchor));
+        }
+    }
+    let covered = |m: &Mark| {
+        let own = moved.iter().any(|(id, _)| *id == m.id());
+        !own && m.scope == to && moved.iter().any(|(_, at)| *at == m.anchor)
+    };
+    list.retain(|m| m.kind != MarkKind::Figures || !covered(m));
+    Ok((!moved.is_empty()).then(|| SetMarksCommand::new(score.id(), list)))
 }
 
 #[cfg(test)]

@@ -259,6 +259,11 @@ thread_local! {
 pub fn use_english_names(on: bool) {
     ENGLISH.set(on);
 }
+/// Ob dieser Faden englische Namen schreibt.
+#[must_use]
+pub fn english_names() -> bool {
+    ENGLISH.get()
+}
 /// Deutscher Tonname mit Oktavnummer, C4 entspricht MIDI 60.
 ///
 /// Die natürliche siebte Stufe heißt H, ihre einfache Erniedrigung B.

@@ -7,14 +7,17 @@ mod clefs;
 mod compare;
 mod ensemble;
 mod expression;
+mod figures;
 mod files;
 mod fonts;
 mod form;
 mod grace;
+mod harp;
 mod key;
 mod kit;
 mod labels;
 mod lens;
+mod lines;
 mod links;
 mod look;
 mod lyrics;
@@ -24,6 +27,7 @@ mod meter;
 mod midi;
 mod mixer;
 mod musicxml;
+mod near;
 mod notes;
 mod phrase;
 mod place;
@@ -31,10 +35,12 @@ mod range;
 mod recovery;
 mod repeats;
 mod rests;
+mod rich;
 mod signs;
 mod sounds;
 mod spans;
 mod strokes;
+mod symbols;
 mod texts;
 mod time;
 mod transport;
@@ -221,6 +227,10 @@ enum Request {
     Count(place::Count),
     /// Bild oder Länge einer Gabel.
     Wedge(wedges::Change),
+    /// Texte, Enden oder Länge einer freien Linie.
+    Line(lines::Change),
+    /// Alle benannten Zeichen der Musikschrift.
+    Symbols,
     /// Löscht ein Zeichen nach seiner Kennung.
     Remove {
         id: String,
@@ -526,6 +536,7 @@ impl Editor {
             | Request::Recorded { .. }
             | Request::Meters
             | Request::Instruments
+            | Request::Symbols
             | Request::Catalog { .. }
             | Request::Lens(_)
             | Request::Page => return Err("Nur über die Sicherung verfügbar.".into()),
@@ -693,6 +704,7 @@ impl Editor {
             Request::Place(place) => place::set(&mut self.session, &self.lens, &place)?,
             Request::Remove { id } => place::discard(&mut self.session, &id)?,
             Request::Wedge(change) => wedges::change(&mut self.session, &change)?,
+            Request::Line(change) => lines::change(&mut self.session, &change)?,
             Request::Expression {
                 lane,
                 slot,
@@ -913,6 +925,7 @@ impl Editor {
                 Value::Null
             }
             Request::Instruments => ensemble::list(self.session.document(), &self.lens),
+            Request::Symbols => symbols::list(),
             Request::Catalog { text } => ensemble::catalog(&text),
             Request::Page => self.attach_page(),
             Request::Lens(look) => {

@@ -44,8 +44,20 @@ fn chord(mark: &Value, x: f64, y: f64) -> (fonts::Runs, f64) {
 pub(super) fn chord_width(mark: &Value) -> f64 {
     chord(mark, 0., 0.).1
 }
+fn text_of(mark: &Value) -> &str {
+    mark["value"].as_str().unwrap_or("")
+}
+/// Breite, die ein Zeichen unter oder über seiner Note mindestens braucht.
+pub(super) fn needed(mark: &Value) -> Option<f64> {
+    Some(match mark["kind"].as_str()? {
+        "chord" => chord_width(mark),
+        "analysis" => figures::analysis_width(text_of(mark)),
+        "figures" => figures::column_width(text_of(mark)),
+        _ => return None,
+    })
+}
 fn expression_width(mark: &Value) -> f64 {
-    fonts::serif(mark["value"].as_str().unwrap_or(""), TEXT)
+    rich::width(text_of(mark), TEXT, fonts::Style::Italic)
 }
 
 /// Ergänzt je Zeichen `y`, bei Gabeln je System in `rows`. `below` nennt die
@@ -83,7 +95,9 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
                 let width = expression_width(mark);
                 let from = (x + shift).min(sheet.edges(row).1 - width).max(60.);
                 starts.push(from);
-                wide.push((staff, row, (from, from + width), room(1.4)));
+                let more = rich::drop(text_of(mark), TEXT);
+                let (up, down) = room(1.4);
+                wide.push((staff, row, (from, from + width), (up, down + more)));
             }
             Some("hairpin") => {
                 let half = number(mark, "open") as f64 / 20. * SPACE;
@@ -125,9 +139,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
             Some("expression") => {
                 let y = lines[&(staff, row)];
                 let from = starts.next().unwrap_or(x);
-                let mut runs = fonts::Runs::default();
-                let text = mark["value"].as_str().unwrap_or("");
-                runs.add(text, (from, y), TEXT, fonts::Style::Italic);
+                let runs = rich::block(text_of(mark), (from, y), TEXT, fonts::Style::Italic);
                 mark["x"] = from.into();
                 mark["y"] = y.into();
                 mark["runs"] = runs.0.into();
@@ -150,6 +162,11 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
             _ => {}
         }
     }
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "line") {
+        lines::draw(mark, sheet);
+    }
+    basses(marks, sheet);
+    stages(marks, sheet);
     pedals(marks, sheet);
     chords(marks, sheet);
     for mark in marks.iter_mut() {
@@ -160,11 +177,12 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
                 fonts::Style::Bold
             };
             let text = mark["value"].as_str().unwrap_or("").to_owned();
-            let width = fonts::width(&text, TEXT, style);
-            let (staff, row, x, y) = over(mark, sheet, width, (38., 13., 4.));
-            sheet.take(staff, row, (x, x + width), true, y - 13.);
-            let mut runs = fonts::Runs::default();
-            runs.add(&text, (x, y), TEXT, style);
+            let width = rich::width(&text, TEXT, style);
+            // Die letzte Zeile steht auf der Grundlinie, frühere darüber.
+            let more = rich::drop(&text, TEXT);
+            let (staff, row, x, y) = over(mark, sheet, width, (38., 13. + more, 4.));
+            sheet.take(staff, row, (x, x + width), true, y - 13. - more);
+            let runs = rich::block(&text, (x, y - more), TEXT, style);
             mark["runs"] = runs.0.into();
         }
     }
@@ -299,7 +317,7 @@ fn tempo(marking: &velin_playback::tempo::Marking, x: f64) -> (fonts::Runs, f64)
             Some(velin_playback::tempo::Change::Primo) => marking.text(),
             _ => marking.words.clone(),
         };
-        x = runs.add(&text, (x, 0.), 18., fonts::Style::Bold) + 7.;
+        x = rich::line(&mut runs, &text, (x, 0.), 18., fonts::Style::Bold) + 7.;
     }
     let Some((unit, goal)) = marking.equation else {
         return (runs, x - 7.);
@@ -337,7 +355,12 @@ fn tempo(marking: &velin_playback::tempo::Marking, x: f64) -> (fonts::Runs, f64)
 }
 /// Abschnitte einer Linie je System als Zeile, Anfang und Ende. Ein Ende vor
 /// dem Zeilenende rückt um `gap` vom nächsten Einsatz ab.
-fn stretches(sheet: &Sheet<'_>, slot: usize, end: usize, gap: f64) -> Vec<(usize, f64, f64)> {
+pub(super) fn stretches(
+    sheet: &Sheet<'_>,
+    slot: usize,
+    end: usize,
+    gap: f64,
+) -> Vec<(usize, f64, f64)> {
     let (first, x) = sheet.at(slot);
     let last = sheet.at(end - 1).0;
     (first..=last)
@@ -400,6 +423,89 @@ fn octaves(marks: &mut [Value], sheet: &mut Sheet<'_>) {
         mark["runs"] = runs.0.into();
         mark["dashed"] = dashed.into();
         mark["strokes"] = strokes.into();
+    }
+}
+/// Generalbass: jede Spalte mittig unter ihrem Basston, eine Haltelinie bis
+/// zur nächsten Spalte derselben Zeile oder zum Taktende.
+fn basses(marks: &mut [Value], sheet: &mut Sheet<'_>) {
+    let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+    let mut starts = Vec::new();
+    for mark in marks.iter().filter(|m| m["kind"] == "figures") {
+        let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
+        let (row, x) = sheet.at(slot);
+        let width = figures::column_width(text_of(mark)).max(8.);
+        let range = (x + 5.5 - width / 2., x + 5.5 + width / 2.);
+        let y = sheet.free(staff, row, range, false, (36., 11., 0.));
+        let line = lines.entry((staff, row)).or_insert(y);
+        *line = line.max(y);
+        starts.push((staff, slot, row));
+    }
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "figures") {
+        let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
+        let (row, x) = sheet.at(slot);
+        let y = lines[&(staff, row)];
+        let mut runs = fonts::Runs::default();
+        let mut strokes = Vec::new();
+        let later = starts
+            .iter()
+            .filter(|s| s.0 == staff && s.2 == row && s.1 > slot);
+        let next = later.map(|s| s.1).min();
+        let stop = next.map_or_else(|| sheet.walls(slot).2 - 6., |n| sheet.at(n).1 - 5.);
+        let all = figures::column(text_of(mark)).unwrap_or_default();
+        let (mut left, mut right) = (x, x + 11.);
+        for (i, figure) in all.iter().enumerate() {
+            let y = y + i as f64 * figures::STEP;
+            let wide = fonts::serif(&figure.text, figures::DIGIT);
+            let from = x + 5.5 - wide / 2.;
+            let to = runs.add(&figure.text, (from, y), figures::DIGIT, fonts::Style::Roman);
+            (left, right) = (left.min(from), right.max(to));
+            if figure.held {
+                let from = if figure.text.is_empty() { x } else { to + 3. };
+                strokes.push(json!([row, from, y - 4.5, stop.max(from + 8.), y - 4.5]));
+                right = right.max(stop);
+            }
+        }
+        let depth = (all.len().max(1) - 1) as f64 * figures::STEP;
+        sheet.take(staff, row, (left, right), false, y + depth + 1.);
+        mark["y"] = y.into();
+        mark["runs"] = runs.0.into();
+        mark["strokes"] = strokes.into();
+    }
+}
+/// Stufen und Funktionen eines Instruments teilen sich je System eine Linie
+/// unter seiner letzten Zeile. Harfenpedale stehen ebenso.
+fn stages(marks: &mut [Value], sheet: &mut Sheet<'_>) {
+    let under = |m: &Value| m["kind"] == "analysis";
+    let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
+    for mark in marks.iter_mut().filter(|m| under(m)) {
+        // Ab hier gilt die Zeile, unter der das Zeichen steht.
+        mark["top"] = mark["staff"].clone();
+        mark["staff"] = mark["foot"].clone();
+        let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
+        let (row, x) = sheet.at(slot);
+        let range = (x, x + figures::analysis_width(text_of(mark)));
+        let y = sheet.free(staff, row, range, false, (BASE - 8., 15., 0.));
+        let line = lines.entry((staff, row)).or_insert(y);
+        *line = line.max(y);
+    }
+    for mark in marks.iter_mut().filter(|m| under(m)) {
+        let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
+        let (row, x) = sheet.at(slot);
+        let y = lines[&(staff, row)];
+        let mut runs = fonts::Runs::default();
+        let end = figures::analysis(&mut runs, text_of(mark), (x, y));
+        sheet.take(staff, row, (x, end), false, y + 4.);
+        mark["y"] = y.into();
+        mark["runs"] = runs.0.into();
+    }
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "harp") {
+        let text = text_of(mark).to_owned();
+        let width = harp::width(&text);
+        let words = text.ends_with("text");
+        let (staff, row, x, y) = over(mark, sheet, width, (38., 24., 3.));
+        let height = if words { 32. } else { 26. };
+        sheet.take(staff, row, (x, x + width), true, y - height);
+        mark["runs"] = harp::draw(&text, (x, y)).0.into();
     }
 }
 /// Pedallinien stehen unter allem anderen, je System auf einer Höhe. Ein

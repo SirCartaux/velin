@@ -1,9 +1,24 @@
 //! Begleitung aus Akkordsymbolen nach N09. Ein Akkord gilt bis zum nächsten
 //! Symbol desselben Instruments, „N.C.“ beendet ihn.
 use crate::{Context, Cut, Note, Result};
-use velin_model::{MarkParameters, MarkScope, PlaybackMode, Score};
-use velin_notation::ChordSymbol;
+use velin_model::{Mark, MarkAnchor, MarkParameters, MarkScope, PlaybackMode, Score};
+use velin_notation::{ChordSymbol, key_at, key_fifths};
+use velin_time::Rational64;
 
+/// Vorzeichen der Tonart an einem Akkordsymbol, für Stufenzahlen.
+fn fifths(score: &Score, mark: &Mark) -> i8 {
+    let staff = score.instruments.first().and_then(|i| i.staves.first());
+    let bar = match mark.anchor {
+        MarkAnchor::Position { time } => time.measure_id(),
+        _ => None,
+    };
+    let bar = bar.and_then(|id| score.measures.iter().position(|m| m.id() == id));
+    let key = staff
+        .zip(bar)
+        .and_then(|(s, bar)| key_at(score, s, bar, Rational64::ZERO));
+    let fifths = key.and_then(key_fifths);
+    fifths.and_then(|f| i8::try_from(f).ok()).unwrap_or(0)
+}
 /// Akkorde eines Abschnitts, höchstens bis zum letzten Einsatz `last`.
 pub(crate) fn play(
     score: &Score,
@@ -30,7 +45,7 @@ pub(crate) fn play(
         let parts = score.instruments.iter();
         let before = parts.take_while(|part| part.id() != instrument_id);
         let staff = before.map(|part| part.staves.len()).sum();
-        let pitches = ChordSymbol::parse(text).pitches();
+        let pitches = ChordSymbol::in_key(text, fifths(score, mark)).pitches();
         let mut keys = Vec::new();
         for pitch in pitches.map_err(|_| "Akkord nicht spielbar")? {
             let height = pitch.semitone().map_err(|_| "Akkord nicht spielbar")?;

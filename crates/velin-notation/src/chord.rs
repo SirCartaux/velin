@@ -168,6 +168,64 @@ impl ChordSymbol {
         chord.unknown = chord.quality(&body);
         chord
     }
+    /// Vorzeichen, Stufe und Rest einer Stufenzahl wie „4“, „b7“ oder „2-“.
+    fn degree(text: &str) -> Option<(i8, u8, &str)> {
+        let text = text.trim();
+        let (sign, rest) = match text.chars().next()? {
+            'b' | '♭' => (-1, text.trim_start_matches(['b', '♭'])),
+            '#' | '♯' => (1, text.trim_start_matches(['#', '♯'])),
+            _ => (0, text),
+        };
+        let digit = rest.chars().next()?.to_digit(10)?;
+        let degree = u8::try_from(digit).ok().filter(|d| (1..=7).contains(d))?;
+        Some((sign, degree, &rest[1..]))
+    }
+    /// Ob ein Symbol als Stufe der Tonart geschrieben ist (Nashville).
+    #[must_use]
+    pub fn is_number(text: &str) -> bool {
+        Self::degree(text).is_some()
+    }
+    /// Zahl, Zusatz und Basszahl für die Anzeige.
+    #[must_use]
+    pub fn number_parts(text: &str) -> [Option<String>; 3] {
+        let show = |(sign, degree, _): (i8, u8, &str)| {
+            let sign = match sign {
+                -1 => "♭",
+                1 => "♯",
+                _ => "",
+            };
+            format!("{sign}{degree}")
+        };
+        let slash = text.rsplit_once('/').filter(|s| s.1 != "9");
+        let bass = slash.and_then(|s| Self::degree(s.1));
+        let body = slash.filter(|_| bass.is_some()).map_or(text, |s| s.0);
+        let own = Self::degree(body);
+        let rest = own.map(|o| crate::chord::show(o.2.trim()));
+        [own.map(show), rest, bass.map(show)]
+    }
+    /// Liest ein Symbol, eine Stufenzahl in der Durtonart mit `fifths`
+    /// Kreuzen oder, negativ, Been.
+    #[must_use]
+    pub fn in_key(text: &str, fifths: i8) -> Self {
+        let tone = |(sign, degree, _): (i8, u8, &str)| {
+            // Quinten der Stufe über dem Grundton, F ist die nullte.
+            let place = fifths + 1 + [0, 2, 4, -1, 1, 3, 5][usize::from(degree - 1)];
+            let step = [3, 0, 4, 1, 5, 2, 6][place.rem_euclid(7) as usize];
+            Tone(STEPS[step], place.div_euclid(7) + sign)
+        };
+        let slash = text.rsplit_once('/').filter(|s| s.1 != "9");
+        let bass = slash.and_then(|s| Self::degree(s.1));
+        let body = slash.filter(|_| bass.is_some()).map_or(text, |s| s.0);
+        let Some(own) = Self::degree(body) else {
+            return Self::parse(text);
+        };
+        let root = tone(own);
+        // Ein neutraler Grundton trägt den Zusatz durch dieselbe Lesart.
+        let mut chord = Self::parse(&format!("C{}", own.2.trim()));
+        chord.root = Some(root);
+        chord.bass = bass.map(tone);
+        chord
+    }
     /// „N.C.“ beendet die Begleitung.
     #[must_use]
     pub fn is_silence(&self) -> bool {

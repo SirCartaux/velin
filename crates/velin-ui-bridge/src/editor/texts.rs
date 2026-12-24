@@ -15,6 +15,10 @@ pub(super) enum Kind {
     Score,
     Expression,
     Mark,
+    /// Stufe oder Funktion unter dem Instrument.
+    Analysis,
+    /// Generalbassziffern unter der gewählten Zeile.
+    Figures,
 }
 #[derive(Deserialize)]
 pub(super) struct Text {
@@ -42,8 +46,15 @@ pub(super) fn set(session: &mut DocumentSession, wanted: &Text, shows_written: b
         return Err("Hier endet das Stück.".into());
     }
     let mut text = wanted.text.trim().to_owned();
-    if text.chars().count() > 120 || text.chars().any(char::is_control) {
+    // Freie Texte dürfen mehrere Zeilen haben.
+    let free = matches!(wanted.kind, Kind::Text | Kind::Score | Kind::Expression);
+    text = text.replace("\r\n", "\n").replace('\r', "\n");
+    let odd = |c: char| c.is_control() && !(free && c == '\n');
+    if text.chars().any(odd) || text.split('\n').any(|l| l.chars().count() > 120) {
         return Err("Ein Text hat höchstens 120 Zeichen in einer Zeile.".into());
+    }
+    if text.matches('\n').count() > 11 {
+        return Err("Ein Text hat höchstens zwölf Zeilen.".into());
     }
     let own = MarkScope::Instrument {
         instrument_id: part.id(),
@@ -54,7 +65,17 @@ pub(super) fn set(session: &mut DocumentSession, wanted: &Text, shows_written: b
         Kind::Score => (MarkKind::Text, MarkScope::Default),
         Kind::Expression => (MarkKind::Expression, own),
         Kind::Mark => (MarkKind::RehearsalMark, MarkScope::Default),
+        Kind::Analysis => (MarkKind::Analysis, own),
+        Kind::Figures => {
+            let line = score.staff_at(wanted.staff).ok_or(missing)?;
+            let staff_id = line.id();
+            (MarkKind::Figures, MarkScope::Staff { staff_id })
+        }
     };
+    if wanted.kind == Kind::Figures && !text.is_empty() {
+        text = figures::tidy(&text)
+            .ok_or("Ziffern von oben nach unten angeben, etwa 6 4, #6 oder 7_ für eine Linie.")?;
+    }
     let slot = if wanted.kind == Kind::Mark {
         grid.bounds()[grid.locate(wanted.slot)?.0]
     } else {
@@ -63,7 +84,8 @@ pub(super) fn set(session: &mut DocumentSession, wanted: &Text, shows_written: b
     if wanted.kind == Kind::Chord && !text.is_empty() {
         // Die Eingabe bleibt erhalten, außer sie muss klingend werden.
         let by = ensemble::concert(score, wanted.staff).transposition();
-        if shows_written && by != Transposition::IDENTITY {
+        let numbered = ChordSymbol::is_number(&text);
+        if shows_written && by != Transposition::IDENTITY && !numbered {
             text = ChordSymbol::parse(&text).moved(by)?.text();
         }
     }
@@ -75,6 +97,7 @@ pub(super) fn set(session: &mut DocumentSession, wanted: &Text, shows_written: b
         .iter()
         .position(|m| m.kind == kind && m.scope == scope && m.anchor == anchor);
     let remove = wanted.remove || (text.is_empty() && wanted.kind != Kind::Mark);
+    let typed = text.clone();
     let parameters = if text.is_empty() {
         MarkParameters::None
     } else {
@@ -97,8 +120,19 @@ pub(super) fn set(session: &mut DocumentSession, wanted: &Text, shows_written: b
             list.push(mark);
         }
     }
-    if list != score.marks {
-        session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
+    let changed = list != score.marks;
+    let key = score.id();
+    if changed {
+        session.execute(Box::new(SetMarksCommand::new(key, list.clone())))?;
+    }
+    // Ein eigener Schritt: Einmal rückgängig stellt die geraden wieder her.
+    let fine = rich::quotes(&typed);
+    if changed && free && !remove && fine != typed {
+        let own = |m: &&mut Mark| m.kind == kind && m.scope == scope && m.anchor == anchor;
+        if let Some(mark) = list.iter_mut().find(own) {
+            mark.parameters = MarkParameters::Text(fine);
+            session.execute(Box::new(SetMarksCommand::new(key, list)))?;
+        }
     }
     Ok(())
 }
@@ -144,7 +178,9 @@ pub(super) fn moved(
             continue;
         };
         let bar = grid.locate(grid.position(time)?)?.0;
-        if let (true, MarkParameters::Text(text)) = (bars.contains(&bar), &mark.parameters) {
+        if let (true, MarkParameters::Text(text)) = (bars.contains(&bar), &mark.parameters)
+            && !ChordSymbol::is_number(text)
+        {
             let chord = ChordSymbol::parse(text).moved(by)?;
             mark.parameters = MarkParameters::Text(chord.text());
         }
@@ -167,7 +203,9 @@ pub(super) fn realize(session: &mut DocumentSession, lane: Lane, slot: usize) ->
         if let (true, MarkAnchor::Position { time }, MarkParameters::Text(text)) =
             (own, mark.anchor, &mark.parameters)
         {
-            chords.push((grid.position(time)?, ChordSymbol::parse(text)));
+            let at = grid.position(time)?;
+            let key = key::fifths(score, grid.locate(at)?.0)?;
+            chords.push((at, ChordSymbol::in_key(text, key)));
         }
     }
     chords.sort_by_key(|c| c.0);
@@ -224,14 +262,38 @@ impl<'a> Reader<'a> {
     }
     /// Beschreibung ohne Lage oder `None`, wenn es kein Text ist.
     pub(super) fn describe(&self, mark: &Mark, staff: usize) -> Result<Option<Value>> {
+        let name = |t: Option<velin_notation::Tone>| t.map(velin_notation::Tone::name);
         let all = mark.scope == MarkScope::Default;
         Ok(Some(match (mark.kind, &mark.parameters) {
+            (MarkKind::ChordSymbol, MarkParameters::Text(text)) if ChordSymbol::is_number(text) => {
+                // Die Zahl steht im Bild, ihr Akkord folgt der Tonart.
+                let key = match mark.anchor {
+                    MarkAnchor::Position { time } => {
+                        let grid = TickGrid::new(self.score)?;
+                        key::fifths(self.score, grid.locate(grid.position(time)?)?.0)?
+                    }
+                    _ => 0,
+                };
+                let chord = ChordSymbol::in_key(text, key);
+                let shown = ChordSymbol::number_parts(text);
+                json!({"kind":"chord","value":text,"heard":mark.playback == PlaybackMode::On,"unknown":chord.unknown,
+                    "parts":shown,"means":chord.text()})
+            }
+            (MarkKind::Analysis, MarkParameters::Text(text)) => {
+                let part = self.score.instrument_at(staff).ok_or("Instrument fehlt")?;
+                json!({"kind":"analysis","value":text,"foot":staff + part.staves.len() - 1})
+            }
+            (MarkKind::Figures, MarkParameters::Text(text)) => {
+                json!({"kind":"figures","value":text})
+            }
+            (MarkKind::HarpPedal, MarkParameters::Text(text)) => {
+                json!({"kind":"harp","value":text})
+            }
             (MarkKind::ChordSymbol, MarkParameters::Text(text)) => {
                 let mut chord = ChordSymbol::parse(text);
                 if self.written {
                     chord = chord.moved(written(self.score, staff))?;
                 }
-                let name = |t: Option<velin_notation::Tone>| t.map(velin_notation::Tone::name);
                 json!({"kind":"chord","value":chord.text(),"heard":mark.playback == PlaybackMode::On,"unknown":chord.unknown,
                     "parts":[name(chord.root),chord.suffix,name(chord.bass)]})
             }

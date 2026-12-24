@@ -14,6 +14,9 @@ Window {
     visible: true
     title: name + (stateData.dirty ? " •" : "") + " — Vélin"
     color: dark ? "#181818" : "#e9e9e9"
+    // Hinweise tragen die Farben der Oberfläche, nicht die des Systems.
+    palette.toolTipBase: surface
+    palette.toolTipText: ink
     // Das Farbschema folgt auf Wunsch dem System.
     property string scheme: "light"
     readonly property bool systemDark: Application.styleHints.colorScheme===Qt.ColorScheme.Dark
@@ -296,7 +299,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible
     function copyNotes() {
         if(block || skip.length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
@@ -680,6 +683,13 @@ Window {
         if(!writing && selected && selected.pitches.length)return selected
         const before=eventsIn(staff,stateData.bars[barOf(Math.max(0,slot-1))] || {start:0,ticks:0})
         return writing ? before.find(e=>e.voice===voice && e.slot+e.ticks===slot && e.pitches.length):undefined
+    }
+    // Setzt eine Linie und öffnet gleich ihre Texte.
+    function addLine() {
+        const known=stateData.marks.filter(m=>m.kind==="line").map(m=>m.id)
+        if(!sign("linie"))return
+        const own=stateData.marks.find(m=>m.kind==="line" && !known.includes(m.id))
+        if(own){choosePart("mark/"+own.id);linePanel.open()}
     }
     function sign(text) {
         if(many){
@@ -1839,7 +1849,7 @@ Window {
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
         const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl"}
-        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",place:"Sprungziel"}
+        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",place:"Sprungziel"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
     onChosenPartChanged: if(chosenPart)rangeEnd=-1
@@ -1879,6 +1889,8 @@ Window {
         else if(kind==="key")editKey("")
         else if(kind==="clef" || kind==="turn")clefMenu.popup()
         else if(mark && mark.kind==="hairpin")wedgePanel.open()
+        else if(mark && mark.kind==="line")linePanel.open()
+        else if(mark && mark.kind==="harp")send({op:"expression",staff:mark.staff,voice:0,slot:mark.slot,end:null,text:mark.value.endsWith("text") ? "pedale diagramm":"pedale text"})
         else if(mark && textEntry.kinds[mark.kind]){
             if(mark.verse)textEntry.verse=mark.verse
             slot=mark.slot
@@ -1891,9 +1903,11 @@ Window {
         const key=event.key, far=event.modifiers & Qt.ShiftModifier ? 10:1
         const by={[Qt.Key_Left]:[-1,0],[Qt.Key_Right]:[1,0],[Qt.Key_Up]:[0,-1],[Qt.Key_Down]:[0,1]}[key]
         if(event.modifiers===Qt.AltModifier || event.modifiers===(Qt.AltModifier | Qt.ShiftModifier)){
-            // ⌥ verschiebt das Ende einer Gabel um Einsätze, mit ⇧ um Takte.
-            if(!partMark || partMark.kind!=="hairpin" || !by || !by[0])return false
-            wedge(far===10 ? {bars:by[0]}:{by:by[0]})
+            // ⌥ verschiebt das Ende einer Gabel oder Linie um Einsätze, mit ⇧ um Takte.
+            if(!partMark || !["hairpin","line"].includes(partMark.kind) || !by || !by[0])return false
+            const reach=far===10 ? {bars:by[0]}:{by:by[0]}
+            if(partMark.kind==="line")rope(reach)
+            else wedge(reach)
             return true
         }
         if(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))return false
@@ -1905,6 +1919,142 @@ Window {
         return true
     }
     function wedge(change) { return partMark && partMark.kind==="hairpin" && send(Object.assign({op:"wedge",id:partMark.id},change)) }
+    function rope(change) { return partMark && partMark.kind==="line" && send(Object.assign({op:"line",id:partMark.id},change)) }
+    // Texte, Strich und Enden der gewählten Linie.
+    Popup {
+        id: linePanel
+        objectName: "linePanel"
+        width: 372; padding: 14
+        x: Math.round((root.width-width)/2); y: Math.round(root.height-height-64)
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property var own: ({value:"",next:"",finish:"",style:"dashed",left:"open",right:"open",below:false})
+        readonly property var now: root.partMark && root.partMark.kind==="line" ? root.partMark:null
+        onNowChanged: if(now)own=now
+        onOpened: {if(now)own=now;lineStart.forceActiveFocus();lineStart.selectAll()}
+        onAboutToHide: store()
+        onClosed: area.forceActiveFocus()
+        function store() {
+            const change={}
+            for(const [key,item,old] of [["start",lineStart,own.value],["next",lineNext,own.next],["finish",lineFinish,own.finish]])if(item.text.trim()!==old)change[key]=item.text.trim()
+            return !Object.keys(change).length || root.rope(change)
+        }
+        contentItem: Column {
+            spacing: 8
+            Text { text:"Linie"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Row {
+                spacing: 6
+                FormField { id:lineStart; objectName:"lineStart"; width:108; text:linePanel.own.value; Accessible.name:"Text am Anfang"; onAccepted:linePanel.close(); Keys.onTabPressed:lineNext.forceActiveFocus() }
+                FormField { id:lineNext; objectName:"lineNext"; width:108; text:linePanel.own.next; Accessible.name:"Text in jeder weiteren Zeile"; onAccepted:linePanel.close(); Keys.onTabPressed:lineFinish.forceActiveFocus() }
+                FormField { id:lineFinish; objectName:"lineFinish"; width:108; text:linePanel.own.finish; Accessible.name:"Text am Ende"; onAccepted:linePanel.close(); Keys.onTabPressed:lineStart.forceActiveFocus() }
+            }
+            Row {
+                spacing: 6
+                Repeater {
+                    model: ["Anfang","Neue Zeile","Ende"]
+                    Text { required property string modelData; width:108; text:modelData; color:root.muted; font.pixelSize:12 }
+                }
+            }
+            Repeater {
+                model: [{key:"style",name:"Strich",all:[["──","solid","Durchgezogen"],["╌╌","dashed","Gestrichelt"],["····","dotted","Gepunktet"],["ohne","none","Nur Text"]]},
+                    {key:"left",name:"Beginn",all:[["offen","open","Offen"],["Haken","hook","Haken zur Zeile"],["Pfeil","arrow","Pfeil"],["Kreis","circle","Kreis"]]},
+                    {key:"right",name:"Schluss",all:[["offen","open","Offen"],["Haken","hook","Haken zur Zeile"],["Pfeil","arrow","Pfeil"],["Kreis","circle","Kreis"]]},
+                    {key:"below",name:"Lage",all:[["über",false,"Über der Zeile"],["unter",true,"Unter der Zeile"]]}]
+                delegate: Row {
+                    id: lineRow
+                    required property var modelData
+                    spacing: 2
+                    Text { width:84; height:32; verticalAlignment:Text.AlignVCenter; text:lineRow.modelData.name; color:root.ink; font.pixelSize:14 }
+                    Repeater {
+                        model: lineRow.modelData.all
+                        delegate: Tool {
+                            required property var modelData
+                            objectName: "line-"+lineRow.modelData.key+"-"+modelData[1]
+                            text:modelData[0]; hint:modelData[2]; chosen:linePanel.own[lineRow.modelData.key]===modelData[1]
+                            onClicked: {linePanel.store();root.rope({[lineRow.modelData.key]:modelData[1]})}
+                        }
+                    }
+                }
+            }
+            Row {
+                spacing: 4
+                Text { width:82; height:32; verticalAlignment:Text.AlignVCenter; text:"Länge"; color:root.ink; font.pixelSize:14 }
+                Tool { text:"−Takt"; hint:"Ein Takt kürzer (⇧⌥←)"; onClicked:root.rope({bars:-1}) }
+                Tool { text:"◂"; hint:"Bis zum vorigen Einsatz (⌥←)"; onClicked:root.rope({by:-1}) }
+                Tool { text:"▸"; hint:"Bis zum nächsten Einsatz (⌥→)"; onClicked:root.rope({by:1}) }
+                Tool { objectName:"lineBar"; text:"+Takt"; hint:"Ein Takt länger (⇧⌥→)"; onClicked:root.rope({bars:1}) }
+            }
+            Text { visible:!!root.warning; width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:root.warning }
+        }
+    }
+    // Zeichen der Musikschrift, für einen Text oder die gewählten Noten.
+    Popup {
+        id: symbolPicker
+        objectName: "symbolPicker"
+        width: 452; height: 420; padding: 14
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        // Nimmt den Namen entgegen, sonst hängt das Zeichen an der Note.
+        property var into: null
+        property var all: []
+        readonly property var shown: {
+            const words=symbolSearch.text.trim().toLowerCase().split(/\s+/)
+            return all.filter(s=>words.every(w=>(s[0]+" "+s[2]+" "+s[3]).toLowerCase().includes(w)))
+        }
+        function show(target) {
+            if(!all.length)all=JSON.parse(velinBridge.request('{"op":"symbols"}'))
+            into=target || null
+            root.warning=""
+            open()
+        }
+        function take(name) {
+            const target=into
+            into=null
+            close()
+            if(target)target(name)
+            else root.sign("symbol "+name)
+        }
+        onOpened: {symbolSearch.clear();symbolSearch.forceActiveFocus()}
+        onClosed: if(into){const target=into;into=null;target("")}else if(!textEntry.visible)area.forceActiveFocus()
+        contentItem: Column {
+            spacing: 10
+            FormField { id:symbolSearch; objectName:"symbolSearch"; width:424; Accessible.name:"Zeichen suchen"; onAccepted:if(symbolPicker.shown.length)symbolPicker.take(symbolPicker.shown[0][0])
+                Text { visible:!symbolSearch.text; x:10; anchors.verticalCenter:parent.verticalCenter; text:"Zeichen suchen, ⏎ nimmt das erste"; color:root.muted; font.pixelSize:13 } }
+            Flickable {
+                width: 424; height: 340; clip: true; contentHeight: symbolGroups.height; boundsBehavior: Flickable.StopAtBounds
+                Column {
+                    id: symbolGroups
+                    width: 424; spacing: 8
+                    Repeater {
+                        model: [...new Set(symbolPicker.shown.map(s=>s[2]))]
+                        delegate: Column {
+                            id: symbolGroup
+                            required property string modelData
+                            spacing: 2
+                            Text { text:symbolGroup.modelData; color:root.muted; font.pixelSize:12 }
+                            Flow {
+                                width: 424
+                                Repeater {
+                                    model: symbolPicker.shown.filter(s=>s[2]===symbolGroup.modelData)
+                                    delegate: Tool {
+                                        required property var modelData
+                                        objectName: "symbol-"+modelData[0]
+                                        width: Math.max(42,implicitContentWidth+12); height: 42; music: true; glyph: 24
+                                        text: modelData[1]; hint: modelData[0].charAt(0).toUpperCase()+modelData[0].slice(1)
+                                        onClicked: symbolPicker.take(modelData[0])
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Text { visible:!symbolPicker.shown.length; text:"Kein Zeichen heißt so."; color:root.muted; font.pixelSize:13 }
+                }
+            }
+        }
+    }
     // Bild und Länge der gewählten Gabel.
     Popup {
         id: wedgePanel
@@ -2858,9 +3008,18 @@ Window {
             if(formed)commands.close()
             return
         }
-        const written=text.trim().match(/^(liedtext|akkord|text|alle|ausdruck|marke)(?: +(.+))?$/i)
+        if(input==="symbol" || input==="symbole" || input==="zeichen"){
+            commands.close()
+            Qt.callLater(symbolPicker.show,null)
+            return
+        }
+        if(/^(linie|textlinie|pfeil)( |$)/.test(input)){
+            if(send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:text.trim()}))commands.close()
+            return
+        }
+        const written=text.trim().match(/^(liedtext|akkord|text|alle|ausdruck|marke|analyse|stufe|generalbass)(?: +([\s\S]+))?$/i)
         if(written){
-            const kind={liedtext:"lyric",akkord:"chord",text:"text",alle:"score",ausdruck:"expression",marke:"mark"}[written[1].toLowerCase()]
+            const kind={liedtext:"lyric",akkord:"chord",text:"text",alle:"score",ausdruck:"expression",marke:"mark",analyse:"analysis",stufe:"analysis",generalbass:"figures"}[written[1].toLowerCase()]
             if(kind==="mark" && !written[2])toggleMark()
             else if(!written[2]){commands.close();Qt.callLater(root.editText,kind);return}
             else if(kind==="lyric"){if(!send({op:"lyrics",staff:staff,voice:voice,slot:signed ? signed.slot:slot,text:written[2]}))return}
@@ -3627,12 +3786,16 @@ Window {
             }
             Text { text: root.rangeEnd>root.slot ? "Zeichen für die Auswahl":"Zeichen"; color: root.muted }
             Signs { width: 268 }
-            Tool {text:"Legatobogen";objectName:"slurButton";hint:"Legatobogen zur nächsten Note oder über die Auswahl (S)";enabled:!!root.signed;chosen:root.slurred;onClicked:root.sign("bogen")}
             Flow {
                 width: 275; enabled: !!root.signed
+                Tool {text:"Legatobogen";objectName:"slurButton";hint:"Legatobogen zur nächsten Note oder über die Auswahl (S)";chosen:root.slurred;onClicked:root.sign("bogen")}
                 Tool {text:"Arpeggio";objectName:"arpeggioButton";hint:"Akkord brechen (/arpeggio auf, ab, beide für beide Hände)";chosen:root.hasSign("arpeggio") || root.hasSign("arpeggio auf") || root.hasSign("arpeggio ab");onClicked:root.sign(root.hasSign("arpeggio auf") ? "arpeggio auf":root.hasSign("arpeggio ab") ? "arpeggio ab":"arpeggio")}
+                Tool {text:"(  )";objectName:"roundButton";hint:"Runde Klammern um den ganzen Akkord (/einklammern)";chosen:root.hasSign("einklammern");onClicked:root.sign("einklammern")}
+                Tool {text:"[ :";objectName:"bracketButton";hint:"Eckige Klammer vor dem Akkord (/akkordklammer)";chosen:root.hasSign("akkordklammer");onClicked:root.sign("akkordklammer")}
                 Tool {text:"Glissando";objectName:"glissandoButton";hint:"In Halbtönen zur nächsten Note (/glissando)";chosen:root.hasSign("glissando");onClicked:root.sign("glissando")}
                 Tool {text:"Portamento";objectName:"portamentoButton";hint:"Stufenlos zur nächsten Note (/portamento)";chosen:root.hasSign("portamento");onClicked:root.sign("portamento")}
+                Tool {text:"Linie";objectName:"lineButton";hint:"Linie mit Text über der Auswahl (/linie rit. … a tempo, /pfeil)";onClicked:root.addLine()}
+                Tool {text:"Symbol …";objectName:"symbolButton";hint:"Zeichen der Musikschrift an die Note hängen (/symbol coda)";onClicked:symbolPicker.show(null)}
                 Tool {text:"Wechseltremolo";objectName:"pairButton";hint:"Mit der nächsten Note im Wechsel (/wechseltremolo 2)";chosen:root.pairOf()>0;onClicked:root.sign("wechseltremolo "+(root.pairOf() || 3))}
             }
             Text { visible: !!root.selected && root.chosenPitch!==null; text: "Notenbild"; color: root.muted }
@@ -3653,10 +3816,12 @@ Window {
                 Tool {visible:!!root.selected && !!root.selected.look;objectName:"plainButton";text:"Zurücksetzen";hint:"Notenbild wieder automatisch";onClicked:root.dress("reset")}
             }
             Text { text: "Text"; color: root.muted }
-            Row {
+            Flow {
+                width: 275
                 Tool {text:"Liedtext";objectName:"lyricButton";hint:"Liedtext unter die Noten schreiben (L)";enabled:!!root.signed;onClicked:root.editText("lyric")}
                 Tool {text:"Akkord";objectName:"chordButton";hint:"Akkordsymbol über der Zeile (K)";onClicked:root.editText("chord")}
                 Tool {text:"Text";objectName:"textButton";hint:"Spielanweisung oder Ausdruck (X)";onClicked:root.editText("text")}
+                Tool {text:"Stufe";objectName:"stageButton";hint:"Stufen und Funktionen unter dem System, Leertaste zum nächsten Schlag (/analyse V7)";onClicked:root.editText("analysis")}
                 Tool {text:"Marke";objectName:"markButton";hint:"Probenmarke am Taktanfang (M)";chosen:!!root.markAt("mark");onClicked:root.toggleMark()}
             }
             Row {
@@ -4766,7 +4931,11 @@ Window {
                 property string kind: ""
                 property int verse: 1
                 property string original: ""
-                readonly property var kinds: ({lyric:"Liedtext",chord:"Akkord",text:"Für das Instrument",score:"Für alle",expression:"Ausdruck",mark:"Probenmarke"})
+                readonly property var kinds: ({lyric:"Liedtext",chord:"Akkord",text:"Für das Instrument",score:"Für alle",expression:"Ausdruck",mark:"Probenmarke",analysis:"Stufe oder Funktion",figures:"Generalbass"})
+                // Diese Arten haben Zeilen und Auszeichnungen.
+                readonly property bool rich: ["text","score","expression"].includes(kind)
+                property bool filling: false
+                property bool picking: false
                 readonly property var place: { root.stateData; return root.placeOf(root.rowOf(root.slot)) }
                 visible: kind!==""
                 z: 3
@@ -4775,8 +4944,9 @@ Window {
                 readonly property bool sung: kind==="lyric"
                 readonly property var spot: {
                     if(own)return own
-                    const under=sung || kind==="expression", v=sung ? 22*(verse-1):0
-                    return {x:sheet.xIn(root.slot),y:place.lines[Math.min(root.staff,place.lines.length-1)]+(under ? 50+v:-42),size:kind==="chord" || kind==="mark" ? 19:17}
+                    const under=sung || ["expression","analysis","figures"].includes(kind), v=sung ? 22*(verse-1):0
+                    const line=kind==="analysis" ? root.staff-root.line.part+root.frame.staves.filter(s=>s.instrument===root.line.instrument).length-1:root.staff
+                    return {x:sheet.xIn(root.slot),y:place.lines[Math.min(line,place.lines.length-1)]+(under ? 50+v:-42),size:kind==="chord" || kind==="mark" ? 19:17}
                 }
                 width: Math.max(36*sheet.unit,field.contentWidth)+14; height: field.height+6
                 radius: 4; color: root.sheetPaper; border.color: root.sheetInk; border.width: 1.5
@@ -4792,7 +4962,9 @@ Window {
                     }
                     velinBridge.lift(old ? "mark/"+old.id:"",0,0,false)
                     original=old && !old.auto ? old.value+(old.hyphen ? "-":old.extend ? "_":""):""
+                    filling=true
                     field.text=original
+                    filling=false
                     field.forceActiveFocus()
                     field.selectAll()
                 }
@@ -4851,21 +5023,65 @@ Window {
                     x:2; y:-height-3; color:root.muted; font.pixelSize:11
                     text:textEntry.kinds[textEntry.kind]===undefined ? "":textEntry.kinds[textEntry.kind]+(textEntry.kind==="lyric" ? "   ·   Strophe "+textEntry.verse:"")
                 }
-                TextInput {
+                // Auszeichnung der Auswahl, sonst der Stelle am Cursor.
+                function mark(sign) {
+                    const from=field.selectionStart, to=field.selectionEnd, inner=field.text.slice(from,to), size=sign.length
+                    if(field.text.slice(from-size,from)===sign && field.text.slice(to,to+size)===sign){
+                        field.remove(to,to+size);field.remove(from-size,from)
+                        field.select(from-size,to-size)
+                        return
+                    }
+                    field.insert(to,sign);field.insert(from,sign)
+                    if(inner)field.select(from+size,to+size)
+                    else field.cursorPosition=from+size
+                }
+                function symbol() {
+                    const from=field.selectionStart, to=field.selectionEnd
+                    picking=true
+                    symbolPicker.show(function(name){
+                        textEntry.picking=false
+                        field.forceActiveFocus()
+                        if(!name){field.select(from,to);return}
+                        field.remove(from,to)
+                        field.insert(from,"{"+name+"}")
+                        field.cursorPosition=from+name.length+2
+                    })
+                }
+                Rectangle {
+                    objectName: "formatBar"
+                    visible: textEntry.rich
+                    width: formatRow.width+8; height: 32
+                    x: Math.min(0,sheet.width-textEntry.x-width-8); y: textEntry.height+4
+                    radius: 8; color: root.surface; border.color: root.separator
+                    Row {
+                        id: formatRow
+                        x: 4; y: 2
+                        Tool { objectName:"formatItalic"; height:28; text:"K"; hint:"Kursiv oder aufrecht (⌘I), auch *so*"; onClicked:textEntry.mark("*") }
+                        Tool { objectName:"formatBold"; height:28; text:"F"; hint:"Fett (⌘B), auch **so**"; onClicked:textEntry.mark("**") }
+                        Tool { objectName:"formatRaised"; height:28; text:"x²"; hint:"Hochgestellt (⌘.), auch ^so^"; onClicked:textEntry.mark("^") }
+                        Tool { objectName:"formatSymbol"; height:28; text:"\ue1d5"; music:true; glyph:16; hint:"Musikzeichen einfügen (⌘J)"; onClicked:textEntry.symbol() }
+                    }
+                }
+                TextEdit {
                     id: field
                     objectName: "textField"
                     x:7; y:3; width:parent.width-14
-                    color:root.sheetInk; selectByMouse:true; font.family:"Source Serif 4"; font.pixelSize:Math.max(1,Math.round(textEntry.spot.size*sheet.unit))
+                    color:root.sheetInk; selectByMouse:true; textFormat:TextEdit.PlainText; font.family:"Source Serif 4"; font.pixelSize:Math.max(1,Math.round(textEntry.spot.size*sheet.unit))
                     font.italic:["text","expression"].includes(textEntry.kind); font.weight:["score","mark"].includes(textEntry.kind) ? Font.DemiBold:Font.Normal
                     Accessible.name:textEntry.kinds[textEntry.kind] || ""
-                    onTextEdited: {root.warning="";if(textEntry.kind==="lyric")textEntry.sing()}
-                    onAccepted: if(textEntry.store(text))textEntry.close()
-                    onActiveFocusChanged: if(!activeFocus && textEntry.visible && root.active){if(textEntry.store(text))textEntry.kind=""}
+                    onTextChanged: if(!textEntry.filling && textEntry.visible){root.warning="";if(textEntry.kind==="lyric")textEntry.sing()}
+                    onActiveFocusChanged: if(!activeFocus && textEntry.visible && root.active && !textEntry.picking){if(textEntry.store(text))textEntry.kind=""}
                     Keys.onPressed: function(event) {
                         const free=["text","score","expression"]
                         const key=event.key
                         if(key===Qt.Key_Escape)textEntry.close()
-                        else if(key===Qt.Key_Space && textEntry.kind==="chord")textEntry.step(1)
+                        else if(key===Qt.Key_Return || key===Qt.Key_Enter){
+                            if(textEntry.rich && event.modifiers & Qt.ShiftModifier)return
+                            if(textEntry.store(text))textEntry.close()
+                        }
+                        else if(textEntry.rich && event.modifiers===Qt.ControlModifier && [Qt.Key_I,Qt.Key_B,Qt.Key_Period].includes(key))textEntry.mark({[Qt.Key_I]:"*",[Qt.Key_B]:"**",[Qt.Key_Period]:"^"}[key])
+                        else if(textEntry.rich && event.modifiers===Qt.ControlModifier && key===Qt.Key_J)textEntry.symbol()
+                        else if(key===Qt.Key_Space && ["chord","analysis"].includes(textEntry.kind))textEntry.step(1)
                         else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && free.includes(textEntry.kind)){
                             const kept=text
                             textEntry.kind=free[(free.indexOf(textEntry.kind)+1)%3]

@@ -143,7 +143,11 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
     let above = up == many;
     let (top, bottom) = entry.range();
     if entry.strokes > 0 {
-        let code = 0xe21f + u32::from(entry.strokes);
+        let code = match entry.strokes {
+            // Ein Wirbel trägt ein Z am Hals.
+            5 => 0xe22a,
+            n => 0xe21f + u32::from(n),
+        };
         let (x, y) = match extent.stem {
             Some((x, tip)) => {
                 let beams = entry.beams() as f64;
