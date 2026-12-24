@@ -1,0 +1,361 @@
+//! Auftakt am Anfang des Stücks und die Form der Taktstriche.
+use super::*;
+use velin_command::{
+    CommandGroup, DeleteMeasureCommand, EditCommand, InsertMeasureCommand, SetClefCommand,
+    SetKeyCommand, SetMarksCommand, SetMeasuresCommand,
+};
+
+const FULL: &str = "Lösche zuerst die Noten und Zeichen im Auftakt.";
+
+fn length(text: &str) -> Result<usize> {
+    let wrong = "Gib den Auftakt als Bruch an, etwa 1/8 oder 3/16.";
+    let (top, bottom) = text.trim().split_once('/').ok_or(wrong)?;
+    let top = top.trim().parse::<i64>().map_err(|_| wrong)?;
+    let bottom = bottom.trim().parse::<i64>().map_err(|_| wrong)?;
+    if !(1..=192).contains(&top) || !(1..=192).contains(&bottom) {
+        return Err(wrong.into());
+    }
+    let ticks = TickGrid::ticks(Rational64::new(top, bottom)?)?;
+    if ticks < TickGrid::value(TickGrid::SHORTEST, false)? {
+        return Err(wrong.into());
+    }
+    Ok(ticks)
+}
+
+/// Setzt, ändert oder entfernt den Auftakt. Ein leerer Text entfernt ihn.
+pub(super) fn pickup(session: &mut DocumentSession, text: &str) -> Result<()> {
+    let score = &session.document().scores[0];
+    let first = &score.measures[0];
+    if text.trim().is_empty() {
+        if !first.is_pickup() {
+            return Err("Das Stück hat keinen Auftakt.".into());
+        }
+        return remove(session);
+    }
+    let ticks = length(text)?;
+    if ticks >= TickGrid::ticks(first.nominal().duration())? {
+        return Err("Ein Auftakt ist kürzer als ein ganzer Takt.".into());
+    }
+    let duration = TickGrid::time(ticks)?;
+    if first.is_pickup() {
+        let mut measure = first.clone();
+        measure.set_effective_duration(duration)?;
+        if measure != *first {
+            let command = SetMeasuresCommand::new(score.id(), vec![measure]);
+            session
+                .execute(Box::new(command))
+                .map_err(|_| "Die Noten im Auftakt brauchen mehr Platz.")?;
+        }
+        return Ok(());
+    }
+    if score.measures.len() >= MAX_BARS {
+        return Err("Mehr als 256 Takte sind nicht möglich.".into());
+    }
+    let mut measure = Measure::new(
+        id()?,
+        first.nominal().clone(),
+        duration,
+        Barline::Single,
+        Barline::Single,
+    )?;
+    measure.set_pickup(true);
+    let (from, to) = (first.id(), measure.id());
+    let insert = InsertMeasureCommand::new(score.id(), 0, measure);
+    let mut info = insert.metadata();
+    info.id = "measure.pickup";
+    (info.name_german, info.name_english) = ("Auftakt einfügen", "Insert pickup");
+    let mut steps: Vec<Box<dyn EditCommand>> = vec![Box::new(insert)];
+    steps.extend(opening(score, from, to)?);
+    session.execute(Box::new(CommandGroup::new(info, steps)?))?;
+    Ok(())
+}
+fn remove(session: &mut DocumentSession) -> Result<()> {
+    let score = &session.document().scores[0];
+    let own = score.measures[0].id();
+    let next = score.measures.get(1).ok_or(FULL)?.id();
+    let empty = |s: &Staff| s.measures[0].voices.voices.iter().all(Vec::is_empty);
+    if !score.staves().all(empty) {
+        return Err(FULL.into());
+    }
+    let delete = DeleteMeasureCommand::new(score.id(), own);
+    let mut info = delete.metadata();
+    (info.name_german, info.name_english) = ("Auftakt entfernen", "Remove pickup");
+    let mut steps: Vec<Box<dyn EditCommand>> = form::without(score, 0)?.into_iter().collect();
+    steps.extend(opening(score, own, next)?);
+    steps.push(Box::new(delete));
+    let group = Box::new(CommandGroup::new(info, steps)?);
+    let command = place::cleaned(session.document(), group, &[own])?;
+    session.execute(command).map_err(|_| FULL)?;
+    Ok(())
+}
+/// Schlüssel, Tonart und Tempo des Anfangs ziehen in einen anderen Takt um.
+fn opening(score: &Score, from: ObjectId, to: ObjectId) -> Result<Vec<Box<dyn EditCommand>>> {
+    let starts = |anchor: TimeAnchor, bar: ObjectId| {
+        let offset = anchor.offset().unwrap_or(Rational64::ZERO);
+        anchor.measure_id() == Some(bar) && offset == Rational64::ZERO
+    };
+    let there = TimeAnchor::measure_start(to);
+    let (mut clefs, mut keys) = (Vec::new(), Vec::new());
+    for staff in score.staves() {
+        // Was am Ziel schon steht, hat Vorrang.
+        let taken = staff.clef_track.iter().any(|c| starts(c.anchor, to));
+        let own = staff.clef_track.iter();
+        let own = own.filter(|c| !(taken && starts(c.anchor, from)));
+        let own = own.map(|c| match starts(c.anchor, from) {
+            true => ClefChange::new(c.id(), there, c.clef),
+            false => *c,
+        });
+        clefs.push((staff.id(), own.collect()));
+        let taken = staff.key_track.iter().any(|c| starts(c.anchor, to));
+        let own = staff.key_track.iter();
+        let own = own.filter(|c| !(taken && starts(c.anchor, from)));
+        let own = own.map(|c| match starts(c.anchor, from) {
+            true => KeyChange::new(c.id(), there, c.signature.clone()),
+            false => c.clone(),
+        });
+        keys.push((staff.id(), own.collect()));
+    }
+    let mut marks = score.marks.clone();
+    for mark in &mut marks {
+        if let (MarkKind::Tempo, MarkAnchor::Position { time }) = (mark.kind, mark.anchor)
+            && starts(time, from)
+        {
+            mark.anchor = MarkAnchor::Position {
+                time: TimeAnchor::measure_offset(to, Rational64::ZERO),
+            };
+        }
+    }
+    Ok(vec![
+        Box::new(SetClefCommand::new(score.id(), clefs)),
+        Box::new(SetKeyCommand::from_tracks(score.id(), keys)),
+        Box::new(SetMarksCommand::new(score.id(), marks)),
+    ])
+}
+
+/// Name einer Strichform in Anfragen und auf der Seite, einfach ist leer.
+pub(super) const fn line_name(line: Barline) -> Option<&'static str> {
+    Some(match line {
+        Barline::Single => "",
+        Barline::Double => "double",
+        Barline::Dashed => "dashed",
+        Barline::Dotted => "dotted",
+        Barline::End => "end",
+        Barline::None => "none",
+        _ => return None,
+    })
+}
+/// Form des Strichs am Ende eines Takts.
+pub(super) fn barline(session: &mut DocumentSession, bar: usize, kind: &str) -> Result<()> {
+    let score = &session.document().scores[0];
+    let line = match kind {
+        "single" => Barline::Single,
+        "double" => Barline::Double,
+        "dashed" => Barline::Dashed,
+        "dotted" => Barline::Dotted,
+        "end" => Barline::End,
+        "none" => Barline::None,
+        _ => return Err("Diesen Taktstrich gibt es nicht.".into()),
+    };
+    let mut measure = score.measures.get(bar).ok_or("Der Takt fehlt.")?.clone();
+    if measure.right_barline() != line {
+        measure.set_right_barline(line);
+        let command = SetMeasuresCommand::new(score.id(), vec![measure]);
+        session.execute(Box::new(command))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const Q: usize = 2 * TickGrid::EIGHTH;
+    fn ask(e: &mut Editor, command: &Value) -> Value {
+        e.request(command.to_string().as_bytes())
+    }
+    fn good(e: &mut Editor, command: &Value) {
+        let reply = ask(e, command);
+        assert!(reply["error"].is_null(), "{command}: {reply}");
+    }
+    fn state(e: &mut Editor) -> Value {
+        e.snapshot().unwrap()
+    }
+
+    #[test]
+    fn a_pickup_takes_exactly_its_length() {
+        // MS-089: ein Achtel vor dem ersten vollen 4/4-Takt.
+        let mut e = Editor::new().unwrap();
+        good(
+            &mut e,
+            &json!({"op":"key","first":0,"last":15,"text":"D-Dur","notes":"keep"}),
+        );
+        good(
+            &mut e,
+            &json!({"op":"clef","staff":0,"slot":0,"text":"alt"}),
+        );
+        good(
+            &mut e,
+            &json!({"op":"expression","staff":0,"slot":0,"text":"tempo 90"}),
+        );
+        good(
+            &mut e,
+            &json!({"op":"insert","staff":0,"slot":0,"length":-2,"pitch":0}),
+        );
+        let before = state(&mut e);
+        good(&mut e, &json!({"op":"pickup","text":"1/8"}));
+        let now = state(&mut e);
+        let bars = now["bars"].as_array().unwrap();
+        assert_eq!(bars.len(), 17);
+        assert_eq!(
+            (&bars[0]["ticks"], &bars[0]["pickup"]),
+            (&json!(24), &json!(true))
+        );
+        assert_eq!(bars[1]["start"], 24);
+        // Vorzeichen, Schlüssel, Taktart und Tempo stehen vor dem Auftakt.
+        assert_eq!(
+            (&bars[0]["fifths"], &bars[0]["numerator"]),
+            (&json!(2), &json!(4))
+        );
+        assert_eq!(
+            (&bars[1]["signature"], &bars[1]["changed"]),
+            (&json!(false), &json!(false))
+        );
+        assert_eq!(now["marks"][0]["slot"], 0);
+        let events = now["events"].as_array().unwrap();
+        assert!(
+            events
+                .iter()
+                .any(|n| n["slot"] == 24 && n["pitches"] == json!([0]))
+        );
+        // Eine Viertel passt nicht hinein, ein Achtel schon.
+        let long = json!({"op":"insert","staff":0,"slot":0,"length":-2,"pitch":4});
+        let short = json!({"op":"insert","staff":0,"slot":0,"length":-3,"pitch":4});
+        let reply = ask(&mut e, &long);
+        if reply["error"].is_null() {
+            // Lange Werte gehen gebunden über den Taktstrich, sofern dort Platz ist.
+            good(&mut e, &json!({"op":"undo"}));
+        }
+        good(&mut e, &short);
+        let score = &e.session.document().scores[0];
+        let line = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+        // Ein Achtel bei 90 je Minute dauert ein Drittel einer Sekunde.
+        assert_eq!(line.notes[1].start, u64::from(velin_playback::RATE) / 3);
+        // Der Klick zählt die letzte Zählzeit des gedachten Takts.
+        let options = velin_playback::Options {
+            count: 1,
+            click: true,
+            ..Default::default()
+        };
+        let line = velin_playback::Timeline::play(score, 0, 1., options).unwrap();
+        let ticks = |f: u64| f as f64 * 1.5 / f64::from(velin_playback::RATE);
+        assert!(
+            (ticks(line.lead) - 7.5).abs() < 1e-3,
+            "{}",
+            ticks(line.lead)
+        );
+        assert!(ask(&mut e, &json!({"op":"pickup","text":""}))["error"].is_string());
+        good(&mut e, &json!({"op":"undo"}));
+        good(&mut e, &json!({"op":"pickup","text":"3/8"}));
+        assert_eq!(state(&mut e)["bars"][0]["ticks"], 72);
+        good(&mut e, &json!({"op":"pickup","text":""}));
+        let after = state(&mut e);
+        assert_eq!(after["bars"], before["bars"]);
+        assert_eq!(after["marks"], before["marks"]);
+        for wrong in ["4/4", "1/7", "x", "0/4"] {
+            assert!(ask(&mut e, &json!({"op":"pickup","text":wrong}))["error"].is_string());
+        }
+    }
+    #[test]
+    fn a_new_meter_keeps_the_pickup() {
+        let mut e = Editor::new().unwrap();
+        good(&mut e, &json!({"op":"pickup","text":"1/8"}));
+        good(
+            &mut e,
+            &json!({"op":"meter","first":0,"last":16,"text":"3/4"}),
+        );
+        let now = state(&mut e);
+        assert_eq!(
+            (&now["bars"][0]["ticks"], &now["bars"][0]["numerator"]),
+            (&json!(24), &json!(3))
+        );
+        assert_eq!(now["bars"][1]["ticks"], 144);
+        assert_eq!(now["bars"][1]["changed"], false);
+    }
+    #[test]
+    fn barlines_and_pickup_survive_musicxml() {
+        let mut e = Editor::new().unwrap();
+        good(&mut e, &json!({"op":"pickup","text":"1/4"}));
+        good(
+            &mut e,
+            &json!({"op":"insert","staff":0,"slot":0,"length":-2,"pitch":4}),
+        );
+        good(
+            &mut e,
+            &json!({"op":"insert","staff":0,"slot":Q,"length":0,"pitch":5}),
+        );
+        let kinds = ["double", "dashed", "dotted", "end", "none"];
+        for (i, kind) in kinds.iter().enumerate() {
+            good(&mut e, &json!({"op":"barline","bar":i + 1,"kind":kind}));
+        }
+        let lines = |e: &mut Editor| {
+            let now = state(e);
+            let bars = now["bars"].as_array().unwrap().iter();
+            bars.map(|b| (b["line"].clone(), b["ticks"].clone()))
+                .collect::<Vec<_>>()
+        };
+        let own = lines(&mut e);
+        assert_eq!(own[2].0, "dashed");
+        let text = musicxml::export(e.session.document()).unwrap();
+        assert!(text.contains("implicit=\"yes\""));
+        let root = velin_format::xml::parse(&text).unwrap();
+        let (mut back, report) = musicxml::import(&root).unwrap();
+        assert_eq!(report, Vec::<String>::new());
+        assert_eq!(lines(&mut back), own);
+        assert_eq!(state(&mut back)["events"], state(&mut e)["events"]);
+        good(&mut e, &json!({"op":"barline","bar":2,"kind":"single"}));
+        assert_eq!(lines(&mut e)[2].0, Value::Null);
+        assert!(ask(&mut e, &json!({"op":"barline","bar":2,"kind":"x"}))["error"].is_string());
+    }
+    #[test]
+    fn respelling_changes_the_line_but_not_the_sound() {
+        // MS-128
+        let mut e = Editor::new().unwrap();
+        good(
+            &mut e,
+            &json!({"op":"insert","staff":0,"slot":0,"length":-2,"pitch":0,"alter":1}),
+        );
+        let look = |e: &mut Editor| {
+            let now = state(e);
+            let own = &now["events"][0];
+            (
+                own["pitches"][0].as_i64().unwrap(),
+                own["alterations"][0].as_i64().unwrap(),
+            )
+        };
+        let tone = |e: &Editor| {
+            let score = &e.session.document().scores[0];
+            velin_playback::Timeline::piano(score, 0, 1., None)
+                .unwrap()
+                .notes[0]
+                .midi
+        };
+        let turn = json!({"op":"respell","staff":0,"slot":0,"last":0,"pitch":null});
+        assert_eq!((look(&mut e), tone(&e)), ((0, 1), 61));
+        good(&mut e, &turn);
+        assert_eq!((look(&mut e), tone(&e)), ((1, -1), 61));
+        good(&mut e, &turn);
+        assert_eq!(look(&mut e), (0, 1));
+        // Natürliche Töne wechseln zum Nachbarn oder zum Doppelzeichen.
+        for (pitch, other) in [(2, (3, -1)), (3, (2, 1)), (6, (7, -1)), (1, (2, -2))] {
+            good(&mut e, &json!({"op":"cut","staff":0,"slot":0,"last":0}));
+            good(
+                &mut e,
+                &json!({"op":"insert","staff":0,"slot":0,"length":-2,"pitch":pitch,"alter":0}),
+            );
+            let sound = tone(&e);
+            good(&mut e, &turn);
+            assert_eq!((look(&mut e), tone(&e)), (other, sound));
+            good(&mut e, &turn);
+            assert_eq!(look(&mut e), (pitch, 0));
+        }
+    }
+}

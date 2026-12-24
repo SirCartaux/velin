@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Auftakt, Taktstriche, Umschreiben, Suche, zuletzt geöffnet (DEC-0058): `editor/bars.rs`, `SetMeasuresCommand`, `TickGrid::beats_of`, `Bar::into_pickup`, `notes::respelled`, Fenster `find`, `barTitle`, `lead`, `recent`. Test `findsPlacesAndRecentFiles`.
 - Pedal, Oktavlinien, Tempoworte (DEC-0057): `editor/spans.rs`, `velin_playback::tempo`, `Context::hold`, Zeichnung in `labels.rs` (`octaves`, `pedals`, `tempo`). Test `drawsPedalsAndOctaves`.
 - Seite und Umbrüche (DEC-0056): `editor/place.rs` (`breaks`, `lock`, `paging`), `SetViewsCommand`, `velin_layout::{Page, Wrap, layout_page}`, Fenster `breakAt`, `shiftBar`, `keepTogether`, `pageDialog`. Test `arrangesThePage`.
 - Freie Lagen (DEC-0055): Kern `editor/place.rs` (`place`, `remove`), Befehl `SetPlacementsCommand`, Zeichnung `ScorePage::place/partAt/part/lift`, Fenster `choosePart`, `settle`, `inlineEdit`, `textEntry`. Test `movesAndEditsEveryPart`.

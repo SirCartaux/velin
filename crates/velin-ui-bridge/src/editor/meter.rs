@@ -65,6 +65,19 @@ pub(super) fn change(
     preview: bool,
 ) -> Result<Value> {
     let score = &session.document().scores[0];
+    // Ein Auftakt behält seine Länge und zeigt nur die neue Taktart.
+    let mut pickup = None;
+    let mut first = first;
+    if first == 0 && score.measures[0].is_pickup() && score.measures.len() > 1 {
+        let mut own = score.measures[0].clone();
+        own.set_nominal(parse(input)?);
+        if own.effective_duration() >= own.nominal().duration() {
+            return Err("Der Auftakt wäre länger als der neue Takt.".into());
+        }
+        pickup = Some(own);
+        first = 1;
+    }
+    let last = last.max(first);
     if first > last || last >= score.measures.len() {
         return Err("Ungültiger Taktbereich".into());
     }
@@ -111,6 +124,10 @@ pub(super) fn change(
     }
     let info = cmd.metadata();
     commands.push(Box::new(cmd));
+    if let Some(pickup) = pickup {
+        let own = velin_command::SetMeasuresCommand::new(score.id(), vec![pickup]);
+        commands.push(Box::new(own));
+    }
     let cmd = CommandGroup::new(info, commands)?;
     session.preview(&cmd).map_err(|_|"Ein Einsatz oder Zeichen passt nicht in den neuen Takt. Kürze ihn zuerst oder wähle einen anderen Bereich.")?;
     let changed = range.iter().filter(|m| m.nominal() != &meter).count();

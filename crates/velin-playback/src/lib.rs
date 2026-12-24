@@ -475,7 +475,9 @@ impl Timeline {
             }));
             if options.click {
                 for (bar, &begin) in bounds.iter().enumerate().take(run.to).skip(run.from) {
-                    let beats = pulses(score, bar, begin)?;
+                    let measure = &score.measures[bar];
+                    let beats = TickGrid::beats_of(measure)?;
+                    let beats = pulses(beats, begin, !measure.is_pickup());
                     let beats = beats
                         .into_iter()
                         .filter(|b| (cut.from..cut.to).contains(&b.0));
@@ -515,13 +517,27 @@ impl Timeline {
         bars: u8,
     ) -> Result<()> {
         let bar = grid.locate(start)?.0;
-        let length = grid.bounds()[bar + 1] - grid.bounds()[bar];
+        let measure = &score.measures[bar];
+        let length = TickGrid::ticks(measure.nominal().duration())?;
+        // Before a pickup the rest of its bar is counted as well.
+        let open = match measure.is_pickup() {
+            true => length - (grid.bounds()[bar + 1] - grid.bounds()[bar]),
+            false => 0,
+        };
         let frame = |tick: usize| (tick as f64 * rate).round_ties_even() as u64;
         for k in 0..usize::from(bars.min(4)) {
-            for (at, tone) in pulses(score, bar, k * length)? {
+            for (at, tone) in pulses(TickGrid::beats(measure.nominal())?, k * length, true) {
                 self.clicks.push((frame(at), tone));
             }
             self.lead = frame((k + 1) * length);
+        }
+        if bars > 0 && open > 0 {
+            let begin = usize::from(bars.min(4)) * length;
+            let beats = pulses(TickGrid::beats(measure.nominal())?, begin, true);
+            for (at, tone) in beats.into_iter().filter(|b| b.0 < begin + open) {
+                self.clicks.push((frame(at), tone));
+            }
+            self.lead = frame(begin + open);
         }
         Ok(())
     }
@@ -548,16 +564,15 @@ impl Timeline {
     }
 }
 /// Beats of a bar from `start` on with the tone of their click.
-fn pulses(score: &Score, bar: usize, start: usize) -> Result<Vec<(usize, f64)>> {
+fn pulses(beats: Vec<usize>, start: usize, full: bool) -> Vec<(usize, f64)> {
     let mut at = start;
-    let beats = TickGrid::beats(score.measures[bar].nominal())?.into_iter();
-    let pulse = beats.map(|beat| {
-        let tone = if at == start { 1760. } else { 1320. };
+    let pulse = beats.into_iter().map(|beat| {
+        let tone = if at == start && full { 1760. } else { 1320. };
         let pulse = (at, tone);
         at += beat;
         pulse
     });
-    Ok(pulse.collect())
+    pulse.collect()
 }
 fn channel(index: usize) -> u16 {
     u16::try_from(index).unwrap_or(u16::MAX)

@@ -363,10 +363,30 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             wall(at + 0.98 * sp, 0.16);
             dots(at + 1.4 * sp);
         }
-        const bool final = first + k + 1 == m_geometry.size();
+        const auto shape = bar[QStringLiteral("line")].toString();
+        const bool final = shape == QStringLiteral("end") ||
+                           (first + k + 1 == m_geometry.size() && shape.isEmpty());
         if (close || final) {
             wall(x - 0.25 * sp, 0.5);
             wall(x - 0.98 * sp, 0.16);
+        } else if (!shape.isEmpty()) {
+            // Doppelt, gestrichelt, gepunktet oder ohne Strich.
+            if (shape == QStringLiteral("double")) {
+                wall(x, 0.16);
+                wall(x - 0.55 * sp, 0.16);
+            } else if (shape != QStringLiteral("none")) {
+                const bool dotted = shape == QStringLiteral("dotted");
+                for (const auto& [from, to] : m_frame.lines) {
+                    const qreal low = staffY(row, to) + 2 * sp;
+                    qreal at = staffY(row, from) - 2 * sp;
+                    for (at += dotted ? 0.5 * sp : 0; at < low; at += dotted ? sp : 0.8 * sp) {
+                        if (dotted)
+                            lines.addEllipse(QPointF(x, at), 0.16 * sp, 0.16 * sp);
+                        else
+                            stroke(lines, {x, at}, {x, std::min(at + 0.5 * sp, low)}, 0.16 * sp);
+                    }
+                }
+            }
         } else if (m_geometry.at(first + k + 1)[QStringLiteral("block")].toInt(1) != 0) {
             wall(x, 0.16);
         }
@@ -404,9 +424,12 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             add(row == 0 ? QStringLiteral("name/") + line.id : named("brief", staff, first), label);
         }
     }
+    // Gezählt wird ab dem ersten vollen Takt.
+    const int counted = first + 1 - (m_geometry.at(0)[QStringLiteral("pickup")].toBool() ? 1 : 0);
+    if (counted < 1)
+        return;
     QPainterPath number;
-    number.addText(left - 2, top - 37, font(QStringLiteral("Inter"), 12),
-                   QString::number(1 + first));
+    number.addText(left - 2, top - 37, font(QStringLiteral("Inter"), 12), QString::number(counted));
     add(QStringLiteral("number/") + m_geometry.at(first)[QStringLiteral("id")].toString(), number);
 }
 void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y) {

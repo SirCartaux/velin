@@ -575,12 +575,21 @@ pub(super) fn export(score: &Score, line: &Timeline) -> Result<(File, f64)> {
                 continue;
             }
             let time = position(index + begin - slot);
-            let meter = score.measures[bar].nominal();
+            let measure = &score.measures[bar];
+            let meter = measure.nominal();
             let count: u16 = meter.groups().iter().map(|g| g.count()).sum();
-            let meter = (
-                u8::try_from(count)?,
-                u8::try_from(meter.groups()[0].denominator())?,
-            );
+            let own = measure.effective_duration();
+            let meter = if measure.is_pickup() {
+                (
+                    u8::try_from(own.numerator())?,
+                    u8::try_from(own.denominator())?,
+                )
+            } else {
+                (
+                    u8::try_from(count)?,
+                    u8::try_from(meter.groups()[0].denominator())?,
+                )
+            };
             if known.0.replace(meter) != Some(meter) {
                 master.push((time, Message::Meter(meter.0, meter.1)));
             }

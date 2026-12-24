@@ -510,6 +510,14 @@ Eine Oktavlinie ist ein Zeichen vom Typ `OctaveLine` mit der Zahl der Oktaven. D
 
 Tempoworte stehen als Text im Zeichen, etwa `Allegro` oder `Groovig 4=96`. Übliche Wörter haben feste Werte in `velin_playback::tempo`, alle anderen brauchen eine Zahl.
 
+### DEC-0058 — Auftakt, Taktstriche und Suche
+
+Ein Auftakt ist ein eigener erster Takt mit `is_pickup` und kürzerer Dauer. Er behält die letzten Zählgruppen seiner Taktart, zeigt sie und zählt nicht mit. Beim Einfügen und Entfernen ziehen Schlüssel, Tonart und Tempo des Anfangs um, alles andere bleibt bei seinem Takt. Der Einzähler füllt den gedachten Takt bis zum Auftakt auf. MusicXML schreibt `implicit="yes"` und liest einen kürzeren ersten Takt mit dieser Angabe oder der Nummer 0 als Auftakt. Andere kurze erste Takte erhalten weiter Pausen.
+
+Die Form des Taktstrichs steht im Takt links davon. Wiederholungszeichen haben Vorrang. Ohne eigene Form endet das Stück mit einem Schlussstrich.
+
+Die Suche läuft über das Befehlsfeld. Zuletzt geöffnete Stücke liegen in den Fenstereinstellungen und nicht im Dokument.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

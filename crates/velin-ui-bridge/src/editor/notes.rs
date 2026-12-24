@@ -55,6 +55,7 @@ pub(super) struct Nudge {
     pub last: usize,
     /// Nur dieser Kopf, sonst ganze Akkorde.
     pub pitch: Option<i8>,
+    #[serde(default)]
     pub down: bool,
 }
 #[derive(Clone, Copy, Deserialize)]
@@ -695,12 +696,31 @@ fn neighbour(pitch: WrittenPitch, down: bool, key: [i8; 7]) -> Result<WrittenPit
     let (height, alter) = best.ok_or("Ton außerhalb des Bereichs")?;
     spell(i8::try_from(height)?, i8::try_from(alter)?)
 }
-pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge) -> Result<()> {
-    let names = (
-        "note.nudge",
-        "Um einen Halbton verschieben",
-        "Move by semitone",
-    );
+/// Andere Schreibweise desselben Klangs, möglichst mit einfachem Zeichen.
+fn respelled(pitch: WrittenPitch) -> Result<WrittenPitch> {
+    const HALF: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+    let natural = |height: i32| 12 * height.div_euclid(7) + HALF[height.rem_euclid(7) as usize];
+    let now = super::written_height(pitch);
+    let sound = natural(now) + pitch.alteration().numerator() as i32;
+    let near = (now - 2..=now + 2).filter(|h| *h != now);
+    let best = near
+        .map(|height| (height, sound - natural(height)))
+        .filter(|n| n.1.abs() <= 2)
+        .min_by_key(|n| (n.1.abs(), n.1));
+    let (height, alter) = best.ok_or("Dieser Ton hat keine andere Schreibweise.")?;
+    spell(i8::try_from(height)?, i8::try_from(alter)?)
+}
+/// Verschiebt um einen Halbton oder schreibt denselben Klang anders.
+pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool) -> Result<()> {
+    let names = if respell {
+        ("note.respell", "Enharmonisch umschreiben", "Respell")
+    } else {
+        (
+            "note.nudge",
+            "Um einen Halbton verschieben",
+            "Move by semitone",
+        )
+    };
     run(session, names, |work| {
         let last = wanted.last.max(wanted.slot);
         let mut moves: Vec<(Vec<ObjectId>, NoteHead)> = Vec::new();
@@ -722,7 +742,11 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge) -> Result<()>
                     if moves.iter().any(|m| m.0.contains(&head.id())) {
                         continue;
                     }
-                    let next = neighbour(shown(concert, head), wanted.down, key)?;
+                    let next = if respell {
+                        respelled(shown(concert, head))?
+                    } else {
+                        neighbour(shown(concert, head), wanted.down, key)?
+                    };
                     // Eine Haltekette wandert immer als Ganzes.
                     let chain = work.edit.chain(head.id());
                     moves.push((
@@ -748,7 +772,9 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge) -> Result<()>
                 }
             }
             let sounds = |i: usize| heads[i].sounding.semitones();
-            double |= (1..heads.len()).any(|i| (0..i).any(|j| sounds(i) == sounds(j)));
+            let place = |i: usize| super::written_height(heads[i].written);
+            double |= (1..heads.len())
+                .any(|i| (0..i).any(|j| sounds(i) == sounds(j) || place(i) == place(j)));
         })?;
         if double {
             return Err("Ton bereits im Akkord.".into());

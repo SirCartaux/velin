@@ -61,6 +61,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void flowsZoomsAndRemembers();
     void movesAndEditsEveryPart();
     void arrangesThePage();
+    void findsPlacesAndRecentFiles();
     void drawsPedalsAndOctaves();
     void continuesFromTheChosenNote();
     void rustAbiHeaderMatchesLibrary();
@@ -1707,6 +1708,113 @@ void QtBridgeIntegrationTest::drawsPedalsAndOctaves() {
         window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
                                   QStringLiteral("-lines.png"));
     }
+}
+
+void QtBridgeIntegrationTest::findsPlacesAndRecentFiles() {
+    VelinBridge bridge;
+    const QTemporaryDir directory;
+    bridge.enableSettings(directory.filePath(QStringLiteral("velin.ini")));
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto command = [&](const char* text) {
+        QVERIFY(
+            QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text))));
+    };
+    const auto number = [&](const char* name) { return window->property(name).toInt(); };
+    // Zwei gleichnamige Stücke in verschiedenen Ordnern.
+    QStringList files;
+    for (const auto* folder : {"eins", "zwei"}) {
+        QVERIFY(QDir(directory.path()).mkdir(QLatin1String(folder)));
+        files += QFileInfo(directory.path()).canonicalFilePath() + QLatin1Char('/') +
+                 QLatin1String(folder) + QStringLiteral("/Lied.velin");
+        QVERIFY(QMetaObject::invokeMethod(
+            window, "send",
+            Q_ARG(QVariant, QVariantMap({{QStringLiteral("op"), QStringLiteral("save")},
+                                         {QStringLiteral("path"), files.last()}}))));
+        command("+16");
+    }
+    QCOMPARE(window->property("recent").value<QJSValue>().toVariant().toStringList(),
+             QStringList({files.at(1), files.at(0)}));
+    const auto bars = [&] {
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        return state.value(QStringLiteral("bars")).toList().size();
+    };
+    QCOMPARE(bars(), 48);
+    QVERIFY(QMetaObject::invokeMethod(window, "proceed",
+                                      Q_ARG(QVariant, QStringLiteral("open:") + files.at(0))));
+    QCOMPARE(bars(), 16);
+    QVERIFY(QMetaObject::invokeMethod(window, "proceed",
+                                      Q_ARG(QVariant, QStringLiteral("open:") + files.at(1))));
+    QCOMPARE(bars(), 32);
+    // Takt, Seite, Bereich und Probenmarke.
+    command("takt 23");
+    QCOMPARE(number("slot"), 22 * 192);
+    command("marke D");
+    command("takt 1");
+    command("suche D");
+    QCOMPARE(number("slot"), 22 * 192);
+    command("seite 2");
+    const auto second = number("slot");
+    QVERIFY(second > 0 && second % 192 == 0);
+    command("Takte 4 bis 9");
+    QCOMPARE(number("slot"), 3 * 192);
+    QCOMPARE(number("rangeEnd") / 192, 8);
+    command("takt 99");
+    QVERIFY(!window->property("warning").toString().isEmpty());
+    // Der Auftakt zählt nicht mit.
+    command("auftakt 1/8");
+    command("takt 2");
+    QCOMPARE(number("slot"), 24 + 192);
+    for (const auto* kind : {"doppelt", "gestrichelt", "gepunktet", "schlussstrich"}) {
+        command((QByteArray("taktstrich ") + kind).constData());
+        window->setProperty("slot", number("slot") + 192);
+    }
+    // Tab durchläuft die Köpfe eines Dreiklangs, J schreibt um.
+    for (const int pitch : {0, 2, 4})
+        QVERIFY(!bridge
+                     .request(QStringLiteral(
+                                  R"({"op":"insert","staff":0,"slot":24,"length":-2,"pitch":%1})")
+                                  .arg(pitch))
+                     .contains(QStringLiteral("\"error\"")));
+    command("takt 1");
+    QVERIFY(QMetaObject::invokeMethod(
+        window, "send",
+        Q_ARG(QVariant, QVariantMap({{QStringLiteral("op"), QStringLiteral("state")}}))));
+    window->setProperty("step", 0);
+    auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+    QVERIFY(area);
+    area->forceActiveFocus();
+    for (const int pitch : {2, 4}) {
+        QTest::keyClick(window, Qt::Key_Tab);
+        QCOMPARE(number("step"), pitch);
+        QCOMPARE(number("slot"), 24);
+    }
+    QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+    QCOMPARE(number("step"), 2);
+    QTest::keyClick(window, Qt::Key_J);
+    QCOMPARE(number("step"), 3);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(150);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-bars.png"));
+    }
+    // Die Liste überdauert das Beenden, Fehlendes verschwindet daraus.
+    root.reset(component.create());
+    window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    QCOMPARE(window->property("recent").value<QJSValue>().toVariant().toStringList().size(), 2);
+    QVERIFY(QFile::remove(files.at(0)));
+    QVERIFY(QMetaObject::invokeMethod(window, "proceed",
+                                      Q_ARG(QVariant, QStringLiteral("open:") + files.at(0))));
+    QCOMPARE(window->property("recent").value<QJSValue>().toVariant().toStringList(),
+             QStringList({files.at(1)}));
 }
 
 void QtBridgeIntegrationTest::arrangesThePage() {

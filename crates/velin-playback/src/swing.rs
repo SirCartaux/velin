@@ -42,7 +42,7 @@ pub(crate) fn apply(
     changes.sort_by_key(|c| c.0);
     for (bar, measure) in score.measures.iter().enumerate() {
         let start = grid.bounds()[bar];
-        let beats = TickGrid::beats(measure.nominal())?;
+        let beats = TickGrid::beats_of(measure)?;
         for line in score.staves() {
             for voice in &line.measures[bar].voices.voices {
                 for pair in voice.windows(2) {

@@ -352,13 +352,25 @@ pub(super) fn import(root: &Node) -> Result<(Editor, Vec<String>)> {
         .take(128)
         .collect();
     let meters = meters(&parts, count)?;
-    let editor = Editor::create(count, &meters[0], &title, &ensemble)?;
+    // Ein kürzerer erster Takt ist ein Auftakt.
+    let first = parts.iter().filter_map(|p| measures(p).next());
+    let ticks = first.clone().map(extent).max().unwrap_or(0);
+    let named = first
+        .clone()
+        .any(|m| m.attribute("implicit") == Some("yes") || m.attribute("number") == Some("0"));
+    let whole = TickGrid::ticks(meter::parse(&meters[0])?.duration())?;
+    let pickup = named && count > 1 && meters[0] == meters[1] && (1..whole).contains(&ticks);
+    let editor = Editor::create(count - usize::from(pickup), &meters[0], &title, &ensemble)?;
     let mut work = Import {
         editor,
         report,
         marks: Vec::new(),
         order: 1,
     };
+    if pickup {
+        let text = format!("{ticks}/{}", TickGrid::WHOLE);
+        work.ask(json!({"op":"pickup","text":text}))?;
+    }
     for bar in 1..count {
         if meters[bar] != meters[bar - 1] {
             work.ask(json!({"op":"meter","first":bar,"last":count-1,"text":meters[bar]}))?;
@@ -468,6 +480,19 @@ fn form(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
     let (mut from, mut ending) = (0, None::<(usize, Vec<u8>)>);
     for (bar, measure) in measures(part).enumerate() {
         for line in measure.all("barline") {
+            let left = line.attribute("location") == Some("left");
+            let shape = match line.value("bar-style").unwrap_or("") {
+                _ if left || line.child("repeat").is_some() => None,
+                "light-light" => Some("double"),
+                "dashed" => Some("dashed"),
+                "dotted" => Some("dotted"),
+                "light-heavy" if bar + 1 < count => Some("end"),
+                "none" => Some("none"),
+                _ => None,
+            };
+            if let Some(shape) = shape {
+                work.ask(json!({"op":"barline","bar":bar,"kind":shape}))?;
+            }
             if let Some(own) = line.child("ending") {
                 let numbers = own.attribute("number").unwrap_or("1");
                 let numbers = numbers
@@ -1404,7 +1429,10 @@ pub(super) fn export(document: &Document) -> Result<String> {
         for (i, part) in score.instruments.iter().enumerate() {
             out.within(&format!("part id=\"P{}\"", i + 1), |out| {
                 for bar in 0..score.measures.len() {
-                    out.within(&format!("measure number=\"{}\"", bar + 1), |out| {
+                    let lead = usize::from(score.measures[0].is_pickup());
+                    let implicit = if bar < lead { " implicit=\"yes\"" } else { "" };
+                    let head = format!("measure number=\"{}\"{implicit}", bar + 1 - lead);
+                    out.within(&head, |out| {
                         write_bar(out, score, &grid, &index, (i, first, bar))
                     })?;
                 }
@@ -2032,11 +2060,23 @@ fn barlines(
             _ => {}
         }
     }
-    if repeat.is_none() && ending.is_none() {
+    let style = match score.measures[bar].right_barline() {
+        _ if left => None,
+        Barline::Double => Some("light-light"),
+        Barline::Dashed => Some("dashed"),
+        Barline::Dotted => Some("dotted"),
+        Barline::End => Some("light-heavy"),
+        Barline::None => Some("none"),
+        _ => None,
+    };
+    if repeat.is_none() && ending.is_none() && style.is_none() {
         return Ok(());
     }
     let side = if left { "left" } else { "right" };
     out.within(&format!("barline location=\"{side}\""), |out| {
+        if let Some(style) = style {
+            out.leaf("bar-style", style);
+        }
         if let Some(numbers) = ending {
             let kind = if left { "start" } else { "stop" };
             out.line(&format!("<ending number=\"{numbers}\" type=\"{kind}\"/>"));
@@ -2144,8 +2184,11 @@ mod tests {
         assert_eq!(report, Vec::<String>::new());
         let score = &e.session.document().scores[0];
         let bars = &score.staff_at(0).unwrap().measures;
+        // Takt 0 ist ein echter Auftakt von einer Viertel.
         let pickup = &bars[0].voices.voices[0];
-        assert_eq!(TickGrid::ticks(pickup[0].offset).unwrap(), 144);
+        assert!(score.measures[0].is_pickup());
+        assert_eq!(TickGrid::ticks(pickup[0].offset).unwrap(), 0);
+        assert_eq!(TickGrid::new(score).unwrap().bounds()[1], 48);
         // Fünf Achtel brauchen zwei Werte und einen Haltebogen.
         assert_eq!(bars[1].voices.voices[0].len(), 6);
         assert_eq!(score.tuplets.len(), 1);

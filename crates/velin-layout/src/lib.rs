@@ -85,6 +85,15 @@ pub struct Bar {
     /// Count and both ends of the sign of a multi-bar rest.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gathered: Option<(u16, f64, f64)>,
+    /// Groups of the whole meter, longer than `groups` in a pickup.
+    #[serde(skip)]
+    whole: Vec<u16>,
+    /// Shorter bar before the first counted one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pickup: bool,
+    /// Shape of the closing barline, empty for a plain one.
+    #[serde(skip_serializing_if = "str::is_empty")]
+    pub line: &'static str,
     /// Wished break in front of this bar.
     #[serde(skip_serializing_if = "Wrap::is_free")]
     pub wrap: Wrap,
@@ -147,6 +156,9 @@ impl Bar {
         let ticks = ticks as u16;
         Ok(Self {
             start,
+            whole: groups.clone(),
+            pickup: false,
+            line: "",
             groups,
             ticks,
             numerator,
@@ -176,6 +188,24 @@ impl Bar {
             clefs: Vec::new(),
             turns: Vec::new(),
         })
+    }
+    /// The last `ticks` of this bar as a pickup.
+    #[must_use]
+    pub fn into_pickup(mut self, ticks: u16) -> Self {
+        let mut drop = self.ticks.saturating_sub(ticks);
+        while let Some(first) = self.groups.first_mut().filter(|_| drop > 0) {
+            if *first > drop {
+                *first -= drop;
+                drop = 0;
+            } else {
+                drop -= *first;
+                self.groups.remove(0);
+            }
+        }
+        self.ticks = ticks;
+        self.pickup = true;
+        self.columns = vec![(0, 190.), (ticks, 190. + 25. * f64::from(ticks) / 24.)];
+        self
     }
     /// Height of the middle line in this bar.
     pub fn middle(&self, line: usize, usual: i8) -> i8 {
@@ -502,7 +532,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         bars[i].changed = i == 0
             || bars[i].numerator != bars[i - 1].numerator
             || bars[i].denominator != bars[i - 1].denominator
-            || bars[i].groups != bars[i - 1].groups;
+            || bars[i].whole != bars[i - 1].whole;
         let before = if i == 0 { 0 } else { bars[i - 1].fifths };
         bars[i].cancel = if before == bars[i].fifths { 0 } else { before };
         bars[i].signature = before != bars[i].fifths;
@@ -890,7 +920,13 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
             }
             printed.push((step, sign));
             let free = columns.iter().position(|old| step.abs_diff(*old) >= 8);
-            let column = free.unwrap_or(columns.len());
+            let column = if sign == -2 {
+                // Ein Doppel-Be ist breiter und belegt zwei Spalten.
+                columns.push(step);
+                columns.len()
+            } else {
+                free.unwrap_or(columns.len())
+            };
             if column == columns.len() {
                 columns.push(step);
             } else {
@@ -1340,7 +1376,7 @@ pub fn engrave_bar(input: &[Entry], bar: &Bar, middle: i8) -> Result<Plan, &'sta
         e.signs.dedup();
         e.heads.sort_unstable();
         if e.heads.windows(2).any(|p| p[0].0 == p[1].0)
-            || e.heads.iter().any(|(_, a)| !(-1..=1).contains(a))
+            || e.heads.iter().any(|(_, a)| !(-2..=2).contains(a))
         {
             return Err("Ungültiger Akkord");
         }

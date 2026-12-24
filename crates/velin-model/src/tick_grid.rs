@@ -112,6 +112,14 @@ impl<'a> TickGrid<'a> {
         }
         Ok(beats)
     }
+    /// Beats of one measure. A pickup keeps the last ones of its meter.
+    pub fn beats_of(measure: &Measure) -> Result<Vec<usize>> {
+        let mut beats = Self::beats(measure.nominal())?;
+        if measure.is_pickup() {
+            cut_front(&mut beats, Self::ticks(measure.effective_duration())?);
+        }
+        Ok(beats)
+    }
     /// Measure boundaries.
     pub fn bounds(&self) -> &[usize] {
         &self.bounds
@@ -153,5 +161,16 @@ impl<'a> TickGrid<'a> {
             return Err("Zeichen würde hinter dem letzten Einsatz des Takts liegen.");
         }
         Ok(self.bounds[bar] + offset)
+    }
+}
+/// Drops groups from the front until `left` ticks remain.
+fn cut_front(groups: &mut Vec<usize>, left: usize) {
+    let mut drop = groups.iter().sum::<usize>().saturating_sub(left);
+    while drop > 0 && !groups.is_empty() {
+        if groups[0] > drop {
+            groups[0] -= drop;
+            return;
+        }
+        drop -= groups.remove(0);
     }
 }

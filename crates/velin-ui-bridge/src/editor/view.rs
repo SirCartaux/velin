@@ -239,14 +239,15 @@ impl Editor {
             || score.instruments.iter().any(|i| !i.change_lane.is_empty())
             || !score.time_tracks.is_empty()
             || score.tuplets.iter().any(|t| !notes::is_triplet(t))
-            || score.measures.iter().any(|m| {
-                m.is_pickup()
+            || score.measures.iter().enumerate().any(|(i, m)| {
+                (m.is_pickup() && i > 0)
                     || m.is_unmeasured()
                     || m.is_hidden_duration()
                     || m.is_compensation()
                     || m.left_barline() != Barline::Single
-                    || m.right_barline() != Barline::Single
-                    || m.effective_duration() != m.nominal().duration()
+                    || bars::line_name(m.right_barline()).is_none()
+                    || (m.is_pickup() && m.effective_duration() >= m.nominal().duration())
+                    || (!m.is_pickup() && m.effective_duration() != m.nominal().duration())
             })
         {
             return Err(msg.into());
@@ -255,7 +256,15 @@ impl Editor {
             .measures
             .iter()
             .enumerate()
-            .map(|(i, m)| meter::bar(m.nominal(), grid.bounds()[i]))
+            .map(|(i, m)| {
+                let mut bar = meter::bar(m.nominal(), grid.bounds()[i])?;
+                if m.is_pickup() {
+                    let ticks = TickGrid::ticks(m.effective_duration())?;
+                    bar = bar.into_pickup(u16::try_from(ticks)?);
+                }
+                bar.line = bars::line_name(m.right_barline()).unwrap_or("");
+                Ok(bar)
+            })
             .collect::<Result<Vec<_>>>()?;
         let key_names = key::apply_to_bars(score, &mut bars)?;
         let shown = self.lens.staves(score);

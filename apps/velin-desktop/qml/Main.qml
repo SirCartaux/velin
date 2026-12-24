@@ -97,7 +97,12 @@ Window {
     readonly property color paper: dark ? "#303030" : "#ffffff"
     property var stateData: ({events:[],marks:[],bars:[],end:1536,author:"", title:"Ohne Titel",
         systems:[[0,[205]]],frame:{page:{width:1120,height:1584,right:1040,mm:[210,297],paper:"A4",size:100,margin:15},part:null,written:false,left:[80,80],staves:[{y:0,middle:6,home:0,part:0,parts:1,name:"",instrument:0}]}})
-    readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
+    readonly property string name: stateData.path ? fileName(stateData.path) : stateData.title
+    function fileName(path) { return path.split("/").pop().replace(/\.velin$/i,"") }
+    // Zuletzt geöffnete oder gesicherte Stücke, das neueste zuerst.
+    property var recent: []
+    readonly property string filePath: stateData.path || ""
+    onFilePathChanged: if(filePath)recent=[filePath].concat(recent.filter(p=>p!==filePath)).slice(0,10)
     property bool writing: false
     property bool propertiesOpen: false
     readonly property var selected: eventAt(staff,voice,slot)
@@ -120,11 +125,11 @@ Window {
         }
     }
     // Ein gewählter Kopf oder alle Töne eines Bereichs, danach erklingt es neu.
-    function nudge(down) {
+    function nudge(down,respell=false) {
         const single=writing || rangeEnd<=slot, at=writing ? signed.slot:slot
         const before=writing ? signed.pitches.slice():selected ? selected.pitches.slice():[], end=rangeEnd
         const pitch=!single ? null:writing ? before.reduce((a,b)=>Math.abs(b-step)<Math.abs(a-step) ? b:a):chosenPitch
-        if(!send({op:"nudge",staff:staff,voice:voice,slot:at,last:writing ? at:Math.max(slot,rangeEnd),pitch:pitch,down:down}))return
+        if(!send({op:respell ? "respell":"nudge",staff:staff,voice:voice,slot:at,last:writing ? at:Math.max(slot,rangeEnd),pitch:pitch,down:down}))return
         if(!single)rangeEnd=end
         else {
             const moved=(writing ? signed:selected).pitches.filter(p=>!before.includes(p))
@@ -132,6 +137,15 @@ Window {
         }
         keepVisible()
         if(preview)warning=velinBridge.play(at,1,staff)
+    }
+    // Nächster Kopf im Akkord. Am Rand geht Tab wie gewohnt weiter.
+    function cycleHead(dir) {
+        if(writing || !selected || selected.pitches.length<2)return false
+        const heads=selected.pitches.slice().sort((a,b)=>a-b), at=heads.indexOf(chosenPitch)+dir
+        if(at<0 || at>=heads.length)return false
+        step=heads[at]
+        warning=pitchName(step,selected.pitches.indexOf(step))+"   ·   Ton "+(at+1)+" von "+heads.length+"   ·   "+barTitle(barOf(slot))+"   ·   Stimme "+(voice+1)
+        return true
     }
     function shiftNotes(change) {
         if(!selected){warning="Wähle zuerst eine Note oder einen Bereich.";return}
@@ -440,12 +454,19 @@ Window {
         const kinds={segno:"segno",coda:"coda",fine:"fine",zurcoda:"tocoda",dc:"dacapo",dacapo:"dacapo",ds:"dalsegno",dalsegno:"dalsegno",ohneform:"clear"}
         return form(kinds[word],until)
     }
+    readonly property var barlines: [["Einfach","single"],["Doppelt","double"],["Gestrichelt","dashed"],["Gepunktet","dotted"],["Schlussstrich","end"],["Unsichtbar","none"]]
+    // Strich am Ende des Takts am Cursor oder des gewählten Bereichs.
+    function barline(name) {
+        const kind=barlines.find(l=>l[0].toLowerCase().startsWith(name.toLowerCase()) && name)
+        if(!kind){warning="Wähle einfach, doppelt, gestrichelt, gepunktet, Schlussstrich oder unsichtbar.";return false}
+        return send({op:"barline",bar:barOf(Math.min(stateData.end-1,Math.max(slot,rangeEnd))),kind:kind[1]})
+    }
     // Ein offener Sprung hält die Wiedergabe an und zeigt seinen Takt.
     function formReady() {
         const open=stateData.form
         if(!open || stateData.repeats===false)return true
         rangeEnd=-1;slot=barStart(open.bar);keepVisible()
-        warning="Takt "+(open.bar+1)+": "+open.text+" Ohne Wiederholungen hören geht über das Tempomenü."
+        warning=barTitle(open.bar)+": "+open.text+" Ohne Wiederholungen hören geht über das Tempomenü."
         return false
     }
     readonly property bool hasChords: stateData.marks.some(m=>m.kind==="chord")
@@ -506,6 +527,47 @@ Window {
         }
         return undefined
     }
+    // Gezählt wird ab dem ersten vollen Takt, davor steht der Auftakt.
+    readonly property int lead: stateData.bars.length && stateData.bars[0].pickup ? 1:0
+    function barTitle(i) { return i<lead ? "Auftakt":"Takt "+(i+1-lead) }
+    function barSpan(from,to) {
+        if(from===to)return barTitle(from)
+        return from<lead ? "Auftakt bis Takt "+(to+1-lead):"Takte "+(from+1-lead)+" bis "+(to+1-lead)
+    }
+    function goToBar(i) { rangeEnd=-1; slot=barStart(i); keepVisible(); return true }
+    // Wählt ganze Takte in der Stimme am Cursor.
+    function selectBars(from,to) {
+        goToBar(from)
+        const own=eventsIn(staff,stateData.bars[to]).filter(e=>e.voice===voice)
+        const last=own.length ? own[own.length-1].slot:barStart(to)
+        rangeEnd=last>slot ? last:-1
+        return true
+    }
+    // Takt 23, Takte 4 bis 9, Seite 2, Probenmarke D oder ein Text im Stück.
+    function find(text) {
+        const wish=text.trim().toLowerCase(), count=stateData.bars.length-lead
+        const bars=wish.match(/^(?:takte? *)?([0-9]+)(?: *(?:-|–|bis) *([0-9]+))?$/)
+        if(bars){
+            const from=Number(bars[1]), to=Number(bars[2] || bars[1])
+            if(from<1-lead || Math.max(from,to)>count){warning="Wähle einen Takt von 1 bis "+count+".";return false}
+            return bars[2] ? selectBars(Math.min(from,to)-1+lead,Math.max(from,to)-1+lead):goToBar(from-1+lead)
+        }
+        if(wish==="auftakt" && lead)return goToBar(0)
+        const page=wish.match(/^seite *([0-9]+)$/)
+        if(page){
+            const row=systems.findIndex((s,i)=>placeOf(i).page===Number(page[1])-1)
+            if(row<0){warning="Diese Seite gibt es nicht.";return false}
+            return goToBar(systems[row])
+        }
+        const name=wish.replace(/^(probenmarke|marke) */,"")
+        const order=stateData.marks.slice().sort((a,b)=>a.slot-b.slot)
+        const found=order.find(m=>m.kind==="mark" && String(m.value).toLowerCase()===name)
+            || order.find(m=>["text","score","expression","tempo","lyric","chord"].includes(m.kind) && name && String(m.text || m.value).toLowerCase().includes(name))
+        if(!found){warning="Nichts gefunden. Zum Beispiel: Takt 8, Takte 4 bis 9, Seite 2 oder D.";return false}
+        if(!found.all)staff=found.staff
+        rangeEnd=-1; slot=Math.min(found.slot,stateData.end-1); keepVisible()
+        return true
+    }
     function rowOf(t) { const bar=stateData.bars[barOf(t)]; return bar ? bar.row:0 }
     function barStart(i) { return i<stateData.bars.length ? stateData.bars[i].start:stateData.end }
     readonly property var currentBar: stateData.bars[barOf(slot)]
@@ -549,12 +611,13 @@ Window {
     }
     function openFile(path) {
         const own=/\.velin$/i.test(path)
-        if(!send({op:own ? "open":"import",path:path}))return
+        if(!send({op:own ? "open":"import",path:path}))return false
         resetPosition()
         const report=own ? []:stateData.selection.report
-        if(!report.length)return
+        if(!report.length)return true
         importReport.informativeText=report.join("\n")
         importReport.open()
+        return true
     }
     function resetPosition() {
         accidental=null; dotted=false; triplet=false; staff = 0; voice = 0; slot = 0; step = 0; writing = false; rest = false
@@ -562,6 +625,10 @@ Window {
     }
     function proceed(action) {
         if (action === "open") openDialog.open()
+        if (action.startsWith("open:")) {
+            const path=action.slice(5)
+            if(!openFile(path))recent=recent.filter(p=>p!==path)
+        }
         if (action === "new") {
             scoreTitle.text="Ohne Titel"
             scoreCount.text="16"
@@ -640,7 +707,7 @@ Window {
     }
     // Grundeinstellungen überdauern das Beenden.
     property bool ready: false
-    readonly property var habits: ({dark:dark,reduce:reduce,view:viewMode===2 ? 0:viewMode,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed})
+    readonly property var habits: ({dark:dark,reduce:reduce,view:viewMode===2 ? 0:viewMode,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,recent:recent})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -648,6 +715,7 @@ Window {
         preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; speed=own.speed ?? speed
         restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode
+        recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
         ready=true
     }
     Component.onCompleted: {
@@ -731,6 +799,7 @@ Window {
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
+    Shortcut { enabled: root.scoreKeys; sequences: [StandardKey.Find]; onActivated: {commands.open();query.text="suche "} }
     Shortcut { sequences: [StandardKey.New]; onActivated: root.guard("new") }
 
     function insertBars(after,count) {
@@ -1000,7 +1069,7 @@ Window {
         property int row: 0
         property int first: 0
         property int last: 0
-        readonly property string span: first===last ? "Takt "+(first+1):"Takte "+(first+1)+" bis "+(last+1)
+        readonly property string span: root.barSpan(first,last)
         function toggle(i) { picked=picked.includes(i) ? picked.filter(l=>l!==i):picked.concat(i); root.warning="" }
         function suggest() {
             const events=root.stateData.events
@@ -1262,7 +1331,7 @@ Window {
         onClosed: area.forceActiveFocus()
         contentItem:Column {
             spacing:10
-            Text {text:"Taktart   ·   "+(meterDialog.first===meterDialog.last?"Takt "+(meterDialog.first+1):"Takte "+(meterDialog.first+1)+" bis "+(meterDialog.last+1));color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold}
+            Text {text:"Taktart   ·   "+root.barSpan(meterDialog.first,meterDialog.last);color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold}
             TextInput {
                 id:meterField;objectName:"meterField"
                 Accessible.name:"Taktart und Zählgruppen"
@@ -1364,7 +1433,7 @@ Window {
         onClosed:area.forceActiveFocus()
         contentItem:Column {
             spacing:10
-            Text {text:"Tonart   ·   "+(keyDialog.first===keyDialog.last?"Takt "+(keyDialog.first+1):"Takte "+(keyDialog.first+1)+" bis "+(keyDialog.last+1));color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold}
+            Text {text:"Tonart   ·   "+root.barSpan(keyDialog.first,keyDialog.last);color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold}
             Row {
                 spacing:8
                 TextInput {
@@ -1512,9 +1581,7 @@ Window {
                 event.accepted=true
             }
             Text {
-                readonly property int from:root.barOf(transposeDialog.first)+1
-                readonly property int to:root.barOf(transposeDialog.last)+1
-                text:"Transponieren   ·   "+(from===to ? "Takt "+from:"Takte "+from+" bis "+to)+"   ·   "+root.lineName(root.staff)
+                text:"Transponieren   ·   "+root.barSpan(root.barOf(transposeDialog.first),root.barOf(transposeDialog.last))+"   ·   "+root.lineName(root.staff)
                 color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold
             }
             Row {
@@ -1585,11 +1652,11 @@ Window {
                         text:{
                             const p=transposeDialog.proposal
                             if(p.error)return p.error
-                            if(p.problem)return (p.problem.bar ? "Takt "+p.problem.bar+": ":"")+p.problem.cause+"\n"+p.problem.remedy
+                            if(p.problem)return (p.problem.bar ? root.barTitle(p.problem.bar-1)+": ":"")+p.problem.cause+"\n"+p.problem.remedy
                             if(!p.examples)return ""
                             const count=p.heads+(p.heads===1 ? " Ton ändert sich":" Töne ändern sich")
                             const rests=p.rests ? ", "+p.rests+(p.rests===1 ? " Pause bleibt":" Pausen bleiben"):""
-                            return p.examples.map(e=>"Takt "+e.bar+":   "+e.before+"   →   "+e.after).join("\n")+"\n"+count+rests+"."
+                            return p.examples.map(e=>root.barTitle(e.bar-1)+":   "+e.before+"   →   "+e.after).join("\n")+"\n"+count+rests+"."
                         }
                     }
                 }
@@ -1724,6 +1791,21 @@ Window {
             return
         }
         if(input==="seite" || input==="seite einrichten"){commands.close();Qt.callLater(pageDialog.open);return}
+        if(/^(auftakt|ohne auftakt)/.test(input)){
+            const size=input.startsWith("ohne") ? "":input.slice(7).trim()
+            if(!size && !input.startsWith("ohne")){warning="Gib die Länge an, zum Beispiel: auftakt 1/8";return}
+            if(send({op:"pickup",text:size}))commands.close()
+            return
+        }
+        if(input.startsWith("taktstrich")){
+            if(barline(input.slice(10).trim()))commands.close()
+            return
+        }
+        if(/^(enharmonisch|umschreiben)$/.test(input)){
+            commands.close()
+            nudge(false,true)
+            return
+        }
         if(input==="pause teilen"){
             if(breakRest())commands.close()
             return
@@ -1814,12 +1896,8 @@ Window {
         }
         if(/^\+[0-9]+(?: takte?)?$/.test(input)){
             if(!insertBars(barOf(slot),Number(input.split(" ")[0])))return
-        } else if(/^takt +[0-9]+$/.test(input)){
-            const number=Number(input.split(/ +/)[1])
-            if(number<1 || number>stateData.bars.length){warning="Wähle einen Takt von 1 bis "+stateData.bars.length+".";return}
-            rangeEnd=-1
-            slot=stateData.bars[number-1].start
-            keepVisible()
+        } else if(/^(takte? *[0-9]|seite +[0-9]|zu +|suche +)/.test(input)){
+            if(!find(input.replace(/^(zu|suche) +/,"")))return
         } else if(!send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:text.trim()}))return
         warning=""
         commands.close()
@@ -1835,7 +1913,7 @@ Window {
         background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
         contentItem: Column {
             spacing: 8
-            Text { text: "Ausdruck   ·   Takt "+(root.barOf(root.slot)+1)+"   ·   "+root.lineName(root.staff); color: root.ink; font.pixelSize:15; font.weight: Font.DemiBold }
+            Text { text: "Ausdruck   ·   "+root.barTitle(root.barOf(root.slot))+"   ·   "+root.lineName(root.staff); color: root.ink; font.pixelSize:15; font.weight: Font.DemiBold }
             Rectangle {
                 height: 40; width: 448; radius: 8; color: root.paper; border.color: root.muted
                 TextInput {
@@ -1846,7 +1924,7 @@ Window {
                     Accessible.name: "Musikbefehl oder Takt"
                     onAccepted: root.command(text)
                     onTextEdited: root.warning=""
-                    Text { visible: !query.text; text: "mf, staccato, rit 90, d-dur, 3/4, akkord Am7 oder takt 8"; color: root.muted; font.pixelSize: 14 }
+                    Text { visible: !query.text; text: "mf, staccato, rit 90, d-dur, 3/4, akkord Am7 oder Takte 4-9"; color: root.muted; font.pixelSize: 14 }
                 }
             }
             Row {
@@ -1900,7 +1978,7 @@ Window {
                 Tool {text:"f > p"; hint:"Decrescendo"; onClicked:root.command(text)}
                 Text {
                     y: 8; color:root.muted; font.pixelSize:12
-                    text: root.rangeEnd>root.slot ? "Ziel in Takt "+(root.barOf(root.rangeEnd)+1):"Umschalt-Klick wählt das Gabelziel."
+                    text: root.rangeEnd>root.slot ? "Ziel: "+root.barTitle(root.barOf(root.rangeEnd)):"Umschalt-Klick wählt das Gabelziel."
                 }
             }
             Text {
@@ -2140,7 +2218,26 @@ Window {
         Row {
             x: 12; y: 10; spacing: 4
             Tool { text: "Neu"; onClicked: root.guard("new") }
-            Tool { text: "Öffnen"; onClicked: root.guard("open") }
+            Tool {
+                objectName: "openButton"
+                text: "Öffnen"
+                onClicked: root.recent.length ? openMenu.open():root.guard("open")
+                Menu {
+                    id: openMenu
+                    objectName: "openMenu"
+                    y: parent.height; width: 420
+                    MenuItem { text:"Datei wählen …   ⌘O"; onTriggered:root.guard("open") }
+                    MenuSeparator {}
+                    Repeater {
+                        model: root.recent
+                        MenuItem {
+                            required property string modelData
+                            text: root.fileName(modelData)+"     "+modelData.replace(/^\/Users\/[^/]+/,"~").replace(/\/[^/]*$/,"")
+                            onTriggered: root.guard("open:"+modelData)
+                        }
+                    }
+                }
+            }
             Tool { text: "Speichern"; onClicked: root.save() }
             Tool { text: "Export"; hint: "Als Noten, Bild, Audio, MusicXML oder MIDI exportieren"; onClicked: exportDialog.open() }
         }
@@ -2267,7 +2364,7 @@ Window {
                 Text { text: "Eigenschaften"; width: 240; height: 32; font.pixelSize: 15; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter; color: root.ink }
                 Tool { text: "×"; hint: "Panel schließen"; onClicked: root.propertiesOpen=false }
             }
-            Text { text: root.slot<root.stateData.end ? "Takt "+(root.barOf(root.slot)+1)+"   ·   "+root.lineName(root.staff):"Ende des Stücks"; color: root.muted }
+            Text { text: root.slot<root.stateData.end ? root.barTitle(root.barOf(root.slot))+"   ·   "+root.lineName(root.staff):"Ende des Stücks"; color: root.muted }
             Text {
                 text: !root.selected ? "Kein Einsatz ausgewählt":root.chosenPitch===null ? "Pause":root.selected.pitches.map(root.pitchName).join("  ")
                 color: root.ink; font.pixelSize: 18; width: 270; wrapMode: Text.Wrap
@@ -2485,6 +2582,8 @@ Window {
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null;root.rangeEnd=-1}
             else if(key===Qt.Key_R && !event.isAutoRepeat)root.repeatNotes()
             else if(key===Qt.Key_M && !event.isAutoRepeat)root.toggleMark()
+            else if(key===Qt.Key_J && !event.isAutoRepeat)root.nudge(false,true)
+            else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && root.cycleHead(key===Qt.Key_Tab ? 1:-1)){}
             else if([Qt.Key_L,Qt.Key_K,Qt.Key_X].includes(key) && !event.isAutoRepeat)root.editText({[Qt.Key_L]:"lyric",[Qt.Key_K]:"chord",[Qt.Key_X]:"text"}[key])
             else if((key===Qt.Key_Left || key===Qt.Key_Right) && (event.modifiers & Qt.ShiftModifier))root.extendSelection(key===Qt.Key_Left?-1:1)
             else if (key===Qt.Key_Left) root.navigate(-1)
@@ -3104,12 +3203,12 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
-            text: root.warning || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? "Takt "+(root.stateData.form.bar+1)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
+            text: root.warning || (root.chosenPart && root.partInfo.boxes ? root.partName+"   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet"+(root.partInfo.x || root.partInfo.y ? "   ·   versetzt":""):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+root.stateData.form.text:"") || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben"+(root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? "   ·   ↑ ↓ Hand wechseln":"   ·   "+((root.writing ? !!root.signed:root.chosenPitch!==null) ? "↑ ↓ Halbton":"↑ ↓ Zeile wechseln")+"")))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10
             Tool {
-                text:"Takte  "+root.stateData.bars.length+"  ▴"; hint:"Takte einfügen oder entfernen"
+                text:"Takte  "+(root.stateData.bars.length-root.lead)+"  ▴"; hint:"Takte einfügen oder entfernen"
                 enabled:!root.proof
                 onClicked:barsMenu.open()
                 Menu {
@@ -3118,6 +3217,22 @@ Window {
                     MenuItem { text:"1 Takt danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),1) }
                     MenuItem { text:"4 Takte danach einfügen";onTriggered:root.insertBars(root.barOf(root.slot),4) }
                     MenuItem { text:"8 Takte am Ende anhängen";onTriggered:root.insertBars(root.stateData.bars.length-1,8) }
+                    Menu {
+                        id: pickupMenu
+                        title:"Auftakt"
+                        Repeater {
+                            model: ["1/8","1/4","3/8","1/2","3/4"]
+                            MenuItem { required property string modelData; text:modelData; onTriggered:root.send({op:"pickup",text:modelData}) }
+                        }
+                        MenuItem { text:"Ohne Auftakt";enabled:root.lead>0;onTriggered:root.send({op:"pickup",text:""}) }
+                    }
+                    Menu {
+                        title:"Taktstrich am Ende"
+                        Repeater {
+                            model: root.barlines
+                            MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.barline(modelData[0]) }
+                        }
+                    }
                     MenuSeparator {}
                     MenuItem { objectName:"repeatItem"; text:"Auswahl wiederholen";onTriggered:root.form("repeat") }
                     Menu {
@@ -3166,7 +3281,7 @@ Window {
                     MenuItem { text:"Pausenblock hier teilen oder verbinden";enabled:root.gathers;onTriggered:root.breakRest() }
                     MenuItem { text:"Formzeichen entfernen";enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
                     MenuSeparator {}
-                    MenuItem { text:"Leeren Takt entfernen";enabled:root.barOf(root.slot)>0;onTriggered:root.send({op:"removebar",bar:root.barOf(root.slot)}) }
+                    MenuItem { text:"Leeren Takt entfernen";enabled:root.barOf(root.slot)>0 || root.lead>0;onTriggered:root.send({op:"removebar",bar:root.barOf(root.slot)}) }
                 }
             }
             Tool {

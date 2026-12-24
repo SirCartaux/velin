@@ -62,6 +62,12 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `/tempo Allegro`, `/Groovig 96`, `/4.=60`, `/4=4.`, `/tempo primo` | Tempo in Worten, mit Notenwert, als Verhältnis zweier Werte oder zurück zum Anfang |
 | „Takte“ unten rechts, Umbruch, oder `/umbruch`, `/neue seite` | Zeile oder Seite ab dem Takt am Cursor beginnen, einen Takt in die Nachbarzeile schieben, eine Auswahl zusammenhalten oder alle Zeilen festhalten. Partitur und Auszüge brechen unabhängig um. |
 | „Seite einrichten …“ im selben Menü oder `/papier a4 quer`, `/notengröße 90`, `/rand 12` | Papierformat, Notengröße und Rand der gezeigten Ansicht |
+| ⌘F oder `/takt 23`, `/takte 4 bis 9`, `/seite 2`, `/suche D` | Zu Takt, Seite, Probenmarke oder Text springen oder ganze Takte wählen |
+| „Öffnen“ | Zeigt die letzten zehn Stücke mit ihrem Ordner. ⌘O öffnet direkt den Dateidialog. |
+| J | Gewählte Note oder Bereich enharmonisch umschreiben, etwa Cis als Des |
+| Tab, ⇧Tab | Köpfe eines Akkords durchlaufen |
+| „Takte“ unten rechts, Auftakt, oder `/auftakt 1/8`, `/ohne auftakt` | Auftakt setzen, in der Länge ändern oder entfernen. Takt 1 ist der erste volle Takt. |
+| „Takte“ unten rechts, Taktstrich am Ende, oder `/taktstrich doppelt` | Einfach, doppelt, gestrichelt, gepunktet, Schlussstrich oder unsichtbar |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

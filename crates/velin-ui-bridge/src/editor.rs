@@ -1,5 +1,6 @@
 //! First editable piano view. All mutations use the shared command session.
 mod arrange;
+mod bars;
 mod clefs;
 mod ensemble;
 mod expression;
@@ -187,6 +188,17 @@ enum Request {
     },
     /// Verschiebt um einen Halbton.
     Nudge(notes::Nudge),
+    /// Schreibt denselben Klang mit einem anderen Tonnamen.
+    Respell(notes::Nudge),
+    /// Setzt oder entfernt den Auftakt.
+    Pickup {
+        text: String,
+    },
+    /// Form des Strichs am Ende eines Takts.
+    Barline {
+        bar: usize,
+        kind: String,
+    },
     /// Liest MusicXML oder MXL als neue Partitur, die Antwort nennt Lücken.
     Import {
         path: PathBuf,
@@ -505,6 +517,11 @@ impl Editor {
                 self.session
                     .execute(Box::new(CommandGroup::new(info, commands)?))?;
             }
+            Request::Removebar { bar: 0 }
+                if self.session.document().scores[0].measures[0].is_pickup() =>
+            {
+                bars::pickup(&mut self.session, "")?;
+            }
             Request::Removebar { bar } => {
                 let score = &self.session.document().scores[0];
                 if score.measures.len() < 2 || bar == 0 {
@@ -637,7 +654,10 @@ impl Editor {
                 self.replace(candidate);
             }
             Request::Voice(voice) => self.voice(voice)?,
-            Request::Nudge(nudge) => notes::nudge(&mut self.session, &nudge)?,
+            Request::Nudge(nudge) => notes::nudge(&mut self.session, &nudge, false)?,
+            Request::Respell(nudge) => notes::nudge(&mut self.session, &nudge, true)?,
+            Request::Pickup { text } => bars::pickup(&mut self.session, &text)?,
+            Request::Barline { bar, kind } => bars::barline(&mut self.session, bar, &kind)?,
             Request::Insert(insert) => notes::insert(&mut self.session, &insert)?,
             Request::Resize(resize) => notes::resize(&mut self.session, &resize)?,
             Request::Move(shift) => notes::repitch(&mut self.session, &shift)?,

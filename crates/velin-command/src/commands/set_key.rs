@@ -109,6 +109,16 @@ impl SetKeyCommand {
         })
     }
 
+    /// Tauscht fertige Spuren aller Zeilen in Partiturreihenfolge.
+    #[must_use]
+    pub const fn from_tracks(score_id: ObjectId, tracks: Vec<(ObjectId, Vec<KeyChange>)>) -> Self {
+        Self {
+            score_id,
+            tracks,
+            applied: false,
+        }
+    }
+
     /// Gibt zurück, ob die Übernahme etwas ändern würde.
     #[must_use]
     pub fn changes(&self, score: &Score) -> bool {
