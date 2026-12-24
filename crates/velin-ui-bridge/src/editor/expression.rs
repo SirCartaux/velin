@@ -46,33 +46,6 @@ fn parse(input: &str) -> Result<(MarkKind, Option<MarkParameters>)> {
     })
 }
 
-fn anchor(score: &Score, slot: usize) -> Result<TimeAnchor> {
-    if slot == 128 {
-        return Ok(TimeAnchor::score_end(score.id()));
-    }
-    Ok(TimeAnchor::measure_offset(
-        score.measures.get(slot / 8).ok_or("Ungültiger Takt")?.id(),
-        Rational64::new((slot % 8) as i64, 8)?,
-    ))
-}
-fn position(score: &Score, time: TimeAnchor) -> Result<usize> {
-    if time == TimeAnchor::score_end(score.id()) {
-        return Ok(128);
-    }
-    let bar = score
-        .measures
-        .iter()
-        .position(|m| Some(m.id()) == time.measure_id())
-        .ok_or("Unbekannter Takt")?;
-    let tick = time
-        .offset()
-        .ok_or("Zeitpunkt fehlt")?
-        .checked_mul(Rational64::new(8, 1)?)?;
-    if tick.denominator() != 1 || !(0..8).contains(&tick.numerator()) {
-        return Err("Ungültiger Zeitpunkt".into());
-    }
-    Ok(bar * 8 + tick.numerator() as usize)
-}
 pub(super) fn command(
     session: &mut DocumentSession,
     staff: usize,
@@ -84,12 +57,13 @@ pub(super) fn command(
     if !input.contains(['<', '>']) && input != "ohne gabel" {
         return apply(session, staff, slot, &input);
     }
-    if staff > 1 || slot >= 128 {
+    let grid = EighthGrid::new(&session.document().scores[0])?;
+    if staff > 1 || slot >= grid.end() {
         return Err("Ungültige Auswahl".into());
     }
     let score = &session.document().scores[0];
     let instrument = &score.instruments[0];
-    let start = anchor(score, slot)?;
+    let start = grid.anchor(slot)?;
     let scope = MarkScope::Instrument {
         instrument_id: instrument.id(),
     };
@@ -113,24 +87,24 @@ pub(super) fn command(
         if a == b || (a < b) != (direction == '<') {
             return Err("Richtung prüfen oder Gabel wenden.".into());
         }
-        let offset = Rational64::new((slot % 8) as i64, 8)?;
-        let event = instrument.staves[staff].measures[slot / 8].voices.voices[0]
+        let (bar, offset) = grid.locate(slot)?;
+        let event = instrument.staves[staff].measures[bar].voices.voices[0]
             .iter()
             .find(|e| e.offset == offset)
             .ok_or("Wähle zuerst einen Einsatz.")?;
-        let target = end.unwrap_or(slot + (8usize >> (-event.base_value.exponent())));
-        if target <= slot || target > 128 {
+        let target = end.unwrap_or(slot + EighthGrid::ticks(score.event_duration(event)?)?);
+        if target <= slot || target > grid.end() {
             return Err("Das Ziel muss nach dem Start liegen.".into());
         }
-        let finish = anchor(score, target)?;
+        let finish = grid.anchor(target)?;
         for m in &list {
             if let MarkAnchor::TimeSpan {
                 start: old,
                 end: other,
             } = m.anchor
                 && m.kind == MarkKind::Hairpin
-                && position(score, old)? < target
-                && position(score, other)? > slot
+                && grid.position(old)? < target
+                && grid.position(other)? > slot
             {
                 return Err("Diese Gabel würde eine andere überlappen.".into());
             }
@@ -175,17 +149,18 @@ pub(super) fn apply(
     slot: usize,
     text: &str,
 ) -> Result<()> {
-    if slot >= 128 || staff > 1 {
+    let grid = EighthGrid::new(&session.document().scores[0])?;
+    if slot >= grid.end() || staff > 1 {
         return Err("Außerhalb des Stücks".into());
     }
     let score = &session.document().scores[0];
     let instrument = &score.instruments[0];
     let line = &instrument.staves[staff];
-    let offset = Rational64::new((slot % 8) as i64, 8)?;
+    let (bar, offset) = grid.locate(slot)?;
     let (kind, parameters) = parse(text)?;
     if kind == MarkKind::Fermata
         && parameters.is_some()
-        && !line.measures[slot / 8].voices.voices[0]
+        && !line.measures[bar].voices.voices[0]
             .iter()
             .any(|e| e.offset == offset)
     {
@@ -201,7 +176,7 @@ pub(super) fn apply(
         _ => MarkScope::Default,
     };
     let anchor = MarkAnchor::Position {
-        time: TimeAnchor::measure_offset(score.measures[slot / 8].id(), offset),
+        time: TimeAnchor::measure_offset(score.measures[bar].id(), offset),
     };
     let mut list = score.marks.clone();
     let old = list
@@ -237,6 +212,7 @@ pub(super) fn apply(
 
 pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
     let instrument = &score.instruments[0];
+    let grid = EighthGrid::new(score)?;
     let mut result = Vec::new();
     let error = "Das Stück enthält ein noch nicht unterstütztes Zeichen.";
     for mark in &score.marks {
@@ -257,14 +233,14 @@ pub(super) fn snapshot(score: &Score) -> Result<Vec<Value>> {
             {
                 return Err(error.into());
             }
-            result.push(json!({"kind":"hairpin","slot":position(score,start)?,"end":position(score,end)?,"value":value,"staff":0}));
+            result.push(json!({"kind":"hairpin","slot":grid.position(start)?,"end":grid.position(end)?,"value":value,"staff":0}));
             continue;
         }
         let MarkAnchor::Position { time } = mark.anchor else {
             return Err(error.into());
         };
-        let slot = position(score, time)?;
-        if slot == 128 && mark.kind != MarkKind::Dynamic {
+        let slot = grid.position(time)?;
+        if slot == grid.end() && mark.kind != MarkKind::Dynamic {
             return Err(error.into());
         }
         let (kind, staff, value) = match (&mark.kind, &mark.parameters, mark.scope) {
@@ -312,6 +288,7 @@ mod tests {
         let mut editor = Editor::new()?;
         for slot in [0, 2, 4, 6, 126] {
             editor.edit(Request::Insert {
+                dotted: false,
                 staff: 0,
                 slot,
                 pitch: Some(0),
@@ -364,6 +341,7 @@ mod tests {
         assert_eq!(snapshot(&session.document().scores[0])?[0]["value"], "p");
         session.redo()?;
         editor.edit(Request::Insert {
+            dotted: false,
             staff: 1,
             slot: 0,
             pitch: None,

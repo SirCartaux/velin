@@ -252,6 +252,32 @@ void QtBridgeIntegrationTest::pianoEditor() {
     QCOMPARE(notes.property(6).property("alterations").property(0).toInt(), 0);
     QCOMPARE(notes.property(5).property("pitches").property(0).toInt(),
              notes.property(6).property("pitches").property(0).toInt());
+    window->resize(1200, 850);
+    window->setProperty("dark", false);
+    window->setProperty("slot", 16);
+    QTest::keyClick(window, Qt::Key_Slash);
+    QTRY_VERIFY(query->property("activeFocus").toBool());
+    query->setProperty("text", QStringLiteral("7/8 2+2+3"));
+    QTest::keyClick(window, Qt::Key_Return);
+    auto* meter = window->findChild<QObject*>(QStringLiteral("meterField"));
+    QVERIFY(meter);
+    QTRY_VERIFY(meter->property("activeFocus").toBool());
+    QCOMPARE(window->property("stateData").value<QJSValue>().property("end").toInt(), 128);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(150);
+        QVERIFY(window->grabWindow().save(prefix + QStringLiteral("-meter.png")));
+    }
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(window->property("stateData").value<QJSValue>().property("end").toInt(), 127);
+    QTest::keyClick(window, Qt::Key_4);
+    for (auto key : {Qt::Key_C, Qt::Key_D, Qt::Key_E, Qt::Key_F, Qt::Key_G, Qt::Key_A, Qt::Key_H})
+        QTest::keyClick(window, key);
+    QCOMPARE(window->property("slot").toInt(), 23);
+    QCOMPARE(count(), 14);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(200);
+        QVERIFY(window->grabWindow().save(prefix + QStringLiteral("-mixed.png")));
+    }
 }
 
 void QtBridgeIntegrationTest::pianoExample() {

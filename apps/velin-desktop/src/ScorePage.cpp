@@ -39,6 +39,35 @@ ScorePage::ScorePage(QQuickItem* parent) : QQuickPaintedItem(parent) {
     const auto resize = [this, parent] { setSize(parent->size()); };
     connect(parent, &QQuickItem::widthChanged, this, resize);
     connect(parent, &QQuickItem::heightChanged, this, resize);
+}
+int ScorePage::barStart(int bar) const {
+    if (bar >= m_geometry.size())
+        return m_geometry.last()[QStringLiteral("start")].toInt() +
+               m_geometry.last()[QStringLiteral("ticks")].toInt();
+    return m_geometry.at(bar)[QStringLiteral("start")].toInt();
+}
+int ScorePage::barIndex(int slot) const {
+    int i = 0;
+    while (i + 1 < m_geometry.size() && barStart(i + 1) <= slot)
+        ++i;
+    return i;
+}
+qreal ScorePage::column(int slot) const {
+    if (slot >= barStart(16))
+        return 1020;
+    const auto index = barIndex(slot);
+    const auto bar = m_geometry.at(index);
+    return bar[QStringLiteral("origin")].toDouble() +
+           bar[QStringLiteral("step")].toDouble() * (slot - barStart(index));
+}
+void ScorePage::setBars(const QJsonArray& bars) {
+    if (bars.size() != 16 || bars == m_geometry)
+        return;
+    m_geometry = bars;
+    m_plans = {};
+    m_marks = {};
+    m_expression.clear();
+    m_staff.clear();
     m_staff.setFillRule(Qt::WindingFill);
     for (int row = 0; row < 4; ++row) {
         const qreal center = 205 + row * 246;
@@ -48,13 +77,30 @@ ScorePage::ScorePage(QQuickItem* parent) : QQuickPaintedItem(parent) {
                 stroke(m_staff, {80, y + i * sp}, {1040, y + i * sp}, 0.1 * sp);
             appendGlyph(m_staff, staff == 0 ? QStringLiteral("\uE050") : QStringLiteral("\uE062"),
                         89, y + (staff == 0 ? sp : -sp));
-            if (row == 0) {
-                appendGlyph(m_staff, QStringLiteral("\uE084"), 132, y - sp);
-                appendGlyph(m_staff, QStringLiteral("\uE084"), 132, y + sp);
+            for (int k = 0; k < 4; ++k) {
+                const auto bar = bars.at(row * 4 + k);
+                if (!bar[QStringLiteral("changed")].toBool())
+                    continue;
+                const qreal middle = k == 0 ? 141.
+                                            : bar[QStringLiteral("left")].toDouble() +
+                                                  bar[QStringLiteral("origin")].toDouble() * 0.5 -
+                                                  bar[QStringLiteral("left")].toDouble() * 0.5 - 5;
+                const auto number = [&](int n, qreal baseline) {
+                    QString digits;
+                    for (const auto c : QString::number(n))
+                        digits.append(QChar(static_cast<ushort>(0xe080 + c.digitValue())));
+                    QPainterPath symbol;
+                    appendGlyph(symbol, digits, 0, baseline);
+                    m_staff.addPath(
+                        symbol.translated(middle - symbol.boundingRect().center().x(), 0));
+                };
+                number(bar[QStringLiteral("numerator")].toInt(), y - sp);
+                number(bar[QStringLiteral("denominator")].toInt(), y + sp);
             }
         }
         for (int k = 0; k <= 4; ++k) {
-            const qreal x = k == 0 ? 80 : k == 4 ? 1040 : 169 + 218 * k;
+            const qreal x =
+                k == 0 ? 80. : bars.at(row * 4 + k - 1)[QStringLiteral("right")].toDouble();
             stroke(m_staff, {x, center - 2 * sp}, {x, center + 104 + 2 * sp}, 0.16 * sp);
         }
         m_staff.addText(78, center - 37, font(QStringLiteral("Inter"), 12),
@@ -79,7 +125,7 @@ void ScorePage::setPlans(const QJsonArray& plans) {
         const auto bar = plans.at(i);
         QPainterPath path;
         path.setFillRule(Qt::WindingFill);
-        const qreal x = 190 + 218 * static_cast<int>(i % 4);
+        const qreal x = m_geometry.at(i % 16)[QStringLiteral("origin")].toDouble();
         const qreal y = 205 + 246 * static_cast<int>(i % 16 / 4) + 104 * static_cast<int>(i / 16);
         const auto glyphs = bar[QStringLiteral("glyphs")].toArray();
         for (const auto& item : glyphs) {
@@ -110,8 +156,8 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         const auto kind = m.value(QStringLiteral("kind")).toString();
         const auto value = m.value(QStringLiteral("value")).toString();
         const int staff = m.value(QStringLiteral("staff")).toInt();
-        const qreal x = slot == 128 ? 1020 : 190 + 218 * ((slot % 32) / 8) + 25 * (slot % 8);
-        const qreal y = 205 + 246 * (std::min(slot, 127) / 32) + 104 * staff;
+        const qreal x = column(slot);
+        const qreal y = 205 + 246 * (barIndex(slot) / 4) + 104 * staff;
         if (kind == QStringLiteral("hairpin")) {
             const auto end = m.value(QStringLiteral("end")).toInt();
             const auto opening = [&](int at) {
@@ -119,15 +165,15 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                     static_cast<qreal>(at - slot) / static_cast<qreal>(end - slot);
                 return 0.6 * sp * (value == QStringLiteral("<") ? fraction : 1. - fraction);
             };
-            for (int row = slot / 32; row <= (end - 1) / 32; ++row) {
-                const int startTick = std::max(slot, row * 32);
-                const int endTick = std::min(end, (row + 1) * 32);
+            for (int row = barIndex(slot) / 4; row <= barIndex(end - 1) / 4; ++row) {
+                const int startTick = std::max(slot, barStart(row * 4));
+                const int endTick = std::min(end, barStart((row + 1) * 4));
                 const qreal from = startTick == slot ? x + 17 : 175;
                 qreal to = 1032;
-                if (endTick == end && end == 128)
+                if (endTick == end && end == barStart(16))
                     to = 1014;
-                else if (endTick == end && end % 32 != 0)
-                    to = 190 + 218 * ((end % 32) / 8) + 25 * (end % 8) - 7;
+                else if (endTick == end && end != barStart((row + 1) * 4))
+                    to = column(end) - 7;
                 const qreal center = 205 + row * 246 + 53;
                 for (const int sign : {-1, 1}) {
                     stroke(m_expression, {from, center + sign * opening(startTick)},

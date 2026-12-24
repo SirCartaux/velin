@@ -1,11 +1,104 @@
-//! Deterministic engraving for one 4/4 staff measure on an eighth-note grid.
+//! Deterministic engraving for one grouped staff measure on an eighth-note grid.
 //! All positions are relative to the first onset and middle staff line, in sp.
 //! Invisible time gaps are filled graphically, without creating score events.
 #![forbid(unsafe_code)]
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-const STEP: f64 = 25.0 / (1120.0 * 1.75 / 210.0);
+const SPACE: f64 = 1120.0 * 1.75 / 210.0;
+
+/// The same columns drive hit testing, playback cursor and engraving.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Bar {
+    pub start: usize,
+    pub ticks: u8,
+    pub groups: Vec<u8>,
+    pub numerator: u16,
+    pub denominator: u16,
+    pub changed: bool,
+    pub left: f64,
+    pub right: f64,
+    pub origin: f64,
+    pub step: f64,
+}
+impl Bar {
+    pub fn new(
+        start: usize,
+        groups: Vec<u8>,
+        numerator: u16,
+        denominator: u16,
+    ) -> Result<Self, &'static str> {
+        let ticks = groups.iter().map(|n| usize::from(*n)).sum::<usize>();
+        if !(1..=12).contains(&ticks)
+            || groups.contains(&0)
+            || !matches!(denominator, 2 | 4 | 8)
+            || usize::from(numerator) * 8 != ticks * usize::from(denominator)
+        {
+            return Err("Ungültige Zählgruppen");
+        }
+        Ok(Self {
+            start,
+            groups,
+            ticks: ticks as u8,
+            numerator,
+            denominator,
+            changed: false,
+            left: 169.,
+            right: 387.,
+            origin: 190.,
+            step: 25.,
+        })
+    }
+    fn group_end(&self, slot: u8) -> u8 {
+        let mut end = 0;
+        for g in &self.groups {
+            end += g;
+            if end > slot {
+                break;
+            }
+        }
+        end
+    }
+}
+/// Allocate one shared column grid per grand staff. A meter change within
+/// a system reserves its own space before any rhythmic columns.
+pub fn space_systems(bars: &mut [Bar]) {
+    for i in 0..bars.len() {
+        bars[i].changed = i == 0
+            || bars[i].numerator != bars[i - 1].numerator
+            || bars[i].denominator != bars[i - 1].denominator
+            || bars[i].groups != bars[i - 1].groups;
+    }
+    for row in bars.chunks_mut(4) {
+        let cost = |i: usize, b: &Bar| {
+            if i > 0 && b.changed {
+                if b.numerator >= 10 { 39. } else { 27. }
+            } else {
+                0.
+            }
+        };
+        let available = 871.
+            - row
+                .iter()
+                .enumerate()
+                .map(|(i, b)| cost(i, b) + 46.)
+                .sum::<f64>();
+        let weight = row.iter().map(|b| f64::from(b.ticks)).sum::<f64>();
+        let mut x = 169.;
+        for (i, b) in row.iter_mut().enumerate() {
+            let width = 46. + available * f64::from(b.ticks) / weight;
+            b.left = x;
+            b.origin = x + cost(i, b) + 20.;
+            b.step = (width - 22.) / f64::from(b.ticks);
+            x += width + cost(i, b);
+            b.right = x;
+        }
+    }
+}
+fn common() -> Bar {
+    Bar::new(0, vec![2; 4], 4, 4).expect("common time")
+}
+
 fn snap(v: f64) -> f64 {
     (v * 4096.).round_ties_even() / 4096.
 }
@@ -18,8 +111,8 @@ pub struct Entry {
     pub heads: Vec<(i8, i8)>,
 }
 impl Entry {
-    fn x(&self) -> f64 {
-        f64::from(self.start) * STEP
+    fn x(&self, step: f64) -> f64 {
+        f64::from(self.start) * step
     }
     fn range(&self) -> (f64, f64) {
         (
@@ -30,6 +123,8 @@ impl Entry {
 }
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Plan {
+    #[serde(skip)]
+    step: f64,
     pub glyphs: Vec<(char, f64, f64)>,
     pub lines: Vec<(f64, f64, f64, f64, f64)>,
 }
@@ -44,32 +139,35 @@ impl Plan {
     fn rest(&mut self, start: u8, ticks: u8) {
         let c = match ticks {
             1 => '\u{e4e6}',
-            2 => '\u{e4e5}',
-            4 => '\u{e4e4}',
+            2 | 3 => '\u{e4e5}',
+            4 | 6 => '\u{e4e4}',
             _ => '\u{e4e3}',
         };
-        self.glyph(
-            c,
-            if ticks == 8 {
-                8.75
-            } else {
-                f64::from(start) * STEP
-            },
-            if ticks == 8 { -1. } else { 0. },
-        );
+        let x = f64::from(start) * self.step;
+        self.glyph(c, x, if ticks >= 8 { -1. } else { 0. });
+        if matches!(ticks, 3 | 6 | 12) {
+            self.glyph('\u{e1e7}', x + 1.55, -0.5);
+        }
     }
-    fn gap(&mut self, mut start: u8, end: u8) {
+    fn gap(&mut self, mut start: u8, end: u8, bar: &Bar) {
         while start < end {
-            let ticks = [8, 4, 2, 1]
-                .into_iter()
-                .find(|t| start % t == 0 && start + t <= end)
-                .unwrap_or(1);
+            let group_end = bar.group_end(start);
+            let triple = bar.groups.contains(&3);
+            let limit = if triple { group_end.min(end) } else { end };
+            let ticks = if triple && limit - start == 3 {
+                3
+            } else {
+                [8, 4, 2, 1]
+                    .into_iter()
+                    .find(|t| start % t == 0 && start + t <= limit)
+                    .unwrap_or(1)
+            };
             self.rest(start, ticks);
             start += ticks;
         }
     }
     fn heads(&mut self, event: &Entry, up: bool, signs: &mut BTreeMap<i8, i8>) {
-        let x = event.x();
+        let x = event.x(self.step);
         let mut columns: Vec<i8> = Vec::new();
         for &(step, sign) in &event.heads {
             if signs.insert(step, sign).unwrap_or(0) != sign {
@@ -115,14 +213,35 @@ impl Plan {
             };
             self.glyph(
                 match event.ticks {
-                    8 => '\u{e0a2}',
-                    4 => '\u{e0a3}',
+                    8 | 12 => '\u{e0a2}',
+                    4 | 6 => '\u{e0a3}',
                     _ => '\u{e0a4}',
                 },
                 x + dx,
                 f64::from(step) / 2.,
             );
             prior = Some(step);
+        }
+        if matches!(event.ticks, 3 | 6 | 12) {
+            let mut last = None;
+            let x = x + if event.ticks == 12 {
+                2.1
+            } else if up && event.heads.windows(2).any(|p| p[0].0.abs_diff(p[1].0) == 1) {
+                2.6
+            } else {
+                1.55
+            };
+            for &(step, _) in &event.heads {
+                let mut dot = i16::from(step);
+                if dot % 2 == 0 {
+                    dot -= 1;
+                }
+                if let Some(y) = last {
+                    dot = dot.max(y + 2);
+                }
+                self.glyph('\u{e1e7}', x, f64::from(dot) / 2.);
+                last = Some(dot);
+            }
         }
     }
     fn group(&mut self, entries: &[Entry], signs: &mut BTreeMap<i8, i8>) {
@@ -136,11 +255,11 @@ impl Plan {
         let mut stems = Vec::new();
         for e in entries {
             self.heads(e, up, signs);
-            if e.ticks == 8 {
+            if e.ticks >= 8 {
                 continue;
             }
             let (a, b) = e.range();
-            let x = e.x() + if up { 1.12 } else { 0.06 };
+            let x = e.x(self.step) + if up { 1.12 } else { 0.06 };
             let y = if up {
                 (a - 3.5).min(0.)
             } else {
@@ -149,16 +268,17 @@ impl Plan {
             stems.push((x, if up { b } else { a }, y));
         }
         match *stems.as_slice() {
-            [(x1, y1, a), (x2, y2, b)] => {
-                let slope = (x2 - x1) * 0.25;
-                let (u, v) = if up {
-                    (a.min(b + slope), b.min(a + slope))
-                } else {
-                    (a.max(b - slope), b.max(a - slope))
-                };
-                self.line(x1, y1, x1, u, 0.12);
-                self.line(x2, y2, x2, v, 0.12);
-                self.line(x1 - 0.06, u, x2 + 0.06, v, 0.50);
+            [(x1, _, a), .., (x2, _, b)] => {
+                let slope = ((b - a) / (x2 - x1)).clamp(-0.25, 0.25);
+                let base = stems
+                    .iter()
+                    .map(|&(x, _, target)| target - slope * (x - x1))
+                    .fold(a, if up { f64::min } else { f64::max });
+                let at = |x: f64| base + slope * (x - x1);
+                for &(x, y, _) in &stems {
+                    self.line(x, y, x, at(x), 0.12);
+                }
+                self.line(x1 - 0.06, at(x1), x2 + 0.06, at(x2), 0.50);
             }
             [(x, y, end)] => {
                 self.line(x, y, x, end, 0.12);
@@ -173,14 +293,20 @@ impl Plan {
 /// Reject invalid intervals before producing any graphics. Adjacent eighths
 /// share a beam only when they belong to the same quarter-note beat.
 pub fn engrave(input: &[Entry]) -> Result<Plan, &'static str> {
+    engrave_bar(input, &common())
+}
+pub fn engrave_bar(input: &[Entry], bar: &Bar) -> Result<Plan, &'static str> {
+    if bar.groups.is_empty() || bar.ticks == 0 || bar.ticks > 12 || bar.step <= 0. {
+        return Err("Ungültiges Taktbild");
+    }
     let mut entries = input.to_vec();
     entries.sort_by_key(|e| e.start);
     let mut cursor = 0;
     for e in &mut entries {
         if e.start < cursor
-            || e.start >= 8
-            || !matches!(e.ticks, 1 | 2 | 4 | 8)
-            || e.start + e.ticks > 8
+            || e.start >= bar.ticks
+            || !matches!(e.ticks, 1 | 2 | 3 | 4 | 6 | 8 | 12)
+            || e.start + e.ticks > bar.ticks
         {
             return Err("Ungültige Taktbelegung");
         }
@@ -192,20 +318,39 @@ pub fn engrave(input: &[Entry]) -> Result<Plan, &'static str> {
         }
         cursor = e.start + e.ticks;
     }
-    let mut plan = Plan::default();
+    let mut plan = Plan {
+        step: bar.step / SPACE,
+        ..Default::default()
+    };
+    if entries.is_empty() {
+        plan.glyph(
+            '\u{e4e3}',
+            (bar.right - bar.origin - 19.) / (2. * SPACE) - 0.58,
+            -1.,
+        );
+        return Ok(plan);
+    }
     let mut signs = BTreeMap::new();
     let mut i = 0;
     cursor = 0;
     while i < entries.len() {
         let e = &entries[i];
-        plan.gap(cursor, e.start);
-        let pair = e.start % 2 == 0
-            && e.ticks == 1
-            && !e.heads.is_empty()
-            && entries
-                .get(i + 1)
-                .is_some_and(|n| n.start == e.start + 1 && n.ticks == 1 && !n.heads.is_empty());
-        let next = i + 1 + usize::from(pair);
+        plan.gap(cursor, e.start, bar);
+        let mut next = i + 1;
+        if e.ticks == 1 && !e.heads.is_empty() {
+            let limit = bar.group_end(e.start);
+            while next < entries.len() {
+                let n = &entries[next];
+                if n.start >= limit
+                    || n.start != entries[next - 1].start + 1
+                    || n.ticks != 1
+                    || n.heads.is_empty()
+                {
+                    break;
+                }
+                next += 1;
+            }
+        }
         if e.heads.is_empty() {
             plan.rest(e.start, e.ticks);
         } else {
@@ -214,18 +359,25 @@ pub fn engrave(input: &[Entry]) -> Result<Plan, &'static str> {
         cursor = entries[next - 1].start + entries[next - 1].ticks;
         i = next;
     }
-    plan.gap(cursor, 8);
+    plan.gap(cursor, bar.ticks, bar);
     Ok(plan)
 }
 
 /// One slot per visible staff measure. A cache entry is replaced only upon
 /// successful engraving, so a failed read cannot leave a partial plan.
 #[derive(Default)]
-pub struct MeasureCache(Option<(Vec<Entry>, Plan)>);
+pub struct MeasureCache(Option<(Vec<Entry>, Plan, Bar)>);
 impl MeasureCache {
     pub fn update(&mut self, events: &[Entry]) -> Result<&Plan, &'static str> {
-        if self.0.as_ref().is_none_or(|(key, _)| key != events) {
-            self.0 = Some((events.to_vec(), engrave(events)?));
+        self.update_bar(events, &common())
+    }
+    pub fn update_bar(&mut self, events: &[Entry], bar: &Bar) -> Result<&Plan, &'static str> {
+        if self
+            .0
+            .as_ref()
+            .is_none_or(|(key, _, old)| key != events || old != bar)
+        {
+            self.0 = Some((events.to_vec(), engrave_bar(events, bar)?, bar.clone()));
         }
         Ok(&self.0.as_ref().expect("populated above").1)
     }
@@ -270,6 +422,29 @@ mod tests {
             reversed.reverse();
             assert_eq!(engrave(&reversed).unwrap(), plan);
         }
+    }
+    #[test]
+    fn compound_and_additive_beams_obey_the_grouping() {
+        let input: Vec<_> = (0..7).map(|i| eighth(i, 3)).collect();
+        let mut bars = [
+            Bar::new(0, vec![2, 2, 3], 7, 8).unwrap(),
+            Bar::new(7, vec![3, 2, 2], 7, 8).unwrap(),
+            Bar::new(14, vec![3, 3], 6, 8).unwrap(),
+            common(),
+        ];
+        space_systems(&mut bars);
+        let mut cache = MeasureCache::default();
+        for b in &bars[..3] {
+            let plan = cache.update_bar(&input[..usize::from(b.ticks)], b).unwrap();
+            let beams: Vec<_> = plan.lines.iter().filter(|l| l.4 == 0.5).collect();
+            assert_eq!(beams.len(), b.groups.len());
+            for (beam, g) in beams.iter().zip(&b.groups) {
+                assert!(
+                    ((beam.2 - beam.0 - 0.12) * SPACE / b.step - f64::from(*g - 1)).abs() < 0.001
+                );
+            }
+        }
+        assert!((bars[3].right - 1040.).abs() < 0.001);
     }
     #[test]
     fn invalid_overlap_does_not_replace_cache() {

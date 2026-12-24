@@ -1,12 +1,14 @@
 # Vélin · Klaviereditor in Entwicklung
 
-Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 16 Takten in 4/4. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Über Export lässt sich die Seite als A4-PDF oder SVG mit Vektorpfaden ausgeben. Speichere regelmäßig. Der Desktop hat noch keine automatische Wiederherstellung. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
+Die lokale Qt-Anwendung bearbeitet Klavierstücke mit 16 Takten und wechselnden Taktarten. Die erste Ansicht unterstützt eine Stimme pro Hand, Akkorde, Pausen und einfache Vorzeichen. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Über Export lässt sich die Seite als A4-PDF oder SVG mit Vektorpfaden ausgeben. Speichere regelmäßig. Der Desktop hat noch keine automatische Wiederherstellung. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
 
 | Bedienung | Wirkung |
 |---|---|
 | N, anschließend C D E F G A H oder B | Schreiben umschalten und Ton eingeben. B klingt einen Halbton tiefer als H. |
 | Umschalt + Tonname | Akkord um einen höheren Ton erweitern |
 | 4 / 5 / 6 / 7 und 0 | Achtel bis Ganze wählen, mit 0 eine Pause setzen |
+| Punkt | Ganze, Halbe und Viertel punktieren oder den Punkt entfernen |
+| Taktart in der Werkzeugleiste oder / | Zum Beispiel `7/8 2+2+3` eingeben, Geltungsbereich prüfen und übernehmen. Die Taktzahl bleibt erhalten. Zu lange Noten werden vorab gemeldet. |
 | − / = / + | Erniedrigen, auflösen oder erhöhen |
 | Esc, dann Notenkopf anklicken | Auswählen und unter Eigenschaften Tonhöhe oder Dauer ändern |
 | ↑ / ↓, mit Umschalt | Hand wechseln, mit Umschalt Tonstufe ändern |

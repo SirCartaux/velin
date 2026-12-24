@@ -17,7 +17,7 @@ Window {
     property bool reduce: false
     property int viewMode: 0
     readonly property bool proof: viewMode===2
-    readonly property int activeRow: Math.floor(Math.min(127,playing ? playingSlot:slot)/32)
+    readonly property int activeRow: rowOf(playing ? playingSlot:slot)
     function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,dark && !proof)}
     onViewModeChanged: {
         if(proof) {propertiesOpen=false; writing=false; stopPlayback()}
@@ -32,7 +32,7 @@ Window {
     readonly property color surface: dark ? "#222222" : "#f8f8f8"
     readonly property color separator: dark ? "#404040" : "#dadada"
     readonly property color paper: dark ? "#303030" : "#ffffff"
-    property var stateData: ({events:[],marks:[],author:"", title:"Ohne Titel"})
+    property var stateData: ({events:[],marks:[],bars:[],end:128,author:"", title:"Ohne Titel"})
     readonly property string name: stateData.path ? stateData.path.split("/").pop().replace(/\.velin$/i,"") : stateData.title
     property bool writing: false
     property bool propertiesOpen: false
@@ -54,7 +54,7 @@ Window {
     }
     function navigate(dir) {
         const slots=stateData.events.filter(e=>e.staff===staff && (e.slot-slot)*dir>0).map(e=>e.slot)
-        slot=slots.length ? (dir>0 ? Math.min(...slots):Math.max(...slots)):Math.max(0,Math.min(127,slot+dir))
+        slot=slots.length ? (dir>0 ? Math.min(...slots):Math.max(...slots)):Math.max(0,Math.min(stateData.end-1,slot+dir))
     }
     function pitchName(p,i) {
         const sign=selected.alterations[i]
@@ -90,7 +90,7 @@ Window {
             return
         }
         stopPlayback()
-        const start=fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+8*Math.pow(2,e.length)>slot) ? 0:slot
+        const start=fromBeginning || !stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>slot) ? 0:slot
         warning=velinBridge.play(start,speed,-1)
         if(!warning){playingSlot=start;playing=true;keepVisible()}
     }
@@ -108,7 +108,22 @@ Window {
     }
     property bool closingApproved: false
     property string pending: ""
-    readonly property int stride: 8 * Math.pow(2,length)
+    property bool dotted:false
+    readonly property int stride: (dotted ? 12:8) * Math.pow(2,length)
+    function toggleDot(){
+        if(!writing && selected){
+            send({op:"resize",slot:slot,staff:staff,length:selected.length,dotted:!selected.dotted})
+        }else if(length===-3)warning="Punktierte Achtel benötigen ein feineres Raster."
+        else {writing=true;dotted=!dotted;warning=""}
+    }
+    function barOf(t) {
+        const bars=stateData.bars
+        for(let i=bars.length-1;i>0;--i)if(t>=bars[i].start)return i
+        return 0
+    }
+    function rowOf(t) { return Math.floor(barOf(t)/4) }
+    function barStart(i) { return i<stateData.bars.length ? stateData.bars[i].start:stateData.end }
+    readonly property var currentBar: stateData.bars[barOf(slot)]
     function send(cmd) {
         const response = JSON.parse(velinBridge.request(JSON.stringify(cmd)))
         if (response.error) {
@@ -117,13 +132,22 @@ Window {
         }
         if(playing && cmd.op!=="save" && cmd.op!=="state")stopPlayback()
         warning = ""
+        const oldIndex=barOf(slot)
+        const offset=slot-barStart(oldIndex)
+        const atEnd=slot===stateData.end
         stateData = response
+        if(cmd.op==="meter" || cmd.op==="undo" || cmd.op==="redo"){
+            const bar=response.bars[oldIndex]
+            slot=atEnd ? stateData.end:bar.start+Math.min(offset,bar.ticks-1)
+            sheet.ghost=null
+            Qt.callLater(keepVisible)
+        }
         if(cmd.op!=="expression" && cmd.op!=="save")rangeEnd=-1
         refreshPaper()
         return true
     }
     function resetPosition() {
-        accidental=null; staff = 0; slot = 0; step = 0; writing = false; rest = false
+        accidental=null; dotted=false;staff = 0; slot = 0; step = 0; writing = false; rest = false
         area.contentX = 0; area.contentY = 0; viewMode=0
     }
     function proceed(action) {
@@ -144,28 +168,29 @@ Window {
         else saveDialog.open()
     }
     function selectDuration(n) {
-        if (!writing && selected) {send({op:"resize",staff:staff,slot:slot,length:n});return}
+        if (!writing && selected) {send({op:"resize",staff:staff,slot:slot,length:n,dotted:n!==-3 && selected.dotted});return}
+        if(n===-3)dotted=false
         length = n; writing = true
     }
     function writeAt(line, tick, pitch, pause, advance, explicitSign=null) {
-        if (tick >= 128) { warning = "Ende des Stücks"; return }
+        if (tick >= stateData.end) { warning = "Ende des Stücks"; return }
         const existing=stateData.events.find(e=>e.slot===tick && e.staff===line)
-        const distance=existing ? 8*Math.pow(2,existing.length) : stride
-        if (!send({op:"insert",staff:line,slot:tick,pitch:pause ? null : pitch,length:length,alter:explicitSign===null ? accidental:explicitSign})) return
+        const distance=existing ? existing.ticks : stride
+        if (!send({op:"insert",staff:line,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,alter:explicitSign===null ? accidental:explicitSign})) return
         staff = line
         if (!pause) {
             step=pitch; accidental=null
             if(preview)warning=velinBridge.play(tick,1,line)
         }
-        slot = advance ? Math.min(128,tick+distance) : tick
+        slot = advance ? Math.min(stateData.end,tick+distance) : tick
         keepVisible()
     }
     function keepVisible() {
-        const active=playing ? playingSlot:Math.min(127,slot)
+        const active=playing ? playingSlot:Math.min(stateData.end-1,slot)
         if(viewMode===1){
             area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(257+activeRow*246)-area.height/2))
         }
-        const target = sheet.y + sheet.unit * (205 + Math.floor(active/32)*246 + (playing ? 52:staff*104))
+        const target = sheet.y + sheet.unit * (205 + rowOf(active)*246 + (playing ? 52:staff*104))
         const cx=sheet.x+sheet.unit*sheet.xPos(active)
         if(cx<area.contentX+16 || cx>area.contentX+area.width-32)
             area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,cx-area.width/2))
@@ -210,8 +235,8 @@ Window {
         buttons: MessageDialog.Discard | MessageDialog.Cancel
         onButtonClicked: function(button, role) { if (button === MessageDialog.Discard) root.proceed(root.pending) }
     }
-    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible; sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
-    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
+    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible && !meterDialog.visible; sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
+    Shortcut { enabled: !root.proof && !credits.visible && !commands.visible && !meterDialog.visible; sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
     Shortcut { sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { sequences: [StandardKey.Open]; onActivated: root.guard("open") }
@@ -261,12 +286,101 @@ Window {
         }
     }
 
+    function editMeter(input){
+        const b=currentBar
+        if(!b || proof)return
+        const base=b.numerator+"/"+b.denominator
+        meterDialog.first=barOf(slot)
+        meterDialog.last=rangeEnd>slot ? barOf(rangeEnd):meterDialog.first
+        meterField.text=input || base+(b.denominator===8 && b.groups.length>1 ? " "+b.groups.join("+"):"")
+        meterDialog.open()
+    }
+    Popup {
+        id: meterDialog
+        objectName:"meterDialog"
+        property int first:0
+        property int last:0
+        property var proposal: ({})
+        width:420; height:334
+        x:Math.round((root.width-width)/2); y:Math.min(112,(root.height-height)/2)
+        focus:true;modal:true;padding:16
+        closePolicy:Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background:Rectangle {radius:14;color:root.surface;border.color:root.separator}
+        function request(preview){
+            return {op:"meter",text:meterField.text,first:first,last:last,preview:preview}
+        }
+        function validate(){
+            proposal=JSON.parse(velinBridge.request(JSON.stringify(request(true))))
+        }
+        function apply(){
+            if(!proposal.bar)return
+            if(root.send(request(false)))close()
+        }
+        onOpened: {validate();meterField.forceActiveFocus();meterField.selectAll()}
+        onClosed: area.forceActiveFocus()
+        contentItem:Column {
+            spacing:10
+            Text {text:"Taktart   ·   "+(meterDialog.first===meterDialog.last?"Takt "+(meterDialog.first+1):"Takte "+(meterDialog.first+1)+" bis "+(meterDialog.last+1));color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold}
+            TextInput {
+                id:meterField;objectName:"meterField"
+                Accessible.name:"Taktart und Zählgruppen"
+                font.pixelSize:17;color:root.ink;maximumLength:40
+                width:388;height:36;leftPadding:10;clip:true;selectByMouse:true
+                verticalAlignment:TextInput.AlignVCenter
+                Rectangle {z:-1;anchors.fill:parent;radius:8;color:root.paper;border.color:root.muted}
+                onTextChanged:if(meterDialog.opened)meterDialog.validate()
+                onAccepted:meterDialog.apply()
+            }
+            Row {
+                spacing:2
+                Repeater {
+                    model:["2/4","3/4","4/4","5/4","6/8","7/8","12/8"]
+                    delegate:Tool {
+                        required property string modelData
+                        text:modelData;width:53;chosen:meterField.text.split(" ")[0]===modelData
+                        onClicked:{meterField.text=modelData;meterField.forceActiveFocus()}
+                    }
+                }
+            }
+            Row {
+                spacing:4
+                Tool {text:"Nur hier";chosen:meterDialog.last===meterDialog.first;onClicked:{meterDialog.first=root.barOf(root.slot);meterDialog.last=meterDialog.first;meterDialog.validate()}}
+                Tool {text:"Bis zum Ende";chosen:meterDialog.first!==0 && meterDialog.last===root.stateData.bars.length-1;onClicked:{meterDialog.first=root.barOf(root.slot);meterDialog.last=root.stateData.bars.length-1;meterDialog.validate()}}
+                Tool {text:"Alle Takte";chosen:meterDialog.first===0 && meterDialog.last===root.stateData.bars.length-1;onClicked:{meterDialog.first=0;meterDialog.last=root.stateData.bars.length-1;meterDialog.validate()}}
+            }
+            Row {
+                spacing:4;height:22
+                Repeater {
+                    model:meterDialog.proposal.bar ? meterDialog.proposal.bar.groups:[]
+                    delegate:Rectangle {
+                        required property int modelData
+                        width:Math.max(14,modelData*28);height:22;radius:5;color:root.ink
+                        Text {anchors.centerIn:parent;text:parent.modelData;color:root.surface;font.pixelSize:12}
+                    }
+                }
+            }
+            Text {
+                width:388;height:56;wrapMode:Text.Wrap;color:root.muted;font.pixelSize:12
+                text:meterDialog.proposal.error || (meterDialog.proposal.changed+" Takte ändern sich. Die Taktzahl bleibt erhalten. Die Balkengruppen stehen in Achteln. Beispiel für eigene Gruppen: 7/8 2+2+3.")
+            }
+            Row {
+                spacing:4
+                Tool {text:"Abbrechen";onClicked:meterDialog.close()}
+                Tool {text:"Übernehmen";chosen:true;enabled:!!meterDialog.proposal.bar;onClicked:meterDialog.apply()}
+            }
+        }
+    }
     function command(text) {
         const input=text.trim().toLowerCase()
+        if(input.includes("/")){
+            commands.close()
+            Qt.callLater(function(){root.editMeter(input)})
+            return
+        }
         if(/^takt +[0-9]+$/.test(input)){
             const number=Number(input.split(/ +/)[1])
             if(number<1 || number>16){warning="Wähle einen Takt von 1 bis 16.";return}
-            slot=(number-1)*8
+            slot=stateData.bars[number-1].start
             keepVisible()
         } else if(!send({op:"expression",staff:staff,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:input}))return
         warning=""
@@ -283,7 +397,7 @@ Window {
         background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
         contentItem: Column {
             spacing: 8
-            Text { text: "Ausdruck   ·   Takt "+(Math.floor(root.slot/8)+1)+"   ·   "+(root.staff===0?"Rechte":"Linke")+" Hand"; color: root.ink; font.pixelSize:15; font.weight: Font.DemiBold }
+            Text { text: "Ausdruck   ·   Takt "+(root.barOf(root.slot)+1)+"   ·   "+(root.staff===0?"Rechte":"Linke")+" Hand"; color: root.ink; font.pixelSize:15; font.weight: Font.DemiBold }
             Rectangle {
                 height: 40; width: 448; radius: 8; color: root.paper; border.color: root.muted
                 TextInput {
@@ -334,7 +448,7 @@ Window {
                 Tool {text:"f > p"; hint:"Decrescendo"; onClicked:root.command(text)}
                 Text {
                     y: 8; color:root.muted; font.pixelSize:12
-                    text: root.rangeEnd>root.slot ? "Ziel in Takt "+(Math.floor(root.rangeEnd/8)+1):"Umschalt-Klick wählt das Gabelziel."
+                    text: root.rangeEnd>root.slot ? "Ziel in Takt "+(root.barOf(root.rangeEnd)+1):"Umschalt-Klick wählt das Gabelziel."
                 }
             }
             Text {
@@ -402,7 +516,7 @@ Window {
             Tool { text: root.playing && !root.paused ? "Ⅱ":"▶"; hint:"Wiedergabe oder Pause (Leertaste)"; enabled:!root.proof; chosen: true; width:36; onClicked: root.play(false) }
             Tool { text:"■"; hint:"Stopp"; enabled:root.playing; onClicked:root.stopPlayback() }
             Tool {
-                visible: root.width>=920
+                visible: root.width>=1024
                 text: Math.round(root.speed*100)+" %"; hint:"Übetempo wählen"; enabled:!root.playing
                 onClicked: speedMenu.open()
                 Menu {
@@ -449,20 +563,22 @@ Window {
                 delegate: Tool {
                     required property int index
                     required property string modelData
-                    visible: root.width>=920
+                    visible: root.width>=1024
                     text: modelData; music: true; width: 32
                     hint: ["Erniedrigen (−)","Auflösen (=)","Erhöhen (+)"][index]
                     chosen: root.writing && root.accidental===index-1
                     onClicked: root.alter(index-1)
                 }
             }
-            Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; enabled: root.slot<128; onClicked: commands.open() }
+            Tool {text:"·";hint:"Punktierung (.)";chosen:root.writing ? root.dotted:!!root.selected && root.selected.dotted; onClicked:root.toggleDot()}
+            Tool { text:root.currentBar ? root.currentBar.numerator+"/"+root.currentBar.denominator:"4/4";hint:"Taktart ändern";onClicked:root.editMeter("") }
+            Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; enabled: root.slot<root.stateData.end; onClicked: commands.open() }
             Tool { text: "Löschen"; hint: "Notenkopf oder Pause entfernen"; onClicked: root.erase() }
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 12; y: 60; visible: !root.proof
-            Tool { text: root.width<920 ? "↶":"Rückgängig"; hint:"Rückgängig"; enabled: !!root.stateData.undo; onClicked: root.send({op:"undo"}) }
-            Tool { text: root.width<920 ? "↷":"Wiederholen"; hint:"Wiederholen"; enabled: !!root.stateData.redo; onClicked: root.send({op:"redo"}) }
+            Tool { text: root.width<1060 ? "↶":"Rückgängig"; hint:"Rückgängig"; enabled: !!root.stateData.undo; onClicked: root.send({op:"undo"}) }
+            Tool { text: root.width<1060 ? "↷":"Wiederholen"; hint:"Wiederholen"; enabled: !!root.stateData.redo; onClicked: root.send({op:"redo"}) }
         }
         Row {
             visible: root.proof; x:12; y:60; spacing:12
@@ -486,7 +602,7 @@ Window {
                 Text { text: "Eigenschaften"; width: 240; height: 32; font.pixelSize: 15; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter; color: root.ink }
                 Tool { text: "×"; hint: "Panel schließen"; onClicked: root.propertiesOpen=false }
             }
-            Text { text: root.slot<128 ? "Takt "+(Math.floor(root.slot/8)+1)+"   ·   "+(root.staff===0?"Rechte":"Linke")+" Hand":"Ende des Stücks"; color: root.muted }
+            Text { text: root.slot<root.stateData.end ? "Takt "+(root.barOf(root.slot)+1)+"   ·   "+(root.staff===0?"Rechte":"Linke")+" Hand":"Ende des Stücks"; color: root.muted }
             Text {
                 text: !root.selected ? "Kein Einsatz ausgewählt":root.chosenPitch===null ? "Pause":root.selected.pitches.map(root.pitchName).join("  ")
                 color: root.ink; font.pixelSize: 18; width: 270; wrapMode: Text.Wrap
@@ -508,7 +624,7 @@ Window {
                         required property string modelData
                         text: modelData; width: 64
                         chosen: !!root.selected && root.selected.length===-index
-                        onClicked: root.send({op:"resize",staff:root.staff,slot:root.slot,length:-index})
+                        onClicked: root.send({op:"resize",staff:root.staff,slot:root.slot,length:-index,dotted:index!==3 && root.selected.dotted})
                     }
                 }
             }
@@ -537,7 +653,7 @@ Window {
             }
             if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
-            else if (key===Qt.Key_Slash && root.slot<128) commands.open()
+            else if (key===Qt.Key_Slash && root.slot<root.stateData.end) commands.open()
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null;root.rangeEnd=-1}
             else if (key===Qt.Key_Left) root.navigate(-1)
@@ -548,6 +664,7 @@ Window {
             }
             else if (key===Qt.Key_Delete || key===Qt.Key_Backspace) root.erase()
             else if (key>=Qt.Key_4 && key<=Qt.Key_7) root.selectDuration(key-Qt.Key_7)
+            else if (key===Qt.Key_Period)root.toggleDot()
             else if (key===Qt.Key_Plus || key===Qt.Key_Equal || key===Qt.Key_Minus) root.alter(key===Qt.Key_Plus ? 1:key===Qt.Key_Minus ? -1:0)
             else if (root.writing && key===Qt.Key_0) root.writeAt(root.staff,root.slot,0,true,true)
             else if (root.writing && event.text.length===1 && "CDEFGAHB".includes(event.text.toUpperCase())) {
@@ -556,7 +673,7 @@ Window {
                 const sign=letter==="B" ? -1:letter==="H" ? 0:null
                 const p=k+7*Math.round((root.step-k)/7)
                 if (event.modifiers & Qt.ShiftModifier) {
-                    const previous=root.stateData.events.filter(e=>e.staff===root.staff && e.slot+8*Math.pow(2,e.length)===root.slot)[0]
+                    const previous=root.stateData.events.filter(e=>e.staff===root.staff && e.slot+e.ticks===root.slot)[0]
                     if (previous && previous.pitches.length) {
                         const upper=k+7*(1+Math.floor((Math.max(...previous.pitches)-k)/7))
                         root.writeAt(root.staff,previous.slot,upper,false,true,sign)
@@ -575,8 +692,11 @@ Window {
             y: root.viewMode===1 ? Math.max(24,area.height/2-257*unit):24
             readonly property real unit: width/1120
             property var ghost: null
-            function xPos(t) { return 190 + Math.floor(t%32/8)*218 + t%8*25 }
-            function yPos(t,l) { return 205+Math.floor(t/32)*246+l*104 }
+            function xPos(t) {
+                const b=root.stateData.bars[root.barOf(t)]
+                return b ? b.origin+(t-b.start)*b.step:190
+            }
+            function yPos(t,l) { return 205+root.rowOf(t)*246+l*104 }
             Repeater {
                 model:root.viewMode===1 ? 4:0
                 delegate: Rectangle {
@@ -588,7 +708,7 @@ Window {
                 }
             }
             Rectangle {
-                visible: !root.proof && !root.playing && root.slot<128
+                visible: !root.proof && !root.playing && root.slot<root.stateData.end
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
                 y: (sheet.yPos(root.slot,root.staff)-32)*sheet.unit
                 height: 64*sheet.unit
@@ -599,8 +719,8 @@ Window {
                 model: !root.proof && root.rangeEnd>root.slot && !root.playing ? 4:0
                 delegate: Rectangle {
                     required property int index
-                    readonly property int first: Math.max(root.slot,index*32)
-                    readonly property int last: Math.min(root.rangeEnd,index*32+31)
+                    readonly property int first: Math.max(root.slot,root.barStart(index*4))
+                    readonly property int last: Math.min(root.rangeEnd,root.barStart(index*4+4)-1)
                     visible: first<=last
                     x: (sheet.xPos(first)-6)*sheet.unit
                     width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
@@ -630,14 +750,15 @@ Window {
                 const line=y>257+246*row ? 1:0
                 const dy=y-(205+row*246+line*104)
                 if (row<0 || row>3 || x<169 || x>1040 || Math.abs(dy)>52) return null
-                const col=Math.min(3,Math.floor((x-169)/218))
-                const raw=(x-190-col*218)/25
+                const bar=root.stateData.bars.slice(row*4,row*4+4).find(b=>x<=b.right)
+                if(!bar)return null
+                const pitch=(line===0?6:-6)+Math.round(-dy*3/14)
+                const raw=(x-bar.origin-5)/bar.step
                 const snap=root.writing ? root.stride:1
-                const base=row*32+col*8
-                const hit=root.stateData.events.find(e=>e.staff===line && e.slot>=base && e.slot<base+8 && Math.abs(x-xPos(e.slot)-5)<12)
-                if(hit)return {staff:line,slot:hit.slot,pitch:(line===0?6:-6)+Math.round(-dy*3/14)}
-                const t=Math.max(0,Math.min(8-snap,Math.round(raw/snap)*snap))
-                return {staff:line,slot:row*32+col*8+t,pitch:(line===0?6:-6)-Math.round(dy*3/14)}
+                const hit=root.stateData.events.find(e=>e.staff===line && e.slot>=bar.start && e.slot<bar.start+bar.ticks && Math.abs(x-xPos(e.slot)-5)<Math.min(12,bar.step/2))
+                if(hit)return {staff:line,slot:hit.slot,pitch:pitch}
+                const t=Math.max(0,Math.min(bar.ticks-snap,Math.round(raw/snap)*snap))
+                return {staff:line,slot:bar.start+t,pitch:pitch}
             }
             MouseArea {
                 anchors.fill: parent; hoverEnabled: true
@@ -652,7 +773,14 @@ Window {
                 }
                 onExited: sheet.ghost=null
                 onDoubleClicked: function(mouse) {
-                    if(!root.proof){mouse.accepted=false;return}
+                    if(!root.proof){
+                        const x=mouse.x/sheet.unit, y=mouse.y/sheet.unit
+                        const row=Math.round((y-257)/246)
+                        if(row>=0 && row<4 && x>=120 && x<165 && Math.abs(y-257-246*row)<80){
+                            root.slot=root.barStart(row*4);root.editMeter("");return
+                        }
+                        mouse.accepted=false;return
+                    }
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if(pos){root.staff=pos.staff;root.slot=pos.slot;root.step=pos.pitch;root.viewMode=0}
                 }
@@ -677,7 +805,7 @@ Window {
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-326; elide: Text.ElideRight
-            text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+Math.floor(root.playingSlot/8)):root.slot===128 ? "Ende des Stücks" : "Takt "+(Math.floor(root.slot/8)+1)+"   /   "+(root.staff===0?"Rechte Hand":"Linke Hand")+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben   ·   ↑ ↓ Hand wechseln"))
+            text: root.warning || (root.playing ? (root.paused ? "Pausiert":"Wiedergabe")+"   ·   Takt "+(1+root.barOf(root.playingSlot)):root.slot===root.stateData.end ? "Ende des Stücks" : "Takt "+(root.barOf(root.slot)+1)+"   /   "+(root.staff===0?"Rechte Hand":"Linke Hand")+"     ·     "+(root.writing?"C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl":"N zum Schreiben   ·   ↑ ↓ Hand wechseln"))
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 10

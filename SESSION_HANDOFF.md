@@ -1,5 +1,9 @@
 # SESSION_HANDOFF.md — Wiedereinstieg in die nächste Sitzung
 
+## Taktwechsel und Punktierung · 24. Dezember 2026
+
+Gemeinsames Achtelraster für Editor, Notensatz und Wiedergabe. Die Taktvorschau deckt „Taktzahl halten“ ab. Unterstützt sind Nenner 2, 4 und 8 bis zwölf Achtel sowie additive Gruppen mit gleichem Nenner. Die Oberfläche blockiert Überhänge und bietet „Zeiten erhalten“ noch nicht an. Punktierte Ganze, Halbe und Viertel sind möglich.
+
 ## Arbeitsstand vom 23. Dezember 2026
 
 Etappen 3 bis 7 in Arbeit. Erste Teilfunktionen aus 9, 10 und 12 für den Klaviereditor integriert. Ausdruckszeichen sind im Editor über / erreichbar. Dynamik gilt für beide Hände, Tempo global und Fermaten je Zeile. P0 bleibt offen. Der Qt-Editor arbeitet über ABI 3 mit derselben Rust-Befehlssitzung wie die Kerntests. Auf macOS gibt es eine synthetische Vorschau, Wiedergabe mit Zeitplan, Pausieren und WAV-Ausgabe. Die erste bearbeitbare Ansicht zeigt Klavier mit 16 Takten in 4/4. Bedienung siehe README. D04 teilt überhängende Akkorde und Pausen bei darstellbaren Grenzen und bindet jeden Kopf. Angeschnittene Teilungsgruppen bleiben gesperrt.

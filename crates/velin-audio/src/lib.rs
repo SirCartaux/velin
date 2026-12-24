@@ -2,7 +2,7 @@
 //! prepared on the control thread. Rendering uses fixed-size voice slots.
 #![forbid(unsafe_code)]
 use std::f64::consts::TAU;
-use velin_playback::{RATE, SLOTS, Timeline};
+use velin_playback::{RATE, Timeline};
 
 const VOICES: usize = 96;
 const RELEASE: u64 = 1440;
@@ -41,7 +41,7 @@ pub struct Player {
     next: usize,
     active: [Voice; VOICES],
     count: usize,
-    frames: [u64; SLOTS + 1],
+    frames: Vec<u64>,
     frame: u64,
     end: u64,
 }
@@ -81,7 +81,7 @@ impl Player {
         self.frames
             .partition_point(|&f| f <= self.frame)
             .saturating_sub(1)
-            .min(SLOTS - 1)
+            .min(self.frames.len().saturating_sub(2))
     }
     /// Fill interleaved stereo frames. Any tail after the piece is silent.
     pub fn render(&mut self, buffer: &mut [f32]) -> usize {
@@ -124,7 +124,7 @@ mod tests {
     use velin_playback::Note;
     fn player(velocity: u8) -> Player {
         Player::new(Timeline {
-            frames: [0; SLOTS + 1],
+            frames: vec![0; 129],
             notes: vec![Note {
                 midi: 69,
                 start: 123,

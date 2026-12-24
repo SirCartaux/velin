@@ -1,5 +1,6 @@
 //! First editable piano view. All mutations use the shared command session.
 mod expression;
+mod meter;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -109,6 +110,13 @@ fn piano() -> Result<Document> {
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
     State,
+    Meter {
+        first: usize,
+        last: usize,
+        text: String,
+        #[serde(default)]
+        preview: bool,
+    },
     Credits {
         title: String,
         author: String,
@@ -134,11 +142,15 @@ enum Request {
         pitch: Option<i8>,
         alter: Option<i8>,
         length: i8,
+        #[serde(default)]
+        dotted: bool,
     },
     Resize {
         staff: usize,
         slot: usize,
         length: i8,
+        #[serde(default)]
+        dotted: bool,
     },
     Move {
         staff: usize,
@@ -177,6 +189,14 @@ impl Editor {
     fn edit(&mut self, req: Request) -> Result<()> {
         match req {
             Request::State => {}
+            Request::Meter {
+                first,
+                last,
+                text,
+                preview,
+            } => {
+                meter::change(&mut self.session, first, last, &text, preview)?;
+            }
             Request::Credits { title, author } => {
                 let (title, author) = (title.trim(), author.trim());
                 let metadata = &self.session.document().metadata;
@@ -234,26 +254,27 @@ impl Editor {
             | Request::Resize { staff, slot, .. }
             | Request::Insert { staff, slot, .. }
             | Request::Delete { staff, slot } => {
-                if staff > 1 || slot >= 128 {
+                if staff > 1 {
                     return Err("Außerhalb des Klavierstücks".into());
                 }
                 let line = &self.session.document().scores[0].instruments[0].staves[staff];
-                let measure = &line.measures[slot / 8];
-                let offset = Rational64::new((slot % 8) as i64, 8)?;
+                let grid = EighthGrid::new(&self.session.document().scores[0])?;
+                let (bar, offset) = grid.locate(slot)?;
+                let measure = &line.measures[bar];
                 let existing = measure.voices.voices[0].iter().find(|e| e.offset == offset);
-                if let Request::Resize { length, .. } = req {
+                if let Request::Resize { length, dotted, .. } = req {
                     let event = existing.ok_or("Kein Einsatz gewählt")?;
                     if !(-3..=0).contains(&length) {
                         return Err("Ungültige Notenlänge".into());
                     }
                     let value = NoteValue::new(length)?;
-                    if value != event.base_value {
+                    if dotted && length == -3 {
+                        return Err("Punktierte Achtel benötigen ein feineres Raster.".into());
+                    }
+                    let dots = if dotted { Dots::ONE } else { Dots::NONE };
+                    if value != event.base_value || dots != event.dots {
                         self.session
-                            .execute(Box::new(SetEventValueCommand::new(
-                                event.id(),
-                                value,
-                                Dots::NONE,
-                            )))
+                            .execute(Box::new(SetEventValueCommand::new(event.id(), value, dots)))
                             .map_err(
                                 |_| "Zu wenig Platz bis zum nächsten Einsatz oder Taktstrich.",
                             )?;
@@ -326,6 +347,7 @@ impl Editor {
                 }
                 let Request::Insert {
                     pitch,
+                    dotted,
                     length,
                     alter,
                     ..
@@ -338,6 +360,13 @@ impl Editor {
                 };
                 if !(-3..=0).contains(&length) {
                     return Err("Notenwert außerhalb der Vorschau".into());
+                }
+                if dotted && length == -3 {
+                    return Err("Punktierte Achtel benötigen ein feineres Raster.".into());
+                }
+                let ticks = (if dotted { 12usize } else { 8usize }) >> (-length);
+                if existing.is_none() && slot + ticks > grid.bounds()[bar + 1] {
+                    return Err("Notenwert reicht über den Taktstrich hinaus.".into());
                 }
                 let value = NoteValue::new(length)?;
                 let order = self
@@ -409,7 +438,7 @@ impl Editor {
                     offset,
                     voice: VoiceNumber::ONE,
                     base_value: value,
-                    dots: Dots::NONE,
+                    dots: if dotted { Dots::ONE } else { Dots::NONE },
                     kind,
                     creation_order: order,
                 })?;
@@ -422,10 +451,9 @@ impl Editor {
 
     fn snapshot(&mut self) -> Result<Value> {
         let doc = self.session.document();
-        let msg =
-            "Diese Vorschau öffnet nur einfache Vélin-Klavierstücke mit 16 Takten im 4/4-Takt.";
+        let msg = "Diese Vorschau öffnet nur einfache Vélin-Klavierstücke mit 16 Takten auf dem Achtelraster.";
         let score = doc.scores.first().ok_or(msg)?;
-        let meter = TimeSignature::simple(4, 4)?;
+        let grid = EighthGrid::new(score)?;
         if doc.scores.len() != 1
             || score.instruments.len() != 1
             || score.measures.len() != 16
@@ -437,14 +465,24 @@ impl Editor {
             || score.instruments[0].staves.len() != 2
             || !score.tuplets.is_empty()
             || score.measures.iter().any(|m| {
-                m.nominal() != &meter
+                m.is_pickup()
+                    || m.is_unmeasured()
+                    || m.is_hidden_duration()
+                    || m.is_compensation()
                     || m.left_barline() != Barline::Single
                     || m.right_barline() != Barline::Single
-                    || m.effective_duration() != Rational64::ONE
+                    || m.effective_duration() != m.nominal().duration()
             })
         {
             return Err(msg.into());
         }
+        let mut bars = score
+            .measures
+            .iter()
+            .enumerate()
+            .map(|(i, m)| meter::bar(m.nominal(), grid.bounds()[i]))
+            .collect::<Result<Vec<_>>>()?;
+        velin_layout::space_systems(&mut bars);
         let mut notes = Vec::new();
         let mut plans = Vec::new();
         for (line, staff) in score.instruments[0].staves.iter().enumerate() {
@@ -479,7 +517,8 @@ impl Editor {
                     let length = e.base_value.exponent();
                     if tick.denominator() != 1
                         || !(-3..=0).contains(&length)
-                        || e.dots != Dots::NONE
+                        || e.dots.count() > 1
+                        || (length == -3 && e.dots == Dots::ONE)
                         || !e.grace.is_empty()
                         || matches!(&e.kind,EventKind::Rest(r) if r.kind!=RestKind::Normal)
                     {
@@ -503,9 +542,10 @@ impl Editor {
                             alterations.push(alter.numerator());
                         }
                     }
+                    let ticks = u8::try_from(EighthGrid::ticks(score.event_duration(e)?)?)?;
                     entries.push(velin_layout::Entry {
                         start: u8::try_from(tick.numerator())?,
-                        ticks: 8u8 >> (-length),
+                        ticks,
                         heads: heights
                             .iter()
                             .zip(alterations.iter())
@@ -514,23 +554,33 @@ impl Editor {
                             })
                             .collect(),
                     });
-                    notes.push(json!({"staff":line,"slot":bar*8+tick.numerator() as usize,"length":length,"pitches":heights,"alterations":alterations}));
+                    notes.push(json!({"staff":line,"slot":grid.bounds()[bar]+tick.numerator() as usize,"length":length,"ticks":ticks,"dotted":e.dots==Dots::ONE,"pitches":heights,"alterations":alterations}));
                 }
                 plans.push(serde_json::to_value(
-                    self.layout[16 * line + bar].update(&entries)?,
+                    self.layout[16 * line + bar].update_bar(&entries, &bars[bar])?,
                 )?);
             }
         }
         Ok(
-            json!({"marks":expression::snapshot(score)?,"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
+            json!({"bars":bars,"end":grid.end(),"marks":expression::snapshot(score)?,"plans":plans,"events":notes,"undo":self.session.can_undo(),"redo":self.session.can_redo(),"dirty":self.session.is_dirty(),
             "path":self.file.as_ref().map(|f|&f.0),"title":doc.metadata.title,"author":doc.metadata.author}),
         )
     }
     pub(crate) fn request(&mut self, bytes: &[u8]) -> Value {
         let result = serde_json::from_slice(bytes)
             .map_err(Into::into)
-            .and_then(|r| self.edit(r))
-            .and_then(|_| self.snapshot());
+            .and_then(|r| match r {
+                Request::Meter {
+                    first,
+                    last,
+                    text,
+                    preview: true,
+                } => meter::change(&mut self.session, first, last, &text, true),
+                _ => {
+                    self.edit(r)?;
+                    self.snapshot()
+                }
+            });
         result.unwrap_or_else(|e| json!({"error":e.to_string()}))
     }
 }
@@ -558,6 +608,7 @@ mod tests {
         let send = |editor: &mut Editor, cmd: Value| editor.request(cmd.to_string().as_bytes());
         for slot in [0, 2] {
             editor.edit(Request::Insert {
+                dotted: false,
                 staff: 0,
                 slot,
                 alter: None,
@@ -575,6 +626,7 @@ mod tests {
             assert_eq!(editor.snapshot()?, before);
         }
         editor.edit(Request::Resize {
+            dotted: false,
             staff: 0,
             slot: 0,
             length: -3,
@@ -597,6 +649,7 @@ mod tests {
         let mut editor = Editor::new()?;
         for slot in [0, 2, 8] {
             editor.edit(Request::Insert {
+                dotted: false,
                 staff: 0,
                 slot,
                 pitch: Some(3),
@@ -618,6 +671,7 @@ mod tests {
         assert_eq!(editor.snapshot()?["events"], notes);
         editor.edit(Request::Redo)?;
         editor.edit(Request::Insert {
+            dotted: false,
             staff: 0,
             slot: 0,
             pitch: Some(6),
@@ -625,6 +679,41 @@ mod tests {
             length: -2,
         })?;
         assert_eq!(editor.snapshot()?["events"][0]["alterations"], json!([-1]));
+        Ok(())
+    }
+    #[test]
+    fn dotted_values_survive_editing_and_playback() -> Result<()> {
+        let mut editor = Editor::new()?;
+        meter::change(&mut editor.session, 0, 0, "6/8", false)?;
+        for slot in [0, 3] {
+            editor.edit(Request::Insert {
+                staff: 0,
+                slot,
+                dotted: true,
+                pitch: Some(0),
+                alter: None,
+                length: -2,
+            })?;
+        }
+        let snapshot = editor.snapshot()?;
+        assert_eq!(snapshot["events"][0]["ticks"], 3);
+        assert!(
+            editor
+                .edit(Request::Resize {
+                    staff: 0,
+                    slot: 0,
+                    length: -1,
+                    dotted: true
+                })
+                .is_err()
+        );
+        assert_eq!(editor.snapshot()?, snapshot);
+        let plan =
+            velin_playback::Timeline::piano(&editor.session.document().scores[0], 0, 1., None)?;
+        assert_eq!(
+            (plan.notes[0].end, plan.notes[1].start, plan.end),
+            (36000, 36000, 72000)
+        );
         Ok(())
     }
     #[test]
@@ -639,6 +728,7 @@ mod tests {
         editor.edit(Request::Redo)?;
         for pitch in [0, 2, 4] {
             editor.edit(Request::Insert {
+                dotted: false,
                 staff: 0,
                 slot: 0,
                 alter: None,
@@ -647,6 +737,7 @@ mod tests {
             })?;
         }
         editor.edit(Request::Insert {
+            dotted: false,
             staff: 1,
             slot: 127,
             alter: None,

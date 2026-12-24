@@ -28,11 +28,13 @@
 mod anchor;
 mod attributes;
 mod content;
+mod eighth_grid;
 mod error;
 mod form;
 mod layout;
 mod mark;
 mod meter;
+pub use eighth_grid::EighthGrid;
 mod mixer;
 mod pitch;
 mod resource;

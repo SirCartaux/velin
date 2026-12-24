@@ -2,12 +2,11 @@
 //! The planner owns no GUI data and runs entirely outside the audio callback.
 #![forbid(unsafe_code)]
 use velin_model::{
-    EventKind, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TimeAnchor,
+    EighthGrid, EventKind, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score,
 };
-use velin_time::Rational64;
 
 pub const RATE: u32 = 48_000;
-pub const SLOTS: usize = 128;
+
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Debug, Clone)]
@@ -19,7 +18,7 @@ pub struct Note {
 }
 #[derive(Debug, Clone)]
 pub struct Timeline {
-    pub frames: [u64; SLOTS + 1],
+    pub frames: Vec<u64>,
     pub notes: Vec<Note>,
     pub end: u64,
 }
@@ -31,34 +30,37 @@ enum Tempo {
 }
 
 struct Timing {
-    tempo: [Option<Tempo>; SLOTS],
-    stretch: [f64; SLOTS],
-}
-impl Default for Timing {
-    fn default() -> Self {
-        Self {
-            tempo: [None; SLOTS],
-            stretch: [1.; SLOTS],
-        }
-    }
+    tempo: Vec<Option<Tempo>>,
+    stretch: Vec<f64>,
+    boundaries: Vec<usize>,
 }
 impl Timing {
+    fn new(bounds: &[usize]) -> Self {
+        let size = bounds.last().copied().unwrap_or(0);
+        Self {
+            tempo: vec![None; size],
+            stretch: vec![1.; size],
+            boundaries: bounds.to_vec(),
+        }
+    }
     fn hold(&mut self, from: usize, to: usize, factor: f64) {
         for f in &mut self.stretch[from..to] {
             *f = f.max(factor);
         }
     }
-    fn map(&self, speed: f64) -> Result<[u64; SLOTS + 1]> {
+    fn map(&self, speed: f64) -> Result<Vec<u64>> {
         if !(0.25..=4.).contains(&speed) {
             return Err("Ungültiges Übetempo");
         }
-        let mut frames = [0; SLOTS + 1];
+        let mut frames = vec![0; self.tempo.len() + 1];
+        let mut bar = 0;
         let mut total: f64 = 0.;
         let mut bpm: f64 = 120.;
         let mut prior = bpm;
         let mut slope = 0.;
-        for i in 0..SLOTS {
-            if i % 8 == 0 {
+        for i in 0..self.tempo.len() {
+            if i == self.boundaries[bar + 1] {
+                bar += 1;
                 slope = 0.;
             }
             match self.tempo[i] {
@@ -72,7 +74,7 @@ impl Timing {
                 }
                 Some(Tempo::Ramp(n)) => {
                     prior = bpm;
-                    let remaining = 8 - i % 8;
+                    let remaining = self.boundaries[bar + 1] - i;
                     let target = match self.tempo.get(i + remaining) {
                         Some(Some(Tempo::Bpm(n))) => *n,
                         _ => n.unwrap_or(bpm * 0.75).max(1.),
@@ -97,23 +99,6 @@ impl Timing {
         }
         Ok(frames)
     }
-}
-fn tick(value: Rational64) -> Result<usize> {
-    let n = value
-        .checked_mul(Rational64::new(8, 1).map_err(|_| "Raster")?)
-        .map_err(|_| "Zeitüberlauf")?;
-    if n.denominator() != 1 || !(0..8).contains(&n.numerator()) {
-        return Err("Zeit liegt außerhalb des Achtelrasters");
-    }
-    Ok(n.numerator() as usize)
-}
-fn position(score: &Score, time: TimeAnchor) -> Result<usize> {
-    let measure = score
-        .measures
-        .iter()
-        .position(|m| Some(m.id()) == time.measure_id())
-        .ok_or("Takt fehlt")?;
-    Ok(8 * measure + tick(time.offset().ok_or("Zeitpunkt fehlt")?)?)
 }
 fn dynamic(text: &str) -> Result<u8> {
     Ok(match text {
@@ -149,34 +134,40 @@ impl Timeline {
     /// Build a frame map for the entire piece before slicing at the cursor.
     /// This preserves tempo, dynamic state and notes sustained across the cut.
     pub fn piano(score: &Score, start: usize, speed: f64, preview: Option<usize>) -> Result<Self> {
-        if score.measures.len() != 16
+        let grid = EighthGrid::new(score)?;
+        let slots = grid.end();
+        if score.measures.is_empty()
             || score.instruments.len() != 1
             || score.instruments[0].staves.len() != 2
-            || start >= SLOTS
+            || start >= slots
             || preview.is_some_and(|p| p > 1)
         {
             return Err("Unbekannte Klavierbesetzung");
         }
-        let mut timing = Timing::default();
-        let mut dynamics = [None; SLOTS + 1];
+        let mut timing = Timing::new(grid.bounds());
+        let mut dynamics = vec![None; slots + 1];
         let mut ramps = Vec::new();
-        let mut accents = [false; SLOTS];
-        let mut durations = [[0usize; SLOTS]; 2];
+        let mut accents = vec![false; slots];
+        let mut durations = vec![vec![0usize; slots]; 2];
         let mut raw = Vec::new();
         let mut last = 0;
         for (staff, line) in score.instruments[0].staves.iter().enumerate() {
-            if line.measures.len() != 16 {
+            if line.measures.len() != score.measures.len() {
                 return Err("Unvollständige Taktfolge");
             }
             for (bar, m) in line.measures.iter().enumerate() {
                 for e in &m.voices.voices[0] {
-                    let i = 8 * bar + tick(e.offset)?;
+                    let i = grid.bounds()[bar] + EighthGrid::ticks(e.offset)?;
                     let exp = e.base_value.exponent();
                     if !(-3..=0).contains(&exp) {
                         return Err("Unbekannte Dauer");
                     }
-                    let len = 8usize >> (-exp);
-                    if i % 8 + len > 8 {
+                    let len = EighthGrid::ticks(
+                        score
+                            .event_duration(e)
+                            .map_err(|_| "Ungültige Notendauer")?,
+                    )?;
+                    if i.saturating_add(len) > grid.bounds()[bar + 1] {
                         return Err("Überhang");
                     }
                     durations[staff][i] = len;
@@ -202,13 +193,7 @@ impl Timeline {
             if mark.playback == PlaybackMode::Off {
                 continue;
             }
-            let point = |time| {
-                if time == TimeAnchor::score_end(score.id()) {
-                    Ok(SLOTS)
-                } else {
-                    position(score, time)
-                }
-            };
+            let point = |time| grid.position(time);
             if let MarkAnchor::TimeSpan { start, end } = mark.anchor
                 && mark.kind == MarkKind::Hairpin
             {
@@ -227,7 +212,7 @@ impl Timeline {
                 return Err("Unbekannter Zeitanker");
             };
             let i = point(time)?;
-            if i == SLOTS {
+            if i == slots {
                 if let (MarkKind::Dynamic, MarkParameters::Text(t)) = (mark.kind, &mark.parameters)
                 {
                     dynamics[i] = Some(dynamic(t)?);
@@ -285,8 +270,8 @@ impl Timeline {
             }
         }
         let mut velocity = 80;
-        let mut velocities = [0; SLOTS];
-        for i in 0..SLOTS {
+        let mut velocities = vec![0; slots];
+        for i in 0..slots {
             velocity = dynamics[i].unwrap_or(velocity);
             velocities[i] = if accents[i] {
                 (velocity + 20).min(127)
@@ -323,7 +308,7 @@ mod tests {
     use super::*;
     #[test]
     fn w10_01_and_02_linear_ritardando() {
-        let mut timing = Timing::default();
+        let mut timing = Timing::new(&[0, 8, 16]);
         timing.tempo[0] = Some(Tempo::Ramp(Some(90.)));
         let frames = timing.map(1.).unwrap();
         assert_eq!((frames[4], frames[8]), (51276, 110470));
@@ -333,7 +318,7 @@ mod tests {
     }
     #[test]
     fn w10_03_duplicate_fermata() {
-        let mut timing = Timing::default();
+        let mut timing = Timing::new(&[0, 8, 16]);
         timing.hold(2, 4, 1.5);
         timing.hold(2, 4, 1.5);
         let f = timing.map(1.).unwrap();

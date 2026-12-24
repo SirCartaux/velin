@@ -21,7 +21,7 @@ bool VelinBridge::hasOutput() const {
 QString VelinBridge::play(int slot, double speed, int previewStaff) {
     if (!hasOutput())
         return QStringLiteral("Kein Wiedergabegerät verfügbar.");
-    if (slot < 0 || slot >= 128)
+    if (slot < 0)
         return QStringLiteral("Start außerhalb des Stücks.");
     m_previewStop.stop();
     auto* player = velin_player_new(m_editor, static_cast<uint32_t>(slot), speed, previewStaff);
@@ -132,6 +132,7 @@ QString VelinBridge::request(const QString& command) {
     if (m_page) {
         auto snapshot = QJsonDocument::fromJson(response.toUtf8()).object();
         if (snapshot.contains(QStringLiteral("plans"))) {
+            m_page->setBars(snapshot.value(QStringLiteral("bars")).toArray());
             m_page->setMarks(snapshot.value(QStringLiteral("marks")).toArray());
             m_page->setPlans(snapshot.take(QStringLiteral("plans")).toArray());
             return QString::fromUtf8(QJsonDocument(snapshot).toJson(QJsonDocument::Compact));

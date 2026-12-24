@@ -307,6 +307,10 @@ Auf Folgeauftrag vom 23. Dezember 2026 werden die Arbeitspakete 4 bis 6 am erste
 
 Der Planer liest im Hauptthread die aktuelle Partitur. Das erzeugte Handle gehört anschließend genau einem Abspieler oder einem WAV-Auftrag. Der Renderaufruf greift ausschließlich auf die vorbereitete Warteschlange und feste Stimmenfelder zu. Der macOS-Ausgang verwendet die Systemkomponente AudioToolbox. Die GUI fragt nur die atomare Position ab. WAV erhält eine eigene Kopie des Zeitplans und wird in einem Qt-Arbeitsthread geschrieben. Die Klangquelle ist eine erste harmonische Synthese. SoundFonts, Geräteauswahl, echte Klavierklänge und die vollständige W09-Abnahme bleiben offen.
 
+### DEC-0028 — Taktwechsel und Punktierung
+
+Gemeinsames Achtelraster für Editor, Notensatz und Wiedergabe. Die Taktvorschau deckt „Taktzahl halten“ ab. Unterstützt sind Nenner 2, 4 und 8 bis zwölf Achtel sowie additive Gruppen mit gleichem Nenner. Die Oberfläche blockiert Überhänge und bietet „Zeiten erhalten“ noch nicht an. Punktierte Ganze, Halbe und Viertel sind möglich.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

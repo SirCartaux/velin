@@ -10,6 +10,7 @@ class ScorePage final : public QQuickPaintedItem {
   public:
     explicit ScorePage(QQuickItem* parent);
     void setMarks(const QJsonArray& marks);
+    void setBars(const QJsonArray& bars);
     void setPlans(const QJsonArray& plans);
     void setAppearance(const QString& name, const QString& author, bool dark);
     void paint(QPainter* painter) override;
@@ -19,7 +20,10 @@ class ScorePage final : public QQuickPaintedItem {
     void draw(QPainter& painter, qreal scale, bool dark) const;
     void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
     void rebuildTitle();
-    QJsonArray m_plans, m_marks;
+    QJsonArray m_plans, m_marks, m_geometry;
+    int barIndex(int slot) const;
+    int barStart(int bar) const;
+    qreal column(int slot) const;
     QPainterPath m_expression;
     QHash<QString, QPainterPath> m_glyphs;
     QList<QPainterPath> m_bars;

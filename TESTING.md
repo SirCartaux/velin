@@ -399,3 +399,7 @@ QT_QPA_PLATFORM=offscreen VELIN_EXAMPLE="$PWD/build/Beispiele/Morgenlicht" build
 ```
 
 Abschließende Prüfung am 23. Dezember 2026 mit `scripts/check.sh` und `scripts/build-release.sh` jeweils 9/9 CTest-Gruppen erfolgreich. Beide Protokolle liegen lokal unter `build/current-debug.log` und `build/current-release.log`. Der native Release-Start mit bereinigter Umgebung und `--smoke-test` meldete ABI 3 und Exitcode 0. Die Beispiel-PDF wurde mit Poppler als eine A4-Seite gerendert. afinfo bestätigte 39,563 Sekunden Stereo-PCM mit 48 kHz und 24 Bit.
+
+## Taktwechsel und Punktierung · 24. Dezember 2026
+
+Qt-Tastatureingabe für 7/8 2+2+3 mit Rückkehr zu 4/4 sowie Rust-Tests für Taktgrenzen, Abweisung, Dateirundlauf, Gruppenbalken und punktierte Werte in 6/8 bestanden.
