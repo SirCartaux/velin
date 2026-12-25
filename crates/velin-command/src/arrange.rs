@@ -77,9 +77,11 @@ impl<'a> Source<'a> {
         let start = TickGrid::ticks(event.offset)?;
         Ok((start, start + self.grid.duration(event)?))
     }
-    fn tuplet(&self, event: &Event) -> Option<&'a Tuplet> {
-        let id = event.tuplet_ids.first()?;
-        self.score.tuplets.iter().find(|t| t.id() == *id)
+    /// Teilungen eines Einsatzes, die äußerste zuerst.
+    fn tuplets(&self, event: &Event) -> impl Iterator<Item = &'a Tuplet> {
+        let score = self.score;
+        let own = event.tuplet_ids.clone().into_iter();
+        own.filter_map(move |id| score.tuplets.iter().find(|t| t.id() == id))
     }
 }
 fn heads(event: &Event) -> &[NoteHead] {
@@ -116,6 +118,15 @@ fn write(
             .into());
         }
     }
+    for part in parts {
+        let share = |staff: usize| {
+            let own = score.staff_at(staff)?;
+            Some(source.grid.share(own.id(), part.event.measure_id))
+        };
+        if share(part.from.staff) != share(part.to.staff) {
+            return Err(crate::clipboard::METERS.into());
+        }
+    }
     if options.clear {
         empty.extend(sources);
     }
@@ -145,7 +156,7 @@ fn write(
     let mut built: HashMap<(Lane, usize), Vec<(Event, usize)>> = HashMap::new();
     let mut copies: HashMap<(ObjectId, Lane), ObjectId> = HashMap::new();
     let mut places: HashMap<(ObjectId, Lane), ObjectId> = HashMap::new();
-    let mut tuplets: HashMap<(Lane, usize, usize), ObjectId> = HashMap::new();
+    let mut tuplets: HashMap<(Lane, usize, usize, usize), ObjectId> = HashMap::new();
     // Pausen folgen zuletzt und nur dort, wo keine Note derselben Stimme steht.
     let (notes, rests): (Vec<_>, Vec<_>) = parts
         .iter()
@@ -188,10 +199,10 @@ fn write(
             event.playback = part.event.playback;
             event.look = part.event.look;
             event.execution = part.event.execution;
-            if let Some(tuplet) = source.tuplet(part.event) {
+            for (level, tuplet) in source.tuplets(part.event).enumerate() {
                 let from = source.grid.position(tuplet.start)?;
                 let to = source.grid.position(tuplet.end)?;
-                let id = match tuplets.get(&(part.to, from, to)) {
+                let id = match tuplets.get(&(part.to, level, from, to)) {
                     Some(id) => *id,
                     None => {
                         let mut copy = Tuplet::new(
@@ -203,11 +214,12 @@ fn write(
                             tuplet.ratio,
                             tuplet.base_unit,
                         );
+                        copy.parent = event.tuplet_ids.last().copied();
                         copy.bracket = tuplet.bracket;
                         copy.number_format = tuplet.number_format;
                         copy.above = tuplet.above;
                         let id = copy.id();
-                        tuplets.insert((part.to, from, to), id);
+                        tuplets.insert((part.to, level, from, to), id);
                         edit.tuplets.push(copy);
                         id
                     }
@@ -437,7 +449,7 @@ fn whole<'a>(source: &Source<'a>, from: Lane, to: Lane, parts: &mut Vec<Part<'a>
 fn joins(source: &Source, a: Lane, b: Lane, target: usize) -> Result<bool> {
     let solid = |e: &&Event| !heads(e).is_empty() || !e.tuplet_ids.is_empty();
     let shape = |e: &Event| -> Result<_> {
-        let tuplet = source.tuplet(e).map(|t| (t.start, t.end));
+        let tuplet: Vec<_> = source.tuplets(e).map(|t| (t.start, t.end)).collect();
         Ok((source.span(e)?, e.base_value, e.dots, tuplet))
     };
     for bar in source.bars.clone() {

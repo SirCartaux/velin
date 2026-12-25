@@ -907,6 +907,249 @@ fn ms150_the_accidental_follows_the_transposition() {
     assert_eq!(small(&mut e), "\u{e261}");
 }
 #[test]
+fn a_value_too_long_for_its_bar_is_split_and_tied() {
+    let shape = |e: &mut Editor| -> Vec<(usize, i64, i64, bool)> {
+        let state = state(e);
+        let own = state["events"].as_array().unwrap().iter();
+        own.map(|x| {
+            let of = |k: &str| x[k].as_i64().unwrap();
+            let slot = x["slot"].as_u64().unwrap() as usize;
+            (slot, of("length"), of("dotted"), x["tied"] == true)
+        })
+        .collect()
+    };
+    let split = [(3 * Q, -2, 0, true), (4 * Q, -1, 1, false)];
+    // Eine Ganze auf Schlag 4 wird Viertel und punktierte Halbe.
+    let mut e = new(2, "4/4", &["flute"]);
+    put(&mut e, 0, 3 * Q, 5, 0);
+    assert_eq!(shape(&mut e), split);
+    assert_eq!(sounds(&e).len(), 1);
+    // Ebenso, wenn eine vorhandene Viertel länger wird, auch mit Zeichen.
+    let mut e = new(2, "4/4", &["flute"]);
+    put(&mut e, 0, 3 * Q, 5, -2);
+    say(&mut e, 3 * Q, "akzent");
+    let longer = |length: i32| json!({"op":"resize","staff":0,"voice":0,"slot":3 * Q,"length":length,"dotted":0});
+    ok(&mut e, longer(0));
+    assert_eq!(shape(&mut e), split);
+    assert_eq!(state(&mut e)["events"][0]["signs"], json!(["accent"]));
+    // Der übergebundene Rest gehört zum Wert und folgt ihm.
+    ok(&mut e, longer(-1));
+    let half = [(3 * Q, -2, 0, true), (4 * Q, -2, 0, false)];
+    assert_eq!(shape(&mut e), half);
+    ok(&mut e, longer(0));
+    assert_eq!(shape(&mut e), split);
+    let wish = longer(1).to_string();
+    assert!(e.request(wish.as_bytes())["error"].is_string());
+    assert_eq!(shape(&mut e), split);
+    // Pausen im nächsten Takt weichen, Töne nicht.
+    let mut e = new(2, "4/4", &["flute"]);
+    put(&mut e, 0, 4 * Q, Value::Null, 0);
+    put(&mut e, 0, 3 * Q, 5, 0);
+    assert_eq!(shape(&mut e), [split[0], split[1], (7 * Q, -2, 0, false)]);
+    ok(&mut e, json!({"op":"undo"}));
+    ok(&mut e, json!({"op":"undo"}));
+    put(&mut e, 0, 4 * Q, 7, -2);
+    let wish = json!({"op":"insert","staff":0,"slot":3 * Q,"pitch":5,"length":0});
+    assert!(e.request(wish.to_string().as_bytes())["error"].is_string());
+    // Auf einer Pause gilt der gewählte Wert, nicht die Länge der Pause.
+    let mut e = new(2, "4/4", &["flute"]);
+    put(&mut e, 0, 0, Value::Null, -2);
+    put(&mut e, 0, 0, 5, -1);
+    assert_eq!(shape(&mut e), [(0, -1, 0, false)]);
+}
+#[test]
+fn chosen_heads_climb_by_steps_and_notes_split_when_moved() {
+    let mut e = new(2, "4/4", &["flute"]);
+    ok(
+        &mut e,
+        json!({"op":"key","text":"D-Dur","first":0,"last":1,"notes":"keep"}),
+    );
+    for pitch in [0, 2, 4] {
+        put(&mut e, 0, 2 * Q, pitch, -1);
+    }
+    let heads = |e: &mut Editor| {
+        let own = state(e)["events"][0].clone();
+        (own["pitches"].clone(), own["alterations"].clone())
+    };
+    // Nur der mittlere Ton steigt, Fis und Cis folgen der Tonart.
+    let climb = |pitch: Value, steps: i32| json!({"op":"nudge","staff":0,"voice":0,"slot":2 * Q,"last":2 * Q,"pitch":pitch,"steps":steps,"down":steps < 0});
+    ok(&mut e, climb(json!(2), 1));
+    assert_eq!(heads(&mut e), (json!([0, 3, 4]), json!([1, 1, 0])));
+    ok(&mut e, climb(Value::Null, 3));
+    assert_eq!(heads(&mut e), (json!([3, 6, 7]), json!([1, 0, 1])));
+    ok(&mut e, json!({"op":"undo"}));
+    // Zwei Köpfe treffen nie auf dieselbe Stelle.
+    let wish = climb(json!(3), 1).to_string();
+    assert!(e.request(wish.as_bytes())["error"].is_string());
+    // Eine Halbe auf Schlag 4 wird geteilt und behält ihre Töne.
+    let shift = |from: usize, to: usize| json!({"op":"shift","staff":0,"voice":0,"slot":from,"last":from,"target":to});
+    ok(&mut e, shift(2 * Q, 3 * Q));
+    let now = state(&mut e)["events"].clone();
+    assert_eq!(now.as_array().unwrap().len(), 2, "{now}");
+    for (at, slot) in [(0, 3 * Q), (1, 4 * Q)] {
+        assert_eq!(now[at]["slot"], slot);
+        assert_eq!(now[at]["length"], -2);
+        assert_eq!(now[at]["pitches"], json!([0, 3, 4]));
+    }
+    assert_eq!(sounds(&e).len(), 3);
+    reopened(&mut e);
+}
+#[test]
+fn ms094_one_staff_counts_its_own_meter() {
+    let mut e = new(3, "3/4", &["flute", "violin"]);
+    let wish = |text: &str| json!({"op":"meter","first":0,"last":0,"text":text,"alone":0});
+    let mut preview = wish("18/16");
+    preview["preview"] = true.into();
+    assert_eq!(ok(&mut e, preview)["changed"], 1);
+    ok(&mut e, wish("18/16"));
+    let part = 3 * Q / 18;
+    for i in 0..18 {
+        put(&mut e, 0, i * part, 5, -4);
+    }
+    for i in 0..3 {
+        put(&mut e, 1, i * Q, -7, -2);
+    }
+    let ends = |e: &mut Editor, staff: u64| -> Vec<u64> {
+        let state = state(e);
+        let own = state["events"].as_array().unwrap().iter();
+        let own = own.filter(|x| x["staff"] == staff);
+        own.map(|x| x["slot"].as_u64().unwrap() + x["ticks"].as_u64().unwrap())
+            .collect()
+    };
+    let check = |e: &mut Editor| {
+        let (above, below) = (ends(e, 0), ends(e, 1));
+        assert_eq!((above.len(), below.len()), (18, 3));
+        // Achtzehn eigene Sechzehntel und drei Viertel enden gleichzeitig.
+        assert_eq!(above[17], below[2]);
+        assert_eq!(above[17], 3 * Q as u64);
+        let bars = state(e)["bars"].clone();
+        let meter = |bar: usize, staff: usize| {
+            let own = &bars[bar]["meters"][staff];
+            (own["numerator"].as_u64().unwrap(), own["changed"] == true)
+        };
+        assert_eq!([meter(0, 0), meter(0, 1)], [(18, true), (3, true)]);
+        // Danach zählt die Zeile wieder wie alle und sagt es auch.
+        assert_eq!([meter(1, 0), meter(1, 1)], [(3, true), (3, false)]);
+    };
+    check(&mut e);
+    let before = sounds(&e);
+    let mut back = reopened(&mut e);
+    check(&mut back);
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut read = Editor::new().unwrap();
+    ok(&mut read, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    check(&mut read);
+    assert_eq!(sounds(&read), before);
+    let mut fails = |command: Value| {
+        let reply = e.request(command.to_string().as_bytes());
+        assert!(reply["error"].is_string(), "{command}: {reply}");
+    };
+    // Besetzte Takte, krumme Verhältnisse und fremde Ziele ändern nichts.
+    fails(wish("3/4"));
+    fails(json!({"op":"meter","first":1,"last":1,"text":"11/8","alone":0}));
+    fails(json!({"op":"meter","first":0,"last":2,"text":"4/4"}));
+    fails(json!({"op":"splitbar","slot":Q}));
+    ok(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":part}));
+    let paste = json!({"op":"paste","staff":0,"slot":3 * Q});
+    assert!(e.request(paste.to_string().as_bytes())["error"].is_string());
+    // Ein längerer Wert über den Taktstrich teilt sich in beide Zählungen.
+    let mut e = new(2, "3/4", &["flute"]);
+    ok(&mut e, wish("18/16"));
+    put(&mut e, 0, 2 * Q, 5, -1);
+    // Halbe = punktierte Viertel der eigenen Zählung und eine Achtel danach.
+    let own: Vec<_> = {
+        let state = state(&mut e);
+        let own = state["events"].as_array().unwrap().iter();
+        own.map(|x| {
+            let of = |k: &str| x[k].as_i64().unwrap();
+            (of("length"), of("dotted"), of("ticks"))
+        })
+        .collect()
+    };
+    assert_eq!(own, [(-2, 1, Q as i64), (-3, 0, E as i64)]);
+    ok(&mut e, json!({"op":"undo"}));
+    ok(&mut e, wish("3/4"));
+    assert!(state(&mut e)["bars"][0].get("meters").is_none());
+}
+#[test]
+fn ms106_a_tuplet_divides_a_part_of_a_tuplet() {
+    let mut e = new(2, "4/4", &["flute"]);
+    let third = Q / 3;
+    for i in 0..3 {
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":i * third,"pitch":5 + i,"length":-3,"tuplet":[3,2]}),
+        );
+    }
+    let five = json!({"op":"triplet","staff":0,"slot":third,"tuplet":[5,4]});
+    let state = ok(&mut e, five.clone());
+    let spans = |state: &Value| -> Vec<(u64, u64, i64)> {
+        let own = state["events"].as_array().unwrap().iter();
+        own.map(|e| {
+            let of = |k: &str| e[k].as_u64().unwrap();
+            (of("slot"), of("ticks"), e["length"].as_i64().unwrap())
+        })
+        .collect()
+    };
+    // Eine Ganze hat 60 solche Werte, die äußere Gruppe endet weiter bei 1/4.
+    let part = TickGrid::WHOLE / 60;
+    let mut wanted = vec![(0, third as u64, -3)];
+    wanted.extend((0..5).map(|i| ((third + i * part) as u64, part as u64, -5)));
+    wanted.push((2 * third as u64, third as u64, -3));
+    assert_eq!(spans(&state), wanted);
+    for i in 1..5 {
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":third + i * part,"pitch":6,"length":-5,"tuplet":[5,4]}),
+        );
+    }
+    let state = self::state(&mut e);
+    assert_eq!(spans(&state), wanted);
+    let glyphs = state["plans"][0]["glyphs"].as_array().unwrap().clone();
+    let height = |digit: &str| {
+        let own = glyphs.iter().find(|g| g[0] == digit).unwrap();
+        own[2].as_f64().unwrap()
+    };
+    // Die innere Zahl steht näher an den Noten als die äußere.
+    assert!((height("\u{e883}") - height("\u{e885}")).abs() > 1.5);
+    assert_eq!(heard(&e).len(), 7);
+    let before = sounds(&e);
+    let mut back = reopened(&mut e);
+    assert_eq!(spans(&self::state(&mut back)), wanted);
+    let path = sheet_file("");
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut read = Editor::new().unwrap();
+    ok(&mut read, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(spans(&self::state(&mut read)), wanted);
+    assert_eq!(sounds(&read), before);
+    // Kopieren nimmt beide Ebenen mit.
+    ok(
+        &mut e,
+        json!({"op":"copy","staff":0,"slot":0,"last":2 * third}),
+    );
+    ok(&mut e, json!({"op":"paste","staff":0,"slot":4 * Q}));
+    assert_eq!(heard(&e).len(), 14);
+    ok(&mut e, json!({"op":"undo"}));
+    // Eine dritte Ebene gibt es nicht.
+    let deeper = json!({"op":"triplet","staff":0,"slot":third,"tuplet":[3,2]});
+    assert!(e.request(deeper.to_string().as_bytes())["error"].is_string());
+    // Ist nur noch ein Ton übrig, fasst dieselbe Teilung ihn zusammen.
+    for i in 1..5 {
+        ok(
+            &mut e,
+            json!({"op":"erase","staff":0,"slot":third + i * part,"pitch":6}),
+        );
+    }
+    let state = ok(&mut e, five);
+    let plain: Vec<_> = (0..3u64)
+        .map(|i| (i * third as u64, third as u64, -3))
+        .collect();
+    assert_eq!(spans(&state), plain);
+}
+#[test]
 fn ms107_the_number_of_a_tuplet_keeps_its_side() {
     let mut e = new(1, "4/4", &["flute"]);
     for i in 0..3 {

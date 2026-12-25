@@ -6,11 +6,14 @@
 #include <QJsonObject>
 #include <QPainterPath>
 #include <QQuickPaintedItem>
+#include <QTimer>
+#include <QVariantAnimation>
 #include <QVariantMap>
 #include <memory>
 #include <utility>
 
 /// Cached vector outlines shared by the Qt Quick surface and file export.
+class Halo;
 class QPdfWriter;
 class QSvgRenderer;
 class ScorePage final : public QQuickPaintedItem {
@@ -52,8 +55,18 @@ class ScorePage final : public QQuickPaintedItem {
     QVariantMap part(const QString& name) const;
     /// Löst einen Teil heraus: verschoben gezeichnet oder unsichtbar.
     void lift(const QString& name, QPointF by, bool visible);
+    /// Färbt Gewähltes: Noten als Zeile, Stimme oder −1, Beginn, Ende und
+    /// Stufe unter der Mittellinie oder 127 für alle, dazu Teile nach Namen.
+    /// `by` rückt die Farbe beim Ziehen, `pulse` lässt den Schein atmen.
+    void choose(const QVariantList& notes, const QStringList& parts, QPointF by, bool pulse);
+    /// Farbe alles Gewählten auf hellem und dunklem Papier.
+    [[nodiscard]] static QColor tint(bool dark);
 
   private:
+    /// Malt den Ausschnitt neu, mitten im Zoomen grob und mit mehr Umgebung.
+    void settle(bool coarse = false);
+    void stretch();
+    void rebuildHalo();
     /// Die Ausgabe lässt das Papier frei oder unsichtbare Noten weg.
     enum class Target { Screen, Print, Image };
     void draw(QPainter& painter, qreal scale, bool dark, int page,
@@ -209,4 +222,32 @@ class ScorePage final : public QQuickPaintedItem {
     bool m_liftVisible = true;
     QString m_title, m_author;
     bool m_dark = false;
+    /// Notenbilder je Takt und Zeile, nur für Umrisse des Gewählten.
+    QList<QJsonObject> m_plans;
+    struct Choice {
+        int staff;
+        int voice;
+        int from;
+        int to;
+        int step;
+    };
+    QList<Choice> m_choice;
+    void outline(QPainterPath& path, const QJsonObject& plan, const Choice& choice, int start,
+                 QPointF from);
+    QStringList m_chosenParts;
+    QPointF m_drag;
+    Halo* m_tint;
+    Halo* m_glow;
+    QVariantAnimation m_pulse;
+    /// Während des Zoomens skaliert das fertige Bild, danach entsteht es neu.
+    struct Wish {
+        QRectF view;
+        qreal unit = 1;
+        QSizeF endless;
+        int across = 1;
+    } m_wish;
+    QTimer m_settle;
+    bool m_coarse = false;
+    /// Lage des gemalten Ausschnitts im Blatt.
+    QPointF m_at;
 };

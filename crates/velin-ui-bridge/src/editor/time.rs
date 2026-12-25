@@ -222,9 +222,10 @@ pub(super) fn open(work: &mut Work<'_>, lane: Lane, at: usize, ticks: usize) -> 
             work.gone.push(event.id());
             take(work, lane, &[Item { start, end, event }])?;
             let mut from = start;
-            for part in split(at - start, false)? {
+            let here = notes::Place { lane, slot: start };
+            for part in split(work.written(here, at - start, &[])?, false)? {
                 work.put(notes::Place { lane, slot: from }, part, &[], None)?;
-                from += TickGrid::value(part.0, part.1)?;
+                from += work.sounding(here, TickGrid::value(part.0, part.1)?, &[])?;
             }
         }
     }

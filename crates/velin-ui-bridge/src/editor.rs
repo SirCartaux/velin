@@ -1465,6 +1465,7 @@ mod tests {
     fn dotted_values_survive_editing_and_playback() -> Result<()> {
         let mut editor = Editor::new()?;
         let here = meter::Wanted {
+            alone: None,
             first: 0,
             last: 0,
             preview: false,

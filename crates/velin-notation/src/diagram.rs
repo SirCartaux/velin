@@ -232,6 +232,9 @@ impl Grip {
         }
         let low = self.strings.iter().take_while(|f| f.is_none()).count();
         let mute = self.strings.iter().filter(|f| f.is_none()).count() - low;
+        // Leere Saiten gehören in die ersten drei Bünde.
+        let far = held.iter().any(|f| *f > 3);
+        let open = self.strings.iter().filter(|f| **f == Some(0)).count();
         Some(
             10 * u32::from(lowest - 1)
                 + if barre { 30 } else { 0 }
@@ -239,6 +242,7 @@ impl Grip {
                 + 40 * mute as u32
                 + 7 * u32::from(span)
                 + 4 * fingers as u32
+                + if far { 35 * open as u32 } else { 0 }
                 + 20 * lost as u32,
         )
     }
@@ -338,6 +342,9 @@ mod tests {
             ("Dm", "xx0231"),
             ("Em", "022000"),
             ("Bm", "x13321"),
+            ("Hm", "x24432"),
+            ("F#m", "244222"),
+            ("E7", "020100"),
             ("G7", "320001"),
             ("D7", "xx0212"),
             ("C7", "x32310"),

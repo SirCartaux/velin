@@ -175,14 +175,20 @@ fn homes(measure: &Node) -> HashMap<usize, usize> {
 struct Item {
     start: usize,
     ticks: usize,
+    /// Anteil einer eigenen Taktart an der gemeinsamen Zeit.
+    share: (usize, usize),
     /// Verhältnis der Teilung, ihr ausdrücklicher Anfang und ihr Ende.
     ratio: Option<(u8, u8)>,
+    /// Verhältnis einer inneren Teilung und ob sie hier beginnt.
+    nest: Option<((u8, u8), bool)>,
     opens: bool,
     closes: bool,
     number: Option<TupletNumberFormat>,
     bare: bool,
     /// Feste Seite der Zahl, oben wenn wahr.
     side: Option<bool>,
+    /// Anfang oder Ende innerer Teilungen mit ihrem Verhältnis.
+    levels: Vec<(bool, Option<(u8, u8)>)>,
     /// Vorzeichen der Nebennote einer Verzierung.
     near: Option<i64>,
     look: EventLook,
@@ -386,6 +392,8 @@ struct Part<'a> {
     voices: Voices,
     names: HashMap<(usize, String), usize>,
     strokes: Option<Strokes>,
+    /// Eigene Taktarten nach Zeile und Takt.
+    local: HashMap<(usize, usize), String>,
 }
 impl Part<'_> {
     fn tone(&self, note: &Node) -> Option<Tone> {
@@ -556,6 +564,7 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
             voices: Voices::new(),
             names: HashMap::new(),
             strokes,
+            local: HashMap::new(),
         });
         first += staves;
     }
@@ -569,7 +578,7 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
         .chars()
         .take(128)
         .collect();
-    let meters = meters(&parts, count)?;
+    let meters = meters(&mut parts, count)?;
     // Ein kürzerer erster Takt ist ein Auftakt.
     let first = parts.iter().filter_map(|p| measures(p).next());
     let ticks = first.clone().map(extent).max().unwrap_or(0);
@@ -606,6 +615,18 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
         }
     }
     lengths(&mut work, &parts, &meters, usize::from(pickup))?;
+    for part in &parts {
+        let mut own: Vec<_> = part.local.iter().collect();
+        own.sort();
+        for (&(line, bar), text) in own {
+            // Verschiedene Zählung ist nur bei vollen Takten eindeutig.
+            let staff = part.first + line;
+            let wish = json!({"op":"meter","first":bar,"last":bar,"text":text,"alone":staff});
+            if work.ask(wish).is_err() {
+                work.report.add("Eigene Taktarten einzelner Zeilen");
+            }
+        }
+    }
     keys(&mut work, &parts, count)?;
     form(&mut work, &parts, count)?;
     let mut document = work.editor.session.document().clone();
@@ -716,45 +737,93 @@ fn shifted(direction: &Node) -> Option<(i32, i32)> {
 fn measures<'a>(part: &Part<'a>) -> impl Iterator<Item = &'a Node> + use<'a> {
     part.node.children.iter().filter(|c| c.name == "measure")
 }
-fn meters(parts: &[Part<'_>], count: usize) -> Result<Vec<String>> {
+/// Taktart eines Elements im Wortlaut des Dialogs.
+fn meter_text(time: &Node, bar: usize) -> Result<String> {
+    let beats = time.value("beats").unwrap_or("4");
+    let symbol = time.attribute("symbol").unwrap_or("");
+    let sum = beats
+        .split('+')
+        .map(|n| n.trim().parse::<u16>().unwrap_or(0));
+    let unit = time.value("beat-type").unwrap_or("4");
+    let mut now = format!("{}/{unit}", sum.sum::<u16>());
+    if beats.contains('+') {
+        write!(now, " {beats}")?;
+    }
+    match (symbol, now.as_str()) {
+        ("common", "4/4") => now = "C".into(),
+        ("cut", "2/2") => now = "C|".into(),
+        _ => {}
+    }
+    if time.attribute("print-object") == Some("no") {
+        now.push_str(" frei");
+    }
+    meter::parse(&now).map_err(|_| {
+        let bar = bar + 1;
+        format!("Takt {bar}: Die Taktart {now} wird noch nicht unterstützt.")
+    })?;
+    Ok(now)
+}
+/// Gemeinsame Taktart je Takt. Zählt eine Zeile für sich, trägt sie ihre
+/// eigene, sofern sie dieselbe Zeit füllt.
+fn meters(parts: &mut [Part<'_>], count: usize) -> Result<Vec<String>> {
     let mut now = "4/4".to_owned();
     let mut meters = vec![String::new(); count];
-    for (bar, own) in meters.iter_mut().enumerate() {
-        for part in parts {
+    let mut divisions = vec![1; parts.len()];
+    let mut own: Vec<Vec<Option<String>>> = parts.iter().map(|p| vec![None; p.staves]).collect();
+    let lasts =
+        |text: &str| -> Result<usize> { Ok(TickGrid::ticks(meter::parse(text)?.duration())?) };
+    for (bar, common) in meters.iter_mut().enumerate() {
+        let mut here = Vec::new();
+        let (mut extent, mut all) = (0, true);
+        for (i, part) in parts.iter().enumerate() {
             let Some(measure) = measures(part).nth(bar) else {
                 continue;
             };
-            let time = measure
-                .all("attributes")
-                .filter_map(|a| a.child("time"))
-                .next();
-            if let Some(time) = time {
-                let beats = time.value("beats").unwrap_or("4");
-                let symbol = time.attribute("symbol").unwrap_or("");
-                let sum = beats
-                    .split('+')
-                    .map(|n| n.trim().parse::<u16>().unwrap_or(0));
-                let unit = time.value("beat-type").unwrap_or("4");
-                now = format!("{}/{unit}", sum.sum::<u16>());
-                if beats.contains('+') {
-                    write!(now, " {beats}")?;
-                }
-                match (symbol, now.as_str()) {
-                    ("common", "4/4") => now = "C".into(),
-                    ("cut", "2/2") => now = "C|".into(),
-                    _ => {}
-                }
-                if time.attribute("print-object") == Some("no") {
-                    now.push_str(" frei");
-                }
-                meter::parse(&now).map_err(|_| {
-                    let bar = bar + 1;
-                    format!("Takt {bar}: Die Taktart {now} wird noch nicht unterstützt.")
-                })?;
-                break;
+            let attributes = || measure.all("attributes");
+            let new = attributes().filter_map(|a| a.number::<usize>("divisions"));
+            divisions[i] = new.filter(|n| *n > 0).last().unwrap_or(divisions[i]);
+            let ticks = self::extent(measure) * divided(measure) / divisions[i];
+            extent = extent.max(ticks);
+            let mut known = false;
+            for time in attributes().flat_map(|a| a.all("time")) {
+                let line = time.attribute("number").and_then(|n| n.parse().ok());
+                here.push((i, line, meter_text(time, bar)?));
+                known |= line.is_none();
+            }
+            all &= known;
+        }
+        let mut fits = None;
+        for (_, _, text) in &here {
+            if fits.is_none() && lasts(text)? == extent {
+                fits = Some(text.clone());
             }
         }
-        own.clone_from(&now);
+        let before = now.clone();
+        if let Some(text) = fits {
+            now = text;
+        } else if let Some(first) = here.first()
+            && (all || lasts(&now)? != extent)
+        {
+            now.clone_from(&first.2);
+        }
+        if now != before {
+            // Wer nichts eigenes nennt, folgt der neuen gemeinsamen Taktart.
+            own.iter_mut().flatten().for_each(|o| *o = None);
+        }
+        for (i, line, text) in here {
+            let lines = own[i].iter_mut().enumerate();
+            for (_, own) in lines.filter(|o| line.is_none_or(|n: usize| n == o.0 + 1)) {
+                *own = Some(text.clone()).filter(|t| *t != now);
+            }
+        }
+        for (part, own) in parts.iter_mut().zip(&own) {
+            for (k, text) in own.iter().enumerate() {
+                if let Some(text) = text {
+                    part.local.insert((k, bar), text.clone());
+                }
+            }
+        }
+        common.clone_from(&now);
     }
     Ok(meters)
 }
@@ -1539,6 +1608,26 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
             }
         }
     }
+    for ((line, _), bars) in &mut part.voices {
+        let staff = score.staff_at(part.first + *line).ok_or("Zeile fehlt")?;
+        for (bar, items) in bars.iter_mut().enumerate() {
+            let share = grid.share(staff.id(), score.measures[bar].id());
+            for item in items.iter_mut() {
+                item.share = share;
+                if let Some((up, down)) = item.ratio {
+                    // Das Verhältnis der Datei enthält die eigene Taktart.
+                    let up = usize::from(up) * share.0;
+                    let down = usize::from(down) * share.1;
+                    let common = (1..=up.min(down)).rev();
+                    let mut common = common.filter(|n| up % n == 0 && down % n == 0);
+                    let by = common.next().unwrap_or(1);
+                    let own = u8::try_from(up / by).ok().zip(u8::try_from(down / by).ok());
+                    item.ratio = own.filter(|r| r.0 > 1 && r.1 > 0 && r.0 != r.1);
+                }
+            }
+            nest(items);
+        }
+    }
     for (own, track) in repeats.iter().enumerate() {
         for (i, &(from, bars)) in track.iter().enumerate() {
             let to = track.get(i + 1).map_or(count, |next| next.0);
@@ -1732,6 +1821,17 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
             }
         }
         for group in notations.all("tuplet") {
+            let level = group.attribute("number").unwrap_or("1");
+            if level != "1" {
+                let count = |name: &str| {
+                    let own = group.child(name)?;
+                    own.number::<u8>("tuplet-number")
+                };
+                let shape = count("tuplet-actual").zip(count("tuplet-normal"));
+                item.levels
+                    .push((group.attribute("type") == Some("start"), shape));
+                continue;
+            }
             if group.attribute("type") == Some("stop") {
                 item.closes = true;
                 continue;
@@ -1883,7 +1983,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                 let mut tuplet = None;
                 let ratio = own[0].ratio.unwrap_or((1, 1));
                 if own[0].ratio.is_some() {
-                    let total = cursor - own[0].start;
+                    let total = own[0].written(cursor - own[0].start);
                     let (unit, _) = value(total / usize::from(ratio.1)).ok_or("Teilung")?;
                     let mut new = Tuplet::new(
                         id()?,
@@ -1902,7 +2002,32 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                     tuplet = Some(new.id());
                     document.scores[0].tuplets.push(new);
                 }
-                for item in own {
+                let mut inner: Option<(ObjectId, (u8, u8))> = None;
+                for (i, item) in own.iter().enumerate() {
+                    match item.nest {
+                        Some((shape, true)) => {
+                            let more = own[i + 1..].iter();
+                            let more = more.take_while(|n| n.nest == Some((shape, false)));
+                            let last = &own[i + more.count()];
+                            let total = last.start + last.ticks - item.start;
+                            let unit = whole(item.written(total), ratio) / usize::from(shape.1);
+                            let (unit, _) = value(unit).ok_or("Teilung")?;
+                            let mut new = Tuplet::new(
+                                id()?,
+                                staff,
+                                number,
+                                grid.anchor(begin + item.start)?,
+                                grid.anchor(begin + item.start + total)?,
+                                TupletRatio::new(shape.1, shape.0)?,
+                                NoteValue::new(unit)?,
+                            );
+                            new.parent = tuplet;
+                            inner = Some((new.id(), shape));
+                            document.scores[0].tuplets.push(new);
+                        }
+                        Some(_) => {}
+                        None => inner = None,
+                    }
                     if item.heads.is_empty() && tuplet.is_none() {
                         if item.fermata && items.len() == 1 {
                             let anchor = MarkAnchor::Position {
@@ -1915,11 +2040,18 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                     }
                     let values = match tuplet {
                         Some(_) => {
-                            value(whole(item.ticks, ratio)).map(|v| vec![(v.0, v.1, item.ticks)])
+                            let own = whole(item.written(item.ticks), ratio);
+                            let own = inner.map_or(own, |i| whole(own, i.1));
+                            value(own).map(|v| vec![(v.0, v.1, item.ticks)])
                         }
-                        None => match value(item.ticks) {
+                        None => match value(item.written(item.ticks)) {
                             Some(own) => Some(vec![(own.0, own.1, item.ticks)]),
-                            None => split(item.ticks),
+                            None => split(item.written(item.ticks)).map(|list| {
+                                let own = list.into_iter();
+                                let own =
+                                    own.map(|v| (v.0, v.1, v.2 * item.share.0 / item.share.1));
+                                own.collect()
+                            }),
                         },
                     };
                     let Some(values) = values else {
@@ -2008,6 +2140,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                             creation_order: work.order,
                         })?;
                         new.tuplet_ids.extend(tuplet);
+                        new.tuplet_ids.extend(inner.map(|i| i.0));
                         new.grace = grace;
                         new.look = item.look;
                         if !new.look.hidden
@@ -2217,6 +2350,32 @@ fn whole(ticks: usize, (actual, normal): (u8, u8)) -> usize {
         0
     }
 }
+impl Item {
+    /// Geschriebene Länge zu einer klingenden dieser Zeile.
+    fn written(&self, ticks: usize) -> usize {
+        let (over, under) = self.share;
+        (ticks * under).checked_div(over).unwrap_or(ticks)
+    }
+}
+/// Trennt das Verhältnis innerer Teilungen von dem der äußeren.
+fn nest(items: &mut [Item]) {
+    let mut open: Option<(u8, u8)> = None;
+    for item in items {
+        let start = item.levels.iter().find(|l| l.0).and_then(|l| l.1);
+        let opens = start.is_some();
+        open = start.or(open);
+        if let (Some(inner), Some(all)) = (open, item.ratio) {
+            let (up, down) = (all.0 / inner.0.max(1), all.1 / inner.1.max(1));
+            if (up * inner.0, down * inner.1) == all && up > 1 {
+                item.ratio = Some((up, down));
+                item.nest = Some((inner, opens));
+            }
+        }
+        if item.levels.iter().any(|l| !l.0) {
+            open = None;
+        }
+    }
+}
 /// Länge einer vollständigen Teilung am Anfang der Liste.
 fn group(items: &[Item]) -> Option<usize> {
     let ratio = items[0].ratio?;
@@ -2229,8 +2388,11 @@ fn group(items: &[Item]) -> Option<usize> {
             break;
         }
         end += item.ticks;
-        shortest = shortest.min(whole(item.ticks, ratio));
-        let total = end - items[0].start;
+        // Innere Werte sagen nichts über die Einheit der äußeren Gruppe.
+        if item.nest.is_none() {
+            shortest = shortest.min(whole(item.written(item.ticks), ratio));
+        }
+        let total = items[0].written(end - items[0].start);
         let unit = total / usize::from(ratio.1);
         if total.is_multiple_of(ratio.1.into()) && value(unit).is_some_and(|v| v.1 == 0) {
             if item.closes {
@@ -2623,8 +2785,23 @@ fn write_bar(
             })?;
         }
     }
-    let meter = score.measures[bar].nominal();
-    if bar == 0 || *meter != *score.measures[bar - 1].nominal() {
+    // Zeilen mit eigener Taktart nennen sie mit ihrer Nummer.
+    let counted = |bar: usize| -> Vec<&TimeSignature> {
+        let common = score.measures[bar].nominal();
+        let own = part.staves.iter().map(|s| &s.measures[bar].local);
+        own.map(|own| own.as_ref().unwrap_or(common)).collect()
+    };
+    let own = counted(bar);
+    let same = own.iter().all(|m| *m == own[0]);
+    let turns = bar == 0
+        || *score.measures[bar].nominal() != *score.measures[bar - 1].nominal()
+        || own != counted(bar - 1);
+    let shown = match (turns, same) {
+        (false, _) => 0,
+        (true, true) => 1,
+        _ => own.len(),
+    };
+    for (i, meter) in own.into_iter().take(shown).enumerate() {
         let groups: Vec<_> = meter
             .groups()
             .iter()
@@ -2636,7 +2813,11 @@ fn write_bar(
             (true, 2) => "time symbol=\"cut\"",
             (true, _) => "time symbol=\"common\"",
         };
-        inner.within(open, |out| {
+        let open = match same {
+            true => open.to_owned(),
+            false => open.replacen("time", &format!("time number=\"{}\"", i + 1), 1),
+        };
+        inner.within(&open, |out| {
             out.leaf("beats", groups.join("+"));
             out.leaf("beat-type", meter.groups()[0].denominator());
             Ok(())
@@ -2738,6 +2919,7 @@ fn write_bar(
             }
             moved = true;
             let lane = (k, voice, part.staves.len() > 1);
+            let share = grid.share(staff.id(), score.measures[bar].id());
             let bass = |out: &mut Out, from: usize, to: usize| -> Result<()> {
                 if voice > 0 {
                     return Ok(());
@@ -2772,7 +2954,7 @@ fn write_bar(
             for event in events {
                 let at = TickGrid::ticks(event.offset)?;
                 bass(out, cursor, at)?;
-                gap(out, at - cursor, lane)?;
+                gap(out, at - cursor, lane, share)?;
                 bass(out, at, at + grid.duration(event)?)?;
                 write_small(out, index, event, GracePlacement::Before, lane)?;
                 note(out, score, grid, index, event, lane)?;
@@ -2780,7 +2962,7 @@ fn write_bar(
                 cursor = at + grid.duration(event)?;
             }
             bass(out, cursor, length)?;
-            gap(out, length - cursor, lane)?;
+            gap(out, length - cursor, lane, share)?;
         }
     }
     barlines(out, score, grid, bar, false)
@@ -2833,11 +3015,12 @@ fn close(out: &mut Out, (staff, voice, many): Place, kind: Option<(i8, u8)>) {
         out.leaf("staff", staff + 1);
     }
 }
-fn gap(out: &mut Out, ticks: usize, place: Place) -> Result<()> {
+fn gap(out: &mut Out, ticks: usize, place: Place, share: (usize, usize)) -> Result<()> {
     if ticks == 0 {
         return Ok(());
     }
-    let values = split(ticks).ok_or("Ungültige Pause")?;
+    let (over, under) = share;
+    let values = split(ticks * under / over).ok_or("Ungültige Pause")?;
     if place.1 > 0 {
         return out.within("forward", |out| {
             out.leaf("duration", ticks);
@@ -2848,8 +3031,15 @@ fn gap(out: &mut Out, ticks: usize, place: Place) -> Result<()> {
     for (base, dotted, ticks) in values.into_iter().rev() {
         out.within("note", |out| {
             out.line("<rest/>");
-            out.leaf("duration", ticks);
+            out.leaf("duration", ticks * over / under);
             close(out, place, Some((base, dotted)));
+            if over != under {
+                out.within("time-modification", |out| {
+                    out.leaf("actual-notes", under);
+                    out.leaf("normal-notes", over);
+                    Ok(())
+                })?;
+            }
             if place.2 {
                 out.leaf("staff", place.0 + 1);
             }
@@ -2889,6 +3079,8 @@ fn note(
         .tuplet_ids
         .first()
         .and_then(|id| score.tuplets.iter().find(|t| t.id() == *id));
+    let inner = event.tuplet_ids.get(1);
+    let inner = inner.and_then(|id| score.tuplets.iter().find(|t| t.id() == *id));
     let here = TimeAnchor::measure_offset(event.measure_id, event.offset);
     let played = playing(score, event).filter(|_| !heads.is_empty());
     let strings = match heads.iter().any(|h| h.string_fret.is_some()) {
@@ -2935,8 +3127,24 @@ fn note(
             if let Some(head) = head {
                 strokes::write_sign(out, head);
             }
-            let ratio = own.map(|own| (own.ratio.actual(), own.ratio.normal()));
-            if let Some(ratio) = ratio.or(pair.map(|_| (2, 1))) {
+            let product = |own: &Tuplet| {
+                let inner = inner.map_or((1, 1), |i| (i.ratio.actual(), i.ratio.normal()));
+                let of = |a: u8, b: u8| usize::from(a) * usize::from(b);
+                (
+                    of(own.ratio.actual(), inner.0),
+                    of(own.ratio.normal(), inner.1),
+                )
+            };
+            let ratio = own.map(product).or(pair.map(|_| (2, 1)));
+            let (over, under) = grid.share(event.staff_id, event.measure_id);
+            let ratio = match ratio {
+                _ if over == under => ratio,
+                own => {
+                    let own = own.unwrap_or((1, 1));
+                    Some((own.0 * under, own.1 * over))
+                }
+            };
+            if let Some(ratio) = ratio {
                 out.within("time-modification", |out| {
                     out.leaf("actual-notes", ratio.0);
                     out.leaf("normal-notes", ratio.1);
@@ -2964,22 +3172,22 @@ fn note(
                     level + 1
                 ));
             }
-            let mut inner = Out(String::new(), out.1 + 1);
+            let mut lines = Out(String::new(), out.1 + 1);
             for (wanted, kind) in [(stop, "stop"), (start, "start")] {
                 if wanted {
-                    inner.line(&format!("<tied type=\"{kind}\"/>"));
+                    lines.line(&format!("<tied type=\"{kind}\"/>"));
                 }
             }
             let open = MarkParameters::Text("laissez-vibrer".into());
             if head.is_some() && !start && marks.iter().any(|m| m.parameters == open) {
-                inner.line("<tied type=\"let-ring\"/>");
+                lines.line("<tied type=\"let-ring\"/>");
             }
             for link in linked(event.id()).filter(|l| l.0 == "chord") {
-                inner.line(&link.1);
+                lines.line(&link.1);
             }
             if let Some(head) = head {
                 let own = linked(head.id()).filter(|l| l.0 != "technical");
-                own.for_each(|l| inner.line(&l.1));
+                own.for_each(|l| lines.line(&l.1));
                 let bracket = linked(event.id()).any(|l| l.0 == "bracket");
                 let height = |h: &&NoteHead| h.sounding.semitones();
                 for (end, kind) in [
@@ -2987,7 +3195,7 @@ fn note(
                     (heads.iter().max_by_key(height), "top"),
                 ] {
                     if bracket && end.is_some_and(|h| h.id() == head.id()) {
-                        inner.line(&format!("<non-arpeggiate type=\"{kind}\"/>"));
+                        lines.line(&format!("<non-arpeggiate type=\"{kind}\"/>"));
                     }
                 }
             }
@@ -3002,15 +3210,15 @@ fn note(
                 place.map(|(string, fret)| format!("<string>{string}</string><fret>{fret}</fret>"));
             let technical = technical + &place.unwrap_or_default();
             if !technical.is_empty() {
-                inner.line(&format!("<technical>{technical}</technical>"));
+                lines.line(&format!("<technical>{technical}</technical>"));
             }
             if k == 0 {
                 if let Some(pair) = pair {
-                    inner.line(&format!("<ornaments>{}</ornaments>", pair.1));
+                    lines.line(&format!("<ornaments>{}</ornaments>", pair.1));
                 }
                 for (number, starts) in index.slurs.get(&event.id()).into_iter().flatten() {
                     let kind = if *starts { "start" } else { "stop" };
-                    inner.line(&format!("<slur number=\"{number}\" type=\"{kind}\"/>"));
+                    lines.line(&format!("<slur number=\"{number}\" type=\"{kind}\"/>"));
                 }
                 if let Some(own) = own {
                     let end = grid.position(here)? + ticks == grid.position(own.end)?;
@@ -3029,17 +3237,36 @@ fn note(
                             Some(false) => " placement=\"below\"",
                             None => "",
                         };
-                        inner.line(&format!("<tuplet type=\"start\"{bracket}{number}{side}/>"));
+                        lines.line(&format!("<tuplet type=\"start\"{bracket}{number}{side}/>"));
                     }
                     if end {
-                        inner.line("<tuplet type=\"stop\"/>");
+                        lines.line("<tuplet type=\"stop\"/>");
                     }
                 }
-                write_signs(&mut inner, marks, score, event, here)?;
+                if let Some(own) = inner {
+                    if own.start == here {
+                        lines.within("tuplet number=\"2\" type=\"start\"", |out| {
+                            for (name, count) in [
+                                ("tuplet-actual", own.ratio.actual()),
+                                ("tuplet-normal", own.ratio.normal()),
+                            ] {
+                                out.within(name, |out| {
+                                    out.leaf("tuplet-number", count);
+                                    Ok(())
+                                })?;
+                            }
+                            Ok(())
+                        })?;
+                    }
+                    if grid.position(here)? + ticks == grid.position(own.end)? {
+                        lines.line("<tuplet number=\"2\" type=\"stop\"/>");
+                    }
+                }
+                write_signs(&mut lines, marks, score, event, here)?;
             }
-            if !inner.0.is_empty() {
+            if !lines.0.is_empty() {
                 out.within("notations", |out| {
-                    out.0.push_str(&inner.0);
+                    out.0.push_str(&lines.0);
                     Ok(())
                 })?;
             }

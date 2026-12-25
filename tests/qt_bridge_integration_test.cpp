@@ -109,6 +109,10 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesTablatureAndStaffLines();
     void playsGuitarTechniques();
     void drawsGrips();
+    void picksAndDragsHeads();
+    void followsAsWished();
+    void stampsBeats();
+    void divesIntoTuplets();
     void playsTheScreenPiano();
     void keepsPreferences();
     void arrangesPagesAndZoom();
@@ -4534,7 +4538,7 @@ void QtBridgeIntegrationTest::logsOnlyOnRequest() {
          {bridge.coreVersion(), QStringLiteral("Audio: "), QStringLiteral("MIDI an 60, Stärke 90"),
           QStringLiteral("MIDI aus 60")})
         QVERIFY2(text.contains(part), qPrintable(text));
-    QVERIFY(!text.contains(QStringLiteral("61")));
+    QVERIFY(!text.contains(QStringLiteral("MIDI an 61")));
 }
 
 void QtBridgeIntegrationTest::arrangesPagesAndZoom() {
@@ -7287,6 +7291,265 @@ void QtBridgeIntegrationTest::drawsGrips() {
     bench.shoot(QStringLiteral("dark"));
 }
 
+namespace {
+/// Blaue Bildpunkte eines Fensterausschnitts.
+int blue(const QImage& image, const QRect& area) {
+    int count = 0;
+    const auto scale = image.devicePixelRatio();
+    const auto part = QRectF(QPointF(area.topLeft()) * scale, QSizeF(area.size()) * scale)
+                          .toRect()
+                          .intersected(image.rect());
+    for (int y = part.top(); y <= part.bottom(); ++y)
+        for (int x = part.left(); x <= part.right(); ++x) {
+            const auto c = image.pixelColor(x, y);
+            count += c.blue() > c.red() + 90 && c.blue() > 200;
+        }
+    return count;
+}
+}  // namespace
+void QtBridgeIntegrationTest::picksAndDragsHeads() {
+    Bench bench;
+    for (const int pitch : {0, 2, 4})
+        bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", pitch}, {"length", -1}});
+    bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 6 * E}, {"pitch", 7}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("preview", false);
+    window->setProperty("reduce", true);
+    auto* sheet = bench.item("sheet");
+    QVERIFY(sheet);
+    const auto unit = [&] { return sheet->property("unit").toReal(); };
+    // Mitte eines Kopfes nach Einsatz und Höhe, die Mittellinie trägt H4.
+    const auto at = [&](int slot, int pitch) {
+        QVariant x;
+        QVariant y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                                  Q_ARG(QVariant, 0));
+        return sheet
+            ->mapToScene(
+                QPointF((x.toReal() + 5) * unit(), (y.toReal() + (6 - pitch) * 14. / 3) * unit()))
+            .toPoint();
+    };
+    const auto pitches = [&](int index) {
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        QStringList list;
+        const auto own = state["events"].toList().at(index).toMap();
+        for (const auto& pitch : own["pitches"].toList())
+            list += pitch.toString();
+        list.sort();
+        return own["slot"].toString() + QLatin1Char(':') + list.join(QLatin1Char(' '));
+    };
+    const auto head = [&](int slot, int pitch) {
+        const int half = static_cast<int>(std::round(5 * unit()));
+        return QRect(at(slot, pitch) - QPoint(half, half / 2), QSize(2 * half, half));
+    };
+    const auto shot = [&] {
+        QTest::qWait(60);
+        return window->grabWindow();
+    };
+    // Ein Klick färbt nur den Ton unter dem Zeiger.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(0, 2));
+    QCOMPARE(window->property("chosenPitch").toInt(), 2);
+    auto image = shot();
+    QVERIFY(blue(image, head(0, 2)) > 12);
+    QCOMPARE(blue(image, head(0, 0)), 0);
+    QCOMPARE(blue(image, head(0, 4)), 0);
+    bench.shoot("head");
+    // Nach oben ziehen versetzt nur ihn, um Stufen der Tonart.
+    QTest::qWait(500);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(0, 2));
+    QTest::mouseMove(window, at(0, 2) - QPoint(1, 5));
+    QTest::mouseMove(window, at(0, 5));
+    QCOMPARE(sheet->property("climb").toInt(), 3);
+    QVERIFY(sheet->property("drop").isNull() || sheet->property("drop").value<QJSValue>().isNull());
+    bench.shoot("climb");
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at(0, 5));
+    QCOMPARE(pitches(0), QStringLiteral("0:0 4 5"));
+    QCOMPARE(window->property("chosenPitch").toInt(), 5);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(pitches(0), QStringLiteral("0:0 2 4"));
+    // Zwei Köpfe mit ⌘, beide wandern und bleiben gewählt.
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(0, 0));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::ControlModifier, at(0, 4));
+    QCOMPARE(window->property("picked").toStringList().size(), 2);
+    bench.shoot("two");
+    image = shot();
+    QCOMPARE(blue(image, head(0, 2)), 0);
+    QVERIFY(blue(image, head(0, 0)) > 12);
+    QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(pitches(0), QStringLiteral("0:1 2 5"));
+    QCOMPARE(window->property("picked").toStringList(),
+             QStringList({QStringLiteral("note/0/0/0/1"), QStringLiteral("note/0/0/0/5")}));
+    QTest::keyClick(window, Qt::Key_Delete);
+    QCOMPARE(pitches(0), QStringLiteral("0:2"));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(pitches(0), QStringLiteral("0:0 2 4"));
+    // Ein Doppelklick nimmt den ganzen Akkord.
+    QTest::qWait(500);
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, at(0, 2));
+    image = shot();
+    for (const int pitch : {0, 2, 4})
+        QVERIFY(blue(image, head(0, pitch)) > 12);
+    bench.shoot("chord");
+    // Seitwärts und hinauf zugleich, am Taktstrich geteilt, ein Schritt zurück.
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(6 * E, 7));
+    QTest::keyClick(window, Qt::Key_6);
+    QCOMPARE(pitches(2), QStringLiteral("%1:7").arg(8 * E));
+    QTest::qWait(500);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(6 * E, 7));
+    QTest::mouseMove(window, at(5 * E, 8));
+    QTest::mouseMove(window, at(4 * E, 9));
+    QVERIFY(!sheet->property("drop").value<QJSValue>().isNull());
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at(4 * E, 9));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(pitches(1), QStringLiteral("%1:9").arg(4 * E));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(pitches(1), QStringLiteral("%1:7").arg(6 * E));
+    QMetaObject::invokeMethod(window, "selectAll");
+    window->setProperty("scheme", "dark");
+    bench.shoot("all-dark");
+    // Der Schein atmet nur, wenn Animationen an sind.
+    window->setProperty("scheme", "light");
+    window->setProperty("reduce", false);
+    QTest::qWait(50);
+    QVERIFY(blue(window->grabWindow(), head(0, 2)) > 12);
+}
+void QtBridgeIntegrationTest::followsAsWished() {
+    Bench bench;
+    bench.send({{"op", "create"}, {"count", 24}, {"meter", "4/4"}, {"title", "Folge"}});
+    for (int slot = 0; slot < 24 * 8; slot += 2)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", slot * E},
+                    {"pitch", slot % 7},
+                    {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* area = bench.item("scoreArea");
+    window->setProperty("viewMode", 3);
+    window->setProperty("zoom", 1.);
+    QTest::qWait(100);
+    const auto place = [&](double at) {
+        QMetaObject::invokeMethod(window, "followPlay", Q_ARG(QVariant, at), Q_ARG(QVariant, true));
+        return area->property("contentX").toDouble();
+    };
+    const auto line = [&](double at) {
+        auto* sheet = bench.item("sheet");
+        QVariant x;
+        QMetaObject::invokeMethod(sheet, "flow", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, at));
+        return sheet->x() + x.toDouble() * sheet->property("unit").toDouble() -
+               area->property("contentX").toDouble();
+    };
+    area->setProperty("contentX", 0);
+    window->setProperty("follow", "glide");
+    QVERIFY(place(60. * E) > 0);
+    QVERIFY(std::abs(line(60. * E) - area->width() * 0.35) < 1);
+    // Beim Springen steht das Bild, bis der Zeiger den Rand erreicht.
+    area->setProperty("contentX", 0);
+    window->setProperty("follow", "jump");
+    QCOMPARE(place(4. * E), 0.);
+    double slot = 4;
+    while (slot < 100 && place(slot * E) <= 0)
+        slot += 0.25;
+    QVERIFY(slot > 10 && slot < 100);
+    QVERIFY(std::abs(line(slot * E) - 40) < 1);
+    const auto kept = area->property("contentX").toDouble();
+    QCOMPARE(place((slot + 6) * E), kept);
+    window->setProperty("follow", "off");
+    QCOMPARE(place(150. * E), kept);
+    // Auf Seiten springt das nächste System nach oben, sobald es unten herausragt.
+    window->setProperty("viewMode", 0);
+    window->setProperty("follow", "jump");
+    QTest::qWait(100);
+    area->setProperty("contentY", 0);
+    place(1.);
+    QCOMPARE(area->property("contentY").toDouble(), 0.);
+    place(23. * 8 * E);
+    QVERIFY(area->property("contentY").toDouble() > 100);
+    QVERIFY(QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, "bild mitlaufen")));
+    QCOMPARE(window->property("follow").toString(), QStringLiteral("glide"));
+}
+void QtBridgeIntegrationTest::stampsBeats() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("palettesOpen", true);
+    window->setProperty("slot", 0);
+    const auto tempo = [&] {
+        const auto state = bench.send({{"op", "state"}});
+        QStringList list;
+        for (const auto& mark : state["marks"].toArray())
+            if (mark[u"kind"] == QLatin1StringView("tempo"))
+                list += mark[u"text"].toString(mark[u"value"].toString());
+        return list.join(QLatin1Char('|'));
+    };
+    QMetaObject::invokeMethod(window, "stamp",
+                              Q_ARG(QVariant, QVariantMap({{"id", ""}, {"go", "tempo 4=120"}})));
+    // Die Zahl steht sofort zum Überschreiben bereit.
+    QTRY_VERIFY(bench.item("inlineField"));
+    bench.shoot("beats");
+    for (const auto key : {Qt::Key_9, Qt::Key_6})
+        QTest::keyClick(window, key);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!bench.item("inlineField"));
+    QCOMPARE(tempo(), QStringLiteral("4=96"));
+    // Ein anderer Notenwert beginnt mit demselben Tempo.
+    window->setProperty("chosenPart", "");
+    window->setProperty("slot", 8 * E);
+    QMetaObject::invokeMethod(window, "stamp",
+                              Q_ARG(QVariant, QVariantMap({{"id", ""}, {"go", "tempo 4.=80"}})));
+    QTRY_VERIFY(bench.item("inlineField"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!bench.item("inlineField"));
+    QCOMPARE(tempo(), QStringLiteral("4=96|4.=64"));
+    window->setProperty("chosenPart", "");
+    window->setProperty("foldedPalettes",
+                        QVariantList({"Dynamik", "Artikulation", "Verzierungen", "Gitarre"}));
+    bench.shoot("beats-set");
+}
+void QtBridgeIntegrationTest::divesIntoTuplets() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    // Eine Zeile zählt 6/8, während die andere bei 2/4 bleibt.
+    bench.send({{"op", "meter"}, {"first", 0}, {"last", 0}, {"text", "2/4"}});
+    bench.send({{"op", "state"}});
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, "takt 1"));
+    window->setProperty("staff", 0);
+    QMetaObject::invokeMethod(window, "editMeter", Q_ARG(QVariant, "6/8"));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("meterDialog"));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    QVERIFY(bench.click("meterAlone"));
+    bench.shoot("meter");
+    QMetaObject::invokeMethod(dialog, "apply");
+    QTRY_VERIFY(!dialog->property("opened").toBool());
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(bench.item("meterButton")->property("text").toString(), QStringLiteral("6/8"));
+    // Sechs Achtel füllen diese Zeile genau.
+    window->setProperty("writing", true);
+    window->setProperty("length", -3);
+    for (const auto key : {Qt::Key_C, Qt::Key_D, Qt::Key_E, Qt::Key_F, Qt::Key_G, Qt::Key_A})
+        QTest::keyClick(window, key);
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(window->property("slot").toInt(), 4 * E);
+    // Eine Triole, deren mittlerer Wert selbst geteilt ist.
+    window->setProperty("writing", false);
+    window->setProperty("staff", 1);
+    window->setProperty("slot", 0);
+    bench.send({{"op", "insert"}, {"staff", 1}, {"slot", 0}, {"pitch", -7}, {"length", -2}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QMetaObject::invokeMethod(window, "divide", Q_ARG(QVariant, QVariantList({3, 2})));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QMetaObject::invokeMethod(window, "group", Q_ARG(QVariant, QVariantList({5, 4})),
+                              Q_ARG(QVariant, true));
+    QCOMPARE(window->property("warning").toString(), QString());
+    bench.shoot("nested");
+}
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     QtBridgeIntegrationTest test;

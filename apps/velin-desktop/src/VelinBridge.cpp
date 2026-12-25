@@ -231,6 +231,14 @@ void VelinBridge::lift(const QString& name, qreal x, qreal y, bool visible) {
     if (m_page)
         m_page->lift(name, {x, y}, visible);
 }
+void VelinBridge::choose(const QVariantList& notes, const QStringList& parts, QPointF by,
+                         bool pulse) {
+    if (m_page)
+        m_page->choose(notes, parts, by, pulse);
+}
+QColor VelinBridge::tint(bool dark) const {
+    return ScorePage::tint(dark);
+}
 void VelinBridge::appearance(const QString& title, const QString& author, bool dark) {
     if (m_page)
         m_page->setAppearance(title, author, dark);

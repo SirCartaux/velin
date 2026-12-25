@@ -193,6 +193,12 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `/griff x32010`, `/griff 133211 barré 1 finger 134211` | Setzt einen Griff direkt, von der tiefsten zur höchsten Saite. |
 | `/griffe`, `/ohne griffe` | Ergänzt alle Akkordsymbole um ihr Griffbild oder entfernt die Bilder, auch nur in der Auswahl. |
 | `/griffübersicht` | Zeigt am Anfang jeden verschiedenen Griff einmal. |
+| Klick, ⌘-Klick oder Doppelklick auf einen Akkord | Wählt einen Ton, mehrere einzelne Töne oder den ganzen Akkord. Alles Gewählte leuchtet hellblau. |
+| Note nach oben oder unten ziehen | Versetzt um Stufen der Tonart, seitwärts um Zeit. Mit `⇧` bleibt es bei einer Richtung. |
+| `/bild mitlaufen`, `/bild springen`, `/bild aus` | Bestimmt, wie das Bild der Wiedergabe folgt, auch im Menü der Wiedergabe und in den Voreinstellungen. |
+| Palette Tempo, zum Beispiel `♩ = …` | Setzt Notenwert = Schläge mit dem geltenden Tempo, die Zahl steht zum Überschreiben bereit. |
+| Taktartdialog, `Nur` diese Zeile | Gibt einer Zeile zwischen denselben Taktstrichen eine eigene Taktart. |
+| Teilungsmenü, `Nur diesen Wert teilen` | Setzt eine Teilung in eine Teilung. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

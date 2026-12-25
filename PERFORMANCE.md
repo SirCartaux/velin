@@ -172,3 +172,14 @@ Zulässige Statuswerte für Messungen: `offen`, `in Messung`, `bestanden`, `nich
 ## Nachprüfung Etappen 1 und 2 · 473e58a
 
 dense_tuplets_allow_adjacent_siblings_and_detect_missing_membership, macOS arm64, Debug, cargo test --locked -p velin-model dense_tuplets. Je ein Lauf mit 2048 Takten in umgekehrter Teilungsreihenfolge, einmal gültig und anschließend mit Grenzverletzung. Vorher 2,10 s, danach 0,04 s laut Testharness. Protokolle build/dense-before.log und build/dense-after.log. Keine Aussage über P03 oder allgemeine UI-Latenz.
+
+## Zoomen im Fenster · Paket 0091
+
+macOS arm64, Release, Fenster 1200 × 850 auf einem Bildschirm mit doppelter Auflösung, 256 volle Takte. Je 120 Zoomschritte von 2 % über `zoomAt`, gemessen vom Aufruf bis zum fertigen, zurückgelesenen Fensterbild. Angaben in Millisekunden als Median, 95 % und größter Wert.
+
+| Stand | Klavier | Quartett |
+|---|---|---|
+| `edd5085` | 38,2 / 67,1 / 75,4 | 47,3 / 84,8 / 93,6 |
+| 0091, zwei Läufe | 5,8 / 12,1 / 22,1 und 5,7 / 9,5 / 20,8 | 6,5 / 9,5 / 16,5 und 6,0 / 10,4 / 21,3 |
+
+Nicht gemessen: ein echtes Trackpad und die 120 ms später folgende scharfe Zeichnung.

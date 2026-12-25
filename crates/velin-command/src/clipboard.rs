@@ -9,10 +9,14 @@ use velin_notation::rewrite;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+/// Ein Wert dauert in einer Zeile mit eigener Taktart anders.
+pub(crate) const METERS: &str = "Quelle und Ziel haben verschiedene eigene Taktarten. Dieselben Werte dauern dort nicht gleich lang.";
 #[derive(Clone, Debug)]
 struct Entry {
     start: usize,
     ticks: usize,
+    /// Anteil der eigenen Taktart an der gemeinsamen Zeit.
+    share: (usize, usize),
     source: Event,
 }
 
@@ -215,9 +219,6 @@ impl PianoClip {
                 if !(first..=last).contains(&start) {
                     continue;
                 }
-                if event.tuplet_ids.len() > 1 {
-                    return Err("Diese Gruppe kann noch nicht kopiert werden.".into());
-                }
                 let mut source = event.clone();
                 let here = transposition(score, from, bar);
                 if here != base {
@@ -236,6 +237,7 @@ impl PianoClip {
                 entries.push(Entry {
                     start: start - first,
                     ticks: grid.duration(event)?,
+                    share: grid.share(event.staff_id, event.measure_id),
                     source,
                 });
             }
@@ -381,11 +383,20 @@ impl PianoClip {
             tuplets.insert(source.id(), copy.id());
             edit.tuplets.push(copy);
         }
+        for (source, _, _) in &self.tuplets {
+            let copy = tuplets.get(&source.id());
+            if let Some(own) = edit.tuplets.iter_mut().find(|t| Some(&t.id()) == copy) {
+                own.parent = source.parent.and_then(|p| tuplets.get(&p).copied());
+            }
+        }
         let mut heads_by_source = HashMap::new();
         let mut events_by_source = HashMap::new();
         for (i, e) in self.entries.iter().enumerate() {
             last = target + scaled(e.start)?;
             let (bar, offset) = grid.locate(last)?;
+            if grid.share(dest.id(), dest.measures[bar].measure_id) != e.share {
+                return Err(METERS.into());
+            }
             let power = e.source.base_value.exponent() + scale;
             TickGrid::value(power, e.source.dots.count())
                 .map_err(|_| "Der skalierte Notenwert liegt außerhalb der Klavieransicht.")?;

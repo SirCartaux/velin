@@ -60,7 +60,9 @@ impl Editor {
             for event in shift.lane.at(line, bar)? {
                 let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
                 if (shift.slot..=shift.last).contains(&at) && event.tuplet_ids.is_empty() {
-                    unit = unit.min(TickGrid::value(event.base_value.exponent(), 0)?);
+                    let (over, under) = grid.share(event.staff_id, event.measure_id);
+                    let own = TickGrid::value(event.base_value.exponent(), 0)?;
+                    unit = unit.min(own * over / under);
                 }
             }
         }
@@ -79,6 +81,8 @@ impl Editor {
         let mut target = shift.target.unwrap_or(first);
         let unit = isize::try_from(self.step_width(shift)?)?;
         let command = loop {
+            // Was am Ziel über den Taktstrich reicht, wird geteilt und gebunden.
+            let split = shift.step == 0 && to == shift.lane;
             if shift.step != 0 {
                 target = target
                     .checked_add_signed(isize::from(shift.step.signum()) * unit)
@@ -89,6 +93,12 @@ impl Editor {
                 Ok(command) => break command,
                 // Nur Taktstriche werden übersprungen, nie fremde Noten.
                 Err(error) if shift.step != 0 && error.crosses_barline() => {}
+                Err(error) if split && error.crosses_barline() => {
+                    let end = relocate(&mut self.session, shift.lane, (first, last), target)?;
+                    return Ok(
+                        json!({"staff": to.staff, "voice": to.voice, "slot": target, "last": end}),
+                    );
+                }
                 Err(error) => return Err(error.into()),
             }
         };
@@ -107,6 +117,40 @@ impl Editor {
             json!({"staff": to.staff, "voice": to.voice, "slot": target, "last": target + last - first}),
         )
     }
+}
+
+/// Versetzt Einsätze ihrer Stimme in der Zeit und teilt sie an Taktstrichen.
+/// Zurück kommt der Einsatz des letzten.
+fn relocate(
+    session: &mut velin_command::DocumentSession,
+    lane: Lane,
+    (first, last): (usize, usize),
+    target: usize,
+) -> Result<usize> {
+    let names = ("range.move", "Auswahl verschieben", "Move selection");
+    super::notes::run(session, names, |work| {
+        let mut items = super::phrase::chosen(work, lane, first, last)?;
+        if items.iter().any(|i| !i.event.tuplet_ids.is_empty()) {
+            return Err("Eine Teilung passt nur ganz in einen Takt.".into());
+        }
+        super::phrase::take(work, lane, &items)?;
+        work.gone.extend(items.iter().map(|i| i.event.id()));
+        for item in &mut items {
+            let long = item.end - item.start;
+            item.start = target + item.start - first;
+            item.end = item.start + long;
+        }
+        let end = items.last().map_or(target, |i| i.end);
+        work.yield_rests(lane, target, end)?;
+        if !work.is_free(lane, target, end, &[])? {
+            return Err("Das Ziel ist bereits belegt.".into());
+        }
+        for item in items {
+            super::phrase::lay(work, lane, item, true)?;
+        }
+        Ok(())
+    })?;
+    Ok(target + last - first)
 }
 
 /// Ziffern eines Generalbasses bleiben an ihrem Basston. Am Ziel ersetzen sie

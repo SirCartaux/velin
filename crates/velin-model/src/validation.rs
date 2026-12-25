@@ -1269,6 +1269,9 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
                     ));
                 };
                 let measure = &score.measures[measure_index];
+                let share = staff_measure
+                    .share(measure.nominal())
+                    .map_err(|_| invalid_at(ValidationCode::TimeOverflow, staff.id()))?;
                 for (voice_index, voice_events) in staff_measure.voices.voices.iter().enumerate() {
                     let _voice = VOICES[voice_index];
                     let mut previous_start: Option<Rational64> = None;
@@ -1277,7 +1280,9 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
                         if event.offset.is_negative() {
                             return Err(invalid_at(ValidationCode::EventOffsetInvalid, event.id()));
                         }
-                        let duration = event_duration(event, &tuplets)?;
+                        let duration = event_duration(event, &tuplets)?
+                            .checked_mul(share)
+                            .map_err(|_| invalid_at(ValidationCode::TimeOverflow, event.id()))?;
                         let local_end = event
                             .offset
                             .checked_add(duration)
@@ -1580,7 +1585,20 @@ impl Score {
             .iter()
             .map(|tuplet| (tuplet.id(), tuplet))
             .collect();
-        event_duration(event, &tuplets)
+        let duration = event_duration(event, &tuplets)?;
+        let bar = self.measure_index(event.measure_id);
+        let line = self.staves().find(|s| s.id() == event.staff_id);
+        let own = bar.zip(line).and_then(|(bar, line)| {
+            let own = line.measures.get(bar)?;
+            Some((own, self.measures[bar].nominal()))
+        });
+        let Some((own, nominal)) = own.filter(|o| o.0.local.is_some()) else {
+            return Ok(duration);
+        };
+        let share = own.share(nominal);
+        share
+            .and_then(|share| duration.checked_mul(share))
+            .map_err(|_| invalid_at(ValidationCode::TimeOverflow, event.id()))
     }
 
     /// Gibt die Haltebogenkette ab einem Kopf zurück.

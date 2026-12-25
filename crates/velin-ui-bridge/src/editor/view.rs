@@ -275,7 +275,6 @@ impl Editor {
             || score.instruments.is_empty()
             || !(1..=MAX_BARS).contains(&score.measures.len())
             || !score.time_tracks.is_empty()
-            || score.tuplets.iter().any(|t| t.parent.is_some())
             || score.measures.iter().enumerate().any(|(i, m)| {
                 (m.is_pickup() && i > 0)
                     || m.is_unmeasured()
@@ -315,6 +314,21 @@ impl Editor {
         }
         clefs::read(score, &shown, &mut bars)?;
         rules::read(score, &shown, &mut bars);
+        let sources = shown
+            .iter()
+            .map(|&line| score.staff_at(ensemble::source(score, line)));
+        let sources = sources.collect::<Option<Vec<_>>>().ok_or(msg)?;
+        if sources
+            .iter()
+            .any(|s| s.measures.iter().any(|m| m.local.is_some()))
+        {
+            for (i, bar) in bars.iter_mut().enumerate() {
+                for staff in &sources {
+                    let own = meter::local(&grid, staff, i)?;
+                    bar.meters.push(own.unwrap_or_else(|| bar.meter()));
+                }
+            }
+        }
         let mut events = Vec::new();
         let mut lines = Vec::with_capacity(count);
         let ties = notes::Ties::new(score);
@@ -367,7 +381,7 @@ impl Editor {
                 for e in measure.voices.voices.iter().flatten() {
                     let tick = TickGrid::ticks(e.offset)?;
                     let ticks = grid.duration(e)?;
-                    if e.tuplet_ids.len() > 1
+                    if e.tuplet_ids.len() > 2
                         || matches!(&e.kind,EventKind::Rest(r) if r.kind!=RestKind::Normal)
                     {
                         return Err(msg.into());
@@ -455,26 +469,32 @@ impl Editor {
                             alterations.push(alter.numerator());
                         }
                     }
-                    let tuplet = match e.tuplet_ids.first() {
-                        Some(id) => {
-                            1 + score
-                                .tuplets
-                                .iter()
-                                .filter(|t| t.staff_id == content.id() && t.voice == e.voice)
-                                .filter(|t| t.start.measure_id() == Some(measure.measure_id))
-                                .position(|t| t.id() == *id)
-                                .ok_or(msg)?
-                        }
-                        None => 0,
+                    let look_of = |id: &ObjectId| -> Result<_> {
+                        let own = score.tuplets.iter();
+                        let mut own = own
+                            .filter(|t| t.staff_id == content.id() && t.voice == e.voice)
+                            .filter(|t| t.start.measure_id() == Some(measure.measure_id));
+                        let place = own.clone().position(|t| t.id() == *id).ok_or(msg)?;
+                        let group = own.nth(place).ok_or(msg)?;
+                        let ratio = (group.ratio.actual(), group.ratio.normal());
+                        Ok(velin_layout::Inner {
+                            tuplet: u8::try_from(place + 1)?,
+                            share: match group.number_format {
+                                TupletNumberFormat::Ratio => ratio,
+                                TupletNumberFormat::None => (0, 0),
+                                _ => (ratio.0, 0),
+                            },
+                            open: group.bracket == TupletBracket::Hide,
+                            side: group.above,
+                        })
                     };
-                    let group = e.tuplet_ids.first();
-                    let group = group.and_then(|id| score.tuplets.iter().find(|t| t.id() == *id));
-                    let ratio = group.map(|t| (t.ratio.actual(), t.ratio.normal()));
-                    let share = match (ratio, group.map(|t| t.number_format)) {
-                        (Some(ratio), Some(TupletNumberFormat::Ratio)) => ratio,
-                        (_, None | Some(TupletNumberFormat::None)) => (0, 0),
-                        (ratio, _) => (ratio.map_or(0, |r| r.0), 0),
-                    };
+                    let group = e.tuplet_ids.first().map(look_of).transpose()?;
+                    let inner = e.tuplet_ids.get(1).map(look_of).transpose()?;
+                    // Bedient wird die innerste Gruppe.
+                    let ratio = e
+                        .tuplet_ids
+                        .last()
+                        .and_then(|id| notes::shape_of(score, *id));
                     let tops = heights.iter().zip(&alterations);
                     let top = tops.max_by_key(|t| *t.0);
                     let top = top.map(|t| (i64::from(*t.0), *t.1));
@@ -510,7 +530,7 @@ impl Editor {
                         e.dots.count(),
                         !tied.is_empty(),
                         !held.is_empty(),
-                        tuplet > 0
+                        group.is_some()
                     )?;
                     if let Some(own) = look::describe(e) {
                         text.pop();
@@ -579,10 +599,11 @@ impl Editor {
                         ties: tied,
                         held,
                         entering: joined,
-                        tuplet: u8::try_from(tuplet)?,
-                        share,
-                        open: group.is_some_and(|t| t.bracket == TupletBracket::Hide),
-                        side: group.and_then(|t| t.above),
+                        tuplet: group.map_or(0, |g| g.tuplet),
+                        share: group.map_or((0, 0), |g| g.share),
+                        open: group.is_some_and(|g| g.open),
+                        side: group.and_then(|g| g.side),
+                        inner,
                         faces,
                         stem,
                         voice,

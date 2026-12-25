@@ -46,6 +46,9 @@ fn read(score: &Score, grid: &TickGrid, lane: Lane, bar: usize) -> Result<Voiced
             .map(u32::try_from);
         look = look.lasting(beats.collect::<std::result::Result<_, _>>()?);
     }
+    if let Some(own) = meter::local(grid, staff, bar)? {
+        look = look.counted(&own);
+    }
     Ok((entries(grid, &events)?, look))
 }
 fn bare(all: &[(Entry, ObjectId)]) -> Vec<Entry> {

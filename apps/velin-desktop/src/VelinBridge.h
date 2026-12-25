@@ -6,6 +6,7 @@
 #include "MidiInput.h"
 #include "PianoOutput.h"
 
+#include <QColor>
 #include <QFile>
 #include <QObject>
 #include <QPointer>
@@ -73,6 +74,10 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QStringList partsAt(int page, qreal x, qreal y, qreal reach) const;
     Q_INVOKABLE QVariantMap part(const QString& name) const;
     Q_INVOKABLE void lift(const QString& name, qreal x, qreal y, bool visible);
+    /// Färbt Gewähltes auf dem Blatt, siehe ScorePage::choose.
+    Q_INVOKABLE void choose(const QVariantList& notes, const QStringList& parts, QPointF by,
+                            bool pulse);
+    Q_INVOKABLE QColor tint(bool dark) const;
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
     /// `from` und `to` wählen Seiten eines PDFs, gezählt ab 1.
     Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24, int from = 1, int to = 0);

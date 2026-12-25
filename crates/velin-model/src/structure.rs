@@ -1,6 +1,7 @@
 //! Dokument, Satz, Instrument, Zeile, Takt und Stimmen nach D01.
 
 use crate::ObjectId;
+use crate::TimeSignature;
 use crate::anchor::TimeAnchor;
 use crate::attributes::{ClefChange, KeyChange};
 use crate::content::Event;
@@ -348,6 +349,9 @@ pub struct StaffMeasure {
     pub measure_id: ObjectId,
     /// Die vier Stimmen dieses Takts.
     pub voices: Voices,
+    /// Eigene Taktart dieser Zeile. Sie füllt genau die Dauer der gemeinsamen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local: Option<TimeSignature>,
 }
 
 impl StaffMeasure {
@@ -357,6 +361,19 @@ impl StaffMeasure {
         Self {
             measure_id,
             voices: Voices::empty(),
+            local: None,
+        }
+    }
+
+    /// Klingende Dauer eines geschriebenen Werts gegenüber der gewöhnlichen.
+    ///
+    /// # Errors
+    ///
+    /// Liefert einen Zeitfehler, wenn das Verhältnis nicht darstellbar ist.
+    pub fn share(&self, nominal: &TimeSignature) -> Result<Rational64, velin_time::TimeError> {
+        match &self.local {
+            Some(own) => nominal.duration().checked_div(own.duration()),
+            None => Rational64::new(1, 1),
         }
     }
 }

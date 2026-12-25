@@ -242,19 +242,7 @@ Window {
     readonly property var selected: eventAt(staff,voice,slot)
     readonly property var chosenPitch: selected && selected.pitches.length
         ? selected.pitches.reduce((a,b)=>Math.abs(a-step)<=Math.abs(b-step)?a:b) : null
-    function moveNote(delta) {
-        if(many){
-            // Von außen nach innen, damit kein Ton auf einen anderen trifft.
-            const inside=lanes(true).map(l=>stateData.events.filter(e=>e.staff===l.staff && e.voice===l.voice && e.slot>=l.slot && e.slot<=l.last && e.pitches.length)).reduce((a,b)=>a.concat(b),[])
-            const list=[]
-            for(const e of inside)for(const p of e.pitches.slice().sort((a,b)=>(b-a)*delta))list.push({op:"move",staff:e.staff,voice:e.voice,slot:e.slot,pitch:p,delta:delta})
-            sendAll(list)
-            return
-        }
-        const pitch=chosenPitch
-        if(pitch===null){warning="Wähle zuerst eine Note."; return}
-        if(send({op:"move",staff:staff,voice:voice,slot:slot,pitch:pitch,delta:delta})) step=pitch+delta
-    }
+    function moveNote(delta) { nudge(delta<0,false,delta) }
     property var accidental: null
     function alter(value) {
         if(writing || chosenPitch===null) { writing=true; accidental=accidental===value ? null:value }
@@ -301,7 +289,7 @@ Window {
     // Ort und Inhalt der Marke in Worten, auch für VoiceOver.
     function whereText() {
         if(slot>=stateData.end)return "Ende des Stücks"
-        const b=currentBar, beat=1+(slot-b.start)*b.denominator/whole
+        const b=currentBar, beat=1+(slot-b.start)/pace*(ownMeter || b).denominator/whole
         const names=["Longa","Brevis","Ganze","Halbe","Viertel","Achtel","Sechzehntel","Zweiunddreißigstel","Vierundsechzigstel"]
         const what=!selected ? "frei":["","punktierte ","doppelt punktierte "][selected.dotted]+names[2-selected.length]+" "+(selected.pitches.length ? selected.pitches.map(pitchName).join(" "):"Pause")
         return barTitle(barOf(slot))+", Schlag "+(+beat.toFixed(2)).toString().replace(".",",")+", Stimme "+(voice+1)+", "+lineName(staff)+", "+what
@@ -350,8 +338,26 @@ Window {
     property var foldedPalettes: []
     property bool palettesOpen: false
     readonly property bool palettesShown: palettesOpen && !proof
+    // Notenwert = Schläge: beginnt mit dem geltenden Tempo, die Zahl steht zum
+    // Überschreiben bereit.
+    function stampTempo(unit) {
+        const at=block ? block.slot:slot, parts={1:4,2:2,4:1,8:0.5,16:0.25}
+        const quarters=text=>(parts[parseInt(text)] || 1)*(text.includes(".") ? 1.5:1)
+        let pace=120, latest=-1
+        for(const m of stateData.marks){
+            const own=m.kind==="tempo" && m.slot<=at && m.slot>=latest ? /(?:^|[ (])(\d+\.?)=(\d+)\)?$/.exec(String(m.text || m.value)):null
+            const plain=m.kind==="tempo" && m.slot<=at && m.slot>=latest && /^\d+$/.test(String(m.value)) ? Number(m.value):0
+            if(own || plain){pace=own ? Number(own[2])*quarters(own[1]):plain;latest=m.slot}
+        }
+        const old=stateData.marks.filter(m=>m.kind==="tempo").map(m=>m.id)
+        if(!send({op:"expression",staff:staff,voice:voice,slot:at,end:null,text:"tempo "+unit+"="+Math.max(1,Math.round(pace/quarters(unit)))}))return
+        const now=stateData.marks.find(m=>m.kind==="tempo" && m.slot===at && !old.includes(m.id)) || stateData.marks.find(m=>m.kind==="tempo" && m.slot===at)
+        if(now)Qt.callLater(()=>{inlineEdit.show("mark/"+now.id);typing.select(typing.text.lastIndexOf("=")+1,typing.length)})
+    }
     function stamp(item) {
         if(proof)return
+        const beat=/^tempo (\d+\.?)=\d+$/.exec(item.go || "")
+        if(beat){stampTempo(beat[1]);return}
         if(item.id)perform(item.id)
         else if(item.sign)sign(item.go)
         else command(item.go)
@@ -476,12 +482,25 @@ Window {
         keepVisible()
     }
     // Ein gewählter Kopf oder alle Töne eines Bereichs, danach erklingt es neu.
-    function nudge(down,respell=false) {
-        if(many){sendAll(lanes(true).map(l=>Object.assign({op:respell ? "respell":"nudge",pitch:null,down:down},l)));return}
-        const single=writing || rangeEnd<=slot, at=writing ? signed.slot:slot
+    // Mit `steps` geht es um Stufen in der Tonart statt um Halbtöne.
+    function nudge(down,respell=false,steps=0) {
+        const change={op:respell ? "respell":"nudge",pitch:null,down:down,steps:steps}
+        if(many){
+            const before=picked.map(n=>pitchesAt(n))
+            // Von außen nach innen, damit kein Ton auf einen anderen trifft.
+            const own=lanesOf(true,true).filter(l=>!picked.length || !continued(l)).sort((a,b)=>down ? (a.pitch || 0)-(b.pitch || 0):(b.pitch || 0)-(a.pitch || 0))
+            if(!sendAll(own.map(l=>Object.assign({},change,l))))return
+            // Einzeln gewählte Köpfe heißen nach ihrer Höhe und ziehen mit.
+            if(picked.length)picked=picked.map((n,i)=>{const p=n.split("/");if(p.length<5)return n;p[4]=pitchesAt(n)[before[i].indexOf(Number(p[4]))] ?? p[4];return p.join("/")})
+            if(preview && picked.length)warning=velinBridge.play(Number(picked[0].split("/")[3]) || slot,1,staff)
+            return
+        }
+        const single=writing || rangeEnd<=slot
+        if(writing ? !signed:chosenPitch===null){warning="Wähle zuerst eine Note.";return}
+        const at=writing ? signed.slot:slot
         const before=writing ? signed.pitches.slice():selected ? selected.pitches.slice():[], end=rangeEnd
         const pitch=!single ? null:writing ? before.reduce((a,b)=>Math.abs(b-step)<Math.abs(a-step) ? b:a):chosenPitch
-        if(!send({op:respell ? "respell":"nudge",staff:staff,voice:voice,slot:at,last:writing ? at:Math.max(slot,rangeEnd),pitch:pitch,down:down}))return
+        if(!send(Object.assign(change,{staff:staff,voice:voice,slot:at,last:writing ? at:Math.max(slot,rangeEnd),pitch:pitch})))return
         if(!single)rangeEnd=end
         else {
             const moved=(writing ? signed:selected).pitches.filter(p=>!before.includes(p))
@@ -489,6 +508,15 @@ Window {
         }
         keepVisible()
         if(preview)warning=velinBridge.play(at,1,staff)
+    }
+    function pitchesAt(name) {
+        const p=name.split("/"), own=p[0]==="note" ? eventAt(Number(p[1]),Number(p[2]),Number(p[3])):null
+        return own ? own.pitches.slice().sort((a,b)=>a-b):[]
+    }
+    // Ein übergebundener Ton wandert schon mit dem gewählten Kopf davor.
+    function continued(l) {
+        const now=eventAt(l.staff,l.voice,l.slot)
+        return !!now && now.held && stateData.events.some(e=>e.staff===l.staff && e.voice===l.voice && e.slot+e.ticks===l.slot && e.tied && picked.some(n=>n.split("/").slice(0,4).join("/")===["note",e.staff,e.voice,e.slot].join("/")))
     }
     // Nächster Kopf im Akkord. Am Rand geht Tab wie gewohnt weiter.
     function cycleHead(dir) {
@@ -499,17 +527,21 @@ Window {
         warning=pitchName(step,selected.pitches.indexOf(step))+"   ·   Ton "+(at+1)+" von "+heads.length+"   ·   "+barTitle(barOf(slot))+"   ·   Stimme "+(voice+1)
         return true
     }
-    function shiftNotes(change) {
+    // Zeit und Zeile, auf Wunsch zugleich um Stufen höher, als ein Schritt.
+    function shiftNotes(change,climb=0) {
         if(!selected){warning="Wähle zuerst eine Note oder einen Bereich.";return}
-        if(!send(Object.assign({op:"shift",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)},change)))return
-        const now=stateData.selection
+        const own={staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)}, move=Object.assign({op:"shift"},own,change)
+        const raise={op:"nudge",down:climb<0,steps:climb,pitch:rangeEnd>slot ? null:chosenPitch}
+        if(!send(climb ? {op:"each",list:[Object.assign(raise,own),move]}:move))return
+        const now=stateData.selection || {staff:change.to ?? staff,voice:voice,slot:change.target ?? slot,last:own.last+(change.target ?? slot)-slot}
         staff=now.staff; voice=now.voice; slot=now.slot
         rangeEnd=now.last>now.slot ? now.last:-1
+        step+=climb
         keepVisible()
     }
     function erase() {
         if(block){send(Object.assign({op:"block",action:"clear",skip:skip},region()));return}
-        if(picked.length){send({op:"each",list:lanes().map(l=>Object.assign({op:"cut"},l)).concat(pickedMarks.map(n=>({op:"remove",id:n.slice(5)})))});return}
+        if(picked.length){send({op:"each",list:lanesOf(false,true).map(l=>Object.assign({op:l.pitch===undefined ? "cut":"erase"},l)).concat(pickedMarks.map(n=>({op:"remove",id:n.slice(5)})))});return}
         if(writing && entry==="push" && !kit){closeUp();return}
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
@@ -615,8 +647,14 @@ Window {
     readonly property var arrows: ({[Qt.Key_Left]:[-1,0],[Qt.Key_Right]:[1,0],[Qt.Key_Up]:[0,-1],[Qt.Key_Down]:[0,1]})
     function release() { if(block)block=null; if(picked.length)picked=[] }
     // Alles Gewählte je Zeile und Stimme mit erstem und letztem Einsatz.
-    function lanes(sounding) {
-        if(picked.length)return picked.filter(n=>n.startsWith("note/")).map(n=>n.split("/").slice(1).map(Number)).filter(p=>!sounding || (eventAt(p[0],p[1],p[2]) || {pitches:[]}).pitches.length).map(p=>({staff:p[0],voice:p[1],slot:p[2],last:p[2]}))
+    function lanes(sounding) { return lanesOf(sounding,false) }
+    // `heads` nennt einzeln gewählte Köpfe, sonst zählt jeder Akkord einmal.
+    function lanesOf(sounding,heads) {
+        if(picked.length){
+            const all=picked.filter(n=>n.startsWith("note/")).map(n=>n.split("/").slice(1).map(Number)).filter(p=>!sounding || (eventAt(p[0],p[1],p[2]) || {pitches:[]}).pitches.length)
+            const own=heads ? all:all.filter((p,i)=>all.findIndex(q=>q[0]===p[0] && q[1]===p[1] && q[2]===p[2])===i)
+            return own.map(p=>Object.assign({staff:p[0],voice:p[1],slot:p[2],last:p[2]},heads && p.length>3 ? {pitch:p[3]}:{}))
+        }
         if(!block)return [{staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)}]
         const found={}
         for(const e of stateData.events){
@@ -661,12 +699,42 @@ Window {
     }
     function pick(name) {
         writing=false; warning=""; block=null
-        const first=picked.length || !selected || chosenPart ? []:[["note",staff,voice,slot].join("/")]
+        const first=picked.length || !selected || chosenPart ? []:[noteName(staff,voice,slot,chosenPitch)]
         const start=chosenPart.startsWith("mark/") ? [chosenPart]:first
         const now=picked.length ? picked:start
         chosenPart=""; rangeEnd=-1
         picked=now.includes(name) ? now.filter(n=>n!==name):now.concat(name)
     }
+    // Name eines Tons in der Auswahl. Im Akkord gehört seine Höhe dazu.
+    function noteName(l,v,t,pitch) {
+        const own=eventAt(l,v,t), near=own && own.pitches.length>1 && pitch!==null
+        return ["note",l,v,t].concat(near ? [own.pitches.reduce((a,b)=>Math.abs(b-pitch)<Math.abs(a-pitch) ? b:a)]:[]).join("/")
+    }
+    // Was auf dem Blatt hellblau leuchtet: Zeile, Stimme, Beginn, Ende, Stufe.
+    readonly property bool marksShown: !proof && (!playing || paused)
+    function stepOf(e,pitch) {
+        const at=e.pitches.indexOf(pitch)
+        if(e.pitches.length<2 || at<0)return 127
+        if(e.strings){const place=e.strings[at];return place ? 2*(place[0]-1)-ruleOf(e.staff,barOf(e.slot)).lines+1:127}
+        return middleOf(e.staff+(e.look ? e.look.staff:0),barOf(e.slot))-pitch
+    }
+    readonly property var chosenNotes: {
+        if(!marksShown || writing || chosenPart)return []
+        if(block)return [0,1,2,3].filter(v=>!skip.includes("voice"+(v+1))).reduce((all,v)=>{for(let l=block.from;l<=block.to;++l)all.push([l,v,block.slot,block.end,127]);return all},[])
+        if(picked.length)return picked.filter(n=>n.startsWith("note/")).map(n=>n.split("/").slice(1).map(Number)).map(p=>{const e=eventAt(p[0],p[1],p[2]);return [p[0],p[1],p[2],p[2]+1,e && p.length>3 ? stepOf(e,p[3]):127]})
+        if(rangeEnd>slot)return [[staff,voice,slot,rangeEnd+1,127]]
+        return selected ? [[staff,voice,slot,slot+1,chosenPitch===null ? 127:stepOf(selected,chosenPitch)]]:[]
+    }
+    readonly property var chosenParts: !marksShown || inlineEdit.visible || textEntry.visible ? []:chosenPart ? [chosenPart]:pickedMarks
+    readonly property color glow: velinBridge.tint(darkPaper)
+    /// Versatz des Gewählten beim Ziehen in Bildpunkten einer Seite von 100 %.
+    property point drag: Qt.point(0,0)
+    readonly property bool breathes: active && !reduce
+    onChosenNotesChanged: Qt.callLater(paintChoice)
+    onChosenPartsChanged: Qt.callLater(paintChoice)
+    onBreathesChanged: Qt.callLater(paintChoice)
+    onDragChanged: paintChoice()
+    function paintChoice() { velinBridge.choose(chosenNotes,chosenParts,drag,breathes) }
     function pickChord() {
         if(chosenPitch===null){warning="Wähle zuerst einen Akkord.";return false}
         block=null; rangeEnd=-1
@@ -887,10 +955,9 @@ Window {
             if(pos<0){root.stopPlayback();return}
             const at=Math.min(root.stateData.end-0.001,velinBridge.place())
             root.playingAt=at
-            // Die Endloszeile gleitet unter der Linie mit.
-            if(root.frame.endless && !area.moving && Date.now()-area.touchedAt>1500)area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,sheet.x+sheet.unit*sheet.flow(at)-area.width*0.35))
+            root.followPlay(at,false)
             const now=Math.floor(at)
-            if(root.playingSlot!==now){root.playingSlot=now;root.keepVisible()}
+            if(root.playingSlot!==now){root.playingSlot=now;if(root.follow==="glide" || root.viewMode===1)root.keepVisible()}
         }
     }
     Connections {
@@ -912,10 +979,13 @@ Window {
     property var ratio:[3,2]
     readonly property int whole: 20160
     readonly property int eighth: whole/8
-    readonly property int value: whole*(2-Math.pow(2,-dotted)) * Math.pow(2,length)
+    /// Taktart dieser Zeile, falls sie von den anderen abweicht.
+    readonly property var ownMeter: ((currentBar || {}).meters || [])[staff] || null
+    readonly property real pace: ownMeter ? ownMeter.share[0]/ownMeter.share[1]:1
+    readonly property int value: Math.round(whole*(2-Math.pow(2,-dotted)) * Math.pow(2,length)*pace)
     readonly property int stride: triplet ? value*ratio[1]/ratio[0]:value
     // Kleinster Schritt des Cursors, höchstens eine Achtel.
-    readonly property int grain: Math.min(eighth,value)
+    readonly property int grain: Math.min(Math.round(eighth*pace),value)
     // Beim Schreiben steht der Cursor schon hinter der gemeinten Note.
     readonly property var signed: {
         if(!writing && selected && selected.pitches.length)return selected
@@ -1053,9 +1123,11 @@ Window {
     function toggleTriplet() {
         divide([3,2])
     }
-    function divide(wanted) {
+    function divide(wanted) { group(wanted,false) }
+    /// Mit `nest` nur den gewählten Wert innerhalb seiner Teilung.
+    function group(wanted,nest) {
         if(!writing && selected){
-            send({op:"triplet",staff:staff,voice:voice,slot:slot,tuplet:wanted})
+            send({op:"triplet",staff:staff,voice:voice,slot:slot,tuplet:wanted,nest:nest})
             if(!warning)ratio=wanted
             return
         }
@@ -1283,7 +1355,7 @@ Window {
     function placeWaiting() {
         const at=slot
         if(at>=stateData.end){warning="Ende des Stücks";return}
-        const existing=eventAt(staff,voice,at), distance=existing ? existing.ticks:stride
+        const existing=eventAt(staff,voice,at), distance=existing && existing.pitches.length ? existing.ticks:stride
         const own=waitingKeys.length ? {midi:waitingKeys,spelling:midiSpelling}:{pitches:waiting.map(w=>[w.pitch,w.sign])}
         if(!send(Object.assign({op:"enter",staff:staff,voice:voice,slot:at,length:length,dotted:dotted,tuplet:triplet ? ratio:null},own)))return
         forget()
@@ -1321,7 +1393,7 @@ Window {
         return ["shape","sign","color","flipped"].includes(name) ? own.heads[Math.max(0,selected.pitches.indexOf(chosenPitch))][name]:own[name]
     }
     function dress(action,more) {
-        if(many)return sendAll(lanes().map(l=>Object.assign({op:"look",action:action},l,more)))
+        if(many)return sendAll(lanesOf(false,["head","sign","color","flip"].includes(action)).map(l=>Object.assign({op:"look",action:action},l,more)))
         const end=rangeEnd, single=end<=slot
         const change={op:"look",action:action,staff:staff,voice:voice,slot:slot,last:Math.max(slot,end)}
         if(single && selected && selected.pitches.length>1 && ["head","sign","color","flip"].includes(action))change.pitch=chosenPitch
@@ -1389,7 +1461,7 @@ Window {
         if(entry==="replace" && !pause && !joining){staff=line;replaceAt(tick,{pitch:pitch,alter:explicitSign===null ? accidental:explicitSign});return}
         if (tick >= stateData.end) { warning = "Ende des Stücks"; return }
         const existing=eventAt(line,voice,tick), push=entry==="push" && !joining
-        const distance=existing && !push ? existing.ticks : stride
+        const distance=existing && !push && (pause || existing.pitches.length || existing.triplet) ? existing.ticks : stride
         if (!send({op:"insert",push:push,staff:line,voice:voice,slot:tick,pitch:pause ? null : pitch,length:length,dotted:dotted,tuplet:triplet ? ratio:null,alter:explicitSign===null ? accidental:explicitSign})) return
         staff = line
         if (!pause) {
@@ -1516,8 +1588,26 @@ Window {
         return true
     }
     function editKit(change) { return send(Object.assign({op:"kit",staff:staff},change)) }
+    // Kamera bei der Wiedergabe: mitlaufen, am Rand springen oder stehen bleiben.
+    property string follow: "glide"
+    readonly property var followings: [["läuft mit","glide"],["springt am Rand","jump"],["bleibt stehen","off"]]
+    function followPlay(at,first) {
+        // Wer gerade selbst blättert, behält seinen Ausschnitt.
+        if(follow==="off" || !first && (area.moving || Date.now()-area.touchedAt<=1500))return
+        const x=sheet.x+sheet.unit*sheet.flow(at), end=Math.max(0,area.contentWidth-area.width)
+        if(follow==="glide"){
+            if(frame.endless)area.contentX=Math.max(0,Math.min(end,x-area.width*0.35))
+            return
+        }
+        if(x>area.contentX+area.width-12 || x<area.contentX)area.contentX=Math.max(0,Math.min(end,x-40))
+        if(viewMode===1)return
+        const place=placeOf(rowOf(Math.floor(at))), top=sheet.y+sheet.pageTop(place.page)+(place.top-40)*sheet.unit
+        if(top<area.contentY || top+(place.height+80)*sheet.unit>area.contentY+area.height)area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,top-12))
+    }
     function keepVisible() {
         const active=playing ? playingSlot:Math.min(stateData.end-1,slot)
+        if(playing && !paused && viewMode!==1 && follow!=="glide"){followPlay(playingAt,true);return}
+        if(playing && !paused && Date.now()-area.touchedAt<=1500)return
         if(viewMode===1){
             area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(sheet.yPos(active,0)+placeOf(activeRow).height/2)-area.height/2))
         }
@@ -1576,7 +1666,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning="Hier lässt sich kein weiteres Fenster öffnen."
     }
-    readonly property var habits: ({pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({follow:follow,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -1584,6 +1674,7 @@ Window {
         scheme=own.scheme ?? (own.dark ? "dark":scheme); whitePaper=own.whitePaper ?? whitePaper
         english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; taking=own.taking ?? taking; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen
         reduce=own.reduce ?? reduce; zoom=own.zoom ?? zoom
+        if(followings.some(f=>f[1]===own.follow))follow=own.follow
         preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; speed=own.speed ?? speed
         restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
@@ -1610,7 +1701,7 @@ Window {
     /// Alles auf Anfang. Werke, Vorlagen und Sicherungen liegen woanders.
     function resetHabits() {
         scheme="light"; dark=false; whitePaper=false; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false
-        reduce=false; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; speed=1
+        reduce=false; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
         padsOpen=true; padNotes=false; midiDevice=""; midiSpelling=""; keymap=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
@@ -3286,13 +3377,17 @@ Window {
         property int home: -1
         property int place: -1
         property bool wide: false
+        readonly property bool beat: !wide && /^tempo \d+\.?=/.test(item.go || "")
         music: !!item.glyph && !wide
         glyph: ["Schlüssel","Takt und Form"].includes(item.group) ? 17:22
-        text: wide ? "":item.glyph || item.name
+        text: wide || beat ? "":item.glyph || item.name
         hint: (item.id ? root.tip(item.id):item.name)
-        width: wide ? 204:Math.max(36,implicitContentWidth+14)
+        width: wide ? 204:beat ? 62:Math.max(36,implicitContentWidth+14)
         height: 34
+        Accessible.name: item.name
         onClicked: root.stamp(item)
+        Text { visible:stampTool.beat; x:6; width:26; y:23-baselineOffset; horizontalAlignment:Text.AlignHCenter; text:stampTool.item.glyph || ""; font.family:"Bravura"; font.pixelSize:20; color:root.ink }
+        Text { visible:stampTool.beat; x:33; y:22-baselineOffset; text:"= …"; font.pixelSize:13; color:root.ink }
         onPressAndHold: menu()
         function menu() { stampMenu.item=item; stampMenu.home=home; stampMenu.place=place; stampMenu.popup() }
         Text { visible:stampTool.wide; x:6; width:32; height:parent.height; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:stampTool.item.glyph; font.family:"Bravura"; font.pixelSize:18; color:root.ink }
@@ -4301,8 +4396,9 @@ Window {
         send({op:"removebar",bar:bar,last:rangeEnd>slot ? barOf(rangeEnd):bar,full:true})
     }
     function editMeter(input){
-        const b=currentBar
+        const b=ownMeter ? Object.assign({},currentBar,{face:undefined},ownMeter):currentBar
         if(!b || proof)return
+        meterDialog.alone=!!ownMeter
         const base=b.classic ? (b.denominator===2 ? "C|":"C"):b.numerator+"/"+b.denominator
         meterDialog.wish=null
         meterDialog.first=barOf(slot)
@@ -4318,22 +4414,26 @@ Window {
         property int first:0
         property int last:0
         property var proposal: ({})
-        width:420; height:372
+        width:420; height:several && !alone ? 412:372
         // Von Hand gewählt, sonst entscheidet, was die Noten zulassen.
         property var wish:null
         property bool flow:false
+        // Gilt nur für die gewählte Zeile, die Taktstriche bleiben gemeinsam.
+        property bool alone:false
+        readonly property bool several:root.frame.staves.length>1
         x:Math.round((root.width-width)/2); y:Math.min(112,(root.height-height)/2)
         focus:true;modal:true;padding:16
         closePolicy:Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background:Rectangle {radius:14;color:root.surface;border.color:root.separator}
         function request(preview){
-            return {op:"meter",text:meterField.text,first:first,last:last,preview:preview,flow:flow}
+            const own={op:"meter",text:meterField.text,first:first,last:last,preview:preview}
+            return alone ? Object.assign(own,{alone:root.staff}):Object.assign(own,{flow:flow})
         }
         function validate(){
             const ask=()=>JSON.parse(velinBridge.request(JSON.stringify(request(true))))
-            flow=wish===true
+            flow=wish===true && !alone
             let answer=ask()
-            if(answer.error && wish===null){
+            if(answer.error && wish===null && !alone){
                 flow=true
                 const other=ask()
                 if(other.error)flow=false
@@ -4378,7 +4478,12 @@ Window {
                 Tool {text:"Alle Takte";chosen:meterDialog.first===0 && meterDialog.last===root.stateData.bars.length-1;onClicked:{meterDialog.first=0;meterDialog.last=root.stateData.bars.length-1;meterDialog.validate()}}
             }
             Row {
-                spacing:4
+                spacing:4; visible:meterDialog.several
+                Tool {objectName:"meterAll";text:"Alle Zeilen";chosen:!meterDialog.alone;onClicked:{meterDialog.alone=false;meterDialog.validate()}}
+                Tool {objectName:"meterAlone";text:"Nur "+root.lineName(root.staff);hint:"Eigene Taktart zwischen denselben Taktstrichen";chosen:meterDialog.alone;onClicked:{meterDialog.alone=true;meterDialog.validate()}}
+            }
+            Row {
+                spacing:4; visible:!meterDialog.alone
                 Tool {objectName:"meterKeep";text:"Noten im Takt lassen";chosen:!meterDialog.flow;onClicked:{meterDialog.wish=false;meterDialog.validate()}}
                 Tool {objectName:"meterFlow";text:"Noten weiterlaufen lassen";chosen:meterDialog.flow;onClicked:{meterDialog.wish=true;meterDialog.validate()}}
             }
@@ -4395,7 +4500,7 @@ Window {
             }
             Text {
                 width:388;height:56;wrapMode:Text.Wrap;color:root.muted;font.pixelSize:12
-                text:meterDialog.proposal.error || (meterDialog.flow ? "Alles bleibt zur selben Zeit. Was über einen Taktstrich ragt, wird gebunden, der letzte Takt mit Pausen gefüllt. Neue Takte: "+meterDialog.proposal.changed+".":meterDialog.proposal.changed+" Takte ändern sich. Die Taktzahl bleibt erhalten."+(meterDialog.proposal.released ? " Haltebögen am Taktstrich werden gelöst: "+meterDialog.proposal.released+".":"")+" Die Balkengruppen stehen in "+(meterDialog.unit===root.whole/16 ? "Sechzehnteln":"Achteln")+". Beispiel für eigene Gruppen: 7/8 2+2+3.")
+                text:meterDialog.proposal.error || (meterDialog.alone ? "Die Zeile zählt selbst, die Taktstriche bleiben gemeinsam. Dieselbe Taktart wie die anderen löst sie wieder.":meterDialog.flow ? "Alles bleibt zur selben Zeit. Was über einen Taktstrich ragt, wird gebunden, der letzte Takt mit Pausen gefüllt. Neue Takte: "+meterDialog.proposal.changed+".":meterDialog.proposal.changed+" Takte ändern sich. Die Taktzahl bleibt erhalten."+(meterDialog.proposal.released ? " Haltebögen am Taktstrich werden gelöst: "+meterDialog.proposal.released+".":"")+" Die Balkengruppen stehen in "+(meterDialog.unit===root.whole/16 ? "Sechzehnteln":"Achteln")+". Beispiel für eigene Gruppen: 7/8 2+2+3.")
             }
             Row {
                 spacing:4
@@ -4870,6 +4975,13 @@ Window {
         if(cut){commands.close();if(startSnip())sizeSnip(cut[1] ? Number(cut[1].replace(",",".")):0,cut[2] ? Number(cut[2].replace(",",".")):0);return}
         const helped=/^(?:hilfe|\?)(?: +(.+))?$/.exec(input)
         if(helped){commands.close();Qt.callLater(helpDialog.show,helped[1] || "");return}
+        const following=/^bild(?:folge)? +(folgt|läuft mit|mitlaufen|springt|springen|bleibt|steht|aus)$/.exec(input)
+        if(following){
+            follow=/^(spring)/.test(following[1]) ? "jump":/^(bleibt|steht|aus)/.test(following[1]) ? "off":"glide"
+            commands.close()
+            warning="Bild bei der Wiedergabe: "+followings.find(f=>f[1]===follow)[0]+"."
+            return
+        }
         if(input==="paletten"){commands.close();palettesOpen=!palettesOpen;return}
         if(input==="tasten"){commands.close();Qt.callLater(keysDialog.open);return}
         if(input==="werkzeuge" || input==="werkzeugleiste"){commands.close();Qt.callLater(toolsDialog.open);return}
@@ -5639,6 +5751,14 @@ Window {
                         onTriggered:root.send({op:"repeats",on:root.stateData.repeats===false})
                     }
                     Menu {
+                        objectName: "followMenu"
+                        title: "Bild bei der Wiedergabe"
+                        Repeater {
+                            model: root.followings
+                            MenuItem { required property var modelData; text:(root.follow===modelData[1] ? "✓  ":"")+"Bild "+modelData[0]; onTriggered:root.follow=modelData[1] }
+                        }
+                    }
+                    Menu {
                         id: midiMenu
                         title: "MIDI-Tastatur"+(root.midiDevices.length ? "":"   ·   keine gefunden")
                         Repeater {
@@ -5743,6 +5863,14 @@ Window {
                     }
                     MenuSeparator {}
                     MenuItem { text:"Anderes Verhältnis, etwa 7:5 …"; onTriggered:commands.open() }
+                    Menu {
+                        objectName: "nestMenu"
+                        title: "Nur diesen Wert teilen"; enabled: !!root.selected && root.selected.triplet
+                        Repeater {
+                            model: root.divisions
+                            MenuItem { required property var modelData; text:modelData[2]+"   "+modelData[0]+":"+modelData[1]; onTriggered:root.group(modelData.slice(0,2),true) }
+                        }
+                    }
                     MenuSeparator { visible: !!root.selected && root.selected.triplet }
                     Repeater {
                         model: !!root.selected && root.selected.triplet ? [["Zahl zeigen",{number:"Normal"}],["Verhältnis zeigen",{number:"Ratio"}],["Zahl verstecken",{number:"None"}],["Klammer zeigen",{bracket:true}],["Klammer verstecken",{bracket:false}],["Zahl darüber",{side:"above"}],["Zahl darunter",{side:"below"}],["Lage automatisch",{side:"auto"}]]:[]
@@ -5750,7 +5878,7 @@ Window {
                     }
                 }
             }
-            Tool { tag:"meter"; visible:root.shows(tag); objectName:"meterButton"; text:!root.currentBar ? "4/4":root.currentBar.classic ? (root.currentBar.denominator===2 ? "C|":"C"):root.currentBar.numerator+"/"+root.currentBar.denominator;hint:"Taktart ändern";onClicked:root.editMeter("") }
+            Tool { tag:"meter"; visible:root.shows(tag); objectName:"meterButton"; readonly property var own:root.ownMeter || root.currentBar;text:!own ? "4/4":own.classic ? (own.denominator===2 ? "C|":"C"):own.numerator+"/"+own.denominator;hint:"Taktart ändern";onClicked:root.editMeter("") }
             Tool { tag:"key"; visible:root.width>=1060 && root.shows(tag); objectName:"keyButton"; text:root.currentBar ? root.currentBar.key_name:"C-Dur";hint:root.frame.written ? "Klingende Tonart ändern (/tonart)":"Tonart ändern (/tonart)";onClicked:root.editKey("") }
             Tool { text: root.width<1024 ? "/":"Ausdruck  /"; hint:"Ausdruck und Navigation (/)"; onClicked: commands.open() }
             Tool { tag:"transpose"; objectName:"transposeButton"; visible:root.width>=1360 && root.shows(tag); text:"Transponieren"; hint:root.tip("transpose","Akkord oder Bereich transponieren"); enabled:!!root.selected; onClicked:root.editTranspose() }
@@ -6505,8 +6633,8 @@ Window {
     Popup {
         id: settingsDialog
         objectName: "settingsDialog"
-        width: 560; height: 462
-        x: Math.round((root.width-width)/2); y: 112
+        width: 560; height: 504
+        x: Math.round((root.width-width)/2); y: Math.min(112,(root.height-height)/2)
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
@@ -6521,6 +6649,7 @@ Window {
                     {key:"english",name:"Notennamen",all:[["H und B",false],["B und B♭",true]]},
                     {key:"preview",name:"Ton bei Eingabe",all:[["an",true],["aus",false]]},
                     {key:"reduce",name:"Animationen",all:[["an",false],["aus",true]]},
+                    {key:"follow",name:"Bild bei der Wiedergabe",all:root.followings},
                     {key:"saveDelay",name:"Sicherung spätestens nach",all:[["½ s",500],["5 s",5000],["30 s",30000],["2 min",120000]]},
                     {key:"taking",name:"Aus MusicXML mitnehmen",all:[["nur Musik","music"],["Umbrüche","breaks"],["auch Hälse und Lagen","look"]]}
                 ]
@@ -6941,6 +7070,8 @@ Window {
             y: root.viewMode===1 ? Math.max(24,area.height/2-(root.placeOf(0).top+root.placeOf(0).height/2)*unit):24
             property var ghost: null
             property var drop: null
+            // Stufen, um die das Gewählte beim Ziehen steigt.
+            property int climb: 0
             // Waagerechte Lage eines Zeitpunkts im Blatt und auf seiner Seite.
             function xPos(t) { return xIn(t)+pageLeft(root.placeOf(root.rowOf(t)).page)/unit }
             function xIn(t) {
@@ -7004,15 +7135,15 @@ Window {
                 }
             }
             Rectangle {
-                visible: !root.proof && !root.chosenPart && (!root.playing || root.paused) && root.slot<root.stateData.end
+                objectName: "placeCursor"
+                visible: root.marksShown && !root.chosenPart && root.slot<root.stateData.end && (root.writing || !root.many && root.rangeEnd<=root.slot && (!root.selected || root.lookOf("hidden")))
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
                 readonly property real half: root.reachOf(root.staff,root.slot)
                 y: (sheet.yPos(root.slot,root.staff+(root.selected ? root.lookOf("staff"):0))-half)*sheet.unit
                 height: 2*half*sheet.unit
-                opacity: root.many ? 0:root.veiled ? 0.3:1
+                opacity: root.veiled ? 0.3:1
                 width: (root.writing ? 2:24)*sheet.unit
-                radius: root.writing ? 0:4; color: root.writing ? root.sheetInk:"transparent"
-                border.color: root.sheetInk; border.width: root.writing ? 0:1.5
+                radius: root.writing ? 0:4; color: root.writing ? root.sheetInk:Qt.alpha(root.glow,0.22)
             }
             Rectangle {
                 objectName: "stringCursor"
@@ -7020,20 +7151,6 @@ Window {
                 x: (sheet.xPos(root.slot)-3)*sheet.unit; width: 18*sheet.unit; height: 14*sheet.unit; radius: 3
                 y: visible ? (sheet.yPos(root.slot,root.staff)+root.stringY(root.staff,root.barOf(root.slot),root.stringAt)-7)*sheet.unit:0
                 color: "transparent"; border.color: root.sheetInk; border.width: 1.5
-            }
-            Repeater {
-                model: !root.proof && root.rangeEnd>root.slot && (!root.playing || root.paused) ? root.systems.length:0
-                delegate: Rectangle {
-                    required property int index
-                    readonly property int first: Math.max(root.slot,root.rowStart(index))
-                    readonly property int last: Math.min(root.rangeEnd,root.rowStart(index+1)-root.grain)
-                    visible: first<=last
-                    x: (sheet.xPos(first)-6)*sheet.unit
-                    width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
-                    readonly property real half: root.reachOf(root.staff,first)
-                    y: (sheet.yPos(first,root.staff)-half)*sheet.unit
-                    height: 2*half*sheet.unit; radius: 4; color: "transparent"; border.color: root.sheetInk; border.width: 1.5
-                }
             }
             Repeater {
                 model: !root.proof && root.block && (!root.playing || root.paused) ? root.systems.length:0
@@ -7049,35 +7166,7 @@ Window {
                     width: visible ? Math.max(0,((last===closing.start+closing.ticks ? closing.right-3:sheet.xIn(last)-6)-sheet.xIn(first)+8)*sheet.unit):0
                     y: (head-32)*sheet.unit
                     height: root.block ? (sheet.yPos(first,root.block.to)-head+64)*sheet.unit:0
-                    radius: 4; color: Qt.alpha(root.sheetInk,0.06); border.color: root.sheetInk; border.width: 1.5
-                }
-            }
-            Repeater {
-                model: root.proof ? []:root.picked
-                delegate: Item {
-                    id: pickedItem
-                    required property string modelData
-                    readonly property var place: modelData.split("/")
-                    readonly property bool note: place[0]==="note"
-                    readonly property var boxes: {root.stateData; return note ? []:velinBridge.part(modelData).boxes || []}
-                    Rectangle {
-                        objectName: "pickedNote"
-                        visible: pickedItem.note
-                        x: pickedItem.note ? (sheet.xPos(Number(pickedItem.place[3]))-6)*sheet.unit:0
-                        y: pickedItem.note ? (sheet.yPos(Number(pickedItem.place[3]),Number(pickedItem.place[1]))-32)*sheet.unit:0
-                        width: 24*sheet.unit; height: 64*sheet.unit; radius: 4
-                        color: Qt.alpha(root.sheetInk,0.08); border.color: root.sheetInk; border.width: 1.5
-                    }
-                    Repeater {
-                        model: pickedItem.boxes
-                        delegate: Rectangle {
-                            required property var modelData
-                            x: (modelData.box.x-3)*sheet.unit+sheet.pageLeft(modelData.page)
-                            y: (modelData.box.y-3)*sheet.unit+sheet.pageTop(modelData.page)
-                            width: (modelData.box.width+6)*sheet.unit; height: (modelData.box.height+6)*sheet.unit
-                            radius: 4; color: Qt.alpha(root.sheetInk,0.08); border.color: root.sheetInk; border.width: 1.5
-                        }
-                    }
+                    radius: 6; color: Qt.alpha(root.glow,0.10)
                 }
             }
             Repeater {
@@ -7090,7 +7179,7 @@ Window {
                     x: (sheet.xPos(first)-6)*sheet.unit
                     width: Math.max(0,(sheet.xPos(last)-sheet.xPos(first)+24)*sheet.unit)
                     y: sheet.drop ? (sheet.yPos(first,sheet.drop.staff)-32)*sheet.unit:0
-                    height: 64*sheet.unit; radius:4; color:"transparent"; border.color:root.sheetInk; border.width:1.5
+                    height: 64*sheet.unit; radius:6; color:Qt.alpha(root.glow,0.18)
                 }
             }
             Rectangle {
@@ -7184,7 +7273,9 @@ Window {
                     x: (modelData.box.x+by.x-5)*sheet.unit+sheet.pageLeft(modelData.page)
                     y: sheet.pageTop(modelData.page)+(modelData.box.y+by.y-5)*sheet.unit
                     width: (modelData.box.width+10)*sheet.unit; height: (modelData.box.height+10)*sheet.unit
-                    radius: 4; color: "transparent"; border.color: root.sheetInk; border.width: 1.5
+                    // Räume und Bilder haben keinen Umriss, den die Farbe füllen könnte.
+                    readonly property bool flat: !!root.partMark && ["frame","picture"].includes(root.partMark.kind)
+                    radius: 4; color: flat ? Qt.alpha(root.glow,0.16):"transparent"
                 }
             }
             Rectangle {
@@ -7308,10 +7399,11 @@ Window {
                     font.weight: inlineEdit.spot.weight; font.italic: inlineEdit.spot.italic
                     horizontalAlignment: [TextInput.AlignLeft,TextInput.AlignHCenter,TextInput.AlignRight][inlineEdit.spot.align]
                     Accessible.name: root.partName
-                    onAccepted: inlineEdit.finish(true)
                     onActiveFocusChanged: if(!activeFocus && inlineEdit.visible && root.active && !inlineEdit.finish(false))inlineEdit.close(false)
                     Keys.onPressed: function(event) {
                         if(event.key===Qt.Key_Escape)inlineEdit.close(true)
+                        // Hier angenommen, sonst öffnet dieselbe Taste das Feld gleich wieder.
+                        else if(event.key===Qt.Key_Return || event.key===Qt.Key_Enter)inlineEdit.finish(true)
                         else if((event.key===Qt.Key_Tab || event.key===Qt.Key_Backtab) && ["title","author"].includes(inlineEdit.part)){
                             const next=inlineEdit.part==="title" ? "author":"title"
                             if(inlineEdit.finish(false))inlineEdit.show(next)
@@ -7579,7 +7671,7 @@ Window {
             MouseArea {
                 id: pointer
                 anchors.fill: parent; hoverEnabled: true
-                cursorShape: sheet.drop ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
+                cursorShape: sheet.drop || sheet.climb ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
                 property var grip: null
                 property bool dragged: false
                 // Teil, auf den zuletzt gedrückt wurde.
@@ -7619,7 +7711,10 @@ Window {
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if(!pos || !root.eventAt(pos.staff,pos.voice,pos.slot))return
                     const inside=pos.staff===root.staff && pos.voice===root.voice && root.rangeEnd>root.slot && pos.slot>=root.slot && pos.slot<=root.rangeEnd
-                    grip={x:mouse.x,y:mouse.y,staff:pos.staff,voice:pos.voice,slot:pos.slot,first:inside ? root.slot:pos.slot,last:inside ? root.rangeEnd:pos.slot,pitch:pos.pitch}
+                    const own=root.eventAt(pos.staff,pos.voice,pos.slot), spot=["note",pos.staff,pos.voice,pos.slot].join("/")
+                    const chosen=root.block ? root.chosenNotes.some(c=>c[0]===pos.staff && c[1]===pos.voice && pos.slot>=c[2] && pos.slot<c[3]):root.picked.some(n=>n.split("/").slice(0,4).join("/")===spot)
+                    grip={x:mouse.x,y:mouse.y,staff:pos.staff,voice:pos.voice,slot:pos.slot,first:inside ? root.slot:pos.slot,last:inside ? root.rangeEnd:pos.slot,pitch:pos.pitch,
+                        many:chosen,sounds:own.pitches.length>0 && !own.strings,middle:(sheet.yPos(pos.slot,pos.staff)+0)*sheet.unit}
                 }
                 onPositionChanged: function(mouse) {
                     if(root.writing)sheet.ghost=sheet.hit(mouse.x,mouse.y)
@@ -7633,17 +7728,50 @@ Window {
                         velinBridge.lift(grip.part.name,sheet.carry.x,sheet.carry.y,true)
                         return
                     }
-                    if(!dragged && Math.hypot(mouse.x-grip.x,mouse.y-grip.y)<8)return
-                    dragged=true
-                    const pos=sheet.hit(mouse.x,mouse.y)
-                    const first=pos ? pos.slot-grip.slot+grip.first:-1
-                    sheet.drop=pos && first>=0 && first+grip.last-grip.first<root.stateData.end ? {staff:pos.staff,first:first,last:first+grip.last-grip.first}:null
+                    let dx=mouse.x-grip.x, dy=mouse.y-grip.y
+                    if(!dragged && Math.hypot(dx,dy)<6)return
+                    if(!dragged){
+                        dragged=true
+                        root.warning=""
+                        // Ein Griff neben der Auswahl nimmt den Ton unter dem Zeiger.
+                        if(!grip.many){
+                            root.chosenPart="";root.release()
+                            if(grip.first===grip.last)root.rangeEnd=-1
+                            root.staff=grip.staff;root.voice=grip.voice;root.slot=grip.first;root.step=grip.pitch
+                            root.rangeEnd=grip.last>grip.first ? grip.last:-1
+                        }
+                    }
+                    // Mit ⇧ bleibt es bei der stärkeren Richtung.
+                    if(mouse.modifiers & Qt.ShiftModifier){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0}
+                    drag(dx,dy)
+                }
+                // Hoch und runter ändert die Stufe, seitwärts den Zeitpunkt. Erst
+                // zwischen den Linien einer anderen Zeile zieht die Note dorthin um.
+                function drag(dx,dy) {
+                    const x=grip.x+dx, y=grip.y+dy, over=sheet.hit(x,y)
+                    const other=over && over.staff!==grip.staff && Math.abs(y/sheet.unit-sheet.yPos(over.slot,over.staff))<24
+                    const line=other ? over.staff:grip.staff
+                    const pos=other ? over:sheet.hit(x,grip.middle)
+                    const far=other || Math.abs(dx)>14*sheet.unit
+                    const first=pos && far && !grip.many ? pos.slot-grip.slot+grip.first:grip.first
+                    const fits=first>=0 && first+grip.last-grip.first<root.stateData.end
+                    const moves=fits && (line!==grip.staff || first!==grip.first)
+                    sheet.climb=other || !grip.sounds ? 0:Math.round(-dy/sheet.unit*3/14/root.ruleOf(grip.staff,root.barOf(grip.slot)).gap)
+                    sheet.drop=moves ? {staff:line,first:first,last:first+grip.last-grip.first}:null
+                    const gap=root.ruleOf(grip.staff,root.barOf(grip.slot)).gap
+                    const same=moves && root.rowOf(first)===root.rowOf(grip.first)
+                    root.drag=Qt.point(same ? sheet.xPos(first)-sheet.xPos(grip.first):0,-sheet.climb*gap*14/3)
+                    const own=root.selected, tone=own && root.chosenPitch!==null && !grip.many && grip.first===grip.last ? root.chosenPitch+sheet.climb:null
+                    const place=moves ? root.barTitle(root.barOf(first)):""
+                    root.warning=[tone!==null && sheet.climb ? root.letters[(tone%7+7)%7]+(4+Math.floor(tone/7)):sheet.climb ? (sheet.climb>0 ? "+":"−")+Math.abs(sheet.climb)+(Math.abs(sheet.climb)===1 ? " Stufe":" Stufen"):"",place].filter(t=>t).join("   ·   ")
                 }
                 onReleased: {
-                    const drop=sheet.drop, from=grip
+                    const drop=sheet.drop, from=grip, climb=sheet.climb
                     const carry=sheet.carry
                     sheet.drop=null
+                    sheet.climb=0
                     sheet.carry=null
+                    root.drag=Qt.point(0,0)
                     grip=null
                     if(from && from.part){
                         if(!carry)return
@@ -7651,12 +7779,13 @@ Window {
                         root.placePart(from.part.name,from.part.x+carry.x,from.part.y+carry.y)
                         return
                     }
-                    if(!dragged || !drop || (drop.staff===from.staff && drop.first===from.first))return
-                    root.staff=from.staff; root.voice=from.voice; root.slot=from.first; root.step=from.pitch
-                    root.rangeEnd=from.last>from.first ? from.last:-1
-                    root.shiftNotes({to:drop.staff,target:drop.first})
+                    if(!dragged || !from)return
+                    root.warning=""
+                    if(!drop){if(climb)root.moveNote(climb);return}
+                    if(!climb){root.shiftNotes({to:drop.staff,target:drop.first});return}
+                    root.shiftNotes({to:drop.staff,target:drop.first},climb)
                 }
-                onCanceled: {if(sheet.carry)velinBridge.lift("",0,0,true);sheet.carry=null;sheet.drop=null;grip=null}
+                onCanceled: {if(sheet.carry)velinBridge.lift("",0,0,true);sheet.carry=null;sheet.drop=null;sheet.climb=0;root.drag=Qt.point(0,0);grip=null}
                 Connections {
                     target: root
                     function onLengthChanged() { sheet.ghost=null }
@@ -7682,6 +7811,9 @@ Window {
                             root.unfold({bar:root.barOf(at.slot)})
                             return
                         }
+                        // Ein Klick wählt einen Ton, der zweite den ganzen Akkord.
+                        const own=at ? root.eventAt(at.staff,at.voice,at.slot):null
+                        if(own && own.pitches.length>1 && !root.writing){root.pickChord();return}
                         mouse.accepted=false;return
                     }
                     const pos=sheet.hit(mouse.x,mouse.y)
@@ -7705,7 +7837,7 @@ Window {
                     if(pos.string){root.stringAt=pos.string;root.fretted=null}
                     if(root.writing && pos.string){root.staff=pos.staff;root.slot=pos.slot}
                     else if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
-                    else if((mouse.modifiers & Qt.ControlModifier) && root.eventAt(pos.staff,pos.voice,pos.slot))root.pick(["note",pos.staff,pos.voice,pos.slot].join("/"))
+                    else if((mouse.modifiers & Qt.ControlModifier) && root.eventAt(pos.staff,pos.voice,pos.slot))root.pick(root.noteName(pos.staff,pos.voice,pos.slot,pos.pitch))
                     else if((mouse.modifiers & Qt.ShiftModifier) && (root.block || root.staff!==pos.staff)){
                         const at=root.eventAt(pos.staff,pos.voice,pos.slot), own=root.selected
                         const end=Math.max(pos.slot+(at ? at.ticks:root.value),root.slot+(own ? own.ticks:root.value))

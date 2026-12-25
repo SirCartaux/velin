@@ -134,6 +134,20 @@ pub struct Own {
     /// Whether this staff prints its signature in front of the bar.
     pub shown: bool,
 }
+/// Meter one staff counts on its own within the common length of the bar.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Meter {
+    pub numerator: u16,
+    pub denominator: u16,
+    pub classic: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub face: Option<String>,
+    /// Sounding beats.
+    pub groups: Vec<u32>,
+    /// Sounding against written length.
+    pub share: (u32, u32),
+    pub changed: bool,
+}
 /// The same columns drive hit testing, playback cursor and engraving.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Bar {
@@ -148,6 +162,12 @@ pub struct Bar {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub face: Option<String>,
     pub changed: bool,
+    /// Meter of every staff, empty while all count alike.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub meters: Vec<Meter>,
+    /// Sounding against written length, set by `of_staff`.
+    #[serde(skip)]
+    pub share: (u32, u32),
     /// Signed number of sharps, negative for flats.
     pub fifths: i8,
     /// Sounding alterations of C to B in this key.
@@ -324,6 +344,8 @@ impl Bar {
             classic: false,
             face: None,
             changed: false,
+            meters: Vec::new(),
+            share: (1, 1),
             fifths: 0,
             key: [0; 7],
             cancel: 0,
@@ -478,6 +500,38 @@ impl Bar {
     }
     /// The bar with the signature of one staff.
     pub fn of_staff(&self, line: usize) -> Cow<'_, Self> {
+        let own = self.signed(line);
+        match self
+            .meters
+            .get(line)
+            .filter(|m| m.share != (1, 1) || m.groups != self.groups)
+        {
+            Some(meter) => Cow::Owned(own.into_owned().counted(meter)),
+            None => own,
+        }
+    }
+    /// This bar as a staff with its own meter counts it.
+    #[must_use]
+    pub fn counted(mut self, meter: &Meter) -> Self {
+        self.numerator = meter.numerator;
+        self.denominator = meter.denominator;
+        self.groups.clone_from(&meter.groups);
+        self.share = meter.share;
+        self
+    }
+    /// The common meter of this bar.
+    pub fn meter(&self) -> Meter {
+        Meter {
+            numerator: self.numerator,
+            denominator: self.denominator,
+            classic: self.classic,
+            face: self.face.clone(),
+            groups: self.groups.clone(),
+            share: (1, 1),
+            changed: false,
+        }
+    }
+    fn signed(&self, line: usize) -> Cow<'_, Self> {
         let blank = self.again.contains(&line);
         let rule = self.rules.get(line).copied().unwrap_or_default();
         let Some(own) = self.staves.get(line) else {
@@ -775,6 +829,19 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             || bars[i].face != bars[i - 1].face
             || bars[i].whole != bars[i - 1].whole;
         bars[i].changed &= bars[i].face.as_deref() != Some("");
+        for line in 0..bars[i].meters.len() {
+            let old = bars[..i].last().and_then(|b| b.meters.get(line));
+            let old = old.filter(|_| !opens).map(|m| Meter {
+                changed: false,
+                ..m.clone()
+            });
+            let own = &mut bars[i].meters[line];
+            own.changed = false;
+            own.changed = old.as_ref() != Some(own) && own.face.as_deref() != Some("");
+        }
+        if !bars[i].meters.is_empty() {
+            bars[i].changed = bars[i].meters.iter().any(|m| m.changed);
+        }
         let before = if opens { 0 } else { bars[i - 1].fifths };
         // In C-Dur bleiben die Auflösungszeichen, sonst stünde dort nichts.
         let own = bars[i].fifths;
@@ -803,10 +870,13 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
     }
     let size = if page.large { 1.9 } else { 1. };
     let meter = |b: &Bar| {
-        let longest = match &b.face {
+        let long = |face: &Option<String>, numerator: u16| match face {
             Some(face) => face.split('/').map(str::len).max().unwrap_or(1),
-            None => b.numerator.to_string().len(),
+            None => numerator.to_string().len(),
         };
+        let own = b.meters.iter().filter(|m| m.changed);
+        let own = own.map(|m| long(&m.face, m.numerator)).max();
+        let longest = own.unwrap_or_else(|| long(&b.face, b.numerator));
         let width = 15. + 12. * longest.max(1) as f64;
         if b.changed { size * width } else { 0. }
     };
@@ -954,6 +1024,15 @@ fn snap(v: f64) -> f64 {
     (v * 4096.).round_ties_even() / 4096.
 }
 
+/// Look of a tuplet that lies inside another one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Inner {
+    /// Number within the bar and voice.
+    pub tuplet: u8,
+    pub share: (u8, u8),
+    pub open: bool,
+    pub side: Option<bool>,
+}
 /// One written event. A rest has no heads.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Entry {
@@ -978,6 +1057,8 @@ pub struct Entry {
     pub open: bool,
     /// Fixed side of the number, above if true.
     pub side: Option<bool>,
+    /// Tuplet inside the tuplet.
+    pub inner: Option<Inner>,
     /// Heads of a percussion stroke by their offset, others are oval.
     pub faces: Vec<(i8, Face)>,
     /// Fixed direction of the stem, upwards if true.
@@ -1194,6 +1275,26 @@ impl Entry {
 /// Cover every gap with rests. Values start on their own raster and never
 /// hide the groups of a compound or additive meter.
 fn fill(entries: &[Entry], bar: &Bar) -> Result<Vec<Entry>, &'static str> {
+    let (over, under) = bar.share;
+    if over != under {
+        // Pausen entstehen in der eigenen Zählung der Zeile.
+        let moved = |list: &[Entry], (up, down): (u32, u32)| -> Vec<Entry> {
+            let own = list.iter().map(|e| Entry {
+                start: e.start * up / down,
+                ticks: e.ticks * up / down,
+                ..e.clone()
+            });
+            own.collect()
+        };
+        let own = Bar {
+            share: (1, 1),
+            ticks: bar.ticks * under / over,
+            groups: bar.groups.iter().map(|g| g * under / over).collect(),
+            ..bar.clone()
+        };
+        let list = fill(&moved(entries, (under, over)), &own)?;
+        return Ok(moved(&list, (over, under)));
+    }
     let unit = WHOLE / u32::from(bar.denominator.max(8));
     let triple = bar.groups.contains(&(3 * unit));
     let mut result = Vec::with_capacity(entries.len() + 4);
@@ -1648,6 +1749,8 @@ impl Ghost {
         self.glyphs.is_empty() && self.lines.is_empty()
     }
 }
+/// Stands for all heads of an event, as for its stem.
+pub const WHOLE_EVENT: i8 = i8::MAX;
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Plan {
     #[serde(skip)]
@@ -1663,6 +1766,10 @@ pub struct Plan {
     /// Coloured heads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tinted: Vec<(char, f64, f64, [u8; 3])>,
+    /// Which note a sign belongs to: onset, voice, step or `WHOLE_EVENT`, list
+    /// (0 glyphs, 1 lines, 2 tinted, 3 numbers) and place in it.
+    #[serde(rename = "own", skip_serializing_if = "Vec::is_empty")]
+    pub traces: Vec<(u32, u8, i8, u8, usize)>,
     /// Glyphs and lines of hidden notes.
     #[serde(skip_serializing_if = "Ghost::is_empty")]
     pub ghost: Ghost,
@@ -1686,6 +1793,17 @@ impl Plan {
     }
     fn glyph(&mut self, c: char, x: f64, y: f64) {
         self.glyphs.push((c, snap(x), snap(y)));
+    }
+    /// Notes the owner of the signs added last to one of the lists.
+    fn trace(&mut self, e: &Entry, step: i8, list: u8, count: usize) {
+        let end = match list {
+            0 => self.glyphs.len(),
+            1 => self.lines.len(),
+            2 => self.tinted.len(),
+            _ => self.numbers.len(),
+        };
+        let own = (end - count..end).map(|i| (e.start, e.voice, step, list, i));
+        self.traces.extend(own);
     }
     fn small(&mut self, c: char, x: f64, y: f64) {
         self.small.push((c, snap(x), snap(y)));
@@ -1722,6 +1840,7 @@ impl Plan {
             let x = x + 1.55 + f64::from(i) * DOT;
             self.glyph('\u{e1e7}', x, note.rest_y - 0.5);
         }
+        self.trace(event, WHOLE_EVENT, 0, 1 + usize::from(event.dotted));
     }
     fn heads(&mut self, note: &Note, up: bool, flag: bool, many: bool) {
         let event = &note.entry;
@@ -1747,6 +1866,7 @@ impl Plan {
                 left,
                 y,
             );
+            self.trace(event, step, 0, if bracket { 3 } else { 1 });
         }
         let (low, high) = (event.heads[0].0, event.heads[event.heads.len() - 1].0);
         for y in ledgers(event.rule, low, high) {
@@ -1771,14 +1891,17 @@ impl Plan {
                 };
                 self.numbers
                     .push((text, snap(x + 0.59), snap(event.rule.y(step))));
+                self.trace(event, step, 3, 1);
                 continue;
             }
             let glyph = event.face(step).glyph(event.base);
             let y = event.rule.y(step);
             if let Some(color) = event.colors.iter().find(|c| c.0 == step) {
                 self.tinted.push((glyph, snap(x + dx), snap(y), color.1));
+                self.trace(event, step, 2, 1);
             } else {
                 self.glyph(glyph, x + dx, y);
+                self.trace(event, step, 0, 1);
             }
             prior = Some(step);
         }
@@ -1807,6 +1930,7 @@ impl Plan {
                 for i in 0..event.dotted {
                     self.glyph('\u{e1e7}', x + f64::from(i) * DOT, y);
                 }
+                self.trace(event, WHOLE_EVENT, 0, usize::from(event.dotted));
                 last = Some(dot);
             }
         }
@@ -1985,6 +2109,7 @@ impl Plan {
                     let end = at(x) + if rises { 0. } else { stack };
                     if note.far.is_none() {
                         self.line(x, y, x, end, 0.12);
+                        self.trace(&note.entry, WHOLE_EVENT, 1, 1);
                     }
                     extent.stem = Some((x, end));
                     if up && rises {
@@ -2057,6 +2182,7 @@ impl Plan {
             }
             [(x, y, end)] => {
                 self.line(x, y, x, end, 0.12);
+                self.trace(entries[0], WHOLE_EVENT, 1, 1);
                 extents[0].stem = Some((x, end));
                 if up {
                     extents[0].top = end;
@@ -2070,6 +2196,7 @@ impl Plan {
                     // Fähnchen wechseln je Wert zwischen oben und unten ab.
                     let code = 0xe240 + 2 * level + u32::from(!up);
                     self.glyph(char::from_u32(code).unwrap_or(' '), x - 0.06, end);
+                    self.trace(entries[0], WHOLE_EVENT, 0, 1);
                 }
             }
             _ if entries[0].pair > 0 && notes.len() == 2 => {
@@ -2089,24 +2216,32 @@ impl Plan {
         extents
     }
     /// Number on the stem side, with a bracket unless one beam spans all.
-    fn tuplet(&mut self, notes: &[Note], extents: &[Extent], beamed: bool) {
+    /// `lift` keeps clear of an inner tuplet above and below. Returns the side.
+    fn tuplet(
+        &mut self,
+        notes: &[Note],
+        extents: &[Extent],
+        beamed: bool,
+        look: Inner,
+        lift: [f64; 2],
+    ) -> bool {
         let ups = extents.iter().filter(|e| e.up == Some(true)).count();
         let downs = extents.iter().filter(|e| e.up == Some(false)).count();
         let own = ups >= downs;
-        let above = notes[0].entry.side.unwrap_or(own);
+        let above = look.side.unwrap_or(own);
         let start = self.x(notes[0].entry.start) - 0.1;
         let end = self.x(notes[notes.len() - 1].entry.start) + 1.3;
         let middle = (start + end) / 2.;
         let edge = if above {
-            extents.iter().map(|e| e.top).fold(-2., f64::min) - 0.9
+            extents.iter().map(|e| e.top).fold(-2., f64::min) - 0.9 - lift[0]
         } else {
-            extents.iter().map(|e| e.bottom).fold(2., f64::max) + 0.9
+            extents.iter().map(|e| e.bottom).fold(2., f64::max) + 0.9 + lift[1]
         };
         // Eine Ziffer ist gut einen Linienabstand breit, der Doppelpunkt halb.
         let digits = |n: u8| n.to_string().into_bytes();
         let digit = |d: u8| char::from_u32(0xe880 + u32::from(d - b'0')).unwrap_or(' ');
         let mut label: Vec<(char, f64)> = Vec::new();
-        let (count, normal) = notes[0].entry.share;
+        let (count, normal) = look.share;
         if count > 0 {
             label.extend(digits(count).into_iter().map(|d| (digit(d), 1.1)));
             if normal > 0 {
@@ -2121,8 +2256,8 @@ impl Plan {
             x += width;
         }
         // Gegenüber dem Balken zeigt nur eine Klammer, was zusammengehört.
-        if (beamed && above == own) || notes[0].entry.open {
-            return;
+        if (beamed && above == own) || look.open {
+            return above;
         }
         let gap = if half > 0. { half + 0.4 } else { 0. };
         let hook = edge + if above { 0.7 } else { -0.7 };
@@ -2130,6 +2265,7 @@ impl Plan {
         self.line(start, edge, middle - gap, edge, 0.12);
         self.line(middle + gap, edge, end, edge, 0.12);
         self.line(end, edge, end, hook, 0.12);
+        above
     }
 }
 /// Reject invalid intervals before producing any graphics. Adjacent short
@@ -2191,7 +2327,7 @@ fn engrave_joined(
             || e.dotted > 2
             || e.base - (e.dotted as i8) < -6
             || e.ticks == 0
-            || (e.tuplet == 0 && e.ticks != written)
+            || (e.tuplet == 0 && e.ticks * bar.share.1 != written * bar.share.0)
             || e.start
                 .checked_add(e.ticks)
                 .is_none_or(|end| end > bar.ticks)
@@ -2342,6 +2478,7 @@ impl Plan {
                 next = i + 2;
             }
             let known = self.known();
+            let traced = self.traces.len();
             let all = &notes[i..next];
             let before = if i == 0 { sides[0] } else { &[] };
             let after = if next == notes.len() { sides[1] } else { &[] };
@@ -2400,6 +2537,7 @@ impl Plan {
             }
             extents.append(&mut group);
             if notes[i].entry.hidden {
+                self.traces.truncate(traced);
                 self.ghost.glyphs.extend(self.glyphs.drain(known.0..));
                 self.ghost.lines.extend(self.lines.drain(known.1..));
                 let tinted = self.tinted.drain(known.2..);
@@ -2419,7 +2557,30 @@ impl Plan {
                     next += 1;
                 }
                 let beamed = next - i > 1 && beams.contains(&(i, next));
-                self.tuplet(&notes[i..next], &extents[i..next], beamed);
+                // Innere Gruppen stehen näher an den Noten.
+                let mut lift = [0.; 2];
+                let mut from = i;
+                while from < next {
+                    let own = notes[from].entry.inner;
+                    let same = |n: &Note| n.entry.inner.map(|t| t.tuplet) == own.map(|t| t.tuplet);
+                    let more = notes[from..next].iter().take_while(|n| same(n)).count();
+                    let to = from + more;
+                    if let Some(own) = own {
+                        let beamed = more > 1 && beams.contains(&(from, to));
+                        let above =
+                            self.tuplet(&notes[from..to], &extents[from..to], beamed, own, [0.; 2]);
+                        lift[usize::from(!above)] = 1.9;
+                    }
+                    from = to;
+                }
+                let own = &notes[i].entry;
+                let look = Inner {
+                    tuplet: own.tuplet,
+                    share: own.share,
+                    open: own.open,
+                    side: own.side,
+                };
+                self.tuplet(&notes[i..next], &extents[i..next], beamed, look, lift);
             }
             i = next;
         }

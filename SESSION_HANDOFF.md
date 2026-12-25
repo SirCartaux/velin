@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- 0090: Lokale Taktarten und Teilungen in Teilungen (MS-094, MS-106). 0091: Teilen am Taktstrich, einzelne Töne wählen und in die Höhe ziehen, hellblaue Auswahl, drei Arten des Bildlaufs, Zoom ohne Neuzeichnen und Tempozeichen in der Palette.
 - 0089: Griffbilder, Griffübersicht und mitwandernde Akkordsymbole (MS-190, MS-191, MS-123). Damit ist der Abschnitt Gitarre und Tabulatur vollständig.
 - 0088: Gitarrentechniken (MS-192 bis MS-198) mit hörbaren Kurven, Tabulatur, MIDI und MusicXML. Offen bleibt die Kurve für fremde AU-Instrumente. Nächstes Paket sind Griffbilder (MS-190, MS-191, MS-123).
 - Notenlinien, Kopplung und Tabulatur (DEC-0087): `editor/rules.rs`, `editor/fret.rs`, `velin-model/src/strings.rs`, `StaffType::styled`, `Staff::type_at`, `velin_tuning::places`, `velin_layout::Rule`, `Face::Fret`, Anfragen `rule`, `strings`, `fret`, `string`, `ensemble` mit `couple`, `Main.qml` `rulePanel`, `stringPanel`, `fretKey`. Tests `writesTablatureAndStaffLines`, Matrix `ms067`, `ms071`, `ms182`, `ms183` bis `ms189`.

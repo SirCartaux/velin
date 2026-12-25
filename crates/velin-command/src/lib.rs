@@ -36,12 +36,12 @@ pub use clipboard::{MoveError, PianoClip, move_range, remove_range};
 pub use command::{CommandPreview, EditCommand};
 pub use commands::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,
-    Ensemble, InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, PitchChange,
-    RedistributeMeasuresCommand, RemoveChordHeadCommand, ReplaceKindCommand, SetClefCommand,
-    SetCreditsCommand, SetEnsembleCommand, SetEventValueCommand, SetFormCommand, SetFramesCommand,
-    SetHeadPitchCommand, SetKeyCommand, SetMarksCommand, SetMeasuresCommand, SetMetadataCommand,
-    SetMixerCommand, SetTimeSignatureKeepCountCommand, SetViewsCommand, SplitMeasureCommand,
-    TransposeCommand, TransposeIssue, TransposeOperation,
+    Ensemble, InsertEventCommand, InsertMeasureCommand, JoinMeasureCommand, LocalMeter,
+    PitchChange, RedistributeMeasuresCommand, RemoveChordHeadCommand, ReplaceKindCommand,
+    SetClefCommand, SetCreditsCommand, SetEnsembleCommand, SetEventValueCommand, SetFormCommand,
+    SetFramesCommand, SetHeadPitchCommand, SetKeyCommand, SetLocalMeterCommand, SetMarksCommand,
+    SetMeasuresCommand, SetMetadataCommand, SetMixerCommand, SetTimeSignatureKeepCountCommand,
+    SetViewsCommand, SplitMeasureCommand, TransposeCommand, TransposeIssue, TransposeOperation,
 };
 pub use error::CommandError;
 pub use group::CommandGroup;

@@ -288,9 +288,14 @@ fn fill(work: &mut Work<'_>, wanted: &Change) -> Result<bool> {
     for bar in free {
         let (mut at, end) = (work.grid.bounds()[bar], work.grid.bounds()[bar + 1]);
         work.edit.events_mut(wanted.lane, bar)?.clear();
-        let eighths = !(end - at).is_multiple_of(2 * TickGrid::EIGHTH);
+        let here = Place {
+            lane: wanted.lane,
+            slot: at,
+        };
+        let whole = work.written(here, end - at, &[])?;
+        let eighths = !whole.is_multiple_of(2 * TickGrid::EIGHTH);
         let beat = if eighths { (-3, 0) } else { (-2, 0) };
-        let size = TickGrid::value(beat.0, beat.1)?;
+        let size = work.sounding(here, TickGrid::value(beat.0, beat.1)?, &[])?;
         while at + size <= end {
             let middle = spell(6, 0)?;
             let place = Place {

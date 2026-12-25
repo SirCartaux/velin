@@ -12,6 +12,8 @@ pub struct TickGrid<'a> {
     score: &'a Score,
     bounds: Vec<usize>,
     ratios: HashMap<ObjectId, TupletRatio>,
+    /// Staves with their own meter by staff and measure.
+    shares: HashMap<(ObjectId, ObjectId), (usize, usize)>,
 }
 impl<'a> TickGrid<'a> {
     /// Ticks in a whole note.
@@ -37,11 +39,42 @@ impl<'a> TickGrid<'a> {
             bounds.push(last.checked_add(count).ok_or("Zeitüberlauf")?);
         }
         let ratios = score.tuplets.iter().map(|t| (t.id(), t.ratio)).collect();
+        let mut shares = HashMap::new();
+        for staff in score.staves() {
+            for (own, measure) in staff.measures.iter().zip(&score.measures) {
+                if own.local.is_none() {
+                    continue;
+                }
+                let share = own.share(measure.nominal()).map_err(|_| "Zeitüberlauf")?;
+                let part = |n: i64| usize::try_from(n).map_err(|_| "Zeitüberlauf");
+                let share = (part(share.numerator())?, part(share.denominator())?);
+                shares.insert((staff.id(), own.measure_id), share);
+            }
+        }
         Ok(Self {
             score,
             bounds,
             ratios,
+            shares,
         })
+    }
+    /// How a written value sounds in this measure of a staff, as numerator and
+    /// denominator. A staff with its own meter fills the common length.
+    pub fn share(&self, staff: ObjectId, measure: ObjectId) -> (usize, usize) {
+        self.shares
+            .get(&(staff, measure))
+            .copied()
+            .unwrap_or((1, 1))
+    }
+    /// Sounding beats of a staff in one measure.
+    pub fn beats_in(&self, staff: &Staff, bar: usize) -> Result<Vec<usize>> {
+        let own = staff.measures.get(bar).ok_or("Takt außerhalb des Stücks")?;
+        let Some(meter) = &own.local else {
+            return Self::beats_of(self.score, bar);
+        };
+        let (over, under) = self.share(staff.id(), own.measure_id);
+        let beats = Self::beats(meter)?.into_iter().map(|b| b * over / under);
+        Ok(beats.collect())
     }
     /// Exact number of ticks in a duration.
     pub fn ticks(time: Rational64) -> Result<usize> {
@@ -92,7 +125,12 @@ impl<'a> TickGrid<'a> {
             }
             ticks = scaled / actual;
         }
-        Ok(ticks)
+        let (over, under) = self.share(event.staff_id, event.measure_id);
+        let scaled = ticks * over;
+        if !scaled.is_multiple_of(under) {
+            return Err("Dieser Wert liegt außerhalb des Rasters der Klavieransicht.");
+        }
+        Ok(scaled / under)
     }
     /// Length of every counted beat. Eighths and shorter count in threes or
     /// pairs unless the meter names its groups.

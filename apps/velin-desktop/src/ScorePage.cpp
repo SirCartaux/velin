@@ -1,17 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ScorePage.h"
 
+#include "Halo.h"
+
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
 #include <QJsonObject>
 #include <QPainter>
 #include <QPdfWriter>
+#include <QQuickWindow>
 #include <QSaveFile>
 #include <QSvgGenerator>
 #include <QSvgRenderer>
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace {
@@ -61,17 +65,81 @@ QFont font(const QString& name, int size) {
     return result;
 }
 }  // namespace
-ScorePage::ScorePage(QQuickItem* parent) : QQuickPaintedItem(parent) {
+ScorePage::ScorePage(QQuickItem* parent)
+    : QQuickPaintedItem(parent), m_tint(new Halo(this, false)), m_glow(new Halo(this, true)) {
     setZ(-1);
+    setTransformOrigin(QQuickItem::TopLeft);
+    m_tint->setZ(1);
+    m_glow->setOpacity(0.42);
+    m_settle.setSingleShot(true);
+    m_settle.setInterval(120);
+    QObject::connect(&m_settle, &QTimer::timeout, this, [this] { settle(); });
+    // Ein ruhiger Atemzug. Kleine Änderungen lohnen kein neues Bild.
+    m_pulse.setStartValue(0.);
+    m_pulse.setEndValue(2 * std::numbers::pi);
+    m_pulse.setDuration(2600);
+    m_pulse.setLoopCount(-1);
+    QObject::connect(&m_pulse, &QVariantAnimation::valueChanged, this, [this](const QVariant& at) {
+        const auto next = 0.4 - 0.2 * std::cos(at.toDouble());
+        if (std::abs(next - m_glow->opacity()) > 0.015)
+            m_glow->setOpacity(next);
+    });
+}
+QColor ScorePage::tint(bool dark) {
+    return dark ? QColor(116, 196, 255) : QColor(58, 166, 255);
 }
 // Keep the texture bounded even for a 256-bar score. The extra space lets
 // small scrolls reuse the existing texture without repainting.
 void ScorePage::setViewport(const QRectF& view, qreal unit, const QSizeF& endless, int across) {
+    if (view.height() <= 0 || unit <= 0)
+        return;
+    const bool zooms = unit != m_wish.unit;
+    m_wish = {view, unit, endless, across};
+    // Beim Zoomen ändert sich der Maßstab viele Male je Sekunde.
+    if ((unit != m_unit || m_settle.isActive()) && width() > 0 && across == m_across &&
+        endless.isEmpty() == m_endless.isEmpty()) {
+        stretch();
+        if (zooms || !m_settle.isActive())
+            m_settle.start();
+        const auto seen = QRectF(position(), size() * scale());
+        const auto whole = view.intersected(QRectF({}, parentItem()->size()));
+        const auto part = whole.intersected(seen);
+        const auto area = [](const QRectF& box) { return box.width() * box.height(); };
+        if (scale() < 2.5 && area(part) > 0.8 * area(whole))
+            return;
+        settle(true);
+        m_settle.start();
+        return;
+    }
+    settle();
+}
+/// Legt das vorhandene Bild vergrößert dorthin, wo sein Ausschnitt jetzt steht.
+void ScorePage::stretch() {
+    const auto spot = [this](qreal unit, bool down) {
+        if (!m_endless.isEmpty())
+            return std::pair{0., 0.};
+        const auto wide = m_frame.width * unit;
+        const auto page = down ? std::round(wide * m_frame.height / m_frame.width) : wide;
+        return std::pair{page + 24, page};
+    };
+    const auto place = [&](qreal middle, qreal from, bool down) {
+        const auto next = spot(m_wish.unit, down).first;
+        const auto count = next > 0 ? std::max(0., std::floor(middle / next)) : 0.;
+        const auto local = count * spot(m_unit, down).first - from;
+        return count * next - local * m_wish.unit / m_unit;
+    };
+    setScale(m_wish.unit / m_unit);
+    setPosition({place(m_wish.view.center().x(), m_at.x(), false),
+                 place(m_wish.view.center().y(), m_at.y(), true)});
+}
+void ScorePage::settle(bool coarse) {
+    m_settle.stop();
+    const auto [view, unit, endless, across] = m_wish;
     const auto w = parentItem()->width();
     const auto h = parentItem()->height();
-    if (w <= 0 || h <= 0 || view.height() <= 0 || unit <= 0)
+    if (w <= 0 || h <= 0)
         return;
-    constexpr qreal buffer = 192;
+    const qreal buffer = coarse ? view.height() * 0.6 : 192;
     const auto fit = [](qreal from, qreal span, qreal whole, qreal room) {
         const auto extent = std::min(whole, std::ceil(span + 2 * room));
         return std::pair{std::clamp(std::floor(from - room), 0., whole - extent), extent};
@@ -82,18 +150,27 @@ void ScorePage::setViewport(const QRectF& view, qreal unit, const QSizeF& endles
         return std::clamp(from, 0., whole) >= at &&
                std::clamp(from + span, 0., whole) <= at + extent && at + extent <= whole;
     };
-    if (unit == m_unit && across == m_across && endless == m_endless &&
-        size() == QSizeF(wide, tall) && inside(view.top(), view.height(), y(), tall, h) &&
-        inside(view.left(), view.width(), x(), wide, w))
+    if (!m_coarse && unit == m_unit && across == m_across && endless == m_endless &&
+        size() == QSizeF(wide, tall) && inside(view.top(), view.height(), m_at.y(), tall, h) &&
+        inside(view.left(), view.width(), m_at.x(), wide, w)) {
+        setScale(1);
+        setPosition(m_at);
         return;
+    }
     m_unit = unit;
     const bool changed = m_endless.isEmpty() != endless.isEmpty();
     m_endless = endless;
     if (changed)
         rebuildHeads();
     m_across = across;
-    setPosition({left, top});
+    m_at = {left, top};
+    setScale(1);
+    setPosition(m_at);
     setSize({wide, tall});
+    m_coarse = coarse;
+    const auto dots = window() ? window()->effectiveDevicePixelRatio() : 1.;
+    setTextureSize(coarse ? (size() * dots / 2).toSize() : QSize());
+    rebuildHalo();
     update();
 }
 int ScorePage::barStart(int bar) const {
@@ -179,6 +256,7 @@ void ScorePage::apply(const QJsonObject& change) {
         if (index >= 0 && index < m_bars.size())
             drawPlan(index, plan.at(1).toObject());
     }
+    rebuildHalo();
     update();
 }
 void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
@@ -189,6 +267,7 @@ void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
     const auto old = std::exchange(m_geometry, bars);
     const auto oldSystems = std::exchange(m_systems, {});
     const auto oldPaths = std::exchange(m_bars, {});
+    const auto oldPlans = std::exchange(m_plans, {});
     const auto count = bars.size();
     QList<bool> same(count, false);
     m_starts.clear();
@@ -211,10 +290,13 @@ void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
     // Unveränderte Takte behalten ihr Bild.
     const auto total = m_frame.staves.size() * count;
     m_bars.resize(total);
+    m_plans.resize(total);
     for (qsizetype i = 0; i < total; ++i) {
         const auto source = i / count * old.size() + i % count;
-        if (same.at(i % count) && source < oldPaths.size())
-            m_bars[i] = oldPaths.at(source);
+        if (!same.at(i % count) || source >= oldPaths.size())
+            continue;
+        m_bars[i] = oldPaths.at(source);
+        m_plans[i] = oldPlans.value(source);
     }
     const auto rows = m_systems.size();
     m_expression.clear();
@@ -299,6 +381,7 @@ void ScorePage::setFrame(const QJsonObject& frame) {
     m_layout.clear();
     m_systems.clear();
     m_bars.clear();
+    m_plans.clear();
     m_staff.clear();
     m_staffParts.clear();
     m_expression.clear();
@@ -454,13 +537,21 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                             y + (g.at(2).toDouble() + shift) * step);
             }
             add(named("key", staff, first + k), key);
-            if (bar[QStringLiteral("changed")].toBool() && !m_frame.large && line.meter)
+            const auto meters = bar[QStringLiteral("meters")].toArray();
+            // Zählen Zeilen verschieden, nennt jede ihre eigene Taktart.
+            if (line.meter && !meters.isEmpty()) {
+                auto lineMeter = meters.at(staff).toObject();
+                lineMeter.insert(QStringLiteral("meter_x"), bar[QStringLiteral("meter_x")]);
+                if (lineMeter[QStringLiteral("changed")].toBool())
+                    add(named("meter", staff, first + k), meterPath(lineMeter, y));
+            } else if (bar[QStringLiteral("changed")].toBool() && !m_frame.large && line.meter)
                 add(named("meter", staff, first + k), meterPath(bar, y));
         }
     }
     for (int k = 0; m_frame.large && k < count; ++k) {
         const auto bar = m_geometry.at(first + k);
-        if (!bar[QStringLiteral("changed")].toBool())
+        if (!bar[QStringLiteral("changed")].toBool() ||
+            !bar[QStringLiteral("meters")].isUndefined())
             continue;
         for (const auto [from, to] : m_frame.lines) {
             QList<int> own;
@@ -636,6 +727,18 @@ void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, q
     }
     path.addPath(m_glyphs.value(glyph).translated(x, y));
 }
+/// Bundzahl einer Tabulatur ab dem Ursprung ihres Takts.
+static QPainterPath number(const QJsonArray& g, QPointF from) {
+    auto face = font(QStringLiteral("Inter"), 100);
+    face.setWeight(QFont::Medium);
+    QPainterPath text;
+    text.addText(0, 0, face, g.at(0).toString());
+    const auto box = text.boundingRect();
+    const qreal size = 1.95 * sp / 100;
+    const QTransform place(size, 0, 0, size, from.x() + g.at(1).toDouble() * sp,
+                           from.y() + g.at(2).toDouble() * sp);
+    return place.map(text.translated(-box.center()));
+}
 void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
     const auto n = m_geometry.size();
     QPainterPath path;
@@ -649,18 +752,8 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
         appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp,
                     y + g.at(2).toDouble() * sp);
     }
-    for (const auto& item : bar[QStringLiteral("numbers")].toArray()) {
-        const auto g = item.toArray();
-        auto face = font(QStringLiteral("Inter"), 100);
-        face.setWeight(QFont::Medium);
-        QPainterPath text;
-        text.addText(0, 0, face, g.at(0).toString());
-        const auto box = text.boundingRect();
-        const qreal size = 1.95 * sp / 100;
-        const QTransform place(size, 0, 0, size, x + g.at(1).toDouble() * sp,
-                               y + g.at(2).toDouble() * sp);
-        path.addPath(place.map(text.translated(-box.center())));
-    }
+    for (const auto& item : bar[QStringLiteral("numbers")].toArray())
+        path.addPath(number(item.toArray(), {x, y}));
     // Vorschläge stehen in 70 % Größe.
     for (const auto& item : bar[QStringLiteral("small")].toArray()) {
         const auto g = item.toArray();
@@ -690,6 +783,7 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
         path.cubicTo({to.x() - third, inner}, {from.x() + third, inner}, from);
         path.closeSubpath();
     }
+    m_plans[i] = bar;
     Bar own;
     own.ink = path;
     for (const auto& item : bar[QStringLiteral("tinted")].toArray()) {
@@ -1192,7 +1286,114 @@ void ScorePage::lift(const QString& name, QPointF by, bool visible) {
         m_lift = name;
         redraw();
     }
+    rebuildHalo();
     update();
+}
+void ScorePage::choose(const QVariantList& notes, const QStringList& parts, QPointF by,
+                       bool pulse) {
+    m_choice.clear();
+    for (const auto& item : notes) {
+        const auto own = item.toList();
+        if (own.size() == 5)
+            m_choice.append({own.at(0).toInt(), own.at(1).toInt(), own.at(2).toInt(),
+                             own.at(3).toInt(), own.at(4).toInt()});
+    }
+    m_chosenParts = parts;
+    m_drag = by;
+    rebuildHalo();
+    const bool shown = pulse && m_glow->isVisible();
+    if (shown && m_pulse.state() != QAbstractAnimation::Running)
+        m_pulse.start();
+    else if (!shown) {
+        m_pulse.stop();
+        m_glow->setOpacity(0.42);
+    }
+}
+/// Umrisse alles Gewählten im gemalten Ausschnitt.
+void ScorePage::rebuildHalo() {
+    QPainterPath all;
+    all.setFillRule(Qt::WindingFill);
+    const auto count = static_cast<int>(m_geometry.size());
+    const auto staves = static_cast<int>(m_frame.staves.size());
+    const QRectF limits({}, size());
+    if ((!m_choice.isEmpty() || !m_chosenParts.isEmpty()) && !limits.isEmpty() &&
+        m_plans.size() == static_cast<qsizetype>(count) * staves) {
+        const auto w = m_endless.isEmpty() ? m_frame.width * m_unit : 0.;
+        const auto h = std::round(w * m_frame.height / m_frame.width);
+        for (int page = 0; page < pages(); ++page) {
+            QTransform place;
+            place.translate(page % m_across * (w + 24) - m_at.x(),
+                            page / m_across * (h + 24) - m_at.y());
+            place.scale(m_unit, m_unit);
+            const auto seen = place.inverted().mapRect(limits);
+            if (m_endless.isEmpty() && (seen.bottom() < 0 || seen.top() > m_frame.height ||
+                                        seen.right() < 0 || seen.left() > m_frame.width))
+                continue;
+            place.translate(turn(page), 0);
+            QPainterPath own;
+            own.setFillRule(Qt::WindingFill);
+            for (int row = 0; row < m_systems.size() && !m_choice.isEmpty(); ++row) {
+                if (m_layout.at(row).page != page)
+                    continue;
+                const auto [first, bars] = m_systems.at(row);
+                for (int i = first; i < first + bars; ++i) {
+                    const auto geometry = m_geometry.at(i);
+                    const auto x = geometry[QStringLiteral("origin")].toDouble();
+                    if (geometry[QStringLiteral("right")].toDouble() < seen.left() - 60 ||
+                        x > seen.right() + 120)
+                        continue;
+                    const auto start = barStart(i);
+                    const auto end = i + 1 < count ? barStart(i + 1) : m_starts.last();
+                    for (const auto& choice : std::as_const(m_choice)) {
+                        if (choice.to <= start || choice.from >= end || choice.staff < 0 ||
+                            choice.staff >= staves || isHidden(row, choice.staff))
+                            continue;
+                        const auto y = staffY(row, choice.staff);
+                        if (y < seen.top() - 260 || y > seen.bottom() + 260)
+                            continue;
+                        outline(own, m_plans.at(choice.staff * count + i), choice, start, {x, y});
+                    }
+                }
+            }
+            own.translate(m_drag);
+            eachPart([&](const Part& part) {
+                if (part.page != page || !m_chosenParts.contains(part.name) ||
+                    (part.name == m_lift && !m_liftVisible))
+                    return;
+                own.addPath(part.name == m_lift ? part.path.translated(m_liftBy) : part.path);
+            });
+            all.addPath(place.map(own));
+        }
+    }
+    m_tint->show(all, tint(m_dark), limits);
+    m_glow->show(all, tint(m_dark), limits);
+}
+void ScorePage::outline(QPainterPath& path, const QJsonObject& plan, const Choice& choice,
+                        int start, QPointF from) {
+    const QJsonArray lists[] = {
+        plan[QStringLiteral("glyphs")].toArray(), plan[QStringLiteral("lines")].toArray(),
+        plan[QStringLiteral("tinted")].toArray(), plan[QStringLiteral("numbers")].toArray()};
+    for (const auto& item : plan[QStringLiteral("own")].toArray()) {
+        const auto own = item.toArray();
+        const int slot = start + own.at(0).toInt();
+        if (slot < choice.from || slot >= choice.to ||
+            (choice.voice >= 0 && own.at(1).toInt() != choice.voice) ||
+            (choice.step != 127 && own.at(2).toInt() != choice.step))
+            continue;
+        const auto kind = own.at(3).toInt();
+        if (kind < 0 || kind > 3)
+            continue;
+        const auto g = lists[kind].at(own.at(4).toInteger()).toArray();
+        if (kind == 3)
+            path.addPath(number(g, from));
+        else if (kind == 1)
+            stroke(path, from + QPointF(g.at(0).toDouble(), g.at(1).toDouble()) * sp,
+                   from + QPointF(g.at(2).toDouble(), g.at(3).toDouble()) * sp,
+                   g.at(4).toDouble() * sp);
+        else
+            appendGlyph(path, g.at(0).toString(), from.x() + g.at(1).toDouble() * sp,
+                        from.y() + g.at(2).toDouble() * sp);
+    }
 }
 void ScorePage::setAppearance(const QString& name, const QString& author, bool dark) {
     if (name != m_title || author != m_author) {
@@ -1201,6 +1402,7 @@ void ScorePage::setAppearance(const QString& name, const QString& author, bool d
         rebuildTitle();
     }
     m_dark = dark;
+    rebuildHalo();
     update();
 }
 void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target target) const {
@@ -1281,8 +1483,8 @@ void ScorePage::paint(QPainter* painter) {
                                        : m_endless.height() * m_unit;
     painter->setClipRect(QRectF({}, size()));
     for (int page = 0; page < pages(); ++page) {
-        const qreal left = page % m_across * (w + 24) - x();
-        const qreal top = page / m_across * (h + 24) - y();
+        const qreal left = page % m_across * (w + 24) - m_at.x();
+        const qreal top = page / m_across * (h + 24) - m_at.y();
         if (top + h <= 0 || top >= height() || left + w <= 0 || left >= width())
             continue;
         painter->save();

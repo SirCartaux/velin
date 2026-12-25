@@ -116,6 +116,133 @@ pub(super) struct Wanted {
     /// jeder Takt seine Noten.
     #[serde(default)]
     pub flow: bool,
+    /// Nur diese Zeile zählt so, die Dauer der Takte bleibt.
+    #[serde(default)]
+    pub alone: Option<usize>,
+}
+/// Eigene Taktart einer Zeile in einem Takt für den Notensatz.
+pub(super) fn local(
+    grid: &TickGrid<'_>,
+    staff: &Staff,
+    index: usize,
+) -> Result<Option<velin_layout::Meter>> {
+    let own = &staff.measures[index];
+    let Some(meter) = &own.local else {
+        return Ok(None);
+    };
+    let mut look = bar(meter, 0)?.meter();
+    let (over, under) = grid.share(staff.id(), own.measure_id);
+    look.share = (u32::try_from(over)?, u32::try_from(under)?);
+    let beats = grid.beats_in(staff, index)?.into_iter().map(u32::try_from);
+    look.groups = beats.collect::<std::result::Result<_, _>>()?;
+    Ok(Some(look))
+}
+/// Meldet einen Takt, in dem eine Zeile ihre eigene Taktart hat.
+pub(super) fn common(score: &Score, first: usize, last: usize) -> Result<()> {
+    let own = |bar: &usize| score.staves().any(|s| s.measures[*bar].local.is_some());
+    match (first..=last.min(score.measures.len() - 1)).find(own) {
+        Some(bar) => Err(format!(
+            "In Takt {} hat eine Zeile ihre eigene Taktart. Nimm diese zuerst zurück.",
+            bar + 1
+        )
+        .into()),
+        None => Ok(()),
+    }
+}
+/// Gibt einer Zeile ihre eigene Taktart. Dieselbe wie überall nimmt sie zurück.
+fn alone(
+    session: &mut DocumentSession,
+    wanted: &Wanted,
+    index: usize,
+    input: &str,
+) -> Result<Value> {
+    let score = &session.document().scores[0];
+    let staff = score
+        .staff_at(index)
+        .ok_or("Diese Notenzeile gibt es nicht.")?;
+    let last = wanted.last.max(wanted.first);
+    if last >= score.measures.len() {
+        return Err("Ungültiger Taktbereich".into());
+    }
+    if staff.source.is_some() {
+        return Err("Diese Zeile zeigt die Noten einer anderen. Wähle dort die Taktart.".into());
+    }
+    let meter = parse(input)?;
+    let plan = bar(&meter, 0)?;
+    let mut list = Vec::new();
+    let mut voices = Vec::new();
+    for index in wanted.first..=last {
+        let (own, measure) = (&staff.measures[index], &score.measures[index]);
+        let local = Some(&meter).filter(|m| *m != measure.nominal());
+        if own.local.as_ref() == local {
+            continue;
+        }
+        if measure.effective_duration() != measure.nominal().duration() {
+            return Err(format!(
+                "Takt {} ist kürzer oder länger als seine Taktart.",
+                index + 1
+            )
+            .into());
+        }
+        let events = own.voices.voices.iter().flatten();
+        if events
+            .clone()
+            .any(|e| matches!(e.kind, EventKind::Chord { .. }))
+        {
+            return Err(format!(
+                "In Takt {} stehen in dieser Zeile Noten. Eine eigene Taktart beginnt in leeren Takten.",
+                index + 1
+            )
+            .into());
+        }
+        let share = measure.nominal().duration().checked_div(meter.duration())?;
+        let part = |n: i64| usize::try_from(n).unwrap_or(0).max(1);
+        let least = TickGrid::value(TickGrid::SHORTEST, 0)? * part(share.numerator());
+        if !least.is_multiple_of(part(share.denominator())) {
+            return Err("Dieses Verhältnis der Taktarten liegt außerhalb des Zeitrasters.".into());
+        }
+        if events.count() > 0 {
+            voices.push(index);
+        }
+        list.push((staff.id(), own.measure_id, local.cloned()));
+    }
+    let changed = list.len();
+    let answer = json!({"bar":plan,"changed":changed,"released":0});
+    if changed == 0 {
+        return Ok(answer);
+    }
+    let main = velin_command::SetLocalMeterCommand::new(score.id(), list);
+    let info = main.metadata();
+    let mut steps: Vec<Box<dyn EditCommand>> = Vec::new();
+    if !voices.is_empty() {
+        // Übrige Pausen gehören zur alten Zählung.
+        let mut edit = velin_command::VoiceEdit::new(score);
+        for bar in voices {
+            for voice in 0..Lane::VOICES {
+                edit.events_mut(
+                    Lane {
+                        staff: index,
+                        voice,
+                    },
+                    bar,
+                )?
+                .clear();
+            }
+        }
+        steps.push(Box::new(edit.finish(
+            "meter.clear",
+            "Pausen entfernen",
+            "Remove rests",
+        )?));
+    }
+    steps.push(Box::new(main));
+    let group = Box::new(CommandGroup::new(info, steps)?);
+    if wanted.preview {
+        session.rehearse(group)?;
+    } else {
+        session.execute(group)?;
+    }
+    Ok(answer)
 }
 /// Verteilt die Noten auf neue Takte. Was über einen Taktstrich ragt, wird
 /// geteilt und gebunden, der letzte Takt füllt sich mit Pausen.
@@ -191,7 +318,11 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Wanted, input: &str
         last,
         preview,
         flow,
+        alone: only,
     } = *wanted;
+    if let Some(staff) = only {
+        return alone(session, wanted, staff, input);
+    }
     let score = &session.document().scores[0];
     // Ein Auftakt behält seine Länge und zeigt nur die neue Taktart.
     let mut pickup = None;
@@ -209,6 +340,7 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Wanted, input: &str
     if first > last || last >= score.measures.len() {
         return Err("Ungültiger Taktbereich".into());
     }
+    common(score, first, last)?;
     let meter = parse(input)?;
     let plan = bar(&meter, 0)?;
     if flow {
@@ -284,6 +416,7 @@ mod tests {
     const E: usize = TickGrid::EIGHTH;
     fn keep(first: usize, last: usize, preview: bool) -> Wanted {
         Wanted {
+            alone: None,
             first,
             last,
             preview,

@@ -78,6 +78,9 @@ pub(super) struct Nudge {
     pub pitch: Option<i8>,
     #[serde(default)]
     pub down: bool,
+    /// Um so viele Stufen der Tonart statt um einen Halbton.
+    #[serde(default)]
+    pub steps: i8,
     /// Beim Umschreiben nur Töne mit dem anderen Vorzeichen.
     pub flats: Option<bool>,
 }
@@ -126,6 +129,9 @@ pub(super) struct Divide {
     pub lane: Lane,
     pub slot: usize,
     pub tuplet: Option<Shape>,
+    /// Teilt nur diesen Wert, auch wenn er schon in einer Gruppe steht.
+    #[serde(default)]
+    pub nest: bool,
 }
 /// Zahl und Klammer einer Gruppe.
 #[derive(Clone, Deserialize)]
@@ -338,7 +344,7 @@ impl<'a> Work<'a> {
             },
             creation_order: self.order,
         })?;
-        event.tuplet_ids.extend(tuplet);
+        event.tuplet_ids = tuplet.map_or_else(Vec::new, |t| self.chain(t));
         self.edit.events_mut(place.lane, bar)?.push(event);
         Ok(ids)
     }
@@ -380,6 +386,61 @@ impl<'a> Work<'a> {
             .or_else(|| here().next())
             .ok_or("Auf dieser Höhe liegt kein Schlag des Sets.")?)
     }
+    /// Ende eines Werts, auch über Taktstriche hinweg.
+    fn reach(&self, place: Place, ticks: usize) -> Result<usize> {
+        // Was über den Strich reicht, zählt dort in der Taktart jenes Takts.
+        let mut left = ticks;
+        let mut end = place.slot;
+        while left > 0 && end < self.grid.end() {
+            let here = Place { slot: end, ..place };
+            let limit = self.grid.bounds()[self.grid.locate(end)?.0 + 1];
+            let (over, under) = self.share(here)?;
+            if left * over <= (limit - end) * under {
+                end += self.sounding(here, left, &[])?;
+                left = 0;
+            } else {
+                left -= self.written(here, limit - end, &[])?;
+                end = limit;
+            }
+        }
+        Ok(end + left)
+    }
+    /// Pausen eines Zeitraums weichen, was davor und dahinter bleibt, steht
+    /// weiter als Pause da. Pausen in Teilungen gehören zu ihrer Gruppe.
+    pub fn yield_rests(&mut self, lane: Lane, from: usize, to: usize) -> Result<()> {
+        if to > self.grid.end() {
+            return Err("Zu wenig Platz am Ende. Hänge zuerst Takte an.".into());
+        }
+        if from >= to {
+            return Ok(());
+        }
+        for bar in self.grid.locate(from)?.0..=self.grid.locate(to - 1)?.0 {
+            for (start, end, event) in self.spans(lane, bar)? {
+                let rest = matches!(event.kind, EventKind::Rest(_)) && event.tuplet_ids.is_empty();
+                if !rest || start >= to || end <= from || self.gone.contains(&event.id()) {
+                    continue;
+                }
+                let id = event.id();
+                self.gone.push(id);
+                self.edit.events_mut(lane, bar)?.retain(|e| e.id() != id);
+                for (mut at, end, late) in [(start, from, false), (to, end, true)] {
+                    if at >= end {
+                        continue;
+                    }
+                    let here = Place { lane, slot: at };
+                    let mut parts = split(self.written(here, end - at, &[])?, false)?;
+                    if late {
+                        parts.reverse();
+                    }
+                    for part in parts {
+                        self.put(Place { lane, slot: at }, part, &[], None)?;
+                        at += self.sounding(here, TickGrid::value(part.0, part.1)?, &[])?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
     /// Setzt einen Wert ein. An Taktstrichen wird er geteilt und gebunden.
     fn put_long(
         &mut self,
@@ -388,7 +449,8 @@ impl<'a> Work<'a> {
         pitches: &[WrittenPitch],
         held: Vec<ObjectId>,
     ) -> Result<()> {
-        let end = place.slot + TickGrid::value(value.0, value.1)?;
+        let end = self.reach(place, TickGrid::value(value.0, value.1)?)?;
+        self.yield_rests(place.lane, place.slot, end)?;
         self.put_span(place, end, Some(value), pitches, held)
     }
     /// Füllt eine Zeitspanne mit gebundenen Werten.
@@ -407,10 +469,11 @@ impl<'a> Work<'a> {
         let mut at = slot;
         while at < end {
             let limit = self.grid.bounds()[self.grid.locate(at)?.0 + 1].min(end);
+            let here = Place { lane, slot: at };
             let whole = value.filter(|_| at == slot && limit == end);
             let mut parts = match whole {
                 Some(value) => vec![value],
-                None => split(limit - at, true)?,
+                None => split(self.written(here, limit - at, &[])?, true)?,
             };
             // Vor dem Taktstrich stehen die kurzen Werte zuerst.
             if limit < end {
@@ -424,7 +487,7 @@ impl<'a> Work<'a> {
                     self.edit.tie(first, second, self.order)?;
                 }
                 held = heads;
-                at += TickGrid::value(part.0, part.1)?;
+                at += self.sounding(next, TickGrid::value(part.0, part.1)?, &[])?;
             }
         }
         Ok(())
@@ -512,14 +575,19 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
         let shape = insert.tuplet.or(insert.triplet.then_some(TRIPLET));
         let pitches: Vec<_> = written.into_iter().collect();
         if insert.push {
-            super::time::open(work, place.lane, place.slot, room(value, shape)?)?;
+            super::time::open(
+                work,
+                place.lane,
+                place.slot,
+                room(work, place, value, shape)?,
+            )?;
         }
         set(work, place, value, shape, &pitches)
     })
 }
 /// Zeit für einen Wert oder die ganze Teilung, die er beginnt.
-fn room(value: (i8, u8), shape: Option<Shape>) -> Result<usize> {
-    let ticks = TickGrid::value(value.0, value.1)?;
+fn room(work: &Work<'_>, place: Place, value: (i8, u8), shape: Option<Shape>) -> Result<usize> {
+    let ticks = work.sounding(place, TickGrid::value(value.0, value.1)?, &[])?;
     Ok(match shape {
         Some(shape) => usize::from(shape.0) * shrink(ticks, shape)?,
         None => ticks,
@@ -535,6 +603,19 @@ pub(super) fn set(
     pitches: &[WrittenPitch],
 ) -> Result<()> {
     let concert = work.concert(place.lane, place.slot);
+    // Eine freie Pause macht dem neuen Wert Platz, auch wenn er länger ist.
+    if let Some(event) = work.at(place.lane, place.slot)?
+        && !pitches.is_empty()
+        && matches!(event.kind, EventKind::Rest(_))
+        && event.tuplet_ids.is_empty()
+        && (shape.is_some() || (event.base_value.exponent(), event.dots.count()) != value)
+    {
+        let end = match shape {
+            Some(_) => place.slot + room(work, place, value, shape)?,
+            None => work.reach(place, TickGrid::value(value.0, value.1)?)?,
+        };
+        work.yield_rests(place.lane, place.slot, end)?;
+    }
     let Some(event) = work.at(place.lane, place.slot)? else {
         return match shape {
             Some(shape) => start_tuplet(work, place, value, shape, pitches),
@@ -619,7 +700,15 @@ pub(super) fn strike(session: &mut DocumentSession, wanted: &super::kit::Strike)
         }
         work.wanted = chosen.iter().map(|s| s.id()).collect();
         let value = (wanted.length, wanted.dotted);
-        let length = TickGrid::value(value.0, value.1)?;
+        let lane = Lane {
+            staff: wanted.staff,
+            voice: 0,
+        };
+        let place = Place {
+            lane,
+            slot: wanted.slot,
+        };
+        let length = work.sounding(place, TickGrid::value(value.0, value.1)?, &[])?;
         let length = match wanted.tuplet {
             Some(shape) => shrink(length, shape)?,
             None => length,
@@ -772,7 +861,12 @@ pub(super) fn enter(session: &mut DocumentSession, wanted: &Enter) -> Result<()>
         let value = (wanted.length, wanted.dotted);
         let shape = wanted.tuplet.or(wanted.triplet.then_some(TRIPLET));
         if wanted.push {
-            super::time::open(work, place.lane, place.slot, room(value, shape)?)?;
+            super::time::open(
+                work,
+                place.lane,
+                place.slot,
+                room(work, place, value, shape)?,
+            )?;
         }
         if let Some(event) = work.at(place.lane, place.slot)? {
             let id = event.id();
@@ -822,7 +916,8 @@ fn start_tuplet(
     if dotted > 0 {
         return Err(format!("Eine {name} beginnt mit einem Wert ohne Punkt.").into());
     }
-    let part = shrink(TickGrid::value(length, 0)?, shape)?;
+    let part = work.sounding(place, TickGrid::value(length, 0)?, &[])?;
+    let part = shrink(part, shape)?;
     let end = slot + usize::from(shape.0) * part;
     let bar = work.grid.locate(slot)?.0;
     if end > work.grid.bounds()[bar + 1] {
@@ -832,7 +927,7 @@ fn start_tuplet(
         let text = format!("Zu wenig Platz für eine {name} bis zum nächsten Einsatz.");
         return Err(text.into());
     }
-    let group = work.group(place, end, length, shape)?;
+    let group = work.group(place, end, length, shape, None)?;
     for i in 0..usize::from(shape.0) {
         let place = Place {
             lane,
@@ -845,8 +940,15 @@ fn start_tuplet(
 }
 impl Work<'_> {
     /// Neue Gruppe von einem Einsatz bis `end`.
-    fn group(&mut self, place: Place, end: usize, unit: i8, shape: Shape) -> Result<ObjectId> {
-        let tuplet = Tuplet::new(
+    fn group(
+        &mut self,
+        place: Place,
+        end: usize,
+        unit: i8,
+        shape: Shape,
+        parent: Option<ObjectId>,
+    ) -> Result<ObjectId> {
+        let mut tuplet = Tuplet::new(
             id()?,
             self.line(place.lane)?.id(),
             place.lane.number()?,
@@ -855,9 +957,56 @@ impl Work<'_> {
             TupletRatio::new(shape.1, shape.0)?,
             NoteValue::new(unit)?,
         );
+        tuplet.parent = parent;
         let id = tuplet.id();
         self.edit.tuplets.push(tuplet);
         Ok(id)
+    }
+    /// Eine Gruppe mit allen, in denen sie liegt, die äußerste zuerst.
+    pub fn chain(&self, group: ObjectId) -> Vec<ObjectId> {
+        let mut all = vec![group];
+        while let Some(parent) = all.last().and_then(|id| {
+            let own = self.edit.tuplets.iter().find(|t| t.id() == *id);
+            own.and_then(|t| t.parent)
+        }) {
+            all.push(parent);
+        }
+        all.reverse();
+        all
+    }
+    /// Anteil der eigenen Taktart einer Zeile an einer Stelle.
+    pub fn share(&self, at: Place) -> Result<(usize, usize)> {
+        let line = self.line(at.lane)?;
+        let bar = self.grid.locate(at.slot)?.0;
+        Ok(self.grid.share(line.id(), line.measures[bar].measure_id))
+    }
+    /// Verkürzung aller genannten Gruppen als Zähler und Nenner.
+    fn factor(&self, at: Place, chain: &[ObjectId]) -> Result<(usize, usize)> {
+        let own = self.edit.tuplets.iter().filter(|t| chain.contains(&t.id()));
+        Ok(own.fold(self.share(at)?, |f, t| {
+            let (normal, actual) = (t.ratio.normal(), t.ratio.actual());
+            (f.0 * usize::from(normal), f.1 * usize::from(actual))
+        }))
+    }
+    /// Klingende Länge eines geschriebenen Werts in diesen Gruppen.
+    pub fn sounding(&self, at: Place, ticks: usize, chain: &[ObjectId]) -> Result<usize> {
+        let (over, under) = self.factor(at, chain)?;
+        let scaled = ticks * over;
+        if !scaled.is_multiple_of(under) {
+            return Err(
+                "Möglich sind Teilungen durch 2, 3, 5, 7 und 9 bis zu kurzen Werten.".into(),
+            );
+        }
+        Ok(scaled / under)
+    }
+    /// Geschriebene Länge zu einer klingenden.
+    pub fn written(&self, at: Place, ticks: usize, chain: &[ObjectId]) -> Result<usize> {
+        let (over, under) = self.factor(at, chain)?;
+        let scaled = ticks * under;
+        if !scaled.is_multiple_of(over) {
+            return Err("Diese Dauer braucht mehr als einen Notenwert.".into());
+        }
+        Ok(scaled / over)
     }
 }
 
@@ -872,19 +1021,38 @@ pub(super) fn divide(session: &mut DocumentSession, wanted: Divide) -> Result<()
             slot: wanted.slot,
         })?;
         let (bar, _) = work.grid.locate(wanted.slot)?;
-        let old = event.tuplet_ids.first().copied();
+        let old = event.tuplet_ids.last().copied();
         let own = old.and_then(|group| shape_of(work.score, group));
         let shape = wanted.tuplet.or(own.is_none().then_some(TRIPLET));
-        let shape = shape.filter(|s| own != Some(*s));
+        let shape = shape.filter(|s| wanted.nest || own != Some(*s));
+        let spans = work.spans(lane, bar)?;
+        let of = |group: ObjectId| {
+            let own = spans
+                .iter()
+                .filter(move |s| s.2.tuplet_ids.contains(&group));
+            own.collect::<Vec<_>>()
+        };
+        let sounds = |s: &&&(usize, usize, &Event)| matches!(s.2.kind, EventKind::Chord { .. });
+        // Stehen weitere Töne in der Gruppe, teilt sich nur dieser eine Wert.
+        let crowded = old.is_some_and(|g| {
+            of(g)
+                .iter()
+                .filter(|s| s.2.id() != event.id())
+                .any(|s| sounds(&s))
+        });
+        let nest = old.is_some() && shape.is_some() && (wanted.nest || crowded);
+        if nest && event.tuplet_ids.len() > 1 {
+            return Err("Mehr als zwei Ebenen von Teilungen gibt es hier nicht.".into());
+        }
+        let old = old.filter(|_| !nest);
+        // Gruppen, in denen das Ergebnis weiterhin liegt.
+        let outer = match (nest, event.tuplet_ids.split_last()) {
+            (false, Some((_, rest))) => rest.to_vec(),
+            _ => event.tuplet_ids.clone(),
+        };
         let (keep, start, total) = if let Some(group) = old {
-            let spans = work.spans(lane, bar)?;
-            let members: Vec<_> = spans
-                .iter()
-                .filter(|s| s.2.tuplet_ids.contains(&group))
-                .collect();
-            let mut notes = members
-                .iter()
-                .filter(|s| matches!(s.2.kind, EventKind::Chord { .. }));
+            let members = of(group);
+            let mut notes = members.iter().filter(sounds);
             let keep = notes.next().unwrap_or(&members[0]).2.id();
             if notes.next().is_some() {
                 let name = named(own.unwrap_or(TRIPLET));
@@ -897,34 +1065,36 @@ pub(super) fn divide(session: &mut DocumentSession, wanted: Divide) -> Result<()
             (event.id(), wanted.slot, work.grid.duration(event)?)
         };
         let place = Place { lane, slot: start };
+        let written = work.written(place, total, &outer)?;
         let (value, group) = if let Some(shape) = shape {
             let units = (TickGrid::SHORTEST..=TickGrid::LONGEST).rev();
             let mut units = units.filter(|n| {
-                TickGrid::value(*n, 0).is_ok_and(|t| t * usize::from(shape.1) == total)
+                TickGrid::value(*n, 0).is_ok_and(|t| t * usize::from(shape.1) == written)
             });
             let unit = units.next().ok_or_else(|| {
                 let (actual, normal) = shape;
                 format!("Diese Dauer lässt sich nicht in {actual} statt {normal} Werte teilen.")
             })?;
-            let group = work.group(place, start + total, unit, shape)?;
+            let group = work.group(place, start + total, unit, shape, outer.last().copied())?;
             ((unit, 0), Some(group))
         } else {
-            let [value] = split(total, true)?[..] else {
+            let [value] = split(written, true)?[..] else {
                 return Err("Diese Dauer braucht mehr als einen Notenwert.".into());
             };
             (value, None)
         };
+        let chain = group.map_or(outer, |g| work.chain(g));
         let offset = work.grid.locate(start)?.1;
         let events = work.edit.events_mut(lane, bar)?;
         events.retain(|e| e.id() == keep || !old.is_some_and(|o| e.tuplet_ids.contains(&o)));
         for event in events.iter_mut().filter(|e| e.id() == keep) {
-            event.tuplet_ids = group.into_iter().collect();
+            event.tuplet_ids.clone_from(&chain);
             event.offset = offset;
             event.base_value = NoteValue::new(value.0)?;
             event.dots = Dots::new(value.1)?;
         }
         if let Some(shape) = shape {
-            let part = shrink(TickGrid::value(value.0, 0)?, shape)?;
+            let part = work.sounding(place, TickGrid::value(value.0, 0)?, &chain)?;
             for i in 1..usize::from(shape.0) {
                 let slot = start + i * part;
                 work.put(Place { lane, slot }, value, &[], group)?;
@@ -946,10 +1116,7 @@ pub(super) fn number(session: &mut DocumentSession, wanted: &Number) -> Result<(
             lane: wanted.lane,
             slot: wanted.slot,
         })?;
-        let group = event
-            .tuplet_ids
-            .first()
-            .ok_or("Hier steht keine Teilung.")?;
+        let group = event.tuplet_ids.last().ok_or("Hier steht keine Teilung.")?;
         let mut all = work.edit.tuplets.iter_mut();
         let own = all.find(|t| t.id() == *group).ok_or("Die Teilung fehlt.")?;
         if let Some(format) = wanted.number {
@@ -1100,10 +1267,11 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
         let mut ticks = TickGrid::value(resize.length, resize.dotted)?;
         let bar = work.grid.locate(place.slot)?.0;
         let spans = work.spans(place.lane, bar)?;
-        if let Some(&group) = event.tuplet_ids.first() {
+        if let Some(&group) = event.tuplet_ids.last() {
             let shape = shape_of(work.score, group).ok_or("Die Teilung fehlt.")?;
             let name = named(shape);
-            ticks = shrink(ticks, shape)?;
+            let chain = event.tuplet_ids.clone();
+            ticks = work.sounding(place, ticks, &chain)?;
             let members = spans.iter().filter(|s| s.2.tuplet_ids.contains(&group));
             let end = members.clone().map(|s| s.1).max().unwrap_or(place.slot);
             let stop = place.slot + ticks;
@@ -1113,6 +1281,9 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
                 if !matches!(span.2.kind, EventKind::Rest(_)) {
                     let text = format!("Zu wenig Platz bis zum nächsten Ton der {name}.");
                     return Err(text.into());
+                }
+                if span.2.tuplet_ids != chain {
+                    return Err("Fasse zuerst die innere Teilung zusammen.".into());
                 }
                 gone.push(span.2.id());
                 free = free.max(span.1);
@@ -1125,10 +1296,7 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
                 .retain(|e| !gone.contains(&e.id()));
             // Freie Zeit in der Gruppe bleibt als Pause sichtbar.
             let mut at = stop;
-            let mut parts = split(
-                (free - stop) / usize::from(shape.1) * usize::from(shape.0),
-                false,
-            )?;
+            let mut parts = split(work.written(place, free - stop, &chain)?, false)?;
             parts.reverse();
             for part in parts {
                 let slot = Place {
@@ -1136,36 +1304,53 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
                     slot: at,
                 };
                 work.put(slot, part, &[], Some(group))?;
-                at += shrink(TickGrid::value(part.0, part.1)?, shape)?;
+                at += work.sounding(place, TickGrid::value(part.0, part.1)?, &chain)?;
             }
         } else {
-            let stop = place.slot + ticks;
-            // Pausen weichen, was von ihnen übrig ist, bleibt sichtbar.
-            let mut gone = vec![event.id()];
-            let mut free = stop;
-            for span in spans.iter().filter(|s| s.0 > place.slot && s.0 < stop) {
-                if matches!(span.2.kind, EventKind::Rest(_)) && span.2.tuplet_ids.is_empty() {
-                    gone.push(span.2.id());
-                    free = free.max(span.1);
-                }
-            }
-            if stop > work.grid.bounds()[bar + 1]
-                || !work.is_free(place.lane, place.slot, stop, &gone)?
-            {
-                return Err("Zu wenig Platz bis zum nächsten Einsatz oder Taktstrich.".into());
-            }
-            gone.remove(0);
-            work.edit
-                .events_mut(place.lane, bar)?
-                .retain(|e| !gone.contains(&e.id()));
-            let mut at = stop;
-            for part in split(free - stop, false)?.into_iter().rev() {
-                let slot = Place {
-                    lane: place.lane,
-                    slot: at,
+            let mut stop = work.reach(place, ticks)?;
+            let own = place.slot + work.grid.duration(event)?;
+            if stop > own {
+                // Ein übergebundener Rest derselben Töne geht im neuen Wert auf.
+                let known: Vec<ObjectId> = match &event.kind {
+                    EventKind::Chord { heads } => {
+                        heads.iter().flat_map(|h| work.edit.chain(h.id())).collect()
+                    }
+                    EventKind::Rest(_) => Vec::new(),
                 };
-                work.put(slot, part, &[], None)?;
-                at += TickGrid::value(part.0, part.1)?;
+                let mut at = own;
+                while at < stop && at < work.grid.end() {
+                    let next = Place { slot: at, ..place };
+                    let Some(tail) = work.at(place.lane, at)?.filter(|e| match &e.kind {
+                        EventKind::Chord { heads } => {
+                            e.tuplet_ids.is_empty() && heads.iter().all(|h| known.contains(&h.id()))
+                        }
+                        EventKind::Rest(_) => false,
+                    }) else {
+                        break;
+                    };
+                    let id = tail.id();
+                    at += work.grid.duration(tail)?;
+                    work.gone.push(id);
+                    let bar = work.grid.locate(next.slot)?.0;
+                    work.edit
+                        .events_mut(place.lane, bar)?
+                        .retain(|e| e.id() != id);
+                }
+                work.yield_rests(place.lane, own, stop)?;
+            }
+            if !work.is_free(place.lane, place.slot, stop, &[event.id()])? {
+                return Err("Zu wenig Platz bis zum nächsten Einsatz.".into());
+            }
+            if stop > work.grid.bounds()[bar + 1] {
+                // Über den Taktstrich hinweg wird der Wert geteilt und gebunden.
+                let item = super::phrase::Item {
+                    start: place.slot,
+                    end: std::mem::take(&mut stop),
+                    event: event.clone(),
+                };
+                super::phrase::take(work, place.lane, std::slice::from_ref(&item))?;
+                super::phrase::lay(work, place.lane, item, false)?;
+                return Ok(());
             }
         }
         let event = work.event_mut(place)?;
@@ -1213,7 +1398,9 @@ fn respelled(pitch: WrittenPitch) -> Result<WrittenPitch> {
 }
 /// Verschiebt um einen Halbton oder schreibt denselben Klang anders.
 pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool) -> Result<()> {
-    let names = if respell {
+    let names = if wanted.steps != 0 {
+        ("note.set_pitch", "Tonhöhe ändern", "Change pitch")
+    } else if respell {
         ("note.respell", "Enharmonisch umschreiben", "Respell")
     } else {
         (
@@ -1247,9 +1434,22 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
                         if respell {
                             return Err("Schläge haben nur eine Schreibweise.".into());
                         }
-                        let next = beside(kit, head, wanted.down)?;
-                        work.wanted = vec![next.id()];
-                        concert.show(spell(next.height(), 0)?)?
+                        if wanted.steps == 0 {
+                            let next = beside(kit, head, wanted.down)?;
+                            work.wanted = vec![next.id()];
+                            concert.show(spell(next.height(), 0)?)?
+                        } else {
+                            let goal = height(concert, head) + i32::from(wanted.steps);
+                            let goal = nearest(kit, goal, wanted.steps < 0)?;
+                            concert.show(spell(i8::try_from(goal)?, 0)?)?
+                        }
+                    } else if wanted.steps != 0 {
+                        // Eine Stufe weiter bleibt der Ton in der Tonart.
+                        let own = height(concert, head);
+                        let goal = own + i32::from(wanted.steps);
+                        let at = |height: i32| key[height.rem_euclid(7) as usize];
+                        let sign = shown(concert, head).alteration().numerator() as i8;
+                        spell(i8::try_from(goal)?, sign - at(own) + at(goal))?
                     } else if respell {
                         let own = shown(concert, head);
                         let sign = own.alteration().numerator().signum();
@@ -1427,7 +1627,44 @@ pub(super) fn erase(session: &mut DocumentSession, place: Place, pitch: Option<i
             });
         }
         let id = event.id();
-        let group = event.tuplet_ids.first().copied();
+        let group = event.tuplet_ids.last().copied();
+        if let [outer, .., inner] = event.tuplet_ids[..] {
+            let spans = work.spans(place.lane, bar)?;
+            let others = |group: ObjectId| {
+                let own = spans
+                    .iter()
+                    .filter(move |s| s.2.tuplet_ids.contains(&group));
+                own.filter(|s| s.2.id() != id && matches!(s.2.kind, EventKind::Chord { .. }))
+                    .count()
+            };
+            if others(outer) == 0 {
+                work.edit
+                    .events_mut(place.lane, bar)?
+                    .retain(|e| !e.tuplet_ids.contains(&outer));
+                return Ok(());
+            }
+            if others(inner) == 0 {
+                // Die leere innere Gruppe wird eine Pause der äußeren.
+                let own: Vec<_> = spans
+                    .iter()
+                    .filter(|s| s.2.tuplet_ids.contains(&inner))
+                    .collect();
+                let (start, end) = (own[0].0, own[own.len() - 1].1);
+                let parent = event.tuplet_ids[event.tuplet_ids.len() - 2];
+                let chain = work.chain(parent);
+                let parts = split(work.written(place, end - start, &chain)?, false)?;
+                work.edit
+                    .events_mut(place.lane, bar)?
+                    .retain(|e| !e.tuplet_ids.contains(&inner));
+                let mut at = start;
+                for part in parts {
+                    let slot = Place { slot: at, ..place };
+                    work.put(slot, part, &[], Some(parent))?;
+                    at += work.sounding(place, TickGrid::value(part.0, part.1)?, &chain)?;
+                }
+                return Ok(());
+            }
+        }
         let events = work.edit.events_mut(place.lane, bar)?;
         let Some(group) = group else {
             events.retain(|e| e.id() != id);

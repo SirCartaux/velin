@@ -63,7 +63,7 @@ pub(super) fn heads(event: &Event) -> &[NoteHead] {
     }
 }
 /// Alle Einsätze der Auswahl in Zeitfolge.
-fn chosen(work: &Work<'_>, lane: Lane, first: usize, last: usize) -> Result<Vec<Item>> {
+pub(super) fn chosen(work: &Work<'_>, lane: Lane, first: usize, last: usize) -> Result<Vec<Item>> {
     let last = last.max(first);
     let mut items = Vec::new();
     for bar in work.grid.locate(first)?.0..=work.grid.locate(last)?.0 {
@@ -126,13 +126,19 @@ fn lay_at(
     while at < end {
         let (bar, offset) = work.grid.locate(at)?;
         let limit = cut(at, work.grid.bounds()[bar + 1].min(end));
-        if keeps && limit == end && at == start {
+        let here = Place { lane, slot: at };
+        // In einem Takt mit eigener Taktart dauert derselbe Wert anders.
+        let same = work.share(here)? == work.grid.share(event.staff_id, event.measure_id);
+        if !same && !event.tuplet_ids.is_empty() {
+            return Err("Eine Teilung bleibt in Takten derselben eigenen Taktart.".into());
+        }
+        if keeps && same && limit == end && at == start {
             event.measure_id = work.line(lane)?.measures[bar].measure_id;
             event.offset = offset;
             work.edit.events_mut(lane, bar)?.push(event);
             return Ok(held);
         }
-        let mut parts = split(limit - at, !pitches.is_empty())?;
+        let mut parts = split(work.written(here, limit - at, &[])?, !pitches.is_empty())?;
         if limit < end {
             parts.reverse();
         }
@@ -151,7 +157,7 @@ fn lay_at(
                 }
                 held = next;
             }
-            at += TickGrid::value(part.0, part.1)?;
+            at += work.sounding(here, TickGrid::value(part.0, part.1)?, &[])?;
         }
     }
     Ok(held)
@@ -196,29 +202,31 @@ fn regroup(work: &mut Work<'_>, lane: Lane, first: usize, last: usize) -> Result
         let last = work.grid.locate(item.end - 1)?.0;
         for bar in work.grid.locate(item.start)?.0..=last {
             let start = work.grid.bounds()[bar];
+            let share = work.share(Place { lane, slot: start })?;
             let mut at = start;
-            for length in TickGrid::beats_of(work.score, bar)? {
-                beats.push((at, start));
+            for length in work.grid.beats_in(work.line(lane)?, bar)? {
+                beats.push((at, start, share));
                 at += length;
             }
         }
-        beats.push((work.grid.bounds()[last + 1], 0));
+        beats.push((work.grid.bounds()[last + 1], 0, (1, 1)));
         let cut = |at: usize, limit: usize| {
             let next = beats.partition_point(|b| b.0 <= at);
             let stop = beats[next.min(beats.len() - 1)].0;
             if limit <= stop {
                 return limit;
             }
-            let (beat, bar) = beats[next.saturating_sub(1)];
+            let (beat, bar, (over, under)) = beats[next.saturating_sub(1)];
             if beat != at {
                 return stop;
             }
             // Längere Werte beginnen nur auf einem Vielfachen ihrer Größe.
             let fits = |end: usize| {
-                let ticks = end - at;
+                let ticks = (end - at) * under / over;
+                let into = (at - bar) * under / over;
                 split(ticks, true).is_ok_and(|parts| {
                     parts.len() == 1
-                        && (at - bar).is_multiple_of(match parts[0].1 {
+                        && into.is_multiple_of(match parts[0].1 {
                             0 => ticks,
                             _ => ticks / 3 * 4,
                         })

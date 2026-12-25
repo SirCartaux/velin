@@ -759,6 +759,20 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Die Übersicht ist ein eigener Rahmen. Ihr Inhalt entsteht aus den Griffbildern und wird nicht gespeichert. Sie zeigt Symbol und Griff zusammen nur einmal.
 - Beim Transponieren nach festem Intervall wandern Akkordsymbole und Griffbilder der gewählten Stellen mit, abschaltbar im Dialog. Ein üblicher Griff wird zum üblichen Griff des neuen Akkords, ein eigener verschiebt sich auf dem Griffbrett. Damit nichts doppelt wandert, folgen sie nur der ersten Stimme der obersten Zeile. Tonstufen lassen Symbole unverändert.
 
+## DEC-0090 · Lokale Taktarten und innere Teilungen
+
+- Eine Zeile darf in einem leeren, regulären Takt eine eigene Taktart tragen. Der Takt dauert für alle gleich lang, ihre Werte werden im Verhältnis beider Taktarten gestreckt. Metronom, Swing und Betonung folgen der gemeinsamen Taktart.
+- Dieselbe Taktart wie die gemeinsame hebt die eigene auf. Gemeinsame Taktwechsel, Teilen und Verbinden bleiben gesperrt, solange eine eigene besteht.
+- Eine Teilung darf genau eine weitere Ebene enthalten. Bedient wird immer die innerste, ihre Zahl steht näher an den Noten.
+
+## DEC-0091 · Auswahl, Ziehen und Bildlauf
+
+- Ein Wert, der über den Taktstrich reicht, wird beim Schreiben, Verlängern und Verschieben in der Zeit geteilt und gebunden. Freie Pausen weichen, fremde Noten bleiben unangetastet.
+- Farbe gibt es nur auf dem Blatt und nur für Gewähltes. Der Notensatz nennt zu jedem Kopf, Hals, Fähnchen, Punkt und Vorzeichen den Besitzer, darüber liegt eine eigene kleine Fläche in Hellblau und eine mit weichem Schein. Der Notentext wird dafür nicht neu gezeichnet. Der Schein ändert nur seine Deckkraft, ruht ohne Animationen und bei inaktivem Fenster und erscheint in keinem Export.
+- Im Akkord zählt der Ton unter dem Zeiger. Nach oben und unten zieht die Note um Stufen der Tonart. In eine andere Zeile wechselt sie erst zwischen deren Linien. Seitwärts wandert immer der ganze Akkord.
+- Beim Zoomen vergrößert die Grafikkarte das fertige Bild, scharf gezeichnet wird 120 ms nach der letzten Änderung. Kommt mitten in der Bewegung neue Fläche ins Bild, entsteht sie zuerst in halber Auflösung.
+- Beim Springen beginnt das Bild am rechten Rand neu links, auf Seiten rückt das nächste System nach oben. Wer selbst blättert, behält seinen Ausschnitt anderthalb Sekunden lang.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -119,6 +119,7 @@ impl Editor {
         self.at_once("Taktlänge ändern", |editor| {
             let score = &editor.session.document().scores[0];
             let own = score.measures.get(bar).ok_or(PLACE)?;
+            meter::common(score, bar, bar)?;
             if !text.trim().is_empty() && !own.is_pickup() {
                 let (grid, end) = (TickGrid::new(score)?, length(text)?);
                 let mut late = Vec::new();
@@ -152,6 +153,7 @@ impl Editor {
             if offset == Rational64::ZERO {
                 return Err("Setze den Cursor in den Takt, dorthin, wo er enden soll.".into());
             }
+            meter::common(score, bar, bar)?;
             let command =
                 SplitMeasureCommand::new(score.id(), score.measures[bar].id(), offset, id()?);
             editor
@@ -170,6 +172,7 @@ impl Editor {
             else {
                 return Err("Danach folgt kein Takt mehr.".into());
             };
+            meter::common(score, bar, bar + 1)?;
             let length = own
                 .effective_duration()
                 .checked_add(next.effective_duration())?;
