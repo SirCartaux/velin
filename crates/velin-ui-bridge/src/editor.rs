@@ -5,6 +5,7 @@ mod bars;
 mod beams;
 mod block;
 mod braille;
+mod chords;
 mod clean;
 mod clefs;
 mod compare;
@@ -180,6 +181,9 @@ enum Request {
         /// Tempo in Schlägen je Minute, leer ohne Angabe.
         #[serde(default)]
         tempo: String,
+        /// Schreibweise der Akkordsymbole, wie zuletzt gewählt.
+        #[serde(default)]
+        chords: Option<chords::Wish>,
     },
     /// Verteilt eine Zeile oder fasst mehrere zusammen.
     Arrange(arrange::Arrange),
@@ -281,6 +285,8 @@ enum Request {
     },
     /// Papier, Notengröße und Rand.
     Paging(Box<place::Paging>),
+    /// Schreibweise der Akkordsymbole.
+    Chords(chords::Wish),
     /// Eigener Raum vor einer Note, in Takten oder über einem System.
     Room(spaces::Room),
     /// Zeigt ein Instrument auch in Systemen, in denen es schweigt.
@@ -450,6 +456,8 @@ enum Request {
     Strings(fret::Wish),
     /// Bund auf einer Saite.
     Fret(fret::Press),
+    /// Schrägstrich mit Rhythmus.
+    Strum(look::Strum),
     /// Griffbild an einer Stelle.
     Grip(grip::Wish),
     /// Vorschläge für ein Griffbild.
@@ -844,6 +852,7 @@ impl Editor {
                 author,
                 pickup,
                 tempo,
+                chords,
             } => {
                 if ensemble.is_empty() {
                     ensemble.push("piano".to_owned());
@@ -882,6 +891,9 @@ impl Editor {
                 }
                 if !pickup.trim().is_empty() && !music {
                     steps.push(json!({"op":"pickup","text":pickup}));
+                }
+                if let Some(own) = chords.filter(|_| template.is_none()) {
+                    own.apply(&mut created.session)?;
                 }
                 for step in steps {
                     created.edit(serde_json::from_value(step)?)?;
@@ -992,6 +1004,7 @@ impl Editor {
                 place::breaks(&mut self.session, &self.lens, &list)?;
             }
             Request::Room(wish) => spaces::change(&mut self.session, &self.lens, &wish)?,
+            Request::Chords(wish) => wish.apply(&mut self.session)?,
             Request::Paging(wish) => place::paging(&mut self.session, &self.lens, &wish)?,
             Request::Place(place) => place::set(&mut self.session, &self.lens, &place)?,
             Request::Frame(change) => frames::change(&mut self.session, &change)?,
@@ -1038,6 +1051,7 @@ impl Editor {
             Request::Rule(wish) => rules::apply(&mut self.session, &wish)?,
             Request::Strings(wish) => fret::tune(&mut self.session, &wish)?,
             Request::Fret(wish) => fret::press(&mut self.session, &wish)?,
+            Request::Strum(wish) => look::strum(&mut self.session, &wish)?,
             Request::Grip(wish) => grip::apply(&mut self.session, &wish)?,
             Request::String(wish) => fret::shift(&mut self.session, &wish)?,
             Request::Voicing(wish) => expression::voicing(&mut self.session, &wish)?,

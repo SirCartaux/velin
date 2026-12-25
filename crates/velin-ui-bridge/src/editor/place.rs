@@ -84,6 +84,27 @@ pub(super) struct Paging {
     odd: Option<[String; 3]>,
     even: Option<[String; 3]>,
 }
+/// Schreibweise der Akkordsymbole, sie gilt für Partitur und Auszüge.
+pub(super) fn chords(doc: &Document) -> super::chords::Look {
+    let own = master(doc).map(|i| resolved(doc, &doc.views[i]));
+    let own = own.iter().flat_map(|v| &v.style_overrides);
+    own.filter(|s| s.key == CHORDS)
+        .find_map(|s| match &s.value {
+            StyleValue::Text(text) => Some(super::chords::Look::read(text)),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+pub(super) fn spell(session: &mut DocumentSession, look: super::chords::Look) -> Result<()> {
+    let name = "Schreibweise der Akkorde";
+    let value = StyleValue::Text(serde_json::to_string(&look)?);
+    edit_styled(session, &Lens::default(), name, |view, styles| {
+        let list = settings(view, styles);
+        list.retain(|s| s.key != CHORDS);
+        list.push(StyleSetting::new(CHORDS, value));
+        Ok(())
+    })
+}
 /// Ob ein Instrument auch schweigend sichtbar bleibt.
 #[derive(Deserialize)]
 pub(super) struct Keep {
@@ -153,6 +174,7 @@ const HEADS: &str = "note.heads";
 const WALLS: &str = "bar.between";
 /// Davor steht die Kennung eines Instruments ohne sichtbare Taktart.
 const METERLESS: &str = "meter.hide/";
+const CHORDS: &str = "chord.style";
 const HEAD_FIRST: &str = "head.first";
 const ODD: &str = "head.odd";
 const EVEN: &str = "head.even";
@@ -514,6 +536,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         "divider": number(own, DIVIDER, 0).clamp(0, 2),
         "dividerSize": number(own, DIVIDER_SIZE, 100).clamp(50, 300),
         "large": number(own, LARGE, 0).clamp(0, 1), "heads": number(own, HEADS, 0).clamp(0, 3),
+        "chords": chords(doc),
         "walls": number(own, WALLS, 0).clamp(0, 1),
         "headFirst": number(own, HEAD_FIRST, 0).clamp(0, 1),
         "odd": heads(own, ODD, mirrored), "even": heads(own, EVEN, mirrored),

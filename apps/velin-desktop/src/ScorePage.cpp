@@ -1141,8 +1141,14 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         for (const auto& piece : m.value(QStringLiteral("runs")).toArray()) {
             const auto run = piece.toArray();
             const int style = run.at(4).toInt();
-            auto face = font(style == 3 ? QStringLiteral("Bravura") : m_frame.face, 100);
-            // 0 aufrecht, 1 kursiv, 2 fett, 3 Notenschrift, 4 kursiv und fett.
+            auto face = font(style == 3   ? QStringLiteral("Bravura")
+                             : style == 5 ? QStringLiteral("Inter")
+                                          : m_frame.face,
+                             100);
+            // 0 aufrecht, 1 kursiv, 2 fett, 3 Notenschrift, 4 kursiv und fett,
+            // 5 Grotesk für Akkordsymbole.
+            if (style == 5)
+                face.setWeight(QFont::Medium);
             face.setItalic(style == 1 || style == 4);
             // Systemtext hebt sich auch klein deutlich vom Stimmentext ab.
             if (style == 2 || style == 4)

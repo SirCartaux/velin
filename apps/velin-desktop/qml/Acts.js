@@ -56,6 +56,7 @@ const doing = [
     ["dot", "Punktierung", "Eingabe", "."],
     ["doubleDot", "Zwei Punkte", "Eingabe", ":"],
     ["tie", "Haltebogen", "Eingabe", "T"],
+    ["slash", "Schrägstrich schreiben", "Eingabe", "V"],
     ["unison", "Ton verdoppeln", "Eingabe", "Alt+E"],
     ["flat", "Erniedrigen", "Vorzeichen", "-"],
     ["natural", "Auflösen", "Vorzeichen", "="],
@@ -84,6 +85,7 @@ const doing = [
     ["byPush", "Einschieben statt überschreiben", "Eingabe", ""],
     ["lyric", "Liedtext", "Text", "L"],
     ["chord", "Akkordsymbol", "Text", "K"],
+    ["chordStyle", "Schreibweise der Akkordsymbole", "Text", ""],
     ["text", "Stimmentext", "Text", "Ctrl+T"],
     ["systemText", "Systemtext", "Text", "Ctrl+Alt+T"],
     ["expressionText", "Vortragsbezeichnung", "Text", ""],
@@ -465,7 +467,7 @@ function matches(list, text) {
 }
 
 // Werkzeuge, die sich aus den Leisten nehmen lassen.
-const optional = ["rest", "flat", "dot", "doubleDot", "tie", "group3", "meter", "key", "transpose", "erase", "export", "record", "click", "theme", "mixer", "ensemble", "about"]
+const optional = ["rest", "flat", "dot", "doubleDot", "tie", "slash", "group3", "meter", "key", "transpose", "erase", "export", "record", "click", "theme", "mixer", "ensemble", "about"]
 const toolNames = { flat: "Vorzeichen", group3: "Teilungen", click: "Übetempo und Metronom", preview: "Vorhören", about: "Titel" }
 function toolName(id) { return qsTr(toolNames[id] || byId[id].name) }
 
@@ -551,7 +553,7 @@ restore=wiederherstellen|backup=sicherung|transpose=transponieren|interval=inter
 score=partitur|sounding=klingend|written=geschrieben|part=auszug
 tablature rhythm=tabulatur rhythmus|tab rhythm=tabulatur rhythmus|tab frets=tabulatur bünde|octuplet=oktole|duplet=duole|triplet=triole|quadruplet=quartole|quintuplet=quintole|sextuplet=sextole|septuplet=septole|nonuplet=nonole
 only pitch up=ton allein höher|only pitch down=ton allein tiefer|tie=haltebogen|slur=bogen|key=tonart|no key signature=ohne vorzeichnung
-hide=ausblenden|unhide=einblenden|flip head=kopf spiegeln|reset look=notenbild zurücksetzen|pitch colors=tonklassen|slashes=schrägstriche|rhythm=rhythmus|no slashes=ohne schrägstriche
+hide=ausblenden|unhide=einblenden|flip head=kopf spiegeln|reset look=notenbild zurücksetzen|pitch colors=tonklassen|slashes=schrägstriche|slash=slash|chord style=schreibweise|rhythm=rhythmus|no slashes=ohne schrägstriche
 stem longer=hals länger|stem shorter=hals kürzer|stem auto=hals auto|stem up=hals auf|stem down=hals ab|stem none=hals ohne|stem=hals
 feather open=fächer auf|feather closed=fächer zu|feather off=fächer aus
 beam rising=balken steigend|beam falling=balken fallend|beam flat=balken waagerecht|beam slope auto=balkenneigung automatisch|beam auto=balken auto|beam break=balken trennen|beam join=balken verbinden|beam inner=balken innen|beam=balken

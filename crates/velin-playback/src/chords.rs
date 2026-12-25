@@ -6,7 +6,7 @@ use velin_notation::{ChordSymbol, key_at, key_fifths};
 use velin_time::Rational64;
 
 /// Vorzeichen der Tonart an einem Akkordsymbol, für Stufenzahlen.
-fn fifths(score: &Score, mark: &Mark) -> i8 {
+pub(crate) fn fifths(score: &Score, mark: &Mark) -> i8 {
     let staff = score.instruments.first().and_then(|i| i.staves.first());
     let bar = match mark.anchor {
         MarkAnchor::Position { time } => time.measure_id(),

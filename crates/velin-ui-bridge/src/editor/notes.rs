@@ -580,7 +580,7 @@ impl<'a> Work<'a> {
         Ok(())
     }
 }
-fn rest() -> EventKind {
+pub(super) fn rest() -> EventKind {
     EventKind::Rest(Rest {
         kind: RestKind::Normal,
     })
@@ -661,6 +661,9 @@ pub(super) fn insert(session: &mut DocumentSession, insert: &Insert) -> Result<(
         };
         let shape = insert.tuplet.or(insert.triplet.then_some(TRIPLET));
         let pitches: Vec<_> = written.into_iter().collect();
+        if !insert.push && super::look::unslash(work, place, &pitches)? {
+            return Ok(());
+        }
         if insert.push {
             super::time::open(
                 work,

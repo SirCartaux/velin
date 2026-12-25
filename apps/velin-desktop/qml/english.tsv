@@ -247,6 +247,7 @@ Akkorde hören	Hear chords
 Akkordeon	Accordion
 Akkordklammer	Chord bracket
 Akkordsymbol	Chord symbol
+Akkordsymbol   ·   %1	Chord symbol   ·   %1
 Akkordsymbol über der Zeile	Chord symbol above the staff
 Akkordsymbole	Chord symbols
 Akkordsymbole begleiten die Wiedergabe	Chord symbols accompany playback
@@ -350,6 +351,7 @@ Audioausgabe konnte nicht gestartet werden.	Audio output could not be started.
 Audiodatei gespeichert: %1	Audio file saved: %1
 Auf	Up
 Auf Seitenbreite	Fit page width
+Auf der Zeile	On the line
 Auf die Auswahl anwenden, ⌘Z nimmt es zurück	Apply to the selection, ⌘Z takes it back
 Auf dieser Höhe liegt kein Schlag des Sets.	No drum of the kit is at this height.
 Auf eigene Zeile	To own staff
@@ -684,6 +686,7 @@ Der Ordner lässt sich hier nicht anlegen.	The folder cannot be created here.
 Der Ordner lässt sich nicht anlegen.	The folder cannot be created.
 Der Platz liegt zwischen −8 und 16.	The place is between −8 and 16.
 Der Punkt passt nicht mehr in den Takt.	The dot no longer fits the measure.
+Der Schrägstrich spielt das Akkordsymbol darüber mit	The slash plays the chord symbol above it
 Der Sicherungsordner ist nicht erreichbar.	The backup folder cannot be reached.
 Der Sicherungsordner ist schreibgeschützt.	The backup folder is write-protected.
 Der Sicherungsordner ist ungültig.	The backup folder is invalid.
@@ -1346,6 +1349,7 @@ Gib die Länge an, zum Beispiel: taktlänge 2/4, oder: taktlänge aus	Give the l
 Gib eine Farbe wie #2c5bd1 an.	Give a color such as #2c5bd1.
 Gib einen Befehl ein.	Enter a command.
 Gilt für	Applies to
+Gilt für alle Akkordsymbole des Stücks und wird für das nächste gemerkt.	Applies to every chord symbol in the piece and is remembered for the next one.
 Gilt für alle Partituren und bleibt nach dem Beenden.	Applies to all scores and is kept after quitting.
 Gilt für die eingebauten Klänge und den Audioexport, ab dem nächsten Start der Wiedergabe. Ohne Versatz trifft a′ genau den Kammerton.	Applies to the built-in sounds and audio export from the next start of playback. Without an offset, a′ matches concert pitch exactly.
 Gis dorisch	G♯ Dorian
@@ -1383,6 +1387,7 @@ Große Quinte abwärts	Major fifth down
 Große Quinte aufwärts	Major fifth up
 Große Sekunde abwärts	Major second down
 Große Sekunde aufwärts	Major second up
+Große Septime	Major seventh
 Große Septime abwärts	Major seventh down
 Große Septime aufwärts	Major seventh up
 Große Sexte abwärts	Major sixth down
@@ -1423,6 +1428,7 @@ Halbe wie Viertel	Half as quarter
 Halbes Tempo, kürzere Notenwerte	Half tempo, shorter note values
 Halbton tiefer	Half step down
 Halbtöne	Semitones
+Halbvermindert	Half-diminished
 Hall	Reverb
 Hall %1	Reverb %1
 Hall aus	No reverb
@@ -1490,6 +1496,7 @@ His mixolydisch	B♯ Mixolydian
 His phrygisch	B♯ Phrygian
 His äolisch	B♯ Aeolian
 His-Dur	B♯ major
+Hochgestellt	Raised
 Hochgestellt (⌘.), auch ^so^	Superscript (⌘.), or ^like this^
 Holzblock hoch	High wood block
 Holzblock tief	Low wood block
@@ -1910,6 +1917,7 @@ Nichts gefunden. Zum Beispiel: Takt 8, Takte 4 bis 9, Seite 2 oder D.	Nothing fo
 Noch keine Bilder. Eine Datei darf danach verschoben werden, das Stück behält seine eigene Fassung.	No pictures yet. The file may be moved afterwards, the piece keeps its own copy.
 Noch keine Seite verfügbar.	No page available yet.
 Noch keine eingerichtet.	None set up yet.
+Noch stumm. Mit K setzt du ein Akkordsymbol darüber, dann klingt der Schlag.	Still silent. Press K to add a chord symbol above, then the strum sounds.
 None darunter	Ninth below
 None darüber	Ninth above
 Nonole	Nonuplet
@@ -1953,6 +1961,7 @@ Nur Text	Text only
 Nur Texte lassen sich so einstellen.	Only texts can be adjusted this way.
 Nur Tonhöhe	Pitch only
 Nur Tonhöhe ändern	Change pitch only
+Nur Zahlen hoch	Raise numbers only
 Nur Zeichen eines Auszugs folgen der Partitur.	Only signs of a part follow the score.
 Nur Zeichen übertragen	Transfer signs only
 Nur beim Bearbeiten blass sichtbar, klingt weiter (/ausblenden)	Pale and visible only while editing, keeps sounding (/hide)
@@ -2146,7 +2155,8 @@ Reinste Tonart auf %1	Purest key on %1
 Return schaltet die Eingabe ein. F D S sind die Punkte 1 2 3, J K L die Punkte 4 5 6, gemeinsam gedrückt ergeben sie eine Zelle. Die Leertaste beginnt den nächsten Takt, ⌫ nimmt ein Zeichen zurück.	Return switches entry on. F D S are dots 1 2 3, J K L dots 4 5 6, pressed together they make a cell. Space starts the next measure, ⌫ takes back a sign.
 Rhythmische Schrägstriche	Rhythmic slashes
 Rhythmus	Rhythm
-Rhythmus oder Puls statt Tonhöhen, stumm (/rhythmus)	Rhythm or beats instead of pitches, silent (/rhythm)
+Rhythmus als Schrägstrich, spielt das Akkordsymbol darüber	Rhythm slash, plays the chord symbol above
+Rhythmus oder Puls statt Tonhöhen, spielt das Akkordsymbol darüber (V)	Rhythm or pulse instead of pitches, plays the chord symbol above (V)
 Rhythmusschläge ohne Griff	Rhythm slashes without a chord shape
 Richtung prüfen oder Gabel wenden.	Check the direction or flip the hairpin.
 Richtung und Länge	Direction and length
@@ -2209,12 +2219,15 @@ Schreibe zum Beispiel rit., poco a poco accel. oder rall. 80.	Write for example 
 Schreiben	Write
 Schreiben (N), ein zweiter Klick wählt die Eingabeart	Write (N), a second click chooses the input mode
 Schreibt dieses Tempo an den Anfang der Melodie	Writes this tempo at the start of the melody
+Schreibweise der Akkordsymbole	Chord symbol style
+Schreibweise jeder Akkordart (/schreibweise)	Style for every kind of chord (/chord style)
 Schreibweise nach Tonart	Spelling follows the key
 Schrift	Font
 Schrift vergrößern	Make text larger
 Schrift verkleinern	Make text smaller
 Schriftgröße	Font size
 Schrägstrich	Slash
+Schrägstrich schreiben	Write rhythm slash
 Schrägstriche	Slashes
 Schrägstriche stehen in Zeilen mit Tonhöhen.	Slashes are for staves with pitches.
 Schwelle	Threshold
@@ -2287,6 +2300,7 @@ Spiegeln	Flip
 Spielanweisung oder Ausdruck	Playing instruction or expression
 Spiele einen Ton.	Play a pitch.
 Spiele einen bis sechzehn Töne.	Play one to sixteen pitches.
+Spielt Akkord	Plays chord
 Spieltechniken der Gitarre	Guitar techniques
 Sprache	Language
 Sprung	Jump
@@ -2578,6 +2592,7 @@ Vergrößern	Zoom in
 Verhältnis	Ratio
 Verhältnis zeigen	Show ratio
 Verkleinern	Zoom out
+Vermindert	Diminished
 Verminderte Oktave abwärts	Diminished octave down
 Verminderte Oktave aufwärts	Diminished octave up
 Verminderte Prime abwärts	Diminished unison down
@@ -2704,6 +2719,7 @@ Werte an den Zählzeiten teilen und binden, Klang bleibt (/zählzeiten)	Split an
 Westlich	Western
 Wie Intervall	By interval
 Wie das Blatt	Like the page
+Wie getippt	As typed
 Wieder der Partitur folgen (K)	Follow the score again (K)
 Wieder gewöhnlich spielen	Play normally again
 Wiedergabe	Playback
@@ -2886,6 +2902,7 @@ Zurücksetzen …	Reset …
 Zusammen zeigen	Show together
 Zusammenfassen	Reduce
 Zusammenfassen …	Reduce …
+Zusatz	Suffix
 Zwei Oktaven höher	Two octaves up
 Zwei Oktaven tiefer	Two octaves lower
 Zwei Punkte	Two dots
@@ -3073,6 +3090,7 @@ zwei	two
 Überbrücken	Bypass
 Übergang	Glissando
 Überlappende Töne einer Stimme	Overlapping pitches of a voice
+Übermäßig	Augmented
 Übermäßige Oktave abwärts	Augmented octave down
 Übermäßige Oktave aufwärts	Augmented octave up
 Übermäßige Prime abwärts	Augmented unison down

@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Schrägstriche in Tabulatur und Notenzeile (Taste `V`, `editor/look.rs`), ihre Wiedergabe als Griff in `velin-playback/src/strum.rs`, neuer Satz und wählbare Schreibweise der Akkordsymbole in `editor/chords.rs` und `velin-notation/src/spelling.rs` (DEC-0126, DEC-0127). Fenstertest `strumsChordsInTablature`.
 - Eigene Bläserbibliothek mit 17 Instrumenten und fünf Gruppen aus einzelnen Spielern (DEC-0125), geprüft mit den Tests in `velin-audio/src/strings.rs` und `editor/sounds.rs`. Quellen lädt `scripts/strings/fetch_winds.py`, `build_winds.py` baut `velin-winds.bank`. Englischhorn, Blockflöten und historische Bläser klingen noch aus der Bank des Systems. Das Urteil nach Gehör steht aus.
 - Eigene Streicherbibliothek, solistisch und als Gruppe (DEC-0124), geprüft mit den Tests in `velin-audio/src/strings.rs` und `strings_tests.rs`. Hörproben schreibt `VELIN_LISTEN=Ordner cargo test -p velin-ui-bridge --lib strings_tests`. Der Klang ist gemessen, das Urteil nach Gehör steht aus.
 - Auswahl nach gezeichneten Köpfen, greifbare Taktstriche, Vorschau beim Ziehen und die Wiederholung auf jeder Auswahl sind fertig (DEC-0123), geprüft mit `picksFarAndCrowdedHeads`, `movesBarlines` und `showsWhatADragWillDo`.

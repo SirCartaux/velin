@@ -26,6 +26,17 @@ pub(super) fn rule(own: StaffType) -> Rule {
         tab: (own.family() == StaffFamily::Tab).then_some(own.rhythm()),
     }
 }
+/// Linien einer Zeile in einem Takt. Rhythmische Schrägstriche zeigen ihre
+/// Werte auch in einer Tabulatur, die sonst nur Bünde nennt.
+pub(super) fn here(staff: &Staff, bar: usize) -> Rule {
+    let mut own = rule(staff.type_at(bar));
+    if own.tab == Some(false) && staff.source.is_none() {
+        let voices = staff.measures.get(bar).map(|m| m.voices.voices.iter());
+        let rhythm = |e: &velin_model::Event| e.look.slash == velin_model::SlashLook::Rhythm;
+        own.tab = Some(voices.is_some_and(|mut v| v.any(|v| v.iter().any(rhythm))));
+    }
+    own
+}
 /// Linien je Takt und gezeigter Zeile, leer solange alle fünf haben.
 pub(super) fn read(score: &Score, shown: &[usize], bars: &mut [velin_layout::Bar]) {
     let staves = score.staves().enumerate();
@@ -36,7 +47,7 @@ pub(super) fn read(score: &Score, shown: &[usize], bars: &mut [velin_layout::Bar
         return;
     }
     for (i, bar) in bars.iter_mut().enumerate() {
-        bar.rules = staves.iter().map(|(_, s)| rule(s.type_at(i))).collect();
+        bar.rules = staves.iter().map(|(_, s)| here(s, i)).collect();
     }
 }
 /// Setzt die Spur einer Zeile aus dem Typ jedes Takts neu zusammen.

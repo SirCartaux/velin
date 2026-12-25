@@ -8,6 +8,7 @@ pub mod color;
 pub mod form;
 mod level;
 mod realize;
+mod strum;
 pub mod swing;
 pub mod tempo;
 pub mod wedge;
@@ -268,6 +269,7 @@ impl<'a> Context<'a> {
     ) -> Result<Self> {
         let slots = grid.end();
         let mut piece = realize::Piece::read(score, grid)?;
+        piece.strum()?;
         let mut timing = Timing::new(grid.bounds());
         for section in &score.sections {
             let bar = score.measure_index(section.start_measure);
@@ -411,6 +413,7 @@ impl Timeline {
             return Self::play(score, start, speed, Options::default());
         };
         let grid = TickGrid::new(score)?;
+        let score = &*strum::strummed(score, &grid)?;
         if staff >= score.staves().count() || start >= grid.end() {
             return Err("Unbekannte Besetzung");
         }
@@ -462,6 +465,7 @@ impl Timeline {
     /// Plan the piece from `start`, following its form unless told otherwise.
     pub fn play(score: &Score, start: usize, speed: f64, options: Options) -> Result<Self> {
         let grid = TickGrid::new(score)?;
+        let score = &*strum::strummed(score, &grid)?;
         if score.measures.is_empty() || score.instruments.is_empty() || start >= grid.end() {
             return Err("Unbekannte Besetzung");
         }

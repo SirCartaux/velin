@@ -231,7 +231,7 @@ const plans = {
     tab: staff(S).concat("g22 0 0 \ue06d"), tabRhythm: ["t12b 0 0 7", "s1.3 M4 4 L4 14 M20 4 L20 14", "f0 M4 12 L20 12 L20 14.6 L4 14.6 Z", "t12b 16 0 9"], tabFrets: ["t12b 0 0 7", "t12b 16 0 9"],
     flat: ["g26 0 0 \ue260"], natural: ["g26 0 0 \ue261"], sharp: ["g26 0 0 \ue262"], doubleFlat: ["g26 0 0 \ue264"], doubleSharp: ["g26 0 0 \ue263"],
     shown: ["g26 0 0 \ue262", "s1.4 M13 -3.4 L16.6 0.4 L23 -7"], cautious: ["g26 0 0 \ue26a", "g26 5.4 0 \ue262", "g26 13 0 \ue26b"], unshown: ["g26 4 0 \ue262", "s1.4 M0 9 L16 -9"],
-    lyric: ["t14 0 0 Lied-text"], chord: word("Am7", "15"), text: ["t14i 0 0 dolce"], mark: ["s1.3 R0 -14 19 19 0", "t14b 4.4 0.4 A"],
+    lyric: ["t14 0 0 Lied-text"], chord: word("Am7", "15"), chordStyle: ["t17b 0 6 C", "s1.5 M14.5 6 L19.5 -3 L24.5 6 Z", "t13b 26 6 7"], text: ["t14i 0 0 dolce"], mark: ["s1.3 R0 -14 19 19 0", "t14b 4.4 0.4 A"],
     pizz: ["t14i 0 0 pizz."], arco: ["t14i 0 0 arco"], legato: ["t14i 0 0 legato"], muted: ["t14i 0 0 con sord."], unmuted: ["t14i 0 0 senza sord."],
     expressionText: ["t14i 0 0 espressivo"], playTremolo: ["t14 0 0 tremolo"], playMute: ["t14 0 0 mute"], playOpen: ["t14 0 0 open"], playDistort: ["t14 0 0 distort"], playOverdrive: ["t14 0 0 overdrive"],
     playHarmonics: ["t14 0 0 harmonics"], playJazz: ["t14 0 0 jazz tone"], playNormal: ["t14 0 0 normal"], ambitus: bar("g22 0 " + S + " \ue0a4", "g22 0 " + -S + " \ue0a4", "s1.3 M3.2 " + S * 0.4 + " L3.2 " + -S * 0.4),

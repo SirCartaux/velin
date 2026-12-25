@@ -8,7 +8,7 @@ use crate::{Bow, Clock, Cut, Note, RATE, Result, Roll, Timing};
 use std::collections::{BTreeMap, HashMap};
 use velin_model::{
     Event, EventKind, GraceGroup, GracePlacement, Mark, MarkAnchor, MarkKind, MarkParameters,
-    NoteHead, ObjectId, PlaybackMode, Score, TickGrid,
+    NoteHead, ObjectId, PlaybackMode, Score, SlashLook, TickGrid,
 };
 use velin_notation::{key_alterations, key_at};
 use velin_time::Rational64;
@@ -115,7 +115,8 @@ pub(crate) struct Piece<'a> {
     /// Mischerzug je Zeile.
     channels: Vec<u16>,
     /// Platz eines Kopfs im gebrochenen Akkord und Anzahl der Töne.
-    rolls: HashMap<ObjectId, (u64, u64)>,
+    /// Platz im gebrochenen Akkord, Zahl der Töne und Schritt in Millisekunden.
+    rolls: HashMap<ObjectId, (u64, u64, u64)>,
     /// Ziel eines Übergangs in Halbtönen und ob er stufenlos ist.
     glides: HashMap<ObjectId, (i8, bool)>,
     /// Tonhöhenkurve eines Kopfs und eines ganzen Einsatzes.
@@ -261,6 +262,32 @@ impl<'a> Piece<'a> {
             pauses: Vec::new(),
             colors: None,
         })
+    }
+    /// Die Hand streicht über gegriffene Schrägstriche: auf dem Schlag ab,
+    /// dazwischen auf, dort klingen die tiefen Saiten schwächer.
+    pub fn strum(&mut self) -> Result<()> {
+        for sound in &self.sounds {
+            let EventKind::Chord { heads } = &sound.event.kind else {
+                continue;
+            };
+            let own = heads.iter().filter_map(|h| Some((h.string_fret?, h.id())));
+            let mut own: Vec<_> = own.map(|(s, id)| (s.string, id)).collect();
+            if sound.event.look.slash == SlashLook::None || own.len() < 2 {
+                continue;
+            }
+            own.sort_unstable_by_key(|s| std::cmp::Reverse(s.0));
+            let base = sound.event.base_value.exponent();
+            let unit = TickGrid::WHOLE / if base < -3 { 16 } else { 8 };
+            if base < -2 && !(TickGrid::ticks(sound.event.offset)? / unit).is_multiple_of(2) {
+                self.soft
+                    .extend(own.iter().take(own.len() / 2).map(|s| s.1));
+                own.reverse();
+            }
+            let count = own.len() as u64;
+            let own = (0..).zip(own).map(|(k, (_, id))| (id, (k, count, 9)));
+            self.rolls.extend(own);
+        }
+        Ok(())
     }
     /// Klangfarbe einer Zeile an einer Stelle.
     fn color(&self, staff: usize, slot: usize) -> Color {
@@ -483,7 +510,7 @@ impl<'a> Piece<'a> {
         }
         let count = keys.len() as u64;
         self.rolls
-            .extend((0..).zip(keys).map(|(k, (_, head))| (head, (k, count))));
+            .extend((0..).zip(keys).map(|(k, (_, head))| (head, (k, count, 45))));
         Ok(())
     }
     fn lane(&self, i: usize) -> (usize, usize) {
@@ -650,9 +677,9 @@ impl<'a> Piece<'a> {
                 }
                 // Gebrochene Akkorde setzen in kleinen Schritten ein.
                 let begin = match self.rolls.get(&head) {
-                    Some(&(k, count)) => {
+                    Some(&(k, count, step)) => {
                         let room = release.saturating_sub(begin) / (2 * count.max(1));
-                        begin + k * room.min(u64::from(RATE) * 45 / 1000)
+                        begin + k * room.min(u64::from(RATE) * step / 1000)
                     }
                     None => begin,
                 };

@@ -1059,6 +1059,14 @@ Eine Bläsergruppe ist keine eigene Aufnahme. Drei oder vier Spieler erklingen z
 
 Bläser setzen mit dem aufgenommenen Zungenstoß ein und binden in 55 ms ohne Gleiten. Horn und Trompete haben eigene Aufnahmen mit Dämpfer, bei den übrigen bleibt es beim Filter. `VELIN_STRINGS` nennt jetzt den Ordner beider Dateien.
 
+## DEC-0126: Schrägstriche spielen das geltende Akkordsymbol
+
+Bisher waren Schrägstriche immer stumm. Auf Wunsch greifen sie nun den Akkord, dessen Symbol gerade gilt. Vor der Wiedergabeplanung werden sie in einer Kopie des Satzes zu gewöhnlichen Akkorden, die Datei bleibt unberührt. MS-180 gilt weiter: Ohne Symbol bleiben sie stumm, und eine Melodie entsteht nie. Bläser, Streicher, Gesang und Schlagwerk spielen keine Schrägstriche mit.
+
+## DEC-0127: Ein Stück schreibt gleiche Akkorde gleich
+
+Die Schreibweise der Akkordsymbole gehört zum Stil der Partitur und gilt auch in Auszügen. Gespeichert bleibt immer die Eingabe. Die zuletzt gewählte Schreibweise merkt sich die App für neue Stücke und für Stücke, die ihr erstes Symbol bekommen. Zeichen wie das Dreieck stammen aus Bravura.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

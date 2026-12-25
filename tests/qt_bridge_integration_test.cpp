@@ -181,6 +181,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesByClicking();
     void survivesBeingKilled();
     void printsWhatItShows();
+    void strumsChordsInTablature();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -2510,6 +2511,111 @@ void QtBridgeIntegrationTest::hidesSilentStaves() {
                                   QStringLiteral("-sparing.png"));
     }
 }
+/// Schrägstriche in der Tabulatur und die Schreibweise der Akkordsymbole.
+void QtBridgeIntegrationTest::strumsChordsInTablature() {
+    VelinBridge bridge;
+    bridge.request(QStringLiteral(
+        R"({"op":"create","count":8,"meter":"4/4","title":"Begleitung","ensemble":["guitar-nylon-tablature"]})"));
+    QQmlEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("velinBridge"), &bridge);
+    QQmlComponent component(&engine, QUrl::fromLocalFile(QStringLiteral(
+                                         VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY(window);
+    window->resize(1200, 850);
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    window->setProperty("preview", false);
+    const auto state = [&] {
+        return window->property("stateData").value<QJSValue>().toVariant().toMap();
+    };
+    window->setProperty("slot", 0);
+    window->setProperty("writing", true);
+    // Viertel, zwei Achtel und noch ein Viertel.
+    QTest::keyClick(window, Qt::Key_V);
+    window->setProperty("length", -3);
+    QTest::keyClick(window, Qt::Key_V);
+    QTest::keyClick(window, Qt::Key_V);
+    window->setProperty("length", -2);
+    QTest::keyClick(window, Qt::Key_V);
+    QCOMPARE(window->property("slot").toInt(), 6 * E);
+    const auto events = state().value(QStringLiteral("events")).toList();
+    QCOMPARE(events.size(), 4);
+    for (int i = 0; i < 4; ++i)
+        QCOMPARE(events.at(i)
+                     .toMap()
+                     .value(QStringLiteral("look"))
+                     .toMap()
+                     .value(QStringLiteral("slash"))
+                     .toString(),
+                 QStringLiteral("rhythm"));
+    window->setProperty("writing", false);
+    const QStringList symbols{QStringLiteral("Cmaj7"),     QStringLiteral("Am7"),
+                              QStringLiteral("F#m7b5"),    QStringLiteral("H7(b9,#11)"),
+                              QStringLiteral("Dsus4"),     QStringLiteral("Gdim7/B"),
+                              QStringLiteral("Bbm(maj7)"), QStringLiteral("E6/9")};
+    for (int i = 0; i < symbols.size(); ++i)
+        bridge.request(
+            QStringLiteral(R"({"op":"text","kind":"chord","staff":0,"slot":%1,"text":"%2"})")
+                .arg(i * 8 * E)
+                .arg(symbols.at(i)));
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    window->setProperty("propertiesOpen", true);
+    window->setProperty("slot", 0);
+    QTest::qWait(120);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-typed.png"));
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> find =
+        [&](QQuickItem* item, const QString& name) -> QQuickItem* {
+        if (item->objectName() == name)
+            return item;
+        for (auto* child : item->childItems())
+            if (auto* found = find(child, name))
+                return found;
+        return nullptr;
+    };
+    const auto press = [&](const char* name) {
+        auto* tool = find(window->contentItem(), QString::fromLatin1(name));
+        QVERIFY2(tool && tool->isVisible(), name);
+        QMetaObject::invokeMethod(tool, "clicked");
+    };
+    const auto shown = [&](int i) {
+        const auto mark = state().value(QStringLiteral("marks")).toList().at(i).toMap();
+        return mark.value(QStringLiteral("shown")).toString();
+    };
+    QCOMPARE(shown(0), QStringLiteral("Cmaj7"));
+    // Gezeigt wird zuerst nur, was zum gewählten Symbol passt.
+    auto* minor = find(window->contentItem(), QStringLiteral("chord-minor-2"));
+    QVERIFY(minor && !minor->isVisible());
+    press("chord-seventh-4");
+    QCOMPARE(shown(0), QStringLiteral("C△7"));
+    press("chordAll");
+    press("chord-minor-2");
+    QCOMPARE(shown(1), QStringLiteral("A−7"));
+    press("chord-half-2");
+    press("chord-diminished-2");
+    // Die Wahl wartet auf das nächste Stück.
+    const auto habit = window->property("chordHabit").value<QJSValue>().toVariant().toMap();
+    QCOMPARE(habit.value(QStringLiteral("minor")).toInt(), 2);
+    QCOMPARE(habit.value(QStringLiteral("seventh")).toInt(), 4);
+    QTest::qWait(120);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-chords.png"));
+        window->setProperty("propertiesOpen", false);
+        window->setProperty("zoom", 1.6);
+        for (const int place : {0, 1, 2}) {
+            bridge.request(QStringLiteral(R"({"op":"chords","place":%1})").arg(place));
+            QMetaObject::invokeMethod(window, "send",
+                                      Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+            QMetaObject::invokeMethod(window, "goToBar", Q_ARG(QVariant, place == 1 ? 6 : 3));
+            QTest::qWait(300);
+            window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                      QStringLiteral("-near%1.png").arg(place));
+        }
+    }
+}
 void QtBridgeIntegrationTest::dressesSingleNotes() {
     VelinBridge bridge;
     bridge.request(QStringLiteral(
@@ -2562,6 +2668,12 @@ void QtBridgeIntegrationTest::dressesSingleNotes() {
     QCOMPARE(look(3).value(QStringLiteral("stem")).toString(), QStringLiteral("down"));
     QCOMPARE(look(6).value(QStringLiteral("slash")).toString(), QStringLiteral("rhythm"));
     QCOMPARE(look(11).value(QStringLiteral("slash")).toString(), QStringLiteral("beat"));
+    // V macht aus Noten Schrägstriche und zurück.
+    window->setProperty("slot", 5 * E);
+    QTest::keyClick(window, Qt::Key_V);
+    QCOMPARE(look(5).value(QStringLiteral("slash")).toString(), QStringLiteral("rhythm"));
+    QTest::keyClick(window, Qt::Key_V);
+    QVERIFY(look(5).value(QStringLiteral("slash")).toString() != QStringLiteral("rhythm"));
     window->setProperty("slot", E);
     if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
         QTest::qWait(250);

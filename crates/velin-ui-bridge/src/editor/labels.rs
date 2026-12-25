@@ -24,24 +24,12 @@ const BASE: f64 = 58.;
 const TEXT: f64 = 17.;
 /// Systemtext gilt allen und steht größer und fett.
 const SYSTEM: f64 = 21.;
-const CHORD: f64 = 19.;
+const CHORD: f64 = 22.;
 
-/// Teile eines Akkordsymbols: Grundton, hochgestellte Struktur, Bass.
+/// Teile eines Akkordsymbols: Grundton, Zusatz, Bass.
 fn chord(mark: &Value, x: f64, y: f64) -> (fonts::Runs, f64) {
-    let mut runs = fonts::Runs::default();
     let part = |i: usize| mark["parts"][i].as_str().unwrap_or("");
-    let style = fonts::Style::Roman;
-    let mut end = runs.add(part(0), (x, y), CHORD, style);
-    let (lift, size) = if part(0).is_empty() {
-        (0., CHORD)
-    } else {
-        (5., 0.76 * CHORD)
-    };
-    end = runs.add(part(1), (end + 0.5, y - lift), size, style);
-    if !part(2).is_empty() {
-        end = runs.add(&format!("/{}", part(2)), (end, y), 0.9 * CHORD, style);
-    }
-    (runs, end - x)
+    chords::draw([part(0), part(1), part(2)], (x, y), CHORD)
 }
 pub(super) fn chord_width(mark: &Value) -> f64 {
     chord(mark, 0., 0.).1
@@ -177,7 +165,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
     stages(marks, sheet);
     pedals(marks, sheet);
     let centers = grips(marks, sheet);
-    chords(marks, sheet, &centers);
+    symbols(marks, sheet, &centers);
     for mark in marks.iter_mut() {
         if mark["kind"] == "text" || mark["kind"] == "score" || mark["kind"] == "switch" {
             let style = match mark["kind"].as_str() {
@@ -902,7 +890,7 @@ fn grips(marks: &mut [Value], sheet: &mut Sheet<'_>) -> BTreeMap<(usize, usize),
 /// Akkordsymbole einer Zeile teilen sich je System eine Grundlinie.
 ///
 /// Über einem Griffbild steht das Symbol auf dessen Mitte.
-fn chords(marks: &mut [Value], sheet: &mut Sheet<'_>, centers: &BTreeMap<(usize, usize), f64>) {
+fn symbols(marks: &mut [Value], sheet: &mut Sheet<'_>, centers: &BTreeMap<(usize, usize), f64>) {
     let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
     let mut placed = Vec::new();
     for mark in marks.iter_mut().filter(|m| m["kind"] == "chord") {

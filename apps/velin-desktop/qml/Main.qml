@@ -127,6 +127,21 @@ Window {
         fretted={staff:staff,slot:tick,string:number,fret:digit,time:now}
         if(writing){const own=eventAt(staff,voice,tick);slot=Math.min(stateData.end,tick+(own ? own.ticks:stride))}
     }
+    readonly property bool slashed: !!selected && lookOf("slash")!=="none"
+    // Schreibt einen Schrägstrich mit dem gewählten Wert. Ohne Schreibmodus
+    // werden gewählte Noten zu Schrägstrichen und wieder zu Noten.
+    function strum() {
+        if(proof)return
+        if(kit){warning=qsTr("Schrägstriche stehen in Zeilen mit Tonhöhen.");return}
+        const own=eventAt(staff,voice,slot), notes=!!own && own.pitches.length>0
+        if(!writing && (notes || many || rangeEnd>slot)){dress("slash",{slash:lookOf("slash")==="none" ? "rhythm":"none"});return}
+        if(slot>=stateData.end){warning=qsTr("Ende des Stücks");return}
+        const tick=slot, keep=notes || !!own && own.triplet
+        if(!send({op:"strum",staff:staff,voice:voice,slot:tick,length:keep ? own.length:length,dotted:keep ? own.dotted:dotted,tuplet:!keep && triplet ? ratio:null}))return
+        if(preview && velinBridge.play(tick,1,staff))warning=board ? qsTr("Noch stumm. Mit K setzt du ein Akkordsymbol darüber, dann klingt der Schlag."):""
+        if(writing){const now=eventAt(staff,voice,tick);slot=Math.min(stateData.end,tick+(now ? now.ticks:stride))}
+        keepVisible()
+    }
     function shiftString(by) {
         if(chosenPitch===null){warning=qsTr("Wähle zuerst eine Note.");return}
         if(send({op:"string",staff:staff,voice:voice,slot:slot,pitch:chosenPitch,by:by}) && chosenPlace)stringAt=chosenPlace[0]
@@ -500,7 +515,7 @@ Window {
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
-            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
+            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
             pageBack:()=>turnPage(-1),pageNext:()=>turnPage(1),zoomIn:()=>changeZoom(0.1),zoomOut:()=>changeZoom(-0.1),zoomFull:()=>fit("100"),restsTogether:()=>{restsSingle=!restsSingle;look(frame.part,frame.written)},
@@ -1650,6 +1665,23 @@ Window {
         if(playing)stopPlayback()
         textEntry.show(kind)
     }
+    // Schreibweise der Akkordsymbole. Sie gilt im ganzen Stück, und das
+    // nächste beginnt mit ihr.
+    property var chordHabit: ({})
+    property bool chordWaysOpen: false
+    readonly property var chordMark: partMark ? (partMark.kind==="chord" ? partMark:undefined):selected ? markAt("chord"):undefined
+    readonly property var chordWays: [
+        ["major",qsTr("Dur"),[qsTr("Wie getippt"),"C","Cmaj","CM","C△"]],
+        ["seventh",qsTr("Große Septime"),[qsTr("Wie getippt"),"Cmaj7","Cma7","CM7","C△7","C△","Cj7"]],
+        ["minor",qsTr("Moll"),[qsTr("Wie getippt"),"Cm","C−","Cmi","Cmin"]],
+        ["diminished",qsTr("Vermindert"),[qsTr("Wie getippt"),"Cdim","C°"]],
+        ["half",qsTr("Halbvermindert"),[qsTr("Wie getippt"),"Cm7♭5","Cø","Cø7"]],
+        ["augmented",qsTr("Übermäßig"),[qsTr("Wie getippt"),"Caug","C+"]],
+        ["place",qsTr("Zusatz"),[qsTr("Auf der Zeile"),qsTr("Hochgestellt"),qsTr("Nur Zahlen hoch")]],
+        ["face",qsTr("Schrift"),[qsTr("Grotesk"),qsTr("Wie das Blatt")]]]
+    function spellChords(change) {
+        if(send(Object.assign({op:"chords"},change)))chordHabit=Object.assign({},frame.page.chords)
+    }
     function markAt(kind) {
         const at=kind==="mark" ? barStart(barOf(slot)):slot
         return stateData.marks.find(m=>m.kind===kind && m.slot===at && (m.all || m.staff===staff || m.staff===staff-line.part))
@@ -2486,7 +2518,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning=qsTr("Hier lässt sich kein weiteres Fenster öffnen.")
     }
-    readonly property var habits: ({mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,ensembles:recentEnsembles,tunings:ownTunings,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -2504,7 +2536,7 @@ Window {
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
         padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
         pagesOpen=own.overview ?? pagesOpen; timeOpen=own.timeline ?? timeOpen; timeFolded=own.timeFolded ?? timeFolded; timeWidth=own.timeWidth ?? timeWidth
-        keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules; recentEnsembles=own.ensembles ?? recentEnsembles; ownTunings=own.tunings ?? ownTunings
+        keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules; recentEnsembles=own.ensembles ?? recentEnsembles; ownTunings=own.tunings ?? ownTunings; chordHabit=own.chords ?? chordHabit
         if(own.timeMeta && own.timeMeta.length===4)timeMeta=own.timeMeta
         fontFiles=own.fonts ?? fontFiles; midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling; machined=own.mmc ?? machined
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
@@ -2528,7 +2560,7 @@ Window {
         reduce=false; remind=true; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
-        padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; keymap=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
+        padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; keymap=({}); chordHabit=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
     }
     Component.onCompleted: {
         velinBridge.attachPage(sheet)
@@ -2756,7 +2788,7 @@ Window {
             const chosen=own
             if(!chosen.name){root.warning=qsTr("Keine Vorlage heißt so.");return}
             if(!/^[0-9]{1,4}$/.test(scoreCount.text)){root.warning=qsTr("Wähle 1 bis 1000 Takte.");return}
-            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,author:scoreAuthor.text,key:scoreKey.text,pickup:scorePickup.text,tempo:scoreTempo.text,ensemble:chosen.instruments || [],template:chosen.path})){
+            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,author:scoreAuthor.text,key:scoreKey.text,pickup:scorePickup.text,tempo:scoreTempo.text,ensemble:chosen.instruments || [],template:chosen.path,chords:root.chordHabit})){
                 const id=chosen.path || chosen.id
                 root.recentEnsembles=[id].concat(root.recentEnsembles.filter(r=>r!==id)).slice(0,5)
                 root.resetPosition()
@@ -6419,6 +6451,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         if(input==="fenster"){commands.close();openWindow();return}
         if(input==="braille" || input==="musikbraille" || input==="braillezeile"){commands.close();openBraille();return}
         if(/^(teilen|freigabe|freigabekopie)$/.test(input)){commands.close();Qt.callLater(sharePanel.open);return}
+        if(/^(slash|schlag|schrägstrich)$/.test(input)){commands.close();strum();return}
+        if(input==="schreibweise"){commands.close();chordWaysOpen=true;propertiesOpen=true;return}
         if(/^(erweiterungen|plugins?)$/.test(input)){commands.close();Qt.callLater(extensionPanel.open);return}
         const extending=/^erweiterung (\S+) (\S+)$/.exec(input)
         if(extending){commands.close();extend(extending[1],extending[2]);return}
@@ -7504,6 +7538,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Tool {tag:"dot";visible:root.shows(tag);text:"·";sign:"dot";hint:root.tip("dot");chosen:root.dots===1; onClicked:root.toggleDot()}
             Tool {objectName:"doubleDotButton";tag:"doubleDot";visible:root.width>=1000 && root.shows(tag);text:"··";sign:"dots";hint:qsTr("Zwei Punkte (⇧.)");chosen:root.dots===2; onClicked:root.toggleDot(2)}
             Tool {tag:"tie";visible:root.shows(tag);text:"‿";sign:"tie";objectName:"tieButton";hint:root.tip("tie");chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
+            Tool {tag:"slash";visible:!!root.board && root.shows(tag);text:"𝄍";sign:"slash";objectName:"slashButton";hint:root.tip("slash",qsTr("Rhythmus als Schrägstrich, spielt das Akkordsymbol darüber"));chosen:!!root.selected && root.lookOf("slash")!=="none";onClicked:root.strum()}
             Tool {tag:"group3";lists:true;visible:root.shows(tag);plan:Draw.tuplet((root.groupShown || root.ratio)[0]);text:String((root.groupShown || root.ratio)[0]);objectName:"tripletButton";hint:qsTr("Teilung wählen (⌘3 Triole, ⌘5 Quintole …)");chosen:!!root.groupShown;onClicked:tupletMenu.open()
                 List {
                     id: tupletMenu
@@ -7568,12 +7603,12 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Text { text: root.slot<root.stateData.end ? root.barTitle(root.barOf(root.slot))+"   ·   "+root.lineName(root.staff):qsTr("Ende des Stücks"); color: root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Text {
-                text: !root.selected ? qsTr("Kein Einsatz ausgewählt"):root.chosenPitch===null ? qsTr("Pause"):root.selected.pitches.map(root.pitchName).join("  ")
+                text: !root.selected ? qsTr("Kein Einsatz ausgewählt"):root.chosenPitch===null ? qsTr("Pause"):root.slashed ? qsTr("Schrägstrich"):root.selected.pitches.map(root.pitchName).join("  ")
                 color: root.ink; font.pixelSize: 18; width: 270; wrapMode: Text.Wrap
             }
             Row {
                 visible: !!root.strung
-                Text { width:92; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Tabulatur"); color:root.ink; font.pixelSize:13 }
+                Text { width:68; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Tabulatur"); color:root.ink; font.pixelSize:13 }
                 Tool { objectName:"showFrets"; text:qsTr("Nur Bünde"); hint:qsTr("Zahlen ohne Notenwerte (/tabulatur bünde)"); chosen:!!root.strung && !root.strung.rhythm; onClicked:root.tabRhythm(false) }
                 Tool { objectName:"showRhythm"; text:qsTr("Mit Rhythmus"); hint:qsTr("Hälse, Balken und Pausen zu den Zahlen (/tabulatur rhythmus)"); chosen:!!root.strung && root.strung.rhythm; onClicked:root.tabRhythm(true) }
             }
@@ -7584,14 +7619,14 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 color:root.ink;font.pixelSize:13;font.weight:Font.Medium
             }
             Row {
-                visible: root.chosenPitch!==null && !root.kit
+                visible: root.chosenPitch!==null && !root.kit && !root.slashed
                 Tool { sign:"octaveDown";text:qsTr("− Oktave"); onClicked: root.moveNote(-7) }
                 Tool { text: "↓"; hint: qsTr("Eine Stufe tiefer"); onClicked: root.moveNote(-1) }
                 Tool { text: "↑"; hint: qsTr("Eine Stufe höher"); onClicked: root.moveNote(1) }
                 Tool { sign:"octaveUp";text:qsTr("+ Oktave"); onClicked: root.moveNote(7) }
             }
             Row {
-                visible: !!root.selected && !!root.selected.strings && root.chosenPitch!==null
+                visible: !!root.selected && !!root.selected.strings && root.chosenPitch!==null && !root.slashed
                 Text { objectName:"placeText"; width:140; height:32; verticalAlignment:Text.AlignVCenter; text:root.chosenPlace ? root.fill(qsTr("Saite %1, Bund %2"),root.chosenPlace[0],root.chosenPlace[1]):qsTr("Auf keiner Saite"); color:root.ink; font.pixelSize:13 }
                 Tool { objectName:"stringUp"; text:"↑"; hint:qsTr("Auf einer höheren Saite, gleicher Ton (⇧↑)"); onClicked:root.shiftString(-1) }
                 Tool { objectName:"stringDown"; text:"↓"; hint:qsTr("Auf einer tieferen Saite, gleicher Ton (⇧↓)"); onClicked:root.shiftString(1) }
@@ -7612,6 +7647,43 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         onClicked:root.send({op:"reach",id:reaches.own.id,staff:reaches.own.staff,voice:reaches.own.voice ?? root.voice,to:modelData[0]})
                     }
                 }
+            }
+            Column {
+                id: chordPanel
+                objectName: "chordPanel"
+                readonly property var own: root.chordMark
+                readonly property var now: root.frame.page.chords || {}
+                visible: !!own || root.chordWaysOpen
+                width: 270; spacing: 6
+                Item {
+                    width:270; height:30
+                    Text { width:200; height:parent.height; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:chordPanel.own ? root.fill(qsTr("Akkordsymbol   ·   %1"),chordPanel.own.shown):qsTr("Akkordsymbole"); color:root.ink; font.pixelSize:13; font.weight:Font.DemiBold }
+                    Tool { x:270-width; objectName:"chordAll"; text:root.chordWaysOpen ? qsTr("Weniger"):qsTr("Alle"); hint:qsTr("Schreibweise jeder Akkordart (/schreibweise)"); onClicked:root.chordWaysOpen=!root.chordWaysOpen }
+                }
+                Repeater {
+                    model: root.chordWays
+                    delegate: Column {
+                        id: way
+                        required property var modelData
+                        visible: root.chordWaysOpen || modelData[0]==="place" || !!chordPanel.own && chordPanel.own.quality===modelData[0]
+                        width: 270; spacing: 2
+                        Text { text:way.modelData[1]; color:root.muted; font.pixelSize:12 }
+                        Flow {
+                            width: 270; spacing: 2
+                            Repeater {
+                                model: way.modelData[2]
+                                delegate: Tool {
+                                    required property int index
+                                    required property string modelData
+                                    objectName: "chord-"+way.modelData[0]+"-"+index
+                                    text: modelData; chosen: chordPanel.now[way.modelData[0]]===index
+                                    onClicked: root.spellChords({[way.modelData[0]]:index})
+                                }
+                            }
+                        }
+                    }
+                }
+                Text { width:270; wrapMode:Text.Wrap; text:qsTr("Gilt für alle Akkordsymbole des Stücks und wird für das nächste gemerkt."); color:root.muted; font.pixelSize:12 }
             }
             Text { visible: techniques.visible; width:270; text:root.fill(qsTr("Klang: %1"),(root.partMark ? root.partMark.technique || "":"")); color:root.ink; font.pixelSize:13; elide:Text.ElideRight }
             Row {
@@ -7719,7 +7791,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Tool {visible:root.severalStaves;objectName:"staffButton";sign:"staves";text:root.lookOf("staff") ? qsTr("Auf eigene Zeile"):root.frame.staves[root.staff].part ? qsTr("Zeile darüber"):qsTr("Zeile darunter");hint:qsTr("Noten auf der anderen Klavierzeile zeigen, der Balken verbindet beide");chosen:!!root.selected && root.lookOf("staff")!==0;onClicked:root.toStaff(root.lookOf("staff") || (root.frame.staves[root.staff].part ? -1:1))}
                 Choice {visible:!root.kit;objectName:"signChoice";sign:"accidental";lists:true;text:qsTr("Vorzeichen");hint:qsTr("Vorzeichen zeigen, klammern oder ausblenden (/vorzeichen klammer)");change:"sign";options:root.warnings}
                 Choice {objectName:"colorChoice";sign:"color";lists:true;text:qsTr("Farbe");hint:qsTr("Farbe der Köpfe (/farbe blau, /tonklassen)");change:"color";options:root.colors}
-                Choice {visible:!root.kit;objectName:"slashChoice";sign:"slash";lists:true;text:qsTr("Schrägstriche");hint:qsTr("Rhythmus oder Puls statt Tonhöhen, stumm (/rhythmus)");change:"slash";options:root.slashes}
+                Choice {visible:!root.kit;objectName:"slashChoice";sign:"slash";lists:true;text:qsTr("Schrägstriche");hint:qsTr("Rhythmus oder Puls statt Tonhöhen, spielt das Akkordsymbol darüber (V)");change:"slash";options:root.slashes}
+                Tool {visible:!!root.selected && root.lookOf("slash")!=="none";objectName:"slashSound";text:qsTr("Spielt Akkord");hint:qsTr("Der Schrägstrich spielt das Akkordsymbol darüber mit");chosen:!root.lookOf("silent");onClicked:root.dress("sound",{on:!!root.lookOf("silent")})}
                 Tool {objectName:"flipButton";sign:"flip";text:qsTr("Spiegeln");hint:qsTr("Kopf auf die andere Seite des Halses");chosen:!!root.selected && root.lookOf("flipped");onClicked:root.dress("flip")}
                 Tool {objectName:"hideButton";sign:"hide";text:qsTr("Ausblenden");hint:qsTr("Nur beim Bearbeiten blass sichtbar, klingt weiter (/ausblenden)");chosen:!!root.selected && root.lookOf("hidden");onClicked:root.dress("hide")}
                 Tool {visible:!!root.selected && !!root.selected.look;objectName:"plainButton";sign:"reset";text:qsTr("Zurücksetzen");hint:qsTr("Notenbild wieder automatisch");onClicked:root.dress("reset")}
@@ -8875,6 +8948,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && root.cycleHead(key===Qt.Key_Tab ? 1:-1)){}
             else if([Qt.Key_L,Qt.Key_K].includes(key) && !event.isAutoRepeat)root.editText({[Qt.Key_L]:"lyric",[Qt.Key_K]:"chord"}[key])
             else if(key===Qt.Key_X){if(!event.isAutoRepeat)root.flipOver()}
+            else if(key===Qt.Key_V){if(!event.isAutoRepeat)root.strum()}
             else if(root.pickedMarks.length && (key===Qt.Key_Plus || key===Qt.Key_Minus))root.resizeParts(0,key===Qt.Key_Plus ? 10:-10)
             else if(root.pickedMarks.length && root.arrows[key]){
                 const far=event.modifiers & Qt.ShiftModifier ? 10:1
@@ -9862,6 +9936,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 // Übernimmt den Inhalt. Liefert falsch, wenn er abgelehnt wurde.
                 function store(text) {
                     if(text===original && !moved)return true
+                    // Das erste Symbol eines Stücks bringt die letzte Schreibweise mit.
+                    const usual=root.chordHabit, now=root.frame.page.chords
+                    if(kind==="chord" && text && !root.hasChords && Object.keys(usual).some(k=>usual[k]!==now[k]))root.send(Object.assign({op:"chords"},usual))
                     if(kind!=="lyric" && !root.send({op:"text",kind:kind,staff:root.staff,slot:root.slot,text:text}))return false
                     if(kind==="lyric" && !root.send({op:"lyrics",staff:root.staff,voice:root.voice,slot:root.slot,verse:verse,text:text}))return false
                     // Ein umgewandelter Text verlässt seinen alten Platz.

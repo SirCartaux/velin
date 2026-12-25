@@ -101,6 +101,9 @@ pub struct EventLook {
     /// Schrägstrich statt Tonhöhe.
     #[serde(skip_serializing_if = "is_default")]
     pub slash: SlashLook,
+    /// Der Schrägstrich spielt den Akkord seines Symbols nicht mit.
+    #[serde(skip_serializing_if = "is_default")]
+    pub silent: bool,
     /// Nur in der Bearbeitung blass sichtbar, nicht in der Ausgabe.
     #[serde(skip_serializing_if = "is_default")]
     pub hidden: bool,

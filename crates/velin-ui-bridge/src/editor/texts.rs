@@ -287,7 +287,7 @@ impl<'a> Reader<'a> {
                 let chord = ChordSymbol::in_key(text, key);
                 let shown = ChordSymbol::number_parts(text);
                 json!({"kind":"chord","value":text,"heard":mark.playback == PlaybackMode::On,"unknown":chord.unknown,
-                    "parts":shown,"means":chord.text()})
+                    "quality":chords::quality(shown[1].as_deref().unwrap_or("")),"shown":text,"parts":shown,"means":chord.text()})
             }
             (MarkKind::Analysis, MarkParameters::Text(text)) => {
                 let part = self.score.instrument_at(staff).ok_or("Instrument fehlt")?;
@@ -311,7 +311,7 @@ impl<'a> Reader<'a> {
                     chord = chord.moved(written(self.score, staff, bar.unwrap_or(0)))?;
                 }
                 json!({"kind":"chord","value":chord.text(),"heard":mark.playback == PlaybackMode::On,"unknown":chord.unknown,
-                    "parts":[name(chord.root),chord.suffix,name(chord.bass)]})
+                    "quality":chords::quality(&chord.suffix),"shown":chords::spoken(&chord),"parts":[name(chord.root),chord.suffix,name(chord.bass)]})
             }
             (MarkKind::Text, MarkParameters::Text(text)) => {
                 let mut own =

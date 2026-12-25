@@ -36,15 +36,23 @@ pub(super) enum Style {
     Music = 3,
     /// Kursiv und fett.
     Slanted = 4,
+    /// Grotesk unabhängig von der Schrift des Blatts, für Akkordsymbole.
+    Sans = 5,
 }
 /// Fertig gesetzte Textstücke als `[x, y, Größe, Text, Schnitt]`.
 #[derive(Default)]
 pub(super) struct Runs(pub(super) Vec<Value>);
 impl Runs {
+    /// Setzt ein Zeichen der Notenschrift.
+    pub(super) fn glyph(&mut self, c: char, (x, y): (f64, f64), size: f64) {
+        self.0
+            .push(json!([x, y, size, c.to_string(), Style::Music as u8]));
+    }
     /// Setzt `text` ab `x` und liefert das Ende.
     pub(super) fn add(&mut self, text: &str, (x, y): (f64, f64), size: f64, style: Style) -> f64 {
         let mut x = x;
         let mut part = String::new();
+        let plain = |text: &str| measure(text, size, style == Style::Sans || PLAIN.get());
         let flush = |part: &mut String, x: &mut f64, list: &mut Vec<Value>| {
             if !part.is_empty() {
                 list.push(json!([*x, y, size, part, style as u8]));
@@ -64,6 +72,13 @@ impl Runs {
             };
             flush(&mut part, &mut x, &mut self.0);
             let glyph = glyph.to_string();
+            // Neben den geraden Buchstaben braucht ein Vorzeichen Luft.
+            let air = if style == Style::Sans {
+                0.05 * size
+            } else {
+                0.
+            };
+            x += air;
             self.0.push(json!([
                 x + 0.01 * size,
                 y,
@@ -71,7 +86,7 @@ impl Runs {
                 glyph,
                 Style::Music as u8
             ]));
-            x += serif(&c.to_string(), size);
+            x += plain(&c.to_string()) + air / 2.;
         }
         flush(&mut part, &mut x, &mut self.0);
         x
@@ -80,6 +95,7 @@ impl Runs {
 /// Fette Schrift läuft etwas breiter.
 pub(super) fn width(text: &str, size: f64, style: Style) -> f64 {
     let wide = match style {
+        Style::Sans => return 1.02 * measure(text, size, true),
         Style::Bold | Style::Slanted => 1.07,
         _ => 1.,
     };
@@ -87,7 +103,9 @@ pub(super) fn width(text: &str, size: f64, style: Style) -> f64 {
 }
 /// Breite in Seiteneinheiten bei `size`.
 pub(super) fn serif(text: &str, size: f64) -> f64 {
-    let plain = PLAIN.get();
+    measure(text, size, PLAIN.get())
+}
+fn measure(text: &str, size: f64, plain: bool) -> f64 {
     let width = |c: char| match c {
         ' '..='~' if plain => SANS[c as usize - 32],
         'ä' if plain => 490,
@@ -112,6 +130,7 @@ pub(super) fn serif(text: &str, size: f64) -> f64 {
         '„' | '“' | '”' => 380,
         '’' | '‘' | '‚' => 200,
         '–' => 470,
+        '−' => 574,
         '…' => 760,
         '·' => 270,
         '°' => 330,

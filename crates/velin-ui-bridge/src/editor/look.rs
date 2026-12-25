@@ -78,6 +78,10 @@ enum Step {
     Slash {
         slash: SlashLook,
     },
+    /// Ob Schrägstriche den Akkord ihres Symbols spielen.
+    Sound {
+        on: bool,
+    },
     /// Alles zurück auf Automatik.
     Reset,
 }
@@ -258,11 +262,16 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
                     look.staff = to.signum();
                 }
                 Step::Hide => look.hidden = !all,
-                Step::Slash { slash } => look.slash = slash,
+                Step::Slash { slash } => {
+                    look.slash = slash;
+                    look.silent &= slash != SlashLook::None;
+                }
+                Step::Sound { on } if look.slash != SlashLook::None => look.silent = !on,
                 Step::Reset => *look = EventLook::default(),
                 _ => {}
             }
-            // Schrägstriche deuten nur an, was die Begleitung spielt.
+            // Schrägstriche haben keine eigene Tonhöhe, sie spielen den
+            // Akkord, dessen Symbol gerade gilt.
             let slash = event.look.slash != SlashLook::None;
             if slash != slashed {
                 event.playback = if slash {
@@ -298,6 +307,73 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
             Err("Wähle zuerst Noten aus.".into())
         }
     })
+}
+/// Ein Schrägstrich mit eigenem Wert an einer Stelle.
+#[derive(Deserialize)]
+pub(super) struct Strum {
+    #[serde(flatten)]
+    lane: Lane,
+    slot: usize,
+    length: i8,
+    #[serde(default)]
+    dotted: u8,
+    tuplet: Option<super::notes::Shape>,
+}
+pub(super) fn strum(session: &mut DocumentSession, wish: &Strum) -> Result<()> {
+    let names = (
+        "event.slash",
+        "Schrägstrich schreiben",
+        "Write rhythm slash",
+    );
+    run(session, names, |work| {
+        if work.kit(wish.lane).is_some() {
+            return Err("Schrägstriche stehen in Zeilen mit Tonhöhen.".into());
+        }
+        let place = Place {
+            lane: wish.lane,
+            slot: wish.slot,
+        };
+        let value = (wish.length, wish.dotted);
+        TickGrid::value(value.0, value.1)?;
+        let chord = |e: &Event| matches!(e.kind, EventKind::Chord { .. });
+        if !work.at(place.lane, place.slot)?.is_some_and(chord) {
+            super::notes::set(work, place, value, wish.tuplet, &[spell(6, 0)?])?;
+        }
+        // Über den Taktstrich gehaltene Werte bestehen aus mehreren Teilen.
+        let event = work.event_mut(place)?;
+        let EventKind::Chord { heads } = &event.kind else {
+            return Err("Kein Einsatz gewählt".into());
+        };
+        let first = heads[0].id();
+        let chain = work.edit.chain(first);
+        work.change(place.lane, &chain, |event| {
+            event.look.slash = SlashLook::Rhythm;
+            event.playback = PlaybackMode::Off;
+        })
+    })
+}
+/// Noten oder eine Pause treten an die Stelle eines Schrägstrichs. Liefert,
+/// ob dort einer stand.
+pub(super) fn unslash(
+    work: &mut Work<'_>,
+    place: Place,
+    pitches: &[velin_model::WrittenPitch],
+) -> Result<bool> {
+    let slashed = |e: &&Event| e.look.slash != SlashLook::None;
+    let Some(old) = work.at(place.lane, place.slot)?.filter(slashed) else {
+        return Ok(false);
+    };
+    let heads = pitches.iter().map(|p| work.head(place, old.id(), *p));
+    let heads = heads.collect::<Result<Vec<_>>>()?;
+    let event = work.event_mut(place)?;
+    event.look.slash = SlashLook::None;
+    event.look.silent = false;
+    event.playback = PlaybackMode::Auto;
+    event.kind = match heads.is_empty() {
+        true => super::notes::rest(),
+        false => EventKind::Chord { heads },
+    };
+    Ok(true)
 }
 /// Füllt leere Takte mit einem Schrägstrich je Schlag.
 fn fill(work: &mut Work<'_>, wanted: &Change) -> Result<bool> {
@@ -346,6 +422,23 @@ fn fill(work: &mut Work<'_>, wanted: &Change) -> Result<bool> {
     Ok(true)
 }
 
+/// Schrägstriche einer Tabulatur stehen in der Mitte, ihre Hälse wie die der
+/// Bundzahlen außerhalb der Saiten.
+pub(super) fn strike(event: &Event, entry: &mut Entry) {
+    let slash = event.look.slash;
+    if slash == SlashLook::None || entry.heads.is_empty() {
+        return;
+    }
+    let stem = entry.stem;
+    let own = entry.bare;
+    dress(event, entry);
+    let middle = (entry.rule.first() + entry.rule.last()) / 2;
+    entry.heads = vec![(middle, 0)];
+    entry.faces = vec![(middle, Face::Slash)];
+    entry.shows = vec![(middle, Show::Never)];
+    entry.stem = stem;
+    entry.bare |= own;
+}
 /// Überträgt das Aussehen eines Einsatzes in den Notensatz.
 pub(super) fn dress(event: &Event, entry: &mut Entry) {
     let EventKind::Chord { heads } = &event.kind else {
@@ -423,7 +516,7 @@ pub(super) fn describe(event: &Event) -> Option<Value> {
     Some(
         json!({"stem": look.stem, "longer": look.longer, "beam": look.beam,
         "tilt": look.tilt, "fan": look.fan, "staff": look.staff,
-        "slash": look.slash, "hidden": look.hidden, "heads": own}),
+        "slash": look.slash, "silent": look.silent, "hidden": look.hidden, "heads": own}),
     )
 }
 
@@ -617,6 +710,133 @@ mod tests {
         let slots: Vec<_> = bar.iter().map(|b| b["slot"].as_u64().unwrap()).collect();
         assert_eq!(slots, [8, 10, 12, 14].map(|n| n * E as u64));
         assert_eq!(notes(&e), 3);
+    }
+    /// Anschläge als Beginn in Millisekunden und Töne von tief nach hoch.
+    fn struck(e: &Editor) -> Vec<(u64, Vec<u8>)> {
+        let line =
+            velin_playback::Timeline::piano(&e.session.document().scores[0], 0, 1., None).unwrap();
+        let mut all: Vec<(u64, Vec<u8>)> = Vec::new();
+        for note in &line.notes {
+            let at = note.start / 48;
+            match all.last_mut() {
+                Some(last) if at - last.0 < 100 => last.1.push(note.midi),
+                _ => all.push((at, vec![note.midi])),
+            }
+        }
+        all.iter_mut().for_each(|a| a.1.sort_unstable());
+        all
+    }
+    fn band(ids: &[&str]) -> Editor {
+        let mut e = Editor::new().unwrap();
+        ok(
+            &mut e,
+            json!({"op":"create","count":4,"meter":"4/4","title":"Slash","ensemble":ids}),
+        );
+        e
+    }
+    fn write(e: &mut Editor, staff: usize, slot: usize, length: i8) {
+        let wish = json!({"op":"strum","staff":staff,"slot":slot * E,"length":length});
+        ok(e, wish);
+    }
+    fn symbol(e: &mut Editor, staff: usize, slot: usize, text: &str) {
+        let wish = json!({"op":"text","kind":"chord","staff":staff,"slot":slot * E,"text":text});
+        ok(e, wish);
+    }
+    /// Schrägstriche schlagen den Griff des geltenden Symbols an.
+    #[test]
+    fn slashes_strum_the_chord_above() {
+        for id in ["guitar-nylon-tablature", "electric-guitar"] {
+            let mut e = band(&[id]);
+            write(&mut e, 0, 0, -2);
+            assert!(
+                velin_playback::Timeline::piano(&e.session.document().scores[0], 0, 1., None)
+                    .is_err()
+            );
+            symbol(&mut e, 0, 2, "C");
+            symbol(&mut e, 0, 8, "G");
+            symbol(&mut e, 0, 12, "N.C.");
+            for (slot, length) in [(2, -3), (3, -3), (4, -2), (8, -2), (12, -2)] {
+                write(&mut e, 0, slot, length);
+            }
+            let c = vec![48, 52, 55, 60, 64];
+            let g = vec![43, 47, 50, 55, 59, 67];
+            let own = struck(&e);
+            let keys: Vec<_> = own.iter().map(|o| o.1.clone()).collect();
+            assert_eq!(keys, [c.clone(), c.clone(), c, g.clone()], "{id}");
+            // Ab von der tiefen Saite, auf dem Achtel dazwischen zurück.
+            let score = &e.session.document().scores[0];
+            let line = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+            let order = |range: std::ops::Range<usize>| -> Vec<u8> {
+                line.notes[range].iter().map(|n| n.midi).collect()
+            };
+            assert_eq!(order(0..5), [48, 52, 55, 60, 64]);
+            assert_eq!(order(5..10), [64, 60, 55, 52, 48]);
+            assert!(line.notes[4].start > line.notes[0].start);
+            // Abgeschaltet schweigt nur dieser Einsatz.
+            look(&mut e, 8, 8, json!({"action":"sound","on":false}));
+            assert_eq!(struck(&e).len(), 3);
+            look(&mut e, 8, 8, json!({"action":"sound","on":true}));
+            assert_eq!(struck(&e).last().unwrap().1, g);
+        }
+    }
+    #[test]
+    fn strums_follow_ties_shapes_and_other_parts() {
+        let mut e = band(&["guitar-nylon", "electric-bass", "piano", "flute"]);
+        symbol(&mut e, 0, 0, "Am/G");
+        for staff in [0, 1, 2, 4] {
+            write(&mut e, staff, 0, -2);
+        }
+        // Gitarre als Griff, Bass den tiefsten Ton, Klavier eng, Flöte nichts.
+        let line = |e: &Editor, channel: u16| -> Vec<u8> {
+            let score = &e.session.document().scores[0];
+            let all = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+            let own = all.notes.iter().filter(|n| n.channel == channel);
+            let mut own: Vec<_> = own.map(|n| n.midi).collect();
+            own.sort_unstable();
+            own
+        };
+        assert_eq!(line(&e, 0)[0], 43);
+        assert!(line(&e, 0).len() > 3);
+        assert_eq!(line(&e, 1), [31]);
+        assert_eq!(line(&e, 2), [43, 57, 60, 64]);
+        assert!(line(&e, 3).is_empty());
+        // Ein eigenes Griffbild geht vor.
+        ok(
+            &mut e,
+            json!({"op":"grip","staff":0,"slot":0,"text":"x02210"}),
+        );
+        assert_eq!(line(&e, 0), [45, 52, 57, 60, 64]);
+        // Gebunden erklingt ein Anschlag, unter neuem Symbol ein zweiter.
+        write(&mut e, 0, 2, -2);
+        assert_eq!(line(&e, 0).len(), 10);
+        ok(&mut e, json!({"op":"tie","staff":0,"slot":0,"length":-2}));
+        assert_eq!(line(&e, 0).len(), 5);
+        symbol(&mut e, 0, 2, "F");
+        assert_eq!(line(&e, 0).len(), 11);
+    }
+    #[test]
+    fn slashes_stand_in_the_tablature() {
+        let mut e = band(&["guitar-nylon-tablature"]);
+        write(&mut e, 0, 0, -3);
+        write(&mut e, 0, 1, -3);
+        let own = plan(&mut e);
+        assert_eq!(glyphs(&own, '\u{e101}'), 2);
+        assert!(own["numbers"].is_null());
+        // Hälse und Balken stehen auch dort, wo sonst nur Bünde sind.
+        assert!(own["lines"].as_array().unwrap().len() >= 2);
+        // Ein Bund ersetzt den Schrägstrich.
+        ok(
+            &mut e,
+            json!({"op":"fret","staff":0,"slot":0,"string":1,"length":-3,"fret":3}),
+        );
+        let own = plan(&mut e);
+        assert_eq!(glyphs(&own, '\u{e101}'), 1);
+        assert_eq!(own["numbers"].as_array().unwrap().len(), 1);
+        assert_eq!(struck(&e).len(), 1);
+        // Und umgekehrt: Der Griff bleibt unter dem Schrägstrich erhalten.
+        write(&mut e, 0, 0, -3);
+        look(&mut e, 0, 0, json!({"action":"slash","slash":"none"}));
+        assert_eq!(struck(&e)[0].1, [67]);
     }
     #[test]
     fn copies_and_files_keep_the_look() {

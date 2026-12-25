@@ -2366,7 +2366,13 @@ impl Plan {
                 // Halbe hat einen kurzen.
                 let foot = STRING_GAP + e.rule.reach().1;
                 let long = if e.base == -1 { 1.4 } else { length - 0.6 };
-                stems.push((self.place(note) + 0.59, away * foot, away * (foot + long)));
+                // Am Schrägstrich setzt der Hals selbst an.
+                let slash = own.is_some_and(|h| e.face(h.0) == Face::Slash);
+                let (side, from) = match slash {
+                    true => (side, away * gap.abs()),
+                    false => (0.59, away * foot),
+                };
+                stems.push((self.place(note) + side, from, away * (foot + long)));
                 continue;
             }
             stems.push((x, if up { b - gap } else { a + gap }, y));

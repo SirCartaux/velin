@@ -16,6 +16,7 @@ mod chord;
 mod concert;
 mod diagram;
 mod key;
+mod spelling;
 mod transpose;
 
 pub use chord::{ChordSymbol, Tone};
@@ -25,6 +26,7 @@ pub use key::{
     custom_key, german_key_name, key_alterations, key_at, key_fifths, key_interval,
     parse_german_key, transpose_key,
 };
+pub use spelling::{Quality, Spelling};
 pub use transpose::{
     EnharmonicPreference, IntervalQuality, KeyAlterations, PitchError, english_names, interval,
     pitch_name, respell, transpose_by_interval, transpose_diatonic, use_english_names,

@@ -455,6 +455,13 @@ pub(super) fn press(session: &mut DocumentSession, wish: &Press) -> Result<()> {
         let midi = board.open[string] + wish.fret;
         let written = super::notes::played(work, lane, slot, &[midi], "")?[0];
         let place = Place { lane, slot };
+        if super::look::unslash(work, place, &[written])? {
+            let EventKind::Chord { heads } = &work.event_mut(place)?.kind else {
+                return Err("Kein Einsatz gewählt".into());
+            };
+            let own = [heads[0].id()];
+            return hold(work, lane, &own, string, wish.fret);
+        }
         let known = work.at(lane, slot)?.and_then(|e| match &e.kind {
             EventKind::Chord { heads } => Some((e.id(), heads)),
             EventKind::Rest(_) => None,

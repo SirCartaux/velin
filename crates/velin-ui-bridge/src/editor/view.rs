@@ -465,6 +465,7 @@ impl Editor {
         let mut guitar = guitar::Guitar::read(score);
         let form = place::format(doc, &self.lens);
         fonts::choose(form.plain);
+        chords::choose(place::chords(doc));
         let texts = lyrics::Texts::read(score);
         let octaves = spans::Octaves::read(score, &grid)?;
         let spaces = spaces::Spaces::read(doc, &self.lens);
@@ -710,7 +711,7 @@ impl Editor {
                         text.pop();
                         write!(text, r#","ratio":[{},{}]}}"#, ratio.0, ratio.1)?;
                     }
-                    let tab = rules::rule(staff.type_at(bar)).tab;
+                    let tab = rules::here(staff, bar).tab;
                     let strung = match (tab, &e.kind) {
                         (Some(rhythm), EventKind::Chord { heads }) => {
                             let own = fret::places(score, line, bar, heads);
@@ -723,7 +724,7 @@ impl Editor {
                     };
                     let mut harmonics = Vec::new();
                     if let EventKind::Chord { heads } = &e.kind {
-                        let rule = rules::rule(staff.type_at(bar));
+                        let rule = rules::here(staff, bar);
                         let place = |i: usize, step: i8| {
                             let own = strung.as_ref().and_then(|s| s.1.get(i).copied().flatten());
                             let step = own.map_or(step, |p| rule.first() + 2 * (p.0 as i8 - 1));
@@ -788,8 +789,9 @@ impl Editor {
                     };
                     match strung {
                         Some((rhythm, places)) => {
-                            entry.rule = rules::rule(staff.type_at(bar));
+                            entry.rule = rules::here(staff, bar);
                             fret::dress(&mut entry, &places, rhythm, &harmonics, coupled);
+                            look::strike(e, &mut entry);
                         }
                         None => {
                             look::dress(e, &mut entry);
