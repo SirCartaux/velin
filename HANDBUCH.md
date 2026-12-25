@@ -41,6 +41,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | ⇧⌘↑ / ⇧⌘↓ | Zeile immer wechseln |
 | ⇧↑ / ⇧↓ | Gewählte Note um eine Tonstufe verschieben |
 | Klick auf eine Note beim Spielen oder in der Pause | Note wählen. Beim Spielen geht es sofort dort weiter, sonst startet die Leertaste dort. |
+| Klick in einen Takt neben die Noten | Der ganze Takt dieser Zeile ist gewählt, ⇧-Klick nimmt weitere Takte und Zeilen dazu. |
+| Klick ins Leere über, unter oder neben den Notenzeilen | Nichts ist mehr gewählt, Tasten und Befehle für Noten ändern dann nichts. Die Statuszeile nennt die Stelle, an der Schreiben, Einsetzen und Wiedergabe beginnen. Die erste Pfeiltaste wählt dort wieder. |
 | Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz erweitern, samt aller Zeichen dazwischen |
 | `⌘D` | Auswahl direkt dahinter noch einmal schreiben, ohne Texte, Liedtext, Dynamik, Gabeln, Tempi und Übemarken. Artikulationen, Bögen und Akkordsymbole kommen mit. Was dort steht, wird ersetzt, am Ende kommen Takte dazu. |
 | `⇧⌘D` | Dasselbe mit wirklich allem, auch Übemarken, Tempi und Systemtexten. |

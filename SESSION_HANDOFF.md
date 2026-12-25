@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Leere Auswahl: `idle`, `nothing`, `letGo`, `takeUp`, `noteOps` und `sheet.bare` in `Main.qml`. Test `clicksIntoNothing`.
 - Duplizieren: Filter `words` und Feld `whole` in `block.rs`, `doubleUp(whole)` in `Main.qml`. Test `duplicating_leaves_words_behind_unless_all_is_wanted`.
 - Notenabstand: `leaning`, `demand` und `calm` in `velin-layout`. Der Test `close_chords_leave_their_neighbours_alone` prüft enge Akkorde in beiden Halsrichtungen.
 - Veröffentlicht unter github.com/SirCartaux/velin, Release v0.1.0 aus `84abfad`. Der öffentliche Verlauf entsteht mit `.tools/publish/mirror.py` und trägt eine anonyme Adresse. Nie direkt aus diesem Repository pushen, neue Stände nur auf ausdrücklichen Wunsch.

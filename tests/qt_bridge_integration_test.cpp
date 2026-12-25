@@ -62,6 +62,35 @@ constexpr int E = 2520;
 /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
 constexpr int U = E / 24;
 
+namespace {
+/// Mitte des ersten Kopfs an einem Einsatz im Fenster. Daneben gilt ein Klick
+/// dem ganzen Takt.
+QPoint headAt(QQuickWindow* window, int slot, int staff = 0) {
+    auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
+    QVariant x, y, bar, middle;
+    QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                              Q_ARG(QVariant, staff));
+    QMetaObject::invokeMethod(window, "barOf", Q_RETURN_ARG(QVariant, bar), Q_ARG(QVariant, slot));
+    QMetaObject::invokeMethod(window, "middleOf", Q_RETURN_ARG(QVariant, middle),
+                              Q_ARG(QVariant, staff), Q_ARG(QVariant, bar));
+    double down = 0;
+    const auto events =
+        window->property("stateData").value<QJSValue>().property(QStringLiteral("events"));
+    for (quint32 i = 0; i < events.property(QStringLiteral("length")).toUInt(); ++i) {
+        const auto event = events.property(i);
+        const auto pitches = event.property(QStringLiteral("pitches"));
+        if (event.property(QStringLiteral("staff")).toInt() != staff ||
+            event.property(QStringLiteral("slot")).toInt() != slot ||
+            pitches.property(QStringLiteral("length")).toInt() == 0)
+            continue;
+        down = (middle.toDouble() - pitches.property(0).toNumber()) * 14 / 3;
+        break;
+    }
+    const auto unit = sheet->property("unit").toDouble();
+    return sheet->mapToScene(QPointF(x.toDouble() + 5, y.toDouble() + down) * unit).toPoint();
+}
+}  // namespace
 class QtBridgeIntegrationTest final : public QObject {
     Q_OBJECT
 
@@ -170,6 +199,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void picksHeadsLikeFiles();
     void duplicatesWithSigns();
     void dropsBarRepeats();
+    void clicksIntoNothing();
     void undocksTheMixer();
     void readsAlongInBraille();
     void writesWithSixDots();
@@ -504,7 +534,7 @@ void QtBridgeIntegrationTest::pianoEditor() {
     QTest::keyClick(window, Qt::Key_C);
     QCOMPARE(count(), 15);
     QTest::keyClick(window, Qt::Key_Escape);
-    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(231, 329));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, headAt(window, 127 * E));
     QCOMPARE(window->property("slot").toInt(), 127 * E);
     if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
         QTest::qWait(200);
@@ -825,11 +855,7 @@ void QtBridgeIntegrationTest::writesFineRhythm() {
     QVERIFY(rhythm().endsWith(QStringLiteral("15120:5040~ 20160:5040~ 25200:2520")));
     // Ein Klick trifft jede Spalte, auch zwischen eng stehenden Noten.
     for (const int slot : {0, 12 * U, 36 * U, 84 * U, 112 * U, 144 * U}) {
-        QVariant x;
-        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
-        const auto unit = sheet->property("unit").toReal();
-        const auto at = sheet->mapToScene(QPointF((x.toReal() + 5) * unit, 205 * unit)).toPoint();
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, headAt(window, slot));
         QCOMPARE(window->property("slot").toInt(), slot);
     }
     // Dichte Takte brechen früher um, alle bleiben erreichbar.
@@ -1035,8 +1061,8 @@ void QtBridgeIntegrationTest::movesAndCutsNotes() {
     QTRY_COMPARE(places(), start);
 
     // Zwei Noten wählen und in die linke Hand von Takt 2 ziehen.
-    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(0, 0));
-    QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, at(2, 0));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, headAt(window, 0));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, headAt(window, 2 * E));
     QCOMPARE(window->property("rangeEnd").toInt(), 2 * E);
     // Gezogen wird am Kopf, daneben entstünde ein Auswahlrechteck.
     const QPoint low(0, qRound(4 * 14 / 3. * sheet->property("unit").toReal()));
@@ -1817,9 +1843,7 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
                                   Q_ARG(QVariant, 30 * 48 * U));
         QVERIFY(far.toDouble() > 1100);
         window->setProperty("slot", 0);
-        const auto scale = sheet->property("unit").toDouble();
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-                          sheet->mapToScene(QPointF(far.toDouble() + 5, 205) * scale).toPoint());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, headAt(window, 30 * 48 * U));
         QCOMPARE(window->property("slot").toInt(), 30 * 48 * U);
         // Zwei Finger schieben schräg, Spreizen vergrößert unter dem Zeiger.
         const QPointF at(500, 400);
@@ -3328,15 +3352,9 @@ void QtBridgeIntegrationTest::continuesFromTheChosenNote() {
         QMetaObject::invokeMethod(sheet, name, Q_RETURN_ARG(QVariant, result), Q_ARG(QVariant, t));
         return result.toDouble();
     };
-    QVariant line;
-    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, line), Q_ARG(QVariant, 96 * U),
-                              Q_ARG(QVariant, 0));
-    const auto unit = sheet->property("unit").toDouble();
-    const auto note =
-        sheet->mapToScene(QPointF(call("xPos", 96 * U) * unit, line.toDouble() * unit));
     window->setProperty("playing", true);
     window->setProperty("paused", true);
-    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, note.toPoint());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, headAt(window, 96 * U));
     QCOMPARE(window->property("slot").toInt(), 96 * U);
     QVERIFY(!window->property("playing").toBool());
     // Auch die Pfeiltasten verlassen die Pause.
@@ -10479,16 +10497,8 @@ void QtBridgeIntegrationTest::duplicatesWithSigns() {
     window->setProperty("preview", false);
     window->setProperty("reduce", true);
     window->setProperty("writing", false);
-    auto* sheet = bench.item("sheet");
     const auto click = [&](int slot, Qt::KeyboardModifiers keys) {
-        QVariant x;
-        QVariant y;
-        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
-        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
-                                  Q_ARG(QVariant, 0));
-        const auto unit = sheet->property("unit").toReal();
-        const QPointF spot((x.toReal() + 5) * unit, y.toReal() * unit);
-        QTest::mouseClick(window, Qt::LeftButton, keys, sheet->mapToScene(spot).toPoint());
+        QTest::mouseClick(window, Qt::LeftButton, keys, headAt(window, slot));
     };
     const auto state = [&] { return bench.send({{"op", "state"}}); };
     const auto notes = [&] {
@@ -10894,6 +10904,137 @@ void QtBridgeIntegrationTest::showsStatesWithoutColour() {
     window->setProperty("contrast", "normal");
     QTest::qWait(150);
     QVERIFY(framed > ink() + 60);
+}
+
+void QtBridgeIntegrationTest::clicksIntoNothing() {
+    constexpr int kQuarter = 5040;
+    Bench bench;
+    for (int beat = 0; beat < 4; ++beat)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", beat * kQuarter},
+                    {"pitch", 4},
+                    {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("reduce", true);
+    window->setProperty("writing", false);
+    const auto click = [&](int slot, double right, double down,
+                           Qt::KeyboardModifiers with = Qt::NoModifier) {
+        QTest::mouseClick(window, Qt::LeftButton, with, spot(bench, slot, 0, right, down));
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 20);
+    };
+    const auto nothing = [&] { return window->property("nothing").toBool(); };
+    const auto glowing = [&] {
+        auto own = window->property("chosenNotes");
+        if (own.canConvert<QJSValue>())
+            own = own.value<QJSValue>().toVariant();
+        return static_cast<int>(own.toList().size());
+    };
+    const auto score = [&] {
+        const auto all = bench.send({{"op", "state"}});
+        return QJsonDocument(
+                   QJsonArray{all[QStringLiteral("events")], all[QStringLiteral("marks")]})
+            .toJson();
+    };
+    const double head = [&] {
+        QVariant middle;
+        QMetaObject::invokeMethod(window, "middleOf", Q_RETURN_ARG(QVariant, middle),
+                                  Q_ARG(QVariant, 0), Q_ARG(QVariant, 0));
+        return (middle.toDouble() - 4) * 14 / 3;
+    }();
+    const double beside = head > 0 ? -14 : 14;
+    const auto block = [&](const char* key) {
+        auto own = window->property("block");
+        if (own.canConvert<QJSValue>())
+            own = own.value<QJSValue>().toVariant();
+        const auto map = own.toMap();
+        return map.contains(QLatin1String(key)) ? map[QLatin1String(key)].toInt() : -1;
+    };
+    const auto noteCount = [&] {
+        int n = 0;
+        for (const auto& e : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            n += e[QStringLiteral("pitches")].toArray().isEmpty() ? 0 : 1;
+        return n;
+    };
+    // Ein Klick auf eine Note wählt sie, daneben im Takt den ganzen Takt.
+    click(kQuarter, 5, head);
+    QVERIFY(!nothing());
+    QCOMPARE(window->property("slot").toInt(), kQuarter);
+    QCOMPARE(glowing(), 1);
+    QCOMPARE(block("slot"), -1);
+    click(kQuarter, 26, beside);
+    QVERIFY(!nothing());
+    QCOMPARE(block("from"), 0);
+    QCOMPARE(block("to"), 0);
+    QCOMPARE(block("slot"), 0);
+    QCOMPARE(block("end"), 4 * kQuarter);
+    bench.shoot(QStringLiteral("bar"));
+    // ⌘D verdoppelt ihn, ⇧-Klick in den Takt davor nimmt diesen dazu.
+    QTest::keyClick(window, Qt::Key_D, Qt::ControlModifier);
+    QCOMPARE(noteCount(), 8);
+    QCOMPARE(block("slot"), 4 * kQuarter);
+    click(kQuarter, 26, beside, Qt::ShiftModifier);
+    QCOMPARE(block("slot"), 0);
+    QCOMPARE(block("end"), 8 * kQuarter);
+    // Dicht über den Linien ist es leer.
+    click(kQuarter, 26, -45);
+    QVERIFY(nothing());
+    QCOMPARE(glowing(), 0);
+    QVERIFY(!bench.item(QStringLiteral("placeCursor")));
+    bench.shoot(QStringLiteral("nothing"));
+
+    // Ohne Auswahl ändert keine Taste die Noten.
+    const auto before = score();
+    for (const auto key :
+         {Qt::Key_Backspace, Qt::Key_T, Qt::Key_X, Qt::Key_V, Qt::Key_R, Qt::Key_J})
+        QTest::keyClick(window, key);
+    QTest::keyClick(window, Qt::Key_D, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_X, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_S, Qt::ShiftModifier);
+    QCOMPARE(score(), before);
+    QVERIFY(nothing());
+
+    // Dieselbe Note lässt sich gleich wieder wählen.
+    click(kQuarter, 5, head);
+    QVERIFY(!nothing());
+    QCOMPARE(glowing(), 1);
+    // Auch über den Zeilen und neben dem Blatt ist es leer.
+    click(kQuarter, 5, -75);
+    QVERIFY(nothing());
+    // Die erste Pfeiltaste wählt wieder, erst die nächste bewegt.
+    QTest::keyClick(window, Qt::Key_Up);
+    QVERIFY(!nothing());
+    QCOMPARE(glowing(), 1);
+    QCOMPARE(score(), before);
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto edge = sheet->mapToScene({0, sheet->height() / 4}).x();
+    const auto left = area->mapToScene({0, 0}).x();
+    QVERIFY2(edge - left > 8, qPrintable(QString::number(edge - left)));
+    QTest::mouseClick(
+        window, Qt::LeftButton, Qt::NoModifier,
+        QPointF((edge + left) / 2, area->mapToScene({0, area->height() / 2}).y()).toPoint());
+    QVERIFY(nothing());
+    QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 20);
+
+    // ⇧-Klick beginnt ohne Auswahl neu, statt von einer unsichtbaren Stelle.
+    click(2 * kQuarter, 5, head, Qt::ShiftModifier);
+    QVERIFY(!nothing());
+    QCOMPARE(glowing(), 1);
+    QCOMPARE(block("slot"), -1);
+    // Ein Bereich löst sich ebenso, auch durch ein Rechteck um nichts.
+    click(3 * kQuarter, 5, head, Qt::ShiftModifier);
+    QCOMPARE(window->property("rangeEnd").toInt(), 3 * kQuarter);
+    pull(bench, spot(bench, kQuarter, 0, 20, -70), spot(bench, kQuarter, 0, 40, -60));
+    QVERIFY(nothing());
+    QCOMPARE(glowing(), 0);
+    // Schreiben beginnt an der gemerkten Stelle.
+    click(kQuarter, 26, -45);
+    QVERIFY(nothing());
+    QTest::keyClick(window, Qt::Key_N);
+    QVERIFY(window->property("writing").toBool());
+    QVERIFY(!nothing());
 }
 
 void QtBridgeIntegrationTest::dropsBarRepeats() {

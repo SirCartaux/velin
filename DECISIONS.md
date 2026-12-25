@@ -1153,6 +1153,10 @@ Köpfe stehen mindestens 15 statt 13 Einheiten auseinander, eine Achtel nimmt si
 
 ⌘D dupliziert Noten mit Artikulationen, Bögen und Akkordsymbolen, aber ohne Texte, Liedtext, Dynamik und Gabeln. ⇧⌘D nimmt alles mit, auch Übemarken, Tempi und Systemtexte, die für alle Instrumente gelten und vorher nie mitkamen. Was im Ziel schon geschrieben steht, bleibt bei ⌘D erhalten.
 
+## DEC-0145: Ganzer Takt oder nichts ausgewählt
+
+Ein Klick auf die Notenlinien neben den Noten wählt den ganzen Takt dieser Zeile (`takeBar`). Ein Klick außerhalb der Linien, neben das Blatt oder ein Rechteck um nichts löst die Auswahl ganz (`idle`, `nothing`). Die angeklickte Stelle bleibt für Schreiben, Einsetzen und Wiedergabe gemerkt und steht in der Statuszeile. Änderungen an Noten weist `send` ohne Auswahl ab, damit nie eine unsichtbar gewählte Note betroffen ist. Knapp neben einem Kopf gilt weiter als getroffen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
