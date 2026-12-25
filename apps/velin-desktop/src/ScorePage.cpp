@@ -313,8 +313,11 @@ void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
     for (int row = 0; row < rows; ++row) {
         const auto now = m_systems.at(row);
         const auto before = oldSystems.value(row, {-1, 0});
+        // Nur die letzte Zeile trägt den Schlussstrich.
+        const bool ended = before.first + before.count == old.size();
         bool keep = !replaced && now.first == before.first && now.count == before.count &&
-                    row < oldLayout.size() && oldLayout.at(row) == layout.at(row) &&
+                    ended == (now.first + now.count == count) && row < oldLayout.size() &&
+                    oldLayout.at(row) == layout.at(row) &&
                     (!m_frame.divider || row == 0 || oldLayout.at(row - 1) == layout.at(row - 1));
         for (int k = 0; k < now.count && keep; ++k)
             keep = same.at(now.first + k);

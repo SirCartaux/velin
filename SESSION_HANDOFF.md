@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0106 · Duplizieren und Faulenzer:** `block` mit `double`, `reachTo`, `doubleUp`, `barItem`. Prüfungen `duplicatesWithSigns`, `dropsBarRepeats`, `duplicating_brings_every_sign_along`. Dabei behoben: Der Schlussstrich blieb nach dem Anhängen von Takten in der alten letzten Zeile stehen.
 - **0105 · Ruhiges Bearbeiten:** `keepVisible` hält die Zeile an ihrer Stelle. Prüfung `staysInLowerStaves` mit zehn Spuren in Seite, Fokus und umbrechender Ansicht.
 - **0104 · KAR:** Der MIDI-Import übernimmt Gesangstext als Silben, auch aus `.kar`. Erkennung in `velin-midi/src/karaoke.rs`, Zuordnung in `editor/midi.rs` (`sing`).
 - **0103 · Rand, Dauer, Akkordtöne:** `Lead.{h,cpp}` zeigt Schlüssel, Taktart und Namen am linken Rand. Längere Werte überschreiben, was im Weg steht. ⇧- und ⌥-Klick wählen Töne im Akkord.

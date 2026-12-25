@@ -295,11 +295,70 @@ Window {
         else send({op:"move",staff:staff,voice:voice,slot:slot,pitch:chosenPitch,delta:0,alter:value})
     }
     function region() { return block ? {staff:block.from,to:block.to,slot:block.slot,end:block.end}:{staff:staff,to:staff,slot:slot,end:rangeStop || (selected ? slot+selected.ticks:slot+value)} }
+    // Alles, was zwischen Anfang und Ende der Auswahl steht, auch Zeichen. Was
+    // für die ganze Partitur gilt, etwa das Tempo, gehört nicht dazu.
+    function marksInside() {
+        if(picked.length || !block && rangeEnd<=slot)return []
+        const r=region(), classes={lyric:"lyric",dynamic:"dynamic",hairpin:"dynamic",expression:"dynamic",chord:"chord",text:"text",analysis:"text",figures:"text",line:"text"}
+        const mine=v=>block ? !skip.includes("voice"+(v+1)):v===voice
+        return stateData.marks.filter(m=>!m.all && m.staff>=r.staff && m.staff<=r.to && m.slot>=r.slot && m.slot<r.end && !(m.end>r.end)
+            && !["tempo","gradual","mark","volta","jump","movement"].includes(m.kind) && !skip.includes(classes[m.kind] || "sign") && (typeof m.voice!=="number" || mine(m.voice)))
+    }
+    readonly property var insideParts: {
+        const marks=marksInside().map(m=>"mark/"+m.id)
+        if(picked.length || !block && rangeEnd<=slot || skip.includes("sign"))return marks
+        const r=region(), mine=v=>block ? !skip.includes("voice"+(v+1)):v===voice
+        for(const e of stateData.events)
+            if(e.tokens && e.staff>=r.staff && e.staff<=r.to && e.slot>=r.slot && e.slot<r.end && mine(e.voice))
+                for(const t of e.tokens)marks.push(["sign",e.staff,e.voice,e.slot,t[0]].join("/"))
+        return marks
+    }
+    // Ein Bereich gilt nur seiner Stimme, ein Block allen.
+    function skipped() { return block || skip.includes("voice"+(voice+1)) ? skip:skip.concat([0,1,2,3].filter(v=>v!==voice).map(v=>"voice"+(v+1))) }
+    // ⇧-Klick: alles von der gewählten Note bis hierher. Klingen dort weitere
+    // Stimmen, kommen sie mit.
+    function reachTo(pos) {
+        const lane=stateData.events.filter(e=>e.staff===pos.staff && e.voice===pos.voice)
+        const at=eventAt(pos.staff,pos.voice,pos.slot) || lane.filter(e=>e.slot<=pos.slot && e.slot+e.ticks>pos.slot)[0]
+        const own=selected, there=at ? at.slot:pos.slot
+        const from=Math.min(slot,there), end=Math.min(stateData.end,Math.max(there+(at ? at.ticks:value),slot+(own ? own.ticks:value)))
+        const others=stateData.events.some(e=>e.staff===staff && e.voice!==voice && e.pitches.length && e.slot<end && e.slot+e.ticks>from)
+        if(!at || !own || others || pos.voice!==voice){blockTo(staff,from,end);return}
+        const last=Math.max(slot,there)
+        release()
+        slot=from
+        rangeEnd=last
+    }
+    // Direkt dahinter noch einmal, samt Zeichen. Was dort steht, weicht.
+    function doubleUp() {
+        if(partMark && partMark.kind==="again"){
+            const m=partMark
+            if(!send({op:"again",staff:m.staff,slot:m.end,bars:Number(m.value)}))return
+            staff=m.staff; slot=m.end
+            const next=stateData.marks.find(n=>n.kind==="again" && n.staff===m.staff && n.slot===m.end)
+            chosenPart=next ? "mark/"+next.id:""
+            return
+        }
+        if(chosenPart || pickedMarks.length || picked.length>1){warning="Wähle Noten oder einen Bereich zum Duplizieren.";return}
+        const r=region(), span=r.end-r.slot, hold=block, last=rangeEnd
+        if(!block && !selected && rangeEnd<=slot){warning="Wähle eine Note oder Pause.";return}
+        if(!send(Object.assign({op:"block",action:"double",skip:skipped()},r)))return
+        writing=false
+        if(hold){
+            slot=r.end
+            blockTo(r.to,r.end,r.end+span)
+            block={from:r.staff,to:r.to,slot:r.end,end:r.end+span}
+        }else{
+            slot=r.end
+            rangeEnd=last>r.slot ? last+span:-1
+        }
+        keepVisible()
+    }
     function takeBlock(action) {
         if(picked.length>1){warning="Einzeln gewählte Noten lassen sich nicht zusammen kopieren.";return}
-        const hold=block, only=skip.includes("voice"+(voice+1)) || hold ? skip:skip.concat([0,1,2,3].filter(v=>v!==voice).map(v=>"voice"+(v+1)))
+        const hold=block, end=rangeEnd, only=skip.includes("voice"+(voice+1)) || hold ? skip:skip.concat([0,1,2,3].filter(v=>v!==voice).map(v=>"voice"+(v+1)))
         if(!send(Object.assign({op:"block",action:action,skip:only},region())))return
-        if(action==="copy")block=hold
+        if(action==="copy"){block=hold;rangeEnd=end}
         const n=stateData.clip.count
         warning=(n===1 ? "1 Einsatz":n+" Einsätze")+(stateData.clip.staves>1 ? " aus "+stateData.clip.staves+" Zeilen":"")+(action==="copy" ? " kopiert":" ausgeschnitten")
     }
@@ -329,7 +388,7 @@ Window {
             if(send({op:"each",list:own.map(n=>({op:"remove",id:markId(n)}))})){chosenPart="";picked=[];warning=own.length===1 ? "Zeichen ausgeschnitten":own.length+" Zeichen ausgeschnitten"}
             return
         }
-        if(block || skip.length){takeBlock("cut");return}
+        if(block || skip.length || marksInside().length){takeBlock("cut");return}
         if(send({op:"cut",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd),keep:true})){
             const n=stateData.clip.count
             warning=n===1?"1 Einsatz ausgeschnitten":n+" Einsätze ausgeschnitten"
@@ -397,7 +456,7 @@ Window {
         if(numbered){if(numbered[1]==="long")selectDuration(Number(numbered[2])-7);else setVoice(Number(numbered[2])-1);return}
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
-            undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:repeatNotes,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
+            undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             properties:toggleProperties,palettes:()=>{palettesOpen=!palettesOpen},mixer:()=>{mixerOpen=!mixerOpen},pages:()=>{pagesOpen=!pagesOpen},timeline:()=>{timeOpen=!timeOpen},piano:()=>{pianoOpen=!pianoOpen},ensemble:()=>ensembleDialog.open(),about:()=>aboutDialog.open(),page:()=>pageDialog.open(),animation:()=>{reduce=!reduce},theme:()=>{scheme=dark ? "light":"dark"},full:toggleFull
@@ -425,8 +484,11 @@ Window {
         const now=stateData.marks.find(m=>m.kind==="tempo" && m.slot===at && !old.includes(m.id)) || stateData.marks.find(m=>m.kind==="tempo" && m.slot===at)
         if(now)Qt.callLater(()=>{inlineEdit.show("mark/"+now.id);typing.select(typing.text.lastIndexOf("=")+1,typing.length)})
     }
+    // Das Schmuckzeichen „Faulenzer“ wiederholt nichts, gemeint ist die Funktion.
+    function barItem(item) { return /^(symbol )?faulenzer/.exec(item.go || "") ? "faulenzer"+((item.go || "").match(/^faulenzer( [24])$/) || ["",""])[1]:"" }
     function stamp(item) {
         if(proof)return
+        if(barItem(item)){command(barItem(item));return}
         const beat=/^tempo (\d+\.?)=\d+$/.exec(item.go || "")
         if(beat){stampTempo(beat[1]);return}
         if(item.id)perform(item.id)
@@ -439,17 +501,22 @@ Window {
         haul={item:item,x:x,y:y}
         const at=sheet.mapFromItem(null,x,y), inside=area.contains(area.mapFromItem(null,x,y))
         const pos=inside ? sheet.hit(at.x,at.y):null
-        sheet.drop=pos ? {staff:pos.staff,first:pos.slot,last:pos.slot}:null
+        // Ein Faulenzer zeigt alle Takte, die er füllt.
+        const bar=pos && barItem(item) ? barOf(pos.slot):-1, count=Number(barItem(item).split(" ")[1] || 1)
+        sheet.drop=bar>=0 ? {staff:pos.staff,first:barStart(bar),last:Math.min(stateData.end,barStart(bar+count))-grain}:pos ? {staff:pos.staff,first:pos.slot,last:pos.slot}:null
         haul.pos=pos
     }
     function dropStamp() {
         const own=haul
         haul=null; sheet.drop=null
         if(!own)return
-        if(!own.pos){warning="Lass das Zeichen auf einer Note oder Pause los.";return}
+        if(!own.pos){warning=barItem(own.item) ? "Lass den Faulenzer auf einem Takt los.":"Lass das Zeichen auf einer Note oder Pause los.";return}
         writing=false; chosenPart=""; rangeEnd=-1; release()
-        staff=own.pos.staff; voice=own.pos.voice; slot=own.pos.slot; step=own.pos.pitch
+        staff=own.pos.staff; voice=own.pos.voice; slot=barItem(own.item) ? barStart(barOf(own.pos.slot)):own.pos.slot; step=own.pos.pitch
         stamp(own.item)
+        // Gewählt lässt sich der Faulenzer mit ⌘D gleich fortsetzen.
+        const sign=barItem(own.item) ? stateData.marks.find(m=>m.kind==="again" && m.staff===staff && m.slot===slot):null
+        if(sign)chosenPart="mark/"+sign.id
     }
     function plainItem(item) { return {id:item.id || "",name:item.name,group:"",go:item.go || "",glyph:item.glyph || "",sign:!!item.sign} }
     function changePalette(index,change) { ownPalettes=ownPalettes.map((p,i)=>i===index ? Object.assign({},p,change):p) }
@@ -471,7 +538,7 @@ Window {
         changePalette(index,{items:items})
     }
     // Was es auch mit Wirkung gibt, heißt hier ausdrücklich „nur Zeichen“.
-    readonly property var symbolItems: symbolPicker.all.map(s=>({id:"",name:s[0].charAt(0).toUpperCase()+s[0].slice(1)+(Acts.all.some(a=>a.name.toLowerCase()===s[0]) ? " (nur Zeichen)":""),group:s[2],go:"symbol "+s[0]+" "+s[3],glyph:s[1],sign:true,symbol:s[0]}))
+    readonly property var symbolItems: symbolPicker.all.filter(s=>s[0]!=="faulenzer").map(s=>({id:"",name:s[0].charAt(0).toUpperCase()+s[0].slice(1)+(Acts.all.some(a=>a.name.toLowerCase()===s[0]) ? " (nur Zeichen)":""),group:s[2],go:"symbol "+s[0]+" "+s[3],glyph:s[1],sign:true,symbol:s[0]}))
     readonly property var ownItems: ownPalettes.reduce((all,p)=>all.concat(p.items.filter(i=>!i.id).map(i=>Object.assign({},i,{group:p.name}))),[])
     function lookUp(text) {
         const found=Acts.matches(ownItems.concat(Acts.all,symbolItems),text).slice(0,60)
@@ -661,13 +728,14 @@ Window {
             if(send({op:"erase",staff:staff,voice:voice,slot:at,pitch:fresh.pitches[head],head:head}) && !(eventAt(staff,voice,at) || {pitches:[]}).pitches.length){placed=null;slot=at}
             return
         }
+        if(rangeEnd>slot && marksInside().length){if(send(Object.assign({op:"block",action:"clear",skip:skipped()},region())))rangeEnd=-1;return}
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch,head:chosenPitch===null ? null:chosenHead})
     }
     readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !gripPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
     function copyNotes() {
         if(loose.length){copySigns();return}
-        if(block || skip.length){takeBlock("copy");return}
+        if(block || skip.length || marksInside().length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
             warning=n===1?"1 Einsatz kopiert":n+" Einsätze kopiert"
@@ -676,10 +744,18 @@ Window {
     function pasteNotes(scale) {
         if(stateData.clip && stateData.clip.signs){pasteSigns();return}
         const first=slot
-        if(stateData.clip && stateData.clip.staves){
+        if(stateData.clip && stateData.clip.staves && !(scale && stateData.clip.staves===1 && stateData.clip.voices===1)){
+            const single=!block && stateData.clip.staves===1 && stateData.clip.voices===1
             if(scale){warning="Bereiche über mehrere Zeilen behalten ihre Dauer.";return}
             const top=block ? block.from:staff, start=block ? block.slot:slot, rows=stateData.clip.staves, span=stateData.clip.ticks
-            if(!send({op:"block",action:"paste",staff:top,slot:start}))return
+            if(!send({op:"block",action:"paste",staff:top,slot:start,voice:single ? voice:null}))return
+            if(single){
+                writing=false
+                const last=stateData.events.filter(e=>e.staff===staff && e.voice===voice && e.slot>=start && e.slot<start+span).reduce((a,b)=>Math.max(a,b.slot),start)
+                rangeEnd=last>start ? last:-1
+                keepVisible()
+                return
+            }
             staff=top; slot=start
             blockTo(top+rows-1,start,start+span)
             keepVisible()
@@ -690,17 +766,6 @@ Window {
         const stop=first+stateData.clip.ticks*Math.pow(2,scale)
         const last=stateData.events.filter(e=>e.staff===staff && e.voice===voice && e.slot>=first && e.slot<stop).reduce((a,b)=>Math.max(a,b.slot),first)
         rangeEnd=last>first?last:-1
-        keepVisible()
-    }
-    function repeatNotes() {
-        const last=Math.max(slot,rangeEnd)
-        const event=eventAt(staff,voice,last)
-        if(!event){warning="Wähle eine Note oder Pause.";return}
-        const span=last+event.ticks-slot
-        if(!send({op:"repeat",staff:staff,voice:voice,slot:slot,last:last}))return
-        writing=false
-        slot+=span
-        rangeEnd=last+span>slot?last+span:-1
         keepVisible()
     }
     function extendSelection(direction) {
@@ -867,7 +932,7 @@ Window {
         if(rangeEnd>slot)return [[staff,voice,slot,rangeEnd+1,127,-1]]
         return selected ? [glowOf(staff,voice,selected,chosenHead)]:[]
     }
-    readonly property var chosenParts: !marksShown || inlineEdit.visible || textEntry.visible ? []:chosenPart ? [chosenPart]:pickedMarks
+    readonly property var chosenParts: !marksShown || inlineEdit.visible || textEntry.visible ? []:chosenPart ? [chosenPart]:picked.length ? pickedMarks:insideParts
     readonly property color glow: velinBridge.tint(darkPaper)
     /// Versatz des Gewählten beim Ziehen in Bildpunkten einer Seite von 100 %.
     property point drag: Qt.point(0,0)
@@ -2167,6 +2232,7 @@ Window {
     Shortcut { enabled: root.scoreKeys && root.keeps("print"); sequences: [StandardKey.Print]; onActivated: printDialog.open() }
     Shortcut { enabled: root.scoreKeys && root.keeps("copy"); sequences: [StandardKey.Copy]; onActivated: root.copyNotes() }
     Shortcut { enabled: root.scoreKeys && root.keeps("cut"); sequences: [StandardKey.Cut]; onActivated: root.cutNotes() }
+    Shortcut { enabled: root.scoreKeys && root.keeps("duplicate"); sequences: ["Ctrl+D"]; onActivated: root.doubleUp() }
     Shortcut { enabled: root.scoreKeys && root.keeps("paste"); sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
     Shortcut { enabled: root.scoreKeys && root.keeps("trade"); sequence: "Ctrl+Shift+V"; onActivated: root.tradeNotes() }
     Shortcut { enabled: root.scoreKeys && root.keeps("trim"); sequence: "Ctrl+Shift+X"; onActivated: root.trimTime() }
@@ -6777,7 +6843,7 @@ Window {
                 Tool {visible:root.line.parts===2;text:"Andere Hand";hint:"In die andere Hand verschieben (⌥↑ ⌥↓)";onClicked:root.shiftNotes({to:root.staff+(root.line.part===0 ? 1:-1)})}
                 Tool {visible:root.line.parts!==2 && root.staff>0;text:"Zeile ↑";hint:"In die Zeile darüber verschieben (⌥↑)";onClicked:root.shiftNotes({to:root.staff-1})}
                 Tool {visible:root.line.parts!==2 && root.staff<root.frame.staves.length-1;text:"Zeile ↓";hint:"In die Zeile darunter verschieben (⌥↓)";onClicked:root.shiftNotes({to:root.staff+1})}
-                Tool {text:"Wiederholen";hint:root.tip("repeat","Direkt dahinter wiederholen");onClicked:root.repeatNotes()}
+                Tool {text:"Wiederholen";hint:root.tip("duplicate","Direkt dahinter noch einmal");onClicked:root.doubleUp()}
             }
             Tool {text:"Transponieren …";hint:"Akkord oder Bereich transponieren (⇧⌘T)";enabled:!!root.selected;onClicked:root.editTranspose()}
             Row {
@@ -7692,7 +7758,7 @@ Window {
             // Der erste Druck beendet nur das Schreiben, der nächste löst die Auswahl.
             else if (key===Qt.Key_Escape && root.writing) {root.writing=false;root.warning="";root.rest=false;root.accidental=null}
             else if (key===Qt.Key_Escape) {root.writing=false;root.warning="";root.rest=false;root.accidental=null;root.rangeEnd=-1;root.release()}
-            else if(key===Qt.Key_R && !event.isAutoRepeat)root.repeatNotes()
+            else if(key===Qt.Key_R && !event.isAutoRepeat)root.doubleUp()
             else if(key===Qt.Key_M && !event.isAutoRepeat)root.toggleMark()
             else if(key===Qt.Key_J && !event.isAutoRepeat)root.nudge(false,true)
             else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && root.cycleHead(key===Qt.Key_Tab ? 1:-1)){}
@@ -8966,12 +9032,8 @@ Window {
                         const end=Math.max(pos.slot+(at ? at.ticks:root.value),root.slot+(own ? own.ticks:root.value))
                         root.blockTo(pos.staff,Math.min(root.slot,pos.slot),Math.min(root.stateData.end,end))
                     }
-                    else if((mouse.modifiers & Qt.ShiftModifier) && root.selected && root.staff===pos.staff && root.voice===pos.voice && root.eventAt(pos.staff,pos.voice,pos.slot)) {
-                        const end=Math.max(root.slot,pos.slot)
-                        root.release()
-                        root.slot=Math.min(root.slot,pos.slot)
-                        root.rangeEnd=end
-                    } else {root.rangeEnd=-1;root.release();root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.headAt=pos.head;root.warning=""}
+                    else if((mouse.modifiers & Qt.ShiftModifier) && root.slot<root.stateData.end)root.reachTo(pos)
+                    else {root.rangeEnd=-1;root.release();root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.headAt=pos.head;root.warning=""}
                     if(go)root.play(false)
                 }
             }

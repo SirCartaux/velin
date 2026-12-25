@@ -887,6 +887,14 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - „Fokus“ stellt ein System nur noch in die Mitte, wenn es ganz ins Fenster passt. Sonst verschob jede Eingabe das Bild zur Mitte, und eine tiefe Zeile verschwand.
 - In der umbrechenden Ansicht merkt sich das Fenster die Zeile vor dem neuen Umbruch und stellt sie danach an dieselbe Stelle.
 
+## DEC-0106 · Bereiche mit allem darin, Duplizieren und Faulenzer
+
+- Eine Auswahl mit ⇧ umfasst auch die Zeichen dazwischen: Dynamik, Gabeln, Texte, Silben, Artikulation und Faulenzer. Kopieren, Ausschneiden, Löschen und Duplizieren nehmen sie mit. Tempo, Taktstriche und Klammern gelten der ganzen Partitur und bleiben außen vor.
+- Klingen im Bereich mehrere Stimmen, entsteht ein Block über alle Stimmen der Zeile.
+- `⌘D` (und wie bisher `R`) schreibt die Auswahl direkt dahinter noch einmal und wählt die Kopie. Anders als vorher bei `R` wird ersetzt, was dort steht. Am Ende des Stücks kommen Takte dazu, alles in einem Schritt.
+- Ein Faulenzer aus Palette oder Zeichenliste ist immer die Wiederholung selbst, nie ein bloßes Bild. Er füllt den Takt unter dem Zeiger. Passt er dort nicht, sagt ein Hinweis, warum.
+- Beim Kopieren kommt ein Faulenzer nur mit, wenn er am Ziel auf einem Taktbeginn landet und davor genug Takte stehen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

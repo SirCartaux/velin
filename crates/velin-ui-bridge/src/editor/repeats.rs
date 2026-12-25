@@ -67,7 +67,7 @@ pub(super) fn active(score: &Score) -> Result<Vec<Sign>> {
     Ok(list)
 }
 /// Prüft, ob davor gleich viele und gleich lange Takte stehen.
-fn fits(grid: &TickGrid, bar: usize, bars: usize) -> Result<()> {
+pub(super) fn fits(grid: &TickGrid, bar: usize, bars: usize) -> Result<()> {
     let bounds = grid.bounds();
     if bar + bars >= bounds.len() {
         return Err("Dahinter fehlen Takte. Hänge zuerst welche an.".into());

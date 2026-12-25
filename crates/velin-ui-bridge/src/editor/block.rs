@@ -3,12 +3,14 @@
 use super::*;
 use std::collections::BTreeSet;
 use velin_command::{PianoClip, SetMarksCommand, remove_range};
-use velin_model::{Mark, MarkAnchor, MarkKind, MarkScope, ObjectId, Score, TimeAnchor};
+use velin_model::{
+    Mark, MarkAnchor, MarkKind, MarkParameters, MarkScope, ObjectId, Score, TimeAnchor,
+};
 
 /// Was kopiert, ersetzt oder entfernt wird.
 #[derive(Deserialize)]
 pub(super) struct Block {
-    /// `copy`, `cut`, `clear` oder `paste`.
+    /// `copy`, `cut`, `clear`, `paste` oder `double`.
     action: String,
     /// Oberste Zeile, beim Einsetzen die Zielzeile.
     staff: usize,
@@ -23,6 +25,9 @@ pub(super) struct Block {
     /// `sign`, `chord` oder `text`.
     #[serde(default)]
     skip: BTreeSet<String>,
+    /// Zielstimme beim Einsetzen, wenn nur eine kopiert ist.
+    #[serde(default)]
+    voice: Option<usize>,
 }
 impl Block {
     /// Füllt diese Änderung die Zwischenablage?
@@ -59,12 +64,52 @@ pub(super) struct Clip {
     loose: Vec<(usize, usize, usize, Mark)>,
     skip: BTreeSet<String>,
 }
+impl Clip {
+    /// Zahl der kopierten Stimmen.
+    pub(super) fn voices(&self) -> usize {
+        self.parts.len()
+    }
+    /// Eine einzelne Stimme lässt sich auch gedehnt einsetzen.
+    fn single(&self) -> Option<PianoClip> {
+        match self.parts.as_slice() {
+            [part] => Some(part.clip.clone()),
+            _ => None,
+        }
+    }
+    /// Eine einzelne kopierte Stimme gehört ab jetzt in eine andere.
+    fn revoice(&mut self, voice: usize) -> Result<()> {
+        let mut own = (0..4).filter(|v| voice_of(&self.skip, *v));
+        let (Some(old), None) = (own.next(), own.next()) else {
+            return Ok(());
+        };
+        let number = Lane { staff: 0, voice }.number()?;
+        let move_ = |mark: &mut Mark| {
+            if let MarkScope::Voice { voice, .. } = &mut mark.scope {
+                *voice = number;
+            }
+        };
+        for part in &mut self.parts {
+            part.voice = voice;
+        }
+        for sign in &mut self.signs {
+            sign.voice = voice;
+            move_(&mut sign.mark);
+        }
+        for loose in &mut self.loose {
+            move_(&mut loose.3);
+        }
+        self.skip.insert(format!("voice{}", old + 1));
+        self.skip.remove(&format!("voice{}", voice + 1));
+        Ok(())
+    }
+}
 /// Name der Klasse im Filter.
 fn class(kind: MarkKind) -> Option<&'static str> {
     Some(match kind {
         MarkKind::Lyric => "lyric",
         MarkKind::Dynamic | MarkKind::Hairpin | MarkKind::Expression => "dynamic",
         MarkKind::ChordSymbol => "chord",
+        MarkKind::BarRepeat => "repeat",
         MarkKind::Text | MarkKind::Analysis | MarkKind::Figures | MarkKind::TechniqueLine => "text",
         MarkKind::Articulation
         | MarkKind::Ornament
@@ -363,7 +408,9 @@ impl Editor {
     pub(super) fn block(&mut self, block: &Block) -> Result<()> {
         match block.action.as_str() {
             "copy" => {
-                self.block = Some(capture(&self.session.document().scores[0], block)?);
+                let clip = capture(&self.session.document().scores[0], block)?;
+                self.clipboard = clip.single();
+                self.block = Some(clip);
                 Ok(())
             }
             "cut" | "clear" => {
@@ -377,15 +424,49 @@ impl Editor {
                     )
                 })?;
                 if block.action == "cut" {
+                    self.clipboard = clip.single();
                     self.block = Some(clip);
                 }
                 Ok(())
             }
             "paste" => {
-                let clip = self.block.take().ok_or("Kopiere zuerst einen Bereich.")?;
+                let mut clip = self.block.take().ok_or("Kopiere zuerst einen Bereich.")?;
+                let fits = block.voice.map_or(Ok(()), |v| clip.revoice(v));
+                if let Err(error) = fits {
+                    self.block = Some(clip);
+                    return Err(error);
+                }
                 let done = self.at_once("Bereich einsetzen", |editor| editor.place(&clip, block));
                 self.block = Some(clip);
                 done
+            }
+            "double" => {
+                let score = &self.session.document().scores[0];
+                let clip = capture(score, block)?;
+                let grid = TickGrid::new(score)?;
+                let bounds = grid.bounds();
+                let bars = bounds.len() - 1;
+                let (last, end) = (bounds[bars] - bounds[bars - 1], grid.end());
+                let missing = (block.end + clip.ticks).saturating_sub(end);
+                self.at_once("Duplizieren", |editor| {
+                    if missing > 0 {
+                        // Am Ende des Stücks wächst es mit.
+                        editor.edit(Request::Extend {
+                            after: bars - 1,
+                            count: missing.div_ceil(last),
+                        })?;
+                    }
+                    let target = Block {
+                        action: String::new(),
+                        staff: block.staff,
+                        to: block.to,
+                        slot: block.end,
+                        end: 0,
+                        skip: BTreeSet::new(),
+                        voice: None,
+                    };
+                    editor.place(&clip, &target)
+                })
             }
             _ => Err("Diese Änderung gibt es nicht.".into()),
         }
@@ -460,8 +541,9 @@ impl Editor {
             end: source.1,
             skip: skip
                 .into_iter()
-                .chain(["text".into(), "chord".into()])
+                .chain(["text".into(), "chord".into(), "repeat".into()])
                 .collect(),
+            voice: None,
         };
         // Ein leeres Vorbild bleibt auch beim zweiten Mal still.
         let Ok(clip) = capture(score, &block) else {
@@ -524,6 +606,16 @@ impl Editor {
         let lines: Vec<_> = score.staves().collect();
         let mut marks = score.marks.clone();
         for (own, from, to, mark) in &clip.loose {
+            // Ein Faulenzer braucht ganze Takte und ein Vorbild davor.
+            if let (MarkKind::BarRepeat, MarkParameters::Numeric(bars)) =
+                (mark.kind, &mark.parameters)
+            {
+                let bar = grid.bounds().binary_search(&(target + from));
+                let bars = usize::try_from(*bars)?;
+                if !bar.is_ok_and(|bar| super::repeats::fits(&grid, bar, bars).is_ok()) {
+                    continue;
+                }
+            }
             let line = lines[staff + own];
             let time = |at: usize| -> Result<TimeAnchor> { Ok(grid.anchor(target + at)?) };
             let anchor = match mark.anchor {

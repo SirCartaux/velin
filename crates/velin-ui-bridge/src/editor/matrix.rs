@@ -1713,6 +1713,99 @@ fn sounding(e: &Editor, from: usize, to: usize) -> Vec<(u64, u8)> {
     all
 }
 #[test]
+fn duplicating_brings_every_sign_along() {
+    const BAR: usize = 4 * Q;
+    let mut e = new(2, "4/4", &["flute", "violoncello"]);
+    for beat in 0..4 {
+        put(&mut e, 0, beat * Q, beat as i64, -2);
+    }
+    put(&mut e, 0, BAR, 5, 0);
+    say(&mut e, 0, "p");
+    say(&mut e, 0, "staccato");
+    let double = |slot: usize, end: usize| json!({"op":"block","action":"double","staff":0,"to":0,"slot":slot,"end":end});
+    let undo = e.session.undo_len();
+    ok(&mut e, double(0, BAR));
+    assert_eq!(e.session.undo_len(), undo + 1);
+    let slots = |s: &Value| -> Vec<u64> {
+        let events = s["events"].as_array().unwrap().iter();
+        events.filter_map(|e| e["slot"].as_u64()).collect()
+    };
+    let all: Vec<u64> = (0..8).map(|b| b * Q as u64).collect();
+    assert_eq!(slots(&state(&mut e)), all);
+    let loud = |e: &mut Editor| -> Vec<u64> {
+        let marks = found(e, "dynamic");
+        marks.iter().filter_map(|m| m["slot"].as_u64()).collect()
+    };
+    assert_eq!(loud(&mut e), [0, BAR as u64]);
+    // Am Ende wächst das Stück, alles in einem Schritt.
+    ok(&mut e, double(BAR, 2 * BAR));
+    assert_eq!(state(&mut e)["end"], 3 * BAR);
+    assert_eq!(slots(&state(&mut e)).len(), 12);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(state(&mut e)["end"], 2 * BAR);
+    ok(&mut e, json!({"op":"redo"}));
+    // Ein Faulenzer kommt mit und klingt wie sein Vorbild.
+    ok(&mut e, json!({"op":"extend","after":2,"count":3}));
+    ok(
+        &mut e,
+        json!({"op":"again","staff":0,"slot":3*BAR,"bars":1}),
+    );
+    ok(&mut e, double(2 * BAR, 4 * BAR));
+    let signs = found(&mut e, "again");
+    assert_eq!(signs.len(), 2);
+    assert_eq!(signs[1]["slot"], 5 * BAR);
+    assert_eq!(sounding(&e, 5 * BAR, 6 * BAR).len(), 4);
+    // Zwei Viertel weiter gibt es keinen ganzen Takt.
+    let wish = json!({"op":"block","action":"copy","staff":0,"to":0,"slot":2*BAR,"end":4*BAR});
+    ok(&mut e, wish);
+    ok(&mut e, json!({"op":"extend","after":5,"count":3}));
+    ok(
+        &mut e,
+        json!({"op":"block","action":"paste","staff":0,"slot":6*BAR+2*Q}),
+    );
+    assert_eq!(found(&mut e, "again").len(), 2);
+}
+#[test]
+fn one_copied_voice_fits_into_another() {
+    let mut e = new(4, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 0, -2);
+    put(&mut e, 0, Q, 2, -2);
+    say(&mut e, 0, "f");
+    let copy = json!({"op":"block","action":"copy","staff":0,"to":0,"slot":0,"end":2*Q,"skip":["voice2","voice3","voice4"]});
+    ok(&mut e, copy);
+    ok(
+        &mut e,
+        json!({"op":"block","action":"paste","staff":0,"slot":0,"voice":1}),
+    );
+    let events = state(&mut e)["events"].clone();
+    let count = |v: u64| {
+        events
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["voice"] == v)
+            .count()
+    };
+    assert_eq!((count(0), count(1)), (2, 2));
+    // Eine einzelne Stimme lässt sich auch gedehnt einsetzen.
+    ok(&mut e, json!({"op":"paste","staff":1,"slot":4*Q,"scale":1}));
+    let long = self::events(&mut e, 1);
+    assert_eq!(long.iter().map(|n| n.1).collect::<Vec<_>>(), [2 * Q, 2 * Q]);
+    ok(&mut e, json!({"op":"undo"}));
+    // Danach passt sie weiterhin in die erste.
+    ok(
+        &mut e,
+        json!({"op":"block","action":"paste","staff":1,"slot":0,"voice":0}),
+    );
+    let events = state(&mut e)["events"].clone();
+    let below = events
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["staff"] == 1);
+    assert_eq!(below.count(), 2);
+}
+#[test]
 fn ms172_bar_repeats_sound_like_their_models() {
     const BAR: usize = 4 * Q;
     let mut e = new(16, "4/4", &["flute", "violoncello"]);

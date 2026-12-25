@@ -845,7 +845,6 @@ impl Editor {
                 self.block(&wish)?;
                 if wish.keeps() {
                     self.loan = loan::Loan::default();
-                    self.clipboard = None;
                 }
             }
             Request::Each { list } => self.each(list)?,

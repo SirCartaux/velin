@@ -126,7 +126,7 @@ impl Editor {
         let metadata = &self.session.document().metadata;
         json!({
             "clip": self.block.as_ref().map(|c| json!({
-                "version": 1, "staff": c.staff, "count": c.count, "ticks": c.ticks, "staves": c.staves
+                "version": 1, "staff": c.staff, "count": c.count, "ticks": c.ticks, "staves": c.staves, "voices": c.voices()
             })).or(self.clipboard.as_ref().map(|c| json!({
                 "version": 1, "staff": c.source_staff(), "count": c.count(), "ticks": c.duration()
             }))).or((self.loan.count() > 0).then(|| json!({

@@ -41,7 +41,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | ⇧⌘↑ / ⇧⌘↓ | Zeile immer wechseln |
 | ⇧↑ / ⇧↓ | Gewählte Note um eine Tonstufe verschieben |
 | Klick auf eine Note beim Spielen oder in der Pause | Note wählen. Beim Spielen geht es sofort dort weiter, sonst startet die Leertaste dort. |
-| Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz derselben Hand erweitern |
+| Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz erweitern, samt aller Zeichen dazwischen |
+| `⌘D` | Auswahl direkt dahinter noch einmal schreiben, samt Zeichen. Was dort steht, wird ersetzt, am Ende kommen Takte dazu. |
 | ⌘C, Ziel anklicken, ⌘V | Noten und Pausen mit ihren Abständen in einen freien Bereich einer Hand kopieren |
 | R | Auswahl direkt dahinter wiederholen. Erneut drücken wiederholt die Kopie. |
 | Ausschneiden, verschieben, Bereich löschen | ⌘X, Auswahl ziehen oder ⌥ mit Pfeiltasten (↑ ↓ wechselt die Hand), Entf |
@@ -235,6 +236,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `N` oder Esc mit gewählten Noten | Die Auswahl bleibt beim Wechsel zwischen Auswahl und Schreiben bestehen. Eine eben geschriebene Note ist danach gewählt, `N` setzt den Cursor wieder hinter sie. Ein zweites Esc löst die Auswahl. |
 | Im Akkord ⇧-Klick und ⌥-Klick | ⇧ markiert alle Töne vom zuletzt gewählten bis zum angeklickten, ⌥ nimmt einzelne dazu oder weg. |
 | Bearbeiten in großen Partituren | Die gewählte Zeile bleibt im Fenster, wo sie steht, auch beim Schritt ins nächste System, in der Ansicht „Fokus“ und wenn sich der Umbruch ändert. |
+| Faulenzer aus der Palette | Ziehen auf einen Takt oder eine seiner Noten wiederholt den Takt davor, auch zwei- und vierfach. Blau markiert ist, welche Takte er füllt. `⌘D` setzt ihn fort. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
