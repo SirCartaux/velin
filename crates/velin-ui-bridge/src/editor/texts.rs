@@ -104,6 +104,15 @@ pub(super) fn set(session: &mut DocumentSession, wanted: &Text, shows_written: b
     } else {
         MarkParameters::Text(text)
     };
+    // Ein anderer Akkord spielt nicht mit dem verborgenen Griff des alten.
+    if let Some(symbol) = old.map(|o| list[o].clone())
+        && (remove || !same_tones(&symbol.parameters, &parameters))
+    {
+        list.retain(|m| !grip::belongs(m, &symbol) || (m.visible && !remove));
+    }
+    let old = list
+        .iter()
+        .position(|m| m.kind == kind && m.scope == scope && m.anchor == anchor);
     match (old, remove) {
         (Some(old), true) => {
             list.remove(old);
@@ -138,6 +147,14 @@ pub(super) fn set(session: &mut DocumentSession, wanted: &Text, shows_written: b
     Ok(())
 }
 
+/// Ob zwei Akkordsymbole dieselben Töne meinen, etwa „Cm“ und „C-“.
+fn same_tones(a: &MarkParameters, b: &MarkParameters) -> bool {
+    let tones = |p: &MarkParameters| match p {
+        MarkParameters::Text(text) => ChordSymbol::parse(text).classes(),
+        _ => None,
+    };
+    a == b || tones(a).is_some_and(|own| Some(own) == tones(b))
+}
 /// Ob Akkordsymbole als Begleitung klingen.
 pub(super) fn heard(score: &Score) -> bool {
     let on = |m: &Mark| m.kind == MarkKind::ChordSymbol && m.playback == PlaybackMode::On;

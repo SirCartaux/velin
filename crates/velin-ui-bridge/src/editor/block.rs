@@ -135,7 +135,7 @@ fn class(kind: MarkKind) -> Option<&'static str> {
     Some(match kind {
         MarkKind::Lyric => "lyric",
         MarkKind::Dynamic | MarkKind::Hairpin | MarkKind::Expression => "dynamic",
-        MarkKind::ChordSymbol => "chord",
+        MarkKind::ChordSymbol | MarkKind::Fretboard => "chord",
         MarkKind::BarRepeat => "repeat",
         MarkKind::Text | MarkKind::Analysis | MarkKind::Figures | MarkKind::TechniqueLine => "text",
         MarkKind::Articulation
@@ -157,7 +157,6 @@ fn class(kind: MarkKind) -> Option<&'static str> {
         | MarkKind::Dive
         | MarkKind::Picture
         | MarkKind::HarpPedal
-        | MarkKind::Fretboard
         | MarkKind::OctaveLine => "sign",
         _ => return None,
     })
@@ -326,12 +325,13 @@ fn pruned(score: &Score, block: &Block) -> Result<Score> {
             }
         }
     }
+    let ids = grip::with_symbols(score, &block.ids);
     own.marks.retain(|m| {
         let loose = matches!(
             m.anchor,
             MarkAnchor::Position { .. } | MarkAnchor::TimeSpan { .. }
         );
-        !loose || block.ids.contains(&m.id().to_string())
+        !loose || ids.contains(&m.id().to_string())
     });
     Ok(own)
 }
@@ -499,8 +499,20 @@ impl Editor {
         if !all.iter().all(plain) {
             return Err("Das lässt sich nicht zusammenfassen.".into());
         }
+        let marks = &self.session.document().scores[0].marks;
+        let known: BTreeSet<_> = marks.iter().map(|m| m.id().to_string()).collect();
         self.at_once("Auswahl ändern", |editor| {
             all.into_iter().try_for_each(|own| match own {
+                // Der Griff ist mit seinem Akkordsymbol schon gegangen.
+                Request::Remove { id }
+                    if known.contains(&id)
+                        && !editor.session.document().scores[0]
+                            .marks
+                            .iter()
+                            .any(|m| m.id().to_string() == id) =>
+                {
+                    Ok(())
+                }
                 Request::Transpose(wish) => transpose::direct(&mut editor.session, wish),
                 own => editor.edit(own),
             })
@@ -873,6 +885,7 @@ impl Editor {
         let order = self.session.revision().get();
         let lines: Vec<_> = score.staves().collect();
         let mut marks = score.marks.clone();
+        let mut fresh = BTreeSet::new();
         for (own, from, to, mark) in &clip.loose {
             // Ein Faulenzer braucht ganze Takte und ein Vorbild davor.
             if let (MarkKind::BarRepeat, MarkParameters::Numeric(bars)) =
@@ -885,6 +898,10 @@ impl Editor {
                 }
             }
             let line = lines[staff + own];
+            let at = target + from;
+            if at < grid.end() && !grip::suits(score, staff + own, grid.locate(at)?.0, mark) {
+                continue;
+            }
             let time = |at: usize| -> Result<TimeAnchor> { Ok(grid.anchor(target + at)?) };
             let anchor = match mark.anchor {
                 MarkAnchor::TimeSpan { .. } => MarkAnchor::TimeSpan {
@@ -900,7 +917,10 @@ impl Editor {
                     && m.scope == new.scope
                     && span(&grid, m.anchor).map(|s| s.0) == Some(target + from)
             };
-            marks.retain(|m| !same(m) || matches!(mark.kind, MarkKind::Text));
+            // Der Griff des alten Akkords geht mit ihm.
+            let stale = |m: &Mark| grip::belongs(m, &new) && !fresh.contains(&m.id());
+            marks.retain(|m| !stale(m) && (!same(m) || matches!(mark.kind, MarkKind::Text)));
+            fresh.insert(new.id());
             marks.push(new);
         }
         let command = SetMarksCommand::new(score.id(), marks);

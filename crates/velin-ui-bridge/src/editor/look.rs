@@ -1009,6 +1009,97 @@ mod tests {
         assert_eq!(at(16)["value"], at(0)["value"]);
         assert_ne!(at(8)["value"], at(0)["value"]);
     }
+    /// Der gewählte Griff gehört zu seinem Akkordsymbol, auch in der Ablage.
+    #[test]
+    fn a_grip_travels_with_its_symbol() {
+        const OWN: &str = "8-10-10-9-8-8";
+        let mut e = band(&["guitar-steel", "bass-guitar"]);
+        for slot in [0, 8, 16, 24] {
+            symbol(&mut e, 0, slot, if slot == 8 { "F" } else { "C" });
+            write(&mut e, 0, slot, -2);
+        }
+        let take = |e: &mut Editor, slot: usize, text: &str| {
+            ok(
+                e,
+                json!({"op":"grip","staff":0,"slot":slot * E,"text":text,"shown":false}),
+            );
+        };
+        take(&mut e, 0, OWN);
+        take(&mut e, 8, "133211");
+        let chord = |e: &mut Editor, staff: usize, slot: usize| -> Value {
+            let own = ok(e, json!({"op":"state"}));
+            let mut own = own["marks"].as_array().unwrap().iter();
+            let own =
+                own.find(|m| m["kind"] == "chord" && m["slot"] == slot * E && m["staff"] == staff);
+            own.cloned().unwrap_or(Value::Null)
+        };
+        let held = |e: &mut Editor, slot: usize| -> String {
+            let own = chord(e, 0, slot)["hold"]["value"].clone();
+            own.as_str().unwrap_or("").to_owned()
+        };
+        let grips = |e: &Editor| {
+            let marks = &e.session.document().scores[0].marks;
+            marks
+                .iter()
+                .filter(|m| m.kind == MarkKind::Fretboard)
+                .count()
+        };
+        // Allein kopiert ersetzt es Symbol und Griff am Ziel.
+        let id = chord(&mut e, 0, 0)["id"].clone();
+        let state = ok(&mut e, json!({"op":"lift","ids":[id]}));
+        assert_eq!(state["clip"]["signs"], 1);
+        let stick = |staff: usize| json!({"op":"stick","staff":staff,"slot":8 * E,"last":8 * E});
+        ok(&mut e, stick(0));
+        assert_eq!(held(&mut e, 8), OWN);
+        assert_eq!(chord(&mut e, 0, 8)["hold"]["shown"], false);
+        assert_eq!(grips(&e), 2);
+        // Vier Saiten greifen keinen Griff für sechs.
+        ok(&mut e, stick(1));
+        assert!(chord(&mut e, 1, 8)["hold"].is_null());
+        assert_eq!(grips(&e), 2);
+        ok(&mut e, json!({"op":"undo"}));
+        ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(held(&mut e, 8), "133211");
+        // Mit Noten: als Bereich, einzeln gewählt und dupliziert.
+        let only = json!([[0, 0, 0]]);
+        let block = |action: &str, only: &Value, ids: Value, skip: Value| {
+            json!({"op":"block","action":action,"staff":0,"to":0,"slot":0,"end":8 * E,
+                "only":only,"ids":ids,"skip":skip})
+        };
+        for (only, ids) in [(json!([]), json!([])), (only.clone(), json!([id]))] {
+            for skip in [json!([]), json!(["sign"])] {
+                ok(&mut e, block("copy", &only, ids.clone(), skip));
+                ok(
+                    &mut e,
+                    json!({"op":"block","action":"paste","staff":0,"to":0,"slot":16 * E}),
+                );
+                assert_eq!(held(&mut e, 16), OWN, "{only}");
+                ok(&mut e, json!({"op":"undo"}));
+                assert_eq!(held(&mut e, 16), "");
+            }
+        }
+        // Ausschneiden und Löschen lassen keinen Griff zurück.
+        ok(&mut e, block("cut", &only, json!([id]), json!([])));
+        assert_eq!(grips(&e), 1);
+        ok(&mut e, json!({"op":"undo"}));
+        ok(&mut e, json!({"op":"grip","staff":0,"slot":0,"shown":true}));
+        let marks = &e.session.document().scores[0].marks;
+        let shown = marks
+            .iter()
+            .find(|m| m.kind == MarkKind::Fretboard && m.visible);
+        let shown = shown.unwrap().id().to_string();
+        ok(
+            &mut e,
+            json!({"op":"each","list":[{"op":"remove","id":id},{"op":"remove","id":shown}]}),
+        );
+        assert_eq!(grips(&e), 1);
+        // Ein anderer Akkord übernimmt den verborgenen Griff nicht.
+        symbol(&mut e, 0, 8, "F");
+        assert_eq!(held(&mut e, 8), "133211");
+        symbol(&mut e, 0, 8, "Am");
+        assert_eq!(held(&mut e, 8), "");
+        assert_eq!(grips(&e), 0);
+    }
     /// Klingende Akkordsymbole einer Gitarre folgen ebenfalls dem Griff.
     #[test]
     fn heard_symbols_use_the_grip() {

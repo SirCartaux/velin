@@ -344,7 +344,7 @@ Window {
     // für die ganze Partitur gilt, etwa das Tempo, gehört nicht dazu.
     function marksInside() {
         if(picked.length || !block && rangeEnd<=slot)return []
-        const r=region(), classes={lyric:"lyric",dynamic:"dynamic",hairpin:"dynamic",expression:"dynamic",chord:"chord",text:"text",analysis:"text",figures:"text",line:"text"}
+        const r=region(), classes={lyric:"lyric",dynamic:"dynamic",hairpin:"dynamic",expression:"dynamic",chord:"chord",grip:"chord",text:"text",analysis:"text",figures:"text",line:"text"}
         const mine=v=>block ? !skip.includes("voice"+(v+1)):v===voice
         return stateData.marks.filter(m=>!m.all && m.staff>=r.staff && m.staff<=r.to && m.slot>=r.slot && m.slot<r.end && !(m.end>r.end)
             && !["tempo","gradual","mark","volta","jump","movement"].includes(m.kind) && !skip.includes(classes[m.kind] || "sign") && (typeof m.voice!=="number" || mine(m.voice)))

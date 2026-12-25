@@ -287,6 +287,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `⌘V` | Überschreibt, was im Weg steht. Noten über einen Taktstrich hinaus werden gebunden, am Ende wächst das Stück. |
 | `⇧⌘V`, `/vereinen` | Vereint die Zwischenablage mit den Noten: bei gleichem Rhythmus als Akkorde, sonst in der nächsten freien Stimme. |
 | `S` halten und ziehen | Rotes Rechteck: Nur die berührten Zeilen klingen, Klavierhände zählen einzeln, die übrigen treten zurück. Ein Klick auf eine andere Zeile, `⎋` oder `/alles hören` macht alles wieder hörbar. |
+| Akkordsymbol mit gewähltem Griff kopieren, ausschneiden oder löschen | Der Griff geht immer mit, auch wenn sein Bild nicht gedruckt wird. Am Ziel ersetzt er den alten. Auf Instrumenten mit anderer Saitenzahl kommt nur das Symbol an. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

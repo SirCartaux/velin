@@ -1097,6 +1097,10 @@ Griffbilder stehen über ihrem Akkordsymbol, nicht mehr darunter.
 
 In der Tabulatur wechselt senkrechtes Ziehen die Saite, vorher tat es nichts. Der Klang bleibt immer gleich.
 
+## DEC-0132: Der Griff gehört zu seinem Akkordsymbol
+
+Der Griff ist in der Datei ein eigenes Zeichen an derselben Stelle. Kopieren, Ausschneiden, Duplizieren und Löschen behandeln beide jetzt als eins, im Bereichsfilter zählt er zu den Akkordsymbolen. Ein Symbol, das einen anderen Akkord nennt, verliert den verborgenen Griff des alten. Ein gedrucktes Griffbild bleibt dabei stehen, weil es sichtbar ist.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

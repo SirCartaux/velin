@@ -1,6 +1,6 @@
 //! Ansichten: Papier, Notengröße, Umbrüche und frei verschobene Teile.
 use super::lens::Lens;
-use super::{Result, id};
+use super::{Result, grip, id};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use velin_command::{
@@ -859,7 +859,8 @@ pub(super) fn discard(session: &mut DocumentSession, id: &str) -> Result<()> {
     }
     let score = &session.document().scores[0];
     let mut marks = score.marks.clone();
-    marks.retain(|m| m.id().to_string() != id);
+    let own = score.marks.iter().find(|m| m.id().to_string() == id);
+    marks.retain(|m| m.id().to_string() != id && !own.is_some_and(|o| grip::belongs(m, o)));
     if marks.len() < score.marks.len() {
         let command = SetMarksCommand::new(score.id(), marks);
         session.execute(Box::new(command))?;

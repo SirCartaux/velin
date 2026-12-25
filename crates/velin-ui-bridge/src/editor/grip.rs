@@ -51,6 +51,35 @@ fn there(marks: &[Mark], kind: MarkKind, scope: MarkScope, anchor: MarkAnchor) -
     let own = |m: &&Mark| m.kind == kind && m.scope == scope && m.anchor == anchor;
     marks.iter().find(own)
 }
+/// Ob `mark` der Griff dieses Akkordsymbols ist, sichtbar oder nicht.
+pub(super) fn belongs(mark: &Mark, symbol: &Mark) -> bool {
+    symbol.kind == MarkKind::ChordSymbol
+        && mark.kind == MarkKind::Fretboard
+        && mark.scope == symbol.scope
+        && mark.anchor == symbol.anchor
+}
+/// Gewählte Zeichen und dahinter die Griffe ihrer Akkordsymbole. Ein Griff ist
+/// ein eigenes Zeichen, gehört aber zu seinem Symbol.
+pub(super) fn with_symbols(score: &Score, ids: &[String]) -> Vec<String> {
+    let find = |id: &String| score.marks.iter().find(|m| m.id().to_string() == *id);
+    let is_grip = |id: &&String| find(id).is_some_and(|m| m.kind == MarkKind::Fretboard);
+    let mut all: Vec<String> = ids.iter().filter(|id| !is_grip(id)).cloned().collect();
+    let own = all.iter().filter_map(find);
+    let held = own.filter_map(|s| score.marks.iter().find(|m| belongs(m, s)));
+    let held: Vec<String> = held.map(|m| m.id().to_string()).collect();
+    for id in ids.iter().filter(is_grip).cloned().chain(held) {
+        if !all.contains(&id) {
+            all.push(id);
+        }
+    }
+    all
+}
+/// Ob ein Griff auf die Saiten dieser Zeile passt.
+pub(super) fn suits(score: &Score, staff: usize, bar: usize, mark: &Mark) -> bool {
+    mark.kind != MarkKind::Fretboard
+        || Grip::parse(text_of(mark))
+            .is_ok_and(|g| g.strings.len() == neck(score, staff, bar).0.len())
+}
 /// Übliche Griffe eines Akkordsymbols.
 fn of_symbol(symbol: &ChordSymbol, (open, frets): &(Vec<u8>, u8)) -> Vec<Grip> {
     let Some((tones, bass)) = symbol.classes() else {

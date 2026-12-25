@@ -17,6 +17,8 @@ struct Sign {
     /// Zeile des zweiten Endes.
     other: usize,
     heads: (usize, usize),
+    /// Kam nur mit seinem Akkordsymbol mit.
+    bound: bool,
     mark: Mark,
 }
 #[derive(Default)]
@@ -79,13 +81,13 @@ fn staff_of(score: &Score, scope: MarkScope) -> Option<usize> {
 }
 impl Loan {
     pub(super) fn count(&self) -> usize {
-        self.signs.len()
+        self.signs.iter().filter(|s| !s.bound).count()
     }
     pub(super) fn take(score: &Score, ids: &[String]) -> Result<Self> {
         let grid = TickGrid::new(score)?;
         let all = spots(score, &grid)?;
         let mut signs = Vec::new();
-        for id in ids {
+        for id in &grip::with_symbols(score, ids) {
             let mark = score.marks.iter().find(|m| m.id().to_string() == *id);
             let mark = mark
                 .filter(|m| free(m.kind))
@@ -123,6 +125,7 @@ impl Loan {
                 to: b.2,
                 other: if timed { staff.unwrap_or(0) } else { b.0 },
                 heads: (a.3, b.3),
+                bound: !ids.contains(id),
                 mark: mark.clone(),
             });
         }
@@ -144,9 +147,7 @@ impl Loan {
         let top = self.signs.iter().filter_map(|s| s.staff).min().unwrap_or(0);
         let voices = self.signs.iter().all(|s| s.voice == self.signs[0].voice);
         // Ein einzelnes Zeichen füllt den gewählten Bereich.
-        let range = wish
-            .last
-            .filter(|l| *l > wish.slot && self.signs.len() == 1);
+        let range = wish.last.filter(|l| *l > wish.slot && self.count() == 1);
         let mut list = score.marks.clone();
         let mut hit = false;
         for sign in &self.signs {
@@ -159,6 +160,9 @@ impl Loan {
                 voice: if voices { wish.lane.voice } else { sign.voice },
             };
             let at = wish.slot + sign.from - base;
+            if at < grid.end() && !grip::suits(score, row, grid.locate(at)?.0, &sign.mark) {
+                continue;
+            }
             let chords = links::chords(score, &grid, lane)?;
             let own: Vec<_> = match range {
                 Some(last) => {
@@ -364,11 +368,13 @@ fn put(
                 *list = left;
             }
         }
+        // Der Griff des alten Akkords gilt für den neuen nicht mehr.
         _ => list.retain(|m| {
-            m.kind != mark.kind
-                || m.anchor != mark.anchor
-                || m.scope != mark.scope
-                || mark.kind == MarkKind::Text
+            !grip::belongs(m, &mark)
+                && (m.kind != mark.kind
+                    || m.anchor != mark.anchor
+                    || m.scope != mark.scope
+                    || mark.kind == MarkKind::Text)
         }),
     }
     list.push(mark);
