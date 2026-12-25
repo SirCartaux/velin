@@ -3,7 +3,7 @@ use super::musicxml::Out;
 use super::*;
 use std::collections::HashMap;
 use velin_format::xml::Node;
-use velin_instruments::{Beat, beats, drum_name};
+use velin_instruments::{Beat, PROFILES, beats, drum_name};
 use velin_model::FanLook;
 
 const HEADS: [(&str, StrokeHead); 6] = [
@@ -61,14 +61,23 @@ pub(super) fn voice(name: &str) -> usize {
     number.saturating_sub(1) % Lane::VOICES
 }
 
+/// Instrument ohne feste Tonhöhen mit genau diesem Namen.
+pub(super) fn named(name: &str) -> Option<&'static str> {
+    let mut kits = PROFILES.iter().filter(|p| !beats(p.id).is_empty());
+    kits.find(|p| p.goes_by(name.trim())).map(|p| p.id)
+}
+
 /// Liest das Set einer Stimme, wenn sie nur Schläge ohne Tonhöhe enthält.
 pub(super) fn read(part: &Node, listed: Option<&Node>) -> Result<Option<Strokes>> {
     let notes = || {
         let bars = part.children.iter().filter(|c| c.name == "measure");
         bars.flat_map(|m| m.all("note"))
     };
+    // Eine noch leere Stimme verrät sich durch ihren Schlüssel.
+    let mut signs = part.children.iter().flat_map(|m| m.all("attributes"));
+    let sign = signs.find_map(|a| a.child("clef")?.value("sign"));
     if notes().any(|n| n.child("pitch").is_some() || n.number::<u8>("staff").unwrap_or(1) > 1)
-        || !notes().any(|n| n.child("unpitched").is_some())
+        || !(sign == Some("percussion") || notes().any(|n| n.child("unpitched").is_some()))
     {
         return Ok(None);
     }
@@ -87,7 +96,8 @@ pub(super) fn read(part: &Node, listed: Option<&Node>) -> Result<Option<Strokes>
         .collect();
     // Congas und Shaker bringen ihre eigene Grundausstattung mit.
     let hands = keys.values().filter(|k| **k >= 60).count() * 2 > keys.len();
-    let base = beats(if hands { "percussion" } else { "drumset" });
+    let own = listed.and_then(|p| p.value("part-name")).and_then(named);
+    let base = beats(own.unwrap_or(if hands { "percussion" } else { "drumset" }));
     let bars = part.children.iter().filter(|c| c.name == "measure");
     let mut details = bars
         .flat_map(|m| m.all("attributes"))
@@ -130,7 +140,7 @@ pub(super) fn read(part: &Node, listed: Option<&Node>) -> Result<Option<Strokes>
         let taken = kit.strokes.iter().any(|s| s.trigger == Some(key));
         let beat = base.iter().find(|b| b.key == key && !taken);
         stroke.trigger = (!taken).then_some(key);
-        stroke.letter = beat.map(|b| b.letter);
+        stroke.letter = beat.map(|b| b.letter).filter(|l| *l != ' ');
         stroke.damping = beat.map_or(0, |b| b.damping);
         stroke.head = look.2;
         let voice = voice(note.value("voice").unwrap_or("1")) as u8;

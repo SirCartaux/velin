@@ -465,6 +465,7 @@ Bis zum vorigen Einsatz (⌥←)	To the previous entry (⌥←)
 Bitte .pdf, .svg oder .png wählen.	Please choose .pdf, .svg or .png.
 Bitte .png, .svg oder .pdf wählen.	Please choose .png, .svg or .pdf.
 Blau	Blue
+Blechbläser	Brass
 Blechquintett	Brass quintet
 Bläser	Wind
 Bläserquintett	Wind quintet
@@ -1050,7 +1051,7 @@ Einfügen …	Insert …
 Eingabe	Input
 Eingabe bestätigt den Befehl. Esc schließt das Fenster.	Return runs the command. Esc closes the window.
 Eingabeart wählen	Choose input mode
-Eingabetaste fügt den markierten Treffer hinzu. Alle Instrumente klingen bisher mit demselben Klang.	Return adds the highlighted match. So far all instruments play with the same sound.
+Eingabetaste fügt den markierten Treffer hinzu. Auch Gruppen gehen, zum Beispiel „Holz“ oder „Schlagwerk“.	Return adds the highlighted match. Groups work too, for example “Woodwinds” or “Percussion”.
 Eingebauten Klang verwenden	Use the built-in sound
 Eingeben	Entry
 Eingeschaltete Befehle stehen in der Suche unter /. Jeder Aufruf ist ein Schritt, den ⌘Z zurücknimmt.	Commands that are switched on appear in the search under /. Every call is one step that ⌘Z takes back.
@@ -1233,6 +1234,7 @@ Ges mixolydisch	G♭ Mixolydian
 Ges phrygisch	G♭ Phrygian
 Ges äolisch	G♭ Aeolian
 Ges-Dur	G♭ major
+Gesang	Voices
 Gesang und Klavier	Voice and piano
 Gestrichelt	Dashed
 Gestrichelter Taktstrich	Dashed barline
@@ -1386,6 +1388,7 @@ His-Dur	B♯ major
 Hochgestellt (⌘.), auch ^so^	Superscript (⌘.), or ^like this^
 Holzblock hoch	High wood block
 Holzblock tief	Low wood block
+Holzbläser	Woodwinds
 Hälse	Stems
 Hält bis zum Ende der Auswahl, sonst bis Taktende	Holds to the end of the selection, otherwise to the end of the measure
 Höchstens 64 eigene Felder sind möglich.	At most 64 fields of your own are possible.
@@ -2213,6 +2216,7 @@ Taste spielen …	Play a key …
 Tasten	Shortcuts
 Tasten …	Shortcuts …
 Tastenbelegung (*.json)	Keyboard shortcuts (*.json)
+Tasteninstrumente	Keyboards
 Tatsächliche Länge …     /taktlänge 2/4	Actual length …     /measure length 2/4
 Tauschen	Swap
 Tauschen …	Replace …
@@ -2606,6 +2610,7 @@ Zum Tauschen müssen beide Phrasen gleich lang sein.	To swap, both phrases must 
 Zuordnen	Assign
 Zupfhand	Plucking hand
 Zupfhand mit p, i, m, a und c angeben, etwa zupfen p i m.	Give the plucking hand with p, i, m, a and c, such as pluck p i m.
+Zupfinstrumente	Plucked strings
 Zur Coda	To Coda
 Zur nächsten Stelle (→)	To the next position (→)
 Zurück auf 100 %	Back to 100 %

@@ -2,7 +2,7 @@
 //! Schreibweise folgt dem Instrument, das gerade gespielt wird.
 use super::*;
 use velin_command::SetEnsembleCommand;
-use velin_instruments::{Profile, profile};
+use velin_instruments::{Profile, StaffClef, profile};
 use velin_model::{InstrumentChange, NoteHead, Transposition};
 use velin_notation::rewrite;
 
@@ -60,13 +60,19 @@ pub(super) fn apply(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
             fret::fit(part);
             part.playing_range = Some(ensemble::ranges(new)?);
             // Ein nie geänderter Schlüssel folgt dem neuen Instrument.
-            let kinds = old.map_or(&[][..], |o| o.staves);
+            let kinds = old.map_or(&[][..], |o| &o.staves);
+            let looks = new.staves.iter().map(|k| ensemble::look(part, *k));
+            let looks = looks.collect::<Result<Vec<_>>>()?;
             for (i, staff) in part.staves.iter_mut().enumerate() {
                 if let ([only], Some(&was), Some(&now)) =
                     (&mut staff.clef_track[..], kinds.get(i), new.staves.get(i))
                     && only.clef == ensemble::clef(was)
                 {
                     only.clef = ensemble::clef(now);
+                    // Zur Tabulatur gehören andere Linien.
+                    if (was == StaffClef::Tab) != (now == StaffClef::Tab) {
+                        staff.staff_type = looks[i];
+                    }
                 }
             }
             Ok(())

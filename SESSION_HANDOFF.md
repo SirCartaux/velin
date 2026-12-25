@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0116 · Instrumentenkatalog:** Tabelle `catalog.tsv`, Nachweis `proof.tsv`, Prüfungen in `velin-instruments`, `every_instrument_survives_musicxml` und `offersEveryInstrument`. Neue Instrumente nur in der Tabelle ergänzen und `proof.tsv` mitführen. Offen: Namen fachlich gegenlesen, eigene Klänge für seltene Instrumente.
 - **0115 · Fremde Formate:** `velin-format/src/foreign`, Prüfungen `foreign_tests` und `readsForeignFiles`. Mit fremden Beispielen verglichen: Guitar Pro 236 von 239 gelesen (3 absichtlich ungültig), davon 196 tongleich mit MuseScore und 38 mit Abweichungen; Overture 155 von 157, 138 von 142 tongleich; Capella 29 von 33, 25 von 27 tongleich; Power Tab 20 von 20 ohne Vergleichsprogramm; Bagpipe 15 von 15; Band-in-a-Box 6 von 7. GTP und MuseData sind nur mit selbst gebauten Dateien geprüft. Offen: `.scw`, 11er- und 13er-Gruppen aus Capella, Schlüsselwechsel mitten im Takt gelten erst ab dem nächsten.
 - **0114 · Sprache:** `src/Tongue.*`, `qml/english.tsv`, `Acts.german`, `Profile::names`, `key::parse_english`. Prüfungen `speaksEnglish`, `namesEveryTextInEnglish`, `names_follow_the_language`. Die Übersetzung hat noch niemand mit Englisch als Muttersprache gelesen.
 - **0113 · MEI Basic:** `editor/mei.rs`, `mei/read.rs`, `mei/write.rs`, `exportMei`. Prüfungen `mei::tests::*`, `exchangesMei`. Gegenprobe mit MuseScore 4.7.8 in beide Richtungen von Hand. Offen: Prüfung gegen das Schema, dafür fehlt die Datei `mei-basic.rng`.

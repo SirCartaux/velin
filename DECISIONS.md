@@ -965,6 +965,14 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Score Writer (`.scw`) fehlt: Dafür liegt weder eine Beschreibung noch eine Beispieldatei vor.
 - Nebenbei behoben: `<offset>` bei Akkordsymbolen in MusicXML, die Zahl der Durchgänge bei Klammern mit hohen Nummern und ein Absturz bei beschädigtem XML.
 
+## DEC-0116 · Alle Instrumente in einer Tabelle
+
+- `crates/velin-instruments/catalog.tsv` enthält je Zeile ein Instrument mit Namen, Schlüssel, Transposition, Umfang, Klangprogramm, Saiten oder Schlägen. Das ersetzt die verstreuten Listen im Quelltext. 31 gleiche Varianten teilen sich eine Zeile und behalten ihre Kennung.
+- `proof.tsv` nennt je Kennung die Angaben der im Bauplan festgelegten Referenzdatei und jeden Unterschied. Ein Test rechnet die Unterschiede nach. 542 von 646 Einträgen stimmen in allen Feldern überein. Übernommen sind nur Tatsachen, die deutschen Namen sind eigene Arbeit.
+- Die Transposition schließt die Oktave des Schlüssels ein, wie schon bei Gitarre und Tenor.
+- Neu sind C-Schlüssel auf jeder Linie, Schlagwerk auf einer Linie und Tabulaturen ohne Notenzeile.
+- MusicXML nennt jetzt für jede Stimme Instrument, Klangkennung und Programm. So bleibt das Instrument auch unter einem eigenen Namen erhalten. Eine einzelne Tabulatur steht dort als solche mit Stimmung und Griffen, ein leeres Schlagwerk bleibt Schlagwerk.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

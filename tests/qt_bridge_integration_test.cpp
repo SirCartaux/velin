@@ -133,6 +133,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void speaksEnglish();
     void namesEveryTextInEnglish();
     void readsForeignFiles();
+    void offersEveryInstrument();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -8636,6 +8637,76 @@ void QtBridgeIntegrationTest::remindsOfClefs() {
     window->setProperty("remind", false);
     QVERIFY(!lead->isVisible());
 }
+// Katalog: ganze Gruppen, einzeilige Schlaginstrumente und Tabulaturen.
+void QtBridgeIntegrationTest::offersEveryInstrument() {
+    Bench bench;
+    bench.send(
+        {{"op", "create"},
+         {"count", 2},
+         {"meter", "4/4"},
+         {"title", "Katalog"},
+         {"ensemble", QJsonArray{"electric-guitar-tablature", "triangle", "tenor-trombone"}}});
+    const std::array pitches{-3, 0, 2, 5};
+    for (int beat = 0; beat < 4; ++beat) {
+        bench.send({{"op", "insert"},
+                    {"staff", 1},
+                    {"slot", beat * 2 * E},
+                    {"pitch", pitches.at(static_cast<std::size_t>(beat))},
+                    {"length", -2}});
+    }
+    for (int beat = 0; beat < 4; ++beat) {
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", beat * 2 * E},
+                    {"pitch", 2 * beat},
+                    {"length", -2}});
+    }
+    // Daneben stehen auf Wunsch gewöhnliche Noten.
+    bench.send({{"op", "ensemble"}, {"action", "couple"}, {"index", 0}, {"tab", false}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto staves = [&] {
+        return bench.send({{"op", "state"}})[QStringLiteral("frame")][QStringLiteral("staves")]
+            .toArray();
+    };
+    QCOMPARE(staves().size(), 4);
+    bench.shoot(QStringLiteral("score"));
+    QVERIFY(bench.show("ensembleDialog"));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("ensembleDialog"));
+    auto* search = window->findChild<QObject*>(QStringLiteral("instrumentSearch"));
+    QVERIFY(dialog && search);
+    const auto found = [&] {
+        return dialog->property("found")
+            .value<QJSValue>()
+            .property(QStringLiteral("length"))
+            .toInt();
+    };
+    const auto first = [&](const char* key) {
+        return dialog->property("found")
+            .value<QJSValue>()
+            .property(0)
+            .property(QLatin1String(key))
+            .toString();
+    };
+    QTRY_VERIFY(search->property("activeFocus").toBool());
+    QCOMPARE(found(), 615);
+    for (const char* c = "schlagw"; *c; ++c)
+        QTest::keyClick(window, *c);
+    // Der Gruppenname zeigt alle Schlaginstrumente, das Set zuerst.
+    QCOMPARE(first("id"), QStringLiteral("drumset"));
+    QVERIFY(found() > 100);
+    bench.shoot(QStringLiteral("group"));
+    search->setProperty("text", QStringLiteral("krummhorn"));
+    QMetaObject::invokeMethod(dialog, "find");
+    QCOMPARE(first("name"), QStringLiteral("Sopran-Krummhorn"));
+    auto* family = bench.item(QStringLiteral("matchFamily"));
+    QVERIFY(family);
+    QVERIFY(family->property("text").toString().endsWith(QStringLiteral("Holzbläser")));
+    bench.shoot(QStringLiteral("search"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(staves().size(), 5);
+}
+
 void QtBridgeIntegrationTest::duplicatesWithSigns() {
     Bench bench;
     bench.send({{"op", "create"},

@@ -1,0 +1,616 @@
+ids	family	name	short	english	brief	aliases	staves	transposition	comfortable	extended	program	strings	musicxml	beats	common
+winds	W	Holzbläser	Holz	Winds	Wi.	Bläser|Winds	T B	0,0	24-108	24-108	73		wind.group		1
+eb-piccolo	W	Piccoloflöte in Es	Picc.	Piccolo (E♭)	Picc.	Es-Piccolo|Piccolo (E♭)	T	9,15	77-108	77-111	72		wind.flutes.flute.piccolo		
+db-piccolo	W	Piccoloflöte in Des	Picc.	Piccolo (D♭)	Picc.	Des-Piccolo|Piccolo (D♭)	T	8,13	75-106	75-109	72		wind.flutes.flute.piccolo		
+piccolo	W	Piccoloflöte	Picc.	Piccolo	Picc.	Piccolo	T	7,12	74-105	74-108	72		wind.flutes.flute.piccolo		1
+treble-flute	W	Diskantflöte in G	Dfl.	Treble Flute	Tr. Fl.	Flöte in G|Treble Flute	T	4,7	67-100	67-103	72		wind.flutes.flute		
+danso	W	Danso	Da.	Danso	Da.		T	7,12	67-91	67-91	76		wind.flutes.danso		
+daegeum	W	Daegeum	Dg.	Daegeum	Dg.		T	0,0	58-89	58-93	72				
+soprano-flute	W	Sopranflöte in Es	Sfl.	Soprano Flute	Sop. Fl.	Es-Flöte|Soprano Flute	T	2,3	63-96	63-101	73		wind.flutes.flute		
+irish-flute	W	Irische Flöte	Ir. Fl.	Irish Flute	Ir. Fl.	Irish Flute	T	0,0	62-86	62-98	73		wind.flutes.flute.irish		
+traverso	W	Traversflöte	Trav.	Traverso	Trv.	Traverso|Barockflöte	T	0,0	62-88	62-93	73		wind.flutes.flute		
+flute	W	Flöte	Fl.	Flute	Fl.	Flute|Querflöte	T	0,0	60-93	59-98	73		wind.flutes.flute		1
+alto-flute	W	Altflöte	Afl.	Alto Flute	A. Fl.	Alto Flute	T	-3,-5	55-86	55-91	73		wind.flutes.flute.alto		1
+bass-flute	W	Bassflöte	Bfl.	Bass Flute	B. Fl.	Bass Flute	T	-7,-12	48-77	48-81	73		wind.flutes.flute.bass		
+contra-alto-flute	W	Kontraaltflöte	Kafl.	Contra-alto Flute	C-a. Fl.	Contra-alto Flute	T	-10,-17	43-76	43-79	73		wind.flutes.flute.contra-alto		
+contrabass-flute	W	Kontrabassflöte	Kbfl.	Contrabass Flute	Cb. Fl.	Contrabass Flute	T	-14,-24	36-65	36-69	73		wind.flutes.flute.contrabass		
+subcontra-alto-flute	W	Subkontraaltflöte	Skafl.	Sub Contra-alto Flute	Sc-a. Fl.	Sub Contra-alto Flute	T	-17,-29	31-60	31-64	73		wind.flutes.flute.subcontrabass		
+double-contrabass-flute	W	Doppelkontrabassflöte	Dkbfl.	Double Contrabass Flute	D. Cb. Fl.	Double Contrabass Flute	T	-21,-36	24-53	24-57	73		wind.flutes.flute.double-contrabass		
+hyperbass-flute	W	Hyperbassflöte	Hbfl.	Hyperbass Flute	Hb. Fl.	Hyperbass Flute	T	-28,-48	12-42	12-45	73		wind.flutes.flute.double-contrabass		
+a-dizi	W	Dizi in A	Dizi	Dizi (A)	A Di.	Chinesische Flöte|Dizi (A)	T	7,12	76-102	76-107	72		wind.flutes.di-zi		
+g-dizi	W	Dizi in G	Dizi	Dizi (*G)	G Di.	Dizi (*G)	T	7,12	74-100	74-105	72		wind.flutes.di-zi		
+f-dizi	W	Dizi in F	Dizi	Dizi (F)	F Di.	Dizi (F)	T	7,12	72-98	72-103	72		wind.flutes.di-zi		
+e-dizi	W	Dizi in E	Dizi	Dizi (E)	E Di.	Dizi (E)	T	7,12	71-97	71-102	72		wind.flutes.di-zi		
+d-dizi	W	Dizi in D	Dizi	Dizi	D Di.	Dizi	T	7,12	69-95	69-100	72		wind.flutes.di-zi		
+c-dizi	W	Dizi in C	Dizi	Dizi (C)	C Di.	Dizi (C)	T	7,12	67-93	67-98	72		wind.flutes.di-zi		
+shakuhachi	W	Shakuhachi	Shak.	Shakuhachi	Shak.		T	0,0	62-88	60-100	77		wind.flutes.shakuhachi		
+hichiriki	W	Hichiriki	Hich.	Hichiriki	Hch.		T	7,12	67-81	65-81	68		wind.reed.hichiriki		
+fife	W	Querpfeife	Qpf.	Fife (B♭)	B♭ Fife	Pfeife|Trommelflöte|Fife (B♭)	T	12,20	74-103	74-109	72		wind.flutes.fife		
+d-tin-whistle	W	Tin Whistle in D	Tin Wh.	Tin Whistle (D)	D Tin Wh.	Blechflöte|Tin Whistle (D)	T	7,12	74-98	74-104	78		wind.flutes.whistle.tin.d		
+c-tin-whistle	W	Tin Whistle in C	Tin Wh.	Tin Whistle (C)	C Tin Wh.	Blechflöte|Tin Whistle (C)	T	7,12	72-96	72-102	78		wind.flutes.whistle.tin		
+bflat-tin-whistle	W	Tin Whistle in B	Tin Wh.	Tin Whistle (B♭)	B♭ Tin Wh.	Blechflöte|Tin Whistle (B♭)	T	7,12	70-94	70-100	78		wind.flutes.whistle.tin.bflat		
+slide-whistle	W	Lotosflöte	Lotfl.	Slide Whistle	Sl. Wh.	Kolbenflöte|Slide Whistle	T	7,12	69-96	69-96	79		wind.flutes.slide		
+french-flageolet	W	Französisches Flageolett	Frz. Flag.	French Flageolet	Fr. Fla.	French Flageolet	T	7,12	80-105	80-105	78		wind.flutes.flageolet		
+english-flageolet flageolet	W	Englisches Flageolett	Engl. Flag.	English Flageolet	Eng. Fla.	Flageolett|Flageolet|English Flageolet	T	7,12	74-98	74-98	78		wind.flutes.flageolet		
+garklein-recorder	W	Garkleinblockflöte	Gkfl.	Garklein Recorder	Gk. Rec.	Garklein|Garklein Recorder	T	14,24	84-105	84-108	74		wind.flutes.recorder.garklein		
+sopranino-recorder	W	Sopraninoblockflöte	Sibfl.	Sopranino Recorder	Si. Rec.	Sopranino Recorder	T	7,12	77-100	77-103	74		wind.flutes.recorder.sopranino		
+soprano-recorder recorder	W	Sopranblockflöte	Sbfl.	Soprano Recorder	S. Rec.	Soprano Recorder|Blockflöte	T	7,12	72-98	72-103	74		wind.flutes.recorder.soprano		1
+alto-recorder	W	Altblockflöte	Abfl.	Alto Recorder	A. Rec.	Alto Recorder|Blockflöte|Recorder	T	0,0	65-91	65-96	74		wind.flutes.recorder.alto		1
+tenor-recorder	W	Tenorblockflöte	Tbfl.	Tenor Recorder	T. Rec.	Tenor Recorder	T	0,0	60-81	60-91	74		wind.flutes.recorder.tenor		1
+bass-recorder	W	Bassblockflöte	Bbfl.	Bass Recorder	B. Rec.	Bass Recorder	B	7,12	53-74	53-77	74		wind.flutes.recorder.bass		1
+greatbass-recorder	W	Großbassblockflöte	Gbfl.	Greatbass Recorder	Gb. Rec.	Greatbass Recorder	B	7,12	48-69	48-72	74		wind.flutes.recorder.great-bass		
+contrabass-recorder	W	Kontrabassblockflöte	Kbbfl.	Contrabass Recorder	Cb. Rec.	Contrabass Recorder	B	0,0	41-62	41-65	74		wind.flutes.recorder.contrabass		
+c-soprano-ocarina ocarina	W	Sopranokarina in C	Okar.	Soprano Ocarina (*C)	S. Oc.	Okarina|Ocarina|Soprano Ocarina (*C)	T	14,24	84-101	81-101	79		wind.flutes.ocarina		
+bb-soprano-ocarina	W	Sopranokarina in B	Okar.	Soprano Ocarina (B♭)	S. Oc.	Soprano Ocarina (B♭)	T	13,22	82-99	79-99	79		wind.flutes.ocarina		
+g-soprano-ocarina	W	Sopranokarina in G	Okar.	Soprano Ocarina (G)	S. Oc.	Soprano Ocarina (G)	T	11,19	79-96	76-96	79		wind.flutes.ocarina		
+f-soprano-ocarina	W	Sopranokarina in F	Okar.	Soprano Ocarina (F)	S. Oc.	Soprano Ocarina (F)	T	10,17	77-94	74-94	79		wind.flutes.ocarina		
+c-alto-ocarina	W	Altokarina in C	A. Okar.	Alto Ocarina (*C)	A. Oc.	Alto Ocarina (*C)	T	7,12	72-89	69-89	79		wind.flutes.ocarina		
+bb-alto-ocarina	W	Altokarina in B	A. Okar.	Alto Ocarina (B♭)	A. Oc.	Alto Ocarina (B♭)	T	6,10	70-87	67-87	79		wind.flutes.ocarina		
+g-alto-ocarina	W	Altokarina in G	A. Okar.	Alto Ocarina (G)	A. Oc.	Alto Ocarina (G)	T	4,7	67-84	64-84	79		wind.flutes.ocarina		
+f-alto-ocarina	W	Altokarina in F	A. Okar.	Alto Ocarina (F)	A. Oc.	Alto Ocarina (F)	T	3,5	65-82	62-82	79		wind.flutes.ocarina		
+c-bass-ocarina	W	Bassokarina	B. Okar.	Bass Ocarina (*C)	B. Oc.	Bass Ocarina (*C)	T	0,0	60-77	57-77	79		wind.flutes.ocarina		
+soprano-gemshorn gemshorn	W	Sopran-Gemshorn	S. Gmsh.	Soprano Gemshorn	S. Gh.	Gemshorn|Soprano Gemshorn	T	7,12	72-87	72-87	79		wind.flutes.gemshorn		
+alto-gemshorn	W	Alt-Gemshorn	A. Gmsh.	Alto Gemshorn	A. Gh.	Alto Gemshorn	T	0,0	65-80	65-80	79		wind.flutes.gemshorn		
+tenor-gemshorn	W	Tenor-Gemshorn	T. Gmsh.	Tenor Gemshorn	T. Gh.	Tenor Gemshorn	T	0,0	60-75	60-75	79		wind.flutes.gemshorn		
+bass-gemshorn	W	Bass-Gemshorn	B. Gmsh.	Bass Gemshorn	B. Gh.	Bass Gemshorn	B	7,12	53-68	53-68	79		wind.flutes.gemshorn		
+pan-flute	W	Panflöte	Panfl.	Pan Flute	Pn. Fl.	Pan Flute	T	0,0	60-96	60-96	75		wind.flutes.panpipes		
+c-quena quena	W	Quena in C	Quena	Quena (C)	C Qn.	Kena|Quena (C)	T	7,12	72-92	72-96	75		wind.flutes.quena		
+g-quena	W	Quena in G	Quena	Quena (*G)	G Qn.	Kena|Quena (*G)	T	0,0	67-87	67-91	75		wind.flutes.quena		
+f-quena	W	Quena in F	Quena	Quena (F)	F Qn.	Kena|Quena (F)	T	0,0	65-85	65-89	75		wind.flutes.quena		
+d-quena	W	Quena in D	Quena	Quena (D)	D Qn.	Quenacho|Quena (D)	T	0,0	62-82	62-86	75		wind.flutes.quena		
+fs-castilian-dulzaina	W	Kastilische Dulzaina	Dulz.	Castilian Dulzaina (F♯)	Cast. Dulz.	Castilian Dulzaina (F♯)	T	3,6	63-91	63-96	68		wind.reed.dulzaina		
+piccolo-heckelphone	W	Piccoloheckelphon	P. Hph.	Piccolo Heckelphone	P. Hph.	Piccolo Heckelphone	D	-7,-12	63-92	63-92	68		wind.reed.heckelphone.piccolo		
+piccolo-oboe	W	Piccolooboe	P. Ob.	Piccolo Oboe	P. Ob.	Piccolo Oboe	T	2,3	61-90	61-94	68		wind.reed.oboe.piccolo		
+baroque-oboe	W	Barockoboe	Bar. Ob.	Baroque Oboe	Bq. Ob.	Baroque Oboe	T	0,0	60-83	60-86	69		wind.reed.oboe		
+oboe	W	Oboe	Ob.	Oboe	Ob.		T	0,0	58-87	58-93	68		wind.reed.oboe		1
+oboe-d'amore	W	Oboe d’amore	Ob. d’a.	Oboe d’amore	Ob. d’a.	Liebesoboe	T	-2,-3	56-84	56-87	68		wind.reed.oboe-damore		
+oboe-da-caccia	W	Oboe da caccia	Ob. d. c.	Oboe da caccia	Ob. d. ca.	Jagdoboe	T	-4,-7	53-79	53-81	69		wind.reed.oboe-da-caccia		
+english-horn	W	Englischhorn	Eh.	English Horn	E. Hn.	English Horn|Cor Anglais	T	-4,-7	52-81	52-86	69		wind.reed.english-horn		1
+bass-oboe	W	Bassoboe	B. Ob.	Bass Oboe	B. Ob.	Baritonoboe|Bass Oboe	D	-7,-12	47-76	47-78	68		wind.reed.oboe.bass		
+heckelphone	W	Heckelphon	Hph.	Heckelphone	Hph.	Heckelphone	T	-7,-12	45-75	45-78	68		wind.reed.heckelphone		
+lupophone	W	Lupophon	Lph.	Lupophone	Lph.	Lupophone	T	-7,-12	45-75	41-78	68		wind.reed.heckelphone		
+sopranino-shawm	W	Sopraninoschalmei	Si. Schal.	Sopranino Shawm	Si. Sh.	Sopranino Shawm	T	0,0	65-81	65-86	68		wind.reed.shawm		
+soprano-shawm	W	Sopranschalmei	S. Schal.	Soprano Shawm	S. Sh.	Schalmei|Soprano Shawm	T	0,0	60-76	60-79	68		wind.reed.shawm		
+alto-shawm	W	Altschalmei	A. Schal.	Alto Shawm	A. Sh.	Pommer|Alto Shawm	T	0,0	53-69	53-72	68		wind.reed.shawm		
+tenor-shawm	W	Tenorschalmei	T. Schal.	Tenor Shawm	T. Sh.	Tenorpommer|Tenor Shawm	D	-7,-12	48-64	48-67	69		wind.reed.shawm		
+bass-shawm	W	Basspommer	B. Pom.	Bass Shawm	B. Sh.	Bassschalmei|Bass Shawm	B	0,0	41-57	41-60	70		wind.reed.shawm		
+great-bass-shawm	W	Großbasspommer	Gb. Pom.	Great Bass Shawm	G.B. Sh.	Great Bass Shawm	D	-7,-12	36-52	36-55	69		wind.reed.shawm		
+cromorne	W	Cromorne	Crom.	Cromorne	Cr.		T	0,0	60-74	60-77	68		wind.reed.cromorne		
+soprano-crumhorn crumhorn	W	Sopran-Krummhorn	S. Krh.	Soprano Crumhorn	S. Crh.	Krummhorn|Soprano Crumhorn	T	0,0	60-74	60-77	68		wind.reed.crumhorn.soprano		
+alto-crumhorn	W	Alt-Krummhorn	A. Krh.	Alto Crumhorn	A. Crh.	Alto Crumhorn	T	0,0	53-67	53-69	68		wind.reed.crumhorn.alto		
+tenor-crumhorn	W	Tenor-Krummhorn	T. Krh.	Tenor Crumhorn	T. Crh.	Tenor Crumhorn	D	-7,-12	48-62	48-65	69		wind.reed.crumhorn.tenor		
+bass-crumhorn	W	Bass-Krummhorn	B. Krh.	Bass Crumhorn	B. Crh.	Bass Crumhorn	B	0,0	41-55	41-58	70		wind.reed.crumhorn.bass		
+greatbass-crumhorn	W	Großbass-Krummhorn	Gb. Krh.	Greatbass Crumhorn	Gb. Crh.	Greatbass Crumhorn	B	0,0	36-50	36-53	70		wind.reed.crumhorn.great-bass		
+soprano-cornamuse cornamuse	W	Sopran-Cornamuse	S. Corn.	Soprano Cornamuse	S. Cm.	Cornamuse|Soprano Cornamuse	T	0,0	60-74	60-77	68		wind.reed.cornamuse		
+alto-cornamuse	W	Alt-Cornamuse	A. Corn.	Alto Cornamuse	A. Cm.	Alto Cornamuse	T	0,0	55-67	55-70	68		wind.reed.cornamuse		
+tenor-cornamuse	W	Tenor-Cornamuse	T. Corn.	Tenor Cornamuse	T. Cm.	Tenor Cornamuse	D	-7,-12	48-62	48-65	69		wind.reed.cornamuse		
+bass-cornamuse	W	Bass-Cornamuse	B. Corn.	Bass Cornamuse	B. Cm.	Bass Cornamuse	B	0,0	41-55	41-58	70		wind.reed.cornamuse		
+soprano-kelhorn	W	Sopran-Kelhorn	S. Kh.	Soprano Kelhorn	S. Kh.	Soprano Kelhorn	T	0,0	60-74	60-77	68				
+alto-kelhorn	W	Alt-Kelhorn	A. Kh.	Alto Kelhorn	A. Kh.	Alto Kelhorn	T	0,0	53-67	53-69	68				
+tenor-kelhorn	W	Tenor-Kelhorn	T. Kh.	Tenor Kelhorn	T. Kh.	Tenor Kelhorn	D	-7,-12	48-62	48-65	69				
+bass-kelhorn	W	Bass-Kelhorn	B. Kh.	Bass Kelhorn	B. Kh.	Bass Kelhorn	B	0,0	41-55	41-58	70				
+greatbass-kelhorn	W	Großbass-Kelhorn	Gb. Kh.	Greatbass Kelhorn	Gb. Kh.	Greatbass Kelhorn	B	0,0	36-50	36-53	70				
+sopranino-rauschpfeife	W	Sopranino-Rauschpfeife	Si. Rpf.	Sopranino Rauschpfeife	Si. Rpf.	Sopranino Rauschpfeife	T	0,0	65-81	65-84	68		wind.reed.rauschpfeife		
+soprano-rauschpfeife rauschpfeife	W	Sopran-Rauschpfeife	S. Rpf.	Soprano Rauschpfeife	S. Rpf.	Rauschpfeife|Soprano Rauschpfeife	T	0,0	60-76	60-79	68		wind.reed.rauschpfeife		
+f-duduk	W	Duduk in F	Dud.	Duduk (F)	F Du.	Duduk (F)	T	7,12	74-89	72-92	71		wind.reed.duduk		
+e-duduk	W	Duduk in E	Dud.	Duduk (E)	E Du.	Duduk (E)	T	7,12	73-88	71-91	71		wind.reed.duduk		
+d-duduk	W	Duduk in D	Dud.	Duduk	D Du.	Duduk	T	7,12	71-86	69-89	71		wind.reed.duduk		
+c-duduk	W	Duduk in C	Dud.	Duduk (C)	C Du.	Duduk (C)	T	7,12	69-84	67-87	71		wind.reed.duduk		
+b-duduk	W	Duduk in H	Dud.	Duduk (B)	B Du.	Duduk (B)	T	0,0	68-83	66-86	71		wind.reed.duduk		
+bb-duduk	W	Duduk in B	Dud.	Duduk (B♭)	B♭ Du.	Duduk (B♭)	T	0,0	67-82	65-85	71		wind.reed.duduk		
+a-duduk duduk	W	Duduk in A	Dud.	Duduk (*A)	A Du.	Duduk|Duduk (*A)	T	0,0	66-81	64-84	71		wind.reed.duduk		
+g-duduk	W	Duduk in G	Dud.	Duduk (G)	G Du.	Duduk (G)	T	0,0	64-79	62-82	71		wind.reed.duduk		
+a-bass-duduk	W	Bassduduk in A	B. Dud.	Bass Duduk (*A)	A B. Du.	Bass Duduk (*A)	T	0,0	54-69	52-72	71		wind.reed.duduk		
+shenai	W	Shehnai	Sheh.	Shenai	She.	Shenai	T	0,0	62-84	62-84	111		wind.reed.shenai		
+piccolo-clarinet	W	As-Klarinette	As-Klar.	Piccolo Clarinet	P. Cl.	Piccoloklarinette|Klarinette in As|Piccolo Clarinet	T	5,8	60-99	60-104	71		wind.reed.clarinet.piccolo.aflat		
+soprano-clarinet	W	G-Klarinette (hoch)	G-Klar.	Soprano Clarinet	S. Cl.	Sopranklarinette in G|Soprano Clarinet	T	4,7	59-88	59-88	71		wind.reed.clarinet		
+eb-clarinet	W	Es-Klarinette	Es-Klar.	E♭ Clarinet	E♭ Cl.	Eb Clarinet|Klarinette in Es|E♭ Clarinet	T	2,3	55-91	55-96	71		wind.reed.clarinet.eflat		1
+d-clarinet	W	D-Klarinette	D-Klar.	Clarinet (D)	Cl.	Klarinette in D|Clarinet (D)	T	1,2	54-93	54-98	71		wind.reed.clarinet		
+c-clarinet	W	C-Klarinette	C-Klar.	Clarinet	Cl.	Klarinette in C|Clarinet	T	0,0	52-89	52-94	71		wind.reed.clarinet		
+bb-clarinet clarinet	W	B-Klarinette	Klar.	B♭ Clarinet	B♭ Cl.	Bb Clarinet|B♭ Clarinet|Klarinette in B|Clarinet|Klarinette	T	-1,-2	50-89	50-94	71		wind.reed.clarinet.bflat		1
+a-clarinet	W	A-Klarinette	A-Klar.	A Clarinet	A Cl.	A Clarinet|Klarinette in A	T	-2,-3	49-88	49-93	71		wind.reed.clarinet.a		1
+g-clarinet	W	G-Klarinette	G-Klar.	Clarinet (G)	Cl.	Türkische Klarinette|Klarinette in G|Clarinet (G)	T	-3,-5	47-86	47-91	71		wind.reed.clarinet		
+basset-clarinet	W	Bassettklarinette	Bskl.	Basset Clarinet	Ba. Cl.	Basset Clarinet	T	-2,-3	45-88	45-93	71		wind.reed.clarinet.basset		
+alto-clarinet	W	Altklarinette	Akl.	Alto Clarinet	A. Cl.	Altklarinette in Es|Alto Clarinet	T	-5,-9	43-80	43-84	71		wind.reed.clarinet.alto		
+basset-horn	W	Bassetthorn	Bsh.	Basset Horn	Ba. Hn.	Basset Horn	T	-4,-7	41-84	41-86	71		wind.reed.basset-horn		
+bb-bass-clarinet bass-clarinet	W	Bassklarinette	Bkl.	Bass Clarinet	B. Cl.	Bass Clarinet|Bb Bass Clarinet	T	-8,-14	38-77	34-82	71		wind.reed.clarinet.bass		1
+bb-bass-clarinet-bass-clef	W	Bassklarinette (Bassschlüssel)	Bkl.	Bass Clarinet (bass clef)	B. Cl.	Bassklarinette deutsche Schreibweise|Bass Clarinet (bass clef)	B	-1,-2	37-75	34-82	71		wind.reed.clarinet.bass		
+a-bass-clarinet	W	Bassklarinette in A	Bkl.	Bass Clarinet	B. Cl.	Bass Clarinet	T	-9,-15	36-74	33-81	71		wind.reed.clarinet.bass		
+a-bass-clarinet-bass-clef)	W	Bassklarinette in A (Bassschlüssel)	Bkl.	Bass Clarinet (bass clef)	B. Cl.	Bass Clarinet (bass clef)	B	-2,-3	36-74	33-81	71		wind.reed.clarinet.bass		
+contra-alto-clarinet	W	Kontraaltklarinette	Kakl.	Contra-alto Clarinet	C-a. Cl.	Contra-alto Clarinet	T	-12,-21	30-70	30-75	71		wind.reed.clarinet.contra-alto		
+contrabass-clarinet	W	Kontrabassklarinette	Kbkl.	Contrabass Clarinet	Cb. Cl.	Contrabass Clarinet	T	-15,-26	25-65	22-70	71		wind.reed.clarinet.contrabass		
+sopranino-chalumeau	W	Sopranino-Chalumeau	Si. Chal.	Sopranino Chalumeau	Si. Cha.	Sopranino Chalumeau	T	0,0	65-79	65-82	68		wind.reed.chalumeau		
+soprano-chalumeau	W	Sopran-Chalumeau	S. Chal.	Soprano Chalumeau	S. Cha.	Soprano Chalumeau	T	0,0	60-74	60-77	68		wind.reed.chalumeau		
+alto-chalumeau	W	Alt-Chalumeau	A. Chal.	Alto Chalumeau	A. Cha.	Alto Chalumeau	D	-7,-12	53-67	53-70	69		wind.reed.chalumeau		
+tenor-chalumeau chalumeau	W	Tenor-Chalumeau	T. Chal.	Tenor Chalumeau	T. Cha.	Chalumeau|Tenor Chalumeau	D	-7,-12	48-62	48-65	69		wind.reed.chalumeau		
+bass-chalumeau	W	Bass-Chalumeau	B. Chal.	Bass Chalumeau	B. Cha.	Bass Chalumeau	B	0,0	41-55	41-58	70		wind.reed.chalumeau		
+d-xaphoon	W	Xaphoon in D	Xaph.	Pocket Sax (D)	Pkt. Sax	Pocket Sax|Taschensaxofon|Pocket Sax (D)	T	1,2	62-79	61-86	71		wind.reed.xaphoon		
+xaphoon	W	Xaphoon in C	Xaph.	Pocket Sax (*C)	Pkt. Sax	Pocket Sax|Taschensaxofon|Pocket Sax (*C)	T	0,0	60-77	59-84	71		wind.reed.xaphoon		
+bb-xaphoon	W	Xaphoon in B	Xaph.	Pocket Sax (B♭)	Pkt. Sax	Pocket Sax|Taschensaxofon|Pocket Sax (B♭)	T	-1,-2	58-75	57-83	71		wind.reed.xaphoon		
+g-xaphoon	W	Xaphoon in G	Xaph.	Pocket Sax (G)	Pkt. Sax	Pocket Sax|Taschensaxofon|Pocket Sax (G)	T	-3,-5	55-72	54-79	71		wind.reed.xaphoon		
+tarogato	W	Tárogató	Tár.	Tarogato	Tar.	Tarogato	T	0,0	58-84	58-84	69		wind.reed.tarogato		
+octavin	W	Octavin	Oct.	Octavin	Oct.	Oktavin	T	0,0	56-86	56-91	69		wind.reed.octavin		
+sopranissimo-saxophone	W	Sopranissimosaxofon	Sio. Sax.	Sopranissimo Saxophone	Sio. Sax.	Piccolosaxofon|Soprillo|Sopranissimo Saxophone	T	6,10	68-92	68-97	64		wind.reed.saxophone.sopraninissimo		
+sopranino-saxophone	W	Sopraninosaxofon	Si. Sax.	Sopranino Saxophone	Si. Sax.	Sopranino Saxophone	T	2,3	61-87	61-90	64		wind.reed.saxophone.sopranino		
+aulochrome	W	Aulochrome	Aul.	Aulochrome	Aul.		T	-1,-2	56-89	56-94	64		wind.reed.saxophone.aulochrome		
+soprano-saxophone	W	Sopransaxofon	Ssax.	Soprano Saxophone	S. Sax.	Soprano Saxophone|Sopransaxophon	T	-1,-2	56-87	56-91	64		wind.reed.saxophone.soprano		1
+mezzo-soprano-saxophone	W	Mezzosopransaxofon	Ms. Sax.	Mezzo-Soprano Saxophone	M.S. Sax.	Saxofon in F|Mezzo-Soprano Saxophone	T	-4,-7	51-82	51-82	65		wind.reed.saxophone.mezzo-soprano		
+heckelphone-clarinet	W	Heckelphon-Klarinette	Hph.-Kl.	Heckelphone-clarinet	Hph.-cl.	Heckelphone-clarinet	D	-7,-12	50-84	50-84	68		wind.reed.heckelphone-clarinet		
+alto-saxophone	W	Altsaxofon	Asax.	Alto Saxophone	A. Sax.	Alto Saxophone|Altsaxophon|Saxofon|Saxophon|Saxophone	T	-5,-9	49-80	49-92	65		wind.reed.saxophone.alto		1
+melody-saxophone	W	C-Melody-Saxofon	C-Sax.	Melody Saxophone	Mel. Sax.	Melodiesaxofon|Melody Saxophone	T	-7,-12	46-77	46-77	66		wind.reed.saxophone.melody		
+tenor-saxophone saxophone	W	Tenorsaxofon	Tsax.	Tenor Saxophone	T. Sax.	Tenor Saxophone|Tenorsaxophon	T	-8,-14	44-75	44-87	66		wind.reed.saxophone.tenor		1
+baritone-saxophone	W	Baritonsaxofon	Bsax.	Baritone Saxophone	Bar. Sax.	Baritone Saxophone|Baritonsaxophon	T	-12,-21	37-68	36-80	67		wind.reed.saxophone.baritone		1
+bass-saxophone	W	Basssaxofon	B. Sax.	Bass Saxophone	B. Sax.	Bass Saxophone	T	-15,-26	32-65	32-70	67		wind.reed.saxophone.bass		
+contrabass-saxophone	W	Kontrabasssaxofon	Kb. Sax.	Contrabass Saxophone	Cb. Sax.	Contrabass Saxophone	T	-19,-33	25-53	25-56	67		wind.reed.saxophone.contrabass		
+subcontrabass-saxophone	W	Subkontrabasssaxofon	Skb. Sax.	Subcontrabass Saxophone	Scb. Sax.	Tubax|Subcontrabass Saxophone	T	-22,-38	20-52	20-60	67		wind.reed.saxophone.subcontrabass		
+bassoon	W	Fagott	Fg.	Bassoon	Bsn.	Bassoon	B	0,0	34-72	34-76	70		wind.reed.bassoon		1
+contrabassoon	W	Kontrafagott	Kfg.	Contrabassoon	Cbsn.	Contrabassoon	B	-7,-12	22-53	22-58	70		wind.reed.contrabassoon		1
+reed-contrabass	W	Rohrkontrabass	Rkb.	Reed Contrabass	Rd. Cbs.	Kontrabass à anche|Reed Contrabass	B	-7,-12	22-57	22-60	70		wind.reed.contrabass		
+dulcian	W	Dulzian	Dulz.	Dulcian	Du.	Dulcian	B	0,0	40-62	40-65	70		wind.reed.dulcian		
+rackett	W	Rackett	Rack.	Rackett	Ra.	Rankett	B	0,0	34-62	34-65	70		wind.reed.rackett		
+sopranino-sarrusophone	W	Sopranino-Sarrusophon	Si. Sar.	Sopranino Sarrusophone	Si. Sar.	Sopranino Sarrusophone	T	2,3	61-87	61-90	67		wind.reed.sarrusaphone		
+soprano-sarrusophone sarrusophone	W	Sopran-Sarrusophon	S. Sar.	Soprano Sarrusophone	S. Sar.	Sarrusophon|Soprano Sarrusophone	T	-1,-2	56-87	56-92	67		wind.reed.sarrusaphone		
+alto-sarrusophone	W	Alt-Sarrusophon	A. Sar.	Alto Sarrusophone	A. Sar.	Alto Sarrusophone	T	-5,-9	49-80	49-85	67		wind.reed.sarrusaphone		
+tenor-sarrusophone	W	Tenor-Sarrusophon	T. Sar.	Tenor Sarrusophone	T. Sar.	Tenor Sarrusophone	T	-8,-14	44-75	44-80	67		wind.reed.sarrusaphone		
+baritone-sarrusophone	W	Bariton-Sarrusophon	Bar. Sar.	Baritone Sarrusophone	Bar. Sar.	Baritone Sarrusophone	T	-12,-21	37-68	36-73	67		wind.reed.sarrusaphone		
+bass-sarrusophone	W	Bass-Sarrusophon	B. Sar.	Bass Sarrusophone	B. Sar.	Bass Sarrusophone	T	-15,-26	32-63	32-68	67		wind.reed.sarrusaphone		
+contrabass-sarrusophone	W	Kontrabass-Sarrusophon	Kb. Sar.	Contrabass Sarrusophone	Cb. Sar.	Contrabass Sarrusophone	T	-19,-33	25-53	25-56	67		wind.reed.sarrusaphone		
+bagpipe	W	Dudelsack	Dudel.	Bagpipe	Bagp.	Sackpfeife|Highland Bagpipe|Bagpipe	T	-1,-2	65-79	65-79	109		wind.pipes.bagpipes		
+brass	B	Blechbläser	Blech	Brass	Br.	Brass	T B	0,0	24-108	24-108	61		brass.group		1
+c-horn-alto	B	Horn in C (hoch)	Hr.	Horn (C alto)	Hn.	C-Horn alto|Horn (C alto)	T	0,0	46-75	42-84	60		brass.natural-horn		
+bb-horn-alto	B	Horn in B (hoch)	Hr.	Horn (B♭ alto)	Hn.	B-Horn alto|Horn (B♭ alto)	T	-1,-2	44-77	40-82	60		brass.french-horn		
+a-horn	B	Horn in A	Hr.	Horn (A)	Hn.	Horn (A)	T	-2,-3	43-76	39-81	60		brass.natural-horn		
+ab-horn	B	Horn in As	Hr.	Horn (A♭)	Hn.	Horn (A♭)	T	-2,-4	42-75	38-80	60		brass.natural-horn		
+g-horn	B	Horn in G	Hr.	Horn (G)	Hn.	Horn (G)	T	-3,-5	41-74	37-79	60		brass.natural-horn		
+e-horn	B	Horn in E	Hr.	Horn (E)	Hn.	Horn (E)	T	-5,-8	38-71	34-76	60		brass.natural-horn		
+eb-horn	B	Horn in Es	Hr.	Horn (E♭)	Hn.	Horn (E♭)	T	-5,-9	37-70	33-75	60		brass.natural-horn		
+d-horn	B	Horn in D	Hr.	Horn (D)	Hn.	Horn (D)	T	-6,-10	36-69	32-74	60		brass.natural-horn		
+horn	B	Horn in F	Hr.	Horn in F	Hn.	Horn|F Horn|Waldhorn|French Horn	T	-4,-7	41-77	35-77	60		brass.french-horn		1
+c-horn	B	Horn in C	Hr.	Horn (C)	Hn.	Horn (C)	T	-7,-12	34-67	30-72	60		brass.natural-horn		
+c-horn-bass	B	Horn in C (Bassschlüssel)	Hr.	Horn (bass clef)	Hn.	Horn (bass clef)	B	0,0	34-67	30-72	60		brass.natural-horn		
+bb-horn-basso	B	Horn in B (tief)	Hr.	Horn (B♭ basso)	Hn.	B-Horn basso|Horn (B♭ basso)	T	-8,-14	32-65	28-70	60		brass.natural-horn		
+vienna-horn	B	Wienerhorn	W. Hr.	Vienna Horn	V. Hn.	Wiener Horn|Vienna Horn	T	-4,-7	35-75	29-77	60		brass.vienna-horn		
+bb-wagner-tuba	B	Wagnertuba in B	Wtb.	Wagner Tuba (B♭)	Wag. Tb.	Tenortuba|Wagner Tuba (B♭)	B	-1,-2	40-75	40-79	60		brass.wagner-tuba		
+f-wagner-tuba wagner-tuba	B	Wagnertuba in F	Wtb.	Wagner Tuba (*F)	Wag. Tb.	Wagnertuba|Basstuba in F (Wagner)|Wagner Tuba (*F)	B	-4,-7	35-74	35-77	60		brass.wagner-tuba		
+eb-cornet	B	Es-Kornett	Es-Korn.	Cornet (E♭)	Cnt.	Kornett in Es|Cornet (E♭)	T	2,3	57-84	57-87	56		brass.cornet.soprano		
+c-cornet	B	C-Kornett	C-Korn.	Cornet	Cnt.	Kornett in C|Cornet	T	0,0	54-82	54-85	56		brass.cornet		
+bb-cornet	B	B-Kornett	Korn.	Cornet (*B♭)	Cnt.	Kornett|Cornet|Cornet (*B♭)	T	-1,-2	52-79	52-82	56		brass.cornet		1
+a-cornet	B	A-Kornett	A-Korn.	Cornet (A)	Cnt.	Kornett in A|Cornet (A)	T	-2,-3	51-79	51-84	56		brass.cornet		
+saxhorn	B	Saxhorn	Saxh.	Saxhorn	Saxhorn		T	-5,-9	45-72	45-75	60		brass.saxhorn		
+f-alto-horn	B	Althorn in F	Ahr.	Alto Horn (F)	A. Hn.	Alto Horn (F)	T	-4,-7	47-74	47-77	60		brass.alto-horn		
+eb-alto-horn	B	Althorn in Es	Ahr.	Alto Horn (*E♭)	A. Hn.	Althorn|Tenorhorn (britisch)|Alto Horn (*E♭)	T	-5,-9	45-72	45-75	60		brass.alto-horn		1
+baritone-horn	B	Baritonhorn	Bhr.	Baritone Horn	Bar. Hn.	Bariton|Baritone Horn	B	0,0	40-67	40-70	60		brass.baritone-horn		
+baritone-horn-treble	B	Baritonhorn (Violinschlüssel)	Bhr.	Baritone Horn (treble clef)	Bar. Hn.	Baritone Horn (treble clef)	T	-8,-14	40-67	40-70	60		brass.baritone-horn		
+baritone-horn-central-europe-treble	B	Bariton (Violinschlüssel)	Bar.	Baritone Horn (Central European, treble clef)	Bar. Hn.	Tenorhorn|Baritone Horn (Central European, treble clef)	T	-8,-14	40-67	34-70	60		brass.baritone-horn		
+baritone-horn-central-europe	B	Bariton (Blasorchester)	Bar.	Baritone Horn (Central European)	Bar. Hn.	Baritone Horn (Central European)	B	0,0	40-67	34-70	60		brass.baritone-horn		1
+posthorn	B	Posthorn	Psth.	Posthorn	Psthn.		B	0,0	34-67	30-72	60		brass.posthorn		
+bb-piccolo-trumpet piccolo-trumpet	B	Piccolotrompete in B	P. Trp.	Piccolo Trumpet (*B♭)	P. Tpt.	Piccolotrompete|Hoch-B-Trompete|Piccolo Trumpet (*B♭)	T	6,10	59-86	59-89	56		brass.trumpet.piccolo		
+a-piccolo-trumpet	B	Piccolotrompete in A	P. Trp.	Piccolo Trumpet (A)	P. Tpt.	Piccolo Trumpet (A)	T	5,9	58-85	58-88	56		brass.trumpet.piccolo		
+f-trumpet	B	F-Trompete	F-Trp.	Trumpet (F)	Tpt.	Trompete in F|Trumpet (F)	T	3,5	65-82	59-91	56		brass.trumpet		
+e-trumpet	B	E-Trompete	E-Trp.	Trumpet	Tpt.	Trompete in E|Trumpet	T	2,4	58-85	58-88	56		brass.trumpet		
+eb-trumpet	B	Es-Trompete	Es-Trp.	Trumpet (E♭)	Tpt.	Trompete in Es|Trumpet (E♭)	T	2,3	57-84	57-87	56		brass.trumpet		
+d-trumpet	B	D-Trompete	D-Trp.	Trumpet (D)	Tpt.	Trompete in D|Trumpet (D)	T	1,2	56-83	56-86	56		brass.trumpet.d		
+c-trumpet	B	C-Trompete	C-Trp.	C Trumpet	C Tpt.	C Trumpet|Trompete in C	T	0,0	54-84	54-89	56		brass.trumpet.c		1
+bb-trumpet trumpet	B	B-Trompete	Trp.	B♭ Trumpet	B♭ Tpt.	Bb Trumpet|B♭ Trumpet|Trompete in B|Trumpet|Trompete	T	-1,-2	52-82	52-87	56		brass.trumpet.bflat		1
+a-trumpet	B	A-Trompete	A-Trp.	Trumpet (A)	Tpt.	Trompete in A|Trumpet (A)	T	-2,-3	51-79	51-84	56		brass.trumpet		
+pocket-trumpet	B	Taschentrompete	T. Trp.	Pocket Trumpet	Pkt. Tpt.	Pockettrompete|Pocket Trumpet	T	-1,-2	52-80	52-85	56		brass.trumpet.pocket		
+slide-trumpet	B	Zugtrompete	Z. Trp.	Slide Trumpet	Sl.Tpt.	Slide Trumpet	T	1,2	52-80	52-85	56		brass.trumpet.slide		
+tenor-trumpet	B	Tenortrompete	Ten. Trp.	Tenor Trumpet	T. Tpt.	Tenor Trumpet	T	-1,-2	52-80	52-85	56		brass.trumpet.tenor		
+eb-bass-trumpet	B	Basstrompete in Es	B. Trp.	Bass Trumpet (E♭)	B. Tpt.	Bass Trumpet (E♭)	T	-5,-9	44-72	44-75	56		brass.trumpet.bass		
+c-bass-trumpet	B	Basstrompete in C	B. Trp.	Bass Trumpet (*C)	B. Tpt.	Bass Trumpet (*C)	T	-7,-12	42-69	42-72	56		brass.trumpet.bass		
+bb-bass-trumpet bass-trumpet	B	Basstrompete in B	B. Trp.	Bass Trumpet (B♭)	B. Tpt.	Basstrompete|Bass Trumpet (B♭)	T	-8,-14	40-67	40-70	56		brass.trumpet.bass		
+f-baroque-trumpet	B	Barocktrompete in F	Bar. Trp.	Baroque Trumpet (F)	Bq. Tpt.	Baroque Trumpet (F)	T	3,5	65-86	65-90	56		brass.trumpet.baroque		
+eb-baroque-trumpet	B	Barocktrompete in Es	Bar. Trp.	Baroque Trumpet (E♭)	Bq. Tpt.	Baroque Trumpet (E♭)	T	2,3	63-84	63-88	56		brass.trumpet.baroque		
+d-baroque-trumpet	B	Barocktrompete in D	Bar. Trp.	Baroque Trumpet (*D)	Bq. Tpt.	Clarintrompete|Baroque Trumpet (*D)	T	1,2	62-83	62-87	56		brass.trumpet.baroque		
+c-baroque-trumpet	B	Barocktrompete in C	Bar. Trp.	Baroque Trumpet (C)	Bq. Tpt.	Baroque Trumpet (C)	T	0,0	60-81	60-85	56		brass.trumpet.baroque		
+bb-baroque-trumpet baroque-trumpet	B	Barocktrompete in B	Bar. Trp.	Baroque Trumpet (B♭)	Bq. Tpt.	Barocktrompete|Baroque Trumpet (B♭)	T	-1,-2	58-79	58-83	56		brass.trumpet.baroque		
+bugle	B	Signalhorn	Sig.	Bugle	Bu.	Bugle	T	0,0	67-79	60-84	58		brass.bugle		
+soprano-bugle	B	Sopran-Bugle	S. Bug.	Soprano Bugle	S. Bu.	Soprano Bugle	T	0,0	67-79	60-84	58		brass.bugle.soprano		
+alto-bugle	B	Alt-Bugle	A. Bug.	Alto Bugle	A. Bu.	Alto Bugle	T	0,0	62-74	55-79	58		brass.bugle.alto		
+mellophone	B	Mellophon	Mello.	Mellophone	Mello.	Mellophone	T	-4,-7	47-74	47-77	60		brass.mellophone		
+baritone-bugle	B	Bariton-Bugle	Bar. Bug.	Baritone Bugle	Bar. Bu.	Baritone Bugle	T	-7,-12	50-62	43-67	58		brass.bugle.baritone		
+euphonium-bugle	B	Euphonium-Bugle	Euph. Bug.	Euphonium Bugle	Euph. Bu.	Euphonium Bugle	T	-7,-12	50-62	43-67	58		brass.bugle.euphonium-bugle		
+mellophon-bugle	B	Mellophon-Bugle	Mello. Bug.	Mellophone Bugle	Mello. Bu.	Mellophone Bugle	T	0,0	41-77	36-81	58		brass.bugle.mellophone-bugle		
+contrabass-bugle	B	Kontrabass-Bugle	Kb. Bug.	Contrabass Bugle	Cb. Bu.	Contrabass Bugle	T	-14,-24	43-55	36-60	58		brass.bugle.contrabass		
+fiscorn	B	Fiscorn	Fisc.	Fiscorn	Fsc.		T	-1,-2	52-79	52-82	56		brass.fiscorn		
+flugelhorn	B	Flügelhorn	Flhr.	Flugelhorn	Flghn.	Flugelhorn	T	-1,-2	52-80	52-84	56		brass.flugelhorn		1
+kuhlohorn	B	Kuhlohorn	Kuhlo.	Kuhlohorn	Klhn.		T	-1,-2	52-79	52-82	56		brass.kuhlohorn		
+f-alto-ophicleide	B	Altophikleide in F	A. Oph.	Alto Ophicleide (F)	A. Oph.	Alto Ophicleide (F)	T	0,0	52-81	52-84	58		brass.ophicleide		
+eb-alto-ophicleide	B	Altophikleide in Es	A. Oph.	Alto Ophicleide (*E♭)	A. Oph.	Alto Ophicleide (*E♭)	T	0,0	51-79	51-82	58		brass.ophicleide		
+c-bass-ophicleide ophicleide	B	Bassophikleide in C	Oph.	Bass Ophicleide (*C)	B. Oph.	Ophikleide|Bass Ophicleide (*C)	B	0,0	35-63	35-67	58		brass.ophicleide		
+bb-bass-ophicleide	B	Bassophikleide in B	Oph.	Bass Ophicleide (B♭)	B. Oph.	Bass Ophicleide (B♭)	B	0,0	33-62	33-66	58		brass.ophicleide		
+eb-contrabass-ophicleide	B	Kontrabassophikleide	Kb. Oph.	Contrabass Ophicleide (*E♭)	Cb. Oph.	Contrabass Ophicleide (*E♭)	B	0,0	26-55	26-58	58		brass.ophicleide		
+cornettino	B	Cornettino	Cttno.	Cornettino	Co.	Kleiner Zink	T	0,0	72-95	72-98	56		brass.cornettino		
+soprano-cornett cornett	B	Zink	Zink	Soprano Cornett	S. Co.	Cornetto|Sopranzink|Soprano Cornett	T	0,0	60-83	60-86	56		brass.cornett		
+alto-cornett	B	Altzink	A. Zink	Alto Cornett	A. Co.	Alto Cornett	T	0,0	57-80	57-83	56		brass.cornett		
+tenor-cornett	B	Tenorzink	T. Zink	Tenor Cornett	T. Co.	Lysarden|Tenor Cornett	D	-7,-12	48-71	48-75	56		brass.cornett.tenor		
+serpent	B	Serpent	Serp.	Serpent	Spt.		B	0,0	36-65	36-69	58		brass.serpent		
+soprano-trombone	B	Sopranposaune	S. Pos.	Soprano Trombone	S. Tbn.	Soprano Trombone	T	0,0	52-77	52-81	57		brass.trombone		
+alto-trombone	B	Altposaune	A. Pos.	Alto Trombone	A. Tbn.	Alto Trombone	A	0,0	45-74	45-77	57		brass.trombone.alto		
+trombone tenor-trombone	B	Posaune	Pos.	Trombone	Tbn.	Trombone|Tenorposaune	B	0,0	40-70	34-77	57		brass.trombone		1
+trombone-treble	B	Posaune (Violinschlüssel)	Pos.	Trombone (treble clef)	Tbn.	Trombone (treble clef)	T	-8,-14	40-71	36-74	57		brass.trombone		
+bass-trombone	B	Bassposaune	Bpos.	Bass Trombone	B. Tbn.	Bass Trombone	B	0,0	34-67	31-72	57		brass.trombone.bass		1
+contrabass-trombone	B	Kontrabassposaune	Kb. Pos.	Contrabass Trombone	Cb. Tbn.	Contrabass Trombone	B	0,0	28-62	18-72	57		brass.trombone.contrabass		
+cimbasso	B	Cimbasso	Cimb.	Cimbasso	Cim.		B	0,0	28-62	24-72	57		brass.cimbasso		
+alto-sackbut	B	Alt-Barockposaune	A. Bpos.	Alto Sackbut	A. Sack.	Altsackbut|Alto Sackbut	D	-7,-12	45-74	45-77	57		brass.sackbutt.alto		
+tenor-sackbut	B	Tenor-Barockposaune	T. Bpos.	Tenor Sackbut	T. Sack.	Barockposaune|Tenor Sackbut	D	-7,-12	40-70	40-74	57		brass.sackbutt.tenor		
+bass-sackbut	B	Bass-Barockposaune	B. Bpos.	Bass Sackbut	B. Sack.	Bass Sackbut	B	0,0	36-70	36-74	57		brass.sackbutt.bass		
+euphonium	B	Euphonium	Euph.	Euphonium	Euph.		B	0,0	40-70	34-77	58		brass.euphonium		1
+euphonium-treble	B	Euphonium (Violinschlüssel)	Euph.	Euphonium (treble clef)	Euph.	Euphonium (treble clef)	T	-8,-14	40-70	34-74	58		brass.euphonium		
+tuba	B	Tuba	Tb.	Tuba	Tba.		B	0,0	29-58	26-65	58		brass.tuba		1
+bass-eb-tuba eb-tuba	B	Basstuba in Es	Btb.	Bass Tuba (E♭)	E♭ Ba. Tb.	Es-Tuba|Bass Tuba (E♭)	B	0,0	26-64	24-72	58		brass.tuba.bass		
+bass-f-tuba f-tuba	B	Basstuba in F	Btb.	Bass Tuba (*F)	F Ba. Tb.	F-Tuba|Bass Tuba (*F)	B	0,0	26-64	24-72	58		brass.tuba.bass		
+eb-tuba-treble	B	Basstuba in Es (Violinschlüssel)	Btb.	Bass Tuba (treble clef)	Ba. Tb.	Bass Tuba (treble clef)	T	-12,-21	26-64	24-72	58		brass.tuba		
+c-tuba	B	Kontrabasstuba in C	Kbtb.	Contrabass Tuba	C Cb. Tb.	C-Tuba|Contrabass Tuba	B	0,0	26-60	24-72	58		brass.tuba		
+bb-tuba	B	Kontrabasstuba in B	Kbtb.	Contrabass Tuba (*B♭)	B♭ Cb. Tb.	B-Tuba|Contrabass Tuba (*B♭)	B	0,0	28-58	22-72	58		brass.tuba		
+bb-tuba-treble	B	Kontrabasstuba in B (Violinschlüssel)	Kbtb.	Contrabass Tuba (treble clef)	Cb. Tb.	Contrabass Tuba (treble clef)	T	-15,-26	28-58	22-72	58		brass.tuba		
+subcontrabass-tuba	B	Subkontrabasstuba	Skbtb.	Sub-Contrabass Tuba	SCb. Tb.	Sub-Contrabass Tuba	B	0,0	16-46	10-60	58		brass.tuba.subcontrabass		
+bb-sousaphone	B	Sousafon in B, transponiert	Sousa.	Sousaphone ((B♭))	Sphn.	Sousaphone ((B♭))	B	-8,-14	30-60	24-74	58		brass.sousaphone		
+bb-sousaphone-treble	B	Sousafon (Violinschlüssel)	Sousa.	Sousaphone (treble clef)	Sphn.	Sousaphone (treble clef)	T	-15,-26	30-60	24-74	58		brass.sousaphone		
+sousaphone	B	Sousafon	Sousa.	Sousaphone (concert pitch)	Sphn.	Sousaphon|Sousaphone (concert pitch)	B	0,0	28-58	22-72	58		brass.sousaphone		1
+helicon	B	Helikon	Hel.	Helicon	Hel.	Helicon	B	0,0	28-58	22-72	58		brass.helicon		
+conch	B	Muschelhorn	Musch.	Conch	Cnch.	Schneckenhorn|Conch	B	0,0	24-60	24-60	60		brass.conch-shell		
+horagai	B	Horagai	Hor.	Horagai	Hor.		B	0,0	24-60	24-60	60		brass.horagai		
+alphorn	B	Alphorn	Alph.	Alphorn	AlpHn.		B	0,0	34-67	30-72	60		brass.alphorn		
+rag-dung	B	Rag-Dung	Rag.	Rag Dung	Rg. Dng.	Dungchen|Tibetische Trompete|Rag Dung	B	0,0	34-67	30-72	58		brass.rag-dung		
+didgeridoo	B	Didgeridoo	Didg.	Didgeridoo	Doo.		B	0,0	24-36	24-36	57		brass.didgeridoo		
+shofar	B	Schofar	Schof.	Shofar	Sho.	Shofar	D	-7,-12	48-72	48-72	60		brass.shofar		
+vuvuzela	B	Vuvuzela	Vuv.	Vuvuzela	Vuv.		T	0,0	35-75	29-77	56		brass.vuvuzela		
+timpani	P	Pauken	Pk.	Timpani	Timp.	Kesselpauken|Timpani|Pauke	B	0,0	38-60	36-62	47		drum.timpani		1
+roto-toms	P	Rototoms	Roto.	Roto-Toms	Roto	Roto-Toms	T	0,0	40-76	40-76	117		drum.rototom		
+tubaphone	P	Tubaphon	Tph.	Tubaphone	Tph.	Tubaphone	T	14,24	84-108	84-108	9				
+soprano-steel-drums	P	Steelpan (Lead)	St. Pan	Lead Steel Pan	Lead Pan	Tenor-Steelpan|Sopran-Steelpan|Lead Steel Pan	T	0,0	60-88	60-91	114		metal.steel-drums		
+alto-steel-drums	P	Steelpan (Double Tenor)	D. T. Pan	Double Tenor Steel Pans	Dbl. T. Pans	Alt-Steelpan|Double Tenor Steel Pans	T	0,0	53-83	53-85	114		metal.steel-drums		
+tenor-steel-drums	P	Steelpan (Double Second)	D. S. Pan	Double Second Steel Pans	Dbl. Sec. Pans	Tenor-Steelpans|Double Second Steel Pans	T	0,0	54-81	52-87	114		metal.steel-drums		
+guitar-steel-drums	P	Steelpan (Guitar)	G. Pan	Guitar Steel Pans	Gtr. Pans	Guitar Steel Pans	B	0,0	50-65	48-68	114		metal.steel-drums		
+cello-steel-drums	P	Steelpan (Triple Cello)	C. Pan	Triple Cello Steel Pans	3 Cello Pans	Triple Cello Steel Pans	B	0,0	48-71	46-74	114		metal.steel-drums		
+cello-steel-drums-four	P	Steelpan (Four Cello)	C. Pan	Four Cello Steel Pans	4 Cello Pans	Four Cello Steel Pans	B	0,0	46-73	45-73	114		metal.steel-drums		
+tenor-bass-steel-drums	P	Steelpan (Tenor Bass)	T. B. Pan	Tenor Bass Steel Pans	T.B. Pans	Tenor Bass Steel Pans	B	0,0	41-60	41-60	114		metal.steel-drums		
+steel-drums	P	Steelpans	St. Pans	Steel Pans	St. Pans	Steeldrums|Stahltrommeln|Steel Pans	T B	0,0	36-88	36-88	114		metal.steel-drums		
+bass-steel-drums	P	Steelpan (Bass)	B. Pan	Bass Steel Pans	B. Pans	Bass Steel Pans	B	0,0	36-51	34-53	114		metal.steel-drums		
+glockenspiel	P	Glockenspiel	Glsp.	Glockenspiel	Glock.		T	14,24	79-108	77-112	9		pitched-percussion.glockenspiel		1
+xylophone	P	Xylofon	Xyl.	Xylophone	Xyl.	Xylophone|Xylophon	T	7,12	65-108	65-108	13		pitched-percussion.xylophone		1
+xylomarimba	P	Xylorimba	Xyrmb.	Xylomarimba	XMrm.	Xylomarimba	T B	0,0	48-108	48-108	12		pitched-percussion.xylomarimba		
+vibraphone	P	Vibrafon	Vib.	Vibraphone	Vib.	Vibraphone|Vibraphon	T	0,0	53-89	48-96	11		pitched-percussion.vibraphone		1
+dulcimer	P	Hackbrett	Hackbr.	Dulcimer	Dlc.	Dulcimer	T B	0,0	48-86	48-86	15		pitched-percussion.hammer-dulcimer		
+cimbalom	P	Zymbal	Zymb.	Cimbalom	Cimb.	Cimbalom	T B	0,0	48-88	40-93	15		pitched-percussion.cimbalom		
+marimba	P	Marimba	Mar.	Marimba (grand staff)	Mrm.	Marimbafon|Marimba (grand staff)	T B	0,0	45-96	36-96	12		pitched-percussion.marimba		1
+marimba-single	P	Marimba (eine Zeile)	Mar.	Marimba (single staff)	Mrm.	Marimba (single staff)	T	0,0	45-96	36-96	12		pitched-percussion.marimba		
+bass-marimba	P	Bassmarimba	B. Mar.	Bass Marimba	B. Mrm.	Bass Marimba	B	0,0	36-65	33-72	12		pitched-percussion.marimba.bass		
+contrabass-marimba	P	Kontrabassmarimba	Kb. Mar.	Contrabass Marimba	Cb. Mrm.	Contrabass Marimba	B	-7,-12	21-60	21-60	12		pitched-percussion.marimba.bass		
+crotales	P	Crotales	Crot.	Crotales	Crot.	Zimbeln|Cymbales antiques	T	14,24	84-108	84-108	10		metal.crotales		1
+almglocken	P	Almglocken	Almgl.	Almglocken	Almg.	Herdenglocken	T B	14,24	60-105	60-105	108		metal.bells.almglocken		
+tubular-bells	P	Röhrenglocken	Röhrgl.	Chimes	Cme.	Chimes	T	0,0	60-79	53-79	14		pitched-percussion.tubular-bells		1
+carillon	P	Glockenspiel (Turm)	Caril.	Carillon	Car.	Carillon|Turmglockenspiel	T B	0,0	48-96	48-96	14		metal.bells.carillon		
+tuned-gongs	P	Gongs (gestimmt)	Gongs	Tuned Gongs	Td. Gon.	Buckelgongs|Tuned Gongs	B	0,0	45-57	45-57	14		metal.gong		
+hand-bells	P	Handglocken	Handgl.	Handbells	H.B.	Handbells	T B	7,12	36-97	36-97	112		pitched-percussion.handbells		
+hand-chimes	P	Handchimes	Handch.	Handchimes	H.C.		T B	7,12	36-97	36-97	112		pitched-percussion.handchimes		
+orff-soprano-glockenspiel	P	Sopranglockenspiel (Orff)	S. Glsp.	Orff Soprano Glockenspiel	O. S. Glk.	Orff Soprano Glockenspiel	T	14,24	84-105	84-105	9		pitched-percussion.glockenspiel.soprano		
+orff-alto-glockenspiel	P	Altglockenspiel (Orff)	A. Glsp.	Orff Alto Glockenspiel	O. A. Glk.	Orff Alto Glockenspiel	T	7,12	72-93	72-93	9		pitched-percussion.glockenspiel.alto		
+orff-soprano-metallophone	P	Sopranmetallofon (Orff)	S. Met.	Orff Soprano Metallophone	O. S. Met.	Orff Soprano Metallophone	T	7,12	72-93	72-93	11		pitched-percussion.metallophone.soprano		
+orff-soprano-xylophone	P	Sopranxylofon (Orff)	S. Xyl.	Orff Soprano Xylophone	O. S. Xyl.	Orff Soprano Xylophone	T	7,12	72-93	72-93	12		pitched-percussion.xylophone.soprano		
+orff-alto-metallophone metallophone	P	Altmetallofon (Orff)	A. Met.	Orff Alto Metallophone	O. A. Met.	Metallofon|Metallophon|Orff Alto Metallophone	T	0,0	60-81	60-81	11		pitched-percussion.metallophone.alto		
+orff-alto-xylophone	P	Altxylofon (Orff)	A. Xyl.	Orff Alto Xylophone	O. A. Xyl.	Orff Alto Xylophone	T	0,0	60-81	60-81	12		pitched-percussion.xylophone.alto		
+orff-bass-metallophone	P	Bassmetallofon (Orff)	B. Met.	Orff Bass Metallophone	O. B. Met.	Orff Bass Metallophone	D	-7,-12	48-69	48-69	11		pitched-percussion.metallophone.bass		
+orff-bass-xylophone	P	Bassxylofon (Orff)	B. Xyl.	Orff Bass Xylophone	O. B. Xyl.	Orff Bass Xylophone	D	-7,-12	48-69	48-69	12		pitched-percussion.xylophone.soprano		
+flexatone	P	Flexaton	Flex.	Flexatone	Flt.	Flexatone	T	7,12	76-93	76-93	14		metal.flexatone		
+musical-saw	P	Singende Säge	S. Säge	Musical Saw	Mu. Sw.	Musical Saw	T	0,0	64-100	64-100	92		metal.musical-saw		
+musical-glasses	P	Gläserspiel	Gläs.	Musical Glasses	Mu. Gla.	Glasharfe|Musical Glasses	T	7,12	72-91	72-91	93		pitched-percussion.crystal-glasses		
+glass-harmonica	P	Glasharmonika	Glash.	Glass Harmonica	Gla. Har.	Glass Harmonica	T	0,0	53-89	53-89	92		pitched-percussion.glass-harmonica		
+tuned-klaxon-horns	P	Hupen (gestimmt)	Hupen	Tuned Klaxon Horns	Tn. Klx. Hns.	Tuned Klaxon Horns	T B	0,0	48-72	48-72	84				
+alto-kalimba	P	Altkalimba	A. Kal.	Alto Kalimba	A. Kal.	Alto Kalimba	T	0,0	55-83	55-83	108		pitched-percussion.kalimba		
+kalimba	P	Kalimba	Kal.	Kalimba	Kal.	Daumenklavier	T	0,0	60-88	60-88	108		pitched-percussion.kalimba		
+treble-kalimba	P	Diskantkalimba	D. Kal.	Treble Kalimba	Tr. Kal.	Treble Kalimba	T	0,0	67-95	67-95	108		pitched-percussion.kalimba		
+automobile-brake-drums	P	Bremstrommeln	Bremstr.	Automobile Brake Drums	Aut. Brk. Dr.	Automobile Brake Drums	P1	0,0	35-81	27-87	128		metal.brake-drums	68	
+bongos	P	Bongos	Bon.	Bongos	Bon.		P1	0,0	35-81	27-87	128		drum.bongo	60:-1:o:Hoch,61:1:o:Tief	1
+janggu	P	Janggu	Jgu.	Janggu	Jngu.		P1	0,0	35-81	27-87	128		drum.jang-gu	61	
+samul-janggu	P	Samul-Janggu	S. Jgu.	Samul Janggu	Sm.Jngu.	Samul Janggu	P1	0,0	35-81	27-87	128		drum.jang-gu	61	
+sanjo-janggu	P	Sanjo-Janggu	Sj. Jgu.	Sanjo Janggu	Sj.Jngu.	Sanjo Janggu	P1	0,0	35-81	27-87	128		drum.jang-gu	61	
+ko-tsuzumi	P	Ko-Tsuzumi	K. Tsz.	Ko-Tsuzumi	K-Tszmi.		P1	0,0	35-81	27-87	128		drum.tsuzumi	61	
+o-tsuzumi	P	Ō-Tsuzumi	Ō. Tsz.	O-Tsuzumi	O-Tszmi.	O-Tsuzumi	P1	0,0	35-81	27-87	128		drum.tsuzumi	60	
+chinese-tom-toms	P	Chinesische Tomtoms	Ch. Toms	Chinese Tom-Toms	Ch. Toms	Chinese Tom-Toms	P1	0,0	35-81	27-87	128		drum.group.chinese	61	
+sogo	P	Sogo	Sogo	Sogo	Sogo		P1	0,0	35-81	27-87	128		drum.sogo	61	
+bass-drum	P	Große Trommel	Gr. Tr.	Bass Drum	BD	Bass Drum|Konzertbasstrommel	P1	0,0	35-81	27-87	128		drum.bass-drum	36	1
+okedo-daiko	P	Okedō-Daiko	O. Daiko	Okedo-Daiko	O-Dko.	Okedo-Daiko	P1	0,0	35-81	27-87	128		drum.okedo-daiko	36	
+snare-drum	P	Kleine Trommel	Kl. Tr.	Snare Drum	SD	Snare Drum	P1	0,0	35-81	27-87	128		drum.snare-drum	38,37:0:x:Rimclick	1
+tom-toms	P	Tomtoms	Toms	Concert Toms	Toms	Konzert-Toms|Concert Toms	P5	0,0	35-81	27-87	128		drum.tom-tom	50:-1:o:Tom 1,48:1:o:Tom 2,47:3:o:Tom 3,45:5:o:Tom 4,43:7:o:Tom 5,41:9:o:Tom 6	
+congas	P	Congas	Con.	Congas	Con.		P1	0,0	35-81	27-87	128		drum.conga	63:-1:o:Hoch,62:-1:x:Gedämpft,64:1:o:Tief	1
+shime-daiko	P	Shime-Daiko	S. Daiko	Shime-Daiko	S-Dko.		P1	0,0	35-81	27-87	128		drum.shime-daiko	63	
+kakko	P	Kakko	Kakko	Kakko	Kakko		P1	0,0	35-81	27-87	128		drum.kakko	64	
+xiaogu	P	Xiaogu	Xiaogu	Xiaogu	Xiaogu		P1	0,0	35-81	27-87	128			64	
+doumbek	P	Darbuka	Darb.	Doumbek	Dbk.	Doumbek|Bechertrommel	P1	0,0	35-81	27-87	128		drum.dumbek	64:1:o:Bass,63:-1:o:Offen,62:-1:x:Slap	
+djembe	P	Djembe	Dj.	Djembe	Djbe.	Djembé	P1	0,0	35-81	27-87	128		drum.djembe	64:1:o:Bass,63:-1:o:Offen,62:-1:x:Slap	1
+cajon	P	Cajón	Cajón	Cajón	Cjn.	Cajon|Kistentrommel	P1	0,0	35-81	27-87	128		drum.cajon	36:1:o:Bass,38:-1:o:Slap	1
+cuica	P	Cuíca	Cuíca	Cuíca	Cu.	Cuica	P1	0,0	35-81	27-87	128		drum.cuica	79:-1:o:Offen,78:1:x:Gedämpft	
+drumset	P	Schlagzeug	Schlz.	Drum Set	Dr.	Drums|Drum Set|Drum Kit|Drumset|Schlagwerk	P5	0,0	35-81	27-87	128		drum.group.set		1
+drum-kit-4	P	Schlagzeug (klein)	Schlz.	Drum Kit (minimal)	D. Kit	Vierteiliges Schlagzeug|Drum Kit (minimal)	P5	0,0	35-81	27-87	128		drum.group.set	@36,38,42,46,49,51,48,43,37,44	
+drum-kit-5	P	Schlagzeug (fünfteilig)	Schlz.	Drum Kit (common)	D. Kit	Fünfteiliges Schlagzeug|Drum Kit (common)	P5	0,0	35-81	27-87	128		drum.group.set	@36,38,42,46,49,51,48,43,47,37,44,53,56	
+military-drum	P	Rührtrommel	Rtr.	Field Drum	Field Dr.	Militärtrommel|Landsknechtstrommel|Field Drum	P1	0,0	35-81	27-87	128		drum.snare-drum	38,37:0:x:Rimclick	
+frame-drum	P	Rahmentrommel	Rahmtr.	Frame Drum	Fr. Dr.	Frame Drum	P1	0,0	35-81	27-87	128		drum.frame-drum	45	
+bangu	P	Bangu	Bgu.	Bangu	Bgu.		P1	0,0	35-81	27-87	128			60	
+piccolo-snare-drum	P	Piccolotrommel	P. Tr.	Piccolo Snare	Picc. Sn.	Piccolo Snare	P1	0,0	35-81	27-87	128		drum.snare-drum	40,37:0:x:Rimclick	
+slit-drum	P	Schlitztrommel	Schltr.	Slit Drum	Slt. Dr.	Slit Drum	P1	0,0	35-81	27-87	128		drum.slit-drum	77	
+tablas	P	Tabla	Tab.	Tablas	Tbs.	Tablas	P1	0,0	35-81	27-87	128		drum.tabla	62:-1:o:Dayan,64:1:o:Bayan	
+timbales	P	Timbales	Timb.	Timbales	Timb.		P1	0,0	35-81	27-87	128		drum.timbale	65:-1:o:Hoch,66:1:o:Tief	
+buk	P	Buk	Buk	Buk	Buk		P1	0,0	35-81	27-87	128			87	
+samul-buk	P	Samul-Buk	S. Buk	Samul Buk	Sm. Buk	Samul Buk	P1	0,0	35-81	27-87	128			87	
+sori-buk	P	Sori-Buk	So. Buk	Sori Buk	So. Buk	Sori Buk	P1	0,0	35-81	27-87	128			87	
+taiko	P	Taiko	Taiko	Taiko	Taiko	Ōdaiko	P1	0,0	35-81	27-87	128		drum.taiko	87,86:0:x:Gedämpft	
+tsuri-daiko	P	Tsuri-Daiko	Ts. Daiko	Tsuri-Daiko	T-Daiko		P1	0,0	35-81	27-87	128		drum.taiko	87	
+miya-daiko	P	Miya-Daiko	M. Daiko	Miya-Daiko	M-Daiko		P1	0,0	35-81	27-87	128		drum.nagado-daiko	87	
+dagu	P	Dagu	Dagu	Dagu	Dagu		P1	0,0	35-81	27-87	128			87	
+anvil	P	Amboss	Amb.	Anvil	Anv.	Anvil	P1	0,0	35-81	27-87	128		metal.anvil	68	
+shoko	P	Shōko	Shōko	Shōko	Shōko	Shoko	P1	0,0	35-81	27-87	128			68	
+kane	P	Kane	Kane	Kane	Kane		P1	0,0	35-81	27-87	128			67	
+bell-plate	P	Plattenglocke	Plgl.	Bell Plate	Be. Pla.	Glockenplatte|Bell Plate	P1	0,0	35-81	27-87	128		metal.bells.bell-plate	81	
+bell-tree	P	Bell Tree	B. Tree	Bell Tree	Be. Tr.	Glockenbaum	P1	0,0	35-81	27-87	128		metal.bells.bell-tree	84	
+bowl-gongs	P	Klangschalen	Kl. Sch.	Bowl Gongs	Bw. Gon.	Tempelglocken|Bowl Gongs	P1	0,0	35-81	27-87	128		metal.gong	81	
+chains	P	Ketten	Kett.	Chains	Chn.	Chains	P1	0,0	35-81	27-87	128			69	
+china-cymbal	P	China-Becken	China	China Cymbal	Ch. Cym.	China Cymbal	P1	0,0	35-81	27-87	128		metal.cymbal.chinese	52	
+opera-gong	P	Pekingoper-Gong	O. Gong	Opera Gong	O. Gng.	Opera Gong	P1	0,0	35-81	27-87	128		metal.gong.luo	52	
+wind-gong	P	Windgong	W. Gong	Wind Gong	W. Gong	Wind Gong	P1	0,0	35-81	27-87	128		metal.cymbal.chinese	52	
+daluo	P	Daluo	Daluo	Daluo	Daluo		P1	0,0	35-81	27-87	128		metal.gong.luo	52	
+xiaoluo	P	Xiaoluo	Xluo.	Xiaoluo	Xluo.		P1	0,0	35-81	27-87	128		metal.gong.luo	52	
+dabo	P	Dabo	Dabo	Dabo	Dabo		P1	0,0	35-81	27-87	128		metal.cymbal.bo	52	
+naobo	P	Naobo	Naobo	Naobo	Naobo		P1	0,0	35-81	27-87	128		metal.cymbal.bo	52	
+kkwaenggwari	P	Kkwaenggwari	Kkw.	Kkwaenggwari	Kgwari.		P1	0,0	35-81	27-87	128		metal.gong.kkwenggwari	52	
+cowbell	P	Kuhglocke	Kuhgl.	Cowbell	Cwb.	Cowbell	P1	0,0	35-81	27-87	128		metal.bells.cowbell	56	
+agogo-bells	P	Agogô	Agogô	Agogô Bells	Agogô	Agogo|Agogô Bells	P1	0,0	35-81	27-87	128		metal.bells.agogo	67:-1:o:Hoch,68:1:o:Tief	
+crash-cymbal	P	Hängendes Becken	H. Beck.	Suspended Cymbal	Sus. Cym.	Suspended Cymbal|Crash-Becken	P1	0,0	35-81	27-87	128		metal.cymbal.crash	57	
+cymbal	P	Becken	Beck.	Hand Cymbals	Cym.	Beckenpaar|Cinelli|Hand Cymbals	P1	0,0	35-81	27-87	128		metal.cymbal.crash	57	1
+finger-cymbals	P	Fingerzimbeln	Fzimb.	Finger Cymbals	Fi. Cym.	Finger Cymbals	P1	0,0	35-81	27-87	128		metal.cymbal.finger	81	
+hi-hat	P	Hi-Hat	Hi-Hat	Hi-hat	Hi-hat	Hi-hat	P1	0,0	35-81	27-87	128		metal.hi-hat	42:0:x:Geschlossen,46:0:c:Offen,44:2:x:Fuß	
+iron-pipes	P	Eisenrohre	Eisenr.	Iron Pipes	Ir. Pi.	Iron Pipes	P1	0,0	35-81	27-87	128			68	
+mark-tree	P	Mark Tree	M. Tree	Mark Tree	Mk. Tr.	Bar Chimes	P1	0,0	35-81	27-87	128		metal.bells.mark-tree	84	
+metal-castanets	P	Metallkastagnetten	Mkast.	Metal Castanets	Met. Cst.	Metal Castanets	P1	0,0	35-81	27-87	128			67	
+metal-wind-chimes	P	Windspiel (Metall)	Wsp. Met.	Metal Wind Chimes	Met. Wn Ch.	Metal Wind Chimes	P1	0,0	35-81	27-87	128		metal.bells.wind-chimes	84	
+ride-cymbal	P	Ride-Becken	Ride	Ride Cymbal	R. Cym.	Ride Cymbal	P1	0,0	35-81	27-87	128		metal.cymbal.ride	51,53:0:d:Glocke	
+sleigh-bells	P	Schellen	Schell.	Sleigh Bells	Sle. Be.	Schlittenschellen|Sleigh Bells	P1	0,0	35-81	27-87	128		metal.bells.sleigh-bells	83	
+splash-cymbal	P	Splash-Becken	Splash	Splash Cymbal	Sp. Cym.	Splash Cymbal	P1	0,0	35-81	27-87	128		metal.cymbal.splash	55	
+tam-tam	P	Tamtam	Tamt.	Tam-tam	Tam	Tam-tam	P1	0,0	35-81	27-87	128		metal.tamtam	52	1
+jing	P	Jing	Jing	Jing	Jing		P1	0,0	35-81	27-87	128			52	
+thundersheet	P	Donnerblech	Donn.	Thundersheet	Thu.	Thundersheet	P1	0,0	35-81	27-87	128		metal.thundersheet	52	
+triangle	P	Triangel	Trgl.	Triangle	Trgl.	Triangle	P1	0,0	35-81	27-87	128		metal.triangle	81:0:o:Offen,80:0:x:Gedämpft	1
+bamboo-wind-chimes	P	Windspiel (Bambus)	Wsp. Bam.	Bamboo Wind Chimes	Bam. Wn. Ch.	Bamboo Wind Chimes	P1	0,0	35-81	27-87	128		metal.bells.wind-chimes	69	
+castanets	P	Kastagnetten	Kast.	Castanets	Cst.	Castanets	P1	0,0	35-81	27-87	128		wood.castanets	85	
+claves	P	Claves	Clav.	Claves	Clv.	Klanghölzer	P1	0,0	35-81	27-87	128		wood.claves	75	
+ban	P	Ban	Ban	Ban	Ban		P1	0,0	35-81	27-87	128		wood.guban	75	
+guiro	P	Güiro	Güiro	Güiro	Gro.	Guiro|Gurke	P1	0,0	35-81	27-87	128		wood.guiro	73:0:o:Kurz,74:0:d:Lang	
+temple-blocks	P	Tempelblöcke	Tempbl.	Temple Blocks	Tmp. Bl.	Temple Blocks	P5	0,0	35-81	27-87	128		wood.temple-block	76:-1:o:1 hoch,75:1:o:2,77:3:o:3,68:5:o:4,67:7:o:5 tief	
+log-drum	P	Holzschlitztrommel	Log D.	Log Drum	Log D.	Log Drum	P5	0,0	35-81	27-87	128		drum.log-drum	76:-1:o:1 hoch,75:1:o:2,77:3:o:3,68:5:o:4,67:7:o:5 tief	
+wood-blocks	P	Holzblöcke	Hbl.	Wood Blocks	Wd. Bl.	Woodblock|Wood Blocks	P1	0,0	35-81	27-87	128		wood.wood-block	76:-1:o:Hoch,77:1:o:Tief	
+bangzi	P	Bangzi	Bgz.	Bangzi	Bgzi.		P1	0,0	35-81	27-87	128			76	
+wooden-wind-chimes	P	Windspiel (Holz)	Wsp. Holz	Wooden Wind Chimes	Wd. Wn. Ch.	Wooden Wind Chimes	P1	0,0	35-81	27-87	128		metal.bells.wind-chimes	69	
+cabasa	P	Cabasa	Cab.	Cabasa	Cabs.	Afuche	P1	0,0	35-81	27-87	128		rattle.cabasa	69	
+glass-wind-chimes	P	Windspiel (Glas)	Wsp. Glas	Glass Wind Chimes	Gl. Wn Ch.	Glass Wind Chimes	P1	0,0	35-81	27-87	128		metal.bells.wind-chimes	84	
+maracas	P	Maracas	Mar.	Maracas	Mrcs.	Rumbarasseln	P1	0,0	35-81	27-87	128		rattle.maraca	70	
+quijada	P	Quijada	Quij.	Quijada	Qui.	Eselskiefer	P1	0,0	35-81	27-87	128		rattle.jawbone	58	
+ratchet	P	Ratsche	Rat.	Ratchet	Rat.	Knarre|Ratchet	P1	0,0	35-81	27-87	128		rattle.ratchet	73	
+sandpaper-blocks	P	Sandblöcke	Sandbl.	Sandpaper Blocks	Sa. Bl.	Sandpaper Blocks	P1	0,0	35-81	27-87	128		wood.sand-block	70	
+shaker	P	Shaker	Shak.	Shaker	Sh.	Schüttelei	P1	0,0	35-81	27-87	128		rattle.shaker	82	1
+shekere	P	Shekere	Shek.	Shekere	Shkre.		P1	0,0	35-81	27-87	128		rattle.shekere	82	
+shell-wind-chimes	P	Windspiel (Muscheln)	Wsp. Mus.	Shell Wind Chimes	Sh. Wn Ch.	Shell Wind Chimes	P1	0,0	35-81	27-87	128		metal.bells.wind-chimes	69	
+stones	P	Steine	Stein.	Stones	Sto.	Stones	P1	0,0	35-81	27-87	128		rattle.lava-stones	67	
+tambourine	P	Tamburin	Tamb.	Tambourine	Tamb.	Schellentrommel|Tambourine	P1	0,0	35-81	27-87	128		drum.tambourine	54	1
+tubo	P	Tubo	Tubo	Tubo	Tu.	Röhrenrassel	P1	0,0	35-81	27-87	128			70	
+vibraslap	P	Vibraslap	Vibsl.	Vibraslap	Vibslp.		P1	0,0	35-81	27-87	128		rattle.vibraslap	58	
+whip	P	Peitsche	Peit.	Whip	Wh.	Klappholz|Whip	P1	0,0	35-81	27-87	128		effect.whip	39	
+cannon	P	Kanone	Kan.	Cannon	Cn.	Cannon	P1	0,0	35-81	27-87	128		effect.gunshot	36	
+bird-call	P	Vogelruf	Vogel	Bird Call	Bird	Vogelpfeife|Bird Call	P1	0,0	35-81	27-87	128		effect.bird	71	
+ocean-drum	P	Ocean Drum	Ocean	Ocean Drum	O.Drm.	Meerestrommel	P1	0,0	35-81	27-87	128			70	
+percussion-synthesizer	P	Percussion (General MIDI)	Perc.	General MIDI Percussion	Perc.	GM-Schlagzeug|General MIDI Percussion	P5	0,0	35-81	27-87	128		drum.group	*	
+percussion	P	Percussion	Perc.	Mixed Percussion	Perc.	Perkussion|Congas|Bongos|Shaker|Latin Percussion|Mixed Percussion	P5	0,0	35-81	27-87	128		drum.group.set		1
+marching-snare	P	Marschtrommel	M. Tr.	Marching Snare Drum	S.D.	Marching Snare|Marching Snare Drum	P1	0,0	35-81	27-87	128		drum.snare-drum	38,37:0:x:Rimclick,40:0:d:Rimshot	
+marching-tenor-drums	P	Marschtoms	M. Toms	Marching Tenor Drums	T.D.	Tenor Drums|Quints|Marching Tenor Drums	P5	0,0	35-81	27-87	128		drum.tenor-drum	50:-1:o:Tom 1,48:1:o:Tom 2,47:3:o:Tom 3,45:5:o:Tom 4,43:7:o:Tom 5,37:3:x:Rand	
+marching-show-tenors	P	Showtoms	S. Toms	Show-Style Tenors	T.	Show Tenors|Show-Style Tenors	P1	0,0	35-81	27-87	128			50	
+marching-bass-drums	P	Marschbasstrommeln	M. B. Tr.	Marching Bass Drums	B.D.	Marching Bass Drums	P5	0,0	35-81	27-87	128		drum.bass-drum	50:-1:o:Bass 1,47:1:o:Bass 2,43:3:o:Bass 3,41:5:o:Bass 4,36:7:o:Bass 5	
+marching-cymbals	P	Marschbecken	M. Beck.	Marching Cymbals	Cym.	Marching Cymbals	P1	0,0	35-81	27-87	128		metal.cymbal.crash	49,55:0:d:Kurz,42:0:x:Geschlossen	
+finger-snap	P	Fingerschnippen	Schnip.	Finger Snap	Fi. Sna.	Schnipsen|Finger Snap	P1	0,0	35-81	27-87	128		effect.snap	75	
+hand-clap	P	Klatschen	Kl.	Hand Clap	Hd. Clp.	Händeklatschen|Hand Clap	P1	0,0	35-81	27-87	128		effect.hand-clap	39	1
+slap	P	Schenkelschlag	Schenk.	Slap	Sla.	Patschen|Slap	P1	0,0	35-81	27-87	128		effect.slap	37	
+stamp	P	Stampfen	St.	Stamp	Sta.	Fußstampfen|Stamp	P1	0,0	35-81	27-87	128		effect.stamp	35	
+harp	L	Harfe	Hrf.	Harp	Hp.	Harp	T B	0,0	24-103	23-104	46		pluck.harp		1
+cavaquinho	L	Cavaquinho	Cava.	Cavaquinho	Cava.		T	0,0	62-93	62-93	25	74/71/67/62	pluck.guitar		
+cavaquinho-tablature	L	Cavaquinho (Tabulatur)	Cava.	Cavaquinho (tablature)	Cava.	Cavaquinho (tablature)	X	0,0	62-93	62-93	25	74/71/67/62	pluck.guitar		
+soprano-guitar	L	Sopragitarre	S. Git.	Soprano Guitar	S. Guit.	Sopran-Gitarre|Soprano Guitar	T	0,0	52-93	52-93	24	76/71/67/62/57/52	pluck.guitar		
+alto-guitar	L	Altgitarre	A. Git.	Alto Guitar	A. Guit.	Alto Guitar	D	-7,-12	47-88	47-88	24	71/66/62/57/52/47	pluck.guitar		
+electric-guitar	L	E-Gitarre	E-Git.	Electric Guitar	E. Gtr.	Electric Guitar|Elektrische Gitarre	D	-7,-12	40-84	40-88	27	64/59/55/50/45/40	pluck.guitar.electric		1
+electric-guitar-treble-clef	L	E-Gitarre (Violinschlüssel)	E-Git.	Electric Guitar (treble clef)	El. Guit.	Electric Guitar (treble clef)	T	-7,-12	40-86	40-88	27	64/59/55/50/45/40	pluck.guitar.electric		
+guitar-steel	L	Westerngitarre	Git.	Acoustic Guitar	Gtr.	Acoustic Guitar|Akustische Gitarre|Steel	D	-7,-12	40-83	40-86	25	64/59/55/50/45/40	pluck.guitar.acoustic		1
+guitar-steel-treble-clef	L	Westerngitarre (Violinschlüssel)	Git.	Acoustic Guitar (treble clef)	Guit.	Acoustic Guitar (treble clef)	T	-7,-12	40-83	40-84	25	64/59/55/50/45/40	pluck.guitar.acoustic		
+guitar-nylon	L	Klassische Gitarre	Git.	Classical Guitar	Gtr.	Classical Guitar|Konzertgitarre|Nylon|Gitarre|Guitar	D	-7,-12	40-83	40-83	24	64/59/55/50/45/40	pluck.guitar.nylon-string		1
+guitar-nylon-treble-clef	L	Klassische Gitarre (Violinschlüssel)	Git.	Guitar (treble clef)	Guit.	Guitar (treble clef)	T	-7,-12	40-83	40-83	24	64/59/55/50/45/40	pluck.guitar.nylon-string		
+electric-guitar-tablature	L	E-Gitarre (Tabulatur)	E-Git.	Electric Guitar (tablature)	El. Guit.	Electric Guitar (tablature)	X	-7,-12	40-86	40-88	27	64/59/55/50/45/40	pluck.guitar.electric		
+guitar-nylon-tablature	L	Klassische Gitarre (Tabulatur)	Git.	Classical Guitar (tablature)	Guit.	Classical Guitar (tablature)	X	-7,-12	40-83	40-83	24	64/59/55/50/45/40	pluck.guitar.nylon-string		
+guitar-steel-tablature	L	Westerngitarre (Tabulatur)	Git.	Acoustic Guitar (tablature)	Guit.	Acoustic Guitar (tablature)	X	-7,-12	40-83	40-84	25	64/59/55/50/45/40	pluck.guitar.acoustic		
+pedal-steel-guitar	L	Pedal-Steel-Gitarre	Ped. St.	Pedal Steel Guitar	Ped. St. Guit.	Pedal Steel Guitar	T	0,0	35-84	35-84	25		pluck.guitar.pedal-steel		
+baritone-guitar	L	Baritongitarre	Bar. Git.	Baritone Guitar	Bar. Guit.	Baritone Guitar	D	-7,-12	35-78	35-78	24	59/54/50/45/40/35	pluck.guitar		
+contra-guitar	L	Kontragitarre	Kgit.	Contra Guitar	C. Guit.	Schrammelgitarre|Contra Guitar	D	-7,-12	31-83	31-83	24	64/59/55/50/45/40/39/38/37/36/35/34/33/32/31	pluck.guitar		
+7-string-guitar	L	Siebensaitige Gitarre	7-Git.	7-string Guitar	Guit.	7-string Guitar	D	-7,-12	35-83	35-83	24	64/59/55/50/45/40/35	pluck.guitar.nylon-string		
+7-string-guitar-tablature	L	Siebensaitige Gitarre (Tabulatur)	7-Git.	7-string Guitar (tablature)	Guit.	7-string Guitar (tablature)	X	-7,-12	35-83	35-83	24	64/59/55/50/45/40/35	pluck.guitar.nylon-string		
+11-string-alto-guitar	L	Elfsaitige Altgitarre	11-Git.	11-string Alto Guitar	11-str. A. Guit.	11-string Alto Guitar	T B	0,0	34-86	34-86	24	67/62/57/53/48/43/41/39/38/36/35	pluck.guitar		
+12-string-guitar	L	Zwölfsaitige Gitarre	12-Git.	12-string Guitar	12-str. Guit.	12-string Guitar	D	-7,-12	40-83	40-85	25	64/59/55/50/45/40	pluck.guitar		
+5-string-electric-bass	L	E-Bass, fünfsaitig	Bass	5-str. Electric Bass	El. B.	5-str. Electric Bass	B	-7,-12	23-65	23-67	33	43/38/33/28/23	pluck.bass.electric		
+5-string-electric-bass-high-c	L	E-Bass, fünfsaitig mit hohem C	Bass	5-str. Electric Bass (high C/tenor)	El. B.	5-str. Electric Bass (high C/tenor)	B	-7,-12	28-72	28-72	33	48/43/38/33/28	pluck.bass.electric		
+5-string-electric-bass-tab	L	E-Bass, fünfsaitig (Tabulatur)	Bass	5-str. Electric Bass (tablature)	El. B.	5-str. Electric Bass (tablature)	X	-7,-12	23-65	23-67	33	43/38/33/28/23	pluck.bass.electric		
+5-string-electric-bass-tab-high-c	L	E-Bass, fünfsaitig mit hohem C (Tabulatur)	Bass	5-str. Electric Bass (high C/tenor) (tablature)	El. B.	5-str. Electric Bass (high C/tenor) (tablature)	X	-7,-12	28-72	28-72	33	48/43/38/33/28	pluck.bass.electric		
+6-string-electric-bass	L	E-Bass, sechssaitig	Bass	6-str. Electric Bass	El. B.	6-str. Electric Bass	B	-7,-12	23-70	23-72	33	48/43/38/33/28/23	pluck.bass.electric		
+6-string-electric-bass-tab	L	E-Bass, sechssaitig (Tabulatur)	Bass	6-str. Electric Bass (tablature)	El. B.	6-str. Electric Bass (tablature)	X	-7,-12	23-70	23-72	33	48/43/38/33/28/23	pluck.bass.electric		
+bass-guitar electric-bass	L	E-Bass	Bass	Bass Guitar	Bass	Bass Guitar|Electric Bass|Bassgitarre	B	-7,-12	28-65	28-67	33	43/38/33/28	pluck.bass		1
+fretless-electric-bass	L	E-Bass, bundlos	Bass	Fretless Electric Bass	Frtl. El. B.	Fretless|Fretless Electric Bass	B	-7,-12	28-65	28-67	35	43/38/33/28	pluck.bass.fretless		
+acoustic-bass	L	Kontrabass (Jazz)	Bass	Acoustic Bass	Ac. B.	Akustischer Bass||Acoustic Bass	B	-7,-12	28-62	28-67	32	43/38/33/28	pluck.bass.acoustic		1
+acoustic-bass-guitar	L	Akustikbassgitarre	Bass	Acoustic Bass Guitar	Ac. B. Guit.	Acoustic Bass Guitar	B	-7,-12	28-62	28-67	32	43/38/33/28	pluck.bass.acoustic		
+double-bass-plucked	L	Kontrabass (gezupft)	Bass	Double Bass (plucked)	D. B.	Pizzicatobass|Double Bass (plucked)	B	-7,-12	28-62	28-67	32		pluck.bass.acoustic		1
+bass-guitar-tablature	L	Bassgitarre (Tabulatur)	Bass	Bass Guitar (tablature)	B. Guit.	Bass Guitar (tablature)	X	-7,-12	28-65	28-67	34	43/38/33/28	pluck.bass		
+electric-bass-4-str-tab	L	E-Bass (Tabulatur)	Bass	Electric Bass (tablature)	El. B.	Electric Bass (tablature)	X	-7,-12	28-65	28-67	33	43/38/33/28	pluck.bass.electric		
+banjo	L	Banjo	Bjo.	Banjo	Bj.	Fünfsaitiges Banjo	D	-7,-12	48-87	48-87	105	62/59/55/50/67	pluck.banjo		1
+tenor-banjo	L	Tenorbanjo	T. Bjo.	Tenor Banjo	T. Bj.	Tenor Banjo	D	-7,-12	48-83	48-83	105	69/62/55/48	pluck.banjo.tenor		
+banjo-tablature	L	Banjo (Tabulatur)	Bjo.	Banjo (tablature)	Bj.	Banjo (tablature)	X	-7,-12	48-87	48-87	105	62/59/55/50/67	pluck.banjo		
+irish-tenor-banjo	L	Irisches Tenorbanjo	Ir. Bjo.	Irish Tenor Banjo	ITB	Irish Tenor Banjo	D	-7,-12	43-69	43-76	105	64/57/50/43	pluck.banjo.tenor		
+irish-tenor-banjo-tablature	L	Irisches Tenorbanjo (Tabulatur)	Ir. Bjo.	Irish Tenor Banjo (tablature)	ITB	Irish Tenor Banjo (tablature)	X	-7,-12	43-69	43-76	105	64/57/50/43	pluck.banjo.tenor		
+tenor-ukulele	L	Tenorukulele	T. Uke	Tenor Ukulele	Ten. Uk.	Tenor Ukulele	T	0,0	60-81	60-81	24	69/64/60/67	pluck.ukulele.tenor		
+ukulele	L	Ukulele	Uke	Ukulele	Uk.		T	0,0	60-81	60-84	24	69/64/60/67	pluck.ukulele		1
+ukulele-low-g	L	Ukulele mit tiefem G	Uke	Ukulele (low G)	Uk.	Ukulele (low G)	T	0,0	55-81	55-81	24	69/64/60/55	pluck.ukulele		
+ukulele-4-str-tab	L	Ukulele (Tabulatur)	Uke	Ukulele (tablature)	Uk.	Ukulele (tablature)	X	0,0	60-81	60-81	24	69/64/60/67	pluck.ukulele		
+baritone-ukulele	L	Baritonukulele	Bar. Uke	Baritone Ukulele	Bar. Uk.	Baritone Ukulele	D	-7,-12	50-76	50-76	24	64/59/55/50	pluck.ukulele.tenor		
+mandolin	L	Mandoline	Mand.	Mandolin	Mdn.	Mandolin	T	0,0	55-85	55-100	25	76/69/62/55	pluck.mandolin		1
+mandolin-tablature	L	Mandoline (Tabulatur)	Mand.	Mandolin (tablature)	Mdn.	Mandolin (tablature)	X	0,0	55-85	55-100	25	76/69/62/55	pluck.mandolin		
+alto-mandola	L	Altmandola	A. Mdla.	Alto Mandola	A. Mda.	Alto Mandola	D	-7,-12	48-87	48-93	25	69/62/55/48	pluck.mandola		
+mandola	L	Mandola	Mdla.	Mandola	Mda.		A	0,0	48-87	48-93	25	69/62/55/48	pluck.mandola		
+tenor-mandola	L	Tenormandola	T. Mdla.	Tenor Mandola	T. Mda.	Oktavmandola|Tenor Mandola	D	-7,-12	43-88	43-88	25	64/57/50/43	pluck.mandola		
+octave-mandolin	L	Oktavmandoline	Okt. Mand.	Octave Mandolin	OM.	Irische Bouzouki|Octave Mandolin	D	-7,-12	43-88	43-88	25	64/57/50/43	pluck.mandolin.octave		
+mandocello	L	Mandoloncello	Mclo.	Mandocello	Mncl.	Mandocello	B	0,0	36-75	36-81	25	57/50/43/36	pluck.mandocello		
+mtn-dulcimer-std	L	Mountain Dulcimer	Mtn. D.	Mtn. Dulcimer	Mtn. Dc.	Bergzither|Scheitholt|Mtn. Dulcimer	T	0,0	50-90	50-90	25	62/57/50	pluck.dulcimer		
+mtn-dulcimer-std-chrom-tab	L	Mountain Dulcimer (Tabulatur)	Mtn. D.	Mtn. Dulcimer (tablature)	Mtn. Dc.	Mtn. Dulcimer (tablature)	X	0,0	50-90	50-90	25	62/57/50	pluck.dulcimer		
+mtn-dulcimer-baritone	L	Bariton-Mountain-Dulcimer	Bar. M. D.	Mtn. Dulcimer - Baritone	Bar. M.D.	Mtn. Dulcimer - Baritone	T	0,0	45-80	45-80	25	57/52/45	pluck.dulcimer		
+mtn-dulcimer-bartn-chrom-tab	L	Bariton-Mountain-Dulcimer (Tabulatur)	Bar. M. D.	Mtn. Dulcimer - Baritone (tablature)	Bar. M.D.	Mtn. Dulcimer - Baritone (tablature)	X	0,0	45-80	45-80	25	57/52/45	pluck.dulcimer		
+mtn-dulcimer-bass	L	Bass-Mountain-Dulcimer	B. M. D.	Mtn. Dulcimer - Bass	Bs. M.D.	Mtn. Dulcimer - Bass	D	-7,-12	38-78	38-78	25	50/45/38	pluck.dulcimer		
+mtn-dulcimer-bass-chrom-tab	L	Bass-Mountain-Dulcimer (Tabulatur)	B. M. D.	Mtn. Dulcimer - Bass (tablature)	Bs. M.D.	Mtn. Dulcimer - Bass (tablature)	X	-7,-12	38-78	38-78	25	50/45/38	pluck.dulcimer		
+lute	L	Laute	Lt.	Lute	Lt.	Lute	T	0,0	43-79	43-79	25	67/62/57/53/48/43	pluck.lute		1
+lute-tablature	L	Laute (Tabulatur)	Lt.	Lute (tablature)	Lt.	Lute (tablature)	X	0,0	43-79	43-79	25	67/62/57/53/48/43	pluck.lute		
+ren.-tenor-lute-5-course	L	Renaissancelaute, fünfchörig	Lt.	Tenor Lute (5-course)	Lt.	Tenorlaute|Tenor Lute (5-course)	T	0,0	48-79	48-79	25	67/62/57/53/48	pluck.lute		
+ren.-tenor-lute-6-course	L	Renaissancelaute, sechschörig	Lt.	Tenor Lute (6-course)	Lt.	Tenorlaute|Tenor Lute (6-course)	T	0,0	43-79	43-79	25	67/62/57/53/48/43	pluck.lute		
+ren.-tenor-lute-7-course	L	Renaissancelaute, siebenchörig	Lt.	Tenor Lute (7-course)	Lt.	Tenorlaute|Tenor Lute (7-course)	T	0,0	38-79	38-79	25	67/62/57/53/48/43/38	pluck.lute		
+ren.-tenor-lute-8-course	L	Renaissancelaute, achtchörig	Lt.	Tenor Lute (8-course)	Lt.	Tenorlaute|Tenor Lute (8-course)	T	0,0	38-79	38-79	25	67/62/57/53/48/43/41/38	pluck.lute		
+ren.-tenor-lute-9-course	L	Renaissancelaute, neunchörig	Lt.	Tenor Lute (9-course)	Lt.	Tenorlaute|Tenor Lute (9-course)	T	0,0	36-79	36-79	25	67/62/57/53/48/43/41/38/36	pluck.lute		
+ren.-tenor-lute-10-course	L	Renaissancelaute, zehnchörig	Lt.	Tenor Lute (10-course)	Lt.	Tenorlaute|Tenor Lute (10-course)	T	0,0	36-79	36-79	25	67/62/57/53/48/43/41/40/38/36	pluck.lute		
+baroque-lute-13-course	L	Barocklaute, dreizehnchörig	Lt.	Tenor Lute (13-course)	Lt.	Tenor Lute (13-course)	T	0,0	33-77	33-77	25	65/62/57/53/50/45/43/41/40/38/36/35/33	pluck.lute		
+theorbo-14-course	L	Theorbe	Thb.	Theorbo	Thb.	Chitarrone|Theorbo	T	0,0	31-71	31-71	25	57/52/59/55/50/45/43/41/40/38/36/35/33/31	pluck.theorbo		1
+archlute-14-course	L	Erzlaute	Erzl.	Archlute	A. Lt.	Arciliuto|Archlute	T	0,0	29-77	29-77	25	67/62/57/53/48/43/41/39/38/36/34/33/31/29	pluck.archlute		
+balalaika-piccolo	L	Piccolobalalaika	P. Bal.	Piccolo Balalaika	Pic. Bal.	Piccolo Balalaika	T	0,0	71-98	71-98	107	81/76/71	pluck.balalaika.piccolo		
+balalaika-prima balalaika	L	Primbalalaika	Bal.	Prima Balalaika	Pr. Bal.	Balalaika|Prima Balalaika	T	0,0	64-86	64-86	107	69/64/64	pluck.balalaika.prima		
+balalaika-secunda	L	Sekundbalalaika	Sek. Bal.	Secunda Balalaika	Sec. Bal.	Secunda Balalaika	T	0,0	57-79	57-79	107	62/57/57	pluck.balalaika.secunda		
+balalaika-alto	L	Altbalalaika	A. Bal.	Alto Balalaika	Al. Bal.	Alto Balalaika	D	-7,-12	52-74	52-74	107	57/52/52	pluck.balalaika.alto		
+balalaika-bass	L	Bassbalalaika	B. Bal.	Bass Balalaika	B. Bal.	Bass Balalaika	B	0,0	40-67	40-67	107	50/45/40	pluck.balalaika.bass		
+balalaika-contrabass	L	Kontrabassbalalaika	Kb. Bal.	Contrabass Balalaika	Cb. Bal.	Contrabass Balalaika	B	-7,-12	28-55	28-55	107	38/33/28	pluck.balalaika.contrabass		
+bouzouki-3-course	L	Bouzouki, dreichörig	Bouz.	Bouzouki (3-course)	Bou.	Busuki|Bouzouki (3-course)	T	0,0	50-89	50-90	25	62/57/50	pluck.bouzouki		
+bouzouki-4-course	L	Bouzouki, vierchörig	Bouz.	Bouzouki (4-course)	Bou.	Busuki|Bouzouki (4-course)	T	0,0	48-88	48-90	25	62/57/53/48	pluck.bouzouki		
+guzheng	L	Guzheng	Gz.	Guzheng	Gz.		T B	0,0	38-86	38-86	107		pluck.guzheng		
+guqin	L	Guqin	Gq.	Guqin	Gq.		B	0,0	36-72	36-84	107	50/48/45/43/41/38/36	pluck.guqin		
+pipa	L	Pipa	Pipa	Pipa	Pi.		T	0,0	45-81	45-86	107	57/52/50/45	pluck.pipa		
+yangqin	L	Yangqin	Yq.	Yangqin	Yq.		T B	0,0	48-89	41-93	107		pitched-percussion.yangqin		
+gayageum	L	Gayageum	Gay.	Gayageum	Gyg.		T B	0,0	43-74	43-74	107		pluck.kayagum		
+koto	L	Koto	Koto	Koto	Ko.		T	0,0	57-83	36-83	107		pluck.koto		
+oud	L	Oud	Oud	Oud	O.	Kurzhalslaute	T	-7,-12	36-75	36-75	25	60/55/50/45/41/36	pluck.oud		
+shamisen	L	Shamisen	Sham.	Shamisen	Sh.		T	0,0	48-79	48-84	106		pluck.shamisen		
+sitar	L	Sitar	Sit.	Sitar	Si.		T	0,0	36-84	36-84	104		pluck.sitar		
+prim	L	Prim	Prim	Prim	Pr.	Bisernica|Tamburica	T	7,12	64-91	64-91	24	79/74/69/64	pluck.tambura		
+brac	L	Brač	Br.	Brač	Br.	Tamburica	T	0,0	52-79	52-79	24	67/62/57/52	pluck.tambura		
+bugarija	L	Bugarija	Bug.	Bugarija	Bu.	Tamburica	T	-7,-12	50-74	50-74	24	62/57/54/50	pluck.tambura		
+berda	L	Berda	Ber.	Berda	Be.	Begeš|Tamburica-Bass	B	-7,-12	28-66	28-66	32	43/38/33/28	pluck.tambura		
+celo	L	Čelo	Čelo	Čelo	Č.	Tamburica-Cello	T	-7,-12	40-72	40-76	24	55/50/45/40	pluck.tambura		
+bandurria	L	Bandurria	Band.	Bandurria	Band.		T	0,0	56-98	56-98	25	81/76/71/66/61/56	pluck.bandurria		
+bandurria-tablature	L	Bandurria (Tabulatur)	Band.	Bandurria (tablature)	Band.	Bandurria (tablature)	X	0,0	56-98	56-98	25	81/76/71/66/61/56	pluck.bandurria		
+laud	L	Laúd	Laúd	Laúd	Laúd	Spanische Laute	D	-7,-12	44-91	44-91	25	69/64/59/54/49/44	pluck.laud		
+laud-tablature	L	Laúd (Tabulatur)	Laúd	Laúd (tablature)	Laúd	Laúd (tablature)	X	-7,-12	44-91	44-91	25	69/64/59/54/49/44	pluck.laud		
+timple-canario	L	Timple	Tmpl.	Canarian Timple	Timpl.	Kanarische Timple|Canarian Timple	T	0,0	64-86	64-92	24	74/69/64/72/67	pluck.timple		
+timple-canario-tablature	L	Timple (Tabulatur)	Tmpl.	Canarian Timple (tablature)	Timpl.	Canarian Timple (tablature)	X	0,0	64-86	64-92	24	74/69/64/72/67	pluck.timple		
+accordion	K	Akkordeon	Akk.	Accordion	Acc.	Accordion	T B	0,0	41-93	28-96	21		keyboard.accordion		1
+bandoneon	K	Bandoneon	Bandon.	Bandoneon	Ban.		T B	0,0	36-93	36-93	23		keyboard.bandoneon		
+concertina	K	Konzertina	Konz.	Concertina	Conc.	Concertina	T B	0,0	36-93	36-93	21		keyboard.concertina		
+harmonica	K	Mundharmonika	Mundh.	Harmonica	Harm.	Mundorgel||Harmonica	T	0,0	60-96	60-96	22		wind.reed.harmonica		1
+harmonica-d10high-g	K	Mundharmonika diatonisch, hohes G	Mundh.	10-Hole Diatonic Harmonica (High G)	Harm.	Bluesharp|10-Hole Diatonic Harmonica (High G)	T	0,0	67-103	67-103	22		wind.reed.harmonica		
+harmonica-d10f	K	Mundharmonika diatonisch in F	Mundh.	10-Hole Diatonic Harmonica (F)	Harm.	Bluesharp|10-Hole Diatonic Harmonica (F)	T	0,0	65-101	65-101	22		wind.reed.harmonica		
+harmonica-d10d	K	Mundharmonika diatonisch in D	Mundh.	10-Hole Diatonic Harmonica	Harm.	Bluesharp|10-Hole Diatonic Harmonica	T	0,0	62-98	62-98	22		wind.reed.harmonica		
+harmonica-d10c	K	Mundharmonika diatonisch in C	Mundh.	10-Hole Diatonic Harmonica (*C)	Harm.	Bluesharp|10-Hole Diatonic Harmonica (*C)	T	0,0	60-96	60-96	22		wind.reed.harmonica		
+harmonica-d10a	K	Mundharmonika diatonisch in A	Mundh.	10-Hole Diatonic Harmonica	Harm.	Bluesharp|10-Hole Diatonic Harmonica	T	0,0	57-93	57-93	22		wind.reed.harmonica		
+harmonica-d10g	K	Mundharmonika diatonisch in G	Mundh.	10-Hole Diatonic Harmonica (G)	Harm.	Bluesharp|10-Hole Diatonic Harmonica (G)	T	0,0	55-91	55-91	22		wind.reed.harmonica		
+harmonica-d10low-d	K	Mundharmonika diatonisch, tiefes D	Mundh.	10-Hole Diatonic Harmonica (Low D)	Harm.	Bluesharp|10-Hole Diatonic Harmonica (Low D)	D	-7,-12	50-86	50-86	22		wind.reed.harmonica		
+harmonica-c12c	K	Chromatische Mundharmonika in C, 12 Kanzellen	Mundh.	12-Hole Chromatic Harmonica (*C)	Harm.	Chromonica|12-Hole Chromatic Harmonica (*C)	T	0,0	60-98	60-98	22		wind.reed.harmonica		
+harmonica-c12g	K	Chromatische Mundharmonika in G, 12 Kanzellen	Mundh.	12-Hole Chromatic Harmonica (G)	Harm.	Chromonica|12-Hole Chromatic Harmonica (G)	T	0,0	55-93	55-93	22		wind.reed.harmonica		
+harmonica-c12tenor-c	K	Chromatische Mundharmonika in Tenor-C, 12 Kanzellen	Mundh.	12-Hole Chromatic Harmonica (Tenor C)	Harm.	Chromonica|12-Hole Chromatic Harmonica (Tenor C)	D	-7,-12	48-86	48-86	22		wind.reed.harmonica		
+harmonica-c14c	K	Chromatische Mundharmonika in C, 14 Kanzellen	Mundh.	14-Hole Chromatic Harmonica (*C)	Harm.	Chromonica|14-Hole Chromatic Harmonica (*C)	T	0,0	55-98	55-98	22		wind.reed.harmonica		
+harmonica-c16c	K	Chromatische Mundharmonika in C, 16 Kanzellen	Mundh.	16-Hole Chromatic Harmonica (*C)	Harm.	Chromonica|16-Hole Chromatic Harmonica (*C)	T	0,0	48-98	48-98	22		wind.reed.harmonica		
+harmonica-chordet	K	Akkordmundharmonika, 20 Kanzellen	Akk. Mundh.	20-Hole Chordet Harmonica	Harm.	Chordet|20-Hole Chordet Harmonica	D	-7,-12	58-66	58-66	22		wind.reed.harmonica		
+bass-harmonica-hohner	K	Bassmundharmonika (Hohner)	B. Mundh.	Bass Hohner Harmonica	Bs. Harm.	Bass Hohner Harmonica	B	0,0	40-72	40-72	22		wind.reed.harmonica.bass		
+bass-harmonica-huang	K	Bassmundharmonika (Huang)	B. Mundh.	Bass Huang Harmonica	Bs. Harm.	Bass Huang Harmonica	B	0,0	40-65	40-65	22		wind.reed.harmonica.bass		
+bass-harmonica	K	Bassmundharmonika	B. Mundh.	Bass Harmonica	Bs. Harm.	Bass Harmonica	B	0,0	40-64	40-64	22		wind.reed.harmonica.bass		
+melodica	K	Melodica	Mel.	Melodica	Mel.	Melodika	T	0,0	53-84	53-84	22		wind.reed.melodica		1
+sho	K	Shō	Shō	Shō	Shō	Sho	T	7,12	69-90	69-90	20		wind.reed.sheng		
+soprano-sheng sheng	K	Sopran-Sheng	S. She.	Soprano Sheng	S. She.	Sheng|Soprano Sheng	T	0,0	55-90	55-90	20		wind.reed.sheng		
+alto-sheng	K	Alt-Sheng	A. She.	Alto Sheng	A. She.	Alto Sheng	A	0,0	48-83	48-83	20		wind.reed.sheng		
+tenor-sheng	K	Tenor-Sheng	T. She.	Tenor Sheng	T. She.	Tenor Sheng	N	0,0	44-78	44-78	20		wind.reed.sheng		
+bass-sheng	K	Bass-Sheng	B. She.	Bass Sheng	B. She.	Bass Sheng	B	0,0	36-67	36-67	20		wind.reed.sheng		
+celesta	K	Celesta	Cel.	Celesta	Cel.		T B	7,12	60-108	60-108	8		keyboard.celesta		1
+clavichord	K	Clavichord	Clav.	Clavichord	Cch.		T B	0,0	29-89	29-89	7		keyboard.clavichord		
+clavinet	K	Clavinet	Cl.	Clavinet	Clav.		T B	0,0	29-89	29-89	7		keyboard.clavichord.synth		
+harpsichord	K	Cembalo	Cemb.	Harpsichord	Hpsd.	Harpsichord	T B	0,0	29-89	29-89	6		keyboard.harpsichord		1
+virginal	K	Virginal	Virg.	Virginal	Vir.		T B	0,0	29-89	29-89	6		keyboard.virginal		
+electric-piano	K	E-Piano	E-P.	Electric Piano	E. Pno.	Electric Piano|Rhodes	T B	0,0	28-103	28-103	4		keyboard.piano.electric		1
+honky-tonk-piano	K	Honky-Tonk-Klavier	H.-T. Klav.	Honky Tonk Piano	Hnk. Pno.	Honky Tonk Piano	T B	0,0	21-108	21-108	3		keyboard.piano.honky-tonk		
+piano grand-piano	K	Klavier	Klav.	Piano	Pno.	Piano|Flügel|Pianoforte	T B	0,0	21-108	21-108	0		keyboard.piano		1
+toy-piano	K	Spielzeugklavier	Spz.	Toy Piano	Toy Pno.	Toy Piano	T B	0,0	21-108	21-108	0		keyboard.piano.toy		
+upright-piano	K	Pianino	Klav.	Upright Piano	Pno.	Wandklavier|Upright Piano	T B	0,0	21-108	21-108	0		keyboard.piano.upright		
+hammond-organ	K	Hammondorgel	Ham.	Hammond Organ	Hm. Org.	Hammond Organ	T B B	0,0	36-96	36-96	16		keyboard.organ.drawbar		1
+percussive-organ	K	Orgel (perkussiv)	Org.	Percussive Organ	Perc. Org.	Percussive Organ	T B B	0,0	36-96	36-96	17		keyboard.organ.percussive		
+pipe-organ organ	K	Orgel	Org.	Organ	Org.	Organ|Pipe Organ|Pfeifenorgel	T B B	0,0	36-96	24-108	19		keyboard.organ.pipe		1
+rotary-organ	K	Orgel (Rotor)	Org.	Rotary Organ	Rot. Org.	Rockorgel|Rotary Organ	T B B	0,0	36-96	36-96	18		keyboard.organ.rotary		
+harmonium	K	Harmonium	Hrm.	Harmonium	Harm.		T B	0,0	29-89	29-89	20		keyboard.harmonium		1
+reed-organ	K	Zungenorgel	Zorg.	Reed Organ	Rd. Org.	Reed Organ	T B	0,0	29-89	29-89	20		keyboard.organ.reed		
+mallet-synthesizer	K	Mallet-Synthesizer	Syn.	Mallet Synthesizer	Mal. Syn.	Mallet Synthesizer	T B	0,0	21-108	21-108	80		synth.group		
+ondes-martenot	K	Ondes Martenot	O. M.	Ondes Martenot	O.M.		T B	0,0	36-96	24-108	79		keyboard.ondes-martenot		
+atmosphere-synth	K	Synthesizer (Atmosphäre)	Syn.	Atmosphere Synthesizer	Synth.	Atmosphere Synthesizer	T B	0,0	36-96	21-108	99		synth.effects.atmosphere		
+bass-synthesizer	K	Synthesizer (Bass)	Syn.	Bass Synthesizer	Synth.	Synthbass|Bass Synthesizer	T B	0,0	36-96	21-108	38		pluck.bass.synth		
+bowed-synth	K	Synthesizer (gestrichen)	Syn.	Bowed Synthesizer	Synth.	Bowed Synthesizer	T B	0,0	36-96	21-108	92		synth.pad.bowed		
+brass-synthesizer	K	Synthesizer (Blech)	Syn.	Brass Synthesizer	Synth.	Brass Synthesizer	T B	0,0	36-96	21-108	62		brass.group.synth		
+brightness-synth	K	Synthesizer (hell)	Syn.	Brightness Synthesizer	Synth.	Brightness Synthesizer	T B	0,0	36-96	21-108	100		synth.effects.brightness		
+choir-synth	K	Synthesizer (Chor)	Syn.	Choir Synthesizer	Synth.	Choir Synthesizer	T B	0,0	36-96	21-108	91		synth.pad.choir		
+crystal-synth	K	Synthesizer (Kristall)	Syn.	Crystal Synthesizer	Synth.	Crystal Synthesizer	T B	0,0	36-96	21-108	98		synth.effects.crystal		
+echoes-synth	K	Synthesizer (Echo)	Syn.	Echoes Synthesizer	Synth.	Echoes Synthesizer	T B	0,0	36-96	21-108	102		synth.effects.echoes		
+effect-synth	K	Synthesizer (Effekt)	Syn.	Effect Synthesizer	Synth.	Effect Synthesizer	T B	0,0	36-96	21-108	96		synth.effects		
+goblins-synth	K	Synthesizer (Kobolde)	Syn.	Goblins Synthesizer	Synth.	Goblins Synthesizer	T B	0,0	36-96	21-108	101		synth.effects.goblins		
+halo-synth	K	Synthesizer (Halo)	Syn.	Halo Synthesizer	Synth.	Halo Synthesizer	T B	0,0	36-96	21-108	94		synth.pad.halo		
+metallic-synth	K	Synthesizer (metallisch)	Syn.	Metallic Synthesizer	Synth.	Metallic Synthesizer	T B	0,0	36-96	21-108	93		synth.pad.metallic		
+new-age-synth	K	Synthesizer (New Age)	Syn.	New Age Synthesizer	Synth.	New Age Synthesizer	T B	0,0	36-96	21-108	88		synth.pad		
+pad-synth	K	Synthesizer (Fläche)	Syn.	Pad Synthesizer	Synth.	Pad|Pad Synthesizer	T B	0,0	36-96	21-108	88		synth.pad		
+poly-synth	K	Synthesizer (polyfon)	Syn.	Poly Synthesizer	Synth.	Poly Synthesizer	T B	0,0	36-96	21-108	90		synth.pad.polysynth		
+rain-synth	K	Synthesizer (Regen)	Syn.	Rain Synthesizer	Synth.	Rain Synthesizer	T B	0,0	36-96	21-108	96		synth.effects.rain		
+saw-synth	K	Synthesizer (Sägezahn)	Syn.	Saw Synthesizer	Synth.	Saw Synthesizer	T B	0,0	36-96	21-108	81		synth.tone.sawtooth		
+sci-fi-synth	K	Synthesizer (Science-Fiction)	Syn.	Sci-fi Synthesizer	Synth.	Sci-fi Synthesizer	T B	0,0	36-96	21-108	103		synth.effects.sci-fi		
+sine-synth	K	Synthesizer (Sinus)	Syn.	Sine Synthesizer	Synth.	Sine Synthesizer	T B	0,0	36-96	21-108	79		synth.tone.sine		
+soundtrack-synth	K	Synthesizer (Filmmusik)	Syn.	Soundtrack Synthesizer	Synth.	Soundtrack Synthesizer	T B	0,0	36-96	21-108	97		synth.effects.soundtrack		
+square-synth	K	Synthesizer (Rechteck)	Syn.	Square Synthesizer	Synth.	Square Synthesizer	T B	0,0	36-96	21-108	80		synth.tone.sine		
+string-synthesizer	K	Synthesizer (Streicher)	Syn.	String Synthesizer	Synth.	String Synthesizer	T B	0,0	36-96	21-108	50		strings.group.synth		
+sweep-synth	K	Synthesizer (Sweep)	Syn.	Sweep Synthesizer	Synth.	Sweep Synthesizer	T B	0,0	36-96	21-108	95		synth.pad.warm		
+theremin	K	Theremin	Ther.	Theremin	Thmn.		T B	0,0	36-96	21-108	79		synth.theremin		
+warm-synth	K	Synthesizer (warm)	Syn.	Warm Synthesizer	Synth.	Warm Synthesizer	T B	0,0	36-96	21-108	89		synth.pad.warm		
+boy-soprano	V	Knabensopran	Kn. S.	Boy Soprano	B. S.	Boy Soprano	T	0,0	60-81	60-84	52		voice.child		
+soprano	V	Sopran	S.	Soprano	S.	Soprano	T	0,0	60-79	57-84	52		voice.soprano		1
+soprano-c-clef	V	Sopran (C-Schlüssel)	S.	Soprano (C clef)	S.	Sopranschlüssel|Soprano (C clef)	S	0,0	60-79	60-84	52		voice.soprano		
+mezzo-soprano	V	Mezzosopran	Ms.	Mezzo-soprano	Mzs.	Mezzo-soprano	T	0,0	57-77	57-81	52		voice.mezzo-soprano		1
+mezzo-soprano-c-clef	V	Mezzosopran (C-Schlüssel)	Ms.	Mezzo-soprano (C clef)	Mzs.	Mezzo-soprano (C clef)	M	0,0	57-77	57-81	52		voice.mezzo-soprano		
+countertenor	V	Countertenor	Ct.	Countertenor	Ct.	Altus	T	0,0	55-76	55-79	52		voice.countertenor		
+alto	V	Alt	A.	Alto	A.	Alto	T	0,0	55-74	52-79	52		voice.alto		1
+alto-c-clef	V	Alt (C-Schlüssel)	A.	Alto (C clef)	A.	Alto (C clef)	A	0,0	55-74	52-77	52		voice.alto		
+contralto	V	Tiefer Alt	Kalt.	Contralto	Contr.	Kontraalt|Contralto	T	0,0	55-74	52-77	52		voice.alto		
+tenor	V	Tenor	T.	Tenor	T.		D	-7,-12	48-69	48-72	52		voice.tenor		1
+tenor-c-clef	V	Tenor (C-Schlüssel)	T.	Tenor (C clef)	T.	Tenorschlüssel|Tenor (C clef)	N	0,0	48-69	48-72	52		voice.tenor		
+baritone	V	Bariton	Bar.	Baritone	Bar.	Baritone	B	0,0	43-64	41-69	52		voice.baritone		1
+baritone-c-clef	V	Bariton (C-Schlüssel)	Bar.	Baritone (C clef)	Bar.	Baritone (C clef)	R	0,0	43-64	41-65	52		voice.baritone		
+voice	V	Gesang	Ges.	Voice	V.	Voice|Stimme|Lead	T	0,0	57-76	53-84	52		voice.vocals		1
+bass	V	Bass	B.	Bass	B.	Bassstimme	B	0,0	40-60	36-65	52		voice.bass		1
+women	V	Frauenstimmen	Fr.	Women	W.	Frauenchor|Women	T	0,0	55-81	55-84	52		voice.female		1
+men	V	Männerstimmen	M.	Men	M.	Männerchor|Men	B	0,0	41-67	38-69	52		voice.male		1
+kazoo	V	Kazoo	Kaz.	Kazoo	Kaz.		T	0,0	41-81	41-84	85		voice.kazoo		
+strings	S	Streicher	Str.	Strings	St.	Streichergruppe|Strings	T B	0,0	24-108	24-108	48		strings.group		1
+violin	S	Violine	Vl.	Violin	Vln.	Violin|Geige	T	0,0	55-88	55-103	40		strings.violin		1
+violins	S	Violinen (Gruppe)	Vl.	Violins (section)	Vlns.	Violins (section)	T	0,0	55-88	55-103	48		strings.group		
+viola	S	Viola	Vla.	Viola	Vla.	Bratsche	A	0,0	48-79	48-93	41		strings.viola		1
+violas	S	Violen (Gruppe)	Vla.	Violas (section)	Vlas.	Bratschen|Violas (section)	A	0,0	48-79	48-93	48		strings.group		
+violoncello	S	Violoncello	Vc.	Violoncello	Vc.	Cello	B	0,0	36-67	36-84	42		strings.cello		1
+violoncellos	S	Violoncelli (Gruppe)	Vc.	Violoncellos (section)	Vcs.	Celli|Violoncellos (section)	B	0,0	36-67	36-90	48		strings.group		
+contrabass double-bass	S	Kontrabass	Kb.	Contrabass	Cb.	Contrabass|Double Bass	B	-7,-12	28-55	28-67	43		strings.contrabass		1
+contrabasses	S	Kontrabässe (Gruppe)	Kb.	Contrabasses (section)	Cbs.	Contrabasses (section)	B	-7,-12	28-62	24-67	48		strings.group		
+treble-viol	S	Diskantgambe	D. Gb.	Treble Viol	Tr. Vl.	Diskantviole|Treble Viol	T	0,0	50-86	50-91	40	74/69/64/60/55/50	strings.viol.treble		
+alto-viol	S	Altgambe	A. Gb.	Alto Viol	A. Vl.	Altviole|Alto Viol	A	0,0	45-81	45-86	41	69/64/59/55/50/45	strings.viol.alto		
+pardessus-de-viole	S	Pardessus de viole	Pard.	Pardessus de viole	Pds. v.		T	0,0	55-91	55-96	40	79/74/69/62/55	strings.viol		
+tenor-viol	S	Tenorgambe	T. Gb.	Tenor Viol	T. Vl.	Tenorviole|Tenor Viol	A	0,0	43-79	43-84	41	67/62/57/53/48/43	strings.viol.tenor		
+baryton	S	Baryton	Bary.	Baryton	Bary.		B	0,0	33-74	33-79	42	62/57/52/48/43/38	strings.baryton		
+viola-da-gamba	S	Bassgambe	B. Gb.	Bass Viol	B. Vl.	Viola da gamba|Gambe|Bass Viol	B	0,0	33-74	33-79	42	62/57/52/48/43/38/33			1
+viola-da-gamba-tablature	S	Bassgambe (Tabulatur)	B. Gb.	Bass Viol (tablature)	B. Vl.	Bass Viol (tablature)	X	0,0	33-74	33-79	42	62/57/52/48/43/38/33			
+violone	S	Violone in G	Vne.	Violone (*G)	G Vne.	Violone (*G)	B	-7,-12	31-60	31-64	43	55/50/45/41/36/31	strings.viol.violone		
+d-violone	S	Violone in D	Vne.	Violone (D)	D Vne.	Violone (D)	B	-7,-12	26-55	26-59	43	50/45/40/36/31/26	strings.viol.violone		
+octobass	S	Oktobass	Oktob.	Octobass	Otb.	Octobass	B	-14,-24	21-31	12-33	43		strings.octobass		
+erhu	S	Erhu	Erhu	Erhu	Eh.		T	0,0	62-81	62-93	110	69/62	strings.erhu		
+nyckelharpa	S	Nyckelharpa	Nyh.	Nyckelharpa	Nyh.	Schlüsselfidel	T	0,0	48-79	48-93	41		strings.nyckelharpa		
+ajaeng	S	Ajaeng	Aj.	Ajaeng	Aj.		B	0,0	48-75	43-79	110		strings.ajaeng		

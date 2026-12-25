@@ -1,0 +1,647 @@
+Kennung	Instrument	Variante	Zeilen	Transposition	Umfang	erweitert	Klangprogramm	Saiten	Unterschied
+winds	winds	Holzbläser	T B	0,0	24-108	24-108	73		keiner
+eb-piccolo	eb-piccolo	Piccoloflöte in Es	T	9,15	77-108	77-111	72		keiner
+db-piccolo	db-piccolo	Piccoloflöte in Des	T	8,13	75-106	75-109	72		keiner
+piccolo	piccolo	Piccoloflöte	T	7,12	74-105	74-108	72		keiner
+treble-flute	treble-flute	Diskantflöte in G	T	4,7	67-100	67-103	72		keiner
+danso	danso	Danso	T	7,12	67-91	67-91	76		keiner
+daegeum	daegeum	Daegeum	T	0,0	58-89	58-93	72		keiner
+soprano-flute	soprano-flute	Sopranflöte in Es	T	2,3	63-96	63-101	73		keiner
+irish-flute	irish-flute	Irische Flöte	T	0,0	62-86	62-98	73		keiner
+traverso	traverso	Traversflöte	T	0,0	62-88	62-93	73		keiner
+flute	flute	Flöte	T	0,0	60-93	59-98	73		keiner
+alto-flute	alto-flute	Altflöte	T	-3,-5	55-88	55-91	73		Umfang
+bass-flute	bass-flute	Bassflöte	T	-7,-12	48-77	48-81	73		keiner
+contra-alto-flute	contra-alto-flute	Kontraaltflöte	T	-10,-17	43-76	43-79	73		keiner
+contrabass-flute	contrabass-flute	Kontrabassflöte	T	-14,-24	36-65	36-69	73		keiner
+subcontra-alto-flute	subcontra-alto-flute	Subkontraaltflöte	T	-17,-29	31-60	31-64	73		keiner
+double-contrabass-flute	double-contrabass-flute	Doppelkontrabassflöte	T	-21,-36	24-53	24-57	73		keiner
+hyperbass-flute	hyperbass-flute	Hyperbassflöte	T	-28,-48	12-42	12-45	73		keiner
+a-dizi	a-dizi	Dizi in A	T	7,12	76-102	76-107	72		keiner
+g-dizi	g-dizi	Dizi in G	T	7,12	74-100	74-105	72		keiner
+f-dizi	f-dizi	Dizi in F	T	7,12	72-98	72-103	72		keiner
+e-dizi	e-dizi	Dizi in E	T	7,12	71-97	71-102	72		keiner
+d-dizi	d-dizi	Dizi in D	T	7,12	69-95	69-100	72		keiner
+c-dizi	c-dizi	Dizi in C	T	7,12	67-93	67-98	72		keiner
+shakuhachi	shakuhachi	Shakuhachi	T	0,0	62-88	60-100	77		keiner
+hichiriki	hichiriki	Hichiriki	T	7,12	67-81	65-81	68		keiner
+fife	fife	Querpfeife	T	12,20	74-103	74-109	72		keiner
+d-tin-whistle	d-tin-whistle	Tin Whistle in D	T	7,12	74-98	74-104	78		keiner
+c-tin-whistle	c-tin-whistle	Tin Whistle in C	T	7,12	72-96	72-102	78		keiner
+bflat-tin-whistle	bflat-tin-whistle	Tin Whistle in B	T	7,12	70-94	70-100	78		keiner
+slide-whistle	slide-whistle	Lotosflöte	T	7,12	69-96	69-96	79		keiner
+french-flageolet	french-flageolet	Französisches Flageolett	T	7,12	80-105	80-105	78		keiner
+english-flageolet	english-flageolet	Englisches Flageolett	T	7,12	74-98	74-98	78		keiner
+flageolet	english-flageolet	Englisches Flageolett	T	7,12	74-98	74-98	78		keiner
+garklein-recorder	garklein-recorder	Garkleinblockflöte	T	14,24	84-105	84-108	74		keiner
+sopranino-recorder	sopranino-recorder	Sopraninoblockflöte	T	7,12	77-100	77-103	74		keiner
+soprano-recorder	soprano-recorder	Sopranblockflöte	T	7,12	72-93	72-103	74		Umfang
+recorder	soprano-recorder	Sopranblockflöte	T	7,12	72-93	72-98	74		Umfang, erweitert
+alto-recorder	alto-recorder	Altblockflöte	T	0,0	65-88	64-96	74		Umfang, erweitert
+tenor-recorder	tenor-recorder	Tenorblockflöte	T	0,0	60-81	60-91	74		keiner
+bass-recorder	bass-recorder	Bassblockflöte	B	7,12	53-74	53-77	74		keiner
+greatbass-recorder	greatbass-recorder	Großbassblockflöte	B	7,12	48-69	48-72	74		keiner
+contrabass-recorder	contrabass-recorder	Kontrabassblockflöte	B	0,0	41-62	41-65	74		keiner
+c-soprano-ocarina	c-soprano-ocarina	Sopranokarina in C	T	14,24	84-101	81-101	79		keiner
+ocarina	c-soprano-ocarina	Sopranokarina in C	T	14,24	84-101	81-101	79		keiner
+bb-soprano-ocarina	bb-soprano-ocarina	Sopranokarina in B	T	13,22	82-99	79-99	79		keiner
+g-soprano-ocarina	g-soprano-ocarina	Sopranokarina in G	T	11,19	79-96	76-96	79		keiner
+f-soprano-ocarina	f-soprano-ocarina	Sopranokarina in F	T	10,17	77-94	74-94	79		keiner
+c-alto-ocarina	c-alto-ocarina	Altokarina in C	T	7,12	72-89	69-89	79		keiner
+bb-alto-ocarina	bb-alto-ocarina	Altokarina in B	T	6,10	70-87	67-87	79		keiner
+g-alto-ocarina	g-alto-ocarina	Altokarina in G	T	4,7	67-84	64-84	79		keiner
+f-alto-ocarina	f-alto-ocarina	Altokarina in F	T	3,5	65-82	62-82	79		keiner
+c-bass-ocarina	c-bass-ocarina	Bassokarina	T	0,0	60-77	57-77	79		keiner
+gemshorn	soprano-gemshorn	Sopran-Gemshorn	T	7,12	72-87	72-87	79		keiner
+soprano-gemshorn	soprano-gemshorn	Sopran-Gemshorn	T	7,12	72-87	72-87	79		keiner
+alto-gemshorn	alto-gemshorn	Alt-Gemshorn	T	0,0	65-80	65-80	79		keiner
+tenor-gemshorn	tenor-gemshorn	Tenor-Gemshorn	T	0,0	60-75	60-75	79		keiner
+bass-gemshorn	bass-gemshorn	Bass-Gemshorn	B	7,12	53-68	53-68	79		keiner
+pan-flute	pan-flute	Panflöte	T	0,0	60-96	60-96	75		keiner
+quena	c-quena	Quena in C	T	7,12	72-92	72-96	67		Klangprogramm
+c-quena	c-quena	Quena in C	T	7,12	72-92	72-96	67		Klangprogramm
+g-quena	g-quena	Quena in G	T	0,0	67-87	67-91	67		Klangprogramm
+f-quena	f-quena	Quena in F	T	0,0	65-85	65-89	67		Klangprogramm
+d-quena	d-quena	Quena in D	T	0,0	62-82	62-86	67		Klangprogramm
+fs-castilian-dulzaina	fs-castilian-dulzaina	Kastilische Dulzaina	T	3,6	63-91	63-96	68		keiner
+piccolo-heckelphone	piccolo-heckelphone	Piccoloheckelphon	D	-7,-12	63-92	63-92	68		keiner
+piccolo-oboe	piccolo-oboe	Piccolooboe	T	2,3	61-90	61-94	68		keiner
+baroque-oboe	baroque-oboe	Barockoboe	T	0,0	60-83	60-86	69		keiner
+oboe	oboe	Oboe	T	0,0	58-87	58-96	68		erweitert
+oboe-d'amore	oboe-d'amore	Oboe d’amore	T	-2,-3	56-84	56-87	68		keiner
+oboe-da-caccia	oboe-da-caccia	Oboe da caccia	T	-4,-7	53-79	53-81	67		Klangprogramm
+english-horn	english-horn	Englischhorn	T	-4,-7	52-81	52-83	69		erweitert
+bass-oboe	bass-oboe	Bassoboe	D	-7,-12	47-76	47-78	68		keiner
+heckelphone	heckelphone	Heckelphon	T	-7,-12	45-75	45-78	68		keiner
+lupophone	lupophone	Lupophon	D	-14,-24	45-75	41-78	68		Zeilen, Transposition
+sopranino-shawm	sopranino-shawm	Sopraninoschalmei	T	0,0	65-81	65-86	67		Klangprogramm
+soprano-shawm	soprano-shawm	Sopranschalmei	T	0,0	60-76	60-79	67		Klangprogramm
+alto-shawm	alto-shawm	Altschalmei	T	0,0	53-69	53-72	67		Klangprogramm
+tenor-shawm	tenor-shawm	Tenorschalmei	D	-7,-12	48-64	48-67	67		Klangprogramm
+bass-shawm	bass-shawm	Basspommer	B	0,0	41-57	41-60	67		Klangprogramm
+great-bass-shawm	great-bass-shawm	Großbasspommer	D	-7,-12	36-52	36-55	67		Klangprogramm
+cromorne	cromorne	Cromorne	T	0,0	60-74	60-77	67		Klangprogramm
+crumhorn	soprano-crumhorn	Sopran-Krummhorn	T	0,0	60-74	60-77	67		Klangprogramm
+soprano-crumhorn	soprano-crumhorn	Sopran-Krummhorn	T	0,0	60-74	60-77	67		Klangprogramm
+alto-crumhorn	alto-crumhorn	Alt-Krummhorn	T	0,0	53-67	53-69	67		Klangprogramm
+tenor-crumhorn	tenor-crumhorn	Tenor-Krummhorn	D	-7,-12	48-62	48-65	67		Klangprogramm
+bass-crumhorn	bass-crumhorn	Bass-Krummhorn	B	0,0	41-55	41-58	67		Klangprogramm
+greatbass-crumhorn	greatbass-crumhorn	Großbass-Krummhorn	B	0,0	36-50	36-53	67		Klangprogramm
+cornamuse	soprano-cornamuse	Sopran-Cornamuse	T	0,0	60-74	60-77	67		Klangprogramm
+soprano-cornamuse	soprano-cornamuse	Sopran-Cornamuse	T	0,0	60-74	60-77	67		Klangprogramm
+alto-cornamuse	alto-cornamuse	Alt-Cornamuse	T	0,0	55-67	55-70	67		Klangprogramm
+tenor-cornamuse	tenor-cornamuse	Tenor-Cornamuse	D	-7,-12	48-62	48-65	67		Klangprogramm
+bass-cornamuse	bass-cornamuse	Bass-Cornamuse	B	0,0	41-55	41-58	67		Klangprogramm
+soprano-kelhorn	soprano-kelhorn	Sopran-Kelhorn	T	0,0	60-74	60-77	67		Klangprogramm
+alto-kelhorn	alto-kelhorn	Alt-Kelhorn	T	0,0	53-67	53-69	67		Klangprogramm
+tenor-kelhorn	tenor-kelhorn	Tenor-Kelhorn	D	-7,-12	48-62	48-65	67		Klangprogramm
+bass-kelhorn	bass-kelhorn	Bass-Kelhorn	B	0,0	41-55	41-58	67		Klangprogramm
+greatbass-kelhorn	greatbass-kelhorn	Großbass-Kelhorn	B	0,0	36-50	36-53	67		Klangprogramm
+sopranino-rauschpfeife	sopranino-rauschpfeife	Sopranino-Rauschpfeife	T	0,0	65-81	65-84	67		Klangprogramm
+rauschpfeife	soprano-rauschpfeife	Sopran-Rauschpfeife	T	0,0	60-76	60-79	67		Klangprogramm
+soprano-rauschpfeife	soprano-rauschpfeife	Sopran-Rauschpfeife	T	0,0	60-76	60-79	67		Klangprogramm
+f-duduk	f-duduk	Duduk in F	T	7,12	74-89	72-92	71		keiner
+e-duduk	e-duduk	Duduk in E	T	7,12	73-88	71-91	71		keiner
+d-duduk	d-duduk	Duduk in D	T	7,12	71-86	69-89	71		keiner
+c-duduk	c-duduk	Duduk in C	T	7,12	69-84	67-87	71		keiner
+b-duduk	b-duduk	Duduk in H	T	0,0	68-83	66-86	71		keiner
+bb-duduk	bb-duduk	Duduk in B	T	0,0	67-82	65-85	71		keiner
+duduk	a-duduk	Duduk in A	T	0,0	66-81	64-84	71		keiner
+a-duduk	a-duduk	Duduk in A	T	0,0	66-81	64-84	71		keiner
+g-duduk	g-duduk	Duduk in G	T	0,0	64-79	62-82	71		keiner
+a-bass-duduk	a-bass-duduk	Bassduduk in A	T	0,0	54-69	52-72	71		keiner
+shenai	shenai	Shehnai	T	0,0	62-84	62-84	111		keiner
+piccolo-clarinet	piccolo-clarinet	As-Klarinette	T	5,8	60-99	60-104	71		keiner
+soprano-clarinet	soprano-clarinet	G-Klarinette (hoch)	T	4,7	59-88	59-88	71		keiner
+eb-clarinet	eb-clarinet	Es-Klarinette	T	2,3	55-94	55-99	71		Umfang, erweitert
+d-clarinet	d-clarinet	D-Klarinette	T	1,2	54-93	54-98	71		keiner
+c-clarinet	c-clarinet	C-Klarinette	T	0,0	52-89	52-94	71		keiner
+bb-clarinet	bb-clarinet	B-Klarinette	T	-1,-2	50-89	50-94	71		keiner
+clarinet	bb-clarinet	B-Klarinette	T	-1,-2	50-89	50-94	71		keiner
+a-clarinet	a-clarinet	A-Klarinette	T	-2,-3	49-88	49-93	71		keiner
+g-clarinet	g-clarinet	G-Klarinette	T	-3,-5	47-86	47-91	71		keiner
+basset-clarinet	basset-clarinet	Bassettklarinette	T	-2,-3	45-88	45-93	71		keiner
+alto-clarinet	alto-clarinet	Altklarinette	T	-5,-9	43-80	43-84	71		keiner
+basset-horn	basset-horn	Bassetthorn	T	-4,-7	41-84	41-86	71		keiner
+bass-clarinet	bb-bass-clarinet	Bassklarinette	T	-8,-14	37-75	34-82	71		Umfang
+bb-bass-clarinet	bb-bass-clarinet	Bassklarinette	T	-8,-14	37-75	34-82	71		Umfang
+bb-bass-clarinet-bass-clef	bb-bass-clarinet-bass-clef	Bassklarinette (Bassschlüssel)	B	-1,-2	37-75	34-82	71		keiner
+a-bass-clarinet	a-bass-clarinet	Bassklarinette in A	T	-9,-15	36-74	33-81	71		keiner
+a-bass-clarinet-bass-clef)	a-bass-clarinet-bass-clef)	Bassklarinette in A (Bassschlüssel)	B	-2,-3	36-74	33-81	71		keiner
+contra-alto-clarinet	contra-alto-clarinet	Kontraaltklarinette	T	-12,-21	30-70	30-75	71		keiner
+contrabass-clarinet	contrabass-clarinet	Kontrabassklarinette	T	-15,-26	25-65	22-70	71		keiner
+sopranino-chalumeau	sopranino-chalumeau	Sopranino-Chalumeau	T	0,0	65-79	65-82	67		Klangprogramm
+soprano-chalumeau	soprano-chalumeau	Sopran-Chalumeau	T	0,0	60-74	60-77	67		Klangprogramm
+alto-chalumeau	alto-chalumeau	Alt-Chalumeau	D	-7,-12	53-67	53-70	67		Klangprogramm
+chalumeau	tenor-chalumeau	Tenor-Chalumeau	D	-7,-12	48-62	48-65	67		Klangprogramm
+tenor-chalumeau	tenor-chalumeau	Tenor-Chalumeau	D	-7,-12	48-62	48-65	67		Klangprogramm
+bass-chalumeau	bass-chalumeau	Bass-Chalumeau	B	0,0	41-55	41-58	67		Klangprogramm
+d-xaphoon	d-xaphoon	Xaphoon in D	T	1,2	62-79	61-86	71		keiner
+xaphoon	xaphoon	Xaphoon in C	T	0,0	60-77	59-84	71		keiner
+bb-xaphoon	bb-xaphoon	Xaphoon in B	T	-1,-2	58-75	57-83	71		keiner
+g-xaphoon	g-xaphoon	Xaphoon in G	T	-3,-5	55-72	54-79	71		keiner
+tarogato	tarogato	Tárogató	T	0,0	58-84	58-84	69		keiner
+octavin	octavin	Octavin	T	0,0	56-86	56-91	69		keiner
+sopranissimo-saxophone	sopranissimo-saxophone	Sopranissimosaxofon	T	6,10	68-92	68-97	64		keiner
+sopranino-saxophone	sopranino-saxophone	Sopraninosaxofon	T	2,3	61-87	61-90	64		keiner
+aulochrome	aulochrome	Aulochrome	T	-1,-2	56-89	56-94	64		keiner
+soprano-saxophone	soprano-saxophone	Sopransaxofon	T	-1,-2	56-87	56-91	64		keiner
+mezzo-soprano-saxophone	mezzo-soprano-saxophone	Mezzosopransaxofon	T	-4,-7	51-82	51-82	65		keiner
+heckelphone-clarinet	heckelphone-clarinet	Heckelphon-Klarinette	D	-7,-12	50-84	50-84	68		keiner
+alto-saxophone	alto-saxophone	Altsaxofon	T	-5,-9	49-80	49-92	65		keiner
+melody-saxophone	melody-saxophone	C-Melody-Saxofon	T	-7,-12	46-77	46-77	66		keiner
+saxophone	tenor-saxophone	Tenorsaxofon	T	-8,-14	44-75	44-87	66		keiner
+tenor-saxophone	tenor-saxophone	Tenorsaxofon	T	-8,-14	44-75	44-87	66		keiner
+baritone-saxophone	baritone-saxophone	Baritonsaxofon	T	-12,-21	36-68	36-80	67		Umfang
+bass-saxophone	bass-saxophone	Basssaxofon	T	-15,-26	32-65	32-70	67		keiner
+contrabass-saxophone	contrabass-saxophone	Kontrabasssaxofon	T	-19,-33	25-53	25-56	67		keiner
+subcontrabass-saxophone	subcontrabass-saxophone	Subkontrabasssaxofon	T	-22,-38	20-52	20-60	67		keiner
+bassoon	bassoon	Fagott	B	0,0	34-69	34-76	70		Umfang
+contrabassoon	contrabassoon	Kontrafagott	B	-7,-12	22-57	22-60	70		Umfang, erweitert
+reed-contrabass	reed-contrabass	Rohrkontrabass	B	-7,-12	22-57	22-60	70		keiner
+dulcian	dulcian	Dulzian	B	0,0	40-62	40-65	67		Klangprogramm
+rackett	rackett	Rackett	B	0,0	34-62	34-65	67		Klangprogramm
+sopranino-sarrusophone	sopranino-sarrusophone	Sopranino-Sarrusophon	T	2,3	61-87	61-90	67		keiner
+sarrusophone	soprano-sarrusophone	Sopran-Sarrusophon	T	-1,-2	56-87	56-92	67		keiner
+soprano-sarrusophone	soprano-sarrusophone	Sopran-Sarrusophon	T	-1,-2	56-87	56-92	67		keiner
+alto-sarrusophone	alto-sarrusophone	Alt-Sarrusophon	T	-5,-9	49-80	49-85	67		keiner
+tenor-sarrusophone	tenor-sarrusophone	Tenor-Sarrusophon	T	-8,-14	44-75	44-80	67		keiner
+baritone-sarrusophone	baritone-sarrusophone	Bariton-Sarrusophon	T	-12,-21	37-68	36-73	67		keiner
+bass-sarrusophone	bass-sarrusophone	Bass-Sarrusophon	T	-15,-26	32-63	32-68	67		keiner
+contrabass-sarrusophone	contrabass-sarrusophone	Kontrabass-Sarrusophon	T	-19,-33	25-53	25-56	67		keiner
+bagpipe	bagpipe	Dudelsack	T	-1,-2	65-79	65-79	109		keiner
+accordion	accordion	Akkordeon	T B	0,0	36-93	28-97	21		Umfang, erweitert
+bandoneon	bandoneon	Bandoneon	T B	0,0	36-93	36-93	23		keiner
+concertina	concertina	Konzertina	T B	0,0	36-93	36-93	21		keiner
+harmonica	harmonica	Mundharmonika	T	0,0	60-96	60-96	22		keiner
+harmonica-d10high-g	harmonica-d10high-g	Mundharmonika diatonisch, hohes G	T	0,0	67-103	67-103	22		keiner
+harmonica-d10f	harmonica-d10f	Mundharmonika diatonisch in F	T	0,0	65-101	65-101	22		keiner
+harmonica-d10d	harmonica-d10d	Mundharmonika diatonisch in D	T	0,0	62-98	62-98	22		keiner
+harmonica-d10c	harmonica-d10c	Mundharmonika diatonisch in C	T	0,0	60-96	60-96	22		keiner
+harmonica-d10a	harmonica-d10a	Mundharmonika diatonisch in A	T	0,0	57-93	57-93	22		keiner
+harmonica-d10g	harmonica-d10g	Mundharmonika diatonisch in G	T	0,0	55-91	55-91	22		keiner
+harmonica-d10low-d	harmonica-d10low-d	Mundharmonika diatonisch, tiefes D	D	-7,-12	50-86	50-86	22		keiner
+harmonica-c12c	harmonica-c12c	Chromatische Mundharmonika in C, 12 Kanzellen	T	0,0	60-98	60-98	22		keiner
+harmonica-c12g	harmonica-c12g	Chromatische Mundharmonika in G, 12 Kanzellen	T	0,0	55-93	55-93	22		keiner
+harmonica-c12tenor-c	harmonica-c12tenor-c	Chromatische Mundharmonika in Tenor-C, 12 Kanzellen	D	-7,-12	48-86	48-86	22		keiner
+harmonica-c14c	harmonica-c14c	Chromatische Mundharmonika in C, 14 Kanzellen	T	0,0	55-98	55-98	22		keiner
+harmonica-c16c	harmonica-c16c	Chromatische Mundharmonika in C, 16 Kanzellen	T	0,0	48-98	48-98	22		keiner
+harmonica-chordet	harmonica-chordet	Akkordmundharmonika, 20 Kanzellen	D	-7,-12	58-66	58-66	22		keiner
+bass-harmonica-hohner	bass-harmonica-hohner	Bassmundharmonika (Hohner)	B	0,0	40-72	40-72	22		keiner
+bass-harmonica-huang	bass-harmonica-huang	Bassmundharmonika (Huang)	B	0,0	40-65	40-65	22		keiner
+bass-harmonica	bass-harmonica	Bassmundharmonika	B	0,0	40-64	40-64	22		keiner
+melodica	melodica	Melodica	T	0,0	53-84	53-84	22		keiner
+sho	sho	Shō	T	7,12	69-90	69-90	20		keiner
+sheng	soprano-sheng	Sopran-Sheng	T	0,0	55-90	55-90	20		keiner
+soprano-sheng	soprano-sheng	Sopran-Sheng	T	0,0	55-90	55-90	20		keiner
+alto-sheng	alto-sheng	Alt-Sheng	A	0,0	48-83	48-83	20		keiner
+tenor-sheng	tenor-sheng	Tenor-Sheng	N	0,0	44-78	44-78	20		keiner
+bass-sheng	bass-sheng	Bass-Sheng	B	0,0	36-67	36-67	20		keiner
+brass	brass	Blechbläser	T B	0,0	24-108	24-108	61		keiner
+c-horn-alto	c-horn-alto	Horn in C (hoch)	T	0,0	46-75	42-84	60		keiner
+bb-horn-alto	bb-horn-alto	Horn in B (hoch)	T	-1,-2	44-77	40-82	60		keiner
+a-horn	a-horn	Horn in A	T	-2,-3	43-76	39-81	60		keiner
+ab-horn	ab-horn	Horn in As	T	-2,-4	42-75	38-80	60		keiner
+g-horn	g-horn	Horn in G	T	-3,-5	41-74	37-79	60		keiner
+e-horn	e-horn	Horn in E	T	-5,-8	38-71	34-76	60		keiner
+eb-horn	eb-horn	Horn in Es	T	-5,-9	37-70	33-75	60		keiner
+d-horn	d-horn	Horn in D	T	-6,-10	36-69	32-74	60		keiner
+horn	horn	Horn in F	T	-4,-7	41-69	31-77	60		Umfang, erweitert
+c-horn	c-horn	Horn in C	T	-7,-12	34-67	30-72	60		keiner
+c-horn-bass	c-horn-bass	Horn in C (Bassschlüssel)	B	0,0	34-67	30-72	60		keiner
+bb-horn-basso	bb-horn-basso	Horn in B (tief)	T	-8,-14	32-65	28-70	60		keiner
+vienna-horn	vienna-horn	Wienerhorn	T	-4,-7	35-75	29-77	60		keiner
+bb-wagner-tuba	bb-wagner-tuba	Wagnertuba in B	B	-1,-2	40-75	40-79	60		keiner
+f-wagner-tuba	f-wagner-tuba	Wagnertuba in F	B	-4,-7	35-74	35-77	56		Klangprogramm
+wagner-tuba	f-wagner-tuba	Wagnertuba in F	B	-4,-7	35-74	35-77	56		Klangprogramm
+eb-cornet	eb-cornet	Es-Kornett	T	2,3	57-84	57-87	56		keiner
+c-cornet	c-cornet	C-Kornett	T	0,0	54-82	54-85	56		keiner
+bb-cornet	bb-cornet	B-Kornett	T	-1,-2	52-79	52-82	56		keiner
+a-cornet	a-cornet	A-Kornett	T	-2,-3	51-79	51-84	56		keiner
+saxhorn	saxhorn	Saxhorn	T	-5,-9	45-72	45-75	60		keiner
+f-alto-horn	f-alto-horn	Althorn in F	T	-4,-7	47-74	47-77	60		keiner
+eb-alto-horn	eb-alto-horn	Althorn in Es	T	-5,-9	45-72	45-75	60		keiner
+baritone-horn	baritone-horn	Baritonhorn	B	0,0	40-67	40-70	60		keiner
+baritone-horn-treble	baritone-horn-treble	Baritonhorn (Violinschlüssel)	T	-8,-14	40-67	40-70	60		keiner
+baritone-horn-central-europe-treble	baritone-horn-central-europe-treble	Bariton (Violinschlüssel)	T	-8,-14	40-67	34-70	60		keiner
+baritone-horn-central-europe	baritone-horn-central-europe	Bariton (Blasorchester)	B	0,0	40-67	34-70	60		keiner
+posthorn	posthorn	Posthorn	B	0,0	34-67	30-72	60		keiner
+bb-piccolo-trumpet	bb-piccolo-trumpet	Piccolotrompete in B	T	6,10	59-86	59-89	56		keiner
+piccolo-trumpet	bb-piccolo-trumpet	Piccolotrompete in B	T	6,10	59-86	59-89	56		keiner
+a-piccolo-trumpet	a-piccolo-trumpet	Piccolotrompete in A	T	5,9	58-85	58-88	56		keiner
+f-trumpet	f-trumpet	F-Trompete	T	3,5	65-82	59-91	56		keiner
+e-trumpet	e-trumpet	E-Trompete	T	2,4	58-85	58-88	56		keiner
+eb-trumpet	eb-trumpet	Es-Trompete	T	2,3	57-84	57-87	56		keiner
+d-trumpet	d-trumpet	D-Trompete	T	1,2	56-83	56-86	56		keiner
+c-trumpet	c-trumpet	C-Trompete	T	0,0	54-82	54-85	56		Umfang, erweitert
+trumpet	bb-trumpet	B-Trompete	T	-1,-2	52-80	52-85	56		Umfang, erweitert
+bb-trumpet	bb-trumpet	B-Trompete	T	-1,-2	52-80	52-85	56		Umfang, erweitert
+a-trumpet	a-trumpet	A-Trompete	T	-2,-3	51-79	51-84	56		keiner
+pocket-trumpet	pocket-trumpet	Taschentrompete	T	-1,-2	52-80	52-85	56		keiner
+slide-trumpet	slide-trumpet	Zugtrompete	T	1,2	52-80	52-85	56		keiner
+tenor-trumpet	tenor-trumpet	Tenortrompete	T	-1,-2	52-80	52-85	56		keiner
+eb-bass-trumpet	eb-bass-trumpet	Basstrompete in Es	T	-5,-9	44-72	44-75	56		keiner
+c-bass-trumpet	c-bass-trumpet	Basstrompete in C	T	-7,-12	42-69	42-72	56		keiner
+bass-trumpet	bb-bass-trumpet	Basstrompete in B	T	-8,-14	40-67	40-70	56		keiner
+bb-bass-trumpet	bb-bass-trumpet	Basstrompete in B	T	-8,-14	40-67	40-70	56		keiner
+f-baroque-trumpet	f-baroque-trumpet	Barocktrompete in F	T	3,5	65-86	65-90	56		keiner
+eb-baroque-trumpet	eb-baroque-trumpet	Barocktrompete in Es	T	2,3	63-84	63-88	56		keiner
+d-baroque-trumpet	d-baroque-trumpet	Barocktrompete in D	T	1,2	62-83	62-87	56		keiner
+c-baroque-trumpet	c-baroque-trumpet	Barocktrompete in C	T	0,0	60-81	60-85	56		keiner
+bb-baroque-trumpet	bb-baroque-trumpet	Barocktrompete in B	T	-1,-2	58-79	58-83	56		keiner
+baroque-trumpet	bb-baroque-trumpet	Barocktrompete in B	T	-1,-2	58-79	58-83	56		keiner
+bugle	bugle	Signalhorn	T	0,0	67-79	60-84	58		keiner
+soprano-bugle	soprano-bugle	Sopran-Bugle	T	0,0	67-79	60-84	58		keiner
+alto-bugle	alto-bugle	Alt-Bugle	T	0,0	62-74	55-79	58		keiner
+mellophone	mellophone	Mellophon	T	-4,-7	47-74	47-77	60		keiner
+baritone-bugle	baritone-bugle	Bariton-Bugle	T	-7,-12	50-62	43-67	58		keiner
+euphonium-bugle	euphonium-bugle	Euphonium-Bugle	T	-7,-12	50-62	43-67	58		keiner
+mellophon-bugle	mellophon-bugle	Mellophon-Bugle	T	0,0	41-77	36-81	58		keiner
+contrabass-bugle	contrabass-bugle	Kontrabass-Bugle	T	-14,-24	43-55	36-60	58		keiner
+fiscorn	fiscorn	Fiscorn	T	-1,-2	52-79	52-82	56		keiner
+flugelhorn	flugelhorn	Flügelhorn	T	-1,-2	52-79	52-82	56		Umfang, erweitert
+kuhlohorn	kuhlohorn	Kuhlohorn	T	-1,-2	52-79	52-82	56		keiner
+f-alto-ophicleide	f-alto-ophicleide	Altophikleide in F	T	0,0	52-81	52-84	56		Klangprogramm
+eb-alto-ophicleide	eb-alto-ophicleide	Altophikleide in Es	T	0,0	51-79	51-82	56		Klangprogramm
+ophicleide	c-bass-ophicleide	Bassophikleide in C	B	0,0	35-63	35-67	56		Klangprogramm
+c-bass-ophicleide	c-bass-ophicleide	Bassophikleide in C	B	0,0	35-63	35-67	56		Klangprogramm
+bb-bass-ophicleide	bb-bass-ophicleide	Bassophikleide in B	B	0,0	33-62	33-66	56		Klangprogramm
+eb-contrabass-ophicleide	eb-contrabass-ophicleide	Kontrabassophikleide	B	0,0	26-55	26-58	56		Klangprogramm
+cornettino	cornettino	Cornettino	T	0,0	72-95	72-98	56		keiner
+cornett	soprano-cornett	Zink	T	0,0	60-83	60-86	56		keiner
+soprano-cornett	soprano-cornett	Zink	T	0,0	60-83	60-86	56		keiner
+alto-cornett	alto-cornett	Altzink	T	0,0	57-80	57-83	56		keiner
+tenor-cornett	tenor-cornett	Tenorzink	D	-7,-12	48-71	48-75	56		keiner
+serpent	serpent	Serpent	B	0,0	36-65	36-69	56		Klangprogramm
+soprano-trombone	soprano-trombone	Sopranposaune	T	0,0	52-77	52-81	57		keiner
+alto-trombone	alto-trombone	Altposaune	A	0,0	45-74	45-77	57		keiner
+tenor-trombone	trombone	Posaune	B	0,0	40-70	40-74	57		erweitert
+trombone	trombone	Posaune	B	0,0	40-71	36-74	57		Umfang, erweitert
+trombone-treble	trombone-treble	Posaune (Violinschlüssel)	T	-8,-14	40-71	36-74	57		keiner
+bass-trombone	bass-trombone	Bassposaune	B	0,0	32-65	21-77	57		Umfang, erweitert
+contrabass-trombone	contrabass-trombone	Kontrabassposaune	B	0,0	28-62	18-72	57		keiner
+cimbasso	cimbasso	Cimbasso	B	0,0	28-62	24-72	57		keiner
+alto-sackbut	alto-sackbut	Alt-Barockposaune	D	-7,-12	45-74	45-77	57		keiner
+tenor-sackbut	tenor-sackbut	Tenor-Barockposaune	D	-7,-12	40-70	40-74	57		keiner
+bass-sackbut	bass-sackbut	Bass-Barockposaune	B	0,0	36-70	36-74	57		keiner
+euphonium	euphonium	Euphonium	B	0,0	40-70	34-74	58		erweitert
+euphonium-treble	euphonium-treble	Euphonium (Violinschlüssel)	T	-8,-14	40-70	34-74	58		keiner
+tuba	tuba	Tuba	B	0,0	28-58	22-72	58		Umfang, erweitert
+f-tuba	bass-f-tuba	Basstuba in F	B	0,0	26-64	24-72	58		keiner
+eb-tuba	bass-eb-tuba	Basstuba in Es	B	0,0	26-64	24-72	58		keiner
+bass-eb-tuba	bass-eb-tuba	Basstuba in Es	B	0,0	26-64	24-72	58		keiner
+bass-f-tuba	bass-f-tuba	Basstuba in F	B	0,0	26-64	24-72	58		keiner
+eb-tuba-treble	eb-tuba-treble	Basstuba in Es (Violinschlüssel)	T	-12,-21	26-64	24-72	58		keiner
+c-tuba	c-tuba	Kontrabasstuba in C	B	0,0	26-60	24-72	58		keiner
+bb-tuba	bb-tuba	Kontrabasstuba in B	B	0,0	28-58	22-72	58		keiner
+bb-tuba-treble	bb-tuba-treble	Kontrabasstuba in B (Violinschlüssel)	T	-15,-26	28-58	22-72	58		keiner
+subcontrabass-tuba	subcontrabass-tuba	Subkontrabasstuba	B	0,0	16-46	10-60	58		keiner
+bb-sousaphone	bb-sousaphone	Sousafon in B, transponiert	B	-8,-14	30-60	24-74	58		keiner
+bb-sousaphone-treble	bb-sousaphone-treble	Sousafon (Violinschlüssel)	T	-15,-26	30-60	24-74	58		keiner
+sousaphone	sousaphone	Sousafon	B	0,0	28-58	22-72	58		keiner
+helicon	helicon	Helikon	B	0,0	28-58	22-72	58		keiner
+conch	conch	Muschelhorn	B	0,0	24-60	24-60	60		keiner
+horagai	horagai	Horagai	B	0,0	24-60	24-60	60		keiner
+alphorn	alphorn	Alphorn	B	0,0	34-67	30-72	60		keiner
+rag-dung	rag-dung	Rag-Dung	B	0,0	34-67	30-72	56		Klangprogramm
+didgeridoo	didgeridoo	Didgeridoo	B	0,0	24-36	24-36	57		keiner
+shofar	shofar	Schofar	D	-7,-12	48-72	48-72	60		keiner
+vuvuzela	vuvuzela	Vuvuzela	T	0,0	35-75	29-77	56		keiner
+timpani	timpani	Pauken	B	0,0	38-60	36-62	47		keiner
+roto-toms	roto-toms	Rototoms	T	0,0	40-76	40-76	117		keiner
+tubaphone	tubaphone	Tubaphon	T	14,24	84-108	84-108	47		Klangprogramm
+soprano-steel-drums	soprano-steel-drums	Steelpan (Lead)	T	0,0	60-88	60-91	114		keiner
+alto-steel-drums	alto-steel-drums	Steelpan (Double Tenor)	T	0,0	53-83	53-85	114		keiner
+tenor-steel-drums	tenor-steel-drums	Steelpan (Double Second)	T	0,0	54-81	52-87	114		keiner
+guitar-steel-drums	guitar-steel-drums	Steelpan (Guitar)	B	0,0	50-65	48-68	114		keiner
+cello-steel-drums	cello-steel-drums	Steelpan (Triple Cello)	B	0,0	48-71	46-74	114		keiner
+cello-steel-drums-four	cello-steel-drums-four	Steelpan (Four Cello)	B	0,0	46-73	45-73	114		keiner
+tenor-bass-steel-drums	tenor-bass-steel-drums	Steelpan (Tenor Bass)	B	0,0	41-60	41-60	114		keiner
+steel-drums	steel-drums	Steelpans	T B	0,0	36-88	36-88	114		keiner
+bass-steel-drums	bass-steel-drums	Steelpan (Bass)	B	0,0	36-51	34-53	114		keiner
+glockenspiel	glockenspiel	Glockenspiel	T	14,24	79-108	76-108	9		erweitert
+xylophone	xylophone	Xylofon	T	7,12	65-96	60-108	13		Umfang, erweitert
+xylomarimba	xylomarimba	Xylorimba	T B	0,0	48-108	48-108	12		keiner
+vibraphone	vibraphone	Vibrafon	T	0,0	53-89	48-96	11		keiner
+dulcimer	dulcimer	Hackbrett	T B	0,0	48-86	48-86	15		keiner
+cimbalom	cimbalom	Zymbal	T B	0,0	48-88	40-93	15		keiner
+marimba	marimba	Marimba	T B	0,0	45-96	36-96	12		keiner
+marimba-single	marimba-single	Marimba (eine Zeile)	T	0,0	45-96	36-96	12		keiner
+bass-marimba	bass-marimba	Bassmarimba	B	0,0	36-65	33-72	12		keiner
+contrabass-marimba	contrabass-marimba	Kontrabassmarimba	B	-7,-12	21-60	21-60	12		keiner
+crotales	crotales	Crotales	T	14,24	84-108	84-108	10		keiner
+almglocken	almglocken	Almglocken	T B	14,24	60-105	60-105	108		keiner
+tubular-bells	tubular-bells	Röhrenglocken	T	0,0	60-79	53-79	14		keiner
+carillon	carillon	Glockenspiel (Turm)	T B	0,0	48-96	48-96	14		keiner
+tuned-gongs	tuned-gongs	Gongs (gestimmt)	B	0,0	45-57	45-57	14		keiner
+hand-bells	hand-bells	Handglocken	T B	7,12	36-97	36-97	112		keiner
+hand-chimes	hand-chimes	Handchimes	T B	7,12	36-97	36-97	112		keiner
+orff-soprano-glockenspiel	orff-soprano-glockenspiel	Sopranglockenspiel (Orff)	T	14,24	84-105	84-105	9		keiner
+orff-alto-glockenspiel	orff-alto-glockenspiel	Altglockenspiel (Orff)	T	7,12	72-93	72-93	9		keiner
+orff-soprano-metallophone	orff-soprano-metallophone	Sopranmetallofon (Orff)	T	7,12	72-93	72-93	11		keiner
+orff-soprano-xylophone	orff-soprano-xylophone	Sopranxylofon (Orff)	T	7,12	72-93	72-93	12		keiner
+metallophone	orff-alto-metallophone	Altmetallofon (Orff)	T	0,0	60-81	60-81	11		keiner
+orff-alto-metallophone	orff-alto-metallophone	Altmetallofon (Orff)	T	0,0	60-81	60-81	11		keiner
+orff-alto-xylophone	orff-alto-xylophone	Altxylofon (Orff)	T	0,0	60-81	60-81	12		keiner
+orff-bass-metallophone	orff-bass-metallophone	Bassmetallofon (Orff)	D	-7,-12	48-69	48-69	11		keiner
+orff-bass-xylophone	orff-bass-xylophone	Bassxylofon (Orff)	D	-7,-12	48-69	48-69	12		keiner
+flexatone	flexatone	Flexaton	T	7,12	76-93	76-93	14		keiner
+musical-saw	musical-saw	Singende Säge	T	0,0	64-100	64-100	92		keiner
+musical-glasses	musical-glasses	Gläserspiel	T	7,12	72-91	72-91	93		keiner
+glass-harmonica	glass-harmonica	Glasharmonika	T	0,0	53-89	53-89	92		keiner
+tuned-klaxon-horns	tuned-klaxon-horns	Hupen (gestimmt)	T B	0,0	48-72	48-72	84		keiner
+alto-kalimba	alto-kalimba	Altkalimba	T	0,0			108		keiner
+kalimba	kalimba	Kalimba	T	0,0			108		keiner
+treble-kalimba	treble-kalimba	Diskantkalimba	T	0,0			108		keiner
+automobile-brake-drums	automobile-brake-drums	Bremstrommeln	P1	0,0			128		keiner
+bongos	bongos	Bongos	P1	0,0			128		keiner
+janggu	janggu	Janggu	P1	0,0			128		keiner
+samul-janggu	samul-janggu	Samul-Janggu	P1	0,0			128		keiner
+sanjo-janggu	sanjo-janggu	Sanjo-Janggu	P1	0,0			128		keiner
+ko-tsuzumi	ko-tsuzumi	Ko-Tsuzumi	P1	0,0			128		keiner
+o-tsuzumi	o-tsuzumi	Ō-Tsuzumi	P1	0,0			128		keiner
+chinese-tom-toms	chinese-tom-toms	Chinesische Tomtoms	P1	0,0			128		keiner
+sogo	sogo	Sogo	P1	0,0			128		keiner
+bass-drum	bass-drum	Große Trommel	P1	0,0			128		keiner
+okedo-daiko	okedo-daiko	Okedō-Daiko	P1	0,0			128		keiner
+snare-drum	snare-drum	Kleine Trommel	P1	0,0			128		keiner
+tom-toms	tom-toms	Tomtoms	P5	0,0			128		keiner
+congas	congas	Congas	P1	0,0			128		keiner
+shime-daiko	shime-daiko	Shime-Daiko	P1	0,0			128		keiner
+kakko	kakko	Kakko	P1	0,0			128		keiner
+xiaogu	xiaogu	Xiaogu	P1	0,0			128		keiner
+doumbek	doumbek	Darbuka	P1	0,0			128		keiner
+djembe	djembe	Djembe	P1	0,0			128		keiner
+cajon	cajon	Cajón	P1	0,0			128		keiner
+cuica	cuica	Cuíca	P1	0,0			128		keiner
+drumset	drumset	Schlagzeug	P5	0,0			128		keiner
+drum-kit-4	drum-kit-4	Schlagzeug (klein)	P5	0,0			128		keiner
+drum-kit-5	drum-kit-5	Schlagzeug (fünfteilig)	P5	0,0			128		keiner
+military-drum	military-drum	Rührtrommel	P1	0,0			128		keiner
+frame-drum	frame-drum	Rahmentrommel	P1	0,0			128		keiner
+bangu	bangu	Bangu	P1	0,0			128		keiner
+piccolo-snare-drum	piccolo-snare-drum	Piccolotrommel	P1	0,0			128		keiner
+slit-drum	slit-drum	Schlitztrommel	P1	0,0			128		keiner
+tablas	tablas	Tabla	P1	0,0			128		keiner
+timbales	timbales	Timbales	P1	0,0			128		keiner
+buk	buk	Buk	P1	0,0			128		keiner
+samul-buk	samul-buk	Samul-Buk	P1	0,0			128		keiner
+sori-buk	sori-buk	Sori-Buk	P1	0,0			128		keiner
+taiko	taiko	Taiko	P1	0,0			128		keiner
+tsuri-daiko	tsuri-daiko	Tsuri-Daiko	P1	0,0			128		keiner
+miya-daiko	miya-daiko	Miya-Daiko	P1	0,0			128		keiner
+dagu	dagu	Dagu	P1	0,0			128		keiner
+anvil	anvil	Amboss	P1	0,0			128		keiner
+shoko	shoko	Shōko	P1	0,0			128		keiner
+kane	kane	Kane	P1	0,0			128		keiner
+bell-plate	bell-plate	Plattenglocke	P1	0,0			128		keiner
+bell-tree	bell-tree	Bell Tree	P1	0,0			128		keiner
+bowl-gongs	bowl-gongs	Klangschalen	P1	0,0			128		keiner
+chains	chains	Ketten	P1	0,0			128		keiner
+china-cymbal	china-cymbal	China-Becken	P1	0,0			128		keiner
+opera-gong	opera-gong	Pekingoper-Gong	P1	0,0			128		keiner
+wind-gong	wind-gong	Windgong	P1	0,0			128		keiner
+daluo	daluo	Daluo	P1	0,0			128		keiner
+xiaoluo	xiaoluo	Xiaoluo	P1	0,0			128		keiner
+dabo	dabo	Dabo	P1	0,0			128		keiner
+naobo	naobo	Naobo	P1	0,0			128		keiner
+kkwaenggwari	kkwaenggwari	Kkwaenggwari	P1	0,0			128		keiner
+cowbell	cowbell	Kuhglocke	P1	0,0			128		keiner
+agogo-bells	agogo-bells	Agogô	P1	0,0			128		keiner
+crash-cymbal	crash-cymbal	Hängendes Becken	P1	0,0			128		keiner
+cymbal	cymbal	Becken	P1	0,0			128		keiner
+finger-cymbals	finger-cymbals	Fingerzimbeln	P1	0,0			128		keiner
+hi-hat	hi-hat	Hi-Hat	P1	0,0			128		keiner
+iron-pipes	iron-pipes	Eisenrohre	P1	0,0			128		keiner
+mark-tree	mark-tree	Mark Tree	P1	0,0			128		keiner
+metal-castanets	metal-castanets	Metallkastagnetten	P1	0,0			128		keiner
+metal-wind-chimes	metal-wind-chimes	Windspiel (Metall)	P1	0,0			128		keiner
+ride-cymbal	ride-cymbal	Ride-Becken	P1	0,0			128		keiner
+sleigh-bells	sleigh-bells	Schellen	P1	0,0			128		keiner
+splash-cymbal	splash-cymbal	Splash-Becken	P1	0,0			128		keiner
+tam-tam	tam-tam	Tamtam	P1	0,0			128		keiner
+jing	jing	Jing	P1	0,0			128		keiner
+thundersheet	thundersheet	Donnerblech	P1	0,0			128		keiner
+triangle	triangle	Triangel	P1	0,0			128		keiner
+bamboo-wind-chimes	bamboo-wind-chimes	Windspiel (Bambus)	P1	0,0			128		keiner
+castanets	castanets	Kastagnetten	P1	0,0			128		keiner
+claves	claves	Claves	P1	0,0			128		keiner
+ban	ban	Ban	P1	0,0			128		keiner
+guiro	guiro	Güiro	P1	0,0			128		keiner
+temple-blocks	temple-blocks	Tempelblöcke	P5	0,0			128		keiner
+log-drum	log-drum	Holzschlitztrommel	P5	0,0			128		keiner
+wood-blocks	wood-blocks	Holzblöcke	P1	0,0			128		keiner
+bangzi	bangzi	Bangzi	P1	0,0			128		keiner
+wooden-wind-chimes	wooden-wind-chimes	Windspiel (Holz)	P1	0,0			128		keiner
+cabasa	cabasa	Cabasa	P1	0,0			128		keiner
+glass-wind-chimes	glass-wind-chimes	Windspiel (Glas)	P1	0,0			128		keiner
+maracas	maracas	Maracas	P1	0,0			128		keiner
+quijada	quijada	Quijada	P1	0,0			128		keiner
+ratchet	ratchet	Ratsche	P1	0,0			128		keiner
+sandpaper-blocks	sandpaper-blocks	Sandblöcke	P1	0,0			128		keiner
+shaker	shaker	Shaker	P1	0,0			128		keiner
+shekere	shekere	Shekere	P1	0,0			128		keiner
+shell-wind-chimes	shell-wind-chimes	Windspiel (Muscheln)	P1	0,0			128		keiner
+stones	stones	Steine	P1	0,0			128		keiner
+tambourine	tambourine	Tamburin	P1	0,0			128		keiner
+tubo	tubo	Tubo	P1	0,0			128		keiner
+vibraslap	vibraslap	Vibraslap	P1	0,0			128		keiner
+whip	whip	Peitsche	P1	0,0			128		keiner
+cannon	cannon	Kanone	P1	0,0			128		keiner
+bird-call	bird-call	Vogelruf	P1	0,0			128		keiner
+ocean-drum	ocean-drum	Ocean Drum	P1	0,0			128		keiner
+percussion-synthesizer	percussion-synthesizer	Percussion (General MIDI)	P5	0,0			128		keiner
+percussion	percussion	Percussion	P5	0,0			128		keiner
+marching-snare	marching-snare	Marschtrommel	P1	0,0			128		keiner
+marching-tenor-drums	marching-tenor-drums	Marschtoms	P5	0,0			128		keiner
+marching-show-tenors	marching-show-tenors	Showtoms	P1	0,0			128		keiner
+marching-bass-drums	marching-bass-drums	Marschbasstrommeln	P5	0,0			128		keiner
+marching-cymbals	marching-cymbals	Marschbecken	P1	0,0			128		keiner
+finger-snap	finger-snap	Fingerschnippen	P1	0,0			128		keiner
+hand-clap	hand-clap	Klatschen	P1	0,0			128		keiner
+slap	slap	Schenkelschlag	P1	0,0			128		keiner
+stamp	stamp	Stampfen	P1	0,0			128		keiner
+boy-soprano	boy-soprano	Knabensopran	T	0,0	60-81	60-84	52		keiner
+soprano	soprano	Sopran	T	0,0	60-79	60-84	52		erweitert
+soprano-c-clef	soprano-c-clef	Sopran (C-Schlüssel)	S	0,0	60-79	60-84	52		keiner
+mezzo-soprano	mezzo-soprano	Mezzosopran	T	0,0	57-77	57-81	52		keiner
+mezzo-soprano-c-clef	mezzo-soprano-c-clef	Mezzosopran (C-Schlüssel)	M	0,0	57-77	57-81	52		keiner
+countertenor	countertenor	Countertenor	T	0,0	55-76	55-79	52		keiner
+alto	alto	Alt	T	0,0	55-74	52-77	52		erweitert
+alto-c-clef	alto-c-clef	Alt (C-Schlüssel)	A	0,0	55-74	52-77	52		keiner
+contralto	contralto	Tiefer Alt	T	0,0	55-74	52-77	52		keiner
+tenor	tenor	Tenor	D	-7,-12	48-69	48-72	52		keiner
+tenor-c-clef	tenor-c-clef	Tenor (C-Schlüssel)	N	0,0	48-69	48-72	52		keiner
+baritone	baritone	Bariton	B	0,0	43-64	41-65	52		erweitert
+baritone-c-clef	baritone-c-clef	Bariton (C-Schlüssel)	R	0,0	43-64	41-65	52		keiner
+voice	voice	Gesang	T	0,0	41-79	38-84	52		Umfang, erweitert
+bass	bass	Bass	B	0,0	41-60	38-62	52		Umfang, erweitert
+women	women	Frauenstimmen	T	0,0	55-81	55-84	52		keiner
+men	men	Männerstimmen	B	0,0	41-67	38-69	52		keiner
+kazoo	kazoo	Kazoo	T	0,0	41-81	41-84	85		keiner
+celesta	celesta	Celesta	T B	7,12	48-113	48-113	8		Umfang, erweitert
+clavichord	clavichord	Clavichord	T B	0,0	29-89	29-89	7		keiner
+clavinet	clavinet	Clavinet	T B	0,0	29-89	29-89	7		keiner
+harpsichord	harpsichord	Cembalo	T B	0,0	29-89	29-89	6		keiner
+virginal	virginal	Virginal	T B	0,0	29-89	29-89	6		keiner
+electric-piano	electric-piano	E-Piano	T B	0,0	21-108	21-108	4		Umfang, erweitert
+grand-piano	piano	Klavier	T B	0,0	21-108	21-108	0		keiner
+honky-tonk-piano	honky-tonk-piano	Honky-Tonk-Klavier	T B	0,0	21-108	21-108	3		keiner
+piano	piano	Klavier	T B	0,0	21-108	21-108	0		keiner
+toy-piano	toy-piano	Spielzeugklavier	T B	0,0	21-108	21-108	0		keiner
+upright-piano	upright-piano	Pianino	T B	0,0	21-108	21-108	0		keiner
+hammond-organ	hammond-organ	Hammondorgel	T B B	0,0			16		keiner
+organ	pipe-organ	Orgel	T B B	0,0			19		keiner
+percussive-organ	percussive-organ	Orgel (perkussiv)	T B B	0,0			17		keiner
+pipe-organ	pipe-organ	Orgel	T B B	0,0			19		keiner
+rotary-organ	rotary-organ	Orgel (Rotor)	T B B	0,0			18		keiner
+harmonium	harmonium	Harmonium	T B	0,0	29-89	29-89	20		keiner
+reed-organ	reed-organ	Zungenorgel	T B	0,0	29-89	29-89	20		keiner
+mallet-synthesizer	mallet-synthesizer	Mallet-Synthesizer	T B	0,0			80		keiner
+ondes-martenot	ondes-martenot	Ondes Martenot	T B	0,0			79		keiner
+atmosphere-synth	atmosphere-synth	Synthesizer (Atmosphäre)	T B	0,0	36-96	21-108	99		keiner
+bass-synthesizer	bass-synthesizer	Synthesizer (Bass)	T B	0,0	36-96	21-108	38		keiner
+bowed-synth	bowed-synth	Synthesizer (gestrichen)	T B	0,0	36-96	21-108	92		keiner
+brass-synthesizer	brass-synthesizer	Synthesizer (Blech)	T B	0,0	36-96	21-108	62		keiner
+brightness-synth	brightness-synth	Synthesizer (hell)	T B	0,0	36-96	21-108	100		keiner
+choir-synth	choir-synth	Synthesizer (Chor)	T B	0,0	36-96	21-108	91		keiner
+crystal-synth	crystal-synth	Synthesizer (Kristall)	T B	0,0	36-96	21-108	98		keiner
+echoes-synth	echoes-synth	Synthesizer (Echo)	T B	0,0	36-96	21-108	102		keiner
+effect-synth	effect-synth	Synthesizer (Effekt)	T B	0,0	36-96	21-108	96		keiner
+goblins-synth	goblins-synth	Synthesizer (Kobolde)	T B	0,0	36-96	21-108	101		keiner
+halo-synth	halo-synth	Synthesizer (Halo)	T B	0,0	36-96	21-108	94		keiner
+metallic-synth	metallic-synth	Synthesizer (metallisch)	T B	0,0	36-96	21-108	93		keiner
+new-age-synth	new-age-synth	Synthesizer (New Age)	T B	0,0	36-96	21-108	88		keiner
+pad-synth	pad-synth	Synthesizer (Fläche)	T B	0,0	36-96	21-108	88		keiner
+poly-synth	poly-synth	Synthesizer (polyfon)	T B	0,0	36-96	21-108	90		keiner
+rain-synth	rain-synth	Synthesizer (Regen)	T B	0,0	36-96	21-108	96		keiner
+saw-synth	saw-synth	Synthesizer (Sägezahn)	T B	0,0	36-96	21-108	81		keiner
+sci-fi-synth	sci-fi-synth	Synthesizer (Science-Fiction)	T B	0,0	36-96	21-108	103		keiner
+sine-synth	sine-synth	Synthesizer (Sinus)	T B	0,0	36-96	21-108	79		keiner
+soundtrack-synth	soundtrack-synth	Synthesizer (Filmmusik)	T B	0,0	36-96	21-108	97		keiner
+square-synth	square-synth	Synthesizer (Rechteck)	T B	0,0	36-96	21-108	80		keiner
+string-synthesizer	string-synthesizer	Synthesizer (Streicher)	T B	0,0	36-96	21-108	50		keiner
+sweep-synth	sweep-synth	Synthesizer (Sweep)	T B	0,0	36-96	21-108	95		keiner
+theremin	theremin	Theremin	T B	0,0	36-96	21-108	79		keiner
+warm-synth	warm-synth	Synthesizer (warm)	T B	0,0	36-96	21-108	89		keiner
+harp	harp	Harfe	T B	0,0	23-104	23-104	46		Umfang
+cavaquinho	cavaquinho	Cavaquinho	T	0,0	62-93	62-93	25	74/71/67/62	keiner
+cavaquinho-tablature	cavaquinho-tablature	Cavaquinho (Tabulatur)	X	0,0	62-93	62-93	25	74/71/67/62	keiner
+soprano-guitar	soprano-guitar	Sopragitarre	T	0,0	52-93	52-93	24	76/71/67/62/57/52	keiner
+alto-guitar	alto-guitar	Altgitarre	D	-7,-12	47-88	47-88	24	71/66/62/57/52/47	keiner
+electric-guitar	electric-guitar	E-Gitarre	D	-7,-12	40-86	40-88	27	64/59/55/50/45/40	Umfang
+electric-guitar-treble-clef	electric-guitar-treble-clef	E-Gitarre (Violinschlüssel)	T	-7,-12	40-86	40-88	27	52/47/43/38/33/28	Saiten
+guitar-steel	guitar-steel	Westerngitarre	D	-7,-12	40-83	40-84	25	64/59/55/50/45/40	erweitert
+guitar-steel-treble-clef	guitar-steel-treble-clef	Westerngitarre (Violinschlüssel)	T	-7,-12	40-83	40-84	25	64/59/55/50/45/40	keiner
+guitar-nylon	guitar-nylon	Klassische Gitarre	D	-7,-12	40-83	40-83	24	64/59/55/50/45/40	keiner
+guitar-nylon-treble-clef	guitar-nylon-treble-clef	Klassische Gitarre (Violinschlüssel)	T	-7,-12	40-83	40-83	24	64/59/55/50/45/40	keiner
+electric-guitar-tablature	electric-guitar-tablature	E-Gitarre (Tabulatur)	X	-7,-12	40-86	40-88	27	64/59/55/50/45/40	keiner
+guitar-nylon-tablature	guitar-nylon-tablature	Klassische Gitarre (Tabulatur)	X	-7,-12	40-83	40-83	24	64/59/55/50/45/40	keiner
+guitar-steel-tablature	guitar-steel-tablature	Westerngitarre (Tabulatur)	X	-7,-12	40-83	40-84	25	64/59/55/50/45/40	keiner
+pedal-steel-guitar	pedal-steel-guitar	Pedal-Steel-Gitarre	T	0,0	35-84	35-84	25		keiner
+baritone-guitar	baritone-guitar	Baritongitarre	D	-7,-12	35-78	35-78	24	59/54/50/45/40/35	keiner
+contra-guitar	contra-guitar	Kontragitarre	D	-7,-12	31-83	31-83	24	64/59/55/50/45/40/39/38/37/36/35/34/33/32/31	keiner
+7-string-guitar	7-string-guitar	Siebensaitige Gitarre	D	-7,-12	35-83	35-83	24	64/59/55/50/45/40/35	keiner
+7-string-guitar-tablature	7-string-guitar-tablature	Siebensaitige Gitarre (Tabulatur)	X	-7,-12	35-83	35-83	24	64/59/55/50/45/40/35	keiner
+11-string-alto-guitar	11-string-alto-guitar	Elfsaitige Altgitarre	T B	0,0	34-86	34-86	24	67/62/57/53/48/43/41/39/38/36/35	keiner
+12-string-guitar	12-string-guitar	Zwölfsaitige Gitarre	D	-7,-12	40-83	40-85	25	64/59/55/50/45/40	keiner
+5-string-electric-bass	5-string-electric-bass	E-Bass, fünfsaitig	B	-7,-12	23-65	23-67	33	43/38/33/28/23	keiner
+5-string-electric-bass-high-c	5-string-electric-bass-high-c	E-Bass, fünfsaitig mit hohem C	B	-7,-12	23-65	23-67	33	48/43/38/33/28	Umfang, erweitert
+5-string-electric-bass-tab	5-string-electric-bass-tab	E-Bass, fünfsaitig (Tabulatur)	X	-7,-12	23-65	23-67	33	43/38/33/28/23	keiner
+5-string-electric-bass-tab-high-c	5-string-electric-bass-tab-high-c	E-Bass, fünfsaitig mit hohem C (Tabulatur)	X	-7,-12	23-65	23-67	33	48/43/38/33/28	Umfang, erweitert
+6-string-electric-bass	6-string-electric-bass	E-Bass, sechssaitig	B	-7,-12	23-70	23-72	33	48/43/38/33/28/23	keiner
+6-string-electric-bass-tab	6-string-electric-bass-tab	E-Bass, sechssaitig (Tabulatur)	X	-7,-12	23-70	23-72	33	48/43/38/33/28/23	keiner
+bass-guitar	bass-guitar	E-Bass	B	-7,-12	28-65	28-67	34	43/38/33/28	Klangprogramm
+electric-bass	bass-guitar	E-Bass	B	-7,-12	28-65	28-67	33	43/38/33/28	keiner
+fretless-electric-bass	fretless-electric-bass	E-Bass, bundlos	B	-7,-12	28-65	28-67	35	31/26/21/16	Saiten
+acoustic-bass	acoustic-bass	Kontrabass (Jazz)	B	-7,-12	28-62	28-67	32	43/38/33/28	keiner
+acoustic-bass-guitar	acoustic-bass-guitar	Akustikbassgitarre	B	-7,-12	28-62	28-67	32	43/38/33/28	keiner
+double-bass-plucked	double-bass-plucked	Kontrabass (gezupft)	B	-7,-12	28-62	28-67	32		keiner
+bass-guitar-tablature	bass-guitar-tablature	Bassgitarre (Tabulatur)	X	-7,-12	28-65	28-67	34	43/38/33/28	keiner
+electric-bass-4-str-tab	electric-bass-4-str-tab	E-Bass (Tabulatur)	X	-7,-12	28-65	28-67	33	43/38/33/28	keiner
+banjo	banjo	Banjo	D	-7,-12	48-87	48-87	105	62/59/55/50/67	keiner
+tenor-banjo	tenor-banjo	Tenorbanjo	D	-7,-12	48-83	48-83	105	69/62/55/48	keiner
+banjo-tablature	banjo-tablature	Banjo (Tabulatur)	X	-7,-12	48-87	48-87	105	62/59/55/50/67	keiner
+irish-tenor-banjo	irish-tenor-banjo	Irisches Tenorbanjo	D	-7,-12	43-69	43-76	105	64/57/50/43	keiner
+irish-tenor-banjo-tablature	irish-tenor-banjo-tablature	Irisches Tenorbanjo (Tabulatur)	X	-7,-12	43-69	43-76	105	64/57/50/43	keiner
+tenor-ukulele	tenor-ukulele	Tenorukulele	T	0,0	60-81	60-81	24	69/64/60/67	keiner
+ukulele	ukulele	Ukulele	T	0,0	60-81	60-81	24	69/64/60/67	erweitert
+ukulele-low-g	ukulele-low-g	Ukulele mit tiefem G	T	0,0	55-81	55-81	24	69/64/60/55	keiner
+ukulele-4-str-tab	ukulele-4-str-tab	Ukulele (Tabulatur)	X	0,0	60-81	60-81	24	69/64/60/67	keiner
+baritone-ukulele	baritone-ukulele	Baritonukulele	D	-7,-12	50-76	50-76	24	64/59/55/50	keiner
+mandolin	mandolin	Mandoline	T	0,0	55-85	55-100	25	76/69/62/55	keiner
+mandolin-tablature	mandolin-tablature	Mandoline (Tabulatur)	X	0,0	55-85	55-100	25	76/69/62/55	keiner
+alto-mandola	alto-mandola	Altmandola	D	-7,-12	48-87	48-93	25	69/62/55/48	keiner
+mandola	mandola	Mandola	A	0,0	48-87	48-93	25	69/62/55/48	keiner
+tenor-mandola	tenor-mandola	Tenormandola	D	-7,-12	48-87	48-93	25	64/57/50/43	Umfang, erweitert
+octave-mandolin	octave-mandolin	Oktavmandoline	D	-7,-12	43-73	36-88	25	64/57/50/43	Umfang, erweitert
+mandocello	mandocello	Mandoloncello	B	0,0	36-75	36-81	25	57/50/43/36	keiner
+mtn-dulcimer-std	mtn-dulcimer-std	Mountain Dulcimer	T	0,0	50-90	50-90	25	62/57/50	keiner
+mtn-dulcimer-std-chrom-tab	mtn-dulcimer-std-chrom-tab	Mountain Dulcimer (Tabulatur)	X	0,0	50-90	50-90	25	62/57/50	keiner
+mtn-dulcimer-baritone	mtn-dulcimer-baritone	Bariton-Mountain-Dulcimer	T	0,0	45-80	45-80	25	57/52/45	keiner
+mtn-dulcimer-bartn-chrom-tab	mtn-dulcimer-bartn-chrom-tab	Bariton-Mountain-Dulcimer (Tabulatur)	X	0,0	45-80	45-80	25	57/52/45	keiner
+mtn-dulcimer-bass	mtn-dulcimer-bass	Bass-Mountain-Dulcimer	D	-7,-12	38-78	38-78	25	50/45/38	keiner
+mtn-dulcimer-bass-chrom-tab	mtn-dulcimer-bass-chrom-tab	Bass-Mountain-Dulcimer (Tabulatur)	X	-7,-12	38-78	38-78	25	50/45/38	keiner
+lute	lute	Laute	T	0,0	33-79	33-79	25	67/62/57/53/48/43	Umfang, erweitert
+lute-tablature	lute-tablature	Laute (Tabulatur)	X	0,0	33-79	33-79	25	67/62/57/53/48/43	Umfang, erweitert
+ren.-tenor-lute-5-course	ren.-tenor-lute-5-course	Renaissancelaute, fünfchörig	T	0,0	48-79	48-79	25	67/62/57/53/48	keiner
+ren.-tenor-lute-6-course	ren.-tenor-lute-6-course	Renaissancelaute, sechschörig	T	0,0	43-79	43-79	25	67/62/57/53/48/43	keiner
+ren.-tenor-lute-7-course	ren.-tenor-lute-7-course	Renaissancelaute, siebenchörig	T	0,0	38-79	38-79	25	67/62/57/53/48/43/38	keiner
+ren.-tenor-lute-8-course	ren.-tenor-lute-8-course	Renaissancelaute, achtchörig	T	0,0	38-79	38-79	25	67/62/57/53/48/43/41/38	keiner
+ren.-tenor-lute-9-course	ren.-tenor-lute-9-course	Renaissancelaute, neunchörig	T	0,0	36-79	36-79	25	67/62/57/53/48/43/41/38/36	keiner
+ren.-tenor-lute-10-course	ren.-tenor-lute-10-course	Renaissancelaute, zehnchörig	T	0,0	36-79	36-79	25	67/62/57/53/48/43/41/40/38/36	keiner
+baroque-lute-13-course	baroque-lute-13-course	Barocklaute, dreizehnchörig	T	0,0	33-77	33-77	25	65/62/57/53/50/45/43/41/40/38/36/35/33	keiner
+theorbo-14-course	theorbo-14-course	Theorbe	T	0,0	31-71	31-71	25	57/52/59/55/50/45/43/41/40/38/36/35/33/31	keiner
+archlute-14-course	archlute-14-course	Erzlaute	T	0,0	29-77	29-77	25	67/62/57/53/48/43/41/39/38/36/34/33/31/29	keiner
+balalaika-piccolo	balalaika-piccolo	Piccolobalalaika	T	0,0	71-98	71-98	107	81/76/71	keiner
+balalaika	balalaika-prima	Primbalalaika	T	0,0	64-86	64-86	107	69/64/64	keiner
+balalaika-prima	balalaika-prima	Primbalalaika	T	0,0	64-86	64-86	107	69/64/64	keiner
+balalaika-secunda	balalaika-secunda	Sekundbalalaika	T	0,0	57-79	57-79	107	62/57/57	keiner
+balalaika-alto	balalaika-alto	Altbalalaika	D	-7,-12	52-74	52-74	107	57/52/52	keiner
+balalaika-bass	balalaika-bass	Bassbalalaika	B	0,0	40-67	40-67	107	50/45/40	keiner
+balalaika-contrabass	balalaika-contrabass	Kontrabassbalalaika	B	-7,-12	28-55	28-55	107	38/33/28	keiner
+bouzouki-3-course	bouzouki-3-course	Bouzouki, dreichörig	T	0,0	50-89	50-90	25	62/57/50	keiner
+bouzouki-4-course	bouzouki-4-course	Bouzouki, vierchörig	T	0,0	48-88	48-90	25	62/57/53/48	keiner
+guzheng	guzheng	Guzheng	T B	0,0	38-86	38-86	107		keiner
+guqin	guqin	Guqin	B	0,0	36-72	36-84	107	50/48/45/43/41/38/36	keiner
+pipa	pipa	Pipa	T	0,0	45-81	45-86	107	57/52/50/45	keiner
+yangqin	yangqin	Yangqin	T B	0,0	48-89	41-93	107		keiner
+gayageum	gayageum	Gayageum	T B	0,0	43-74	43-74	107		keiner
+koto	koto	Koto	T	0,0	57-83	36-83	107		keiner
+oud	oud	Oud	T	-7,-12	36-75	36-75	25	60/55/50/45/41/36	keiner
+shamisen	shamisen	Shamisen	T	0,0	48-79	48-84	106		keiner
+sitar	sitar	Sitar	T	0,0	36-84	36-84	104		keiner
+prim	prim	Prim	T	7,12	64-91	64-91	24	79/74/69/64	keiner
+brac	brac	Brač	T	0,0	52-79	52-79	24	55/50/45/40	Saiten
+bugarija	bugarija	Bugarija	T	-7,-12	43-66	43-66	24	38/33/30/26	Umfang, erweitert, Saiten
+berda	berda	Berda	B	-7,-12	28-66	28-66	32	31/26/21/16	Saiten
+celo	celo	Čelo	T	-14,-24	3-60	3-60	24	31/26/21/16	Transposition, Umfang, erweitert, Saiten
+bandurria	bandurria	Bandurria	T	0,0	56-98	56-98	25	81/76/71/66/61/56	keiner
+bandurria-tablature	bandurria-tablature	Bandurria (Tabulatur)	X	0,0	56-98	56-98	25	81/76/71/66/61/56	keiner
+laud	laud	Laúd	D	-7,-12	44-91	44-91	25	69/64/59/54/49/44	keiner
+laud-tablature	laud-tablature	Laúd (Tabulatur)	X	-7,-12	44-91	44-91	25	69/64/59/54/49/44	keiner
+timple-canario	timple-canario	Timple	T	0,0	64-86	64-92	24	74/69/64/72/67	keiner
+timple-canario-tablature	timple-canario-tablature	Timple (Tabulatur)	X	0,0	64-86	64-92	24	74/69/64/72/67	keiner
+strings	strings	Streicher	T B	0,0	24-108	24-108	48		keiner
+double-bass	contrabass	Kontrabass	B	-7,-12	28-62	24-67	43		Umfang, erweitert
+violin	violin	Violine	T	0,0	55-88	55-103	40		keiner
+violins	violins	Violinen (Gruppe)	T	0,0	55-88	55-103	48		keiner
+viola	viola	Viola	A	0,0	48-79	48-93	41		keiner
+violas	violas	Violen (Gruppe)	A	0,0	48-79	48-93	48		keiner
+violoncello	violoncello	Violoncello	B	0,0	36-67	36-90	42		erweitert
+violoncellos	violoncellos	Violoncelli (Gruppe)	B	0,0	36-67	36-90	48		keiner
+contrabass	contrabass	Kontrabass	B	-7,-12	28-62	24-67	43		Umfang, erweitert
+contrabasses	contrabasses	Kontrabässe (Gruppe)	B	-7,-12	28-62	24-67	48		keiner
+treble-viol	treble-viol	Diskantgambe	T	0,0	50-86	50-91	40	74/69/64/60/55/50	keiner
+alto-viol	alto-viol	Altgambe	A	0,0	45-81	45-86	41	69/64/59/55/50/45	keiner
+pardessus-de-viole	pardessus-de-viole	Pardessus de viole	T	0,0	55-91	55-96	40	79/74/69/62/55	keiner
+tenor-viol	tenor-viol	Tenorgambe	A	0,0	43-79	43-84	41	67/62/57/53/48/43	keiner
+baryton	baryton	Baryton	B	0,0	33-74	33-79	42	62/57/52/48/43/38	keiner
+viola-da-gamba	viola-da-gamba	Bassgambe	B	0,0	33-74	33-79	42	62/57/52/48/43/38/33	keiner
+viola-da-gamba-tablature	viola-da-gamba-tablature	Bassgambe (Tabulatur)	X	0,0	33-74	33-79	42	62/57/52/48/43/38/33	keiner
+violone	violone	Violone in G	B	-7,-12	31-60	31-64	43	55/50/45/41/36/31	keiner
+d-violone	d-violone	Violone in D	B	-7,-12	26-55	26-59	43	50/45/40/36/31/26	keiner
+octobass	octobass	Oktobass	B	-14,-24	21-31	12-33	43		keiner
+erhu	erhu	Erhu	T	0,0	62-81	62-93	110	69/62	keiner
+nyckelharpa	nyckelharpa	Nyckelharpa	T	0,0	48-79	48-93	41		keiner
+ajaeng	ajaeng	Ajaeng	B	0,0	48-75	43-79	110		keiner

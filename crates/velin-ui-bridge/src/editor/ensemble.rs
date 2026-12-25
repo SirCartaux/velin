@@ -52,21 +52,24 @@ pub(super) enum Change {
 
 pub(super) fn clef(clef: StaffClef) -> Clef {
     let (line, octave_shift) = (2, 0);
+    let c = |line| Clef::C { line, octave_shift };
     match clef {
         StaffClef::Treble => Clef::G { line, octave_shift },
         StaffClef::TrebleDown => Clef::G {
             line,
             octave_shift: -1,
         },
-        StaffClef::Alto => Clef::C {
-            line: 3,
-            octave_shift,
-        },
+        StaffClef::Soprano => c(1),
+        StaffClef::Mezzo => c(2),
+        StaffClef::Alto => c(3),
+        StaffClef::Tenor => c(4),
+        StaffClef::Baritone => c(5),
         StaffClef::Bass => Clef::F {
             line: 4,
             octave_shift,
         },
-        StaffClef::Drums => Clef::Percussion,
+        StaffClef::Drums | StaffClef::Line => Clef::Percussion,
+        StaffClef::Tab => Clef::TabStandard,
     }
 }
 /// Notation im Klang des Instruments, das eine Zeile in einem Takt spielt.
@@ -90,6 +93,14 @@ pub(super) fn ranges(profile: &Profile) -> Result<PlayingRange> {
         range(profile.extended)?,
     ))
 }
+/// Linien einer Zeile, bei einer Tabulatur je Saite eine.
+pub(super) fn look(part: &Instrument, kind: StaffClef) -> Result<StaffType> {
+    match kind {
+        StaffClef::Tab => fret::staff_type(part),
+        StaffClef::Line => Ok(StaffType::new(StaffFamily::Standard, 1)?),
+        _ => Ok(StaffType::new(StaffFamily::Standard, 5)?),
+    }
+}
 fn build(profile: &Profile, score: &Score) -> Result<(Instrument, MixerTrack)> {
     let (steps, semitones) = profile.transposition;
     let transposition = Transposition::new(steps, semitones);
@@ -103,8 +114,8 @@ fn build(profile: &Profile, score: &Score) -> Result<(Instrument, MixerTrack)> {
         instrument_id: part.id(),
     };
     let start = TimeAnchor::measure_start(score.measures[0].id());
-    for &kind in profile.staves {
-        let mut staff = Staff::new(id()?, part.id(), StaffType::new(StaffFamily::Standard, 5)?);
+    for &kind in &profile.staves {
+        let mut staff = Staff::new(id()?, part.id(), look(&part, kind)?);
         staff
             .clef_track
             .push(ClefChange::new(id()?, start, clef(kind)));
@@ -364,12 +375,24 @@ pub(super) fn change(session: &mut DocumentSession, change: Change) -> Result<()
             };
             let mut staff = Staff::new(id()?, part.id(), kind);
             staff.source = Some(first.id());
+            let deep = fret::strings(part).is_some_and(|s| s.open.iter().all(|k| *k < 52));
+            let octave = part.transposition.chromatic_semitones() == -12;
+            let usual = clef(match (deep, octave) {
+                (true, _) => StaffClef::Bass,
+                (_, true) => StaffClef::TrebleDown,
+                _ => StaffClef::Treble,
+            });
             for change in first
                 .clef_track
                 .iter()
                 .take(if tab { 1 } else { usize::MAX })
             {
-                let clef = if tab { Clef::TabStandard } else { change.clef };
+                let clef = match change.clef {
+                    _ if tab => Clef::TabStandard,
+                    // Neben einer Tabulatur stehen gewöhnliche Noten.
+                    Clef::TabStandard => usual,
+                    own => own,
+                };
                 staff
                     .clef_track
                     .push(ClefChange::new(id()?, change.anchor, clef));
@@ -517,7 +540,11 @@ pub(super) fn silent(
 pub(super) fn catalog(text: &str) -> Value {
     let found: Vec<_> = search(text)
         .into_iter()
-        .map(|p| json!({"id":p.id,"name":p.names().0}))
+        .map(|p| {
+            json!({"id":p.id,"name":p.names().0,"family":p.family.names().0,
+                "kit":!velin_instruments::beats(p.id).is_empty(),
+                "range":[p.comfortable.0,p.comfortable.1]})
+        })
         .collect();
     let templates: Vec<_> = TEMPLATES
         .iter()

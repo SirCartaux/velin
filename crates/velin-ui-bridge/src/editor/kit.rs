@@ -102,7 +102,7 @@ pub(super) fn shape(head: char) -> Option<StrokeHead> {
 pub(super) fn made(beat: &Beat, id: ObjectId) -> Result<Stroke> {
     let mut stroke = Stroke::new(id, beat.name, beat.key, beat.position);
     stroke.head = shape(beat.head).ok_or("Unbekannte Kopfform")?;
-    stroke.letter = Some(beat.letter);
+    stroke.letter = Some(beat.letter).filter(|l| *l != ' ');
     stroke.voice = VoiceNumber::new(beat.voice)?;
     stroke.stem = if beat.voice.is_multiple_of(2) {
         StrokeStem::Down
@@ -300,9 +300,12 @@ mod tests {
 
     #[test]
     fn every_kit_is_valid() {
-        for id in ["drumset", "percussion"] {
-            let kit = fresh(velin_instruments::profile(id).unwrap());
-            assert_eq!(kit.unwrap().unwrap().check(), Ok(()), "{id}");
+        let kits = velin_instruments::PROFILES.iter();
+        let kits = kits.filter_map(|p| Some((p.id, fresh(p).unwrap()?)));
+        let kits: Vec<_> = kits.collect();
+        assert_eq!(kits.len(), 108);
+        for (id, kit) in kits {
+            assert_eq!(kit.check(), Ok(()), "{id}");
         }
     }
     /// MS-199 und MS-200: Zwei Tasten am selben Schlag behalten Kopf, Platz,

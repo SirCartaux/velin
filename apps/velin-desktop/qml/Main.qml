@@ -2588,6 +2588,8 @@ Window {
         const folder=velinBridge.templateFolder()
         return folder ? JSON.parse(velinBridge.request(JSON.stringify({op:"templates",path:folder}))).templates:[]
     }
+    /// Gruppe und Umfang eines Instruments in der Auswahl.
+    function kindOf(own) { return own.kit ? qsTr(own.family):midiName(own.range[0])+"–"+midiName(own.range[1])+"  ·  "+qsTr(own.family) }
     function catalog(text) { return JSON.parse(velinBridge.request(JSON.stringify({op:"catalog",text:text}))) }
     Popup {
         id:ensembleDialog
@@ -2757,13 +2759,14 @@ Window {
                     required property var modelData
                     width:436; height:30; radius:8
                     color:index===ensembleDialog.hit || over.containsMouse ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
-                    Text {x:10;anchors.verticalCenter:parent.verticalCenter;text:match.modelData.name;color:root.ink;font.pixelSize:13}
+                    Text {x:10;width:parent.width-hall.width-32;elide:Text.ElideRight;anchors.verticalCenter:parent.verticalCenter;text:match.modelData.name;color:root.ink;font.pixelSize:13}
+                    Text {id:hall;objectName:"matchFamily";anchors.right:parent.right;anchors.rightMargin:12;anchors.verticalCenter:parent.verticalCenter;text:root.kindOf(match.modelData);color:root.muted;font.pixelSize:12}
                     MouseArea {id:over;anchors.fill:parent;hoverEnabled:true;onClicked:ensembleDialog.add(match.modelData.id)}
                 }
             }
             Text {
                 width:448; height:32; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12
-                text:qsTr(root.warning) || qsTr("Eingabetaste fügt den markierten Treffer hinzu. Alle Instrumente klingen bisher mit demselben Klang.")
+                text:qsTr(root.warning) || qsTr("Eingabetaste fügt den markierten Treffer hinzu. Auch Gruppen gehen, zum Beispiel „Holz“ oder „Schlagwerk“.")
             }
         }
     }
@@ -3500,7 +3503,8 @@ Window {
                     required property var modelData
                     width:332; height:30; radius:8
                     color: index===switchPanel.hit || choiceArea.containsMouse ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
-                    Text { x:10; anchors.verticalCenter:parent.verticalCenter; text:choice.modelData.name; color:root.ink; font.pixelSize:13 }
+                    Text { x:10; width:parent.width-choiceKind.width-32; elide:Text.ElideRight; anchors.verticalCenter:parent.verticalCenter; text:choice.modelData.name; color:root.ink; font.pixelSize:13 }
+                    Text { id:choiceKind; anchors.right:parent.right; anchors.rightMargin:12; anchors.verticalCenter:parent.verticalCenter; text:root.kindOf(choice.modelData); color:root.muted; font.pixelSize:12 }
                     MouseArea { id:choiceArea; anchors.fill:parent; hoverEnabled:true; onClicked:switchPanel.pick(choice.modelData.id) }
                 }
             }

@@ -251,6 +251,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Exportieren → „MEI Basic (*.mei)“, Öffnen einer `.mei` | Austausch mit Notenforschung und Verovio. Nach dem Sichern steht in der Meldung, welche Zeichen MEI Basic nicht kennt. |
 | Einstellungen → „Sprache“ Deutsch oder English | Gilt sofort in allen Fenstern. Befehle gehen im Englischen in beiden Sprachen, etwa `key Eb major` oder `stem down`. Neue Instrumente bekommen englische Namen, vorhandene Namen und Texte der Partitur bleiben. |
 | Öffnen → Guitar Pro, Power Tab, Capella, Overture, Bagpipe, Band-in-a-Box, MuseData | Vélin erkennt `.gtp` bis `.gp`, `.ptb`, `.cap`, `.capx`, `.ove`, `.bww`, `.sgu`, `.mgu` und MuseData in `.md` am Inhalt und öffnet sie als neues Stück. Ein Bericht nennt, was fehlt. Geschrieben werden diese Formate nicht. |
+| „Besetzung“ → Suchfeld | Findet 615 Instrumente mit deutschen und englischen Namen, dazu Umfang und Gruppe. „Holz“, „Blech“ oder „Schlagwerk“ zeigt eine ganze Gruppe. „Gitarre Tabulatur“ legt eine Tabulatur ohne Notenzeile an, „Triangel“ eine einzelne Linie. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

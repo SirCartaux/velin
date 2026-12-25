@@ -319,17 +319,36 @@ fn clef(node: &Node) -> Option<Clef> {
     };
     clefs::look(clef, Transposition::IDENTITY).map(|_| clef)
 }
+/// Instrument, das eine Datei beim vollen Namen nennt. Heißen mehrere so,
+/// entscheidet die Klangkennung.
+fn named(name: &str, sound: &str, staves: usize, tab: bool) -> Option<&'static str> {
+    let fits = PROFILES.iter().filter(|p| {
+        p.staves.len().min(2) == staves
+            && p.goes_by(name)
+            && p.staves.contains(&velin_instruments::StaffClef::Tab) == tab
+            && velin_instruments::beats(p.id).is_empty()
+    });
+    let own = fits.max_by_key(|p| p.sound == sound);
+    own.map(|p| p.id)
+}
 /// Passendes Instrument aus dem Katalog nach Name, Zeilen und Schlüssel.
 fn profile(names: [&str; 2], staves: usize, clef: Option<Clef>) -> &'static str {
     let words = |text: &str| text.to_lowercase().replace(['-', '.'], " ");
     let best = names.into_iter().find_map(|name| {
         let name = words(name);
+        // Kurze Namen wie „Prim“ müssen für sich stehen, lange dürfen in
+        // einem Wort stecken wie in „Soloflöte“.
+        let within = |own: &str| match own.trim() {
+            own if own.len() > 5 => name.contains(own),
+            own => name.split(' ').any(|word| word == own),
+        };
         let score = |p: &&velin_instruments::Profile| {
             let own = p.aliases.split('|').chain([p.name, p.id]).map(words);
-            let own = own.filter(|a| a.len() > 2 && name.contains(a.trim()));
+            let own = own.filter(|a| a.len() > 2 && within(a));
             own.map(|a| a.len()).max().unwrap_or(0)
         };
         let fits = PROFILES.iter().filter(|p| p.staves.len() == staves);
+        let fits = fits.filter(|p| !p.staves.contains(&velin_instruments::StaffClef::Tab));
         let fits = fits.filter(|p| velin_instruments::beats(p.id).is_empty());
         // Bei Gleichstand gilt das erste Profil.
         let best = fits.rev().max_by_key(score);
@@ -393,6 +412,8 @@ struct Part<'a> {
     first: usize,
     voices: Voices,
     names: HashMap<(usize, String), usize>,
+    /// Eine einzelne Tabulatur ohne Notenzeile.
+    lone: bool,
     strokes: Option<Strokes>,
     /// Eigene Taktarten nach Zeile und Takt.
     local: HashMap<(usize, usize), String>,
@@ -540,10 +561,15 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
             report.add("Zeilen über die vierte hinaus");
         }
         let staves = wanted.min(ensemble::MOST);
-        tabs.push(tab > 0);
         let text = |key| listed(node).and_then(|p| p.value(key)).unwrap_or("");
         let opening = attributes().find_map(|a| a.child("clef")).and_then(clef);
+        let mut clefs = attributes().flat_map(|a| a.all("clef"));
+        let lone = staves == 1 && tab == 0 && clefs.any(|c| c.value("sign") == Some("TAB"));
+        tabs.push((tab > 0, lone));
         let sound = listed(node).and_then(|p| p.child("score-instrument"));
+        let sort = sound
+            .and_then(|s| s.value("instrument-sound"))
+            .unwrap_or("");
         let sound = sound.and_then(|s| s.value("instrument-name")).unwrap_or("");
         let strokes = if staves == 1 {
             strokes::read(node, listed(node))?
@@ -551,10 +577,22 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
             None
         };
         ensemble.push(match &strokes {
-            Some(own) if own.kit.strokes[0].key >= 60 => "percussion".to_owned(),
-            Some(_) => "drumset".to_owned(),
+            Some(own) => {
+                let high = own.kit.strokes[0].key >= 60;
+                let usual = if high { "percussion" } else { "drumset" };
+                let exact = strokes::named(text("part-name"));
+                exact.unwrap_or(usual).to_owned()
+            }
             None => {
-                let own = profile([text("part-name"), sound], staves.min(2), opening);
+                let exact = named(sound, sort, staves.min(2), lone);
+                let own = exact.unwrap_or_else(|| {
+                    let names = [text("part-name"), sound];
+                    match fret::guess(node) {
+                        "bass-guitar" if lone => "electric-bass-4-str-tab",
+                        _ if lone => "guitar-nylon-tablature",
+                        _ => profile(names, staves.min(2), opening),
+                    }
+                });
                 // Eine Tabulatur braucht ein Griffbrett.
                 let plain = tab > 0 && velin_instruments::strings(own).is_empty();
                 if plain { fret::guess(node) } else { own }.to_owned()
@@ -571,6 +609,7 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
             voices: Voices::new(),
             names: HashMap::new(),
             strokes,
+            lone,
             local: HashMap::new(),
         });
         first += staves;
@@ -683,7 +722,7 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
     let score = &editor.session.document().scores[0];
     let wanted = tabs.iter().zip(&score.instruments).enumerate();
     let wanted: Vec<_> = wanted
-        .filter(|(_, (tab, _))| **tab)
+        .filter(|(_, (tab, _))| tab.0 || tab.1)
         .map(|(i, (_, part))| (i, fret::strings(part).is_some()))
         .collect();
     for (index, playable) in wanted {
@@ -700,7 +739,7 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
     let wanted: Vec<_> = {
         let score = &editor.session.document().scores[0];
         let all = tabs.iter().zip(&score.instruments).enumerate();
-        all.filter(|(_, (tab, _))| **tab)
+        all.filter(|(_, (tab, _))| tab.0)
             .map(|(i, (_, part))| (i, fret::strings(part).is_some()))
             .collect()
     };
@@ -1194,6 +1233,8 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                 }
                                 track.push((bar + 1, clef));
                             }
+                            // Eine einzelne Tabulatur steht schon als solche da.
+                            None if part.lone && own.value("sign") == Some("TAB") => {}
                             None => work.report.add("Nicht unterstützte Schlüssel"),
                         }
                     }
@@ -2798,14 +2839,17 @@ pub(super) fn export(document: &Document) -> Result<String> {
                     out.leaf("part-abbreviation", &part.short_name);
                     if let Some(kit) = &part.kit {
                         strokes::write_list(out, i, kit)?;
-                    } else if !part.change_lane.is_empty() {
+                    } else {
                         let own = part.change_lane.iter().map(|c| &c.profile_id);
                         let ids: Vec<_> = std::iter::once(&part.profile_id).chain(own).collect();
                         for (k, own) in ids.iter().enumerate() {
-                            let name = velin_instruments::profile(own).map_or("", |p| p.name);
+                            let own = velin_instruments::profile(own);
                             let open = format!("score-instrument id=\"P{}-I{}\"", i + 1, k + 1);
                             out.within(&open, |out| {
-                                out.leaf("instrument-name", name);
+                                out.leaf("instrument-name", own.map_or("", |p| p.name));
+                                if let Some(own) = own.filter(|p| !p.sound.is_empty()) {
+                                    out.leaf("instrument-sound", own.sound);
+                                }
                                 Ok(())
                             })?;
                         }
@@ -2954,6 +2998,7 @@ fn write_bar(
             Clef::G { line, octave_shift } => ("G", Some(line), octave_shift),
             Clef::F { line, octave_shift } => ("F", Some(line), octave_shift),
             Clef::C { line, octave_shift } => ("C", Some(line), octave_shift),
+            Clef::TabStandard | Clef::TabSerif => ("TAB", Some(5), 0),
             _ => ("percussion", None, 0),
         };
         inner.within(&format!("clef number=\"{}\"", k + 1), |out| {
@@ -2970,9 +3015,13 @@ fn write_bar(
         let before = bar
             .checked_sub(1)
             .map_or(5, |b| staff.type_at(b).line_count());
-        if count != before {
+        let tab = bar == 0 && staff.staff_type.family() == StaffFamily::Tab;
+        if count != before || tab {
             inner.within(&format!("staff-details number=\"{}\"", k + 1), |out| {
                 out.leaf("staff-lines", count);
+                if tab {
+                    fret::write_tuning(out, part);
+                }
                 Ok(())
             })?;
         }
@@ -3202,7 +3251,9 @@ fn note(
     let inner = inner.and_then(|id| score.tuplets.iter().find(|t| t.id() == *id));
     let here = TimeAnchor::measure_offset(event.measure_id, event.offset);
     let played = playing(score, event).filter(|_| !heads.is_empty());
-    let strings = match heads.iter().any(|h| h.string_fret.is_some()) {
+    let home = score.staves().find(|s| s.id() == event.staff_id);
+    let tab = home.is_some_and(|s| s.staff_type.family() == StaffFamily::Tab);
+    let strings = match tab || heads.iter().any(|h| h.string_fret.is_some()) {
         true => fret::of_event(score, event, heads),
         false => Vec::new(),
     };

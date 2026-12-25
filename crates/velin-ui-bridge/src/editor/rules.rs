@@ -100,7 +100,8 @@ pub(super) fn apply(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
 }
 /// Linienzahlen einer Datei, jede gilt bis zur nächsten.
 pub(super) fn adopt(staff: &mut Staff, changes: &[(usize, u8)]) -> Result<()> {
-    if changes.is_empty() {
+    // Die Linien einer Tabulatur folgen den Saiten.
+    if changes.is_empty() || staff.staff_type.family() == StaffFamily::Tab {
         return Ok(());
     }
     let mut types = Vec::with_capacity(staff.measures.len());

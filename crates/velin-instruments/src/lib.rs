@@ -4,11 +4,14 @@
 //!
 //! Verantwortung: stabile Instrumentprofile, Familien, Suchnamen, Schlüssel,
 //! Transposition, Tonumfang und Besetzungsvorlagen. Die Kennungen stammen aus
-//! `Inventar.tsv`. Der Katalog enthält bisher eine Auswahl davon.
+//! `Inventar.tsv`, die Angaben stehen in `catalog.tsv`. Gleiche Varianten
+//! teilen sich dort eine Zeile.
 //!
 //! Grenzen: keine Darstellung und keine Audiosteuerung.
 
 #![forbid(unsafe_code)]
+
+use std::sync::LazyLock;
 
 /// Familien in der Reihenfolge einer Orchesterpartitur.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -29,6 +32,22 @@ pub enum Family {
     Strings,
 }
 
+impl Family {
+    /// Name der Gruppe auf Deutsch und Englisch.
+    #[must_use]
+    pub const fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Woodwind => ("Holzbläser", "Woodwinds"),
+            Self::Brass => ("Blechbläser", "Brass"),
+            Self::Percussion => ("Schlagwerk", "Percussion"),
+            Self::Plucked => ("Zupfinstrumente", "Plucked strings"),
+            Self::Keyboard => ("Tasteninstrumente", "Keyboards"),
+            Self::Voice => ("Gesang", "Voices"),
+            Self::Strings => ("Streicher", "Strings"),
+        }
+    }
+}
+
 /// Schlüssel einer Notenzeile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StaffClef {
@@ -38,10 +57,22 @@ pub enum StaffClef {
     TrebleDown,
     /// Altschlüssel.
     Alto,
+    /// Tenorschlüssel.
+    Tenor,
+    /// Sopranschlüssel.
+    Soprano,
+    /// Mezzosopranschlüssel.
+    Mezzo,
+    /// Baritonschlüssel mit c auf der obersten Linie.
+    Baritone,
     /// Bassschlüssel.
     Bass,
-    /// Schlagzeugschlüssel.
+    /// Schlagzeugschlüssel auf fünf Linien.
     Drums,
+    /// Schlagzeugschlüssel auf einer Linie.
+    Line,
+    /// Tabulatur mit einer Linie je Saite.
+    Tab,
 }
 
 /// Unveränderliche Angaben eines Instruments.
@@ -49,6 +80,8 @@ pub enum StaffClef {
 pub struct Profile {
     /// Stabile Kennung aus dem Inventar.
     pub id: &'static str,
+    /// Weitere Kennungen für dieselben Angaben.
+    pub also: Vec<&'static str>,
     /// Familie für Reihenfolge und Klammer.
     pub family: Family,
     /// Langer Name.
@@ -58,92 +91,153 @@ pub struct Profile {
     /// Weitere Suchnamen, durch `|` getrennt.
     pub aliases: &'static str,
     /// Zeilen von oben nach unten.
-    pub staves: &'static [StaffClef],
+    pub staves: Vec<StaffClef>,
     /// Tonstufen und Halbtöne von geschrieben nach klingend.
     pub transposition: (i16, i16),
     /// Bequemer klingender Umfang als MIDI-Tonhöhen.
     pub comfortable: (u8, u8),
     /// Erweiterter klingender Umfang als MIDI-Tonhöhen.
     pub extended: (u8, u8),
-}
-
-use Family::{Brass, Keyboard, Percussion, Plucked, Strings, Voice, Woodwind};
-use StaffClef::{Alto, Bass, Drums, Treble, TrebleDown};
-
-const TREBLE: &[StaffClef] = &[Treble];
-const DOWN: &[StaffClef] = &[TrebleDown];
-const ALTO: &[StaffClef] = &[Alto];
-const BASS: &[StaffClef] = &[Bass];
-const DRUMS: &[StaffClef] = &[Drums];
-const GRAND: &[StaffClef] = &[Treble, Bass];
-
-macro_rules! profiles {
-    ($($id:literal $family:ident $name:literal $short:literal $aliases:literal
-       $staves:expr, $transposition:expr, $comfortable:expr, $extended:expr;)*) => {
-        &[$(Profile {
-            id: $id, family: $family, name: $name, short: $short, aliases: $aliases,
-            staves: $staves, transposition: $transposition,
-            comfortable: $comfortable, extended: $extended,
-        }),*]
-    };
+    /// Englischer langer und kurzer Name.
+    english: (&'static str, &'static str),
+    /// Klangprogramm nach General MIDI ab null.
+    program: u8,
+    /// Leere Saiten ab Saite 1.
+    strings: Vec<u8>,
+    /// Klangkennung in MusicXML, sonst leer.
+    pub sound: &'static str,
+    /// Schläge eines Instruments ohne feste Tonhöhen.
+    beats: Vec<Beat>,
+    /// Steht bei der Suche vor selteneren Instrumenten.
+    common: bool,
 }
 
 /// Alle Profile in Partiturreihenfolge.
-pub static PROFILES: &[Profile] = profiles![
-    "piccolo" Woodwind "Piccoloflöte" "Picc." "Piccolo" TREBLE, (7, 12), (74, 105), (74, 108);
-    "flute" Woodwind "Flöte" "Fl." "Flute|Querflöte" TREBLE, (0, 0), (60, 93), (59, 98);
-    "alto-flute" Woodwind "Altflöte" "Afl." "Alto Flute" TREBLE, (-3, -5), (55, 86), (55, 91);
-    "soprano-recorder" Woodwind "Sopranblockflöte" "Sbfl." "Soprano Recorder|Blockflöte" TREBLE, (7, 12), (72, 98), (72, 103);
-    "alto-recorder" Woodwind "Altblockflöte" "Abfl." "Alto Recorder|Blockflöte" TREBLE, (0, 0), (65, 91), (65, 96);
-    "oboe" Woodwind "Oboe" "Ob." "" TREBLE, (0, 0), (58, 87), (58, 93);
-    "english-horn" Woodwind "Englischhorn" "Eh." "English Horn|Cor Anglais" TREBLE, (-4, -7), (52, 81), (52, 86);
-    "eb-clarinet" Woodwind "Es-Klarinette" "Es-Klar." "Eb Clarinet|Klarinette in Es" TREBLE, (2, 3), (55, 91), (55, 96);
-    "bb-clarinet" Woodwind "B-Klarinette" "Klar." "Bb Clarinet|B♭ Clarinet|Klarinette in B|Clarinet" TREBLE, (-1, -2), (50, 89), (50, 94);
-    "a-clarinet" Woodwind "A-Klarinette" "A-Klar." "A Clarinet|Klarinette in A" TREBLE, (-2, -3), (49, 88), (49, 93);
-    "bb-bass-clarinet" Woodwind "Bassklarinette" "Bkl." "Bass Clarinet|Bb Bass Clarinet" TREBLE, (-8, -14), (38, 77), (34, 82);
-    "soprano-saxophone" Woodwind "Sopransaxofon" "Ssax." "Soprano Saxophone|Sopransaxophon" TREBLE, (-1, -2), (56, 87), (56, 91);
-    "alto-saxophone" Woodwind "Altsaxofon" "Asax." "Alto Saxophone|Altsaxophon" TREBLE, (-5, -9), (49, 80), (49, 92);
-    "tenor-saxophone" Woodwind "Tenorsaxofon" "Tsax." "Tenor Saxophone|Tenorsaxophon" TREBLE, (-8, -14), (44, 75), (44, 87);
-    "baritone-saxophone" Woodwind "Baritonsaxofon" "Bsax." "Baritone Saxophone|Baritonsaxophon" TREBLE, (-12, -21), (37, 68), (36, 80);
-    "bassoon" Woodwind "Fagott" "Fg." "Bassoon" BASS, (0, 0), (34, 72), (34, 76);
-    "contrabassoon" Woodwind "Kontrafagott" "Kfg." "Contrabassoon" BASS, (-7, -12), (22, 53), (22, 58);
-    "horn" Brass "Horn in F" "Hr." "Horn|F Horn|Waldhorn|French Horn" TREBLE, (-4, -7), (41, 77), (35, 77);
-    "bb-trumpet" Brass "B-Trompete" "Trp." "Bb Trumpet|B♭ Trumpet|Trompete in B|Trumpet" TREBLE, (-1, -2), (52, 82), (52, 87);
-    "c-trumpet" Brass "C-Trompete" "C-Trp." "C Trumpet|Trompete in C" TREBLE, (0, 0), (54, 84), (54, 89);
-    "flugelhorn" Brass "Flügelhorn" "Flhr." "Flugelhorn" TREBLE, (-1, -2), (52, 80), (52, 84);
-    "trombone" Brass "Posaune" "Pos." "Trombone|Tenorposaune" BASS, (0, 0), (40, 70), (34, 77);
-    "bass-trombone" Brass "Bassposaune" "Bpos." "Bass Trombone" BASS, (0, 0), (34, 67), (31, 72);
-    "euphonium" Brass "Euphonium" "Euph." "" BASS, (0, 0), (40, 70), (34, 77);
-    "tuba" Brass "Tuba" "Tb." "" BASS, (0, 0), (29, 58), (26, 65);
-    "glockenspiel" Percussion "Glockenspiel" "Glsp." "" TREBLE, (14, 24), (79, 108), (77, 112);
-    "xylophone" Percussion "Xylofon" "Xyl." "Xylophone|Xylophon" TREBLE, (7, 12), (65, 108), (65, 108);
-    "vibraphone" Percussion "Vibrafon" "Vib." "Vibraphone|Vibraphon" TREBLE, (0, 0), (53, 89), (48, 96);
-    "marimba" Percussion "Marimba" "Mar." "Marimbafon" GRAND, (0, 0), (45, 96), (36, 96);
-    "drumset" Percussion "Schlagzeug" "Schlz." "Drums|Drum Set|Drum Kit|Drumset|Schlagwerk" DRUMS, (0, 0), (35, 81), (27, 87);
-    "percussion" Percussion "Percussion" "Perc." "Perkussion|Congas|Bongos|Shaker|Latin Percussion" DRUMS, (0, 0), (35, 81), (27, 87);
-    "harp" Plucked "Harfe" "Hrf." "Harp" GRAND, (0, 0), (24, 103), (23, 104);
-    "guitar-nylon" Plucked "Klassische Gitarre" "Git." "Classical Guitar|Konzertgitarre|Nylon" DOWN, (-7, -12), (40, 83), (40, 83);
-    "guitar-steel" Plucked "Westerngitarre" "Git." "Acoustic Guitar|Akustische Gitarre|Steel" DOWN, (-7, -12), (40, 83), (40, 86);
-    "electric-guitar" Plucked "E-Gitarre" "E-Git." "Electric Guitar|Elektrische Gitarre" DOWN, (-7, -12), (40, 84), (40, 88);
-    "bass-guitar" Plucked "E-Bass" "Bass" "Bass Guitar|Electric Bass|Bassgitarre" BASS, (-7, -12), (28, 65), (28, 67);
-    "ukulele" Plucked "Ukulele" "Uke" "" TREBLE, (0, 0), (60, 81), (60, 84);
-    "piano" Keyboard "Klavier" "Klav." "Piano|Flügel|Pianoforte" GRAND, (0, 0), (21, 108), (21, 108);
-    "celesta" Keyboard "Celesta" "Cel." "" GRAND, (7, 12), (60, 108), (60, 108);
-    "harpsichord" Keyboard "Cembalo" "Cemb." "Harpsichord" GRAND, (0, 0), (29, 89), (29, 89);
-    "accordion" Keyboard "Akkordeon" "Akk." "Accordion" GRAND, (0, 0), (41, 93), (28, 96);
-    "electric-piano" Keyboard "E-Piano" "E-P." "Electric Piano|Rhodes" GRAND, (0, 0), (28, 103), (28, 103);
-    "pipe-organ" Keyboard "Orgel" "Org." "Organ|Pipe Organ|Pfeifenorgel" &[Treble, Bass, Bass], (0, 0), (36, 96), (24, 108);
-    "voice" Voice "Gesang" "Ges." "Voice|Stimme|Lead" TREBLE, (0, 0), (57, 76), (53, 84);
-    "soprano" Voice "Sopran" "S." "Soprano" TREBLE, (0, 0), (60, 79), (57, 84);
-    "alto" Voice "Alt" "A." "" TREBLE, (0, 0), (55, 74), (52, 79);
-    "tenor" Voice "Tenor" "T." "" DOWN, (-7, -12), (48, 69), (48, 72);
-    "baritone" Voice "Bariton" "Bar." "Baritone" BASS, (0, 0), (43, 64), (41, 69);
-    "bass" Voice "Bass" "B." "Bassstimme" BASS, (0, 0), (40, 60), (36, 65);
-    "violin" Strings "Violine" "Vl." "Violin|Geige" TREBLE, (0, 0), (55, 88), (55, 103);
-    "viola" Strings "Viola" "Vla." "Bratsche" ALTO, (0, 0), (48, 79), (48, 93);
-    "violoncello" Strings "Violoncello" "Vc." "Cello" BASS, (0, 0), (36, 67), (36, 84);
-    "contrabass" Strings "Kontrabass" "Kb." "Contrabass|Double Bass" BASS, (-7, -12), (28, 55), (28, 67);
-];
+pub static PROFILES: LazyLock<Vec<Profile>> = LazyLock::new(|| {
+    let rows = include_str!("../catalog.tsv").lines().skip(1);
+    rows.map(|row| read(row).expect("Zeile im Katalog"))
+        .collect()
+});
+fn read(row: &'static str) -> Option<Profile> {
+    let mut row = row.split('\t');
+    let mut next = || row.next();
+    let mut ids = next()?.split(' ');
+    let family = match next()? {
+        "W" => Family::Woodwind,
+        "B" => Family::Brass,
+        "P" => Family::Percussion,
+        "L" => Family::Plucked,
+        "K" => Family::Keyboard,
+        "V" => Family::Voice,
+        "S" => Family::Strings,
+        _ => return None,
+    };
+    let id = ids.next()?;
+    let (name, short) = (next()?, next()?);
+    let english = (next()?, next()?);
+    let aliases = next()?;
+    let staves = next()?.split(' ').map(|s| {
+        Some(match s {
+            "T" => StaffClef::Treble,
+            "D" => StaffClef::TrebleDown,
+            "A" => StaffClef::Alto,
+            "N" => StaffClef::Tenor,
+            "S" => StaffClef::Soprano,
+            "M" => StaffClef::Mezzo,
+            "R" => StaffClef::Baritone,
+            "B" => StaffClef::Bass,
+            "P5" => StaffClef::Drums,
+            "P1" => StaffClef::Line,
+            "X" => StaffClef::Tab,
+            _ => return None,
+        })
+    });
+    let staves = staves.collect::<Option<_>>()?;
+    let (steps, semitones) = next()?.split_once(',')?;
+    let transposition = (steps.parse().ok()?, semitones.parse().ok()?);
+    let range = |text: &str| {
+        let (low, high) = text.split_once('-')?;
+        Some((low.parse().ok()?, high.parse().ok()?))
+    };
+    let (comfortable, extended) = (range(next()?)?, range(next()?)?);
+    let program = next()?.parse().ok()?;
+    let strings = next()?.split('/').filter(|s| !s.is_empty());
+    let strings = strings.map(|s| s.parse().ok()).collect::<Option<_>>()?;
+    let sound = next()?;
+    let mut beats = match (id, next()?) {
+        ("drumset", _) => KIT.to_vec(),
+        ("percussion", _) => HANDS.to_vec(),
+        (_, own) => strokes(own)?,
+    };
+    if staves == [StaffClef::Line] {
+        // Der Katalog zählt ab der einen Linie. Sie ist die mittlere von fünf.
+        beats.iter_mut().for_each(|own| own.position += 4);
+    }
+    Some(Profile {
+        id,
+        also: ids.collect(),
+        family,
+        name,
+        short,
+        aliases,
+        staves,
+        transposition,
+        comfortable,
+        extended,
+        english,
+        program,
+        strings,
+        sound,
+        beats,
+        common: next() == Some("1"),
+    })
+}
+/// Schläge wie `38,37:0:x:Rimclick`: Taste, Platz, Kopf und Name. `@` nennt
+/// Tasten der Grundausstattung, `*` steht für alle Klänge.
+fn strokes(text: &'static str) -> Option<Vec<Beat>> {
+    let plain = |key: u8| beat("Schlag", key, 0, 'o', 1, ' ', 0);
+    let mut all: Vec<Beat> = if text == "*" {
+        let own = |key: u8| {
+            let known = KIT.iter().chain(HANDS).find(|b| b.key == key).copied();
+            let kin = || KIT.iter().find(|b| b.key == kin(key)).copied();
+            let own = known.or_else(kin).unwrap_or_else(|| plain(key));
+            Beat {
+                name: drum_name(key),
+                key,
+                letter: ' ',
+                ..own
+            }
+        };
+        (35..=81).map(own).collect()
+    } else if let Some(keys) = text.strip_prefix('@') {
+        let keys = keys.split(',').map(|k| k.parse::<u8>().ok());
+        let own = keys.map(|key| KIT.iter().find(|b| Some(b.key) == key).copied());
+        return own.collect();
+    } else {
+        let own = text.split(',').filter(|s| !s.is_empty()).map(|own| {
+            let mut own = own.splitn(4, ':');
+            let mut all = plain(own.next()?.parse().ok()?);
+            if let Some(position) = own.next() {
+                all.position = position.parse().ok()?;
+                all.head = own.next()?.chars().next()?;
+                all.name = own.next()?;
+            }
+            Some(all)
+        });
+        own.collect::<Option<_>>()?
+    };
+    // Jeder Schlag bekommt einen freien Buchstaben, möglichst aus dem Namen.
+    // N gehört dem Notenmodus.
+    let mut used = String::new();
+    for own in &mut all {
+        let letters = own.name.to_uppercase();
+        let mut letters = letters.chars().chain('A'..='Z');
+        let free = letters.find(|c| c.is_ascii_uppercase() && *c != 'N' && !used.contains(*c));
+        own.letter = free.unwrap_or(' ');
+        used.extend(free);
+    }
+    Some(all)
+}
 
 /// Eine Besetzung zum schnellen Beginn.
 #[derive(Debug)]
@@ -285,21 +379,12 @@ const HANDS: &[Beat] = &[
 /// Leere Saiten eines Instruments mit Bünden ab Saite 1, sonst nichts.
 #[must_use]
 pub fn strings(id: &str) -> &'static [u8] {
-    match id {
-        "guitar-nylon" | "guitar-steel" | "electric-guitar" => &[64, 59, 55, 50, 45, 40],
-        "bass-guitar" => &[43, 38, 33, 28],
-        "ukulele" => &[69, 64, 60, 67],
-        _ => &[],
-    }
+    profile(id).map_or(&[], |p| &p.strings)
 }
 /// Schläge eines Profils, bei Instrumenten mit Tonhöhe keine.
 #[must_use]
 pub fn beats(id: &str) -> &'static [Beat] {
-    match id {
-        "drumset" => KIT,
-        "percussion" => HANDS,
-        _ => &[],
-    }
+    profile(id).map_or(&[], |p| &p.beats)
 }
 
 const DRUM_NAMES: [&str; 47] = [
@@ -351,53 +436,6 @@ const DRUM_NAMES: [&str; 47] = [
     "Triangel gedämpft",
     "Triangel offen",
 ];
-/// Englische Namen, wo sie vom deutschen abweichen.
-#[rustfmt::skip]
-const ENGLISH: &[(&str, &str, &str)] = &[
-    ("piccolo", "Piccolo", "Picc."),
-    ("flute", "Flute", "Fl."),
-    ("alto-flute", "Alto Flute", "A. Fl."),
-    ("soprano-recorder", "Soprano Recorder", "S. Rec."),
-    ("alto-recorder", "Alto Recorder", "A. Rec."),
-    ("english-horn", "English Horn", "E. Hn."),
-    ("eb-clarinet", "E♭ Clarinet", "E♭ Cl."),
-    ("bb-clarinet", "B♭ Clarinet", "B♭ Cl."),
-    ("a-clarinet", "A Clarinet", "A Cl."),
-    ("bb-bass-clarinet", "Bass Clarinet", "B. Cl."),
-    ("soprano-saxophone", "Soprano Saxophone", "S. Sax."),
-    ("alto-saxophone", "Alto Saxophone", "A. Sax."),
-    ("tenor-saxophone", "Tenor Saxophone", "T. Sax."),
-    ("baritone-saxophone", "Baritone Saxophone", "Bar. Sax."),
-    ("bassoon", "Bassoon", "Bsn."),
-    ("contrabassoon", "Contrabassoon", "Cbsn."),
-    ("horn", "Horn in F", "Hn."),
-    ("bb-trumpet", "B♭ Trumpet", "B♭ Tpt."),
-    ("c-trumpet", "C Trumpet", "C Tpt."),
-    ("flugelhorn", "Flugelhorn", "Flghn."),
-    ("trombone", "Trombone", "Tbn."),
-    ("bass-trombone", "Bass Trombone", "B. Tbn."),
-    ("tuba", "Tuba", "Tba."),
-    ("xylophone", "Xylophone", "Xyl."),
-    ("vibraphone", "Vibraphone", "Vib."),
-    ("drumset", "Drum Set", "Dr."),
-    ("harp", "Harp", "Hp."),
-    ("guitar-nylon", "Classical Guitar", "Gtr."),
-    ("guitar-steel", "Acoustic Guitar", "Gtr."),
-    ("electric-guitar", "Electric Guitar", "E. Gtr."),
-    ("bass-guitar", "Bass Guitar", "Bass"),
-    ("piano", "Piano", "Pno."),
-    ("harpsichord", "Harpsichord", "Hpsd."),
-    ("accordion", "Accordion", "Acc."),
-    ("electric-piano", "Electric Piano", "E. Pno."),
-    ("pipe-organ", "Organ", "Org."),
-    ("voice", "Voice", "V."),
-    ("soprano", "Soprano", "S."),
-    ("alto", "Alto", "A."),
-    ("baritone", "Baritone", "Bar."),
-    ("violin", "Violin", "Vln."),
-    ("violoncello", "Violoncello", "Vc."),
-    ("contrabass", "Contrabass", "Cb."),
-];
 thread_local! {
     static SPEAK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -409,14 +447,16 @@ impl Profile {
     /// Name und Kurzname in der gewählten Sprache.
     #[must_use]
     pub fn names(&self) -> (&'static str, &'static str) {
-        let own = SPEAK.get().then(|| ENGLISH.iter().find(|e| e.0 == self.id));
-        own.flatten()
-            .map_or((self.name, self.short), |e| (e.1, e.2))
+        if SPEAK.get() {
+            self.english
+        } else {
+            (self.name, self.short)
+        }
     }
     /// Ob ein Name noch der übliche dieses Instruments ist, in beiden Sprachen.
     #[must_use]
     pub fn goes_by(&self, name: &str) -> bool {
-        self.name == name || ENGLISH.iter().any(|e| e.0 == self.id && e.1 == name)
+        self.name == name || self.english.0 == name
     }
 }
 /// Deutscher Name eines Schlagklangs nach General MIDI.
@@ -442,8 +482,8 @@ pub const fn kin(key: u8) -> u8 {
     }
 }
 
-/// Klangprogramme nach General MIDI, ab null gezählt. Das erste Profil eines
-/// Programms gilt auch umgekehrt.
+/// Übliches Instrument eines Klangprogramms nach General MIDI, ab null
+/// gezählt. Der erste Eintrag gilt.
 const PROGRAMS: &[(&str, u8)] = &[
     ("piano", 0),
     ("electric-piano", 4),
@@ -500,10 +540,7 @@ const PROGRAMS: &[(&str, u8)] = &[
 /// Klangprogramm eines Profils, ohne eigenes gilt das Klavier.
 #[must_use]
 pub fn program(id: &str) -> u8 {
-    if !beats(id).is_empty() {
-        return DRUM_PROGRAM;
-    }
-    PROGRAMS.iter().find(|p| p.0 == id).map_or(0, |p| p.1)
+    profile(id).map_or(0, |p| p.program)
 }
 /// Profil für ein Klangprogramm. `wide` steht für Töne in beiden Händen.
 #[must_use]
@@ -541,7 +578,7 @@ pub fn general_midi(program: u8, wide: bool) -> &'static Profile {
 /// Profil zu einer Kennung.
 #[must_use]
 pub fn profile(id: &str) -> Option<&'static Profile> {
-    PROFILES.iter().find(|p| p.id == id)
+    PROFILES.iter().find(|p| p.id == id || p.also.contains(&id))
 }
 
 fn plain(text: &str) -> String {
@@ -566,20 +603,79 @@ pub fn search(text: &str) -> Vec<&'static Profile> {
         } else if any(&|n| n.contains(&wanted)) {
             Some(2)
         } else {
-            plain(profile.id).contains(&wanted).then_some(3)
+            let mut ids = profile.also.iter().chain([&profile.id]);
+            let own = ids.any(|id| plain(id).contains(&wanted)).then_some(3);
+            // „Holz“ zeigt die ganze Gruppe hinter den eigentlichen Treffern.
+            let group = profile.family.names();
+            let group = [group.0, group.1].map(plain);
+            let group = wanted.len() > 3 && group.iter().any(|g| g.starts_with(&wanted));
+            own.or(group.then_some(4))
         }
     };
     let mut found: Vec<_> = PROFILES
         .iter()
         .filter_map(|p| rank(p).map(|r| (r, p)))
         .collect();
-    found.sort_by_key(|f| f.0);
+    // Bei gleichem Treffer kommt zuerst, was oft gebraucht wird.
+    found.sort_by_key(|f| (f.0, !f.1.common));
     found.into_iter().map(|f| f.1).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// NT13: `proof.tsv` nennt je Kennung die Angaben der Referenz. Jeder
+    /// Unterschied zum eigenen Katalog steht dort ausdrücklich.
+    #[test]
+    fn every_reference_entry_is_compared() {
+        let code = |clef: &StaffClef| match clef {
+            StaffClef::Treble => "T",
+            StaffClef::TrebleDown => "D",
+            StaffClef::Alto => "A",
+            StaffClef::Tenor => "N",
+            StaffClef::Soprano => "S",
+            StaffClef::Mezzo => "M",
+            StaffClef::Baritone => "R",
+            StaffClef::Bass => "B",
+            StaffClef::Drums => "P5",
+            StaffClef::Line => "P1",
+            StaffClef::Tab => "X",
+        };
+        let rows: Vec<Vec<_>> = include_str!("../proof.tsv")
+            .lines()
+            .skip(1)
+            .map(|l| l.split('\t').collect())
+            .collect();
+        assert_eq!(rows.len(), 646);
+        for row in rows {
+            let own = profile(row[0]).unwrap();
+            assert_eq!((own.id, own.name), (row[1], row[2]));
+            let range = |r: (u8, u8)| format!("{}-{}", r.0, r.1);
+            let staves: Vec<_> = own.staves.iter().map(code).collect();
+            let strings: Vec<_> = own.strings.iter().map(u8::to_string).collect();
+            let facts = [
+                ("Zeilen", staves.join(" ")),
+                (
+                    "Transposition",
+                    format!("{},{}", own.transposition.0, own.transposition.1),
+                ),
+                ("Umfang", range(own.comfortable)),
+                ("erweitert", range(own.extended)),
+                ("Klangprogramm", own.program.to_string()),
+                ("Saiten", strings.join("/")),
+            ];
+            let differs = facts.iter().zip(&row[3..9]);
+            let differs = differs.filter(|((_, own), known)| !known.is_empty() && own != *known);
+            let differs: Vec<_> = differs.map(|(own, _)| own.0).collect();
+            let named = if differs.is_empty() {
+                "keiner".to_owned()
+            } else {
+                differs.join(", ")
+            };
+            assert_eq!(named, row[9], "{}", row[0]);
+        }
+    }
 
     #[test]
     fn every_profile_is_consistent_and_listed() {
@@ -589,9 +685,28 @@ mod tests {
             .filter_map(|line| line.strip_prefix("Instrument\t"))
             .collect();
         let mut seen = std::collections::HashSet::new();
-        for p in PROFILES {
+        for p in PROFILES.iter() {
             assert!(listed.contains(p.id), "{} fehlt im Inventar", p.id);
             assert!(seen.insert(p.id), "{} doppelt", p.id);
+            for own in &p.also {
+                assert!(listed.contains(own), "{own} fehlt im Inventar");
+                assert!(seen.insert(own), "{own} doppelt");
+                assert_eq!(profile(own).unwrap().id, p.id);
+            }
+            assert!(!p.name.is_empty() && !p.english.0.is_empty() && !p.english.1.is_empty());
+            assert!(!p.sound.contains(' ') && p.program <= DRUM_PROGRAM);
+            assert_eq!(p.program == DRUM_PROGRAM, !p.beats.is_empty(), "{}", p.id);
+            // Jede leere Saite liegt im klingenden Umfang.
+            for own in &p.strings {
+                assert!(p.extended.0 <= *own && *own < p.extended.1, "{}", p.id);
+            }
+            // Schläge auf einer Linie liegen auf oder direkt an ihr.
+            if p.staves == [StaffClef::Line] {
+                assert!(p.beats.iter().all(|b| (3..=6).contains(&b.position)));
+            }
+            if p.staves.contains(&StaffClef::Tab) {
+                assert!(!p.strings.is_empty(), "{}", p.id);
+            }
             assert!(!p.staves.is_empty() && !p.short.is_empty());
             assert!(p.extended.0 <= p.comfortable.0 && p.comfortable.0 < p.comfortable.1);
             assert!(
@@ -602,6 +717,11 @@ mod tests {
             let (steps, semitones) = p.transposition;
             assert!((semitones * 7 - steps * 12).abs() <= 12, "{}", p.id);
         }
+        // NT13: Jede Kennung des Bestands führt zu einem Profil.
+        assert_eq!(listed.len(), 646);
+        assert_eq!(seen, listed);
+        let names: std::collections::HashSet<_> = PROFILES.iter().map(|p| p.name).collect();
+        assert_eq!(names.len(), PROFILES.len());
         assert!(PROFILES.windows(2).all(|p| p[0].family <= p[1].family));
         for template in TEMPLATES {
             assert!(template.instruments.iter().all(|id| profile(id).is_some()));
@@ -632,5 +752,24 @@ mod tests {
         assert_eq!(search("bass")[0].id, "bass");
         assert_eq!(search("").len(), PROFILES.len());
         assert!(search("zzz").is_empty());
+        // Übliche Instrumente stehen vor seltenen Varianten.
+        for (text, first) in [
+            ("Klarinette", "bb-clarinet"),
+            ("Trompete", "bb-trumpet"),
+            ("Horn", "horn"),
+            ("Cello", "violoncello"),
+            ("Pauken", "timpani"),
+            ("Tuba", "tuba"),
+            ("Krummhorn", "soprano-crumhorn"),
+            ("Flöte", "flute"),
+            ("Gitarre", "guitar-nylon"),
+        ] {
+            assert_eq!(search(text)[0].id, first, "{text}");
+        }
+        // Eine Gruppe zeigt alles, was dazugehört.
+        let brass = PROFILES.iter().filter(|p| p.family == Family::Brass);
+        let found = search("Blech").into_iter();
+        let found = found.filter(|p| p.family == Family::Brass);
+        assert_eq!(found.count(), brass.count());
     }
 }

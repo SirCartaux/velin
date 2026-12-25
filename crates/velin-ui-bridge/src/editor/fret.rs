@@ -1,5 +1,6 @@
 //! Saiten, Bünde und Kapodaster. Der Klang einer Note steht fest, ihre Lage
 //! auf dem Griffbrett folgt daraus. Gespeichert wird nur die gewählte Saite.
+use super::musicxml::Out;
 use super::notes::{Place, Shape, Work};
 use super::*;
 use std::borrow::Cow;
@@ -126,6 +127,37 @@ pub(super) fn tuning(part: &Node) -> Option<(Vec<u8>, u8)> {
     lines.sort_unstable_by(|a, b| b.cmp(a));
     let open = lines.into_iter().map(|l| l.1).collect();
     Some((open, own.number("capo").unwrap_or(0)))
+}
+/// Leere Saiten und Kapodaster einer Tabulatur, die unterste Linie zuerst.
+pub(super) fn write_tuning(out: &mut Out, part: &Instrument) {
+    let Some(own) = strings(part) else { return };
+    let steps = [
+        ("C", 0),
+        ("C", 1),
+        ("D", 0),
+        ("D", 1),
+        ("E", 0),
+        ("F", 0),
+        ("F", 1),
+        ("G", 0),
+        ("G", 1),
+        ("A", 0),
+        ("A", 1),
+        ("B", 0),
+    ];
+    for (i, key) in own.open.iter().rev().enumerate() {
+        let (step, alter) = steps[usize::from(key % 12)];
+        out.open(&format!("staff-tuning line=\"{}\"", i + 1));
+        out.leaf("tuning-step", step);
+        if alter != 0 {
+            out.leaf("tuning-alter", alter);
+        }
+        out.leaf("tuning-octave", i32::from(key / 12) - 1);
+        out.shut("staff-tuning");
+    }
+    if capo(part) > 0 {
+        out.leaf("capo", capo(part));
+    }
 }
 /// Instrument mit so vielen Saiten, wie die Tabulatur Linien hat.
 pub(super) fn guess(part: &Node) -> &'static str {
