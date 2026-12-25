@@ -7060,6 +7060,8 @@ void QtBridgeIntegrationTest::writesTablatureAndStaffLines() {
     QTRY_VERIFY(bench.item(QStringLiteral("stringDown")));
     key(Qt::Key_Down, Qt::ShiftModifier);
     QCOMPARE(strings(whole / 4), QStringLiteral("2/17"));
+    // Das Feld ordnet sich nach dem Wechsel erst neu an.
+    QTest::qWait(150);
     QVERIFY(bench.click(QStringLiteral("stringUp")));
     QTRY_COMPARE(strings(whole / 4), QStringLiteral("1/12"));
     // Kapodaster und Stimmung.
