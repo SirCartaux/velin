@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0113 · MEI Basic:** `editor/mei.rs`, `mei/read.rs`, `mei/write.rs`, `exportMei`. Prüfungen `mei::tests::*`, `exchangesMei`. Gegenprobe mit MuseScore 4.7.8 in beide Richtungen von Hand. Offen: Prüfung gegen das Schema, dafür fehlt die Datei `mei-basic.rng`.
 - **0112 · Freigabekopie und MMC:** `Share.mm`, `shareCopy`, `sharePanel`, `moment`, `machine`. Prüfungen `preparesASharedCopy`, `followsMachineControl`, `outside_times_find_their_place`.
 - **0111 · Erweiterungen:** `Extensions.{h,cpp}`, `extensionPanel`, `extend`, `--extension`. Prüfung `runsExtensions`.
 - **0110 · Abhören:** `velin-audio::listen`, `Listen.mm`, `hearFile`, `heardAll`, `paceHeard`. Prüfungen `listen::tests`, `hearsMelodies`.

@@ -34,6 +34,7 @@ mod look;
 mod lyrics;
 #[cfg(test)]
 mod matrix;
+mod mei;
 mod mensural;
 mod meter;
 mod midi;
@@ -1145,6 +1146,12 @@ impl Editor {
                     velin_format::muse::write_muse(&path, &text, &pictures)?;
                     return Ok(view::Reply::Value(Value::Null));
                 }
+                let kind = path.extension().unwrap_or_default();
+                if kind.eq_ignore_ascii_case("mei") {
+                    let (text, lost) = mei::export(self.session.document())?;
+                    velin_format::xml::write_music_xml(&path, &text)?;
+                    return Ok(view::Reply::Value(json!({"lost": lost})));
+                }
                 let text = musicxml::export(self.session.document())?;
                 velin_format::xml::write_music_xml(&path, &text)?;
                 Value::Null
@@ -1260,7 +1267,11 @@ fn foreign(path: &std::path::Path, take: musicxml::Take) -> Result<(Editor, Vec<
         let name = path.file_stem().unwrap_or_default().to_string_lossy();
         midi::import(&file, &name)
     } else {
-        musicxml::import_with(&velin_format::xml::read_music_xml(path)?, take)
+        let root = velin_format::xml::read_music_xml(path)?;
+        match root.name.as_str() {
+            "mei" => mei::import(&root, take),
+            _ => musicxml::import_with(&root, take),
+        }
     }
 }
 impl Editor {

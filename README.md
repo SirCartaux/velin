@@ -248,10 +248,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `velin --extension velin.verdoppeln:oben --export neu.velin alt.velin` | Führt einen eingeschalteten Befehl ohne Fenster auf eine Kopie aus. |
 | `/teilen` | Legt einen neuen Ordner mit PDF, Vorschaubild, MusicXML, Werkangaben und auf Wunsch Ton (M4A) an. `Senden …` zeigt danach die Ziele des Systems, vorher verlässt nichts diesen Mac. |
 | Tempomenü, MIDI-Tastatur, `Maschinensteuerung (MMC) folgen` | Start, Stopp und Ortswechsel kommen von einem anderen Programm oder Gerät. |
+| Exportieren → „MEI Basic (*.mei)“, Öffnen einer `.mei` | Austausch mit Notenforschung und Verovio. Nach dem Sichern steht in der Meldung, welche Zeichen MEI Basic nicht kennt. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
-| Öffnen | Auch MusicXML (`.musicxml`, `.xml`, `.mxl`), MuseScore ab Fassung 3 (`.mscz`, `.mscx`) und MIDI (`.mid`, `.kar`). Gesangstext steht danach als Silben unter der passenden Stimme. Ein Bericht nennt, was nicht übernommen wurde. Die Quelldatei bleibt unverändert. |
+| Öffnen | Auch MusicXML (`.musicxml`, `.xml`, `.mxl`), MuseScore ab Fassung 3 (`.mscz`, `.mscx`), MEI (`.mei`) und MIDI (`.mid`, `.kar`). Gesangstext steht danach als Silben unter der passenden Stimme. Ein Bericht nennt, was nicht übernommen wurde. Die Quelldatei bleibt unverändert. |
 | Mischer, Knopf unter dem Namen eines Zugs | Klang von Vélin oder ein installiertes Audio-Unit-Instrument wählen. „Fenster öffnen“ zeigt die Regler des Instruments. VST3 fehlt noch. |
 | Mischer, Regler „Hall“ | Anteil des Instruments am Hall. Der Zug „Hall“ regelt den Raum insgesamt. Doppelklick stellt bei jedem Regler die Vorgabe her. |
 | Export | PDF, SVG, PNG mit 300 dpi und durchsichtigem Grund, WAV mit 24 oder 16 Bit, MusicXML, MXL und MIDI |

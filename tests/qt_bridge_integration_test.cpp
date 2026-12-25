@@ -128,6 +128,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void runsExtensions();
     void preparesASharedCopy();
     void followsMachineControl();
+    void exchangesMei();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -9745,7 +9746,16 @@ void QtBridgeIntegrationTest::preparesASharedCopy() {
     QVERIFY(bench.click(QStringLiteral("share-sound")));
     QTest::qWait(100);
     bench.shoot("choice");
-    const auto before = bench.send({{"op", "state"}});
+    // Der Inhalt des Stücks als Datei, zum Vergleich vor und nach der Kopie.
+    QTemporaryDir aside;
+    const auto piece = [&](const char* name) {
+        const auto path = aside.filePath(QString::fromUtf8(name));
+        bench.send({{"op", "musicxml"}, {"path", path}});
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const auto before = piece("vorher.musicxml");
+    QVERIFY(before.size() > 1000);
     const auto create = [&] {
         QMetaObject::invokeMethod(panel, "create", Q_RETURN_ARG(QVariant, done),
                                   Q_ARG(QVariant, QUrl::fromLocalFile(folder.path())));
@@ -9782,8 +9792,7 @@ void QtBridgeIntegrationTest::preparesASharedCopy() {
     QCOMPARE(preview.pixelColor(2, 2), QColor(Qt::white));
     // Nichts verrät, wo das Stück liegt, und das Stück bleibt unverändert.
     QVERIFY(!content("Lied- für-dich.mxl").contains(QDir::homePath().toUtf8()));
-    QCOMPARE(bench.send({{"op", "state"}})[QStringLiteral("events")],
-             before[QStringLiteral("events")]);
+    QCOMPARE(piece("nachher.musicxml"), before);
     bench.shoot("shared");
     QVERIFY(bench.item(QStringLiteral("shareSend")));
     // Ein zweites Mal entsteht daneben ein neuer Ordner.
@@ -9826,6 +9835,37 @@ void QtBridgeIntegrationTest::followsMachineControl() {
     QCOMPARE(window->property("playedFrom").toInt(), 6 * quarter);
     emit bench.bridge.midiMachine(1, 0);
     QVERIFY(!window->property("playing").toBool());
+}
+void QtBridgeIntegrationTest::exchangesMei() {
+    Bench bench;
+    bench.send({{"op", "create"}, {"count", 4}, {"meter", "4/4"}, {"title", "Austausch"}});
+    for (int i = 0; i < 4; ++i)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", i * 5040}, {"pitch", 7 + i}, {"length", -2}});
+    bench.send({{"op", "grip"}, {"staff", 0}, {"slot", 0}, {"text", "x32010"}});
+    QVERIFY(bench.open());
+    QTemporaryDir folder;
+    const auto path = folder.filePath(QStringLiteral("Austausch.mei"));
+    QVariant done;
+    QMetaObject::invokeMethod(bench.window, "exportMei", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, path));
+    QVERIFY(done.toBool());
+    QCOMPARE(bench.window->property("warning").toString(),
+             QStringLiteral("MEI gespeichert. Darin fehlen Griffbilder: 1."));
+    // Ohne Fenster in ein anderes Format und zurück.
+    const auto other = folder.filePath(QStringLiteral("Austausch.musicxml"));
+    const auto again = folder.filePath(QStringLiteral("Zurück.mei"));
+    QCOMPARE(std::get<0>(order({QStringLiteral("--export=") + other, path})), 0);
+    QCOMPARE(std::get<0>(order({QStringLiteral("--export=") + again, other})), 0);
+    bench.send({{"op", "import"}, {"path", again}});
+    const auto last = folder.filePath(QStringLiteral("Zuletzt.musicxml"));
+    bench.send({{"op", "musicxml"}, {"path", last}});
+    const auto content = [](const QString& name) {
+        QFile file(name);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    QCOMPARE(content(other).count("<step>"), 4);
+    QCOMPARE(content(last), content(other));
 }
 void QtBridgeIntegrationTest::filmsTheScore() {
 #ifdef Q_OS_MACOS

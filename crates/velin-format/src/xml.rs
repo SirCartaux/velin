@@ -15,6 +15,16 @@ pub struct Node {
     /// Kinder in Dateireihenfolge.
     pub children: Vec<Node>,
     text: String,
+    /// Stelle im Text, an der jedes gelesene Kind steht.
+    splits: Vec<usize>,
+}
+/// Ein Stück gemischten Inhalts.
+#[derive(Clone, Copy, Debug)]
+pub enum Piece<'a> {
+    /// Text zwischen zwei Elementen, mit allem Leerraum.
+    Text(&'a str),
+    /// Element an seiner Stelle.
+    Child(&'a Node),
 }
 impl Node {
     /// Element ohne Attribute und Text.
@@ -41,6 +51,23 @@ impl Node {
     #[must_use]
     pub fn raw(&self) -> &str {
         &self.text
+    }
+    /// Text und Kinder in der Folge der Datei.
+    #[must_use]
+    pub fn mixed(&self) -> Vec<Piece<'_>> {
+        let mut all = Vec::new();
+        let mut from = 0;
+        for (child, &at) in self.children.iter().zip(&self.splits) {
+            if at > from {
+                all.push(Piece::Text(&self.text[from..at]));
+            }
+            all.push(Piece::Child(child));
+            from = at;
+        }
+        if from < self.text.len() {
+            all.push(Piece::Text(&self.text[from..]));
+        }
+        all
     }
     /// Erstes Kind dieses Namens.
     #[must_use]
@@ -158,8 +185,10 @@ pub fn parse(source: &str) -> Result<Node, String> {
                     return Err("Die Elemente der Datei passen nicht zusammen.".into());
                 }
                 let parent = stack.last_mut().ok_or("Beschädigte Datei")?;
+                parent.splits.push(parent.text.len());
                 parent.children.push(done);
             } else if let Some(tag) = tag.strip_suffix('/') {
+                top.splits.push(top.text.len());
                 top.children.push(open(tag)?);
             } else {
                 if stack.len() > DEPTH {
@@ -275,6 +304,19 @@ mod tests {
         assert_eq!(root.value("b"), Some("Grün & blau"));
         assert_eq!((root.all("b").count(), root.text()), (2, "<x>"));
         assert_eq!(escape("a<\"b\"&"), "a&lt;&quot;b&quot;&amp;");
+    }
+    #[test]
+    fn mixed_content_keeps_its_order() {
+        let root = parse("<a>vor <b>x</b> zwischen <c/>nach</a>").unwrap();
+        let all: Vec<_> = root
+            .mixed()
+            .iter()
+            .map(|p| match p {
+                Piece::Text(text) => (*text).to_owned(),
+                Piece::Child(node) => format!("[{}]", node.name),
+            })
+            .collect();
+        assert_eq!(all, ["vor ", "[b]", " zwischen ", "[c]", "nach"]);
     }
     #[test]
     fn damaged_files_are_refused() {

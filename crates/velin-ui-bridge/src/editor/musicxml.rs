@@ -44,7 +44,7 @@ const SIGNS: [(&str, &str, &str); 19] = [
     ("ornaments", "inverted-turn", "turn-inverted"),
 ];
 const DYNAMICS: [&str; 10] = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp"];
-const KINDS: [(&str, &str); 22] = [
+pub(super) const KINDS: [(&str, &str); 22] = [
     ("major", ""),
     ("minor", "m"),
     ("dominant", "7"),
@@ -221,7 +221,7 @@ fn value(ticks: usize) -> Option<(i8, u8)> {
         .find(|&(n, dotted)| TickGrid::value(n, dotted) == Ok(ticks))
 }
 /// Zerlegt eine Länge in möglichst große Werte.
-fn split(mut ticks: usize) -> Option<Vec<(i8, u8, usize)>> {
+pub(super) fn split(mut ticks: usize) -> Option<Vec<(i8, u8, usize)>> {
     let mut parts = Vec::new();
     while ticks > 0 {
         let all = (TickGrid::SHORTEST..=TickGrid::LONGEST).flat_map(|n| [(n, 0), (n, 1)]);
@@ -1336,6 +1336,25 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         };
                         let text = MarkParameters::Text(own.text());
                         work.mark(MarkKind::TempoLine, anchor, MarkScope::Default, text)?;
+                        continue;
+                    }
+                    // Worte wie „Allegro“ nennen ihr Tempo schon selbst.
+                    let spoken = rich::gather(node, fonts::Style::Bold);
+                    let change = velin_playback::tempo::parse(&spoken).and_then(|m| m.change());
+                    let whole = match (change, tempo) {
+                        (Some(velin_playback::tempo::Change::Rate(own)), Some(tempo)) => {
+                            (own - tempo as f64).abs() < 1.
+                        }
+                        (Some(velin_playback::tempo::Change::Rate(_)), None) | (None, _) => false,
+                        (Some(_), tempo) => {
+                            tempo.is_none() && node.attribute("placement") != Some("below")
+                        }
+                    };
+                    let plain = |t: &Node| matches!(t.name.as_str(), "words" | "symbol");
+                    let mut kinds = node.all("direction-type").flat_map(|t| &t.children);
+                    if whole && kinds.all(plain) {
+                        let text = MarkParameters::Text(spoken);
+                        work.mark(MarkKind::Tempo, anchor, MarkScope::Default, text)?;
                         continue;
                     }
                     if let Some(tempo) = tempo {
@@ -2567,6 +2586,15 @@ impl Out {
         self.0.push_str(text);
         self.0.push('\n');
     }
+    /// Beginnt ein Element, das `shut` beendet.
+    pub(super) fn open(&mut self, tag: &str) {
+        self.line(&format!("<{tag}>"));
+        self.1 += 1;
+    }
+    pub(super) fn shut(&mut self, name: &str) {
+        self.1 -= 1;
+        self.line(&format!("</{name}>"));
+    }
     pub(super) fn leaf(&mut self, name: &str, value: impl std::fmt::Display) {
         let end = name.split(' ').next().unwrap_or(name);
         self.line(&format!("<{name}>{}</{end}>", escape(&value.to_string())));
@@ -2576,12 +2604,9 @@ impl Out {
         tag: &str,
         body: impl FnOnce(&mut Self) -> Result<()>,
     ) -> Result<()> {
-        self.line(&format!("<{tag}>"));
-        self.1 += 1;
+        self.open(tag);
         body(self)?;
-        self.1 -= 1;
-        let name = tag.split(' ').next().unwrap_or(tag);
-        self.line(&format!("</{name}>"));
+        self.shut(tag.split(' ').next().unwrap_or(tag));
         Ok(())
     }
 }

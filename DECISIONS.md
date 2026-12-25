@@ -935,6 +935,15 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Die Kopie liegt immer in einem neuen Ordner. Der Ton trägt Titel, Komponist und Rechte.
 - MMC ist zunächst aus. Verstanden werden Stopp, Start, Pause und Ortswechsel mit Bildrate. Beginnt das andere Programm bei einer Stunde, wird sie abgezogen. Der Cursor rastet auf Zweiunddreißigstel, bei Wiederholungen zählt die gespielte Zeit, weiter geht es dann vom ersten Durchgang.
 
+## DEC-0113 · MEI Basic läuft über MusicXML
+
+- Beide Richtungen gehen über den Baum von MusicXML. So gelten dieselben Regeln, und jede spätere Verbesserung dort wirkt auch hier. Im Baum merkt sich der Leser jetzt die Folge von Text und Elementen.
+- Nach dem Schreiben liest Vélin die Datei wieder und vergleicht die Zeichen. Was fehlt, nennt die Meldung, ohne dass eine eigene Liste gepflegt werden muss. Mit fehlen können Griffbilder, Generalbass, Harfenpedale, Techniklinien und freie Symbole. Freie Vorzeichnungen und Kopfformen gehen ebenfalls nicht mit, sie stehen nicht in der Meldung.
+- Unter einer Oktavierung steht die geschriebene Lage in `oct` und die klingende in `oct.ges`.
+- Rücksicht auf MuseScore 4.7.8, das bei gültigem MEI sonst hängt oder ablehnt: kein `rend` in `dir` und `dynam` (der Schnitt steht im Typ, gemischte Auszeichnung wird einheitlich), Sprungziele wie „al Coda“ nur im Text, mehrtaktige Faulenzer ausgeschrieben, Tremoli mit Kennung.
+- Gelesen werden auch übliche Kurzformen des vollen MEI: `tie`, `slur`, `accid` und `artic` als Attribut, `key.sig`, Lesarten und Mehrtaktpausen.
+- Nebenbei: Tempoworte wie „Allegro“ bleiben beim MusicXML-Import ein Zeichen und werden nicht mehr zu Zahl und Wort.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

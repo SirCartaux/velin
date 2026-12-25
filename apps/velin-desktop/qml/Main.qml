@@ -2105,6 +2105,12 @@ Window {
         brailleWriting=false; brailleState=null; brailleSteps=[]
     }
     function sendAllQuiet(list) { return !list.length || send(list.length===1 ? list[0]:{op:"each",list:list}) }
+    // MEI Basic kennt nicht jedes Zeichen. Was fehlt, steht in der Meldung.
+    function exportMei(path) {
+        const got=JSON.parse(velinBridge.request(JSON.stringify({op:"musicxml",path:path})))
+        warning=got.error ?? (got.lost.length ? "MEI gespeichert. Darin fehlen "+got.lost.join(", ")+".":"MEI gespeichert.")
+        return !got.error
+    }
     function exportBraille(path) {
         const reply=JSON.parse(velinBridge.request(JSON.stringify({op:"brf",path:path})))
         if(reply.error){warning=reply.error;return false}
@@ -2324,7 +2330,7 @@ Window {
 
     FileDialog {
         id: openDialog
-        nameFilters: ["Noten (*.velin *.musicxml *.xml *.mxl *.mscz *.mscx *.mid *.midi *.kar)"]
+        nameFilters: ["Noten (*.velin *.musicxml *.xml *.mxl *.mscz *.mscx *.mei *.mid *.midi *.kar)"]
         onAccepted: root.openFile(velinBridge.localPath(selectedFile))
     }
     // Offener Projektordner, zum Beispiel für eine Versionsverwaltung.
@@ -2364,8 +2370,8 @@ Window {
     FileDialog {
         id: exportDialog
         fileMode: FileDialog.SaveFile
-        defaultSuffix: ["pdf","svg","png","wav","wav","flac","flac","m4a","mp4","mp4","musicxml","mxl","mscz","mscx","mid","brf"][selectedNameFilter.index] || "pdf"
-        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Bilder mit 300 dpi (*.png)","Audio, 24 Bit (*.wav)","Audio, 16 Bit (*.wav)","FLAC, 24 Bit (*.flac)","FLAC, 16 Bit (*.flac)","AAC, 256 kbit/s (*.m4a)","Video, rollende Seiten (*.mp4)","Video, laufende Zeile (*.mp4)","MusicXML (*.musicxml)","MusicXML, komprimiert (*.mxl)","MuseScore (*.mscz)","MuseScore, unkomprimiert (*.mscx)","MIDI (*.mid)","Musikbraille (*.brf)"]
+        defaultSuffix: ["pdf","svg","png","wav","wav","flac","flac","m4a","mp4","mp4","musicxml","mxl","mscz","mscx","mei","mid","brf"][selectedNameFilter.index] || "pdf"
+        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Bilder mit 300 dpi (*.png)","Audio, 24 Bit (*.wav)","Audio, 16 Bit (*.wav)","FLAC, 24 Bit (*.flac)","FLAC, 16 Bit (*.flac)","AAC, 256 kbit/s (*.m4a)","Video, rollende Seiten (*.mp4)","Video, laufende Zeile (*.mp4)","MusicXML (*.musicxml)","MusicXML, komprimiert (*.mxl)","MuseScore (*.mscz)","MuseScore, unkomprimiert (*.mscx)","MEI Basic (*.mei)","MIDI (*.mid)","Musikbraille (*.brf)"]
         onAccepted: {
             const path=velinBridge.localPath(selectedFile)
             if(/\.(musicxml|xml|mxl)$/i.test(path)){
@@ -2373,6 +2379,7 @@ Window {
                 return
             }
             if(/\.brf$/i.test(path)){root.exportBraille(path);return}
+            if(/\.mei$/i.test(path)){root.exportMei(path);return}
             if(/\.msc[zx]$/i.test(path)){
                 if(root.send({op:"musicxml",path:path}))root.warning="Für MuseScore gespeichert."
                 return

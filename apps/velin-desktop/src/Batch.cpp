@@ -136,7 +136,7 @@ class Work {
             ask(with("save", place));
         } else if (kind == QStringLiteral("musicxml") || kind == QStringLiteral("mxl") ||
                    kind == QStringLiteral("xml") || kind == QStringLiteral("mscz") ||
-                   kind == QStringLiteral("mscx")) {
+                   kind == QStringLiteral("mscx") || kind == QStringLiteral("mei")) {
             ask(with("musicxml", place));
         } else if (kind == QStringLiteral("mid") || kind == QStringLiteral("midi")) {
             ask(with("midi", place));
@@ -289,10 +289,12 @@ bool Batch::wanted(const QStringList& arguments) {
 int Batch::run(const QStringList& arguments, QTextStream& out, QTextStream& err,
                const QString& extensions) {
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral(
-        "Vélin ohne Fenster. Eingaben: .velin, .musicxml, .mxl, .mscz, .mscx, .mid und .kar.\n"
-        "Ausgaben: .pdf, .svg, .png, .musicxml, .mxl, .mscz, .mscx, .mid, .velin, .wav, .flac und "
-        ".m4a. Musikbraille: .brf."));
+    parser.setApplicationDescription(
+        QStringLiteral("Vélin ohne Fenster. Eingaben: .velin, .musicxml, .mxl, .mscz, .mscx, .mei, "
+                       ".mid und .kar.\n"
+                       "Ausgaben: .pdf, .svg, .png, .musicxml, .mxl, .mscz, .mscx, .mei, .mid, "
+                       ".velin, .wav, .flac und "
+                       ".m4a. Musikbraille: .brf."));
     const auto value = [](const char* name, const char* help, const char* kind) {
         return QCommandLineOption(QString::fromLatin1(name), QString::fromUtf8(help),
                                   QString::fromUtf8(kind));
