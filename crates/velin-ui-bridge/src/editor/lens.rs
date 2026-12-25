@@ -226,6 +226,10 @@ impl Editor {
             return Ok(request);
         };
         let op = request["op"].as_str().unwrap_or("").to_owned();
+        // Braille überträgt genau, was das Fenster zeigt.
+        if op == "braille" {
+            return Ok(request);
+        }
         let shown = self.lens.staves(score);
         let gaps = shown.windows(2).any(|w| w[1] != w[0] + 1);
         let voice = self.lens.voice(score);

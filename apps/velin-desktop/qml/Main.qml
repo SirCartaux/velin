@@ -5,6 +5,7 @@ import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Templates as T
 import "Acts.js" as Acts
+import "Braille.js" as Braille
 
 Window {
     id: root
@@ -466,7 +467,7 @@ Window {
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
-            properties:toggleProperties,palettes:()=>{palettesOpen=!palettesOpen},mixer:()=>{mixerOpen=!mixerOpen},pages:()=>{pagesOpen=!pagesOpen},timeline:()=>{timeOpen=!timeOpen},piano:()=>{pianoOpen=!pianoOpen},ensemble:()=>ensembleDialog.open(),about:()=>aboutDialog.open(),page:()=>pageDialog.open(),animation:()=>{reduce=!reduce},theme:()=>{scheme=dark ? "light":"dark"},full:toggleFull
+            properties:toggleProperties,palettes:()=>{palettesOpen=!palettesOpen},mixer:()=>{mixerOpen=!mixerOpen},pages:()=>{pagesOpen=!pagesOpen},timeline:()=>{timeOpen=!timeOpen},piano:()=>{pianoOpen=!pianoOpen},braille:openBraille,ensemble:()=>ensembleDialog.open(),about:()=>aboutDialog.open(),page:()=>pageDialog.open(),animation:()=>{reduce=!reduce},theme:()=>{scheme=dark ? "light":"dark"},full:toggleFull
         }[id]
         if(doing)doing()
     }
@@ -1965,6 +1966,86 @@ Window {
         enterKeys()
         pressedKeys=writing ? {slot:at,keys:keys}:{slot:-1,keys:[]}
     }
+    // Musikbraille: Zellen der Takte um den Cursor und Eingabe mit sechs Punkten.
+    property bool brailleOpen: false
+    property bool brailleWriting: false
+    readonly property bool brailleShown: brailleOpen && !proof
+    readonly property int brailleHeight: brailleShown ? 96:0
+    /// Stand der Eingabe und die Schritte davor für ⌫.
+    property var brailleState: null
+    property var brailleSteps: []
+    readonly property bool brailleHere: !!brailleState && brailleState.slot===slot && brailleState.voice===voice && brailleState.staff===staff
+    readonly property int brailleBar: brailleHere ? brailleState.bar:barOf(Math.max(0,Math.min(slot,stateData.end-1)))
+    readonly property bool brailleRange: rangeEnd>slot
+    readonly property int brailleFrom: brailleRange ? barOf(slot):brailleBar-brailleBar%4
+    readonly property int brailleTo: Math.min(stateData.bars.length,brailleRange ? barOf(rangeEnd)+1:brailleFrom+4)
+    readonly property var brailleLine: brailleShown ? readBraille(stateData,staff,brailleFrom,brailleTo):({cells:"",slots:[],missing:[],upward:false})
+    /// Zellen des gewählten Einsatzes, Anfang und Ende.
+    readonly property var brailleSpan: {
+        const own=brailleLine.slots, from=own.indexOf(slot)
+        if(from<0)return [-1,-1]
+        let to=from
+        while(to<own.length && (own[to]===slot || brailleRange && own.lastIndexOf(rangeEnd)>=to))++to
+        return [from,to]
+    }
+    function readBraille(state,line,from,to) {
+        const reply=JSON.parse(velinBridge.request(JSON.stringify({op:"braille",staff:line,slot:barStart(from),end:barStart(to)})))
+        return reply.error ? {cells:"",slots:[],missing:[],upward:false,error:reply.error}:reply
+    }
+    function brailleTell(text) { warning=text; area.tell(text) }
+    function openBraille() {
+        brailleOpen=!brailleOpen
+        if(brailleShown)Qt.callLater(()=>brailleCells.forceActiveFocus())
+        else {endBraille();area.forceActiveFocus()}
+    }
+    function brailleView() {
+        return {staff:staff,upward:brailleLine.upward,bars:stateData.bars.length,start:barStart,
+            empty:(from,to,v)=>!stateData.events.some(e=>e.staff===staff && e.voice===v && e.slot>=from && e.slot<to)}
+    }
+    function brailleAt(state) { brailleState=Object.assign({},state,{staff:staff}); voice=state.voice; slot=state.slot }
+    // Eine Zelle der Eingabe, 0 ist der Leerraum.
+    function brailleCell(cell) {
+        if(playing)stopPlayback()
+        if(kit){brailleTell("Schlagzeug lässt sich nicht in Braille eingeben.");return}
+        if(rangeEnd>slot)rangeEnd=-1
+        if(!brailleHere){brailleSteps=[];brailleAt(Braille.fresh(slot,barOf(Math.max(0,Math.min(slot,stateData.end-1))),voice,step))}
+        for(const next of Braille.feed(brailleState,cell,brailleView())) {
+            const before=Object.assign({},brailleState,{pend:""})
+            if(next.problem){brailleAt(next.state);brailleTell(next.problem);return}
+            const list=next.list
+            if(list.length && !send(list.length===1 ? list[0]:{op:"each",list:list})){const why=warning;brailleAt(Object.assign(before,{tie:false}));brailleTell(why);return}
+            if(next.say)brailleSteps=brailleSteps.concat([{before:before,sent:list.length>0,after:stateData}])
+            brailleAt(next.state)
+            if(next.say)brailleTell(next.say)
+            const last=next.state.last
+            if(last && !last.rest){step=last.pitch;if(preview && list.some(l=>l.op==="insert" && l.pitch!==null))velinBridge.play(last.slot,1,staff)}
+        }
+        Qt.callLater(keepVisible)
+    }
+    function brailleBack() {
+        if(brailleHere && brailleState.pend){brailleAt(Object.assign({},brailleState,{pend:brailleState.pend.slice(0,-1)}));return}
+        const last=brailleHere ? brailleSteps[brailleSteps.length-1]:null
+        if(!last || last.sent && last.after!==stateData){brailleSteps=[];brailleTell("Weiter zurück geht es mit ⌘Z.");return}
+        if(last.sent && !send({op:"undo"}))return
+        const rest=brailleSteps.slice(0,-1)
+        // Nach dem Zurücknehmen ist der neue Stand der des Schritts davor.
+        if(last.sent)for(const s of rest)s.after=stateData
+        brailleSteps=rest
+        brailleAt(last.before)
+        brailleTell("Zurückgenommen")
+    }
+    // Ein Bogen aus einzelnen Zeichen entsteht spätestens am Ende der Eingabe.
+    function endBraille() {
+        if(brailleHere)sendAllQuiet(Braille.finish(brailleState,brailleView()))
+        brailleWriting=false; brailleState=null; brailleSteps=[]
+    }
+    function sendAllQuiet(list) { return !list.length || send(list.length===1 ? list[0]:{op:"each",list:list}) }
+    function exportBraille(path) {
+        const reply=JSON.parse(velinBridge.request(JSON.stringify({op:"brf",path:path})))
+        if(reply.error){warning=reply.error;return false}
+        warning="Musikbraille gespeichert, "+(reply.pages===1 ? "eine Seite":reply.pages+" Seiten")+"."+(reply.missing.length ? " Nicht enthalten: "+reply.missing.join(", ")+".":"")
+        return true
+    }
     function padNear(l,pitch) {
         const pads=frame.staves[l].kit.pads.filter(p=>!p.hidden)
         const far=p=>Math.abs(p.height-pitch)-(lastHit.ids.includes(p.id) ? 0.5:0)
@@ -2122,14 +2203,14 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning="Hier lässt sich kein weiteres Fenster öffnen."
     }
-    readonly property var habits: ({contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
         // Ältere Einstellungen kennen nur Hell und Dunkel.
         scheme=own.scheme ?? (own.dark ? "dark":scheme); whitePaper=own.whitePaper ?? whitePaper
         contrast=own.contrast ?? contrast; mixerApart=own.mixerApart ?? mixerApart; mixerSpot=own.mixerSpot ?? mixerSpot
-        english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; taking=own.taking ?? taking; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen
+        english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; taking=own.taking ?? taking; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen; brailleOpen=own.braille ?? brailleOpen
         reduce=own.reduce ?? reduce; remind=own.remind ?? remind; zoom=own.zoom ?? zoom
         if(followings.some(f=>f[1]===own.follow))follow=own.follow
         preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; recordCount=own.recordCount ?? recordCount; if(rasters.some(r=>r[1]===own.raster))raster=own.raster; speed=own.speed ?? speed
@@ -2157,7 +2238,7 @@ Window {
     }
     /// Alles auf Anfang. Werke, Vorlagen und Sicherungen liegen woanders.
     function resetHabits() {
-        scheme="light"; contrast="system"; mixerApart=false; mixerSpot=[]; dark=false; whitePaper=false; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false
+        scheme="light"; contrast="system"; mixerApart=false; mixerSpot=[]; dark=false; whitePaper=false; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false; brailleOpen=false
         reduce=false; remind=true; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
@@ -2212,14 +2293,15 @@ Window {
     FileDialog {
         id: exportDialog
         fileMode: FileDialog.SaveFile
-        defaultSuffix: ["pdf","svg","png","wav","wav","flac","flac","m4a","mp4","mp4","musicxml","mxl","mscz","mscx","mid"][selectedNameFilter.index] || "pdf"
-        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Bilder mit 300 dpi (*.png)","Audio, 24 Bit (*.wav)","Audio, 16 Bit (*.wav)","FLAC, 24 Bit (*.flac)","FLAC, 16 Bit (*.flac)","AAC, 256 kbit/s (*.m4a)","Video, rollende Seiten (*.mp4)","Video, laufende Zeile (*.mp4)","MusicXML (*.musicxml)","MusicXML, komprimiert (*.mxl)","MuseScore (*.mscz)","MuseScore, unkomprimiert (*.mscx)","MIDI (*.mid)"]
+        defaultSuffix: ["pdf","svg","png","wav","wav","flac","flac","m4a","mp4","mp4","musicxml","mxl","mscz","mscx","mid","brf"][selectedNameFilter.index] || "pdf"
+        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Bilder mit 300 dpi (*.png)","Audio, 24 Bit (*.wav)","Audio, 16 Bit (*.wav)","FLAC, 24 Bit (*.flac)","FLAC, 16 Bit (*.flac)","AAC, 256 kbit/s (*.m4a)","Video, rollende Seiten (*.mp4)","Video, laufende Zeile (*.mp4)","MusicXML (*.musicxml)","MusicXML, komprimiert (*.mxl)","MuseScore (*.mscz)","MuseScore, unkomprimiert (*.mscx)","MIDI (*.mid)","Musikbraille (*.brf)"]
         onAccepted: {
             const path=velinBridge.localPath(selectedFile)
             if(/\.(musicxml|xml|mxl)$/i.test(path)){
                 if(root.send({op:"musicxml",path:path}))root.warning="MusicXML gespeichert."
                 return
             }
+            if(/\.brf$/i.test(path)){root.exportBraille(path);return}
             if(/\.msc[zx]$/i.test(path)){
                 if(root.send({op:"musicxml",path:path}))root.warning="Für MuseScore gespeichert."
                 return
@@ -5622,6 +5704,7 @@ Window {
         if(input==="übersicht" || input==="seiten"){commands.close();pagesOpen=!pagesOpen;if(pagesOpen && seamless)warning="Die Seitenübersicht erscheint in der Seitenansicht.";return}
         if(input==="zeitachse"){commands.close();timeOpen=!timeOpen;return}
         if(input==="fenster"){commands.close();openWindow();return}
+        if(input==="braille" || input==="musikbraille" || input==="braillezeile"){commands.close();openBraille();return}
         if(input==="klavier"){commands.close();pianoOpen=!pianoOpen;if(pianoOpen && kit)warning="Das Klavier erscheint bei Zeilen mit Tonhöhen.";return}
         if(input==="einstellungen"){commands.close();Qt.callLater(settingsDialog.open);return}
         if(input==="pads" || input==="set"){
@@ -7099,7 +7182,7 @@ Window {
         readonly property int side: 148
         readonly property int metas: root.timeFolded ? 0:root.timeMeta.length
         width: parent.width; height: Math.min(250,56+(metas+root.timeRows.length)*rowHeight+14)
-        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight; z: 1
+        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight-root.brailleHeight; z: 1
         visible: root.timeOpen && !root.proof
         color: root.surface
         Rectangle { width: parent.width; height: 1; color: root.separator }
@@ -7458,6 +7541,113 @@ Window {
             }
         }
     }
+    Rectangle {
+        id: braillePanel
+        objectName: "braillePanel"
+        x: 0; z: 1
+        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight
+        width: parent.width; height: root.brailleHeight
+        visible: root.brailleShown
+        color: root.surface
+        Rectangle { width: parent.width; height: 1; color: root.separator }
+        MouseArea { anchors.fill: parent }
+        Text {
+            objectName: "brailleHint"
+            x: 16; width: parent.width-200; height: 34; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; color: root.muted; font.pixelSize: 13
+            text: root.brailleWriting ? "F D S und J K L sind die Punkte 1 bis 6   ·   Leertaste nächster Takt   ·   ⌫ zurück"+(root.brailleHere && root.brailleState.pend ? "   ·   "+Braille.shown(root.brailleState.pend):"")
+                :root.brailleLine.error || brailleCells.where+(root.brailleLine.missing.length ? "   ·   ohne "+root.brailleLine.missing.join(", "):"")
+        }
+        Row {
+            anchors.right: parent.right; anchors.rightMargin: 8; y: 2; spacing: 2
+            Tool { objectName:"brailleWrite"; text:"Eingabe"; hint:"Mit sechs Punkten schreiben (Return)"; chosen:root.brailleWriting; onClicked:{brailleCells.toggle();brailleCells.forceActiveFocus()} }
+            Tool { text:"×"; hint:"Musikbraille schließen (/braille)"; onClicked:root.openBraille() }
+        }
+        Rectangle { x: 10; y: 36; width: parent.width-20; height: 52; radius: 8; color: root.paper; border.color: brailleCells.activeFocus ? root.ink:root.separator }
+        // Aus der Schriftfamilie des Systems nimmt Qt sonst die mit acht Punkten.
+        FontLoader { id: sixDots; source: root.brailleOpen ? "file:///System/Library/Fonts/Apple%20Braille%20Pinpoint%206%20Dot.ttf":"" }
+        // Ein gewöhnliches Textfeld: Hilfstechnik liest dieselben Zellen und
+        // gibt sie unverändert an eine Braillezeile weiter.
+        TextInput {
+            id: brailleCells
+            objectName: "brailleCells"
+            readonly property string where: (root.brailleTo-root.brailleFrom>1 ? root.barTitle(root.brailleFrom)+" bis "+root.barTitle(root.brailleTo-1).replace("Takt ",""):root.barTitle(root.brailleFrom))+", "+root.lineName(root.staff)
+            property int held: 0
+            property int chord: 0
+            property bool stepping: false
+            x: 16; y: 38; width: parent.width-32; height: 48
+            readOnly: true; clip: true; selectByMouse: false; persistentSelection: true
+            activeFocusOnTab: true
+            font.family: sixDots.status===FontLoader.Ready ? sixDots.font.family:"Apple Braille"; font.pixelSize: 32; verticalAlignment: TextInput.AlignVCenter
+            color: root.ink; selectionColor: root.ink; selectedTextColor: root.surface
+            text: root.brailleLine.cells
+            Accessible.role: Accessible.EditableText
+            Accessible.readOnly: true
+            Accessible.name: "Musikbraille, "+where
+            function mark() {
+                if(stepping)return
+                const own=root.brailleSpan
+                if(own[0]>=0)select(own[1],own[0])
+                else deselect()
+            }
+            function toggle() {
+                if(root.brailleWriting)root.endBraille()
+                else root.brailleWriting=true
+                held=0; chord=0
+            }
+            // Geht zu einer Zelle und wählt ihre Note.
+            function go(cell) {
+                const slots=root.brailleLine.slots
+                if(cell<0 || cell>=slots.length){root.navigate(cell<0 ? -1:1);return}
+                stepping=true
+                if(slots[cell]!==null && slots[cell]!==root.slot || root.rangeEnd>root.slot){
+                    root.rangeEnd=-1; root.release()
+                    if(slots[cell]!==null)root.slot=slots[cell]
+                    root.keepVisible()
+                }
+                stepping=false
+                select(cell+1,cell)
+            }
+            onTextChanged: Qt.callLater(mark)
+            Connections { target: root; function onBrailleSpanChanged() { brailleCells.mark() } }
+            onActiveFocusChanged: { held=0; chord=0 }
+            Keys.onPressed: function(event) {
+                const dots={[Qt.Key_F]:1,[Qt.Key_D]:2,[Qt.Key_S]:4,[Qt.Key_J]:8,[Qt.Key_K]:16,[Qt.Key_L]:32}
+                if(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier | Qt.AltModifier))return
+                event.accepted=true
+                if(root.brailleWriting && dots[event.key]){
+                    if(!event.isAutoRepeat){held|=dots[event.key];chord|=dots[event.key]}
+                }
+                else if(root.brailleWriting && event.key===Qt.Key_Space){if(!event.isAutoRepeat)root.brailleCell(0)}
+                else if(root.brailleWriting && event.key===Qt.Key_Backspace)root.brailleBack()
+                else if(event.key===Qt.Key_Left)go(Math.min(selectionStart,selectionEnd)-1)
+                else if(event.key===Qt.Key_Right)go(selectionEnd>selectionStart ? selectionStart+1:cursorPosition)
+                else if(event.key===Qt.Key_Home)go(0)
+                else if(event.key===Qt.Key_End)go(length-1)
+                else if(event.key===Qt.Key_Up || event.key===Qt.Key_Down)root.selectLine(root.staff+(event.key===Qt.Key_Up ? -1:1))
+                else if(event.key===Qt.Key_Return || event.key===Qt.Key_Enter)toggle()
+                else if(event.key===Qt.Key_Space && !event.isAutoRepeat)root.play(false)
+                else if(event.key===Qt.Key_Escape){if(root.brailleWriting)toggle();else area.forceActiveFocus()}
+                else event.accepted=false
+            }
+            Keys.onReleased: function(event) {
+                const dots={[Qt.Key_F]:1,[Qt.Key_D]:2,[Qt.Key_S]:4,[Qt.Key_J]:8,[Qt.Key_K]:16,[Qt.Key_L]:32}
+                if(event.isAutoRepeat || !dots[event.key] || !held)return
+                event.accepted=true
+                held&=~dots[event.key]
+                if(held || !chord)return
+                const cell=chord
+                chord=0
+                root.brailleCell(cell)
+            }
+            MouseArea {
+                anchors.fill: parent
+                onPressed: function(mouse) {
+                    brailleCells.forceActiveFocus()
+                    brailleCells.go(Math.min(brailleCells.length-1,brailleCells.positionAt(mouse.x,0,TextInput.CursorOnCharacter)))
+                }
+            }
+        }
+    }
     FolderDialog { id:folderDialog; title:"Standardordner wählen"; onAccepted:root.folder=velinBridge.localPath(selectedFolder) }
     MessageDialog {
         id: resetDialog
@@ -7734,7 +7924,7 @@ Window {
     Flickable {
         id: area
         objectName: "scoreArea"
-        x: (root.pagesShown ? pagesPanel.width:0)+(root.palettesShown ? palettePanel.width:0); y: 100; width: parent.width-x-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight-(timePanel.visible ? timePanel.height:0)
+        x: (root.pagesShown ? pagesPanel.width:0)+(root.palettesShown ? palettePanel.width:0); y: 100; width: parent.width-x-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight-root.brailleHeight-(timePanel.visible ? timePanel.height:0)
         Accessible.name: "Noten"
         // Zuletzt angesagter Text.
         property string told: ""

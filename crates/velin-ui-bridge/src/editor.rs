@@ -4,6 +4,7 @@ mod banks;
 mod bars;
 mod beams;
 mod block;
+mod braille;
 mod clean;
 mod clefs;
 mod compare;
@@ -307,6 +308,10 @@ enum Request {
     Text(texts::Text),
     /// Verteilt Silben auf die Noten einer Stimme.
     Lyrics(lyrics::Lyrics),
+    /// Partitur in Musikbraille als BRF-Datei.
+    Brf(braille::Export),
+    /// Braillezellen der gewählten Takte.
+    Braille(braille::Look),
     /// Liedtext einer Stimme in der Schreibweise von LilyPond.
     Lilypond(lyrics::Export),
     /// Setzt Wiederholungen, Klammern und Sprünge.
@@ -598,6 +603,8 @@ pub(crate) struct Editor {
     /// Kopierte Zeichen ohne Noten.
     loan: loan::Loan,
     layout: Vec<velin_layout::MeasureCache>,
+    /// Die gezeigte Partitur in Musikbraille.
+    book: Option<braille::Book>,
     /// Platzbedarf der Takte beim letzten Bild.
     demands: velin_layout::Demands,
     lens: lens::Lens,
@@ -682,6 +689,8 @@ impl Editor {
             | Request::Wishes { .. }
             | Request::Ambitus { .. }
             | Request::Lilypond(_)
+            | Request::Brf(_)
+            | Request::Braille(_)
             | Request::Musicxml { .. }
             | Request::Midi { .. }
             | Request::Folder { .. }
@@ -1158,6 +1167,8 @@ impl Editor {
             }
             Request::Instruments => ensemble::list(self.session.document(), &self.lens),
             Request::Symbols => symbols::list(),
+            Request::Brf(wish) => self.brf(&wish)?,
+            Request::Braille(wish) => self.dots(&wish)?,
             Request::Lilypond(wish) => lyrics::export(&self.session.document().scores[0], &wish)?,
             Request::Pictures { path } => pictures::list(self.session.document(), path.as_deref()),
             Request::Palette {
@@ -1176,6 +1187,7 @@ impl Editor {
                 self.lens = lens::Lens::new(&self.session.document().scores[0], &look)?;
                 self.unfold = rests::Unfold::Nothing;
                 self.layout.clear();
+                self.book = None;
                 return Ok(view::Reply::View(Value::Null));
             }
             Request::Lyrics(text) => {

@@ -472,6 +472,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "velin-accessibility",
  "velin-audio",
  "velin-command",
  "velin-format",

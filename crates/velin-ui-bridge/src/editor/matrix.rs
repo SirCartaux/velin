@@ -5528,3 +5528,93 @@ fn ms123_symbol_and_grip_follow_the_transposition() {
     ok(&mut e, own);
     assert_eq!(found(&mut e, "chord")[0]["value"], "C");
 }
+/// Klavierstück mit Vorzeichen, Bögen, Dynamik, Triole und Bass.
+fn braille_piece() -> Editor {
+    let mut e = new(4, "3/4", &["piano"]);
+    ok(
+        &mut e,
+        json!({"op":"key","first":0,"last":3,"text":"F-Dur","notes":"keep"}),
+    );
+    // F G A | B A G, dann ein Akkord und eine Triole.
+    for (beat, step) in [3, 4, 5, 6, 5, 4].into_iter().enumerate() {
+        put(&mut e, 0, beat * Q, step, -2);
+    }
+    for step in [0, 2, 4] {
+        put(&mut e, 0, 6 * Q, step, -1);
+    }
+    for i in 0..3 {
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":8*Q+i*Q/3,"pitch":7-i,"length":-3,"tuplet":[3,2]}),
+        );
+    }
+    put(&mut e, 1, 0, -11, -1);
+    put(&mut e, 1, 3 * Q, -7, -1);
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":2*Q,"text":"bogen"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"text":"p"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":3*Q,"text":"staccato"}),
+    );
+    e
+}
+#[test]
+fn ms024_braille_shows_the_chosen_bars() {
+    let mut e = braille_piece();
+    let look = |e: &mut Editor, staff: usize, slot: usize, end: usize| {
+        ok(
+            e,
+            json!({"op":"braille","staff":staff,"slot":slot,"end":end}),
+        )
+    };
+    let own = look(&mut e, 0, 0, 6 * Q);
+    assert_eq!(own["ascii"], "<#C4 >P\"]C\\C[ 8W[\\");
+    // Dieselben Zellen als Unicode, wie sie auch eine Braillezeile bekommt.
+    let cells: Vec<char> = own["cells"].as_str().unwrap().chars().collect();
+    assert_eq!(cells.len(), 18);
+    assert_eq!(cells[0], '⠣');
+    assert!(cells.iter().all(|c| ('\u{2800}'..='\u{283f}').contains(c)));
+    // Jede Zelle kennt ihre Note: das dritte Viertel des ersten Takts.
+    assert_eq!(own["slots"][12], 2 * Q);
+    assert_eq!(own["slots"][4], Value::Null);
+    let own = look(&mut e, 0, 6 * Q, 9 * Q);
+    assert_eq!(own["ascii"], "\"R+92.DJI");
+    // Bässe lesen sich von unten, freie Zeit ist eine Pause.
+    let own = look(&mut e, 1, 0, 9 * Q);
+    assert_eq!(own["ascii"], "<#C4 ^QV _NV M");
+    // Nach einer Änderung stimmen die Zellen sofort.
+    ok(&mut e, json!({"op":"erase","staff":0,"slot":3*Q,"pitch":6}));
+    let own = look(&mut e, 0, 3 * Q, 6 * Q);
+    assert_eq!(own["ascii"], "V\"[\\");
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(look(&mut e, 0, 3 * Q, 6 * Q)["ascii"], "8\"W[\\");
+}
+#[test]
+fn ms306_braille_file_aligns_both_hands() {
+    let mut e = braille_piece();
+    let path = std::env::temp_dir().join(format!("{}.brf", id().unwrap()));
+    let reply = ok(&mut e, json!({"op":"brf","path":path}));
+    assert_eq!(reply["pages"], 1);
+    assert_eq!(reply["missing"], json!([]));
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(text.is_ascii() && text.contains("\r\n"));
+    let rows: Vec<&str> = text.lines().collect();
+    assert_eq!(rows[1].trim(), "PR\\FUNG");
+    let top = rows.iter().position(|r| r.starts_with("#A .>")).unwrap();
+    assert_eq!(rows[top], "#A .>'>P\"]C\\C[ 8W[\\ R+92.DJI M<K");
+    assert_eq!(rows[top + 1], "   _> ^QV      _NV  M '''''' M<K");
+    ok(
+        &mut e,
+        json!({"op":"lyrics","staff":0,"slot":0,"text":"la"}),
+    );
+    let reply = ok(&mut e, json!({"op":"brf","path":path}));
+    assert_eq!(reply["missing"], json!(["Liedtext"]));
+    std::fs::remove_file(&path).unwrap();
+}

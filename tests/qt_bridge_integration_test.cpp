@@ -12,6 +12,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreMIDI/CoreMIDI.h>
 #endif
+#include <QAccessible>
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -133,6 +134,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void duplicatesWithSigns();
     void dropsBarRepeats();
     void undocksTheMixer();
+    void readsAlongInBraille();
+    void writesWithSixDots();
     void showsStatesWithoutColour();
     void pastesLilypondLyrics();
     void writesMensurally();
@@ -8731,6 +8734,188 @@ void QtBridgeIntegrationTest::pastesLilypondLyrics() {
     QVERIFY(clipboard->text().contains(QStringLiteral("Mor -- gen -- licht am")));
     QVERIFY(clipboard->text().contains(QStringLiteral("A -- bend -- rot im")));
     clipboard->setText(held);
+}
+
+void QtBridgeIntegrationTest::readsAlongInBraille() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Zellen"},
+                {"ensemble", QJsonArray{"piano"}}});
+    constexpr int quarter = 5040;
+    for (int i = 0; i < 8; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", i * quarter},
+                    {"pitch", i % 5},
+                    {"length", -2}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    const auto low = bench.item(QStringLiteral("scoreArea"))->height();
+    QVERIFY(
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("braille"))));
+    auto* cells = bench.item(QStringLiteral("brailleCells"));
+    QVERIFY(cells);
+    QTRY_VERIFY(cells->hasActiveFocus());
+    QTRY_COMPARE(bench.item(QStringLiteral("scoreArea"))->height(), low - 96);
+    // Zwei gewählte Takte: Das Feld zeigt genau die Zellen des Kerns.
+    window->setProperty("slot", 0);
+    window->setProperty("rangeEnd", 7 * quarter);
+    const auto wanted =
+        bench.send({{"op", "braille"}, {"staff", 0}, {"slot", 0}, {"end", 8 * quarter}});
+    QCOMPARE(wanted[QStringLiteral("ascii")].toString(), QStringLiteral("#D4 \"?:$] \\?:$"));
+    QTRY_COMPARE(cells->property("text").toString(), wanted[QStringLiteral("cells")].toString());
+    // Hilfstechnik und damit eine Braillezeile bekommt dieselben Zeichen.
+    auto* spoken = QAccessible::queryAccessibleInterface(cells);
+    QVERIFY(spoken);
+    QCOMPARE(spoken->text(QAccessible::Value), wanted[QStringLiteral("cells")].toString());
+    QVERIFY(spoken->text(QAccessible::Name).contains(QStringLiteral("Takt 1 bis 2")));
+    bench.shoot("braille");
+
+    // Eine Note im Notenbild: Die Zellen folgen.
+    window->setProperty("rangeEnd", -1);
+    window->setProperty("slot", 2 * quarter);
+    QTRY_COMPARE(cells->property("selectedText").toString(), QStringLiteral("⠫"));
+    // Eine Zelle weiter: Der Notenkopf folgt.
+    QTest::keyClick(window, Qt::Key_Right);
+    QCOMPARE(window->property("slot").toInt(), 3 * quarter);
+    QCOMPARE(cells->property("selectedText").toString(), QStringLiteral("⠻"));
+    // Der Leerraum zwischen Takten gehört zu keiner Note.
+    QTest::keyClick(window, Qt::Key_Right);
+    QCOMPARE(window->property("slot").toInt(), 3 * quarter);
+    QTest::keyClick(window, Qt::Key_Right);
+    QCOMPARE(window->property("slot").toInt(), 4 * quarter);
+    // Ein Klick auf eine Zelle wählt ihre Note.
+    QRectF box;
+    QMetaObject::invokeMethod(cells, "positionToRectangle", Q_RETURN_ARG(QRectF, box),
+                              Q_ARG(int, 6));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      cells->mapToScene(box.center() + QPointF(6, 0)).toPoint());
+    QCOMPARE(window->property("slot").toInt(), quarter);
+    QVERIFY(bench.item(QStringLiteral("scoreArea"))->isVisible());
+    // Hoch und runter wechselt die Zeile.
+    QTest::keyClick(window, Qt::Key_Down);
+    QCOMPARE(window->property("staff").toInt(), 1);
+    QTRY_VERIFY(cells->property("text").toString() != wanted[QStringLiteral("cells")].toString());
+
+    // Ausgabe als Datei nennt, was fehlt.
+    QTemporaryDir folder;
+    const auto path = folder.filePath(QStringLiteral("zellen.brf"));
+    QVariant done;
+    QMetaObject::invokeMethod(window, "exportBraille", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, path));
+    QVERIFY(done.toBool());
+    QVERIFY(window->property("warning").toString().contains(QStringLiteral("eine Seite")));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(file.readAll().contains("ZELLEN"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(bench.item(QStringLiteral("scoreArea"))->hasActiveFocus());
+}
+
+void QtBridgeIntegrationTest::writesWithSixDots() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 2},
+                {"meter", "4/4"},
+                {"title", "Punkte"},
+                {"ensemble", QJsonArray{"flute"}}});
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    window->setProperty("slot", 0);
+    QVERIFY(
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("braille"))));
+    auto* cells = bench.item(QStringLiteral("brailleCells"));
+    QTRY_VERIFY(cells->hasActiveFocus());
+    // Ohne Eingabe schreiben die Tasten nichts.
+    QTest::keyClick(window, Qt::Key_F);
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(window->property("brailleWriting").toBool());
+    const QByteArray order = " A1B'K2L@CIF/MSP\"E3H9O6R^DJG>NTQ,*5<-U8V.%[$+X!&;:4\\0Z7(_?W]#Y)=";
+    const std::array keys{Qt::Key_F, Qt::Key_D, Qt::Key_S, Qt::Key_J, Qt::Key_K, Qt::Key_L};
+    const auto type = [&](const QByteArray& text) {
+        for (const char c : text) {
+            const auto dots = order.indexOf(c);
+            if (dots == 0) {
+                QTest::keyClick(window, Qt::Key_Space);
+                continue;
+            }
+            // Alle Tasten eines Zeichens liegen gemeinsam.
+            for (std::size_t i = 0; i < keys.size(); ++i)
+                if (dots >> i & 1)
+                    QTest::keyPress(window, keys[i]);
+            for (std::size_t i = 0; i < keys.size(); ++i)
+                if (dots >> i & 1)
+                    QTest::keyRelease(window, keys[i]);
+        }
+    };
+    const auto events = [&] {
+        return bench.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+    };
+    const auto shown = [&] {
+        return bench
+            .send({{"op", "braille"},
+                   {"staff", 0},
+                   {"slot", 0},
+                   {"end", 1 << 20}})[QStringLiteral("ascii")]
+            .toString();
+    };
+    const auto note = [&] { return window->property("warning").toString(); };
+    constexpr int quarter = 5040;
+    // MS-026: eine Viertelnote und eine Pause.
+    type("\"?V");
+    QCOMPARE(note(), QStringLiteral("Viertelpause"));
+    QCOMPARE(events().size(), 2);
+    QCOMPARE(events()[0][QStringLiteral("pitches")][0].toInt(-9), 0);
+    QCOMPARE(events()[0][QStringLiteral("ticks")].toInt(), quarter);
+    QCOMPARE(events()[1][QStringLiteral("pitches")].toArray().size(), 0);
+    QCOMPARE(events()[1][QStringLiteral("ticks")].toInt(), quarter);
+    QCOMPARE(window->property("slot").toInt(), 2 * quarter);
+    bench.shoot("input");
+    // Beides lässt sich im Notenbild und hier weiter ändern.
+    window->setProperty("slot", quarter);
+    type("%\"\\");
+    QCOMPARE(events()[1][QStringLiteral("pitches")][0].toInt(-9), 4);
+    QCOMPARE(events()[1][QStringLiteral("alterations")][0].toInt(), 1);
+    // ⌫ nimmt erst die Note, dann Oktave und Vorzeichen zurück.
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(events()[1][QStringLiteral("pitches")].toArray().size(), 0);
+    QCOMPARE(window->property("slot").toInt(), quarter);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QTest::keyClick(window, Qt::Key_Backspace);
+
+    // Ein ganzer Satz: Was entsteht, liest sich wieder genau so.
+    window->setProperty("slot", 0);
+    type(">P\"?C:C$ 8]");
+    QCOMPARE(note(), QStringLiteral("Viertel"));
+    // Voller Takt ohne Leertaste schreibt nicht weiter.
+    window->setProperty("slot", 0);
+    type("\"Y ");
+    QCOMPARE(window->property("slot").toInt(), 4 * quarter);
+    QCOMPARE(events()[0][QStringLiteral("ticks")].toInt(), 4 * quarter);
+    window->setProperty("slot", 0);
+    // Folgt der vermeintlichen Ganzen eine weitere Note, war sie eine Sechzehntel.
+    type("\"YZ&=");
+    QCOMPARE(events()[0][QStringLiteral("ticks")].toInt(), quarter / 4);
+    QCOMPARE(window->property("slot").toInt(), quarter);
+    type("N?");
+    QCOMPARE(note(), QStringLiteral("Viertel"));
+    type("?");
+    QVERIFY(note().contains(QStringLiteral("kein Platz")));
+    // Triole, Akkordton, Haltebogen, Fermate, zweiter Takt.
+    type(" 2\"DEF\"\\+_??@C ?");
+    QVERIFY2(shown().endsWith(QStringLiteral(" 2DEF\\+_??@C ?VU<K")), qPrintable(shown() + note()));
+    // Hinter dem letzten Takt hängt die Leertaste einen an.
+    const auto bars = bench.send({{"op", "state"}})[QStringLiteral("bars")].toArray().size();
+    type(" \"[<L ");
+    QVERIFY(bench.send({{"op", "state"}})[QStringLiteral("bars")].toArray().size() > bars);
+    QVERIFY2(shown().contains(QStringLiteral("[<L")), qPrintable(shown()));
+    qInfo() << shown();
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!window->property("brailleWriting").toBool());
 }
 
 void QtBridgeIntegrationTest::undocksTheMixer() {

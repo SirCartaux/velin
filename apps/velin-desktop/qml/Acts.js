@@ -90,6 +90,7 @@ const doing = [
     ["pages", "Seitenübersicht", "Ansicht", "Ctrl+Shift+M"],
     ["timeline", "Zeitachse", "Ansicht", ""],
     ["piano", "Klavier", "Ansicht", ""],
+    ["braille", "Musikbraille", "Ansicht", ""],
     ["ensemble", "Besetzung", "Ansicht", ""],
     ["about", "Titel und Angaben", "Ansicht", ""],
     ["page", "Seite einrichten", "Ansicht", ""],
@@ -281,6 +282,7 @@ const help = [
     ["griffe", "Griffbilder", "akkord griff diagramm barré finger startbund griffübersicht legende gitarre ukulele", ["griff im Befehlsfeld öffnet das Griffbild an der gewählten Stelle. Klicke Punkte, leere und gedämpfte Saiten an oder nimm mit V einen Vorschlag zum Akkordsymbol.", "griff x32010 setzt ihn direkt, von der tiefsten zur höchsten Saite. Dahinter dürfen ab 5, barré 5 und finger 013421 stehen.", "griffe ergänzt alle Akkordsymbole. griffübersicht zeigt am Anfang jeden Griff einmal. Beim Transponieren wandern Symbole und Griffe mit."]],
     ["technik", "Spieltechniken der Gitarre", "hammer pull-off slide bending prebend dive tremolohebel flageolett barré", ["Wähle die Noten und schreibe hammer oder slide ins Befehlsfeld. Ohne Bereich geht es zur nächsten Note. Hammer-on und Pull-off unterscheidet Vélin selbst.", "bend 1/2 zieht einen Halbton hoch, bend 1 zurück einen Ganzton und wieder zurück. prebend beginnt oben, dive 2 senkt den Ton mit dem Hebel. Alle Kurven sind hörbar.", "flageolett natürlich und flageolett künstlich klingen höher als gegriffen. barré 5 zeichnet über die gewählten Griffe eine Linie."]],
     ["austausch", "Import und Export", "musicxml midi pdf audio datei", ["Öffnen liest Vélin, MusicXML und MIDI. Ein Bericht nennt, was nicht übernommen wurde.", "Export schreibt PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML und MIDI."]],
+    ["braille", "Musikbraille", "blind punktschrift brf braillezeile sechs punkte eingabe", ["/braille zeigt die Takte an der gewählten Stelle als Zellen, bei einer Auswahl genau deren Takte. Links und rechts gehen Zelle für Zelle, hoch und runter durch die Zeilen. Die gewählte Note wandert im Notenbild mit, umgekehrt ebenso.", "Return schaltet die Eingabe ein. F D S sind die Punkte 1 2 3, J K L die Punkte 4 5 6, gemeinsam gedrückt ergeben sie eine Zelle. Die Leertaste beginnt den nächsten Takt, ⌫ nimmt ein Zeichen zurück.", "Vorzeichen, Oktave, Artikulation und Dynamik stehen vor der Note, Punkt, Intervalle, Bögen und Fermate dahinter.", "Exportieren schreibt die ganze Partitur als BRF mit 40 Zellen und 25 Zeilen. Was keine Entsprechung hat, wird danach genannt."]],
     ["anpassen", "Paletten, Tasten und Arbeitsbereiche", "einstellungen tastenkürzel werkzeugleiste anpassen", ["Eigene Paletten sammeln, was du oft brauchst, auch eigene Zeichen aus einem Befehl. Rechtsklick auf ein Zeichen nimmt es auf.", "Unter Voreinstellungen, Tasten belegst du jeden Befehl neu. Eine vergebene Taste wird vorher genannt.", "Rechtsklick auf ein Werkzeug blendet es aus. arbeitsbereich sichern Probe merkt sich die geöffneten Leisten."]]
 ].map(h => ({ id: h[0], title: h[1], words: h[2], text: h[3] }))
 function article(id) { return help.find(h => h.id === id) || help[0] }

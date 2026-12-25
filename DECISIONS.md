@@ -907,6 +907,14 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Nur der Mischer lässt sich ablösen. Paletten, Eigenschaften und Zeitleiste gehören zur gewählten Stelle und bleiben bei der Partitur.
 - Hoher Kontrast unterscheidet Zustände durch Form: Umriss, Füllung mit fetter Schrift, Strich hindurch, Rahmen im Notenbild. Schrift erreicht mindestens 7:1, Ränder und Auswahl mindestens 4,5:1. Vorgabe ist der Wunsch des Systems, gelesen beim Start und wenn das Fenster nach vorn kommt.
 
+## DEC-0109 · Musikbraille
+
+- Maßgeblich ist der Music Braille Code 2015 der BANA. Die Übertragung steht in `velin-accessibility` und liest, was das Fenster zeigt. Ansicht, BRF und Hilfstechnik bekommen dieselben Zellen.
+- In Bassschlüsseln zählen Intervalle von unten, sonst von oben. Texte stehen in Basisschrift ohne Kürzungen. Liedtext, Akkordsymbole und Zeichen ohne Entsprechung bleiben weg und werden nach dem Export genannt.
+- Das Feld ist ein gewöhnliches Textfeld mit Unicode-Zellen. So kommt der Inhalt über die Bedienungshilfen des Mac auf eine Braillezeile, ein eigener Treiber ist nicht nötig.
+- Die Eingabe entziffert `Braille.js`. Eine Zelle steht für zwei Werte: Vorrang hat der große. Passt er nicht oder folgt im selben Takt eine weitere Note, wird die Ganze zur Sechzehntel. Alle anderen kleinen Werte brauchen das Zeichen für kleine Werte. Fingersätze, Gabeln, Vorschläge und Wiederholungen lassen sich so nicht eingeben.
+- MuseScore 4.7.8 schreibt über die Kommandozeile kein BRF (Rückgabewert 30). Verglichen wurde deshalb nur mit den Tabellen des Regelwerks.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

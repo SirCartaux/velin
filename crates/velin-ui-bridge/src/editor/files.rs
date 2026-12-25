@@ -154,6 +154,7 @@ impl Editor {
             block: None,
             loan: loan::Loan::default(),
             layout: Vec::new(),
+            book: None,
             demands: velin_layout::Demands::default(),
             lens: lens::Lens::default(),
             linear: false,
