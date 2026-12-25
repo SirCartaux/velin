@@ -3888,6 +3888,14 @@ struct Bench {
         auto* target = item(name);
         if (!target)
             return false;
+        // Leisten ordnen sich erst mit dem nächsten Bild. Geklickt wird, wenn die Stelle steht.
+        for (auto [last, tries] = std::pair(QPointF(-1, -1), 0); tries < 20; ++tries) {
+            QCoreApplication::processEvents();
+            const auto now = target->mapToScene({0, 0});
+            if (now == last)
+                break;
+            last = now;
+        }
         // Was in einem Rollbereich unterhalb des Sichtbaren liegt, wird vorher herangerollt.
         for (auto* up = target->parentItem(); up; up = up->parentItem()) {
             if (!up->inherits("QQuickFlickable") ||
@@ -10595,9 +10603,12 @@ void QtBridgeIntegrationTest::speaksEnglish() {
     };
     for (const auto* panel : {"propertiesOpen", "mixerOpen", "palettesOpen", "timeOpen"})
         bench.window->setProperty(panel, true);
+    QMetaObject::invokeMethod(bench.window, "openRack", Q_ARG(QVariant, 0));
     for (const auto* kind : {"equalizer", "compressor", "echo"})
-        QMetaObject::invokeMethod(bench.window, "addEffect",
-                                  Q_ARG(QVariant, QString::fromUtf8(kind)));
+        QVERIFY(QMetaObject::invokeMethod(bench.window, "addEffect",
+                                          Q_ARG(QVariant, QString::fromUtf8(kind)),
+                                          Q_ARG(QVariant, QString()), Q_ARG(QVariant, QString())));
+    QCOMPARE(bench.window->property("rack").toList().size(), 3);
     bench.window->setProperty("warning", QString());
     QTest::qWait(300);
     audit(QStringLiteral("window"));
