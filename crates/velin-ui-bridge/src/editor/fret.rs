@@ -46,11 +46,11 @@ pub(super) fn pure(score: &Score, staff: usize, bar: usize) -> Transposition {
         raised(score, staff, bar),
     )
 }
-/// Zeilentyp einer neuen Tabulatur.
-pub(super) fn staff_type(part: &Instrument) -> Result<StaffType> {
+/// Zeilentyp einer neuen Tabulatur. Steht sie allein, zeigt sie den Rhythmus.
+pub(super) fn staff_type(part: &Instrument, rhythm: bool) -> Result<StaffType> {
     let count = strings(part).ok_or(NONE)?.open.len();
     let own = StaffType::new(StaffFamily::Tab, u8::try_from(count)?)?;
-    Ok(own.styled(150, false)?)
+    Ok(own.styled(150, rhythm)?)
 }
 /// Gleicht die Linien der Tabulaturen an die Zahl der Saiten an.
 pub(super) fn fit(part: &mut Instrument) {
@@ -216,6 +216,7 @@ pub(super) fn dress(
     places: &[Option<(usize, u8)>],
     rhythm: bool,
     harmonics: &[bool],
+    coupled: bool,
 ) {
     let rule = |string: usize| i8::try_from(2 * string).unwrap_or(0);
     let lines = entry.rule.lines;
@@ -227,6 +228,10 @@ pub(super) fn dress(
     .first();
     let old = std::mem::take(&mut entry.heads);
     let held = std::mem::take(&mut entry.held);
+    // Mit Rhythmus verbindet ein Bogen die Zahlen, sonst stehen gehaltene
+    // Töne in Klammern.
+    let ties = std::mem::take(&mut entry.ties);
+    let entering = std::mem::take(&mut entry.entering);
     entry.faces.clear();
     let mut free = (0..usize::from(lines)).filter(|s| !places.contains(&Some((s + 1, 0))));
     for (i, ((step, _), place)) in old.iter().zip(places).enumerate() {
@@ -239,7 +244,19 @@ pub(super) fn dress(
             continue;
         }
         entry.heads.push((own, 0));
-        let around = if held.contains(step) {
+        if rhythm {
+            let lists = [
+                (&ties, &mut entry.ties),
+                (&held, &mut entry.held),
+                (&entering, &mut entry.entering),
+            ];
+            for (from, to) in lists {
+                if from.contains(step) {
+                    to.push(own);
+                }
+            }
+        }
+        let around = if !rhythm && held.contains(step) {
             Around::Held
         } else if harmonics.get(i) == Some(&true) {
             Around::Harmonic
@@ -250,15 +267,16 @@ pub(super) fn dress(
         entry.faces.push((own, face));
         entry.shows.push((own, velin_layout::Show::Never));
     }
-    entry.ties.clear();
-    entry.entering.clear();
-    entry.signs.clear();
+    if coupled {
+        // Artikulation und Halsrichtung gehören der Notenzeile darüber.
+        entry.signs.clear();
+        entry.stem = None;
+    }
     entry.fingers.clear();
     entry.before.clear();
     entry.after.clear();
     entry.strokes = 0;
     entry.cross = None;
-    entry.stem = Some(true);
     entry.rolled = false;
     entry.wrapped = false;
     if !rhythm {

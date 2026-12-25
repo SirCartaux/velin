@@ -679,7 +679,7 @@ impl Editor {
                     match strung {
                         Some((rhythm, places)) => {
                             entry.rule = rules::rule(staff.type_at(bar));
-                            fret::dress(&mut entry, &places, rhythm, &harmonics);
+                            fret::dress(&mut entry, &places, rhythm, &harmonics, coupled);
                         }
                         None => {
                             look::dress(e, &mut entry);

@@ -137,6 +137,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void startsFromTemplates();
     void findsTunings();
     void ordersAndHandsOver();
+    void showsTheRhythmOfTablature();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -8825,6 +8826,80 @@ void QtBridgeIntegrationTest::ordersAndHandsOver() {
     QMetaObject::invokeMethod(dialog, "refresh");
     QMetaObject::invokeMethod(dialog, "ask", Q_ARG(QVariant, 2));
     QCOMPARE(names(), QStringLiteral("Fl. Ob."));
+}
+
+// Gitarre und Bass nur als Tabulatur: Hälse, Balken und Pausen unter den Saiten.
+void QtBridgeIntegrationTest::showsTheRhythmOfTablature() {
+    Bench bench;
+    bench.send(
+        {{"op", "create"},
+         {"count", 4},
+         {"meter", "4/4"},
+         {"title", "Rhythmus"},
+         {"ensemble", QJsonArray{"electric-guitar-tablature", "bass-guitar-tablature", "piano"}}});
+    const auto fret = [&](int staff, int slot, int length, int string, int value) {
+        bench.send({{"op", "fret"},
+                    {"staff", staff},
+                    {"slot", slot},
+                    {"length", length},
+                    {"string", string},
+                    {"fret", value}});
+    };
+    const int first[] = {11, 11, 11, 9, 9, 7, 7, 7};
+    for (int i = 0; i < 8; ++i)
+        fret(0, i * E, -3, 4, first[i]);
+    for (int i = 0; i < 6; ++i)
+        fret(0, (8 + i) * E, -3, i < 3 ? 4 : 5, i < 3 ? 9 : 11);
+    for (const int slot : {0, 1, 2, 8, 9, 10})
+        bench.send({{"op", "expression"}, {"staff", 0}, {"slot", slot * E}, {"text", "staccato"}});
+    // Haltebogen und Bindebogen, im dritten Takt zwei Stimmen.
+    bench.send({{"op", "tie"}, {"staff", 0}, {"slot", 3 * E}, {"length", -3}});
+    bench.send({{"op", "tie"}, {"staff", 0}, {"slot", 5 * E}, {"length", -3}});
+    bench.send(
+        {{"op", "expression"}, {"staff", 0}, {"slot", 11 * E}, {"end", 13 * E}, {"text", "bogen"}});
+    for (int i = 0; i < 4; ++i) {
+        fret(0, 16 * E + 2 * i * E, -2, 6, 3);
+        for (const int half : {0, 1})
+            bench.send({{"op", "fret"},
+                        {"staff", 0},
+                        {"voice", 1},
+                        {"slot", (16 + 2 * i + half) * E},
+                        {"length", -3},
+                        {"string", 2},
+                        {"fret", 5 + i}});
+    }
+    // Punktierte Viertel, Achtel, Halbe, dann Sechzehntel und eine Ganze.
+    bench.send({{"op", "fret"},
+                {"staff", 1},
+                {"slot", 0},
+                {"length", -2},
+                {"dotted", 1},
+                {"string", 3},
+                {"fret", 5}});
+    fret(1, 3 * E, -3, 3, 5);
+    fret(1, 4 * E, -1, 4, 3);
+    for (int i = 0; i < 4; ++i)
+        fret(1, 8 * E + i * E / 2, -4, 4, i);
+    fret(1, 16 * E, 0, 4, 0);
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.shoot(QStringLiteral("tab"));
+    const auto rhythm = [&] {
+        const auto frame = bench.send({{"op", "state"}})[QStringLiteral("frame")].toObject();
+        const auto staff = frame[QStringLiteral("staves")].toArray().first().toObject();
+        return staff[QStringLiteral("tab")].toObject()[QStringLiteral("rhythm")].toBool();
+    };
+    QVERIFY(rhythm());
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 0);
+    window->setProperty("propertiesOpen", true);
+    QTRY_VERIFY(bench.item(QStringLiteral("showFrets")));
+    QTest::qWait(150);
+    QVERIFY(bench.click(QStringLiteral("showFrets")));
+    QTRY_VERIFY(!rhythm());
+    bench.shoot(QStringLiteral("plain"));
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("rhythmus")));
+    QTRY_VERIFY(rhythm());
 }
 
 // Katalog: ganze Gruppen, einzeilige Schlaginstrumente und Tabulaturen.

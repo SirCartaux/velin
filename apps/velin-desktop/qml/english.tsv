@@ -1403,6 +1403,7 @@ Holzblock hoch	High wood block
 Holzblock tief	Low wood block
 Holzbläser	Woodwinds
 Hälse	Stems
+Hälse, Balken und Pausen zu den Zahlen (/tabulatur rhythmus)	Stems, beams and rests for the numbers (/tab rhythm)
 Hält bis zum Ende der Auswahl, sonst bis Taktende	Holds to the end of the selection, otherwise to the end of the measure
 Häufig	Common
 Höchstens 64 eigene Felder sind möglich.	At most 64 fields of your own are possible.
@@ -1702,6 +1703,7 @@ Mischer schließen (/mischer)	Close mixer (/mixer)
 Mischer — %1	Mixer — %1
 Mit Musik	With music
 Mit N beginnst du zu schreiben. Ziffern sind Bünde.	Press N to start writing. Digits are frets.
+Mit Rhythmus	With rhythm
 Mit dem nächsten Takt verbinden	Join with the next measure
 Mit dem nächsten verbinden     /takte verbinden	Join with the next     /join measures
 Mit der Zwischenablage tauschen	Swap with clipboard
@@ -2549,6 +2551,7 @@ Wähle zuerst eine Note oder einen Bereich.	Select a note or a range first.
 Wähle zuerst eine Note, an der das Zeichen stehen kann.	First select a note that can carry the sign.
 Wähle zuerst eine Note.	Select a note first.
 Wähle zuerst eine Schlagzeugzeile.	Select a percussion staff first.
+Wähle zuerst eine Tabulatur.	Select a tablature first.
 Wähle zuerst einen Akkord.	Select a chord first.
 Wähle zuerst einen Bereich über mehrere Takte.	Select a range of several measures first.
 Wähle zuerst einen Bereich.	Select a range first.
@@ -2567,6 +2570,7 @@ Zahl verstecken	Hide number
 Zahl zeigen	Show number
 Zahl, Verhältnis und Klammer lassen sich im Menü der Teilung zeigen oder verstecken. Derselbe Befehl auf einer Triole löst sie wieder auf.	Number, ratio and bracket can be shown or hidden in the tuplet menu. The same command on a triplet removes it again.
 Zahl, Wort oder Notenwert: 120, Allegro, 4.=60, 4=4.	Number, word or note value: 120, Allegro, 4.=60, 4=4.
+Zahlen ohne Notenwerte (/tabulatur bünde)	Numbers without note values (/tab frets)
 Zeichen	Sign
 Zeichen an Noten	Signs at notes
 Zeichen auf eine Höhe     /ausrichten	Align signs     /align

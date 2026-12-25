@@ -254,6 +254,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | „Besetzung“ → Suchfeld | Findet 615 Instrumente mit deutschen und englischen Namen, dazu Umfang und Gruppe. „Holz“, „Blech“ oder „Schlagwerk“ zeigt eine ganze Gruppe. „Gitarre Tabulatur“ legt eine Tabulatur ohne Notenzeile an, „Triangel“ eine einzelne Linie. |
 | „Besetzung“ → `≡`, ⌥↑ und ⌥↓ | Instrumente mit dem Griff oder der Tastatur ordnen. Beim Entfernen einer bespielten Zeile fragt Vélin, ob die Noten in eine andere Zeile wandern sollen. |
 | „Besetzung“ → „Als Vorlage …“ → „Mit Musik“ | Neue Werke beginnen mit allen Noten, Takten und Tempi dieses Stücks. |
+| Eigenschaften → „Tabulatur“, `/tabulatur rhythmus`, `/tabulatur bünde` | Hälse, Balken, Pausen und Bögen zu den Bundzahlen zeigen oder ausblenden. Instrumente nur mit Tabulatur zeigen den Rhythmus von Anfang an, unter einer Notenzeile bleibt es bei Zahlen. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

@@ -96,6 +96,8 @@ Window {
     readonly property var bentString: chosenPlace && selected.pitches.length>1 && rangeEnd<=slot ? chosenPlace[0]:null
     // Höhe einer Saite gegen die Zeilenmitte.
     function stringY(l,bar,number) { const own=ruleOf(l,bar); return ((number-1)-(own.lines-1)/2)*own.gap*28/3 }
+    /// Notenwerte unter den Bundzahlen, für das ganze Stück.
+    function tabRhythm(on) { send({op:"rule",staff:staff,slot:0,last:stateData.end-1,rhythm:on}) }
     function pickString(by) { stringAt=Math.max(1,Math.min(strung.open.length,stringAt+by)) }
     function pressFret(tick,number,length_,dots) {
         if(tick>=stateData.end){warning=qsTr("Ende des Stücks");return false}
@@ -6092,6 +6094,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Qt.callLater(()=>{if(ruled[1])rulePanel.change({lines:Number(ruled[1])});else rulePanel.open()})
             return
         }
+        const shown=/^(?:tabulatur|tab) +(rhythmus|bünde)$/.exec(input) || (strung && input==="rhythmus" ? [input,strung.rhythm ? "bünde":"rhythmus"]:null)
+        if(shown){
+            if(!strung){warning=qsTr("Wähle zuerst eine Tabulatur.");return}
+            commands.close()
+            tabRhythm(shown[1]==="rhythmus")
+            return
+        }
         if(input==="tabulatur" || input==="tab"){
             const at=frame.staves.findIndex(s=>s.instrument===line.instrument && s.tab)
             if(at<0 && !send({op:"ensemble",action:"couple",index:line.instrument,tab:true}))return
@@ -7201,6 +7210,12 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Text {
                 text: !root.selected ? qsTr("Kein Einsatz ausgewählt"):root.chosenPitch===null ? qsTr("Pause"):root.selected.pitches.map(root.pitchName).join("  ")
                 color: root.ink; font.pixelSize: 18; width: 270; wrapMode: Text.Wrap
+            }
+            Row {
+                visible: !!root.strung
+                Text { width:92; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Tabulatur"); color:root.ink; font.pixelSize:13 }
+                Tool { objectName:"showFrets"; text:qsTr("Nur Bünde"); hint:qsTr("Zahlen ohne Notenwerte (/tabulatur bünde)"); chosen:!!root.strung && !root.strung.rhythm; onClicked:root.tabRhythm(false) }
+                Tool { objectName:"showRhythm"; text:qsTr("Mit Rhythmus"); hint:qsTr("Hälse, Balken und Pausen zu den Zahlen (/tabulatur rhythmus)"); chosen:!!root.strung && root.strung.rhythm; onClicked:root.tabRhythm(true) }
             }
             Text {
                 objectName:"rangeHint"

@@ -140,7 +140,14 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
     let middle = onset + dx + half;
     let up = extent.up.unwrap_or(false);
     // Einstimmig gegenüber dem Hals, mehrstimmig auf der Halsseite.
-    let above = up == many;
+    let strings = entry.rule.tab.is_some();
+    let above = up == many || strings && !many;
+    if strings && !entry.signs.is_empty() {
+        // Zwischen den Saiten stehen nur Zahlen.
+        let (first, last) = entry.rule.reach();
+        extent.top = extent.top.min(first - 0.2);
+        extent.bottom = extent.bottom.max(last + 0.2);
+    }
     let (top, bottom) = entry.range();
     if entry.strokes > 0 {
         let code = match entry.strokes {
@@ -178,7 +185,7 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
                 let edge = if above { extent.top } else { extent.bottom };
                 let away = if above { -1. } else { 1. };
                 let mut center = edge + away * 0.5;
-                if center.abs() < 2.4 {
+                if center.abs() < 2.4 && !strings {
                     // Zwischen den Linien nur in einem Zwischenraum.
                     center = away * ((away * center - 0.5).ceil() + 0.5);
                 }

@@ -96,7 +96,7 @@ pub(super) fn ranges(profile: &Profile) -> Result<PlayingRange> {
 /// Linien einer Zeile, bei einer Tabulatur je Saite eine.
 pub(super) fn look(part: &Instrument, kind: StaffClef) -> Result<StaffType> {
     match kind {
-        StaffClef::Tab => fret::staff_type(part),
+        StaffClef::Tab => fret::staff_type(part, true),
         StaffClef::Line => Ok(StaffType::new(StaffFamily::Standard, 1)?),
         _ => Ok(StaffType::new(StaffFamily::Standard, 5)?),
     }
@@ -378,7 +378,7 @@ pub(super) fn change(session: &mut DocumentSession, change: Change) -> Result<()
             }
             let first = part.staves.first().ok_or(missing)?;
             let kind = match tab {
-                true => fret::staff_type(part)?,
+                true => fret::staff_type(part, false)?,
                 false => StaffType::new(StaffFamily::Standard, 5)?,
             };
             let mut staff = Staff::new(id()?, part.id(), kind);

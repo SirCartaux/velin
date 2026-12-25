@@ -982,6 +982,14 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - `crates/velin-tuning/tunings.tsv` enthält die 71 Stimmungen im Quintenzirkel, wie die Referenz sie nennt. Gespeichert werden die zwölf Werte, nicht der Name. So klingt ein Stück auch dann gleich, wenn sich die Tabelle ändert.
 - Der Versatz wirkt nach dem Abgleich auf a′. Eigene Tabellen gehören zu den Einstellungen des Programms.
 
+## DEC-0118 · Rhythmus unter der Tabulatur
+
+- Hälse und Balken stehen unter der tiefsten Saite, frei von den Linien und immer waagerecht. Eine Halbe hat einen kurzen Hals, eine Ganze keinen. Bei zwei Stimmen steht die erste darüber.
+- Mit Rhythmus verbindet ein Haltebogen die Zahlen. Ohne Rhythmus steht der gehaltene Ton wie bisher in Klammern.
+- Artikulationen stehen über den Saiten. Gehört die Tabulatur zu einer Notenzeile, bleiben sie dort.
+- Neue Instrumente nur mit Tabulatur zeigen den Rhythmus. Bestehende Stücke behalten ihre Einstellung und wechseln mit einem Klick.
+- Zahlen zweier Stimmen weichen nur auf derselben Saite aus.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

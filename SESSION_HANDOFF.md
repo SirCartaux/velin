@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0118 · Rhythmus der Tabulatur:** `STRING_GAP` und `group` in `velin-layout`, `fret::dress` mit `coupled`, Tests `a_lone_tablature_shows_its_rhythm` und `showsTheRhythmOfTablature`. Auf Wunsch zurückgestellt: VST3 und Windows.
 - **0117 · Neu, Vorlagen, Stimmungen:** `templates.tsv`, `tunings.tsv`, Fenstertests `startsFromTemplates`, `ordersAndHandsOver`, `findsTunings`. `Seat` beschreibt einen Platz einer Vorlage (`piano:T`, `pipe-organ:2`, `guitar-nylon+tab`). Offen: Stimmungen für Abschnitte, einzelne Instrumente oder eine Auswahl.
 - **0116 · Instrumentenkatalog:** Tabelle `catalog.tsv`, Nachweis `proof.tsv`, Prüfungen in `velin-instruments`, `every_instrument_survives_musicxml` und `offersEveryInstrument`. Neue Instrumente nur in der Tabelle ergänzen und `proof.tsv` mitführen. Offen: Namen fachlich gegenlesen, eigene Klänge für seltene Instrumente.
 - **0115 · Fremde Formate:** `velin-format/src/foreign`, Prüfungen `foreign_tests` und `readsForeignFiles`. Mit fremden Beispielen verglichen: Guitar Pro 236 von 239 gelesen (3 absichtlich ungültig), davon 196 tongleich mit MuseScore und 38 mit Abweichungen; Overture 155 von 157, 138 von 142 tongleich; Capella 29 von 33, 25 von 27 tongleich; Power Tab 20 von 20 ohne Vergleichsprogramm; Bagpipe 15 von 15; Band-in-a-Box 6 von 7. GTP und MuseData sind nur mit selbst gebauten Dateien geprüft. Offen: `.scw`, 11er- und 13er-Gruppen aus Capella, Schlüsselwechsel mitten im Takt gelten erst ab dem nächsten.

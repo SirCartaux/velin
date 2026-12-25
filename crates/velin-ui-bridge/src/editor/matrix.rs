@@ -5047,6 +5047,68 @@ fn ms183_ms184_ms185_ms186_numbers_on_strings() {
     std::fs::remove_file(path).unwrap();
     assert!(text.contains("<string>2</string>") && text.contains("<fret>5</fret>"));
 }
+/// Eine Tabulatur ohne Notenzeile zeigt den Rhythmus unter den Saiten.
+#[test]
+fn a_lone_tablature_shows_its_rhythm() {
+    let mut e = new(2, "4/4", &["electric-guitar-tablature"]);
+    let own = state(&mut e)["frame"]["staves"][0]["tab"].clone();
+    assert_eq!(own["rhythm"], true);
+    let eighth = Q / 2;
+    let write = |e: &mut Editor, slot: usize, length: i32, value: u8| {
+        ok(
+            e,
+            json!({"op":"fret","staff":0,"slot":slot,"length":length,"string":4,"fret":value}),
+        );
+    };
+    for i in 0..4 {
+        write(&mut e, i * eighth, -3, 9);
+    }
+    write(&mut e, 2 * Q, -1, 7);
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"text":"staccato"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"tie","staff":0,"slot":2 * eighth,"length":-3}),
+    );
+    let plan = |e: &mut Editor| e.snapshot().unwrap()["plans"][0].clone();
+    let full = plan(&mut e);
+    let bars = state(&mut e)["bars"].clone();
+    let bottom = bars[0]["rules"][0][1].as_f64().unwrap();
+    let number = |v: &Value| v.as_f64().unwrap();
+    let lines: Vec<_> = full["lines"].as_array().unwrap().iter().collect();
+    // Fünf Hälse beginnen unter der tiefsten Saite, der letzte ist kurz.
+    let mut stems: Vec<_> = lines.iter().filter(|l| l[0] == l[2]).collect();
+    stems.sort_by(|a, b| number(&a[0]).total_cmp(&number(&b[0])));
+    assert_eq!(stems.len(), 5);
+    assert!(stems.iter().all(|l| number(&l[1]) > bottom));
+    let long = |l: &Value| number(&l[3]) - number(&l[1]);
+    assert!(stems[..4].iter().all(|l| long(l) > 2.5));
+    assert!((1. ..2.).contains(&long(stems[4])));
+    // Ein waagerechter Balken je Zählzeitpaar.
+    let beams: Vec<_> = lines.iter().filter(|l| number(&l[4]) > 0.4).collect();
+    assert!(!beams.is_empty() && beams.iter().all(|l| l[1] == l[3]));
+    // Der Punkt steht über den Saiten, der Haltebogen zwischen den Zahlen.
+    let glyphs = full["glyphs"].as_array().unwrap();
+    assert!(glyphs.iter().any(|g| number(&g[2]) < -bottom));
+    assert_eq!(full["curves"].as_array().unwrap().len(), 1);
+    let texts = full["numbers"].as_array().unwrap().iter();
+    let texts: Vec<_> = texts.map(|n| n[0].clone()).collect();
+    assert_eq!(texts, ["9", "9", "9", "9", "7"]);
+    // Ohne Rhythmus steht der gehaltene Ton in Klammern.
+    let end = state(&mut e)["end"].as_u64().unwrap();
+    ok(
+        &mut e,
+        json!({"op":"rule","staff":0,"slot":0,"last":end - 1,"rhythm":false}),
+    );
+    let plain = plan(&mut e);
+    assert!(plain["numbers"].to_string().contains("(9)"));
+    assert_eq!(plain["curves"], json!([]));
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(plan(&mut e), full);
+    assert_eq!(plan(&mut reopened(&mut e)), full);
+}
 /// MS-187 und MS-188: Kapodaster mit und ohne verschobene Bundzahlen.
 #[test]
 fn ms187_ms188_a_capo_keeps_the_sound() {

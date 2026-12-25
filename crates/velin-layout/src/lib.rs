@@ -1901,10 +1901,17 @@ fn settle(voices: &mut [Vec<Note>], places: &[(usize, usize)]) {
         if entry.heads.is_empty() {
             continue;
         }
-        let taken = |level: usize| {
-            placed
+        // Zahlen stören sich nur auf derselben Saite.
+        let meets = |other: &Entry| match entry.rule.tab {
+            Some(_) => entry
+                .heads
                 .iter()
-                .any(|p| p.2 == level && collide(&voices[p.0][p.1].entry, entry))
+                .any(|h| other.heads.iter().any(|o| o.0 == h.0)),
+            None => collide(other, entry),
+        };
+        let taken = |level: usize| {
+            let mut own = placed.iter().filter(|p| p.2 == level);
+            own.any(|p| meets(&voices[p.0][p.1].entry))
         };
         let level = (0..4).find(|&level| !taken(level)).unwrap_or(3);
         placed.push((v, i, level));
@@ -2147,7 +2154,14 @@ impl Plan {
                 self.trace(event, step, 0, 1);
             }
         }
-        if event.dotted > 0 && event.rule.tab != Some(false) {
+        if event.dotted > 0 && event.rule.tab == Some(true) && event.base < 0 {
+            // Neben dem Hals, dort wo auch der Rhythmus steht.
+            let y = STRING_GAP + event.rule.reach().1 + 0.4;
+            for i in 0..event.dotted {
+                let x = x + 1.05 + f64::from(i) * DOT;
+                self.glyph('\u{e1e7}', x, if up { -y } else { y });
+            }
+        } else if event.dotted > 0 && event.rule.tab != Some(false) {
             let mut last = None;
             let x = onset
                 + note.room
@@ -2198,7 +2212,11 @@ impl Plan {
                 } else {
                     bar.after / SPACE - origin - if bar.after > bar.right { 0.1 } else { 0.3 }
                 };
-                let from = x + event.broad() + 0.1;
+                let (from, end, y) = match event.rule.tab {
+                    // Von Zahl zu Zahl, knapp darüber oder darunter.
+                    Some(_) => (x + 0.75, end + 0.45, y + if above { -0.2 } else { 0.2 }),
+                    None => (x + event.broad() + 0.1, end, y),
+                };
                 self.curve(from, end.max(from + 0.8), y, above);
             }
             let open = event.signs.iter().any(|s| s.name() == "laissez-vibrer");
@@ -2249,8 +2267,12 @@ impl Plan {
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), (c, d)| {
                 (a.min(c), b.max(d))
             });
+        // Unter einer Tabulatur steht der Rhythmus, eine zweite Stimme darüber.
+        let strings = entries[0].rule.tab.is_some();
         let up = if let Some(up) = entries.iter().find_map(|e| e.stem) {
             up
+        } else if strings {
+            shared && entries[0].voice.is_multiple_of(2)
         } else if shared {
             entries[0].voice.is_multiple_of(2)
         } else if let Some(cross) = entries[0].cross {
@@ -2308,11 +2330,11 @@ impl Plan {
             let own = if up { e.heads.last() } else { e.heads.first() };
             let gap = own.map_or(0., |h| e.face(h.0).gap(up));
             if e.rule.tab.is_some() {
-                // Über den Saiten stehen alle Hälse gleich hoch. Eine Halbe
-                // hat einen kurzen.
-                let y = e.rule.y(e.rule.first()) - length + 0.5;
-                let foot = if e.base == -1 { y + 1.4 } else { a - 0.95 };
-                stems.push((self.place(note) + 0.59, foot, y));
+                // Außerhalb der Saiten stehen alle Hälse gleich hoch. Eine
+                // Halbe hat einen kurzen.
+                let foot = STRING_GAP + e.rule.reach().1;
+                let long = if e.base == -1 { 1.4 } else { length - 0.6 };
+                stems.push((self.place(note) + 0.59, away * foot, away * (foot + long)));
                 continue;
             }
             stems.push((x, if up { b - gap } else { a + gap }, y));
@@ -2321,7 +2343,7 @@ impl Plan {
             [(x1, _, a), .., (x2, _, b)] => {
                 let slope = match entries[0].tilt {
                     Some(tilt) => f64::from(-tilt) / 2. / (x2 - x1),
-                    None if mixed => 0.,
+                    None if mixed || strings => 0.,
                     None => ((b - a) / (x2 - x1)).clamp(-0.25, 0.25),
                 };
                 let stack = 0.75 * deep.saturating_sub(1) as f64;
@@ -2511,6 +2533,8 @@ impl Plan {
 }
 /// Reject invalid intervals before producing any graphics. Adjacent short
 /// notes share a beam only when they belong to the same beat.
+/// Distance of a stem from the outer string of a tablature.
+const STRING_GAP: f64 = 0.9;
 /// Height a whole rest hangs from, in spaces.
 fn hang(rule: Rule) -> f64 {
     rule.y((-2).max(rule.first()))
