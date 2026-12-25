@@ -1784,6 +1784,82 @@ fn duplicating_brings_every_sign_along() {
     );
     assert_eq!(found(&mut e, "again").len(), 2);
 }
+/// ⌘D schreibt Noten ohne alles Geschriebene, ⇧⌘D wirklich alles.
+#[test]
+fn duplicating_leaves_words_behind_unless_all_is_wanted() {
+    const BAR: usize = 4 * Q;
+    let mut e = new(2, "4/4", &["flute"]);
+    for beat in 0..4 {
+        put(&mut e, 0, beat * Q, beat as i64, -2);
+        put(&mut e, 0, BAR + beat * Q, 4, -2);
+    }
+    for text in ["p", "staccato", "tempo 90"] {
+        say(&mut e, 0, text);
+    }
+    let fork = json!({"op":"expression","staff":0,"slot":Q,"end":3*Q,"text":"p < f"});
+    ok(&mut e, fork);
+    for (kind, text) in [
+        ("text", "INTRO"),
+        ("score", "Alle"),
+        ("expression", "dolce"),
+    ] {
+        write(&mut e, kind, 0, text);
+    }
+    write(&mut e, "chord", 0, "Dm7");
+    write(&mut e, "mark", 0, "");
+    let sung = json!({"op":"lyrics","staff":0,"voice":0,"slot":0,"verse":1,"text":"la"});
+    ok(&mut e, sung);
+    // Im Ziel steht schon ein eigenes Wort.
+    write(&mut e, "text", BAR + 2 * Q, "bleibt");
+    let count = |e: &mut Editor| -> std::collections::BTreeMap<String, usize> {
+        let mut all = std::collections::BTreeMap::new();
+        for mark in state(e)["marks"].as_array().unwrap() {
+            if mark["slot"].as_u64().is_some_and(|s| s >= BAR as u64) {
+                let kind = mark["kind"].as_str().unwrap().to_owned();
+                *all.entry(kind).or_default() += 1;
+            }
+        }
+        all
+    };
+    let signs = |e: &mut Editor| {
+        let all = state(e)["events"].as_array().unwrap().clone();
+        let own = all.into_iter().find(|e| e["slot"] == BAR).unwrap();
+        own["signs"].as_array().unwrap().len()
+    };
+    let double = |skip: &[&str], whole: bool| json!({"op":"block","action":"double","staff":0,"to":0,"slot":0,"end":BAR,"skip":skip,"whole":whole});
+    let before = count(&mut e);
+    ok(&mut e, double(&["words"], false));
+    let plain = count(&mut e);
+    println!("{before:?}\n{plain:?}");
+    // Nur das Akkordsymbol kommt dazu, das eigene Wort bleibt.
+    let gained: Vec<_> = plain
+        .iter()
+        .filter(|k| before.get(k.0) != Some(k.1))
+        .map(|k| k.0.as_str())
+        .collect();
+    assert_eq!(gained, ["chord"]);
+    assert_eq!(signs(&mut e), 1);
+    ok(&mut e, json!({"op":"undo"}));
+    let undo = e.session.undo_len();
+    ok(&mut e, double(&[], true));
+    assert_eq!(e.session.undo_len(), undo + 1);
+    let all = |e: &mut Editor, from: usize| -> Vec<String> {
+        let state = state(e);
+        let own = state["marks"].as_array().unwrap().iter();
+        let own = own.filter(|m| {
+            let slot = m["slot"].as_u64().unwrap() as usize;
+            (from..from + BAR).contains(&slot)
+        });
+        let mut own: Vec<_> = own.map(|m| m["kind"].to_string()).collect();
+        own.sort();
+        own
+    };
+    let (first, second) = (all(&mut e, 0), all(&mut e, BAR));
+    println!("{first:?}");
+    assert!(first.len() >= 8);
+    assert_eq!(first, second);
+    assert_eq!(signs(&mut e), 1);
+}
 #[test]
 fn one_copied_voice_fits_into_another() {
     let mut e = new(4, "4/4", &["piano"]);

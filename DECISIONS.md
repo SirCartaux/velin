@@ -1149,6 +1149,10 @@ Zum Hören schreibt Vélin Taktwiederholungen in eine flüchtige Kopie. Jeder Sc
 
 Köpfe stehen mindestens 15 statt 13 Einheiten auseinander, eine Achtel nimmt sich 25 statt 19. Zur Seite gerückte Köpfe enger Akkorde, Fähnchen, Haltebögen, Punkte und mehrstellige Bundzahlen zählen jetzt auf der Seite mit, auf der sie stehen. Die Halsrichtung kommt dafür aus denselben Balkengruppen wie beim Zeichnen. Zu volle Zeilen geben Takte an die nächste ab, auch wenn sie nur Achtel enthalten. Stücke können dadurch mehr Seiten bekommen.
 
+## DEC-0144: ⌘D ohne Geschriebenes, ⇧⌘D mit allem
+
+⌘D dupliziert Noten mit Artikulationen, Bögen und Akkordsymbolen, aber ohne Texte, Liedtext, Dynamik und Gabeln. ⇧⌘D nimmt alles mit, auch Übemarken, Tempi und Systemtexte, die für alle Instrumente gelten und vorher nie mitkamen. Was im Ziel schon geschrieben steht, bleibt bei ⌘D erhalten.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

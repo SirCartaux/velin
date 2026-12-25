@@ -1050,7 +1050,7 @@ Ein Haltebogen reicht über den Rand der Auswahl hinaus.	A tie reaches beyond th
 Ein Hertz höher	One hertz higher
 Ein Hertz tiefer	One hertz lower
 Ein Instrument hat höchstens %1 Zeilen.	An instrument has at most %1 staves.
-Ein Klick wählt eine Note, ⇧-Klick alles bis zu einer anderen, samt Dynamik, Texten und den übrigen Zeichen dazwischen. Erste und letzte Note eines Takts wählen so seinen ganzen Inhalt. Über Zeilen hinweg entsteht ein Block. ⌘D schreibt die Auswahl direkt dahinter noch einmal, ⌘D erneut noch einmal. Was dort steht, wird ersetzt. ⌘-Klick nimmt einzelne Noten oder Zeichen dazu. Alles Gewählte leuchtet hellblau.	A click selects a note, ⇧-click everything up to another one, including dynamics, texts and the other signs in between. The first and last note of a measure thus select its whole content. Across staves this makes a block. ⌘D writes the selection once more right after itself, and again with every ⌘D. Whatever is there is replaced. ⌘-click adds single notes or signs. Everything selected glows light blue.
+Ein Klick wählt eine Note, ⇧-Klick alles bis zu einer anderen, samt Dynamik, Texten und den übrigen Zeichen dazwischen. Erste und letzte Note eines Takts wählen so seinen ganzen Inhalt. Über Zeilen hinweg entsteht ein Block. ⌘D schreibt die Auswahl direkt dahinter noch einmal, ⌘D erneut noch einmal. Texte, Dynamik und Übemarken bleiben dabei weg, ⇧⌘D nimmt wirklich alles mit. Was dort steht, wird ersetzt. ⌘-Klick nimmt einzelne Noten oder Zeichen dazu. Alles Gewählte leuchtet hellblau.	A click selects a note, ⇧-click everything up to another one, including dynamics, texts and the other signs in between. The first and last note of a measure thus select its whole content. Across staves this makes a block. ⌘D writes the selection once more right after itself, and again with every ⌘D. Texts, dynamics and rehearsal marks stay behind, ⇧⌘D brings everything along. Whatever is there is replaced. ⌘-click adds single notes or signs. Everything selected glows light blue.
 Ein Klick wählt einen Taktstrich. Ziehen oder ← und → verschieben ihn, die übrigen bleiben stehen. Ein Doppelklick bietet andere Striche an, ⌫ stellt den üblichen her. Striche und Wiederholungszeichen aus der Palette lassen sich direkt auf einen Taktstrich ziehen.	A click selects a barline. Drag it or press ← and → to move it, the others stay in place. A double-click offers other barlines, ⌫ restores the usual one. Barlines and repeat signs from the palette can be dropped straight onto a barline.
 Ein Kolumnentitel hat höchstens 200 Zeichen.	A running head has at most 200 characters.
 Ein Linientext hat höchstens 80 Zeichen in einer Zeile.	A line text has at most 80 characters on one line.
@@ -1850,6 +1850,7 @@ Mit Musik	With music
 Mit N beginnst du zu schreiben. Ziffern sind Bünde.	Press N to start writing. Digits are frets.
 Mit Overdrive spielen	Play with overdrive
 Mit Rhythmus	With rhythm
+Mit allen Zeichen duplizieren	Duplicate with all signs
 Mit dem nächsten Takt verbinden	Join with the next measure
 Mit dem nächsten verbinden     /takte verbinden	Join with the next     /join measures
 Mit der Zwischenablage tauschen	Swap with clipboard

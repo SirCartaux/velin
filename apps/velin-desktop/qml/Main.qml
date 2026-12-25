@@ -394,8 +394,9 @@ Window {
         slot=from
         rangeEnd=last
     }
-    // Direkt dahinter noch einmal, samt Zeichen. Was dort steht, weicht.
-    function doubleUp() {
+    // Direkt dahinter noch einmal. Was dort steht, weicht. Texte, Übemarken und
+    // Dynamik kommen nur mit, wenn alles gewünscht ist.
+    function doubleUp(whole) {
         if(partMark && partMark.kind==="again"){
             const m=partMark
             if(!send({op:"again",staff:m.staff,slot:m.end,bars:Number(m.value)}))return
@@ -409,7 +410,7 @@ Window {
         if(some){
             // Einzeln Gewähltes steht danach dahinter und ist dort wieder gewählt.
             const span=some.end-some.slot, names=[...new Set(some.only.map(o=>["note",o[0],o[1],o[2]+span].join("/")))]
-            if(!send(Object.assign({op:"block",action:"double",skip:skip},some)))return
+            if(!send(Object.assign({op:"block",action:"double",whole:!!whole,skip:whole ? skip:skip.concat(["words"])},some)))return
             writing=false
             slot=some.only.reduce((a,o)=>o[0]===staff && o[1]===voice ? Math.min(a,o[2]):a,Infinity)<Infinity ? some.only.filter(o=>o[0]===staff && o[1]===voice).reduce((a,o)=>Math.min(a,o[2]),Infinity)+span:some.end
             picked=names
@@ -418,7 +419,7 @@ Window {
         }
         const r=region(), span=r.end-r.slot, hold=block, last=rangeEnd
         if(!block && !selected && rangeEnd<=slot){warning=qsTr("Wähle eine Note oder Pause.");return}
-        if(!send(Object.assign({op:"block",action:"double",skip:skipped()},r)))return
+        if(!send(Object.assign({op:"block",action:"double",whole:!!whole,skip:whole ? skipped():skipped().concat(["words"])},r)))return
         writing=false
         if(hold){
             slot=r.end
@@ -560,7 +561,7 @@ Window {
         if(moved){leap(moved[1],["Next","End"].includes(moved[2]),!!moved[3]);return}
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
-            undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),merge:mergeNotes,trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
+            undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),merge:mergeNotes,trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:()=>doubleUp(false),duplicate:()=>doubleUp(false),duplicateAll:()=>doubleUp(true),erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,muffle:muffle,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
@@ -3059,7 +3060,8 @@ Window {
     Shortcut { enabled: root.scoreKeys && root.keeps("print"); sequences: [StandardKey.Print]; onActivated: printDialog.open() }
     Shortcut { enabled: root.scoreKeys && root.keeps("copy"); sequences: [StandardKey.Copy]; onActivated: root.copyNotes() }
     Shortcut { enabled: root.scoreKeys && root.keeps("cut"); sequences: [StandardKey.Cut]; onActivated: root.cutNotes() }
-    Shortcut { enabled: root.scoreKeys && root.keeps("duplicate"); sequences: ["Ctrl+D"]; onActivated: root.doubleUp() }
+    Shortcut { enabled: root.scoreKeys && root.keeps("duplicate"); sequences: ["Ctrl+D"]; onActivated: root.doubleUp(false) }
+    Shortcut { enabled: root.scoreKeys && root.keeps("duplicateAll"); sequences: ["Ctrl+Shift+D"]; onActivated: root.doubleUp(true) }
     Shortcut { enabled: root.scoreKeys && root.keeps("paste"); sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
     Shortcut { enabled: root.scoreKeys && root.keeps("merge"); sequence: "Ctrl+Shift+V"; onActivated: root.mergeNotes() }
     Shortcut { enabled: root.scoreKeys && root.keeps("trade"); sequence: "Ctrl+Alt+V"; onActivated: root.tradeNotes() }
@@ -8690,7 +8692,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Tool {sign:"swap";visible:root.line.parts===2;text:qsTr("Andere Hand");hint:qsTr("In die andere Hand verschieben (⌥↑ ⌥↓)");onClicked:root.shiftNotes({to:root.staff+(root.line.part===0 ? 1:-1)})}
                 Tool {visible:root.line.parts!==2 && root.staff>0;text:qsTr("Zeile ↑");hint:qsTr("In die Zeile darüber verschieben (⌥↑)");onClicked:root.shiftNotes({to:root.staff-1})}
                 Tool {visible:root.line.parts!==2 && root.staff<root.frame.staves.length-1;text:qsTr("Zeile ↓");hint:qsTr("In die Zeile darunter verschieben (⌥↓)");onClicked:root.shiftNotes({to:root.staff+1})}
-                Tool {sign:"duplicate";text:qsTr("Wiederholen");hint:root.tip("duplicate",qsTr("Direkt dahinter noch einmal"));onClicked:root.doubleUp()}
+                Tool {sign:"duplicate";text:qsTr("Wiederholen");hint:root.tip("duplicate",qsTr("Direkt dahinter noch einmal"));onClicked:root.doubleUp(false)}
             }
             Tool {sign:"transpose";text:qsTr("Transponieren …");hint:qsTr("Akkord oder Bereich transponieren (⇧⌘T)");enabled:!!root.selected;onClicked:root.editTranspose()}
             Row {
@@ -11147,7 +11149,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Command { sign:"cut"; text:qsTr("Ausschneiden")+"     "+velinBridge.keyLabel("Ctrl+X"); enabled:!root.chosenPart; onTriggered:root.cutNotes() }
                 Command { sign:"copy"; text:qsTr("Kopieren")+"     "+velinBridge.keyLabel("Ctrl+C"); onTriggered:root.copyNotes() }
                 Command { sign:"paste"; text:qsTr("Einsetzen")+"     "+velinBridge.keyLabel("Ctrl+V"); enabled:!!root.stateData.clip; onTriggered:root.pasteNotes(0) }
-                Command { sign:"duplicate"; text:qsTr("Duplizieren")+"     "+velinBridge.keyLabel("Ctrl+D"); enabled:!root.chosenPart; onTriggered:root.doubleUp() }
+                Command { sign:"duplicate"; text:qsTr("Duplizieren")+"     "+velinBridge.keyLabel("Ctrl+D"); enabled:!root.chosenPart; onTriggered:root.doubleUp(false) }
+                Command { sign:"duplicateAll"; text:qsTr("Mit allen Zeichen duplizieren")+"     "+velinBridge.keyLabel("Ctrl+Shift+D"); enabled:!root.chosenPart; onTriggered:root.doubleUp(true) }
                 Command { sign:"flip"; text:qsTr("Umkehren")+"     X"; enabled:!root.chosenPart || !!root.turnOf(root.chosenPart); onTriggered:root.flipOver() }
                 Command { sign:"trash"; text:qsTr("Löschen"); onTriggered:root.chosenPart ? root.discardPart():root.erase() }
                 Gap {}

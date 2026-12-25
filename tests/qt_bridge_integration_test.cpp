@@ -10518,14 +10518,25 @@ void QtBridgeIntegrationTest::duplicatesWithSigns() {
     QCOMPARE(parts(), 2);
     bench.shoot(QStringLiteral("chosen"));
 
-    // ⌘D schreibt ihn dahinter, noch einmal ⌘D wieder dahinter in neue Takte.
+    // ⌘D lässt Texte und Dynamik zurück, Artikulationen gehören zur Note.
     QTest::keyClick(window, Qt::Key_D, Qt::ControlModifier);
+    QCOMPARE(notes(), (QList<int>{0, 1, 2, 3, 4, 5, 6, 7}));
+    QCOMPARE(loud(), (QList<int>{1}));
+    QCOMPARE(state()[QStringLiteral("events")][5][QStringLiteral("signs")].toArray().size(), 1);
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QCOMPARE(notes(), (QList<int>{0, 1, 2, 3}));
+    click(0, Qt::NoModifier);
+    click(6 * E, Qt::ShiftModifier);
+
+    // ⇧⌘D nimmt alles mit, noch einmal wieder dahinter in neue Takte.
+    constexpr auto kAll = Qt::ControlModifier | Qt::ShiftModifier;
+    QTest::keyClick(window, Qt::Key_D, kAll);
     QCOMPARE(notes(), (QList<int>{0, 1, 2, 3, 4, 5, 6, 7}));
     QCOMPARE(loud(), (QList<int>{1, 5}));
     QCOMPARE(window->property("slot").toInt(), 8 * E);
     QCOMPARE(window->property("rangeEnd").toInt(), 14 * E);
     QCOMPARE(parts(), 2);
-    QTest::keyClick(window, Qt::Key_D, Qt::ControlModifier);
+    QTest::keyClick(window, Qt::Key_D, kAll);
     QCOMPARE(notes().size(), 12);
     QCOMPARE(loud(), (QList<int>{1, 5, 9}));
     bench.shoot(QStringLiteral("doubled"));
@@ -10945,7 +10956,7 @@ void QtBridgeIntegrationTest::dropsBarRepeats() {
     // Mitten in einen leeren Takt.
     drop(one, 16 * E, 60);
     QCOMPARE(signs(), QList<int>{2});
-    QMetaObject::invokeMethod(window, "doubleUp");
+    QMetaObject::invokeMethod(window, "doubleUp", Q_ARG(QVariant, false));
     QCOMPARE(signs(), (QList<int>{2, 3}));
     QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "undo"}})));
     QCOMPARE(signs(), QList<int>{2});
@@ -11003,7 +11014,7 @@ void QtBridgeIntegrationTest::dropsBarRepeats() {
     QCOMPARE(spans(), before + (QStringList{QStringLiteral("5-6"), QStringLiteral("7-10")}));
     bench.shoot(QStringLiteral("two-four"));
     // ⌘D setzt den vierfachen dahinter fort.
-    QMetaObject::invokeMethod(window, "doubleUp");
+    QMetaObject::invokeMethod(window, "doubleUp", Q_ARG(QVariant, false));
     QCOMPARE(spans().constLast(), QStringLiteral("11-14"));
 }
 

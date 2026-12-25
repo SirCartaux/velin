@@ -42,7 +42,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | ⇧↑ / ⇧↓ | Gewählte Note um eine Tonstufe verschieben |
 | Klick auf eine Note beim Spielen oder in der Pause | Note wählen. Beim Spielen geht es sofort dort weiter, sonst startet die Leertaste dort. |
 | Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz erweitern, samt aller Zeichen dazwischen |
-| `⌘D` | Auswahl direkt dahinter noch einmal schreiben, samt Zeichen. Was dort steht, wird ersetzt, am Ende kommen Takte dazu. |
+| `⌘D` | Auswahl direkt dahinter noch einmal schreiben, ohne Texte, Liedtext, Dynamik, Gabeln, Tempi und Übemarken. Artikulationen, Bögen und Akkordsymbole kommen mit. Was dort steht, wird ersetzt, am Ende kommen Takte dazu. |
+| `⇧⌘D` | Dasselbe mit wirklich allem, auch Übemarken, Tempi und Systemtexten. |
 | ⌘C, Ziel anklicken, ⌘V | Noten und Pausen mit ihren Abständen in einen freien Bereich einer Hand kopieren |
 | R | Auswahl direkt dahinter wiederholen. Erneut drücken wiederholt die Kopie. |
 | Ausschneiden, verschieben, Bereich löschen | ⌘X, Auswahl ziehen oder ⌥ mit Pfeiltasten (↑ ↓ wechselt die Hand), Entf |

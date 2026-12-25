@@ -22,12 +22,16 @@ pub(super) struct Block {
     #[serde(default)]
     end: usize,
     /// Ausgelassenes: `notes`, `voice1` bis `voice4`, `lyric`, `dynamic`,
-    /// `sign`, `chord` oder `text`.
+    /// `sign`, `chord` oder `text`. `words` lässt alles Geschriebene weg: Texte,
+    /// Silben und Dynamik samt Gabeln.
     #[serde(default)]
     skip: BTreeSet<String>,
     /// Zielstimme beim Einsetzen, wenn nur eine kopiert ist.
     #[serde(default)]
     voice: Option<usize>,
+    /// Beim Duplizieren kommt auch mit, was für alle Instrumente gilt.
+    #[serde(default)]
+    whole: bool,
     /// Einzeln Gewähltes als Zeile, Stimme, Einsatz und auf Wunsch Kopf. Dann
     /// gilt die Änderung nur ihm.
     #[serde(default)]
@@ -46,6 +50,7 @@ impl Block {
             end,
             skip: BTreeSet::new(),
             voice: None,
+            whole: false,
             only: Vec::new(),
             ids: Vec::new(),
         }
@@ -165,7 +170,15 @@ fn voice_of(skip: &BTreeSet<String>, voice: usize) -> bool {
     !skip.contains(&format!("voice{}", voice + 1))
 }
 fn wanted(skip: &BTreeSet<String>, kind: MarkKind) -> bool {
-    class(kind).is_none_or(|name| !skip.contains(name))
+    let written = matches!(
+        kind,
+        MarkKind::Text
+            | MarkKind::Expression
+            | MarkKind::Lyric
+            | MarkKind::Dynamic
+            | MarkKind::Hairpin
+    );
+    !(written && skip.contains("words")) && class(kind).is_none_or(|name| !skip.contains(name))
 }
 /// Einsätze einer Stimme im Bereich, nach Zeit geordnet.
 fn onsets(
@@ -573,11 +586,78 @@ impl Editor {
                 self.at_once("Duplizieren", |editor| {
                     editor.grow(block.end + clip.ticks)?;
                     let target = Block::plain(block.staff, block.to, (block.end, 0));
-                    editor.place(&clip, &target)
+                    editor.place(&clip, &target)?;
+                    if block.whole {
+                        editor.common((block.slot, block.end))?;
+                    }
+                    Ok(())
                 })
             }
             _ => Err("Diese Änderung gibt es nicht.".into()),
         }
+    }
+    /// Schreibt Übemarken, Tempi und Systemtexte eines Bereichs dahinter.
+    fn common(&mut self, region: (usize, usize)) -> Result<()> {
+        let score = &self.session.document().scores[0];
+        let grid = TickGrid::new(score)?;
+        let long = region.1 - region.0;
+        let shared = |m: &&Mark| {
+            m.scope == MarkScope::Default
+                && matches!(
+                    m.kind,
+                    MarkKind::RehearsalMark
+                        | MarkKind::Tempo
+                        | MarkKind::TempoLine
+                        | MarkKind::Text
+                        | MarkKind::Expression
+                        | MarkKind::Fermata
+                )
+        };
+        let mut marks = score.marks.clone();
+        let mut fresh = BTreeSet::new();
+        for mark in score.marks.iter().filter(shared) {
+            let Some((from, to)) = span(&grid, mark.anchor) else {
+                continue;
+            };
+            let at = from + long;
+            let inside = (region.0..region.1).contains(&from) && to <= region.1;
+            // Eine Übemarke steht nur am Anfang eines Takts.
+            let fits = mark.kind != MarkKind::RehearsalMark || grid.bounds().contains(&at);
+            if !inside || !fits {
+                continue;
+            }
+            let anchor = match mark.anchor {
+                MarkAnchor::TimeSpan { .. } => MarkAnchor::TimeSpan {
+                    start: grid.anchor(at)?,
+                    end: grid.anchor(to + long)?,
+                },
+                _ => MarkAnchor::Position {
+                    time: grid.anchor(at)?,
+                },
+            };
+            let mut new = Mark::new(id()?, mark.kind, anchor, self.session.revision().get())?;
+            new.scope = MarkScope::Default;
+            new.visible = mark.visible;
+            new.playback = mark.playback;
+            new.style_ref = mark.style_ref;
+            new.style_overrides.clone_from(&mark.style_overrides);
+            new.parameters = mark.parameters.clone();
+            new.line.clone_from(&mark.line);
+            // Was dort schon steht, weicht seinem Nachfolger.
+            marks.retain(|m| {
+                fresh.contains(&m.id())
+                    || m.kind != new.kind
+                    || m.scope != new.scope
+                    || span(&grid, m.anchor).map(|s| s.0) != Some(at)
+            });
+            fresh.insert(new.id());
+            marks.push(new);
+        }
+        if !fresh.is_empty() {
+            let command = SetMarksCommand::new(score.id(), marks);
+            self.session.execute(Box::new(command))?;
+        }
+        Ok(())
     }
     /// Am Ende des Stücks wächst es mit dem, was dort noch Platz braucht.
     fn grow(&mut self, until: usize) -> Result<()> {
