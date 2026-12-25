@@ -146,7 +146,12 @@ fn span(grid: &TickGrid, anchor: MarkAnchor) -> Option<(usize, usize)> {
     }
 }
 /// Dasselbe Zeichen mit neuer Kennung an anderer Stelle.
-fn copy(source: &Mark, anchor: MarkAnchor, line: &velin_model::Staff, order: u64) -> Result<Mark> {
+pub(super) fn copy(
+    source: &Mark,
+    anchor: MarkAnchor,
+    line: &velin_model::Staff,
+    order: u64,
+) -> Result<Mark> {
     let mut mark = Mark::new(id()?, source.kind, anchor, order)?;
     mark.scope = match source.scope {
         MarkScope::Voice { voice, .. } => MarkScope::Voice {
@@ -308,6 +313,7 @@ impl Editor {
                 | Request::Wedge(_)
                 | Request::Dynamic(_)
                 | Request::Gradual(_)
+                | Request::Ends(_)
         );
         if !drags {
             return Err("Diese Änderung lässt sich nicht ziehen.".into());

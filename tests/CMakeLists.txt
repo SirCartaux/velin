@@ -3,6 +3,8 @@ add_executable(velin_qt_integration_test
 )
 target_compile_features(velin_qt_integration_test PRIVATE cxx_std_20)
 if(APPLE)
+    target_sources(velin_qt_integration_test PRIVATE film_reader.mm)
+    set_source_files_properties(film_reader.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(velin_qt_integration_test PRIVATE "-framework CoreMIDI"
                           "-framework CoreGraphics")
 endif()

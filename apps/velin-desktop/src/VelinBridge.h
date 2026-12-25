@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
-
 #include "Instruments.h"
 #include "MidiInput.h"
 #include "PianoOutput.h"
@@ -14,6 +13,8 @@
 #include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
+#include <atomic>
+#include <memory>
 class ScorePage;
 class Works;
 #include <QString>
@@ -72,6 +73,9 @@ class VelinBridge final : public QObject {
     void enableSettings(const QString& file);
     Q_INVOKABLE void attachPage(QObject* parent);
     /// Greifbare Teile der Seite, siehe ScorePage.
+    /// Zeilenanfang am linken Rand, siehe ScorePage::setLead.
+    Q_INVOKABLE void lead(bool on);
+    Q_INVOKABLE qreal leadWidth(bool always) const;
     Q_INVOKABLE QVariantMap partAt(int page, qreal x, qreal y, qreal reach) const;
     Q_INVOKABLE QStringList partsAt(int page, qreal x, qreal y, qreal reach) const;
     Q_INVOKABLE QVariantMap part(const QString& name) const;
@@ -85,6 +89,17 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
     /// `from` und `to` wählen Seiten eines PDFs, gezählt ab 1.
     Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24, int from = 1, int to = 0);
+    /// Video der gezeigten Ansicht. `rows` nennt je System Beginn, Ende, Seite,
+    /// Lage und Weg des Abspielstrichs, siehe Film::Row.
+    Q_INVOKABLE QString exportFilm(const QUrl& file, const QVariantList& rows);
+    /// Leer, wenn Videos möglich sind, sonst der Grund.
+    Q_INVOKABLE QString filmProblem() const;
+    /// Tut so, als fehle der Videobaustein des Systems. Für Tests.
+    void withoutFilm(bool missing) {
+        m_noFilm = missing;
+    }
+    /// Beendet einen laufenden Videoexport. Falsch, wenn keiner läuft.
+    Q_INVOKABLE bool cancelExport();
     Q_INVOKABLE int pageCount() const;
     /// Ausschnitt einer Seite in Seiteneinheiten sichern oder kopieren.
     Q_INVOKABLE QString saveSnippet(const QUrl& file, int page, const QRectF& area) const;
@@ -134,6 +149,7 @@ class VelinBridge final : public QObject {
   signals:
     void waveFinished(const QString& result);
     void audioExported(const QString& message);
+    void exportProgress(int percent);
     void midiKey(int pitch, int velocity);
     void midiPedal(bool down);
     void midiDevicesChanged();
@@ -149,6 +165,11 @@ class VelinBridge final : public QObject {
     std::unique_ptr<MidiInput> m_midi;
     QThreadPool m_exports;
     bool m_exporting = false;
+    bool m_filming = false;
+    bool m_noFilm = false;
+    std::atomic<bool> m_cancelled = false;
+    /// Bereitet Instrumente und Abspieler für eine Datei vor.
+    QString prepareSound(std::shared_ptr<VelinPlayer>& player);
     QString m_sound, m_templates;
     QPointer<ScorePage> m_page;
     Works* m_works = nullptr;

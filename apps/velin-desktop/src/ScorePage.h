@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "Film.h"
+
 #include <QHash>
 #include <QImage>
 #include <QJsonArray>
@@ -16,6 +18,7 @@
 class Halo;
 class QPdfWriter;
 class QSvgRenderer;
+class Lead;
 class ScorePage final : public QQuickPaintedItem {
   public:
     explicit ScorePage(QQuickItem* parent);
@@ -32,6 +35,8 @@ class ScorePage final : public QQuickPaintedItem {
     [[nodiscard]] int pages() const;
     /// Eine Seite als kleines Bild, leer außerhalb des Stücks.
     [[nodiscard]] QImage preview(int page, int width, bool dark) const;
+    /// Alles Gezeichnete für einen Film, noch ohne Systeme.
+    [[nodiscard]] Film::Reel reel() const;
     /// Ein Ausschnitt in Seiteneinheiten ohne Rand und mit durchsichtigem
     /// Grund, gezählt ab der Ecke des Papiers.
     [[nodiscard]] QImage snippet(int page, const QRectF& area, qreal dpi, bool white) const;
@@ -47,6 +52,10 @@ class ScorePage final : public QQuickPaintedItem {
     [[nodiscard]] QString title() const {
         return m_title;
     }
+    /// Führt Schlüssel, Taktart und Namen am linken Fensterrand mit.
+    void setLead(bool on);
+    /// Deren Breite in Bildpunkten, mit `always` auch, solange sie fehlen.
+    [[nodiscard]] qreal leadWidth(bool always) const;
     /// Greifbarer Teil an einer Stelle, leer ohne Treffer.
     QVariantMap partAt(int page, QPointF at, qreal reach) const;
     /// Alle Teile an einer Stelle, der kleinste zuerst.
@@ -194,6 +203,15 @@ class ScorePage final : public QQuickPaintedItem {
     QSizeF m_endless;
     QList<int> m_starts, m_rows;
     int rowStart(int row) const;
+    /// Linker Rand der Notenlinien eines Systems.
+    qreal rowLeft(int row) const;
+    QPainterPath meterPath(const QJsonValue& bar, qreal middle, qreal y);
+    /// Zeichnet den mitgeführten Zeilenanfang für den gezeigten Ausschnitt.
+    void refreshLead();
+    QPainterPath leadInk(int row, int bar, qreal& wide, QString& told);
+    bool m_leadOn = false;
+    qreal m_leadWide = 0;
+    int m_revision = 0;
     void drawSystem(QPainterPath& lines, int row);
     int barIndex(int slot) const;
     int barStart(int bar) const;
@@ -204,6 +222,13 @@ class ScorePage final : public QQuickPaintedItem {
     struct Bar {
         QPainterPath ink, ghost;
         QList<std::pair<QPainterPath, QColor>> tints;
+        /// Zeichen an Noten: Beginn im Takt, Name ab der Stimme und Umriss.
+        struct Sign {
+            int tick;
+            QString voice, name;
+            QPainterPath path;
+        };
+        QList<Sign> signs;
     };
     QList<Bar> m_bars;
     QPainterPath m_header;
@@ -242,6 +267,7 @@ class ScorePage final : public QQuickPaintedItem {
     QPointF m_drag;
     Halo* m_tint;
     Halo* m_glow;
+    Lead* m_lead;
     QVariantAnimation m_pulse;
     /// Während des Zoomens skaliert das fertige Bild, danach entsteht es neu.
     struct Wish {

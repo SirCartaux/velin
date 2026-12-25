@@ -2012,6 +2012,9 @@ pub struct Plan {
     /// (0 glyphs, 1 lines, 2 tinted, 3 numbers) and place in it.
     #[serde(rename = "own", skip_serializing_if = "Vec::is_empty")]
     pub traces: Vec<(u32, u8, i8, u8, usize)>,
+    /// Signs at a note: onset, voice, name and place in the glyphs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub signs: Vec<(u32, u8, String, usize)>,
     /// Glyphs and lines of hidden notes.
     #[serde(skip_serializing_if = "Ghost::is_empty")]
     pub ghost: Ghost,
@@ -2715,7 +2718,7 @@ impl Plan {
                 next = i + 2;
             }
             let known = self.known();
-            let traced = self.traces.len();
+            let (traced, signed) = (self.traces.len(), self.signs.len());
             let all = &notes[i..next];
             let before = if i == 0 { sides[0] } else { &[] };
             let after = if next == notes.len() { sides[1] } else { &[] };
@@ -2775,12 +2778,14 @@ impl Plan {
             extents.append(&mut group);
             if notes[i].entry.carried {
                 self.traces.truncate(traced);
+                self.signs.truncate(signed);
                 self.glyphs.truncate(known.0);
                 self.lines.truncate(known.1);
                 self.tinted.truncate(known.2);
                 self.curves.truncate(known.3);
             } else if notes[i].entry.hidden {
                 self.traces.truncate(traced);
+                self.signs.truncate(signed);
                 self.ghost.glyphs.extend(self.glyphs.drain(known.0..));
                 self.ghost.lines.extend(self.lines.drain(known.1..));
                 let tinted = self.tinted.drain(known.2..);

@@ -231,6 +231,13 @@ void VelinBridge::attachPage(QObject* parent) {
         request(QStringLiteral(R"({"op":"page"})"));
     }
 }
+void VelinBridge::lead(bool on) {
+    if (m_page)
+        m_page->setLead(on);
+}
+qreal VelinBridge::leadWidth(bool always) const {
+    return m_page ? m_page->leadWidth(always) : 0;
+}
 QVariantMap VelinBridge::partAt(int page, qreal x, qreal y, qreal reach) const {
     return m_page ? m_page->partAt(page, {x, y}, reach) : QVariantMap();
 }
@@ -286,6 +293,72 @@ QString VelinBridge::printPages(int from, int to) {
         return problem;
     return Printer::show(path, m_page->title());
 }
+QString VelinBridge::prepareSound(std::shared_ptr<VelinPlayer>& player) {
+    if (m_exporting)
+        return m_filming ? QStringLiteral("Ein Video entsteht bereits.")
+                         : QStringLiteral("Eine Audiodatei wird bereits erstellt.");
+    // Fremde Instrumente spielen immer nur an einer Stelle.
+    if (const auto problem = loadInstruments(); !problem.isEmpty())
+        return problem;
+    if (!m_instruments->empty())
+        stop();
+    m_instruments->silence();
+    m_instruments->offline(true);
+    player.reset(velin_player_new(m_editor, 0, 1.0, -2), velin_player_free);
+    if (player && velin_player_remaining(player.get()) > 0)
+        return {};
+    player.reset();
+    m_instruments->offline(false);
+    return QStringLiteral("Keine spielbaren Noten.");
+}
+QString VelinBridge::filmProblem() const {
+    return m_noFilm ? QStringLiteral("Der Videobaustein fehlt. Ton und Seiten lassen sich "
+                                     "weiterhin einzeln exportieren.")
+                    : Film::problem();
+}
+bool VelinBridge::cancelExport() {
+    m_cancelled = true;
+    return m_filming;
+}
+QString VelinBridge::exportFilm(const QUrl& file, const QVariantList& rows) {
+    if (!m_page || !file.isLocalFile())
+        return QStringLiteral("Lokalen Speicherort wählen.");
+    if (const auto problem = filmProblem(); !problem.isEmpty())
+        return problem;
+    auto reel = m_page->reel();
+    for (const auto& item : rows) {
+        const auto own = item.toMap();
+        Film::Row row{own[QStringLiteral("from")].toDouble(),
+                      own[QStringLiteral("to")].toDouble(),
+                      own[QStringLiteral("page")].toInt(),
+                      own[QStringLiteral("top")].toDouble(),
+                      own[QStringLiteral("height")].toDouble(),
+                      {},
+                      {}};
+        for (const auto& point : own[QStringLiteral("points")].toList()) {
+            const auto at = point.toList();
+            row.points.append({at.value(0).toDouble(), at.value(1).toDouble()});
+            row.slopes.append(at.value(2).toDouble());
+        }
+        reel.rows.append(row);
+    }
+    if (reel.tiles.isEmpty() || reel.rows.isEmpty())
+        return QStringLiteral("Noch keine Seite verfügbar.");
+    std::shared_ptr<VelinPlayer> player;
+    if (const auto problem = prepareSound(player); !problem.isEmpty())
+        return problem;
+    m_exporting = m_filming = true;
+    m_cancelled = false;
+    m_sound = QStringLiteral("Video");
+    m_exports.start([this, path = file.toLocalFile(), player, reel = std::move(reel)]() mutable {
+        const auto result = Film::save(path, std::move(reel), player.get(), [this](int percent) {
+            emit exportProgress(percent);
+            return !m_cancelled;
+        });
+        emit waveFinished(result);
+    });
+    return QStringLiteral("Video entsteht …");
+}
 QString VelinBridge::exportPage(const QUrl& file, int bits, int from, int to) {
     if (!m_page || !file.isLocalFile())
         return QStringLiteral("Lokalen Speicherort wählen.");
@@ -294,21 +367,9 @@ QString VelinBridge::exportPage(const QUrl& file, int bits, int from, int to) {
     if (const QStringList audio{QStringLiteral("wav"), QStringLiteral("flac"),
                                 QStringLiteral("m4a")};
         audio.contains(kind)) {
-        if (m_exporting)
-            return QStringLiteral("Eine Audiodatei wird bereits erstellt.");
-        // Fremde Instrumente spielen immer nur an einer Stelle.
-        if (const auto problem = loadInstruments(); !problem.isEmpty())
+        std::shared_ptr<VelinPlayer> player;
+        if (const auto problem = prepareSound(player); !problem.isEmpty())
             return problem;
-        if (!m_instruments->empty())
-            stop();
-        m_instruments->silence();
-        m_instruments->offline(true);
-        auto player =
-            std::shared_ptr<VelinPlayer>(velin_player_new(m_editor, 0, 1.0, -2), velin_player_free);
-        if (!player) {
-            m_instruments->offline(false);
-            return QStringLiteral("Keine spielbaren Noten.");
-        }
         m_exporting = true;
         m_exports.start([this, path, player, bits] {
             const auto result = PianoOutput::save(path, player.get(), bits);
@@ -332,7 +393,7 @@ VelinBridge::VelinBridge(QObject* parent)
     connect(
         this, &VelinBridge::waveFinished, this,
         [this](const QString& result) {
-            m_exporting = false;
+            m_exporting = m_filming = false;
             m_instruments->offline(false);
             emit audioExported(result.isEmpty() ? m_sound + QStringLiteral(" gespeichert.")
                                                 : result);
@@ -444,6 +505,8 @@ bool VelinBridge::debugBuild() const {
 
 VelinBridge::~VelinBridge() {
     stop();
+    // Ein halbes Video hält das Schließen nicht auf.
+    m_cancelled = true;
     m_exports.waitForDone();
     m_instruments.reset();
     velin_editor_free(m_editor);

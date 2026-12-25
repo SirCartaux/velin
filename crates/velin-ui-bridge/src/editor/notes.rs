@@ -446,6 +446,48 @@ impl<'a> Work<'a> {
         }
         Ok(())
     }
+    /// Nimmt weg, was in einem Zeitraum beginnt, Teilungen im Ganzen. Was
+    /// darüber hinausragt, lässt eine Pause zurück.
+    fn sweep(&mut self, lane: Lane, from: usize, to: usize) -> Result<()> {
+        if from >= to {
+            return Ok(());
+        }
+        let last = to.min(self.grid.end()) - 1;
+        for bar in self.grid.locate(from)?.0..=self.grid.locate(last)?.0 {
+            let spans = self.spans(lane, bar)?;
+            let hit = |s: &(usize, usize, &Event)| s.0 >= from && s.0 < to;
+            let hits = spans.iter().filter(|s| hit(s));
+            let groups: Vec<_> = hits.filter_map(|s| s.2.tuplet_ids.first()).collect();
+            let mut end = to;
+            for span in &spans {
+                let id = span.2.id();
+                let first = span.2.tuplet_ids.first();
+                let own = hit(span) || first.is_some_and(|g| groups.contains(&g));
+                if !own || self.gone.contains(&id) {
+                    continue;
+                }
+                end = end.max(span.1);
+                self.gone.push(id);
+                self.edit.events_mut(lane, bar)?.retain(|e| e.id() != id);
+            }
+            self.rest_until(lane, to, end)?;
+        }
+        Ok(())
+    }
+    /// Füllt einen Rest des Takts mit Pausen, die kurzen zuerst.
+    fn rest_until(&mut self, lane: Lane, mut at: usize, end: usize) -> Result<()> {
+        if at >= end {
+            return Ok(());
+        }
+        let here = Place { lane, slot: at };
+        let mut parts = split(self.written(here, end - at, &[])?, false)?;
+        parts.reverse();
+        for part in parts {
+            self.put(Place { lane, slot: at }, part, &[], None)?;
+            at += self.sounding(here, TickGrid::value(part.0, part.1)?, &[])?;
+        }
+        Ok(())
+    }
     /// Leert einen Zeitraum. Was vorher beginnt, endet nun an seinem Anfang.
     fn make_way(&mut self, lane: Lane, from: usize, to: usize) -> Result<()> {
         self.yield_rests(lane, from, to)?;
@@ -1338,32 +1380,65 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
             slot: resize.slot,
         };
         let event = work.chosen(place)?;
-        let mut ticks = TickGrid::value(resize.length, resize.dotted)?;
+        let mut value = (resize.length, resize.dotted);
+        let mut ticks = TickGrid::value(value.0, value.1)?;
         let bar = work.grid.locate(place.slot)?.0;
         let spans = work.spans(place.lane, bar)?;
-        if let Some(&group) = event.tuplet_ids.last() {
+        let mut own = place.slot + work.grid.duration(event)?;
+        let mut event = event.clone();
+        let mut inside = event.tuplet_ids.last().copied();
+        if let Some(group) = inside {
             let shape = shape_of(work.score, group).ok_or("Die Teilung fehlt.")?;
-            let name = named(shape);
+            let chain = event.tuplet_ids.clone();
+            let members = spans.iter().filter(|s| s.2.tuplet_ids.contains(&group));
+            let start = members.clone().map(|s| s.0).min().unwrap_or(place.slot);
+            let end = members.clone().map(|s| s.1).max().unwrap_or(own);
+            if place.slot + work.sounding(place, ticks, &chain)? > end {
+                if start == place.slot && chain.len() == 1 {
+                    // Der erste Ton löst seine Gruppe auf und wird ein ganzer Wert.
+                    let gone: Vec<_> = members.map(|s| s.2.id()).collect();
+                    let gone = gone.into_iter().filter(|id| *id != event.id());
+                    let gone: Vec<_> = gone.collect();
+                    let events = work.edit.events_mut(place.lane, bar)?;
+                    events.retain(|e| !gone.contains(&e.id()));
+                    work.gone.extend(gone);
+                    work.event_mut(place)?.tuplet_ids.clear();
+                    event.tuplet_ids.clear();
+                    (inside, own) = (None, end);
+                } else {
+                    // Ein späterer Ton reicht höchstens bis zum Ende der Gruppe.
+                    let room = work.written(place, end - place.slot, &chain)?;
+                    let parts = split(room, true)?;
+                    let sized = |p: &(i8, u8)| TickGrid::value(p.0, p.1).unwrap_or(0);
+                    value = parts.into_iter().max_by_key(sized).unwrap_or(value);
+                    ticks = TickGrid::value(value.0, value.1)?;
+                    if place.slot + work.sounding(place, ticks, &chain)? <= own {
+                        let name = named(shape);
+                        return Err(format!("Der Wert reicht über die {name} hinaus.").into());
+                    }
+                }
+            }
+        }
+        if let Some(group) = inside {
             let chain = event.tuplet_ids.clone();
             ticks = work.sounding(place, ticks, &chain)?;
             let members = spans.iter().filter(|s| s.2.tuplet_ids.contains(&group));
-            let end = members.clone().map(|s| s.1).max().unwrap_or(place.slot);
             let stop = place.slot + ticks;
-            let mut free = place.slot + work.grid.duration(event)?;
+            let mut free = own;
             let mut gone = Vec::new();
-            for span in members.filter(|s| s.0 > place.slot && s.0 < stop) {
-                if !matches!(span.2.kind, EventKind::Rest(_)) {
-                    let text = format!("Zu wenig Platz bis zum nächsten Ton der {name}.");
-                    return Err(text.into());
+            // Eine innere Teilung weicht ganz.
+            let within = |s: &&(usize, usize, &Event)| s.0 > place.slot && s.0 < stop;
+            let inner: Vec<_> = members.clone().filter(within).collect();
+            let inner: Vec<_> = inner
+                .iter()
+                .filter_map(|s| s.2.tuplet_ids.get(chain.len()))
+                .collect();
+            for span in members {
+                let nested = span.2.tuplet_ids.get(chain.len());
+                if within(&span) || nested.is_some_and(|g| inner.contains(&g)) {
+                    gone.push(span.2.id());
+                    free = free.max(span.1);
                 }
-                if span.2.tuplet_ids != chain {
-                    return Err("Fasse zuerst die innere Teilung zusammen.".into());
-                }
-                gone.push(span.2.id());
-                free = free.max(span.1);
-            }
-            if stop > end {
-                return Err(format!("Der Wert reicht über die {name} hinaus.").into());
             }
             work.edit
                 .events_mut(place.lane, bar)?
@@ -1382,7 +1457,6 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
             }
         } else {
             let mut stop = work.reach(place, ticks)?;
-            let own = place.slot + work.grid.duration(event)?;
             if stop > own {
                 // Ein übergebundener Rest derselben Töne geht im neuen Wert auf.
                 let known: Vec<ObjectId> = match &event.kind {
@@ -1411,6 +1485,7 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
                         .retain(|e| e.id() != id);
                 }
                 work.yield_rests(place.lane, own, stop)?;
+                work.sweep(place.lane, own, stop)?;
             }
             if !work.is_free(place.lane, place.slot, stop, &[event.id()])? {
                 return Err("Zu wenig Platz bis zum nächsten Einsatz.".into());
@@ -1428,8 +1503,8 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
             }
         }
         let event = work.event_mut(place)?;
-        event.base_value = NoteValue::new(resize.length)?;
-        event.dots = Dots::new(resize.dotted)?;
+        event.base_value = NoteValue::new(value.0)?;
+        event.dots = Dots::new(value.1)?;
         Ok(())
     })
 }
@@ -2201,9 +2276,11 @@ mod tests {
                 (32 * V, 16 * V)
             ]
         );
-        assert!(ask(&mut e, resize(-1))["error"].is_string());
+        // Mehr, als die Triole fasst, löst sie auf.
+        let view = ok(&mut e, resize(-1));
+        assert_eq!(rhythm(&view), [(0, 96 * V)]);
+        ok(&mut e, json!({"op":"undo"}));
         put(&mut e, 32 * U, 4, -3, Value::Null);
-        assert!(ask(&mut e, resize(-1))["error"].is_string());
         assert!(ask(&mut e, toggle.clone())["error"].is_string());
         // Ein Haltebogen füllt eine Pause der Triole.
         let tie = |slot: usize| json!({"op":"tie","staff":0,"slot":slot,"length":-3});
@@ -2227,6 +2304,49 @@ mod tests {
         assert!(ask(&mut e, late)["error"].is_string());
     }
 
+    #[test]
+    fn longer_values_overwrite_what_is_in_the_way() {
+        let resize = |slot: usize, length: i8, dotted: u8| json!({"op":"resize","staff":0,"slot":slot,"length":length,"dotted":dotted});
+        let mut e = Editor::new().unwrap();
+        for beat in 0..8 {
+            put(&mut e, beat * 48 * U, beat as i64, -2, Value::Null);
+        }
+        // Eine Halbe verdrängt genau die nächste Viertel.
+        let view = ok(&mut e, resize(0, -1, 0));
+        assert_eq!(rhythm(&view)[..2], [(0, 96 * V), (96 * V, 48 * V)]);
+        // Eine punktierte Viertel lässt vom Rest der dritten eine Achtelpause.
+        ok(&mut e, json!({"op":"undo"}));
+        let view = ok(&mut e, resize(0, -2, 1));
+        assert_eq!(
+            rhythm(&view)[..3],
+            [(0, 72 * V), (72 * V, 24 * V), (96 * V, 48 * V)]
+        );
+        assert_eq!(view["events"][1]["pitches"], json!([]));
+        ok(&mut e, json!({"op":"undo"}));
+        // Über den Taktstrich klingt der Ton gebunden weiter.
+        ok(&mut e, resize(144 * U, -1, 0));
+        let heard = sound(&e);
+        assert_eq!(heard[3], (72000, 118_080, 65));
+        assert_eq!(heard.len(), 7);
+        ok(&mut e, json!({"op":"undo"}));
+        // Eine Triole im Weg weicht ganz, auch wenn der Wert vorher endet.
+        ok(&mut e, json!({"op":"triplet","staff":0,"slot":48 * U}));
+        let view = ok(&mut e, resize(0, -2, 1));
+        assert_eq!(
+            rhythm(&view)[..3],
+            [(0, 72 * V), (72 * V, 24 * V), (96 * V, 48 * V)]
+        );
+        assert!(e.session.document().scores[0].tuplets.is_empty());
+        round_trip(&mut e);
+        // In der Triole verdrängt der zweite Ton den dritten, mehr geht nicht.
+        let mut e = Editor::new().unwrap();
+        for i in 0..3 {
+            put(&mut e, i * 16 * U, i as i64, -3, json!({"triplet":true}));
+        }
+        let view = ok(&mut e, resize(16 * U, -1, 0));
+        assert_eq!(rhythm(&view), [(0, 16 * V), (16 * V, 32 * V)]);
+        assert!(ask(&mut e, resize(16 * U, 0, 0))["error"].is_string());
+    }
     #[test]
     fn a_dense_full_length_piece_stays_editable() {
         let mut e = Editor::new().unwrap();

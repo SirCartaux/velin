@@ -129,6 +129,8 @@ impl Editor {
                 "version": 1, "staff": c.staff, "count": c.count, "ticks": c.ticks, "staves": c.staves
             })).or(self.clipboard.as_ref().map(|c| json!({
                 "version": 1, "staff": c.source_staff(), "count": c.count(), "ticks": c.duration()
+            }))).or((self.loan.count() > 0).then(|| json!({
+                "version": 1, "signs": self.loan.count(), "count": self.loan.count(), "ticks": 0
             }))),
             "end": view.end,
             "form": form::problem(&self.session.document().scores[0]),
@@ -552,8 +554,12 @@ impl Editor {
                     own.names.extend(guitar.names(e));
                     let fingers = match &e.kind {
                         EventKind::Chord { heads } => signs.fingers(heads),
-                        EventKind::Rest(_) => Vec::new(),
+                        EventKind::Rest(_) => Default::default(),
                     };
+                    // Kennungen der Zeichen, die der Notensatz selbst zeichnet.
+                    let tokens: Vec<_> = own.ids.iter().chain(&fingers.1).collect();
+                    let tokens = (!tokens.is_empty()).then(|| json!(tokens));
+                    let fingers = fingers.0;
                     let mut text = String::with_capacity(160);
                     // Tausende dieser Texte entstehen je Eingabe, `write!`
                     // kostete dafür ein Siebtel der ganzen Zeit.
@@ -630,6 +636,7 @@ impl Editor {
                     for (key, list) in [
                         ("signs", (!own.names.is_empty()).then(|| json!(own.names))),
                         ("fingers", (!fingers.is_empty()).then(|| json!(fingers))),
+                        ("tokens", tokens),
                         ("strokes", (!strokes.is_empty()).then(|| json!(strokes))),
                     ] {
                         if let Some(list) = list {

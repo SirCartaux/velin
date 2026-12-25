@@ -37,7 +37,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | − / = / + | Erniedrigen, auflösen oder erhöhen |
 | Esc, dann Notenkopf anklicken | Auswählen und unter Eigenschaften Tonhöhe oder Dauer ändern |
 | ↑ / ↓ | Gewählte Note oder Auswahl um einen Halbton verschieben und hören, beim Schreiben sofort die zuletzt gesetzte Note. Ohne Note die Zeile wechseln. |
-| ⌘↑ / ⌘↓ | Zeile immer wechseln |
+| ⌘↑ / ⌘↓ | Gewählte Noten eine Oktave höher oder tiefer |
+| ⇧⌘↑ / ⇧⌘↓ | Zeile immer wechseln |
 | ⇧↑ / ⇧↓ | Gewählte Note um eine Tonstufe verschieben |
 | Klick auf eine Note beim Spielen oder in der Pause | Note wählen. Beim Spielen geht es sofort dort weiter, sonst startet die Leertaste dort. |
 | Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz derselben Hand erweitern |
@@ -224,6 +225,15 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Besetzung mit mehr als 16 Zeilen | Die Noten der Partitur werden von selbst kleiner, Auszüge behalten die gewöhnliche Größe. Unter „Seite“ lässt sich beides ändern. |
 | Klick auf eine Note | Sie klingt schon beim Drücken, im Akkord nur der gewählte Ton. „Vorhören“ oben schaltet das ab. |
 | Zwei gleiche Töne im Akkord | Gewählt ist immer nur ein Kopf. Er wandert mit den Pfeiltasten durch den anderen hindurch. Ein Klick trifft jeden einzeln, Tab geht zum nächsten. |
+| Griffe am Pedal | Ein gewähltes Pedal, eine Oktavlinie oder eine freie Linie hat wie Gabeln an beiden Enden einen Griff zum Ziehen. An einem Pedalwechsel wandert die Kerbe für beide Pedale. |
+| Jedes Zeichen, ⌘C, Noten wählen, ⌘V | Kopiert einzelne Zeichen: Arpeggio, Gabel, rit., Pedal, Dynamik, Bogen, Triller, Fingersatz und die übrigen. An mehreren gewählten Noten steht das Zeichen danach an jeder, Gabeln und Linien dehnen sich über den Bereich. Mit ⌘-Klick gehen mehrere Zeichen zusammen. ⌘X schneidet aus. |
+| Klick auf Staccato, Akzent, Triller, Tremolo oder Fingersatz | Wählt nur dieses Zeichen, ⌫ entfernt es. |
+| Wiedergabe in großer Ansicht | Das Bild bleibt beim Start stehen, solange das gespielte System zu sehen ist. Ist ein System höher als das Fenster, bleiben im nächsten dieselben Zeilen an derselben Stelle. |
+| Export „Video, rollende Seiten“ oder „Video, laufende Zeile“ | Schreibt ein MP4 in 1920 × 1080 mit 60 Bildern je Sekunde, Ton und Wiedergabestrich. `/abbrechen` beendet den Export. Nur am Mac. |
+| Anfang der Zeile nicht im Bild | Am linken Rand stehen grau Schlüssel, Tonart, Taktart, Kurzname jeder Zeile und die Taktnummer. In den Einstellungen als „Zeilenanfang am Rand“ abschaltbar. Druck, Export und Druckansicht zeigen das nie. |
+| 1 bis 9 oder `.` bei gewählten Noten | Ändert die Dauer jeder Note, auch eines ganzen Bereichs. Was im Weg steht, wird überschrieben. Der Wert bleibt beim Wechsel ins Schreiben gewählt. |
+| `N` oder Esc mit gewählten Noten | Die Auswahl bleibt beim Wechsel zwischen Auswahl und Schreiben bestehen. Eine eben geschriebene Note ist danach gewählt, `N` setzt den Cursor wieder hinter sie. Ein zweites Esc löst die Auswahl. |
+| Im Akkord ⇧-Klick und ⌥-Klick | ⇧ markiert alle Töne vom zuletzt gewählten bis zum angeklickten, ⌥ nimmt einzelne dazu oder weg. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

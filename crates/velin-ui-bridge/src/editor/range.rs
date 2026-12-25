@@ -44,6 +44,7 @@ impl Editor {
         self.session.execute(Box::new(command))?;
         if clip.is_some() {
             self.block = None;
+            self.loan = super::loan::Loan::default();
             self.clipboard = clip;
         }
         Ok(())

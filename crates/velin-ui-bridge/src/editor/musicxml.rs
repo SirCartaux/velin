@@ -4007,7 +4007,8 @@ mod tests {
         let mut all = state["events"].as_array().unwrap().clone();
         for event in &mut all {
             let own = event.as_object_mut().unwrap();
-            own.retain(|_, v| !v.is_null());
+            // Jede Datei vergibt eigene Kennungen.
+            own.retain(|key, v| !v.is_null() && key != "tokens");
         }
         all
     }

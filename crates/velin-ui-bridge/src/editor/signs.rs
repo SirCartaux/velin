@@ -384,6 +384,8 @@ pub(super) struct Own {
     pub(super) strokes: u8,
     /// Namen, wie sie der Befehl annimmt.
     pub(super) names: Vec<String>,
+    /// Name im Notensatz und Kennung.
+    pub(super) ids: Vec<(String, String)>,
 }
 /// Bogen zwischen zwei Einsätzen beliebiger Zeilen und Stimmen eines
 /// Instruments. Ein zweiter Aufruf entfernt ihn.
@@ -511,7 +513,7 @@ struct Slur {
 /// Alle Zeichen an Noten, nach Einsatz und Kopf geordnet.
 pub(super) struct Signs {
     events: HashMap<ObjectId, Own>,
-    fingers: HashMap<ObjectId, u8>,
+    fingers: HashMap<ObjectId, (u8, ObjectId)>,
     slurs: Vec<Slur>,
     ends: HashMap<ObjectId, Vec<(usize, bool)>>,
 }
@@ -544,6 +546,7 @@ impl Signs {
                     match parameters {
                         MarkParameters::Numeric(n @ 1..=5) if mark.kind == MarkKind::Tremolo => {
                             own.strokes = *n as u8;
+                            own.ids.push(("tremolo".into(), mark.id().to_string()));
                             own.names.push(match n {
                                 5 => "wirbel".into(),
                                 n => format!("tremolo {n}"),
@@ -553,6 +556,7 @@ impl Signs {
                             let name = text.split(' ').next().unwrap_or("");
                             own.signs.push(Sign::named(name).ok_or(error)?);
                             own.names.push(text.clone());
+                            own.ids.push((name.into(), mark.id().to_string()));
                         }
                         _ => return Err(error.into()),
                     }
@@ -560,7 +564,7 @@ impl Signs {
                 (MarkAnchor::Head { head_id }, MarkParameters::Numeric(n @ 0..=5))
                     if mark.kind == MarkKind::Fingering =>
                 {
-                    all.fingers.insert(head_id, *n as u8);
+                    all.fingers.insert(head_id, (*n as u8, mark.id()));
                 }
                 (MarkAnchor::EventRange { first, last }, _) if mark.kind == MarkKind::Slur => {
                     let index = all.slurs.len();
@@ -583,14 +587,17 @@ impl Signs {
         self.events.get(&event).cloned().unwrap_or_default()
     }
     /// Finger eines Akkords in der Reihenfolge seiner Höhe.
-    pub(super) fn fingers(&self, heads: &[NoteHead]) -> Vec<u8> {
+    /// Dazu Name im Notensatz und Kennung.
+    pub(super) fn fingers(&self, heads: &[NoteHead]) -> (Vec<u8>, Vec<(String, String)>) {
         if self.fingers.is_empty() {
-            return Vec::new();
+            return Default::default();
         }
         let mut heads: Vec<_> = heads.iter().collect();
         heads.sort_by_key(|h| h.sounding.semitones());
         let own = heads.iter().filter_map(|h| self.fingers.get(&h.id()));
-        own.copied().collect()
+        let named =
+            |(i, f): (usize, &(u8, ObjectId))| (f.0, (format!("finger{i}"), f.1.to_string()));
+        own.enumerate().map(named).unzip()
     }
     /// Merkt sich, wo ein Bogenende im Bild steht.
     pub(super) fn visit(&mut self, event: ObjectId, row: usize, slot: usize, voice: u8) {

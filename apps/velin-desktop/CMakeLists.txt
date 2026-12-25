@@ -3,11 +3,14 @@ set(VELIN_C_ABI_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/crates/velin-ui-bridge/includ
 add_library(velin_qt_bridge STATIC
     src/Batch.cpp
     src/Batch.h
+    src/Film.cpp
+    src/Film.h
     src/VelinBridge.cpp
     src/VelinBridge.h
     src/Works.cpp
     src/Works.h
     src/Halo.cpp
+    src/Lead.cpp
     src/ScorePage.cpp
     src/ScorePage.h
     src/PianoOutput.cpp
@@ -79,13 +82,14 @@ if(APPLE)
     )
 endif()
 if(APPLE)
-    target_sources(velin_qt_bridge PRIVATE src/Instruments.mm src/MidiInput.mm src/Printer.mm src/Touch.mm)
-    set_source_files_properties(src/Instruments.mm src/MidiInput.mm src/Printer.mm src/Touch.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_sources(velin_qt_bridge PRIVATE src/Film.mm src/Instruments.mm src/MidiInput.mm src/Printer.mm src/Touch.mm)
+    set_source_files_properties(src/Film.mm src/Instruments.mm src/MidiInput.mm src/Printer.mm src/Touch.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 else()
-    target_sources(velin_qt_bridge PRIVATE src/InstrumentsNone.cpp src/MidiInputNone.cpp src/PrinterNone.cpp src/TouchNone.cpp)
+    target_sources(velin_qt_bridge PRIVATE src/FilmNone.cpp src/InstrumentsNone.cpp src/MidiInputNone.cpp src/PrinterNone.cpp src/TouchNone.cpp)
 endif()
 if(APPLE)
     target_link_libraries(velin_qt_bridge PRIVATE "-framework AudioToolbox"
         "-framework AppKit" "-framework PDFKit" "-framework CoreAudioKit"
-        "-framework CoreAudio" "-framework CoreMIDI")
+        "-framework CoreAudio" "-framework CoreMIDI" "-framework AVFoundation"
+        "-framework CoreMedia" "-framework CoreVideo" "-framework VideoToolbox")
 endif()

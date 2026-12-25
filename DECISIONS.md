@@ -856,6 +856,24 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Zum Weitergeben entsteht `build/dist/Vélin.app` samt ZIP mit eingebautem Qt (`scripts/package-macos.sh`). Die App im Bauordner lädt Qt aus `.tools` und startet auf anderen Macs nicht. In der eigenständigen App heißt die Programmdatei `velin`, weil `codesign` eine mit „é“ falsch versiegelt.
 - Die Anwendung heißt `Vélin.app`. Kennung und Ordner der Einstellungen bleiben, damit nichts verloren geht. Das Symbol entsteht mit `scripts/build-icon.sh` aus `resources/icon/velin.svg`.
 
+## DEC-0102 · Ruhiges Bild, Griffe an allen Linien, Zeichen kopieren, Video
+
+- Die Wiedergabe bewegt das Bild senkrecht nur noch, wenn das gespielte System nicht oder kaum zu sehen ist. Vorher galt die Mitte des Systems als Ziel. War es höher als das Fenster, sprang das Bild bei jedem Start weg. Beim Wechsel zu einem hohen System bleibt der Abstand zu dessen Oberkante gleich. Steht der Cursor beim Schreiben hinter der letzten Note, beginnt die Wiedergabe mit dem Takt dieser Note statt am Anfang.
+- Pedal, Oktavlinie und freie Linie nennen dem Fenster ihre beiden Enden (`edges`) und lassen sich mit `ends` verlängern und kürzen. Der ganze Zug ist ein Schritt.
+- `lift` merkt sich Zeichen samt ihrer Lage, `stick` setzt sie ab einer Note ein (`loan.rs`). Zeichen an Noten suchen dort ihren neuen Einsatz, Zeichen an Zeitstellen behalten ihre Länge. Ein einzelnes Zeichen füllt einen gewählten Bereich, mehrere behalten ihren Abstand. Wo nur eine Linie ihrer Art gelten darf, verkürzt die neue die alte. Haltebögen, Wechseltremolo, Taktwiederholungen, Klammern und Sprünge gehören zu ihren Tönen oder Takten und bleiben davon ausgenommen.
+- Der Notensatz nennt zu Artikulation, Verzierung, Tremolo und Fingersatz den Einsatz. Dadurch sind auch sie einzeln wählbar. Verschieben lassen sie sich nicht, ihren Platz bestimmt der Satz.
+- ⌘↑ und ⌘↓ versetzen gewählte Noten um eine Oktave. Die Zeile wechseln jetzt ⇧⌘↑ und ⇧⌘↓, ohne gewählte Note auch weiterhin ⌘↑ und ⌘↓.
+- Das Video entsteht ohne Bildschirmaufnahme aus demselben Satz und Klang wie PDF und WAV, mit AVFoundation als H.264 und AAC. Jedes Bild kennt die genaue Stelle im Klang, auch über Wiederholungen hinweg. Ein abgebrochener Export hinterlässt keine Datei.
+
+## DEC-0103 · Zeilenanfang am Rand, Dauer überschreibt, Töne wählen wie Dateien
+
+- `Lead` ist eine eigene Fläche über dem Blatt. Sie zeichnet nur neu, wenn sich Takt, System oder Maß am linken Rand ändern. Beim Nachführen von Cursor und Wiedergabe zählt ihre Breite als verdeckt.
+- Ein längerer Wert verdrängt, was in seinem Zeitraum beginnt (`sweep` in `notes.rs`). Bisher kam eine Fehlermeldung. Ragt Verdrängtes über das neue Ende hinaus, bleibt dort eine Pause. Eine Teilung im Weg weicht ganz.
+- Der erste Ton einer Teilung löst sie auf, wenn sein neuer Wert nicht hineinpasst. Ein späterer Ton wächst höchstens bis zu ihrem Ende, danach kommt weiter eine Meldung. Am Ende des Stücks müssen vorher Takte angehängt werden.
+- Bei mehreren gewählten Noten gewinnt die frühere. Alles zusammen ist ein Schritt.
+- Die Auswahl überlebt den Wechsel zwischen Auswahl und Schreiben (`keepChoice`). Beim Schreiben wirken Pfeile, Zeichen und Löschen auf sie, Buchstaben schreiben ab dem Cursor und lösen sie. Nach dem Schreiben ist die letzte Note gewählt. Deshalb versetzen ↑ und ↓ dann diese Note, die Zeile wechseln ⇧⌘↑ und ⇧⌘↓.
+- ⇧-Klick im selben Akkord wählt einen Bereich von Tönen, ⌥-Klick einzelne. Der Anker ist der zuletzt einzeln geklickte Ton. Neben Akkordtönen schaltet ⌥-Klick wie bisher durch übereinanderliegende Zeichen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

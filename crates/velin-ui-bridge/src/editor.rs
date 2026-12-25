@@ -27,6 +27,7 @@ mod labels;
 mod lens;
 mod lines;
 mod links;
+mod loan;
 mod look;
 mod lyrics;
 #[cfg(test)]
@@ -216,6 +217,12 @@ enum Request {
     },
     /// Kopiert, leert oder setzt einen Bereich über mehrere Zeilen.
     Block(block::Block),
+    /// Merkt sich Zeichen nach ihren Kennungen.
+    Lift {
+        ids: Vec<String>,
+    },
+    /// Setzt die gemerkten Zeichen an eine andere Stelle.
+    Stick(loan::Stick),
     /// Dieselbe Änderung an vielen Stellen, als ein Schritt.
     Each {
         list: Vec<Value>,
@@ -275,6 +282,8 @@ enum Request {
     Dynamic(wedges::Level),
     /// Worte, Zieltempo oder Länge eines Tempoverlaufs.
     Gradual(gradual::Change),
+    /// Enden einer Pedal-, Oktav- oder freien Linie.
+    Ends(spans::Drag),
     /// Texte, Enden oder Länge einer freien Linie.
     Line(lines::Change),
     /// Alle benannten Zeichen der Musikschrift.
@@ -583,6 +592,8 @@ pub(crate) struct Editor {
     clipboard: Option<velin_command::PianoClip>,
     /// Kopierter Bereich über mehrere Zeilen, er löst die Phrase ab.
     block: Option<block::Clip>,
+    /// Kopierte Zeichen ohne Noten.
+    loan: loan::Loan,
     layout: Vec<velin_layout::MeasureCache>,
     /// Platzbedarf der Takte beim letzten Bild.
     demands: velin_layout::Demands,
@@ -638,6 +649,7 @@ impl Editor {
     fn replace(&mut self, mut other: Self) {
         other.clipboard = self.clipboard.take();
         other.block = self.block.take();
+        other.loan = std::mem::take(&mut self.loan);
         other.recovery = self.recovery.take();
         other.bank = self.bank.take();
         other.fonts = self.fonts.take().into();
@@ -693,7 +705,18 @@ impl Editor {
             }
             Request::Trim(wanted) => time::trim(&mut self.session, &wanted)?,
             Request::Trade { lane, slot, last } => self.trade(lane, slot, last)?,
+            Request::Lift { ids } => {
+                self.loan = loan::Loan::take(&self.session.document().scores[0], &ids)?;
+                (self.block, self.clipboard) = (None, None);
+            }
+            Request::Stick(wish) => {
+                if self.loan.count() == 0 {
+                    return Err("Kopiere zuerst ein Zeichen.".into());
+                }
+                self.loan.stick(&mut self.session, &wish)?;
+            }
             Request::Copy { lane, slot, last } => {
+                self.loan = loan::Loan::default();
                 self.block = None;
                 self.clipboard = Some(velin_command::PianoClip::capture(
                     &self.session.document().scores[0],
@@ -821,6 +844,7 @@ impl Editor {
             Request::Block(wish) => {
                 self.block(&wish)?;
                 if wish.keeps() {
+                    self.loan = loan::Loan::default();
                     self.clipboard = None;
                 }
             }
@@ -857,6 +881,7 @@ impl Editor {
             Request::Wedge(change) => wedges::change(&mut self.session, &change)?,
             Request::Dynamic(wish) => wedges::level(&mut self.session, &wish)?,
             Request::Gradual(change) => gradual::change(&mut self.session, &change)?,
+            Request::Ends(wish) => spans::drag(&mut self.session, &wish)?,
             Request::Line(change) => lines::change(&mut self.session, &change)?,
             Request::Expression {
                 lane,
@@ -1313,7 +1338,7 @@ mod tests {
         }
         let before = editor.snapshot()?;
         for cmd in [
-            json!({"op":"resize","staff":0,"slot":0,"length":0}),
+            json!({"op":"resize","staff":0,"slot":E,"length":0}),
             json!({"op":"move","staff":0,"slot":0,"pitch":0,"delta":64}),
             json!({"op":"delete","staff":2,"slot":0}),
         ] {
@@ -1602,17 +1627,18 @@ mod tests {
         }
         let snapshot = editor.snapshot()?;
         assert_eq!(snapshot["events"][0]["ticks"], 3 * E);
-        assert!(
-            editor
-                .edit(Request::Resize(notes::Resize {
-                    lane: 0.into(),
-                    slot: 0,
-                    length: -1,
-                    dotted: 1
-                }))
-                .is_err()
-        );
-        assert_eq!(editor.snapshot()?, snapshot);
+        // Ein längerer Wert verdrängt die zweite Note.
+        editor.edit(Request::Resize(notes::Resize {
+            lane: 0.into(),
+            slot: 0,
+            length: -1,
+            dotted: 1,
+        }))?;
+        let longer = editor.snapshot()?;
+        assert_eq!(longer["events"][0]["ticks"], 6 * E);
+        assert_eq!(longer["events"].as_array().unwrap().len(), 1);
+        editor.edit(Request::Undo)?;
+        assert_eq!(editor.snapshot()?["events"], snapshot["events"]);
         let plan =
             velin_playback::Timeline::piano(&editor.session.document().scores[0], 0, 1., None)?;
         assert_eq!(

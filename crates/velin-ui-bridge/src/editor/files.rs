@@ -152,6 +152,7 @@ impl Editor {
             gaps: view::Gaps::new(),
             clipboard: None,
             block: None,
+            loan: loan::Loan::default(),
             layout: Vec::new(),
             demands: velin_layout::Demands::default(),
             lens: lens::Lens::default(),

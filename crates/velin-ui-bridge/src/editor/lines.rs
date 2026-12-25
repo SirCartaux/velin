@@ -266,6 +266,7 @@ pub(super) fn draw(mark: &mut Value, sheet: &mut Sheet<'_>) {
     let italic = fonts::Style::Italic;
     let parts = labels::stretches(sheet, slot, end, 8.);
     let count = parts.len();
+    let mut tips = Vec::new();
     for (i, (row, from, to)) in parts.into_iter().enumerate() {
         let (opens, closes) = (i == 0, i + 1 == count);
         let words = if opens { &first } else { &next };
@@ -281,6 +282,12 @@ pub(super) fn draw(mark: &mut Value, sheet: &mut Sheet<'_>) {
             mark["y"] = y.into();
         }
         let height = y - RISE;
+        if opens {
+            tips.push(json!([row, from, height]));
+        }
+        if closes {
+            tips.push(json!([row, to, height]));
+        }
         let mut begin = from;
         let mut stop = to;
         for run in [(words.as_str(), from), (last, to - wide(last))] {
@@ -354,6 +361,7 @@ pub(super) fn draw(mark: &mut Value, sheet: &mut Sheet<'_>) {
     mark["runs"] = runs.0.into();
     mark["strokes"] = strokes.into();
     mark["dashed"] = dashed.into();
+    mark["edges"] = tips.into();
 }
 
 /// Ende einer Klammer der Datei.

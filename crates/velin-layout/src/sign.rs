@@ -158,6 +158,7 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
             None => (middle, top - 1.6),
         };
         plan.glyph(char::from_u32(code).unwrap_or(' '), x, y);
+        note(plan, entry, "tremolo".into());
         if extent.stem.is_none() {
             extent.top = extent.top.min(y - 1.2);
         }
@@ -171,6 +172,7 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
                 let end = plan.x(entry.end());
                 let y = if sign.name() == "caesura" { -1. } else { -1.8 };
                 plan.glyph(over, end - width - 0.6, y);
+                note(plan, entry, sign.name().into());
             }
             Place::Near => {
                 let edge = if above { extent.top } else { extent.bottom };
@@ -186,16 +188,19 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
                     (under, center - height / 2.)
                 };
                 plan.glyph(glyph, x, y);
+                note(plan, entry, sign.name().into());
                 extend(extent, center, height / 2.);
             }
             Place::Side if !above => {
                 let y = extent.bottom.max(2.) + 0.4;
                 plan.glyph(under, x, y);
+                note(plan, entry, sign.name().into());
                 extent.bottom = y + height;
             }
             Place::Side | Place::Above => {
                 let y = extent.top.min(-2.) - 0.4;
                 plan.glyph(over, x, y);
+                note(plan, entry, sign.name().into());
                 extent.top = y - height;
                 if let Some(alter) = sign.1 {
                     // Kleines Zeichen über der Verzierung, Höhen bei 70 %.
@@ -214,12 +219,18 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
         }
     }
     // Fingersätze stehen in Akkordfolge übereinander.
-    for &finger in entry.fingers.iter() {
+    for (i, &finger) in entry.fingers.iter().enumerate() {
         let y = extent.top.min(-2.) - 0.4;
         let code = 0xed10 + u32::from(finger.min(5));
         plan.glyph(char::from_u32(code).unwrap_or(' '), middle - 0.45, y);
+        note(plan, entry, format!("finger{i}"));
         extent.top = y - 1.3;
     }
+}
+/// Merkt sich das zuletzt gesetzte Zeichen, damit es sich anklicken lässt.
+fn note(plan: &mut Plan, entry: &Entry, name: String) {
+    let at = plan.glyphs.len() - 1;
+    plan.signs.push((entry.start, entry.voice, name, at));
 }
 fn extend(extent: &mut Extent, center: f64, half: f64) {
     extent.top = extent.top.min(center - half);

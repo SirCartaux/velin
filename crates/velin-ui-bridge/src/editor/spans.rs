@@ -144,8 +144,80 @@ pub(super) fn command(
     session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
     Ok(true)
 }
+/// Neue Enden einer Pedal-, Oktav- oder freien Linie.
+#[derive(Deserialize)]
+pub(super) struct Drag {
+    id: String,
+    start: Option<usize>,
+    end: Option<usize>,
+}
+pub(super) fn drag(session: &mut DocumentSession, wish: &Drag) -> Result<()> {
+    let score = &session.document().scores[0];
+    let grid = TickGrid::new(score)?;
+    let mut list = score.marks.clone();
+    let lost = "Diese Linie gibt es nicht mehr.";
+    let own = list.iter().position(|m| m.id().to_string() == wish.id);
+    let own = own.ok_or(lost)?;
+    let (kind, scope) = (list[own].kind, list[own].scope);
+    let single = match kind {
+        MarkKind::Pedal | MarkKind::OctaveLine => true,
+        MarkKind::TechniqueLine => false,
+        _ => return Err(lost.into()),
+    };
+    let span = |mark: &Mark| -> Result<(usize, usize)> {
+        let MarkAnchor::TimeSpan { start, end } = mark.anchor else {
+            return Err("Diese Linie ist nicht lesbar.".into());
+        };
+        Ok((grid.position(start)?, grid.position(end)?))
+    };
+    let old = span(&list[own])?;
+    let new = (wish.start.unwrap_or(old.0), wish.end.unwrap_or(old.1));
+    if new.1 <= new.0 || new.1 > grid.end() {
+        return Err("Das Ziel muss nach dem Start liegen.".into());
+    }
+    let anchor = |at: (usize, usize)| -> Result<MarkAnchor> {
+        Ok(MarkAnchor::TimeSpan {
+            start: grid.anchor(at.0)?,
+            end: grid.anchor(at.1)?,
+        })
+    };
+    if single {
+        for (i, mark) in list.iter_mut().enumerate() {
+            if i == own || mark.kind != kind || mark.scope != scope {
+                continue;
+            }
+            let mut other = span(mark)?;
+            // Ein Pedalwechsel gehört beiden, seine Kerbe wandert als Ganzes.
+            if kind == MarkKind::Pedal && other.1 == old.0 {
+                other.1 = new.0;
+            } else if kind == MarkKind::Pedal && other.0 == old.1 {
+                other.0 = new.1;
+            }
+            if other.0 >= other.1 || other.0 < new.1 && new.0 < other.1 {
+                return Err("Dort liegt schon die nächste Linie.".into());
+            }
+            if other != span(mark)? {
+                mark.anchor = anchor(other)?;
+            }
+        }
+    }
+    if new != old {
+        list[own].anchor = anchor(new)?;
+    }
+    if let (MarkScope::Staff { staff_id }, &MarkParameters::Numeric(by), MarkKind::OctaveLine) =
+        (scope, &list[own].parameters, kind)
+    {
+        let staff = score.staves().position(|s| s.id() == staff_id);
+        let staff = staff.ok_or("Notenzeile fehlt")?;
+        fits(score, &grid, staff, new, i8::try_from(by)?)?;
+    }
+    if list != score.marks {
+        session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
+    }
+    Ok(())
+}
 /// Die Köpfe müssen auch verschoben noch auf das Blatt passen.
-fn fits(
+pub(super) fn fits(
     score: &Score,
     grid: &TickGrid<'_>,
     staff: usize,
@@ -262,6 +334,68 @@ mod tests {
         ask(&mut e, &json!({"op":"undo"}));
         say(&mut e, 0, None, "loco");
         assert_eq!(shown(&mut e), [7, 7]);
+    }
+    /// Pedal, Oktave und freie Linie als Beginn und Ende.
+    fn spans(e: &mut Editor, kind: &str) -> Vec<(String, usize, usize)> {
+        let state = e.snapshot().unwrap();
+        let marks = state["marks"].as_array().unwrap().iter();
+        let at = |m: &Value, key: &str| m[key].as_u64().unwrap() as usize;
+        let own = marks.filter(|m| m["kind"] == kind);
+        own.map(|m| {
+            assert_eq!(m["edges"].as_array().unwrap().len(), 2, "{m}");
+            (
+                m["id"].as_str().unwrap().to_owned(),
+                at(m, "slot"),
+                at(m, "end"),
+            )
+        })
+        .collect()
+    }
+    #[test]
+    fn ends_of_lines_are_dragged() {
+        let mut e = Editor::new().unwrap();
+        say(&mut e, 0, Some(Q), "pedal");
+        let id = spans(&mut e, "pedal")[0].0.clone();
+        // Ein Zug bleibt ein Schritt, gemessen immer am Anfang.
+        for end in [3 * Q, 4 * Q, 6 * Q] {
+            let change = json!({"op":"live","change":{"op":"ends","id":id,"end":end}});
+            assert!(ask(&mut e, &change)["error"].is_null());
+        }
+        assert_eq!(spans(&mut e, "pedal"), [(id.clone(), 0, 6 * Q)]);
+        ask(&mut e, &json!({"op":"undo"}));
+        assert_eq!(spans(&mut e, "pedal")[0].2, 4 * Q);
+        ask(&mut e, &json!({"op":"redo"}));
+        // An einem Wechsel folgt das Pedal davor.
+        say(&mut e, 4 * Q, None, "pedalwechsel");
+        let two = spans(&mut e, "pedal");
+        assert_eq!((two[0].2, two[1].1), (4 * Q, 4 * Q));
+        let to = |id: &str, key: &str, at: usize| json!({"op":"ends","id":id,key:at});
+        assert!(ask(&mut e, &to(&two[1].0, "start", 3 * Q))["error"].is_null());
+        let two = spans(&mut e, "pedal");
+        assert_eq!((two[0].2, two[1].1, two[1].2), (3 * Q, 3 * Q, 6 * Q));
+        // Kein Pedal verschwindet dabei, und das Ende bleibt hinter dem Beginn.
+        for wrong in [
+            to(&two[1].0, "start", 0),
+            to(&two[1].0, "start", 6 * Q),
+            to(&two[0].0, "end", 6 * Q),
+            to(&two[0].0, "end", 9999 * Q),
+        ] {
+            assert!(!ask(&mut e, &wrong)["error"].is_null(), "{wrong}");
+        }
+        assert_eq!(spans(&mut e, "pedal"), two);
+        // Oktavlinien und freie Linien gehen genauso.
+        let mut e = Editor::new().unwrap();
+        put(&mut e, 0, 7);
+        put(&mut e, Q, 7);
+        say(&mut e, 0, Some(0), "8va");
+        assert_eq!(shown(&mut e), [0, 7]);
+        let octave = spans(&mut e, "octave")[0].0.clone();
+        assert!(ask(&mut e, &to(&octave, "end", 2 * Q))["error"].is_null());
+        assert_eq!(shown(&mut e), [0, 0]);
+        say(&mut e, 0, Some(Q), "linie gestrichelt rit.");
+        let line = spans(&mut e, "line")[0].0.clone();
+        assert!(ask(&mut e, &to(&line, "start", Q))["error"].is_null());
+        assert_eq!(spans(&mut e, "line")[0].1, Q);
     }
     #[test]
     fn four_lines_shift_what_is_entered() {

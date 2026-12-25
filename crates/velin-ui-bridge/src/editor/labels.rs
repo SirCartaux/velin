@@ -544,6 +544,7 @@ fn octaves(marks: &mut [Value], sheet: &mut Sheet<'_>) {
         let mut runs = fonts::Runs::default();
         let (mut dashed, mut strokes) = (Vec::new(), Vec::new());
         let parts = stretches(sheet, slot, end, 8.);
+        let mut tips = Vec::new();
         for (i, &(row, from, to)) in parts.iter().enumerate() {
             let to = to.max(from + width + 6.);
             let y = sheet.free(staff, row, (from, to), above, (34., 13., 2.));
@@ -563,7 +564,11 @@ fn octaves(marks: &mut [Value], sheet: &mut Sheet<'_>) {
                 mark["y"] = y.into();
             }
             dashed.push(json!([row, from + width, line, to]));
+            if i == 0 {
+                tips.push(json!([row, from, line]));
+            }
             if i + 1 == parts.len() {
+                tips.push(json!([row, to, line]));
                 let hook = if above { 9. } else { -9. };
                 strokes.push(json!([row, to, line, to, line + hook]));
             }
@@ -571,6 +576,7 @@ fn octaves(marks: &mut [Value], sheet: &mut Sheet<'_>) {
         mark["runs"] = runs.0.into();
         mark["dashed"] = dashed.into();
         mark["strokes"] = strokes.into();
+        mark["edges"] = tips.into();
     }
 }
 /// Generalbass: jede Spalte mittig unter ihrem Basston, eine Haltelinie bis
@@ -703,6 +709,10 @@ fn pedals(marks: &mut [Value], sheet: &mut Sheet<'_>) {
             let closing = i + 1 == parts.len();
             let slope = if closing && changes { 5. } else { 0. };
             let to = to.max(from + slope + 3.);
+            if closing {
+                let (first, left, _) = parts[0];
+                mark["edges"] = json!([[first, left, lines[&(staff, first)]], [row, to, y]]);
+            }
             strokes.push(json!([row, from, y, to - slope, y]));
             if closing {
                 strokes.push(json!([row, to - slope, y, to, y - 9.]));
