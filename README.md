@@ -272,6 +272,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/text distort`, `/text jazz tone`, `/text tremolo`, `/text normal` | Spielweisen mit eigenem Klang, sofern das Instrument ihn hat |
 | Taktstrich anklicken | Wählt ihn. Ziehen, ← und → verschieben ihn, Doppelklick wechselt seine Art, ⌫ stellt den üblichen Strich und seine Lage her. |
 | Zeichen aus der Palette ziehen | Steht beim Ziehen schon blass an seinem Platz. Striche und Wiederholungszeichen landen auf dem nächsten Taktstrich, Gabeln, Linien, Klammern und Wiederholungen auf der Auswahl. |
+| Streichinstrument einsetzen | Violine, Viola, Violoncello und Kontrabass klingen solistisch, die Einträge „(Gruppe)“ als ganze Stimmgruppe. Bögen verbinden die Töne, Gabeln wirken auch in gehaltenen Noten, Staccato, `pizz.`, Akzente und Tremolo haben eigene Aufnahmen. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

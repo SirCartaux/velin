@@ -60,6 +60,8 @@ mod signs;
 mod sounds;
 mod spaces;
 mod spans;
+#[cfg(test)]
+mod strings_tests;
 mod strokes;
 mod switch;
 mod symbols;
@@ -660,6 +662,8 @@ pub(crate) struct Editor {
     fonts: RefCell<banks::Kept>,
     /// Hall wie im fertigen Programm.
     hall: bool,
+    /// Streicher, die schon gelesen sind oder gerade gelesen werden.
+    strings: Vec<&'static str>,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
     recovery: Option<recovery::Recovery>,
@@ -1446,9 +1450,17 @@ impl Editor {
         }
         let programs = score.instruments.iter();
         let programs = programs.map(banks::program);
+        let fonts = self.banks(&sounding).0;
+        let mut seats = if self.hall {
+            sounds::seats(score)
+        } else {
+            Vec::new()
+        };
+        seats.retain(|s| fonts.iter().all(|f| f.0 != s.channel));
         let sounds = velin_audio::Sounds {
             bank: self.bank.clone(),
-            fonts: self.banks(&sounding).0,
+            fonts,
+            seats,
             programs: programs.collect(),
             guests: guests.instruments,
             effects: guests.effects,

@@ -1039,6 +1039,16 @@ Eine neue Wiederholung aus dem Fenster löst eine andere ab, die sie nur teilwei
 
 Die Vorschau beim Ziehen nutzt die Zeichnungen der Palette im Maßstab der Partitur. Sie zeigt den Platz, noch nicht den endgültigen Umbruch.
 
+## DEC-0124: Eigene Streicher aus freien Aufnahmen
+
+Vélin spielt Streicher aus einer eigenen Bibliothek statt aus der Bank des Systems. Quellen sind VSCO 2 Community Edition (CC0) und die Musical Instrument Samples der University of Iowa (frei für jede Verwendung). `scripts/strings/fetch.py` lädt sie, `scripts/strings/build.py` stimmt, gleicht an, legt Schleifen und packt verlustfrei. Quellen und Ergebnis liegen in `.tools/klang` und nicht in Git, der Release-Bau legt die Datei samt Lizenztext in die App. Fehlt sie, klingt wie bisher die Bank des Systems.
+
+Aufgenommen sind die Gruppen der Violinen, Violen und Celli sowie Solovioline und Solokontrabass mit eigenem Raum. Solobratsche, Solocello und die zweite Solovioline stammen aus trockenen Einzeltönen und bekommen einen kleinen Raum, ihr Vibrato entsteht beim Spielen. Die Kontrabassgruppe ist aus bis zu fünf einzeln verstimmten und versetzten Spielern gemischt. Springbogen und Tremolo dieser drei Solosätze sind aus gestrichenen Tönen geschnitten. Die Bratsche aus Iowa liegt mit 96 kHz vor, obwohl ihr Kopf 44,1 kHz nennt.
+
+Unter einem Bogen beginnt der neue Ton in der Mitte seiner Aufnahme und gleitet kurz von der vorigen Höhe herüber. Zwei bis drei Lautstärken blenden ineinander, leises Spiel wird dunkler. Ein zweites Pult mit demselben Satz nimmt benachbarte Aufnahmen, damit Einklänge nicht hohl klingen. Kurze Töne wechseln zwischen Fassungen. Die Wiedergabe gibt dafür jedem Ton Bogen, Verlauf und Strich mit (`Note::bow`), alle anderen Klänge übergehen das.
+
+Gelesen wird je Instrument beim Öffnen im Hintergrund, der Audiothread greift nur auf fertige Werte zu. Ein Klang aus einer Datei oder ein fremdes Instrument im Mischer geht vor. Nach einem Instrumentenwechsel mitten im Stück klingt vorerst die Bank des Systems.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

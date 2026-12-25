@@ -83,6 +83,7 @@ pub(crate) fn play(
                 glide: 0,
                 bend: None,
                 color: crate::Color::default(),
+                bow: crate::Bow::default(),
             });
         }
     }

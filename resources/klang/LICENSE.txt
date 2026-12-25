@@ -1,0 +1,16 @@
+Vélin Strings
+
+Vélin's string library is built from two sets of recordings. The recordings
+were tuned, levelled, looped and mixed by scripts/strings in Vélin's sources.
+
+VSCO 2 Community Edition, Versilian Studios LLC.
+https://github.com/sgossner/VSCO-2-CE
+Creative Commons Zero v1.0 Universal (public domain dedication).
+Used for: solo violin, violin, viola and cello sections, solo double bass and part
+of the double bass section.
+
+University of Iowa Electronic Music Studios, Musical Instrument Samples.
+https://theremin.music.uiowa.edu/MIS.html
+"May be downloaded and used for any projects, without restrictions."
+Used for: second solo violin, solo viola, solo cello and part of the double
+bass section.

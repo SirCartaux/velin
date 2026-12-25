@@ -198,6 +198,7 @@ impl Editor {
             bank: None,
             fonts: RefCell::default(),
             hall: false,
+            strings: Vec::new(),
             session,
             file,
             recovery: None,

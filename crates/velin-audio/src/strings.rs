@@ -1,0 +1,947 @@
+//! Vélins Streicher. Jeder Satz enthält gestimmte Aufnahmen in zwei
+//! Lautstärken. Gelesen wird vor der Wiedergabe, im Audiothread liegen alle
+//! Abtastwerte fertig bereit.
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use velin_playback::bend::Bend;
+use velin_playback::{Note, RATE, Roll};
+
+const MAGIC: &[u8; 8] = b"VELSTR01";
+/// Abtastrate der Aufnahmen.
+const OWN: f64 = 44_100.;
+/// Abtastwerte eines verdichteten Blocks.
+const BLOCK: usize = 4096;
+/// Frames zwischen zwei Schritten von Lautstärke, Farbe und Tonhöhe.
+const STRIDE: u32 = 16;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Kind {
+    Held,
+    Plucked,
+    Short,
+    Tremolo,
+    /// Ausklang eines gehaltenen Tons.
+    Tail,
+}
+#[derive(Clone, Copy, Debug)]
+struct Take {
+    kind: Kind,
+    /// Lautstärke der Aufnahme, 0 ist die leiseste.
+    layer: u8,
+    /// Ohne Vibrato aufgenommen.
+    plain: bool,
+    /// Tonhöhe als MIDI-Zahl.
+    root: f32,
+    /// Lage der Frames im Satz.
+    start: usize,
+    len: u32,
+    /// Hier ist der Ton voll da.
+    body: u32,
+    /// Beginn und Länge der Schleife.
+    cycle: Option<(u32, u32)>,
+}
+/// Ein Instrument oder eine Stimmgruppe.
+#[derive(Debug, Default)]
+pub struct Set {
+    data: Vec<i16>,
+    takes: Vec<Take>,
+}
+/// Aufnahme mit Lage und Größe ihres Kodes in der Datei.
+type Packed = (Take, u64, u32);
+/// Datei mit allen Sätzen. Erst `load` liest Klänge.
+pub struct Library {
+    path: PathBuf,
+    base: u64,
+    sets: Vec<(String, Vec<Packed>)>,
+}
+struct Bytes<'a>(&'a [u8]);
+impl Bytes<'_> {
+    fn take<const N: usize>(&mut self) -> Option<[u8; N]> {
+        let (own, rest) = self.0.split_first_chunk::<N>()?;
+        self.0 = rest;
+        Some(*own)
+    }
+    fn long(&mut self) -> Option<u32> {
+        self.take().map(u32::from_le_bytes)
+    }
+}
+impl Library {
+    /// Liest das Verzeichnis, bei fremdem Aufbau gibt es keine.
+    #[must_use]
+    pub fn open(path: &Path) -> Option<Self> {
+        let mut file = File::open(path).ok()?;
+        let mut front = [0; 12];
+        file.read_exact(&mut front).ok()?;
+        if &front[..8] != MAGIC {
+            return None;
+        }
+        let size = u32::from_le_bytes(front[8..].try_into().ok()?);
+        // Ein Verzeichnis ist klein, alles andere ist beschädigt.
+        if size > 1 << 20 {
+            return None;
+        }
+        let mut head = vec![0; size as usize];
+        file.read_exact(&mut head).ok()?;
+        let mut head = Bytes(&head);
+        let mut sets = Vec::new();
+        for _ in 0..head.long()? {
+            let [size] = head.take()?;
+            let (name, rest) = head.0.split_at_checked(size.into())?;
+            head.0 = rest;
+            let name = String::from_utf8(name.to_vec()).ok()?;
+            let mut takes = Vec::new();
+            for _ in 0..head.long()? {
+                let [kind, layer, plain, _] = head.take()?;
+                let root = f32::from_le_bytes(head.take()?);
+                let (len, body) = (head.long()?, head.long()?);
+                let cycle = (head.long()?, head.long()?);
+                let at = u64::from_le_bytes(head.take()?);
+                let size = head.long()?;
+                let kind = match kind {
+                    0 => Kind::Held,
+                    1 => Kind::Plucked,
+                    2 => Kind::Short,
+                    3 => Kind::Tremolo,
+                    4 => Kind::Tail,
+                    _ => return None,
+                };
+                let whole = u64::from(cycle.0) + u64::from(cycle.1) <= u64::from(len);
+                // Kein Ton dauert länger als eine Minute.
+                if !whole
+                    || layer >= LAYERS
+                    || body > len
+                    || len > 60 * 44_100
+                    || !(0. ..=140.).contains(&root)
+                {
+                    return None;
+                }
+                let take = Take {
+                    kind,
+                    layer,
+                    plain: plain > 0,
+                    root,
+                    start: 0,
+                    len,
+                    body,
+                    cycle: Some(cycle).filter(|c| c.1 > 1),
+                };
+                takes.push((take, at, size));
+            }
+            sets.push((name, takes));
+        }
+        Some(Self {
+            path: path.to_owned(),
+            base: 12 + u64::from(size),
+            sets,
+        })
+    }
+    /// Entpackt einen Satz auf mehreren Kernen.
+    #[must_use]
+    pub fn load(&self, name: &str) -> Option<Set> {
+        let own = &self.sets.iter().find(|s| s.0 == name)?.1;
+        let mut takes: Vec<Take> = own.iter().map(|t| t.0).collect();
+        let mut whole = 0;
+        for take in &mut takes {
+            take.start = whole;
+            whole += take.len as usize;
+        }
+        let mut data = vec![0; 2 * whole];
+        let mut parts = Vec::new();
+        let mut rest = &mut data[..];
+        for (take, at, size) in own {
+            let (own, more) = rest.split_at_mut(2 * take.len as usize);
+            rest = more;
+            parts.push((own, *at, *size));
+        }
+        let crew = std::thread::available_parallelism().map_or(2, |n| n.get().min(6));
+        let mut piles: Vec<Vec<_>> = (0..crew).map(|_| Vec::new()).collect();
+        for (i, part) in parts.into_iter().enumerate() {
+            piles[i % crew].push(part);
+        }
+        let good = std::thread::scope(|scope| {
+            let crew: Vec<_> = piles
+                .into_iter()
+                .map(|pile| {
+                    scope.spawn(move || {
+                        let mut file = File::open(&self.path).ok()?;
+                        let mut code = Vec::new();
+                        for (out, at, size) in pile {
+                            file.seek(SeekFrom::Start(self.base + at)).ok()?;
+                            code.clear();
+                            file.by_ref()
+                                .take(size.into())
+                                .read_to_end(&mut code)
+                                .ok()?;
+                            unpack(&code, out)?;
+                        }
+                        Some(())
+                    })
+                })
+                .collect();
+            crew.into_iter().all(|c| matches!(c.join(), Ok(Some(()))))
+        });
+        good.then_some(Set { data, takes })
+    }
+    /// Ob es einen Satz gibt.
+    #[must_use]
+    pub fn has(&self, name: &str) -> bool {
+        self.sets.iter().any(|s| s.0 == name)
+    }
+}
+/// Entpackt Mitte und Seite einer Aufnahme.
+fn unpack(mut code: &[u8], out: &mut [i16]) -> Option<()> {
+    let (mut mid, mut side) = ([0; BLOCK], [0; BLOCK]);
+    for part in out.chunks_mut(2 * BLOCK) {
+        let count = part.len() / 2;
+        code = block(code, &mut mid[..count])?;
+        code = block(code, &mut side[..count])?;
+        for (pair, (m, s)) in part
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(mid.iter().zip(&side))
+        {
+            // Die Seite trägt das Bit, das der Mitte beim Halbieren fehlt.
+            let right = m - (s >> 1);
+            *pair = [(right + s) as i16, right as i16];
+        }
+    }
+    Some(())
+}
+/// Ein Block: fester Prädiktor und Rice-Kode, dahinter folgt der Rest.
+fn block<'a>(code: &'a [u8], out: &mut [i32]) -> Option<&'a [u8]> {
+    let (head, rest) = code.split_first_chunk::<6>()?;
+    let (order, low) = (head[0], u32::from(head[1]));
+    let size = u32::from_le_bytes(head[2..].try_into().ok()?) as usize;
+    let (own, rest) = rest.split_at_checked(size)?;
+    if low > 24 {
+        return None;
+    }
+    let (mut window, mut bits, mut at) = (0_u64, 0_u32, 0_usize);
+    let mut fill = |window: &mut u64, bits: &mut u32| {
+        while *bits <= 56 {
+            let next = own.get(at).copied().unwrap_or(0);
+            *window |= u64::from(next) << (56 - *bits);
+            *bits += 8;
+            at += 1;
+        }
+        at <= own.len() + 8
+    };
+    let (mut a, mut b, mut c) = (0_i32, 0_i32, 0_i32);
+    for value in out {
+        let mut high = 0_u32;
+        loop {
+            if !fill(&mut window, &mut bits) {
+                return None;
+            }
+            let ones = window.leading_ones().min(bits);
+            high = high.checked_add(ones)?;
+            window = window.checked_shl(ones).unwrap_or(0);
+            bits -= ones;
+            if bits > 0 {
+                break;
+            }
+        }
+        window <<= 1;
+        bits -= 1;
+        if !fill(&mut window, &mut bits) || high > 1 << 20 {
+            return None;
+        }
+        let tail = if low == 0 {
+            0
+        } else {
+            (window >> (64 - low)) as u32
+        };
+        window <<= low;
+        bits -= low;
+        let whole = high << low | tail;
+        let rest = (whole >> 1) as i32 ^ -((whole & 1) as i32);
+        // Differenzen der Ordnung 0 bis 3 wieder aufsummieren.
+        let next = match order {
+            0 => rest,
+            1 => rest.wrapping_add(a),
+            2 => rest.wrapping_add(a.wrapping_mul(2)).wrapping_sub(b),
+            3 => rest
+                .wrapping_add(a.wrapping_mul(3))
+                .wrapping_sub(b.wrapping_mul(3))
+                .wrapping_add(c),
+            _ => return None,
+        };
+        (a, b, c) = (next, a, b);
+        *value = next;
+    }
+    Some(rest)
+}
+
+/// Höchstens so viele Lautstärken hat ein Ton.
+const LAYERS: u8 = 4;
+/// Wie ein Zug seine Streicher spielt.
+#[derive(Clone, Debug)]
+pub struct Seat {
+    pub channel: u16,
+    pub set: Arc<Set>,
+    /// Pult hinter anderen mit demselben Satz. Es nimmt benachbarte
+    /// Aufnahmen, damit gleiche Töne nicht aus derselben Quelle kommen.
+    pub desk: u8,
+    /// Eine Gruppe blendet zwischen den Schichten, ein Einzelner wechselt.
+    pub group: bool,
+}
+/// Zufall ohne Zustand, für kleine Unterschiede zwischen den Tönen.
+fn chance(seed: u64) -> f64 {
+    let mut x = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ x >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ x >> 27).wrapping_mul(0x94D0_49BB_1331_11EB);
+    ((x ^ x >> 31) >> 11) as f64 / (1_u64 << 53) as f64
+}
+fn ease(x: f32) -> f32 {
+    let x = x.clamp(0., 1.);
+    x * x * (3. - 2. * x)
+}
+/// Verlauf eines Übergangs der Tonhöhe in Halbtönen.
+#[derive(Clone, Copy, Debug, Default)]
+struct Slide {
+    by: f32,
+    frames: u32,
+}
+/// Eine klingende Aufnahme.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bowed {
+    start: usize,
+    len: f64,
+    cycle: Option<(f64, f64)>,
+    at: f64,
+    base: f64,
+    step: f64,
+    age: u32,
+    /// Frames bis zum Loslassen.
+    hold: u64,
+    whole: u64,
+    rise: u32,
+    /// Frames des Ausblendens und wie weit es ist.
+    fall: u32,
+    gone: u32,
+    /// Lautstärke zu Beginn und an vier Stellen des Tons.
+    course: [f32; 5],
+    settle: Option<f32>,
+    /// Welche von wie vielen Schichten das ist.
+    layer: u8,
+    layers: u8,
+    /// Klingt allein, ohne Überblendung mit den anderen.
+    alone: bool,
+    group: bool,
+    /// Vibrato: Schwingungen je Frame, Phase und größter Ausschlag.
+    speed: f32,
+    phase: f32,
+    depth: f32,
+    gain: f32,
+    /// Jetziger Pegel, sein Zuwachs je Frame und der Anteil der Höhen.
+    level: f32,
+    grow: f32,
+    shine: f32,
+    low: [f32; 2],
+    enter: Slide,
+    leave: Slide,
+    glide: f32,
+    curve: Option<Bend>,
+}
+/// Schicht zu einer Lautstärke, dazwischen mischen sich zwei. Eine Gruppe
+/// blendet weich, ein Einzelner wechselt fast.
+fn mixed(force: f32, layers: u8, group: bool) -> f32 {
+    let wide = if group { 0.42 } else { 0.14 };
+    let step = |middle: f32| ease((force - middle) / wide + 0.5);
+    match layers {
+        0 | 1 => 0.,
+        2 => step(0.59),
+        3 => step(0.42) + step(0.72),
+        _ => step(0.34) + step(0.55) + step(0.78),
+    }
+}
+/// Lautstärke, bei der eine Schicht aufgenommen wurde.
+fn natural(layer: u8, layers: u8) -> f32 {
+    let part = f32::from(layer) / f32::from(layers.max(2) - 1);
+    if layers < 2 { 0.6 } else { 0.32 + 0.5 * part }
+}
+impl Bowed {
+    /// Lautstärke an der jetzigen Stelle zwischen 0 und 1.
+    fn force(&self) -> f32 {
+        if let Some(settle) = self.settle {
+            let part = self.age as f32 / (0.12 * RATE as f32);
+            return self.course[0] + (settle - self.course[0]) * ease(part);
+        }
+        if self.whole == u64::MAX || self.hold == 0 {
+            return self.course[if self.hold == 0 { 4 } else { 0 }];
+        }
+        let part = 4. * (self.whole - self.hold) as f32 / self.whole.max(1) as f32;
+        let i = (part as usize).min(3);
+        let (a, b) = (self.course[i], self.course[i + 1]);
+        a + (b - a) * (part - i as f32).min(1.)
+    }
+    /// Pegel und Glanz für eine Lautstärke.
+    fn tint(&self, force: f32) -> (f32, f32) {
+        let share = if self.alone {
+            1.
+        } else {
+            let far = mixed(force, self.layers, self.group) - f32::from(self.layer);
+            (far.abs().min(1.) * std::f32::consts::FRAC_PI_2).cos()
+        };
+        // Leiser gespielt klingt ein Streicher auch dunkler.
+        let usual = natural(self.layer, self.layers);
+        let shine = 10f32.powf((force - usual) * 14. / 20.).clamp(0.3, 1.35);
+        (self.gain * share * force.powf(1.7), shine)
+    }
+    fn pitch(&self) -> f64 {
+        let mut by = f64::from(self.glide);
+        if by != 0. && self.whole < u64::MAX {
+            by *= (self.whole - self.hold) as f64 / self.whole.max(1) as f64;
+        }
+        if self.age < self.enter.frames {
+            let part = self.age as f32 / self.enter.frames as f32;
+            by += f64::from(self.enter.by * (1. - ease(part)));
+        }
+        if self.hold < u64::from(self.leave.frames) {
+            let part = (self.leave.frames - self.hold as u32 + self.gone) as f32;
+            by += f64::from(self.leave.by * ease(part / (2 * self.leave.frames) as f32));
+        }
+        if let Some(bend) = self.curve
+            && self.whole < u64::MAX
+        {
+            by += bend.at((self.whole - self.hold) as f64 / self.whole.max(1) as f64) / 100.;
+        }
+        by += f64::from(self.sway());
+        2f64.powf(by / 12.)
+    }
+    /// Ausschlag des Vibratos in Halbtönen. Es beginnt erst im Ton, wächst
+    /// mit der Lautstärke und schwankt wie eine Hand.
+    fn sway(&self) -> f32 {
+        if self.depth == 0. {
+            return 0.;
+        }
+        let rate = RATE as f32;
+        let age = self.age as f32;
+        // Unter einem Bogen schwingt die Hand weiter.
+        let late = if self.enter.frames > 0 { 0.03 } else { 0.16 };
+        let grown = ease((age / rate - late) / 0.45);
+        let drift = 1. + 0.18 * (age * 0.9 / rate + self.phase).sin();
+        let turn = std::f32::consts::TAU * self.speed * age + 0.5 * drift + self.phase;
+        self.depth * grown * drift * (0.55 + 0.6 * self.force()) * turn.sin()
+    }
+    pub fn release(&mut self) {
+        self.course[4] = self.force();
+        self.hold = 0;
+    }
+    /// Pegel, sobald der Ton losgelassen ist.
+    pub fn released(&self) -> Option<f32> {
+        (self.hold == 0).then_some(self.level)
+    }
+    /// Nächstes Frame, am Schluss des Tons keines.
+    pub fn next(&mut self, set: &Set) -> Option<[f32; 2]> {
+        if self.at >= self.len || self.gone >= self.fall {
+            return None;
+        }
+        if self.age.is_multiple_of(STRIDE) {
+            let (mut level, shine) = self.tint(self.force());
+            // Ziel ist der Pegel am Ende dieses Schritts.
+            let ahead = self.age + STRIDE;
+            if ahead < self.rise {
+                level *= (ahead as f32 / self.rise as f32 * std::f32::consts::FRAC_PI_2).sin();
+            }
+            if self.hold == 0 {
+                let part = (self.gone + STRIDE).min(self.fall) as f32 / self.fall as f32;
+                level *= (part * std::f32::consts::FRAC_PI_2).cos();
+            }
+            if self.age == 0 && self.rise == 0 {
+                self.level = level;
+            }
+            self.grow = (level - self.level) / STRIDE as f32;
+            self.shine = shine;
+            self.step = self.base * self.pitch();
+        }
+        self.age += 1;
+        self.level += self.grow;
+        if self.hold == 0 {
+            self.gone += 1;
+        } else {
+            self.hold -= 1;
+        }
+        let whole = self.at as usize;
+        let part = (self.at - whole as f64) as f32;
+        // Hinter dem Schleifenende stehen die ersten Werte der Schleife.
+        let read = |i: usize| -> [f32; 2] {
+            let at = 2 * (self.start + i.min(self.len as usize - 1));
+            [f32::from(set.data[at]), f32::from(set.data[at + 1])]
+        };
+        let near = [
+            read(whole.saturating_sub(1)),
+            read(whole),
+            read(whole + 1),
+            read(whole + 2),
+        ];
+        self.at += self.step;
+        if let Some((end, length)) = self.cycle {
+            while self.at >= end {
+                self.at -= length;
+            }
+        }
+        let gain = self.level / 32768.;
+        Some(std::array::from_fn(|side| {
+            let [before, a, b, c] = near.map(|v| v[side]);
+            let slope = 0.5 * (b - before);
+            let bow = before - 2.5 * a + 2. * b - 0.5 * c;
+            let turn = 0.5 * (c - before) + 1.5 * (a - b);
+            let value = ((turn * part + bow) * part + slope) * part + a;
+            let low = &mut self.low[side];
+            *low += (value - *low) * 0.25;
+            (*low + (value - *low) * self.shine) * gain
+        }))
+    }
+}
+/// Ein Ton, sein Beginn und wohin er im Satz gehört.
+pub(crate) struct Part {
+    pub start: u64,
+    pub tone: Bowed,
+}
+impl Seat {
+    /// Aufnahme für einen Ton. `turn` wechselt zwischen den Fassungen.
+    fn pick(&self, kind: Kind, layer: u8, key: f64, turn: usize) -> Option<&Take> {
+        let far = |t: &Take| (f64::from(t.root) - key).abs();
+        let own = |layer: u8| {
+            let takes = self.set.takes.iter();
+            takes.filter(move |t| t.kind == kind && t.layer == layer)
+        };
+        // Manche Lagen gibt es nicht in jeder Schicht, dann zählt der Weg.
+        let nearest = |layer| own(layer).map(far).min_by(f64::total_cmp);
+        let cost = |l: u8| Some(nearest(l)? + 4. * f64::from(l.abs_diff(layer)));
+        let found = (0..LAYERS).filter_map(|l| Some((l, cost(l)?)));
+        let (layer, _) = found.min_by(|a, b| a.1.total_cmp(&b.1))?;
+        let first = nearest(layer)?;
+        // Ein Ausklang gehört zu seinem Ton, dort zählt nur die Nähe.
+        let desk = match kind {
+            Kind::Tail => 0,
+            _ => usize::from(self.desk),
+        };
+        if matches!(kind, Kind::Plucked | Kind::Short) {
+            // Kurze Töne wechseln auch zur Nachbarstufe.
+            let near = |t: &&Take| far(t) <= first.max(2.2);
+            let count = own(layer).filter(near).count();
+            return own(layer).filter(near).nth((turn + desk) % count.max(1));
+        }
+        let mut best = own(layer).min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        for _ in 0..desk {
+            // Die nächstfernere Stufe, solange sie noch natürlich klingt.
+            let next = own(layer)
+                .filter(|t| far(t) > far(best) && far(t) < 4.6 && (t.root - best.root).abs() > 0.6);
+            match next.min_by(|a, b| far(a).total_cmp(&far(b))) {
+                Some(next) => best = next,
+                None => break,
+            }
+        }
+        Some(best)
+    }
+    /// Stimmen eines Tons. `lead` begrenzt, wie früh der Bogen ansetzt.
+    pub(crate) fn parts(
+        &self,
+        note: &Note,
+        offset: f64,
+        lead: u64,
+        turn: usize,
+        emit: &mut dyn FnMut(Part),
+    ) {
+        let rate = f64::from(RATE);
+        let bow = note.bow;
+        let key = f64::from(note.midi) + offset;
+        let end = match bow.roll {
+            Roll::Rest => return,
+            Roll::First(length) => note.start + length,
+            Roll::None => note.end,
+        };
+        let hold = if end == u64::MAX {
+            end
+        } else {
+            end.saturating_sub(note.start).max(1)
+        };
+        let long = hold as f64 / rate;
+        let force = |v: u8| f32::from(v) / 127.;
+        let mut course = [force(note.velocity); 5];
+        for (own, v) in course[1..].iter_mut().zip(bow.course) {
+            if v > 0 {
+                *own = force(v);
+            }
+        }
+        let has = |kind| self.set.takes.iter().any(|t| t.kind == kind);
+        let kind = match note.color.program {
+            Some(45) if has(Kind::Plucked) => Kind::Plucked,
+            Some(44) if has(Kind::Tremolo) => Kind::Tremolo,
+            _ if matches!(bow.roll, Roll::First(_)) && has(Kind::Tremolo) => Kind::Tremolo,
+            _ if has(Kind::Short)
+                && note.glide == 0
+                && note.bend.is_none()
+                && bow.from.is_none()
+                && bow.to.is_none()
+                && (bow.short && long < 0.4 || long < 0.13) =>
+            {
+                Kind::Short
+            }
+            _ => Kind::Held,
+        };
+        let seed = note.start ^ u64::from(note.midi) << 40 ^ u64::from(self.desk) << 50;
+        let detune = (chance(seed) - 0.5) * if self.group { 0.04 } else { 0.06 };
+        let layers = |kind: Kind| {
+            let own = self.set.takes.iter().filter(|t| t.kind == kind);
+            own.map(|t| t.layer + 1).max().unwrap_or(1)
+        };
+        let count = layers(kind);
+        let plain = |take: &Take, gain: f32| Bowed {
+            start: take.start,
+            len: f64::from(take.len),
+            cycle: take.cycle.map(|c| (f64::from(c.0 + c.1), f64::from(c.1))),
+            at: 0.,
+            base: OWN / rate * 2f64.powf((key + detune - f64::from(take.root)) / 12.),
+            step: 0.,
+            age: 0,
+            hold,
+            whole: hold,
+            rise: 0,
+            fall: (0.09 * rate) as u32,
+            gone: 0,
+            course,
+            settle: (note.settle < note.velocity).then(|| force(note.settle)),
+            layer: take.layer,
+            layers: count,
+            alone: true,
+            group: self.group,
+            speed: ((5.2 + 0.9 * chance(seed ^ 3)) / rate) as f32,
+            phase: (chance(seed ^ 5) * std::f64::consts::TAU) as f32,
+            depth: if take.plain && kind == Kind::Held && note.bend.is_none() {
+                // Tiefe Saiten schwingen weniger aus, kurze Töne kaum.
+                let deep = ((key - 28.) / 40.).clamp(0.35, 1.);
+                (0.2 * deep * ((long - 0.15) / 0.5).clamp(0., 1.)) as f32
+            } else {
+                0.
+            },
+            gain,
+            level: 0.,
+            grow: 0.,
+            shine: 1.,
+            low: [0.; 2],
+            enter: Slide::default(),
+            leave: Slide::default(),
+            glide: f32::from(note.glide),
+            curve: note.bend,
+        };
+        let top = course.iter().copied().fold(0., f32::max);
+        let floor = course
+            .iter()
+            .copied()
+            .chain([force(note.settle)])
+            .fold(1., f32::min);
+        let main = |count: u8, force: f32| mixed(force, count, self.group).round() as u8;
+        if matches!(kind, Kind::Plucked | Kind::Short) {
+            let Some(take) = self.pick(kind, main(count, course[0]), key, turn) else {
+                return;
+            };
+            // Gezupftes trägt durch seinen harten Beginn von selbst.
+            let gain = if kind == Kind::Plucked { 0.6 } else { 0.9 };
+            let mut tone = plain(take, gain);
+            tone.course = [course[0]; 5];
+            // Ein kurzer Strich klingt frei aus, Gezupftes dämpft erst spät.
+            tone.fall = (rate * if kind == Kind::Plucked { 0.45 } else { 0.3 }) as u32;
+            if kind == Kind::Short {
+                tone.hold = hold.max((0.1 * rate) as u64);
+                tone.whole = tone.hold;
+            }
+            emit(Part {
+                start: note.start,
+                tone,
+            });
+            return;
+        }
+        // Ein Bogen verbindet Töne verschiedener Höhe ohne neuen Strich.
+        let (tied, next) = (bow.from, bow.to);
+        let span = [floor, top].map(|f| mixed(f, count, self.group));
+        let (least, most) = (span[0].floor() as u8, span[1].ceil() as u8);
+        // Fehlt eine Schicht in dieser Lage, klingt die nächste allein.
+        let whole = (least..=most).all(|l| {
+            let own = self.pick(kind, l, key, turn);
+            own.is_some_and(|t| t.layer == l)
+        });
+        let (least, most) = if whole {
+            (least, most)
+        } else {
+            let one = main(count, course[0].max(course[2]));
+            (one, one)
+        };
+        for layer in least..=most {
+            let Some(take) = self.pick(kind, layer, key, turn) else {
+                continue;
+            };
+            let mut tone = plain(take, 1.);
+            tone.alone = !whole;
+            let mut start = note.start;
+            let body = f64::from(take.body);
+            if let Some(by) = tied {
+                // Mitten im klingenden Ton beginnen, nie an derselben Stelle.
+                let room = f64::from(take.cycle.map_or(take.len, |c| c.0)) - body;
+                let skip = body + chance(seed ^ 7) * room.clamp(0., 0.5 * OWN);
+                tone.at = skip.min(tone.len - 8.).max(0.);
+                let fade = (0.045_f64).min(0.4 * long);
+                tone.rise = (fade * rate) as u32;
+                let slow = 0.05 + 0.006 * f64::from(by.unsigned_abs().min(7));
+                tone.enter = Slide {
+                    by: -f32::from(by).clamp(-3., 3.),
+                    frames: (slow.min(0.5 * long) * rate) as u32,
+                };
+            } else {
+                // Der Strich spricht so schnell an, wie der Ton es verlangt.
+                let slowest = if self.group { 0.2 } else { 0.14 };
+                let strong = f64::from(course[0]);
+                let time = (0.3 * long).clamp(0.045, slowest) * (1.25 - 0.5 * strong);
+                let skip = body - time * OWN;
+                tone.at = skip.max(0.);
+                tone.rise = ((if skip > 0. { time * 0.8 } else { 0.004 }) * rate) as u32;
+                // Das Ohr hört den Einsatz erst im Anstieg.
+                let early = (time * 0.35 * rate) as u64;
+                let early = early.min(note.start.saturating_sub(lead));
+                start -= early;
+                if hold < u64::MAX {
+                    tone.hold += early;
+                    tone.whole += early;
+                }
+            }
+            if let Some(by) = next {
+                let fade = (0.06_f64).min(0.4 * long);
+                tone.fall = (fade * rate) as u32;
+                tone.leave = Slide {
+                    by: f32::from(by).clamp(-3., 3.),
+                    frames: (0.5 * fade * rate) as u32,
+                };
+            } else if hold < u64::MAX
+                && kind == Kind::Held
+                && note.glide == 0
+                && let Some(tail) = self.pick(Kind::Tail, take.layer, f64::from(take.root), 0)
+            {
+                // Der aufgenommene Ausklang löst den gehaltenen Ton ab.
+                tone.fall = (0.11 * rate) as u32;
+                let mut last = plain(tail, 0.8);
+                last.alone = !whole;
+                last.course = [tone.settle.unwrap_or(course[4]); 5];
+                last.settle = None;
+                last.hold = u64::MAX;
+                last.whole = u64::MAX;
+                last.rise = (0.05 * rate) as u32;
+                emit(Part {
+                    start: end,
+                    tone: last,
+                });
+            } else {
+                tone.fall = (0.2 * rate) as u32;
+            }
+            emit(Part { start, tone });
+        }
+        // Ein kräftiger oder schneller Strich braucht ein deutliches Kratzen.
+        let bite = if bow.accent
+            || note.velocity > bow.course[0].saturating_add(14) && bow.course[0] > 0
+        {
+            0.6
+        } else if long < 0.3 && kind == Kind::Held {
+            0.35
+        } else {
+            0.
+        };
+        if bite > 0.
+            && tied.is_none()
+            && let Some(take) =
+                self.pick(Kind::Short, main(layers(Kind::Short), course[0]), key, turn)
+        {
+            let mut tone = plain(take, bite);
+            tone.layers = layers(Kind::Short);
+            tone.course = [course[0]; 5];
+            tone.settle = None;
+            tone.fall = (0.12 * rate) as u32;
+            emit(Part {
+                start: note.start,
+                tone,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Desk, Player, Sounds};
+    use velin_playback::{Bow, Timeline};
+
+    /// Reine Töne, mit `scripts/strings/probe.py` gepackt.
+    fn probe() -> Library {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/probe-strings.bank"
+        );
+        Library::open(Path::new(path)).unwrap()
+    }
+    fn seat(desk: u8) -> Seat {
+        Seat {
+            channel: 0,
+            set: Arc::new(probe().load("probe").unwrap()),
+            desk,
+            group: false,
+        }
+    }
+    fn note(start: u64, end: u64, midi: u8, bow: Bow) -> Note {
+        Note {
+            start,
+            end,
+            midi,
+            velocity: 100,
+            settle: 100,
+            channel: 0,
+            rings: false,
+            glide: 0,
+            bend: None,
+            color: velin_playback::Color::default(),
+            bow,
+        }
+    }
+    fn play(notes: Vec<Note>, block: usize) -> Vec<f32> {
+        let end = notes.iter().map(|n| n.end).max().unwrap();
+        let line = Timeline {
+            notes,
+            end,
+            ..Timeline::default()
+        };
+        let sounds = Sounds {
+            seats: vec![seat(0)],
+            programs: vec![40],
+            ..Sounds::default()
+        };
+        let mut player = Player::with(line, Arc::new(Desk::new(&[[1.; 2]; 3])), sounds);
+        let mut sound = vec![0.; 2 * (end as usize + 24_000)];
+        for part in sound.chunks_mut(2 * block) {
+            player.render(part);
+        }
+        sound
+    }
+    fn level(sound: &[f32], from: usize, to: usize) -> f32 {
+        let part = &sound[2 * from..2 * to];
+        (part.iter().map(|x| x * x).sum::<f32>() / part.len() as f32).sqrt()
+    }
+    /// Schwingungen je Sekunde im linken Kanal.
+    fn hertz(sound: &[f32], from: usize, to: usize) -> f64 {
+        let left: Vec<f32> = sound[2 * from..2 * to].iter().step_by(2).copied().collect();
+        let up = left.windows(2).filter(|w| w[0] <= 0. && w[1] > 0.).count();
+        up as f64 * 48_000. / left.len() as f64
+    }
+    fn calm(sound: &[f32]) -> f32 {
+        let far = sound.windows(3).map(|w| (w[2] - w[0]).abs());
+        far.fold(0., f32::max)
+    }
+    #[test]
+    fn a_slur_joins_two_notes_without_a_gap() {
+        let bow = |from, to| Bow {
+            from,
+            to,
+            ..Bow::default()
+        };
+        let tied = play(
+            vec![
+                note(0, 48_000, 60, bow(None, Some(4))),
+                note(48_000, 96_000, 64, bow(Some(4), None)),
+            ],
+            512,
+        );
+        let apart = play(
+            vec![
+                note(0, 36_000, 60, Bow::default()),
+                note(48_000, 96_000, 64, Bow::default()),
+            ],
+            512,
+        );
+        let lowest = |sound: &[f32]| {
+            let steps = (40_000..52_000).step_by(480);
+            let all = steps.map(|at| level(sound, at, at + 960));
+            all.fold(f32::MAX, f32::min) / level(sound, 24_000, 36_000)
+        };
+        assert!(lowest(&tied) > 0.5, "{}", lowest(&tied));
+        assert!(lowest(&apart) < 0.4, "{}", lowest(&apart));
+        // Beide Tonhöhen stimmen, dazwischen liegt kein Knacken.
+        assert!((hertz(&tied, 20_000, 44_000) - 261.6).abs() < 3.);
+        assert!((hertz(&tied, 60_000, 84_000) - 329.6).abs() < 3.);
+        assert!(calm(&tied) < 0.1, "{}", calm(&tied));
+    }
+    #[test]
+    fn a_held_note_follows_its_dynamics() {
+        let swell = Bow {
+            course: [60, 80, 100, 120],
+            ..Bow::default()
+        };
+        let mut own = note(0, 240_000, 60, swell);
+        (own.velocity, own.settle) = (40, 40);
+        let sound = play(vec![own], 512);
+        let steps = [30_000, 80_000, 130_000, 180_000, 225_000];
+        let steps = steps.map(|at| level(&sound, at, at + 9_600));
+        assert!(steps.windows(2).all(|w| w[1] > 1.15 * w[0]), "{steps:?}");
+    }
+    #[test]
+    fn long_notes_loop_and_blocks_do_not_matter() {
+        // Die Aufnahme dauert keine halbe Sekunde.
+        let own = || vec![note(960, 480_000, 62, Bow::default())];
+        let (whole, small) = (play(own(), 512), play(own(), 77));
+        assert_eq!(whole, small);
+        let (a, b) = (
+            level(&whole, 48_000, 96_000),
+            level(&whole, 400_000, 448_000),
+        );
+        assert!(a > 0.01 && (a / b - 1.).abs() < 0.05, "{a} {b}");
+        assert!(level(&whole, 500_000, 503_000) < 0.02 * a);
+        assert!((hertz(&whole, 96_000, 144_000) - 293.7).abs() < 3.);
+    }
+    #[test]
+    fn a_tremolo_is_one_sound_and_desks_differ() {
+        let roll = |roll| Bow {
+            roll,
+            ..Bow::default()
+        };
+        let mut found = Vec::new();
+        let own = note(0, 6_000, 60, roll(Roll::First(48_000)));
+        seat(0).parts(&own, 0., 0, 0, &mut |p| found.push(p.tone.whole));
+        assert!(found.iter().all(|w| *w >= 48_000) && !found.is_empty());
+        let own = note(6_000, 12_000, 60, roll(Roll::Rest));
+        seat(0).parts(&own, 0., 0, 0, &mut |_| panic!("doppelt"));
+        // Das zweite Pult greift zur Nachbaraufnahme, die Höhe bleibt.
+        let start = |desk| {
+            let mut all = Vec::new();
+            let own = note(0, 48_000, 60, Bow::default());
+            seat(desk).parts(&own, 0., 0, 0, &mut |p| all.push(p.tone.start));
+            all[0]
+        };
+        assert_ne!(start(0), start(1));
+        assert_eq!(start(0), start(0));
+    }
+    #[test]
+    fn damaged_files_are_refused() {
+        let folder = std::env::temp_dir().join(format!("velin-strings-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tests/fixtures/probe-strings.bank"
+        );
+        let good = std::fs::read(path).unwrap();
+        let own = folder.join("a.bank");
+        for cut in [0, 7, 11, 40, 200] {
+            std::fs::write(&own, &good[..cut]).unwrap();
+            assert!(Library::open(&own).is_none(), "{cut}");
+        }
+        // Fehlt nur Klang, bricht das Laden ab, statt Rauschen zu liefern.
+        std::fs::write(&own, &good[..good.len() / 2]).unwrap();
+        assert!(Library::open(&own).unwrap().load("probe").is_none());
+        for i in (0..good.len()).step_by(997) {
+            let mut bad = good.clone();
+            bad[i] ^= 0x55;
+            std::fs::write(&own, &bad).unwrap();
+            let _ = Library::open(&own).map(|l| l.load("probe").is_some());
+        }
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+}

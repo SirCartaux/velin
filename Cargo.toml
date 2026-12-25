@@ -56,6 +56,10 @@ dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
 
+# Ohne Optimierung dauert das Entpacken der Klänge in Tests zu lange.
+[profile.dev.package.velin-audio]
+opt-level = 2
+
 [profile.release]
 codegen-units = 1
 lto = "thin"

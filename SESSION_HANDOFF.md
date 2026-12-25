@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Eigene Streicherbibliothek, solistisch und als Gruppe (DEC-0124), geprüft mit den Tests in `velin-audio/src/strings.rs` und `strings_tests.rs`. Hörproben schreibt `VELIN_LISTEN=Ordner cargo test -p velin-ui-bridge --lib strings_tests`. Der Klang ist gemessen, das Urteil nach Gehör steht aus.
 - Auswahl nach gezeichneten Köpfen, greifbare Taktstriche, Vorschau beim Ziehen und die Wiederholung auf jeder Auswahl sind fertig (DEC-0123), geprüft mit `picksFarAndCrowdedHeads`, `movesBarlines` und `showsWhatADragWillDo`.
 - Alle Palettengruppen von MuseScore 4 sind nachgezogen (DEC-0122), geprüft mit `muse-palette.mscx` und dem Fenstertest `completesThePalettes`. Verzerrte und andere Gitarrenklänge brauchen eine Klangbank, die diese Programme enthält. Über MEI gehen schräge Pedalenden, einseitige Akkordklammern und Tropfen-Staccatissimo in ihre gewöhnliche Form über.
 - Layout-Palette, Raum an Notenzeilen, MuseScore-Layout in beide Richtungen, automatische Notengröße für große Besetzungen, Systemtext und ruhigeres Leuchten sind fertig (DEC-0121). Nicht übernommen wird ein Wechsel zwischen Noten und Tabulatur mitten in einer Zeile. Mehrere verschieden ausgerichtete Texte in einem Rahmen erhalten eine gemeinsame Ausrichtung.

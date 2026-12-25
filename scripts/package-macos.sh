@@ -36,6 +36,12 @@ while IFS= read -r -d '' file; do
     fi
 done < <(find "${CONTENTS}/Frameworks" "${CONTENTS}/PlugIns" -type f -perm -u+x -print0)
 
+# Vélins Streicher. Ohne sie klingt die Bank des Systems.
+STRINGS=".tools/klang/velin-strings.bank"
+[[ -s "${STRINGS}" ]] || { echo "Die Streicher fehlen. Zuerst scripts/strings/fetch.py und build.py ausführen." >&2; exit 1; }
+cp "${STRINGS}" "${CONTENTS}/Resources/"
+cp resources/klang/LICENSE.txt "${CONTENTS}/Resources/velin-strings-LICENSE.txt"
+
 # codesign erkennt eine Programmdatei mit „é“ nicht als solche und versiegelt
 # sie falsch. Sichtbar bleibt überall der Name der App.
 mv "${CONTENTS}/MacOS/Vélin" "${CONTENTS}/MacOS/velin"

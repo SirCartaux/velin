@@ -41,6 +41,32 @@ pub struct Note {
     pub bend: Option<bend::Bend>,
     /// Sound differing from the usual one of its channel.
     pub color: Color,
+    /// How a bowed string plays it, other sounds ignore this.
+    pub bow: Bow,
+}
+/// Strokes of a tremolo that recorded strings play as one sound.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub enum Roll {
+    #[default]
+    None,
+    /// The whole tremolo starts here and takes this many frames.
+    First(u64),
+    /// Contained in the first one.
+    Rest,
+}
+/// Bowing of a note.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct Bow {
+    /// Semitones from the last note on the same bow, 0 without a slide.
+    pub from: Option<i8>,
+    /// Semitones to the next note on the same bow.
+    pub to: Option<i8>,
+    /// Played off the string.
+    pub short: bool,
+    pub accent: bool,
+    /// Strength at each quarter of the length, 0 where unknown.
+    pub course: [u8; 4],
+    pub roll: Roll,
 }
 impl Note {
     /// The chromatic steps of a slide, for sounds without gliding pitch.
@@ -422,6 +448,7 @@ impl Timeline {
             glide: 0,
             bend: None,
             color,
+            bow: Bow::default(),
         };
         let mut notes: Vec<_> = keys.iter().map(note).collect();
         drums(score, &mut notes);

@@ -213,7 +213,9 @@ impl Editor {
         let since = serde_json::from_slice(bytes)
             .ok()
             .and_then(|s: Since| s.since);
-        self.handle(bytes)
+        let reply = self.handle(bytes);
+        self.warm();
+        reply
             .and_then(|reply| match reply {
                 Reply::Value(value) => Ok(value.to_string()),
                 Reply::View(selection) => self.deliver(since, &selection),
@@ -306,7 +308,9 @@ impl Editor {
     }
     #[cfg(test)]
     pub(crate) fn request(&mut self, bytes: &[u8]) -> Value {
-        self.handle(bytes)
+        let reply = self.handle(bytes);
+        self.warm();
+        reply
             .and_then(|reply| match reply {
                 Reply::Value(value) => Ok(value),
                 Reply::View(selection) => {
@@ -320,6 +324,14 @@ impl Editor {
             .unwrap_or_else(|e| json!({"error":e.to_string()}))
     }
 
+    /// Liest neue Streicher schon vor der Wiedergabe.
+    fn warm(&mut self) {
+        if self.hall
+            && let Some(score) = self.session.document().scores.first()
+        {
+            sounds::warm(score, &mut self.strings);
+        }
+    }
     /// Je Takt, ob er eine Zeile beginnt, und sein Wunsch.
     pub(super) fn rows(&mut self) -> Result<Vec<(bool, velin_layout::Wrap)>> {
         let endless = std::mem::replace(&mut self.lens.endless, false);
