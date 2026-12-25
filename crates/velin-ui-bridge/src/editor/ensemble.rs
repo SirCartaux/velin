@@ -488,6 +488,7 @@ pub(super) fn list(doc: &Document, lens: &Lens) -> Value {
         };
         json!({
             "name": name.0, "long": part.long_name, "short": part.short_name,
+            "family": profile(&part.profile_id).map(|p| p.family.names().0),
             "profile": part.profile_id, "strings": fret::strings(part).is_some(), "staves": part.staves.len(), "kept": kept.contains(&part.id()), "above": above.contains(&part.id()), "meterless": meterless.contains(&part.id()),
             "style": place::style(doc, &part.id()),
             "range": part.playing_range.map(|r| [r.extended.low, r.extended.high].map(|p| p.semitones().numerator() / p.semitones().denominator())),

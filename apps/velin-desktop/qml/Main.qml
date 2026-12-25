@@ -215,7 +215,11 @@ Window {
     } }
     // Seiten nebeneinander, 0 stellt alle in eine Reihe.
     property int pagesAcross: 1
-    onPagesAcrossChanged: Qt.callLater(keepVisible)
+    // Anordnung vor dem Überblick über alle Seiten, sonst -1.
+    property int gridFrom: -1
+    property bool gridding: false
+    readonly property real leastZoom: 0.05
+    onPagesAcrossChanged: {if(!gridding)gridFrom=-1;Qt.callLater(keepVisible)}
     // Eine gesperrte Zeile, für die der Platz nicht reicht.
     readonly property int brokenLock: seamless ? -1:stateData.bars.findIndex((b,i)=>i>0 && b.wrap==="keep" && b.first)
     onBrokenLockChanged: if(brokenLock>0)Qt.callLater(()=>{if(brokenLock>0)warning=root.fill(qsTr("Die gesperrte Zeile ist zu eng und bricht vor Takt %1 um. Kleinere Noten schaffen Platz (/seite)."),(stateData.bars[brokenLock].number || brokenLock+1))})
@@ -2832,7 +2836,24 @@ Window {
     // Zoomstufen: 100 %, Seitenbreite, ganze Seite und Doppelseite.
     function fit(kind) {
         const page=placeOf(activeRow).page
+        if(gridFrom>=0 && kind!=="all"){pagesAcross=gridFrom;gridFrom=-1}
         if(kind==="100"){zoom=1;Qt.callLater(keepVisible);return}
+        if(kind==="all"){
+            // Ein zweites Mal führt zurück zur gewählten Stelle.
+            if(gridFrom>=0){fit("100");return}
+            if(viewMode!==2)viewMode=0
+            zoom=1
+            const high=sheet.pageHeight, broad=sheet.pageWidth
+            let best=[0,1]
+            for(let n=1;n<=pages;++n){
+                const rows=Math.ceil(pages/n), size=Math.min((area.width-24-24*n)/(n*broad),(area.height-24-24*rows)/(rows*high))
+                if(size>best[0])best=[size,n]
+            }
+            gridding=true; gridFrom=pagesAcross; pagesAcross=best[1]; gridding=false
+            zoom=Math.max(leastZoom,Math.min(1,best[0]))
+            Qt.callLater(()=>Qt.callLater(()=>{area.contentX=0;area.contentY=Math.min(0,Math.max(-area.topMargin,(sheet.height+48-area.height)/2))}))
+            return
+        }
         if(viewMode!==2)viewMode=0
         pagesAcross=kind==="spread" ? 2:1
         zoom=1
@@ -2846,7 +2867,9 @@ Window {
         }))
     }
     function changeZoom(delta) {
-        const goal=Math.max(0.3,Math.min(4,Math.round(((zoomRide.running ? zoomRide.to:zoom)+delta)*10)/10))
+        // Weit draußen sind die Stufen feiner.
+        const now=zoomRide.running ? zoomRide.to:zoom, part=(delta<0 ? now<=0.3:now<0.3) ? 20:10
+        const goal=Math.max(leastZoom,Math.min(4,Math.round((now+Math.sign(delta)/part)*part)/part))
         zoomRide.stop()
         if(reduce){zoomAt(goal,Qt.point(area.width/2,area.height/2));return}
         zoomRide.from=zoom; zoomRide.to=goal
@@ -2865,7 +2888,7 @@ Window {
     // Der Punkt unter dem Zeiger bleibt beim Vergrößern stehen.
     function zoomAt(next,point) {
         const x=(area.contentX+point.x-sheet.x)/sheet.unit, y=(area.contentY+point.y-sheet.y)/sheet.unit
-        zoom=Math.max(0.3,Math.min(4,next))
+        zoom=Math.max(leastZoom,Math.min(4,next))
         area.touchedAt=Date.now()
         const clamp=(at,size,span,before,after)=>Math.max(-before,Math.min(Math.max(0,size-span)+after,at))
         area.contentX=clamp(sheet.x+x*sheet.unit-point.x,area.contentWidth,area.width,area.leftMargin,area.rightMargin)
@@ -2882,7 +2905,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning=qsTr("Hier lässt sich kein weiteres Fenster öffnen.")
     }
-    readonly property var habits: ({used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -3068,7 +3091,7 @@ Window {
     Shortcut { enabled: root.scoreKeys && root.keeps("help"); sequence: "F1"; onActivated: helpDialog.show("") }
     Shortcut { enabled: root.scoreKeys && root.keeps("palettes"); sequence: "Ctrl+Shift+P"; onActivated: root.palettesOpen=!root.palettesOpen }
     Instantiator {
-        model: Acts.all.filter(a=>["Bewegen"].includes(a.group) && a.key || /^zoom(In|Out|Full)$/.test(a.id))
+        model: Acts.all.filter(a=>["Bewegen"].includes(a.group) && a.key || /^zoom(In|Out|Full|All)$/.test(a.id))
         delegate: Shortcut {
             required property var modelData
             enabled: root.keeps(modelData.id) && (root.scoreKeys || root.proof && modelData.id.startsWith("zoom"))
@@ -3287,8 +3310,8 @@ Window {
         onAboutToHide: root.wane(ensembleDialog)
         id:ensembleDialog
         objectName:"ensembleDialog"
-        width:480; height:Math.min(root.height-140,634)
-        x:Math.round((root.width-width)/2); y:100
+        width:Math.min(root.width-48,1000); height:Math.min(root.height-96,800)
+        x:Math.round((root.width-width)/2); y:Math.round((root.height-height)/2)
         focus:true; modal:true; padding:16
         closePolicy:Popup.CloseOnEscape
         background:Rectangle { radius:14; color:root.surface; border.color:root.separator }
@@ -3299,16 +3322,44 @@ Window {
         // Gezogenes Instrument und sein künftiger Platz.
         property int carried: -1
         property int landing: 0
+        // Im kleinen Fenster steht Selteneres erst auf Wunsch da.
+        readonly property bool slim: height<560
+        property bool more: false
         readonly property var part: rows[current] || {long:"",short:"",name:""}
         function refresh() {
+            const seen=parts.contentY
             rows=JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments
+            parts.forceLayout()
+            parts.contentY=Math.max(0,Math.min(parts.contentHeight-parts.height,seen))
             current=Math.max(0,Math.min(current,rows.length-1))
             partName.text=part.long
             partShort.text=part.short
             showRange()
         }
         function showRange() { const r=part.range;rangeLow.text=r ? root.midiName(r[0]):"";rangeHigh.text=r ? root.midiName(r[1]):"" }
-        function find() { found=root.catalog(search.text).found; hit=0; matches.positionViewAtBeginning() }
+        // Gewählte Gruppe im Katalog, leer für alle.
+        property string kind: ""
+        property var kinds: []
+        function find() {
+            const all=root.catalog(search.text).found
+            if(!kinds.length)kinds=all.map(f=>f.family).filter((f,i,l)=>l.indexOf(f)===i)
+            const own=kind ? all.filter(f=>f.family===kind):all
+            // Eine Suche, die nur anderswo trifft, sucht überall.
+            if(kind && !own.length && all.length)kind=""
+            found=kind ? own:all; hit=0; matches.positionViewAtBeginning()
+        }
+        // Zeilen mit einer Überschrift, wo eine neue Gruppe beginnt.
+        readonly property int rowHeight: 38
+        function opens(i) { return rows.length>1 && !!rows[i] && !!rows[i].family && (i===0 || rows[i-1].family!==rows[i].family) }
+        function topOf(i) { let y=0;for(let k=0;k<i;++k)y+=rowHeight+(opens(k) ? 26:0);return y }
+        function rowAt(y) { for(let i=0;i<rows.length;++i)if(y<topOf(i+1))return i;return rows.length-1 }
+        // Beim Ziehen läuft eine lange Liste am Rand mit.
+        property real pulledAt: 0
+        function pull(y) { pulledAt=y;landing=rowAt(parts.contentY+y) }
+        Timer {
+            interval:16; repeat:true; running:ensembleDialog.carried>=0 && (ensembleDialog.pulledAt<20 && parts.contentY>0 || ensembleDialog.pulledAt>parts.height-20 && parts.contentY<parts.contentHeight-parts.height)
+            onTriggered:{parts.contentY=Math.max(0,Math.min(parts.contentHeight-parts.height,parts.contentY+(ensembleDialog.pulledAt<20 ? -7:7)));ensembleDialog.pull(ensembleDialog.pulledAt)}
+        }
         function change(command) {
             const done=root.send(Object.assign({op:"ensemble"},command))
             refresh()
@@ -3369,7 +3420,7 @@ Window {
         onOpened: {
             root.stopPlayback()
             root.warning=""
-            search.clear(); leaving=-1; carried=-1
+            search.clear(); leaving=-1; carried=-1; kind=""; more=false
             current=root.line.instrument
             refresh(); find()
             search.forceActiveFocus()
@@ -3381,147 +3432,220 @@ Window {
             area.forceActiveFocus()
             root.keepVisible()
         }
-        contentItem:Column {
-            spacing:8
-            Row {
-                Text {text:qsTr("Besetzung");width:226;height:32;verticalAlignment:Text.AlignVCenter;color:root.ink;font.pixelSize:17;font.weight:Font.DemiBold}
-                Tool {objectName:"templateSave";width:100;sign:"save"; both:true; text:qsTr("Als Vorlage …");hint:qsTr("Besetzung, Namen, Klänge und Seite für neue Werke sichern (/vorlage)");enabled:velinBridge.templateFolder()!=="";onClicked:templateDialog.open()}
-                Tool {text:qsTr("Rückgängig");hint:qsTr("Letzte Änderung zurücknehmen");enabled:!!root.stateData.undo;onClicked:{root.send({op:"undo"});ensembleDialog.refresh()}}
-                Tool {text:"×";hint:qsTr("Schließen (Esc)");onClicked:ensembleDialog.close()}
-            }
-            ListView {
-                id:parts
-                objectName:"ensembleParts"
-                width:448; height:Math.max(76,ensembleDialog.height-478-(ensembleDialog.leaving<0 ? 0:40)); clip:true
-                boundsBehavior:Flickable.StopAtBounds
-                ScrollBar.vertical:ScrollBar {}
-                model:ensembleDialog.rows
-                delegate:Rectangle {
-                    id:partRow
-                    required property int index
-                    required property var modelData
-                    width:436; height:38; radius:8
-                    color:index===ensembleDialog.current ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
-                    MouseArea { anchors.fill:parent; onClicked:ensembleDialog.select(partRow.index) }
-                    Text {
-                        x:10; width:154; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight
-                        text:partRow.modelData.name; color:root.ink; font.pixelSize:14
-                    }
-                    Text {
-                        x:190; anchors.verticalCenter:parent.verticalCenter; color:root.muted; font.pixelSize:12
-                        text:partRow.modelData.bars===0 ? qsTr("leer"):partRow.modelData.bars+(partRow.modelData.bars===1 ? qsTr(" Takt"):qsTr(" Takte"))
-                    }
-                    Row {
-                        anchors.right:parent.right; anchors.rightMargin:4; anchors.verticalCenter:parent.verticalCenter
-                        Tool {objectName:"keep"+partRow.index;visible:!!root.sheetPage.sparing;text:qsTr("immer");hint:root.fill(qsTr("Auch zeigen, wo %1 schweigt"),partRow.modelData.name);chosen:partRow.modelData.kept;onClicked:{root.send({op:"keep",index:partRow.index,on:!partRow.modelData.kept});ensembleDialog.refresh()}}
-                        Tool {text:"↑";hint:root.fill(qsTr("%1 nach oben"),partRow.modelData.name);enabled:partRow.index>0;onClicked:ensembleDialog.move(partRow.index,partRow.index-1)}
-                        Tool {text:"↓";hint:root.fill(qsTr("%1 nach unten"),partRow.modelData.name);enabled:partRow.index<ensembleDialog.rows.length-1;onClicked:ensembleDialog.move(partRow.index,partRow.index+1)}
-                        Tool {text:"×";hint:root.fill(qsTr("%1 entfernen"),partRow.modelData.name);enabled:ensembleDialog.rows.length>1;onClicked:ensembleDialog.ask(partRow.index)}
-                    }
-                    // Ziehgriff: Das Instrument folgt dem Zeiger in ganzen Zeilen.
-                    Text {
-                        objectName:"grip"+partRow.index
-                        x:166; width:20; height:38; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter
-                        visible:ensembleDialog.rows.length>1; text:"≡"; color:root.muted; font.pixelSize:15
-                        Accessible.role:Accessible.Grip; Accessible.name:root.fill(qsTr("%1 verschieben"),partRow.modelData.name)
-                        MouseArea {
-                            anchors.fill:parent; cursorShape:Qt.SizeVerCursor; preventStealing:true
-                            onPressed:{ensembleDialog.select(partRow.index);ensembleDialog.carried=partRow.index;ensembleDialog.landing=partRow.index}
-                            onPositionChanged:mouse=>{const at=mapToItem(parts.contentItem,0,mouse.y).y;ensembleDialog.landing=Math.max(0,Math.min(ensembleDialog.rows.length-1,Math.floor(at/38)))}
-                            onReleased:{const from=ensembleDialog.carried,to=ensembleDialog.landing;ensembleDialog.carried=-1;if(from!==to)ensembleDialog.move(from,to)}
-                            onCanceled:ensembleDialog.carried=-1
-                        }
-                    }
+        contentItem:Item {
+            Item {
+                id:ensembleHead
+                width:parent.width; height:32
+                Text {id:ensembleName;height:32;verticalAlignment:Text.AlignVCenter;text:qsTr("Besetzung");color:root.ink;font.pixelSize:17;font.weight:Font.DemiBold}
+                Text {
+                    objectName:"ensembleSize"; anchors.left:ensembleName.right; anchors.leftMargin:12; height:33; verticalAlignment:Text.AlignVCenter; color:root.muted; font.pixelSize:13
+                    readonly property int lines: ensembleDialog.rows.reduce((n,r)=>n+r.staves,0)
+                    text:(ensembleDialog.rows.length===1 ? qsTr("1 Instrument"):root.fill(qsTr("%1 Instrumente"),ensembleDialog.rows.length))+(lines>ensembleDialog.rows.length ? "  ·  "+root.fill(qsTr("%1 Zeilen"),lines):"")
                 }
-                Rectangle {
-                    parent:parts.contentItem; visible:ensembleDialog.carried>=0 && ensembleDialog.landing!==ensembleDialog.carried
-                    x:4; width:428; height:2; color:root.ink
-                    y:(ensembleDialog.landing+(ensembleDialog.landing>ensembleDialog.carried ? 1:0))*38-1
+                Row {
+                    anchors.right:parent.right
+                    Tool {objectName:"templateSave";sign:"save"; both:true; text:qsTr("Als Vorlage …");hint:qsTr("Besetzung, Namen, Klänge und Seite für neue Werke sichern (/vorlage)");enabled:velinBridge.templateFolder()!=="";onClicked:templateDialog.open()}
+                    Tool {text:qsTr("Rückgängig");hint:qsTr("Letzte Änderung zurücknehmen");enabled:!!root.stateData.undo;onClicked:{root.send({op:"undo"});ensembleDialog.refresh()}}
+                    Tool {text:"×";hint:qsTr("Schließen (Esc)");onClicked:ensembleDialog.close()}
                 }
-            }
-            // Was mit den Noten einer Zeile geschieht, bevor sie geht.
-            Row {
-                visible:ensembleDialog.leaving>=0; spacing:4
-                Text {objectName:"leavingText";width:160;height:32;elide:Text.ElideRight;verticalAlignment:Text.AlignVCenter;color:root.ink;font.pixelSize:13;font.weight:Font.Medium;text:ensembleDialog.leaving<0 ? "":root.fill(ensembleDialog.rows[ensembleDialog.leaving].bars===1 ? qsTr("%1 spielt in 1 Takt."):qsTr("%1 spielt in %2 Takten."),ensembleDialog.rows[ensembleDialog.leaving].name,ensembleDialog.rows[ensembleDialog.leaving].bars)}
-                Tool {
-                    objectName:"leavingMove"; visible:ensembleDialog.heirs.length>0; lists:true; text:qsTr("Übertragen"); hint:qsTr("Noten in eine andere Zeile legen, dann entfernen"); onClicked:heirMenu.open()
-                    List {
-                        id:heirMenu
-                        y:parent.height
-                        Instantiator {
-                            model:ensembleDialog.heirs
-                            onObjectAdded:(index,item)=>heirMenu.insertItem(index,item)
-                            onObjectRemoved:(index,item)=>heirMenu.removeItem(item)
-                            delegate:Command {required property var modelData;text:modelData.name;onTriggered:ensembleDialog.handOver(modelData.index)}
-                        }
-                    }
-                }
-                Tool {objectName:"leavingRemove";sign:"trash"; both:true; text:qsTr("Entfernen");hint:qsTr("Zeile mit ihren Noten entfernen");onClicked:ensembleDialog.remove(ensembleDialog.leaving)}
-                Tool {objectName:"leavingStay";text:qsTr("Abbrechen");onClicked:ensembleDialog.leaving=-1}
             }
             Shortcut {sequence:"Alt+Up";enabled:ensembleDialog.opened;onActivated:ensembleDialog.move(ensembleDialog.current,ensembleDialog.current-1)}
             Shortcut {sequence:"Alt+Down";enabled:ensembleDialog.opened;onActivated:ensembleDialog.move(ensembleDialog.current,ensembleDialog.current+1)}
-            Row {
-                spacing:8
-                FormField {id:partName;objectName:"partName";width:ensembleDialog.rows.length>1 ? 166:300;maximumLength:40;Accessible.name:qsTr("Name des Instruments");onEditingFinished:ensembleDialog.rename()}
-                FormField {id:partShort;objectName:"partShort";width:ensembleDialog.rows.length>1 ? 84:140;maximumLength:40;Accessible.name:qsTr("Kurzer Name");onEditingFinished:ensembleDialog.rename()}
-                Tool {objectName:"meterShown";y:3;visible:ensembleDialog.rows.length>1;text:qsTr("Taktart");hint:qsTr("Taktart in diesem Instrument drucken. Das Metrum bleibt für alle gleich.");chosen:!ensembleDialog.part.meterless;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.meterless,meterless:true});ensembleDialog.refresh()}}
-                Tool {objectName:"tempoAbove";y:3;visible:ensembleDialog.rows.length>1;enabled:ensembleDialog.current>0;text:qsTr("mit Tempo");hint:qsTr("Tempo, Systemtexte und Probenmarken auch über diesem Instrument");chosen:!!ensembleDialog.part.above || ensembleDialog.current===0;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.above,above:true});ensembleDialog.refresh()}}
-            }
-            Row {
-                spacing:8
-                Text {width:58;height:36;verticalAlignment:Text.AlignVCenter;text:qsTr("Umfang");color:root.muted;font.pixelSize:13}
-                FormField {id:rangeLow;objectName:"rangeLow";width:72;height:36;maximumLength:6;enabled:!!ensembleDialog.part.range;Accessible.name:qsTr("Tiefster klingender Ton");onEditingFinished:ensembleDialog.limit()}
-                Text {height:36;verticalAlignment:Text.AlignVCenter;text:qsTr("bis");color:root.muted;font.pixelSize:13}
-                FormField {id:rangeHigh;objectName:"rangeHigh";width:72;height:36;maximumLength:6;enabled:!!ensembleDialog.part.range;Accessible.name:qsTr("Höchster klingender Ton");onEditingFinished:ensembleDialog.limit()}
-                Item {width:22;height:1}
-                Text {height:36;verticalAlignment:Text.AlignVCenter;text:qsTr("Zeilen");color:root.muted;font.pixelSize:13}
-                Tool {objectName:"staffLess";y:2;text:"−";hint:qsTr("Unterste Zeile mit ihren Noten entfernen");enabled:ensembleDialog.part.staves>1;onClicked:ensembleDialog.change({action:"unstaff",index:ensembleDialog.current})}
-                Text {objectName:"staffCount";width:18;height:36;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;text:ensembleDialog.part.staves || 1;color:root.ink;font.pixelSize:14}
-                Tool {objectName:"staffMore";y:2;text:"+";hint:qsTr("Eine unabhängige Zeile darunter");enabled:!!ensembleDialog.part.range && ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"staff",index:ensembleDialog.current})}
-            }
-            Row {
-                spacing:2
-                Text {width:152;height:32;verticalAlignment:Text.AlignVCenter;text:qsTr("Dieselben Noten auch als");color:root.muted;font.pixelSize:13}
-                Tool {objectName:"coupleStaff";text:qsTr("Notenzeile");hint:qsTr("Zweite Ansicht derselben Noten, klingt nur einmal");enabled:!!ensembleDialog.part.range && ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"couple",index:ensembleDialog.current})}
-                Tool {objectName:"coupleTab";text:qsTr("Tabulatur");hint:qsTr("Bundzahlen zu denselben Noten (/tabulatur)");visible:!!ensembleDialog.part.strings;enabled:ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"couple",index:ensembleDialog.current,tab:true})}
-            }
-            Rectangle {width:448;height:1;color:root.separator}
-            FormField {
-                id:search
-                objectName:"instrumentSearch"
-                width:448; maximumLength:40
-                Accessible.name:qsTr("Instrument suchen und hinzufügen")
-                onTextEdited:ensembleDialog.find()
-                onAccepted:{
-                    const wanted=ensembleDialog.found[ensembleDialog.hit]
-                    if(wanted)ensembleDialog.add(wanted.id)
-                    else root.warning=qsTr("Kein passendes Instrument gefunden.")
+            // Links steht, was in der Partitur ist, rechts, was dazukommt.
+            Item {
+                id:ensembleLeft
+                anchors.top:ensembleHead.bottom; anchors.topMargin:12; anchors.bottom:parent.bottom
+                width:Math.round((parent.width-32)*0.55)
+                ListView {
+                    id:parts
+                    objectName:"ensembleParts"
+                    anchors.top:parent.top; anchors.left:parent.left; anchors.right:parent.right; anchors.bottom:leavingBar.top; anchors.bottomMargin:8
+                    clip:true; cacheBuffer:6000
+                    boundsBehavior:Flickable.StopAtBounds
+                    ScrollBar.vertical:ScrollBar {}
+                    model:ensembleDialog.rows
+                    delegate:Item {
+                        id:partRow
+                        required property int index
+                        required property var modelData
+                        readonly property bool heads: ensembleDialog.opens(index)
+                        readonly property bool near: partHover.hovered || index===ensembleDialog.current
+                        width:parts.width-12; height:ensembleDialog.rowHeight+(heads ? 26:0)
+                        opacity:ensembleDialog.carried===index ? 0.45:1
+                        HoverHandler {id:partHover}
+                        Text {visible:partRow.heads;x:10;height:24;verticalAlignment:Text.AlignBottom;text:qsTr(partRow.modelData.family || "");color:root.muted;font.pixelSize:12;font.weight:Font.Medium}
+                        Rectangle {
+                            id:partFace
+                            anchors.bottom:parent.bottom; width:parent.width; height:ensembleDialog.rowHeight; radius:8
+                            color:partRow.index===ensembleDialog.current ? (root.dark ? "#363636":"#e8e8e8"):partHover.hovered ? (root.dark ? "#2c2c2c":"#f1f1f1"):"transparent"
+                            Behavior on color {ColorAnimation {duration:root.reduce ? 0:root.swift(120)}}
+                            MouseArea { anchors.fill:parent; onClicked:ensembleDialog.select(partRow.index) }
+                            // Ziehgriff: Das Instrument folgt dem Zeiger in ganzen Zeilen.
+                            Text {
+                                objectName:"grip"+partRow.index
+                                x:6; width:20; height:parent.height; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter
+                                visible:ensembleDialog.rows.length>1; text:"≡"; color:root.muted; font.pixelSize:15
+                                Accessible.role:Accessible.Grip; Accessible.name:root.fill(qsTr("%1 verschieben"),partRow.modelData.name)
+                                MouseArea {
+                                    anchors.fill:parent; cursorShape:Qt.SizeVerCursor; preventStealing:true
+                                    onPressed:mouse=>{ensembleDialog.select(partRow.index);ensembleDialog.pull(mapToItem(parts,0,mouse.y).y);ensembleDialog.landing=partRow.index;ensembleDialog.carried=partRow.index}
+                                    onPositionChanged:mouse=>ensembleDialog.pull(mapToItem(parts,0,mouse.y).y)
+                                    onReleased:{const from=ensembleDialog.carried,to=ensembleDialog.landing;ensembleDialog.carried=-1;if(from!==to)ensembleDialog.move(from,to)}
+                                    onCanceled:ensembleDialog.carried=-1
+                                }
+                            }
+                            Text {
+                                x:ensembleDialog.rows.length>1 ? 32:10; width:partSide.x-x-8; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight
+                                text:partRow.modelData.name; color:root.ink; font.pixelSize:14
+                            }
+                            Row {
+                                id:partSide
+                                anchors.right:parent.right; anchors.rightMargin:partRow.near ? 4:12; anchors.verticalCenter:parent.verticalCenter
+                                Text {
+                                    height:32; rightPadding:partRow.near ? 8:0; verticalAlignment:Text.AlignVCenter; color:root.muted; font.pixelSize:12
+                                    text:(partRow.modelData.staves>1 ? root.fill(qsTr("%1 Zeilen"),partRow.modelData.staves)+"  ·  ":"")+(partRow.modelData.bars===0 ? qsTr("leer"):partRow.modelData.bars+(partRow.modelData.bars===1 ? qsTr(" Takt"):qsTr(" Takte")))
+                                }
+                                Tool {objectName:"keep"+partRow.index;visible:!!root.sheetPage.sparing;text:qsTr("immer");hint:root.fill(qsTr("Auch zeigen, wo %1 schweigt"),partRow.modelData.name);chosen:partRow.modelData.kept;onClicked:{root.send({op:"keep",index:partRow.index,on:!partRow.modelData.kept});ensembleDialog.refresh()}}
+                                Tool {visible:partRow.near && ensembleDialog.rows.length>1;text:"↑";hint:root.fill(qsTr("%1 nach oben"),partRow.modelData.name);enabled:partRow.index>0;onClicked:ensembleDialog.move(partRow.index,partRow.index-1)}
+                                Tool {visible:partRow.near && ensembleDialog.rows.length>1;text:"↓";hint:root.fill(qsTr("%1 nach unten"),partRow.modelData.name);enabled:partRow.index<ensembleDialog.rows.length-1;onClicked:ensembleDialog.move(partRow.index,partRow.index+1)}
+                                Tool {objectName:"partOut"+partRow.index;visible:partRow.near && ensembleDialog.rows.length>1;text:"×";hint:root.fill(qsTr("%1 entfernen"),partRow.modelData.name);onClicked:ensembleDialog.ask(partRow.index)}
+                            }
+                        }
+                    }
+                    Rectangle {
+                        parent:parts.contentItem; z:2; visible:ensembleDialog.carried>=0 && ensembleDialog.landing!==ensembleDialog.carried
+                        x:4; width:parts.width-20; height:2; radius:1; color:root.glow
+                        y:ensembleDialog.topOf(ensembleDialog.landing+(ensembleDialog.landing>ensembleDialog.carried ? 1:0))-1
+                    }
                 }
-                Keys.onUpPressed:{ensembleDialog.hit=Math.max(0,ensembleDialog.hit-1);matches.positionViewAtIndex(ensembleDialog.hit,ListView.Contain)}
-                Keys.onDownPressed:{ensembleDialog.hit=Math.min(ensembleDialog.found.length-1,ensembleDialog.hit+1);matches.positionViewAtIndex(ensembleDialog.hit,ListView.Contain)}
-                Text {x:10;anchors.verticalCenter:parent.verticalCenter;visible:!search.text;text:qsTr("Instrument hinzufügen, z. B. Bratsche");color:root.muted}
-            }
-            ListView {
-                id:matches
-                width:448; height:144; clip:true
-                boundsBehavior:Flickable.StopAtBounds
-                ScrollBar.vertical:ScrollBar {}
-                model:ensembleDialog.found
-                delegate:Rectangle {
-                    id:match
-                    required property int index
-                    required property var modelData
-                    width:436; height:30; radius:8
-                    color:index===ensembleDialog.hit || over.containsMouse ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
-                    Text {x:10;width:parent.width-hall.width-32;elide:Text.ElideRight;anchors.verticalCenter:parent.verticalCenter;text:match.modelData.name;color:root.ink;font.pixelSize:13}
-                    Text {id:hall;objectName:"matchFamily";anchors.right:parent.right;anchors.rightMargin:12;anchors.verticalCenter:parent.verticalCenter;text:root.kindOf(match.modelData);color:root.muted;font.pixelSize:12}
-                    MouseArea {id:over;anchors.fill:parent;hoverEnabled:true;onClicked:ensembleDialog.add(match.modelData.id)}
+                // Was mit den Noten einer Zeile geschieht, bevor sie geht.
+                Rectangle {
+                    id:leavingBar
+                    anchors.bottom:partCard.top; anchors.bottomMargin:visible ? 8:0
+                    width:parent.width; height:visible ? leavingRow.height+16:0; radius:10
+                    visible:ensembleDialog.leaving>=0; color:root.dark ? "#363636":"#e8e8e8"
+                    Flow {
+                        id:leavingRow
+                        x:12; y:8; width:parent.width-20; spacing:4
+                        Text {objectName:"leavingText";width:Math.min(implicitWidth+8,parent.width);height:32;elide:Text.ElideRight;verticalAlignment:Text.AlignVCenter;color:root.ink;font.pixelSize:13;font.weight:Font.Medium;text:ensembleDialog.leaving<0 ? "":root.fill(ensembleDialog.rows[ensembleDialog.leaving].bars===1 ? qsTr("%1 spielt in 1 Takt."):qsTr("%1 spielt in %2 Takten."),ensembleDialog.rows[ensembleDialog.leaving].name,ensembleDialog.rows[ensembleDialog.leaving].bars)}
+                        Tool {
+                            objectName:"leavingMove"; visible:ensembleDialog.heirs.length>0; lists:true; text:qsTr("Übertragen"); hint:qsTr("Noten in eine andere Zeile legen, dann entfernen"); onClicked:heirMenu.open()
+                            List {
+                                id:heirMenu
+                                y:parent.height
+                                Instantiator {
+                                    model:ensembleDialog.heirs
+                                    onObjectAdded:(index,item)=>heirMenu.insertItem(index,item)
+                                    onObjectRemoved:(index,item)=>heirMenu.removeItem(item)
+                                    delegate:Command {required property var modelData;text:modelData.name;onTriggered:ensembleDialog.handOver(modelData.index)}
+                                }
+                            }
+                        }
+                        Tool {objectName:"leavingRemove";sign:"trash"; both:true; text:qsTr("Entfernen");hint:qsTr("Zeile mit ihren Noten entfernen");onClicked:ensembleDialog.remove(ensembleDialog.leaving)}
+                        Tool {objectName:"leavingStay";text:qsTr("Abbrechen");onClicked:ensembleDialog.leaving=-1}
+                    }
+                }
+                // Alles zum gewählten Instrument.
+                Rectangle {
+                    id:partCard
+                    objectName:"partCard"
+                    anchors.bottom:parent.bottom; width:parent.width; height:partForm.height+24; radius:10
+                    color:"transparent"; border.color:root.separator
+                    Column {
+                        id:partForm
+                        x:12; y:12; width:parent.width-24; spacing:8
+                        Row {
+                            spacing:8
+                            FormField {id:partName;objectName:"partName";width:partForm.width-partShort.width-8;maximumLength:40;Accessible.name:qsTr("Name des Instruments");onEditingFinished:ensembleDialog.rename()}
+                            FormField {id:partShort;objectName:"partShort";width:Math.min(140,Math.round(partForm.width*0.3));maximumLength:40;Accessible.name:qsTr("Kurzer Name");onEditingFinished:ensembleDialog.rename()}
+                        }
+                        Flow {
+                            width:parent.width; spacing:8
+                            Row {
+                                spacing:8; rightPadding:16
+                                Text {height:36;verticalAlignment:Text.AlignVCenter;text:qsTr("Umfang");color:root.muted;font.pixelSize:13}
+                                FormField {id:rangeLow;objectName:"rangeLow";width:72;height:36;maximumLength:6;enabled:!!ensembleDialog.part.range;Accessible.name:qsTr("Tiefster klingender Ton");onEditingFinished:ensembleDialog.limit()}
+                                Text {height:36;verticalAlignment:Text.AlignVCenter;text:qsTr("bis");color:root.muted;font.pixelSize:13}
+                                FormField {id:rangeHigh;objectName:"rangeHigh";width:72;height:36;maximumLength:6;enabled:!!ensembleDialog.part.range;Accessible.name:qsTr("Höchster klingender Ton");onEditingFinished:ensembleDialog.limit()}
+                            }
+                            Row {
+                                spacing:4
+                                Text {height:36;verticalAlignment:Text.AlignVCenter;text:qsTr("Zeilen");color:root.muted;font.pixelSize:13}
+                                Tool {objectName:"staffLess";y:2;text:"−";hint:qsTr("Unterste Zeile mit ihren Noten entfernen");enabled:ensembleDialog.part.staves>1;onClicked:ensembleDialog.change({action:"unstaff",index:ensembleDialog.current})}
+                                Text {objectName:"staffCount";width:18;height:36;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;text:ensembleDialog.part.staves || 1;color:root.ink;font.pixelSize:14}
+                                Tool {objectName:"staffMore";y:2;text:"+";hint:qsTr("Eine unabhängige Zeile darunter");enabled:!!ensembleDialog.part.range && ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"staff",index:ensembleDialog.current})}
+                                Tool {objectName:"partMore";y:2;visible:ensembleDialog.slim;text:ensembleDialog.more ? qsTr("Weniger"):qsTr("Mehr");hint:qsTr("Weitere Angaben zum Instrument");onClicked:ensembleDialog.more=!ensembleDialog.more}
+                            }
+                        }
+                        Flow {
+                            width:parent.width; spacing:4; visible:!ensembleDialog.slim || ensembleDialog.more
+                            Text {rightPadding:4;height:32;verticalAlignment:Text.AlignVCenter;text:qsTr("Dieselben Noten auch als");color:root.muted;font.pixelSize:13}
+                            Tool {objectName:"coupleStaff";text:qsTr("Notenzeile");hint:qsTr("Zweite Ansicht derselben Noten, klingt nur einmal");enabled:!!ensembleDialog.part.range && ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"couple",index:ensembleDialog.current})}
+                            Tool {objectName:"coupleTab";text:qsTr("Tabulatur");hint:qsTr("Bundzahlen zu denselben Noten (/tabulatur)");visible:!!ensembleDialog.part.strings;enabled:ensembleDialog.part.staves<4;onClicked:ensembleDialog.change({action:"couple",index:ensembleDialog.current,tab:true})}
+                        }
+                        Flow {
+                            width:parent.width; spacing:4; visible:ensembleDialog.rows.length>1 && (!ensembleDialog.slim || ensembleDialog.more)
+                            Text {height:32;rightPadding:4;verticalAlignment:Text.AlignVCenter;text:qsTr("Zeigen");color:root.muted;font.pixelSize:13}
+                            Tool {objectName:"meterShown";visible:ensembleDialog.rows.length>1;text:qsTr("Taktart");hint:qsTr("Taktart in diesem Instrument drucken. Das Metrum bleibt für alle gleich.");chosen:!ensembleDialog.part.meterless;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.meterless,meterless:true});ensembleDialog.refresh()}}
+                            Tool {objectName:"tempoAbove";visible:ensembleDialog.rows.length>1;enabled:ensembleDialog.current>0;text:qsTr("mit Tempo");hint:qsTr("Tempo, Systemtexte und Probenmarken auch über diesem Instrument");chosen:!!ensembleDialog.part.above || ensembleDialog.current===0;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.above,above:true});ensembleDialog.refresh()}}
+                        }
+                    }
                 }
             }
-            Text {
-                width:448; height:32; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12
-                text:qsTr(root.warning) || qsTr("Eingabetaste fügt den markierten Treffer hinzu. Auch Gruppen gehen, zum Beispiel „Holz“ oder „Schlagwerk“.")
+            Rectangle {anchors.top:ensembleLeft.top;anchors.bottom:parent.bottom;x:ensembleLeft.width+16;width:1;color:root.separator}
+            Item {
+                anchors.top:ensembleLeft.top; anchors.bottom:parent.bottom; anchors.right:parent.right
+                width:parent.width-ensembleLeft.width-32
+                FormField {
+                    id:search
+                    objectName:"instrumentSearch"
+                    width:parent.width; maximumLength:40
+                    Accessible.name:qsTr("Instrument suchen und hinzufügen")
+                    onTextEdited:ensembleDialog.find()
+                    onAccepted:{
+                        const wanted=ensembleDialog.found[ensembleDialog.hit]
+                        if(wanted)ensembleDialog.add(wanted.id)
+                        else root.warning=qsTr("Kein passendes Instrument gefunden.")
+                    }
+                    Keys.onUpPressed:{ensembleDialog.hit=Math.max(0,ensembleDialog.hit-1);matches.positionViewAtIndex(ensembleDialog.hit,ListView.Contain)}
+                    Keys.onDownPressed:{ensembleDialog.hit=Math.min(ensembleDialog.found.length-1,ensembleDialog.hit+1);matches.positionViewAtIndex(ensembleDialog.hit,ListView.Contain)}
+                    Text {x:10;anchors.verticalCenter:parent.verticalCenter;visible:!search.text;text:qsTr("Instrument hinzufügen, z. B. Bratsche");color:root.muted}
+                }
+                Flow {
+                    id:familyChips
+                    anchors.top:search.bottom; anchors.topMargin:8; width:parent.width; spacing:2
+                    visible:ensembleDialog.height>=560; height:visible ? implicitHeight:0
+                    Repeater {
+                        model:[""].concat(ensembleDialog.kinds)
+                        Tool {required property string modelData;objectName:"family"+modelData;height:28;text:modelData ? qsTr(modelData):qsTr("Alle");chosen:ensembleDialog.kind===modelData;onClicked:{ensembleDialog.kind=modelData;ensembleDialog.find();search.forceActiveFocus()}}
+                    }
+                }
+                ListView {
+                    id:matches
+                    objectName:"instrumentMatches"
+                    anchors.top:familyChips.bottom; anchors.topMargin:8; anchors.bottom:ensembleNote.top; anchors.bottomMargin:8
+                    width:parent.width; clip:true
+                    boundsBehavior:Flickable.StopAtBounds
+                    ScrollBar.vertical:ScrollBar {}
+                    model:ensembleDialog.found
+                    delegate:Rectangle {
+                        id:match
+                        required property int index
+                        required property var modelData
+                        // So oft steht es schon in der Partitur.
+                        readonly property int there: ensembleDialog.rows.filter(r=>r.profile===modelData.id).length
+                        width:matches.width-12; height:34; radius:8
+                        color:index===ensembleDialog.hit || over.containsMouse ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
+                        Text {x:10;width:hall.x-x-8;elide:Text.ElideRight;anchors.verticalCenter:parent.verticalCenter;text:match.modelData.name+(match.there ? "   "+match.there+" ×":"");color:root.ink;font.pixelSize:14}
+                        Text {id:hall;objectName:"matchFamily";anchors.right:parent.right;anchors.rightMargin:12;anchors.verticalCenter:parent.verticalCenter;text:root.kindOf(match.modelData);color:root.muted;font.pixelSize:12}
+                        MouseArea {id:over;anchors.fill:parent;hoverEnabled:true;onClicked:ensembleDialog.add(match.modelData.id)}
+                    }
+                }
+                Text {
+                    id:ensembleNote
+                    anchors.bottom:parent.bottom; width:parent.width; height:32; wrapMode:Text.Wrap; verticalAlignment:Text.AlignBottom; color:root.muted; font.pixelSize:12
+                    text:qsTr(root.warning) || qsTr("Eingabetaste fügt den markierten Treffer hinzu. Auch Gruppen gehen, zum Beispiel „Holz“ oder „Schlagwerk“.")
+                }
             }
         }
     }
@@ -7031,10 +7155,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         if(input==="eigenschaften"){commands.close();Qt.callLater(toggleProperties);return}
         if(input==="vollbild"){commands.close();Qt.callLater(toggleFull);return}
         if(/^zoom\b/.test(input)){
-            const size=input.slice(4).trim().replace(/ ?%$/,""), kinds={breite:"width",seitenbreite:"width",seite:"page","ganze seite":"page",doppelseite:"spread"}
+            const size=input.slice(4).trim().replace(/ ?%$/,""), kinds={breite:"width",seitenbreite:"width",seite:"page","ganze seite":"page",doppelseite:"spread",alles:"all",partitur:"all","ganze partitur":"all"}
             if(kinds[size])fit(kinds[size])
-            else if(/^\d+$/.test(size) && size>=30 && size<=400)zoomAt(size/100,Qt.point(area.width/2,area.height/2))
-            else {warning=qsTr("Zum Beispiel: zoom 120, zoom breite, zoom seite oder zoom doppelseite");return}
+            else if(/^\d+$/.test(size) && size>=5 && size<=400)zoomAt(size/100,Qt.point(area.width/2,area.height/2))
+            else {warning=qsTr("Zum Beispiel: zoom 120, zoom breite, zoom seite, zoom doppelseite oder zoom alles");return}
             commands.close()
             return
         }
@@ -9555,7 +9679,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         onHeightChanged:updateViewport()
         // Zwei Finger schieben frei in jede Richtung, auch über den Rand.
         flickableDirection: Flickable.HorizontalAndVerticalFlick
-        leftMargin: width*0.4; rightMargin: width*0.4; bottomMargin: height*0.4
+        leftMargin: Math.round(width*0.7); rightMargin: leftMargin; topMargin: Math.round(height*0.7); bottomMargin: topMargin
         PinchHandler {
             target: null
             onScaleChanged: delta=>root.zoomAt(root.zoom*delta,area.mapFromItem(null,centroid.scenePosition))
@@ -11718,6 +11842,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     Command { text:qsTr("Seitenbreite"); onTriggered:root.fit("width") }
                     Command { text:qsTr("Ganze Seite"); onTriggered:root.fit("page") }
                     Command { text:qsTr("Doppelseite"); onTriggered:root.fit("spread") }
+                    Command { objectName:"zoomAllItem"; text:qsTr("Ganze Partitur"); checkable:true; checked:root.gridFrom>=0; onTriggered:root.fit("all") }
                 }
             }
             Tool {text:"+";hint:qsTr("Vergrößern");onClicked:root.changeZoom(0.1)}

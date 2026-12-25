@@ -163,6 +163,7 @@
 1 Einsatz	1 entry
 1 Einsatz ausgeschnitten	1 entry cut
 1 Einsatz kopiert	1 entry copied
+1 Instrument	1 instrument
 1 Takt danach einfügen	Insert 1 measure after
 1 Ton wandert mit.	1 pitch moves along.
 1 Tonstufe abwärts	1 scale step down
@@ -1315,6 +1316,8 @@ Gabel	Hairpin
 Ganze	Whole note
 Ganze (7)	Whole note (7)
 Ganze = Schläge pro Minute	Whole = beats per minute
+Ganze Partitur	Whole score
+Ganze Partitur zeigen	Show whole score
 Ganze Seite	Whole page
 Ganze Seite zeigen	Show whole page
 Ganzen Akkord, Ähnliches oder alles wählen	Select the whole chord, similar ones or everything
@@ -2732,6 +2735,7 @@ Weiter bei %1	Continue at %1
 Weiter lässt sich die Pause nicht verschieben.	The rest cannot move any further.
 Weiter zum Druckfenster des Systems (⏎)	Continue to the system print dialog (⏎)
 Weiter zurück geht es mit ⌘Z.	Press ⌘Z to go back further.
+Weitere Angaben zum Instrument	More about the instrument
 Weitere Instrumente fügst du später unter Besetzung hinzu.	You can add more instruments later under Instruments.
 Weitere Schläge an derselben Stelle, einzeln auch mit ⇧	More hits at the same position, one at a time also with ⇧
 Weitere Sätze der MEI-Datei	Further movements of the MEI file
@@ -2920,7 +2924,7 @@ Zum Anfang des Stücks	To start of piece
 Zum Aufnehmen verlasse die Druckansicht.	Leave print preview to record.
 Zum Beispiel tempo 96, tempo Allegro, poco rit. oder a tempo im Befehlsfeld.	For example tempo 96, tempo Allegro, poco rit. or a tempo in the command field.
 Zum Beispiel: schlüssel bass, alt, tenor oder violin 8 tiefer.	For example: clef bass, alto, tenor or treble 8 below.
-Zum Beispiel: zoom 120, zoom breite, zoom seite oder zoom doppelseite	For example: zoom 120, zoom width, zoom page or zoom spread
+Zum Beispiel: zoom 120, zoom breite, zoom seite, zoom doppelseite oder zoom alles	For example: zoom 120, zoom width, zoom page, zoom spread or zoom all
 Zum Ende der Zeile	To end of system
 Zum Ende des Stücks	To end of piece
 Zum Klick aufnehmen	Record to the click

@@ -174,6 +174,7 @@ const doing = [
     ["zoomFull", "Originalgröße", "Ansicht", "Ctrl+0"],
     ["zoomWide", "Auf Seitenbreite", "Ansicht", "", "zoom breite"],
     ["zoomPage", "Ganze Seite zeigen", "Ansicht", "", "zoom seite"],
+    ["zoomAll", "Ganze Partitur zeigen", "Ansicht", "Ctrl+Alt+0", "zoom alles"],
     ["pads", "Schlagzeugpads", "Ansicht", "", "pads"],
     ["restsTogether", "Leere Takte im Auszug zusammenfassen", "Ansicht", ""],
 
@@ -590,7 +591,7 @@ space before=raum vor|space above=raum über|space below staff=raum unter|space 
 select chord=akkord wählen|select similar=ähnliche|similar=ähnliche|align=ausrichten|select all=alles wählen|filter off=filter aus
 details=angaben|about=angaben|parts=stimmen|template=vorlage|style=stil|versions=fassungen|page setup=seite einrichten
 focus=fokus|continuous=fortlaufend|flowing=fließend|pages stacked=seiten untereinander|pages side by side=seiten nebeneinander|spreads=doppelseiten
-properties=eigenschaften|full screen=vollbild|zoom width=zoom breite|zoom page=zoom seite|zoom spread=zoom doppelseite
+properties=eigenschaften|full screen=vollbild|zoom width=zoom breite|zoom page=zoom seite|zoom spread=zoom doppelseite|zoom all=zoom alles
 split measure=takt teilen|join measures=takte verbinden|measure length off=taktlänge aus|measure length=taktlänge
 save project folder=projektordner sichern|open project folder=projektordner öffnen|no pickup=ohne auftakt|pickup=auftakt
 barline final=taktstrich end|barline reversed=taktstrich umgekehrt|barline double heavy=taktstrich doppelt dick|barline heavy=taktstrich dick|barline invisible=taktstrich none|barline=taktstrich

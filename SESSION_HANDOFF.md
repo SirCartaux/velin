@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Besetzungsfenster neu (`ensembleDialog`, `opens`, `topOf`, `rowAt`, `pull`, `find` mit Gruppen), `instruments` liefert `family`. Überblick `fit("all")`, `gridFrom`, `leastZoom`, Ränder der Notenfläche 70 %. Tests `seesTheWholeScore`, `keepsLargeEnsemblesClear`.
 - Bearbeiten im laufenden Spiel: `carryOn`, `renew`, `jumpTo`, `meddle`, `afloat` in `Main.qml`, `VelinBridge::renew`, `PianoOutput::change`/`join`/`cross`, `Player::seek`. Tests `editsWhilePlaying`, `a_player_takes_over_in_the_middle`. Solo wechselt auf demselben Weg.
 - Neue und eingefügte Vorschläge sind sofort gewählt (`freshGraces`, `chooseGraces`), außer beim Schreiben.
 - Tabulatur: Saitenlinien wachsen und schrumpfen nicht mehr bei jeder Eingabe (`Stage.cpp`, `Role::String`). Test `movesTablature`.

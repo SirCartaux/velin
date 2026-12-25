@@ -197,6 +197,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void rangesEndWithTheirRest();
     void offersCommandsWhereNeeded();
     void editsWhilePlaying();
+    void seesTheWholeScore();
+    void keepsLargeEnsemblesClear();
     void hearsChordSymbols();
     void mergesTheTitleBar();
     void soundsWithoutWaiting();
@@ -1838,10 +1840,11 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
         }
         wheel({0, 0}, Qt::ScrollEnd);
         QCOMPARE(area->property("contentX").toDouble(), 320.);
-        QCOMPARE(area->property("contentY").toDouble(), 0.);
+        // Auch nach oben geht es frei über den Rand hinaus.
+        QCOMPARE(area->property("contentY").toDouble(), -90.);
         wheel({30, -20}, Qt::ScrollUpdate);
         QCOMPARE(area->property("contentX").toDouble(), 290.);
-        QCOMPARE(area->property("contentY").toDouble(), 20.);
+        QCOMPARE(area->property("contentY").toDouble(), -70.);
         const auto point = [&] {
             return sheet->mapFromScene(at) / sheet->property("unit").toDouble();
         };
@@ -8467,7 +8470,8 @@ void QtBridgeIntegrationTest::followsAsWished() {
     window->setProperty("follow", "jump");
     QCOMPARE(place(4. * E), 0.);
     double slot = 4;
-    while (slot < 100 && place(slot * E) <= 0)
+    // Qt liest für eine gesetzte 0 auch 5e-14 zurück, ein Sprung ist viel weiter.
+    while (slot < 100 && place(slot * E) < 0.5)
         slot += 0.25;
     QVERIFY(slot > 10 && slot < 100);
     // Der Strich landet frei neben Schlüssel und Namen am Rand.
@@ -12482,6 +12486,158 @@ void QtBridgeIntegrationTest::editsWhilePlaying() {
         QVERIFY(std::any_of(two.begin(), two.end(), [](float x) { return x != 0; }) ||
                 compare(4) < 1);
     }
+}
+/// Weit hinauszoomen: Alle Seiten passen ins Fenster, ein zweites Mal führt zurück.
+void QtBridgeIntegrationTest::seesTheWholeScore() {
+    Bench bench;
+    bench.send({{"op", "create"},
+                {"count", 160},
+                {"meter", "4/4"},
+                {"title", "Überblick"},
+                {"ensemble", QJsonArray{"flute", "oboe", "violin", "viola", "piano"}}});
+    for (int bar = 0; bar < 160; ++bar)
+        for (int beat = 0; beat < 4; ++beat)
+            bench.send({{"op", "insert"},
+                        {"staff", bar % 5},
+                        {"slot", (bar * 8 + beat * 2) * E},
+                        {"pitch", beat + 1},
+                        {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1300, 850);
+    window->setProperty("reduce", true);
+    window->setProperty("viewMode", 0);
+    window->setProperty("pagesAcross", 1);
+    window->setProperty("zoom", 1.);
+    QTest::qWait(300);
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    QVERIFY(window->property("pages").toInt() > 6);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("zoom alles")));
+    QTest::qWait(600);
+    const auto seen =
+        QRectF(sheet->x() - area->property("contentX").toDouble(),
+               sheet->y() - area->property("contentY").toDouble(), sheet->width(), sheet->height());
+    QVERIFY2(seen.left() >= 0 && seen.top() >= 0 && seen.right() <= area->width() &&
+                 seen.bottom() <= area->height(),
+             qPrintable(QStringLiteral("%1 %2 %3 %4")
+                            .arg(seen.left())
+                            .arg(seen.top())
+                            .arg(seen.right())
+                            .arg(seen.bottom())));
+    // Der Platz ist genutzt.
+    QVERIFY(seen.width() > 0.6 * area->width() || seen.height() > 0.6 * area->height());
+    QVERIFY(window->property("pagesAcross").toInt() > 1);
+    bench.shoot(QStringLiteral("all"));
+    // Dauer eines Bildes beim Zoomen über allen Seiten.
+    QList<double> times;
+    for (int i = 0; i < 60; ++i) {
+        QElapsedTimer clock;
+        clock.start();
+        QMetaObject::invokeMethod(
+            window, "zoomAt",
+            Q_ARG(QVariant, window->property("zoom").toDouble() * (i % 20 < 10 ? 1.03 : 1 / 1.03)),
+            Q_ARG(QVariant, QPointF(400, 300)));
+        window->grabWindow();
+        times += static_cast<double>(clock.nsecsElapsed()) / 1e6;
+    }
+    std::sort(times.begin(), times.end());
+    qInfo("Zoomen über %d Seiten: Mitte %.1f ms, 95 %% unter %.1f ms",
+          window->property("pages").toInt(), times.at(30), times.at(56));
+    QMetaObject::invokeMethod(window, "fit", Q_ARG(QVariant, QStringLiteral("all")));
+    QTest::qWait(200);
+    QCOMPARE(window->property("zoom").toDouble(), 1.);
+    QCOMPARE(window->property("pagesAcross").toInt(), 1);
+    // In Stufen bis fünf Prozent und wieder heraus.
+    for (int i = 0; i < 24; ++i)
+        QMetaObject::invokeMethod(window, "changeZoom", Q_ARG(QVariant, -0.1));
+    QVERIFY(std::abs(window->property("zoom").toDouble() - 0.05) < 1e-9);
+    for (int i = 0; i < 12; ++i)
+        QMetaObject::invokeMethod(window, "changeZoom", Q_ARG(QVariant, 0.1));
+    QVERIFY(std::abs(window->property("zoom").toDouble() - 1) < 1e-9);
+    // Über den oberen Rand hinaus ist Platz, das Blatt rutscht nie ganz weg.
+    QTest::qWait(200);
+    area->setProperty("contentY", 0);
+    for (int i = 0; i < 40; ++i)
+        QMetaObject::invokeMethod(area, "push", Q_ARG(QVariant, 0), Q_ARG(QVariant, 60));
+    const auto high = -area->property("contentY").toDouble();
+    QVERIFY(high > 0.6 * area->height() && high < 0.8 * area->height());
+    bench.shoot(QStringLiteral("above"));
+}
+/// Große Besetzungen bleiben überschaubar: Gruppen, Zähler und Katalog daneben.
+void QtBridgeIntegrationTest::keepsLargeEnsemblesClear() {
+    Bench bench;
+    bench.send(
+        {{"op", "create"},
+         {"count", 4},
+         {"meter", "4/4"},
+         {"title", "Orchester"},
+         {"ensemble", QJsonArray{"flute", "flute", "oboe", "oboe", "flute", "bassoon", "horn",
+                                 "horn", "trombone", "trombone", "timpani", "piano", "violin",
+                                 "violin", "viola", "violoncello", "contrabass"}}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1300, 900);
+    const auto rows =
+        bench.send({{"op", "instruments"}})[QStringLiteral("instruments")].toArray().size();
+    QVERIFY2(rows > 12, qPrintable(QString::number(rows)));
+    QVERIFY(bench.show("ensembleDialog"));
+    QTest::qWait(300);
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("ensembleDialog"));
+    QVERIFY(bench.item(QStringLiteral("ensembleSize"))
+                ->property("text")
+                .toString()
+                .startsWith(QStringLiteral("%1 Instrumente").arg(rows)));
+    bench.shoot(QStringLiteral("large"));
+    auto* parts = bench.item(QStringLiteral("ensembleParts"));
+    auto* card = bench.item(QStringLiteral("partCard"));
+    QVERIFY(parts->height() > 300);
+    QVERIFY(parts->mapToScene({0, parts->height()}).y() <= card->mapToScene({}).y());
+    // Eine Gruppe engt den Katalog ein, eine Suche darüber hinaus löst sie.
+    const auto found = [&] {
+        return dialog->property("found")
+            .value<QJSValue>()
+            .property(QStringLiteral("length"))
+            .toInt();
+    };
+    const auto all = found();
+    QVERIFY(bench.click(QStringLiteral("familyStreicher")));
+    QVERIFY(found() > 5 && found() < all / 2);
+    bench.shoot(QStringLiteral("strings"));
+    for (const char* c = "krummhorn"; *c; ++c)
+        QTest::keyClick(window, *c);
+    QVERIFY(found() > 0);
+    QCOMPARE(dialog->property("kind").toString(), QString());
+    // Weit unten bleibt die Liste beim Ändern stehen.
+    QMetaObject::invokeMethod(dialog, "select", Q_ARG(QVariant, static_cast<int>(rows) - 1));
+    const auto low = parts->property("contentY").toDouble();
+    QVERIFY(low > 0);
+    QMetaObject::invokeMethod(dialog, "refresh");
+    QCOMPARE(parts->property("contentY").toDouble(), low);
+    // Ziehen an den oberen Rand rollt die Liste bis zum Anfang.
+    auto* grip = bench.item(QStringLiteral("grip%1").arg(rows - 1));
+    QVERIFY(grip);
+    const auto from = grip->mapToScene({10, 19}).toPoint();
+    const auto top = parts->mapToScene({14, 4}).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    QTest::mouseMove(window, from - QPoint(0, 30));
+    QTest::mouseMove(window, top);
+    QTRY_COMPARE(parts->property("contentY").toDouble(), 0.);
+    QCOMPARE(dialog->property("landing").toInt(), 0);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, top);
+    const auto first = bench.send({{"op", "instruments"}})[QStringLiteral("instruments")][0];
+    QCOMPARE(first[QStringLiteral("family")].toString(), QStringLiteral("Streicher"));
+    // Im kleinsten Fenster überlappt nichts.
+    window->resize(760, 520);
+    QTest::qWait(300);
+    bench.shoot(QStringLiteral("small"));
+    QVERIFY(parts->height() >= 3 * 38);
+    QVERIFY(!bench.item(QStringLiteral("meterShown")));
+    QVERIFY(bench.click(QStringLiteral("partMore")));
+    QTRY_VERIFY(bench.item(QStringLiteral("meterShown")));
+    QVERIFY(bench.click(QStringLiteral("partMore")));
+    QVERIFY(parts->mapToScene({0, parts->height()}).y() <= card->mapToScene({}).y());
+    QVERIFY(card->mapToScene({0, card->height()}).y() < 520);
 }
 /// Das Menü auf „/“ steht bei der Auswahl, nimmt den ersten Treffer und merkt
 /// sich, was oft gebraucht wird.

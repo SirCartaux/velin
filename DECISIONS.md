@@ -1137,6 +1137,10 @@ Die Linien einer Tabulatur enden an den Zahlen. Bei einer Änderung folgt jedes 
 
 Jede Änderung baut die Musik auf dem Tonthread neu auf. Der neue Spieler sucht die Stelle des laufenden, rechnet die letzten vier Sekunden davor lautlos nach, damit auch gehaltene Töne schon klingen, und läuft 50 ms voraus. Der Audiothread übergibt genau dort mit einer Blende von 5 ms. Kommen Takte davor hinzu, wandert die Stelle mit ihrem Takt. Fehlt der gespielte Takt, stoppt die Wiedergabe. Geladene AU-Instrumente spielen nur für einen Spieler, mit ihnen beginnt es an derselben Stelle neu und hat eine kurze Lücke. Während die Musik läuft, klingen angeklickte Noten und Akkorde nicht zusätzlich.
 
+## DEC-0141: Überblick ordnet die Seiten selbst
+
+„Ganze Partitur“ sucht die Zahl der Seiten nebeneinander, mit der alles am größten ins Fenster passt. Die Anordnung gilt nur für den Überblick, jede andere Zoomstufe aus der Liste stellt die vorige wieder her, und nur diese wird in den Einstellungen gesichert. Unter 30 % sind die Zoomstufen 5 % statt 10 %.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
