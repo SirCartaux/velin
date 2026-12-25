@@ -28,3 +28,6 @@ printf 'Fixture-Generator:  %s\n' "${VELIN_ROOT}/build/cargo/release/velin-fixtu
 printf 'Benchmark:          %s\n' "${VELIN_ROOT}/build/cargo/release/velin-bench"
 printf 'Modellbenchmark:    %s\n' "${VELIN_ROOT}/build/cargo/release/velin-model-bench"
 printf 'CLI-Gerüst:         %s\n' "${VELIN_ROOT}/build/cargo/release/velin"
+
+printf '\n=== Eigenständige App ===\n'
+./scripts/package-macos.sh

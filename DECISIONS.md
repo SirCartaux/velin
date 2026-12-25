@@ -853,6 +853,7 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Ein Druck auf eine Note spielt sie sofort. In der laufenden Wiedergabe bleibt der Klick ein Sprung dorthin, in der Pause endet diese zuerst. Während einer Aufnahme bleibt es still.
 - Die Auswahl merkt sich im Akkord neben der Höhe den Platz des Kopfs (`headAt`). Die Befehle `nudge` und `erase` nehmen ihn als `head` an. Passt er nicht zur Höhe, gilt wie bisher der nächste Kopf. Vorher leuchteten auf gleicher Stufe beide, und beim Weiterschieben entschied der Zufall, welcher ging.
 - Ein Stück hat bis zu 1000 statt 256 Takte. Eine Eingabe bis zum fertigen Bild braucht dort im Klavierstück im Median 19 ms, im voll besetzten Quartett 41 ms (`PERFORMANCE.md`).
+- Zum Weitergeben entsteht `build/dist/Vélin.app` samt ZIP mit eingebautem Qt (`scripts/package-macos.sh`). Die App im Bauordner lädt Qt aus `.tools` und startet auf anderen Macs nicht. In der eigenständigen App heißt die Programmdatei `velin`, weil `codesign` eine mit „é“ falsch versiegelt.
 - Die Anwendung heißt `Vélin.app`. Kennung und Ordner der Einstellungen bleiben, damit nichts verloren geht. Das Symbol entsteht mit `scripts/build-icon.sh` aus `resources/icon/velin.svg`.
 
 ## 2. Offene Entscheidungen

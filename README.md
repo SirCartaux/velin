@@ -236,7 +236,7 @@ Darstellung, Ansicht, Zoom, Vorhören, Tempo, Metronom und offene Bereiche bleib
 
 ### Mit einem Beispiel beginnen
 
-Nach dem lokalen Release-Build liegt die Anwendung unter `build/macos-release/apps/velin-desktop/Vélin.app`. Im Menü **Öffnen** die mitgelieferte lokale Testdatei `build/Beispiele/Morgenlicht.velin` auswählen. Umschalt + Leertaste spielt die 16 Takte vom Anfang. Das Beispiel ist über den in TESTING.md beschriebenen Test reproduzierbar.
+Nach dem lokalen Release-Build liegt die Anwendung unter `build/dist/Vélin.app`. Im Menü **Öffnen** die mitgelieferte lokale Testdatei `build/Beispiele/Morgenlicht.velin` auswählen. Umschalt + Leertaste spielt die 16 Takte vom Anfang. Das Beispiel ist über den in TESTING.md beschriebenen Test reproduzierbar.
 
 ## Voraussetzungen
 
@@ -269,8 +269,12 @@ cargo test --workspace --locked
 
 ```bash
 ./scripts/build-release.sh
-open build/macos-release/apps/velin-desktop/Vélin.app
+open build/dist/Vélin.app
 ```
+
+### Auf einen anderen Mac mitnehmen
+
+`build/dist/Vélin.zip` kopieren und erst dort entpacken. Diese App enthält Qt und braucht den Projektordner nicht, anders als die im Bauordner `build/macos-release`. `scripts/package-macos.sh` erzeugt sie allein neu, prüft jede Bibliothek und startet sie ohne Zugriff auf das Projekt. Sie ist ohne Apple-Zertifikat signiert. Nach AirDrop oder Download verlangt macOS beim ersten Start die Freigabe unter Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.
 
 Der automatisierte Startnachweis:
 
