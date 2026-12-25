@@ -61,17 +61,17 @@ int main(int argc, char* argv[]) {
     QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
 
     const QStringList arguments = QCoreApplication::arguments();
-    if (batch) {
-        QTextStream out(stdout);
-        QTextStream err(stderr);
-        return Batch::run(arguments, out, err);
-    }
-    const bool smokeTest = arguments.contains(QStringLiteral("--smoke-test"));
-
     const auto data = [](const char* name) {
         return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) +
                QString::fromLatin1(name);
     };
+    if (batch) {
+        QTextStream out(stdout);
+        QTextStream err(stderr);
+        return Batch::run(arguments, out, err, data("/Erweiterungen"));
+    }
+    const bool smokeTest = arguments.contains(QStringLiteral("--smoke-test"));
+
     // Jedes Fenster bekommt einen eigenen Dokumentkern mit denselben Ordnern.
     Works works(
         QUrl(QStringLiteral("qrc:/qt/qml/Velin/Desktop/qml/Main.qml")), [&](VelinBridge& bridge) {
@@ -81,6 +81,7 @@ int main(int argc, char* argv[]) {
             bridge.enableMidi();
             bridge.enableSettings(data("/Einstellungen.ini"));
             bridge.enableTemplates(data("/Vorlagen"));
+            bridge.enableExtensions(data("/Erweiterungen"));
             if (const auto error = bridge.enableRecovery(data("/Recovery")); !error.isEmpty())
                 qWarning("Vélin: Automatische Sicherung nicht verfügbar: %s",
                          qUtf8Printable(error));

@@ -16,6 +16,7 @@
 #include <QAccessible>
 #include <QClipboard>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -124,6 +125,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void keepsOneOfTwoEqualHeads();
     void filmsTheScore();
     void hearsMelodies();
+    void runsExtensions();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -4427,10 +4429,12 @@ QByteArray settled(const QString& path) {
     return text.remove(stamps).toLatin1();
 }
 /// Ergebnis eines Aufrufs ohne Fenster: Rückgabewert, Antwort und Fehler.
-std::tuple<int, QJsonObject, QString> order(const QStringList& arguments) {
+std::tuple<int, QJsonObject, QString> order(const QStringList& arguments,
+                                            const QString& extensions = {}) {
     QString out, err;
     QTextStream answers(&out), errors(&err);
-    const int code = Batch::run(QStringList(QStringLiteral("velin")) + arguments, answers, errors);
+    const int code =
+        Batch::run(QStringList(QStringLiteral("velin")) + arguments, answers, errors, extensions);
     answers.flush();
     errors.flush();
     return {code, QJsonDocument::fromJson(out.toUtf8()).object(), err};
@@ -9561,6 +9565,147 @@ void QtBridgeIntegrationTest::hearsMelodies() {
     QVERIFY(hear(wrong.fileName()));
     QVERIFY(window->property("warning").toString().contains(QStringLiteral("keinen lesbaren Ton")));
 #endif
+}
+void QtBridgeIntegrationTest::runsExtensions() {
+    QTemporaryDir folder;
+    const auto home = folder.filePath(QStringLiteral("Erweiterungen"));
+    const auto file = [&](const QString& name, const QByteArray& content) {
+        QFile out(folder.filePath(name));
+        if (!out.open(QIODevice::WriteOnly) || out.write(content) != content.size())
+            return QString();
+        return out.fileName();
+    };
+    QFile sample(QStringLiteral(VELIN_SOURCE_DIR "/resources/extensions/verdoppeln.js"));
+    QVERIFY(sample.open(QIODevice::ReadOnly));
+    const auto source = sample.readAll();
+    Bench bench;
+    bench.bridge.enableExtensions(home);
+    bench.send({{"op", "create"}, {"count", 2}, {"meter", "4/4"}, {"title", "Probe"}});
+    constexpr int quarter = 5040;
+    for (int i = 0; i < 4; ++i)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", i * quarter}, {"pitch", i}, {"length", -2}});
+    const auto before = folder.filePath(QStringLiteral("vorher.velin"));
+    bench.send({{"op", "save"}, {"path", before}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* panel = window->findChild<QObject*>(QStringLiteral("extensionPanel"));
+    QVERIFY(panel);
+    const auto add = [&](const QString& path) {
+        QVariant done;
+        QMetaObject::invokeMethod(panel, "add", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, path));
+        return done.toBool();
+    };
+    const auto told = [&] { return panel->property("told").toString(); };
+    const auto shown = [&] { return window->property("extensions").toList().value(0).toMap(); };
+    const auto offered = [&] {
+        QVariant found;
+        QMetaObject::invokeMethod(window, "lookUp", Q_RETURN_ARG(QVariant, found),
+                                  Q_ARG(QVariant, QStringLiteral("Oktave darüber ergänzen")));
+        const auto list = found.canConvert<QVariantList>()
+                              ? found.toList()
+                              : found.value<QJSValue>().toVariant().toList();
+        return list.size();
+    };
+    const auto command = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+        return window->property("warning").toString();
+    };
+    const auto events = [&] {
+        return bench.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+    };
+    const auto notes = events();
+    // MS-331: einrichten, einschalten, ausschalten, aktualisieren.
+    QVERIFY(QMetaObject::invokeMethod(panel, "open"));
+    QVERIFY(add(sample.fileName()));
+    QVERIFY(told().contains(u"noch ausgeschaltet"));
+    QVERIFY(!shown()[QStringLiteral("enabled")].toBool());
+    QCOMPARE(offered(), 0);
+    QVERIFY(command("erweiterung velin.verdoppeln oben").contains(u"nicht eingeschaltet"));
+    QCOMPARE(events(), notes);
+    QTRY_VERIFY(bench.item(QStringLiteral("enable-velin.verdoppeln")));
+    bench.shoot("extensions");
+    QVERIFY(bench.click(QStringLiteral("enable-velin.verdoppeln")));
+    QVERIFY(shown()[QStringLiteral("enabled")].toBool());
+    QCOMPARE(offered(), 1);
+    QMetaObject::invokeMethod(panel, "close");
+    // Nur die gewählten zwei Noten.
+    window->setProperty("slot", quarter);
+    window->setProperty("rangeEnd", 2 * quarter);
+    QCOMPARE(command("erweiterung velin.verdoppeln oben"), QStringLiteral("2 Töne ergänzt."));
+    QCOMPARE(events()[1][QStringLiteral("pitches")].toArray(), (QJsonArray{1, 8}));
+    QCOMPARE(events()[0], notes[0]);
+    bench.send({{"op", "undo"}});
+    QCOMPARE(events(), notes);
+    // Eine neue Fassung ersetzt die alte. Mehr Rechte brauchen neue Zustimmung.
+    auto newer = source;
+    newer.replace("\"1.0\"", "\"1.1\"").replace("Oktave darüber ergänzen", "Oktave oben dazu");
+    QVERIFY(add(file(QStringLiteral("neu.js"), newer)));
+    QCOMPARE(shown()[QStringLiteral("version")].toString(), QStringLiteral("1.1"));
+    QVERIFY(shown()[QStringLiteral("enabled")].toBool());
+    QCOMPARE(offered(), 0);
+    auto greedy = newer;
+    greedy.replace("\"1.1\"", "\"1.2\"").replace("[\"noten\"]", "[\"noten\", \"tonart\"]");
+    QVERIFY(add(file(QStringLiteral("mehr.js"), greedy)));
+    QVERIFY(!shown()[QStringLiteral("enabled")].toBool());
+    QVERIFY(add(sample.fileName()));
+    QCOMPARE(bench.bridge.enableExtension(QStringLiteral("velin.verdoppeln"), true), QString());
+
+    // MS-344: derselbe Befehl ohne Fenster auf eine Kopie.
+    const auto after = folder.filePath(QStringLiteral("nachher.velin"));
+    const QStringList job{QStringLiteral("--extension"), QStringLiteral("velin.verdoppeln:unten"),
+                          QStringLiteral("--export"), after, before};
+    const auto [code, answer, problem] = order(job, home);
+    QVERIFY2(code == 0, qPrintable(problem));
+    window->setProperty("slot", 0);
+    window->setProperty("rangeEnd", 3 * quarter);
+    QCOMPARE(command("erweiterung velin.verdoppeln unten"), QStringLiteral("4 Töne ergänzt."));
+    const auto wanted = events();
+    Bench copy;
+    copy.send({{"op", "open"}, {"path", after}});
+    const auto got = copy.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+    QCOMPARE(got.size(), wanted.size());
+    for (int i = 0; i < got.size(); ++i)
+        for (const auto* key : {"slot", "pitches", "alterations", "length"})
+            QCOMPARE(got[i][QLatin1StringView(key)], wanted[i][QLatin1StringView(key)]);
+    copy.send({{"op", "open"}, {"path", before}});
+    QCOMPARE(copy.send({{"op", "state"}})[QStringLiteral("events")].toArray().size(), 4);
+    // Ausgeschaltet gilt auch dort.
+    bench.bridge.enableExtension(QStringLiteral("velin.verdoppeln"), false);
+    QCOMPARE(std::get<0>(order(job, home)), 1);
+
+    // Was eine Erweiterung nicht darf und nicht sieht.
+    const auto attempt = [&](const char* body, const char* needs = "\"noten\"") {
+        const auto text = QStringLiteral("const manifest={id:'test.fall',version:'1',api:1,"
+                                         "name:'Fall',needs:[%1],commands:[{id:'los',name:'Los'}]}"
+                                         "\nfunction run(c,s){%2}")
+                              .arg(QLatin1StringView(needs), QLatin1StringView(body));
+        const auto wrong =
+            bench.bridge.installExtension(file(QStringLiteral("fall.js"), text.toUtf8()));
+        if (!wrong.isEmpty())
+            return wrong;
+        bench.bridge.enableExtension(QStringLiteral("test.fall"), true);
+        const auto own =
+            bench.bridge.runExtension(QStringLiteral("test.fall"), QStringLiteral("los"), {});
+        return own.contains(QStringLiteral("error")) ? own[QStringLiteral("error")].toString()
+                                                     : own[QStringLiteral("message")].toString();
+    };
+    const auto kept = events();
+    QCOMPARE(attempt("return {message:[typeof Qt,typeof XMLHttpRequest,typeof require,"
+                     "typeof velinBridge,typeof console].join()}"),
+             QStringLiteral("undefined,undefined,undefined,undefined,undefined"));
+    QCOMPARE(attempt("s.events[0].slot=9;s.events.length=0;return {message:''+s.events[0].slot}"),
+             QStringLiteral("0"));
+    QVERIFY(attempt("return [{op:'save',path:'/tmp/x'}]").contains(u"nicht erlaubt"));
+    QVERIFY(attempt("return [{op:'key',first:0,last:0,text:'D-Dur'}]").contains(u"tonart"));
+    QVERIFY(attempt("return s.gibtEs.nicht").contains(u"Zeile"));
+    QVERIFY(attempt("", "\"dateien\"").contains(u"Erlaubnis"));
+    QElapsedTimer clock;
+    clock.start();
+    QVERIFY(attempt("while(true){}").contains(u"zu lange"));
+    QVERIFY(clock.elapsed() < 4000);
+    QCOMPARE(events(), kept);
 }
 void QtBridgeIntegrationTest::filmsTheScore() {
 #ifdef Q_OS_MACOS

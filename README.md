@@ -244,6 +244,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Musikbraille, `Return`, dann `F` `D` `S` `J` `K` `L` | Schreiben mit sechs Punkten. Leertaste beginnt den nächsten Takt, `⌫` nimmt ein Zeichen zurück. |
 | Exportieren, `Musikbraille (*.brf)` | Schreibt Partitur oder Auszug mit 40 Zellen und 25 Zeilen je Seite, Takte aller Zeilen untereinander. Danach steht da, was fehlt. |
 | `/abhören`, Audio oder Video abhören | Schreibt eine einstimmige Melodie aus WAV, FLAC, MP3, M4A, MP4 oder MOV ab dem Cursor. Unten stehen Raster, `½`, `×2` und `Tempo übernehmen`, `⌘Z` nimmt alles zurück. |
+| `/erweiterungen` | Eigene Befehle aus einer JavaScript-Datei einrichten, einschalten, aktualisieren und entfernen. Eingeschaltete stehen in der Suche unter `/`. Ein Beispiel liegt in `resources/extensions/verdoppeln.js`. |
+| `velin --extension velin.verdoppeln:oben --export neu.velin alt.velin` | Führt einen eingeschalteten Befehl ohne Fenster auf eine Kopie aus. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

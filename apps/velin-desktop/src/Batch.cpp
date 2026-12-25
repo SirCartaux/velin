@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Batch.h"
 
+#include "Extensions.h"
 #include "VelinBridge.h"
 
 #include <QCommandLineParser>
@@ -20,9 +21,11 @@ struct Job {
     QString in, style, transpose, key, parts;
     QStringList out;
     bool info = false;
+    /// Erweiterung und Befehl, etwa `velin.verdoppeln:oben`.
+    QString extension;
 };
-const std::array<const char*, 8> OPTIONS{"export", "jobs",      "info", "compare",
-                                         "style",  "transpose", "key",  "parts"};
+const std::array<const char*, 9> OPTIONS{"extension", "export",    "jobs", "info", "compare",
+                                         "style",     "transpose", "key",  "parts"};
 
 QString text(const QJsonObject& object, const char* key) {
     return object[QLatin1String(key)].toString();
@@ -34,7 +37,8 @@ QJsonObject with(const char* op, QJsonObject more = {}) {
 /// Ein Stück mit eigener Sitzung, ohne Einstellungen und Sicherungen.
 class Work {
   public:
-    Work() {
+    explicit Work(const QString& extensions = {}) {
+        m_extensions.use(extensions);
         m_bridge.useRecordedSounds();
         m_bridge.attachPage(&m_sheet);
     }
@@ -108,8 +112,20 @@ class Work {
         }
         if (!job.transpose.isEmpty() && m_error.isEmpty())
             transpose(job.transpose);
+        if (!job.extension.isEmpty() && m_error.isEmpty())
+            extend(job.extension);
         const auto state = ask(with("state"));
         m_bridge.appearance(text(state, "title"), text(state, "author"), false);
+    }
+    /// Führt einen eingeschalteten Befehl auf das ganze Stück aus.
+    void extend(const QString& name) {
+        const auto command = name.section(u':', 1);
+        const auto answer = m_extensions.run(name.section(u':', 0, 0), command, ask(with("state")),
+                                             {{QStringLiteral("all"), true}}, Extensions::patient);
+        m_error = text(answer, "error");
+        const auto list = answer[QStringLiteral("list")].toArray();
+        if (m_error.isEmpty() && !list.isEmpty())
+            ask(with("each", {{QStringLiteral("list"), list}}));
     }
     /// Schreibt eine Datei, das Format folgt aus der Endung.
     void write(const QString& path) {
@@ -175,11 +191,12 @@ class Work {
 
   private:
     QQuickItem m_sheet;
+    Extensions m_extensions;
     VelinBridge m_bridge;
     QString m_error;
 };
 /// Führt einen Auftrag aus und beschreibt Ergebnis oder Fehler.
-QJsonObject perform(const Job& job) {
+QJsonObject perform(const Job& job, const QString& extensions) {
     QJsonObject result{{QStringLiteral("in"), job.in}};
     const auto fail = [&](const QString& what, const QString& problem) {
         result[QStringLiteral("error")] =
@@ -190,7 +207,7 @@ QJsonObject perform(const Job& job) {
     for (const auto& path : job.out)
         if (!source.isEmpty() && QFileInfo(path).canonicalFilePath() == source)
             return fail(path, QStringLiteral("Die Eingabedatei wird nicht überschrieben."));
-    Work work;
+    Work work(extensions);
     if (!work.open(job.in))
         return fail({}, work.take());
     work.change(job);
@@ -249,7 +266,8 @@ bool list(const QString& path, QList<Job>& jobs, QString& problem) {
                 text(own, "key"),
                 place(text(own, "parts")),
                 {},
-                own[QStringLiteral("info")].toBool()};
+                own[QStringLiteral("info")].toBool(),
+                text(own, "extension")};
         const auto out = own[QStringLiteral("out")];
         for (const auto& target : out.isArray() ? out.toArray() : QJsonArray{out})
             if (!target.toString().isEmpty())
@@ -268,12 +286,13 @@ bool Batch::wanted(const QStringList& arguments) {
                });
     });
 }
-int Batch::run(const QStringList& arguments, QTextStream& out, QTextStream& err) {
+int Batch::run(const QStringList& arguments, QTextStream& out, QTextStream& err,
+               const QString& extensions) {
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral(
         "Vélin ohne Fenster. Eingaben: .velin, .musicxml, .mxl, .mscz, .mscx, .mid und .kar.\n"
         "Ausgaben: .pdf, .svg, .png, .musicxml, .mxl, .mscz, .mscx, .mid, .velin, .wav, .flac und "
-        ".m4a."));
+        ".m4a. Musikbraille: .brf."));
     const auto value = [](const char* name, const char* help, const char* kind) {
         return QCommandLineOption(QString::fromLatin1(name), QString::fromUtf8(help),
                                   QString::fromUtf8(kind));
@@ -284,6 +303,10 @@ int Batch::run(const QStringList& arguments, QTextStream& out, QTextStream& err)
         value("style", "Übernimmt vor der Ausgabe den Stil eines Stücks.", "Datei"),
         value("transpose", "Verschiebt alle Töne, etwa P5, M2 oder -m3.", "Intervall"),
         value("key", "Setzt die Tonart und nimmt die Noten mit, etwa G-Dur.", "Tonart"),
+        value("extension",
+              "Führt einen Befehl einer eingeschalteten Erweiterung aus, etwa "
+              "velin.verdoppeln:oben.",
+              "Name:Befehl"),
         value("jobs", "Führt eine Auftragsliste aus (JSON).", "Datei"),
         QCommandLineOption(QStringLiteral("info"),
                            QStringLiteral("Nennt Werkangaben, Takte und Auszüge als JSON.")),
@@ -330,11 +353,11 @@ int Batch::run(const QStringList& arguments, QTextStream& out, QTextStream& err)
         }
     } else {
         for (const auto& name : names)
-            jobs.append({name, parser.value(QStringLiteral("style")),
-                         parser.value(QStringLiteral("transpose")),
-                         parser.value(QStringLiteral("key")), parser.value(QStringLiteral("parts")),
-                         parser.values(QStringLiteral("export")),
-                         parser.isSet(QStringLiteral("info"))});
+            jobs.append(
+                {name, parser.value(QStringLiteral("style")),
+                 parser.value(QStringLiteral("transpose")), parser.value(QStringLiteral("key")),
+                 parser.value(QStringLiteral("parts")), parser.values(QStringLiteral("export")),
+                 parser.isSet(QStringLiteral("info")), parser.value(QStringLiteral("extension"))});
         if (jobs.size() != 1) {
             err << "Nenne genau ein Stück oder eine Auftragsliste.\n";
             return 2;
@@ -343,7 +366,7 @@ int Batch::run(const QStringList& arguments, QTextStream& out, QTextStream& err)
     int failed = 0;
     QJsonArray results;
     for (const auto& job : jobs) {
-        const auto result = perform(job);
+        const auto result = perform(job, extensions);
         if (const auto problem = text(result, "error"); !problem.isEmpty()) {
             ++failed;
             err << job.in << ": " << problem << '\n';

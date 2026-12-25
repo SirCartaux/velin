@@ -463,7 +463,7 @@ Window {
         const numbered=/^(long|voice)([0-9])$/.exec(id)
         if(numbered){if(numbered[1]==="long")selectDuration(Number(numbered[2])-7);else setVoice(Number(numbered[2])-1);return}
         const doing={
-            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
+            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
@@ -545,11 +545,23 @@ Window {
         items.splice(to,0,items.splice(place,1)[0])
         changePalette(index,{items:items})
     }
+    // Eigene Befehle aus Dateien. In der Suche stehen nur eingeschaltete.
+    property var extensions: velinBridge.extensions()
+    readonly property var extensionItems: extensions.filter(e=>e.enabled).reduce((all,e)=>all.concat(e.commands.map(c=>({id:"",name:c.name,group:e.name,go:"erweiterung "+e.id+" "+c.id,glyph:""}))),[])
+    function extend(id,name) {
+        const own=velinBridge.runExtension(id,name,block ? {all:false,staff:block.from,voice:voice,slot:block.slot,last:block.end-1}:{all:false,staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})
+        if(own.error){warning=own.error;return false}
+        const end=rangeEnd
+        if(own.list.length && !send({op:"each",list:own.list}))return false
+        if(end>slot)rangeEnd=end
+        warning=own.message || (own.list.length ? "Erweiterung ausgeführt.":"Hier gab es nichts zu ändern.")
+        return true
+    }
     // Was es auch mit Wirkung gibt, heißt hier ausdrücklich „nur Zeichen“.
     readonly property var symbolItems: symbolPicker.all.filter(s=>s[0]!=="faulenzer").map(s=>({id:"",name:s[0].charAt(0).toUpperCase()+s[0].slice(1)+(Acts.all.some(a=>a.name.toLowerCase()===s[0]) ? " (nur Zeichen)":""),group:s[2],go:"symbol "+s[0]+" "+s[3],glyph:s[1],sign:true,symbol:s[0]}))
     readonly property var ownItems: ownPalettes.reduce((all,p)=>all.concat(p.items.filter(i=>!i.id).map(i=>Object.assign({},i,{group:p.name}))),[])
     function lookUp(text) {
-        const found=Acts.matches(ownItems.concat(Acts.all,symbolItems),text).slice(0,60)
+        const found=Acts.matches(ownItems.concat(extensionItems,Acts.all,symbolItems),text).slice(0,60)
         return found.map(i=>i.symbol ? Object.assign({},i,{go:"symbol "+i.symbol}):i)
     }
     // Werkzeuge, die in den Leisten fehlen. Die Suche findet sie weiter.
@@ -740,7 +752,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch,head:chosenPitch===null ? null:chosenHead})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !gripPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !extensionPanel.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !gripPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
     function copyNotes() {
         if(loose.length){copySigns();return}
         if(block || skip.length || marksInside().length){takeBlock("copy");return}
@@ -3967,6 +3979,65 @@ Window {
             }
         }
     }
+    // Erweiterungen einrichten. Eingeschaltet wird erst nach ausdrücklicher Wahl.
+    FileDialog {
+        id: extensionFile
+        nameFilters: ["Erweiterung (*.js)"]
+        onAccepted: extensionPanel.add(velinBridge.localPath(selectedFile))
+    }
+    Popup {
+        id: extensionPanel
+        objectName: "extensionPanel"
+        width: 480; padding: 16
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true; modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        readonly property var rights: ({noten:"Noten",zeichen:"Zeichen und Texte",takte:"Takte",tonart:"Tonarten"})
+        property string told: ""
+        function load() { root.extensions=velinBridge.extensions() }
+        function act(problem,done) { told=problem || done; load(); return !problem }
+        function add(file) {
+            const before=root.extensions
+            if(!act(velinBridge.installExtension(file),""))return false
+            const own=root.extensions.find(e=>!before.some(b=>b.id===e.id && b.version===e.version))
+            told=!own ? "Diese Fassung ist jetzt eingerichtet.":own.name+" "+own.version+(own.enabled ? " ersetzt die ältere Fassung.":" ist da und noch ausgeschaltet.")
+            return true
+        }
+        onAboutToShow: { told=""; load() }
+        onClosed: area.forceActiveFocus()
+        contentItem: Column {
+            spacing: 8
+            Text { text:"Erweiterungen"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Text { width:448; wrapMode:Text.Wrap; text:"Eigene Befehle aus einer Datei. Sie sehen nur das Stück, keine Dateien und kein Netz."; color:root.muted; font.pixelSize:12 }
+            ListView {
+                objectName: "extensionRows"
+                width: 448; height: Math.min(contentHeight,320); clip: true; spacing: 4
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                model: root.extensions
+                delegate: Item {
+                    id: extensionRow
+                    required property var modelData
+                    width: 448; height: 58
+                    Text { y:4; width:280; elide:Text.ElideRight; text:extensionRow.modelData.name+"   "+(extensionRow.modelData.version || ""); color:root.ink; font.pixelSize:14 }
+                    Text { y:23; width:280; elide:Text.ElideRight; text:extensionRow.modelData.problem || extensionRow.modelData.about || ""; color:root.muted; font.pixelSize:12 }
+                    Text { y:39; width:280; elide:Text.ElideRight; visible:!extensionRow.modelData.problem; text:"Darf ändern: "+((extensionRow.modelData.needs || []).map(n=>extensionPanel.rights[n]).join(", ") || "nichts"); color:root.muted; font.pixelSize:12 }
+                    Row {
+                        anchors.right: parent.right; y: 10; spacing: 2
+                        Tool { objectName:"enable-"+extensionRow.modelData.id; text:extensionRow.modelData.enabled ? "An":"Aus"; hint:extensionRow.modelData.enabled ? "Ausschalten":"Einschalten"; chosen:extensionRow.modelData.enabled; enabled:!extensionRow.modelData.problem; onClicked:extensionPanel.act(velinBridge.enableExtension(extensionRow.modelData.id,!extensionRow.modelData.enabled),"") }
+                        Tool { objectName:"drop-"+extensionRow.modelData.id; text:"Entfernen"; hint:"In den Papierkorb legen"; onClicked:extensionPanel.act(velinBridge.removeExtension(extensionRow.modelData.id),extensionRow.modelData.name+" liegt im Papierkorb.") }
+                    }
+                }
+            }
+            Text { visible:!root.extensions.length; text:"Noch keine eingerichtet."; color:root.muted; font.pixelSize:13 }
+            Row {
+                spacing: 8
+                Tool { objectName:"addExtension"; text:"Hinzufügen …"; hint:"Datei einer neuen oder neueren Erweiterung wählen"; onClicked:extensionFile.open() }
+                Text { height:32; width:330; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter; text:extensionPanel.told; color:root.muted; font.pixelSize:12 }
+            }
+        }
+    }
     // Tiefster und höchster Ton, immer nach dem letzten Stand.
     Popup {
         id: ambitusPanel
@@ -5747,6 +5818,9 @@ Window {
         if(input==="zeitachse"){commands.close();timeOpen=!timeOpen;return}
         if(input==="fenster"){commands.close();openWindow();return}
         if(input==="braille" || input==="musikbraille" || input==="braillezeile"){commands.close();openBraille();return}
+        if(/^(erweiterungen|plugins?)$/.test(input)){commands.close();Qt.callLater(extensionPanel.open);return}
+        const extending=/^erweiterung (\S+) (\S+)$/.exec(input)
+        if(extending){commands.close();extend(extending[1],extending[2]);return}
         if(/^(abhören|umschrift|transkription)$/.test(input)){commands.close();Qt.callLater(hearDialog.open);return}
         if(input==="klavier"){commands.close();pianoOpen=!pianoOpen;if(pianoOpen && kit)warning="Das Klavier erscheint bei Zeilen mit Tonhöhen.";return}
         if(input==="einstellungen"){commands.close();Qt.callLater(settingsDialog.open);return}

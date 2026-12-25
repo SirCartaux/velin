@@ -11,5 +11,7 @@ namespace Batch {
 bool wanted(const QStringList& arguments);
 /// 0 nach Erfolg, 1 bei mindestens einem fehlerhaften Auftrag, 2 bei falschem
 /// Aufruf. Ergebnisse gehen maschinenlesbar nach `out`, Fehler nach `err`.
-int run(const QStringList& arguments, QTextStream& out, QTextStream& err);
+/// `extensions` ist der Ordner eingerichteter Erweiterungen.
+int run(const QStringList& arguments, QTextStream& out, QTextStream& err,
+        const QString& extensions = {});
 }  // namespace Batch

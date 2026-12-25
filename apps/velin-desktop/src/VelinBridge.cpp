@@ -392,6 +392,31 @@ QString VelinBridge::exportPage(const QUrl& file, int bits, int from, int to) {
     return m_page->exportFile(path, from, to);
 }
 
+void VelinBridge::enableExtensions(const QString& folder) {
+    m_extensions.use(folder);
+}
+QVariantList VelinBridge::extensions() const {
+    QVariantList all;
+    for (const auto& own : m_extensions.list())
+        all.append(own.toVariantMap());
+    return all;
+}
+QString VelinBridge::installExtension(const QString& file) {
+    return m_extensions.install(file);
+}
+QString VelinBridge::enableExtension(const QString& id, bool on) {
+    return m_extensions.enable(id, on);
+}
+QString VelinBridge::removeExtension(const QString& id) {
+    return m_extensions.remove(id);
+}
+QVariantMap VelinBridge::runExtension(const QString& id, const QString& command,
+                                      const QVariantMap& selection) {
+    return m_extensions
+        .run(id, command, ask({{QStringLiteral("op"), QStringLiteral("state")}}),
+             QJsonObject::fromVariantMap(selection), Extensions::quick)
+        .toVariantMap();
+}
 void VelinBridge::listen(const QString& path) {
     m_exports.start([this, path] { emit heard(QString::fromUtf8(Listen::melody(path))); });
 }

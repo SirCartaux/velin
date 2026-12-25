@@ -922,6 +922,13 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Gedacht ist es für eine Stimme zwischen etwa 55 Hz und 2 kHz, höchstens zehn Minuten. Mehrklang wird nicht zerlegt. Ist weniger als die Hälfte der lauten Zeit klar, sagt Vélin das.
 - Die C-Schnittstelle bekommt dafür `velin_listen` und zählt jetzt als Version 6.
 
+## DEC-0111 · Erweiterungen als JavaScript statt WebAssembly
+
+- Der Bauplan nennt WebAssembly. Dafür wäre eine weitere Laufzeit nötig. Qt bringt eine JavaScript-Umgebung mit, die ohne Zusätze weder Dateien noch Netz noch Oberfläche kennt. Erweiterungen sind dadurch eine lesbare Datei.
+- Eine Erweiterung bekommt einen eingefrorenen Stand des Stücks ohne Dateinamen und nennt Änderungen. Erlaubt sind nur aufgezählte Befehle, und nur die, die das Manifest anmeldet. Ausgeführt werden sie als ein Schritt.
+- Neue Erweiterungen sind aus. Die Zustimmung gilt für genau diesen Dateiinhalt. Eine neue Fassung bleibt nur an, wenn sie nicht mehr darf als die alte.
+- Zeitgrenzen: zwei Sekunden am Bildschirm, 30 Sekunden im Auftrag. Eine Speichergrenze wie im Bauplan (64 MiB) bietet Qt nicht, sie fehlt.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

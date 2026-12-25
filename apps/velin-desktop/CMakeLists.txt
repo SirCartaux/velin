@@ -5,6 +5,8 @@ add_library(velin_qt_bridge STATIC
     src/Batch.h
     src/Film.cpp
     src/Film.h
+    src/Extensions.cpp
+    src/Extensions.h
     src/Listen.cpp
     src/Listen.h
     src/VelinBridge.cpp
@@ -28,7 +30,7 @@ target_include_directories(velin_qt_bridge
 )
 target_link_libraries(velin_qt_bridge
     PUBLIC Qt6::Core
-    PRIVATE Qt6::Quick Qt6::Svg "${VELIN_RUST_BRIDGE_LIBRARY}"
+    PRIVATE Qt6::Quick Qt6::Qml Qt6::Svg "${VELIN_RUST_BRIDGE_LIBRARY}"
 )
 velin_enable_warnings(velin_qt_bridge)
 add_dependencies(velin_qt_bridge velin_rust_ui_bridge_build)

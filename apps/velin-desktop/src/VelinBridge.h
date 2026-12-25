@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #pragma once
+#include "Extensions.h"
 #include "Instruments.h"
 #include "MidiInput.h"
 #include "PianoOutput.h"
@@ -120,6 +121,15 @@ class VelinBridge final : public QObject {
     /// Je Stimme ein PDF, oder alle in der einen genannten Datei. Danach zeigt
     /// das Blatt die letzte Stimme, der Aufrufer stellt seine Ansicht her.
     Q_INVOKABLE QString exportParts(const QStringList& files, const QVariantList& parts);
+    /// Ordner eigener Befehle. Ohne ihn gibt es keine Erweiterungen.
+    void enableExtensions(const QString& folder);
+    Q_INVOKABLE QVariantList extensions() const;
+    Q_INVOKABLE QString installExtension(const QString& file);
+    Q_INVOKABLE QString enableExtension(const QString& id, bool on);
+    Q_INVOKABLE QString removeExtension(const QString& id);
+    /// Änderungen eines Befehls als `list` mit `message`, oder `error`.
+    Q_INVOKABLE QVariantMap runExtension(const QString& id, const QString& command,
+                                         const QVariantMap& selection);
     /// Ordner eigener Vorlagen, leer ohne enableTemplates.
     void enableTemplates(const QString& folder);
     Q_INVOKABLE QString templateFolder() const;
@@ -169,6 +179,7 @@ class VelinBridge final : public QObject {
     void log(const QString& text);
     std::unique_ptr<QFile> m_log;
     std::unique_ptr<QSettings> m_settings;
+    Extensions m_extensions;
     std::unique_ptr<Instruments> m_instruments;
     std::unique_ptr<MidiInput> m_midi;
     QThreadPool m_exports;
