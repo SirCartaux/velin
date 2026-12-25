@@ -338,6 +338,21 @@ impl Editor {
         self.link.frame = Value::Null;
         Ok(view?.bars.iter().map(|b| (b.0.first, b.0.wrap)).collect())
     }
+    /// Setzt eine andere Ansicht und liefert Seitenzahl und Seitenwerte. Die
+    /// gezeigte bleibt danach, wie sie war.
+    pub(super) fn measure(&mut self, lens: lens::Lens) -> Result<(usize, Value)> {
+        let shown = std::mem::replace(&mut self.lens, lens);
+        let gaps = std::mem::take(&mut self.gaps);
+        let unfold = std::mem::take(&mut self.unfold);
+        self.layout.clear();
+        let found = self.fitted(|_, _| {});
+        (self.lens, self.gaps, self.unfold) = (shown, gaps, unfold);
+        self.layout.clear();
+        self.link.frame = Value::Null;
+        let (frame, view) = found?;
+        let last = view.systems.last().map_or(0, |s| s.0);
+        Ok((last + 1, frame["page"].clone()))
+    }
     /// Ändert sich das Zeilenbild, beginnt die Übertragung von vorn.
     fn collect(&mut self) -> Result<View> {
         Ok(self.fitted(|_, _| {})?.1)
@@ -860,7 +875,8 @@ impl Editor {
             let part = score.instruments[part].id();
             rests::gather(score, &grid, part, &lines, &labels, self.unfold, &mut bars)?;
         }
-        let inset = ensemble::inset(score, &self.lens).map(|i| i + format.shift);
+        let mut inset = ensemble::inset(score, &self.lens).map(|i| i + format.shift);
+        inset[0] += format.indent;
         place::count(score, &mut bars);
         velin_layout::layout_again(&mut bars, &views, inset, format.page, &mut self.demands);
         if format.between {
@@ -975,7 +991,7 @@ impl Editor {
         // Mit ausgeblendeten Zeilen entscheidet allein der Platz.
         let most = match compact {
             _ if self.lens.flow.is_some() => usize::MAX,
-            true => 8,
+            true => format.rows.unwrap_or(8),
             false => frame["rows"].as_u64().unwrap_or(1) as usize,
         };
         let ids: Vec<_> = score.measures.iter().map(|m| m.id()).collect();

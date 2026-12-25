@@ -329,6 +329,22 @@ pub struct Page {
     pub spread: u8,
     /// Most that filling adds to a single gap.
     pub most: f64,
+    /// Share of the usual distance between notes.
+    pub density: f64,
+    /// Share of the usual air between two heads at their closest.
+    pub air: f64,
+    /// Most bars of a system, zero leaves it to the width.
+    pub bars: usize,
+    /// Exactly that many bars instead, if need be closer together.
+    pub exact: bool,
+    /// Bars spread over the systems so that none is much emptier than others.
+    pub balance: bool,
+    /// The last system ends after its music instead of at the margin.
+    pub ragged: bool,
+    /// Share of the usual distance between systems.
+    pub between: f64,
+    /// First middle line of every page but the first.
+    pub top: f64,
 }
 impl Default for Page {
     fn default() -> Self {
@@ -342,6 +358,14 @@ impl Default for Page {
             head: 0.,
             spread: 0,
             most: 0.,
+            density: 1.,
+            air: 1.,
+            bars: 0,
+            exact: false,
+            balance: false,
+            ragged: false,
+            between: 1.,
+            top: FIRST,
         }
     }
 }
@@ -635,12 +659,14 @@ const NARROW: f64 = 1.8;
 const HEAD: f64 = 15.;
 /// The same in front of an accidental, whose room has a margin of its own.
 const SIGNED: f64 = 13.;
+/// Air inside of both that a view may change.
+const AIR: f64 = 4.;
 /// Natural width of an eighth in dense systems.
 const NATURAL: f64 = 25.;
 /// Even systems keep at least this share of the natural width.
 const EVEN: f64 = 0.75;
 
-fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
+fn demand(bar: &Bar, lines: &[Line], index: usize, (density, air): (f64, f64)) -> Demand {
     // Je Einsatz der Platz links und rechts des Kopfes in sp.
     let mut onsets = BTreeMap::from([(0, (0., 0.))]);
     let mut fine = false;
@@ -726,10 +752,10 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
             let time = f64::from(w[1].0 - w[0].0) / f64::from(EIGHTH);
             // Ein Vorzeichen bringt seine Luft schon mit.
             let head = if w[1].1.0 > 0. { SIGNED } else { HEAD };
-            let least = head + SPACE * (w[0].1.1 + w[1].1.0);
+            let least = head + AIR * (air - 1.) + SPACE * (w[0].1.1 + w[1].1.0);
             // Eigener Raum kommt zum natürlichen Abstand hinzu.
             let own = extras.get(&w[1].0).copied().unwrap_or(0.);
-            let natural = NATURAL * time.powf(0.6) + own * SPACE;
+            let natural = NATURAL * density * time.powf(0.6) + own * SPACE;
             ((w[0].0, natural.max(least)), least)
         })
         .collect::<Vec<_>>();
@@ -914,7 +940,7 @@ pub fn layout_again(
 }
 /// Room every bar asked for, with everything it depends on.
 #[derive(Default)]
-pub struct Demands(Vec<Asked>);
+pub struct Demands(Vec<Asked>, (f64, f64));
 struct Asked {
     bar: Bar,
     lines: Vec<(i8, Vec<Entry>)>,
@@ -922,7 +948,12 @@ struct Asked {
 }
 impl Demands {
     /// Bars move freely, so each one is looked up at its place.
-    fn read(&mut self, bars: &[Bar], lines: &[Line]) -> Vec<Demand> {
+    fn read(&mut self, bars: &[Bar], lines: &[Line], page: Page) -> Vec<Demand> {
+        let room = (page.density, page.air);
+        if self.1 != room {
+            self.0.clear();
+            self.1 = room;
+        }
         let entries =
             |line: &Line, i: usize| -> Vec<Entry> { line.1.get(i).cloned().unwrap_or_default() };
         self.0.truncate(bars.len());
@@ -940,7 +971,7 @@ impl Demands {
             let own = Asked {
                 bar: bar.clone(),
                 lines: lines.iter().map(|l| (l.0, entries(l, i))).collect(),
-                demand: demand(bar, lines, i),
+                demand: demand(bar, lines, i, room),
             };
             match self.0.get_mut(i) {
                 Some(old) => *old = own,
@@ -953,8 +984,15 @@ impl Demands {
 fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page, known: &mut Demands) {
     let endless = page.endless;
     // Breitere Blätter und kleinere Noten fassen mehr Takte.
-    let most = ((page.right - 169.) / 871. * ROW as f64).round().max(1.) as usize;
-    let demands = known.read(bars, lines);
+    let most = match page.bars {
+        0 => ((page.right - 169.) / 871. * ROW as f64 / page.density)
+            .round()
+            .max(1.) as usize,
+        own => own,
+    };
+    // Vor und hinter der Musik eines Takts.
+    let pad = 22. + 24. * page.density;
+    let demands = known.read(bars, lines, page);
     for i in 0..bars.len() {
         let opens = i == 0 || bars[i].opens;
         bars[i].changed = opens
@@ -1038,16 +1076,14 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page, kn
         };
         signs + wide(b)
     };
-    let (mut begin, mut row) = (0, 0);
-    while begin < bars.len() {
-        bars[begin].signature = true;
-        bars[begin].staves.iter_mut().for_each(|s| s.shown = true);
-        let inset = inset[usize::from(row > 0 && !bars[begin].fresh)] + bars[begin].gap;
+    // Mögliche Enden einer Zeile ab `begin`, das weiteste zuletzt, je mit dem
+    // Anteil der Zeile, den die Musik von sich aus füllt.
+    let reach = |bars: &[Bar], first: &Bar, begin: usize, row: usize| -> Vec<(usize, f64)> {
+        let inset = inset[usize::from(row > 0 && !first.fresh)] + first.gap;
         let room = page.right - 169. - inset;
-        let lead = lead(&bars[begin]);
         let mut fine = demands[begin].fine;
-        let mut used = lead + gate(&bars[begin]) + 46. + demands[begin].lead + demands[begin].width;
-        used += bars[begin].tail;
+        let mut used = lead(first) + gate(first) + pad + demands[begin].lead;
+        used += demands[begin].width + first.tail;
         // Ruhige Zeilen teilen gleichmäßig und dürfen etwas enger stehen,
         // leere Takte geben ihren Platz ganz her.
         let spare = |d: &Demand| match d.gaps.len() {
@@ -1055,30 +1091,60 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page, kn
             _ => (1. - EVEN) * d.width,
         };
         let mut calm = spare(&demands[begin]);
-        let mut end = begin + 1;
+        let mut ends = vec![(begin + 1, used / room)];
         let more = |end: usize| match bars[end].wrap {
             _ if endless => true,
             Wrap::Free => end < begin + most,
             Wrap::Keep => true,
             Wrap::Line | Wrap::Page => false,
         };
+        let mut end = begin + 1;
         while end < bars.len() && more(end) {
             fine |= demands[end].fine;
-            used += cost(&bars[end]) + 46. + demands[end].lead + demands[end].width;
+            used += cost(&bars[end]) + pad + demands[end].lead + demands[end].width;
             used += bars[end].tail;
             calm += spare(&demands[end]);
             // Ein gewünschter Zusammenhalt staucht auf höchstens 60 %.
             let limit = match bars[end].wrap {
                 Wrap::Keep => room / 0.6,
+                _ if page.exact => room / 0.6,
                 _ => room,
             };
             let need = used - if fine { 0. } else { calm };
             if !endless && need > limit {
-                fine = demands[begin..end].iter().any(|d| d.fine);
                 break;
             }
             end += 1;
+            ends.push((end, used / room));
         }
+        ends
+    };
+    let opened = |bar: &mut Bar| {
+        bar.signature = true;
+        bar.staves.iter_mut().for_each(|s| s.shown = true);
+    };
+    let even = page.balance && !page.exact && !endless;
+    let mut planned = std::collections::VecDeque::new();
+    let mut pace = 1.4;
+    let (mut begin, mut row) = (0, 0);
+    while begin < bars.len() {
+        if even && planned.is_empty() {
+            let own = |i: usize, row: usize| {
+                let mut first = bars[i].clone();
+                opened(&mut first);
+                reach(bars, &first, i, row)
+            };
+            planned = balanced(bars, begin, row, own);
+        }
+        opened(&mut bars[begin]);
+        let inset = inset[usize::from(row > 0 && !bars[begin].fresh)] + bars[begin].gap;
+        let room = page.right - 169. - inset;
+        let lead = lead(&bars[begin]);
+        let end = planned.pop_front().unwrap_or_else(|| {
+            let ends = reach(bars, &bars[begin], begin, row);
+            ends[ends.len() - 1].0
+        });
+        let mut fine = demands[begin..end].iter().any(|d| d.fine);
         // Am Zeilenende kündigt sich an, was die nächste Zeile ändert.
         if end < bars.len() && !page.quiet && !bars[end].opens && bars[end - 1].ahead.is_empty() {
             let own = warning(&bars[end - 1], &bars[end], (lines.len(), false));
@@ -1098,12 +1164,21 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page, kn
         let natural = |i: usize| {
             demands[i]
                 .width
-                .max(115.2 * f64::from(bars[i].ticks) / f64::from(WHOLE))
+                .max(115.2 * page.density * f64::from(bars[i].ticks) / f64::from(WHOLE))
         };
         let available = if endless {
             (begin..end).map(natural).sum()
         } else {
-            room - lead - tails - costs.iter().map(|c| c + 46.).sum::<f64>()
+            room - lead - tails - costs.iter().map(|c| c + pad).sum::<f64>()
+        };
+        // Eine kurze letzte Zeile steht so weit wie die davor.
+        let own: f64 = demands[begin..end].iter().map(|d| d.width).sum();
+        let closes = end == bars.len() || bars[end].opens;
+        let available = if page.ragged && closes && !endless && own * pace < 0.9 * available {
+            own * pace
+        } else {
+            pace = available / own;
+            available
         };
         // Auch ruhige Takte weichen ab, sobald ein Kopf sonst anstieße.
         let ticks = (begin..end).map(|i| f64::from(bars[i].ticks)).sum::<f64>();
@@ -1129,7 +1204,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page, kn
         let total = weights.iter().sum::<f64>();
         let mut x = 169. + inset + lead;
         for (k, b) in bars[begin..end].iter_mut().enumerate() {
-            let width = 46. + available * weights[k] / total;
+            let width = pad + available * weights[k] / total;
             b.row = row;
             b.first = k == 0;
             // Vor dem ersten Takt rückt schon das ganze System ein.
@@ -1176,6 +1251,63 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page, kn
         begin = end;
         row += 1;
     }
+}
+/// Ends of the systems from `begin` to the next wished break, as many as when
+/// every one takes what it can, but filled as evenly as possible. `reach`
+/// names the possible ends of a system from a bar on with their filling.
+fn balanced(
+    bars: &[Bar],
+    begin: usize,
+    row: usize,
+    reach: impl Fn(usize, usize) -> Vec<(usize, f64)>,
+) -> std::collections::VecDeque<usize> {
+    let wished = |b: &Bar| matches!(b.wrap, Wrap::Line | Wrap::Page);
+    let stop = bars[begin + 1..].iter().position(wished);
+    let stop = stop.map_or(bars.len(), |i| begin + 1 + i);
+    // Nur die erste Zeile kann anders eingerückt sein.
+    let mut runs: Vec<_> = (begin..stop)
+        .map(|i| reach(i, row + usize::from(i > begin)))
+        .collect();
+    for ends in &mut runs {
+        ends.retain(|e| e.0 <= stop);
+    }
+    let mut count = 0;
+    let mut at = begin;
+    while at < stop {
+        let ends = &runs[at - begin];
+        at = ends[ends.len() - 1].0;
+        count += 1;
+    }
+    // Je Takt die kleinste Summe bis hierher und die Zeile davor.
+    let mut sums = vec![vec![(f64::INFINITY, 0); stop - begin + 1]; count + 1];
+    sums[0][0].0 = 0.;
+    for k in 0..count {
+        for i in 0..stop - begin {
+            let sum = sums[k][i].0;
+            if sum.is_infinite() {
+                continue;
+            }
+            let last = runs[i].len() - 1;
+            for (n, &(end, part)) in runs[i].iter().enumerate() {
+                // Was zusammenbleiben soll, trennt nur eine volle Zeile.
+                if n < last && end < stop && bars[end].wrap == Wrap::Keep {
+                    continue;
+                }
+                let own = sum + (1. - part).powi(2);
+                let best = &mut sums[k + 1][end - begin];
+                if own < best.0 {
+                    *best = (own, i);
+                }
+            }
+        }
+    }
+    let mut ends = std::collections::VecDeque::new();
+    let mut at = stop - begin;
+    for k in (1..=count).rev() {
+        ends.push_front(begin + at);
+        at = sums[k][at].1;
+    }
+    ends
 }
 /// Signs that warn of what `goal` changes against `bar`, and their room.
 /// The next bar names its clef itself, so only a jump repeats it.

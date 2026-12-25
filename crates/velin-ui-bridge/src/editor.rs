@@ -63,6 +63,7 @@ mod sounds;
 mod spaces;
 mod spans;
 mod spread;
+mod squeeze;
 #[cfg(test)]
 mod strings_tests;
 mod strokes;
@@ -306,6 +307,14 @@ enum Request {
     },
     /// Papier, Notengröße und Rand.
     Paging(Box<place::Paging>),
+    /// Aussehen der gezeigten Ansicht für diese Auszüge, ohne Angabe alle.
+    Outfit {
+        parts: Option<Vec<usize>>,
+    },
+    /// Bringt die Ansicht auf weniger Seiten.
+    Squeeze(squeeze::Wish),
+    /// Seitenzahl der Partitur und aller Auszüge.
+    Sheets,
     /// Schreibweise der Akkordsymbole.
     Chords(chords::Wish),
     /// Eigener Raum vor einer Note, in Takten oder über einem System.
@@ -828,6 +837,7 @@ impl Editor {
             | Request::Lens(_)
             | Request::Lend
             | Request::Adopt { .. }
+            | Request::Sheets
             | Request::Page => return Err("Nur über die Sicherung verfügbar.".into()),
             Request::Arrange(wanted) => arrange::run(&mut self.session, &wanted)?,
             Request::Ensemble(change) => ensemble::change(&mut self.session, change)?,
@@ -1045,6 +1055,10 @@ impl Editor {
             Request::Room(wish) => spaces::change(&mut self.session, &self.lens, &wish)?,
             Request::Chords(wish) => wish.apply(&mut self.session)?,
             Request::Paging(wish) => place::paging(&mut self.session, &self.lens, &wish)?,
+            Request::Outfit { parts } => {
+                place::outfit(&mut self.session, &self.lens, parts.as_deref())?;
+            }
+            Request::Squeeze(wish) => self.squeeze(&wish)?,
             Request::Place(place) => place::set(&mut self.session, &self.lens, &place)?,
             Request::Frame(change) => frames::change(&mut self.session, &change)?,
             Request::Movement(change) => frames::movement(&mut self.session, &change)?,
@@ -1285,6 +1299,7 @@ impl Editor {
                 heads::ambitus(self.session.document(), &self.lens, from, to)?
             }
             Request::Moment { seconds } => self.moment(seconds)?,
+            Request::Sheets => self.sheets()?,
             Request::Wishes { first, last } => {
                 clean::count(self.session.document(), &self.lens, first, last)?
             }

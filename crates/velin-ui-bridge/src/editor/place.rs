@@ -83,6 +83,41 @@ pub(super) struct Paging {
     /// Kolumnentitel ungerader und gerader Seiten: links, Mitte, rechts.
     odd: Option<[String; 3]>,
     even: Option<[String; 3]>,
+    /// Abstand der Noten und die Luft zwischen den engsten in Prozent.
+    density: Option<i64>,
+    air: Option<i64>,
+    /// Höchstzahl der Takte je Zeile, 0 nach Platz. `exact` macht daraus die
+    /// genaue Zahl.
+    bars: Option<i64>,
+    exact: Option<i64>,
+    /// 1 füllt alle Zeilen gleichmäßig.
+    balance: Option<i64>,
+    /// 1 lässt eine kurze letzte Zeile kurz.
+    last: Option<i64>,
+    /// Einzug der ersten Zeile in Millimetern.
+    indent: Option<i64>,
+    /// Abstände in Prozent: Systeme, Instrumente, Zeilen eines Instruments.
+    #[serde(rename = "rowGap")]
+    row_gap: Option<i64>,
+    #[serde(rename = "staffGap")]
+    staff_gap: Option<i64>,
+    #[serde(rename = "handGap")]
+    hand_gap: Option<i64>,
+    /// Höchstzahl der Systeme je Seite, 0 nach Platz.
+    rows: Option<i64>,
+    /// Unterer Rand in Millimetern, sonst wie `margin`.
+    foot: Option<i64>,
+    /// Kopfraum der ersten und aller weiteren Seiten in Prozent.
+    #[serde(rename = "firstGap")]
+    first_gap: Option<i64>,
+    #[serde(rename = "topGap")]
+    top_gap: Option<i64>,
+    /// Alles, was Seiten füllt, beginnt mit den üblichen Werten.
+    #[serde(default)]
+    reset: bool,
+    /// Gilt für die Auszüge aller Instrumente statt für die gezeigte Ansicht.
+    #[serde(default)]
+    all: bool,
 }
 /// Schreibweise der Akkordsymbole, sie gilt für Partitur und Auszüge.
 pub(super) fn chords(doc: &Document) -> super::chords::Look {
@@ -155,7 +190,7 @@ const PAPERS: [(&str, i64, i64); 8] = [
 ];
 /// So viele Zeilen stehen in voller Größe auf einer Seite.
 const ROOMY: usize = 16;
-const SIZE: &str = "staff.size";
+pub(super) const SIZE: &str = "staff.size";
 const MARGIN: &str = "page.margin";
 const EVERY: &str = "number.every";
 const BARE: &str = "key.bare";
@@ -178,6 +213,25 @@ const CHORDS: &str = "chord.style";
 const HEAD_FIRST: &str = "head.first";
 const ODD: &str = "head.odd";
 const EVEN: &str = "head.even";
+pub(super) const DENSITY: &str = "note.density";
+const AIR: &str = "note.air";
+const BARS: &str = "row.bars";
+const EXACT: &str = "row.bars.exact";
+pub(super) const BALANCE: &str = "row.balance";
+const LAST: &str = "row.last.short";
+const INDENT: &str = "row.indent";
+pub(super) const ROW_GAP: &str = "row.gap";
+pub(super) const STAFF_GAP: &str = "staff.gap";
+pub(super) const HAND_GAP: &str = "staff.gap.hands";
+const ROWS: &str = "page.rows";
+const FOOT: &str = "page.foot";
+const FIRST_GAP: &str = "page.first";
+pub(super) const TOP_GAP: &str = "page.top";
+/// Was darüber entscheidet, wie viel auf eine Seite passt.
+const FILLING: [&str; 17] = [
+    SIZE, DENSITY, AIR, BARS, EXACT, BALANCE, LAST, INDENT, ROW_GAP, STAFF_GAP, HAND_GAP, ROWS,
+    FOOT, FIRST_GAP, TOP_GAP, SPREAD, MOST,
+];
 /// Davor steht die Kennung eines Instruments, das immer sichtbar bleibt.
 const KEEP: &str = "staves.keep/";
 /// Davor steht die Kennung eines Instruments mit eigenem Tempo darüber.
@@ -221,6 +275,38 @@ fn find(doc: &Document, lens: &Lens) -> Option<usize> {
 fn view<'a>(doc: &'a Document, lens: &Lens) -> Option<&'a ScoreView> {
     find(doc, lens).map(|i| &doc.views[i])
 }
+/// Neue Ansicht eines Auszugs. Sie beginnt mit dem Aussehen der Partitur.
+fn excerpt(doc: &Document, lens: &Lens) -> Result<ScoreView> {
+    let score = &doc.scores[0];
+    let title = lens.title(score);
+    if title.is_empty() {
+        return Err("Diese Partitur hat keine Ansicht.".into());
+    }
+    let mut own = ScoreView::new(id()?, title, ViewKind::Excerpt, PitchDisplay::Written);
+    let mut source = ViewSource::new(score.id());
+    source.staves = staves(score, lens);
+    own.sources.push(source);
+    if let Some(base) = master(doc).map(|i| &doc.views[i]) {
+        own.paper = base.paper.clone();
+        own.style_base = base.style_base;
+        own.style_overrides.clone_from(&base.style_overrides);
+        // Die kleinen Noten einer großen Partitur galten hier bisher nicht.
+        if shrunk(doc, lens) {
+            own.style_overrides.retain(|s| s.key != SIZE);
+        }
+    }
+    Ok(own)
+}
+/// Ob die Partitur viele Zeilen hat, dieser Auszug aber nicht.
+fn shrunk(doc: &Document, lens: &Lens) -> bool {
+    let shown = lens.staves(&doc.scores[0]).len();
+    doc.scores[0].staves().count() > ROOMY && shown <= ROOMY
+}
+/// Die Auszüge aller Instrumente.
+pub(super) fn every_part(score: &Score) -> Result<Vec<Lens>> {
+    let all = 0..score.instruments.len();
+    all.map(|part| Lens::of_part(score, part)).collect()
+}
 pub(super) fn edit(
     session: &mut DocumentSession,
     lens: &Lens,
@@ -236,30 +322,33 @@ fn edit_styled(
     name: &'static str,
     change: impl FnOnce(&mut ScoreView, &mut Vec<Style>) -> Result<()>,
 ) -> Result<()> {
+    let mut change = Some(change);
+    edit_all(
+        session,
+        std::slice::from_ref(lens),
+        name,
+        |_, view, styles| change.take().map_or(Ok(()), |c| c(view, styles)),
+    )
+}
+/// Dasselbe für mehrere Ansichten als ein Schritt.
+fn edit_all(
+    session: &mut DocumentSession,
+    lenses: &[Lens],
+    name: &'static str,
+    mut change: impl FnMut(usize, &mut ScoreView, &mut Vec<Style>) -> Result<()>,
+) -> Result<()> {
     let doc = session.document();
     let mut views = doc.views.clone();
     let mut styles = doc.styles.clone();
-    let at = if let Some(at) = find(doc, lens) {
-        at
-    } else {
-        let score = &doc.scores[0];
-        let title = lens.title(score);
-        if title.is_empty() {
-            return Err("Diese Partitur hat keine Ansicht.".into());
-        }
-        let mut own = ScoreView::new(id()?, title, ViewKind::Excerpt, PitchDisplay::Written);
-        let mut source = ViewSource::new(score.id());
-        source.staves = staves(score, lens);
-        own.sources.push(source);
-        if let Some(base) = master(doc).map(|i| &doc.views[i]) {
-            own.paper = base.paper.clone();
-            own.style_base = base.style_base;
-            own.style_overrides.clone_from(&base.style_overrides);
-        }
-        views.push(own);
-        views.len() - 1
-    };
-    change(&mut views[at], &mut styles)?;
+    for (i, lens) in lenses.iter().enumerate() {
+        let at = if let Some(at) = find(doc, lens) {
+            at
+        } else {
+            views.push(excerpt(doc, lens)?);
+            views.len() - 1
+        };
+        change(i, &mut views[at], &mut styles)?;
+    }
     if styles != doc.styles {
         let command = SetViewsCommand::new(name, views).with_styles(styles);
         session.execute(Box::new(command))?;
@@ -456,12 +545,26 @@ pub(super) struct Format {
     pub(super) heads: i64,
     /// Taktstriche nur zwischen den Zeilen.
     pub(super) between: bool,
+    /// Einzug der ersten Zeile.
+    pub(super) indent: f64,
+    /// Abstand zur nächsten Zeile desselben und eines anderen Instruments.
+    pub(super) gaps: [f64; 2],
+    /// Gewünschte Höchstzahl der Systeme je Seite.
+    pub(super) rows: Option<usize>,
     pub(super) state: Value,
 }
 #[allow(clippy::cast_precision_loss)]
 pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     let own = view(doc, lens).or(master(doc).map(|i| &doc.views[i]));
-    let own = own.map(|v| resolved(doc, v));
+    let mut own = own.map(|v| resolved(doc, v));
+    for &(key, value) in &lens.trial {
+        let Some(view) = &mut own else { break };
+        view.style_overrides.retain(|s| s.key != key);
+        if let Ok(value) = Rational64::new(value, 1) {
+            let value = StyleValue::Number(value);
+            view.style_overrides.push(StyleSetting::new(key, value));
+        }
+    }
     let own = own.as_ref();
     let base = own.and_then(|v| v.style_base);
     let used = |s: &&Style| doc.views.iter().any(|v| v.style_base == Some(s.id()));
@@ -475,8 +578,8 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     } else {
         100
     };
-    let crowded = doc.scores[0].staves().count() > ROOMY;
-    let size = match crowded && shown <= ROOMY && view(doc, lens).is_none() {
+    let tried = lens.trial.iter().any(|t| t.0 == SIZE);
+    let size = match shrunk(doc, lens) && view(doc, lens).is_none() && !tried {
         true => usual,
         false => number(own, SIZE, usual).clamp(50, 200),
     };
@@ -500,11 +603,14 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     let free = lens.flow.is_some() || lens.endless;
     let mirrored = number(own, MIRROR, 0) == 1;
     let far = units(outer as f64);
+    let foot = number(own, FOOT, margin).clamp(5, 60);
+    let part = |key, from, to| number(own, key, 100).clamp(from, to) as f64 / 100.;
+    let first = part(FIRST_GAP, 80, 400);
     let page = velin_layout::Page {
         right: (width - far).max(480.),
         lowest: match lens.flow {
             Some(_) => 1e7,
-            None => units(high) - 84. - edge,
+            None => units(high) - 84. - units(foot as f64),
         },
         endless: lens.endless,
         bare,
@@ -515,15 +621,31 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
             26.
         } else {
             0.
-        },
+        } + (first - 1.) * velin_layout::FIRST,
         spread: if free {
             0
         } else {
             number(own, SPREAD, 0).clamp(0, 2) as u8
         },
         most: number(own, MOST, 8).clamp(1, 60) as f64 * velin_layout::SPACE,
+        density: part(DENSITY, 40, 250),
+        air: part(AIR, 25, 400),
+        bars: number(own, BARS, 0).clamp(0, 40) as usize,
+        exact: number(own, EXACT, 0) == 1 && number(own, BARS, 0) > 0,
+        balance: number(own, BALANCE, 0) == 1,
+        ragged: number(own, LAST, 0) == 1,
+        between: part(ROW_GAP, 40, 400),
+        top: velin_layout::FIRST * part(TOP_GAP, 40, 300),
     };
-    let state = json!({
+    let rows = number(own, ROWS, 0).clamp(0, 30);
+    let percent = |key| number(own, key, 100);
+    let filling = json!({
+        "density": percent(DENSITY), "air": percent(AIR), "bars": page.bars, "exact": u8::from(number(own, EXACT, 0) == 1),
+        "balance": u8::from(page.balance), "last": u8::from(page.ragged), "indent": number(own, INDENT, 0).clamp(0, 80),
+        "rowGap": percent(ROW_GAP), "staffGap": percent(STAFF_GAP), "handGap": percent(HAND_GAP),
+        "rows": rows, "foot": foot, "firstGap": percent(FIRST_GAP), "topGap": percent(TOP_GAP),
+    });
+    let mut state = json!({
         "width": width, "height": units(high), "right": page.right, "mm": [wide, high],
         "paper": paper.name, "size": size, "wish": wished, "margin": margin, "every": every, "bare": u8::from(bare),
         "ahead": number(own, AHEAD, 1).clamp(0, 1),
@@ -544,6 +666,9 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         "style": styles.clone().find(|s| Some(s.id()) == base).map(|s| &s.name),
         "styles": styles.map(|s| &s.name).collect::<Vec<_>>()
     });
+    if let (Some(all), Value::Object(own)) = (state.as_object_mut(), filling) {
+        all.extend(own);
+    }
     Format {
         page,
         shift: edge - 80.,
@@ -551,11 +676,28 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         plain: face == 1,
         heads: number(own, HEADS, 0).clamp(0, 3),
         between: number(own, WALLS, 0) == 1,
+        indent: units(number(own, INDENT, 0).clamp(0, 80) as f64),
+        gaps: [
+            104. * part(HAND_GAP, 50, 300),
+            112. * part(STAFF_GAP, 50, 300),
+        ],
+        rows: usize::try_from(rows).ok().filter(|r| *r > 0),
         state,
     }
 }
 pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) -> Result<()> {
-    edit_styled(session, lens, "Seite einrichten", |view, styles| {
+    let lenses = match wish.all {
+        true => every_part(&session.document().scores[0])?,
+        false => vec![lens.clone()],
+    };
+    let name = match wish.all {
+        true => "Layout aller Stimmen",
+        false => "Seite einrichten",
+    };
+    edit_all(session, &lenses, name, |_, view, styles| {
+        if wish.reset {
+            settings(view, styles).retain(|s| !FILLING.contains(&s.key.as_str()));
+        }
         if let Some(name) = &wish.paper {
             let known = PAPERS.iter().find(|p| p.0 == name);
             let (name, wide, high) = known.ok_or("Dieses Papierformat gibt es nicht.")?;
@@ -588,6 +730,20 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             (LARGE, wish.large, 0..=1),
             (HEADS, wish.heads, 0..=3),
             (WALLS, wish.walls, 0..=1),
+            (DENSITY, wish.density, 40..=250),
+            (AIR, wish.air, 25..=400),
+            (BARS, wish.bars, 0..=40),
+            (EXACT, wish.exact, 0..=1),
+            (BALANCE, wish.balance, 0..=1),
+            (LAST, wish.last, 0..=1),
+            (INDENT, wish.indent, 0..=80),
+            (ROW_GAP, wish.row_gap, 40..=400),
+            (STAFF_GAP, wish.staff_gap, 50..=300),
+            (HAND_GAP, wish.hand_gap, 50..=300),
+            (ROWS, wish.rows, 0..=30),
+            (FOOT, wish.foot, 5..=60),
+            (FIRST_GAP, wish.first_gap, 80..=400),
+            (TOP_GAP, wish.top_gap, 40..=300),
         ];
         for (key, texts) in [(ODD, &wish.odd), (EVEN, &wish.even)] {
             let Some(texts) = texts else { continue };
@@ -621,6 +777,64 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
         }
         Ok(())
     })
+}
+/// Schreibt Werte in mehrere Ansichten, als ein Schritt.
+pub(super) fn store(
+    session: &mut DocumentSession,
+    name: &'static str,
+    all: &[(Lens, Vec<(&'static str, i64)>)],
+) -> Result<()> {
+    let lenses: Vec<_> = all.iter().map(|a| a.0.clone()).collect();
+    edit_all(session, &lenses, name, |i, view, styles| {
+        let list = settings(view, styles);
+        for &(key, value) in &all[i].1 {
+            list.retain(|s| s.key != key);
+            let value = StyleValue::Number(Rational64::new(value, 1)?);
+            list.push(StyleSetting::new(key, value));
+        }
+        Ok(())
+    })
+}
+/// Gibt den Auszügen dieser Instrumente das Aussehen der gezeigten Ansicht,
+/// ohne Angabe allen. Umbrüche, Lagen und eigene Kolumnentitel bleiben.
+pub(super) fn outfit(
+    session: &mut DocumentSession,
+    lens: &Lens,
+    parts: Option<&[usize]>,
+) -> Result<()> {
+    let doc = session.document();
+    let score = &doc.scores[0];
+    let source = view(doc, lens).or(master(doc).map(|i| &doc.views[i]));
+    let source = resolved(doc, source.ok_or("Diese Partitur hat keine Ansicht.")?);
+    let lenses = match parts {
+        None => every_part(score)?,
+        Some(parts) => {
+            let own = parts.iter().map(|&part| Lens::of_part(score, part));
+            own.collect::<Result<_>>()?
+        }
+    };
+    let from = source.id();
+    edit_all(
+        session,
+        &lenses,
+        "Layout für Stimmen",
+        |_, view, styles| {
+            if view.id() == from {
+                return Ok(());
+            }
+            view.paper = source.paper.clone();
+            let list = settings(view, styles);
+            // Eigene Kolumnentitel sind Text dieser Stimme und bleiben.
+            list.retain(|s| personal(s) || s.key == ODD || s.key == EVEN);
+            let new = source.style_overrides.iter().filter(|s| !personal(s));
+            let new: Vec<_> = new
+                .filter(|s| list.iter().all(|own| own.key != s.key))
+                .cloned()
+                .collect();
+            list.extend(new);
+            Ok(())
+        },
+    )
 }
 /// Übernimmt Papier und Stil der Partitur einer anderen Datei. Umbrüche,
 /// Lagen und sichtbare Instrumente gehören zur Musik und bleiben.

@@ -397,7 +397,11 @@ impl<'a> Sheet<'a> {
             };
             let frame = frames.above.get(row).copied().unwrap_or(0.);
             // Neben Kopf, Rahmen und ausladenden Zeichen bleibt so viel Platz.
-            let room = lowest - FIRST - page.head - above - extra - frame.min(0.4 * lowest);
+            let first = match systems.is_empty() {
+                true => FIRST + page.head,
+                false => page.top,
+            };
+            let room = lowest - first - above - extra - frame.min(0.4 * lowest);
             let wide: f64 = gaps.iter().map(|g| g.0).sum();
             let narrow: f64 = gaps.iter().map(|g| g.1).sum();
             short = short.max(narrow - room);
@@ -426,7 +430,8 @@ impl<'a> Sheet<'a> {
                     return last + exact;
                 }
                 let extra = spacers.get(row).copied().unwrap_or(0.);
-                let usual = BETWEEN.max(apart(&below, &tops[head]) + 1.5 * SPACE);
+                let air = 1.5 * SPACE * page.between.min(1.);
+                let usual = (BETWEEN * page.between).max(apart(&below, &tops[head]) + air);
                 // Ein Rahmen steht frei zwischen beiden Systemen.
                 let between = match frame > 0. {
                     true => self.clear(row - 1, false).1 + frame + self.clear(row, true).1,
@@ -440,7 +445,7 @@ impl<'a> Sheet<'a> {
                 Some(_) => {
                     sheet += 1;
                     used = 0;
-                    FIRST + (above - 60.).max(0.) + frame
+                    page.top + (above - 60.).max(0.) + frame
                 }
             };
             used += 1;

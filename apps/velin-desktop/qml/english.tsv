@@ -161,6 +161,7 @@
 /erweiterungen fügt eigene Befehle aus einer Datei hinzu. Eine neue Erweiterung ist aus, bis du sie einschaltest, und nennt vorher, was sie ändern darf.	/extensions adds your own commands from a file. A new extension is off until you switch it on, and it states beforehand what it may change.
 /mensurstriche zieht Taktstriche nur zwischen den Zeilen und schreibt gehaltene Töne als einen Wert darüber hinweg, /mensural setzt rautenförmige Köpfe.	/mensurstrich draws barlines only between the staves and writes held pitches as one value across them, /mensural sets diamond-shaped heads.
 /teilen legt einen neuen Ordner mit PDF, Vorschaubild, Noten als MusicXML und auf Wunsch dem Ton an, jeweils mit Titel, Komponist und Rechten.	/share creates a new folder with PDF, preview image, notes as MusicXML and, if you like, the sound, each with title, composer and copyright.
+0 oder auto richtet sich nach dem Platz	0 or auto follows the space
 1 Einsatz	1 entry
 1 Einsatz ausgeschnitten	1 entry cut
 1 Einsatz kopiert	1 entry copied
@@ -264,6 +265,8 @@ Allargando	Allargando
 Alle	All
 Alle Geräte	All devices
 Alle Instrumente zeigen	Show all instruments
+Alle Stimmen	All parts
+Alle Stimmen haben jetzt dieses Layout.	All parts now have this layout.
 Alle Takte	All measures
 Alle Töne klingen wie bisher.	All pitches sound as before.
 Alle Umbrüche freigeben	Release all breaks
@@ -364,7 +367,9 @@ Auf dieser Saite liegt schon ein Ton.	There is already a note on this string.
 Auf eigene Zeile	To own staff
 Auf einer höheren Saite, gleicher Ton (⇧↑)	On a higher string, same pitch (⇧↑)
 Auf einer tieferen Saite, gleicher Ton (⇧↓)	On a lower string, same pitch (⇧↓)
+Auf höchstens …	At most …
 Auf keiner Saite	Not on any string
+Auf weniger Seiten passt das nicht, ohne schwer lesbar zu werden.	This does not fit on fewer pages without becoming hard to read.
 Aufholen	Make-up
 Auflösen	Natural
 Aufnahme	Recording
@@ -788,6 +793,7 @@ Die Seiten konnten nicht vorbereitet werden.	The pages could not be prepared.
 Die Seitenübersicht erscheint in der Seitenansicht.	The page overview appears in page view.
 Die Sicherung ist aus.	Backup is off.
 Die Sicherung öffnet sich als Kopie. Deine Originaldatei bleibt unverändert.	The backup opens as a copy. Your original file stays unchanged.
+Die Stimmen brauchen jetzt weniger Seiten.	The parts now need fewer pages.
 Die Stimmen konnten nicht ausgegeben werden.	The parts could not be exported.
 Die Stimmenliste fehlt.	The part list is missing.
 Die Takte sind nicht so lang wie ihre Vorgänger.	The measures are not as long as the ones before.
@@ -854,6 +860,7 @@ Diese Sicherung endgültig löschen	Delete this backup for good
 Diese Sicherung enthält keinen vollständigen Stand.	This backup contains no complete state.
 Diese Sicherung ist nicht mehr vorhanden.	This backup no longer exists.
 Diese Skalierung ergibt zu kurze Notenwerte.	This scaling results in note values that are too short.
+Diese Stimme zeigen	Show this part
 Diese Stimmung gibt es nicht.	There is no such tuning.
 Diese Stimmung kenne ich nicht: %1	I do not know this tuning: %1
 Diese Stufe gibt es nicht.	There is no such level.
@@ -866,6 +873,7 @@ Diese Vorlage gibt es schon, sie wird ersetzt.	This template already exists and 
 Diese Vorschau zeigt nur Tonarten, die am Taktanfang beginnen.	This preview only shows keys that start at the beginning of a measure.
 Diese Vorschau öffnet nur einfache Vélin-Stücke mit 1 bis 256 Takten und Werten bis zur Vierundsechzigstel.	This preview only opens simple Vélin pieces with 1 to 256 measures and values down to the 64th note.
 Diese Vorzeichnung bräuchte dreifache Vorzeichen.	This key signature would need triple accidentals.
+Diese Zahl ist	This number is
 Diese Zeile hat das Instrument nicht.	The instrument does not have this staff.
 Diese Zeile zeigt die Noten einer anderen. Wähle dort die Taktart.	This staff shows the notes of another. Choose the time signature there.
 Diese Zeilen in „%1“ vereinen	Merge these staves into “%1”
@@ -934,6 +942,8 @@ Dieses Instrument hat dort keine Zeile.	This instrument has no staff there.
 Dieses Instrument hat kein Griffbrett.	This instrument has no fretboard.
 Dieses Instrument hat kein Griffbrett. Gitarren, E-Bass und Ukulele haben eins.	This instrument has no fretboard. Guitars, electric bass and ukulele have one.
 Dieses Instrument ist noch nicht im Katalog.	This instrument is not in the catalogue yet.
+Dieses Layout für alle Partituren merken	Remember this layout for all scores
+Dieses Layout für alle Stimmen	This layout for all parts
 Dieses Papierformat gibt es nicht.	There is no such paper size.
 Dieses Raster gibt es nicht.	There is no such grid.
 Dieses Verhältnis der Taktarten liegt außerhalb des Zeitrasters.	This ratio of time signatures lies outside the time grid.
@@ -1033,6 +1043,7 @@ Eigene Vorlagen	My templates
 Eigene Vorzeichnungen	Custom key signatures
 Eigenen löschen …	Delete own …
 Eigener …	Custom …
+Eigenes Layout anwenden	Apply your own layout
 Eigenes Papierformat durch A4 ersetzt	Custom paper size replaced by A4
 Eigenes Zeichen	Own sign
 Eigenes Zeichen …	Own sign …
@@ -1059,6 +1070,7 @@ Ein Linientext hat höchstens 80 Zeichen in einer Zeile.	A line text has at most
 Ein Name hat 1 bis 40 Zeichen.	A name has 1 to 40 characters.
 Ein Notenwert reicht über Takt %1 hinaus.	A note value reaches beyond measure %1.
 Ein Pedalwechsel braucht ein gehaltenes Pedal davor.	A pedal change needs a held pedal before it.
+Ein Rechtsklick auf freien Raum der Seite öffnet Layout bearbeiten. Dort stellst du für die Partitur und jede Stimme einzeln Größe, Notenabstand, Takte je Zeile und alle Abstände ein, sparst Seiten und gibst ein Layout an alle Stimmen.	A right-click on free space of the page opens Edit layout. There you set size, note spacing, bars per system and all distances for the score and each part, save pages and give one layout to all parts.
 Ein Satz braucht einen einzeiligen Titel.	A movement needs a one-line title.
 Ein Schlag heißt mit 1 bis 40 Zeichen.	A drum name has 1 to 40 characters.
 Ein Schlag steht doppelt im Set.	A drum is in the kit twice.
@@ -1114,8 +1126,12 @@ Eine Pause liegt auf keiner Saite.	A rest is not on any string.
 Eine Pause wandert nicht über eine Teilung.	A rest does not move across a tuplet.
 Eine Reihe hat 1 bis 16 Pads.	A row has 1 to 16 pads.
 Eine Schlagzeugzeile nimmt nur Schläge auf.	A percussion staff only takes drum hits.
+Eine Seite	One page
 Eine Seite misst 90 bis 1200 Millimeter.	A page measures 90 to 1200 millimetres.
+Eine Seite sparen	Save a page
+Eine Seite sparen     /seite sparen	Save a page     /save a page
 Eine Seite weiter	One page forward
+Eine Seite weniger	One page less
 Eine Seite zurück	One page back
 Eine Stufe höher	One step up
 Eine Stufe tiefer	One step down
@@ -1157,6 +1173,7 @@ Einsetzen und vereinen	Paste and merge
 Einsätze über das Taktende hinaus	Entries beyond the end of the bar
 Einzeln	Separate
 Einzelne Pausen neben Teilungen	Single rests next to tuplets
+Einzug am Anfang	First system indent
 Eis dorisch	E♯ Dorian
 Eis ionisch	E♯ Ionian
 Eis lokrisch	E♯ Locrian
@@ -1170,6 +1187,7 @@ Ende     /wiederholung ende	End     /repeat end
 Ende des Stücks	End of the piece
 Ende des Stücks. Hänge zuerst Takte an.	End of the piece. Append measures first.
 Ende und Anfang	End and start
+Engster Abstand	Closest distance
 Enharmonisch umschreiben	Respell enharmonically
 Entfernen	Remove
 Entsteht, sobald du unten eine Zahl änderst	Created as soon as you change a number below
@@ -1204,6 +1222,7 @@ Es-Dur oder c-Moll	E flat major or C minor
 Esc bricht ab.	Esc cancels.
 Etwa Werkverzeichnis oder Anlass	Such as catalogue number or occasion
 Etwa für zwei Tonarten am Klavier	For example two keys at the piano
+Etwa zwischen linker und rechter Hand	Such as between left and right hand
 Export	Export
 Export schreibt PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML und MIDI.	Export writes PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML, MuseScore, MEI and MIDI.
 Exportieren	Export
@@ -1242,6 +1261,7 @@ Fermate	Fermata
 Fermate als Prozentzahl eingeben.	Enter the fermata as a percentage.
 Fermate von 100 bis 1600 % in 5er-Schritten wählen.	Choose a fermata from 100 to 1600 % in steps of 5.
 Fertig	Done
+Fertige Layouts	Ready-made layouts
 Fes dorisch	F♭ Dorian
 Fes ionisch	F♭ Ionian
 Fes lokrisch	F♭ Locrian
@@ -1401,6 +1421,7 @@ Griffe zu allen Akkordsymbolen	Diagrams for all chord symbols
 Griffübersicht	Chord overview
 Griffübersicht am Anfang	Chord overview at the start
 Grotesk	sans serif
+Groß	Large
 Große Oktave abwärts	Major octave down
 Große Oktave aufwärts	Major octave up
 Große Prime abwärts	Major unison down
@@ -1532,6 +1553,8 @@ Häufig	Common
 Höchstens 64 eigene Felder sind möglich.	At most 64 fields of your own are possible.
 Höchstens je Lücke	At most per gap
 Höchster klingender Ton	Highest sounding pitch
+Höchstzahl	the most
+Höchstzahl. 0 oder auto richtet sich nach dem Platz	Upper limit. 0 or auto follows the space
 Höhe	Height
 Höhe in Millimetern	Height in millimeters
 Höhen	High
@@ -1596,6 +1619,7 @@ In neuem Fenster …   ⇧⌘O	In new window …   ⇧⌘O
 In „%1“ aufnehmen	Add to “%1”
 Info	Info
 Innerhalb der Vorzeichnung (T)	Within the key signature (T)
+Innerhalb eines Instruments	Within an instrument
 Ins Nichts	To nothing
 Installierten Effekt anhängen	Append an installed effect
 Instrument	Instrument
@@ -1620,6 +1644,7 @@ Je eine Datei	One file each
 Jede Stimme behält ihr eigenes Papier und ihre Umbrüche.	Each part keeps its own paper and breaks.
 Jede Zeile als eigene Stimme behalten	Keep each staff as its own voice
 Jede Zeile mittig	Center every line
+Jede Änderung in diesem Fenster gilt für die Auszüge aller Instrumente, die Partitur bleibt	Every change in this panel applies to the parts of all instruments, the score stays as it is
 Jede Änderung wirkt sofort und ist ein Schritt für ⌘Z.	Every change takes effect at once and is one step for ⌘Z.
 Jeden Befehl auf eine eigene Taste legen (/tasten)	Put any command on a key of its own (/keys)
 Jeden Griff einmal am Anfang zeigen (/griffübersicht)	Show every shape once at the start (/chord overview)
@@ -1627,6 +1652,7 @@ Jeder Teil der Seite lässt sich ziehen oder mit den Pfeiltasten schieben. Doppe
 Jeder Zeile eine ganze Stimme geben	Give each staff a whole voice
 Jeder Zeile einen Ton geben, oben der höchste	Give each staff one pitch, the highest on top
 Jetzigen sichern …	Save current …
+Jetzt %1 statt %2 Seiten.	Now %1 instead of %2 pages.
 K öffnet die Eingabe über der Zeile, zum Beispiel Am7 oder C/E. Leertaste geht weiter.	K opens the entry above the staff, for example Am7 or C/E. Space moves on.
 Kammerton	Concert pitch
 Kammerton in Hertz	Concert pitch in hertz
@@ -1645,6 +1671,7 @@ Kein passendes Instrument gefunden.	No matching instrument found.
 Keine	None
 Keine Gabel an dieser Stelle	No hairpin at this position
 Keine Noten.	No notes.
+Keine Stimme passt noch auf eine Seite weniger, ohne schwer lesbar zu werden.	No part fits on one page less without becoming hard to read.
 Keine Vorlage heißt so.	No template has that name.
 Keine spielbaren Noten.	No playable notes.
 Kirnberger III	Kirnberger III
@@ -1695,6 +1722,7 @@ Klingt frei aus	Rings freely
 Klänge aus einer SF2- oder SF3-Datei	Sounds from an SF2 or SF3 file
 Klänge und Regler von %1	Sounds and controls of %1
 Kolumnentitel	Running head
+Kompakt	Compact
 Komponist	Composer
 Kompressor	Compressor
 Kontrast	Contrast
@@ -1745,6 +1773,9 @@ Lass den Faulenzer auf einem Takt los.	Drop the measure repeat on a measure.
 Lass den Strich auf einem Taktstrich los.	Drop the line on a barline.
 Lassen	Leave
 Layout	Layout
+Layout bearbeiten	Edit layout
+Layout bearbeiten …     /layout	Edit layout …     /layout
+Layout für alle Stimmen übernehmen	Use layout for all parts
 Leere Rahmen halten nur Raum frei. ⌘⏎ schließt, Rücktaste auf der Seite entfernt den Rahmen.	Empty frames only reserve space. ⌘⏎ closes, Backspace on the page removes the frame.
 Leere Takte im Auszug zusammenfassen	Combine empty measures in part
 Leere Takte zusammenfassen	Combine empty measures
@@ -1759,6 +1790,7 @@ Leitereigenen Ton ergänzen (/terz, /quarte darunter)	Add a diatonic pitch (/thi
 Lento	Lento
 Letter	Letter
 Letter quer	Letter landscape
+Letzte Zeile	Last system
 Letzte Änderung zurücknehmen	Take back the last change
 Liedtext	Lyrics
 Liedtext aus LilyPond fügst du genauso ein, jeder Block wird eine Strophe. Der Befehl „liedtext lilypond“ kopiert den Text der gewählten Stimme in dieser Schreibweise.	Lyrics from LilyPond are pasted the same way, each block becomes a verse. The command “lyrics lilypond” copies the text of the selected voice in this notation.
@@ -1782,6 +1814,8 @@ Live-Ausgabe auf dieser Plattform noch nicht verfügbar.	Live output is not avai
 Lokalen Speicherort wählen.	Choose a local place.
 Longa	Longa
 Longa (9)	Longa (9)
+Luft, die zwischen den engsten Noten immer frei bleibt	Space that always stays free between the closest notes
+Luftig	Airy
 Länge	Length
 Länge der Taktart	Length of the time signature
 Längere Pause beim Abspielen	Longer pause in playback
@@ -1912,6 +1946,7 @@ Name des Instruments	Name of the instrument
 Name des Schlags	Name of the drum
 Name des gemeinsamen Stils	Name of the shared style
 Name für diese Linien	Name for these lines
+Name für dieses Layout	Name for this layout
 Name hinzufügen	Add name
 Name und Befehl gehören beide dazu.	Both a name and a command are needed.
 Name, etwa: Mit Dämpfer	Name, such as: With mute
@@ -1970,6 +2005,7 @@ Noten oder gewählte Zeichen kopieren (⌘C)	Copy notes or selected signs (⌘C)
 Noten schreiben	Writing notes
 Noten weiterlaufen lassen	Let notes run on
 Noten zeigen	Show notes
+Notenabstand	Note spacing
 Notenbild	Appearance
 Notenbild wieder automatisch	Appearance automatic again
 Notengröße	Staff size
@@ -2010,9 +2046,11 @@ Nur für dieses Instrument und seinen Auszug (Tab)	Only for this instrument and 
 Nur hier	Only here
 Nur über die Sicherung verfügbar.	Only available through the backup.
 Nächste Sicherung	Next backup
+Nächste Stimme	Next part
 Nächster Takt	Next measure
 Nächster Vorschlag (V)	Next suggestion (V)
 Ob das Bild mitläuft, am Rand springt oder stehen bleibt, wählst du im Menü der Wiedergabe.	The playback menu sets whether the view scrolls along, jumps at the edge or stays put.
+Oben auf Folgeseiten	Top of later pages
 Offen	Open
 Offen G	Open G
 Offen spielen	Play open
@@ -2079,12 +2117,15 @@ Panorama %1	Pan %1
 Panorama von −100 bis 100 wählen.	Choose a pan from −100 to 100.
 Papier	Paper
 Papier im Dunkeln	Paper in dark mode
+Papier, Größe und Abstände dieser Ansicht gehen an die Auszüge aller Instrumente	Paper, size and spacing of this view go to the parts of all instruments
 Papier, Notengröße, Schrift und Linien übernehmen (/stil)	Take over paper, staff size, font and lines (/style)
+Papier, Schrift, Taktzahlen …	Paper, font, bar numbers …
 Partitur	Score
 Partitur an einem anderen Ort speichern	Save the score in another place
 Partitur fehlt	The score is missing
 Partitur geschrieben	Score as written
 Partitur klingend	Score at concert pitch
+Partitur oder Stimme wählen, deren Layout du änderst	Choose the score or part whose layout you change
 Partitur und Auszüge	Score and parts
 Partitur, Auszug oder mehrere Instrumente zeigen (/partitur, /auszug Flöte + Oboe)	Show the score, a part or several instruments (/score, /part flute + oboe)
 Partituren, Vorlagen, Sicherungen, eigene Paletten und Arbeitsbereiche bleiben erhalten.	Scores, templates, backups, your own palettes and workspaces are kept.
@@ -2159,7 +2200,9 @@ Rand außen	Outer margin
 Rand innen	Inner margin
 Rand links	Left margin
 Rand rechts	Right margin
+Rand unten	Bottom margin
 Raster übernehmen (Esc)	Accept grid (Esc)
+Raum für den Titel	Space for the title
 Raum vor Noten	Space before notes
 Raum vor der Note (/raum vor 2)	Space before the note (/space before 2)
 Raum über der Zeile	Space above the staff
@@ -2208,6 +2251,7 @@ Runde Klammern um den ganzen Akkord (/einklammern)	Parentheses around the whole 
 Rutscher ohne Zielton	Slides without a target note
 Rückgängig	Undo
 Rücklauf	Release
+Rückt erst Noten und Zeilen zusammen und verkleinert die Noten nur, wenn das nicht reicht	Moves notes and systems closer first and makes the notes smaller only if that is not enough
 Rücktaste auf der Seite entfernt das Bild.	Backspace on the page removes the picture.
 SVG (*.svg)	SVG (*.svg)
 Saite %1	String %1
@@ -2275,6 +2319,7 @@ Sechzehntel (3)	16th note (3)
 Sechzehntel = Schläge pro Minute	16th = beats per minute
 Sechzehnteln	sixteenths
 Segno	Segno
+Sehr eng	Very tight
 Seite	Page
 Seite %1	Page %1
 Seite einrichten	Page setup
@@ -2283,11 +2328,14 @@ Seite einrichten%1	Page setup%1
 Seite füllen	Fill page
 Seite und Umbrüche	Page and breaks
 Seiten	Pages
+Seiten aller Stimmen zählen	Count pages of all parts
 Seiten nebeneinander	Pages side by side
+Seiten sparen	Save pages
 Seiten untereinander	Pages on top of each other
 Seitenbreite	Page width
 Seitenumbruch	Page break
 Seitenzahl	Page number
+Seitenzahl wählen, auf die alles passen soll	Choose how many pages everything should fit on
 Seitenübersicht	Page overview
 Seitenübersicht     ⇧⌘M	Page overview     ⇧⌘M
 Sekunde	Second
@@ -2403,6 +2451,7 @@ Symbol	Symbol
 Symbol …	Symbol …
 System	System
 Systeme	Systems
+Systeme je Seite	Systems per page
 Systemtext	System text
 T hält den Ton bis zur nächsten gleichen Note. Beim Verschieben wandern alle gehaltenen Töne mit, mit ⌥ beim Ziehen löst sich nur der gewählte. S setzt einen Legatobogen über die Auswahl.	T holds the pitch until the next equal note. When moving, all held pitches move along; with ⌥ while dragging only the selected one comes loose. S places a slur over the selection.
 Tabulatur	Tablature
@@ -2460,8 +2509,11 @@ Takte davor wiederholen	Repeat measures before
 Takte einfügen oder entfernen	Insert or remove measures
 Takte einfügen, entfernen und gestalten	Insert, remove and shape measures
 Takte entfernen	Remove measures
+Takte gleichmäßig verteilen	Spread bars evenly
+Takte je Zeile	Bars per system
 Takte leeren, Pause bleibt	Clear measures, rest remains
 Takte und Taktarten	Measures and time signatures
+Takte verteilen	Spread bars
 Taktstrich	Barline
 Taktstrich am Ende	Barline at the end
 Taktstriche	Barlines
@@ -2706,6 +2758,7 @@ Vorhandene Dateien ersetzen?	Replace existing files?
 Vorhandene Noten in den Zielen ersetzen	Replace existing notes in the targets
 Vorhandene Noten übernimmt …	Existing notes go to …
 Vorhören	Preview
+Vorige Stimme	Previous part
 Voriger Vorschlag (⇧V)	Previous suggestion (⇧V)
 Vorlage suchen	Search templates
 Vorlage suchen, z. B. Quartett	Search templates, e.g. quartet
@@ -2764,6 +2817,7 @@ Westlich	Western
 Wie Intervall	By interval
 Wie das Blatt	Like the page
 Wie getippt	As typed
+Wie weit die Noten von sich aus auseinander stehen. Weniger bringt mehr Takte in eine Zeile.	How far apart notes stand by themselves. Less puts more bars into a system.
 Wieder den üblichen Griff spielen	Play the usual shape again
 Wieder der Partitur folgen (K)	Follow the score again (K)
 Wieder gewöhnlich spielen	Play normally again
@@ -2790,6 +2844,7 @@ Wiederholungsstriche	Repeat barlines
 Wiederholungszahl	Repeat count
 Wort mit Verlängerungslinie	Word with extension line
 Wähle 1 bis 1000 Takte.	Choose 1 to 1000 measures.
+Wähle 1 bis 500 Seiten.	Choose 1 to 500 pages.
 Wähle 10 bis 400 % des bisherigen Tempos.	Choose 10 to 400 % of the previous tempo.
 Wähle Noten außerhalb von Triolen und anderen Teilungen.	Select notes outside triplets and other tuplets.
 Wähle Noten oder einen Bereich zum Duplizieren.	Select notes or a range to duplicate.
@@ -2863,6 +2918,7 @@ Zeichen der Musikschrift an die Note hängen (/symbol coda)	Attach a music symbo
 Zeichen entfernen     /faulenzer aus	Remove sign     /measure repeat off
 Zeichen für die Auswahl	Signs for the selection
 Zeichen für die nächste Note	Signs for the next note
+Zeichen halten sich auch bei kleinem Wert auseinander	Signs keep clear of each other even at small values
 Zeichen nach Gruppen und eigene Sammlungen	Signs by group and your own collections
 Zeichen oder Befehl …     /	Sign or command …     /
 Zeichen ohne Note	Signs without a note
@@ -2890,6 +2946,7 @@ Zeile nach unten	Move staff down
 Zeile ↑	Staff ↑
 Zeile ↓	Staff ↓
 Zeilen	Staves
+Zeilen je Seite	Systems on a page
 Zeilen ohne Angabe in der Besetzung	Staves missing from the list of instruments
 Zeilen und Seiten	Systems and pages
 Zeilen zusammenfassen	Reduce staves
@@ -2969,7 +3026,10 @@ Zweite Klammer, geschlossen	Second ending, closed
 Zweiten Balken trennen	Break second beam
 Zweiunddreißigstel	32nd note
 Zweiunddreißigstel (2)	32nd note (2)
+Zwischen Instrumenten	Between instruments
 Zwischen Schlagwerk und anderen Instrumenten lassen sich Vorschläge nicht kopieren.	Grace notes cannot be copied between percussion and other instruments.
+Zwischen Systemen	Between systems
+Zwischen Zeilen	Between staves
 Zwischen diesen Takten steht ein Taktstrich, eine Wiederholung oder ein Abschnitt.	There is a barline, a repeat or a section between these measures.
 Zwischen gleichen Tönen gibt es keinen Übergang.	There is no glissando between equal pitches.
 Zwischenablage	Clipboard
@@ -2988,6 +3048,7 @@ abwärts	down
 ais-Moll	A♯ minor
 ais-Moll harmonisch	A♯ harmonic minor
 ais-Moll melodisch	A♯ melodic minor
+alle Stimmen	all parts
 an	on
 as es b f c g d a e h fis cis gis dis ais	A♭ E♭ B♭ F C G D A E B F♯ C♯ G♯ D♯ A♯
 as-Moll	A♭ minor
@@ -2995,11 +3056,14 @@ as-Moll harmonisch	A♭ harmonic minor
 as-Moll melodisch	A♭ melodic minor
 auch Hälse und Lagen	stems and positions too
 auch Zeilen	staves too
+auf der letzten %1 Zeilen	%1 systems on the last
+auf der letzten nur eine Zeile	only one system on the last
 aufnahme vorzähler 2 und aufnahme raster 1/8 stellen beides im Befehlsfeld ein.	record count-in 2 and record grid 1/8 set both in the command field.
 auftakt 1/8 im Befehlsfeld verkürzt den ersten Takt.	pickup 1/8 in the command field shortens the first measure.
 aufwärts	up
 aus	off
 aussparen	omit
+auto	auto
 b-Moll	B♭ minor
 b-Moll harmonisch	B♭ harmonic minor
 b-Moll melodisch	B♭ melodic minor
@@ -3027,6 +3091,7 @@ de	en
 des-Moll	D♭ minor
 des-Moll harmonisch	D♭ harmonic minor
 des-Moll melodisch	D♭ melodic minor
+diese Stimme	this part
 dieses Instrument	this instrument
 dis-Moll	D♯ minor
 dis-Moll harmonisch	D♯ harmonic minor
@@ -3063,12 +3128,14 @@ g-Moll	G minor
 g-Moll harmonisch	G harmonic minor
 g-Moll melodisch	G melodic minor
 gemischt	mixed
+genau	exact
 ges-Moll	G♭ minor
 ges-Moll harmonisch	G♭ harmonic minor
 ges-Moll melodisch	G♭ melodic minor
 gis-Moll	G♯ minor
 gis-Moll harmonisch	G♯ harmonic minor
 gis-Moll melodisch	G♯ melodic minor
+gleichmäßig	evenly
 griff im Befehlsfeld öffnet das Griffbild an der gewählten Stelle. Klicke Punkte, leere und gedämpfte Saiten an oder nimm mit V einen Vorschlag zum Akkordsymbol.	shape in the command field opens the diagram at the selected position. Click dots, open and muted strings or press V for a suggestion matching the chord symbol.
 griff x32010 setzt ihn direkt, von der tiefsten zur höchsten Saite. Dahinter dürfen ab 5, barré 5 und finger 013421 stehen.	shape x32010 sets it directly, from the lowest to the highest string. It may be followed by ab 5, barré 5 and finger 013421.
 griffe ergänzt alle Akkordsymbole. griffübersicht zeigt am Anfang jeden Griff einmal. Beim Transponieren wandern Symbole und Griffe mit.	shapes completes all chord symbols. chord overview shows every shape once at the start. When transposing, symbols and shapes move along.
@@ -3083,6 +3150,7 @@ his-Moll melodisch	B♯ melodic minor
 hoch	high
 immer	always
 in der Mitte	centered
+in der letzten Zeile nur ein Takt	only one bar in the last system
 in jeder Zeile	on every staff
 instrumentwechsel Piccolo im Befehlsfeld wechselt das Instrument ab dem gewählten Takt. stimmung 442 stellt den Kammerton.	change instrument piccolo in the command field changes the instrument from the selected measure. tuning 442 sets the concert pitch.
 kein Vorschlag	no suggestion
@@ -3115,11 +3183,13 @@ rit., rall., accel. und verwandte Worte tragen eine gestrichelte Linie. Ziehe ih
 rund	round
 saiten öffnet Stimmung und Kapodaster, kapodaster 2 setzt ihn sofort. notenlinien ändert Zahl und Abstand der Linien ab dem gewählten Takt oder in der Auswahl.	strings opens tuning and capo, capo 2 sets it at once. staff lines changes number and spacing of the lines from the selected measure or in the selection.
 scrollen zum Drehen	scroll to turn
+so weit nötig	as needed
 springt am Rand	jumps at the edge
 tabulatur im Befehlsfeld stellt unter eine Gitarre, einen Bass oder eine Ukulele eine Zeile mit Bundzahlen. Beide Zeilen zeigen dieselben Noten.	tab in the command field adds a staff with fret numbers below a guitar, bass or ukulele. Both staves show the same notes.
 unter	below
 vermindert	diminished
 vier	four
+volle Breite	full width
 von %1	of %1
 weiß	white
 z. B. 1/4	e.g. 1/4

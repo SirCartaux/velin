@@ -145,6 +145,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/handsatz R L`, `/wirbel`, `/diddle` | Handsatz über die Auswahl, ungemessener Wirbel und Doppelschläge. |
 | `/zupfen p i m`, `/saite 3` | Zupfhand und Saitennummer, unabhängig vom Fingersatz. |
 | `/pedale`, `/pedale fis b`, `/pedale text`, `/pedale diagramm` | Harfenpedale aus der Tonart oder nach Angabe, als Diagramm oder Text. |
+| Rechtsklick auf freien Raum der Seite → „Layout bearbeiten …“, `/layout` oder „Seite ▴“ | Leiste neben dem Blatt für die Partitur oder eine Stimme, oben umschaltbar: Notengröße, Notenabstand, Takte je Zeile, Abstände, Ränder. Werte lassen sich tippen. |
+| Dort „Eine Seite weniger“ oder „Auf höchstens …“, auch `/seite sparen` oder `/seiten sparen 2` | Rückt Noten und Zeilen nur so weit zusammen wie nötig. Die Noten werden erst kleiner, wenn das nicht reicht. |
+| Dort „Takte verteilen“ → „gleichmäßig“ | Kein einzelner Takt bleibt in der letzten Zeile übrig. |
+| Dort „Dieses Layout für alle Stimmen“ oder `/layout für alle` | Papier, Größe und Abstände der gezeigten Ansicht für alle Auszüge. „Gilt für: alle Stimmen“ gibt jede weitere Änderung gleich an alle. |
+| Dort „Fertige Layouts“ und „Merken“ | Standard, Kompakt, Sehr eng, Luftig und Groß, dazu eigene mit Namen für alle Partituren. |
 | „Seite einrichten“, Reiter „Papier“ | Linker und rechter Rand getrennt. „beidseitig“ macht daraus innen und außen und spiegelt gerade Seiten. |
 | „Seite einrichten“, Reiter „Abstände“ oder `/abstände` | Füllt die Seite mit gleichmäßigen Abständen bis zu einer Obergrenze. Dazu Akkoladentrenner mit eigener Größe, die sich auf dem Blatt verschieben lassen. |
 | „Seite einrichten“, Reiter „Kolumnentitel“ oder `/kolumnentitel` | Je drei Texte für ungerade und gerade Seiten, mit `{titel}`, `{auszug}`, `{seite}` und `{seiten}`. Die erste Seite bleibt auf Wunsch frei. |

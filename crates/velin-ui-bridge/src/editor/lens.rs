@@ -9,9 +9,9 @@ use velin_model::{Document, MarkAnchor, MarkScope, VoiceNumber};
 #[derive(Clone, Default)]
 pub(super) struct Lens {
     /// Gezeigte Instrumente, leer für die ganze Partitur.
-    parts: Vec<ObjectId>,
+    pub(super) parts: Vec<ObjectId>,
     /// Nur diese Stimme eines einzelnen Instruments, gezählt ab 0.
-    voice: Option<u8>,
+    pub(super) voice: Option<u8>,
     pub(super) written: bool,
     /// Leere Takte eines Auszugs einzeln statt zusammengefasst.
     pub(super) single: bool,
@@ -21,6 +21,8 @@ pub(super) struct Lens {
     pub(super) flow: Option<u32>,
     /// Notengröße, mit der auch das höchste System auf die Seite passt.
     pub(super) fit: Option<i64>,
+    /// Werte auf Probe, sie gelten vor denen der Ansicht.
+    pub(super) trial: Vec<(&'static str, i64)>,
 }
 /// Ein Instrument, oder mehrere samt gewünschter Stimme ab 1.
 #[derive(Deserialize)]
@@ -80,6 +82,7 @@ impl Lens {
                 .map(|w| w.clamp(600, 20_000))
                 .filter(|_| !look.endless),
             fit: None,
+            trial: Vec::new(),
         })
     }
     /// Der Auszug eines einzelnen Instruments.

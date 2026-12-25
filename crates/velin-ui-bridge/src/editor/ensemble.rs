@@ -624,7 +624,7 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
                 None => 0,
             };
             if !staves.is_empty() {
-                y += if k == 0 { 112. } else { 104. };
+                y += format.gaps[usize::from(k == 0)];
             }
             let mut row = json!({
                 "y": y, "clef": look.glyph, "clef_y": look.y, "middle": look.middle, "shift": look.shift,
@@ -696,9 +696,17 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
     }
     // Ein Klavier behält vier Akkoladen, einzelne Zeilen stehen dichter.
     let most = if staves.len() == 1 { 8. } else { 4. };
-    let rows = (((format.page.lowest - velin_layout::FIRST - y) / (y + 142.)).floor() + 1.)
-        .clamp(1., most);
+    let apart = 142. * format.page.between;
+    let top = velin_layout::FIRST.min(format.page.top);
+    // Kleinere Noten, größeres Papier und engere Systeme fassen mehr.
+    let more = ((format.page.lowest - top) / 1215.).max(1.) * (y + 142.) / (y + apart);
+    let most = (most * more.max(1.)).round();
+    let rows = match format.rows {
+        Some(rows) => rows as f64,
+        None => (((format.page.lowest - top - y) / (y + apart)).floor() + 1.).clamp(1., most),
+    };
     let [first, further] = inset(score, lens).map(|i| i + 80. + format.shift);
+    let first = first + format.indent;
     let label = if shown.len() == 1 {
         match lens.voice(score) {
             Some(voice) => format!("{}, Stimme {}", names[0].0, voice + 1),

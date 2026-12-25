@@ -171,6 +171,8 @@ Window {
     }
     // Eigene Linienarten, in allen Stücken verfügbar.
     property var ownRules: []
+    // Eigene Layouts mit Namen, sie gelten für alle Partituren.
+    property var ownLayouts: []
     function middleOf(l,bar) {
         const own=(stateData.bars[bar].clefs || [])[l]
         return own ? own.middle:frame.staves[l].middle
@@ -287,7 +289,7 @@ Window {
     function rowStart(row) { return row<systems.length ? barStart(systems[row]):stateData.end }
     function refreshPaper() {velinBridge.appearance(stateData.title,stateData.author,darkPaper)}
     onViewModeChanged: {
-        if(proof) {propertiesOpen=false; writing=false; stopPlayback()}
+        if(proof) {propertiesOpen=false; layoutOpen=false; writing=false; stopPlayback()}
         if(!!frame.endless!==(viewMode===3) || !!frame.flow!==(viewMode===4))send(lensOf(frame.part,frame.written))
         refreshPaper()
         area.forceActiveFocus()
@@ -315,6 +317,7 @@ Window {
     onFilePathChanged: if(filePath)recent=[filePath].concat(recent.filter(p=>p!==filePath)).slice(0,10)
     property bool writing: false
     property bool propertiesOpen: false
+    property bool layoutOpen: false
     readonly property var selected: nothing ? undefined:eventAt(staff,voice,slot)
     readonly property var chosenPitch: selected && selected.pitches.length
         ? selected.pitches.reduce((a,b)=>Math.abs(a-step)<=Math.abs(b-step)?a:b) : null
@@ -586,7 +589,7 @@ Window {
             pageBack:()=>turnPage(-1),pageNext:()=>turnPage(1),zoomIn:()=>changeZoom(0.1),zoomOut:()=>changeZoom(-0.1),zoomFull:()=>fit("100"),restsTogether:()=>{restsSingle=!restsSingle;look(frame.part,frame.written)},
             rowDown:()=>shiftBar(true),rowUp:()=>shiftBar(false),rowKeep:keepTogether,newSection:()=>addMovement(""),frameAbove:()=>addFrame({kind:"above"}),frameBeside:()=>addFrame({kind:"beside"}),frameText:()=>addFrame({kind:"text"}),barBefore:()=>insertBars(barOf(slot),1,true),noBreak:()=>breakAt("keep"),rowsLock:()=>send({op:"lock",on:true}),rowsFree:()=>send({op:"lock",on:false}),
             barAdd:()=>insertBars(barOf(slot),1),barsAppend:()=>insertBars(stateData.bars.length-1,8),barRemove:removeBars,barEmpty:emptyBars,pasteDouble:()=>pasteNotes(1),pasteHalf:()=>pasteNotes(-1),
-            properties:toggleProperties,palettes:()=>{palettesOpen=!palettesOpen},mixer:()=>{mixerOpen=!mixerOpen},pages:()=>{pagesOpen=!pagesOpen},timeline:()=>{timeOpen=!timeOpen},piano:()=>{pianoOpen=!pianoOpen},braille:openBraille,ensemble:()=>ensembleDialog.open(),about:()=>aboutDialog.open(),page:()=>pageDialog.open(),animation:()=>{reduce=!reduce},theme:()=>{scheme=dark ? "light":"dark"},full:toggleFull
+            properties:toggleProperties,palettes:()=>{palettesOpen=!palettesOpen},mixer:()=>{mixerOpen=!mixerOpen},pages:()=>{pagesOpen=!pagesOpen},timeline:()=>{timeOpen=!timeOpen},piano:()=>{pianoOpen=!pianoOpen},braille:openBraille,ensemble:()=>ensembleDialog.open(),about:()=>aboutDialog.open(),page:()=>pageDialog.open(),layout:openLayout,animation:()=>{reduce=!reduce},theme:()=>{scheme=dark ? "light":"dark"},full:toggleFull
         }[id]
         if(doing)doing()
     }
@@ -865,6 +868,25 @@ Window {
         propertiesOpen=false
         area.forceActiveFocus()
         area.tell(whereText())
+    }
+    // Seiten gibt es nur in der Seitenansicht, dort zeigt sich das Layout.
+    function openLayout() {
+        if(viewMode!==0 && viewMode!==1)viewMode=0
+        layoutPanel.show(); layoutOpen=true
+        layoutClose.forceActiveFocus()
+    }
+    function closeLayout() { layoutOpen=false; area.forceActiveFocus() }
+    function saveSheets(all,most) {
+        if(seamless)viewMode=0
+        const before=pages
+        if(!send(Object.assign({op:"squeeze"},all ? {all:true}:{},most ? {pages:most}:{})))return false
+        warning=all ? qsTr("Die Stimmen brauchen jetzt weniger Seiten."):fill(qsTr("Jetzt %1 statt %2 Seiten."),pages,before)
+        return true
+    }
+    function layoutForAll() {
+        if(!send({op:"outfit"}))return false
+        warning=qsTr("Alle Stimmen haben jetzt dieses Layout.")
+        return true
     }
     function tellPlace() {
         warning=whereText()
@@ -3025,7 +3047,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning=qsTr("Hier lässt sich kein weiteres Fenster öffnen.")
     }
-    readonly property var habits: ({used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,layouts:ownLayouts,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -3043,7 +3065,7 @@ Window {
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
         padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
         pagesOpen=own.overview ?? pagesOpen; timeOpen=own.timeline ?? timeOpen; timeFolded=own.timeFolded ?? timeFolded; timeWidth=own.timeWidth ?? timeWidth
-        keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules; recentEnsembles=own.ensembles ?? recentEnsembles; ownTunings=own.tunings ?? ownTunings; chordHabit=own.chords ?? chordHabit
+        keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules; ownLayouts=own.layouts ?? ownLayouts; recentEnsembles=own.ensembles ?? recentEnsembles; ownTunings=own.tunings ?? ownTunings; chordHabit=own.chords ?? chordHabit
         if(own.timeMeta && own.timeMeta.length===4)timeMeta=own.timeMeta
         fontFiles=own.fonts ?? fontFiles; midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling; machined=own.mmc ?? machined
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
@@ -7206,6 +7228,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             return
         }
         if(input==="ambitus" || input==="umfang"){commands.close();Qt.callLater(ambitusPanel.open);return}
+        if(input==="layout"){commands.close();Qt.callLater(openLayout);return}
+        const sparing=/^(?:eine )?seiten? sparen(?: +([0-9]+))?$/.exec(input)
+        if(sparing){if(saveSheets(false,Number(sparing[1]) || 0))commands.close();return}
+        if(input==="layout für alle"){if(layoutForAll())commands.close();return}
         if(input==="bereinigen"){commands.close();Qt.callLater(cleanPanel.open);return}
         if(input==="übersicht" || input==="seiten"){commands.close();pagesOpen=!pagesOpen;if(pagesOpen && seamless)fail(qsTr("Die Seitenübersicht erscheint in der Seitenansicht."));return}
         if(input==="zeitachse"){commands.close();timeOpen=!timeOpen;return}
@@ -7257,9 +7283,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             if(makeRoom(kind,wish))commands.close()
             return
         }
-        const paging=input.match(/^(notengröße|rand|papier) +(.+)$/)
+        const paging=input.match(/^(notengröße|notenabstand|systemabstand|takte je zeile|rand|papier) +(.+)$/)
         if(paging){
-            const names={notengröße:"size",rand:"margin",papier:"paper"}, value=paging[2].replace(/ *(%|mm)$/,"")
+            const names={notengröße:"size",notenabstand:"density",systemabstand:"rowGap","takte je zeile":"bars",rand:"margin",papier:"paper"}, value=paging[2].replace(/ *(%|mm)$/,"")
             const paper=pageDialog.names.find(n=>means(n,value))
             if(send({op:"paging",[names[paging[1]]]:paging[1]==="papier" ? paper || value:parseInt(value) || 0}))commands.close()
             return
@@ -8418,6 +8444,273 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Text { y:8; text:qsTr("Druckprobe   ·   A4   ·   Doppelklick auf eine Note zum Bearbeiten"); color:root.muted }
         }
         Rectangle { y: 99; width: parent.width; height: 1; color: root.separator }
+    }
+
+    // Layout der gezeigten Ansicht. Das Fenster liegt neben dem Blatt, damit
+    // jede Änderung sofort zu sehen ist.
+    Rectangle {
+        id: layoutPanel
+        objectName: "layoutPanel"
+        width: 340; height: area.height; y: 100; x: root.width-width
+        z: 2
+        visible: layoutGlide.seen
+        transform: Glide { id: layoutGlide; open: root.layoutOpen; dx: 340 }
+        Keys.onEscapePressed: root.closeLayout()
+        color: root.surface
+        property var names: []
+        // Seiten jeder Stimme, erst auf Wunsch gezählt.
+        property var counted: null
+        // Änderungen gelten für alle Stimmen statt nur für die gezeigte.
+        property bool every: false
+        readonly property bool single: typeof root.frame.part==="number"
+        readonly property bool wide: every && single
+        readonly property int lastRows: root.stateData.systems.filter(s=>s[0]===root.pages-1).length
+        readonly property int lastBars: root.stateData.bars.length-root.systems[root.systems.length-1]
+        readonly property var ready: [
+            [qsTr("Standard"),{}],
+            [qsTr("Kompakt"),{size:90,density:80,rowGap:85,staffGap:90,topGap:85,balance:1}],
+            [qsTr("Sehr eng"),{size:80,density:65,air:75,rowGap:70,staffGap:80,handGap:85,topGap:75,balance:1}],
+            [qsTr("Luftig"),{density:125,rowGap:125,staffGap:115,balance:1}],
+            [qsTr("Groß"),{size:130,density:105,rowGap:110,balance:1}]
+        ]
+        function show() { names=root.partNames(); counted=null }
+        function change(wish) { counted=null; return root.send(Object.assign({op:"paging"},wide ? {all:true}:{},wish)) }
+        function apply(values) { return change(Object.assign({reset:true},values)) }
+        function save(pages) { counted=null; return root.saveSheets(wide,pages) }
+        function go(by) {
+            const at=(single ? root.frame.part:-1)+by
+            if(at<-1 || at>=names.length)return
+            visit(at)
+        }
+        function visit(at) { root.look(at<0 ? null:at,at>=0); area.contentY=0 }
+        function count() {
+            const reply=JSON.parse(velinBridge.request('{"op":"sheets"}'))
+            if(reply.error)root.fail(reply.error);else counted=reply
+        }
+        function store(name) {
+            if(!name)return
+            const page=root.sheetPage, own={size:page.wish}
+            for(const key of ["density","air","bars","exact","balance","last","indent","rowGap","staffGap","handGap","rows","foot","firstGap","topGap","margin","outer","mirror","weight","face","spread","most"])if(page[key]!==undefined)own[key]=page[key]
+            if(pageDialog.names.includes(page.paper))own.paper=page.paper
+            root.ownLayouts=root.ownLayouts.filter(l=>l.name!==name).concat([{name:name,values:own}])
+        }
+        component LayoutHeading: Text { width:308; topPadding:8; color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
+        // Name, kleiner, Wert zum Tippen, größer.
+        component LayoutMeasure: Item {
+            id: gauge
+            required property var modelData
+            readonly property int now: root.sheetPage[modelData.key==="size" ? "wish":modelData.key] ?? 0
+            readonly property string shown: !now && modelData.auto ? modelData.auto:now+modelData.unit
+            function put(value) {
+                const next=Math.max(modelData.from,Math.min(modelData.to,value))
+                if(next!==now)layoutPanel.change({[modelData.key]:next})
+            }
+            width: 308; height: 32
+            Text { width:168; height:32; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter; text:gauge.modelData.name; color:root.ink; font.pixelSize:13
+                HoverHandler { id: gaugeHover }
+                ToolTip.text: gauge.modelData.tip || ""; ToolTip.visible: !!gauge.modelData.tip && gaugeHover.hovered; ToolTip.delay: 520
+            }
+            Tool { x:170; objectName:"layout-"+gauge.modelData.key+"-less"; text:"−"; hint:root.fill(qsTr("%1 verkleinern"),gauge.modelData.name); enabled:gauge.now>gauge.modelData.from; onClicked:gauge.put(gauge.now-gauge.modelData.by) }
+            FormField {
+                id: gaugeField
+                objectName: "layout-"+gauge.modelData.key
+                x: 206; width: 66; height: 30; y: 1; leftPadding: 4; rightPadding: 4
+                horizontalAlignment: TextInput.AlignHCenter; font.pixelSize: 13; maximumLength: 8
+                activeFocusOnTab: true; Accessible.name: gauge.modelData.name
+                Binding on text { value: gauge.shown; when: !gaugeField.activeFocus; restoreMode: Binding.RestoreNone }
+                property bool touched: false
+                onTextEdited: touched=true
+                function settle() {
+                    if(!touched)return
+                    touched=false
+                    const value=parseInt(text)
+                    if(!isNaN(value))gauge.put(value);else if(gauge.modelData.auto)gauge.put(0)
+                }
+                onActiveFocusChanged: if(activeFocus)Qt.callLater(selectAll);else settle()
+                onAccepted: {settle();gauge.forceActiveFocus()}
+                Keys.onEscapePressed: {touched=false;gauge.forceActiveFocus()}
+            }
+            Tool { x:274; objectName:"layout-"+gauge.modelData.key+"-more"; text:"+"; hint:root.fill(qsTr("%1 vergrößern"),gauge.modelData.name); enabled:gauge.now<gauge.modelData.to; onClicked:gauge.put(gauge.now+gauge.modelData.by) }
+        }
+        component LayoutChoice: Row {
+            id: choice
+            required property var modelData
+            spacing: 2
+            Text { width:choice.modelData.wide ?? 128; height:32; verticalAlignment:Text.AlignVCenter; text:choice.modelData.name; color:root.ink; font.pixelSize:13 }
+            Repeater {
+                model: choice.modelData.all
+                delegate: Tool {
+                    required property var modelData
+                    objectName: "layout-"+choice.modelData.key+modelData[1]
+                    text: modelData[0]; chosen: root.sheetPage[choice.modelData.key]===modelData[1]
+                    onClicked: layoutPanel.change({[choice.modelData.key]:modelData[1]})
+                }
+            }
+        }
+        Rectangle { width: 1; height: parent.height; color: root.separator }
+        MouseArea { anchors.fill: parent; onClicked: layoutPanel.forceActiveFocus() }
+        Flickable {
+            anchors.fill: parent; clip: true; contentHeight: layoutColumn.height+32
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            Column {
+                id: layoutColumn
+                x: 16; y: 16; spacing: 4
+                Row {
+                    Text { text:qsTr("Layout"); width:276; height:32; font.pixelSize:15; font.weight:Font.DemiBold; verticalAlignment:Text.AlignVCenter; color:root.ink }
+                    Tool { id:layoutClose; objectName:"layoutClose"; text:"×"; hint:qsTr("Panel schließen"); onClicked:root.closeLayout() }
+                }
+                Row {
+                    spacing: 2
+                    Tool { objectName:"layoutBack"; text:"‹"; hint:qsTr("Vorige Stimme"); enabled:layoutPanel.single; onClicked:layoutPanel.go(-1) }
+                    Tool {
+                        objectName:"layoutView"; width:236; lists:true
+                        text:root.frame.part===null ? qsTr("Partitur"):root.frame.title || qsTr("Auszug")
+                        hint:qsTr("Partitur oder Stimme wählen, deren Layout du änderst")
+                        onClicked:layoutViews.popup(0,height)
+                        List {
+                            id: layoutViews
+                            objectName: "layoutViews"
+                            Command { text:qsTr("Partitur"); checkable:true; checked:root.frame.part===null; onTriggered:layoutPanel.visit(-1) }
+                            Repeater {
+                                model: layoutPanel.names
+                                Command { required property int index; required property string modelData; text:modelData; checkable:true; checked:root.frame.part===index; onTriggered:layoutPanel.visit(index) }
+                            }
+                        }
+                    }
+                    Tool { objectName:"layoutNext"; text:"›"; hint:qsTr("Nächste Stimme"); enabled:root.frame.part===null || layoutPanel.single && root.frame.part<layoutPanel.names.length-1; onClicked:layoutPanel.go(1) }
+                }
+                Text {
+                    objectName:"layoutFacts"; width:308; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12
+                    text:(root.pages===1 ? qsTr("Eine Seite"):root.fill(qsTr("%1 Seiten"),root.pages))
+                        +(root.pages>1 ? "   ·   "+(layoutPanel.lastRows===1 ? qsTr("auf der letzten nur eine Zeile"):root.fill(qsTr("auf der letzten %1 Zeilen"),layoutPanel.lastRows)):"")
+                        +(root.systems.length>1 && layoutPanel.lastBars===1 ? "   ·   "+qsTr("in der letzten Zeile nur ein Takt"):"")
+                }
+                Row {
+                    visible: layoutPanel.single && layoutPanel.names.length>1
+                    spacing: 2
+                    Text { width:70; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Gilt für"); color:root.ink; font.pixelSize:13 }
+                    Tool { objectName:"layoutOne"; text:qsTr("diese Stimme"); chosen:!layoutPanel.every; onClicked:layoutPanel.every=false }
+                    Tool { objectName:"layoutEvery"; text:qsTr("alle Stimmen"); hint:qsTr("Jede Änderung in diesem Fenster gilt für die Auszüge aller Instrumente, die Partitur bleibt"); chosen:layoutPanel.every; onClicked:layoutPanel.every=true }
+                }
+                LayoutHeading { text:qsTr("Fertige Layouts") }
+                Flow {
+                    width: 308; spacing: 2
+                    Repeater {
+                        model: layoutPanel.ready
+                        delegate: Tool { required property int index; required property var modelData; objectName:"layoutReady"+index; text:modelData[0]; onClicked:layoutPanel.apply(modelData[1]) }
+                    }
+                    Repeater {
+                        model: root.ownLayouts
+                        delegate: Row {
+                            id: ownLayout
+                            required property int index
+                            required property var modelData
+                            Tool { objectName:"layoutOwn"+ownLayout.index; text:ownLayout.modelData.name; hint:qsTr("Eigenes Layout anwenden"); onClicked:layoutPanel.apply(ownLayout.modelData.values) }
+                            Tool { width:24; text:"×"; hint:root.fill(qsTr("„%1“ nicht mehr anbieten"),ownLayout.modelData.name); onClicked:root.ownLayouts=root.ownLayouts.filter(l=>l.name!==ownLayout.modelData.name) }
+                        }
+                    }
+                }
+                Row {
+                    spacing: 4
+                    FormField {
+                        id: layoutName; objectName:"layoutName"; width:190; height:32; maximumLength:40; font.pixelSize:13
+                        activeFocusOnTab:true; Accessible.name:qsTr("Name für dieses Layout")
+                        Text { x:10; anchors.verticalCenter:parent.verticalCenter; visible:!layoutName.text; text:qsTr("Name für dieses Layout"); color:root.muted; font.pixelSize:13 }
+                        onAccepted: {layoutPanel.store(text.trim());text=""}
+                    }
+                    Tool { objectName:"layoutStore"; text:qsTr("Merken"); hint:qsTr("Dieses Layout für alle Partituren merken"); enabled:!!layoutName.text.trim(); onClicked:{layoutPanel.store(layoutName.text.trim());layoutName.text=""} }
+                }
+                LayoutHeading { text:qsTr("Seiten sparen") }
+                Flow {
+                    width: 308; spacing: 2
+                    Tool { objectName:"layoutLess"; text:qsTr("Eine Seite weniger"); hint:qsTr("Rückt erst Noten und Zeilen zusammen und verkleinert die Noten nur, wenn das nicht reicht"); enabled:layoutPanel.wide || root.pages>1; onClicked:layoutPanel.save() }
+                    Tool { objectName:"layoutOnto"; lists:true; text:qsTr("Auf höchstens …"); hint:qsTr("Seitenzahl wählen, auf die alles passen soll"); enabled:layoutPanel.wide || root.pages>1; onClicked:layoutCounts.popup(0,height)
+                        List {
+                            id: layoutCounts
+                            Repeater {
+                                model: layoutPanel.wide ? 8:Math.min(12,root.pages-1)
+                                Command { required property int index; text:index ? root.fill(qsTr("%1 Seiten"),index+1):qsTr("Eine Seite"); onTriggered:layoutPanel.save(index+1) }
+                            }
+                        }
+                    }
+                }
+                LayoutHeading { text:qsTr("Noten") }
+                Repeater {
+                    model: [{key:"size",name:qsTr("Notengröße"),unit:" %",by:5,from:50,to:200},
+                        {key:"density",name:qsTr("Notenabstand"),unit:" %",by:5,from:40,to:250,tip:qsTr("Wie weit die Noten von sich aus auseinander stehen. Weniger bringt mehr Takte in eine Zeile.")},
+                        {key:"air",name:qsTr("Engster Abstand"),unit:" %",by:25,from:25,to:400,tip:qsTr("Luft, die zwischen den engsten Noten immer frei bleibt")},
+                        {key:"weight",name:qsTr("Linienstärke"),unit:" %",by:10,from:50,to:200}]
+                    delegate: LayoutMeasure {}
+                }
+                Text {
+                    width:308; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12
+                    visible:root.sheetPage.size<root.sheetPage.wish
+                    text:root.fill(qsTr("Damit das größte System auf die Seite passt, sind es jetzt %1 %. Größeres Papier schafft Platz."),root.sheetPage.size)
+                }
+                LayoutHeading { text:qsTr("Zeilen") }
+                Repeater {
+                    model: [{key:"bars",name:qsTr("Takte je Zeile"),unit:"",auto:qsTr("auto"),by:1,from:0,to:40,tip:qsTr("0 oder auto richtet sich nach dem Platz")}]
+                    delegate: LayoutMeasure {}
+                }
+                Repeater {
+                    model: [{key:"exact",name:qsTr("Diese Zahl ist"),all:[[qsTr("Höchstzahl"),0],[qsTr("genau"),1]]}]
+                    delegate: LayoutChoice { visible:root.sheetPage.bars>0 }
+                }
+                Repeater {
+                    model: [{key:"balance",name:qsTr("Takte verteilen"),all:[[qsTr("normal"),0],[qsTr("gleichmäßig"),1]],wide:120},{key:"last",name:qsTr("Letzte Zeile"),all:[[qsTr("volle Breite"),0],[qsTr("so weit nötig"),1]],wide:84}]
+                    delegate: LayoutChoice {}
+                }
+                Repeater {
+                    model: [{key:"indent",name:qsTr("Einzug am Anfang"),unit:" mm",by:5,from:0,to:80}]
+                    delegate: LayoutMeasure {}
+                }
+                LayoutHeading { text:qsTr("Abstände") }
+                Repeater {
+                    model: [{key:"rowGap",name:root.frame.staves.length>1 ? qsTr("Zwischen Systemen"):qsTr("Zwischen Zeilen"),unit:" %",by:5,from:40,to:400,tip:qsTr("Zeichen halten sich auch bei kleinem Wert auseinander")}]
+                        .concat(root.frame.staves.length>1 ? [{key:"staffGap",name:qsTr("Zwischen Instrumenten"),unit:" %",by:5,from:50,to:300},{key:"handGap",name:qsTr("Innerhalb eines Instruments"),unit:" %",by:5,from:50,to:300,tip:qsTr("Etwa zwischen linker und rechter Hand")}]:[])
+                    delegate: LayoutMeasure {}
+                }
+                Repeater {
+                    model: [{key:"spread",name:qsTr("Seite füllen"),all:[[qsTr("nein"),0],[qsTr("Systeme"),1],[qsTr("auch Zeilen"),2]],wide:78}]
+                    delegate: LayoutChoice {}
+                }
+                LayoutHeading { text:qsTr("Seite") }
+                Repeater {
+                    model: [{key:"rows",name:root.frame.staves.length>1 ? qsTr("Systeme je Seite"):qsTr("Zeilen je Seite"),unit:"",auto:qsTr("auto"),by:1,from:0,to:30,tip:qsTr("Höchstzahl. 0 oder auto richtet sich nach dem Platz")},
+                        {key:"margin",name:root.sheetPage.mirror ? qsTr("Rand innen"):qsTr("Rand links"),unit:" mm",by:1,from:5,to:40},
+                        {key:"outer",name:root.sheetPage.mirror ? qsTr("Rand außen"):qsTr("Rand rechts"),unit:" mm",by:1,from:5,to:60},
+                        {key:"foot",name:qsTr("Rand unten"),unit:" mm",by:1,from:5,to:60},
+                        {key:"firstGap",name:qsTr("Raum für den Titel"),unit:" %",by:5,from:80,to:400},
+                        {key:"topGap",name:qsTr("Oben auf Folgeseiten"),unit:" %",by:5,from:40,to:300}]
+                    delegate: LayoutMeasure {}
+                }
+                Flow {
+                    width: 308; spacing: 2
+                    Tool { objectName:"layoutPage"; text:qsTr("Papier, Schrift, Taktzahlen …"); hint:qsTr("Seite einrichten"); onClicked:pageDialog.open() }
+                    Tool { text:qsTr("Alle Umbrüche freigeben"); onClicked:root.send({op:"lock",on:false}) }
+                }
+                Column {
+                    visible: layoutPanel.names.length>1
+                    spacing: 4
+                    LayoutHeading { text:qsTr("Alle Stimmen") }
+                    Tool { objectName:"layoutAll"; primary:true; text:qsTr("Dieses Layout für alle Stimmen"); hint:qsTr("Papier, Größe und Abstände dieser Ansicht gehen an die Auszüge aller Instrumente"); onClicked:{layoutPanel.counted=null;root.layoutForAll()} }
+                    Tool { objectName:"layoutCount"; text:qsTr("Seiten aller Stimmen zählen"); onClicked:layoutPanel.count() }
+                    Repeater {
+                        model: layoutPanel.counted ? layoutPanel.counted.parts:[]
+                        delegate: Tool {
+                            required property int index
+                            required property int modelData
+                            objectName: "layoutPart"+index
+                            text: (layoutPanel.names[index] ?? "")+"   ·   "+(modelData===1 ? qsTr("Eine Seite"):root.fill(qsTr("%1 Seiten"),modelData))
+                            hint: qsTr("Diese Stimme zeigen"); chosen: root.frame.part===index
+                            onClicked: layoutPanel.visit(index)
+                        }
+                    }
+                }
+                Text { width:308; topPadding:8; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:qsTr("Jede Änderung wirkt sofort und ist ein Schritt für ⌘Z.") }
+            }
+        }
     }
 
     Rectangle {
@@ -9792,7 +10085,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         transform: Translate { id: areaShift }
         NumberAnimation { id: areaRide; target: areaShift; property: "x"; to: 0; duration: root.swift(210); easing.type: Easing.OutCubic }
         // Das Blatt weicht einer Leiste erst, wenn sie angekommen ist.
-        x: (root.pagesShown ? pagesPanel.width:0)+(root.palettesShown ? palettePanel.width:0); y: 100; width: parent.width-x-(root.propertiesOpen && propertiesGlide.off<=0 ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.open && mixerGlide.off<=0 ? mixerPanel.height:0)-(padGlide.off<=0 ? root.padsHeight:0)-(pianoGlide.off<=0 ? root.pianoHeight:0)-(brailleGlide.off<=0 ? root.brailleHeight:0)-(timePanel.open && timeGlide.off<=0 ? timePanel.height:0)
+        x: (root.pagesShown ? pagesPanel.width:0)+(root.palettesShown ? palettePanel.width:0); y: 100; width: parent.width-x-Math.max(root.propertiesOpen && propertiesGlide.off<=0 ? propertiesPanel.width:0,root.layoutOpen && layoutGlide.off<=0 ? layoutPanel.width:0); height: parent.height-132-(mixerPanel.open && mixerGlide.off<=0 ? mixerPanel.height:0)-(padGlide.off<=0 ? root.padsHeight:0)-(pianoGlide.off<=0 ? root.pianoHeight:0)-(brailleGlide.off<=0 ? root.brailleHeight:0)-(timePanel.open && timeGlide.off<=0 ? timePanel.height:0)
         Accessible.name: qsTr("Noten")
         // Zuletzt angesagter Text.
         property string told: ""
@@ -10013,20 +10306,31 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             y: root.viewMode===1 ? Math.max(24,area.height/2-(root.placeOf(0).top+root.placeOf(0).height/2)*unit):24
             property var ghost: null
             property var drop: null
+            // Gehört die Stelle zu einem gewählten Bereich?
+            function gathered(pos) {
+                if(root.block)return pos.staff>=root.block.from && pos.staff<=root.block.to && pos.slot>=root.block.slot && pos.slot<root.block.end
+                if(root.picked.length>1){
+                    const own=root.picked.filter(n=>n.startsWith("note/") || n.startsWith("rest/")).map(n=>n.split("/")), all=i=>own.map(n=>Number(n[i]))
+                    const within=(value,i)=>value>=Math.min(...all(i)) && value<=Math.max(...all(i))
+                    return within(pos.staff,1) && within(pos.slot,3)
+                }
+                return !root.nothing && pos.staff===root.staff && root.rangeEnd>root.slot && pos.slot>=root.slot && pos.slot<=root.rangeEnd
+            }
             function offer(x,y) {
                 if(root.proof)return
                 root.meddle()
                 area.forceActiveFocus()
-                const part=headNear(x,y,0) ? {}:partAt(x,y), pos=hit(x,y)
+                const part=headNear(x,y,0) ? {}:partAt(x,y), wide=spotAt(x,y,true), pos=hit(x,y) || (wide && gathered(wide) ? wide:null)
                 if(part.name){if(root.chosenPart!==part.name && !root.picked.includes(part.name)){root.writing=false;root.release();root.choosePart(part.name)}}
-                else if(!pos)return
+                // Freier Raum gehört der Seite, nicht einer Note.
+                else if(!pos || !gathered(pos) && bare(x,y,pos) && !onStaff(y,pos)){pageMenu.popup();return}
                 else {
                     const free=root.nothing
                     root.idle=false
                     // Was schon gewählt ist, bleibt gewählt.
-                    const inside=root.block ? pos.staff>=root.block.from && pos.staff<=root.block.to && pos.slot>=root.block.slot && pos.slot<root.block.end
+                    const inside=gathered(pos) || (root.block ? pos.staff>=root.block.from && pos.staff<=root.block.to && pos.slot>=root.block.slot && pos.slot<root.block.end
                         :root.picked.length ? root.picked.some(n=>n.startsWith(["note",pos.staff,pos.voice,pos.slot].join("/")))
-                        :pos.staff===root.staff && pos.slot>=root.slot && pos.slot<=Math.max(root.slot,root.rangeEnd)
+                        :pos.staff===root.staff && pos.slot>=root.slot && pos.slot<=Math.max(root.slot,root.rangeEnd))
                     if(free || !inside || root.chosenPart){
                         root.writing=false;root.rangeEnd=-1;root.release();root.chosenPart=""
                         if(bare(x,y,pos) && onStaff(y,pos))root.takeBar(pos)
@@ -11320,6 +11624,22 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Gap {}
                 Command { sign:"properties"; text:qsTr("Eigenschaften"); onTriggered:root.propertiesOpen=true }
                 Command { sign:"command"; text:qsTr("Zeichen oder Befehl …     /"); onTriggered:commands.open() }
+                Command { sign:"page"; text:qsTr("Layout bearbeiten …     /layout"); onTriggered:root.openLayout() }
+            }
+            // Rechtsklick auf freien Raum der Seite.
+            List {
+                id: pageMenu
+                objectName: "pageMenu"
+                Command { objectName:"layoutItem"; sign:"page"; text:qsTr("Layout bearbeiten …     /layout"); onTriggered:root.openLayout() }
+                Command { text:qsTr("Seite einrichten …"); onTriggered:pageDialog.open() }
+                Gap {}
+                Command { objectName:"lessItem"; text:qsTr("Eine Seite sparen     /seite sparen"); enabled:root.pages>1; onTriggered:root.saveSheets(false) }
+                Command { objectName:"evenItem"; text:qsTr("Takte gleichmäßig verteilen"); checkable:true; checked:root.sheetPage.balance===1; onTriggered:root.send({op:"paging",balance:root.sheetPage.balance ? 0:1}) }
+                Command { objectName:"allItem"; text:qsTr("Dieses Layout für alle Stimmen"); onTriggered:root.layoutForAll() }
+                Gap {}
+                Command { sign:"paste"; text:qsTr("Einsetzen")+"     "+velinBridge.keyLabel("Ctrl+V"); enabled:!!root.stateData.clip && !root.nothing; onTriggered:root.pasteNotes(0) }
+                Command { text:qsTr("Alle Umbrüche freigeben"); onTriggered:root.send({op:"lock",on:false}) }
+                Command { sign:"filter"; text:qsTr("Satzbild bereinigen …     /bereinigen"); onTriggered:cleanPanel.open() }
             }
             List {
                 id: wallMenu
@@ -11972,6 +12292,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         Gap {}
                         Command { text:qsTr("Neuer Satz ab diesem Takt …     /satz");enabled:root.barOf(root.slot)>0;onTriggered:root.addMovement("") }
                     }
+                    Command { sign:"page"; text:qsTr("Layout bearbeiten …     /layout");onTriggered:root.openLayout() }
                     Command { sign:"page"; text:qsTr("Seite einrichten …");onTriggered:pageDialog.open() }
                     Command { sign:"stem"; objectName:"ambitusItem"; text:qsTr("Ambitus     /ambitus");onTriggered:ambitusPanel.open() }
                     Command { sign:"filter"; objectName:"cleanItem"; text:qsTr("Satzbild bereinigen …     /bereinigen");onTriggered:cleanPanel.open() }

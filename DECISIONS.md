@@ -1173,6 +1173,20 @@ Eine Audio Unit rechnet ein Instrument als Ganzes. Hat es mehrere Zeilen, bekomm
 
 Im Fenster gilt: Was hell ist, klingt (`sheet.loud`, Anfrage `hear`). Vorrang hat das rote Rechteck, dann die Taschenlampe, dann das feste Solo. Die Lampe geht 180 ms nach dem Drücken von `S` an und nur beim Spielen, damit ein kurzer Druck weiter den Bogen setzt oder das Solo aufhebt. Tests `the_light_moves_between_staves_at_once`, `a_guest_with_two_staves_drops_the_dark_keys`, `solo_plays_single_staves`, `lightsStavesWhilePlaying`.
 
+## DEC-0149: Layout je Ansicht, Seiten sparen, ein Layout für alle Stimmen
+
+Partitur und Auszüge hatten bisher nur Größe, Ränder und Seitenfüllung. Jetzt speichert jede Ansicht zusätzlich Notenabstand, engsten Abstand, Takte je Zeile, gleichmäßige Verteilung, Länge der letzten Zeile, Einzug, Abstände von Systemen, Instrumenten und Zeilen, Systeme je Seite, unteren Rand und Kopfraum. Die Werte stehen wie die alten als Stilwerte in der Ansicht (`note.density`, `row.balance`, …), das Dateiformat ändert sich nicht. Ohne Angabe gilt das bisherige Bild.
+
+Das gleichmäßige Verteilen behält die Zeilenzahl und sucht unter allen Umbrüchen den mit den ähnlichsten Zeilen (`balanced` in `velin-layout`). Gewünschte Umbrüche bleiben.
+
+Seiten sparen (`editor/squeeze.rs`) misst Zwischenstufen vom jetzigen zum engsten Aussehen, ohne das Dokument zu berühren (`Lens::trial`), und nimmt durch Halbieren eine, deren lockerere Nachbarstufe nicht passt. Zuerst schwindet Luft, erst ab der Hälfte werden die Noten kleiner, höchstens auf 70 % ihrer Größe und nicht unter 60 %. Reicht das nicht, bleibt alles stehen und Vélin sagt es.
+
+„Für alle Stimmen“ (`outfit`, `paging` mit `all`) schreibt in die Auszüge aller Instrumente, als ein Schritt für ⌘Z. `outfit` nimmt auch Papier, Schrift und Linien mit. Umbrüche, Lagen und eigene Kolumnentitel einer Stimme bleiben, die Partitur auch.
+
+Die Obergrenze von acht Zeilen oder vier Systemen je Seite wächst jetzt mit kleineren Noten, größerem Papier und engeren Systemen. Bei A4 und 100 % ändert sich nichts, bestehende Ansichten mit kleineren Noten können weniger Seiten brauchen.
+
+Ein Rechtsklick auf freien Raum der Seite öffnet deren Menü statt die nächste Note zu wählen. In einem gewählten Bereich bleibt das Menü der Auswahl. Tests in `squeeze.rs` und `laysOutEveryPart`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

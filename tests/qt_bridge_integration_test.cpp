@@ -193,6 +193,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void movesRestsAndGraces();
     void soloesWithHeldKey();
     void lightsStavesWhilePlaying();
+    void laysOutEveryPart();
     void dragsFretsToOtherStrings();
     void copiesSigns();
     void movesByOctaves();
@@ -4096,6 +4097,26 @@ struct Bench {
     }
 };
 }  // namespace
+
+// Beschriftungen, die rechts aus ihrer Leiste ragen.
+static QString beyond(Bench& bench, const QString& panel) {
+    auto* from = bench.item(panel);
+    if (!from)
+        return panel;
+    QStringList out;
+    const std::function<void(const QQuickItem*)> visit = [&](const QQuickItem* item) {
+        if (!item->isVisible())
+            return;
+        const auto text = item->property("text").toString();
+        const auto right = item->mapToItem(from, {item->width(), 0}).x();
+        if (!text.isEmpty() && right > from->width() - 8)
+            out += text;
+        for (const auto* child : item->childItems())
+            visit(child);
+    };
+    visit(from);
+    return out.join(QLatin1Char('|'));
+}
 
 void QtBridgeIntegrationTest::keepsWorkDetails() {
     QTemporaryDir folder;
@@ -9101,6 +9122,121 @@ void QtBridgeIntegrationTest::movesRestsAndGraces() {
 }
 /// S beim Spielen gehalten: Wie eine Taschenlampe macht der Zeiger nur die
 /// Zeile unter sich hörbar, zwischen zwei Zeilen beide.
+void QtBridgeIntegrationTest::laysOutEveryPart() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 900);
+    bench.send({{"op", "create"},
+                {"count", 41},
+                {"meter", "4/4"},
+                {"title", "Layout"},
+                {"ensemble", QJsonArray{"flute", "violoncello"}}});
+    QJsonArray notes;
+    for (int k = 0; k < 41 * 8; ++k)
+        notes.append(QJsonObject{
+            {"op", "insert"}, {"staff", 0}, {"slot", k * 2520}, {"pitch", k % 7}, {"length", -3}});
+    bench.send({{"op", "each"}, {"list", notes}});
+    window->setProperty("writing", false);
+    window->setProperty("reduce", true);
+    refresh(bench);
+    const auto page = [&](const char* key) {
+        const auto frame = window->property("frame").value<QJSValue>();
+        return frame.property("page").property(QString::fromUtf8(key)).toInt();
+    };
+    const auto pages = [&] { return window->property("pages").toInt(); };
+    const auto click = [&](const char* name) { return bench.click(QString::fromUtf8(name)); };
+    const auto opened = [&](const char* name) {
+        const auto* list = window->findChild<QObject*>(QString::fromUtf8(name));
+        return list && list->property("opened").toBool();
+    };
+    const auto look = [&](const QVariant& part) {
+        QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, part),
+                                  Q_ARG(QVariant, !part.isNull()));
+    };
+    // Auf einer Note bleibt das bisherige Menü, auf freiem Raum kommt das der Seite.
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, spot(bench, 0, 0, 0, 0));
+    QTRY_VERIFY(opened("contextMenu"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!opened("contextMenu"));
+    const auto free = (spot(bench, 5040, 0, 0, 0) + spot(bench, 5040, 1, 0, 0)) / 2;
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, free);
+    QTRY_VERIFY(opened("pageMenu"));
+    bench.shoot(QStringLiteral("menu"));
+    QVERIFY(click("layoutItem"));
+    QTRY_VERIFY(window->property("layoutOpen").toBool());
+    bench.shoot(QStringLiteral("score"));
+    QCOMPARE(beyond(bench, QStringLiteral("layoutPanel")), QString());
+    // In einem gewählten Bereich bleibt auch zwischen den Zeilen dessen Menü.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!window->property("layoutOpen").toBool());
+    pull(bench, spot(bench, 0, 0, 0, 0) - QPoint(30, 60),
+         spot(bench, 3 * 5040, 1, 0, 0) + QPoint(30, 60));
+    const auto chosen = [&] { return window->property("picked").toList().size(); };
+    QTRY_VERIFY(chosen() > 1);
+    const auto many = chosen();
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier,
+                      (spot(bench, 5040, 0, 0, 0) + spot(bench, 5040, 1, 0, 0)) / 2);
+    QTRY_VERIFY(opened("contextMenu"));
+    QCOMPARE(chosen(), many);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!opened("contextMenu"));
+    QMetaObject::invokeMethod(window, "openLayout");
+    // Weiter zur Flöte: Dort gilt eine Änderung nur für sie.
+    QVERIFY(click("layoutNext"));
+    QCOMPARE(bench.item(QStringLiteral("layoutView"))->property("text").toString(),
+             bench.item(QStringLiteral("lensButton"))->property("text").toString());
+    const int before = pages();
+    QVERIFY(before > 1);
+    QVERIFY(click("layoutLess"));
+    QCOMPARE(pages(), before - 1);
+    QCOMPARE(page("balance"), 1);
+    bench.shoot(QStringLiteral("part"));
+    QCOMPARE(beyond(bench, QStringLiteral("layoutPanel")), QString());
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("notengröße 90")));
+    QCOMPARE(page("wish"), 90);
+    QVERIFY(click("layout-density-more"));
+    // Ein getippter Wert gilt mit der Eingabetaste, zu große enden am Rand.
+    auto* field = bench.item(QStringLiteral("layout-density"));
+    QVERIFY(click("layout-density"));
+    field->setProperty("text", QString());
+    for (const auto c : std::string("999"))
+        QTest::keyClick(window, c);
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(page("density"), 250);
+    QCOMPARE(field->property("text").toString(), QStringLiteral("250 %"));
+    QVERIFY(click("layoutReady1"));
+    QCOMPARE(page("density"), 80);
+    look(1);
+    QCOMPARE(page("density"), 100);
+    look(0);
+    // Ein Knopf gibt das Aussehen an alle Stimmen, die Partitur bleibt.
+    QVERIFY(click("layoutAll"));
+    look(1);
+    QCOMPARE(page("density"), 80);
+    QVERIFY(click("layoutEvery"));
+    QVERIFY(click("layout-rowGap-less"));
+    const int gap = page("rowGap");
+    look(0);
+    QCOMPARE(page("rowGap"), gap);
+    look(QVariant::fromValue(nullptr));
+    QCOMPARE(page("density"), 100);
+    QCOMPARE(page("rowGap"), 100);
+    // Eigene Layouts behalten ihren Namen und lassen sich anwenden.
+    look(0);
+    bench.item(QStringLiteral("layoutName"))->setProperty("text", QStringLiteral("Probe"));
+    QVERIFY(click("layoutStore"));
+    QVERIFY(click("layoutReady0"));
+    QCOMPARE(page("density"), 100);
+    QVERIFY(click("layoutOwn0"));
+    QCOMPARE(page("density"), 80);
+    QCOMPARE(page("rowGap"), gap);
+    QVERIFY(click("layoutCount"));
+    QTRY_VERIFY(bench.item(QStringLiteral("layoutPart1")));
+    bench.shoot(QStringLiteral("all"));
+    QVERIFY(click("layoutClose"));
+    QVERIFY(!window->property("layoutOpen").toBool());
+}
 void QtBridgeIntegrationTest::lightsStavesWhilePlaying() {
     Bench bench;
     bench.bridge.hearSilently();
@@ -12378,6 +12514,11 @@ void QtBridgeIntegrationTest::speaksEnglish() {
     bench.window->setProperty("warning", QString());
     QTest::qWait(300);
     audit(QStringLiteral("window"));
+    QMetaObject::invokeMethod(bench.window, "openLayout");
+    QTest::qWait(300);
+    audit(QStringLiteral("layoutPanel"));
+    QCOMPARE(beyond(bench, QStringLiteral("layoutPanel")), QString());
+    QMetaObject::invokeMethod(bench.window, "closeLayout");
     int opened = 0;
     for (auto* popup : bench.window->findChildren<QObject*>()) {
         const auto name = popup->objectName();
