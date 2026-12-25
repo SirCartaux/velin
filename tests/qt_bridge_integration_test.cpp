@@ -194,6 +194,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void repaintsOnlyChanges();
     void movesWithLife();
     void hearsChordSymbols();
+    void mergesTheTitleBar();
     void soundsWithoutWaiting();
     void dressesSingleNotes();
     void linksNotes();
@@ -12132,6 +12133,47 @@ void QtBridgeIntegrationTest::repaintsOnlyChanges() {
     }
     page->lift({}, {}, true);
     QVERIFY(check("losgelassen"));
+}
+/// Die Fensterknöpfe teilen sich die oberste Leiste mit den Werkzeugen.
+void QtBridgeIntegrationTest::mergesTheTitleBar() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("reduce", true);
+    const bool native = QGuiApplication::platformName() == QLatin1StringView("cocoa");
+    QCOMPARE(window->property("knobs").toDouble() > 0, native);
+    const auto left = [&](const char* name) {
+        const auto* own = bench.item(QString::fromLatin1(name));
+        return own->mapToScene({0, 0}).x();
+    };
+    const auto right = [&](const char* name) {
+        return left(name) + bench.item(QString::fromLatin1(name))->width();
+    };
+    if (!native) {
+        QCOMPARE(left("fileTools"), 12.);
+        QVERIFY(!bench.item(QStringLiteral("topName")));
+        window->setProperty("knobs", 91);
+    }
+    const auto knobs = window->property("knobs").toDouble();
+    for (const int width : {760, 900, 1200, 1700}) {
+        window->resize(width, 850);
+        QTRY_COMPARE(window->contentItem()->width(), width);
+        QCOMPARE(left("fileTools"), knobs);
+        QVERIFY(right("fileTools") + 8 < left("playTools"));
+        QVERIFY2(right("playTools") + 8 < left("viewTools"), qPrintable(QString::number(width)));
+        bench.shoot(QStringLiteral("leiste%1").arg(width));
+    }
+    // Der Name der Datei steht, wo Platz ist.
+    QVERIFY(bench.item(QStringLiteral("topName")));
+    QVERIFY(right("topName") < left("playTools"));
+    // Werkzeuge bleiben bedienbar, freie Stellen lösen nichts aus.
+    const auto before = bench.send({{"op", "state"}});
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      QPoint(qRound(right("playTools")) + 60, 26));
+    QCOMPARE(bench.send({{"op", "state"}})[QStringLiteral("events")],
+             before[QStringLiteral("events")]);
+    QVERIFY(bench.click(QStringLiteral("palettesButton")));
+    QVERIFY(window->property("palettesOpen").toBool());
 }
 /// Ein Akkordsymbol klingt beim Anklicken und sobald es eingegeben ist.
 void QtBridgeIntegrationTest::hearsChordSymbols() {

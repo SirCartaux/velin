@@ -8,6 +8,7 @@
 #include "Share.h"
 #include "Sketch.h"
 #include "Tongue.h"
+#include "Top.h"
 #include "Touch.h"
 #include "Works.h"
 #include "velin/ui_bridge.h"
@@ -285,6 +286,15 @@ QVariantMap VelinBridge::headAt(int page, qreal x, qreal y, qreal reach) const {
 void VelinBridge::animate(bool on) {
     if (m_page)
         m_page->animate(on);
+}
+qreal VelinBridge::fuse(QObject* window) const {
+    return Top::fuse(qobject_cast<QWindow*>(window));
+}
+void VelinBridge::edited(QObject* window, bool on) const {
+    Top::edited(qobject_cast<QWindow*>(window), on);
+}
+void VelinBridge::tapped(QObject* window) const {
+    Top::tapped(qobject_cast<QWindow*>(window));
 }
 int VelinBridge::moving() const {
     return m_page ? m_page->moving() : 0;

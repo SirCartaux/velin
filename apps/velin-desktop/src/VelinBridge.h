@@ -91,6 +91,10 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QVariantMap headAt(int page, qreal x, qreal y, qreal reach) const;
     /// Bewegung im Notenblatt und Messwerte dazu.
     Q_INVOKABLE void animate(bool on);
+    /// Leiste und Fensterknöpfe auf einer Höhe, siehe Top.
+    Q_INVOKABLE qreal fuse(QObject* window) const;
+    Q_INVOKABLE void edited(QObject* window, bool on) const;
+    Q_INVOKABLE void tapped(QObject* window) const;
     Q_INVOKABLE int moving() const;
     Q_INVOKABLE int motionFrames() const;
     /// Siehe ScorePage::within und ScorePage::restAt.

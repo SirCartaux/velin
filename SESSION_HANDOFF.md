@@ -4,6 +4,8 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Fehler behoben: Haltebögen an Schrägstrichen wurden nicht gezeichnet, enge Haltebögen waren kaum zu sehen (DEC-0137). Test `short_ties_stay_visible`.
+- Titelzeile und Werkzeugleiste sind eins (DEC-0136): `Top.mm`, Fenstertest `mergesTheTitleBar`.
 - Fehler behoben: Mit Pfeiltasten bewegte Vorschläge verloren ihre Auswahl, weil `renamed()` sie wie Notenköpfe umbenannte. Vorschläge lassen sich kopieren, ausschneiden und an andere Noten einsetzen (DEC-0135). Tests `grace_notes_go_to_another_note` und `movesRestsAndGraces`.
 - Animationen auf dem Blatt und in der Oberfläche (DEC-0133): `Motion.cpp`, `Stage.cpp`, Fenstertest `movesWithLife`. Gemessen auf Metal (M1 Pro, 3024 × 1964, nur die Bewegungsschicht, -O2): 700 Teile im Mittel 2,6 bis 2,8 ms je Bild, 95 % unter 6 ms, einzelne Ausreißer bis 16 ms.
 - Akkordsymbole klingen beim Anklicken und nach der Eingabe (DEC-0134): Kerntest `a_symbol_sounds_alone_as_in_the_accompaniment`, Fenstertest `hearsChordSymbols`.

@@ -220,6 +220,12 @@ Window {
     readonly property int brokenLock: seamless ? -1:stateData.bars.findIndex((b,i)=>i>0 && b.wrap==="keep" && b.first)
     onBrokenLockChanged: if(brokenLock>0)Qt.callLater(()=>{if(brokenLock>0)warning=root.fill(qsTr("Die gesperrte Zeile ist zu eng und bricht vor Takt %1 um. Kleinere Noten schaffen Platz (/seite)."),(stateData.bars[brokenLock].number || brokenLock+1))})
     function lensOf(part,written) { return {op:"lens",part:part,written:written,single:restsSingle,endless:viewMode===3,flow:viewMode===4 ? flowWidth:null} }
+    // Die Fensterknöpfe stehen in der obersten Leiste. Im Vollbild gibt es
+    // keine, dann rückt sie wieder an den Rand.
+    property real knobs: 0
+    readonly property real knobsShown: visibility===Window.FullScreen ? 0:knobs
+    readonly property bool unsaved: !!stateData.dirty
+    onUnsavedChanged: velinBridge.edited(root,unsaved)
     // Vollbild und zurück zum vorigen Fenstermaß.
     property var windowed: null
     function toggleFull() {
@@ -2791,6 +2797,7 @@ Window {
         padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; keymap=({}); chordHabit=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
     }
     Component.onCompleted: {
+        knobs=velinBridge.fuse(root)
         velinBridge.attachPage(sheet)
         systemStrong=velinBridge.systemContrast()
         velinBridge.frameChoice(strong)
@@ -7748,8 +7755,25 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     component Divider: Rectangle { width: 1; height: 20; y: 6; color: root.separator }
     Rectangle {
         width: parent.width; height: 100; color: root.surface
+        // Freie Stellen der Leiste bewegen das Fenster wie eine Titelzeile.
+        Item {
+            objectName: "topGrip"
+            anchors.fill: parent; enabled: root.knobsShown>0
+            DragHandler { target: null; onActiveChanged: if(active)root.startSystemMove() }
+            TapHandler { onDoubleTapped: velinBridge.tapped(root) }
+        }
+        Text {
+            objectName: "topName"
+            x: fileTools.x+fileTools.width+14; y: 10; height: 32; width: playTools.x-14-x
+            visible: root.knobsShown>0 && width>=60
+            text: root.name; elide: Text.ElideMiddle; verticalAlignment: Text.AlignVCenter
+            color: root.muted; font.pixelSize: 13
+        }
         Row {
-            x: 12; y: 10; spacing: 4
+            id: fileTools
+            objectName: "fileTools"
+            x: Math.max(12,root.knobsShown); y: 10; spacing: 4
+            Behavior on x { enabled: root.ready && !root.reduce; NumberAnimation { duration: root.swift(210); easing.type: Easing.OutCubic } }
             Tool { sign:"new"; text: qsTr("Neu"); hint:root.tip("new",qsTr("Neu")); onClicked: root.guard("new") }
             Tool {
                 objectName: "openButton"; sign:"open"; lists:true
@@ -7781,7 +7805,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Tool { visible: !root.proof; sign:"redo"; text:qsTr("Wiederholen"); hint:root.tip("redo",qsTr("Wiederholen")); enabled: !!root.stateData.redo; onClicked: root.send({op:"redo"}) }
         }
         Row {
-            anchors.horizontalCenter: parent.horizontalCenter
+            id: playTools
+            objectName: "playTools"
+            // In der Mitte, solange links genug Platz bleibt.
+            x: Math.max(Math.round((parent.width-width)/2),fileTools.x+fileTools.width+12)
             y: 10; spacing: 4
             Tool { text: "|◀"; hint: qsTr("An den Anfang"); onClicked: {root.stopPlayback();root.slot=0;root.keepVisible()} }
             Tool { text: root.playing && !root.paused ? "Ⅱ":"▶"; hint:qsTr("Wiedergabe oder Pause (Leertaste)"); enabled:!root.proof; primary:true; width:36; onClicked: root.play(false) }
@@ -7868,6 +7895,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
         }
         Row {
+            id: viewTools
+            objectName: "viewTools"
             anchors.right: parent.right; anchors.rightMargin: 12; y: 10; spacing: 4
             Tool { tag:"theme"; sign:root.dark ? "sun":"moon"; visible:root.shows(tag); text: root.dark ? qsTr("Hell"):qsTr("Dunkel"); hint:root.dark ? qsTr("Helle Oberfläche"):qsTr("Dunkle Oberfläche"); onClicked: root.fadeOver(()=>{root.scheme=root.dark ? "light":"dark"}) }
             Divider {}

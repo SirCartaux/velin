@@ -1117,6 +1117,14 @@ Das Vorhören nimmt dieselben Töne wie die Begleitung (`chords::tones`), also a
 
 Einzeln gewählte Vorschläge liegen in derselben Zwischenablage wie Zeichen (`loan.rs`). Am Ziel ersetzen sie die kleinen Noten auf derselben Seite der Note. Der Klang bleibt gleich, auch auf transponierenden Instrumenten. Im Schlagwerk wiederholt der Vorschlag den Schlag seiner neuen Note, zwischen Schlagwerk und anderen Instrumenten geht er nicht.
 
+## DEC-0136: Fensterknöpfe in der Werkzeugleiste
+
+Qt 6.8 kann den Inhalt nicht selbst unter die Titelzeile legen. `Top.mm` stellt deshalb das Fenster auf Inhalt in voller Größe und gibt ihm eine leere Werkzeugleiste. macOS macht die Titelzeile damit so hoch wie unsere Leiste und setzt die Knöpfe von selbst in deren Mitte. Im Vollbild läge diese Leiste über dem Inhalt, dort fehlt sie und unsere Werkzeuge rücken an den Rand. Auf anderen Systemen bleibt die gewohnte Titelzeile.
+
+## DEC-0137: Enge Haltebögen reichen von Mitte zu Mitte
+
+Zwischen zwei nahen Köpfen bleibt weniger als ein Linienabstand Platz. Ist die Lücke kleiner als 1,8 Linienabstände, setzt der äußere Bogen über oder unter den Köpfen an statt dazwischen. Die Abstände der Noten ändern sich nicht, damit bestehende Stücke ihren Umbruch behalten. Innere Bögen im Akkord bleiben zwischen den Köpfen, weil sie sonst die Nachbartöne träfen. Ein Schrägstrich zeigt für alle gehaltenen Töne einen Bogen. Bisher fiel er ganz weg, obwohl er zu hören war.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -591,8 +591,19 @@ pub(super) fn dress(event: &Event, entry: &mut Entry) {
         entry.heads = vec![(0, 0)];
         entry.faces = vec![(0, slant(event))];
         entry.shows = vec![(0, Show::Never)];
-        entry.ties.clear();
-        entry.held.clear();
+        // Der Schrägstrich steht für den ganzen Griff, ein Bogen genügt.
+        for list in [&mut entry.ties, &mut entry.held, &mut entry.entering] {
+            if !list.is_empty() {
+                *list = vec![0];
+            }
+        }
+        for leaving in [true, false] {
+            let mut first = true;
+            entry
+                .bows
+                .retain(|b| b.leaving != leaving || std::mem::take(&mut first));
+        }
+        entry.bows.iter_mut().for_each(|b| b.step = 0);
         entry.fingers.clear();
         entry.bare |= look.slash == SlashLook::Beat;
         entry.stem = entry.stem.or(Some(true));
@@ -1010,6 +1021,40 @@ mod tests {
         assert_ne!(at(8)["value"], at(0)["value"]);
     }
     /// Der gewählte Griff gehört zu seinem Akkordsymbol, auch in der Ablage.
+    /// Auch zwischen engen Noten und Schrägstrichen bleibt jeder Haltebogen
+    /// sichtbar. Ein Griff aus vielen Tönen zeigt nur einen.
+    #[test]
+    fn short_ties_stay_visible() {
+        let mut e = band(&["flute", "guitar-steel", "guitar-nylon-tablature"]);
+        let short = E / 2;
+        for staff in 0..3 {
+            for i in 0..16 {
+                let op = if staff == 0 { "insert" } else { "strum" };
+                let wish = json!({"op":op,"staff":staff,"slot":i * short,"pitch":2,"length":-4});
+                ok(&mut e, wish);
+            }
+            for i in [0, 3, 9, 12] {
+                let tie = json!({"op":"tie","staff":staff,"slot":i * short,"length":-4,
+                    "dotted":false});
+                ok(&mut e, tie);
+            }
+        }
+        let state = ok(&mut e, json!({"op":"state"}));
+        let bars = state["bars"].as_array().unwrap().len();
+        for staff in 0..3 {
+            let curves = state["plans"][staff * bars]["curves"].as_array().unwrap();
+            assert_eq!(curves.len(), 4, "{staff}");
+            for curve in curves {
+                let at = |i: usize| curve[i].as_f64().unwrap();
+                assert!(
+                    at(1) - at(0) >= 1.4 && at(3).abs() >= 0.6,
+                    "{staff}: {curve}"
+                );
+            }
+        }
+        // Der Bogen am Schrägstrich lässt sich wie jeder andere anfassen.
+        assert_eq!(state["plans"][bars]["bows"].as_array().unwrap().len(), 4);
+    }
     /// Vorgehört klingt ein Symbol in den Tönen der Begleitung, aber mit dem
     /// Instrument seiner Zeile.
     #[test]

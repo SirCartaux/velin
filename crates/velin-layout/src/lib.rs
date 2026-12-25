@@ -629,6 +629,8 @@ struct Demand {
 const TURN: f64 = 24.;
 /// Room of a repeat sign, in page units.
 const GATE: f64 = 16.;
+/// A tie shorter than this between two heads runs from middle to middle.
+const NARROW: f64 = 1.8;
 /// Notehead with its minimum distance, in page units.
 const HEAD: f64 = 13.;
 /// Natural width of an eighth in dense systems.
@@ -2099,7 +2101,7 @@ impl Plan {
             .push((snap(x), snap(y), snap(end_x), snap(end_y), snap(w)));
     }
     fn curve(&mut self, x: f64, end: f64, y: f64, up: bool) {
-        let height = (0.12 * (end - x)).clamp(0.5, 1.5);
+        let height = (0.12 * (end - x)).clamp(0.6, 1.5);
         self.curves.push((
             snap(x),
             snap(end),
@@ -2256,7 +2258,10 @@ impl Plan {
                 let mut own = event.bows.iter();
                 own.find(|b| b.step == step && b.leaving == leaving)
             };
-            let height = |above| event.rule.y(step) + if above { -0.65 } else { 0.65 };
+            // Schrägstriche sind höher als Köpfe, der Bogen läuft außen vorbei.
+            let slash = event.face(step) == Face::Slash;
+            let far = if slash { 1.35 } else { 0.65 };
+            let height = |above| event.rule.y(step) + if above { -far } else { far };
             let entering = own(false).and_then(|b| b.above).unwrap_or(above);
             let bow = own(true);
             let above = bow.and_then(|b| b.above).unwrap_or(above);
@@ -2267,10 +2272,21 @@ impl Plan {
                 } else {
                     bar.after / SPACE - origin - if bar.after > bar.right { 0.1 } else { 0.3 }
                 };
+                let wall = event.end() >= bar.ticks && bar.after <= bar.right;
+                let outside = |by: f64| y + if above { -by } else { by };
+                let from = x + event.broad() + 0.1;
+                let outer = if above { i == 0 } else { i + 1 == count };
                 let (from, end, y) = match event.rule.tab {
+                    _ if slash => (x + 0.8, end + if wall { 0. } else { 0.9 }, y),
                     // Von Zahl zu Zahl, knapp darüber oder darunter.
-                    Some(_) => (x + 0.75, end + 0.45, y + if above { -0.2 } else { 0.2 }),
-                    None => (x + event.broad() + 0.1, end, y),
+                    Some(_) => (x + 0.75, end + 0.45, outside(0.2)),
+                    // Im engen Spalt zwischen zwei Köpfen wäre er kaum zu
+                    // sehen, dann reicht er von Mitte zu Mitte.
+                    None if end - from < NARROW && outer && !wall => {
+                        let clear = if above == up { from } else { x + 0.6 };
+                        (clear, end + 0.7, outside(0.3))
+                    }
+                    None => (from, end, y),
                 };
                 self.curve(from, end.max(from + 0.8), y, above);
                 if let Some(bow) = bow {
