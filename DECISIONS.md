@@ -1157,6 +1157,10 @@ Köpfe stehen mindestens 15 statt 13 Einheiten auseinander, eine Achtel nimmt si
 
 Ein Klick auf die Notenlinien neben den Noten wählt den ganzen Takt dieser Zeile (`takeBar`). Ein Klick außerhalb der Linien, neben das Blatt oder ein Rechteck um nichts löst die Auswahl ganz (`idle`, `nothing`). Die angeklickte Stelle bleibt für Schreiben, Einsetzen und Wiedergabe gemerkt und steht in der Statuszeile. Änderungen an Noten weist `send` ohne Auswahl ab, damit nie eine unsichtbar gewählte Note betroffen ist. Knapp neben einem Kopf gilt weiter als getroffen.
 
+## DEC-0146: Änderungen gelten allem Gewählten
+
+Bisher verwarf eine einzige unpassende Stelle die ganze Änderung, und viele Befehle trafen nur die Note am Cursor. `spread` wendet jede Stelle für sich an, als ein Schritt: Was passt, geschieht, der Rest wird mit Grund gemeldet. Erst wenn nichts passt, ist es ein Fehler. Gabeln, Linien und Bögen spannen sich einmal über die Auswahl, Dynamik steht je Instrument und Stelle einmal, ein Tempo nur an der ersten. Verschieben und Transponieren bleiben ganz oder gar nicht (`each`), damit Akkorde nicht auseinanderfallen. Gründe erscheinen zusätzlich als kleine Meldung unten rechts.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

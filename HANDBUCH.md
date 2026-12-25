@@ -109,6 +109,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `Export` | Jetzt auch FLAC mit 24 oder 16 Bit und AAC. |
 | ⇧-Klick in eine andere Zeile, `⌥⇧↓`, `⌘A` | Wählt einen Bereich über mehrere Zeilen. Kopieren, Einsetzen, Löschen, Transponieren und Zeichen gelten für alles darin. |
 | ⌘-Klick auf Noten oder Zeichen | Sammelt einzelne Noten und Zeichen für eine gemeinsame Änderung. |
+| Mehreres gewählt, dann `/`, Palette oder Taste | Die Änderung gilt überall, wo sie passt: Zeichen, Dynamik, Vorzeichen, Haltebögen, Teilungen, Notenbild, Intervalle, Texte. Gabeln, Linien und Bögen spannen sich einmal über die Auswahl. |
+| Kleine Meldung unten rechts | Nennt, was nicht ging oder nur an einem Teil der Stellen, mit Grund. Klick schließt sie, sonst geht sie von selbst. |
 | ⌥-Klick | Erreicht der Reihe nach alle Elemente, die übereinander liegen. |
 | `Eigenschaften`, `Auswahl ▾` | Ganzer Akkord, Ähnliche, Alles und Zeichen auf eine Höhe. |
 | `Eigenschaften`, `Filter ▾` | Lässt beim Kopieren Stimmen, Liedtext, Dynamik oder Noten aus. `Nur Zeichen übertragen` kopiert Artikulationen allein. |

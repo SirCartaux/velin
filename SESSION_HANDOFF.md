@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Mehrfachbearbeitung: `editor/spread.rs`, in `Main.qml` `sendAll(list,true)`, `utter`, `inscribe`, `chosenEvents`, `chosenRuns`. Meldung: `fail()` und `alertCard`. Tests `many_places_change_at_once_and_the_rest_is_told` und `editsEverythingChosen`.
 - Leere Auswahl: `idle`, `nothing`, `letGo`, `takeUp`, `noteOps` und `sheet.bare` in `Main.qml`. Test `clicksIntoNothing`.
 - Duplizieren: Filter `words` und Feld `whole` in `block.rs`, `doubleUp(whole)` in `Main.qml`. Test `duplicating_leaves_words_behind_unless_all_is_wanted`.
 - Notenabstand: `leaning`, `demand` und `calm` in `velin-layout`. Der Test `close_chords_leave_their_neighbours_alone` prüft enge Akkorde in beiden Halsrichtungen.

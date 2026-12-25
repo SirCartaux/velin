@@ -61,6 +61,7 @@ mod signs;
 mod sounds;
 mod spaces;
 mod spans;
+mod spread;
 #[cfg(test)]
 mod strings_tests;
 mod strokes;
@@ -257,6 +258,10 @@ enum Request {
     Stick(loan::Stick),
     /// Dieselbe Änderung an vielen Stellen, als ein Schritt.
     Each {
+        list: Vec<Value>,
+    },
+    /// Wie `each`, aber was an einer Stelle nicht passt, bleibt dort weg.
+    Spread {
         list: Vec<Value>,
     },
     /// Alle Werkangaben samt eigenen Feldern, zum Lesen und Ändern.
@@ -661,6 +666,23 @@ fn execute_visible(
     Ok(())
 }
 
+impl Request {
+    /// Lässt sich diese Änderung mit anderen zu einem Schritt verbinden?
+    fn joins(&self) -> bool {
+        !matches!(
+            self,
+            Self::Undo
+                | Self::Redo
+                | Self::Save { .. }
+                | Self::Open { .. }
+                | Self::Create { .. }
+                | Self::Restore { .. }
+                | Self::Each { .. }
+                | Self::Spread { .. }
+        )
+    }
+}
+
 pub(crate) struct Editor {
     clipboard: Option<velin_command::PianoClip>,
     /// Kopierter Bereich über mehrere Zeilen, er löst die Phrase ab.
@@ -1003,6 +1025,7 @@ impl Editor {
                 }
             }
             Request::Each { list } => self.each(list)?,
+            Request::Spread { list } => drop(self.spread(list)?),
             Request::Details(wish) => files::describe(&mut self.session, &wish)?,
             Request::Restore { index } => self.restore(index)?,
             Request::Style { path } => {
@@ -1359,6 +1382,12 @@ impl Editor {
                 self.layout.clear();
                 self.book = None;
                 return Ok(view::Reply::View(Value::Null));
+            }
+            Request::Spread { list } => {
+                let before = self.session.revision().get();
+                let told = self.spread(list)?;
+                self.track(recovery::Effect::Edit, before);
+                return Ok(view::Reply::View(told));
             }
             Request::Lyrics(text) => {
                 let before = self.session.revision().get();

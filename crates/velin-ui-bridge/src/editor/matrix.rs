@@ -1784,6 +1784,99 @@ fn duplicating_brings_every_sign_along() {
     );
     assert_eq!(found(&mut e, "again").len(), 2);
 }
+/// Eine Änderung an vielen Stellen gilt überall, wo sie passt.
+#[test]
+fn many_places_change_at_once_and_the_rest_is_told() {
+    let mut e = new(2, "4/4", &["flute", "piano"]);
+    // Oben einzelne Töne, darunter Akkorde und dazwischen ein einzelner.
+    for beat in 0..4 {
+        put(&mut e, 0, beat * Q, beat as i64, -2);
+        put(&mut e, 1, beat * Q, 2, -2);
+        if beat != 2 {
+            put(&mut e, 1, beat * Q, 4, -2);
+        }
+    }
+    let at = |staff: usize, slot: usize, text: &str| json!({"op":"expression","staff":staff,"voice":0,"slot":slot,"end":null,"text":text});
+    let spread = |list: Vec<Value>| json!({"op":"spread","list":list});
+    let signs = |e: &mut Editor, staff: usize, name: &str| -> Vec<usize> {
+        let all = state(e)["events"].as_array().unwrap().clone();
+        let own = all.into_iter().filter(|e| e["staff"] == staff);
+        own.filter(|e| {
+            let signs = e["signs"].as_array().cloned().unwrap_or_default();
+            signs.iter().any(|s| s == name)
+        })
+        .map(|e| e["slot"].as_u64().unwrap() as usize / Q)
+        .collect()
+    };
+    let both = |text: &str| -> Vec<Value> {
+        let all = (0..2).flat_map(|staff| (0..4).map(move |beat| (staff, beat * Q)));
+        all.map(|(staff, slot)| at(staff, slot, text)).collect()
+    };
+    // Zwei Zeilen gewählt: Die Akkorde bekommen ihr Arpeggio, der Rest wird
+    // gemeldet, und ein Schritt nimmt alles zurück.
+    let steps = e.session.undo_len();
+    let reply = ok(&mut e, spread(both("arpeggio")));
+    assert_eq!(signs(&mut e, 1, "arpeggio"), [0, 1, 3]);
+    assert_eq!(reply["selection"]["skipped"], 5);
+    assert_eq!(reply["selection"]["of"], 8);
+    let why = reply["selection"]["why"].as_str().unwrap();
+    assert_eq!(why, "Ein Arpeggio braucht einen Akkord.");
+    assert_eq!(e.session.undo_len(), steps + 1);
+    ok(&mut e, json!({"op":"undo"}));
+    assert!(signs(&mut e, 1, "arpeggio").is_empty());
+    // Hat es einer schon, bekommen es die anderen dazu. Danach geht es weg.
+    ok(&mut e, at(1, Q, "arpeggio"));
+    ok(&mut e, spread(both("arpeggio")));
+    assert_eq!(signs(&mut e, 1, "arpeggio"), [0, 1, 3]);
+    ok(&mut e, spread(both("arpeggio")));
+    assert!(signs(&mut e, 1, "arpeggio").is_empty());
+    // Passt es nirgends, bleibt alles stehen, mit Begründung.
+    let steps = e.session.undo_len();
+    let list: Vec<_> = (0..4).map(|b| at(0, b * Q, "arpeggio")).collect();
+    let reply = e.request(spread(list).to_string().as_bytes());
+    assert_eq!(reply["error"], "Ein Arpeggio braucht einen Akkord.");
+    assert_eq!(e.session.undo_len(), steps);
+
+    // Dynamik steht je Instrument und Stelle einmal.
+    ok(
+        &mut e,
+        spread(vec![at(1, 0, "mf"), at(2, 0, "mf"), at(0, 0, "mf")]),
+    );
+    assert_eq!(found(&mut e, "dynamic").len(), 2);
+    // Eine Gabel, ein Pedal und ein Bogen spannen sich über die Auswahl.
+    let row = |staff: usize, text: &str| -> Vec<Value> {
+        (0..4).map(|b| at(staff, b * Q, text)).collect()
+    };
+    ok(&mut e, spread(row(0, "cresc")));
+    let wedges = found(&mut e, "hairpin");
+    assert_eq!(wedges.len(), 1, "{wedges:?}");
+    assert_eq!(wedges[0]["slot"], 0);
+    assert!(wedges[0]["end"].as_u64().unwrap() as usize >= 3 * Q);
+    ok(&mut e, spread(row(0, "bogen")));
+    assert_eq!(found(&mut e, "slur").len(), 1);
+    // Ein Tempo steht nur einmal.
+    ok(&mut e, spread(both("allegro")));
+    assert_eq!(found(&mut e, "tempo").len(), 1);
+
+    // Haltebögen, Vorzeichen und Teilungen gehen ebenso.
+    let ties =
+        (0..4).map(|b| json!({"op":"tie","staff":1,"voice":0,"slot":b * Q,"length":-2,"dotted":0}));
+    ok(&mut e, spread(ties.collect()));
+    let tied = |e: &mut Editor| {
+        let all = state(e)["events"].as_array().unwrap().clone();
+        let own = all.iter().filter(|e| e["staff"] == 1 && e["tied"] == true);
+        own.count()
+    };
+    assert_eq!(tied(&mut e), 3);
+    let raise = (0..4).map(
+        |b| json!({"op":"move","staff":0,"voice":0,"slot":b * Q,"pitch":b,"delta":0,"alter":1}),
+    );
+    ok(&mut e, spread(raise.collect()));
+    let all = state(&mut e)["events"].as_array().unwrap().clone();
+    let own = all.iter().filter(|e| e["staff"] == 0);
+    assert!(own.clone().count() >= 4);
+    assert!(own.take(4).all(|e| e["alterations"] == json!([1])));
+}
 /// ⌘D schreibt Noten ohne alles Geschriebene, ⇧⌘D wirklich alles.
 #[test]
 fn duplicating_leaves_words_behind_unless_all_is_wanted() {

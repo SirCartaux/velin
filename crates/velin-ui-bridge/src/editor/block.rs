@@ -497,19 +497,7 @@ impl Editor {
             .into_iter()
             .map(|own| Ok(serde_json::from_value(self.translate_value(own)?)?))
             .collect::<Result<_>>()?;
-        let plain = |r: &Request| {
-            !matches!(
-                r,
-                Request::Undo
-                    | Request::Redo
-                    | Request::Save { .. }
-                    | Request::Open { .. }
-                    | Request::Create { .. }
-                    | Request::Restore { .. }
-                    | Request::Each { .. }
-            )
-        };
-        if !all.iter().all(plain) {
+        if !all.iter().all(Request::joins) {
             return Err("Das lässt sich nicht zusammenfassen.".into());
         }
         let marks = &self.session.document().scores[0].marks;

@@ -104,7 +104,7 @@ Window {
     function tabRhythm(on) { send({op:"rule",staff:staff,slot:0,last:stateData.end-1,rhythm:on}) }
     function pickString(by) { stringAt=Math.max(1,Math.min(strung.open.length,stringAt+by)) }
     function pressFret(tick,number,length_,dots) {
-        if(tick>=stateData.end){warning=qsTr("Ende des Stücks");return false}
+        if(tick>=stateData.end){fail(qsTr("Ende des Stücks"));return false}
         const own=eventAt(staff,voice,tick)
         if(!send({op:"fret",staff:staff,voice:voice,slot:tick,string:number,length:own ? own.length:length,dotted:own ? own.dotted:dotted,tuplet:!own && triplet ? ratio:null,fret:length_}))return false
         if(preview)warning=velinBridge.play(tick,1,staff)
@@ -122,7 +122,7 @@ Window {
             return
         }
         const tick=slot, number=!writing && chosenPlace ? chosenPlace[0]:stringAt
-        if(!writing && !selected){warning=qsTr("Mit N beginnst du zu schreiben. Ziffern sind Bünde.");return}
+        if(!writing && !selected){fail(qsTr("Mit N beginnst du zu schreiben. Ziffern sind Bünde."));return}
         if(writing && rest){writeAt(staff,slot,0,true,true);return}
         if(!pressFret(tick,number,digit))return
         stringAt=number
@@ -137,10 +137,10 @@ Window {
     // werden gewählte Noten zu Schrägstrichen und wieder zu Noten.
     function strum() {
         if(proof)return
-        if(kit){warning=qsTr("Schrägstriche stehen in Zeilen mit Tonhöhen.");return}
+        if(kit){fail(qsTr("Schrägstriche stehen in Zeilen mit Tonhöhen."));return}
         const own=eventAt(staff,voice,slot), notes=!!own && own.pitches.length>0
         if(!writing && (notes || many || rangeEnd>slot)){dress("slash",{slash:lookOf("slash")==="none" ? "rhythm":"none"});return}
-        if(slot>=stateData.end){warning=qsTr("Ende des Stücks");return}
+        if(slot>=stateData.end){fail(qsTr("Ende des Stücks"));return}
         const tick=slot, keep=notes || !!own && own.triplet
         if(!send({op:"strum",staff:staff,voice:voice,slot:tick,length:keep ? own.length:length,dotted:keep ? own.dotted:dotted,tuplet:!keep && triplet ? ratio:null}))return
         muteSlash=preview
@@ -149,7 +149,7 @@ Window {
         keepVisible()
     }
     function shiftString(by) {
-        if(chosenPitch===null){warning=qsTr("Wähle zuerst eine Note.");return}
+        if(chosenPitch===null){fail(qsTr("Wähle zuerst eine Note."));return}
         if(send({op:"string",staff:staff,voice:voice,slot:slot,pitch:chosenPitch,by:by}) && chosenPlace)stringAt=chosenPlace[0]
     }
     // Tasten einer Tabulatur. Was hier nicht steht, wirkt wie überall.
@@ -184,6 +184,12 @@ Window {
             command("tabulatur")
             if(!strung || name.trim()==="tabulatur")return !warning
         }
+        if(many){
+            const first={}
+            for(const l of lanes(false))first[l.staff]=Math.min(first[l.staff] ?? l.slot,l.slot)
+            const list=Object.keys(first).map(l=>({op:"clef",staff:Number(l),slot:first[l],text:name}))
+            if(list.length)return sendAll(list,true)
+        }
         return send({op:"clef",staff:staff,slot:slot,text:name})
     }
     // Ein Auszug fasst leere Takte zusammen, beim Schreiben stehen sie einzeln.
@@ -192,14 +198,14 @@ Window {
     function unfold(change) { if(gathers)send(Object.assign({op:"unfold"},change)) }
     // Schreibt über die gewählten Takte das Zeichen für ihre Vorgänger.
     function repeatBars(bars) {
-        const own=region(), hold=slot
+        const own=picked.length && pickedRegion() || region(), hold=slot
         if(!send({op:"again",staff:own.staff,to:own.to,slot:own.slot,end:own.end,bars:bars}))return false
         slot=hold
         warning=bars===0 ? qsTr("Taktwiederholung entfernt."):bars===1 ? qsTr("Wiederholt den Takt davor."):root.fill(qsTr("Wiederholt die %1 Takte davor."),(bars===2 ? qsTr("zwei"):qsTr("vier")))
         return true
     }
     function breakRest() {
-        if(!gathers){warning=qsTr("Mehrtaktpausen gibt es nur im Auszug.");return false}
+        if(!gathers){fail(qsTr("Mehrtaktpausen gibt es nur im Auszug."));return false}
         return send({op:"restbreak",staff:staff,slot:slot})
     }
     // Ansichten ohne Seiten: eine Endloszeile oder fließende Zeilen.
@@ -328,7 +334,7 @@ Window {
     // Derselbe Ton noch einmal daneben, wie im Chorsatz für zwei Stimmen.
     function unison() {
         const own=signed
-        if(!own || rangeEnd>slot || many){warning=qsTr("Wähle zuerst einen einzelnen Ton.");return}
+        if(!own || rangeEnd>slot || many){fail(qsTr("Wähle zuerst einen einzelnen Ton."));return}
         const tone=own.pitches.reduce((a,b)=>Math.abs(b-step)<Math.abs(a-step) ? b:a)
         if(!send({op:"unison",staff:staff,voice:voice,slot:own.slot,pitch:tone}))return
         step=tone
@@ -339,7 +345,7 @@ Window {
     }
     // Ein gehaltener Ton löst sich aus seiner Bindung und bewegt sich allein.
     function partNote(delta) {
-        if(chosenPitch===null || rangeEnd>slot || many){warning=qsTr("Wähle zuerst einen einzelnen Ton.");return}
+        if(chosenPitch===null || rangeEnd>slot || many){fail(qsTr("Wähle zuerst einen einzelnen Ton."));return}
         const goal=chosenPitch+delta
         if(!send({op:"nudge",staff:staff,voice:voice,slot:slot,last:slot,pitch:chosenPitch,head:chosenHead,steps:delta,down:delta<0,alone:true}))return
         step=goal
@@ -348,6 +354,16 @@ Window {
     }
     property var accidental: null
     function alter(value) {
+        if(several){
+            const only=picked.length ? lanesOf(true,true):[]
+            const list=chosenEvents().reduce((all,e)=>{
+                const own=only.filter(l=>l.staff===e.staff && l.voice===e.voice && l.slot===e.slot).map(l=>l.pitch)
+                const tones=own.length && own.every(p=>p!==undefined && p!==null) ? own:e.pitches
+                return all.concat([...new Set(tones)].map(p=>({op:"move",staff:e.staff,voice:e.voice,slot:e.slot,pitch:p,delta:0,alter:value})))
+            },[])
+            sendAll(list,true)
+            return
+        }
         if(writing || chosenPitch===null) { writing=true; accidental=accidental===value ? null:value }
         else send({op:"move",staff:staff,voice:voice,slot:slot,pitch:chosenPitch,delta:0,alter:value})
     }
@@ -407,7 +423,7 @@ Window {
             return
         }
         const some=picked.length ? pickedRegion():null
-        if(chosenPart || picked.length && !some){warning=qsTr("Wähle Noten oder einen Bereich zum Duplizieren.");return}
+        if(chosenPart || picked.length && !some){fail(qsTr("Wähle Noten oder einen Bereich zum Duplizieren."));return}
         if(some){
             // Einzeln Gewähltes steht danach dahinter und ist dort wieder gewählt.
             const span=some.end-some.slot, names=[...new Set(some.only.map(o=>["note",o[0],o[1],o[2]+span].join("/")))]
@@ -419,7 +435,7 @@ Window {
             return
         }
         const r=region(), span=r.end-r.slot, hold=block, last=rangeEnd
-        if(!block && !selected && rangeEnd<=slot){warning=qsTr("Wähle eine Note oder Pause.");return}
+        if(!block && !selected && rangeEnd<=slot){fail(qsTr("Wähle eine Note oder Pause."));return}
         if(!send(Object.assign({op:"block",action:"double",whole:!!whole,skip:whole ? skipped():skipped().concat(["words"])},r)))return
         writing=false
         if(hold){
@@ -435,7 +451,7 @@ Window {
     function takeBlock(action) {
         const own=picked.length ? pickedRegion():null, names=picked
         if(picked.length){
-            if(!own){warning=qsTr("Wähle auch Noten, dann kommt alles zusammen mit.");return}
+            if(!own){fail(qsTr("Wähle auch Noten, dann kommt alles zusammen mit."));return}
             if(!send(Object.assign({op:"block",action:action,skip:skip},own)))return
             if(action==="copy")picked=names
         }
@@ -501,7 +517,7 @@ Window {
     function closeUp() {
         const own=stateData.events.filter(e=>e.staff===staff && e.voice===voice && (e.slot===slot || e.slot+e.ticks===slot))
         const event=own.find(e=>e.slot<slot) || own[0]
-        if(!event){warning=qsTr("Vor der Marke steht nichts.");return}
+        if(!event){fail(qsTr("Vor der Marke steht nichts."));return}
         if(send({op:"trim",alone:true,staff:staff,voice:voice,slot:event.slot,end:event.slot+event.ticks})){slot=event.slot;keepVisible()}
     }
     // Ort und Inhalt der Marke in Worten, auch für VoiceOver.
@@ -651,7 +667,7 @@ Window {
     // Ein Taktstrich nimmt dem einen Takt Breite und gibt sie dem anderen.
     function moveWall(bar,dx) {
         const bars=stateData.bars, own=bars[bar], next=bars[bar+1]
-        if(!own || !next || next.row!==own.row){warning=qsTr("Hier endet die Zeile. Verschieben lassen sich die Taktstriche dazwischen.");return false}
+        if(!own || !next || next.row!==own.row){fail(qsTr("Hier endet die Zeile. Verschieben lassen sich die Taktstriche dazwischen."));return false}
         const wide=b=>Math.max(1,b.right-b.origin-24), now=b=>1+((stateData.placements["stretch/"+b.id] || [0])[0])/100
         const a=wide(own), b=wide(next), low=0.6, high=4
         // Beide Takte bleiben in den Grenzen, die der Kern erlaubt.
@@ -670,7 +686,7 @@ Window {
         if(!list.length && own && own.line)list.push({op:"barline",bar:bar,kind:"single"})
         const moved=[own,next].filter(b=>b && stateData.placements["stretch/"+b.id])
         if(!list.length)for(const b of moved)list.push({op:"room",kind:"bar",staff:0,voice:0,slot:b.start,last:null,to:0})
-        if(!list.length){warning=qsTr("Ein einfacher Taktstrich bleibt stehen. Unsichtbar wird er über die Palette „Taktstriche“.");return false}
+        if(!list.length){fail(qsTr("Ein einfacher Taktstrich bleibt stehen. Unsichtbar wird er über die Palette „Taktstriche“."));return false}
         return send(list.length===1 ? list[0]:{op:"each",list:list})
     }
     function dropStamp() {
@@ -680,17 +696,17 @@ Window {
         if(own.pos)idle=false
         const line=wallKind(own.item)
         if(line){
-            if(!own.wall){warning=qsTr("Lass den Strich auf einem Taktstrich los.");return}
+            if(!own.wall){fail(qsTr("Lass den Strich auf einem Taktstrich los."));return}
             const bar=own.wall.bar, before=stateData.bars[bar], after=stateData.bars[bar+1]
             // Ein zweites Mal gezogen bleibt das Zeichen stehen.
-            if(line==="open" && after && after.open || line==="close" && before && before.close || line==="both" && before && before.close && after && after.open){warning=qsTr("Das steht hier schon.");return}
+            if(line==="open" && after && after.open || line==="close" && before && before.close || line==="both" && before && before.close && after && after.open){fail(qsTr("Das steht hier schon."));return}
             writing=false; release(); choosePart("bar/"+(before ? before.id:"start"))
             stamp(own.item)
             return
         }
         if(own.keep){
             const [first,last]=barRange(), bars=stateData.bars
-            if(own.item.id==="repeatBars" && bars[last].close && (bars[first].open || first===0) && !bars.slice(first,last).some(b=>b.close)){warning=qsTr("Das steht hier schon.");return}
+            if(own.item.id==="repeatBars" && bars[last].close && (bars[first].open || first===0) && !bars.slice(first,last).some(b=>b.close)){fail(qsTr("Das steht hier schon."));return}
             writing=false; chosenPart=""
             stamp(own.item)
             return
@@ -800,14 +816,14 @@ Window {
     function isSpace(own) { return Object.keys(look_).every(k=>JSON.stringify(k==="tucked" ? own.look[k].slice().sort():own.look[k])===JSON.stringify(look_[k])) }
     function useSpace(name) {
         const own=spaces.find(s=>[s.name,qsTr(s.name)].some(n=>n.toLowerCase()===name.toLowerCase()))
-        if(!own){warning=qsTr("Diesen Arbeitsbereich gibt es nicht.");return false}
+        if(!own){fail(qsTr("Diesen Arbeitsbereich gibt es nicht."));return false}
         const l=own.look
         propertiesOpen=l.properties; mixerOpen=l.mixer; pagesOpen=l.overview; timeOpen=l.timeline; palettesOpen=l.palettes; viewMode=l.view; tucked=l.tucked
         area.forceActiveFocus()
         return true
     }
     function storeSpace(name) {
-        if(!name){warning=qsTr("Gib dem Arbeitsbereich einen Namen.");return false}
+        if(!name){fail(qsTr("Gib dem Arbeitsbereich einen Namen."));return false}
         ownSpaces=ownSpaces.filter(s=>s.name!==name).concat([{name:name,look:look_}])
         warning=root.fill(qsTr("Arbeitsbereich „%1“ gesichert."),name)
         return true
@@ -880,7 +896,7 @@ Window {
             return
         }
         const single=rangeEnd<=slot
-        if(writing ? !signed:chosenPitch===null){warning=qsTr("Wähle zuerst eine Note.");return}
+        if(writing ? !signed:chosenPitch===null){fail(qsTr("Wähle zuerst eine Note."));return}
         const at=writing ? signed.slot:slot
         const own=writing ? signed:selected, end=rangeEnd
         const head=single ? headOf(own,writing ? step:chosenPitch):-1, pitch=single ? own.pitches[head]:null
@@ -1009,7 +1025,7 @@ Window {
     }
     // Zeit und Zeile, auf Wunsch zugleich um Stufen höher, als ein Schritt.
     function shiftNotes(change,climb=0) {
-        if(!selected){warning=qsTr("Wähle zuerst eine Note oder einen Bereich.");return}
+        if(!selected){fail(qsTr("Wähle zuerst eine Note oder einen Bereich."));return}
         const own={staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)}, move=Object.assign({op:"shift"},own,change)
         const raise={op:"nudge",down:climb<0,steps:climb,pitch:rangeEnd>slot ? null:chosenPitch,head:rangeEnd>slot ? null:chosenHead}
         if(!send(climb ? {op:"each",list:[Object.assign(raise,own),move]}:move))return
@@ -1028,7 +1044,7 @@ Window {
             else release()
             return
         }
-        if(silence && !writing){warning=qsTr("Diese Pause füllt nur eine Lücke. Schreibe eine Note hinein.");return}
+        if(silence && !writing){fail(qsTr("Diese Pause füllt nur eine Lücke. Schreibe eine Note hinein."));return}
         if(writing && entry==="push" && !kit){closeUp();return}
         if(fresh && rangeEnd<=slot){
             const at=fresh.slot
@@ -1054,7 +1070,7 @@ Window {
         const first=slot
         if(stateData.clip && stateData.clip.staves && !(scale && stateData.clip.staves===1 && stateData.clip.voices===1)){
             const single=!block && stateData.clip.staves===1 && stateData.clip.voices===1
-            if(scale){warning=qsTr("Bereiche über mehrere Zeilen behalten ihre Dauer.");return}
+            if(scale){fail(qsTr("Bereiche über mehrere Zeilen behalten ihre Dauer."));return}
             const top=block ? block.from:staff, start=block ? block.slot:slot, rows=stateData.clip.staves, span=stateData.clip.ticks
             if(!send({op:"block",action:"paste",staff:top,slot:start,voice:single ? voice:null}))return
             if(single){
@@ -1250,6 +1266,28 @@ Window {
     function release() { if(block)block=null; if(picked.length)picked=[] }
     // Alles Gewählte je Zeile und Stimme mit erstem und letztem Einsatz.
     function lanes(sounding) { return lanesOf(sounding,false) }
+    // Mehr als ein Einsatz ist gewählt.
+    readonly property bool several: !writing && (many || rangeEnd>slot)
+    // Alle klingenden Einsätze der Auswahl.
+    function chosenEvents() {
+        const seen=new Set(), all=[]
+        for(const l of lanes(true))for(const e of stateData.events){
+            const key=[e.staff,e.voice,e.slot].join("/")
+            if(e.staff!==l.staff || e.voice!==l.voice || e.slot<l.slot || e.slot>l.last || !e.pitches.length || seen.has(key))continue
+            seen.add(key);all.push(e)
+        }
+        return all
+    }
+    // Zusammenhängend je Stimme, auch bei einzeln Gewähltem.
+    function chosenRuns() {
+        const found={}
+        for(const e of chosenEvents()){
+            const run=found[e.staff+"/"+e.voice]
+            if(run)run.last=Math.max(run.last,e.slot)
+            else found[e.staff+"/"+e.voice]={staff:e.staff,voice:e.voice,slot:e.slot,last:e.slot}
+        }
+        return Object.values(found)
+    }
     // `heads` nennt einzeln gewählte Köpfe, sonst zählt jeder Akkord einmal.
     function lanesOf(sounding,heads) {
         if(picked.length){
@@ -1316,12 +1354,15 @@ Window {
         dotted=Math.min(2,own.dotted)
     }
     onPickedChanged: Qt.callLater(followValue)
-    // Schickt viele Änderungen als einen Schritt, die Auswahl bleibt.
-    function sendAll(list) {
-        if(!list.length){warning=qsTr("In der Auswahl passt nichts dazu.");return false}
+    // Schickt viele Änderungen als einen Schritt, die Auswahl bleibt. Mit
+    // `fit` geschieht, was passt, und eine Meldung nennt den Rest.
+    function sendAll(list,fit=false) {
+        if(!list.length){fail(qsTr("In der Auswahl passt nichts dazu."));return false}
         const hold=[rangeEnd,block,picked]
-        if(!send(list.length===1 ? list[0]:{op:"each",list:list}))return false
+        if(!send(list.length===1 ? list[0]:{op:fit ? "spread":"each",list:list}))return false
         rangeEnd=hold[0];block=hold[1];picked=hold[2]
+        const told=fit && list.length>1 ? stateData.selection:null
+        if(told && told.skipped>0)fail(fill(qsTr("%1 von %2 Stellen blieben unverändert. %3"),told.skipped,told.of,qsTr(told.why)),true)
         return true
     }
     function blockTo(line,from,end) {
@@ -1416,7 +1457,7 @@ Window {
     onDragChanged: paintChoice()
     function paintChoice() { velinBridge.choose(chosenNotes,chosenParts,drag,breathes) }
     function pickChord() {
-        if(chosenPitch===null){warning=qsTr("Wähle zuerst einen Akkord.");return false}
+        if(chosenPitch===null){fail(qsTr("Wähle zuerst einen Akkord."));return false}
         block=null; rangeEnd=-1
         picked=[["note",staff,voice,slot].join("/")]
         warning=root.fill(qsTr("Ganzer Akkord mit %1%2"),selected.pitches.length,(selected.pitches.length===1 ? qsTr(" Ton."):qsTr(" Tönen.")))
@@ -1428,7 +1469,7 @@ Window {
         let names=[]
         if(m)names=stateData.marks.filter(o=>o.kind===m.kind && o.staff===m.staff && !o.all===!m.all && (o.text || "")===(m.text || "") && (o.value || "")===(m.value || "")).map(o=>"mark/"+o.id)
         else if(selected)names=stateData.events.filter(e=>e.staff===staff && e.voice===voice && e.length===selected.length && e.dotted===selected.dotted && !e.pitches.length===!selected.pitches.length).map(e=>["note",e.staff,e.voice,e.slot].join("/"))
-        else {warning=qsTr("Wähle zuerst eine Note oder ein Zeichen.");return false}
+        else {fail(qsTr("Wähle zuerst eine Note oder ein Zeichen."));return false}
         chosenPart=""; block=null; rangeEnd=-1
         picked=names
         warning=root.fill(qsTr("%1 gleiche gewählt."),names.length)
@@ -1437,7 +1478,7 @@ Window {
     // Zeichen einer Zeile stehen danach auf der Höhe des tiefsten.
     function alignPicked() {
         const own=pickedMarks.map(n=>stateData.marks.find(m=>"mark/"+m.id===n)).filter(m=>m && m.y!==undefined)
-        if(own.length<2){warning=qsTr("Wähle mit ⌘-Klick mindestens zwei Zeichen.");return false}
+        if(own.length<2){fail(qsTr("Wähle mit ⌘-Klick mindestens zwei Zeichen."));return false}
         const unit=28/300, list=[], groups={}
         for(const m of own){
             const at=stateData.placements["mark/"+m.id] || [0,0], key=rowOf(m.slot)+"/"+m.staff
@@ -1510,6 +1551,11 @@ Window {
     property int step: 0
     property real zoom: 1
     property string warning: ""
+    // Etwas ging nicht oder nur zum Teil: unten links und als kleine Meldung.
+    function fail(text,partly=false) {
+        warning=text
+        if(partly || !commands.visible)alertCard.say(qsTr(text))
+    }
     property bool preview: velinBridge.hasOutput()
     property bool playing: false
     // Es klingt gerade. Bearbeiten geht trotzdem, die Musik übernimmt es.
@@ -1814,7 +1860,7 @@ Window {
     function hearFile(path) {
         if(hearing || recording)return false
         if(proof || slot>=stateData.end){warning=proof ? qsTr("Zum Abhören verlasse die Druckansicht."):qsTr("Ende des Stücks");return false}
-        if(kit){warning=qsTr("Wähle eine Zeile mit Tonhöhen.");return false}
+        if(kit){fail(qsTr("Wähle eine Zeile mit Tonhöhen."));return false}
         stopPlayback()
         take=null
         hearing=true
@@ -1826,13 +1872,13 @@ Window {
         hearing=false
         const own=JSON.parse(text || "{}")
         if(own.error){warning=own.error;return}
-        if(!own.tones || !own.tones.length){warning=qsTr("In dieser Aufnahme ist keine Melodie zu erkennen.");return}
+        if(!own.tones || !own.tones.length){fail(qsTr("In dieser Aufnahme ist keine Melodie zu erkennen."));return}
         take={pulse:false,heard:own.tones,clear:own.clear,tempo:own.tempo,staff:staff,voice:voice,slot:slot,at:slot,tones:[],held:({}),written:false}
         paceHeard(1)
     }
     function paceHeard(factor) {
         const next=take.tempo*factor
-        if(next<20 || next>400){warning=qsTr("Das Tempo läge außerhalb von 20 bis 400.");return}
+        if(next<20 || next>400){fail(qsTr("Das Tempo läge außerhalb von 20 bis 400."));return}
         const old=[take.tempo,take.tones], first=take.heard[0][1], per=next/60*whole/4
         take.tempo=next
         take.tones=take.heard.map(t=>[t[0],take.slot+(t[1]-first)*per,take.slot+(t[2]-first)*per])
@@ -1990,6 +2036,11 @@ Window {
         const own=["note","bar"].includes(kind) ? null:roomOf(kind)
         // Ein neuer Raum beginnt beim jetzigen, damit der erste Schritt schon wirkt.
         if(!own && wish.by && ["under","over","exact"].includes(kind))wish={to:100*gapNow(kind==="over")+wish.by}
+        if(many && ["note","bar"].includes(kind)){
+            const runs=chosenRuns(), wide=runs.reduce((a,r)=>a ? Object.assign({},a,{slot:Math.min(a.slot,r.slot),last:Math.max(a.last,r.last)}):r,null)
+            const list=kind==="bar" ? (wide ? [wide]:[]):picked.length ? lanes(true):runs
+            if(list.length)return sendAll(list.map(l=>Object.assign({op:"room",kind:kind},l,{last:l.last>l.slot ? l.last:null},wish)),true)
+        }
         return send(Object.assign({op:"room",kind:kind,staff:staff,voice:voice,slot:own ? barStart(own.bar):slot,last:!own && rangeEnd>slot ? rangeEnd:null},wish))
     }
     readonly property var roomNow: ({note:selected ? (selected.room || 0)/100:0,
@@ -2005,10 +2056,26 @@ Window {
             const has=l=>{const signs=(eventAt(l.staff,l.voice,l.slot) || {}).signs || [];return (Acts.pairs[text] || [text]).every(s=>signs.includes(s))}
             // Fehlt das Zeichen irgendwo, kommt es nur dort hinzu.
             const list=picked.length && !own.every(has) ? own.filter(l=>!has(l)):own
-            return sendAll(list.map(l=>({op:"expression",staff:l.staff,voice:l.voice,slot:l.slot,end:l.last>l.slot ? l.last:null,text:text})))
+            return sendAll(list.map(l=>({op:"expression",staff:l.staff,voice:l.voice,slot:l.slot,end:l.last>l.slot ? l.last:null,text:text})),true)
         }
-        if(!signed){warning=qsTr("Wähle zuerst eine Note.");return false}
+        if(!signed){fail(qsTr("Wähle zuerst eine Note."));return false}
         return send({op:"expression",staff:staff,voice:voice,slot:signed.slot,end:rangeEnd>slot ? rangeEnd:null,string:writing ? null:bentString,text:text})
+    }
+    // Ein getippter Befehl gilt allem Gewählten.
+    function utter(text) {
+        if(many && lanes(true).length)return sign(text)
+        return send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,string:bentString,text:text})
+    }
+    // Derselbe Text an jeder gewählten Stelle, je Instrument einmal.
+    function inscribe(kind,text) {
+        const seen=new Set(), own=many && !["mark","score"].includes(kind) ? lanes(true):[]
+        const list=own.filter(l=>{
+            const key=(kind==="figures" ? "s"+l.staff:"i"+frame.staves[l.staff].instrument)+"/"+l.slot
+            if(seen.has(key))return false
+            seen.add(key)
+            return true
+        }).map(l=>({op:"text",kind:kind,staff:l.staff,slot:l.slot,text:text}))
+        return list.length ? sendAll(list,true):send({op:"text",kind:kind,staff:staff,slot:slot,text:text})
     }
     // Liedtext, Akkorde und Texte entstehen direkt an der Note.
     function editText(kind) {
@@ -2047,13 +2114,13 @@ Window {
     readonly property int turnBar: barOf(Math.min(slot,stateData.end-1))
     function breakAt(kind) {
         const bar=turnBar
-        if(bar<1){warning=qsTr("Vor dem ersten Takt gibt es keinen Umbruch.");return false}
+        if(bar<1){fail(qsTr("Vor dem ersten Takt gibt es keinen Umbruch."));return false}
         const now=stateData.bars[bar].wrap || "free"
         return send({op:"breaks",list:[{bar:bar,kind:now===kind ? "free":kind}]})
     }
     function keepTogether() {
         const from=turnBar, to=rangeEnd>slot ? barOf(rangeEnd):from
-        if(to===from){warning=qsTr("Wähle zuerst einen Bereich über mehrere Takte.");return false}
+        if(to===from){fail(qsTr("Wähle zuerst einen Bereich über mehrere Takte."));return false}
         const list=[{bar:from,kind:"line"}]
         for(let bar=from+1;bar<=to;++bar)list.push({bar:bar,kind:"keep"})
         return send({op:"breaks",list:list})
@@ -2062,12 +2129,12 @@ Window {
     function shiftBar(down) {
         const bar=turnBar, row=stateData.bars[bar].row, next=systems[row+1]
         if(down){
-            if(stateData.bars[bar].first){warning=qsTr("Der erste Takt einer Zeile bleibt in ihr.");return false}
+            if(stateData.bars[bar].first){fail(qsTr("Der erste Takt einer Zeile bleibt in ihr."));return false}
             const list=[{bar:bar,kind:"line"}]
             for(let k=bar+1;k<=(next===undefined ? bar:next);++k)list.push({bar:k,kind:"keep"})
             return send({op:"breaks",list:list})
         }
-        if(row<1){warning=qsTr("Darüber gibt es keine Zeile.");return false}
+        if(row<1){fail(qsTr("Darüber gibt es keine Zeile."));return false}
         const list=[]
         for(let k=systems[row];k<=bar;++k)list.push({bar:k,kind:"keep"})
         if(bar+1<stateData.bars.length)list.push({bar:bar+1,kind:"line"})
@@ -2111,9 +2178,9 @@ Window {
     // Strich am Ende des Takts am Cursor oder des gewählten Bereichs.
     function barline(name) {
         const kind=barlines.find(l=>means(l[0],name) || l[1]===name.toLowerCase()) || barlines.find(l=>l[0].toLowerCase().startsWith(name.toLowerCase()) && name)
-        if(!kind){warning=qsTr("Wähle einfach, doppelt, gestrichelt, gepunktet, Schlussstrich, umgekehrt, dick, doppelt dick oder unsichtbar.");return false}
+        if(!kind){fail(qsTr("Wähle einfach, doppelt, gestrichelt, gepunktet, Schlussstrich, umgekehrt, dick, doppelt dick oder unsichtbar."));return false}
         const bar=wallChosen ? wallBar(chosenPart):barRange()[1]
-        if(bar<0){warning=qsTr("Vor dem ersten Takt steht kein eigener Strich.");return false}
+        if(bar<0){fail(qsTr("Vor dem ersten Takt steht kein eigener Strich."));return false}
         return send({op:"barline",bar:bar,kind:kind[1]})
     }
     // Ein offener Sprung hält die Wiedergabe an und zeigt seinen Takt.
@@ -2137,6 +2204,7 @@ Window {
     function divide(wanted) { group(wanted,false) }
     /// Mit `nest` nur den gewählten Wert innerhalb seiner Teilung.
     function group(wanted,nest) {
+        if(several){if(sendAll(chosenEvents().map(e=>({op:"triplet",staff:e.staff,voice:e.voice,slot:e.slot,tuplet:wanted,nest:nest})),true))ratio=wanted;return}
         if(!writing && selected){
             send({op:"triplet",staff:staff,voice:voice,slot:slot,tuplet:wanted,nest:nest})
             if(!warning)ratio=wanted
@@ -2150,6 +2218,7 @@ Window {
     function isGroup(wanted) { return !!groupShown && groupShown[0]===wanted[0] && groupShown[1]===wanted[1] }
     readonly property var divisions: [[2,3,qsTr("Duole")],[3,2,qsTr("Triole")],[4,3,qsTr("Quartole")],[5,4,qsTr("Quintole")],[6,4,qsTr("Sextole")],[7,4,qsTr("Septole")],[8,6,qsTr("Oktole")],[9,8,qsTr("Nonole")]]
     function toggleTie() {
+        if(several){sendAll(chosenEvents().map(e=>({op:"tie",staff:e.staff,voice:e.voice,slot:e.slot,length:e.length,dotted:e.dotted})),true);return}
         const here=selected, added=!here || !here.pitches.length
         const distance=here ? here.ticks:value
         if(!send({op:"tie",staff:staff,voice:voice,slot:slot,length:length,dotted:dotted}))return
@@ -2273,14 +2342,14 @@ Window {
         const page=wish.match(/^seite *([0-9]+)$/)
         if(page){
             const row=systems.findIndex((s,i)=>placeOf(i).page===Number(page[1])-1)
-            if(row<0){warning=qsTr("Diese Seite gibt es nicht.");return false}
+            if(row<0){fail(qsTr("Diese Seite gibt es nicht."));return false}
             return goToBar(systems[row])
         }
         const name=wish.replace(/^(probenmarke|marke) */,"")
         const order=stateData.marks.slice().sort((a,b)=>a.slot-b.slot)
         const found=order.find(m=>m.kind==="mark" && String(m.value).toLowerCase()===name)
             || order.find(m=>["text","score","expression","tempo","gradual","lyric","chord"].includes(m.kind) && name && String(m.text || m.value).toLowerCase().includes(name))
-        if(!found){warning=qsTr("Nichts gefunden. Zum Beispiel: Takt 8, Takte 4 bis 9, Seite 2 oder D.");return false}
+        if(!found){fail(qsTr("Nichts gefunden. Zum Beispiel: Takt 8, Takte 4 bis 9, Seite 2 oder D."));return false}
         if(!found.all)staff=found.staff
         rangeEnd=-1; slot=Math.min(found.slot,stateData.end-1); keepVisible()
         return true
@@ -2296,10 +2365,10 @@ Window {
     }
     function send(cmd) {
         const here=cmd.staff===staff && cmd.slot===slot
-        if(nothing && here && noteOps.includes(cmd.op)){warning=qsTr("Wähle zuerst eine Note oder einen Bereich.");return false}
+        if(nothing && here && noteOps.includes(cmd.op)){fail(qsTr("Wähle zuerst eine Note oder einen Bereich."));return false}
         const response = JSON.parse(velinBridge.request(JSON.stringify(Object.assign({since:stateData.seq},cmd))))
         if (response.error) {
-            warning = response.error
+            fail(response.error)
             return false
         }
         // Nichts hat sich geändert, etwa beim Vorhören einzelner Tasten.
@@ -2401,7 +2470,7 @@ Window {
     function enterBy(mode) { entry=mode; rest=false; writing=true; area.forceActiveFocus() }
     function placeWaiting() {
         const at=slot
-        if(at>=stateData.end){warning=qsTr("Ende des Stücks");return}
+        if(at>=stateData.end){fail(qsTr("Ende des Stücks"));return}
         const existing=eventAt(staff,voice,at), distance=existing && existing.pitches.length ? existing.ticks:stride
         const own=waitingKeys.length ? {midi:waitingKeys,spelling:midiSpelling}:{pitches:waiting.map(w=>[w.pitch,w.sign])}
         if(!send(Object.assign({op:"enter",staff:staff,voice:voice,slot:at,length:length,dotted:dotted,tuplet:triplet ? ratio:null},own)))return
@@ -2424,7 +2493,13 @@ Window {
     }
     // Werkzeuge für die Auswahl: doppelt, halb, Krebs, spiegeln, halten.
     function phrase(action,more) {
-        if(!selected){warning=qsTr("Wähle zuerst eine Note oder einen Bereich.");return false}
+        if(many){
+            // Ein Intervall kommt zu jedem gewählten Ton, alles andere gilt je
+            // Stimme von der ersten bis zur letzten Note.
+            const own=picked.length && action==="add" ? lanes(true):chosenRuns()
+            return sendAll(own.map(l=>Object.assign({op:"phrase",action:action},l,more)),true)
+        }
+        if(!selected){fail(qsTr("Wähle zuerst eine Note oder einen Bereich."));return false}
         if(!send(Object.assign({op:"phrase",action:action,staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)},more)))return false
         const now=stateData.selection
         slot=now.slot
@@ -2440,7 +2515,7 @@ Window {
         return ["shape","sign","color","flipped"].includes(name) ? (own.heads[Math.max(0,selected.pitches.indexOf(chosenPitch))] || {shape:null,sign:"auto",color:null,flipped:false})[name]:own[name]
     }
     function dress(action,more) {
-        if(many)return sendAll(lanesOf(false,["head","sign","color","flip"].includes(action)).map(l=>Object.assign({op:"look",action:action},l,more)))
+        if(many)return sendAll(lanesOf(false,["head","sign","color","flip"].includes(action)).map(l=>Object.assign({op:"look",action:action},l,more)),true)
         const end=rangeEnd, single=end<=slot
         const change={op:"look",action:action,staff:staff,voice:voice,slot:slot,last:Math.max(slot,end)}
         if(single && selected && selected.pitches.length>1 && ["head","sign","color","flip"].includes(action))change.pitch=chosenPitch
@@ -2463,7 +2538,7 @@ Window {
     // Ein Kreuz statt des Kopfs dämpft den ganzen Anschlag, nochmals klingt er.
     function muffle() {
         const change={op:"look",action:"head",shape:muffled ? null:"cross"}
-        if(many)return sendAll(lanesOf(false,false).map(l=>Object.assign({},l,change)))
+        if(many)return sendAll(lanesOf(false,false).map(l=>Object.assign({},l,change)),true)
         const end=rangeEnd
         if(!send(Object.assign(change,{staff:staff,voice:voice,slot:slot,last:Math.max(slot,end)})))return false
         if(end>slot)rangeEnd=end
@@ -2612,7 +2687,7 @@ Window {
             return
         }
         const at=slot
-        if(at>=stateData.end){warning=qsTr("Ende des Stücks");return}
+        if(at>=stateData.end){fail(qsTr("Ende des Stücks"));return}
         const existing=eventAt(staff,voice,at), push=entry==="push", distance=existing && !push ? existing.ticks:stride
         if(!send({op:"enter",push:push,staff:staff,voice:voice,slot:at,length:length,dotted:dotted,tuplet:triplet ? ratio:null,midi:keys,spelling:midiSpelling}))return
         const now=eventAt(staff,voice,at)
@@ -2751,7 +2826,7 @@ Window {
         if(send({op:"audition",midi:pads.map(p=>p.key)}))warning=velinBridge.play(0,1,staff)
     }
     function strike(ids,tick,advance) {
-        if(tick>=stateData.end){warning=qsTr("Ende des Stücks");return false}
+        if(tick>=stateData.end){fail(qsTr("Ende des Stücks"));return false}
         const cmd={op:"strike",staff:staff,slot:tick,length:length,dotted:dotted,tuplet:triplet ? ratio:null,strokes:ids}
         // Die erste Stimme überlässt dem Set die Wahl.
         if(voice>0)cmd.voice=voice
@@ -3208,8 +3283,8 @@ Window {
         onClosed: {root.warning="";area.forceActiveFocus()}
         function create() {
             const chosen=own
-            if(!chosen.name){root.warning=qsTr("Keine Vorlage heißt so.");return}
-            if(!/^[0-9]{1,4}$/.test(scoreCount.text)){root.warning=qsTr("Wähle 1 bis 1000 Takte.");return}
+            if(!chosen.name){root.fail(qsTr("Keine Vorlage heißt so."));return}
+            if(!/^[0-9]{1,4}$/.test(scoreCount.text)){root.fail(qsTr("Wähle 1 bis 1000 Takte."));return}
             if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,author:scoreAuthor.text,key:scoreKey.text,pickup:scorePickup.text,tempo:scoreTempo.text,ensemble:chosen.instruments || [],template:chosen.path,chords:root.chordHabit})){
                 const id=chosen.path || chosen.id
                 root.recentEnsembles=[id].concat(root.recentEnsembles.filter(r=>r!==id)).slice(0,5)
@@ -3680,7 +3755,7 @@ Window {
         }
     }
     function arrange(merging) {
-        if(frame.staves.length<2){warning=qsTr("Dafür braucht die Partitur mindestens zwei Zeilen. Füge sie unter Besetzung hinzu.");return}
+        if(frame.staves.length<2){fail(qsTr("Dafür braucht die Partitur mindestens zwei Zeilen. Füge sie unter Besetzung hinzu."));return}
         arrangeDialog.merging=merging
         arrangeDialog.open()
     }
@@ -3727,7 +3802,7 @@ Window {
         }
         onClosed: {root.warning="";area.forceActiveFocus()}
         function apply() {
-            if(!picked.length){root.warning=qsTr("Wähle mindestens eine Zeile.");return}
+            if(!picked.length){root.fail(qsTr("Wähle mindestens eine Zeile."));return}
             if(root.send({op:"arrange",action:merging ? "merge":"distribute",staff:root.staff,lines:picked,first:first,last:last,
                 chords:chords,double:twice && !merging,clear:clearing,replace:replacing}))close()
         }
@@ -4748,7 +4823,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             store(grip)
         }
         function propose(by) {
-            if(!proposals.length){root.warning=qsTr("Setze zuerst ein Akkordsymbol oder einen Akkord.");return}
+            if(!proposals.length){root.fail(qsTr("Setze zuerst ein Akkordsymbol oder einen Akkord."));return}
             turn=(turn<0 ? (by>0 ? 0:proposals.length-1):turn+by+proposals.length)%proposals.length
             root.warning=""
             const keep=root.slot
@@ -5374,7 +5449,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             const own=naming, index=root.ownPalettes.findIndex(p=>p.name===own.old)
             if(own.old && text===own.old){naming=null;return}
             if(own.old && index>=0){
-                if(!text || root.ownPalettes.some(p=>p.name===text)){root.warning=qsTr("Dieser Name ist leer oder schon vergeben.");return}
+                if(!text || root.ownPalettes.some(p=>p.name===text)){root.fail(qsTr("Dieser Name ist leer oder schon vergeben."));return}
                 root.changePalette(index,{name:text})
             } else if(!root.addPalette(text,own.items))return
             naming=null
@@ -5509,7 +5584,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         function show(index) { home=index; stampName.clear(); stampGo.clear(); root.warning=""; open(); stampName.forceActiveFocus() }
         function keep() {
             const name=stampName.text.trim(), go=stampGo.text.trim()
-            if(!name || !go){root.warning=qsTr("Name und Befehl gehören beide dazu.");return}
+            if(!name || !go){root.fail(qsTr("Name und Befehl gehören beide dazu."));return}
             if(!root.ownPalettes.length)root.addPalette(qsTr("Eigene"),[])
             root.collect(Math.min(home,root.ownPalettes.length-1),{name:name,go:go})
             close()
@@ -6254,7 +6329,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         readonly property bool known: opened && velinBridge.existing([path]).length>0
         function store() {
             const name=templateName.text.trim()
-            if(!name || /[\/:]/.test(name) || name.startsWith(".")){root.warning=qsTr("Gib der Vorlage einen Namen ohne / und :");return}
+            if(!name || /[\/:]/.test(name) || name.startsWith(".")){root.fail(qsTr("Gib der Vorlage einen Namen ohne / und :"));return}
             if(!root.send({op:"template",path:path,music:music}))return
             root.warning=root.fill(qsTr("Vorlage „%1“ gesichert. Du findest sie unter Neu."),name)
             close()
@@ -6742,7 +6817,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     function editTranspose() {
         if(proof)return
-        if(!selected && !many){warning=qsTr("Wähle zuerst eine Note oder einen Bereich.");return}
+        if(!selected && !many){fail(qsTr("Wähle zuerst eine Note oder einen Bereich."));return}
         writing=false
         transposeDialog.open()
     }
@@ -7040,7 +7115,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         const changing=/^instrument(?:en)?wechsel(?: +(.+))?$/i.exec(text.trim())
         if(changing){
             const wanted=changing[1] ? catalog(changing[1]).found[0]:null
-            if(changing[1] && !wanted){warning=qsTr("Kein passendes Instrument gefunden.");return}
+            if(changing[1] && !wanted){fail(qsTr("Kein passendes Instrument gefunden."));return}
             if(wanted && !send({op:"switch",staff:staff,slot:slot,profile:wanted.id}))return
             commands.close()
             if(!wanted)Qt.callLater(switchPanel.open)
@@ -7064,7 +7139,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         const shown=/^(?:tabulatur|tab) +(rhythmus|bünde)$/.exec(input) || (strung && input==="rhythmus" ? [input,strung.rhythm ? "bünde":"rhythmus"]:null)
         if(shown){
-            if(!strung){warning=qsTr("Wähle zuerst eine Tabulatur.");return}
+            if(!strung){fail(qsTr("Wähle zuerst eine Tabulatur."));return}
             commands.close()
             tabRhythm(shown[1]==="rhythmus")
             return
@@ -7084,7 +7159,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         const capoed=/^(?:saiten|kapodaster|kapo|capo)(?: +(\d+))?$/.exec(input)
         if(capoed){
-            if(!board){warning=qsTr("Dieses Instrument hat kein Griffbrett.");return}
+            if(!board){fail(qsTr("Dieses Instrument hat kein Griffbrett."));return}
             if(capoed[1] && !send({op:"strings",staff:staff,capo:Number(capoed[1])}))return
             commands.close()
             if(!capoed[1])Qt.callLater(stringPanel.open)
@@ -7094,7 +7169,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         if(cut){commands.close();if(startSnip())sizeSnip(cut[1] ? Number(cut[1].replace(",",".")):0,cut[2] ? Number(cut[2].replace(",",".")):0);return}
         const helped=/^(?:hilfe|\?)(?: +(.+))?$/.exec(input)
         if(helped){commands.close();Qt.callLater(helpDialog.show,helped[1] || "");return}
-        if(input==="abbrechen" || input==="export abbrechen"){commands.close();if(!velinBridge.cancelExport())warning=qsTr("Es läuft kein Videoexport.");return}
+        if(input==="abbrechen" || input==="export abbrechen"){commands.close();if(!velinBridge.cancelExport())fail(qsTr("Es läuft kein Videoexport."));return}
         const following=/^bild(?:folge)? +(folgt|läuft mit|mitlaufen|springt|springen|bleibt|steht|aus)$/.exec(input)
         if(following){
             follow=/^(spring)/.test(following[1]) ? "jump":/^(bleibt|steht|aus)/.test(following[1]) ? "off":"glide"
@@ -7115,7 +7190,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         if(input==="ambitus" || input==="umfang"){commands.close();Qt.callLater(ambitusPanel.open);return}
         if(input==="bereinigen"){commands.close();Qt.callLater(cleanPanel.open);return}
-        if(input==="übersicht" || input==="seiten"){commands.close();pagesOpen=!pagesOpen;if(pagesOpen && seamless)warning=qsTr("Die Seitenübersicht erscheint in der Seitenansicht.");return}
+        if(input==="übersicht" || input==="seiten"){commands.close();pagesOpen=!pagesOpen;if(pagesOpen && seamless)fail(qsTr("Die Seitenübersicht erscheint in der Seitenansicht."));return}
         if(input==="zeitachse"){commands.close();timeOpen=!timeOpen;return}
         if(input==="fenster"){commands.close();openWindow();return}
         if(input==="braille" || input==="musikbraille" || input==="braillezeile"){commands.close();openBraille();return}
@@ -7126,10 +7201,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         const extending=/^erweiterung (\S+) (\S+)$/.exec(input)
         if(extending){commands.close();extend(extending[1],extending[2]);return}
         if(/^(abhören|umschrift|transkription)$/.test(input)){commands.close();Qt.callLater(hearDialog.open);return}
-        if(input==="klavier"){commands.close();pianoOpen=!pianoOpen;if(pianoOpen && kit)warning=qsTr("Das Klavier erscheint bei Zeilen mit Tonhöhen.");return}
+        if(input==="klavier"){commands.close();pianoOpen=!pianoOpen;if(pianoOpen && kit)fail(qsTr("Das Klavier erscheint bei Zeilen mit Tonhöhen."));return}
         if(input==="einstellungen"){commands.close();Qt.callLater(settingsDialog.open);return}
         if(input==="pads" || input==="set"){
-            if(!kit){warning=qsTr("Wähle zuerst eine Schlagzeugzeile.");return}
+            if(!kit){fail(qsTr("Wähle zuerst eine Schlagzeugzeile."));return}
             commands.close()
             if(input==="set")Qt.callLater(kitDialog.open)
             else padsOpen=!padsOpen
@@ -7177,7 +7252,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         const windows={angaben:aboutDialog,stimmen:partsDialog,vorlage:templateDialog}
         if(windows[input]){commands.close();Qt.callLater(windows[input].open);return}
         if(input==="stil"){commands.close();Qt.callLater(styleDialog.open);return}
-        if(input==="fassungen"){commands.close();if(stateData.path)Qt.callLater(guard,"versions");else warning=qsTr("Speichere die Partitur zuerst.");return}
+        if(input==="fassungen"){commands.close();if(stateData.path)Qt.callLater(guard,"versions");else fail(qsTr("Speichere die Partitur zuerst."));return}
         if(input==="seite" || input==="seite einrichten"){commands.close();Qt.callLater(pageDialog.open);return}
         const views={fokus:1,druckprobe:2,fortlaufend:3,"fließend":4}
         if(views[input]){viewMode=views[input];commands.close();return}
@@ -7188,7 +7263,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             const size=input.slice(4).trim().replace(/ ?%$/,""), kinds={breite:"width",seitenbreite:"width",seite:"page","ganze seite":"page",doppelseite:"spread",alles:"all",partitur:"all","ganze partitur":"all"}
             if(kinds[size])fit(kinds[size])
             else if(/^\d+$/.test(size) && size>=5 && size<=400)zoomAt(size/100,Qt.point(area.width/2,area.height/2))
-            else {warning=qsTr("Zum Beispiel: zoom 120, zoom breite, zoom seite, zoom doppelseite oder zoom alles");return}
+            else {fail(qsTr("Zum Beispiel: zoom 120, zoom breite, zoom seite, zoom doppelseite oder zoom alles"));return}
             commands.close()
             return
         }
@@ -7198,7 +7273,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         if(/^taktlänge/.test(input)){
             const size=input.slice(9).trim()
-            if(!size){warning=qsTr("Gib die Länge an, zum Beispiel: taktlänge 2/4, oder: taktlänge aus");return}
+            if(!size){fail(qsTr("Gib die Länge an, zum Beispiel: taktlänge 2/4, oder: taktlänge aus"));return}
             if(send({op:"lasting",bar:barOf(slot),text:size==="aus" ? "":size}))commands.close()
             return
         }
@@ -7210,7 +7285,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         if(/^(auftakt|ohne auftakt)/.test(input)){
             const size=input.startsWith("ohne") ? "":input.slice(7).trim()
-            if(!size && !input.startsWith("ohne")){warning=qsTr("Gib die Länge an, zum Beispiel: auftakt 1/8");return}
+            if(!size && !input.startsWith("ohne")){fail(qsTr("Gib die Länge an, zum Beispiel: auftakt 1/8"));return}
             if(send({op:"pickup",text:size}))commands.close()
             return
         }
@@ -7226,6 +7301,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         const spelled=input.match(/^(?:umschreiben|enharmonisch) +(b|be|kreuz)$/)
         if(spelled){
             const end=rangeEnd
+            if(many){if(sendAll(lanes(true).map(l=>Object.assign({op:"respell",flats:spelled[1]!=="kreuz"},l)),true))commands.close();return}
             if(send({op:"respell",staff:staff,voice:voice,slot:slot,last:Math.max(slot,end),flats:spelled[1]!=="kreuz"})){if(end>slot)rangeEnd=end;commands.close()}
             return
         }
@@ -7273,7 +7349,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             return
         }
         if(/^(linie|textlinie|pfeil)( |$)/.test(input)){
-            if(send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,string:bentString,text:text.trim()}))commands.close()
+            if(utter(text.trim()))commands.close()
             return
         }
         if(/^(liedtext|silben) +(für )?lilypond$/.test(input)){
@@ -7290,7 +7366,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             if(kind==="mark" && !written[2])toggleMark()
             else if(!written[2]){commands.close();Qt.callLater(root.editText,kind);return}
             else if(kind==="lyric"){if(!send({op:"lyrics",staff:staff,voice:voice,slot:signed ? signed.slot:slot,text:written[2]}))return}
-            else if(!send({op:"text",kind:kind,staff:staff,slot:slot,text:written[2]}))return
+            else if(!inscribe(kind,written[2]))return
             if(kind==="chord")hearChord(markAt("chord"))
             commands.close()
             return
@@ -7375,7 +7451,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             if(!insertBars(barOf(slot),Number(input.split(" ")[0])))return
         } else if(/^(takte? *[0-9]|seite +[0-9]|zu +|suche +)/.test(input)){
             if(!find(input.replace(/^(zu|suche) +/,"")))return
-        } else if(!send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,string:bentString,text:text.trim()}))return
+        } else if(!utter(text.trim()))return
+        else {commands.close();return}
         warning=""
         commands.close()
     }
@@ -10970,7 +11047,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
                 function show(wanted) {
                     if(wanted==="lyric"){
-                        if(!root.signed){root.warning=qsTr("Wähle zuerst eine Note für den Liedtext.");return}
+                        if(!root.signed){root.fail(qsTr("Wähle zuerst eine Note für den Liedtext."));return}
                         root.slot=root.signed.slot
                     }
                     if(root.slot>=root.stateData.end)root.slot=Math.max(0,root.stateData.end-root.grain)
@@ -11448,7 +11525,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
                 // Eine Pause steigt in Linienabständen und wandert zu einem Einsatz.
                 function dragRest(dx,dy) {
-                    if(!grip.long || grip.long.full){root.warning=qsTr("Eine Pause für den ganzen Takt bleibt in der Mitte.");return}
+                    if(!grip.long || grip.long.full){root.fail(qsTr("Eine Pause für den ganzen Takt bleibt in der Mitte."));return}
                     if(Math.abs(dx)>14*sheet.unit){
                         const pos=sheet.spotAt(grip.x+dx,grip.middle,true)
                         const at=pos ? pos.slot:grip.slot
@@ -11668,6 +11745,43 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
             }
         }
+    }
+    // Kleine Meldung unten rechts. Sie geht von selbst oder mit einem Klick.
+    Rectangle {
+        id: alertCard
+        objectName: "notice"
+        property string words: ""
+        property bool shown: false
+        function say(text) {
+            if(!text)return
+            words=text; shown=true
+            away.interval=Math.min(9000,3500+text.length*45)
+            away.restart()
+            Accessible.announce(text)
+        }
+        z: 3
+        width: Math.min(360,alertText.implicitWidth+62); height: alertText.height+24; radius: 10
+        x: area.x+area.width-width-20
+        y: area.y+area.height-height-18+(root.reduce ? 0:(1-opacity)*12)
+        color: root.paper; border.width: 1; border.color: root.separator
+        visible: opacity>0; opacity: shown ? 1:0
+        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(180); easing.type: Easing.OutCubic } }
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: words
+        Rectangle {
+            x: 14; anchors.verticalCenter: parent.verticalCenter
+            width: 20; height: 20; radius: 10; color: root.ink
+            Text { anchors.centerIn: parent; text: "!"; color: root.surface; font.pixelSize: 13; font.weight: Font.Bold }
+        }
+        Text {
+            id: alertText
+            x: 44; anchors.verticalCenter: parent.verticalCenter
+            width: alertCard.width-60; wrapMode: Text.Wrap
+            text: alertCard.words; color: root.ink; font.pixelSize: 13
+        }
+        // Unter dem Zeiger bleibt sie stehen.
+        MouseArea { id: alertArea; anchors.fill: parent; hoverEnabled: true; onClicked: alertCard.shown=false }
+        Timer { id: away; onTriggered: if(alertArea.containsMouse)restart();else alertCard.shown=false }
     }
     Rectangle {
         objectName:"backupWarning"

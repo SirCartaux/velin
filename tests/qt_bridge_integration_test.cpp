@@ -200,6 +200,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void duplicatesWithSigns();
     void dropsBarRepeats();
     void clicksIntoNothing();
+    void editsEverythingChosen();
     void undocksTheMixer();
     void readsAlongInBraille();
     void writesWithSixDots();
@@ -4743,7 +4744,7 @@ void QtBridgeIntegrationTest::runsJobsWithoutAWindow() {
         lanes.append(wish);
     }
     QMetaObject::invokeMethod(window, "sendAll", Q_RETURN_ARG(QVariant, done),
-                              Q_ARG(QVariant, lanes));
+                              Q_ARG(QVariant, lanes), Q_ARG(QVariant, false));
     QVERIFY(done.toBool());
     bench.send({{"op", "save"}, {"path", at("fensterquinte.velin")}});
     std::tie(code, answer, errors) =
@@ -10904,6 +10905,107 @@ void QtBridgeIntegrationTest::showsStatesWithoutColour() {
     window->setProperty("contrast", "normal");
     QTest::qWait(150);
     QVERIFY(framed > ink() + 60);
+}
+
+void QtBridgeIntegrationTest::editsEverythingChosen() {
+    constexpr int kQuarter = 5040;
+    Bench bench;
+    // Oben Akkorde, unten einzelne Töne.
+    for (int beat = 0; beat < 4; ++beat)
+        for (const auto& [staff, pitch] : {std::pair{0, 4}, {0, 6}, {1, -8}})
+            bench.send({{"op", "insert"},
+                        {"staff", staff},
+                        {"slot", beat * kQuarter},
+                        {"pitch", pitch},
+                        {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("reduce", true);
+    window->setProperty("writing", false);
+    window->setProperty("preview", false);
+    const auto count = [&](const auto& holds, int staff) {
+        int n = 0;
+        for (const auto& e : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            n += e[QStringLiteral("staff")].toInt() == staff && holds(e) ? 1 : 0;
+        return n;
+    };
+    const auto signs = [&](const QString& name, int staff) {
+        return count(
+            [&](const auto& e) { return e[QStringLiteral("signs")].toArray().contains(name); },
+            staff);
+    };
+    const auto marks = [&](const QString& kind) {
+        int n = 0;
+        for (const auto& m : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray())
+            n += m[QStringLiteral("kind")].toString() == kind ? 1 : 0;
+        return n;
+    };
+    const auto typed = [&](const QString& text) {
+        QTest::keyClick(window, Qt::Key_Slash);
+        QTRY_VERIFY(window->findChild<QObject*>(QStringLiteral("commandMenu"))
+                        ->property("opened")
+                        .toBool());
+        for (const auto letter : text)
+            QTest::keyClick(window, letter.toLatin1());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!window->findChild<QObject*>(QStringLiteral("commandMenu"))
+                         ->property("visible")
+                         .toBool());
+        QTest::qWait(30);
+    };
+    const auto said = [&] {
+        auto* card = bench.item(QStringLiteral("notice"));
+        return card ? card->property("words").toString() : QString();
+    };
+    const auto choose = [&](int staff, Qt::KeyboardModifiers with) {
+        QTest::mouseClick(window, Qt::LeftButton, with, spot(bench, kQuarter, staff, 26, 0));
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 20);
+    };
+    // Zwei Zeilen gewählt: Die Akkorde brechen, der Rest wird gemeldet.
+    choose(0, Qt::NoModifier);
+    choose(1, Qt::ShiftModifier);
+    QVERIFY(said().isEmpty());
+    typed(QStringLiteral("arpeggio"));
+    QCOMPARE(signs(QStringLiteral("arpeggio"), 0), 4);
+    QCOMPARE(signs(QStringLiteral("arpeggio"), 1), 0);
+    QCOMPARE(said(),
+             QStringLiteral("1 von 2 Stellen blieben unverändert. Ein Arpeggio braucht einen "
+                            "Akkord."));
+    QVERIFY(window->property("many").toBool());
+    bench.shoot(QStringLiteral("told"));
+    // Ein Klick nimmt die Meldung weg, die Auswahl bleibt.
+    auto* card = bench.item(QStringLiteral("notice"));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+                      card->mapToScene({card->width() / 2, card->height() / 2}).toPoint());
+    QTRY_VERIFY(said().isEmpty());
+    QVERIFY(window->property("many").toBool());
+
+    // Dynamik gilt je Instrument einmal, Artikulationen allen Noten.
+    typed(QStringLiteral("mf"));
+    QCOMPARE(marks(QStringLiteral("dynamic")), 1);
+    typed(QStringLiteral("staccato"));
+    QCOMPARE(signs(QStringLiteral("staccato"), 0), 4);
+    QCOMPARE(signs(QStringLiteral("staccato"), 1), 4);
+    QVERIFY(said().isEmpty());
+
+    // Haltebogen und Vorzeichen ändern jede gewählte Note.
+    QTest::keyClick(window, Qt::Key_T);
+    const auto tied = [](const auto& e) { return e[QStringLiteral("tied")].toBool(); };
+    QCOMPARE(count(tied, 0), 3);
+    QCOMPARE(count(tied, 1), 3);
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    choose(0, Qt::NoModifier);
+    QMetaObject::invokeMethod(window, "alter", Q_ARG(QVariant, 1));
+    const auto sharp = [](const auto& e) {
+        const auto own = e[QStringLiteral("alterations")].toArray();
+        return own.size() == 2 && own[0].toInt() == 1 && own[1].toInt() == 1;
+    };
+    QCOMPARE(count(sharp, 0), 4);
+
+    // Was gar nicht geht, sagt die Meldung ebenso.
+    choose(1, Qt::NoModifier);
+    typed(QStringLiteral("arpeggio"));
+    QCOMPARE(said(), QStringLiteral("Ein Arpeggio braucht einen Akkord."));
 }
 
 void QtBridgeIntegrationTest::clicksIntoNothing() {
