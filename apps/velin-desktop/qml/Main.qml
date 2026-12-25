@@ -346,7 +346,16 @@ Window {
         if(writing || chosenPitch===null) { writing=true; accidental=accidental===value ? null:value }
         else send({op:"move",staff:staff,voice:voice,slot:slot,pitch:chosenPitch,delta:0,alter:value})
     }
-    function region() { return block ? {staff:block.from,to:block.to,slot:block.slot,end:block.end}:{staff:staff,to:staff,slot:slot,end:rangeStop || (selected ? slot+selected.ticks:slot+value)} }
+    function region() { return block ? {staff:block.from,to:block.to,slot:block.slot,end:block.end}:{staff:staff,to:staff,slot:slot,end:rangeStop || slot+spanAt(staff,voice,slot)} }
+    // Dauer dessen, was hier beginnt. Pausen, die nur eine Lücke füllen, stehen
+    // nicht unter den Einsätzen. Ist hier nichts, gilt der gewählte Wert.
+    function spanAt(l,v,t) {
+        const own=eventAt(l,v,t), rest=own || t>=stateData.end ? []:velinBridge.restAt(l,v,t)
+        if(own)return own.ticks
+        if(!rest.length)return value
+        const r=restValue(t,rest[0],rest[1])
+        return whole*(2-Math.pow(2,-r.dotted))*Math.pow(2,r.length)
+    }
     // Alles, was zwischen Anfang und Ende der Auswahl steht, auch Zeichen. Was
     // für die ganze Partitur gilt, etwa das Tempo, gehört nicht dazu.
     function marksInside() {
@@ -373,7 +382,7 @@ Window {
         const lane=stateData.events.filter(e=>e.staff===pos.staff && e.voice===pos.voice)
         const at=eventAt(pos.staff,pos.voice,pos.slot) || lane.filter(e=>e.slot<=pos.slot && e.slot+e.ticks>pos.slot)[0]
         const own=selected, there=at ? at.slot:pos.slot
-        const from=Math.min(slot,there), end=Math.min(stateData.end,Math.max(there+(at ? at.ticks:value),slot+(own ? own.ticks:value)))
+        const from=Math.min(slot,there), end=Math.min(stateData.end,Math.max(there+(at ? at.ticks:spanAt(pos.staff,pos.voice,there)),slot+spanAt(staff,voice,slot)))
         const others=stateData.events.some(e=>e.staff===staff && e.voice!==voice && e.pitches.length && e.slot<end && e.slot+e.ticks>from)
         if(!at || !own || others || pos.voice!==voice){blockTo(staff,from,end);return}
         const last=Math.max(slot,there)
@@ -478,7 +487,7 @@ Window {
     }
     // Schneidet die Zeit der Auswahl aus allen Zeilen, der Rest des Takts rückt vor.
     function trimTime() {
-        const end=rangeEnd>slot ? rangeStop:selected ? slot+selected.ticks:slot+value
+        const end=rangeEnd>slot ? rangeStop:slot+spanAt(staff,voice,slot)
         const at=slot
         if(send({op:"trim",staff:staff,voice:voice,slot:at,end:Math.min(stateData.end,end)})){slot=at;keepVisible()}
     }
@@ -721,9 +730,57 @@ Window {
     // Was es auch mit Wirkung gibt, heißt hier ausdrücklich „nur Zeichen“.
     readonly property var symbolItems: symbolPicker.all.filter(s=>s[0]!=="faulenzer").map(s=>({id:"",name:symbolName(s)+(Acts.all.some(a=>a.name.toLowerCase()===s[0]) ? qsTr(" (nur Zeichen)"):""),group:s[2],go:"symbol "+s[0]+" "+s[3],glyph:s[1],sign:true,symbol:s[0]}))
     readonly property var ownItems: ownPalettes.reduce((all,p)=>all.concat(p.items.filter(i=>!i.id).map(i=>Object.assign({},i,{group:p.name}))),[])
+    // Wie oft etwas über „/“ gewählt wurde, Älteres verblasst. Getipptes
+    // beginnt mit „!“, Einträge mit Kennung mit „#“.
+    property var used: ({})
+    function favour(key) {
+        const next={}
+        for(const k in used)if(used[k]*0.96>0.1)next[k]=used[k]*0.96
+        next[key]=(next[key] || 0)+1
+        used=next
+    }
+    // Suchworte aller Einträge, einmal vorbereitet statt bei jeder Taste.
+    readonly property var shelf: ({list:[],from:[]})
+    function shelved() {
+        const from=[ownItems,extensionItems,symbolItems,velinBridge.language]
+        if(from.some((f,i)=>f!==shelf.from[i])){
+            shelf.from=from
+            shelf.list=Acts.prepare(ownItems.concat(extensionItems,Acts.all,Acts.removing,symbolItems))
+        }
+        return shelf.list
+    }
     function lookUp(text) {
-        const found=Acts.matches(ownItems.concat(extensionItems,Acts.all,symbolItems),text).slice(0,60)
-        return found.map(i=>i.symbol ? Object.assign({},i,{go:"symbol "+i.symbol}):i)
+        const typed=Object.keys(used).filter(k=>k[0]==="!").map(k=>({id:"",name:k.slice(1),group:"Zuletzt",go:k.slice(1),glyph:""}))
+        const found=Acts.search(Acts.prepare(typed).concat(shelved()),text,used).slice(0,60)
+        return found.map(i=>i.symbol ? Object.assign({},i,{go:"symbol "+i.symbol,key:i.go}):i)
+    }
+    // Was „/“ anbietet. Ohne Text das Häufigste, sonst die Treffer. Was nur als
+    // Befehl mit Angaben Sinn ergibt, steht selbst an erster Stelle.
+    function suggest(text) {
+        if(!text.trim()){
+            const all=shelved(), often=Object.keys(used).sort((a,b)=>used[b]-used[a]).map(k=>k[0]==="!" ? {id:"",name:k.slice(1),group:"Zuletzt",go:k.slice(1),glyph:""}:(all.find(a=>a.key===k) || {}).item).filter(i=>i)
+            const usual=["mf","staccato","accent","cresc","rit","text","chord"].map(id=>Acts.byId[id])
+            return often.concat(usual.filter(u=>!often.includes(u))).slice(0,commands.most).map(i=>i.symbol ? Object.assign({},i,{go:"symbol "+i.symbol,key:i.go}):i)
+        }
+        const hits=lookUp(text), typed={id:"",name:text.trim(),group:"Befehl",go:text,glyph:"",typed:true}
+        return !hits.length || Acts.literal(text,hits[0]) ? [typed].concat(hits):hits
+    }
+    // Umriss des Gewählten im Fenster, falls es zu sehen ist.
+    function chosenBox() {
+        if(proof || !stateData.bars.length || slot>=stateData.end || !frame.staves[staff])return null
+        const u=sheet.unit, part=(partInfo.boxes || [])[0], at=(x,y)=>sheet.mapToItem(null,x,y)
+        let from, to
+        if(chosenPart && part){
+            const x=sheet.pageLeft(part.page), y=sheet.pageTop(part.page)
+            from=at(x+part.box.x*u,y+part.box.y*u); to=at(x+(part.box.x+part.box.width)*u,y+(part.box.y+part.box.height)*u)
+        }else{
+            const x=sheet.xPos(slot)*u, y=sheet.yPos(slot,staff)*u, bar=barOf(slot), middle=middleOf(staff,bar)
+            const reach=strung ? 74:46, rise=selected && !strung ? selected.pitches.map(p=>(middle-p)*14/3):[]
+            from=at(x-4*u,y+Math.min(-reach,...rise.map(r=>r-14))*u); to=at(x+18*u,y+Math.max(reach,...rise.map(r=>r+14))*u)
+        }
+        const open=area.mapToItem(null,0,0)
+        if(to.x<open.x || from.x>open.x+area.width || to.y<open.y || from.y>open.y+area.height)return null
+        return {left:from.x,top:from.y,right:to.x,bottom:to.y}
     }
     // Werkzeuge, die in den Leisten fehlen. Die Suche findet sie weiter.
     property var tucked: []
@@ -1231,7 +1288,7 @@ Window {
     }
     // Aus dem Einsatz oder Bereich wird ein Block, sonst wächst er um eine Zeile.
     function growBlock(by) {
-        const first=block ? block.slot:slot, end=block ? block.end:rangeStop || (selected ? slot+selected.ticks:slot+value)
+        const first=block ? block.slot:slot, end=block ? block.end:rangeStop || slot+spanAt(staff,voice,slot)
         const low=block ? block.from:staff, high=block ? block.to:staff
         const other=low<staff ? low:high, next=Math.max(0,Math.min(frame.staves.length-1,other+by))
         if(!block && next===staff)return
@@ -2752,7 +2809,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning=qsTr("Hier lässt sich kein weiteres Fenster öffnen.")
     }
-    readonly property var habits: ({mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -2766,7 +2823,7 @@ Window {
         reduce=own.reduce ?? reduce; remind=own.remind ?? remind; zoom=own.zoom ?? zoom
         if(followings.some(f=>f[1]===own.follow))follow=own.follow
         preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; recordCount=own.recordCount ?? recordCount; if(rasters.some(r=>r[1]===own.raster))raster=own.raster; speed=own.speed ?? speed
-        restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
+        used=own.used ?? used; restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
         padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
         pagesOpen=own.overview ?? pagesOpen; timeOpen=own.timeline ?? timeOpen; timeFolded=own.timeFolded ?? timeFolded; timeWidth=own.timeWidth ?? timeWidth
@@ -2794,7 +2851,7 @@ Window {
         reduce=false; remind=true; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
-        padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; keymap=({}); chordHabit=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
+        padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; used=({}); keymap=({}); chordHabit=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
     }
     Component.onCompleted: {
         knobs=velinBridge.fuse(root)
@@ -7095,128 +7152,167 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         warning=""
         commands.close()
     }
+    // Das Menü auf „/“: Es öffnet sich bei dem, was gewählt ist, der erste
+    // Treffer gilt sofort, und oft Benutztes steht oben.
     Popup {
-        onAboutToShow: root.wax(commands)
-        onAboutToHide: root.wane(commands)
         id: commands
-        width: 480; height: 386
-        // Treffer der gemeinsamen Liste, Pfeiltasten wählen einen aus.
-        readonly property var found: visible && query.text.trim() ? root.lookUp(query.text):[]
-        property int pick: -1
-        function take(index) { const own=found[index]; close(); Qt.callLater(root.stamp,own) }
-        function step(by) { pick=Math.max(-1,Math.min(found.length-1,pick+by)); if(pick>=0)foundList.positionViewAtIndex(pick,ListView.Contain) }
-        x: Math.round((root.width-width)/2); y: 112
-        focus: true; modal: true; padding: 16
+        objectName: "commandMenu"
+        onAboutToShow: { place(); root.wax(commands) }
+        onAboutToHide: root.wane(commands)
+        readonly property int line: 36
+        readonly property int most: 7
+        readonly property var found: visible ? root.suggest(query.text):[]
+        property alias pick: foundList.currentIndex
+        // Über der Auswahl steht das Feld unten, damit es beim Tippen ruht.
+        property bool over: false
+        property real edge: 112
+        property real tall: Math.min(most,found.length)*line+(found.length ? 12:0)
+        Behavior on tall { enabled: commands.opened && !root.reduce; NumberAnimation { duration: root.swift(150); easing.type: Easing.OutCubic } }
+        width: Math.min(420,root.width-24); height: 46+tall+27
+        y: over ? edge-height:edge
+        focus: true; modal: true; dim: false; padding: 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        onOpened: { root.warning=""; pick=-1; query.clear(); root.loadSymbols(); query.forceActiveFocus() }
+        function place() {
+            const full=46+most*line+12+27, box=root.chosenBox()
+            over=false
+            if(!box){x=Math.round((root.width-width)/2);edge=Math.max(12,Math.min(112,root.height-full-12));return}
+            x=Math.round(Math.max(12,Math.min(root.width-width-12,box.left-30)))
+            if(box.bottom+10+full<=root.height-12)edge=Math.round(box.bottom+10)
+            else if(box.top-10-full>=60){over=true;edge=Math.round(box.top-10)}
+            else{
+                // Weder darunter noch darüber ist Platz, also daneben.
+                edge=Math.max(12,Math.min(root.height-full-12,Math.round(box.top)))
+                x=Math.round(box.right+24+width<=root.width-12 ? box.right+24:Math.max(12,box.left-24-width))
+            }
+        }
+        function step(by) { const n=found.length; if(n)pick=(pick+(over ? -by:by)+n)%n }
+        function take(index) {
+            const own=found[index]
+            if(!own)return
+            if(own.typed){run(own.go);return}
+            root.favour(Acts.keyOf(own))
+            close()
+            Qt.callLater(root.stamp,own)
+        }
+        // Wie getippt. Was gelang und kurz ist, wird beim nächsten Mal angeboten.
+        function run(text) {
+            if(!text.trim())return
+            root.command(text)
+            if(!visible && Acts.lasting(text))root.favour("!"+text.trim())
+        }
+        onOpened: { root.warning=""; query.clear(); root.loadSymbols(); query.forceActiveFocus() }
         onClosed: { area.forceActiveFocus(); root.warning="" }
-        background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
-        contentItem: Column {
-            spacing: 8
-            Text { text: root.fill(qsTr("Ausdruck   ·   %1   ·   %2"),root.barTitle(root.barOf(root.slot)),root.lineName(root.staff)); color: root.ink; font.pixelSize:15; font.weight: Font.DemiBold }
-            Rectangle {
-                height: 40; width: 448; radius: 8; color: root.paper; border.color: root.muted
+        background: Rectangle {
+            radius: 13; color: root.surface; border.color: root.separator
+            Rectangle { z:-1; x:-1; y:3; width:parent.width+2; height:parent.height+1; radius:14; color:"#000000"; opacity:0.08 }
+            Rectangle { z:-2; x:-4; y:6; width:parent.width+8; height:parent.height+5; radius:17; color:"#000000"; opacity:0.045 }
+        }
+        contentItem: Item {
+            clip: true
+            Item {
+                id: queryLine
+                y: commands.over ? parent.height-46:0
+                width: parent.width; height: 46
+                Sketch { x: 15; y: 14; width: 18; height: 18; plan: Draw.icon("search"); color: root.muted }
                 TextInput {
                     id: query
                     objectName: "commandInput"
-                    anchors.fill: parent; anchors.margins: 10
-                    font.pixelSize: 15; color: root.ink; clip: true; selectByMouse: true
+                    x: 44; width: parent.width-60; height: parent.height
+                    verticalAlignment: TextInput.AlignVCenter
+                    font.pixelSize: 16; color: root.ink; clip: true; selectByMouse: true
                     Accessible.name: qsTr("Musikbefehl oder Takt")
-                    onAccepted: if(commands.pick>=0)commands.take(commands.pick);else root.command(text)
-                    onTextEdited: { root.warning=""; commands.pick=-1 }
-                    Keys.onDownPressed: commands.step(1)
-                    Keys.onUpPressed: commands.step(-1)
-                    Text { visible: !query.text; text: qsTr("mf, staccato, rit 90, d-dur, 3/4, akkord Am7 oder Takte 4-9"); color: root.muted; font.pixelSize: 14 }
+                    onTextEdited: root.warning=""
+                    Keys.onPressed: function(event) {
+                        if(event.key===Qt.Key_Down || event.key===Qt.Key_Tab)commands.step(1)
+                        else if(event.key===Qt.Key_Up || event.key===Qt.Key_Backtab)commands.step(-1)
+                        else if(event.key===Qt.Key_Return || event.key===Qt.Key_Enter){
+                            if(event.modifiers & Qt.ControlModifier || commands.pick<0)commands.run(text)
+                            else commands.take(commands.pick)
+                        }
+                        else return
+                        event.accepted=true
+                    }
+                    Text { visible: !query.text; height: parent.height; verticalAlignment: Text.AlignVCenter; text: qsTr("Zeichen, Befehl oder Takt …"); color: root.muted; font.pixelSize: 16 }
                 }
             }
+            Rectangle { y: commands.over ? queryLine.y:45; width: parent.width; height: 1; color: root.separator; opacity: 0.7 }
             ListView {
                 id: foundList
                 objectName: "foundList"
-                visible: commands.found.length>0
-                width: 448; height: 240; clip: true
+                x: 6; y: commands.over ? parent.height-46-height-6:52
+                width: parent.width-12; height: Math.min(commands.most,count)*commands.line
+                clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                verticalLayoutDirection: commands.over ? ListView.BottomToTop:ListView.TopToBottom
                 ScrollBar.vertical: ScrollBar {}
                 model: commands.found
-                delegate: Rectangle {
+                onModelChanged: { currentIndex=count ? 0:-1; if(count)positionViewAtIndex(0,ListView.Beginning) }
+                onCurrentIndexChanged: if(currentIndex>=0)positionViewAtIndex(currentIndex,ListView.Contain)
+                highlightFollowsCurrentItem: true
+                highlightMoveDuration: root.reduce ? 0:root.swift(120)
+                highlightMoveVelocity: -1; highlightResizeDuration: 0
+                highlight: Rectangle { radius: 8; color: root.band; border.width: root.strong ? 2:0; border.color: root.ink }
+                delegate: Item {
                     id: foundRow
                     required property int index
                     required property var modelData
-                    width: 440; height: 32; radius: 8
-                    color: commands.pick===index ? root.band:foundHover.hovered ? (root.dark ? "#363636":"#ebebeb"):"transparent"
-                    Text { x:10; width:30; anchors.verticalCenter:parent.verticalCenter; horizontalAlignment:Text.AlignHCenter; text:foundRow.modelData.glyph; font.family:"Bravura"; font.pixelSize:18; color:root.ink }
-                    Text { x:50; width:230; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight; text:qsTr(foundRow.modelData.name); font.pixelSize:14; color:root.ink }
-                    Text { x:284; width:90; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight; text:qsTr(foundRow.modelData.group); font.pixelSize:12; color:root.muted }
-                    Text { anchors.right:parent.right; anchors.rightMargin:12; anchors.verticalCenter:parent.verticalCenter; text:foundRow.modelData.id ? velinBridge.keyLabel(root.keyOf(foundRow.modelData.id)):""; font.pixelSize:12; color:root.muted }
-                    HoverHandler { id: foundHover }
-                    TapHandler { onTapped: commands.take(foundRow.index) }
+                    readonly property var picture: Draw.plan(modelData)
+                    readonly property string keys: modelData.id ? velinBridge.keyLabel(root.keyOf(modelData.id)):""
+                    width: foundList.width; height: commands.line
+                    Sketch {
+                        readonly property bool own: foundRow.picture.length>0
+                        x: own ? 4:17; anchors.verticalCenter: parent.verticalCenter
+                        width: own ? 46:20; height: own ? parent.height:20; grid: own ? 0:24
+                        plan: own ? foundRow.picture:Draw.icon(foundRow.modelData.typed ? "command":Draw.icon(foundRow.modelData.id).length ? foundRow.modelData.id:"history")
+                        color: root.ink
+                    }
+                    Text {
+                        x: 58; width: groupName.x-x-12; height: parent.height; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                        textFormat: Text.StyledText; text: Acts.marked(qsTr(foundRow.modelData.name),query.text); font.pixelSize: 14; color: root.ink
+                    }
+                    Text {
+                        id: groupName
+                        x: (keyCap.visible ? keyCap.x:parent.width-2)-width-10; height: parent.height; verticalAlignment: Text.AlignVCenter
+                        width: Math.min(implicitWidth,120); elide: Text.ElideRight
+                        text: qsTr(foundRow.modelData.group); font.pixelSize: 11; color: root.muted
+                    }
+                    Rectangle {
+                        id: keyCap
+                        visible: !!foundRow.keys
+                        x: parent.width-width-10; anchors.verticalCenter: parent.verticalCenter
+                        width: keyText.implicitWidth+12; height: 20; radius: 5
+                        color: "transparent"; border.color: root.separator
+                        Text { id: keyText; anchors.centerIn: parent; text: foundRow.keys; font.pixelSize: 11; color: root.muted }
+                    }
+                    MouseArea {
+                        anchors.fill: parent; hoverEnabled: true
+                        // Erst eine echte Bewegung der Maus wählt aus, nicht
+                        // eine Liste, die unter ihr erscheint.
+                        onPositionChanged: function(mouse) {
+                            const at=mapToItem(null,mouse.x,mouse.y), was=foundList.pointer
+                            foundList.pointer=at
+                            if(was && Math.hypot(at.x-was.x,at.y-was.y)>1)commands.pick=foundRow.index
+                        }
+                        onClicked: commands.take(foundRow.index)
+                    }
                     Accessible.role: Accessible.ListItem
-                    Accessible.name: modelData.name
+                    Accessible.name: qsTr(modelData.name)
+                    Accessible.onPressAction: commands.take(index)
                 }
-            }
-            Column {
-            visible: !commands.found.length
-            spacing: 8
-            Flow {
-                width: 448; spacing: 2
-                Repeater {
-                    model: ["ppp","pp","p","mp","mf","f","ff","fff","sfz","fp","sf","fz","rf","rfz","sff","sffz","sfp","pf"]
-                    delegate: Tool {
-                        required property string modelData
-                        width: 42; text: modelData
-                        chosen: root.stateData.marks.some(m=>m.slot===root.slot && m.kind==="dynamic" && m.value===modelData)
-                        onClicked: root.command(text)
-                    }
-                }
-            }
-            Signs { width: 448 }
-            Row {
-                spacing: 2
-                Tool {text:qsTr("Fermate"); onClicked: root.command("fermate 150%")}
-                Tool {text:qsTr("Tempo"); hint:qsTr("Zahl, Wort oder Notenwert: 120, Allegro, 4.=60, 4=4."); onClicked: {query.text="tempo Allegro";query.select(6,13);query.forceActiveFocus()}}
-                Tool {text:"rit."; hint:qsTr("Langsamer werden, mit Linie bis zum Ende der Auswahl"); onClicked: root.command("rit.")}
-                Tool {text:"accel."; hint:qsTr("Schneller werden, mit Linie bis zum Ende der Auswahl"); onClicked: root.command("accel.")}
-                Tool {text:qsTr("a tempo"); onClicked: root.command("a tempo")}
-            }
-            Row {
-                spacing: 2
-                Repeater {
-                    model: [qsTr("Dynamik"),qsTr("Fermate"),qsTr("Tempo"),qsTr("Gabel"),qsTr("Pedal"),qsTr("Oktave")]
-                    delegate: Tool {
-                        required property string modelData
-                        text: "− "+modelData
-                        onClicked: root.command("ohne "+modelData)
-                    }
-                }
-            }
-            Row {
-                spacing: 2
-                Tool {text:qsTr("Pedal"); hint:qsTr("Hält bis zum Ende der Auswahl, sonst bis Taktende"); onClicked:root.command(text)}
-                Tool {text:qsTr("Pedalwechsel"); onClicked:root.command(text)}
-                Repeater {
-                    model: [qsTr("8va"),qsTr("8vb"),qsTr("15ma"),qsTr("15mb")]
-                    delegate: Tool {
-                        required property string modelData
-                        text: modelData; hint: qsTr("Oktavlinie über der Auswahl, der Klang bleibt")
-                        onClicked: root.command(text)
-                    }
-                }
-            }
-            Row {
-                spacing: 4
-                Tool {music:true; text:"\ue53e"; hint:qsTr("Crescendo-Gabel"); onClicked:root.command("<")}
-                Tool {music:true; text:"\ue53f"; hint:qsTr("Decrescendo-Gabel"); onClicked:root.command(">")}
-                Tool {text:"cresc."; hint:qsTr("Crescendo als Wort mit Linie"); onClicked:root.command(text)}
-                Tool {text:"dim."; hint:qsTr("Diminuendo als Wort mit Linie"); onClicked:root.command(text)}
-                Text {
-                    y: 8; color:root.muted; font.pixelSize:12
-                    text: root.rangeEnd>root.slot ? root.fill(qsTr("Ziel: %1"),root.barTitle(root.barOf(root.rangeEnd))):qsTr("⇧-Klick wählt das Ziel.")
-                }
-            }
+                property var pointer: null
             }
             Text {
-                width: 440; wrapMode: Text.Wrap
-                color: root.muted; font.pixelSize: 13
-                text: qsTr(root.warning) || (commands.found.length ? qsTr("⏎ führt das Geschriebene aus, ↓ wählt einen Treffer."):qsTr("Eingabe bestätigt den Befehl. Esc schließt das Fenster."))
+                x: 16; y: commands.over ? 2:parent.height-27; width: parent.width-32-asTyped.implicitWidth-12; height: 24
+                verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                color: root.warning ? root.ink:root.muted; font.pixelSize: 11
+                text: qsTr(root.warning) || root.fill(qsTr("%1   ·   %2"),root.barTitle(root.barOf(root.slot)),root.lineName(root.staff))
+            }
+            Text {
+                id: asTyped
+                visible: !!query.text.trim() && commands.found.length>0 && !commands.found[0].typed
+                anchors.right: parent.right; anchors.rightMargin: 16; y: commands.over ? 2:parent.height-27; height: 24
+                verticalAlignment: Text.AlignVCenter; color: root.muted; font.pixelSize: 11
+                text: qsTr("⌘⏎ wie getippt")
             }
         }
     }
@@ -9738,13 +9834,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     x: modelData.x*sheet.unit-width/2; y: modelData.y*sheet.unit-height/2
                 }
             }
-            // Der Abspielstreifen atmet blau, solange etwas klingt. Nach dem
-            // Stopp verblasst er dort, wo er zuletzt stand.
+            // Die Linie beim Abspielen trägt die Farbe der Noten und einen ruhigen,
+            // zarten Schein. Nach dem Stopp verblasst sie, wo sie zuletzt stand.
             Item {
                 id: playhead
                 objectName: "playhead"
-                property real breath: 0
-                readonly property bool breathing: root.playing && !root.paused && !root.reduce
                 width: 2
                 visible: opacity>0
                 opacity: root.playing ? 1:0
@@ -9752,26 +9846,20 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 // Nur beim Abspielen berechnet, danach bleibt der letzte Platz.
                 readonly property rect spot: root.playing ? Qt.rect((sheet.flow(root.playingAt)-5)*sheet.unit,(sheet.yPos(Math.max(0,root.playingSlot),0)-26)*sheet.unit,2,(root.placeOf(root.activeRow).height+52)*sheet.unit):Qt.rect(0,0,0,0)
                 onSpotChanged: if(spot.width>0){x=spot.x;y=spot.y;height=spot.height}
-                SequentialAnimation {
-                    running: playhead.breathing; loops: Animation.Infinite
-                    NumberAnimation { target: playhead; property: "breath"; to: 1; duration: 520; easing.type: Easing.InOutSine }
-                    NumberAnimation { target: playhead; property: "breath"; to: 0; duration: 680; easing.type: Easing.InOutSine }
-                }
                 Rectangle {
                     objectName: "playheadGlow"
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.max(26,46*sheet.unit)*(0.75+0.25*playhead.breath); height: parent.height; radius: width/2
-                    opacity: 0.3+0.7*playhead.breath
+                    width: Math.max(14,22*sheet.unit); height: parent.height; radius: width/2
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: Qt.alpha(root.glow,0) }
-                        GradientStop { position: 0.3; color: Qt.alpha(root.glow,0.16) }
-                        GradientStop { position: 0.5; color: Qt.alpha(root.glow,0.65) }
-                        GradientStop { position: 0.7; color: Qt.alpha(root.glow,0.16) }
-                        GradientStop { position: 1; color: Qt.alpha(root.glow,0) }
+                        GradientStop { position: 0; color: Qt.alpha(root.sheetInk,0) }
+                        GradientStop { position: 0.3; color: Qt.alpha(root.sheetInk,0.05) }
+                        GradientStop { position: 0.5; color: Qt.alpha(root.sheetInk,0.2) }
+                        GradientStop { position: 0.7; color: Qt.alpha(root.sheetInk,0.05) }
+                        GradientStop { position: 1; color: Qt.alpha(root.sheetInk,0) }
                     }
                 }
-                Rectangle { anchors.fill: parent; radius: 1; antialiasing: true; color: root.glow }
+                Rectangle { objectName: "playheadLine"; anchors.fill: parent; radius: 1; antialiasing: true; color: root.sheetInk; opacity: 0.8 }
             }
             Text {
                 readonly property var pos: sheet.ghost
@@ -11289,8 +11377,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     else if((mouse.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.eventAt(pos.staff,pos.voice,pos.slot)){root.pickHead(pos,false);if(!go)root.hearAt(pos)}
                     else if((mouse.modifiers & Qt.ShiftModifier) && !root.block && root.rangeEnd<=root.slot && root.chosenHead>=0 && pos.head>=0 && pos.staff===root.staff && pos.voice===root.voice && pos.slot===root.slot && root.selected.pitches.length>1){root.pickHead(pos,true);if(!go)root.hearAt(pos)}
                     else if((mouse.modifiers & Qt.ShiftModifier) && (root.block || root.staff!==pos.staff)){
-                        const at=root.eventAt(pos.staff,pos.voice,pos.slot), own=root.selected
-                        const end=Math.max(pos.slot+(at ? at.ticks:root.value),root.slot+(own ? own.ticks:root.value))
+                        const end=Math.max(pos.slot+root.spanAt(pos.staff,pos.voice,pos.slot),root.slot+root.spanAt(root.staff,root.voice,root.slot))
                         root.blockTo(pos.staff,Math.min(root.slot,pos.slot),Math.min(root.stateData.end,end))
                     }
                     else if((mouse.modifiers & Qt.ShiftModifier) && root.slot<root.stateData.end)root.reachTo(pos)

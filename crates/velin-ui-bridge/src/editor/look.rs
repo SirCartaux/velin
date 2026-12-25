@@ -1096,6 +1096,21 @@ mod tests {
         let order = e.order(0, 1., Some(0), false).unwrap();
         assert!(order.player(crate::editor::Guests::default()).is_some());
         assert!(e.harmony.borrow().is_empty());
+        // Es klingen die Aufnahmen seines Instruments, nicht die des ersten.
+        let score = &e.session.document().scores[0];
+        let symbols = score.marks.iter();
+        let ids: Vec<_> = symbols
+            .filter(|m| m.kind == MarkKind::ChordSymbol)
+            .map(|m| m.id().to_string())
+            .collect();
+        for (part, id) in ids.iter().enumerate() {
+            ok(&mut e, json!({"op":"audition","chord":id}));
+            let order = e.order(0, 1., Some(0), false).unwrap();
+            let score = &e.session.document().scores[0];
+            assert_eq!(order.only(score), Some(part));
+        }
+        let order = e.order(0, 1., Some(1), false).unwrap();
+        assert_eq!(order.only(&e.session.document().scores[0]), Some(1));
     }
     #[test]
     fn a_grip_travels_with_its_symbol() {

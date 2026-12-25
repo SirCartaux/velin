@@ -171,7 +171,6 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/ambitus` | Tiefster und höchster Ton je Instrument, in der Auswahl oder im ganzen Stück. |
 | „Paletten“ oben rechts, `⇧⌘P` | Leiste mit allen Zeichen. Klick wirkt auf die Auswahl, Ziehen auf die Note oder Pause unter dem Zeiger. Die Suche oben findet auch seltene Zeichen. |
 | „+ Palette“, „+ Zeichen“ unten in der Leiste | Eigene Sammlungen mit eigener Reihenfolge. Ein eigenes Zeichen ist jede Eingabe, die das Befehlsfeld versteht. Rechtsklick nimmt ein Zeichen auf oder ordnet es. |
-| `/` und ein Name, `↓` | Findet jeden Befehl der App, auch aus ausgeblendeten Werkzeugen. |
 | `/tasten` oder Einstellungen → „Tasten“ | Jede Taste neu belegen. Eine vergebene Taste wird gemeldet, bevor etwas geändert wird. Export und Import als Datei. |
 | Rechtsklick auf ein Werkzeug, `/werkzeuge` | Werkzeuge aus- und einblenden. |
 | `/arbeitsbereich Eingeben`, `Mischen`, `sichern Name`, `löschen Name` | Leisten und Ansicht auf einmal wechseln, die Musik bleibt unberührt. |
@@ -290,10 +289,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Akkordsymbol mit gewähltem Griff kopieren, ausschneiden oder löschen | Der Griff geht immer mit, auch wenn sein Bild nicht gedruckt wird. Am Ziel ersetzt er den alten. Auf Instrumenten mit anderer Saitenzahl kommt nur das Symbol an. |
 | Einstellungen → „Animationen“ | Alles bewegt sich: Noten und Zeichen ploppen auf, Vorzeichen, Akzente und Punkte kommen aus dem Notenkopf, Texte erscheinen Buchstabe für Buchstabe, Fenster und Leisten federn. Bewegungen halten die Eingabe nie auf. Der Schalter stellt alles still. |
 | Akkordsymbol anklicken oder eingeben | Der Akkord erklingt mit dem Instrument der Zeile, auf der Gitarre im gewählten Griff und in genau dieser Lage. Es gilt der Schalter „Ton bei Eingabe“. „N.C.“, Unbekanntes und Unverändertes bleiben still. |
-| Wiedergabe | Der Abspielstreifen leuchtet blau und pulsiert, solange etwas klingt. Er blendet beim Start ein und verblasst beim Stopp dort, wo er zuletzt stand. |
+| Wiedergabe | Die Linie beim Abspielen trägt die Farbe der Noten, auf dunklem Papier also Weiß, mit zartem, ruhigem Schein. Sie blendet beim Start ein und verblasst beim Stopp dort, wo sie zuletzt stand. |
 | Vorschlag wählen, `⌘C`, andere Note wählen, `⌘V` | Die Note bekommt den Vorschlag mit denselben Tönen, ein vorhandener wird ersetzt. Mehrere gewählte kleine Noten kommen zusammen mit, ein gewählter Bereich bekommt sie an jeder Note. `⌘X` schneidet sie aus. |
 | Oberste Leiste | Schließen, Minimieren und Vollbild stehen links neben „Neu“ und „Öffnen“, eine eigene Titelzeile gibt es nicht mehr. Freie Stellen der Leiste bewegen das Fenster, ein Doppelklick vergrößert es wie im System eingestellt. Der Dateiname steht in der Leiste, ein Punkt im roten Knopf zeigt ungesicherte Änderungen. |
 | Kurze Haltebögen | Zwischen eng stehenden Noten reicht der Bogen von Kopfmitte zu Kopfmitte und bleibt immer sichtbar. An rhythmischen Schrägstrichen steht jetzt auch einer, in Noten und Tabulatur. |
+| `/`, dann `⏎` | Das Menü öffnet sich direkt unter der Auswahl, bei wenig Platz darüber oder daneben. Der erste Treffer ist immer gewählt, `↑` `↓` oder `⇥` wechseln im Kreis, `⌘⏎` führt genau das Getippte aus. Ohne Text steht oben, was am häufigsten benutzt wurde, auch eigene Eingaben wie `rit 90`. Findet jeden Befehl der App, auch aus ausgeblendeten Werkzeugen. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

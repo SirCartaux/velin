@@ -468,6 +468,57 @@ function matches(list, text) {
     return found.map((a, i) => [rank(a), i, a]).sort((l, r) => l[0] - r[0] || l[1] - r[1]).map(a => a[2])
 }
 
+// Was nur als Befehl entfernt wird.
+const removing = [["Dynamik", "Dynamik"], ["Fermate", "Tempo"], ["Tempo", "Tempo"], ["Gabel", "Dynamik"], ["Pedal", "Klavier"], ["Oktave", "Linien"]]
+    .map(r => ({ id: "", name: "Ohne " + r[0], group: r[1], key: "", go: "ohne " + r[0], glyph: "", sign: false }))
+
+// Suche im Menü auf „/“: Suchworte einmal vorbereiten, dann nach Nähe und
+// Gewohnheit ordnen.
+const keyOf = a => a.id ? "#" + a.id : a.key || a.go
+function prepare(list) {
+    return list.map(a => {
+        const names = [a.name, qsTr(a.name), a.go].filter(n => n).map(n => n.toLowerCase())
+        return { item: a, key: a.id ? "#" + a.id : a.go, names: names, full: names.concat(a.group, qsTr(a.group)).join(" ").toLowerCase() }
+    })
+}
+function near(names, low) {
+    if (names.includes(low)) return 0
+    if (names.some(n => n.startsWith(low))) return 1
+    if (names.some(n => n.includes(" " + low))) return 2
+    return names.some(n => n.includes(low)) ? 3 : 4
+}
+function search(shelf, text, used) {
+    const low = text.trim().toLowerCase(), words = low.split(/\s+/).filter(w => w)
+    if (!words.length)
+        return []
+    // Genau Getipptes bleibt vorn. Danach hebt jede Benutzung den Eintrag, bis
+    // er auch vor unbenutzten mit passenderem Anfang steht.
+    const score = a => {
+        const own = near(a.names, low), often = used[a.key] || 0
+        return own === 0 ? -1000 : own * 100 - (often ? Math.min(240, 120 + 40 * often) : 0)
+    }
+    return shelf.filter(a => words.every(w => a.full.includes(w))).map((a, i) => [score(a), i, a.item])
+        .sort((l, r) => l[0] - r[0] || l[1] - r[1]).map(a => a[2])
+}
+// Befehle, auf die eigene Worte folgen, und solche ohne gleichnamigen Eintrag.
+const asking = /^(akkord|text|stimmentext|systemtext|liedtext|silben|alle|ausdruck|marke|analyse|stufe|generalbass|hilfe|suche|zu|auszug|linie|textlinie|pfeil|vorschlag|tempo|instrument(en)?wechsel|stimmung|arbeitsbereich|symbol|ziel|weiter bei|springe zu|sprung zu|rahmen|textblock|chord|staff text|system text|lyrics?|expression|find|search|go to|help|part|line|arrow|grace( notes?)?|instrument change|tuning|workspace)\s+\S/
+const plain = "abbrechen|abhören|abstände|ambitus|angaben|bereinigen|besetzung|bild|braille|braillezeile|doppelseiten|drucken|druckprobe|eigenschaften|einklang|einstellungen|erweiterungen|export abbrechen|fassungen|fenster|fließend|fokus|fortlaufend|geschrieben|griff|griffbild|haltebogen|hilfe|instrumente|kapodaster|klavier|klingend|kolumnentitel|linien|mensural|mensurale köpfe|mensurstrich|mensurstriche|mischer|mixer|musikbraille|pads|paletten|partitur|pause teilen|plugins|projektordner sichern|projektordner öffnen|rhythmus|saiten|schreibweise|seite|seite einrichten|seiten|seiten nebeneinander|seiten untereinander|set|stil|stimmen|stimmung|symbol|symbole|tab|tabulatur|takt teilen|takte verbinden|tasten|teilen|text|ton allein höher|ton allein tiefer|tonart|umfang|unison|verteilen|vollbild|vorlage|werkzeuge|werkzeugleiste|zeichen|zeitachse|zusammenfassen|übersicht".split("|")
+function literal(text, first) {
+    const low = text.trim().toLowerCase(), own = near([first.name, qsTr(first.name), first.go || ""].map(n => n.toLowerCase()), low)
+    if (own === 0)
+        return false
+    if (/[<>=:/+]/.test(low) || asking.test(low) || plain.includes(low))
+        return true
+    return /\d/.test(low) && (own > 1 || low.includes(" "))
+}
+// Eigener Text, Sprünge und Suchen sind beim nächsten Mal andere.
+const lasting = text => text.trim().length <= 40 && !/^(text|stimmentext|systemtext|liedtext|silben|alle|ausdruck|suche|zu|hilfe|\?|takte?|seite|arbeitsbereich|staff text|system text|lyrics?|expression|find|search|go to|help|measures?|page|workspace)( |$)/i.test(text.trim())
+// Name mit dem Gesuchten in Fett.
+function marked(name, text) {
+    const safe = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), low = text.trim().toLowerCase(), at = low ? name.toLowerCase().indexOf(low) : -1
+    return at < 0 ? safe(name) : safe(name.slice(0, at)) + "<b>" + safe(name.slice(at, at + low.length)) + "</b>" + safe(name.slice(at + low.length))
+}
+
 // Werkzeuge, die sich aus den Leisten nehmen lassen.
 const optional = ["rest", "flat", "dot", "doubleDot", "tie", "slash", "group3", "meter", "key", "transpose", "erase", "export", "record", "click", "theme", "mixer", "ensemble", "about"]
 const toolNames = { flat: "Vorzeichen", group3: "Teilungen", click: "Übetempo und Metronom", preview: "Vorhören", about: "Titel" }

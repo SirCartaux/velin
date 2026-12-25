@@ -36,7 +36,9 @@ enum class Role {
     Stem,
     Ledger,
     Beam,
-    Curve
+    Curve,
+    /// Linie einer Tabulatur zwischen zwei Zahlen.
+    String
 };
 /// Ein gezeichnetes Teil eines Takts. Die Höhe zählt ab der Mittellinie.
 struct Piece {
@@ -51,12 +53,18 @@ struct Piece {
     int tick = -1, voice = -1, step = 127, rank = -1, side = -1, number = -1;
     QString sign;
     int owner = -1;
+    /// Zahlen am linken und rechten Ende einer Saitenlinie.
+    int left = -1, right = -1;
     QColor color;
     /// Das passende Teil im anderen Bild.
     int twin = -1;
 };
 bool isHead(const Piece& piece) {
     return piece.role == Role::Head || piece.role == Role::Number;
+}
+/// Linke Kante eines Kopfes. Zahlen stehen mittig auf ihrer Stelle.
+qreal edgeOf(const Piece& head) {
+    return head.at.x() - (head.role == Role::Number ? 0.59 * sp : 0);
 }
 int slotOf(int list, int index) {
     return list * 100000 + index;
@@ -240,6 +248,19 @@ std::vector<Piece> cast(const QJsonObject& plan, qreal x) {
         own.role = std::abs(own.line.dx()) < 0.05                            ? Role::Stem
                    : own.width < 0.25 * sp && std::abs(own.line.dy()) < 0.05 ? Role::Ledger
                                                                              : Role::Beam;
+        if (own.role == Role::Ledger && l.at(4).toDouble() < 0.13) {
+            own.role = Role::String;
+            for (auto k = firstNumber; k < firstSmall; ++k) {
+                const auto& number = all[k];
+                const auto half = (0.32 + 0.53 * static_cast<qreal>(number.glyph.size())) * sp;
+                if (std::abs(number.at.y() - own.at.y()) > 0.1 * sp)
+                    continue;
+                if (std::abs(number.at.x() + half - own.line.x1()) < 0.05 * sp)
+                    own.left = static_cast<int>(k);
+                if (std::abs(number.at.x() - half - own.line.x2()) < 0.05 * sp)
+                    own.right = static_cast<int>(k);
+            }
+        }
         all.push_back(own);
     }
     for (int i = 0; i < curves.size(); ++i) {
@@ -267,7 +288,7 @@ std::vector<Piece> cast(const QJsonObject& plan, qreal x) {
         return best;
     };
     for (auto& piece : all) {
-        if (isHead(piece) || piece.role == Role::Rest)
+        if (isHead(piece) || piece.role == Role::Rest || piece.role == Role::String)
             continue;
         const auto at = piece.at;
         // Der Hals steht links oder rechts am Kopf.
@@ -318,7 +339,7 @@ std::vector<Piece> cast(const QJsonObject& plan, qreal x) {
         }
         case Role::Curve:
             piece.owner = nearest([&](const Piece& head) {
-                return std::abs(at.x() - head.at.x() - 1.28 * sp) * 10 +
+                return std::abs(at.x() - edgeOf(head) - 1.28 * sp) * 10 +
                        std::abs(at.y() - head.at.y());
             });
             break;
@@ -390,11 +411,11 @@ void pair(std::vector<Piece>& old, std::vector<Piece>& now) {
         return key;
     };
     for (std::size_t i = 0; i < old.size(); ++i)
-        if (!solid(old[i]))
+        if (!solid(old[i]) && old[i].role != Role::String)
             before.insert(hung(old[i], old[i].owner), static_cast<int>(i));
     counts.clear();
     for (std::size_t i = 0; i < now.size(); ++i) {
-        if (solid(now[i]))
+        if (solid(now[i]) || now[i].role == Role::String)
             continue;
         const auto owner = now[i].owner < 0 ? -1 : now[static_cast<std::size_t>(now[i].owner)].twin;
         if (now[i].owner >= 0 && owner < 0)
@@ -402,6 +423,33 @@ void pair(std::vector<Piece>& old, std::vector<Piece>& now) {
         if (const auto it = before.constFind(hung(now[i], owner)); it != before.constEnd())
             join(i, it.value());
     }
+    // Kommt ein Ton zum Akkord oder geht einer, hängen Hals, Balken und
+    // Zeichen an einem anderen Kopf desselben Einsatzes und bleiben stehen.
+    using Shared = std::tuple<int, QString, int, int, int>;
+    const auto common = [](const std::vector<Piece>& list, const auto& use) {
+        QMap<Shared, int> seen;
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            const auto& p = list[i];
+            const bool moves = p.role == Role::Stem || p.role == Role::Flag ||
+                               p.role == Role::Beam || p.role == Role::Dot || p.role == Role::Sign;
+            if (!moves || p.twin >= 0 || p.owner < 0)
+                continue;
+            const auto& head = list[static_cast<std::size_t>(p.owner)];
+            Shared key{static_cast<int>(p.role), p.role == Role::Sign ? p.sign : p.glyph,
+                       head.voice, head.tick, 0};
+            std::get<4>(key) = seen[key]++;
+            use(key, i);
+        }
+    };
+    QMap<Shared, int> left;
+    common(old, [&](const Shared& key, std::size_t i) { left.insert(key, static_cast<int>(i)); });
+    std::vector<std::pair<std::size_t, int>> found;
+    common(now, [&](const Shared& key, std::size_t i) {
+        if (const auto it = left.constFind(key); it != left.constEnd())
+            found.emplace_back(i, it.value());
+    });
+    for (const auto& [i, j] : found)
+        join(i, j);
 }
 }  // namespace
 
@@ -821,13 +869,52 @@ void ScorePage::stage(const Before& before) {
             cue.plain = piece.color;
         };
         const auto heart = [&](const std::vector<Piece>& list, int owner) {
-            return list[static_cast<std::size_t>(owner)].at + QPointF(0.59 * sp, 0) + down;
+            const auto& head = list[static_cast<std::size_t>(owner)];
+            return QPointF(edgeOf(head) + 0.59 * sp, head.at.y()) + down;
         };
         const auto oldOrigin = before.geometry.at(bar)[QStringLiteral("origin")].toDouble();
         const auto newOrigin = m_geometry.at(bar)[QStringLiteral("origin")].toDouble();
         QSet<int> away;
+        // Wie weit eine Zahl noch von ihrem Platz entfernt ist.
+        QHash<int, qreal> slid;
+        const auto edge = [&](const QString& side) {
+            return before.geometry.at(bar)[side].toDouble() - m_geometry.at(bar)[side].toDouble();
+        };
+        const auto fromLeft = edge(QStringLiteral("left")),
+                   fromRight = edge(QStringLiteral("right"));
         for (std::size_t i = 0; i < own.now.size(); ++i) {
             const auto& piece = own.now[i];
+            if (piece.role == Role::String) {
+                // Die Lücken wandern mit ihren Zahlen und öffnen sich um neue.
+                if (!own.same)
+                    continue;
+                const auto start = [&](int number, qreal x, qreal wall) {
+                    if (number < 0)
+                        return x + wall;
+                    const auto& head = own.now[static_cast<std::size_t>(number)];
+                    const auto* was =
+                        head.twin < 0 ? nullptr : &own.old[static_cast<std::size_t>(head.twin)];
+                    if (!was || std::abs(was->at.y() - head.at.y()) > 0.1 * sp)
+                        return head.at.x();
+                    return x + slid.value(number, 0);
+                };
+                const QPointF from(start(piece.left, piece.line.x1(), fromLeft), piece.at.y());
+                const QPointF to(start(piece.right, piece.line.x2(), fromRight), piece.at.y());
+                if (!far(from - piece.line.p1()) && !far(to - piece.line.p2()))
+                    continue;
+                Cue cue;
+                cue.page = page;
+                cue.key = keyOf(own.index, piece.list, piece.index);
+                cue.staged = true;
+                cue.glides = true;
+                cue.line = piece.line.translated(down);
+                cue.before = QLineF(from, to).translated(down);
+                cue.width = piece.width;
+                cue.color = dye(cue);
+                away.insert(slotOf(piece.list, piece.index));
+                cues.append(cue);
+                continue;
+            }
             Cue cue;
             cue.page = page;
             cue.key = keyOf(own.index, piece.list, piece.index);
@@ -864,6 +951,7 @@ void ScorePage::stage(const Before& before) {
                 } else {
                     cue.glide = rest + was->at - piece.at;
                     cue.glides = far(cue.glide);
+                    slid.insert(static_cast<int>(i), cue.glide.x());
                     if (piece.role == Role::Curve && piece.line.length() > 1) {
                         cue.stretch = was->line.length() / piece.line.length();
                         cue.glide +=
@@ -961,6 +1049,8 @@ void ScorePage::stage(const Before& before) {
                     cue.way = Way::Reveal;
                     cue.delay = after(120);
                     break;
+                case Role::String:
+                    break;
                 case Role::Other:
                     cue.way = Way::Pop;
                     cue.delay = after(80);
@@ -977,7 +1067,7 @@ void ScorePage::stage(const Before& before) {
             for (std::size_t i = 0; i < own.old.size(); ++i) {
                 const auto& piece = own.old[i];
                 const int head = isHead(piece) ? static_cast<int>(i) : piece.owner;
-                if (piece.twin >= 0 ||
+                if (piece.twin >= 0 || piece.role == Role::String ||
                     (head >= 0 && carried.contains(keyOf(static_cast<qsizetype>(s), 0, head))))
                     continue;
                 Cue cue;

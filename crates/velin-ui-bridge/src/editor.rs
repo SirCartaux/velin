@@ -1477,6 +1477,24 @@ pub(crate) struct Order {
     recorded: bool,
 }
 impl Order {
+    /// Zum Vorhören genügt ein Instrument: das der Zeile oder das, zu dem das
+    /// angeklickte Akkordsymbol gehört.
+    pub(crate) fn only(&self, score: &velin_model::Score) -> Option<usize> {
+        let staff = self.preview?;
+        let mut parts = score.instruments.iter();
+        let own = score
+            .marks
+            .iter()
+            .find(|m| m.id().to_string() == self.chord);
+        if let Some(velin_model::MarkScope::Instrument { instrument_id }) = own.map(|m| m.scope) {
+            return parts.position(|part| part.id() == instrument_id);
+        }
+        let ends = parts.scan(0, |end, part| {
+            *end += part.staves.len();
+            Some(*end)
+        });
+        Some(ends.take_while(|end| *end <= staff).count())
+    }
     pub(crate) fn player(self, guests: Guests) -> Option<velin_audio::Player> {
         let sounding = repeats::resolve(self.document.document()).ok()?;
         let score = sounding.scores.first()?;
@@ -1500,15 +1518,7 @@ impl Order {
         let programs = score.instruments.iter().map(banks::program).collect();
         let mut seats = Vec::new();
         if self.recorded {
-            // Zum Vorhören genügt das eine Instrument.
-            let only = self.preview.map(|staff| {
-                let ends = score.instruments.iter().scan(0, |end, part| {
-                    *end += part.staves.len();
-                    Some(*end)
-                });
-                ends.take_while(|end| *end <= staff).count()
-            });
-            seats = sounds::seats(score, only);
+            seats = sounds::seats(score, self.only(score));
             seats.retain(|s| self.fonts.iter().all(|f| f.0 != s.channel));
         }
         let sounds = velin_audio::Sounds {

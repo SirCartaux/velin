@@ -1125,6 +1125,14 @@ Qt 6.8 kann den Inhalt nicht selbst unter die Titelzeile legen. `Top.mm` stellt 
 
 Zwischen zwei nahen Köpfen bleibt weniger als ein Linienabstand Platz. Ist die Lücke kleiner als 1,8 Linienabstände, setzt der äußere Bogen über oder unter den Köpfen an statt dazwischen. Die Abstände der Noten ändern sich nicht, damit bestehende Stücke ihren Umbruch behalten. Innere Bögen im Akkord bleiben zwischen den Köpfen, weil sie sonst die Nachbartöne träfen. Ein Schrägstrich zeigt für alle gehaltenen Töne einen Bogen. Bisher fiel er ganz weg, obwohl er zu hören war.
 
+## DEC-0138: Das Menü auf „/“ lernt mit
+
+Der erste Treffer gilt sofort. Genau Getipptes steht immer vorn, danach hebt jede Benutzung einen Eintrag, ältere verblassen um 4 % je Wahl. Eingaben mit Zahlen, Rechenzeichen oder eigenen Worten (`rit 90`, `3/4`, `akkord Am7`) stehen selbst an erster Stelle, damit kein ähnlicher Eintrag sie abfängt. Das frühere Feld voller Knöpfe entfiel, alles darin ist über die Suche und die Paletten erreichbar.
+
+## DEC-0139: Saitenlinien bewegen sich nur mit ihren Zahlen
+
+Die Linien einer Tabulatur enden an den Zahlen. Bei einer Änderung folgt jedes Ende seiner Zahl oder dem Taktstrich, um eine neue Zahl öffnet sich die Lücke von ihrer Mitte aus. Hälse, Balken, Fähnchen, Punkte und Zeichen bleiben stehen, solange ihr Einsatz besteht, auch wenn ein anderer Ton des Akkords ihnen am nächsten steht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

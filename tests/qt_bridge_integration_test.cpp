@@ -193,6 +193,9 @@ class QtBridgeIntegrationTest final : public QObject {
     void strumsChordsInTablature();
     void repaintsOnlyChanges();
     void movesWithLife();
+    void movesTablature();
+    void rangesEndWithTheirRest();
+    void offersCommandsWhereNeeded();
     void hearsChordSymbols();
     void mergesTheTitleBar();
     void soundsWithoutWaiting();
@@ -12316,6 +12319,238 @@ static int apart(const QImage& a, const QImage& b) {
     }
     return most;
 }
+/// Das Menü auf „/“ steht bei der Auswahl, nimmt den ersten Treffer und merkt
+/// sich, was oft gebraucht wird.
+void QtBridgeIntegrationTest::offersCommandsWhereNeeded() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1300, 900);
+    bench.send({{"op", "create"},
+                {"count", 24},
+                {"meter", "4/4"},
+                {"title", "Menü"},
+                {"ensemble", QJsonArray{"violin", "viola"}}});
+    for (const int slot : {0, 4, 160})
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", slot * E}, {"pitch", 4}, {"length", -2}});
+    refresh(bench);
+    QTest::qWait(400);
+    auto* menu = window->findChild<QObject*>(QStringLiteral("commandMenu"));
+    QVERIFY(menu);
+    const auto open = [&](const QString& text) {
+        QTest::keyClick(window, Qt::Key_Slash);
+        if (!QTest::qWaitFor([&] { return menu->property("opened").toBool(); }))
+            return;
+        bench.item(QStringLiteral("commandInput"))->setProperty("text", text);
+        QCoreApplication::processEvents();
+    };
+    const auto name = [&](int index) {
+        const auto found = menu->property("found").value<QJSValue>();
+        return found.property(static_cast<quint32>(index)).property("name").toString();
+    };
+    const auto signs = [&](const char* kind) {
+        int count = 0;
+        const auto state = bench.send({{"op", "state"}});
+        for (const auto& item : state[QStringLiteral("marks")].toArray())
+            count += item[QStringLiteral("value")].toString() == QLatin1StringView(kind);
+        return count;
+    };
+    // Direkt unter der gewählten Note, ohne sie zu verdecken.
+    const auto note = spot(bench, 4 * E, 0, 5, 0);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, note);
+    QTRY_COMPARE(window->property("slot").toInt(), 4 * E);
+    open({});
+    QVERIFY(menu->property("found").value<QJSValue>().property("length").toInt() > 0);
+    bench.shoot(QStringLiteral("empty"));
+    const auto x = menu->property("x").toDouble(), y = menu->property("y").toDouble();
+    QVERIFY2(y > note.y() + 15 && y < note.y() + 110, qPrintable(QString::number(y - note.y())));
+    QVERIFY(x < note.x() && x + menu->property("width").toDouble() > note.x());
+    // Der erste Treffer gilt sofort, Eingabe genügt.
+    bench.item(QStringLiteral("commandInput"))->setProperty("text", QStringLiteral("mezzof"));
+    QCoreApplication::processEvents();
+    QCOMPARE(menu->property("pick").toInt(), 0);
+    QCOMPARE(name(0), QStringLiteral("Mezzoforte"));
+    QTest::qWait(250);
+    bench.shoot(QStringLiteral("found"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    QTRY_COMPARE(signs("mf"), 1);
+    // Pfeile laufen im Kreis.
+    open(QStringLiteral("piano"));
+    const int count = menu->property("found").value<QJSValue>().property("length").toInt();
+    QVERIFY(count > 2);
+    QTest::keyClick(window, Qt::Key_Up);
+    QCOMPARE(menu->property("pick").toInt(), count - 1);
+    QTest::keyClick(window, Qt::Key_Down);
+    QCOMPARE(menu->property("pick").toInt(), 0);
+    // Was öfter gewählt wird, rückt nach oben.
+    const auto last = name(2);
+    menu->setProperty("pick", 2);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    open(QStringLiteral("piano"));
+    QVERIFY(name(0) == last || name(1) == last);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    // Befehle mit Angaben gelten wie getippt und werden danach angeboten.
+    open(QStringLiteral("rit 90"));
+    QCOMPARE(name(0), QStringLiteral("rit 90"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    open(QStringLiteral("rit"));
+    QCOMPARE(name(0), QStringLiteral("rit 90"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    open({});
+    QStringList first;
+    for (int i = 0; i < 4; ++i)
+        first.append(name(i));
+    QVERIFY2(first.contains(QStringLiteral("rit 90")) &&
+                 first.contains(QStringLiteral("Mezzoforte")),
+             qPrintable(first.join(QStringLiteral(", "))));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    // Genau Getipptes bleibt trotz aller Gewohnheit vorn.
+    open(QStringLiteral("p"));
+    QCOMPARE(name(0), QStringLiteral("Piano"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    // Weit unten öffnet es sich über der Note, das Feld bleibt bei ihr.
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    const auto low = spot(bench, 160 * E, 0, 5, 0);
+    area->setProperty("contentY", area->property("contentY").toDouble() + low.y() - 780);
+    QTest::qWait(100);
+    const auto deep = spot(bench, 160 * E, 0, 5, 0);
+    window->setProperty("slot", 160 * E);
+    QTest::qWait(100);
+    const auto there = spot(bench, 160 * E, 0, 5, 0);
+    QCOMPARE(there, deep);
+    open(QStringLiteral("stacc"));
+    QTest::qWait(250);
+    bench.shoot(QStringLiteral("above"));
+    QVERIFY(menu->property("over").toBool());
+    const auto bottom = menu->property("y").toDouble() + menu->property("height").toDouble();
+    QVERIFY(bottom < there.y() && bottom > there.y() - 110);
+    QTest::keyClick(window, Qt::Key_Escape);
+}
+/// Endet eine Auswahl auf einer Pause, zählt deren Dauer und nicht der oben
+/// gewählte Notenwert.
+void QtBridgeIntegrationTest::rangesEndWithTheirRest() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Bereich"},
+                {"ensemble", QJsonArray{"electric-guitar-tablature"}}});
+    for (int i = 0; i < 24; ++i)
+        if (i != 15)
+            bench.send({{"op", "fret"},
+                        {"staff", 0},
+                        {"slot", i * E},
+                        {"length", -3},
+                        {"string", 3},
+                        {"fret", i % 5}});
+    refresh(bench);
+    QTest::qWait(300);
+    const auto end = [&] {
+        QVariant own;
+        QMetaObject::invokeMethod(window, "region", Q_RETURN_ARG(QVariant, own));
+        const auto value = own.value<QJSValue>();
+        return value.property("end").toInt() / E;
+    };
+    const auto middle = [&](int slot) { return spot(bench, slot * E, 0, 5, -9.33 * 0.75); };
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, middle(0));
+    QTRY_COMPARE(window->property("slot").toInt(), 0);
+    // Oben steht eine Halbe, wie nach dem Schreiben langer Noten.
+    window->setProperty("length", -1);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, spot(bench, 15 * E, 0, 5));
+    QCOMPARE(end(), 16);
+    bench.shoot(QStringLiteral("range"));
+    // Auch rückwärts von der Pause aus.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, 15 * E, 0, 5));
+    QTRY_COMPARE(window->property("slot").toInt(), 15 * E);
+    window->setProperty("length", -1);
+    QCOMPARE(end(), 16);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, middle(8));
+    QCOMPARE(end(), 16);
+}
+/// In der Tabulatur bleiben die Saiten stehen, während sich die Zahlen bewegen.
+void QtBridgeIntegrationTest::movesTablature() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto& bridge = bench.bridge;
+    const auto rest = [&] { return QTest::qWaitFor([&] { return bridge.moving() == 0; }, 4000); };
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Saiten"},
+                {"ensemble", QJsonArray{"electric-guitar-tablature"}}});
+    refresh(bench);
+    QVERIFY(rest());
+    QTest::qWait(300);
+    const auto fret = [](int slot, int string, int value, int length = -2) {
+        return QJsonObject{{"op", "fret"},     {"staff", 0},       {"slot", slot * E},
+                           {"length", length}, {"string", string}, {"fret", value}};
+    };
+    struct Step {
+        const char* name;
+        QJsonObject command;
+    };
+    const QList<Step> steps{
+        {"tab-zahl", fret(0, 3, 5)},
+        {"tab-zweite", fret(2, 3, 7)},
+        {"tab-akkord", fret(2, 2, 8)},
+        {"tab-aendern", fret(0, 3, 12)},
+        {"tab-achtel", fret(4, 4, 7, -3)},
+        {"tab-achtelzwei", fret(5, 4, 9, -3)},
+        {"tab-balkenton", fret(5, 3, 9, -3)},
+        {"tab-bogen", QJsonObject{{"op", "expression"},
+                                  {"text", "bogen"},
+                                  {"staff", 0},
+                                  {"slot", 4 * E},
+                                  {"end", 5 * E}}},
+        {"tab-symbol",
+         QJsonObject{{"op", "text"}, {"kind", "chord"}, {"staff", 0}, {"slot", 0}, {"text", "Am"}}},
+        {"tab-weg", QJsonObject{{"op", "delete"}, {"staff", 0}, {"slot", 2 * E}}},
+        {"tab-zurueck", QJsonObject{{"op", "undo"}}},
+    };
+    // Dunkle Striche in einer Spalte, in der nie eine Zahl steht.
+    const auto strings = [&](const QImage& whole, QPoint at) {
+        const auto dots = whole.width() / window->width();
+        int count = 0;
+        bool dark = false;
+        for (int y = (at.y() - 60) * dots; y < (at.y() + 60) * dots; ++y) {
+            const bool own = qGray(whole.pixel(at.x() * dots, y)) < 215;
+            count += own && !dark;
+            dark = own;
+        }
+        return count;
+    };
+    for (const auto& step : steps) {
+        const auto first = spot(bench, 0, 0);
+        bench.send(step.command);
+        QVERIFY2(bridge.moving() > 0, step.name);
+        // Links der ersten Zahl steht nichts als die sechs Saiten.
+        const QPoint at = first - QPoint(14, 0);
+        QCOMPARE(strings(window->grabWindow(), at), 6);
+        film(bench, QString::fromLatin1(step.name), {first - QPoint(75, 85), QSize(330, 170)}, 22);
+        QVERIFY2(rest(), step.name);
+        QCOMPARE(strings(window->grabWindow(), at), 6);
+        const auto moved = window->grabWindow();
+        bridge.animate(false);
+        for (auto* own : window->findChildren<QQuickPaintedItem*>())
+            own->update();
+        QCoreApplication::processEvents();
+        const auto off = apart(moved, window->grabWindow());
+        QVERIFY2(off <= 1, qPrintable(QStringLiteral("%1: %2").arg(step.name).arg(off)));
+        bridge.animate(true);
+    }
+}
 /// Alles Neue bewegt sich an seinen Platz und steht dann genau wie ohne Bewegung.
 void QtBridgeIntegrationTest::movesWithLife() {
     Bench bench;
@@ -12416,7 +12651,7 @@ void QtBridgeIntegrationTest::movesWithLife() {
         QVERIFY2(off <= 1, qPrintable(QStringLiteral("%1: %2").arg(step.name).arg(off)));
         bridge.animate(true);
     }
-    // Beim Abspielen bleiben die Noten ruhig, nur der Streifen leuchtet und atmet.
+    // Beim Abspielen bleiben die Noten ruhig, und auch die Linie leuchtet still.
     bridge.hearSilently();
     auto* head = window->findChild<QQuickItem*>(QStringLiteral("playhead"));
     QVERIFY(head && !head->isVisible());
@@ -12427,16 +12662,19 @@ void QtBridgeIntegrationTest::movesWithLife() {
     QVERIFY(window->property("playing").toBool());
     QVERIFY(head->opacity() < 0.5);
     film(bench, QStringLiteral("streifen"), {first + QPoint(-110, -75), QSize(330, 130)}, 90);
-    double low = 1, high = 0;
+    const auto* shine = head->findChild<QQuickItem*>(QStringLiteral("playheadGlow"));
+    const auto* stroke = head->findChild<QQuickItem*>(QStringLiteral("playheadLine"));
+    QVERIFY(shine && stroke);
+    QCOMPARE(stroke->property("color"), window->property("sheetInk"));
+    const auto wide = shine->width(), bright = shine->opacity();
     for (int i = 0; i < 30; ++i) {
         bridge.advance(1920);
         QTest::qWait(40);
         QCOMPARE(bridge.moving(), 0);
-        low = std::min(low, head->property("breath").toDouble());
-        high = std::max(high, head->property("breath").toDouble());
+        QCOMPARE(shine->width(), wide);
+        QCOMPARE(shine->opacity(), bright);
     }
     QCOMPARE(head->opacity(), 1.);
-    QVERIFY2(low < 0.2 && high > 0.8, qPrintable(QStringLiteral("%1 %2").arg(low).arg(high)));
     const auto stood = head->x();
     QVERIFY(stood > 0);
     QMetaObject::invokeMethod(window, "stopPlayback");

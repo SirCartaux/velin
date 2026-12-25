@@ -4,6 +4,11 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Tabulatur: Saitenlinien wachsen und schrumpfen nicht mehr bei jeder Eingabe (`Stage.cpp`, `Role::String`). Test `movesTablature`.
+- Endet oder beginnt ein Bereich auf einer Pause, zählt deren Dauer (`spanAt`), nicht der gewählte Notenwert. Test `rangesEndWithTheirRest`.
+- Menü auf `/` neu: bei der Auswahl, erster Treffer gewählt, Gewohnheit in `used` (Einstellungen). Suche in `Acts.js` (`prepare`, `search`, `literal`). Test `offersCommandsWhereNeeded`.
+- Die Linie beim Abspielen hat wieder die Farbe der Noten und einen stillen, zarten Schein.
+- Ein angeklicktes Akkordsymbol lädt die Aufnahmen seines eigenen Instruments (`Order::only`), vorher immer die des ersten.
 - Fehler behoben: Haltebögen an Schrägstrichen wurden nicht gezeichnet, enge Haltebögen waren kaum zu sehen (DEC-0137). Test `short_ties_stay_visible`.
 - Titelzeile und Werkzeugleiste sind eins (DEC-0136): `Top.mm`, Fenstertest `mergesTheTitleBar`.
 - Fehler behoben: Mit Pfeiltasten bewegte Vorschläge verloren ihre Auswahl, weil `renamed()` sie wie Notenköpfe umbenannte. Vorschläge lassen sich kopieren, ausschneiden und an andere Noten einsetzen (DEC-0135). Tests `grace_notes_go_to_another_note` und `movesRestsAndGraces`.

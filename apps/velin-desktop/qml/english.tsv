@@ -56,6 +56,7 @@
  seit dem letzten Speichern	 since the last save
  Änderung	 change
  Änderungen	 changes
+%1   ·   %2	%1   ·   %2
 %1   ·   %2 von %3 an dieser Stelle	%1   ·   %2 of %3 at this position
 %1   ·   N schreibt	%1   ·   N writes
 %1   ·   Ton %2 von %3   ·   %4   ·   Stimme %5	%1   ·   Pitch %2 of %3   ·   %4   ·   Voice %5
@@ -383,7 +384,6 @@ Aus der Leiste nehmen	Remove from the bar
 Aus der Palette nehmen	Remove from the palette
 Ausblenden	Hide
 Ausdruck	Expression
-Ausdruck   ·   %1   ·   %2	Expression   ·   %1   ·   %2
 Ausdruck  /	Command  /
 Ausdruck und Navigation (/)	Expression and navigation (/)
 Ausgangszeilen danach leeren	Clear the source staves afterwards
@@ -1141,7 +1141,6 @@ Einfach	Single
 Einfacher Taktstrich	Single barline
 Einfügen …	Insert …
 Eingabe	Input
-Eingabe bestätigt den Befehl. Esc schließt das Fenster.	Return runs the command. Esc closes the window.
 Eingabeart wählen	Choose input mode
 Eingabetaste fügt den markierten Treffer hinzu. Auch Gruppen gehen, zum Beispiel „Holz“ oder „Schlagwerk“.	Return adds the highlighted match. Groups work too, for example “Woodwinds” or “Percussion”.
 Eingebauten Klang verwenden	Use the built-in sound
@@ -2013,15 +2012,21 @@ Offen spielen	Play open
 Ohne Auftakt	No pickup
 Ohne Bild	No picture
 Ohne Druck bleibt der Text blass am Bildschirm	When not printed, the text stays pale on screen
+Ohne Dynamik	Remove dynamics
 Ohne Dämpfer	Without mute
 Ohne Fenster: velin --extension velin.verdoppeln:oben --export neu.velin alt.velin	Without a window: velin --extension velin.verdoppeln:oben --export new.velin old.velin
+Ohne Fermate	Remove fermata
+Ohne Gabel	Remove hairpin
 Ohne Hals	No stem
 Ohne Kopf	No head
 Ohne Namen	Unnamed
 Ohne Note blieb: %1	Without a note: %1
 Ohne Noten	Without notes
 Ohne Noten, mit Namen, Klängen, Stimmen und Seite.	Without notes, with names, sounds, parts and page.
+Ohne Oktave	Remove octave line
+Ohne Pedal	Remove pedal
 Ohne Taste	No key
+Ohne Tempo	Remove tempo
 Ohne Titel	Untitled
 Ohne Ton: %1	No sound: %1
 Ohne Vorzeichnung	No key signature
@@ -2859,6 +2864,7 @@ Zeichen und Texte	Signs and texts
 Zeichen würde hinter dem letzten Einsatz des Takts liegen.	The sign would be after the last entry of the measure.
 Zeichen über leeren Takten	Signs above empty measures
 Zeichen, Ausdruck oder Befehl eingeben (/)	Enter a sign, expression or command (/)
+Zeichen, Befehl oder Takt …	Sign, command or measure …
 Zeichen, die sich widersprechen	Contradictory signs
 Zeigen	Show
 Zeigt	Shows
@@ -2905,6 +2911,7 @@ Zu dieser Klammer fehlt die Wiederholung.	This volta has no repeat.
 Zu wenig Platz am Ende. Hänge zuerst Takte an.	Not enough room at the end. Append measures first.
 Zu wenig Platz bis zum nächsten Einsatz.	Not enough room up to the next entry.
 Zu wenig Platz für eine %1 bis zum nächsten Einsatz.	Not enough room for a %1 up to the next entry.
+Zuletzt	Recent
 Zuletzt benutzt	Recently used
 Zuletzt gespeicherte Datei öffnen, Sicherung behalten	Open the last saved file, keep the backup
 Zum Abhören verlasse die Druckansicht.	Leave print preview to transcribe.
@@ -3078,7 +3085,6 @@ linke	left
 links	left
 läuft mit	scrolls along
 mensural	mensural
-mf, staccato, rit 90, d-dur, 3/4, akkord Am7 oder Takte 4-9	mf, staccato, rit 90, d major, 3/4, chord Am7 or measures 4-9
 mit Auflösung	with cancellation
 mit Serifen	serif
 mit Tempo	with tempo
@@ -3177,10 +3183,10 @@ zwei	two
 −Takt	−Measure
 ⌘3 macht aus der gewählten Note eine Triole, ⌘5 eine Quintole. Beim Schreiben gilt die Teilung für die nächsten Noten.	⌘3 turns the selected note into a triplet, ⌘5 into a quintuplet. While writing, the tuplet applies to the next notes.
 ⌘↑ und ⌘↓ versetzen gewählte Noten um eine Oktave.	⌘↑ and ⌘↓ move selected notes by an octave.
+⌘⏎ wie getippt	⌘⏎ as typed
 ⌥ Pfeil hoch lauter, ⌥ Pfeil runter leiser	⌥ arrow up louder, ⌥ arrow down softer
 ⌥ Pfeil hoch schneller, ⌥ Pfeil runter langsamer	⌥ arrow up faster, ⌥ arrow down slower
 ⌥ mit einem Klick wählt nacheinander, was übereinander liegt.	⌥ with a click selects one after another what lies on top of each other.
-⏎ führt das Geschriebene aus, ↓ wählt einen Treffer.	⏎ runs what you typed, ↓ picks a match.
 ●  Aufnahme läuft	●  Recording
 ●  Leertaste oder Pedal zählt weiter	●  Space or pedal keeps counting
 ● oder ⌥R nimmt ab dem Cursor auf, erst mit einem Takt Vorzähler, dann zum Klick. Gespielt wird mit einem MIDI-Klavier, dem Bildschirmklavier oder den Pads. Leertaste oder Esc beendet.	● or ⌥R records from the cursor, first with a count-in of one measure, then to the click. Play on a MIDI keyboard, the on-screen piano or the pads. Space or Esc stops.
