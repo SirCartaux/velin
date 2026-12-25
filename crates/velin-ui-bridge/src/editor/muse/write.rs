@@ -42,9 +42,36 @@ fn location(from: Place, to: Place) -> String {
     }
     format!("<location>{own}</location>")
 }
-fn opens(kind: &str, body: &str, from: Place, to: Place) -> String {
+/// Merkzeichen einer Linie, die für alle Stimmen gilt.
+const EVERYONE: &str = "\u{1}";
+/// Aussehen eines Pedals.
+fn pedal(own: &Node) -> String {
+    let says = |key: &str| own.attribute(key) == Some("no");
+    if says("line") {
+        // MuseScore liest diese Zeichen nur als maskierten Text.
+        return "<beginText>&lt;sym&gt;keyboardPedalPed&lt;/sym&gt;</beginText>\
+            <endText>&lt;sym&gt;keyboardPedalUp&lt;/sym&gt;</endText><lineVisible>0</lineVisible>"
+            .into();
+    }
+    let hooks = match super::super::spans::read_look(own) {
+        "slope-end" => (1, 2),
+        "slopes" => (2, 2),
+        "slope-start" => (2, 1),
+        "hooks" => (1, 1),
+        _ => return "<endHookType>1</endHookType>".into(),
+    };
     format!(
-        "<Spanner type=\"{kind}\"><{kind}>{body}</{kind}><next>{}</next></Spanner>",
+        "<beginText></beginText><beginHookType>{}</beginHookType><endHookType>{}</endHookType>",
+        hooks.0, hooks.1
+    )
+}
+fn opens(kind: &str, body: &str, from: Place, to: Place) -> String {
+    let (body, all) = match body.strip_prefix(EVERYONE) {
+        Some(body) => (body, " system=\"1\""),
+        None => (body, ""),
+    };
+    format!(
+        "<Spanner type=\"{kind}\"><{kind}{all}>{body}</{kind}><next>{}</next></Spanner>",
         location(from, to)
     )
 }
@@ -403,7 +430,7 @@ impl<'a> Part<'a> {
                         }
                     }
                     if sort == "change" {
-                        begin(open, "Pedal", "<endHookType>1</endHookType>".into());
+                        begin(open, "Pedal", pedal(own));
                     }
                 }
                 ("wedge", kind) => {
@@ -430,10 +457,14 @@ impl<'a> Part<'a> {
                     };
                     begin(open, "Ottava", format!("<subtype>{size}{end}</subtype>"));
                 }
-                ("pedal", _) => begin(open, "Pedal", "<endHookType>1</endHookType>".into()),
+                ("pedal", _) => begin(open, "Pedal", pedal(own)),
                 ("bracket", _) => {
                     let line = own.attribute("line-type").unwrap_or("solid");
-                    let mut body = format!("<lineStyle>{line}</lineStyle>{side}");
+                    let all = match node.attribute("system") {
+                        Some("only-top") => EVERYONE,
+                        _ => "",
+                    };
+                    let mut body = format!("{all}<lineStyle>{line}</lineStyle>{side}");
                     if matches!(own.attribute("line-end"), Some("up" | "down" | "both")) {
                         body += "<beginHookType>1</beginHookType>";
                     }
@@ -467,7 +498,7 @@ impl<'a> Part<'a> {
                     if let Some(name) = own.children.first() {
                         let text = format!(
                             "<Dynamic><subtype>{}</subtype>{side}</Dynamic>",
-                            escape(&name.name)
+                            escape(super::super::musicxml::dynamic(name))
                         );
                         self.put(staff, bar, at, 4, text);
                     }
@@ -515,12 +546,21 @@ impl<'a> Part<'a> {
                 _ => "StaffText",
             };
             let text = marked(node, below);
+            // Ansagen mit eigenem Klang bleiben auch dort hörbar.
+            let play = TECHNIQUES.iter().find(|t| t.0 == bare(node));
+            let (name, play) = match play.filter(|_| name == "StaffText") {
+                Some(own) => (
+                    "PlayTechAnnotation",
+                    format!("<playTechType>{}</playTechType>", own.1),
+                ),
+                None => (name, String::new()),
+            };
             self.put(
                 staff,
                 bar,
                 at,
                 4,
-                format!("<{name}>{side}<text>{text}</text></{name}>"),
+                format!("<{name}>{side}{play}<text>{text}</text></{name}>"),
             );
         }
     }
@@ -546,6 +586,17 @@ fn harmony(node: &Node) -> Option<String> {
     }
     Some(text + "</harmonyInfo></Harmony>")
 }
+/// Spielweisen, die MuseScore als eigenes Zeichen führt.
+const TECHNIQUES: [(&str, &str); 8] = [
+    ("tremolo", "tremolo"),
+    ("mute", "mute"),
+    ("open", "open"),
+    ("distort", "distortion"),
+    ("overdrive", "overdrive"),
+    ("harmonics", "harmonics"),
+    ("jazz tone", "jazz_tone"),
+    ("normal", "natural"),
+];
 /// Zeichen an der Note im Wortlaut von MuseScore.
 fn signs(notations: &Node) -> String {
     let mut out = String::new();
@@ -554,7 +605,14 @@ fn signs(notations: &Node) -> String {
         for own in &own.children {
             let (tag, name) = match &*own.name {
                 "staccato" => ("Articulation", "articStaccatoAbove"),
-                "staccatissimo" => ("Articulation", "articStaccatissimoAbove"),
+                "staccatissimo" => ("Articulation", "articStaccatissimoWedgeAbove"),
+                "spiccato" => ("Articulation", "articStaccatissimoStrokeAbove"),
+                "other-articulation"
+                    if own.attribute("smufl") == Some("articStaccatissimoAbove") =>
+                {
+                    ("Articulation", "articStaccatissimoAbove")
+                }
+                "stress" => ("Articulation", "articStressAbove"),
                 "tenuto" => ("Articulation", "articTenutoAbove"),
                 "accent" => ("Articulation", "articAccentAbove"),
                 "strong-accent" => ("Articulation", "articMarcatoAbove"),
@@ -802,6 +860,17 @@ impl Writer<'_> {
                 _ => 0,
             };
             text += &format!("<Arpeggio><subtype>{way}</subtype></Arpeggio>");
+        }
+        if let Some(own) = notations().find_map(|n| n.child("non-arpeggiate")) {
+            let id = own.attribute("id").unwrap_or("");
+            let hook = if id.starts_with("velin-top-") {
+                "<bracketHookPos>up</bracketHookPos>"
+            } else if id.starts_with("velin-bottom-") {
+                "<bracketHookPos>down</bracketHookPos>"
+            } else {
+                ""
+            };
+            text += &format!("<ChordBracket>{hook}</ChordBracket>");
         }
         for own in rolls() {
             let size = match own.text() {
@@ -1215,6 +1284,9 @@ pub(in crate::editor) fn export(document: &Document) -> Result<Written> {
                             Barline::Dashed => "dashed",
                             Barline::Dotted => "dotted",
                             Barline::End => "end",
+                            Barline::Reverse => "reverse-end",
+                            Barline::Heavy => "heavy",
+                            Barline::DoubleHeavy => "double-heavy",
                             _ if bar + 1 == count => "end",
                             _ => "",
                         };
@@ -1281,13 +1353,17 @@ fn voltas(part: &Node, lengths: &[i64]) -> Vec<Line> {
                     (bar as i64 + 1, 0)
                 };
                 let text = numbers.replace(',', ", ");
+                let hook = match own.attribute("type") {
+                    Some("discontinue") => "",
+                    _ => "<endHookType>1</endHookType>",
+                };
                 all.push(Line {
                     kind: "Volta",
                     staff: 0,
                     from: (from as i64, 0),
                     to,
                     body: format!(
-                        "<endHookType>1</endHookType><beginText>{text}.</beginText>\
+                        "{hook}<beginText>{text}.</beginText>\
                         <endings>{text}</endings>"
                     ),
                 });
@@ -1348,7 +1424,14 @@ fn frame(part: &Node, measure: &Node, bar: usize) -> String {
         } else if at("tocoda").is_some() {
             out += &marker(
                 "coda",
-                if text.is_empty() { "To Coda" } else { &text },
+                &match own
+                    .all("direction-type")
+                    .any(|t| t.child("symbol").is_some())
+                {
+                    true => marked(own, false),
+                    false if text.is_empty() => "To Coda".to_owned(),
+                    false => text.clone(),
+                },
                 "right",
             );
         } else if at("fine").is_some() {

@@ -637,7 +637,10 @@ fn validate_form_links(
 
         let named = matches!(link.kind, FormLinkKind::Place | FormLinkKind::GoTo);
         let name = link.name.as_deref().unwrap_or("");
-        if link.name.is_some() != named || named && name.trim().is_empty() {
+        // „Zur Coda“ nennt so sein Zeichen statt des Wortes.
+        let may = named || link.kind == FormLinkKind::ToCoda;
+        let empty = link.name.is_some() && name.trim().is_empty();
+        if link.name.is_some() && !may || named && link.name.is_none() || empty {
             return Err(invalid_at(ValidationCode::InvalidFormLink, link.id()));
         }
 

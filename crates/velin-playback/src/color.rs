@@ -14,6 +14,18 @@ pub struct Color {
     pub muted: bool,
 }
 
+/// Art zu spielen, für die General MIDI einen eigenen Klang kennt.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Play {
+    #[default]
+    Usual,
+    Tremolo,
+    Harmonics,
+    Jazz,
+    Overdrive,
+    Distortion,
+}
+
 /// Ansagen, die ein Text enthält. Jede gilt, bis eine andere sie aufhebt.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Technique {
@@ -21,6 +33,7 @@ pub struct Technique {
     pub plucked: Option<bool>,
     /// Mit oder wieder ohne Dämpfer.
     pub muted: Option<bool>,
+    pub play: Option<Play>,
 }
 /// Liest die Spielweisen eines Textes. Fremde Worte bleiben ohne Wirkung.
 #[must_use]
@@ -36,7 +49,19 @@ pub fn technique(text: &str) -> Option<Technique> {
         let before = i.checked_sub(1).map_or("", |i| words[i]);
         match *word {
             "pizz" | "pizzicato" | "gezupft" => found.plucked = Some(true),
-            "arco" | "gestrichen" => found.plucked = Some(false),
+            "arco" | "gestrichen" => {
+                found.plucked = Some(false);
+                found.play = Some(Play::Usual);
+            }
+            "tremolo" | "trem" => found.play = Some(Play::Tremolo),
+            "harmonics" | "flageolett" => found.play = Some(Play::Harmonics),
+            "overdrive" | "overdriven" => found.play = Some(Play::Overdrive),
+            "distort" | "distorted" | "distortion" | "verzerrt" => {
+                found.play = Some(Play::Distortion);
+            }
+            "clean" => found.play = Some(Play::Usual),
+            "tone" | "ton" if before == "jazz" => found.play = Some(Play::Jazz),
+            "mute" if words.len() == 1 => found.muted = Some(true),
             "sord" | "sordino" | "sordini" | "sordine" | "dämpfer" | "mute" => match before {
                 "con" | "mit" | "with" => found.muted = Some(true),
                 "senza" | "ohne" | "without" => found.muted = Some(false),
@@ -45,10 +70,18 @@ pub fn technique(text: &str) -> Option<Technique> {
             "gedämpft" | "muted" | "gestopft" => found.muted = Some(true),
             "offen" | "open" | "aperto" => found.muted = Some(false),
             // „ord.“ und „nat.“ stellen die gewöhnliche Spielweise her.
-            "ord" | "ordinario" | "nat" | "naturale" | "normal" => {
+            "normal" => {
+                found = Technique {
+                    plucked: Some(false),
+                    muted: Some(false),
+                    play: Some(Play::Usual),
+                }
+            }
+            "ord" | "ordinario" | "nat" | "naturale" => {
                 found = Technique {
                     plucked: Some(false),
                     muted: found.muted,
+                    play: Some(Play::Usual),
                 }
             }
             _ => {}
@@ -59,6 +92,57 @@ pub fn technique(text: &str) -> Option<Technique> {
 /// Streicher mit eigenem Pizzicato.
 const fn bowed(program: u8) -> bool {
     matches!(program, 40..=44 | 48..=51)
+}
+/// Programm zu einer Spielweise und ob es die Dämpfung schon enthält.
+const fn sound(base: u8, plucked: bool, muted: bool, play: Play) -> (u8, bool) {
+    match (base, play) {
+        _ if plucked && bowed(base) => (PIZZICATO, false),
+        (_, Play::Tremolo) if bowed(base) => (44, false),
+        (TRUMPET, _) if muted => (MUTED_TRUMPET, true),
+        (24..=31, Play::Harmonics) => (31, false),
+        (24..=31, Play::Distortion) => (30, false),
+        (24..=31, Play::Overdrive) => (29, false),
+        (24..=31, _) if muted => (28, true),
+        (24..=31, Play::Jazz) => (26, false),
+        _ => (base, false),
+    }
+}
+/// Programme aller Spielweisen, die Texte dieses Instruments ansagen.
+#[must_use]
+pub fn announced(score: &Score, part: &Instrument) -> Vec<u8> {
+    let own = MarkScope::Instrument {
+        instrument_id: part.id(),
+    };
+    let texts = score.marks.iter().filter(|m| {
+        let kind = matches!(m.kind, MarkKind::Text | MarkKind::Expression);
+        kind && m.scope == own && m.playback != PlaybackMode::Off
+    });
+    let found = texts.filter_map(|m| match &m.parameters {
+        MarkParameters::Text(text) => technique(text),
+        _ => None,
+    });
+    let changes = part.change_lane.iter();
+    let bases = changes.map(|c| velin_instruments::program(&c.profile_id));
+    let bases: Vec<_> = [velin_instruments::program(&part.profile_id)]
+        .into_iter()
+        .chain(bases)
+        .collect();
+    let mut all = Vec::new();
+    for found in found {
+        for &base in &bases {
+            let (plucked, muted) = (found.plucked == Some(true), found.muted == Some(true));
+            let play = found.play.unwrap_or_default();
+            for own in [
+                sound(base, plucked, muted, play).0,
+                sound(base, false, false, play).0,
+            ] {
+                if !bases.contains(&own) && !all.contains(&own) {
+                    all.push(own);
+                }
+            }
+        }
+    }
+    all
 }
 /// Eigenes Programm einer Spieltechnik, die ein Text ansagen kann.
 #[must_use]
@@ -93,6 +177,7 @@ impl Colors {
                 let plain = Technique {
                     plucked: Some(false),
                     muted: Some(false),
+                    play: Some(Play::Usual),
                 };
                 steps.push((grid.position(change.start)?, 0, Some(program), plain));
                 if let Some(end) = change.end {
@@ -119,20 +204,17 @@ impl Colors {
             }
             steps.sort_by_key(|s| (s.0, s.1));
             let (mut base, mut plucked, mut muted) = (usual, false, false);
+            let mut play = Play::Usual;
             let mut list: Vec<(usize, Color)> = Vec::new();
             for (at, _, program, technique) in steps {
                 base = program.unwrap_or(base);
                 plucked = technique.plucked.unwrap_or(plucked);
                 muted = technique.muted.unwrap_or(muted);
-                let brass = muted && base == TRUMPET;
-                let program = match base {
-                    _ if plucked && bowed(base) => PIZZICATO,
-                    _ if brass => MUTED_TRUMPET,
-                    other => other,
-                };
+                play = technique.play.unwrap_or(play);
+                let (program, within) = sound(base, plucked, muted, play);
                 let color = Color {
                     program: Some(program).filter(|p| *p != usual),
-                    muted: muted && !brass,
+                    muted: muted && !within,
                 };
                 if list.last().is_some_and(|l| l.0 == at) {
                     list.pop();
@@ -163,6 +245,17 @@ mod tests {
         assert_eq!(say("con sord."), Some((None, Some(true))));
         assert_eq!(say("ohne Dämpfer"), Some((None, Some(false))));
         assert_eq!(say("con sord., pizz."), Some((Some(true), Some(true))));
+        assert_eq!(say("mute"), Some((None, Some(true))));
+        let play = |text| technique(text).and_then(|t| t.play);
+        assert_eq!(play("jazz tone"), Some(Play::Jazz));
+        assert_eq!(play("Jazz"), None);
+        assert_eq!(play("distort"), Some(Play::Distortion));
+        assert_eq!(play("tremolo"), Some(Play::Tremolo));
+        assert_eq!(play("normal"), Some(Play::Usual));
+        // Die Dämpfung der Gitarre steckt schon im Klang.
+        assert_eq!(sound(27, false, true, Play::Usual), (28, true));
+        assert_eq!(sound(48, false, true, Play::Tremolo), (44, false));
+        assert_eq!(sound(0, false, false, Play::Distortion), (0, false));
         assert_eq!(say("sord."), None);
         assert_eq!(say("dolce"), None);
     }

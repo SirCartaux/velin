@@ -1017,6 +1017,18 @@ Layoutangaben aus MuseScore 3 und 4 werden übernommen und wieder geschrieben: U
 
 Systemtext wird in MusicXML mit `system="only-top"` und in MuseScore als `SystemText` geschrieben und bleibt beim Lesen Systemtext.
 
+## DEC-0122: Alle Paletteneinträge von MuseScore 4 haben eine Entsprechung
+
+Verglichen wurden die Paletten der Grundeinstellung mit den eigenen Gruppen. Fehlende Zeichen kamen im Kern hinzu, nicht als bloßes Bild: Sie klingen, stehen im Satz und kommen durch MusicXML und MuseScore unverändert zurück. Der Rundweg mit dem installierten MuseScore 4.7.8 zeigt keinen Unterschied.
+
+Ein einzelner Wiederholungsstrich ändert weiterhin einen Bereich. Ein Anfang allein reicht bis zur nächsten Wiederholung oder zum Schluss, ein Ende allein beginnt nach der vorigen. So bleibt die Form immer eindeutig. Kommt die erste Klammer dazu, endet der Bereich mit ihr.
+
+Eine Klammer schließt ohne Angabe von selbst, außer der letzten ihrer Reihe. Nur eine abweichende Wahl wird gespeichert.
+
+MusicXML kennt keine schrägen Pedalenden und keine einseitigen Akkordklammern. Ihre Form steht in der freien Kennung des Elements (`id="velin-…"`), andere Programme lesen dort die gewöhnliche Form. MEI kennt keinen umgekehrten Schlussstrich und schreibt einen Doppelstrich.
+
+Zwei aneinanderstoßende Pedale erscheinen als Wechsel, sofern keines mit Stern oder geraden Haken endet. Ein Marcato steht immer über der Note und nimmt Punkt und Strich mit.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

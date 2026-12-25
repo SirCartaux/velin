@@ -64,6 +64,8 @@ struct Bar<'a> {
     page: Option<&'static str>,
     ending: Option<String>,
     closes: bool,
+    /// Angabe zum rechten Rand der Klammer.
+    edge: Option<&'static str>,
     /// Weiterer Takt einer Mehrtaktpause.
     blank: bool,
 }
@@ -534,6 +536,7 @@ impl<'a> Reader<'a> {
                             page: page.filter(|_| !self.bars.is_empty()),
                             ending: None,
                             closes: false,
+                            edge: None,
                             blank: k > 0,
                         });
                     }
@@ -559,6 +562,11 @@ impl<'a> Reader<'a> {
                     }
                     if let Some(bar) = self.bars[first..].last_mut() {
                         bar.closes = true;
+                        bar.edge = match child.attribute("lendsym") {
+                            Some("none") => Some("discontinue"),
+                            Some(_) => Some("stop"),
+                            None => None,
+                        };
                     }
                 }
                 "scoreDef" | "staffDef" | "staffGrp" => changes(child, &mut pending.0),
@@ -1136,11 +1144,16 @@ impl<'a> Reader<'a> {
                     _ => "start",
                 };
                 let order = u8::from(kind != "stop");
+                let look = match own.attribute("form") {
+                    Some("pedstar" | "altpedstar") => "line=\"no\" sign=\"yes\"",
+                    Some("line") => "line=\"yes\" sign=\"no\"",
+                    _ => "line=\"yes\"",
+                };
                 put(
                     from,
                     time,
                     order,
-                    format!("<pedal type=\"{kind}\" line=\"yes\"/>"),
+                    format!("<pedal type=\"{kind}\" {look}/>"),
                     Some(line),
                     String::new(),
                 );
@@ -1856,7 +1869,7 @@ impl Reader<'_> {
             let _ = write!(out, "<ornaments>{ornaments}</ornaments>");
         }
         let technical = |own: &&String| {
-            ARTICULATIONS[8..]
+            ARTICULATIONS[9..]
                 .iter()
                 .any(|a| **own == format!("<{}/>", a.0))
         };
@@ -1888,6 +1901,8 @@ impl Reader<'_> {
             let style = match right {
                 "dbl" => "light-light",
                 "end" => "light-heavy",
+                "heavy" => "heavy",
+                "dblheavy" => "heavy-heavy",
                 "dashed" => "dashed",
                 "dotted" => "dotted",
                 "invis" => "none",
@@ -1902,7 +1917,11 @@ impl Reader<'_> {
                     .rev()
                     .find_map(|b| b.ending.as_ref());
                 let numbers = numbers.map_or("1", String::as_str);
-                let _ = write!(out, "<ending number=\"{numbers}\" type=\"stop\"/>");
+                let _ = write!(
+                    out,
+                    "<ending number=\"{numbers}\" type=\"{}\"/>",
+                    own.edge.unwrap_or("auto")
+                );
             }
             if matches!(right, "rptend" | "rptboth") {
                 let times = own.node.attribute("type").and_then(|t| {

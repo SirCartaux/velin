@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Alle Palettengruppen von MuseScore 4 sind nachgezogen (DEC-0122), geprüft mit `muse-palette.mscx` und dem Fenstertest `completesThePalettes`. Verzerrte und andere Gitarrenklänge brauchen eine Klangbank, die diese Programme enthält. Über MEI gehen schräge Pedalenden, einseitige Akkordklammern und Tropfen-Staccatissimo in ihre gewöhnliche Form über.
 - Layout-Palette, Raum an Notenzeilen, MuseScore-Layout in beide Richtungen, automatische Notengröße für große Besetzungen, Systemtext und ruhigeres Leuchten sind fertig (DEC-0121). Nicht übernommen wird ein Wechsel zwischen Noten und Tabulatur mitten in einer Zeile. Mehrere verschieden ausgerichtete Texte in einem Rahmen erhalten eine gemeinsame Ausrichtung.
 - **Oberfläche neu gezeichnet (DEC-0120):** `Sketch.h/.cpp`, `Signs.js`, `apps/velin-desktop/lint` für qmllint, neue Bausteine `Tool`, `List`, `Command`, `Gap` in `Main.qml`. Neue Palettengruppen Tonarten, Taktarten, Vorzeichen, Wiederholungen. Neue Zeichen gehören in `Signs.js` (`icons` oder `plans`).
 - **0119 · Umkehren und Referenzaktionen:** `signs::turn`, `look::Step::Turn` mit `Editor::stems`, `velin_layout::Bow`, Tests `flips_stems_wedges_and_bows`, `a_level_reaches_one_staff`, `every_reference_action_has_a_way`, `turnsSignsOver`.

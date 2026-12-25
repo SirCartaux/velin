@@ -13,8 +13,10 @@ enum Owner {
 }
 #[derive(Clone, Copy)]
 enum Attack {
-    Sforzato,
-    FortePiano,
+    /// So viel stärker als der geltende Pegel.
+    More(u8),
+    /// Mit diesem Pegel, danach gilt der neue.
+    Hit(u8),
 }
 /// Gabel nach der Auflösung: Verlauf und Ende ihrer Wirkung.
 #[derive(Clone, Copy)]
@@ -138,12 +140,24 @@ impl Levels {
         };
         let track = self.track(mark.scope)?;
         match text.as_str() {
-            "sfz" => {
-                track.attacks.insert(at, Attack::Sforzato);
+            "sfz" | "sf" | "fz" => {
+                track.attacks.insert(at, Attack::More(20));
             }
-            "fp" => {
-                track.attacks.insert(at, Attack::FortePiano);
+            "rf" | "rfz" => {
+                track.attacks.insert(at, Attack::More(14));
+            }
+            "sff" | "sffz" => {
+                track.attacks.insert(at, Attack::More(32));
+            }
+            "fp" | "sfp" => {
+                let hit = if text == "fp" { 96 } else { 112 };
+                track.attacks.insert(at, Attack::Hit(hit));
                 track.levels.insert(at, dynamic("p")?);
+            }
+            // Leise angesetzt, dann sofort stark.
+            "pf" => {
+                track.attacks.insert(at, Attack::Hit(48));
+                track.levels.insert(at, dynamic("f")?);
             }
             _ => {
                 track.levels.insert(at, dynamic(text)?);
@@ -184,11 +198,11 @@ impl Heard {
         let attack = |owner| self.levels.tracks.get(&owner)?.attacks.get(&slot).copied();
         let more = |level: u8| level.saturating_add(accent).min(127);
         match chain[..=place].iter().find_map(|&o| attack(o)) {
-            Some(Attack::Sforzato) => {
-                let hit = base.saturating_add(20.max(accent)).min(127);
+            Some(Attack::More(by)) => {
+                let hit = base.saturating_add(by.max(accent)).min(127);
                 (hit, hit)
             }
-            Some(Attack::FortePiano) => (more(96), base),
+            Some(Attack::Hit(level)) => (more(level), base),
             None => (more(base), more(base)),
         }
     }

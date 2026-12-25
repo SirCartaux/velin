@@ -174,6 +174,7 @@
 1–7 setzt den Rhythmus   ·   0 Pause   ·   Esc Auswahl	1–7 sets the rhythm   ·   0 rest   ·   Esc select
 2 min	2 min
 2. Klammer	2nd ending
+2. Klammer, geschlossen	2nd ending, closed
 3. Klammer	3rd ending
 4 Takte danach einfügen	Insert 4 measures after
 71 weitere, z. B. Bach oder Rast	71 more, e.g. Bach or Rast
@@ -222,6 +223,7 @@ Acht Takte anhängen	Append eight measures
 Achtel	Eighth note
 Achtel (4)	Eighth note (4)
 Achtel = Schläge pro Minute	Eighth = beats per minute
+Achtel wie Achtel	Eighth as eighth
 Achteln	eighths
 Adagio	Adagio
 Agogo hoch	High agogo
@@ -251,6 +253,8 @@ Akkordsymbole begleiten die Wiedergabe	Chord symbols accompany playback
 Akkordtöne	Chord notes
 Akzent	Accent
 Akzent (⇧V)	Accent (⇧V)
+Akzent mit Staccato	Accent with staccato
+Akzent mit Tenuto	Accent with tenuto
 Allargando	Allargando
 Alle	All
 Alle Geräte	All devices
@@ -300,12 +304,14 @@ Anderen Ort wählen …	Choose another place …
 Anderes Verhältnis, etwa 7:5 …	Other ratio, such as 7:5 …
 Andocken	Dock
 Anfang	Start
+Anfang     /wiederholung anfang	Start     /repeat start
 Anfang und Ende müssen auf einem Einsatz liegen.	Start and end must be on an entry.
 Angaben neben den Zeilen	Entries outside the staves
 Anhören	Listen
 Animation	Animation
 Animationen	Animations
 Anlegen	Fit
+Ansagen wie text pizz., text tremolo, text distort oder text jazz tone ändern den Klang bis text normal, sofern das Instrument ihn hat.	Instructions such as text pizz., text tremolo, text distort or text jazz tone change the sound until text normal, if the instrument has it.
 Ansicht	View
 Ansicht wählen	Choose view
 Ansicht: %1	View: %1
@@ -418,8 +424,10 @@ Balken	Beam
 Balken zur vorigen Note (/balken trennen)	Beam to the previous note (/beam break)
 Balken, die auseinander- oder zusammenlaufen (/fächer auf)	Beams that spread or close (/feather open)
 Balkenneigung	Beam slope
+Baritonschlüssel	Baritone clef
 Barré an Bund %1 (B)	Barre at fret %1 (B)
 Barré lösen (B)	Release barre (B)
+Bartók-Pizzicato	Snap pizzicato
 Bassdrum	Bass drum
 Bassdrum akustisch	Acoustic bass drum
 Bassschlüssel	Bass clef
@@ -452,6 +460,7 @@ Beschriftung der Pads	Labels of the pads
 Besetzung	Instruments
 Besetzung als Vorlage sichern	Save instruments as template
 Besetzung, Namen, Klänge und Seite für neue Werke sichern (/vorlage)	Save instruments, names, sounds and page for new pieces (/template)
+Betonung	Stress
 Bewegen	Move
 Bild	Picture
 Bild an der Note	Picture at the note
@@ -704,6 +713,8 @@ Des-Dur	D♭ major
 Des-Dur oder b-Moll	D flat major or B flat minor
 Dezime darunter	Tenth below
 Dezime darüber	Tenth above
+Dick	Heavy
+Dicker Taktstrich	Heavy barline
 Die %1 enthält mehrere Töne. Lösche sie zuerst.	The %1 contains several pitches. Delete them first.
 Die %1 reicht über den Taktstrich hinaus.	The %1 reaches across the barline.
 Die %1 würde über den Taktstrich reichen.	The %1 would reach across the barline.
@@ -880,6 +891,7 @@ Dieser Rahmen fehlt.	This frame is missing.
 Dieser Rahmen passt nicht auf eine Seite.	This frame does not fit on a page.
 Dieser Rest liegt außerhalb des Rasters.	This remainder lies outside the grid.
 Dieser Schlag steht noch in den Noten. Wähle einen Ersatz.	This drum is still used in the notes. Choose a replacement.
+Dieser Schlüssel gehört zu einer Tabulatur, der Befehl tabulatur zeigt eine.	This clef belongs to a tablature, the tablature command shows one.
 Dieser Schlüssel gilt hier schon.	This clef already applies here.
 Dieser Sprung hat kein Ziel. Setze ein Segno.	This jump has no target. Add a segno.
 Dieser Takt trägt noch Zeichen oder Verweise.	This measure still carries signs or references.
@@ -937,10 +949,12 @@ Doppelseite	Spread
 Doppelseiten	Spreads
 Doppelstrich	Double barline
 Doppelt	Double
+Doppelt dick	Double heavy
 Doppelt einsetzen	Paste doubled
 Doppelt erhöhen	Double sharp
 Doppelt erniedrigen	Double flat
 Doppelte Punktierung (⇧.)	Double dot (⇧.)
+Doppelter dicker Taktstrich	Double heavy barline
 Doppeltes Tempo, längere Notenwerte	Double tempo, longer note values
 Dort liegt schon die nächste Linie.	The next line is already there.
 Dort steht schon ein Tempo.	There is already a tempo there.
@@ -980,6 +994,8 @@ E-Dur	E major
 E-Dur oder cis-Moll	E major or C sharp minor
 Eckige Klammer	Square bracket
 Eckige Klammer vor dem Akkord (/akkordklammer)	Bracket before the chord (/chord bracket)
+Eckige Klammer, nur oberer Haken	Square bracket, upper hook only
+Eckige Klammer, nur unterer Haken	Square bracket, lower hook only
 Effekt für 	Effect for 
 Effekt suchen	Find an effect
 Effekte	Effects
@@ -1052,6 +1068,7 @@ Ein Zeichen in Takt %1 liegt an oder hinter der neuen Grenze.	A sign in measure 
 Ein Ziel „%1“ gibt es schon.	There is already a target “%1”.
 Ein anderes Bild an diese Stelle setzen	Put another picture here
 Ein ausgewählter Einsatz existiert nicht mehr.	A selected entry no longer exists.
+Ein einzelner Strich aus der Palette genügt: wiederholung anfang gilt bis zum Schluss oder zur nächsten Wiederholung, wiederholung ende kürzt sie dort. klammer 2 zu schließt eine Klammer rechts, klammer 2 offen öffnet sie.	A single barline from the palette is enough: repeat start lasts to the end or the next repeat, repeat end shortens it there. ending 2 closed closes an ending on the right, ending 2 open opens it.
 Ein gewählter Bogen endet mit ⌥← oder ⌥→ eine Note früher oder später, mit ⇧ einen Takt.	With ⌥← or ⌥→ a selected slur ends one note earlier or later, with ⇧ one measure.
 Ein gewähltes Zeichen wird mit + und − größer oder kleiner.	A selected sign gets larger or smaller with + and −.
 Ein neuer Ordner mit Vorschaubild und Werkangaben. Nichts davon wird übertragen.	A new folder with preview image and details of the work. None of it is transmitted.
@@ -1080,6 +1097,7 @@ Eine Seite weiter	One page forward
 Eine Seite zurück	One page back
 Eine Stufe höher	One step up
 Eine Stufe tiefer	One step down
+Eine Tabulatur behält ihren eigenen Schlüssel.	A tablature keeps its own clef.
 Eine Tabulatur hat eine Linie je Saite. Der Befehl „saiten“ öffnet die Stimmung.	A tablature has one line per string. The command “strings” opens the tuning.
 Eine Tabulatur hat eine Linie je Saite. Die Saiten stehen unter „Saiten“.	A tablature has one line per string. The strings are under “Strings”.
 Eine Taste löst zwei Schläge aus.	One key triggers two drums.
@@ -1127,8 +1145,10 @@ Eis phrygisch	E♯ Phrygian
 Eis äolisch	E♯ Aeolian
 Eis-Dur	E♯ major
 Ende	End
+Ende     /wiederholung ende	End     /repeat end
 Ende des Stücks	End of the piece
 Ende des Stücks. Hänge zuerst Takte an.	End of the piece. Append measures first.
+Ende und Anfang	End and start
 Enharmonisch umschreiben	Respell enharmonically
 Entfernen	Remove
 Entsteht, sobald du unten eine Zahl änderst	Created as soon as you change a number below
@@ -1231,6 +1251,7 @@ Fis-Dur oder dis-Moll	F sharp major or D sharp minor
 Fis3 oder B3	F#3 or Bb3
 Fis3 oder B5	F#3 or Bb5
 Flageolett	Harmonic
+Flageoletts spielen	Play harmonics
 Fließend	Flowing
 Fokus	Focus
 Formnoten	Shape notes
@@ -1240,6 +1261,8 @@ Forte fortissimo	Forte fortissimo
 Fortepiano	Fortepiano
 Fortissimo	Fortissimo
 Fortlaufend	Continuous
+Forzando	Forzando
+Französischer Violinschlüssel	French violin clef
 Freie Symbole	Free symbols
 Freie Texte	Free texts
 Freie Verhältnisse schreibst du ins Befehlsfeld, zum Beispiel 7:5.	Type free ratios into the command field, for example 7:5.
@@ -1280,6 +1303,7 @@ Ganzer Akkord     /akkord wählen	Whole chord     /select chord
 Ganzer Akkord mit %1%2	Whole chord with %1%2
 Ganztaktpause	Whole-measure rest
 Gedruckt	Printed
+Gedämpft spielen	Play muted
 Gehaltenen Ton allein höher	Move only the held pitch up
 Gehaltenen Ton allein tiefer	Move only the held pitch down
 Gehört in die Kopie	Include in the copy
@@ -1306,6 +1330,7 @@ Ges-Dur	G♭ major
 Ges-Dur oder es-Moll	G flat major or E flat minor
 Gesang	Voices
 Gesang und Klavier	Voice and piano
+Gestopft	Stopped
 Gestrichelt	Dashed
 Gestrichelter Taktstrich	Dashed barline
 Getauscht. Die bisherigen Noten liegen in der Zwischenablage.	Swapped. The previous notes are on the clipboard.
@@ -1392,6 +1417,7 @@ Halbe	Half note
 Halbe (6)	Half note (6)
 Halbe = Schläge pro Minute	Half = beats per minute
 Halbe Breite, das Seitenverhältnis bleibt	Half width, the aspect ratio is kept
+Halbe wie Viertel	Half as quarter
 Halbes Tempo, kürzere Notenwerte	Half tempo, shorter note values
 Halbton tiefer	Half step down
 Halbtöne	Semitones
@@ -1526,6 +1552,7 @@ In dieser Aufnahme ist keine Melodie zu erkennen.	No melody could be made out in
 In dieser Richtung ist kein Platz mehr.	There is no more room in this direction.
 In dieser Richtung liegt der Ton auf keiner freien Saite.	In this direction the pitch is not on a free string.
 In dieser Stimme stehen schon Noten. Wähle eine freie Zeile oder Stimme.	There are already notes in this voice. Choose a free staff or voice.
+In dieser Wiederholung stehen Klammern.	This repeat contains endings.
 In ein eigenes Fenster, etwa auf einen zweiten Bildschirm	Into its own window, for example on a second screen
 In einer Schlagzeugzeile setzen Buchstaben und Pads die Schläge. Das Set mit Tasten, Köpfen und Plätzen öffnet set im Befehlsfeld.	On a percussion staff, letters and pads place the hits. kit in the command field opens the kit with keys, heads and places.
 In neue Palette …	To new palette …
@@ -1743,6 +1770,8 @@ MIDI-Taste lösen	Release MIDI key
 MIDI: kein Gerät	MIDI: no device
 Marcato	Marcato
 Marcato (⇧O)	Marcato (⇧O)
+Marcato mit Staccato	Marcato with staccato
+Marcato mit Tenuto	Marcato with tenuto
 Marke	Mark
 Marken	Marks
 Maschinensteuerung (MMC) folgen	Follow machine control (MMC)
@@ -1765,6 +1794,7 @@ Merken	Remember
 Metronom	Metronome
 Mezzoforte	Mezzoforte
 Mezzopiano	Mezzopiano
+Mezzosopranschlüssel	Mezzo-soprano clef
 Mindestens so viel Raum unter der Notenzeile (/raum unter 12)	At least this much space below the staff (/space below staff 12)
 Mindestens so viel Raum über der Notenzeile (/raum oben 12)	At least this much space above the staff (/space above staff 12)
 Mindestens so viel mehr Raum über dieser Zeile (/raum über 3)	At least this much more space above this staff (/space above 3)
@@ -1778,8 +1808,10 @@ Mischer mit Pegel, Panorama, Stumm und Solo (/mischer)	Mixer with levels, pan, m
 Mischer schließen (/mischer)	Close mixer (/mixer)
 Mischer — %1	Mixer — %1
 Mit Dämpfer	Muted
+Mit Jazzklang spielen	Play with jazz tone
 Mit Musik	With music
 Mit N beginnst du zu schreiben. Ziffern sind Bünde.	Press N to start writing. Digits are frets.
+Mit Overdrive spielen	Play with overdrive
 Mit Rhythmus	With rhythm
 Mit dem nächsten Takt verbinden	Join with the next measure
 Mit dem nächsten verbinden     /takte verbinden	Join with the next     /join measures
@@ -1939,6 +1971,7 @@ Nächster Vorschlag (V)	Next suggestion (V)
 Ob das Bild mitläuft, am Rand springt oder stehen bleibt, wählst du im Menü der Wiedergabe.	The playback menu sets whether the view scrolls along, jumps at the edge or stays put.
 Offen	Open
 Offen G	Open G
+Offen spielen	Play open
 Ohne Auftakt	No pickup
 Ohne Bild	No picture
 Ohne Druck bleibt der Text blass am Bildschirm	When not printed, the text stays pale on screen
@@ -1955,6 +1988,7 @@ Ohne Titel	Untitled
 Ohne Ton: %1	No sound: %1
 Ohne Vorzeichnung	No key signature
 Ohne Vorzähler	No count-in
+Ohne feste Tonart	Open key
 Oktave	Octave
 Oktave 	Octave 
 Oktave darunter	Octave below
@@ -2012,7 +2046,12 @@ Pausen haben keine Tonhöhe.	Rests have no pitch.
 Pausenblock hier teilen oder verbinden	Split or join multi-measure rest here
 Pausiert	Paused
 Pedal	Pedal
+Pedal als Linie	Pedal as a line
+Pedal mit Stern	Pedal with star
 Pedal und gestrichelte Linien	Pedal and dashed lines
+Pedal, Anfang schräg	Pedal, slanted start
+Pedal, Ende schräg	Pedal, slanted end
+Pedal, beide Enden schräg	Pedal, both ends slanted
 Pedalwechsel	Pedal change
 Pegel %1	Level %1
 Pegel von −60 bis +12 dB wählen.	Choose a level from −60 to +12 dB.
@@ -2026,9 +2065,11 @@ Pfeil	Arrow
 Pianissimo	Pianissimo
 Pianissimo possibile	Pianissimo possibile
 Piano	Piano
+Piano, dann sofort forte	Piano, then forte at once
 Pizzicato	Pizzicato
 Platz	Place
 Portamento	Portamento
+Portato	Portato
 Praller	Short trill
 Prestissimo	Prestissimo
 Presto	Presto
@@ -2043,8 +2084,10 @@ Punkt	Dot
 Punkte in einer Teilung setzt du im Notenbild.	Set dots inside a tuplet in the score itself.
 Punkte unter einer Vierundsechzigstel gibt es nicht.	There are no dots below a 64th note.
 Punktierte Achtel = Schläge pro Minute	Dotted eighth = beats per minute
+Punktierte Achtel wie Viertel	Dotted eighth as quarter
 Punktierte Halbe = Schläge pro Minute	Dotted half = beats per minute
 Punktierte Viertel = Schläge pro Minute	Dotted quarter = beats per minute
+Punktierte Viertel wie Viertel	Dotted quarter as quarter
 Punktierung	Dot
 Punktierung (.)	Dot (.)
 Pythagoreisch	Pythagorean
@@ -2105,6 +2148,8 @@ Richtung prüfen oder Gabel wenden.	Check the direction or flip the hairpin.
 Richtung und Länge	Direction and length
 Ride-Glocke	Ride bell
 Rimclick	Rim click
+Rinforzando	Rinforzando
+Rinforzato	Rinforzato
 Ritardando	Ritardando
 Rot	Red
 Runde Klammern	Parentheses
@@ -2209,6 +2254,8 @@ Sexte	Sixth
 Sexte darunter	Sixth below
 Sexte darüber	Sixth above
 Sextole	Sextuplet
+Sforzando	Sforzando
+Sforzando, dann piano	Sforzando, then piano
 Sforzato	Sforzato
 Sichern	Save
 Sichern …	Save …
@@ -2222,6 +2269,7 @@ Silbenlinie	Lyric line
 Slide	Slide
 Snare elektrisch	Electric snare
 So lange warten alle vor der nächsten Note. Leer stellt die übliche Dauer her.	How long everyone waits before the next note. Empty restores the usual length.
+Sopranschlüssel	Soprano clef
 SoundFont laden …	Load SoundFont …
 SoundFont wählen	Choose SoundFont
 SoundFonts (*.sf2 *.sf3)	SoundFonts (*.sf2 *.sf3)
@@ -2245,6 +2293,8 @@ Später	Later
 Später (⌥→)	Later (⌥→)
 Später im Klangweg	Later in the chain
 Staccatissimo	Staccatissimo
+Staccatissimo als Strich	Staccatissimo as a stroke
+Staccatissimo als Tropfen	Staccatissimo as a drop
 Staccato	Staccato
 Staccato (⇧S)	Staccato (⇧S)
 Standard	Standard
@@ -2252,6 +2302,8 @@ Standardordner	Default folder
 Standardordner wählen	Choose default folder
 Standtom	Floor tom
 Standtom tief	Low floor tom
+Starkes Sforzando	Strong sforzando
+Starkes Sforzato	Strong sforzato
 Start außerhalb des Stücks.	Start outside the piece.
 Steigend	Rising
 Stichnoten	Cue notes
@@ -2302,6 +2354,8 @@ Tabulatur nur mit Bünden	Tablature with frets only
 Tabulatur ohne passendes Griffbrett weggelassen	Tablature without a matching fretboard left out
 Tabulatur und Griffbrett	Tablature and fretboard
 Tabulatur zeigen	Show tablature
+Tabulaturschlüssel	Tablature clef
+Tabulaturschlüssel für vier Saiten	Tablature clef for four strings
 Takt %1	Measure %1
 Takt %1 ist an dieser Stelle belegt.	Measure %1 is occupied at this position.
 Takt %1 ist kürzer oder länger als seine Taktart.	Measure %1 is shorter or longer than its time signature.
@@ -2322,6 +2376,7 @@ Taktart 2/4	Time signature 2/4
 Taktart 3/2	Time signature 3/2
 Taktart 3/4	Time signature 3/4
 Taktart 3/8	Time signature 3/8
+Taktart 4/2	Time signature 4/2
 Taktart 4/4	Time signature 4/4
 Taktart 5/4	Time signature 5/4
 Taktart 5/8	Time signature 5/8
@@ -2409,6 +2464,7 @@ Texte in Rahmen	Texts in frames
 Texte und Sprünge	Texts and jumps
 Texte wie pizz., arco, con sord. oder senza sord. ändern den Klang ab ihrer Stelle. In den Eigenschaften lässt sich ihr Druck oder ihre Wirkung abschalten.	Texts such as pizz., arco, con sord. or senza sord. change the sound from their position on. In Properties you can switch off their printing or their effect.
 Textlinie	Text line
+Textlinie für alle Stimmen	Text line for all parts
 Tiefen	Low
 Tiefer setzen	Move down
 Tiefster klingender Ton	Lowest sounding pitch
@@ -2438,6 +2494,7 @@ Tonart   ·   %1	Key   ·   %1
 Tonart ändern (/tonart)	Change key (/key)
 Tonarten	Keys
 Tonarten und Schlüssel	Keys and clefs
+Tonhöhe	Pitch
 Tonnamen folgen dem Intervall (S)	Note names follow the interval (S)
 Tonstufen	Scale steps
 Transponieren	Transpose
@@ -2448,6 +2505,7 @@ Tremolo	Tremolo
 Tremolo mit drei Strichen	Tremolo with three strokes
 Tremolo mit einem Strich	Tremolo with one stroke
 Tremolo mit zwei Strichen	Tremolo with two strokes
+Tremolo spielen	Play tremolo
 Tremolo, 1 bis 4 Striche mit /tremolo 2	Tremolo, 1 to 4 strokes with /tremolo 2
 Tremolohebel	Whammy bar
 Tremolohebel anheben	Whammy bar scoop
@@ -2476,6 +2534,7 @@ Umbrüche	Breaks
 Umfang	Range
 Umgekehrter Halbkreis	Reversed semicircle
 Umgekehrter Halbkreis, halbiert	Reversed semicircle, halved
+Umgekehrter Schlussstrich	Reversed final barline
 Umkehren	Flip
 Umkehren lassen sich Hälse, Gabeln und Bögen.	Stems, hairpins and slurs can be flipped.
 Umkehrung	Inversion
@@ -2535,6 +2594,7 @@ Versatz aller Töne in Cent	Offset of all notes in cents
 Verschobene Texte und Zeichen	Moved texts and signs
 Verteilen	Explode
 Verteilen …	Explode …
+Verzerrt spielen	Play distorted
 Verzierung	Ornaments
 Verzierungen	Ornaments
 Video entsteht	Creating video
@@ -2550,10 +2610,14 @@ Vier Takte vorzählen	Count in four measures
 Viertel	Quarter note
 Viertel (5)	Quarter note (5)
 Viertel = Schläge pro Minute	Quarter = beats per minute
+Viertel wie Halbe	Quarter as half
+Viertel wie Viertel	Quarter as quarter
+Viertel wie punktierte Viertel	Quarter as dotted quarter
 Vierundsechzigstel	64th note
 Vierundsechzigstel (1)	64th note (1)
 Violett	Purple
 Violinschlüssel	Treble clef
+Violinschlüssel, 15 höher	Treble clef, 15 up
 Violinschlüssel, 8 höher	Treble clef, 8 above
 Violinschlüssel, 8 tiefer	Treble clef, 8 below
 Vivace	Vivace
@@ -2589,6 +2653,7 @@ Vorschlag %1 übernehmen	Accept suggestion %1
 Vorschlag, eigene Töne mit /vorschlag cis d	Grace note, your own pitches with /grace c# d
 Vorschläge	Grace notes
 Vorschläge und seltene Zeichen	Grace notes and rare signs
+Vortragsbezeichnung	Expression
 Vorzeichen	Accidental
 Vorzeichen %1	Accidentals %1
 Vorzeichen ausblenden	Hide accidental
@@ -2633,6 +2698,7 @@ Westlich	Western
 Wie Intervall	By interval
 Wie das Blatt	Like the page
 Wieder der Partitur folgen (K)	Follow the score again (K)
+Wieder gewöhnlich spielen	Play normally again
 Wiedergabe	Playback
 Wiedergabe ab %1	Playback from %1
 Wiedergabe oder Pause	Play or pause
@@ -2643,10 +2709,14 @@ Wiederholen lassen sich ein, zwei oder vier Takte.	One, two or four measures can
 Wiederholt den Takt davor.	Repeats the measure before.
 Wiederholt die %1 Takte davor.	Repeats the %1 measures before.
 Wiederholung	Feedback
+Wiederholung, Anfang	Repeat, start
+Wiederholung, Ende	Repeat, end
+Wiederholung, Ende und Anfang	Repeat, end and start
 Wiederholungen	Repeats and jumps
 Wiederholungen oder Sprünge	Repeats or jumps
 Wiederholungen spielen	Play repeats
 Wiederholungen und Sprünge	Repeats and jumps
+Wiederholungsstriche	Repeat barlines
 Wiederholungszahl	Repeat count
 Wort mit Verlängerungslinie	Word with extension line
 Wähle 1 bis 1000 Takte.	Choose 1 to 1000 measures.
@@ -2675,7 +2745,7 @@ Wähle eine Note oder Pause.	Select a note or rest.
 Wähle eine Zeile mit Tonhöhen.	Select a staff with pitches.
 Wähle eine positive Anzahl bis insgesamt %1 Takte.	Choose a positive number up to %1 measures in total.
 Wähle einen Takt von 1 bis %1.	Choose a measure from 1 to %1.
-Wähle einfach, doppelt, gestrichelt, gepunktet, Schlussstrich oder unsichtbar.	Choose single, double, dashed, dotted, final or invisible.
+Wähle einfach, doppelt, gestrichelt, gepunktet, Schlussstrich, umgekehrt, dick, doppelt dick oder unsichtbar.	Choose single, double, dashed, dotted, final, reversed, heavy, double heavy or invisible.
 Wähle für ein Vorzeichen der Verzierung eine einzelne Note.	Select a single note for the accidental of the ornament.
 Wähle mindestens ein Instrument.	Choose at least one instrument.
 Wähle mindestens eine Note oder ein anderes Intervall.	Select at least one note or another interval.
@@ -2793,6 +2863,7 @@ Zupfhand	Plucking hand
 Zupfhand mit p, i, m, a und c angeben, etwa zupfen p i m.	Give the plucking hand with p, i, m, a and c, such as pluck p i m.
 Zupfinstrumente	Plucked strings
 Zur Coda	To Coda
+Zur Coda als Zeichen	To coda as a sign
 Zur nächsten Stelle (→)	To the next position (→)
 Zurück auf 100 %	Back to 100 %
 Zurück auf die Vorgabe	Back to the default
@@ -2816,6 +2887,7 @@ Zwei Wiederholungen überschneiden sich.	Two repeats overlap.
 Zwei gewählte Noten verschiedener Zeilen oder Stimmen verbindet S ebenfalls.	S also connects two selected notes on different staves or voices.
 Zweite Ansicht derselben Noten, klingt nur einmal	Second view of the same notes, sounds only once
 Zweite Klammer	Second ending
+Zweite Klammer, geschlossen	Second ending, closed
 Zweiten Balken trennen	Break second beam
 Zweiunddreißigstel	32nd note
 Zweiunddreißigstel (2)	32nd note (2)

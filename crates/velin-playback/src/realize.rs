@@ -400,13 +400,16 @@ impl<'a> Piece<'a> {
             (MarkKind::Articulation, MarkParameters::Text(name)) => match name.as_str() {
                 "staccato" => signs.dot = true,
                 "tenuto" => signs.line = true,
-                "staccatissimo" => signs.shorten(25),
+                "staccatissimo" | "staccatissimo-drop" | "staccatissimo-stroke" => {
+                    signs.shorten(25);
+                }
                 "marcato" => {
                     signs.shorten(65);
                     signs.accent = signs.accent.max(18);
                 }
                 "accent" => signs.accent = signs.accent.max(12),
                 "soft-accent" => signs.accent = signs.accent.max(6),
+                "stress" => signs.accent = signs.accent.max(9),
                 "laissez-vibrer" => signs.ring = true,
                 _ => {}
             },

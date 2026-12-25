@@ -267,6 +267,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Palette „Layout“ | Umbrüche, neuer Satz, Zeilen festhalten, Raum an Notenzeilen, Rahmen, Lücke, Textblock, Griffübersicht, Notenlinien, Takt davor und „Hier nicht umbrechen“ |
 | `/raum unter 12`, `/raum oben 12`, `/raum genau 9` | Mindestens oder genau so viel Raum an einer Notenzeile. Die Marke im Notenbild lässt sich ziehen, ein Doppelklick entfernt sie. |
 | ⌥⌘T oder `/systemtext` | Systemtext für alle: fett und größer nur über der obersten Zeile und in jedem Auszug. ⌘T setzt einen Stimmentext, Tab wechselt beim Schreiben. |
+| Paletten nach MuseScore 4 | Alle Einträge der Paletten von MuseScore 4 sind da, neu etwa sf bis sffz, Portato, Pedalformen, Taktstriche, Metrikwechsel und die Gruppen „Tonhöhe“ und „Klavier“ |
+| `/wiederholung anfang`, `/wiederholung ende` | Einzelne Wiederholungsstriche. Das jeweils andere Ende ergibt sich von selbst. |
+| `/text distort`, `/text jazz tone`, `/text tremolo`, `/text normal` | Spielweisen mit eigenem Klang, sofern das Instrument ihn hat |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

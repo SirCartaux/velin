@@ -145,6 +145,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void drawsItsSigns();
     void stampsEveryPaletteItem();
     void givesStavesRoom();
+    void completesThePalettes();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -8856,7 +8857,7 @@ import Velin.Ui
 import "Signs.js" as Signs
 import "Acts.js" as Acts
 Window {
-    width: 1180; height: 900; visible: true; color: "#f8f8f8"
+    width: 1180; height: 1560; visible: true; color: "#f8f8f8"
     readonly property var icons: Object.keys(Signs.icons).map(n => [n, Signs.icon(n)])
     readonly property var stamps: Acts.palettes.reduce((all, g) => all.concat(Acts.all.filter(a => a.group === g).map(a => [a.id, Signs.plan(a)])), [])
     Flow {
@@ -8935,8 +8936,8 @@ void QtBridgeIntegrationTest::stampsEveryPaletteItem() {
     QVERIFY(bench.open());
     auto* window = bench.window;
     QQmlExpression list(qmlContext(window), window,
-                        QStringLiteral("JSON.stringify(Acts.palettes.map(g=>Acts.all.filter(a=>a."
-                                       "group===g)).reduce((all,g)=>all.concat(g),[]))"));
+                        QStringLiteral("JSON.stringify(Acts.palettes.map(g=>Acts.members(g))."
+                                       "reduce((all,g)=>all.concat(g),[]))"));
     const auto items = QJsonDocument::fromJson(list.evaluate().toString().toUtf8()).array();
     QVERIFY2(items.size() > 150, qPrintable(list.error().toString()));
     // Diese brauchen etwas, das hier fehlt, und sagen es.
@@ -8984,6 +8985,98 @@ void QtBridgeIntegrationTest::stampsEveryPaletteItem() {
         QCoreApplication::processEvents();
     }
     QVERIFY2(dead.isEmpty(), qPrintable(dead.join(QLatin1Char('\n'))));
+}
+void QtBridgeIntegrationTest::completesThePalettes() {
+    Bench bench;
+    const int Q = 5040;
+    bench.send({{"op", "create"},
+                {"count", 12},
+                {"meter", "4/4"},
+                {"title", "Zeichen"},
+                {"ensemble", QJsonArray{"piano"}}});
+    for (int i = 0; i < 48; ++i)
+        for (const int pitch : {0, 4})
+            bench.send({{"op", "insert"},
+                        {"staff", 0},
+                        {"slot", i * Q},
+                        {"pitch", pitch},
+                        {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto run = [&](const QString& script) {
+        QQmlExpression own(qmlContext(window), window, script);
+        const auto value = own.evaluate();
+        if (own.hasError())
+            qWarning() << script << own.error().toString();
+        return value;
+    };
+    run(QStringLiteral("send({op:'state',since:0})"));
+    // Jeder Eintrag wirkt über seinen Namen im Befehlsfeld.
+    const auto say = [&](int slot, const char* text) {
+        run(QStringLiteral("staff=0; voice=0; rangeEnd=-1; warning=''; slot=%1; command('%2')")
+                .arg(slot * Q)
+                .arg(QString::fromUtf8(text)));
+        const auto warning = window->property("warning").toString();
+        if (!warning.isEmpty())
+            qWarning() << text << warning;
+        return warning.isEmpty();
+    };
+    const auto marks = [&](const char* kind) {
+        return run(QStringLiteral("stateData.marks.filter(m=>m.kind==='%1').length")
+                       .arg(QLatin1StringView(kind)))
+            .toInt();
+    };
+    QVERIFY(say(0, "sff"));
+    QVERIFY(say(2, "rfz"));
+    QVERIFY(say(3, "sfp"));
+    QCOMPARE(marks("dynamic"), 3);
+    QVERIFY(say(0, "akkordklammer"));
+    QVERIFY(say(1, "akkordklammer oben"));
+    QVERIFY(say(2, "akkordklammer unten"));
+    QCOMPARE(marks("enclosure"), 3);
+    QVERIFY(say(4, "tempo 4.=4"));
+    QVERIFY(!run(QStringLiteral("dialing")).toBool());
+    // Zwei Zeichen in einem Griff, ein zweiter nimmt beide wieder weg.
+    const auto signs = [&] {
+        return run(QStringLiteral("(eventAt(0,0,%1).signs || []).slice().sort().join(' ')")
+                       .arg(5 * Q))
+            .toString();
+    };
+    QVERIFY(say(5, "portato"));
+    QCOMPARE(signs(), QStringLiteral("staccato tenuto"));
+    QVERIFY(run(QStringLiteral("hasSign('portato')")).toBool());
+    QVERIFY(say(5, "portato"));
+    QCOMPARE(signs(), QString());
+    const char* const looks[]{
+        "portato",       "akzent staccato",       "marcato staccato",     "marcato tenuto",
+        "akzent tenuto", "staccatissimo tropfen", "staccatissimo strich", "betonung"};
+    for (int i = 0; i < 8; ++i)
+        QVERIFY(say(4 + i, looks[i]));
+    const char* const pedals[]{"pedal stern",       "pedal",        "pedal eckig",
+                               "pedal ende schräg", "pedal schräg", "pedal anfang schräg"};
+    for (int i = 0; i < 6; ++i)
+        QVERIFY(say(2 * i, pedals[i]));
+    QCOMPARE(marks("pedal"), 6);
+    QVERIFY(say(3, "taktstrich umgekehrt"));
+    QVERIFY(say(7, "taktstrich dick"));
+    QVERIFY(say(11, "taktstrich doppelt dick"));
+    QVERIFY(say(16, "wiederholung anfang"));
+    QVERIFY(say(20, "wiederholung ende"));
+    QVERIFY(say(24, "wiederholung anfang"));
+    QVERIFY(say(28, "wiederholung ende und anfang"));
+    QVERIFY(say(36, "klammer 1"));
+    QVERIFY(say(40, "klammer 2 zu"));
+    QVERIFY(run(QStringLiteral("stateData.marks.filter(m=>m.kind==='volta').every(m=>m.closed)"))
+                .toBool());
+    QVERIFY(say(40, "klammer 2 offen"));
+    QVERIFY(!run(QStringLiteral("stateData.marks.filter(m=>m.kind==='volta').every(m=>m.closed)"))
+                 .toBool());
+    QVERIFY(say(12, "zur coda zeichen"));
+    QVERIFY(say(44, "coda"));
+    QVERIFY(say(20, "linie alle Alle zusammen"));
+    window->setProperty("slot", 47 * Q);
+    QTest::qWait(150);
+    bench.shoot(QStringLiteral("page"));
 }
 void QtBridgeIntegrationTest::givesStavesRoom() {
     Bench bench;

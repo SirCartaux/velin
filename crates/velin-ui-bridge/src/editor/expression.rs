@@ -2,8 +2,11 @@
 use super::*;
 use velin_command::SetMarksCommand;
 
-pub(super) const DYNAMICS: [&str; 10] =
-    ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp"];
+/// Acht Stufen, dahinter die Akzente.
+pub(super) const DYNAMICS: [&str; 18] = [
+    "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "sfz", "fp", "sf", "fz", "rf", "rfz", "sff",
+    "sffz", "sfp", "pf",
+];
 
 fn parse(input: &str) -> Result<(MarkKind, Option<MarkParameters>)> {
     use MarkKind::{Dynamic, Fermata, Tempo};
@@ -398,7 +401,12 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
         {
             let mut line = lines::describe(mark).ok_or(error)?;
             line["id"] = mark.id().to_string().into();
-            line["staff"] = top(mark.scope).ok_or(error)?.into();
+            line["all"] = (mark.scope == MarkScope::Default).into();
+            line["staff"] = match mark.scope {
+                MarkScope::Default => 0,
+                own => top(own).ok_or(error)?,
+            }
+            .into();
             line["slot"] = grid.position(start)?.into();
             line["end"] = grid.position(end)?.into();
             result.push(line);
@@ -408,12 +416,16 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
             (mark.anchor, mark.kind)
         {
             let (kind, staff, value) = match (&mark.parameters, mark.scope) {
-                (MarkParameters::None, MarkScope::Instrument { instrument_id }) => {
+                (
+                    MarkParameters::None | MarkParameters::Text(_),
+                    MarkScope::Instrument { instrument_id },
+                ) if mark.kind == MarkKind::Pedal => {
                     // Das Pedal steht unter der letzten Zeile.
                     let mut parts = score.instruments.iter();
                     let part = parts.find(|i| i.id() == instrument_id).ok_or(error)?;
                     let top = top(mark.scope).ok_or(error)?;
-                    ("pedal", top + part.staves.len() - 1, "")
+                    let look = spans::look(mark);
+                    ("pedal", top + part.staves.len() - 1, look)
                 }
                 (&MarkParameters::Numeric(n), MarkScope::Staff { staff_id }) => (
                     "octave",

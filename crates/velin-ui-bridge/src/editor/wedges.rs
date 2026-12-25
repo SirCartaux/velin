@@ -490,8 +490,9 @@ pub(super) fn suggest(marks: &mut [Value]) {
         .filter(|m| m["kind"] == "dynamic")
         .filter_map(|m| {
             let rank = match m["value"].as_str()? {
-                "sfz" => 5,
-                "fp" => 2,
+                "sfz" | "sf" | "fz" | "rf" | "rfz" | "pf" => 5,
+                "sff" | "sffz" => 6,
+                "fp" | "sfp" => 2,
                 own => DYNAMICS.iter().position(|d| *d == own)?,
             };
             Some((number(m, "staff"), number(m, "slot"), rank))

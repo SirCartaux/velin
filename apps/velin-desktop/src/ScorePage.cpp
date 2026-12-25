@@ -866,6 +866,13 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             if (shape == QStringLiteral("double")) {
                 wall(x, 0.16);
                 wall(x - 0.55 * sp, 0.16);
+            } else if (shape == QStringLiteral("reverse")) {
+                wall(x - 0.08 * sp, 0.16, true);
+                wall(x - 0.81 * sp, 0.5, true);
+            } else if (shape == QStringLiteral("heavy") || shape == QStringLiteral("heavies")) {
+                wall(x - 0.25 * sp, 0.5, true);
+                if (shape == QStringLiteral("heavies"))
+                    wall(x - 1.05 * sp, 0.5, true);
             } else if (shape != QStringLiteral("none")) {
                 const bool dotted = shape == QStringLiteral("dotted");
                 for (const auto [from, low] : spans(false)) {
@@ -1126,8 +1133,9 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             auto face = font(style == 3 ? QStringLiteral("Bravura") : m_frame.face, 100);
             // 0 aufrecht, 1 kursiv, 2 fett, 3 Notenschrift, 4 kursiv und fett.
             face.setItalic(style == 1 || style == 4);
+            // Systemtext hebt sich auch klein deutlich vom Stimmentext ab.
             if (style == 2 || style == 4)
-                face.setWeight(QFont::DemiBold);
+                face.setWeight(kind == QStringLiteral("score") ? QFont::Bold : QFont::DemiBold);
             QPainterPath text;
             text.addText(0, 0, face, run.at(3).toString());
             const qreal size = run.at(2).toDouble() / 100;
@@ -1226,6 +1234,9 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                     break;
                 case 'f':
                     text += QChar(0xe522);
+                    break;
+                case 'r':
+                    text += QChar(0xe523);
                     break;
                 case 's':
                     text += QChar(0xe524);

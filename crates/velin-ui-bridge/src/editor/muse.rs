@@ -272,9 +272,10 @@ fn sign(name: &str) -> Option<&'static [(&'static str, &'static str)]> {
     let name = name.trim_end_matches("Above").trim_end_matches("Below");
     Some(match name {
         "articStaccato" => &[(A, "staccato")],
-        "articStaccatissimo" | "articStaccatissimoStroke" | "articStaccatissimoWedge" => {
-            &[(A, "staccatissimo")]
-        }
+        "articStaccatissimo" => &[(A, super::musicxml::DROP)],
+        "articStaccatissimoStroke" => &[(A, "spiccato")],
+        "articStaccatissimoWedge" => &[(A, "staccatissimo")],
+        "articStress" => &[(A, "stress")],
         "articTenuto" => &[(A, "tenuto")],
         "articAccent" => &[(A, "accent")],
         "articMarcato" => &[(A, "strong-accent")],
@@ -712,10 +713,18 @@ impl Reader<'_> {
             (_, "fine") => "fine=\"yes\"",
             _ => "tocoda=\"1\"",
         };
-        let own = format!(
-            "<words>{}</words>",
-            escape(if text.is_empty() { label } else { &text })
-        );
+        let drawn =
+            sound.starts_with("tocoda") && node.value("text").is_some_and(|t| t.contains("<sym>"));
+        let own = match (drawn, sound) {
+            (true, _) => "<words>Zur </words><symbol>coda</symbol>".to_owned(),
+            // Ohne eigenen Text steht nur das Zeichen da.
+            (_, "segno=\"1\"") if text.is_empty() => "<segno/>".to_owned(),
+            (_, "coda=\"1\"") if text.is_empty() => "<coda/>".to_owned(),
+            _ => format!(
+                "<words>{}</words>",
+                escape(if text.is_empty() { label } else { &text })
+            ),
+        };
         Some(direction(&own, staff, false, &format!("<sound {sound}/>")))
     }
     /// Beginn oder Ende einer Linie zwischen den Noten.
@@ -785,7 +794,17 @@ impl Reader<'_> {
             "Pedal" => {
                 let end = direction("<pedal type=\"stop\"/>", staff, true, "");
                 self.begin(kind, lane, at, end);
-                vec![direction("<pedal type=\"start\"/>", staff, true, "")]
+                let hook = |key: &str| number(own, key);
+                let look = match (hook("beginHookType"), hook("endHookType")) {
+                    (0, _) if own.value("lineVisible") == Some("0") => "line=\"no\"",
+                    (1, 2) => "line=\"yes\" sign=\"no\" id=\"velin-slope-end-0-0\"",
+                    (2, 2) => "line=\"yes\" sign=\"no\" id=\"velin-slopes-0-0\"",
+                    (2, _) => "line=\"yes\" sign=\"no\" id=\"velin-slope-start-0-0\"",
+                    (1, _) => "line=\"yes\" sign=\"no\"",
+                    _ => "line=\"yes\"",
+                };
+                let start = format!("<pedal type=\"start\" {look}/>");
+                vec![direction(&start, staff, true, "")]
             }
             "Trill" => {
                 self.begin(kind, lane, at, String::new());
@@ -834,14 +853,20 @@ impl Reader<'_> {
                     words(&last),
                     hook("endHookType")
                 );
-                let number = self.begin(kind, lane, at, direction(&end, staff, below, ""));
+                let system = own.attribute("system") == Some("1") || kind == "SystemTextLine";
+                let whole = |own: String| match system {
+                    true => own.replacen("<direction ", "<direction system=\"only-top\" ", 1),
+                    false => own,
+                };
+                let end = whole(direction(&end, staff, below, ""));
+                let number = self.begin(kind, lane, at, end);
                 let own = format!(
                     "{}<bracket type=\"start\" number=\"{number}\" line-end=\"{}\" \
                     line-type=\"{line}\"/>",
                     words(text),
                     hook("beginHookType")
                 );
-                vec![direction(&own, staff, below, "")]
+                vec![whole(direction(&own, staff, below, ""))]
             }
             _ => {
                 self.note(&format!("MuseScore-Linie „{kind}“"));
@@ -887,11 +912,25 @@ impl Reader<'_> {
                 "Fermata" => marks.push(("", "<fermata/>".into())),
                 "Arpeggio" => {
                     let way = match own.value("subtype").unwrap_or("0") {
-                        "1" => " direction=\"up\"",
-                        "2" => " direction=\"down\"",
+                        "1" | "4" => " direction=\"up\"",
+                        "2" | "5" => " direction=\"down\"",
+                        // Bis Fassung 4.6 war die Klammer eine Art Arpeggio.
+                        "3" => {
+                            marks.push(("", "<non-arpeggiate type=\"bottom\"/>".into()));
+                            continue;
+                        }
                         _ => "",
                     };
                     marks.push(("", format!("<arpeggiate{way}/>")));
+                }
+                "ChordBracket" => {
+                    let id = match own.value("bracketHookPos") {
+                        Some("up") => " id=\"velin-top-1\"",
+                        Some("down") => " id=\"velin-bottom-1\"",
+                        _ => "",
+                    };
+                    let own = format!("<non-arpeggiate type=\"bottom\"{id}/>");
+                    marks.push(("", own));
                 }
                 "Tremolo" | "TremoloSingleChord" => {
                     let name = own.value("subtype").unwrap_or("");
@@ -1444,7 +1483,7 @@ fn convert(muse: &Muse) -> Result<Converted> {
         let own: Vec<&Vec<&Node>> = bars.iter().skip(first).take(lines.len()).collect();
         reader.octaves = octaves(&own);
         out += &format!("<part id=\"P{id}\">");
-        let mut voltas: Vec<(usize, usize, String)> = Vec::new();
+        let mut voltas: Vec<(usize, usize, String, bool)> = Vec::new();
         let mut meter = (4, 4);
         let mut again: Vec<Option<usize>> = vec![None; lines.len()];
         for bar in 0..count {
@@ -1549,7 +1588,8 @@ fn convert(muse: &Muse) -> Result<Converted> {
                     let volta = spanner.child("Volta");
                     let numbers = volta.and_then(|v| v.value("endings")).unwrap_or("1");
                     let numbers = numbers.replace(' ', "");
-                    voltas.push((bar, last.max(bar as i64) as usize, numbers));
+                    let shut = volta.is_some_and(|v| number(v, "endHookType") != 0);
+                    voltas.push((bar, last.max(bar as i64) as usize, numbers, shut));
                 }
                 out += &edge(top, &voltas, bar, true);
                 for node in top.children.iter().filter(|n| n.name == "Marker") {
@@ -1637,7 +1677,7 @@ fn octaves(bars: &[&Vec<&Node>]) -> Vec<(usize, Place, Place, i64)> {
     all
 }
 /// Wiederholung, Klammer und Strich am linken oder rechten Rand.
-fn edge(measure: &Node, voltas: &[(usize, usize, String)], bar: usize, left: bool) -> String {
+fn edge(measure: &Node, voltas: &[(usize, usize, String, bool)], bar: usize, left: bool) -> String {
     let mut own = String::new();
     let lines = measure.all("voice").flat_map(|v| v.all("BarLine"));
     let line = lines.filter_map(|l| l.value("subtype")).last();
@@ -1647,6 +1687,9 @@ fn edge(measure: &Node, voltas: &[(usize, usize, String)], bar: usize, left: boo
         Some("end") => "light-heavy",
         Some("dashed") => "dashed",
         Some("dotted") => "dotted",
+        Some("reverse-end") => "heavy-light",
+        Some("heavy") => "heavy",
+        Some("double-heavy") => "heavy-heavy",
         _ => "",
     };
     if !style.is_empty() {
@@ -1655,8 +1698,12 @@ fn edge(measure: &Node, voltas: &[(usize, usize, String)], bar: usize, left: boo
     let hit = voltas
         .iter()
         .find(|v| (if left { v.0 } else { v.1 }) == bar);
-    if let Some((_, _, numbers)) = hit {
-        let way = if left { "start" } else { "stop" };
+    if let Some((_, _, numbers, shut)) = hit {
+        let way = match (left, shut) {
+            (true, _) => "start",
+            (_, true) => "stop",
+            _ => "discontinue",
+        };
         own += &format!("<ending number=\"{}\" type=\"{way}\"/>", escape(numbers));
     }
     if left && measure.child("startRepeat").is_some() {

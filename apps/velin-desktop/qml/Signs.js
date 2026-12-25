@@ -169,7 +169,11 @@ const dots = x => "f0 O" + x + " " + -S / 2 + " 1.5 O" + x + " " + S / 2 + " 1.5
 const word = (text, look) => ["t" + (look || "15b") + " 0 0 " + text]
 // Note = Zahl.
 const beat = (glyph, dot) => ["g21 0 0 " + glyph].concat(dot ? ["f0 O11.5 -1.6 1.5"] : [], ["t15b " + (dot ? 17 : 13) + " 0 = " + 80])
-const volta = n => ["s1.2 M0 13 L0 0 L44 0 L44 13", "t12b 4 12 " + n + "."]
+const volta = (n, open) => ["s1.2 M0 13 L0 0 L44 0" + (open ? "" : " L44 13"), "t12b 4 12 " + n + "."]
+const rate = (one, two) => ["g21 0 0 " + one[0]].concat(one[1] ? ["f0 O11.5 -1.6 1.5"] : [], ["t15b " + (one[1] ? 17 : 13) + " 0 =", "g21 " + (one[1] ? 31 : 27) + " 0 " + two[0]], two[1] ? ["f0 O" + (one[1] ? 42.5 : 38.5) + " -1.6 1.5"] : [])
+const quarter = "\ue1d5", half = "\ue1d3", eighth = "\ue1d7"
+const hooks = (from, to) => ["s1.3 M" + (from ? 0 : 5) + " " + (from ? -8 : 0) + " M" + (from ? "0 -8 L6 0" : "0 -8 L0 0") + " L" + (to ? 50 : 56) + " 0 L56 -8"]
+const bar = (...steps) => staff(S).concat(...steps)
 const octave = (glyph, below) => ["g19 0 0 " + glyph, below ? "d1.2 M20 -1 L64 -1" : "d1.2 M20 -11 L64 -11", below ? "s1.2 M64 -1 L64 -6" : "s1.2 M64 -11 L64 -6"]
 const bow = "s1.7 M0 0 Q17 -13 34 0"
 const curve = more => ["s1.5 M0 12 Q12 12 14 -4 M10.6 -0.4 L14 -4 L17 0", "t11b 10 -8 " + more]
@@ -180,13 +184,17 @@ const early = more => ["s1.5 M0 12 L0 -4 M-3.2 -0.6 L0 -4 L3.2 -0.6", "t11b -7 -
 const plans = {
     treble: staff(S).concat(at("\ue050", 1)), treble8up: staff(S).concat(at("\ue053", 1)), treble8down: staff(S).concat(at("\ue052", 1)),
     alto: staff(S).concat(at("\ue05c", 0)), tenor: staff(S).concat(at("\ue05c", -1)),
+    treble15up: bar(at("\ue054", 1)), soprano: bar(at("\ue05c", 2)), mezzo: bar(at("\ue05c", 1)), baritone: bar(at("\ue062", 0)), french: bar(at("\ue050", 2)),
+    clefTab: bar("g22 0 0 \ue06d"), clefTab4: bar("g22 0 0 \ue06e"), keyNone: staff(S).concat("s1.4 M-4 -4 L4 4 M4 -4 L-4 4"),
     bass: staff(S).concat(at("\ue062", -1)), bass8down: staff(S).concat(at("\ue064", -1)), bass8up: staff(S).concat(at("\ue065", -1)), drums: staff(S).concat(at("\ue069", 0)),
     single: staff(S).concat(wall(0, 1.3)), double: staff(S).concat(wall(0, 1.3), wall(4, 1.3)), final: staff(S).concat(wall(0, 1.3), wall(5, 3.4)),
     dashed: staff(S).concat("d1.3 M0 " + -2 * S + " L0 " + 2 * S), dotted: staff(S).concat("f0 " + [-1.5, -0.5, 0.5, 1.5].map(y => "O0 " + y * S + " 1").join(" ")),
     barNone: staff(S).concat("s1.3 M-4 -4 L4 4 M4 -4 L-4 4"),
     repeatBars: staff(S).concat(wall(0, 3.4), wall(5, 1.3), dots(9.5), dots(26.5), wall(31, 1.3), wall(36, 3.4)),
-    volta1: volta(1), volta2: volta(2), volta3: volta(3),
-    segno: ["g19 0 0 \ue047"], coda: ["g19 0 0 \ue048"], tocoda: ["t13b 0 0 To", "g15 21 -1 \ue048"],
+    volta1: volta(1), volta2: volta(2, true), volta2closed: volta(2), volta3: volta(3, true),
+    repeatStart: bar(wall(0, 3.4), wall(5, 1.3), dots(9.5)), repeatEnd: bar(dots(0), wall(4.5, 1.3), wall(9.5, 3.4)), repeatBoth: bar(dots(0), wall(4.5, 1.3), wall(9.5, 3.4), wall(14.5, 1.3), dots(19)),
+    barReverse: bar(wall(0, 3.4), wall(5, 1.3)), barHeavy: bar(wall(0, 3.4)), barHeavies: bar(wall(0, 3.4), wall(6, 3.4)),
+    segno: ["g19 0 0 \ue047"], coda: ["g19 0 0 \ue048"], tocoda: word("To Coda", "14b"), tocodaSign: ["t13b 0 0 To", "g15 21 -1 \ue048"],
     fine: word("Fine", "14b"), dacapo: word("D.C.", "14b"), dalsegno: word("D.S.", "14b"),
     dcfine: word("D.C. al Fine", "13b"), dccoda: word("D.C. al Coda", "13b"), dsfine: word("D.S. al Fine", "13b"), dscoda: word("D.S. al Coda", "13b"),
     simile: staff(S).concat(at("\ue500", 0)), simile2: staff(S).concat(at("\ue501", 0)), simile4: staff(S).concat(at("\ue502", 0)),
@@ -197,10 +205,13 @@ const plans = {
     presto: word("Presto"), prestissimo: word("Prestissimo"), atempo: word("a tempo"), primo: word("Tempo I"), calando: word("calando", "14i"),
     rit: ["t15b 0 0 rit.", "d1.2 M26 -1 L46 -1"], rall: ["t15b 0 0 rall.", "d1.2 M32 -1 L52 -1"], allarg: word("allarg."), accel: ["t15b 0 0 accel.", "d1.2 M44 -1 L60 -1"], stringendo: word("string."),
     swing: word("Swing"), straight: word("Straight"),
+    mod1: rate([quarter], [quarter, 1]), mod2: rate([quarter, 1], [quarter]), mod3: rate([half], [quarter]), mod4: rate([quarter], [half]), mod5: rate([eighth], [eighth]), mod6: rate([quarter], [quarter]), mod7: rate([eighth, 1], [quarter]),
+    sff: ["g24 0 0 \ue524\ue522\ue522"],
     beat4: beat("\ue1d5"), beat2: beat("\ue1d3"), beat8: beat("\ue1d7"), beat4dot: beat("\ue1d5", true), beat2dot: beat("\ue1d3", true), beat8dot: beat("\ue1d7", true), beat1: beat("\ue1d2"), beat16: beat("\ue1d9"),
+    pedalStar: ["g19 0 0 \ue650", "g19 52 0 \ue655"], pedalHooks: hooks(false, false), pedalSlopeEnd: hooks(false, true), pedalSlopes: hooks(true, true), pedalSlopeStart: hooks(true, false),
     pedal: ["g19 0 0 \ue650", "s1.2 M34 0 L64 0 L64 -7"], pedalChange: ["s1.2 M0 0 L22 0 L27 -7 L32 0 L54 0"],
     "8va": octave("\ue511", false), "8vb": octave("\ue51c", true), "15ma": octave("\ue515", false), "15mb": octave("\ue51d", true),
-    line: ["t12i 0 0 Text", "s1.2 M30 -4 L62 -4 L62 2"], arrow: ["s1.4 M0 0 L52 0 M46 -4.4 L52 0 L46 4.4"],
+    line: ["t12i 0 0 Text", "s1.2 M30 -4 L62 -4 L62 2"], lineAll: ["t13b 0 0 Alle", "s1.2 M32 -4 L62 -4 L62 2"], arrow: ["s1.4 M0 0 L52 0 M46 -4.4 L52 0 L46 4.4"],
     newLine: ["s1.6 M30 -8 L30 2 L2 2 M7 -3 L2 2 L7 7"], newPage: ["s1.4 M0 -10 L10 -10 L15 -5 L15 10 L0 10 Z", "s1.4 M7.5 -3 L7.5 6 M4 2.6 L7.5 6 L11 2.6"],
     rowDown: ["s1.3 M0 -6 L30 -6 M0 6 L30 6", "s1.5 M38 -7 L38 7 M34 3 L38 7 L42 3"], rowUp: ["s1.3 M0 -6 L30 -6 M0 6 L30 6", "s1.5 M38 7 L38 -7 M34 -3 L38 -7 L42 -3"],
     rowKeep: ["s1.5 M0 -7 L-4 -7 L-4 7 L0 7 M36 -7 L40 -7 L40 7 L36 7", "s1.3 M3 0 L33 0"], rowsLock: ["s1.5 R0 -1 15 11 2 M3.4 -1 L3.4 -5 Q3.4 -9 7.5 -9 Q11.6 -9 11.6 -5 L11.6 -1"],
@@ -222,8 +233,11 @@ const plans = {
     shown: ["g26 0 0 \ue262", "s1.4 M13 -3.4 L16.6 0.4 L23 -7"], cautious: ["g26 0 0 \ue26a", "g26 5.4 0 \ue262", "g26 13 0 \ue26b"], unshown: ["g26 4 0 \ue262", "s1.4 M0 9 L16 -9"],
     lyric: ["t14 0 0 Lied-text"], chord: word("Am7", "15"), text: ["t14i 0 0 dolce"], mark: ["s1.3 R0 -14 19 19 0", "t14b 4.4 0.4 A"],
     pizz: ["t14i 0 0 pizz."], arco: ["t14i 0 0 arco"], legato: ["t14i 0 0 legato"], muted: ["t14i 0 0 con sord."], unmuted: ["t14i 0 0 senza sord."],
+    expressionText: ["t14i 0 0 espressivo"], playTremolo: ["t14 0 0 tremolo"], playMute: ["t14 0 0 mute"], playOpen: ["t14 0 0 open"], playDistort: ["t14 0 0 distort"], playOverdrive: ["t14 0 0 overdrive"],
+    playHarmonics: ["t14 0 0 harmonics"], playJazz: ["t14 0 0 jazz tone"], playNormal: ["t14 0 0 normal"], ambitus: bar("g22 0 " + S + " \ue0a4", "g22 0 " + -S + " \ue0a4", "s1.3 M3.2 " + S * 0.4 + " L3.2 " + -S * 0.4),
     bogen: [bow], arpeggio: ["g24 0 0 \ue63c"], glissando: ["s1.4 M0 8 Q3 2 7 4 Q11 6 14 0 Q17 -6 21 -4 Q25 -2 28 -8"], portamento: ["s1.5 M0 7 L28 -7"],
     einklammern: ["s1.5 M4 -9 Q-1 0 4 9 M18 -9 Q23 0 18 9", "g22 6.4 0 \ue0a4"], akkordklammer: ["s1.5 M5 -9 L0 -9 L0 9 L5 9", "g18 9 -4 \ue0a4", "g18 9 5 \ue0a4"],
+    "akkordklammer oben": ["s1.5 M5 -9 L0 -9 L0 9", "g18 9 -4 \ue0a4", "g18 9 5 \ue0a4"], "akkordklammer unten": ["s1.5 M0 -9 L0 9 L5 9", "g18 9 -4 \ue0a4", "g18 9 5 \ue0a4"],
     hammer: [bow, "t11b 12 -10 H"], slide: ["s1.6 M8 4 L26 -5", "t12b 0 8 5", "t12b 28 0 7"],
     "bend 1/2": curve("½"), "bend 1": curve("1"), "bend 1/2 zurück": back("½"), "bend 1 zurück": back("1"),
     "prebend 1": early("1"), "prebend 1 zurück": ["s1.5 M0 12 L0 -4 M-3.2 -0.6 L0 -4 L3.2 -0.6 M0 -4 Q12 -4 14 12 M10.4 8.6 L14 12 L16.6 8", "t11b -7 -8 1"],
@@ -247,6 +261,6 @@ function plan(item) {
 }
 // Spalten je Gruppe und wie viele Einträge ohne „Mehr“ zu sehen sind.
 const shape = {
-    "Schlüssel": [5, 9], "Tonarten": [4, 15], "Taktarten": [5, 9], "Vorzeichen": [5, 10], "Dynamik": [5, 14], "Artikulation": [6, 12], "Verzierungen": [6, 14],
-    "Tempo": [3, 14], "Linien": [3, 9], "Taktstriche": [5, 10], "Wiederholungen": [3, 18], "Text": [3, 10], "Gitarre": [5, 14], "Layout": [4, 14], "Takt und Form": [4, 7]
+    "Schlüssel": [5, 10], "Tonarten": [4, 16], "Taktarten": [5, 9], "Vorzeichen": [5, 10], "Dynamik": [5, 22], "Artikulation": [6, 24], "Verzierungen": [6, 14],
+    "Tempo": [3, 21], "Tonhöhe": [3, 5], "Linien": [3, 9], "Klavier": [3, 10], "Taktstriche": [5, 13], "Wiederholungen": [3, 23], "Text": [3, 20], "Gitarre": [5, 14], "Layout": [4, 14], "Takt und Form": [4, 7]
 }

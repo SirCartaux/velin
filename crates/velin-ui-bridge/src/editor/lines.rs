@@ -93,7 +93,7 @@ fn checked(text: &str) -> Result<String> {
     Ok(text.to_owned())
 }
 /// Liest „linie gestrichelt unten rit. … a tempo“ oder „pfeil zum Steg“.
-fn parse(text: &str) -> Result<Option<(Spec, LineData)>> {
+fn parse(text: &str) -> Result<Option<(Spec, LineData, bool)>> {
     let text = text.trim();
     let (name, rest) = text.split_once(' ').unwrap_or((text, ""));
     let mut ends = LineData::default();
@@ -112,17 +112,19 @@ fn parse(text: &str) -> Result<Option<(Spec, LineData)>> {
             spec.start = format!("B {name}");
             spec.next = format!("({})", spec.start);
             ends.right_end = LineEnd::Hook;
-            return Ok(Some((spec, ends)));
+            return Ok(Some((spec, ends, false)));
         }
         _ => return Ok(None),
     }
     let mut rest = rest.trim();
+    let mut everyone = false;
     loop {
         let (word, after) = rest.split_once(' ').unwrap_or((rest, ""));
         match word.to_lowercase().as_str() {
             "gestrichelt" => spec.style = Stroke::Dashed,
             "gepunktet" => spec.style = Stroke::Dotted,
             "durchgezogen" => spec.style = Stroke::Solid,
+            "alle" if !everyone => everyone = true,
             "unten" => spec.below = true,
             "oben" => spec.below = false,
             "haken" => ends.right_end = LineEnd::Hook,
@@ -139,7 +141,7 @@ fn parse(text: &str) -> Result<Option<(Spec, LineData)>> {
     if !spec.start.is_empty() {
         spec.next = format!("({})", spec.start);
     }
-    Ok(Some((spec, ends)))
+    Ok(Some((spec, ends, everyone)))
 }
 pub(super) fn command(
     session: &mut DocumentSession,
@@ -171,7 +173,8 @@ pub(super) fn command(
         None => grid.bounds()[bar + 1],
     };
     let mut list = score.marks.clone();
-    if let Some((spec, ends)) = wanted {
+    if let Some((mut spec, ends, everyone)) = wanted {
+        spec.below &= !everyone;
         let order = session.revision().get().checked_add(1);
         let anchor = MarkAnchor::TimeSpan {
             start: grid.anchor(slot)?,
@@ -179,7 +182,7 @@ pub(super) fn command(
         };
         let order = order.ok_or("Revision zu groß")?;
         let mut mark = Mark::new(id()?, MarkKind::TechniqueLine, anchor, order)?;
-        mark.scope = scope;
+        mark.scope = if everyone { MarkScope::Default } else { scope };
         mark.parameters = spec.parameters()?;
         mark.line = Some(ends);
         list.push(mark);
@@ -188,7 +191,7 @@ pub(super) fn command(
         for mark in &list {
             if let MarkAnchor::TimeSpan { start, end: stop } = mark.anchor
                 && mark.kind == MarkKind::TechniqueLine
-                && mark.scope == scope
+                && (mark.scope == scope || mark.scope == MarkScope::Default)
                 && grid.position(start)? < end
                 && grid.position(stop)? > slot
             {

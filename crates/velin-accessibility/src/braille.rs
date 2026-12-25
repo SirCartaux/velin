@@ -252,7 +252,7 @@ fn accidental(sign: i8) -> &'static str {
 fn sign(name: &str) -> Option<(&'static str, &'static str)> {
     Some(match name {
         "staccato" => ("8", ""),
-        "staccatissimo" => (",8", ""),
+        "staccatissimo" | "staccatissimo-drop" | "staccatissimo-stroke" => (",8", ""),
         "accent" => (".8", ""),
         "strong-accent" => (";8", ""),
         "tenuto" => ("_8", ""),

@@ -501,3 +501,185 @@ fn frames_keep_titles_and_pictures() {
     write_muse(&copy, &text, &pictures).unwrap();
     check(&open(&copy).0);
 }
+/// Alles aus den Paletten von `MuseScore` kommt durch beide Formate zurück.
+#[test]
+fn every_palette_sign_survives_both_ways() {
+    const Q: usize = QUARTER;
+    let instruments = ["electric-guitar".into(), "violin".into()];
+    let mut e = Editor::create(16, "4/4", "Paletten", &instruments).unwrap();
+    let mut ask = |wish: Value| {
+        let reply = e.request(wish.to_string().as_bytes());
+        assert!(reply["error"].is_null(), "{wish}: {reply}");
+        reply
+    };
+    for i in 0..64 {
+        for pitch in [0, 4] {
+            ask(json!({"op":"insert","staff":0,"slot":i*Q,"pitch":pitch,"length":-2}));
+        }
+    }
+    let lines = [
+        // Dynamik
+        "sf",
+        "fz",
+        "rf",
+        "rfz",
+        "sff",
+        "sffz",
+        "sfp",
+        "pf",
+        // Artikulation
+        "staccatissimo",
+        "staccatissimo tropfen",
+        "staccatissimo strich",
+        "betonung",
+        "portato",
+        "akzent staccato",
+        "marcato staccato",
+        "marcato tenuto",
+        "akzent tenuto",
+        // Klammern vor dem Akkord
+        "akkordklammer",
+        "akkordklammer oben",
+        "akkordklammer unten",
+        // Pedal
+        "pedal",
+        "pedal stern",
+        "pedal eckig",
+        "pedal ende schräg",
+        "pedal schräg",
+        "pedal anfang schräg",
+        // Texte
+        "text distort",
+        "text jazz tone",
+        "text normal",
+        "text tremolo",
+        "linie alle Vorn",
+    ];
+    for (i, text) in lines.iter().enumerate() {
+        let slot = 2 * i * Q;
+        ask(match text.strip_prefix("text ") {
+            Some(text) => json!({"op":"text","kind":"text","staff":0,"slot":slot,"text":text}),
+            None => json!({"op":"expression","staff":0,"slot":slot,"text":text}),
+        });
+    }
+    for (bar, kind) in [(1, "reverse"), (2, "heavy"), (3, "heavies")] {
+        ask(json!({"op":"barline","bar":bar,"kind":kind}));
+    }
+    ask(json!({"op":"form","kind":"open","first":5,"last":5}));
+    ask(json!({"op":"form","kind":"close","first":8,"last":8}));
+    ask(json!({"op":"form","kind":"both","first":6,"last":6}));
+    ask(json!({"op":"form","kind":"open","first":10,"last":10}));
+    ask(json!({"op":"form","kind":"volta","first":11,"last":11,"numbers":[1],"closed":true}));
+    ask(json!({"op":"form","kind":"volta","first":12,"last":12,"numbers":[2],"closed":true}));
+    ask(json!({"op":"form","kind":"tocoda","first":13,"last":13,"name":"coda"}));
+    ask(json!({"op":"form","kind":"coda","first":15,"last":15}));
+    let own = plain(&e);
+    for sign in [
+        "<sf/>",
+        "<other-dynamics>sff<",
+        "<sfp/>",
+        "<pf/>",
+        "<spiccato/>",
+        "<stress/>",
+        "articStaccatissimoAbove",
+        "heavy-light",
+        ">heavy<",
+        "heavy-heavy",
+        "velin-slope-end-",
+        "line=\"no\"",
+        "system=\"only-top\"",
+        "<symbol>coda</symbol>",
+    ] {
+        assert!(own.contains(sign), "{sign} fehlt");
+    }
+    let folder = Folder::new();
+    for name in ["a.musicxml", "a.mscx"] {
+        let path = folder.0.join(name);
+        if name.ends_with("mscx") {
+            write_muse(&path, &export(e.session.document()).unwrap().0, &[]).unwrap();
+        } else {
+            std::fs::write(&path, plain(&e)).unwrap();
+        }
+        if let Ok(folder) = std::env::var("VELIN_DUMP") {
+            std::fs::copy(&path, Path::new(&folder).join(name)).unwrap();
+        }
+        let (back, _) = open(&path);
+        let back = plain(&back);
+        let apart = own.lines().zip(back.lines()).enumerate();
+        let apart: Vec<_> = apart.filter(|(_, (a, b))| a != b).take(12).collect();
+        assert!(apart.is_empty(), "{name}: {apart:#?}");
+        assert_eq!(own.lines().count(), back.lines().count(), "{name}");
+    }
+}
+/// `muse-palette.mscx` hat MuseScore 4.7.8 selbst gesichert.
+#[test]
+fn musescore_keeps_every_palette_sign() {
+    let source = include_str!("../../../../../tests/fixtures/muse-palette.mscx");
+    let folder = Folder::new();
+    let (own, lost) = open(&folder.file("a.mscx", source));
+    assert_eq!(lost, Vec::<String>::new());
+    let text = plain(&own);
+    for sign in [
+        "other-dynamics>sff<",
+        "<stress/>",
+        "<spiccato/>",
+        "articStaccatissimoAbove",
+        "velin-top-",
+        "velin-bottom-",
+        "velin-slope-end-",
+        "velin-slopes-",
+        "velin-slope-start-",
+        "line=\"no\" sign=\"yes\"",
+        "heavy-light",
+        "heavy-heavy",
+        "<symbol>coda</symbol>",
+        "system=\"only-top\"",
+        ">jazz tone<",
+    ] {
+        assert!(text.contains(sign), "{sign} fehlt");
+    }
+}
+#[test]
+fn single_repeat_signs_find_their_other_end() {
+    let mut e = Editor::create(12, "4/4", "Wiederholungen", &["flute".into()]).unwrap();
+    let mut blocks = |kind: &str, bar: usize| {
+        let wish = json!({"op":"form","kind":kind,"first":bar,"last":bar});
+        let reply = e.request(wish.to_string().as_bytes());
+        assert!(reply["error"].is_null(), "{wish}: {reply}");
+        let score = &e.session.document().scores[0];
+        let grid = TickGrid::new(score).unwrap();
+        let form = velin_playback::form::Form::read(score, &grid).map_err(|p| p.text);
+        let mut all: Vec<_> = form
+            .unwrap()
+            .blocks
+            .iter()
+            .map(|b| (b.from, b.to))
+            .collect();
+        all.sort_unstable();
+        all
+    };
+    // Ein Ende allein beginnt am Anfang, ein Anfang verkürzt von vorn.
+    assert_eq!(blocks("close", 5), [(0, 6)]);
+    assert_eq!(blocks("open", 2), [(2, 6)]);
+    // Ein Anfang allein reicht bis zum Schluss, ein Ende kürzt ihn.
+    assert_eq!(blocks("open", 8), [(2, 6), (8, 12)]);
+    assert_eq!(blocks("close", 9), [(2, 6), (8, 10)]);
+    // Beides in einem teilt den Bereich, ein zweites Mal nimmt weg.
+    assert_eq!(blocks("both", 3), [(2, 4), (4, 6), (8, 10)]);
+    assert_eq!(blocks("open", 4), [(2, 4), (8, 10)]);
+    assert_eq!(blocks("close", 9), [(2, 4)]);
+    assert_eq!(blocks("close", 7), [(2, 4), (4, 8)]);
+    // Auf einen Anfang allein dürfen gleich Klammern folgen.
+    assert_eq!(blocks("open", 8), [(2, 4), (4, 8), (8, 12)]);
+    for (bar, number) in [(9, 1), (10, 2)] {
+        let wish = json!({"op":"form","kind":"volta","first":bar,"last":bar,"numbers":[number]});
+        let reply = e.request(wish.to_string().as_bytes());
+        assert!(reply["error"].is_null(), "{wish}: {reply}");
+    }
+    let score = &e.session.document().scores[0];
+    let grid = TickGrid::new(score).unwrap();
+    let form = velin_playback::form::Form::read(score, &grid);
+    let form = form.map_err(|p| p.text).unwrap();
+    let last = form.blocks.iter().find(|b| b.from == 8).unwrap();
+    assert_eq!((last.to, last.region(), last.endings.len()), (10, 11, 2));
+}

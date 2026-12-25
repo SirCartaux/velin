@@ -366,6 +366,9 @@ pub(super) const fn line_name(line: Barline) -> Option<&'static str> {
         Barline::Dashed => "dashed",
         Barline::Dotted => "dotted",
         Barline::End => "end",
+        Barline::Reverse => "reverse",
+        Barline::Heavy => "heavy",
+        Barline::DoubleHeavy => "heavies",
         Barline::None => "none",
         _ => return None,
     })
@@ -379,6 +382,9 @@ pub(super) fn barline(session: &mut DocumentSession, bar: usize, kind: &str) -> 
         "dashed" => Barline::Dashed,
         "dotted" => Barline::Dotted,
         "end" => Barline::End,
+        "reverse" => Barline::Reverse,
+        "heavy" => Barline::Heavy,
+        "heavies" => Barline::DoubleHeavy,
         "none" => Barline::None,
         _ => return Err("Diesen Taktstrich gibt es nicht.".into()),
     };
@@ -567,7 +573,9 @@ mod tests {
             &mut e,
             &json!({"op":"insert","staff":0,"slot":Q,"length":0,"pitch":5}),
         );
-        let kinds = ["double", "dashed", "dotted", "end", "none"];
+        let kinds = [
+            "double", "dashed", "dotted", "end", "reverse", "heavy", "heavies", "none",
+        ];
         for (i, kind) in kinds.iter().enumerate() {
             good(&mut e, &json!({"op":"barline","bar":i + 1,"kind":kind}));
         }

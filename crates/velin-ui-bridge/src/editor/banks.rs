@@ -36,6 +36,12 @@ fn full(text: &str) -> PathBuf {
 /// Name eines Klangs für die Suche nach einer Spieltechnik.
 const fn technique(program: u8) -> &'static str {
     match program {
+        26 => "jazz",
+        28 => "mute",
+        29 => "overdr",
+        30 => "dist",
+        31 => "harm",
+        44 => "trem",
         45 => "pizz",
         59 => "mute",
         _ => "",
@@ -104,7 +110,8 @@ impl Editor {
                 let changes = changes.map(|c| velin_instruments::program(&c.profile_id));
                 for own in [programs[0]].into_iter().chain(changes) {
                     let technique = velin_playback::color::technique_of(own);
-                    for own in [own].into_iter().chain(technique) {
+                    let more = velin_playback::color::announced(&document.scores[0], part);
+                    for own in [own].into_iter().chain(technique).chain(more) {
                         if !programs.contains(&own) {
                             programs.push(own);
                         }

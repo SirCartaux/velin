@@ -5,14 +5,19 @@ use super::*;
 use velin_command::SetMarksCommand;
 
 enum Wanted {
-    Pedal,
+    Pedal(&'static str),
     Change,
     Octave(i8),
     Remove(MarkKind),
 }
 fn parse(text: &str) -> Option<Wanted> {
     Some(match text {
-        "pedal" | "ped" | "ped." => Wanted::Pedal,
+        "pedal" | "ped" | "ped." => Wanted::Pedal(""),
+        "pedal stern" => Wanted::Pedal("star"),
+        "pedal eckig" => Wanted::Pedal("hooks"),
+        "pedal ende schräg" => Wanted::Pedal("slope-end"),
+        "pedal schräg" => Wanted::Pedal("slopes"),
+        "pedal anfang schräg" => Wanted::Pedal("slope-start"),
         "pedalwechsel" => Wanted::Change,
         "8va" => Wanted::Octave(1),
         "8vb" => Wanted::Octave(-1),
@@ -31,6 +36,55 @@ pub(super) const fn octave_name(octaves: i64) -> Option<&'static str> {
         -2 => "15mb",
         _ => return None,
     })
+}
+
+/// Formen einer Pedallinie neben „Ped.“ mit Linie und Haken.
+const LOOKS: [&str; 5] = ["star", "hooks", "slope-end", "slopes", "slope-start"];
+/// Ob zwei aneinanderstoßende Pedale als ein Wechsel erscheinen. Ein Stern
+/// oder gerade Haken trennen sie sichtbar.
+pub(super) fn joins(left: &str, right: &str) -> bool {
+    ["", "slopes", "slope-end"].contains(&left) && ["", "slopes", "slope-start"].contains(&right)
+}
+/// Form eines Pedals, leer für die übliche.
+pub(super) fn look(mark: &Mark) -> &'static str {
+    match &mark.parameters {
+        MarkParameters::Text(text) => LOOKS.iter().find(|l| *l == text).unwrap_or(&""),
+        _ => "",
+    }
+}
+pub(super) fn pedal(look: &str) -> MarkParameters {
+    match look {
+        "" => MarkParameters::None,
+        look => MarkParameters::Text(look.into()),
+    }
+}
+/// MusicXML kennt Zeichen und Linie, aber keine schrägen Enden. Sie stehen
+/// in der freien Kennung des Elements.
+pub(super) fn write_look(mark: &Mark, (part, slot): (usize, usize)) -> String {
+    let look = look(mark);
+    let id = || format!(" id=\"velin-{look}-{part}-{slot}\"");
+    match look {
+        "" => "line=\"yes\" sign=\"yes\"".into(),
+        "star" => "line=\"no\" sign=\"yes\"".into(),
+        "hooks" => "line=\"yes\" sign=\"no\"".into(),
+        _ => format!("line=\"yes\" sign=\"no\"{}", id()),
+    }
+}
+pub(super) fn read_look(node: &velin_format::xml::Node) -> &'static str {
+    let id = node.attribute("id").unwrap_or("");
+    let own = id
+        .strip_prefix("velin-")
+        .map(|t| t.trim_start_matches("end-"));
+    let own = own.and_then(|t| t.rsplitn(3, '-').nth(2));
+    if let Some(look) = own.and_then(|t| LOOKS.iter().find(|l| **l == t)) {
+        return look;
+    }
+    let says = |key: &str, text: &str| node.attribute(key) == Some(text);
+    match (says("line", "yes"), says("sign", "no")) {
+        (true, true) => "hooks",
+        (false, _) if says("line", "no") => "star",
+        _ => "",
+    }
 }
 
 /// Führt den Befehl aus, sofern er eine dieser Linien meint. `last` ist der
@@ -54,7 +108,7 @@ pub(super) fn command(
     let line = score.staff_at(lane.staff).ok_or(missing)?;
     let instrument = score.instrument_at(lane.staff).ok_or(missing)?;
     let kind = match wanted {
-        Wanted::Pedal | Wanted::Change => MarkKind::Pedal,
+        Wanted::Pedal(_) | Wanted::Change => MarkKind::Pedal,
         Wanted::Octave(_) => MarkKind::OctaveLine,
         Wanted::Remove(kind) => kind,
     };
@@ -128,7 +182,7 @@ pub(super) fn command(
         }
     }
     match wanted {
-        Wanted::Pedal => list.push(make(slot, end, MarkParameters::None)?),
+        Wanted::Pedal(look) => list.push(make(slot, end, pedal(look))?),
         Wanted::Octave(by) => {
             list.push(make(slot, end, MarkParameters::Numeric(by.into()))?);
         }

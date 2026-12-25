@@ -676,10 +676,18 @@ fn pedals(marks: &mut [Value], sheet: &mut Sheet<'_>) {
     let list: Vec<_> = marks
         .iter()
         .filter(|m| m["kind"] == "pedal")
-        .map(|m| (number(m, "staff"), number(m, "slot"), number(m, "end")))
+        .map(|m| {
+            let look = text_of(m).to_owned();
+            (
+                number(m, "staff"),
+                number(m, "slot"),
+                number(m, "end"),
+                look,
+            )
+        })
         .collect();
     let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
-    for &(staff, slot, end) in &list {
+    for &(staff, slot, end, _) in &list {
         for (row, from, to) in stretches(sheet, slot, end, 0.) {
             let y = sheet.free(staff, row, (from, to), false, (BASE, 15., 3.));
             let line = lines.entry((staff, row)).or_insert(y);
@@ -692,8 +700,15 @@ fn pedals(marks: &mut [Value], sheet: &mut Sheet<'_>) {
             number(mark, "slot"),
             number(mark, "end"),
         );
-        let again = list.iter().any(|p| p.0 == staff && p.2 == slot);
-        let changes = list.iter().any(|p| p.0 == staff && p.1 == end);
+        let look = text_of(mark).to_owned();
+        let mut near = list.iter().filter(|p| p.0 == staff);
+        let again = near
+            .clone()
+            .any(|p| p.2 == slot && spans::joins(&p.3, &look));
+        let changes = near.any(|p| p.1 == end && spans::joins(&look, &p.3));
+        // Der Stern löst das Pedal ohne Linie.
+        let star = look == "star";
+        let slopes = changes || look == "slopes" || look == "slope-end";
         let mut runs = fonts::Runs::default();
         let mut strokes = Vec::new();
         let parts = stretches(sheet, slot, end, if changes { 3. } else { 8. });
@@ -703,9 +718,11 @@ fn pedals(marks: &mut [Value], sheet: &mut Sheet<'_>) {
             let mut from = from;
             if i == 0 {
                 mark["y"] = y.into();
-                if again {
+                if again || look == "slopes" || look == "slope-start" {
                     strokes.push(json!([row, from, y - 9., from + 5., y]));
                     from += 5.;
+                } else if look == "hooks" || look == "slope-end" {
+                    strokes.push(json!([row, from, y - 9., from, y]));
                 } else {
                     let sign = "\u{E650}";
                     runs.0
@@ -714,11 +731,20 @@ fn pedals(marks: &mut [Value], sheet: &mut Sheet<'_>) {
                 }
             }
             let closing = i + 1 == parts.len();
-            let slope = if closing && changes { 5. } else { 0. };
+            let slope = if closing && slopes { 5. } else { 0. };
             let to = to.max(from + slope + 3.);
             if closing {
                 let (first, left, _) = parts[0];
                 mark["edges"] = json!([[first, left, lines[&(staff, first)]], [row, to, y]]);
+            }
+            if star {
+                if closing {
+                    let sign = "\u{E655}";
+                    let at = to.max(from + 4.) - 14.;
+                    let style = fonts::Style::Music as u8;
+                    runs.0.push(json!([at, y, 25., sign, style, row]));
+                }
+                continue;
             }
             strokes.push(json!([row, from, y, to - slope, y]));
             if closing {
@@ -785,8 +811,17 @@ fn form(marks: &mut [Value], sheet: &mut Sheet<'_>) {
             fonts::Style::Bold
         };
         let (size, height) = if target { (27., 24.) } else { (16., 13.) };
+        // „Zur“ mit dem Zeichen statt des Wortes.
+        let sign = mark["sign"].as_str().map(str::to_owned);
+        let text = match sign {
+            Some(_) => "Zur".to_owned(),
+            None => text,
+        };
+        let lead = fonts::width(&text, size, style) + 5.;
         let width = if target {
             22.
+        } else if sign.is_some() {
+            lead + 17.
         } else {
             fonts::width(&text, size, style)
         };
@@ -804,6 +839,15 @@ fn form(marks: &mut [Value], sheet: &mut Sheet<'_>) {
         // Ein Zeichen am Taktende darf in ein anderes System gehören.
         mark["row"] = row.into();
         mark["runs"] = json!([[x, y, size, text, style as u8]]);
+        if let (Some(sign), Some(runs)) = (sign, mark["runs"].as_array_mut()) {
+            runs.push(json!([
+                x + lead,
+                y - 5.,
+                20.,
+                sign,
+                fonts::Style::Music as u8
+            ]));
+        }
     }
 }
 /// Freier Platz über der Zeile. Lange Texte rücken vom Rand nach innen.

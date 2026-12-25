@@ -252,6 +252,12 @@ pub enum Barline {
     Dotted,
     /// Abschlussstrich.
     End,
+    /// Dicker Strich vor dünnem.
+    Reverse,
+    /// Ein dicker Strich.
+    Heavy,
+    /// Zwei dicke Striche.
+    DoubleHeavy,
     /// Anfang einer Wiederholung.
     RepeatStart,
     /// Ende einer Wiederholung.

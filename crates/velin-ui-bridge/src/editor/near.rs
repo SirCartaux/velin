@@ -37,6 +37,8 @@ fn parse(text: &str) -> Result<Option<Wanted>> {
     Ok(Some(match (name, rest) {
         ("einklammern", "") | ("runde", "klammer") => Wanted::Each(Enclosure, "round".into()),
         ("akkordklammer", "") | ("eckige", "klammer") => Wanted::Each(Enclosure, "bracket".into()),
+        ("akkordklammer", "oben") => Wanted::Each(Enclosure, "bracket-top".into()),
+        ("akkordklammer", "unten") => Wanted::Each(Enclosure, "bracket-bottom".into()),
         ("ohne", "symbol") => Wanted::Clear(Symbol),
         ("ohne", "handsatz") => Wanted::Clear(Sticking),
         ("ohne", "saite" | "saiten") => Wanted::Clear(StringNumber),
@@ -234,6 +236,8 @@ impl Near {
     pub(super) fn names(&self, event: ObjectId) -> Vec<String> {
         let name = |o: &Own| match (o.kind, o.text.as_str()) {
             (MarkKind::Enclosure, "round") => Some("einklammern".into()),
+            (MarkKind::Enclosure, "bracket-top") => Some("akkordklammer oben".into()),
+            (MarkKind::Enclosure, "bracket-bottom") => Some("akkordklammer unten".into()),
             (MarkKind::Enclosure, _) => Some("akkordklammer".into()),
             (MarkKind::Symbol, text) => Some(format!("symbol {text}")),
             (MarkKind::Sticking, text) => Some(format!("handsatz {text}")),
@@ -296,11 +300,14 @@ impl Near {
                         round(row, (chord.left, chord.right), (top, bottom))
                     } else {
                         let (from, to) = (chord.left - 0.85 * SPACE, chord.left - 0.25 * SPACE);
-                        json!([
-                            [row, from, top, from, bottom],
-                            [row, from, top, to, top],
-                            [row, from, bottom, to, bottom]
-                        ])
+                        let mut all = vec![json!([row, from, top, from, bottom])];
+                        if own.text != "bracket-bottom" {
+                            all.push(json!([row, from, top, to, top]));
+                        }
+                        if own.text != "bracket-top" {
+                            all.push(json!([row, from, bottom, to, bottom]));
+                        }
+                        all.into()
                     };
                 }
                 MarkKind::Symbol => {
@@ -415,8 +422,13 @@ pub(super) fn read_note(node: &velin_format::xml::Node) -> (Found, Found) {
         event.push((MarkKind::Enclosure, MarkParameters::Text("round".into())));
     }
     for notations in node.all("notations") {
-        if notations.child("non-arpeggiate").is_some() {
-            event.push((MarkKind::Enclosure, MarkParameters::Text("bracket".into())));
+        if let Some(own) = notations.child("non-arpeggiate") {
+            let look = match own.attribute("id").unwrap_or("") {
+                id if id.starts_with("velin-top-") => "bracket-top",
+                id if id.starts_with("velin-bottom-") => "bracket-bottom",
+                _ => "bracket",
+            };
+            event.push((MarkKind::Enclosure, MarkParameters::Text(look.into())));
         }
         for (kind, value) in notations.all("technical").filter_map(guitar::from_xml) {
             let side = if kind == MarkKind::Dive {
@@ -486,7 +498,11 @@ pub(super) fn written(score: &Score, all: &mut HashMap<ObjectId, Vec<(&'static s
         };
         let (group, element) = match mark.kind {
             MarkKind::Enclosure if text == "round" => ("round", String::new()),
-            MarkKind::Enclosure => ("bracket", String::new()),
+            // Welcher Haken fehlt, steht in der freien Kennung.
+            MarkKind::Enclosure => {
+                let look = text.strip_prefix("bracket-").unwrap_or("");
+                ("bracket", look.to_owned())
+            }
             MarkKind::Symbol => {
                 let below = text.strip_suffix(" unten");
                 let Some(own) = symbols::named(below.unwrap_or(&text)) else {

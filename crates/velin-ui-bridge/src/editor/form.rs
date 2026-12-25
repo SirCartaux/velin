@@ -10,6 +10,10 @@ use velin_playback::form::{Form, Problem};
 #[serde(rename_all = "lowercase")]
 pub(super) enum Kind {
     Repeat,
+    /// Nur der Anfang, nur das Ende oder Ende und neuer Anfang.
+    Open,
+    Close,
+    Both,
     Volta,
     Segno,
     Coda,
@@ -34,9 +38,11 @@ pub(super) struct Change {
     /// Durchläufe einer Klammer.
     #[serde(default)]
     numbers: Vec<u8>,
+    /// Ob die Klammer rechts schließt.
+    closed: Option<bool>,
     /// `fine` oder `coda`.
     until: Option<String>,
-    /// Name eines freien Ziels.
+    /// Name eines freien Ziels oder das Zeichen hinter „Zur“.
     #[serde(default)]
     name: String,
 }
@@ -93,6 +99,104 @@ fn connect(links: &mut [FormLink]) {
             _ => {}
         }
     }
+}
+/// Ob eine Klammer von selbst schließt: alle außer der letzten ihrer Reihe.
+fn shuts(links: &[FormLink], link: &FormLink) -> bool {
+    let own = links
+        .iter()
+        .filter(|l| l.target.is_some() && l.target == link.target);
+    let most = own.flat_map(|l| l.volta_numbers.iter().copied()).max();
+    let most = most.unwrap_or(1).max(2);
+    link.volta_numbers.iter().any(|n| *n < most)
+}
+pub(super) fn closed(links: &[FormLink], link: &FormLink) -> bool {
+    link.closed.unwrap_or_else(|| shuts(links, link))
+}
+/// Setzt Anfang oder Ende einer Wiederholung an einen Taktstrich. Das
+/// jeweils andere Ende folgt aus dem, was schon da ist.
+fn bound(
+    links: &mut Vec<FormLink>,
+    known: &[Entry],
+    grid: &TickGrid<'_>,
+    kind: Kind,
+    (first, last): (usize, usize),
+) -> Result<()> {
+    let count = grid.bounds().len() - 1;
+    let blocks: Vec<_> = known
+        .iter()
+        .filter(|e| e.link.kind == FormLinkKind::Repeat)
+        .map(|e| (e.link.id(), e.from, e.to))
+        .collect();
+    let bare = |id| !known.iter().any(|e| e.link.target == Some(id));
+    let set =
+        |links: &mut Vec<FormLink>, id, from: Option<usize>, to: Option<usize>| -> Result<()> {
+            if let Some(own) = links.iter_mut().find(|l| l.id() == id) {
+                if let Some(from) = from {
+                    own.start = start(grid, from)?;
+                }
+                if let Some(to) = to {
+                    own.end = Some(start(grid, to)?);
+                }
+            }
+            Ok(())
+        };
+    let fresh = |from, to| -> Result<FormLink> {
+        let mut own = FormLink::new(id()?, FormLinkKind::Repeat, start(grid, from)?);
+        own.end = Some(start(grid, to)?);
+        Ok(own)
+    };
+    let mut open;
+    if kind == Kind::Open {
+        if let Some(own) = blocks.iter().find(|b| b.1 == first) {
+            let id = own.0;
+            links.retain(|l| l.id() != id);
+            release(links);
+            return Ok(());
+        }
+        open = Some((first, None));
+    } else {
+        let to = last + 1;
+        let around = blocks.iter().find(|b| (b.1..b.2).contains(&last));
+        match around {
+            Some(own) if own.2 == to && kind == Kind::Close => {
+                let id = own.0;
+                links.retain(|l| l.id() != id);
+                release(links);
+                return Ok(());
+            }
+            Some(own) if own.2 == to => open = Some((to, None)),
+            Some(own) => {
+                if !bare(own.0) {
+                    return Err("In dieser Wiederholung stehen Klammern.".into());
+                }
+                set(links, own.0, None, Some(to))?;
+                open = Some((to, Some(own.2)));
+            }
+            None => {
+                let before = blocks.iter().map(|b| b.2).filter(|e| *e <= last).max();
+                links.push(fresh(before.unwrap_or(0), to)?);
+                open = Some((to, None));
+            }
+        }
+        open = open.filter(|_| kind == Kind::Both);
+        if kind == Kind::Both && to >= count {
+            return Err("Hier endet das Stück.".into());
+        }
+    }
+    let Some((from, rest)) = open else {
+        return Ok(());
+    };
+    // Ein Anfang mitten in einer Wiederholung verschiebt deren Beginn.
+    let around = blocks.iter().find(|b| b.1 < from && from < b.2);
+    if let Some(own) = around.filter(|_| kind == Kind::Open) {
+        return set(links, own.0, Some(from), None);
+    }
+    if blocks.iter().any(|b| b.1 == from) {
+        return Ok(());
+    }
+    let next = blocks.iter().map(|b| b.1).filter(|b| *b > from).min();
+    links.push(fresh(from, rest.or(next).unwrap_or(count))?);
+    Ok(())
 }
 /// Löst Verweise auf entfernte Einträge. Klammern ohne Block entfallen.
 fn release(links: &mut Vec<FormLink>) {
@@ -156,6 +260,9 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Change) -> Result<(
                 }
             }
         }
+        Kind::Open | Kind::Close | Kind::Both => {
+            bound(&mut links, &known, &grid, wanted.kind, (first, last))?;
+        }
         Kind::Volta => {
             let mut numbers = wanted.numbers.clone();
             numbers.sort_unstable();
@@ -165,7 +272,13 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Change) -> Result<(
             }
             let old = same(FormLinkKind::Volta);
             if let Some(old) = links.iter_mut().find(|l| Some(l.id()) == old) {
-                if old.volta_numbers == numbers {
+                let turns = wanted
+                    .closed
+                    .is_some_and(|c| c != closed(&score.form_links, old));
+                if turns {
+                    old.volta_numbers = numbers;
+                    old.closed = wanted.closed;
+                } else if old.volta_numbers == numbers {
                     let old = old.id();
                     links.retain(|l| l.id() != old);
                 } else {
@@ -178,8 +291,9 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Change) -> Result<(
                     free && from >= b.from && from <= b.region()
                 });
                 let block = if let Some(block) = block {
-                    // Eine erste Klammer hinter dem Bereich gehört noch dazu.
-                    if block.endings.is_empty() && to > block.to {
+                    // Mit der ersten Klammer endet der Bereich, gleich ob er
+                    // vorher kürzer oder länger war.
+                    if block.endings.is_empty() && to != block.to {
                         let own = links.iter_mut().find(|l| l.id() == block.id);
                         own.ok_or("Die Wiederholung fehlt.")?.end = Some(start(&grid, to)?);
                     }
@@ -198,6 +312,7 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Change) -> Result<(
                 let mut volta = point(FormLinkKind::Volta, from)?;
                 volta.end = Some(start(&grid, to)?);
                 volta.volta_numbers = numbers;
+                volta.closed = wanted.closed;
                 volta.target = Some(block);
                 links.push(volta);
             }
@@ -254,19 +369,32 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Change) -> Result<(
                 let jump = matches!(e.link.kind, FormLinkKind::DaCapo | FormLinkKind::DalSegno);
                 e.from == last && (e.link.kind == kind || (returns && jump))
             });
-            let equal = old.is_some_and(|o| o.link.kind == kind && o.link.until == until);
+            let sign = Some(wanted.name.trim()).filter(|n| !n.is_empty());
+            let sign = sign
+                .filter(|_| kind == FormLinkKind::ToCoda)
+                .map(|_| "coda");
+            let equal = old.is_some_and(|o| {
+                let same = o.link.name.as_deref() == sign;
+                o.link.kind == kind && o.link.until == until && same
+            });
             if let Some(old) = old {
                 links.retain(|l| l.id() != old.link.id());
             }
             if !equal {
                 let mut link = point(kind, last)?;
                 link.until = until;
+                link.name = sign.map(str::to_owned);
                 links.push(link);
             }
         }
     }
     if wanted.kind != Kind::Clear {
         connect(&mut links);
+    }
+    // Was sich von selbst ergibt, bleibt ohne Angabe.
+    let usual: Vec<_> = links.iter().map(|l| shuts(&links, l)).collect();
+    for (link, usual) in links.iter_mut().zip(usual) {
+        link.closed = link.closed.filter(|c| *c != usual);
     }
     // Ein widersprüchlicher Aufbau wird gar nicht erst übernommen.
     let mut probe = score.clone();
@@ -434,13 +562,17 @@ pub(super) fn labels(score: &Score, grid: &TickGrid<'_>) -> Vec<Value> {
             FormLinkKind::Volta => {
                 let numbers = link.volta_numbers.iter().map(|n| format!("{n}."));
                 let mut mark = with("volta", numbers.collect::<Vec<_>>().join(" "))?;
-                let most = link.target.and_then(passes).unwrap_or(1).max(2);
-                mark["closed"] = link.volta_numbers.iter().any(|n| *n < most).into();
+                mark["closed"] = closed(&score.form_links, link).into();
                 Some(mark)
             }
             FormLinkKind::Segno | FormLinkKind::DoubleSegno => with("segno", "\u{E047}".into()),
             FormLinkKind::Coda | FormLinkKind::DoubleCoda => with("coda", "\u{E048}".into()),
             FormLinkKind::Fine => with("jump", "Fine".into()),
+            FormLinkKind::ToCoda if link.name.is_some() => {
+                let mut mark = with("jump", "Zur Coda".into())?;
+                mark["sign"] = "\u{E048}".into();
+                Some(mark)
+            }
             FormLinkKind::ToCoda => with("jump", "Zur Coda".into()),
             FormLinkKind::Place => with("place", link.name.clone()?),
             FormLinkKind::GoTo => with("jump", format!("Weiter bei {}", link.name.clone()?)),

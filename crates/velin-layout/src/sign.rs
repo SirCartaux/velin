@@ -18,7 +18,7 @@ enum Place {
     Ring,
 }
 /// In der Reihenfolge ab Kopf: Dauer, Akzent, Technik, Verzierung.
-const LOOKS: [Look; 20] = [
+const LOOKS: [Look; 23] = [
     Look(
         "staccato",
         '\u{e4a2}',
@@ -35,6 +35,22 @@ const LOOKS: [Look; 20] = [
         1.16,
         Place::Side,
     ),
+    Look(
+        "staccatissimo-drop",
+        '\u{e4a6}',
+        '\u{e4a7}',
+        0.4,
+        1.18,
+        Place::Side,
+    ),
+    Look(
+        "staccatissimo-stroke",
+        '\u{e4aa}',
+        '\u{e4ab}',
+        0.192,
+        1.16,
+        Place::Side,
+    ),
     Look("tenuto", '\u{e4a4}', '\u{e4a5}', 1.35, 0.192, Place::Near),
     Look(
         "soft-accent",
@@ -44,6 +60,7 @@ const LOOKS: [Look; 20] = [
         0.98,
         Place::Side,
     ),
+    Look("stress", '\u{e4b6}', '\u{e4b7}', 0.94, 0.95, Place::Side),
     Look("accent", '\u{e4a0}', '\u{e4a1}', 1.356, 0.98, Place::Side),
     Look("marcato", '\u{e4ac}', '\u{e4ac}', 0.94, 1.012, Place::Above),
     Look("harmonic", '\u{e614}', '\u{e614}', 0.8, 0.8, Place::Above),
@@ -141,7 +158,9 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
     let up = extent.up.unwrap_or(false);
     // Einstimmig gegenüber dem Hals, mehrstimmig auf der Halsseite.
     let strings = entry.rule.tab.is_some();
-    let above = up == many || strings && !many;
+    // Ein Marcato steht immer oben und nimmt Punkt und Strich mit.
+    let marcato = entry.signs.iter().any(|s| s.name() == "marcato");
+    let above = up == many || strings && !many || marcato;
     if strings && !entry.signs.is_empty() {
         // Zwischen den Saiten stehen nur Zahlen.
         let (first, last) = entry.rule.reach();

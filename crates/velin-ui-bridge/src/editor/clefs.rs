@@ -5,7 +5,7 @@ use velin_command::{EditCommand, SetClefCommand};
 use velin_layout::ClefLook;
 
 /// Namen für Befehl und Menü.
-const NAMES: [(&str, Clef); 14] = [
+const NAMES: [(&str, Clef); 16] = [
     ("violin", g(2, 0)),
     ("violin 8 tiefer", g(2, -1)),
     ("violin 8 höher", g(2, 1)),
@@ -20,6 +20,8 @@ const NAMES: [(&str, Clef); 14] = [
     ("tenor", c(4)),
     ("schlagzeug", Clef::Percussion),
     ("französisch", g(1, 0)),
+    ("tabulatur", Clef::TabStandard),
+    ("tabulatur 4 saiten", Clef::TabSerif),
 ];
 const fn g(line: u8, octave_shift: i8) -> Clef {
     Clef::G { line, octave_shift }
@@ -154,6 +156,14 @@ pub(super) fn change(
     let line = score
         .staff_at(staff)
         .ok_or("Diese Notenzeile gibt es nicht.")?;
+    let tab = matches!(clef.1, Clef::TabStandard | Clef::TabSerif);
+    if tab != (line.staff_type.family() == StaffFamily::Tab) {
+        return Err(match tab {
+            true => "Dieser Schlüssel gehört zu einer Tabulatur, der Befehl tabulatur zeigt eine.",
+            false => "Eine Tabulatur behält ihren eigenen Schlüssel.",
+        }
+        .into());
+    }
     if at(score, line, bar) == Some(clef.1) {
         return Err("Dieser Schlüssel gilt hier schon.".into());
     }
@@ -273,7 +283,8 @@ mod tests {
     fn every_clef_survives_a_file() {
         let mut e = piece("violin");
         let sound = sounds(&e);
-        for (name, clef) in NAMES.iter().skip(1) {
+        let tab = |n: &&(&str, Clef)| matches!(n.1, Clef::TabStandard | Clef::TabSerif);
+        for (name, clef) in NAMES.iter().skip(1).filter(|n| !tab(n)) {
             ok(
                 &mut e,
                 json!({"op":"clef","staff":0,"slot":BAR,"text":name}),
@@ -285,6 +296,12 @@ mod tests {
             let score = &e.session.document().scores[0];
             assert_eq!(at(score, score.staff_at(0).unwrap(), 4), Some(*clef));
             assert_eq!(sounds(&e), sound, "{name}");
+        }
+        // Schlüssel einer Tabulatur gehören nur dorthin.
+        for name in ["tabulatur", "tabulatur 4 saiten"] {
+            let wish = json!({"op":"clef","staff":0,"slot":0,"text":name});
+            let reply = e.request(wish.to_string().as_bytes());
+            assert!(reply["error"].as_str().unwrap().contains("Tabulatur"));
         }
         // Mittellinie jedes Schlüssels als Höhe über C4.
         let middle = |name: &str| {

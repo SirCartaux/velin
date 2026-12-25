@@ -9,11 +9,22 @@ use velin_layout::{End, Sheet, Sign};
 
 /// Kennung, Gruppe und Suchwörter. In einer Gruppe steht höchstens eines,
 /// nur Punkt und Strich ergeben zusammen Portato.
-const NAMES: [(&str, u8, &[&str]); 18] = [
+const NAMES: [(&str, u8, &[&str]); 21] = [
     ("staccato", 0, &["staccato", "punkt"]),
     ("tenuto", 0, &["tenuto", "strich"]),
     ("staccatissimo", 0, &["staccatissimo", "keil"]),
+    (
+        "staccatissimo-drop",
+        0,
+        &["staccatissimo tropfen", "staccatissimo drop"],
+    ),
+    (
+        "staccatissimo-stroke",
+        0,
+        &["staccatissimo strich", "spiccato", "staccatissimo stroke"],
+    ),
     ("accent", 1, &["akzent", "accent"]),
+    ("stress", 1, &["betonung", "stress"]),
     ("marcato", 1, &["marcato", "dach"]),
     ("soft-accent", 1, &["weicher akzent", "soft accent"]),
     ("down-bow", 2, &["abstrich", "down bow"]),
@@ -55,6 +66,8 @@ const KINDS: [MarkKind; 4] = [
 #[derive(Clone, Debug, PartialEq)]
 enum Wanted {
     Sign(MarkKind, MarkParameters),
+    /// Mehrere Artikulationen in einem Griff.
+    Pair(Vec<MarkParameters>),
     Fingers(Vec<i64>),
     Slur,
     Clear,
@@ -70,6 +83,20 @@ fn parse(text: &str) -> Result<Option<Wanted>> {
             };
             return Ok(Some(Wanted::Sign(kind, MarkParameters::Text(id.into()))));
         }
+    }
+    let pair = if text == "portato" {
+        "staccato tenuto"
+    } else {
+        text.as_str()
+    };
+    let named = |word: &str| {
+        let mut all = NAMES.iter().filter(|n| n.1 < 2);
+        all.find(|n| n.0 == word || n.2.contains(&word))
+    };
+    let own: Option<Vec<_>> = pair.split_whitespace().map(named).collect();
+    if let Some(own) = own.filter(|o| o.len() > 1) {
+        let text = |n: &&(&str, u8, &[&str])| MarkParameters::Text(n.0.into());
+        return Ok(Some(Wanted::Pair(own.iter().map(text).collect())));
     }
     if let Some((name, by)) = text.rsplit_once(' ')
         && let Some((id, _)) = beside(name)
@@ -228,12 +255,12 @@ fn group(mark: &Mark) -> (MarkKind, u8) {
 }
 /// Ob beide Zeichen nebeneinander bestehen dürfen.
 pub(super) fn combine(a: &Mark, b: &Mark) -> bool {
-    let short = MarkParameters::Text("staccatissimo".into());
+    let short = |m: &Mark| matches!(&m.parameters, MarkParameters::Text(t) if t.starts_with("staccatissimo"));
     group(a) != group(b)
         || (group(a) == (MarkKind::Articulation, 0)
             && a.parameters != b.parameters
-            && a.parameters != short
-            && b.parameters != short)
+            && !short(a)
+            && !short(b))
 }
 
 /// Führt den Befehl aus, sofern er ein Zeichen an Noten meint.
@@ -337,6 +364,31 @@ pub(super) fn command(
                         list.push(make(MarkKind::Fingering, anchor, number)?);
                     }
                     (None, None) => {}
+                }
+            }
+        }
+        Wanted::Pair(all) => {
+            let kind = MarkKind::Articulation;
+            let at = |event_id| MarkAnchor::Event { event_id };
+            let has = |event, own: &MarkParameters, list: &[Mark]| {
+                let same = |m: &Mark| m.kind == kind && m.anchor == at(event);
+                list.iter().any(|m| same(m) && m.parameters == *own)
+            };
+            let whole = |c: &&_| {
+                let &&(_, event, _) = c;
+                all.iter().all(|p| has(event, p, &list))
+            };
+            if chosen.iter().all(whole) {
+                let own = |m: &Mark| m.kind == kind && all.contains(&m.parameters);
+                list.retain(|m| !own(m) || !chosen.iter().any(|c| m.anchor == at(c.1)));
+            } else {
+                for (chord, own) in chosen.iter().flat_map(|c| all.iter().map(move |p| (c, p))) {
+                    if has(chord.1, own, &list) {
+                        continue;
+                    }
+                    let mark = make(kind, at(chord.1), own.clone())?;
+                    list.retain(|m| m.anchor != mark.anchor || combine(m, &mark));
+                    list.push(mark);
                 }
             }
         }

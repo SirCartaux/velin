@@ -114,6 +114,9 @@ pub struct FormLink {
     /// Name eines freien Ziels oder des Ziels, das ein Sprung sucht.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// Ob eine Klammer rechts schließt. Ohne Angabe bleibt nur die letzte offen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<bool>,
 }
 
 impl FormLink {
@@ -130,6 +133,7 @@ impl FormLink {
             volta_numbers: Vec::new(),
             until: None,
             name: None,
+            closed: None,
         }
     }
 

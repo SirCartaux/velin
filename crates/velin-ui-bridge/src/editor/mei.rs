@@ -91,8 +91,8 @@ const SIGNS: [(&str, &str); 6] = [
     ("double-sharp", "x"),
     ("double-sharp", "ss"),
 ];
-/// Artikulationen, ab der neunten Zeile technische Zeichen.
-const ARTICULATIONS: [(&str, &str); 14] = [
+/// Artikulationen, ab der zehnten Zeile technische Zeichen.
+const ARTICULATIONS: [(&str, &str); 15] = [
     ("staccato", "stacc"),
     ("tenuto", "ten"),
     ("staccatissimo", "stacciss"),
@@ -101,6 +101,7 @@ const ARTICULATIONS: [(&str, &str); 14] = [
     ("soft-accent", "acc-soft"),
     ("spiccato", "spicc"),
     ("scoop", "scoop"),
+    ("stress", "stress"),
     ("down-bow", "dnbow"),
     ("up-bow", "upbow"),
     ("open", "open"),
@@ -108,10 +109,10 @@ const ARTICULATIONS: [(&str, &str); 14] = [
     ("harmonic", "harm"),
     ("snap-pizzicato", "snap"),
 ];
-/// Dynamikzeichen, die MusicXML als Element kennt.
-const DYNAMICS: [&str; 22] = [
-    "p", "pp", "ppp", "pppp", "f", "ff", "fff", "ffff", "mp", "mf", "sf", "sfp", "sfpp", "fp",
-    "rf", "rfz", "sfz", "sffz", "fz", "n", "pf", "sfzp",
+/// Dynamikzeichen. Alle außer „sff“ kennt MusicXML als Element.
+const DYNAMICS: [&str; 23] = [
+    "sff", "p", "pp", "ppp", "pppp", "f", "ff", "fff", "ffff", "mp", "mf", "sf", "sfp", "sfpp",
+    "fp", "rf", "rfz", "sfz", "sffz", "fz", "n", "pf", "sfzp",
 ];
 
 #[cfg(test)]

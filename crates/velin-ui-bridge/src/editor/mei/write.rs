@@ -39,6 +39,8 @@ struct Bar<'a> {
     page: Option<&'static str>,
     ending: Option<String>,
     closes: bool,
+    /// Ob die Klammer hier offen bleibt.
+    loose: bool,
     left: Option<&'static str>,
     right: Option<&'static str>,
     times: Option<String>,
@@ -501,6 +503,7 @@ impl<'a> Writer<'a> {
                 own.ending = Some(number(ending).to_owned());
             } else {
                 own.closes = true;
+                own.loose = ending.attribute("type") == Some("discontinue");
             }
         }
         let repeat = node.child("repeat");
@@ -516,6 +519,10 @@ impl<'a> Writer<'a> {
             (Some(_), _) => Some("rptend"),
             (_, Some("light-light")) => Some("dbl"),
             (_, Some("light-heavy")) => Some("end"),
+            (_, Some("heavy")) => Some("heavy"),
+            (_, Some("heavy-heavy")) => Some("dblheavy"),
+            // Einen umgekehrten Schlussstrich kennt MEI nicht.
+            (_, Some("heavy-light")) => Some("dbl"),
             (_, Some("dashed")) => Some("dashed"),
             (_, Some("dotted")) => Some("dotted"),
             (_, Some("none")) => Some("invis"),
@@ -617,7 +624,14 @@ impl<'a> Writer<'a> {
                         "change" => "bounce",
                         _ => "up",
                     };
-                    self.point(b, at, &format!("pedal dir=\"{dir}\"{place}"), "");
+                    let form = match (own.attribute("line"), kind) {
+                        (_, "stop") => "",
+                        (Some("no"), _) => " form=\"pedstar\"",
+                        _ if own.attribute("sign") == Some("no") => " form=\"line\"",
+                        _ => "",
+                    };
+                    let tag = format!("pedal dir=\"{dir}\"{form}{place}");
+                    self.point(b, at, &tag, "");
                 }
                 "rehearsal" => self.point(b, at, &format!("reh{place}"), &escape(own.text())),
                 "segno" | "coda" => {
@@ -1373,7 +1387,15 @@ pub(in super::super) fn export(document: &Document) -> Result<String> {
                                         }
                                     }
                                     if let Some(numbers) = &bar.ending {
-                                        out.open(&format!("ending label=\"{}\"", escape(numbers)));
+                                        let mut rest = writer.bars[b..].iter();
+                                        let edge = match rest.find(|b| b.closes) {
+                                            Some(bar) if bar.loose => "none",
+                                            _ => "angledown",
+                                        };
+                                        out.open(&format!(
+                                            "ending label=\"{}\" lendsym=\"{edge}\"",
+                                            escape(numbers)
+                                        ));
                                         open = true;
                                     }
                                     writer.measure(out, b, total)?;

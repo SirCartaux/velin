@@ -154,7 +154,17 @@ Window {
         const own=(stateData.bars[bar].clefs || [])[l]
         return own ? own.middle:frame.staves[l].middle
     }
-    function setClef(name) { return send({op:"clef",staff:staff,slot:slot,text:name}) }
+    readonly property var clefs: [[qsTr("Violinschlüssel"),"violin"],[qsTr("Violinschlüssel, 8 tiefer"),"violin 8 tiefer"],[qsTr("Violinschlüssel, 8 höher"),"violin 8 höher"],[qsTr("Violinschlüssel, 15 höher"),"violin 15 höher"],
+        [qsTr("Bassschlüssel"),"bass"],[qsTr("Bassschlüssel, 8 tiefer"),"bass 8 tiefer"],[qsTr("Bassschlüssel, 8 höher"),"bass 8 höher"],[qsTr("Altschlüssel"),"alt"],[qsTr("Tenorschlüssel"),"tenor"],
+        [qsTr("Sopranschlüssel"),"sopran"],[qsTr("Mezzosopranschlüssel"),"mezzosopran"],[qsTr("Baritonschlüssel"),"bariton"],[qsTr("Französischer Violinschlüssel"),"französisch"],[qsTr("Schlagzeugschlüssel"),"schlagzeug"]]
+    function setClef(name) {
+        // Ein Tabulaturschlüssel braucht eine Tabulatur, die er gleich mitbringt.
+        if(/^ *tabulatur/.test(name) && !strung){
+            command("tabulatur")
+            if(!strung || name.trim()==="tabulatur")return !warning
+        }
+        return send({op:"clef",staff:staff,slot:slot,text:name})
+    }
     // Ein Auszug fasst leere Takte zusammen, beim Schreiben stehen sie einzeln.
     property bool restsSingle: false
     readonly property bool gathers: !!frame.gathers && !restsSingle
@@ -482,7 +492,7 @@ Window {
         if(own.sign){sign(own.go);return}
         if(own.go){command(own.go);return}
         const tuned=/^(key|meter)(.+)$/.exec(id)
-        if(tuned){if(tuned[1]==="key")keyDialog.take(own.name.split(" oder ")[0]);else meterDialog.take(tuned[2]);return}
+        if(tuned){if(tuned[1]==="key")keyDialog.take(id==="keyNone" ? "atonal":own.name.split(" oder ")[0]);else meterDialog.take(tuned[2]);return}
         const numbered=/^(long|voice)([0-9])$/.exec(id)
         if(numbered){if(numbered[1]==="long")selectDuration(Number(numbered[2])-7);else setVoice(Number(numbered[2])-1);return}
         const moved=/^(bar|line|piece)(Back|Next|Start|End)(Add)?$/.exec(id)
@@ -490,7 +500,7 @@ Window {
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
-            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
+            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
             pageBack:()=>turnPage(-1),pageNext:()=>turnPage(1),zoomIn:()=>changeZoom(0.1),zoomOut:()=>changeZoom(-0.1),zoomFull:()=>fit("100"),restsTogether:()=>{restsSingle=!restsSingle;look(frame.part,frame.written)},
@@ -528,8 +538,9 @@ Window {
     function stamp(item) {
         if(proof)return
         if(barItem(item)){command(barItem(item));return}
-        const beat=/^tempo (\d+\.?)=\d+$/.exec(item.go || "")
-        if(beat){stampTempo(beat[1]);return}
+        // Eine Zahl über 16 ist ein Tempo, darunter steht ein Notenwert.
+        const beat=/^tempo (\d+\.?)=(\d+)$/.exec(item.go || "")
+        if(beat && Number(beat[2])>16){stampTempo(beat[1]);return}
         if(item.id)perform(item.id)
         else if(item.sign)sign(item.go)
         else command(item.go)
@@ -1554,7 +1565,7 @@ Window {
             if(pair.length===2 && picked.length===2 && (pair[0][0]!==pair[1][0] || pair[0][1]!==pair[1][1]))
                 return send({op:"span",staff:pair[0][0],voice:pair[0][1],slot:pair[0][2],to:pair[1][0],to_voice:pair[1][1],last:pair[1][2]})
             const own=lanes(true).filter(l=>picked.length || !stateData.events.some(e=>e.staff===l.staff && e.voice<l.voice && e.slot===l.slot))
-            const has=l=>((eventAt(l.staff,l.voice,l.slot) || {}).signs || []).includes(text)
+            const has=l=>{const signs=(eventAt(l.staff,l.voice,l.slot) || {}).signs || [];return (Acts.pairs[text] || [text]).every(s=>signs.includes(s))}
             // Fehlt das Zeichen irgendwo, kommt es nur dort hinzu.
             const list=picked.length && !own.every(has) ? own.filter(l=>!has(l)):own
             return sendAll(list.map(l=>({op:"expression",staff:l.staff,voice:l.voice,slot:l.slot,end:l.last>l.slot ? l.last:null,text:text})))
@@ -1620,6 +1631,11 @@ Window {
         // Der Name behält seine Schreibweise.
         const named=/^(ziel|weiter bei|springe zu|sprung zu)\s+(.+)$/i.exec(plain || input)
         if(named)return form(named[1].toLowerCase()==="ziel" ? "place":"goto",{name:named[2].trim()})
+        const side=/^wiederholung (anfang|ende|ende und anfang)$/.exec(input)
+        if(side)return form({anfang:"open",ende:"close"}[side[1]] || "both")
+        if(input==="zur coda zeichen")return form("tocoda",{name:"coda"})
+        const edge=/^(?:klammer|volta)((?: *[0-9]+[.,]?)+) (offen|zu|geschlossen)$/.exec(input)
+        if(edge)return form("volta",{numbers:edge[1].match(/[0-9]+/g).map(Number),closed:edge[2]!=="offen"})
         const found=input.match(/^(wiederholung|klammer|volta|segno|coda|fine|zur coda|d\.? ?c\.?|da capo|d\.? ?s\.?|dal segno|ohne form)(?: +al +(fine|coda))?((?: *[0-9]+[.,]?)*)$/)
         if(!found)return null
         const numbers=(found[3].match(/[0-9]+/g) || []).map(Number), until=found[2] ? {until:found[2]}:{}
@@ -1629,11 +1645,11 @@ Window {
         const kinds={segno:"segno",coda:"coda",fine:"fine",zurcoda:"tocoda",dc:"dacapo",dacapo:"dacapo",ds:"dalsegno",dalsegno:"dalsegno",ohneform:"clear"}
         return form(kinds[word],until)
     }
-    readonly property var barlines: [[qsTr("Einfach"),"single"],[qsTr("Doppelt"),"double"],[qsTr("Gestrichelt"),"dashed"],[qsTr("Gepunktet"),"dotted"],[qsTr("Schlussstrich"),"end"],[qsTr("Unsichtbar"),"none"]]
+    readonly property var barlines: [[qsTr("Einfach"),"single"],[qsTr("Doppelt"),"double"],[qsTr("Gestrichelt"),"dashed"],[qsTr("Gepunktet"),"dotted"],[qsTr("Schlussstrich"),"end"],[qsTr("Umgekehrter Schlussstrich"),"reverse"],[qsTr("Dick"),"heavy"],[qsTr("Doppelt dick"),"heavies"],[qsTr("Unsichtbar"),"none"]]
     // Strich am Ende des Takts am Cursor oder des gewählten Bereichs.
     function barline(name) {
         const kind=barlines.find(l=>means(l[0],name) || l[1]===name.toLowerCase()) || barlines.find(l=>l[0].toLowerCase().startsWith(name.toLowerCase()) && name)
-        if(!kind){warning=qsTr("Wähle einfach, doppelt, gestrichelt, gepunktet, Schlussstrich oder unsichtbar.");return false}
+        if(!kind){warning=qsTr("Wähle einfach, doppelt, gestrichelt, gepunktet, Schlussstrich, umgekehrt, dick, doppelt dick oder unsichtbar.");return false}
         return send({op:"barline",bar:barOf(Math.min(stateData.end-1,Math.max(slot,rangeEnd))),kind:kind[1]})
     }
     // Ein offener Sprung hält die Wiedergabe an und zeigt seinen Takt.
@@ -1648,7 +1664,7 @@ Window {
     readonly property bool chordsHeard: stateData.marks.some(m=>m.kind==="chord" && m.heard)
     // Eine Verzierung nennt hinter ihrem Namen den Abstand der Nebennote.
     readonly property var nearSigns: ["trill","short-trill","mordent"]
-    function hasSign(name) { return !!signed && (signed.signs || []).some(s=>s===name || [...nearSigns,"breath","caesura"].includes(name) && s.startsWith(name+" ")) }
+    function hasSign(name) { return Acts.pairs[name] ? Acts.pairs[name].every(hasSign):!!signed && (signed.signs || []).some(s=>s===name || [...nearSigns,"breath","caesura"].includes(name) && s.startsWith(name+" ")) }
     readonly property string graced: nearSigns.find(n=>hasSign(n)) || ""
     readonly property bool slurred: !!signed && stateData.marks.some(m=>m.kind==="slur" && m.staff===staff && m.voice===voice && m.slot===signed.slot)
     function toggleTriplet() {
@@ -4720,7 +4736,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
                 Text { visible:!!stampSearch.text.trim() && !palettePanel.found.length; width:204; wrapMode:Text.Wrap; text:qsTr("Kein Zeichen heißt so."); color:root.muted; font.pixelSize:13 }
                 Repeater {
-                    model: stampSearch.text.trim() ? []:root.ownPalettes.map((p,i)=>({name:p.name,items:p.items,home:i})).concat(Acts.palettes.map(g=>({name:g,items:Acts.all.filter(a=>a.group===g),home:-1})))
+                    model: stampSearch.text.trim() ? []:root.ownPalettes.map((p,i)=>({name:p.name,items:p.items,home:i})).concat(Acts.palettes.map(g=>({name:g,items:Acts.members(g),home:-1})))
                     delegate: Column {
                         id: paletteGroup
                         required property var modelData
@@ -5172,7 +5188,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     List {
         id: clefMenu
         Repeater {
-            model: [[qsTr("Violinschlüssel"),"violin"],[qsTr("Violinschlüssel, 8 tiefer"),"violin 8 tiefer"],[qsTr("Violinschlüssel, 8 höher"),"violin 8 höher"],[qsTr("Bassschlüssel"),"bass"],[qsTr("Bassschlüssel, 8 tiefer"),"bass 8 tiefer"],[qsTr("Altschlüssel"),"alt"],[qsTr("Tenorschlüssel"),"tenor"],[qsTr("Schlagzeugschlüssel"),"schlagzeug"]]
+            model: root.clefs
             Command { required property var modelData; text:modelData[0]; onTriggered:root.setClef(modelData[1]) }
         }
     }
@@ -6633,10 +6649,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Column {
             visible: !commands.found.length
             spacing: 8
-            Row {
-                spacing: 2
+            Flow {
+                width: 448; spacing: 2
                 Repeater {
-                    model: ["ppp","pp","p","mp","mf","f","ff","fff","sfz","fp"]
+                    model: ["ppp","pp","p","mp","mf","f","ff","fff","sfz","fp","sf","fz","rf","rfz","sff","sffz","sfp","pf"]
                     delegate: Tool {
                         required property string modelData
                         width: 42; text: modelData
@@ -9300,13 +9316,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     if(own.mark){const mark=root.stateData.marks.find(m=>m.id===own.mark);return mark ? mark.value:""}
                     return root.dialing ? root.shades[aim]:root.offers[own.side].value
                 }
-                readonly property int level: paced ? (value ? Math.max(10,Math.min(400,Number(value))):-1):value==="sfz" ? 5:value==="fp" ? 2:root.shades.indexOf(value)
+                readonly property int level: paced ? (value ? Math.max(10,Math.min(400,Number(value))):-1):["sfz","sf","fz","rf","rfz","pf"].includes(value) ? 5:["sff","sffz"].includes(value) ? 6:["fp","sfp"].includes(value) ? 2:root.shades.indexOf(value)
                 readonly property var wanted: root.dialOwn && !root.dialing ? place():null
                 onWantedChanged: if(wanted)spot=wanted
                 onLevelChanged: if(level>=0 && !rolling){if(Math.abs(level-spin)>12){back.stop();aim=level;raw=level;spin=level}else rest(level)}
                 readonly property bool shown: !!root.dialOwn
                 onShownChanged: if(shown && level>=0){aim=level;raw=level;back.stop();spin=root.reduce ? level:level-(paced ? 5:0.7);rest(level)}
-                function signs(value) { return value.split("").map(c=>({p:"\ue520",m:"\ue521",f:"\ue522",s:"\ue524",z:"\ue525"})[c]).join("") }
+                function signs(value) { return value.split("").map(c=>({p:"\ue520",m:"\ue521",f:"\ue522",r:"\ue523",s:"\ue524",z:"\ue525"})[c]).join("") }
                 function place() {
                     const own=root.dialOwn
                     if(own.pace){
@@ -10224,9 +10240,16 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     Gap {}
                     Command { sign:"loop"; objectName:"repeatItem"; text:qsTr("Auswahl wiederholen");onTriggered:root.form("repeat") }
                     List {
+                        title:qsTr("Wiederholungsstriche")
+                        Command { text:qsTr("Anfang     /wiederholung anfang");onTriggered:root.form("open") }
+                        Command { text:qsTr("Ende     /wiederholung ende");onTriggered:root.form("close") }
+                        Command { text:qsTr("Ende und Anfang");onTriggered:root.form("both") }
+                    }
+                    List {
                         title:qsTr("Klammern")
                         Command { text:qsTr("1. Klammer");onTriggered:root.form("volta",{numbers:[1]}) }
                         Command { text:qsTr("2. Klammer");onTriggered:root.form("volta",{numbers:[2]}) }
+                        Command { text:qsTr("2. Klammer, geschlossen");onTriggered:root.form("volta",{numbers:[2],closed:true}) }
                         Command { text:qsTr("3. Klammer");onTriggered:root.form("volta",{numbers:[3]}) }
                     }
                     List {
@@ -10247,14 +10270,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                     List {
                         title:qsTr("Schlüssel ab hier")
-                        Command { text:qsTr("Violinschlüssel");onTriggered:root.setClef("violin") }
-                        Command { text:qsTr("Violinschlüssel, 8 tiefer");onTriggered:root.setClef("violin 8 tiefer") }
-                        Command { text:qsTr("Violinschlüssel, 8 höher");onTriggered:root.setClef("violin 8 höher") }
-                        Command { text:qsTr("Bassschlüssel");onTriggered:root.setClef("bass") }
-                        Command { text:qsTr("Bassschlüssel, 8 tiefer");onTriggered:root.setClef("bass 8 tiefer") }
-                        Command { text:qsTr("Altschlüssel");onTriggered:root.setClef("alt") }
-                        Command { text:qsTr("Tenorschlüssel");onTriggered:root.setClef("tenor") }
-                        Command { text:qsTr("Schlagzeugschlüssel");onTriggered:root.setClef("schlagzeug") }
+                        Repeater {
+                            model: root.clefs
+                            Command { required property var modelData; text:modelData[0]; onTriggered:root.setClef(modelData[1]) }
+                        }
                     }
                     List {
                         title:qsTr("Umbruch")

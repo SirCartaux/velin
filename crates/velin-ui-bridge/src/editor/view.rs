@@ -895,7 +895,7 @@ impl Editor {
         }
         let system = |m: &&Value| {
             let kind = m["kind"].as_str().unwrap_or("");
-            m["all"] == true && ["tempo", "gradual", "score", "mark"].contains(&kind)
+            m["all"] == true && ["tempo", "gradual", "score", "mark", "line"].contains(&kind)
         };
         let mut echoes = Vec::new();
         for mark in labels.iter().filter(system) {
