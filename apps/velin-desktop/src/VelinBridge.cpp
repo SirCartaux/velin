@@ -69,6 +69,18 @@ QString VelinBridge::play(int slot, double speed, int previewStaff) {
     // Ein vorgehörter Ton klingt 420 ms.
     return begin(slot, speed, previewStaff, previewStaff >= 0 ? 20160 : 0);
 }
+bool VelinBridge::renew(int from, double speed, double shift) {
+    // Fremde Klangerzeuger spielen nur für einen, sie beginnen neu.
+    if (m_output.position() < 0 || m_previewing || !m_instruments->empty())
+        return false;
+    auto* order = velin_order_new(m_editor, static_cast<uint32_t>(std::max(from, 0)), speed, -1);
+    if (!order)
+        return false;
+    if (m_silent)
+        return m_output.replace(velin_order_play(order), shift);
+    m_output.change(order, shift);
+    return true;
+}
 QString VelinBridge::playChord(const QString& mark) {
     const QJsonObject command{{QStringLiteral("op"), QStringLiteral("audition")},
                               {QStringLiteral("chord"), mark}};

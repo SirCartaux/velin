@@ -86,6 +86,12 @@ uint32_t velin_player_render(VelinPlayer* player, float* stereo, uint32_t frames
 /* Exact written position of the next frame and its speed in ticks per frame.
  * Call on the rendering thread. */
 double velin_player_place(const VelinPlayer* player, double* speed);
+/* Frames since the beginning of the music, on the rendering thread. */
+uint64_t velin_player_elapsed(const VelinPlayer* player);
+/* Prepares a player that is not playing yet to go on from `place`, which
+ * another one reached after `near` frames. Returns the frames to render
+ * silently first, or -1 if the music no longer passes there. */
+int64_t velin_player_seek(VelinPlayer* player, double place, uint64_t near);
 void velin_player_free(VelinPlayer* player);
 
 /* Hears a melody in one channel of audio at 22050 Hz. Independent of any

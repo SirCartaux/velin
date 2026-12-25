@@ -359,6 +359,28 @@ pub unsafe extern "C" fn velin_player_place(player: *const VelinPlayer, speed: *
     *speed = own;
     at
 }
+/// Frames since the beginning of the music.
+///
+/// # Safety
+/// Pass a live player from the rendering thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_player_elapsed(player: *const VelinPlayer) -> u64 {
+    unsafe { player.as_ref() }.map_or(0, |p| p.0.elapsed())
+}
+/// Get ready to go on from `place`, reached by another player after `near`
+/// frames. Returns the frames to render silently first, or -1 if the music no
+/// longer passes there.
+///
+/// # Safety
+/// Pass an exclusive player that is not playing yet.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_player_seek(player: *mut VelinPlayer, place: f64, near: u64) -> i64 {
+    let Some(player) = (unsafe { player.as_mut() }) else {
+        return -1;
+    };
+    let roll = player.0.seek(place, near);
+    roll.and_then(|r| i64::try_from(r).ok()).unwrap_or(-1)
+}
 /// Destroy a detached player.
 ///
 /// # Safety

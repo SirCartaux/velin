@@ -294,6 +294,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Oberste Leiste | Schließen, Minimieren und Vollbild stehen links neben „Neu“ und „Öffnen“, eine eigene Titelzeile gibt es nicht mehr. Freie Stellen der Leiste bewegen das Fenster, ein Doppelklick vergrößert es wie im System eingestellt. Der Dateiname steht in der Leiste, ein Punkt im roten Knopf zeigt ungesicherte Änderungen. |
 | Kurze Haltebögen | Zwischen eng stehenden Noten reicht der Bogen von Kopfmitte zu Kopfmitte und bleibt immer sichtbar. An rhythmischen Schrägstrichen steht jetzt auch einer, in Noten und Tabulatur. |
 | `/`, dann `⏎` | Das Menü öffnet sich direkt unter der Auswahl, bei wenig Platz darüber oder daneben. Der erste Treffer ist immer gewählt, `↑` `↓` oder `⇥` wechseln im Kreis, `⌘⏎` führt genau das Getippte aus. Ohne Text steht oben, was am häufigsten benutzt wurde, auch eigene Eingaben wie `rit 90`. Findet jeden Befehl der App, auch aus ausgeblendeten Werkzeugen. |
+| Während der Wiedergabe | Alles geht weiter wie sonst: klicken, Rechteck ziehen, Solo, Noten, Texte und Zeichen ändern, auch mit `/`. Die Musik hält nicht an und spielt die Änderung kurz darauf mit. Ein Klick wählt nur, ein Doppelklick auf eine Note springt dorthin. Wer gerade etwas greift oder schreibt, dem läuft das Bild nicht weg. `⎋` hebt erst die Auswahl auf, dann stoppt es. |
+| Vorschlag setzen oder einfügen | Er ist sofort gewählt, `↑` `↓`, Ziffern und `⌫` gelten gleich für ihn. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

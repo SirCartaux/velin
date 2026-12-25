@@ -307,7 +307,12 @@ pub struct Player {
     tuning: [f64; 12],
     /// Frames to ring out behind the music.
     tail: u64,
+    /// Beginning and end of notes longer than `ROLL`.
+    long: Vec<(u64, u64)>,
 }
+/// Frames rendered silently before a player takes over in the middle, so
+/// that every sound still ringing there is already on its way.
+const ROLL: u64 = 4 * RATE as u64;
 impl Player {
     /// Play through a desk whose controls may move meanwhile.
     pub fn new(timeline: Timeline, desk: Arc<Desk>) -> Self {
@@ -345,6 +350,8 @@ impl Player {
                 *owner = Some(at);
             }
         }
+        let spans = timeline.notes.iter().map(|n| (n.start, n.end));
+        let long = spans.filter(|s| s.1.saturating_sub(s.0) > ROLL).collect();
         let seats = sounds.seats;
         let mut turns = vec![0; seats.len()];
         let mut queue = Vec::with_capacity(timeline.notes.len() + timeline.clicks.len());
@@ -503,7 +510,28 @@ impl Player {
             programs: sounds.programs,
             tuning: sounds.tuning,
             tail,
+            long,
         }
+    }
+    /// Frames since the beginning of the music, in a loop of this round.
+    pub fn elapsed(&self) -> u64 {
+        self.frame.saturating_sub(self.line.lead)
+    }
+    /// Get ready to sound from `place` on, where another player has reached it
+    /// after `near` frames. The returned number of frames has to be rendered
+    /// first. Guests keep their own time and cannot follow.
+    pub fn seek(&mut self, place: f64, near: u64) -> Option<u64> {
+        let lead = self.line.lead;
+        let target = self.line.find(place, (lead + near) as f64)?;
+        let ringing = self.long.iter().filter(|s| s.0 < target && s.1 > target);
+        let from = ringing
+            .map(|s| s.0)
+            .fold(target.saturating_sub(ROLL), u64::min);
+        let from = from.max(target.saturating_sub(5 * ROLL)).max(lead);
+        self.frame = from;
+        self.next = self.queue.partition_point(|v| v.start < from);
+        self.count = 0;
+        Some(target.max(from) - from)
     }
     /// Take up keys somebody plays along, from here on without allocation.
     fn listen(&mut self) {
@@ -810,6 +838,43 @@ mod tests {
         assert!(steps.fold(0., f32::max) < 0.02);
         // Eine volle Schlange verwirft, statt zu warten.
         assert!((0..32).all(|_| desk.press(0, 60, 1)) && !desk.press(0, 60, 1));
+    }
+    /// Ein zweiter Spieler setzt mitten im Stück genau dort fort, wo der erste
+    /// steht, auch in lange gehaltenen Tönen und beim zweiten Durchgang.
+    #[test]
+    fn a_player_takes_over_in_the_middle() {
+        let point = |frame: f64, tick, slot| velin_playback::Point { frame, tick, slot };
+        let make = || {
+            let mut plan = line(None);
+            // Dieselben 1000 Ticks erklingen zweimal.
+            plan.points = vec![
+                point(0., 0, 0),
+                point(300_000., 1000, 0),
+                point(600_000., 2000, 1000),
+            ];
+            plan.notes[0].end = 280_000;
+            plan.notes[1].start = 400_000;
+            plan.notes[1].end = 420_000;
+            plan.end = 600_000;
+            Player::new(plan, Arc::new(Desk::new(&[[1.; 2]; 3])))
+        };
+        for at in [250_000, 410_000] {
+            let mut first = make();
+            let mut sound = vec![0.; 2 * at];
+            first.render(&mut sound);
+            let mut second = make();
+            let roll = second.seek(first.place().0, first.elapsed()).unwrap();
+            assert!(roll > 0 && roll <= 5 * ROLL);
+            second.render(&mut vec![0.; 2 * roll as usize]);
+            assert_eq!(second.elapsed(), first.elapsed());
+            let (mut a, mut b) = (vec![0.; 4000], vec![0.; 4000]);
+            first.render(&mut a);
+            second.render(&mut b);
+            assert!(a.iter().any(|x| x.abs() > 1e-3));
+            let apart = a.iter().zip(&b).map(|(a, b)| (a - b).abs());
+            assert!(apart.fold(0., f32::max) < 1e-4);
+        }
+        assert!(make().seek(5000., 0).is_none());
     }
     /// Aufnahmen klingen nach dem letzten Ton aus und enden in Stille.
     #[test]

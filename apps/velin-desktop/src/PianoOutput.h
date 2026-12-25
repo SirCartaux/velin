@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include <QString>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -29,6 +30,14 @@ class PianoOutput final {
     uint32_t turn() const {
         return m_wanted.load(std::memory_order_relaxed);
     }
+    /// Die Musik hat sich geändert: Der Auftrag löst den laufenden Spieler ohne
+    /// Lücke an derselben Stelle ab. `shift` verschiebt sie, wenn davor Takte
+    /// dazukamen oder fehlen.
+    void change(VelinOrder* order, double shift);
+    /// Dasselbe ohne Gerät, sofort.
+    bool replace(VelinPlayer* player, double shift);
+    /// Dasselbe ohne Gerät, der Wechsel geschieht beim Rechnen der nächsten Blöcke.
+    bool attach(VelinPlayer* player, double shift);
     /// Blendet aus, ohne zu warten.
     void stop();
     /// Hält an und wartet, bis kein Spieler mehr lebt.
@@ -62,6 +71,8 @@ class PianoOutput final {
         /// Geschwindigkeit je Sekunde.
         double speed = 0;
         uint64_t heard = 0;
+        /// Frames seit Beginn der Musik.
+        uint64_t elapsed = 0;
         /// Der Vorzähler ist vorbei.
         bool begun = false;
     };
@@ -76,6 +87,10 @@ class PianoOutput final {
     void put(std::unique_ptr<Live> next);
     void clear();
     std::unique_ptr<Live> ready(VelinPlayer* player, uint32_t turn, int slot, uint32_t limit);
+    /// Führt einen neuen Spieler lautlos bis kurz vor die laufende Stelle.
+    bool join(Live& next, double shift);
+    /// Übergibt mitten im Block mit einer Blende. Falsch, solange es zu früh ist.
+    bool cross(Live& next, float* samples, uint32_t frames, uint64_t heard) noexcept;
     void* m_unit = nullptr;
     bool m_running = false;
 
@@ -93,7 +108,10 @@ class PianoOutput final {
     std::atomic<uint32_t> m_version{0}, m_turn{0};
     std::atomic<int> m_slot{-1};
     std::atomic<double> m_place{0}, m_speed{0};
-    std::atomic<uint64_t> m_heard{0};
+    std::atomic<uint64_t> m_heard{0}, m_elapsed{0};
+    std::array<float, 8192> m_mix{};
+    /// Länge des letzten Blocks. Gemeldet wird sein Anfang, gerechnet ist er schon.
+    std::atomic<uint32_t> m_block{0};
     std::atomic<bool> m_begun{false};
     /// Hosttakte je Frame.
     double m_ticks = 0;
@@ -104,6 +122,9 @@ class PianoOutput final {
     VelinOrder* m_order = nullptr;
     int m_orderSlot = 0;
     uint32_t m_orderLimit = 0;
+    /// Der Auftrag löst einen laufenden ab.
+    bool m_orderHeir = false;
+    double m_orderShift = 0;
     bool m_halt = false, m_quit = false;
     std::thread m_thread;
 };

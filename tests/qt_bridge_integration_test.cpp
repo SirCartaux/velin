@@ -196,6 +196,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void movesTablature();
     void rangesEndWithTheirRest();
     void offersCommandsWhereNeeded();
+    void editsWhilePlaying();
     void hearsChordSymbols();
     void mergesTheTitleBar();
     void soundsWithoutWaiting();
@@ -6366,8 +6367,10 @@ void QtBridgeIntegrationTest::pausesFollowsAndRestarts() {
     QCOMPARE(window->property("slot").toInt(), 2 * E);
     QCOMPARE(window->property("rangeEnd").toInt(), 6 * E);
 
-    // Ein Klick beim Spielen setzt die Wiedergabe an dieser Note fort.
+    // Ein Klick beim Spielen wählt die Note, ein Doppelklick spielt ab dort.
     const int wanted = at() / (8 * E) * 8 * E + 4 * E;
+    const auto reached = bench.bridge.position();
+    QVERIFY(reached != wanted);
     QVariant across;
     QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, across),
                               Q_ARG(QVariant, wanted));
@@ -6380,6 +6383,9 @@ void QtBridgeIntegrationTest::pausesFollowsAndRestarts() {
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot.toPoint());
     QVERIFY(playing());
     QCOMPARE(window->property("slot").toInt(), wanted);
+    QCOMPARE(bench.bridge.position(), reached);
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, spot.toPoint());
+    QVERIFY(playing());
     QCOMPARE(bench.bridge.position(), wanted);
     window->setProperty("playing", false);
 }
@@ -8826,6 +8832,9 @@ void QtBridgeIntegrationTest::movesRestsAndGraces() {
     window->setProperty("slot", 2 * q);
     QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("vorschlag")));
     QTest::qWait(120);
+    // Er ist sofort gewählt.
+    QCOMPARE(window->property("picked").toList(),
+             QVariantList{QStringLiteral("grace/0/0/%1/0/0/0").arg(2 * q)});
     const auto graces = [&] {
         for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
             if (item[QStringLiteral("slot")].toInt() == 2 * q)
@@ -8887,12 +8896,16 @@ void QtBridgeIntegrationTest::movesRestsAndGraces() {
     window->setProperty("slot", 0);
     QTest::keySequence(window, QKeySequence(QKeySequence::Paste));
     QCOMPARE(there(0), wanted);
+    const QVariantList pasted{QStringLiteral("grace/0/0/0/0/0/0")};
+    QTRY_COMPARE(window->property("picked").toList(), pasted);
+    QCOMPARE(window->property("slot").toInt(), 0);
     bench.send({{"op", "expression"}, {"staff", 0}, {"slot", 0}, {"text", "vorschlag a h"}});
     refresh(bench);
     QCOMPARE(there(0).size(), 2);
     window->setProperty("picked", QVariantList{QStringLiteral("grace/0/0/0/0/1/0")});
     QTest::keySequence(window, QKeySequence(QKeySequence::Paste));
     QCOMPARE(there(0), wanted);
+    QTRY_COMPARE(window->property("picked").toList(), pasted);
     QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
     QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
     QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
@@ -12318,6 +12331,157 @@ static int apart(const QImage& a, const QImage& b) {
                 most = std::max(most, std::abs(p[x] - q[x]));
     }
     return most;
+}
+/// Während die Musik läuft, geht alles Bearbeiten weiter. Sie hält nicht an und
+/// spielt die geänderten Noten.
+void QtBridgeIntegrationTest::editsWhilePlaying() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto& bridge = bench.bridge;
+    window->resize(1300, 900);
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Im Lauf"},
+                {"ensemble", QJsonArray{"violin", "viola"}}});
+    for (int i = 0; i < 32; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", i % 2},
+                    {"slot", i / 2 * 2 * E},
+                    {"pitch", i % 2 ? -4 : 4},
+                    {"length", -2}});
+    refresh(bench);
+    QTest::qWait(300);
+    bridge.hearSilently();
+    const auto playing = [&] { return window->property("playing").toBool(); };
+    // Läuft ein Stück weiter und liefert die Stelle.
+    const auto go = [&](int frames) {
+        bridge.advance(frames);
+        QTest::qWait(30);
+        return bridge.place();
+    };
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
+    QVERIFY(playing());
+    double place = go(48000);
+    QVERIFY(place > E);
+    // Ein Klick wählt nur, die Musik läuft weiter.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, 6 * E, 0, 5, 0));
+    QTRY_COMPARE(window->property("slot").toInt(), 6 * E);
+    QVERIFY(playing() && window->property("marksShown").toBool());
+    QCOMPARE(bridge.place(), place);
+    // Das Rechteck wählt aus.
+    pull(bench, spot(bench, 8 * E, 0, -10, -22), spot(bench, 12 * E, 0, 14, 24));
+    QCOMPARE(window->property("picked").toList().size(), 3);
+    QVERIFY(playing());
+    // Eine Änderung hält nichts an, die Stelle bleibt.
+    QTest::keyClick(window, Qt::Key_Up);
+    QTest::qWait(120);
+    QVERIFY(playing());
+    QVERIFY(std::abs(bridge.place() - place) < 2);
+    const auto pitch = [&](int slot) {
+        const auto state = bench.send({{"op", "state"}});
+        for (const auto& item : state[QStringLiteral("events")].toArray())
+            if (item[QStringLiteral("staff")].toInt() == 0 &&
+                item[QStringLiteral("slot")].toInt() == slot)
+                return item[QStringLiteral("alterations")].toArray().at(0).toInt() * 100 +
+                       item[QStringLiteral("pitches")].toArray().at(0).toInt();
+        return -999;
+    };
+    QVERIFY(pitch(8 * E) != 4);
+    const auto later = go(24000);
+    QVERIFY(later > place);
+    place = later;
+    // Text direkt eingeben.
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, 6 * E, 0, 5, 0));
+    QTest::keyClick(window, Qt::Key_K);
+    QTRY_VERIFY(bench.item(QStringLiteral("textEntry")));
+    for (const auto key : {Qt::Key_A, Qt::Key_M})
+        QTest::keyClick(window, key);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::qWait(120);
+    QVERIFY(playing());
+    QVERIFY(std::abs(bridge.place() - place) < 2);
+    // Solo ohne Neustart.
+    QTest::keyPress(window, Qt::Key_S);
+    pull(bench, spot(bench, 2 * E, 1, -10, -12), spot(bench, 6 * E, 1, 0, 12));
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(window->property("solo").toList().size(), 1);
+    QVERIFY(playing());
+    QVERIFY(std::abs(bridge.place() - place) < 2);
+    QTest::keyClick(window, Qt::Key_S);
+    QCOMPARE(window->property("solo").toList().size(), 0);
+    QVERIFY(playing());
+    // Ein neuer Takt davor verschiebt die Stelle mit ihrer Musik.
+    place = bridge.place();
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("+1 takt")));
+    QTest::qWait(120);
+    QVERIFY(playing());
+    const auto moved = bridge.place() - place;
+    QVERIFY2(std::abs(moved) < 2 || std::abs(moved - 8 * E) < 2,
+             qPrintable(QString::number(moved)));
+    // Ein Doppelklick springt hin.
+    const auto there = spot(bench, 6 * E, 0, 5, 0);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, there);
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, there);
+    QVERIFY(playing());
+    QVERIFY(std::abs(bridge.place() - 6 * E) < E);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!playing());
+
+    // Der Wechsel im Ton: ohne Änderung bleibt jedes Sample, wie es war.
+    const std::unique_ptr<VelinEditor, decltype(&velin_editor_free)> editor(velin_editor_new(),
+                                                                            velin_editor_free);
+    velin_editor_request(editor.get(), R"({"op":"insert","staff":0,"slot":0,"pitch":0,"length":0})",
+                         nullptr, [](void*, const char*) {});
+    PianoOutput plain;
+    PianoOutput changed;
+    plain.load(velin_player_new(editor.get(), 0, 1.0, -1), 0);
+    changed.load(velin_player_new(editor.get(), 0, 1.0, -1), 0);
+    std::vector<float> a(8000), b(8000);
+    plain.render(a.data(), 4000);
+    changed.render(b.data(), 4000);
+    QVERIFY(changed.replace(velin_player_new(editor.get(), 0, 1.0, -1), 0));
+    plain.render(a.data(), 4000);
+    changed.render(b.data(), 4000);
+    float apart = 0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        apart = std::max(apart, std::abs(a[i] - b[i]));
+    QVERIFY2(apart < 1e-3F, qPrintable(QString::number(apart)));
+    // Ebenso mitten im Block, bei jeder Blockgröße und in der Pause.
+    for (const uint32_t block : {64U, 480U, 512U, 1024U, 4096U}) {
+        PianoOutput steady;
+        PianoOutput handed;
+        for (auto* own : {&steady, &handed})
+            own->load(velin_player_new(editor.get(), 0, 1.0, -1), 0);
+        std::vector<float> one(2 * std::size_t{block}), two(one.size());
+        const auto compare = [&](int count) {
+            float most = 0;
+            for (int i = 0; i < count; ++i) {
+                steady.render(one.data(), block);
+                handed.render(two.data(), block);
+                for (std::size_t k = 0; k < one.size(); ++k)
+                    most = std::max(most, std::abs(one[k] - two[k]));
+            }
+            return most;
+        };
+        QCOMPARE(compare(3), 0.F);
+        QVERIFY(handed.attach(velin_player_new(editor.get(), 0, 1.0, -1), 0));
+        const auto most = compare(static_cast<int>(6000 / block) + 2);
+        QVERIFY2(most < 1e-3F, qPrintable(QStringLiteral("%1: %2").arg(block).arg(most)));
+        QVERIFY(std::abs(steady.place() - handed.place()) < 0.01);
+        for (auto* own : {&steady, &handed})
+            QVERIFY(own->pause(true));
+        QVERIFY(compare(6) < 1e-3F);
+        QVERIFY(handed.attach(velin_player_new(editor.get(), 0, 1.0, -1), 0));
+        QCOMPARE(compare(2), 0.F);
+        QVERIFY(handed.pause(false) && steady.pause(false));
+        QVERIFY(std::any_of(two.begin(), two.end(), [](float x) { return x != 0; }) ||
+                compare(4) < 1);
+    }
 }
 /// Das Menü auf „/“ steht bei der Auswahl, nimmt den ersten Treffer und merkt
 /// sich, was oft gebraucht wird.

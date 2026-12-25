@@ -4,6 +4,8 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Bearbeiten im laufenden Spiel: `carryOn`, `renew`, `jumpTo`, `meddle`, `afloat` in `Main.qml`, `VelinBridge::renew`, `PianoOutput::change`/`join`/`cross`, `Player::seek`. Tests `editsWhilePlaying`, `a_player_takes_over_in_the_middle`. Solo wechselt auf demselben Weg.
+- Neue und eingefügte Vorschläge sind sofort gewählt (`freshGraces`, `chooseGraces`), außer beim Schreiben.
 - Tabulatur: Saitenlinien wachsen und schrumpfen nicht mehr bei jeder Eingabe (`Stage.cpp`, `Role::String`). Test `movesTablature`.
 - Endet oder beginnt ein Bereich auf einer Pause, zählt deren Dauer (`spanAt`), nicht der gewählte Notenwert. Test `rangesEndWithTheirRest`.
 - Menü auf `/` neu: bei der Auswahl, erster Treffer gewählt, Gewohnheit in `used` (Einstellungen). Suche in `Acts.js` (`prepare`, `search`, `literal`). Test `offersCommandsWhereNeeded`.

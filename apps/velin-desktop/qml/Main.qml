@@ -923,7 +923,9 @@ Window {
     function hearAt(pos) {
         const own=preview && !recording && pos ? eventAt(pos.staff,pos.voice,pos.slot):null
         if(!own || !own.pitches.length)return
-        // Aus der Pause heraus beginnt die Wiedergabe ohnehin neu bei dieser Note.
+        // Während die Musik läuft, gilt sie allein. Aus der Pause heraus
+        // beginnt sie ohnehin neu bei dieser Note.
+        if(afloat)return
         if(playing)stopPlayback()
         hearTone(pos,own.pitches.reduce((a,b)=>Math.abs(b-pos.pitch)<Math.abs(a-pos.pitch) ? b:a))
     }
@@ -947,9 +949,30 @@ Window {
     // meint denselben Akkord.
     function hearChord(mark) {
         const own=mark && mark.kind==="grip" ? stateData.marks.find(m=>m.kind==="chord" && m.slot===mark.slot && m.staff===mark.staff):mark
-        if(!preview || recording || !own || own.kind!=="chord" || own.unknown || /^n\.?c\.?$/i.test(own.value))return
+        if(!preview || recording || !own || own.kind!=="chord" || own.unknown || afloat || /^n\.?c\.?$/i.test(own.value))return
         if(playing)stopPlayback()
         warning=velinBridge.playChord(own.id)
+    }
+    // Vorschläge, die ein Befehl neu an eine Note setzt, auch eingefügte.
+    function freshGraces(cmd,events) {
+        const adds=c=>c.op==="stick" && stateData.clip.graces>0 || c.op==="expression" && /^(vorschl|nachschl|grace)/i.test(c.text || ""), list=cmd.op==="each" ? cmd.list:[cmd]
+        const own=list.filter(adds)
+        if(!own.length)return []
+        const names=[]
+        for(const e of events){
+            if(!e.grace || !e.grace.length || !own.some(c=>c.staff===e.staff && c.voice===e.voice && e.slot>=c.slot && e.slot<=Math.max(c.slot,c.last ?? c.end ?? c.slot)))continue
+            const old=eventAt(e.staff,e.voice,e.slot), known=(old && old.grace || []).map(g=>JSON.stringify(g)), seen=[0,0]
+            const all=e.grace.map(g=>({at:seen[g[0]]++,g:g})), fresh=own[0].op==="stick" ? all:all.filter(a=>{const i=known.indexOf(JSON.stringify(a.g));if(i<0)return true;known.splice(i,1);return false})
+            for(const a of fresh)a.g[2].forEach((p,h)=>names.push(["grace",e.staff,e.voice,e.slot,a.g[0],a.at,h].join("/")))
+        }
+        return names
+    }
+    function chooseGraces(names) {
+        const at=names[0].split("/").slice(1).map(Number)
+        chosenPart="";block=null
+        staff=at[0];voice=at[1];slot=at[2]
+        rangeEnd=-1
+        picked=names
     }
     function graceOf(e,side,number) { return (e.grace || []).filter(g=>g[0]===side)[number] || null }
     // Gewählte Vorschläge, der letzte im Takt zuerst, damit keiner beim
@@ -1092,14 +1115,8 @@ Window {
         if(next.join()===solo.join())return
         solo=next
         warning=next.length ? root.fill(qsTr("Solo: %1   ·   S oder ⎋ alles hören"),next.map(lineName).join(", ")):qsTr("Alle Zeilen klingen wieder.")
-        // Beim Spielen geht es an derselben Stelle mit den neuen Zeilen weiter.
-        if(playing && !paused && !recording){
-            const at=Math.floor(playingAt), text=warning, from=playedFrom
-            velinBridge.stop()
-            startAt(at,0,playedStop)
-            if(!warning){warning=text;playedFrom=from}
-            else {playing=false;playingSlot=-1}
-        }
+        // Beim Spielen übernimmt es die laufende Musik.
+        if(afloat)renew()
         else soloStale=paused
     }
     function extendSelection(direction) {
@@ -1329,7 +1346,7 @@ Window {
     }
     // Was auf dem Blatt hellblau leuchtet: Zeile, Stimme, Beginn, Ende, Stufe
     // und der wievielte unter gleichen Köpfen.
-    readonly property bool marksShown: !proof && (!playing || paused)
+    readonly property bool marksShown: !proof && (!playing || paused || meddled)
     function stepOf(e,at) {
         if(e.pitches.length<2 || at<0)return 127
         if(e.strings){const place=e.strings[at];return place ? 2*(place[0]-1)-ruleOf(e.staff,barOf(e.slot)).lines+1:127}
@@ -1464,6 +1481,55 @@ Window {
     property string warning: ""
     property bool preview: velinBridge.hasOutput()
     property bool playing: false
+    // Es klingt gerade. Bearbeiten geht trotzdem, die Musik übernimmt es.
+    readonly property bool afloat: playing && !paused && !recording
+    // Beim Abspielen bleibt das Blatt ruhig, bis jemand etwas darin tut.
+    property bool meddled: false
+    onAfloatChanged: meddled=false
+    function meddle() { if(afloat){meddled=true;area.touchedAt=Date.now()+2500;actedAt=Date.now()} }
+    property real actedAt: 0
+    // Wer gerade etwas greift oder schreibt, behält seinen Ausschnitt.
+    readonly property bool occupied: inlineEdit.visible || textEntry.visible || commands.visible || !!sheet.band || pointer.grip!==null
+    onOccupiedChanged: if(!occupied && afloat)area.touchedAt=Math.max(area.touchedAt,Date.now())
+    // Wie weit sich die gespielte Stelle durch neue oder entfernte Takte verschob.
+    property int renewShift: 0
+    Timer { id: renewing; interval: 50; onTriggered: root.renew() }
+    // Vor dem Übernehmen einer Änderung: Beginn, Ende und Stelle wandern mit
+    // ihrem Takt. Fehlt der gespielte Takt, ist hier Schluss.
+    function carryOn(bars) {
+        const moved=at=>{
+            const old=stateData.bars[barOf(Math.min(at,stateData.end-1))], now=old && bars.find(b=>b.id===old.id)
+            return now && at-old.start<=now.ticks ? now.start-old.start:null
+        }
+        const here=moved(Math.max(0,Math.floor(playingAt))), from=moved(playedFrom), stop=playedStop===null ? 0:moved(playedStop-1)
+        if(here===null)return false
+        playedFrom=from===null ? bars[barOf(Math.floor(playingAt))].start:playedFrom+from
+        if(playedStop!==null)playedStop=stop===null ? null:playedStop+stop
+        renewShift+=here
+        renewing.restart()
+        return true
+    }
+    function renew() {
+        const shift=renewShift
+        renewShift=0
+        if(!afloat)return
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:0,stop:playedStop,solo:solo}))
+        if(velinBridge.renew(playedFrom,speed,shift))return
+        // Mit fremden Instrumenten beginnt es an derselben Stelle neu.
+        const at=Math.floor(playingAt)+shift, text=warning, from=playedFrom, stop=playedStop, acted=meddled
+        velinBridge.stop()
+        startAt(at,0,stop)
+        meddled=acted
+        if(!warning){warning=text;playedFrom=from}
+        else {playing=false;playingSlot=-1}
+    }
+    // Mitten im Spielen an eine andere Stelle springen.
+    function jumpTo(at) {
+        const stop=playedStop!==null && at<playedStop ? playedStop:null
+        velinBridge.stop()
+        startAt(at,0,stop)
+        if(warning){playing=false;playingSlot=-1}
+    }
     property bool paused: false
     property int playingSlot: -1
     property int playedFrom: 0
@@ -1795,7 +1861,7 @@ Window {
             root.playingAt=at
             root.followPlay(at,false)
             const now=Math.floor(at), was=root.playingSlot
-            if(was!==now){root.playingSlot=now;if(root.follow==="glide" || root.viewMode===1)root.keepVisible()}
+            if(was!==now){root.playingSlot=now;if(root.follow==="glide" || root.viewMode===1)root.keepSeen(true)}
         }
     }
     Connections {
@@ -1916,7 +1982,8 @@ Window {
     // Liedtext, Akkorde und Texte entstehen direkt an der Note.
     function editText(kind) {
         if(proof)return
-        if(playing)stopPlayback()
+        if(playing && !afloat)stopPlayback()
+        meddle()
         textEntry.show(kind)
     }
     // Schreibweise der Akkordsymbole. Sie gilt im ganzen Stück, und das
@@ -2211,9 +2278,10 @@ Window {
         }
         if(!response.frame)response.frame=stateData.frame
         if(!response.systems)response.systems=stateData.systems
-        if(playing && cmd.op!=="mix" && cmd.op!=="rack" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="state" && cmd.op!=="take")stopPlayback()
+        if(playing && cmd.op!=="mix" && cmd.op!=="rack" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="state" && cmd.op!=="take" && !(afloat && response.bars && carryOn(response.bars)))stopPlayback()
         warning = ""
         const wedgeNow=cmd.op==="expression" && !writing ? response.marks.find(m=>spanOps[m.kind] && !stateData.marks.some(o=>o.id===m.id)):null
+        const smallNow=writing ? []:freshGraces(cmd,response.events)
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
         const atEnd=slot===stateData.end
@@ -2229,6 +2297,7 @@ Window {
         }
         if(cmd.op!=="copy" && cmd.op!=="expression" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="save" && cmd.op!=="take" && cmd.op!=="live"){rangeEnd=-1;release()}
         if(wedgeNow)Qt.callLater(()=>choosePart("mark/"+wedgeNow.id))
+        if(smallNow.length)Qt.callLater(chooseGraces,smallNow)
         refreshPaper()
         return true
     }
@@ -2335,7 +2404,7 @@ Window {
     function lookOf(name) {
         const own=selected ? selected.look:null
         if(!own)return name==="shape" || name==="color" || name==="tilt" ? null:name==="staff" ? 0:name==="fan" ? "none":name==="hidden" || name==="flipped" ? false:name==="slash" ? "none":"auto"
-        return ["shape","sign","color","flipped"].includes(name) ? own.heads[Math.max(0,selected.pitches.indexOf(chosenPitch))][name]:own[name]
+        return ["shape","sign","color","flipped"].includes(name) ? (own.heads[Math.max(0,selected.pitches.indexOf(chosenPitch))] || {shape:null,sign:"auto",color:null,flipped:false})[name]:own[name]
     }
     function dress(action,more) {
         if(many)return sendAll(lanesOf(false,["head","sign","color","flip"].includes(action)).map(l=>Object.assign({op:"look",action:action},l,more)))
@@ -2490,7 +2559,7 @@ Window {
     function enterKeys() {
         const keys=struck
         struck=[]
-        if(playing || !keys.length)return
+        if(playing && !(afloat && writing) || !keys.length)return
         if(kitDialog.visible && kitDialog.learning){kitDialog.learn(keys[0]);return}
         if(kit){
             const pads=kit.pads.filter(p=>keys.includes(p.trigger))
@@ -2543,7 +2612,7 @@ Window {
     function pressKey(key,join) {
         area.forceActiveFocus()
         if(recording){recordKey(key,90);return}
-        if(playing)return
+        if(playing && !(afloat && writing))return
         const onto=join && writing && pressedKeys.slot>=0 && eventAt(staff,voice,pressedKeys.slot)
         const keys=onto ? pressedKeys.keys.filter(k=>k!==key).concat([key]):[key]
         if(onto)slot=pressedKeys.slot
@@ -2591,7 +2660,7 @@ Window {
     function brailleAt(state) { brailleState=Object.assign({},state,{staff:staff}); voice=state.voice; slot=state.slot }
     // Eine Zelle der Eingabe, 0 ist der Leerraum.
     function brailleCell(cell) {
-        if(playing)stopPlayback()
+        if(playing && !afloat)stopPlayback()
         if(kit){brailleTell(qsTr("Schlagzeug lässt sich nicht in Braille eingeben."));return}
         if(rangeEnd>slot)rangeEnd=-1
         if(!brailleHere){brailleSteps=[];brailleAt(Braille.fresh(slot,barOf(Math.max(0,Math.min(slot,stateData.end-1))),voice,step))}
@@ -2686,7 +2755,7 @@ Window {
     readonly property var followings: [[qsTr("läuft mit"),"glide"],[qsTr("springt am Rand"),"jump"],[qsTr("bleibt stehen"),"off"]]
     function followPlay(at,first) {
         // Wer gerade selbst blättert, behält seinen Ausschnitt.
-        if(follow==="off" || !first && (area.moving || Date.now()-area.touchedAt<=1500))return
+        if(follow==="off" || !first && (area.moving || occupied || Date.now()-area.touchedAt<=1500))return
         const x=sheet.x+sheet.unit*sheet.flow(at), end=Math.max(0,area.contentWidth-area.width)
         if(follow==="glide"){
             if(frame.endless)area.contentX=Math.max(0,Math.min(end,x-area.width*0.35))
@@ -2721,13 +2790,17 @@ Window {
     function seat(t,l,y) { area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,area.contentY+seatOf(t,l)-y)) }
     // Zuletzt gezeigte Stelle beim Bearbeiten.
     property var lookedAt: null
-    function keepVisible() {
+    function keepVisible() { keepSeen(false) }
+    // Mit `led` führt die Musik, sonst zählt eine gerade bearbeitete Stelle.
+    function keepSeen(led) {
         // Beim Start hat das Fenster noch keine Größe.
         if(area.height<=0 || area.width<=0)return
-        const active=playing ? playingSlot:Math.min(stateData.end-1,slot)
-        if(playing && !paused && viewMode!==1 && follow!=="glide"){followPlay(playingAt,true);return}
-        if(playing && !paused && Date.now()-area.touchedAt<=1500)return
-        if(playing && !paused){
+        // Beim Bearbeiten während der Musik zählt die bearbeitete Stelle.
+        const mine=afloat && !led && meddled && Date.now()-actedAt<=1500
+        const active=playing && !mine ? playingSlot:Math.min(stateData.end-1,slot)
+        if(playing && !paused && !mine && viewMode!==1 && follow!=="glide"){followPlay(playingAt,true);return}
+        if(playing && !paused && !mine && (occupied || Date.now()-area.touchedAt<=1500))return
+        if(playing && !paused && !mine){
             // Seitwärts nur, wenn der Strich das Fenster verlässt.
             const x=sheet.x+sheet.unit*sheet.xPos(active)
             if(!frame.endless && (x<area.contentX+16+velinBridge.leadWidth(false) || x>area.contentX+area.width-32))
@@ -3021,7 +3094,7 @@ Window {
     }
     function turnPage(direction) {
         const page=Math.max(0,Math.min(pages-1,placeOf(activeRow).page+direction))
-        stopPlayback()
+        if(afloat)meddle();else stopPlayback()
         rangeEnd=-1
         slot=rowStart(stateData.systems.findIndex(s=>s[0]===page))
         area.contentY=Math.min(area.contentHeight-area.height,sheet.pageTop(page))
@@ -3618,12 +3691,12 @@ Window {
     property real closest: 1e9
     // Vorschlag unter dem Zeiger, "from" oder "to".
     property string ghostOver: ""
-    readonly property var offers: partMark && spanOps[partMark.kind] && offered===partMark.id && !playing && !proof ? partMark.offer || {}:({})
+    readonly property var offers: partMark && spanOps[partMark.kind] && offered===partMark.id && marksShown ? partMark.offer || {}:({})
     // Solange gedreht wird, bleibt das Ziel stehen.
     property var dialing: null
     readonly property var dialOwn: {
         if(dialing)return dialing
-        if(proof || playing || writing || inlineEdit.visible || !partMark)return null
+        if(!marksShown || writing || inlineEdit.visible || !partMark)return null
         if(partMark.kind==="dynamic")return {mark:partMark.id}
         if(partMark.kind==="gradual")return pointer.grip && pointer.grip.pull ? null:{pace:partMark.id}
         return ghostOver && offers[ghostOver] ? {hairpin:partMark.id,side:ghostOver}:null
@@ -9529,6 +9602,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         Keys.onPressed: function(event) {
             const key = event.key
+            if(root.afloat && ![Qt.Key_Space,Qt.Key_Shift,Qt.Key_Control,Qt.Key_Meta,Qt.Key_Alt,Qt.Key_Escape].includes(key))root.meddle()
             if(root.snip){event.accepted=root.snipKey(event);return}
             if(key===Qt.Key_S && pointer.redden()){event.accepted=true;return}
             if(root.freed.length && root.freed.includes(velinBridge.keyName(key,event.modifiers))){event.accepted=true;return}
@@ -9570,6 +9644,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if(key===Qt.Key_Escape && root.recording)root.finishTake()
             else if(key===Qt.Key_Escape && root.takeShown)root.take=null
             else if(key===Qt.Key_Escape && root.solo.length)root.hearOnly([])
+            else if(key===Qt.Key_Escape && root.meddled && (root.writing || root.picked.length || root.block || root.rangeEnd>root.slot || root.chosenPart)){root.writing=false;root.warning="";root.rangeEnd=-1;root.release()}
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
             else if((key===Qt.Key_Return || key===Qt.Key_Enter) && root.playing)root.stopAndSelect()
             else if(key===Qt.Key_W && !event.isAutoRepeat)root.tellPlace()
@@ -9673,7 +9748,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             property var ghost: null
             property var drop: null
             function offer(x,y) {
-                if(root.proof || root.playing && !root.paused)return
+                if(root.proof)return
+                root.meddle()
                 area.forceActiveFocus()
                 const part=headNear(x,y,0) ? {}:partAt(x,y), pos=hit(x,y)
                 if(part.name){if(root.chosenPart!==part.name && !root.picked.includes(part.name)){root.writing=false;root.release();root.choosePart(part.name)}}
@@ -9787,13 +9863,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Rectangle {
                 objectName: "stringCursor"
-                visible: root.writing && !!root.strung && !root.playing && root.slot<root.stateData.end
+                visible: root.writing && !!root.strung && root.marksShown && root.slot<root.stateData.end
                 x: (sheet.xPos(root.slot)-3)*sheet.unit; width: 18*sheet.unit; height: 14*sheet.unit; radius: 3
                 y: visible ? (sheet.yPos(root.slot,root.staff)+root.stringY(root.staff,root.barOf(root.slot),root.stringAt)-7)*sheet.unit:0
                 color: "transparent"; border.color: root.sheetInk; border.width: 1.5
             }
             Repeater {
-                model: !root.proof && root.block && (!root.playing || root.paused) ? root.systems.length:0
+                model: root.marksShown && root.block ? root.systems.length:0
                 delegate: Rectangle {
                     required property int index
                     readonly property int first: Math.max(root.block ? root.block.slot:0,root.rowStart(index))
@@ -10259,7 +10335,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 model: 2
                 delegate: Rectangle {
                     required property int index
-                    readonly property var spot: !root.proof && !root.playing && root.partMark && root.spanOps[root.partMark.kind] && root.partInfo.boxes ? sheet.tipSpots(root.partMark,root.partInfo)[index]:null
+                    readonly property var spot: root.marksShown && root.partMark && root.spanOps[root.partMark.kind] && root.partInfo.boxes ? sheet.tipSpots(root.partMark,root.partInfo)[index]:null
                     readonly property bool hot: pointer.tip===["start","end"][index] || !!pointer.grip && pointer.grip.side===["start","end"][index]
                     objectName: "wedgeTip"+index
                     z: 2
@@ -10576,7 +10652,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 y: sheet.pageTop(spot.page)+spot.y*sheet.unit-typing.baselineOffset-3
                 function show(name) {
                     if(root.proof)return
-                    if(root.playing)root.stopPlayback()
+                    if(root.playing && !root.afloat)root.stopPlayback()
+                    root.meddle()
                     root.writing=false; root.warning=""
                     const kind=name.split("/")[0], info=velinBridge.part(name), first=(info.boxes || [])[0]
                     const box=first ? first.box:Qt.rect(root.sheetPage.right,120,0,17), dx=info.x || 0, dy=info.y || 0
@@ -11012,8 +11089,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     held=""
                     beside=false
                     if(root.proof)return
+                    root.meddle()
                     if(root.soloKey){root.soloUsed=true;grip={band:true,solo:true,x:mouse.x,y:mouse.y};return}
-                    if(root.playing && !root.paused)return
                     if(root.writing){
                         // Eine vorhandene Note lässt sich auch beim Schreiben greifen.
                         const spot=sheet.hit(mouse.x,mouse.y), own=spot && !spot.string && root.entry!=="replace" ? root.eventAt(spot.staff,spot.voice,spot.slot):null
@@ -11338,6 +11415,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                             root.unfold({bar:root.barOf(at.slot)})
                             return
                         }
+                        if(at && root.afloat && !root.writing){root.jumpTo(at.slot);return}
                         // Ein Klick wählt einen Ton, der zweite den ganzen Akkord.
                         const own=at ? root.eventAt(at.staff,at.voice,at.slot):null
                         if(own && own.pitches.length>1 && !root.writing){root.pickChord();return}
@@ -11362,10 +11440,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                     const pos=sheet.hit(mouse.x,mouse.y)
                     if (!pos) return
-                    // In der Pause gilt die gewählte Note als neuer Beginn, beim
-                    // Spielen geht es dort gleich weiter.
-                    const go=root.playing && !root.paused && !root.writing
-                    if(root.playing)root.stopPlayback()
+                    // In der Pause gilt die gewählte Note als neuer Beginn. Beim
+                    // Spielen wählt ein Klick nur, ein Doppelklick springt hin.
+                    if(root.playing && !root.afloat)root.stopPlayback()
                     if(pos.string){root.stringAt=pos.string;root.fretted=null}
                     if(root.writing && pos.string){root.staff=pos.staff;root.slot=pos.slot}
                     else if(root.writing && !root.rest && mouse.modifiers & Qt.ShiftModifier && (root.eventAt(pos.staff,pos.voice,pos.slot) || {pitches:[]}).pitches.includes(pos.pitch)){
@@ -11374,15 +11451,14 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         root.unison()
                     }
                     else if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
-                    else if((mouse.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.eventAt(pos.staff,pos.voice,pos.slot)){root.pickHead(pos,false);if(!go)root.hearAt(pos)}
-                    else if((mouse.modifiers & Qt.ShiftModifier) && !root.block && root.rangeEnd<=root.slot && root.chosenHead>=0 && pos.head>=0 && pos.staff===root.staff && pos.voice===root.voice && pos.slot===root.slot && root.selected.pitches.length>1){root.pickHead(pos,true);if(!go)root.hearAt(pos)}
+                    else if((mouse.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.eventAt(pos.staff,pos.voice,pos.slot)){root.pickHead(pos,false);root.hearAt(pos)}
+                    else if((mouse.modifiers & Qt.ShiftModifier) && !root.block && root.rangeEnd<=root.slot && root.chosenHead>=0 && pos.head>=0 && pos.staff===root.staff && pos.voice===root.voice && pos.slot===root.slot && root.selected.pitches.length>1){root.pickHead(pos,true);root.hearAt(pos)}
                     else if((mouse.modifiers & Qt.ShiftModifier) && (root.block || root.staff!==pos.staff)){
                         const end=Math.max(pos.slot+root.spanAt(pos.staff,pos.voice,pos.slot),root.slot+root.spanAt(root.staff,root.voice,root.slot))
                         root.blockTo(pos.staff,Math.min(root.slot,pos.slot),Math.min(root.stateData.end,end))
                     }
                     else if((mouse.modifiers & Qt.ShiftModifier) && root.slot<root.stateData.end)root.reachTo(pos)
-                    else {root.rangeEnd=-1;root.release();root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.headAt=pos.head;root.warning="";Qt.callLater(root.followValue,!!pos.rest);if(beside && !go)root.hearAt(pos)}
-                    if(go)root.play(false)
+                    else {root.rangeEnd=-1;root.release();root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.headAt=pos.head;root.warning="";Qt.callLater(root.followValue,!!pos.rest);if(beside)root.hearAt(pos)}
                 }
             }
         }

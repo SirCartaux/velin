@@ -716,6 +716,18 @@ impl Timeline {
         let ticks = (b.tick - a.tick) as f64;
         (a.slot as f64 + part * ticks, ticks / length)
     }
+    /// Frame at which a written position sounds, of several the one closest to
+    /// `near`.
+    pub fn find(&self, place: f64, near: f64) -> Option<u64> {
+        let frames = self.points.windows(2).filter_map(|w| {
+            let ticks = (w[1].tick - w[0].tick) as f64;
+            let part = (place - w[0].slot as f64) / ticks.max(1e-9);
+            let inside = ticks > 0. && (0. ..1.).contains(&part);
+            inside.then(|| w[0].frame + part * (w[1].frame - w[0].frame))
+        });
+        let best = frames.min_by(|a, b| (a - near).abs().total_cmp(&(b - near).abs()));
+        best.map(|frame| frame.round_ties_even().max(0.) as u64)
+    }
     /// Written position sounding at a frame.
     pub fn slot(&self, frame: u64) -> usize {
         // Onsets are rounded to whole frames.

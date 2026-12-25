@@ -1133,6 +1133,10 @@ Der erste Treffer gilt sofort. Genau Getipptes steht immer vorn, danach hebt jed
 
 Die Linien einer Tabulatur enden an den Zahlen. Bei einer Änderung folgt jedes Ende seiner Zahl oder dem Taktstrich, um eine neue Zahl öffnet sich die Lücke von ihrer Mitte aus. Hälse, Balken, Fähnchen, Punkte und Zeichen bleiben stehen, solange ihr Einsatz besteht, auch wenn ein anderer Ton des Akkords ihnen am nächsten steht.
 
+## DEC-0140: Änderungen im laufenden Spiel
+
+Jede Änderung baut die Musik auf dem Tonthread neu auf. Der neue Spieler sucht die Stelle des laufenden, rechnet die letzten vier Sekunden davor lautlos nach, damit auch gehaltene Töne schon klingen, und läuft 50 ms voraus. Der Audiothread übergibt genau dort mit einer Blende von 5 ms. Kommen Takte davor hinzu, wandert die Stelle mit ihrem Takt. Fehlt der gespielte Takt, stoppt die Wiedergabe. Geladene AU-Instrumente spielen nur für einen Spieler, mit ihnen beginnt es an derselben Stelle neu und hat eine kurze Lücke. Während die Musik läuft, klingen angeklickte Noten und Akkorde nicht zusätzlich.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

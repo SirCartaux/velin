@@ -39,6 +39,9 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QString play(int slot, double speed, int previewStaff);
     /// Ein Akkordsymbol, wie die Begleitung es spielt, mit etwas Nachklang.
     Q_INVOKABLE QString playChord(const QString& mark);
+    /// Die laufende Wiedergabe übernimmt die geänderte Musik an derselben
+    /// Stelle, ohne Lücke. `from` ist ihr Beginn, `shift` verschiebt die Stelle.
+    Q_INVOKABLE bool renew(int from, double speed, double shift);
     /// Spielt ohne Gerät und nur so weit, wie `advance` verlangt. Für Tests.
     void hearSilently() {
         m_silent = true;

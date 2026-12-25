@@ -37,6 +37,8 @@ static_assert(std::atomic<int>::is_always_lock_free && std::atomic<bool>::is_alw
 namespace {
 /// 5 ms bei 48 kHz.
 constexpr uint32_t FADE = 240;
+/// Vorsprung eines ablösenden Spielers vor dem zuletzt gerechneten Block.
+constexpr double AHEAD = 2400;
 constexpr uint32_t ENDLESS = std::numeric_limits<uint32_t>::max();
 /// So lange bleibt das Gerät nach dem letzten Ton bereit.
 constexpr auto LINGER = std::chrono::seconds(8);
@@ -56,6 +58,9 @@ struct PianoOutput::Live {
     uint32_t level = FADE;
     bool begun = false;
     bool finished = false;
+    /// Löst den laufenden Spieler ab, sobald der diese Stelle erreicht.
+    bool heir = false;
+    double meet = 0;
 };
 PianoOutput::~PianoOutput() {
     halt();
@@ -105,6 +110,7 @@ void PianoOutput::show(const Shown& own) noexcept {
     m_place.store(own.place, std::memory_order_relaxed);
     m_speed.store(own.speed, std::memory_order_relaxed);
     m_heard.store(own.heard, std::memory_order_relaxed);
+    m_elapsed.store(own.elapsed, std::memory_order_relaxed);
     m_begun.store(own.begun, std::memory_order_relaxed);
     m_version.fetch_add(1, std::memory_order_release);
 }
@@ -114,7 +120,8 @@ PianoOutput::Shown PianoOutput::shown() const {
         const auto version = m_version.load(std::memory_order_acquire);
         own = {m_turn.load(std::memory_order_relaxed),  m_slot.load(std::memory_order_relaxed),
                m_place.load(std::memory_order_relaxed), m_speed.load(std::memory_order_relaxed),
-               m_heard.load(std::memory_order_relaxed), m_begun.load(std::memory_order_relaxed)};
+               m_heard.load(std::memory_order_relaxed), m_elapsed.load(std::memory_order_relaxed),
+               m_begun.load(std::memory_order_relaxed)};
         std::atomic_thread_fence(std::memory_order_acquire);
         if (version % 2 == 0 && version == m_version.load(std::memory_order_relaxed))
             break;
@@ -173,6 +180,7 @@ uint32_t PianoOutput::pull(Live& live, float* samples, uint32_t frames, uint32_t
 void PianoOutput::render(float* samples, uint32_t frames, uint64_t heard) noexcept {
     std::fill(samples, samples + 2 * size_t{frames}, 0.0F);
     const auto wanted = m_wanted.load(std::memory_order_acquire);
+    m_block.store(frames, std::memory_order_relaxed);
     uint32_t slot = 0;
     const auto shape = [](float* at, uint32_t count, uint32_t& level, bool down) {
         for (uint32_t i = 0; i < count && (down || level < FADE); ++i) {
@@ -201,9 +209,16 @@ void PianoOutput::render(float* samples, uint32_t frames, uint64_t heard) noexce
         m_sounding.store(false, std::memory_order_relaxed);
         return;
     }
+    if (gone == 0) {
+        auto* next = m_next.load(std::memory_order_acquire);
+        if (next && next->heir && next->turn == wanted) {
+            if (cross(*next, samples, frames, heard))
+                return;
+        }
+    }
     auto& live = *m_live;
     const bool paused = m_paused.load(std::memory_order_relaxed);
-    Shown own{wanted, -1, 0, 0, heard, live.begun};
+    Shown own{wanted, -1, 0, 0, heard, velin_player_elapsed(live.player), live.begun};
     if (heard > 0)
         own.heard += static_cast<uint64_t>(gone * m_ticks);
     double speed = 0;
@@ -227,6 +242,115 @@ void PianoOutput::render(float* samples, uint32_t frames, uint64_t heard) noexce
         own.slot = -1;
     show(own);
     m_sounding.store(!live.finished, std::memory_order_relaxed);
+}
+bool PianoOutput::cross(Live& next, float* samples, uint32_t frames, uint64_t heard) noexcept {
+    auto& live = *m_live;
+    const auto hand = [&] {
+        m_done.store(&live, std::memory_order_relaxed);
+        m_live = &next;
+        m_next.store(nullptr, std::memory_order_release);
+    };
+    // Ohne Klang gibt es nichts zu überblenden.
+    if (live.finished || m_paused.load(std::memory_order_relaxed) || live.level < FADE ||
+        frames > m_mix.size() / 2) {
+        next.level = live.level;
+        next.finished = next.finished || live.finished;
+        hand();
+        return false;
+    }
+    double speed = 0;
+    const auto place = velin_player_place(live.player, &speed);
+    const auto wait = speed > 0 ? std::round((next.meet - place) / speed) : 0;
+    if (wait >= frames && wait < 10 * AHEAD)
+        return false;
+    const auto at = wait < frames ? static_cast<uint32_t>(std::max(0.0, wait)) : 0;
+    const auto fade = std::min(FADE, frames - at);
+    uint32_t slot = 0;
+    pull(live, samples, at + fade, &slot);
+    Shown own{next.turn, -1, 0, 0, heard, velin_player_elapsed(next.player), true};
+    own.elapsed -= std::min<uint64_t>(own.elapsed, at);
+    own.place = velin_player_place(next.player, &speed) - at * speed;
+    own.speed = speed * 48000;
+    const auto done = pull(next, m_mix.data(), frames - at, &slot);
+    for (uint32_t i = 0; i < fade; ++i) {
+        const auto gain = static_cast<float>(i + 1) / static_cast<float>(fade);
+        for (const auto k : {2 * size_t{i}, 2 * size_t{i} + 1}) {
+            samples[2 * size_t{at} + k] *= 1 - gain;
+            m_mix[k] *= gain;
+        }
+    }
+    for (size_t k = 0; k < 2 * size_t{done}; ++k)
+        samples[2 * size_t{at} + k] += m_mix[k];
+    own.slot = next.finished ? -1 : static_cast<int>(slot);
+    show(own);
+    m_sounding.store(!next.finished, std::memory_order_relaxed);
+    hand();
+    return true;
+}
+bool PianoOutput::join(Live& next, double shift) {
+    std::array<float, 8192> dropped{};
+    uint32_t slot = 0;
+    const auto skip = [&](int64_t count) {
+        for (; count > 0 && next.turn == m_wanted.load(); count -= 4096)
+            pull(next, dropped.data(), static_cast<uint32_t>(std::min<int64_t>(count, 4096)),
+                 &slot);
+    };
+    const auto old = shown();
+    // Der laufende steht noch vor seinem ersten Ton, dann beginnt dieser neu.
+    if (old.turn != next.turn || !old.begun)
+        return true;
+    if (old.slot < 0)
+        return false;
+    const auto speed = old.speed / 48000;
+    const auto lead = AHEAD + m_block.load(std::memory_order_relaxed);
+    const auto roll = velin_player_seek(next.player, old.place + shift + speed * lead,
+                                        old.elapsed + static_cast<uint64_t>(lead));
+    // Kurz vor dem Schluss liegt die Stelle mit Vorsprung schon dahinter.
+    if (roll < 0)
+        return false;
+    skip(roll);
+    double own = 0;
+    for (int i = 0; i < 40 && next.turn == m_wanted.load(); ++i) {
+        const auto place = velin_player_place(next.player, &own) - shift;
+        const auto ahead = own > 0 ? (place - shown().place) / own : lead;
+        // Über die Naht einer Schleife hinweg lässt sich nicht rechnen.
+        if (ahead >= lead - 0.2 * AHEAD || ahead < -96000)
+            break;
+        skip(static_cast<int64_t>(lead - ahead));
+    }
+    next.heir = true;
+    next.begun = true;
+    next.meet = velin_player_place(next.player, &own) - shift;
+    return true;
+}
+bool PianoOutput::attach(VelinPlayer* player, double shift) {
+    auto next = ready(player, turn(), m_from, 0);
+    if (!player || !join(*next, shift))
+        return false;
+    delete m_done.exchange(nullptr);
+    m_next.store(next.release(), std::memory_order_release);
+    return true;
+}
+bool PianoOutput::replace(VelinPlayer* player, double shift) {
+    if (!player)
+        return false;
+    auto next = ready(player, turn(), m_from, 0);
+    if (!m_on || !m_live)
+        return false;
+    const auto elapsed = velin_player_elapsed(m_live->player);
+    double speed = 0;
+    const auto place = velin_player_place(m_live->player, &speed) + shift;
+    const auto roll = velin_player_seek(player, place, elapsed);
+    if (roll < 0)
+        return false;
+    std::array<float, 2048> dropped{};
+    uint32_t slot = 0;
+    for (auto left = roll; left > 0; left -= 1024)
+        pull(*next, dropped.data(), static_cast<uint32_t>(std::min<int64_t>(left, 1024)), &slot);
+    next->begun = true;
+    delete std::exchange(m_live, next.release());
+    render(dropped.data(), 0);
+    return true;
 }
 bool PianoOutput::pause(bool paused) {
     if (!m_on)
@@ -263,10 +387,26 @@ void PianoOutput::start(VelinOrder* order, int slot, uint32_t limit) {
         old = std::exchange(m_order, order);
         m_orderSlot = slot;
         m_orderLimit = limit;
+        m_orderHeir = false;
     }
     velin_order_free(old);
     if (!m_thread.joinable())
         m_thread = std::thread([this] { work(); });
+    m_wake.notify_one();
+}
+void PianoOutput::change(VelinOrder* order, double shift) {
+    VelinOrder* old = nullptr;
+    {
+        const std::lock_guard lock(m_guard);
+        old = std::exchange(m_order, order);
+        // Wartet noch der Beginn selbst, beginnt er gleich geändert.
+        if (!old || m_orderHeir) {
+            m_orderShift = (old ? m_orderShift : 0) + shift;
+            m_orderHeir = true;
+            m_orderLimit = 0;
+        }
+    }
+    velin_order_free(old);
     m_wake.notify_one();
 }
 void PianoOutput::stop() {
@@ -326,11 +466,18 @@ void PianoOutput::work() {
         const auto turn = m_wanted.load();
         const auto slot = m_orderSlot;
         const auto limit = m_orderLimit;
+        const auto heir = m_orderHeir;
+        const auto shift = m_orderShift;
         lock.unlock();
-        if (auto* player = velin_order_play(order))
-            put(ready(player, turn, slot, limit));
-        else if (failed)
+        if (auto* player = velin_order_play(order)) {
+            auto next = ready(player, turn, slot, limit);
+            if (!heir || join(*next, shift))
+                put(std::move(next));
+            else if (failed && shown().slot >= 0)
+                failed(turn, silent);
+        } else if (failed) {
             failed(turn, silent);
+        }
         lock.lock();
     }
     run(false);
