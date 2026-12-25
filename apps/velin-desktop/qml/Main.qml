@@ -1110,7 +1110,7 @@ Window {
     function ahead() { if(mixerApart)requestActivate() }
     property var strips: []
     property var levels: []
-    property var tuning: ({reference:4400,temperament:"equal",root:0,cents:Array(12).fill(0)})
+    property var tuning: ({reference:4400,temperament:"equal",root:0,shift:0,preset:"",cents:Array(12).fill(0)})
     function loadMixer() {
         if(!mixerOpen && !tuningPanel.visible)return
         const reply=JSON.parse(velinBridge.request('{"op":"mixer"}')), next=reply.strips || []
@@ -2286,7 +2286,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning=qsTr("Hier lässt sich kein weiteres Fenster öffnen.")
     }
-    readonly property var habits: ({mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,ensembles:recentEnsembles,tunings:ownTunings,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -2304,7 +2304,7 @@ Window {
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
         padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
         pagesOpen=own.overview ?? pagesOpen; timeOpen=own.timeline ?? timeOpen; timeFolded=own.timeFolded ?? timeFolded; timeWidth=own.timeWidth ?? timeWidth
-        keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules
+        keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules; recentEnsembles=own.ensembles ?? recentEnsembles; ownTunings=own.tunings ?? ownTunings
         if(own.timeMeta && own.timeMeta.length===4)timeMeta=own.timeMeta
         fontFiles=own.fonts ?? fontFiles; midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling; machined=own.mmc ?? machined
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
@@ -2494,94 +2494,171 @@ Window {
         height:38; clip:true; selectByMouse:true; verticalAlignment:TextInput.AlignVCenter
         Rectangle {z:-1; anchors.fill:parent; radius:8; color:root.paper; border.color:parent.activeFocus?root.ink:root.separator}
     }
+    // Zuletzt benutzte Besetzungen als Vorlagen, die neueste zuerst.
+    property var recentEnsembles: []
     Popup {
         id:newScore
-        width:420; height:430
-        x:Math.round((root.width-width)/2); y:112
+        objectName:"newScore"
+        width:724; height:Math.min(root.height-130,560)
+        x:Math.round((root.width-width)/2); y:100
         focus:true; modal:true; padding:16
         closePolicy: Popup.CloseOnEscape
         background:Rectangle { radius:14; color:root.surface; border.color:root.separator }
         property var templates: []
-        property int template: 0
+        property var found: []
+        property int hit: 0
+        readonly property var own: found[hit] || ({})
+        // Taktart, die eine Vorlage gesetzt hat und die nächste ersetzen darf.
+        property string offered: "4/4"
+        readonly property int col: 340
+        function load() { templates=root.catalog("").templates.concat(root.ownTemplates()); find() }
+        function find() {
+            const wanted=scoreSearch.text.trim().toLowerCase()
+            const named=(t,group)=>Object.assign({},t,{group:group})
+            if(wanted){
+                const rank=t=>{const n=t.name.toLowerCase();return n.startsWith(wanted) ? 0:n.split(/[ (]/).some(w=>w.startsWith(wanted)) ? 1:n.includes(wanted) ? 2:(t.group || "").toLowerCase().startsWith(wanted) ? 3:t.parts.some(p=>p.toLowerCase().startsWith(wanted)) ? 4:9}
+                found=templates.map((t,i)=>[rank(t),t.common ?? 99,i,t]).filter(t=>t[0]<9).sort((a,b)=>a[0]-b[0] || a[1]-b[1] || a[2]-b[2]).map(t=>named(t[3],qsTr("Treffer")))
+            }else{
+                const recent=root.recentEnsembles.map(id=>templates.find(t=>(t.path || t.id)===id)).filter(t=>t)
+                const common=templates.filter(t=>typeof t.common==="number").sort((a,b)=>a.common-b.common)
+                found=recent.map(t=>named(t,qsTr("Zuletzt benutzt"))).concat(templates.filter(t=>t.path).map(t=>named(t,qsTr("Eigene Vorlagen"))),common.map(t=>named(t,qsTr("Häufig"))),templates.filter(t=>!t.path))
+            }
+            pick(0)
+            templateList.positionViewAtBeginning()
+        }
+        function pick(i) {
+            hit=Math.max(0,Math.min(found.length-1,i))
+            templateList.positionViewAtIndex(hit,ListView.Contain)
+            const meter=own.meter || "4/4"
+            if(scoreMeter.text===offered)scoreMeter.text=meter
+            offered=meter
+        }
         onOpened: {
-            template=0
-            templates=root.catalog("").templates.concat(root.ownTemplates())
-            root.warning="";scoreTitle.forceActiveFocus();scoreTitle.selectAll()
+            root.warning=""; scoreSearch.clear(); scoreAuthor.clear(); scorePickup.clear(); scoreTempo.clear()
+            offered="4/4"; load()
+            scoreSearch.forceActiveFocus()
         }
         onClosed: {root.warning="";area.forceActiveFocus()}
         function create() {
+            const chosen=own
+            if(!chosen.name){root.warning=qsTr("Keine Vorlage heißt so.");return}
             if(!/^[0-9]{1,4}$/.test(scoreCount.text)){root.warning=qsTr("Wähle 1 bis 1000 Takte.");return}
-            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,key:scoreKey.text,ensemble:templates[template].instruments || [],template:templates[template].path})){
+            if(root.send({op:"create",count:Number(scoreCount.text),meter:scoreMeter.text,title:scoreTitle.text,author:scoreAuthor.text,key:scoreKey.text,pickup:scorePickup.text,tempo:scoreTempo.text,ensemble:chosen.instruments || [],template:chosen.path})){
+                const id=chosen.path || chosen.id
+                root.recentEnsembles=[id].concat(root.recentEnsembles.filter(r=>r!==id)).slice(0,5)
                 root.resetPosition()
                 close()
             }
         }
-        contentItem:Column {
-            spacing:10
-            Text {text:qsTr("Neue Partitur"); color:root.ink; font.pixelSize:17;font.weight:Font.DemiBold}
-            Text {text:qsTr("Werktitel");color:root.muted}
-            FormField {id:scoreTitle;objectName:"scoreTitle";width:388;maximumLength:128;Accessible.name:qsTr("Werktitel");onAccepted:{scoreCount.forceActiveFocus();scoreCount.selectAll()}}
-            Row {
-                spacing:12
-                Column {
-                    spacing:6
-                    Text {text:qsTr("Takte   ·   1–1000");color:root.muted}
-                    FormField {id:scoreCount;objectName:"scoreCount";width:150;maximumLength:3;Accessible.name:qsTr("Anzahl Takte");onAccepted:{scoreMeter.forceActiveFocus();scoreMeter.selectAll()}}
-                }
-                Column {
-                    spacing:6
-                    Text {text:qsTr("Taktart");color:root.muted}
-                    FormField {id:scoreMeter;objectName:"scoreMeter";width:226;maximumLength:40;Accessible.name:qsTr("Taktart");onAccepted:newScore.create()}
-                }
+        component Entry: Column {
+            id: entry
+            property alias text: entryField.text
+            property alias longest: entryField.maximumLength
+            property string name
+            property string label
+            property string tip
+            enabled: true
+            opacity: enabled ? 1:0.4
+            longest:40
+            spacing:4
+            function clear() { entryField.clear() }
+            Text {text:entry.label;color:root.muted;font.pixelSize:12}
+            FormField {
+                id:entryField
+                objectName:entry.name; width:entry.width; height:34
+                Accessible.name:entry.label; onAccepted:newScore.create()
+                Text {x:10;anchors.verticalCenter:parent.verticalCenter;visible:!entryField.text;text:entry.tip;color:root.muted;font.pixelSize:13}
             }
+        }
+        contentItem:Item {
             Column {
-                spacing:6
-                Text {text:qsTr("Tonart   ·   z. B. Es-Dur oder fis-Moll");color:root.muted}
-                FormField {id:scoreKey;objectName:"scoreKey";width:388;maximumLength:30;Accessible.name:qsTr("Tonart");onAccepted:newScore.create()}
-            }
-            Row {
-                spacing:6
-                Text {text:qsTr("Besetzung");width:86;height:32;verticalAlignment:Text.AlignVCenter;color:root.muted}
-                Tool {
-                    objectName:"templateButton"
-                    text:(newScore.templates.length ? qsTr(newScore.templates[newScore.template].name):qsTr("Klavier"))+"  ▾"
-                    hint:qsTr("Vorlage wählen, weitere Instrumente folgen unter Besetzung")
-                    onClicked:templateMenu.open()
-                    Menu {
-                        id:templateMenu
-                        y:parent.height
-                        Instantiator {
-                            model:newScore.templates
-                            onObjectAdded:(index,item)=>templateMenu.insertItem(index,item)
-                            onObjectRemoved:(index,item)=>templateMenu.removeItem(item)
-                            delegate:MenuItem {
-                                required property int index
-                                required property var modelData
-                                text:(modelData.path ? modelData.name:qsTr(modelData.name))+(modelData.path ? qsTr("     eigene Vorlage"):"")
-                                onTriggered:newScore.template=index
-                            }
+                width:newScore.col; spacing:10
+                Text {text:qsTr("Neue Partitur"); color:root.ink; font.pixelSize:17;font.weight:Font.DemiBold}
+                FormField {
+                    id:scoreSearch
+                    objectName:"templateSearch"
+                    width:newScore.col; maximumLength:40; Accessible.name:qsTr("Vorlage suchen")
+                    onTextEdited:newScore.find()
+                    onAccepted:newScore.create()
+                    Keys.onUpPressed:newScore.pick(newScore.hit-1)
+                    Keys.onDownPressed:newScore.pick(newScore.hit+1)
+                    Text {x:10;anchors.verticalCenter:parent.verticalCenter;visible:!scoreSearch.text;text:qsTr("Vorlage suchen, z. B. Quartett");color:root.muted}
+                }
+                ListView {
+                    id:templateList
+                    objectName:"templateList"
+                    width:newScore.col; height:newScore.availableHeight-88; clip:true
+                    boundsBehavior:Flickable.StopAtBounds
+                    ScrollBar.vertical:ScrollBar {}
+                    model:newScore.found
+                    delegate:Item {
+                        id:preset
+                        required property int index
+                        required property var modelData
+                        readonly property bool leads: !index || newScore.found[index-1]?.group!==modelData.group
+                        width:newScore.col-12; height:leads ? 58:30
+                        Accessible.role:Accessible.ListItem; Accessible.name:modelData.name
+                        Text {visible:preset.leads;x:10;height:28;verticalAlignment:Text.AlignVCenter;text:preset.modelData.group;color:root.muted;font.pixelSize:12}
+                        Rectangle {
+                            y:preset.height-30; width:parent.width; height:30; radius:8
+                            color:preset.index===newScore.hit || presetArea.containsMouse ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
+                            Text {x:10;width:parent.width-20;elide:Text.ElideRight;anchors.verticalCenter:parent.verticalCenter;text:preset.modelData.name;color:root.ink;font.pixelSize:13}
+                            MouseArea {id:presetArea;anchors.fill:parent;hoverEnabled:true;onClicked:newScore.pick(preset.index);onDoubleClicked:newScore.create()}
                         }
                     }
                 }
-                Tool {
-                    readonly property var own: newScore.templates[newScore.template] || ({})
-                    objectName:"templateDiscard"
-                    visible:!!own.path; text:"×"; hint:qsTr("Eigene Vorlage in den Papierkorb legen")
-                    onClicked:{
-                        const name=own.name
-                        if(!velinBridge.discardTemplate(name))return
-                        newScore.template=0
-                        newScore.templates=root.catalog("").templates.concat(root.ownTemplates())
-                        root.warning=root.fill(qsTr("%1 liegt im Papierkorb."),name)
+            }
+            Column {
+                x:newScore.col+20; width:newScore.availableWidth-x; spacing:10
+                Row {
+                    width:parent.width
+                    Text {objectName:"templateName";width:parent.width-32;height:32;verticalAlignment:Text.AlignVCenter;elide:Text.ElideRight;text:newScore.own.name || qsTr("Keine Vorlage heißt so.");color:root.ink;font.pixelSize:15;font.weight:Font.DemiBold}
+                    Tool {
+                        objectName:"templateDiscard"
+                        visible:!!newScore.own.path; text:"×"; hint:qsTr("Eigene Vorlage in den Papierkorb legen")
+                        onClicked:{
+                            const name=newScore.own.name
+                            if(!velinBridge.discardTemplate(name))return
+                            newScore.load()
+                            root.warning=root.fill(qsTr("%1 liegt im Papierkorb."),name)
+                        }
                     }
                 }
+                Flickable {
+                    width:parent.width; height:newScore.availableHeight-318; clip:true
+                    contentHeight:partList.height; boundsBehavior:Flickable.StopAtBounds
+                    ScrollBar.vertical:ScrollBar {}
+                    Text {id:partList;objectName:"templateParts";width:parent.width-14;wrapMode:Text.Wrap;lineHeight:1.25;color:root.muted;font.pixelSize:13;text:newScore.seats(newScore.own.parts || [])}
+                }
+                Row {
+                    spacing:10
+                    Entry {id:scoreTitle;name:"scoreTitle";width:160;label:qsTr("Werktitel");longest:128}
+                    Entry {id:scoreAuthor;name:"scoreAuthor";width:160;label:qsTr("Komponist");longest:128}
+                }
+                Row {
+                    spacing:10
+                    Entry {id:scoreKey;enabled:!newScore.own.music;name:"scoreKey";width:160;label:qsTr("Tonart");tip:qsTr("z. B. fis-Moll")}
+                    Entry {id:scoreMeter;enabled:!newScore.own.music;name:"scoreMeter";width:160;label:qsTr("Taktart");tip:"7/8 2+2+3"}
+                }
+                Row {
+                    spacing:10
+                    Entry {id:scorePickup;enabled:!newScore.own.music;name:"scorePickup";width:103;label:qsTr("Auftakt");tip:qsTr("z. B. 1/4")}
+                    Entry {id:scoreTempo;enabled:!newScore.own.music;name:"scoreTempo";width:104;label:qsTr("Tempo");tip:qsTr("z. B. 96");longest:6}
+                    Entry {id:scoreCount;enabled:!newScore.own.music;name:"scoreCount";width:103;label:qsTr("Takte");longest:4}
+                }
+                Text {objectName:"newNotice";text:qsTr(root.warning) || (newScore.own.music ? qsTr("Diese Vorlage bringt Noten, Takte, Tonart und Tempo mit."):qsTr("Weitere Instrumente fügst du später unter Besetzung hinzu."));color:root.muted;font.pixelSize:12; width:parent.width; height:32; wrapMode:Text.Wrap}
+                Row {
+                    spacing:8
+                    Tool {objectName:"scoreCreate";text:qsTr("Erstellen");chosen:true;onClicked:newScore.create()}
+                    Tool {text:qsTr("Abbrechen");onClicked:newScore.close()}
+                }
             }
-            Text {text:qsTr(root.warning) || qsTr("Auch mit Zählgruppen, z. B. 7/8  2+2+3");color:root.muted; width:388; height:36; wrapMode:Text.Wrap}
-            Row {
-                spacing:8
-                Tool {text:qsTr("Erstellen");chosen:true;onClicked:newScore.create()}
-                Tool {text:qsTr("Abbrechen");onClicked:newScore.close()}
-            }
+        }
+        /// Namen in Partiturreihenfolge, gleiche Nachbarn mit ihrer Zahl.
+        function seats(parts) {
+            const all=[]
+            for(const name of parts){const last=all[all.length-1];if(last && last[0]===name)last[1]++;else all.push([name,1])}
+            return all.map(p=>p[1]>1 ? p[1]+" × "+p[0]:p[0]).join("\n")
         }
     }
     function ownTemplates() {
@@ -2603,6 +2680,9 @@ Window {
         property var found: []
         property int current: 0
         property int hit: 0
+        // Gezogenes Instrument und sein künftiger Platz.
+        property int carried: -1
+        property int landing: 0
         readonly property var part: rows[current] || {long:"",short:"",name:""}
         function refresh() {
             rows=JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments
@@ -2627,7 +2707,25 @@ Window {
             root.warning=root.fill(qsTr("%1 hinzugefügt."),part.name)
             search.selectAll()
         }
+        // Bespielte Zeile, die auf eine Entscheidung wartet.
+        property int leaving: -1
+        readonly property var heirs: leaving<0 ? []:rows.map((r,i)=>({index:i,name:r.name,kit:!r.range})).filter(r=>r.index!==leaving && r.kit===!rows[leaving].range)
+        function ask(i) { if(rows[i].bars && i!==leaving)leaving=i;else remove(i) }
+        /// Legt die Noten als eigene Stimmen in ein anderes Instrument.
+        function handOver(to) {
+            const name=rows[to].name, from=leaving, first=i=>root.frame.staves.findIndex(s=>s.instrument===i)
+            const list=[], last=root.stateData.bars.length-1
+            for(let k=0;k<rows[from].staves;++k){
+                const target=first(to)+Math.min(k,rows[to].staves-1)
+                list.push({op:"arrange",action:"merge",staff:target,lines:[target,first(from)+k],first:0,last:last,chords:false,double:false,clear:false,replace:true})
+            }
+            list.push({op:"ensemble",action:"remove",index:from})
+            const done=root.send({op:"each",list:list})
+            refresh()
+            if(done){leaving=-1;root.warning=root.fill(qsTr("Die Noten stehen jetzt bei %1."),name)}
+        }
         function remove(i) {
+            leaving=-1
             const row=rows[i]
             if(change({action:"remove",index:i}))root.warning=root.fill(qsTr("%1 entfernt%2"),row.name,(row.bars ? root.fill(qsTr(", mit Noten in %1%2"),row.bars,(row.bars===1 ? qsTr(" Takt."):qsTr(" Takten."))):"."))
         }
@@ -2655,7 +2753,7 @@ Window {
         onOpened: {
             root.stopPlayback()
             root.warning=""
-            search.clear()
+            search.clear(); leaving=-1; carried=-1
             current=root.line.instrument
             refresh(); find()
             search.forceActiveFocus()
@@ -2678,7 +2776,7 @@ Window {
             ListView {
                 id:parts
                 objectName:"ensembleParts"
-                width:448; height:Math.max(76,ensembleDialog.height-478); clip:true
+                width:448; height:Math.max(76,ensembleDialog.height-478-(ensembleDialog.leaving<0 ? 0:40)); clip:true
                 boundsBehavior:Flickable.StopAtBounds
                 ScrollBar.vertical:ScrollBar {}
                 model:ensembleDialog.rows
@@ -2690,7 +2788,7 @@ Window {
                     color:index===ensembleDialog.current ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
                     MouseArea { anchors.fill:parent; onClicked:ensembleDialog.select(partRow.index) }
                     Text {
-                        x:10; width:176; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight
+                        x:10; width:154; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight
                         text:partRow.modelData.name; color:root.ink; font.pixelSize:14
                     }
                     Text {
@@ -2702,10 +2800,51 @@ Window {
                         Tool {objectName:"keep"+partRow.index;visible:!!root.sheetPage.sparing;text:qsTr("immer");hint:root.fill(qsTr("Auch zeigen, wo %1 schweigt"),partRow.modelData.name);chosen:partRow.modelData.kept;onClicked:{root.send({op:"keep",index:partRow.index,on:!partRow.modelData.kept});ensembleDialog.refresh()}}
                         Tool {text:"↑";hint:root.fill(qsTr("%1 nach oben"),partRow.modelData.name);enabled:partRow.index>0;onClicked:ensembleDialog.move(partRow.index,partRow.index-1)}
                         Tool {text:"↓";hint:root.fill(qsTr("%1 nach unten"),partRow.modelData.name);enabled:partRow.index<ensembleDialog.rows.length-1;onClicked:ensembleDialog.move(partRow.index,partRow.index+1)}
-                        Tool {text:"×";hint:root.fill(qsTr("%1 entfernen"),partRow.modelData.name);enabled:ensembleDialog.rows.length>1;onClicked:ensembleDialog.remove(partRow.index)}
+                        Tool {text:"×";hint:root.fill(qsTr("%1 entfernen"),partRow.modelData.name);enabled:ensembleDialog.rows.length>1;onClicked:ensembleDialog.ask(partRow.index)}
+                    }
+                    // Ziehgriff: Das Instrument folgt dem Zeiger in ganzen Zeilen.
+                    Text {
+                        objectName:"grip"+partRow.index
+                        x:166; width:20; height:38; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter
+                        visible:ensembleDialog.rows.length>1; text:"≡"; color:root.muted; font.pixelSize:15
+                        Accessible.role:Accessible.Grip; Accessible.name:root.fill(qsTr("%1 verschieben"),partRow.modelData.name)
+                        MouseArea {
+                            anchors.fill:parent; cursorShape:Qt.SizeVerCursor; preventStealing:true
+                            onPressed:{ensembleDialog.select(partRow.index);ensembleDialog.carried=partRow.index;ensembleDialog.landing=partRow.index}
+                            onPositionChanged:mouse=>{const at=mapToItem(parts.contentItem,0,mouse.y).y;ensembleDialog.landing=Math.max(0,Math.min(ensembleDialog.rows.length-1,Math.floor(at/38)))}
+                            onReleased:{const from=ensembleDialog.carried,to=ensembleDialog.landing;ensembleDialog.carried=-1;if(from!==to)ensembleDialog.move(from,to)}
+                            onCanceled:ensembleDialog.carried=-1
+                        }
                     }
                 }
+                Rectangle {
+                    parent:parts.contentItem; visible:ensembleDialog.carried>=0 && ensembleDialog.landing!==ensembleDialog.carried
+                    x:4; width:428; height:2; color:root.ink
+                    y:(ensembleDialog.landing+(ensembleDialog.landing>ensembleDialog.carried ? 1:0))*38-1
+                }
             }
+            // Was mit den Noten einer Zeile geschieht, bevor sie geht.
+            Row {
+                visible:ensembleDialog.leaving>=0; spacing:4
+                Text {objectName:"leavingText";width:160;height:32;elide:Text.ElideRight;verticalAlignment:Text.AlignVCenter;color:root.ink;font.pixelSize:13;font.weight:Font.Medium;text:ensembleDialog.leaving<0 ? "":root.fill(ensembleDialog.rows[ensembleDialog.leaving].bars===1 ? qsTr("%1 spielt in 1 Takt."):qsTr("%1 spielt in %2 Takten."),ensembleDialog.rows[ensembleDialog.leaving].name,ensembleDialog.rows[ensembleDialog.leaving].bars)}
+                Tool {
+                    objectName:"leavingMove"; visible:ensembleDialog.heirs.length>0; text:qsTr("Übertragen")+"  ▾"; hint:qsTr("Noten in eine andere Zeile legen, dann entfernen"); onClicked:heirMenu.open()
+                    Menu {
+                        id:heirMenu
+                        y:parent.height
+                        Instantiator {
+                            model:ensembleDialog.heirs
+                            onObjectAdded:(index,item)=>heirMenu.insertItem(index,item)
+                            onObjectRemoved:(index,item)=>heirMenu.removeItem(item)
+                            delegate:MenuItem {required property var modelData;text:modelData.name;onTriggered:ensembleDialog.handOver(modelData.index)}
+                        }
+                    }
+                }
+                Tool {objectName:"leavingRemove";text:qsTr("Entfernen");hint:qsTr("Zeile mit ihren Noten entfernen");onClicked:ensembleDialog.remove(ensembleDialog.leaving)}
+                Tool {objectName:"leavingStay";text:qsTr("Abbrechen");onClicked:ensembleDialog.leaving=-1}
+            }
+            Shortcut {sequence:"Alt+Up";enabled:ensembleDialog.opened;onActivated:ensembleDialog.move(ensembleDialog.current,ensembleDialog.current-1)}
+            Shortcut {sequence:"Alt+Down";enabled:ensembleDialog.opened;onActivated:ensembleDialog.move(ensembleDialog.current,ensembleDialog.current+1)}
             Row {
                 spacing:8
                 FormField {id:partName;objectName:"partName";width:ensembleDialog.rows.length>1 ? 166:300;maximumLength:40;Accessible.name:qsTr("Name des Instruments");onEditingFinished:ensembleDialog.rename()}
@@ -3516,6 +3655,18 @@ Window {
     readonly property var tones: qsTr("C Cis D Es E F Fis G As A B H").split(" ")
     function hertz(value) { return root.fill(qsTr("%1 Hz"),(value/10).toString().replace(".",qsTr(","))) }
     function tune(change) { const done=send(Object.assign({op:"tuning"},change)); loadMixer(); return done }
+    // Eigene Stimmungen als Name und zwölf Zehntelcent über dem Grundton.
+    property var ownTunings: []
+    property var knownTunings: []
+    /// Alle Stimmungen, deren Name zum Text passt, eigene zuerst.
+    function tuningsFor(text) {
+        if(!knownTunings.length)knownTunings=JSON.parse(velinBridge.request('{"op":"tunings"}')).tunings
+        const wanted=text.trim().toLowerCase()
+        const fits=name=>name.toLowerCase().includes(wanted)
+        const own=ownTunings.filter(t=>fits(t.name)).map(t=>({id:"",name:t.name,cents:t.cents,group:qsTr("Eigene")}))
+        return own.concat(knownTunings.filter(t=>fits(t.name) || fits(t.english)).map(t=>({id:t.id,name:language==="en" ? t.english:t.name,cents:t.cents,group:t.id[0]==="w" ? qsTr("Westlich"):qsTr("Arabisch")})))
+    }
+    function useTuning(own) { return tune(own.id ? {preset:own.id}:{own:own.cents}) }
     // Kammerton, Temperatur und eigene Abweichungen in Cent.
     Popup {
         id: tuningPanel
@@ -3525,12 +3676,25 @@ Window {
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
-        onOpened: {root.warning="";root.loadMixer();tuningField.forceActiveFocus();tuningField.selectAll()}
+        onOpened: {root.warning="";tuningSearch.clear();tuningName.clear();find();root.loadMixer();tuningField.forceActiveFocus();tuningField.selectAll()}
         onClosed: area.forceActiveFocus()
+        property bool circle: false
+        property var found: []
+        function find() { found=root.tuningsFor(tuningSearch.text) }
+        // Eine Zahl in Cent oder ein Verhältnis zum Grundton wie 3/2.
         function store(index,text) {
-            const value=Math.round(parseFloat(text.replace(",","."))*10)
-            if(isNaN(value) || value===root.tuning.cents[index])return
+            const ratio=/^\s*(\d+(?:[.,]\d+)?)\s*[\/:]\s*(\d+(?:[.,]\d+)?)\s*$/.exec(text)
+            const number=s=>parseFloat(s.replace(",","."))
+            const cents=ratio ? 1200*Math.log2(number(ratio[1])/number(ratio[2]))-100*index:number(text)
+            const value=Math.round(cents*10)
+            if(!isFinite(value) || value===root.tuning.cents[index])return
             root.tune({own:root.tuning.cents.map((c,i)=>i===index ? value:c)})
+        }
+        function keep() {
+            const name=tuningName.text.trim()
+            if(!name)return
+            root.ownTunings=root.ownTunings.filter(t=>t.name!==name).concat([{name:name,cents:root.tuning.cents}])
+            tuningName.clear(); find()
         }
         contentItem: Column {
             spacing: 8
@@ -3549,6 +3713,16 @@ Window {
                     onEditingFinished: { const value=Math.round(parseFloat(text.replace(",","."))*10); if(value>0 && value!==root.tuning.reference)root.tune({reference:Math.min(65000,value)}); text=own }
                 }
                 Tool { objectName:"tuningMore"; y:3; text:"+"; hint:qsTr("Ein Hertz höher"); enabled:root.tuning.reference<4800; onClicked:root.tune({reference:Math.min(4800,root.tuning.reference+10)}) }
+                Text { width:66; height:38; leftPadding:12; verticalAlignment:Text.AlignVCenter; text:qsTr("Versatz"); color:root.ink; font.pixelSize:14 }
+                FormField {
+                    id: shiftField
+                    objectName: "tuningShift"
+                    width:76; maximumLength:10; horizontalAlignment:TextInput.AlignHCenter; Accessible.name:qsTr("Versatz aller Töne in Cent")
+                    readonly property string own: root.fill(qsTr("%1 Cent"),(root.tuning.shift/10).toString().replace(".",qsTr(",")))
+                    onOwnChanged: text=own
+                    Component.onCompleted: text=own
+                    onEditingFinished: { const value=Math.round(parseFloat(text.replace(",",".").replace("−","-"))*10); if(!isNaN(value) && value!==root.tuning.shift)root.tune({shift:Math.max(-32000,Math.min(32000,value))}); text=own }
+                }
             }
             Flow {
                 width:400; spacing:2
@@ -3556,7 +3730,37 @@ Window {
                     model: root.temperaments
                     delegate: Tool { required property var modelData; objectName:"temperament-"+modelData[0]; text:modelData[1]; chosen:root.tuning.temperament===modelData[0]; onClicked:root.tune({temperament:modelData[0]}) }
                 }
-                Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl änderst"); enabled:root.tuning.temperament==="own"; chosen:enabled }
+Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl änderst"); enabled:root.tuning.temperament==="own" && !root.tuning.preset; chosen:enabled }
+            }
+            FormField {
+                id: tuningSearch
+                objectName: "tuningSearch"
+                width:400; height:34; maximumLength:40; Accessible.name:qsTr("Stimmung suchen")
+                onTextEdited: tuningPanel.find()
+                onAccepted: if(tuningPanel.found.length)root.useTuning(tuningPanel.found[0]);else root.warning=root.fill(qsTr("Diese Stimmung kenne ich nicht: %1"),text)
+                Text { x:10; anchors.verticalCenter:parent.verticalCenter; visible:!tuningSearch.text; text:qsTr("71 weitere, z. B. Bach oder Rast"); color:root.muted; font.pixelSize:13 }
+            }
+            ListView {
+                id: tuningList
+                objectName: "tuningList"
+                width:400; height:112; clip:true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                model: tuningPanel.found
+                delegate: Rectangle {
+                    id: temper
+                    required property int index
+                    required property var modelData
+                    readonly property bool own: !modelData.id
+                    readonly property bool now: own ? !root.tuning.preset && root.tuning.temperament==="own" && modelData.cents.join()===root.tuning.cents.join():modelData.id===root.tuning.preset
+                    width:388; height:28; radius:8
+                    color: now || temperArea.containsMouse ? (root.dark ? "#363636":"#e8e8e8"):"transparent"
+                    Accessible.role: Accessible.ListItem; Accessible.name: modelData.name
+                    Text { x:10; width:270; elide:Text.ElideRight; anchors.verticalCenter:parent.verticalCenter; text:temper.modelData.name; color:root.ink; font.pixelSize:13; font.weight:temper.now ? Font.DemiBold:Font.Normal }
+                    Text { anchors.right:parent.right; anchors.rightMargin:temper.own ? 40:12; anchors.verticalCenter:parent.verticalCenter; text:temper.modelData.group; color:root.muted; font.pixelSize:12 }
+                    MouseArea { id:temperArea; anchors.fill:parent; hoverEnabled:true; onClicked:root.useTuning(temper.modelData) }
+                    Tool { visible:temper.own; anchors.right:parent.right; y:-2; text:"×"; hint:qsTr("Eigene Stimmung vergessen"); onClicked:{root.ownTunings=root.ownTunings.filter(t=>t.name!==temper.modelData.name);tuningPanel.find()} }
+                }
             }
             Flow {
                 width:400; spacing:0
@@ -3567,7 +3771,12 @@ Window {
                     delegate: Tool { required property int index; required property string modelData; objectName:"root-"+index; small:true; width:25; text:modelData; hint:root.fill(qsTr("Reinste Tonart auf %1"),modelData); chosen:root.tuning.root===index; onClicked:root.tune({root:index}) }
                 }
             }
-            Text { text:qsTr("Abweichung in Cent"); color:root.muted; font.pixelSize:12 }
+            Row {
+                spacing: 2
+                Text { width:200; height:28; verticalAlignment:Text.AlignVCenter; text:qsTr("Abweichung in Cent, auch als 3/2"); color:root.muted; font.pixelSize:12 }
+                Tool { objectName:"orderSteps"; small:true; text:qsTr("Halbtöne"); hint:qsTr("Töne der Reihe nach"); chosen:!tuningPanel.circle; onClicked:tuningPanel.circle=false }
+                Tool { objectName:"orderFifths"; small:true; text:qsTr("Quintenzirkel"); hint:qsTr("Töne in Quinten ab dem Grundton, der Klang bleibt"); chosen:tuningPanel.circle; onClicked:tuningPanel.circle=true }
+            }
             Grid {
                 columns:6; spacing:4
                 Repeater {
@@ -3575,21 +3784,32 @@ Window {
                     delegate: Column {
                         id: cell
                         required property int index
+                        readonly property int step: tuningPanel.circle ? index*7%12:index
                         spacing: 1
-                        Text { width:63; horizontalAlignment:Text.AlignHCenter; text:root.tones[(cell.index+root.tuning.root)%12]; color:root.muted; font.pixelSize:12 }
+                        Text { width:63; horizontalAlignment:Text.AlignHCenter; text:root.tones[(cell.step+root.tuning.root)%12]; color:root.muted; font.pixelSize:12 }
                         FormField {
-                            objectName: "cents-"+cell.index
-                            width:63; height:32; maximumLength:6; horizontalAlignment:TextInput.AlignHCenter
-                            Accessible.name: root.fill(qsTr("Abweichung von %1 in Cent"),root.tones[(cell.index+root.tuning.root)%12])
-                            readonly property string own: (root.tuning.cents[cell.index]/10).toString().replace(".",qsTr(","))
+                            objectName: "cents-"+cell.step
+                            width:63; height:32; maximumLength:9; horizontalAlignment:TextInput.AlignHCenter
+                            Accessible.name: root.fill(qsTr("Abweichung von %1 in Cent"),root.tones[(cell.step+root.tuning.root)%12])
+                            readonly property string own: (root.tuning.cents[cell.step]/10).toString().replace(".",qsTr(","))
                             onOwnChanged: text=own
                             Component.onCompleted: text=own
-                            onEditingFinished: {tuningPanel.store(cell.index,text);text=own}
+                            onEditingFinished: {tuningPanel.store(cell.step,text);text=own}
                         }
                     }
                 }
             }
-            Text { width:400; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:qsTr(root.warning) || qsTr("Gilt für die eingebauten Klänge und den Audioexport, ab dem nächsten Start der Wiedergabe. a′ trifft immer den Kammerton.") }
+            Row {
+                spacing: 6
+                FormField {
+                    id: tuningName
+                    objectName: "tuningName"
+                    width:290; height:32; maximumLength:40; Accessible.name:qsTr("Name der eigenen Stimmung"); onAccepted:tuningPanel.keep()
+                    Text { x:10; anchors.verticalCenter:parent.verticalCenter; visible:!tuningName.text; text:qsTr("Diese Tabelle merken als …"); color:root.muted; font.pixelSize:13 }
+                }
+                Tool { objectName:"tuningKeep"; text:qsTr("Merken"); enabled:!!tuningName.text.trim(); onClicked:tuningPanel.keep() }
+            }
+            Text { width:400; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:qsTr(root.warning) || qsTr("Gilt für die eingebauten Klänge und den Audioexport, ab dem nächsten Start der Wiedergabe. Ohne Versatz trifft a′ genau den Kammerton.") }
         }
     }
     // Linienzahl und Abstand einer Zeile, ab einem Takt oder für die Auswahl.
@@ -4580,16 +4800,17 @@ Window {
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
                 model: keysDialog.shown
-                section.property: "modelData.group"
-                section.delegate: Text { required property string section; height:30; verticalAlignment:Text.AlignBottom; bottomPadding:4; text:qsTr(section); color:root.muted; font.pixelSize:12; font.weight:Font.Medium }
                 delegate: Item {
                     id: keyRow
+                    required property int index
                     required property var modelData
+                    readonly property bool leads: !index || keysDialog.shown[index-1]?.group!==modelData.group
                     readonly property string key: root.keyOf(modelData.id)
-                    width: 514; height: 34
-                    Text { x:2; width:300; height:34; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:qsTr(keyRow.modelData.name); color:root.ink; font.pixelSize:14 }
+                    width: 514; height: leads ? 64:34
+                    Text { visible:keyRow.leads; x:2; height:30; verticalAlignment:Text.AlignBottom; bottomPadding:4; text:qsTr(keyRow.modelData.group); color:root.muted; font.pixelSize:12; font.weight:Font.Medium }
+                    Text { x:2; y:parent.height-34; width:300; height:34; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:qsTr(keyRow.modelData.name); color:root.ink; font.pixelSize:14 }
                     Row {
-                        anchors.right: parent.right
+                        anchors.right: parent.right; y: parent.height-34
                         Tool { visible:!root.keeps(keyRow.modelData.id); text:"↺"; hint:qsTr("Zurück auf die Vorgabe"); onClicked:{const owner=root.keyOwner(keyRow.modelData.key,keyRow.modelData.id);if(owner)keysDialog.clash={id:keyRow.modelData.id,key:keyRow.modelData.key,owner:owner};else root.assignKey(keyRow.modelData.id,keyRow.modelData.key)} }
                         Tool { visible:!!keyRow.key; text:"×"; hint:qsTr("Ohne Taste"); onClicked:root.assignKey(keyRow.modelData.id,"") }
                         Tool {
@@ -5080,13 +5301,14 @@ Window {
     Panel {
         id: templateDialog
         objectName: "templateDialog"
-        width: 420; height: 172
+        width: 420; height: 212
+        property bool music: false
         readonly property string path: velinBridge.templateFolder()+"/"+templateName.text.trim()+".velin"
         readonly property bool known: opened && velinBridge.existing([path]).length>0
         function store() {
             const name=templateName.text.trim()
             if(!name || /[\/:]/.test(name) || name.startsWith(".")){root.warning=qsTr("Gib der Vorlage einen Namen ohne / und :");return}
-            if(!root.send({op:"template",path:path}))return
+            if(!root.send({op:"template",path:path,music:music}))return
             root.warning=root.fill(qsTr("Vorlage „%1“ gesichert. Du findest sie unter Neu."),name)
             close()
         }
@@ -5095,7 +5317,12 @@ Window {
             spacing: 10
             Text { text:qsTr("Besetzung als Vorlage sichern"); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
             FormField { id:templateName; objectName:"templateName"; width:388; maximumLength:60; text:qsTr("Meine Besetzung"); Accessible.name:qsTr("Name der Vorlage"); onAccepted:templateDialog.store() }
-            Text { width:388; color:root.muted; font.pixelSize:12; text:qsTr(root.warning) || (templateDialog.known ? qsTr("Diese Vorlage gibt es schon, sie wird ersetzt."):qsTr("Ohne Noten, mit Namen, Klängen, Stimmen und Seite.")) }
+            Row {
+                spacing: 2
+                Tool { objectName:"templateBare"; text:qsTr("Ohne Noten"); hint:qsTr("Nur Besetzung, Namen, Klänge, Stimmen und Seite"); chosen:!templateDialog.music; onClicked:templateDialog.music=false }
+                Tool { objectName:"templateMusic"; text:qsTr("Mit Musik"); hint:qsTr("Auch alle Takte mit Noten, Tonart und Tempo"); chosen:templateDialog.music; onClicked:templateDialog.music=true }
+            }
+            Text { width:388; color:root.muted; font.pixelSize:12; text:qsTr(root.warning) || (templateDialog.known ? qsTr("Diese Vorlage gibt es schon, sie wird ersetzt."):templateDialog.music ? qsTr("Ein neues Werk beginnt mit allem, was jetzt dasteht."):qsTr("Ohne Noten, mit Namen, Klängen, Stimmen und Seite.")) }
             Row {
                 spacing: 8
                 Tool { objectName:"templateStore"; text:templateDialog.known ? qsTr("Ersetzen"):qsTr("Sichern"); chosen:true; onClicked:templateDialog.store() }
@@ -5849,13 +6076,14 @@ Window {
             if(!wanted)Qt.callLater(switchPanel.open)
             return
         }
-        const tuned=/^stimmung(?: +(\d{3}(?:[.,]\d)?)(?: *hz)?)?(?: +(\S+))?$/.exec(input)
+        const tuned=/^stimmung(?: +(\d{3}(?:[.,]\d)?)(?: *hz)?)?(?: +(.+))?$/.exec(input)
         if(tuned){
             const own=tuned[2] ? temperaments.find(t=>means(t[1],tuned[2]) || t[1].toLowerCase().startsWith(tuned[2])):null
-            if(tuned[2] && !own){warning=root.fill(qsTr("Diese Stimmung kenne ich nicht: %1"),tuned[2]);return}
-            if((tuned[1] || own) && !tune(Object.assign({},tuned[1] ? {reference:Math.round(parseFloat(tuned[1].replace(",","."))*10)}:{},own ? {temperament:own[0]}:{})))return
+            const other=tuned[2] && !own ? tuningsFor(tuned[2])[0]:null
+            if(tuned[2] && !own && !other){warning=root.fill(qsTr("Diese Stimmung kenne ich nicht: %1"),tuned[2]);return}
+            if((tuned[1] || own || other) && !tune(Object.assign({},tuned[1] ? {reference:Math.round(parseFloat(tuned[1].replace(",","."))*10)}:{},own ? {temperament:own[0]}:other ? (other.id ? {preset:other.id}:{own:other.cents}):{})))return
             commands.close()
-            if(!tuned[1] && !own)Qt.callLater(tuningPanel.open)
+            if(!tuned[1] && !own && !other)Qt.callLater(tuningPanel.open)
             return
         }
         const ruled=/^(?:noten)?linien(?: +(\d+))?$/.exec(input)

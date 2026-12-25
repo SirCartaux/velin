@@ -45,6 +45,10 @@ pub(super) struct Pitch {
     root: Option<u8>,
     /// Eigene Abweichungen in Zehntelcent, ab C.
     own: Option<[i16; 12]>,
+    /// Kennung einer fertigen Tabelle wie `w22`.
+    preset: Option<String>,
+    /// Versatz aller Töne in Zehntelcent.
+    shift: Option<i16>,
 }
 const TEMPERAMENTS: [(&str, Temperament); 7] = [
     ("equal", Temperament::Equal),
@@ -64,11 +68,16 @@ pub(super) fn tune(session: &mut DocumentSession, wish: &Pitch) -> Result<()> {
         let own = TEMPERAMENTS.iter().find(|t| t.0 == name);
         new.temperament = own.ok_or("Diese Stimmung gibt es nicht.")?.1;
     }
+    new.shift = wish.shift.unwrap_or(new.shift);
+    if let Some(id) = &wish.preset {
+        let own = velin_tuning::PRESETS.iter().find(|p| p.id == id);
+        new.temperament = Temperament::Own(own.ok_or("Diese Stimmung gibt es nicht.")?.steps);
+    }
     if let Some(own) = wish.own {
         new.temperament = Temperament::Own(own);
     }
     if !new.is_valid() {
-        return Err("Der Kammerton liegt zwischen 380 und 480 Hz, eigene Abweichungen höchstens bei 100 Cent.".into());
+        return Err("Der Kammerton liegt zwischen 380 und 480 Hz, eigene Abweichungen und der Versatz höchstens bei 100 Cent.".into());
     }
     let new = Some(new).filter(|t| *t != Tuning::default());
     if new != old {
@@ -80,8 +89,17 @@ fn tuning(own: Option<Tuning>) -> Value {
     let own = own.unwrap_or_default();
     let name = TEMPERAMENTS.iter().find(|t| t.1 == own.temperament);
     let cents = velin_tuning::cents(own.temperament);
+    let preset = velin_tuning::PRESETS.iter();
+    let mut preset = preset.filter(|p| own.temperament == Temperament::Own(p.steps));
     json!({"reference":own.reference,"temperament":name.map_or("own", |t| t.0),"root":own.root,
+        "preset":preset.next().map_or("", |p| p.id),"shift":own.shift,
         "cents":cents.map(|c| (c * 10.).round() as i64)})
+}
+/// Alle fertigen Tabellen mit ihren Namen.
+pub(super) fn tunings() -> Value {
+    let all = velin_tuning::PRESETS.iter();
+    let all = all.map(|p| json!({"id":p.id,"name":p.names.0,"english":p.names.1,"cents":p.steps}));
+    json!({"tunings":all.collect::<Vec<_>>()})
 }
 /// Abweichung der zwölf Töne in Halbtönen, sonst gleichstufig bei 440 Hz.
 pub(super) fn offsets(tuning: Option<Tuning>) -> [f64; 12] {

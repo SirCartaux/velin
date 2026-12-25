@@ -32,6 +32,13 @@ pub struct Tuning {
     /// Grundton der Stimmung als Halbton über C.
     #[serde(default)]
     pub root: u8,
+    /// Versatz aller Töne in Zehntelcent, nach dem Abgleich auf das A.
+    #[serde(default, skip_serializing_if = "level")]
+    pub shift: i16,
+}
+#[allow(clippy::trivially_copy_pass_by_ref)]
+const fn level(shift: &i16) -> bool {
+    *shift == 0
 }
 impl Default for Tuning {
     fn default() -> Self {
@@ -39,6 +46,7 @@ impl Default for Tuning {
             reference: 4400,
             temperament: Temperament::Equal,
             root: 0,
+            shift: 0,
         }
     }
 }
@@ -51,6 +59,7 @@ impl Tuning {
         self.reference >= Self::RANGE.0
             && self.reference <= Self::RANGE.1
             && self.root < 12
+            && self.shift.unsigned_abs() <= 1000
             && !matches!(self.temperament, Temperament::Own(list) if !small(list))
     }
 }

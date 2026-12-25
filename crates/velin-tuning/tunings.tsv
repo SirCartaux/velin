@@ -1,0 +1,72 @@
+id	name	english	fifths
+w01	Gleichstufig	Equal	0 0 0 0 0 0 0 0 0 0 0 0
+w02	Rein für I, IV und V	Pure I-IV-V	0 20 39 -156 -137 -117 -98 -78 137 156 176 -20
+w03	Rein für I, II und V	Pure I-II-V	0 20 39 59 -137 -117 -98 -78 0 156 176 196
+w04	Pythagoreisch	Pythagorean	0 20 39 59 78 98 117 137 156 -59 -39 -20
+w05	Aaron	Aaron	0 -35 -70 -105 -140 -175 -210 -245 -280 -315 -350 -385
+w06	Silberman	Silberman	0 -17 -33 -50 -67 -83 -100 -117 -133 -150 -167 -183
+w07	Salinas	Salinas	0 -53 -107 -160 -213 -267 -320 -373 -427 -480 -533 -587
+w08	Kirnberger III	Kirnberger III	0 -34 -68 -103 -137 -117 -98 -98 -78 -59 -39 -20
+w09	Vallotti	Vallotti	0 -20 -39 -59 -78 -98 -78 -59 -39 -20 0 20
+w10	Werckmeister III	Werckmeister III	0 -39 -78 -117 -98 -78 -117 -98 -78 -59 -39 -20
+w11	Marpurg	Marpurg	0 20 40 60 0 20 40 60 0 20 40 60
+w12	Rein, gerundet	Just	0 20 40 -160 -140 -120 -100 -300 -280 160 180 -20
+w13	Rein, kleine Verhältnisse	Just Small Ratios	0 20 39 -156 -137 -117 -175 194 137 156 -669 -20
+w14	Rein, kleine Septimterz	Just Septimal m3	0 20 39 -156 -137 -506 -175 283 137 -331 -669 -20
+w15	Rein, große Septimterz	Just Septimal M3	0 20 39 -156 351 -506 -175 283 137 -331 -669 -20
+w16	Mittlerer Halbton	Mean semitone	0 -35 -70 -105 -140 35 0 -35 -70 -105 -140 -175
+w17	Grammateus	Grammateus	0 20 40 60 80 100 120 20 40 60 80 100
+w18	Französisch	French	0 -25 -50 -75 -100 -125 -130 -130 -110 -60 -15 25
+w19	Tempérament ordinaire	Tempérament Ordinaire	0 -35 -70 -105 -140 -175 -182 -190 -170 -105 -35 35
+w20	Rameau	Rameau	0 -34 -68 -103 -137 -171 -152 -132 -112 -22 68 34
+w21	Französisch, 17. Jahrhundert	Irr Fr 17e	-170 -110 -60 -90 -120 -150 -180 -210 -240 -270 -300 -330
+w22	Bach/Lehman	Bach/Lehman	-59 -79 -98 -118 -137 -118 -98 -79 -79 -79 -79 -39
+w23	Lehman	Lehman	0 -16 -33 -49 -65 -46 -26 -7 -5 -5 -3 16
+w24	Prinz	Prinz	0 -34 -68 -103 -137 -117 -117 -98 -78 -59 -39 -20
+w25	Neidhardt für eine kleine Stadt	Neidhardt (Kleine Stadt)	0 -20 -39 -59 -78 -78 -78 -59 -39 -39 -39 -20
+w26	Viktorianisch (1885)	Victorian (1885)	0 0 -20 -50 -70 -60 -50 -40 -30 -20 -10 0
+w27	Mitteltönig 1/4 Komma	Meantone 1/4-comma	0 -35 -69 -103 -137 -171 -206 -240 -274 102 68 34
+w28	Mitteltönig 1/4 Komma, 5 ♭	Meantone (1/4) 5 flats	0 -35 -69 -103 -137 -171 205 171 137 102 68 34
+w29	Mitteltönig 1/4 Komma, 5 ♯	Meantone (1/4) 5 sharps	0 -35 -69 -103 -137 -171 -206 -240 -274 -308 -343 34
+w30	Mitteltönig 1/4 Komma, 7 ♭	Meantone (1/4) 7 flats	0 -34 -68 -103 274 240 205 171 137 103 68 34
+w31	Mitteltönig 1/4 Komma, 7 ♯	Meantone (1/4) 7 sharps	411 -34 -68 -103 -137 -171 -205 -240 -274 -308 -342 -376
+w32	Mitteltönig 1/5 Komma	Meantone 1/5-comma	0 -23 -47 -70 -93 -117 -140 -164 -187 71 47 24
+w33	Mitteltönig 1/6 Komma	Meantone 1/6-comma	0 -16 -33 -49 -65 -82 -98 -114 -130 49 32 16
+w34	Werckmeister III, gerundet	Werckmeister III (rounded)	0 -39 -78 -117 -97 -78 -117 -97 -78 -58 -39 -19
+w35	Kirnberger III, gerundet	Kirnberger III (rounded)	0 -35 -69 -103 -137 -118 -98 -98 -79 -59 -39 -20
+w36	Young I	Young I	0 -21 -42 -63 -83 -82 -81 -61 -42 -22 -2 -1
+w37	Young II	Young II	0 -20 -39 -59 -78 -98 -117 -98 -78 -59 -39 -20
+w38	Kellner	Kellner	0 -27 -55 -82 -109 -137 -117 -98 -78 -59 -39 -20
+w39	Einfache Verhältnisse	Simple Ratios	0 20 312 -156 -137 -283 -175 386 137 156 -312 -20
+w40	Andere Verhältnisse	Alternate Ratios	0 20 39 -156 -137 -117 175 283 137 156 176 -20
+w41	Fernando Martin 1/45 Komma	Fernando Martin 1/45 comma	0 -27 -50 -66 -78 -85 -86 -82 -73 -59 -39 -20
+w42	Rein: C Cm Des Dm Es Esm Em F Fm As Am B	Pure: C Cm D♭ Dm E♭ E♭m Em F Fm A♭ Am B♭	0 20 -176 -156 -137 -117 313 117 137 156 176 -20
+w43	Rein: C Cm Cism D Dm E Em F Fism A Am B	Pure: C Cm C♯m D Dm E Em F F♯m A Am B♭	0 20 -176 -156 -137 -117 -313 -293 -274 156 -39 -20
+w44	Rein: C Cm Des D Dm Em F Fm As Am B Bm	Pure: C Cm D♭ D Dm Em F Fm A♭ Am B♭ B♭m	0 20 -176 -156 -137 -117 -313 117 137 156 -39 -20
+w45	Rein: C Cm Des Es Em F Fm G Gm As Am Hm	Pure: C Cm D♭ E♭ Em F Fm G Gm A♭ Am Bm	0 20 39 -156 -137 -117 -98 117 137 156 176 -20
+w46	Rein: C Cm D Dm Es Em Fism G Gm As B Hm	Pure: C Cm D Dm E♭ Em F♯m G Gm A♭ B♭ Bm	0 20 39 59 -137 -117 -98 -78 137 156 176 196
+w47	Rein: C D Esm E Em Fis Fism G Gism Bm H Hm	Pure: C D E♭m E Em F♯ F♯m G G♯m B♭m B Bm	0 20 39 59 -137 -117 -98 -78 -274 -254 -235 -215
+a01	Melodisch 1 ♯ 2 ♭	Melodic 1♯ 2♭	0 20 39 59 78 98 -98 -78 -78 -59 -39 -20
+a02	Harmonisch 1 ♯ 2 ♭	Harmonic 1♯ 2♭	0 20 39 -156 -137 -117 -98 117 137 156 176 -20
+a03	Rast, Sikah	Rast, Sikah	0 20 39 59 -352 -332 -98 -78 -78 -254 -39 -20
+a04	Suznak, Huzam	Suznak, Huzam	0 20 39 59 -352 -117 -98 -78 137 -59 -39 -20
+a05	Nayruz	Nayruz	0 20 39 -371 -352 98 -98 -78 -78 -59 -39 -20
+a06	Bayati, Kurd, Huseyni	Bayati, Kurd, Huseyni	0 20 39 59 -567 -547 -98 -78 137 -59 -39 -20
+a07	Qarjighar	Qarjighar	0 20 39 59 -567 -117 -98 -78 137 -59 -39 -20
+a08	Saba, Basta Nikar, Zanjaran	Saba, Basta Nikar, Zanjaran	0 20 39 -156 -137 -332 98 117 137 433 -39 -20
+a09	Hijaz, Nikriz	Hijaz, Nikriz	0 20 39 59 -137 -332 -98 -78 137 156 -39 -20
+a10	Nawa'athar, Shad Araban	Nawa'athar, Shad Araban	0 20 39 59 -137 -117 -98 117 137 156 -39 -20
+a11	Shehnaz	Shehnaz	0 20 39 59 -137 -117 -98 -78 137 156 176 -20
+a12	Nahawand, Hijaz Kar	Nahawand, Hijaz Kar	0 20 39 59 -137 -117 -98 117 137 -59 -39 -20
+a13	Nahawand, Hijaz Kar Kurd	Nahawand, Hijaz Kar Kurd	0 20 39 59 78 98 -98 -78 -78 -59 -39 -20
+a14	Iraq, Yekah, Nawa	Iraq, Yekah, Nawa	0 20 39 59 -567 -332 -313 -78 137 -59 -39 -20
+a15	Farahnak, Yekah, Nawa	Farahnak, Yekah, Nawa	0 20 39 59 78 -332 -313 -293 137 -59 -39 -20
+a16	Jiharkah	Jiharkah	0 20 39 -156 -352 -117 98 117 137 -59 -39 -20
+a17	Ajam Ashyran, Shawq Afza	Ajam Ashyran, Shawq Afza	0 20 -176 -156 78 98 98 117 -78 -59 -39 -20
+a18	Hisar	Hisar	0 20 39 59 78 98 -98 -78 -78 433 176 196
+a19	Nishaburek (Rast auf D und A)	Nishaburek (Rast in D & A)	0 20 39 59 78 98 -313 -293 137 -59 -39 -20
+a20	Nishaburek (Rast auf D, Bayati auf A)	Nishaburek (Rast in D, Bayati in A)	0 20 39 59 78 -547 -313 -293 137 -59 -39 -20
+a21	Saba Zamzam	Saba Zamzam	0 20 39 -156 -137 -332 98 117 137 -59 -39 -20
+a22	Rakb	Rakb	0 20 39 -156 -137 -332 589 117 137 433 -39 -20
+a23	Sikah Baladi	Sikah Baladi	0 20 39 59 -352 -332 -98 394 414 -254 -39 -20
+a24	Iraq (Kadenz)	Iraq (Cadence)	0 20 39 59 -567 -332 -313 -78 137 -59 -235 -20

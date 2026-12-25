@@ -170,6 +170,14 @@ enum Request {
         /// Datei einer eigenen Vorlage, sie bestimmt dann die Besetzung.
         #[serde(default)]
         template: Option<PathBuf>,
+        #[serde(default)]
+        author: String,
+        /// Länge des Auftakts wie `1/4`, leer ohne.
+        #[serde(default)]
+        pickup: String,
+        /// Tempo in Schlägen je Minute, leer ohne Angabe.
+        #[serde(default)]
+        tempo: String,
     },
     /// Verteilt eine Zeile oder fasst mehrere zusammen.
     Arrange(arrange::Arrange),
@@ -244,6 +252,9 @@ enum Request {
     /// Sichert die Besetzung ohne Noten als Vorlage.
     Template {
         path: PathBuf,
+        /// Mit allen Noten.
+        #[serde(default)]
+        music: bool,
     },
     /// Vorlagen eines Ordners.
     Templates {
@@ -446,6 +457,8 @@ enum Request {
     Tuning(mixer::Pitch),
     /// Züge des Mischers, ihre Spitzenwerte und eine Änderung.
     Mixer,
+    /// Alle fertigen Stimmungen.
+    Tunings,
     Meters,
     Mix(mixer::Change),
     /// Effekte eines Kanalzugs.
@@ -654,18 +667,34 @@ impl Editor {
         if title.chars().count() > 128 || title.chars().any(char::is_control) {
             return Err("Ungültiger Titel".into());
         }
-        let mut session = DocumentSession::new(ensemble::compose(
+        let meter = meter::parse(meter)?;
+        let mut document = ensemble::compose(
             count,
-            &meter::parse(meter)?,
+            &meter,
             if title.is_empty() {
                 "Ohne Titel"
             } else {
                 title
             },
             ensemble,
-        )?)?;
+        )?;
+        // Freie Musik hat weder Taktart noch Taktstriche.
+        if meter.face().is_some_and(str::is_empty) {
+            for bar in &mut document.scores[0].measures {
+                bar.set_right_barline(Barline::None);
+            }
+        }
+        let mut session = DocumentSession::new(document)?;
+        let tabs = ensemble.iter().map(|s| velin_instruments::Seat::read(s));
+        let tabs = tabs.enumerate().filter(|(_, s)| s.tab).map(|s| s.0);
+        let tabs: Vec<_> = tabs.collect();
         session.mark_saved();
-        Ok(Self::around(session, None))
+        let mut own = Self::around(session, None);
+        for index in tabs {
+            let step = json!({"op":"ensemble","action":"couple","index":index,"tab":true});
+            own.edit(serde_json::from_value(step)?)?;
+        }
+        Ok(own)
     }
     fn replace(&mut self, mut other: Self) {
         other.clipboard = self.clipboard.take();
@@ -707,6 +736,7 @@ impl Editor {
             | Request::Midi { .. }
             | Request::Folder { .. }
             | Request::Mixer
+            | Request::Tunings
             | Request::Voices { .. }
             | Request::Soundfont { .. }
             | Request::Recorded { .. }
@@ -787,15 +817,21 @@ impl Editor {
                 key,
                 mut ensemble,
                 template,
+                author,
+                pickup,
+                tempo,
             } => {
                 if ensemble.is_empty() {
                     ensemble.push("piano".to_owned());
                 }
                 let mut created = Self::create(count, &meter, &title, &ensemble)?;
-                if let Some(path) = template {
-                    created.session = files::from_template(&path, created.session.document())?;
+                if let Some(path) = &template {
+                    created.session = files::from_template(path, created.session.document())?;
                 }
-                if !key.trim().is_empty() {
+                // Mit Musik gelten Tonart, Takte und Tempo der Vorlage.
+                let music = template.as_deref().map(files::brings_music).transpose()?;
+                let music = music.unwrap_or(false);
+                if !key.trim().is_empty() && !music {
                     let signatures = vec![key::parse(&key)?; count];
                     let score = &created.session.document().scores[0];
                     let command = velin_command::SetKeyCommand::plan(score, 0, &signatures)?;
@@ -806,8 +842,30 @@ impl Editor {
                         &mut Default::default(),
                     )?;
                     created.session = DocumentSession::new(document)?;
-                    created.session.mark_saved();
                 }
+                let mut steps = Vec::new();
+                if !author.trim().is_empty() {
+                    let title = &created.session.document().metadata.title;
+                    steps.push(json!({"op":"credits","title":title,"author":author}));
+                }
+                if !tempo.trim().is_empty() && !music {
+                    let bpm = tempo.trim().replace(',', ".");
+                    if bpm.parse::<f64>().is_err() {
+                        return Err("Das Tempo ist eine Zahl, etwa 96.".into());
+                    }
+                    let text = format!("tempo {bpm}");
+                    steps.push(json!({"op":"expression","staff":0,"slot":0,"text":text}));
+                }
+                if !pickup.trim().is_empty() && !music {
+                    steps.push(json!({"op":"pickup","text":pickup}));
+                }
+                for step in steps {
+                    created.edit(serde_json::from_value(step)?)?;
+                }
+                // Ein neues Stück beginnt ohne Schritte zum Widerrufen.
+                let document = created.session.document().clone();
+                created.session = DocumentSession::new(document)?;
+                created.session.mark_saved();
                 self.replace(created);
             }
             Request::Extend { after, count } => {
@@ -1110,8 +1168,8 @@ impl Editor {
             }
             Request::About => files::details(&self.session.document().metadata),
             Request::Versions => files::versions(self.file.as_ref().map(|f| f.0.as_path())),
-            Request::Template { path } => {
-                self.template(&path)?;
+            Request::Template { path, music } => {
+                self.template(&path, music)?;
                 Value::Null
             }
             Request::Templates { path } => files::templates(&path),
@@ -1168,6 +1226,7 @@ impl Editor {
                 Value::Null
             }
             Request::Mixer => self.mixer()?,
+            Request::Tunings => mixer::tunings(),
             Request::Meters => self.meters(),
             Request::Mix(change) if change.live => {
                 self.mix(&change)?;

@@ -1492,6 +1492,25 @@ fn ms323_two_works_from_one_template_stay_apart() {
         own
     };
     let (mut one, mut two) = (start("Eins", 2), start("Zwei", 7));
+    // „Mit Musik“ bringt auch Noten, Takte und Tonart mit, aber nicht den Titel.
+    let full = folder.file("Vorlagen/Mit Musik.velin");
+    ok(&mut e, json!({"op":"template","path":full,"music":true}));
+    let mut own = Editor::new().unwrap();
+    let state = ok(
+        &mut own,
+        json!({"op":"create","count":9,"meter":"5/4","title":"Drei","key":"D-Dur","template":full}),
+    );
+    assert_eq!(state["title"], "Drei");
+    assert_eq!(state["bars"].as_array().unwrap().len(), 3);
+    assert_eq!(events(&mut own, 0), events(&mut e, 0));
+    assert_eq!(state["undo"], false);
+    let list = ok(
+        &mut e,
+        json!({"op":"templates","path":folder.file("Vorlagen")}),
+    );
+    assert_eq!(list["templates"][1]["music"], true);
+    let about = ok(&mut own, json!({"op":"about"}));
+    assert_eq!(about["fields"], json!([]));
     let id = |e: &Editor| e.session.document().id();
     assert_ne!(id(&one), id(&two));
     let before = std::fs::read(&path).unwrap();

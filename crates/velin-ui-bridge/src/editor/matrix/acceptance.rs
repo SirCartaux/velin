@@ -299,6 +299,63 @@ fn nt14_werckmeister_raises_c_and_keeps_a() {
     let equal = 440. * 2_f64.powf(3. / 12.);
     assert!((cents(hertz(&mut e, 7), equal) - 11.73).abs() < 0.3);
 }
+/// Jede der 71 Tabellen klingt messbar mit ihrem größten Ausschlag, das A
+/// bleibt beim Kammerton.
+#[test]
+fn every_reference_tuning_is_heard() {
+    let mut e = new(1, "4/4", &["violin"]);
+    // Ein Ton je Stufe ab C, in Stufen und Halbtönen über dem C der Mitte.
+    let named = [
+        (0, 0),
+        (0, 1),
+        (1, 0),
+        (2, -1),
+        (2, 0),
+        (3, 0),
+        (3, 1),
+        (4, 0),
+        (4, 1),
+        (5, 0),
+        (6, -1),
+        (6, 0),
+    ];
+    for preset in velin_tuning::PRESETS.iter() {
+        ok(&mut e, json!({"op":"tuning","preset":preset.id}));
+        let known = ok(&mut e, json!({"op":"mixer"}));
+        let steps = preset.steps.map(|s| s - preset.steps[9]);
+        let far = (0..12).max_by_key(|i| steps[*i].unsigned_abs()).unwrap();
+        // Das erste Profil gleicher Werte steht für alle.
+        let shown = known["tuning"]["preset"].as_str().unwrap();
+        let shown = velin_tuning::PRESETS.iter().find(|p| p.id == shown);
+        if preset.id != "w01" {
+            assert_eq!(shown.unwrap().steps, preset.steps, "{}", preset.id);
+        }
+        let (pitch, alter) = named[far];
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":0,"pitch":pitch + 7,"alter":alter,"length":0}),
+        );
+        let mut player = e.player(0, 0.5, None, true, Guests::default()).unwrap();
+        let mut sound = vec![0.; 2 * 48_000];
+        player.render(&mut sound);
+        ok(&mut e, json!({"op":"undo"}));
+        let left: Vec<f32> = sound.iter().step_by(2).copied().collect();
+        let zero = |i: usize| {
+            let (a, b) = (f64::from(left[i]), f64::from(left[i + 1]));
+            (a <= 0. && b > 0.).then(|| i as f64 - a / (b - a))
+        };
+        let all: Vec<_> = (4800..47_000).filter_map(zero).collect();
+        let hertz = 48_000. * (all.len() - 1) as f64 / (all[all.len() - 1] - all[0]);
+        let equal = 440. * 2_f64.powf((far as f64 + 3.) / 12.);
+        let heard = 1200. * (hertz / equal).log2();
+        let wanted = f64::from(steps[far]) / 10.;
+        assert!(
+            (heard - wanted).abs() < 0.6,
+            "{}: {heard} statt {wanted}",
+            preset.id
+        );
+    }
+}
 #[test]
 fn nt15_an_octave_line_shifts_old_and_new_heads() {
     let mut e = new(1, "4/4", &["piano"]);

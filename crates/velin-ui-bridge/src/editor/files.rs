@@ -119,10 +119,40 @@ fn blank(source: &Document, frame: &Document) -> Result<Document> {
     doc.validate()?;
     Ok(doc)
 }
+/// Merkmal einer Vorlage, die ihre Noten mitbringt.
+const MUSIC: (&str, &str) = ("velin-vorlage", "musik");
+/// Ob eine Datei eine Vorlage mit Musik ist.
+fn musical(doc: &Document) -> bool {
+    let mut fields = doc.metadata.fields.iter();
+    fields.any(|f| (&*f.name, &*f.value) == MUSIC)
+}
+/// Alles aus `source` außer Kennung, Titel und Dateien.
+fn whole(source: &Document, title: &str) -> Result<Document> {
+    let mut doc = Document::new(id()?, source.metadata.clone());
+    title.clone_into(&mut doc.metadata.title);
+    doc.metadata.fields.retain(|f| f.name != MUSIC.0);
+    doc.styles.clone_from(&source.styles);
+    doc.style = source.style;
+    doc.master_view = source.master_view;
+    doc.mixer = source.mixer.clone();
+    doc.resources.clone_from(&source.resources);
+    doc.scores.clone_from(&source.scores);
+    doc.views.clone_from(&source.views);
+    doc.validate()?;
+    Ok(doc)
+}
+/// Ob diese Vorlage Noten mitbringt.
+pub(super) fn brings_music(path: &Path) -> Result<bool> {
+    Ok(musical(&velin_format::read_velin(path)?.document))
+}
 /// Neues Werk aus einer Vorlage. Es kennt weder deren Datei noch Kennung.
 pub(super) fn from_template(path: &Path, frame: &Document) -> Result<DocumentSession> {
     let source = velin_format::read_velin(path)?.document;
-    let mut session = DocumentSession::new(blank(&source, frame)?)?;
+    let own = match musical(&source) {
+        true => whole(&source, &frame.metadata.title)?,
+        false => blank(&source, frame)?,
+    };
+    let mut session = DocumentSession::new(own)?;
     session.mark_saved();
     Ok(session)
 }
@@ -137,7 +167,7 @@ pub(super) fn templates(folder: &Path) -> Value {
             let name = path.file_stem()?.to_string_lossy().into_owned();
             let parts = doc.scores.first()?.instruments.iter();
             let parts: Vec<_> = parts.map(|i| i.long_name.clone()).collect();
-            let entry = json!({"name": name, "path": path, "parts": parts});
+            let entry = json!({"name": name, "path": path, "parts": parts, "music": musical(&doc)});
             Some((name.to_lowercase(), entry))
         })
         .collect();
@@ -190,9 +220,17 @@ impl Editor {
         Ok(())
     }
     /// Sichert die Besetzung als Vorlage, ein gleicher Name wird ersetzt.
-    pub(super) fn template(&self, path: &Path) -> Result<()> {
+    pub(super) fn template(&self, path: &Path, music: bool) -> Result<()> {
         let frame = Self::create(4, "4/4", "Ohne Titel", &["piano".to_owned()])?;
-        let doc = blank(self.session.document(), frame.session.document())?;
+        let doc = if music {
+            let source = self.session.document();
+            let mut doc = whole(source, &source.metadata.title)?;
+            let (name, value) = (MUSIC.0.to_owned(), MUSIC.1.to_owned());
+            doc.metadata.fields.push(MetadataField { name, value });
+            doc
+        } else {
+            blank(self.session.document(), frame.session.document())?
+        };
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder)?;
         }

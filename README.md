@@ -4,7 +4,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 
 | Bedienung | Wirkung |
 |---|---|
-| Neu oder ⌘N | Titel, Anzahl der Takte, Taktart und Besetzung wählen. Vorlagen reichen vom Klavier bis zum Streichorchester. Eingabe springt zum nächsten Feld. |
+| Neu oder ⌘N | Vorlage suchen oder mit ↑ ↓ wählen, Eingabe legt das Stück sofort an. 42 Vorlagen vom leeren Notenblatt bis zum Sinfonieorchester, die letzten fünf stehen oben. Tab führt zu Titel, Komponist, Tonart, Taktart, Auftakt, Tempo und Taktzahl. |
 | „Besetzung“ unten rechts oder `/besetzung` | Instrument suchen (z. B. „Bratsche“ oder „Bb Clarinet“) und mit Eingabe hinzufügen. Es landet an seinem üblichen Platz. ↑ ↓ × ordnen und entfernen, die Felder ändern Lang- und Kurznamen. Jede Änderung ist ein Schritt für ⌘Z. |
 | Takte unten rechts | Takte einfügen, am Ende anhängen oder einen leeren Takt ab Takt 2 entfernen. |
 | / und dann `+12 takte` | 12 Takte nach dem aktuellen Takt in derselben Taktart einfügen. ⌘Z nimmt alle 12 auf einmal zurück. |
@@ -180,7 +180,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/instrumentwechsel Piccolo`, Menü „Takte“ → „Instrument wechseln …“ | Ab dem gewählten Takt spielt die Zeile ein anderes Instrument. Die Noten klingen gleich hoch, Schreibweise, Umfang und Klang folgen dem neuen Instrument. Doppelklick auf den Namen ändert, Löschen entfernt. In Takt 1 tauscht das ganze Stück. |
 | `pizz.`, `arco`, `con sord.`, `senza sord.` und deutsche Formen als Text | Ändern den Klang ab ihrer Stelle, auch beim Einstieg mittendrin. |
 | „Eigenschaften“ → „Gedruckt“, „Klingt“ | Druck und Wirkung einer solchen Angabe getrennt abschalten. Ohne Druck bleibt sie am Bildschirm blass sichtbar. |
-| Mischer → „Stimmung“, `/stimmung 442 werckmeister` | Kammerton von 380 bis 480 Hz, sieben Stimmungen mit Grundton und eigene Abweichungen in Cent. |
+| Mischer → „Stimmung“, `/stimmung 442 werckmeister`, `/stimmung bach` | Kammerton von 380 bis 480 Hz, Versatz und 78 Stimmungen mit Grundton. Eigene Abweichungen in Cent oder als Verhältnis wie `3/2`, in Halbtönen oder im Quintenzirkel. „Merken“ sichert sie unter einem Namen. |
 | `/tabulatur`, „Besetzung“ → „Dieselben Noten auch als“ | Stellt unter Gitarre, E-Bass oder Ukulele eine Zeile mit Bundzahlen, oder eine zweite Notenzeile. Beide zeigen dieselben Noten und klingen nur einmal. |
 | In der Tabulatur: `N`, dann ↑ ↓ und Ziffern | Pfeile wählen die Saite, Ziffern den Bund, zwei kurz nacheinander ergeben 10 und mehr. ⇧↓ nimmt die nächste Saite zum letzten Griff, + und − ändern die Dauer. |
 | In der Tabulatur ohne Schreiben: ⇧↑, ⇧↓ | Legt den gewählten Ton auf eine andere Saite. Er klingt gleich. |
@@ -252,6 +252,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Einstellungen → „Sprache“ Deutsch oder English | Gilt sofort in allen Fenstern. Befehle gehen im Englischen in beiden Sprachen, etwa `key Eb major` oder `stem down`. Neue Instrumente bekommen englische Namen, vorhandene Namen und Texte der Partitur bleiben. |
 | Öffnen → Guitar Pro, Power Tab, Capella, Overture, Bagpipe, Band-in-a-Box, MuseData | Vélin erkennt `.gtp` bis `.gp`, `.ptb`, `.cap`, `.capx`, `.ove`, `.bww`, `.sgu`, `.mgu` und MuseData in `.md` am Inhalt und öffnet sie als neues Stück. Ein Bericht nennt, was fehlt. Geschrieben werden diese Formate nicht. |
 | „Besetzung“ → Suchfeld | Findet 615 Instrumente mit deutschen und englischen Namen, dazu Umfang und Gruppe. „Holz“, „Blech“ oder „Schlagwerk“ zeigt eine ganze Gruppe. „Gitarre Tabulatur“ legt eine Tabulatur ohne Notenzeile an, „Triangel“ eine einzelne Linie. |
+| „Besetzung“ → `≡`, ⌥↑ und ⌥↓ | Instrumente mit dem Griff oder der Tastatur ordnen. Beim Entfernen einer bespielten Zeile fragt Vélin, ob die Noten in eine andere Zeile wandern sollen. |
+| „Besetzung“ → „Als Vorlage …“ → „Mit Musik“ | Neue Werke beginnen mit allen Noten, Takten und Tempi dieses Stücks. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

@@ -1,4 +1,3 @@
-     eigene Vorlage	     own template
    /   Stimme %1	   /   Voice %1
    1–7 setzt sofort	   1–7 places at once
    Töne ersetzen, Rhythmus bleibt	   Replace pitches, the rhythm stays
@@ -68,6 +67,7 @@
 %1  ·  Satz %2  ·  Programm %3	%1  ·  Bank %2  ·  Program %3
 %1  ·  Schlagzeug  ·  Programm %2	%1  ·  Percussion  ·  Program %2
 %1 %2, „%3“ klingt vorerst mit dem Klang von Vélin.	%1 %2, “%3” plays with the Vélin sound for now.
+%1 Cent	%1 cents
 %1 Effekte	%1 effects
 %1 Einsätze	%1 entries
 %1 Einsätze ausgeschnitten	%1 entries cut
@@ -112,12 +112,15 @@
 %1 nach unten	Move %1 down
 %1 sp	%1 sp
 %1 spielt hier schon.	%1 already plays here.
+%1 spielt in %2 Takten.	%1 plays in %2 measures.
+%1 spielt in 1 Takt.	%1 plays in 1 measure.
 %1 stumm	Mute %1
 %1 trägt ein eigenes Versetzungszeichen.	%1 carries an accidental of its own.
 %1 und %2 lägen im selben Akkord auf einer Stufe.	%1 and %2 would be on the same step in one chord.
 %1 vergrößern	Increase %1
 %1 verkleinern	Decrease %1
 %1 verringern	Decrease %1
+%1 verschieben	Move %1
 %1 vorgemerkt   ·   1–7 setzt   ·   Esc verwirft	%1 queued   ·   1–7 places   ·   Esc discards
 %1 zurücksetzen, alles andere bleibt	Reset %1, everything else stays
 %1 — Vélin	%1 — Vélin
@@ -173,6 +176,7 @@
 2. Klammer	2nd ending
 3. Klammer	3rd ending
 4 Takte danach einfügen	Insert 4 measures after
+71 weitere, z. B. Bach oder Rast	71 more, e.g. Bach or Rast
 8 Takte am Ende anhängen	Append 8 measures at the end
 8va	8va
 8vb	8vb
@@ -208,7 +212,7 @@ Abstand	Spacing
 Abstand|Effekt	Time
 Abstrich	Down-bow
 Abstände	Spacing
-Abweichung in Cent	Deviation in cents
+Abweichung in Cent, auch als 3/2	Deviation in cents, or as 3/2
 Abweichung von %1 in Cent	Deviation of %1 in cents
 Abwärts	Down
 Abwärts transponieren	Transpose down
@@ -302,8 +306,8 @@ Anteil	Mix
 Anteil des Tempos am Beginn. 100 % ändert nichts, leer richtet sich nach dem Wort.	Share of the starting tempo. 100 % changes nothing, empty follows the word.
 Anteil von −60 bis +12 dB wählen.	Choose a share from −60 to +12 dB.
 Anwenden	Apply
-Anzahl Takte	Number of measures
 Anzeige zurücksetzen	Reset meters
+Arabisch	Arabic
 Arbeitsbereich	Workspace
 Arbeitsbereich „%1“ gesichert.	Workspace “%1” saved.
 Arpeggio	Arpeggio
@@ -319,8 +323,8 @@ As äolisch	A♭ Aeolian
 As-Dur	A♭ major
 Atempause	Breath
 Atemzeichen	Breath mark
+Auch alle Takte mit Noten, Tonart und Tempo	Also every measure with its notes, key and tempo
 Auch einzelne Zeichen lassen sich kopieren: Zeichen anklicken, ⌘C, Noten wählen, ⌘V. Gabeln, Pedal und Linien dehnen sich über den gewählten Bereich.	Single signs can be copied too: click the sign, ⌘C, select notes, ⌘V. Hairpins, pedal and lines stretch over the selected range.
-Auch mit Zählgruppen, z. B. 7/8  2+2+3	With beat groups too, e.g. 7/8  2+2+3
 Auch zeigen, wo %1 schweigt	Show even where %1 is silent
 Audio Units	Audio Units
 Audio oder Video abhören	Transcribe audio or video
@@ -592,6 +596,7 @@ Das Stück enthält noch keine Akkordsymbole.	The piece contains no chord symbol
 Das Stück hat keinen Auftakt.	The piece has no pickup.
 Das Stück hat zu viele Änderungen.	The piece has too many changes.
 Das System bietet kein Druckfenster an.	The system offers no print dialog.
+Das Tempo ist eine Zahl, etwa 96.	The tempo is a number, for example 96.
 Das Tempo ist für eine MIDI-Datei zu langsam.	The tempo is too slow for a MIDI file.
 Das Tempo läge außerhalb von 20 bis 400.	The tempo would be outside 20 to 400.
 Das Vorschaubild ließ sich nicht schreiben.	The preview image could not be written.
@@ -632,7 +637,7 @@ Der Datenträger ist voll.	The disk is full.
 Der Dialog der Taktart nimmt auch 7/8 2+2+3, 5/8 als 3+2/8 oder 9/4 frei.	The time signature dialog also takes 7/8 2+2+3, 5/8 als 3+2/8 or 9/4 frei.
 Der Einsatz am Anfang des Bogens fehlt.	The entry at the start of the slur is missing.
 Der Einsatz am Ende des Bogens fehlt.	The entry at the end of the slur is missing.
-Der Kammerton liegt zwischen 380 und 480 Hz, eigene Abweichungen höchstens bei 100 Cent.	Concert pitch is between 380 and 480 Hz, deviations of your own at most 100 cents.
+Der Kammerton liegt zwischen 380 und 480 Hz, eigene Abweichungen und der Versatz höchstens bei 100 Cent.	Concert pitch is between 380 and 480 Hz, deviations of your own and the offset at most 100 cents.
 Der Kanalzug fehlt.	The channel strip is missing.
 Der Klang bleibt gleich. Leertaste wählt Zeilen, Eingabe übernimmt.	The sound stays the same. Space selects staves, Return applies.
 Der Klang bleibt. Die geschriebene Ansicht zeigt die gegriffenen Töne.	The sound stays. The written view shows the fingered pitches.
@@ -723,6 +728,7 @@ Die Noten im Auftakt brauchen mehr Platz.	The notes in the pickup need more room
 Die Noten in diesem Takt brauchen mehr Platz.	The notes in this measure need more room.
 Die Noten klingen weiter gleich hoch. Schreibweise, Umfang und Klang folgen dem neuen Instrument.	The notes keep their sounding pitch. Notation, range and sound follow the new instrument.
 Die Noten lassen sich so nicht neu auf Takte verteilen: %1	The notes cannot be spread over measures like this: %1
+Die Noten stehen jetzt bei %1.	The notes are now in %1.
 Die Notenseite konnte nicht ausgegeben werden.	The page could not be exported.
 Die Palette Tempo setzt Notenwert = Schläge ein. Tippe gleich die gewünschte Zahl.	The Tempo palette inserts note value = beats. Just type the number you want.
 Die Partitur fehlt.	The score is missing.
@@ -800,13 +806,16 @@ Diese Skalierung ergibt zu kurze Notenwerte.	This scaling results in note values
 Diese Stimmung gibt es nicht.	There is no such tuning.
 Diese Stimmung kenne ich nicht: %1	I do not know this tuning: %1
 Diese Stufe gibt es nicht.	There is no such level.
+Diese Tabelle merken als …	Remember this table as …
 Diese Takte haben verschiedene Taktarten.	These measures have different time signatures.
 Diese Teilung kenne ich nicht.	I do not know this tuplet.
 Diese Teilung liegt außerhalb des Rasters der Klavieransicht.	This tuplet lies outside the grid of the piano view.
+Diese Vorlage bringt Noten, Takte, Tonart und Tempo mit.	This template brings its own notes, measures, key and tempo.
 Diese Vorlage gibt es schon, sie wird ersetzt.	This template already exists and will be replaced.
 Diese Vorschau zeigt nur Tonarten, die am Taktanfang beginnen.	This preview only shows keys that start at the beginning of a measure.
 Diese Vorschau öffnet nur einfache Vélin-Stücke mit 1 bis 256 Takten und Werten bis zur Vierundsechzigstel.	This preview only opens simple Vélin pieces with 1 to 256 measures and values down to the 64th note.
 Diese Vorzeichnung bräuchte dreifache Vorzeichen.	This key signature would need triple accidentals.
+Diese Zeile hat das Instrument nicht.	The instrument does not have this staff.
 Diese Zeile zeigt die Noten einer anderen. Wähle dort die Taktart.	This staff shows the notes of another. Choose the time signature there.
 Diese Zeilen in „%1“ vereinen	Merge these staves into “%1”
 Diese Zeit aus allen Zeilen schneiden, der Rest des Takts rückt vor (⇧⌘X)	Cut this time from all staves, the rest of the measure moves up (⇧⌘X)
@@ -948,10 +957,12 @@ Eigene Lage in diesem Auszug	Own position in this part
 Eigene Lagen von Noten	Custom positions of notes
 Eigene Paletten sammeln, was du oft brauchst, auch eigene Zeichen aus einem Befehl. Rechtsklick auf ein Zeichen nimmt es auf.	Your own palettes collect what you need often, including your own signs made from a command. Right-click a sign to add it.
 Eigene Sammlung anlegen	Create your own collection
+Eigene Stimmung vergessen	Forget this tuning of your own
 Eigene Taktart zwischen denselben Taktstrichen	Own time signature between the same barlines
 Eigene Taktarten einzelner Zeilen	Time signatures of single staves
 Eigene Tonart, alle anderen behalten ihre	Own key, all others keep theirs
 Eigene Vorlage in den Papierkorb legen	Move own template to the Trash
+Eigene Vorlagen	My templates
 Eigene Vorzeichnungen	Custom key signatures
 Eigenen löschen …	Delete own …
 Eigenes Papierformat durch A4 ersetzt	Custom paper size replaced by A4
@@ -1009,6 +1020,7 @@ Ein gewählter Bogen endet mit ⌥← oder ⌥→ eine Note früher oder später
 Ein gewähltes Zeichen wird mit + und − größer oder kleiner.	A selected sign gets larger or smaller with + and −.
 Ein neuer Ordner mit Vorschaubild und Werkangaben. Nichts davon wird übertragen.	A new folder with preview image and details of the work. None of it is transmitted.
 Ein neuer Satz beginnt nach dem ersten Takt.	A new movement starts after the first measure.
+Ein neues Werk beginnt mit allem, was jetzt dasteht.	A new piece starts with everything that is here now.
 Ein waagerechter Rahmen steht vor einem Takt.	A horizontal frame stands before a measure.
 Ein zweiter Klick auf Schreiben wählt eine andere Eingabeart, etwa erst die Tonhöhe und dann den Wert.	A second click on Write chooses another input mode, for example pitch first and then the value.
 Eine %1 %2	A %1 %2
@@ -1250,7 +1262,7 @@ Gib eine Farbe wie #2c5bd1 an.	Give a color such as #2c5bd1.
 Gib einen Befehl ein.	Enter a command.
 Gilt für	Applies to
 Gilt für alle Partituren und bleibt nach dem Beenden.	Applies to all scores and is kept after quitting.
-Gilt für die eingebauten Klänge und den Audioexport, ab dem nächsten Start der Wiedergabe. a′ trifft immer den Kammerton.	Applies to the built-in sounds and audio export from the next start of playback. a′ always matches the concert pitch.
+Gilt für die eingebauten Klänge und den Audioexport, ab dem nächsten Start der Wiedergabe. Ohne Versatz trifft a′ genau den Kammerton.	Applies to the built-in sounds and audio export from the next start of playback. Without an offset, a′ matches concert pitch exactly.
 Gis dorisch	G♯ Dorian
 Gis ionisch	G♯ Ionian
 Gis lokrisch	G♯ Locrian
@@ -1322,6 +1334,7 @@ Halbe = Schläge pro Minute	Half = beats per minute
 Halbe Breite, das Seitenverhältnis bleibt	Half width, the aspect ratio is kept
 Halbes Tempo, kürzere Notenwerte	Half tempo, shorter note values
 Halbton tiefer	Half step down
+Halbtöne	Semitones
 Hall	Reverb
 Hall %1	Reverb %1
 Hall aus	No reverb
@@ -1391,6 +1404,7 @@ Holzblock tief	Low wood block
 Holzbläser	Woodwinds
 Hälse	Stems
 Hält bis zum Ende der Auswahl, sonst bis Taktende	Holds to the end of the selection, otherwise to the end of the measure
+Häufig	Common
 Höchstens 64 eigene Felder sind möglich.	At most 64 fields of your own are possible.
 Höchstens je Lücke	At most per gap
 Höchster klingender Ton	Highest sounding pitch
@@ -1504,6 +1518,7 @@ Kein passendes Instrument gefunden.	No matching instrument found.
 Keine	None
 Keine Gabel an dieser Stelle	No hairpin at this position
 Keine Noten.	No notes.
+Keine Vorlage heißt so.	No template has that name.
 Keine spielbaren Noten.	No playable notes.
 Kirnberger III	Kirnberger III
 Klammer	Volta
@@ -1685,6 +1700,7 @@ Mischer andocken	Dock mixer
 Mischer in eigenem Fenster	Mixer in its own window
 Mischer schließen (/mischer)	Close mixer (/mixer)
 Mischer — %1	Mixer — %1
+Mit Musik	With music
 Mit N beginnst du zu schreiben. Ziffern sind Bünde.	Press N to start writing. Digits are frets.
 Mit dem nächsten Takt verbinden	Join with the next measure
 Mit dem nächsten verbinden     /takte verbinden	Join with the next     /join measures
@@ -1735,6 +1751,7 @@ Name	Name
 Name der Datei und Kennung passen nicht.	File name and identifier do not match.
 Name der Palette	Name of the palette
 Name der Vorlage	Name of the template
+Name der eigenen Stimmung	Name of your tuning
 Name des Felds	Name of the field
 Name des Instruments	Name of the instrument
 Name des Schlags	Name of the drum
@@ -1783,6 +1800,7 @@ Noten auf der Nachbarzeile	Notes on the neighbouring staff
 Noten auf der anderen Klavierzeile zeigen, der Balken verbindet beide	Show notes on the other piano staff, the beam joins both
 Noten der Melodie	Notes of the melody
 Noten im Takt lassen	Keep notes in their measure
+Noten in eine andere Zeile legen, dann entfernen	Put the notes on another staff, then remove
 Noten klingen beim Schreiben und Anklicken	Notes sound while writing and clicking
 Noten kürzer als eine Vierundsechzigstel	Notes shorter than a 64th
 Noten mit Vorschlägen bleiben auf ihrer Zeile.	Notes with grace notes stay on their staff.
@@ -1805,6 +1823,7 @@ Notenwerte ohne Entsprechung	Note values without equivalent
 Notenzeile	Staff
 Notenzeile fehlt	The staff is missing
 Nur %1	Only %1
+Nur Besetzung, Namen, Klänge, Stimmen und Seite	Only instruments, names, sounds, parts and page
 Nur Bünde	Frets only
 Nur Dynamik gilt für einzelne Stimmen.	Only dynamics apply to single voices.
 Nur Rhythmus	Rhythm only
@@ -1837,6 +1856,7 @@ Ohne Hals	No stem
 Ohne Kopf	No head
 Ohne Namen	Unnamed
 Ohne Note blieb: %1	Without a note: %1
+Ohne Noten	Without notes
 Ohne Noten, mit Namen, Klängen, Stimmen und Seite.	Without notes, with names, sounds, parts and page.
 Ohne Taste	No key
 Ohne Titel	Untitled
@@ -1937,6 +1957,7 @@ Quartole	Quadruplet
 Quelle und Ziel haben verschiedene eigene Taktarten. Dieselben Werte dauern dort nicht gleich lang.	Source and target have different time signatures of their own. The same values do not last equally long there.
 Quellen leeren	Clear sources
 Quinte	Fifth
+Quintenzirkel	Circle of fifths
 Quintole	Quintuplet
 Rahmen	Frame
 Rahmen, Bild und Satz	Frame, picture and movement
@@ -2145,6 +2166,7 @@ Stimmen über die vierte hinaus	Voices beyond the fourth
 Stimmung	Tuning
 Stimmung  %1	Tuning  %1
 Stimmung der Saiten	String tuning
+Stimmung suchen	Search tunings
 Stimmung und Kammerton	Tuning and concert pitch
 Stimmung und Kapodaster (/saiten)	Tuning and capo (/strings)
 Stopp	Stop
@@ -2189,7 +2211,6 @@ Taktart ändern	Change time signature
 Taktarten	Time signatures
 Taktbreite	Measure width
 Takte	Measures
-Takte   ·   1–1000	Measures   ·   1–1000
 Takte  %1  ▴	Measures  %1  ▴
 Takte %1 bis %2	Measures %1 to %2
 Takte auf Zeilen verteilen	Explode measures onto staves
@@ -2282,7 +2303,6 @@ Ton verdoppeln	Double pitch
 Ton zuerst	Pitch first
 Tonart	Key
 Tonart   ·   %1	Key   ·   %1
-Tonart   ·   z. B. Es-Dur oder fis-Moll	Key   ·   e.g. E♭ major or F# minor
 Tonart ändern (/tonart)	Change key (/key)
 Tonarten	Keys
 Tonarten und Schlüssel	Keys and clefs
@@ -2291,6 +2311,7 @@ Tonstufen	Scale steps
 Transponieren	Transpose
 Transponieren   ·   %1   ·   %2	Transpose   ·   %1   ·   %2
 Transponieren …	Transpose …
+Treffer	Matches
 Tremolo	Tremolo
 Tremolo mit drei Strichen	Tremolo with three strokes
 Tremolo mit einem Strich	Tremolo with one stroke
@@ -2308,9 +2329,11 @@ Triolen und andere Teilungen	Triplets and other tuplets
 Töne ab der fünften Stimme	Pitches from the fifth voice on
 Töne außerhalb des Notenbereichs	Pitches outside the note range
 Töne bis zum nächsten Einsatz halten (/halten)	Hold pitches until the next entry (/sustain)
+Töne der Reihe nach	Notes in order
 Töne heißen etwa C4, %1.	Pitches are written like C4, %1.
 Töne heißen etwa E4, %1.	Pitches are written like E4, %1.
 Töne hinter dem Taktende	Pitches after the end of the measure
+Töne in Quinten ab dem Grundton, der Klang bleibt	Notes in fifths from the root, the sound stays the same
 Töne in nicht unterstützten Teilungen	Pitches in unsupported tuplets
 Töne in weggelassenen Zeilen	Pitches on omitted staves
 Töne vormerken, dann 1–7 für die Dauer   ·   Esc Auswahl	Queue pitches, then 1–7 for the duration   ·   Esc select
@@ -2371,6 +2394,8 @@ Verminderte Sexte abwärts	Diminished sixth down
 Verminderte Sexte aufwärts	Diminished sixth up
 Verminderte Terz abwärts	Diminished third down
 Verminderte Terz aufwärts	Diminished third up
+Versatz	Offset
+Versatz aller Töne in Cent	Offset of all notes in cents
 Verschobene Texte und Zeichen	Moved texts and signs
 Verteilen	Explode
 Verteilen …	Explode …
@@ -2418,7 +2443,8 @@ Vorhandene Noten in den Zielen ersetzen	Replace existing notes in the targets
 Vorhandene Noten übernimmt …	Existing notes go to …
 Vorhören	Preview
 Voriger Vorschlag (⇧V)	Previous suggestion (⇧V)
-Vorlage wählen, weitere Instrumente folgen unter Besetzung	Choose a template, add more instruments under Instruments
+Vorlage suchen	Search templates
+Vorlage suchen, z. B. Quartett	Search templates, e.g. quartet
 Vorlage „%1“ gesichert. Du findest sie unter Neu.	Template “%1” saved. You will find it under New.
 Vorschlag	Grace note
 Vorschlag %1 / %2	Suggestion %1 / %2
@@ -2443,6 +2469,7 @@ Weiter	Next
 Weiter bei %1	Continue at %1
 Weiter zum Druckfenster des Systems (⏎)	Continue to the system print dialog (⏎)
 Weiter zurück geht es mit ⌘Z.	Press ⌘Z to go back further.
+Weitere Instrumente fügst du später unter Besetzung hinzu.	You can add more instruments later under Instruments.
 Weitere Schläge an derselben Stelle, einzeln auch mit ⇧	More hits at the same position, one at a time also with ⇧
 Weitere Sätze der MEI-Datei	Further movements of the MEI file
 Weitere Zeichen	Other signs
@@ -2461,6 +2488,7 @@ Werkzeugleiste anpassen …	Customize toolbar …
 Werkzeugleiste …	Toolbar …
 Wert des Felds	Value of the field
 Werte an den Zählzeiten teilen und binden, Klang bleibt (/zählzeiten)	Split and tie values at the beats, the sound stays (/beats)
+Westlich	Western
 Wie Intervall	By interval
 Wie das Blatt	Like the page
 Wieder der Partitur folgen (K)	Follow the score again (K)
@@ -2566,6 +2594,7 @@ Zeile darunter dazu	Add staff below
 Zeile darüber	Staff above
 Zeile darüber dazu	Add staff above
 Zeile dazu     ⌥⇧↓	Add staff     ⌥⇧↓
+Zeile mit ihren Noten entfernen	Remove the staff with its notes
 Zeile nach oben	Move staff up
 Zeile nach unten	Move staff down
 Zeile ↑	Staff ↑
@@ -2598,6 +2627,7 @@ Zu dieser Klammer fehlt die Wiederholung.	This volta has no repeat.
 Zu wenig Platz am Ende. Hänge zuerst Takte an.	Not enough room at the end. Append measures first.
 Zu wenig Platz bis zum nächsten Einsatz.	Not enough room up to the next entry.
 Zu wenig Platz für eine %1 bis zum nächsten Einsatz.	Not enough room for a %1 up to the next entry.
+Zuletzt benutzt	Recently used
 Zuletzt gespeicherte Datei öffnen, Sicherung behalten	Open the last saved file, keep the backup
 Zum Abhören verlasse die Druckansicht.	Leave print preview to transcribe.
 Zum Aufnehmen verlasse die Druckansicht.	Leave print preview to record.
@@ -2790,6 +2820,9 @@ vermindert	diminished
 vier	four
 von %1	of %1
 weiß	white
+z. B. 1/4	e.g. 1/4
+z. B. 96	e.g. 96
+z. B. fis-Moll	e.g. F sharp minor
 zeigen	show
 zwei	two
 {titel}, {auszug}, {seite} und {seiten} werden auf jeder Seite ersetzt. ⏎ übernimmt.	{titel}, {auszug}, {seite} and {seiten} become title, part, page and page count on every page. ⏎ applies.
@@ -2826,6 +2859,7 @@ zwei	two
 Übersetzung	Transposition
 Übersicht	Overview
 Übersteuerung und Spitzen löschen	Clear overloads and peaks
+Übertragen	Transfer
 Übetempo und Metronom	Practice tempo and metronome
 Übetempo, Schleife und Metronom	Practice tempo, loop and metronome
 Übrige Zeilen verdoppeln Töne statt zu pausieren	Remaining staves double pitches instead of resting

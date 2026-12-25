@@ -973,6 +973,15 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Neu sind C-Schlüssel auf jeder Linie, Schlagwerk auf einer Linie und Tabulaturen ohne Notenzeile.
 - MusicXML nennt jetzt für jede Stimme Instrument, Klangkennung und Programm. So bleibt das Instrument auch unter einem eigenen Namen erhalten. Eine einzelne Tabulatur steht dort als solche mit Stimmung und Griffen, ein leeres Schlagwerk bleibt Schlagwerk.
 
+## DEC-0117 · Neues Stück, Vorlagen und Stimmungen als Tabellen
+
+- `crates/velin-instruments/templates.tsv` enthält die 41 Vorlagen der Referenz und eine eigene. Jede Zeile nennt die Besetzung der Referenz und den bewussten Unterschied. Übernommen ist nur die Besetzung, keine Datei.
+- „Neu“ beginnt mit der Suche. Eingabe legt sofort an, statt durch die Felder zu springen: Wer nur ein Klavierstück will, drückt ⌘N und Eingabe. Eine Vorlage ändert die Taktart nur, solange sie niemand von Hand geändert hat.
+- Ein neues Stück hat keine Schritte zum Widerrufen, auch wenn Auftakt und Tempo intern eigene Befehle sind.
+- Eine Vorlage mit Musik trägt ein Merkmal in ihren Angaben, das nicht ins neue Werk gelangt.
+- `crates/velin-tuning/tunings.tsv` enthält die 71 Stimmungen im Quintenzirkel, wie die Referenz sie nennt. Gespeichert werden die zwölf Werte, nicht der Name. So klingt ein Stück auch dann gleich, wenn sich die Tabelle ändert.
+- Der Versatz wirkt nach dem Abgleich auf a′. Eigene Tabellen gehören zu den Einstellungen des Programms.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

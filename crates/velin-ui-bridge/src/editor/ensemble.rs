@@ -3,7 +3,7 @@
 use super::lens::Lens;
 use super::*;
 use velin_command::{Ensemble, SetEnsembleCommand};
-use velin_instruments::{Family, PROFILES, Profile, StaffClef, TEMPLATES, profile, search};
+use velin_instruments::{Family, PROFILES, Profile, Seat, StaffClef, TEMPLATES, profile, search};
 
 /// Große Besetzungen, die Notengröße richtet sich nach der Zahl der Zeilen.
 const MAX_STAVES: usize = 64;
@@ -177,7 +177,15 @@ pub(super) fn compose(
         score.measures.push(measure);
     }
     for profile in profiles {
-        let (part, track) = build(known(profile)?, &score)?;
+        let seat = Seat::read(profile);
+        let (mut part, track) = build(known(seat.id)?, &score)?;
+        if let Some((first, count)) = seat.keep {
+            part.staves.truncate(first + count);
+            part.staves.drain(..first);
+        }
+        if part.staves.is_empty() {
+            return Err("Diese Zeile hat das Instrument nicht.".into());
+        }
         score.instruments.push(part);
         doc.mixer.tracks.push(track);
     }
@@ -548,7 +556,13 @@ pub(super) fn catalog(text: &str) -> Value {
         .collect();
     let templates: Vec<_> = TEMPLATES
         .iter()
-        .map(|t| json!({"name":t.name,"instruments":t.instruments}))
+        .map(|t| {
+            let seats = t.instruments.iter().map(|s| Seat::read(s));
+            let names = seats.filter_map(|s| profile(s.id).map(|p| p.names().0));
+            json!({"id":t.id,"name":t.name(),"group":t.group(),"common":t.common,
+                "meter":t.meter,"instruments":t.instruments,
+                "parts":names.collect::<Vec<_>>()})
+        })
         .collect();
     let drums = (35..=81).map(|key| json!({"key":key,"name":velin_instruments::drum_name(key)}));
     let drums: Vec<_> = drums.collect();
@@ -743,7 +757,7 @@ mod tests {
         let singles = PROFILES.iter().map(|p| vec![p.id]);
         for ensemble in TEMPLATES
             .iter()
-            .map(|t| t.instruments.to_vec())
+            .map(|t| t.instruments.clone())
             .chain(singles)
         {
             let (mut e, state) = create(&ensemble);
@@ -899,8 +913,8 @@ mod tests {
         let (e, state) = create(&["flute", "flute", "piano"]);
         assert_eq!(e.session.document().scores[0].instruments.len(), 3);
         assert_eq!(names(&state), ["Flöte 1", "Flöte 2", "Klavier", "Klavier"]);
-        let quartet = TEMPLATES.iter().find(|t| t.name == "Streichquartett");
-        let (_, state) = create(quartet.unwrap().instruments);
+        let quartet = TEMPLATES.iter().find(|t| t.name() == "Streichquartett");
+        let (_, state) = create(&quartet.unwrap().instruments);
         assert_eq!(
             names(&state),
             ["Violine I", "Violine II", "Viola", "Violoncello"]

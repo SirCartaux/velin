@@ -242,65 +242,97 @@ fn strokes(text: &'static str) -> Option<Vec<Beat>> {
 /// Eine Besetzung zum schnellen Beginn.
 #[derive(Debug)]
 pub struct Template {
-    /// Name in der Oberfläche.
-    pub name: &'static str,
-    /// Kennungen der Instrumente in Partiturreihenfolge.
-    pub instruments: &'static [&'static str],
+    /// Stabile Kennung, bei Vorlagen der Referenz deren Pfad.
+    pub id: &'static str,
+    names: (&'static str, &'static str),
+    group: (&'static str, &'static str),
+    /// Taktart, leer steht für 4/4. Ohne gedruckte Taktart fehlen auch die
+    /// Taktstriche.
+    pub meter: &'static str,
+    /// Platz unter den häufigen Vorlagen.
+    pub common: Option<u8>,
+    /// Kennungen der Instrumente in Partiturreihenfolge, siehe [`Seat`].
+    pub instruments: Vec<&'static str>,
+    /// Besetzung der Referenz als Kennung und Zeilenzahl.
+    pub reference: &'static str,
+    /// Bewusster Unterschied zur Referenz.
+    pub difference: &'static str,
 }
-/// Alle Vorlagen, die häufigste zuerst.
-pub static TEMPLATES: &[Template] = &[
-    Template {
-        name: "Klavier",
-        instruments: &["piano"],
-    },
-    Template {
-        name: "Gesang und Klavier",
-        instruments: &["voice", "piano"],
-    },
-    Template {
-        name: "Streichquartett",
-        instruments: &["violin", "violin", "viola", "violoncello"],
-    },
-    Template {
-        name: "Chor SATB",
-        instruments: &["soprano", "alto", "tenor", "bass"],
-    },
-    Template {
-        name: "Chor und Klavier",
-        instruments: &["soprano", "alto", "tenor", "bass", "piano"],
-    },
-    Template {
-        name: "Bläserquintett",
-        instruments: &["flute", "oboe", "bb-clarinet", "horn", "bassoon"],
-    },
-    Template {
-        name: "Blechquintett",
-        instruments: &["bb-trumpet", "bb-trumpet", "horn", "trombone", "tuba"],
-    },
-    Template {
-        name: "Saxofonquartett",
-        instruments: &[
-            "soprano-saxophone",
-            "alto-saxophone",
-            "tenor-saxophone",
-            "baritone-saxophone",
-        ],
-    },
-    Template {
-        name: "Band",
-        instruments: &[
-            "voice",
-            "electric-guitar",
-            "piano",
-            "bass-guitar",
-            "drumset",
-        ],
-    },
-    Template {
-        name: "Streichorchester",
-        instruments: &["violin", "violin", "viola", "violoncello", "contrabass"],
-    },
-];
+impl Template {
+    /// Name in der gewählten Sprache.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        spoken(self.names)
+    }
+    /// Gruppe in der gewählten Sprache.
+    #[must_use]
+    pub fn group(&self) -> &'static str {
+        spoken(self.group)
+    }
+}
+fn spoken(names: (&'static str, &'static str)) -> &'static str {
+    if SPEAK.get() { names.1 } else { names.0 }
+}
+/// Ein Platz in einer Vorlage: `id`, `id:T` und `id:B` mit nur einer Zeile in
+/// diesem Schlüssel, `id:2` mit den ersten zwei Zeilen, `id+tab` mit
+/// gekoppelter Tabulatur.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Seat<'a> {
+    /// Kennung des Instruments.
+    pub id: &'a str,
+    /// Erste Zeile und Zahl der Zeilen, sonst alle.
+    pub keep: Option<(usize, usize)>,
+    /// Mit gekoppelter Tabulatur.
+    pub tab: bool,
+}
+impl<'a> Seat<'a> {
+    /// Liest einen Platz.
+    #[must_use]
+    pub fn read(text: &'a str) -> Self {
+        let (text, tab) = text
+            .strip_suffix("+tab")
+            .map_or((text, false), |t| (t, true));
+        let (id, keep) = text.split_once(':').unwrap_or((text, ""));
+        let keep = match keep {
+            "T" => Some((0, 1)),
+            "B" => Some((1, 1)),
+            "2" => Some((0, 2)),
+            _ => None,
+        };
+        Self { id, keep, tab }
+    }
+}
+/// Alle Vorlagen in der Reihenfolge ihrer Gruppen.
+pub static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
+    let rows = include_str!("../templates.tsv").lines().skip(1);
+    let read = |row: &'static str| {
+        let own: [&str; 10] = row.split('\t').collect::<Vec<_>>().try_into().ok()?;
+        let [
+            id,
+            group,
+            group_en,
+            name,
+            name_en,
+            meter,
+            common,
+            all,
+            reference,
+            difference,
+        ] = own;
+        Some(Template {
+            id,
+            names: (name, name_en),
+            group: (group, group_en),
+            meter,
+            common: common.parse().ok(),
+            instruments: all.split(' ').collect(),
+            reference,
+            difference,
+        })
+    };
+    rows.map(|row| read(row).expect("Zeile der Vorlagen"))
+        .collect()
+});
 
 /// Programm der Schlagklänge, hinter den 128 melodischen.
 pub const DRUM_PROGRAM: u8 = 128;
@@ -723,8 +755,36 @@ mod tests {
         let names: std::collections::HashSet<_> = PROFILES.iter().map(|p| p.name).collect();
         assert_eq!(names.len(), PROFILES.len());
         assert!(PROFILES.windows(2).all(|p| p[0].family <= p[1].family));
-        for template in TEMPLATES {
-            assert!(template.instruments.iter().all(|id| profile(id).is_some()));
+    }
+    /// Jede Vorlage der Referenz steht mit denselben Instrumenten bereit.
+    #[test]
+    fn every_reference_template_is_offered() {
+        let inventory = include_str!("../../../Inventar.tsv").lines();
+        let listed = inventory.filter_map(|line| line.strip_prefix("Vorlage\t"));
+        let listed: Vec<_> = listed.collect();
+        assert_eq!(listed.len(), 41);
+        for id in listed {
+            let own = TEMPLATES.iter().find(|t| t.id == id).unwrap();
+            let mut seats = Vec::new();
+            for seat in own.instruments.iter().map(|s| Seat::read(s)) {
+                let known = profile(seat.id).unwrap();
+                let lines = seat.keep.map_or(known.staves.len(), |k| k.1);
+                let name = known.id.trim_end_matches("-single");
+                let lines = lines + usize::from(seat.tab);
+                seats.push(format!("{}/{lines}", name.trim_end_matches("-tablature")));
+            }
+            let wanted: Vec<_> = own.reference.split(' ').collect();
+            let wanted = wanted.iter().map(|w| {
+                let (id, lines) = w.split_once('/').unwrap();
+                let id = profile(id).unwrap().id.trim_end_matches("-single");
+                format!("{id}/{lines}")
+            });
+            let wanted: Vec<_> = wanted.collect();
+            assert_eq!(
+                seats == wanted,
+                own.difference.is_empty() || own.id.contains("Clef") || own.id.contains("Lead"),
+                "{seats:?} {wanted:?}"
+            );
         }
     }
     /// Referenzfälle aus REQ-N02-01.

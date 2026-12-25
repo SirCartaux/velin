@@ -134,6 +134,9 @@ class QtBridgeIntegrationTest final : public QObject {
     void namesEveryTextInEnglish();
     void readsForeignFiles();
     void offersEveryInstrument();
+    void startsFromTemplates();
+    void findsTunings();
+    void ordersAndHandsOver();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -242,9 +245,9 @@ void QtBridgeIntegrationTest::pianoEditor() {
     window->resize(1200, 850);
     QVERIFY(QTest::qWaitForWindowExposed(window));
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(32, 26));
-    auto* title = window->findChild<QObject*>(QStringLiteral("scoreTitle"));
-    QVERIFY(title);
-    QTRY_VERIFY(title->property("activeFocus").toBool());
+    auto* search = window->findChild<QObject*>(QStringLiteral("templateSearch"));
+    QVERIFY(search);
+    QTRY_VERIFY(search->property("activeFocus").toBool());
     auto* bars = window->findChild<QObject*>(QStringLiteral("scoreCount"));
     auto* signature = window->findChild<QObject*>(QStringLiteral("scoreMeter"));
     QVERIFY(bars && signature);
@@ -256,14 +259,11 @@ void QtBridgeIntegrationTest::pianoEditor() {
                                           QStringLiteral("-create.png")));
     }
     QTest::keyClick(window, Qt::Key_Return);
-    QTest::keyClick(window, Qt::Key_Return);
-    QTest::keyClick(window, Qt::Key_Return);
     QTRY_COMPARE(window->property("pages").toInt(), 16);
     QCOMPARE(window->property("stateData").value<QJSValue>().property("end").toInt(), 1536 * E);
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(32, 26));
-    QTRY_VERIFY(title->property("activeFocus").toBool());
-    for (int i = 0; i < 3; ++i)
-        QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(search->property("activeFocus").toBool());
+    QTest::keyClick(window, Qt::Key_Return);
     QTRY_COMPARE(window->property("pages").toInt(), 1);
     // Der Titel wird im Blatt selbst bearbeitet.
     QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(600, 214));
@@ -8637,6 +8637,196 @@ void QtBridgeIntegrationTest::remindsOfClefs() {
     window->setProperty("remind", false);
     QVERIFY(!lead->isVisible());
 }
+// Neues Stück: Suche, Vorlagen nach Gruppen, Auftakt, Tempo und Verlauf.
+void QtBridgeIntegrationTest::startsFromTemplates() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("newScore"));
+    const auto field = [&](const char* name) {
+        return window->findChild<QObject*>(QString::fromLatin1(name));
+    };
+    QVERIFY(dialog);
+    const auto start = [&] {
+        QMetaObject::invokeMethod(window, "proceed", Q_ARG(QVariant, QStringLiteral("new")));
+        return QTest::qWaitFor([&] {
+            return dialog->property("opened").toBool() &&
+                   field("templateSearch")->property("activeFocus").toBool();
+        });
+    };
+    const auto chosen = [&](const char* key) {
+        return dialog->property("own").value<QJSValue>().property(QLatin1String(key)).toString();
+    };
+    const auto type = [&](const char* text) {
+        for (const auto* c = text; *c; ++c)
+            QTest::keyClick(window, *c);
+    };
+    const auto state = [&] { return bench.send({{"op", "state"}}); };
+    QVERIFY(start());
+    // Ohne Verlauf steht das Klavier vorn.
+    QCOMPARE(chosen("name"), QStringLiteral("Klavier"));
+    bench.shoot(QStringLiteral("all"));
+    type("sinf");
+    QCOMPARE(chosen("name"), QStringLiteral("Sinfonieorchester"));
+    QVERIFY(
+        field("templateParts")->property("text").toString().startsWith(QStringLiteral("2 × Fl")));
+    field("scorePickup")->setProperty("text", QStringLiteral("1/4"));
+    field("scoreTempo")->setProperty("text", QStringLiteral("96"));
+    field("scoreAuthor")->setProperty("text", QStringLiteral("Clara"));
+    bench.shoot(QStringLiteral("found"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    QCOMPARE(state()[QStringLiteral("frame")][QStringLiteral("staves")].toArray().size(), 26);
+    QCOMPARE(state()[QStringLiteral("author")].toString(), QStringLiteral("Clara"));
+    QCOMPARE(state()[QStringLiteral("undo")].toBool(), false);
+    // Die letzte Wahl steht beim nächsten Mal oben.
+    QVERIFY(start());
+    QCOMPARE(chosen("name"), QStringLiteral("Sinfonieorchester"));
+    QCOMPARE(chosen("group"), QStringLiteral("Zuletzt benutzt"));
+    // Freie Musik bringt ihre Taktart mit, eine eigene Angabe bleibt.
+    type("liturg");
+    QCOMPARE(field("scoreMeter")->property("text").toString(), QStringLiteral("4/4 frei"));
+    field("templateSearch")->setProperty("text", QStringLiteral("gitarre mit"));
+    QMetaObject::invokeMethod(dialog, "find");
+    QCOMPARE(field("scoreMeter")->property("text").toString(), QStringLiteral("4/4"));
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(state()[QStringLiteral("frame")][QStringLiteral("staves")].toArray().size(), 2);
+    // Kein Treffer legt nichts an.
+    QVERIFY(start());
+    type("xyz");
+    QTest::keyClick(window, Qt::Key_Return);
+    QVERIFY(dialog->property("visible").toBool());
+}
+
+// Stimmungen: Suche, Quintenzirkel, Verhältnisse, Versatz und Merken.
+void QtBridgeIntegrationTest::findsTunings() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto tuning = [&] {
+        return bench.send({{"op", "mixer"}})[QStringLiteral("tuning")].toObject();
+    };
+    const auto cent = [&](int step) {
+        return tuning()[QStringLiteral("cents")].toArray().at(step).toInt();
+    };
+    const auto enter = [&](const char* name, const char* text) {
+        auto* field = bench.item(QString::fromLatin1(name));
+        QVERIFY(field);
+        field->forceActiveFocus();
+        field->setProperty("text", QString::fromUtf8(text));
+        QMetaObject::invokeMethod(window->findChild<QObject*>(QStringLiteral("tuningPanel")),
+                                  "find");
+        QTest::keyClick(window, Qt::Key_Return);
+    };
+    // Der Befehl findet auch Teile eines Namens.
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, "stimmung bach"));
+    QCOMPARE(tuning()[QStringLiteral("preset")].toString(), QStringLiteral("w22"));
+    QVERIFY(bench.show("tuningPanel"));
+    auto* search = window->findChild<QObject*>(QStringLiteral("tuningSearch"));
+    auto* panel = window->findChild<QObject*>(QStringLiteral("tuningPanel"));
+    QVERIFY(search && panel);
+    QCOMPARE(panel->property("found").value<QJSValue>().property(QStringLiteral("length")).toInt(),
+             71);
+    enter("tuningSearch", "huseyni");
+    QCOMPARE(tuning()[QStringLiteral("preset")].toString(), QStringLiteral("a06"));
+    // Im Quintenzirkel steht Cis an achter statt an zweiter Stelle, der Klang bleibt.
+    QCOMPARE(cent(4), -567);
+    const auto x = [&] { return bench.item(QStringLiteral("cents-1"))->mapToScene({}); };
+    const auto before = x();
+    QVERIFY(bench.click(QStringLiteral("orderFifths")));
+    QTRY_VERIFY(x() != before);
+    QCOMPARE(cent(4), -567);
+    bench.shoot(QStringLiteral("fifths"));
+    // Fünf Viertel sind eine reine Terz.
+    enter("cents-4", "5/4");
+    QCOMPARE(cent(4), -137);
+    QCOMPARE(tuning()[QStringLiteral("preset")].toString(), QString());
+    enter("tuningShift", "-12,5");
+    QCOMPARE(tuning()[QStringLiteral("shift")].toInt(), -125);
+    // Mehr als fünf eigene Tabellen haben Platz und überstehen den Neustart.
+    for (const auto* name : {"Eins", "Zwei", "Drei", "Vier", "Fünf", "Sechs"})
+        enter("tuningName", name);
+    const auto own = window->property("ownTunings").value<QJSValue>();
+    QCOMPARE(own.property(QStringLiteral("length")).toInt(), 6);
+    const auto habits = window->property("habits").value<QJSValue>();
+    QCOMPARE(habits.property(QStringLiteral("tunings")).property(5).property("name").toString(),
+             QStringLiteral("Sechs"));
+    enter("tuningSearch", "aaron");
+    QCOMPARE(cent(4), -140);
+    enter("tuningSearch", "sechs");
+    QCOMPARE(cent(4), -137);
+}
+
+// Besetzung: Ziehgriff, Tasten und Noten vor dem Löschen übertragen.
+void QtBridgeIntegrationTest::ordersAndHandsOver() {
+    Bench bench;
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Ordnen"},
+                {"ensemble", QJsonArray{"flute", "oboe", "violin"}}});
+    for (const int staff : {0, 1})
+        bench.send({{"op", "insert"},
+                    {"staff", staff},
+                    {"slot", staff * 8 * E},
+                    {"pitch", 7 + staff},
+                    {"length", 0}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    QVERIFY(bench.show("ensembleDialog"));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("ensembleDialog"));
+    const auto names = [&] {
+        QStringList all;
+        for (const auto& staff :
+             bench.send({{"op", "state"}})[QStringLiteral("frame")][QStringLiteral("staves")]
+                 .toArray())
+            all += staff[QStringLiteral("short")].toString();
+        return all.join(QLatin1Char(' '));
+    };
+    const auto start = names();
+    // Der Griff zieht die Flöte ans Ende.
+    auto* grip = bench.item(QStringLiteral("grip0"));
+    QVERIFY(grip);
+    const auto from = grip->mapToScene({10, 19}).toPoint();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    for (int step = 1; step <= 4; ++step)
+        QTest::mouseMove(window, from + QPoint(0, step * 19));
+    bench.shoot(QStringLiteral("drag"));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, from + QPoint(0, 76));
+    QCOMPARE(names(), QStringLiteral("Ob. Vl. Fl."));
+    QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier);
+    QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier);
+    QCOMPARE(names(), start);
+    // Eine bespielte Zeile fragt nach, Abbrechen ändert nichts.
+    QMetaObject::invokeMethod(dialog, "ask", Q_ARG(QVariant, 0));
+    QTRY_VERIFY(bench.item(QStringLiteral("leavingText")));
+    QVERIFY(bench.item(QStringLiteral("leavingText"))
+                ->property("text")
+                .toString()
+                .endsWith(QStringLiteral("spielt in 1 Takt.")));
+    bench.shoot(QStringLiteral("ask"));
+    QVERIFY(bench.click(QStringLiteral("leavingStay")));
+    QCOMPARE(names(), start);
+    // Übertragen legt die Noten zur Oboe, ein Schritt nimmt alles zurück.
+    QMetaObject::invokeMethod(dialog, "ask", Q_ARG(QVariant, 0));
+    QMetaObject::invokeMethod(dialog, "handOver", Q_ARG(QVariant, 1));
+    QCOMPARE(names(), QStringLiteral("Ob. Vl."));
+    const auto played = [&] {
+        int count = 0;
+        for (const auto& event : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            count += event[QStringLiteral("pitches")].toArray().isEmpty() ? 0 : 1;
+        return count;
+    };
+    QCOMPARE(played(), 2);
+    bench.send({{"op", "undo"}});
+    QCOMPARE(names(), start);
+    QCOMPARE(played(), 2);
+    // Eine leere Zeile geht ohne Rückfrage.
+    QMetaObject::invokeMethod(dialog, "refresh");
+    QMetaObject::invokeMethod(dialog, "ask", Q_ARG(QVariant, 2));
+    QCOMPARE(names(), QStringLiteral("Fl. Ob."));
+}
+
 // Katalog: ganze Gruppen, einzeilige Schlaginstrumente und Tabulaturen.
 void QtBridgeIntegrationTest::offersEveryInstrument() {
     Bench bench;

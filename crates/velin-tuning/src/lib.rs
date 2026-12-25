@@ -11,6 +11,7 @@
 mod board;
 mod strings;
 pub use board::{Board, midi, strings, usual};
+use std::sync::LazyLock;
 pub use strings::places;
 use velin_model::{Temperament, Tuning};
 
@@ -80,12 +81,79 @@ pub fn offsets(tuning: &Tuning) -> [f64; 12] {
     let own = cents(tuning.temperament);
     let of = |pitch: usize| own[(pitch + 12 - usize::from(tuning.root)) % 12];
     let whole = 12. * (f64::from(tuning.reference) / 4400.).log2();
+    let whole = whole + f64::from(tuning.shift) / 1000.;
     std::array::from_fn(|i| whole + (of(i) - of(9)) / 100.)
 }
+
+/// Eine fertige Tabelle aus dem Bestand des Bauplans.
+#[derive(Debug)]
+pub struct Preset {
+    /// Kennung aus dem Inventar, `w` westlich und `a` arabisch.
+    pub id: &'static str,
+    /// Deutscher und englischer Name.
+    pub names: (&'static str, &'static str),
+    /// Abweichungen in Zehntelcent, ab dem Grundton in Halbtönen.
+    pub steps: [i16; 12],
+}
+/// Die Tabelle ordnet nach Quinten, hier stehen die Töne chromatisch.
+pub static PRESETS: LazyLock<Vec<Preset>> = LazyLock::new(|| {
+    let rows = include_str!("../tunings.tsv").lines().skip(1);
+    let read = |row: &'static str| {
+        let own: [&str; 4] = row.split('\t').collect::<Vec<_>>().try_into().ok()?;
+        let mut steps = [0; 12];
+        let values = own[3].split(' ').map(str::parse::<i16>);
+        let values: Vec<_> = values.collect::<Result<_, _>>().ok()?;
+        for (i, value) in values.iter().enumerate() {
+            steps[i * 7 % 12] = *value;
+        }
+        (values.len() == 12).then_some(Preset {
+            id: own[0],
+            names: (own[1], own[2]),
+            steps,
+        })
+    };
+    rows.map(|row| read(row).expect("Zeile der Stimmungen"))
+        .collect()
+});
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Alle 71 Kennungen des Inventars, gleich geordnet. Wo eine Stimmung
+    /// berechnet wird, treffen sich Rechnung und Tabelle.
+    #[test]
+    fn every_reference_tuning_is_offered() {
+        let inventory = include_str!("../../../Inventar.tsv").lines();
+        let listed = inventory.filter_map(|line| line.strip_prefix("Stimmung\t"));
+        let own: Vec<_> = PRESETS.iter().map(|p| p.id).collect();
+        assert_eq!(own, listed.collect::<Vec<_>>());
+        assert_eq!(own.len(), 71);
+        for preset in PRESETS.iter() {
+            let tuning = Tuning {
+                temperament: Temperament::Own(preset.steps),
+                root: 7,
+                ..Tuning::default()
+            };
+            assert!(tuning.is_valid(), "{}", preset.id);
+            // Ein anderer Grundton verschiebt nur die Zuordnung.
+            let (own, moved) = (cents(tuning.temperament), offsets(&tuning));
+            for i in 0..12 {
+                let wanted = (own[(i + 5) % 12] - own[2]) / 100.;
+                assert!((moved[i] - wanted).abs() < 1e-9, "{}", preset.id);
+            }
+        }
+        for (id, known) in [
+            ("w01", Temperament::Equal),
+            ("w08", Temperament::Kirnberger),
+            ("w09", Temperament::Vallotti),
+            ("w10", Temperament::Werckmeister),
+        ] {
+            let own = PRESETS.iter().find(|p| p.id == id).unwrap();
+            for (a, b) in cents(known).into_iter().zip(own.steps) {
+                assert!((a - f64::from(b) / 10.).abs() < 0.11, "{id}: {a} {b}");
+            }
+        }
+    }
     #[test]
     fn temperaments_match_their_published_cents() {
         let near = |t: Temperament, wanted: [f64; 12]| {
@@ -129,9 +197,16 @@ mod tests {
             reference: 4420,
             temperament: Temperament::Werckmeister,
             root: 2,
+            shift: 0,
         };
         assert!(own.is_valid());
         assert!((440. * 2f64.powf(offsets(&own)[9] / 12.) - 442.).abs() < 1e-9);
+        // Der Versatz kommt nach dem Abgleich hinzu.
+        own.shift = 100;
+        assert!(
+            (1200. * (440. * 2f64.powf(offsets(&own)[9] / 12.) / 442.).log2() - 10.).abs() < 1e-9
+        );
+        own.shift = 0;
         own.reference = 5000;
         assert!(!own.is_valid());
     }
