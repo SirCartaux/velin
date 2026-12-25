@@ -7,6 +7,7 @@ mod desk;
 mod effect;
 mod font;
 mod hall;
+mod light;
 mod listen;
 mod strings;
 pub use bank::{Bank, DRUMS};
@@ -15,6 +16,7 @@ use desk::Strips;
 pub use desk::{Desk, Placed};
 pub use effect::{Effect, Kind, Knob, Slot};
 pub use font::{Font, Preset};
+use light::Light;
 pub use listen::{HEARD_RATE, Heard, listen};
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -78,8 +80,12 @@ pub struct Sounds {
 struct Guest {
     instrument: Box<dyn Instrument>,
     strip: usize,
-    /// Every key movement in time order.
-    keys: Vec<(u64, u8, u8)>,
+    /// Every key movement in time order: frame, pitch, velocity and light.
+    keys: Vec<(u64, u8, u8, u8)>,
+    /// Places in the light, more than one for the hands of a piano.
+    places: Vec<u8>,
+    /// Who struck a key that is still down.
+    down: [Option<u8>; 128],
     next: usize,
     home: usize,
     events: Vec<Event>,
@@ -94,36 +100,67 @@ impl Guest {
             .flat_map(Note::steps)
             .flat_map(|n| {
                 let end = n.end.max(n.start + 1).min(last);
-                [(n.start, n.midi, n.velocity.max(1)), (end, n.midi, 0)]
+                let own = light::place(&n);
+                let struck = (n.start, n.midi, n.velocity.max(1), own);
+                [struck, (end, n.midi, 0, own)]
             })
             .collect();
         keys.sort_unstable_by_key(|k| (k.0, k.2, k.1));
+        let mut places: Vec<_> = keys.iter().map(|k| k.3).collect();
+        places.sort_unstable();
+        places.dedup();
         Self {
             instrument,
             strip,
             home: keys.partition_point(|k| k.0 < line.lead),
             // Mehr Bewegungen passen nie in einen Block.
-            events: Vec::with_capacity(keys.len() + LIVE),
+            events: Vec::with_capacity(keys.len() + LIVE + 128),
             keys,
+            places,
+            down: [None; 128],
             next: 0,
             out: [[0.; 2]; BLOCK],
         }
     }
     /// Gespielte Tasten stehen schon in `events`.
-    fn render(&mut self, frame: u64, count: usize) {
-        while let Some(&(at, pitch, velocity)) = self.keys.get(self.next)
+    fn render(&mut self, frame: u64, count: usize, light: &Light) {
+        // Mehrere Zeilen kommen aus einem Klang. Dunkle schlagen dort nicht
+        // an, eine einzelne läuft weiter und wird nur leiser.
+        let shared = self.places.len() > 1;
+        for (pitch, own) in (0..).zip(&mut self.down) {
+            if shared && own.is_some_and(|p| !light.shines(p)) {
+                *own = None;
+                self.events.push(Event {
+                    offset: 0,
+                    pitch,
+                    velocity: 0,
+                });
+            }
+        }
+        while let Some(&(at, pitch, velocity, own)) = self.keys.get(self.next)
             && at < frame + count as u64
         {
+            self.next += 1;
+            if shared && !light.shines(own) {
+                continue;
+            }
+            if let Some(down) = self.down.get_mut(usize::from(pitch)) {
+                *down = (velocity > 0).then_some(own);
+            }
             self.events.push(Event {
                 offset: at.saturating_sub(frame) as u32,
                 pitch,
                 velocity,
             });
-            self.next += 1;
         }
         self.out[..count].fill([0.; 2]);
         self.instrument.render(&self.events, &mut self.out[..count]);
         self.events.clear();
+    }
+    /// Level of the brightest staff it plays.
+    fn level(&self, light: &Light) -> f32 {
+        let all = self.places.iter().map(|p| light.level(*p));
+        all.reduce(f32::max).unwrap_or(1.)
     }
 }
 /// Bank of a channel, unknown channels take the usual one.
@@ -159,6 +196,8 @@ struct Voice {
     click: bool,
     /// Mixer strip.
     strip: usize,
+    /// Place in the light, 0 is always bright.
+    light: u8,
     /// Recording instead of a computed string, and the bank it lies in.
     tone: Option<Tone>,
     bank: u8,
@@ -300,6 +339,7 @@ pub struct Player {
     round: u32,
     desk: Arc<Desk>,
     strips: Strips,
+    light: Light,
     stock: Arc<Stock>,
     owners: Vec<Option<u8>>,
     guests: Vec<Guest>,
@@ -361,6 +401,7 @@ impl Player {
             let frequency = 440. * 2f64.powf((f64::from(note.midi) + offset - 69.) / 12.);
             let (ds, dc) = (TAU * frequency / f64::from(RATE)).sin_cos();
             let strip = strips.index(note.channel);
+            let light = light::place(&note);
             if guests.iter().any(|g| g.strip == strip) {
                 continue;
             }
@@ -372,6 +413,7 @@ impl Player {
                     end: u64::MAX,
                     gain: STRINGS,
                     strip,
+                    light,
                     bank: at.try_into().unwrap_or(u8::MAX),
                     dull: if strings::damped(&note) && !seat.mutes() && !seat.picked {
                         MUTE
@@ -466,6 +508,7 @@ impl Player {
                 right: 1. + pan,
                 click: false,
                 strip,
+                light,
                 tone: first,
                 bank: bank.unwrap_or(0),
                 dull: if note.color.muted { MUTE } else { 0. },
@@ -502,6 +545,7 @@ impl Player {
             line: timeline,
             home,
             round: 0,
+            light: Light::new(desk.lit()),
             desk,
             strips,
             stock: Arc::new(Stock { banks, seats }),
@@ -595,6 +639,7 @@ impl Player {
                 velocity,
                 settle: velocity,
                 channel,
+                staff: 0,
                 rings: false,
                 glide: 0,
                 bend: None,
@@ -723,6 +768,7 @@ impl Player {
         buffer.fill(0.);
         let n = (buffer.len() / 2).min(usize::try_from(self.remaining()).unwrap_or(usize::MAX));
         self.strips.load(&self.desk);
+        self.light.load(self.desk.lit());
         self.listen();
         let stock = self.stock.clone();
         let pairs = buffer[..2 * n].as_chunks_mut::<2>().0;
@@ -739,12 +785,14 @@ impl Player {
                 count = count.min((self.end - self.frame) as usize);
             }
             for guest in &mut self.guests {
-                guest.render(self.frame, count);
+                guest.render(self.frame, count, &self.light);
             }
             for i in 0..count {
+                self.light.step();
                 self.step(i, &stock);
                 for guest in &self.guests {
-                    let [left, right] = guest.out[i];
+                    let level = guest.level(&self.light);
+                    let [left, right] = guest.out[i].map(|v| v * level);
                     self.strips.add(guest.strip, i, (left, right));
                 }
                 self.frame += 1;
@@ -783,7 +831,9 @@ impl Player {
             }
         }
         for voice in &mut self.active[..self.count] {
-            let sample = voice.play(self.frame, stock);
+            let (left, right) = voice.play(self.frame, stock);
+            let level = self.light.level(voice.light);
+            let sample = (left * level, right * level);
             self.strips.add(voice.strip, at, sample);
         }
     }
@@ -802,6 +852,7 @@ mod tests {
             velocity: 100,
             settle: 100,
             channel,
+            staff: channel,
             rings: false,
             glide: 0,
             bend: None,
@@ -838,6 +889,103 @@ mod tests {
         assert!(steps.fold(0., f32::max) < 0.02);
         // Eine volle Schlange verwirft, statt zu warten.
         assert!((0..32).all(|_| desk.press(0, 60, 1)) && !desk.press(0, 60, 1));
+    }
+    /// Eine dunkle Zeile läuft lautlos mit und ist mitten im Ton wieder da.
+    #[test]
+    fn the_light_moves_between_staves_at_once() {
+        let desk = Arc::new(Desk::new(&[[1.; 2]; 3]));
+        let make = |only: Option<u16>| {
+            let mut plan = line(None);
+            for note in &mut plan.notes {
+                (note.start, note.end) = (0, 90_000);
+            }
+            plan.notes[1].midi = 67;
+            plan.notes.retain(|n| only.is_none_or(|s| n.staff == s));
+            (plan.end, plan.clicks) = (90_000, vec![(80_000, 1000.)]);
+            plan.click_channel = 2;
+            Player::new(plan, desk.clone())
+        };
+        let alone = |only| {
+            let mut sound = vec![0.; 2 * 90_000];
+            make(only).render(&mut sound);
+            sound
+        };
+        let (both, upper, lower) = (alone(None), alone(Some(0)), alone(Some(1)));
+        let mut player = make(None);
+        let mut sound = vec![0.; both.len()];
+        let mut from = 0;
+        // Alle, obere, untere, beide und eine Zeile ohne Noten.
+        for (i, lit) in [0, 1, 2, 3, 4].into_iter().enumerate() {
+            desk.light(lit);
+            let to = 2 * 15_000 * (i + 1);
+            player.render(&mut sound[from..to]);
+            from = to;
+        }
+        player.render(&mut sound[from..]);
+        let same = |own: &[f32], part: usize| {
+            let part = 2 * (15_000 * part + 720)..2 * 15_000 * (part + 1);
+            let pairs = sound[part.clone()].iter().zip(&own[part]);
+            pairs.map(|(a, b)| (a - b).abs()).fold(0., f32::max) < 1e-6
+        };
+        assert!(same(&both, 0) && same(&upper, 1) && same(&lower, 2) && same(&both, 3));
+        assert!(!same(&both, 1) && !same(&upper, 2));
+        let still = vec![0.; both.len()];
+        assert!(same(&still, 4));
+        // Der Klick bleibt hörbar.
+        assert!(sound[2 * 80_100..2 * 81_000].iter().any(|x| x.abs() > 0.1));
+        // Kein Sprung beim Wechsel.
+        let steps = sound[..2 * 75_000].windows(3).map(|w| (w[2] - w[0]).abs());
+        assert!(steps.fold(0., f32::max) < 0.03);
+        desk.light(1 << 127);
+        assert_eq!(desk.lit(), 1 << 127);
+    }
+    /// Ein fremdes Klavier bekommt nur die Tasten der hellen Hand.
+    #[test]
+    fn a_guest_with_two_staves_drops_the_dark_keys() {
+        type Log = Arc<Mutex<Vec<(u8, u8)>>>;
+        struct Probe(Log);
+        impl Instrument for Probe {
+            fn render(&mut self, events: &[Event], out: &mut [[f32; 2]]) {
+                let own = events.iter().map(|e| (e.pitch, e.velocity));
+                self.0.lock().unwrap().extend(own);
+                out.fill([0.5; 2]);
+            }
+        }
+        let play = |hands: bool| {
+            let mut plan = line(None);
+            let first = plan.notes[0].clone();
+            let long = |start, midi, staff| Note {
+                start,
+                end: 9000,
+                midi,
+                channel: 0,
+                staff: if hands { staff } else { 0 },
+                ..first.clone()
+            };
+            plan.notes = vec![long(0, 60, 0), long(0, 48, 1), long(4000, 64, 0)];
+            plan.notes.push(long(4000, 50, 1));
+            let log = Log::default();
+            let sounds = Sounds {
+                guests: vec![(0, Box::new(Probe(log.clone())))],
+                ..Sounds::default()
+            };
+            let desk = Arc::new(Desk::new(&[[1.; 2]; 2]));
+            let mut player = Player::with(plan, desk.clone(), sounds);
+            let mut sound = vec![0.; 2 * 2000];
+            player.render(&mut sound);
+            desk.light(if hands { 1 } else { 2 });
+            for _ in 0..4 {
+                player.render(&mut sound);
+            }
+            (std::mem::take(&mut *log.lock().unwrap()), sound[0])
+        };
+        // Die dunkle Hand lässt los, danach spielt nur noch die helle.
+        let (keys, level) = play(true);
+        let hands = [(48, 100), (60, 100), (48, 0), (64, 100), (60, 0), (64, 0)];
+        assert_eq!((keys.as_slice(), level), (hands.as_slice(), 0.5));
+        // Eine einzelne Zeile spielt lautlos weiter.
+        let (keys, level) = play(false);
+        assert_eq!((keys.len(), level), (8, 0.));
     }
     /// Ein zweiter Spieler setzt mitten im Stück genau dort fort, wo der erste
     /// steht, auch in lange gehaltenen Tönen und beim zweiten Durchgang.
@@ -954,6 +1102,7 @@ mod tests {
                     velocity,
                     settle,
                     channel: 0,
+                    staff: 0,
                     rings: false,
                     glide: 0,
                     bend: None,

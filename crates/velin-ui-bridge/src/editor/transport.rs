@@ -17,11 +17,13 @@ pub(super) struct Transport {
     voice: usize,
     /// Zeilen, die allein zu hören sind.
     #[serde(deserialize_with = "bits")]
-    solo: u128,
+    pub solo: u128,
 }
-fn bits<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u128, D::Error> {
+pub(super) fn bits<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u128, D::Error> {
     let all = Vec::<usize>::deserialize(from)?;
-    Ok(all.into_iter().fold(0, |a, staff| a | Options::bit(staff)))
+    // Zeilen hinter dem letzten Bit sind nie solo.
+    let bit = |staff| u32::try_from(staff).ok().and_then(|n| 1u128.checked_shl(n));
+    Ok(all.into_iter().filter_map(bit).fold(0, |a, b| a | b))
 }
 impl Transport {
     pub fn recorded(self) -> Option<super::Lane> {
@@ -41,7 +43,6 @@ impl Transport {
             count: wanted.count,
             keys: false,
             blank: false,
-            solo: wanted.solo,
         }
     }
     /// Klick und Begleitung einer Aufnahme: jeder Takt einmal, bis zum Ende.

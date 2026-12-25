@@ -192,6 +192,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void selectsWithABand();
     void movesRestsAndGraces();
     void soloesWithHeldKey();
+    void lightsStavesWhilePlaying();
     void dragsFretsToOtherStrings();
     void copiesSigns();
     void movesByOctaves();
@@ -9098,6 +9099,143 @@ void QtBridgeIntegrationTest::movesRestsAndGraces() {
     QCOMPARE(graces().size(), 0);
     QCOMPARE(line(bench, 0).size(), 4);
 }
+/// S beim Spielen gehalten: Wie eine Taschenlampe macht der Zeiger nur die
+/// Zeile unter sich hörbar, zwischen zwei Zeilen beide.
+void QtBridgeIntegrationTest::lightsStavesWhilePlaying() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 900);
+    const int q = 5040;
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Lampe"},
+                {"ensemble", QJsonArray{"flute", "piano"}}});
+    // Die Flöte schweigt, das Klavier spielt.
+    for (int beat = 0; beat < 32; ++beat)
+        bench.send(
+            {{"op", "insert"}, {"staff", 1}, {"slot", beat * q}, {"pitch", 4}, {"length", -2}});
+    window->setProperty("writing", false);
+    window->setProperty("reduce", true);
+    window->setProperty("follow", QStringLiteral("off"));
+    refresh(bench);
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    area->forceActiveFocus();
+    const auto numbers = [&](QObject* from, const char* name) {
+        QStringList all;
+        for (const auto& staff : from->property(name).toList())
+            all.append(staff.toString());
+        return all.join(QLatin1Char(','));
+    };
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto lit = [&] { return numbers(sheet, "loud"); };
+    const auto solo = [&] { return numbers(window, "solo"); };
+    // Lautester Zug nach einem kurzen Stück, in Zehntel Dezibel.
+    const auto level = [&] {
+        bench.bridge.advance(2400);
+        bench.send({{"op", "meters"}});
+        bench.bridge.advance(24000);
+        double most = -600;
+        const auto reply = bench.send({{"op", "meters"}});
+        for (const auto& strip : reply[QStringLiteral("peaks")].toArray())
+            for (const auto& side : strip.toArray())
+                most = std::max(most, side.toDouble());
+        return most;
+    };
+    const auto on = [&](int staff) { return spot(bench, 2 * q, staff, 0, 0); };
+    const auto between = [&](int upper) { return (on(upper) + on(upper + 1)) / 2; };
+    const auto tied = [&] {
+        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray())
+            if (item[QStringLiteral("kind")].toString() == QLatin1StringView("slur"))
+                return true;
+        return false;
+    };
+    // Ohne Wiedergabe leuchtet nichts.
+    QTest::mouseMove(window, on(1));
+    QTest::keyPress(window, Qt::Key_S);
+    QTest::qWait(260);
+    QCOMPARE(lit(), QString());
+    QTest::keyClick(window, Qt::Key_Escape);
+    window->setProperty("soloKey", false);
+
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
+    QVERIFY(window->property("playing").toBool());
+    QVERIFY(level() > -500);
+    QTest::keyPress(window, Qt::Key_S);
+    QCOMPARE(lit(), QString());
+    QTRY_COMPARE(lit(), QStringLiteral("1"));
+    QVERIFY(level() > -500);
+    bench.shoot(QStringLiteral("lampe"));
+    const auto place = bench.bridge.place();
+    QTest::mouseMove(window, on(0));
+    QTRY_COMPARE(lit(), QStringLiteral("0"));
+    QVERIFY(level() <= -590);
+    QTest::mouseMove(window, between(0));
+    QTRY_COMPARE(lit(), QStringLiteral("0,1"));
+    QVERIFY(level() > -500);
+    QTest::mouseMove(window, between(1));
+    QTRY_COMPARE(lit(), QStringLiteral("1,2"));
+    bench.shoot(QStringLiteral("lampe-beide"));
+    QTest::mouseMove(window, on(2));
+    QTRY_COMPARE(lit(), QStringLiteral("2"));
+    QVERIFY(level() <= -590);
+    // Die Musik läuft ohne Neustart weiter, das Blatt gilt nicht als berührt.
+    QVERIFY(bench.bridge.place() > place);
+    QVERIFY(window->property("playing").toBool() && !window->property("meddled").toBool());
+    // Loslassen macht alles wieder hell und setzt keinen Bogen.
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(lit(), QString());
+    QVERIFY(level() > -500);
+    QVERIFY(!tied());
+
+    // Aus der Taschenlampe heraus zieht dieselbe Taste das rote Rechteck auf.
+    QTest::mouseMove(window, on(2));
+    QTest::keyPress(window, Qt::Key_S);
+    QTRY_COMPARE(lit(), QStringLiteral("2"));
+    const auto start = spot(bench, q, 0, -10, -12), stop = spot(bench, 3 * q, 1, 0, 4);
+    QTest::mouseMove(window, start);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    for (int i = 1; i <= 6; ++i)
+        QTest::mouseMove(window, start + (stop - start) * i / 6);
+    // Schon beim Ziehen klingt, was im Rechteck liegt.
+    QCOMPARE(lit(), QStringLiteral("0,1"));
+    QVERIFY(level() > -500);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, stop);
+    QCOMPARE(solo(), QStringLiteral("0,1"));
+    // Es bleibt stehen, auch wenn S noch gehalten ist und der Zeiger wandert.
+    QTest::mouseMove(window, on(2));
+    QTest::qWait(260);
+    QCOMPARE(lit(), QStringLiteral("0,1"));
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(solo(), QStringLiteral("0,1"));
+    // Die Taschenlampe leuchtet auch dann überall hin und lässt das Solo stehen.
+    QTest::mouseMove(window, on(2));
+    QTest::keyPress(window, Qt::Key_S);
+    QTRY_COMPARE(lit(), QStringLiteral("2"));
+    QVERIFY(level() <= -590);
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(lit(), QStringLiteral("0,1"));
+    QVERIFY(level() > -500);
+    // Kurz gedrückt hebt S es auf, beim nächsten Mal setzt es den Bogen.
+    QTest::keyClick(window, Qt::Key_S);
+    QCOMPARE(lit(), QString());
+    QVERIFY(!tied());
+    window->setProperty("staff", 1);
+    window->setProperty("slot", 0);
+    QTest::keyClick(window, Qt::Key_S);
+    QVERIFY(tied());
+    QVERIFY(window->property("playing").toBool());
+    // Mit der Musik geht auch das Licht aus.
+    QTest::mouseMove(window, on(0));
+    QTest::keyPress(window, Qt::Key_S);
+    QTRY_COMPARE(lit(), QStringLiteral("0"));
+    QMetaObject::invokeMethod(window, "stopPlayback");
+    QCOMPARE(lit(), QString());
+    QTest::keyRelease(window, Qt::Key_S);
+}
 /// S halten und ziehen: Nur die berührten Zeilen klingen.
 void QtBridgeIntegrationTest::soloesWithHeldKey() {
     Bench bench;
@@ -9129,8 +9267,8 @@ void QtBridgeIntegrationTest::soloesWithHeldKey() {
         return all.join(QLatin1Char(','));
     };
     const auto tied = [&] {
-        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
-            if (!item[QStringLiteral("tokens")].toArray().isEmpty())
+        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray())
+            if (item[QStringLiteral("kind")].toString() == QLatin1StringView("slur"))
                 return true;
         return false;
     };

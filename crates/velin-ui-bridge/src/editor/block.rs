@@ -1357,26 +1357,42 @@ mod tests {
             }
         }
     }
+    /// Das Solo wirkt sofort auf das laufende Spiel und gilt für spätere Starts.
     #[test]
     fn solo_plays_single_staves() {
         let mut e = Editor::new().unwrap();
-        put(&mut e, 0, &[(0., 0, -2)]);
-        put(&mut e, 1, &[(0., -7, -2)]);
+        let new = json!({"op":"create","count":2,"meter":"4/4","title":"Solo","ensemble":["flute","piano"]});
+        assert!(e.request(new.to_string().as_bytes()).get("error").is_none());
+        put(&mut e, 0, &[(0., 0, 0)]);
+        put(&mut e, 1, &[(0., -7, 0)]);
         let score = e.session.document().scores[0].clone();
-        let keys = |solo: u128| {
-            let options = velin_playback::Options {
-                solo,
-                ..Default::default()
-            };
-            let line = velin_playback::Timeline::play(&score, 0, 1., options).unwrap();
-            line.notes.iter().map(|n| n.midi).collect::<Vec<_>>()
+        let line = velin_playback::Timeline::play(&score, 0, 1., Default::default()).unwrap();
+        let staves = line.notes.iter().map(|n| (n.midi, n.staff));
+        assert_eq!(staves.collect::<Vec<_>>(), [(48, 1), (60, 0)]);
+        let level = |player: &mut velin_audio::Player| {
+            let mut sound = vec![0.; 2 * 4800];
+            player.render(&mut sound);
+            sound[4800..].iter().fold(0f32, |a, x| a.max(x.abs()))
         };
-        assert_eq!(
-            (keys(0), keys(1), keys(2)),
-            (vec![48, 60], vec![60], vec![48])
-        );
-        assert_eq!(keys(4), Vec::<u8>::new());
-        let own = serde_json::from_value::<Request>(json!({"op":"transport","solo":[1]}));
-        assert!(own.is_ok());
+        let hear = |e: &mut Editor, solo: Value| {
+            let reply = e.request(json!({"op":"hear","solo":solo}).to_string().as_bytes());
+            assert!(reply.get("error").is_none(), "{reply}");
+        };
+        let start = |e: &Editor, export| e.player(0, 1., None, export, Guests::default()).unwrap();
+        let mut player = start(&e, false);
+        assert!(level(&mut player) > 0.05);
+        // Die dritte Zeile hat nichts zu spielen.
+        hear(&mut e, json!([2]));
+        level(&mut player);
+        assert_eq!(level(&mut player), 0.);
+        assert_eq!(level(&mut start(&e, false)), 0.);
+        // Eine Ausgabe spielt immer alles.
+        assert!(level(&mut start(&e, true)) > 0.05);
+        let mut player = start(&e, false);
+        hear(&mut e, json!([1]));
+        level(&mut player);
+        assert!(level(&mut player) > 0.05);
+        hear(&mut e, json!([]));
+        assert!(level(&mut start(&e, false)) > 0.05);
     }
 }

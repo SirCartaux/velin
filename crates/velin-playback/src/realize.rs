@@ -623,6 +623,7 @@ impl<'a> Piece<'a> {
                         velocity,
                         settle,
                         channel: self.channels[staff],
+                        staff: Note::line(staff),
                         rings: false,
                         glide: 0,
                         bend: self.bends.get(&head).or(dive).copied(),
@@ -640,23 +641,12 @@ impl<'a> Piece<'a> {
         self.pauses.dedup();
     }
     /// Alle Noten eines Abschnitts, Frames zählen ab dessen Beginn.
-    /// Mit `solo` klingen nur die Zeilen, deren Bit gesetzt ist.
-    pub fn play(
-        &self,
-        score: &Score,
-        clock: &Clock,
-        heard: &Heard,
-        cut: Cut,
-        solo: u128,
-    ) -> Result<Vec<Note>> {
+    pub fn play(&self, score: &Score, clock: &Clock, heard: &Heard, cut: Cut) -> Result<Vec<Note>> {
         let keys = Keys::new(score);
         let origin = clock.start(cut.from);
         let mut notes = Vec::new();
         for (i, sound) in self.sounds.iter().enumerate() {
             if sound.from >= cut.to || (cut.fresh && sound.from < cut.from) {
-                continue;
-            }
-            if solo != 0 && solo & crate::Options::bit(sound.staff) == 0 {
                 continue;
             }
             let voice = sound.event.voice.index();
@@ -689,6 +679,7 @@ impl<'a> Piece<'a> {
                         velocity: level.0,
                         settle: level.0,
                         channel: self.channels[sound.staff],
+                        staff: Note::line(sound.staff),
                         rings: false,
                         glide: 0,
                         bend: None,
@@ -717,6 +708,7 @@ impl<'a> Piece<'a> {
                         velocity: level.0,
                         settle: level.0,
                         channel: self.channels[sound.staff],
+                        staff: Note::line(sound.staff),
                         rings: false,
                         glide: 0,
                         bend: None,
@@ -799,6 +791,7 @@ impl<'a> Piece<'a> {
                     velocity: quiet(level.0),
                     settle: quiet(level.1),
                     channel: self.channels[sound.staff],
+                    staff: Note::line(sound.staff),
                     rings: false,
                     glide: 0,
                     bend: None,

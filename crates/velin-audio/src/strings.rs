@@ -923,6 +923,7 @@ mod tests {
             velocity: 100,
             settle: 100,
             channel: 0,
+            staff: 0,
             rings: false,
             glide: 0,
             bend: None,

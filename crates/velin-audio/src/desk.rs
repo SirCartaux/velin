@@ -4,7 +4,7 @@ use super::effect::{Effect, Slot, Unit};
 use super::hall::Hall;
 use super::{BLOCK, RATE};
 use std::sync::atomic::{
-    AtomicU32,
+    AtomicU32, AtomicU64,
     Ordering::{Acquire, Relaxed, Release},
 };
 
@@ -26,6 +26,8 @@ pub struct Desk {
     racks: Vec<Vec<Slot>>,
     /// Tasten, die gerade jemand spielt.
     keys: Keys,
+    /// Zeilen, die allein zu hören sind, je ein Bit. Null heißt alle.
+    lit: [AtomicU64; 2],
 }
 /// Schlange von der Oberfläche zum Audiothread, ohne Warten auf einer Seite.
 #[derive(Debug, Default)]
@@ -50,6 +52,7 @@ impl Desk {
             sends: None,
             racks: Vec::new(),
             keys: Keys::default(),
+            lit: Default::default(),
         }
     }
     /// Schlägt eine Taste neben der Wiedergabe an, Stärke 0 lässt sie los.
@@ -73,6 +76,16 @@ impl Desk {
         let own = self.keys.list[at as usize % self.keys.list.len()].load(Relaxed);
         self.keys.read.store(at.wrapping_add(1), Release);
         Some(((own >> 16) as u16, (own >> 8) as u8, own as u8))
+    }
+    /// Nur diese Zeilen klingen, ein Bit je Zeile von oben. Null spielt alle.
+    /// Wirkt mitten im Spielen, auch in Tönen, die schon klingen.
+    pub fn light(&self, staves: u128) {
+        self.lit[0].store(staves as u64, Relaxed);
+        self.lit[1].store((staves >> 64) as u64, Relaxed);
+    }
+    pub(crate) fn lit(&self) -> u128 {
+        let [low, high] = [0, 1].map(|i| u128::from(self.lit[i].load(Relaxed)));
+        high << 64 | low
     }
     /// Pult mit Hall. Sein Rückweg ist der vorletzte Zug, `sends` nennt den
     /// Anteil jedes Zugs hinter dessen Regler.

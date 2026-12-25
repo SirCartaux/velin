@@ -35,6 +35,8 @@ pub struct Note {
     pub settle: u8,
     /// Index of the instrument, one more for chord symbols.
     pub channel: u16,
+    /// Staff from the top, `Note::APART` without one.
+    pub staff: u16,
     /// A stroke that rings out by itself, whatever its written length.
     pub rings: bool,
     /// Semitones the pitch slides until the end.
@@ -82,6 +84,11 @@ pub struct Bow {
     pub roll: Roll,
 }
 impl Note {
+    /// Staff of an accompaniment that belongs to none.
+    pub const APART: u16 = u16::MAX;
+    pub(crate) fn line(staff: usize) -> u16 {
+        u16::try_from(staff).unwrap_or(Self::APART)
+    }
     /// The chromatic steps of a slide, for sounds without gliding pitch.
     #[must_use]
     pub fn steps(&self) -> Vec<Self> {
@@ -136,15 +143,6 @@ pub struct Options {
     pub keys: bool,
     /// Run up to `stop` even if nothing sounds, for recording.
     pub blank: bool,
-    /// Staves heard alone, one bit each from the top. Zero plays everything.
-    pub solo: u128,
-}
-impl Options {
-    /// Bit of one staff. Staves beyond the mask are never solo.
-    #[must_use]
-    pub fn bit(staff: usize) -> u128 {
-        u32::try_from(staff).map_or(0, |n| 1u128.checked_shl(n).unwrap_or(0))
-    }
 }
 fn dynamic(text: &str) -> Result<u8> {
     Ok(match text {
@@ -484,6 +482,7 @@ impl Timeline {
             velocity: 80,
             settle: 80,
             channel: own,
+            staff: Note::line(staff),
             rings: false,
             glide: 0,
             bend: None,
@@ -581,16 +580,12 @@ impl Timeline {
                 tick: played + slot - cut.from,
                 slot,
             }));
-            let mut notes = context
-                .piece
-                .play(score, clock, &context.heard, cut, options.solo)?;
+            let mut notes = context.piece.play(score, clock, &context.heard, cut)?;
             let held = context.hold(&mut notes, cut, options.keys).into_iter();
             line.pedals
                 .extend(held.map(|p| (p.0, base + p.1, base + p.2)));
             drums(score, &mut notes);
-            if options.solo == 0 {
-                notes.extend(chords::play(score, context, cut, last)?);
-            }
+            notes.extend(chords::play(score, context, cut, last)?);
             // In eine Klammer gebundene Töne klingen weiter statt neu.
             if k > 0 && !entering.is_empty() {
                 let before = &contexts[order[k - 1]].piece;
@@ -643,7 +638,7 @@ impl Timeline {
         line.close();
         line.cycle = options.cycle.then_some(exact);
         line.notes.sort_by_key(|n| (n.start, n.midi));
-        if line.notes.is_empty() && !options.blank && options.solo == 0 {
+        if line.notes.is_empty() && !options.blank {
             return Err(SILENT);
         }
         Ok(line)

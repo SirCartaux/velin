@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Taschenlampe und sofortiges Solo (DEC-0148): `velin-audio/src/light.rs`, `Desk::light`, Anfrage `hear`, in `Main.qml` `torch`, `heard`, `sheet.linesNear`, `sheet.loud`. Test `lightsStavesWhilePlaying`.
 - Zwischenablage für alle Fenster und laufenden Programme (DEC-0147): `editor/held.rs`, `VelinBridge::lendClip`/`takeClip`, `takeClip` in `Main.qml`. Tests in `held.rs`, `copiesBetweenWindows` und auf der echten Zwischenablage `QT_QPA_PLATFORM=cocoa VELIN_PASTEBOARD=1 velin_qt_integration_test copiesBetweenPrograms`. Er ersetzt deren Inhalt und läuft deshalb nur auf Wunsch.
 - Werkzeuge: `~/.cargo` und Homebrews CMake gibt es auf diesem Mac nicht mehr. Zum Bauen `.tools/rustup/toolchains/1.99.0-aarch64-apple-darwin/bin` und `.tools/cmake/cmake/data/bin` in den `PATH` nehmen.
 - Mehrfachbearbeitung: `editor/spread.rs`, in `Main.qml` `sendAll(list,true)`, `utter`, `inscribe`, `chosenEvents`, `chosenRuns`. Meldung: `fail()` und `alertCard`. Tests `many_places_change_at_once_and_the_rest_is_told` und `editsEverythingChosen`.
@@ -14,7 +15,7 @@ Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 - Wiedergabestart: `repeats::kept`, `resolve_for`, `apart`, `DocumentSession::draft`. Gemessen mit dem optimierten Kern an einer Partitur mit 168 Takten, 12 Instrumenten und 163 Faulenzern: 2110 ms → 21 ms, direkt nach einer Änderung 133 ms, Vorhören 6 ms. Alle 8289 Noten gleich wie auf dem alten Weg. Mit `VELIN_SCORE=Datei` vergleicht `a_given_score_resolves_alike` eine eigene Partitur.
 - Ein einzeiliges Instrument auf zwei Zeilen bleibt beim Einlesen, was es ist, vorher wurde etwa ein E-Bass zum Klavier.
 - Besetzungsfenster neu (`ensembleDialog`, `opens`, `topOf`, `rowAt`, `pull`, `find` mit Gruppen), `instruments` liefert `family`. Überblick `fit("all")`, `gridFrom`, `leastZoom`, Ränder der Notenfläche 70 %. Tests `seesTheWholeScore`, `keepsLargeEnsemblesClear`.
-- Bearbeiten im laufenden Spiel: `carryOn`, `renew`, `jumpTo`, `meddle`, `afloat` in `Main.qml`, `VelinBridge::renew`, `PianoOutput::change`/`join`/`cross`, `Player::seek`. Tests `editsWhilePlaying`, `a_player_takes_over_in_the_middle`. Solo wechselt auf demselben Weg.
+- Bearbeiten im laufenden Spiel: `carryOn`, `renew`, `jumpTo`, `meddle`, `afloat` in `Main.qml`, `VelinBridge::renew`, `PianoOutput::change`/`join`/`cross`, `Player::seek`. Tests `editsWhilePlaying`, `a_player_takes_over_in_the_middle`.
 - Neue und eingefügte Vorschläge sind sofort gewählt (`freshGraces`, `chooseGraces`), außer beim Schreiben.
 - Tabulatur: Saitenlinien wachsen und schrumpfen nicht mehr bei jeder Eingabe (`Stage.cpp`, `Role::String`). Test `movesTablature`.
 - Endet oder beginnt ein Bereich auf einer Pause, zählt deren Dauer (`spanAt`), nicht der gewählte Notenwert. Test `rangesEndWithTheirRest`.

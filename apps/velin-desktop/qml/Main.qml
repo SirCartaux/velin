@@ -1141,7 +1141,17 @@ Window {
     property bool soloKey: false
     property bool soloUsed: false
     property real soloAt: 0
-    property bool soloStale: false
+    // Taschenlampe: Beim Spielen beleuchtet gehaltenes S die Zeilen unter dem
+    // Zeiger. Ein kurzer Druck bleibt davon unberührt.
+    property bool torchReady: false
+    readonly property string torchAt: torchReady && soloKey && afloat && pointer.containsMouse ? sheet.linesNear(pointer.mouseX,pointer.mouseY).join():""
+    readonly property var torch: torchAt ? torchAt.split(",").map(Number):[]
+    onTorchAtChanged: if(torchAt)soloUsed=true
+    onSoloKeyChanged: {torchReady=false;if(soloKey)torchDelay.restart();else torchDelay.stop()}
+    Timer { id: torchDelay; interval: 180; onTriggered: root.torchReady=true }
+    // Was hell ist, klingt. Laufende Musik folgt sofort.
+    readonly property string heard: sheet.loud.join()
+    onHeardChanged: velinBridge.request(JSON.stringify({op:"hear",solo:sheet.loud}))
     readonly property string cast: frame.staves.map(s=>s.id).join("/")
     onCastChanged: if(solo.length)hearOnly([])
     function hearOnly(list) {
@@ -1149,9 +1159,6 @@ Window {
         if(next.join()===solo.join())return
         solo=next
         warning=next.length ? root.fill(qsTr("Solo: %1   ·   S oder ⎋ alles hören"),next.map(lineName).join(", ")):qsTr("Alle Zeilen klingen wieder.")
-        // Beim Spielen übernimmt es die laufende Musik.
-        if(afloat)renew()
-        else soloStale=paused
     }
     function extendSelection(direction) {
         if(!selected)return
@@ -1601,7 +1608,7 @@ Window {
         const shift=renewShift
         renewShift=0
         if(!afloat)return
-        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:0,stop:playedStop,solo:solo}))
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:0,stop:playedStop,solo:sheet.loud}))
         if(velinBridge.renew(playedFrom,speed,shift))return
         // Mit fremden Instrumenten beginnt es an derselben Stelle neu.
         const at=Math.floor(playingAt)+shift, text=warning, from=playedFrom, stop=playedStop, acted=meddled
@@ -1802,18 +1809,12 @@ Window {
     }
     // Spielt nach der Pause genau dort weiter, wo sie den Klang anhielt.
     function resume() {
-        if(paused && soloStale){
-            const at=Math.floor(playingAt)
-            stopPlayback()
-            startAt(at,0,playedStop)
-        }
-        else if(paused && velinBridge.pause(false))paused=false
+        if(paused && velinBridge.pause(false))paused=false
         else play(false)
     }
     function startAt(start,count,stop) {
         playedStop=stop
-        soloStale=false
-        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:count,stop:stop,solo:solo}))
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:count,stop:stop,solo:sheet.loud}))
         warning=velinBridge.play(start,speed,-1)
         if(!warning){playedFrom=start;playingSlot=start;playingAt=start;playing=true;keepVisible()}
     }
@@ -9777,6 +9778,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     Flickable {
         id: area
         objectName: "scoreArea"
+        // Das Loslassen von S käme sonst nicht mehr hier an.
+        onActiveFocusChanged: if(!activeFocus)root.soloKey=false
         // Öffnet sich links eine Leiste, läuft das Blatt mit ihr mit.
         property real lastX: x
         onXChanged: {
@@ -9846,11 +9849,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             // Ohne zu ziehen beendet S zuerst ein Solo, sonst setzt es den Bogen.
             if(root.soloUsed)return
             if(root.solo.length)root.hearOnly([])
-            else if(Date.now()-root.soloAt<450)root.sign("bogen")
+            else if(Date.now()-root.soloAt<450){root.meddle();root.sign("bogen")}
         }
         Keys.onPressed: function(event) {
             const key = event.key
-            if(root.afloat && ![Qt.Key_Space,Qt.Key_Shift,Qt.Key_Control,Qt.Key_Meta,Qt.Key_Alt,Qt.Key_Escape].includes(key))root.meddle()
+            // Mit gehaltenem S läuft das Blatt weiter mit.
+            const lamp=key===Qt.Key_S && event.modifiers===Qt.NoModifier
+            if(root.afloat && !lamp && ![Qt.Key_Space,Qt.Key_Shift,Qt.Key_Control,Qt.Key_Meta,Qt.Key_Alt,Qt.Key_Escape].includes(key))root.meddle()
             if(root.snip){event.accepted=root.snipKey(event);return}
             if(key===Qt.Key_S && pointer.redden()){event.accepted=true;return}
             if(root.freed.length && root.freed.includes(velinBridge.keyName(key,event.modifiers))){event.accepted=true;return}
@@ -9901,7 +9906,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if ((event.modifiers & Qt.ShiftModifier) && [Qt.Key_S,Qt.Key_N,Qt.Key_V,Qt.Key_O].includes(key))
                 root.sign({[Qt.Key_S]:"staccato",[Qt.Key_N]:"tenuto",[Qt.Key_V]:"accent",[Qt.Key_O]:"marcato"}[key])
             else if (key===Qt.Key_S){
-                // Kurz gedrückt ein Bogen, gehalten und gezogen das Solo.
+                // Kurz gedrückt ein Bogen, gehalten die Taschenlampe, gezogen das Solo.
                 if(!event.isAutoRepeat){root.soloKey=true;root.soloUsed=false;root.soloAt=Date.now()}
             }
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
@@ -10282,6 +10287,17 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
                 return found
             }
+            // Die Zeile unter einem Punkt, zwischen zwei Zeilen beide.
+            function linesNear(px,py) {
+                const page=pageOf(px,py), y=(py-pageTop(page))/unit, row=root.rowNear(page,y)
+                if(row<0)return []
+                const place=root.placeOf(row), open=place.lines.map((y,l)=>l).filter(l=>!place.hidden.includes(l))
+                const reach=l=>root.reachOf(l,root.rowStart(row))-8
+                const on=open.find(l=>Math.abs(y-place.lines[l])<=reach(l))
+                if(on!==undefined)return [on]
+                const below=open.findIndex(l=>place.lines[l]>y)
+                return below<0 ? open.slice(-1):open.slice(Math.max(0,below-1),below+1)
+            }
             // Auswahlrechteck in Bildpunkten des Blatts.
             property var band: null
             property var bandHeld: []
@@ -10317,7 +10333,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             // Beim Solo treten die übrigen Zeilen zurück. Die Streifen bleiben
             // danach unsichtbar stehen, damit sie auch weich verschwinden.
-            readonly property var loud: band && band.solo && band.lines.length ? band.lines:root.solo
+            readonly property var loud: band && band.solo && band.lines.length ? band.lines:root.torch.length ? root.torch:root.solo
             property bool soloSeen: false
             onLoudChanged: if(loud.length)soloSeen=true
             Repeater {
@@ -11615,7 +11631,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         const band=sheet.band
                         sheet.band=null
                         if(!band)return
-                        if(from.solo){if((band.lines || []).length)root.hearOnly(band.lines);return}
+                        if(from.solo){
+                            // Das Rechteck bleibt stehen, bis S erneut leuchtet.
+                            torchDelay.stop()
+                            root.torchReady=false
+                            if((band.lines || []).length)root.hearOnly(band.lines)
+                            return
+                        }
                         const notes=root.picked.filter(n=>/^(note|rest)\//.test(n)).map(n=>n.split("/"))
                         // Ein Rechteck um nichts löst die Auswahl.
                         if(!root.picked.length && !from.adds)root.idle=true

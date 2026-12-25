@@ -1165,6 +1165,14 @@ Bisher verwarf eine einzige unpassende Stelle die ganze Änderung, und viele Bef
 
 Die Zwischenablage lag bisher im Kern jedes Fensters. Jetzt schreibt jedes Kopieren, Ausschneiden und Tauschen seinen Inhalt zusätzlich als `application/x-velin-notes` in die Zwischenablage des Systems, und andere Fenster wie andere laufende Vélins übernehmen ihn von dort (`Held` in `editor/held.rs`, `lendClip` und `takeClip`). Die erste Zeile trägt Fassung und Kennung, so genügt zum Vergleich ein Blick. Die Auswahl im Zielfenster bleibt stehen. Bilder an Noten reisen mit und kommen im selben Schritt ins Stück, Stilverweise entfallen. Fremder Text gilt nur, wenn alles darin zusammenpasst, eine andere Fassung wird gemeldet. Text aus anderen Programmen verdrängt die zuletzt kopierten Noten nicht. Einsetzen braucht seither nur eine Stelle und keine Auswahl, auch für Bereiche über mehrere Zeilen. In der Zwischenablage des Systems ersetzen kopierte Noten, was dort vorher lag. Unter Windows und Linux ist der Weg derselbe, aber ungeprüft.
 
+## DEC-0148: Taschenlampe, das Solo wirkt sofort
+
+Bisher ließ das Solo die Noten der übrigen Zeilen aus dem Zeitplan weg, jeder Wechsel baute den Spieler neu. Zum Überstreichen der Zeilen ist das zu träge, und mit fremden Instrumenten begann die Musik jedes Mal neu. Jetzt kennt jede Note ihre Zeile (`Note::staff`), der Spieler führt immer alle Stimmen mit und blendet die dunklen Zeilen in 15 ms aus (`velin-audio/src/light.rs`). Die Zeilen stehen als Bits im `Desk`, der Audiothread liest sie ohne Sperre. So klingt ein gehaltener Ton sofort, wenn das Licht seine Zeile erreicht. Akkordsymbole schweigen im Solo wie bisher, der Klick bleibt.
+
+Eine Audio Unit rechnet ein Instrument als Ganzes. Hat es mehrere Zeilen, bekommt sie nur die Tasten der hellen, und eine dunkel werdende Hand lässt los. Ein dort schon gehaltener Ton kommt erst mit dem nächsten Anschlag.
+
+Im Fenster gilt: Was hell ist, klingt (`sheet.loud`, Anfrage `hear`). Vorrang hat das rote Rechteck, dann die Taschenlampe, dann das feste Solo. Die Lampe geht 180 ms nach dem Drücken von `S` an und nur beim Spielen, damit ein kurzer Druck weiter den Bogen setzt oder das Solo aufhebt. Tests `the_light_moves_between_staves_at_once`, `a_guest_with_two_staves_drops_the_dark_keys`, `solo_plays_single_staves`, `lightsStavesWhilePlaying`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

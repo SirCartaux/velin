@@ -168,6 +168,7 @@ mod tests {
             velocity: 80,
             settle: 80,
             channel: 0,
+            staff: 0,
             rings: false,
             glide: 0,
             bend: None,

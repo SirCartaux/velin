@@ -531,6 +531,11 @@ enum Request {
     },
     /// Schleife, Klick, Einzähler und Bereichsende für das nächste Abspielen.
     Transport(Transport),
+    /// Die laufende Musik spielt sofort nur noch diese Zeilen, ohne Angabe alle.
+    Hear {
+        #[serde(deserialize_with = "transport::bits")]
+        solo: u128,
+    },
     /// Setzt denselben Ton noch einmal neben einen Kopf.
     Unison {
         #[serde(flatten)]
@@ -796,6 +801,7 @@ impl Editor {
             | Request::Template { .. }
             | Request::Templates { .. }
             | Request::Transport(_)
+            | Request::Hear { .. }
             | Request::Audition { .. }
             | Request::Press { .. }
             | Request::Import { .. }
@@ -1343,6 +1349,11 @@ impl Editor {
                 self.transport = transport;
                 Value::Null
             }
+            Request::Hear { solo } => {
+                self.transport.solo = solo;
+                self.desk.borrow().light(solo);
+                Value::Null
+            }
             // Vorhören ändert nichts, die Antwort bleibt klein.
             Request::Audition {
                 midi,
@@ -1586,6 +1597,9 @@ impl Editor {
         // Eine Ausgabe behält ihre Werte, das Hören folgt den Reglern.
         let desk = Arc::new(self.desk().ok()?);
         if !export {
+            if preview.is_none() {
+                desk.light(self.transport.solo);
+            }
             self.desk.replace(desk.clone());
         }
         Some(Order {
