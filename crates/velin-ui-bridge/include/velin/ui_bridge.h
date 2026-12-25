@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Vélin C ABI, Version 4.
+ * Vélin C ABI, Version 6.
  *
  * Alle Funktionen sind für den Aufruf aus dem Qt-/C++-Hauptthread vorgesehen.
  * Metadata strings are static. An editor is owned by one caller on the GUI
@@ -17,7 +17,7 @@
 extern "C" {
 #endif
 
-#define VELIN_ABI_VERSION 5u
+#define VELIN_ABI_VERSION 6u
 
 /*
  * Gibt die ABI-Version zurück. Ein C++-Aufrufer muss diesen Wert gegen
@@ -79,6 +79,12 @@ uint32_t velin_player_render(VelinPlayer* player, float* stereo, uint32_t frames
  * Call on the rendering thread. */
 double velin_player_place(const VelinPlayer* player, double* speed);
 void velin_player_free(VelinPlayer* player);
+
+/* Hears a melody in one channel of audio at 22050 Hz. Independent of any
+ * editor, may run on any thread. The reply is a JSON object with "tones" as
+ * [key, from, to, certainty] in seconds, "tempo" and "clear". */
+int32_t velin_listen(const float* samples, uint64_t count, void* context,
+                     void (*reply)(void*, const char*));
 #ifdef __cplusplus
 }
 #endif

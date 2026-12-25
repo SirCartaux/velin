@@ -124,6 +124,8 @@ class Work {
             ask(with("musicxml", place));
         } else if (kind == QStringLiteral("mid") || kind == QStringLiteral("midi")) {
             ask(with("midi", place));
+        } else if (kind == QStringLiteral("brf")) {
+            ask(with("brf", place));
         } else {
             const QStringList sounds{QStringLiteral("wav"), QStringLiteral("flac"),
                                      QStringLiteral("m4a")};

@@ -20,7 +20,7 @@
 use std::ffi::c_char;
 
 /// Version der C-ABI-Schnittstelle.
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 
 static CORE_VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
 static APPLICATION_NAME: &[u8] = "Vélin\0".as_bytes();
@@ -323,4 +323,34 @@ pub unsafe extern "C" fn velin_player_free(player: *mut VelinPlayer) {
     if !player.is_null() {
         drop(unsafe { Box::from_raw(player) });
     }
+}
+/// Hears a melody in one channel of audio at 22050 Hz.
+///
+/// # Safety
+/// `samples` must hold `count` values. The callback must copy the string
+/// synchronously and never unwind.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_listen(
+    samples: *const f32,
+    count: u64,
+    context: *mut c_void,
+    reply: unsafe extern "C" fn(*mut c_void, *const c_char),
+) -> i32 {
+    // Zehn Minuten und etwas Luft.
+    if samples.is_null() || count > 16_000_000 {
+        return -1;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let own = unsafe { std::slice::from_raw_parts(samples, count as usize) };
+        let heard = velin_audio::listen(own);
+        let tones = heard.tones.iter();
+        let tones: Vec<_> = tones.map(|t| (t.key, t.from, t.to, t.sure)).collect();
+        let text = serde_json::json!({"tones":tones,"tempo":heard.tempo,"clear":heard.clear});
+        let Ok(text) = CString::new(text.to_string()) else {
+            return -2;
+        };
+        unsafe { reply(context, text.as_ptr()) };
+        0
+    }))
+    .unwrap_or(-3)
 }

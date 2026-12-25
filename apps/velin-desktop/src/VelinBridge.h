@@ -105,6 +105,8 @@ class VelinBridge final : public QObject {
     }
     /// Beendet einen laufenden Videoexport. Falsch, wenn keiner läuft.
     Q_INVOKABLE bool cancelExport();
+    /// Hört eine Audio- oder Videodatei im Hintergrund ab, dann kommt `heard`.
+    Q_INVOKABLE void listen(const QString& path);
     Q_INVOKABLE int pageCount() const;
     /// Ausschnitt einer Seite in Seiteneinheiten sichern oder kopieren.
     Q_INVOKABLE QString saveSnippet(const QUrl& file, int page, const QRectF& area) const;
@@ -154,6 +156,7 @@ class VelinBridge final : public QObject {
   signals:
     void waveFinished(const QString& result);
     void audioExported(const QString& message);
+    void heard(const QString& melody);
     void exportProgress(int percent);
     void midiKey(int pitch, int velocity);
     void midiPedal(bool down);

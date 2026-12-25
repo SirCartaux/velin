@@ -2,6 +2,7 @@
 
 #include "VelinBridge.h"
 
+#include "Listen.h"
 #include "Printer.h"
 #include "ScorePage.h"
 #include "Touch.h"
@@ -389,6 +390,10 @@ QString VelinBridge::exportPage(const QUrl& file, int bits, int from, int to) {
         return m_sound + QStringLiteral(" wird erstellt …");
     }
     return m_page->exportFile(path, from, to);
+}
+
+void VelinBridge::listen(const QString& path) {
+    m_exports.start([this, path] { emit heard(QString::fromUtf8(Listen::melody(path))); });
 }
 
 VelinBridge::VelinBridge(QObject* parent)

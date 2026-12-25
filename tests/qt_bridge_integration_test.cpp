@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Batch.h"
+#include "Listen.h"
 #include "PianoOutput.h"
 #include "VelinBridge.h"
 #include "Works.h"
@@ -122,6 +123,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void soundsWhenPressed();
     void keepsOneOfTwoEqualHeads();
     void filmsTheScore();
+    void hearsMelodies();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -9468,6 +9470,97 @@ void QtBridgeIntegrationTest::staysWhereIEdit() {
     QCOMPARE(window->property("slot").toInt(), 42 * 5040);
     QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
     QCOMPARE(window->property("playedFrom").toInt(), 40 * 5040);
+}
+void QtBridgeIntegrationTest::hearsMelodies() {
+#ifdef Q_OS_MACOS
+    Bench bench;
+    QTemporaryDir folder;
+    constexpr int quarter = 5040;
+    const QList<int> melody{0, 2, 4, 3};
+    const auto write = [&] {
+        bench.send({{"op", "create"}, {"count", 2}, {"meter", "4/4"}, {"title", "Quelle"}});
+        for (int i = 0; i < 4; ++i)
+            bench.send({{"op", "insert"},
+                        {"staff", 0},
+                        {"slot", i * quarter},
+                        {"pitch", melody.at(i)},
+                        {"length", -2}});
+        bench.send({{"op", "expression"}, {"staff", 0}, {"slot", 0}, {"text", "tempo 90"}});
+    };
+    write();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    QSignalSpy done(&bench.bridge, &VelinBridge::audioExported);
+    QStringList files;
+    for (const auto* name : {"eins.wav", "zwei.flac"}) {
+        files.append(folder.filePath(QLatin1StringView(name)));
+        done.clear();
+        bench.bridge.exportPage(QUrl::fromLocalFile(files.last()));
+        QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 30000);
+    }
+    // MS-316: dieselbe Melodie als Tonspur eines Videos.
+    files.append(folder.filePath(QStringLiteral("drei.mp4")));
+    done.clear();
+    QVariant answer;
+    QMetaObject::invokeMethod(window, "film", Q_RETURN_ARG(QVariant, answer),
+                              Q_ARG(QVariant, QUrl::fromLocalFile(files.last())),
+                              Q_ARG(QVariant, false));
+    QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 60000);
+    const auto hear = [&](const QString& file) {
+        QVariant started;
+        QMetaObject::invokeMethod(window, "hearFile", Q_RETURN_ARG(QVariant, started),
+                                  Q_ARG(QVariant, file));
+        return started.toBool() &&
+               QTest::qWaitFor([&] { return !window->property("hearing").toBool(); }, 60000);
+    };
+    const auto events = [&] {
+        return bench.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+    };
+    for (const auto& file : files) {
+        QVERIFY2(QFileInfo(file).size() > 1000, qPrintable(file));
+        bench.send({{"op", "create"}, {"count", 2}, {"meter", "4/4"}, {"title", "Ziel"}});
+        QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+        window->setProperty("slot", 0);
+        QVERIFY(hear(file));
+        const auto own = events();
+        QVERIFY2(own.size() >= 4, qPrintable(file + window->property("warning").toString()));
+        for (int i = 0; i < 4; ++i) {
+            QCOMPARE(own[i][QStringLiteral("slot")].toInt(), i * quarter);
+            QCOMPARE(own[i][QStringLiteral("pitches")][0].toInt(-9), melody.at(i));
+        }
+        QCOMPARE(own[0][QStringLiteral("ticks")].toInt(), quarter);
+    }
+    // Die Vorschau lässt sich ändern: doppelt so schnell gelesen und zurück.
+    QVERIFY(window->property("takeShown").toBool());
+    QTRY_VERIFY(bench.item(QStringLiteral("heardFaster")));
+    QTest::qWait(200);
+    bench.shoot("heard");
+    QVERIFY(bench.click(QStringLiteral("heardFaster")));
+    QCOMPARE(events()[1][QStringLiteral("slot")].toInt(), 2 * quarter);
+    QVERIFY(bench.click(QStringLiteral("heardSlower")));
+    QCOMPARE(events()[1][QStringLiteral("slot")].toInt(), quarter);
+    QVERIFY(bench.click(QStringLiteral("heardTempo")));
+    QTRY_VERIFY(!bench.item(QStringLiteral("takePanel")));
+    // Alles ist gewöhnlicher Notentext und mit zwei Schritten zurückgenommen.
+    bench.send({{"op", "undo"}});
+    bench.send({{"op", "undo"}});
+    QCOMPARE(events().size(), 0);
+
+    // MP3 liest derselbe Baustein, Sprache ist aber keine Melodie.
+    const auto speech = QStringLiteral("/System/Library/PrivateFrameworks/PersonalAudio.framework/"
+                                       "Versions/A/Resources/Enrollment_1.mp3");
+    if (QFile::exists(speech)) {
+        const auto reply = QJsonDocument::fromJson(Listen::melody(speech));
+        QVERIFY(reply[QStringLiteral("error")].isUndefined());
+        QVERIFY(reply[QStringLiteral("clear")].toDouble(-1) >= 0);
+    }
+    QFile wrong(folder.filePath(QStringLiteral("falsch.wav")));
+    QVERIFY(wrong.open(QIODevice::WriteOnly));
+    wrong.write("kein Ton");
+    wrong.close();
+    QVERIFY(hear(wrong.fileName()));
+    QVERIFY(window->property("warning").toString().contains(QStringLiteral("keinen lesbaren Ton")));
+#endif
 }
 void QtBridgeIntegrationTest::filmsTheScore() {
 #ifdef Q_OS_MACOS

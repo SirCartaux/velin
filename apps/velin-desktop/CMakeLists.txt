@@ -5,6 +5,8 @@ add_library(velin_qt_bridge STATIC
     src/Batch.h
     src/Film.cpp
     src/Film.h
+    src/Listen.cpp
+    src/Listen.h
     src/VelinBridge.cpp
     src/VelinBridge.h
     src/Works.cpp
@@ -83,10 +85,10 @@ if(APPLE)
     )
 endif()
 if(APPLE)
-    target_sources(velin_qt_bridge PRIVATE src/Film.mm src/Instruments.mm src/MidiInput.mm src/Printer.mm src/Touch.mm)
-    set_source_files_properties(src/Film.mm src/Instruments.mm src/MidiInput.mm src/Printer.mm src/Touch.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_sources(velin_qt_bridge PRIVATE src/Film.mm src/Listen.mm src/Instruments.mm src/MidiInput.mm src/Printer.mm src/Touch.mm)
+    set_source_files_properties(src/Film.mm src/Listen.mm src/Instruments.mm src/MidiInput.mm src/Printer.mm src/Touch.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 else()
-    target_sources(velin_qt_bridge PRIVATE src/FilmNone.cpp src/InstrumentsNone.cpp src/MidiInputNone.cpp src/PrinterNone.cpp src/TouchNone.cpp)
+    target_sources(velin_qt_bridge PRIVATE src/FilmNone.cpp src/ListenNone.cpp src/InstrumentsNone.cpp src/MidiInputNone.cpp src/PrinterNone.cpp src/TouchNone.cpp)
 endif()
 if(APPLE)
     target_link_libraries(velin_qt_bridge PRIVATE "-framework AudioToolbox"

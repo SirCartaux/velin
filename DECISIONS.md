@@ -915,6 +915,13 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Die Eingabe entziffert `Braille.js`. Eine Zelle steht für zwei Werte: Vorrang hat der große. Passt er nicht oder folgt im selben Takt eine weitere Note, wird die Ganze zur Sechzehntel. Alle anderen kleinen Werte brauchen das Zeichen für kleine Werte. Fingersätze, Gabeln, Vorschläge und Wiederholungen lassen sich so nicht eingeben.
 - MuseScore 4.7.8 schreibt über die Kommandozeile kein BRF (Rückgabewert 30). Verglichen wurde deshalb nur mit den Tabellen des Regelwerks.
 
+## DEC-0110 · Melodie aus Audio und Video
+
+- Das Abhören läuft vollständig auf diesem Rechner. Die Dateien liest das System (AVFoundation), Tonhöhe und Einsätze findet ein eigenes YIN-Verfahren in `velin-audio::listen`. Es arbeitet außerhalb des Tonfadens.
+- Ergebnis und Vorschau sind dieselben wie bei der MIDI-Aufnahme: ein Schritt im Verlauf, Raster und Tempo bleiben danach änderbar.
+- Gedacht ist es für eine Stimme zwischen etwa 55 Hz und 2 kHz, höchstens zehn Minuten. Mehrklang wird nicht zerlegt. Ist weniger als die Hälfte der lauten Zeit klar, sagt Vélin das.
+- Die C-Schnittstelle bekommt dafür `velin_listen` und zählt jetzt als Version 6.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

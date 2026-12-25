@@ -463,7 +463,7 @@ Window {
         const numbered=/^(long|voice)([0-9])$/.exec(id)
         if(numbered){if(numbered[1]==="long")selectDuration(Number(numbered[2])-7);else setVoice(Number(numbered[2])-1);return}
         const doing={
-            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
+            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
@@ -1287,6 +1287,41 @@ Window {
         const tones=take.tones.concat(held)
         if(tones.length && send({op:"take",staff:take.staff,voice:take.voice,slot:take.slot,step:take.pulse ? 315:raster,tones:tones,spelling:midiSpelling,again:take.written}))take.written=true
     }
+    // Abgehörte Töne kommen in Sekunden. Ihr Tempo lässt sich danach ändern.
+    property bool hearing: false
+    function hearFile(path) {
+        if(hearing || recording)return false
+        if(proof || slot>=stateData.end){warning=proof ? "Zum Abhören verlasse die Druckansicht.":"Ende des Stücks";return false}
+        if(kit){warning="Wähle eine Zeile mit Tonhöhen.";return false}
+        stopPlayback()
+        take=null
+        hearing=true
+        warning="Hört "+fileName(path)+" ab …"
+        velinBridge.listen(path)
+        return true
+    }
+    function heardAll(text) {
+        hearing=false
+        const own=JSON.parse(text || "{}")
+        if(own.error){warning=own.error;return}
+        if(!own.tones || !own.tones.length){warning="In dieser Aufnahme ist keine Melodie zu erkennen.";return}
+        take={pulse:false,heard:own.tones,clear:own.clear,tempo:own.tempo,staff:staff,voice:voice,slot:slot,at:slot,tones:[],held:({}),written:false}
+        paceHeard(1)
+    }
+    function paceHeard(factor) {
+        const next=take.tempo*factor
+        if(next<20 || next>400){warning="Das Tempo läge außerhalb von 20 bis 400.";return}
+        const old=[take.tempo,take.tones], first=take.heard[0][1], per=next/60*whole/4
+        take.tempo=next
+        take.tones=take.heard.map(t=>[t[0],take.slot+(t[1]-first)*per,take.slot+(t[2]-first)*per])
+        writeTake()
+        if(!take.written){[take.tempo,take.tones]=old;return}
+        take=Object.assign({},take)
+        const vague=take.heard.filter(t=>t[3]<0.7).length
+        warning=take.heard.length+(take.heard.length===1 ? " Ton":" Töne")+" gehört"+(vague ? ", "+vague+" davon unsicher":"")+"."+(take.clear<0.5 ? " Die Aufnahme klingt mehrstimmig oder geräuschhaft, prüfe das Ergebnis.":"")
+        area.tell(warning)
+        keepVisible()
+    }
     function releaseKey(key,now) {
         const from=take.held[key]
         delete take.held[key]
@@ -1341,6 +1376,7 @@ Window {
     Connections {
         target: velinBridge
         function onAudioExported(message) { root.warning=message }
+        function onHeard(melody) { root.heardAll(melody) }
         // Andere Meldungen haben Vorrang vor dem Fortschritt.
         function onExportProgress(percent) { if(!root.warning || root.warning.startsWith("Video entsteht"))root.warning="Video entsteht   ·   "+percent+" %   ·   /abbrechen beendet es" }
     }
@@ -2283,6 +2319,12 @@ Window {
             if(root.send({op:"save",path:velinBridge.localPath(selectedFile)}) && next)root.proceed(root.pending)
         }
         onRejected: root.proceedAfterSave=false
+    }
+    FileDialog {
+        id: hearDialog
+        nameFilters: ["Audio und Video (*.wav *.aif *.aiff *.flac *.mp3 *.m4a *.caf *.mp4 *.mov *.m4v)"]
+        currentFolder: root.startFolder
+        onAccepted: root.hearFile(velinBridge.localPath(selectedFile))
     }
     FileDialog {
         id: windowDialog
@@ -5705,6 +5747,7 @@ Window {
         if(input==="zeitachse"){commands.close();timeOpen=!timeOpen;return}
         if(input==="fenster"){commands.close();openWindow();return}
         if(input==="braille" || input==="musikbraille" || input==="braillezeile"){commands.close();openBraille();return}
+        if(/^(abhören|umschrift|transkription)$/.test(input)){commands.close();Qt.callLater(hearDialog.open);return}
         if(input==="klavier"){commands.close();pianoOpen=!pianoOpen;if(pianoOpen && kit)warning="Das Klavier erscheint bei Zeilen mit Tonhöhen.";return}
         if(input==="einstellungen"){commands.close();Qt.callLater(settingsDialog.open);return}
         if(input==="pads" || input==="set"){
@@ -7166,12 +7209,15 @@ Window {
             x: 8; y: 4; spacing: 3
             Text {
                 height: 32; rightPadding: 8; leftPadding: 6; verticalAlignment: Text.AlignVCenter; color: root.ink; font.pixelSize: 13
-                text: !root.recording ? "Aufnahme":root.pulsing ? "●  Leertaste oder Pedal zählt weiter":"●  Aufnahme läuft"
+                text: !root.recording ? root.take && root.take.heard ? "Abgehört   ·   ♩ = "+Math.round(root.take.tempo):"Aufnahme":root.pulsing ? "●  Leertaste oder Pedal zählt weiter":"●  Aufnahme läuft"
             }
             Repeater {
                 model: root.take && !root.take.pulse ? root.rasters:[]
                 Tool { required property var modelData; objectName:"raster"+modelData[0].slice(2); text:modelData[0]; hint:"Kleinster Wert der Aufnahme"; chosen:root.raster===modelData[1]; onClicked:{root.raster=modelData[1];area.forceActiveFocus()} }
             }
+            Tool { objectName:"heardSlower"; visible:!!root.take && !!root.take.heard; text:"½"; hint:"Halbes Tempo, kürzere Notenwerte"; onClicked:root.paceHeard(0.5) }
+            Tool { objectName:"heardFaster"; visible:!!root.take && !!root.take.heard; text:"×2"; hint:"Doppeltes Tempo, längere Notenwerte"; onClicked:root.paceHeard(2) }
+            Tool { objectName:"heardTempo"; visible:!!root.take && !!root.take.heard; text:"Tempo übernehmen"; hint:"Schreibt dieses Tempo an den Anfang der Melodie"; onClicked:{const own=root.take;if(root.send({op:"expression",staff:own.staff,voice:own.voice,slot:own.slot,text:"tempo "+Math.round(own.tempo)}))root.take=null;area.forceActiveFocus()} }
             Tool { objectName:"takeDone"; text:"Fertig"; hint:root.recording ? "Aufnahme beenden (Esc)":"Raster übernehmen (Esc)"; onClicked:{if(root.recording)root.finishTake();else root.take=null;area.forceActiveFocus()} }
         }
     }

@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0110 · Abhören:** `velin-audio::listen`, `Listen.mm`, `hearFile`, `heardAll`, `paceHeard`. Prüfungen `listen::tests`, `hearsMelodies`.
 - **0109 · Musikbraille:** `velin-accessibility::braille`, `editor/braille.rs`, `Braille.js`, `braillePanel`. Prüfungen `ms024_…`, `ms306_…`, `readsAlongInBraille`, `writesWithSixDots`.
 - **0108 · Mischerfenster und Kontrast:** `mixerWindow`, `seated`, `strong`, `ScorePage::frameChoice`. Prüfungen `undocksTheMixer`, `showsStatesWithoutColour`.
 - **0107 · LilyPond-Liedtext:** `lily.rs` liest und schreibt, `lyrics.rs` mit `export` und `melismata`. Prüfungen `ms334_lilypond_lyrics_come_and_go`, `pastesLilypondLyrics`.
