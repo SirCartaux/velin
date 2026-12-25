@@ -8963,6 +8963,48 @@ void QtBridgeIntegrationTest::soloesWithHeldKey() {
     QCOMPARE(solo(), QStringLiteral("0"));
     QTest::keyClick(window, Qt::Key_Escape);
     QCOMPARE(solo(), QString());
+    // S mitten im Ziehen macht aus dem blauen Rechteck ein rotes.
+    const auto start = spot(bench, q, 1, -10, -12), stop = spot(bench, 3 * q, 1, 0, 12);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+    for (int i = 1; i <= 4; ++i)
+        QTest::mouseMove(window, start + (stop - start) * i / 6);
+    auto* box = bench.item(QStringLiteral("selectionBand"));
+    QVERIFY(box);
+    QVERIFY(!window->property("picked").toList().isEmpty());
+    const auto blue = box->property("hue").value<QColor>();
+    QTest::keyPress(window, Qt::Key_S);
+    QVERIFY(box->property("hue").value<QColor>() != blue);
+    QVERIFY(window->property("picked").toList().isEmpty());
+    // Loslassen der Taste ändert nichts mehr, erst die Maus beendet es.
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(solo(), QString());
+    QTest::mouseMove(window, stop);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, stop);
+    QCOMPARE(solo(), QStringLiteral("1"));
+    QVERIFY(window->property("picked").toList().isEmpty());
+    QVERIFY(!tied());
+    // Ein kurzer Druck auf S hebt es auf, ohne einen Bogen zu setzen.
+    QTest::keyClick(window, Qt::Key_S);
+    QCOMPARE(solo(), QString());
+    QTest::keyPress(window, Qt::Key_S);
+    pull(bench, spot(bench, q, 0, -10, -12), spot(bench, 3 * q, 0, 0, 12));
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(solo(), QStringLiteral("0"));
+    const auto slurs = [&] {
+        int count = 0;
+        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray())
+            count += item[QStringLiteral("kind")].toString() == QLatin1StringView("slur");
+        return count;
+    };
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, q, 0, 5, 0));
+    QTest::keyClick(window, Qt::Key_S);
+    QCOMPARE(solo(), QString());
+    QCOMPARE(slurs(), 0);
+    // Danach setzt S wieder den Bogen.
+    QTest::keyClick(window, Qt::Key_S);
+    QCOMPARE(slurs(), 1);
+    bench.send({{"op", "undo"}});
+    refresh(bench);
     // Beim Spielen wechselt es, ohne anzuhalten, auch beim Aufheben.
     QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
     QTRY_VERIFY(window->property("playing").toBool());

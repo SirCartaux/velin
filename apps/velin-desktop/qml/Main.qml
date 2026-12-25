@@ -1034,7 +1034,7 @@ Window {
         const next=list.slice().sort((a,b)=>a-b)
         if(next.join()===solo.join())return
         solo=next
-        warning=next.length ? root.fill(qsTr("Solo: %1   ·   ⎋ alles hören"),next.map(lineName).join(", ")):qsTr("Alle Zeilen klingen wieder.")
+        warning=next.length ? root.fill(qsTr("Solo: %1   ·   S oder ⎋ alles hören"),next.map(lineName).join(", ")):qsTr("Alle Zeilen klingen wieder.")
         // Beim Spielen geht es an derselben Stelle mit den neuen Zeilen weiter.
         if(playing && !paused && !recording){
             const at=Math.floor(playingAt), text=warning, from=playedFrom
@@ -9426,11 +9426,15 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             if(event.key!==Qt.Key_S || event.isAutoRepeat || !root.soloKey)return
             root.soloKey=false
             event.accepted=true
-            if(!root.soloUsed && Date.now()-root.soloAt<450)root.sign("bogen")
+            // Ohne zu ziehen beendet S zuerst ein Solo, sonst setzt es den Bogen.
+            if(root.soloUsed)return
+            if(root.solo.length)root.hearOnly([])
+            else if(Date.now()-root.soloAt<450)root.sign("bogen")
         }
         Keys.onPressed: function(event) {
             const key = event.key
             if(root.snip){event.accepted=root.snipKey(event);return}
+            if(key===Qt.Key_S && pointer.redden()){event.accepted=true;return}
             if(root.freed.length && root.freed.includes(velinBridge.keyName(key,event.modifiers))){event.accepted=true;return}
             if(event.modifiers & Qt.AltModifier && !root.proof){
                 if(root.chosenPart && root.partInfo.boxes && root.partKey(event)){event.accepted=true;return}
@@ -9859,7 +9863,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 id: bandBox
                 objectName: "selectionBand"
                 property var last: ({x:0,y:0,width:0,height:0,solo:false})
-                readonly property color hue: last.solo ? "#e5484d":"#4aa8ff"
+                property color hue: last.solo ? "#e5484d":"#4aa8ff"
+                Behavior on hue { enabled: !root.reduce && bandBox.opacity===1; ColorAnimation { duration: root.swift(180) } }
                 Connections { target: sheet; function onBandChanged() { if(sheet.band)bandBox.last=sheet.band } }
                 z: 4
                 x: last.x; y: last.y; width: last.width; height: last.height
@@ -10886,6 +10891,19 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 property string held: ""
                 // Neben allem gedrückt: Die nächste Note klingt erst beim Klick.
                 property bool beside: false
+                // S mitten im Ziehen macht aus der Auswahl ein Solo.
+                function redden() {
+                    if(!grip || !grip.band)return false
+                    if(grip.solo)return true
+                    grip.solo=true
+                    root.soloKey=true;root.soloUsed=true
+                    const own=sheet.band
+                    if(own){
+                        root.picked=sheet.bandHeld
+                        sheet.band=Object.assign({},own,{solo:true,lines:sheet.linesIn(own)})
+                    }
+                    return true
+                }
                 // Am Rand des Fensters rollt das Blatt unter dem Rechteck weiter.
                 Timer {
                     interval: 16; repeat: true; running: !!sheet.band
