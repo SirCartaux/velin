@@ -90,8 +90,9 @@ pub(super) fn gather(
         let last = grid.locate(end - 1)?.0;
         let starts = slot == grid.bounds()[bar];
         match mark["kind"].as_str().unwrap_or("") {
-            // Worte ändern nichts an der Stille und stehen über dem Block.
-            "text" | "score" | "expression" | "switch" => {}
+            // Worte und freie Linien ändern nichts an der Stille und stehen
+            // über dem Block.
+            "text" | "score" | "expression" | "switch" | "line" => {}
             "mark" | "tempo" | "segno" | "coda" | "place" if starts => edge[bar] = true,
             "volta" => (edge[bar], edge[last + 1]) = (true, true),
             "gradual" => {
@@ -274,7 +275,16 @@ mod tests {
                 json!({"op":"text","kind":kind,"staff":0,"slot":slot,"text":text}),
             );
         }
+        // Abschnitte wie „INTRO“ kommen aus MuseScore als Linie mit Text.
+        for bar in [0, 6] {
+            ok(
+                &mut e,
+                json!({"op":"expression","staff":0,"slot":bar*BAR,"end":(bar+1)*BAR,"text":"linie INTRO"}),
+            );
+        }
         let state = state(&mut e);
+        let lines = state["marks"].as_array().unwrap().iter();
+        assert_eq!(lines.filter(|m| m["kind"] == "line").count(), 2);
         assert_eq!(blocks(&state), [8, 1]);
         let marks = state["marks"].as_array().unwrap().iter();
         let words = marks.filter(|m| ["text", "score"].contains(&m["kind"].as_str().unwrap()));
