@@ -632,9 +632,13 @@ const GATE: f64 = 16.;
 /// A tie shorter than this between two heads runs from middle to middle.
 const NARROW: f64 = 1.8;
 /// Notehead with its minimum distance, in page units.
-const HEAD: f64 = 13.;
+const HEAD: f64 = 15.;
+/// The same in front of an accidental, whose room has a margin of its own.
+const SIGNED: f64 = 13.;
 /// Natural width of an eighth in dense systems.
-const NATURAL: f64 = 19.;
+const NATURAL: f64 = 25.;
+/// Even systems keep at least this share of the natural width.
+const EVEN: f64 = 0.75;
 
 fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
     // Je Einsatz der Platz links und rechts des Kopfes in sp.
@@ -648,7 +652,11 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
         let Ok(voices) = arrange(entries, bar, middle) else {
             continue;
         };
-        for note in voices.iter().flatten().filter(|n| !n.full) {
+        let many = entries.iter().any(|e| e.voice > 0);
+        let leaning = voices
+            .iter()
+            .flat_map(|v| v.iter().zip(leaning(v, bar, many)));
+        for (note, lean) in leaning.filter(|n| !n.0.full) {
             let e = &note.entry;
             fine |= !e.start.is_multiple_of(EIGHTH) || !e.ticks.is_multiple_of(EIGHTH);
             let signs = note.signs.iter().map(|a| a.2 + 1).max().unwrap_or(0);
@@ -673,12 +681,41 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
             let space: &mut (f64, f64) = onsets.entry(e.start).or_default();
             let own = sign::space(e);
             let small = grace::space(note);
+            // Mehrstellige Bundzahlen stehen mittig und brauchen beide Seiten.
+            let signs = e.heads.iter().map(|&(step, _)| match e.face(step) {
+                Face::Fret(Some(fret), around) => {
+                    usize::from(fret > 9)
+                        + match around {
+                            Around::Held | Around::Harmonic => 2,
+                            _ => 0,
+                        }
+                }
+                _ => 0,
+            });
+            let number = 0.45 * signs.max().unwrap_or(0) as f64;
+            // Neben dem Kopf stehen Punkte, Haltebögen, das Fähnchen am Hals
+            // nach oben und auf der Halsseite die Köpfe enger Akkorde.
+            let dots = f64::from(e.dotted) * DOT;
+            let bow = if e.ties.is_empty() { 0. } else { 0.5 };
+            let flag = if lean.flag && lean.up { 0.8 } else { 0. };
+            let beside = displaced(e);
+            let (front, behind) = match (lean.up, lean.down) {
+                (true, true) => (beside, beside),
+                (true, false) => (0., beside),
+                _ => (beside, 0.),
+            };
             fine |= small != (0., 0.);
             *space = (
-                space.0.max(left.max(own.0).max(small.0) + extra),
                 space
-                    .1
-                    .max(note.room + own.1 + small.1 + wrap + (displaced(e) - 1.06).max(0.)),
+                    .0
+                    .max(left.max(own.0).max(small.0).max(number).max(front) + extra),
+                space.1.max(
+                    note.room
+                        + own.1
+                        + small.1
+                        + wrap
+                        + number.max(behind.max(flag) + dots.max(bow)),
+                ),
             );
         }
     }
@@ -687,7 +724,9 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
         .windows(2)
         .map(|w| {
             let time = f64::from(w[1].0 - w[0].0) / f64::from(EIGHTH);
-            let least = HEAD + SPACE * (w[0].1.1 + w[1].1.0);
+            // Ein Vorzeichen bringt seine Luft schon mit.
+            let head = if w[1].1.0 > 0. { SIGNED } else { HEAD };
+            let least = head + SPACE * (w[0].1.1 + w[1].1.0);
             // Eigener Raum kommt zum natürlichen Abstand hinzu.
             let own = extras.get(&w[1].0).copied().unwrap_or(0.);
             let natural = NATURAL * time.powf(0.6) + own * SPACE;
@@ -1009,6 +1048,13 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page, kn
         let mut fine = demands[begin].fine;
         let mut used = lead + gate(&bars[begin]) + 46. + demands[begin].lead + demands[begin].width;
         used += bars[begin].tail;
+        // Ruhige Zeilen teilen gleichmäßig und dürfen etwas enger stehen,
+        // leere Takte geben ihren Platz ganz her.
+        let spare = |d: &Demand| match d.gaps.len() {
+            1 => d.width,
+            _ => (1. - EVEN) * d.width,
+        };
+        let mut calm = spare(&demands[begin]);
         let mut end = begin + 1;
         let more = |end: usize| match bars[end].wrap {
             _ if endless => true,
@@ -1020,12 +1066,14 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page, kn
             fine |= demands[end].fine;
             used += cost(&bars[end]) + 46. + demands[end].lead + demands[end].width;
             used += bars[end].tail;
+            calm += spare(&demands[end]);
             // Ein gewünschter Zusammenhalt staucht auf höchstens 60 %.
             let limit = match bars[end].wrap {
                 Wrap::Keep => room / 0.6,
                 _ => room,
             };
-            if !endless && fine && used > limit {
+            let need = used - if fine { 0. } else { calm };
+            if !endless && need > limit {
                 fine = demands[begin..end].iter().any(|d| d.fine);
                 break;
             }
@@ -1904,6 +1952,51 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
         note.rest_y -= f64::from(note.entry.raise);
     }
     Ok(voices)
+}
+/// Where the stem of a chord points, both ways between two staves.
+#[derive(Clone, Copy, Default)]
+struct Lean {
+    up: bool,
+    down: bool,
+    flag: bool,
+}
+/// The stems of one voice as the engraver will draw them.
+fn leaning(notes: &[Note], bar: &Bar, many: bool) -> Vec<Lean> {
+    let entries: Vec<_> = notes.iter().map(|n| &n.entry).collect();
+    let mut all = vec![Lean::default(); notes.len()];
+    let mut i = 0;
+    while i < notes.len() {
+        let mut next = beam_end(&entries, i, bar);
+        if entries[i].pair > 0 && next < notes.len() {
+            next = next.max(i + 2);
+        }
+        let own: Vec<_> = (i..next)
+            .filter(|&k| !entries[k].heads.is_empty())
+            .collect();
+        let between = own.iter().any(|&k| entries[k].cross.is_some());
+        let sum = own
+            .iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |s, &k| {
+                let (top, bottom) = entries[k].range();
+                (s.0.min(top), s.1.max(bottom))
+            });
+        let above = entries[i].voice.is_multiple_of(2);
+        let up = match own.iter().find_map(|&k| entries[k].stem) {
+            Some(up) => up,
+            None if entries[i].rule.tab.is_some() => many && above,
+            None if many => above,
+            None => sum.0 + sum.1 > 0.,
+        };
+        for &k in &own {
+            all[k] = Lean {
+                up: up || between,
+                down: !up || between,
+                flag: own.len() == 1 && entries[k].beams() > 0 && bar.rule.tab.is_none(),
+            };
+        }
+        i = next;
+    }
+    all
 }
 fn key_sign(bar: &Bar, middle: i8, step: i8) -> i8 {
     bar.key[usize::from((middle - step).rem_euclid(7) as u8)]
@@ -3481,6 +3574,44 @@ mod tests {
             .collect();
         layout_systems(&mut bars, &[(6, &chords)], [0.; 2]);
         let gap = bars[1].columns[2].1 - bars[1].columns[1].1;
-        assert!(gap >= HEAD + 2.5 * SPACE - 1e-6, "{gap}");
+        assert!(gap >= SIGNED + 2.5 * SPACE - 1e-6, "{gap}");
+    }
+    /// Zwei enge Akkorde aus Sechzehntel, Fähnchen, Haltebogen und Punkt.
+    #[test]
+    fn close_chords_leave_their_neighbours_alone() {
+        for low in [2, -6] {
+            // Beide Halsrichtungen, jeder Akkord enthält eine Sekunde.
+            let heads = |by: i8| vec![(low + by, 0), (low + by + 1, 0), (low + by + 4, 0)];
+            let mut notes = vec![
+                Entry::plain(3 * E / 2, -4, 0, heads(0)),
+                Entry::plain(2 * E, -2, 0, heads(0)),
+                Entry::plain(4 * E, -4, 0, heads(0)),
+                Entry::plain(4 * E + E / 2, -4, 0, heads(1)),
+                Entry::plain(5 * E, -4, 0, heads(0)),
+                Entry::plain(5 * E + E / 2, -4, 0, heads(1)),
+            ];
+            notes[0].ties = heads(0).iter().map(|h| h.0).collect();
+            notes[1].held = notes[0].ties.clone();
+            let mut bars: Vec<_> = (0..4)
+                .map(|i| Bar::new(WHOLE as usize * i, vec![2 * E; 4], 4, 4).unwrap())
+                .collect();
+            let list = vec![notes.clone(); 4];
+            layout_systems(&mut bars, &[(6, &list)], [0.; 2]);
+            let plan = engrave_bar(&notes, &bars[1], 6).unwrap();
+            let edges = |start: u32| {
+                let own = plan.traces.iter().filter(|t| t.0 == start && t.3 == 0);
+                let own = own.filter(|t| (low..low + 6).contains(&t.2));
+                let places: Vec<_> = own.map(|t| plan.glyphs[t.4].1).collect();
+                let left = places.iter().copied().fold(f64::MAX, f64::min);
+                (left, places.iter().copied().fold(f64::MIN, f64::max) + 1.18)
+            };
+            for pair in notes.windows(2) {
+                let (one, two) = (edges(pair[0].start), edges(pair[1].start));
+                let free = two.0 - one.1;
+                assert!(free > 0.25, "{low}: {one:?} {two:?}");
+            }
+            // Der Bogen hat Platz zwischen den Köpfen.
+            assert!(edges(2 * E).0 - edges(3 * E / 2).1 > 0.7);
+        }
     }
 }

@@ -1145,6 +1145,10 @@ Jede Änderung baut die Musik auf dem Tonthread neu auf. Der neue Spieler sucht 
 
 Zum Hören schreibt Vélin Taktwiederholungen in eine flüchtige Kopie. Jeder Schritt durchlief dabei die ganze Partitur, bei 163 Zeichen und zwölf Instrumenten 2,1 s vor jedem Start. Jetzt rechnet jedes Instrument in einem eigenen Auszug, mehrere nebeneinander, und die Invarianten werden einmal am Ende geprüft. Geht ein Auszug nicht für sich, gilt der alte Weg. Das Ergebnis bleibt liegen, bis sich das Dokument ändert, und entsteht nach dem Öffnen schon im Hintergrund. Vorhören schreibt nur aus, was die angeklickte Stelle braucht.
 
+## DEC-0143: Mehr Raum zwischen dichten Noten
+
+Köpfe stehen mindestens 15 statt 13 Einheiten auseinander, eine Achtel nimmt sich 25 statt 19. Zur Seite gerückte Köpfe enger Akkorde, Fähnchen, Haltebögen, Punkte und mehrstellige Bundzahlen zählen jetzt auf der Seite mit, auf der sie stehen. Die Halsrichtung kommt dafür aus denselben Balkengruppen wie beim Zeichnen. Zu volle Zeilen geben Takte an die nächste ab, auch wenn sie nur Achtel enthalten. Stücke können dadurch mehr Seiten bekommen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
