@@ -79,6 +79,14 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QString keyName(int key, int modifiers) const;
     Q_INVOKABLE QString keyLabel(const QString& name) const;
     Q_INVOKABLE void copyText(const QString& text) const;
+    /// Teilt die Zwischenablage mit anderen Fenstern und laufenden Vélins. Ohne
+    /// diesen Aufruf bleibt sie im Fenster und das System unberührt.
+    void enableClipboard();
+    /// Legt eben kopierte Noten in die Zwischenablage des Systems.
+    Q_INVOKABLE void lendClip();
+    /// Übernimmt Noten eines anderen Fensters. Zurück kommt ihre Beschreibung
+    /// wie in `clip`, `error` oder nichts, wenn es nichts Neues gibt.
+    Q_INVOKABLE QVariant takeClip();
     /// Tastenbelegung oder Paletten als eigene Datei. Leer bedeutet Erfolg.
     Q_INVOKABLE QString storeSetup(const QUrl& file, const QVariantMap& values) const;
     /// Inhalt einer solchen Datei, bei Fehlern nur `error`.
@@ -195,6 +203,8 @@ class VelinBridge final : public QObject {
     [[nodiscard]] bool debugBuild() const;
 
   signals:
+    /// Die Zwischenablage des Systems hat sich geändert.
+    void clipChanged();
     void languageChanged();
     void waveFinished(const QString& result);
     void audioExported(const QString& message);
@@ -229,6 +239,9 @@ class VelinBridge final : public QObject {
     QString m_sound, m_templates;
     QPointer<ScorePage> m_page;
     Works* m_works = nullptr;
+    bool m_lending = false;
+    /// Erste Zeile der zuletzt gegebenen oder übernommenen Noten.
+    QByteArray m_clip;
     bool m_silent = false;
     /// Hostzeit der Taste, die midiKey gerade meldet.
     quint64 m_struckAt = 0;

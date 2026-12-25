@@ -155,6 +155,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Freier Raum, `/rahmen 10`, `/lücke 6` | Raum über einer Zeile oder vor einem Takt in Linienabständen. Griff an der Ecke oder ⌥ mit Pfeiltasten ändern die Größe. |
 | Bilder, `/bild` | PNG, JPEG und SVG im Rahmen oder an einer Note. Das Stück enthält die Datei selbst. „In die Palette“ merkt ein Bild samt Breite für andere Stücke. |
 | Neuer Satz, `/satz II. Adagio` | Titel, Taktzahl 1, volle Namen und Pause beim Abspielen ab diesem Takt. Davor steht der Schlussstrich. |
+| ⌘C in einem Fenster, ⌘V im anderen | Noten, ganze Takte, Bereiche über mehrere Zeilen und einzelne Zeichen wandern zwischen Fenstern und auch zwischen mehreren geöffneten Vélins. ⌘X geht genauso. |
 | „Öffnen“ → „In neuem Fenster …“ (`⇧⌘O`), „Leeres neues Fenster“ (`⇧⌘N`) oder `/fenster` | Mehrere Werke nebeneinander. Jedes Fenster hat seinen eigenen Verlauf. Eine schon offene Datei kommt nach vorn, statt ein zweites Mal zu öffnen. |
 | `⇧⌘M`, `/übersicht` oder „Seite ▴“ → „Seitenübersicht“ | Kleine Seiten am linken Rand. Ein Klick springt zur Seite, der graue Rahmen zeigt den sichtbaren Ausschnitt. |
 | `/zeitachse` oder „Seite ▴“ → „Zeitachse“ | Alle Takte als Felder je Instrument, gefüllt mit Noten, leer nur mit Pausen. Darüber Tempo, Taktart, Tonart und Marken. Ziehen wählt Takte und Zeilen, `⌘` mit Scrollen ändert die Breite. |

@@ -82,6 +82,7 @@ int main(int argc, char* argv[]) {
                 return;
             bridge.useRecordedSounds();
             bridge.enableMidi();
+            bridge.enableClipboard();
             bridge.enableSettings(data("/Einstellungen.ini"));
             bridge.enableTemplates(data("/Vorlagen"));
             bridge.enableExtensions(data("/Erweiterungen"));

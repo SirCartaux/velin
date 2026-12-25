@@ -500,6 +500,7 @@ Window {
     }
     // Die Auswahl und die gleich lange Zwischenablage wechseln die Plätze.
     function tradeNotes() {
+        takeClip()
         const end=rangeEnd
         if(!send({op:"trade",staff:staff,voice:voice,slot:slot,last:Math.max(slot,end)}))return
         const own=stateData.events.filter(e=>e.staff===staff && e.voice===voice && e.slot>=slot && e.slot<slot+stateData.clip.ticks)
@@ -1057,6 +1058,14 @@ Window {
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch,head:chosenPitch===null ? null:chosenHead})
     }
     readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !extensionPanel.visible && !sharePanel.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !gripPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
+    // Übernimmt, was ein anderes Fenster oder ein zweites Vélin kopiert hat.
+    // Die Auswahl hier bleibt, sie ist meist schon das Ziel.
+    function takeClip() {
+        const own=velinBridge.takeClip()
+        if(!own)return
+        if(own.error)fail(own.error)
+        else stateData=Object.assign({},stateData,{clip:own})
+    }
     function copyNotes() {
         if(loose.length){copySigns();return}
         if(block || picked.length || skip.length || marksInside().length){takeBlock("copy");return}
@@ -1066,6 +1075,7 @@ Window {
         }
     }
     function pasteNotes(scale) {
+        takeClip()
         if(stateData.clip && stateData.clip.signs){pasteSigns();return}
         const first=slot
         if(stateData.clip && stateData.clip.staves && !(scale && stateData.clip.staves===1 && stateData.clip.voices===1)){
@@ -1096,6 +1106,7 @@ Window {
     // Vereint die Zwischenablage mit dem, was schon dasteht. Passt der Rhythmus
     // nicht dazu, kommt sie in die nächste freie Stimme.
     function mergeNotes() {
+        takeClip()
         const clip=stateData.clip
         if(clip && clip.signs){pasteSigns();return}
         const top=block ? block.from:staff, start=block ? block.slot:slot, from=voice
@@ -1943,6 +1954,7 @@ Window {
     }
     Connections {
         target: velinBridge
+        function onClipChanged() { root.takeClip() }
         function onAudioExported(message) { root.warning=message; if(sharePanel.waiting)sharePanel.finish(message) }
         function onHeard(melody) { root.heardAll(melody) }
         function onUnheard(problem,preview) {
@@ -2365,7 +2377,8 @@ Window {
     }
     function send(cmd) {
         const here=cmd.staff===staff && cmd.slot===slot
-        if(nothing && here && noteOps.includes(cmd.op)){fail(qsTr("Wähle zuerst eine Note oder einen Bereich."));return false}
+        // Einsetzen braucht nur eine Stelle, keine Auswahl.
+        if(nothing && here && cmd.action!=="paste" && noteOps.includes(cmd.op)){fail(qsTr("Wähle zuerst eine Note oder einen Bereich."));return false}
         const response = JSON.parse(velinBridge.request(JSON.stringify(Object.assign({since:stateData.seq},cmd))))
         if (response.error) {
             fail(response.error)
@@ -2387,9 +2400,11 @@ Window {
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
         const atEnd=slot===stateData.end
+        const copied=!!response.clip && response.clip.id!==(stateData.clip || {}).id
         sheet.ghost=null
         if(staff>=response.frame.staves.length)staff=response.frame.staves.length-1
         stateData = response
+        if(copied)velinBridge.lendClip()
         if(response.dirty || backupError)backupTimer.restart()
         if(cmd.op==="removebar" || cmd.op==="meter" || cmd.op==="key" || cmd.op==="undo" || cmd.op==="redo"){
             const bar=response.bars[Math.min(oldIndex,response.bars.length-1)]
@@ -3063,6 +3078,7 @@ Window {
         velinBridge.lead(reminding)
         area.updateViewport()
         send({op:"state"})
+        takeClip()
         recall()
         if(startFile)openFile(startFile)
         else if(!companion)Qt.callLater(recoveryDialog.offer,false)

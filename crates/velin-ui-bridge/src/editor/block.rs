@@ -1,6 +1,7 @@
 //! Bereiche über mehrere Zeilen und Stimmen, mit einem Filter für alles, was
 //! nicht mitkommen soll, und viele gleiche Änderungen als ein Schritt.
 use super::*;
+use serde::Serialize;
 use std::collections::BTreeSet;
 use velin_command::{PianoClip, SetMarksCommand, remove_range};
 use velin_model::{
@@ -55,11 +56,8 @@ impl Block {
             ids: Vec::new(),
         }
     }
-    /// Füllt diese Änderung die Zwischenablage?
-    pub(super) fn keeps(&self) -> bool {
-        matches!(self.action.as_str(), "copy" | "cut")
-    }
 }
+#[derive(Serialize, Deserialize)]
 struct Part {
     staff: usize,
     voice: usize,
@@ -68,6 +66,7 @@ struct Part {
     clip: PianoClip,
 }
 /// Zeichen an einem Einsatz, unabhängig von dessen Noten.
+#[derive(Serialize, Deserialize)]
 struct Sign {
     staff: usize,
     voice: usize,
@@ -78,6 +77,7 @@ struct Sign {
     mark: Mark,
 }
 /// Kopierter Bereich, Zeilen zählen ab seiner obersten.
+#[derive(Serialize, Deserialize)]
 pub(super) struct Clip {
     pub(super) staves: usize,
     pub(super) ticks: usize,
@@ -92,6 +92,33 @@ pub(super) struct Clip {
     pub(super) lanes: Option<BTreeSet<(usize, usize)>>,
 }
 impl Clip {
+    pub(super) fn marks(&self) -> impl Iterator<Item = &Mark> {
+        let bound = self.parts.iter().flat_map(|p| p.clip.signs());
+        let signs = self.signs.iter().map(|s| &s.mark);
+        bound.chain(signs).chain(self.loose.iter().map(|l| &l.3))
+    }
+    /// Zeichen, die nicht an den Noten einer Phrase hängen.
+    pub(super) fn marks_mut(&mut self) -> impl Iterator<Item = &mut Mark> {
+        let signs = self.signs.iter_mut().map(|s| &mut s.mark);
+        signs.chain(self.loose.iter_mut().map(|l| &mut l.3))
+    }
+    /// Hält ein Ausschnitt von außen zusammen?
+    pub(super) fn is_sound(&self, limit: usize) -> bool {
+        let inside = |staff: usize, slot: usize| staff < self.staves && slot <= self.ticks;
+        let lanes = self.lanes.iter().flatten();
+        (1..=limit).contains(&self.staves)
+            && (1..=limit).contains(&self.ticks)
+            && self
+                .parts
+                .iter()
+                .all(|p| inside(p.staff, p.delay) && p.voice < 4 && p.clip.is_sound(limit))
+            && self
+                .signs
+                .iter()
+                .all(|s| inside(s.staff, s.slot.max(s.last.unwrap_or(0))) && s.voice < 4)
+            && self.loose.iter().all(|l| l.1 <= l.2 && inside(l.0, l.2))
+            && lanes.into_iter().all(|l| l.0 < self.staves && l.1 < 4)
+    }
     /// Zahl der kopierten Stimmen.
     pub(super) fn voices(&self) -> usize {
         self.parts.len()
@@ -523,20 +550,21 @@ impl Editor {
         match block.action.as_str() {
             "copy" => {
                 let clip = take(&self.session.document().scores[0], block)?;
-                self.clipboard = clip.single();
-                self.block = Some(clip);
+                self.held = self.hold(clip.single(), Some(clip), Default::default())?;
                 Ok(())
             }
             "cut" | "clear" => {
                 if !block.only.is_empty() || !block.ids.is_empty() {
-                    let clip = match block.action.as_str() {
-                        "cut" => Some(take(&self.session.document().scores[0], block)?),
+                    let held = match block.action.as_str() {
+                        "cut" => {
+                            let clip = take(&self.session.document().scores[0], block)?;
+                            Some(self.hold(clip.single(), Some(clip), Default::default())?)
+                        }
                         _ => None,
                     };
                     self.at_once("Auswahl entfernen", |editor| editor.drop_only(block))?;
-                    if let Some(clip) = clip {
-                        self.clipboard = clip.single();
-                        self.block = Some(clip);
+                    if let Some(held) = held {
+                        self.held = held;
                     }
                     return Ok(());
                 }
@@ -550,23 +578,27 @@ impl Editor {
                     )
                 })?;
                 if block.action == "cut" {
-                    self.clipboard = clip.single();
-                    self.block = Some(clip);
+                    self.held = self.hold(clip.single(), Some(clip), Default::default())?;
                 }
                 Ok(())
             }
             "paste" => {
-                let mut clip = self.block.take().ok_or("Kopiere zuerst einen Bereich.")?;
+                let mut clip = self
+                    .held
+                    .block
+                    .take()
+                    .ok_or("Kopiere zuerst einen Bereich.")?;
                 let fits = block.voice.map_or(Ok(()), |v| clip.revoice(v));
                 if let Err(error) = fits {
-                    self.block = Some(clip);
+                    self.held.block = Some(clip);
                     return Err(error);
                 }
                 let done = self.at_once("Bereich einsetzen", |editor| {
+                    editor.supply()?;
                     editor.grow(block.slot + clip.ticks)?;
                     editor.place(&clip, block)
                 });
-                self.block = Some(clip);
+                self.held.block = Some(clip);
                 done
             }
             "double" => {
@@ -665,7 +697,7 @@ impl Editor {
     }
     /// Setzt die einzelne Stimme der Zwischenablage ein. Was dort steht, weicht.
     pub(super) fn paste(&mut self, lane: Lane, slot: usize, scale: i8) -> Result<()> {
-        let clip = self.clipboard.clone();
+        let clip = self.held.phrase.clone();
         let clip = clip.ok_or("Kopiere zuerst Noten oder Pausen.")?;
         let long = match scale {
             0 => clip.duration(),
@@ -674,6 +706,7 @@ impl Editor {
             _ => return Err("Möglich sind einfache, halbe und doppelte Werte.".into()),
         };
         self.at_once("Noten einsetzen", |editor| {
+            editor.supply()?;
             editor.grow(slot + long)?;
             notes::vacate(&mut editor.session, &[lane], (slot, slot + long))?;
             let order = editor.session.revision().get() + 1;
@@ -685,8 +718,8 @@ impl Editor {
     /// Vereint die Zwischenablage mit dem, was schon dasteht: Bei gleichem
     /// Rhythmus entstehen Akkorde, sonst nimmt die nächste freie Stimme sie auf.
     pub(super) fn merge(&mut self, lane: Lane, slot: usize) -> Result<Value> {
-        let clip = self.block.take();
-        let (parts, long) = match (&clip, &self.clipboard) {
+        let clip = self.held.block.take();
+        let (parts, long) = match (&clip, &self.held.phrase) {
             (Some(clip), _) => {
                 let only = clip.parts.len() == 1 && clip.staves == 1;
                 let own = clip.parts.iter().map(|p| {
@@ -700,6 +733,7 @@ impl Editor {
         };
         let mut place = None;
         let done = self.at_once("Noten vereinen", |editor| {
+            editor.supply()?;
             editor.grow(slot + long)?;
             for (staff, voice, delay, own) in &parts {
                 let (staff, at) = (lane.staff + staff, slot + delay);
@@ -735,7 +769,7 @@ impl Editor {
                 None => Ok(()),
             }
         });
-        self.block = clip;
+        self.held.block = clip;
         done?;
         let (staff, voice, at, last) = place.unwrap_or((lane.staff, lane.voice, slot, slot));
         Ok(json!({"staff": staff, "voice": voice, "slot": at, "last": last}))

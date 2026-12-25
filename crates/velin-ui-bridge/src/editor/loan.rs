@@ -1,6 +1,7 @@
 //! Einzelne Zeichen in der Zwischenablage: Sie lösen sich von ihrer Note oder
 //! Zeitstelle und kommen an jede andere.
 use super::*;
+use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use velin_command::SetMarksCommand;
 use velin_model::{Mark, MarkAnchor, MarkKind, MarkScope, ObjectId, Score, Staff, TimeAnchor};
@@ -8,6 +9,7 @@ use velin_model::{Mark, MarkAnchor, MarkKind, MarkScope, ObjectId, Score, Staff,
 /// Ein Ton im Stück: Zeile, Stimme, Beginn und Platz im Akkord von unten.
 type Spot = (usize, usize, usize, usize);
 /// Ein kopiertes Zeichen mit seiner alten Lage.
+#[derive(Serialize, Deserialize)]
 struct Sign {
     /// Zeile, sofern das Zeichen nicht für alle gilt.
     staff: Option<usize>,
@@ -33,6 +35,7 @@ pub(super) struct Small {
     head: usize,
 }
 /// Die kleinen Noten vor oder hinter einer Note.
+#[derive(Serialize, Deserialize)]
 struct Flock {
     lane: Lane,
     from: usize,
@@ -42,7 +45,7 @@ struct Flock {
     transposition: Transposition,
     notes: Vec<GraceNote>,
 }
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(super) struct Loan {
     signs: Vec<Sign>,
     flocks: Vec<Flock>,
@@ -102,6 +105,24 @@ fn staff_of(score: &Score, scope: MarkScope) -> Option<usize> {
     }
 }
 impl Loan {
+    pub(super) fn marks(&self) -> impl Iterator<Item = &Mark> {
+        self.signs.iter().map(|s| &s.mark)
+    }
+    pub(super) fn marks_mut(&mut self) -> impl Iterator<Item = &mut Mark> {
+        self.signs.iter_mut().map(|s| &mut s.mark)
+    }
+    /// Hält ein Ausschnitt von außen zusammen?
+    pub(super) fn is_sound(&self, limit: usize) -> bool {
+        let signs = self.signs.iter().all(|s| {
+            let rows = s.staff.unwrap_or(0).max(s.other) < limit;
+            rows && s.voice < 4 && s.from <= s.to && s.to <= limit
+        });
+        let flocks = self.flocks.iter().all(|f| {
+            let place = f.lane.staff < limit && f.lane.voice < 4 && f.from <= limit;
+            place && !f.notes.is_empty()
+        });
+        signs && flocks
+    }
     pub(super) fn count(&self) -> usize {
         self.signs.iter().filter(|s| !s.bound).count() + self.small()
     }

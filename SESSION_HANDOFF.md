@@ -4,6 +4,8 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Zwischenablage für alle Fenster und laufenden Programme (DEC-0147): `editor/held.rs`, `VelinBridge::lendClip`/`takeClip`, `takeClip` in `Main.qml`. Tests in `held.rs`, `copiesBetweenWindows` und auf der echten Zwischenablage `QT_QPA_PLATFORM=cocoa VELIN_PASTEBOARD=1 velin_qt_integration_test copiesBetweenPrograms`. Er ersetzt deren Inhalt und läuft deshalb nur auf Wunsch.
+- Werkzeuge: `~/.cargo` und Homebrews CMake gibt es auf diesem Mac nicht mehr. Zum Bauen `.tools/rustup/toolchains/1.99.0-aarch64-apple-darwin/bin` und `.tools/cmake/cmake/data/bin` in den `PATH` nehmen.
 - Mehrfachbearbeitung: `editor/spread.rs`, in `Main.qml` `sendAll(list,true)`, `utter`, `inscribe`, `chosenEvents`, `chosenRuns`. Meldung: `fail()` und `alertCard`. Tests `many_places_change_at_once_and_the_rest_is_told` und `editsEverythingChosen`.
 - Leere Auswahl: `idle`, `nothing`, `letGo`, `takeUp`, `noteOps` und `sheet.bare` in `Main.qml`. Test `clicksIntoNothing`.
 - Duplizieren: Filter `words` und Feld `whole` in `block.rs`, `doubleUp(whole)` in `Main.qml`. Test `duplicating_leaves_words_behind_unless_all_is_wanted`.

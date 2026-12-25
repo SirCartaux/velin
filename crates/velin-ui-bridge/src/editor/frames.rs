@@ -120,7 +120,7 @@ impl Plan {
     }
 }
 /// Bilddatei und Breite eines Bilds an einer Note.
-fn pinned(mark: &Mark) -> Option<FramePicture> {
+pub(super) fn pinned(mark: &Mark) -> Option<FramePicture> {
     let MarkParameters::Text(text) = &mark.parameters else {
         return None;
     };

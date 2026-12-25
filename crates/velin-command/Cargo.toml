@@ -11,6 +11,7 @@ description = "Befehle, Vorschau und Undo/Redo"
 workspace = true
 
 [dependencies]
+serde.workspace = true
 velin-model.workspace = true
 velin-time.workspace = true
 velin-document.workspace = true

@@ -23,6 +23,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMimeData>
 #include <QPainter>
 #include <QPdfWriter>
 #include <QQmlEngine>
@@ -363,6 +364,44 @@ bool VelinBridge::copySnippet(int page, const QRectF& area) const {
 }
 void VelinBridge::copyText(const QString& text) const {
     QGuiApplication::clipboard()->setText(text);
+}
+namespace {
+const auto kNotes = QStringLiteral("application/x-velin-notes");
+}
+void VelinBridge::enableClipboard() {
+    m_lending = true;
+    // Das System meldet fremde Änderungen, sobald Vélin wieder vorn ist.
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &VelinBridge::clipChanged,
+            Qt::UniqueConnection);
+}
+void VelinBridge::lendClip() {
+    if (!m_lending)
+        return;
+    const auto text = ask({{QStringLiteral("op"), QStringLiteral("lend")}})[QStringLiteral("text")]
+                          .toString()
+                          .toUtf8();
+    const auto line = text.indexOf('\n');
+    if (line < 0)
+        return;
+    m_clip = text.first(line);
+    auto* data = new QMimeData;
+    data->setData(kNotes, text);
+    QGuiApplication::clipboard()->setMimeData(data);
+}
+QVariant VelinBridge::takeClip() {
+    const auto* data = m_lending ? QGuiApplication::clipboard()->mimeData() : nullptr;
+    if (!data || !data->hasFormat(kNotes))
+        return {};
+    const auto text = data->data(kNotes);
+    const auto head = text.first(std::max<qsizetype>(text.indexOf('\n'), 0));
+    if (head.isEmpty() || head == m_clip)
+        return {};
+    m_clip = head;
+    const auto reply = ask({{QStringLiteral("op"), QStringLiteral("adopt")},
+                            {QStringLiteral("text"), QString::fromUtf8(text)}});
+    if (reply.contains(QStringLiteral("error")))
+        return QVariantMap{{QStringLiteral("error"), reply[QStringLiteral("error")].toString()}};
+    return reply[QStringLiteral("clip")].toObject().toVariantMap();
 }
 QRectF VelinBridge::tighten(int page, const QRectF& area) const {
     return m_page ? m_page->tighten(page, area) : area;

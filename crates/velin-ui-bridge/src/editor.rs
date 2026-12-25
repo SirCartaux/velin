@@ -26,6 +26,7 @@ mod grip;
 mod guitar;
 mod harp;
 mod heads;
+mod held;
 mod key;
 mod kit;
 mod labels;
@@ -125,6 +126,12 @@ const MAX_BARS: usize = 1000;
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
     State,
+    /// Die Zwischenablage als Text für andere Fenster und Programme.
+    Lend,
+    /// Übernimmt, was `Lend` anderswo geschrieben hat.
+    Adopt {
+        text: String,
+    },
     Copy {
         #[serde(flatten)]
         lane: Lane,
@@ -684,11 +691,8 @@ impl Request {
 }
 
 pub(crate) struct Editor {
-    clipboard: Option<velin_command::PianoClip>,
-    /// Kopierter Bereich über mehrere Zeilen, er löst die Phrase ab.
-    block: Option<block::Clip>,
-    /// Kopierte Zeichen ohne Noten.
-    loan: loan::Loan,
+    /// Die Zwischenablage.
+    held: held::Held,
     layout: Vec<velin_layout::MeasureCache>,
     /// Die gezeigte Partitur in Musikbraille.
     book: Option<braille::Book>,
@@ -766,9 +770,7 @@ impl Editor {
         Ok(own)
     }
     fn replace(&mut self, mut other: Self) {
-        other.clipboard = self.clipboard.take();
-        other.block = self.block.take();
-        other.loan = std::mem::take(&mut self.loan);
+        other.held = std::mem::take(&mut self.held);
         other.recovery = self.recovery.take();
         other.bank = self.bank.take();
         other.fonts = self.fonts.take().into();
@@ -818,6 +820,8 @@ impl Editor {
             | Request::Palette { .. }
             | Request::Catalog { .. }
             | Request::Lens(_)
+            | Request::Lend
+            | Request::Adopt { .. }
             | Request::Page => return Err("Nur über die Sicherung verfügbar.".into()),
             Request::Arrange(wanted) => arrange::run(&mut self.session, &wanted)?,
             Request::Ensemble(change) => ensemble::change(&mut self.session, change)?,
@@ -842,24 +846,14 @@ impl Editor {
             Request::Trim(wanted) => time::trim(&mut self.session, &wanted)?,
             Request::Trade { lane, slot, last } => self.trade(lane, slot, last)?,
             Request::Lift { ids, graces } => {
-                self.loan = loan::Loan::take(&self.session.document().scores[0], &ids, &graces)?;
-                (self.block, self.clipboard) = (None, None);
+                let own = loan::Loan::take(&self.session.document().scores[0], &ids, &graces)?;
+                self.held = self.hold(None, None, own)?;
             }
-            Request::Stick(wish) => {
-                if self.loan.count() == 0 {
-                    return Err("Kopiere zuerst ein Zeichen.".into());
-                }
-                self.loan.stick(&mut self.session, &wish)?;
-            }
+            Request::Stick(wish) => self.stick(&wish)?,
             Request::Copy { lane, slot, last } => {
-                self.loan = loan::Loan::default();
-                self.block = None;
-                self.clipboard = Some(velin_command::PianoClip::capture(
-                    &self.session.document().scores[0],
-                    lane,
-                    slot,
-                    last,
-                )?);
+                let score = &self.session.document().scores[0];
+                let own = velin_command::PianoClip::capture(score, lane, slot, last)?;
+                self.held = self.hold(Some(own), None, Default::default())?;
             }
             Request::Paste { lane, slot, scale } => self.paste(lane, slot, scale)?,
             Request::Merge { lane, slot } => {
@@ -1018,12 +1012,7 @@ impl Editor {
                         )))?;
                 }
             }
-            Request::Block(wish) => {
-                self.block(&wish)?;
-                if wish.keeps() {
-                    self.loan = loan::Loan::default();
-                }
-            }
+            Request::Block(wish) => self.block(&wish)?,
             Request::Each { list } => self.each(list)?,
             Request::Spread { list } => drop(self.spread(list)?),
             Request::Details(wish) => files::describe(&mut self.session, &wish)?,
@@ -1203,7 +1192,7 @@ impl Editor {
     fn trade(&mut self, lane: Lane, slot: usize, last: usize) -> Result<()> {
         use velin_command::{CommandGroup, CommandMetadata, EditCommand, PianoClip};
         let missing = "Kopiere zuerst Noten oder Pausen.";
-        let clip = self.clipboard.as_ref().ok_or(missing)?;
+        let clip = self.held.phrase.as_ref().ok_or(missing)?;
         let doc = self.session.document();
         let taken = PianoClip::capture(&doc.scores[0], lane, slot, last)?;
         if taken.duration() != clip.duration() {
@@ -1223,9 +1212,12 @@ impl Editor {
         };
         let steps: Vec<Box<dyn EditCommand>> = vec![Box::new(clear()?), Box::new(paste)];
         let group = CommandGroup::new(info, steps)?;
-        execute_visible(&mut self.session, Box::new(group))?;
-        self.block = None;
-        self.clipboard = Some(taken);
+        let held = self.hold(Some(taken), None, Default::default())?;
+        self.at_once(info.name_german, |editor| {
+            editor.supply()?;
+            execute_visible(&mut editor.session, Box::new(group))
+        })?;
+        self.held = held;
         Ok(())
     }
 
@@ -1248,6 +1240,11 @@ impl Editor {
                 return Ok(view::Reply::View(Value::Null));
             }
             Request::Forget { id } => self.forget(&id)?,
+            Request::Lend => json!({"text": self.held.write()?}),
+            Request::Adopt { text } => {
+                self.held = held::Held::read(&text)?;
+                json!({"clip": self.held.summary()})
+            }
             Request::Backup => self.backup_state(),
             Request::Prefer {
                 english,

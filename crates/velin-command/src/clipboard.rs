@@ -59,7 +59,7 @@ fn across(
 
 /// Ein Wert dauert in einer Zeile mit eigener Taktart anders.
 pub(crate) const METERS: &str = "Quelle und Ziel haben verschiedene eigene Taktarten. Dieselben Werte dauern dort nicht gleich lang.";
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct Entry {
     start: usize,
     ticks: usize,
@@ -69,7 +69,7 @@ struct Entry {
 }
 
 /// Immutable selection from one hand of a piano score, version 1.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct PianoClip {
     source: Lane,
     transposition: Transposition,
@@ -354,6 +354,29 @@ impl PianoClip {
     pub fn with_signs(mut self, keep: impl Fn(MarkKind) -> bool) -> Self {
         self.signs.retain(|m| keep(m.kind));
         self
+    }
+    /// Signs bound to the notes.
+    #[must_use]
+    pub fn signs(&self) -> &[Mark] {
+        &self.signs
+    }
+    /// Whether a clip read from outside holds together: times in order and
+    /// below `limit`, every tuplet known.
+    #[must_use]
+    pub fn is_sound(&self, limit: usize) -> bool {
+        let known: std::collections::HashSet<_> = self.tuplets.iter().map(|t| t.0.id()).collect();
+        let inside = |start: usize, end: usize| start < end && end <= self.duration;
+        self.source.number().is_ok()
+            && self.duration <= limit
+            && self.entries.first().is_some_and(|e| e.start == 0)
+            && self.entries.is_sorted_by_key(|e| e.start)
+            && self.entries.iter().all(|e| {
+                e.ticks <= limit
+                    && e.start <= limit
+                    && inside(e.start, e.start + e.ticks)
+                    && e.source.tuplet_ids.iter().all(|t| known.contains(t))
+            })
+            && self.tuplets.iter().all(|t| inside(t.1, t.2))
     }
     /// Remove the captured events from their own staff.
     fn take_from(&self, edit: &mut VoiceEdit<'_>, first: usize) -> Result<()> {

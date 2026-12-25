@@ -345,6 +345,7 @@ version = "0.1.0"
 name = "velin-command"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "velin-document",
  "velin-model",
  "velin-notation",

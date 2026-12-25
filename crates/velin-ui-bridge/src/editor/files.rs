@@ -180,9 +180,7 @@ impl Editor {
     pub(super) fn around(session: DocumentSession, file: Option<(PathBuf, String)>) -> Self {
         Self {
             gaps: view::Gaps::new(),
-            clipboard: None,
-            block: None,
-            loan: loan::Loan::default(),
+            held: held::Held::default(),
             layout: Vec::new(),
             book: None,
             demands: velin_layout::Demands::default(),

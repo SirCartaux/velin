@@ -1161,6 +1161,10 @@ Ein Klick auf die Notenlinien neben den Noten wählt den ganzen Takt dieser Zeil
 
 Bisher verwarf eine einzige unpassende Stelle die ganze Änderung, und viele Befehle trafen nur die Note am Cursor. `spread` wendet jede Stelle für sich an, als ein Schritt: Was passt, geschieht, der Rest wird mit Grund gemeldet. Erst wenn nichts passt, ist es ein Fehler. Gabeln, Linien und Bögen spannen sich einmal über die Auswahl, Dynamik steht je Instrument und Stelle einmal, ein Tempo nur an der ersten. Verschieben und Transponieren bleiben ganz oder gar nicht (`each`), damit Akkorde nicht auseinanderfallen. Gründe erscheinen zusätzlich als kleine Meldung unten rechts.
 
+## DEC-0147: Kopieren zwischen Fenstern und Programmen
+
+Die Zwischenablage lag bisher im Kern jedes Fensters. Jetzt schreibt jedes Kopieren, Ausschneiden und Tauschen seinen Inhalt zusätzlich als `application/x-velin-notes` in die Zwischenablage des Systems, und andere Fenster wie andere laufende Vélins übernehmen ihn von dort (`Held` in `editor/held.rs`, `lendClip` und `takeClip`). Die erste Zeile trägt Fassung und Kennung, so genügt zum Vergleich ein Blick. Die Auswahl im Zielfenster bleibt stehen. Bilder an Noten reisen mit und kommen im selben Schritt ins Stück, Stilverweise entfallen. Fremder Text gilt nur, wenn alles darin zusammenpasst, eine andere Fassung wird gemeldet. Text aus anderen Programmen verdrängt die zuletzt kopierten Noten nicht. Einsetzen braucht seither nur eine Stelle und keine Auswahl, auch für Bereiche über mehrere Zeilen. In der Zwischenablage des Systems ersetzen kopierte Noten, was dort vorher lag. Unter Windows und Linux ist der Weg derselbe, aber ungeprüft.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

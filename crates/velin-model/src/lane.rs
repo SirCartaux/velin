@@ -1,8 +1,10 @@
 use crate::{Event, Staff, StaffMeasure, VoiceNumber};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// Eine Stimme einer Notenzeile, beide ab null gezählt.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
 pub struct Lane {
     /// Notenzeile des Instruments.
     pub staff: usize,

@@ -40,12 +40,13 @@ impl Editor {
         let score = &self.session.document().scores[0];
         let command = remove_range(score, cut.lane, cut.slot, cut.last)?;
         let clip = PianoClip::capture(score, cut.lane, cut.slot, cut.last);
-        let clip = if cut.keep { Some(clip?) } else { None };
+        let held = match cut.keep {
+            true => Some(self.hold(Some(clip?), None, Default::default())?),
+            false => None,
+        };
         self.session.execute(Box::new(command))?;
-        if clip.is_some() {
-            self.block = None;
-            self.loan = super::loan::Loan::default();
-            self.clipboard = clip;
+        if let Some(held) = held {
+            self.held = held;
         }
         Ok(())
     }

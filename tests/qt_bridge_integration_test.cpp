@@ -29,6 +29,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMimeData>
 #include <QPainter>
 #include <QProcess>
 #include <QQmlComponent>
@@ -137,6 +138,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void keepsSignsApart();
     void framesPicturesAndMovements();
     void opensSeveralWorks();
+    void copiesBetweenWindows();
+    void copiesBetweenPrograms();
     void jumpsInThePageOverview();
     void showsTheTimeline();
     void pausesFollowsAndRestarts();
@@ -6163,6 +6166,160 @@ void QtBridgeIntegrationTest::opensSeveralWorks() {
     QVERIFY(works.bridge(0)->openWork(file));
     QCOMPARE(works.count(), 2);
     QCOMPARE(pitches(1), QList<int>({4, 5}));
+}
+void QtBridgeIntegrationTest::copiesBetweenWindows() {
+    const auto page =
+        QUrl::fromLocalFile(QStringLiteral(VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml"));
+    QGuiApplication::clipboard()->clear();
+    Works works(page, [](VelinBridge& bridge) { bridge.enableClipboard(); });
+    QVERIFY(works.open());
+    QVERIFY(works.bridge(0)->openWork());
+    QVERIFY(QTest::qWaitForWindowExposed(works.window(1)));
+    const auto send = [&](int work, const QVariantMap& command) {
+        QVariant done;
+        QMetaObject::invokeMethod(works.window(work), "send", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, command));
+        return done.toBool();
+    };
+    const auto state = [&](int work) {
+        return works.window(work)->property("stateData").value<QJSValue>().toVariant().toMap();
+    };
+    const auto notes = [&](int work) {
+        QStringList found;
+        for (const auto& entry : state(work)[QStringLiteral("events")].toList()) {
+            const auto event = entry.toMap();
+            for (const auto& pitch : event[QStringLiteral("pitches")].toList())
+                found.append(QStringLiteral("%1/%2:%3")
+                                 .arg(event[QStringLiteral("staff")].toInt())
+                                 .arg(event[QStringLiteral("slot")].toInt() / E)
+                                 .arg(pitch.toInt()));
+        }
+        found.sort();
+        return found.join(QLatin1Char(' '));
+    };
+    const auto insert = [&](int work, int staff, int slot, int pitch) {
+        return send(
+            work,
+            {{"op", "insert"}, {"staff", staff}, {"slot", slot}, {"pitch", pitch}, {"length", -2}});
+    };
+    const auto call = [&](int work, const char* name) {
+        QMetaObject::invokeMethod(works.window(work), name);
+        return works.window(work)->property("warning").toString();
+    };
+    const auto paste = [&](int work) {
+        QMetaObject::invokeMethod(works.window(work), "pasteNotes", Q_ARG(QVariant, 0));
+        return works.window(work)->property("warning").toString();
+    };
+    const auto clip = [&](int work) { return state(work)[QStringLiteral("clip")].toMap(); };
+    QVERIFY(insert(0, 0, 0, 0) && insert(0, 0, 2 * E, 2) && insert(0, 1, 4 * E, -7));
+    QVERIFY(insert(1, 0, 0, 5) && insert(1, 0, 2 * E, 6));
+    // Im Ziel ist schon ein Bereich gewählt, der beim Kopieren drüben bleibt.
+    auto* target = works.window(1);
+    target->setProperty("slot", 0);
+    target->setProperty("rangeEnd", 2 * E);
+    QVERIFY(clip(1).isEmpty());
+    works.window(0)->setProperty("slot", 0);
+    works.window(0)->setProperty("rangeEnd", 2 * E);
+    call(0, "copyNotes");
+    QCOMPARE(clip(0)[QStringLiteral("count")].toInt(), 2);
+    QCOMPARE(clip(1), clip(0));
+    QCOMPARE(target->property("slot").toInt(), 0);
+    QCOMPARE(target->property("rangeEnd").toInt(), 2 * E);
+    target->setProperty("rangeEnd", -1);
+    target->setProperty("slot", 8 * E);
+    QCOMPARE(paste(1), QString());
+    QCOMPARE(notes(1), QStringLiteral("0/0:5 0/10:2 0/2:6 0/8:0"));
+    // Rückgängig nimmt nur das Ziel zurück.
+    const auto source = notes(0);
+    QVERIFY(send(1, {{"op", "undo"}}));
+    QCOMPARE(notes(1), QStringLiteral("0/0:5 0/2:6"));
+    QCOMPARE(notes(0), source);
+
+    // Ein ganzer Takt über beide Zeilen, an eine Stelle ohne Auswahl.
+    QVERIFY(send(0, {{"op", "block"},
+                     {"action", "copy"},
+                     {"staff", 0},
+                     {"to", 1},
+                     {"slot", 0},
+                     {"end", 8 * E}}));
+    QCOMPARE(clip(1)[QStringLiteral("staves")].toInt(), 2);
+    target->setProperty("slot", 16 * E);
+    target->setProperty("idle", true);
+    QCOMPARE(paste(1), QString());
+    QCOMPARE(notes(1), QStringLiteral("0/0:5 0/16:0 0/18:2 0/2:6 1/20:-7"));
+
+    // Der Weg zurück: Ausschneiden im zweiten, Einsetzen im ersten Fenster.
+    target->setProperty("idle", false);
+    call(1, "release");
+    target->setProperty("staff", 0);
+    target->setProperty("slot", 2 * E);
+    target->setProperty("rangeEnd", -1);
+    call(1, "cutNotes");
+    QCOMPARE(notes(1), QStringLiteral("0/0:5 0/16:0 0/18:2 1/20:-7"));
+    call(0, "release");
+    works.window(0)->setProperty("rangeEnd", -1);
+    works.window(0)->setProperty("staff", 0);
+    works.window(0)->setProperty("slot", 12 * E);
+    QCOMPARE(paste(0), QString());
+    QCOMPARE(notes(0), QStringLiteral("0/0:0 0/12:6 0/2:2 1/4:-7"));
+
+    // Text aus einem anderen Programm lässt die kopierten Noten stehen, und ein
+    // neues Fenster kennt sie, auch wenn die Quelle schon zu ist.
+    const auto before = clip(0);
+    works.window(1)->setProperty("closingApproved", true);
+    works.window(1)->close();
+    QTRY_COMPARE(works.count(), 1);
+    QVERIFY(works.bridge(0)->openWork());
+    QCOMPARE(clip(1), before);
+    QGuiApplication::clipboard()->setText(QStringLiteral("Allegro"));
+    QCOMPARE(clip(1), before);
+    QCOMPARE(clip(0), before);
+    auto* data = new QMimeData;
+    data->setData(QStringLiteral("application/x-velin-notes"), "velin-noten 9 x\n{}");
+    QGuiApplication::clipboard()->setMimeData(data);
+    QVERIFY(works.window(0)->property("warning").toString().contains(
+        QStringLiteral("anderen Fassung")));
+    QCOMPARE(clip(0), before);
+    QGuiApplication::clipboard()->clear();
+}
+void QtBridgeIntegrationTest::copiesBetweenPrograms() {
+    // Ersetzt die echte Zwischenablage, deshalb nur auf Wunsch:
+    // QT_QPA_PLATFORM=cocoa VELIN_PASTEBOARD=1 … copiesBetweenPrograms
+    if (!qEnvironmentVariableIsSet("VELIN_PASTEBOARD"))
+        QSKIP("Nur mit VELIN_PASTEBOARD, der Test ersetzt die Zwischenablage.");
+    VelinBridge bridge;
+    bridge.enableClipboard();
+    const auto send = [&](const QJsonObject& command) {
+        const auto text = QJsonDocument(command).toJson(QJsonDocument::Compact);
+        return QJsonDocument::fromJson(bridge.request(QString::fromUtf8(text)).toUtf8()).object();
+    };
+    const auto insert = [&](int slot, int pitch) {
+        send({{"op", "insert"}, {"staff", 0}, {"slot", slot}, {"pitch", pitch}, {"length", -2}});
+    };
+    if (qEnvironmentVariable("VELIN_PASTEBOARD") == QStringLiteral("child")) {
+        // Das zweite Programm setzt ein, kopiert seinerseits und endet.
+        QCOMPARE(bridge.takeClip().toMap()[QStringLiteral("count")].toInt(), 2);
+        const auto state = send({{"op", "paste"}, {"staff", 0}, {"slot", 0}});
+        const auto events = state[QStringLiteral("events")].toArray();
+        QCOMPARE(events.at(1)[QStringLiteral("pitches")].toArray(), QJsonArray({3}));
+        insert(4 * E, 6);
+        send({{"op", "copy"}, {"staff", 0}, {"slot", 0}, {"last", 4 * E}});
+        bridge.lendClip();
+        return;
+    }
+    insert(0, 1);
+    insert(2 * E, 3);
+    send({{"op", "copy"}, {"staff", 0}, {"slot", 0}, {"last", 2 * E}});
+    bridge.lendClip();
+    QProcess child;
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("VELIN_PASTEBOARD"), QStringLiteral("child"));
+    child.setProcessEnvironment(environment);
+    child.setProcessChannelMode(QProcess::MergedChannels);
+    child.start(QCoreApplication::applicationFilePath(), {QStringLiteral("copiesBetweenPrograms")});
+    QTRY_COMPARE_WITH_TIMEOUT(child.state(), QProcess::NotRunning, 20000);
+    QVERIFY2(child.exitCode() == 0, child.readAll().constData());
+    QCOMPARE(bridge.takeClip().toMap()[QStringLiteral("count")].toInt(), 3);
 }
 void QtBridgeIntegrationTest::jumpsInThePageOverview() {
     Bench bench;
