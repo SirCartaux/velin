@@ -47,6 +47,8 @@ pub struct DocumentSession {
     cursor: Option<Cursor>,
     saved_document: Option<Document>,
     poisoned: bool,
+    /// Flüchtige Kopie, die erst am Ende geprüft wird.
+    draft: bool,
 }
 
 impl DocumentSession {
@@ -69,7 +71,31 @@ impl DocumentSession {
             cursor: None,
             saved_document: None,
             poisoned: false,
+            draft: false,
         })
+    }
+
+    /// Eröffnet eine flüchtige Sitzung auf einem geprüften Dokument. Ihre
+    /// Schritte prüfen die Invarianten nicht, das tut am Ende der Aufrufer.
+    #[must_use]
+    pub fn draft(document: Document) -> Self {
+        Self {
+            document: Arc::new(document),
+            revision: Revision::INITIAL,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            selection: Selection::default(),
+            cursor: None,
+            saved_document: None,
+            poisoned: false,
+            draft: true,
+        }
+    }
+
+    /// Ob die Schritte dieser Sitzung ungeprüft bleiben.
+    #[must_use]
+    pub const fn is_draft(&self) -> bool {
+        self.draft
     }
 
     /// Eröffnet eine Sitzung aus einer geladenen Datei.
@@ -93,6 +119,7 @@ impl DocumentSession {
             cursor: None,
             saved_document: Some(saved_document),
             poisoned: false,
+            draft: false,
         })
     }
 
@@ -117,6 +144,7 @@ impl DocumentSession {
             cursor: None,
             saved_document: None,
             poisoned: false,
+            draft: false,
         })
     }
 
@@ -268,6 +296,8 @@ impl DocumentSession {
             let document = Arc::make_mut(&mut self.document);
             if let Err(error) = command.execute(document, &mut context) {
                 Err((error, false))
+            } else if self.draft {
+                Ok(())
             } else if let Err(error) = document.validate() {
                 match command.undo(document) {
                     Ok(()) => Err((CommandError::Validation(error), false)),

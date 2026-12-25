@@ -328,8 +328,9 @@ impl Editor {
     fn warm(&mut self) {
         if self.recorded
             && let Some(score) = self.session.document().scores.first()
+            && sounds::warm(score, &mut self.strings)
         {
-            sounds::warm(score, &mut self.strings);
+            repeats::warm(self.session.snapshot().shared_document());
         }
     }
     /// Je Takt, ob er eine Zeile beginnt, und sein Wunsch.

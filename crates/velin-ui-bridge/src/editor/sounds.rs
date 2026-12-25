@@ -255,13 +255,14 @@ pub(super) fn seats(score: &Score, only: Option<usize>) -> Vec<Seat> {
     seats
 }
 /// Liest die Klänge einer Partitur im Hintergrund, damit der erste Druck auf
-/// Wiedergabe nicht wartet. `known` merkt sich die letzte Besetzung.
-pub(super) fn warm(score: &Score, known: &mut Vec<&'static str>) {
+/// Wiedergabe nicht wartet. `known` merkt sich die letzte Besetzung. Wahr,
+/// wenn sie sich geändert hat.
+pub(super) fn warm(score: &Score, known: &mut Vec<&'static str>) -> bool {
     let mut names: Vec<_> = casting(score).iter().map(|c| c.name).collect();
     names.sort_unstable();
     names.dedup();
     if names == *known || libraries().is_empty() {
-        return;
+        return false;
     }
     known.clone_from(&names);
     std::thread::spawn(move || {
@@ -269,6 +270,7 @@ pub(super) fn warm(score: &Score, known: &mut Vec<&'static str>) {
             load(name);
         }
     });
+    true
 }
 
 #[cfg(test)]

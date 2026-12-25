@@ -378,7 +378,9 @@ fn known(names: [&str; 2], staves: usize) -> Option<&'static velin_instruments::
 }
 /// Passendes Instrument aus dem Katalog nach Name, Zeilen und Schlüssel.
 fn profile(names: [&str; 2], staves: usize, clef: Option<Clef>) -> &'static str {
-    match (known(names, staves), staves, clef) {
+    // Auch ein einzeiliges Instrument kann auf zwei Zeilen stehen.
+    let single = || known(names, 1).filter(|_| staves > 1);
+    match (known(names, staves).or_else(single), staves, clef) {
         (Some(best), _, _) => best.id,
         (None, 2, _) => "piano",
         (None, _, Some(Clef::F { .. })) => "violoncello",

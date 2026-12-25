@@ -611,6 +611,11 @@ fn execute_visible(
     session: &mut DocumentSession,
     mut command: Box<dyn velin_command::EditCommand>,
 ) -> Result<()> {
+    // Zum Hören zählt nicht, ob es sich gut lesen lässt.
+    if session.is_draft() {
+        session.execute(command)?;
+        return Ok(());
+    }
     let mut trial = session.document().clone();
     command.execute(&mut trial, &mut velin_command::CommandContext::default())?;
     let score = &trial.scores[0];
@@ -1496,7 +1501,10 @@ impl Order {
         Some(ends.take_while(|end| *end <= staff).count())
     }
     pub(crate) fn player(self, guests: Guests) -> Option<velin_audio::Player> {
-        let sounding = repeats::resolve(self.document.document()).ok()?;
+        // Zum Vorhören zählt nur, was an dieser Stelle klingt.
+        let only = self.only(self.document.document().scores.first()?);
+        let only = only.map(|part| (part, self.start));
+        let sounding = repeats::kept(&self.document.shared_document(), only).ok()?;
         let score = sounding.scores.first()?;
         let (start, speed) = (self.start, self.speed);
         let recorded = self.transport.recorded();

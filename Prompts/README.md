@@ -1,6 +1,6 @@
 # Vélin · Etappen für DeepSeek
 
-Öffne den Projektstamm `Velin` in einem Coding-Agenten mit Dateizugriff. Lade die Prompts aus diesem Ordner. Der Bauplan, das Register und alle weiteren Projektdateien liegen eine Ebene höher.
+Öffne den Projektstamm in einem Coding-Agenten mit Dateizugriff. Lade die Prompts aus diesem Ordner. Der Bauplan, das Register und alle weiteren Projektdateien liegen eine Ebene höher.
 
 ## Kurzbefehle
 

@@ -44,6 +44,8 @@ for part in "strings:fetch.py:build.py" "winds:fetch_winds.py:build_winds.py" "g
     cp "${bank}" "${CONTENTS}/Resources/"
 done
 cp resources/klang/LICENSE.txt "${CONTENTS}/Resources/velin-sounds-LICENSE.txt"
+cp LICENSE "${CONTENTS}/Resources/LICENSE.txt"
+cp THIRD_PARTY.md resources/fonts/OFL-*.txt "${CONTENTS}/Resources/"
 
 # codesign erkennt eine Programmdatei mit „é“ nicht als solche und versiegelt
 # sie falsch. Sichtbar bleibt überall der Name der App.

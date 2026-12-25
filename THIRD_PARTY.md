@@ -21,7 +21,7 @@ Genutzte Qt Module:
 
 Qt-Open-Source-Module stehen modulabhängig unter LGPLv3 und/oder GPLv3 zur Verfügung; hinzu kommt eine kommerzielle Lizenzoption. Vélin ist selbst GPL-3.0-or-later und linkt Qt dynamisch. Die Nutzung ist daher mit der Projektlizenz vereinbar; eine konkrete Modulprüfung anhand der Qt-SBOMs und die Bereitstellung der vorgeschriebenen Hinweise bleibt für die spätere Distributionsprüfung erforderlich.
 
-Es wurden keine Qt-Quellen verändert. Qt-Binärdateien liegen nicht im Repository. Die Anwendung wird derzeit nicht gebündelt oder signiert; die Verteilung von Qt-Frameworks ist noch nicht eingerichtet.
+Es wurden keine Qt-Quellen verändert. Qt-Binärdateien liegen nicht im Repository. Die veröffentlichte App enthält die unveränderten Qt-Frameworks als austauschbare dynamische Bibliotheken. Ihr Quelltext steht unter https://download.qt.io/archive/qt/6.8/6.8.3/ bereit. Die App ist ohne Apple-Zertifikat signiert.
 
 ## 3. Cargo-Abhängigkeiten
 

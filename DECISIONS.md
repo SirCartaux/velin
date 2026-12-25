@@ -1141,6 +1141,10 @@ Jede Änderung baut die Musik auf dem Tonthread neu auf. Der neue Spieler sucht 
 
 „Ganze Partitur“ sucht die Zahl der Seiten nebeneinander, mit der alles am größten ins Fenster passt. Die Anordnung gilt nur für den Überblick, jede andere Zoomstufe aus der Liste stellt die vorige wieder her, und nur diese wird in den Einstellungen gesichert. Unter 30 % sind die Zoomstufen 5 % statt 10 %.
 
+## DEC-0142: Faulenzer je Instrument ausschreiben
+
+Zum Hören schreibt Vélin Taktwiederholungen in eine flüchtige Kopie. Jeder Schritt durchlief dabei die ganze Partitur, bei 163 Zeichen und zwölf Instrumenten 2,1 s vor jedem Start. Jetzt rechnet jedes Instrument in einem eigenen Auszug, mehrere nebeneinander, und die Invarianten werden einmal am Ende geprüft. Geht ein Auszug nicht für sich, gilt der alte Weg. Das Ergebnis bleibt liegen, bis sich das Dokument ändert, und entsteht nach dem Öffnen schon im Hintergrund. Vorhören schreibt nur aus, was die angeklickte Stelle braucht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

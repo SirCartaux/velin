@@ -5967,3 +5967,26 @@ fn signs_never_reach_into_the_next_staff() {
     let page = paging(&mut e, json!({"mm":[279.4, 431.8]}))["frame"]["page"].clone();
     assert_eq!(page["mm"], json!([279.4, 431.8]));
 }
+/// Ein E-Bass auf zwei Zeilen bleibt nach dem Austausch ein E-Bass.
+#[test]
+fn a_bass_on_two_staves_stays_a_bass() {
+    for kind in ["musicxml", "mscx"] {
+        let mut e = new(2, "4/4", &["bass-guitar", "piano"]);
+        ok(&mut e, json!({"op":"ensemble","action":"staff","index":0}));
+        put(&mut e, 0, 0, 0, 0);
+        let path = std::env::temp_dir().join(format!("{}.{kind}", id().unwrap()));
+        ok(&mut e, json!({"op":"musicxml","path":path}));
+        let mut back = new(1, "4/4", &["flute"]);
+        ok(&mut back, json!({"op":"import","path":path}));
+        std::fs::remove_file(&path).unwrap();
+        let list = ok(&mut back, json!({"op":"instruments"}));
+        let own = |i: usize| {
+            (
+                list["instruments"][i]["profile"].clone(),
+                list["instruments"][i]["staves"].clone(),
+            )
+        };
+        assert_eq!(own(0), (json!("bass-guitar"), json!(2)), "{kind}");
+        assert_eq!(own(1), (json!("piano"), json!(2)), "{kind}");
+    }
+}

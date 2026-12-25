@@ -4,6 +4,8 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Wiedergabestart: `repeats::kept`, `resolve_for`, `apart`, `DocumentSession::draft`. Gemessen mit dem optimierten Kern an einer Partitur mit 168 Takten, 12 Instrumenten und 163 Faulenzern: 2110 ms → 21 ms, direkt nach einer Änderung 133 ms, Vorhören 6 ms. Alle 8289 Noten gleich wie auf dem alten Weg. Mit `VELIN_SCORE=Datei` vergleicht `a_given_score_resolves_alike` eine eigene Partitur.
+- Ein einzeiliges Instrument auf zwei Zeilen bleibt beim Einlesen, was es ist, vorher wurde etwa ein E-Bass zum Klavier.
 - Besetzungsfenster neu (`ensembleDialog`, `opens`, `topOf`, `rowAt`, `pull`, `find` mit Gruppen), `instruments` liefert `family`. Überblick `fit("all")`, `gridFrom`, `leastZoom`, Ränder der Notenfläche 70 %. Tests `seesTheWholeScore`, `keepsLargeEnsemblesClear`.
 - Bearbeiten im laufenden Spiel: `carryOn`, `renew`, `jumpTo`, `meddle`, `afloat` in `Main.qml`, `VelinBridge::renew`, `PianoOutput::change`/`join`/`cross`, `Player::seek`. Tests `editsWhilePlaying`, `a_player_takes_over_in_the_middle`. Solo wechselt auf demselben Weg.
 - Neue und eingefügte Vorschläge sind sofort gewählt (`freshGraces`, `chooseGraces`), außer beim Schreiben.
