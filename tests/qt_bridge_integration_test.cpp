@@ -138,6 +138,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void findsTunings();
     void ordersAndHandsOver();
     void showsTheRhythmOfTablature();
+    void turnsSignsOver();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -3542,20 +3543,20 @@ void QtBridgeIntegrationTest::writesTexts() {
     root->setProperty("slot", 192 * U);
     type("m");
     QCOMPARE(values(QStringLiteral("mark")), QStringList{QStringLiteral("A")});
-    type("x");
+    QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier);
     type("dolce");
     QTest::keyClick(window, Qt::Key_Tab);
     QTest::keyClick(window, Qt::Key_Tab);
     QTest::keyClick(window, Qt::Key_Return);
     QCOMPARE(values(QStringLiteral("expression")), QStringList{QStringLiteral("dolce")});
-    type("x");
+    QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier);
     type("solo");
     photo("entry");
     QTest::keyClick(window, Qt::Key_Return);
     QCOMPARE(values(QStringLiteral("text")), QStringList{QStringLiteral("solo")});
     photo("texts");
     // Escape verwirft, Tasten schreiben danach wieder in die Partitur.
-    type("x");
+    QTest::keyClick(window, Qt::Key_T, Qt::ControlModifier);
     type("weg");
     QTest::keyClick(window, Qt::Key_Escape);
     QCOMPARE(values(QStringLiteral("text")), QStringList{QStringLiteral("solo")});
@@ -8829,6 +8830,120 @@ void QtBridgeIntegrationTest::ordersAndHandsOver() {
 }
 
 // Gitarre und Bass nur als Tabulatur: Hälse, Balken und Pausen unter den Saiten.
+void QtBridgeIntegrationTest::turnsSignsOver() {
+    Bench bench;
+    const int Q = 5040;
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Umkehren"},
+                {"ensemble", QJsonArray{"piano"}}});
+    const int pitches[] = {0, 1, 2, 2};
+    for (int i = 0; i < 4; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", i * Q},
+                    {"pitch", pitches[i]},
+                    {"length", -2}});
+    bench.send({{"op", "tie"}, {"staff", 0}, {"slot", 2 * Q}, {"length", -2}});
+    for (const auto* text : {"bogen", "<"})
+        bench.send({{"op", "expression"},
+                    {"staff", 0},
+                    {"slot", 0},
+                    {"end", 2 * Q},
+                    {"text", QLatin1String(text)}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto state = [&] { return bench.send({{"op", "state"}, {"since", 0}}); };
+    const auto mark = [&](const char* kind) {
+        for (const auto& item : state()["marks"].toArray())
+            if (item.toObject()["kind"].toString() == QLatin1String(kind))
+                return item.toObject();
+        return QJsonObject();
+    };
+    const auto press = [&](int key, Qt::KeyboardModifiers more = Qt::NoModifier) {
+        QTest::keyClick(window, static_cast<Qt::Key>(key), more);
+    };
+    const auto choose = [&](const QString& name) {
+        QMetaObject::invokeMethod(window, "choosePart", Q_ARG(QVariant, name));
+    };
+    bench.item(QStringLiteral("scoreArea"))->forceActiveFocus();
+    // Halsrichtung der gewählten Note.
+    const auto stem = [&](int slot) {
+        for (const auto& item : state()["events"].toArray())
+            if (item.toObject()["slot"].toInt() == slot && item.toObject()["staff"].toInt() == 0)
+                return item.toObject()["look"].toObject()["stem"].toString() +
+                       item.toObject()["stem"].toString();
+        return QString();
+    };
+    window->setProperty("slot", 0);
+    const auto before = stem(0);
+    press(Qt::Key_X);
+    const auto down = stem(0);
+    QVERIFY2(down != before, qPrintable(down));
+    press(Qt::Key_X);
+    QVERIFY(stem(0) != down);
+    // Crescendo wird Diminuendo und zurück.
+    choose(QStringLiteral("mark/") + mark("hairpin")["id"].toString());
+    press(Qt::Key_X);
+    QCOMPARE(mark("hairpin")["value"].toString(), QStringLiteral(">"));
+    press(Qt::Key_X);
+    QCOMPARE(mark("hairpin")["value"].toString(), QStringLiteral("<"));
+    const bool above = mark("slur")["above"].toBool();
+    choose(QStringLiteral("mark/") + mark("slur")["id"].toString());
+    press(Qt::Key_X);
+    QCOMPARE(mark("slur")["above"].toBool(), !above);
+    // Der Haltebogen lässt sich anklicken, umkehren und löschen.
+    QString tie;
+    for (const auto& item : state()["events"].toArray())
+        for (const auto& bow : item.toObject()["bows"].toArray())
+            tie = QStringLiteral("sign/0/0/%1/%2").arg(2 * Q).arg(bow.toArray()[0].toString());
+    QVERIFY(!tie.isEmpty());
+    // Oberkante des Bogens auf der Seite, ohne Bogen null.
+    const auto top = [&] {
+        const auto boxes = bench.bridge.part(tie)[QStringLiteral("boxes")].toList();
+        return boxes.isEmpty() ? 0. : boxes[0].toMap()[QStringLiteral("box")].toRectF().y();
+    };
+    const auto low = top();
+    QVERIFY(low > 0);
+    choose(tie);
+    QCOMPARE(window->property("partName").toString(), QStringLiteral("Haltebogen"));
+    press(Qt::Key_X);
+    QVERIFY(top() < low - 5);
+    QCOMPARE(window->property("chosenPart").toString(), tie);
+    QTest::qWait(150);
+    bench.shoot(QStringLiteral("turned"));
+    press(Qt::Key_Backspace);
+    QCOMPARE(top(), 0.);
+    // Die Dynamik gilt auf Wunsch nur für eine Zeile.
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("zeile f")));
+    QCOMPARE(mark("dynamic")["reach"].toString(), QStringLiteral("staff"));
+    choose(QStringLiteral("mark/") + mark("dynamic")["id"].toString());
+    window->setProperty("propertiesOpen", true);
+    QTRY_VERIFY(bench.item(QStringLiteral("reach-part")));
+    QTest::qWait(250);
+    QVERIFY(bench.click(QStringLiteral("reach-part")));
+    QVERIFY(mark("dynamic")["reach"].toString() != QStringLiteral("staff"));
+    window->setProperty("propertiesOpen", false);
+    choose(QString());
+    bench.item(QStringLiteral("scoreArea"))->forceActiveFocus();
+    // Taktweise, zeilenweise und an die Enden des Stücks.
+    window->setProperty("slot", 0);
+    press(Qt::Key_Right, Qt::ControlModifier);
+    QCOMPARE(window->property("slot").toInt(), 4 * Q);
+    press(Qt::Key_Left, Qt::ControlModifier);
+    QCOMPARE(window->property("slot").toInt(), 0);
+    press(Qt::Key_End, Qt::ControlModifier);
+    QVERIFY(window->property("slot").toInt() >= 28 * Q);
+    press(Qt::Key_Home, Qt::ControlModifier);
+    QCOMPARE(window->property("slot").toInt(), 0);
+    press(Qt::Key_Right, Qt::ControlModifier | Qt::ShiftModifier);
+    QVERIFY(window->property("rangeEnd").toInt() >= 3 * Q);
+    // Text liegt auf ⌘T.
+    press(Qt::Key_T, Qt::ControlModifier);
+    QTRY_VERIFY(bench.item(QStringLiteral("textEntry")));
+}
 void QtBridgeIntegrationTest::showsTheRhythmOfTablature() {
     Bench bench;
     bench.send(

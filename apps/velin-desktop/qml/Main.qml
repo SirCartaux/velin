@@ -476,11 +476,17 @@ Window {
         if(own.go){command(own.go);return}
         const numbered=/^(long|voice)([0-9])$/.exec(id)
         if(numbered){if(numbered[1]==="long")selectDuration(Number(numbered[2])-7);else setVoice(Number(numbered[2])-1);return}
+        const moved=/^(bar|line|piece)(Back|Next|Start|End)(Add)?$/.exec(id)
+        if(moved){leap(moved[1],["Next","End"].includes(moved[2]),!!moved[3]);return}
         const doing={
-            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
+            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
-            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
+            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
+            byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
+            pageBack:()=>turnPage(-1),pageNext:()=>turnPage(1),zoomIn:()=>changeZoom(0.1),zoomOut:()=>changeZoom(-0.1),zoomFull:()=>fit("100"),restsTogether:()=>{restsSingle=!restsSingle;look(frame.part,frame.written)},
+            rowDown:()=>shiftBar(true),rowUp:()=>shiftBar(false),rowKeep:keepTogether,rowsLock:()=>send({op:"lock",on:true}),rowsFree:()=>send({op:"lock",on:false}),
+            barAdd:()=>insertBars(barOf(slot),1),barsAppend:()=>insertBars(stateData.bars.length-1,8),barRemove:removeBars,barEmpty:emptyBars,pasteDouble:()=>pasteNotes(1),pasteHalf:()=>pasteNotes(-1),
             properties:toggleProperties,palettes:()=>{palettesOpen=!palettesOpen},mixer:()=>{mixerOpen=!mixerOpen},pages:()=>{pagesOpen=!pagesOpen},timeline:()=>{timeOpen=!timeOpen},piano:()=>{pianoOpen=!pianoOpen},braille:openBraille,ensemble:()=>ensembleDialog.open(),about:()=>aboutDialog.open(),page:()=>pageDialog.open(),animation:()=>{reduce=!reduce},theme:()=>{scheme=dark ? "light":"dark"},full:toggleFull
         }[id]
         if(doing)doing()
@@ -820,6 +826,42 @@ Window {
         rangeEnd=-1
         const slots=stateData.events.filter(e=>e.staff===staff && e.voice===voice && (e.slot-slot)*dir>0).map(e=>e.slot)
         slot=slots.length ? (dir>0 ? Math.min(...slots):Math.max(...slots)):Math.max(0,Math.min(stateData.end-grain,slot+dir*grain))
+    }
+    // Sprung um einen Takt, an den Rand der Zeile oder des Stücks. Mit `add`
+    // wächst die Auswahl bis dorthin.
+    function leap(unit,ahead,add) {
+        const bars=stateData.bars
+        if(proof || !bars.length)return
+        const last=block ? block.end-1:Math.max(slot,rangeEnd), from=block ? block.slot:slot
+        const at=barOf(Math.min(stateData.end-1,add && ahead ? last:from)), row=systems.indexOf(systems.filter(b=>b<=at).pop())
+        let first=0, end=bars.length-1
+        if(unit==="line"){first=systems[row];end=(systems[row+1] ?? bars.length)-1}
+        const own=stateData.events.filter(e=>e.staff===staff && e.voice===voice)
+        // Letzter Einsatz bis zum Ende eines Takts, sonst dessen Anfang.
+        const until=bar=>Math.max(barStart(bar),...own.filter(e=>e.slot<barStart(bar+1)).map(e=>e.slot))
+        if(!add){
+            rangeEnd=-1; release()
+            slot=unit!=="bar" ? (ahead ? until(end):barStart(first)):ahead ? barStart(Math.min(bars.length-1,at+1)):from>barStart(at) ? barStart(at):barStart(Math.max(0,at-1))
+            Qt.callLater(keepVisible)
+            return
+        }
+        if(ahead){
+            const done=block ? block.end>=barStart(at+1):last>=until(at)
+            const goal=unit==="bar" ? Math.min(bars.length-1,at+(done ? 1:0)):end
+            if(block)block=Object.assign({},block,{end:barStart(goal+1)})
+            else if(until(goal)>slot)rangeEnd=until(goal)
+            return
+        }
+        const goal=unit!=="bar" ? barStart(first):from>barStart(at) ? barStart(at):barStart(Math.max(0,at-1))
+        if(goal>=from)return
+        if(block){block=Object.assign({},block,{slot:goal});return}
+        slot=goal; rangeEnd=last
+        Qt.callLater(keepVisible)
+    }
+    // Leert ganze Takte der gewählten Zeilen, es bleibt eine Ganztaktpause.
+    function emptyBars() {
+        const own=region()
+        send({op:"block",action:"clear",skip:[],staff:own.staff,to:own.to,slot:barStart(barOf(own.slot)),end:barStart(barOf(Math.max(own.slot,own.end-1))+1)})
     }
     readonly property string letters: english ? "CDEFGAB":"CDEFGAH"
     function pitchName(p,i) {
@@ -1586,7 +1628,7 @@ Window {
     }
     readonly property var groupShown: selected && selected.ratio ? selected.ratio:writing && triplet ? ratio:null
     function isGroup(wanted) { return !!groupShown && groupShown[0]===wanted[0] && groupShown[1]===wanted[1] }
-    readonly property var divisions: [[2,3,qsTr("Duole")],[3,2,qsTr("Triole")],[4,3,qsTr("Quartole")],[5,4,qsTr("Quintole")],[6,4,qsTr("Sextole")],[7,4,qsTr("Septole")],[9,8,qsTr("Nonole")]]
+    readonly property var divisions: [[2,3,qsTr("Duole")],[3,2,qsTr("Triole")],[4,3,qsTr("Quartole")],[5,4,qsTr("Quintole")],[6,4,qsTr("Sextole")],[7,4,qsTr("Septole")],[8,6,qsTr("Oktole")],[9,8,qsTr("Nonole")]]
     function toggleTie() {
         const here=selected, added=!here || !here.pitches.length
         const distance=here ? here.ticks:value
@@ -1870,6 +1912,26 @@ Window {
         if(!send(Object.assign(change,more)))return false
         if(!single)rangeEnd=end
         return true
+    }
+    // Umkehren: Hälse auf die andere Seite, Crescendo wird Diminuendo, Bögen
+    // wölben sich nach der anderen Seite.
+    function turnOf(name) {
+        const p=name.split("/"), m=p[0]==="mark" ? stateData.marks.find(o=>o.id===p[1]):null
+        if(m && m.kind==="hairpin")return {op:"turn",id:m.id}
+        if(m && m.kind==="slur")return {op:"turn",id:m.id,above:m.above}
+        if(p[0]==="sign" && p[4].startsWith("tie"))return {op:"turn",id:markId(name),staff:Number(p[1]),voice:Number(p[2]),slot:Number(p[3]),key:Number(p[4].slice(3))}
+        return null
+    }
+    function flipOver() {
+        if(proof)return
+        if(chosenPart){
+            const own=turnOf(chosenPart)
+            if(own)send(own)
+            else warning=qsTr("Umkehren lassen sich Hälse, Gabeln und Bögen.")
+            return
+        }
+        if(!many){dress("turn",{});return}
+        sendAll(picked.map(turnOf).filter(t=>t).concat(lanesOf(true).map(l=>Object.assign({op:"look",action:"turn"},l))))
     }
     readonly property var shapes: [[qsTr("Normal"),null],[qsTr("Kreuz"),"cross"],[qsTr("Kreis mit Kreuz"),"circled"],[qsTr("Raute"),"diamond"],[qsTr("Dreieck"),"triangle"],[qsTr("Schrägstrich"),"slash"],[qsTr("Mensural"),"mensural"],[qsTr("Ohne Kopf"),"empty"]]
     readonly property var stems: [[qsTr("Automatisch"),"auto"],[qsTr("Aufwärts"),"up"],[qsTr("Abwärts"),"down"],[qsTr("Ohne Hals"),"none"]]
@@ -2444,6 +2506,7 @@ Window {
     Shortcut { enabled: root.scoreKeys && root.keeps("paste"); sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
     Shortcut { enabled: root.scoreKeys && root.keeps("trade"); sequence: "Ctrl+Shift+V"; onActivated: root.tradeNotes() }
     Shortcut { enabled: root.scoreKeys && root.keeps("trim"); sequence: "Ctrl+Shift+X"; onActivated: root.trimTime() }
+    Shortcut { enabled: root.scoreKeys && root.keeps("text"); sequence: "Ctrl+T"; onActivated: root.editText("text") }
     Shortcut { enabled: root.scoreKeys && root.keeps("transpose"); sequences: ["Ctrl+Shift+T"]; onActivated: root.editTranspose() }
     Item {
         Repeater {
@@ -2454,6 +2517,7 @@ Window {
             }
         }
     }
+    Shortcut { enabled: root.keeps("close"); sequence: "Ctrl+W"; onActivated: root.close() }
     Shortcut { enabled: root.keeps("saveAs"); sequences: [StandardKey.SaveAs]; onActivated: saveDialog.open() }
     Shortcut { enabled: root.keeps("save"); sequences: [StandardKey.Save]; onActivated: root.save() }
     Shortcut { enabled: root.keeps("open"); sequences: [StandardKey.Open]; onActivated: root.guard("open") }
@@ -2467,6 +2531,15 @@ Window {
     Shortcut { enabled: root.keeps("new"); sequences: [StandardKey.New]; onActivated: root.guard("new") }
     Shortcut { enabled: root.scoreKeys && root.keeps("help"); sequence: "F1"; onActivated: helpDialog.show("") }
     Shortcut { enabled: root.scoreKeys && root.keeps("palettes"); sequence: "Ctrl+Shift+P"; onActivated: root.palettesOpen=!root.palettesOpen }
+    Instantiator {
+        model: Acts.all.filter(a=>["Bewegen"].includes(a.group) && a.key || /^zoom(In|Out|Full)$/.test(a.id))
+        delegate: Shortcut {
+            required property var modelData
+            enabled: root.keeps(modelData.id) && (root.scoreKeys || root.proof && modelData.id.startsWith("zoom"))
+            sequences: modelData.id==="zoomIn" ? ["Ctrl++","Ctrl+="]:[modelData.key]
+            onActivated: root.perform(modelData.id)
+        }
+    }
     Instantiator {
         model: root.customKeys
         delegate: Shortcut {
@@ -3049,13 +3122,13 @@ Window {
         const p=name.split("/")
         if(p[0]==="mark")return p[1]
         const own=p[0]==="sign" ? eventAt(Number(p[1]),Number(p[2]),Number(p[3])):null
-        return own && (own.tokens || []).filter(t=>t[0]===p[4]).map(t=>t[1])[0] || ""
+        return own && (own.tokens || []).concat(own.bows || []).filter(t=>t[0]===p[4]).map(t=>t[1])[0] || ""
     }
     readonly property bool signChosen: chosenPart.startsWith("sign/")
     readonly property string partName: {
         if(signChosen){
             const name=chosenPart.split("/")[4], own=Acts.all.find(a=>a.sign && a.id===name)
-            return own ? own.name:name.startsWith("finger") ? qsTr("Fingersatz"):name==="tremolo" ? qsTr("Tremolo"):qsTr("Zeichen")
+            return own ? own.name:name.startsWith("tie") ? qsTr("Haltebogen"):name.startsWith("finger") ? qsTr("Fingersatz"):name==="tremolo" ? qsTr("Tremolo"):qsTr("Zeichen")
         }
         const kinds={title:qsTr("Titel"),running:qsTr("Kolumnentitel"),author:qsTr("Name"),subtitle:qsTr("Untertitel"),lyricist:qsTr("Textdichter"),rights:qsTr("Rechtevermerk"),label:qsTr("Instrument"),name:qsTr("Instrumentenname"),brief:qsTr("Kurzname"),clef:qsTr("Schlüssel"),ahead:qsTr("Warnzeichen"),turn:qsTr("Schlüsselwechsel"),key:qsTr("Vorzeichnung"),meter:qsTr("Taktart"),number:qsTr("Taktzahl"),folio:qsTr("Seitenzahl"),head:qsTr("Kolumnentitel"),joint:qsTr("Silbenlinie"),divider:qsTr("Akkoladentrenner"),"divider-right":"Akkoladentrenner"}
         const marks={again:qsTr("Taktwiederholung"),slur:qsTr("Bogen"),hairpin:qsTr("Gabel"),dynamic:qsTr("Dynamik"),tempo:qsTr("Tempo"),gradual:qsTr("Tempoverlauf"),fermata:qsTr("Fermate"),lyric:qsTr("Liedtext"),chord:qsTr("Akkord"),text:qsTr("Text"),score:qsTr("Text"),expression:qsTr("Ausdruck"),mark:qsTr("Probenmarke"),symbol:qsTr("Symbol"),enclosure:qsTr("Akkordklammer"),sticking:qsTr("Handsatz"),pluck:qsTr("Zupfhand"),string:qsTr("Saitennummer"),line:qsTr("Linie"),analysis:qsTr("Stufe"),figures:qsTr("Generalbass"),harp:qsTr("Harfenpedale"),grip:qsTr("Griffbild"),pedal:qsTr("Pedal"),octave:qsTr("Oktavlinie"),volta:qsTr("Klammer"),times:qsTr("Wiederholungszahl"),frame:qsTr("Rahmen"),picture:qsTr("Bild"),movement:qsTr("Satz"),place:qsTr("Sprungziel"),switch:qsTr("Instrumentenwechsel"),hammer:qsTr("Bindung"),glissando:qsTr("Übergang"),harmonic:qsTr("Flageolett"),bend:qsTr("Bending"),dive:qsTr("Tremolohebel")}
@@ -3242,6 +3315,7 @@ Window {
             return true
         }
         if(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))return false
+        if(key===Qt.Key_X && keeps("flip")){if(!event.isAutoRepeat)flipOver();return true}
         if(signChosen && (by || ![Qt.Key_Escape,Qt.Key_Delete,Qt.Key_Backspace].includes(key))){chosenPart="";return false}
         if(by)placePart(chosenPart,partInfo.x+by[0]*far,partInfo.y+by[1]*far)
         else if(key===Qt.Key_Escape)chosenPart=""
@@ -3499,7 +3573,7 @@ Window {
                         Accessible.name: qsTr("Text im Rahmen")
                         onCursorRectangleChanged: frameView.contentY=Math.max(0,Math.min(frameText.height-frameView.height,Math.max(cursorRectangle.y+cursorRectangle.height-frameView.height,Math.min(frameView.contentY,cursorRectangle.y))))
                         Keys.onPressed: function(event) {
-                            const sign={[Qt.Key_I]:"*",[Qt.Key_B]:"**",[Qt.Key_Period]:"^"}[event.key]
+                            const sign={[Qt.Key_I]:"*",[Qt.Key_B]:"**",[Qt.Key_U]:"__",[Qt.Key_Period]:"^"}[event.key]
                             if(event.modifiers===Qt.ControlModifier && sign)root.markUp(frameText,sign)
                             else if(event.modifiers===Qt.ControlModifier && [Qt.Key_Return,Qt.Key_Enter].includes(event.key))framePanel.close()
                             else return
@@ -3513,6 +3587,7 @@ Window {
                 spacing: 2
                 Tool { text:"K"; hint:qsTr("Kursiv (⌘I), auch *so*"); onClicked:{root.markUp(frameText,"*");frameText.forceActiveFocus()} }
                 Tool { text:"F"; hint:qsTr("Fett (⌘B), auch **so**"); onClicked:{root.markUp(frameText,"**");frameText.forceActiveFocus()} }
+                Tool { text:"U̲"; hint:qsTr("Unterstrichen (⌘U), auch __so__"); onClicked:{root.markUp(frameText,"__");frameText.forceActiveFocus()} }
                 Repeater {
                     model: [[qsTr("Links"),"left",qsTr("Am linken Rand")],[qsTr("Mitte"),"center",qsTr("Jede Zeile mittig")],[qsTr("Rechts"),"right",qsTr("Am rechten Rand")],[qsTr("Spalte"),"column",qsTr("Linksbündige Zeilen, als Spalte in der Mitte")]]
                     delegate: Tool {
@@ -7237,6 +7312,22 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Tool { objectName:"stringDown"; text:"↓"; hint:qsTr("Auf einer tieferen Saite, gleicher Ton (⇧↓)"); onClicked:root.shiftString(1) }
                 Tool { text:qsTr("Saiten …"); hint:qsTr("Stimmung und Kapodaster (/saiten)"); onClicked:stringPanel.open() }
             }
+            Row {
+                id: reaches
+                objectName: "reachRow"
+                readonly property var own: root.partMark && ["dynamic","hairpin"].includes(root.partMark.kind) ? root.partMark:null
+                visible: !!own
+                Text { width:62; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Gilt für"); color:root.ink; font.pixelSize:13 }
+                Repeater {
+                    model: [["part",qsTr("Instrument"),qsTr("Alle Zeilen und Stimmen des Instruments")],["staff",qsTr("Zeile"),qsTr("Nur diese Notenzeile, etwa die linke Hand (/zeile p)")],["voice",qsTr("Stimme"),qsTr("Nur eine Stimme dieser Zeile (/stimme 2 p)")]]
+                    delegate: Tool {
+                        required property var modelData
+                        objectName:"reach-"+modelData[0]; text:modelData[1]; hint:modelData[2]
+                        chosen:!!reaches.own && (reaches.own.reach || "part")===modelData[0]
+                        onClicked:root.send({op:"reach",id:reaches.own.id,staff:reaches.own.staff,voice:reaches.own.voice ?? root.voice,to:modelData[0]})
+                    }
+                }
+            }
             Text { visible: techniques.visible; width:270; text:root.fill(qsTr("Klang: %1"),(root.partMark ? root.partMark.technique || "":"")); color:root.ink; font.pixelSize:13; elide:Text.ElideRight }
             Row {
                 id: techniques
@@ -8497,7 +8588,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if(key===Qt.Key_M && !event.isAutoRepeat)root.toggleMark()
             else if(key===Qt.Key_J && !event.isAutoRepeat)root.nudge(false,true)
             else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && root.cycleHead(key===Qt.Key_Tab ? 1:-1)){}
-            else if([Qt.Key_L,Qt.Key_K,Qt.Key_X].includes(key) && !event.isAutoRepeat)root.editText({[Qt.Key_L]:"lyric",[Qt.Key_K]:"chord",[Qt.Key_X]:"text"}[key])
+            else if([Qt.Key_L,Qt.Key_K].includes(key) && !event.isAutoRepeat)root.editText({[Qt.Key_L]:"lyric",[Qt.Key_K]:"chord"}[key])
+            else if(key===Qt.Key_X){if(!event.isAutoRepeat)root.flipOver()}
             else if(root.pickedMarks.length && (key===Qt.Key_Plus || key===Qt.Key_Minus))root.resizeParts(0,key===Qt.Key_Plus ? 10:-10)
             else if(root.pickedMarks.length && root.arrows[key]){
                 const far=event.modifiers & Qt.ShiftModifier ? 10:1
@@ -8576,6 +8668,24 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             y: root.viewMode===1 ? Math.max(24,area.height/2-(root.placeOf(0).top+root.placeOf(0).height/2)*unit):24
             property var ghost: null
             property var drop: null
+            function offer(x,y) {
+                if(root.proof || root.playing && !root.paused)return
+                area.forceActiveFocus()
+                const part=partAt(x,y), pos=hit(x,y)
+                if(part.name){if(root.chosenPart!==part.name && !root.picked.includes(part.name)){root.writing=false;root.release();root.choosePart(part.name)}}
+                else if(!pos)return
+                else {
+                    // Was schon gewählt ist, bleibt gewählt.
+                    const inside=root.block ? pos.staff>=root.block.from && pos.staff<=root.block.to && pos.slot>=root.block.slot && pos.slot<root.block.end
+                        :root.picked.length ? root.picked.some(n=>n.startsWith(["note",pos.staff,pos.voice,pos.slot].join("/")))
+                        :pos.staff===root.staff && pos.slot>=root.slot && pos.slot<=Math.max(root.slot,root.rangeEnd)
+                    if(!inside || root.chosenPart){
+                        root.writing=false;root.rangeEnd=-1;root.release();root.chosenPart=""
+                        root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.headAt=pos.head
+                    }
+                }
+                contextMenu.popup()
+            }
             // Stufen, um die das Gewählte beim Ziehen steigt.
             property int climb: 0
             // Waagerechte Lage eines Zeitpunkts im Blatt und auf seiner Seite.
@@ -9396,6 +9506,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         x: 4; y: 2
                         Tool { objectName:"formatItalic"; height:28; text:"K"; hint:qsTr("Kursiv oder aufrecht (⌘I), auch *so*"); onClicked:textEntry.mark("*") }
                         Tool { objectName:"formatBold"; height:28; text:"F"; hint:qsTr("Fett (⌘B), auch **so**"); onClicked:textEntry.mark("**") }
+                        Tool { objectName:"formatLined"; height:28; text:"U̲"; hint:qsTr("Unterstrichen (⌘U), auch __so__"); onClicked:textEntry.mark("__") }
                         Tool { objectName:"formatRaised"; height:28; text:"x²"; hint:qsTr("Hochgestellt (⌘.), auch ^so^"); onClicked:textEntry.mark("^") }
                         Tool { objectName:"formatSymbol"; height:28; text:"\ue1d5"; music:true; glyph:16; hint:qsTr("Musikzeichen einfügen (⌘J)"); onClicked:textEntry.symbol() }
                     }
@@ -9417,7 +9528,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                             if(textEntry.rich && event.modifiers & Qt.ShiftModifier)return
                             if(textEntry.store(text))textEntry.close()
                         }
-                        else if(textEntry.rich && event.modifiers===Qt.ControlModifier && [Qt.Key_I,Qt.Key_B,Qt.Key_Period].includes(key))textEntry.mark({[Qt.Key_I]:"*",[Qt.Key_B]:"**",[Qt.Key_Period]:"^"}[key])
+                        else if(textEntry.rich && event.modifiers===Qt.ControlModifier && [Qt.Key_I,Qt.Key_B,Qt.Key_U,Qt.Key_Period].includes(key))textEntry.mark({[Qt.Key_I]:"*",[Qt.Key_B]:"**",[Qt.Key_U]:"__",[Qt.Key_Period]:"^"}[key])
                         else if(textEntry.rich && event.modifiers===Qt.ControlModifier && key===Qt.Key_J)textEntry.symbol()
                         else if(key===Qt.Key_Space && ["chord","analysis"].includes(textEntry.kind))textEntry.step(1)
                         else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && free.includes(textEntry.kind)){
@@ -9520,6 +9631,25 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         }
                     }
                 }
+            }
+            // Rechtsklick wählt, was darunter liegt, und bietet das Übliche an.
+            TapHandler {
+                objectName: "contextTap"
+                acceptedButtons: Qt.RightButton
+                onTapped: point => sheet.offer(point.position.x,point.position.y)
+            }
+            Menu {
+                id: contextMenu
+                objectName: "contextMenu"
+                MenuItem { text:qsTr("Ausschneiden")+"     "+velinBridge.keyLabel("Ctrl+X"); enabled:!root.chosenPart; onTriggered:root.cutNotes() }
+                MenuItem { text:qsTr("Kopieren")+"     "+velinBridge.keyLabel("Ctrl+C"); onTriggered:root.copyNotes() }
+                MenuItem { text:qsTr("Einsetzen")+"     "+velinBridge.keyLabel("Ctrl+V"); enabled:!!root.stateData.clip; onTriggered:root.pasteNotes(0) }
+                MenuItem { text:qsTr("Duplizieren")+"     "+velinBridge.keyLabel("Ctrl+D"); enabled:!root.chosenPart; onTriggered:root.doubleUp() }
+                MenuItem { text:qsTr("Umkehren")+"     X"; enabled:!root.chosenPart || !!root.turnOf(root.chosenPart); onTriggered:root.flipOver() }
+                MenuItem { text:qsTr("Löschen"); onTriggered:root.chosenPart ? root.discardPart():root.erase() }
+                MenuSeparator {}
+                MenuItem { text:qsTr("Eigenschaften"); onTriggered:root.propertiesOpen=true }
+                MenuItem { text:qsTr("Zeichen oder Befehl …     /"); onTriggered:commands.open() }
             }
             MouseArea {
                 id: pointer

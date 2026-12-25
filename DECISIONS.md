@@ -990,6 +990,15 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Neue Instrumente nur mit Tabulatur zeigen den Rhythmus. Bestehende Stücke behalten ihre Einstellung und wechseln mit einem Klick.
 - Zahlen zweier Stimmen weichen nur auf derselben Saite aus.
 
+## DEC-0119 · Umkehren mit X und Wege für alle Referenzaktionen
+
+- X geht vom gezeigten Notenbild aus: Was gerade nach oben zeigt, zeigt danach nach unten, auch wenn die Richtung bisher automatisch war. Mehrere Töne desselben Balkens drehen ihn nur einmal.
+- In einem gewählten Bereich drehen sich nur Hälse. Gabeln und Bögen kehrt um, wer sie selbst auswählt, damit ein Crescendo nicht nebenbei zum Diminuendo wird. Automatische Bögen folgen den Hälsen.
+- Die Seite eines Bogens steht als `above` oder `below` am Zeichen und geht über MusicXML und MuseScore-Dateien mit.
+- Text liegt auf ⌘T. Wer X selbst belegt hat, behält die eigene Taste.
+- `crates/velin-command/reference.tsv` nennt zu jeder der 274 Referenzaktionen den Befehl, die Taste oder die Begründung. Offen ist nur das Hundertachtundzwanzigstel, weil das Raster beim Vierundsechzigstel endet.
+- Dynamik einer einzelnen Zeile oder Stimme geht mit ihrer Zeile nach MusicXML, gilt nach dem Einlesen aber für das ganze Instrument.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

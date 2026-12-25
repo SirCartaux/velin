@@ -99,7 +99,7 @@ const CROSSED: &str = "Diese Gabel würde eine andere überlappen.";
 pub(super) fn command(
     session: &mut DocumentSession,
     lane: Lane,
-    own: bool,
+    reach: super::expression::Reach,
     slot: usize,
     end: Option<usize>,
     input: &str,
@@ -113,19 +113,10 @@ pub(super) fn command(
     if slot >= grid.end() {
         return Err("Ungültige Auswahl".into());
     }
+    let start = grid.anchor(slot)?;
+    let scope = reach.scope(score, lane)?;
     let missing = "Diese Notenzeile gibt es nicht.";
     let line = score.staff_at(lane.staff).ok_or(missing)?;
-    let start = grid.anchor(slot)?;
-    let scope = if own {
-        MarkScope::Voice {
-            staff_id: line.id(),
-            voice: lane.number()?,
-        }
-    } else {
-        MarkScope::Instrument {
-            instrument_id: score.instrument_at(lane.staff).ok_or(missing)?.id(),
-        }
-    };
     let mut list = score.marks.clone();
     list.retain(|m| {
         !matches!(m.anchor, MarkAnchor::TimeSpan { start: a, .. } if a == start)
@@ -189,6 +180,44 @@ pub(super) fn command(
     list.push(mark);
     session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
     Ok(true)
+}
+
+/// Neue Geltung einer Dynamik oder Gabel.
+#[derive(Deserialize)]
+pub(super) struct Reached {
+    id: ObjectId,
+    #[serde(flatten)]
+    lane: Lane,
+    /// „part“, „staff“ oder „voice“.
+    to: String,
+}
+pub(super) fn reach(session: &mut DocumentSession, wish: &Reached) -> Result<()> {
+    use super::expression::Reach;
+    let score = &session.document().scores[0];
+    let to = match wish.to.as_str() {
+        "part" => Reach::Part,
+        "staff" => Reach::Staff,
+        "voice" => Reach::Voice(wish.lane.voice),
+        _ => return Err("Diese Geltung gibt es nicht.".into()),
+    };
+    let scope = to.scope(score, wish.lane)?;
+    let mut list = score.marks.clone();
+    let own = list
+        .iter()
+        .position(|m| m.id() == wish.id && matches!(m.kind, MarkKind::Dynamic | MarkKind::Hairpin))
+        .ok_or("Wähle zuerst eine Dynamik oder Gabel.")?;
+    if list[own].scope == scope {
+        return Ok(());
+    }
+    let (kind, anchor) = (list[own].kind, list[own].anchor);
+    let twin = |m: &Mark| (m.kind, m.anchor, m.scope) == (kind, anchor, scope);
+    if list.iter().any(twin) {
+        return Err("Dort steht schon eine Dynamik mit dieser Geltung.".into());
+    }
+    list[own].scope = scope;
+    let key = score.id();
+    session.execute(Box::new(SetMarksCommand::new(key, list)))?;
+    Ok(())
 }
 
 /// Alle Einsätze der Zeilen, für die eine Gabel gilt, dazu das Ende.

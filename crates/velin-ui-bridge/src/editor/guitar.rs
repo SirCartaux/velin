@@ -469,7 +469,7 @@ fn between(sheet: &mut Sheet<'_>, kind: MarkKind, from: &Spot, to: &Spot) -> Opt
         }
         return Some(json!({"kind":"glissando","strokes":lines}));
     }
-    let arcs = sheet.slur(from.row, from.end, to.end, None);
+    let arcs = sheet.slur(from.row, from.end, to.end, None, None);
     let first = arcs.first()?;
     let above = first.height < 0.;
     let middle = (first.from.0 + first.to.0) / 2.;

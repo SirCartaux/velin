@@ -2,6 +2,7 @@
 //! Sichtbarkeit. Klang und Dauer ändern sich dabei nicht.
 use super::notes::{Place, Work, run};
 use super::*;
+use std::collections::HashMap;
 use velin_layout::{Beam, Entry, Face, Show};
 use velin_model::FanLook;
 use velin_model::{
@@ -19,6 +20,20 @@ pub(super) struct Change {
     pitch: Option<i8>,
     #[serde(flatten)]
     step: Step,
+    /// Gezeigte Halsrichtung je Einsatz, oben ist wahr.
+    #[serde(skip)]
+    ups: HashMap<usize, bool>,
+}
+impl Change {
+    /// Bereich, dessen Halsrichtung gebraucht wird.
+    pub(super) fn turns(&self) -> Option<(Lane, usize, usize)> {
+        let own = matches!(self.step, Step::Turn);
+        own.then_some((self.lane, self.slot, self.last.max(self.slot)))
+    }
+    pub(super) fn standing(mut self, ups: HashMap<usize, bool>) -> Self {
+        self.ups = ups;
+        self
+    }
 }
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
@@ -29,6 +44,8 @@ enum Step {
     Stem {
         stem: StemLook,
     },
+    /// Hals auf die andere Seite, unter einem Balken alle zusammen.
+    Turn,
     /// Länge des Halses in halben Linienabständen, 0 nimmt sie zurück.
     Length {
         by: i8,
@@ -139,7 +156,8 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
         }
         match wanted.step {
             // Form und Neigung gehören dem ganzen Balken.
-            Step::Tilt { .. } | Step::Fan { .. } => {
+            Step::Tilt { .. } | Step::Fan { .. } | Step::Turn => {
+                let single = targets.clone();
                 let mut groups = beams::whole(work.score, &work.grid, wanted.lane)?;
                 let meant = |id: &ObjectId| targets.iter().any(|t| t.1 == *id);
                 groups.retain(|g| g.len() > 1 && g.iter().any(meant));
@@ -152,6 +170,11 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
                     let own = own.map(|s| s.2.id());
                     let own = own.filter(|id| groups.iter().any(|g| g.contains(id)));
                     all.extend(own.map(|id| (bar, id)));
+                }
+                if matches!(wanted.step, Step::Turn) {
+                    let more = single.into_iter().filter(|t| !all.contains(t));
+                    let more: Vec<_> = more.collect();
+                    all.extend(more);
                 }
                 if all.is_empty() {
                     return Err("Wähle Noten unter einem Balken.".into());
@@ -210,9 +233,17 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
                 continue;
             };
             let slashed = event.look.slash != SlashLook::None;
+            let start = work.grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
             let look = &mut event.look;
             match wanted.step {
                 Step::Stem { stem } => look.stem = stem,
+                Step::Turn if look.stem == StemLook::None => {}
+                Step::Turn => {
+                    look.stem = match wanted.ups.get(&start) {
+                        Some(true) => StemLook::Down,
+                        _ => StemLook::Up,
+                    };
+                }
                 Step::Length { by: 0 } => look.longer = 0,
                 Step::Length { by } => {
                     look.longer = look.longer.saturating_add(by).clamp(-5, 16);

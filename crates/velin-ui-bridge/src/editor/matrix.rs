@@ -5699,3 +5699,124 @@ fn ms306_braille_file_aligns_both_hands() {
     assert_eq!(reply["missing"], json!(["Liedtext"]));
     std::fs::remove_file(&path).unwrap();
 }
+/// X wie in MuseScore: Hälse, Gabeln, Legato- und Haltebögen umkehren.
+#[test]
+fn flips_stems_wedges_and_bows() {
+    let mut e = new(2, "4/4", &["piano"]);
+    for i in 0..4 {
+        put(&mut e, 0, i * Q / 2, 0, -3);
+    }
+    put(&mut e, 0, 2 * Q, 0, -1);
+    put(&mut e, 0, 4 * Q, 0, -1);
+    let ups = |e: &mut Editor| -> Vec<bool> {
+        state(e);
+        let lane = Lane { staff: 0, voice: 0 };
+        let mut own: Vec<_> = e.stems(lane, 0, 5 * Q).unwrap().into_iter().collect();
+        own.sort_unstable();
+        own.into_iter()
+            .filter(|u| u.0 < 3 * Q)
+            .map(|u| u.1)
+            .collect()
+    };
+    let turn = |from: usize, last: usize| json!({"op":"look","action":"turn","staff":0,"voice":0,"slot":from,"last":last});
+    assert_eq!(ups(&mut e), [true; 5]);
+    // Ein Ton genügt, sein ganzer Balken dreht sich.
+    ok(&mut e, turn(0, 0));
+    assert_eq!(ups(&mut e), [false, false, true, true, true]);
+    ok(&mut e, turn(Q / 2, Q / 2));
+    assert_eq!(ups(&mut e), [true; 5]);
+    // Mehrere Töne eines Balkens drehen ihn nur einmal.
+    ok(
+        &mut e,
+        json!({"op":"each","list":[turn(0, 0), turn(Q / 2, Q / 2), turn(2 * Q, 2 * Q)]}),
+    );
+    assert_eq!(ups(&mut e), [false, false, true, true, false]);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(ups(&mut e), [true; 5]);
+    ok(&mut e, turn(0, 2 * Q));
+    assert_eq!(ups(&mut e), [false; 5]);
+    ok(&mut e, json!({"op":"undo"}));
+
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":2 * Q,"text":"bogen"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":0,"end":2 * Q,"text":"<"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"tie","staff":0,"slot":2 * Q,"length":-1}),
+    );
+    let bow = found(&mut e, "slur")[0].clone();
+    assert_eq!(bow["above"], false);
+    let flip = json!({"op":"turn","id":bow["id"],"above":bow["above"]});
+    ok(&mut e, flip);
+    let now = found(&mut e, "slur")[0].clone();
+    assert_eq!(now["above"], true);
+    assert!(now["arcs"][0][5].as_f64() < Some(0.));
+    let wedge = found(&mut e, "hairpin")[0].clone();
+    ok(&mut e, json!({"op":"turn","id":wedge["id"]}));
+    let now = found(&mut e, "hairpin")[0].clone();
+    assert_eq!((&wedge["value"], &now["value"]), (&json!("<"), &json!(">")));
+    let paths = ["mxl", "musicxml"]
+        .map(|kind| std::env::temp_dir().join(format!("{}.{kind}", id().unwrap())));
+    let tie = |e: &mut Editor| {
+        let all = state(e);
+        let own = all["events"].as_array().unwrap().iter();
+        let own = own.filter(|x| x["staff"] == 0 && x["slot"] == 2 * Q);
+        let own = own.map(|x| x["bows"][0].clone()).next().unwrap();
+        let curve = all["plans"][0]["curves"][0][3].as_f64().unwrap();
+        (own, curve < 0.)
+    };
+    let (own, above) = tie(&mut e);
+    let (name, id) = (own[0].clone(), own[1].clone());
+    assert!(!above);
+    let key: i64 = name.as_str().unwrap()[3..].parse().unwrap();
+    let flip = json!({"op":"turn","id":id,"staff":0,"voice":0,"slot":2 * Q,"key":key});
+    ok(&mut e, flip.clone());
+    assert!(tie(&mut e).1);
+    ok(&mut e, flip.clone());
+    assert!(!tie(&mut e).1);
+    ok(&mut e, flip);
+    // Beide Seiten kommen über MusicXML zurück.
+    for path in paths {
+        ok(&mut e, json!({"op":"musicxml","path":path}));
+        ok(&mut e, json!({"op":"import","path":path}));
+        std::fs::remove_file(&path).unwrap();
+        assert!(tie(&mut e).1);
+        assert_eq!(found(&mut e, "slur")[0]["above"], true);
+    }
+    say(&mut e, 0, "mf");
+    let own = found(&mut e, "dynamic")[0]["id"].clone();
+    let reply = e.request(json!({"op":"turn","id":own}).to_string().as_bytes());
+    assert_eq!(reply["error"], "Dieses Zeichen lässt sich nicht umkehren.");
+}
+/// Dynamik für das Instrument, eine Zeile oder eine Stimme.
+#[test]
+fn a_level_reaches_one_staff() {
+    let mut e = new(1, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 0, -2);
+    put(&mut e, 1, 0, 0, -2);
+    let loud = |e: &Editor| {
+        let score = &e.session.document().scores[0];
+        let line = Timeline::play(score, 0, 1., Default::default()).unwrap();
+        let mut own: Vec<_> = line.notes.iter().map(|n| (n.midi, n.velocity)).collect();
+        own.sort_unstable();
+        own.into_iter().map(|n| n.1).collect::<Vec<_>>()
+    };
+    let plain = loud(&e);
+    say(&mut e, 0, "zeile ff");
+    let own = found(&mut e, "dynamic")[0].clone();
+    assert_eq!(own["reach"], "staff");
+    let alone = loud(&e);
+    assert_eq!(alone[0], plain[0]);
+    assert!(alone[1] > plain[1]);
+    ok(
+        &mut e,
+        json!({"op":"reach","id":own["id"],"staff":0,"voice":0,"to":"part"}),
+    );
+    let whole = loud(&e);
+    assert!(whole[0] > plain[0] && whole[1] == alone[1]);
+}

@@ -2,6 +2,7 @@
 //! neue Takte und Ereignisse über die Schnittstelle, damit eine Eingabe auch
 //! in langen, dichten Stücken sofort sichtbar ist.
 use super::*;
+use std::collections::HashMap;
 use std::fmt::Write;
 use velin_layout::Bar;
 
@@ -147,6 +148,51 @@ impl Editor {
             "title": metadata.title,
             "author": metadata.author
         })
+    }
+    /// Gezeigte Takte einer Zeile mit ihrem Beginn, einer davor und dahinter.
+    fn engraved(
+        &self,
+        staff: usize,
+        from: usize,
+        to: usize,
+    ) -> Result<Vec<(usize, &velin_layout::Plan)>> {
+        let score = &self.session.document().scores[0];
+        let grid = TickGrid::new(score)?;
+        let count = score.measures.len();
+        let shown = self.lens.staves(score);
+        let Some(row) = shown.iter().position(|s| *s == staff) else {
+            return Ok(Vec::new());
+        };
+        let first = grid.locate(from)?.0.saturating_sub(1);
+        let last = (grid.locate(to)?.0 + 1).min(count - 1);
+        let plan = |bar: usize| {
+            let own = self.layout.get(row * count + bar)?.plan()?;
+            Some((grid.bounds()[bar], own))
+        };
+        Ok((first..=last).filter_map(plan).collect())
+    }
+    /// Gezeigte Halsrichtung je Einsatz, oben ist wahr.
+    pub(super) fn stems(&self, lane: Lane, from: usize, to: usize) -> Result<HashMap<usize, bool>> {
+        let mut found = HashMap::new();
+        for (start, plan) in self.engraved(lane.staff, from, to)? {
+            let own = plan.stems().filter(|s| usize::from(s.1) == lane.voice);
+            found.extend(own.map(|s| (start + s.0 as usize, s.2)));
+        }
+        Ok(found)
+    }
+    /// Ob ein Haltebogen gerade nach oben gewölbt ist.
+    pub(super) fn bulge(&self, wish: &signs::Turn) -> Result<Option<bool>> {
+        let (Some(lane), Some(key)) = (wish.lane(), wish.key) else {
+            return Ok(None);
+        };
+        let plans = self.engraved(lane.staff, wish.slot, wish.slot)?;
+        Ok(plans.into_iter().find_map(|(start, plan)| {
+            let mut own = plan.bows.iter();
+            let own = own.find(|b| {
+                start + b.0 as usize == wish.slot && usize::from(b.1) == lane.voice && b.2 == key
+            })?;
+            Some(plan.curves[own.3].3 < 0.)
+        }))
     }
     pub(super) fn attach_page(&mut self) -> Value {
         self.layout.clear();
@@ -438,6 +484,7 @@ impl Editor {
                     let mut alterations = Vec::new();
                     let (mut tied, mut held) = (Vec::new(), Vec::new());
                     let mut joined = Vec::new();
+                    let (mut bows, mut bound) = (Vec::new(), Vec::new());
                     let mut beyond = 0;
                     let kit = score.instrument_at(line).and_then(|i| i.kit.as_ref());
                     let (mut faces, mut stem, mut strokes) = (Vec::new(), None, Vec::new());
@@ -476,6 +523,20 @@ impl Editor {
                             let step = middle - height as i8;
                             if ties.leaves(h.id()) {
                                 tied.push(step);
+                            }
+                            for leaving in [true, false] {
+                                let Some((id, above)) = ties.at(h.id(), leaving) else {
+                                    continue;
+                                };
+                                bows.push(velin_layout::Bow {
+                                    step,
+                                    key: step,
+                                    leaving,
+                                    above,
+                                });
+                                if leaving {
+                                    bound.push((format!("tie{step}"), id.to_string()));
+                                }
                             }
                             if ties.reaches(h.id()) {
                                 held.push(step);
@@ -637,6 +698,7 @@ impl Editor {
                         ("signs", (!own.names.is_empty()).then(|| json!(own.names))),
                         ("fingers", (!fingers.is_empty()).then(|| json!(fingers))),
                         ("tokens", tokens),
+                        ("bows", (!bound.is_empty()).then(|| json!(bound))),
                         ("strokes", (!strokes.is_empty()).then(|| json!(strokes))),
                     ] {
                         if let Some(list) = list {
@@ -656,6 +718,7 @@ impl Editor {
                             .map(|(&h, &sign)| (middle - h as i8, sign as i8))
                             .collect(),
                         ties: tied,
+                        bows,
                         held,
                         entering: joined,
                         tuplet: group.map_or(0, |g| g.tuplet),

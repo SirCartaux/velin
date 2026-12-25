@@ -232,6 +232,7 @@ pub(super) fn dress(
     // Töne in Klammern.
     let ties = std::mem::take(&mut entry.ties);
     let entering = std::mem::take(&mut entry.entering);
+    let bows = std::mem::take(&mut entry.bows);
     entry.faces.clear();
     let mut free = (0..usize::from(lines)).filter(|s| !places.contains(&Some((s + 1, 0))));
     for (i, ((step, _), place)) in old.iter().zip(places).enumerate() {
@@ -245,6 +246,9 @@ pub(super) fn dress(
         }
         entry.heads.push((own, 0));
         if rhythm {
+            let own_bows = bows.iter().filter(|b| b.step == *step);
+            let moved = own_bows.map(|b| velin_layout::Bow { step: own, ..*b });
+            entry.bows.extend(moved);
             let lists = [
                 (&ties, &mut entry.ties),
                 (&held, &mut entry.held),

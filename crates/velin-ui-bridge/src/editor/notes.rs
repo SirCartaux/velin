@@ -2,7 +2,7 @@
 //! Haltebögen und Triolen folgen jeder Änderung im selben Undo-Schritt.
 use super::{Result, ensemble, height, id, key, shown, spell};
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::HashMap;
 use velin_command::{DocumentSession, VoiceEdit};
 use velin_model::*;
 use velin_notation::Concert;
@@ -157,6 +157,7 @@ fn named((actual, _): Shape) -> &'static str {
         5 => "Quintole",
         6 => "Sextole",
         7 => "Septole",
+        8 => "Oktole",
         9 => "Nonole",
         _ => "Gruppe",
     }
@@ -175,12 +176,15 @@ pub(super) fn shape_of(score: &Score, group: ObjectId) -> Option<Shape> {
 }
 
 /// Köpfe mit abgehendem und ankommendem Haltebogen.
-pub(super) struct Ties(HashSet<ObjectId>, HashSet<ObjectId>);
+pub(super) struct Ties(Bound, Bound);
+/// Kennung und Seite des Bogens zu jedem Kopf.
+type Bound = HashMap<ObjectId, (ObjectId, Option<bool>)>;
 impl Ties {
     pub(super) fn new(score: &Score) -> Self {
         let ties = score.marks.iter().filter_map(|m| match m.anchor {
             MarkAnchor::TwoHeads { first, second } if m.kind == MarkKind::Tie => {
-                Some((first, second))
+                let own = (m.id(), super::signs::side_of(m));
+                Some(((first, own), (second, own)))
             }
             _ => None,
         });
@@ -188,10 +192,15 @@ impl Ties {
         Self(left, right)
     }
     pub(super) fn leaves(&self, head: ObjectId) -> bool {
-        self.0.contains(&head)
+        self.0.contains_key(&head)
     }
     pub(super) fn reaches(&self, head: ObjectId) -> bool {
-        self.1.contains(&head)
+        self.1.contains_key(&head)
+    }
+    /// Bogen, der hier beginnt oder ankommt, mit seiner Seite.
+    pub(super) fn at(&self, head: ObjectId, leaving: bool) -> Option<(ObjectId, Option<bool>)> {
+        let list = if leaving { &self.0 } else { &self.1 };
+        list.get(&head).copied()
     }
 }
 

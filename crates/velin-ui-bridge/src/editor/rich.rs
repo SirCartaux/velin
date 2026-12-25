@@ -1,5 +1,5 @@
-//! Auszeichnung in Texten: `*kursiv*`, `**fett**`, `^hoch^` und Zeichen der
-//! Musikschrift wie `{viertel}`, auf Wunsch mit Größe `{segno 150}`. Der
+//! Auszeichnung in Texten: `*kursiv*`, `**fett**`, `__unterstrichen__`,
+//! `^hoch^` und Zeichen der Musikschrift wie `{viertel}`, auf Wunsch mit Größe `{segno 150}`. Der
 //! Text bleibt eine schlichte Zeichenkette und lässt sich so kopieren.
 use super::*;
 use fonts::{Runs, Style};
@@ -15,6 +15,7 @@ pub(super) struct Look {
     pub(super) italic: bool,
     pub(super) bold: bool,
     pub(super) raised: bool,
+    pub(super) lined: bool,
 }
 impl Look {
     const fn of(style: Style) -> Self {
@@ -22,6 +23,7 @@ impl Look {
             italic: matches!(style, Style::Italic | Style::Slanted),
             bold: matches!(style, Style::Bold | Style::Slanted),
             raised: false,
+            lined: false,
         }
     }
     const fn style(self) -> Style {
@@ -100,6 +102,13 @@ fn walk<'a>(text: &'a str, look: Look, out: &mut Vec<Piece<'a>>) {
                     ..look
                 },
             ),
+            (
+                "__",
+                Look {
+                    lined: true,
+                    ..look
+                },
+            ),
         ] {
             let Some(inner) = rest.strip_prefix(mark) else {
                 continue;
@@ -143,6 +152,7 @@ pub(super) fn line(runs: &mut Runs, text: &str, (x, y): (f64, f64), size: f64, b
         let look = match piece {
             Piece::Text(_, look) | Piece::Symbol(.., look) => look,
         };
+        let (start, base_line, full) = (x, y, size);
         let (y, size) = if look.raised {
             (y - 0.36 * size, 0.65 * size)
         } else {
@@ -158,8 +168,23 @@ pub(super) fn line(runs: &mut Runs, text: &str, (x, y): (f64, f64), size: f64, b
                 from + f64::from(own.right) / 1000. * em + 0.08 * size
             }
         };
+        if look.lined {
+            underline(runs, (start, base_line), x - start, full);
+        }
     }
     x
+}
+/// Eine Linie aus Unterstrichen, die lückenlos aneinanderstoßen. So bleibt
+/// sie in jeder Ausgabe schlichter Text derselben Schrift.
+fn underline(runs: &mut Runs, (x, y): (f64, f64), wide: f64, size: f64) {
+    let one = fonts::width("_", size, Style::Roman);
+    if one <= 0. || wide <= 0. {
+        return;
+    }
+    let count = (wide / one).ceil().max(1.);
+    let own = size * wide / (one * count);
+    let text = "_".repeat(count as usize);
+    runs.0.push(json!([x, y, own, text, Style::Roman as u8]));
 }
 pub(super) fn width(text: &str, size: f64, base: Style) -> f64 {
     let line = |text| line(&mut Runs::default(), text, (0., 0.), size, base);
@@ -265,7 +290,7 @@ pub(super) fn export(text: &str, base: Style) -> String {
                     let style = |on, yes, no| if on { yes } else { no };
                     let _ = write!(
                         out,
-                        "<words{}{}{} xml:space=\"preserve\">{lead}{}</words>",
+                        "<words{}{}{}{} xml:space=\"preserve\">{lead}{}</words>",
                         style(
                             look.italic,
                             " font-style=\"italic\"",
@@ -273,6 +298,7 @@ pub(super) fn export(text: &str, base: Style) -> String {
                         ),
                         style(look.bold, " font-weight=\"bold\"", ""),
                         style(look.raised, " valign=\"top\" font-size=\"8\"", ""),
+                        style(look.lined, " underline=\"1\"", ""),
                         velin_format::xml::escape(text)
                     );
                 }
@@ -303,6 +329,9 @@ pub(super) fn gather(node: &velin_format::xml::Node, base: Style) -> String {
                 .attribute("font-weight")
                 .map_or(base.bold, |s| s == "bold"),
             raised: own.attribute("valign") == Some("top") && own.attribute("font-size").is_some(),
+            lined: own
+                .attribute("underline")
+                .is_some_and(|n| n != "0" && !n.is_empty()),
         };
         let size = own
             .attribute("font-size")
@@ -343,6 +372,7 @@ pub(super) fn gather(node: &velin_format::xml::Node, base: Style) -> String {
             (look.bold != base.bold, "**"),
             (look.italic != base.italic, "*"),
             (look.raised, "^"),
+            (look.lined, "__"),
         ];
         let marks: Vec<_> = marks.iter().filter(|m| m.0).map(|m| m.1).collect();
         marks.iter().for_each(|m| out.push_str(m));
@@ -363,10 +393,11 @@ mod tests {
             Piece::Text(t, l) => {
                 let on = |b, c| if b { c } else { "" };
                 format!(
-                    "{t}|{}{}{}",
+                    "{t}|{}{}{}{}",
                     on(l.italic, "k"),
                     on(l.bold, "f"),
-                    on(l.raised, "h")
+                    on(l.raised, "h"),
+                    on(l.lined, "u")
                 )
             }
             Piece::Symbol(s, size, _) => format!("{{{} {size}}}", s.name),
@@ -379,6 +410,7 @@ mod tests {
         assert_eq!(read("**96** und 1^mo^"), ["96|f", " und 1|", "mo|h"]);
         assert_eq!(read("*a **b** c*"), ["a |k", "b|kf", " c|k"]);
         assert_eq!(read("***a*** b"), ["a|kf", " b|"]);
+        assert_eq!(read("a __b *c*__ d_e_"), ["a |", "b |u", "c|ku", " d_e_|"]);
         assert_eq!(read("*a **b***"), ["a |k", "b|kf"]);
         assert_eq!(read("5 * 3 * 2, a* und ^"), ["5 * 3 * 2, a* und ^|"]);
         assert_eq!(
@@ -389,7 +421,7 @@ mod tests {
     }
     #[test]
     fn files_keep_every_mark() {
-        let text = "Ruhig *und* **96** 1^mo^ {achtel} {segno 150}\nzweite Zeile";
+        let text = "Ruhig *und* **96** __hier__ 1^mo^ {achtel} {segno 150}\nzweite Zeile";
         let xml = export(text, Style::Italic);
         assert_eq!(xml.matches("<symbol").count(), 2, "{xml}");
         assert!(xml.contains("metNote8thUp"));

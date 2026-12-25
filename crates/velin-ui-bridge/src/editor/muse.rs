@@ -124,9 +124,10 @@ fn length(name: &str) -> Option<f64> {
         }
     })
 }
-/// Ein Stück Text mit fett und kursiv oder der Name eines Zeichens.
+/// Ein Stück Text mit fett, kursiv und unterstrichen oder der Name eines
+/// Zeichens.
 enum Piece {
-    Text(String, bool, bool),
+    Text(String, bool, bool, bool),
     Sign(String),
 }
 fn pieces(text: &str) -> Vec<Piece> {
@@ -135,11 +136,14 @@ fn pieces(text: &str) -> Vec<Piece> {
 /// Dasselbe mit der Grundschrift des Stils, `<i></i>` hebt sie auf.
 fn pieces_on(text: &str, bold: bool, italic: bool) -> Vec<Piece> {
     let (mut all, mut bold, mut italic, mut sign) = (Vec::new(), bold, italic, false);
+    let mut lined = false;
     let mut rest = text;
     while !rest.is_empty() {
         if let Some(tag) = rest.strip_prefix('<') {
             let end = tag.find('>').unwrap_or(tag.len());
             match &tag[..end] {
+                "u" => lined = true,
+                "/u" => lined = false,
                 "b" => bold = true,
                 "/b" => bold = false,
                 "b/" => bold = false,
@@ -148,7 +152,7 @@ fn pieces_on(text: &str, bold: bool, italic: bool) -> Vec<Piece> {
                 "/i" => italic = false,
                 "sym" => sign = true,
                 "/sym" => sign = false,
-                "br/" | "br" => all.push(Piece::Text("\n".into(), bold, italic)),
+                "br/" | "br" => all.push(Piece::Text("\n".into(), bold, italic, false)),
                 _ => {}
             }
             rest = tag.get(end + 1..).unwrap_or("");
@@ -167,7 +171,7 @@ fn pieces_on(text: &str, bold: bool, italic: bool) -> Vec<Piece> {
         let own = own.replace("&amp;", "&");
         all.push(match sign {
             true => Piece::Sign(own),
-            false => Piece::Text(own, bold, italic),
+            false => Piece::Text(own, bold, italic, lined),
         });
         rest = &rest[end..];
     }
@@ -195,11 +199,12 @@ fn words_on(text: &str, bold: bool, italic: bool) -> String {
     let mut out = String::new();
     for piece in pieces_on(text, bold, italic) {
         match piece {
-            Piece::Text(text, bold, italic) if !text.is_empty() => {
+            Piece::Text(text, bold, italic, lined) if !text.is_empty() => {
+                let lined = if lined { " underline=\"1\"" } else { "" };
                 let bold = if bold { "bold" } else { "normal" };
                 let italic = if italic { "italic" } else { "normal" };
                 out += &format!(
-                    "<words font-weight=\"{bold}\" font-style=\"{italic}\" \
+                    "<words font-weight=\"{bold}\" font-style=\"{italic}\"{lined} \
                     space=\"preserve\">{}</words>",
                     escape(&text)
                 );
@@ -398,6 +403,16 @@ fn direction(kind: &str, staff: usize, below: bool, sound: &str) -> String {
         "<direction placement=\"{place}\"><direction-type>{kind}</direction-type>\
         <staff>{staff}</staff>{sound}</direction>"
     )
+}
+
+/// Von Hand gewählte Seite eines Bogens, ältere Dateien nennen sie als Zahl.
+fn side(bow: Option<&Node>) -> &'static str {
+    let own = bow.and_then(|b| b.value("up"));
+    super::signs::side_out(match own.map(str::trim) {
+        Some("up" | "1") => Some(true),
+        Some("down" | "2") => Some(false),
+        _ => None,
+    })
 }
 
 impl Reader<'_> {
@@ -923,7 +938,10 @@ impl Reader<'_> {
                     );
                 }
                 "Spanner" => match own.attribute("type") {
-                    Some("Slur") => marks.extend(self.pair(own, lane, at, "slur", "")),
+                    Some("Slur") => {
+                        let side = side(own.child("Slur"));
+                        marks.extend(self.pair(own, lane, at, "slur", side));
+                    }
                     Some(kind) => self.note(&format!("MuseScore-Linie „{kind}“")),
                     None => {}
                 },
@@ -1008,7 +1026,8 @@ impl Reader<'_> {
                                 "start"
                             };
                             ties += &format!("<tie type=\"{way}\"/>");
-                            marks.push(("", format!("<tied type=\"{way}\"/>")));
+                            let side = side(part.child("Tie"));
+                            marks.push(("", format!("<tied type=\"{way}\"{side}/>")));
                         }
                         Some("Glissando") => {
                             let own = part.child("Glissando");

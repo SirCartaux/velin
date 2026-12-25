@@ -130,7 +130,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | „Fächer“, `/fächer auf`, `/fächer zu`, `/fächer aus` | Balken, die für ein Accelerando auseinander- oder für ein Ritardando zusammenlaufen. |
 | „Zeile darunter“ und „Zeile darüber“, `/zeile darunter`, `/eigene zeile` | Zeigt Noten auf der anderen Klavierzeile. Der Balken liegt dann zwischen beiden Zeilen. |
 | „Zählzeiten zeigen“ oder `/zählzeiten` | Teilt und bindet gewählte Werte so, dass die Zählzeiten der Taktart sichtbar sind. |
-| „Text“ (X) mit Formatleiste | ⌘I kursiv, ⌘B fett, ⌘. hochgestellt, ⌘J Musikzeichen, ⇧⏎ neue Zeile. Als Schreibweise gelten auch `*kursiv*`, `**fett**`, `^hoch^`, `{viertel}` und `{segno 150}`. Gerade Anführungszeichen werden typografisch, ⌘Z stellt sie zurück. |
+| „Text“ (⌘T) mit Formatleiste | ⌘I kursiv, ⌘B fett, ⌘U unterstrichen, ⌘. hochgestellt, ⌘J Musikzeichen, ⇧⏎ neue Zeile. Als Schreibweise gelten auch `*kursiv*`, `**fett**`, `^hoch^`, `{viertel}` und `{segno 150}`. Gerade Anführungszeichen werden typografisch, ⌘Z stellt sie zurück. |
 | „Symbol …“ oder `/symbol coda` | Hängt eines von 80 Zeichen der Musikschrift an die Note, auch Akkordeonregister. „Zeichen suchen“ findet sie nach Namen. |
 | „Linie“, `/linie gestrichelt rit. … a tempo`, `/pfeil zum Steg` | Linie mit Text am Anfang, in jeder weiteren Zeile und am Ende. Doppelklick öffnet Strich, Enden, Lage und Länge, ⌥← und ⌥→ ändern die Länge. |
 | „( )“ und „[ :“, `/einklammern`, `/akkordklammer` | Klammern um oder vor dem ganzen Akkord. Später ergänzte Töne liegen mit darin. |
@@ -255,6 +255,12 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | „Besetzung“ → `≡`, ⌥↑ und ⌥↓ | Instrumente mit dem Griff oder der Tastatur ordnen. Beim Entfernen einer bespielten Zeile fragt Vélin, ob die Noten in eine andere Zeile wandern sollen. |
 | „Besetzung“ → „Als Vorlage …“ → „Mit Musik“ | Neue Werke beginnen mit allen Noten, Takten und Tempi dieses Stücks. |
 | Eigenschaften → „Tabulatur“, `/tabulatur rhythmus`, `/tabulatur bünde` | Hälse, Balken, Pausen und Bögen zu den Bundzahlen zeigen oder ausblenden. Instrumente nur mit Tabulatur zeigen den Rhythmus von Anfang an, unter einer Notenzeile bleibt es bei Zahlen. |
+| X, Rechtsklick → „Umkehren“ | Hälse wechseln die Seite, unter einem Balken alle zusammen. Ein Crescendo wird ein Diminuendo, Legato- und Haltebögen wölben sich nach der anderen Seite. Gilt für eine Note, einen Bereich oder mehrere gewählte Zeichen. |
+| Klick auf einen Haltebogen | Wählt ihn allein aus, X kehrt ihn um, ⌫ entfernt ihn. |
+| Eigenschaften → „Gilt für“, `/zeile p`, `/stimme 2 p` | Eine Dynamik oder Gabel gilt für das Instrument, nur für eine Notenzeile oder nur für eine Stimme. |
+| ⌘← und ⌘→, Pos1 und Ende, mit ⌘ an den Anfang und das Ende | Springt taktweise, zeilenweise oder durch das ganze Stück, mit ⇧ wird dabei ausgewählt. |
+| ⌘+, ⌘− und ⌘0 | Größer, kleiner und Originalgröße. |
+| Rechtsklick auf das Blatt | Ausschneiden, Kopieren, Einsetzen, Duplizieren, Umkehren, Löschen, Eigenschaften. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

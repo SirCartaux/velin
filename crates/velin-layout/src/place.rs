@@ -474,6 +474,7 @@ impl<'a> Sheet<'a> {
         first: End,
         last: End,
         over: Option<(usize, f64)>,
+        side: Option<bool>,
     ) -> Vec<Arc> {
         let find = |staff: usize, end: End| {
             let i = self.bar(end.slot);
@@ -490,7 +491,9 @@ impl<'a> Sheet<'a> {
             return Vec::new();
         };
         // Stehen alle Hälse oben, liegt der Bogen darunter.
-        let above = if over.is_some() || a.3 || b.3 {
+        let above = if let Some(side) = side {
+            side
+        } else if over.is_some() || a.3 || b.3 {
             first.voice.is_multiple_of(2)
         } else {
             let between = first.slot..=last.slot;
@@ -507,22 +510,34 @@ impl<'a> Sheet<'a> {
         self.arch(staff, (a.0, start), (b.0, end), above)
     }
     /// Part of a slur from a note to the barline at `wall`.
-    pub fn slur_out(&mut self, staff: usize, first: End, wall: usize) -> Vec<Arc> {
+    pub fn slur_out(
+        &mut self,
+        staff: usize,
+        first: End,
+        wall: usize,
+        side: Option<bool>,
+    ) -> Vec<Arc> {
         let Some((row, x, span)) = self.find(staff, first) else {
             return Vec::new();
         };
-        let above = span.up != Some(true);
+        let above = side.unwrap_or(span.up != Some(true));
         let start = tip(x, &span, above);
         let bar = &self.bars[self.bar(wall - 1)];
         let end = (bar.right - bar.tail() - 4., start.1);
         self.arch(staff, (row, start), (bar.row, end), above)
     }
     /// Part of a slur from the barline at `wall` to a note.
-    pub fn slur_in(&mut self, staff: usize, wall: usize, last: End) -> Vec<Arc> {
+    pub fn slur_in(
+        &mut self,
+        staff: usize,
+        wall: usize,
+        last: End,
+        side: Option<bool>,
+    ) -> Vec<Arc> {
         let Some((row, x, span)) = self.find(staff, last) else {
             return Vec::new();
         };
-        let above = span.up != Some(true);
+        let above = side.unwrap_or(span.up != Some(true));
         let end = tip(x, &span, above);
         let bar = &self.bars[self.bar(wall)];
         let start = (bar.origin - 12., end.1);

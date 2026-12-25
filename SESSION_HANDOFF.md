@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0119 · Umkehren und Referenzaktionen:** `signs::turn`, `look::Step::Turn` mit `Editor::stems`, `velin_layout::Bow`, Tests `flips_stems_wedges_and_bows`, `a_level_reaches_one_staff`, `every_reference_action_has_a_way`, `turnsSignsOver`.
 - **0118 · Rhythmus der Tabulatur:** `STRING_GAP` und `group` in `velin-layout`, `fret::dress` mit `coupled`, Tests `a_lone_tablature_shows_its_rhythm` und `showsTheRhythmOfTablature`. Auf Wunsch zurückgestellt: VST3 und Windows.
 - **0117 · Neu, Vorlagen, Stimmungen:** `templates.tsv`, `tunings.tsv`, Fenstertests `startsFromTemplates`, `ordersAndHandsOver`, `findsTunings`. `Seat` beschreibt einen Platz einer Vorlage (`piano:T`, `pipe-organ:2`, `guitar-nylon+tab`). Offen: Stimmungen für Abschnitte, einzelne Instrumente oder eine Auswahl.
 - **0116 · Instrumentenkatalog:** Tabelle `catalog.tsv`, Nachweis `proof.tsv`, Prüfungen in `velin-instruments`, `every_instrument_survives_musicxml` und `offersEveryInstrument`. Neue Instrumente nur in der Tabelle ergänzen und `proof.tsv` mitführen. Offen: Namen fachlich gegenlesen, eigene Klänge für seltene Instrumente.

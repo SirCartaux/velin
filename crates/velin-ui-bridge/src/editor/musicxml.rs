@@ -88,6 +88,8 @@ struct Head {
     tied: bool,
     /// Ein Bogen endet hier.
     stops: bool,
+    /// Gewählte Seite des Haltebogens, der hier beginnt.
+    bend: Option<bool>,
     /// Name und Nummer eines Übergangs und ob er hier beginnt.
     glides: Vec<(&'static str, String, bool)>,
     /// Fingersatz, Zupfhand und Saite.
@@ -202,7 +204,7 @@ struct Item {
     /// Symbole, Klammern und Handsatz.
     extras: near::Found,
     /// Bogennummer und ob er hier beginnt.
-    slurs: Vec<(String, bool)>,
+    slurs: Vec<(String, bool, Option<bool>)>,
     fermata: bool,
     /// Richtung eines Arpeggios.
     roll: Option<&'static str>,
@@ -1359,6 +1361,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                             tone,
                             tied,
                             stops,
+                            bend: bend(node),
                             glides: glides(node),
                             near: near::read_note(node).1,
                         });
@@ -1889,6 +1892,19 @@ fn tempo(direction: &Node) -> Option<i64> {
     let quarters = quarters.round() as i64;
     (1..=1000).contains(&quarters).then_some(quarters)
 }
+/// Bogenende ohne Gegenstück: Name, Zeit, Note, am Anfang Bereich und Seite.
+type Loose<'a> = (
+    &'a str,
+    usize,
+    ObjectId,
+    Option<(MarkScope, MarkParameters)>,
+);
+/// Gewählte Seite eines Haltebogens, der an dieser Note beginnt.
+fn bend(node: &Node) -> Option<bool> {
+    let mut all = node.all("notations").flat_map(|n| n.all("tied"));
+    let own = all.find(|t| t.attribute("type") == Some("start"))?;
+    signs::side_in(own)
+}
 fn item(node: &Node, start: usize, ticks: usize) -> Item {
     let ratio = node.child("time-modification");
     let ratio = ratio.and_then(|r| {
@@ -1926,8 +1942,8 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
         for slur in notations.all("slur") {
             let number = slur.attribute("number").unwrap_or("1").to_owned();
             match slur.attribute("type") {
-                Some("start") => item.slurs.push((number, true)),
-                Some("stop") => item.slurs.insert(0, (number, false)),
+                Some("start") => item.slurs.push((number, true, signs::side_in(slur))),
+                Some("stop") => item.slurs.insert(0, (number, false, None)),
                 _ => {}
             }
         }
@@ -2084,15 +2100,15 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
     let beamed = part.voices.values().flatten().flatten();
     let beamed = beamed.into_iter().any(|i| i.beams[0].is_some());
     // Bogenenden ohne Gegenstück in ihrer Stimme: Name, Zeit, Note, Anfang.
-    let mut loose: Vec<(&str, usize, ObjectId, Option<MarkScope>)> = Vec::new();
+    let mut loose: Vec<Loose<'_>> = Vec::new();
     for (&(line, voice), bars) in &part.voices {
         let mut wishes = Vec::new();
         let staff = score.staff_at(part.first + line).ok_or("Zeile fehlt")?.id();
         let number = VoiceNumber::new(u8::try_from(voice + 1)?)?;
         let scope = MarkScope::Staff { staff_id: staff };
         // Offene Haltebögen: Ende, Tonhöhe und Kopf.
-        let mut open: Vec<(usize, WrittenPitch, ObjectId)> = Vec::new();
-        let mut slurs: HashMap<&str, (ObjectId, usize)> = HashMap::new();
+        let mut open: Vec<(usize, WrittenPitch, ObjectId, MarkParameters)> = Vec::new();
+        let mut slurs: HashMap<&str, (ObjectId, usize, MarkParameters)> = HashMap::new();
         let mut glides: HashMap<(&str, &str), ObjectId> = HashMap::new();
         let mut pair: Option<ObjectId> = None;
         for (bar, items) in bars.iter().enumerate() {
@@ -2220,10 +2236,9 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                             let own = new.id();
                             heads.push(new);
                             if let Some(i) = open.iter().position(|o| (o.0, o.1) == (slot, pitch)) {
-                                let first = open.remove(i).2;
+                                let (_, _, first, side) = open.remove(i);
                                 let anchor = MarkAnchor::TwoHeads { first, second: own };
-                                let none = MarkParameters::None;
-                                work.mark(MarkKind::Tie, anchor, MarkScope::Default, none)?;
+                                work.mark(MarkKind::Tie, anchor, MarkScope::Default, side)?;
                             } else if head.stops && k == 0 && later.contains(&bar) {
                                 let anchor = MarkAnchor::Head { head_id: own };
                                 let none = MarkParameters::None;
@@ -2252,7 +2267,8 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                                 }
                             }
                             if head.tied || k + 1 < pieces {
-                                open.push((slot + ticks, pitch, own));
+                                let side = head.bend.map_or(MarkParameters::None, signs::sided);
+                                open.push((slot + ticks, pitch, own, side));
                             }
                         }
                         let groups = [
@@ -2328,20 +2344,22 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                                 None => pair = None,
                             }
                             signs(work, item, event, scope, grid.anchor(slot)?)?;
-                            for (name, starts) in &item.slurs {
+                            for (name, starts, side) in &item.slurs {
                                 if *starts {
-                                    let old = slurs.insert(name, (event, slot));
-                                    loose.extend(old.map(|(e, at)| (&**name, at, e, Some(scope))));
+                                    let side = side.map_or(MarkParameters::None, signs::sided);
+                                    let old = slurs.insert(name, (event, slot, side));
+                                    let old =
+                                        old.map(|(e, at, s)| (&**name, at, e, Some((scope, s))));
+                                    loose.extend(old);
                                     continue;
                                 }
-                                let Some((first, _)) = slurs.remove(name.as_str()) else {
+                                let Some((first, _, side)) = slurs.remove(name.as_str()) else {
                                     loose.push((name, slot, event, None));
                                     continue;
                                 };
                                 if first != event {
                                     let anchor = MarkAnchor::EventRange { first, last: event };
-                                    let none = MarkParameters::None;
-                                    work.mark(MarkKind::Slur, anchor, scope, none)?;
+                                    work.mark(MarkKind::Slur, anchor, scope, side)?;
                                 }
                             }
                         }
@@ -2367,17 +2385,17 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
             beams::adopt(&mut document.scores[0], lane, &wishes)?;
         }
         let rest = slurs.into_iter();
-        loose.extend(rest.map(|(name, (event, at))| (name, at, event, Some(scope))));
+        loose.extend(rest.map(|(name, (event, at, side))| (name, at, event, Some((scope, side)))));
     }
     // Was übrig bleibt, reicht in eine andere Zeile oder Stimme.
     loose.sort_by_key(|l| (l.1, l.3.is_some()));
     let (starts, mut stops): (Vec<_>, Vec<_>) = loose.into_iter().partition(|l| l.3.is_some());
     for (name, at, first, scope) in starts {
         let own = stops.iter().position(|s| s.0 == name && s.1 > at);
-        if let (Some(own), Some(scope)) = (own, scope) {
+        if let (Some(own), Some((scope, side))) = (own, scope) {
             let last = stops.remove(own).2;
             let anchor = MarkAnchor::EventRange { first, last };
-            work.mark(MarkKind::Slur, anchor, scope, MarkParameters::None)?;
+            work.mark(MarkKind::Slur, anchor, scope, side)?;
         } else {
             work.report.add("Bögen ohne Ende");
         }
@@ -2710,7 +2728,7 @@ fn kind_of(base: i8) -> &'static str {
 /// Alle Zeichen, nach Ereignis und Kopf geordnet.
 struct Index<'a> {
     events: HashMap<ObjectId, Vec<&'a Mark>>,
-    slurs: HashMap<ObjectId, Vec<(usize, bool)>>,
+    slurs: HashMap<ObjectId, Vec<(usize, bool, Option<bool>)>>,
     ties: notes::Ties,
     /// Arpeggien, Übergänge und Wechseltremoli je Einsatz oder Kopf.
     links: HashMap<ObjectId, Vec<(&'static str, String)>>,
@@ -2774,12 +2792,14 @@ pub(super) fn export(document: &Document) -> Result<String> {
                 // Bögen dürfen sich überschneiden, darum eine eigene Nummer.
                 let number = 1 + slurs % 16;
                 slurs += 1;
-                index.slurs.entry(first).or_default().push((number, true));
+                let side = signs::side_of(mark);
+                let own = index.slurs.entry(first).or_default();
+                own.push((number, true, side));
                 index
                     .slurs
                     .entry(last)
                     .or_default()
-                    .insert(0, (number, false));
+                    .insert(0, (number, false, None));
             }
             _ => {}
         }
@@ -3347,7 +3367,10 @@ fn note(
             let mut lines = Out(String::new(), out.1 + 1);
             for (wanted, kind) in [(stop, "stop"), (start, "start")] {
                 if wanted {
-                    lines.line(&format!("<tied type=\"{kind}\"/>"));
+                    let own = head.filter(|_| kind == "start");
+                    let own = own.and_then(|h| index.ties.at(h.id(), true));
+                    let side = signs::side_out(own.and_then(|o| o.1));
+                    lines.line(&format!("<tied type=\"{kind}\"{side}/>"));
                 }
             }
             let open = MarkParameters::Text("laissez-vibrer".into());
@@ -3388,9 +3411,12 @@ fn note(
                 if let Some(pair) = pair {
                     lines.line(&format!("<ornaments>{}</ornaments>", pair.1));
                 }
-                for (number, starts) in index.slurs.get(&event.id()).into_iter().flatten() {
+                for (number, starts, side) in index.slurs.get(&event.id()).into_iter().flatten() {
                     let kind = if *starts { "start" } else { "stop" };
-                    lines.line(&format!("<slur number=\"{number}\" type=\"{kind}\"/>"));
+                    let side = signs::side_out(*side);
+                    lines.line(&format!(
+                        "<slur number=\"{number}\" type=\"{kind}\"{side}/>"
+                    ));
                 }
                 if let Some(own) = own {
                     let end = grid.position(here)? + ticks == grid.position(own.end)?;
@@ -3557,6 +3583,14 @@ fn directions(
     let emit = |out: &mut Out, body: &str, below: bool, slot: usize, sound: &str| {
         whole(out, body, below, slot, sound, 0)
     };
+    // Dynamik einer einzelnen Zeile oder Stimme nennt ihre Zeile.
+    let within = |scope: MarkScope| match scope {
+        MarkScope::Staff { staff_id } | MarkScope::Voice { staff_id, .. } => {
+            let place = part.staves.iter().position(|s| s.id() == staff_id);
+            place.map(|p| p + 1)
+        }
+        scope => (scope == own).then_some(0),
+    };
     // Linien in zeitlicher Folge, ein Ende vor dem nächsten Beginn.
     let mut ends = Vec::new();
     let mut number = 0;
@@ -3600,7 +3634,8 @@ fn directions(
         };
         let (from, to) = (grid.position(start)?, grid.position(end)?);
         match (mark.kind, &mark.parameters, mark.scope) {
-            (MarkKind::Hairpin, MarkParameters::Text(sign), scope) if scope == own => {
+            (MarkKind::Hairpin, MarkParameters::Text(sign), scope) if within(scope).is_some() => {
+                let staff = within(scope).unwrap_or(0);
                 let own = Wedge::parse(sign).ok_or("Gabel")?;
                 if own.words {
                     let text = match (own.up, own.niente) {
@@ -3613,8 +3648,8 @@ fn directions(
                         "<words font-style=\"italic\">{text}</words>\n\
                          </direction-type><direction-type><dashes type=\"start\"/>"
                     );
-                    ends.push((to, 0, "<dashes type=\"stop\"/>".to_owned(), true, 0));
-                    ends.push((from, 1, body, true, 0));
+                    ends.push((to, 0, "<dashes type=\"stop\"/>".to_owned(), true, staff));
+                    ends.push((from, 1, body, true, staff));
                     continue;
                 }
                 let kind = if own.up { "crescendo" } else { "diminuendo" };
@@ -3629,8 +3664,8 @@ fn directions(
                 };
                 let stop = format!("<wedge type=\"stop\"{}{}/>", wide(own.up), ring(!own.up));
                 let start = format!("<wedge type=\"{kind}\"{}{}/>", wide(!own.up), ring(own.up));
-                ends.push((to, 0, stop, true, 0));
-                ends.push((from, 1, start, true, 0));
+                ends.push((to, 0, stop, true, staff));
+                ends.push((from, 1, start, true, staff));
             }
             (MarkKind::Pedal, _, scope) if scope == own => {
                 let staff = part.staves.len();
@@ -3699,7 +3734,11 @@ fn directions(
         emit(out, &body, false, slot, &sound)?;
     }
     for mark in &score.marks {
-        if mark.scope != own && !(i == 0 && mark.scope == MarkScope::Default) {
+        let staff = within(mark.scope).unwrap_or(0);
+        if mark.scope != own
+            && !(i == 0 && mark.scope == MarkScope::Default)
+            && !(mark.kind == MarkKind::Dynamic && staff > 0)
+        {
             continue;
         }
         let text = match &mark.parameters {
@@ -3716,13 +3755,8 @@ fn directions(
         }
         match kind {
             MarkKind::Dynamic => {
-                emit(
-                    out,
-                    &format!("<dynamics><{text}/></dynamics>"),
-                    true,
-                    slot,
-                    "",
-                )?;
+                let body = format!("<dynamics><{text}/></dynamics>");
+                whole(out, &body, true, slot, "", staff)?;
             }
             MarkKind::Tempo if matches!(mark.parameters, MarkParameters::Numeric(_)) => {
                 let body = format!(

@@ -294,6 +294,8 @@ enum Request {
     },
     /// Versetzt das Ende eines Bogens.
     Bow(signs::Bow),
+    /// Gabel oder Bogen umkehren.
+    Turn(signs::Turn),
     /// Gemeinsamer Stil mehrerer Auszüge.
     Share(place::Shared),
     /// Zählung ab einem Takt.
@@ -301,6 +303,8 @@ enum Request {
     /// Bild oder Länge einer Gabel.
     Wedge(wedges::Change),
     Dynamic(wedges::Level),
+    /// Ob Dynamik für Instrument, Zeile oder Stimme gilt.
+    Reach(wedges::Reached),
     /// Worte, Zieltempo oder Länge eines Tempoverlaufs.
     Gradual(gradual::Change),
     /// Enden einer Pedal-, Oktav- oder freien Linie.
@@ -754,7 +758,17 @@ impl Editor {
             Request::Shift(shift) => {
                 self.shift(&shift)?;
             }
-            Request::Look(change) => look::apply(&mut self.session, &change)?,
+            Request::Look(change) => {
+                let ups = change
+                    .turns()
+                    .map(|(lane, from, to)| self.stems(lane, from, to));
+                let change = change.standing(ups.transpose()?.unwrap_or_default());
+                look::apply(&mut self.session, &change)?;
+            }
+            Request::Turn(wish) => {
+                let above = self.bulge(&wish)?;
+                signs::turn(&mut self.session, &wish, above)?;
+            }
             Request::Phrase(phrase) => {
                 phrase::apply(&mut self.session, &phrase)?;
             }
@@ -962,6 +976,7 @@ impl Editor {
             Request::Remove { id } => place::discard(&mut self.session, &id)?,
             Request::Wedge(change) => wedges::change(&mut self.session, &change)?,
             Request::Dynamic(wish) => wedges::level(&mut self.session, &wish)?,
+            Request::Reach(wish) => wedges::reach(&mut self.session, &wish)?,
             Request::Gradual(change) => gradual::change(&mut self.session, &change)?,
             Request::Ends(wish) => spans::drag(&mut self.session, &wish)?,
             Request::Line(change) => lines::change(&mut self.session, &change)?,

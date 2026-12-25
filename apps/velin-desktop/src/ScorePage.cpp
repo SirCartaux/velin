@@ -998,8 +998,7 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
                {x + l.at(2).toDouble() * sp, y + l.at(3).toDouble() * sp}, l.at(4).toDouble() * sp);
     }
     const auto curves = bar[QStringLiteral("curves")].toArray();
-    for (const auto& item : curves) {
-        const auto c = item.toArray();
+    const auto bow = [&](QPainterPath& path, const QJsonArray& c) {
         const QPointF from(x + c.at(0).toDouble() * sp, y + c.at(2).toDouble() * sp);
         const QPointF to(x + c.at(1).toDouble() * sp, from.y());
         const qreal third = (to.x() - from.x()) / 3;
@@ -1010,7 +1009,9 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
         path.cubicTo({from.x() + third, outer}, {to.x() - third, outer}, to);
         path.cubicTo({to.x() - third, inner}, {from.x() + third, inner}, from);
         path.closeSubpath();
-    }
+    };
+    for (const auto& item : curves)
+        bow(path, item.toArray());
     m_plans[i] = bar;
     Bar own;
     own.ink = path;
@@ -1043,6 +1044,14 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
                     y + g.at(2).toDouble() * sp);
         own.signs.append(
             {s.at(0).toInt(), QString::number(s.at(1).toInt()), s.at(2).toString(), sign});
+    }
+    // Haltebögen heißen nach dem Kopf, an dem sie beginnen.
+    for (const auto& item : bar[QStringLiteral("bows")].toArray()) {
+        const auto s = item.toArray();
+        QPainterPath sign;
+        bow(sign, curves.at(s.at(3).toInteger()).toArray());
+        own.signs.append({s.at(0).toInt(), QString::number(s.at(1).toInt()),
+                          QStringLiteral("tie%1").arg(s.at(2).toInt()), sign});
     }
     m_bars[i] = own;
 }
@@ -1479,7 +1488,8 @@ template <typename Visit> void ScorePage::eachPart(Visit visit) const {
                             QString::number(barStart(bar) + sign.tick), sign.name}
                     .join(QLatin1Char('/'));
             const auto path = sign.path.translated(0, staffY(row, staff));
-            visit(Part{name, m_layout.at(row).page, path, path.boundingRect(), false});
+            visit(Part{name, m_layout.at(row).page, path, path.boundingRect(),
+                       sign.name.startsWith(QStringLiteral("tie"))});
         }
     }
 }

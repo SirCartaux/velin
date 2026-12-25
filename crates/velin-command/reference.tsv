@@ -1,0 +1,275 @@
+ID	Aktion	Art	Weg	Hinweis
+INV-ACT-001	nav-dev-show-controls	entfällt		Prüfwerkzeug für die Entwicklung der Referenz, kein Bedienweg.
+INV-ACT-002	diagnostic-show-accessible-tree	entfällt		Prüfwerkzeug für die Entwicklung der Referenz, kein Bedienweg.
+INV-ACT-003	multiwindows-dev-show-info	entfällt		Prüfwerkzeug für die Entwicklung der Referenz, kein Bedienweg.
+INV-ACT-004	nav-next-section	taste	Tab	Tab führt durch alle Bereiche, eine eigene Taste je Ebene braucht Vélin nicht.
+INV-ACT-005	nav-prev-section	taste	⇧Tab	Tab führt durch alle Bereiche, eine eigene Taste je Ebene braucht Vélin nicht.
+INV-ACT-006	nav-next-panel	taste	Tab	Tab führt durch alle Bereiche, eine eigene Taste je Ebene braucht Vélin nicht.
+INV-ACT-007	nav-prev-panel	taste	⇧Tab	Tab führt durch alle Bereiche, eine eigene Taste je Ebene braucht Vélin nicht.
+INV-ACT-008	nav-next-tab	taste	Tab	Tab führt durch alle Bereiche, eine eigene Taste je Ebene braucht Vélin nicht.
+INV-ACT-009	nav-prev-tab	taste	⇧Tab	Tab führt durch alle Bereiche, eine eigene Taste je Ebene braucht Vélin nicht.
+INV-ACT-010	nav-right	taste	Pfeiltasten	In Listen und Rastern.
+INV-ACT-011	nav-left	taste	Pfeiltasten	In Listen und Rastern.
+INV-ACT-012	nav-up	taste	Pfeiltasten	In Listen und Rastern.
+INV-ACT-013	nav-down	taste	Pfeiltasten	In Listen und Rastern.
+INV-ACT-014	nav-first-control	taste	Tab	Die Reihenfolge beginnt nach dem letzten Feld von vorn.
+INV-ACT-015	nav-last-control	taste	Tab	Die Reihenfolge beginnt nach dem letzten Feld von vorn.
+INV-ACT-016	nav-nextrow-control	taste	Pfeiltasten	In Listen und Rastern.
+INV-ACT-017	nav-prevrow-control	taste	Pfeiltasten	In Listen und Rastern.
+INV-ACT-018	nav-trigger-control	taste	Leertaste	
+INV-ACT-019	action://copy	befehl	copy	
+INV-ACT-020	action://cut	befehl	cut	
+INV-ACT-021	action://paste	befehl	paste	
+INV-ACT-022	action://undo	befehl	undo	
+INV-ACT-023	action://redo	befehl	redo	
+INV-ACT-024	action://delete	befehl	erase	
+INV-ACT-025	action://cancel	taste	Esc	
+INV-ACT-026	help	befehl	help	
+INV-ACT-027	file-open	befehl	open	
+INV-ACT-028	file-save	befehl	save	
+INV-ACT-029	file-save-as	befehl	saveAs	
+INV-ACT-030	file-close	befehl	close	
+INV-ACT-031	file-new	befehl	new	
+INV-ACT-032	print	befehl	print	
+INV-ACT-033	notation-paste-half	befehl	pasteHalf	
+INV-ACT-034	notation-paste-double	befehl	pasteDouble	
+INV-ACT-035	extend-to-next-note	taste	/halten bis folgeton	Wortlaut im Befehlsfeld.
+INV-ACT-036	notation-swap	befehl	trade	
+INV-ACT-037	instruments	befehl	ensemble	
+INV-ACT-038	note-input-by-note-name	befehl	byPitch	
+INV-ACT-039	note-input-by-duration	befehl	byLength	
+INV-ACT-040	note-input-repitch	befehl	byChange	
+INV-ACT-041	interval1	befehl	unison	Einklang als zweiter Kopf.
+INV-ACT-042	interval2	befehl	sekundeUp	
+INV-ACT-043	interval3	befehl	terzUp	
+INV-ACT-044	interval4	befehl	quarteUp	
+INV-ACT-045	interval5	befehl	quinteUp	
+INV-ACT-046	interval6	befehl	sexteUp	
+INV-ACT-047	interval7	befehl	septimeUp	
+INV-ACT-048	interval8	befehl	oktaveUp	
+INV-ACT-049	interval9	befehl	noneUp	
+INV-ACT-050	interval10	befehl	dezimeUp	
+INV-ACT-051	interval-2	befehl	sekundeDown	
+INV-ACT-052	interval-3	befehl	terzDown	
+INV-ACT-053	interval-4	befehl	quarteDown	
+INV-ACT-054	interval-5	befehl	quinteDown	
+INV-ACT-055	interval-6	befehl	sexteDown	
+INV-ACT-056	interval-7	befehl	septimeDown	
+INV-ACT-057	interval-8	befehl	oktaveDown	
+INV-ACT-058	interval-9	befehl	noneDown	
+INV-ACT-059	interval-10	befehl	dezimeDown	
+INV-ACT-060	note-a	taste	C D E F G A H	Beim Schreiben, B schreibt den Ton B.
+INV-ACT-061	note-b	taste	C D E F G A H	Beim Schreiben, B schreibt den Ton B.
+INV-ACT-062	note-c	taste	C D E F G A H	Beim Schreiben, B schreibt den Ton B.
+INV-ACT-063	note-d	taste	C D E F G A H	Beim Schreiben, B schreibt den Ton B.
+INV-ACT-064	note-e	taste	C D E F G A H	Beim Schreiben, B schreibt den Ton B.
+INV-ACT-065	note-f	taste	C D E F G A H	Beim Schreiben, B schreibt den Ton B.
+INV-ACT-066	note-g	taste	C D E F G A H	Beim Schreiben, B schreibt den Ton B.
+INV-ACT-067	chord-a	taste	⇧ und Tonbuchstabe	Beim Schreiben zum vorigen Einsatz.
+INV-ACT-068	chord-b	taste	⇧ und Tonbuchstabe	Beim Schreiben zum vorigen Einsatz.
+INV-ACT-069	chord-c	taste	⇧ und Tonbuchstabe	Beim Schreiben zum vorigen Einsatz.
+INV-ACT-070	chord-d	taste	⇧ und Tonbuchstabe	Beim Schreiben zum vorigen Einsatz.
+INV-ACT-071	chord-e	taste	⇧ und Tonbuchstabe	Beim Schreiben zum vorigen Einsatz.
+INV-ACT-072	chord-f	taste	⇧ und Tonbuchstabe	Beim Schreiben zum vorigen Einsatz.
+INV-ACT-073	chord-g	taste	⇧ und Tonbuchstabe	Beim Schreiben zum vorigen Einsatz.
+INV-ACT-074	chord-tie	befehl	tie	
+INV-ACT-075	insert-a	befehl	byPush	Danach die Tonbuchstaben.
+INV-ACT-076	insert-b	befehl	byPush	Danach die Tonbuchstaben.
+INV-ACT-077	insert-c	befehl	byPush	Danach die Tonbuchstaben.
+INV-ACT-078	insert-d	befehl	byPush	Danach die Tonbuchstaben.
+INV-ACT-079	insert-e	befehl	byPush	Danach die Tonbuchstaben.
+INV-ACT-080	insert-f	befehl	byPush	Danach die Tonbuchstaben.
+INV-ACT-081	insert-g	befehl	byPush	Danach die Tonbuchstaben.
+INV-ACT-082	rest	befehl	rest	
+INV-ACT-083	realtime-advance	befehl	pulse	Der eigene Puls schaltet beim Einspielen weiter.
+INV-ACT-084	add-staccato	befehl	staccato	
+INV-ACT-085	add-tenuto	befehl	tenuto	
+INV-ACT-086	add-marcato	befehl	marcato	
+INV-ACT-087	add-sforzato	befehl	accent	Das Zeichen > heißt in Vélin Akzent.
+INV-ACT-088	sharp	befehl	sharp	
+INV-ACT-089	nat	befehl	natural	
+INV-ACT-090	flat	befehl	flat	
+INV-ACT-091	stretch+	taste	/taktbreite 120	Breite des Takts in Prozent im Befehlsfeld.
+INV-ACT-092	stretch-	taste	/taktbreite 120	Breite des Takts in Prozent im Befehlsfeld.
+INV-ACT-093	flip	befehl	flip	X dreht Hälse, Gabeln, Legato- und Haltebögen um.
+INV-ACT-094	flip-horizontally	taste	/kopf spiegeln	Wortlaut im Befehlsfeld.
+INV-ACT-095	pitch-up	taste	↑	Halbton.
+INV-ACT-096	pitch-up-diatonic	taste	⇧↑	
+INV-ACT-097	pitch-up-octave	taste	⌘↑	
+INV-ACT-098	up-chord	taste	Tab und ⇧Tab	Geht durch die Töne des Akkords.
+INV-ACT-099	top-chord	taste	Tab und ⇧Tab	Geht durch die Töne des Akkords.
+INV-ACT-100	first-element	befehl	pieceStart	
+INV-ACT-101	last-element	befehl	pieceEnd	
+INV-ACT-102	next-segment-element	taste	→	
+INV-ACT-103	prev-segment-element	taste	←	
+INV-ACT-104	next-element	taste	→	
+INV-ACT-105	prev-element	taste	←	
+INV-ACT-106	palette-search	befehl	palettes	Das Suchfeld steht oben in den Paletten.
+INV-ACT-107	get-location	befehl	place	
+INV-ACT-108	move-up	taste	⌥↑	Auswahl in die Zeile darüber.
+INV-ACT-109	pitch-down	taste	↓	Halbton.
+INV-ACT-110	pitch-down-diatonic	taste	⇧↓	
+INV-ACT-111	pitch-down-octave	taste	⌘↓	
+INV-ACT-112	down-chord	taste	Tab und ⇧Tab	Geht durch die Töne des Akkords.
+INV-ACT-113	bottom-chord	taste	Tab und ⇧Tab	Geht durch die Töne des Akkords.
+INV-ACT-114	move-down	taste	⌥↓	Auswahl in die Zeile darunter.
+INV-ACT-115	notation-move-left	taste	← und →	Bei gewählten Zeichen, bei Noten der vorige oder nächste Einsatz.
+INV-ACT-116	notation-move-left-quickly	befehl	barBack	Bei gewählten Zeichen ⇧←.
+INV-ACT-117	notation-move-right	taste	← und →	Bei gewählten Zeichen, bei Noten der vorige oder nächste Einsatz.
+INV-ACT-118	notation-move-right-quickly	befehl	barNext	Bei gewählten Zeichen ⇧→.
+INV-ACT-119	select-prev-chord	taste	⇧←	
+INV-ACT-120	select-prev-measure	befehl	barBackAdd	
+INV-ACT-121	select-next-chord	taste	⇧→	
+INV-ACT-122	move-right	taste	⌥→	
+INV-ACT-123	move-left	taste	⌥←	
+INV-ACT-124	select-next-measure	befehl	barNextAdd	
+INV-ACT-125	select-begin-line	befehl	lineStartAdd	
+INV-ACT-126	select-end-line	befehl	lineEndAdd	
+INV-ACT-127	select-begin-score	befehl	pieceStartAdd	
+INV-ACT-128	select-end-score	befehl	pieceEndAdd	
+INV-ACT-129	select-staff-above	befehl	growUp	
+INV-ACT-130	select-staff-below	befehl	growDown	
+INV-ACT-131	scr-prev	befehl	pageBack	
+INV-ACT-132	scr-next	befehl	pageNext	
+INV-ACT-133	page-prev	befehl	pageBack	
+INV-ACT-134	page-next	befehl	pageNext	
+INV-ACT-135	page-top	befehl	pieceStart	
+INV-ACT-136	page-end	befehl	pieceEnd	
+INV-ACT-137	add-slur	befehl	bogen	
+INV-ACT-138	hammer-on-pull-off	befehl	hammer	
+INV-ACT-139	add-dynamic	befehl	commands	Dynamik als Wort tippen, etwa mf.
+INV-ACT-140	add-hairpin	befehl	cresc	
+INV-ACT-141	add-hairpin-reverse	befehl	decresc	
+INV-ACT-142	time-delete	befehl	trim	
+INV-ACT-143	full-measure-rest	befehl	barEmpty	
+INV-ACT-144	append-measure	befehl	barsAppend	/+4 fügt eine beliebige Zahl nach dem Takt ein.
+INV-ACT-145	append-measures	befehl	barsAppend	/+4 fügt eine beliebige Zahl nach dem Takt ein.
+INV-ACT-146	insert-measure	befehl	barAdd	/+4 fügt eine beliebige Zahl nach dem Takt ein.
+INV-ACT-147	insert-measures	befehl	barAdd	/+4 fügt eine beliebige Zahl nach dem Takt ein.
+INV-ACT-148	duplet	befehl	group2	
+INV-ACT-149	triplet	befehl	group3	
+INV-ACT-150	quadruplet	befehl	group4	
+INV-ACT-151	quintuplet	befehl	group5	
+INV-ACT-152	sextuplet	befehl	group6	
+INV-ACT-153	septuplet	befehl	group7	
+INV-ACT-154	octuplet	befehl	group8	
+INV-ACT-155	nonuplet	befehl	group9	
+INV-ACT-156	note-longa	befehl	long9	
+INV-ACT-157	note-breve	befehl	long8	
+INV-ACT-158	pad-note-1	befehl	long7	
+INV-ACT-159	pad-note-2	befehl	long6	
+INV-ACT-160	pad-note-4	befehl	long5	
+INV-ACT-161	pad-note-8	befehl	long4	
+INV-ACT-162	pad-note-16	befehl	long3	
+INV-ACT-163	pad-note-32	befehl	long2	
+INV-ACT-164	pad-note-64	befehl	long1	
+INV-ACT-165	pad-dot	befehl	dot	
+INV-ACT-166	tie	befehl	tie	
+INV-ACT-167	acciaccatura	befehl	vorschlag	
+INV-ACT-168	voice-1	befehl	voice1	
+INV-ACT-169	voice-2	befehl	voice2	
+INV-ACT-170	voice-3	befehl	voice3	
+INV-ACT-171	voice-4	befehl	voice4	
+INV-ACT-172	voice-assignment-all-in-instrument	weg	Eigenschaften → Gilt für → Instrument	
+INV-ACT-173	voice-assignment-all-in-staff	weg	Eigenschaften → Gilt für → Zeile	Auch /zeile p.
+INV-ACT-174	toggle-instruments	befehl	ensemble	
+INV-ACT-175	toggle-palettes	befehl	palettes	
+INV-ACT-176	toggle-mixer	befehl	mixer	
+INV-ACT-177	toggle-braille-panel	befehl	braille	
+INV-ACT-178	toggle-timeline	befehl	timeline	
+INV-ACT-179	quit	taste	⌘Q	Fragt nach ungesicherter Arbeit.
+INV-ACT-180	lyrics	befehl	lyric	
+INV-ACT-181	tempo	befehl	commands	Etwa tempo 96 oder tempo Allegro.
+INV-ACT-182	system-text	taste	/text für alle	Wortlaut im Befehlsfeld.
+INV-ACT-183	staff-text	befehl	text	
+INV-ACT-184	expression-text	taste	/ausdruck dolce	Wortlaut im Befehlsfeld.
+INV-ACT-185	chord-text	befehl	chord	
+INV-ACT-186	rehearsalmark-text	befehl	mark	
+INV-ACT-187	play	befehl	play	Beginnt an der gewählten Note.
+INV-ACT-188	play-from-selection	befehl	play	Beginnt an der gewählten Note.
+INV-ACT-189	pause-and-select	taste	Eingabe	Während der Wiedergabe.
+INV-ACT-190	notation-select-all	befehl	selectAll	
+INV-ACT-191	system-break	befehl	newLine	
+INV-ACT-192	page-break	befehl	newPage	
+INV-ACT-193	apply-system-lock	befehl	rowKeep	
+INV-ACT-194	move-measure-to-prev-system	befehl	rowUp	
+INV-ACT-195	move-measure-to-next-system	befehl	rowDown	
+INV-ACT-196	edit-element	taste	Doppelklick	Öffnet Texte und Taktarten am Ort.
+INV-ACT-197	reset	taste	/notenbild zurücksetzen	Lagen setzt der Knopf in den Eigenschaften zurück.
+INV-ACT-198	show-keys	befehl	settings	Tasten stehen unter Voreinstellungen, auch als /tasten.
+INV-ACT-199	find	befehl	find	
+INV-ACT-200	zoomin	befehl	zoomIn	
+INV-ACT-201	zoomout	befehl	zoomOut	
+INV-ACT-202	zoom100	befehl	zoomFull	
+INV-ACT-203	mirror-note	taste	/kopf spiegeln	Wortlaut im Befehlsfeld.
+INV-ACT-204	double-duration	befehl	double2	
+INV-ACT-205	half-duration	befehl	halve	
+INV-ACT-206	inc-duration-dotted	taste	1 bis 9 und Punkt	Bei gewählter Note ändern Ziffer und Punkt die Dauer direkt.
+INV-ACT-207	dec-duration-dotted	taste	1 bis 9 und Punkt	Bei gewählter Note ändern Ziffer und Punkt die Dauer direkt.
+INV-ACT-208	repeat-sel	befehl	repeat	
+INV-ACT-209	enh-both	befehl	respell	Gilt für die gezeigte Schreibweise.
+INV-ACT-210	enh-current	befehl	respell	Gilt für die gezeigte Schreibweise.
+INV-ACT-211	fullscreen	befehl	full	
+INV-ACT-212	toggle-piano-keyboard	befehl	piano	
+INV-ACT-213	toggle-percussion-panel	befehl	pads	
+INV-ACT-214	inspector	befehl	properties	
+INV-ACT-215	figured-bass	taste	/generalbass 6 4	Wortlaut im Befehlsfeld.
+INV-ACT-216	masterpalette	taste	/symbole	Wortlaut im Befehlsfeld.
+INV-ACT-217	next-word	taste	Leertaste	In der Texteingabe zur nächsten Note.
+INV-ACT-218	next-text-element	taste	Leertaste	In der Texteingabe zur nächsten Note.
+INV-ACT-219	prev-text-element	taste	⇧Leertaste	In der Texteingabe zur vorigen Note.
+INV-ACT-220	next-syllable	taste	-	In der Liedtexteingabe.
+INV-ACT-221	add-melisma	taste	_	In der Liedtexteingabe.
+INV-ACT-222	next-lyric-verse	taste	↓	In der Liedtexteingabe.
+INV-ACT-223	prev-lyric-verse	taste	↑	In der Liedtexteingabe.
+INV-ACT-224	add-lyric-verse	taste	↓	In der Liedtexteingabe.
+INV-ACT-225	toggle-visible	taste	/ausblenden	Wortlaut im Befehlsfeld, auch in den Eigenschaften.
+INV-ACT-226	toggle-score-lock	befehl	rowsLock	
+INV-ACT-227	toggle-system-lock	befehl	rowKeep	
+INV-ACT-228	make-into-system	befehl	rowKeep	
+INV-ACT-229	pad-note-1-TAB	befehl	long7	In der Tabulatur über die Leiste, Ziffern schreiben dort Bünde.
+INV-ACT-230	pad-note-2-TAB	befehl	long6	In der Tabulatur über die Leiste, Ziffern schreiben dort Bünde.
+INV-ACT-231	pad-note-4-TAB	befehl	long5	In der Tabulatur über die Leiste, Ziffern schreiben dort Bünde.
+INV-ACT-232	pad-note-8-TAB	befehl	long4	In der Tabulatur über die Leiste, Ziffern schreiben dort Bünde.
+INV-ACT-233	pad-note-16-TAB	befehl	long3	In der Tabulatur über die Leiste, Ziffern schreiben dort Bünde.
+INV-ACT-234	pad-note-32-TAB	befehl	long2	In der Tabulatur über die Leiste, Ziffern schreiben dort Bünde.
+INV-ACT-235	pad-note-64-TAB	befehl	long1	In der Tabulatur über die Leiste, Ziffern schreiben dort Bünde.
+INV-ACT-236	pad-note-128-TAB	offen		Das Zeitraster endet beim Vierundsechzigstel.
+INV-ACT-237	rest-TAB	befehl	rest	
+INV-ACT-238	string-above	taste	↑	Beim Schreiben in der Tabulatur.
+INV-ACT-239	string-below	taste	↓	Beim Schreiben in der Tabulatur.
+INV-ACT-240	fret-0	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-241	fret-1	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-242	fret-2	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-243	fret-3	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-244	fret-4	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-245	fret-5	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-246	fret-6	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-247	fret-7	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-248	fret-8	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-249	fret-9	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-250	fret-10	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-251	fret-11	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-252	fret-12	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-253	fret-13	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-254	fret-14	taste	0 bis 9	Zwei schnelle Ziffern ergeben 10 bis 36.
+INV-ACT-255	advance-longa	taste	Leertaste und Pfeile	In der Texteingabe geht es zur nächsten Note oder Zählzeit, feste Schrittweiten braucht das nicht.
+INV-ACT-256	advance-breve	taste	Leertaste und Pfeile	In der Texteingabe geht es zur nächsten Note oder Zählzeit, feste Schrittweiten braucht das nicht.
+INV-ACT-257	advance-1	taste	Leertaste und Pfeile	In der Texteingabe geht es zur nächsten Note oder Zählzeit, feste Schrittweiten braucht das nicht.
+INV-ACT-258	advance-2	taste	Leertaste und Pfeile	In der Texteingabe geht es zur nächsten Note oder Zählzeit, feste Schrittweiten braucht das nicht.
+INV-ACT-259	advance-4	taste	Leertaste und Pfeile	In der Texteingabe geht es zur nächsten Note oder Zählzeit, feste Schrittweiten braucht das nicht.
+INV-ACT-260	advance-8	taste	Leertaste und Pfeile	In der Texteingabe geht es zur nächsten Note oder Zählzeit, feste Schrittweiten braucht das nicht.
+INV-ACT-261	advance-16	taste	Leertaste und Pfeile	In der Texteingabe geht es zur nächsten Note oder Zählzeit, feste Schrittweiten braucht das nicht.
+INV-ACT-262	advance-32	taste	Leertaste und Pfeile	In der Texteingabe geht es zur nächsten Note oder Zählzeit, feste Schrittweiten braucht das nicht.
+INV-ACT-263	advance-64	taste	Leertaste und Pfeile	In der Texteingabe geht es zur nächsten Note oder Zählzeit, feste Schrittweiten braucht das nicht.
+INV-ACT-264	prev-beat-TEXT	taste	⇧Leertaste und Leertaste	In der Akkordeingabe.
+INV-ACT-265	next-beat-TEXT	taste	⇧Leertaste und Leertaste	In der Akkordeingabe.
+INV-ACT-266	add-parentheses	befehl	einklammern	
+INV-ACT-267	toggle-mmrest	befehl	restsTogether	
+INV-ACT-268	text-b	taste	**fett**	Auszeichnung im Text.
+INV-ACT-269	text-i	taste	*kursiv*	Auszeichnung im Text.
+INV-ACT-270	text-u	taste	⌘U	Im Textfeld, auch als __unterstrichen__.
+INV-ACT-271	toggle-insert-mode	befehl	byPush	
+INV-ACT-272	notation-context-menu	taste	Rechtsklick	Menü mit Ausschneiden, Kopieren, Einsetzen, Duplizieren, Umkehren und Löschen.
+INV-ACT-273	standard-bend	befehl	bend 1	
+INV-ACT-274	grace-note-bend	taste	/vorschlag und /bend	Vorschlag setzen, dann das Bending.

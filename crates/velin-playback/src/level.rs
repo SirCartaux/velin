@@ -1,12 +1,14 @@
-//! Lautstärke je Instrument und, wo ausdrücklich zugewiesen, je Stimme.
+//! Lautstärke je Instrument und, wo ausdrücklich zugewiesen, je Zeile oder
+//! Stimme.
 use crate::{Result, dynamic, wedge::Wedge};
 use std::collections::{BTreeMap, HashMap};
 use velin_model::{Mark, MarkParameters, MarkScope, ObjectId, Score};
 
-/// Geltungsbereich: ein Instrument oder nur eine Stimme einer Zeile.
+/// Geltungsbereich: ein Instrument, eine Zeile oder nur eine Stimme darin.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 enum Owner {
     Part(usize),
+    Staff(usize),
     Voice(usize, usize),
 }
 #[derive(Clone, Copy)]
@@ -122,6 +124,7 @@ impl Levels {
             MarkScope::Instrument { instrument_id } => {
                 Owner::Part(find(&self.parts, instrument_id)?)
             }
+            MarkScope::Staff { staff_id } => Owner::Staff(find(&self.lines, staff_id)?),
             MarkScope::Voice { staff_id, voice } => {
                 Owner::Voice(find(&self.lines, staff_id)?, voice.index())
             }
@@ -169,16 +172,18 @@ impl Heard {
     /// Anschlag und Pegel danach. `accent` zählt zur Dynamik.
     pub fn at(&self, staff: usize, voice: usize, slot: usize, accent: u8) -> (u8, u8) {
         let part = Owner::Part(self.levels.owners[staff]);
-        let own = Owner::Voice(staff, voice);
+        let chain = [Owner::Voice(staff, voice), Owner::Staff(staff), part];
         let level = |owner| self.levels.tracks.get(&owner)?.at(slot);
-        // Eine ausdrücklich der Stimme gegebene Dynamik geht vor.
-        let (owner, base) = match level(own) {
-            Some(level) => (own, level),
-            None => (part, level(part).unwrap_or(NORMAL)),
-        };
+        // Eine ausdrücklich der Stimme gegebene Dynamik geht vor, dann die
+        // der Zeile.
+        let found = chain
+            .iter()
+            .enumerate()
+            .find_map(|(i, &o)| Some((i, level(o)?)));
+        let (place, base) = found.unwrap_or((2, NORMAL));
         let attack = |owner| self.levels.tracks.get(&owner)?.attacks.get(&slot).copied();
         let more = |level: u8| level.saturating_add(accent).min(127);
-        match attack(own).or_else(|| attack(owner)) {
+        match chain[..=place].iter().find_map(|&o| attack(o)) {
             Some(Attack::Sforzato) => {
                 let hit = base.saturating_add(20.max(accent)).min(127);
                 (hit, hit)

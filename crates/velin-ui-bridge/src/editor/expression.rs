@@ -88,27 +88,66 @@ pub(super) fn command(
         return Ok(());
     }
     if let Some(marking) = tempo_text(text.trim(), &input)? {
-        return apply_to(session, lane, slot, &marking.text(), false);
+        return apply_to(session, lane, slot, &marking.text(), Reach::Part);
     }
-    let (own, input) = own_voice(&input)?;
-    let lane = Lane {
-        voice: own.unwrap_or(lane.voice),
-        ..lane
+    let (reach, input) = reach(&input)?;
+    let voice = match reach {
+        Reach::Voice(voice) => voice,
+        _ => lane.voice,
     };
-    if wedges::command(session, lane, own.is_some(), slot, end, input)? {
+    let lane = Lane { voice, ..lane };
+    if wedges::command(session, lane, reach, slot, end, input)? {
         return Ok(());
     }
-    apply_to(session, lane, slot, input, own.is_some())
+    apply_to(session, lane, slot, input, reach)
+}
+/// Vermerkt eine engere Geltung als das ganze Instrument.
+fn note_reach(entry: &mut Value, scope: MarkScope) {
+    match scope {
+        MarkScope::Staff { .. } => entry["reach"] = "staff".into(),
+        MarkScope::Voice { voice, .. } => {
+            entry["reach"] = "voice".into();
+            entry["voice"] = voice.index().into();
+        }
+        _ => {}
+    }
+}
+/// Für wen eine Dynamik gilt.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reach {
+    Part,
+    Staff,
+    Voice(usize),
+}
+impl Reach {
+    pub(super) fn scope(self, score: &Score, lane: Lane) -> Result<MarkScope> {
+        let missing = "Diese Notenzeile gibt es nicht.";
+        let staff_id = score.staff_at(lane.staff).ok_or(missing)?.id();
+        Ok(match self {
+            Self::Part => MarkScope::Instrument {
+                instrument_id: score.instrument_at(lane.staff).ok_or(missing)?.id(),
+            },
+            Self::Staff => MarkScope::Staff { staff_id },
+            Self::Voice(_) => MarkScope::Voice {
+                staff_id,
+                voice: lane.number()?,
+            },
+        })
+    }
 }
 
-/// „stimme 2 p“ gilt nur für diese Stimme statt für das ganze Instrument.
-fn own_voice(input: &str) -> Result<(Option<usize>, &str)> {
+/// „stimme 2 p“ gilt nur für diese Stimme, „zeile p“ nur für die Notenzeile
+/// statt für das ganze Instrument.
+fn reach(input: &str) -> Result<(Reach, &str)> {
+    if let Some(rest) = input.strip_prefix("zeile ") {
+        return Ok((Reach::Staff, rest.trim()));
+    }
     let Some(rest) = input.strip_prefix("stimme ") else {
-        return Ok((None, input));
+        return Ok((Reach::Part, input));
     };
     let (number, rest) = rest.trim().split_once(' ').ok_or("Dynamik fehlt")?;
     match number.parse::<usize>() {
-        Ok(n @ 1..=Lane::VOICES) => Ok((Some(n - 1), rest.trim())),
+        Ok(n @ 1..=Lane::VOICES) => Ok((Reach::Voice(n - 1), rest.trim())),
         _ => Err("Wähle Stimme 1 bis 4.".into()),
     }
 }
@@ -142,14 +181,14 @@ fn apply(
     slot: usize,
     text: &str,
 ) -> Result<()> {
-    apply_to(session, lane.into(), slot, text, false)
+    apply_to(session, lane.into(), slot, text, Reach::Part)
 }
 fn apply_to(
     session: &mut DocumentSession,
     lane: Lane,
     slot: usize,
     text: &str,
-    own: bool,
+    reach: Reach,
 ) -> Result<()> {
     let grid = TickGrid::new(&session.document().scores[0])?;
     if slot >= grid.end() {
@@ -157,7 +196,6 @@ fn apply_to(
     }
     let score = &session.document().scores[0];
     let missing = "Diese Notenzeile gibt es nicht.";
-    let instrument = score.instrument_at(lane.staff).ok_or(missing)?;
     let line = score.staff_at(lane.staff).ok_or(missing)?;
     let (bar, offset) = grid.locate(slot)?;
     let (kind, parameters) = match velin_playback::tempo::parse(text) {
@@ -182,14 +220,10 @@ fn apply_to(
         MarkKind::Fermata => MarkScope::Staff {
             staff_id: line.id(),
         },
-        MarkKind::Dynamic if own => MarkScope::Voice {
-            staff_id: line.id(),
-            voice: lane.number()?,
-        },
-        _ if own => return Err("Nur Dynamik gilt für einzelne Stimmen.".into()),
-        MarkKind::Dynamic => MarkScope::Instrument {
-            instrument_id: instrument.id(),
-        },
+        MarkKind::Dynamic => reach.scope(score, lane)?,
+        _ if reach != Reach::Part => {
+            return Err("Nur Dynamik gilt für einzelne Stimmen oder Zeilen.".into());
+        }
         _ => MarkScope::Default,
     };
     let anchor = MarkAnchor::Position {
@@ -406,6 +440,7 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
             wedge["slot"] = grid.position(start)?.into();
             wedge["end"] = grid.position(end)?.into();
             wedge["staff"] = top(mark.scope).ok_or(error)?.into();
+            note_reach(&mut wedge, mark.scope);
             result.push(wedge);
             continue;
         }
@@ -450,6 +485,9 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
         let mut entry = json!({"id":mark.id().to_string(),"kind":kind,"staff":staff,"slot":slot,"value":value,"all":kind == "tempo"});
         if let Some(text) = label(&mark.parameters).filter(|_| kind == "tempo") {
             entry["text"] = text.into();
+        }
+        if kind == "dynamic" {
+            note_reach(&mut entry, mark.scope);
         }
         result.push(entry);
     }

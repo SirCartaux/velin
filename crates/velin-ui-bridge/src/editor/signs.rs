@@ -509,6 +509,75 @@ struct Slur {
     last: ObjectId,
     from: Place,
     to: Place,
+    /// Von Hand gewählte Seite, oben ist wahr.
+    side: Option<bool>,
+}
+/// Gespeicherte Seite eines Halte- oder Legatobogens.
+pub(super) fn side_of(mark: &Mark) -> Option<bool> {
+    match &mark.parameters {
+        MarkParameters::Text(side) => Some(side == "above"),
+        _ => None,
+    }
+}
+pub(super) fn sided(above: bool) -> MarkParameters {
+    MarkParameters::Text(if above { "above" } else { "below" }.into())
+}
+/// Seite aus `placement` oder `orientation` einer MusicXML-Datei.
+pub(super) fn side_in(node: &velin_format::xml::Node) -> Option<bool> {
+    let own = node.attribute("placement");
+    match own.or_else(|| node.attribute("orientation"))? {
+        "above" | "over" => Some(true),
+        "below" | "under" => Some(false),
+        _ => None,
+    }
+}
+/// Attribute zu einer gewählten Seite.
+pub(super) fn side_out(side: Option<bool>) -> &'static str {
+    match side {
+        Some(true) => " placement=\"above\" orientation=\"over\"",
+        Some(false) => " placement=\"below\" orientation=\"under\"",
+        None => "",
+    }
+}
+/// Dreht eine Gabel oder einen Bogen um.
+#[derive(Deserialize)]
+pub(super) struct Turn {
+    id: String,
+    /// Seite, auf der ein Legatobogen gerade liegt.
+    #[serde(default)]
+    above: bool,
+    /// Bei einem Haltebogen die Note und der Kopf, an dem er beginnt.
+    #[serde(flatten)]
+    lane: Option<Lane>,
+    #[serde(default)]
+    pub(super) slot: usize,
+    pub(super) key: Option<i8>,
+}
+impl Turn {
+    pub(super) fn lane(&self) -> Option<Lane> {
+        self.key.and(self.lane)
+    }
+}
+/// `above` ist die gezeigte Seite eines Haltebogens.
+pub(super) fn turn(session: &mut DocumentSession, wish: &Turn, above: Option<bool>) -> Result<()> {
+    let score = &session.document().scores[0];
+    let mut list = score.marks.clone();
+    let own = list.iter_mut().find(|m| m.id().to_string() == wish.id);
+    let own = own.ok_or("Dieses Zeichen gibt es nicht mehr.")?;
+    match (own.kind, &own.parameters) {
+        (MarkKind::Hairpin, MarkParameters::Text(text)) => {
+            let mut wedge =
+                velin_playback::wedge::Wedge::parse(text).ok_or("Diese Gabel ist nicht lesbar.")?;
+            wedge.up = !wedge.up;
+            own.parameters = MarkParameters::Text(wedge.text());
+        }
+        (MarkKind::Slur | MarkKind::Tie, _) => {
+            own.parameters = sided(!above.unwrap_or(wish.above));
+        }
+        _ => return Err("Dieses Zeichen lässt sich nicht umkehren.".into()),
+    }
+    session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
+    Ok(())
 }
 /// Alle Zeichen an Noten, nach Einsatz und Kopf geordnet.
 pub(super) struct Signs {
@@ -576,6 +645,7 @@ impl Signs {
                         last,
                         from: None,
                         to: None,
+                        side: side_of(mark),
                     });
                 }
                 _ => {}
@@ -651,20 +721,21 @@ impl Signs {
                 let mut arcs = if known {
                     Vec::new()
                 } else {
-                    sheet.slur_out(row, from, fork)
+                    sheet.slur_out(row, from, fork, slur.side)
                 };
-                arcs.extend(sheet.slur_in(row, entry, to));
+                arcs.extend(sheet.slur_in(row, entry, to, slur.side));
                 arcs
             } else {
-                sheet.slur(row, from, to, over)
+                sheet.slur(row, from, to, over, slur.side)
             };
+            let above = arcs.first().is_some_and(|a| a.height < 0.);
             let arcs: Vec<_> = arcs
                 .iter()
                 .map(|a| json!([a.row, a.from.0, a.from.1, a.to.0, a.to.1, a.height]))
                 .collect();
             result.push(json!({
                 "id":slur.id.to_string(),"kind":"slur","staff":row,"voice":from.voice,"slot":from.slot,"end":to.slot,
-                "arcs":arcs
+                "arcs":arcs,"above":above
             }));
         }
         result

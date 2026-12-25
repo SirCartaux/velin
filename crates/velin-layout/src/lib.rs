@@ -23,6 +23,16 @@ const MAX_BAR: u32 = 4 * WHOLE;
 /// Bars per system unless dense music needs more room.
 const ROW: usize = 4;
 
+/// A tie leaving or reaching a head.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bow {
+    pub step: i8,
+    /// Names the head, also where the step means a string.
+    pub key: i8,
+    pub leaving: bool,
+    /// Bulge upwards or downwards, none follows the stem.
+    pub above: Option<bool>,
+}
 /// Lines of a staff in one bar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rule {
@@ -1255,6 +1265,8 @@ pub struct Entry {
     pub stem: Option<bool>,
     /// Voice 0 to 3. Even voices have stems up as soon as others join.
     pub voice: u8,
+    /// Ties at this event with their side, if it was set by hand.
+    pub bows: Vec<Bow>,
     /// Signs in their order from the head outwards.
     pub signs: Vec<Sign>,
     /// Tremolo strokes, 0 to 4, or 5 for a buzz roll.
@@ -2034,8 +2046,16 @@ pub struct Plan {
     pub numbers: Vec<(String, f64, f64)>,
     /// Ties as start, end, height of the ends and signed bulge.
     pub curves: Vec<(f64, f64, f64, f64)>,
+    /// Ties to pick: onset, voice, key of the head and place in the curves.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bows: Vec<(u32, u8, i8, usize)>,
 }
 impl Plan {
+    /// Drawn direction of each stem: onset, voice and whether it points up.
+    pub fn stems(&self) -> impl Iterator<Item = (u32, u8, bool)> + '_ {
+        let own = self.spans.iter();
+        own.map(|s| (s.start, s.voice, s.up == Some(true)))
+    }
     /// Position of an onset, which always owns a column in dense bars.
     fn x(&self, tick: u32) -> f64 {
         let next = self.columns.partition_point(|c| c.0 <= tick);
@@ -2205,7 +2225,15 @@ impl Plan {
                 (false, 1) => !up,
                 _ => 2 * i < count,
             };
-            let y = event.rule.y(step) + if above { -0.65 } else { 0.65 };
+            let own = |leaving| {
+                let mut own = event.bows.iter();
+                own.find(|b| b.step == step && b.leaving == leaving)
+            };
+            let height = |above| event.rule.y(step) + if above { -0.65 } else { 0.65 };
+            let entering = own(false).and_then(|b| b.above).unwrap_or(above);
+            let bow = own(true);
+            let above = bow.and_then(|b| b.above).unwrap_or(above);
+            let y = height(above);
             if event.ties.contains(&step) {
                 let end = if event.end() < bar.ticks {
                     self.x(event.end()) - 0.1
@@ -2218,6 +2246,10 @@ impl Plan {
                     None => (x + event.broad() + 0.1, end, y),
                 };
                 self.curve(from, end.max(from + 0.8), y, above);
+                if let Some(bow) = bow {
+                    let own = (event.start, event.voice, bow.key, self.curves.len() - 1);
+                    self.bows.push(own);
+                }
             }
             let open = event.signs.iter().any(|s| s.name() == "laissez-vibrer");
             if open && !event.ties.contains(&step) {
@@ -2227,7 +2259,7 @@ impl Plan {
             if event.entering.contains(&step)
                 || event.held.contains(&step) && bar.first && event.start == 0
             {
-                self.curve(x - 1.9, x - 0.1, y, above);
+                self.curve(x - 1.9, x - 0.1, height(entering), entering);
             }
         }
     }
@@ -2743,6 +2775,7 @@ impl Plan {
             }
             let known = self.known();
             let (traced, signed) = (self.traces.len(), self.signs.len());
+            let bowed = self.bows.len();
             let all = &notes[i..next];
             let before = if i == 0 { sides[0] } else { &[] };
             let after = if next == notes.len() { sides[1] } else { &[] };
@@ -2807,6 +2840,7 @@ impl Plan {
                 self.lines.truncate(known.1);
                 self.tinted.truncate(known.2);
                 self.curves.truncate(known.3);
+                self.bows.truncate(bowed);
             } else if notes[i].entry.hidden {
                 self.traces.truncate(traced);
                 self.signs.truncate(signed);
