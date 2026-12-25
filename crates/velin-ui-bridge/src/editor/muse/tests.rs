@@ -332,3 +332,172 @@ fn files_from_outside_go_there_and_back() {
         .unwrap();
     }
 }
+/// Alles aus der Layoutpalette von MuseScore kommt an und geht zurück.
+/// `muse-layout.mscx` hat MuseScore 4.7.8 selbst gesichert.
+#[test]
+fn layout_palette_elements_survive_both_ways() {
+    let folder = Folder::new();
+    let source = include_str!("../../../../../tests/fixtures/muse-layout.mscx");
+    let path = folder.file("layout.mscx", source);
+    let check = |editor: &mut Editor| {
+        let state: Value = editor.request(b"{\"op\":\"state\"}");
+        let wraps: Vec<_> = (0..12)
+            .map(|b| state["bars"][b]["wrap"].as_str().unwrap_or("").to_owned())
+            .collect();
+        assert_eq!(wraps[2], "line", "{wraps:?}");
+        assert_eq!(wraps[4], "line");
+        assert_eq!(wraps[6], "keep");
+        assert_eq!(wraps[9], "page");
+        assert_eq!((&*wraps[10], &*wraps[11]), ("keep", "keep"));
+        let doc = editor.session.document();
+        let score = &doc.scores[0];
+        let staves: Vec<_> = score.staves().map(Staff::id).collect();
+        let own = &score.sections[0];
+        assert_eq!(own.start_measure, score.measures[4].id());
+        assert!(own.untitled && own.restart_measure_numbering && own.restart_staff_names);
+        assert_eq!(
+            own.pause_before_seconds,
+            Some(Rational64::new(5, 1).unwrap())
+        );
+        assert_eq!(score.measures[3].right_barline(), Barline::Single);
+        let room = |kind: &str, bar: usize, staff: usize| {
+            let name = format!("{kind}/{}/{}", score.measures[bar].id(), staves[staff]);
+            let all = place::placements(doc, &lens::Lens::default());
+            all.iter().find(|p| p.part == name).map(|p| p.y)
+        };
+        assert_eq!(room("under", 2, 1), Some(1200));
+        assert_eq!(room("over", 4, 2), Some(900));
+        assert_eq!(room("exact", 6, 0), Some(700));
+        let stretch = format!("stretch/{}", score.measures[7].id());
+        let all = place::placements(doc, &lens::Lens::default());
+        assert_eq!(all.iter().find(|p| p.part == stretch).unwrap().x, 50);
+        let line = score.staff_at(1).unwrap();
+        let lines = |bar: usize| (line.type_at(bar).line_count(), line.type_at(bar).spacing());
+        assert_eq!((lines(5), lines(6)), ((5, 100), (1, 150)));
+        let frames: Vec<_> = score
+            .frames
+            .iter()
+            .map(|f| {
+                let bar = f.measure.and_then(|m| score.measure_index(m)).unwrap();
+                (f.kind, bar, f.text.as_str())
+            })
+            .collect();
+        assert_eq!(
+            frames,
+            [
+                (FrameKind::Above, 2, "Zwischen **fett**"),
+                (FrameKind::Beside, 5, "Da"),
+                (FrameKind::Text, 9, "Ein Textblock"),
+            ]
+        );
+        assert_eq!(score.frames[1].size, 600);
+        assert_eq!(doc.metadata.title, "Probe");
+    };
+    let (mut editor, report) = open(&path);
+    // Die Übersicht der Griffbilder braucht Griffbilder.
+    assert_eq!(report, ["Griffübersicht ohne Griffbilder"]);
+    check(&mut editor);
+    let (text, pictures) = export(editor.session.document()).unwrap();
+    let copy = folder.0.join("zurück.mscz");
+    write_muse(&copy, &text, &pictures).unwrap();
+    let (mut again, report) = open(&copy);
+    assert_eq!(report, [""; 0]);
+    check(&mut again);
+}
+/// Ein Satztitel, ein Bild im Rahmen und Texte neben dem Titel bleiben.
+/// Systemtext bleibt über MusicXML und MuseScore hinweg Systemtext.
+#[test]
+fn system_text_stays_for_everyone() {
+    let mut e = Editor::create(4, "4/4", "Texte", &["flute".into(), "oboe".into()]).unwrap();
+    for (kind, staff, text) in [("score", 0, "Ruhig"), ("text", 1, "Solo")] {
+        let wish = json!({"op":"text","kind":kind,"staff":staff,"slot":0,"text":text});
+        let reply = e.request(wish.to_string().as_bytes());
+        assert!(reply["error"].is_null(), "{reply}");
+    }
+    let texts = |state: &Value| {
+        let marks = state["marks"].as_array().unwrap().iter();
+        let own = marks.filter(|m| m["kind"] == "text" || m["kind"] == "score");
+        let mut all: Vec<_> = own
+            .map(|m| {
+                (
+                    m["kind"].to_string(),
+                    m["staff"].to_string(),
+                    m["value"].to_string(),
+                )
+            })
+            .collect();
+        all.sort();
+        all
+    };
+    let own = texts(&e.request(br#"{"op":"state"}"#));
+    assert_eq!(own.len(), 2);
+    let folder = Folder::new();
+    for name in ["a.musicxml", "a.mscx"] {
+        let path = folder.0.join(name);
+        if name.ends_with("mscx") {
+            write_muse(&path, &export(e.session.document()).unwrap().0, &[]).unwrap();
+        } else {
+            std::fs::write(&path, plain(&e)).unwrap();
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let muse = name.ends_with("mscx");
+        let sign = if muse {
+            "<SystemText>"
+        } else {
+            "system=\"only-top\""
+        };
+        assert_eq!(text.matches(sign).count(), 1, "{name}");
+        let mut back = open(&path).0;
+        assert_eq!(texts(&back.request(br#"{"op":"state"}"#)), own, "{name}");
+    }
+}
+#[test]
+fn frames_keep_titles_and_pictures() {
+    let folder = Folder::new();
+    let part = "<Part><Staff id=\"1\"><StaffType group=\"pitched\"/></Staff>\
+        <trackName>Flute</trackName><Instrument><longName>Flöte</longName></Instrument></Part>";
+    let bar = |inside: &str| {
+        format!(
+            "<Measure>{inside}<voice><Rest><durationType>measure</durationType>\
+            <duration>4/4</duration></Rest></voice></Measure>"
+        )
+    };
+    let body = format!(
+        "<VBox><Text><style>title</style><text>Suite</text></Text><Text><style>frame</style>\
+        <text>Widmung</text></Text></VBox>{}<VBox><height>12</height><Text><style>title</style>\
+        <text>II. Adagio</text></Text></VBox>{}<VBox><height>9</height><Image><path>punkt.png</path>\
+        <linkPath></linkPath><size w=\"8\" h=\"8\"/></Image></VBox>{}<TBox><Text><align>right,top\
+        </align><size>15</size><text>Ende</text></Text></TBox>",
+        bar(
+            "<LayoutBreak><subtype>section</subtype><startWithLongNames>0</startWithLongNames>\
+            </LayoutBreak>"
+        ),
+        bar(""),
+        bar("")
+    );
+    let path = folder.0.join("rahmen.mscz");
+    let own = vec![("punkt.png".to_owned(), DOT.to_vec())];
+    write_muse(&path, &small("4.70", part, &body), &own).unwrap();
+    let check = |editor: &Editor| {
+        let score = &editor.session.document().scores[0];
+        let own = &score.sections[0];
+        assert_eq!((&*own.name, own.untitled), ("II. Adagio", false));
+        assert!(!own.restart_staff_names);
+        let texts: Vec<_> = score.frames.iter().map(|f| &*f.text).collect();
+        assert_eq!(texts, ["Widmung", "", "Ende"]);
+        assert_eq!(score.frames[1].picture.unwrap().width, 800);
+        let last = &score.frames[2];
+        assert_eq!(
+            (last.align, last.scale, last.measure),
+            (FrameAlign::Right, 150, None)
+        );
+        assert_eq!(editor.session.document().metadata.title, "Suite");
+    };
+    let (editor, report) = open(&path);
+    assert_eq!(report, [""; 0]);
+    check(&editor);
+    let (text, pictures) = export(editor.session.document()).unwrap();
+    let copy = folder.0.join("rahmen-2.mscz");
+    write_muse(&copy, &text, &pictures).unwrap();
+    check(&open(&copy).0);
+}

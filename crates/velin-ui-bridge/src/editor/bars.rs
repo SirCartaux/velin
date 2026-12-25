@@ -391,6 +391,53 @@ pub(super) fn barline(session: &mut DocumentSession, bar: usize, kind: &str) -> 
     Ok(())
 }
 
+/// Bindet Schlüssel, Tonarten und Rahmen vom bisherigen Anfang an den neuen
+/// ersten Takt.
+pub(super) fn lead(session: &mut DocumentSession, old: ObjectId) -> Result<()> {
+    let doc = session.document();
+    let score = &doc.scores[0];
+    let new = score.measures[0].id();
+    let mut all =
+        velin_command::SetEnsembleCommand::current(doc, score.id()).ok_or("Partitur fehlt")?;
+    let shift = |anchor: &mut TimeAnchor| {
+        if let TimeAnchor::Measure {
+            measure_id, offset, ..
+        } = anchor
+            && *measure_id == old
+            && offset.is_zero()
+        {
+            *measure_id = new;
+        }
+    };
+    for staff in all.instruments.iter_mut().flat_map(|p| &mut p.staves) {
+        staff
+            .clef_track
+            .iter_mut()
+            .for_each(|c| shift(&mut c.anchor));
+        staff
+            .key_track
+            .iter_mut()
+            .for_each(|k| shift(&mut k.anchor));
+    }
+    let command = velin_command::SetEnsembleCommand::new(score.id(), "Takte einfügen", all);
+    let mut frames = score.frames.clone();
+    for frame in frames.iter_mut().filter(|f| f.measure == Some(old)) {
+        frame.measure = Some(new);
+    }
+    let framed = (frames != score.frames).then(|| {
+        velin_command::SetFramesCommand::new(
+            score.id(),
+            frames,
+            score.sections.clone(),
+            doc.resources.clone(),
+        )
+    });
+    session.execute(Box::new(command))?;
+    if let Some(command) = framed {
+        session.execute(Box::new(command))?;
+    }
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -6,7 +6,7 @@ mod grace;
 mod place;
 mod sign;
 pub use grace::Grace;
-pub use place::{Arc, End, FIRST, Frames, Outline, Sheet, System};
+pub use place::{Arc, End, FIRST, Frames, Outline, Room, Sheet, System};
 use serde::Serialize;
 pub use sign::Sign;
 use std::borrow::Cow;

@@ -43,6 +43,7 @@
 #include <QTest>
 #include <QUrl>
 #include <QtEndian>
+#include <QtQuickTest/quicktest.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -143,6 +144,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void turnsSignsOver();
     void drawsItsSigns();
     void stampsEveryPaletteItem();
+    void givesStavesRoom();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -3888,14 +3890,13 @@ struct Bench {
         auto* target = item(name);
         if (!target)
             return false;
-        // Leisten ordnen sich erst mit dem nächsten Bild. Geklickt wird, wenn die Stelle steht.
-        for (auto [last, tries] = std::pair(QPointF(-1, -1), 0); tries < 20; ++tries) {
+        // Leisten ordnen sich erst mit dem nächsten Bild. Geklickt wird, wenn nichts mehr aussteht.
+        const auto settle = [this] {
             QCoreApplication::processEvents();
-            const auto now = target->mapToScene({0, 0});
-            if (now == last)
-                break;
-            last = now;
-        }
+            if (QQuickTest::qIsPolishScheduled(window))
+                static_cast<void>(QQuickTest::qWaitForPolish(window));
+        };
+        settle();
         // Was in einem Rollbereich unterhalb des Sichtbaren liegt, wird vorher herangerollt.
         for (auto* up = target->parentItem(); up; up = up->parentItem()) {
             if (!up->inherits("QQuickFlickable") ||
@@ -3907,6 +3908,7 @@ struct Bench {
             if (over != 0)
                 up->setProperty("contentY", up->property("contentY").toDouble() + over);
         }
+        settle();
         const auto at = target->mapToScene({target->width() / 2, target->height() / 2});
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at.toPoint());
         return true;
@@ -8982,6 +8984,130 @@ void QtBridgeIntegrationTest::stampsEveryPaletteItem() {
         QCoreApplication::processEvents();
     }
     QVERIFY2(dead.isEmpty(), qPrintable(dead.join(QLatin1Char('\n'))));
+}
+void QtBridgeIntegrationTest::givesStavesRoom() {
+    Bench bench;
+    const int Q = 5040;
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Luft"},
+                {"ensemble", QJsonArray{"flute", "oboe", "violoncello"}}});
+    for (int staff = 0; staff < 3; ++staff)
+        for (int i = 0; i < 8; ++i)
+            bench.send({{"op", "insert"},
+                        {"staff", staff},
+                        {"slot", i * Q},
+                        {"pitch", i % 4},
+                        {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto run = [&](const QString& script) {
+        QQmlExpression all(qmlContext(window), window, script);
+        const auto value = all.evaluate();
+        if (all.hasError())
+            QTest::qFail(qPrintable(all.error().toString()), __FILE__, __LINE__);
+        QCoreApplication::processEvents();
+        return value;
+    };
+    const auto lines = [&] {
+        return bench.send({{"op", "state"}, {"since", 0}})[QStringLiteral("systems")][0][1]
+            .toArray();
+    };
+    const auto gap = [&](int from) {
+        const auto all = lines();
+        return (all[from + 1].toDouble() - all[from].toDouble()) * 3 / 28 - 4;
+    };
+    const auto before = gap(0);
+    window->setProperty("palettesOpen", true);
+    run(QStringLiteral("foldedPalettes=Acts.palettes.filter(g=>g!=='Layout')"));
+    bench.shoot(QStringLiteral("palette"));
+    // Raum darunter wirkt sofort und nur an dieser Zeile.
+    run(QStringLiteral("staff=0; slot=0; perform('roomUnder')"));
+    const auto wide = gap(0);
+    QVERIFY2(wide >= before + 1.4, qPrintable(QString::number(wide)));
+    auto* mark = bench.item(QStringLiteral("roomMark"));
+    QVERIFY(mark);
+    // Ein zweiter Takt derselben Zeile ändert denselben Raum.
+    run(QStringLiteral("slot=%1; makeRoom('under',{by:300})").arg(5 * Q));
+    QVERIFY(std::abs(gap(0) - wide - 3) < 0.05);
+    QCOMPARE(run(QStringLiteral("staffRooms.length")).toInt(), 1);
+    bench.shoot(QStringLiteral("room"));
+    // Ziehen macht ihn kleiner, ein Doppelklick entfernt ihn.
+    mark = bench.item(QStringLiteral("roomMark"));
+    const auto from = mark->mapToScene({9, mark->height() - 6}).toPoint();
+    const auto size = run(QStringLiteral("staffRooms[0].size")).toDouble();
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+    for (int i = 1; i <= 4; ++i)
+        QTest::mouseMove(window, from - QPoint(0, 6 * i));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, from - QPoint(0, 24));
+    QTRY_VERIFY(run(QStringLiteral("staffRooms[0].size")).toDouble() < size - 0.9);
+    mark = bench.item(QStringLiteral("roomMark"));
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, mark->mapToScene({9, 12}).toPoint());
+    QTRY_COMPARE(run(QStringLiteral("staffRooms.length")).toInt(), 0);
+    QVERIFY(std::abs(gap(0) - before) < 0.05);
+    // Genau so viel, auch weniger als üblich.
+    run(QStringLiteral("command('/raum genau 6'.slice(1))"));
+    QVERIFY(std::abs(gap(0) - 6) < 0.05);
+    run(QStringLiteral("command('raum genau')"));
+    QCOMPARE(run(QStringLiteral("staffRooms.length")).toInt(), 0);
+    // Ein Takt davor und kein Umbruch hier.
+    run(QStringLiteral("slot=0; perform('barBefore')"));
+    QCOMPARE(run(QStringLiteral("stateData.bars.length")).toInt(), 9);
+    QCOMPARE(run(QStringLiteral("eventAt(0,0,%1).pitches[0]").arg(4 * Q)).toInt(), 0);
+    // Ein Stimmentext gehört einem Instrument, ein Systemtext allen.
+    run(QStringLiteral("staff=1; slot=%1; editText('text')").arg(4 * Q));
+    auto* field = bench.item(QStringLiteral("textField"));
+    QVERIFY(field);
+    field->setProperty("text", QStringLiteral("Solo"));
+    QTest::keyClick(window, Qt::Key_Return);
+    const auto kinds = [&] {
+        return run(QStringLiteral("stateData.marks.filter(m=>['text','score'].includes(m.kind))"
+                                  ".map(m=>m.kind+m.staff+m.value).join()"))
+            .toString();
+    };
+    QCOMPARE(kinds(), QStringLiteral("text1Solo"));
+    const auto height = [&] {
+        return run(QStringLiteral("stateData.marks.find(m=>['text','score'].includes(m.kind))"
+                                  ".runs[0][2]"))
+            .toDouble();
+    };
+    const auto small = height();
+    run(QStringLiteral("editText('text')"));
+    bench.shoot(QStringLiteral("textkind"));
+    QVERIFY(bench.click(QStringLiteral("formatSystem")));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(kinds(), QStringLiteral("score0Solo"));
+    QVERIFY(height() > small);
+    bench.shoot(QStringLiteral("system"));
+    // Eine große Besetzung verkleinert die Noten und sagt es im Dialog.
+    QCOMPARE(bench.item(QStringLiteral("sizeFit")), nullptr);
+    QJsonArray many;
+    for (int i = 0; i < 30; ++i)
+        many.append(QStringLiteral("flute"));
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Orchester"},
+                {"ensemble", many}});
+    for (int staff = 0; staff < 30; ++staff)
+        for (int i = 0; i < 4; ++i)
+            bench.send({{"op", "insert"},
+                        {"staff", staff},
+                        {"slot", i * Q},
+                        {"pitch", -6},
+                        {"length", -2}});
+    for (int staff = 0; staff < 30; ++staff)
+        for (const auto* sign : {"ff", "<"})
+            bench.send({{"op", "expression"},
+                        {"staff", staff},
+                        {"slot", 0},
+                        {"end", *sign == '<' ? QJsonValue(2 * Q) : QJsonValue()},
+                        {"text", QLatin1String(sign)}});
+    run(QStringLiteral("send({op:'state',since:0})"));
+    QVERIFY(bench.show("pageDialog"));
+    bench.shoot(QStringLiteral("fit"));
+    QVERIFY(run(QStringLiteral("sheetPage.size<sheetPage.wish || sheetPage.wish<60")).toBool());
 }
 void QtBridgeIntegrationTest::turnsSignsOver() {
     Bench bench;

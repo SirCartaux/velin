@@ -44,6 +44,9 @@ struct View {
     events: Vec<String>,
     marks: Value,
     systems: Vec<velin_layout::System>,
+    /// Tiefste Linie einer Seite und was dem höchsten System auf ihr fehlt.
+    lowest: f64,
+    short: f64,
     end: usize,
 }
 
@@ -218,15 +221,17 @@ impl Editor {
             .unwrap_or_else(|e| json!({"error":e.to_string()}).to_string())
     }
     fn deliver(&mut self, since: Option<u64>, selection: &Value) -> Result<String> {
-        let frame = ensemble::frame(self.session.document(), &self.lens)?;
-        let reframed = frame != self.link.frame;
-        if reframed {
-            self.layout.clear();
-            self.link.bars.clear();
-            self.link.texts.clear();
-            self.link.events.clear();
-        }
-        let view = self.collect_in(&frame)?;
+        let mut reframed = false;
+        let (frame, view) = self.fitted(|e, frame| {
+            if *frame != e.link.frame || reframed {
+                reframed = true;
+                e.layout.clear();
+                e.link.bars.clear();
+                e.link.texts.clear();
+                e.link.events.clear();
+            }
+        })?;
+        let reframed = reframed || frame != self.link.frame;
         let moved = reframed || view.systems != self.link.systems;
         let mut state = self.head(&view);
         if !selection.is_null() {
@@ -318,18 +323,48 @@ impl Editor {
     /// Je Takt, ob er eine Zeile beginnt, und sein Wunsch.
     pub(super) fn rows(&mut self) -> Result<Vec<(bool, velin_layout::Wrap)>> {
         let endless = std::mem::replace(&mut self.lens.endless, false);
-        let flow = self.lens.flow.take();
+        let (flow, fit) = (self.lens.flow.take(), self.lens.fit);
         let view = self.collect();
         self.lens.endless = endless;
-        self.lens.flow = flow;
+        (self.lens.flow, self.lens.fit) = (flow, fit);
         self.layout.clear();
         self.link.frame = Value::Null;
         Ok(view?.bars.iter().map(|b| (b.0.first, b.0.wrap)).collect())
     }
     /// Ändert sich das Zeilenbild, beginnt die Übertragung von vorn.
     fn collect(&mut self) -> Result<View> {
+        Ok(self.fitted(|_, _| {})?.1)
+    }
+    /// Setzt das Stück so groß wie gewünscht, aber höchstens so, dass jedes
+    /// System mit allen Zeichen auf seine Seite passt. `prepare` läuft vor
+    /// jedem Versuch.
+    fn fitted(&mut self, mut prepare: impl FnMut(&mut Self, &Value)) -> Result<(Value, View)> {
+        let mut most = i64::MAX;
+        for _ in 0..6 {
+            let frame = ensemble::frame(self.session.document(), &self.lens)?;
+            prepare(self, &frame);
+            let view = self.collect_in(&frame)?;
+            let page = &frame["page"];
+            let now = page["size"].as_i64().unwrap_or(100);
+            let wished = page["wish"].as_i64().unwrap_or(now);
+            if self.lens.flow.is_some() {
+                self.lens.fit = None;
+                return Ok((frame, view));
+            }
+            // Was einmal nicht passte, wird nicht wieder versucht.
+            if view.short > 0. {
+                most = most.min(now - 1);
+            }
+            let own = place::fitting(page, view.lowest, view.short).min(most);
+            if own == now || own > now && now == wished {
+                return Ok((frame, view));
+            }
+            self.lens.fit = (own < wished).then_some(own);
+        }
         let frame = ensemble::frame(self.session.document(), &self.lens)?;
-        self.collect_in(&frame)
+        prepare(self, &frame);
+        let view = self.collect_in(&frame)?;
+        Ok((frame, view))
     }
     fn collect_in(&mut self, frame: &Value) -> Result<View> {
         // Köpfe auf der Nachbarzeile hängen vom Abstand der Zeilen ab, und
@@ -913,11 +948,15 @@ impl Editor {
         let ids: Vec<_> = score.measures.iter().map(|m| m.id()).collect();
         let rows = spaces.rows(&bars, &ids);
         let (above, tail) = frames.rows(&bars);
+        let own: Vec<_> = score.staves().map(Staff::id).collect();
+        let own: Vec<_> = shown.iter().map(|&line| own[line]).collect();
+        let rooms = spaces.rooms(&bars, &ids, &own);
         let room = velin_layout::Frames {
             above: &above,
             tail,
+            rooms: &rooms,
         };
-        let systems = sheet.stack(&usual, most, format.page, &rows, room);
+        let (systems, short) = sheet.stack(&usual, most, format.page, &rows, room);
         marks.extend(frames.draw(&bars, &sheet, &systems));
         for (&(bar, row, target), down) in &mut gaps {
             let lines = &systems[bars[bar].row].1;
@@ -934,6 +973,8 @@ impl Editor {
             events,
             marks: marks.into(),
             systems,
+            lowest: format.page.lowest,
+            short,
             end: grid.end(),
         };
         Ok((view, gaps))

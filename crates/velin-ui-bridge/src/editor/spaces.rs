@@ -16,6 +16,12 @@ enum Kind {
     Bar,
     /// Hundertstel eines Linienabstands über einem System.
     Row,
+    /// Mindestens so viel Raum unter einer Notenzeile.
+    Under,
+    /// Mindestens so viel Raum über einer Notenzeile.
+    Over,
+    /// Genau so viel Raum unter einer Notenzeile.
+    Exact,
 }
 impl Kind {
     const fn name(self) -> &'static str {
@@ -23,14 +29,21 @@ impl Kind {
             Self::Note => "space",
             Self::Bar => "stretch",
             Self::Row => "spacer",
+            Self::Under => "under",
+            Self::Over => "over",
+            Self::Exact => "exact",
         }
     }
     const fn range(self) -> (i32, i32) {
         match self {
             Self::Note => (0, 2000),
             Self::Bar => (-40, 300),
-            Self::Row => (0, 6000),
+            Self::Row | Self::Under | Self::Over | Self::Exact => (0, 6000),
         }
+    }
+    /// Gehört zu einer Zeile, nicht zum ganzen System.
+    const fn of_staff(self) -> bool {
+        matches!(self, Self::Under | Self::Over | Self::Exact)
     }
 }
 #[derive(Deserialize)]
@@ -52,9 +65,9 @@ impl Spaces {
         let all = place::placements(doc, lens).iter();
         let known = |p: &&Placement| {
             let kind = p.part.split('/').next().unwrap_or("");
-            ["space", "stretch", "spacer"].contains(&kind)
+            ["space", "stretch", "spacer", "under", "over", "exact"].contains(&kind)
         };
-        // Zwei der drei Arten wirken waagerecht, eine senkrecht.
+        // Jede Art wirkt nur waagerecht oder nur senkrecht.
         Self(
             all.filter(known)
                 .map(|p| (p.part.clone(), p.x + p.y))
@@ -86,6 +99,37 @@ impl Spaces {
         }
         rows
     }
+    /// Eigener Raum an den gezeigten Zeilen.
+    pub(super) fn rooms(
+        &self,
+        bars: &[velin_layout::Bar],
+        ids: &[ObjectId],
+        staves: &[ObjectId],
+    ) -> Vec<velin_layout::Room> {
+        let mut all: Vec<_> = self.0.iter().collect();
+        all.sort();
+        let read = |(name, size): (&String, &i32)| {
+            let mut parts = name.split('/');
+            let kind = parts.next()?;
+            if !["under", "over", "exact"].contains(&kind) {
+                return None;
+            }
+            let (bar, staff) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+            let bar = ids.iter().position(|id| *id == bar)?;
+            Some(velin_layout::Room {
+                row: bars.get(bar)?.row,
+                staff: staves.iter().position(|id| *id == staff)?,
+                above: kind == "over",
+                exact: kind == "exact",
+                size: f64::from(*size) / 100. * velin_layout::SPACE,
+            })
+        };
+        all.into_iter().filter_map(read).collect()
+    }
+}
+/// Beginn der Namen, unter denen ein Takt seinen Raum an Zeilen merkt.
+pub(super) fn names(bar: ObjectId) -> [String; 5] {
+    ["stretch", "spacer", "under", "over", "exact"].map(|kind| format!("{kind}/{bar}"))
 }
 pub(super) fn change(session: &mut DocumentSession, lens: &Lens, wish: &Room) -> Result<()> {
     let score = &session.document().scores[0];
@@ -107,28 +151,46 @@ pub(super) fn change(session: &mut DocumentSession, lens: &Lens, wish: &Room) ->
         own
     } else {
         // Der Raum über einem System hängt an einem einzigen Takt.
-        let to = if wish.kind == Kind::Row { from } else { to };
+        let single = wish.kind == Kind::Row || wish.kind.of_staff();
+        let to = if single { from } else { to };
         score.measures[from..=to].iter().map(|m| m.id()).collect()
     };
     if ids.is_empty() {
         return Err("Wähle zuerst eine Note.".into());
     }
+    let staff = match wish.kind.of_staff() {
+        true => {
+            let missing = "Diese Notenzeile gibt es nicht.";
+            format!("/{}", score.staff_at(wish.lane.staff).ok_or(missing)?.id())
+        }
+        false => String::new(),
+    };
     let now = Spaces::read(session.document(), lens);
     let (low, high) = wish.kind.range();
     let list: Vec<_> = ids
         .into_iter()
         .map(|id| {
-            let old = now.get(wish.kind, id);
+            let own = format!("{}/{id}{staff}", wish.kind.name());
+            let old = now.0.get(&own).copied().unwrap_or(0);
             let new = wish.to.unwrap_or(old.saturating_add(wish.by.unwrap_or(0)));
-            (format!("{}/{id}", wish.kind.name()), new.clamp(low, high))
+            (own, new.clamp(low, high))
         })
         .collect();
     place::edit(session, lens, "Abstand ändern", |view| {
-        view.placements
-            .retain(|p| list.iter().all(|(name, _)| *name != p.part));
+        // Unter einer Zeile gilt entweder ein Mindestraum oder ein genauer.
+        let other = |name: &str| match name.split_once('/') {
+            Some(("under", rest)) => format!("exact/{rest}"),
+            Some(("exact", rest)) => format!("under/{rest}"),
+            _ => String::new(),
+        };
+        let gone = |part: &str| {
+            let mut own = list.iter();
+            own.any(|(name, value)| part == name || *value != 0 && part == other(name))
+        };
+        view.placements.retain(|p| !gone(&p.part));
         let new = list.into_iter().filter(|(_, value)| *value != 0);
         view.placements.extend(new.map(|(part, value)| {
-            let down = wish.kind == Kind::Row;
+            let down = wish.kind == Kind::Row || wish.kind.of_staff();
             let (x, y) = if down { (0, value) } else { (value, 0) };
             Placement::new(part, x, y)
         }));

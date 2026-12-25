@@ -509,7 +509,11 @@ impl<'a> Part<'a> {
                 .iter()
                 .any(|t| t.name == "words" || t.name == "symbol")
         {
-            let name = if below { "Expression" } else { "StaffText" };
+            let name = match (below, node.attribute("system")) {
+                (_, Some("only-top")) => "SystemText",
+                (true, _) => "Expression",
+                _ => "StaffText",
+            };
             let text = marked(node, below);
             self.put(
                 staff,
@@ -1136,7 +1140,13 @@ pub(in crate::editor) fn export(document: &Document) -> Result<Written> {
     let nominal = |bar: usize| -> Result<i64> {
         Ok(TickGrid::ticks(score.measures[bar].nominal().duration())? as i64)
     };
-    let (pictures, pins) = pinned(document)?;
+    let (mut pictures, pins) = pinned(document)?;
+    let layout = layout::Written::new(document)?;
+    for file in &layout.files {
+        if !pictures.iter().any(|f| f.0 == file.0) {
+            pictures.push(file.clone());
+        }
+    }
     let list = source.child("part-list").ok_or("Die Stimmenliste fehlt.")?;
     let nodes: Vec<&Node> = source.all("part").collect();
     let (mut parts, mut staves) = (String::new(), String::new());
@@ -1168,10 +1178,14 @@ pub(in crate::editor) fn export(document: &Document) -> Result<Written> {
                     true => String::new(),
                     false => format!(" len=\"{}\"", reduced(full[bar])),
                 };
+                if id == 1 {
+                    staves += layout.before(bar);
+                }
                 staves += &format!("<Measure{long}>");
                 if id == 1 {
                     staves += &frame(node, measure, bar);
                 }
+                staves += layout.within(id - 1, bar);
                 let shape = score.measures[bar].right_barline();
                 for voice in 0..Lane::VOICES {
                     let has = writer.part.courses.get(&(staff, voice));
@@ -1215,6 +1229,9 @@ pub(in crate::editor) fn export(document: &Document) -> Result<Written> {
                 }
                 staves += "</Measure>";
             }
+            if id == 1 {
+                staves += layout.before(count);
+            }
             staves += "</Staff>";
         }
         first += writer.part.staves;
@@ -1242,8 +1259,9 @@ pub(in crate::editor) fn export(document: &Document) -> Result<Written> {
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<museScore version=\"4.70\">\
         <programVersion>4.7.8</programVersion><Score><Division>480</Division>{style}\
         <showInvisible>1</showInvisible><showUnprintable>1</showUnprintable>\
-        <showFrames>1</showFrames><showMargins>0</showMargins>{tags}{parts}{staves}</Score>\
-        </museScore>\n"
+        <showFrames>1</showFrames><showMargins>0</showMargins>{tags}{parts}{staves}{}</Score>\
+        </museScore>\n",
+        layout.locks
     );
     Ok((text, pictures))
 }
@@ -1390,6 +1408,14 @@ fn instrument(
             String::new()
         } else {
             format!("<lines>{lines}</lines>")
+        };
+        let apart = own.staves[staff].type_at(0).spacing();
+        let lines = match apart {
+            100 => lines,
+            _ => format!(
+                "{lines}<lineDistance>{:.2}</lineDistance>",
+                f64::from(apart) / 100.
+            ),
         };
         let brace = match (staff, part.staves) {
             (0, many) if many > 1 => format!(

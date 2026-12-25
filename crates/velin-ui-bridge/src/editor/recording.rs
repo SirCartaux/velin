@@ -116,6 +116,7 @@ impl Editor {
                 editor.edit(Request::Extend {
                     after: last - 1,
                     count: (end - bounds[last]).div_ceil(long),
+                    before: false,
                 })?;
             }
             if drums {
@@ -231,6 +232,7 @@ impl Editor {
             editor.edit(Request::Extend {
                 after: last - 1,
                 count,
+                before: false,
             })?;
         }
         Ok(editor.session.document().clone())

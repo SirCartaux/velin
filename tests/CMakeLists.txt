@@ -14,6 +14,7 @@ target_link_libraries(velin_qt_integration_test
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
+        Qt6::QuickTest
         Qt6::Test
         velin_qt_bridge
 )

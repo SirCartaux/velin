@@ -84,7 +84,8 @@ const doing = [
     ["byPush", "Einschieben statt überschreiben", "Eingabe", ""],
     ["lyric", "Liedtext", "Text", "L"],
     ["chord", "Akkordsymbol", "Text", "K"],
-    ["text", "Text an der Zeile", "Text", "Ctrl+T"],
+    ["text", "Stimmentext", "Text", "Ctrl+T"],
+    ["systemText", "Systemtext", "Text", "Ctrl+Alt+T"],
     ["mark", "Probenmarke", "Text", "M"],
     ["pizz", "Pizzicato", "Text", "", "text pizz."],
     ["arco", "Arco", "Text", "", "text arco"],
@@ -243,13 +244,24 @@ const doing = [
     ["dalsegno", "Dal segno", "Wiederholungen", "", "d.s."],
     ["dsfine", "D.S. al Fine", "Wiederholungen", "", "d.s. al fine"],
     ["dscoda", "D.S. al Coda", "Wiederholungen", "", "d.s. al coda"],
-    ["newLine", "Neue Zeile ab hier", "Takt und Form", "", "neue zeile"],
-    ["newPage", "Neue Seite ab hier", "Takt und Form", "", "neue seite"],
-    ["rowDown", "Takt in die nächste Zeile", "Takt und Form", ""],
-    ["rowUp", "Takt in die vorige Zeile", "Takt und Form", ""],
-    ["rowKeep", "Auswahl in einer Zeile halten", "Takt und Form", ""],
-    ["rowsLock", "Alle Zeilen festhalten", "Takt und Form", ""],
-    ["rowsFree", "Alle Umbrüche freigeben", "Takt und Form", ""],
+    ["newLine", "Neue Zeile ab hier", "Layout", "", "neue zeile"],
+    ["newPage", "Neue Seite ab hier", "Layout", "", "neue seite"],
+    ["newSection", "Neuer Satz ab hier", "Layout", ""],
+    ["rowKeep", "Auswahl in einer Zeile halten", "Layout", ""],
+    ["roomUnder", "Mindestraum unter der Zeile", "Layout", "", "raum unter"],
+    ["roomOver", "Mindestraum über der Zeile", "Layout", "", "raum oben"],
+    ["roomExact", "Genauer Raum unter der Zeile", "Layout", "", "raum genau"],
+    ["frameAbove", "Freier Raum als Rahmen", "Layout", ""],
+    ["frameBeside", "Lücke vor dem Takt", "Layout", ""],
+    ["frameText", "Textblock über der Zeile", "Layout", ""],
+    ["gripLegend", "Griffübersicht am Anfang", "Layout", "", "griffübersicht"],
+    ["rules", "Notenlinien ändern", "Layout", "", "notenlinien"],
+    ["barBefore", "Takt davor einfügen", "Layout", ""],
+    ["noBreak", "Hier nicht umbrechen", "Layout", ""],
+    ["rowDown", "Takt in die nächste Zeile", "Layout", ""],
+    ["rowUp", "Takt in die vorige Zeile", "Layout", ""],
+    ["rowsLock", "Alle Zeilen festhalten", "Layout", ""],
+    ["rowsFree", "Alle Umbrüche freigeben", "Layout", ""],
     ["barAdd", "Takt danach einfügen", "Takt und Form", ""],
     ["barsAppend", "Acht Takte anhängen", "Takt und Form", ""],
     ["barRemove", "Takte entfernen", "Takt und Form", ""],
@@ -257,14 +269,12 @@ const doing = [
     ["split", "Takt am Cursor teilen", "Takt und Form", "", "takt teilen"],
     ["join", "Mit dem nächsten Takt verbinden", "Takt und Form", "", "takte verbinden"],
     ["switch", "Instrument wechseln", "Takt und Form", "", "instrumentwechsel"],
-    ["rules", "Notenlinien ändern", "Takt und Form", "", "notenlinien"],
     ["tab", "Tabulatur zeigen", "Takt und Form", "", "tabulatur"],
     ["tabRhythm", "Tabulatur mit Rhythmus", "Takt und Form", "", "tabulatur rhythmus"],
     ["tabFrets", "Tabulatur nur mit Bünden", "Takt und Form", "", "tabulatur bünde"],
     ["strings", "Saiten und Kapodaster", "Werkzeuge", "", "saiten"],
     ["grip", "Griffbild", "Werkzeuge", "", "griff"],
     ["gripAll", "Griffe zu allen Akkordsymbolen", "Werkzeuge", "", "griffe"],
-    ["gripLegend", "Griffübersicht am Anfang", "Werkzeuge", "", "griffübersicht"],
 
     ["treble", "Violinschlüssel", "Schlüssel", "", "schlüssel violin", "\ue050"],
     ["treble8down", "Violinschlüssel, 8 tiefer", "Schlüssel", "", "schlüssel violin 8 tiefer", "\ue052"],
@@ -367,7 +377,7 @@ const all = doing.map(a => ({ id: a[0], name: a[1], group: a[2], key: a[3], go: 
     .concat(signs.map(s => ({ id: s[0], name: s[1], group: s[2], key: s[3], go: s[0], glyph: s[4], sign: true })))
 const byId = all.reduce((found, a) => { found[a.id] = a; return found }, {})
 // Gruppen, die als fertige Paletten erscheinen.
-const palettes = ["Schlüssel", "Tonarten", "Taktarten", "Vorzeichen", "Dynamik", "Artikulation", "Verzierungen", "Tempo", "Linien", "Taktstriche", "Wiederholungen", "Text", "Gitarre", "Takt und Form"]
+const palettes = ["Schlüssel", "Tonarten", "Taktarten", "Vorzeichen", "Dynamik", "Artikulation", "Verzierungen", "Tempo", "Linien", "Taktstriche", "Wiederholungen", "Text", "Gitarre", "Layout", "Takt und Form"]
 
 function matches(list, text) {
     const words = text.trim().toLowerCase().split(/\s+/).filter(w => w)
@@ -406,12 +416,12 @@ const help = [
     ["dynamik", "Dynamik und Gabeln", "piano forte crescendo laut leise lautstärke", ["Wähle eine Dynamik, darunter erscheint das Rädchen. Scrollen, Ziehen, ein Klick auf eine Stufe oder ⌥↑ und ⌥↓ stellen sie um.", "Eine Gabel aus der Palette reicht über die Auswahl und braucht keine Dynamik. An ihren Enden stehen blasse Vorschläge, ein Klick oder Drehen setzt sie fest.", "Zieh an den Punkten der Gabel, um sie zu verlängern oder zu kürzen. Eine Dynamik am Rand nimmt beim Ziehen zur Seite das Ende der Gabel mit.", "Im Befehlsfeld gehen auch mf, p < f oder cresc.", "Die Wiedergabe folgt der Dynamik. Zwischen zwei Stärken wächst oder fällt sie über die ganze Gabel.", "Doppelklick auf eine Gabel öffnet Neigung, Öffnung und Text."]],
     ["zeichen", "Artikulation und Verzierungen", "staccato akzent triller fermate palette symbol", ["⇧S setzt Staccato, ⇧N Tenuto, ⇧V Akzent, ⇧O Marcato. Alles Weitere steht in den Paletten und in den Eigenschaften.", "Ein Zeichen aus der Palette wirkt auf die Auswahl. Gezogen landet es dort, wo du es loslässt.", "Ein gewähltes Zeichen wird mit + und − größer oder kleiner."]],
     ["tempo", "Tempo", "allegro ritardando rallentando accelerando fermate atem prozent metronom schneller langsamer", ["Zum Beispiel tempo 96, tempo Allegro, poco rit. oder a tempo im Befehlsfeld.", "rit., rall., accel. und verwandte Worte tragen eine gestrichelte Linie. Ziehe ihre Enden, das blasse a tempo setzt ein Klick fest.", "Das Rädchen stellt das Tempo am Ende ein: scrollen, ziehen oder ⌥↑ und ⌥↓. Auto richtet sich nach dem Wort.", "Unter Eigenschaften steht die Wirkung in Prozent, ebenso die Dauer einer Fermate und die Sekunden eines Atemzeichens.", "Die Palette Tempo setzt Notenwert = Schläge ein. Tippe gleich die gewünschte Zahl.", "Das Übetempo oben ändert nur die Wiedergabe, nicht die Partitur."]],
-    ["text", "Liedtext und Texte", "singen silbe strophe text ausdruck probenmarke", ["L schreibt Liedtext unter die Noten. Leertaste geht zur nächsten Note, ein Bindestrich trennt Silben, ein Unterstrich dehnt.", "Liedtext aus LilyPond fügst du genauso ein, jeder Block wird eine Strophe. Der Befehl „liedtext lilypond“ kopiert den Text der gewählten Stimme in dieser Schreibweise.", "X setzt einen Text an die Zeile, M eine Probenmarke an den Takt."]],
+    ["text", "Liedtext und Texte", "singen silbe strophe text ausdruck probenmarke", ["L schreibt Liedtext unter die Noten. Leertaste geht zur nächsten Note, ein Bindestrich trennt Silben, ein Unterstrich dehnt.", "Liedtext aus LilyPond fügst du genauso ein, jeder Block wird eine Strophe. Der Befehl „liedtext lilypond“ kopiert den Text der gewählten Stimme in dieser Schreibweise.", "⌘T setzt einen Stimmentext. Er steht kursiv über dem gewählten Instrument und nur in dessen Auszug. M setzt eine Probenmarke an den Takt.", "⌥⌘T setzt einen Systemtext. Er gilt allen, steht fett und größer nur über der obersten Zeile und erscheint in jedem Auszug. Tab wechselt beim Schreiben zwischen beiden."]],
     ["akkorde", "Akkordsymbole", "harmonie changes griff", ["K öffnet die Eingabe über der Zeile, zum Beispiel Am7 oder C/E. Leertaste geht weiter.", "In den Eigenschaften lassen sich die Akkorde anhören oder als Noten ausschreiben."]],
     ["takte", "Takte und Taktarten", "taktstrich auftakt taktart einfügen löschen", ["Das Menü Takte unten rechts fügt Takte ein, entfernt, teilt und verbindet sie.", "Der Dialog der Taktart nimmt auch 7/8 2+2+3, 5/8 als 3+2/8 oder 9/4 frei.", "Darunter stehen Mensurzeichen wie Kreis und Halbkreis, getippt etwa 3/2 als o. Sie ändern nur das Bild.", "/mensurstriche zieht Taktstriche nur zwischen den Zeilen und schreibt gehaltene Töne als einen Wert darüber hinweg, /mensural setzt rautenförmige Köpfe.", "Nur eine Zeile kann im selben Dialog anders zählen als die übrigen, etwa 6/8 gegen 2/4. Die Taktstriche bleiben gemeinsam.", "auftakt 1/8 im Befehlsfeld verkürzt den ersten Takt.", "Reicht eine Note über den Taktstrich, teilt Vélin sie und bindet beide Teile."]],
     ["tonart", "Tonarten und Schlüssel", "vorzeichen kreuz be schlüssel", ["Die Tonart gilt ab dem gewählten Takt. Im Dialog wählst du, ob Noten bleiben oder mitwandern und ob nur ein Instrument betroffen ist.", "J schreibt eine Note enharmonisch um."]],
     ["form", "Wiederholungen und Sprünge", "klammer segno coda da capo", ["Wähle die Takte und schreibe wiederholung, klammer 1 oder segno ins Befehlsfeld. Die Wiedergabe folgt der Form.", "Eine unvollständige Form nennt die Wiedergabe mit dem Takt, an dem etwas fehlt."]],
-    ["seite", "Seite und Umbrüche", "layout papier rand umbruch abstand", ["Das Menü Seite unten rechts richtet Papier, Ränder, Notengröße und Abstände ein. neue zeile und neue seite setzen Umbrüche.", "Die Druckprobe zeigt, was auf dem Papier steht."]],
+    ["seite", "Seite und Umbrüche", "layout papier rand umbruch abstand", ["Das Menü Seite unten rechts richtet Papier, Ränder, Notengröße und Abstände ein. neue zeile und neue seite setzen Umbrüche.", "Die Palette Layout hält Zeilen zusammen, fügt Rahmen und Lücken ein und gibt einer Notenzeile Raum: mindestens so viel darunter oder darüber oder genau so viel. Ziehe an der blauen Marke, ein Doppelklick entfernt sie.", "Vélin hält Zeichen benachbarter Zeilen von selbst auseinander. Passt ein System nicht mehr auf die Seite, werden die Noten so viel kleiner wie nötig.", "Die Druckprobe zeigt, was auf dem Papier steht."]],
     ["auszuege", "Partitur und Auszüge", "stimme stimmen transponierend", ["Unten rechts wechselst du zwischen Partitur und Auszug. Beide zeigen dieselben Noten, jede Änderung gilt für beide.", "Lagen von Zeichen folgen der Partitur, bis du sie im Auszug verschiebst. K koppelt sie wieder."]],
     ["klang", "Wiedergabe und Mischer", "abspielen lautstärke panorama audio unit instrument effekt pizzicato dämpfer stimmung hertz instrumentenwechsel", ["Leertaste spielt ab der gewählten Note, noch einmal hält an. ⌥ Leertaste spielt dort weiter, wo die Pause begann.", "Ob das Bild mitläuft, am Rand springt oder stehen bleibt, wählst du im Menü der Wiedergabe.", "Im Mischer hat jedes Instrument Pegel, Panorama, Stumm, Solo, Effekte und auf Wunsch eine Audio Unit als Klang.", "Texte wie pizz., arco, con sord. oder senza sord. ändern den Klang ab ihrer Stelle. In den Eigenschaften lässt sich ihr Druck oder ihre Wirkung abschalten.", "instrumentwechsel Piccolo im Befehlsfeld wechselt das Instrument ab dem gewählten Takt. stimmung 442 stellt den Kammerton."]],
     ["schlagzeug", "Schlagzeug", "drums set pads", ["In einer Schlagzeugzeile setzen Buchstaben und Pads die Schläge. Das Set mit Tasten, Köpfen und Plätzen öffnet set im Befehlsfeld."]],
@@ -448,7 +458,7 @@ clef treble=schlüssel violin|clef alto=schlüssel alt|clef percussion=schlüsse
 new system=neue zeile|system break=neue zeile|new page=neue seite|page break=neue seite|lock systems=zeilen festhalten|release breaks=umbrüche freigeben
 picture=bild|frame=rahmen|text block end=textblock ende|text block=textblock|gap=lücke|movement end=satz ende|movement=satz
 print preview=druckprobe|print=drucken|running heads=kolumnentitel|running head=kolumnentitel|spacing=abstände
-space before=raum vor|space above=raum über|measure width=taktbreite|staff size=notengröße|margin=rand|paper=papier
+space before=raum vor|space above=raum über|space below staff=raum unter|space above staff=raum oben|exact space=raum genau|measure width=taktbreite|staff size=notengröße|margin=rand|paper=papier
 select chord=akkord wählen|select similar=ähnliche|similar=ähnliche|align=ausrichten|select all=alles wählen|filter off=filter aus
 details=angaben|about=angaben|parts=stimmen|template=vorlage|style=stil|versions=fassungen|page setup=seite einrichten
 focus=fokus|continuous=fortlaufend|flowing=fließend|pages stacked=seiten untereinander|pages side by side=seiten nebeneinander|spreads=doppelseiten
@@ -463,7 +473,7 @@ record pulse=aufnahme puls|record click=aufnahme klick|record count-in=aufnahme 
 target=ziel|go to=weiter bei|jump to=springe zu|repeat=wiederholung|ending=klammer|to coda=zur coda|no form=ohne form
 symbols=symbole|line none=linie ohne|line=linie|arrow=pfeil|no line=ohne linie
 staff only=zeile|close window=fenster schließen|lyrics for lilypond=liedtext lilypond|lyrics lilypond=liedtext lilypond|lyrics=liedtext|chords hear=akkorde hören|chords mute=akkorde stumm|chords write out=akkorde ausschreiben
-chord bracket=akkordklammer|chord=akkord|for all=alle|expression=ausdruck|mark=marke|rehearsal mark=marke|analysis=analyse|figured bass=generalbass
+chord bracket=akkordklammer|chord=akkord|for all=alle|system text=systemtext|staff text=stimmentext|expression=ausdruck|mark=marke|rehearsal mark=marke|analysis=analyse|figured bass=generalbass
 restore=wiederherstellen|backup=sicherung|transpose=transponieren|interval=intervall|voice=stimme|explode=verteilen|reduce=zusammenfassen
 score=partitur|sounding=klingend|written=geschrieben|part=auszug
 tablature rhythm=tabulatur rhythmus|tab rhythm=tabulatur rhythmus|tab frets=tabulatur bünde|octuplet=oktole|duplet=duole|triplet=triole|quadruplet=quartole|quintuplet=quintole|sextuplet=sextole|septuplet=septole|nonuplet=nonole

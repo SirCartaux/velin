@@ -5820,3 +5820,150 @@ fn a_level_reaches_one_staff() {
     let whole = loud(&e);
     assert!(whole[0] > plain[0] && whole[1] == alone[1]);
 }
+/// Abstandhalter wirken an einer Zeile: mindestens darunter oder darüber,
+/// oder genau, auch wenn die Seite sonst gefüllt wird.
+#[test]
+fn spacers_hold_the_room_of_one_staff() {
+    let mut e = new(12, "4/4", &["flute", "clarinet", "violin"]);
+    paging(&mut e, json!({"most":3}));
+    let lines = |e: &mut Editor, row: usize| -> Vec<f64> {
+        let state = state(e);
+        let own = state["systems"][row][1].as_array().unwrap().iter();
+        own.map(|y| y.as_f64().unwrap()).collect()
+    };
+    let gap = |lines: &[f64], staff: usize| (lines[staff + 1] - lines[staff]) / velin_layout::SPACE;
+    let old = lines(&mut e, 0);
+    let slot = 0;
+    let room = |e: &mut Editor, kind: &str, staff: usize, to: i32| {
+        ok(
+            e,
+            json!({"op":"room","kind":kind,"staff":staff,"voice":0,"slot":slot,"to":to}),
+        );
+        lines(e, 0)
+    };
+    // Der Raum zählt von Linie zu Linie, eine Zeile ist vier Abstände hoch.
+    let own = room(&mut e, "under", 0, 1500);
+    assert!((gap(&own, 0) - 19.).abs() < 1e-6);
+    assert!((gap(&own, 1) - gap(&old, 1)).abs() < 1e-6);
+    let own = room(&mut e, "over", 2, 1800);
+    assert!((gap(&own, 1) - 22.).abs() < 1e-6);
+    // Ein kleiner Mindestraum ändert nichts, ein genauer schon.
+    let own = room(&mut e, "under", 0, 100);
+    assert!((gap(&own, 0) - gap(&old, 0)).abs() < 1e-6);
+    let own = room(&mut e, "exact", 0, 400);
+    assert!((gap(&own, 0) - 8.).abs() < 1e-6);
+    let places = state(&mut e)["placements"].as_object().unwrap().clone();
+    assert!(places.keys().all(|name| !name.starts_with("under/")));
+    // Auch eine gefüllte Seite lässt den genauen Raum stehen.
+    paging(&mut e, json!({"spread":2}));
+    let own = lines(&mut e, 0);
+    assert!((gap(&own, 0) - 8.).abs() < 1e-6);
+    // Unter der letzten Zeile zählt der Raum bis zum nächsten System.
+    let foot = |e: &mut Editor| (lines(e, 1)[0] - lines(e, 0)[2]) / velin_layout::SPACE;
+    room(&mut e, "exact", 2, 900);
+    assert!((foot(&mut e) - 13.).abs() < 1e-6);
+    ok(&mut e, json!({"op":"undo"}));
+    room(&mut e, "under", 2, 3000);
+    assert!(foot(&mut e) >= 34. - 1e-6);
+    // Bereinigen nimmt alle zurück.
+    paging(&mut e, json!({"spread":0}));
+    ok(&mut e, json!({"op":"clean","class":"spaces"}));
+    assert_eq!(lines(&mut e, 0), old);
+}
+/// Ein Takt vor der Auswahl, auch vor dem allerersten.
+#[test]
+fn a_bar_goes_in_front() {
+    let mut e = new(4, "3/4", &["violoncello"]);
+    ok(
+        &mut e,
+        json!({"op":"key","first":0,"last":3,"text":"d-dur","notes":"keep"}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"insert","staff":0,"slot":0,"pitch":-7,"length":-2}),
+    );
+    let old = state(&mut e);
+    for (after, slot) in [(0, 3 * 5040), (2, 3 * 5040)] {
+        ok(
+            &mut e,
+            json!({"op":"extend","after":after,"count":1,"before":true}),
+        );
+        let now = state(&mut e);
+        assert_eq!(
+            now["bars"].as_array().unwrap().len(),
+            old["bars"].as_array().unwrap().len() + 1
+        );
+        if after == 0 {
+            assert_eq!(now["events"][0]["slot"], slot);
+        }
+        assert_eq!(now["bars"][0]["key_name"], old["bars"][0]["key_name"]);
+        assert_eq!(
+            now["frame"]["staves"][0]["clef"],
+            old["frame"]["staves"][0]["clef"]
+        );
+        ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(state(&mut e)["bars"], old["bars"]);
+    }
+}
+/// Dynamik, Gabeln und Fermaten einer Zeile bleiben frei von der nächsten,
+/// auch wenn eine große Besetzung die Seite sprengt. Zuerst schwindet leerer
+/// Raum, dann werden die Noten kleiner.
+#[test]
+fn signs_never_reach_into_the_next_staff() {
+    let dense = |count: usize, look: Value| {
+        let mut e = new(8, "4/4", &vec!["flute"; count]);
+        for staff in 0..count {
+            for (slot, pitch) in [(0, 9), (5040, -9), (10080, 8), (15120, -10)] {
+                let wish = json!({"op":"insert","staff":staff,"slot":slot,"pitch":pitch,
+                    "length":-2});
+                ok(&mut e, wish);
+            }
+            for (slot, end, text) in [
+                (0, None, "ff"),
+                (0, Some(10080), "<"),
+                (15120, None, "fermate"),
+            ] {
+                let wish = json!({"op":"expression","staff":staff,"slot":slot,"end":end,
+                    "text":text});
+                ok(&mut e, wish);
+            }
+        }
+        if !look.is_null() {
+            ok(&mut e, look);
+        }
+        let state = state(&mut e);
+        let lines = state["systems"][0][1].as_array().unwrap().iter();
+        let lines: Vec<f64> = lines.map(|y| y.as_f64().unwrap()).collect();
+        let gaps = lines.windows(2).map(|w| w[1] - w[0]);
+        (
+            gaps.fold(f64::MAX, f64::min),
+            lines[count - 1],
+            state["frame"]["page"].clone(),
+        )
+    };
+    let (wanted, ..) = dense(2, Value::Null);
+    for count in [4, 12, 20, 32] {
+        let (gap, last, page) = dense(count, Value::Null);
+        println!(
+            "{count}: {gap} {last} {} von {}",
+            page["size"], page["height"]
+        );
+        assert!(gap >= wanted - 1e-6, "{count}: {gap} statt {wanted}");
+        assert!(last < page["height"].as_f64().unwrap() - 84.);
+        assert_eq!(page["wish"], if count > 16 { 1600 / count } else { 100 });
+    }
+    // Ohne Seiten bleibt die gewünschte Größe.
+    let (gap, _, page) = dense(20, json!({"op":"lens","flow":1000}));
+    assert!(gap >= wanted - 1e-6);
+    assert_eq!(page["size"], page["wish"]);
+    // Leere Zeilen rücken zusammen, ehe die Noten kleiner werden.
+    let mut e = new(4, "4/4", &["flute"; 13]);
+    let own = state(&mut e);
+    assert_eq!(own["frame"]["page"]["size"], 100);
+    // Ein eigener Wunsch bleibt, wenn alles passt.
+    paging(&mut e, json!({"size":60}));
+    assert_eq!(state(&mut e)["frame"]["page"]["size"], 60);
+    // Eigenes Papier gilt genau.
+    let page = paging(&mut e, json!({"mm":[279.4, 431.8]}))["frame"]["page"].clone();
+    assert_eq!(page["mm"], json!([279.4, 431.8]));
+}

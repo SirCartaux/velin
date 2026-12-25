@@ -46,56 +46,74 @@ impl serde::Serialize for System {
 pub const FIRST: f64 = 205.;
 /// Üblicher Abstand zwischen zwei Systemen.
 const BETWEEN: f64 = 142.;
+/// So nah rücken zwei Mittellinien höchstens, wenn ein System die Seite füllt.
+const TIGHT: f64 = 80.;
 
 /// Raum der Rahmen über jedem System und unter dem letzten.
 #[derive(Clone, Copy, Default)]
 pub struct Frames<'a> {
     pub above: &'a [f64],
     pub tail: f64,
+    /// Eigener Raum an einzelnen Zeilen.
+    pub rooms: &'a [Room],
+}
+/// Eigener Raum an einer Zeile eines Systems, gemessen von ihrer äußeren
+/// Linie bis zur nächsten der Nachbarzeile.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    pub row: usize,
+    pub staff: usize,
+    /// Über der Zeile statt darunter.
+    pub above: bool,
+    /// Genau so viel, auch wenn sich Zeichen berühren. Sonst mindestens.
+    pub exact: bool,
+    pub size: f64,
 }
 /// Verteilt den freien Raum jeder Seite auf ihre Lücken, höchstens
 /// `page.most` je Lücke. `depths` nennt, wie weit Zeichen unter ein System
-/// hinausragen.
-fn fill(systems: &mut [System], depths: &[f64], page: Page) {
+/// hinausragen, `rigid` die Zeilen, über denen der Raum genau bleibt.
+fn fill(systems: &mut [System], depths: &[f64], rigid: &[(usize, usize)], page: Page) {
     let mut from = 0;
     while from < systems.len() {
         let own = systems[from].0;
         let count = systems[from..].iter().take_while(|s| s.0 == own).count();
-        let group = &mut systems[from..from + count];
-        let inner = |s: &System| {
-            let shown = s.1.len() - s.2.len();
-            if page.spread > 1 { shown.max(1) - 1 } else { 0 }
+        // Ob über einer sichtbaren Zeile Platz wachsen darf.
+        let grows = |row: usize, system: &System, staff: usize| {
+            let first = (0..staff).all(|s| system.2.contains(&s));
+            let inside = if first { row > from } else { page.spread > 1 };
+            inside && !system.2.contains(&staff) && !rigid.contains(&(row, staff))
         };
-        let gaps = count - 1 + group.iter().map(inner).sum::<usize>();
-        let last = group[count - 1].1.iter().copied().fold(0., f64::max);
-        let free = page.lowest - last - depths[from + count - 1];
+        let rows = from..from + count;
+        let gaps: usize = rows
+            .clone()
+            .map(|row| {
+                let own = &systems[row];
+                (0..own.1.len()).filter(|&s| grows(row, own, s)).count()
+            })
+            .sum();
+        let last = systems[from + count - 1].1.iter().copied();
+        let free = page.lowest - last.fold(0., f64::max) - depths[from + count - 1];
         if gaps > 0 && free > 0. {
             let step = (free / gaps as f64).min(page.most);
             let mut above = 0.;
-            for system in group {
-                let old = system.1.clone();
-                let hidden = system.2.clone();
-                let mut moved = Vec::with_capacity(old.len());
-                let mut first = true;
-                for (staff, y) in old.iter().enumerate() {
-                    if !hidden.contains(&staff) {
-                        if page.spread > 1 && !first {
-                            above += step;
-                        }
-                        first = false;
+            for row in rows {
+                let old = systems[row].clone();
+                let mut moved = Vec::with_capacity(old.1.len());
+                for (staff, y) in old.1.iter().enumerate() {
+                    if grows(row, &old, staff) {
+                        above += step;
                     }
                     moved.push(y + above);
                 }
                 // Ausgeblendete Zeilen nennen weiter die Lage ihrer Nachbarin.
-                for &staff in &hidden {
-                    let near = old.iter().enumerate();
-                    let mut near = near.filter(|(s, y)| **y == old[staff] && !hidden.contains(s));
+                for &staff in &old.2 {
+                    let near = old.1.iter().enumerate();
+                    let mut near = near.filter(|(s, y)| **y == old.1[staff] && !old.2.contains(s));
                     if let Some((host, _)) = near.next() {
                         moved[staff] = moved[host];
                     }
                 }
-                system.1 = moved;
-                above += step;
+                systems[row].1 = moved;
             }
         }
         from += count;
@@ -294,6 +312,8 @@ impl<'a> Sheet<'a> {
     /// sich Umrisse sonst berührten. `base` nennt die üblichen Mittellinien
     /// ab der ersten Zeile, `most` die höchste Zahl von Systemen je Seite und
     /// `spacers` weiteren Raum über den Systemen, `frames` den ihrer Rahmen.
+    /// Die zweite Angabe sagt, wie viel dem höchsten System auf seiner Seite
+    /// fehlt. Unter null bleibt so viel übrig.
     #[must_use]
     pub fn stack(
         &self,
@@ -302,7 +322,7 @@ impl<'a> Sheet<'a> {
         page: Page,
         spacers: &[f64],
         frames: Frames<'_>,
-    ) -> Vec<System> {
+    ) -> (Vec<System>, f64) {
         let lowest = page.lowest;
         // Kleinster Abstand zweier Zeilen, damit sich nichts berührt.
         let apart = |lower: &[(f64, f64, f64)], upper: &[(f64, f64, f64)]| {
@@ -319,6 +339,26 @@ impl<'a> Sheet<'a> {
             }
             (need + SPACE).ceil()
         };
+        // Wunsch zwischen zwei Mittellinien: mindestens und genau.
+        let wished = |upper: (usize, usize), lower: (usize, usize)| {
+            let lines = self.half(upper.1, upper.0, false) + self.half(lower.1, lower.0, true);
+            let (mut least, mut exact) = (0_f64, None::<f64>);
+            for room in frames.rooms {
+                let at = (room.row, room.staff);
+                if at != if room.above { lower } else { upper } {
+                    continue;
+                }
+                if room.exact {
+                    exact = Some(room.size + lines);
+                } else {
+                    least = least.max(room.size + lines);
+                }
+            }
+            (least, exact)
+        };
+        let mut rigid = Vec::new();
+        let mut short = f64::MIN;
+        let mut foot_before = 0;
         let count = base.len();
         let rows = self.bars.last().map_or(0, |b| b.row + 1);
         let mut systems: Vec<System> = Vec::with_capacity(rows);
@@ -330,26 +370,22 @@ impl<'a> Sheet<'a> {
             let bottoms: Vec<_> = (0..count).map(|s| self.outline(s, row, false)).collect();
             let shown: Vec<_> = (0..count).filter(|&s| !self.is_hidden(s, row)).collect();
             let (head, foot) = (shown[0], shown[shown.len() - 1]);
-            let mut lines = vec![0.; count];
+            // Je sichtbarer Zeile ihr Abstand zur vorigen und der kleinste.
+            let mut gaps = Vec::with_capacity(shown.len());
             for pair in shown.windows(2) {
                 let usual = base[pair[1]] - base[pair[1] - 1];
-                let gap = usual.max(apart(&bottoms[pair[0]], &tops[pair[1]]));
-                lines[pair[1]] = lines[pair[0]] + gap;
-            }
-            for staff in 0..count {
-                lines[staff] = lines[self.host(staff, row)];
+                let (least, exact) = wished((row, pair[0]), (row, pair[1]));
+                rigid.extend(exact.map(|_| (row, pair[1])));
+                gaps.push(match exact {
+                    Some(exact) => (exact, exact),
+                    None => {
+                        let need = apart(&bottoms[pair[0]], &tops[pair[1]]).max(least);
+                        (usual.max(need), need.max(TIGHT).min(usual.max(need)))
+                    }
+                });
             }
             let wish = self.bars.iter().find(|b| b.row == row).map(|b| b.wrap);
             let forced = !page.endless && wish == Some(Wrap::Page);
-            let room = lowest - FIRST - page.head;
-            let height = lines[count - 1];
-            if height > room {
-                // Eine zu hohe Akkolade bleibt vollständig auf der Seite.
-                for line in &mut lines {
-                    *line *= room / height;
-                }
-            }
-            let height = lines[count - 1];
             let reach =
                 |list: &[(f64, f64, f64)]| list.iter().map(|o| o.2.abs()).fold(0., f64::max);
             let above = (reach(&tops[head]) - 62.).max(0.).ceil();
@@ -360,8 +396,35 @@ impl<'a> Sheet<'a> {
                 (reach(&bottoms[foot]) - 90.).max(0.)
             };
             let frame = frames.above.get(row).copied().unwrap_or(0.);
+            // Neben Kopf, Rahmen und ausladenden Zeichen bleibt so viel Platz.
+            let room = lowest - FIRST - page.head - above - extra - frame.min(0.4 * lowest);
+            let wide: f64 = gaps.iter().map(|g| g.0).sum();
+            let narrow: f64 = gaps.iter().map(|g| g.1).sum();
+            short = short.max(narrow - room);
+            if wide > room {
+                // Zuerst schwindet nur leerer Raum. Reicht das nicht, bleibt
+                // das System trotzdem vollständig auf der Seite.
+                let part = ((wide - room) / (wide - narrow).max(1e-9)).min(1.);
+                let squeeze = (room / narrow.max(1e-9)).clamp(0.2, 1.);
+                for (gap, least) in &mut gaps {
+                    *gap = (*gap - (*gap - *least) * part) * squeeze;
+                }
+            }
+            let mut lines = vec![0.; count];
+            for (pair, (gap, _)) in shown.windows(2).zip(&gaps) {
+                lines[pair[1]] = lines[pair[0]] + gap;
+            }
+            for staff in 0..count {
+                lines[staff] = lines[self.host(staff, row)];
+            }
+            let height = lines[count - 1];
             let next = systems.last().map(|s| {
                 let last = s.1[count - 1];
+                let (least, exact) = wished((row - 1, foot_before), (row, head));
+                if let Some(exact) = exact.filter(|_| frame == 0.) {
+                    rigid.push((row, head));
+                    return last + exact;
+                }
                 let extra = spacers.get(row).copied().unwrap_or(0.);
                 let usual = BETWEEN.max(apart(&below, &tops[head]) + 1.5 * SPACE);
                 // Ein Rahmen steht frei zwischen beiden Systemen.
@@ -369,7 +432,7 @@ impl<'a> Sheet<'a> {
                     true => self.clear(row - 1, false).1 + frame + self.clear(row, true).1,
                     false => 0.,
                 };
-                last + (usual.max(between) + extra).ceil()
+                last + (usual.max(between).max(least) + extra).ceil()
             });
             let top = match next {
                 Some(top) if !forced && used < most && top + height + extra <= lowest => top,
@@ -386,11 +449,12 @@ impl<'a> Sheet<'a> {
             systems.push(System(sheet, lines, gone));
             depths.push(extra);
             below.clone_from(&bottoms[foot]);
+            foot_before = foot;
         }
         if page.spread > 0 && !page.endless {
-            fill(&mut systems, &depths, page);
+            fill(&mut systems, &depths, &rigid, page);
         }
-        systems
+        (systems, short)
     }
     /// Äußerste sichtbare Zeile eines Systems und wie weit ihre Zeichen von
     /// der Mittellinie reichen, samt etwas Luft.

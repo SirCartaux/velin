@@ -1007,6 +1007,16 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - **Geprüft:** `drawsItsSigns` misst jede Zeichnung, `stampsEveryPaletteItem` löst jeden Paletteneintrag aus. Sieben Einträge brauchen einen Akkord, ein Pedal, eine Tabulatur oder Ähnliches und nennen den Grund.
 - **Zeichnungen:** Eigene Arbeit, keine übernommenen Symbole.
 
+## DEC-0121: Systeme werden nie über ihre Zeichen hinweg gestaucht
+
+Ein System, das höher ist als seine Seite, wurde bisher gleichmäßig zusammengeschoben. Ab etwa zwölf Zeilen ragten dadurch Dynamik, Gabeln und Fermaten in die Nachbarzeile. Jetzt schwindet zuerst nur leerer Raum bis auf den Platz, den die Zeichen brauchen. Reicht das nicht, sinkt die Notengröße der Ansicht in festen Stufen, bis das höchste System passt. Die gewünschte Größe bleibt gespeichert, der Dialog Seite nennt die tatsächliche. Fortlaufende und fließende Ansicht behalten die Wunschgröße.
+
+Raum an einer Notenzeile ist eine Lage der Sicht (`under`, `over`, `exact` je Takt und Zeile) wie der Raum über einem System. Ein genauer Raum darf enger sein als üblich und Zeichen berühren lassen, weil er ausdrücklich gewünscht ist. Er wird beim Verteilen auf der Seite nicht verändert.
+
+Layoutangaben aus MuseScore 3 und 4 werden übernommen und wieder geschrieben: Umbrüche, Abschnitte, Zeilensperren, Abstandhalter, Taktbreite, Rahmen, Zeilenabstand und Wechsel der Notenlinien. Eigene Papiermaße bleiben erhalten.
+
+Systemtext wird in MusicXML mit `system="only-top"` und in MuseScore als `SystemText` geschrieben und bleibt beim Lesen Systemtext.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

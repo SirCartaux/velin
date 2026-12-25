@@ -42,6 +42,8 @@ pub(super) struct Break {
 pub(super) struct Paging {
     /// Name aus `PAPERS`.
     paper: Option<String>,
+    /// Eigenes Format in Millimetern.
+    mm: Option<[f64; 2]>,
     /// Notengröße in Prozent.
     size: Option<i64>,
     /// Seitenrand in Millimetern.
@@ -102,6 +104,16 @@ pub(super) struct Count {
     counted: Option<bool>,
     /// Neue Zahl dieses Takts, 0 setzt die Zählung wieder fort.
     from: Option<u32>,
+}
+/// Größte Notengröße, mit der ein System nichts mehr vermisst. `size` gilt
+/// jetzt, `lowest` ist seine tiefste Linie und `short`, was ihm fehlt. Grobe
+/// Stufen halten das Bild beim Schreiben ruhig.
+pub(super) fn fitting(page: &Value, lowest: f64, short: f64) -> i64 {
+    let number = |v: &Value| v.as_f64().unwrap_or(0.);
+    let size = number(&page["size"]);
+    let own = (lowest + 84.) * size / (lowest + short + 84.).max(1.);
+    let step = if own < 40. { 2. } else { 5. };
+    ((own / step).floor() * step).clamp(16., 200.) as i64
 }
 /// Papier mit diesen Maßen in Millimetern, auf zwei genau.
 pub(super) fn paper(wide: f64, high: f64) -> Option<&'static str> {
@@ -446,6 +458,8 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         true => usual,
         false => number(own, SIZE, usual).clamp(50, 200),
     };
+    let wished = size;
+    let size = lens.fit.map_or(size, |fit| size.min(fit));
     let margin = number(own, MARGIN, 15).clamp(5, 40);
     let every = number(own, EVERY, 0).clamp(-1, 100);
     let bare = number(own, BARE, 0) == 1;
@@ -489,7 +503,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     };
     let state = json!({
         "width": width, "height": units(high), "right": page.right, "mm": [wide, high],
-        "paper": paper.name, "size": size, "margin": margin, "every": every, "bare": u8::from(bare),
+        "paper": paper.name, "size": size, "wish": wished, "margin": margin, "every": every, "bare": u8::from(bare),
         "ahead": number(own, AHEAD, 1).clamp(0, 1),
         "sparing": number(own, SPARING, 0), "face": face,
         "weight": number(own, WEIGHT, 100).clamp(50, 200),
@@ -524,6 +538,13 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             let (name, wide, high) = known.ok_or("Dieses Papierformat gibt es nicht.")?;
             let mm = |tenths| Rational64::new(tenths, 10);
             view.paper = Paper::new(*name, mm(*wide)?, mm(*high)?);
+        }
+        if let Some([wide, high]) = wish.mm {
+            if ![wide, high].iter().all(|mm| (90. ..=1200.).contains(mm)) {
+                return Err("Eine Seite misst 90 bis 1200 Millimeter.".into());
+            }
+            let mm = |mm: f64| Rational64::new((mm * 10.).round() as i64, 10);
+            view.paper = Paper::new("Eigenes Format", mm(wide)?, mm(high)?);
         }
         let ranges = [
             (SIZE, wish.size, 50..=200),
@@ -730,6 +751,14 @@ pub(super) fn wishes(doc: &Document) -> std::collections::HashMap<usize, ViewBre
             Some((bar, b.kind))
         });
     bars.collect()
+}
+/// Takte, die in der Partitur bei ihrem Vorgänger bleiben.
+pub(super) fn kept(doc: &Document) -> Vec<usize> {
+    let view = master(doc).map(|i| &doc.views[i]);
+    let all = view.into_iter().flat_map(|v| &v.local_breaks);
+    let all = all.filter(|b| b.kind == ViewBreakKind::Keep);
+    all.filter_map(|b| doc.scores[0].measure_index(b.anchor.measure_id()?))
+        .collect()
 }
 /// Takte, vor denen die Ansicht einen Umbruch wünscht.
 pub(super) fn broken(doc: &Document, lens: &Lens) -> Vec<usize> {

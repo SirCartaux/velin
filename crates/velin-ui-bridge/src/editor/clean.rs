@@ -59,7 +59,13 @@ fn owners(score: &Score, grid: &TickGrid<'_>, params: Params) -> Result<Vec<Stri
         bars.flat_map(|m| m.voices.voices.iter().flatten())
     };
     if params.class == Class::Spaces {
-        return Ok(events().map(|e| format!("space/{}", e.id())).collect());
+        let staves: Vec<_> = score.staves().map(Staff::id).collect();
+        let mut names: Vec<_> = events().map(|e| format!("space/{}", e.id())).collect();
+        for name in ids.iter().flat_map(|bar| super::spaces::names(*bar)) {
+            names.extend(staves.iter().map(|staff| format!("{name}/{staff}")));
+            names.push(name);
+        }
+        return Ok(names);
     }
     let mut heads = std::collections::HashSet::new();
     for event in events() {

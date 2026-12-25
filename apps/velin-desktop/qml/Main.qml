@@ -490,11 +490,11 @@ Window {
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
-            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
+            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
             pageBack:()=>turnPage(-1),pageNext:()=>turnPage(1),zoomIn:()=>changeZoom(0.1),zoomOut:()=>changeZoom(-0.1),zoomFull:()=>fit("100"),restsTogether:()=>{restsSingle=!restsSingle;look(frame.part,frame.written)},
-            rowDown:()=>shiftBar(true),rowUp:()=>shiftBar(false),rowKeep:keepTogether,rowsLock:()=>send({op:"lock",on:true}),rowsFree:()=>send({op:"lock",on:false}),
+            rowDown:()=>shiftBar(true),rowUp:()=>shiftBar(false),rowKeep:keepTogether,newSection:()=>addMovement(""),frameAbove:()=>addFrame({kind:"above"}),frameBeside:()=>addFrame({kind:"beside"}),frameText:()=>addFrame({kind:"text"}),barBefore:()=>insertBars(barOf(slot),1,true),noBreak:()=>breakAt("keep"),rowsLock:()=>send({op:"lock",on:true}),rowsFree:()=>send({op:"lock",on:false}),
             barAdd:()=>insertBars(barOf(slot),1),barsAppend:()=>insertBars(stateData.bars.length-1,8),barRemove:removeBars,barEmpty:emptyBars,pasteDouble:()=>pasteNotes(1),pasteHalf:()=>pasteNotes(-1),
             properties:toggleProperties,palettes:()=>{palettesOpen=!palettesOpen},mixer:()=>{mixerOpen=!mixerOpen},pages:()=>{pagesOpen=!pagesOpen},timeline:()=>{timeOpen=!timeOpen},piano:()=>{pianoOpen=!pianoOpen},braille:openBraille,ensemble:()=>ensembleDialog.open(),about:()=>aboutDialog.open(),page:()=>pageDialog.open(),animation:()=>{reduce=!reduce},theme:()=>{scheme=dark ? "light":"dark"},full:toggleFull
         }[id]
@@ -1514,10 +1514,39 @@ Window {
         if(own){choosePart("mark/"+own.id);linePanel.open()}
     }
     // Raum vor der Note, Breite der Takte oder Raum über dem System.
-    function makeRoom(kind,wish) { return send(Object.assign({op:"room",kind:kind,staff:staff,voice:voice,slot:slot,last:rangeEnd>slot ? rangeEnd:null},wish)) }
+    // Raum unter oder über einer Notenzeile, in Linienabständen.
+    readonly property var staffRooms: {
+        const found=[]
+        for(const name of Object.keys(stateData.placements || {})){
+            const own=name.split("/")
+            if(!["under","over","exact"].includes(own[0]))continue
+            const bar=stateData.bars.findIndex(b=>b.id===own[1]), line=frame.staves.findIndex(s=>s.id===own[2])
+            if(bar>=0 && line>=0)found.push({name:name,kind:own[0],bar:bar,staff:line,row:stateData.bars[bar].row,size:stateData.placements[name][1]/100})
+        }
+        return found
+    }
+    // Alle Takte einer Zeile teilen sich ihren Raum.
+    function roomOf(kind) {
+        const row=currentBar ? currentBar.row:-1
+        if(kind==="row")return stateData.bars.map((b,i)=>({bar:i,row:b.row,size:(stateData.placements["spacer/"+b.id] || [0,0])[1]/100})).filter(b=>b.row===row && b.size).sort((a,b)=>b.size-a.size)[0] || null
+        return staffRooms.find(r=>r.kind===kind && r.row===row && r.staff===staff) || null
+    }
+    // Der Raum, den die Zeile zur nächsten sichtbaren gerade hat.
+    function gapNow(over) {
+        const place=placeOf(rowOf(slot)), by=over ? -1:1
+        let next=staff+by
+        while(place.hidden.includes(next))next+=by
+        return next<0 || next>=place.lines.length ? 8:Math.max(0,Math.round(Math.abs(place.lines[next]-place.lines[staff])*3/28-4))
+    }
+    function makeRoom(kind,wish) {
+        const own=["note","bar"].includes(kind) ? null:roomOf(kind)
+        // Ein neuer Raum beginnt beim jetzigen, damit der erste Schritt schon wirkt.
+        if(!own && wish.by && ["under","over","exact"].includes(kind))wish={to:100*gapNow(kind==="over")+wish.by}
+        return send(Object.assign({op:"room",kind:kind,staff:staff,voice:voice,slot:own ? barStart(own.bar):slot,last:!own && rangeEnd>slot ? rangeEnd:null},wish))
+    }
     readonly property var roomNow: ({note:selected ? (selected.room || 0)/100:0,
         bar:100+((stateData.placements["stretch/"+(currentBar ? currentBar.id:"")] || [0])[0]),
-        row:currentBar ? Math.max(0,...stateData.bars.filter(b=>b.row===currentBar.row).map(b=>(stateData.placements["spacer/"+b.id] || [0,0])[1]))/100:0})
+        row:(roomOf("row") || {size:0}).size,under:(roomOf("under") || {size:0}).size,over:(roomOf("over") || {size:0}).size,exact:(roomOf("exact") || {size:0}).size})
     function sign(text) {
         if(many){
             // Ein Bogen verbindet auch zwei Noten verschiedener Zeilen oder Stimmen.
@@ -2518,6 +2547,7 @@ Window {
     Shortcut { enabled: root.scoreKeys && root.keeps("trade"); sequence: "Ctrl+Shift+V"; onActivated: root.tradeNotes() }
     Shortcut { enabled: root.scoreKeys && root.keeps("trim"); sequence: "Ctrl+Shift+X"; onActivated: root.trimTime() }
     Shortcut { enabled: root.scoreKeys && root.keeps("text"); sequence: "Ctrl+T"; onActivated: root.editText("text") }
+    Shortcut { enabled: root.scoreKeys && root.keeps("systemText"); sequence: "Ctrl+Alt+T"; onActivated: root.editText("score") }
     Shortcut { enabled: root.scoreKeys && root.keeps("transpose"); sequences: ["Ctrl+Shift+T"]; onActivated: root.editTranspose() }
     Item {
         Repeater {
@@ -2560,9 +2590,10 @@ Window {
         }
     }
 
-    function insertBars(after,count) {
-        if(!send({op:"extend",after:after,count:count}))return false
-        slot=barStart(after+1)
+    // Der Cursor steht danach im ersten neuen Takt.
+    function insertBars(at,count,before) {
+        if(!send(Object.assign({op:"extend",after:at,count:count},before ? {before:true}:{})))return false
+        slot=barStart(at+(before ? 0:1))
         Qt.callLater(keepVisible)
         return true
     }
@@ -3658,7 +3689,7 @@ Window {
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
-        property var own: ({value:"",pause:3,numbers:true,names:true,bar:1})
+        property var own: ({value:"",pause:3,numbers:true,names:true,titled:true,bar:1})
         readonly property var now: root.partMark && root.partMark.kind==="movement" ? root.partMark:null
         onNowChanged: if(now)own=now
         onOpened: {if(now)own=now;root.warning="";movementTitle.text=own.value;movementTitle.forceActiveFocus();movementTitle.selectAll()}
@@ -3684,6 +3715,7 @@ Window {
                 spacing: 2
                 Tool { objectName:"movementNumbers"; text:qsTr("Ab Takt 1"); hint:qsTr("Die Taktzahlen beginnen neu"); chosen:movementPanel.own.numbers; onClicked:movementPanel.change({numbers:!movementPanel.own.numbers}) }
                 Tool { text:qsTr("Volle Namen"); hint:qsTr("Die erste Zeile nennt die Instrumente wieder ganz"); chosen:movementPanel.own.names; onClicked:movementPanel.change({names:!movementPanel.own.names}) }
+                Tool { objectName:"movementTitled"; text:qsTr("Titel zeigen"); hint:qsTr("Der Titel steht über der ersten Zeile des Satzes"); chosen:!!movementPanel.own.titled; onClicked:movementPanel.change({titled:!movementPanel.own.titled}) }
             }
             Text { visible:!!root.warning; width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:qsTr(root.warning) }
         }
@@ -5168,7 +5200,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         onClosed: {tab=0;area.forceActiveFocus()}
         readonly property var names: ["A4",qsTr("A4 quer"),"A3",qsTr("A3 quer"),"A5",qsTr("Letter"),qsTr("Letter quer"),"B4"]
         function step(key,by) {
-            const now=root.sheetPage[key]
+            const now=key==="size" ? root.sheetPage.wish:root.sheetPage[key]
             root.send(Object.assign({op:"paging"},{[key]:now+by}))
         }
         function storeHeads() {
@@ -5206,7 +5238,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             spacing: 4
             Text { width:200; height:32; verticalAlignment:Text.AlignVCenter; text:modelData.name; color:root.ink; font.pixelSize:14 }
             Tool { objectName:modelData.key+"Less"; text:"−"; hint:root.fill(qsTr("%1 verkleinern"),modelData.name); onClicked:pageDialog.step(modelData.key,-modelData.by) }
-            Text { width:64; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:root.sheetPage[modelData.key]+modelData.unit; color:root.ink; font.pixelSize:14 }
+            Text { width:64; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:root.sheetPage[modelData.key==="size" ? "wish":modelData.key]+modelData.unit; color:root.ink; font.pixelSize:14 }
             Tool { objectName:modelData.key+"More"; text:"+"; hint:root.fill(qsTr("%1 vergrößern"),modelData.name); onClicked:pageDialog.step(modelData.key,modelData.by) }
         }
         component Rule: Row {
@@ -5266,6 +5298,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Repeater {
                     model: [{key:"size",name:qsTr("Notengröße"),unit:" %",by:5},{key:"margin",name:root.sheetPage.mirror ? qsTr("Rand innen"):qsTr("Rand links"),unit:" mm",by:1},{key:"outer",name:root.sheetPage.mirror ? qsTr("Rand außen"):qsTr("Rand rechts"),unit:" mm",by:1},{key:"weight",name:qsTr("Linienstärke"),unit:" %",by:10}]
                     delegate: Amount {}
+                }
+                Text {
+                    objectName:"sizeFit"; width:420; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12
+                    visible:root.sheetPage.size<root.sheetPage.wish
+                    text:root.fill(qsTr("Damit das größte System auf die Seite passt, sind es jetzt %1 %. Größeres Papier schafft Platz."),root.sheetPage.size)
                 }
                 Repeater {
                     model: [{key:"mirror",name:qsTr("Satz","Seite"),all:[[qsTr("einseitig"),0],[qsTr("beidseitig"),1]]},{key:"face",name:qsTr("Schrift"),all:[[qsTr("mit Serifen"),0],[qsTr("Grotesk"),1]]}]
@@ -6316,10 +6353,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         if(input==="drucken"){commands.close();Qt.callLater(printDialog.open);return}
         if(input==="kolumnentitel" || input==="abstände"){commands.close();Qt.callLater(pageDialog.showTab,input==="abstände" ? 1:2);return}
         // Eigener Raum in Linienabständen oder Prozent, ohne Zahl zurück auf üblich.
-        const room=input.match(/^(raum vor|raum über|taktbreite)(?: +([+-]?)([0-9]+(?:[.,][0-9])?) *%?)?$/)
+        const room=input.match(/^(raum vor|raum über|raum oben|raum unter|raum genau|taktbreite)(?: +([+-]?)([0-9]+(?:[.,][0-9])?) *%?)?$/)
         if(room){
-            const kind={"raum vor":"note","raum über":"row",taktbreite:"bar"}[room[1]], value=Math.round(parseFloat((room[3] || "0").replace(",","."))*(kind==="bar" ? 1:100))
-            const wish=room[2] ? {by:room[2]==="-" ? -value:value}:{to:kind==="bar" && room[3] ? value-100:value}
+            const kind={"raum vor":"note","raum über":"row","raum oben":"over","raum unter":"under","raum genau":"exact",taktbreite:"bar"}[room[1]], value=Math.round(parseFloat((room[3] || "0").replace(",","."))*(kind==="bar" ? 1:100))
+            const fresh=!room[3] && ["under","over","exact"].includes(kind)
+            const wish=fresh ? (roomOf(kind) ? {to:0}:{by:kind==="exact" ? 1:200}):room[2] ? {by:room[2]==="-" ? -value:value}:{to:kind==="bar" && room[3] ? value-100:value}
             if(makeRoom(kind,wish))commands.close()
             return
         }
@@ -6442,9 +6480,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             warning=reply.error || qsTr("Liedtext für LilyPond kopiert.")
             return
         }
-        const written=text.trim().match(/^(liedtext|akkord|text|alle|ausdruck|marke|analyse|stufe|generalbass)(?: +([\s\S]+))?$/i)
+        const written=text.trim().match(/^(liedtext|akkord|text|stimmentext|systemtext|alle|ausdruck|marke|analyse|stufe|generalbass)(?: +([\s\S]+))?$/i)
         if(written){
-            const kind={liedtext:"lyric",akkord:"chord",text:"text",alle:"score",ausdruck:"expression",marke:"mark",analyse:"analysis",stufe:"analysis",generalbass:"figures"}[written[1].toLowerCase()]
+            const kind={liedtext:"lyric",akkord:"chord",text:"text",stimmentext:"text",systemtext:"score",alle:"score",ausdruck:"expression",marke:"mark",analyse:"analysis",stufe:"analysis",generalbass:"figures"}[written[1].toLowerCase()]
             if(kind==="mark" && !written[2])toggleMark()
             else if(!written[2]){commands.close();Qt.callLater(root.editText,kind);return}
             else if(kind==="lyric"){if(!send({op:"lyrics",staff:staff,voice:voice,slot:signed ? signed.slot:slot,text:written[2]}))return}
@@ -7616,7 +7654,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Text { text:qsTr("Abstand"); color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Repeater {
-                model: [{kind:"note",name:qsTr("Vor der Note"),by:50,unit:" sp",hint:qsTr("Raum vor der Note (/raum vor 2)")},{kind:"bar",name:qsTr("Taktbreite"),by:10,unit:" %",hint:qsTr("Breite des Takts (/taktbreite 120)")},{kind:"row",name:qsTr("Über dem System"),by:100,unit:" sp",hint:qsTr("Mindestens so viel mehr Raum über dieser Zeile (/raum über 3)")}]
+                model: [{kind:"note",name:qsTr("Vor der Note"),by:50,unit:" sp",hint:qsTr("Raum vor der Note (/raum vor 2)")},{kind:"bar",name:qsTr("Taktbreite"),by:10,unit:" %",hint:qsTr("Breite des Takts (/taktbreite 120)")},{kind:"row",name:qsTr("Über dem System"),by:100,unit:" sp",hint:qsTr("Mindestens so viel mehr Raum über dieser Zeile (/raum über 3)")},{kind:"over",name:qsTr("Über der Zeile"),by:100,unit:" sp",hint:qsTr("Mindestens so viel Raum über der Notenzeile (/raum oben 12)")},{kind:"under",name:qsTr("Unter der Zeile"),by:100,unit:" sp",hint:qsTr("Mindestens so viel Raum unter der Notenzeile (/raum unter 12)")},{kind:"exact",name:qsTr("Genau darunter"),by:100,unit:" sp",hint:qsTr("Genau so viel Raum unter der Notenzeile, auch wenn sich Zeichen berühren (/raum genau 9)")}]
                 delegate: Row {
                     id: roomRow
                     required property var modelData
@@ -9032,6 +9070,53 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     Accessible.name: bar.wrap==="page" ? qsTr("Seitenumbruch"):qsTr("Zeilenumbruch")
                 }
             }
+            // Raum an einer Notenzeile: ziehen ändert ihn, Doppelklick entfernt ihn.
+            Repeater {
+                model: root.proof || root.frame.endless || root.playing ? []:root.staffRooms
+                delegate: Item {
+                    id: roomMark
+                    objectName: "roomMark"
+                    z: 2
+                    required property var modelData
+                    readonly property var bar: root.stateData.bars[modelData.bar] || {start:0}
+                    readonly property var place: root.placeOf(modelData.row)
+                    readonly property bool above: modelData.kind==="over"
+                    property real pull: 0
+                    readonly property real size: Math.max(0,modelData.size+pull)
+                    readonly property real line: (place.lines[modelData.staff] || 0)+(above ? -56:56)/3
+                    visible: !place.hidden.includes(modelData.staff)
+                    x: sheet.pageLeft(place.page)+(sheet.xIn(bar.start)-16)*sheet.unit-9
+                    y: sheet.pageTop(place.page)+line*sheet.unit-(above ? height:0)
+                    width: 18; height: Math.max(10,size*28/3*sheet.unit)
+                    Accessible.role: Accessible.Slider
+                    Accessible.name: ({under:qsTr("Mindestraum unter der Zeile"),over:qsTr("Mindestraum über der Zeile"),exact:qsTr("Genauer Raum unter der Zeile")})[modelData.kind]+" "+Math.round(size*10)/10+" sp"
+                    Rectangle { x:8; width:2; height:parent.height; radius:1; color:root.glow; opacity:grab.containsMouse || grab.pressed ? 0.9:0.5 }
+                    Rectangle { visible:!roomMark.above || roomMark.modelData.kind==="exact"; x:3; y:parent.height-2; width:12; height:2; radius:1; color:root.glow; opacity:0.8 }
+                    Rectangle { visible:roomMark.above || roomMark.modelData.kind==="exact"; x:3; width:12; height:2; radius:1; color:root.glow; opacity:0.8 }
+                    Rectangle {
+                        visible: grab.containsMouse || grab.pressed
+                        x:20; y:Math.round(parent.height/2-10); width:roomLabel.width+10; height:20; radius:5; color:root.surface; border.color:root.separator
+                        Text { id:roomLabel; x:5; anchors.verticalCenter:parent.verticalCenter; text:Math.round(roomMark.size*10)/10+" sp"; color:root.ink; font.pixelSize:11 }
+                    }
+                    MouseArea {
+                        id: grab
+                        property real from: 0
+                        anchors.fill: parent; hoverEnabled: true; preventStealing: true; cursorShape: Qt.SizeVerCursor
+                        onPressed: function(mouse) { from=mapToItem(sheet,0,mouse.y).y }
+                        onPositionChanged: function(mouse) {
+                            if(!pressed)return
+                            const way=(mapToItem(sheet,0,mouse.y).y-from)/(28/3*sheet.unit)
+                            roomMark.pull=Math.round((roomMark.above ? -way:way)*2)/2
+                        }
+                        onReleased: roomMark.keep(roomMark.size)
+                        onDoubleClicked: roomMark.keep(0)
+                    }
+                    function keep(size) {
+                        if(size===modelData.size)return
+                        root.send({op:"room",kind:modelData.kind,staff:modelData.staff,voice:0,slot:bar.start,to:Math.round(size*100)})
+                    }
+                }
+            }
             // Versatz während des Ziehens und eingerastete Achsen.
             property var carry: null
             Repeater {
@@ -9535,7 +9620,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 property string kind: ""
                 property int verse: 1
                 property string original: ""
-                readonly property var kinds: ({lyric:qsTr("Liedtext"),chord:qsTr("Akkord"),text:qsTr("Für das Instrument"),score:qsTr("Für alle"),expression:qsTr("Ausdruck"),mark:qsTr("Probenmarke"),analysis:qsTr("Stufe oder Funktion"),figures:qsTr("Generalbass")})
+                readonly property var kinds: ({lyric:qsTr("Liedtext"),chord:qsTr("Akkord"),text:qsTr("Stimmentext"),score:qsTr("Systemtext"),expression:qsTr("Ausdruck"),mark:qsTr("Probenmarke"),analysis:qsTr("Stufe oder Funktion"),figures:qsTr("Generalbass")})
                 // Diese Arten haben Zeilen und Auszeichnungen.
                 readonly property bool rich: ["text","score","expression"].includes(kind)
                 property bool filling: false
@@ -9550,7 +9635,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     if(own)return own
                     const under=sung || ["expression","analysis","figures"].includes(kind), v=sung ? 22*(verse-1):0
                     const line=kind==="analysis" ? root.staff-root.line.part+root.frame.staves.filter(s=>s.instrument===root.line.instrument).length-1:root.staff
-                    return {x:sheet.xIn(root.slot),y:place.lines[Math.min(line,place.lines.length-1)]+(under ? 50+v:-42),size:kind==="chord" || kind==="mark" ? 19:17}
+                    return {x:sheet.xIn(root.slot),y:place.lines[Math.min(line,place.lines.length-1)]+(under ? 50+v:-42),size:kind==="score" ? 21:kind==="chord" || kind==="mark" ? 19:17}
                 }
                 width: Math.max(36*sheet.unit,field.contentWidth)+14; height: field.height+6
                 radius: 4; color: root.sheetPaper; border.color: root.sheetInk; border.width: 1.5
@@ -9579,19 +9664,34 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                     if(root.slot>=root.stateData.end)root.slot=Math.max(0,root.stateData.end-root.grain)
                     root.writing=false;root.rangeEnd=-1;root.warning=""
+                    moved=""
                     kind=wanted
                     load()
                 }
                 onKindChanged: if(!kind){velinBridge.lift("",0,0,true);own=null}
+                // Aus einem Stimmentext wird ein Systemtext und umgekehrt.
+                property string moved: ""
+                function turn(next) {
+                    const kept=field.text
+                    if(original && !moved)moved=kind
+                    kind=next
+                    load()
+                    if(kept && !field.text)field.text=kept
+                }
                 function close() {
+                    moved=""
                     kind=""
                     area.forceActiveFocus()
                 }
                 // Übernimmt den Inhalt. Liefert falsch, wenn er abgelehnt wurde.
                 function store(text) {
-                    if(text===original)return true
+                    if(text===original && !moved)return true
                     if(kind!=="lyric" && !root.send({op:"text",kind:kind,staff:root.staff,slot:root.slot,text:text}))return false
                     if(kind==="lyric" && !root.send({op:"lyrics",staff:root.staff,voice:root.voice,slot:root.slot,verse:verse,text:text}))return false
+                    // Ein umgewandelter Text verlässt seinen alten Platz.
+                    const old=moved
+                    moved=""
+                    if(old && old!==kind)root.send({op:"text",kind:old,staff:root.staff,slot:root.slot,text:""})
                     const unknown=kind==="chord" ? (root.markAt("chord") || {}).unknown:""
                     if(unknown)root.warning=root.fill(qsTr("„%1“ ist kein bekannter Akkordzusatz. Das Symbol bleibt stehen und klingt nicht."),unknown)
                     return true
@@ -9650,6 +9750,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     Row {
                         id: formatRow
                         x: 4; y: 2
+                        Tool { objectName:"formatStaff"; height:28; text:qsTr("Stimmentext"); hint:qsTr("Nur für dieses Instrument und seinen Auszug (Tab)"); chosen:textEntry.kind!=="score"; onClicked:if(textEntry.kind==="score")textEntry.turn("text") }
+                        Tool { objectName:"formatSystem"; height:28; text:qsTr("Systemtext"); hint:qsTr("Für alle: über der obersten Zeile und in jedem Auszug (Tab)"); chosen:textEntry.kind==="score"; onClicked:if(textEntry.kind!=="score")textEntry.turn("score") }
                         Tool { objectName:"formatItalic"; height:28; plan:["t18bi 6.6 18 K"]; text:"K"; hint:qsTr("Kursiv oder aufrecht (⌘I), auch *so*"); onClicked:textEntry.mark("*") }
                         Tool { objectName:"formatBold"; height:28; plan:["t18b 5.4 18 F"]; text:"F"; hint:qsTr("Fett (⌘B), auch **so**"); onClicked:textEntry.mark("**") }
                         Tool { objectName:"formatLined"; height:28; plan:["t16b 5.4 16 U", "s1.4 M5 19.6 L19 19.6"]; text:"U̲"; hint:qsTr("Unterstrichen (⌘U), auch __so__"); onClicked:textEntry.mark("__") }
@@ -9678,10 +9780,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         else if(textEntry.rich && event.modifiers===Qt.ControlModifier && key===Qt.Key_J)textEntry.symbol()
                         else if(key===Qt.Key_Space && ["chord","analysis"].includes(textEntry.kind))textEntry.step(1)
                         else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && free.includes(textEntry.kind)){
-                            const kept=text
-                            textEntry.kind=free[(free.indexOf(textEntry.kind)+1)%3]
-                            textEntry.load()
-                            if(kept && !text)text=kept
+                            textEntry.turn(free[(free.indexOf(textEntry.kind)+1)%3])
                         }
                         else if(key===Qt.Key_Tab || key===Qt.Key_Backtab)textEntry.step(key===Qt.Key_Tab ? 1:-1)
                         else if(key===Qt.Key_Left && cursorPosition===0 && !selectedText)textEntry.step(-1)

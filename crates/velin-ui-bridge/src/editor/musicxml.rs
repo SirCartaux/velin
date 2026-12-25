@@ -1551,8 +1551,10 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                 if std::mem::replace(&mut worded, true) || lined {
                                     continue;
                                 }
-                                let base = match (tempo, below) {
-                                    (Some(_), _) => fonts::Style::Bold,
+                                let shared =
+                                    tempo.is_some() || node.attribute("system") == Some("only-top");
+                                let base = match shared {
+                                    true => fonts::Style::Bold,
                                     _ => fonts::Style::Italic,
                                 };
                                 let text = rich::gather(node, base);
@@ -1572,10 +1574,10 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                                     wedges.insert(format!("dashes {number}"), (slot, wedge));
                                     continue;
                                 }
-                                let (kind, scope) = match (tempo, below) {
-                                    (Some(_), _) => (MarkKind::Text, MarkScope::Default),
-                                    (None, true) => (MarkKind::Expression, instrument),
-                                    (None, false) => (MarkKind::Text, instrument),
+                                let (kind, scope) = match (shared, below) {
+                                    (true, _) => (MarkKind::Text, MarkScope::Default),
+                                    (false, true) => (MarkKind::Expression, instrument),
+                                    (false, false) => (MarkKind::Text, instrument),
                                 };
                                 work.mark(kind, anchor, scope, MarkParameters::Text(text))?;
                             }
@@ -3563,9 +3565,8 @@ fn directions(
     let own = MarkScope::Instrument {
         instrument_id: part.id(),
     };
-    let whole = |out: &mut Out, body: &str, below: bool, slot, sound: &str, staff: usize| {
-        let place = if below { "below" } else { "above" };
-        out.within(&format!("direction placement=\"{place}\""), |out| {
+    let write = |out: &mut Out, body: &str, place: &str, slot, sound: &str, staff: usize| {
+        out.within(&format!("direction {place}"), |out| {
             out.within("direction-type", |out| {
                 out.line(body);
                 Ok(())
@@ -3579,6 +3580,11 @@ fn directions(
             }
             Ok(())
         })
+    };
+    let whole = |out: &mut Out, body: &str, below: bool, slot, sound: &str, staff: usize| {
+        let place = if below { "below" } else { "above" };
+        let place = format!("placement=\"{place}\"");
+        write(out, body, &place, slot, sound, staff)
     };
     let emit = |out: &mut Out, body: &str, below: bool, slot: usize, sound: &str| {
         whole(out, body, below, slot, sound, 0)
@@ -3794,7 +3800,12 @@ fn directions(
                 let MarkParameters::Text(raw) = &mark.parameters else {
                     continue;
                 };
-                emit(out, &rich::export(raw, base), false, slot, &sound)?;
+                let body = rich::export(raw, base);
+                // Systemtext nennt sich selbst, damit er einer bleibt.
+                let all = kind == MarkKind::Text && mark.scope == MarkScope::Default;
+                let system = if all { " system=\"only-top\"" } else { "" };
+                let place = format!("placement=\"above\"{system}");
+                write(out, &body, &place, slot, &sound, 0)?;
             }
             MarkKind::Expression => {
                 let MarkParameters::Text(raw) = &mark.parameters else {

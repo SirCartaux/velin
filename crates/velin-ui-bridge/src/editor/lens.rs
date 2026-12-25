@@ -19,6 +19,8 @@ pub(super) struct Lens {
     pub(super) endless: bool,
     /// Fließende Ansicht: Zeilen dieser Breite ohne Seiten.
     pub(super) flow: Option<u32>,
+    /// Notengröße, mit der auch das höchste System auf die Seite passt.
+    pub(super) fit: Option<i64>,
 }
 /// Ein Instrument, oder mehrere samt gewünschter Stimme ab 1.
 #[derive(Deserialize)]
@@ -77,6 +79,7 @@ impl Lens {
                 .flow
                 .map(|w| w.clamp(600, 20_000))
                 .filter(|_| !look.endless),
+            fit: None,
         })
     }
     /// Der Auszug eines einzelnen Instruments.

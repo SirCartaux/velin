@@ -43,7 +43,7 @@ endif()
 
 set(_velin_qt_components Core Gui Qml Quick Svg)
 if(BUILD_TESTING)
-    list(APPEND _velin_qt_components Test)
+    list(APPEND _velin_qt_components QuickTest Test)
 endif()
 find_package(Qt6 6.8 REQUIRED COMPONENTS ${_velin_qt_components})
 unset(_velin_qt_components)

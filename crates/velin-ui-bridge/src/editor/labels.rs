@@ -22,6 +22,8 @@ fn dynamic_width(text: &str) -> f64 {
 }
 const BASE: f64 = 58.;
 const TEXT: f64 = 17.;
+/// Systemtext gilt allen und steht größer und fett.
+const SYSTEM: f64 = 21.;
 const CHORD: f64 = 19.;
 
 /// Teile eines Akkordsymbols: Grundton, hochgestellte Struktur, Bass.
@@ -184,15 +186,20 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
                 _ => fonts::Style::Bold,
             };
             let text = mark["value"].as_str().unwrap_or("").to_owned();
-            let width = rich::width(&text, TEXT, style);
+            let size = if mark["kind"] == "score" {
+                SYSTEM
+            } else {
+                TEXT
+            };
+            let width = rich::width(&text, size, style);
             // Die letzte Zeile steht auf der Grundlinie, frühere darüber.
-            let more = rich::drop(&text, TEXT);
+            let more = rich::drop(&text, size);
             let (staff, row, x, y) = over(mark, sheet, width, (38., 13. + more, 4.));
             // Verborgenes braucht auf dem Blatt keinen Platz.
             if mark["hidden"] != true {
                 sheet.take(staff, row, (x, x + width), true, y - 13. - more);
             }
-            let runs = rich::block(&text, (x, y - more), TEXT, style);
+            let runs = rich::block(&text, (x, y - more), size, style);
             mark["runs"] = runs.0.into();
         }
     }

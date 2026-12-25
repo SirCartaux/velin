@@ -45,6 +45,11 @@ pub(super) struct Movement {
     numbers: Option<bool>,
     /// Nennt die Instrumente wieder mit vollem Namen.
     names: Option<bool>,
+    /// Zeigt den Titel über der ersten Zeile.
+    titled: Option<bool>,
+    /// Lässt den Taktstrich davor, wie er ist.
+    #[serde(default)]
+    plain: bool,
 }
 /// Bild an einer Note.
 #[derive(Deserialize)]
@@ -252,7 +257,7 @@ pub(super) fn movement(session: &mut DocumentSession, wish: &Movement) -> Result
                 return Err("Ein neuer Satz beginnt nach dem ersten Takt.".into());
             }
             let before = &score.measures[wish.bar - 1];
-            if before.right_barline() == Barline::Single {
+            if before.right_barline() == Barline::Single && !wish.plain {
                 let mut before = before.clone();
                 before.set_right_barline(Barline::End);
                 steps.push(Box::new(SetMeasuresCommand::new(score.id(), vec![before])));
@@ -274,12 +279,14 @@ pub(super) fn movement(session: &mut DocumentSession, wish: &Movement) -> Result
             return Err("Ein Satz braucht einen einzeiligen Titel.".into());
         }
         own.name = title;
+        own.untitled = false;
     }
     if let Some(pause) = wish.pause {
         own.pause_before_seconds = seconds(pause)?;
     }
     own.restart_measure_numbering = wish.numbers.unwrap_or(own.restart_measure_numbering);
     own.restart_staff_names = wish.names.unwrap_or(own.restart_staff_names);
+    own.untitled = wish.titled.map_or(own.untitled, |on| !on);
     if plan.sections == score.sections {
         return Ok(());
     }
@@ -453,7 +460,7 @@ const fn units(hundredths: i32) -> f64 {
     hundredths as f64 / 100. * SPACE
 }
 /// Größe des Bilds eines Rahmens.
-fn picture(resources: &[Resource], frame: &Frame) -> Option<(ObjectId, f64, f64)> {
+pub(super) fn picture(resources: &[Resource], frame: &Frame) -> Option<(ObjectId, f64, f64)> {
     let own = frame.picture?;
     let resource = resources.iter().find(|r| r.id() == own.resource)?;
     let height = pictures::height(resource, own.width);
@@ -616,7 +623,9 @@ impl<'a> Frames<'a> {
     pub(super) fn rows(&self, bars: &[Bar]) -> (Vec<f64>, f64) {
         let mut rows = vec![0.; bars.last().map_or(0, |b| b.row + 1)];
         let mut tail = 0.;
-        for &start in self.starts.iter().filter(|&&s| bars[s].first) {
+        let named = self.score().sections.iter().zip(&self.starts);
+        let named = named.filter(|(s, start)| !s.untitled && bars[**start].first);
+        for (_, &start) in named {
             rows[bars[start].row] += Self::TITLE_ROOM;
         }
         for (frame, at) in self.score().frames.iter().zip(&self.bars) {
@@ -654,8 +663,8 @@ impl<'a> Frames<'a> {
             let mut mark = json!({"id":section.id().to_string(),"kind":"movement","slot":bar.start,
                 "bar":start,"value":section.name,"row":bar.row,"staff":sheet.clear(bar.row, true).0,
                 "pause":pause,"numbers":section.restart_measure_numbering,
-                "names":section.restart_staff_names});
-            if bar.first {
+                "names":section.restart_staff_names,"titled":!section.untitled});
+            if bar.first && !section.untitled {
                 let y = next[bar.row] + INSIDE + 0.95 * TITLE;
                 next[bar.row] += Self::TITLE_ROOM;
                 let width = rich::width(&section.name, TITLE, Style::Bold);

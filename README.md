@@ -264,6 +264,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Symbole statt Wörter | Jedes Werkzeug trägt ein kleines Zeichen. Name und Taste erscheinen beim Zeigen. In Menüs steht das Zeichen links und die Taste rechts. |
 | Paletten im Raster | Jede Zelle zeigt, was entsteht: Schlüssel, Tonarten und Taktarten auf Notenlinien, Tempo, Dynamik, Linien und Sprünge wie im Druck. „Mehr“ öffnet die ganze Gruppe, das Dreieck klappt sie zu. |
 | Tonart oder Taktart aus der Palette | Gilt sofort, bei einer Auswahl für sie, sonst bis zum nächsten Wechsel. Passt der Inhalt nicht in die neue Taktart, fragt das Fenster nach. |
+| Palette „Layout“ | Umbrüche, neuer Satz, Zeilen festhalten, Raum an Notenzeilen, Rahmen, Lücke, Textblock, Griffübersicht, Notenlinien, Takt davor und „Hier nicht umbrechen“ |
+| `/raum unter 12`, `/raum oben 12`, `/raum genau 9` | Mindestens oder genau so viel Raum an einer Notenzeile. Die Marke im Notenbild lässt sich ziehen, ein Doppelklick entfernt sie. |
+| ⌥⌘T oder `/systemtext` | Systemtext für alle: fett und größer nur über der obersten Zeile und in jedem Auszug. ⌘T setzt einen Stimmentext, Tab wechselt beim Schreiben. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

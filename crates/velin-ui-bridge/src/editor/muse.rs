@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use velin_format::muse::Muse;
 use velin_model::{Stroke, StrokeHead, StrokeStem, VoiceNumber};
 mod group;
+mod layout;
 mod write;
 use velin_format::xml::{Node, escape};
 pub(super) use write::export;
@@ -20,7 +21,7 @@ const QUIET: &str = "eid offset pos color z track linkedMain linked score autopl
     headGroup headScheme ghost irregular MeasureNumber multiMeasureRest voice vspacerUp \
     vspacerDown vspacerFixed showCourtesySig measureRepeatCount lid noStem dead crossMeasure \
     userAccidental endTuplet Tuplet ArpeggioSpan noteDots mainNote userVelocity spatiumMultiplier \
-    LayoutBreak startRepeat endRepeat breakMMRest slash combineVoices keepWithNext syncTicks \
+    LayoutBreak StaffTypeChange startRepeat endRepeat breakMMRest slash combineVoices keepWithNext syncTicks \
     text style acciaccatura appoggiatura grace4 grace8after grace16 grace16after grace32 \
     grace32after isGracesBefore SystemDivider SystemLockIndicator slashStyle staffMove move";
 
@@ -41,6 +42,7 @@ struct Converted {
     pictures: Vec<Pinned>,
     sets: Vec<Vec<Drum>>,
     report: Vec<String>,
+    layout: layout::Wishes,
 }
 /// Ein Schritt durch eine Stimme.
 struct Step<'a> {
@@ -565,12 +567,13 @@ impl Reader<'_> {
                 }
                 if !plain(text).is_empty() || text.contains("<sym>") {
                     let soft = node.name == "Expression";
-                    raw(direction(
-                        &words_on(text, false, soft),
-                        staff,
-                        below(soft),
-                        "",
-                    ));
+                    let system = node.name == "SystemText";
+                    let own = words_on(text, system, soft);
+                    let own = direction(&own, staff, below(soft) && !system, "");
+                    raw(match system {
+                        true => own.replacen("<direction ", "<direction system=\"only-top\" ", 1),
+                        false => own,
+                    });
                 }
             }
             "Harmony" => match self.harmony(node, staff) {
@@ -1472,7 +1475,7 @@ fn convert(muse: &Muse) -> Result<Converted> {
                 match own.value("subtype") {
                     Some("page") => out += "<print new-page=\"yes\"/>",
                     Some("line") => out += "<print new-system=\"yes\"/>",
-                    _ => reader.note("Abschnittsumbrüche"),
+                    _ => {}
                 }
             }
             if bar == 0 {
@@ -1584,7 +1587,8 @@ fn convert(muse: &Muse) -> Result<Converted> {
     if !score.children.iter().all(|c| c.name != "Score") || muse.excerpts {
         reader.note("Eigene Auszüge, Vélin bildet sie neu");
     }
-    let head = head(score, &staves, &mut reader);
+    let head = head(score, &staves);
+    let layout = reader.layout(score, &staves, count);
     let text = format!(
         "<score-partwise version=\"4.0\">{head}<part-list>{list}</part-list>{out}</score-partwise>"
     );
@@ -1597,6 +1601,7 @@ fn convert(muse: &Muse) -> Result<Converted> {
         root: velin_format::xml::parse(&text)?,
         pictures: reader.pictures,
         sets: reader.sets,
+        layout,
     })
 }
 /// Oktavlinien eines Instruments, sie wirken auf alle Stimmen ihrer Zeile.
@@ -1668,28 +1673,15 @@ fn edge(measure: &Node, voltas: &[(usize, usize, String)], bar: usize, left: boo
     }
 }
 /// Titel und Urheber, zuerst aus dem Kopf der ersten Seite.
-fn head(score: &Node, staves: &[&Node], reader: &mut Reader<'_>) -> String {
+fn head(score: &Node, staves: &[&Node]) -> String {
     let mut shown: HashMap<String, String> = HashMap::new();
-    for staff in staves {
-        for (at, frame) in staff.children.iter().enumerate() {
-            if frame.name == "Measure" {
-                continue;
-            }
-            if !matches!(&*frame.name, "VBox" | "HBox" | "TBox" | "FBox") {
-                reader.unknown(frame);
-                continue;
-            }
-            for own in &frame.children {
-                let text = own.value("text").map(plain).unwrap_or_default();
-                let style = own.value("style").unwrap_or("").to_lowercase();
-                match &*own.name {
-                    "Text" if at == 0 && !style.is_empty() => {
-                        shown.entry(style).or_insert(text);
-                    }
-                    "Text" if !text.is_empty() => reader.note("Texte in Rahmen"),
-                    "Image" => reader.note("Bilder in Rahmen"),
-                    _ => {}
-                }
+    let first = staves.iter().filter_map(|s| s.children.first());
+    for frame in first.filter(|f| f.name != "Measure") {
+        for own in frame.all("Text") {
+            let text = own.value("text").map(plain).unwrap_or_default();
+            let style = own.value("style").unwrap_or("").to_lowercase();
+            if !style.is_empty() {
+                shown.entry(style).or_insert(text);
             }
         }
     }
@@ -1864,14 +1856,14 @@ fn styled(muse: &Muse, names: &[&str]) -> Option<f64> {
     all.find(|n| n.is_finite())
 }
 /// Papier und Notengröße der Datei.
-fn paging(muse: &Muse, lines: &mut Vec<String>) -> Option<Value> {
+fn paging(muse: &Muse) -> Option<Value> {
     let mut wish = json!({"op": "paging"});
     if let (Some(wide), Some(high)) = (styled(muse, &["pageWidth"]), styled(muse, &["pageHeight"]))
     {
         match place::paper(wide * 25.4, high * 25.4) {
             Some("A4") => {}
             Some(name) => wish["paper"] = name.into(),
-            None => lines.push("Eigenes Papierformat durch A4 ersetzt".into()),
+            None => wish["mm"] = json!([wide * 25.4, high * 25.4]),
         }
     }
     let size = styled(muse, SPATIUM).map(|s| (s / 1.75 * 100.).round() as i64);
@@ -1887,6 +1879,7 @@ pub(super) fn import(muse: &Muse, take: musicxml::Take) -> Result<(Editor, Vec<S
         pictures: pinned,
         sets,
         report,
+        layout,
     } = convert(muse)?;
     let (mut editor, mut lines) = musicxml::import_with(&root, take)?;
     lines.extend(report);
@@ -1895,8 +1888,8 @@ pub(super) fn import(muse: &Muse, take: musicxml::Take) -> Result<(Editor, Vec<S
         lines.insert(
             0,
             format!(
-                "Stück aus MuseScore {version}: Abstände, Umbrüche innerhalb der Zeilen und von \
-                Hand verschobene Zeichen setzt Vélin neu. Die ursprüngliche Datei bleibt, wie \
+                "Stück aus MuseScore {version}: Umbrüche innerhalb der Zeilen und von Hand \
+                verschobene Zeichen setzt Vélin neu. Die ursprüngliche Datei bleibt, wie \
                 sie ist"
             ),
         );
@@ -1915,11 +1908,12 @@ pub(super) fn import(muse: &Muse, take: musicxml::Take) -> Result<(Editor, Vec<S
         });
         lost += usize::from(!done);
     }
+    editor.arrange_layout(layout, &muse.pictures, &folder, &mut lines)?;
     let _ = std::fs::remove_dir_all(&folder);
     if lost > 0 {
         lines.push(format!("Bilder ohne Datei oder Note: {lost}"));
     }
-    if let Some(wish) = paging(muse, &mut lines) {
+    if let Some(wish) = paging(muse) {
         editor.handle(wish.to_string().as_bytes())?;
     }
     if editor.session.can_undo() {

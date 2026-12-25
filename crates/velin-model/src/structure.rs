@@ -571,6 +571,9 @@ pub struct Section {
     pub restart_staff_names: bool,
     /// Optionale Pause vor dem Abschnitt in Sekunden.
     pub pause_before_seconds: Option<Rational64>,
+    /// Der Name dient nur der Übersicht und steht nicht in den Noten.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub untitled: bool,
 }
 
 impl Section {
@@ -584,6 +587,7 @@ impl Section {
             restart_measure_numbering: false,
             restart_staff_names: false,
             pause_before_seconds: None,
+            untitled: false,
         }
     }
 

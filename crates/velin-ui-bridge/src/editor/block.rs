@@ -454,6 +454,7 @@ impl Editor {
                         editor.edit(Request::Extend {
                             after: bars - 1,
                             count: missing.div_ceil(last),
+                            before: false,
                         })?;
                     }
                     let target = Block {

@@ -204,11 +204,19 @@ const plans = {
     newLine: ["s1.6 M30 -8 L30 2 L2 2 M7 -3 L2 2 L7 7"], newPage: ["s1.4 M0 -10 L10 -10 L15 -5 L15 10 L0 10 Z", "s1.4 M7.5 -3 L7.5 6 M4 2.6 L7.5 6 L11 2.6"],
     rowDown: ["s1.3 M0 -6 L30 -6 M0 6 L30 6", "s1.5 M38 -7 L38 7 M34 3 L38 7 L42 3"], rowUp: ["s1.3 M0 -6 L30 -6 M0 6 L30 6", "s1.5 M38 7 L38 -7 M34 -3 L38 -7 L42 -3"],
     rowKeep: ["s1.5 M0 -7 L-4 -7 L-4 7 L0 7 M36 -7 L40 -7 L40 7 L36 7", "s1.3 M3 0 L33 0"], rowsLock: ["s1.5 R0 -1 15 11 2 M3.4 -1 L3.4 -5 Q3.4 -9 7.5 -9 Q11.6 -9 11.6 -5 L11.6 -1"],
+    newSection: ["s1.3 M2 -8 L2 8 M6 -8 L6 8", "t13b 13 5 II."],
+    roomUnder: ["s1.3 M0 -9 L36 -9 M0 -6 L36 -6", "s1.5 M18 -2 L18 9 M14 5 L18 9 L22 5", "d1.2 M8 11 L28 11"],
+    roomOver: ["s1.3 M0 9 L36 9 M0 6 L36 6", "s1.5 M18 2 L18 -9 M14 -5 L18 -9 L22 -5", "d1.2 M8 -11 L28 -11"],
+    roomExact: ["s1.3 M0 -10 L36 -10 M0 10 L36 10", "s1.5 M18 -7 L18 7 M14 -3 L18 -7 L22 -3 M14 3 L18 7 L22 3"],
+    frameAbove: ["d1.3 R0 -10 36 9 1.5", "s1.3 M0 4 L36 4 M0 7 L36 7 M0 10 L36 10"], frameBeside: ["s1.3 M0 -6 L11 -6 M0 0 L11 0 M0 6 L11 6 M29 -6 L40 -6 M29 0 L40 0 M29 6 L40 6", "d1.3 R13 -9 14 18 1.5"],
+    frameText: ["d1.3 R0 -10 36 20 1.5", "t15b 13 5 T"], gripLegend: ["s1.2 M0 -7 L12 -7 L12 8 L0 8 Z M4 -7 L4 8 M8 -7 L8 8 M0 -2 L12 -2 M0 3 L12 3", "s1.2 M20 -7 L32 -7 L32 8 L20 8 Z M24 -7 L24 8 M28 -7 L28 8 M20 -2 L32 -2 M20 3 L32 3", "f0 O4 0.5 1.8 O28 -4.5 1.8"],
+    rules: ["s1.3 M0 -8 L16 -8 M0 -4 L16 -4 M0 0 L38 0 M0 4 L16 4 M0 8 L16 8"], barBefore: ["s1.6 M0 0 L10 0 M5 -5 L5 5", "s1.2 M18 -7 L44 -7 L44 7 L18 7 Z"],
+    noBreak: ["s1.6 M30 -8 L30 2 L2 2 M7 -3 L2 2 L7 7", "s1.7 M8 -10 L26 11"], systemText: ["t18b 0 0 Solo"],
     rowsFree: ["s1.5 R0 -1 15 11 2 M3.4 -1 L3.4 -5 Q3.4 -9 7.5 -9 Q11.6 -9 11.6 -5"],
     barAdd: ["s1.2 M0 -7 L26 -7 L26 7 L0 7 Z", "s1.6 M34 0 L44 0 M39 -5 L39 5"], barsAppend: ["s1.2 M0 -7 L26 -7 L26 7 L0 7 Z M13 -7 L13 7", "t12b 32 4 +8"],
     barRemove: ["s1.2 M0 -7 L26 -7 L26 7 L0 7 Z", "s1.6 M34 0 L44 0"], barEmpty: staff(S).concat("g" + G + " 0 " + -S + " \ue4e3"),
     split: ["s1.2 M0 -7 L36 -7 L36 7 L0 7 Z", "d1.4 M18 -11 L18 11"], join: ["s1.2 M0 -7 L13 -7 M0 7 L13 7 M0 -7 L0 7 M36 -7 L23 -7 M36 7 L23 7 M36 -7 L36 7", "s1.4 M9 0 L27 0 M13 -4 L9 0 L13 4 M23 -4 L27 0 L23 4"],
-    switch: word("Instr.", "13b"), rules: ["s1.2 M0 -6 L34 -6 M0 -2 L34 -2 M0 2 L34 2 M0 6 L34 6"],
+    switch: word("Instr.", "13b"), 
     tab: staff(S).concat("g22 0 0 \ue06d"), tabRhythm: ["t12b 0 0 7", "s1.3 M4 4 L4 14 M20 4 L20 14", "f0 M4 12 L20 12 L20 14.6 L4 14.6 Z", "t12b 16 0 9"], tabFrets: ["t12b 0 0 7", "t12b 16 0 9"],
     flat: ["g26 0 0 \ue260"], natural: ["g26 0 0 \ue261"], sharp: ["g26 0 0 \ue262"], doubleFlat: ["g26 0 0 \ue264"], doubleSharp: ["g26 0 0 \ue263"],
     shown: ["g26 0 0 \ue262", "s1.4 M13 -3.4 L16.6 0.4 L23 -7"], cautious: ["g26 0 0 \ue26a", "g26 5.4 0 \ue262", "g26 13 0 \ue26b"], unshown: ["g26 4 0 \ue262", "s1.4 M0 9 L16 -9"],
@@ -240,5 +248,5 @@ function plan(item) {
 // Spalten je Gruppe und wie viele Einträge ohne „Mehr“ zu sehen sind.
 const shape = {
     "Schlüssel": [5, 9], "Tonarten": [4, 15], "Taktarten": [5, 9], "Vorzeichen": [5, 10], "Dynamik": [5, 14], "Artikulation": [6, 12], "Verzierungen": [6, 14],
-    "Tempo": [3, 14], "Linien": [3, 9], "Taktstriche": [5, 10], "Wiederholungen": [3, 18], "Text": [3, 9], "Gitarre": [5, 14], "Takt und Form": [4, 7]
+    "Tempo": [3, 14], "Linien": [3, 9], "Taktstriche": [5, 10], "Wiederholungen": [3, 18], "Text": [3, 10], "Gitarre": [5, 14], "Layout": [4, 14], "Takt und Form": [4, 7]
 }

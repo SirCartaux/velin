@@ -211,6 +211,9 @@ enum Request {
     Extend {
         after: usize,
         count: usize,
+        /// Setzt die Takte vor den genannten statt dahinter.
+        #[serde(default)]
+        before: bool,
     },
     Removebar {
         bar: usize,
@@ -882,7 +885,11 @@ impl Editor {
                 created.session.mark_saved();
                 self.replace(created);
             }
-            Request::Extend { after, count } => {
+            Request::Extend {
+                after,
+                count,
+                before,
+            } => {
                 use velin_command::{CommandGroup, EditCommand, InsertMeasureCommand};
                 let score = &self.session.document().scores[0];
                 if count == 0 || count > MAX_BARS - score.measures.len() {
@@ -902,7 +909,7 @@ impl Editor {
                     )?;
                     commands.push(Box::new(InsertMeasureCommand::new(
                         score.id(),
-                        after + 1 + i,
+                        after + usize::from(!before) + i,
                         m,
                     )));
                 }
@@ -910,11 +917,22 @@ impl Editor {
                 info.id = "measure.insert_many";
                 info.name_german = "Takte einfügen";
                 info.name_english = "Insert measures";
-                if let Some((ties, _)) = notes::release_ties(score, |bar| bar == after) {
+                if let Some((ties, _)) =
+                    notes::release_ties(score, |bar| bar + usize::from(before) == after)
+                {
                     commands.insert(0, Box::new(ties));
                 }
-                self.session
-                    .execute(Box::new(CommandGroup::new(info, commands)?))?;
+                let command = CommandGroup::new(info, commands)?;
+                if before && after == 0 {
+                    // Schlüssel, Tonart und Rahmen vom Anfang gelten ab dem neuen Takt.
+                    self.at_once("Takte einfügen", |e| {
+                        let old = e.session.document().scores[0].measures[0].id();
+                        e.session.execute(Box::new(command))?;
+                        bars::lead(&mut e.session, old)
+                    })?;
+                } else {
+                    self.session.execute(Box::new(command))?;
+                }
             }
             Request::Removebar { bar: 0, .. }
                 if self.session.document().scores[0].measures[0].is_pickup() =>
@@ -1691,6 +1709,7 @@ mod tests {
         e.edit(Request::Extend {
             after: 0,
             count: 31,
+            before: false,
         })?;
         let grown = e.snapshot()?;
         assert_eq!(grown["events"][0]["slot"], 192 * E);
@@ -1711,7 +1730,8 @@ mod tests {
         assert!(
             e.edit(Request::Extend {
                 after: 0,
-                count: usize::MAX
+                count: usize::MAX,
+                before: false
             })
             .is_err()
         );

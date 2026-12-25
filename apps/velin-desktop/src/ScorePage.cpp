@@ -65,6 +65,8 @@ QFont font(const QString& name, int size) {
     result.setHintingPreference(QFont::PreferNoHinting);
     return result;
 }
+/// Mittlere Stärke des Leuchtens. Es atmet um 0,18 darum.
+constexpr qreal kGlow = 0.42;
 }  // namespace
 ScorePage::ScorePage(QQuickItem* parent)
     : QQuickPaintedItem(parent), m_tint(new Halo(this, false)), m_glow(new Halo(this, true)),
@@ -72,7 +74,7 @@ ScorePage::ScorePage(QQuickItem* parent)
     setZ(-1);
     setTransformOrigin(QQuickItem::TopLeft);
     m_tint->setZ(1);
-    m_glow->setOpacity(0.64);
+    m_glow->setOpacity(kGlow);
     m_settle.setSingleShot(true);
     m_settle.setInterval(120);
     QObject::connect(&m_settle, &QTimer::timeout, this, [this] { settle(); });
@@ -82,7 +84,7 @@ ScorePage::ScorePage(QQuickItem* parent)
     m_pulse.setDuration(2600);
     m_pulse.setLoopCount(-1);
     QObject::connect(&m_pulse, &QVariantAnimation::valueChanged, this, [this](const QVariant& at) {
-        const auto next = 0.62 - 0.24 * std::cos(at.toDouble());
+        const auto next = kGlow - 0.18 * std::cos(at.toDouble());
         if (std::abs(next - m_glow->opacity()) > 0.015)
             m_glow->setOpacity(next);
     });
@@ -1574,7 +1576,7 @@ void ScorePage::choose(const QVariantList& notes, const QStringList& parts, QPoi
         m_pulse.start();
     else if (!shown) {
         m_pulse.stop();
-        m_glow->setOpacity(0.64);
+        m_glow->setOpacity(kGlow);
     }
 }
 void ScorePage::frameChoice(bool on) {

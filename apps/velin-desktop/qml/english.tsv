@@ -589,6 +589,7 @@ Dahinter fehlen Takte. Hänge zuerst welche an.	Measures are missing after it. A
 Dahinter fehlt eine zweite Note.	There is no second note after it.
 Dahinter stehen schon Noten. Die doppelte Länge passt nicht.	There are already notes after it. The doubled length does not fit.
 Dal segno	Dal segno
+Damit das größte System auf die Seite passt, sind es jetzt %1 %. Größeres Papier schafft Platz.	To fit the tallest system on the page it is now %1 %. Larger paper makes room.
 Danach folgt kein Takt mehr.	No measure follows after this.
 Danach lässt sich das Raster von 1/4 bis 1/32 noch wechseln, die gespielten Zeiten bleiben bis zur nächsten Änderung erhalten. Die ganze Aufnahme ist ein Schritt für Rückgängig.	Afterwards the grid can still be changed from 1/4 to 1/32, the played times are kept until the next change. The whole recording is one step for Undo.
 Danach stehen unten Raster und Tempo. ½ und ×2 lesen dieselben Töne halb oder doppelt so schnell, ⌘Z nimmt alles zurück.	Afterwards grid and tempo are shown at the bottom. ½ and ×2 read the same pitches at half or double speed, ⌘Z takes everything back.
@@ -681,6 +682,7 @@ Der Startbund ist eine Zahl ab 1.	The starting fret is a number from 1.
 Der Startbund liegt über einem gegriffenen Bund.	The starting fret is above a fretted fret.
 Der Takt fehlt.	The measure is missing.
 Der Titel fehlt.	The title is missing.
+Der Titel steht über der ersten Zeile des Satzes	The title stands above the first system of the movement
 Der Ton entsteht noch …	The sound is still being created …
 Der Wert liegt außerhalb des Reglers.	The value is outside the range of the control.
 Der Wert liegt zwischen %1 und %2.	The value is between %1 and %2.
@@ -1073,6 +1075,7 @@ Eine Partitur zeigt höchstens %1 Notenzeilen.	A score shows at most %1 staves.
 Eine Pause liegt auf keiner Saite.	A rest is not on any string.
 Eine Reihe hat 1 bis 16 Pads.	A row has 1 to 16 pads.
 Eine Schlagzeugzeile nimmt nur Schläge auf.	A percussion staff only takes drum hits.
+Eine Seite misst 90 bis 1200 Millimeter.	A page measures 90 to 1200 millimetres.
 Eine Seite weiter	One page forward
 Eine Seite zurück	One page back
 Eine Stufe höher	One step up
@@ -1240,6 +1243,7 @@ Fortlaufend	Continuous
 Freie Symbole	Free symbols
 Freie Texte	Free texts
 Freie Verhältnisse schreibst du ins Befehlsfeld, zum Beispiel 7:5.	Type free ratios into the command field, for example 7:5.
+Freier Raum als Rahmen	Empty frame
 Freier Raum über dieser Zeile     /rahmen 10	Free space above this system     /frame 10
 Freigabekopie	Shared copy
 Fremde Instrumente spielt Vélin bisher nur auf dem Mac.	So far Vélin only plays third-party instruments on the Mac.
@@ -1254,8 +1258,7 @@ Fächer auf, schneller	Feather open, faster
 Fächer zu, langsamer	Feather closed, slower
 Fünf Linien	Five lines
 Für MuseScore gespeichert.	Saved for MuseScore.
-Für alle	For all
-Für das Instrument	For the instrument
+Für alle: über der obersten Zeile und in jedem Auszug (Tab)	For everyone: above the top staff and in every part (Tab)
 Für eine Fermate zuerst eine Note oder Pause auswählen.	For a fermata select a note or rest first.
 G dorisch	G Dorian
 G ionisch	G Ionian
@@ -1284,6 +1287,9 @@ Geltung der Dynamik ändern	Change scope of dynamic
 Gemeinsamer Stil	Shared style
 Gemischte Nenner werden in der Klavieransicht noch nicht unterstützt.	Mixed denominators are not supported in the piano view yet.
 Genau	Exact
+Genau darunter	Exactly below
+Genau so viel Raum unter der Notenzeile, auch wenn sich Zeichen berühren (/raum genau 9)	Exactly this much space below the staff, even if signs touch (/exact space 9)
+Genauer Raum unter der Zeile	Exact space below the staff
 Generalbass	Figured bass
 Gepunktet	Dotted
 Gepunkteter Taktstrich	Dotted barline
@@ -1426,6 +1432,7 @@ Hier klingt noch eine Note. Gehe zuerst auf einen Einsatz.	A note is still sound
 Hier klingt noch eine Note. Teile sie zuerst.	A note is still sounding here. Split it first.
 Hier lässt sich kein weiteres Fenster öffnen.	No further window can be opened here.
 Hier mit 1 beginnen	Start with 1 here
+Hier nicht umbrechen	No break here
 Hier stehen keine Griffbilder.	There are no chord diagrams here.
 Hier stehen keine Harfenpedale.	There are no harp pedals here.
 Hier stehen keine Zeichen an den Noten.	There are no signs at the notes here.
@@ -1672,6 +1679,7 @@ Largo	Largo
 Lass das Zeichen auf einer Note oder Pause los.	Drop the sign on a note or rest.
 Lass den Faulenzer auf einem Takt los.	Drop the measure repeat on a measure.
 Lassen	Leave
+Layout	Layout
 Leere Rahmen halten nur Raum frei. ⌘⏎ schließt, Rücktaste auf der Seite entfernt den Rahmen.	Empty frames only reserve space. ⌘⏎ closes, Backspace on the page removes the frame.
 Leere Takte im Auszug zusammenfassen	Combine empty measures in part
 Leere Takte zusammenfassen	Combine empty measures
@@ -1757,7 +1765,11 @@ Merken	Remember
 Metronom	Metronome
 Mezzoforte	Mezzoforte
 Mezzopiano	Mezzopiano
+Mindestens so viel Raum unter der Notenzeile (/raum unter 12)	At least this much space below the staff (/space below staff 12)
+Mindestens so viel Raum über der Notenzeile (/raum oben 12)	At least this much space above the staff (/space above staff 12)
 Mindestens so viel mehr Raum über dieser Zeile (/raum über 3)	At least this much more space above this staff (/space above 3)
+Mindestraum unter der Zeile	Minimum space below the staff
+Mindestraum über der Zeile	Minimum space above the staff
 Mischen	Mixing
 Mischer	Mixer
 Mischer andocken	Dock mixer
@@ -1852,6 +1864,7 @@ Neue Tonart	New key
 Neue Zeile	New system
 Neue Zeile ab hier	New system from here
 Neuer Satz ab diesem Takt …     /satz	New movement from this measure …     /movement
+Neuer Satz ab hier	New movement from here
 Neuer Schlag	New drum
 Neues Fenster	New window
 Nicht alles aus der Datei ist enthalten.	Not everything from the file is included.
@@ -1917,6 +1930,7 @@ Nur diesen Wert teilen	Divide this value only
 Nur diesen Wert teilen setzt im selben Menü eine Teilung in eine Teilung.	Divide this value only, in the same menu, places a tuplet inside a tuplet.
 Nur eine Stimme dieser Zeile (/stimme 2 p)	Only one voice of this staff (/voice 2 p)
 Nur eine Zeile kann im selben Dialog anders zählen als die übrigen, etwa 6/8 gegen 2/4. Die Taktstriche bleiben gemeinsam.	In the same dialog a single staff can count differently from the others, such as 6/8 against 2/4. The barlines stay shared.
+Nur für dieses Instrument und seinen Auszug (Tab)	Only for this instrument and its part (Tab)
 Nur hier	Only here
 Nur über die Sicherung verfügbar.	Only available through the backup.
 Nächste Sicherung	Next backup
@@ -2254,6 +2268,7 @@ Stimmen	Voices
 Stimmen zeigen oder als PDF …	Show parts or save as PDF …
 Stimmen zeigen und drucken	Show and print parts
 Stimmen über die vierte hinaus	Voices beyond the fourth
+Stimmentext	Staff text
 Stimmung	Tuning
 Stimmung  %1	Tuning  %1
 Stimmung der Saiten	String tuning
@@ -2278,6 +2293,7 @@ Symbol	Symbol
 Symbol …	Symbol …
 System	System
 Systeme	Systems
+Systemtext	System text
 T hält den Ton bis zur nächsten gleichen Note. Beim Verschieben wandern alle gehaltenen Töne mit, mit ⌥ beim Ziehen löst sich nur der gewählte. S setzt einen Legatobogen über die Auswahl.	T holds the pitch until the next equal note. When moving, all held pitches move along; with ⌥ while dragging only the selected one comes loose. S places a slur over the selection.
 Tabulatur	Tablature
 Tabulatur mit Rhythmus	Tablature with rhythm
@@ -2292,6 +2308,7 @@ Takt %1 ist kürzer oder länger als seine Taktart.	Measure %1 is shorter or lon
 Takt %1: Die Taktart %2 wird noch nicht unterstützt.	Measure %1: the time signature %2 is not supported yet.
 Takt am Cursor teilen	Split measure at cursor
 Takt danach einfügen	Insert measure after
+Takt davor einfügen	Insert measure before
 Takt entfernen	Remove measure
 Takt in die nächste Zeile	Move measure to the next system
 Takt in die vorige Zeile	Move measure to the previous system
@@ -2379,12 +2396,12 @@ Terz darüber	Third above
 Text	Text
 Text am Anfang	Text at the start
 Text am Ende	Text at the end
-Text an der Zeile	Staff text
 Text im Rahmen	Text in the frame
 Text in jeder weiteren Zeile	Text in every further system
 Text, Symbol oder Befehl unter eigenem Namen	Text, symbol or command under a name of your own
 Textblock	Text block
 Textblock nach dem Ende     /textblock ende	Text block after the end     /text block end
+Textblock über der Zeile	Text block above the system
 Textblock über dieser Zeile     /textblock	Text block above this system     /text block
 Textdichter	Lyricist
 Texte	Texts
@@ -2402,6 +2419,7 @@ Titel des Satzes	Title of the movement
 Titel und Angaben	Title and details
 Titel und Autor müssen einzeilig sein, der Titel darf nicht leer sein.	Title and author must fit on one line, the title must not be empty.
 Titel und Namen stehen auf der ersten Seite, Rechte an deren Fuß.	Title and names appear on the first page, copyright at its foot.
+Titel zeigen	Show title
 Titel, Namen, Rechte und eigene Felder (/angaben)	Title, names, copyright and your own fields (/details)
 Tom hoch	High tom
 Tom mittel	Mid tom
