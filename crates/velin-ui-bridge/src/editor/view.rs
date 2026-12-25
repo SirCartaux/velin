@@ -367,21 +367,25 @@ impl Editor {
             prepare(self, &frame);
             let view = self.collect_in(&frame)?;
             let page = &frame["page"];
-            let now = page["size"].as_i64().unwrap_or(100);
-            let wished = page["wish"].as_i64().unwrap_or(now);
+            let now = page["size"].as_f64().unwrap_or(100.);
+            let wished = page["wish"].as_f64().unwrap_or(now);
             if self.lens.flow.is_some() {
                 self.lens.fit = None;
                 return Ok((frame, view));
             }
             // Was einmal nicht passte, wird nicht wieder versucht.
             if view.short > 0. {
-                most = most.min(now - 1);
-            }
-            let own = place::fitting(page, view.lowest, view.short).min(most);
-            if own == now || own > now && now == wished {
+                most = most.min(now.ceil() as i64 - 1);
+            } else if now >= wished {
                 return Ok((frame, view));
             }
-            self.lens.fit = (own < wished).then_some(own);
+            let own = place::fitting(page, view.lowest, view.short).min(most);
+            #[allow(clippy::cast_precision_loss)]
+            let size = own as f64;
+            if size == now {
+                return Ok((frame, view));
+            }
+            self.lens.fit = (size < wished).then_some(own);
         }
         let frame = ensemble::frame(self.session.document(), &self.lens)?;
         prepare(self, &frame);

@@ -393,13 +393,15 @@ impl<'a> Sheet<'a> {
             let extra = if tail > 0. {
                 self.clear(row, false).1 + tail
             } else {
-                (reach(&bottoms[foot]) - 90.).max(0.)
+                (reach(&bottoms[foot]) - page.below - 6.).max(0.)
             };
             let frame = frames.above.get(row).copied().unwrap_or(0.);
             // Neben Kopf, Rahmen und ausladenden Zeichen bleibt so viel Platz.
+            // Auch bei knappem Kopfraum ragt nichts über den Rand des Blatts.
+            let edge = (reach(&tops[head]) + SPACE).max(3. * SPACE);
             let first = match systems.is_empty() {
-                true => FIRST + page.head,
-                false => page.top,
+                true => (FIRST + page.head).max(edge - above),
+                false => page.top.max(edge - above),
             };
             let room = lowest - first - above - extra - frame.min(0.4 * lowest);
             let wide: f64 = gaps.iter().map(|g| g.0).sum();
@@ -441,11 +443,11 @@ impl<'a> Sheet<'a> {
             });
             let top = match next {
                 Some(top) if !forced && used < most && top + height + extra <= lowest => top,
-                None => FIRST + page.head + above + frame,
+                None => first + above + frame,
                 Some(_) => {
                     sheet += 1;
                     used = 0;
-                    page.top + (above - 60.).max(0.) + frame
+                    (page.top + (above - 60.).max(0.)).max(edge) + frame
                 }
             };
             used += 1;

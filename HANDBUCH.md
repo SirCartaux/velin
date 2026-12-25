@@ -54,7 +54,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Eigenschaften → Zwischenablage | Halb oder doppelt so lange einsetzen. Der Zielbereich muss frei sein und kein Wert darf kürzer als eine Vierundsechzigstel werden. |
 | Rückschritt | Kopf entfernen, letzten Kopf in Pause verwandeln oder Pause löschen |
 | / | Ausdruck öffnen. Beispiele sind mf, ff, tempo 120, rit 90, accel 140, a tempo, fermate 150% und takt 8. |
-| Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Nach einer Pause beginnt die Leertaste wieder an der letzten Startstelle. Esc stoppt. |
+| Leertaste / Umschalt + Leertaste | Spielen ab Cursor oder pausieren / vom Anfang spielen. Beim Anhalten bleibt der Ausschnitt stehen. Nach einer Pause beginnt die Leertaste wieder an der letzten Startstelle. Esc stoppt. |
 | Umschalt-Klick im Auswahlmodus, dann / | Gabelziel wählen und mit p < f oder f > p bestätigen. Bei einer Note ist deren Ende das Ziel. |
 | /vorschlag, /vorschlag cis d, /vorschlag lang e+g, /nachschlag c h | Kurzer oder langer Vorschlag und Nachschlag an der gewählten Note, mit eigenen Tönen oder dem oberen Nachbarton. /ohne vorschlag entfernt ihn. |
 | „Titel“ unten rechts | Werktitel und Namen direkt im Blatt bearbeiten |
@@ -65,7 +65,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/8va`, `/8vb`, `/15ma`, `/15mb`, `/loco` | Oktavlinie über der Auswahl. Vorhandene Noten behalten ihren Klang und rücken auf dem Blatt, neue klingen versetzt. |
 | `/tempo Allegro`, `/Groovig 96`, `/4.=60`, `/4=4.`, `/tempo primo` | Tempo in Worten, mit Notenwert, als Verhältnis zweier Werte oder zurück zum Anfang |
 | „Takte“ unten rechts, Umbruch, oder `/umbruch`, `/neue seite` | Zeile oder Seite ab dem Takt am Cursor beginnen, einen Takt in die Nachbarzeile schieben, eine Auswahl zusammenhalten oder alle Zeilen festhalten. Partitur und Auszüge brechen unabhängig um. |
-| „Seite einrichten …“ im selben Menü oder `/papier a4 quer`, `/notengröße 90`, `/rand 12` | Papierformat, Notengröße und Rand der gezeigten Ansicht |
+| „Seite einrichten …“ im selben Menü oder `/papier a4 quer`, `/notengröße 87,5`, `/rand 12` | Papierformat, Notengröße und Rand der gezeigten Ansicht |
 | ⌘F oder `/takt 23`, `/takte 4 bis 9`, `/seite 2`, `/suche D` | Zu Takt, Seite, Probenmarke oder Text springen oder ganze Takte wählen |
 | „Öffnen“ | Zeigt die letzten zehn Stücke mit ihrem Ordner. ⌘O öffnet direkt den Dateidialog. |
 | J | Gewählte Note oder Bereich enharmonisch umschreiben, etwa Cis als Des |
@@ -145,7 +145,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/handsatz R L`, `/wirbel`, `/diddle` | Handsatz über die Auswahl, ungemessener Wirbel und Doppelschläge. |
 | `/zupfen p i m`, `/saite 3` | Zupfhand und Saitennummer, unabhängig vom Fingersatz. |
 | `/pedale`, `/pedale fis b`, `/pedale text`, `/pedale diagramm` | Harfenpedale aus der Tonart oder nach Angabe, als Diagramm oder Text. |
-| Rechtsklick auf freien Raum der Seite → „Layout bearbeiten …“, `/layout` oder „Seite ▴“ | Leiste neben dem Blatt für die Partitur oder eine Stimme, oben umschaltbar: Notengröße, Notenabstand, Takte je Zeile, Abstände, Ränder. Werte lassen sich tippen. |
+| Rechtsklick auf freien Raum der Seite → „Layout bearbeiten …“, `/layout` oder „Seite ▴“ | Leiste neben dem Blatt für die Partitur oder eine Stimme, oben umschaltbar: Notengröße, Notenabstand, Takte je Zeile, Abstände, Ränder, Blattmaße. |
+| Dort auf einen Wert klicken | Zahl eintippen, auch mit Komma wie `87,5`, Enter übernimmt. ↑ und ↓ ändern um 1, mit ⇧ um 0,1. Ränder gehen bis 0 mm, „Unter der letzten Zeile“ gibt den Raum am Seitenende frei. |
 | Dort „Eine Seite weniger“ oder „Auf höchstens …“, auch `/seite sparen` oder `/seiten sparen 2` | Rückt Noten und Zeilen nur so weit zusammen wie nötig. Die Noten werden erst kleiner, wenn das nicht reicht. |
 | Dort „Takte verteilen“ → „gleichmäßig“ | Kein einzelner Takt bleibt in der letzten Zeile übrig. |
 | Dort „Dieses Layout für alle Stimmen“ oder `/layout für alle` | Papier, Größe und Abstände der gezeigten Ansicht für alle Auszüge. „Gilt für: alle Stimmen“ gibt jede weitere Änderung gleich an alle. |

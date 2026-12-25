@@ -13,29 +13,30 @@ pub(super) struct Wish {
     #[serde(default)]
     all: bool,
 }
-type Values = Vec<(&'static str, i64)>;
+type Values = Vec<(&'static str, f64)>;
 const STEPS: i64 = 16;
 /// Kleinste Notengröße, zu der das Sparen von sich aus greift.
-const SMALL: i64 = 60;
+const SMALL: f64 = 60.;
 
 /// Ein Schritt vom jetzigen Aussehen zum engsten. Erst schwindet Luft, ab der
 /// Hälfte werden auch die Noten kleiner.
 fn step(page: &Value, at: i64) -> Values {
-    let now = |key: &str| page[key].as_i64().unwrap_or(100);
-    let toward = |from: i64, to: i64, part: i64, whole: i64| {
+    let now = |key: &str| page[key].as_f64().unwrap_or(100.);
+    #[allow(clippy::cast_precision_loss)]
+    let toward = |from: f64, to: f64, part: i64, whole: i64| {
         let to = to.min(from);
-        from - (from - to) * part.clamp(0, whole) / whole
+        from - ((from - to) * part.clamp(0, whole) as f64 / whole as f64).floor()
     };
     let air = |key, to| toward(now(key), to, at, STEPS * 3 / 4);
     let size = now("wish");
-    let small = (size * 7 / 10).max(SMALL);
+    let small = (size * 0.7).max(SMALL);
     vec![
-        (BALANCE, 1),
-        (DENSITY, air("density", 60)),
-        (ROW_GAP, air("rowGap", 65)),
-        (STAFF_GAP, air("staffGap", 75)),
-        (HAND_GAP, air("handGap", 80)),
-        (TOP_GAP, air("topGap", 75)),
+        (BALANCE, 1.),
+        (DENSITY, air("density", 60.)),
+        (ROW_GAP, air("rowGap", 65.)),
+        (STAFF_GAP, air("staffGap", 75.)),
+        (HAND_GAP, air("handGap", 80.)),
+        (TOP_GAP, air("topGap", 75.)),
         (SIZE, toward(size, small, at - STEPS / 2, STEPS / 2)),
     ]
 }
@@ -298,5 +299,86 @@ mod tests {
         assert_eq!(page(&mut e, Value::Null)["density"], 100);
         ok(&mut e, json!({"op":"undo"}));
         assert_eq!(page(&mut e, json!(1))["density"], 70);
+    }
+    /// Tiefste Mittellinie der ersten Seite.
+    fn bottom(state: &Value) -> f64 {
+        let systems = state["systems"].as_array().unwrap();
+        let first = systems.iter().filter(|s| s[0] == 0);
+        let lines = first.map(|s| s[1].as_array().unwrap().last().unwrap().as_f64().unwrap());
+        lines.fold(0., f64::max)
+    }
+    #[test]
+    fn typed_values_keep_their_decimals() {
+        let mut e = duo(24);
+        part(&mut e);
+        let wish = json!({"op":"paging","size":87.5,"margin":7.25,"density":92.4,"rowGap":81.3});
+        let page = ok(&mut e, wish)["frame"]["page"].clone();
+        let read = |page: &Value| ["wish", "margin", "density", "rowGap"].map(|k| page[k].clone());
+        let wanted = [json!(87.5), json!(7.25), json!(92.4), json!(81.3)];
+        assert_eq!(read(&page), wanted);
+        assert_eq!(page["size"], 87.5);
+        let path = std::env::temp_dir().join(format!("{}.velin", id().unwrap()));
+        ok(&mut e, json!({"op":"save","path":path}));
+        ok(&mut e, json!({"op":"open","path":path}));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(read(&part(&mut e)["frame"]["page"]), wanted);
+        // Auch das Sparen geht von krummen Werten aus und macht nichts größer.
+        let state = ok(&mut e, json!({"op":"paging","size":130.5,"rows":4}));
+        assert!(pages(&state) > 1);
+        let page =
+            ok(&mut e, json!({"op":"paging","size":130.5,"rows":0}))["frame"]["page"].clone();
+        for at in 0..=STEPS {
+            for (key, value) in step(&page, at) {
+                assert!(key == BALANCE || value <= 130.5, "{key} {value}");
+            }
+        }
+    }
+    #[test]
+    fn the_whole_sheet_can_be_used() {
+        let mut e = duo(90);
+        let usual = part(&mut e);
+        let tight = json!({"op":"paging","margin":0,"outer":0,"foot":0,"tailGap":25,"firstGap":80,"topGap":0,"rowGap":60});
+        let state = ok(&mut e, tight);
+        let page = &state["frame"]["page"];
+        let high = page["height"].as_f64().unwrap();
+        assert!((page["right"].as_f64().unwrap() - page["width"].as_f64().unwrap()).abs() < 0.01);
+        assert!(bottom(&state) > bottom(&usual) + 60. && bottom(&state) + 18. <= high);
+        assert!(pages(&state) < pages(&usual));
+        // Auf Folgeseiten bleibt die oberste Zeile ganz auf dem Blatt.
+        let systems = state["systems"].as_array().unwrap();
+        assert!(systems.iter().all(|s| s[1][0].as_f64().unwrap() > 18.));
+        // Auch die äußersten Werte ergeben ein lesbares Bild.
+        for wish in [
+            json!({"size":20,"density":20,"air":0,"rowGap":5,"staffGap":10}),
+            json!({"size":400,"density":1000,"air":1000,"rowGap":1000,"staffGap":1000}),
+            json!({"size":100,"margin":80,"outer":80,"foot":100,"indent":150,"topGap":1000,"firstGap":1000,"tailGap":1000}),
+            json!({"mm":[90,90],"size":400,"bars":100,"exact":1,"rows":100}),
+        ] {
+            for part in [json!(0), Value::Null] {
+                ok(&mut e, json!({"op":"lens","part":part,"written":true}));
+                let mut own = wish.clone();
+                own["op"] = "paging".into();
+                own["reset"] = true.into();
+                let state = ok(&mut e, own);
+                let all = state["systems"].as_array().unwrap();
+                let lines = all.iter().flat_map(|s| s[1].as_array().unwrap());
+                assert!(
+                    lines
+                        .clone()
+                        .all(|y| y.as_f64().is_some_and(f64::is_finite))
+                );
+                for bar in state["bars"].as_array().unwrap() {
+                    let at = |key: &str| bar[key].as_f64().unwrap();
+                    assert!(at("right") > at("left"), "{wish}: {bar}");
+                }
+                // Zeilen eines Systems liegen nie übereinander.
+                for system in all {
+                    let lines: Vec<_> = system[1].as_array().unwrap().iter().collect();
+                    for pair in lines.windows(2) {
+                        assert!(pair[1].as_f64() > pair[0].as_f64(), "{wish}");
+                    }
+                }
+            }
+        }
     }
 }

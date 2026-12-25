@@ -4,6 +4,8 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Layoutwerte zum Eintippen mit Nachkommastellen und weiten Grenzen, freie Blattmaße, „Unter der letzten Zeile“ (DEC-0150): `decimal`, `hundredths`, `TAIL_GAP` in `editor/place.rs`, `Page::below` in `velin-layout`, `NumberField` in `Main.qml`. Die Grenzen stehen in `paging()`, `format()` und den Listen in `Main.qml`.
+- Pause und Stopp verschieben den Ausschnitt nicht mehr (Tastenbehandlung der Notenfläche). Test `pausesFollowsAndRestarts`.
 - Texte und Textlinien trennen keine Mehrtaktpause mehr (Nachtrag in DEC-0045): `gather` in `editor/rests.rs`, Test `words_stay_above_the_block`.
 - Layout je Ansicht (DEC-0149): Werte in `editor/place.rs` (`FILLING`, `outfit`, `store`), Seiten sparen in `editor/squeeze.rs`, Umbruch `balanced` in `velin-layout`, in `Main.qml` `layoutPanel`, `pageMenu`, `openLayout`, `ownLayouts`. Tests in `squeeze.rs` und `laysOutEveryPart`.
 - Taschenlampe und sofortiges Solo (DEC-0148): `velin-audio/src/light.rs`, `Desk::light`, Anfrage `hear`, in `Main.qml` `torch`, `heard`, `sheet.linesNear`, `sheet.loud`. Test `lightsStavesWhilePlaying`.

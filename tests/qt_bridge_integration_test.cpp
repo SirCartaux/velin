@@ -6534,8 +6534,14 @@ void QtBridgeIntegrationTest::pausesFollowsAndRestarts() {
     const auto held = bench.bridge.position();
     QVERIFY(held > 161 * E);
     QTRY_COMPARE(at(), held);
+    // Wer woanders hinschaut, bleibt beim Anhalten dort.
+    const auto top = [&] { return area->property("contentY").toDouble(); };
+    QVERIFY(top() > 100);
+    area->setProperty("contentY", 0);
     QTest::keyClick(window, Qt::Key_Space);
     QVERIFY(window->property("paused").toBool());
+    QTest::qWait(300);
+    QCOMPARE(top(), 0.);
     bench.bridge.advance(96000);
     const auto still = bench.bridge.position();
     QVERIFY(still >= held && still < held + E / 4);
@@ -6544,6 +6550,15 @@ void QtBridgeIntegrationTest::pausesFollowsAndRestarts() {
     QCOMPARE(bench.bridge.position(), still);
     bench.bridge.advance(512);
     QVERIFY(bench.bridge.position() >= still && bench.bridge.position() < still + E / 4);
+
+    // Auch ein Stopp mit Esc lässt den Ausschnitt stehen.
+    area->setProperty("contentY", 0);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!playing());
+    QTest::qWait(300);
+    QCOMPARE(top(), 0.);
+    QTest::keyClick(window, Qt::Key_Space);
+    QVERIFY(playing());
 
     // Die Ansicht folgt dem Einsatz in spätere Systeme, die Auswahl bleibt.
     window->setProperty("slot", 2 * E);
@@ -9205,11 +9220,55 @@ void QtBridgeIntegrationTest::laysOutEveryPart() {
     auto* field = bench.item(QStringLiteral("layout-density"));
     QVERIFY(click("layout-density"));
     field->setProperty("text", QString());
-    for (const auto c : std::string("999"))
+    for (const auto c : std::string("9999"))
         QTest::keyClick(window, c);
     QTest::keyClick(window, Qt::Key_Return);
-    QCOMPARE(page("density"), 250);
-    QCOMPARE(field->property("text").toString(), QStringLiteral("250 %"));
+    QCOMPARE(page("density"), 1000);
+    QCOMPARE(field->property("text").toString(), QStringLiteral("1000 %"));
+    // Krumme Werte und kleine Schritte mit den Pfeiltasten.
+    const auto exact = [&](const char* key) {
+        const auto frame = window->property("frame").value<QJSValue>();
+        return frame.property("page").property(QString::fromUtf8(key)).toNumber();
+    };
+    const auto type = [&](const char* name, const QString& text) {
+        const bool found = click(name);
+        QCoreApplication::processEvents();
+        QMetaObject::invokeMethod(bench.item(QString::fromUtf8(name)), "selectAll");
+        for (const auto c : text)
+            QTest::keyClick(window, c.toLatin1());
+        return found;
+    };
+    QVERIFY(type("layout-size", QStringLiteral("87,5")));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(exact("wish"), 87.5);
+    QCOMPARE(bench.item(QStringLiteral("layout-size"))->property("text").toString(),
+             QStringLiteral("87,5 %"));
+    QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+    QCOMPARE(exact("wish"), 87.6);
+    QTest::keyClick(window, Qt::Key_Down);
+    QCOMPARE(exact("wish"), 86.6);
+    QVERIFY(type("layout-margin", QStringLiteral("0")));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(exact("margin"), 0.);
+    QVERIFY(type("layoutWide", QStringLiteral("200,5")));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(window->property("frame")
+                 .value<QJSValue>()
+                 .property("page")
+                 .property("mm")
+                 .property(0)
+                 .toNumber(),
+             200.5);
+    bench.shoot(QStringLiteral("typed"));
+    // Dasselbe unter „Seite einrichten“.
+    QVERIFY(click("layoutPage"));
+    QTRY_VERIFY(opened("pageDialog"));
+    QVERIFY(type("page-weight", QStringLiteral("112,5")));
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(exact("weight"), 112.5);
+    bench.shoot(QStringLiteral("page"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!opened("pageDialog"));
     QVERIFY(click("layoutReady1"));
     QCOMPARE(page("density"), 80);
     look(1);

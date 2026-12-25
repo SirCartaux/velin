@@ -345,6 +345,8 @@ pub struct Page {
     pub between: f64,
     /// First middle line of every page but the first.
     pub top: f64,
+    /// Room for signs between the lowest middle line and the margin.
+    pub below: f64,
 }
 impl Default for Page {
     fn default() -> Self {
@@ -366,6 +368,7 @@ impl Default for Page {
             ragged: false,
             between: 1.,
             top: FIRST,
+            below: 84.,
         }
     }
 }

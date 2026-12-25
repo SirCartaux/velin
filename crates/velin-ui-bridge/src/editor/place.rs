@@ -45,9 +45,9 @@ pub(super) struct Paging {
     /// Eigenes Format in Millimetern.
     mm: Option<[f64; 2]>,
     /// Notengröße in Prozent.
-    size: Option<i64>,
+    size: Option<f64>,
     /// Seitenrand in Millimetern.
-    margin: Option<i64>,
+    margin: Option<f64>,
     /// Taktzahlen: 0 am Zeilenanfang, −1 nie, sonst alle so viele Takte.
     every: Option<i64>,
     /// 1 zeigt bei einem Tonartwechsel nur die neue Vorzeichnung.
@@ -59,18 +59,18 @@ pub(super) struct Paging {
     /// 1 setzt alle Texte in Grotesk statt mit Serifen.
     face: Option<i64>,
     /// Stärke der Linien in Prozent.
-    weight: Option<i64>,
+    weight: Option<f64>,
     /// Äußerer Rand in Millimetern, sonst wie `margin`.
-    outer: Option<i64>,
+    outer: Option<f64>,
     /// 1 spiegelt die Ränder auf geraden Seiten.
     mirror: Option<i64>,
     /// Verteilung auf der Seite und ihre Obergrenze je Lücke.
     spread: Option<i64>,
-    most: Option<i64>,
+    most: Option<f64>,
     /// Trenner zwischen Akkoladen: keiner, links oder beidseitig.
     divider: Option<i64>,
     #[serde(rename = "dividerSize")]
-    divider_size: Option<i64>,
+    divider_size: Option<f64>,
     /// 1 druckt je Zeilengruppe eine große Taktart.
     large: Option<i64>,
     /// Notenköpfe: rund, Formnoten oder Buchstaben.
@@ -84,8 +84,8 @@ pub(super) struct Paging {
     odd: Option<[String; 3]>,
     even: Option<[String; 3]>,
     /// Abstand der Noten und die Luft zwischen den engsten in Prozent.
-    density: Option<i64>,
-    air: Option<i64>,
+    density: Option<f64>,
+    air: Option<f64>,
     /// Höchstzahl der Takte je Zeile, 0 nach Platz. `exact` macht daraus die
     /// genaue Zahl.
     bars: Option<i64>,
@@ -95,23 +95,26 @@ pub(super) struct Paging {
     /// 1 lässt eine kurze letzte Zeile kurz.
     last: Option<i64>,
     /// Einzug der ersten Zeile in Millimetern.
-    indent: Option<i64>,
+    indent: Option<f64>,
     /// Abstände in Prozent: Systeme, Instrumente, Zeilen eines Instruments.
     #[serde(rename = "rowGap")]
-    row_gap: Option<i64>,
+    row_gap: Option<f64>,
     #[serde(rename = "staffGap")]
-    staff_gap: Option<i64>,
+    staff_gap: Option<f64>,
     #[serde(rename = "handGap")]
-    hand_gap: Option<i64>,
+    hand_gap: Option<f64>,
     /// Höchstzahl der Systeme je Seite, 0 nach Platz.
     rows: Option<i64>,
     /// Unterer Rand in Millimetern, sonst wie `margin`.
-    foot: Option<i64>,
+    foot: Option<f64>,
     /// Kopfraum der ersten und aller weiteren Seiten in Prozent.
     #[serde(rename = "firstGap")]
-    first_gap: Option<i64>,
+    first_gap: Option<f64>,
     #[serde(rename = "topGap")]
-    top_gap: Option<i64>,
+    top_gap: Option<f64>,
+    /// Raum für Zeichen unter der letzten Zeile in Prozent.
+    #[serde(rename = "tailGap")]
+    tail_gap: Option<f64>,
     /// Alles, was Seiten füllt, beginnt mit den üblichen Werten.
     #[serde(default)]
     reset: bool,
@@ -167,9 +170,10 @@ pub(super) struct Count {
 pub(super) fn fitting(page: &Value, lowest: f64, short: f64) -> i64 {
     let number = |v: &Value| v.as_f64().unwrap_or(0.);
     let size = number(&page["size"]);
-    let own = (lowest + 84.) * size / (lowest + short + 84.).max(1.);
+    let below = 84. * number(&page["tailGap"]) / 100.;
+    let own = (lowest + below) * size / (lowest + short + below).max(1.);
     let step = if own < 40. { 2. } else { 5. };
-    ((own / step).floor() * step).clamp(16., 200.) as i64
+    ((own / step).floor() * step).clamp(16., 400.) as i64
 }
 /// Papier mit diesen Maßen in Millimetern, auf zwei genau.
 pub(super) fn paper(wide: f64, high: f64) -> Option<&'static str> {
@@ -227,10 +231,11 @@ const ROWS: &str = "page.rows";
 const FOOT: &str = "page.foot";
 const FIRST_GAP: &str = "page.first";
 pub(super) const TOP_GAP: &str = "page.top";
+const TAIL_GAP: &str = "page.tail";
 /// Was darüber entscheidet, wie viel auf eine Seite passt.
-const FILLING: [&str; 17] = [
+const FILLING: [&str; 18] = [
     SIZE, DENSITY, AIR, BARS, EXACT, BALANCE, LAST, INDENT, ROW_GAP, STAFF_GAP, HAND_GAP, ROWS,
-    FOOT, FIRST_GAP, TOP_GAP, SPREAD, MOST,
+    FOOT, FIRST_GAP, TOP_GAP, TAIL_GAP, SPREAD, MOST,
 ];
 /// Davor steht die Kennung eines Instruments, das immer sichtbar bleibt.
 const KEEP: &str = "staves.keep/";
@@ -518,6 +523,28 @@ fn number(view: Option<&ScoreView>, key: &str, usual: i64) -> i64 {
         _ => usual,
     }
 }
+/// Dasselbe mit Nachkommastellen.
+#[allow(clippy::cast_precision_loss)]
+fn decimal(view: Option<&ScoreView>, key: &str, usual: f64) -> f64 {
+    let own = view.and_then(|v| v.style_overrides.iter().find(|s| s.key == key));
+    match own.map(|s| &s.value) {
+        Some(StyleValue::Number(n)) => n.numerator() as f64 / n.denominator() as f64,
+        _ => usual,
+    }
+}
+/// Gespeichert werden Hundertstel.
+fn hundredths(value: f64) -> Result<StyleValue> {
+    let value = Rational64::new((value * 100.).round() as i64, 100)?;
+    Ok(StyleValue::Number(value))
+}
+/// Ganze Zahlen gehen ohne Komma an das Fenster.
+fn brief(value: f64) -> Value {
+    if value.fract() == 0. {
+        json!(value as i64)
+    } else {
+        json!(value)
+    }
+}
 /// Eigener Kolumnentitel oder der übliche mit Titel und Seitenzahl.
 fn heads(view: Option<&ScoreView>, key: &str, mirrored: bool) -> [String; 3] {
     let own = view.and_then(|v| v.style_overrides.iter().find(|s| s.key == key));
@@ -560,8 +587,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     for &(key, value) in &lens.trial {
         let Some(view) = &mut own else { break };
         view.style_overrides.retain(|s| s.key != key);
-        if let Ok(value) = Rational64::new(value, 1) {
-            let value = StyleValue::Number(value);
+        if let Ok(value) = hundredths(value) {
             view.style_overrides.push(StyleSetting::new(key, value));
         }
     }
@@ -574,18 +600,18 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     // bleiben in gewöhnlicher Größe, solange sie keine eigene haben.
     let shown = lens.staves(&doc.scores[0]).len();
     let usual = if shown > ROOMY {
-        (100 * ROOMY / shown).max(50) as i64
+        (100 * ROOMY / shown).max(50) as f64
     } else {
-        100
+        100.
     };
     let tried = lens.trial.iter().any(|t| t.0 == SIZE);
     let size = match shrunk(doc, lens) && view(doc, lens).is_none() && !tried {
         true => usual,
-        false => number(own, SIZE, usual).clamp(50, 200),
+        false => decimal(own, SIZE, usual).clamp(20., 400.),
     };
     let wished = size;
-    let size = lens.fit.map_or(size, |fit| size.min(fit));
-    let margin = number(own, MARGIN, 15).clamp(5, 40);
+    let size = lens.fit.map_or(size, |fit| size.min(fit as f64));
+    let margin = decimal(own, MARGIN, 15.).clamp(0., 80.);
     let every = number(own, EVERY, 0).clamp(-1, 100);
     let bare = number(own, BARE, 0) == 1;
     let face = number(own, FACE, 0).clamp(0, 1);
@@ -596,21 +622,27 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     let mm = |r: Rational64| r.numerator() as f64 / r.denominator() as f64;
     let (wide, high) = (mm(paper.width_mm), mm(paper.height_mm));
     // Die Größe der Noten bleibt in Einheiten gleich, die Seite ändert sich.
-    let units = |mm: f64| mm * 1120. / 210. * 100. / size as f64;
-    let edge = units(margin as f64);
+    let units = |mm: f64| mm * 1120. / 210. * 100. / size;
+    let edge = units(margin);
     let width = lens.flow.map_or(units(wide), f64::from);
-    let outer = number(own, OUTER, margin).clamp(5, 60);
+    let outer = decimal(own, OUTER, margin).clamp(0., 80.);
     let free = lens.flow.is_some() || lens.endless;
     let mirrored = number(own, MIRROR, 0) == 1;
-    let far = units(outer as f64);
-    let foot = number(own, FOOT, margin).clamp(5, 60);
-    let part = |key, from, to| number(own, key, 100).clamp(from, to) as f64 / 100.;
-    let first = part(FIRST_GAP, 80, 400);
+    let far = units(outer);
+    let foot = decimal(own, FOOT, margin).clamp(0., 100.);
+    let part = |key, from, to| decimal(own, key, 100.).clamp(from, to) / 100.;
+    let first = part(FIRST_GAP, 10., 1000.);
+    let below = 84. * part(TAIL_GAP, 25., 1000.);
+    let indent = decimal(own, INDENT, 0.).clamp(0., 150.);
+    // Neben Rand und Namen bleibt immer Platz für etwas Musik.
+    let names = super::ensemble::inset(score, lens)[0];
+    let least = edge + names + 89. + 160.;
+    let right = (width - far).max(480.).max(least);
     let page = velin_layout::Page {
-        right: (width - far).max(480.),
+        right,
         lowest: match lens.flow {
             Some(_) => 1e7,
-            None => units(high) - 84. - units(foot as f64),
+            None => (units(high) - below - units(foot)).max(200.),
         },
         endless: lens.endless,
         bare,
@@ -627,36 +659,37 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         } else {
             number(own, SPREAD, 0).clamp(0, 2) as u8
         },
-        most: number(own, MOST, 8).clamp(1, 60) as f64 * velin_layout::SPACE,
-        density: part(DENSITY, 40, 250),
-        air: part(AIR, 25, 400),
-        bars: number(own, BARS, 0).clamp(0, 40) as usize,
+        most: decimal(own, MOST, 8.).clamp(0., 200.) * velin_layout::SPACE,
+        density: part(DENSITY, 20., 1000.),
+        air: part(AIR, 0., 1000.),
+        bars: number(own, BARS, 0).clamp(0, 100) as usize,
         exact: number(own, EXACT, 0) == 1 && number(own, BARS, 0) > 0,
         balance: number(own, BALANCE, 0) == 1,
         ragged: number(own, LAST, 0) == 1,
-        between: part(ROW_GAP, 40, 400),
-        top: velin_layout::FIRST * part(TOP_GAP, 40, 300),
+        between: part(ROW_GAP, 5., 1000.),
+        top: velin_layout::FIRST * part(TOP_GAP, 0., 1000.),
+        below,
     };
-    let rows = number(own, ROWS, 0).clamp(0, 30);
-    let percent = |key| number(own, key, 100);
+    let rows = number(own, ROWS, 0).clamp(0, 100);
+    let percent = |key| brief(decimal(own, key, 100.));
     let filling = json!({
         "density": percent(DENSITY), "air": percent(AIR), "bars": page.bars, "exact": u8::from(number(own, EXACT, 0) == 1),
-        "balance": u8::from(page.balance), "last": u8::from(page.ragged), "indent": number(own, INDENT, 0).clamp(0, 80),
+        "balance": u8::from(page.balance), "last": u8::from(page.ragged), "indent": brief(indent),
         "rowGap": percent(ROW_GAP), "staffGap": percent(STAFF_GAP), "handGap": percent(HAND_GAP),
-        "rows": rows, "foot": foot, "firstGap": percent(FIRST_GAP), "topGap": percent(TOP_GAP),
+        "rows": rows, "foot": brief(foot), "firstGap": percent(FIRST_GAP), "topGap": percent(TOP_GAP), "tailGap": percent(TAIL_GAP),
     });
     let mut state = json!({
         "width": width, "height": units(high), "right": page.right, "mm": [wide, high],
-        "paper": paper.name, "size": size, "wish": wished, "margin": margin, "every": every, "bare": u8::from(bare),
+        "paper": paper.name, "size": brief(size), "wish": brief(wished), "margin": brief(margin), "every": every, "bare": u8::from(bare),
         "ahead": number(own, AHEAD, 1).clamp(0, 1),
         "sparing": number(own, SPARING, 0), "face": face,
-        "weight": number(own, WEIGHT, 100).clamp(50, 200),
-        "left": edge, "outer": outer, "mirror": u8::from(mirrored),
+        "weight": brief(decimal(own, WEIGHT, 100.).clamp(10., 500.)),
+        "left": edge, "outer": brief(outer), "mirror": u8::from(mirrored),
         // So weit rückt der Satzspiegel auf geraden Seiten nach rechts.
         "turn": if mirrored && !free { far - edge } else { 0. },
-        "spread": number(own, SPREAD, 0).clamp(0, 2), "most": number(own, MOST, 8).clamp(1, 60),
+        "spread": number(own, SPREAD, 0).clamp(0, 2), "most": brief(decimal(own, MOST, 8.).clamp(0., 200.)),
         "divider": number(own, DIVIDER, 0).clamp(0, 2),
-        "dividerSize": number(own, DIVIDER_SIZE, 100).clamp(50, 300),
+        "dividerSize": brief(decimal(own, DIVIDER_SIZE, 100.).clamp(10., 1000.)),
         "large": number(own, LARGE, 0).clamp(0, 1), "heads": number(own, HEADS, 0).clamp(0, 3),
         "chords": chords(doc),
         "walls": number(own, WALLS, 0).clamp(0, 1),
@@ -676,10 +709,10 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         plain: face == 1,
         heads: number(own, HEADS, 0).clamp(0, 3),
         between: number(own, WALLS, 0) == 1,
-        indent: units(number(own, INDENT, 0).clamp(0, 80) as f64),
+        indent: units(indent).min(right - least),
         gaps: [
-            104. * part(HAND_GAP, 50, 300),
-            112. * part(STAFF_GAP, 50, 300),
+            104. * part(HAND_GAP, 10., 1000.),
+            112. * part(STAFF_GAP, 10., 1000.),
         ],
         rows: usize::try_from(rows).ok().filter(|r| *r > 0),
         state,
@@ -711,39 +744,42 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             let mm = |mm: f64| Rational64::new((mm * 10.).round() as i64, 10);
             view.paper = Paper::new("Eigenes Format", mm(wide)?, mm(high)?);
         }
+        #[allow(clippy::cast_precision_loss)]
+        let whole = |n: i64| n as f64;
         let ranges = [
-            (SIZE, wish.size, 50..=200),
-            (MARGIN, wish.margin, 5..=40),
-            (EVERY, wish.every, -1..=100),
-            (BARE, wish.bare, 0..=1),
-            (AHEAD, wish.ahead, 0..=1),
-            (SPARING, wish.sparing, 0..=1),
-            (FACE, wish.face, 0..=1),
-            (WEIGHT, wish.weight, 50..=200),
-            (OUTER, wish.outer, 5..=60),
-            (MIRROR, wish.mirror, 0..=1),
-            (SPREAD, wish.spread, 0..=2),
-            (MOST, wish.most, 1..=60),
-            (DIVIDER, wish.divider, 0..=2),
-            (DIVIDER_SIZE, wish.divider_size, 50..=300),
-            (HEAD_FIRST, wish.head_first, 0..=1),
-            (LARGE, wish.large, 0..=1),
-            (HEADS, wish.heads, 0..=3),
-            (WALLS, wish.walls, 0..=1),
-            (DENSITY, wish.density, 40..=250),
-            (AIR, wish.air, 25..=400),
-            (BARS, wish.bars, 0..=40),
-            (EXACT, wish.exact, 0..=1),
-            (BALANCE, wish.balance, 0..=1),
-            (LAST, wish.last, 0..=1),
-            (INDENT, wish.indent, 0..=80),
-            (ROW_GAP, wish.row_gap, 40..=400),
-            (STAFF_GAP, wish.staff_gap, 50..=300),
-            (HAND_GAP, wish.hand_gap, 50..=300),
-            (ROWS, wish.rows, 0..=30),
-            (FOOT, wish.foot, 5..=60),
-            (FIRST_GAP, wish.first_gap, 80..=400),
-            (TOP_GAP, wish.top_gap, 40..=300),
+            (SIZE, wish.size, 20.0..=400.0),
+            (MARGIN, wish.margin, 0.0..=80.0),
+            (EVERY, wish.every.map(whole), -1.0..=100.0),
+            (BARE, wish.bare.map(whole), 0.0..=1.0),
+            (AHEAD, wish.ahead.map(whole), 0.0..=1.0),
+            (SPARING, wish.sparing.map(whole), 0.0..=1.0),
+            (FACE, wish.face.map(whole), 0.0..=1.0),
+            (WEIGHT, wish.weight, 10.0..=500.0),
+            (OUTER, wish.outer, 0.0..=80.0),
+            (MIRROR, wish.mirror.map(whole), 0.0..=1.0),
+            (SPREAD, wish.spread.map(whole), 0.0..=2.0),
+            (MOST, wish.most, 0.0..=200.0),
+            (DIVIDER, wish.divider.map(whole), 0.0..=2.0),
+            (DIVIDER_SIZE, wish.divider_size, 10.0..=1000.0),
+            (HEAD_FIRST, wish.head_first.map(whole), 0.0..=1.0),
+            (LARGE, wish.large.map(whole), 0.0..=1.0),
+            (HEADS, wish.heads.map(whole), 0.0..=3.0),
+            (WALLS, wish.walls.map(whole), 0.0..=1.0),
+            (DENSITY, wish.density, 20.0..=1000.0),
+            (AIR, wish.air, 0.0..=1000.0),
+            (BARS, wish.bars.map(whole), 0.0..=100.0),
+            (EXACT, wish.exact.map(whole), 0.0..=1.0),
+            (BALANCE, wish.balance.map(whole), 0.0..=1.0),
+            (LAST, wish.last.map(whole), 0.0..=1.0),
+            (INDENT, wish.indent, 0.0..=150.0),
+            (ROW_GAP, wish.row_gap, 5.0..=1000.0),
+            (STAFF_GAP, wish.staff_gap, 10.0..=1000.0),
+            (HAND_GAP, wish.hand_gap, 10.0..=1000.0),
+            (ROWS, wish.rows.map(whole), 0.0..=100.0),
+            (FOOT, wish.foot, 0.0..=100.0),
+            (FIRST_GAP, wish.first_gap, 10.0..=1000.0),
+            (TOP_GAP, wish.top_gap, 0.0..=1000.0),
+            (TAIL_GAP, wish.tail_gap, 25.0..=1000.0),
         ];
         for (key, texts) in [(ODD, &wish.odd), (EVEN, &wish.even)] {
             let Some(texts) = texts else { continue };
@@ -772,8 +808,7 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
                 _ => settings(view, styles),
             };
             list.retain(|s| s.key != key);
-            let value = StyleValue::Number(Rational64::new(value, 1)?);
-            list.push(StyleSetting::new(key, value));
+            list.push(StyleSetting::new(key, hundredths(value)?));
         }
         Ok(())
     })
@@ -782,15 +817,14 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
 pub(super) fn store(
     session: &mut DocumentSession,
     name: &'static str,
-    all: &[(Lens, Vec<(&'static str, i64)>)],
+    all: &[(Lens, Vec<(&'static str, f64)>)],
 ) -> Result<()> {
     let lenses: Vec<_> = all.iter().map(|a| a.0.clone()).collect();
     edit_all(session, &lenses, name, |i, view, styles| {
         let list = settings(view, styles);
         for &(key, value) in &all[i].1 {
             list.retain(|s| s.key != key);
-            let value = StyleValue::Number(Rational64::new(value, 1)?);
-            list.push(StyleSetting::new(key, value));
+            list.push(StyleSetting::new(key, hundredths(value)?));
         }
         Ok(())
     })

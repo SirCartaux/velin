@@ -22,7 +22,7 @@ pub(super) struct Lens {
     /// Notengröße, mit der auch das höchste System auf die Seite passt.
     pub(super) fit: Option<i64>,
     /// Werte auf Probe, sie gelten vor denen der Ansicht.
-    pub(super) trial: Vec<(&'static str, i64)>,
+    pub(super) trial: Vec<(&'static str, f64)>,
 }
 /// Ein Instrument, oder mehrere samt gewünschter Stimme ab 1.
 #[derive(Deserialize)]

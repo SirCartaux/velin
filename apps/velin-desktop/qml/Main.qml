@@ -3273,6 +3273,49 @@ Window {
         height:38; clip:true; selectByMouse:true; verticalAlignment:TextInput.AlignVCenter
         Rectangle {z:-1; anchors.fill:parent; radius:8; color:root.paper; border.color:parent.activeFocus?root.ink:root.separator}
     }
+    function decimals(value) { return String(value).replace(".",language==="en" ? ".":",") }
+    // Zahl zum Eintippen, auch mit Komma. ↑ und ↓ ändern um 1, mit ⇧ um 0,1.
+    component NumberField: FormField {
+        id: numeral
+        property string name: ""
+        property real now: 0
+        property string unit: ""
+        // Steht statt der Null da.
+        property string none: ""
+        property real least: 0
+        property real greatest: 100
+        property bool whole: false
+        property bool touched: false
+        readonly property string shown: !now && none ? none:root.decimals(now)+unit
+        signal chosen(real value)
+        width: 66; height: 30; leftPadding: 4; rightPadding: 4
+        horizontalAlignment: TextInput.AlignHCenter; font.pixelSize: 13; maximumLength: 10
+        activeFocusOnTab: true; Accessible.name: name
+        Binding on text { value: numeral.shown; when: !numeral.activeFocus; restoreMode: Binding.RestoreNone }
+        function put(value) {
+            const own=whole ? Math.round(value):Math.round(value*100)/100, next=Math.max(least,Math.min(greatest,own))
+            if(next!==own)root.fail(root.fill(qsTr("Möglich sind %1 bis %2."),root.decimals(least),root.decimals(greatest)+unit))
+            if(next!==now)chosen(next)
+        }
+        function settle() {
+            if(!touched)return
+            touched=false
+            const value=parseFloat(text.trim().replace(",","."))
+            if(!isNaN(value))put(value);else if(none)put(0)
+        }
+        onTextEdited: touched=true
+        onActiveFocusChanged: if(activeFocus)Qt.callLater(selectAll);else {settle();deselect()}
+        onAccepted: {settle();text=shown;selectAll()}
+        Keys.onEscapePressed: event => {if(!touched){event.accepted=false;return}touched=false;text=shown;selectAll()}
+        Keys.onPressed: event => {
+            const way={[Qt.Key_Up]:1,[Qt.Key_Down]:-1}[event.key]
+            if(!way)return
+            event.accepted=true
+            settle()
+            put(now+way*(event.modifiers & Qt.ShiftModifier && !whole ? 0.1:1))
+            text=shown;selectAll()
+        }
+    }
     // Zuletzt benutzte Besetzungen als Vorlagen, die neueste zuerst.
     property var recentEnsembles: []
     Popup {
@@ -6053,7 +6096,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             spacing: 4
             Text { width:200; height:32; verticalAlignment:Text.AlignVCenter; text:modelData.name; color:root.ink; font.pixelSize:14 }
             Tool { objectName:modelData.key+"Less"; text:"−"; hint:root.fill(qsTr("%1 verkleinern"),modelData.name); onClicked:pageDialog.step(modelData.key,-modelData.by) }
-            Text { width:64; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:root.sheetPage[modelData.key==="size" ? "wish":modelData.key]+modelData.unit; color:root.ink; font.pixelSize:14 }
+            NumberField { objectName:"page-"+modelData.key; y:1; width:72; name:modelData.name; now:root.sheetPage[modelData.key==="size" ? "wish":modelData.key]; unit:modelData.unit; least:modelData.from; greatest:modelData.to; onChosen:value=>root.send({op:"paging",[modelData.key]:value}) }
             Tool { objectName:modelData.key+"More"; text:"+"; hint:root.fill(qsTr("%1 vergrößern"),modelData.name); onClicked:pageDialog.step(modelData.key,modelData.by) }
         }
         component Rule: Row {
@@ -6111,13 +6154,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                 }
                 Repeater {
-                    model: [{key:"size",name:qsTr("Notengröße"),unit:" %",by:5},{key:"margin",name:root.sheetPage.mirror ? qsTr("Rand innen"):qsTr("Rand links"),unit:" mm",by:1},{key:"outer",name:root.sheetPage.mirror ? qsTr("Rand außen"):qsTr("Rand rechts"),unit:" mm",by:1},{key:"weight",name:qsTr("Linienstärke"),unit:" %",by:10}]
+                    model: [{key:"size",name:qsTr("Notengröße"),unit:" %",by:5,from:20,to:400},{key:"margin",name:root.sheetPage.mirror ? qsTr("Rand innen"):qsTr("Rand links"),unit:" mm",by:1,from:0,to:80},{key:"outer",name:root.sheetPage.mirror ? qsTr("Rand außen"):qsTr("Rand rechts"),unit:" mm",by:1,from:0,to:80},{key:"weight",name:qsTr("Linienstärke"),unit:" %",by:10,from:10,to:500}]
                     delegate: Amount {}
                 }
                 Text {
                     objectName:"sizeFit"; width:420; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12
                     visible:root.sheetPage.size<root.sheetPage.wish
-                    text:root.fill(qsTr("Damit das größte System auf die Seite passt, sind es jetzt %1 %. Größeres Papier schafft Platz."),root.sheetPage.size)
+                    text:root.fill(qsTr("Damit das größte System auf die Seite passt, sind es jetzt %1 %. Größeres Papier schafft Platz."),root.decimals(root.sheetPage.size))
                 }
                 Repeater {
                     model: [{key:"mirror",name:qsTr("Satz","Seite"),all:[[qsTr("einseitig"),0],[qsTr("beidseitig"),1]]},{key:"face",name:qsTr("Schrift"),all:[[qsTr("mit Serifen"),0],[qsTr("Grotesk"),1]]}]
@@ -6171,7 +6214,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     delegate: Rule {}
                 }
                 Repeater {
-                    model: [{key:"most",name:qsTr("Höchstens je Lücke"),unit:" sp",by:1}]
+                    model: [{key:"most",name:qsTr("Höchstens je Lücke"),unit:" sp",by:1,from:0,to:200}]
                     delegate: Amount { enabled:root.sheetPage.spread>0; opacity:enabled ? 1:0.4 }
                 }
                 Repeater {
@@ -6179,7 +6222,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     delegate: Rule {}
                 }
                 Repeater {
-                    model: [{key:"dividerSize",name:qsTr("Größe der Trenner"),unit:" %",by:10}]
+                    model: [{key:"dividerSize",name:qsTr("Größe der Trenner"),unit:" %",by:10,from:10,to:1000}]
                     delegate: Amount { enabled:root.sheetPage.divider>0; opacity:enabled ? 1:0.4 }
                 }
                 Repeater {
@@ -7287,7 +7330,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         if(paging){
             const names={notengröße:"size",notenabstand:"density",systemabstand:"rowGap","takte je zeile":"bars",rand:"margin",papier:"paper"}, value=paging[2].replace(/ *(%|mm)$/,"")
             const paper=pageDialog.names.find(n=>means(n,value))
-            if(send({op:"paging",[names[paging[1]]]:paging[1]==="papier" ? paper || value:parseInt(value) || 0}))commands.close()
+            if(send({op:"paging",[names[paging[1]]]:paging[1]==="papier" ? paper || value:paging[1]==="takte je zeile" ? parseInt(value) || 0:parseFloat(value.replace(",",".")) || 0}))commands.close()
             return
         }
         const picks={"akkord wählen":pickChord,"ganzer akkord":pickChord,"ähnliche":pickSimilar,"ausrichten":alignPicked,"alles wählen":selectAll,"filter aus":()=>{skip=[]}}
@@ -8490,8 +8533,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         function store(name) {
             if(!name)return
             const page=root.sheetPage, own={size:page.wish}
-            for(const key of ["density","air","bars","exact","balance","last","indent","rowGap","staffGap","handGap","rows","foot","firstGap","topGap","margin","outer","mirror","weight","face","spread","most"])if(page[key]!==undefined)own[key]=page[key]
-            if(pageDialog.names.includes(page.paper))own.paper=page.paper
+            for(const key of ["density","air","bars","exact","balance","last","indent","rowGap","staffGap","handGap","rows","foot","firstGap","topGap","tailGap","margin","outer","mirror","weight","face","spread","most"])if(page[key]!==undefined)own[key]=page[key]
+            if(pageDialog.names.includes(page.paper))own.paper=page.paper;else own.mm=page.mm
             root.ownLayouts=root.ownLayouts.filter(l=>l.name!==name).concat([{name:name,values:own}])
         }
         component LayoutHeading: Text { width:308; topPadding:8; color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
@@ -8499,38 +8542,22 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         component LayoutMeasure: Item {
             id: gauge
             required property var modelData
-            readonly property int now: root.sheetPage[modelData.key==="size" ? "wish":modelData.key] ?? 0
-            readonly property string shown: !now && modelData.auto ? modelData.auto:now+modelData.unit
-            function put(value) {
-                const next=Math.max(modelData.from,Math.min(modelData.to,value))
-                if(next!==now)layoutPanel.change({[modelData.key]:next})
-            }
             width: 308; height: 32
             Text { width:168; height:32; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter; text:gauge.modelData.name; color:root.ink; font.pixelSize:13
                 HoverHandler { id: gaugeHover }
                 ToolTip.text: gauge.modelData.tip || ""; ToolTip.visible: !!gauge.modelData.tip && gaugeHover.hovered; ToolTip.delay: 520
             }
-            Tool { x:170; objectName:"layout-"+gauge.modelData.key+"-less"; text:"−"; hint:root.fill(qsTr("%1 verkleinern"),gauge.modelData.name); enabled:gauge.now>gauge.modelData.from; onClicked:gauge.put(gauge.now-gauge.modelData.by) }
-            FormField {
+            Tool { x:170; objectName:"layout-"+gauge.modelData.key+"-less"; text:"−"; hint:root.fill(qsTr("%1 verkleinern"),gauge.modelData.name); enabled:gaugeField.now>gaugeField.least; onClicked:gaugeField.put(Math.max(gaugeField.least,gaugeField.now-gauge.modelData.by)) }
+            NumberField {
                 id: gaugeField
                 objectName: "layout-"+gauge.modelData.key
-                x: 206; width: 66; height: 30; y: 1; leftPadding: 4; rightPadding: 4
-                horizontalAlignment: TextInput.AlignHCenter; font.pixelSize: 13; maximumLength: 8
-                activeFocusOnTab: true; Accessible.name: gauge.modelData.name
-                Binding on text { value: gauge.shown; when: !gaugeField.activeFocus; restoreMode: Binding.RestoreNone }
-                property bool touched: false
-                onTextEdited: touched=true
-                function settle() {
-                    if(!touched)return
-                    touched=false
-                    const value=parseInt(text)
-                    if(!isNaN(value))gauge.put(value);else if(gauge.modelData.auto)gauge.put(0)
-                }
-                onActiveFocusChanged: if(activeFocus)Qt.callLater(selectAll);else settle()
-                onAccepted: {settle();gauge.forceActiveFocus()}
-                Keys.onEscapePressed: {touched=false;gauge.forceActiveFocus()}
+                x: 206; y: 1
+                name: gauge.modelData.name; now: root.sheetPage[gauge.modelData.key==="size" ? "wish":gauge.modelData.key] ?? 0
+                unit: gauge.modelData.unit; none: gauge.modelData.auto || ""; whole: !!gauge.modelData.auto
+                least: gauge.modelData.from; greatest: gauge.modelData.to
+                onChosen: value => layoutPanel.change({[gauge.modelData.key]:value})
             }
-            Tool { x:274; objectName:"layout-"+gauge.modelData.key+"-more"; text:"+"; hint:root.fill(qsTr("%1 vergrößern"),gauge.modelData.name); enabled:gauge.now<gauge.modelData.to; onClicked:gauge.put(gauge.now+gauge.modelData.by) }
+            Tool { x:274; objectName:"layout-"+gauge.modelData.key+"-more"; text:"+"; hint:root.fill(qsTr("%1 vergrößern"),gauge.modelData.name); enabled:gaugeField.now<gaugeField.greatest; onClicked:gaugeField.put(Math.min(gaugeField.greatest,gaugeField.now+gauge.modelData.by)) }
         }
         component LayoutChoice: Row {
             id: choice
@@ -8635,22 +8662,23 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         }
                     }
                 }
+                Text { width:308; topPadding:8; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:qsTr("Klicke auf einen Wert und tippe ihn ein, auch mit Komma wie 87,5. ↑ und ↓ ändern um 1, mit ⇧ um 0,1.") }
                 LayoutHeading { text:qsTr("Noten") }
                 Repeater {
-                    model: [{key:"size",name:qsTr("Notengröße"),unit:" %",by:5,from:50,to:200},
-                        {key:"density",name:qsTr("Notenabstand"),unit:" %",by:5,from:40,to:250,tip:qsTr("Wie weit die Noten von sich aus auseinander stehen. Weniger bringt mehr Takte in eine Zeile.")},
-                        {key:"air",name:qsTr("Engster Abstand"),unit:" %",by:25,from:25,to:400,tip:qsTr("Luft, die zwischen den engsten Noten immer frei bleibt")},
-                        {key:"weight",name:qsTr("Linienstärke"),unit:" %",by:10,from:50,to:200}]
+                    model: [{key:"size",name:qsTr("Notengröße"),unit:" %",by:5,from:20,to:400},
+                        {key:"density",name:qsTr("Notenabstand"),unit:" %",by:5,from:20,to:1000,tip:qsTr("Wie weit die Noten von sich aus auseinander stehen. Weniger bringt mehr Takte in eine Zeile.")},
+                        {key:"air",name:qsTr("Engster Abstand"),unit:" %",by:25,from:0,to:1000,tip:qsTr("Luft, die zwischen den engsten Noten immer frei bleibt")},
+                        {key:"weight",name:qsTr("Linienstärke"),unit:" %",by:10,from:10,to:500}]
                     delegate: LayoutMeasure {}
                 }
                 Text {
                     width:308; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12
                     visible:root.sheetPage.size<root.sheetPage.wish
-                    text:root.fill(qsTr("Damit das größte System auf die Seite passt, sind es jetzt %1 %. Größeres Papier schafft Platz."),root.sheetPage.size)
+                    text:root.fill(qsTr("Damit das größte System auf die Seite passt, sind es jetzt %1 %. Größeres Papier schafft Platz."),root.decimals(root.sheetPage.size))
                 }
                 LayoutHeading { text:qsTr("Zeilen") }
                 Repeater {
-                    model: [{key:"bars",name:qsTr("Takte je Zeile"),unit:"",auto:qsTr("auto"),by:1,from:0,to:40,tip:qsTr("0 oder auto richtet sich nach dem Platz")}]
+                    model: [{key:"bars",name:qsTr("Takte je Zeile"),unit:"",auto:qsTr("auto"),by:1,from:0,to:100,tip:qsTr("0 oder auto richtet sich nach dem Platz")}]
                     delegate: LayoutMeasure {}
                 }
                 Repeater {
@@ -8662,13 +8690,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     delegate: LayoutChoice {}
                 }
                 Repeater {
-                    model: [{key:"indent",name:qsTr("Einzug am Anfang"),unit:" mm",by:5,from:0,to:80}]
+                    model: [{key:"indent",name:qsTr("Einzug am Anfang"),unit:" mm",by:5,from:0,to:150}]
                     delegate: LayoutMeasure {}
                 }
                 LayoutHeading { text:qsTr("Abstände") }
                 Repeater {
-                    model: [{key:"rowGap",name:root.frame.staves.length>1 ? qsTr("Zwischen Systemen"):qsTr("Zwischen Zeilen"),unit:" %",by:5,from:40,to:400,tip:qsTr("Zeichen halten sich auch bei kleinem Wert auseinander")}]
-                        .concat(root.frame.staves.length>1 ? [{key:"staffGap",name:qsTr("Zwischen Instrumenten"),unit:" %",by:5,from:50,to:300},{key:"handGap",name:qsTr("Innerhalb eines Instruments"),unit:" %",by:5,from:50,to:300,tip:qsTr("Etwa zwischen linker und rechter Hand")}]:[])
+                    model: [{key:"rowGap",name:root.frame.staves.length>1 ? qsTr("Zwischen Systemen"):qsTr("Zwischen Zeilen"),unit:" %",by:5,from:5,to:1000,tip:qsTr("Zeichen halten sich auch bei kleinem Wert auseinander")}]
+                        .concat(root.frame.staves.length>1 ? [{key:"staffGap",name:qsTr("Zwischen Instrumenten"),unit:" %",by:5,from:10,to:1000},{key:"handGap",name:qsTr("Innerhalb eines Instruments"),unit:" %",by:5,from:10,to:1000,tip:qsTr("Etwa zwischen linker und rechter Hand")}]:[])
                     delegate: LayoutMeasure {}
                 }
                 Repeater {
@@ -8676,13 +8704,21 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     delegate: LayoutChoice {}
                 }
                 LayoutHeading { text:qsTr("Seite") }
+                Row {
+                    spacing: 4
+                    Text { width:130; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Blatt"); color:root.ink; font.pixelSize:13 }
+                    NumberField { objectName:"layoutWide"; y:1; width:72; name:qsTr("Breite in Millimetern"); now:root.sheetPage.mm[0]; unit:" mm"; least:90; greatest:1200; onChosen:value=>layoutPanel.change({mm:[value,root.sheetPage.mm[1]]}) }
+                    Text { width:16; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:"×"; color:root.muted; font.pixelSize:13 }
+                    NumberField { objectName:"layoutHigh"; y:1; width:72; name:qsTr("Höhe in Millimetern"); now:root.sheetPage.mm[1]; unit:" mm"; least:90; greatest:1200; onChosen:value=>layoutPanel.change({mm:[root.sheetPage.mm[0],value]}) }
+                }
                 Repeater {
-                    model: [{key:"rows",name:root.frame.staves.length>1 ? qsTr("Systeme je Seite"):qsTr("Zeilen je Seite"),unit:"",auto:qsTr("auto"),by:1,from:0,to:30,tip:qsTr("Höchstzahl. 0 oder auto richtet sich nach dem Platz")},
-                        {key:"margin",name:root.sheetPage.mirror ? qsTr("Rand innen"):qsTr("Rand links"),unit:" mm",by:1,from:5,to:40},
-                        {key:"outer",name:root.sheetPage.mirror ? qsTr("Rand außen"):qsTr("Rand rechts"),unit:" mm",by:1,from:5,to:60},
-                        {key:"foot",name:qsTr("Rand unten"),unit:" mm",by:1,from:5,to:60},
-                        {key:"firstGap",name:qsTr("Raum für den Titel"),unit:" %",by:5,from:80,to:400},
-                        {key:"topGap",name:qsTr("Oben auf Folgeseiten"),unit:" %",by:5,from:40,to:300}]
+                    model: [{key:"rows",name:root.frame.staves.length>1 ? qsTr("Systeme je Seite"):qsTr("Zeilen je Seite"),unit:"",auto:qsTr("auto"),by:1,from:0,to:100,tip:qsTr("Höchstzahl. 0 oder auto richtet sich nach dem Platz")},
+                        {key:"margin",name:root.sheetPage.mirror ? qsTr("Rand innen"):qsTr("Rand links"),unit:" mm",by:1,from:0,to:80},
+                        {key:"outer",name:root.sheetPage.mirror ? qsTr("Rand außen"):qsTr("Rand rechts"),unit:" mm",by:1,from:0,to:80},
+                        {key:"foot",name:qsTr("Rand unten"),unit:" mm",by:1,from:0,to:100},
+                        {key:"tailGap",name:qsTr("Unter der letzten Zeile"),unit:" %",by:5,from:25,to:1000,tip:qsTr("Raum für tiefe Noten und Zeichen über dem unteren Rand. Was tiefer reicht, bekommt seinen Platz trotzdem.")},
+                        {key:"firstGap",name:qsTr("Raum für den Titel"),unit:" %",by:5,from:10,to:1000},
+                        {key:"topGap",name:qsTr("Oben auf Folgeseiten"),unit:" %",by:5,from:0,to:1000}]
                     delegate: LayoutMeasure {}
                 }
                 Flow {
@@ -10187,12 +10223,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             if(root.nothing && root.arrows[key]){root.takeUp();event.accepted=true;root.keepVisible();return}
             if(root.strung && !root.pickedMarks.length && root.fretKey(event)){event.accepted=true;root.keepVisible();return}
-            if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
-            else if(key===Qt.Key_Escape && root.recording)root.finishTake()
+            // Anhalten lässt den Ausschnitt, wie er ist. Der Start sucht selbst.
+            if(key===Qt.Key_Space){if(!event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier));event.accepted=true;return}
+            if(key===Qt.Key_Escape && root.recording)root.finishTake()
             else if(key===Qt.Key_Escape && root.takeShown)root.take=null
             else if(key===Qt.Key_Escape && root.solo.length)root.hearOnly([])
             else if(key===Qt.Key_Escape && root.meddled && (root.writing || root.picked.length || root.block || root.rangeEnd>root.slot || root.chosenPart)){root.writing=false;root.warning="";root.rangeEnd=-1;root.release()}
-            else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
+            else if(key===Qt.Key_Escape && root.playing){root.stopPlayback();event.accepted=true;return}
             else if((key===Qt.Key_Return || key===Qt.Key_Enter) && root.playing)root.stopAndSelect()
             else if(key===Qt.Key_W && !event.isAutoRepeat)root.tellPlace()
             else if (key===Qt.Key_Slash) commands.open()

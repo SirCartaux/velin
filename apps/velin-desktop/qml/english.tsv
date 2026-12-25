@@ -508,6 +508,7 @@ Bis zum nächsten Einsatz (⌥→)	To the next entry (⌥→)
 Bis zum vorigen Einsatz (⌥←)	To the previous entry (⌥←)
 Bitte .pdf, .svg oder .png wählen.	Please choose .pdf, .svg or .png.
 Bitte .png, .svg oder .pdf wählen.	Please choose .png, .svg or .pdf.
+Blatt	Sheet
 Blau	Blue
 Blechbläser	Brass
 Blechquintett	Brass quintet
@@ -1715,6 +1716,7 @@ Kleinster Wert der Aufnahme	Smallest value of the recording
 Klick auf eine Taste, dann die neue drücken. Gilt sofort.	Click a key, then press the new one. Takes effect at once.
 Klick lässt den Ton hören	Click plays the pitch
 Klick setzt den gewählten Notenwert   ·   ⇧ baut einen Akkord	Click places the chosen note value   ·   ⇧ builds a chord
+Klicke auf einen Wert und tippe ihn ein, auch mit Komma wie 87,5. ↑ und ↓ ändern um 1, mit ⇧ um 0,1.	Click a value and type it, decimals such as 87.5 work too. ↑ and ↓ change it by 1, with ⇧ by 0.1.
 Klingen mehrere Töne zugleich oder viele Geräusche, wird das Ergebnis unsicher. Vélin sagt es dann.	If several pitches sound at once or there is much noise, the result becomes uncertain. Vélin then says so.
 Klingende Tonart ändern (/tonart)	Change sounding key (/key)
 Klingt	Sounds
@@ -1920,6 +1922,7 @@ Musikbraille gespeichert, %1.%2	Braille music saved, %1.%2
 Musikbraille schließen (/braille)	Close braille music (/braille)
 Musikbraille, %1	Braille music, %1
 Musikzeichen einfügen (⌘J)	Insert music symbol (⌘J)
+Möglich sind %1 bis %2.	Possible are %1 to %2.
 Möglich sind 1 bis 12 Saiten, 1 bis 36 Bünde und ein Kapodaster bis zum zwölften Bund.	Possible are 1 to 12 strings, 1 to 36 frets and a capo up to the twelfth fret.
 Möglich sind Teilungen durch 2, 3, 5, 7 und 9 bis zu kurzen Werten.	Possible are tuplets of 2, 3, 5, 7 and 9 down to short values.
 Möglich sind ab, barré und finger.	Possible are ab, barré and finger.
@@ -2203,6 +2206,7 @@ Rand rechts	Right margin
 Rand unten	Bottom margin
 Raster übernehmen (Esc)	Accept grid (Esc)
 Raum für den Titel	Space for the title
+Raum für tiefe Noten und Zeichen über dem unteren Rand. Was tiefer reicht, bekommt seinen Platz trotzdem.	Room for low notes and signs above the bottom margin. Whatever reaches lower still gets its space.
 Raum vor Noten	Space before notes
 Raum vor der Note (/raum vor 2)	Space before the note (/space before 2)
 Raum über der Zeile	Space above the staff
@@ -2670,6 +2674,7 @@ Unten rechts wechselst du zwischen Partitur und Auszug. Beide zeigen dieselben N
 Unter Eigenschaften steht die Wirkung in Prozent, ebenso die Dauer einer Fermate und die Sekunden eines Atemzeichens.	Properties shows the effect in percent, as well as the length of a fermata and the seconds of a breath mark.
 Unter Voreinstellungen, Tasten belegst du jeden Befehl neu. Eine vergebene Taste wird vorher genannt.	Under Preferences, Shortcuts you can assign a new key to any command. A key already in use is named beforehand.
 Unter der Zeile	Below the staff
+Unter der letzten Zeile	Below the last staff
 Unter dieser Zeile fehlen %1 weitere.	%1 more staves are missing below this one.
 Unter dieser Zeile fehlt eine weitere.	There is no staff below this one.
 Unterste Zeile mit ihren Noten entfernen	Remove the bottom staff with its notes

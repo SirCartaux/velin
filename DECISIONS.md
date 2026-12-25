@@ -1189,6 +1189,18 @@ Die Obergrenze von acht Zeilen oder vier Systemen je Seite wächst jetzt mit kle
 
 Ein Rechtsklick auf freien Raum der Seite öffnet deren Menü statt die nächste Note zu wählen. In einem gewählten Bereich bleibt das Menü der Auswahl. Tests in `squeeze.rs` und `laysOutEveryPart`.
 
+## DEC-0150: Jeden Layoutwert eintippen, das ganze Blatt nutzen
+
+**Datum:** 2026-12-26. **Status:** umgesetzt.
+
+Alle Größen, Abstände und Ränder nehmen Zahlen mit bis zu zwei Nachkommastellen, im Layout-Fenster, unter „Seite einrichten“ und als Befehl (`/notengröße 87,5`). Gespeichert werden sie als gekürzter Bruch in denselben Stilwerten, das Dateiformat ändert sich nicht. Ältere Fassungen lesen einen krummen Wert als den üblichen. Nur Takte je Zeile und Zeilen je Seite bleiben ganz.
+
+Die Grenzen sind weit: Notengröße 20 bis 400 %, Ränder ab 0 mm, Notenabstand 20 bis 1000 %, Zeilenabstand ab 5 %. Außerhalb endet der Wert an der Grenze und Vélin nennt sie. Zeilen und Zeichen weichen einander weiter aus, die oberste Zeile bleibt auf dem Blatt, und neben Rand, Namen und Einzug bleibt immer Platz für Musik.
+
+Neu sind freie Blattmaße von 90 bis 1200 mm und „Unter der letzten Zeile“ (`page.tail`): Bisher blieben dort fest 84 Einheiten frei. Zeichen, die tiefer reichen, bekommen ihren Raum trotzdem. Ohne Angabe gilt das bisherige Bild.
+
+Anhalten mit der Leertaste und Stoppen mit Esc lassen den Ausschnitt stehen, erst der Start sucht die Stelle. Tests `typed_values_keep_their_decimals`, `the_whole_sheet_can_be_used`, `laysOutEveryPart`, `pausesFollowsAndRestarts`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
