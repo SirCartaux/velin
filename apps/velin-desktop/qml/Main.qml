@@ -47,6 +47,7 @@ Window {
     property string taking: "breaks"
     property string folder: ""
     property bool reduce: false
+    onReduceChanged: velinBridge.animate(!reduce)
     property int viewMode: 0
     readonly property bool proof: viewMode===2
     readonly property int activeRow: rowOf(playing ? playingSlot:slot)
@@ -424,29 +425,34 @@ Window {
         warning=(n===1 ? qsTr("1 Einsatz"):root.fill(qsTr("%1 Einsätze"),n))+(stateData.clip.staves>1 ? root.fill(qsTr(" aus %1 Zeilen"),stateData.clip.staves):"")+(action==="copy" ? qsTr(" kopiert"):qsTr(" ausgeschnitten"))
     }
     // Gewählte Zeichen ohne Noten kommen allein in die Zwischenablage.
-    readonly property var loose: chosenPart ? [chosenPart]:picked.length && pickedMarks.length===picked.length ? picked:[]
+    readonly property var loose: chosenPart ? [chosenPart]:picked.every(n=>/^(mark|sign|grace)\//.test(n)) ? picked:[]
     function copySigns() {
-        const ids=loose.map(markId)
+        const small=chosenPart ? []:gracesPicked(), ids=loose.filter(n=>!n.startsWith("grace/")).map(markId)
         if(ids.some(id=>!id)){warning=root.fill(qsTr("„%1“ gehört zum Satz und lässt sich nicht kopieren."),partName);return false}
-        const name=chosenPart ? partName:root.fill(qsTr("%1 Zeichen"),ids.length), hold=[chosenPart,picked]
-        if(!send({op:"lift",ids:ids}))return false
+        const name=chosenPart ? partName:ids.length ? root.fill(qsTr("%1 Zeichen"),ids.length+small.length):small.length===1 ? qsTr("Vorschlag"):qsTr("Vorschläge"), hold=[chosenPart,picked]
+        if(!send({op:"lift",ids:ids,graces:small}))return false
         chosenPart=hold[0];picked=hold[1]
         warning=root.fill(qsTr("%1 kopiert   ·   Noten wählen und ⌘V"),name)
         return true
     }
     function pasteSigns() {
-        const all=()=>JSON.stringify([stateData.marks.map(m=>m.id),stateData.events.map(e=>[e.signs,e.fingers])]), before=all()
+        const all=()=>JSON.stringify([stateData.marks.map(m=>m.id),stateData.events.map(e=>[e.signs,e.fingers,e.grace])]), before=all()
         chosenPart=""
-        if(!sendAll(lanes(false).map(l=>({op:"stick",staff:l.staff,voice:l.voice,slot:l.slot,last:l.last}))))return
-        const n=stateData.clip.signs
-        warning=all()===before ? qsTr("Das steht hier schon."):root.fill(qsTr("%1 eingesetzt"),(n===1 ? qsTr("Zeichen"):root.fill(qsTr("%1 Zeichen"),n)))
+        // Ein gewählter Vorschlag meint die Note, zu der er gehört.
+        const small={}
+        for(const g of gracesPicked())small[[g.staff,g.voice,g.slot].join("/")]={staff:g.staff,voice:g.voice,slot:g.slot,last:g.slot}
+        const own=lanes(false), list=(own.length ? own:Object.values(small)).map(l=>({op:"stick",staff:l.staff,voice:l.voice,slot:l.slot,last:l.last}))
+        // Zeichen und kleine Noten kommen zusammen als ein Schritt an.
+        if(!sendAll(list.length ? [{op:"each",list:list}]:[]))return
+        const n=stateData.clip.signs, graces=stateData.clip.graces===n
+        warning=all()===before ? qsTr("Das steht hier schon."):root.fill(qsTr("%1 eingesetzt"),(graces ? n===1 ? qsTr("Vorschlag"):qsTr("Vorschläge"):n===1 ? qsTr("Zeichen"):root.fill(qsTr("%1 Zeichen"),n)))
         keepVisible()
     }
     function cutNotes() {
         if(loose.length){
-            const own=loose
+            const own=loose, small=chosenPart ? []:gracesPicked().map(g=>Object.assign({op:"grace",remove:true},g))
             if(!copySigns())return
-            if(send({op:"each",list:own.map(n=>({op:"remove",id:markId(n)}))})){chosenPart="";picked=[];warning=own.length===1 ? qsTr("Zeichen ausgeschnitten"):root.fill(qsTr("%1 Zeichen ausgeschnitten"),own.length)}
+            if(send({op:"each",list:small.concat(own.filter(n=>!n.startsWith("grace/")).map(n=>({op:"remove",id:markId(n)})))})){chosenPart="";picked=[];warning=own.length===1 ? qsTr("Zeichen ausgeschnitten"):root.fill(qsTr("%1 Zeichen ausgeschnitten"),own.length)}
             return
         }
         if(block || picked.length || skip.length || marksInside().length){takeBlock("cut");return}
@@ -522,6 +528,7 @@ Window {
     // übersetzt an, die Angaben bleiben, wie sie sind.
     function fill(text,...parts) { return text.replace(/%([1-9])/g,(whole,n)=>parts[n-1] ?? "") }
     function perform(id) {
+        deedAt=Date.now()
         const own=Acts.byId[id]
         if(!own)return
         if(own.sign){sign(own.go);return}
@@ -873,6 +880,14 @@ Window {
         velinBridge.request(JSON.stringify({op:"audition",midi:g.head>=0 && g.head<midi.length ? [midi[g.head]]:midi}))
         warning=velinBridge.play(0,1,g.staff)
     }
+    // Ein Akkordsymbol klingt so, wie die Begleitung es spielt. Sein Griffbild
+    // meint denselben Akkord.
+    function hearChord(mark) {
+        const own=mark && mark.kind==="grip" ? stateData.marks.find(m=>m.kind==="chord" && m.slot===mark.slot && m.staff===mark.staff):mark
+        if(!preview || recording || !own || own.kind!=="chord" || own.unknown || /^n\.?c\.?$/i.test(own.value))return
+        if(playing)stopPlayback()
+        warning=velinBridge.playChord(own.id)
+    }
     function graceOf(e,side,number) { return (e.grace || []).filter(g=>g[0]===side)[number] || null }
     // Gewählte Vorschläge, der letzte im Takt zuerst, damit keiner beim
     // Entfernen seine Nummer verliert.
@@ -881,7 +896,7 @@ Window {
     }
     // Ein einzeln gewählter Kopf heißt nach Höhe und Platz, die Höhe ändert sich.
     function renamed(name) {
-        const p=name.split("/"), own=p.length>5 ? eventAt(Number(p[1]),Number(p[2]),Number(p[3])):null
+        const p=name.split("/"), own=p[0]==="note" && p.length>5 ? eventAt(Number(p[1]),Number(p[2]),Number(p[3])):null
         if(own)p[4]=own.pitches[Number(p[5])] ?? p[4]
         return p.join("/")
     }
@@ -1716,8 +1731,8 @@ Window {
             const at=Math.min(root.stateData.end-0.001,velinBridge.place())
             root.playingAt=at
             root.followPlay(at,false)
-            const now=Math.floor(at)
-            if(root.playingSlot!==now){root.playingSlot=now;if(root.follow==="glide" || root.viewMode===1)root.keepVisible()}
+            const now=Math.floor(at), was=root.playingSlot
+            if(was!==now){root.playingSlot=now;if(root.follow==="glide" || root.viewMode===1)root.keepVisible()}
         }
     }
     Connections {
@@ -2695,7 +2710,21 @@ Window {
         }))
     }
     function changeZoom(delta) {
-        zoomAt(Math.round((zoom+delta)*10)/10,Qt.point(area.width/2,area.height/2))
+        const goal=Math.max(0.3,Math.min(4,Math.round(((zoomRide.running ? zoomRide.to:zoom)+delta)*10)/10))
+        zoomRide.stop()
+        if(reduce){zoomAt(goal,Qt.point(area.width/2,area.height/2));return}
+        zoomRide.from=zoom; zoomRide.to=goal
+        zoomRide.start()
+    }
+    // Unterwegs vergrößert die Grafikkarte nur das fertige Bild.
+    // Alle Bewegungen laufen mit 175 % ihres Grundtempos, wie auf dem Blatt.
+    function swift(ms) { return Math.round(ms/1.75) }
+    property real zoomPace: 1
+    onZoomPaceChanged: if(zoomRide.running)zoomAt(zoomPace,Qt.point(area.width/2,area.height/2))
+    NumberAnimation {
+        id: zoomRide
+        target: root; property: "zoomPace"; duration: root.swift(190); easing.type: Easing.OutCubic
+        onFinished: root.zoomAt(to,Qt.point(area.width/2,area.height/2))
     }
     // Der Punkt unter dem Zeiger bleibt beim Vergrößern stehen.
     function zoomAt(next,point) {
@@ -2765,6 +2794,7 @@ Window {
         velinBridge.attachPage(sheet)
         systemStrong=velinBridge.systemContrast()
         velinBridge.frameChoice(strong)
+        velinBridge.animate(!reduce)
         velinBridge.guides(!proof)
         velinBridge.lead(reminding)
         area.updateViewport()
@@ -2942,6 +2972,8 @@ Window {
     // Zuletzt benutzte Besetzungen als Vorlagen, die neueste zuerst.
     property var recentEnsembles: []
     Popup {
+        onAboutToShow: root.wax(newScore)
+        onAboutToHide: root.wane(newScore)
         id:newScore
         objectName:"newScore"
         width:724; height:Math.min(root.height-130,560)
@@ -3114,6 +3146,8 @@ Window {
     function kindOf(own) { return own.kit ? qsTr(own.family):midiName(own.range[0])+"–"+midiName(own.range[1])+"  ·  "+qsTr(own.family) }
     function catalog(text) { return JSON.parse(velinBridge.request(JSON.stringify({op:"catalog",text:text}))) }
     Popup {
+        onAboutToShow: root.wax(ensembleDialog)
+        onAboutToHide: root.wane(ensembleDialog)
         id:ensembleDialog
         objectName:"ensembleDialog"
         width:480; height:Math.min(root.height-140,634)
@@ -3360,6 +3394,8 @@ Window {
         arrangeDialog.open()
     }
     Popup {
+        onAboutToShow: root.wax(arrangeDialog)
+        onAboutToHide: root.wane(arrangeDialog)
         id:arrangeDialog
         objectName:"arrangeDialog"
         width:420; height:Math.min(root.height-140,250+lines.height+notice.height)
@@ -3722,6 +3758,7 @@ Window {
     function rope(change) { return partMark && partMark.kind==="line" && send(Object.assign({op:"line",id:partMark.id},change)) }
     // Texte, Strich und Enden der gewählten Linie.
     Popup {
+        onAboutToShow: root.wax(linePanel)
         id: linePanel
         objectName: "linePanel"
         width: 372; padding: 14
@@ -3733,7 +3770,7 @@ Window {
         readonly property var now: root.partMark && root.partMark.kind==="line" ? root.partMark:null
         onNowChanged: if(now)own=now
         onOpened: {if(now)own=now;lineStart.forceActiveFocus();lineStart.selectAll()}
-        onAboutToHide: store()
+        onAboutToHide: {root.wane(linePanel);store()}
         onClosed: area.forceActiveFocus()
         function store() {
             const change={}
@@ -3838,6 +3875,8 @@ Window {
     }
     // Bilder des Stücks und der eigenen Palette.
     Popup {
+        onAboutToShow: root.wax(picturePicker)
+        onAboutToHide: root.wane(picturePicker)
         id: picturePicker
         objectName: "picturePicker"
         width: 452; height: 392; padding: 14
@@ -3912,6 +3951,7 @@ Window {
     }
     // Inhalt und Raum des gewählten Rahmens oder Bilds.
     Popup {
+        onAboutToShow: root.wax(framePanel)
         id: framePanel
         objectName: "framePanel"
         width: 420; padding: 14
@@ -3924,7 +3964,7 @@ Window {
         readonly property bool framed: own.kind==="frame"
         onNowChanged: if(now)own=now
         onOpened: {if(now)own=now;root.warning="";frameText.text=own.value || "";if(framed)frameText.forceActiveFocus()}
-        onAboutToHide: store()
+        onAboutToHide: {root.wane(framePanel);store()}
         onClosed: area.forceActiveFocus()
         readonly property bool legend: own.frame==="grips"
         function store() { return !framed || !now || frameText.text.replace(/\s+$/,"")===(own.value || "") || root.shape({text:frameText.text}) }
@@ -4015,6 +4055,7 @@ Window {
     }
     // Titel, Pause und Zählung eines neuen Satzes.
     Popup {
+        onAboutToShow: root.wax(movementPanel)
         id: movementPanel
         objectName: "movementPanel"
         width: 372; padding: 14
@@ -4026,7 +4067,7 @@ Window {
         readonly property var now: root.partMark && root.partMark.kind==="movement" ? root.partMark:null
         onNowChanged: if(now)own=now
         onOpened: {if(now)own=now;root.warning="";movementTitle.text=own.value;movementTitle.forceActiveFocus();movementTitle.selectAll()}
-        onAboutToHide: store()
+        onAboutToHide: {root.wane(movementPanel);store()}
         onClosed: area.forceActiveFocus()
         function change(wish) { return store() && root.send(Object.assign({op:"movement",bar:own.bar},wish)) }
         function store() {
@@ -4055,6 +4096,8 @@ Window {
     }
     // Anderes Instrument ab dem Takt am Cursor.
     Popup {
+        onAboutToShow: root.wax(switchPanel)
+        onAboutToHide: root.wane(switchPanel)
         id: switchPanel
         objectName: "switchPanel"
         width: 372; padding: 14
@@ -4122,6 +4165,8 @@ Window {
     function useTuning(own) { return tune(own.id ? {preset:own.id}:{own:own.cents}) }
     // Kammerton, Temperatur und eigene Abweichungen in Cent.
     Popup {
+        onAboutToShow: root.wax(tuningPanel)
+        onAboutToHide: root.wane(tuningPanel)
         id: tuningPanel
         objectName: "tuningPanel"
         width: 428; padding: 14
@@ -4267,6 +4312,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Linienzahl und Abstand einer Zeile, ab einem Takt oder für die Auswahl.
     Popup {
+        onAboutToShow: root.wax(rulePanel)
+        onAboutToHide: root.wane(rulePanel)
         id: rulePanel
         objectName: "rulePanel"
         width: 392; padding: 14
@@ -4343,6 +4390,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Griffbild an der gewählten Stelle: anklicken, vorschlagen, schreiben.
     Popup {
+        onAboutToHide: root.wane(gripPanel)
         id: gripPanel
         objectName: "gripPanel"
         width: 396; padding: 14
@@ -4420,7 +4468,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             first=next
             fretAt=Math.max(next,Math.min(next+rows-1,fretAt))
         }
-        onAboutToShow: {
+        onAboutToShow: {root.wax(gripPanel)
             root.warning="";turn=-1
             const answer=JSON.parse(velinBridge.request(JSON.stringify({op:"grips",staff:root.staff,slot:root.slot})))
             tuned=answer.open || []
@@ -4588,6 +4636,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Stimmung der Saiten und Kapodaster.
     Popup {
+        onAboutToShow: root.wax(stringPanel)
+        onAboutToHide: root.wane(stringPanel)
         id: stringPanel
         objectName: "stringPanel"
         width: 428; padding: 14
@@ -4666,6 +4716,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Wünsche am Satzbild je Art, im gewählten Bereich oder im ganzen Stück.
     Popup {
+        onAboutToHide: root.wane(cleanPanel)
         id: cleanPanel
         objectName: "cleanPanel"
         width: 400; padding: 16
@@ -4677,7 +4728,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         property var span: ({})
         readonly property var kinds: [["stems",qsTr("Hälse"),qsTr("Richtung und Länge")],["texts",qsTr("Lagen"),qsTr("Verschobene Texte und Zeichen")],["spaces",qsTr("Abstände"),qsTr("Raum vor Noten")],["breaks",qsTr("Umbrüche"),qsTr("Zeilen und Seiten")]]
         function count() { wishes=JSON.parse(velinBridge.request(JSON.stringify(Object.assign({op:"wishes"},span)))).wishes || ({}) }
-        onAboutToShow: {
+        onAboutToShow: {root.wax(cleanPanel)
             const own=root.region()
             span=root.block || root.rangeEnd>root.slot ? {first:root.barOf(own.slot),last:root.barOf(own.end-1)}:({})
             root.warning=""; count()
@@ -4704,6 +4755,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     // Kopie zum Weitergeben. Anlegen und Senden sind zwei getrennte Schritte.
     FolderDialog { id:shareFolder; title:qsTr("Ordner, in dem die Kopie entstehen soll"); onAccepted:sharePanel.create(selectedFolder) }
     Popup {
+        onAboutToHide: root.wane(sharePanel)
         id: sharePanel
         objectName: "sharePanel"
         width: 420; padding: 16
@@ -4730,7 +4782,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             waiting=false
             told=message==="Freigabekopie gespeichert." ? root.fill(qsTr("Kopie liegt in „%1“."),root.fileName(made.folder)):message
         }
-        onAboutToShow: if(!waiting){made=null;told=""}
+        onAboutToShow: {root.wax(sharePanel);if(!waiting){made=null;told=""}}
         onClosed: area.forceActiveFocus()
         contentItem: Column {
             spacing: 8
@@ -4759,6 +4811,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         onAccepted: extensionPanel.add(velinBridge.localPath(selectedFile))
     }
     Popup {
+        onAboutToHide: root.wane(extensionPanel)
         id: extensionPanel
         objectName: "extensionPanel"
         width: 480; padding: 16
@@ -4777,7 +4830,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             told=!own ? qsTr("Diese Fassung ist jetzt eingerichtet."):own.name+" "+own.version+(own.enabled ? qsTr(" ersetzt die ältere Fassung."):qsTr(" ist da und noch ausgeschaltet."))
             return true
         }
-        onAboutToShow: { told=""; load() }
+        onAboutToShow: {root.wax(extensionPanel);told=""; load() }
         onClosed: area.forceActiveFocus()
         contentItem: Column {
             spacing: 8
@@ -4813,6 +4866,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Tiefster und höchster Ton, immer nach dem letzten Stand.
     Popup {
+        onAboutToShow: root.wax(ambitusPanel)
+        onAboutToHide: root.wane(ambitusPanel)
         id: ambitusPanel
         objectName: "ambitusPanel"
         width: 360; padding: 16
@@ -4902,7 +4957,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     Rectangle {
         objectName: "snipBar"
-        z: 3; visible: !!root.snip
+        z: 3; visible: snipGlide.seen; opacity: 1-snipGlide.off
+        transform: Glide { id: snipGlide; open: !!root.snip; dy: 26 }
         width: snipTools.width+20; height: 48; radius: 12
         x: Math.round(area.x+(area.width-width)/2); y: area.y+area.height-height-16
         color: root.surface; border.color: root.separator
@@ -4921,7 +4977,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
     }
     Rectangle {
-        z: 3; visible: root.linkable && !root.proof && !root.snip && !inlineEdit.visible
+        z: 3; visible: linkGlide.seen; opacity: 1-linkGlide.off
+        transform: Glide { id: linkGlide; open: root.linkable && !root.proof && !root.snip && !inlineEdit.visible; dy: 26 }
         width: linkTool.width+12; height: 44; radius: 12
         x: Math.round(area.x+(area.width-width)/2); y: area.y+area.height-height-16
         color: root.surface; border.color: root.separator
@@ -5015,7 +5072,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         objectName: "palettePanel"
         width: 266; height: area.height; y: 100; z: 1
         x: root.pagesShown ? pagesPanel.width:0
-        visible: root.palettesShown
+        visible: paletteGlide.seen
+        transform: Glide { id: paletteGlide; open: root.palettesShown; dx: -266 }
         color: root.surface
         onVisibleChanged: if(visible)root.loadSymbols()
         // Namensfeld für eine neue oder umbenannte Palette.
@@ -5081,7 +5139,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                                 Accessible.name: qsTr(paletteGroup.modelData.name)+(paletteGroup.folded ? qsTr(", zugeklappt"):qsTr(", offen"))
                                 contentItem: Item {
                                     Sketch { y:8; x:-2; width:15; height:15; plan:Draw.icon("fold"); rotation:paletteGroup.folded ? 0:90; color:root.muted
-                                        Behavior on rotation { NumberAnimation { duration:root.reduce ? 0:120; easing.type:Easing.OutQuad } } }
+                                        Behavior on rotation { NumberAnimation { duration:root.reduce ? 0:root.swift(120); easing.type:Easing.OutQuad } } }
                                     Text { x:18; height:parent.height; width:parent.width-x; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:qsTr(paletteGroup.modelData.name); color:foldButton.visualFocus || foldButton.hovered || !paletteGroup.folded ? root.ink:root.muted; font.pixelSize:13; font.weight:Font.DemiBold; font.underline:foldButton.visualFocus }
                                 }
                                 onClicked: root.foldedPalettes=paletteGroup.folded ? root.foldedPalettes.filter(n=>n!==paletteGroup.modelData.name):root.foldedPalettes.concat([paletteGroup.modelData.name])
@@ -5147,6 +5205,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Eigenes Zeichen aus einem Befehl.
     Popup {
+        onAboutToShow: root.wax(stampDialog)
+        onAboutToHide: root.wane(stampDialog)
         id: stampDialog
         objectName: "stampDialog"
         width: 400; padding: 16
@@ -5189,6 +5249,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Werkzeuge der Leisten zeigen oder ausblenden.
     Popup {
+        onAboutToShow: root.wax(toolsDialog)
+        onAboutToHide: root.wane(toolsDialog)
         id: toolsDialog
         objectName: "toolsDialog"
         width: 440; padding: 16
@@ -5229,6 +5291,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Jeder Befehl mit seiner Taste.
     Popup {
+        onAboutToShow: root.wax(keysDialog)
+        onAboutToHide: root.wane(keysDialog)
         id: keysDialog
         objectName: "keysDialog"
         width: 560; height: Math.min(560,root.height-140); padding: 16
@@ -5333,6 +5397,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Hilfe ohne Netz, sie beginnt beim gewählten Element.
     Popup {
+        onAboutToShow: root.wax(helpDialog)
+        onAboutToHide: root.wane(helpDialog)
         id: helpDialog
         objectName: "helpDialog"
         width: Math.min(720,root.width-40); height: Math.min(480,root.height-140); padding: 16
@@ -5397,6 +5463,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Zeichen der Musikschrift, für einen Text oder die gewählten Noten.
     Popup {
+        onAboutToShow: root.wax(symbolPicker)
+        onAboutToHide: root.wane(symbolPicker)
         id: symbolPicker
         objectName: "symbolPicker"
         width: 452; height: 420; padding: 14
@@ -5464,6 +5532,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Bild und Länge der gewählten Gabel.
     Popup {
+        onAboutToShow: root.wax(wedgePanel)
+        onAboutToHide: root.wane(wedgePanel)
         id: wedgePanel
         objectName: "wedgePanel"
         width: 372; padding: 14
@@ -5533,10 +5603,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             readParts(); papers.forceActiveFocus()
         }
         function readParts() { members=typeof root.frame.part==="number" ? JSON.parse(velinBridge.request('{"op":"instruments"}')).instruments:[] }
-        onAboutToShow: readParts()
+        onAboutToShow: {root.wax(pageDialog);readParts()}
         function showTab(index) { tab=index; open() }
         onOpened: if(tab===2)(headFields.itemAt(0) as HeadFields).focusFirst();else if(tab===0)papers.forceActiveFocus()
-        onAboutToHide: if(tab===2)storeHeads()
+        onAboutToHide: {root.wane(pageDialog);if(tab===2)storeHeads()}
         onClosed: {tab=0;area.forceActiveFocus()}
         readonly property var names: ["A4",qsTr("A4 quer"),"A3",qsTr("A3 quer"),"A5",qsTr("Letter"),qsTr("Letter quer"),"B4"]
         function step(key,by) {
@@ -5732,6 +5802,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Druckt oder sichert einzelne Seiten der gezeigten Ansicht.
     Popup {
+        onAboutToHide: root.wane(printDialog)
         id: printDialog
         objectName: "printDialog"
         width: 372; padding: 16
@@ -5743,7 +5814,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         readonly property int from: parseInt(printFrom.text) || 0
         readonly property int to: parseInt(printTo.text) || 0
         readonly property bool fits: from>=1 && to>=from && to<=count
-        onAboutToShow: {root.warning="";root.paged(()=>{count=velinBridge.pageCount()});printFrom.text="1";printTo.text=count}
+        onAboutToShow: {root.wax(printDialog);root.warning="";root.paged(()=>{count=velinBridge.pageCount()});printFrom.text="1";printTo.text=count}
         onOpened: {printFrom.forceActiveFocus();printFrom.selectAll()}
         onClosed: area.forceActiveFocus()
         function send() {
@@ -5784,7 +5855,99 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         nameFilters: [qsTr("Vélin (*.velin)")]
         onAccepted: if(root.send({op:"style",path:velinBridge.localPath(selectedFile)}))root.warning=qsTr("Stil übernommen.")
     }
+    // Listen federn auf und gehen schneller, als sie kamen.
+    component Arrive: Transition {
+        ParallelAnimation {
+            NumberAnimation { property:"opacity"; from:root.reduce ? 1:0; to:1; duration:root.reduce ? 0:root.swift(90) }
+            NumberAnimation { property:"scale"; from:root.reduce ? 1:0.92; to:1; duration:root.reduce ? 0:root.swift(170); easing.type:Easing.OutBack; easing.overshoot:1.5 }
+        }
+    }
+    component Depart: Transition {
+        ParallelAnimation {
+            NumberAnimation { property:"opacity"; to:0; duration:root.reduce ? 0:root.swift(70) }
+            NumberAnimation { property:"scale"; to:root.reduce ? 1:0.96; duration:root.reduce ? 0:root.swift(70); easing.type:Easing.InQuad }
+        }
+    }
+    // Fenster sind sofort offen und sofort wieder zu, damit keine Taste
+    // verloren geht. Nur ihr Bild federt nach.
+    ParallelAnimation {
+        id: waxing
+        property var who: null
+        NumberAnimation { target: waxing.who; property: "opacity"; from: 0; to: 1; duration: root.swift(110) }
+        NumberAnimation { target: waxing.who; property: "scale"; from: 0.92; to: 1; duration: root.swift(240); easing.type: Easing.OutBack; easing.overshoot: 1.6 }
+    }
+    function wax(popup) {
+        if(waxing.running){waxing.stop();waxing.who.opacity=1;waxing.who.scale=1}
+        if(reduce)return
+        waxing.who=popup
+        waxing.start()
+    }
+    function wane(popup) {
+        if(waxing.running && waxing.who===popup){waxing.stop();popup.opacity=1;popup.scale=1}
+        const card=popup.contentItem ? popup.contentItem.parent:null
+        if(reduce || !card || !root.visible)return
+        const at=card.mapToItem(null,0,0)
+        shade.x=at.x; shade.y=at.y; shade.width=card.width; shade.height=card.height
+        waning.restart()
+    }
+    // Die leere Karte eines eben geschlossenen Fensters.
+    Rectangle {
+        id: shade
+        parent: Overlay.overlay
+        visible: opacity>0
+        opacity: 0; radius: 14; color: root.surface; border.color: root.separator
+        ParallelAnimation {
+            id: waning
+            NumberAnimation { target: shade; property: "opacity"; from: 0.85; to: 0; duration: root.swift(130); easing.type: Easing.OutQuad }
+            NumberAnimation { target: shade; property: "scale"; from: 1; to: 0.95; duration: root.swift(130); easing.type: Easing.InQuad }
+        }
+    }
+    // Leisten gleiten von ihrem Rand herein und wieder hinaus.
+    component Glide: Translate {
+        property bool open: false
+        property real dx: 0
+        property real dy: 0
+        property real off: open ? 0:1
+        readonly property bool seen: open || off<1
+        x: dx*off; y: dy*off
+        Behavior on off { NumberAnimation { duration: root.reduce ? 0:root.swift(210); easing.type: Easing.OutCubic } }
+    }
+    // Ein einziger Antrieb für alle Knöpfe, denn nur einer ploppt zugleich.
+    NumberAnimation {
+        id: popper
+        // Verschwindet der Knopf mit seiner Liste, wird dies von selbst leer.
+        property QtObject who: null
+        target: who; property: "own"; to: 1; duration: root.swift(300); easing.type: Easing.OutBack; easing.overshoot: 3
+    }
+    /// Wann zuletzt eine Taste oder ein Menü etwas ausgelöst hat.
+    property real deedAt: 0
+    function pop(what,from) {
+        if(reduce)return
+        popper.stop()
+        if(popper.who)popper.who.own=1
+        popper.who=what; popper.from=from ?? 0.7
+        popper.start()
+    }
+    // Hell und Dunkel blenden ineinander.
+    function fadeOver(change) {
+        const whole=root.contentItem
+        if(reduce || !whole.grabToImage(shot=>{
+            curtain.source=shot.url; curtain.shot=shot; curtain.opacity=1
+            change()
+            curtainFade.restart()
+        }))change()
+    }
+    Image {
+        id: curtain
+        objectName: "curtain"
+        property var shot: null
+        z: 90; anchors.fill: parent; cache: false; opacity: 0; visible: opacity>0
+        NumberAnimation { id: curtainFade; target: curtain; property: "opacity"; from: 1; to: 0; duration: root.swift(260); easing.type: Easing.InOutQuad; onFinished: {curtain.source="";curtain.shot=null} }
+    }
     component Panel: Popup {
+        id: card
+        onAboutToShow: root.wax(card)
+        onAboutToHide: root.wane(card)
         x: Math.round((root.width-width)/2); y: 112
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape
@@ -6017,6 +6180,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         return true
     }
     Popup {
+        onAboutToShow: root.wax(meterDialog)
+        onAboutToHide: root.wane(meterDialog)
         id: meterDialog
         readonly property int unit: proposal.bar && proposal.bar.denominator===16 ? root.whole/16:root.whole/8
         objectName:"meterDialog"
@@ -6164,6 +6329,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         return true
     }
     Popup {
+        onAboutToShow: root.wax(keyDialog)
+        onAboutToHide: root.wane(keyDialog)
         id:keyDialog
         objectName:"keyDialog"
         property int first:0
@@ -6289,6 +6456,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         transposeDialog.open()
     }
     Popup {
+        onAboutToShow: root.wax(transposeDialog)
+        onAboutToHide: root.wane(transposeDialog)
         id: transposeDialog
         objectName: "transposeDialog"
         property int first: 0
@@ -6467,6 +6636,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
     }
     Popup {
+        onAboutToShow: root.wax(recoveryDialog)
+        onAboutToHide: root.wane(recoveryDialog)
         id: recoveryDialog
         objectName: "recoveryDialog"
         width:420; height:264
@@ -6829,6 +7000,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if(!written[2]){commands.close();Qt.callLater(root.editText,kind);return}
             else if(kind==="lyric"){if(!send({op:"lyrics",staff:staff,voice:voice,slot:signed ? signed.slot:slot,text:written[2]}))return}
             else if(!send({op:"text",kind:kind,staff:staff,slot:slot,text:written[2]}))return
+            if(kind==="chord")hearChord(markAt("chord"))
             commands.close()
             return
         }
@@ -6917,6 +7089,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         commands.close()
     }
     Popup {
+        onAboutToShow: root.wax(commands)
+        onAboutToHide: root.wane(commands)
         id: commands
         width: 480; height: 386
         // Treffer der gemeinsamen Liste, Pfeiltasten wählen einen aus.
@@ -7065,6 +7239,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         property string tag: ""
         width: (wordy ? Math.max(32,label.implicitWidth+(both ? 40:22)):34)+(lists ? 10:0)
         height: 32
+        onClicked: root.pop(puff)
+        // Auch wer die Taste drückt, sieht den Knopf antworten.
+        onChosenChanged: if(chosen && Date.now()-root.deedAt<120)root.pop(puff)
         TapHandler { enabled: !!control.tag; acceptedButtons: Qt.RightButton; onTapped: {tuckMenu.tag=control.tag;tuckMenu.popup()} }
         hoverEnabled: true
         focusPolicy: Qt.TabFocus
@@ -7086,17 +7263,20 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                    : control.down ? (root.dark ? "#494949":"#dedede") : control.hovered ? (root.dark ? "#333333":"#ececec") : "transparent"
             border.width: control.visualFocus ? (root.strong ? 3:2):root.strong && control.enabled ? 1:0
             border.color: root.strong && control.visualFocus ? root.glow:root.muted
-            Behavior on color { ColorAnimation { duration: root.reduce ? 0 : 90 } }
+            Behavior on color { ColorAnimation { duration: root.reduce ? 0 : root.swift(90) } }
         }
         contentItem: Item {
             implicitWidth: label.implicitWidth; implicitHeight: 32
-            transform: Translate {
-                y: root.reduce ? 0 : control.down ? 0.5 : control.hovered ? -0.5 : 0
-                Behavior on y { NumberAnimation { duration: root.reduce ? 0 : control.down ? 55:105 } }
-            }
+            transform: [
+                Translate {
+                    y: root.reduce ? 0 : control.down ? 0.5 : control.hovered ? -0.5 : 0
+                    Behavior on y { NumberAnimation { duration: root.reduce ? 0 : control.down ? root.swift(55):root.swift(105) } }
+                },
+                Scale { id: puff; property real own: 1; origin.x: control.width/2; origin.y: control.height/2; xScale: own; yScale: own }
+            ]
             scale: root.reduce ? 1 : control.down ? 0.93 : control.hovered ? 1.03 : 1
             Behavior on scale {
-                NumberAnimation { duration: root.reduce ? 0 : control.down ? 55 : control.hovered ? 160:105; easing.type: control.down ? Easing.OutQuad : Easing.OutBack }
+                NumberAnimation { duration: root.reduce ? 0 : control.down ? root.swift(55) : control.hovered ? root.swift(160):root.swift(105); easing.type: control.down ? Easing.OutQuad : Easing.OutBack }
             }
             Sketch {
                 visible: control.drawing.length>0
@@ -7148,8 +7328,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Rectangle { z:-1; x:-1; y:2; width:parent.width+2; height:parent.height+1; radius:12; color:"#000000"; opacity:0.07 }
             Rectangle { z:-2; x:-3; y:4; width:parent.width+6; height:parent.height+3; radius:14; color:"#000000"; opacity:0.04 }
         }
-        enter: Transition { NumberAnimation { property:"opacity"; from:0; to:1; duration:root.reduce ? 0:90 } }
-        exit: Transition { NumberAnimation { property:"opacity"; from:1; to:0; duration:root.reduce ? 0:70 } }
+        // Listen wachsen aus dem Knopf, zu dem sie gehören.
+        transformOrigin: y<0 ? Popup.BottomLeft:Popup.TopLeft
+        enter: Arrive {}
+        exit: Depart {}
     }
     component Command: T.MenuItem {
         id: order
@@ -7312,6 +7494,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Ein Kanalzug des Mischers, 88 breit.
     Popup {
+        onAboutToShow: root.wax(voicePicker)
+        onAboutToHide: root.wane(voicePicker)
         id: voicePicker
         objectName: "voicePicker"
         property var units: []
@@ -7399,6 +7583,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Effektkette eines Zugs. Das Fenster bleibt beim Hören offen.
     Popup {
+        onAboutToShow: root.wax(rackDialog)
+        onAboutToHide: root.wane(rackDialog)
         id: rackDialog
         objectName: "rackDialog"
         readonly property var own: root.strips[root.rackStrip] || {name:""}
@@ -7683,7 +7869,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 12; y: 10; spacing: 4
-            Tool { tag:"theme"; sign:root.dark ? "sun":"moon"; visible:root.shows(tag); text: root.dark ? qsTr("Hell"):qsTr("Dunkel"); hint:root.dark ? qsTr("Helle Oberfläche"):qsTr("Dunkle Oberfläche"); onClicked: root.scheme=root.dark ? "light":"dark" }
+            Tool { tag:"theme"; sign:root.dark ? "sun":"moon"; visible:root.shows(tag); text: root.dark ? qsTr("Hell"):qsTr("Dunkel"); hint:root.dark ? qsTr("Helle Oberfläche"):qsTr("Dunkle Oberfläche"); onClicked: root.fadeOver(()=>{root.scheme=root.dark ? "light":"dark"}) }
             Divider {}
             Tool { objectName:"palettesButton"; sign:"palettes"; text:qsTr("Paletten"); hint:root.tip("palettes",qsTr("Zeichen nach Gruppen und eigene Sammlungen")); enabled:!root.proof; chosen:root.palettesOpen; onClicked:root.palettesOpen=!root.palettesOpen }
             Tool { tag:"mixer"; objectName:"mixerButton"; sign:"mixer"; visible:root.shows(tag); text:qsTr("Mischer"); hint:qsTr("Mischer mit Pegel, Panorama, Stumm und Solo (/mischer)"); enabled:!root.proof; chosen:root.mixerOpen; onClicked:root.mixerOpen=!root.mixerOpen }
@@ -7792,7 +7978,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         id: propertiesPanel
         width: 304; height: area.height; y: 100; x: root.width-width
         z: 1
-        visible: root.propertiesOpen
+        visible: propertiesGlide.seen
+        transform: Glide { id: propertiesGlide; open: root.propertiesOpen; dx: 304 }
         Keys.onEscapePressed: root.closeProperties()
         color: root.surface
         Rectangle { width: 1; height: parent.height; color: root.separator }
@@ -7937,7 +8124,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                                 radius: 7
                                 color: gripTile.chosen ? (root.dark ? "#4c4c4c":"#dcdcdc"):gripTile.hovered ? (root.dark ? "#333333":"#ececec"):"transparent"
                                 border.width: gripTile.visualFocus || root.strong && gripTile.chosen ? 2:0; border.color: root.muted
-                                Behavior on color { ColorAnimation { duration: root.reduce ? 0:90 } }
+                                Behavior on color { ColorAnimation { duration: root.reduce ? 0:root.swift(90) } }
                             }
                             contentItem: Item {
                                 Sketch { anchors.centerIn:parent; width:58; height:58; grid:48; color:root.ink; plan:Draw.grip(gripTile.modelData) }
@@ -8249,7 +8436,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         id: pagesPanel
         objectName: "pagesPanel"
         width: 168; height: area.height; y: 100; z: 1
-        visible: root.pagesShown
+        visible: pagesGlide.seen
+        transform: Glide { id: pagesGlide; open: root.pagesShown; dx: -168 }
         color: root.surface
         // Neue Bilder erst, wenn die Eingabe kurz ruht.
         property int revision: 0
@@ -8362,7 +8550,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         y: area.y+area.height-height-14; z: 2
         width: takeRow.width+16; height: 40; radius: 12
         visible: opacity>0; opacity: root.takeShown ? 1:0
-        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:120 } }
+        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(120) } }
         color: root.surface; border.color: root.separator
         MouseArea { anchors.fill: parent }
         Row {
@@ -8389,8 +8577,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         readonly property int side: 148
         readonly property int metas: root.timeFolded ? 0:root.timeMeta.length
         width: parent.width; height: Math.min(250,56+(metas+root.timeRows.length)*rowHeight+14)
-        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight-root.brailleHeight; z: 1
-        visible: root.timeOpen && !root.proof
+        y: parent.height-32-height-(mixerPanel.open ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight-root.brailleHeight; z: 1
+        readonly property bool open: root.timeOpen && !root.proof
+        visible: timeGlide.seen
+        transform: Glide { id: timeGlide; open: timePanel.open; dy: timePanel.height }
         color: root.surface
         Rectangle { width: parent.width; height: 1; color: root.separator }
         MouseArea { anchors.fill: parent }
@@ -8550,7 +8740,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         objectName: "mixerPanel"
         x: 0; y: parent.height-32-height; z: 1
         width: parent.width; height: 290
-        visible: root.mixerOpen && !root.proof && !root.mixerApart
+        readonly property bool open: root.mixerOpen && !root.proof && !root.mixerApart
+        visible: mixerGlide.seen
+        transform: Glide { id: mixerGlide; open: mixerPanel.open; dy: 290 }
         color: root.surface
         Item {
         id: mixerBody
@@ -8619,7 +8811,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             radius: 8
             color: padButton.down ? (root.dark ? "#5a5a5a":"#cfcfcf"):padButton.hovered ? (root.dark ? "#424242":"#e2e2e2"):(root.dark ? "#363636":"#ececec")
             border.width: padButton.chosen ? 1.5:0; border.color: root.ink
-            Behavior on color { ColorAnimation { duration: root.reduce ? 0:90 } }
+            Behavior on color { ColorAnimation { duration: root.reduce ? 0:root.swift(90) } }
         }
         contentItem: Item {
             Text {
@@ -8644,15 +8836,16 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Text { anchors.right: parent.right; anchors.rightMargin: 9; height: parent.height; text: padButton.pad.letter || ""; color: root.muted; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
         }
         scale: root.reduce ? 1:down ? 0.97:1
-        Behavior on scale { NumberAnimation { duration: root.reduce ? 0:80; easing.type: Easing.OutQuad } }
+        Behavior on scale { NumberAnimation { duration: root.reduce ? 0:root.swift(80); easing.type: Easing.OutQuad } }
     }
     Rectangle {
         id: padPanel
         objectName: "padPanel"
         x: 0; z: 1
-        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)
+        y: parent.height-32-height-(mixerPanel.open ? mixerPanel.height:0)
         width: parent.width; height: root.padsHeight
-        visible: root.padsShown
+        visible: padGlide.seen
+        transform: Glide { id: padGlide; open: root.padsShown; dy: 160 }
         color: root.surface
         readonly property var pads: root.kit ? root.kit.pads.filter(p=>!p.hidden):[]
         Rectangle { width: parent.width; height: 1; color: root.separator }
@@ -8698,9 +8891,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         id: pianoPanel
         objectName: "pianoPanel"
         x: 0; z: 1
-        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)
+        y: parent.height-32-height-(mixerPanel.open ? mixerPanel.height:0)
         width: parent.width; height: root.pianoHeight
-        visible: root.pianoShown
+        visible: pianoGlide.seen
+        transform: Glide { id: pianoGlide; open: root.pianoShown; dy: 160 }
         color: root.surface
         // Sieben Oktaven, bei wenig Platz die mittleren.
         readonly property int octaves: Math.max(3,Math.min(7,Math.floor((width-24)/7/18)))
@@ -8732,7 +8926,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 background: Rectangle {
                     radius: 4; border.width: pianoKey.lit ? 2:1; border.color: pianoKey.lit ? root.ink:pianoKey.black ? "#191919":root.dark ? "#191919":"#c9c9c9"
                     color: pianoKey.down ? "#9a9a9a":pianoKey.lit ? "#b9b9b9":pianoKey.black ? (pianoKey.hovered ? "#444444":"#222222"):root.dark ? "#d4d4d4":"#ffffff"
-                    Behavior on color { ColorAnimation { duration: root.reduce ? 0:90 } }
+                    Behavior on color { ColorAnimation { duration: root.reduce ? 0:root.swift(90) } }
                 }
                 contentItem: Text {
                     visible: !pianoKey.black && (pianoKey.tone===0 || pianoKey.lit)
@@ -8752,9 +8946,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         id: braillePanel
         objectName: "braillePanel"
         x: 0; z: 1
-        y: parent.height-32-height-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight
+        y: parent.height-32-height-(mixerPanel.open ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight
         width: parent.width; height: root.brailleHeight
-        visible: root.brailleShown
+        visible: brailleGlide.seen
+        transform: Glide { id: brailleGlide; open: root.brailleShown; dy: 160 }
         color: root.surface
         Rectangle { width: parent.width; height: 1; color: root.separator }
         MouseArea { anchors.fill: parent }
@@ -8864,6 +9059,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         onButtonClicked: function(button, role) { if (button === MessageDialog.Reset) root.resetHabits() }
     }
     Popup {
+        onAboutToShow: root.wax(settingsDialog)
+        onAboutToHide: root.wane(settingsDialog)
         id: settingsDialog
         objectName: "settingsDialog"
         width: 560; height: 628
@@ -8922,6 +9119,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
     }
     Popup {
+        onAboutToShow: root.wax(kitDialog)
+        onAboutToHide: root.wane(kitDialog)
         id: kitDialog
         objectName: "kitDialog"
         width: 760; height: 500
@@ -9132,7 +9331,19 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     Flickable {
         id: area
         objectName: "scoreArea"
-        x: (root.pagesShown ? pagesPanel.width:0)+(root.palettesShown ? palettePanel.width:0); y: 100; width: parent.width-x-(root.propertiesOpen ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.visible ? mixerPanel.height:0)-root.padsHeight-root.pianoHeight-root.brailleHeight-(timePanel.visible ? timePanel.height:0)
+        // Öffnet sich links eine Leiste, läuft das Blatt mit ihr mit.
+        property real lastX: x
+        onXChanged: {
+            const by=areaShift.x+lastX-x
+            lastX=x
+            areaRide.stop()
+            areaShift.x=root.reduce || !root.ready ? 0:by
+            if(areaShift.x)areaRide.start()
+        }
+        transform: Translate { id: areaShift }
+        NumberAnimation { id: areaRide; target: areaShift; property: "x"; to: 0; duration: root.swift(210); easing.type: Easing.OutCubic }
+        // Das Blatt weicht einer Leiste erst, wenn sie angekommen ist.
+        x: (root.pagesShown ? pagesPanel.width:0)+(root.palettesShown ? palettePanel.width:0); y: 100; width: parent.width-x-(root.propertiesOpen && propertiesGlide.off<=0 ? propertiesPanel.width:0); height: parent.height-132-(mixerPanel.open && mixerGlide.off<=0 ? mixerPanel.height:0)-(padGlide.off<=0 ? root.padsHeight:0)-(pianoGlide.off<=0 ? root.pianoHeight:0)-(brailleGlide.off<=0 ? root.brailleHeight:0)-(timePanel.open && timeGlide.off<=0 ? timePanel.height:0)
         Accessible.name: qsTr("Noten")
         // Zuletzt angesagter Text.
         property string told: ""
@@ -9383,12 +9594,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     const pace=points.slice(1).map((p,i)=>(p[1]-points[i][1])/(p[0]-points[i][0]))
                     const slope=points.map((p,i)=>i===0 ? pace[0]:i===pace.length ? pace[i-1]:
                         pace[i-1]>0 && pace[i]>0 ? 2*pace[i-1]*pace[i]/(pace[i-1]+pace[i]):0)
-                    return {row:row,state:root.stateData,points:points,slope:slope}
+                    return {row:row,state:root.stateData,frame:root.frame,points:points,slope:slope}
             }
             function flow(t) {
                 const row=root.rowOf(Math.floor(t))
-                if(track.row!==row || track.state!==root.stateData)Object.assign(track,trackOf(row))
+                if(track.row!==row || track.state!==root.stateData || track.frame!==root.frame)Object.assign(track,trackOf(row))
                 const p=track.points, m=track.slope
+                if(!p.length)return 0
                 let low=0, high=p.length-1
                 while(high-low>1){const mid=(low+high)>>1; if(p[mid][0]<=t)low=mid; else high=mid}
                 const h=p[high][0]-p[low][0], u=Math.max(0,Math.min(1,(t-p[low][0])/h)), v=u*u
@@ -9412,10 +9624,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     y: (place.top-65)*sheet.unit+sheet.pageTop(place.page)
                     width: sheet.width; height:(place.height+130)*sheet.unit
                     color:root.sheetPaper; opacity:index===root.activeRow ? 0:0.55
-                    Behavior on opacity { NumberAnimation { duration:root.reduce?0:105 } }
+                    Behavior on opacity { NumberAnimation { duration:root.reduce?0:root.swift(105) } }
                 }
             }
             Rectangle {
+                id: placeCursor
                 objectName: "placeCursor"
                 visible: root.marksShown && !root.chosenPart && root.slot<root.stateData.end && (root.writing || !root.many && root.rangeEnd<=root.slot && (!root.selected && !root.silence || root.lookOf("hidden")))
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
@@ -9424,6 +9637,23 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 height: 2*half*sheet.unit
                 opacity: root.veiled ? 0.3:1
                 width: (root.writing ? 2:24)*sheet.unit
+                // Innerhalb einer Zeile gleitet die Marke zur nächsten Stelle.
+                property var last: null
+                onXChanged: slip.follow()
+                onVisibleChanged: slip.follow()
+                transform: Translate {
+                    id: slip
+                    function follow() {
+                        const own=placeCursor.last, now={x:placeCursor.x,row:root.rowOf(root.slot),unit:sheet.unit,seen:placeCursor.visible}
+                        placeCursor.last=now
+                        const near=own && own.seen && now.seen && own.row===now.row && own.unit===now.unit && Math.abs(own.x-now.x)<420
+                        const from=near && !root.reduce ? x+own.x-now.x:0
+                        slide.stop()
+                        x=from
+                        if(from)slide.start()
+                    }
+                }
+                NumberAnimation { id: slide; target: slip; property: "x"; to: 0; duration: root.swift(130); easing.type: Easing.OutCubic }
                 radius: root.writing ? 0:4; color: root.writing ? root.sheetInk:Qt.alpha(root.glow,0.22)
             }
             Rectangle {
@@ -9475,13 +9705,40 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     x: modelData.x*sheet.unit-width/2; y: modelData.y*sheet.unit-height/2
                 }
             }
-            Rectangle {
-                visible: root.playing
+            // Der Abspielstreifen atmet blau, solange etwas klingt. Nach dem
+            // Stopp verblasst er dort, wo er zuletzt stand.
+            Item {
+                id: playhead
                 objectName: "playhead"
-                antialiasing: true
-                x: root.playing ? (sheet.flow(root.playingAt)-5)*sheet.unit:0
-                y: (sheet.yPos(Math.max(0,root.playingSlot),0)-26)*sheet.unit
-                height: (root.placeOf(root.activeRow).height+52)*sheet.unit; width: 2; color:root.sheetInk; opacity:0.65
+                property real breath: 0
+                readonly property bool breathing: root.playing && !root.paused && !root.reduce
+                width: 2
+                visible: opacity>0
+                opacity: root.playing ? 1:0
+                Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.playing ? 160:280; easing.type: Easing.InOutQuad } }
+                // Nur beim Abspielen berechnet, danach bleibt der letzte Platz.
+                readonly property rect spot: root.playing ? Qt.rect((sheet.flow(root.playingAt)-5)*sheet.unit,(sheet.yPos(Math.max(0,root.playingSlot),0)-26)*sheet.unit,2,(root.placeOf(root.activeRow).height+52)*sheet.unit):Qt.rect(0,0,0,0)
+                onSpotChanged: if(spot.width>0){x=spot.x;y=spot.y;height=spot.height}
+                SequentialAnimation {
+                    running: playhead.breathing; loops: Animation.Infinite
+                    NumberAnimation { target: playhead; property: "breath"; to: 1; duration: 520; easing.type: Easing.InOutSine }
+                    NumberAnimation { target: playhead; property: "breath"; to: 0; duration: 680; easing.type: Easing.InOutSine }
+                }
+                Rectangle {
+                    objectName: "playheadGlow"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.max(26,46*sheet.unit)*(0.75+0.25*playhead.breath); height: parent.height; radius: width/2
+                    opacity: 0.3+0.7*playhead.breath
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: Qt.alpha(root.glow,0) }
+                        GradientStop { position: 0.3; color: Qt.alpha(root.glow,0.16) }
+                        GradientStop { position: 0.5; color: Qt.alpha(root.glow,0.65) }
+                        GradientStop { position: 0.7; color: Qt.alpha(root.glow,0.16) }
+                        GradientStop { position: 1; color: Qt.alpha(root.glow,0) }
+                    }
+                }
+                Rectangle { anchors.fill: parent; radius: 1; antialiasing: true; color: root.glow }
             }
             Text {
                 readonly property var pos: sheet.ghost
@@ -9579,7 +9836,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 x: last.x; y: last.y; width: last.width; height: last.height
                 visible: opacity>0
                 opacity: sheet.band ? 1:0
-                Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:140; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(140); easing.type: Easing.OutCubic } }
                 radius: 6
                 color: Qt.alpha(hue,0.13)
                 border.color: Qt.alpha(hue,0.9); border.width: 1.5
@@ -9618,7 +9875,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         color: root.sheetPaper
                         visible: opacity>0
                         opacity: sheet.loud.length && !sheet.loud.includes(row) ? 0.68:0
-                        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:180; easing.type: Easing.OutCubic } }
+                        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(180); easing.type: Easing.OutCubic } }
                     }
                 }
             }
@@ -9887,9 +10144,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     visible: !!spot
                     width: 10; height: 10; radius: 5
                     x: spot ? spot.x-5:0; y: spot ? spot.y-5:0
-                    scale: hot ? 1.45:1
+                    scale: !spot ? 0.2:hot ? 1.45:1
                     color: hot ? root.glow:root.sheetPaper; border.color: root.glow; border.width: 2
-                    Behavior on scale { NumberAnimation { duration: root.reduce ? 0:130; easing.type: Easing.OutBack } }
+                    Behavior on scale { NumberAnimation { duration: root.reduce ? 0:root.swift(130); easing.type: Easing.OutBack } }
                 }
             }
             // Vorgeschlagene Stufen: blass, bis ein Klick oder das Rädchen sie setzt.
@@ -9912,7 +10169,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     x: worded ? spot.x:spot.x-width/2; y: spot.y-baselineOffset
                     opacity: !now ? 0:root.ghostOver===modelData ? 0.55:0.24
                     visible: opacity>0.01
-                    Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:170; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(170); easing.type: Easing.OutCubic } }
                     Item {
                         // Nach außen größer, innen bleibt der Griff der Gabel frei.
                         width: parent.width+14; height: 36
@@ -9996,7 +10253,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     return {x:sheet.pageLeft(first.page)+(box.x+box.width/2)*sheet.unit,top:sheet.pageTop(first.page)+box.y*sheet.unit,bottom:sheet.pageTop(first.page)+(box.y+box.height)*sheet.unit}
                 }
                 function rest(to) { aim=to; raw=to; back.stop(); back.to=to; back.start() }
-                NumberAnimation { id: back; target: crown; property: "spin"; duration: root.reduce ? 0:260; easing.type: Easing.OutBack; easing.overshoot: 1.4 }
+                NumberAnimation { id: back; target: crown; property: "spin"; duration: root.reduce ? 0:root.swift(260); easing.type: Easing.OutBack; easing.overshoot: 1.4 }
                 // Positive Wege machen lauter. Nahe einer Stufe rastet das Rad.
                 function turn(by) {
                     if(!rolling)raw=aim
@@ -10040,8 +10297,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 visible: opacity>0.01
                 scale: shown ? 1:0.9
                 transformOrigin: above ? Item.Bottom:Item.Top
-                Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:150 } }
-                Behavior on scale { NumberAnimation { duration: root.reduce ? 0:220; easing.type: Easing.OutBack } }
+                Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(150) } }
+                Behavior on scale { NumberAnimation { duration: root.reduce ? 0:root.swift(220); easing.type: Easing.OutBack } }
                 Accessible.role: Accessible.Dial
                 Accessible.name: pace ? root.fill(qsTr("Zieltempo %1 Viertel je Minute"),value):root.fill(qsTr("Dynamik %1"),value)
                 Accessible.description: pace ? qsTr("⌥ Pfeil hoch schneller, ⌥ Pfeil runter langsamer"):qsTr("⌥ Pfeil hoch lauter, ⌥ Pfeil runter leiser")
@@ -10057,7 +10314,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         width: crown.pace ? 84:50+2*crown.spin; height: 40; radius: 13; x: drum.middle-width/2; y: 6
                         color: Qt.alpha(root.glow,root.dark ? 0.22:0.17)
                         border.width: 1.5; border.color: Qt.alpha(root.glow,crown.rolling ? 1:0.55)
-                        Behavior on border.color { ColorAnimation { duration: root.reduce ? 0:120 } }
+                        Behavior on border.color { ColorAnimation { duration: root.reduce ? 0:root.swift(120) } }
                     }
                     Repeater {
                         model: root.shades
@@ -10251,8 +10508,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
                 function finish(back) {
                     if(!visible)return false
-                    const name=part
+                    const name=part, chord=root.partMark && root.partMark.kind==="chord" && typing.text.trim()!==original
                     if(!store())return false
+                    if(chord)root.hearChord(root.markAt("chord"))
                     close(back)
                     root.chosenPart=velinBridge.part(name).boxes ? name:""
                     return true
@@ -10370,6 +10628,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     if(old && old!==kind)root.send({op:"text",kind:old,staff:root.staff,slot:root.slot,text:""})
                     const unknown=kind==="chord" ? (root.markAt("chord") || {}).unknown:""
                     if(unknown)root.warning=root.fill(qsTr("„%1“ ist kein bekannter Akkordzusatz. Das Symbol bleibt stehen und klingt nicht."),unknown)
+                    else if(kind==="chord" && text)root.hearChord(root.markAt("chord"))
                     return true
                 }
                 // Eine Silbe endet mit Leerzeichen, Bindestrich oder Unterstrich.
@@ -10682,6 +10941,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         area.forceActiveFocus()
                         held=part.name
                         root.choosePart(part.name)
+                        root.hearChord(root.partMark)
                         // Solche Zeichen setzt der Notensatz an ihre Note.
                         if(root.signChosen)return
                         const own=part.boxes.find(b=>b.page===page) || part.boxes[0]
@@ -11011,9 +11271,28 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
     }
     Rectangle {
+        // Leisten gleiten hinter der Statuszeile hervor.
+        z: 2
         y: parent.height-32; height: 32; width: parent.width; color: root.surface
         Text {
+            id: statusLine
             objectName: "statusText"
+            // Eine Meldung steigt auf. Fortschritt in Prozent zählt ruhig weiter.
+            property string known: ""
+            Connections {
+                target: root
+                function onWarningChanged() {
+                    const own=root.warning.slice(0,14), fresh=own && own!==statusLine.known
+                    statusLine.known=own
+                    if(fresh && !root.reduce)news.restart()
+                }
+            }
+            transform: Translate { id: lift }
+            ParallelAnimation {
+                id: news
+                NumberAnimation { target: lift; property: "y"; from: 11; to: 0; duration: root.swift(260); easing.type: Easing.OutBack; easing.overshoot: 2 }
+                NumberAnimation { target: statusLine; property: "opacity"; from: 0; to: 1; duration: root.swift(170) }
+            }
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
             width: parent.width-statusTools.width-40; elide: Text.ElideRight
             text: qsTr(root.warning) || root.manyText || (root.signChosen && root.partInfo.boxes ? root.fill(qsTr("%1   ·   ⌘C kopieren   ·   ⌫ entfernen"),root.partName):root.chosenPart && root.partInfo.boxes ? root.fill(qsTr("%1   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet%2"),root.partName,(root.partInfo.x || root.partInfo.y ? qsTr("   ·   versetzt"):"")):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+qsTr(root.stateData.form.text):"") || (root.playing ? (root.paused ? qsTr("Pausiert"):qsTr("Wiedergabe"))+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? qsTr("Ende des Stücks") : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.veiled ? qsTr("Hier ausgeblendet, eine Note zeigt die Zeile wieder   ·   "):"")+(root.writing && root.strung ? qsTr("Ziffern Bund   ·   ↑ ↓ Saite   ·   ⇧↓ zum Griff   ·   + − Dauer   ·   Esc Auswahl"):root.selected && root.strung ? qsTr("Ziffern Bund   ·   ⇧↑ ⇧↓ andere Saite   ·   ↑ ↓ Halbton   ·   N zum Schreiben"):root.writing && !root.kit && root.entry!=="normal" ? root.entryHint:root.writing && root.kit ? qsTr("Buchstaben der Pads   ·   ⇧ dazu   ·   0 Pause   ·   Esc Auswahl"):root.writing?qsTr("C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl"):root.fill(qsTr("N zum Schreiben%1"),(root.chosenPitch!==null ? qsTr("   ·   ↑ ↓ Halbton"):root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? qsTr("   ·   ↑ ↓ Hand wechseln"):qsTr("   ·   ↑ ↓ Zeile wechseln")))))

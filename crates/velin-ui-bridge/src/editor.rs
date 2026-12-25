@@ -248,7 +248,10 @@ enum Request {
     Block(block::Block),
     /// Merkt sich Zeichen nach ihren Kennungen.
     Lift {
+        #[serde(default)]
         ids: Vec<String>,
+        #[serde(default)]
+        graces: Vec<loan::Small>,
     },
     /// Setzt die gemerkten Zeichen an eine andere Stelle.
     Stick(loan::Stick),
@@ -390,9 +393,12 @@ enum Request {
     Kit(kit::Change),
     /// Setzt gemeinsam gespielte MIDI-Tasten als Akkord ein.
     Enter(notes::Enter),
-    /// Diese Tasten erklingen beim nächsten Vorhören.
+    /// Diese Tasten oder dieses Akkordsymbol erklingen beim nächsten Vorhören.
     Audition {
+        #[serde(default)]
         midi: Vec<u8>,
+        #[serde(default)]
+        chord: String,
         /// Ihre Saiten ab der höchsten, für einen Griff.
         #[serde(default)]
         strings: Vec<u8>,
@@ -672,6 +678,7 @@ pub(crate) struct Editor {
     /// Gespielte Tasten für das nächste Vorhören.
     /// Tasten mit ihrer Saite, 0 ohne.
     audition: RefCell<Vec<(u8, u8)>>,
+    harmony: RefCell<String>,
     unfold: rests::Unfold,
     /// Pult des zuletzt gestarteten Spielers.
     desk: RefCell<Arc<velin_audio::Desk>>,
@@ -807,8 +814,8 @@ impl Editor {
             }
             Request::Trim(wanted) => time::trim(&mut self.session, &wanted)?,
             Request::Trade { lane, slot, last } => self.trade(lane, slot, last)?,
-            Request::Lift { ids } => {
-                self.loan = loan::Loan::take(&self.session.document().scores[0], &ids)?;
+            Request::Lift { ids, graces } => {
+                self.loan = loan::Loan::take(&self.session.document().scores[0], &ids, &graces)?;
                 (self.block, self.clipboard) = (None, None);
             }
             Request::Stick(wish) => {
@@ -1312,7 +1319,12 @@ impl Editor {
                 Value::Null
             }
             // Vorhören ändert nichts, die Antwort bleibt klein.
-            Request::Audition { midi, strings } => {
+            Request::Audition {
+                midi,
+                chord,
+                strings,
+            } => {
+                self.harmony.replace(chord);
                 let strings = strings.into_iter().chain(std::iter::repeat(0));
                 self.audition
                     .replace(midi.into_iter().zip(strings).collect());
@@ -1455,6 +1467,7 @@ pub(crate) struct Order {
     /// Zeile, aus der nur ein Einsatz klingt.
     preview: Option<usize>,
     keys: Vec<(u8, u8)>,
+    chord: String,
     transport: Transport,
     linear: bool,
     export: bool,
@@ -1469,7 +1482,11 @@ impl Order {
         let score = sounding.scores.first()?;
         let (start, speed) = (self.start, self.speed);
         let recorded = self.transport.recorded();
-        let timeline = if let Some(staff) = self.preview.filter(|_| !self.keys.is_empty()) {
+        let timeline = if self.preview.is_some() && !self.chord.is_empty() {
+            let mut marks = score.marks.iter().map(velin_model::Mark::id);
+            let own = marks.find(|id| id.to_string() == self.chord)?;
+            velin_playback::Timeline::chord(score, own)
+        } else if let Some(staff) = self.preview.filter(|_| !self.keys.is_empty()) {
             velin_playback::Timeline::strike(score, staff, start, &self.keys)
         } else if self.preview.is_some() {
             velin_playback::Timeline::piano(score, start, speed, self.preview)
@@ -1532,6 +1549,7 @@ impl Editor {
             speed,
             preview: preview.and_then(|staff| shown.get(staff).copied()),
             keys: self.audition.take(),
+            chord: self.harmony.take(),
             transport: self.transport,
             linear: self.linear,
             export,

@@ -4,6 +4,9 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Fehler behoben: Mit Pfeiltasten bewegte Vorschläge verloren ihre Auswahl, weil `renamed()` sie wie Notenköpfe umbenannte. Vorschläge lassen sich kopieren, ausschneiden und an andere Noten einsetzen (DEC-0135). Tests `grace_notes_go_to_another_note` und `movesRestsAndGraces`.
+- Animationen auf dem Blatt und in der Oberfläche (DEC-0133): `Motion.cpp`, `Stage.cpp`, Fenstertest `movesWithLife`. Gemessen auf Metal (M1 Pro, 3024 × 1964, nur die Bewegungsschicht, -O2): 700 Teile im Mittel 2,6 bis 2,8 ms je Bild, 95 % unter 6 ms, einzelne Ausreißer bis 16 ms.
+- Akkordsymbole klingen beim Anklicken und nach der Eingabe (DEC-0134): Kerntest `a_symbol_sounds_alone_as_in_the_accompaniment`, Fenstertest `hearsChordSymbols`.
 - Fehler behoben: Beim Kopieren eines Akkordsymbols ging der gewählte Griff verloren (DEC-0132). Test `a_grip_travels_with_its_symbol` in `editor/look.rs`.
 - Auswahlrechteck, wählbare Pausen und Vorschläge, überschreibendes Einsetzen, Vereinen und Solo mit gehaltenem `S` (DEC-0131). Treffer liefert `ScorePage::within`, die Auswahl geht mit `only` an `editor/block.rs`. MEI kennt den Versatz einer Pause noch nicht.
 - Vorhören transponierender Instrumente: Jeder Einsatz bringt mit `heard` seinen Abstand zum klingenden Ton mit. Das Fenster rechnet nicht mehr mit einem Wert je Zeile.

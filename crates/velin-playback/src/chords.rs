@@ -54,6 +54,70 @@ fn keys(score: &Score, staff: usize, bar: usize, mark: &Mark) -> Option<Vec<(u8,
     };
     Some(own.into_iter().map(pick).collect())
 }
+/// Alle Töne eines Symbols, so wie die Begleitung sie anschlägt.
+fn tones(score: &Score, staff: usize, bar: usize, mark: &Mark) -> Result<Vec<(u8, Pick)>> {
+    if let Some(keys) = keys(score, staff, bar, mark) {
+        return Ok(keys);
+    }
+    let MarkParameters::Text(text) = &mark.parameters else {
+        return Err("Akkord nicht spielbar");
+    };
+    let pitches = ChordSymbol::in_key(text, fifths(score, mark)).pitches();
+    let mut keys = Vec::new();
+    for pitch in pitches.map_err(|_| "Akkord nicht spielbar")? {
+        let height = pitch.semitone().map_err(|_| "Akkord nicht spielbar")?;
+        if let Ok(midi) = u8::try_from(height.numerator()) {
+            keys.push(midi.min(127));
+        }
+    }
+    // Gleiche Töne klingen nur einmal.
+    keys.sort_unstable();
+    keys.dedup();
+    let open = |key| (key, Pick::default());
+    Ok(keys.into_iter().map(open).collect())
+}
+/// Ein einzelnes Symbol zum Vorhören, in derselben Lage wie beim Abspielen,
+/// aber mit dem Instrument seiner Zeile. Schlagzeug kann keine Akkorde
+/// spielen, dort klingt die Akkordspur.
+pub(crate) fn alone(score: &Score, mark: &Mark, end: u64) -> Result<Vec<Note>> {
+    let MarkScope::Instrument { instrument_id } = mark.scope else {
+        return Err("Instrument fehlt");
+    };
+    let MarkAnchor::Position { time } = mark.anchor else {
+        return Err("Akkord nicht spielbar");
+    };
+    let mut parts = score.instruments.iter();
+    let part = parts.position(|part| part.id() == instrument_id);
+    let part = part.ok_or("Instrument fehlt")?;
+    let before = score.instruments[..part].iter();
+    let staff = before.map(|part| part.staves.len()).sum();
+    let grid = TickGrid::new(score)?;
+    let slot = grid.position(time)?;
+    let own = tones(score, staff, grid.locate(slot)?.0, mark)?;
+    let (channel, color) = if score.instruments[part].kit.is_some() {
+        let track = crate::channel(score.instruments.len());
+        (track, crate::Color::default())
+    } else {
+        let own = crate::channel(part);
+        let colors = crate::color::Colors::read(score, &grid, |_| false)?;
+        (own, colors.at(own, slot))
+    };
+    let note = |(midi, pick)| Note {
+        start: 0,
+        end,
+        midi,
+        velocity: 80,
+        settle: 80,
+        channel,
+        rings: false,
+        glide: 0,
+        bend: None,
+        color,
+        bow: crate::Bow::default(),
+        pick,
+    };
+    Ok(own.into_iter().map(note).collect())
+}
 /// Ende der letzten klingenden Begleitung. Ohne Nachfolger füllt ein Akkord
 /// seinen Takt.
 pub(crate) fn end(chords: &[(usize, &Mark)], bounds: &[usize]) -> usize {
@@ -81,9 +145,9 @@ pub(crate) fn play(
     let grid = TickGrid::new(score)?;
     let mut notes = Vec::new();
     for (i, &(from, mark)) in chords.iter().enumerate() {
-        let MarkParameters::Text(text) = &mark.parameters else {
+        if !matches!(mark.parameters, MarkParameters::Text(_)) {
             continue;
-        };
+        }
         let next = chords[i + 1..].iter().find(|c| c.1.scope == mark.scope);
         let to = next.map_or(last, |c| c.0).min(last).min(cut.to);
         if mark.playback != PlaybackMode::On || to <= cut.from.max(from) {
@@ -96,23 +160,7 @@ pub(crate) fn play(
         let before = parts.take_while(|part| part.id() != instrument_id);
         let staff = before.map(|part| part.staves.len()).sum();
         let bar = grid.locate(from)?.0;
-        let keys = if let Some(keys) = keys(score, staff, bar, mark) {
-            keys
-        } else {
-            let pitches = ChordSymbol::in_key(text, fifths(score, mark)).pitches();
-            let mut keys = Vec::new();
-            for pitch in pitches.map_err(|_| "Akkord nicht spielbar")? {
-                let height = pitch.semitone().map_err(|_| "Akkord nicht spielbar")?;
-                if let Ok(midi) = u8::try_from(height.numerator()) {
-                    keys.push(midi.min(127));
-                }
-            }
-            // Gleiche Töne klingen nur einmal.
-            keys.sort_unstable();
-            keys.dedup();
-            let open = |key| (key, Pick::default());
-            keys.into_iter().map(open).collect()
-        };
+        let keys = tones(score, staff, bar, mark)?;
         let (velocity, settle) = context.heard.at(staff, 0, from, 0);
         for (midi, pick) in keys {
             notes.push(Note {

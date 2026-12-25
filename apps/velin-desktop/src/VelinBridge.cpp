@@ -65,6 +65,16 @@ bool VelinBridge::hasOutput() const {
 #endif
 }
 QString VelinBridge::play(int slot, double speed, int previewStaff) {
+    // Ein vorgehörter Ton klingt 420 ms.
+    return begin(slot, speed, previewStaff, previewStaff >= 0 ? 20160 : 0);
+}
+QString VelinBridge::playChord(const QString& mark) {
+    const QJsonObject command{{QStringLiteral("op"), QStringLiteral("audition")},
+                              {QStringLiteral("chord"), mark}};
+    request(QString::fromUtf8(QJsonDocument(command).toJson(QJsonDocument::Compact)));
+    return begin(0, 1, 0, 67200);
+}
+QString VelinBridge::begin(int slot, double speed, int previewStaff, uint32_t limit) {
     if (!hasOutput())
         return QStringLiteral("Kein Wiedergabegerät verfügbar.");
     if (slot < 0)
@@ -84,8 +94,7 @@ QString VelinBridge::play(int slot, double speed, int previewStaff) {
         m_output.load(player, slot);
         return player ? QString() : nothing;
     }
-    // Ein vorgehörter Ton klingt 420 ms.
-    m_output.start(order, slot, previewStaff >= 0 ? 20160 : 0);
+    m_output.start(order, slot, limit);
     m_previewing = previewStaff >= 0;
     // Fehlt ein Instrument, spielt Vélin seinen eigenen Klang.
     if (previewStaff < 0 && !problem.isEmpty())
@@ -272,6 +281,16 @@ QStringList VelinBridge::partsAt(int page, qreal x, qreal y, qreal reach) const 
 }
 QVariantMap VelinBridge::headAt(int page, qreal x, qreal y, qreal reach) const {
     return m_page ? m_page->headAt(page, {x, y}, reach) : QVariantMap();
+}
+void VelinBridge::animate(bool on) {
+    if (m_page)
+        m_page->animate(on);
+}
+int VelinBridge::moving() const {
+    return m_page ? m_page->moving() : 0;
+}
+int VelinBridge::motionFrames() const {
+    return m_page ? m_page->motionFrames() : 0;
 }
 QVariantMap VelinBridge::within(int page, qreal x, qreal y, qreal width, qreal height) const {
     return m_page ? m_page->within(page, {x, y, width, height}) : QVariantMap();

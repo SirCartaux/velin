@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <mutex>
 #include <numbers>
 #include <utility>
@@ -75,10 +76,12 @@ constexpr qreal kGlow = 0.42;
 }  // namespace
 ScorePage::ScorePage(QQuickItem* parent)
     : QQuickPaintedItem(parent), m_tint(new Halo(this, false)), m_glow(new Halo(this, true)),
-      m_lead(new Lead(parent)) {
+      m_lead(new Lead(parent)), m_motion(new Motion(this)) {
     setZ(-1);
     setTransformOrigin(QQuickItem::TopLeft);
     m_tint->setZ(1);
+    m_motion->setZ(2);
+    m_motion->settled = [this] { unstage(false); };
     m_glow->setOpacity(kGlow);
     m_settle.setSingleShot(true);
     m_settle.setInterval(120);
@@ -169,6 +172,8 @@ void ScorePage::settle(bool coarse) {
         setPosition(m_at);
         return;
     }
+    if (unit != m_unit || across != m_across || endless.isEmpty() != m_endless.isEmpty())
+        unstage(true);
     m_unit = unit;
     const bool changed = m_endless.isEmpty() != endless.isEmpty();
     m_endless = endless;
@@ -213,6 +218,8 @@ qreal ScorePage::column(int slot) const {
 // Nur Seiten und Takte mit neuer Geometrie werden neu gezeichnet, damit eine
 // Eingabe auch in langen Stücken sofort sichtbar ist.
 void ScorePage::apply(const QJsonObject& change) {
+    const auto before = m_lively ? remember() : Before();
+    m_drawn.clear();
     if (change.contains(QStringLiteral("frame")))
         setFrame(change.value(QStringLiteral("frame")).toObject());
     const auto cut = change.value(QStringLiteral("bars")).toArray();
@@ -268,6 +275,8 @@ void ScorePage::apply(const QJsonObject& change) {
         if (index >= 0 && index < m_bars.size())
             drawPlan(index, plan.at(1).toObject());
     }
+    if (m_lively)
+        stage(before);
     rebuildHalo();
     refresh();
     ++m_revision;
@@ -299,6 +308,7 @@ void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
     }
     m_marks = {};
     m_markParts.clear();
+    m_inks.clear();
     m_spots.clear();
     m_outlines.clear();
     // Unveränderte Takte behalten ihr Bild.
@@ -982,65 +992,80 @@ void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, q
     path.addPath(m_glyphs.value(glyph).translated(x, y));
 }
 /// Bundzahl einer Tabulatur ab dem Ursprung ihres Takts.
-static QPainterPath number(const QJsonArray& g, QPointF from) {
+QPainterPath ScorePage::number(const QString& word, QPointF at) {
     auto face = font(QStringLiteral("Inter"), 100);
     face.setWeight(QFont::Medium);
     QPainterPath text;
-    text.addText(0, 0, face, g.at(0).toString());
+    text.addText(0, 0, face, word);
     const auto box = text.boundingRect();
     const qreal size = 1.95 * sp / 100;
-    const QTransform place(size, 0, 0, size, from.x() + g.at(1).toDouble() * sp,
-                           from.y() + g.at(2).toDouble() * sp);
-    return place.map(text.translated(-box.center()));
+    return QTransform(size, 0, 0, size, at.x(), at.y()).map(text.translated(-box.center()));
 }
-void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
-    const auto n = m_geometry.size();
+static QPointF spotOf(const QJsonArray& g, QPointF from) {
+    return from + QPointF(g.at(1).toDouble(), g.at(2).toDouble()) * sp;
+}
+/// Ein Haltebogen ab dem Ursprung seines Takts.
+void ScorePage::bow(QPainterPath& path, const QJsonArray& c, qreal x) {
+    const QPointF from(x + c.at(0).toDouble() * sp, c.at(2).toDouble() * sp);
+    const QPointF to(x + c.at(1).toDouble() * sp, from.y());
+    const qreal third = (to.x() - from.x()) / 3;
+    // Der Scheitel einer kubischen Kurve erreicht 3/4 der Kontrollhöhe.
+    const qreal outer = from.y() + c.at(3).toDouble() * sp * 4 / 3;
+    const qreal inner = outer - std::copysign(0.24 * sp, c.at(3).toDouble());
+    path.moveTo(from);
+    path.cubicTo({from.x() + third, outer}, {to.x() - third, outer}, to);
+    path.cubicTo({to.x() - third, inner}, {from.x() + third, inner}, from);
+    path.closeSubpath();
+}
+/// Das Bild zählt ab der Mittellinie, damit ein Takt mit seinem System wandert.
+QPainterPath ScorePage::inkOf(const QJsonObject& bar, qreal x, const QSet<int>& away) {
     QPainterPath path;
     path.setFillRule(Qt::WindingFill);
-    const qreal x = m_geometry.at(i % n)[QStringLiteral("origin")].toDouble();
-    // Das Bild zählt ab der Mittellinie, damit ein Takt mit seinem System wandert.
-    const qreal y = 0;
-    const auto glyphs = bar[QStringLiteral("glyphs")].toArray();
-    for (const auto& item : glyphs) {
-        const auto g = item.toArray();
-        appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp,
-                    y + g.at(2).toDouble() * sp);
-    }
-    for (const auto& item : bar[QStringLiteral("numbers")].toArray())
-        path.addPath(number(item.toArray(), {x, y}));
+    const auto each = [&](const char* name, int list, const auto& draw) {
+        const auto all = bar[QLatin1StringView(name)].toArray();
+        for (int i = 0; i < all.size(); ++i)
+            if (away.isEmpty() || !away.contains(list * 100000 + i))
+                draw(all.at(i).toArray());
+    };
+    each("glyphs", 0, [&](const QJsonArray& g) {
+        appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp, g.at(2).toDouble() * sp);
+    });
+    each("numbers", 3,
+         [&](const QJsonArray& g) { path.addPath(number(g.at(0).toString(), spotOf(g, {x, 0}))); });
     // Vorschläge stehen in 70 % Größe.
-    for (const auto& item : bar[QStringLiteral("small")].toArray()) {
-        const auto g = item.toArray();
+    each("small", 4, [&](const QJsonArray& g) {
         QPainterPath small;
         appendGlyph(small, g.at(0).toString(), 0, 0);
-        const QTransform place(0.7, 0, 0, 0.7, x + g.at(1).toDouble() * sp,
-                               y + g.at(2).toDouble() * sp);
-        path.addPath(place.map(small));
-    }
-    const auto lines = bar[QStringLiteral("lines")].toArray();
-    for (const auto& item : lines) {
-        const auto l = item.toArray();
-        stroke(path, {x + l.at(0).toDouble() * sp, y + l.at(1).toDouble() * sp},
-               {x + l.at(2).toDouble() * sp, y + l.at(3).toDouble() * sp}, l.at(4).toDouble() * sp);
-    }
+        const auto at = spotOf(g, {x, 0});
+        path.addPath(QTransform(0.7, 0, 0, 0.7, at.x(), at.y()).map(small));
+    });
+    each("lines", 1, [&](const QJsonArray& l) {
+        stroke(path, {x + l.at(0).toDouble() * sp, l.at(1).toDouble() * sp},
+               {x + l.at(2).toDouble() * sp, l.at(3).toDouble() * sp}, l.at(4).toDouble() * sp);
+    });
+    each("curves", 5, [&](const QJsonArray& c) { bow(path, c, x); });
+    return path;
+}
+/// Malt einen Takt ohne seine bewegten Teile.
+void ScorePage::thin(qsizetype i) {
+    auto& own = m_bars[i];
+    const auto& plan = m_plans.at(i);
+    const qreal x = m_geometry.at(i % m_geometry.size())[QStringLiteral("origin")].toDouble();
+    own.lean = inkOf(plan, x, own.away);
+    own.leanTints.clear();
+    for (int k = 0; k < own.tints.size(); ++k)
+        if (!own.away.contains(200000 + k))
+            own.leanTints.append(own.tints.at(k));
+}
+void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
+    const qreal x = m_geometry.at(i % m_geometry.size())[QStringLiteral("origin")].toDouble();
+    const qreal y = 0;
+    m_drawn.append(i);
+    const auto glyphs = bar[QStringLiteral("glyphs")].toArray();
     const auto curves = bar[QStringLiteral("curves")].toArray();
-    const auto bow = [&](QPainterPath& path, const QJsonArray& c) {
-        const QPointF from(x + c.at(0).toDouble() * sp, y + c.at(2).toDouble() * sp);
-        const QPointF to(x + c.at(1).toDouble() * sp, from.y());
-        const qreal third = (to.x() - from.x()) / 3;
-        // Der Scheitel einer kubischen Kurve erreicht 3/4 der Kontrollhöhe.
-        const qreal outer = from.y() + c.at(3).toDouble() * sp * 4 / 3;
-        const qreal inner = outer - std::copysign(0.24 * sp, c.at(3).toDouble());
-        path.moveTo(from);
-        path.cubicTo({from.x() + third, outer}, {to.x() - third, outer}, to);
-        path.cubicTo({to.x() - third, inner}, {from.x() + third, inner}, from);
-        path.closeSubpath();
-    };
-    for (const auto& item : curves)
-        bow(path, item.toArray());
     m_plans[i] = bar;
     Bar own;
-    own.ink = path;
+    own.ink = inkOf(bar, x, {});
     for (const auto& item : bar[QStringLiteral("tinted")].toArray()) {
         const auto g = item.toArray();
         const auto rgb = g.at(3).toArray();
@@ -1075,7 +1100,7 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
     for (const auto& item : bar[QStringLiteral("bows")].toArray()) {
         const auto s = item.toArray();
         QPainterPath sign;
-        bow(sign, curves.at(s.at(3).toInteger()).toArray());
+        bow(sign, curves.at(s.at(3).toInteger()).toArray(), x);
         own.signs.append({s.at(0).toInt(), QString::number(s.at(1).toInt()),
                           QStringLiteral("tie%1").arg(s.at(2).toInt()), sign});
     }
@@ -1128,8 +1153,17 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             path.setFillRule(Qt::WindingFill);
         }
     m_markParts.clear();
+    m_inks.clear();
     m_spots.clear();
     m_outlines.clear();
+    // Merkt sich, was in das Blatt kam, damit es auch einzeln fehlen kann.
+    const auto note = [&](qsizetype from, int row, bool silent) {
+        for (auto i = from; i < m_markParts.size(); ++i) {
+            const auto& part = m_markParts.at(i);
+            if (part.name != m_lift)
+                m_inks.append({part.name, row, part.page, part.path, silent, part.thin});
+        }
+    };
     for (const auto& item : marks) {
         const auto m = item.toObject();
         QMap<int, QPainterPath> own;
@@ -1232,10 +1266,13 @@ void ScorePage::setMarks(const QJsonArray& marks) {
             stroke(joints[row], {line.at(1).toDouble(), height}, {line.at(2).toDouble(), height},
                    0.12 * sp);
         }
-        for (auto it = joints.begin(); it != joints.end(); ++it)
+        for (auto it = joints.begin(); it != joints.end(); ++it) {
+            const auto from = m_markParts.size();
             place(m_expression[it.key()], m_markParts,
                   QStringLiteral("joint/") + m.value(QStringLiteral("id")).toString(),
                   m_layout.at(it.key()).page, it.value());
+            note(from, it.key(), false);
+        }
         if (m.contains(QStringLiteral("arcs"))) {
             for (const auto& part : m.value(QStringLiteral("arcs")).toArray()) {
                 const auto arc = part.toArray();
@@ -1340,16 +1377,22 @@ void ScorePage::setMarks(const QJsonArray& marks) {
                 const auto moved = it.value().translated(offset(name));
                 if (name == m_lift)
                     m_lifted[m_layout.at(it.key()).page].addPath(moved);
-                else
+                else {
                     m_expression[it.key()].addPath(moved);
+                    m_inks.append(
+                        {name, it.key(), m_layout.at(it.key()).page, moved, false, false});
+                }
             }
             continue;
         }
         for (auto it = own.begin(); it != own.end(); ++it) {
             it.value().setFillRule(Qt::WindingFill);
             // Verborgenes bleibt am Bildschirm blass sichtbar und wird nie gedruckt.
-            auto& layer = m.value(QStringLiteral("hidden")).toBool() ? m_silent : m_expression;
+            const bool silent = m.value(QStringLiteral("hidden")).toBool();
+            auto& layer = silent ? m_silent : m_expression;
+            const auto from = m_markParts.size();
             place(layer[it.key()], m_markParts, name, m_layout.at(it.key()).page, it.value(), thin);
+            note(from, it.key(), silent);
         }
     }
     m_marks = marks;
@@ -1495,6 +1538,8 @@ void ScorePage::place(QPainterPath& target, QList<Part>& parts, const QString& n
         moved = grow.map(moved);
     }
     parts.append({name, page, moved, moved.boundingRect(), thin});
+    if (m_skip.contains(name))
+        return;
     if (name != m_lift) {
         target.addPath(moved);
         return;
@@ -1707,7 +1752,9 @@ QVariantMap ScorePage::within(int page, QRectF area) {
                     // Ein Punkt gehört zu seiner Pause.
                     if (step == 127 && kind == 0 && isDot(g.at(0).toString()))
                         continue;
-                    const auto place = kind == 3 ? number(g, from).boundingRect() : box(g, 1);
+                    const auto place =
+                        kind == 3 ? number(g.at(0).toString(), spotOf(g, from)).boundingRect()
+                                  : box(g, 1);
                     if (!place.intersects(area))
                         continue;
                     const int voice = own.at(1).toInt(), slot = barStart(i) + own.at(0).toInt();
@@ -1775,7 +1822,7 @@ void ScorePage::lift(const QString& name, QPointF by, bool visible) {
 }
 void ScorePage::choose(const QVariantList& notes, const QStringList& parts, QPointF by,
                        bool pulse) {
-    m_choice.clear();
+    const auto old = std::exchange(m_choice, {});
     for (const auto& item : notes) {
         const auto own = item.toList();
         if (own.size() >= 6)
@@ -1785,7 +1832,18 @@ void ScorePage::choose(const QVariantList& notes, const QStringList& parts, QPoi
     }
     m_chosenParts = parts;
     m_drag = by;
+    int from = std::numeric_limits<int>::max(), to = 0;
+    for (const auto& own : std::as_const(m_choice)) {
+        from = std::min(from, own.from);
+        to = std::max(to, own.to);
+    }
+    const bool nods = !m_choice.isEmpty() && m_choice.size() <= 12 && m_choice != old;
     rebuildHalo();
+    redye();
+    // Eben Gewähltes nickt kurz. Was gerade ankommt, bewegt sich schon.
+    if (nods && m_stagedNames.isEmpty() && by.isNull() &&
+        std::none_of(m_bars.cbegin(), m_bars.cend(), [](const Bar& bar) { return bar.staged; }))
+        hop([&](const Motion::Cue& cue) { return chosen(cue); }, from, to, 0.16, 12);
     const bool shown = pulse && m_glow->isVisible();
     if (shown && m_pulse.state() != QAbstractAnimation::Running)
         m_pulse.start();
@@ -1802,11 +1860,20 @@ void ScorePage::frameChoice(bool on) {
 }
 /// Umrisse alles Gewählten im gemalten Ausschnitt.
 void ScorePage::rebuildHalo() {
-    QPainterPath all;
+    // Die Farbe spart aus, was sich gerade selbst gefärbt bewegt.
+    QPainterPath all, still;
     all.setFillRule(Qt::WindingFill);
+    still.setFillRule(Qt::WindingFill);
+    const bool moves = m_motion && !m_motion->cues().isEmpty();
     const auto count = static_cast<int>(m_geometry.size());
     const auto staves = static_cast<int>(m_frame.staves.size());
     const QRectF limits({}, size());
+    const auto signMoves = [this](const QString& name) {
+        const auto& cues = m_motion->cues();
+        return name.startsWith(QStringLiteral("sign/")) &&
+               std::any_of(cues.cbegin(), cues.cend(),
+                           [&](const Motion::Cue& cue) { return cue.staged && cue.part == name; });
+    };
     // Ein Rahmen bleibt auch ohne Farben zu erkennen.
     const auto add = [&](QPainterPath& to, const QPainterPath& part) {
         to.addPath(part);
@@ -1833,8 +1900,9 @@ void ScorePage::rebuildHalo() {
                                         seen.right() < 0 || seen.left() > m_frame.width))
                 continue;
             place.translate(turn(page), 0);
-            QPainterPath own;
+            QPainterPath own, calm;
             own.setFillRule(Qt::WindingFill);
+            calm.setFillRule(Qt::WindingFill);
             for (int row = 0; row < m_systems.size() && !m_choice.isEmpty(); ++row) {
                 if (m_layout.at(row).page != page)
                     continue;
@@ -1856,26 +1924,40 @@ void ScorePage::rebuildHalo() {
                             continue;
                         QPainterPath one;
                         one.setFillRule(Qt::WindingFill);
-                        outline(one, m_plans.at(choice.staff * count + i), choice, start, {x, y});
+                        const auto index = choice.staff * count + i;
+                        outline(one, m_plans.at(index), choice, start, {x, y});
                         add(own, one);
+                        if (!moves)
+                            continue;
+                        QPainterPath rest;
+                        rest.setFillRule(Qt::WindingFill);
+                        outline(rest, m_plans.at(index), choice, start, {x, y},
+                                m_bars.at(index).staged ? m_bars.at(index).away : QSet<int>());
+                        add(calm, rest);
                     }
                 }
             }
             own.translate(m_drag);
+            calm.translate(m_drag);
             eachPart([&](const Part& part) {
                 if (part.page != page || !m_chosenParts.contains(part.name) ||
                     (part.name == m_lift && !m_liftVisible))
                     return;
-                add(own, part.name == m_lift ? part.path.translated(m_liftBy) : part.path);
+                const auto path = part.name == m_lift ? part.path.translated(m_liftBy) : part.path;
+                add(own, path);
+                if (moves && !m_stagedNames.contains(part.name) && !signMoves(part.name))
+                    add(calm, path);
             });
             all.addPath(place.map(own));
+            if (moves)
+                still.addPath(place.map(calm));
         }
     }
-    m_tint->show(all, tint(m_dark, m_framed), limits);
+    m_tint->show(moves ? still : all, tint(m_dark, m_framed), limits);
     m_glow->show(m_framed ? QPainterPath() : all, tint(m_dark), limits);
 }
 void ScorePage::outline(QPainterPath& path, const QJsonObject& plan, const Choice& choice,
-                        int start, QPointF from) {
+                        int start, QPointF from, const QSet<int>& away) {
     const QJsonArray lists[] = {
         plan[QStringLiteral("glyphs")].toArray(), plan[QStringLiteral("lines")].toArray(),
         plan[QStringLiteral("tinted")].toArray(), plan[QStringLiteral("numbers")].toArray()};
@@ -1885,7 +1967,8 @@ void ScorePage::outline(QPainterPath& path, const QJsonObject& plan, const Choic
             const auto own = item.toArray();
             if (start + own.at(0).toInt() != choice.from || own.at(1).toInt() != choice.voice ||
                 own.at(2).toInt() != choice.side || own.at(3).toInt() != choice.number ||
-                (choice.step != 127 && own.at(4).toInt() != choice.step))
+                (choice.step != 127 && own.at(4).toInt() != choice.step) ||
+                away.contains(400000 + own.at(5).toInt()))
                 continue;
             const auto g = small.at(own.at(5).toInteger()).toArray();
             QPainterPath head;
@@ -1907,11 +1990,11 @@ void ScorePage::outline(QPainterPath& path, const QJsonObject& plan, const Choic
         if (choice.rank >= 0 && equal++ != choice.rank)
             continue;
         const auto kind = own.at(3).toInt();
-        if (kind < 0 || kind > 3)
+        if (kind < 0 || kind > 3 || away.contains(kind * 100000 + own.at(4).toInt()))
             continue;
         const auto g = lists[kind].at(own.at(4).toInteger()).toArray();
         if (kind == 3)
-            path.addPath(number(g, from));
+            path.addPath(number(g.at(0).toString(), spotOf(g, from)));
         else if (kind == 1)
             stroke(path, from + QPointF(g.at(0).toDouble(), g.at(1).toDouble()) * sp,
                    from + QPointF(g.at(2).toDouble(), g.at(3).toDouble()) * sp,
@@ -1926,10 +2009,22 @@ void ScorePage::setAppearance(const QString& name, const QString& author, bool d
     if (!named && dark == m_dark)
         return;
     if (named) {
+        const auto before = m_headerParts;
+        const bool begins = m_title.isNull();
         m_author = author;
         m_title = name;
         rebuildTitle();
+        // Ein neuer Titel schreibt sich Buchstabe für Buchstabe.
+        if (m_lively && !begins && m_motion->cues().isEmpty() && dark == m_dark && window() &&
+            !m_settle.isActive() && scale() == 1) {
+            QList<Motion::Cue> cues;
+            stageHeader(before, cues);
+            if (!cues.isEmpty())
+                play(cues);
+        }
     }
+    if (dark != m_dark)
+        unstage(true);
     m_dark = dark;
     rebuildHalo();
     update();
@@ -1963,7 +2058,7 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
         painter.setTransform(own);
     };
     if (page == 0)
-        fill(m_header, ink);
+        fill(screen && m_leanHeader ? *m_leanHeader : m_header, ink);
     if (page < m_heads.size())
         fill(m_heads.at(page), ink);
     if (m_liftVisible && !m_lift.isEmpty() && m_lifted.contains(page))
@@ -1994,8 +2089,12 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
         if (!seen.isEmpty() && !lines.isEmpty() &&
             (lines.constLast() < seen.top() - 260 || lines.constFirst() > seen.bottom() + 260))
             continue;
-        fill(m_staff.at(row), ink);
-        fill(m_expression.at(row), ink);
+        const auto lean = [&](const QHash<int, QPainterPath>& without, const QPainterPath& path) {
+            const auto own = screen ? without.constFind(row) : without.constEnd();
+            fill(own == without.constEnd() ? path : *own, ink);
+        };
+        lean(m_leanStaff, m_staff.at(row));
+        lean(m_leanExpression, m_expression.at(row));
         const QColor pale(ink.red(), ink.green(), ink.blue(), 80);
         if (guides)
             fill(m_silent.at(row), pale);
@@ -2008,8 +2107,8 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
             for (int i = first; i < first + bars; ++i)
                 if (!hidden(i)) {
                     const auto& bar = m_bars.at(staff * count + i);
-                    fill(bar.ink, ink);
-                    for (const auto& [head, color] : bar.tints)
+                    fill(screen ? bar.shown() : bar.ink, ink);
+                    for (const auto& [head, color] : screen ? bar.shownTints() : bar.tints)
                         fill(head, dark ? color.lighter(135) : color);
                     if (guides)
                         fill(bar.ghost, pale);
@@ -2027,13 +2126,19 @@ void ScorePage::setGuides(bool on) {
 /// Merkt, was jetzt zu sehen sein soll, und erneuert nur, was sich gegenüber
 /// dem letzten Bild geändert hat.
 void ScorePage::refresh() {
-    const Sight now{m_staff, m_expression, m_silent, m_bars,   m_layout,      m_systems, m_outlines,
-                    m_spots, m_header,     m_heads,  m_lifted, m_liftVisible, m_liftBy};
+    Sight now{m_staff, m_expression, m_silent, m_bars,   m_layout,      m_systems, m_outlines,
+              m_spots, m_header,     m_heads,  m_lifted, m_liftVisible, m_liftBy};
+    for (auto it = m_leanStaff.cbegin(); it != m_leanStaff.cend(); ++it)
+        now.staff[it.key()] = it.value();
+    for (auto it = m_leanExpression.cbegin(); it != m_leanExpression.cend(); ++it)
+        now.expression[it.key()] = it.value();
+    if (m_leanHeader)
+        now.header = *m_leanHeader;
     const auto old = std::exchange(m_sight, now);
     const auto count = m_geometry.size();
     const auto staves = m_frame.staves.size();
     if (std::exchange(m_whole, false) || !m_endless.isEmpty() || !m_spots.isEmpty() ||
-        !old.spots.isEmpty() || old.header != m_header || old.heads != m_heads ||
+        !old.spots.isEmpty() || old.header != now.header || old.heads != m_heads ||
         now.bars.size() != count * staves || staves == 0) {
         update();
         return;
@@ -2061,9 +2166,9 @@ void ScorePage::refresh() {
             for (int i = first; i < first + number; ++i) {
                 const auto& bar = own.bars.at(staff * bars + i);
                 const QPointF by(0, place.lines.at(staff));
-                add(place.page, bar.ink, by);
+                add(place.page, bar.shown(), by);
                 add(place.page, bar.ghost, by);
-                for (const auto& tint : bar.tints)
+                for (const auto& tint : bar.shownTints())
                     add(place.page, tint.first, by);
             }
     };
@@ -2086,18 +2191,19 @@ void ScorePage::refresh() {
             for (int i = first; i < first + number; ++i) {
                 const auto& from = old.bars.at(staff * before + i);
                 const auto& to = now.bars.at(staff * count + i);
-                if (from.ink == to.ink && from.ghost == to.ghost && from.tints == to.tints)
+                if (from.shown() == to.shown() && from.ghost == to.ghost &&
+                    from.shownTints() == to.shownTints())
                     continue;
                 const QPointF by(0, place.lines.at(staff));
                 for (const auto* bar : {&from, &to}) {
-                    add(place.page, bar->ink, by);
+                    add(place.page, bar->shown(), by);
                     add(place.page, bar->ghost, by);
-                    for (const auto& tint : bar->tints)
+                    for (const auto& tint : bar->shownTints())
                         add(place.page, tint.first, by);
                 }
             }
     }
-    for (const auto* own : {&old, &now})
+    for (const Sight* own : {&old, static_cast<const Sight*>(&now)})
         for (auto it = own->lifted.begin(); own->liftVisible && it != own->lifted.end(); ++it)
             add(it.key(), it.value(), own->liftBy);
     // Rahmen folgen den Zeichen, stehen aber etwas weiter außen.
@@ -2130,6 +2236,11 @@ void ScorePage::paint(QPainter* painter) {
     // geschieht hier, bevor mehrere Threads zugleich fragen.
     const auto ask = [](const QPainterPath& path) { static_cast<void>(path.boundingRect()); };
     ask(m_header);
+    if (m_leanHeader)
+        ask(*m_leanHeader);
+    for (const auto* list : {&m_leanStaff, &m_leanExpression})
+        for (const auto& path : *list)
+            ask(path);
     for (const auto* list : {&m_heads, &m_staff, &m_expression, &m_silent})
         for (const auto& path : *list)
             ask(path);
@@ -2137,6 +2248,7 @@ void ScorePage::paint(QPainter* painter) {
         ask(path);
     for (const auto& bar : m_bars) {
         ask(bar.ink);
+        ask(bar.lean);
         ask(bar.ghost);
         for (const auto& tint : bar.tints)
             ask(tint.first);

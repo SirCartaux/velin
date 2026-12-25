@@ -1010,6 +1010,48 @@ mod tests {
         assert_ne!(at(8)["value"], at(0)["value"]);
     }
     /// Der gewählte Griff gehört zu seinem Akkordsymbol, auch in der Ablage.
+    /// Vorgehört klingt ein Symbol in den Tönen der Begleitung, aber mit dem
+    /// Instrument seiner Zeile.
+    #[test]
+    fn a_symbol_sounds_alone_as_in_the_accompaniment() {
+        let mut e = band(&["guitar-steel", "piano"]);
+        for staff in [0, 1] {
+            symbol(&mut e, staff, 0, "C");
+        }
+        let grip = json!({"op":"grip","staff":0,"slot":0,"text":"8-10-10-9-8-8","shown":false});
+        ok(&mut e, grip);
+        ok(&mut e, json!({"op":"listen","on":true}));
+        let score = &e.session.document().scores[0];
+        let options = velin_playback::Options::default();
+        let whole = velin_playback::Timeline::play(score, 0, 1., options).unwrap();
+        let mut all: Vec<_> = whole.notes.iter().map(|n| n.midi).collect();
+        let mut own = Vec::new();
+        for mark in score
+            .marks
+            .iter()
+            .filter(|m| m.kind == MarkKind::ChordSymbol)
+        {
+            let alone = velin_playback::Timeline::chord(score, mark.id()).unwrap();
+            assert!(alone.notes.iter().all(|n| n.start == 0));
+            let part = own.len();
+            assert!(alone.notes.iter().all(|n| usize::from(n.channel) == part));
+            // Die Gitarre greift jeden Ton auf seiner Saite.
+            let strings = alone.notes.iter().filter(|n| n.pick.string > 0).count();
+            assert_eq!(strings, if part == 0 { alone.notes.len() } else { 0 });
+            own.push(alone.notes.iter().map(|n| n.midi).collect::<Vec<_>>());
+            own.last_mut().unwrap().sort_unstable();
+            all.retain(|n| !alone.notes.iter().any(|a| a.midi == *n));
+        }
+        assert!(own.contains(&vec![48, 55, 60, 64, 67, 72]), "{own:?}");
+        assert!(all.is_empty(), "{all:?}");
+        // Das Vorhören nimmt das Symbol an und gibt es nur einmal aus.
+        let id = score.marks.iter().find(|m| m.kind == MarkKind::ChordSymbol);
+        let id = id.unwrap().id().to_string();
+        ok(&mut e, json!({"op":"audition","chord":id}));
+        let order = e.order(0, 1., Some(0), false).unwrap();
+        assert!(order.player(crate::editor::Guests::default()).is_some());
+        assert!(e.harmony.borrow().is_empty());
+    }
     #[test]
     fn a_grip_travels_with_its_symbol() {
         const OWN: &str = "8-10-10-9-8-8";

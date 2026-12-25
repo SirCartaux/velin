@@ -1101,6 +1101,22 @@ In der Tabulatur wechselt senkrechtes Ziehen die Saite, vorher tat es nichts. De
 
 Der Griff ist in der Datei ein eigenes Zeichen an derselben Stelle. Kopieren, Ausschneiden, Duplizieren und Löschen behandeln beide jetzt als eins, im Bereichsfilter zählt er zu den Akkordsymbolen. Ein Symbol, das einen anderen Akkord nennt, verliert den verborgenen Griff des alten. Ein gedrucktes Griffbild bleibt dabei stehen, weil es sichtbar ist.
 
+## DEC-0133: Bewegung liegt in einer eigenen Schicht über dem Blatt
+
+Das Notenblatt zeichnet sofort den fertigen Stand und lässt nur die Teile weg, die sich gerade bewegen. Eine Schicht darüber (`Motion`) zeigt diese Teile als kleine fertige Bilder, die die Grafikkarte nur noch verschiebt, dreht und skaliert. Am Ende wechseln Blatt und Schicht im selben Bild. Dokument, Ausgabe und Druck wissen davon nichts. Über 900 Teilen, beim Zoomen und bei ausgeschalteten Animationen entfällt die Bewegung.
+
+Fenster öffnen und schließen sofort, nur ihr Bild federt nach. Sonst ginge getippter Text verloren.
+
+Alle Bewegungen laufen mit 175 % ihres Grundtempos (`kPace` in `Motion.cpp`, `swift()` in `Main.qml`). Beim Abspielen bleiben die Noten ruhig, nur der Abspielstreifen pulsiert.
+
+## DEC-0134: Ein Akkordsymbol klingt mit seinem Instrument
+
+Das Vorhören nimmt dieselben Töne wie die Begleitung (`chords::tones`), also auch den gewählten Griff mit seinen Saiten. Den Klang gibt aber das Instrument der Zeile mit der Spielweise an dieser Stelle, nicht das E-Piano der Akkordspur. Nur Schlagzeugzeilen, die keine Akkorde spielen können, nehmen die Akkordspur. Es klingt 1,4 Sekunden statt der 420 ms einer einzelnen Note.
+
+## DEC-0135: Vorschläge reisen wie Zeichen
+
+Einzeln gewählte Vorschläge liegen in derselben Zwischenablage wie Zeichen (`loan.rs`). Am Ziel ersetzen sie die kleinen Noten auf derselben Seite der Note. Der Klang bleibt gleich, auch auf transponierenden Instrumenten. Im Schlagwerk wiederholt der Vorschlag den Schlag seiner neuen Note, zwischen Schlagwerk und anderen Instrumenten geht er nicht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

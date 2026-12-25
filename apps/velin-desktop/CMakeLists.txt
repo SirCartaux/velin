@@ -19,7 +19,10 @@ add_library(velin_qt_bridge STATIC
     src/Lead.cpp
     src/Sketch.cpp
     src/Sketch.h
+    src/Motion.cpp
+    src/Motion.h
     src/ScorePage.cpp
+    src/Stage.cpp
     src/ScorePage.h
     src/PianoOutput.cpp
     src/PianoOutput.h

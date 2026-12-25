@@ -288,6 +288,10 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `⇧⌘V`, `/vereinen` | Vereint die Zwischenablage mit den Noten: bei gleichem Rhythmus als Akkorde, sonst in der nächsten freien Stimme. |
 | `S` halten und ziehen | Rotes Rechteck: Nur die berührten Zeilen klingen, Klavierhände zählen einzeln, die übrigen treten zurück. Ein Klick auf eine andere Zeile, `⎋` oder `/alles hören` macht alles wieder hörbar. |
 | Akkordsymbol mit gewähltem Griff kopieren, ausschneiden oder löschen | Der Griff geht immer mit, auch wenn sein Bild nicht gedruckt wird. Am Ziel ersetzt er den alten. Auf Instrumenten mit anderer Saitenzahl kommt nur das Symbol an. |
+| Einstellungen → „Animationen“ | Alles bewegt sich: Noten und Zeichen ploppen auf, Vorzeichen, Akzente und Punkte kommen aus dem Notenkopf, Texte erscheinen Buchstabe für Buchstabe, Fenster und Leisten federn. Bewegungen halten die Eingabe nie auf. Der Schalter stellt alles still. |
+| Akkordsymbol anklicken oder eingeben | Der Akkord erklingt mit dem Instrument der Zeile, auf der Gitarre im gewählten Griff und in genau dieser Lage. Es gilt der Schalter „Ton bei Eingabe“. „N.C.“, Unbekanntes und Unverändertes bleiben still. |
+| Wiedergabe | Der Abspielstreifen leuchtet blau und pulsiert, solange etwas klingt. Er blendet beim Start ein und verblasst beim Stopp dort, wo er zuletzt stand. |
+| Vorschlag wählen, `⌘C`, andere Note wählen, `⌘V` | Die Note bekommt den Vorschlag mit denselben Tönen, ein vorhandener wird ersetzt. Mehrere gewählte kleine Noten kommen zusammen mit, ein gewählter Bereich bekommt sie an jeder Note. `⌘X` schneidet sie aus. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

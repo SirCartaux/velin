@@ -134,7 +134,7 @@ impl Editor {
             })).or(self.clipboard.as_ref().map(|c| json!({
                 "version": 1, "staff": c.source_staff(), "count": c.count(), "ticks": c.duration()
             }))).or((self.loan.count() > 0).then(|| json!({
-                "version": 1, "signs": self.loan.count(), "count": self.loan.count(), "ticks": 0
+                "version": 1, "signs": self.loan.count(), "graces": self.loan.small(), "count": self.loan.count(), "ticks": 0
             }))),
             "end": view.end,
             "form": form::problem(&self.session.document().scores[0]),

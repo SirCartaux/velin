@@ -37,6 +37,8 @@ class VelinBridge final : public QObject {
     explicit VelinBridge(QObject* parent = nullptr);
 
     Q_INVOKABLE QString play(int slot, double speed, int previewStaff);
+    /// Ein Akkordsymbol, wie die Begleitung es spielt, mit etwas Nachklang.
+    Q_INVOKABLE QString playChord(const QString& mark);
     /// Spielt ohne Gerät und nur so weit, wie `advance` verlangt. Für Tests.
     void hearSilently() {
         m_silent = true;
@@ -87,6 +89,10 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QVariantMap partAt(int page, qreal x, qreal y, qreal reach) const;
     Q_INVOKABLE QStringList partsAt(int page, qreal x, qreal y, qreal reach) const;
     Q_INVOKABLE QVariantMap headAt(int page, qreal x, qreal y, qreal reach) const;
+    /// Bewegung im Notenblatt und Messwerte dazu.
+    Q_INVOKABLE void animate(bool on);
+    Q_INVOKABLE int moving() const;
+    Q_INVOKABLE int motionFrames() const;
     /// Siehe ScorePage::within und ScorePage::restAt.
     Q_INVOKABLE QVariantMap within(int page, qreal x, qreal y, qreal width, qreal height) const;
     Q_INVOKABLE QVariantList restAt(int staff, int voice, int slot) const;
@@ -196,6 +202,7 @@ class VelinBridge final : public QObject {
     void midiDevicesChanged();
 
   private:
+    QString begin(int slot, double speed, int previewStaff, uint32_t limit);
     QJsonObject ask(const QJsonObject& command);
     PianoOutput m_output;
     bool m_previewing = false;

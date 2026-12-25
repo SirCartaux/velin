@@ -29,6 +29,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPainter>
 #include <QProcess>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -37,6 +38,7 @@
 #include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
+#include <QQuickPaintedItem>
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSignalSpy>
@@ -190,6 +192,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void printsWhatItShows();
     void strumsChordsInTablature();
     void repaintsOnlyChanges();
+    void movesWithLife();
+    void hearsChordSymbols();
     void soundsWithoutWaiting();
     void dressesSingleNotes();
     void linksNotes();
@@ -3453,6 +3457,8 @@ void QtBridgeIntegrationTest::mixesInstruments() {
     // Drei Instrumente, Akkordsymbole, Metronom, Hall und Summe.
     QCOMPARE(window->property("strips").value<QJSValue>().property("length").toInt(), 7);
     QTRY_VERIFY(item("fader1") && item("fader6"));
+    // Der Mischer gleitet herein. Geklickt wird, wenn er steht.
+    QTRY_COMPARE(item("mixerPanel")->mapToScene({0, 0}).y(), item("mixerPanel")->y());
     // Ziehen am Regler: ein Schritt beim Loslassen, nur für diesen Zug.
     const auto revision = [&] {
         return window->property("stateData").value<QJSValue>().property("seq").toInt();
@@ -3537,7 +3543,7 @@ void QtBridgeIntegrationTest::mixesInstruments() {
         bridge.request(QStringLiteral(R"({"op":"undo"})"));
     // Zurück nimmt auch die Regler im Panel zurück.
     QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("mischer")));
-    QVERIFY(!item("mixerPanel")->isVisible());
+    QTRY_VERIFY(!item("mixerPanel")->isVisible());
     QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("mischer")));
     bridge.request(QStringLiteral(R"({"op":"undo"})"));
     QMetaObject::invokeMethod(window, "loadMixer");
@@ -8851,6 +8857,43 @@ void QtBridgeIntegrationTest::movesRestsAndGraces() {
     QCOMPARE(pitch(), first + 3);
     QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
     QCOMPARE(pitch(), first);
+    // Pfeiltasten bewegen ihn beliebig oft, er bleibt dabei gewählt.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, head);
+    const QList<std::pair<Qt::Key, Qt::KeyboardModifier>> keys{{Qt::Key_Down, Qt::NoModifier},
+                                                               {Qt::Key_Up, Qt::NoModifier},
+                                                               {Qt::Key_Up, Qt::NoModifier},
+                                                               {Qt::Key_Up, Qt::NoModifier},
+                                                               {Qt::Key_Up, Qt::NoModifier}};
+    for (const auto& [key, modifier] : keys) {
+        QTest::keyClick(window, key, modifier);
+        QCOMPARE(window->property("picked").toList(), QVariantList{name});
+    }
+    QVERIFY(pitch() > first);
+    // Kopiert und an einer anderen Note eingesetzt, danach überschreibt er dort.
+    const auto there = [&](int slot) {
+        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            if (item[QStringLiteral("slot")].toInt() == slot)
+                return item[QStringLiteral("grace")].toArray();
+        return QJsonArray();
+    };
+    const auto wanted = graces();
+    QTest::keySequence(window, QKeySequence(QKeySequence::Copy));
+    QCOMPARE(window->property("picked").toList(), QVariantList{name});
+    QCOMPARE(there(0).size(), 0);
+    window->setProperty("slot", 0);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Paste));
+    QCOMPARE(there(0), wanted);
+    bench.send({{"op", "expression"}, {"staff", 0}, {"slot", 0}, {"text", "vorschlag a h"}});
+    refresh(bench);
+    QCOMPARE(there(0).size(), 2);
+    window->setProperty("picked", QVariantList{QStringLiteral("grace/0/0/0/0/1/0")});
+    QTest::keySequence(window, QKeySequence(QKeySequence::Paste));
+    QCOMPARE(there(0), wanted);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(there(0).size(), 0);
+    window->setProperty("slot", 2 * q);
     window->setProperty("picked", QVariantList{name});
     QTest::keyClick(window, Qt::Key_Backspace);
     QCOMPARE(graces().size(), 0);
@@ -10665,6 +10708,9 @@ void QtBridgeIntegrationTest::undocksTheMixer() {
     QVERIFY(apart && !apart->isVisible());
     auto* body = window->findChild<QQuickItem*>(QStringLiteral("mixerBody"));
     auto* area = bench.item(QStringLiteral("scoreArea"));
+    const auto high = area->height();
+    // Das Blatt weicht, sobald der Mischer angekommen ist.
+    QTRY_VERIFY(area->height() < high - 200);
     const auto low = area->height();
     QVERIFY(bench.click(QStringLiteral("mixerApart")));
     QTRY_VERIFY(apart->isVisible());
@@ -12025,6 +12071,9 @@ void QtBridgeIntegrationTest::repaintsOnlyChanges() {
         window->setProperty("slot", 20 * bar);
         window->setProperty("chosenPart", QString());
         QCoreApplication::processEvents();
+        // Verglichen wird das ruhende Blatt. Bewegtes fehlt darin noch.
+        if (!QTest::qWaitFor([&] { return page->moving() == 0; }))
+            return false;
         static_cast<void>(window->grabWindow());
         const auto part = picture();
         page->update();
@@ -12083,6 +12132,281 @@ void QtBridgeIntegrationTest::repaintsOnlyChanges() {
     }
     page->lift({}, {}, true);
     QVERIFY(check("losgelassen"));
+}
+/// Ein Akkordsymbol klingt beim Anklicken und sobald es eingegeben ist.
+void QtBridgeIntegrationTest::hearsChordSymbols() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto& bridge = bench.bridge;
+    window->setProperty("reduce", true);
+    window->setProperty("preview", true);
+    QTest::qWait(200);
+    const auto quiet = [&] {
+        bridge.stop();
+        bridge.advance(4800);
+        return bridge.position() < 0;
+    };
+    const auto type = [&](const QString& text) {
+        QMetaObject::invokeMethod(window, "editText", Q_ARG(QVariant, QStringLiteral("chord")));
+        auto* field = bench.item(QStringLiteral("textField"));
+        if (!field)
+            return false;
+        field->setProperty("text", text);
+        QTest::keyClick(window, Qt::Key_Return);
+        return true;
+    };
+    QVERIFY(quiet());
+    QVERIFY(type(QStringLiteral("Am7")));
+    QCOMPARE(bridge.position(), 0);
+    // Der Akkord klingt länger nach als ein vorgehörter Ton.
+    bridge.advance(24000);
+    QCOMPARE(bridge.position() >= 0, true);
+    QVERIFY(quiet());
+    // Unverändert bestätigt bleibt es still, ebenso ohne Akkord.
+    QVERIFY(type(QStringLiteral("Am7")));
+    QVERIFY(bridge.position() < 0);
+    QVERIFY(type(QStringLiteral("N.C.")));
+    QVERIFY(bridge.position() < 0);
+    QVERIFY(type(QStringLiteral("F/A")));
+    QCOMPARE(bridge.position(), 0);
+    QVERIFY(quiet());
+    // Anklicken
+    const auto marks = bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray();
+    QString id;
+    for (const auto& mark : marks)
+        if (mark[QStringLiteral("kind")].toString() == QLatin1StringView("chord"))
+            id = mark[QStringLiteral("id")].toString();
+    const auto boxes = bridge.part(QStringLiteral("mark/") + id)[QStringLiteral("boxes")].toList();
+    QVERIFY(!boxes.isEmpty());
+    const auto box = boxes.at(0).toMap()[QStringLiteral("box")].toRectF();
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto unit = sheet->property("unit").toDouble();
+    const auto at = sheet->mapToScene(box.center() * unit).toPoint();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    QCOMPARE(window->property("chosenPart").toString(), QStringLiteral("mark/") + id);
+    QCOMPARE(bridge.position(), 0);
+    // Ohne Vorhören bleibt auch das Symbol still.
+    QVERIFY(quiet());
+    window->setProperty("preview", false);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at);
+    QVERIFY(bridge.position() < 0);
+}
+/// Bilder einer Bewegung untereinander, nur zum Ansehen.
+static void film(Bench& bench, const QString& name, QRect part, int pace = 38) {
+    if (!qEnvironmentVariableIsSet("VELIN_PREVIEW"))
+        return;
+    QList<QImage> shots;
+    for (int i = 0; i < 9; ++i) {
+        const auto whole = bench.window->grabWindow();
+        const auto dots = static_cast<qreal>(whole.width()) / bench.window->width();
+        shots.append(whole.copy(QRectF(part.topLeft() * dots, part.size() * dots).toRect()));
+        QTest::qWait(pace);
+    }
+    const auto size = shots.constFirst().size();
+    QImage sheet(size.width() * 3 + 8, size.height() * 3 + 8, QImage::Format_RGB32);
+    sheet.fill(QColor(120, 160, 220));
+    QPainter painter(&sheet);
+    for (int i = 0; i < shots.size(); ++i) {
+        shots[i].setDevicePixelRatio(1);
+        painter.drawImage(i % 3 * (size.width() + 4), i / 3 * (size.height() + 4), shots.at(i));
+    }
+    painter.end();
+    sheet.save(qEnvironmentVariable("VELIN_PREVIEW") + QStringLiteral("-film-") + name +
+               QStringLiteral(".png"));
+}
+/// Größter Helligkeitsunterschied zweier Bilder in Stufen von 255.
+static int apart(const QImage& a, const QImage& b) {
+    if (a.size() != b.size())
+        return 255;
+    const auto one = a.convertToFormat(QImage::Format_RGB32);
+    const auto two = b.convertToFormat(QImage::Format_RGB32);
+    int most = 0;
+    for (int y = 0; y < one.height(); ++y) {
+        const auto* p = one.constScanLine(y);
+        const auto* q = two.constScanLine(y);
+        for (int x = 0; x < one.width() * 4; ++x)
+            if (x % 4 != 3)
+                most = std::max(most, std::abs(p[x] - q[x]));
+    }
+    return most;
+}
+/// Alles Neue bewegt sich an seinen Platz und steht dann genau wie ohne Bewegung.
+void QtBridgeIntegrationTest::movesWithLife() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto& bridge = bench.bridge;
+    const auto rest = [&] { return QTest::qWaitFor([&] { return bridge.moving() == 0; }, 4000); };
+    const auto picture = [&] {
+        QCoreApplication::processEvents();
+        return window->grabWindow();
+    };
+    QVERIFY(rest());
+    // Das Einpassen beim Öffnen endet erst nach einer kurzen Ruhe.
+    QTest::qWait(300);
+    struct Step {
+        const char* name;
+        QJsonObject command;
+    };
+    const auto note = [](int slot, int pitch, int length, int alter) {
+        return QJsonObject{{"op", "insert"}, {"staff", 0},       {"slot", slot * E},
+                           {"pitch", pitch}, {"length", length}, {"alter", alter}};
+    };
+    const auto sign = [](int slot, const QString& text) {
+        return QJsonObject{{"op", "expression"}, {"text", text}, {"staff", 0}, {"slot", slot * E}};
+    };
+    const QList<Step> steps{
+        {"note", note(0, 2, -2, 0)},
+        {"kreuz", note(2, 1, -2, 1)},
+        {"achtel", note(4, 5, -3, 0)},
+        {"akzent", sign(0, QStringLiteral("akzent"))},
+        {"staccato", sign(2, QStringLiteral("staccato"))},
+        {"dynamik", sign(0, QStringLiteral("mf"))},
+        {"akkord",
+         QJsonObject{
+             {"op", "text"}, {"kind", "chord"}, {"staff", 0}, {"slot", 0}, {"text", "Cmaj7"}}},
+        {"text", QJsonObject{{"op", "text"},
+                             {"kind", "text"},
+                             {"staff", 0},
+                             {"slot", 0},
+                             {"text", "sehr zart und singend"}}},
+        {"takt", QJsonObject{{"op", "meter"}, {"first", 0}, {"last", 3}, {"text", "3/4"}}},
+        {"weg", QJsonObject{{"op", "delete"}, {"staff", 0}, {"slot", 2 * E}}},
+        {"zurueck", QJsonObject{{"op", "undo"}}},
+    };
+    const auto first = spot(bench, 0, 0);
+    for (const auto& step : steps) {
+        bench.send(step.command);
+        QVERIFY2(bridge.moving() > 0, step.name);
+        film(bench, QString::fromLatin1(step.name), {first - QPoint(75, 75), QSize(250, 130)});
+        QVERIFY2(rest(), step.name);
+        const auto moved = picture();
+        // Dasselbe Blatt ganz neu gemalt, ohne dass sich je etwas bewegt hat.
+        bridge.animate(false);
+        for (auto* own : window->findChildren<QQuickPaintedItem*>())
+            own->update();
+        // Teilweises Nachmalen rundet Kanten auch ohne Bewegung um eine Stufe anders.
+        const auto off = apart(moved, picture());
+        QVERIFY2(off <= 1, qPrintable(QStringLiteral("%1: %2").arg(step.name).arg(off)));
+        bridge.animate(true);
+    }
+    // Dichtes Schreiben: Jede Eingabe unterbricht die laufende Bewegung.
+    for (int i = 0; i < 8; ++i) {
+        bench.send(note(8 + i, i % 5 + 1, -3, i % 3 - 1));
+        QTest::qWait(25);
+    }
+    film(bench, QStringLiteral("dicht"), {first + QPoint(60, -75), QSize(250, 130)});
+    QVERIFY(rest());
+    const QList<Step> more{
+        {"bogen",
+         QJsonObject{
+             {"op", "expression"}, {"text", "bogen"}, {"staff", 0}, {"slot", 0}, {"end", 6 * E}}},
+        {"vorschlag", sign(2, QStringLiteral("vorschlag"))},
+        {"hoch",
+         QJsonObject{{"op", "nudge"}, {"staff", 0}, {"slot", 0}, {"last", 2 * E}, {"steps", 2}}},
+        {"tonart",
+         QJsonObject{
+             {"op", "key"}, {"text", "As-Dur"}, {"first", 0}, {"last", 15}, {"notes", "keep"}}},
+        {"neuertext", QJsonObject{{"op", "text"},
+                                  {"kind", "text"},
+                                  {"staff", 0},
+                                  {"slot", 0},
+                                  {"text", "sehr wild und singend"}}},
+        {"einsatz", QJsonObject{{"op", "paste"}, {"staff", 0}, {"slot", 18 * E}}},
+    };
+    bench.send({{"op", "copy"}, {"staff", 0}, {"slot", 8 * E}, {"last", 12 * E}});
+    for (const auto& step : more) {
+        bench.send(step.command);
+        QVERIFY2(bridge.moving() > 0, step.name);
+        const bool wide = step.name == QLatin1StringView("einsatz");
+        film(bench, QString::fromLatin1(step.name),
+             {first + (wide ? QPoint(150, -75) : QPoint(-110, -75)), QSize(330, 130)});
+        QVERIFY2(rest(), step.name);
+        const auto moved = picture();
+        bridge.animate(false);
+        for (auto* own : window->findChildren<QQuickPaintedItem*>())
+            own->update();
+        const auto off = apart(moved, picture());
+        QVERIFY2(off <= 1, qPrintable(QStringLiteral("%1: %2").arg(step.name).arg(off)));
+        bridge.animate(true);
+    }
+    // Beim Abspielen bleiben die Noten ruhig, nur der Streifen leuchtet und atmet.
+    bridge.hearSilently();
+    auto* head = window->findChild<QQuickItem*>(QStringLiteral("playhead"));
+    QVERIFY(head && !head->isVisible());
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    window->setProperty("slot", 0);
+    QVERIFY(rest());
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
+    QVERIFY(window->property("playing").toBool());
+    QVERIFY(head->opacity() < 0.5);
+    film(bench, QStringLiteral("streifen"), {first + QPoint(-110, -75), QSize(330, 130)}, 90);
+    double low = 1, high = 0;
+    for (int i = 0; i < 30; ++i) {
+        bridge.advance(1920);
+        QTest::qWait(40);
+        QCOMPARE(bridge.moving(), 0);
+        low = std::min(low, head->property("breath").toDouble());
+        high = std::max(high, head->property("breath").toDouble());
+    }
+    QCOMPARE(head->opacity(), 1.);
+    QVERIFY2(low < 0.2 && high > 0.8, qPrintable(QStringLiteral("%1 %2").arg(low).arg(high)));
+    const auto stood = head->x();
+    QVERIFY(stood > 0);
+    QMetaObject::invokeMethod(window, "stopPlayback");
+    // Er verblasst dort, wo er stand.
+    QVERIFY(head->isVisible());
+    QCOMPARE(head->x(), stood);
+    film(bench, QStringLiteral("streifenende"), {first + QPoint(-110, -75), QSize(330, 130)});
+    QTRY_VERIFY(!head->isVisible());
+    QVERIFY(rest());
+    // Eine Ausgabe mitten in der Bewegung enthält alles an seinem Platz.
+    bench.send(sign(8, QStringLiteral("marcato")));
+    QVERIFY(bridge.moving() > 0);
+    QTemporaryDir folder;
+    const auto export_ = [&](const char* name) {
+        const auto file = folder.filePath(QString::fromLatin1(name));
+        bridge.exportPage(QUrl::fromLocalFile(file));
+        QFile own(file);
+        return own.open(QIODevice::ReadOnly) ? own.readAll() : QByteArray();
+    };
+    const auto busy = export_("a.svg");
+    QVERIFY(rest());
+    QVERIFY(!busy.isEmpty());
+    QCOMPARE(busy, export_("b.svg"));
+    // Die Oberfläche bewegt sich, ist aber sofort bedienbar.
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        window->setProperty("palettesOpen", true);
+        film(bench, QStringLiteral("palette"), {0, 0, 900, 600}, 15);
+        window->setProperty("palettesOpen", false);
+        window->setProperty("mixerOpen", true);
+        film(bench, QStringLiteral("mischer"), {0, 250, 900, 600}, 15);
+        window->setProperty("mixerOpen", false);
+        QTest::qWait(300);
+        QVERIFY(bench.click(QStringLiteral("barsButton")));
+        film(bench, QStringLiteral("liste"), {600, 450, 600, 400}, 12);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::qWait(200);
+        auto* dialog = window->findChild<QObject*>(QStringLiteral("aboutDialog"));
+        QMetaObject::invokeMethod(dialog, "open");
+        QVERIFY(dialog->property("opened").toBool());
+        film(bench, QStringLiteral("fenster"), {300, 80, 640, 500}, 14);
+        QMetaObject::invokeMethod(dialog, "close");
+        QVERIFY(!dialog->property("visible").toBool());
+        film(bench, QStringLiteral("fensterzu"), {300, 80, 640, 500}, 5);
+        bridge.hearSilently();
+        window->setProperty("slot", 0);
+        QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
+        QTest::qWait(300);
+        film(bench, QStringLiteral("spiel"), {first - QPoint(75, 75), QSize(330, 150)}, 45);
+        QMetaObject::invokeMethod(window, "stopPlayback");
+    }
+    // Ohne Animationen steht alles sofort.
+    window->setProperty("reduce", true);
+    bench.send(note(6, 4, -2, 0));
+    QCOMPARE(bridge.moving(), 0);
 }
 // Der Ton entsteht auf seinem eigenen Thread, das Fenster wartet nie darauf.
 void QtBridgeIntegrationTest::soundsWithoutWaiting() {

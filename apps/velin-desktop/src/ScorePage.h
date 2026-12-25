@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "Film.h"
+#include "Motion.h"
 
 #include <QHash>
 #include <QImage>
@@ -8,10 +9,13 @@
 #include <QJsonObject>
 #include <QPainterPath>
 #include <QQuickPaintedItem>
+#include <QSet>
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVariantMap>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 
 /// Cached vector outlines shared by the Qt Quick surface and file export.
@@ -81,6 +85,11 @@ class ScorePage final : public QQuickPaintedItem {
     [[nodiscard]] static QColor tint(bool dark, bool contrast = false);
     /// Für hohen Kontrast: Rahmen um alles Gewählte statt eines Scheins.
     void frameChoice(bool on);
+    /// Änderungen erscheinen mit Bewegung.
+    void animate(bool on);
+    /// Bilder der letzten Bewegung und Teile, die sich gerade bewegen.
+    [[nodiscard]] int motionFrames() const;
+    [[nodiscard]] int moving() const;
 
   private:
     /// Malt den Ausschnitt neu, mitten im Zoomen grob und mit mehr Umgebung.
@@ -142,6 +151,55 @@ class ScorePage final : public QQuickPaintedItem {
         bool operator==(const Place&) const = default;
     };
     QList<Place> m_layout;
+    /// Alles Benannte über und unter den Zeilen, wie es im Blatt steht.
+    struct Ink {
+        QString name;
+        int row;
+        int page;
+        QPainterPath path;
+        bool silent;
+        bool thin;
+    };
+    QList<Ink> m_inks;
+    /// Das Blatt vor einer Änderung.
+    struct Before {
+        QList<QJsonObject> plans;
+        QJsonArray geometry;
+        QList<int> rows;
+        QList<Place> layout;
+        QList<Ink> inks;
+        QList<Part> header;
+        QList<QList<Part>> staff;
+    };
+    [[nodiscard]] Before remember() const;
+    void stage(const Before& before);
+    void stageStaff(const Before& before, QList<Motion::Cue>& cues,
+                    const std::function<QPointF(int)>& settle);
+    void stageHeader(const QList<Part>& before, QList<Motion::Cue>& cues);
+    void compareInks(const QList<Ink>& old, const QList<Ink>& now, QList<Motion::Cue>& cues,
+                     QSet<QString>& staged, const std::function<QPointF(int)>& settle) const;
+    void hang(QList<Motion::Cue>& cues, const QString& name, int page, const QPainterPath& path,
+              bool thin, qreal delay) const;
+    void unstage(bool now);
+    void play(QList<Motion::Cue> cues);
+    void redye();
+    [[nodiscard]] bool chosen(const Motion::Cue& cue) const;
+    [[nodiscard]] QColor dye(const Motion::Cue& cue) const;
+    void hop(const std::function<bool(const Motion::Cue&)>& wanted, int from, int to, qreal much,
+             int most);
+    [[nodiscard]] QPointF pageOrigin(int page) const;
+    [[nodiscard]] QRectF seenOf(int page) const;
+    void thin(qsizetype index);
+    static void bow(QPainterPath& path, const QJsonArray& curve, qreal x);
+    static QPainterPath number(const QString& text, QPointF at);
+    /// Notenbild ohne die Teile, deren Platz `away` nennt.
+    QPainterPath inkOf(const QJsonObject& plan, qreal x, const QSet<int>& away);
+    bool m_lively = false;
+    QList<qsizetype> m_drawn;
+    /// Was gerade in Bewegung ist, fehlt so lange im gemalten Blatt.
+    QSet<QString> m_skip, m_stagedNames;
+    QHash<int, QPainterPath> m_leanExpression, m_leanStaff;
+    std::optional<QPainterPath> m_leanHeader;
     void setBars(const QJsonArray& bars, const QList<Place>& layout);
     void drawPlan(qsizetype index, const QJsonObject& plan);
     QJsonArray m_marks, m_geometry;
@@ -240,6 +298,17 @@ class ScorePage final : public QQuickPaintedItem {
             QPainterPath path;
         };
         QList<Sign> signs;
+        /// Bild ohne bewegte Teile, nur am Bildschirm und nur mit `staged`.
+        QPainterPath lean;
+        QList<std::pair<QPainterPath, QColor>> leanTints;
+        QSet<int> away;
+        bool staged = false;
+        [[nodiscard]] const QPainterPath& shown() const {
+            return staged ? lean : ink;
+        }
+        [[nodiscard]] const QList<std::pair<QPainterPath, QColor>>& shownTints() const {
+            return staged ? leanTints : tints;
+        }
     };
     QList<Bar> m_bars;
     /// Alles Gezeichnete, wie es zuletzt zu sehen war. Unveränderte Umrisse
@@ -293,15 +362,17 @@ class ScorePage final : public QQuickPaintedItem {
         /// Kleine Note: 0 davor oder 1 dahinter und ihre Nummer, sonst -1.
         int side = -1;
         int number = -1;
+        bool operator==(const Choice&) const = default;
     };
     QList<Choice> m_choice;
     void outline(QPainterPath& path, const QJsonObject& plan, const Choice& choice, int start,
-                 QPointF from);
+                 QPointF from, const QSet<int>& away = {});
     QStringList m_chosenParts;
     QPointF m_drag;
     Halo* m_tint;
     Halo* m_glow;
     Lead* m_lead;
+    Motion* m_motion;
     QVariantAnimation m_pulse;
     /// Während des Zoomens skaliert das fertige Bild, danach entsteht es neu.
     struct Wish {

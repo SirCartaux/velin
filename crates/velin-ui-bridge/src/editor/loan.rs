@@ -1,7 +1,7 @@
 //! Einzelne Zeichen in der Zwischenablage: Sie lösen sich von ihrer Note oder
 //! Zeitstelle und kommen an jede andere.
 use super::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use velin_command::SetMarksCommand;
 use velin_model::{Mark, MarkAnchor, MarkKind, MarkScope, ObjectId, Score, Staff, TimeAnchor};
 
@@ -21,9 +21,31 @@ struct Sign {
     bound: bool,
     mark: Mark,
 }
+/// Ein gewählter Vorschlagskopf.
+#[derive(Deserialize)]
+pub(super) struct Small {
+    #[serde(flatten)]
+    lane: Lane,
+    slot: usize,
+    side: u8,
+    note: usize,
+    #[serde(default)]
+    head: usize,
+}
+/// Die kleinen Noten vor oder hinter einer Note.
+struct Flock {
+    lane: Lane,
+    from: usize,
+    placement: GracePlacement,
+    slashed: bool,
+    kit: bool,
+    transposition: Transposition,
+    notes: Vec<GraceNote>,
+}
 #[derive(Default)]
 pub(super) struct Loan {
     signs: Vec<Sign>,
+    flocks: Vec<Flock>,
 }
 /// Zielstelle, bei mehreren Noten mit dem letzten Einsatz.
 #[derive(Deserialize)]
@@ -81,10 +103,145 @@ fn staff_of(score: &Score, scope: MarkScope) -> Option<usize> {
 }
 impl Loan {
     pub(super) fn count(&self) -> usize {
-        self.signs.iter().filter(|s| !s.bound).count()
+        self.signs.iter().filter(|s| !s.bound).count() + self.small()
     }
-    pub(super) fn take(score: &Score, ids: &[String]) -> Result<Self> {
+    /// Anzahl kleiner Noten.
+    pub(super) fn small(&self) -> usize {
+        self.flocks.iter().map(|f| f.notes.len()).sum()
+    }
+    /// Steht nur ein Zeichen oder eine Gruppe bereit?
+    fn single(&self) -> bool {
+        self.signs.iter().filter(|s| !s.bound).count() + self.flocks.len() == 1
+    }
+    fn flocks(score: &Score, grid: &TickGrid<'_>, small: &[Small]) -> Result<Vec<Flock>> {
+        let mut groups: BTreeMap<_, BTreeMap<usize, BTreeSet<usize>>> = BTreeMap::new();
+        for own in small {
+            let key = (own.lane.staff, own.lane.voice, own.slot, own.side.min(1));
+            let notes = groups.entry(key).or_default();
+            notes.entry(own.note).or_default().insert(own.head);
+        }
+        let mut flocks = Vec::new();
+        for ((staff, voice, from, side), wanted) in groups {
+            let lost = "Diesen Vorschlag gibt es nicht mehr.";
+            let lane = Lane { staff, voice };
+            let (bar, offset) = grid.locate(from)?;
+            let line = score.staff_at(staff).ok_or(lost)?;
+            let event = lane.at(line, bar)?.iter().find(|e| e.offset == offset);
+            let placement = match side {
+                0 => GracePlacement::Before,
+                _ => GracePlacement::After,
+            };
+            let all = event.ok_or(lost)?.grace.iter();
+            let all: Vec<_> = all.filter(|g| g.placement == placement).collect();
+            let notes: Vec<_> = all.iter().flat_map(|g| &g.notes).collect();
+            let mut own = Vec::new();
+            for (at, heads) in wanted {
+                let mut note = (*notes.get(at).ok_or(lost)?).clone();
+                let mut i = 0;
+                note.heads.retain(|_| {
+                    i += 1;
+                    heads.contains(&(i - 1))
+                });
+                if note.heads.is_empty() {
+                    return Err(lost.into());
+                }
+                own.push(note);
+            }
+            flocks.push(Flock {
+                lane,
+                from,
+                placement,
+                slashed: all.first().is_some_and(|g| g.slashed),
+                kit: score.instrument_at(staff).is_some_and(|i| i.kit.is_some()),
+                transposition: score.transposition_at(staff, bar),
+                notes: own,
+            });
+        }
+        Ok(flocks)
+    }
+    /// Setzt kleine Noten an andere Noten und ersetzt, was dort auf derselben
+    /// Seite steht. Meldet, ob es eine passende Note gab.
+    fn settle(
+        &self,
+        session: &mut DocumentSession,
+        wish: &Stick,
+        (base, top, voices): (usize, usize, bool),
+        range: Option<usize>,
+    ) -> Result<bool> {
+        let mut hit = false;
+        let names = (
+            "note.grace_paste",
+            "Vorschlag einsetzen",
+            "Paste grace notes",
+        );
+        notes::run(session, names, |work| {
+            for flock in &self.flocks {
+                let lane = Lane {
+                    staff: wish.lane.staff + flock.lane.staff - top,
+                    voice: if voices {
+                        wish.lane.voice
+                    } else {
+                        flock.lane.voice
+                    },
+                };
+                if work.score.staff_at(lane.staff).is_none() {
+                    return Err("Unter dieser Zeile fehlt eine weitere.".into());
+                }
+                let at = wish.slot + flock.from - base;
+                let chords = links::chords(work.score, &work.grid, lane)?;
+                let last = range.unwrap_or(at);
+                for chord in chords.iter().filter(|c| (at..=last).contains(&c.0)) {
+                    let place = notes::Place {
+                        lane,
+                        slot: chord.0,
+                    };
+                    let kit = work.kit(lane);
+                    if flock.kit != kit.is_some() {
+                        return Err(
+                            "Zwischen Schlagwerk und anderen Instrumenten lassen sich Vorschläge nicht kopieren."
+                                .into(),
+                        );
+                    }
+                    let bar = work.grid.locate(chord.0)?.0;
+                    let to = work.score.transposition_at(lane.staff, bar);
+                    let mut group = GraceGroup::new(id()?, flock.placement);
+                    group.slashed = flock.slashed;
+                    for old in &flock.notes {
+                        let own = id()?;
+                        let mut heads = Vec::new();
+                        if let Some(kit) = kit {
+                            // Im Schlagwerk wiederholt er den Schlag seiner Note.
+                            let ranked = ranked(chord.3);
+                            let main = ranked.last().ok_or("Kein Notenkopf")?;
+                            let mut head = work.head(place, own, main.written)?;
+                            let stroke = kit.matching(main).ok_or("Unbekannter Schlag")?;
+                            stroke.apply(&mut head);
+                            heads.push(head);
+                        } else {
+                            for head in &old.heads {
+                                let written =
+                                    velin_notation::rewrite(head.written, flock.transposition, to)?;
+                                heads.push(work.head(place, own, written)?);
+                            }
+                        }
+                        let value = old.base_value;
+                        group
+                            .notes
+                            .push(GraceNote::new(own, value, old.dots, heads, work.order)?);
+                    }
+                    let event = work.event_mut(place)?;
+                    event.grace.retain(|g| g.placement != flock.placement);
+                    event.grace.push(group);
+                    hit = true;
+                }
+            }
+            Ok(())
+        })?;
+        Ok(hit)
+    }
+    pub(super) fn take(score: &Score, ids: &[String], small: &[Small]) -> Result<Self> {
         let grid = TickGrid::new(score)?;
+        let flocks = Self::flocks(score, &grid, small)?;
         let all = spots(score, &grid)?;
         let mut signs = Vec::new();
         for id in &grip::with_symbols(score, ids) {
@@ -129,27 +286,33 @@ impl Loan {
                 mark: mark.clone(),
             });
         }
-        if signs.is_empty() {
+        if signs.is_empty() && flocks.is_empty() {
             return Err("Wähle zuerst ein Zeichen.".into());
         }
-        Ok(Self { signs })
+        Ok(Self { signs, flocks })
     }
     pub(super) fn stick(&self, session: &mut DocumentSession, wish: &Stick) -> Result<()> {
-        let score = &session.document().scores[0];
-        let grid = TickGrid::new(score)?;
-        if wish.slot >= grid.end() {
+        if wish.slot >= TickGrid::new(&session.document().scores[0])?.end() {
             return Err("Außerhalb des Stücks".into());
         }
+        let froms = self.signs.iter().map(|s| s.from);
+        let base = froms.chain(self.flocks.iter().map(|f| f.from)).min();
+        let base = base.unwrap_or(0);
+        let tops = self.signs.iter().filter_map(|s| s.staff);
+        let top = tops.chain(self.flocks.iter().map(|f| f.lane.staff)).min();
+        let top = top.unwrap_or(0);
+        let voices = self.signs.iter().map(|s| s.voice);
+        let voices = voices.chain(self.flocks.iter().map(|f| f.lane.voice));
+        let voices = voices.collect::<BTreeSet<_>>().len() < 2;
+        // Ein einzelnes Zeichen füllt den gewählten Bereich.
+        let range = wish.last.filter(|l| *l > wish.slot && self.single());
+        let mut hit = self.settle(session, wish, (base, top, voices), range)?;
+        let score = &session.document().scores[0];
+        let grid = TickGrid::new(score)?;
         let order = session.revision().get().checked_add(1);
         let order = order.ok_or("Revision zu groß")?;
         let lines: Vec<_> = score.staves().collect();
-        let base = self.signs.iter().map(|s| s.from).min().unwrap_or(0);
-        let top = self.signs.iter().filter_map(|s| s.staff).min().unwrap_or(0);
-        let voices = self.signs.iter().all(|s| s.voice == self.signs[0].voice);
-        // Ein einzelnes Zeichen füllt den gewählten Bereich.
-        let range = wish.last.filter(|l| *l > wish.slot && self.count() == 1);
         let mut list = score.marks.clone();
-        let mut hit = false;
         for sign in &self.signs {
             let row = wish.lane.staff + sign.staff.unwrap_or(top) - top;
             let line = *lines
@@ -492,6 +655,54 @@ mod tests {
             .map(|m| (m["slot"].clone(), m["end"].clone()))
             .collect();
         assert_eq!(own, [(json!(0), json!(Q)), (json!(4 * Q), json!(8 * Q))]);
+    }
+    /// Ein Vorschlag geht an eine andere Note und ersetzt dort den alten.
+    #[test]
+    fn grace_notes_go_to_another_note() {
+        let mut e = Editor::new().unwrap();
+        full(&mut e, &["flute", "clarinet", "violin"]);
+        let small = |e: &Editor, staff: usize, slot: usize| -> Vec<Vec<i64>> {
+            let score = &e.session.document().scores[0];
+            let grid = TickGrid::new(score).unwrap();
+            let lane = Lane { staff, voice: 0 };
+            let all = links::chords(score, &grid, lane).unwrap();
+            let own = all.iter().find(|c| c.0 == slot).unwrap().2;
+            let notes = own.grace.iter().flat_map(|g| &g.notes);
+            let tone = |h: &NoteHead| h.sounding.semitones().numerator();
+            let tones = |n: &GraceNote| n.heads.iter().map(tone).collect();
+            notes.map(tones).collect()
+        };
+        say(&mut e, 0, None, "vorschlag cis d");
+        say(&mut e, 2 * Q, None, "vorschlag g");
+        let own = small(&e, 0, 0);
+        assert_eq!(own.len(), 2);
+        let pick =
+            |note: usize| json!({"staff":0,"voice":0,"slot":0,"side":0,"note":note,"head":0});
+        let state = ok(&mut e, json!({"op":"lift","graces":[pick(0), pick(1)]}));
+        assert_eq!(state["clip"]["signs"], 2);
+        assert_eq!(state["clip"]["graces"], 2);
+        // Ohne Vorschlag kommt er dazu, ein vorhandener wird ersetzt.
+        ok(&mut e, stick(Q, Q));
+        assert_eq!(small(&e, 0, Q), own);
+        ok(&mut e, stick(2 * Q, 2 * Q));
+        assert_eq!(small(&e, 0, 2 * Q), own);
+        assert_eq!(small(&e, 0, 0), own);
+        ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(small(&e, 0, 2 * Q).len(), 1);
+        // Ein Bereich bekommt ihn an jeder Note, die Klarinette klingt gleich.
+        ok(&mut e, stick(3 * Q, 5 * Q));
+        for slot in 3..=5 {
+            assert_eq!(small(&e, 0, slot * Q), own);
+        }
+        ok(
+            &mut e,
+            json!({"op":"stick","staff":1,"voice":0,"slot":0,"last":0}),
+        );
+        assert_eq!(small(&e, 1, 0), own);
+        // Einzeln gewählt kommt nur dieser eine mit.
+        ok(&mut e, json!({"op":"lift","graces":[pick(1)]}));
+        ok(&mut e, stick(6 * Q, 6 * Q));
+        assert_eq!(small(&e, 0, 6 * Q), own[1..]);
     }
     #[test]
     fn several_signs_keep_their_distance_and_reach_other_documents() {

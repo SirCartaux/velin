@@ -452,6 +452,21 @@ impl Timeline {
             ..Self::default()
         })
     }
+    /// One chord symbol, struck by the instrument it stands above.
+    pub fn chord(score: &Score, mark: velin_model::ObjectId) -> Result<Self> {
+        const RING: u64 = 43_200;
+        let own = score.marks.iter().find(|m| m.id() == mark);
+        let notes = chords::alone(score, own.ok_or("Akkord fehlt")?, RING)?;
+        if notes.is_empty() {
+            return Err(SILENT);
+        }
+        Ok(Self {
+            points: still(0),
+            notes,
+            end: RING,
+            ..Self::default()
+        })
+    }
     /// The given keys of one staff with their strings, struck once.
     pub fn strike(score: &Score, staff: usize, slot: usize, keys: &[(u8, u8)]) -> Result<Self> {
         let mut first = 0;
