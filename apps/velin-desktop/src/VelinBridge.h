@@ -66,6 +66,7 @@ class VelinBridge final : public QObject {
     /// Tastenfolge eines Tastendrucks, für das Speichern oder zum Lesen.
     Q_INVOKABLE QString keyName(int key, int modifiers) const;
     Q_INVOKABLE QString keyLabel(const QString& name) const;
+    Q_INVOKABLE void copyText(const QString& text) const;
     /// Tastenbelegung oder Paletten als eigene Datei. Leer bedeutet Erfolg.
     Q_INVOKABLE QString storeSetup(const QUrl& file, const QVariantMap& values) const;
     /// Inhalt einer solchen Datei, bei Fehlern nur `error`.

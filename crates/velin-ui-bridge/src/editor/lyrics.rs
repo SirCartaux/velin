@@ -1,6 +1,7 @@
 //! Liedtext: eine Silbe je Strophe und Note. Leerzeichen trennt Wörter,
 //! Bindestrich Silben, Unterstrich verlängert, ein Zeilenumbruch beginnt die
 //! nächste Strophe an derselben Stelle. Pausen und gehaltene Töne zählen nicht.
+//! Text in der Schreibweise von LilyPond erkennt das Feld von selbst.
 use super::*;
 use std::collections::BTreeMap;
 use velin_command::SetMarksCommand;
@@ -19,14 +20,24 @@ pub(super) struct Lyrics {
     verse: u8,
     text: String,
 }
+#[derive(Deserialize)]
+pub(super) struct Export {
+    #[serde(flatten)]
+    lane: Lane,
+    #[serde(default)]
+    slot: usize,
+    /// Beginn der letzten Note, sonst bis zum Schluss.
+    #[serde(default)]
+    last: Option<usize>,
+}
 const fn first_verse() -> u8 {
     1
 }
 #[derive(Debug, Default, PartialEq, Clone)]
-struct Item {
-    text: String,
-    hyphen: bool,
-    extend: bool,
+pub(super) struct Item {
+    pub text: String,
+    pub hyphen: bool,
+    pub extend: bool,
 }
 /// Zerlegt eine Zeile. Leere Teile halten nur den Platz einer Note.
 fn split(line: &str) -> Vec<Item> {
@@ -94,13 +105,83 @@ fn notes(score: &Score, lane: Lane) -> Result<Vec<(usize, usize, ObjectId)>> {
     Ok(own)
 }
 
+/// Zeiträume der Bögen einer Stimme. Nur ihr erster Ton trägt bei LilyPond
+/// eine Silbe.
+fn melismata(score: &Score, lane: Lane) -> Result<Vec<(usize, usize)>> {
+    let grid = TickGrid::new(score)?;
+    let line = score.staff_at(lane.staff);
+    let line = line.ok_or("Diese Notenzeile gibt es nicht.")?;
+    let mut at = BTreeMap::new();
+    for bar in 0..score.measures.len() {
+        for event in lane.at(line, bar)? {
+            let start = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
+            at.insert(event.id(), start);
+        }
+    }
+    let slurs = score.marks.iter().filter(|m| m.kind == MarkKind::Slur);
+    let slurs = slurs.filter_map(|m| match m.anchor {
+        MarkAnchor::EventRange { first, last } => Some((*at.get(&first)?, *at.get(&last)?)),
+        _ => None,
+    });
+    Ok(slurs.collect())
+}
+fn slurred(slurs: &[(usize, usize)], slot: usize) -> bool {
+    slurs.iter().any(|s| s.0 < slot && slot <= s.1)
+}
+/// Alle Strophen einer Stimme als Text für LilyPond.
+pub(super) fn export(score: &Score, wanted: &Export) -> Result<Value> {
+    let last = wanted.last.unwrap_or(usize::MAX);
+    let mut notes = notes(score, wanted.lane)?;
+    notes.retain(|n| (wanted.slot..=last).contains(&n.0));
+    let texts = Texts::read(score);
+    let own = |event: &ObjectId, verse: u8| {
+        let own = texts.by_event.get(event).into_iter().flatten();
+        own.map(|s| s.1).find(|s| s.verse == verse)
+    };
+    let slurs = melismata(score, wanted.lane)?;
+    let inner = |n: &(usize, usize, ObjectId)| slurred(&slurs, n.0);
+    // Singt jemand auch unter einem Bogen Silben, zählt jede Note.
+    let free = notes
+        .iter()
+        .any(|n| inner(n) && texts.by_event.contains_key(&n.2));
+    if !free {
+        notes.retain(|n| !inner(n));
+    }
+    let mut out = String::new();
+    for verse in 1..=9 {
+        let mut all: Vec<_> = notes.iter().map(|n| own(&n.2, verse)).collect();
+        // Hinter der letzten Silbe braucht es keine Platzhalter.
+        let end = all.iter().rposition(Option::is_some);
+        all.truncate(end.map_or(0, |at| at + 1));
+        if !all.is_empty() {
+            out.push_str(&lily::verse(&all, free));
+        }
+    }
+    if out.is_empty() {
+        return Err("Hier steht kein Liedtext.".into());
+    }
+    Ok(json!({"text":out}))
+}
 /// Schreibt Silben ab `slot` und meldet die nächste Stelle samt Rest.
 pub(super) fn write(session: &mut DocumentSession, wanted: &Lyrics) -> Result<Value> {
     let score = &session.document().scores[0];
-    if wanted.text.chars().count() > 5000 || wanted.text.contains('\0') {
+    if wanted.text.chars().count() > 50_000 || wanted.text.contains('\0') {
         return Err("Dieser Text ist zu lang.".into());
     }
-    let notes = notes(score, wanted.lane)?;
+    let song = lily::read(&wanted.text);
+    if song.as_ref().is_some_and(|s| s.verses.is_empty()) {
+        return Err("In diesem LilyPond-Text steht kein Liedtext.".into());
+    }
+    let mut notes = notes(score, wanted.lane)?;
+    let verses = if let Some(song) = song {
+        if !song.free {
+            let slurs = melismata(score, wanted.lane)?;
+            notes.retain(|n| !slurred(&slurs, n.0));
+        }
+        song.verses
+    } else {
+        wanted.text.lines().map(split).collect()
+    };
     let first = notes.iter().position(|n| n.0 >= wanted.slot);
     let first = first.ok_or("Ab hier steht keine Note für den Text.")?;
     let staff = score.staff_at(wanted.lane.staff);
@@ -114,8 +195,7 @@ pub(super) fn write(session: &mut DocumentSession, wanted: &Lyrics) -> Result<Va
     let mut next = first;
     let mut verse = wanted.verse;
     let mut rest = Vec::new();
-    let lines: Vec<_> = wanted.text.lines().collect();
-    for (number, line) in lines.iter().enumerate() {
+    for (number, items) in verses.into_iter().enumerate() {
         if number > 0 {
             verse += 1;
             next = first;
@@ -123,7 +203,7 @@ pub(super) fn write(session: &mut DocumentSession, wanted: &Lyrics) -> Result<Va
         if !(1..=9).contains(&verse) {
             return Err("Es gibt höchstens neun Strophen.".into());
         }
-        for item in split(line) {
+        for item in items {
             let Some(&(.., event_id)) = notes.get(next) else {
                 rest.push(item);
                 continue;
@@ -475,6 +555,70 @@ mod tests {
         };
         let end = lines[1][2].as_f64().unwrap();
         assert!((end - column(16 * Q) - 11.).abs() < 0.01, "{end}");
+    }
+    /// MS-334: LilyPond-Text kommt mit allen Silbengrenzen hinein und heraus.
+    #[test]
+    fn ms334_lilypond_lyrics_come_and_go() {
+        let mut e = melody(8);
+        // Der Bogen über Note drei und vier ist ein Melisma.
+        ok(
+            &mut e,
+            json!({"op":"expression","staff":0,"slot":2*Q,"end":3*Q,"text":"bogen"}),
+        );
+        let text = "\\new Lyrics \\lyricmode { Mor -- gen -- licht __ am \\skip 1 See~auf }
+            \\new Lyrics \\lyricmode { A -- bend }";
+        let state = sing(&mut e, 0, 1, text);
+        let at = |list: &[(u64, &str)]| -> Vec<(u64, String)> {
+            let list = list.iter();
+            list.map(|(n, t)| (n * Q as u64, (*t).to_owned())).collect()
+        };
+        let first = [
+            (0, "Mor"),
+            (1, "gen"),
+            (2, "licht"),
+            (4, "am"),
+            (6, "See\u{a0}auf"),
+        ];
+        assert_eq!(words(&state, 1), at(&first));
+        assert_eq!(words(&state, 2), at(&[(0, "A"), (1, "bend")]));
+        let marks = state["marks"].as_array().unwrap().iter();
+        let split: Vec<_> = marks
+            .filter(|m| m["hyphen"] == true)
+            .map(|m| m["value"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(split, ["Mor", "gen", "A"]);
+        let wish = json!({"op":"lilypond","staff":0});
+        let out = ok(&mut e, wish.clone())["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            out.contains("Mor -- gen -- licht __ am \\skip 1 See~auf"),
+            "{out}"
+        );
+        assert!(!out.contains("ignoreMelismata"));
+        // Eine leere Melodie bekommt daraus genau denselben Text.
+        let same = |out: &str, state: &Value| {
+            let mut e = melody(8);
+            ok(
+                &mut e,
+                json!({"op":"expression","staff":0,"slot":2*Q,"end":3*Q,"text":"bogen"}),
+            );
+            let new = sing(&mut e, 0, 1, out);
+            for verse in 1..=3 {
+                assert_eq!(words(&new, verse), words(state, verse), "{out}");
+            }
+        };
+        same(&out, &state);
+        // Eine eigene Silbe unter dem Bogen gilt weiterhin.
+        let state = sing(&mut e, 3 * Q, 1, "hell");
+        let out = ok(&mut e, wish)["text"].as_str().unwrap().to_owned();
+        assert!(out.contains("ignoreMelismata"));
+        same(&out, &state);
+        let reply = e.request(br#"{"op":"lilypond","staff":1}"#);
+        assert!(reply["error"].as_str().unwrap().contains("Liedtext"));
+        let reply = e.request(br#"{"op":"lyrics","staff":0,"slot":0,"text":"\\lyricmode { }"}"#);
+        assert!(reply["error"].is_string());
     }
     /// Lange Silben schieben die Noten auseinander.
     #[test]

@@ -237,6 +237,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Im Akkord ⇧-Klick und ⌥-Klick | ⇧ markiert alle Töne vom zuletzt gewählten bis zum angeklickten, ⌥ nimmt einzelne dazu oder weg. |
 | Bearbeiten in großen Partituren | Die gewählte Zeile bleibt im Fenster, wo sie steht, auch beim Schritt ins nächste System, in der Ansicht „Fokus“ und wenn sich der Umbruch ändert. |
 | Faulenzer aus der Palette | Ziehen auf einen Takt oder eine seiner Noten wiederholt den Takt davor, auch zwei- und vierfach. Blau markiert ist, welche Takte er füllt. `⌘D` setzt ihn fort. |
+| Liedtext aus LilyPond einfügen, `/liedtext lilypond` | Das Liedtextfeld erkennt `\lyricmode`, ` -- `, ` __ ` und `\skip`. Jeder Block wird eine Strophe. Der Befehl kopiert den Text der Stimme oder des gewählten Bereichs in dieser Schreibweise. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

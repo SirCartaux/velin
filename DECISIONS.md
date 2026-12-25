@@ -895,6 +895,12 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Ein Faulenzer aus Palette oder Zeichenliste ist immer die Wiederholung selbst, nie ein bloßes Bild. Er füllt den Takt unter dem Zeiger. Passt er dort nicht, sagt ein Hinweis, warum.
 - Beim Kopieren kommt ein Faulenzer nur mit, wenn er am Ziel auf einem Taktbeginn landet und davor genug Takte stehen.
 
+## DEC-0107 · Liedtext in der Schreibweise von LilyPond
+
+- Als LilyPond gilt ein Text mit ` -- `, ` __ `, `\skip` oder einem Block wie `\lyricmode`. Alles andere liest das Feld wie bisher.
+- Unter einem Bogen trägt wie bei LilyPond nur der erste Ton eine Silbe, außer der Text setzt `ignoreMelismata`. Die Ausgabe setzt es selbst, wenn auch innere Töne eigene Silben haben.
+- Übernommen werden Silben, Trennung, Haltelinien, ausgelassene Noten, `\repeat unfold` und Text aus `\markup`. Schriftbefehle und Notenwerte an Silben entfallen, die Silben folgen den Noten.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

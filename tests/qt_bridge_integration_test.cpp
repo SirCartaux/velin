@@ -12,6 +12,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreMIDI/CoreMIDI.h>
 #endif
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -131,6 +132,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void picksHeadsLikeFiles();
     void duplicatesWithSigns();
     void dropsBarRepeats();
+    void pastesLilypondLyrics();
     void writesMensurally();
     void turnsDynamics();
     void easesTempo();
@@ -8691,6 +8693,42 @@ void QtBridgeIntegrationTest::duplicatesWithSigns() {
     QCOMPARE(window->property("slot").toInt(), 2 * E);
     const auto events = state()[QStringLiteral("events")].toArray();
     QCOMPARE(events[0][QStringLiteral("pitches")], events[1][QStringLiteral("pitches")]);
+}
+
+void QtBridgeIntegrationTest::pastesLilypondLyrics() {
+    Bench bench;
+    for (int beat = 0; beat < 4; ++beat)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", beat * 2 * E}, {"pitch", 4}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("reduce", true);
+    window->setProperty("writing", false);
+    window->setProperty("slot", 0);
+    auto* clipboard = QGuiApplication::clipboard();
+    const auto held = clipboard->text();
+    clipboard->setText(QStringLiteral("\\lyricmode {\n  Mor -- gen -- licht am\n}\n"
+                                      "\\lyricmode {\n  A -- bend -- rot im\n}\n"));
+    QTest::keyClick(window, Qt::Key_L);
+    QTRY_VERIFY(bench.item(QStringLiteral("textField")));
+    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+    const auto words = [&] {
+        QStringList all;
+        const auto reply = bench.send({{"op", "state"}});
+        for (const auto& mark : reply[QStringLiteral("marks")].toArray())
+            if (mark[QStringLiteral("kind")] == QStringLiteral("lyric"))
+                all.append(mark[QStringLiteral("value")].toString());
+        all.sort();
+        return all.join(QLatin1Char(' '));
+    };
+    QTRY_COMPARE(words(), QStringLiteral("A Mor am bend gen im licht rot"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    bench.shoot(QStringLiteral("sung"));
+    QMetaObject::invokeMethod(window, "command",
+                              Q_ARG(QVariant, QStringLiteral("liedtext lilypond")));
+    QVERIFY(clipboard->text().contains(QStringLiteral("Mor -- gen -- licht am")));
+    QVERIFY(clipboard->text().contains(QStringLiteral("A -- bend -- rot im")));
+    clipboard->setText(held);
 }
 
 void QtBridgeIntegrationTest::dropsBarRepeats() {

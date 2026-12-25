@@ -25,6 +25,7 @@ mod key;
 mod kit;
 mod labels;
 mod lens;
+mod lily;
 mod lines;
 mod links;
 mod loan;
@@ -306,6 +307,8 @@ enum Request {
     Text(texts::Text),
     /// Verteilt Silben auf die Noten einer Stimme.
     Lyrics(lyrics::Lyrics),
+    /// Liedtext einer Stimme in der Schreibweise von LilyPond.
+    Lilypond(lyrics::Export),
     /// Setzt Wiederholungen, Klammern und Sprünge.
     Form(form::Change),
     /// Folgt beim Hören der Form oder spielt jeden Takt einmal.
@@ -678,6 +681,7 @@ impl Editor {
             | Request::Import { .. }
             | Request::Wishes { .. }
             | Request::Ambitus { .. }
+            | Request::Lilypond(_)
             | Request::Musicxml { .. }
             | Request::Midi { .. }
             | Request::Folder { .. }
@@ -1154,6 +1158,7 @@ impl Editor {
             }
             Request::Instruments => ensemble::list(self.session.document(), &self.lens),
             Request::Symbols => symbols::list(),
+            Request::Lilypond(wish) => lyrics::export(&self.session.document().scores[0], &wish)?,
             Request::Pictures { path } => pictures::list(self.session.document(), path.as_deref()),
             Request::Palette {
                 picture,

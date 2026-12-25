@@ -278,6 +278,9 @@ bool VelinBridge::copySnippet(int page, const QRectF& area) const {
         QGuiApplication::clipboard()->setImage(image);
     return !image.isNull();
 }
+void VelinBridge::copyText(const QString& text) const {
+    QGuiApplication::clipboard()->setText(text);
+}
 QRectF VelinBridge::tighten(int page, const QRectF& area) const {
     return m_page ? m_page->tighten(page, area) : area;
 }

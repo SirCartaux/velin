@@ -5734,6 +5734,14 @@ Window {
             if(send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,string:bentString,text:text.trim()}))commands.close()
             return
         }
+        if(/^(liedtext|silben) +(für )?lilypond$/.test(input)){
+            const ranged=rangeEnd>slot
+            const reply=JSON.parse(velinBridge.request(JSON.stringify({op:"lilypond",staff:staff,voice:voice,slot:ranged ? slot:0,last:ranged ? rangeEnd:null})))
+            commands.close()
+            if(reply.text)velinBridge.copyText(reply.text)
+            warning=reply.error || "Liedtext für LilyPond kopiert."
+            return
+        }
         const written=text.trim().match(/^(liedtext|akkord|text|alle|ausdruck|marke|analyse|stufe|generalbass)(?: +([\s\S]+))?$/i)
         if(written){
             const kind={liedtext:"lyric",akkord:"chord",text:"text",alle:"score",ausdruck:"expression",marke:"mark",analyse:"analysis",stufe:"analysis",generalbass:"figures"}[written[1].toLowerCase()]
