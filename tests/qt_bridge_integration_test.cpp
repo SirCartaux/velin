@@ -6214,6 +6214,8 @@ void QtBridgeIntegrationTest::showsTheTimeline() {
     bench.send({{"op", "expression"}, {"staff", 0}, {"slot", 5 * 8 * E}, {"text", "tempo 96"}});
     bench.send({{"op", "meter"}, {"first", 8}, {"last", 11}, {"text", "3/4"}});
     QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    // Sonst gleitet die Zeitachse noch herein, während der Test schon zieht.
+    window->setProperty("reduce", true);
     window->setProperty("timeOpen", true);
     QTRY_VERIFY(bench.item(QStringLiteral("timeCells")));
     const auto facts = [&] {
