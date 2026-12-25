@@ -246,6 +246,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/abhören`, Audio oder Video abhören | Schreibt eine einstimmige Melodie aus WAV, FLAC, MP3, M4A, MP4 oder MOV ab dem Cursor. Unten stehen Raster, `½`, `×2` und `Tempo übernehmen`, `⌘Z` nimmt alles zurück. |
 | `/erweiterungen` | Eigene Befehle aus einer JavaScript-Datei einrichten, einschalten, aktualisieren und entfernen. Eingeschaltete stehen in der Suche unter `/`. Ein Beispiel liegt in `resources/extensions/verdoppeln.js`. |
 | `velin --extension velin.verdoppeln:oben --export neu.velin alt.velin` | Führt einen eingeschalteten Befehl ohne Fenster auf eine Kopie aus. |
+| `/teilen` | Legt einen neuen Ordner mit PDF, Vorschaubild, MusicXML, Werkangaben und auf Wunsch Ton (M4A) an. `Senden …` zeigt danach die Ziele des Systems, vorher verlässt nichts diesen Mac. |
+| Tempomenü, MIDI-Tastatur, `Maschinensteuerung (MMC) folgen` | Start, Stopp und Ortswechsel kommen von einem anderen Programm oder Gerät. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

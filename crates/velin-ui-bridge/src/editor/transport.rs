@@ -37,6 +37,46 @@ impl Transport {
         }
     }
 }
+impl super::Editor {
+    /// Stelle einer Zeit von außen, gerundet auf Zweiunddreißigstel. Viele
+    /// Programme beginnen bei einer Stunde statt bei null.
+    pub(super) fn moment(&self, seconds: f64) -> super::Result<super::Value> {
+        const STEP: usize = super::TickGrid::WHOLE / 32;
+        let sounding = super::repeats::resolve(self.session.document())?;
+        let score = &sounding.scores[0];
+        let options = Options {
+            blank: true,
+            ..Options::default()
+        };
+        let play = |from, options| velin_playback::Timeline::play(score, from, 1., options);
+        let line = play(0, options)?;
+        let end = super::TickGrid::new(score)?.end();
+        let rate = f64::from(velin_playback::RATE);
+        let long = |l: &velin_playback::Timeline| l.points.last().map_or(0., |p| p.frame) / rate;
+        let sounding = long(&line);
+        // Hinter dem letzten Ton geht es wie geschrieben bis zum Schlussstrich.
+        let last = line.points.last().map_or(0, |p| p.slot);
+        let stop = Some(end);
+        let rest = (last < end).then(|| play(last, Options { stop, ..options }));
+        let rest = rest.transpose()?;
+        let whole = sounding + rest.as_ref().map_or(0., long);
+        let hour = 3600.;
+        let seconds = if seconds >= hour && whole < hour {
+            seconds - hour
+        } else {
+            seconds
+        };
+        if !(0. ..=whole + 1.).contains(&seconds) {
+            return Err("Diese Zeit liegt hinter dem Ende des Stücks.".into());
+        }
+        let slot = match &rest {
+            Some(rest) if seconds > sounding => rest.place(((seconds - sounding) * rate) as u64).0,
+            _ => line.place((seconds * rate) as u64).0,
+        };
+        let near = (slot / STEP as f64).round() as usize * STEP;
+        Ok(serde_json::json!({"slot":near.min(end - STEP),"exact":slot}))
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -50,6 +90,48 @@ mod tests {
     fn ok(e: &mut Editor, command: Value) {
         let reply = e.request(command.to_string().as_bytes());
         assert!(reply.get("error").is_none(), "{command}: {reply}");
+    }
+    /// MS-277: Zeiten von außen, auch mit Tempowechsel, Wiederholung und Stunde.
+    #[test]
+    fn outside_times_find_their_place() {
+        let mut e = Editor::new().unwrap();
+        ok(
+            &mut e,
+            json!({"op":"create","count":4,"meter":"4/4","title":"Zeit"}),
+        );
+        ok(
+            &mut e,
+            json!({"op":"expression","staff":0,"slot":0,"text":"tempo 120"}),
+        );
+        ok(
+            &mut e,
+            json!({"op":"expression","staff":0,"slot":8*Q,"text":"tempo 60"}),
+        );
+        let at = |e: &mut Editor, seconds: f64| {
+            e.request(
+                json!({"op":"moment","seconds":seconds})
+                    .to_string()
+                    .as_bytes(),
+            )
+        };
+        assert_eq!(at(&mut e, 0.)["slot"], 0);
+        assert_eq!(at(&mut e, 1.5)["slot"], 3 * Q);
+        assert_eq!(at(&mut e, 5.)["slot"], 9 * Q);
+        // Knapp daneben wegen der Bildrate.
+        assert_eq!(at(&mut e, 1.49)["slot"], 3 * Q);
+        assert_eq!(at(&mut e, 3601.5)["slot"], 3 * Q);
+        assert!(at(&mut e, 60.)["error"].is_string());
+        // Ein Ton am Ende, denn leere Durchgänge am Schluss werden nicht gespielt.
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":12*Q,"pitch":0,"length":-2}),
+        );
+        // Im zweiten Durchgang der ersten zwei Takte.
+        ok(
+            &mut e,
+            json!({"op":"form","kind":"repeat","first":0,"last":1}),
+        );
+        assert_eq!(at(&mut e, 5.)["slot"], 2 * Q);
     }
     /// Zwei Takte Viertel in 4/4, bei 120 Vierteln je Minute.
     fn quarters() -> Editor {

@@ -14,6 +14,7 @@
 #include <QSettings>
 #include <QThreadPool>
 #include <QTimer>
+#include <QWindow>
 #include <atomic>
 #include <memory>
 class ScorePage;
@@ -106,6 +107,14 @@ class VelinBridge final : public QObject {
     }
     /// Beendet einen laufenden Videoexport. Falsch, wenn keiner läuft.
     Q_INVOKABLE bool cancelExport();
+    /// Legt in `parent` einen neuen Ordner mit einer Kopie zum Weitergeben an.
+    /// `wish` nennt `pdf`, `notes`, `sound`, die Seite als `width` und `height`
+    /// und die Werkangaben. Übertragen wird nichts. Zurück kommen `folder`,
+    /// `files` und `waiting`, solange der Ton entsteht, oder `error`.
+    Q_INVOKABLE QVariantMap shareCopy(const QUrl& parent, const QVariantMap& wish);
+    /// Zeigt die Ziele des Systems für diese Dateien.
+    Q_INVOKABLE bool offer(const QStringList& files, QWindow* window) const;
+    Q_INVOKABLE void reveal(const QString& path) const;
     /// Hört eine Audio- oder Videodatei im Hintergrund ab, dann kommt `heard`.
     Q_INVOKABLE void listen(const QString& path);
     Q_INVOKABLE int pageCount() const;
@@ -167,6 +176,8 @@ class VelinBridge final : public QObject {
     void waveFinished(const QString& result);
     void audioExported(const QString& message);
     void heard(const QString& melody);
+    /// Maschinensteuerung von außen: Befehl und bei 0x44 die Zeit in Sekunden.
+    void midiMachine(int command, double seconds);
     void exportProgress(int percent);
     void midiKey(int pitch, int velocity);
     void midiPedal(bool down);

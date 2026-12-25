@@ -463,7 +463,7 @@ Window {
         const numbered=/^(long|voice)([0-9])$/.exec(id)
         if(numbered){if(numbered[1]==="long")selectDuration(Number(numbered[2])-7);else setVoice(Number(numbered[2])-1);return}
         const doing={
-            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
+            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
@@ -752,7 +752,7 @@ Window {
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch,head:chosenPitch===null ? null:chosenHead})
     }
-    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !extensionPanel.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !gripPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
+    readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !extensionPanel.visible && !sharePanel.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !gripPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
     function copyNotes() {
         if(loose.length){copySigns();return}
         if(block || skip.length || marksInside().length){takeBlock("copy");return}
@@ -1387,7 +1387,7 @@ Window {
     }
     Connections {
         target: velinBridge
-        function onAudioExported(message) { root.warning=message }
+        function onAudioExported(message) { root.warning=message; if(sharePanel.waiting)sharePanel.finish(message) }
         function onHeard(melody) { root.heardAll(melody) }
         // Andere Meldungen haben Vorrang vor dem Fortschritt.
         function onExportProgress(percent) { if(!root.warning || root.warning.startsWith("Video entsteht"))root.warning="Video entsteht   ·   "+percent+" %   ·   /abbrechen beendet es" }
@@ -1935,9 +1935,26 @@ Window {
     property string midiDevice: ""
     property string midiSpelling: ""
     onMidiDeviceChanged: velinBridge.chooseMidi(midiDevice)
+    // Maschinensteuerung: Ein Videoprogramm oder Mischpult steuert die Wiedergabe.
+    property bool machined: false
+    function machine(command,seconds) {
+        if(proof || recording)return
+        if(command===1 || command===9)stopPlayback()
+        else if(command===2 || command===3){if(!playing)play(false)}
+        else if(command===0x44){
+            const at=JSON.parse(velinBridge.request(JSON.stringify({op:"moment",seconds:seconds})))
+            if(at.error){warning=at.error;return}
+            const on=playing && !paused
+            stopPlayback()
+            rangeEnd=-1; slot=at.slot
+            keepVisible()
+            if(on)startAt(at.slot,0,null)
+        }
+    }
     property var midiDevices: velinBridge.midiDevices()
     Connections {
         target: velinBridge
+        function onMidiMachine(command,seconds) { if(root.machined && (root.active || velinBridge.works()<2))root.machine(command,seconds) }
         function onMidiPedal(down) { if(down && root.pulsing)root.beat() }
         function onMidiDevicesChanged() { root.midiDevices=velinBridge.midiDevices() }
         function onMidiKey(pitch,velocity) {
@@ -2251,7 +2268,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning="Hier lässt sich kein weiteres Fenster öffnen."
     }
-    readonly property var habits: ({contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -2268,7 +2285,7 @@ Window {
         pagesOpen=own.overview ?? pagesOpen; timeOpen=own.timeline ?? timeOpen; timeFolded=own.timeFolded ?? timeFolded; timeWidth=own.timeWidth ?? timeWidth
         keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules
         if(own.timeMeta && own.timeMeta.length===4)timeMeta=own.timeMeta
-        fontFiles=own.fonts ?? fontFiles; midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling
+        fontFiles=own.fonts ?? fontFiles; midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling; machined=own.mmc ?? machined
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
         ready=true
         prefer()
@@ -2290,7 +2307,7 @@ Window {
         reduce=false; remind=true; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
-        padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; keymap=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
+        padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; keymap=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
     }
     Component.onCompleted: {
         velinBridge.attachPage(sheet)
@@ -3976,6 +3993,57 @@ Window {
                     Text { y:21; text:kindRow.modelData[2]; color:root.muted; font.pixelSize:11 }
                     Tool { objectName:"clean-"+kindRow.modelData[0]; anchors.right:parent.right; y:4; text:"Zurücksetzen"; hint:kindRow.modelData[1]+" zurücksetzen, alles andere bleibt"; enabled:kindRow.own>0; onClicked:{if(root.send(Object.assign({op:"clean",class:kindRow.modelData[0]},cleanPanel.span)))cleanPanel.count()} }
                 }
+            }
+        }
+    }
+    // Kopie zum Weitergeben. Anlegen und Senden sind zwei getrennte Schritte.
+    FolderDialog { id:shareFolder; title:"Ordner, in dem die Kopie entstehen soll"; onAccepted:sharePanel.create(selectedFolder) }
+    Popup {
+        id: sharePanel
+        objectName: "sharePanel"
+        width: 420; padding: 16
+        x: Math.round((root.width-width)/2); y: 112
+        focus: true; modal: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius:14; color:root.surface; border.color:root.separator }
+        property var contents: ({pdf:true,notes:true,sound:false})
+        property var made: null
+        property bool waiting: false
+        property string told: ""
+        function create(folder) {
+            root.stopPlayback()
+            const about=root.about(), page=root.sheetPage
+            const wish=Object.assign({},about,contents,{fields:undefined,width:page.width,height:page.width*page.mm[1]/page.mm[0]})
+            const answer=root.paged(()=>velinBridge.shareCopy(folder,wish))
+            if(answer.error){told=answer.error;return false}
+            made=answer
+            waiting=!!answer.waiting
+            told=waiting ? "Der Ton entsteht noch …":answer.note ? "Ohne Ton: "+answer.note:"Kopie liegt in „"+root.fileName(answer.folder)+"“."
+            return true
+        }
+        function finish(message) {
+            waiting=false
+            told=message==="Freigabekopie gespeichert." ? "Kopie liegt in „"+root.fileName(made.folder)+"“.":message
+        }
+        onAboutToShow: if(!waiting){made=null;told=""}
+        onClosed: area.forceActiveFocus()
+        contentItem: Column {
+            spacing: 8
+            Text { text:"Freigabekopie"; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
+            Text { width:388; wrapMode:Text.Wrap; text:"Ein neuer Ordner mit Vorschaubild und Werkangaben. Nichts davon wird übertragen."; color:root.muted; font.pixelSize:12 }
+            Row {
+                spacing: 2
+                Repeater {
+                    model: [["pdf","PDF"],["notes","Noten (MusicXML)"],["sound","Ton (M4A)"]]
+                    Tool { required property var modelData; objectName:"share-"+modelData[0]; text:modelData[1]; hint:"Gehört in die Kopie"; chosen:sharePanel.contents[modelData[0]]; enabled:!sharePanel.made; onClicked:sharePanel.contents=Object.assign({},sharePanel.contents,{[modelData[0]]:!sharePanel.contents[modelData[0]]}) }
+                }
+            }
+            Text { width:388; wrapMode:Text.Wrap; visible:text.length>0; text:sharePanel.told; color:root.ink; font.pixelSize:13 }
+            Row {
+                spacing: 2
+                Tool { objectName:"shareCreate"; visible:!sharePanel.made; text:"Kopie anlegen …"; hint:"Ordner wählen"; onClicked:shareFolder.open() }
+                Tool { objectName:"shareReveal"; visible:!!sharePanel.made; text:"Im Finder zeigen"; hint:"Öffnet den Ordner"; onClicked:velinBridge.reveal(sharePanel.made.folder) }
+                Tool { objectName:"shareSend"; visible:!!sharePanel.made; enabled:!sharePanel.waiting; text:"Senden …"; hint:"Ziel wählen, erst dort wird übertragen"; onClicked:if(!velinBridge.offer(sharePanel.made.files,root))sharePanel.told="Hier gibt es keine Ziele. Gib den Ordner selbst weiter." }
             }
         }
     }
@@ -5818,6 +5886,7 @@ Window {
         if(input==="zeitachse"){commands.close();timeOpen=!timeOpen;return}
         if(input==="fenster"){commands.close();openWindow();return}
         if(input==="braille" || input==="musikbraille" || input==="braillezeile"){commands.close();openBraille();return}
+        if(/^(teilen|freigabe|freigabekopie)$/.test(input)){commands.close();Qt.callLater(sharePanel.open);return}
         if(/^(erweiterungen|plugins?)$/.test(input)){commands.close();Qt.callLater(extensionPanel.open);return}
         const extending=/^erweiterung (\S+) (\S+)$/.exec(input)
         if(extending){commands.close();extend(extending[1],extending[2]);return}
@@ -6721,6 +6790,8 @@ Window {
                             model: [["Schreibweise nach Tonart",""],["Kreuze bevorzugen","sharps"],["Be bevorzugen","flats"]]
                             MenuItem { required property var modelData; text:(root.midiSpelling===modelData[1] ? "✓  ":"")+modelData[0]; onTriggered:root.midiSpelling=modelData[1] }
                         }
+                        MenuSeparator {}
+                        MenuItem { objectName:"machineItem"; text:"Maschinensteuerung (MMC) folgen"; checkable:true; checked:root.machined; onTriggered:root.machined=!root.machined }
                     }
                     MenuItem {
                         objectName:"loopItem"

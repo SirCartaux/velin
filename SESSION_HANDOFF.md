@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0112 · Freigabekopie und MMC:** `Share.mm`, `shareCopy`, `sharePanel`, `moment`, `machine`. Prüfungen `preparesASharedCopy`, `followsMachineControl`, `outside_times_find_their_place`.
 - **0111 · Erweiterungen:** `Extensions.{h,cpp}`, `extensionPanel`, `extend`, `--extension`. Prüfung `runsExtensions`.
 - **0110 · Abhören:** `velin-audio::listen`, `Listen.mm`, `hearFile`, `heardAll`, `paceHeard`. Prüfungen `listen::tests`, `hearsMelodies`.
 - **0109 · Musikbraille:** `velin-accessibility::braille`, `editor/braille.rs`, `Braille.js`, `braillePanel`. Prüfungen `ms024_…`, `ms306_…`, `readsAlongInBraille`, `writesWithSixDots`.

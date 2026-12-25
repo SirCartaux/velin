@@ -22,6 +22,8 @@ class MidiInput final : public QObject {
     void key(int pitch, int velocity, quint64 time);
     /// Haltepedal, Controller 64.
     void pedal(bool down);
+    /// Befehl der Maschinensteuerung (MMC), beim Ortswechsel mit seiner Zeit.
+    void machine(int command, double seconds);
     void changed();
 
   private:

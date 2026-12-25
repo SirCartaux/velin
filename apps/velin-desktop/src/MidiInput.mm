@@ -3,12 +3,16 @@
 
 #import <CoreMIDI/CoreMIDI.h>
 #include <QVariantMap>
+#include <algorithm>
+#include <array>
 #include <vector>
 
 struct MidiInput::Port {
     MIDIClientRef client = 0;
     MIDIPortRef port = 0;
     std::vector<MIDIEndpointRef> sources;
+    /// Begonnene Systemnachricht, nur im Faden des Systems.
+    std::vector<Byte> message;
 };
 
 namespace {
@@ -17,13 +21,46 @@ QString identity(MIDIEndpointRef source) {
     MIDIObjectGetIntegerProperty(source, kMIDIPropertyUniqueID, &id);
     return QString::number(id);
 }
+/// Versteht Nachrichten der Maschinensteuerung: 7F, Gerät, 06, Befehl.
+void command(const std::vector<Byte>& own, QObject* target) {
+    if (own.size() < 4 || own[0] != 0x7F || own[2] != 0x06)
+        return;
+    const int kind = own[3];
+    double seconds = 0;
+    if (kind == 0x44) {
+        // Ortswechsel zu einer Zeit: Stunde mit Bildrate, Minute, Sekunde, Bild.
+        if (own.size() < 10 || own[4] < 6 || own[5] != 1)
+            return;
+        constexpr std::array rates{24., 25., 30000. / 1001., 30.};
+        const double rate = rates[own[6] >> 5 & 3];
+        seconds = (own[6] & 0x1F) * 3600 + own[7] * 60 + own[8] + (own[9] & 0x1F) / rate;
+    }
+    QMetaObject::invokeMethod(target, "machine", Qt::QueuedConnection, Q_ARG(int, kind),
+                              Q_ARG(double, seconds));
+}
 /// Liest Anschläge aus MIDI-1-Nachrichten und übergibt sie dem Empfänger.
-void read(const MIDIEventList* list, QObject* target) {
+void read(const MIDIEventList* list, QObject* target, std::vector<Byte>& message) {
     const auto* packet = &list->packet[0];
     for (UInt32 i = 0; i < list->numPackets; ++i) {
         for (UInt32 k = 0; k < packet->wordCount;) {
             const UInt32 word = packet->words[k];
             const UInt32 type = word >> 28;
+            if (type == 3 && k + 1 < packet->wordCount) {
+                // Bis zu sechs Byte je Stück: vollständig, Anfang, Mitte oder Ende.
+                const UInt32 part = word >> 20 & 0xF;
+                const UInt32 count = std::min<UInt32>(word >> 16 & 0xF, 6);
+                const UInt32 rest = packet->words[k + 1];
+                const std::array<Byte, 6> bytes{
+                    static_cast<Byte>(word >> 8),  static_cast<Byte>(word),
+                    static_cast<Byte>(rest >> 24), static_cast<Byte>(rest >> 16),
+                    static_cast<Byte>(rest >> 8),  static_cast<Byte>(rest)};
+                if (part < 2)
+                    message.clear();
+                if (message.size() < 64)
+                    message.insert(message.end(), bytes.begin(), bytes.begin() + count);
+                if (part == 0 || part == 3)
+                    command(message, target);
+            }
             k += type < 3 || type == 6 || type == 7 ? 1 : type == 5 || type > 12 ? 4 : 2;
             const UInt32 status = word >> 16 & 0xF0;
             if (type == 2 && status == 0xB0 && (word >> 8 & 0x7F) == 64) {
@@ -61,7 +98,7 @@ MidiInput::MidiInput(QObject* parent) : QObject(parent), m_port(std::make_unique
         status = MIDIInputPortCreateWithProtocol(m_port->client, CFSTR("Eingabe"),
                                                  kMIDIProtocol_1_0, &m_port->port,
                                                  ^(const MIDIEventList* list, void*) {
-                                                     read(list, this);
+                                                     read(list, this, m_port->message);
                                                  });
     }
     if (status == noErr)

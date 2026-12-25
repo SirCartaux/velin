@@ -929,6 +929,12 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Neue Erweiterungen sind aus. Die Zustimmung gilt für genau diesen Dateiinhalt. Eine neue Fassung bleibt nur an, wenn sie nicht mehr darf als die alte.
 - Zeitgrenzen: zwei Sekunden am Bildschirm, 30 Sekunden im Auftrag. Eine Speichergrenze wie im Bauplan (64 MiB) bietet Qt nicht, sie fehlt.
 
+## DEC-0112 · Freigabekopie und Maschinensteuerung
+
+- Eine Kopie anzulegen und sie zu senden sind zwei getrennte Schritte. Vélin überträgt selbst nichts und kennt keine Konten. Das Ziel wählt man im Teilen-Fenster des Systems, bestätigt wird dort.
+- Die Kopie liegt immer in einem neuen Ordner. Der Ton trägt Titel, Komponist und Rechte.
+- MMC ist zunächst aus. Verstanden werden Stopp, Start, Pause und Ortswechsel mit Bildrate. Beginnt das andere Programm bei einer Stunde, wird sie abgezogen. Der Cursor rastet auf Zweiunddreißigstel, bei Wiederholungen zählt die gespielte Zeit, weiter geht es dann vom ersten Durchgang.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -273,6 +273,10 @@ enum Request {
         from: usize,
         to: Option<usize>,
     },
+    /// Geschriebene Stelle, die nach so vielen Sekunden klingt.
+    Moment {
+        seconds: f64,
+    },
     /// Versetzt das Ende eines Bogens.
     Bow(signs::Bow),
     /// Gemeinsamer Stil mehrerer Auszüge.
@@ -688,6 +692,7 @@ impl Editor {
             | Request::Import { .. }
             | Request::Wishes { .. }
             | Request::Ambitus { .. }
+            | Request::Moment { .. }
             | Request::Lilypond(_)
             | Request::Brf(_)
             | Request::Braille(_)
@@ -1108,6 +1113,7 @@ impl Editor {
             Request::Ambitus { from, to } => {
                 heads::ambitus(self.session.document(), &self.lens, from, to)?
             }
+            Request::Moment { seconds } => self.moment(seconds)?,
             Request::Wishes { first, last } => {
                 clean::count(self.session.document(), &self.lens, first, last)?
             }

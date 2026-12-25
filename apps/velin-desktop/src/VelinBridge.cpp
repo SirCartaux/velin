@@ -5,6 +5,7 @@
 #include "Listen.h"
 #include "Printer.h"
 #include "ScorePage.h"
+#include "Share.h"
 #include "Touch.h"
 #include "Works.h"
 #include "velin/ui_bridge.h"
@@ -164,6 +165,7 @@ void VelinBridge::enableMidi() {
         if (down != std::exchange(m_pedalDown, down))
             emit midiPedal(down);
     });
+    connect(m_midi.get(), &MidiInput::machine, this, &VelinBridge::midiMachine);
     connect(m_midi.get(), &MidiInput::changed, this, &VelinBridge::midiDevicesChanged);
 }
 QVariantList VelinBridge::midiDevices() const {
@@ -390,6 +392,90 @@ QString VelinBridge::exportPage(const QUrl& file, int bits, int from, int to) {
         return m_sound + QStringLiteral(" wird erstellt …");
     }
     return m_page->exportFile(path, from, to);
+}
+
+QVariantMap VelinBridge::shareCopy(const QUrl& parent, const QVariantMap& wish) {
+    const auto fail = [](const QString& why) {
+        return QVariantMap{{QStringLiteral("error"), why}};
+    };
+    if (!m_page || !parent.isLocalFile())
+        return fail(QStringLiteral("Lokalen Speicherort wählen."));
+    const auto word = [&](const char* key) {
+        return wish.value(QLatin1StringView(key)).toString().trimmed();
+    };
+    static const QRegularExpression odd(QStringLiteral(R"([/\\:\x00-\x1f])"));
+    auto name = word("title").replace(odd, QStringLiteral("-"));
+    while (name.startsWith(u'.'))
+        name.remove(0, 1);
+    if (name.isEmpty())
+        name = QStringLiteral("Ohne Titel");
+    // Nie in einen vorhandenen Ordner schreiben.
+    const QDir home(parent.toLocalFile());
+    auto own = name + QStringLiteral(" (Freigabe)");
+    for (int i = 2; home.exists(own); ++i)
+        own = name + QStringLiteral(" (Freigabe %1)").arg(i);
+    if (!home.mkpath(own))
+        return fail(QStringLiteral("Der Ordner lässt sich hier nicht anlegen."));
+    const QDir folder(home.filePath(own));
+    QStringList files;
+    const auto next = [&](const char* suffix) {
+        files.append(folder.filePath(name + QLatin1StringView(suffix)));
+        return files.last();
+    };
+    if (wish.value(QStringLiteral("pdf")).toBool())
+        if (const auto problem = m_page->exportFile(next(".pdf")); !problem.isEmpty())
+            return fail(problem);
+    if (wish.value(QStringLiteral("notes")).toBool()) {
+        const auto answer = ask({{QStringLiteral("op"), QStringLiteral("musicxml")},
+                                 {QStringLiteral("path"), next(".mxl")}});
+        if (answer.contains(QStringLiteral("error")))
+            return fail(answer[QStringLiteral("error")].toString());
+    }
+    const QRectF whole(0, 0, wish.value(QStringLiteral("width")).toDouble(),
+                       wish.value(QStringLiteral("height")).toDouble());
+    if (const auto image = m_page->snippet(0, whole, 100, true);
+        image.isNull() || !image.save(next(".png")))
+        return fail(QStringLiteral("Das Vorschaubild ließ sich nicht schreiben."));
+    QFile about(folder.filePath(QStringLiteral("Angaben.txt")));
+    if (!about.open(QIODevice::WriteOnly))
+        return fail(about.errorString());
+    for (const auto& [key, label] :
+         {std::pair{"title", "Titel"}, std::pair{"subtitle", "Untertitel"},
+          std::pair{"author", "Komponist"}, std::pair{"lyricist", "Textdichter"},
+          std::pair{"rights", "Rechte"}})
+        if (!word(key).isEmpty())
+            about.write(
+                (QString::fromUtf8(label) + QStringLiteral(": ") + word(key) + u'\n').toUtf8());
+    files.append(about.fileName());
+    about.close();
+    bool waiting = false;
+    if (wish.value(QStringLiteral("sound")).toBool()) {
+        std::shared_ptr<VelinPlayer> player;
+        // Ohne spielbare Noten bleibt der Rest trotzdem brauchbar.
+        const auto problem = prepareSound(player);
+        if (!problem.isEmpty())
+            return {{QStringLiteral("folder"), folder.path()},
+                    {QStringLiteral("files"), files},
+                    {QStringLiteral("note"), problem}};
+        waiting = m_exporting = true;
+        m_sound = QStringLiteral("Freigabekopie");
+        const Share::Label label{word("title"), word("author"), word("author"), word("rights")};
+        m_exports.start([this, path = next(".m4a"), player, label] {
+            auto result = PianoOutput::save(path, player.get(), 16);
+            if (result.isEmpty())
+                result = Share::label(path, label);
+            emit waveFinished(result);
+        });
+    }
+    return {{QStringLiteral("folder"), folder.path()},
+            {QStringLiteral("files"), files},
+            {QStringLiteral("waiting"), waiting}};
+}
+bool VelinBridge::offer(const QStringList& files, QWindow* window) const {
+    return Share::offer(files, window);
+}
+void VelinBridge::reveal(const QString& path) const {
+    Share::reveal(path);
 }
 
 void VelinBridge::enableExtensions(const QString& folder) {

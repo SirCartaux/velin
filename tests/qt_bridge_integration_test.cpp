@@ -126,6 +126,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void filmsTheScore();
     void hearsMelodies();
     void runsExtensions();
+    void preparesASharedCopy();
+    void followsMachineControl();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -2864,6 +2866,21 @@ void QtBridgeIntegrationTest::readsMidiDevices() {
     QTRY_COMPARE(keys.size(), 2);
     QCOMPARE(keys.at(0).mid(0, 2), QVariantList({64, 90}));
     QCOMPARE(keys.at(1).mid(0, 2), QVariantList({64, 0}));
+    // MS-277: Ortswechsel auf 0:01:23 und 12 von 24 Bildern, dann Stopp.
+    QSignalSpy machine(&input, &MidiInput::machine);
+    const auto system = [&](const std::vector<Byte>& data) {
+        std::array<Byte, 256> store{};
+        auto* list = reinterpret_cast<MIDIPacketList*>(store.data());
+        auto* packet = MIDIPacketListInit(list);
+        MIDIPacketListAdd(list, store.size(), packet, 0, data.size(), data.data());
+        MIDIReceived(sources[1], list);
+    };
+    system({0xF0, 0x7F, 0x7F, 0x06, 0x44, 0x06, 0x01, 0x00, 0x01, 0x17, 0x0C, 0x00, 0xF7});
+    system({0xF0, 0x7E, 0x7F, 0x06, 0x01, 0xF7});
+    system({0xF0, 0x7F, 0x7F, 0x06, 0x01, 0xF7});
+    QTRY_COMPARE(machine.size(), 2);
+    QCOMPARE(machine.at(0), QVariantList({0x44, 83.5}));
+    QCOMPARE(machine.at(1).at(0).toInt(), 1);
     input.choose(QStringLiteral("off"));
     send(0, 60, 90);
     send(1, 60, 90);
@@ -9706,6 +9723,109 @@ void QtBridgeIntegrationTest::runsExtensions() {
     QVERIFY(attempt("while(true){}").contains(u"zu lange"));
     QVERIFY(clock.elapsed() < 4000);
     QCOMPARE(events(), kept);
+}
+void QtBridgeIntegrationTest::preparesASharedCopy() {
+#ifdef Q_OS_MACOS
+    Bench bench;
+    bench.send({{"op", "create"}, {"count", 40}, {"meter", "4/4"}, {"title", "Lied: für/dich"}});
+    bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", 2}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    QVariant done;
+    QMetaObject::invokeMethod(window, "describe", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariantMap({{"author", "Anna Beispiel"},
+                                                           {"rights", "© 2026 Anna Beispiel"}})));
+    QVERIFY(done.toBool());
+    QTemporaryDir folder;
+    auto* panel = window->findChild<QObject*>(QStringLiteral("sharePanel"));
+    QVERIFY(QMetaObject::invokeMethod(panel, "open"));
+    QTRY_VERIFY(bench.item(QStringLiteral("share-sound")));
+    QTest::qWait(200);
+    QVERIFY(!bench.item(QStringLiteral("shareSend")));
+    QVERIFY(bench.click(QStringLiteral("share-sound")));
+    QTest::qWait(100);
+    bench.shoot("choice");
+    const auto before = bench.send({{"op", "state"}});
+    const auto create = [&] {
+        QMetaObject::invokeMethod(panel, "create", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, QUrl::fromLocalFile(folder.path())));
+        return done.toBool();
+    };
+    QVERIFY(create());
+    QVERIFY2(panel->property("waiting").toBool(), qPrintable(panel->property("told").toString()));
+    QTRY_VERIFY_WITH_TIMEOUT(!panel->property("waiting").toBool(), 30000);
+    const QDir own(folder.filePath(QStringLiteral("Lied- für-dich (Freigabe)")));
+    QVERIFY2(panel->property("told").toString().contains(own.dirName()),
+             qPrintable(panel->property("told").toString()));
+    QCOMPARE(
+        own.entryList(QDir::Files, QDir::Name),
+        (QStringList{QStringLiteral("Angaben.txt"), QStringLiteral("Lied- für-dich.m4a"),
+                     QStringLiteral("Lied- für-dich.mxl"), QStringLiteral("Lied- für-dich.pdf"),
+                     QStringLiteral("Lied- für-dich.png")}));
+    const auto content = [&](const char* name) {
+        QFile file(own.filePath(QString::fromUtf8(name)));
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const auto about = QString::fromUtf8(content("Angaben.txt"));
+    QVERIFY(about.contains(QStringLiteral("Titel: Lied: für/dich")));
+    QVERIFY(about.contains(QStringLiteral("Komponist: Anna Beispiel")));
+    // Der Ton trägt dieselben Angaben und bleibt lesbar.
+    const auto sound = content("Lied- für-dich.m4a");
+    for (const auto* word : {"Lied: für/dich", "Anna Beispiel", "© 2026 Anna Beispiel"})
+        QVERIFY2(sound.contains(word), word);
+    std::vector<float> mono;
+    QCOMPARE(Listen::decode(own.filePath(QStringLiteral("Lied- für-dich.m4a")), mono), QString());
+    QVERIFY(mono.size() > 10000);
+    // Das Bild zeigt die erste Seite auf Weiß.
+    const QImage preview(own.filePath(QStringLiteral("Lied- für-dich.png")));
+    QVERIFY(preview.width() > 600 && preview.height() > preview.width());
+    QCOMPARE(preview.pixelColor(2, 2), QColor(Qt::white));
+    // Nichts verrät, wo das Stück liegt, und das Stück bleibt unverändert.
+    QVERIFY(!content("Lied- für-dich.mxl").contains(QDir::homePath().toUtf8()));
+    QCOMPARE(bench.send({{"op", "state"}})[QStringLiteral("events")],
+             before[QStringLiteral("events")]);
+    bench.shoot("shared");
+    QVERIFY(bench.item(QStringLiteral("shareSend")));
+    // Ein zweites Mal entsteht daneben ein neuer Ordner.
+    QMetaObject::invokeMethod(panel, "close");
+    QTRY_VERIFY(!panel->property("visible").toBool());
+    QMetaObject::invokeMethod(panel, "open");
+    QVERIFY(create());
+    QTRY_VERIFY_WITH_TIMEOUT(!panel->property("waiting").toBool(), 30000);
+    QVERIFY(QDir(folder.path()).exists(QStringLiteral("Lied- für-dich (Freigabe 2)")));
+#endif
+}
+void QtBridgeIntegrationTest::followsMachineControl() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    bench.send({{"op", "create"}, {"count", 4}, {"meter", "4/4"}, {"title", "Steuerung"}});
+    constexpr int quarter = 5040;
+    for (int i = 0; i < 16; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", i * quarter},
+                    {"pitch", i % 5},
+                    {"length", -2}});
+    bench.send({{"op", "expression"}, {"staff", 0}, {"slot", 0}, {"text", "tempo 120"}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const auto slot = [&] { return window->property("slot").toInt(); };
+    // Ohne Zustimmung steuert niemand von außen.
+    emit bench.bridge.midiMachine(0x44, 1.5);
+    QCOMPARE(slot(), 0);
+    window->setProperty("machined", true);
+    emit bench.bridge.midiMachine(0x44, 1.5);
+    QCOMPARE(slot(), 3 * quarter);
+    QVERIFY(!window->property("playing").toBool());
+    // Start, Ortswechsel während der Wiedergabe, Stopp.
+    emit bench.bridge.midiMachine(2, 0);
+    QVERIFY(window->property("playing").toBool());
+    QCOMPARE(window->property("playedFrom").toInt(), 3 * quarter);
+    emit bench.bridge.midiMachine(0x44, 3);
+    QVERIFY(window->property("playing").toBool());
+    QCOMPARE(window->property("playedFrom").toInt(), 6 * quarter);
+    emit bench.bridge.midiMachine(1, 0);
+    QVERIFY(!window->property("playing").toBool());
 }
 void QtBridgeIntegrationTest::filmsTheScore() {
 #ifdef Q_OS_MACOS
