@@ -409,6 +409,8 @@ Swing ist ein Tempozeichen mit Text („swing 8 60“, „swing 16 2/3“, „ge
 
 Nur die Ansicht eines Auszugs fasst leere Takte zusammen, die Partitur zeigt immer jeden Takt. `editor/rests.rs` bestimmt die Blöcke aus Taktinhalt, Wechseln, Strichen und Zeichen. Der Satz behandelt einen Block wie einen Takt und teilt dessen Breite danach unter den enthaltenen Takten auf. Klick, Cursor und Wiedergabemarke brauchen deshalb keine Sonderfälle.
 
+Texte, Systemtexte, Ausdruckstexte und Instrumentwechsel trennen seit dem 25. Dezember 2026 auf Wunsch des Nutzers keinen Block mehr, sie stehen darüber. Tempo, Probenmarken, Formzeichen, Dynamik und Akkordsymbole trennen weiter. Test `words_stay_above_the_block`.
+
 Der manuelle Aufbruch ist ein Zeichen `MarkKind::RestBreak` am Taktanfang mit dem Instrument als Geltungsbereich. Er wird gespeichert, steht nie auf der Seite und wirkt nicht auf andere Auszüge. Beim Schreiben und nach einem Doppelklick zeigt der Auszug die Takte vorübergehend einzeln.
 
 ### DEC-0046 — Mischer

@@ -90,7 +90,9 @@ pub(super) fn gather(
         let last = grid.locate(end - 1)?.0;
         let starts = slot == grid.bounds()[bar];
         match mark["kind"].as_str().unwrap_or("") {
-            "mark" | "score" | "tempo" | "segno" | "coda" | "place" if starts => edge[bar] = true,
+            // Worte ändern nichts an der Stille und stehen über dem Block.
+            "text" | "score" | "expression" | "switch" => {}
+            "mark" | "tempo" | "segno" | "coda" | "place" if starts => edge[bar] = true,
             "volta" => (edge[bar], edge[last + 1]) = (true, true),
             "gradual" => {
                 (edge[bar], edge[last + 1]) = (true, true);
@@ -249,6 +251,45 @@ mod tests {
             &mut e,
             json!({"op":"text","kind":"text","staff":0,"slot":9*BAR+48*U,"text":"Dämpfer"}),
         );
+        assert_eq!(blocks(&state(&mut e)), [3, 2, 2, 5, 1]);
+        ok(
+            &mut e,
+            json!({"op":"expression","staff":0,"slot":9*BAR,"text":"mf"}),
+        );
         assert_eq!(blocks(&state(&mut e)), [3, 2, 2, 2, 1, 2, 1]);
+    }
+    /// Worte stehen über dem Block, ohne ihn zu teilen oder sich zu verdecken.
+    #[test]
+    fn words_stay_above_the_block() {
+        let mut e = part(9);
+        for (kind, slot, text) in [
+            ("text", 0, "Dämpfer nehmen"),
+            ("text", 2 * BAR + 48 * U, "langsam vorbereiten"),
+            ("score", 3 * BAR, "Zweite Strophe"),
+            ("score", 4 * BAR + 48 * U, "Bühne dunkel"),
+            ("expression", 5 * BAR, "dolce"),
+        ] {
+            ok(
+                &mut e,
+                json!({"op":"text","kind":kind,"staff":0,"slot":slot,"text":text}),
+            );
+        }
+        let state = state(&mut e);
+        assert_eq!(blocks(&state), [8, 1]);
+        let marks = state["marks"].as_array().unwrap().iter();
+        let words = marks.filter(|m| ["text", "score"].contains(&m["kind"].as_str().unwrap()));
+        let mut seen: Vec<(f64, f64)> = words
+            .map(|m| {
+                let run = &m["runs"][0];
+                (run[0].as_f64().unwrap(), run[1].as_f64().unwrap())
+            })
+            .collect();
+        assert_eq!(seen.len(), 4);
+        // Was sich waagerecht träfe, steht auf verschiedenen Höhen.
+        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for pair in seen.windows(2) {
+            let apart = (pair[1].1 - pair[0].1).abs();
+            assert!(apart > 10. || pair[1].0 - pair[0].0 > 200., "{seen:?}");
+        }
     }
 }

@@ -3986,7 +3986,12 @@ void QtBridgeIntegrationTest::opensParts() {
         return item.property(QStringLiteral("block")).toString();
     };
     QCOMPARE(block(1), QStringLiteral("7"));
+    // Ein Text in einem der Takte ändert daran nichts.
     window->setProperty("slot", 4 * 192 * U);
+    command("text Dämpfer nehmen");
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(block(1), QStringLiteral("7"));
+    photo("words");
     command("pause teilen");
     QCOMPARE(window->property("warning").toString(), QString());
     QCOMPARE(block(1) + block(4), QStringLiteral("34"));
