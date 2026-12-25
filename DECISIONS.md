@@ -955,6 +955,16 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Die Partitur gehört nicht zur Oberfläche. Titel, Texte, Liedtext und vorhandene Instrumentnamen ändern sich nie von selbst.
 - Neue Texte brauchen einen Eintrag, sonst schlägt `namesEveryTextInEnglish` fehl. `speaksEnglish` öffnet die Fenster und sucht deutsche Reste.
 
+## DEC-0115 · Fremde Formate über ein gemeinsames Zwischenstück
+
+- `velin-format/src/foreign` liest jedes Format in dasselbe einfache Modell (`song.rs`). Daraus entsteht MusicXML im Speicher, das der vorhandene Import liest. So gibt es nur eine Stelle, die Takte, Stimmen und Zeichen in ein Dokument verwandelt.
+- Das Format folgt aus dem Inhalt, nicht aus der Endung. Nur Band-in-a-Box hat keine Kennung und braucht die Endung. Ein `.md` ohne MuseData-Kopfzeile lehnt Vélin ab.
+- Kein fremder Code: MuseScore, TuxGuitar und Power Tab Editor stehen unter der GPL und dienten nur dazu, den Aufbau der Dateien zu verstehen.
+- Was Vélin nicht darstellt, zählt der Bericht. Beschädigte Dateien melden einen Fehler und stürzen nicht ab.
+- Die festen Prüfungen bauen ihre Dateien selbst (`editor/foreign_files.rs`). Fremde Beispiele gehören nicht ins Projekt. Der Probelauf `reads_a_folder` liest einen beliebigen Ordner.
+- Score Writer (`.scw`) fehlt: Dafür liegt weder eine Beschreibung noch eine Beispieldatei vor.
+- Nebenbei behoben: `<offset>` bei Akkordsymbolen in MusicXML, die Zahl der Durchgänge bei Klammern mit hohen Nummern und ein Absturz bei beschädigtem XML.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

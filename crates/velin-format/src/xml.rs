@@ -133,9 +133,8 @@ fn open(tag: &str) -> Result<Node, String> {
         let (name, after) = rest.split_once('=').ok_or(broken)?;
         let after = after.trim_start();
         let quote = after.chars().next().filter(|c| matches!(c, '"' | '\''));
-        let (value, after) = after[1.min(after.len())..]
-            .split_once(quote.ok_or(broken)?)
-            .ok_or(broken)?;
+        let quote = quote.ok_or(broken)?;
+        let (value, after) = after[1..].split_once(quote).ok_or(broken)?;
         node.attributes
             .push((name.trim().to_owned(), decode(value)?));
         rest = after.trim_start();

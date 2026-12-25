@@ -13,7 +13,8 @@ fn length(text: &str) -> Result<usize> {
     let (top, bottom) = text.trim().split_once('/').ok_or(wrong)?;
     let top = top.trim().parse::<i64>().map_err(|_| wrong)?;
     let bottom = bottom.trim().parse::<i64>().map_err(|_| wrong)?;
-    let sensible = 1..=TickGrid::WHOLE as i64;
+    // Ein Takt darf länger sein als eine ganze Note, auch in kleinen Schritten.
+    let sensible = 1..=TickGrid::MAX_BAR as i64;
     if !sensible.contains(&top) || !sensible.contains(&bottom) {
         return Err(wrong.into());
     }

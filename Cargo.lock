@@ -485,6 +485,7 @@ dependencies = [
  "velin-session",
  "velin-time",
  "velin-tuning",
+ "zip",
 ]
 
 [[package]]

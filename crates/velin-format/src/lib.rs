@@ -19,6 +19,7 @@
 #![warn(missing_docs)]
 
 mod error;
+pub mod foreign;
 mod journal;
 mod json;
 pub mod muse;

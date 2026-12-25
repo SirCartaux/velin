@@ -361,6 +361,7 @@ Ausdruck   ·   %1   ·   %2	Expression   ·   %1   ·   %2
 Ausdruck  /	Command  /
 Ausdruck und Navigation (/)	Expression and navigation (/)
 Ausgangszeilen danach leeren	Clear the source staves afterwards
+Ausgeblendete Noten	Hidden notes
 Ausgeblendetes bleibt über / und seine Taste erreichbar. In schmalen Fenstern fehlen einige Werkzeuge ohnehin.	Hidden tools stay available through / and their key. In narrow windows some tools are missing anyway.
 Ausprobieren	Try out
 Ausschalten	Switch off
@@ -453,6 +454,7 @@ Bilder in Rahmen	Pictures in frames
 Bilder mit 300 dpi (*.png)	Images at 300 dpi (*.png)
 Bilder ohne Datei oder Note: %1	Pictures without file or note: %1
 Bindung	Hammer-on or pull-off
+Bindungen und Rutscher ohne Ziel	Ties and slides without a target
 Bis Folgeton	Until next note
 Bis Seite	To page
 Bis an das Gedruckte verkleinern	Shrink to the printed area
@@ -486,6 +488,7 @@ Bögen	Slurs and ties
 Bögen ohne Anfang	Slurs without start
 Bögen ohne Anfang oder Ende	Slurs without start or end
 Bögen ohne Ende	Slurs without end
+Bögen ohne Ziel	Slurs without a target
 Bögen zwischen Stimmen oder Zeilen	Slurs between voices or staves
 Bögen über andere Zeilen	Slurs across other staves
 Bünde bleiben	Frets stay
@@ -671,6 +674,7 @@ Dezime darüber	Tenth above
 Die %1 enthält mehrere Töne. Lösche sie zuerst.	The %1 contains several pitches. Delete them first.
 Die %1 reicht über den Taktstrich hinaus.	The %1 reaches across the barline.
 Die %1 würde über den Taktstrich reichen.	The %1 would reach across the barline.
+Die Akkorde der Datei sind beschädigt.	The chords in the file are damaged.
 Die Ansicht fehlt.	The view is missing.
 Die Ansicht zeigt nur einfache und doppelte Vorzeichen.	The view only shows single and double accidentals.
 Die Audiodatei entsteht gerade, danach geht es weiter.	The audio file is being created, it continues after that.
@@ -679,14 +683,18 @@ Die Auswahl enthält keinen Ton, der sich ändern würde.	The selection contains
 Die Bindung braucht eine zweite Note.	This needs a second note.
 Die Bindung ist unvollständig.	The tie is incomplete.
 Die Bundzahlen passen sich an	The fret numbers adapt
+Die Datei endet mitten in den Noten.	The file ends in the middle of the notes.
 Die Datei endet zu früh.	The file ends too early.
 Die Datei enthält keine MusicXML-Partitur.	The file contains no MusicXML score.
+Die Datei enthält keine Noten.	The file contains no notes.
 Die Datei enthält keine Partitur.	The file contains no score.
+Die Datei enthält keine Spuren.	The file contains no tracks.
 Die Datei gibt %1 zwei Befehlen: %2 und %3.	The file gives %1 to two commands: %2 and %3.
 Die Datei gibt es nicht.	The file does not exist.
 Die Datei hat %1 Takte, möglich sind 1 bis %2.	The file has %1 measures, possible are 1 to %2.
 Die Datei hat mehr als %1 Takte.	The file has more than %1 measures.
 Die Datei ist beschädigt, der Ton bricht ab.	The file is damaged, the sound breaks off.
+Die Datei ist beschädigt.	The file is damaged.
 Die Datei ist leer, zu groß oder nicht lesbar.	The file is empty, too large or unreadable.
 Die Datei ist zu groß.	The file is too large.
 Die Datei ist zu tief verschachtelt.	The file is nested too deeply.
@@ -699,9 +707,11 @@ Die Einstellungen des Instruments sind zu groß.	The settings of the instrument 
 Die Elemente der Datei passen nicht zusammen.	The elements of the file do not match.
 Die Erweiterung hat nichts Brauchbares geliefert.	The extension returned nothing usable.
 Die Erweiterung lässt sich nicht entfernen.	The extension cannot be removed.
+Die Fassung dieser Guitar-Pro-Datei ist unbekannt.	The version of this Guitar Pro file is unknown.
 Die Finger stehen je Saite als 1 bis 4, T oder 0, etwa finger 032010.	Fingers are given per string as 1 to 4, T or 0, such as finger 032010.
 Die Griffübersicht steht nur einmal im Stück.	The chord overview appears only once in the piece.
 Die Griffübersicht steht schon im Stück.	The chord overview is already in the piece.
+Die Guitar-Pro-Datei ist beschädigt.	The Guitar Pro file is damaged.
 Die Klangdatei fehlt, %1 spielt mit dem Klang von Vélin	The sound file is missing, %1 plays with the Vélin sound
 Die Klavieransicht unterstützt Taktlängen bis vier Ganze.	The piano view supports measures of up to four whole notes.
 Die MEI-Datei enthält keine Partitur.	The MEI file contains no score.
@@ -764,6 +774,9 @@ Diese Erweiterung ist für eine andere Fassung von Vélin.	This extension is for
 Diese Erweiterung ist nicht eingeschaltet.	This extension is not switched on.
 Diese Fassung gibt es nicht.	There is no such version.
 Diese Fassung ist jetzt eingerichtet.	This version is now set up.
+Diese Fassung von Band-in-a-Box kennt Vélin nicht.	Vélin does not know this version of Band-in-a-Box.
+Diese Fassung von Guitar Pro kennt Vélin nicht.	Vélin does not know this version of Guitar Pro.
+Diese Fassung von Power Tab kennt Vélin nicht.	Vélin does not know this version of Power Tab.
 Diese Form endet nicht.	This form does not end.
 Diese Gabel gibt es nicht mehr.	This hairpin no longer exists.
 Diese Gabel ist nicht lesbar.	This hairpin cannot be read.
@@ -1044,6 +1057,7 @@ Eingeschaltete Befehle stehen in der Suche unter /. Jeder Aufruf ist ein Schritt
 Einschalten	Switch on
 Einschieben	Insert
 Einsetzen	Paste
+Einsätze über das Taktende hinaus	Entries beyond the end of the bar
 Einzeln	Separate
 Einzeln gewählte Noten lassen sich nicht zusammen kopieren.	Individually selected notes cannot be copied together.
 Einzelne Pausen neben Teilungen	Single rests next to tuplets
@@ -1165,6 +1179,7 @@ Fortepiano	Fortepiano
 Fortissimo	Fortissimo
 Fortlaufend	Continuous
 Freie Symbole	Free symbols
+Freie Texte	Free texts
 Freie Verhältnisse schreibst du ins Befehlsfeld, zum Beispiel 7:5.	Type free ratios into the command field, for example 7:5.
 Freier Raum über dieser Zeile     /rahmen 10	Free space above this system     /frame 10
 Freigabekopie	Shared copy
@@ -1247,6 +1262,7 @@ Gleich viele Balken	Same number of beams
 Gleiche Rhythmen zu Akkorden vereinen	Merge equal rhythms into chords
 Gleichstufig	Equal
 Glissando	Glissando
+Grafikobjekte	Graphic objects
 Griff %1	Shape %1
 Griff als Text, etwa x32010	Shape as text, such as x32010
 Griffbild	Chord diagram
@@ -1594,6 +1610,7 @@ Liedtext	Lyrics
 Liedtext aus LilyPond fügst du genauso ein, jeder Block wird eine Strophe. Der Befehl „liedtext lilypond“ kopiert den Text der gewählten Stimme in dieser Schreibweise.	Lyrics from LilyPond are pasted the same way, each block becomes a verse. The command “lyrics lilypond” copies the text of the selected voice in this notation.
 Liedtext für LilyPond kopieren	Copy lyrics for LilyPond
 Liedtext für LilyPond kopiert.	Lyrics copied for LilyPond.
+Liedtext ohne Noten	Lyrics without notes
 Liedtext und Texte	Lyrics and texts
 Liedtext unter die Noten schreiben	Write lyrics under the notes
 Linie	Line
@@ -1617,6 +1634,7 @@ Längere Pause beim Abspielen	Longer pause in playback
 Lösche zuerst die Noten und Zeichen im Auftakt.	Delete the notes and signs in the pickup first.
 Löschen	Delete
 Lösen	Detach
+Lösen gezogener Saiten	Releases of bent strings
 Lücke vor dem Takt	Gap before the measure
 Lücke vor diesem Takt     /lücke 6	Gap before this measure     /gap 6
 MEI Basic (*.mei)	MEI Basic (*.mei)
@@ -1630,6 +1648,7 @@ MIDI an %1, Stärke %2	MIDI on %1, velocity %2
 MIDI aus %1	MIDI off %1
 MIDI gespeichert.	MIDI saved.
 MIDI-Dateien mit Filmzeit werden nicht unterstützt.	MIDI files with film time are not supported.
+MIDI-Steuerdaten	MIDI control data
 MIDI-Tastatur%1	MIDI keyboard%1
 MIDI-Taste lösen	Release MIDI key
 MIDI: kein Gerät	MIDI: no device
@@ -1708,6 +1727,7 @@ Nach diesem Sprung fehlt „Zur Coda“.	There is no “To Coda” after this ju
 Nach hinten     ⌥→	Move back     ⌥→
 Nach oben	Move up
 Nach vorn     ⌥←	Move forward     ⌥←
+Nachschläge am Ende	Grace notes after the last note
 Name	Name
 Name der Datei und Kennung passen nicht.	File name and identifier do not match.
 Name der Palette	Name of the palette
@@ -1754,11 +1774,14 @@ Noch keine eingerichtet.	None set up yet.
 Nonole	Nonuplet
 Normal	Normal
 Noten	Notes
-Noten (*.velin *.musicxml *.xml *.mxl *.mscz *.mscx *.mei *.mid *.midi *.kar)	Scores (*.velin *.musicxml *.xml *.mxl *.mscz *.mscx *.mei *.mid *.midi *.kar)
+Noten (*.velin *.musicxml *.xml *.mxl *.mscz *.mscx *.mei *.mid *.midi *.kar *.gp *.gpx *.gp5 *.gp4 *.gp3 *.gtp *.ptb *.cap *.capx *.ove *.bww *.bmw *.sgu *.mgu *.md)	Scores (*.velin *.musicxml *.xml *.mxl *.mscz *.mscx *.mei *.mid *.midi *.kar *.gp *.gpx *.gp5 *.gp4 *.gp3 *.gtp *.ptb *.cap *.capx *.ove *.bww *.bmw *.sgu *.mgu *.md)
 Noten (MusicXML)	Notes (MusicXML)
+Noten auf der Nachbarzeile	Notes on the neighbouring staff
 Noten auf der anderen Klavierzeile zeigen, der Balken verbindet beide	Show notes on the other piano staff, the beam joins both
+Noten der Melodie	Notes of the melody
 Noten im Takt lassen	Keep notes in their measure
 Noten klingen beim Schreiben und Anklicken	Notes sound while writing and clicking
+Noten kürzer als eine Vierundsechzigstel	Notes shorter than a 64th
 Noten mit Vorschlägen bleiben auf ihrer Zeile.	Notes with grace notes stay on their staff.
 Noten mit diesem Schlag bleiben	Notes with this drum stay
 Noten mitnehmen	Take the notes along
@@ -1872,6 +1895,7 @@ Pausen haben keine Tonhöhe.	Rests have no pitch.
 Pausenblock hier teilen oder verbinden	Split or join multi-measure rest here
 Pausiert	Paused
 Pedal	Pedal
+Pedal und gestrichelte Linien	Pedal and dashed lines
 Pedalwechsel	Pedal change
 Pegel %1	Level %1
 Pegel von −60 bis +12 dB wählen.	Choose a level from −60 to +12 dB.
@@ -1952,6 +1976,7 @@ Return schaltet die Eingabe ein. F D S sind die Punkte 1 2 3, J K L die Punkte 4
 Rhythmische Schrägstriche	Rhythmic slashes
 Rhythmus	Rhythm
 Rhythmus oder Puls statt Tonhöhen, stumm (/rhythmus)	Rhythm or beats instead of pitches, silent (/rhythm)
+Rhythmusschläge ohne Griff	Rhythm slashes without a chord shape
 Richtung prüfen oder Gabel wenden.	Check the direction or flip the hairpin.
 Richtung und Länge	Direction and length
 Ride-Glocke	Ride bell
@@ -1960,6 +1985,7 @@ Ritardando	Ritardando
 Rot	Red
 Runde Klammern	Parentheses
 Runde Klammern um den ganzen Akkord (/einklammern)	Parentheses around the whole chord (/parentheses)
+Rutscher ohne Zielton	Slides without a target note
 Rückgängig	Undo
 Rücklauf	Release
 Rücktaste auf der Seite entfernt das Bild.	Backspace on the page removes the picture.
@@ -2099,6 +2125,7 @@ Standtom	Floor tom
 Standtom tief	Low floor tom
 Start außerhalb des Stücks.	Start outside the piece.
 Steigend	Rising
+Stichnoten	Cue notes
 Stil aus anderer Partitur …	Style from another score …
 Stil übernommen.	Style applied.
 Stimme	Voice
@@ -2114,6 +2141,7 @@ Stimmen zeigen und drucken	Show and print parts
 Stimmen über die vierte hinaus	Voices beyond the fourth
 Stimmung	Tuning
 Stimmung  %1	Tuning  %1
+Stimmung der Saiten	String tuning
 Stimmung und Kammerton	Tuning and concert pitch
 Stimmung und Kapodaster (/saiten)	Tuning and capo (/strings)
 Stopp	Stop
@@ -2201,6 +2229,7 @@ Tempo übernehmen	Use tempo
 Tempo, Systemtexte und Probenmarken auch über diesem Instrument	Tempo, system texts and rehearsal marks above this instrument too
 Tempo, Taktart, Tonart und Marken einklappen	Collapse tempo, time signature, key and marks
 Tempo, Taktart, Tonart und Marken zeigen	Show tempo, time signature, key and marks
+Tempoangaben	Tempo marks
 Tempoverlauf	Tempo change
 Tempoverlauf löschen (⌫)	Delete tempo change (⌫)
 Tenorschlüssel	Tenor clef
@@ -2273,6 +2302,7 @@ Trillerlinien als Trillerzeichen	Trill lines as trill signs
 Triole	Triplet
 Triolen und andere Teilungen	Triplets and other tuplets
 Töne ab der fünften Stimme	Pitches from the fifth voice on
+Töne außerhalb des Notenbereichs	Pitches outside the note range
 Töne bis zum nächsten Einsatz halten (/halten)	Hold pitches until the next entry (/sustain)
 Töne heißen etwa C4, %1.	Pitches are written like C4, %1.
 Töne heißen etwa E4, %1.	Pitches are written like E4, %1.
@@ -2290,8 +2320,11 @@ Umgekehrter Halbkreis, halbiert	Reversed semicircle, halved
 Umkehrung	Inversion
 Umschalt-Klick wählt bis zum letzten Einsatz einer Zeile. Ziehen verschiebt die Auswahl. R wiederholt Noten und Pausen. Artikulationen und Bögen gehen mit, Dynamik und Tempo bleiben an ihrer Position.	Shift-click selects up to the last entry of a staff. Dragging moves the selection. R repeats notes and rests. Articulations and slurs go along, dynamics and tempo stay in place.
 Unabhängige MIDI-Muster vom Typ 2 werden nicht unterstützt.	Independent MIDI patterns of type 2 are not supported.
+Unbekannte Akkorde	Unknown chords
 Unbekannte Kopfform	Unknown notehead
+Unbekannte Taktarten	Unknown time signatures
 Unbekannte Tonart	Unknown key
+Unbekannte Zeichen	Unknown signs
 Unbekannter Befehl. Beispiele sind mf, rit 90 und fermate 150%.	Unknown command. Examples are mf, rit 90 and fermata 150%.
 Unbekannter Effekt	Unknown effect
 Unbekannter Schlag	Unknown drum
@@ -2299,6 +2332,7 @@ Unbekanntes Sprungziel	Unknown jump target
 Ungerade Seiten	Odd pages
 Ungespeicherte Arbeit gefunden	Unsaved work found
 Ungültige Auswahl	Invalid selection
+Unlesbare Noten	Unreadable notes
 Unlesbare Sicherung	Unreadable backup
 Unsichtbar	Invisible
 Unten rechts wechselst du zwischen Partitur und Auszug. Beide zeigen dieselben Noten, jede Änderung gilt für beide.	At the bottom right you switch between score and part. Both show the same notes, every change applies to both.
@@ -2386,6 +2420,7 @@ Vorschlag	Grace note
 Vorschlag %1 / %2	Suggestion %1 / %2
 Vorschlag %1 übernehmen	Accept suggestion %1
 Vorschlag, eigene Töne mit /vorschlag cis d	Grace note, your own pitches with /grace c# d
+Vorschläge	Grace notes
 Vorschläge und seltene Zeichen	Grace notes and rare signs
 Vorzeichen	Accidental
 Vorzeichen %1	Accidentals %1
@@ -2408,6 +2443,7 @@ Weitere Schläge an derselben Stelle, einzeln auch mit ⇧	More hits at the same
 Weitere Sätze der MEI-Datei	Further movements of the MEI file
 Weitere Zeichen	Other signs
 Weitergeben	Passing on
+Wellenlinien	Wavy lines
 Weniger Raum (⌥ mit Pfeiltasten)	Less space (⌥ with arrow keys)
 Weniger Spalten	Fewer columns
 Werckmeister III	Werckmeister III
@@ -2503,6 +2539,7 @@ Zeichen	Sign
 Zeichen an Noten	Signs at notes
 Zeichen auf eine Höhe     /ausrichten	Align signs     /align
 Zeichen ausgeschnitten	Sign cut
+Zeichen der Capella-Schrift	Signs of the Capella font
 Zeichen der Musikschrift an die Note hängen (/symbol coda)	Attach a music symbol to the note (/symbol coda)
 Zeichen entfernen     /faulenzer aus	Remove sign     /measure repeat off
 Zeichen für die Auswahl	Signs for the selection

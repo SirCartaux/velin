@@ -13,6 +13,9 @@ mod expression;
 mod figures;
 mod files;
 mod fonts;
+#[cfg(test)]
+#[path = "editor/foreign.rs"]
+mod foreign_tests;
 mod form;
 mod frames;
 mod fret;
@@ -1267,6 +1270,14 @@ fn foreign(path: &std::path::Path, take: musicxml::Take) -> Result<(Editor, Vec<
         let mut editor = Editor::around(DocumentSession::new(loaded.document)?, None);
         editor.snapshot()?;
         return Ok((editor, Vec::new()));
+    }
+    if let Some(own) = velin_format::foreign::read(path) {
+        let own = own?;
+        let (editor, mut lines) = musicxml::import_with(&own.root, take)?;
+        // Die Tabulatur gehört hier dazu und ist kein Verlust.
+        lines.retain(|l| !l.starts_with("Tabulatur neu"));
+        lines.extend(own.lost);
+        return Ok((editor, lines));
     }
     let mut start = [0; 4];
     let read = std::io::Read::read(&mut std::fs::File::open(path)?, &mut start)?;

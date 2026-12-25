@@ -108,8 +108,32 @@ pub(super) fn read(note: &Node) -> Option<StringFret> {
     let fret = own.number::<u8>("fret")?;
     ((1..=12).contains(&string) && fret <= 36).then_some(StringFret { string, fret })
 }
+/// Leere Saiten ab der höchsten und Kapodaster aus den Angaben einer Datei.
+pub(super) fn tuning(part: &Node) -> Option<(Vec<u8>, u8)> {
+    let own = part.children.iter().flat_map(|m| m.all("attributes"));
+    let mut own = own.flat_map(|a| a.all("staff-details"));
+    let own = own.find(|d| d.child("staff-tuning").is_some())?;
+    let mut lines = Vec::new();
+    for line in own.all("staff-tuning") {
+        let step = "CDEFGAB".find(line.value("tuning-step")?.trim())?;
+        let step = [0, 2, 4, 5, 7, 9, 11].get(step)?;
+        let alter: i32 = line.number("tuning-alter").unwrap_or(0);
+        let octave: i32 = line.number("tuning-octave")?;
+        let key = u8::try_from(12 * (octave + 1) + step + alter).ok()?;
+        lines.push((line.attribute("line")?.parse::<u8>().ok()?, key));
+    }
+    // Die erste Linie liegt unten und trägt die tiefste Saite.
+    lines.sort_unstable_by(|a, b| b.cmp(a));
+    let open = lines.into_iter().map(|l| l.1).collect();
+    Some((open, own.number("capo").unwrap_or(0)))
+}
 /// Instrument mit so vielen Saiten, wie die Tabulatur Linien hat.
 pub(super) fn guess(part: &Node) -> &'static str {
+    // Auch die höchste Saite eines Basses liegt unter der h-Saite.
+    if let Some((open, _)) = tuning(part) {
+        let deep = open.iter().max().is_some_and(|k| *k <= 50);
+        return if deep { "bass-guitar" } else { "guitar-nylon" };
+    }
     let details = part.children.iter().flat_map(|m| m.all("attributes"));
     let mut details = details.flat_map(|a| a.all("staff-details"));
     match details.find_map(|d| d.number::<u8>("staff-lines").filter(|n| *n != 5)) {
@@ -225,6 +249,25 @@ pub(super) struct Wish {
     #[serde(default)]
     keep_frets: bool,
 }
+impl Wish {
+    /// Stimmung aus einer Datei. Die Töne klingen weiter wie dort.
+    pub(super) const fn tuned(staff: usize, open: Vec<u8>, capo: u8, frets: Option<u8>) -> Self {
+        Self {
+            staff,
+            open: Some(open),
+            frets,
+            capo: Some(capo),
+            fixed: None,
+            keep_frets: false,
+        }
+    }
+}
+/// Zahl der Bünde, wenn eine Datei über die üblichen hinausgeht.
+pub(super) fn reached(part: &Node) -> Option<u8> {
+    let notes = part.children.iter().flat_map(|m| m.all("note"));
+    let most = notes.filter_map(read).map(|p| p.fret).max()?;
+    (most > 22).then_some(most)
+}
 pub(super) fn tune(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
     let score = &session.document().scores[0];
     let missing = "Diese Notenzeile gibt es nicht.";
@@ -283,7 +326,10 @@ pub(super) fn tune(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
                 let high = new.open.iter().max().copied().unwrap_or(64);
                 let (low, high) = (pitch(low)?, pitch((high + new.frets).min(127))?);
                 range.extended = SoundingRange::new(low, high);
-                range.simple = SoundingRange::new(low, range.simple.high);
+                // Tief gestimmt endet auch der einfache Bereich früher.
+                let ends = range.simple.high.semitones() > high.semitones();
+                let simple = if ends { high } else { range.simple.high };
+                range.simple = SoundingRange::new(low, simple);
             }
             part.strings = Some(new);
             fit(part);

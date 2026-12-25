@@ -687,6 +687,24 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
         .map(|(i, (_, part))| (i, fret::strings(part).is_some()))
         .collect();
     for (index, playable) in wanted {
+        let staff = parts[index].first;
+        let own = root.all("part").nth(index).and_then(fret::tuning);
+        if let Some((open, capo)) = own.filter(|_| playable) {
+            let reached = fret::reached(parts[index].node);
+            let wish = fret::Wish::tuned(staff, open, capo, reached);
+            if fret::tune(&mut editor.session, &wish).is_err() {
+                lines.push("Stimmung der Saiten".to_owned());
+            }
+        }
+    }
+    let wanted: Vec<_> = {
+        let score = &editor.session.document().scores[0];
+        let all = tabs.iter().zip(&score.instruments).enumerate();
+        all.filter(|(_, (tab, _))| **tab)
+            .map(|(i, (_, part))| (i, fret::strings(part).is_some()))
+            .collect()
+    };
+    for (index, playable) in wanted {
         if playable {
             let couple = json!({"op":"ensemble","action":"couple","index":index,"tab":true});
             editor.handle(couple.to_string().as_bytes())?;
@@ -1063,6 +1081,10 @@ fn form(work: &mut Import, parts: &[Part<'_>], count: usize) -> Result<()> {
     };
     let mut wanted = Vec::new();
     for (first, last, times) in repeats {
+        // Jede Klammer braucht den Durchgang, den sie nennt.
+        let inside = endings.iter().filter(|e| (first..=last + 1).contains(&e.0));
+        let most = inside.flat_map(|e: &(usize, usize, Vec<u8>)| e.2.iter().copied());
+        let times = times.max(most.max().unwrap_or(0));
         wanted.push(json!({"op":"form","kind":"repeat","first":first,"last":last,"count":times}));
     }
     for (first, last, numbers) in endings {
@@ -1613,6 +1635,9 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     }
                 }
                 "harmony" => {
+                    let offset = node.number::<i64>("offset").unwrap_or(0);
+                    let at = usize::try_from(now as i64 + offset).unwrap_or(0);
+                    let here = ticks(at, divisions).map(|t| t + shift);
                     let slot = start + here.unwrap_or(0).min(length - 1);
                     let anchor = MarkAnchor::Position {
                         time: grid.anchor(slot)?,

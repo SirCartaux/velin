@@ -132,6 +132,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void exchangesMei();
     void speaksEnglish();
     void namesEveryTextInEnglish();
+    void readsForeignFiles();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -9425,6 +9426,54 @@ void QtBridgeIntegrationTest::changesAnyLength() {
     QCOMPARE(rhythm(), QStringLiteral("0:4 4:3 8:4 12:4"));
     QCOMPARE(window->property("rangeEnd").toInt(), 12 * 2520);
 }
+void QtBridgeIntegrationTest::readsForeignFiles() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    QVERIFY(bench.open());
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    const auto put = [&](const char* name, const QByteArray& text) {
+        const auto path = folder.filePath(QString::fromUtf8(name));
+        QFile file(path);
+        return file.open(QIODevice::WriteOnly) && file.write(text) == text.size() ? path
+                                                                                  : QString();
+    };
+    const auto read = [&](const QString& path) {
+        QVariant done;
+        QMetaObject::invokeMethod(bench.window, "openFile", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, path));
+        return done.toBool();
+    };
+    const auto title = [&] { return bench.send({{"op", "state"}})["title"].toString(); };
+    // Ein Dudelsackstück mit einem Wort, das Vélin nicht kennt, zeigt den Bericht.
+    const QByteArray pipes("Bagpipe Music Writer Gold:1.0\n"
+                           "\"Slow Air\",(T,L,0,0,Times New Roman,16,700,0,0,18,0,0,0)\n"
+                           "& sharpf sharpc 4_4 I!\ngg LA_2 wunder D_2 !I\n");
+    const auto air = put("air.bww", pipes);
+    QVERIFY(read(air));
+    QCOMPARE(title(), QStringLiteral("Slow Air"));
+    auto* report = bench.root->findChild<QObject*>(QStringLiteral("importReport"));
+    QVERIFY(report);
+    QVERIFY(report->property("informativeText")
+                .toString()
+                .contains(QStringLiteral("Unbekannte Zeichen: 1")));
+    QMetaObject::invokeMethod(report, "close");
+    // MuseData heißt wie Markdown und unterscheidet sich im Inhalt.
+    const QByteArray muse("a\nb\nc\nd\ne\nf\nMuse Tune\nI\nViolin\n$ K:1   Q:4   T:4/4   C:4\n"
+                          "G4    16        w     u\nmheavy4\n/END\n");
+    QVERIFY(read(put("tune.md", muse)));
+    QCOMPARE(title(), QStringLiteral("Muse Tune"));
+    QVERIFY(!read(put("readme.md", "# Notes\n\nG4 is a tone.\n")));
+    // Eine abgelehnte Datei lässt das offene Stück stehen.
+    QCOMPARE(title(), QStringLiteral("Muse Tune"));
+    // Ohne Fenster geht es genauso.
+    const auto out = folder.filePath(QStringLiteral("air.musicxml"));
+    const auto [code, answer, errors] = order({QStringLiteral("--export=") + out, air});
+    QCOMPARE(errors, QString());
+    QCOMPARE(code, 0);
+    QVERIFY(QFile::exists(out));
+}
+
 void QtBridgeIntegrationTest::staysWhereIEdit() {
     Bench bench;
     bench.bridge.hearSilently();

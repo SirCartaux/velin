@@ -291,7 +291,8 @@ int Batch::run(const QStringList& arguments, QTextStream& out, QTextStream& err,
     QCommandLineParser parser;
     parser.setApplicationDescription(
         QStringLiteral("Vélin ohne Fenster. Eingaben: .velin, .musicxml, .mxl, .mscz, .mscx, .mei, "
-                       ".mid und .kar.\n"
+                       ".mid, .kar, .gp, .gpx, .gp3 bis .gp5, .gtp, .ptb, .cap, .capx, .ove, "
+                       ".bww, .sgu, .mgu und .md (MuseData).\n"
                        "Ausgaben: .pdf, .svg, .png, .musicxml, .mxl, .mscz, .mscx, .mei, .mid, "
                        ".velin, .wav, .flac und "
                        ".m4a. Musikbraille: .brf."));
