@@ -6748,8 +6748,12 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         id: listing
         margins: 6; padding: 5
         popupType: Popup.Item
-        // Mindestbreite, damit kurze Listen ruhig stehen.
-        implicitWidth: Math.max(168,contentWidth+2*padding)
+        // So breit wie der längste Eintrag, kurze Listen stehen trotzdem ruhig.
+        implicitWidth: {
+            let own=168-2*padding
+            for(let i=0;i<count;++i){const item=itemAt(i);if(item)own=Math.max(own,item.implicitWidth)}
+            return Math.min(460,own+2*padding)
+        }
         implicitHeight: Math.min(contentHeight+2*padding,root.height-24)
         delegate: Command {}
         contentItem: ListView {
@@ -7132,13 +7136,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         Control {
             objectName: "hall"+channel.index
             visible: channel.strip.hall!==null
-            x: 38; y: 82; width: parent.width-48; height: 24
+            x: Math.max(38,hallName.x+hallName.implicitWidth+6); y: 82; width: parent.width-10-x; height: 24
             from: -600; to: 120; now: channel.strip.hall ?? -600; home: channel.strip.hall_home
             label: root.fill(qsTr("Hall %1"),channel.title)
             shown: value<=-600 ? qsTr("Hall aus"):root.fill(qsTr("Hall %1"),channel.decibels(Math.round(value)))
             onPicked: (amount,live)=>root.mix(channel.index,{hall:amount},live)
         }
-        Text { visible: channel.strip.hall!==null; x: 10; y: 82; height: 24; text: qsTr("Hall"); color: root.muted; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
+        Text { id: hallName; visible: channel.strip.hall!==null; x: 10; y: 82; height: 24; text: qsTr("Hall"); color: root.muted; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
         Control {
             objectName: "fader"+channel.index
             orientation: Qt.Vertical
