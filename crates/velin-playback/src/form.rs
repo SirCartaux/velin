@@ -70,6 +70,18 @@ pub struct Run {
 }
 
 impl Form {
+    /// Takte zwischen einem Stammteil um `from` und der späteren Klammer, in
+    /// der `to` liegt.
+    #[must_use]
+    pub fn leap(&self, from: usize, to: usize) -> Option<(usize, usize)> {
+        self.blocks.iter().find_map(|b| {
+            let fork = b.endings.first()?.from;
+            let mut later = b.endings.iter().skip(1);
+            let own = later.find(|e| (e.from..e.to).contains(&to))?;
+            let inside = (b.from..fork).contains(&from);
+            inside.then_some((fork, own.from))
+        })
+    }
     /// Liest den Aufbau.
     ///
     /// # Errors

@@ -343,6 +343,65 @@ pub(super) fn others(score: &Score, grid: &TickGrid<'_>, slot: usize) -> Vec<usi
     let rest = block.into_iter().flat_map(|b| b.endings.iter().skip(1));
     rest.map(|e| bounds[e.from]).collect()
 }
+/// Beginn des Stammteils, Beginn der ersten Klammer und alle Klammern.
+type Fork = (usize, usize, Vec<(usize, usize)>);
+/// Verlauf über die Klammern hinweg, in Ticks.
+pub(super) struct Ways {
+    blocks: Vec<Fork>,
+}
+impl Ways {
+    pub(super) fn read(score: &Score, grid: &TickGrid<'_>) -> Self {
+        let bounds = grid.bounds();
+        let form = Form::read(score, grid).ok();
+        let blocks = form.iter().flat_map(|f| &f.blocks);
+        let blocks = blocks.filter_map(|b| {
+            let first = b.endings.first()?.from;
+            let all = b.endings.iter().map(|e| (bounds[e.from], bounds[e.to]));
+            Some((bounds[b.from], bounds[first], all.collect()))
+        });
+        Self {
+            blocks: blocks.collect(),
+        }
+    }
+    /// Führt etwas aus dem Stammteil in eine spätere Klammer: das Ende des
+    /// Stammteils und der Beginn dieser Klammer.
+    pub(super) fn leap(&self, from: usize, to: usize) -> Option<(usize, usize)> {
+        self.blocks.iter().find_map(|(start, fork, all)| {
+            let own = all.iter().skip(1).find(|e| (e.0..e.1).contains(&to))?;
+            (*start..*fork).contains(&from).then_some((*fork, own.0))
+        })
+    }
+    /// Bis hierhin geht es ab `slot` ohne Sprung weiter.
+    pub(super) fn stop(&self, slot: usize) -> usize {
+        let stops = self.blocks.iter().filter_map(|(start, fork, all)| {
+            if (*start..*fork).contains(&slot) {
+                return all.first().map(|e| e.1);
+            }
+            let returns = all.iter().rev().skip(1);
+            let mut returns = returns.filter(|e| (e.0..e.1).contains(&slot));
+            returns.next().map(|e| e.1)
+        });
+        stops.min().unwrap_or(usize::MAX)
+    }
+    /// Ende des Stammteils um `slot` und seine weiteren Klammern.
+    pub(super) fn further(&self, slot: usize) -> Option<(usize, &[(usize, usize)])> {
+        let mut own = self.blocks.iter();
+        let own = own.find(|b| (b.0..b.1).contains(&slot))?;
+        Some((own.1, own.2.get(1..).unwrap_or(&[])))
+    }
+}
+/// Trägt je Takt ein, wohin die Musik von dort springt.
+pub(super) fn goals(score: &Score, grid: &TickGrid<'_>, bars: &mut [Bar]) {
+    let runs = Form::read(score, grid).and_then(|f| Ok((f.runs(0)?, f)));
+    let Ok((runs, form)) = runs else { return };
+    for pair in runs.windows(2) {
+        let (from, to) = (pair[0].to - 1, pair[1].from);
+        // Eine übersprungene Klammer ist kein Sprung im Notenbild.
+        if form.leap(from, to).is_none() {
+            bars[from].goal.get_or_insert(to);
+        }
+    }
+}
 /// Klammern und Sprungzeichen für Satz und Fenster.
 pub(super) fn labels(score: &Score, grid: &TickGrid<'_>) -> Vec<Value> {
     let known = entries(score, grid);

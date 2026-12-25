@@ -125,6 +125,19 @@ impl Signature {
             .collect()
     }
 }
+/// Sign that warns of a change behind a jump or at the next system: staff,
+/// glyphs, x and y. A clef and the numbers count in spaces, a signature in
+/// half spaces and relative to its clef.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Ahead(pub usize, pub String, pub f64, pub f64, pub Warning);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Warning {
+    Clef,
+    Key,
+    /// Centred around x.
+    Meter,
+}
 /// Signature of one staff and the one it replaces.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Own {
@@ -214,6 +227,15 @@ pub struct Bar {
     /// Small clefs in front of the closing barline: staff, glyph, x and y.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub turns: Vec<(usize, char, f64, i8)>,
+    /// Bar the music jumps to from here, for the warning signs.
+    #[serde(skip)]
+    pub goal: Option<usize>,
+    /// Warning signs in front of the closing barline.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ahead: Vec<Ahead>,
+    /// Room of these signs.
+    #[serde(skip)]
+    tail: f64,
     /// Staves whose empty bar carries a repeat sign instead of its rest.
     #[serde(skip)]
     pub again: Vec<usize>,
@@ -289,6 +311,8 @@ pub struct Page {
     pub bare: bool,
     /// One large meter for each group of staves.
     pub large: bool,
+    /// No warning of changes behind a jump or at the next system.
+    pub quiet: bool,
     /// Further room below the title on the first page.
     pub head: f64,
     /// Fills a page: 0 not at all, 1 between systems, 2 between staves too.
@@ -304,6 +328,7 @@ impl Default for Page {
             endless: false,
             bare: false,
             large: false,
+            quiet: false,
             head: 0.,
             spread: 0,
             most: 0.,
@@ -376,6 +401,9 @@ impl Bar {
             rules: Vec::new(),
             rule: Rule::default(),
             turns: Vec::new(),
+            goal: None,
+            ahead: Vec::new(),
+            tail: 0.,
             again: Vec::new(),
             blank: false,
         })
@@ -450,6 +478,11 @@ const SHARPS: [i8; 7] = [-4, -1, -5, -2, 1, -3, 0];
 const FLATS: [i8; 7] = [0, -3, 1, -2, 2, -1, 3];
 
 impl Bar {
+    /// Room left of the closing barline that belongs to warning signs.
+    #[must_use]
+    pub const fn tail(&self) -> f64 {
+        self.tail
+    }
     /// Printed signature as glyphs with their offset and treble position.
     /// Naturals cancel surplus signs before the new signature follows.
     pub fn signature_glyphs(&self) -> Vec<(char, f64, i8)> {
@@ -765,6 +798,8 @@ pub fn layout_page(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page
     for (head, &i) in heads.iter_mut().zip(&kept) {
         head.close = bars[last(i)].close;
         head.turns.clone_from(&bars[last(i)].turns);
+        let goal = bars[last(i)].goal;
+        head.goal = goal.map(|g| kept.partition_point(|&k| k <= g).max(1) - 1);
     }
     let own = |line: &[Vec<Entry>]| -> Vec<_> {
         let bars = kept.iter().map(|&i| line.get(i).cloned());
@@ -804,6 +839,8 @@ pub fn layout_page(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page
             }
             if k + 1 < count {
                 part.turns.clear();
+                part.ahead.clear();
+                part.tail = 0.;
                 part.right = edge(k + 1);
                 part.after = edge(k + 1);
             }
@@ -868,6 +905,12 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             bars[i].signature = bars[i].staves.iter().any(|s| s.shown);
         }
     }
+    for i in 0..bars.len() {
+        let goal = bars[i].goal.filter(|&g| !page.quiet && g < bars.len());
+        (bars[i].ahead, bars[i].tail) = goal.map_or((Vec::new(), 0.), |goal| {
+            warning(&bars[i], &bars[goal], (lines.len(), true))
+        });
+    }
     let size = if page.large { 1.9 } else { 1. };
     let meter = |b: &Bar| {
         let long = |face: &Option<String>, numerator: u16| match face {
@@ -906,6 +949,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         let lead = lead(&bars[begin]);
         let mut fine = demands[begin].fine;
         let mut used = lead + gate(&bars[begin]) + 46. + demands[begin].lead + demands[begin].width;
+        used += bars[begin].tail;
         let mut end = begin + 1;
         let more = |end: usize| match bars[end].wrap {
             _ if endless => true,
@@ -916,6 +960,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         while end < bars.len() && more(end) {
             fine |= demands[end].fine;
             used += cost(&bars[end]) + 46. + demands[end].lead + demands[end].width;
+            used += bars[end].tail;
             // Ein gewünschter Zusammenhalt staucht auf höchstens 60 %.
             let limit = match bars[end].wrap {
                 Wrap::Keep => room / 0.6,
@@ -927,6 +972,12 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
             }
             end += 1;
         }
+        // Am Zeilenende kündigt sich an, was die nächste Zeile ändert.
+        if end < bars.len() && !page.quiet && !bars[end].opens && bars[end - 1].ahead.is_empty() {
+            let own = warning(&bars[end - 1], &bars[end], (lines.len(), false));
+            (bars[end - 1].ahead, bars[end - 1].tail) = own;
+        }
+        let tails = bars[begin..end].iter().map(|b| b.tail).sum::<f64>();
         let costs: Vec<_> = (begin..end)
             .map(|i| {
                 demands[i].lead
@@ -945,7 +996,7 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         let available = if endless {
             (begin..end).map(natural).sum()
         } else {
-            room - lead - costs.iter().map(|c| c + 46.).sum::<f64>()
+            room - lead - tails - costs.iter().map(|c| c + 46.).sum::<f64>()
         };
         // Auch ruhige Takte weichen ab, sobald ein Kopf sonst anstieße.
         let ticks = (begin..end).map(|i| f64::from(bars[i].ticks)).sum::<f64>();
@@ -1003,11 +1054,14 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
                 b.columns.push((0, b.origin));
             }
             b.columns.push((b.ticks, b.origin + span));
-            x += width + costs[k];
+            x += width + costs[k] + b.tail;
             b.right = x;
             b.after = x;
             let wall = x - if b.close { GATE } else { 0. };
             b.turns.iter_mut().for_each(|t| t.2 = wall - TURN + 3.);
+            let turn = if b.turns.is_empty() { 0. } else { TURN };
+            let from = wall - turn - b.tail;
+            b.ahead.iter_mut().for_each(|a| a.2 += from);
         }
         for i in begin + 1..end {
             bars[i - 1].after = bars[i].origin;
@@ -1015,6 +1069,95 @@ fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
         begin = end;
         row += 1;
     }
+}
+/// Signs that warn of what `goal` changes against `bar`, and their room.
+/// The next bar names its clef itself, so only a jump repeats it.
+fn warning(bar: &Bar, goal: &Bar, (lines, jump): (usize, bool)) -> (Vec<Ahead>, f64) {
+    let lines = 0..lines.max(goal.staves.len()).max(1);
+    let (mut all, mut room) = (Vec::new(), 0.);
+    if jump {
+        let pairs = bar.clefs.iter().zip(&goal.clefs).enumerate();
+        for (line, (_, new)) in pairs.filter(|(_, (a, b))| a != b) {
+            let glyph = new.glyph.to_string();
+            all.push(Ahead(
+                line,
+                glyph,
+                room + 2.,
+                f64::from(new.y),
+                Warning::Clef,
+            ));
+        }
+        room += if all.is_empty() { 0. } else { TURN };
+    }
+    let mut width = 0_f64;
+    for line in lines.clone() {
+        let [old, new] = [bar, goal].map(|b| {
+            let own = b.staves.get(line).map(|s| s.now.clone());
+            own.unwrap_or_else(|| Signature::usual(b.fifths))
+        });
+        if old == new {
+            continue;
+        }
+        // Knapp gefasst: Auflösungszeichen nur, wo sonst nichts stünde.
+        let old = match new == Signature::default() {
+            true => old,
+            false => Signature::default(),
+        };
+        let sign = Bar {
+            signature: true,
+            fifths: new.fifths,
+            cancel: old.fifths,
+            free: [new.free, old.free],
+            ..common()
+        };
+        let shift = goal.clefs.get(line).map_or(0, |c| c.shift);
+        for (glyph, x, y) in sign.signature_glyphs() {
+            width = width.max(x + advance(glyph));
+            let y = f64::from(y + shift);
+            all.push(Ahead(
+                line,
+                glyph.to_string(),
+                room + x + 4.,
+                y,
+                Warning::Key,
+            ));
+        }
+    }
+    room += if width > 0. { width + 8. } else { 0. };
+    let meter = |b: &Bar| (b.numerator, b.denominator, b.classic, b.face.clone());
+    if meter(bar) != meter(goal) && goal.face.as_deref() != Some("") {
+        let digits = |text: &str| -> String {
+            let digit = |c: char| match c.to_digit(10) {
+                Some(n) => char::from_u32(0xe080 + n).unwrap_or(c),
+                None => '\u{e08c}',
+            };
+            text.chars().map(digit).collect()
+        };
+        let rows = match &goal.face {
+            Some(face) => face.split('/').map(digits).collect(),
+            None if goal.classic && goal.denominator == 2 => vec!["\u{e08b}".to_owned()],
+            None if goal.classic => vec!["\u{e08a}".to_owned()],
+            None => vec![
+                digits(&goal.numerator.to_string()),
+                digits(&goal.denominator.to_string()),
+            ],
+        };
+        let long = rows.iter().map(|r| r.chars().count()).max().unwrap_or(1);
+        let wide = 17. * long as f64;
+        for line in lines {
+            for (i, row) in rows.iter().enumerate() {
+                let y = if rows.len() == 1 {
+                    0.
+                } else {
+                    i as f64 * 2. - 1.
+                };
+                let x = room + 4. + wide / 2.;
+                all.push(Ahead(line, row.clone(), x, y, Warning::Meter));
+            }
+        }
+        room += wide + 6.;
+    }
+    (all, room)
 }
 fn common() -> Bar {
     Bar::new(0, vec![2 * EIGHTH; 4], 4, 4).expect("common time")
@@ -2352,7 +2495,7 @@ fn engrave_joined(
         rule: bar.rule,
         ..Default::default()
     };
-    let center = (bar.right - bar.origin - 19.) / (2. * SPACE) - 0.58;
+    let center = (bar.right - bar.tail - bar.origin - 19.) / (2. * SPACE) - 0.58;
     if entries.is_empty() && (bar.blank || bar.rule.tab == Some(false)) {
         plan.strings(bar);
         return Ok(plan);

@@ -50,6 +50,8 @@ pub(super) struct Paging {
     every: Option<i64>,
     /// 1 zeigt bei einem Tonartwechsel nur die neue Vorzeichnung.
     bare: Option<i64>,
+    /// 0 verzichtet auf Warnzeichen an Sprüngen und Zeilenenden.
+    ahead: Option<i64>,
     /// 1 blendet schweigende Instrumente je System aus.
     sparing: Option<i64>,
     /// 1 setzt alle Texte in Grotesk statt mit Serifen.
@@ -114,6 +116,7 @@ const SIZE: &str = "staff.size";
 const MARGIN: &str = "page.margin";
 const EVERY: &str = "number.every";
 const BARE: &str = "key.bare";
+const AHEAD: &str = "signs.ahead";
 const SPARING: &str = "staves.sparing";
 const FACE: &str = "text.face";
 const WEIGHT: &str = "line.weight";
@@ -444,6 +447,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         },
         endless: lens.endless,
         bare,
+        quiet: number(own, AHEAD, 1) == 0,
         large: number(own, LARGE, 0) == 1,
         // Neben dem Untertitel braucht der Name des Instruments eine eigene Zeile.
         head: if single && !subtitle.is_empty() {
@@ -461,6 +465,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     let state = json!({
         "width": width, "height": units(high), "right": page.right, "mm": [wide, high],
         "paper": paper.name, "size": size, "margin": margin, "every": every, "bare": u8::from(bare),
+        "ahead": number(own, AHEAD, 1).clamp(0, 1),
         "sparing": number(own, SPARING, 0), "face": face,
         "weight": number(own, WEIGHT, 100).clamp(50, 200),
         "left": edge, "outer": outer, "mirror": u8::from(mirrored),
@@ -498,6 +503,7 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             (MARGIN, wish.margin, 5..=40),
             (EVERY, wish.every, -1..=100),
             (BARE, wish.bare, 0..=1),
+            (AHEAD, wish.ahead, 0..=1),
             (SPARING, wish.sparing, 0..=1),
             (FACE, wish.face, 0..=1),
             (WEIGHT, wish.weight, 50..=200),

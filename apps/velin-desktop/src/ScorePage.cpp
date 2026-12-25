@@ -520,6 +520,32 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                         .map(symbol)
                         .translated(turn.at(2).toDouble(), y + turn.at(3).toDouble() * sp));
             }
+            // Warnzeichen vor einem Sprung oder am Zeilenende.
+            QPainterPath ahead;
+            for (const auto& item : bar[QStringLiteral("ahead")].toArray()) {
+                const auto own = item.toArray();
+                const auto kind = own.at(4).toString();
+                const bool meter = kind == QStringLiteral("meter");
+                if (own.at(0).toInt() != staff || (meter && !line.meter))
+                    continue;
+                QPainterPath symbol;
+                appendGlyph(symbol, own.at(1).toString(), 0, 0);
+                if (meter)
+                    symbol.translate(-symbol.boundingRect().center().x(), 0);
+                if (kind == QStringLiteral("clef"))
+                    symbol = QTransform::fromScale(0.67, 0.67).map(symbol);
+                const auto rows = bar[QStringLiteral("rules")].toArray().at(staff)[2].toArray();
+                const qreal gap =
+                    rows.size() > 1 ? rows.at(1).toDouble() - rows.at(0).toDouble() : 1;
+                qreal down = own.at(3).toDouble() * sp;
+                if (kind == QStringLiteral("key"))
+                    down = (own.at(3).toDouble() +
+                            (bar[QStringLiteral("clefs")].isUndefined() ? line.shift : 0)) *
+                           sp / 2 * gap;
+                ahead.addPath(symbol.translated(own.at(2).toDouble(), y + down));
+            }
+            if (!ahead.isEmpty())
+                add(named("ahead", staff, first + k), ahead);
             const auto shift = look(first + k)[QStringLiteral("shift")].toInt(line.shift);
             // Die Vorzeichnung folgt der Lage des Schlüssels.
             const auto own = bar[QStringLiteral("key_lines")].toArray();

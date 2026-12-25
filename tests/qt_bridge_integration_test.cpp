@@ -111,6 +111,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void drawsGrips();
     void picksAndDragsHeads();
     void freesHeldHeads();
+    void warnsBeforeJumps();
     void followsAsWished();
     void stampsBeats();
     void divesIntoTuplets();
@@ -7471,6 +7472,50 @@ void QtBridgeIntegrationTest::freesHeldHeads() {
     QMetaObject::invokeMethod(window, "command",
                               Q_ARG(QVariant, QStringLiteral("ton allein tiefer")));
     QCOMPARE(pitches(), QStringLiteral("4 3"));
+}
+
+void QtBridgeIntegrationTest::warnsBeforeJumps() {
+    Bench bench;
+    const int bar = 8 * E;
+    bench.send({{"op", "extend"}, {"after", 0}, {"count", 5}});
+    for (int slot = 0; slot < 6 * bar; slot += 2 * E)
+        bench.send({{"op", "insert"}, {"staff", 0}, {"slot", slot}, {"pitch", 5}, {"length", -2}});
+    bench.send({{"op", "key"}, {"text", "As-Dur"}, {"first", 2}, {"last", 5}, {"notes", "keep"}});
+    bench.send({{"op", "clef"}, {"staff", 1}, {"slot", 2 * bar}, {"text", "alt"}});
+    bench.send({{"op", "form"}, {"kind", "repeat"}, {"first", 0}, {"last", 2}});
+    bench.send(
+        {{"op", "form"}, {"kind", "volta"}, {"first", 2}, {"last", 2}, {"numbers", QJsonArray{1}}});
+    bench.send(
+        {{"op", "form"}, {"kind", "volta"}, {"first", 3}, {"last", 3}, {"numbers", QJsonArray{2}}});
+    bench.send({{"op", "span"},
+                {"staff", 0},
+                {"voice", 0},
+                {"slot", 2 * bar - 4 * E},
+                {"to", 0},
+                {"to_voice", 0},
+                {"last", 3 * bar + 2 * E}});
+    for (const auto& [slot, text] :
+         {std::pair{2 * bar - 2 * E, "ah_"}, std::pair{3 * bar + 6 * E, "neu"}})
+        bench.send({{"op", "lyrics"},
+                    {"staff", 0},
+                    {"voice", 0},
+                    {"slot", slot},
+                    {"verse", 1},
+                    {"text", QLatin1StringView(text)}});
+    QVERIFY(bench.open());
+    const auto ahead = [&](int index) {
+        const auto state =
+            bench.window->property("stateData").value<QJSValue>().toVariant().toMap();
+        return state["bars"].toList().at(index).toMap()["ahead"].toList().size();
+    };
+    // Vier Auflösungszeichen je Zeile und der Bassschlüssel unten.
+    QCOMPARE(ahead(2), 9);
+    QCOMPARE(ahead(1), 0);
+    bench.shoot("ahead");
+    QMetaObject::invokeMethod(bench.window, "send",
+                              Q_ARG(QVariant, QVariantMap({{"op", "paging"}, {"ahead", 0}})));
+    QCOMPARE(ahead(2), 0);
+    bench.shoot("quiet");
 }
 
 void QtBridgeIntegrationTest::followsAsWished() {

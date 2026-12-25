@@ -221,6 +221,7 @@ struct Placed<'a> {
 pub(super) fn arrange(
     score: &Score,
     texts: &Texts<'_>,
+    ways: &super::form::Ways,
     sheet: &mut Sheet<'_>,
     shown: &[usize],
 ) -> Result<Vec<Value>> {
@@ -269,7 +270,14 @@ pub(super) fn arrange(
                 let x = x + 5.5;
                 let half = serif(text) / 2.;
                 let y = bases[&row] + LINE * f64::from(verse - 1);
-                let next = list.get(i + 1);
+                // Hinter einer Klammer, die zurückführt, geht kein Wort weiter.
+                let stop = ways.stop(item.slot);
+                let next = list.get(i + 1).filter(|n| n.slot < stop);
+                // Von hier führt der Stammteil auch in jede weitere Klammer.
+                let (fork, further) = ways.further(item.slot).unwrap_or((0, &[]));
+                let later = |from: usize| list.iter().find(|n| n.slot >= from);
+                let last = later(item.slot + 1).is_none_or(|n| n.slot >= fork);
+                let further = if last { further } else { &[] };
                 let mut dashes = Vec::new();
                 let mut lines = Vec::new();
                 if let (true, Some(next)) = (*hyphen, next) {
@@ -288,15 +296,46 @@ pub(super) fn arrange(
                         }
                     }
                 }
+                for &(from, until) in further.iter().filter(|_| *hyphen) {
+                    // Vor der ersten Silbe der Klammer steht der Trennstrich.
+                    if let Some(own) = later(from).filter(|n| n.slot < until) {
+                        let (row, x) = sheet.at(own.slot);
+                        let half = serif(&own.syllable.text) / 2.;
+                        dashes.push((row, x + 5.5 - half - 8.));
+                    }
+                }
                 if *extend {
                     // Bis zum letzten Ton vor der nächsten Silbe oder Pause.
-                    let limit = next.map_or(usize::MAX, |n| n.slot);
-                    let (mut last, mut end) = (item.slot, item.end);
-                    for note in lanes[*voice].iter().filter(|n| n.0 > item.slot) {
-                        if note.0 != end || note.0 >= limit {
-                            break;
+                    let limit = next.map_or(stop, |n| n.slot);
+                    let held = |mut last: usize, mut end: usize, limit: usize| {
+                        let start = last;
+                        for note in lanes[*voice].iter().filter(|n| n.0 > start) {
+                            if note.0 != end || note.0 >= limit {
+                                break;
+                            }
+                            (last, end) = (note.0, note.1);
                         }
-                        (last, end) = (note.0, note.1);
+                        (last, end)
+                    };
+                    let (last, end) = held(item.slot, item.end, limit);
+                    for &(from, until) in further.iter().filter(|_| end >= fork) {
+                        let limit = later(from).map_or(usize::MAX, |n| n.slot);
+                        let until = match ways.stop(from) {
+                            usize::MAX => usize::MAX,
+                            _ => until,
+                        };
+                        let first = lanes[*voice].iter().find(|n| n.0 == from);
+                        let Some(first) = first.filter(|_| limit > from) else {
+                            continue;
+                        };
+                        let (last, _) = held(first.0, first.1, limit.min(until));
+                        let ((row, x), (stop, to)) = (sheet.at(from), sheet.at(last));
+                        for r in row..=stop {
+                            let (left, right) = sheet.edges(r);
+                            let from = if r == row { x } else { left } - 4.;
+                            let to = if r == stop { to + 11. } else { right - 2. };
+                            lines.push((r, from, to));
+                        }
                     }
                     let (stop, to) = sheet.at(last);
                     for r in row..=stop {

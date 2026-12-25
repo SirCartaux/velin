@@ -127,6 +127,9 @@ pub(crate) struct Piece<'a> {
     soft: std::collections::HashSet<ObjectId>,
     /// Partner eines Wechseltremolos, Balken und ob er folgt.
     pairs: HashMap<usize, (usize, u32, bool)>,
+    /// Aufbau und Taktgrenzen, für Bögen in eine spätere Klammer.
+    form: Option<crate::form::Form>,
+    bounds: Vec<usize>,
     last: usize,
     pauses: Vec<usize>,
     pub colors: Option<Colors>,
@@ -238,6 +241,8 @@ impl<'a> Piece<'a> {
             ties,
             homes,
             sounds,
+            form: crate::form::Form::read(score, grid).ok(),
+            bounds: grid.bounds().to_vec(),
             spans,
             channels: score
                 .instruments
@@ -330,8 +335,12 @@ impl<'a> Piece<'a> {
                 && a < b
                 && self.lane(a) == self.lane(b)
             {
+                let bar = |i: usize| self.bounds.partition_point(|b| *b <= self.sounds[i].from) - 1;
+                let leap = self.form.as_ref().and_then(|f| f.leap(bar(a), bar(b)));
+                let gap = leap.map_or(0..0, |(from, to)| self.bounds[from]..self.bounds[to]);
                 for sound in &mut self.sounds[a..b] {
-                    sound.signs.legato = true;
+                    // Dazwischen liegende Klammern klingen ohne diesen Bogen.
+                    sound.signs.legato |= !gap.contains(&sound.from);
                 }
             }
             return Ok(());

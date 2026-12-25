@@ -651,6 +651,8 @@ impl Editor {
         labels.extend(form::labels(score, &grid));
         labels.extend(expression::within(switch::labels(score, &grid)?, &shown));
         form::barlines(score, &grid, &mut bars);
+        form::goals(score, &grid, &mut bars);
+        let ways = form::Ways::read(score, &grid);
         for (mark, width) in labels.iter().filter_map(|m| Some((m, labels::needed(m)?))) {
             let place = |key: &str| mark[key].as_u64().unwrap_or(0) as usize;
             let bar = grid.locate(place("slot"))?.0;
@@ -755,11 +757,11 @@ impl Editor {
             let down = gaps.get(&(bar, row, target)).copied().unwrap_or(0);
             f64::from(down) / 1000. * velin_layout::SPACE
         };
-        let mut marks = signs.slurs(&mut sheet, lower);
+        let mut marks = signs.slurs(&mut sheet, &ways, lower);
         marks.extend(links.draw(&sheet));
         marks.extend(guitar.draw(&mut sheet));
         marks.extend(near.draw(&mut sheet));
-        marks.extend(lyrics::arrange(score, &texts, &mut sheet, &shown)?);
+        marks.extend(lyrics::arrange(score, &texts, &ways, &mut sheet, &shown)?);
         marks.extend(labels);
         let below: Vec<_> = score
             .instruments

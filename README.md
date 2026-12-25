@@ -201,6 +201,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Teilungsmenü, `Nur diesen Wert teilen` | Setzt eine Teilung in eine Teilung. |
 | Gehaltene Note mit `⌥` ziehen, `/ton allein höher`, `/ton allein tiefer` | Löst nur diesen Ton aus seiner Haltebindung und versetzt ihn. Ohne `⌥` wandert die ganze Kette. |
 | Zweite Saite, die denselben Ton greift | Der Ton klingt auf beiden Saiten, in den Noten stehen zwei Köpfe nebeneinander. Ein Bending gilt der gewählten Saite. |
+| Zwei Noten im Stammteil und in der zweiten Klammer mit `⌘` wählen, `S` | Setzt einen geteilten Bogen: ein Stück bis zum Ende des Stammteils, eines am Beginn der Klammer. |
+| Seite einrichten, `Warnzeichen` | Zeigt oder verbirgt Tonart, Taktart und Schlüssel, die ein Sprung oder die nächste Zeile ändert. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

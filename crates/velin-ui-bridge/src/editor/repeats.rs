@@ -203,7 +203,7 @@ pub(super) fn draw(marks: &mut [Value], bars: &[Bar]) {
         let bar = &bars[range.start + count.div_ceil(2) - 1];
         let split = bars.get(range.start + count / 2).is_none_or(|b| b.first);
         mark["x"] = match count {
-            1 => f64::midpoint(bar.origin - 10., bar.right),
+            1 => f64::midpoint(bar.origin - 10., bar.right - bar.tail()),
             // Am Zeilenende bleibt das Zeichen vor dem Taktstrich.
             _ if split => bar.right - 2.5 * SPACE,
             _ => bar.right,

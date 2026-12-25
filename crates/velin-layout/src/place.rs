@@ -123,6 +123,17 @@ pub struct Outline {
     pub top: f64,
     pub bottom: f64,
 }
+/// Where a slur touches a note: beside the stem or centred on the head.
+fn tip(x: f64, span: &super::Span, above: bool) -> (f64, f64) {
+    let shift = if span.up == Some(above) && above {
+        0.95
+    } else {
+        0.55
+    };
+    let edge = if above { span.top } else { span.bottom } * SPACE;
+    let y = edge + if above { -CLEAR } else { CLEAR };
+    (x + shift * SPACE, y)
+}
 impl<'a> Sheet<'a> {
     #[must_use]
     pub fn new(bars: &'a [Bar], plans: Vec<Vec<&'a Plan>>) -> Self {
@@ -491,14 +502,49 @@ impl<'a> Sheet<'a> {
                 spans.iter().filter(inside).all(|s| s.up == Some(true))
             })
         };
-        let point = |(_, x, span, _): (usize, f64, super::Span, bool)| {
-            let stem = span.up == Some(above);
-            let shift = if stem && above { 0.95 } else { 0.55 };
-            let edge = if above { span.top } else { span.bottom } * SPACE;
-            (x + shift * SPACE, edge + if above { -CLEAR } else { CLEAR })
-        };
-        let (start, mut end) = (point(a), point(b));
+        let (start, mut end) = (tip(a.1, &a.2, above), tip(b.1, &b.2, above));
         end.1 += over.map_or(0., |o| o.1);
+        self.arch(staff, (a.0, start), (b.0, end), above)
+    }
+    /// Part of a slur from a note to the barline at `wall`.
+    pub fn slur_out(&mut self, staff: usize, first: End, wall: usize) -> Vec<Arc> {
+        let Some((row, x, span)) = self.find(staff, first) else {
+            return Vec::new();
+        };
+        let above = span.up != Some(true);
+        let start = tip(x, &span, above);
+        let bar = &self.bars[self.bar(wall - 1)];
+        let end = (bar.right - bar.tail() - 4., start.1);
+        self.arch(staff, (row, start), (bar.row, end), above)
+    }
+    /// Part of a slur from the barline at `wall` to a note.
+    pub fn slur_in(&mut self, staff: usize, wall: usize, last: End) -> Vec<Arc> {
+        let Some((row, x, span)) = self.find(staff, last) else {
+            return Vec::new();
+        };
+        let above = span.up != Some(true);
+        let end = tip(x, &span, above);
+        let bar = &self.bars[self.bar(wall)];
+        let start = (bar.origin - 12., end.1);
+        self.arch(staff, (bar.row, start), (row, end), above)
+    }
+    fn find(&self, staff: usize, end: End) -> Option<(usize, f64, super::Span)> {
+        let i = self.bar(end.slot);
+        let bar = &self.bars[i];
+        let tick = end.slot - bar.start;
+        let mut spans = self.plans[staff][i].spans.iter();
+        let span = spans.find(|s| s.start as usize == tick && s.voice == end.voice)?;
+        Some((bar.row, bar.origin + span.x * SPACE, *span))
+    }
+    /// One arc for every system between both ends, clear of what it spans.
+    fn arch(
+        &mut self,
+        staff: usize,
+        a: (usize, (f64, f64)),
+        b: (usize, (f64, f64)),
+        above: bool,
+    ) -> Vec<Arc> {
+        let (start, end) = (a.1, b.1);
         let mut arcs = Vec::new();
         for row in a.0..=b.0 {
             let (left, right) = self.edges(row);

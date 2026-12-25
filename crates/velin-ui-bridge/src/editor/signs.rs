@@ -614,6 +614,7 @@ impl Signs {
     pub(super) fn slurs(
         &mut self,
         sheet: &mut Sheet<'_>,
+        ways: &super::form::Ways,
         down: impl Fn(usize, usize, usize) -> f64,
     ) -> Vec<Value> {
         let length = |s: &Slur| match (s.from, s.to) {
@@ -629,7 +630,27 @@ impl Signs {
                 continue;
             };
             let over = (other != row).then(|| (other, down(to.slot, row, other)));
-            let arcs = sheet.slur(row, from, to, over);
+            // In eine spätere Klammer führt der Bogen in zwei Teilen.
+            let leap = ways.leap(from.slot, to.slot).filter(|_| other == row);
+            let arcs = if let Some((fork, entry)) = leap {
+                // Den ersten Teil zeigt oft schon der Bogen in die erste Klammer.
+                let known = self.slurs.iter().any(|s| {
+                    let to = s.to.map(|t| t.1.slot);
+                    s.id != slur.id
+                        && s.first == slur.first
+                        && to.is_some_and(|t| t >= fork)
+                        && (to < Some(entry))
+                });
+                let mut arcs = if known {
+                    Vec::new()
+                } else {
+                    sheet.slur_out(row, from, fork)
+                };
+                arcs.extend(sheet.slur_in(row, entry, to));
+                arcs
+            } else {
+                sheet.slur(row, from, to, over)
+            };
             let arcs: Vec<_> = arcs
                 .iter()
                 .map(|a| json!([a.row, a.from.0, a.from.1, a.to.0, a.to.1, a.height]))

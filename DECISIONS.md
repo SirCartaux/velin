@@ -779,6 +779,12 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Zwei Köpfe eines Akkords dürfen auf derselben Höhe stehen, wenn sie auf zwei Saiten liegen. Alle anderen Doppelungen bleiben gesperrt.
 - Klingende Akkordsymbole zählen zur Länge des Stücks. Ohne Nachfolger füllt der letzte Akkord seinen Takt, auch wenn sonst keine Note steht.
 
+## DEC-0093 · Zeichen am Rand von Wiederholungen
+
+- Ein Bogen aus dem Stammteil in eine spätere Klammer bleibt ein Zeichen mit einer Kennung. Gezeichnet wird er in zwei Teilen. Führt schon ein Bogen von derselben Note in die erste Klammer, entfällt der doppelte erste Teil. Die Klammer dazwischen klingt ohne diesen Bogen.
+- Eine Verlängerungslinie oder ein Trennstrich aus dem Stammteil setzt sich in jeder Klammer fort, bis dort eine Silbe oder Pause steht. Hinter einer zurückführenden Klammer geht kein Wort weiter.
+- Ändern sich Schlüssel, Tonart oder Taktart an einem Sprungziel, kündigen sie sich vor dem schließenden Taktstrich an. Am Zeilenende gilt dasselbe für Tonart und Taktart der nächsten Zeile. Warnzeichen zeigen Auflösungszeichen nur, wenn die neue Vorzeichnung leer ist. Sie sind Teil des Satzbilds und nicht der Partitur.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
