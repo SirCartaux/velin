@@ -273,6 +273,12 @@ QStringList VelinBridge::partsAt(int page, qreal x, qreal y, qreal reach) const 
 QVariantMap VelinBridge::headAt(int page, qreal x, qreal y, qreal reach) const {
     return m_page ? m_page->headAt(page, {x, y}, reach) : QVariantMap();
 }
+QVariantMap VelinBridge::within(int page, qreal x, qreal y, qreal width, qreal height) const {
+    return m_page ? m_page->within(page, {x, y, width, height}) : QVariantMap();
+}
+QVariantList VelinBridge::restAt(int staff, int voice, int slot) const {
+    return m_page ? m_page->restAt(staff, voice, slot) : QVariantList();
+}
 QVariantMap VelinBridge::part(const QString& name) const {
     return m_page ? m_page->part(name) : QVariantMap();
 }

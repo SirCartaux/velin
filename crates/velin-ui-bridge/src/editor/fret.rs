@@ -548,13 +548,88 @@ pub(super) struct Shift {
     #[serde(flatten)]
     lane: Lane,
     slot: usize,
-    pitch: i32,
+    #[serde(default)]
+    pitch: Option<i32>,
     /// Saiten nach unten, negativ nach oben.
     by: i32,
+    /// Beim Ziehen genau so viele Saiten, sonst die nächste freie.
+    #[serde(default)]
+    exact: bool,
+    /// Unter gleichen Tönen dieser Kopf.
+    #[serde(default)]
+    head: Option<usize>,
+    /// Beginn des letzten Einsatzes, wenn es mehrere sind.
+    #[serde(default)]
+    last: Option<usize>,
+}
+/// Setzt die gezogenen Töne genau `by` Saiten weiter. Ohne `pitch` sind es
+/// alle Töne eines Griffs, ohne freien Platz bleibt alles, wie es ist.
+fn carry(work: &mut Work<'_>, wish: &Shift) -> Result<()> {
+    let lane = wish.lane;
+    let first = work.grid.locate(wish.slot)?.0;
+    let last = wish.last.unwrap_or(wish.slot).max(wish.slot);
+    let mut all = Vec::new();
+    for (slot, _, event) in work.spans(lane, first)? {
+        if slot < wish.slot || slot > last {
+            continue;
+        }
+        let EventKind::Chord { heads } = &event.kind else {
+            continue;
+        };
+        let bar = work.grid.locate(slot)?.0;
+        let board = Board::at(work.score, lane.staff, bar).ok_or(NONE)?;
+        let concert = work.concert(lane, slot);
+        let places = board.places(heads);
+        let named = wish.head.filter(|h| {
+            let own = heads.get(*h).map(|h| height(concert, h));
+            own.is_some() && own == wish.pitch
+        });
+        let named = named.or_else(|| {
+            let mut all = heads.iter();
+            all.position(|h| Some(height(concert, h)) == wish.pitch)
+        });
+        if wish.pitch.is_some() && named.is_none() {
+            return Err("Wähle zuerst einen Ton.".into());
+        }
+        let mut next = places.clone();
+        for (i, head) in heads.iter().enumerate() {
+            if wish.pitch.is_some() && named != Some(i) {
+                continue;
+            }
+            let sound = midi(head).ok_or("Dieser Ton liegt auf keiner Saite.")?;
+            let from = places[i].ok_or("Dieser Ton liegt auf keiner Saite.")?.0;
+            let string = i32::try_from(from)? + wish.by;
+            let string = usize::try_from(string).ok();
+            let place = string.and_then(|s| {
+                let fret = sound.checked_sub(*board.open.get(s)?)?;
+                (fret <= board.frets).then_some((s, fret))
+            });
+            next[i] = Some(place.ok_or("Auf dieser Saite gibt es den Ton nicht.")?);
+        }
+        for (i, own) in next.iter().enumerate() {
+            if own.is_some_and(|o| next[..i].iter().flatten().any(|p| p.0 == o.0)) {
+                return Err("Auf dieser Saite liegt schon ein Ton.".into());
+            }
+        }
+        for (head, place) in heads.iter().zip(next) {
+            all.extend(place.map(|p| (head.id(), p)));
+        }
+    }
+    if all.is_empty() {
+        return Err("Wähle zuerst einen Ton.".into());
+    }
+    for (head, (string, fret)) in all {
+        let chain = work.edit.chain(head);
+        hold(work, lane, &chain, string, fret)?;
+    }
+    Ok(())
 }
 pub(super) fn shift(session: &mut DocumentSession, wish: &Shift) -> Result<()> {
     let names = ("event.string", "Saite wechseln", "Change string");
     super::notes::run(session, names, |work| {
+        if wish.exact {
+            return carry(work, wish);
+        }
         let (lane, slot) = (wish.lane, wish.slot);
         let bar = work.grid.locate(slot)?.0;
         let board = Board::at(work.score, lane.staff, bar).ok_or(NONE)?;
@@ -564,7 +639,9 @@ pub(super) fn shift(session: &mut DocumentSession, wish: &Shift) -> Result<()> {
         };
         let concert = work.concert(lane, slot);
         let places = board.places(heads);
-        let own = heads.iter().position(|h| height(concert, h) == wish.pitch);
+        let own = heads
+            .iter()
+            .position(|h| Some(height(concert, h)) == wish.pitch);
         let own = own.ok_or("Wähle zuerst einen Ton.")?;
         let sound = midi(&heads[own]).ok_or("Dieser Ton liegt auf keiner Saite.")?;
         let step = wish.by.signum();

@@ -384,7 +384,18 @@ Window {
             chosenPart=next ? "mark/"+next.id:""
             return
         }
-        if(chosenPart || pickedMarks.length || picked.length>1){warning=qsTr("Wähle Noten oder einen Bereich zum Duplizieren.");return}
+        const some=picked.length ? pickedRegion():null
+        if(chosenPart || picked.length && !some){warning=qsTr("Wähle Noten oder einen Bereich zum Duplizieren.");return}
+        if(some){
+            // Einzeln Gewähltes steht danach dahinter und ist dort wieder gewählt.
+            const span=some.end-some.slot, names=[...new Set(some.only.map(o=>["note",o[0],o[1],o[2]+span].join("/")))]
+            if(!send(Object.assign({op:"block",action:"double",skip:skip},some)))return
+            writing=false
+            slot=some.only.reduce((a,o)=>o[0]===staff && o[1]===voice ? Math.min(a,o[2]):a,Infinity)<Infinity ? some.only.filter(o=>o[0]===staff && o[1]===voice).reduce((a,o)=>Math.min(a,o[2]),Infinity)+span:some.end
+            picked=names
+            keepVisible()
+            return
+        }
         const r=region(), span=r.end-r.slot, hold=block, last=rangeEnd
         if(!block && !selected && rangeEnd<=slot){warning=qsTr("Wähle eine Note oder Pause.");return}
         if(!send(Object.assign({op:"block",action:"double",skip:skipped()},r)))return
@@ -400,9 +411,14 @@ Window {
         keepVisible()
     }
     function takeBlock(action) {
-        if(picked.length>1){warning=qsTr("Einzeln gewählte Noten lassen sich nicht zusammen kopieren.");return}
+        const own=picked.length ? pickedRegion():null, names=picked
+        if(picked.length){
+            if(!own){warning=qsTr("Wähle auch Noten, dann kommt alles zusammen mit.");return}
+            if(!send(Object.assign({op:"block",action:action,skip:skip},own)))return
+            if(action==="copy")picked=names
+        }
         const hold=block, end=rangeEnd, only=skip.includes("voice"+(voice+1)) || hold ? skip:skip.concat([0,1,2,3].filter(v=>v!==voice).map(v=>"voice"+(v+1)))
-        if(!send(Object.assign({op:"block",action:action,skip:only},region())))return
+        if(!own && !send(Object.assign({op:"block",action:action,skip:only},region())))return
         if(action==="copy"){block=hold;rangeEnd=end}
         const n=stateData.clip.count
         warning=(n===1 ? qsTr("1 Einsatz"):root.fill(qsTr("%1 Einsätze"),n))+(stateData.clip.staves>1 ? root.fill(qsTr(" aus %1 Zeilen"),stateData.clip.staves):"")+(action==="copy" ? qsTr(" kopiert"):qsTr(" ausgeschnitten"))
@@ -433,7 +449,7 @@ Window {
             if(send({op:"each",list:own.map(n=>({op:"remove",id:markId(n)}))})){chosenPart="";picked=[];warning=own.length===1 ? qsTr("Zeichen ausgeschnitten"):root.fill(qsTr("%1 Zeichen ausgeschnitten"),own.length)}
             return
         }
-        if(block || skip.length || marksInside().length){takeBlock("cut");return}
+        if(block || picked.length || skip.length || marksInside().length){takeBlock("cut");return}
         if(send({op:"cut",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd),keep:true})){
             const n=stateData.clip.count
             warning=n===1?qsTr("1 Einsatz ausgeschnitten"):root.fill(qsTr("%1 Einsätze ausgeschnitten"),n)
@@ -518,7 +534,7 @@ Window {
         if(moved){leap(moved[1],["Next","End"].includes(moved[2]),!!moved[3]);return}
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
-            undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
+            undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),merge:mergeNotes,trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,muffle:muffle,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
@@ -778,10 +794,12 @@ Window {
         if(many){
             // Von außen nach innen, damit kein Ton auf einen anderen trifft.
             const own=lanesOf(true,true).filter(l=>!picked.length || !continued(l)).sort((a,b)=>down ? (a.pitch || 0)-(b.pitch || 0):(b.pitch || 0)-(a.pitch || 0))
-            if(!sendAll(own.map(l=>Object.assign({},change,l))))return
+            const small=respell ? []:gracesPicked().map(g=>Object.assign({op:"grace",steps:steps,down:down},g))
+            if(!sendAll(own.map(l=>Object.assign({},change,l)).concat(small)))return
             // Einzeln gewählte Köpfe heißen nach ihrer Höhe und ziehen mit.
             if(picked.length)picked=picked.map(renamed)
-            if(preview && picked.length)warning=velinBridge.play(Number(picked[0].split("/")[3]) || slot,1,staff)
+            if(!own.length && small.length)hearGrace(small[0])
+            else if(preview && picked.length)warning=velinBridge.play(Number(picked[0].split("/")[3]) || slot,1,staff)
             return
         }
         const single=rangeEnd<=slot
@@ -804,22 +822,31 @@ Window {
         const single=!many && rangeEnd<=slot, own=writing ? fresh:selected
         if(!many && (!own || !own.pitches.length))return null
         const head=single ? headOf(own,step):-1, pitch=single ? own.pitches[head]:null
-        const list=many ? lanesOf(true,true).filter(l=>!picked.length || !continued(l)):[{staff:staff,voice:voice,slot:own.slot,last:single ? own.slot:rangeEnd,pitch:pitch,head:single ? head:null}]
-        return list.length ? {at:0,list:list,pitch:pitch,head:head,step:step,picked:picked.slice(),end:rangeEnd,block:block,first:list.reduce((a,b)=>b.slot<a.slot ? b:a)}:null
+        const small=many ? gracesPicked().map(g=>Object.assign({grace:true},g)):[]
+        const list=many ? lanesOf(true,true).filter(l=>!picked.length || !continued(l)).concat(small):[{staff:staff,voice:voice,slot:own.slot,last:single ? own.slot:rangeEnd,pitch:pitch,head:single ? head:null}]
+        // In der Tabulatur wechselt die Zahl die Saite, ihr Ton bleibt.
+        return list.length ? {strings:list.every(l=>!l.grace && !!frame.staves[l.staff].tab),at:0,list:list,pitch:pitch,head:head,step:step,picked:picked.slice(),end:rangeEnd,block:block,first:list.reduce((a,b)=>b.slot<a.slot ? b:a)}:null
     }
     function liftTo(lift,climb) {
         if(!lift || lift.at===climb)return true
         const order=lift.list.slice().sort((a,b)=>climb<0 ? (a.pitch || 0)-(b.pitch || 0):(b.pitch || 0)-(a.pitch || 0))
-        const all=order.map(l=>Object.assign({op:"nudge",down:climb<0,steps:climb},l))
+        if(lift.strings && lift.missed===climb)return false
+        const all=lift.strings ? order.map(l=>({op:"string",exact:true,by:-climb,staff:l.staff,voice:l.voice,slot:l.slot,last:l.last,pitch:l.pitch ?? null,head:l.head ?? null})):order.map(l=>Object.assign({op:l.grace ? "grace":"nudge",down:climb<0,steps:climb},l))
         const done=send({op:"live",fresh:!lift.at,change:!climb ? null:all.length===1 ? all[0]:{op:"each",list:all}})
         // Was nicht geht, etwa zwei Töne auf einer Stufe, lässt den letzten Stand.
-        if(!done){const problem=warning,back=lift.at;lift.at=0;if(back)liftTo(lift,back);warning=problem;return false}
+        if(!done){const problem=warning,back=lift.at;lift.missed=climb;lift.at=0;if(back)liftTo(lift,back);warning=problem;return false}
         lift.at=climb
         rangeEnd=lift.end;block=lift.block
-        step=lift.pitch===null ? lift.step:lift.pitch+climb
+        step=lift.pitch===null ? lift.step:lift.pitch+(lift.strings ? 0:climb)
         if(lift.head>=0)headAt=lift.head
         picked=lift.picked.map(renamed)
-        if(preview && climb)hearTone(lift.first,lift.pitch===null ? null:step)
+        lift.missed=undefined
+        if(lift.strings){
+            const own=eventAt(lift.first.staff,lift.first.voice,lift.first.slot), place=own && own.strings ? own.strings[Math.max(0,lift.head)]:null
+            if(place)stringAt=place[0]
+        }
+        if(preview && climb && lift.first.grace)hearGrace(lift.first)
+        else if(preview && climb)hearTone(lift.first,lift.pitch===null ? null:step)
         return true
     }
     // Eine angeklickte Note klingt sofort, im Akkord nur der nächste Ton.
@@ -834,9 +861,23 @@ Window {
     function hearTone(at,pitch) {
         const own=eventAt(at.staff,at.voice,at.slot), i=own && pitch!==null ? own.pitches.indexOf(pitch):-1
         if(i<0 || frame.staves[at.staff].kit){warning=velinBridge.play(at.slot,1,at.staff);return}
-        const midi=60+12*Math.floor(pitch/7)+[0,2,4,5,7,9,11][(pitch%7+7)%7]+own.alterations[i]+(frame.staves[at.staff].sounds || 0)
+        const midi=60+12*Math.floor(pitch/7)+[0,2,4,5,7,9,11][(pitch%7+7)%7]+own.alterations[i]+(own.heard || 0)
         velinBridge.request(JSON.stringify({op:"audition",midi:[midi]}))
         warning=velinBridge.play(0,1,at.staff)
+    }
+    // Eine kleine Note klingt beim Anklicken und Ziehen ebenso wie eine große.
+    function hearGrace(g) {
+        const own=eventAt(g.staff,g.voice,g.slot), note=own ? graceOf(own,g.side,g.note):null
+        if(!preview || recording || !note || frame.staves[g.staff].kit)return
+        const midi=note[2].map((p,i)=>60+12*Math.floor(p/7)+[0,2,4,5,7,9,11][(p%7+7)%7]+note[3][i]+(own.heard || 0))
+        velinBridge.request(JSON.stringify({op:"audition",midi:g.head>=0 && g.head<midi.length ? [midi[g.head]]:midi}))
+        warning=velinBridge.play(0,1,g.staff)
+    }
+    function graceOf(e,side,number) { return (e.grace || []).filter(g=>g[0]===side)[number] || null }
+    // Gewählte Vorschläge, der letzte im Takt zuerst, damit keiner beim
+    // Entfernen seine Nummer verliert.
+    function gracesPicked() {
+        return picked.filter(n=>n.startsWith("grace/")).map(n=>n.split("/").slice(1).map(Number)).map(p=>({staff:p[0],voice:p[1],slot:p[2],side:p[3],note:p[4],head:p[5]})).sort((a,b)=>b.note-a.note || b.head-a.head)
     }
     // Ein einzeln gewählter Kopf heißt nach Höhe und Platz, die Höhe ändert sich.
     function renamed(name) {
@@ -872,7 +913,14 @@ Window {
     }
     function erase() {
         if(block){send(Object.assign({op:"block",action:"clear",skip:skip},region()));return}
-        if(picked.length){send({op:"each",list:lanesOf(false,true).map(l=>Object.assign({op:l.pitch===undefined ? "cut":"erase"},l)).concat(pickedMarks.map(n=>({op:"remove",id:markId(n)})))});return}
+        if(picked.length){
+            const own=pickedRegion(), list=gracesPicked().map(g=>Object.assign({op:"grace",remove:true},g)).concat(pickedMarks.map(n=>({op:"remove",id:markId(n)})))
+            if(own)list.push(Object.assign({op:"block",action:"clear",skip:[]},own,{ids:[]}))
+            if(list.length)send({op:"each",list:list})
+            else release()
+            return
+        }
+        if(silence && !writing){warning=qsTr("Diese Pause füllt nur eine Lücke. Schreibe eine Note hinein.");return}
         if(writing && entry==="push" && !kit){closeUp();return}
         if(fresh && rangeEnd<=slot){
             const at=fresh.slot
@@ -887,7 +935,7 @@ Window {
     readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !extensionPanel.visible && !sharePanel.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !gripPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
     function copyNotes() {
         if(loose.length){copySigns();return}
-        if(block || skip.length || marksInside().length){takeBlock("copy");return}
+        if(block || picked.length || skip.length || marksInside().length){takeBlock("copy");return}
         if(send({op:"copy",staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)})){
             const n=stateData.clip.count
             warning=n===1?qsTr("1 Einsatz kopiert"):root.fill(qsTr("%1 Einsätze kopiert"),n)
@@ -909,7 +957,8 @@ Window {
                 return
             }
             staff=top; slot=start
-            blockTo(top+rows-1,start,start+span)
+            if(stateData.clip.lanes){writing=false;pickLanes(top,start,span,stateData.clip.lanes)}
+            else blockTo(top+rows-1,start,start+span)
             keepVisible()
             return
         }
@@ -919,6 +968,61 @@ Window {
         const last=stateData.events.filter(e=>e.staff===staff && e.voice===voice && e.slot>=first && e.slot<stop).reduce((a,b)=>Math.max(a,b.slot),first)
         rangeEnd=last>first?last:-1
         keepVisible()
+    }
+    // Vereint die Zwischenablage mit dem, was schon dasteht. Passt der Rhythmus
+    // nicht dazu, kommt sie in die nächste freie Stimme.
+    function mergeNotes() {
+        const clip=stateData.clip
+        if(clip && clip.signs){pasteSigns();return}
+        const top=block ? block.from:staff, start=block ? block.slot:slot, from=voice
+        if(!send({op:"merge",staff:top,voice:voice,slot:start}))return
+        writing=false
+        const now=stateData.selection
+        if(clip.staves>1 || clip.voices>1){
+            staff=top;slot=start
+            blockTo(top+clip.staves-1,start,Math.min(stateData.end,start+clip.ticks))
+            warning=qsTr("Vereint mit dem, was schon dastand.")
+        }else{
+            staff=now.staff;voice=now.voice;slot=now.slot
+            rangeEnd=now.last>now.slot ? now.last:-1
+            warning=voice===from ? qsTr("Vereint mit dem, was schon dastand."):root.fill(qsTr("Der Rhythmus ist ein anderer, deshalb steht es in Stimme %1."),voice+1)
+        }
+        keepVisible()
+    }
+    // Verschiebt die gewählte Pause um Linienabstände oder an eine Stelle.
+    function moveRest(change) {
+        const own=silence || selected
+        if(!own || own.pitches && own.pitches.length)return false
+        if(own.full){warning=qsTr("Eine Pause für den ganzen Takt bleibt in der Mitte.");return true}
+        const at=change.target ?? slot
+        if(!send(Object.assign({op:"rest",staff:staff,voice:voice,slot:slot,length:own.length,dotted:own.dotted},change)))return true
+        slot=at
+        Qt.callLater(followValue)
+        keepVisible()
+        return true
+    }
+    // Solo: Nur diese Zeilen klingen, die übrigen treten zurück.
+    property var solo: []
+    property bool soloKey: false
+    property bool soloUsed: false
+    property real soloAt: 0
+    property bool soloStale: false
+    readonly property string cast: frame.staves.map(s=>s.id).join("/")
+    onCastChanged: if(solo.length)hearOnly([])
+    function hearOnly(list) {
+        const next=list.slice().sort((a,b)=>a-b)
+        if(next.join()===solo.join())return
+        solo=next
+        warning=next.length ? root.fill(qsTr("Solo: %1   ·   ⎋ alles hören"),next.map(lineName).join(", ")):qsTr("Alle Zeilen klingen wieder.")
+        // Beim Spielen geht es an derselben Stelle mit den neuen Zeilen weiter.
+        if(playing && !paused && !recording){
+            const at=Math.floor(playingAt), text=warning, from=playedFrom
+            velinBridge.stop()
+            startAt(at,0,playedStop)
+            if(!warning){warning=text;playedFrom=from}
+            else {playing=false;playingSlot=-1}
+        }
+        else soloStale=paused
     }
     function extendSelection(direction) {
         if(!selected)return
@@ -1004,9 +1108,9 @@ Window {
     property int voice: 0
     property int slot: 0
     property int rangeEnd: -1
-    onSlotChanged: {rangeEnd=-1;release()}
-    onStaffChanged: {rangeEnd=-1;release()}
-    onVoiceChanged: {headAt=-1;rangeEnd=-1;release()}
+    onSlotChanged: {rangeEnd=-1;release();Qt.callLater(followValue)}
+    onStaffChanged: {rangeEnd=-1;release();Qt.callLater(followValue)}
+    onVoiceChanged: {headAt=-1;rangeEnd=-1;release();Qt.callLater(followValue)}
     // Bereich über mehrere Zeilen mit Beginn und ausgeschlossenem Ende.
     property var block: null
     // Einzeln gewählte Noten „note/Zeile/Stimme/Einsatz“ und Zeichen „mark/…“.
@@ -1025,7 +1129,8 @@ Window {
     function lanesOf(sounding,heads) {
         if(picked.length){
             const all=picked.filter(n=>n.startsWith("note/")).map(n=>n.split("/").slice(1).map(Number)).filter(p=>!sounding || (eventAt(p[0],p[1],p[2]) || {pitches:[]}).pitches.length)
-            const own=heads ? all:all.filter((p,i)=>all.findIndex(q=>q[0]===p[0] && q[1]===p[1] && q[2]===p[2])===i)
+            const seen=new Set(), first=p=>{const key=p.slice(0,3).join("/");if(seen.has(key))return false;seen.add(key);return true}
+            const own=heads ? all:all.filter(first)
             return own.map(p=>Object.assign({staff:p[0],voice:p[1],slot:p[2],last:p[2]},heads && p.length>3 ? {pitch:p[3],head:p[4] ?? null}:{}))
         }
         if(!block)return [{staff:staff,voice:voice,slot:slot,last:Math.max(slot,rangeEnd)}]
@@ -1038,6 +1143,53 @@ Window {
         }
         return Object.values(found)
     }
+    // Einzeln Gewähltes als Bereich mit genau diesen Köpfen für den Kern.
+    function pickedRegion() {
+        const own=picked.filter(n=>n.startsWith("note/")).map(n=>n.split("/").slice(1).map(Number))
+        if(!own.length)return null
+        const lines=own.map(p=>p[0]), ends=own.map(p=>{const e=eventAt(p[0],p[1],p[2]);return p[2]+(e ? e.ticks:grain)})
+        return {staff:lines.reduce((a,b)=>Math.min(a,b)),to:lines.reduce((a,b)=>Math.max(a,b)),slot:own.map(p=>p[2]).reduce((a,b)=>Math.min(a,b)),end:ends.reduce((a,b)=>Math.max(a,b)),
+            only:own.map(p=>p.length>4 ? [p[0],p[1],p[2],p[4]]:p.slice(0,3)),ids:pickedMarks.filter(n=>n.startsWith("mark/")).map(markId)}
+    }
+    // Alles in diesen Zeilen und Stimmen der Zwischenablage, einzeln gewählt.
+    function pickLanes(top,start,span,lanes) {
+        const own=new Set(lanes.map(l=>(top+l[0])+"/"+l[1]))
+        picked=stateData.events.filter(e=>e.slot>=start && e.slot<start+span && e.pitches.length && own.has(e.staff+"/"+e.voice)).map(e=>["note",e.staff,e.voice,e.slot].join("/"))
+    }
+    // Name einer gezeichneten Pause in der Auswahl, auch ohne eigenen Einsatz.
+    function restName(l,v,t,length,dots) { return (eventAt(l,v,t) ? ["note",l,v,t]:["rest",l,v,t,length,dots]).join("/") }
+    /// Gezeichnete Pause an der gewählten Stelle, die kein eigener Einsatz ist.
+    property var silence: null
+    function seekRest() {
+        const own=proof || selected || slot>=stateData.end ? []:velinBridge.restAt(staff,voice,slot)
+        const next=own.length ? Object.assign({staff:staff,voice:voice,slot:slot},restValue(slot,own[0],own[1])):null
+        if(JSON.stringify(next)!==JSON.stringify(silence))silence=next
+    }
+    // Eine Pause für den ganzen Takt dauert, was der Takt dauert.
+    function restValue(t,length,dots) {
+        const bar=stateData.bars[barOf(t)], size=(l,d)=>whole*(2-Math.pow(2,-d))*Math.pow(2,l)
+        if(length===0 && !dots && bar && t===bar.start && bar.ticks!==whole)
+            for(let l=2;l>=-6;--l)for(let d=2;d>=0;--d)if(size(l,d)===bar.ticks)return {length:l,dotted:d,full:true}
+        return {length:length,dotted:dots,full:false}
+    }
+    // Der Notenwert oben folgt dem zuletzt Gewählten, auch einer Pause. Ein
+    // leerer Takt ändert ihn erst, wenn seine Pause selbst angeklickt wird.
+    function followValue(hit) {
+        seekRest()
+        if(writing || block || chosenPart)return
+        let own=silence && silence.full && hit!==true ? null:silence || selected
+        if(picked.length){
+            const p=picked[picked.length-1].split("/"), n=p.slice(1).map(Number)
+            if(p[0]==="rest")own=restValue(n[2],n[3],n[4])
+            else if(p[0]==="note")own=eventAt(n[0],n[1],n[2])
+            else if(p[0]==="grace"){const e=eventAt(n[0],n[1],n[2]), g=e ? graceOf(e,n[3],n[4]):null;own=g ? {length:g[1],dotted:0}:null}
+            else own=null
+        }
+        if(!own)return
+        length=own.length
+        dotted=Math.min(2,own.dotted)
+    }
+    onPickedChanged: Qt.callLater(followValue)
     // Schickt viele Änderungen als einen Schritt, die Auswahl bleibt.
     function sendAll(list) {
         if(!list.length){warning=qsTr("In der Auswahl passt nichts dazu.");return false}
@@ -1116,9 +1268,16 @@ Window {
             return all
         }
         if(block)return [0,1,2,3].filter(v=>!skip.includes("voice"+(v+1))).reduce((all,v)=>{for(let l=block.from;l<=block.to;++l)all.push([l,v,block.slot,block.end,127,-1]);return all},[])
-        if(picked.length)return picked.filter(n=>n.startsWith("note/")).map(n=>n.split("/").slice(1).map(Number)).map(p=>{const e=eventAt(p[0],p[1],p[2]);return e && p.length>4 && p[4]<e.pitches.length ? glowOf(p[0],p[1],e,p[4]):[p[0],p[1],p[2],p[2]+1,127,-1]})
+        if(picked.length)return picked.filter(n=>/^(note|rest|grace)\//.test(n)).map(n=>({kind:n[0],p:n.split("/").slice(1).map(Number)})).map(o=>{
+            const p=o.p, e=o.kind==="r" ? null:eventAt(p[0],p[1],p[2])
+            if(o.kind==="g"){
+                const g=e ? graceOf(e,p[3],p[4]):null
+                return [p[0],p[1],p[2],p[2]+1,g && p[5]>=0 && p[5]<g[2].length ? middleOf(p[0],barOf(p[2]))-g[2][p[5]]:127,-1,p[3],p[4]]
+            }
+            return o.kind==="n" && e && p.length>4 && p[4]<e.pitches.length ? glowOf(p[0],p[1],e,p[4]):[p[0],p[1],p[2],p[2]+1,127,-1]
+        })
         if(rangeEnd>slot)return [[staff,voice,slot,rangeEnd+1,127,-1]]
-        return selected ? [glowOf(staff,voice,selected,chosenHead)]:[]
+        return selected ? [glowOf(staff,voice,selected,chosenHead)]:silence ? [[staff,voice,slot,slot+1,127,-1]]:[]
     }
     readonly property var chosenParts: !marksShown || inlineEdit.visible || textEntry.visible ? []:chosenPart ? [chosenPart]:picked.length ? pickedMarks:insideParts
     readonly property color glow: velinBridge.tint(darkPaper,strong)
@@ -1230,6 +1389,7 @@ Window {
     property bool paused: false
     property int playingSlot: -1
     property int playedFrom: 0
+    property var playedStop: null
     property real playingAt: 0
     property real speed: 1
     // Schleife, Klick und Einzähler gelten nur beim Hören.
@@ -1410,11 +1570,18 @@ Window {
     }
     // Spielt nach der Pause genau dort weiter, wo sie den Klang anhielt.
     function resume() {
-        if(paused && velinBridge.pause(false))paused=false
+        if(paused && soloStale){
+            const at=Math.floor(playingAt)
+            stopPlayback()
+            startAt(at,0,playedStop)
+        }
+        else if(paused && velinBridge.pause(false))paused=false
         else play(false)
     }
     function startAt(start,count,stop) {
-        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:count,stop:stop}))
+        playedStop=stop
+        soloStale=false
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:count,stop:stop,solo:solo}))
         warning=velinBridge.play(start,speed,-1)
         if(!warning){playedFrom=start;playingSlot=start;playingAt=start;playing=true;keepVisible()}
     }
@@ -1818,6 +1985,11 @@ Window {
     // Neue Dauer für alles Gewählte. Was im Weg steht, weicht. Der Wert gilt
     // danach auch beim Schreiben. `n` oder `dots` ohne Angabe bleiben je Note.
     function resizeTo(n,dots) {
+        const small=gracesPicked()
+        if(small.length && n!==null){
+            const done=sendAll(small.map(g=>Object.assign({op:"grace",length:Math.max(-6,Math.min(0,n))},g)))
+            if(!done || !lanes(true).length)return done
+        }
         const wide=many || rangeEnd>slot, size=(l,d)=>whole*(2-Math.pow(2,-d))*Math.pow(2,l), list=[], ends={}
         const own=wide ? lanes(true).reduce((all,l)=>all.concat(stateData.events.filter(e=>e.staff===l.staff && e.voice===l.voice && e.pitches.length && e.slot>=l.slot && e.slot<=l.last)),[]):[selected]
         for(const e of own){
@@ -1837,7 +2009,11 @@ Window {
     }
     function toggleDot(count){
         const n=count || 1
-        if(!writing && (selected || many))resizeTo(null,(selected || {dotted:0}).dotted===n ? 0:n)
+        if(!writing && (selected || many)){
+            // Bei mehreren gehen die Punkte erst weg, wenn alle sie haben.
+            const own=many ? lanes(true).reduce((all,l)=>all.concat(stateData.events.filter(e=>e.staff===l.staff && e.voice===l.voice && e.pitches.length && e.slot>=l.slot && e.slot<=l.last)),[]):[selected]
+            resizeTo(null,own.length && own.every(e=>e.dotted===n) ? 0:n)
+        }
         else if(length-n< -6)warning=qsTr("Punkte unter einer Vierundsechzigstel gibt es nicht.")
         else {writing=true;triplet=false;dotted=dotted===n ? 0:n;warning=""}
     }
@@ -2283,7 +2459,7 @@ Window {
     property var pressedKeys: ({slot:-1,keys:[]})
     readonly property var soundingKeys: {
         if(!pianoShown || !selected || !selected.pitches.length)return []
-        const by=[0,2,4,5,7,9,11], more=frame.staves[selected.staff].sounds || 0
+        const by=[0,2,4,5,7,9,11], more=selected.heard || 0
         return selected.pitches.map((p,i)=>60+12*Math.floor(p/7)+by[(p%7+7)%7]+selected.alterations[i]+more)
     }
     function pressKey(key,join) {
@@ -2537,7 +2713,7 @@ Window {
     property bool companion: false
     readonly property string workPath: stateData.path || ""
     // Zuletzt geöffnete Dateien gelten für alle Fenster.
-    onActiveChanged: if(active && ready){systemStrong=velinBridge.systemContrast();const own=velinBridge.settings().recent;if(own)recent=own}
+    onActiveChanged: if(!active)soloKey=false;else if(ready){systemStrong=velinBridge.systemContrast();const own=velinBridge.settings().recent;if(own)recent=own}
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning=qsTr("Hier lässt sich kein weiteres Fenster öffnen.")
     }
@@ -2695,7 +2871,8 @@ Window {
     Shortcut { enabled: root.scoreKeys && root.keeps("cut"); sequences: [StandardKey.Cut]; onActivated: root.cutNotes() }
     Shortcut { enabled: root.scoreKeys && root.keeps("duplicate"); sequences: ["Ctrl+D"]; onActivated: root.doubleUp() }
     Shortcut { enabled: root.scoreKeys && root.keeps("paste"); sequences: [StandardKey.Paste]; onActivated: root.pasteNotes(0) }
-    Shortcut { enabled: root.scoreKeys && root.keeps("trade"); sequence: "Ctrl+Shift+V"; onActivated: root.tradeNotes() }
+    Shortcut { enabled: root.scoreKeys && root.keeps("merge"); sequence: "Ctrl+Shift+V"; onActivated: root.mergeNotes() }
+    Shortcut { enabled: root.scoreKeys && root.keeps("trade"); sequence: "Ctrl+Alt+V"; onActivated: root.tradeNotes() }
     Shortcut { enabled: root.scoreKeys && root.keeps("trim"); sequence: "Ctrl+Shift+X"; onActivated: root.trimTime() }
     Shortcut { enabled: root.scoreKeys && root.keeps("text"); sequence: "Ctrl+T"; onActivated: root.editText("text") }
     Shortcut { enabled: root.scoreKeys && root.keeps("systemText"); sequence: "Ctrl+Alt+T"; onActivated: root.editText("score") }
@@ -6590,7 +6767,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             if(send({op:"respell",staff:staff,voice:voice,slot:slot,last:Math.max(slot,end),flats:spelled[1]!=="kreuz"})){if(end>slot)rangeEnd=end;commands.close()}
             return
         }
-        const act={tauschen:tradeNotes,"zeit entfernen":trimTime,wo:tellPlace,ort:tellPlace}[input]
+        const act={vereinen:mergeNotes,tauschen:tradeNotes,"alles hören":()=>hearOnly([]),"zeit entfernen":trimTime,wo:tellPlace,ort:tellPlace}[input]
         if(act){commands.close();Qt.callLater(act);return}
         const tool=phraseCommand(input)
         if(tool!==null){
@@ -7959,8 +8136,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Text {text:root.stateData.clip?root.fill(qsTr("Zwischenablage   ·   %1 kopiert"),root.stateData.clip.count):qsTr("Zwischenablage");color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Row {
-                Tool {sign:"cut";text:qsTr("Ausschneiden");hint:qsTr("Auswahl ausschneiden (⌘X)");enabled:!!root.selected || root.loose.length>0;onClicked:root.cutNotes()}
-                Tool {sign:"copy";text:qsTr("Kopieren");hint:qsTr("Noten oder gewählte Zeichen kopieren (⌘C)");enabled:!!root.selected || root.loose.length>0;onClicked:root.copyNotes()}
+                Tool {sign:"cut";text:qsTr("Ausschneiden");hint:qsTr("Auswahl ausschneiden (⌘X)");enabled:!!root.selected || root.picked.length>0 || root.loose.length>0;onClicked:root.cutNotes()}
+                Tool {sign:"copy";text:qsTr("Kopieren");hint:qsTr("Noten oder gewählte Zeichen kopieren (⌘C)");enabled:!!root.selected || root.picked.length>0 || root.loose.length>0;onClicked:root.copyNotes()}
                 Tool {sign:"paste";text:qsTr("Einsetzen");hint:qsTr("An der gewählten Note einsetzen (⌘V)");enabled:!!root.stateData.clip;onClicked:root.pasteNotes(0)}
             }
             Row {
@@ -8038,17 +8215,18 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Row {
                 visible:!!root.stateData.clip
+                Tool {objectName:"mergeButton";text:qsTr("Vereinen");hint:qsTr("Zu den Noten dazusetzen, bei anderem Rhythmus in die nächste freie Stimme (⇧⌘V)");onClicked:root.mergeNotes()}
                 Tool {text:qsTr("Halb einsetzen");onClicked:root.pasteNotes(-1)}
                 Tool {text:qsTr("Doppelt einsetzen");onClicked:root.pasteNotes(1)}
             }
             Row {
                 enabled:!!root.selected
-                Tool {objectName:"tradeButton";visible:!!root.stateData.clip;sign:"swap"; both:true; text:qsTr("Tauschen");hint:qsTr("Auswahl gegen die gleich lange Zwischenablage tauschen (⇧⌘V)");onClicked:root.tradeNotes()}
+                Tool {objectName:"tradeButton";visible:!!root.stateData.clip;sign:"swap"; both:true; text:qsTr("Tauschen");hint:qsTr("Auswahl gegen die gleich lange Zwischenablage tauschen (⌥⌘V)");onClicked:root.tradeNotes()}
                 Tool {objectName:"trimButton";sign:"trim"; both:true; text:qsTr("Zeit entfernen");hint:qsTr("Diese Zeit aus allen Zeilen schneiden, der Rest des Takts rückt vor (⇧⌘X)");onClicked:root.trimTime()}
             }
             Text {
                 width:265; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13
-                text:qsTr("Umschalt-Klick wählt bis zum letzten Einsatz einer Zeile. Ziehen verschiebt die Auswahl. R wiederholt Noten und Pausen. Artikulationen und Bögen gehen mit, Dynamik und Tempo bleiben an ihrer Position.")
+                text:qsTr("Ziehen neben den Noten spannt ein Auswahlrechteck auf. Umschalt-Klick wählt bis zum letzten Einsatz einer Zeile. Ziehen an einer Note verschiebt die Auswahl. R wiederholt Noten und Pausen. Artikulationen und Bögen gehen mit, Dynamik und Tempo bleiben an ihrer Position.")
             }
         }
         }
@@ -9004,6 +9182,12 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         focus: true
         ScrollBar.vertical: ScrollBar {}
         ScrollBar.horizontal: ScrollBar {}
+        Keys.onReleased: function(event) {
+            if(event.key!==Qt.Key_S || event.isAutoRepeat || !root.soloKey)return
+            root.soloKey=false
+            event.accepted=true
+            if(!root.soloUsed && Date.now()-root.soloAt<450)root.sign("bogen")
+        }
         Keys.onPressed: function(event) {
             const key = event.key
             if(root.snip){event.accepted=root.snipKey(event);return}
@@ -9045,13 +9229,17 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
             else if(key===Qt.Key_Escape && root.recording)root.finishTake()
             else if(key===Qt.Key_Escape && root.takeShown)root.take=null
+            else if(key===Qt.Key_Escape && root.solo.length)root.hearOnly([])
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
             else if((key===Qt.Key_Return || key===Qt.Key_Enter) && root.playing)root.stopAndSelect()
             else if(key===Qt.Key_W && !event.isAutoRepeat)root.tellPlace()
             else if (key===Qt.Key_Slash) commands.open()
             else if ((event.modifiers & Qt.ShiftModifier) && [Qt.Key_S,Qt.Key_N,Qt.Key_V,Qt.Key_O].includes(key))
                 root.sign({[Qt.Key_S]:"staccato",[Qt.Key_N]:"tenuto",[Qt.Key_V]:"accent",[Qt.Key_O]:"marcato"}[key])
-            else if (key===Qt.Key_S && !event.isAutoRepeat) root.sign("bogen")
+            else if (key===Qt.Key_S){
+                // Kurz gedrückt ein Bogen, gehalten und gezogen das Solo.
+                if(!event.isAutoRepeat){root.soloKey=true;root.soloUsed=false;root.soloAt=Date.now()}
+            }
             else if (key===Qt.Key_N && !event.isAutoRepeat) root.writing=!root.writing
             else if (key===Qt.Key_Escape && (root.waiting.length || root.waitingKeys.length)) root.forget()
             else if (key===Qt.Key_Backspace && root.waiting.length) root.waiting=root.waiting.slice(0,-1)
@@ -9075,7 +9263,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if (key===Qt.Key_Left) root.navigate(-1)
             else if (key===Qt.Key_Right) root.navigate(1)
             else if (key===Qt.Key_Up || key===Qt.Key_Down) {
-                if(event.modifiers & Qt.ShiftModifier) root.moveNote(key===Qt.Key_Up ? 1:-1)
+                if(!root.writing && !root.many && root.rangeEnd<=root.slot && (root.silence || root.selected && !root.selected.pitches.length) && event.modifiers & Qt.ShiftModifier)root.moveRest({by:key===Qt.Key_Up ? 1:-1})
+                else if(event.modifiers & Qt.ShiftModifier) root.moveNote(key===Qt.Key_Up ? 1:-1)
                 else if(root.many || (root.writing ? !!root.signed:root.chosenPitch!==null))root.nudge(key===Qt.Key_Down)
                 else root.selectLine(root.staff+(key===Qt.Key_Up ? -1:1))
             }
@@ -9228,7 +9417,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Rectangle {
                 objectName: "placeCursor"
-                visible: root.marksShown && !root.chosenPart && root.slot<root.stateData.end && (root.writing || !root.many && root.rangeEnd<=root.slot && (!root.selected || root.lookOf("hidden")))
+                visible: root.marksShown && !root.chosenPart && root.slot<root.stateData.end && (root.writing || !root.many && root.rangeEnd<=root.slot && (!root.selected && !root.silence || root.lookOf("hidden")))
                 x: (sheet.xPos(root.slot)-6)*sheet.unit
                 readonly property real half: root.reachOf(root.staff,root.slot)
                 y: (sheet.yPos(root.slot,root.staff+(root.selected ? root.lookOf("staff"):0))-half)*sheet.unit
@@ -9317,6 +9506,122 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     y: (sheet.yPos(root.slot,root.staff)+(root.middleOf(root.staff,root.barOf(root.slot))-modelData.pitch)*(14/3)*root.ruleOf(root.staff,root.barOf(root.slot)).gap)*sheet.unit-baselineOffset
                 }
             }
+            // Alles, was ein Rechteck des Blatts berührt, als Namen der Auswahl.
+            function namesIn(box) {
+                const names=[], heads={}
+                const last=Math.min(root.pages-1,pageOf(box.x+box.width,box.y+box.height)), first=Math.max(0,pageOf(box.x,box.y))
+                for(let page=first;page<=last;++page){
+                    const own=velinBridge.within(page,(box.x-pageLeft(page))/unit,(box.y-pageTop(page))/unit,box.width/unit,box.height/unit)
+                    for(const n of own.notes){
+                        const key=n.slice(0,3).join("/")
+                        if(!heads[key])heads[key]={at:n,own:[]}
+                        heads[key].own.push([n[3],n[4]])
+                    }
+                    for(const r of own.rests)names.push(root.restName(...r))
+                    for(const g of own.graces){
+                        const e=root.eventAt(g[0],g[1],g[2]), note=e ? root.graceOf(e,g[3],g[4]):null
+                        if(note)names.push(["grace",g[0],g[1],g[2],g[3],g[4],Math.max(0,note[2].indexOf(root.middleOf(g[0],root.barOf(g[2]))-g[5]))].join("/"))
+                    }
+                    for(const p of own.parts)if(/^(mark|sign)\//.test(p) && !names.includes(p))names.push(p)
+                }
+                const all=Object.values(heads).map(h=>{
+                    const e=root.eventAt(h.at[0],h.at[1],h.at[2])
+                    if(!e)return []
+                    const hit=e.pitches.map((p,i)=>i).filter(i=>h.own.some(o=>root.stepOf(e,i)===o[0] && Math.max(0,root.rankOf(e,i))===o[1]))
+                    return e.pitches.length<2 || !hit.length || hit.length===e.pitches.length ? [["note",e.staff,e.voice,e.slot].join("/")]:hit.map(i=>root.noteName(e.staff,e.voice,e.slot,i))
+                }).reduce((a,b)=>a.concat(b),[])
+                const at=n=>{const p=n.split("/");return Number(p[3]) || 0}
+                return names.filter(n=>/^(mark|sign)\//.test(n)).concat(names.filter(n=>!/^(mark|sign)\//.test(n)).concat(all).sort((a,b)=>at(a)-at(b)))
+            }
+            // Pause oder kleine Note genau unter dem Zeiger.
+            function smallNear(px,py) {
+                const page=pageOf(px,py), own=velinBridge.within(page,(px-pageLeft(page))/unit-2,(py-pageTop(page))/unit-2,4,4)
+                if(own.graces.length){
+                    const g=own.graces[0], e=root.eventAt(g[0],g[1],g[2]), note=e ? root.graceOf(e,g[3],g[4]):null
+                    if(note)return {grace:{staff:g[0],voice:g[1],slot:g[2],side:g[3],note:g[4],head:Math.max(0,note[2].indexOf(root.middleOf(g[0],root.barOf(g[2]))-g[5]))}}
+                }
+                if(own.rests.length && !own.notes.length)return {rest:own.rests[0]}
+                return {any:own.notes.length>0}
+            }
+            // Zeilen, die ein Rechteck berührt, für das Solo.
+            function linesIn(box) {
+                const found=[], first=Math.max(0,pageOf(box.x,box.y)), last=pageOf(box.x+box.width,box.y+box.height)
+                for(let row=0;row<root.systems.length;++row){
+                    const place=root.placeOf(row)
+                    if(place.page<first || place.page>last)continue
+                    const top=(box.y-pageTop(place.page))/unit, bottom=top+box.height/unit
+                    place.lines.forEach((y,l)=>{if(!place.hidden.includes(l) && !found.includes(l) && y+20>top && y-20<bottom)found.push(l)})
+                }
+                return found
+            }
+            // Auswahlrechteck in Bildpunkten des Blatts.
+            property var band: null
+            property var bandHeld: []
+            function stretch(x,y) {
+                const from=band.from
+                const box={x:Math.min(from.x,x),y:Math.min(from.y,y),width:Math.abs(x-from.x),height:Math.abs(y-from.y)}
+                band=Object.assign({},band,box)
+                if(band.solo){
+                    const lines=linesIn(box)
+                    if(lines.join()!==(band.lines || []).join())band=Object.assign({},band,{lines:lines})
+                    return
+                }
+                const names=namesIn(box), next=bandHeld.concat(names.filter(n=>!bandHeld.includes(n)))
+                if(next.join()!==root.picked.join())root.picked=next
+            }
+            Rectangle {
+                id: bandBox
+                objectName: "selectionBand"
+                property var last: ({x:0,y:0,width:0,height:0,solo:false})
+                readonly property color hue: last.solo ? "#e5484d":"#4aa8ff"
+                Connections { target: sheet; function onBandChanged() { if(sheet.band)bandBox.last=sheet.band } }
+                z: 4
+                x: last.x; y: last.y; width: last.width; height: last.height
+                visible: opacity>0
+                opacity: sheet.band ? 1:0
+                Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:140; easing.type: Easing.OutCubic } }
+                radius: 6
+                color: Qt.alpha(hue,0.13)
+                border.color: Qt.alpha(hue,0.9); border.width: 1.5
+                // Ein weicher Rand hebt es vom Papier ab.
+                Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 9; color: "transparent"; border.width: 3; border.color: Qt.alpha(bandBox.hue,0.18) }
+            }
+            // Beim Solo treten die übrigen Zeilen zurück. Die Streifen bleiben
+            // danach unsichtbar stehen, damit sie auch weich verschwinden.
+            readonly property var loud: band && band.solo && band.lines.length ? band.lines:root.solo
+            property bool soloSeen: false
+            onLoudChanged: if(loud.length)soloSeen=true
+            Repeater {
+                model: sheet.soloSeen ? root.systems.length:0
+                delegate: Repeater {
+                    id: veil
+                    required property int index
+                    readonly property var place: root.placeOf(index)
+                    readonly property var open: place.lines.map((y,l)=>l).filter(l=>!place.hidden.includes(l))
+                    model: open.length
+                    delegate: Rectangle {
+                        id: strip
+                        required property int index
+                        readonly property int row: veil.open[index] ?? 0
+                        readonly property real middle: veil.place.lines[row] ?? 0
+                        readonly property real from: index ? (veil.place.lines[veil.open[index-1]]+middle)/2:middle-62
+                        readonly property real to: index+1<veil.open.length ? (middle+veil.place.lines[veil.open[index+1]])/2:middle+62
+                        readonly property real edge: Math.round(from*sheet.unit)
+                        objectName: "soloVeil"
+                        parent: sheet
+                        z: 2
+                        // Klingt nur eine Hand, bleibt der Name des Instruments ganz.
+                        readonly property bool shared: root.frame.staves.some((s,l)=>sheet.loud.includes(l) && root.frame.staves[row] && s.instrument===root.frame.staves[row].instrument)
+                        readonly property real inset: shared ? Math.max(0,root.frame.left[veil.index ? 1:0]-20)*sheet.unit:1
+                        x: sheet.columnLeft(veil.place.page)+inset; width: sheet.pageWidth-1-inset
+                        y: edge+sheet.pageTop(veil.place.page); height: Math.round(to*sheet.unit)-edge
+                        color: root.sheetPaper
+                        visible: opacity>0
+                        opacity: sheet.loud.length && !sheet.loud.includes(row) ? 0.68:0
+                        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:180; easing.type: Easing.OutCubic } }
+                    }
+                }
+            }
             // Der gezeichnete Kopf unter dem Zeiger, gleich wie hoch er steht oder
             // wohin ihn ein Cluster rückt.
             function headNear(px,py,reach) {
@@ -9383,6 +9688,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 const x=(px-pageLeft(page))/unit, y=(py-pageTop(page))/unit
                 const head=root.writing ? null:headNear(px,py,3)
                 if(head)return head
+                const rest=root.writing || far ? null:smallNear(px,py).rest
                 const f=root.frame
                 const row=root.rowNear(page,y)
                 if(row<0)return null
@@ -9405,6 +9711,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 // Beim Schreiben rastet der Zeiger auf den Schlägen des Sets ein.
                 const pad=root.writing && f.staves[line].kit ? root.padNear(line,height):null
                 const pitch=pad ? pad.height:height, glyphs=pad ? pad.glyphs:null
+                if(rest)return {staff:rest[0],voice:rest[1],slot:rest[2],pitch:height,glyphs:null,string:0,head:-1,rest:true}
                 const raw=tickAt(bar,x-5)
                 // Jeder Wert darf auf jedem Schlag beginnen, kurze auch dazwischen.
                 const pulse=Math.round(root.whole/Math.max(4,bar.denominator || 4)*root.pace)
@@ -10284,17 +10591,35 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 anchors.fill: parent; hoverEnabled: true
                 // Ende der gewählten Gabel unter dem Zeiger.
                 property string tip: ""
-                cursorShape: tip || grip && grip.pull ? Qt.SizeHorCursor:sheet.drop || sheet.climb ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
+                cursorShape: root.soloKey || sheet.band ? Qt.CrossCursor:tip || grip && grip.pull ? Qt.SizeHorCursor:sheet.drop || sheet.climb ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
                 property var grip: null
                 property bool dragged: false
                 // Teil, auf den zuletzt gedrückt wurde.
                 property string held: ""
+                // Neben allem gedrückt: Die nächste Note klingt erst beim Klick.
+                property bool beside: false
+                // Am Rand des Fensters rollt das Blatt unter dem Rechteck weiter.
+                Timer {
+                    interval: 16; repeat: true; running: !!sheet.band
+                    onTriggered: {
+                        const at=pointer.mapToItem(area,pointer.mouseX,pointer.mouseY), edge=28
+                        const by=(v,size)=>v<edge ? Math.min(18,(edge-v)/3):v>size-edge ? -Math.min(18,(v-size+edge)/3):0
+                        const dx=by(at.x,area.width), dy=by(at.y,area.height)
+                        if(!dx && !dy)return
+                        area.push(dx,dy)
+                        const now=pointer.mapFromItem(area,at.x,at.y)
+                        sheet.stretch(now.x,now.y)
+                    }
+                }
                 preventStealing: grip!==null
                 onPressed: function(mouse) {
                     dragged=false
                     grip=null
                     held=""
-                    if(root.proof || root.playing && !root.paused)return
+                    beside=false
+                    if(root.proof)return
+                    if(root.soloKey){root.soloUsed=true;grip={band:true,solo:true,x:mouse.x,y:mouse.y};return}
+                    if(root.playing && !root.paused)return
                     if(root.writing){
                         // Eine vorhandene Note lässt sich auch beim Schreiben greifen.
                         const spot=sheet.hit(mouse.x,mouse.y), own=spot && !spot.string && root.entry!=="replace" ? root.eventAt(spot.staff,spot.voice,spot.slot):null
@@ -10322,15 +10647,36 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         grip={pull:true,op:root.spanOps[wedge.kind],id:wedge.id,side:side,line:wedge.all ? -1:wedge.staff,at:side==="start" ? wedge.slot:wedge.end,x:mouse.x,y:mouse.y}
                         return
                     }
+                    const small=sheet.smallNear(mouse.x,mouse.y)
+                    if(small.grace && (mouse.modifiers===Qt.NoModifier || mouse.modifiers===Qt.ControlModifier)){
+                        const g=small.grace, name=["grace",g.staff,g.voice,g.slot,g.side,g.note,g.head].join("/")
+                        area.forceActiveFocus()
+                        held=name
+                        if(mouse.modifiers===Qt.ControlModifier){root.pick(name);return}
+                        root.warning=""
+                        if(!root.picked.includes(name)){
+                            root.chosenPart="";root.rangeEnd=-1
+                            root.staff=g.staff;root.voice=g.voice;root.slot=g.slot
+                            root.block=null
+                            root.picked=[name]
+                        }
+                        root.hearGrace(g)
+                        grip={x:mouse.x,y:mouse.y,grace:g,staff:g.staff,voice:g.voice,slot:g.slot,first:g.slot,last:g.slot,pitch:0,head:-1,many:true,sounds:true,middle:sheet.yPos(g.slot,g.staff)*sheet.unit}
+                        return
+                    }
                     // Ein Kopf unter dem Zeiger geht vor, was ihn nur umgibt.
-                    const part=sheet.headNear(mouse.x,mouse.y,0) ? {}:sheet.partAt(mouse.x,mouse.y)
+                    const part=small.rest || sheet.headNear(mouse.x,mouse.y,0) ? {}:sheet.partAt(mouse.x,mouse.y)
                     if(mouse.modifiers===Qt.ControlModifier && part.name && /^(mark|sign)\//.test(part.name)){
                         held=part.name
                         area.forceActiveFocus()
                         root.pick(held)
                         return
                     }
-                    if(mouse.modifiers!==Qt.NoModifier)return
+                    if(mouse.modifiers!==Qt.NoModifier){
+                        // Mit ⇧ oder ⌘ kommt zur Auswahl dazu, was das Rechteck trifft.
+                        if((mouse.modifiers===Qt.ShiftModifier || mouse.modifiers===Qt.ControlModifier) && !part.name && !small.rest && !small.any)grip={band:true,adds:true,x:mouse.x,y:mouse.y}
+                        return
+                    }
                     if(part.name){
                         const page=sheet.pageOf(mouse.x,mouse.y)
                         area.forceActiveFocus()
@@ -10353,14 +10699,25 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         if(run)grip.edge={op:"gradual",id:run.id,side:"end",line:-1,at:run.end}
                         return
                     }
+                    if(!small.rest && !small.any && !sheet.headNear(mouse.x,mouse.y,3)){
+                        beside=true
+                        grip={band:true,x:mouse.x,y:mouse.y}
+                        return
+                    }
                     const pos=sheet.hit(mouse.x,mouse.y)
-                    if(!pos || !root.eventAt(pos.staff,pos.voice,pos.slot))return
+                    if(!pos)return
+                    if(small.rest){
+                        const r=small.rest, inside=root.picked.length>1 && root.picked.includes(root.restName(...r))
+                        grip=inside ? null:{x:mouse.x,y:mouse.y,rest:r,staff:r[0],voice:r[1],slot:r[2],first:r[2],last:r[2],pitch:pos.pitch,head:-1,many:false,sounds:false,middle:sheet.yPos(r[2],r[0])*sheet.unit}
+                        return
+                    }
+                    if(!root.eventAt(pos.staff,pos.voice,pos.slot))return
                     root.hearAt(pos)
                     const inside=pos.staff===root.staff && pos.voice===root.voice && root.rangeEnd>root.slot && pos.slot>=root.slot && pos.slot<=root.rangeEnd
                     const own=root.eventAt(pos.staff,pos.voice,pos.slot), spot=["note",pos.staff,pos.voice,pos.slot].join("/")
                     const chosen=root.block ? root.chosenNotes.some(c=>c[0]===pos.staff && c[1]===pos.voice && pos.slot>=c[2] && pos.slot<c[3]):root.picked.some(n=>n.split("/").slice(0,4).join("/")===spot)
                     grip={x:mouse.x,y:mouse.y,staff:pos.staff,voice:pos.voice,slot:pos.slot,first:inside ? root.slot:pos.slot,last:inside ? root.rangeEnd:pos.slot,pitch:pos.pitch,head:pos.head,
-                        many:chosen,sounds:own.pitches.length>0 && !own.strings,middle:(sheet.yPos(pos.slot,pos.staff)+0)*sheet.unit}
+                        many:chosen,sounds:own.pitches.length>0,middle:(sheet.yPos(pos.slot,pos.staff)+0)*sheet.unit}
                 }
                 onPositionChanged: function(mouse) {
                     if(root.writing)sheet.ghost=pressed && dragged ? null:sheet.hit(mouse.x,mouse.y)
@@ -10394,6 +10751,23 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         velinBridge.lift(grip.part.name,sheet.carry.x,sheet.carry.y,true)
                         return
                     }
+                    if(grip.band){
+                        if(!dragged){
+                            if(Math.hypot(mouse.x-grip.x,mouse.y-grip.y)<5)return
+                            dragged=true
+                            area.forceActiveFocus()
+                            root.warning=""
+                            if(!grip.solo){
+                                // Was schon einzeln gewählt war, bleibt mit ⇧ dabei.
+                                const one=grip.adds && !root.picked.length && !root.block && root.selected && !root.chosenPart ? [root.noteName(root.staff,root.voice,root.slot,root.chosenHead)]:[]
+                                sheet.bandHeld=grip.adds ? (root.picked.length ? root.picked:one):[]
+                                root.chosenPart="";root.rangeEnd=-1;root.block=null;root.picked=sheet.bandHeld
+                            }
+                            sheet.band={from:{x:grip.x,y:grip.y},x:grip.x,y:grip.y,width:0,height:0,solo:!!grip.solo,lines:[]}
+                        }
+                        sheet.stretch(Math.max(0,Math.min(sheet.width,mouse.x)),Math.max(0,Math.min(sheet.height,mouse.y)))
+                        return
+                    }
                     let dx=mouse.x-grip.x, dy=mouse.y-grip.y
                     if(root.writing)dx=0
                     if(!dragged && Math.hypot(dx,dy)<6)return
@@ -10410,14 +10784,54 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                             root.staff=grip.staff;root.voice=grip.voice;root.slot=grip.first;root.step=grip.pitch;root.headAt=grip.head
                             root.rangeEnd=grip.last>grip.first ? grip.last:-1
                         }
+                        if(grip.rest){root.seekRest();grip.long=root.eventAt(grip.staff,grip.voice,grip.slot) || root.silence}
                     }
+                    if(grip.rest){dragRest(dx,dy);return}
+                    if(grip.grace){dragGrace(dx,dy);return}
                     // Mit ⇧ bleibt es bei der stärkeren Richtung.
                     if(mouse.modifiers & Qt.ShiftModifier){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0}
                     drag(dx,dy)
                 }
+                // Eine Pause steigt in Linienabständen und wandert zu einem Einsatz.
+                function dragRest(dx,dy) {
+                    if(!grip.long || grip.long.full){root.warning=qsTr("Eine Pause für den ganzen Takt bleibt in der Mitte.");return}
+                    if(Math.abs(dx)>14*sheet.unit){
+                        const pos=sheet.spotAt(grip.x+dx,grip.middle,true)
+                        const at=pos ? pos.slot:grip.slot
+                        if(grip.rises){root.send({op:"live",change:null});grip.rises=0}
+                        sheet.drop=pos && at!==grip.slot ? {staff:grip.staff,first:at,last:at}:null
+                        root.warning=sheet.drop ? root.barTitle(root.barOf(at)):""
+                        return
+                    }
+                    sheet.drop=null
+                    const by=Math.round(-dy/sheet.unit*3/28)
+                    if(by===(grip.rises || 0))return
+                    const done=root.send({op:"live",fresh:!grip.rises,change:!by ? null:{op:"rest",staff:grip.staff,voice:grip.voice,slot:grip.slot,length:grip.rest[3],dotted:grip.rest[4],by:by}})
+                    if(done)grip.rises=by
+                    Qt.callLater(root.seekRest)
+                }
+                // Ein Vorschlag folgt in Stufen oder springt zu einer anderen Note.
+                function dragGrace(dx,dy) {
+                    if(Math.abs(dx)>18*sheet.unit){
+                        const pos=sheet.spotAt(grip.x+dx,grip.middle,true), own=pos ? root.eventAt(grip.staff,grip.voice,pos.slot):null
+                        if(grip.lift)root.liftTo(grip.lift,0)
+                        grip.lift=null
+                        sheet.climb=0
+                        sheet.drop=own && own.pitches.length && pos.slot!==grip.slot && root.picked.length===1 ? {staff:grip.staff,first:pos.slot,last:pos.slot}:null
+                        return
+                    }
+                    sheet.drop=null
+                    if(!grip.lift)grip.lift=root.lifting()
+                    sheet.climb=Math.round(-dy/sheet.unit*3/14/root.ruleOf(grip.staff,root.barOf(grip.slot)).gap)
+                    if(grip.lift && root.liftTo(grip.lift,sheet.climb)===false)sheet.climb=grip.lift.at
+                }
                 // Hoch und runter ändert die Stufe, seitwärts den Zeitpunkt. Erst
                 // zwischen den Linien einer anderen Zeile zieht die Note dorthin um.
                 function drag(dx,dy) {
+                    if(!grip.lift && grip.sounds)grip.lift=root.lifting()
+                    // Zahlen einer Tabulatur wechseln die Saite oder die Zeit.
+                    const strings=!!grip.lift && grip.lift.strings
+                    if(strings){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0}
                     const x=grip.x+dx, y=grip.y+dy, over=sheet.hit(x,y)
                     const other=over && over.staff!==grip.staff && Math.abs(y/sheet.unit-sheet.yPos(over.slot,over.staff))<24
                     const line=other ? over.staff:grip.staff
@@ -10426,15 +10840,20 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     const first=pos && far && !grip.many ? pos.slot-grip.slot+grip.first:grip.first
                     const fits=first>=0 && first+grip.last-grip.first<root.stateData.end
                     const moves=fits && (line!==grip.staff || first!==grip.first)
-                    if(!grip.lift && grip.sounds)grip.lift=root.lifting()
-                    sheet.climb=other || !grip.sounds ? 0:Math.round(-dy/sheet.unit*3/14/root.ruleOf(grip.staff,root.barOf(grip.slot)).gap)
+                    sheet.climb=other || !grip.sounds ? 0:Math.round(-dy/sheet.unit*3/(strings ? 28:14)/root.ruleOf(grip.staff,root.barOf(grip.slot)).gap)
                     sheet.drop=moves ? {staff:line,first:first,last:first+grip.last-grip.first}:null
                     const same=moves && root.rowOf(first)===root.rowOf(grip.first)
                     // Die Noten selbst wandern schon mit, samt Hals und Balken.
-                    if(grip.lift && root.liftTo(grip.lift,sheet.climb)===false)sheet.climb=grip.lift.at
+                    let missed=""
+                    if(grip.lift && root.liftTo(grip.lift,sheet.climb)===false){sheet.climb=grip.lift.at;missed=root.warning || grip.lift.why || "";grip.lift.why=missed}
                     root.drag=Qt.point(same ? sheet.xPos(first)-sheet.xPos(grip.first):0,0)
                     const own=root.selected, tone=own && root.chosenPitch!==null && !grip.many && grip.first===grip.last ? root.chosenPitch:null
                     const place=moves ? root.barTitle(root.barOf(first)):""
+                    if(strings && !moves){
+                        const at=root.chosenPlace
+                        root.warning=missed || (sheet.climb && at && grip.lift.list.length===1 && grip.lift.pitch!==null ? root.fill(qsTr("Saite %1, Bund %2, derselbe Ton"),at[0],at[1]):"")
+                        return
+                    }
                     root.warning=[tone!==null && sheet.climb ? root.letters[(tone%7+7)%7]+(4+Math.floor(tone/7)):sheet.climb ? (sheet.climb>0 ? "+":"−")+Math.abs(sheet.climb)+(Math.abs(sheet.climb)===1 ? qsTr(" Stufe"):qsTr(" Stufen")):"",place].filter(t=>t).join("   ·   ")
                 }
                 onReleased: function(mouse) {
@@ -10445,6 +10864,37 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     sheet.carry=null
                     root.drag=Qt.point(0,0)
                     grip=null
+                    if(from && from.band){
+                        const band=sheet.band
+                        sheet.band=null
+                        if(!band)return
+                        if(from.solo){if((band.lines || []).length)root.hearOnly(band.lines);return}
+                        const notes=root.picked.filter(n=>/^(note|rest)\//.test(n)).map(n=>n.split("/"))
+                        if(notes.length){
+                            // Die Marke steht bei der ersten Note, die Auswahl bleibt.
+                            const names=root.picked, first=notes[0].slice(1).map(Number)
+                            root.staff=first[0];root.voice=first[1];root.slot=first[2]
+                            if(names.length===1 && notes[0][0]==="rest")root.release()
+                            else root.picked=names
+                        }
+                        const n=root.picked.length
+                        root.warning=n>1 ? root.fill(qsTr("%1 gewählt   ·   ⌘C kopieren   ·   ⌘D duplizieren   ·   ⌫ entfernen"),n):""
+                        Qt.callLater(root.followValue)
+                        return
+                    }
+                    if(from && from.rest){
+                        if(drop)root.moveRest({target:drop.first})
+                        Qt.callLater(root.followValue)
+                        return
+                    }
+                    if(from && from.grace){
+                        if(drop && root.send(Object.assign({op:"grace",target:drop.first},from.grace))){
+                            const e=root.eventAt(from.staff,from.voice,drop.first), n=(e && e.grace || []).filter(g=>g[0]===from.grace.side).length
+                            root.slot=drop.first
+                            root.picked=[["grace",from.staff,from.voice,drop.first,from.grace.side,n-1,from.grace.head].join("/")]
+                        }
+                        return
+                    }
                     if(from && from.pull){
                         if(from.side)root.showOffer(from.id)
                         return
@@ -10458,14 +10908,14 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     if(!dragged || !from)return
                     root.warning=""
                     if(!drop){
-                        if(climb && mouse.modifiers & Qt.AltModifier && !root.writing){root.liftTo(from.lift,0);root.partNote(climb)}
+                        if(climb && mouse.modifiers & Qt.AltModifier && !root.writing && !(from.lift && from.lift.strings)){root.liftTo(from.lift,0);root.partNote(climb)}
                         return
                     }
                     if(climb)root.liftTo(from.lift,0)
                     if(!climb){root.shiftNotes({to:drop.staff,target:drop.first});return}
                     root.shiftNotes({to:drop.staff,target:drop.first},climb)
                 }
-                onCanceled: {if(grip && grip.lift)root.liftTo(grip.lift,0);if(sheet.carry)velinBridge.lift("",0,0,true);sheet.carry=null;sheet.drop=null;sheet.climb=0;root.drag=Qt.point(0,0);grip=null}
+                onCanceled: {sheet.band=null;if(grip && grip.lift)root.liftTo(grip.lift,0);if(sheet.carry)velinBridge.lift("",0,0,true);sheet.carry=null;sheet.drop=null;sheet.climb=0;root.drag=Qt.point(0,0);grip=null}
                 Connections {
                     target: root
                     function onLengthChanged() { sheet.ghost=null }
@@ -10504,6 +10954,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 onClicked: function(mouse) {
                     area.forceActiveFocus()
                     if(root.proof || dragged)return
+                    // Ein Klick neben die Solo-Zeilen macht alles wieder hörbar.
+                    if(root.solo.length){
+                        const line=sheet.linesIn({x:mouse.x,y:mouse.y-20*sheet.unit,width:1,height:40*sheet.unit})
+                        if(line.length && !line.some(l=>root.solo.includes(l)))root.hearOnly([])
+                    }
                     if(held)return
                     root.chosenPart=""
                     if(mouse.y/sheet.unit<145 && mouse.x<sheet.pageWidth && !root.writing){
@@ -10532,7 +10987,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         root.blockTo(pos.staff,Math.min(root.slot,pos.slot),Math.min(root.stateData.end,end))
                     }
                     else if((mouse.modifiers & Qt.ShiftModifier) && root.slot<root.stateData.end)root.reachTo(pos)
-                    else {root.rangeEnd=-1;root.release();root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.headAt=pos.head;root.warning=""}
+                    else {root.rangeEnd=-1;root.release();root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.headAt=pos.head;root.warning="";Qt.callLater(root.followValue,!!pos.rest);if(beside && !go)root.hearAt(pos)}
                     if(go)root.play(false)
                 }
             }

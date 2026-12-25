@@ -32,7 +32,7 @@ mod session;
 mod voice;
 
 pub use arrange::{ArrangeOptions, distribute, merge};
-pub use clipboard::{MoveError, PianoClip, move_range, remove_range};
+pub use clipboard::{MoveError, PianoClip, move_range, remove_range, split};
 pub use command::{CommandPreview, EditCommand};
 pub use commands::{
     AddChordHeadCommand, ChangeMeasureSignatureCommand, DeleteEventCommand, DeleteMeasureCommand,

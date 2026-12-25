@@ -175,11 +175,142 @@ fn pitches(concert: Concert, event: &Event) -> impl Iterator<Item = i32> {
     shown.map(written_height)
 }
 
+/// Eine einzelne kleine Note: höher, tiefer, anderer Wert, an eine andere
+/// Hauptnote oder ganz weg.
+#[derive(Deserialize)]
+pub(super) struct Touch {
+    #[serde(flatten)]
+    lane: Lane,
+    slot: usize,
+    /// 0 steht vor der Hauptnote, 1 dahinter.
+    side: u8,
+    /// Platz in der Gruppe und im Akkord.
+    note: usize,
+    #[serde(default)]
+    head: usize,
+    /// Stufen in der Tonart, ohne sie und mit `down` ein Halbton.
+    #[serde(default)]
+    steps: i8,
+    down: Option<bool>,
+    length: Option<i8>,
+    /// Neue Hauptnote.
+    target: Option<usize>,
+    #[serde(default)]
+    remove: bool,
+}
+pub(super) fn touch(session: &mut DocumentSession, wanted: &Touch) -> Result<()> {
+    let names = ("note.grace_touch", "Vorschlag ändern", "Change grace note");
+    notes::run(session, names, |work| {
+        let side = match wanted.side {
+            0 => GracePlacement::Before,
+            _ => GracePlacement::After,
+        };
+        let place = notes::Place {
+            lane: wanted.lane,
+            slot: wanted.slot,
+        };
+        let concert = work.concert(place.lane, place.slot);
+        let bar = work.grid.locate(place.slot)?.0;
+        let key = key::alterations(work.score, place.lane.staff, bar).values();
+        let kit = work.kit(place.lane).is_some();
+        let event = work.at(place.lane, place.slot)?;
+        let mut own = event.ok_or("Wähle zuerst eine Note.")?.grace.clone();
+        let mut count = 0;
+        let found = own.iter().enumerate().find_map(|(i, g)| {
+            let here = if g.placement == side {
+                g.notes.len()
+            } else {
+                0
+            };
+            count += here;
+            (wanted.note < count).then(|| (i, wanted.note + here - count))
+        });
+        let (i, k) = found.ok_or("Diesen Vorschlag gibt es nicht mehr.")?;
+        if let Some(target) = wanted.target {
+            let slashed = own[i].slashed;
+            let mut note = own[i].notes.remove(k);
+            if kit {
+                return Err("Ein Vorschlag wiederholt im Schlagwerk den Schlag der Note.".into());
+            }
+            let written: Vec<_> = note.heads.iter().map(|h| h.written).collect();
+            let written = work.carried(place.lane, (place.slot, target), &written)?;
+            for (head, written) in note.heads.iter_mut().zip(written) {
+                head.written = written;
+            }
+            let there = work.at(place.lane, target)?;
+            let there = there.filter(|e| matches!(e.kind, EventKind::Chord { .. }));
+            let there = there.ok_or("Ein Vorschlag braucht eine Note, zu der er gehört.")?;
+            let mut other = there.grace.clone();
+            match other.iter_mut().find(|g| g.placement == side) {
+                Some(group) if group.notes.len() >= 8 => {
+                    return Err("Mehr als acht kleine Noten stehen nicht beieinander.".into());
+                }
+                Some(group) => group.notes.push(note),
+                None => {
+                    let mut group = GraceGroup::new(id()?, side);
+                    group.slashed = slashed;
+                    group.notes.push(note);
+                    other.push(group);
+                }
+            }
+            work.event_mut(notes::Place {
+                slot: target,
+                ..place
+            })?
+            .grace = other;
+        } else if wanted.remove {
+            let heads = &mut own[i].notes[k].heads;
+            if heads.len() > 1 && wanted.head < heads.len() {
+                heads.remove(wanted.head);
+            } else {
+                own[i].notes.remove(k);
+            }
+        } else if let Some(length) = wanted.length {
+            if !(-6..=0).contains(&length) {
+                return Err("Vorschläge reichen von der Ganzen bis zur Vierundsechzigstel.".into());
+            }
+            own[i].notes[k].base_value = NoteValue::new(length)?;
+        } else {
+            if kit {
+                return Err("Ein Vorschlag wiederholt im Schlagwerk den Schlag der Note.".into());
+            }
+            let note = &mut own[i].notes[k];
+            let taken: Vec<_> = note.heads.iter().map(|h| h.written).collect();
+            let chord = note.id();
+            let head = note.heads.get_mut(wanted.head).ok_or("Kein Notenkopf")?;
+            let now = shown(concert, head);
+            let next = match wanted.down {
+                _ if wanted.steps != 0 => {
+                    let own = written_height(now);
+                    let goal = own + i32::from(wanted.steps);
+                    let at = |height: i32| key[height.rem_euclid(7) as usize];
+                    let sign = now.alteration().numerator() as i8;
+                    let sign = (sign - at(own) + at(goal)).clamp(-2, 2);
+                    spell(i8::try_from(goal)?, sign)?
+                }
+                Some(down) => notes::neighbour(now, down, key)?,
+                None => return Ok(()),
+            };
+            let new = work.head(place, chord, concert.store(next)?)?;
+            if taken.contains(&new.written) {
+                return Err("Ton bereits im Akkord.".into());
+            }
+            head.written = new.written;
+            head.sounding = new.sounding;
+        }
+        own.retain(|g| !g.notes.is_empty());
+        work.event_mut(place)?.grace = own;
+        Ok(())
+    })
+}
+
 /// Kleine Noten eines Einsatzes für den Satz und ihre Namen als Befehl.
 pub(super) struct Shown {
     pub(super) before: Vec<Grace>,
     pub(super) after: Vec<Grace>,
     pub(super) names: Vec<&'static str>,
+    /// Lage, Wert, Höhen und Vorzeichen für das Fenster.
+    pub(super) list: Vec<Value>,
 }
 pub(super) fn read(
     event: &Event,
@@ -190,6 +321,7 @@ pub(super) fn read(
         before: Vec::new(),
         after: Vec::new(),
         names: Vec::new(),
+        list: Vec::new(),
     };
     for group in &event.grace {
         let before = group.placement == GracePlacement::Before;
@@ -216,6 +348,11 @@ pub(super) fn read(
                 }
                 heads.push((middle - height as i8, alter.numerator() as i8));
             }
+            let base = note.base_value.exponent();
+            let highs: Vec<_> = heads.iter().map(|h| middle - h.0).collect();
+            let signs: Vec<_> = heads.iter().map(|h| h.1).collect();
+            all.list
+                .push(json!([u8::from(!before), base, highs, signs]));
             heads.sort_unstable();
             heads.dedup_by_key(|h| h.0);
             list.push(Grace {

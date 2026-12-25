@@ -136,6 +136,15 @@ pub struct Options {
     pub keys: bool,
     /// Run up to `stop` even if nothing sounds, for recording.
     pub blank: bool,
+    /// Staves heard alone, one bit each from the top. Zero plays everything.
+    pub solo: u128,
+}
+impl Options {
+    /// Bit of one staff. Staves beyond the mask are never solo.
+    #[must_use]
+    pub fn bit(staff: usize) -> u128 {
+        u32::try_from(staff).map_or(0, |n| 1u128.checked_shl(n).unwrap_or(0))
+    }
 }
 fn dynamic(text: &str) -> Result<u8> {
     Ok(match text {
@@ -557,12 +566,16 @@ impl Timeline {
                 tick: played + slot - cut.from,
                 slot,
             }));
-            let mut notes = context.piece.play(score, clock, &context.heard, cut)?;
+            let mut notes = context
+                .piece
+                .play(score, clock, &context.heard, cut, options.solo)?;
             let held = context.hold(&mut notes, cut, options.keys).into_iter();
             line.pedals
                 .extend(held.map(|p| (p.0, base + p.1, base + p.2)));
             drums(score, &mut notes);
-            notes.extend(chords::play(score, context, cut, last)?);
+            if options.solo == 0 {
+                notes.extend(chords::play(score, context, cut, last)?);
+            }
             // In eine Klammer gebundene Töne klingen weiter statt neu.
             if k > 0 && !entering.is_empty() {
                 let before = &contexts[order[k - 1]].piece;
@@ -615,7 +628,7 @@ impl Timeline {
         line.close();
         line.cycle = options.cycle.then_some(exact);
         line.notes.sort_by_key(|n| (n.start, n.midi));
-        if line.notes.is_empty() && !options.blank {
+        if line.notes.is_empty() && !options.blank && options.solo == 0 {
             return Err(SILENT);
         }
         Ok(line)

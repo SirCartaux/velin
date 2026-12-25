@@ -9,6 +9,54 @@ use velin_notation::rewrite;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+/// Divide a duration into as few values as possible. Rests stay undotted.
+///
+/// # Errors
+///
+/// Fails when the rest of the duration lies between two values.
+pub fn split(mut ticks: usize, dots: bool) -> Result<Vec<(i8, u8)>> {
+    let mut parts = Vec::new();
+    while ticks > 0 {
+        let part = (TickGrid::SHORTEST..=TickGrid::LONGEST)
+            .rev()
+            .flat_map(|n| [(n, 1), (n, 0)])
+            .filter(|part| dots || part.1 == 0)
+            .find(|&(n, dot)| TickGrid::value(n, dot).is_ok_and(|size| size <= ticks))
+            .ok_or("Dieser Rest liegt außerhalb des Rasters.")?;
+        ticks -= TickGrid::value(part.0, part.1)?;
+        parts.push(part);
+    }
+    Ok(parts)
+}
+/// Values of a note that sounds on behind a barline: onset, base and dots.
+fn across(
+    grid: &TickGrid<'_>,
+    dest: &Staff,
+    (from, end): (usize, usize),
+    (over, under): (usize, usize),
+    dots: bool,
+) -> Result<Vec<(usize, i8, u8)>> {
+    let mut all = Vec::new();
+    let mut at = from;
+    while at < end {
+        let bar = grid.locate(at)?.0;
+        let limit = grid.bounds()[bar + 1].min(end);
+        if grid.share(dest.id(), dest.measures[bar].measure_id) != (over, under) {
+            return Err(METERS.into());
+        }
+        let mut parts = split((limit - at) * under / over, dots)?;
+        // Vor dem Taktstrich stehen die kurzen Werte zuerst.
+        if limit < end {
+            parts.reverse();
+        }
+        for (base, dot) in parts {
+            all.push((at, base, dot));
+            at += TickGrid::value(base, dot)? * over / under;
+        }
+    }
+    Ok(all)
+}
+
 /// Ein Wert dauert in einer Zeile mit eigener Taktart anders.
 pub(crate) const METERS: &str = "Quelle und Ziel haben verschiedene eigene Taktarten. Dieselben Werte dauern dort nicht gleich lang.";
 #[derive(Clone, Debug)]
@@ -346,6 +394,132 @@ impl PianoClip {
         order: u64,
     ) -> Result<(VoiceCommand, usize)> {
         let to = to.into();
+        let grid = TickGrid::new(score)?;
+        let long = match scale {
+            1 => self.duration * 2,
+            -1 => self.duration / 2,
+            _ => self.duration,
+        };
+        check_free(score, (line(score, to)?, to), target, target + long, &[])?;
+        let mut edit = VoiceEdit::new(score);
+        let last = self.stage(&mut edit, &grid, to, target, scale, order, &HashMap::new())?;
+        Ok((
+            edit.finish("piano.paste", "Noten einsetzen", "Paste notes")?,
+            last,
+        ))
+    }
+    /// Join the clip with what a voice already plays. Equal rhythms become
+    /// chords, free places take the rest. `None` when the rhythms differ.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the clip does not fit the piece.
+    pub fn merge(
+        &self,
+        score: &Score,
+        to: impl Into<Lane>,
+        target: usize,
+        order: u64,
+    ) -> Result<Option<(VoiceCommand, usize)>> {
+        let to = to.into();
+        let grid = TickGrid::new(score)?;
+        let Some((joined, rests)) = self.meet(score, &grid, to, target)? else {
+            return Ok(None);
+        };
+        let mut edit = VoiceEdit::new(score);
+        for (bar, id) in rests {
+            edit.events_mut(to, bar)?.retain(|e| e.id() != id);
+        }
+        let last = self.stage(&mut edit, &grid, to, target, 0, order, &joined)?;
+        let command = edit.finish("piano.merge", "Noten vereinen", "Merge notes")?;
+        Ok(Some((command, last)))
+    }
+    /// Which event of the voice each entry joins, or none for rests that need
+    /// no place of their own, and the written rests that make room.
+    #[allow(clippy::type_complexity)]
+    fn meet(
+        &self,
+        score: &Score,
+        grid: &TickGrid<'_>,
+        to: Lane,
+        target: usize,
+    ) -> Result<Option<(HashMap<usize, Option<ObjectId>>, Vec<(usize, ObjectId)>)>> {
+        let dest = line(score, to)?;
+        if target + self.duration > grid.end() {
+            return Err("Zu wenig Platz am Ende. Hänge zuerst Takte an.".into());
+        }
+        let mut own = Vec::new();
+        for bar in grid.locate(target)?.0..=grid.locate(target + self.duration - 1)?.0 {
+            for event in to.at(dest, bar)? {
+                let at = grid.bounds()[bar] + TickGrid::ticks(event.offset)?;
+                own.push((at, at + grid.duration(event)?, bar, event));
+            }
+        }
+        let sounds = |e: &Event| matches!(e.kind, EventKind::Chord { .. });
+        let (mut joined, mut rests) = (HashMap::new(), Vec::new());
+        let (mut met, mut free) = (Vec::new(), Vec::new());
+        for (i, entry) in self.entries.iter().enumerate() {
+            let group = entry.source.tuplet_ids.first();
+            if !sounds(&entry.source) && group.is_none() {
+                joined.insert(i, None);
+                continue;
+            }
+            let (from, end) = (target + entry.start, target + entry.start + entry.ticks);
+            let mut touched = own.iter().filter(|o| o.0 < end && from < o.1);
+            let same = touched.clone().find(|o| {
+                (o.0, o.1) == (from, end) && o.3.tuplet_ids.is_empty() == group.is_none()
+            });
+            if let Some(same) = same
+                && (sounds(same.3) || !same.3.tuplet_ids.is_empty())
+                && (sounds(same.3) || !sounds(&entry.source))
+            {
+                joined.insert(i, sounds(&entry.source).then(|| same.3.id()));
+                met.extend(group);
+                continue;
+            }
+            if touched.any(|o| sounds(o.3) || !o.3.tuplet_ids.is_empty()) {
+                return Ok(None);
+            }
+            free.extend(group);
+        }
+        // Eine Teilung trifft ihr Gegenstück ganz oder steht allein.
+        if met.iter().any(|g| free.contains(g)) {
+            return Ok(None);
+        }
+        for (tuplet, start, end) in &self.tuplets {
+            let taken = |o: &&(usize, usize, usize, &Event)| {
+                o.0 < target + end && target + start < o.1 && sounds(o.3)
+            };
+            if free.contains(&&tuplet.id()) && own.iter().any(|o| taken(&o)) {
+                return Ok(None);
+            }
+        }
+        let places = self.entries.iter().enumerate();
+        let places: Vec<_> = places.filter(|(i, _)| !joined.contains_key(i)).collect();
+        for &(at, end, bar, event) in &own {
+            let under = |(_, e): &(usize, &Entry)| {
+                at < target + e.start + e.ticks && target + e.start < end
+            };
+            if !sounds(event) && event.tuplet_ids.is_empty() && places.iter().any(under) {
+                rests.push((bar, event.id()));
+            }
+        }
+        Ok(Some((joined, rests)))
+    }
+    /// Lay all entries into the edit and return the final onset. Entries in
+    /// `joined` add their heads to that event or are left out.
+    #[allow(clippy::too_many_arguments)]
+    fn stage(
+        &self,
+        edit: &mut VoiceEdit<'_>,
+        grid: &TickGrid<'_>,
+        to: Lane,
+        target: usize,
+        scale: i8,
+        order: u64,
+        joined: &HashMap<usize, Option<ObjectId>>,
+    ) -> Result<usize> {
+        let score = edit.score();
         let number = to.number()?;
         let scaled = |n: usize| -> Result<usize> {
             match scale {
@@ -355,11 +529,7 @@ impl PianoClip {
                 _ => Err("Diese Skalierung ergibt zu kurze Notenwerte.".into()),
             }
         };
-        let grid = TickGrid::new(score)?;
         let dest = line(score, to)?;
-        let stop = target + scaled(self.duration)?;
-        check_free(score, (dest, to), target, stop, &[])?;
-        let mut edit = VoiceEdit::new(score);
         let mut last = target;
         let mut tuplets = HashMap::new();
         for (source, start, end) in &self.tuplets {
@@ -389,100 +559,169 @@ impl PianoClip {
                 own.parent = source.parent.and_then(|p| tuplets.get(&p).copied());
             }
         }
+        // Ein geteilter Ton beginnt mit dem einen und endet mit dem anderen.
         let mut heads_by_source = HashMap::new();
+        let mut tails = HashMap::new();
         let mut events_by_source = HashMap::new();
         for (i, e) in self.entries.iter().enumerate() {
-            last = target + scaled(e.start)?;
-            let (bar, offset) = grid.locate(last)?;
+            let start = target + scaled(e.start)?;
+            let (bar, _) = grid.locate(start)?;
             if grid.share(dest.id(), dest.measures[bar].measure_id) != e.share {
                 return Err(METERS.into());
             }
             let power = e.source.base_value.exponent() + scale;
             TickGrid::value(power, e.source.dots.count())
                 .map_err(|_| "Der skalierte Notenwert liegt außerhalb der Klavieransicht.")?;
-            if last + scaled(e.ticks)? > grid.bounds()[bar + 1] {
-                return Err(format!("Ein Notenwert reicht über Takt {} hinaus.", bar + 1).into());
-            }
-            let event_id = ObjectId::new_v4()?;
-            events_by_source.insert(e.source.id(), event_id);
             let creation_order = order
                 .checked_add(i as u64)
                 .ok_or("Erstellungsreihenfolge zu groß")?;
             let kit = score.instrument_at(to.staff).and_then(|i| i.kit.as_ref());
-            let kind = match &e.source.kind {
-                EventKind::Rest(r) => EventKind::Rest(*r),
-                EventKind::Chord { heads } => {
-                    let mut copies = Vec::with_capacity(heads.len());
-                    for h in heads {
-                        let mut copy = NoteHead::new(
-                            ObjectId::new_v4()?,
-                            event_id,
-                            rewrite(h.written, self.transposition, transposition(score, to, bar))?,
-                            h.sounding,
-                            creation_order,
-                        );
-                        copy.accidental = h.accidental;
-                        copy.look = h.look;
-                        copy.string_fret = h.string_fret;
-                        rebind(&mut copy, h, kit)?;
-                        heads_by_source.insert(h.id(), copy.id());
-                        copies.push(copy);
-                    }
-                    EventKind::Chord { heads: copies }
+            let copied = |event_id: ObjectId, bar: usize| -> Result<Vec<(ObjectId, NoteHead)>> {
+                let EventKind::Chord { heads } = &e.source.kind else {
+                    return Ok(Vec::new());
+                };
+                let mut copies = Vec::with_capacity(heads.len());
+                for h in heads {
+                    let mut copy = NoteHead::new(
+                        ObjectId::new_v4()?,
+                        event_id,
+                        rewrite(h.written, self.transposition, transposition(score, to, bar))?,
+                        h.sounding,
+                        creation_order,
+                    );
+                    copy.accidental = h.accidental;
+                    copy.look = h.look;
+                    copy.string_fret = h.string_fret;
+                    rebind(&mut copy, h, kit)?;
+                    copies.push((h.id(), copy));
                 }
+                Ok(copies)
             };
-            let mut inserted = Event::new(EventSpec {
-                id: event_id,
-                staff_id: dest.id(),
-                measure_id: dest.measures[bar].measure_id,
-                offset,
-                voice: number,
-                base_value: NoteValue::new(power)?,
-                dots: e.source.dots,
-                kind,
-                creation_order,
-            })?;
-            inserted.playback = e.source.playback;
-            inserted.look = e.source.look;
-            inserted.execution = e.source.execution;
-            inserted.grace = copy_grace(&e.source.grace, creation_order, kit, |h| {
-                Ok(rewrite(
-                    h.written,
-                    self.transposition,
-                    transposition(score, to, bar),
-                )?)
-            })?;
-            for id in &e.source.tuplet_ids {
-                inserted.tuplet_ids.push(tuplets[id]);
+            match joined.get(&i) {
+                Some(None) => continue,
+                Some(Some(own)) => {
+                    last = last.max(start);
+                    events_by_source.insert(e.source.id(), *own);
+                    let copies = copied(*own, bar)?;
+                    let events = edit.events_mut(to, bar)?.iter_mut();
+                    let mut events = events.filter(|e| e.id() == *own);
+                    let Some(EventKind::Chord { heads }) = events.next().map(|e| &mut e.kind)
+                    else {
+                        continue;
+                    };
+                    for (source, copy) in copies {
+                        // Derselbe Ton steht nur einmal im Akkord.
+                        let same = heads.iter().find(|h| {
+                            h.written == copy.written && h.percussion_id == copy.percussion_id
+                        });
+                        let id = same.map_or(copy.id(), NoteHead::id);
+                        if same.is_none() {
+                            heads.push(copy);
+                        }
+                        heads_by_source.insert(source, id);
+                        tails.insert(source, id);
+                    }
+                    continue;
+                }
+                None => {}
             }
-            edit.events_mut(to, bar)?.push(inserted);
+            let end = start + scaled(e.ticks)?;
+            let parts = if end <= grid.bounds()[bar + 1] {
+                vec![(start, power, e.source.dots.count())]
+            } else if e.source.tuplet_ids.is_empty() {
+                // Hinter dem Taktstrich klingt der Ton gebunden weiter.
+                let sounds = matches!(e.source.kind, EventKind::Chord { .. });
+                across(grid, dest, (start, end), e.share, sounds)?
+            } else {
+                return Err(format!("Ein Notenwert reicht über Takt {} hinaus.", bar + 1).into());
+            };
+            last = last.max(start);
+            let mut held: Vec<ObjectId> = Vec::new();
+            for (k, &(at, base, dots)) in parts.iter().enumerate() {
+                let (bar, offset) = grid.locate(at)?;
+                let event_id = ObjectId::new_v4()?;
+                let copies = copied(event_id, bar)?;
+                if k == 0 {
+                    events_by_source.insert(e.source.id(), event_id);
+                    heads_by_source.extend(copies.iter().map(|(h, c)| (*h, c.id())));
+                }
+                tails.extend(copies.iter().map(|(h, c)| (*h, c.id())));
+                let new: Vec<_> = copies.iter().map(|c| c.1.id()).collect();
+                for (&first, &second) in held.iter().zip(&new) {
+                    edit.tie(first, second, order)?;
+                }
+                held = new;
+                let mut inserted = Event::new(EventSpec {
+                    id: event_id,
+                    staff_id: dest.id(),
+                    measure_id: dest.measures[bar].measure_id,
+                    offset,
+                    voice: number,
+                    base_value: NoteValue::new(base)?,
+                    dots: Dots::new(dots)?,
+                    kind: match &e.source.kind {
+                        EventKind::Rest(r) => EventKind::Rest(*r),
+                        EventKind::Chord { .. } => EventKind::Chord {
+                            heads: copies.into_iter().map(|c| c.1).collect(),
+                        },
+                    },
+                    creation_order,
+                })?;
+                inserted.playback = e.source.playback;
+                inserted.look = e.source.look;
+                if k == 0 {
+                    inserted.execution = e.source.execution;
+                }
+                let ends = k + 1 == parts.len();
+                let grace = e.source.grace.iter();
+                let grace: Vec<_> = grace
+                    .filter(|g| match g.placement {
+                        GracePlacement::Before => k == 0,
+                        GracePlacement::After => ends,
+                    })
+                    .cloned()
+                    .collect();
+                inserted.grace = copy_grace(&grace, creation_order, kit, |h| {
+                    Ok(rewrite(
+                        h.written,
+                        self.transposition,
+                        transposition(score, to, bar),
+                    )?)
+                })?;
+                for id in &e.source.tuplet_ids {
+                    inserted.tuplet_ids.push(tuplets[id]);
+                }
+                edit.events_mut(to, bar)?.push(inserted);
+            }
         }
         for (first, second) in &self.ties {
-            edit.tie(heads_by_source[first], heads_by_source[second], order)?;
+            if let (Some(&first), Some(&second)) = (tails.get(first), heads_by_source.get(second)) {
+                edit.tie(first, second, order)?;
+            }
         }
         for sign in &self.signs {
-            let anchor = match sign.anchor {
-                MarkAnchor::Event { event_id } => MarkAnchor::Event {
-                    event_id: events_by_source[&event_id],
-                },
-                MarkAnchor::Head { head_id } => MarkAnchor::Head {
-                    head_id: heads_by_source[&head_id],
-                },
-                MarkAnchor::EventRange { first, last } => MarkAnchor::EventRange {
-                    first: events_by_source[&first],
-                    last: events_by_source[&last],
-                },
-                MarkAnchor::TwoHeads { first, second } => MarkAnchor::TwoHeads {
-                    first: heads_by_source[&first],
-                    second: heads_by_source[&second],
-                },
-                other => other,
+            let event = |id: &ObjectId| events_by_source.get(id).copied();
+            let head = |id: &ObjectId| heads_by_source.get(id).copied();
+            let anchor = match &sign.anchor {
+                MarkAnchor::Event { event_id } => {
+                    event(event_id).map(|event_id| MarkAnchor::Event { event_id })
+                }
+                MarkAnchor::Head { head_id } => {
+                    head(head_id).map(|head_id| MarkAnchor::Head { head_id })
+                }
+                MarkAnchor::EventRange { first, last } => event(first)
+                    .zip(event(last))
+                    .map(|(first, last)| MarkAnchor::EventRange { first, last }),
+                MarkAnchor::TwoHeads { first, second } => head(first)
+                    .zip(head(second))
+                    .map(|(first, second)| MarkAnchor::TwoHeads { first, second }),
+                other => Some(*other),
+            };
+            let Some(anchor) = anchor else {
+                continue;
             };
             edit.sign(sign, anchor, dest.id(), order)?;
         }
-        Ok((
-            edit.finish("piano.paste", "Noten einsetzen", "Paste notes")?,
-            last,
-        ))
+        Ok(last)
     }
 }

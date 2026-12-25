@@ -28,8 +28,28 @@ pub(super) struct Block {
     /// Zielstimme beim Einsetzen, wenn nur eine kopiert ist.
     #[serde(default)]
     voice: Option<usize>,
+    /// Einzeln Gewähltes als Zeile, Stimme, Einsatz und auf Wunsch Kopf. Dann
+    /// gilt die Änderung nur ihm.
+    #[serde(default)]
+    only: Vec<Vec<usize>>,
+    /// Kennungen einzeln gewählter Zeichen.
+    #[serde(default)]
+    ids: Vec<String>,
 }
 impl Block {
+    fn plain(staff: usize, to: usize, (slot, end): (usize, usize)) -> Self {
+        Self {
+            action: String::new(),
+            staff,
+            to,
+            slot,
+            end,
+            skip: BTreeSet::new(),
+            voice: None,
+            only: Vec::new(),
+            ids: Vec::new(),
+        }
+    }
     /// Füllt diese Änderung die Zwischenablage?
     pub(super) fn keeps(&self) -> bool {
         matches!(self.action.as_str(), "copy" | "cut")
@@ -63,6 +83,8 @@ pub(super) struct Clip {
     /// Zeichen an einer Zeitstelle mit Beginn und Ende.
     loose: Vec<(usize, usize, usize, Mark)>,
     skip: BTreeSet<String>,
+    /// Einzeln Gewähltes verdrängt nur in diesen Zeilen und Stimmen.
+    pub(super) lanes: Option<BTreeSet<(usize, usize)>>,
 }
 impl Clip {
     /// Zahl der kopierten Stimmen.
@@ -78,10 +100,15 @@ impl Clip {
     }
     /// Eine einzelne kopierte Stimme gehört ab jetzt in eine andere.
     fn revoice(&mut self, voice: usize) -> Result<()> {
-        let mut own = (0..4).filter(|v| voice_of(&self.skip, *v));
+        let lanes = self.lanes.as_ref();
+        let there = |v: &usize| lanes.is_none_or(|l| l.iter().any(|l| l.1 == *v));
+        let mut own = (0..4).filter(|v| voice_of(&self.skip, *v)).filter(there);
         let (Some(old), None) = (own.next(), own.next()) else {
             return Ok(());
         };
+        if let Some(lanes) = &mut self.lanes {
+            *lanes = lanes.iter().map(|l| (l.0, voice)).collect();
+        }
         let number = Lane { staff: 0, voice }.number()?;
         let move_ = |mark: &mut Mark| {
             if let MarkScope::Voice { voice, .. } = &mut mark.scope {
@@ -259,6 +286,76 @@ fn signs(
         })
         .collect()
 }
+/// Das Stück mit nichts als dem einzeln Gewählten im Bereich. Was in einer
+/// Teilung fehlt, wird dort zur Pause.
+fn pruned(score: &Score, block: &Block) -> Result<Score> {
+    let grid = TickGrid::new(score)?;
+    let mut own = score.clone();
+    let lines = own.instruments.iter_mut().flat_map(|i| &mut i.staves);
+    for (staff, line) in lines.enumerate() {
+        for (bar, measure) in line.measures.iter_mut().enumerate() {
+            let start = grid.bounds()[bar];
+            for (voice, events) in measure.voices.voices.iter_mut().enumerate() {
+                let mut groups = BTreeSet::new();
+                for event in events.iter_mut() {
+                    let slot = start + TickGrid::ticks(event.offset)?;
+                    let heads = block.heads(staff, voice, slot);
+                    let Some(heads) = heads else {
+                        event.kind = notes::rest();
+                        event.grace.clear();
+                        continue;
+                    };
+                    groups.extend(event.tuplet_ids.iter().copied());
+                    if let (false, EventKind::Chord { heads: all }) =
+                        (heads.is_empty(), &mut event.kind)
+                    {
+                        let mut i = 0..;
+                        all.retain(|_| i.next().is_some_and(|i| heads.contains(&i)));
+                    }
+                }
+                let mut wrong = false;
+                events.retain(|event| {
+                    let slot = TickGrid::ticks(event.offset).map(|t| start + t);
+                    wrong |= slot.is_err();
+                    slot.is_ok_and(|s| block.heads(staff, voice, s).is_some())
+                        || event.tuplet_ids.iter().any(|t| groups.contains(t))
+                });
+                if wrong {
+                    return Err("Ein Einsatz liegt außerhalb des Rasters.".into());
+                }
+            }
+        }
+    }
+    own.marks.retain(|m| {
+        let loose = matches!(
+            m.anchor,
+            MarkAnchor::Position { .. } | MarkAnchor::TimeSpan { .. }
+        );
+        !loose || block.ids.contains(&m.id().to_string())
+    });
+    Ok(own)
+}
+impl Block {
+    /// Gewählte Köpfe eines Einsatzes, leer steht für alle.
+    fn heads(&self, staff: usize, voice: usize, slot: usize) -> Option<BTreeSet<usize>> {
+        let own = self.only.iter().filter(|o| o[..] == [staff, voice, slot]);
+        if own.count() > 0 {
+            return Some(BTreeSet::new());
+        }
+        let one = |o: &&Vec<usize>| o.len() == 4 && o[..3] == [staff, voice, slot];
+        let heads: BTreeSet<_> = self.only.iter().filter(one).map(|o| o[3]).collect();
+        (!heads.is_empty()).then_some(heads)
+    }
+}
+/// Bereich oder einzeln Gewähltes für die Zwischenablage.
+fn take(score: &Score, block: &Block) -> Result<Clip> {
+    if block.only.is_empty() {
+        return capture(score, block);
+    }
+    let mut clip = capture(&pruned(score, block)?, block)?;
+    clip.lanes = Some(clip.parts.iter().map(|p| (p.staff, p.voice)).collect());
+    Ok(clip)
+}
 fn capture(score: &Score, block: &Block) -> Result<Clip> {
     let grid = TickGrid::new(score)?;
     let count = score.staves().count();
@@ -275,6 +372,7 @@ fn capture(score: &Score, block: &Block) -> Result<Clip> {
         signs: Vec::new(),
         loose: Vec::new(),
         skip: block.skip.clone(),
+        lanes: None,
     };
     for staff in block.staff..=block.to {
         for voice in (0..4).filter(|v| voice_of(&block.skip, *v)) {
@@ -354,6 +452,9 @@ impl Editor {
         let drags = matches!(
             own,
             Request::Nudge(_)
+                | Request::String(_)
+                | Request::Grace(_)
+                | Request::Rest(_)
                 | Request::Each { .. }
                 | Request::Wedge(_)
                 | Request::Dynamic(_)
@@ -408,12 +509,24 @@ impl Editor {
     pub(super) fn block(&mut self, block: &Block) -> Result<()> {
         match block.action.as_str() {
             "copy" => {
-                let clip = capture(&self.session.document().scores[0], block)?;
+                let clip = take(&self.session.document().scores[0], block)?;
                 self.clipboard = clip.single();
                 self.block = Some(clip);
                 Ok(())
             }
             "cut" | "clear" => {
+                if !block.only.is_empty() || !block.ids.is_empty() {
+                    let clip = match block.action.as_str() {
+                        "cut" => Some(take(&self.session.document().scores[0], block)?),
+                        _ => None,
+                    };
+                    self.at_once("Auswahl entfernen", |editor| editor.drop_only(block))?;
+                    if let Some(clip) = clip {
+                        self.clipboard = clip.single();
+                        self.block = Some(clip);
+                    }
+                    return Ok(());
+                }
                 let clip = capture(&self.session.document().scores[0], block)?;
                 self.at_once("Bereich entfernen", |editor| {
                     editor.empty(
@@ -436,41 +549,189 @@ impl Editor {
                     self.block = Some(clip);
                     return Err(error);
                 }
-                let done = self.at_once("Bereich einsetzen", |editor| editor.place(&clip, block));
+                let done = self.at_once("Bereich einsetzen", |editor| {
+                    editor.grow(block.slot + clip.ticks)?;
+                    editor.place(&clip, block)
+                });
                 self.block = Some(clip);
                 done
             }
             "double" => {
-                let score = &self.session.document().scores[0];
-                let clip = capture(score, block)?;
-                let grid = TickGrid::new(score)?;
-                let bounds = grid.bounds();
-                let bars = bounds.len() - 1;
-                let (last, end) = (bounds[bars] - bounds[bars - 1], grid.end());
-                let missing = (block.end + clip.ticks).saturating_sub(end);
+                let clip = take(&self.session.document().scores[0], block)?;
                 self.at_once("Duplizieren", |editor| {
-                    if missing > 0 {
-                        // Am Ende des Stücks wächst es mit.
-                        editor.edit(Request::Extend {
-                            after: bars - 1,
-                            count: missing.div_ceil(last),
-                            before: false,
-                        })?;
-                    }
-                    let target = Block {
-                        action: String::new(),
-                        staff: block.staff,
-                        to: block.to,
-                        slot: block.end,
-                        end: 0,
-                        skip: BTreeSet::new(),
-                        voice: None,
-                    };
+                    editor.grow(block.end + clip.ticks)?;
+                    let target = Block::plain(block.staff, block.to, (block.end, 0));
                     editor.place(&clip, &target)
                 })
             }
             _ => Err("Diese Änderung gibt es nicht.".into()),
         }
+    }
+    /// Am Ende des Stücks wächst es mit dem, was dort noch Platz braucht.
+    fn grow(&mut self, until: usize) -> Result<()> {
+        let grid = TickGrid::new(&self.session.document().scores[0])?;
+        let bounds = grid.bounds();
+        let bars = bounds.len() - 1;
+        let last = bounds[bars] - bounds[bars - 1];
+        let missing = until.saturating_sub(grid.end());
+        if missing == 0 {
+            return Ok(());
+        }
+        self.edit(Request::Extend {
+            after: bars - 1,
+            count: missing.div_ceil(last),
+            before: false,
+        })
+    }
+    /// Setzt die einzelne Stimme der Zwischenablage ein. Was dort steht, weicht.
+    pub(super) fn paste(&mut self, lane: Lane, slot: usize, scale: i8) -> Result<()> {
+        let clip = self.clipboard.clone();
+        let clip = clip.ok_or("Kopiere zuerst Noten oder Pausen.")?;
+        let long = match scale {
+            0 => clip.duration(),
+            1 => clip.duration() * 2,
+            -1 => clip.duration() / 2,
+            _ => return Err("Möglich sind einfache, halbe und doppelte Werte.".into()),
+        };
+        self.at_once("Noten einsetzen", |editor| {
+            editor.grow(slot + long)?;
+            notes::vacate(&mut editor.session, &[lane], (slot, slot + long))?;
+            let order = editor.session.revision().get() + 1;
+            let score = &editor.session.document().scores[0];
+            let (command, _) = clip.paste(score, lane, slot, scale, order)?;
+            execute_visible(&mut editor.session, Box::new(command))
+        })
+    }
+    /// Vereint die Zwischenablage mit dem, was schon dasteht: Bei gleichem
+    /// Rhythmus entstehen Akkorde, sonst nimmt die nächste freie Stimme sie auf.
+    pub(super) fn merge(&mut self, lane: Lane, slot: usize) -> Result<Value> {
+        let clip = self.block.take();
+        let (parts, long) = match (&clip, &self.clipboard) {
+            (Some(clip), _) => {
+                let only = clip.parts.len() == 1 && clip.staves == 1;
+                let own = clip.parts.iter().map(|p| {
+                    let voice = if only { lane.voice } else { p.voice };
+                    (p.staff, voice, p.delay, p.clip.clone())
+                });
+                (own.collect(), clip.ticks)
+            }
+            (None, Some(own)) => (vec![(0, lane.voice, 0, own.clone())], own.duration()),
+            _ => return Err("Kopiere zuerst Noten oder einen Bereich.".into()),
+        };
+        let mut place = None;
+        let done = self.at_once("Noten vereinen", |editor| {
+            editor.grow(slot + long)?;
+            for (staff, voice, delay, own) in &parts {
+                let (staff, at) = (lane.staff + staff, slot + delay);
+                if editor.session.document().scores[0]
+                    .staff_at(staff)
+                    .is_none()
+                {
+                    return Err("Unter dieser Zeile fehlt eine weitere.".into());
+                }
+                let mut free = [*voice, 1, 2, 3, 0].into_iter();
+                let last = loop {
+                    let voice = free
+                        .next()
+                        .ok_or("In diesem Bereich ist keine Stimme mehr frei.")?;
+                    let lane = Lane { staff, voice };
+                    let order = editor.session.revision().get() + 1;
+                    let score = &editor.session.document().scores[0];
+                    let Some((command, last)) = own.merge(score, lane, at, order)? else {
+                        continue;
+                    };
+                    if command.changes() {
+                        execute_visible(&mut editor.session, Box::new(command))?;
+                    }
+                    break (voice, last);
+                };
+                place.get_or_insert((staff, last.0, at, last.1));
+            }
+            match &clip {
+                Some(clip) => {
+                    editor.sign_all(&clip.signs, lane.staff, (slot, slot + long), false)?;
+                    editor.scatter(clip, lane.staff, slot)
+                }
+                None => Ok(()),
+            }
+        });
+        self.block = clip;
+        done?;
+        let (staff, voice, at, last) = place.unwrap_or((lane.staff, lane.voice, slot, slot));
+        Ok(json!({"staff": staff, "voice": voice, "slot": at, "last": last}))
+    }
+    /// Entfernt genau das einzeln Gewählte. In einer Teilung bleibt eine Pause,
+    /// solange dort noch etwas klingt.
+    fn drop_only(&mut self, block: &Block) -> Result<()> {
+        let lanes = block.only.iter().filter(|o| o.len() > 2);
+        let lanes: BTreeSet<_> = lanes.map(|o| (o[0], o[1])).collect();
+        let names = ("range.drop", "Auswahl entfernen", "Remove selection");
+        notes::run(&mut self.session, names, |work| {
+            for &(staff, voice) in &lanes {
+                let lane = Lane { staff, voice };
+                let own = block.only.iter().filter(|o| o[..2] == [staff, voice]);
+                let mut bars = BTreeSet::new();
+                for o in own {
+                    bars.insert(work.grid.locate(o[2])?.0);
+                }
+                for bar in bars {
+                    let spans = work.spans(lane, bar)?;
+                    let whole = |s: &(usize, usize, &velin_model::Event)| match &s.2.kind {
+                        EventKind::Rest(_) => true,
+                        EventKind::Chord { heads } => {
+                            let own = block.heads(staff, voice, s.0);
+                            own.is_some_and(|o| o.is_empty() || o.len() == heads.len())
+                        }
+                    };
+                    let silent = |group: &ObjectId| {
+                        let mut own = spans.iter().filter(|s| s.2.tuplet_ids.contains(group));
+                        own.all(whole)
+                    };
+                    let chosen = |s: &(usize, usize, &velin_model::Event)| {
+                        block.heads(staff, voice, s.0).is_some()
+                    };
+                    let (mut gone, mut quiet) = (Vec::new(), Vec::new());
+                    for span in &spans {
+                        let id = span.2.id();
+                        match span.2.tuplet_ids.first() {
+                            // Eine ganz gewählte Teilung geht mit ihren Pausen.
+                            Some(group) if silent(group) => {
+                                let mut own = spans.iter();
+                                let own = own.any(|s| s.2.tuplet_ids.contains(group) && chosen(s));
+                                gone.extend(own.then_some(id));
+                            }
+                            Some(_) if chosen(span) && whole(span) => quiet.push(id),
+                            None if chosen(span) && whole(span) => gone.push(id),
+                            _ => {}
+                        }
+                    }
+                    let start = work.grid.bounds()[bar];
+                    let events = work.edit.events_mut(lane, bar)?;
+                    events.retain(|e| !gone.contains(&e.id()));
+                    for event in events {
+                        if quiet.contains(&event.id()) {
+                            event.kind = notes::rest();
+                            continue;
+                        }
+                        let slot = start + TickGrid::ticks(event.offset)?;
+                        let own = block.heads(staff, voice, slot);
+                        if let (Some(own), EventKind::Chord { heads }) = (own, &mut event.kind) {
+                            let mut i = 0..;
+                            heads.retain(|_| i.next().is_none_or(|i| !own.contains(&i)));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })?;
+        for id in &block.ids {
+            // Mit seiner Note ist ein Zeichen schon gegangen.
+            let there = |m: &Mark| m.id().to_string() == *id;
+            if self.session.document().scores[0].marks.iter().any(there) {
+                place::discard(&mut self.session, id)?;
+            }
+        }
+        Ok(())
     }
     /// Entfernt Noten und Zeichen, die der Filter zulässt.
     pub(super) fn empty(
@@ -534,18 +795,11 @@ impl Editor {
                 && span(&grid, m.anchor).is_some_and(|s| (target.0..target.1).contains(&s.0))
         };
         let skip = score.marks.iter().any(own).then(|| "dynamic".to_owned());
-        let mut block = Block {
-            action: String::new(),
-            staff,
-            to: staff,
-            slot: source.0,
-            end: source.1,
-            skip: skip
-                .into_iter()
-                .chain(["text".into(), "chord".into(), "repeat".into()])
-                .collect(),
-            voice: None,
-        };
+        let mut block = Block::plain(staff, staff, source);
+        block.skip = skip
+            .into_iter()
+            .chain(["text".into(), "chord".into(), "repeat".into()])
+            .collect();
         // Ein leeres Vorbild bleibt auch beim zweiten Mal still.
         let Ok(clip) = capture(score, &block) else {
             return Ok(());
@@ -571,18 +825,27 @@ impl Editor {
         // Ausgelassene Zeichen im Ziel überleben den Tausch ihrer Noten.
         let mut kept = Vec::new();
         if !clip.skip.contains("notes") {
+            let mut lanes = Vec::new();
             for own in 0..clip.staves {
-                for voice in (0..4).filter(|v| voice_of(&clip.skip, *v)) {
+                let there = |v: &usize| match &clip.lanes {
+                    Some(lanes) => lanes.contains(&(own, *v)),
+                    None => voice_of(&clip.skip, *v),
+                };
+                for voice in (0..4).filter(there) {
                     let lane = Lane {
                         staff: staff + own,
                         voice,
                     };
+                    lanes.push(lane);
                     let events = onsets(score, lane, region)?;
                     let keep = |kind| !wanted(&clip.skip, kind);
                     kept.extend(signs(score, lane, own, target, &events, keep));
                 }
             }
-            self.empty(staff, clip.staves, region, &clip.skip)?;
+            notes::vacate(&mut self.session, &lanes, region)?;
+            if clip.lanes.is_none() {
+                self.empty(staff, clip.staves, region, &clip.skip)?;
+            }
             for part in &clip.parts {
                 let lane = Lane {
                     staff: staff + part.staff,
@@ -598,6 +861,10 @@ impl Editor {
         }
         self.sign_all(&clip.signs, staff, region, false)?;
         self.sign_all(&kept, staff, region, true)?;
+        self.scatter(clip, staff, target)
+    }
+    /// Setzt die Zeichen des Ausschnitts, die an einer Zeitstelle hängen.
+    fn scatter(&mut self, clip: &Clip, staff: usize, target: usize) -> Result<()> {
         if clip.loose.is_empty() {
             return Ok(());
         }
@@ -701,5 +968,293 @@ impl Editor {
         let command = SetMarksCommand::new(score.id(), marks);
         self.session.execute(Box::new(command))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const Q: usize = 2 * TickGrid::EIGHTH;
+
+    fn ok(e: &mut Editor, command: Value) -> Value {
+        let reply = e.request(command.to_string().as_bytes());
+        assert!(reply.get("error").is_none(), "{command}: {reply}");
+        reply
+    }
+    /// Töne einer Zeile mit Stimme, Einsatz in Vierteln und Länge in Achteln.
+    fn line(state: &Value, staff: u64) -> Vec<(u64, f64, f64, Vec<i64>)> {
+        let own = state["events"].as_array().unwrap().iter();
+        let own = own.filter(|e| e["staff"] == staff && e["pitches"] != json!([]));
+        own.map(|e| {
+            let pitches = e["pitches"].as_array().unwrap().iter();
+            (
+                e["voice"].as_u64().unwrap(),
+                e["slot"].as_f64().unwrap() / Q as f64,
+                e["ticks"].as_f64().unwrap() / TickGrid::EIGHTH as f64,
+                pitches.map(|p| p.as_i64().unwrap()).collect(),
+            )
+        })
+        .collect()
+    }
+    fn put(e: &mut Editor, staff: usize, notes: &[(f64, i8, i8)]) {
+        for (at, pitch, length) in notes {
+            let slot = (at * Q as f64) as usize;
+            ok(
+                e,
+                json!({"op":"insert","staff":staff,"slot":slot,"pitch":pitch,"length":length}),
+            );
+        }
+    }
+    #[test]
+    fn pasting_overwrites_splits_and_grows() {
+        let mut e = Editor::new().unwrap();
+        ok(
+            &mut e,
+            json!({"op":"create","count":2,"meter":"4/4","title":"Einsetzen"}),
+        );
+        put(&mut e, 0, &[(0., 0, -1), (2., 2, -1), (4., 4, 0)]);
+        ok(&mut e, json!({"op":"copy","staff":0,"slot":0,"last":2*Q}));
+        // Mitten in die Ganze: Sie endet dort, der zweite Ton geht über das Ende.
+        let state = ok(&mut e, json!({"op":"paste","staff":0,"slot":5*Q}));
+        let own = line(&state, 0);
+        assert_eq!(own[2], (0, 4., 2., vec![4]));
+        assert_eq!(own[3], (0, 5., 4., vec![0]));
+        assert_eq!(own[4], (0, 7., 2., vec![2]));
+        assert_eq!(own[5], (0, 8., 2., vec![2]));
+        assert_eq!(state["bars"].as_array().unwrap().len(), 3);
+        // Beide Stücke des geteilten Tons sind gebunden.
+        let tied = |s: &Value| {
+            s["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["tied"] == true)
+                .count()
+        };
+        assert_eq!(tied(&state), 1);
+        let state = ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(line(&state, 0).len(), 3);
+        // Eine Teilung im Weg geht ganz.
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":1,"slot":0,"pitch":-7,"length":-3,"tuplet":[3,2]}),
+        );
+        let state = ok(
+            &mut e,
+            json!({"op":"paste","staff":1,"slot":TickGrid::EIGHTH}),
+        );
+        assert_eq!(line(&state, 1)[0], (0, 0.5, 4., vec![0]));
+    }
+    #[test]
+    fn merging_joins_equal_rhythms_or_takes_a_free_voice() {
+        let mut e = Editor::new().unwrap();
+        ok(
+            &mut e,
+            json!({"op":"create","count":4,"meter":"4/4","title":"Vereinen"}),
+        );
+        put(&mut e, 0, &[(0., 0, -2), (1., 1, -2), (4., 0, -1)]);
+        put(&mut e, 1, &[(0., 2, -2), (1., 1, -2)]);
+        ok(&mut e, json!({"op":"copy","staff":1,"slot":0,"last":Q}));
+        let state = ok(&mut e, json!({"op":"merge","staff":0,"slot":0}));
+        // Gleicher Rhythmus wird ein Akkord, ein gleicher Ton bleibt einer.
+        assert_eq!(line(&state, 0)[0], (0, 0., 2., vec![0, 2]));
+        assert_eq!(line(&state, 0)[1], (0, 1., 2., vec![1]));
+        let state = ok(&mut e, json!({"op":"merge","staff":0,"slot":4*Q}));
+        assert_eq!(
+            state["selection"],
+            json!({"staff":0,"voice":1,"slot":4*Q,"last":5*Q})
+        );
+        let own = line(&state, 0);
+        assert!(own.contains(&(0, 4., 4., vec![0])));
+        assert!(own.contains(&(1, 4., 2., vec![2])) && own.contains(&(1, 5., 2., vec![1])));
+        // Leerer Platz nimmt die Noten in derselben Stimme auf.
+        let state = ok(&mut e, json!({"op":"merge","staff":0,"slot":8*Q}));
+        assert!(line(&state, 0).contains(&(0, 8., 2., vec![2])));
+        // Ein ganzer Bereich vereint jede Zeile für sich.
+        ok(
+            &mut e,
+            json!({"op":"block","action":"copy","staff":0,"to":1,"slot":0,"end":4*Q}),
+        );
+        let state = ok(&mut e, json!({"op":"merge","staff":0,"slot":12*Q}));
+        assert!(line(&state, 0).contains(&(0, 12., 2., vec![0, 2])));
+        assert!(line(&state, 1).contains(&(0, 12., 2., vec![2])));
+    }
+    #[test]
+    fn picked_notes_copy_double_and_vanish_alone() {
+        let mut e = Editor::new().unwrap();
+        ok(
+            &mut e,
+            json!({"op":"create","count":4,"meter":"4/4","title":"Einzeln"}),
+        );
+        put(
+            &mut e,
+            0,
+            &[
+                (0., 0, -2),
+                (0., 2, -2),
+                (1., 1, -2),
+                (2., 3, -2),
+                (4., 5, -2),
+                (5., 6, -2),
+            ],
+        );
+        put(&mut e, 1, &[(0., -7, -2), (4., -8, -2)]);
+        // Der obere Ton des Akkords und die dritte Note.
+        let own = json!({"op":"block","action":"double","staff":0,"to":0,"slot":0,"end":4*Q,
+            "only":[[0,0,0,1],[0,0,2*Q]]});
+        let state = ok(&mut e, own);
+        let upper = line(&state, 0);
+        assert!(upper.contains(&(0, 4., 2., vec![2])) && upper.contains(&(0, 6., 2., vec![3])));
+        assert!(!upper.iter().any(|n| n.1 == 5.), "{upper:?}");
+        // Die andere Zeile bleibt, wie sie war.
+        assert_eq!(line(&state, 1).len(), 2);
+        ok(&mut e, json!({"op":"undo"}));
+        let own = json!({"op":"block","action":"cut","staff":0,"to":1,"slot":0,"end":2*Q,
+            "only":[[0,0,0,0],[1,0,0],[0,0,Q]]});
+        let state = ok(&mut e, own);
+        assert_eq!(state["clip"]["lanes"], json!([[0, 0], [1, 0]]));
+        assert_eq!(line(&state, 0)[0], (0, 0., 2., vec![2]));
+        assert_eq!(line(&state, 0)[1].1, 2.);
+        assert_eq!(line(&state, 1).len(), 1);
+        // In einer Teilung bleibt eine Pause, ganz gewählt geht sie ganz.
+        for (k, pitch) in [0, 1, 2].iter().enumerate() {
+            let slot = 8 * Q + k * Q / 3;
+            ok(
+                &mut e,
+                json!({"op":"insert","staff":0,"slot":slot,"pitch":pitch,"length":-3,"tuplet":(k == 0).then_some([3, 2])}),
+            );
+        }
+        let clear = |only: Value| json!({"op":"block","action":"clear","staff":0,"to":0,"slot":0,"end":1,"only":only});
+        let state = ok(&mut e, clear(json!([[0, 0, 8 * Q + Q / 3]])));
+        let there = |s: &Value| {
+            s["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|e| e["triplet"] == true)
+                .count()
+        };
+        assert_eq!(there(&state), 3);
+        let state = ok(
+            &mut e,
+            clear(json!([[0, 0, 8 * Q], [0, 0, 8 * Q + 2 * Q / 3]])),
+        );
+        assert_eq!(there(&state), 0);
+    }
+    #[test]
+    fn rests_move_and_grace_notes_change_alone() {
+        let mut e = Editor::new().unwrap();
+        ok(
+            &mut e,
+            json!({"op":"create","count":2,"meter":"4/4","title":"Pausen","ensemble":["trumpet"]}),
+        );
+        put(&mut e, 0, &[(1., 0, -2), (2., 1, -2)]);
+        // Eine Pause aus einer Lücke wird wirklich, sobald sie höher steht.
+        let state = ok(
+            &mut e,
+            json!({"op":"rest","staff":0,"slot":0,"length":-2,"by":2}),
+        );
+        assert_eq!(state["events"][0]["look"]["raise"], 2);
+        // Seitwärts tauscht sie den Platz mit den Noten dazwischen.
+        let state = ok(
+            &mut e,
+            json!({"op":"rest","staff":0,"slot":0,"length":-2,"target":2*Q}),
+        );
+        assert_eq!(line(&state, 0)[0], (0, 0., 2., vec![0]));
+        assert_eq!(line(&state, 0)[1], (0, 1., 2., vec![1]));
+        assert_eq!(state["events"][2]["look"]["raise"], 2);
+        let path = std::env::temp_dir().join(format!("{}.musicxml", id().unwrap()));
+        ok(&mut e, json!({"op":"musicxml","path":path}));
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert!(text.contains("<note relative-y=\"20\">"));
+
+        ok(
+            &mut e,
+            json!({"op":"expression","staff":0,"slot":0,"text":"vorschlag e f"}),
+        );
+        let small = |s: &Value| s["events"][0]["grace"].clone();
+        let touch = |more: Value| {
+            let mut own = json!({"op":"grace","staff":0,"slot":0,"side":0,"note":1});
+            own.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            own
+        };
+        let state = ok(&mut e, touch(json!({"steps":2})));
+        assert_eq!(small(&state), json!([[0, -4, [2], [0]], [0, -4, [5], [0]]]));
+        let state = ok(&mut e, touch(json!({"down":true})));
+        assert_eq!(small(&state)[1], json!([0, -4, [5], [-1]]));
+        let state = ok(&mut e, touch(json!({"length":-2})));
+        assert_eq!(small(&state)[1][1], -2);
+        let state = ok(&mut e, touch(json!({"target":Q})));
+        assert_eq!(small(&state).as_array().unwrap().len(), 1);
+        assert_eq!(state["events"][1]["grace"][0][1], -2);
+        let state = ok(
+            &mut e,
+            json!({"op":"grace","staff":0,"slot":0,"side":0,"note":0,"remove":true}),
+        );
+        assert_eq!(small(&state), Value::Null);
+    }
+    /// Der Ton zum Vorhören ist in jeder Ansicht der, den die Wiedergabe spielt.
+    #[test]
+    fn shown_notes_know_how_they_sound() {
+        for (name, by) in [
+            ("trumpet", -2),
+            ("alto-saxophone", -9),
+            ("guitar-steel", -12),
+            ("flute", 0),
+        ] {
+            let mut e = Editor::new().unwrap();
+            ok(
+                &mut e,
+                json!({"op":"create","count":1,"meter":"4/4","title":"Klang","ensemble":[name]}),
+            );
+            put(&mut e, 0, &[(0., 3, -2)]);
+            for written in [false, true] {
+                let state = ok(&mut e, json!({"op":"lens","part":null,"written":written}));
+                let own = &state["events"][0];
+                let pitch = own["pitches"][0].as_i64().unwrap();
+                let step = [0, 2, 4, 5, 7, 9, 11][pitch.rem_euclid(7) as usize];
+                let shown =
+                    60 + 12 * pitch.div_euclid(7) + step + own["alterations"][0].as_i64().unwrap();
+                let heard = own["heard"].as_i64().unwrap_or(0);
+                let score = &e.session.document().scores[0];
+                let plan = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+                assert_eq!(
+                    shown + heard,
+                    i64::from(plan.notes[0].midi),
+                    "{name} {written}"
+                );
+                let octaves = by == -12;
+                assert_eq!(
+                    heard,
+                    if written || octaves { by } else { 0 },
+                    "{name} {written}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn solo_plays_single_staves() {
+        let mut e = Editor::new().unwrap();
+        put(&mut e, 0, &[(0., 0, -2)]);
+        put(&mut e, 1, &[(0., -7, -2)]);
+        let score = e.session.document().scores[0].clone();
+        let keys = |solo: u128| {
+            let options = velin_playback::Options {
+                solo,
+                ..Default::default()
+            };
+            let line = velin_playback::Timeline::play(&score, 0, 1., options).unwrap();
+            line.notes.iter().map(|n| n.midi).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            (keys(0), keys(1), keys(2)),
+            (vec![48, 60], vec![60], vec![48])
+        );
+        assert_eq!(keys(4), Vec::<u8>::new());
+        let own = serde_json::from_value::<Request>(json!({"op":"transport","solo":[1]}));
+        assert!(own.is_ok());
     }
 }

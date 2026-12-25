@@ -155,6 +155,10 @@ class QtBridgeIntegrationTest final : public QObject {
     void showsWhatADragWillDo();
     void staysWhereIEdit();
     void dragsPedalEnds();
+    void selectsWithABand();
+    void movesRestsAndGraces();
+    void soloesWithHeldKey();
+    void dragsFretsToOtherStrings();
     void copiesSigns();
     void movesByOctaves();
     void remindsOfClefs();
@@ -484,6 +488,8 @@ void QtBridgeIntegrationTest::pianoEditor() {
     QTest::keyClick(window, Qt::Key_PageDown);
     QCOMPARE(window->property("slot").toInt(), 127 * E);
     QTest::keyClick(window, Qt::Key_N);
+    // Der Notenwert folgte der Note am Anfang.
+    QTest::keyClick(window, Qt::Key_4);
     QTest::keyClick(window, Qt::Key_C);
     QCOMPARE(count(), 15);
     QTest::keyClick(window, Qt::Key_Escape);
@@ -1021,7 +1027,9 @@ void QtBridgeIntegrationTest::movesAndCutsNotes() {
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(0, 0));
     QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, at(2, 0));
     QCOMPARE(window->property("rangeEnd").toInt(), 2 * E);
-    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(2, 0));
+    // Gezogen wird am Kopf, daneben entstünde ein Auswahlrechteck.
+    const QPoint low(0, qRound(4 * 14 / 3. * sheet->property("unit").toReal()));
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(2, 0) + low);
     QTest::mouseMove(window, (at(2, 0) + at(12, 1)) / 2);
     QTest::mouseMove(window, at(12, 1));
     QTRY_VERIFY(!sheet->property("drop").isNull());
@@ -2319,7 +2327,7 @@ void QtBridgeIntegrationTest::movesTime() {
     QVERIFY(!window->property("playing").toBool());
     QMetaObject::invokeMethod(window, "copyNotes");
     window->setProperty("slot", 0);
-    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier | Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier | Qt::AltModifier);
     QVERIFY2(line(0).startsWith(QStringLiteral("0:6 2:2")), qPrintable(line(0)));
     if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
         window->setProperty("propertiesOpen", true);
@@ -7586,6 +7594,17 @@ void QtBridgeIntegrationTest::drawsGrips() {
     window->setProperty("rangeEnd", -1);
     say("griffe");
     QTRY_COMPARE(grips().size(), 8);
+    // Das Bild steht über seinem Symbol.
+    double symbol = 0, picture = 0;
+    for (const auto& mark : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray()) {
+        if (mark[QStringLiteral("slot")].toInt() != 0)
+            continue;
+        if (mark[QStringLiteral("kind")].toString() == QLatin1String("grip"))
+            picture = mark[QStringLiteral("y")].toDouble();
+        if (mark[QStringLiteral("kind")].toString() == QLatin1String("chord"))
+            symbol = mark[QStringLiteral("y")].toDouble();
+    }
+    QVERIFY2(picture < symbol - 10, qPrintable(QStringLiteral("%1 %2").arg(picture).arg(symbol)));
     say("griffübersicht");
     QTest::qWait(250);
     bench.shoot(QStringLiteral("overview"));
@@ -8576,6 +8595,420 @@ void QtBridgeIntegrationTest::keepsOneOfTwoEqualHeads() {
     QTest::qWait(500);
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(4, 11));
     QCOMPARE(window->property("chosenHead").toInt(), 1 - first);
+}
+namespace {
+/// Punkt im Fenster nach Einsatz, Zeile und Abstand von der Mittellinie.
+QPoint spot(Bench& bench, int slot, int staff, double right = 5, double down = 0) {
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    QVariant x, y;
+    QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                              Q_ARG(QVariant, staff));
+    const auto unit = sheet->property("unit").toDouble();
+    return sheet->mapToScene(QPointF((x.toDouble() + right) * unit, (y.toDouble() + down) * unit))
+        .toPoint();
+}
+void pull(Bench& bench, QPoint from, QPoint to, Qt::KeyboardModifiers with = Qt::NoModifier,
+          const QString& photo = {}) {
+    QTest::mousePress(bench.window, Qt::LeftButton, with, from);
+    for (int i = 1; i <= 6; ++i) {
+        QTest::mouseMove(bench.window, from + (to - from) * i / 6);
+        QTest::qWait(12);
+    }
+    if (!photo.isEmpty())
+        bench.shoot(photo);
+    QTest::mouseRelease(bench.window, Qt::LeftButton, with, to);
+    QCoreApplication::processEvents();
+}
+/// Einsätze einer Zeile als Beginn, Wert, Punkte und Höhen.
+QStringList line(Bench& bench, int staff, int voice = 0) {
+    QStringList all;
+    for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray()) {
+        if (item[QStringLiteral("staff")].toInt() != staff ||
+            item[QStringLiteral("voice")].toInt() != voice)
+            continue;
+        QStringList heads;
+        for (const auto& pitch : item[QStringLiteral("pitches")].toArray())
+            heads.append(QString::number(pitch.toInt()));
+        all.append(QStringLiteral("%1:%2%3:%4")
+                       .arg(item[QStringLiteral("slot")].toInt() / 2520)
+                       .arg(item[QStringLiteral("length")].toInt())
+                       .arg(QString(item[QStringLiteral("dotted")].toInt(), QLatin1Char('.')))
+                       .arg(heads.join(QLatin1Char('+'))));
+    }
+    return all;
+}
+void refresh(Bench& bench) {
+    QMetaObject::invokeMethod(bench.window, "send",
+                              Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    QTest::qWait(80);
+}
+}  // namespace
+
+/// Ein Rechteck neben den Noten wählt alles, was es berührt.
+void QtBridgeIntegrationTest::selectsWithABand() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 900);
+    const int q = 5040;
+    bench.send({{"op", "create"},
+                {"count", 6},
+                {"meter", "4/4"},
+                {"title", "Auswahl"},
+                {"ensemble", QJsonArray{"alto-saxophone", "flute"}}});
+    for (int staff = 0; staff < 2; ++staff)
+        for (int beat = 0; beat < 4; ++beat)
+            bench.send({{"op", "insert"},
+                        {"staff", staff},
+                        {"slot", beat * q},
+                        {"pitch", 5 + beat % 2},
+                        {"length", beat == 3 ? -3 : -2}});
+    window->setProperty("writing", false);
+    window->setProperty("reduce", true);
+    window->setProperty("preview", false);
+    refresh(bench);
+    const auto picked = [&] { return window->property("picked").toList().size(); };
+    // Zwei Noten der oberen Zeile.
+    pull(bench, spot(bench, 0, 0, -8, -50), spot(bench, q, 0, 14, 45), Qt::NoModifier,
+         QStringLiteral("band"));
+    QTRY_COMPARE(picked(), 2);
+    QTRY_VERIFY(!bench.item(QStringLiteral("selectionBand")));
+    // Der Notenwert folgt der zuletzt gewählten Note.
+    QTRY_COMPARE(window->property("length").toInt(), -2);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, 3 * q, 0, 5, 0));
+    QCOMPARE(window->property("slot").toInt(), 3 * q);
+    QTRY_COMPARE(window->property("length").toInt(), -3);
+    // ⇧ nimmt dazu, beide Zeilen auf einmal.
+    pull(bench, spot(bench, 0, 0, -8, -50), spot(bench, q, 1, 14, 45));
+    QTRY_COMPARE(picked(), 4);
+    pull(bench, spot(bench, 2 * q, 1, -8, -50), spot(bench, 2 * q, 1, 14, 45), Qt::ShiftModifier);
+    QTRY_COMPARE(picked(), 5);
+    // Duplizieren: Nur das Gewählte erscheint dahinter und überschreibt.
+    pull(bench, spot(bench, 0, 0, -8, -50), spot(bench, q, 0, 14, 45));
+    QTRY_COMPARE(picked(), 2);
+    QTest::keySequence(window, QKeySequence(QStringLiteral("Ctrl+D")));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(line(bench, 0), (QStringList{"0:-2:5", "2:-2:6", "4:-2:5", "6:-2:6"}));
+    QCOMPARE(line(bench, 1).size(), 4);
+    QTRY_COMPARE(picked(), 2);
+    // Punkte für viele auf einmal, nochmals nimmt sie zurück.
+    pull(bench, spot(bench, 0, 1, -8, -50), spot(bench, 0, 1, 14, 45));
+    QTRY_COMPARE(picked(), 1);
+    pull(bench, spot(bench, 2 * q, 1, -8, -50), spot(bench, 2 * q, 1, 14, 45), Qt::ShiftModifier);
+    QTRY_COMPARE(picked(), 2);
+    QTest::keyClick(window, Qt::Key_4);
+    QCOMPARE(line(bench, 1), (QStringList{"0:-3:5", "2:-2:6", "4:-3:5", "6:-3:6"}));
+    QTest::keyClick(window, Qt::Key_Period);
+    QCOMPARE(line(bench, 1), (QStringList{"0:-3.:5", "2:-2:6", "4:-3.:5", "6:-3:6"}));
+    QCOMPARE(picked(), 2);
+    QTest::keyClick(window, Qt::Key_Period);
+    QCOMPARE(line(bench, 1), (QStringList{"0:-3:5", "2:-2:6", "4:-3:5", "6:-3:6"}));
+    for (int i = 0; i < 3; ++i)
+        QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    // Kopieren behält die Auswahl, Einsetzen überschreibt.
+    pull(bench, spot(bench, 0, 1, -8, -50), spot(bench, q, 1, 14, 45));
+    QTRY_COMPARE(picked(), 2);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Copy));
+    QCOMPARE(picked(), 2);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, 2 * q, 1, 5, 0));
+    QCOMPARE(picked(), 0);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Paste));
+    QCOMPARE(line(bench, 1), (QStringList{"0:-2:5", "2:-2:6", "4:-2:5", "6:-2:6"}));
+    // Vereinen: gleicher Rhythmus wird Akkord, sonst zweite Stimme.
+    bench.send({{"op", "nudge"},
+                {"staff", 0},
+                {"voice", 0},
+                {"slot", 0},
+                {"last", 6 * 2520},
+                {"steps", 2},
+                {"down", false}});
+    refresh(bench);
+    pull(bench, spot(bench, 0, 0, -8, -60), spot(bench, q, 0, 14, 45));
+    QTRY_COMPARE(picked(), 2);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Copy));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, 0, 1, 5, 14 / 3.));
+    QCOMPARE(window->property("staff").toInt(), 1);
+    QTest::keySequence(window, QKeySequence(QStringLiteral("Ctrl+Shift+V")));
+    QCOMPARE(line(bench, 1), (QStringList{"0:-2:5+7", "2:-2:6+8", "4:-2:5", "6:-2:6"}));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    window->setProperty("staff", 1);
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "resizeTo", Q_ARG(QVariant, -3), Q_ARG(QVariant, 0));
+    window->setProperty("staff", 1);
+    window->setProperty("voice", 0);
+    window->setProperty("slot", 0);
+    QTest::keySequence(window, QKeySequence(QStringLiteral("Ctrl+Shift+V")));
+    QCOMPARE(line(bench, 1, 1).size(), 2);
+    QCOMPARE(window->property("voice").toInt(), 1);
+    bench.shoot(QStringLiteral("vereint"));
+    // Löschen nimmt genau das Gewählte.
+    pull(bench, spot(bench, 2 * q, 0, -8, -60), spot(bench, 3 * q, 0, 14, 45));
+    QTRY_COMPARE(picked(), 2);
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(line(bench, 0).size(), 2);
+    // Transponierende Instrumente klingen beim Vorhören, wie sie klingen.
+    QMetaObject::invokeMethod(
+        window, "send",
+        Q_ARG(QVariant, QVariantMap({{"op", "lens"}, {"part", QVariant()}, {"written", true}})));
+    window->setProperty("staff", 0);
+    window->setProperty("voice", 0);
+    window->setProperty("slot", 0);
+    window->setProperty("pianoOpen", true);
+    const auto events = bench.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+    const auto own = events[0].toObject();
+    QCOMPARE(own[QStringLiteral("heard")].toInt(), -9);
+    const int pitch = own[QStringLiteral("pitches")][0].toInt();
+    const int steps[] = {0, 2, 4, 5, 7, 9, 11};
+    QCOMPARE(window->property("soundingKeys").toList().value(0).toInt(),
+             60 + pitch / 7 * 12 + steps[pitch % 7] +
+                 own[QStringLiteral("alterations")][0].toInt() - 9);
+}
+/// Pausen und Vorschläge lassen sich wählen und verschieben.
+void QtBridgeIntegrationTest::movesRestsAndGraces() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 900);
+    const int q = 5040;
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Pausen"},
+                {"ensemble", QJsonArray{"flute"}}});
+    for (const int beat : {0, 2, 3})
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", beat * q}, {"pitch", 6}, {"length", -2}});
+    window->setProperty("writing", false);
+    window->setProperty("reduce", true);
+    window->setProperty("preview", false);
+    window->setProperty("length", 0);
+    refresh(bench);
+    // Die gezeichnete Viertelpause auf Schlag 2.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, q, 0, 4, 0));
+    QCOMPARE(window->property("slot").toInt(), q);
+    QTRY_COMPARE(window->property("length").toInt(), -2);
+    QVERIFY(!window->property("silence").isNull());
+    bench.shoot(QStringLiteral("pause"));
+    // Hochziehen versetzt sie.
+    const auto raise = [&] {
+        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            if (item[QStringLiteral("slot")].toInt() == q)
+                return item[QStringLiteral("look")][QStringLiteral("raise")].toInt();
+        return 0;
+    };
+    pull(bench, spot(bench, q, 0, 4, 0), spot(bench, q, 0, 4, -28));
+    QVERIFY2(raise() > 0, qPrintable(QString::number(raise())));
+    bench.shoot(QStringLiteral("versetzt"));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(raise(), 0);
+    // Im Schreibmodus füllt eine Note die Pause mit deren Wert.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, q, 0, 4, 0));
+    QTRY_COMPARE(window->property("length").toInt(), -2);
+    QTest::keyClick(window, Qt::Key_N);
+    QVERIFY(window->property("writing").toBool());
+    QTest::keyClick(window, Qt::Key_G);
+    QCOMPARE(line(bench, 0).size(), 4);
+    QVERIFY(line(bench, 0)[1].startsWith(QStringLiteral("2:-2:")));
+    QTest::keyClick(window, Qt::Key_Escape);
+    window->setProperty("writing", false);
+    // Vorschlag vor Schlag 3: wählen, ziehen, mit Pfeilen ändern, löschen.
+    window->setProperty("slot", 2 * q);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("vorschlag")));
+    QTest::qWait(120);
+    const auto graces = [&] {
+        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            if (item[QStringLiteral("slot")].toInt() == 2 * q)
+                return item[QStringLiteral("grace")].toArray();
+        return QJsonArray();
+    };
+    if (graces().isEmpty())
+        bench.send({{"op", "expression"}, {"staff", 0}, {"slot", 2 * q}, {"text", "vorschlag g"}});
+    refresh(bench);
+    QCOMPARE(graces().size(), 1);
+    const auto pitch = [&] { return graces()[0][2][0].toInt(); };
+    const int first = pitch();
+    // Der kleine Kopf steht links vor der Note.
+    QPoint head;
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto name = QStringLiteral("grace/0/0/%1/0/0/0").arg(2 * q);
+    for (int left = 4; left < 40 && head.isNull(); left += 2) {
+        const auto at = spot(bench, 2 * q, 0, -left, (6 - first) * 14 / 3.);
+        const auto own = sheet->mapFromScene(at);
+        QVariant found;
+        QMetaObject::invokeMethod(sheet, "smallNear", Q_RETURN_ARG(QVariant, found),
+                                  Q_ARG(QVariant, own.x()), Q_ARG(QVariant, own.y()));
+        if (found.value<QJSValue>().hasProperty(QStringLiteral("grace")) ||
+            found.toMap().contains(QStringLiteral("grace")))
+            head = at;
+    }
+    QVERIFY(!head.isNull());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, head);
+    QCOMPARE(window->property("picked").toList(), QVariantList{name});
+    bench.shoot(QStringLiteral("vorschlag"));
+    const auto unit = sheet->property("unit").toDouble();
+    pull(bench, head, head - QPoint(0, qRound(3 * 14 / 3. * unit)));
+    QCOMPARE(pitch(), first + 3);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(pitch(), first);
+    window->setProperty("picked", QVariantList{name});
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(graces().size(), 0);
+    QCOMPARE(line(bench, 0).size(), 4);
+}
+/// S halten und ziehen: Nur die berührten Zeilen klingen.
+void QtBridgeIntegrationTest::soloesWithHeldKey() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 900);
+    const int q = 5040;
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Solo"},
+                {"ensemble", QJsonArray{"flute", "piano"}}});
+    for (int staff = 0; staff < 3; ++staff)
+        for (int beat = 0; beat < 4; ++beat)
+            bench.send({{"op", "insert"},
+                        {"staff", staff},
+                        {"slot", beat * q},
+                        {"pitch", staff == 2 ? -6 : 6},
+                        {"length", -2}});
+    window->setProperty("writing", false);
+    window->setProperty("reduce", true);
+    refresh(bench);
+    bench.item(QStringLiteral("scoreArea"))->forceActiveFocus();
+    const auto solo = [&] {
+        QStringList all;
+        for (const auto& staff : window->property("solo").toList())
+            all.append(staff.toString());
+        return all.join(QLatin1Char(','));
+    };
+    const auto tied = [&] {
+        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            if (!item[QStringLiteral("tokens")].toArray().isEmpty())
+                return true;
+        return false;
+    };
+    // Nur die rechte Hand.
+    QTest::keyPress(window, Qt::Key_S);
+    pull(bench, spot(bench, q, 1, -10, -12), spot(bench, 3 * q, 1, 0, 12), Qt::NoModifier,
+         QStringLiteral("rot"));
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(solo(), QStringLiteral("1"));
+    QVERIFY(!tied());
+    QVERIFY(bench.item(QStringLiteral("soloVeil")));
+    bench.shoot(QStringLiteral("solo"));
+    // Beide Hände.
+    QTest::keyPress(window, Qt::Key_S);
+    pull(bench, spot(bench, q, 1, -10, -12), spot(bench, 3 * q, 2, 0, 12));
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(solo(), QStringLiteral("1,2"));
+    // Ein Klick auf eine Solozeile behält es, einer auf die Flöte hebt es auf.
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, q, 1, 5, 0));
+    QCOMPARE(solo(), QStringLiteral("1,2"));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, q, 0, 5, 0));
+    QCOMPARE(solo(), QString());
+    QTRY_VERIFY(!bench.item(QStringLiteral("soloVeil")));
+    // Esc hebt es ebenso auf.
+    QTest::keyPress(window, Qt::Key_S);
+    pull(bench, spot(bench, q, 0, -10, -12), spot(bench, 3 * q, 0, 0, 12));
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(solo(), QStringLiteral("0"));
+    QTest::keyClick(window, Qt::Key_Escape);
+    QCOMPARE(solo(), QString());
+    // Beim Spielen wechselt es, ohne anzuhalten, auch beim Aufheben.
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
+    QTRY_VERIFY(window->property("playing").toBool());
+    QTest::qWait(300);
+    QTest::keyPress(window, Qt::Key_S);
+    pull(bench, spot(bench, q, 2, -10, -12), spot(bench, 3 * q, 2, 0, 12));
+    QTest::keyRelease(window, Qt::Key_S);
+    QCOMPARE(solo(), QStringLiteral("2"));
+    QVERIFY(window->property("playing").toBool());
+    const auto before = window->property("playingAt").toDouble();
+    QTest::keyClick(window, Qt::Key_Escape);
+    QCOMPARE(solo(), QString());
+    QVERIFY(window->property("playing").toBool());
+    QVERIFY(window->property("playingAt").toDouble() >= before);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!window->property("playing").toBool());
+}
+/// Eine Bundzahl wandert mit der Maus auf eine andere Saite, der Ton bleibt.
+void QtBridgeIntegrationTest::dragsFretsToOtherStrings() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 900);
+    const int q = 5040;
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Saiten"},
+                {"ensemble", QJsonArray{"guitar-steel"}}});
+    refresh(bench);
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("tabulatur")));
+    QTRY_COMPARE(window->property("staff").toInt(), 1);
+    // Fünfter Bund der hohen Saite, dann ein Griff aus zwei Tönen.
+    bench.send(
+        {{"op", "fret"}, {"staff", 1}, {"slot", 0}, {"string", 1}, {"length", -2}, {"fret", 5}});
+    bench.send(
+        {{"op", "fret"}, {"staff", 1}, {"slot", q}, {"string", 1}, {"length", -2}, {"fret", 5}});
+    bench.send(
+        {{"op", "fret"}, {"staff", 1}, {"slot", q}, {"string", 2}, {"length", -2}, {"fret", 5}});
+    window->setProperty("writing", false);
+    window->setProperty("reduce", true);
+    refresh(bench);
+    const auto places = [&](int slot) {
+        QStringList own, heard;
+        for (const auto& event : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            if (event[QStringLiteral("staff")].toInt() == 1 &&
+                event[QStringLiteral("slot")].toInt() == slot) {
+                for (const auto& place : event[QStringLiteral("strings")].toArray())
+                    own.append(QStringLiteral("%1/%2").arg(place[0].toInt()).arg(place[1].toInt()));
+                for (const auto& pitch : event[QStringLiteral("pitches")].toArray())
+                    heard.append(QString::number(pitch.toInt()));
+            }
+        own.sort();
+        heard.sort();
+        return own.join(QLatin1Char(' ')) + QLatin1Char('|') + heard.join(QLatin1Char(' '));
+    };
+    const auto tone = places(0).section(QLatin1Char('|'), 1);
+    QCOMPARE(places(0).section(QLatin1Char('|'), 0, 0), QStringLiteral("1/5"));
+    // Sechs Saiten, die Mitte liegt zwischen der dritten und vierten.
+    const auto number = [&](int slot, int string) {
+        return spot(bench, slot, 1, 5, (string - 3.5) * 28 / 3 * 1.5);
+    };
+    double gap = 0;
+    {
+        QVariant y;
+        QMetaObject::invokeMethod(window, "stringY", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, 1),
+                                  Q_ARG(QVariant, 0), Q_ARG(QVariant, 1));
+        gap = -y.toDouble() / 2.5;
+        QVERIFY(std::abs(gap - 28 / 3. * 1.5) < 0.01);
+    }
+    pull(bench, number(0, 1), number(0, 2), Qt::NoModifier, QStringLiteral("saite"));
+    QCOMPARE(places(0), QStringLiteral("2/10|") + tone);
+    pull(bench, number(0, 2), number(0, 3));
+    QCOMPARE(places(0), QStringLiteral("3/14|") + tone);
+    // Auf der tiefen Saite läge er jenseits des Griffbretts, dort bleibt er stehen.
+    pull(bench, number(0, 3), number(0, 6));
+    QVERIFY2(!places(0).startsWith(QStringLiteral("6/")), qPrintable(places(0)));
+    QVERIFY(places(0).endsWith(QLatin1Char('|') + tone));
+    // Jeder Zug ist ein Schritt.
+    while (!places(0).startsWith(QStringLiteral("1/5")) && window)
+        QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    // Eine belegte Saite nimmt keinen zweiten Ton, eine freie schon.
+    const auto pair = places(q);
+    pull(bench, number(q, 1), number(q, 2));
+    QCOMPARE(places(q), pair);
+    pull(bench, number(q, 2), number(q, 3));
+    QCOMPARE(places(q), QStringLiteral("1/5 3/9|") + pair.section(QLatin1Char('|'), 1));
 }
 void QtBridgeIntegrationTest::dragsPedalEnds() {
     Bench bench;

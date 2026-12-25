@@ -63,6 +63,12 @@ class ScorePage final : public QQuickPaintedItem {
     /// Der gezeichnete Notenkopf an einer Stelle: Zeile, Stimme, Einsatz, Stufe
     /// unter der Mittellinie und der wievielte gleiche er ist. Leer ohne Treffer.
     QVariantMap headAt(int page, QPointF at, qreal reach);
+    /// Alles in einem Rechteck: `notes` als Zeile, Stimme, Einsatz, Stufe und
+    /// Rang, `rests` als Zeile, Stimme, Einsatz, Wert und Punkte, `graces` als
+    /// Zeile, Stimme, Einsatz, Seite, Nummer und Stufe, dazu `parts` nach Namen.
+    QVariantMap within(int page, QRectF area);
+    /// Wert und Punkte der gezeichneten Pause an einer Stelle, sonst leer.
+    QVariantList restAt(int staff, int voice, int slot) const;
     /// Lage und Versatz eines Teils nach Namen.
     QVariantMap part(const QString& name) const;
     /// Löst einen Teil heraus: verschoben gezeichnet oder unsichtbar.
@@ -284,6 +290,9 @@ class ScorePage final : public QQuickPaintedItem {
         int step;
         /// Unter gleichen Köpfen nur dieser, sonst -1.
         int rank;
+        /// Kleine Note: 0 davor oder 1 dahinter und ihre Nummer, sonst -1.
+        int side = -1;
+        int number = -1;
     };
     QList<Choice> m_choice;
     void outline(QPainterPath& path, const QJsonObject& plan, const Choice& choice, int start,

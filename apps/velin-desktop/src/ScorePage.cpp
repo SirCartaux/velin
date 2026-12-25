@@ -1618,6 +1618,122 @@ QVariantMap ScorePage::headAt(int page, QPointF at, qreal reach) {
     }
     return best;
 }
+/// Wert einer Pause nach ihrem Zeichen, auch mit eigener Hilfslinie.
+static int restValue(const QString& glyph) {
+    const auto code = glyph.isEmpty() ? 0 : glyph.at(0).unicode();
+    return code == 0xe4f4 ? 0 : code == 0xe4f5 ? -1 : 0xe4e3 - code;
+}
+static bool isDot(const QString& glyph) {
+    return glyph == QStringLiteral("\ue1e7");
+}
+QVariantList ScorePage::restAt(int staff, int voice, int slot) const {
+    const auto count = static_cast<int>(m_geometry.size());
+    if (staff < 0 || staff >= m_frame.staves.size() || slot < 0 || m_starts.isEmpty() ||
+        slot >= m_starts.last() || m_plans.size() != count * m_frame.staves.size())
+        return {};
+    int bar = 0;
+    while (bar + 1 < count && barStart(bar + 1) <= slot)
+        ++bar;
+    const auto& plan = m_plans.at(staff * count + bar);
+    const auto glyphs = plan[QStringLiteral("glyphs")].toArray();
+    QVariantList found;
+    for (const auto& item : plan[QStringLiteral("own")].toArray()) {
+        const auto own = item.toArray();
+        if (own.at(2).toInt() != 127 || own.at(3).toInt() != 0 || own.at(1).toInt() != voice ||
+            barStart(bar) + own.at(0).toInt() != slot)
+            continue;
+        const auto glyph = glyphs.at(own.at(4).toInteger()).toArray().at(0).toString();
+        if (found.isEmpty())
+            found = {restValue(glyph), 0};
+        else if (isDot(glyph))
+            found[1] = found.at(1).toInt() + 1;
+    }
+    return found;
+}
+QVariantMap ScorePage::within(int page, QRectF area) {
+    const auto count = static_cast<int>(m_geometry.size());
+    const auto staves = static_cast<int>(m_frame.staves.size());
+    QVariantList notes, rests, graces;
+    QStringList parts;
+    area = area.normalized();
+    eachPart([&](const Part& part) {
+        if (part.page != page || !part.box.intersects(area) || !part.path.intersects(area))
+            return;
+        if (!parts.contains(part.name))
+            parts.append(part.name);
+    });
+    for (int row = 0; row < m_systems.size() && m_plans.size() == qsizetype(count) * staves;
+         ++row) {
+        if (m_layout.at(row).page != page)
+            continue;
+        const auto [first, bars] = m_systems.at(row);
+        for (int staff = 0; staff < staves; ++staff) {
+            // Weiter als so reicht keine Note über ihre Zeile hinaus.
+            if (isHidden(row, staff) ||
+                std::abs(staffY(row, staff) - area.center().y()) > area.height() / 2 + 260)
+                continue;
+            for (int i = first; i < first + bars; ++i) {
+                const auto geometry = m_geometry.at(i);
+                const auto x = geometry[QStringLiteral("origin")].toDouble();
+                if (area.right() < x - 60 ||
+                    area.left() > geometry[QStringLiteral("right")].toDouble() + 20)
+                    continue;
+                const QPointF from(x, staffY(row, staff));
+                const auto plan = m_plans.at(staff * count + i);
+                const QJsonArray lists[] = {plan[QStringLiteral("glyphs")].toArray(),
+                                            plan[QStringLiteral("lines")].toArray(),
+                                            plan[QStringLiteral("tinted")].toArray(),
+                                            plan[QStringLiteral("numbers")].toArray()};
+                const auto box = [&](const QJsonArray& g, qreal scale) {
+                    QPainterPath path;
+                    appendGlyph(path, g.at(0).toString(), 0, 0);
+                    const QTransform place(scale, 0, 0, scale, from.x() + g.at(1).toDouble() * sp,
+                                           from.y() + g.at(2).toDouble() * sp);
+                    return place.mapRect(path.boundingRect());
+                };
+                QHash<QString, int> equal;
+                for (const auto& item : plan[QStringLiteral("own")].toArray()) {
+                    const auto own = item.toArray();
+                    const auto kind = own.at(3).toInt();
+                    const auto step = own.at(2).toInt();
+                    if (kind == 1 || kind < 0 || kind > 3)
+                        continue;
+                    const auto g = lists[kind].at(own.at(4).toInteger()).toArray();
+                    const auto name = QStringLiteral("%1/%2/%3")
+                                          .arg(own.at(0).toInt())
+                                          .arg(own.at(1).toInt())
+                                          .arg(step);
+                    const int rank = equal[name]++;
+                    // Ein Punkt gehört zu seiner Pause.
+                    if (step == 127 && kind == 0 && isDot(g.at(0).toString()))
+                        continue;
+                    const auto place = kind == 3 ? number(g, from).boundingRect() : box(g, 1);
+                    if (!place.intersects(area))
+                        continue;
+                    const int voice = own.at(1).toInt(), slot = barStart(i) + own.at(0).toInt();
+                    if (step == 127) {
+                        const auto value = restAt(staff, voice, slot);
+                        rests.append(QVariant(
+                            QVariantList{staff, voice, slot, value.value(0), value.value(1)}));
+                    } else
+                        notes.append(QVariant(QVariantList{staff, voice, slot, step, rank}));
+                }
+                const auto small = plan[QStringLiteral("small")].toArray();
+                for (const auto& item : plan[QStringLiteral("tiny")].toArray()) {
+                    const auto own = item.toArray();
+                    if (box(small.at(own.at(5).toInteger()).toArray(), 0.7).intersects(area))
+                        graces.append(QVariant(
+                            QVariantList{staff, own.at(1).toInt(), barStart(i) + own.at(0).toInt(),
+                                         own.at(2).toInt(), own.at(3).toInt(), own.at(4).toInt()}));
+                }
+            }
+        }
+    }
+    return {{QStringLiteral("notes"), notes},
+            {QStringLiteral("rests"), rests},
+            {QStringLiteral("graces"), graces},
+            {QStringLiteral("parts"), parts}};
+}
 QVariantMap ScorePage::part(const QString& name) const {
     QVariantList boxes;
     eachPart([&](const Part& part) {
@@ -1662,9 +1778,10 @@ void ScorePage::choose(const QVariantList& notes, const QStringList& parts, QPoi
     m_choice.clear();
     for (const auto& item : notes) {
         const auto own = item.toList();
-        if (own.size() == 6)
+        if (own.size() >= 6)
             m_choice.append({own.at(0).toInt(), own.at(1).toInt(), own.at(2).toInt(),
-                             own.at(3).toInt(), own.at(4).toInt(), own.at(5).toInt()});
+                             own.at(3).toInt(), own.at(4).toInt(), own.at(5).toInt(),
+                             own.value(6, -1).toInt(), own.value(7, -1).toInt()});
     }
     m_chosenParts = parts;
     m_drag = by;
@@ -1762,6 +1879,23 @@ void ScorePage::outline(QPainterPath& path, const QJsonObject& plan, const Choic
     const QJsonArray lists[] = {
         plan[QStringLiteral("glyphs")].toArray(), plan[QStringLiteral("lines")].toArray(),
         plan[QStringLiteral("tinted")].toArray(), plan[QStringLiteral("numbers")].toArray()};
+    if (choice.side >= 0) {
+        const auto small = plan[QStringLiteral("small")].toArray();
+        for (const auto& item : plan[QStringLiteral("tiny")].toArray()) {
+            const auto own = item.toArray();
+            if (start + own.at(0).toInt() != choice.from || own.at(1).toInt() != choice.voice ||
+                own.at(2).toInt() != choice.side || own.at(3).toInt() != choice.number ||
+                (choice.step != 127 && own.at(4).toInt() != choice.step))
+                continue;
+            const auto g = small.at(own.at(5).toInteger()).toArray();
+            QPainterPath head;
+            appendGlyph(head, g.at(0).toString(), 0, 0);
+            path.addPath(QTransform(0.7, 0, 0, 0.7, from.x() + g.at(1).toDouble() * sp,
+                                    from.y() + g.at(2).toDouble() * sp)
+                             .map(head));
+        }
+        return;
+    }
     int equal = 0;
     for (const auto& item : plan[QStringLiteral("own")].toArray()) {
         const auto own = item.toArray();

@@ -88,7 +88,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `Takte ▴`, dann `Takt entfernen` | Nimmt den Takt oder alle Takte der Auswahl aus allen Zeilen, auch mit Noten. |
 | `Schreiben ▾`, dann `Einschieben` | Neue Töne schieben alles Folgende der Stimme weiter. `⌫` nimmt den letzten Einsatz samt seiner Zeit zurück. |
 | `⇧⌘X`, `/zeit entfernen` | Schneidet die gewählte Zeit aus allen Zeilen, der Rest des Takts rückt vor. |
-| `⇧⌘V`, `/tauschen` | Tauscht die Auswahl gegen eine gleich lange Phrase in der Zwischenablage. |
+| `⌥⌘V`, `/tauschen` | Tauscht die Auswahl gegen eine gleich lange Phrase in der Zwischenablage. |
 | `W`, `/wo` | Sagt Takt, Schlag, Stimme, Instrument und Noten an, auch über VoiceOver. |
 | `⏎` während der Wiedergabe | Hält an und wählt die zuletzt gespielte Note der Zeile. |
 | `/cresc.`, `/f dim p`, `/o < f` | Crescendo und Diminuendo als Wort mit Linie, `o` steht für das Nichts. |
@@ -183,7 +183,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Mischer → „Stimmung“, `/stimmung 442 werckmeister`, `/stimmung bach` | Kammerton von 380 bis 480 Hz, Versatz und 78 Stimmungen mit Grundton. Eigene Abweichungen in Cent oder als Verhältnis wie `3/2`, in Halbtönen oder im Quintenzirkel. „Merken“ sichert sie unter einem Namen. |
 | `/tabulatur`, „Besetzung“ → „Dieselben Noten auch als“ | Stellt unter Gitarre, E-Bass oder Ukulele eine Zeile mit Bundzahlen, oder eine zweite Notenzeile. Beide zeigen dieselben Noten und klingen nur einmal. |
 | In der Tabulatur: `N`, dann ↑ ↓ und Ziffern | Pfeile wählen die Saite, Ziffern den Bund, zwei kurz nacheinander ergeben 10 und mehr. ⇧↓ nimmt die nächste Saite zum letzten Griff, + und − ändern die Dauer. |
-| In der Tabulatur ohne Schreiben: ⇧↑, ⇧↓ | Legt den gewählten Ton auf eine andere Saite. Er klingt gleich. |
+| In der Tabulatur: Zahl auf eine andere Saite ziehen, ⇧↑, ⇧↓ | Legt den gewählten Ton auf eine andere Saite, der Bund rechnet sich um. Er klingt gleich. Gibt es ihn dort nicht oder ist die Saite belegt, bleibt die Zahl auf der letzten möglichen Saite. |
 | `/saiten`, `/kapodaster 2` | Stimmung jeder Saite, fünf fertige Stimmungen und Kapodaster. Beim Umstimmen bleibt der Klang oder der Bund. |
 | `/notenlinien`, `/notenlinien 1`, Menü „Takte“ | Zahl und Abstand der Linien ab dem gewählten Takt oder nur in der Auswahl. Eigene Linienarten merkt sich die App mit Namen. |
 | Gitarre: Hammer-on und Pull-off | `/hammer` oder Palette „Gitarre“, H oder P setzt Vélin selbst |
@@ -280,6 +280,13 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Gitarrennote oder Schrägstrich wählen, `⇧X` | Kreuz statt Notenkopf: Der ganze Schlag klingt gedämpft, etwa für Rhythmusgitarre. Nochmals `⇧X` lässt ihn wieder klingen. Einzelne Köpfe eines Akkords über „Kopf“ → „Kreuz“. In der Tabulatur steht ein X. |
 | Text `P.M.` oder `palm mute` an einer Gitarre | Ab hier mit aufgelegtem Handballen, `offen` hebt es auf. |
 | Tremolo ab drei Strichen an Vierteln und längeren Noten, zwei an Achteln, einem an Sechzehnteln | Klingt wie von Hand: so schnell wie möglich und leicht unregelmäßig. Am Klavier wiederholt ein Ton sich allein, ein Akkord schüttelt zwischen oberen und unteren Tönen. Streicher spielen ihre Tremolo-Aufnahmen. Mit weniger Strichen bleibt das Tremolo genau gemessen. |
+| Neben Noten und Zeichen ziehen | Hellblaues Auswahlrechteck: Noten, Pausen, Vorschläge und Zeichen, die es berührt, sind gewählt. `⇧` oder `⌘` nimmt weitere dazu, am Fensterrand rollt das Blatt mit. Danach wirken `⌘C`, `⌘X`, `⌘D`, `⌫`, Punkte, Notenwerte und Pfeile auf genau diese Auswahl. |
+| Note oder Pause anklicken | Der Notenwert oben folgt dem zuletzt Gewählten. Mit `N` füllt die nächste Note eine gewählte Pause in deren Wert. Ein leerer Takt ändert den Wert nur, wenn seine Pause selbst angeklickt wird. |
+| Pause ziehen, `⇧↑` und `⇧↓` | Hoch und runter in Linienabständen, seitwärts tauscht sie den Platz mit den Noten dazwischen. |
+| Vorschlag anklicken und ziehen | Einzeln wählen, in Stufen verschieben oder auf eine andere Note ziehen. Pfeile, Notenwerte und `⌫` wirken wie bei jeder Note. |
+| `⌘V` | Überschreibt, was im Weg steht. Noten über einen Taktstrich hinaus werden gebunden, am Ende wächst das Stück. |
+| `⇧⌘V`, `/vereinen` | Vereint die Zwischenablage mit den Noten: bei gleichem Rhythmus als Akkorde, sonst in der nächsten freien Stimme. |
+| `S` halten und ziehen | Rotes Rechteck: Nur die berührten Zeilen klingen, Klavierhände zählen einzeln, die übrigen treten zurück. Ein Klick auf eine andere Zeile, `⎋` oder `/alles hören` macht alles wieder hörbar. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

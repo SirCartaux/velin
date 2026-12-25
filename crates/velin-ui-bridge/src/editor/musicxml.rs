@@ -3347,8 +3347,11 @@ fn note(
     };
     for k in 0..heads.len().max(1) {
         let head = heads.get(k);
+        let raised = format!("note relative-y=\"{}\"", i32::from(event.look.raise) * 10);
         let open = if event.look.hidden {
             "note print-object=\"no\""
+        } else if event.look.raise != 0 && heads.is_empty() {
+            &raised
         } else {
             "note"
         };

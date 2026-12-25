@@ -4,6 +4,9 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Auswahlrechteck, wählbare Pausen und Vorschläge, überschreibendes Einsetzen, Vereinen und Solo mit gehaltenem `S` (DEC-0131). Treffer liefert `ScorePage::within`, die Auswahl geht mit `only` an `editor/block.rs`. MEI kennt den Versatz einer Pause noch nicht.
+- Vorhören transponierender Instrumente: Jeder Einsatz bringt mit `heard` seinen Abstand zum klingenden Ton mit. Das Fenster rechnet nicht mehr mit einem Wert je Zeile.
+- Griffbilder stehen über den Akkordsymbolen, `labels.rs`.
 - Freie Tremolos ab Zweiunddreißigsteln (DEC-0130), `crates/velin-playback/src/tremolo.rs`. Der Test `two_notes_alternate_within_their_time` prüft jetzt zwei Balken gemessen und drei frei.
 - MusicXML-Import: Eine Stimme „Klavier“, „Harfe“ und dergleichen mit nur einer Zeile wurde zur Violine. Sie behält jetzt ihr Instrument und ihre eine Zeile.
 - Gitarren mit eigenen Klängen, Griffauswahl in den Eigenschaften, gedämpfte Schläge mit ⇧X (DEC-0129). Quellen laden mit `scripts/strings/fetch_guitars.py`, bauen mit `scripts/strings/build_guitars.py`. Gemessen, nicht mit dem Ohr beurteilt: höchste Spitze einer Hörprobe in fortissimo 0,83 (E-Gitarre), 0,71 (Western), 0,64 (Konzert), Klangspektrum der E-Gitarre höchstens 3 dB neben der bearbeiteten FreePats-Fassung zwischen 60 Hz und 7 kHz.

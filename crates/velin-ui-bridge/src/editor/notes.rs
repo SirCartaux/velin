@@ -497,6 +497,48 @@ impl<'a> Work<'a> {
         }
         Ok(())
     }
+    /// Macht einen Zeitraum für Eingesetztes frei. Was darin beginnt, weicht
+    /// ganz, was hineinreicht, endet an seinem Anfang. Teilungen weichen immer
+    /// im Ganzen.
+    fn vacate(&mut self, lane: Lane, from: usize, to: usize) -> Result<()> {
+        if from >= to {
+            return Ok(());
+        }
+        for bar in self.grid.locate(from)?.0..=self.grid.locate(to - 1)?.0 {
+            let spans = self.spans(lane, bar)?;
+            let hit = |s: &(usize, usize, &Event)| s.0 < to && from < s.1;
+            let hits = spans.iter().filter(|s| hit(s));
+            let groups: Vec<_> = hits.filter_map(|s| s.2.tuplet_ids.first()).collect();
+            let mut short = Vec::new();
+            let mut gone = Vec::new();
+            for span in &spans {
+                let group = span.2.tuplet_ids.first();
+                if !hit(span) && !group.is_some_and(|g| groups.contains(&g)) {
+                    continue;
+                }
+                gone.push(span.2.id());
+                let sounds = matches!(span.2.kind, EventKind::Chord { .. });
+                if group.is_none() && span.0 < from && sounds {
+                    short.push(super::phrase::Item {
+                        start: span.0,
+                        end: from,
+                        event: span.2.clone(),
+                    });
+                }
+            }
+            if gone.is_empty() {
+                continue;
+            }
+            self.edit
+                .events_mut(lane, bar)?
+                .retain(|e| !gone.contains(&e.id()));
+            self.gone.extend(gone);
+            for item in short {
+                super::phrase::lay(self, lane, item, false)?;
+            }
+        }
+        Ok(())
+    }
     /// Leert einen Zeitraum. Was vorher beginnt, endet nun an seinem Anfang.
     fn make_way(&mut self, lane: Lane, from: usize, to: usize) -> Result<()> {
         self.yield_rests(lane, from, to)?;
@@ -586,19 +628,8 @@ pub(super) fn rest() -> EventKind {
     })
 }
 /// Zerlegt eine Dauer in möglichst wenige Werte. Pausen bleiben ohne Punkt.
-pub(super) fn split(mut ticks: usize, dots: bool) -> Result<Vec<(i8, u8)>> {
-    let mut parts = Vec::new();
-    while ticks > 0 {
-        let part = (TickGrid::SHORTEST..=TickGrid::LONGEST)
-            .rev()
-            .flat_map(|n| [(n, 1), (n, 0)])
-            .filter(|part| dots || part.1 == 0)
-            .find(|&(n, dot)| TickGrid::value(n, dot).is_ok_and(|size| size <= ticks))
-            .ok_or("Dieser Rest liegt außerhalb des Rasters.")?;
-        ticks -= TickGrid::value(part.0, part.1)?;
-        parts.push(part);
-    }
-    Ok(parts)
+pub(super) fn split(ticks: usize, dots: bool) -> Result<Vec<(i8, u8)>> {
+    velin_command::split(ticks, dots)
 }
 pub(super) fn run(
     session: &mut DocumentSession,
@@ -614,6 +645,17 @@ pub(super) fn run(
     Ok(())
 }
 
+/// Macht einen Zeitraum in mehreren Stimmen frei.
+pub(super) fn vacate(
+    session: &mut DocumentSession,
+    lanes: &[Lane],
+    (from, to): (usize, usize),
+) -> Result<()> {
+    let names = ("range.vacate", "Platz schaffen", "Make room");
+    run(session, names, |work| {
+        lanes.iter().try_for_each(|l| work.vacate(*l, from, to))
+    })
+}
 /// Tonhöhe der Eingabe: ausdrücklich, wie zuvor im Takt oder nach Tonart.
 pub(super) fn entered(work: &Work<'_>, insert: &Insert, step: i8) -> Result<WrittenPitch> {
     let (bar, _) = work.grid.locate(insert.slot)?;
@@ -1523,7 +1565,7 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
 
 /// Schreibweise einen Halbton weiter: möglichst leitereigen, sonst aufwärts
 /// mit Kreuz und abwärts mit Be.
-fn neighbour(pitch: WrittenPitch, down: bool, key: [i8; 7]) -> Result<WrittenPitch> {
+pub(super) fn neighbour(pitch: WrittenPitch, down: bool, key: [i8; 7]) -> Result<WrittenPitch> {
     const HALF: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
     let sound = |height: i32, alter: i32| {
         12 * height.div_euclid(7) + HALF[height.rem_euclid(7) as usize] + alter

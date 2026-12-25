@@ -629,7 +629,6 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
                 "y": y, "clef": look.glyph, "clef_y": look.y, "middle": look.middle, "shift": look.shift,
                 "id": staff.id().to_string(), "home": home, "instrument": parts[i], "part": k, "parts": part.staves.len(),
                 "name": names[i].0, "short": names[i].1,
-                "sounds": part.transposition.chromatic_semitones(),
                 "hands": profile(&part.profile_id).is_some_and(|p| p.staves.len() > 1)
             });
             if meterless.contains(&part.id()) || staff.source.is_some() && tab.is_some() {

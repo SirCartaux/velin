@@ -47,13 +47,15 @@ pub(super) fn draw(plan: &mut Plan, note: &Note, many: bool) {
     let onset = plan.x(note.entry.start);
     if !note.before.is_empty() {
         let from = onset - space(note).0;
-        let places = group(plan, &note.before, from, up);
+        let owner = (note.entry.start, note.entry.voice, 0);
+        let places = group(plan, &note.before, from, up, owner);
         let edge = edge(plan.rule, &note.before, up);
         plan.curve(places[0] + 0.4, onset + note.dx + 0.15, edge, !up);
     }
     if !note.after.is_empty() {
         let from = onset + note.room + 1.6 + 0.8 * f64::from(note.entry.dotted);
-        let places = group(plan, &note.after, from, up);
+        let owner = (note.entry.start, note.entry.voice, 1);
+        let places = group(plan, &note.after, from, up, owner);
         let (top, bottom) = note.entry.range();
         let edge = edge(plan.rule, &note.after, up);
         let edge = if up {
@@ -79,7 +81,7 @@ fn flags(grace: &Grace) -> usize {
     usize::from((-2 - grace.base).max(0).unsigned_abs())
 }
 /// Zeichnet eine Gruppe ab `x` und nennt die Lage ihrer Köpfe.
-fn group(plan: &mut Plan, list: &[Small], mut x: f64, up: bool) -> Vec<f64> {
+fn group(plan: &mut Plan, list: &[Small], mut x: f64, up: bool, owner: (u32, u8, u8)) -> Vec<f64> {
     let side = if up { -1. } else { 1. };
     let rule = plan.rule;
     let beamed = list.len() > 1 && list.iter().all(|s| flags(&s.own) > 0);
@@ -91,7 +93,7 @@ fn group(plan: &mut Plan, list: &[Small], mut x: f64, up: bool) -> Vec<f64> {
     let common = side * (common.fold(f64::NEG_INFINITY, f64::max) + 2.4);
     let mut places = Vec::with_capacity(list.len());
     let mut stems = Vec::with_capacity(list.len());
-    for small in list {
+    for (number, small) in (0..).zip(list) {
         for (i, &(step, sign)) in small.signs.iter().enumerate() {
             let glyph = match sign {
                 -1 => '\u{e260}',
@@ -103,7 +105,7 @@ fn group(plan: &mut Plan, list: &[Small], mut x: f64, up: bool) -> Vec<f64> {
             plan.small(glyph, x + SIGN * i as f64, rule.y(step));
         }
         x += SIGN * small.signs.len() as f64;
-        let near = head(plan, &small.own, x, up);
+        let near = head(plan, &small.own, x, up, (owner, number));
         let tip = if beamed {
             common
         } else {
@@ -151,7 +153,13 @@ fn group(plan: &mut Plan, list: &[Small], mut x: f64, up: bool) -> Vec<f64> {
     places
 }
 /// Köpfe mit Hilfslinien, zurück kommt der Ansatz des Halses.
-fn head(plan: &mut Plan, own: &Grace, x: f64, up: bool) -> f64 {
+fn head(
+    plan: &mut Plan,
+    own: &Grace,
+    x: f64,
+    up: bool,
+    ((start, voice, side), number): ((u32, u8, u8), u8),
+) -> f64 {
     let mut steps: Vec<_> = own.heads.iter().map(|h| h.0).collect();
     steps.sort_unstable();
     if up {
@@ -172,6 +180,8 @@ fn head(plan: &mut Plan, own: &Grace, x: f64, up: bool) -> f64 {
         };
         let y = plan.rule.y(step);
         plan.small(glyph, x + by, y);
+        let place = plan.small.len() - 1;
+        plan.tiny.push((start, voice, side, number, step, place));
         for level in super::ledgers(plan.rule, step, step) {
             plan.line(x - 0.27, level, x + 1.1, level, 0.12);
         }

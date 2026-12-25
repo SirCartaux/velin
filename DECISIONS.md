@@ -1085,6 +1085,18 @@ Ergeben Notenwert und Striche zusammen Zweiunddreißigstel oder kürzer, zählt 
 
 Wechseltremolos folgen derselben Grenze. Gemessene Tremolos (MS-156, MS-157) ändern sich nicht. Die Geschwindigkeiten sind gewählte Werte, nicht an einem Spieler gemessen.
 
+## DEC-0131: Einsetzen überschreibt, das Rechteck wählt genau das Berührte
+
+Einsetzen lehnte belegte Stellen bisher ab. Es räumt sie jetzt frei: Hineinragende Noten werden kürzer, Teilungen gehen als Ganzes. Nur halbes und doppeltes Einsetzen von Bereichen über mehrere Zeilen bleibt gesperrt. `⇧⌘V` vereint, der Tausch liegt deshalb auf `⌥⌘V`.
+
+Was das Auswahlrechteck trifft, ist einzeln gewählt. Kopieren, Duplizieren und Löschen gelten nur dafür und nicht für alles dazwischen.
+
+Gezeichnete Pausen ohne eigenen Einsatz lassen sich wählen. Sie werden erst dann zu echten Einsätzen, wenn sie versetzt werden. `S` setzt den Bogen beim Loslassen der Taste, damit gehaltenes `S` das Solo aufziehen kann. Das Solo gehört zum Fenster und wird nicht gespeichert.
+
+Griffbilder stehen über ihrem Akkordsymbol, nicht mehr darunter.
+
+In der Tabulatur wechselt senkrechtes Ziehen die Saite, vorher tat es nichts. Der Klang bleibt immer gleich.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

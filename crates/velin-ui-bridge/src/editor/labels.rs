@@ -164,8 +164,9 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
     basses(marks, sheet);
     stages(marks, sheet);
     pedals(marks, sheet);
-    let centers = grips(marks, sheet);
+    let centers = grips(marks, sheet, false);
     symbols(marks, sheet, &centers);
+    grips(marks, sheet, true);
     for mark in marks.iter_mut() {
         if mark["kind"] == "text" || mark["kind"] == "score" || mark["kind"] == "switch" {
             let style = match mark["kind"].as_str() {
@@ -856,9 +857,9 @@ fn over(
 fn grip_of(mark: &Value) -> Option<velin_notation::Grip> {
     velin_notation::Grip::parse(text_of(mark)).ok()
 }
-/// Griffbilder einer Zeile stehen je System auf einer Höhe. Liefert die Mitte
-/// jedes Gitters.
-fn grips(marks: &mut [Value], sheet: &mut Sheet<'_>) -> BTreeMap<(usize, usize), f64> {
+/// Griffbilder einer Zeile stehen je System auf einer Höhe, über den Symbolen.
+/// Liefert die Mitte jedes Gitters, mit `set` bekommen sie auch ihren Platz.
+fn grips(marks: &mut [Value], sheet: &mut Sheet<'_>, set: bool) -> BTreeMap<(usize, usize), f64> {
     let mut centers = BTreeMap::new();
     let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
     let mut placed = Vec::new();
@@ -869,10 +870,13 @@ fn grips(marks: &mut [Value], sheet: &mut Sheet<'_>) -> BTreeMap<(usize, usize),
         let (grid, wide, high) = grip::size(&own);
         let x = at + grip::MIDDLE - grid / 2.;
         let x = x.min(sheet.edges(row).1 - wide).max(60.);
+        centers.insert((staff, slot), x + grid / 2.);
+        if !set {
+            continue;
+        }
         let y = sheet.free(staff, row, (x - 3., x + wide + 3.), true, (32., high, 3.));
         let line = lines.entry((staff, row)).or_insert(y);
         *line = line.min(y);
-        centers.insert((staff, slot), x + grid / 2.);
         placed.push((mark, own, (staff, row), x, (wide, high)));
     }
     for (mark, own, at, x, (wide, high)) in placed {
@@ -889,7 +893,7 @@ fn grips(marks: &mut [Value], sheet: &mut Sheet<'_>) -> BTreeMap<(usize, usize),
 }
 /// Akkordsymbole einer Zeile teilen sich je System eine Grundlinie.
 ///
-/// Über einem Griffbild steht das Symbol auf dessen Mitte.
+/// Unter einem Griffbild steht das Symbol auf dessen Mitte.
 fn symbols(marks: &mut [Value], sheet: &mut Sheet<'_>, centers: &BTreeMap<(usize, usize), f64>) {
     let mut lines: BTreeMap<(usize, usize), f64> = BTreeMap::new();
     let mut placed = Vec::new();

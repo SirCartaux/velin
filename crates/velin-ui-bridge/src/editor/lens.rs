@@ -236,7 +236,10 @@ impl Editor {
         let shown = self.lens.staves(score);
         let gaps = shown.windows(2).any(|w| w[1] != w[0] + 1);
         let voice = self.lens.voice(score);
-        if op == "block" && (gaps || voice.is_some()) {
+        // Einzeln Gewähltes nennt jede Zeile selbst.
+        let single = voice.is_none() && request["only"].as_array().is_some_and(|o| !o.is_empty());
+        let single = single && request["action"] != "paste" && request["action"] != "double";
+        if op == "block" && (gaps || voice.is_some()) && !single {
             // Sonst träfe die Änderung auch, was gerade nicht zu sehen ist.
             return Err("Diese Auswahl ginge über ausgeblendete Zeilen oder Stimmen hinweg. Zeige dafür die Partitur.".into());
         }
@@ -250,6 +253,11 @@ impl Editor {
                     request[key] = place(staff).into();
                 }
             }
+            if let Some(own) = request.get_mut("only").and_then(Value::as_array_mut) {
+                for one in own {
+                    one[0] = place(one[0].as_u64().unwrap_or(0)).into();
+                }
+            }
             if let Some(lines) = request.get_mut("lines").and_then(Value::as_array_mut) {
                 for line in lines {
                     *line = place(line.as_u64().unwrap_or(0)).into();
@@ -261,6 +269,13 @@ impl Editor {
         {
             // Eine gekoppelte Zeile zeigt fremde Noten, geändert werden diese.
             request["staff"] = ensemble::source(score, usize::try_from(line)?).into();
+        }
+        if let Some(own) = request.get_mut("solo").and_then(Value::as_array_mut) {
+            for line in own {
+                let row = usize::try_from(line.as_u64().unwrap_or(0))?;
+                let real = shown.get(row).copied().unwrap_or(usize::from(u16::MAX));
+                *line = ensemble::source(score, real).into();
+            }
         }
         if let Some(voice) = voice
             && request.get("staff").is_some()

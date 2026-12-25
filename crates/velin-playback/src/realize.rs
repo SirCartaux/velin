@@ -640,12 +640,23 @@ impl<'a> Piece<'a> {
         self.pauses.dedup();
     }
     /// Alle Noten eines Abschnitts, Frames zählen ab dessen Beginn.
-    pub fn play(&self, score: &Score, clock: &Clock, heard: &Heard, cut: Cut) -> Result<Vec<Note>> {
+    /// Mit `solo` klingen nur die Zeilen, deren Bit gesetzt ist.
+    pub fn play(
+        &self,
+        score: &Score,
+        clock: &Clock,
+        heard: &Heard,
+        cut: Cut,
+        solo: u128,
+    ) -> Result<Vec<Note>> {
         let keys = Keys::new(score);
         let origin = clock.start(cut.from);
         let mut notes = Vec::new();
         for (i, sound) in self.sounds.iter().enumerate() {
             if sound.from >= cut.to || (cut.fresh && sound.from < cut.from) {
+                continue;
+            }
+            if solo != 0 && solo & crate::Options::bit(sound.staff) == 0 {
                 continue;
             }
             let voice = sound.event.voice.index();

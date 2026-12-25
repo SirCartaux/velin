@@ -137,6 +137,12 @@ enum Request {
         #[serde(default)]
         scale: i8,
     },
+    /// Vereint die Zwischenablage mit dem, was an der Stelle schon steht.
+    Merge {
+        #[serde(flatten)]
+        lane: Lane,
+        slot: usize,
+    },
     Repeat {
         #[serde(flatten)]
         lane: Lane,
@@ -370,6 +376,10 @@ enum Request {
     Recorded {
         on: bool,
     },
+    /// Ändert eine einzelne kleine Note.
+    Grace(grace::Touch),
+    /// Bewegt eine Pause.
+    Rest(look::Rested),
     /// Verschiebt um einen Halbton.
     Nudge(notes::Nudge),
     /// Schreibt denselben Klang mit einem anderen Tonnamen.
@@ -817,7 +827,11 @@ impl Editor {
                     last,
                 )?);
             }
-            Request::Repeat { lane, slot, .. } | Request::Paste { lane, slot, .. } => {
+            Request::Paste { lane, slot, scale } => self.paste(lane, slot, scale)?,
+            Request::Merge { lane, slot } => {
+                self.merge(lane, slot)?;
+            }
+            Request::Repeat { lane, slot, last } => {
                 let score = &self.session.document().scores[0];
                 let order = self
                     .session
@@ -825,18 +839,8 @@ impl Editor {
                     .get()
                     .checked_add(1)
                     .ok_or("Revision zu groß")?;
-                let (command, _) = match req {
-                    Request::Repeat { last, .. } => {
-                        let clip = velin_command::PianoClip::capture(score, lane, slot, last)?;
-                        clip.paste(score, lane, slot + clip.duration(), 0, order)?
-                    }
-                    Request::Paste { scale, .. } => self
-                        .clipboard
-                        .as_ref()
-                        .ok_or("Kopiere zuerst Noten oder Pausen.")?
-                        .paste(score, lane, slot, scale, order)?,
-                    _ => unreachable!(),
-                };
+                let clip = velin_command::PianoClip::capture(score, lane, slot, last)?;
+                let (command, _) = clip.paste(score, lane, slot + clip.duration(), 0, order)?;
                 execute_visible(&mut self.session, Box::new(command))?;
             }
             Request::Take(take) => self.record(&take)?,
@@ -1112,6 +1116,8 @@ impl Editor {
             Request::Unison { lane, slot, pitch } => {
                 notes::unison(&mut self.session, notes::Place { lane, slot }, pitch)?;
             }
+            Request::Grace(wish) => grace::touch(&mut self.session, &wish)?,
+            Request::Rest(wish) => look::rested(&mut self.session, &wish)?,
             Request::Nudge(nudge) => notes::nudge(&mut self.session, &nudge, false)?,
             Request::Respell(nudge) => notes::nudge(&mut self.session, &nudge, true)?,
             Request::Strike(strike) => notes::strike(&mut self.session, &strike)?,
@@ -1343,11 +1349,12 @@ impl Editor {
                 self.track(recovery::Effect::Edit, before);
                 return Ok(view::Reply::View(place));
             }
-            request @ (Request::Shift(_) | Request::Phrase(_)) => {
+            request @ (Request::Shift(_) | Request::Phrase(_) | Request::Merge { .. }) => {
                 let before = self.session.revision().get();
                 let mut selection = match request {
                     Request::Shift(shift) => self.shift(&shift)?,
                     Request::Phrase(phrase) => phrase::apply(&mut self.session, &phrase)?,
+                    Request::Merge { lane, slot } => self.merge(lane, slot)?,
                     _ => Value::Null,
                 };
                 self.track(recovery::Effect::Edit, before);
@@ -1622,17 +1629,14 @@ mod tests {
             last: 6 * E,
         })?;
         assert_eq!(e.session.revision(), rev);
-        for (target, scale) in [(0, 0), (7 * E, 0), (127 * E, 1), (8 * E, 2)] {
-            assert!(
-                e.edit(Request::Paste {
-                    lane: 0.into(),
-                    slot: target,
-                    scale
-                })
-                .is_err()
-            );
-            assert_eq!(e.session.revision(), rev);
-        }
+        // Einen vierfachen Wert gibt es nicht.
+        let wrong = Request::Paste {
+            lane: 0.into(),
+            slot: 8 * E,
+            scale: 2,
+        };
+        assert!(e.edit(wrong).is_err());
+        assert_eq!(e.session.revision(), rev);
         e.edit(Request::Paste {
             lane: 1.into(),
             slot: 0,
@@ -1706,16 +1710,21 @@ mod tests {
             slot: 0,
             last: 4 * E,
         })?;
+        // Was im Weg steht, weicht: die Note auf Achtel zehn.
         let before = e.snapshot()?;
-        assert!(
-            e.edit(Request::Paste {
-                lane: 0.into(),
-                slot: 8 * E,
-                scale: 0
-            })
-            .is_err()
-        );
-        assert_eq!(e.snapshot()?, before);
+        e.edit(Request::Paste {
+            lane: 0.into(),
+            slot: 8 * E,
+            scale: 0,
+        })?;
+        let after = e.snapshot()?;
+        let slots = after["events"].as_array().unwrap().iter();
+        let slots: Vec<_> = slots
+            .map(|e| e["slot"].as_u64().unwrap() as usize)
+            .collect();
+        assert_eq!(slots, [0, 4 * E, 8 * E, 12 * E]);
+        e.edit(Request::Undo)?;
+        assert_eq!(e.snapshot()?["events"], before["events"]);
         e.edit(Request::Repeat {
             lane: 0.into(),
             slot: 0,

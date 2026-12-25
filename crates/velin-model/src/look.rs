@@ -107,6 +107,9 @@ pub struct EventLook {
     /// Nur in der Bearbeitung blass sichtbar, nicht in der Ausgabe.
     #[serde(skip_serializing_if = "is_default")]
     pub hidden: bool,
+    /// Höhe einer Pause über ihrer üblichen Lage in Linienabständen.
+    #[serde(skip_serializing_if = "is_default")]
+    pub raise: i8,
 }
 
 /// Aussehen eines Kopfs.

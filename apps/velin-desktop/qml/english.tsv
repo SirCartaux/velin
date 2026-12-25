@@ -99,6 +99,7 @@
 %1 gehört zu „%2“.	%1 belongs to “%2”.
 %1 gehört%2.%3	%1 heard%2.%3
 %1 gewählt   ·   ⌘- oder ⌥-Klick ergänzt	%1 selected   ·   ⌘- or ⌥-click adds more
+%1 gewählt   ·   ⌘C kopieren   ·   ⌘D duplizieren   ·   ⌫ entfernen	%1 selected   ·   ⌘C copy   ·   ⌘D duplicate   ·   ⌫ remove
 %1 gleiche gewählt.	%1 similar ones selected.
 %1 hat noch keine MIDI-Taste.	%1 has no MIDI key yet.
 %1 hinzugefügt.	%1 added.
@@ -268,6 +269,7 @@ Alle Zeichen durchsuchen	Search all signs
 Alle Zeichen …	All signs …
 Alle Zeilen	All staves
 Alle Zeilen festhalten	Lock all systems
+Alle Zeilen klingen wieder.	All staves sound again.
 Alle Zeilen und Stimmen des Instruments	All staves and voices of the instrument
 Alle vier Stimmen sind an dieser Stelle belegt.	All four voices are occupied at this position.
 Alle zeigen	Show all
@@ -354,6 +356,8 @@ Auf Seitenbreite	Fit page width
 Auf der Zeile	On the line
 Auf die Auswahl anwenden, ⌘Z nimmt es zurück	Apply to the selection, ⌘Z takes it back
 Auf dieser Höhe liegt kein Schlag des Sets.	No drum of the kit is at this height.
+Auf dieser Saite gibt es den Ton nicht.	This string cannot play the note.
+Auf dieser Saite liegt schon ein Ton.	There is already a note on this string.
 Auf eigene Zeile	To own staff
 Auf einer höheren Saite, gleicher Ton (⇧↑)	On a higher string, same pitch (⇧↑)
 Auf einer tieferen Saite, gleicher Ton (⇧↓)	On a lower string, same pitch (⇧↓)
@@ -398,7 +402,7 @@ Auswahl  ▾	Selection  ▾
 Auswahl als Wiederholung	Selection as repeat
 Auswahl ausschneiden (⌘X)	Cut selection (⌘X)
 Auswahl dahinter wiederholen	Repeat selection after itself
-Auswahl gegen die gleich lange Zwischenablage tauschen (⇧⌘V)	Swap the selection with an equally long clipboard (⇧⌘V)
+Auswahl gegen die gleich lange Zwischenablage tauschen (⌥⌘V)	Swap the selection with an equally long clipboard (⌥⌘V)
 Auswahl in einer Zeile halten	Keep selection in one system
 Auswahl prüfen	Check selection
 Auswahl wiederholen	Repeat selection
@@ -686,6 +690,7 @@ Der Ordner lässt sich hier nicht anlegen.	The folder cannot be created here.
 Der Ordner lässt sich nicht anlegen.	The folder cannot be created.
 Der Platz liegt zwischen −8 und 16.	The place is between −8 and 16.
 Der Punkt passt nicht mehr in den Takt.	The dot no longer fits the measure.
+Der Rhythmus ist ein anderer, deshalb steht es in Stimme %1.	The rhythm differs, so it is in voice %1.
 Der Schrägstrich spielt das Akkordsymbol darüber mit	The slash plays the chord symbol above it
 Der Sicherungsordner ist nicht erreichbar.	The backup folder cannot be reached.
 Der Sicherungsordner ist schreibgeschützt.	The backup folder is write-protected.
@@ -838,6 +843,7 @@ Diese Nebennote läge zu weit von der Hauptnote entfernt.	This auxiliary note wo
 Diese Notenzeile gibt es nicht.	There is no such staff.
 Diese Partitur enthält ein Instrument oder einen Schlüssel, den die Ansicht noch nicht zeigt.	This score contains an instrument or a clef that the view does not show yet.
 Diese Partitur hat keine Ansicht.	This score has no view.
+Diese Pause füllt nur eine Lücke. Schreibe eine Note hinein.	This rest only fills a gap. Write a note into it.
 Diese Qualität gibt es bei diesem Intervall nicht.	This quality does not exist for this interval.
 Diese Saite gibt es nicht.	There is no such string.
 Diese Seite gibt es nicht.	There is no such page.
@@ -885,6 +891,7 @@ Diesen Takt nicht mitzählen	Do not count this measure
 Diesen Taktstrich gibt es nicht.	There is no such barline.
 Diesen Tempoverlauf gibt es nicht mehr.	This tempo change no longer exists.
 Diesen Umbruch gibt es nicht.	There is no such break.
+Diesen Vorschlag gibt es nicht mehr.	This grace note no longer exists.
 Dieser Auszug behält sein Aussehen, aber folgt dem Stil nicht mehr	This part keeps its look but no longer follows the style
 Dieser Bogen verbindet keine Einsätze.	This slur does not connect any entries.
 Dieser Griff braucht %1 Saiten.	This shape needs %1 strings.
@@ -960,6 +967,7 @@ Doppelt erniedrigen	Double flat
 Doppelte Punktierung (⇧.)	Double dot (⇧.)
 Doppelter dicker Taktstrich	Double heavy barline
 Doppeltes Tempo, längere Notenwerte	Double tempo, longer note values
+Dort endet keine Note. Ziehe die Pause bis zu einem Einsatz.	No note ends there. Drag the rest to an onset.
 Dort liegt schon die nächste Linie.	The next line is already there.
 Dort steht schon ein Tempo.	There is already a tempo there.
 Dort steht schon eine Dynamik mit dieser Geltung.	There is already a dynamic with this scope.
@@ -1063,6 +1071,7 @@ Ein Text hat höchstens 120 Zeichen in einer Zeile.	A text has at most 120 chara
 Ein Text hat höchstens zwölf Zeilen.	A text has at most twelve lines.
 Ein Tremolo hat 1 bis 4 Striche, etwa tremolo 2.	A tremolo has 1 to 4 strokes, such as tremolo 2.
 Ein Video entsteht bereits.	A video is already being created.
+Ein Vorschlag braucht eine Note, zu der er gehört.	A grace note needs a note it belongs to.
 Ein Vorschlag liegt außerhalb des darstellbaren Bereichs.	A grace note lies outside the displayable range.
 Ein Vorschlag wiederholt im Schlagwerk den Schlag der Note.	In percussion a grace note repeats the drum of the note.
 Ein Wechsel von Tonart, Instrument oder Linien läge danach mitten im Takt.	A change of key, instrument or lines would then be in the middle of a measure.
@@ -1096,7 +1105,10 @@ Eine Linie weniger	One line fewer
 Eine MIDI-Taste löst zwei Schläge aus.	One MIDI key triggers two drums.
 Eine Palette „%1“ gibt es schon.	There is already a palette named “%1”.
 Eine Partitur zeigt höchstens %1 Notenzeilen.	A score shows at most %1 staves.
+Eine Pause für den ganzen Takt bleibt in der Mitte.	A rest for the whole bar stays in the middle.
+Eine Pause in einer Teilung bleibt an ihrer Stelle.	A rest inside a tuplet stays in place.
 Eine Pause liegt auf keiner Saite.	A rest is not on any string.
+Eine Pause wandert nicht über eine Teilung.	A rest does not move across a tuplet.
 Eine Reihe hat 1 bis 16 Pads.	A row has 1 to 16 pads.
 Eine Schlagzeugzeile nimmt nur Schläge auf.	A percussion staff only takes drum hits.
 Eine Seite misst 90 bis 1200 Millimeter.	A page measures 90 to 1200 millimetres.
@@ -1139,9 +1151,9 @@ Einschalten	Switch on
 Einschieben	Insert
 Einschieben statt überschreiben	Insert instead of overwrite
 Einsetzen	Paste
+Einsetzen und vereinen	Paste and merge
 Einsätze über das Taktende hinaus	Entries beyond the end of the bar
 Einzeln	Separate
-Einzeln gewählte Noten lassen sich nicht zusammen kopieren.	Individually selected notes cannot be copied together.
 Einzelne Pausen neben Teilungen	Single rests next to tuplets
 Eis dorisch	E♯ Dorian
 Eis ionisch	E♯ Ionian
@@ -1559,6 +1571,7 @@ In die Zeile darunter verschieben (⌥↓)	Move to the staff below (⌥↓)
 In die Zeile darüber verschieben (⌥↑)	Move to the staff above (⌥↑)
 In die andere Hand verschieben (⌥↑ ⌥↓)	Move to the other hand (⌥↑ ⌥↓)
 In die neue Tonart transponieren, kürzester Weg	Transpose to the new key, shortest way
+In diesem Bereich ist keine Stimme mehr frei.	No voice is free in this range.
 In diesem Bereich sind beide Stimmen leer.	Both voices are empty in this range.
 In diesem Bereich steht nichts, was der Filter zulässt.	Nothing in this range passes the filter.
 In diesem LilyPond-Text steht kein Liedtext.	There are no lyrics in this LilyPond text.
@@ -1688,6 +1701,7 @@ Kopie anlegen …	Create copy …
 Kopie liegt in „%1“.	The copy is in “%1”.
 Kopie öffnen	Open copy
 Kopiere zuerst Noten oder Pausen.	Copy notes or rests first.
+Kopiere zuerst Noten oder einen Bereich.	Copy notes or a range first.
 Kopiere zuerst ein Zeichen.	Copy a sign first.
 Kopiere zuerst einen Bereich.	Copy a range first.
 Kopieren	Copy
@@ -1801,6 +1815,7 @@ Mehr Spalten	More columns
 Mehr Takte zeigen	Show more measures
 Mehr als %1 Takte sind nicht möglich.	More than %1 measures are not possible.
 Mehr als 4096 Änderungen auf einmal sind nicht erlaubt.	More than 4096 changes at once are not allowed.
+Mehr als acht kleine Noten stehen nicht beieinander.	No more than eight grace notes stand together.
 Mehr als vier Stimmen hat keine Zeile.	No staff has more than four voices.
 Mehr als vier gleiche Töne stehen nicht nebeneinander.	No more than four equal pitches stand next to each other.
 Mehr als zwei Ebenen von Teilungen gibt es hier nicht.	More than two levels of tuplets are not available here.
@@ -1869,6 +1884,7 @@ Musikzeichen einfügen (⌘J)	Insert music symbol (⌘J)
 Möglich sind 1 bis 12 Saiten, 1 bis 36 Bünde und ein Kapodaster bis zum zwölften Bund.	Possible are 1 to 12 strings, 1 to 36 frets and a capo up to the twelfth fret.
 Möglich sind Teilungen durch 2, 3, 5, 7 und 9 bis zu kurzen Werten.	Possible are tuplets of 2, 3, 5, 7 and 9 down to short values.
 Möglich sind ab, barré und finger.	Possible are ab, barré and finger.
+Möglich sind einfache, halbe und doppelte Werte.	Single, half and double values are possible.
 Möglich sind: %1	Possible: %1
 Möglich sind: arpeggio, arpeggio auf, arpeggio ab.	Possible: arpeggio, arpeggio up, arpeggio down.
 Möglichst wenige Vorzeichen (S)	As few accidentals as possible (S)
@@ -2184,6 +2200,7 @@ Rücktaste auf der Seite entfernt das Bild.	Backspace on the page removes the pi
 SVG (*.svg)	SVG (*.svg)
 Saite %1	String %1
 Saite %1, Bund %2	String %1, fret %2
+Saite %1, Bund %2, derselbe Ton	String %1, fret %2, same note
 Saiten gedämpft anschlagen	Strum muted strings
 Saiten und Kapodaster	Strings and capo
 Saiten von 1 bis 9 angeben, etwa saite 2.	Give strings from 1 to 9, such as string 2.
@@ -2296,6 +2313,7 @@ Silbenlinie	Lyric line
 Slide	Slide
 Snare elektrisch	Electric snare
 So lange warten alle vor der nächsten Note. Leer stellt die übliche Dauer her.	How long everyone waits before the next note. Empty restores the usual length.
+Solo: %1   ·   ⎋ alles hören	Solo: %1   ·   ⎋ hear everything
 Sopranschlüssel	Soprano clef
 SoundFont laden …	Load SoundFont …
 SoundFont wählen	Choose SoundFont
@@ -2567,7 +2585,6 @@ Umgekehrter Schlussstrich	Reversed final barline
 Umkehren	Flip
 Umkehren lassen sich Hälse, Gabeln und Bögen.	Stems, hairpins and slurs can be flipped.
 Umkehrung	Inversion
-Umschalt-Klick wählt bis zum letzten Einsatz einer Zeile. Ziehen verschiebt die Auswahl. R wiederholt Noten und Pausen. Artikulationen und Bögen gehen mit, Dynamik und Tempo bleiben an ihrer Position.	Shift-click selects up to the last entry of a staff. Dragging moves the selection. R repeats notes and rests. Articulations and slurs go along, dynamics and tempo stay in place.
 Unabhängige MIDI-Muster vom Typ 2 werden nicht unterstützt.	Independent MIDI patterns of type 2 are not supported.
 Unbekannte Akkorde	Unknown chords
 Unbekannte Kopfform	Unknown notehead
@@ -2590,13 +2607,15 @@ Unter Eigenschaften steht die Wirkung in Prozent, ebenso die Dauer einer Fermate
 Unter Voreinstellungen, Tasten belegst du jeden Befehl neu. Eine vergebene Taste wird vorher genannt.	Under Preferences, Shortcuts you can assign a new key to any command. A key already in use is named beforehand.
 Unter der Zeile	Below the staff
 Unter dieser Zeile fehlen %1 weitere.	%1 more staves are missing below this one.
-Unter dieser Zeile fehlt eine weitere.	One more staff is missing below this one.
+Unter dieser Zeile fehlt eine weitere.	There is no staff below this one.
 Unterste Zeile mit ihren Noten entfernen	Remove the bottom staff with its notes
 Unterstrichen (⌘U), auch __so__	Underlined (⌘U), also __so__
 Untertitel	Subtitle
 Unvollständige Teilungen	Incomplete tuplets
 Vallotti	Vallotti
 Verdoppeln	Double
+Vereinen	Merge
+Vereint mit dem, was schon dastand.	Merged with what was already there.
 Vergessen	Forget
 Vergrößern	Zoom in
 Verhältnis	Ratio
@@ -2684,6 +2703,7 @@ Vorschlag %1 / %2	Suggestion %1 / %2
 Vorschlag %1 übernehmen	Accept suggestion %1
 Vorschlag, eigene Töne mit /vorschlag cis d	Grace note, your own pitches with /grace c# d
 Vorschläge	Grace notes
+Vorschläge reichen von der Ganzen bis zur Vierundsechzigstel.	Grace notes range from the whole note to the sixty-fourth.
 Vorschläge und seltene Zeichen	Grace notes and rare signs
 Vortragsbezeichnung	Expression
 Vorzeichen	Accidental
@@ -2704,6 +2724,7 @@ Wechsel entfernen	Remove change
 Wechseltremolo	Two-note tremolo
 Weiter	Next
 Weiter bei %1	Continue at %1
+Weiter lässt sich die Pause nicht verschieben.	The rest cannot move any further.
 Weiter zum Druckfenster des Systems (⏎)	Continue to the system print dialog (⏎)
 Weiter zurück geht es mit ⌘Z.	Press ⌘Z to go back further.
 Weitere Instrumente fügst du später unter Besetzung hinzu.	You can add more instruments later under Instruments.
@@ -2762,6 +2783,7 @@ Wähle Noten oder einen Bereich zum Duplizieren.	Select notes or a range to dupl
 Wähle Noten unter einem Balken.	Select notes under a beam.
 Wähle Seiten von 1 bis %1.	Choose pages from 1 to %1.
 Wähle Stimme 1 bis 4.	Choose voice 1 to 4.
+Wähle auch Noten, dann kommt alles zusammen mit.	Select notes as well, then everything comes along.
 Wähle den Bereich neu aus.	Select the range again.
 Wähle denselben Ton auf einer anderen Saite.	Choose the same pitch on another string.
 Wähle die Noten und schreibe hammer oder slide ins Befehlsfeld. Ohne Bereich geht es zur nächsten Note. Hammer-on und Pull-off unterscheidet Vélin selbst.	Select the notes and type hammer or slide into the command field. Without a range it goes to the next note. Vélin tells hammer-on and pull-off apart by itself.
@@ -2797,6 +2819,7 @@ Wähle zuerst eine Note oder ein Zeichen.	Select a note or a sign first.
 Wähle zuerst eine Note oder einen Bereich.	Select a note or a range first.
 Wähle zuerst eine Note, an der das Zeichen stehen kann.	First select a note that can carry the sign.
 Wähle zuerst eine Note.	Select a note first.
+Wähle zuerst eine Pause.	Select a rest first.
 Wähle zuerst eine Schlagzeugzeile.	Select a percussion staff first.
 Wähle zuerst eine Tabulatur.	Select a tablature first.
 Wähle zuerst einen Akkord.	Select a chord first.
@@ -2865,6 +2888,7 @@ Zeitachse schließen (/zeitachse)	Close timeline (/timeline)
 Zeitpunkt unbekannt	Time unknown
 Zieh an den Punkten der Gabel, um sie zu verlängern oder zu kürzen. Eine Dynamik am Rand nimmt beim Ziehen zur Seite das Ende der Gabel mit.	Drag the points of the hairpin to make it longer or shorter. A dynamic at its edge takes the end of the hairpin along when dragged sideways.
 Ziehen nach oben oder unten versetzt um Stufen der Tonart, Hals und Balken ziehen sofort mit und der Ton erklingt. Seitwärts verschiebt es die Zeit. Eine gerade gesetzte Note ist schon gewählt und lässt sich genauso ziehen. Mit ⇧ bleibt es bei einer Richtung. Zwischen den Linien einer anderen Zeile zieht die Note dorthin um.	Dragging up or down moves by scale steps, stem and beams follow at once and the pitch sounds. Sideways it shifts the time. A note just placed is already selected and can be dragged the same way. With ⇧ it stays in one direction. Between the lines of another staff the note moves there.
+Ziehen neben den Noten spannt ein Auswahlrechteck auf. Umschalt-Klick wählt bis zum letzten Einsatz einer Zeile. Ziehen an einer Note verschiebt die Auswahl. R wiederholt Noten und Pausen. Artikulationen und Bögen gehen mit, Dynamik und Tempo bleiben an ihrer Position.	Dragging beside the notes draws a selection rectangle. Shift-click selects up to the last event of a staff. Dragging a note moves the selection. R repeats notes and rests. Articulations and slurs come along, dynamics and tempo stay in place.
 Ziehen tauscht zwei Pads. Jede Änderung ist ein Schritt für ⌘Z.	Dragging swaps two pads. Every change is one step for ⌘Z.
 Ziehen verschiebt, die Griffe ändern die Größe   ·   ⏎ sichert   ·   ⌘C kopiert   ·   Esc schließt	Drag to move, the handles change the size   ·   ⏎ saves   ·   ⌘C copies   ·   Esc closes
 Ziel aus dem Wort oder dem folgenden Tempo ableiten	Derive the target from the word or the following tempo
@@ -2876,6 +2900,7 @@ Ziffern Bund   ·   ↑ ↓ Saite   ·   ⇧↓ zum Griff   ·   + − Dauer   �
 Ziffern Bund   ·   ⇧↑ ⇧↓ andere Saite   ·   ↑ ↓ Halbton   ·   N zum Schreiben	Digits fret   ·   ⇧↑ ⇧↓ other string   ·   ↑ ↓ half step   ·   N to write
 Ziffern von oben nach unten angeben, etwa 6 4, #6 oder 7_ für eine Linie.	Give figures from top to bottom, such as 6 4, #6 or 7_ for a line.
 Zoomstufe wählen (/zoom breite)	Choose zoom level (/zoom width)
+Zu den Noten dazusetzen, bei anderem Rhythmus in die nächste freie Stimme (⇧⌘V)	Add to the notes, or to the next free voice if the rhythm differs (⇧⌘V)
 Zu dieser Klammer fehlt die Wiederholung.	This volta has no repeat.
 Zu wenig Platz am Ende. Hänge zuerst Takte an.	Not enough room at the end. Append measures first.
 Zu wenig Platz bis zum nächsten Einsatz.	Not enough room up to the next entry.

@@ -130,7 +130,7 @@ impl Editor {
         let metadata = &self.session.document().metadata;
         json!({
             "clip": self.block.as_ref().map(|c| json!({
-                "version": 1, "staff": c.staff, "count": c.count, "ticks": c.ticks, "staves": c.staves, "voices": c.voices()
+                "version": 1, "staff": c.staff, "count": c.count, "ticks": c.ticks, "staves": c.staves, "voices": c.voices(), "lanes": c.lanes
             })).or(self.clipboard.as_ref().map(|c| json!({
                 "version": 1, "staff": c.source_staff(), "count": c.count(), "ticks": c.duration()
             }))).or((self.loan.count() > 0).then(|| json!({
@@ -551,6 +551,7 @@ impl Editor {
                         })
                     };
                     let small = grace::read(e, middle, show)?;
+                    let mut top_sound = None;
                     if let EventKind::Chord { heads } = &e.kind {
                         for h in heads {
                             beyond = beyond.max(range.map_or(0, |r| outside(r, h)));
@@ -568,6 +569,11 @@ impl Editor {
                             {
                                 return Err(msg.into());
                             }
+                            top_sound.get_or_insert_with(|| {
+                                let semitone = [0, 2, 4, 5, 7, 9, 11];
+                                let own = 12 * height.div_euclid(7) + alter.numerator() as i32;
+                                i64::from(60 + own + semitone[height.rem_euclid(7) as usize])
+                            });
                             let step = middle - height as i8;
                             if ties.leaves(h.id()) {
                                 tied.push(step);
@@ -643,6 +649,15 @@ impl Editor {
                     let tops = heights.iter().zip(&alterations);
                     let top = tops.max_by_key(|t| *t.0);
                     let top = top.map(|t| (i64::from(*t.0), *t.1));
+                    // Halbtöne, um die es anders klingt als auf dem Blatt.
+                    let heard = match &e.kind {
+                        EventKind::Chord { heads } if kit.is_none() => heads.first().zip(top_sound),
+                        _ => None,
+                    };
+                    let heard = heard.map_or(0, |(h, shown)| {
+                        let sounds = h.sounding.semitones();
+                        sounds.numerator().div_euclid(sounds.denominator()) - shown
+                    });
                     let mut own = signs.of(e.id());
                     own.names
                         .extend(small.names.iter().map(|n| (*n).to_owned()));
@@ -698,7 +713,15 @@ impl Editor {
                     }
                     text.push_str(",\"beyond\":");
                     number(&mut text, beyond.into());
+                    if heard != 0 {
+                        text.push_str(",\"heard\":");
+                        number(&mut text, heard);
+                    }
                     text.push('}');
+                    if !small.list.is_empty() {
+                        text.pop();
+                        write!(text, r#","grace":{}}}"#, json!(small.list))?;
+                    }
                     if let Some(own) = look::describe(e) {
                         text.pop();
                         write!(text, r#","look":{own}}}"#)?;

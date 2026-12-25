@@ -1310,6 +1310,8 @@ pub struct Entry {
     pub colors: Vec<(i8, [u8; 3])>,
     /// Further room in front of the event in hundredths of a space.
     pub room: u16,
+    /// Height of a rest above its usual place in spaces.
+    pub raise: i8,
     /// Lines of its staff, set while engraving.
     pub rule: Rule,
 }
@@ -1896,6 +1898,9 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
             voices[v][i].after = small(&voices[v][i].entry.after, &mut state);
         }
     }
+    for note in voices.iter_mut().flatten() {
+        note.rest_y -= f64::from(note.entry.raise);
+    }
     Ok(voices)
 }
 fn key_sign(bar: &Bar, middle: i8, step: i8) -> i8 {
@@ -1953,7 +1958,10 @@ fn settle(voices: &mut [Vec<Note>], places: &[(usize, usize)]) {
         .collect();
     let top = steps.iter().copied().fold(f64::INFINITY, f64::min);
     let bottom = steps.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let look = |n: &Note| (n.entry.base, n.entry.dotted, n.entry.tuplet, n.full);
+    let look = |n: &Note| {
+        let own = &n.entry;
+        (own.base, own.dotted, own.tuplet, n.full, own.raise)
+    };
     let first = look(&voices[places[0].0][places[0].1]);
     // Gleiche Pausen aller Stimmen stehen nur einmal da.
     let shared = placed.is_empty()
@@ -2026,6 +2034,10 @@ pub struct Plan {
     /// Glyphs at 70 % for grace notes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub small: Vec<(char, f64, f64)>,
+    /// Which grace note a small head belongs to: onset, voice, 0 in front or 1 behind, number,
+    /// step and place in the small glyphs.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tiny: Vec<(u32, u8, u8, u8, i8, usize)>,
     /// Coloured heads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tinted: Vec<(char, f64, f64, [u8; 3])>,
@@ -2102,6 +2114,18 @@ impl Plan {
         let event = &note.entry;
         // Longa bis Vierundsechzigstel liegen im Zeichensatz hintereinander.
         let c = char::from_u32((0xe4e3 - i32::from(event.base)) as u32).unwrap_or(' ');
+        // Ganze und halbe Pausen außerhalb der Linien bringen ihre eigene mit.
+        let line = note.rest_y
+            + if event.base == 0 {
+                hang(event.rule)
+            } else {
+                0.
+            };
+        let c = match event.base {
+            0 if event.raise != 0 && line.abs() > event.rule.reach().1 => '\u{e4f4}',
+            -1 if event.raise != 0 && line.abs() > event.rule.reach().1 => '\u{e4f5}',
+            _ => c,
+        };
         let x = self.x(event.start);
         let y = note.rest_y
             + if event.base == 0 {
@@ -2704,6 +2728,7 @@ fn engrave_joined(
         }
         if notes[0].full {
             plan.glyph('\u{e4e3}', center, notes[0].rest_y + hang(bar.rule));
+            plan.trace(&notes[0].entry, WHOLE_EVENT, 0, 1);
             continue;
         }
         let voice = notes[0].entry.voice;

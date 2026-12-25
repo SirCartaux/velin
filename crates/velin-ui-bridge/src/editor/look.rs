@@ -125,6 +125,111 @@ pub(super) fn face(shape: StrokeHead) -> Face {
     }
 }
 
+/// Eine Pause höher, tiefer oder an anderer Stelle. Pausen in Lücken gibt es
+/// nur im Bild, sie entstehen dabei wirklich.
+#[derive(Deserialize)]
+pub(super) struct Rested {
+    #[serde(flatten)]
+    lane: Lane,
+    slot: usize,
+    /// Gezeigter Wert, falls dort noch kein Einsatz steht.
+    length: i8,
+    #[serde(default)]
+    dotted: u8,
+    /// Linienabstände nach oben.
+    #[serde(default)]
+    by: i8,
+    /// Neue Stelle. Was dazwischen steht, rückt dafür an ihren Platz.
+    target: Option<usize>,
+}
+pub(super) fn rested(session: &mut DocumentSession, wanted: &Rested) -> Result<()> {
+    let names = ("rest.move", "Pause verschieben", "Move rest");
+    run(session, names, |work| {
+        let place = Place {
+            lane: wanted.lane,
+            slot: wanted.slot,
+        };
+        let own = work.at(place.lane, place.slot)?;
+        if own.is_some_and(|e| matches!(e.kind, EventKind::Chord { .. })) {
+            return Err("Wähle zuerst eine Pause.".into());
+        }
+        let long = match own {
+            Some(event) => work.grid.duration(event)?,
+            None => work.sounding(place, TickGrid::value(wanted.length, wanted.dotted)?, &[])?,
+        };
+        if let Some(target) = wanted.target.filter(|t| *t != place.slot) {
+            if own.is_some_and(|e| !e.tuplet_ids.is_empty()) {
+                return Err("Eine Pause in einer Teilung bleibt an ihrer Stelle.".into());
+            }
+            // Die Pause tauscht den Platz mit allem bis zu ihrem Ziel.
+            let ahead = target > place.slot;
+            let (from, to) = match ahead {
+                true => (place.slot + long, target + long),
+                false => (target, place.slot),
+            };
+            if to > work.grid.end() {
+                return Err("In dieser Richtung ist kein Platz mehr.".into());
+            }
+            let mut items = Vec::new();
+            for bar in work.grid.locate(from)?.0..=work.grid.locate(to - 1)?.0 {
+                for (start, end, event) in work.spans(place.lane, bar)? {
+                    if start >= to || end <= from {
+                        continue;
+                    }
+                    if start < from || end > to {
+                        return Err(
+                            "Dort endet keine Note. Ziehe die Pause bis zu einem Einsatz.".into(),
+                        );
+                    }
+                    if !event.tuplet_ids.is_empty() {
+                        return Err("Eine Pause wandert nicht über eine Teilung.".into());
+                    }
+                    items.push(super::phrase::Item {
+                        start,
+                        end,
+                        event: event.clone(),
+                    });
+                }
+            }
+            super::phrase::take(work, place.lane, &items)?;
+            for mut item in items {
+                for at in [&mut item.start, &mut item.end] {
+                    *at = if ahead { *at - long } else { *at + long };
+                }
+                super::phrase::lay(work, place.lane, item, true)?;
+            }
+            if let Some(event) = own {
+                let id = event.id();
+                let bar = work.grid.locate(place.slot)?.0;
+                let events = work.edit.events_mut(place.lane, bar)?;
+                events.retain(|e| e.id() != id);
+                let item = super::phrase::Item {
+                    start: target,
+                    end: target + long,
+                    event: event.clone(),
+                };
+                super::phrase::lay(work, place.lane, item, true)?;
+            }
+            return Ok(());
+        }
+        if wanted.by == 0 {
+            return Ok(());
+        }
+        if own.is_none() {
+            if !work.is_free(place.lane, place.slot, place.slot + long, &[])? {
+                return Err("Wähle zuerst eine Pause.".into());
+            }
+            work.put(place, (wanted.length, wanted.dotted), &[], None)?;
+        }
+        let event = work.event_mut(place)?;
+        let raise = event.look.raise.saturating_add(wanted.by);
+        if !(-12..=12).contains(&raise) {
+            return Err("Weiter lässt sich die Pause nicht verschieben.".into());
+        }
+        event.look.raise = raise;
+        Ok(())
+    })
+}
 pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()> {
     let names = (
         "note-look",
@@ -457,6 +562,7 @@ fn slant(event: &Event) -> Face {
 /// Überträgt das Aussehen eines Einsatzes in den Notensatz.
 pub(super) fn dress(event: &Event, entry: &mut Entry) {
     let EventKind::Chord { heads } = &event.kind else {
+        entry.raise = event.look.raise;
         return;
     };
     let look = event.look;
@@ -514,7 +620,8 @@ pub(super) fn dress(event: &Event, entry: &mut Entry) {
 /// Abweichungen von der Vorgabe für die Anzeige, sonst nichts.
 pub(super) fn describe(event: &Event) -> Option<Value> {
     let EventKind::Chord { heads } = &event.kind else {
-        return None;
+        let raise = event.look.raise;
+        return (raise != 0).then(|| json!({"staff": 0, "raise": raise, "heads": []}));
     };
     let plain = |h: &NoteHead| h.look == HeadLook::default();
     if event.look == EventLook::default() && heads.iter().all(plain) {

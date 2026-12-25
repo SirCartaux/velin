@@ -316,6 +316,14 @@ pub(super) fn read_own(note: &Node) -> EventLook {
             _ => FanLook::None,
         },
         hidden: note.attribute("print-object") == Some("no") && note.child("rest").is_none(),
+        // Zehn Zehntel sind ein Linienabstand.
+        raise: match note.child("rest").and(note.attribute("relative-y")) {
+            Some(by) => by
+                .trim()
+                .parse::<f64>()
+                .map_or(0, |by| (by / 10.).round() as i8),
+            None => 0,
+        },
         ..EventLook::default()
     }
 }
