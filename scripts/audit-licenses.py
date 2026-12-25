@@ -21,6 +21,8 @@ ALLOWED_EXPRESSIONS = {
     "MIT/Apache-2.0",
     "MIT",
     "Unlicense OR MIT",
+    # ogg: Behälter der Aufnahmen in SF3-Dateien, mit GPL-3.0 vereinbar.
+    "BSD-3-Clause",
     "(MIT OR Apache-2.0) AND Unicode-3.0",
     # r-efi: zielabhängige Transitivität von getrandom; die MIT-/Apache-Option
     # ist mit GPL-3.0-or-later vereinbar.

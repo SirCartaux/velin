@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0099 · SoundFonts:** SF2 und SF3 je Kanalzug (`velin-audio/src/font.rs`, `editor/banks.rs`), Auswahl im Mischer mit Suche und Dateien, Ersatzklang mit Hinweis. Die Probe `tests/fixtures/probe.sf2` schreibt `VELIN_WRITE_PROBE=1 cargo test -p velin-audio probe` neu. Der SF3-Test nutzt die Datei eines installierten MuseScore und entfällt ohne sie.
 - 0098: Tempoverläufe (`gradual.rs`, `tempo::gradual`, `clock::Ramp`), Rädchen auch für Tempo (`crown.pace`), Wiedergabewerte unter Eigenschaften (`Dose`).
 - 0097: Dynamikrädchen (`crown` in Main.qml), Vorschläge (`wedges::suggest`), Enden und Randdynamiken ziehen (`wedges::level`, `pull`), haptischer Rastschritt (`Touch.mm`), helleres Blau mit breiterem Schein.
 - 0096: Mensurzeichen, mensurale Köpfe und Mensurstriche (`mensural.rs`, `Face::Mensural`, `between` im Rahmen).

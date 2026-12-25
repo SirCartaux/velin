@@ -60,6 +60,15 @@ pub fn technique(text: &str) -> Option<Technique> {
 const fn bowed(program: u8) -> bool {
     matches!(program, 40..=44 | 48..=51)
 }
+/// Eigenes Programm einer Spieltechnik, die ein Text ansagen kann.
+#[must_use]
+pub const fn technique_of(program: u8) -> Option<u8> {
+    match program {
+        TRUMPET => Some(MUTED_TRUMPET),
+        _ if bowed(program) => Some(PIZZICATO),
+        _ => None,
+    }
+}
 const PIZZICATO: u8 = 45;
 const TRUMPET: u8 = 56;
 const MUTED_TRUMPET: u8 = 59;

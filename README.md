@@ -218,6 +218,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | `rit.`, `rall.`, `accel.`, `poco a poco string.` … | Tempoverlauf mit gestrichelter Linie bis zum Ende der Auswahl, sonst bis zum Taktstrich. Beide Enden lassen sich ziehen, `⌥←` und `⌥→` verschieben das Ende. |
 | Tempoverlauf wählen, dann scrollen | Das Rädchen stellt das Tempo am Ende ein, `⌥↑` und `⌥↓` um einen Schlag. Das blasse „a tempo“ setzt ein Klick fest. |
 | Eigenschaften → Wiedergabe | Tempo am Ende in Prozent, Dauer einer Fermate in Prozent, Atempause und Zäsur in Sekunden. |
+| Mischer → Instrument → „SoundFont laden …“ | Klänge aus einer SF2- oder SF3-Datei je Kanalzug. Geladene Dateien bleiben in der Auswahl, die Suche geht über Namen und Datei. |
+| Blasser Klangname im Mischer | Die Klangdatei fehlt. Der Zug spielt mit dem Klang von Vélin weiter, beim Start steht ein Hinweis unten. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

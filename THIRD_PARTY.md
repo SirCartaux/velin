@@ -31,6 +31,7 @@ Geprüft mit `scripts/audit-licenses.py` gegen `Cargo.lock`. Die direkten Abhän
 |---|---|---|---|
 | `getrandom` | 0.4.4 | MIT OR Apache-2.0 | Betriebssystementropie für `ObjectId::new_v4` (D01) |
 | `flate2` | 1.1.11 | MIT OR Apache-2.0 | Deflate-Stufe 3 für das native `.velin`-Paket; der Rust-Backend-Zweig wird direkt gewählt, damit keine systemweite zlib-Abhängigkeit entsteht. |
+| `lewton` | 0.10.2 | MIT OR Apache-2.0 | Entpackt die mit Vorbis verdichteten Aufnahmen in SF3-Dateien. |
 | `serde` | 1.0.230 | MIT OR Apache-2.0 | Verlustfreie Serialisierung des Modells sowie von Testmanifesten und Formatterminhalt. |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | Deterministische JSON-Manifeste und Nutzdateien. |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 | SHA-256 für Fixture-, Manifest- und Journalnachweise. |
@@ -44,6 +45,7 @@ Die aktuell aufgelösten transitiven Abhängigkeiten:
 | `adler2` | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
 | `arbitrary` | 1.5.0 | MIT OR Apache-2.0 |
 | `block-buffer` | 0.10.4 | MIT OR Apache-2.0 |
+| `byteorder` | 1.5.1 | Unlicense OR MIT |
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |
 | `cpufeatures` | 0.2.17 | MIT OR Apache-2.0 |
 | `crc32fast` | 1.5.6 | MIT OR Apache-2.0 |
@@ -58,6 +60,7 @@ Die aktuell aufgelösten transitiven Abhängigkeiten:
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 |
 | `libc` | 0.2.192 | MIT OR Apache-2.0 |
 | `memchr` | 2.8.4 | Unlicense OR MIT |
+| `ogg` | 0.8.0 | BSD-3-Clause |
 | `miniz_oxide` | 0.9.1 | MIT OR Zlib OR Apache-2.0 |
 | `proc-macro2` | 1.0.107 | MIT OR Apache-2.0 |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 |

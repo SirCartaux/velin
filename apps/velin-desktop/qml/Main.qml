@@ -904,7 +904,9 @@ Window {
         voiceStrip=strip
         voicePicker.search=""
         voicePicker.effects=!!effects
-        voicePicker.all=velinBridge.instruments(!!effects)
+        voicePicker.source=""
+        voicePicker.units=velinBridge.instruments(!!effects)
+        if(!effects)readFonts()
         voicePicker.open()
     }
     function assignVoice(id,name) {
@@ -913,7 +915,27 @@ Window {
         loadMixer()
         const problem=velinBridge.loadInstruments()
         if(problem)warning=problem
-        else if(id)warning=velinBridge.hasOutput() ? velinBridge.showInstrument(voiceStrip):""
+        else if(id && !id.startsWith("sf:"))warning=velinBridge.hasOutput() ? velinBridge.showInstrument(voiceStrip):""
+    }
+    // SoundFonts, aus denen zuletzt gewählt wurde, und ihre Klänge.
+    property var fontFiles: []
+    property var fonts: []
+    function readFonts() {
+        const next=[]
+        for(const path of fontFiles) {
+            const known=fonts.find(f=>f.path===path)
+            const own=known || JSON.parse(velinBridge.request(JSON.stringify({op:"soundfont",path:path})))
+            if(own.presets)next.push(own)
+        }
+        fonts=next
+    }
+    function addFont(path) {
+        const own=JSON.parse(velinBridge.request(JSON.stringify({op:"soundfont",path:path})))
+        if(!own.presets) { warning=own.error || "Diese Datei ist kein lesbares SoundFont."; return false }
+        fonts=[own].concat(fonts.filter(f=>f.path!==path)).slice(0,12)
+        fontFiles=fonts.map(f=>f.path)
+        voicePicker.source=path; voicePicker.search=""
+        return true
     }
     // Effektkette eines Zugs. Regler wirken sofort, ein anderer Aufbau setzt
     // die Wiedergabe an derselben Stelle neu an.
@@ -1841,7 +1863,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning="Hier lässt sich kein weiteres Fenster öffnen."
     }
-    readonly property var habits: ({follow:follow,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({follow:follow,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -1857,7 +1879,7 @@ Window {
         pagesOpen=own.overview ?? pagesOpen; timeOpen=own.timeline ?? timeOpen; timeFolded=own.timeFolded ?? timeFolded; timeWidth=own.timeWidth ?? timeWidth
         keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules
         if(own.timeMeta && own.timeMeta.length===4)timeMeta=own.timeMeta
-        midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling
+        fontFiles=own.fonts ?? fontFiles; midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
         ready=true
         prefer()
@@ -1879,7 +1901,7 @@ Window {
         reduce=false; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
-        padsOpen=true; padNotes=false; midiDevice=""; midiSpelling=""; keymap=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
+        padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; keymap=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
     }
     Component.onCompleted: {
         velinBridge.attachPage(sheet)
@@ -5833,14 +5855,21 @@ Window {
     Popup {
         id: voicePicker
         objectName: "voicePicker"
-        property var all: []
+        property var units: []
+        /// Leer zeigt alles, sonst nur eine Datei oder die Audio Units.
+        property string source: ""
+        readonly property var all: {
+            const files=voicePicker.effects ? []:root.fonts.filter(f=>!voicePicker.source || f.path===voicePicker.source)
+            const own=files.reduce((sum,f)=>sum.concat(f.presets),[])
+            return !voicePicker.source || voicePicker.source==="au" ? own.concat(voicePicker.units):own
+        }
         property string search: ""
         /// Sucht Effekte statt Instrumente.
         property bool effects: false
         readonly property var own: root.strips[root.voiceStrip] || {name:"",plugin:null}
         readonly property var found: voicePicker.all.filter(p=>(p.name+" "+p.maker).toLowerCase().includes(voicePicker.search.trim().toLowerCase()))
         parent: Overlay.overlay; anchors.centerIn: parent
-        width: 380; height: 460; padding: 16; modal: true; focus: true
+        width: 420; height: 500; padding: 16; modal: true; focus: true
         background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
         onOpened: voiceSearch.forceActiveFocus()
         onClosed: area.forceActiveFocus()
@@ -5850,13 +5879,35 @@ Window {
             Row {
                 y: 28; spacing: 6; visible: !voicePicker.effects
                 Tool { objectName: "ownVoice"; text: "Klang von Vélin"; hint: "Eingebauten Klang verwenden"; chosen: !voicePicker.own.plugin; onClicked: voicePicker.pick("","") }
-                Tool { visible: !!voicePicker.own.plugin; text: "Fenster öffnen"; hint: "Klänge und Regler von "+voicePicker.own.plugin; onClicked: {voicePicker.close();root.warning=velinBridge.showInstrument(root.voiceStrip)} }
+                Tool { objectName: "addFont"; text: "SoundFont laden …"; hint: "Klänge aus einer SF2- oder SF3-Datei"; onClicked: fontDialog.open() }
+                Tool { visible: !!voicePicker.own.plugin && !(voicePicker.own.voice || "").startsWith("sf:"); text: "Fenster öffnen"; hint: "Klänge und Regler von "+voicePicker.own.plugin; onClicked: {voicePicker.close();root.warning=velinBridge.showInstrument(root.voiceStrip)} }
+            }
+            Flickable {
+                id: voiceSources
+                visible: !voicePicker.effects && root.fonts.length>0
+                y: 66; width: parent.width; height: 28; clip: true; contentWidth: sourceRow.width; boundsBehavior: Flickable.StopAtBounds
+                Row {
+                    id: sourceRow
+                    spacing: 6
+                    Repeater {
+                        model: [{name:"Alle",path:""}].concat(root.fonts,voicePicker.units.length ? [{name:"Audio Units",path:"au"}]:[])
+                        Tool {
+                            required property int index
+                            required property var modelData
+                            objectName: "voiceSource"+index
+                            small: true; height: 26; text: modelData.name; hint: modelData.path && modelData.path!=="au" ? modelData.path:""
+                            chosen: voicePicker.source===modelData.path
+                            onClicked: { voicePicker.source=modelData.path; voiceList.currentIndex=0; voiceSearch.forceActiveFocus() }
+                        }
+                    }
+                }
             }
             FormField {
                 id: voiceSearch
                 objectName: "voiceSearch"
-                y: voicePicker.effects ? 34:68; width: parent.width; height: 34; text: voicePicker.search; onTextEdited: voicePicker.search=text
-                Text { visible: !voiceSearch.text; x: 10; height: parent.height; verticalAlignment: Text.AlignVCenter; text: "Audio Unit suchen"; color: root.muted; font.pixelSize: 13 }
+                readonly property int place: voicePicker.effects ? 34:voiceSources.visible ? 102:68
+                y: place; width: parent.width; height: 34; text: voicePicker.search; onTextEdited: voicePicker.search=text
+                Text { visible: !voiceSearch.text; x: 10; height: parent.height; verticalAlignment: Text.AlignVCenter; text: voicePicker.effects ? "Effekt suchen":"Klang suchen"; color: root.muted; font.pixelSize: 13 }
                 Keys.onDownPressed: voiceList.incrementCurrentIndex()
                 Keys.onUpPressed: voiceList.decrementCurrentIndex()
                 Keys.onReturnPressed: { const p=voicePicker.found[voiceList.currentIndex]; if(p)voicePicker.pick(p.id,p.name) }
@@ -5864,7 +5915,7 @@ Window {
             ListView {
                 id: voiceList
                 objectName: "voiceList"
-                y: voicePicker.effects ? 76:110; width: parent.width; height: parent.height-y; clip: true
+                y: voiceSearch.place+42; width: parent.width; height: parent.height-y; clip: true
                 model: voicePicker.found; currentIndex: 0
                 ScrollBar.vertical: ScrollBar {}
                 delegate: Rectangle {
@@ -5872,7 +5923,7 @@ Window {
                     required property var modelData
                     width: ListView.view.width; height: 40; radius: 8
                     color: ListView.isCurrentItem || voiceHover.hovered ? root.separator:"transparent"
-                    Text { x: 10; y: 4; width: parent.width-20; elide: Text.ElideRight; text: parent.modelData.name; color: root.ink; font.pixelSize: 13 }
+                    Text { x: 10; y: 4; width: parent.width-20; elide: Text.ElideRight; text: parent.modelData.name; color: root.ink; font.pixelSize: 13; font.weight: parent.modelData.id===voicePicker.own.voice ? Font.DemiBold:Font.Normal }
                     Text { x: 10; y: 21; width: parent.width-20; elide: Text.ElideRight; text: parent.modelData.maker; color: root.muted; font.pixelSize: 11 }
                     HoverHandler { id: voiceHover }
                     TapHandler { onTapped: voicePicker.pick(parent.modelData.id,parent.modelData.name) }
@@ -5880,6 +5931,12 @@ Window {
                 Text { visible: voicePicker.found.length===0; anchors.centerIn: parent; text: voicePicker.effects ? "Kein Effekt gefunden":"Kein Instrument gefunden"; color: root.muted; font.pixelSize: 13 }
             }
         }
+    }
+    FileDialog {
+        id: fontDialog
+        title: "SoundFont wählen"
+        nameFilters: ["SoundFonts (*.sf2 *.sf3)"]
+        onAccepted: { root.addFont(velinBridge.localPath(selectedFile)); voiceSearch.forceActiveFocus() }
     }
     // Effektkette eines Zugs. Das Fenster bleibt beim Hören offen.
     Popup {
@@ -5972,8 +6029,8 @@ Window {
             objectName: "voice"+channel.index
             visible: channel.strip.kind==="part" || channel.strip.kind==="chords"
             x: 4; y: 28; width: parent.width-8; height: 24; small: true
-            text: channel.strip.plugin || "Vélin"; chosen: !!channel.strip.plugin
-            hint: "Instrument von "+channel.strip.name+" wählen"
+            text: channel.strip.plugin || "Vélin"; chosen: !!channel.strip.plugin && !channel.strip.missing; opacity: channel.strip.missing ? 0.6:1
+            hint: channel.strip.missing ? "Die Klangdatei fehlt, "+channel.strip.name+" spielt mit dem Klang von Vélin":"Instrument von "+channel.strip.name+" wählen"
             onClicked: root.chooseVoice(channel.index)
         }
         Tool {

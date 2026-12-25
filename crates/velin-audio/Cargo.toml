@@ -12,3 +12,5 @@ workspace = true
 
 [dependencies]
 velin-playback = { path = "../velin-playback" }
+# Aufnahmen in SF3-Dateien sind mit Vorbis verdichtet.
+lewton = "0.10.2"

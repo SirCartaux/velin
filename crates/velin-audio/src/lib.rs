@@ -5,18 +5,20 @@
 mod bank;
 mod desk;
 mod effect;
+mod font;
 mod hall;
-use bank::Tone;
 pub use bank::{Bank, DRUMS};
+use bank::{LAYERS, Tone};
 use desk::Strips;
 pub use desk::{Desk, Placed};
 pub use effect::{Effect, Kind, Knob, Slot};
+pub use font::{Font, Preset};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 use velin_playback::bend::Bend;
 use velin_playback::{Note, RATE, Timeline};
 
-const VOICES: usize = 96;
+const VOICES: usize = 256;
 const RELEASE: u64 = 1440;
 const ATTACK: u64 = 192;
 /// Frames from the attack of an fp to its quiet continuation.
@@ -52,6 +54,8 @@ pub trait Instrument: Send {
 #[derive(Default)]
 pub struct Sounds {
     pub bank: Option<Arc<Bank>>,
+    /// Channels with a sound of their own from a file.
+    pub fonts: Vec<(u16, Arc<Bank>)>,
     /// General MIDI program per channel.
     pub programs: Vec<u8>,
     /// Channels played by foreign instruments.
@@ -113,6 +117,11 @@ impl Guest {
         self.events.clear();
     }
 }
+/// Bank of a channel, unknown channels take the usual one.
+fn owner(owners: &[Option<u8>], usual: Option<u8>, channel: u16) -> Option<u8> {
+    let own = owners.get(usize::from(channel));
+    own.copied().unwrap_or(usual)
+}
 /// Factor of the pitch at one point of a curve.
 fn factor(bend: Bend, part: f64) -> f64 {
     2f64.powf(bend.at(part) / 1200.)
@@ -141,8 +150,9 @@ struct Voice {
     click: bool,
     /// Mixer strip.
     strip: usize,
-    /// Recording instead of a computed string.
+    /// Recording instead of a computed string, and the bank it lies in.
     tone: Option<Tone>,
+    bank: u8,
     /// Share of the last value kept by a mute, none without one.
     dull: f32,
     last: [f32; 2],
@@ -150,8 +160,18 @@ struct Voice {
     held: Option<(u16, u8)>,
 }
 impl Voice {
-    fn play(&mut self, frame: u64, bank: Option<&Bank>) -> (f32, f32) {
-        let (left, right) = self.voice(frame, bank);
+    /// The same voice with one layer at its place in the room.
+    fn placed(self, tone: Option<Tone>) -> Self {
+        let pan = tone.map_or(0., |t| t.pan);
+        Self {
+            tone,
+            left: self.left * (1. - pan).min(1.),
+            right: self.right * (1. + pan).min(1.),
+            ..self
+        }
+    }
+    fn play(&mut self, frame: u64, banks: &[Arc<Bank>]) -> (f32, f32) {
+        let (left, right) = self.voice(frame, banks);
         if self.dull == 0. {
             return (left, right);
         }
@@ -164,7 +184,8 @@ impl Voice {
         let [a, b] = &mut self.last;
         (soft(a, left), soft(b, right))
     }
-    fn voice(&mut self, frame: u64, bank: Option<&Bank>) -> (f32, f32) {
+    fn voice(&mut self, frame: u64, banks: &[Arc<Bank>]) -> (f32, f32) {
+        let bank = banks.get(usize::from(self.bank));
         let (Some(tone), Some(bank)) = (&mut self.tone, bank) else {
             return self.sample(frame);
         };
@@ -229,7 +250,8 @@ pub struct Player {
     round: u32,
     desk: Arc<Desk>,
     strips: Strips,
-    bank: Option<Arc<Bank>>,
+    banks: Arc<[Arc<Bank>]>,
+    owners: Vec<Option<u8>>,
     guests: Vec<Guest>,
     programs: Vec<u8>,
     tuning: [f64; 12],
@@ -248,7 +270,8 @@ impl Player {
         let guests: Vec<_> = own
             .map(|(channel, own)| Guest::new(channel, own, &timeline, strips.index(channel)))
             .collect();
-        let tail = if timeline.cycle.is_none() && (sounds.bank.is_some() || !guests.is_empty()) {
+        let banked = sounds.bank.is_some() || !sounds.fonts.is_empty();
+        let tail = if timeline.cycle.is_none() && (banked || !guests.is_empty()) {
             TAIL
         } else {
             0
@@ -258,6 +281,21 @@ impl Player {
         } else {
             tail
         };
+        // Je Kanal die Nummer seiner Bank. Die gemeinsame steht vorn.
+        let usual = sounds.bank.as_ref().map(|_| 0);
+        let mut owners = vec![usual; sounds.programs.len()];
+        let mut banks: Vec<_> = sounds.bank.into_iter().collect();
+        for (channel, own) in sounds.fonts {
+            let known = banks.iter().position(|b| Arc::ptr_eq(b, &own));
+            let at = known.unwrap_or(banks.len());
+            if known.is_none() {
+                banks.push(own);
+            }
+            if let (Some(owner), Ok(at)) = (owners.get_mut(usize::from(channel)), at.try_into()) {
+                *owner = Some(at);
+            }
+        }
+        let banks: Arc<[Arc<Bank>]> = banks.into();
         let mut queue = Vec::with_capacity(timeline.notes.len() + timeline.clicks.len());
         for note in std::mem::take(&mut timeline.notes) {
             let offset = sounds.tuning[usize::from(note.midi % 12)];
@@ -278,29 +316,46 @@ impl Player {
             } else {
                 note.end.saturating_sub(note.start)
             };
-            let tone = sounds.bank.as_ref();
-            let tone = tone.and_then(|b| b.tone(program, (note.midi, offset), note.velocity, hold));
+            let bank = owner(&owners, usual, note.channel);
+            let own = bank.and_then(|b| banks.get(usize::from(b)));
+            let mut tones = own.map_or([None; LAYERS], |bank| {
+                let program = match bank.plays(program) || !bank.layered {
+                    true => program,
+                    // Ohne Klang für die Spieltechnik bleibt der gewählte.
+                    false => sounds.programs[usize::from(note.channel)],
+                };
+                let mut own = bank.tones(program, (note.midi, offset), note.velocity, hold);
+                std::array::from_fn(|_| own.next())
+            });
+            let layered = own.is_some_and(|b| b.layered);
             // Nur Tasteninstrumente liegen von links nach rechts.
-            let wide = tone.is_none() || program < 8;
+            let wide = tones[0].is_none() || program < 8 && !layered;
             let pan = ((f32::from(note.midi) - 60.) / 96.).clamp(-0.4, 0.4);
             let pan = if wide { pan } else { 0. };
             // Die Tonhöhe rückt alle 32 Frames gleichmäßig weiter.
             let length = note.end.saturating_sub(note.start).max(1) as f64;
             let slope = 2f64.powf(f64::from(note.glide) / 12. * 32. / length);
             let curve = note.bend.map(|b| (b, length));
-            let tone = tone.map(|t| t.gliding(slope).curved(curve));
-            queue.push(Voice {
+            if layered && tones[0].is_none() {
+                // Die Datei hat für diese Taste nichts.
+                continue;
+            }
+            for tone in &mut tones {
+                *tone = tone.map(|t| t.gliding(slope).curved(curve));
+            }
+            let first = tones[0];
+            let voice = Voice {
                 curve,
                 pull: 1.,
                 angle: TAU * frequency / f64::from(RATE),
                 slope,
                 start: note.start,
-                end: if tone.is_some() { u64::MAX } else { note.end },
+                end: if first.is_some() { u64::MAX } else { note.end },
                 sine: 0.,
                 cosine: 1.,
                 ds,
                 dc,
-                gain: if tone.is_some() {
+                gain: if first.is_some() {
                     LEVEL
                 } else {
                     0.14 * f32::from(note.velocity) / 127.
@@ -317,10 +372,13 @@ impl Player {
                 right: 1. + pan,
                 click: false,
                 strip,
-                tone,
+                tone: first,
+                bank: bank.unwrap_or(0),
                 dull: if note.color.muted { MUTE } else { 0. },
                 ..Voice::default()
-            });
+            };
+            queue.push(voice.placed(first));
+            queue.extend(tones[1..].iter().flatten().map(|t| voice.placed(Some(*t))));
         }
         for &(start, frequency) in &timeline.clicks {
             let (ds, dc) = (TAU * frequency / f64::from(RATE)).sin_cos();
@@ -352,7 +410,8 @@ impl Player {
             round: 0,
             desk,
             strips,
-            bank: sounds.bank,
+            banks,
+            owners,
             guests,
             programs: sounds.programs,
             tuning: sounds.tuning,
@@ -387,27 +446,53 @@ impl Player {
                 }
             }
             if velocity > 0 {
-                let voice = self.struck(channel, midi, velocity, strip);
-                self.admit(voice);
+                let voice = self.struck(channel, midi, strip);
+                self.sound(voice, channel, (midi, velocity));
             }
         }
     }
-    fn struck(&self, channel: u16, midi: u8, velocity: u8, strip: usize) -> Voice {
-        let program = self
-            .programs
-            .get(usize::from(channel))
-            .copied()
-            .unwrap_or(0);
+    /// Program and offset of a key.
+    fn pitch(&self, channel: u16, midi: u8) -> (u8, f64) {
+        let own = self.programs.get(usize::from(channel));
+        let program = own.copied().unwrap_or(0);
         let offset = if program == DRUMS {
             0.
         } else {
             self.tuning[usize::from(midi % 12)]
         };
+        (program, offset)
+    }
+    /// Start every layer of a struck key, without one a computed string.
+    fn sound(&mut self, voice: Voice, channel: u16, (midi, velocity): (u8, u8)) {
+        let (program, offset) = self.pitch(channel, midi);
+        let bank = owner(&self.owners, (!self.banks.is_empty()).then_some(0), channel);
+        let banks = self.banks.clone();
+        let own = bank.and_then(|b| banks.get(usize::from(b)));
+        let mut any = false;
+        for tone in own
+            .into_iter()
+            .flat_map(|b| b.tones(program, (midi, offset), velocity, u64::MAX))
+        {
+            any = true;
+            let voice = Voice {
+                gain: LEVEL,
+                bank: bank.unwrap_or(0),
+                ..voice
+            };
+            self.admit(voice.placed(Some(tone)));
+        }
+        if !any && !own.is_some_and(|b| b.layered) {
+            self.admit(Voice {
+                gain: 0.14 * f32::from(velocity) / 127.,
+                ..voice
+            });
+        }
+    }
+    fn struck(&self, channel: u16, midi: u8, strip: usize) -> Voice {
+        let (_, offset) = self.pitch(channel, midi);
         let angle = TAU * 440. * 2f64.powf((f64::from(midi) + offset - 69.) / 12.);
         let angle = angle / f64::from(RATE);
         let (ds, dc) = angle.sin_cos();
-        let bank = self.bank.as_ref();
-        let tone = bank.and_then(|b| b.tone(program, (midi, offset), velocity, u64::MAX));
         Voice {
             angle,
             slope: 1.,
@@ -417,15 +502,9 @@ impl Player {
             cosine: 1.,
             ds,
             dc,
-            gain: if tone.is_some() {
-                LEVEL
-            } else {
-                0.14 * f32::from(velocity) / 127.
-            },
             left: 1.,
             right: 1.,
             strip,
-            tone,
             held: Some((channel, midi)),
             ..Voice::default()
         }
@@ -493,7 +572,7 @@ impl Player {
         let n = (buffer.len() / 2).min(usize::try_from(self.remaining()).unwrap_or(usize::MAX));
         self.strips.load(&self.desk);
         self.listen();
-        let bank = self.bank.clone();
+        let banks = self.banks.clone();
         let pairs = buffer[..2 * n].as_chunks_mut::<2>().0;
         let mut done = 0;
         while done < n {
@@ -511,7 +590,7 @@ impl Player {
                 guest.render(self.frame, count);
             }
             for i in 0..count {
-                self.step(i, bank.as_deref());
+                self.step(i, &banks);
                 for guest in &self.guests {
                     let [left, right] = guest.out[i];
                     self.strips.add(guest.strip, i, (left, right));
@@ -534,7 +613,7 @@ impl Player {
         n
     }
     /// Every own voice at the current frame, `at` in its block.
-    fn step(&mut self, at: usize, bank: Option<&Bank>) {
+    fn step(&mut self, at: usize, banks: &[Arc<Bank>]) {
         let mut j = 0;
         while j < self.count {
             if self.active[j].end <= self.frame {
@@ -552,7 +631,7 @@ impl Player {
             }
         }
         for voice in &mut self.active[..self.count] {
-            let sample = voice.play(self.frame, bank);
+            let sample = voice.play(self.frame, banks);
             self.strips.add(voice.strip, at, sample);
         }
     }
@@ -611,6 +690,7 @@ mod tests {
     fn recorded_sounds_ring_out_without_a_click() {
         let make = || {
             let sounds = Sounds {
+                fonts: Vec::new(),
                 tuning: [0.; 12],
                 bank: Bank::read(&bank::sample(1000)).map(Arc::new),
                 programs: vec![40, 40],

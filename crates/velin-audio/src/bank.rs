@@ -5,42 +5,61 @@ use velin_playback::RATE;
 
 /// Bereich einer Aufnahme mit Tonhöhe, Lautstärke und Schleife.
 #[derive(Clone, Copy, Debug)]
-struct Region {
-    low: u16,
-    high: u16,
-    wave: usize,
+pub(crate) struct Region {
+    pub low: u16,
+    pub high: u16,
+    /// Leisester und stärkster Anschlag.
+    pub soft: u8,
+    pub loud: u8,
+    pub wave: usize,
     /// Tonhöhe der Aufnahme als MIDI-Zahl.
-    root: f64,
-    gain: f32,
+    pub root: f64,
+    /// Halbtöne je Taste und feste Verstimmung.
+    pub scale: f64,
+    pub shift: f64,
+    /// Übersprungene Abtastwerte am Anfang.
+    pub skip: u32,
+    pub gain: f32,
+    /// Lage im Raum von −1 bis 1.
+    pub pan: f32,
     /// Beginn und Länge der Schleife in Abtastwerten.
-    cycle: Option<(u32, u32)>,
+    pub cycle: Option<(u32, u32)>,
+    /// Die Schleife endet mit dem Loslassen.
+    pub until: bool,
+    /// Grenze in Hertz und Überhöhung in Dezibel eines Tiefpasses.
+    pub cutoff: Option<(f64, f64)>,
     /// Eigene Hüllkurve eines Schlags.
-    shape: Option<Shape>,
+    pub shape: Option<Shape>,
 }
 #[derive(Clone, Copy, Debug)]
-struct Wave {
-    start: usize,
-    len: usize,
-    rate: f64,
+pub(crate) struct Wave {
+    pub start: usize,
+    pub len: usize,
+    pub rate: f64,
 }
 /// Hüllkurve und Vibrato eines Klangs, Zeiten in Zeitcents.
 #[derive(Clone, Copy, Debug)]
-struct Shape {
-    attack: f64,
-    decay: f64,
-    decay_key: f64,
+pub(crate) struct Shape {
+    /// Stille vor dem Einsatz.
+    pub wait: f64,
+    pub attack: f64,
+    /// Volle Lautstärke vor dem Abfall, dazu der Anteil je Taste.
+    pub stay: f64,
+    pub stay_key: f64,
+    pub decay: f64,
+    pub decay_key: f64,
     /// Haltepegel zwischen 0 und 1.
-    sustain: f64,
-    release: f64,
-    speed: f64,
-    delay: f64,
+    pub sustain: f64,
+    pub release: f64,
+    pub speed: f64,
+    pub delay: f64,
     /// Ausschlag des Vibratos in Cent.
-    depth: f64,
+    pub depth: f64,
 }
 #[derive(Debug, Default)]
-struct Sound {
-    regions: Vec<Region>,
-    shape: Option<Shape>,
+pub(crate) struct Sound {
+    pub regions: Vec<Region>,
+    pub shape: Option<Shape>,
 }
 /// Programm des Schlagzeugs, hinter den 128 melodischen Klängen.
 pub const DRUMS: u8 = 128;
@@ -49,10 +68,14 @@ const DRUM_BANK: u32 = 0x8000_0000;
 /// Alle Grundklänge einer Datei.
 #[derive(Debug, Default)]
 pub struct Bank {
-    data: Vec<f32>,
-    waves: Vec<Wave>,
-    sounds: BTreeMap<u8, Sound>,
+    pub(crate) data: Vec<i16>,
+    pub(crate) waves: Vec<Wave>,
+    pub(crate) sounds: BTreeMap<u8, Sound>,
+    /// Alle passenden Bereiche klingen zusammen, sonst nur der erste.
+    pub(crate) layered: bool,
 }
+/// Höchstzahl gleichzeitiger Schichten einer Note.
+pub(crate) const LAYERS: usize = 8;
 
 #[derive(Clone, Copy)]
 struct Bytes<'a>(&'a [u8]);
@@ -103,6 +126,9 @@ fn pitch(own: Bytes<'_>) -> Option<Pitch> {
 }
 fn shape(own: Bytes<'_>) -> Option<Shape> {
     let mut shape = Shape {
+        wait: -32768.,
+        stay: -32768.,
+        stay_key: 0.,
         attack: -32768.,
         decay: -32768.,
         decay_key: 0.,
@@ -137,6 +163,11 @@ fn seconds(cents: f64) -> f64 {
     2f64.powf(cents.min(6000.) / 1200.)
 }
 impl Bank {
+    /// Ob es für eine Programmnummer einen Klang gibt.
+    #[must_use]
+    pub fn plays(&self, program: u8) -> bool {
+        self.sounds.contains_key(&program)
+    }
     /// Liest eine Klangbank, bei fremdem Aufbau gibt es keine.
     #[must_use]
     pub fn read(bytes: &[u8]) -> Option<Self> {
@@ -153,12 +184,12 @@ impl Bank {
             }
             match format.short(14)? {
                 8 => {
-                    let own = data.iter().map(|b| (f32::from(*b) - 128.) / 128.);
+                    let own = data.iter().map(|b| (i16::from(*b) - 128) << 8);
                     bank.data.extend(own);
                 }
                 16 => {
                     let own = data.as_chunks().0.iter();
-                    let own = own.map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.);
+                    let own = own.map(|b| i16::from_le_bytes(*b));
                     bank.data.extend(own);
                 }
                 _ => return None,
@@ -202,8 +233,16 @@ impl Bank {
                 sound.regions.push(Region {
                     low: head.short(0)?,
                     high: head.short(2)?,
+                    soft: 0,
+                    loud: 127,
                     wave,
                     root: own.root,
+                    scale: 1.,
+                    shift: 0.,
+                    skip: 0,
+                    pan: 0.,
+                    until: false,
+                    cutoff: None,
                     gain: own.gain,
                     cycle: own.cycle.filter(|c| u64::from(c.0) + u64::from(c.1) <= len),
                     shape: art.and_then(shape),
@@ -213,31 +252,54 @@ impl Bank {
         }
         (!bank.sounds.is_empty()).then_some(bank)
     }
-    /// Klang für einen Ton, der `hold` Frames gehalten wird.
+    /// Klänge für einen Ton, der `hold` Frames gehalten wird.
     /// `offset` verschiebt die Höhe um Bruchteile eines Halbtons.
-    pub(crate) fn tone(
+    pub(crate) fn tones(
         &self,
         program: u8,
         (key, offset): (u8, f64),
         velocity: u8,
         hold: u64,
+    ) -> impl Iterator<Item = Tone> {
+        let sound = self.sounds.get(&program);
+        let all = sound.into_iter().flat_map(|s| &s.regions);
+        let own = all.filter(move |r| {
+            (r.low..=r.high).contains(&u16::from(key)) && (r.soft..=r.loud).contains(&velocity)
+        });
+        let most = if self.layered { LAYERS } else { 1 };
+        let shape = sound.and_then(|s| s.shape);
+        own.take(most)
+            .filter_map(move |r| self.tone(r, shape, (key, offset), velocity, hold))
+    }
+    fn tone(
+        &self,
+        region: &Region,
+        shape: Option<Shape>,
+        (key, offset): (u8, f64),
+        velocity: u8,
+        hold: u64,
     ) -> Option<Tone> {
-        let sound = self.sounds.get(&program)?;
-        let own = |r: &&Region| (r.low..=r.high).contains(&u16::from(key));
-        let region = sound.regions.iter().find(own)?;
         let wave = self.waves[region.wave];
-        let shape = region.shape.or(sound.shape)?;
+        let shape = region.shape.or(shape)?;
         let rate = f64::from(RATE);
         // Ein Abfall von 96 dB in der angegebenen Zeit.
         let fall = |cents: f64| 10f64.powf(-96. / 20. / (seconds(cents) * rate).max(1.)) as f32;
         let force = f32::from(velocity) / 127.;
         let decay = shape.decay + shape.decay_key * f64::from(key) / 128.;
+        let stay = shape.stay + shape.stay_key * f64::from(key) / 128.;
+        let height = (f64::from(key) - region.root) * region.scale + region.shift + offset;
+        let frames = |cents: f64| (seconds(cents) * rate) as u32;
         Some(Tone {
             start: wave.start,
             len: wave.len as f64,
             cycle: region.cycle.map(|c| (f64::from(c.0 + c.1), f64::from(c.1))),
-            at: 0.,
-            step: wave.rate / rate * 2f64.powf((f64::from(key) + offset - region.root) / 12.),
+            at: f64::from(region.skip),
+            until: region.until,
+            pan: region.pan,
+            wait: frames(shape.wait),
+            stay: frames(stay),
+            filter: region.cutoff.and_then(|c| Filter::new(c, rate)),
+            step: wave.rate / rate * 2f64.powf(height / 12.),
             bend: 1.,
             curve: None,
             pull: 1.,
@@ -264,6 +326,38 @@ enum State {
     Hold,
     Release,
 }
+/// Tiefpass zweiter Ordnung.
+#[derive(Clone, Copy, Debug)]
+struct Filter {
+    feed: f32,
+    back: (f32, f32),
+    last: (f32, f32),
+}
+impl Filter {
+    fn new((hertz, peak): (f64, f64), rate: f64) -> Option<Self> {
+        if hertz > 0.45 * rate {
+            return None;
+        }
+        let quality = 10f64.powf((peak - 3.01) / 20.);
+        let (sine, cosine) = (std::f64::consts::TAU * hertz / rate).sin_cos();
+        let width = sine / (2. * quality);
+        let whole = 1. + width;
+        Some(Self {
+            feed: ((1. - cosine) / 2. / whole) as f32,
+            back: ((-2. * cosine / whole) as f32, ((1. - width) / whole) as f32),
+            last: (0., 0.),
+        })
+    }
+    fn run(&mut self, value: f32) -> f32 {
+        let own = value * self.feed;
+        let out = own + self.last.0;
+        self.last = (
+            2. * own - self.back.0 * out + self.last.1,
+            own - self.back.1 * out,
+        );
+        out
+    }
+}
 /// Eine klingende Aufnahme.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Tone {
@@ -271,6 +365,12 @@ pub(crate) struct Tone {
     len: f64,
     /// Ende und Länge der Schleife.
     cycle: Option<(f64, f64)>,
+    until: bool,
+    pub pan: f32,
+    /// Frames bis zum Einsatz und bei voller Lautstärke.
+    wait: u32,
+    stay: u32,
+    filter: Option<Filter>,
     at: f64,
     step: f64,
     bend: f64,
@@ -317,8 +417,15 @@ impl Tone {
     pub fn next(&mut self, bank: &Bank) -> Option<f32> {
         if self.hold == 0 {
             self.state = State::Release;
+            if self.until {
+                self.cycle = None;
+            }
         } else {
             self.hold -= 1;
+            if self.wait > 0 {
+                self.wait -= 1;
+                return Some(0.);
+            }
         }
         match self.state {
             State::Rise => {
@@ -328,6 +435,7 @@ impl Tone {
                     self.state = State::Hold;
                 }
             }
+            State::Hold if self.stay > 0 => self.stay -= 1,
             State::Hold => self.level = (self.level * self.decay).max(self.sustain.min(self.level)),
             State::Release => self.level *= self.release,
         }
@@ -357,7 +465,7 @@ impl Tone {
                 i -= length;
             }
             if i < self.len {
-                bank.data[self.start + i as usize]
+                f32::from(bank.data[self.start + i as usize]) / 32768.
             } else {
                 0.
             }
@@ -375,6 +483,10 @@ impl Tone {
                 self.at -= length;
             }
         }
+        let value = match &mut self.filter {
+            Some(filter) => filter.run(value),
+            None => value,
+        };
         Some(value * self.level * self.gain)
     }
 }
@@ -439,7 +551,7 @@ mod tests {
 
     fn play(sustain: i32, key: u8, hold: u64) -> Vec<f32> {
         let bank = Bank::read(&sample(sustain)).unwrap();
-        let mut tone = bank.tone(40, (key, 0.), 127, hold).unwrap();
+        let mut tone = bank.tones(40, (key, 0.), 127, hold).next().unwrap();
         std::iter::from_fn(|| tone.next(&bank))
             .take(96_000)
             .collect()
@@ -478,7 +590,8 @@ mod tests {
         assert!(
             Bank::read(&sample(1000))
                 .unwrap()
-                .tone(41, (60, 0.), 80, 1)
+                .tones(41, (60, 0.), 80, 1)
+                .next()
                 .is_none()
         );
     }

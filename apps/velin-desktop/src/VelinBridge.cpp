@@ -459,15 +459,21 @@ QVariantList VelinBridge::instruments(bool effects) const {
 QString VelinBridge::loadInstruments() {
     const auto op = QStringLiteral("op");
     const auto kind = QStringLiteral("voices");
-    const auto voices = ask({{op, kind}})[kind].toArray();
+    const auto reply = ask({{op, kind}});
     if (m_exporting && !m_instruments->empty())
         return QStringLiteral("Die Audiodatei entsteht gerade, danach geht es weiter.");
-    return m_instruments->sync(voices, [&](int strip, int place) {
+    QStringList problems;
+    for (const auto& problem : reply[QStringLiteral("problems")].toArray())
+        problems.append(problem.toString());
+    const auto own = m_instruments->sync(reply[kind].toArray(), [&](int strip, int place) {
         QJsonObject wanted{{op, kind}, {QStringLiteral("strip"), strip}};
         if (place >= 0)
             wanted[QStringLiteral("place")] = place;
         return ask(wanted)[QStringLiteral("state")].toString();
     });
+    if (!own.isEmpty())
+        problems.append(own);
+    return problems.join(QLatin1Char('\n'));
 }
 QString VelinBridge::showInstrument(int strip, int place) {
     stop();

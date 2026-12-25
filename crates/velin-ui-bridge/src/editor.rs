@@ -1,5 +1,6 @@
 //! First editable piano view. All mutations use the shared command session.
 mod arrange;
+mod banks;
 mod bars;
 mod beams;
 mod block;
@@ -307,6 +308,10 @@ enum Request {
         /// Platz in der Effektkette, ohne Angabe das Instrument.
         place: Option<usize>,
     },
+    /// Klänge einer SoundFont-Datei zur Auswahl.
+    Soundfont {
+        path: PathBuf,
+    },
     /// Setzt das Instrument eines Kanalzugs.
     Voice(mixer::Voice),
     /// Spielt mit aufgenommenen Klängen, wo es sie gibt.
@@ -596,6 +601,8 @@ pub(crate) struct Editor {
     link: view::Link,
     /// Aufgenommene Klänge, sofern gewünscht und vorhanden.
     bank: Option<Arc<velin_audio::Bank>>,
+    /// Klänge aus SoundFonts, die zuletzt gebraucht wurden.
+    fonts: RefCell<banks::Kept>,
     /// Hall wie im fertigen Programm.
     hall: bool,
     session: DocumentSession,
@@ -630,6 +637,7 @@ impl Editor {
         other.block = self.block.take();
         other.recovery = self.recovery.take();
         other.bank = self.bank.take();
+        other.fonts = self.fonts.take().into();
         other.hall = self.hall;
         other.lens.endless = self.lens.endless;
         other.link = std::mem::take(&mut self.link);
@@ -660,6 +668,7 @@ impl Editor {
             | Request::Folder { .. }
             | Request::Mixer
             | Request::Voices { .. }
+            | Request::Soundfont { .. }
             | Request::Recorded { .. }
             | Request::Meters
             | Request::Instruments
@@ -1038,6 +1047,7 @@ impl Editor {
             }
             Request::Templates { path } => files::templates(&path),
             Request::Voices { strip, place } => self.voices(strip, place)?,
+            Request::Soundfont { path } => banks::list(&path)?,
             Request::Recorded { on } => {
                 self.bank = if on { sounds::bank() } else { None };
                 self.hall = on;
@@ -1241,12 +1251,10 @@ impl Editor {
             self.desk.replace(desk.clone());
         }
         let programs = score.instruments.iter();
-        let programs = programs.map(|p| match p.kit {
-            Some(_) => velin_audio::DRUMS,
-            None => velin_instruments::program(&p.profile_id),
-        });
+        let programs = programs.map(banks::program);
         let sounds = velin_audio::Sounds {
             bank: self.bank.clone(),
+            fonts: self.banks(&sounding).0,
             programs: programs.collect(),
             guests: guests.instruments,
             effects: guests.effects,

@@ -826,6 +826,16 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Zwei Verläufe dürfen sich nicht überlappen. Der Verlauf ist gleichmäßig, eigene Kurven gibt es nicht.
 - MusicXML überträgt Worte, Linie und Zieltempo. Aus einem Prozentwert wird dabei das errechnete Tempo.
 
+## DEC-0099 · SoundFonts als Klang eines Kanalzugs
+
+- Ein eigener Leser versteht SF2 und SF3. Beim Öffnen entstehen nur die Verzeichnisse, Aufnahmen kommen erst mit dem gewählten Klang in den Speicher, immer vor dem Start und nie im Audiofaden. Das Entpacken von SF3 übernimmt `lewton` auf allen Kernen.
+- Gemessen im Release-Bau auf macOS arm64 mit `MS Basic.sf3` (Klavier und Violine, 51 Millionen Abtastwerte): 0,2 s beim ersten Laden, danach bleibt der Klang gelesen. Eine Messung.
+- Umgesetzt sind Bereiche nach Taste und Anschlag, bis zu acht Schichten je Note, Schleifen, Hüllkurve, Tiefpass, Vibrato, Lage im Raum und Stimmung. Modulatoren, die Hüllkurve des Filters und Chorus oder Hall der Datei wirken nicht.
+- Der Zug merkt sich Satz, Programm und Datei als `sf:Satz:Programm:Pfad`, den eigenen Ordner als Tilde. Fehlt die Datei am alten Platz, gilt eine gleichnamige neben der Partitur.
+- „pizz.“ und gestopftes Blech holen den passenden Klang derselben Datei, zuerst nach Programmnummer, dann nach Namen. Gibt es keinen, bleibt der gewählte.
+- Fehlt die Datei ganz, spielt der Klang von Vélin mit denselben Noten, Lautstärken und Spieltechniken. Ein Export bricht in diesem Fall mit dem Hinweis ab, damit keine Datei mit falschem Klang entsteht.
+- Statt 96 klingen jetzt bis zu 256 Stimmen zugleich, weil Schichten mehrere brauchen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

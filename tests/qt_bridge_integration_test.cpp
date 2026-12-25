@@ -119,6 +119,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesMensurally();
     void turnsDynamics();
     void easesTempo();
+    void playsSoundFonts();
     void stampsBeats();
     void divesIntoTuplets();
     void playsTheScreenPiano();
@@ -7683,6 +7684,68 @@ void QtBridgeIntegrationTest::turnsDynamics() {
     const auto first = middle(QStringLiteral("offer-from"));
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, first);
     QTRY_COMPARE(marks("dynamic").size(), 2);
+}
+/// Eine Klangdatei laden, einen Klang suchen und ohne die Datei weiterspielen.
+void QtBridgeIntegrationTest::playsSoundFonts() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto& bridge = bench.bridge;
+    bench.send({{"op", "create"},
+                {"count", 1},
+                {"meter", "4/4"},
+                {"title", "Klang"},
+                {"ensemble", QJsonArray({"flute", "violin"})}});
+    bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", 5}, {"length", 0}});
+    QMetaObject::invokeMethod(window, "send",
+                              Q_ARG(QVariant, QVariantMap({{"op", "state"}, {"since", 0}})));
+    window->setProperty("mixerOpen", true);
+    QTest::qWait(300);
+    const QTemporaryDir directory;
+    const auto font = directory.filePath(QStringLiteral("Probe.sf2"));
+    QVERIFY(QFile::copy(QStringLiteral(VELIN_SOURCE_DIR "/tests/fixtures/probe.sf2"), font));
+    const auto strip = [&](const char* name) {
+        return window->property("strips").value<QJSValue>().property(0).property(
+            QString::fromLatin1(name));
+    };
+    const auto wave = [&](const QString& name) {
+        QSignalSpy exported(&bridge, &VelinBridge::audioExported);
+        const auto path = directory.filePath(name);
+        const auto reply = bridge.exportPage(QUrl::fromLocalFile(path));
+        if (!reply.startsWith(QStringLiteral("WAV")) || !exported.wait(10000))
+            return reply.toUtf8();
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    const auto own = wave(QStringLiteral("a.wav"));
+    QVERIFY2(own.size() > 100000, own.left(200).constData());
+    QVERIFY(bench.click(QStringLiteral("voice0")));
+    auto* picker = window->findChild<QObject*>(QStringLiteral("voicePicker"));
+    QTRY_VERIFY(picker->property("opened").toBool());
+    QVariant added;
+    QMetaObject::invokeMethod(window, "addFont", Q_RETURN_ARG(QVariant, added),
+                              Q_ARG(QVariant, font));
+    QVERIFY(added.toBool());
+    QTest::qWait(150);
+    QVERIFY(bench.item(QStringLiteral("voiceSource1")));
+    bench.shoot(QStringLiteral("font"));
+    for (const char key : QByteArrayLiteral("hoch"))
+        QTest::keyClick(window, key);
+    QTest::keyClick(window, Qt::Key_Return);
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(strip("plugin").toString(), QStringLiteral("Hoch"));
+    QVERIFY(!strip("missing").toBool());
+    const auto other = wave(QStringLiteral("b.wav"));
+    QVERIFY(other.size() > 100000 && other != own);
+    // Fehlt die Datei, steht das am Zug und beim Abspielen, die Musik bleibt.
+    QVERIFY(QFile::remove(font));
+    const auto problem = bridge.loadInstruments();
+    QVERIFY2(problem.startsWith(QStringLiteral("Probe.sf2 fehlt")), qPrintable(problem));
+    window->setProperty("mixerOpen", false);
+    window->setProperty("mixerOpen", true);
+    QTRY_VERIFY(strip("missing").toBool());
+    QVERIFY(QString::fromUtf8(wave(QStringLiteral("c.wav"))).startsWith(QStringLiteral("Probe")));
+    bench.shoot(QStringLiteral("missing"));
 }
 void QtBridgeIntegrationTest::easesTempo() {
     Bench bench;

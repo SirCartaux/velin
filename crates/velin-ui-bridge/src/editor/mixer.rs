@@ -168,7 +168,7 @@ fn mark(state: &str) -> String {
 }
 
 /// Alle Züge in Partiturreihenfolge, fehlende mit ihren Vorgaben.
-fn strips(document: &Document) -> Result<Vec<MixerTrack>> {
+pub(super) fn strips(document: &Document) -> Result<Vec<MixerTrack>> {
     let score = document.scores.first().ok_or("Die Partitur fehlt.")?;
     let find = |target| document.mixer.tracks.iter().find(|t| t.target == target);
     let mut list = Vec::with_capacity(score.instruments.len() + 3);
@@ -309,6 +309,8 @@ impl Editor {
                 "hall": hall(track), "hall_home": 10 * HALL,
                 "mute": track.muted, "solo": track.solo,
                 "plugin": track.plugin.as_ref().map(|p| &*p.name),
+                "voice": track.plugin.as_ref().map(|p| &*p.id),
+                "missing": track.plugin.as_ref().is_some_and(|p| self.missing(p)),
                 "inserts": track.inserts.iter().map(|own| json!({
                     "kind": own.kind, "on": !own.bypassed, "values": values(own),
                     "name": match (&own.plugin, kind(own)) {
@@ -349,13 +351,15 @@ impl Editor {
                 let voice = track
                     .plugin
                     .iter()
+                    .filter(|p| !banks::is(p))
                     .map(move |p| row(i, track.id(), None, p));
                 let effects = track.inserts.iter().enumerate();
                 voice.chain(effects.filter_map(move |(k, own)| {
                     Some(row(i, own.id(), Some(k), own.plugin.as_ref()?))
                 }))
             });
-        Ok(json!({"voices": rows.collect::<Vec<_>>()}))
+        let problems = self.banks(self.session.document()).1;
+        Ok(json!({"voices": rows.collect::<Vec<_>>(), "problems": problems}))
     }
     pub(super) fn voice(&mut self, wanted: Voice) -> Result<()> {
         let mut list = strips(self.session.document())?;

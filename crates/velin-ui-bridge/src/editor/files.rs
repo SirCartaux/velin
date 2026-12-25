@@ -164,6 +164,7 @@ impl Editor {
             desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
             link: view::Link::default(),
             bank: None,
+            fonts: RefCell::default(),
             hall: false,
             session,
             file,
