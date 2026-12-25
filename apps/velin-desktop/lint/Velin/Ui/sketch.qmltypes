@@ -1,0 +1,15 @@
+// Beschreibt Sketch.h für qmllint. Zur Laufzeit meldet Sketch::declare den Typ an.
+import QtQuick.tooling 1.2
+
+Module {
+    Component {
+        name: "Sketch"
+        prototype: "QQuickItem"
+        exports: ["Velin.Ui/Sketch 1.0"]
+        exportMetaObjectRevisions: [256]
+        Property { name: "plan"; type: "QStringList" }
+        Property { name: "color"; type: "QColor" }
+        Property { name: "grid"; type: "double" }
+        Signal { name: "changed" }
+    }
+}

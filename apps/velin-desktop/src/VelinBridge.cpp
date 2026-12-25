@@ -6,6 +6,7 @@
 #include "Printer.h"
 #include "ScorePage.h"
 #include "Share.h"
+#include "Sketch.h"
 #include "Tongue.h"
 #include "Touch.h"
 #include "Works.h"
@@ -528,6 +529,7 @@ VelinBridge::VelinBridge(QObject* parent)
       m_coreVersion(QString::fromUtf8(velin_core_version())),
       m_applicationName(QString::fromUtf8(velin_application_name())),
       m_debugBuild(velin_is_debug_build() != 0U) {
+    Sketch::declare();
     if (m_abiVersion != static_cast<int>(VELIN_ABI_VERSION)) {
         qFatal("Vélin-ABI-Version passt nicht: Header %u, Rust %d.",
                static_cast<unsigned>(VELIN_ABI_VERSION), m_abiVersion);

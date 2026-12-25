@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **Oberfläche neu gezeichnet (DEC-0120):** `Sketch.h/.cpp`, `Signs.js`, `apps/velin-desktop/lint` für qmllint, neue Bausteine `Tool`, `List`, `Command`, `Gap` in `Main.qml`. Neue Palettengruppen Tonarten, Taktarten, Vorzeichen, Wiederholungen. Neue Zeichen gehören in `Signs.js` (`icons` oder `plans`).
 - **0119 · Umkehren und Referenzaktionen:** `signs::turn`, `look::Step::Turn` mit `Editor::stems`, `velin_layout::Bow`, Tests `flips_stems_wedges_and_bows`, `a_level_reaches_one_staff`, `every_reference_action_has_a_way`, `turnsSignsOver`.
 - **0118 · Rhythmus der Tabulatur:** `STRING_GAP` und `group` in `velin-layout`, `fret::dress` mit `coupled`, Tests `a_lone_tablature_shows_its_rhythm` und `showsTheRhythmOfTablature`. Auf Wunsch zurückgestellt: VST3 und Windows.
 - **0117 · Neu, Vorlagen, Stimmungen:** `templates.tsv`, `tunings.tsv`, Fenstertests `startsFromTemplates`, `ordersAndHandsOver`, `findsTunings`. `Seat` beschreibt einen Platz einer Vorlage (`piano:T`, `pipe-organ:2`, `guitar-nylon+tab`). Offen: Stimmungen für Abschnitte, einzelne Instrumente oder eine Auswahl.

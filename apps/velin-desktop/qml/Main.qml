@@ -4,7 +4,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Templates as T
+import Velin.Ui
 import "Acts.js" as Acts
+import "Signs.js" as Draw
 import "Braille.js" as Braille
 
 Window {
@@ -456,6 +458,11 @@ Window {
     }
     // Buchstaben der Töne und Tasten zum Bewegen bleiben fest.
     function keyFixed(key) { return /^[A-H]$/.test(key) || /^(Shift\+)?(Left|Right|Up|Down|Tab|Backtab|Return|Enter|Esc|Backspace|Del|PgUp|PgDown|0)$/.test(key) }
+    // Vorzeichen einer Tonart, Kreuze positiv. Eigene Reihen haben keine Zahl.
+    function fifthsOf(name) {
+        const own=Acts.all.find(a=>a.group==="Tonarten" && a.name.split(" oder ").includes(name))
+        return own ? Number(own.id.slice(3)):null
+    }
     function tip(id,name) {
         const key=keyOf(id)
         return (name || qsTr(Acts.byId[id].name))+(key ? " ("+velinBridge.keyLabel(key)+")":"")
@@ -474,6 +481,8 @@ Window {
         if(!own)return
         if(own.sign){sign(own.go);return}
         if(own.go){command(own.go);return}
+        const tuned=/^(key|meter)(.+)$/.exec(id)
+        if(tuned){if(tuned[1]==="key")keyDialog.take(own.name.split(" oder ")[0]);else meterDialog.take(tuned[2]);return}
         const numbered=/^(long|voice)([0-9])$/.exec(id)
         if(numbered){if(numbered[1]==="long")selectDuration(Number(numbered[2])-7);else setVoice(Number(numbered[2])-1);return}
         const moved=/^(bar|line|piece)(Back|Next|Start|End)(Add)?$/.exec(id)
@@ -481,7 +490,7 @@ Window {
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
-            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
+            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
             pageBack:()=>turnPage(-1),pageNext:()=>turnPage(1),zoomIn:()=>changeZoom(0.1),zoomOut:()=>changeZoom(-0.1),zoomFull:()=>fit("100"),restsTogether:()=>{restsSingle=!restsSingle;look(frame.part,frame.written)},
@@ -494,6 +503,8 @@ Window {
     // Paletteneinträge sind Befehle der Liste oder eigene mit Name und Wortlaut.
     property var ownPalettes: []
     property var foldedPalettes: []
+    // Gruppen, die alle Einträge zeigen.
+    property var widePalettes: []
     property bool palettesOpen: false
     readonly property bool palettesShown: palettesOpen && !proof
     // Notenwert = Schläge: beginnt mit dem geltenden Tempo, die Zahl steht zum
@@ -1537,7 +1548,7 @@ Window {
         send({op:"text",kind:"mark",staff:staff,slot:slot,text:"",remove:!!markAt("mark")})
     }
     // Umbrüche gelten vor dem Takt am Cursor, bei einem Bereich für alle Takte.
-    readonly property string wrapHere: stateData.bars.length ? stateData.bars[turnBar].wrap || "free":"free"
+    readonly property string wrapHere: (stateData.bars[turnBar] || {}).wrap || "free"
     readonly property int turnBar: barOf(Math.min(slot,stateData.end-1))
     function breakAt(kind) {
         const bar=turnBar
@@ -2724,7 +2735,7 @@ Window {
                 Text {objectName:"newNotice";text:qsTr(root.warning) || (newScore.own.music ? qsTr("Diese Vorlage bringt Noten, Takte, Tonart und Tempo mit."):qsTr("Weitere Instrumente fügst du später unter Besetzung hinzu."));color:root.muted;font.pixelSize:12; width:parent.width; height:32; wrapMode:Text.Wrap}
                 Row {
                     spacing:8
-                    Tool {objectName:"scoreCreate";text:qsTr("Erstellen");chosen:true;onClicked:newScore.create()}
+                    Tool {objectName:"scoreCreate";text:qsTr("Erstellen");primary:true;onClicked:newScore.create()}
                     Tool {text:qsTr("Abbrechen");onClicked:newScore.close()}
                 }
             }
@@ -2844,7 +2855,7 @@ Window {
             spacing:8
             Row {
                 Text {text:qsTr("Besetzung");width:226;height:32;verticalAlignment:Text.AlignVCenter;color:root.ink;font.pixelSize:17;font.weight:Font.DemiBold}
-                Tool {objectName:"templateSave";width:100;text:qsTr("Als Vorlage …");hint:qsTr("Besetzung, Namen, Klänge und Seite für neue Werke sichern (/vorlage)");enabled:velinBridge.templateFolder()!=="";onClicked:templateDialog.open()}
+                Tool {objectName:"templateSave";width:100;sign:"save"; both:true; text:qsTr("Als Vorlage …");hint:qsTr("Besetzung, Namen, Klänge und Seite für neue Werke sichern (/vorlage)");enabled:velinBridge.templateFolder()!=="";onClicked:templateDialog.open()}
                 Tool {text:qsTr("Rückgängig");hint:qsTr("Letzte Änderung zurücknehmen");enabled:!!root.stateData.undo;onClicked:{root.send({op:"undo"});ensembleDialog.refresh()}}
                 Tool {text:"×";hint:qsTr("Schließen (Esc)");onClicked:ensembleDialog.close()}
             }
@@ -2903,19 +2914,19 @@ Window {
                 visible:ensembleDialog.leaving>=0; spacing:4
                 Text {objectName:"leavingText";width:160;height:32;elide:Text.ElideRight;verticalAlignment:Text.AlignVCenter;color:root.ink;font.pixelSize:13;font.weight:Font.Medium;text:ensembleDialog.leaving<0 ? "":root.fill(ensembleDialog.rows[ensembleDialog.leaving].bars===1 ? qsTr("%1 spielt in 1 Takt."):qsTr("%1 spielt in %2 Takten."),ensembleDialog.rows[ensembleDialog.leaving].name,ensembleDialog.rows[ensembleDialog.leaving].bars)}
                 Tool {
-                    objectName:"leavingMove"; visible:ensembleDialog.heirs.length>0; text:qsTr("Übertragen")+"  ▾"; hint:qsTr("Noten in eine andere Zeile legen, dann entfernen"); onClicked:heirMenu.open()
-                    Menu {
+                    objectName:"leavingMove"; visible:ensembleDialog.heirs.length>0; lists:true; text:qsTr("Übertragen"); hint:qsTr("Noten in eine andere Zeile legen, dann entfernen"); onClicked:heirMenu.open()
+                    List {
                         id:heirMenu
                         y:parent.height
                         Instantiator {
                             model:ensembleDialog.heirs
                             onObjectAdded:(index,item)=>heirMenu.insertItem(index,item)
                             onObjectRemoved:(index,item)=>heirMenu.removeItem(item)
-                            delegate:MenuItem {required property var modelData;text:modelData.name;onTriggered:ensembleDialog.handOver(modelData.index)}
+                            delegate:Command {required property var modelData;text:modelData.name;onTriggered:ensembleDialog.handOver(modelData.index)}
                         }
                     }
                 }
-                Tool {objectName:"leavingRemove";text:qsTr("Entfernen");hint:qsTr("Zeile mit ihren Noten entfernen");onClicked:ensembleDialog.remove(ensembleDialog.leaving)}
+                Tool {objectName:"leavingRemove";sign:"trash"; both:true; text:qsTr("Entfernen");hint:qsTr("Zeile mit ihren Noten entfernen");onClicked:ensembleDialog.remove(ensembleDialog.leaving)}
                 Tool {objectName:"leavingStay";text:qsTr("Abbrechen");onClicked:ensembleDialog.leaving=-1}
             }
             Shortcut {sequence:"Alt+Up";enabled:ensembleDialog.opened;onActivated:ensembleDialog.move(ensembleDialog.current,ensembleDialog.current-1)}
@@ -3038,8 +3049,8 @@ Window {
             spacing:10
             Row {
                 spacing:2
-                Tool {objectName:"arrangeSplit";text:qsTr("Verteilen");chosen:!arrangeDialog.merging;onClicked:arrangeDialog.merging=false}
-                Tool {objectName:"arrangeMerge";text:qsTr("Zusammenfassen");chosen:arrangeDialog.merging;onClicked:arrangeDialog.merging=true}
+                Tool {objectName:"arrangeSplit";sign:"distribute"; both:true; text:qsTr("Verteilen");chosen:!arrangeDialog.merging;onClicked:arrangeDialog.merging=false}
+                Tool {objectName:"arrangeMerge";sign:"gather"; both:true; text:qsTr("Zusammenfassen");chosen:arrangeDialog.merging;onClicked:arrangeDialog.merging=true}
             }
             Text {
                 width:388; wrapMode:Text.Wrap; color:root.muted
@@ -3099,7 +3110,7 @@ Window {
             }
             Row {
                 spacing:8
-                Tool {objectName:"arrangeApply";text:qsTr("Übernehmen");chosen:true;onClicked:arrangeDialog.apply()}
+                Tool {objectName:"arrangeApply";text:qsTr("Übernehmen");primary:true;onClicked:arrangeDialog.apply()}
                 Tool {text:qsTr("Abbrechen");onClicked:arrangeDialog.close()}
             }
         }
@@ -3406,8 +3417,8 @@ Window {
                 spacing: 4
                 Text { width:82; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Länge"); color:root.ink; font.pixelSize:14 }
                 Tool { text:qsTr("−Takt"); hint:qsTr("Ein Takt kürzer (⇧⌥←)"); onClicked:root.rope({bars:-1}) }
-                Tool { text:"◂"; hint:qsTr("Bis zum vorigen Einsatz (⌥←)"); onClicked:root.rope({by:-1}) }
-                Tool { text:"▸"; hint:qsTr("Bis zum nächsten Einsatz (⌥→)"); onClicked:root.rope({by:1}) }
+                Tool { text:"←"; hint:qsTr("Bis zum vorigen Einsatz (⌥←)"); onClicked:root.rope({by:-1}) }
+                Tool { text:"→"; hint:qsTr("Bis zum nächsten Einsatz (⌥→)"); onClicked:root.rope({by:1}) }
                 Tool { objectName:"lineBar"; text:qsTr("+Takt"); hint:qsTr("Ein Takt länger (⇧⌥→)"); onClicked:root.rope({bars:1}) }
             }
             Text { visible:!!root.warning; width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:qsTr(root.warning) }
@@ -3492,7 +3503,7 @@ Window {
             Row {
                 spacing: 6
                 Text { width:270; height:32; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:picturePicker.within ? qsTr("Bild im Rahmen"):root.selected && root.selected.pitches.length ? qsTr("Bild an der Note"):qsTr("Bild über der Zeile"); color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold }
-                Tool { objectName:"pictureOpen"; text:qsTr("Aus Datei …"); hint:qsTr("PNG, JPEG oder SVG, das Bild liegt danach im Stück"); onClicked:pictureFile.open() }
+                Tool { objectName:"pictureOpen"; sign:"open"; both:true; text:qsTr("Aus Datei …"); hint:qsTr("PNG, JPEG oder SVG, das Bild liegt danach im Stück"); onClicked:pictureFile.open() }
             }
             Flickable {
                 width: 424; height: 284; clip: true; contentHeight: pictureGroups.height; boundsBehavior: Flickable.StopAtBounds
@@ -3618,7 +3629,7 @@ Window {
                 visible: !framePanel.legend
                 spacing: 2
                 Text { width:118; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Bild"); color:root.ink; font.pixelSize:14 }
-                Tool { visible:!framePanel.own.picture; objectName:"framePicture"; text:qsTr("Einfügen …"); hint:qsTr("PNG, JPEG oder SVG in diesen Rahmen setzen"); onClicked:if(framePanel.store())picturePicker.show(true) }
+                Tool { visible:!framePanel.own.picture; objectName:"framePicture"; sign:"picture"; both:true; text:qsTr("Einfügen …"); hint:qsTr("PNG, JPEG oder SVG in diesen Rahmen setzen"); onClicked:if(framePanel.store())picturePicker.show(true) }
                 Tool { visible:!!framePanel.own.picture; text:"−"; hint:qsTr("Bild verkleinern"); onClicked:framePanel.change({width:Math.round(framePanel.own.picture.width*0.9)}) }
                 Text { visible:!!framePanel.own.picture; width:72; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:framePanel.own.picture ? root.fill(qsTr("%1 sp"),framePanel.decimal(framePanel.own.picture.width)):""; color:root.ink; font.pixelSize:13 }
                 Tool { visible:!!framePanel.own.picture; text:"+"; hint:qsTr("Bild vergrößern"); onClicked:framePanel.change({width:Math.round(framePanel.own.picture.width/0.9)}) }
@@ -3724,7 +3735,7 @@ Window {
                     MouseArea { id:choiceArea; anchors.fill:parent; hoverEnabled:true; onClicked:switchPanel.pick(choice.modelData.id) }
                 }
             }
-            Tool { objectName:"switchBack"; visible:!!switchPanel.now; text:qsTr("Wechsel entfernen"); hint:qsTr("Das Instrument davor spielt weiter"); onClicked:switchPanel.pick("") }
+            Tool { objectName:"switchBack"; visible:!!switchPanel.now; sign:"trash"; both:true; text:qsTr("Wechsel entfernen"); hint:qsTr("Das Instrument davor spielt weiter"); onClicked:switchPanel.pick("") }
             Text { width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:qsTr(root.warning) || qsTr("Die Noten klingen weiter gleich hoch. Schreibweise, Umfang und Klang folgen dem neuen Instrument.") }
         }
     }
@@ -4193,7 +4204,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                     Text { visible:!gripText.text; x:10; height:parent.height; verticalAlignment:Text.AlignVCenter; text:"x32010"; color:root.muted; font.pixelSize:14 }
                 }
-                Tool { objectName:"gripClear"; text:qsTr("Entfernen"); hint:qsTr("Griffbild entfernen (⌫)"); enabled:!!gripPanel.mark; onClicked:gripPanel.store(gripPanel.blank()) }
+                Tool { objectName:"gripClear"; sign:"trash"; both:true; text:qsTr("Entfernen"); hint:qsTr("Griffbild entfernen (⌫)"); enabled:!!gripPanel.mark; onClicked:gripPanel.store(gripPanel.blank()) }
                 Tool {
                     objectName:"gripLegend"; text:qsTr("Übersicht"); hint:qsTr("Jeden Griff einmal am Anfang zeigen (/griffübersicht)")
                     chosen: (root.stateData.marks || []).some(m=>m.kind==="frame" && m.frame==="grips")
@@ -4364,9 +4375,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Text { width:388; wrapMode:Text.Wrap; visible:text.length>0; text:qsTr(sharePanel.told); color:root.ink; font.pixelSize:13 }
             Row {
                 spacing: 2
-                Tool { objectName:"shareCreate"; visible:!sharePanel.made; text:qsTr("Kopie anlegen …"); hint:qsTr("Ordner wählen"); onClicked:shareFolder.open() }
-                Tool { objectName:"shareReveal"; visible:!!sharePanel.made; text:qsTr("Im Finder zeigen"); hint:qsTr("Öffnet den Ordner"); onClicked:velinBridge.reveal(sharePanel.made.folder) }
-                Tool { objectName:"shareSend"; visible:!!sharePanel.made; enabled:!sharePanel.waiting; text:qsTr("Senden …"); hint:qsTr("Ziel wählen, erst dort wird übertragen"); onClicked:if(!velinBridge.offer(sharePanel.made.files,root))sharePanel.told=qsTr("Hier gibt es keine Ziele. Gib den Ordner selbst weiter.") }
+                Tool { objectName:"shareCreate"; visible:!sharePanel.made; sign:"copy"; both:true; text:qsTr("Kopie anlegen …"); hint:qsTr("Ordner wählen"); onClicked:shareFolder.open() }
+                Tool { objectName:"shareReveal"; visible:!!sharePanel.made; sign:"open"; both:true; text:qsTr("Im Finder zeigen"); hint:qsTr("Öffnet den Ordner"); onClicked:velinBridge.reveal(sharePanel.made.folder) }
+                Tool { objectName:"shareSend"; visible:!!sharePanel.made; enabled:!sharePanel.waiting; sign:"export"; both:true; text:qsTr("Senden …"); hint:qsTr("Ziel wählen, erst dort wird übertragen"); onClicked:if(!velinBridge.offer(sharePanel.made.files,root))sharePanel.told=qsTr("Hier gibt es keine Ziele. Gib den Ordner selbst weiter.") }
             }
         }
     }
@@ -4424,7 +4435,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Text { visible:!root.extensions.length; text:qsTr("Noch keine eingerichtet."); color:root.muted; font.pixelSize:13 }
             Row {
                 spacing: 8
-                Tool { objectName:"addExtension"; text:qsTr("Hinzufügen …"); hint:qsTr("Datei einer neuen oder neueren Erweiterung wählen"); onClicked:extensionFile.open() }
+                Tool { objectName:"addExtension"; sign:"plus"; both:true; text:qsTr("Hinzufügen …"); hint:qsTr("Datei einer neuen oder neueren Erweiterung wählen"); onClicked:extensionFile.open() }
                 Text { height:32; width:330; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter; text:qsTr(extensionPanel.told); color:root.muted; font.pixelSize:12 }
             }
         }
@@ -4533,8 +4544,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             FormField { objectName:"snipHeight"; width:66; maximumLength:6; Accessible.name:qsTr("Höhe in Millimetern"); readonly property string own:root.snip ? (root.snip.h/root.millimetre).toFixed(1).replace(".",qsTr(",")):""; onOwnChanged:text=own; onEditingFinished:{const n=Number(text.replace(",","."));if(root.snip && n>0 && text!==own)root.sizeSnip(0,n);area.forceActiveFocus()} }
             Text { height:38; verticalAlignment:Text.AlignVCenter; text:"mm"; color:root.muted; font.pixelSize:13 }
             Tool { objectName:"snipFit"; y:3; text:qsTr("Anlegen"); hint:qsTr("Bis an das Gedruckte verkleinern"); onClicked:root.fitSnip() }
-            Tool { objectName:"snipCopy"; y:3; text:qsTr("Kopieren"); hint:qsTr("Als Bild mit 300 dpi in die Zwischenablage (⌘C)"); onClicked:root.copySnip() }
-            Tool { objectName:"snipSave"; y:3; text:qsTr("Sichern …"); hint:qsTr("Als PNG, SVG oder PDF ohne Rand (⏎)"); chosen:true; onClicked:snipDialog.open() }
+            Tool { objectName:"snipCopy"; y:3; sign:"copy"; both:true; text:qsTr("Kopieren"); hint:qsTr("Als Bild mit 300 dpi in die Zwischenablage (⌘C)"); onClicked:root.copySnip() }
+            Tool { objectName:"snipSave"; y:3; sign:"save"; both:true; text:qsTr("Sichern …"); hint:qsTr("Als PNG, SVG oder PDF ohne Rand (⏎)"); primary:true; onClicked:snipDialog.open() }
             Tool { y:3; text:"×"; hint:qsTr("Schließen (Esc)"); onClicked:{root.snip=null;root.warning="";area.forceActiveFocus()} }
         }
     }
@@ -4561,22 +4572,26 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         // Eigene Palette und Platz darin, sonst −1.
         property int home: -1
         property int place: -1
+        // In der Suche steht der Name neben der Zeichnung.
         property bool wide: false
-        readonly property bool beat: !wide && /^tempo \d+\.?=/.test(item.go || "")
-        music: !!item.glyph && !wide
-        glyph: ["Schlüssel","Takt und Form"].includes(item.group) ? 17:22
-        text: wide || beat ? "":item.glyph || qsTr(item.name)
+        readonly property var picture: Draw.plan(item)
+        small: true; grid: 0
+        plan: wide ? []:picture
+        text: wide ? "":qsTr(item.name)
         hint: (item.id ? root.tip(item.id):qsTr(item.name))
-        width: wide ? 204:beat ? 62:Math.max(36,implicitContentWidth+14)
-        height: 34
+        width: 46; height: 38
         Accessible.name: qsTr(item.name)
         onClicked: root.stamp(item)
-        Text { visible:stampTool.beat; x:6; width:26; y:23-baselineOffset; horizontalAlignment:Text.AlignHCenter; text:stampTool.item.glyph || ""; font.family:"Bravura"; font.pixelSize:20; color:root.ink }
-        Text { visible:stampTool.beat; x:33; y:22-baselineOffset; text:"= …"; font.pixelSize:13; color:root.ink }
+        background: Rectangle {
+            color: stampTool.down ? (root.dark ? "#494949":"#dedede"):stampTool.hovered ? (root.dark ? "#333333":"#ececec"):stampTool.wide ? "transparent":root.dark ? "#1c1c1c":"#ffffff"
+            border.width: stampTool.visualFocus ? 2:stampTool.wide ? 0:1
+            border.color: stampTool.visualFocus ? root.muted:root.separator
+            radius: stampTool.wide ? 7:0
+        }
         onPressAndHold: menu()
         function menu() { stampMenu.item=item; stampMenu.home=home; stampMenu.place=place; stampMenu.popup() }
-        Text { visible:stampTool.wide; x:6; width:32; height:parent.height; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:stampTool.item.glyph; font.family:"Bravura"; font.pixelSize:18; color:root.ink }
-        Text { visible:stampTool.wide; x:42; width:parent.width-48; height:parent.height; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:qsTr(stampTool.item.name); font.pixelSize:13; color:root.ink }
+        Sketch { visible:stampTool.wide; x:2; width:62; height:parent.height; grid:0; plan:stampTool.picture; color:root.ink }
+        Text { visible:stampTool.wide; x:72; width:parent.width-78; height:parent.height; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:qsTr(stampTool.item.name); font.pixelSize:13; color:root.ink }
         TapHandler { acceptedButtons: Qt.RightButton; onTapped: stampTool.menu() }
         Keys.onPressed: function(event) {
             if(stampTool.home<0 || !(event.modifiers & Qt.AltModifier) || ![Qt.Key_Left,Qt.Key_Right].includes(event.key))return
@@ -4590,44 +4605,44 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             onActiveChanged: if(!active)root.dropStamp()
         }
     }
-    Menu {
+    List {
         id: stampMenu
         objectName: "stampMenu"
         property var item: ({name:""})
         property int home: -1
         property int place: -1
-        MenuItem { text:qsTr("Anwenden"); onTriggered:root.stamp(stampMenu.item) }
-        MenuSeparator {}
+        Command { text:qsTr("Anwenden"); onTriggered:root.stamp(stampMenu.item) }
+        Gap {}
         Repeater {
             model: root.ownPalettes
-            MenuItem { required property int index; required property var modelData; visible:index!==stampMenu.home; height:visible ? implicitHeight:0; text:root.fill(qsTr("In „%1“ aufnehmen"),modelData.name); onTriggered:root.collect(index,stampMenu.item) }
+            Command { required property int index; required property var modelData; visible:index!==stampMenu.home; height:visible ? implicitHeight:0; text:root.fill(qsTr("In „%1“ aufnehmen"),modelData.name); onTriggered:root.collect(index,stampMenu.item) }
         }
-        MenuItem { text:qsTr("In neue Palette …"); onTriggered:palettePanel.name("",[stampMenu.item]) }
-        MenuSeparator { visible:stampMenu.home>=0; height:visible ? implicitHeight:0 }
-        MenuItem { visible:stampMenu.home>=0; height:visible ? implicitHeight:0; enabled:stampMenu.place>0; text:qsTr("Nach vorn     ⌥←"); onTriggered:root.shiftStamp(stampMenu.home,stampMenu.place,-1) }
-        MenuItem { visible:stampMenu.home>=0; height:visible ? implicitHeight:0; text:qsTr("Nach hinten     ⌥→"); onTriggered:root.shiftStamp(stampMenu.home,stampMenu.place,1) }
-        MenuItem { visible:stampMenu.home>=0; height:visible ? implicitHeight:0; text:qsTr("Aus der Palette nehmen"); onTriggered:root.changePalette(stampMenu.home,{items:root.ownPalettes[stampMenu.home].items.filter((i,k)=>k!==stampMenu.place)}) }
+        Command { text:qsTr("In neue Palette …"); onTriggered:palettePanel.name("",[stampMenu.item]) }
+        Gap { visible:stampMenu.home>=0; height:visible ? implicitHeight:0 }
+        Command { visible:stampMenu.home>=0; height:visible ? implicitHeight:0; enabled:stampMenu.place>0; text:qsTr("Nach vorn     ⌥←"); onTriggered:root.shiftStamp(stampMenu.home,stampMenu.place,-1) }
+        Command { visible:stampMenu.home>=0; height:visible ? implicitHeight:0; text:qsTr("Nach hinten     ⌥→"); onTriggered:root.shiftStamp(stampMenu.home,stampMenu.place,1) }
+        Command { visible:stampMenu.home>=0; height:visible ? implicitHeight:0; text:qsTr("Aus der Palette nehmen"); onTriggered:root.changePalette(stampMenu.home,{items:root.ownPalettes[stampMenu.home].items.filter((i,k)=>k!==stampMenu.place)}) }
     }
-    Menu {
+    List {
         id: tuckMenu
         property string tag: "rest"
-        MenuItem { text:root.fill(qsTr("„%1“ ausblenden"),Acts.toolName(tuckMenu.tag)); onTriggered:root.tuck(tuckMenu.tag,true) }
-        MenuItem { text:qsTr("Werkzeugleiste anpassen …"); onTriggered:toolsDialog.open() }
+        Command { text:root.fill(qsTr("„%1“ ausblenden"),Acts.toolName(tuckMenu.tag)); onTriggered:root.tuck(tuckMenu.tag,true) }
+        Command { text:qsTr("Werkzeugleiste anpassen …"); onTriggered:toolsDialog.open() }
     }
-    Menu {
+    List {
         id: paletteMenu
         property int index: 0
         readonly property var own: root.ownPalettes[index] || {name:"",items:[]}
-        MenuItem { text:qsTr("Umbenennen …"); onTriggered:palettePanel.name(paletteMenu.own.name,null) }
-        MenuItem { text:qsTr("Nach oben"); enabled:paletteMenu.index>0; onTriggered:{const all=root.ownPalettes.slice();all.splice(paletteMenu.index-1,0,all.splice(paletteMenu.index,1)[0]);root.ownPalettes=all} }
-        MenuItem { text:qsTr("Eigenes Zeichen …"); onTriggered:stampDialog.show(paletteMenu.index) }
-        MenuSeparator {}
-        MenuItem { text:root.fill(qsTr("Palette „%1“ löschen"),paletteMenu.own.name); onTriggered:root.ownPalettes=root.ownPalettes.filter((p,i)=>i!==paletteMenu.index) }
+        Command { text:qsTr("Umbenennen …"); onTriggered:palettePanel.name(paletteMenu.own.name,null) }
+        Command { text:qsTr("Nach oben"); enabled:paletteMenu.index>0; onTriggered:{const all=root.ownPalettes.slice();all.splice(paletteMenu.index-1,0,all.splice(paletteMenu.index,1)[0]);root.ownPalettes=all} }
+        Command { text:qsTr("Eigenes Zeichen …"); onTriggered:stampDialog.show(paletteMenu.index) }
+        Gap {}
+        Command { text:root.fill(qsTr("Palette „%1“ löschen"),paletteMenu.own.name); onTriggered:root.ownPalettes=root.ownPalettes.filter((p,i)=>i!==paletteMenu.index) }
     }
     Rectangle {
         id: palettePanel
         objectName: "palettePanel"
-        width: 236; height: area.height; y: 100; z: 1
+        width: 266; height: area.height; y: 100; z: 1
         x: root.pagesShown ? pagesPanel.width:0
         visible: root.palettesShown
         color: root.surface
@@ -4651,13 +4666,14 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         FormField {
             id: stampSearch
             objectName: "stampSearch"
-            x: 12; y: 12; width: 172; height: 34; font.pixelSize: 13
+            x: 12; y: 12; width: 204; height: 32; font.pixelSize: 13; leftPadding: 32
             Accessible.name: qsTr("Alle Zeichen durchsuchen")
+            Sketch { x:8; y:7; width:18; height:18; plan:Draw.icon("search"); color:root.muted }
             Keys.onEscapePressed: { if(text)clear();else area.forceActiveFocus() }
             onAccepted: if(palettePanel.found.length)root.stamp(palettePanel.found[0])
-            Text { visible:!stampSearch.text; x:10; height:parent.height; verticalAlignment:Text.AlignVCenter; text:qsTr("Alle Zeichen …"); color:root.muted; font.pixelSize:13 }
+            Text { visible:!stampSearch.text; x:32; height:parent.height; verticalAlignment:Text.AlignVCenter; text:qsTr("Alle Zeichen …"); color:root.muted; font.pixelSize:13 }
         }
-        Tool { x: 190; y: 13; text: "×"; hint: root.tip("palettes",qsTr("Paletten schließen")); onClicked: root.palettesOpen=false }
+        Tool { x: 220; y: 12; text: "×"; hint: root.tip("palettes",qsTr("Paletten schließen")); onClicked: root.palettesOpen=false }
         readonly property var found: visible && stampSearch.text.trim() ? root.lookUp(stampSearch.text).filter(i=>i.go):[]
         Flickable {
             x: 12; y: 56; width: parent.width-13; height: parent.height-y-(paletteFoot.height+12)
@@ -4665,10 +4681,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             ScrollBar.vertical: ScrollBar {}
             Column {
                 id: paletteColumn
-                width: 208; spacing: 6
+                width: 240; spacing: 4
                 Repeater {
                     model: palettePanel.found
-                    delegate: Stamp { required property int index; required property var modelData; objectName:"found-"+index; wide:true; item:modelData }
+                    delegate: Stamp { required property int index; required property var modelData; objectName:"found-"+index; wide:true; width:240; item:modelData }
                 }
                 Text { visible:!!stampSearch.text.trim() && !palettePanel.found.length; width:204; wrapMode:Text.Wrap; text:qsTr("Kein Zeichen heißt so."); color:root.muted; font.pixelSize:13 }
                 Repeater {
@@ -4677,32 +4693,53 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         id: paletteGroup
                         required property var modelData
                         readonly property bool folded: root.foldedPalettes.includes(modelData.name)
+                        readonly property bool whole: root.widePalettes.includes(modelData.name)
+                        // Spalten und Zahl der Einträge, die sofort zu sehen sind.
+                        readonly property var shape: modelData.home<0 && Draw.shape[modelData.name] || [5,1000]
+                        readonly property int cell: Math.floor((239+shape[0])/shape[0])
+                        readonly property bool longer: modelData.items.length>shape[1]+1
+                        readonly property var shown: longer && !whole ? modelData.items.slice(0,shape[1]):modelData.items
+                        readonly property int free: shape[0]-shown.length%shape[0]
                         spacing: 2
                         Item {
-                            width: 208; height: 28
+                            width: 240; height: 30
                             AbstractButton {
                                 id: foldButton
                                 objectName: "fold-"+paletteGroup.modelData.name
-                                width: 176; height: 28; focusPolicy: Qt.TabFocus
+                                width: 208; height: 30; focusPolicy: Qt.TabFocus; hoverEnabled: true
                                 Accessible.name: qsTr(paletteGroup.modelData.name)+(paletteGroup.folded ? qsTr(", zugeklappt"):qsTr(", offen"))
-                                contentItem: Text { verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:(paletteGroup.folded ? "▸  ":"▾  ")+qsTr(paletteGroup.modelData.name); color:foldButton.visualFocus ? root.ink:root.muted; font.pixelSize:12; font.weight:Font.Medium }
+                                contentItem: Item {
+                                    Sketch { y:8; x:-2; width:15; height:15; plan:Draw.icon("fold"); rotation:paletteGroup.folded ? 0:90; color:root.muted
+                                        Behavior on rotation { NumberAnimation { duration:root.reduce ? 0:120; easing.type:Easing.OutQuad } } }
+                                    Text { x:18; height:parent.height; width:parent.width-x; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:qsTr(paletteGroup.modelData.name); color:foldButton.visualFocus || foldButton.hovered || !paletteGroup.folded ? root.ink:root.muted; font.pixelSize:13; font.weight:Font.DemiBold; font.underline:foldButton.visualFocus }
+                                }
                                 onClicked: root.foldedPalettes=paletteGroup.folded ? root.foldedPalettes.filter(n=>n!==paletteGroup.modelData.name):root.foldedPalettes.concat([paletteGroup.modelData.name])
                             }
                             Tool { visible:paletteGroup.modelData.home>=0; anchors.right:parent.right; height:28; text:"⋯"; hint:qsTr("Umbenennen, ordnen, löschen"); onClicked:{paletteMenu.index=paletteGroup.modelData.home;paletteMenu.popup()} }
                         }
+                        // Die Zellen teilen sich ihre Ränder.
                         Flow {
                             visible: !paletteGroup.folded
-                            width: 208; spacing: 2
+                            width: 241; spacing: -1
                             Repeater {
-                                model: paletteGroup.modelData.items
+                                model: paletteGroup.shown
                                 delegate: Stamp {
                                     required property int index
                                     required property var modelData
                                     objectName: "stamp-"+paletteGroup.modelData.name+"-"+modelData.name
+                                    width: paletteGroup.cell; height: ["Schlüssel","Tonarten","Taktarten","Taktstriche"].includes(paletteGroup.modelData.name) ? 48:38
                                     item: modelData; home: paletteGroup.modelData.home; place: index
                                 }
                             }
-                            Text { visible:!paletteGroup.modelData.items.length; width:204; wrapMode:Text.Wrap; text:qsTr("Rechtsklick auf ein Zeichen nimmt es hier auf."); color:root.muted; font.pixelSize:12 }
+                            Stamp {
+                                visible: paletteGroup.longer
+                                objectName: "more-"+paletteGroup.modelData.name
+                                width: paletteGroup.free*(paletteGroup.cell-1)+1; height: ["Schlüssel","Tonarten","Taktarten","Taktstriche"].includes(paletteGroup.modelData.name) ? 48:38
+                                text: paletteGroup.whole ? qsTr("Weniger"):qsTr("Mehr"); hint: paletteGroup.whole ? qsTr("Nur das Wichtigste zeigen"):qsTr("Alle Zeichen dieser Gruppe zeigen"); Accessible.name: hint
+                                onClicked: root.widePalettes=paletteGroup.whole ? root.widePalettes.filter(n=>n!==paletteGroup.modelData.name):root.widePalettes.concat([paletteGroup.modelData.name])
+                                function menu() {}
+                            }
+                            Text { visible:!paletteGroup.modelData.items.length; width:238; wrapMode:Text.Wrap; text:qsTr("Rechtsklick auf ein Zeichen nimmt es hier auf."); color:root.muted; font.pixelSize:12 }
                         }
                     }
                 }
@@ -4714,15 +4751,15 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             FormField {
                 id: paletteName
                 objectName: "paletteName"
-                visible: !!palettePanel.naming; width: 208; height: 34; maximumLength: 40
+                visible: !!palettePanel.naming; width: 240; height: 34; maximumLength: 40
                 Accessible.name: qsTr("Name der Palette")
                 onAccepted: palettePanel.named(text.trim())
                 Keys.onEscapePressed: { palettePanel.naming=null; area.forceActiveFocus() }
                 Text { visible:!paletteName.text; x:10; height:parent.height; verticalAlignment:Text.AlignVCenter; text:qsTr("Name, ⏎ sichert"); color:root.muted; font.pixelSize:13 }
             }
             Row {
-                Tool { objectName:"newPalette"; text:qsTr("Neue Palette"); hint:qsTr("Eigene Sammlung anlegen"); onClicked:palettePanel.name("",[]) }
-                Tool { objectName:"newStamp"; text:qsTr("Eigenes Zeichen"); hint:qsTr("Text, Symbol oder Befehl unter eigenem Namen"); onClicked:stampDialog.show(0) }
+                Tool { objectName:"newPalette"; sign:"plus"; both:true; text:qsTr("Palette"); hint:qsTr("Eigene Sammlung anlegen"); onClicked:palettePanel.name("",[]) }
+                Tool { objectName:"newStamp"; sign:"plus"; both:true; text:qsTr("Zeichen"); hint:qsTr("Text, Symbol oder Befehl unter eigenem Namen"); onClicked:stampDialog.show(0) }
             }
         }
     }
@@ -4730,9 +4767,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     Rectangle {
         visible: !!root.haul
         z: 5; x: (root.haul ? root.haul.x:0)+12; y: (root.haul ? root.haul.y:0)+10
-        width: haulText.implicitWidth+20; height: 32; radius: 8
-        color: root.ink; opacity: 0.92
-        Text { id:haulText; x:10; anchors.verticalCenter:parent.verticalCenter; text:root.haul ? qsTr(root.haul.item.name):""; color:root.surface; font.pixelSize:13 }
+        readonly property var picture: root.haul ? Draw.plan(root.haul.item):[]
+        width: picture.length ? 70:haulText.implicitWidth+20; height: 40; radius: 8
+        color: root.surface; border.color: root.separator; opacity: 0.94
+        Sketch { anchors.fill:parent; anchors.margins:2; grid:0; plan:parent.picture; color:root.ink }
+        Text { id:haulText; visible:!parent.picture.length; x:10; anchors.verticalCenter:parent.verticalCenter; text:root.haul ? qsTr(root.haul.item.name):""; color:root.ink; font.pixelSize:13 }
     }
     // Eigenes Zeichen aus einem Befehl.
     Popup {
@@ -4772,7 +4811,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Row {
                 spacing: 4
                 Tool { text:qsTr("Ausprobieren"); hint:qsTr("Auf die Auswahl anwenden, ⌘Z nimmt es zurück"); enabled:!!stampGo.text.trim(); onClicked:root.command(stampGo.text) }
-                Tool { objectName:"stampKeep"; text:qsTr("Aufnehmen"); chosen:true; onClicked:stampDialog.keep() }
+                Tool { objectName:"stampKeep"; text:qsTr("Aufnehmen"); primary:true; onClicked:stampDialog.keep() }
             }
         }
     }
@@ -4799,7 +4838,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Text { width:408; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:qsTr("Ausgeblendetes bleibt über / und seine Taste erreichbar. In schmalen Fenstern fehlen einige Werkzeuge ohnehin.") }
             Row {
                 spacing: 4
-                Tool { text:qsTr("Fertig"); chosen:true; onClicked:toolsDialog.close() }
+                Tool { text:qsTr("Fertig"); primary:true; onClicked:toolsDialog.close() }
                 Tool { objectName:"toolsAll"; text:qsTr("Alle zeigen"); enabled:root.tucked.length>0; onClicked:root.tucked=[] }
             }
         }
@@ -4908,15 +4947,15 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Row {
                 visible: !!keysDialog.clash; y: parent.height-68; spacing: 4
                 Text { objectName:"clashText"; width:330; height:32; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter; color:root.ink; font.pixelSize:13; font.weight:Font.Medium; text:keysDialog.clash ? root.fill(qsTr("%1 gehört zu „%2“."),velinBridge.keyLabel(keysDialog.clash.key),keysDialog.clash.owner.name):"" }
-                Tool { objectName:"clashTake"; text:qsTr("Dort wegnehmen"); chosen:true; onClicked:{const c=keysDialog.clash;root.assignKey(c.id,c.key);keysDialog.settle()} }
+                Tool { objectName:"clashTake"; text:qsTr("Dort wegnehmen"); primary:true; onClicked:{const c=keysDialog.clash;root.assignKey(c.id,c.key);keysDialog.settle()} }
                 Tool { objectName:"clashKeep"; text:qsTr("Lassen"); onClicked:keysDialog.settle() }
             }
             Row {
                 y: parent.height-32; spacing: 4
-                Tool { text:qsTr("Fertig"); chosen:true; onClicked:keysDialog.close() }
+                Tool { text:qsTr("Fertig"); primary:true; onClicked:keysDialog.close() }
                 Tool { text:qsTr("Exportieren …"); hint:qsTr("Eigene Belegung als Datei sichern"); onClicked:keysExport.open() }
                 Tool { text:qsTr("Importieren …"); onClicked:keysImport.open() }
-                Tool { objectName:"keysReset"; text:qsTr("Alle zurücksetzen"); enabled:Object.keys(root.keymap).length>0; onClicked:root.keymap=({}) }
+                Tool { objectName:"keysReset"; sign:"reset"; both:true; text:qsTr("Alle zurücksetzen"); enabled:Object.keys(root.keymap).length>0; onClicked:root.keymap=({}) }
             }
         }
     }
@@ -5091,18 +5130,18 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 spacing: 4
                 Text { width:120; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Ende"); color:root.ink; font.pixelSize:14 }
                 Tool { text:qsTr("−Takt"); hint:qsTr("Ein Takt kürzer (⇧⌥←)"); onClicked:root.wedge({bars:-1}) }
-                Tool { text:"◂"; hint:qsTr("Bis zum vorigen Einsatz (⌥←)"); onClicked:root.wedge({by:-1}) }
-                Tool { text:"▸"; hint:qsTr("Bis zum nächsten Einsatz (⌥→)"); onClicked:root.wedge({by:1}) }
+                Tool { text:"←"; hint:qsTr("Bis zum vorigen Einsatz (⌥←)"); onClicked:root.wedge({by:-1}) }
+                Tool { text:"→"; hint:qsTr("Bis zum nächsten Einsatz (⌥→)"); onClicked:root.wedge({by:1}) }
                 Tool { objectName:"wedgeBar"; text:qsTr("+Takt"); hint:qsTr("Ein Takt länger (⇧⌥→)"); onClicked:root.wedge({bars:1}) }
             }
             Text { width:344; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:qsTr(root.warning) || qsTr("Die Dynamik am Ziel wandert mit dem Ende.") }
         }
     }
-    Menu {
+    List {
         id: clefMenu
         Repeater {
             model: [[qsTr("Violinschlüssel"),"violin"],[qsTr("Violinschlüssel, 8 tiefer"),"violin 8 tiefer"],[qsTr("Violinschlüssel, 8 höher"),"violin 8 höher"],[qsTr("Bassschlüssel"),"bass"],[qsTr("Bassschlüssel, 8 tiefer"),"bass 8 tiefer"],[qsTr("Altschlüssel"),"alt"],[qsTr("Tenorschlüssel"),"tenor"],[qsTr("Schlagzeugschlüssel"),"schlagzeug"]]
-            MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.setClef(modelData[1]) }
+            Command { required property var modelData; text:modelData[0]; onTriggered:root.setClef(modelData[1]) }
         }
     }
 
@@ -5270,7 +5309,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         }
                     }
                 }
-                Tool { objectName:"styleButton"; text:qsTr("Stil aus anderer Partitur …"); hint:qsTr("Papier, Notengröße, Schrift und Linien übernehmen (/stil)"); onClicked:styleDialog.open() }
+                Tool { objectName:"styleButton"; sign:"open"; both:true; text:qsTr("Stil aus anderer Partitur …"); hint:qsTr("Papier, Notengröße, Schrift und Linien übernehmen (/stil)"); onClicked:styleDialog.open() }
             }
             Column {
                 visible: pageDialog.tab===1
@@ -5348,8 +5387,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Row {
                 spacing: 6
-                Tool { objectName:"printButton"; text:qsTr("Drucken …"); hint:qsTr("Weiter zum Druckfenster des Systems (⏎)"); chosen:true; enabled:printDialog.fits; onClicked:printDialog.send() }
-                Tool { objectName:"printFile"; text:qsTr("Als PDF sichern …"); hint:qsTr("Nur diese Seiten als Datei"); enabled:printDialog.fits; onClicked:pagesFile.open() }
+                Tool { objectName:"printButton"; sign:"print"; both:true; text:qsTr("Drucken …"); hint:qsTr("Weiter zum Druckfenster des Systems (⏎)"); primary:true; enabled:printDialog.fits; onClicked:printDialog.send() }
+                Tool { objectName:"printFile"; sign:"save"; both:true; text:qsTr("Als PDF sichern …"); hint:qsTr("Nur diese Seiten als Datei"); enabled:printDialog.fits; onClicked:pagesFile.open() }
             }
             Text { width:340; wrapMode:Text.Wrap; visible:!!root.warning; color:root.muted; font.pixelSize:13; text:qsTr(root.warning) }
         }
@@ -5402,7 +5441,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Text { width:388; color:root.muted; font.pixelSize:12; text:qsTr(root.warning) || (templateDialog.known ? qsTr("Diese Vorlage gibt es schon, sie wird ersetzt."):templateDialog.music ? qsTr("Ein neues Werk beginnt mit allem, was jetzt dasteht."):qsTr("Ohne Noten, mit Namen, Klängen, Stimmen und Seite.")) }
             Row {
                 spacing: 8
-                Tool { objectName:"templateStore"; text:templateDialog.known ? qsTr("Ersetzen"):qsTr("Sichern"); chosen:true; onClicked:templateDialog.store() }
+                Tool { objectName:"templateStore"; text:templateDialog.known ? qsTr("Ersetzen"):qsTr("Sichern"); primary:true; onClicked:templateDialog.store() }
                 Tool { text:qsTr("Abbrechen"); onClicked:templateDialog.close() }
             }
         }
@@ -5463,7 +5502,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Row {
                 spacing: 8
-                Tool { objectName:"aboutStore"; text:qsTr("Übernehmen"); chosen:true; onClicked:aboutDialog.store() }
+                Tool { objectName:"aboutStore"; text:qsTr("Übernehmen"); primary:true; onClicked:aboutDialog.store() }
                 Tool { text:qsTr("Abbrechen"); onClicked:aboutDialog.close() }
                 Tool { objectName:"aboutAdd"; text:qsTr("+ Eigenes Feld"); hint:qsTr("Etwa Werkverzeichnis oder Anlass"); onClicked:aboutDialog.add(aboutOwn.count ? "":qsTr("Werkverzeichnis"),"") }
             }
@@ -5557,7 +5596,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Row {
                 spacing: 8
-                Tool { text:partsDialog.together ? qsTr("Speicherort wählen …"):qsTr("Ordner wählen …"); chosen:true; enabled:partsDialog.picked.length>0; onClicked:partsDialog.together ? partsFile.open():partsFolder.open() }
+                Tool { text:partsDialog.together ? qsTr("Speicherort wählen …"):qsTr("Ordner wählen …"); primary:true; enabled:partsDialog.picked.length>0; onClicked:partsDialog.together ? partsFile.open():partsFolder.open() }
                 Tool {
                     objectName:"partsShow"; text:qsTr("Zusammen zeigen"); enabled:partsDialog.picked.filter(p=>p>=0).length>1
                     onClicked:if(root.look({parts:partsDialog.picked.filter(p=>p>=0)},true))partsDialog.close()
@@ -5587,9 +5626,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         const bar=barOf(slot)
         send({op:"removebar",bar:bar,last:rangeEnd>slot ? barOf(rangeEnd):bar,full:true})
     }
-    function editMeter(input){
+    function editMeter(input){ if(prepareMeter(input))meterDialog.open() }
+    function prepareMeter(input){
         const b=ownMeter ? Object.assign({},currentBar,{face:undefined},ownMeter):currentBar
-        if(!b || proof)return
+        if(!b || proof)return false
         meterDialog.alone=!!ownMeter
         const base=b.classic ? (b.denominator===2 ? "C|":"C"):b.numerator+"/"+b.denominator
         meterDialog.wish=null
@@ -5597,7 +5637,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         meterDialog.last=rangeEnd>slot ? barOf(rangeEnd):meterDialog.first
         const face=b.face===undefined || b.face===null ? "":b.face ? " als "+b.face:" frei"
         meterField.text=input || base+(!b.classic && b.denominator>=8 && b.groups.length>1 ? " "+b.groups.map(g=>g*b.denominator/root.whole).join("+"):"")+face
-        meterDialog.open()
+        return true
     }
     Popup {
         id: meterDialog
@@ -5632,6 +5672,17 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 else answer=other
             }
             proposal=answer
+        }
+        // Aus der Palette gleich setzen: bis zum nächsten Wechsel oder für die
+        // Auswahl. Passt der Inhalt so nicht, fragt das Fenster nach.
+        function take(text){
+            if(!root.prepareMeter(text))return
+            if(root.rangeEnd<=root.slot){
+                const bars=root.stateData.bars, same=b=>b.numerator===bars[first].numerator && b.denominator===bars[first].denominator
+                while(last+1<bars.length && same(bars[last+1]))++last
+            }
+            validate()
+            if(proposal.bar)apply();else open()
         }
         function apply(){
             if(!proposal.bar)return
@@ -5716,14 +5767,15 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Row {
                 spacing:4
                 Tool {text:qsTr("Abbrechen");onClicked:meterDialog.close()}
-                Tool {text:qsTr("Übernehmen");chosen:true;enabled:!!meterDialog.proposal.bar;onClicked:meterDialog.apply()}
+                Tool {text:qsTr("Übernehmen");primary:true;enabled:!!meterDialog.proposal.bar;onClicked:meterDialog.apply()}
             }
         }
     }
     function keyName(bar) { const b=stateData.bars[bar];return b ? b.key_names && b.key_names[staff] || b.key_name:"" }
-    function editKey(input){
+    function editKey(input){ if(prepareKey(input))keyDialog.open() }
+    function prepareKey(input){
         const bars=stateData.bars, here=barOf(slot)
-        if(!bars.length || proof)return
+        if(!bars.length || proof)return false
         keyDialog.first=rangeEnd>slot || here>0 ? here:0
         keyDialog.last=rangeEnd>slot ? barOf(rangeEnd):keyDialog.untilChange(keyDialog.first)
         keyDialog.keep=true
@@ -5732,7 +5784,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         keyDialog.only=names && names.filter(n=>n===names[staff]).length<=names.length/2 ? keyDialog.ownLines:null
         keyDialog.minor=/moll|minor/i.test(input || keyName(here))
         keyField.text=qsTr((input || keyName(here)).replace(/^(.)(.*)-dur$/,(all,a,b)=>a.toUpperCase()+b+"-Dur").replace(/-moll$/,"-Moll"))
-        keyDialog.open()
+        return true
     }
     Popup {
         id:keyDialog
@@ -5765,6 +5817,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         function validate(){proposal=JSON.parse(velinBridge.request(JSON.stringify(request(true))))}
         function range(from,to){first=from;last=to;validate();keyField.forceActiveFocus()}
+        // Aus der Palette gleich setzen, die Noten bleiben stehen.
+        function take(name){if(root.prepareKey(name)){validate();apply()}}
         function move(value){keep=value==="keep";if(!keep)direction=value;validate();keyField.forceActiveFocus()}
         function pick(index){keyField.text=(minor ? root.fill(qsTr("%1-Moll"),minors[index]):root.fill(qsTr("%1-Dur"),majors[index]));keyField.forceActiveFocus()}
         function shift(by){
@@ -5847,7 +5901,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Row {
                 spacing:4
                 Tool {text:qsTr("Abbrechen");onClicked:keyDialog.close()}
-                Tool {text:qsTr("Übernehmen");chosen:true;enabled:!!keyDialog.proposal.name;onClicked:keyDialog.apply()}
+                Tool {text:qsTr("Übernehmen");primary:true;enabled:!!keyDialog.proposal.name;onClicked:keyDialog.apply()}
             }
         }
     }
@@ -6030,7 +6084,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Row {
                 spacing:4
                 Tool {text:qsTr("Abbrechen");Keys.onReturnPressed:transposeDialog.close();Keys.onEnterPressed:transposeDialog.close();onClicked:transposeDialog.close()}
-                Tool {objectName:"transposeApply";text:qsTr("Übernehmen");chosen:true;enabled:transposeDialog.valid;onClicked:transposeDialog.apply()}
+                Tool {objectName:"transposeApply";text:qsTr("Übernehmen");primary:true;enabled:transposeDialog.valid;onClicked:transposeDialog.apply()}
                 Tool {objectName:"transposeSymbols";visible:(transposeDialog.proposal.symbols || 0)>0;text:root.fill(qsTr("%1Akkordsymbole und Griffe"),(transposeDialog.symbols ? "✓ ":""));hint:transposeDialog.symbols ? qsTr("Sie wandern mit"):qsTr("Sie bleiben stehen");chosen:false;onClicked:transposeDialog.symbols=!transposeDialog.symbols}
             }
         }
@@ -6115,10 +6169,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Row {
                 spacing:4
-                Tool {id:recoveryRestore;objectName:"recoveryRestore";text:qsTr("Kopie öffnen");chosen:true;enabled:!recoveryDialog.entry.error;Keys.onReturnPressed:recoveryDialog.restore();Keys.onEnterPressed:recoveryDialog.restore();onClicked:recoveryDialog.restore()}
+                Tool {id:recoveryRestore;objectName:"recoveryRestore";text:qsTr("Kopie öffnen");primary:true;enabled:!recoveryDialog.entry.error;Keys.onReturnPressed:recoveryDialog.restore();Keys.onEnterPressed:recoveryDialog.restore();onClicked:recoveryDialog.restore()}
                 Tool {visible:!!recoveryDialog.entry.original;text:qsTr("Original");hint:qsTr("Zuletzt gespeicherte Datei öffnen, Sicherung behalten");onClicked:recoveryDialog.original()}
                 Tool {id:recoveryLater;text:qsTr("Später");hint:qsTr("Sicherung behalten (Esc)");onClicked:recoveryDialog.close()}
-                Tool {objectName:"recoveryForget";text:qsTr("Löschen");hint:qsTr("Diese Sicherung endgültig löschen");onClicked:recoveryForgetDialog.open()}
+                Tool {objectName:"recoveryForget";sign:"trash"; both:true; text:qsTr("Löschen");hint:qsTr("Diese Sicherung endgültig löschen");onClicked:recoveryForgetDialog.open()}
                 Tool {visible:recoveryDialog.entries.length>1;text:(recoveryDialog.index+1)+" / "+recoveryDialog.entries.length+"  ›";hint:qsTr("Nächste Sicherung");onClicked:recoveryDialog.index=(recoveryDialog.index+1)%recoveryDialog.entries.length}
             }
         }
@@ -6605,16 +6659,31 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
         }
     }
+    // Werkzeug mit Zeichnung, Worten oder beidem. Eine Zeichnung allein nennt
+    // ihren Namen im Hinweis.
     component Tool: AbstractButton {
         id: control
         property bool chosen: false
+        // Der eine Knopf, der eine Sache auslöst.
+        property bool primary: false
         property bool music: false
         property bool small: false
         property int glyph: 19
+        property string sign: ""
+        property var plan: []
+        property real grid: 24
+        // Zeichnung und Worte nebeneinander.
+        property bool both: false
+        // Kleiner Pfeil: Hier öffnet sich eine Liste.
+        property bool lists: false
+        readonly property var drawing: plan.length ? plan:Draw.icon(sign || Draw.marks[text] || "")
+        readonly property bool wordy: both || !drawing.length
+        readonly property bool filled: primary || root.strong && chosen
+        readonly property color face: filled ? (root.dark ? "#171717":"white"):root.ink
         property string hint: text
         // Kennung eines Werkzeugs, das sich aus der Leiste nehmen lässt.
         property string tag: ""
-        width: Math.max(32,label.implicitWidth+20)
+        width: (wordy ? Math.max(32,label.implicitWidth+(both ? 40:22)):34)+(lists ? 10:0)
         height: 32
         TapHandler { enabled: !!control.tag; acceptedButtons: Qt.RightButton; onTapped: {tuckMenu.tag=control.tag;tuckMenu.popup()} }
         hoverEnabled: true
@@ -6623,9 +6692,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         ToolTip.text: hint
         ToolTip.visible: hovered && !pressed
         ToolTip.delay: 520
-        opacity: enabled || root.strong ? 1 : 0.4
+        opacity: enabled || root.strong ? 1 : 0.35
         background: Rectangle {
-            radius: 8
+            radius: 7
             // Mit hohem Kontrast: Umriss heißt bereit, gefüllt und fett gewählt,
             // durchgestrichen nicht verfügbar.
             Rectangle {
@@ -6633,21 +6702,14 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 anchors.centerIn: parent; width: parent.width-8; height: 1.5; rotation: -Math.atan2(parent.height-10,parent.width)*180/Math.PI
                 color: root.ink
             }
-            color: control.chosen ? (root.dark?"#f1f1f1":"#222222") : control.down ? (root.dark ? "#494949":"#dedede")
-                   : control.hovered ? (root.dark ? "#363636":"#ebebeb") : "transparent"
+            color: control.filled ? (root.dark?"#f1f1f1":"#222222") : control.chosen ? (root.dark ? "#4c4c4c":"#dcdcdc")
+                   : control.down ? (root.dark ? "#494949":"#dedede") : control.hovered ? (root.dark ? "#333333":"#ececec") : "transparent"
             border.width: control.visualFocus ? (root.strong ? 3:2):root.strong && control.enabled ? 1:0
             border.color: root.strong && control.visualFocus ? root.glow:root.muted
             Behavior on color { ColorAnimation { duration: root.reduce ? 0 : 90 } }
         }
-        contentItem: Text {
-            id: label
-            text: control.text
-            color: control.chosen ? (root.dark?"#171717":"white") : root.ink
-            font.family: control.music ? "Bravura" : "Inter"
-            font.pixelSize: control.music ? control.glyph : control.small ? 11 : 13
-            font.weight: control.music ? Font.Normal : root.strong && control.chosen ? Font.Bold : Font.Medium
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        contentItem: Item {
+            implicitWidth: label.implicitWidth; implicitHeight: 32
             transform: Translate {
                 y: root.reduce ? 0 : control.down ? 0.5 : control.hovered ? -0.5 : 0
                 Behavior on y { NumberAnimation { duration: root.reduce ? 0 : control.down ? 55:105 } }
@@ -6656,7 +6718,79 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Behavior on scale {
                 NumberAnimation { duration: root.reduce ? 0 : control.down ? 55 : control.hovered ? 160:105; easing.type: control.down ? Easing.OutQuad : Easing.OutBack }
             }
+            Sketch {
+                visible: control.drawing.length>0
+                height: control.grid ? 22:parent.height
+                width: control.grid ? 22:parent.width-(control.lists ? 10:0)
+                x: control.both ? 8:Math.round((parent.width-(control.lists ? 10:0)-width)/2)
+                y: Math.round((parent.height-height)/2)
+                plan: control.drawing; grid: control.grid; color: control.face
+            }
+            Text {
+                id: label
+                visible: control.wordy
+                x: control.both ? 33:0
+                width: parent.width-(control.both ? 40:0)-(control.lists ? 10:0); height: parent.height
+                text: control.text
+                color: control.face
+                font.family: control.music ? "Bravura" : "Inter"
+                font.pixelSize: control.music ? control.glyph : control.small ? 11 : 13
+                font.weight: control.music ? Font.Normal : root.strong && control.chosen ? Font.Bold : Font.Medium
+                horizontalAlignment: control.both ? Text.AlignLeft:Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+            Sketch { visible: control.lists; x: parent.width-15; y: Math.round(parent.height/2)-6; width: 13; height: 13; plan: Draw.icon("open_"); color: control.filled ? control.face:root.muted }
         }
+    }
+    // Liste mit Zeichnungen links und Tasten oder Befehlen rechts. Text und
+    // Kürzel trennen drei oder mehr Leerzeichen.
+    component List: T.Menu {
+        id: listing
+        margins: 6; padding: 5
+        popupType: Popup.Item
+        // Mindestbreite, damit kurze Listen ruhig stehen.
+        implicitWidth: Math.max(168,contentWidth+2*padding)
+        implicitHeight: Math.min(contentHeight+2*padding,root.height-24)
+        delegate: Command {}
+        contentItem: ListView {
+            implicitHeight: contentHeight
+            model: listing.contentModel
+            currentIndex: listing.currentIndex
+            clip: true; interactive: contentHeight>height
+            boundsBehavior: Flickable.StopAtBounds
+        }
+        background: Rectangle {
+            radius: 11; color: root.surface; border.color: root.separator
+            Rectangle { z:-1; x:-1; y:2; width:parent.width+2; height:parent.height+1; radius:12; color:"#000000"; opacity:0.07 }
+            Rectangle { z:-2; x:-3; y:4; width:parent.width+6; height:parent.height+3; radius:14; color:"#000000"; opacity:0.04 }
+        }
+        enter: Transition { NumberAnimation { property:"opacity"; from:0; to:1; duration:root.reduce ? 0:90 } }
+        exit: Transition { NumberAnimation { property:"opacity"; from:1; to:0; duration:root.reduce ? 0:70 } }
+    }
+    component Command: T.MenuItem {
+        id: order
+        property string sign: ""
+        property var plan: []
+        readonly property bool ticked: checkable ? checked:text.startsWith("✓")
+        readonly property var words: text.replace(/^✓ */,"").split(/ {3,}/).filter(w=>w)
+        implicitHeight: 30
+        implicitWidth: orderName.implicitWidth+orderKey.implicitWidth+(orderKey.text ? 28:0)+(subMenu ? 24:0)+50
+        spacing: 0; padding: 0
+        opacity: enabled || root.strong ? 1:0.4
+        Accessible.name: words.join(", ")
+        indicator: null
+        arrow: null
+        background: Rectangle { radius: 7; color: order.highlighted ? (root.dark ? "#3c3c3c":"#e8e8e8"):"transparent"; border.width: root.strong && order.highlighted ? 2:0; border.color: root.ink }
+        contentItem: Item {
+            Sketch { x: 8; y: 6; width: 18; height: 18; color: root.ink; plan: order.ticked ? Draw.icon("check"):order.plan.length ? order.plan:Draw.icon(order.sign) }
+            Text { id: orderName; x: 34; width: parent.width-x-(orderKey.text ? orderKey.implicitWidth+18:0)-(order.subMenu ? 22:8); height: parent.height; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; text: order.words[0] ?? ""; font.pixelSize: 13; font.weight: root.strong && order.ticked ? Font.Bold:Font.Normal; color: root.ink }
+            Text { id: orderKey; anchors.right: parent.right; anchors.rightMargin: 12; height: parent.height; verticalAlignment: Text.AlignVCenter; text: order.words.slice(1).join("  "); font.pixelSize: 12; color: root.muted }
+            Sketch { visible: !!order.subMenu; x: parent.width-21; y: 8; width: 14; height: 14; color: root.muted; plan: Draw.icon("fold") }
+        }
+    }
+    component Gap: T.MenuSeparator {
+        implicitHeight: 9; implicitWidth: 60
+        contentItem: Item { Rectangle { x: 8; y: 4; width: parent.width-16; height: 1; color: root.separator } }
     }
     // Knopf mit einer kurzen Liste, der geltende Eintrag trägt einen Haken.
     component Choice: Tool {
@@ -6667,12 +6801,12 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         readonly property var now: root.selected ? root.lookOf(field):undefined
         chosen: root.selected!==null && root.selected!==undefined && now!==options[0][1]
         onClicked: list.open()
-        Menu {
+        List {
             id: list
             y: choice.height
             Repeater {
                 model: choice.options
-                MenuItem {
+                Command {
                     required property var modelData
                     objectName: choice.objectName+"-"+modelData[1]
                     text: modelData[0]; checkable: true; checked: choice.now===modelData[1]
@@ -6696,7 +6830,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             delegate: Tool {
                 required property var modelData
                 objectName: "sign-"+modelData[0]
-                width: 36; music: true; glyph: 25
+                width: 34; grid: 0; plan: ["g26 0 0 "+modelData[1]]
                 text: modelData[1]; hint: Acts.byId[modelData[0]] ? root.tip(modelData[0],modelData[2].replace(/ \(⇧.\)/,"")):modelData[2]
                 chosen: root.hasSign(modelData[0])
                 onClicked: root.sign(modelData[0])
@@ -6708,7 +6842,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             delegate: Tool {
                 required property var modelData
                 objectName: "near-"+modelData[0]
-                width: 36; music: true; glyph: 21
+                width: 34; grid: 0; plan: ["g22 0 0 "+modelData[1]]
                 text: modelData[1]; hint: modelData[2]
                 onClicked: root.sign(root.graced+" "+modelData[0])
             }
@@ -6777,12 +6911,19 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             x: knob.horizontal ? 0:(knob.width-width)/2; y: knob.horizontal ? (knob.height-height)/2:0
             width: knob.horizontal ? knob.width:3; height: knob.horizontal ? 3:knob.height
             radius: 1.5; color: root.separator
+            Rectangle {
+                readonly property real own: knob.horizontal ? knob.visualPosition*parent.width:0
+                visible: knob.vertical || knob.from>=0
+                width: knob.horizontal ? own:parent.width; height: knob.horizontal ? parent.height:(1-knob.visualPosition)*parent.height
+                anchors.bottom: parent.bottom; radius: 1.5; color: root.muted; opacity: 0.6
+            }
         }
         handle: Rectangle {
             x: knob.horizontal ? knob.visualPosition*(knob.width-width):(knob.width-width)/2
             y: knob.horizontal ? (knob.height-height)/2:knob.visualPosition*(knob.height-height)
-            width: knob.horizontal ? 10:22; height: knob.horizontal ? 16:10; radius: 4
-            color: root.ink; border.width: knob.visualFocus ? 2:0; border.color: root.muted
+            width: knob.horizontal ? 13:22; height: knob.horizontal ? 13:12; radius: 6.5
+            color: root.dark ? "#d8d8d8":"#ffffff"; border.width: knob.visualFocus ? 2:1; border.color: root.strong || knob.visualFocus ? root.ink:root.dark ? "#d8d8d8":"#9a9a9a"
+            Rectangle { visible: knob.vertical; anchors.centerIn: parent; width: 10; height: 1.5; color: root.dark ? "#555555":"#8a8a8a" }
         }
     }
     // Ein Kanalzug des Mischers, 88 breit.
@@ -6812,8 +6953,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Text { text: (voicePicker.effects ? qsTr("Effekt für "):qsTr("Instrument für "))+voicePicker.own.name; color: root.ink; font.pixelSize: 15; font.weight: Font.DemiBold; width: parent.width; elide: Text.ElideRight }
             Row {
                 y: 28; spacing: 6; visible: !voicePicker.effects
-                Tool { objectName: "ownVoice"; text: qsTr("Klang von Vélin"); hint: qsTr("Eingebauten Klang verwenden"); chosen: !voicePicker.own.plugin; onClicked: voicePicker.pick("","") }
-                Tool { objectName: "addFont"; text: qsTr("SoundFont laden …"); hint: qsTr("Klänge aus einer SF2- oder SF3-Datei"); onClicked: fontDialog.open() }
+                Tool { objectName: "ownVoice"; sign:"reset"; both:true; text: qsTr("Klang von Vélin"); hint: qsTr("Eingebauten Klang verwenden"); chosen: !voicePicker.own.plugin; onClicked: voicePicker.pick("","") }
+                Tool { objectName: "addFont"; sign:"plus"; both:true; text: qsTr("SoundFont laden …"); hint: qsTr("Klänge aus einer SF2- oder SF3-Datei"); onClicked: fontDialog.open() }
                 Tool { visible: !!voicePicker.own.plugin && !(voicePicker.own.voice || "").startsWith("sf:"); text: qsTr("Fenster öffnen"); hint: root.fill(qsTr("Klänge und Regler von %1"),voicePicker.own.plugin); onClicked: {voicePicker.close();root.warning=velinBridge.showInstrument(root.voiceStrip)} }
             }
             Flickable {
@@ -6974,6 +7115,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             readonly property int count: channel.strip.inserts.length
             readonly property bool off: count>0 && channel.strip.inserts.every(e=>!e.on)
             x: 4; y: 54; width: parent.width-8; height: 24; small: true
+            sign: count ? "":"plus"
             text: count===0 ? qsTr("Effekte"):count===1 ? channel.strip.inserts[0].name:root.fill(qsTr("%1 Effekte"),count)
             chosen: count>0 && !off; opacity: count>0 && !off ? 1:0.6
             hint: count ? channel.strip.inserts.map(e=>qsTr(e.name)+(e.on ? "":qsTr(" (aus)"))).join(" → "):root.fill(qsTr("Effekte für %1"),channel.title)
@@ -7029,8 +7171,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter; y: 229; spacing: 4
-            Tool { objectName: "mute"+channel.index; width: 32; height: 26; text: "M"; hint: root.fill(qsTr("%1 stumm"),channel.title); chosen: channel.strip.mute; onClicked: root.mix(channel.index,{mute:!channel.strip.mute},false) }
-            Tool { objectName: "solo"+channel.index; visible: channel.strip.kind==="part" || channel.strip.kind==="chords"; width: 32; height: 26; text: "S"; hint: root.fill(qsTr("%1 allein"),channel.title); chosen: channel.strip.solo; onClicked: root.mix(channel.index,{solo:!channel.strip.solo},false) }
+            Tool { objectName: "mute"+channel.index; width: 32; height: 26; text: "M"; sign: channel.strip.mute ? "mute":"speaker"; hint: root.fill(qsTr("%1 stumm"),channel.title); chosen: channel.strip.mute; onClicked: root.mix(channel.index,{mute:!channel.strip.mute},false) }
+            Tool { objectName: "solo"+channel.index; visible: channel.strip.kind==="part" || channel.strip.kind==="chords"; width: 32; height: 26; text: "S"; sign: "listen"; hint: root.fill(qsTr("%1 allein"),channel.title); chosen: channel.strip.solo; onClicked: root.mix(channel.index,{solo:!channel.strip.solo},false) }
         }
     }
     component Divider: Rectangle { width: 1; height: 20; y: 6; color: root.separator }
@@ -7038,23 +7180,23 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         width: parent.width; height: 100; color: root.surface
         Row {
             x: 12; y: 10; spacing: 4
-            Tool { text: qsTr("Neu"); onClicked: root.guard("new") }
+            Tool { sign:"new"; text: qsTr("Neu"); hint:root.tip("new",qsTr("Neu")); onClicked: root.guard("new") }
             Tool {
-                objectName: "openButton"
-                text: qsTr("Öffnen")
+                objectName: "openButton"; sign:"open"; lists:true
+                text: qsTr("Öffnen"); hint:root.tip("open",qsTr("Öffnen"))
                 onClicked: root.recent.length || root.stateData.path ? openMenu.open():root.guard("open")
-                Menu {
+                List {
                     id: openMenu
                     objectName: "openMenu"
-                    y: parent.height; width: 420
-                    MenuItem { text:qsTr("Datei wählen …   ⌘O"); onTriggered:root.guard("open") }
-                    MenuItem { objectName:"windowItem"; text:qsTr("In neuem Fenster …   ⇧⌘O"); onTriggered:windowDialog.open() }
-                    MenuItem { objectName:"blankItem"; text:qsTr("Leeres neues Fenster   ⇧⌘N"); onTriggered:root.openWindow() }
-                    MenuItem { objectName:"versionsItem"; text:qsTr("Frühere Fassungen dieser Datei …"); enabled:!!root.stateData.path; onTriggered:root.guard("versions") }
-                    MenuSeparator {}
+                    y: parent.height+4; width: 420
+                    Command { sign:"open"; text:qsTr("Datei wählen …   ⌘O"); onTriggered:root.guard("open") }
+                    Command { objectName:"windowItem"; sign:"window"; text:qsTr("In neuem Fenster …   ⇧⌘O"); onTriggered:windowDialog.open() }
+                    Command { objectName:"blankItem"; sign:"new"; text:qsTr("Leeres neues Fenster   ⇧⌘N"); onTriggered:root.openWindow() }
+                    Command { objectName:"versionsItem"; sign:"history"; text:qsTr("Frühere Fassungen dieser Datei …"); enabled:!!root.stateData.path; onTriggered:root.guard("versions") }
+                    Gap {}
                     Repeater {
                         model: root.recent
-                        MenuItem {
+                        Command {
                             required property string modelData
                             text: root.fileName(modelData)+"     "+modelData.replace(/^\/Users\/[^/]+/,"~").replace(/\/[^/]*$/,"")
                             onTriggered: root.guard("open:"+modelData)
@@ -7062,119 +7204,122 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                 }
             }
-            Tool { text: qsTr("Speichern"); onClicked: root.save() }
-            Tool { tag:"export"; visible:root.shows(tag); text: qsTr("Export"); hint: qsTr("Als Noten, Bild, Audio, MusicXML oder MIDI exportieren"); onClicked: exportDialog.open() }
+            Tool { sign:"save"; text: qsTr("Speichern"); hint:root.tip("save",qsTr("Speichern")); onClicked: root.save() }
+            Tool { tag:"export"; sign:"export"; visible:root.shows(tag); text: qsTr("Export"); hint: qsTr("Als Noten, Bild, Audio, MusicXML oder MIDI exportieren"); onClicked: exportDialog.open() }
+            Divider { visible: !root.proof }
+            Tool { visible: !root.proof; sign:"undo"; text:qsTr("Rückgängig"); hint:root.tip("undo",qsTr("Rückgängig")); enabled: !!root.stateData.undo; onClicked: root.send({op:"undo"}) }
+            Tool { visible: !root.proof; sign:"redo"; text:qsTr("Wiederholen"); hint:root.tip("redo",qsTr("Wiederholen")); enabled: !!root.stateData.redo; onClicked: root.send({op:"redo"}) }
         }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             y: 10; spacing: 4
             Tool { text: "|◀"; hint: qsTr("An den Anfang"); onClicked: {root.stopPlayback();root.slot=0;root.keepVisible()} }
-            Tool { text: root.playing && !root.paused ? "Ⅱ":"▶"; hint:qsTr("Wiedergabe oder Pause (Leertaste)"); enabled:!root.proof; chosen: true; width:36; onClicked: root.play(false) }
+            Tool { text: root.playing && !root.paused ? "Ⅱ":"▶"; hint:qsTr("Wiedergabe oder Pause (Leertaste)"); enabled:!root.proof; primary:true; width:36; onClicked: root.play(false) }
             Tool { text:"■"; hint:qsTr("Stopp"); enabled:root.playing || root.recording; onClicked:root.recording ? root.finishTake():root.stopPlayback() }
             Tool {
                 objectName:"recordButton"; visible:root.shows("record"); text:"●"; enabled:!root.proof; chosen:root.recording
                 hint:root.recording ? qsTr("Aufnahme beenden (Leertaste oder Esc)"):root.fill(qsTr("%1, Rechtsklick für eigenen Puls und Vorzähler"),root.tip("record",qsTr("Aufnehmen")))
                 onClicked:root.record(false)
                 TapHandler { acceptedButtons: Qt.RightButton; onTapped: recordMenu.popup() }
-                Menu {
+                List {
                     id: recordMenu
                     objectName: "recordMenu"
                     width: 300
-                    MenuItem { text:qsTr("Zum Klick aufnehmen"); onTriggered:root.record(false) }
-                    MenuItem { objectName:"pulseItem"; text:qsTr("Mit eigenem Puls aufnehmen"); onTriggered:root.record(true) }
-                    MenuSeparator {}
+                    Command { text:qsTr("Zum Klick aufnehmen"); onTriggered:root.record(false) }
+                    Command { objectName:"pulseItem"; text:qsTr("Mit eigenem Puls aufnehmen"); onTriggered:root.record(true) }
+                    Gap {}
                     Repeater {
                         model: [qsTr("Ohne Vorzähler"),qsTr("Einen Takt vorzählen"),qsTr("Zwei Takte vorzählen"),qsTr("Drei Takte vorzählen"),qsTr("Vier Takte vorzählen")]
-                        MenuItem { required property int index; required property string modelData; text:(root.recordCount===index ? "✓  ":"")+modelData; onTriggered:root.recordCount=index }
+                        Command { required property int index; required property string modelData; text:(root.recordCount===index ? "✓  ":"")+modelData; onTriggered:root.recordCount=index }
                     }
-                    MenuSeparator {}
-                    MenuItem { text:qsTr("Aus der Leiste nehmen"); onTriggered:root.tuck("record",true) }
+                    Gap {}
+                    Command { text:qsTr("Aus der Leiste nehmen"); onTriggered:root.tuck("record",true) }
                 }
             }
             Tool {
-                tag:"click"; visible: root.width>=1024 && root.shows(tag)
+                tag:"click"; visible: root.width>=900 && root.shows(tag); sign:"metronome"; both:true; lists:true
                 text: Math.round(root.speed*100)+" %"; hint:qsTr("Übetempo, Schleife und Metronom"); enabled:!root.playing
                 chosen: root.looped || root.click || root.countIn>0
                 onClicked: speedMenu.open()
-                Menu {
+                List {
                     id: speedMenu
                     Repeater {
                         model: [0.5,0.75,1,1.25,1.5]
-                        delegate: MenuItem {
+                        delegate: Command {
                             required property real modelData
                             text: Math.round(modelData*100)+" %"
                             onTriggered: root.speed=modelData
                         }
                     }
-                    MenuSeparator {}
-                    MenuItem {
+                    Gap {}
+                    Command {
                         objectName:"repeatsItem"
                         text:qsTr("Wiederholungen spielen");checkable:true;checked:root.stateData.repeats!==false
                         onTriggered:root.send({op:"repeats",on:root.stateData.repeats===false})
                     }
-                    Menu {
+                    List {
                         objectName: "followMenu"
                         title: qsTr("Bild bei der Wiedergabe")
                         Repeater {
                             model: root.followings
-                            MenuItem { required property var modelData; text:root.fill(qsTr("%1Bild %2"),(root.follow===modelData[1] ? "✓  ":""),modelData[0]); onTriggered:root.follow=modelData[1] }
+                            Command { required property var modelData; text:root.fill(qsTr("%1Bild %2"),(root.follow===modelData[1] ? "✓  ":""),modelData[0]); onTriggered:root.follow=modelData[1] }
                         }
                     }
-                    Menu {
+                    List {
                         id: midiMenu
                         title: root.fill(qsTr("MIDI-Tastatur%1"),(root.midiDevices.length ? "":qsTr("   ·   keine gefunden")))
                         Repeater {
                             model: [{id:"",name:qsTr("Alle Geräte")}].concat(root.midiDevices,[{id:"off",name:qsTr("Aus")}])
-                            MenuItem { required property var modelData; text:(root.midiDevice===modelData.id ? "✓  ":"")+modelData.name; onTriggered:root.midiDevice=modelData.id }
+                            Command { required property var modelData; text:(root.midiDevice===modelData.id ? "✓  ":"")+modelData.name; onTriggered:root.midiDevice=modelData.id }
                         }
-                        MenuSeparator {}
+                        Gap {}
                         Repeater {
                             model: [[qsTr("Schreibweise nach Tonart"),""],[qsTr("Kreuze bevorzugen"),"sharps"],[qsTr("Be bevorzugen"),"flats"]]
-                            MenuItem { required property var modelData; text:(root.midiSpelling===modelData[1] ? "✓  ":"")+modelData[0]; onTriggered:root.midiSpelling=modelData[1] }
+                            Command { required property var modelData; text:(root.midiSpelling===modelData[1] ? "✓  ":"")+modelData[0]; onTriggered:root.midiSpelling=modelData[1] }
                         }
-                        MenuSeparator {}
-                        MenuItem { objectName:"machineItem"; text:qsTr("Maschinensteuerung (MMC) folgen"); checkable:true; checked:root.machined; onTriggered:root.machined=!root.machined }
+                        Gap {}
+                        Command { objectName:"machineItem"; text:qsTr("Maschinensteuerung (MMC) folgen"); checkable:true; checked:root.machined; onTriggered:root.machined=!root.machined }
                     }
-                    MenuItem {
+                    Command {
                         objectName:"loopItem"
                         text:qsTr("Schleife");checkable:true;checked:root.looped
                         onTriggered:root.toggleLoop()
                     }
-                    MenuItem {
+                    Command { objectName:"previewItem"; text:qsTr("Noten klingen beim Schreiben und Anklicken"); checkable:true; checked:root.preview; onTriggered:root.preview=!root.preview }
+                    Command {
                         text:qsTr("Metronom");checkable:true;checked:root.click
                         onTriggered:root.click=!root.click
                     }
-                    MenuItem {
+                    Command {
                         text:qsTr("Einen Takt vorzählen");checkable:true;checked:root.countIn>0
                         onTriggered:root.countIn=root.countIn ? 0:1
                     }
                 }
             }
-            Tool { tag:"preview"; visible:root.width>=1060 && root.shows(tag); text:qsTr("Vorhören"); hint:qsTr("Noten klingen beim Schreiben und Anklicken"); chosen:root.preview; onClicked:root.preview=!root.preview }
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 12; y: 10; spacing: 4
-            Tool { tag:"animation"; visible:root.shows(tag); text: root.width<920 ? qsTr("Fx"):qsTr("Animation"); hint:qsTr("Animationen"); chosen: !root.reduce; onClicked: root.reduce = !root.reduce }
-            Tool { objectName:"palettesButton"; text:qsTr("Paletten"); hint:root.tip("palettes",qsTr("Zeichen nach Gruppen und eigene Sammlungen")); visible:root.width>=920; enabled:!root.proof; chosen:root.palettesOpen; onClicked:root.palettesOpen=!root.palettesOpen }
-            Tool { text: root.width<920 ? qsTr("Info"):qsTr("Eigenschaften"); enabled:!root.proof; chosen: root.propertiesOpen; onClicked: root.propertiesOpen=!root.propertiesOpen }
-            Tool { tag:"theme"; visible:root.shows(tag); text: root.dark ? qsTr("Hell"):qsTr("Dunkel"); onClicked: root.scheme=root.dark ? "light":"dark" }
+            Tool { tag:"theme"; sign:root.dark ? "sun":"moon"; visible:root.shows(tag); text: root.dark ? qsTr("Hell"):qsTr("Dunkel"); hint:root.dark ? qsTr("Helle Oberfläche"):qsTr("Dunkle Oberfläche"); onClicked: root.scheme=root.dark ? "light":"dark" }
+            Divider {}
+            Tool { objectName:"palettesButton"; sign:"palettes"; text:qsTr("Paletten"); hint:root.tip("palettes",qsTr("Zeichen nach Gruppen und eigene Sammlungen")); enabled:!root.proof; chosen:root.palettesOpen; onClicked:root.palettesOpen=!root.palettesOpen }
+            Tool { tag:"mixer"; objectName:"mixerButton"; sign:"mixer"; visible:root.shows(tag); text:qsTr("Mischer"); hint:qsTr("Mischer mit Pegel, Panorama, Stumm und Solo (/mischer)"); enabled:!root.proof; chosen:root.mixerOpen; onClicked:root.mixerOpen=!root.mixerOpen }
+            Tool { sign:"properties"; text:qsTr("Eigenschaften"); hint:root.tip("properties",qsTr("Eigenschaften")); enabled:!root.proof; chosen: root.propertiesOpen; onClicked: root.propertiesOpen=!root.propertiesOpen }
         }
-        Rectangle { y: 51; width: parent.width; height: 1; color: root.separator }
         Row {
-            x: 12; y: 60; spacing: 5; visible: !root.proof
-            Tool { text: qsTr("Auswahl"); chosen: !root.writing; onClicked: root.writing=false }
+            x: 12; y: 56; spacing: 3; visible: !root.proof
+            Tool { sign:"cursor"; text: qsTr("Auswahl"); hint:qsTr("Auswählen und bearbeiten (Esc)"); chosen: !root.writing; onClicked: root.writing=false }
             Tool {
-                objectName: "writeButton"
-                text: (root.entry==="normal" ? qsTr("Schreiben"):root.entries.find(e=>e[0]===root.entry)[1])+(root.width>=1060 ? "  ▾":"")
+                objectName: "writeButton"; sign:"pen"; lists:true; both:root.entry!=="normal"
+                text: root.entry==="normal" ? qsTr("Schreiben"):root.entries.find(e=>e[0]===root.entry)[1]
                 chosen: root.writing; hint: root.writing ? qsTr("Eingabeart wählen"):qsTr("Schreiben (N), ein zweiter Klick wählt die Eingabeart")
                 onClicked: { if(root.writing)entryMenu.open(); else root.writing=true }
-                Menu {
+                List {
                     id: entryMenu
                     objectName: "entryMenu"
-                    y: parent.height; width: 400
+                    y: parent.height+4; width: 430
                     Repeater {
                         model: root.entries
-                        MenuItem {
+                        Command {
                             required property int index
                             required property var modelData
                             text: (root.entry===modelData[0] ? "✓  ":"")+modelData[1]+[qsTr("   Wert wählen, Töne setzen"),qsTr("   Töne vormerken, 1–7 setzt"),qsTr("   1–7 setzt sofort"),qsTr("   Töne ersetzen, Rhythmus bleibt"),qsTr("   Töne schieben alles Folgende weiter")][index]
@@ -7183,7 +7328,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                 }
             }
-            Tool { tag:"rest"; visible:root.shows(tag); text: qsTr("Pause"); chosen: root.rest && root.writing; onClicked: {root.rest=!root.rest; root.writing=true} }
+            Tool { tag:"rest"; sign:"rest"; visible:root.shows(tag); text: qsTr("Pause"); hint:root.tip("rest",qsTr("Pause")); chosen: root.rest && root.writing; onClicked: {root.rest=!root.rest; root.writing=true} }
             Divider {}
             Repeater {
                 model: ["\ue1d1","\ue1d0","\ue1d2","\ue1d3","\ue1d5","\ue1d7","\ue1d9","\ue1db","\ue1dd"]
@@ -7193,8 +7338,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     readonly property int power: 2-index
                     // Longa und Brevis brauchen einen Takt, der sie fasst.
                     visible: power>0 ? root.currentBar && root.currentBar.ticks>=root.whole*Math.pow(2,power) || chosen
-                                     : index<6 || root.width>=[1024,1200,1280][index-6]+(root.currentBar && root.currentBar.ticks>=2*root.whole ? 180:0) || chosen
-                    text: modelData; music: true; width: 32
+                                     : index<6 || root.width>=[860,900,940][index-6]+(root.currentBar && root.currentBar.ticks>=2*root.whole ? 80:0) || chosen
+                    text: modelData; width: 32; plan: ["g20 "+(index<3 ? [7.4,7,8][index]:9)+" "+(index<3 ? 14:18)+" "+modelData]
                     hint: [qsTr("Longa (9)"),qsTr("Brevis (8)"),qsTr("Ganze (7)"),qsTr("Halbe (6)"),qsTr("Viertel (5)"),qsTr("Achtel (4)"),qsTr("Sechzehntel (3)"),qsTr("Zweiunddreißigstel (2)"),qsTr("Vierundsechzigstel (1)")][index]
                     chosen: root.length === power
                     onClicked: root.selectDuration(power)
@@ -7206,56 +7351,53 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 delegate: Tool {
                     required property int index
                     required property string modelData
-                    tag: "flat"; visible: root.width>=1024 && root.shows(tag)
-                    text: modelData; music: true; width: 30
+                    tag: "flat"; visible: root.width>=960 && root.shows(tag)
+                    text: modelData; width: 30; plan: ["g19 "+[9.6,9.9,9.3][index]+" "+[14.6,12,12][index]+" "+modelData]
                     hint: root.tip(["flat","natural","sharp"][index])
                     chosen: root.writing && root.accidental===index-1
                     onClicked: root.alter(index-1)
                 }
             }
-            Tool {tag:"dot";visible:root.shows(tag);text:"·";hint:root.tip("dot");chosen:root.dots===1; onClicked:root.toggleDot()}
-            Tool {objectName:"doubleDotButton";tag:"doubleDot";visible:root.width>=1280 && root.shows(tag);text:"··";hint:qsTr("Zwei Punkte (⇧.)");chosen:root.dots===2; onClicked:root.toggleDot(2)}
-            Tool {tag:"tie";visible:root.width>=1024 && root.shows(tag);text:"‿";objectName:"tieButton";hint:root.tip("tie");chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
-            Tool {tag:"group3";visible:root.width>=1024 && root.shows(tag);text:String((root.groupShown || root.ratio)[0]);objectName:"tripletButton";hint:qsTr("Teilung wählen (⌘3 Triole, ⌘5 Quintole …)");chosen:!!root.groupShown;onClicked:tupletMenu.open()
-                Menu {
+            Tool {tag:"dot";visible:root.shows(tag);text:"·";sign:"dot";hint:root.tip("dot");chosen:root.dots===1; onClicked:root.toggleDot()}
+            Tool {objectName:"doubleDotButton";tag:"doubleDot";visible:root.width>=1000 && root.shows(tag);text:"··";sign:"dots";hint:qsTr("Zwei Punkte (⇧.)");chosen:root.dots===2; onClicked:root.toggleDot(2)}
+            Tool {tag:"tie";visible:root.shows(tag);text:"‿";sign:"tie";objectName:"tieButton";hint:root.tip("tie");chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
+            Tool {tag:"group3";lists:true;visible:root.shows(tag);plan:Draw.tuplet((root.groupShown || root.ratio)[0]);text:String((root.groupShown || root.ratio)[0]);objectName:"tripletButton";hint:qsTr("Teilung wählen (⌘3 Triole, ⌘5 Quintole …)");chosen:!!root.groupShown;onClicked:tupletMenu.open()
+                List {
                     id: tupletMenu
                     objectName: "tupletMenu"
-                    y: parent.height
+                    y: parent.height+4
                     Repeater {
                         model: root.divisions
-                        MenuItem { required property var modelData; text:(root.isGroup(modelData) ? "✓  ":"")+modelData[2]+"   "+modelData[0]+":"+modelData[1]+"   ⌘"+modelData[0]; onTriggered:root.divide(modelData.slice(0,2)) }
+                        Command { required property var modelData; text:(root.isGroup(modelData) ? "✓  ":"")+modelData[2]+"   "+modelData[0]+":"+modelData[1]+"   ⌘"+modelData[0]; onTriggered:root.divide(modelData.slice(0,2)) }
                     }
-                    MenuSeparator {}
-                    MenuItem { text:qsTr("Anderes Verhältnis, etwa 7:5 …"); onTriggered:commands.open() }
-                    Menu {
+                    Gap {}
+                    Command { text:qsTr("Anderes Verhältnis, etwa 7:5 …"); onTriggered:commands.open() }
+                    List {
                         objectName: "nestMenu"
                         title: qsTr("Nur diesen Wert teilen"); enabled: !!root.selected && root.selected.triplet
                         Repeater {
                             model: root.divisions
-                            MenuItem { required property var modelData; text:modelData[2]+"   "+modelData[0]+":"+modelData[1]; onTriggered:root.group(modelData.slice(0,2),true) }
+                            Command { required property var modelData; text:modelData[2]+"   "+modelData[0]+":"+modelData[1]; onTriggered:root.group(modelData.slice(0,2),true) }
                         }
                     }
-                    MenuSeparator { visible: !!root.selected && root.selected.triplet }
+                    Gap { visible: !!root.selected && root.selected.triplet }
                     Repeater {
                         model: !!root.selected && root.selected.triplet ? [[qsTr("Zahl zeigen"),{number:"Normal"}],[qsTr("Verhältnis zeigen"),{number:"Ratio"}],[qsTr("Zahl verstecken"),{number:"None"}],[qsTr("Klammer zeigen"),{bracket:true}],[qsTr("Klammer verstecken"),{bracket:false}],[qsTr("Zahl darüber"),{side:"above"}],[qsTr("Zahl darunter"),{side:"below"}],[qsTr("Lage automatisch"),{side:"auto"}]]:[]
-                        MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.send(Object.assign({op:"tupletnumber",staff:root.staff,voice:root.voice,slot:root.slot},modelData[1])) }
+                        Command { required property var modelData; text:modelData[0]; onTriggered:root.send(Object.assign({op:"tupletnumber",staff:root.staff,voice:root.voice,slot:root.slot},modelData[1])) }
                     }
                 }
             }
-            Tool { tag:"meter"; visible:root.shows(tag); objectName:"meterButton"; readonly property var own:root.ownMeter || root.currentBar;text:!own ? "4/4":own.classic ? (own.denominator===2 ? "C|":"C"):own.numerator+"/"+own.denominator;hint:qsTr("Taktart ändern");onClicked:root.editMeter("") }
-            Tool { tag:"key"; visible:root.width>=1060 && root.shows(tag); objectName:"keyButton"; text:root.currentBar ? qsTr(root.currentBar.key_name):qsTr("C-Dur");hint:root.frame.written ? qsTr("Klingende Tonart ändern (/tonart)"):qsTr("Tonart ändern (/tonart)");onClicked:root.editKey("") }
-            Tool { text: root.width<1024 ? "/":qsTr("Ausdruck  /"); hint:qsTr("Ausdruck und Navigation (/)"); onClicked: commands.open() }
-            Tool { tag:"transpose"; objectName:"transposeButton"; visible:root.width>=1360 && root.shows(tag); text:qsTr("Transponieren"); hint:root.tip("transpose",qsTr("Akkord oder Bereich transponieren")); enabled:!!root.selected; onClicked:root.editTranspose() }
-            Tool { tag:"erase"; objectName:"eraseButton"; visible:root.shows(tag); text: qsTr("Löschen"); hint: qsTr("Notenkopf oder Pause entfernen"); onClicked: root.erase() }
+            Divider {}
+            Tool { tag:"meter"; visible:root.shows(tag); objectName:"meterButton"; width:Math.max(34,18+8*text.length/2); grid:0; plan:Draw.meter(text,4.6); readonly property var own:root.ownMeter || root.currentBar;text:!own ? "4/4":own.classic ? (own.denominator===2 ? "C|":"C"):own.numerator+"/"+own.denominator;hint:qsTr("Taktart ändern");onClicked:root.editMeter("") }
+            Tool { tag:"key"; visible:root.width>=900 && root.shows(tag); objectName:"keyButton"; readonly property var fifths:root.fifthsOf(root.currentBar ? root.currentBar.key_name:""); width:fifths===null ? Math.max(32,implicitContentWidth+22):46+4*Math.abs(fifths); grid:0; plan:fifths===null ? []:["= 4","g16 -13 4 \ue050"].concat(Draw.key(fifths,4)); text:root.currentBar ? qsTr(root.currentBar.key_name):qsTr("C-Dur");hint:text+"   ·   "+(root.frame.written ? qsTr("Klingende Tonart ändern (/tonart)"):qsTr("Tonart ändern (/tonart)"));onClicked:root.editKey("") }
+            Divider {}
+            Tool { sign:"command"; text:"/"; hint:qsTr("Zeichen, Ausdruck oder Befehl eingeben (/)"); onClicked: commands.open() }
+            Tool { tag:"transpose"; sign:"transpose"; objectName:"transposeButton"; visible:root.width>=820 && root.shows(tag); text:qsTr("Transponieren"); hint:root.tip("transpose",qsTr("Akkord oder Bereich transponieren")); enabled:!!root.selected; onClicked:root.editTranspose() }
+            Tool { tag:"erase"; sign:"trash"; objectName:"eraseButton"; visible:root.shows(tag); text: qsTr("Löschen"); hint: qsTr("Notenkopf oder Pause entfernen"); onClicked: root.erase() }
         }
         Row {
-            anchors.right: parent.right; anchors.rightMargin: 12; y: 60; visible: !root.proof
-            Tool { text: root.width<1060 ? "↶":qsTr("Rückgängig"); hint:qsTr("Rückgängig"); enabled: !!root.stateData.undo; onClicked: root.send({op:"undo"}) }
-            Tool { text: root.width<1060 ? "↷":qsTr("Wiederholen"); hint:qsTr("Wiederholen"); enabled: !!root.stateData.redo; onClicked: root.send({op:"redo"}) }
-        }
-        Row {
-            visible: root.proof; x:12; y:60; spacing:12
-            Tool {text:qsTr("Zurück zur Seite"); chosen:true; onClicked:root.viewMode=0}
+            visible: root.proof; x:12; y:56; spacing:12
+            Tool {sign:"back";both:true;text:qsTr("Zurück zur Seite"); primary:true; onClicked:root.viewMode=0}
             Text { y:8; text:qsTr("Druckprobe   ·   A4   ·   Doppelklick auf eine Note zum Bearbeiten"); color:root.muted }
         }
         Rectangle { y: 99; width: parent.width; height: 1; color: root.separator }
@@ -7281,7 +7423,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Text { text: qsTr("Eigenschaften"); width: 240; height: 32; font.pixelSize: 15; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter; color: root.ink }
                 Tool { text: "×"; id: propertiesClose; objectName: "propertiesClose"; hint: qsTr("Panel schließen"); onClicked: root.closeProperties() }
             }
-            Text { text: root.slot<root.stateData.end ? root.barTitle(root.barOf(root.slot))+"   ·   "+root.lineName(root.staff):qsTr("Ende des Stücks"); color: root.muted }
+            Text { text: root.slot<root.stateData.end ? root.barTitle(root.barOf(root.slot))+"   ·   "+root.lineName(root.staff):qsTr("Ende des Stücks"); color: root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Text {
                 text: !root.selected ? qsTr("Kein Einsatz ausgewählt"):root.chosenPitch===null ? qsTr("Pause"):root.selected.pitches.map(root.pitchName).join("  ")
                 color: root.ink; font.pixelSize: 18; width: 270; wrapMode: Text.Wrap
@@ -7300,10 +7442,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Row {
                 visible: root.chosenPitch!==null && !root.kit
-                Tool { text: qsTr("− Oktave"); onClicked: root.moveNote(-7) }
+                Tool { sign:"octaveDown";text:qsTr("− Oktave"); onClicked: root.moveNote(-7) }
                 Tool { text: "↓"; hint: qsTr("Eine Stufe tiefer"); onClicked: root.moveNote(-1) }
                 Tool { text: "↑"; hint: qsTr("Eine Stufe höher"); onClicked: root.moveNote(1) }
-                Tool { text: qsTr("+ Oktave"); onClicked: root.moveNote(7) }
+                Tool { sign:"octaveUp";text:qsTr("+ Oktave"); onClicked: root.moveNote(7) }
             }
             Row {
                 visible: !!root.selected && !!root.selected.strings && root.chosenPitch!==null
@@ -7336,7 +7478,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Tool { objectName:"techniquePrinted"; text:qsTr("Gedruckt"); hint:qsTr("Ohne Druck bleibt der Text blass am Bildschirm"); chosen:!!root.partMark && !root.partMark.hidden; onClicked:root.send({op:"voicing",id:root.partMark.id,hidden:!root.partMark.hidden}) }
                 Tool { objectName:"techniqueSounds"; text:qsTr("Klingt"); hint:qsTr("Die Wiedergabe folgt dieser Angabe"); chosen:!!root.partMark && !root.partMark.silent; onClicked:root.send({op:"voicing",id:root.partMark.id,silent:!root.partMark.silent}) }
             }
-            Text { visible: easeDose.visible || holdDose.visible || breathDose.visible; text: qsTr("Wiedergabe"); color: root.muted }
+            Text { visible: easeDose.visible || holdDose.visible || breathDose.visible; text: qsTr("Wiedergabe"); color: root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Dose {
                 id: easeDose
                 readonly property var pace: root.partMark && root.partMark.kind==="gradual" && root.partMark.pace || [100,100]
@@ -7384,7 +7526,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
                 Tool { objectName:"sizeMore"; y:3; text:"+"; hint:qsTr("Größer (+)"); onClicked:root.resizeParts(0,10) }
             }
-            Text { visible: !!root.selected; text: qsTr("Dauer"); color: root.muted }
+            Text { visible: !!root.selected; text: qsTr("Dauer"); color: root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Row {
                 visible: !!root.selected
                 Repeater {
@@ -7394,7 +7536,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         required property string modelData
                         readonly property int power: 2-index
                         visible: power<1 || root.currentBar && root.currentBar.ticks>=root.whole*Math.pow(2,power) || chosen
-                        text: modelData; width: 38; small: true
+                        text: modelData; width: 34; plan: ["g20 "+(index<3 ? [7.4,7,8][index]:9)+" "+(index<3 ? 14:18)+" "+["\ue1d1","\ue1d0","\ue1d2","\ue1d3","\ue1d5","\ue1d7","\ue1d9","\ue1db","\ue1dd"][index]]
+                        hint: root.tip("long"+(9-index))
                         chosen: !!root.selected && root.selected.length===power
                         onClicked: root.resizeTo(power,null)
                     }
@@ -7402,59 +7545,59 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Row {
                 visible: !!root.selected
-                Tool {text:qsTr("Punkt");hint:qsTr("Punktierung (.)");chosen:!!root.selected && root.selected.dotted===1;onClicked:root.toggleDot()}
-                Tool {text:"··";hint:qsTr("Doppelte Punktierung (⇧.)");chosen:!!root.selected && root.selected.dotted===2;onClicked:root.toggleDot(2)}
-                Tool {text:qsTr("Teilung");hint:qsTr("Teilung wählen (⌘3 Triole, ⌘5 Quintole …)");chosen:!!root.selected && root.selected.triplet;onClicked:tupletMenu.open()}
-                Tool {text:qsTr("Haltebogen");hint:qsTr("Haltebogen (T)");enabled:root.chosenPitch!==null;chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
+                Tool {sign:"dot";text:qsTr("Punkt");hint:qsTr("Punktierung (.)");chosen:!!root.selected && root.selected.dotted===1;onClicked:root.toggleDot()}
+                Tool {text:"··";sign:"dots";hint:qsTr("Doppelte Punktierung (⇧.)");chosen:!!root.selected && root.selected.dotted===2;onClicked:root.toggleDot(2)}
+                Tool {sign:"tuplet";text:qsTr("Teilung");hint:qsTr("Teilung wählen (⌘3 Triole, ⌘5 Quintole …)");chosen:!!root.selected && root.selected.triplet;onClicked:tupletMenu.open()}
+                Tool {sign:"tie";text:qsTr("Haltebogen");hint:qsTr("Haltebogen (T)");enabled:root.chosenPitch!==null;chosen:!!root.selected && root.selected.tied;onClicked:root.toggleTie()}
             }
-            Text { text: root.rangeEnd>root.slot ? qsTr("Zeichen für die Auswahl"):qsTr("Zeichen"); color: root.muted }
+            Text { text: root.rangeEnd>root.slot ? qsTr("Zeichen für die Auswahl"):qsTr("Zeichen"); color: root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Signs { width: 268 }
             Flow {
                 width: 275; enabled: !!root.signed
-                Tool {text:qsTr("Legatobogen");objectName:"slurButton";hint:root.tip("bogen",qsTr("Legatobogen zur nächsten Note oder über die Auswahl"));chosen:root.slurred;onClicked:root.sign("bogen")}
-                Tool {text:qsTr("Arpeggio");objectName:"arpeggioButton";hint:qsTr("Akkord brechen (/arpeggio auf, ab, beide für beide Hände)");chosen:root.hasSign("arpeggio") || root.hasSign("arpeggio auf") || root.hasSign("arpeggio ab");onClicked:root.sign(root.hasSign("arpeggio auf") ? "arpeggio auf":root.hasSign("arpeggio ab") ? "arpeggio ab":"arpeggio")}
-                Tool {text:"(  )";objectName:"roundButton";hint:qsTr("Runde Klammern um den ganzen Akkord (/einklammern)");chosen:root.hasSign("einklammern");onClicked:root.sign("einklammern")}
-                Tool {text:"[ :";objectName:"bracketButton";hint:qsTr("Eckige Klammer vor dem Akkord (/akkordklammer)");chosen:root.hasSign("akkordklammer");onClicked:root.sign("akkordklammer")}
-                Tool {text:qsTr("Glissando");objectName:"glissandoButton";hint:qsTr("In Halbtönen zur nächsten Note (/glissando)");chosen:root.hasSign("glissando");onClicked:root.sign("glissando")}
-                Tool {text:qsTr("Portamento");objectName:"portamentoButton";hint:qsTr("Stufenlos zur nächsten Note (/portamento)");chosen:root.hasSign("portamento");onClicked:root.sign("portamento")}
-                Tool {text:qsTr("Linie");objectName:"lineButton";hint:qsTr("Linie mit Text über der Auswahl (/linie rit. … a tempo, /pfeil)");onClicked:root.addLine()}
-                Tool {text:qsTr("Symbol …");objectName:"symbolButton";hint:qsTr("Zeichen der Musikschrift an die Note hängen (/symbol coda)");onClicked:symbolPicker.show(null)}
-                Tool {text:qsTr("Wechseltremolo");objectName:"pairButton";hint:qsTr("Mit der nächsten Note im Wechsel (/wechseltremolo 2)");chosen:root.pairOf()>0;onClicked:root.sign("wechseltremolo "+(root.pairOf() || 3))}
+                Tool {sign:"slur";text:qsTr("Legatobogen");objectName:"slurButton";hint:root.tip("bogen",qsTr("Legatobogen zur nächsten Note oder über die Auswahl"));chosen:root.slurred;onClicked:root.sign("bogen")}
+                Tool {sign:"arpeggio";text:qsTr("Arpeggio");objectName:"arpeggioButton";hint:qsTr("Akkord brechen (/arpeggio auf, ab, beide für beide Hände)");chosen:root.hasSign("arpeggio") || root.hasSign("arpeggio auf") || root.hasSign("arpeggio ab");onClicked:root.sign(root.hasSign("arpeggio auf") ? "arpeggio auf":root.hasSign("arpeggio ab") ? "arpeggio ab":"arpeggio")}
+                Tool {text:"(  )";sign:"round";objectName:"roundButton";hint:qsTr("Runde Klammern um den ganzen Akkord (/einklammern)");chosen:root.hasSign("einklammern");onClicked:root.sign("einklammern")}
+                Tool {text:"[ :";sign:"bracket";objectName:"bracketButton";hint:qsTr("Eckige Klammer vor dem Akkord (/akkordklammer)");chosen:root.hasSign("akkordklammer");onClicked:root.sign("akkordklammer")}
+                Tool {sign:"glissando";text:qsTr("Glissando");objectName:"glissandoButton";hint:qsTr("In Halbtönen zur nächsten Note (/glissando)");chosen:root.hasSign("glissando");onClicked:root.sign("glissando")}
+                Tool {sign:"portamento";text:qsTr("Portamento");objectName:"portamentoButton";hint:qsTr("Stufenlos zur nächsten Note (/portamento)");chosen:root.hasSign("portamento");onClicked:root.sign("portamento")}
+                Tool {sign:"line";text:qsTr("Linie");objectName:"lineButton";hint:qsTr("Linie mit Text über der Auswahl (/linie rit. … a tempo, /pfeil)");onClicked:root.addLine()}
+                Tool {sign:"symbol";text:qsTr("Symbol …");objectName:"symbolButton";hint:qsTr("Zeichen der Musikschrift an die Note hängen (/symbol coda)");onClicked:symbolPicker.show(null)}
+                Tool {sign:"pair";text:qsTr("Wechseltremolo");objectName:"pairButton";hint:qsTr("Mit der nächsten Note im Wechsel (/wechseltremolo 2)");chosen:root.pairOf()>0;onClicked:root.sign("wechseltremolo "+(root.pairOf() || 3))}
             }
-            Text { visible: !!root.selected && root.chosenPitch!==null; text: qsTr("Notenbild"); color: root.muted }
+            Text { visible: !!root.selected && root.chosenPitch!==null; text: qsTr("Notenbild"); color: root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Flow {
                 visible: !!root.selected && root.chosenPitch!==null
                 width: 275
-                Choice {objectName:"headChoice";text:qsTr("Kopf");hint:qsTr("Kopfform (/kopf kreuz)");change:"head";field:"shape";options:root.shapes}
-                Choice {objectName:"stemChoice";text:qsTr("Hals");hint:qsTr("Halsrichtung (/hals ab), Länge mit /hals länger");change:"stem";options:root.stems}
-                Choice {objectName:"beamChoice";text:qsTr("Balken");hint:qsTr("Balken zur vorigen Note (/balken trennen)");change:"beam";options:root.beams}
-                Choice {objectName:"tiltChoice";text:qsTr("Balkenneigung");hint:qsTr("Neigung des ganzen Balkens (/balken steigend, /balken waagerecht)");change:"tilt";options:root.tilts}
-                Choice {objectName:"fanChoice";text:qsTr("Fächer");hint:qsTr("Balken, die auseinander- oder zusammenlaufen (/fächer auf)");change:"fan";options:root.fans}
-                Tool {visible:root.severalStaves;objectName:"staffButton";text:root.lookOf("staff") ? qsTr("Auf eigene Zeile"):root.frame.staves[root.staff].part ? qsTr("Zeile darüber"):qsTr("Zeile darunter");hint:qsTr("Noten auf der anderen Klavierzeile zeigen, der Balken verbindet beide");chosen:!!root.selected && root.lookOf("staff")!==0;onClicked:root.toStaff(root.lookOf("staff") || (root.frame.staves[root.staff].part ? -1:1))}
-                Choice {visible:!root.kit;objectName:"signChoice";text:qsTr("Vorzeichen");hint:qsTr("Vorzeichen zeigen, klammern oder ausblenden (/vorzeichen klammer)");change:"sign";options:root.warnings}
-                Choice {objectName:"colorChoice";text:qsTr("Farbe");hint:qsTr("Farbe der Köpfe (/farbe blau, /tonklassen)");change:"color";options:root.colors}
-                Choice {visible:!root.kit;objectName:"slashChoice";text:qsTr("Schrägstriche");hint:qsTr("Rhythmus oder Puls statt Tonhöhen, stumm (/rhythmus)");change:"slash";options:root.slashes}
-                Tool {objectName:"flipButton";text:qsTr("Spiegeln");hint:qsTr("Kopf auf die andere Seite des Halses");chosen:!!root.selected && root.lookOf("flipped");onClicked:root.dress("flip")}
-                Tool {objectName:"hideButton";text:qsTr("Ausblenden");hint:qsTr("Nur beim Bearbeiten blass sichtbar, klingt weiter (/ausblenden)");chosen:!!root.selected && root.lookOf("hidden");onClicked:root.dress("hide")}
-                Tool {visible:!!root.selected && !!root.selected.look;objectName:"plainButton";text:qsTr("Zurücksetzen");hint:qsTr("Notenbild wieder automatisch");onClicked:root.dress("reset")}
+                Choice {objectName:"headChoice";sign:"head";lists:true;text:qsTr("Kopf");hint:qsTr("Kopfform (/kopf kreuz)");change:"head";field:"shape";options:root.shapes}
+                Choice {objectName:"stemChoice";sign:"stem";lists:true;text:qsTr("Hals");hint:qsTr("Halsrichtung (/hals ab), Länge mit /hals länger");change:"stem";options:root.stems}
+                Choice {objectName:"beamChoice";sign:"beam";lists:true;text:qsTr("Balken");hint:qsTr("Balken zur vorigen Note (/balken trennen)");change:"beam";options:root.beams}
+                Choice {objectName:"tiltChoice";sign:"tilt";lists:true;text:qsTr("Balkenneigung");hint:qsTr("Neigung des ganzen Balkens (/balken steigend, /balken waagerecht)");change:"tilt";options:root.tilts}
+                Choice {objectName:"fanChoice";sign:"fan";lists:true;text:qsTr("Fächer");hint:qsTr("Balken, die auseinander- oder zusammenlaufen (/fächer auf)");change:"fan";options:root.fans}
+                Tool {visible:root.severalStaves;objectName:"staffButton";sign:"staves";text:root.lookOf("staff") ? qsTr("Auf eigene Zeile"):root.frame.staves[root.staff].part ? qsTr("Zeile darüber"):qsTr("Zeile darunter");hint:qsTr("Noten auf der anderen Klavierzeile zeigen, der Balken verbindet beide");chosen:!!root.selected && root.lookOf("staff")!==0;onClicked:root.toStaff(root.lookOf("staff") || (root.frame.staves[root.staff].part ? -1:1))}
+                Choice {visible:!root.kit;objectName:"signChoice";sign:"accidental";lists:true;text:qsTr("Vorzeichen");hint:qsTr("Vorzeichen zeigen, klammern oder ausblenden (/vorzeichen klammer)");change:"sign";options:root.warnings}
+                Choice {objectName:"colorChoice";sign:"color";lists:true;text:qsTr("Farbe");hint:qsTr("Farbe der Köpfe (/farbe blau, /tonklassen)");change:"color";options:root.colors}
+                Choice {visible:!root.kit;objectName:"slashChoice";sign:"slash";lists:true;text:qsTr("Schrägstriche");hint:qsTr("Rhythmus oder Puls statt Tonhöhen, stumm (/rhythmus)");change:"slash";options:root.slashes}
+                Tool {objectName:"flipButton";sign:"flip";text:qsTr("Spiegeln");hint:qsTr("Kopf auf die andere Seite des Halses");chosen:!!root.selected && root.lookOf("flipped");onClicked:root.dress("flip")}
+                Tool {objectName:"hideButton";sign:"hide";text:qsTr("Ausblenden");hint:qsTr("Nur beim Bearbeiten blass sichtbar, klingt weiter (/ausblenden)");chosen:!!root.selected && root.lookOf("hidden");onClicked:root.dress("hide")}
+                Tool {visible:!!root.selected && !!root.selected.look;objectName:"plainButton";sign:"reset";text:qsTr("Zurücksetzen");hint:qsTr("Notenbild wieder automatisch");onClicked:root.dress("reset")}
             }
-            Text { text: qsTr("Text"); color: root.muted }
+            Text { text: qsTr("Text"); color: root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Flow {
                 width: 275
-                Tool {text:qsTr("Liedtext");objectName:"lyricButton";hint:root.tip("lyric",qsTr("Liedtext unter die Noten schreiben"));enabled:!!root.signed;onClicked:root.editText("lyric")}
-                Tool {text:qsTr("Akkord");objectName:"chordButton";hint:root.tip("chord",qsTr("Akkordsymbol über der Zeile"));onClicked:root.editText("chord")}
-                Tool {text:qsTr("Text");objectName:"textButton";hint:root.tip("text",qsTr("Spielanweisung oder Ausdruck"));onClicked:root.editText("text")}
-                Tool {text:qsTr("Stufe");objectName:"stageButton";hint:qsTr("Stufen und Funktionen unter dem System, Leertaste zum nächsten Schlag (/analyse V7)");onClicked:root.editText("analysis")}
-                Tool {text:qsTr("Marke");objectName:"markButton";hint:root.tip("mark",qsTr("Probenmarke am Taktanfang"));chosen:!!root.markAt("mark");onClicked:root.toggleMark()}
+                Tool {sign:"lyric";text:qsTr("Liedtext");objectName:"lyricButton";hint:root.tip("lyric",qsTr("Liedtext unter die Noten schreiben"));enabled:!!root.signed;onClicked:root.editText("lyric")}
+                Tool {sign:"chord";text:qsTr("Akkord");objectName:"chordButton";hint:root.tip("chord",qsTr("Akkordsymbol über der Zeile"));onClicked:root.editText("chord")}
+                Tool {sign:"text";text:qsTr("Text");objectName:"textButton";hint:root.tip("text",qsTr("Spielanweisung oder Ausdruck"));onClicked:root.editText("text")}
+                Tool {sign:"stage";text:qsTr("Stufe");objectName:"stageButton";hint:qsTr("Stufen und Funktionen unter dem System, Leertaste zum nächsten Schlag (/analyse V7)");onClicked:root.editText("analysis")}
+                Tool {sign:"mark";text:qsTr("Marke");objectName:"markButton";hint:root.tip("mark",qsTr("Probenmarke am Taktanfang"));chosen:!!root.markAt("mark");onClicked:root.toggleMark()}
             }
             Row {
                 visible:root.hasChords
-                Tool {text:qsTr("Akkorde hören");objectName:"listenButton";hint:qsTr("Akkordsymbole begleiten die Wiedergabe");chosen:root.chordsHeard;onClicked:root.send({op:"listen",on:!root.chordsHeard})}
-                Tool {text:qsTr("Ausschreiben");objectName:"realizeButton";hint:qsTr("Akkorde ab hier als Noten in diese Stimme schreiben");onClicked:root.send({op:"realize",staff:root.staff,voice:root.voice,slot:root.slot})}
+                Tool {sign:"listen";text:qsTr("Akkorde hören");objectName:"listenButton";hint:qsTr("Akkordsymbole begleiten die Wiedergabe");chosen:root.chordsHeard;onClicked:root.send({op:"listen",on:!root.chordsHeard})}
+                Tool {sign:"ink";text:qsTr("Ausschreiben");objectName:"realizeButton";hint:qsTr("Akkorde ab hier als Noten in diese Stimme schreiben");onClicked:root.send({op:"realize",staff:root.staff,voice:root.voice,slot:root.slot})}
             }
             Row {
                 spacing:2
-                Text {text:qsTr("Stimme");width:72;height:32;verticalAlignment:Text.AlignVCenter;color:root.muted}
+                Text {text:qsTr("Stimme");width:72;height:32;verticalAlignment:Text.AlignVCenter;color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
                 Repeater {
                     model:4
                     delegate:Tool {
@@ -7467,7 +7610,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                 }
             }
-            Text { text:qsTr("Abstand"); color:root.muted }
+            Text { text:qsTr("Abstand"); color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Repeater {
                 model: [{kind:"note",name:qsTr("Vor der Note"),by:50,unit:" sp",hint:qsTr("Raum vor der Note (/raum vor 2)")},{kind:"bar",name:qsTr("Taktbreite"),by:10,unit:" %",hint:qsTr("Breite des Takts (/taktbreite 120)")},{kind:"row",name:qsTr("Über dem System"),by:100,unit:" sp",hint:qsTr("Mindestens so viel mehr Raum über dieser Zeile (/raum über 3)")}]
                 delegate: Row {
@@ -7482,44 +7625,43 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     Tool { objectName:"room-"+roomRow.modelData.kind+"-more"; text:"+"; hint:roomRow.modelData.hint; onClicked:root.makeRoom(roomRow.modelData.kind,{by:roomRow.modelData.by}) }
                 }
             }
-            Rectangle {width:268;height:1;color:root.separator}
-            Text {text:root.stateData.clip?root.fill(qsTr("Zwischenablage   ·   %1 kopiert"),root.stateData.clip.count):qsTr("Zwischenablage");color:root.muted}
+            Text {text:root.stateData.clip?root.fill(qsTr("Zwischenablage   ·   %1 kopiert"),root.stateData.clip.count):qsTr("Zwischenablage");color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
             Row {
-                Tool {text:qsTr("Ausschneiden");hint:qsTr("Auswahl ausschneiden (⌘X)");enabled:!!root.selected || root.loose.length>0;onClicked:root.cutNotes()}
-                Tool {text:qsTr("Kopieren");hint:qsTr("Noten oder gewählte Zeichen kopieren (⌘C)");enabled:!!root.selected || root.loose.length>0;onClicked:root.copyNotes()}
-                Tool {text:qsTr("Einsetzen");hint:qsTr("An der gewählten Note einsetzen (⌘V)");enabled:!!root.stateData.clip;onClicked:root.pasteNotes(0)}
+                Tool {sign:"cut";text:qsTr("Ausschneiden");hint:qsTr("Auswahl ausschneiden (⌘X)");enabled:!!root.selected || root.loose.length>0;onClicked:root.cutNotes()}
+                Tool {sign:"copy";text:qsTr("Kopieren");hint:qsTr("Noten oder gewählte Zeichen kopieren (⌘C)");enabled:!!root.selected || root.loose.length>0;onClicked:root.copyNotes()}
+                Tool {sign:"paste";text:qsTr("Einsetzen");hint:qsTr("An der gewählten Note einsetzen (⌘V)");enabled:!!root.stateData.clip;onClicked:root.pasteNotes(0)}
             }
             Row {
                 Tool {
                     objectName:"pickButton"
-                    text:qsTr("Auswahl  ▾");hint:qsTr("Ganzen Akkord, Ähnliches oder alles wählen")
+                    sign:"pick";lists:true;text:qsTr("Auswahl");hint:qsTr("Ganzen Akkord, Ähnliches oder alles wählen")
                     onClicked:pickMenu.open()
-                    Menu {
+                    List {
                         id:pickMenu
                         y:parent.height;width:280
-                        MenuItem {text:qsTr("Ganzer Akkord     /akkord wählen");enabled:root.chosenPitch!==null;onTriggered:root.pickChord()}
-                        MenuItem {text:qsTr("Ähnliche     /ähnliche");onTriggered:root.pickSimilar()}
-                        MenuItem {text:qsTr("Alles     ⌘A");onTriggered:root.selectAll()}
-                        MenuItem {text:qsTr("Zeile dazu     ⌥⇧↓");enabled:root.frame.staves.length>1;onTriggered:root.growBlock(1)}
-                        MenuSeparator {}
-                        MenuItem {text:qsTr("Zeichen auf eine Höhe     /ausrichten");enabled:root.pickedMarks.length>1;onTriggered:root.alignPicked()}
+                        Command {text:qsTr("Ganzer Akkord     /akkord wählen");enabled:root.chosenPitch!==null;onTriggered:root.pickChord()}
+                        Command {text:qsTr("Ähnliche     /ähnliche");onTriggered:root.pickSimilar()}
+                        Command {text:qsTr("Alles     ⌘A");onTriggered:root.selectAll()}
+                        Command {text:qsTr("Zeile dazu     ⌥⇧↓");enabled:root.frame.staves.length>1;onTriggered:root.growBlock(1)}
+                        Gap {}
+                        Command {text:qsTr("Zeichen auf eine Höhe     /ausrichten");enabled:root.pickedMarks.length>1;onTriggered:root.alignPicked()}
                     }
                 }
                 Tool {
                     objectName:"filterButton"
-                    text:root.skip.length ? root.fill(qsTr("Filter: ohne %1  ▾"),root.skip.length):qsTr("Filter  ▾");chosen:root.skip.length>0
+                    sign:"filter";lists:true;text:qsTr("Filter");chosen:root.skip.length>0
                     hint:qsTr("Was Kopieren, Ausschneiden und Einsetzen auslassen")
                     onClicked:filterMenu.open()
-                    Menu {
+                    List {
                         id:filterMenu
                         y:parent.height
                         Repeater {
                             model:root.filters
-                            MenuItem { required property var modelData; text:modelData[0]; checkable:true; checked:!root.skip.includes(modelData[1]); onTriggered:root.sift(modelData[1]) }
+                            Command { required property var modelData; text:modelData[0]; checkable:true; checked:!root.skip.includes(modelData[1]); onTriggered:root.sift(modelData[1]) }
                         }
-                        MenuSeparator {}
-                        MenuItem {text:qsTr("Nur Zeichen übertragen");onTriggered:root.skip=["notes"]}
-                        MenuItem {text:qsTr("Alles übertragen");onTriggered:root.skip=[]}
+                        Gap {}
+                        Command {text:qsTr("Nur Zeichen übertragen");onTriggered:root.skip=["notes"]}
+                        Command {text:qsTr("Alles übertragen");onTriggered:root.skip=[]}
                     }
                 }
             }
@@ -7527,40 +7669,40 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 enabled:!!root.selected
                 Tool {text:"←";hint:qsTr("Früher (⌥←)");onClicked:root.shiftNotes({step:-1})}
                 Tool {text:"→";hint:qsTr("Später (⌥→)");onClicked:root.shiftNotes({step:1})}
-                Tool {visible:root.line.parts===2;text:qsTr("Andere Hand");hint:qsTr("In die andere Hand verschieben (⌥↑ ⌥↓)");onClicked:root.shiftNotes({to:root.staff+(root.line.part===0 ? 1:-1)})}
+                Tool {sign:"swap";visible:root.line.parts===2;text:qsTr("Andere Hand");hint:qsTr("In die andere Hand verschieben (⌥↑ ⌥↓)");onClicked:root.shiftNotes({to:root.staff+(root.line.part===0 ? 1:-1)})}
                 Tool {visible:root.line.parts!==2 && root.staff>0;text:qsTr("Zeile ↑");hint:qsTr("In die Zeile darüber verschieben (⌥↑)");onClicked:root.shiftNotes({to:root.staff-1})}
                 Tool {visible:root.line.parts!==2 && root.staff<root.frame.staves.length-1;text:qsTr("Zeile ↓");hint:qsTr("In die Zeile darunter verschieben (⌥↓)");onClicked:root.shiftNotes({to:root.staff+1})}
-                Tool {text:qsTr("Wiederholen");hint:root.tip("duplicate",qsTr("Direkt dahinter noch einmal"));onClicked:root.doubleUp()}
+                Tool {sign:"duplicate";text:qsTr("Wiederholen");hint:root.tip("duplicate",qsTr("Direkt dahinter noch einmal"));onClicked:root.doubleUp()}
             }
-            Tool {text:qsTr("Transponieren …");hint:qsTr("Akkord oder Bereich transponieren (⇧⌘T)");enabled:!!root.selected;onClicked:root.editTranspose()}
+            Tool {sign:"transpose";text:qsTr("Transponieren …");hint:qsTr("Akkord oder Bereich transponieren (⇧⌘T)");enabled:!!root.selected;onClicked:root.editTranspose()}
             Row {
                 enabled:!!root.selected
-                Tool {objectName:"doubleButton";text:qsTr("Doppelt");hint:qsTr("Dauern verdoppeln (/doppelt)");onClicked:root.phrase("double")}
-                Tool {objectName:"halveButton";text:qsTr("Halb");hint:qsTr("Dauern halbieren (/halb)");onClicked:root.phrase("halve")}
-                Tool {objectName:"reverseButton";text:qsTr("Krebs");hint:qsTr("Von hinten nach vorn (/krebs)");onClicked:root.phrase("reverse")}
-                Tool {visible:!root.kit;objectName:"mirrorButton";text:qsTr("Spiegeln");hint:qsTr("Intervalle am ersten Ton umkehren (/spiegeln)");onClicked:root.phrase("mirror")}
+                Tool {objectName:"doubleButton";sign:"double";text:qsTr("Doppelt");hint:qsTr("Dauern verdoppeln (/doppelt)");onClicked:root.phrase("double")}
+                Tool {objectName:"halveButton";sign:"halve";text:qsTr("Halb");hint:qsTr("Dauern halbieren (/halb)");onClicked:root.phrase("halve")}
+                Tool {objectName:"reverseButton";sign:"reverse";text:qsTr("Krebs");hint:qsTr("Von hinten nach vorn (/krebs)");onClicked:root.phrase("reverse")}
+                Tool {visible:!root.kit;objectName:"mirrorButton";sign:"mirror";text:qsTr("Spiegeln");hint:qsTr("Intervalle am ersten Ton umkehren (/spiegeln)");onClicked:root.phrase("mirror")}
             }
             Row {
                 enabled:!!root.selected
-                Tool {objectName:"regroupButton";text:qsTr("Zählzeiten zeigen");hint:qsTr("Werte an den Zählzeiten teilen und binden, Klang bleibt (/zählzeiten)");onClicked:root.phrase("regroup")}
-                Tool {objectName:"legatoButton";text:qsTr("Bis Folgeton");hint:qsTr("Töne bis zum nächsten Einsatz halten (/halten)");onClicked:root.phrase("legato")}
+                Tool {objectName:"regroupButton";sign:"regroup";text:qsTr("Zählzeiten zeigen");hint:qsTr("Werte an den Zählzeiten teilen und binden, Klang bleibt (/zählzeiten)");onClicked:root.phrase("regroup")}
+                Tool {objectName:"legatoButton";sign:"hold";text:qsTr("Bis Folgeton");hint:qsTr("Töne bis zum nächsten Einsatz halten (/halten)");onClicked:root.phrase("legato")}
                 Tool {
-                    visible:!root.kit;objectName:"intervalButton";text:qsTr("Intervall …");hint:qsTr("Leitereigenen Ton ergänzen (/terz, /quarte darunter)")
+                    visible:!root.kit;objectName:"intervalButton";sign:"interval";lists:true;text:qsTr("Intervall …");hint:qsTr("Leitereigenen Ton ergänzen (/terz, /quarte darunter)")
                     onClicked:intervalMenu.open()
-                    Menu {
+                    List {
                         id:intervalMenu
                         y:parent.height
                         Repeater {
                             model:[[qsTr("Terz darüber"),3],[qsTr("Sexte darüber"),6],[qsTr("Oktave darüber"),8],[qsTr("Dezime darüber"),10],[qsTr("Terz darunter"),-3],[qsTr("Quarte darunter"),-4],[qsTr("Sexte darunter"),-6],[qsTr("Oktave darunter"),-8]]
-                            MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.phrase("add",{number:modelData[1]}) }
+                            Command { required property var modelData; text:modelData[0]; onTriggered:root.phrase("add",{number:modelData[1]}) }
                         }
                     }
                 }
             }
             Row {
                 visible:root.frame.staves.length>1
-                Tool {text:qsTr("Verteilen …");hint:qsTr("Takte auf mehrere Zeilen verteilen (/verteilen)");onClicked:root.arrange(false)}
-                Tool {text:qsTr("Zusammenfassen …");hint:qsTr("Mehrere Zeilen in dieser vereinen (/zusammenfassen)");onClicked:root.arrange(true)}
+                Tool {sign:"distribute";text:qsTr("Verteilen …");hint:qsTr("Takte auf mehrere Zeilen verteilen (/verteilen)");onClicked:root.arrange(false)}
+                Tool {sign:"gather";text:qsTr("Zusammenfassen …");hint:qsTr("Mehrere Zeilen in dieser vereinen (/zusammenfassen)");onClicked:root.arrange(true)}
             }
             Row {
                 visible:!!root.stateData.clip
@@ -7569,8 +7711,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Row {
                 enabled:!!root.selected
-                Tool {objectName:"tradeButton";visible:!!root.stateData.clip;text:qsTr("Tauschen");hint:qsTr("Auswahl gegen die gleich lange Zwischenablage tauschen (⇧⌘V)");onClicked:root.tradeNotes()}
-                Tool {objectName:"trimButton";text:qsTr("Zeit entfernen");hint:qsTr("Diese Zeit aus allen Zeilen schneiden, der Rest des Takts rückt vor (⇧⌘X)");onClicked:root.trimTime()}
+                Tool {objectName:"tradeButton";visible:!!root.stateData.clip;sign:"swap"; both:true; text:qsTr("Tauschen");hint:qsTr("Auswahl gegen die gleich lange Zwischenablage tauschen (⇧⌘V)");onClicked:root.tradeNotes()}
+                Tool {objectName:"trimButton";sign:"trim"; both:true; text:qsTr("Zeit entfernen");hint:qsTr("Diese Zeit aus allen Zeilen schneiden, der Rest des Takts rückt vor (⇧⌘X)");onClicked:root.trimTime()}
             }
             Text {
                 width:265; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13
@@ -7726,7 +7868,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Tool { objectName:"heardSlower"; visible:!!root.take && !!root.take.heard; text:"½"; hint:qsTr("Halbes Tempo, kürzere Notenwerte"); onClicked:root.paceHeard(0.5) }
             Tool { objectName:"heardFaster"; visible:!!root.take && !!root.take.heard; text:"×2"; hint:qsTr("Doppeltes Tempo, längere Notenwerte"); onClicked:root.paceHeard(2) }
-            Tool { objectName:"heardTempo"; visible:!!root.take && !!root.take.heard; text:qsTr("Tempo übernehmen"); hint:qsTr("Schreibt dieses Tempo an den Anfang der Melodie"); onClicked:{const own=root.take;if(root.send({op:"expression",staff:own.staff,voice:own.voice,slot:own.slot,text:"tempo "+Math.round(own.tempo)}))root.take=null;area.forceActiveFocus()} }
+            Tool { objectName:"heardTempo"; visible:!!root.take && !!root.take.heard; sign:"metronome"; both:true; text:qsTr("Tempo übernehmen"); hint:qsTr("Schreibt dieses Tempo an den Anfang der Melodie"); onClicked:{const own=root.take;if(root.send({op:"expression",staff:own.staff,voice:own.voice,slot:own.slot,text:"tempo "+Math.round(own.tempo)}))root.take=null;area.forceActiveFocus()} }
             Tool { objectName:"takeDone"; text:qsTr("Fertig"); hint:root.recording ? qsTr("Aufnahme beenden (Esc)"):qsTr("Raster übernehmen (Esc)"); onClicked:{if(root.recording)root.finishTake();else root.take=null;area.forceActiveFocus()} }
         }
     }
@@ -7744,7 +7886,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         MouseArea { anchors.fill: parent }
         Row {
             x: 8; y: 1; spacing: 2
-            Tool { objectName:"timeFold"; text:root.fill(qsTr("%1  Zeitachse"),(root.timeFolded ? "▸":"▾")); hint:root.timeFolded ? qsTr("Tempo, Taktart, Tonart und Marken zeigen"):qsTr("Tempo, Taktart, Tonart und Marken einklappen"); onClicked:root.timeFolded=!root.timeFolded }
+            Tool { objectName:"timeFold"; sign:root.timeFolded ? "fold":"open_"; both:true; text:qsTr("Zeitachse"); hint:root.timeFolded ? qsTr("Tempo, Taktart, Tonart und Marken zeigen"):qsTr("Tempo, Taktart, Tonart und Marken einklappen"); onClicked:root.timeFolded=!root.timeFolded }
             Tool { objectName:"timeAll"; visible:root.timeHidden.length>0; text:root.timeHidden.length===1 ? qsTr("1 ausgeblendet"):root.fill(qsTr("%1 ausgeblendet"),root.timeHidden.length); hint:qsTr("Alle Instrumente zeigen"); onClicked:root.timeHidden=[] }
         }
         Row {
@@ -7910,9 +8052,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         Text { x: 16; height: 32; text: qsTr("Mischer"); font.pixelSize: 13; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter; color: root.ink }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 8
-            Tool { objectName: "tuningButton"; text: root.fill(qsTr("Stimmung  %1"),root.hertz(root.tuning.reference)); hint: qsTr("Kammerton und Temperatur (/stimmung)"); onClicked: { root.ahead(); tuningPanel.open() } }
-            Tool { objectName: "mixerApart"; text: root.mixerApart ? qsTr("Andocken"):qsTr("Ablösen"); hint: root.mixerApart ? qsTr("Zurück ins Hauptfenster"):qsTr("In ein eigenes Fenster, etwa auf einen zweiten Bildschirm"); onClicked: root.mixerApart=!root.mixerApart }
-            Tool { text: qsTr("Anzeige zurücksetzen"); hint: qsTr("Übersteuerung und Spitzen löschen"); enabled: root.levels.length>0; onClicked: root.clearLevels() }
+            Tool { objectName: "tuningButton"; sign: "fork"; both: true; text: root.hertz(root.tuning.reference); hint: qsTr("Kammerton und Temperatur (/stimmung)"); onClicked: { root.ahead(); tuningPanel.open() } }
+            Tool { objectName: "mixerApart"; sign: root.mixerApart ? "import":"window"; text: root.mixerApart ? qsTr("Andocken"):qsTr("Ablösen"); hint: root.mixerApart ? qsTr("Zurück ins Hauptfenster"):qsTr("In ein eigenes Fenster, etwa auf einen zweiten Bildschirm"); onClicked: root.mixerApart=!root.mixerApart }
+            Tool { sign: "reset"; text: qsTr("Anzeige zurücksetzen"); hint: qsTr("Übersteuerung und Spitzen löschen"); enabled: root.levels.length>0; onClicked: root.clearLevels() }
             Tool { text: "×"; hint: qsTr("Mischer schließen (/mischer)"); onClicked: root.mixerOpen=false }
         }
         Flickable {
@@ -8007,16 +8149,16 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         MouseArea { anchors.fill: parent }
         Row {
             x: 12; y: 4; spacing: 2
-            Tool { objectName:"padListen"; text:qsTr("Anhören"); hint:qsTr("Pads klingen, ohne zu schreiben (N)"); chosen:!root.writing; onClicked:root.writing=false }
-            Tool { objectName:"padWrite"; text:qsTr("Schreiben"); hint:qsTr("Pads setzen den gewählten Notenwert (N)"); chosen:root.writing; onClicked:{root.writing=true;root.rest=false} }
+            Tool { objectName:"padListen"; sign:"listen"; both:true; text:qsTr("Anhören"); hint:qsTr("Pads klingen, ohne zu schreiben (N)"); chosen:!root.writing; onClicked:root.writing=false }
+            Tool { objectName:"padWrite"; sign:"pen"; both:true; text:qsTr("Schreiben"); hint:qsTr("Pads setzen den gewählten Notenwert (N)"); chosen:root.writing; onClicked:{root.writing=true;root.rest=false} }
             Rectangle { width:1; height:18; y:7; color:root.separator }
             Tool { objectName:"padChord"; text:qsTr("Akkord"); hint:qsTr("Weitere Schläge an derselben Stelle, einzeln auch mit ⇧"); chosen:root.padChord; enabled:root.writing; onClicked:root.padChord=!root.padChord }
-            Tool { objectName:"padNext"; visible:root.padChord && root.writing; text:qsTr("Weiter"); hint:qsTr("Zur nächsten Stelle (→)"); onClicked:root.slot=Math.min(root.stateData.end,root.slot+root.stride) }
+            Tool { objectName:"padNext"; visible:root.padChord && root.writing; sign:"right"; both:true; text:qsTr("Weiter"); hint:qsTr("Zur nächsten Stelle (→)"); onClicked:root.slot=Math.min(root.stateData.end,root.slot+root.stride) }
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 8; y: 4; spacing: 2
             Tool { objectName:"padView"; text:root.padNotes ? qsTr("Namen zeigen"):qsTr("Noten zeigen"); hint:qsTr("Beschriftung der Pads"); onClicked:root.padNotes=!root.padNotes }
-            Tool { objectName:"kitButton"; text:qsTr("Set anpassen …"); hint:qsTr("Schläge, Tasten und Anordnung ändern (/set)"); onClicked:kitDialog.open() }
+            Tool { objectName:"kitButton"; sign:"gear"; both:true; text:qsTr("Set anpassen …"); hint:qsTr("Schläge, Tasten und Anordnung ändern (/set)"); onClicked:kitDialog.open() }
             Tool { text:"×"; hint:qsTr("Pads schließen (/pads)"); onClicked:root.padsOpen=false }
         }
         Flickable {
@@ -8114,7 +8256,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 8; y: 2; spacing: 2
-            Tool { objectName:"brailleWrite"; text:qsTr("Eingabe"); hint:qsTr("Mit sechs Punkten schreiben (Return)"); chosen:root.brailleWriting; onClicked:{brailleCells.toggle();brailleCells.forceActiveFocus()} }
+            Tool { objectName:"brailleWrite"; sign:"pen"; both:true; text:qsTr("Eingabe"); hint:qsTr("Mit sechs Punkten schreiben (Return)"); chosen:root.brailleWriting; onClicked:{brailleCells.toggle();brailleCells.forceActiveFocus()} }
             Tool { text:"×"; hint:qsTr("Musikbraille schließen (/braille)"); onClicked:root.openBraille() }
         }
         Rectangle { x: 10; y: 36; width: parent.width-20; height: 52; radius: 8; color: root.paper; border.color: brailleCells.activeFocus ? root.ink:root.separator }
@@ -8261,10 +8403,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Row {
                 spacing: 4
-                Tool { text:qsTr("Fertig"); chosen:true; onClicked:settingsDialog.close() }
-                Tool { objectName:"keysButton"; text:qsTr("Tasten …"); hint:qsTr("Jeden Befehl auf eine eigene Taste legen (/tasten)"); onClicked:{settingsDialog.close();keysDialog.open()} }
-                Tool { objectName:"toolsButton"; text:qsTr("Werkzeugleiste …"); hint:qsTr("Werkzeuge zeigen oder ausblenden (/werkzeuge)"); onClicked:{settingsDialog.close();toolsDialog.open()} }
-                Tool { objectName:"resetButton"; text:qsTr("Zurücksetzen …"); onClicked:resetDialog.open() }
+                Tool { text:qsTr("Fertig"); primary:true; onClicked:settingsDialog.close() }
+                Tool { objectName:"keysButton"; sign:"command"; both:true; text:qsTr("Tasten …"); hint:qsTr("Jeden Befehl auf eine eigene Taste legen (/tasten)"); onClicked:{settingsDialog.close();keysDialog.open()} }
+                Tool { objectName:"toolsButton"; sign:"palettes"; both:true; text:qsTr("Werkzeugleiste …"); hint:qsTr("Werkzeuge zeigen oder ausblenden (/werkzeuge)"); onClicked:{settingsDialog.close();toolsDialog.open()} }
+                Tool { objectName:"resetButton"; sign:"reset"; both:true; text:qsTr("Zurücksetzen …"); onClicked:resetDialog.open() }
             }
             Text { width:488; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:13; text:qsTr(root.warning) || qsTr("Gilt für alle Partituren und bleibt nach dem Beenden.") }
         }
@@ -8364,7 +8506,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Tool { objectName:"kitLess"; text:"−"; hint:qsTr("Weniger Spalten"); onClicked:root.editKit({action:"columns",count:root.kit.columns-1}) }
                 Text { width:28; height:32; horizontalAlignment:Text.AlignHCenter; verticalAlignment:Text.AlignVCenter; text:root.kit ? root.kit.columns:""; color:root.ink; font.pixelSize:13 }
                 Tool { text:"+"; hint:qsTr("Mehr Spalten"); onClicked:root.editKit({action:"columns",count:root.kit.columns+1}) }
-                Tool { objectName:"kitAdd"; text:qsTr("Neuer Schlag"); onClicked:kitDialog.add() }
+                Tool { objectName:"kitAdd"; sign:"plus"; both:true; text:qsTr("Neuer Schlag"); onClicked:kitDialog.add() }
                 Tool { text:qsTr("Zurücksetzen"); hint:qsTr("Grundausstattung herstellen, Noten bleiben"); onClicked:root.editKit({action:"reset"}) }
             }
             Column {
@@ -8387,15 +8529,15 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     name: qsTr("Klang")
                     Tool {
                         objectName: "kitSound"
-                        text: qsTr((kitDialog.drums.find(d=>d.key===kitDialog.pad.key) || {name:root.fill(qsTr("Klang %1"),kitDialog.pad.key)}).name)+"  ▾"
+                        text: qsTr((kitDialog.drums.find(d=>d.key===kitDialog.pad.key) || {name:root.fill(qsTr("Klang %1"),kitDialog.pad.key)}).name); lists: true
                         hint: qsTr("Klang des Schlags")
                         onClicked: soundMenu.open()
-                        Menu {
+                        List {
                             id: soundMenu
                             height: Math.min(implicitHeight,320)
                             Repeater {
                                 model: soundMenu.visible ? kitDialog.drums:[]
-                                MenuItem { required property var modelData; text:(modelData.key===kitDialog.pad.key ? "✓  ":"")+qsTr(modelData.name); onTriggered:{if(kitDialog.set({key:modelData.key}))root.hear([kitDialog.pad])} }
+                                Command { required property var modelData; text:(modelData.key===kitDialog.pad.key ? "✓  ":"")+qsTr(modelData.name); onTriggered:{if(kitDialog.set({key:modelData.key}))root.hear([kitDialog.pad])} }
                             }
                         }
                     }
@@ -8457,14 +8599,14 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         objectName: "kitRemove"
                         text: qsTr("Entfernen"); hint: qsTr("Schlag aus dem Set nehmen"); enabled: kitDialog.pads.length>1
                         onClicked: kitDialog.remove(null)
-                        Menu {
+                        List {
                             id: insteadMenu
                             objectName: "insteadMenu"
                             height: Math.min(implicitHeight,320)
-                            MenuItem { text:qsTr("Vorhandene Noten übernimmt …"); enabled:false }
+                            Command { text:qsTr("Vorhandene Noten übernimmt …"); enabled:false }
                             Repeater {
                                 model: insteadMenu.visible ? kitDialog.pads.filter(p=>p.id!==kitDialog.pad.id):[]
-                                MenuItem { required property var modelData; text:modelData.name; onTriggered:kitDialog.remove(modelData.id) }
+                                Command { required property var modelData; text:modelData.name; onTriggered:kitDialog.remove(modelData.id) }
                             }
                         }
                     }
@@ -8474,7 +8616,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 y: 442; width: 600; color: root.muted; font.pixelSize: 13; elide: Text.ElideRight
                 text: qsTr(root.warning) || qsTr("Ziehen tauscht zwei Pads. Jede Änderung ist ein Schritt für ⌘Z.")
             }
-            Tool { objectName:"kitDone"; anchors.right:parent.right; y:434; text:qsTr("Fertig"); chosen:true; onClicked:kitDialog.close() }
+            Tool { objectName:"kitDone"; anchors.right:parent.right; y:434; text:qsTr("Fertig"); primary:true; onClicked:kitDialog.close() }
         }
     }
     Flickable {
@@ -9504,11 +9646,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     Row {
                         id: formatRow
                         x: 4; y: 2
-                        Tool { objectName:"formatItalic"; height:28; text:"K"; hint:qsTr("Kursiv oder aufrecht (⌘I), auch *so*"); onClicked:textEntry.mark("*") }
-                        Tool { objectName:"formatBold"; height:28; text:"F"; hint:qsTr("Fett (⌘B), auch **so**"); onClicked:textEntry.mark("**") }
-                        Tool { objectName:"formatLined"; height:28; text:"U̲"; hint:qsTr("Unterstrichen (⌘U), auch __so__"); onClicked:textEntry.mark("__") }
-                        Tool { objectName:"formatRaised"; height:28; text:"x²"; hint:qsTr("Hochgestellt (⌘.), auch ^so^"); onClicked:textEntry.mark("^") }
-                        Tool { objectName:"formatSymbol"; height:28; text:"\ue1d5"; music:true; glyph:16; hint:qsTr("Musikzeichen einfügen (⌘J)"); onClicked:textEntry.symbol() }
+                        Tool { objectName:"formatItalic"; height:28; plan:["t18bi 6.6 18 K"]; text:"K"; hint:qsTr("Kursiv oder aufrecht (⌘I), auch *so*"); onClicked:textEntry.mark("*") }
+                        Tool { objectName:"formatBold"; height:28; plan:["t18b 5.4 18 F"]; text:"F"; hint:qsTr("Fett (⌘B), auch **so**"); onClicked:textEntry.mark("**") }
+                        Tool { objectName:"formatLined"; height:28; plan:["t16b 5.4 16 U", "s1.4 M5 19.6 L19 19.6"]; text:"U̲"; hint:qsTr("Unterstrichen (⌘U), auch __so__"); onClicked:textEntry.mark("__") }
+                        Tool { objectName:"formatRaised"; height:28; plan:["t16bi 4 18 x", "t11b 13.6 11 2"]; text:"x²"; hint:qsTr("Hochgestellt (⌘.), auch ^so^"); onClicked:textEntry.mark("^") }
+                        Tool { objectName:"formatSymbol"; height:28; plan:["g19 9 18 \ue1d5"]; text:"\ue1d5"; music:true; glyph:16; hint:qsTr("Musikzeichen einfügen (⌘J)"); onClicked:textEntry.symbol() }
                     }
                 }
                 TextEdit {
@@ -9638,18 +9780,18 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 acceptedButtons: Qt.RightButton
                 onTapped: point => sheet.offer(point.position.x,point.position.y)
             }
-            Menu {
+            List {
                 id: contextMenu
                 objectName: "contextMenu"
-                MenuItem { text:qsTr("Ausschneiden")+"     "+velinBridge.keyLabel("Ctrl+X"); enabled:!root.chosenPart; onTriggered:root.cutNotes() }
-                MenuItem { text:qsTr("Kopieren")+"     "+velinBridge.keyLabel("Ctrl+C"); onTriggered:root.copyNotes() }
-                MenuItem { text:qsTr("Einsetzen")+"     "+velinBridge.keyLabel("Ctrl+V"); enabled:!!root.stateData.clip; onTriggered:root.pasteNotes(0) }
-                MenuItem { text:qsTr("Duplizieren")+"     "+velinBridge.keyLabel("Ctrl+D"); enabled:!root.chosenPart; onTriggered:root.doubleUp() }
-                MenuItem { text:qsTr("Umkehren")+"     X"; enabled:!root.chosenPart || !!root.turnOf(root.chosenPart); onTriggered:root.flipOver() }
-                MenuItem { text:qsTr("Löschen"); onTriggered:root.chosenPart ? root.discardPart():root.erase() }
-                MenuSeparator {}
-                MenuItem { text:qsTr("Eigenschaften"); onTriggered:root.propertiesOpen=true }
-                MenuItem { text:qsTr("Zeichen oder Befehl …     /"); onTriggered:commands.open() }
+                Command { sign:"cut"; text:qsTr("Ausschneiden")+"     "+velinBridge.keyLabel("Ctrl+X"); enabled:!root.chosenPart; onTriggered:root.cutNotes() }
+                Command { sign:"copy"; text:qsTr("Kopieren")+"     "+velinBridge.keyLabel("Ctrl+C"); onTriggered:root.copyNotes() }
+                Command { sign:"paste"; text:qsTr("Einsetzen")+"     "+velinBridge.keyLabel("Ctrl+V"); enabled:!!root.stateData.clip; onTriggered:root.pasteNotes(0) }
+                Command { sign:"duplicate"; text:qsTr("Duplizieren")+"     "+velinBridge.keyLabel("Ctrl+D"); enabled:!root.chosenPart; onTriggered:root.doubleUp() }
+                Command { sign:"flip"; text:qsTr("Umkehren")+"     X"; enabled:!root.chosenPart || !!root.turnOf(root.chosenPart); onTriggered:root.flipOver() }
+                Command { sign:"trash"; text:qsTr("Löschen"); onTriggered:root.chosenPart ? root.discardPart():root.erase() }
+                Gap {}
+                Command { sign:"properties"; text:qsTr("Eigenschaften"); onTriggered:root.propertiesOpen=true }
+                Command { sign:"command"; text:qsTr("Zeichen oder Befehl …     /"); onTriggered:commands.open() }
             }
             MouseArea {
                 id: pointer
@@ -9918,7 +10060,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         Tool {
             anchors.right:parent.right;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter
-            chosen:true;text:qsTr("Anderen Ort wählen …");hint:qsTr("Partitur an einem anderen Ort speichern");onClicked:saveDialog.open()
+            primary:true;text:qsTr("Anderen Ort wählen …");hint:qsTr("Partitur an einem anderen Ort speichern");onClicked:saveDialog.open()
         }
     }
     Rectangle {
@@ -9926,153 +10068,155 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         Text {
             objectName: "statusText"
             x: 16; anchors.verticalCenter: parent.verticalCenter; color: root.muted; font.pixelSize: 12
-            width: parent.width-(root.width>=960 ? 680:root.width>=860 ? 550:450); elide: Text.ElideRight
+            width: parent.width-statusTools.width-40; elide: Text.ElideRight
             text: qsTr(root.warning) || root.manyText || (root.signChosen && root.partInfo.boxes ? root.fill(qsTr("%1   ·   ⌘C kopieren   ·   ⌫ entfernen"),root.partName):root.chosenPart && root.partInfo.boxes ? root.fill(qsTr("%1   ·   ziehen oder Pfeiltasten verschieben   ·   Doppelklick bearbeitet%2"),root.partName,(root.partInfo.x || root.partInfo.y ? qsTr("   ·   versetzt"):"")):"") || (!root.playing && root.stateData.form ? root.barTitle(root.stateData.form.bar)+": "+qsTr(root.stateData.form.text):"") || (root.playing ? (root.paused ? qsTr("Pausiert"):qsTr("Wiedergabe"))+"   ·   "+root.barTitle(root.barOf(root.playingSlot)):root.slot===root.stateData.end ? qsTr("Ende des Stücks") : root.barTitle(root.barOf(root.slot))+"   /   "+root.place+"     ·     "+(root.veiled ? qsTr("Hier ausgeblendet, eine Note zeigt die Zeile wieder   ·   "):"")+(root.writing && root.strung ? qsTr("Ziffern Bund   ·   ↑ ↓ Saite   ·   ⇧↓ zum Griff   ·   + − Dauer   ·   Esc Auswahl"):root.selected && root.strung ? qsTr("Ziffern Bund   ·   ⇧↑ ⇧↓ andere Saite   ·   ↑ ↓ Halbton   ·   N zum Schreiben"):root.writing && !root.kit && root.entry!=="normal" ? root.entryHint:root.writing && root.kit ? qsTr("Buchstaben der Pads   ·   ⇧ dazu   ·   0 Pause   ·   Esc Auswahl"):root.writing?qsTr("C D E F G A H   ·   ⇧ Akkord   ·   0 Pause   ·   Esc Auswahl"):root.fill(qsTr("N zum Schreiben%1"),(root.chosenPitch!==null ? qsTr("   ·   ↑ ↓ Halbton"):root.frame.staves.length<2 ? "":root.line.parts===root.frame.staves.length ? qsTr("   ·   ↑ ↓ Hand wechseln"):qsTr("   ·   ↑ ↓ Zeile wechseln")))))
         }
         Row {
+            id: statusTools
             anchors.right: parent.right; anchors.rightMargin: 10
             Tool {
-                text:root.fill(qsTr("Takte  %1  ▴"),(root.stateData.bars.length-root.lead)); hint:qsTr("Takte einfügen oder entfernen")
+                objectName:"barsButton"; sign:"bars"; both:true; lists:true
+                text:String(root.stateData.bars.length-root.lead); hint:qsTr("Takte einfügen, entfernen und gestalten")
                 enabled:!root.proof
                 onClicked:barsMenu.open()
-                Menu {
+                List {
                     id:barsMenu
                     y:-height
-                    MenuItem { text:qsTr("1 Takt danach einfügen");onTriggered:root.insertBars(root.barOf(root.slot),1) }
-                    MenuItem { text:qsTr("4 Takte danach einfügen");onTriggered:root.insertBars(root.barOf(root.slot),4) }
-                    MenuItem { text:qsTr("8 Takte am Ende anhängen");onTriggered:root.insertBars(root.stateData.bars.length-1,8) }
-                    MenuItem { objectName:"switchItem"; text:qsTr("Instrument wechseln …     /instrumentwechsel");enabled:!root.kit;onTriggered:switchPanel.open() }
-                    MenuItem { objectName:"ruleItem"; text:qsTr("Notenlinien …     /notenlinien");onTriggered:rulePanel.open() }
-                    Menu {
+                    Command { sign:"plus"; text:qsTr("1 Takt danach einfügen");onTriggered:root.insertBars(root.barOf(root.slot),1) }
+                    Command { sign:"plus"; text:qsTr("4 Takte danach einfügen");onTriggered:root.insertBars(root.barOf(root.slot),4) }
+                    Command { sign:"plus"; text:qsTr("8 Takte am Ende anhängen");onTriggered:root.insertBars(root.stateData.bars.length-1,8) }
+                    Command { sign:"swap"; objectName:"switchItem"; text:qsTr("Instrument wechseln …     /instrumentwechsel");enabled:!root.kit;onTriggered:switchPanel.open() }
+                    Command { sign:"flow"; objectName:"ruleItem"; text:qsTr("Notenlinien …     /notenlinien");onTriggered:rulePanel.open() }
+                    List {
                         id: pickupMenu
                         title:qsTr("Auftakt")
                         Repeater {
                             model: ["1/8","1/4","3/8","1/2","3/4"]
-                            MenuItem { required property string modelData; text:modelData; onTriggered:root.send({op:"pickup",text:modelData}) }
+                            Command { required property string modelData; text:modelData; onTriggered:root.send({op:"pickup",text:modelData}) }
                         }
-                        MenuItem { text:qsTr("Ohne Auftakt");enabled:root.lead>0;onTriggered:root.send({op:"pickup",text:""}) }
+                        Command { text:qsTr("Ohne Auftakt");enabled:root.lead>0;onTriggered:root.send({op:"pickup",text:""}) }
                     }
-                    Menu {
+                    List {
                         title:qsTr("Taktstrich am Ende")
                         Repeater {
                             model: root.barlines
-                            MenuItem { required property var modelData; text:modelData[0]; onTriggered:root.barline(modelData[0]) }
+                            Command { required property var modelData; text:modelData[0]; onTriggered:root.barline(modelData[0]) }
                         }
                     }
-                    Menu {
+                    List {
                         title:qsTr("Teilen und Länge")
-                        MenuItem { text:qsTr("Am Cursor teilen     /takt teilen");onTriggered:root.send({op:"splitbar",slot:root.slot}) }
-                        MenuItem { text:qsTr("Mit dem nächsten verbinden     /takte verbinden");onTriggered:root.send({op:"joinbars",bar:root.barOf(root.slot)}) }
-                        MenuItem { text:qsTr("Tatsächliche Länge …     /taktlänge 2/4");onTriggered:root.ask("taktlänge ") }
-                        MenuItem { text:qsTr("Länge der Taktart");onTriggered:root.send({op:"lasting",bar:root.barOf(root.slot),text:""}) }
+                        Command { text:qsTr("Am Cursor teilen     /takt teilen");onTriggered:root.send({op:"splitbar",slot:root.slot}) }
+                        Command { text:qsTr("Mit dem nächsten verbinden     /takte verbinden");onTriggered:root.send({op:"joinbars",bar:root.barOf(root.slot)}) }
+                        Command { text:qsTr("Tatsächliche Länge …     /taktlänge 2/4");onTriggered:root.ask("taktlänge ") }
+                        Command { text:qsTr("Länge der Taktart");onTriggered:root.send({op:"lasting",bar:root.barOf(root.slot),text:""}) }
                     }
-                    Menu {
+                    List {
                         title:qsTr("Zählung")
                         readonly property int bar: root.barOf(root.slot)
-                        MenuItem { objectName:"countOff"; text:qsTr("Diesen Takt nicht mitzählen");onTriggered:root.send({op:"count",bar:root.barOf(root.slot),counted:false}) }
-                        MenuItem { text:qsTr("Diesen Takt mitzählen");onTriggered:root.send({op:"count",bar:root.barOf(root.slot),counted:true}) }
-                        MenuItem { objectName:"countAgain"; text:qsTr("Hier mit 1 beginnen");onTriggered:root.send({op:"count",bar:root.barOf(root.slot),counted:true,from:1}) }
-                        MenuItem { text:qsTr("Hier weiterzählen");onTriggered:root.send({op:"count",bar:root.barOf(root.slot),from:0}) }
+                        Command { objectName:"countOff"; text:qsTr("Diesen Takt nicht mitzählen");onTriggered:root.send({op:"count",bar:root.barOf(root.slot),counted:false}) }
+                        Command { text:qsTr("Diesen Takt mitzählen");onTriggered:root.send({op:"count",bar:root.barOf(root.slot),counted:true}) }
+                        Command { objectName:"countAgain"; text:qsTr("Hier mit 1 beginnen");onTriggered:root.send({op:"count",bar:root.barOf(root.slot),counted:true,from:1}) }
+                        Command { text:qsTr("Hier weiterzählen");onTriggered:root.send({op:"count",bar:root.barOf(root.slot),from:0}) }
                     }
-                    MenuSeparator {}
-                    MenuItem { objectName:"repeatItem"; text:qsTr("Auswahl wiederholen");onTriggered:root.form("repeat") }
-                    Menu {
+                    Gap {}
+                    Command { sign:"loop"; objectName:"repeatItem"; text:qsTr("Auswahl wiederholen");onTriggered:root.form("repeat") }
+                    List {
                         title:qsTr("Klammern")
-                        MenuItem { text:qsTr("1. Klammer");onTriggered:root.form("volta",{numbers:[1]}) }
-                        MenuItem { text:qsTr("2. Klammer");onTriggered:root.form("volta",{numbers:[2]}) }
-                        MenuItem { text:qsTr("3. Klammer");onTriggered:root.form("volta",{numbers:[3]}) }
+                        Command { text:qsTr("1. Klammer");onTriggered:root.form("volta",{numbers:[1]}) }
+                        Command { text:qsTr("2. Klammer");onTriggered:root.form("volta",{numbers:[2]}) }
+                        Command { text:qsTr("3. Klammer");onTriggered:root.form("volta",{numbers:[3]}) }
                     }
-                    Menu {
+                    List {
                         title:qsTr("Sprünge")
-                        MenuItem { text:qsTr("Benanntes Ziel …     /ziel");onTriggered:root.ask("ziel ") }
-                        MenuItem { text:qsTr("Sprung zum Ziel …     /weiter bei");onTriggered:root.ask("weiter bei ") }
-                        MenuItem { text:qsTr("Segno");onTriggered:root.form("segno") }
-                        MenuItem { text:qsTr("Coda");onTriggered:root.form("coda") }
-                        MenuItem { text:qsTr("Fine");onTriggered:root.form("fine") }
-                        MenuItem { text:qsTr("Zur Coda");onTriggered:root.form("tocoda") }
-                        MenuSeparator {}
-                        MenuItem { text:"D.C.";onTriggered:root.form("dacapo") }
-                        MenuItem { text:qsTr("D.C. al Fine");onTriggered:root.form("dacapo",{until:"fine"}) }
-                        MenuItem { text:qsTr("D.C. al Coda");onTriggered:root.form("dacapo",{until:"coda"}) }
-                        MenuItem { text:"D.S.";onTriggered:root.form("dalsegno") }
-                        MenuItem { text:qsTr("D.S. al Fine");onTriggered:root.form("dalsegno",{until:"fine"}) }
-                        MenuItem { text:qsTr("D.S. al Coda");onTriggered:root.form("dalsegno",{until:"coda"}) }
+                        Command { text:qsTr("Benanntes Ziel …     /ziel");onTriggered:root.ask("ziel ") }
+                        Command { text:qsTr("Sprung zum Ziel …     /weiter bei");onTriggered:root.ask("weiter bei ") }
+                        Command { text:qsTr("Segno");onTriggered:root.form("segno") }
+                        Command { text:qsTr("Coda");onTriggered:root.form("coda") }
+                        Command { text:qsTr("Fine");onTriggered:root.form("fine") }
+                        Command { text:qsTr("Zur Coda");onTriggered:root.form("tocoda") }
+                        Gap {}
+                        Command { text:"D.C.";onTriggered:root.form("dacapo") }
+                        Command { text:qsTr("D.C. al Fine");onTriggered:root.form("dacapo",{until:"fine"}) }
+                        Command { text:qsTr("D.C. al Coda");onTriggered:root.form("dacapo",{until:"coda"}) }
+                        Command { text:"D.S.";onTriggered:root.form("dalsegno") }
+                        Command { text:qsTr("D.S. al Fine");onTriggered:root.form("dalsegno",{until:"fine"}) }
+                        Command { text:qsTr("D.S. al Coda");onTriggered:root.form("dalsegno",{until:"coda"}) }
                     }
-                    Menu {
+                    List {
                         title:qsTr("Schlüssel ab hier")
-                        MenuItem { text:qsTr("Violinschlüssel");onTriggered:root.setClef("violin") }
-                        MenuItem { text:qsTr("Violinschlüssel, 8 tiefer");onTriggered:root.setClef("violin 8 tiefer") }
-                        MenuItem { text:qsTr("Violinschlüssel, 8 höher");onTriggered:root.setClef("violin 8 höher") }
-                        MenuItem { text:qsTr("Bassschlüssel");onTriggered:root.setClef("bass") }
-                        MenuItem { text:qsTr("Bassschlüssel, 8 tiefer");onTriggered:root.setClef("bass 8 tiefer") }
-                        MenuItem { text:qsTr("Altschlüssel");onTriggered:root.setClef("alt") }
-                        MenuItem { text:qsTr("Tenorschlüssel");onTriggered:root.setClef("tenor") }
-                        MenuItem { text:qsTr("Schlagzeugschlüssel");onTriggered:root.setClef("schlagzeug") }
+                        Command { text:qsTr("Violinschlüssel");onTriggered:root.setClef("violin") }
+                        Command { text:qsTr("Violinschlüssel, 8 tiefer");onTriggered:root.setClef("violin 8 tiefer") }
+                        Command { text:qsTr("Violinschlüssel, 8 höher");onTriggered:root.setClef("violin 8 höher") }
+                        Command { text:qsTr("Bassschlüssel");onTriggered:root.setClef("bass") }
+                        Command { text:qsTr("Bassschlüssel, 8 tiefer");onTriggered:root.setClef("bass 8 tiefer") }
+                        Command { text:qsTr("Altschlüssel");onTriggered:root.setClef("alt") }
+                        Command { text:qsTr("Tenorschlüssel");onTriggered:root.setClef("tenor") }
+                        Command { text:qsTr("Schlagzeugschlüssel");onTriggered:root.setClef("schlagzeug") }
                     }
-                    Menu {
+                    List {
                         title:qsTr("Umbruch")
-                        MenuItem { text:root.fill(qsTr("%1Neue Zeile ab hier"),(root.wrapHere==="line" ? "✓  ":""));onTriggered:root.breakAt("line") }
-                        MenuItem { text:root.fill(qsTr("%1Neue Seite ab hier"),(root.wrapHere==="page" ? "✓  ":""));onTriggered:root.breakAt("page") }
-                        MenuItem { text:qsTr("Takt in die nächste Zeile");onTriggered:root.shiftBar(true) }
-                        MenuItem { text:qsTr("Takt in die vorige Zeile");onTriggered:root.shiftBar(false) }
-                        MenuItem { text:qsTr("Auswahl in einer Zeile halten");onTriggered:root.keepTogether() }
-                        MenuSeparator {}
-                        MenuItem { text:qsTr("Alle Zeilen festhalten");onTriggered:root.send({op:"lock",on:true}) }
-                        MenuItem { text:qsTr("Alle Umbrüche freigeben");onTriggered:root.send({op:"lock",on:false}) }
+                        Command { text:root.fill(qsTr("%1Neue Zeile ab hier"),(root.wrapHere==="line" ? "✓  ":""));onTriggered:root.breakAt("line") }
+                        Command { text:root.fill(qsTr("%1Neue Seite ab hier"),(root.wrapHere==="page" ? "✓  ":""));onTriggered:root.breakAt("page") }
+                        Command { text:qsTr("Takt in die nächste Zeile");onTriggered:root.shiftBar(true) }
+                        Command { text:qsTr("Takt in die vorige Zeile");onTriggered:root.shiftBar(false) }
+                        Command { text:qsTr("Auswahl in einer Zeile halten");onTriggered:root.keepTogether() }
+                        Gap {}
+                        Command { text:qsTr("Alle Zeilen festhalten");onTriggered:root.send({op:"lock",on:true}) }
+                        Command { text:qsTr("Alle Umbrüche freigeben");onTriggered:root.send({op:"lock",on:false}) }
                     }
-                    Menu {
+                    List {
                         objectName:"frameMenu"
                         title:qsTr("Rahmen, Bild und Satz")
-                        MenuItem { text:qsTr("Textblock über dieser Zeile     /textblock");onTriggered:root.addFrame({kind:"text"}) }
-                        MenuItem { text:qsTr("Textblock nach dem Ende     /textblock ende");onTriggered:root.addFrame({kind:"text",end:true}) }
-                        MenuItem { text:qsTr("Freier Raum über dieser Zeile     /rahmen 10");onTriggered:root.addFrame({kind:"above"}) }
-                        MenuItem { text:qsTr("Lücke vor diesem Takt     /lücke 6");onTriggered:root.addFrame({kind:"beside"}) }
-                        MenuItem { text:qsTr("Bild …     /bild");onTriggered:picturePicker.show(false) }
-                        MenuSeparator {}
-                        MenuItem { text:qsTr("Neuer Satz ab diesem Takt …     /satz");enabled:root.barOf(root.slot)>0;onTriggered:root.addMovement("") }
+                        Command { text:qsTr("Textblock über dieser Zeile     /textblock");onTriggered:root.addFrame({kind:"text"}) }
+                        Command { text:qsTr("Textblock nach dem Ende     /textblock ende");onTriggered:root.addFrame({kind:"text",end:true}) }
+                        Command { text:qsTr("Freier Raum über dieser Zeile     /rahmen 10");onTriggered:root.addFrame({kind:"above"}) }
+                        Command { text:qsTr("Lücke vor diesem Takt     /lücke 6");onTriggered:root.addFrame({kind:"beside"}) }
+                        Command { text:qsTr("Bild …     /bild");onTriggered:picturePicker.show(false) }
+                        Gap {}
+                        Command { text:qsTr("Neuer Satz ab diesem Takt …     /satz");enabled:root.barOf(root.slot)>0;onTriggered:root.addMovement("") }
                     }
-                    MenuItem { text:qsTr("Seite einrichten …");onTriggered:pageDialog.open() }
-                    MenuItem { objectName:"ambitusItem"; text:qsTr("Ambitus     /ambitus");onTriggered:ambitusPanel.open() }
-                    MenuItem { objectName:"cleanItem"; text:qsTr("Satzbild bereinigen …     /bereinigen");onTriggered:cleanPanel.open() }
-                    Menu {
+                    Command { sign:"page"; text:qsTr("Seite einrichten …");onTriggered:pageDialog.open() }
+                    Command { sign:"stem"; objectName:"ambitusItem"; text:qsTr("Ambitus     /ambitus");onTriggered:ambitusPanel.open() }
+                    Command { sign:"filter"; objectName:"cleanItem"; text:qsTr("Satzbild bereinigen …     /bereinigen");onTriggered:cleanPanel.open() }
+                    List {
                         title: qsTr("Takte davor wiederholen")
-                        MenuItem { text:qsTr("Ein Takt     /faulenzer");onTriggered:root.repeatBars(1) }
-                        MenuItem { text:qsTr("Zwei Takte     /faulenzer 2");onTriggered:root.repeatBars(2) }
-                        MenuItem { text:qsTr("Vier Takte     /faulenzer 4");onTriggered:root.repeatBars(4) }
-                        MenuSeparator {}
-                        MenuItem { text:qsTr("Zeichen entfernen     /faulenzer aus");onTriggered:root.repeatBars(0) }
+                        Command { text:qsTr("Ein Takt     /faulenzer");onTriggered:root.repeatBars(1) }
+                        Command { text:qsTr("Zwei Takte     /faulenzer 2");onTriggered:root.repeatBars(2) }
+                        Command { text:qsTr("Vier Takte     /faulenzer 4");onTriggered:root.repeatBars(4) }
+                        Gap {}
+                        Command { text:qsTr("Zeichen entfernen     /faulenzer aus");onTriggered:root.repeatBars(0) }
                     }
-                    MenuItem { text:qsTr("Pausenblock hier teilen oder verbinden");enabled:root.gathers;onTriggered:root.breakRest() }
-                    MenuItem { text:qsTr("Formzeichen entfernen");enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump","place"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
-                    MenuSeparator {}
-                    MenuItem { objectName:"removeBars";text:root.rangeEnd>root.slot && root.barOf(root.rangeEnd)>root.barOf(root.slot) ? qsTr("Takte entfernen"):qsTr("Takt entfernen");enabled:root.barOf(root.slot)>0 || root.lead>0;onTriggered:root.removeBars() }
+                    Command { text:qsTr("Pausenblock hier teilen oder verbinden");enabled:root.gathers;onTriggered:root.breakRest() }
+                    Command { text:qsTr("Formzeichen entfernen");enabled:root.stateData.marks.some(m=>["volta","segno","coda","jump","place"].includes(m.kind)) || root.stateData.bars.some(b=>b.close);onTriggered:root.form("clear") }
+                    Gap {}
+                    Command { sign:"trash"; objectName:"removeBars";text:root.rangeEnd>root.slot && root.barOf(root.rangeEnd)>root.barOf(root.slot) ? qsTr("Takte entfernen"):qsTr("Takt entfernen");enabled:root.barOf(root.slot)>0 || root.lead>0;onTriggered:root.removeBars() }
                 }
             }
             Tool {
-                objectName:"lensButton"
+                objectName:"lensButton"; sign:"score"; both:true; lists:true
                 visible:root.width>=960
-                text:(root.frame.part===null ? qsTr("Partitur"):root.frame.part.parts?.length>2 ? root.fill(qsTr("%1 Instrumente"),root.frame.part.parts.length):root.frame.title)+(root.frame.written && root.frame.part===null ? qsTr(" geschrieben"):"")+"  ▴"
+                text:(root.frame.part===null ? qsTr("Partitur"):root.frame.part.parts?.length>2 ? root.fill(qsTr("%1 Instrumente"),root.frame.part.parts.length):root.frame.title)+(root.frame.written && root.frame.part===null ? qsTr(" geschrieben"):"")
                 hint:qsTr("Partitur, Auszug oder mehrere Instrumente zeigen (/partitur, /auszug Flöte + Oboe)")
                 onClicked:{lensMenu.names=root.partNames();lensMenu.open()}
-                Menu {
+                List {
                     id:lensMenu
                     objectName:"lensMenu"
                     property var names: []
                     y:-height; width:240
-                    MenuItem {text:qsTr("Partitur klingend");checkable:true;checked:root.frame.part===null && !root.frame.written;onTriggered:root.look(null,false)}
-                    MenuItem {text:qsTr("Partitur geschrieben");checkable:true;checked:root.frame.part===null && root.frame.written;onTriggered:root.look(null,true)}
-                    MenuItem {objectName:"partsItem";text:qsTr("Stimmen zeigen oder als PDF …");onTriggered:partsDialog.open()}
-                    MenuItem {
+                    Command {text:qsTr("Partitur klingend");checkable:true;checked:root.frame.part===null && !root.frame.written;onTriggered:root.look(null,false)}
+                    Command {text:qsTr("Partitur geschrieben");checkable:true;checked:root.frame.part===null && root.frame.written;onTriggered:root.look(null,true)}
+                    Command {objectName:"partsItem";text:qsTr("Stimmen zeigen oder als PDF …");onTriggered:partsDialog.open()}
+                    Command {
                         objectName:"gatherItem"
                         text:qsTr("Leere Takte zusammenfassen");checkable:true;checked:!root.restsSingle;enabled:!!root.frame.gathers
                         onTriggered:{root.restsSingle=!root.restsSingle;root.look(root.frame.part,root.frame.written)}
                     }
-                    MenuSeparator {}
+                    Gap {}
                     Instantiator {
                         model:lensMenu.names
                         onObjectAdded:(index,item)=>lensMenu.insertItem(5+index,item)
                         onObjectRemoved:(index,item)=>lensMenu.removeItem(item)
-                        delegate:MenuItem {
+                        delegate:Command {
                             required property int index
                             required property string modelData
                             text:root.fill(qsTr("Auszug %1"),modelData);checkable:true
@@ -10082,44 +10226,45 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                 }
             }
-            Tool {tag:"mixer";objectName:"mixerButton";visible:root.width>=1060 && root.shows(tag);text:qsTr("Mischer");hint:qsTr("Pegel, Panorama, Stumm und Solo (/mischer)");enabled:!root.proof;chosen:root.mixerOpen;onClicked:root.mixerOpen=!root.mixerOpen}
-            Tool {tag:"ensemble";objectName:"ensembleButton";visible:root.width>=860 && root.shows(tag);text:qsTr("Besetzung"); hint:qsTr("Instrumente hinzufügen und ordnen (/besetzung)"); enabled:!root.proof; onClicked:ensembleDialog.open()}
-            Tool {tag:"about";visible:root.shows(tag);objectName:"aboutButton";text:qsTr("Titel"); hint:qsTr("Titel, Namen, Rechte und eigene Felder (/angaben)"); enabled:!root.proof; onClicked:aboutDialog.open()}
+            Tool {tag:"ensemble";sign:"ensemble";objectName:"ensembleButton";visible:root.width>=860 && root.shows(tag);text:qsTr("Besetzung"); hint:qsTr("Instrumente hinzufügen und ordnen (/besetzung)"); enabled:!root.proof; onClicked:ensembleDialog.open()}
+            Tool {tag:"about";sign:"title";visible:root.shows(tag);objectName:"aboutButton";text:qsTr("Titel"); hint:qsTr("Titel, Namen, Rechte und eigene Felder (/angaben)"); enabled:!root.proof; onClicked:aboutDialog.open()}
             Tool {
-                text:[qsTr("Seite"),qsTr("Fokus"),qsTr("Druckprobe"),qsTr("Fortlaufend"),qsTr("Fließend")][root.viewMode]+"  ▴"; hint:qsTr("Ansicht wählen")
+                objectName:"viewButton"; sign:["page","focus","print","flow","flow"][root.viewMode]; lists:true
+                text:[qsTr("Seite"),qsTr("Fokus"),qsTr("Druckprobe"),qsTr("Fortlaufend"),qsTr("Fließend")][root.viewMode]; hint:root.fill(qsTr("Ansicht: %1"),text)
                 onClicked:views.open()
-                Menu {
+                List {
                     id:views
                     y:-height
-                    MenuItem { text:qsTr("Seite"); onTriggered:root.viewMode=0 }
-                    MenuItem { text:qsTr("Fortlaufend"); onTriggered:root.viewMode=3 }
-                    MenuItem { text:qsTr("Fließend"); onTriggered:root.viewMode=4 }
-                    MenuItem { text:qsTr("Fokus"); onTriggered:root.viewMode=1 }
-                    MenuItem { text:qsTr("Druckprobe"); onTriggered:root.viewMode=2 }
-                    MenuItem { text:qsTr("Drucken …     ⌘P"); onTriggered:printDialog.open() }
-                    Menu {
+                    Command { sign:"page"; text:qsTr("Seite"); onTriggered:root.viewMode=0 }
+                    Command { sign:"flow"; text:qsTr("Fortlaufend"); onTriggered:root.viewMode=3 }
+                    Command { sign:"flow"; text:qsTr("Fließend"); onTriggered:root.viewMode=4 }
+                    Command { sign:"focus"; text:qsTr("Fokus"); onTriggered:root.viewMode=1 }
+                    Command { sign:"eye"; text:qsTr("Druckprobe"); onTriggered:root.viewMode=2 }
+                    Command { sign:"print"; text:qsTr("Drucken …     ⌘P"); onTriggered:printDialog.open() }
+                    List {
                         objectName: "spaceMenu"
                         title: qsTr("Arbeitsbereich")
                         Repeater {
                             model: root.spaces
-                            MenuItem { required property var modelData; text:(root.isSpace(modelData) ? "✓  ":"")+qsTr(modelData.name); onTriggered:root.useSpace(modelData.name) }
+                            Command { required property var modelData; text:(root.isSpace(modelData) ? "✓  ":"")+qsTr(modelData.name); onTriggered:root.useSpace(modelData.name) }
                         }
-                        MenuSeparator {}
-                        MenuItem { text:qsTr("Jetzigen sichern …"); onTriggered:root.ask("arbeitsbereich sichern ") }
-                        MenuItem { text:qsTr("Eigenen löschen …"); enabled:root.ownSpaces.length>0; onTriggered:root.ask("arbeitsbereich löschen "+root.ownSpaces[root.ownSpaces.length-1].name) }
-                        MenuItem { text:qsTr("Werkzeugleiste anpassen …"); onTriggered:toolsDialog.open() }
+                        Gap {}
+                        Command { text:qsTr("Jetzigen sichern …"); onTriggered:root.ask("arbeitsbereich sichern ") }
+                        Command { text:qsTr("Eigenen löschen …"); enabled:root.ownSpaces.length>0; onTriggered:root.ask("arbeitsbereich löschen "+root.ownSpaces[root.ownSpaces.length-1].name) }
+                        Command { text:qsTr("Werkzeugleiste anpassen …"); onTriggered:toolsDialog.open() }
                     }
-                    MenuItem { objectName:"snipItem"; text:qsTr("Ausschnitt als Bild …     /ausschnitt"); onTriggered:root.startSnip() }
-                    MenuSeparator {}
-                    MenuItem { text:qsTr("Seiten untereinander"); checkable:true; checked:root.pagesAcross===1; enabled:!root.seamless; onTriggered:root.pagesAcross=1 }
-                    MenuItem { text:qsTr("Doppelseiten"); checkable:true; checked:root.pagesAcross===2; enabled:!root.seamless; onTriggered:root.pagesAcross=2 }
-                    MenuItem { text:qsTr("Seiten nebeneinander"); checkable:true; checked:root.pagesAcross===0; enabled:!root.seamless; onTriggered:root.pagesAcross=0 }
-                    MenuSeparator {}
-                    MenuItem { text:qsTr("Vollbild"); checkable:true; checked:root.visibility===Window.FullScreen; onTriggered:root.toggleFull() }
-                    MenuItem { objectName:"overviewItem"; text:qsTr("Seitenübersicht     ⇧⌘M"); checkable:true; checked:root.pagesOpen; enabled:!root.seamless; onTriggered:root.pagesOpen=!root.pagesOpen }
-                    MenuItem { objectName:"timeItem"; text:qsTr("Zeitachse"); checkable:true; checked:root.timeOpen; enabled:!root.proof; onTriggered:root.timeOpen=!root.timeOpen }
-                    MenuItem { objectName:"remindItem"; text:root.fill(qsTr("%1Schlüssel und Namen am Rand"),(root.remind ? "✓  ":"")); onTriggered:root.remind=!root.remind }
-                    MenuItem { objectName:"sparingItem"; text:root.fill(qsTr("%1Leere Zeilen ausblenden"),(root.sheetPage.sparing ? "✓  ":"")); enabled:root.frame.part===null; onTriggered:root.toggleSparing() }
+                    Command { sign:"camera"; objectName:"snipItem"; text:qsTr("Ausschnitt als Bild …     /ausschnitt"); onTriggered:root.startSnip() }
+                    Gap {}
+                    Command { text:qsTr("Seiten untereinander"); checkable:true; checked:root.pagesAcross===1; enabled:!root.seamless; onTriggered:root.pagesAcross=1 }
+                    Command { text:qsTr("Doppelseiten"); checkable:true; checked:root.pagesAcross===2; enabled:!root.seamless; onTriggered:root.pagesAcross=2 }
+                    Command { text:qsTr("Seiten nebeneinander"); checkable:true; checked:root.pagesAcross===0; enabled:!root.seamless; onTriggered:root.pagesAcross=0 }
+                    Gap {}
+                    Command { objectName:"animationItem"; text:qsTr("Animationen"); checkable:true; checked:!root.reduce; onTriggered:root.reduce=!root.reduce }
+                    Command { text:qsTr("Vollbild"); checkable:true; checked:root.visibility===Window.FullScreen; onTriggered:root.toggleFull() }
+                    Command { objectName:"overviewItem"; text:qsTr("Seitenübersicht     ⇧⌘M"); checkable:true; checked:root.pagesOpen; enabled:!root.seamless; onTriggered:root.pagesOpen=!root.pagesOpen }
+                    Command { objectName:"timeItem"; text:qsTr("Zeitachse"); checkable:true; checked:root.timeOpen; enabled:!root.proof; onTriggered:root.timeOpen=!root.timeOpen }
+                    Command { objectName:"remindItem"; text:root.fill(qsTr("%1Schlüssel und Namen am Rand"),(root.remind ? "✓  ":"")); onTriggered:root.remind=!root.remind }
+                    Command { objectName:"sparingItem"; text:root.fill(qsTr("%1Leere Zeilen ausblenden"),(root.sheetPage.sparing ? "✓  ":"")); enabled:root.frame.part===null; onTriggered:root.toggleSparing() }
                 }
             }
             Tool {text:"−";hint:qsTr("Verkleinern");onClicked:root.changeZoom(-0.1)}
@@ -10127,13 +10272,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 objectName:"zoomButton"
                 text:Math.round(root.zoom*100)+" %"; hint:qsTr("Zoomstufe wählen (/zoom breite)")
                 onClicked:zoomMenu.open()
-                Menu {
+                List {
                     id:zoomMenu
                     y:-height
-                    MenuItem { text:"100 %"; onTriggered:root.fit("100") }
-                    MenuItem { text:qsTr("Seitenbreite"); onTriggered:root.fit("width") }
-                    MenuItem { text:qsTr("Ganze Seite"); onTriggered:root.fit("page") }
-                    MenuItem { text:qsTr("Doppelseite"); onTriggered:root.fit("spread") }
+                    Command { text:"100 %"; onTriggered:root.fit("100") }
+                    Command { text:qsTr("Seitenbreite"); onTriggered:root.fit("width") }
+                    Command { text:qsTr("Ganze Seite"); onTriggered:root.fit("page") }
+                    Command { text:qsTr("Doppelseite"); onTriggered:root.fit("spread") }
                 }
             }
             Tool {text:"+";hint:qsTr("Vergrößern");onClicked:root.changeZoom(0.1)}

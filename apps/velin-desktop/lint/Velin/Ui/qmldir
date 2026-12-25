@@ -1,0 +1,3 @@
+module Velin.Ui
+typeinfo sketch.qmltypes
+depends QtQuick

@@ -3,6 +3,7 @@
 #include "Batch.h"
 #include "Listen.h"
 #include "PianoOutput.h"
+#include "Sketch.h"
 #include "Tongue.h"
 #include "VelinBridge.h"
 #include "Works.h"
@@ -31,6 +32,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickImageProvider>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -139,6 +141,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void ordersAndHandsOver();
     void showsTheRhythmOfTablature();
     void turnsSignsOver();
+    void drawsItsSigns();
+    void stampsEveryPaletteItem();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -4804,7 +4808,7 @@ void QtBridgeIntegrationTest::showsChosenInstruments() {
     QCOMPARE(names(), QStringLiteral("Flöte Oboe"));
     bench.shoot(QStringLiteral("pair"));
     QCOMPARE(bench.item(QStringLiteral("lensButton"))->property("text").toString(),
-             QStringLiteral("Flöte, Oboe  ▴"));
+             QStringLiteral("Flöte, Oboe"));
     // Der Ausdruck enthält nur diese beiden.
     QTemporaryDir folder;
     const auto path = folder.filePath(QStringLiteral("zwei.pdf"));
@@ -8830,6 +8834,147 @@ void QtBridgeIntegrationTest::ordersAndHandsOver() {
 }
 
 // Gitarre und Bass nur als Tabulatur: Hälse, Balken und Pausen unter den Saiten.
+void QtBridgeIntegrationTest::drawsItsSigns() {
+    VelinBridge bridge;
+    QQmlEngine engine;
+    QQmlComponent component(&engine);
+    // Ein Blatt mit allen Zeichnungen, wie Werkzeuge und Paletten sie zeigen.
+    component.setData(
+        R"(
+import QtQuick
+import Velin.Ui
+import "Signs.js" as Signs
+import "Acts.js" as Acts
+Window {
+    width: 1180; height: 900; visible: true; color: "#f8f8f8"
+    readonly property var icons: Object.keys(Signs.icons).map(n => [n, Signs.icon(n)])
+    readonly property var stamps: Acts.palettes.reduce((all, g) => all.concat(Acts.all.filter(a => a.group === g).map(a => [a.id, Signs.plan(a)])), [])
+    Flow {
+        x: 10; y: 10; width: 1160
+        Repeater {
+            model: icons
+            Item {
+                required property var modelData
+                width: 58; height: 44
+                Sketch { x: 17; y: 0; width: 24; height: 24; plan: modelData[1]; color: "#191919" }
+                Text { y: 25; width: 56; text: modelData[0]; font.pixelSize: 9; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
+            }
+        }
+        Item { width: 1160; height: 14 }
+        Repeater {
+            model: stamps
+            Item {
+                required property var modelData
+                width: 82; height: 62
+                Rectangle { width: 78; height: 46; border.color: "#dadada" }
+                Sketch { width: 78; height: 46; grid: 0; plan: modelData[1]; color: "#191919" }
+                Text { y: 46; width: 78; text: modelData[0]; font.pixelSize: 9; elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter }
+            }
+        }
+    }
+})",
+        QUrl::fromLocalFile(QStringLiteral(VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Blatt.qml")));
+    const std::unique_ptr<QObject> root(component.create());
+    auto* window = qobject_cast<QQuickWindow*>(root.get());
+    QVERIFY2(window, qPrintable(component.errorString()));
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(400);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-sheet.png"));
+    }
+    const auto check = [&](const char* list, qreal width, qreal height) {
+        QStringList bad;
+        const auto all = root->property(list).value<QJSValue>().toVariant().toList();
+        for (const auto& item : all) {
+            const auto ink = Sketch::ink(item.toList().at(1).toStringList());
+            // Ohne Vorzeichen bleiben die Notenlinien leer.
+            if (item.toList().at(0).toString() == QStringLiteral("key0"))
+                continue;
+            if (ink.isNull() || ink.width() > width || ink.height() > height)
+                bad += QStringLiteral("%1 %2×%3")
+                           .arg(item.toList().at(0).toString())
+                           .arg(ink.width())
+                           .arg(ink.height());
+        }
+        return std::pair(all.size(), bad.join(QStringLiteral(", ")));
+    };
+    // Werkzeuge bleiben in ihrem Raster, Palettenbilder in ihrer Zelle.
+    const auto [icons, badIcons] = check("icons", 24, 24);
+    QVERIFY2(icons > 90 && badIcons.isEmpty(), qPrintable(badIcons));
+    const auto [stamps, badStamps] = check("stamps", 110, 46);
+    QVERIFY2(stamps > 90 && badStamps.isEmpty(), qPrintable(badStamps));
+}
+void QtBridgeIntegrationTest::stampsEveryPaletteItem() {
+    Bench bench;
+    const int Q = 5040;
+    const auto fresh = [&] {
+        bench.send({{"op", "create"},
+                    {"count", 8},
+                    {"meter", "4/4"},
+                    {"title", "Jedes Zeichen"},
+                    {"ensemble", QJsonArray{"guitar-nylon"}}});
+        for (int i = 0; i < 32; ++i)
+            bench.send({{"op", "insert"},
+                        {"staff", 0},
+                        {"slot", i * Q},
+                        {"pitch", i % 4},
+                        {"length", -2}});
+    };
+    fresh();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    QQmlExpression list(qmlContext(window), window,
+                        QStringLiteral("JSON.stringify(Acts.palettes.map(g=>Acts.all.filter(a=>a."
+                                       "group===g)).reduce((all,g)=>all.concat(g),[]))"));
+    const auto items = QJsonDocument::fromJson(list.evaluate().toString().toUtf8()).array();
+    QVERIFY2(items.size() > 150, qPrintable(list.error().toString()));
+    // Diese brauchen etwas, das hier fehlt, und sagen es.
+    const QStringList picky{QStringLiteral("Violinschlüssel, 8 tiefer"),
+                            QStringLiteral("Arpeggio"),
+                            QStringLiteral("Hammer-on und Pull-off"),
+                            QStringLiteral("Pedalwechsel"),
+                            QStringLiteral("Natürliches Flageolett"),
+                            QStringLiteral("Auswahl in einer Zeile halten"),
+                            QStringLiteral("Tabulatur mit Rhythmus"),
+                            QStringLiteral("Tabulatur nur mit Bünden")};
+    QStringList dead;
+    for (const auto& value : items) {
+        const auto item = value.toObject();
+        fresh();
+        QQmlExpression ready(
+            qmlContext(window), window,
+            QStringLiteral("send({op:'state',since:0}); staff=0; voice=0; slot=%1; rangeEnd=-1; "
+                           "chosenPart=''; warning=''; writing=false")
+                .arg(21 * Q));
+        ready.evaluate();
+        QVERIFY2(!ready.hasError(), qPrintable(ready.error().toString()));
+        const auto before = bench.send({{"op", "state"}, {"since", 0}});
+        QQmlExpression press(
+            qmlContext(window), window,
+            QStringLiteral("stamp(%1)")
+                .arg(QString::fromUtf8(QJsonDocument(item).toJson(QJsonDocument::Compact))));
+        press.evaluate();
+        QCoreApplication::processEvents();
+        const auto after = bench.send({{"op", "state"}, {"since", 0}});
+        QQmlExpression popup(qmlContext(window), window,
+                             QStringLiteral("(()=>{const o=Overlay.overlay;return !!o && "
+                                            "o.visible && o.children.length>0})()"));
+        const bool asks = popup.evaluate().toBool();
+        const auto warning = window->property("warning").toString();
+        const auto name = item[QStringLiteral("name")].toString();
+        if (picky.contains(name) && !press.hasError() && !warning.isEmpty())
+            continue;
+        if (press.hasError() || (before == after && !asks))
+            dead += QStringLiteral("%1 [%2] %3%4")
+                        .arg(name, item[QStringLiteral("group")].toString(), warning,
+                             press.hasError() ? press.error().toString() : QString());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCoreApplication::processEvents();
+    }
+    QVERIFY2(dead.isEmpty(), qPrintable(dead.join(QLatin1Char('\n'))));
+}
 void QtBridgeIntegrationTest::turnsSignsOver() {
     Bench bench;
     const int Q = 5040;
@@ -9570,7 +9715,7 @@ void QtBridgeIntegrationTest::dropsBarRepeats() {
         QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
         QTest::qWait(50);
     };
-    const auto one = QStringLiteral("stamp-Takt und Form-Faulenzer, ein Takt");
+    const auto one = QStringLiteral("stamp-Wiederholungen-Faulenzer, ein Takt");
     QVERIFY(bench.item(one));
     // Mitten in einen leeren Takt.
     drop(one, 16 * E, 60);
@@ -9627,9 +9772,9 @@ void QtBridgeIntegrationTest::dropsBarRepeats() {
         return all;
     };
     const auto before = spans();
-    drop(QStringLiteral("stamp-Takt und Form-Faulenzer, zwei Takte"), 32 * E, 40);
+    drop(QStringLiteral("stamp-Wiederholungen-Faulenzer, zwei Takte"), 32 * E, 40);
     QCOMPARE(spans(), before + QStringList{QStringLiteral("5-6")});
-    drop(QStringLiteral("stamp-Takt und Form-Faulenzer, vier Takte"), 48 * E, 40);
+    drop(QStringLiteral("stamp-Wiederholungen-Faulenzer, vier Takte"), 48 * E, 40);
     QCOMPARE(spans(), before + (QStringList{QStringLiteral("5-6"), QStringLiteral("7-10")}));
     bench.shoot(QStringLiteral("two-four"));
     // ⌘D setzt den vierfachen dahinter fort.

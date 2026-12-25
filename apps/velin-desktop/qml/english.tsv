@@ -189,6 +189,7 @@ A phrygisch	A Phrygian
 A tempo	A tempo
 A äolisch	A Aeolian
 A-Dur	A major
+A-Dur oder fis-Moll	A major or F sharp minor
 A3 quer	A3 landscape
 A4 quer	A4 landscape
 AAC, 256 kbit/s (*.m4a)	AAC, 256 kbit/s (*.m4a)
@@ -257,6 +258,7 @@ Alle Instrumente zeigen	Show all instruments
 Alle Takte	All measures
 Alle Töne klingen wie bisher.	All pitches sound as before.
 Alle Umbrüche freigeben	Release all breaks
+Alle Zeichen dieser Gruppe zeigen	Show every sign in this group
 Alle Zeichen durchsuchen	Search all signs
 Alle Zeichen …	All signs …
 Alle Zeilen	All staves
@@ -265,6 +267,7 @@ Alle Zeilen und Stimmen des Instruments	All staves and voices of the instrument
 Alle vier Stimmen sind an dieser Stelle belegt.	All four voices are occupied at this position.
 Alle zeigen	Show all
 Alle zurücksetzen	Reset all
+Allegretto	Allegretto
 Allegro	Allegro
 Alles	Everything
 Alles     ⌘A	Everything     ⌘A
@@ -291,6 +294,7 @@ An den Anfang	To the start
 An der gewählten Note einsetzen (⌘V)	Paste at the selected note (⌘V)
 An dieser Note steht keine solche Gruppe.	There is no such group at this note.
 Andante	Andante
+Andantino	Andantino
 Andere Hand	Other hand
 Anderen Ort wählen …	Choose another place …
 Anderes Verhältnis, etwa 7:5 …	Other ratio, such as 7:5 …
@@ -304,6 +308,7 @@ Animationen	Animations
 Anlegen	Fit
 Ansicht	View
 Ansicht wählen	Choose view
+Ansicht: %1	View: %1
 Anteil	Mix
 Anteil des Tempos am Beginn. 100 % ändert nichts, leer richtet sich nach dem Wort.	Share of the starting tempo. 100 % changes nothing, empty follows the word.
 Anteil von −60 bis +12 dB wählen.	Choose a share from −60 to +12 dB.
@@ -312,6 +317,7 @@ Anzeige zurücksetzen	Reset meters
 Arabisch	Arabic
 Arbeitsbereich	Workspace
 Arbeitsbereich „%1“ gesichert.	Workspace “%1” saved.
+Arco	Arco
 Arpeggio	Arpeggio
 Artikulation	Articulation
 Artikulation und Verzierungen	Articulations and ornaments
@@ -323,6 +329,7 @@ As mixolydisch	A♭ Mixolydian
 As phrygisch	A♭ Phrygian
 As äolisch	A♭ Aeolian
 As-Dur	A♭ major
+As-Dur oder f-Moll	A flat major or F minor
 Atempause	Breath
 Atemzeichen	Breath mark
 Auch alle Takte mit Noten, Tonart und Tempo	Also every measure with its notes, key and tempo
@@ -387,6 +394,7 @@ Auswahl gegen die gleich lange Zwischenablage tauschen (⇧⌘V)	Swap the select
 Auswahl in einer Zeile halten	Keep selection in one system
 Auswahl prüfen	Check selection
 Auswahl wiederholen	Repeat selection
+Auswählen und bearbeiten (Esc)	Select and edit (Esc)
 Auswählen und verschieben	Selecting and moving
 Auszug	Part
 Auszug %1	Part %1
@@ -405,6 +413,7 @@ B phrygisch	B♭ Phrygian
 B und B♭	B and B♭
 B äolisch	B♭ Aeolian
 B-Dur	B♭ major
+B-Dur oder g-Moll	B flat major or G minor
 Balken	Beam
 Balken zur vorigen Note (/balken trennen)	Beam to the previous note (/beam break)
 Balken, die auseinander- oder zusammenlaufen (/fächer auf)	Beams that spread or close (/feather open)
@@ -414,6 +423,7 @@ Barré lösen (B)	Release barre (B)
 Bassdrum	Bass drum
 Bassdrum akustisch	Acoustic bass drum
 Bassschlüssel	Bass clef
+Bassschlüssel, 8 höher	Bass clef, 8 higher
 Bassschlüssel, 8 tiefer	Bass clef, 8 below
 Be bevorzugen	Prefer flats
 Be bevorzugen (S)	Prefer flats (S)
@@ -520,6 +530,7 @@ C mixolydisch	C Mixolydian
 C phrygisch	C Phrygian
 C äolisch	C Aeolian
 C-Dur	C major
+C-Dur oder a-Moll	C major or A minor
 Calando	Calando
 Ces Ges Des As Es B F C G D A E H Fis Cis	C♭ G♭ D♭ A♭ E♭ B♭ F C G D A E B F♯ C♯
 Ces dorisch	C♭ Dorian
@@ -530,6 +541,7 @@ Ces mixolydisch	C♭ Mixolydian
 Ces phrygisch	C♭ Phrygian
 Ces äolisch	C♭ Aeolian
 Ces-Dur	C♭ major
+Ces-Dur oder as-Moll	C flat major or A flat minor
 Chor SATB	SATB choir
 Chor und Klavier	Choir and piano
 Cis dorisch	C♯ Dorian
@@ -540,6 +552,7 @@ Cis mixolydisch	C♯ Mixolydian
 Cis phrygisch	C♯ Phrygian
 Cis äolisch	C♯ Aeolian
 Cis-Dur	C♯ major
+Cis-Dur oder ais-Moll	C sharp major or A sharp minor
 Coda	Coda
 Conga gedämpft	Muted conga
 Conga hoch	High conga
@@ -559,6 +572,7 @@ D mixolydisch	D Mixolydian
 D phrygisch	D Phrygian
 D äolisch	D Aeolian
 D-Dur	D major
+D-Dur oder h-Moll	D major or B minor
 D.C. al Coda	D.C. al Coda
 D.C. al Fine	D.C. al Fine
 D.S. al Coda	D.S. al Coda
@@ -685,6 +699,7 @@ Des mixolydisch	D♭ Mixolydian
 Des phrygisch	D♭ Phrygian
 Des äolisch	D♭ Aeolian
 Des-Dur	D♭ major
+Des-Dur oder b-Moll	D flat major or B flat minor
 Dezime darunter	Tenth below
 Dezime darüber	Tenth above
 Die %1 enthält mehrere Töne. Lösche sie zuerst.	The %1 contains several pitches. Delete them first.
@@ -921,6 +936,8 @@ Doppelseiten	Spreads
 Doppelstrich	Double barline
 Doppelt	Double
 Doppelt einsetzen	Paste doubled
+Doppelt erhöhen	Double sharp
+Doppelt erniedrigen	Double flat
 Doppelte Punktierung (⇧.)	Double dot (⇧.)
 Doppeltes Tempo, längere Notenwerte	Double tempo, longer note values
 Dort liegt schon die nächste Linie.	The next line is already there.
@@ -930,6 +947,7 @@ Dort steht schon eine Dynamik. Lösche sie zuerst.	There is already a dynamic th
 Dort wegnehmen	Take it away there
 Drei Takte vorzählen	Count in three measures
 Dreieck	Triangle
+Dritte Klammer	Third ending
 Drop D	Drop D
 Drucken	Print
 Drucken   ·   %1	Print   ·   %1
@@ -938,6 +956,7 @@ Drucken …     ⌘P	Print …     ⌘P
 Druckprobe	Print preview
 Druckprobe   ·   A4   ·   Doppelklick auf eine Note zum Bearbeiten	Print preview   ·   A4   ·   Double-click a note to edit
 Dunkel	Dark
+Dunkle Oberfläche	Dark interface
 Duole	Duplet
 Duplizieren	Duplicate
 Dur	Major
@@ -956,6 +975,7 @@ E mixolydisch	E Mixolydian
 E phrygisch	E Phrygian
 E äolisch	E Aeolian
 E-Dur	E major
+E-Dur oder cis-Moll	E major or C sharp minor
 Eckige Klammer	Square bracket
 Eckige Klammer vor dem Akkord (/akkordklammer)	Bracket before the chord (/chord bracket)
 Effekt für 	Effect for 
@@ -1136,6 +1156,7 @@ Es mixolydisch	E♭ Mixolydian
 Es phrygisch	E♭ Phrygian
 Es äolisch	E♭ Aeolian
 Es-Dur	E♭ major
+Es-Dur oder c-Moll	E flat major or C minor
 Esc bricht ab.	Esc cancels.
 Etwa Werkverzeichnis oder Anlass	Such as catalogue number or occasion
 Etwa für zwei Tonarten am Klavier	For example two keys at the piano
@@ -1155,6 +1176,7 @@ F äolisch	F Aeolian
 F#3 oder Bb3	F#3 or Bb3
 F#3 oder Bb5	F#3 or Bb5
 F-Dur	F major
+F-Dur oder d-Moll	F major or D minor
 FLAC, 16 Bit (*.flac)	FLAC, 16-bit (*.flac)
 FLAC, 24 Bit (*.flac)	FLAC, 24-bit (*.flac)
 Fallend	Falling
@@ -1186,6 +1208,7 @@ Fes äolisch	F♭ Aeolian
 Fes-Dur	F♭ major
 Festes Intervall	Fixed interval
 Fett (⌘B), auch **so**	Bold (⌘B), or **like this**
+Filter	Filter
 Filter  ▾	Filter  ▾
 Filter: ohne %1  ▾	Filter: without %1  ▾
 Fine	Fine
@@ -1201,6 +1224,7 @@ Fis mixolydisch	F♯ Mixolydian
 Fis phrygisch	F♯ Phrygian
 Fis äolisch	F♯ Aeolian
 Fis-Dur	F♯ major
+Fis-Dur oder dis-Moll	F sharp major or D sharp minor
 Fis3 oder B3	F#3 or Bb3
 Fis3 oder B5	F#3 or Bb5
 Flageolett	Harmonic
@@ -1241,6 +1265,7 @@ G mixolydisch	G Mixolydian
 G phrygisch	G Phrygian
 G äolisch	G Aeolian
 G-Dur	G major
+G-Dur oder e-Moll	G major or E minor
 Gabel	Hairpin
 Ganze	Whole note
 Ganze (7)	Whole note (7)
@@ -1261,6 +1286,8 @@ Gemischte Nenner werden in der Klavieransicht noch nicht unterstützt.	Mixed den
 Genau	Exact
 Generalbass	Figured bass
 Gepunktet	Dotted
+Gepunkteter Taktstrich	Dotted barline
+Gerade Achtel	Straight eighths
 Gerade Seiten	Even pages
 Ges dorisch	G♭ Dorian
 Ges ionisch	G♭ Ionian
@@ -1270,6 +1297,7 @@ Ges mixolydisch	G♭ Mixolydian
 Ges phrygisch	G♭ Phrygian
 Ges äolisch	G♭ Aeolian
 Ges-Dur	G♭ major
+Ges-Dur oder es-Moll	G flat major or E flat minor
 Gesang	Voices
 Gesang und Klavier	Voice and piano
 Gestrichelt	Dashed
@@ -1301,6 +1329,7 @@ Gleiche Rhythmen zu Akkorden vereinen	Merge equal rhythms into chords
 Gleichstufig	Equal
 Glissando	Glissando
 Grafikobjekte	Graphic objects
+Grave	Grave
 Griff %1	Shape %1
 Griff als Text, etwa x32010	Shape as text, such as x32010
 Griffbild	Chord diagram
@@ -1348,6 +1377,7 @@ H phrygisch	B Phrygian
 H und B	H and B
 H äolisch	B Aeolian
 H-Dur	B major
+H-Dur oder gis-Moll	B major or G sharp minor
 Haken	Hook
 Haken zur Zeile	Hook towards the staff
 Halb	Halve
@@ -1376,6 +1406,7 @@ Handsatz aus R und L angeben, etwa handsatz R L R R.	Give the sticking with R an
 Harfenpedale	Harp pedals
 Hell	Light
 Hell oder dunkel	Light or dark
+Helle Oberfläche	Light interface
 Hi-Hat Fuß	Hi-hat pedal
 Hi-Hat geschlossen	Hi-hat closed
 Hi-Hat offen	Hi-hat open
@@ -1636,6 +1667,8 @@ Laissez vibrer, der Ton klingt aus	Laissez vibrer, let ring
 Langer Vorschlag	Long grace note
 Langer Vorschlag, eigene Töne mit /vorschlag lang e	Long grace note, your own pitches with /long grace e
 Langsamer werden, mit Linie bis zum Ende der Auswahl	Slow down, with a line to the end of the selection
+Larghetto	Larghetto
+Largo	Largo
 Lass das Zeichen auf einer Note oder Pause los.	Drop the sign on a note or rest.
 Lass den Faulenzer auf einem Takt los.	Drop the measure repeat on a measure.
 Lassen	Leave
@@ -1644,11 +1677,13 @@ Leere Takte im Auszug zusammenfassen	Combine empty measures in part
 Leere Takte zusammenfassen	Combine empty measures
 Leeres neues Fenster   ⇧⌘N	New empty window   ⇧⌘N
 Leertaste spielt ab der gewählten Note, noch einmal hält an. ⌥ Leertaste spielt dort weiter, wo die Pause begann.	Space plays from the selected note, once more pauses. ⌥ Space continues where the pause began.
+Legato	Legato
 Legatobogen	Slur
 Legatobogen zur nächsten Note oder über die Auswahl	Slur to the next note or over the selection
 Leicht fallend	Slightly falling
 Leicht steigend	Slightly rising
 Leitereigenen Ton ergänzen (/terz, /quarte darunter)	Add a diatonic pitch (/third, /fourth below)
+Lento	Lento
 Letter	Letter
 Letter quer	Letter landscape
 Letzte Änderung zurücknehmen	Take back the last change
@@ -1703,6 +1738,7 @@ Marcato (⇧O)	Marcato (⇧O)
 Marke	Mark
 Marken	Marks
 Maschinensteuerung (MMC) folgen	Follow machine control (MMC)
+Mehr	More
 Mehr Raum (⌥ mit Pfeiltasten)	More space (⌥ with arrow keys)
 Mehr Spalten	More columns
 Mehr Takte zeigen	Show more measures
@@ -1726,8 +1762,10 @@ Mischen	Mixing
 Mischer	Mixer
 Mischer andocken	Dock mixer
 Mischer in eigenem Fenster	Mixer in its own window
+Mischer mit Pegel, Panorama, Stumm und Solo (/mischer)	Mixer with levels, pan, mute and solo (/mixer)
 Mischer schließen (/mischer)	Close mixer (/mixer)
 Mischer — %1	Mixer — %1
+Mit Dämpfer	Muted
 Mit Musik	With music
 Mit N beginnst du zu schreiben. Ziffern sind Bünde.	Press N to start writing. Digits are frets.
 Mit Rhythmus	With rhythm
@@ -1748,6 +1786,7 @@ Mitte	Center
 Mitteltönig	Meantone
 Mitten	Mid
 Mittenlage	Mid frequency
+Moderato	Moderato
 Moll	Minor
 Mordent	Mordent
 MuseScore (*.mscz)	MuseScore (*.mscz)
@@ -1868,6 +1907,7 @@ Nur Tonhöhe ändern	Change pitch only
 Nur Zeichen eines Auszugs folgen der Partitur.	Only signs of a part follow the score.
 Nur Zeichen übertragen	Transfer signs only
 Nur beim Bearbeiten blass sichtbar, klingt weiter (/ausblenden)	Pale and visible only while editing, keeps sounding (/hide)
+Nur das Wichtigste zeigen	Show only the essentials
 Nur die Vorzeichnung ändern	Change the key signature only
 Nur die leise Seite einer Gabel endet im Nichts.	Only the soft side of a hairpin ends in nothing.
 Nur diese Notenzeile, etwa die linke Hand (/zeile p)	Only this staff, such as the left hand (/staff only p)
@@ -1888,6 +1928,7 @@ Offen G	Open G
 Ohne Auftakt	No pickup
 Ohne Bild	No picture
 Ohne Druck bleibt der Text blass am Bildschirm	When not printed, the text stays pale on screen
+Ohne Dämpfer	Without mute
 Ohne Fenster: velin --extension velin.verdoppeln:oben --export neu.velin alt.velin	Without a window: velin --extension velin.verdoppeln:oben --export new.velin old.velin
 Ohne Hals	No stem
 Ohne Kopf	No head
@@ -1971,9 +2012,12 @@ Pfeil	Arrow
 Pianissimo	Pianissimo
 Pianissimo possibile	Pianissimo possibile
 Piano	Piano
+Pizzicato	Pizzicato
 Platz	Place
 Portamento	Portamento
 Praller	Short trill
+Prestissimo	Prestissimo
+Presto	Presto
 Prime	Unison
 Probenmarke	Rehearsal mark
 Probenmarke am Taktanfang	Rehearsal mark at the start of the measure
@@ -2228,6 +2272,7 @@ Stufen und Funktionen unter dem System, Leertaste zum nächsten Schlag (/analyse
 Stufenlos zur nächsten Note (/portamento)	Continuously to the next note (/portamento)
 Suchen	Find
 Summe	Master
+Swing	Swing
 Swing von 50 bis 80 % oder 2/3 wählen, etwa swing 16 55.	Choose swing from 50 to 80 % or 2/3, such as swing 16 55.
 Symbol	Symbol
 Symbol …	Symbol …
@@ -2254,6 +2299,21 @@ Takt ohne Zahl	Uncounted measure
 Takt und Form	Measure and form
 Taktart	Time signature
 Taktart   ·   %1	Time signature   ·   %1
+Taktart 12/8	Time signature 12/8
+Taktart 2/2	Time signature 2/2
+Taktart 2/4	Time signature 2/4
+Taktart 3/2	Time signature 3/2
+Taktart 3/4	Time signature 3/4
+Taktart 3/8	Time signature 3/8
+Taktart 4/4	Time signature 4/4
+Taktart 5/4	Time signature 5/4
+Taktart 5/8	Time signature 5/8
+Taktart 6/4	Time signature 6/4
+Taktart 6/8	Time signature 6/8
+Taktart 7/8	Time signature 7/8
+Taktart 9/8	Time signature 9/8
+Taktart C	Time signature C
+Taktart alla breve	Time signature cut time
 Taktart in Zahlen	Time signature in numbers
 Taktart in diesem Instrument drucken. Das Metrum bleibt für alle gleich.	Time signature printed for this instrument. The meter stays the same for all.
 Taktart und Zählgruppen	Time signature and beat groups
@@ -2268,6 +2328,7 @@ Takte auf mehrere Zeilen verteilen (/verteilen)	Spread measures over several sta
 Takte breiter zeigen	Show wider measures
 Takte davor wiederholen	Repeat measures before
 Takte einfügen oder entfernen	Insert or remove measures
+Takte einfügen, entfernen und gestalten	Insert, remove and shape measures
 Takte entfernen	Remove measures
 Takte leeren, Pause bleibt	Clear measures, rest remains
 Takte und Taktarten	Measures and time signatures
@@ -2300,6 +2361,7 @@ Teilungen in dritter Ebene	Third-level tuplets
 Tempo	Tempo
 Tempo als ganze Zahl eingeben.	Enter the tempo as a whole number.
 Tempo am Ende	Tempo at the end
+Tempo primo	Tempo primo
 Tempo von 1 bis 1000 wählen.	Choose a tempo from 1 to 1000.
 Tempo übernehmen	Use tempo
 Tempo, Systemtexte und Probenmarken auch über diesem Instrument	Tempo, system texts and rehearsal marks above this instrument too
@@ -2416,6 +2478,7 @@ Ungültige Auswahl	Invalid selection
 Unlesbare Noten	Unreadable notes
 Unlesbare Sicherung	Unreadable backup
 Unsichtbar	Invisible
+Unsichtbarer Taktstrich	Invisible barline
 Unten rechts wechselst du zwischen Partitur und Auszug. Beide zeigen dieselben Noten, jede Änderung gilt für beide.	At the bottom right you switch between score and part. Both show the same notes, every change applies to both.
 Unter Eigenschaften steht die Wirkung in Prozent, ebenso die Dauer einer Fermate und die Sekunden eines Atemzeichens.	Properties shows the effect in percent, as well as the length of a fermata and the seconds of a breath mark.
 Unter Voreinstellungen, Tasten belegst du jeden Befehl neu. Eine vergebene Taste wird vorher genannt.	Under Preferences, Shortcuts you can assign a new key to any command. A key already in use is named beforehand.
@@ -2475,6 +2538,7 @@ Violett	Purple
 Violinschlüssel	Treble clef
 Violinschlüssel, 8 höher	Treble clef, 8 above
 Violinschlüssel, 8 tiefer	Treble clef, 8 below
+Vivace	Vivace
 Vollbild	Full screen
 Volle Namen	Full names
 Von %1 auf %2 Viertel je Minute	From %1 to %2 quarter notes per minute
@@ -2509,6 +2573,9 @@ Vorschläge	Grace notes
 Vorschläge und seltene Zeichen	Grace notes and rare signs
 Vorzeichen	Accidental
 Vorzeichen %1	Accidentals %1
+Vorzeichen ausblenden	Hide accidental
+Vorzeichen immer zeigen	Always show accidental
+Vorzeichen in Klammern	Accidental in parentheses
 Vorzeichen zeigen, klammern oder ausblenden (/vorzeichen klammer)	Show, bracket or hide accidentals (/accidental bracket)
 Vorzeichen, Oktave, Artikulation und Dynamik stehen vor der Note, Punkt, Intervalle, Bögen und Fermate dahinter.	Accidental, octave, articulation and dynamics come before the note, dot, intervals, slurs and fermata after it.
 Vorzeichnung	Key signature
@@ -2530,6 +2597,7 @@ Weitere Sätze der MEI-Datei	Further movements of the MEI file
 Weitere Zeichen	Other signs
 Weitergeben	Passing on
 Wellenlinien	Wavy lines
+Weniger	Less
 Weniger Raum (⌥ mit Pfeiltasten)	Less space (⌥ with arrow keys)
 Weniger Spalten	Fewer columns
 Werckmeister III	Werckmeister III
@@ -2557,6 +2625,7 @@ Wiederholen lassen sich ein, zwei oder vier Takte.	One, two or four measures can
 Wiederholt den Takt davor.	Repeats the measure before.
 Wiederholt die %1 Takte davor.	Repeats the %1 measures before.
 Wiederholung	Feedback
+Wiederholungen	Repeats and jumps
 Wiederholungen oder Sprünge	Repeats or jumps
 Wiederholungen spielen	Play repeats
 Wiederholungen und Sprünge	Repeats and jumps
@@ -2642,6 +2711,7 @@ Zeichen suchen, ⏎ nimmt das erste	Find a sign, ⏎ takes the first
 Zeichen und Texte	Signs and texts
 Zeichen würde hinter dem letzten Einsatz des Takts liegen.	The sign would be after the last entry of the measure.
 Zeichen über leeren Takten	Signs above empty measures
+Zeichen, Ausdruck oder Befehl eingeben (/)	Enter a sign, expression or command (/)
 Zeichen, die sich widersprechen	Contradictory signs
 Zeigen	Show
 Zeigt	Shows
@@ -2718,6 +2788,7 @@ Zusammen zeigen	Show together
 Zusammenfassen	Reduce
 Zusammenfassen …	Reduce …
 Zwei Oktaven höher	Two octaves up
+Zwei Oktaven tiefer	Two octaves lower
 Zwei Punkte	Two dots
 Zwei Punkte (⇧.)	Two dots (⇧.)
 Zwei Schläge auf demselben Platz	Two drums at the same place

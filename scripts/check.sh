@@ -56,7 +56,7 @@ section "C++-Static-Analyzer"
 python3 scripts/analyze-cpp.py --build-dir build/macos-debug
 
 section "QML-Lint"
-QML_LINT_OUTPUT="$("${QT_ROOT}/bin/qmllint" apps/velin-desktop/qml/Main.qml 2>&1)"
+QML_LINT_OUTPUT="$("${QT_ROOT}/bin/qmllint" -I apps/velin-desktop/lint apps/velin-desktop/qml/Main.qml 2>&1)"
 if [[ -n "${QML_LINT_OUTPUT}" ]]; then
     printf '%s\n' "${QML_LINT_OUTPUT}" >&2
     echo "qmllint meldet Befunde." >&2

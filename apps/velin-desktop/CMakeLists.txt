@@ -17,6 +17,8 @@ add_library(velin_qt_bridge STATIC
     src/Works.h
     src/Halo.cpp
     src/Lead.cpp
+    src/Sketch.cpp
+    src/Sketch.h
     src/ScorePage.cpp
     src/ScorePage.h
     src/PianoOutput.cpp
@@ -64,6 +66,7 @@ qt_add_qml_module(velin_desktop
     QML_FILES
         qml/Main.qml
         qml/Acts.js
+        qml/Signs.js
         qml/Braille.js
     NO_CACHEGEN
     NO_GENERATE_QMLDIR

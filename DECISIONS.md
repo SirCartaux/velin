@@ -999,6 +999,14 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - `crates/velin-command/reference.tsv` nennt zu jeder der 274 Referenzaktionen den Befehl, die Taste oder die Begründung. Offen ist nur das Hundertachtundzwanzigstel, weil das Raster beim Vierundsechzigstel endet.
 - Dynamik einer einzelnen Zeile oder Stimme geht mit ihrer Zeile nach MusicXML, gilt nach dem Einlesen aber für das ganze Instrument.
 
+## DEC-0120 · Eine gezeichnete Oberfläche
+
+- **Entscheidung:** Alle Werkzeuge außerhalb der Partitur tragen eigene Zeichnungen aus einer Quelle, `Signs.js`. `Sketch` malt sie mit Strichen, Flächen, Bravura und Source Serif. Palettenzellen zeigen das spätere Notenbild.
+- **Vereinfacht:** Neu, Öffnen, Speichern, Export und die Schritte zurück stehen links, der Ton in der Mitte, die Leisten rechts. Vorhören liegt im Menü des Metronoms, Animationen im Menü der Ansicht. Kein Befehl entfällt.
+- **Warum:** Wörter kosteten Breite und ließen die Leisten unruhig wirken. Namen bleiben im Hinweis, für die Sprachausgabe und in der Suche.
+- **Geprüft:** `drawsItsSigns` misst jede Zeichnung, `stampsEveryPaletteItem` löst jeden Paletteneintrag aus. Sieben Einträge brauchen einen Akkord, ein Pedal, eine Tabulatur oder Ähnliches und nennen den Grund.
+- **Zeichnungen:** Eigene Arbeit, keine übernommenen Symbole.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -46,7 +46,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | ⌘C, Ziel anklicken, ⌘V | Noten und Pausen mit ihren Abständen in einen freien Bereich einer Hand kopieren |
 | R | Auswahl direkt dahinter wiederholen. Erneut drücken wiederholt die Kopie. |
 | Ausschneiden, verschieben, Bereich löschen | ⌘X, Auswahl ziehen oder ⌥ mit Pfeiltasten (↑ ↓ wechselt die Hand), Entf |
-| „C-Dur“ in der Werkzeugleiste, Doppelklick auf die Vorzeichnung oder `/d-dur`, `/tonart` | Tonart ab einem Takt ändern. ↑ ↓ wandert im Quintenzirkel. „Klang bleibt“ ändert nur die Vorzeichnung, „Noten mitnehmen“ transponiert beide Hände in die neue Tonart. |
+| Vorzeichnung in der Werkzeugleiste, Doppelklick auf die Vorzeichnung oder `/d-dur`, `/tonart` | Tonart ab einem Takt ändern. ↑ ↓ wandert im Quintenzirkel. „Klang bleibt“ ändert nur die Vorzeichnung, „Noten mitnehmen“ transponiert beide Hände in die neue Tonart. |
 | ⇧⌘T, „Transponieren“ oder `/transponieren` | Akkord oder Bereich einer Hand versetzen. Im Dialog: ↑ ↓ Richtung, 1 bis 8 Intervall, ← → Qualität, T Tonstufen, S Schreibweise. Eingabe übernimmt, Esc verwirft. |
 | Eigenschaften → Zwischenablage | Halb oder doppelt so lange einsetzen. Der Zielbereich muss frei sein und kein Wert darf kürzer als eine Vierundsechzigstel werden. |
 | Rückschritt | Kopf entfernen, letzten Kopf in Pause verwandeln oder Pause löschen |
@@ -170,7 +170,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Zwei Noten verschiedener Zeilen oder Stimmen wählen, dann `S` oder „Legatobogen“ | Bogen über Zeilen und Stimmen eines Instruments, noch einmal entfernt ihn. |
 | `/ambitus` | Tiefster und höchster Ton je Instrument, in der Auswahl oder im ganzen Stück. |
 | „Paletten“ oben rechts, `⇧⌘P` | Leiste mit allen Zeichen. Klick wirkt auf die Auswahl, Ziehen auf die Note oder Pause unter dem Zeiger. Die Suche oben findet auch seltene Zeichen. |
-| „Neue Palette“, „Eigenes Zeichen“ | Eigene Sammlungen mit eigener Reihenfolge. Ein eigenes Zeichen ist jede Eingabe, die das Befehlsfeld versteht. Rechtsklick nimmt ein Zeichen auf oder ordnet es. |
+| „+ Palette“, „+ Zeichen“ unten in der Leiste | Eigene Sammlungen mit eigener Reihenfolge. Ein eigenes Zeichen ist jede Eingabe, die das Befehlsfeld versteht. Rechtsklick nimmt ein Zeichen auf oder ordnet es. |
 | `/` und ein Name, `↓` | Findet jeden Befehl der App, auch aus ausgeblendeten Werkzeugen. |
 | `/tasten` oder Einstellungen → „Tasten“ | Jede Taste neu belegen. Eine vergebene Taste wird gemeldet, bevor etwas geändert wird. Export und Import als Datei. |
 | Rechtsklick auf ein Werkzeug, `/werkzeuge` | Werkzeuge aus- und einblenden. |
@@ -224,7 +224,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Blasser Klangname im Mischer | Die Klangdatei fehlt. Der Zug spielt mit dem Klang von Vélin weiter, beim Start steht ein Hinweis unten. |
 | Exportieren → „MuseScore (*.mscz)“ oder „unkomprimiert (*.mscx)“ | Ein Stück zur Weiterarbeit in MuseScore 4. Bilder an Noten, Papierformat und Notengröße gehen mit. Auszüge bildet MuseScore selbst. |
 | Besetzung mit mehr als 16 Zeilen | Die Noten der Partitur werden von selbst kleiner, Auszüge behalten die gewöhnliche Größe. Unter „Seite“ lässt sich beides ändern. |
-| Klick auf eine Note | Sie klingt schon beim Drücken, im Akkord nur der gewählte Ton. „Vorhören“ oben schaltet das ab. |
+| Klick auf eine Note | Sie klingt schon beim Drücken, im Akkord nur der gewählte Ton. Im Menü am Metronom lässt sich das abschalten. |
 | Zwei gleiche Töne im Akkord | Gewählt ist immer nur ein Kopf. Er wandert mit den Pfeiltasten durch den anderen hindurch. Ein Klick trifft jeden einzeln, Tab geht zum nächsten. |
 | Griffe am Pedal | Ein gewähltes Pedal, eine Oktavlinie oder eine freie Linie hat wie Gabeln an beiden Enden einen Griff zum Ziehen. An einem Pedalwechsel wandert die Kerbe für beide Pedale. |
 | Jedes Zeichen, ⌘C, Noten wählen, ⌘V | Kopiert einzelne Zeichen: Arpeggio, Gabel, rit., Pedal, Dynamik, Bogen, Triller, Fingersatz und die übrigen. An mehreren gewählten Noten steht das Zeichen danach an jeder, Gabeln und Linien dehnen sich über den Bereich. Mit ⌘-Klick gehen mehrere Zeichen zusammen. ⌘X schneidet aus. |
@@ -261,6 +261,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | ⌘← und ⌘→, Pos1 und Ende, mit ⌘ an den Anfang und das Ende | Springt taktweise, zeilenweise oder durch das ganze Stück, mit ⇧ wird dabei ausgewählt. |
 | ⌘+, ⌘− und ⌘0 | Größer, kleiner und Originalgröße. |
 | Rechtsklick auf das Blatt | Ausschneiden, Kopieren, Einsetzen, Duplizieren, Umkehren, Löschen, Eigenschaften. |
+| Symbole statt Wörter | Jedes Werkzeug trägt ein kleines Zeichen. Name und Taste erscheinen beim Zeigen. In Menüs steht das Zeichen links und die Taste rechts. |
+| Paletten im Raster | Jede Zelle zeigt, was entsteht: Schlüssel, Tonarten und Taktarten auf Notenlinien, Tempo, Dynamik, Linien und Sprünge wie im Druck. „Mehr“ öffnet die ganze Gruppe, das Dreieck klappt sie zu. |
+| Tonart oder Taktart aus der Palette | Gilt sofort, bei einer Auswahl für sie, sonst bis zum nächsten Wechsel. Passt der Inhalt nicht in die neue Taktart, fragt das Fenster nach. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
