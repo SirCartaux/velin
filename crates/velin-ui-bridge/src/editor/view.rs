@@ -790,7 +790,8 @@ impl Editor {
                     match strung {
                         Some((rhythm, places)) => {
                             entry.rule = rules::here(staff, bar);
-                            fret::dress(&mut entry, &places, rhythm, &harmonics, coupled);
+                            let dead = look::crossed(e);
+                            fret::dress(&mut entry, &places, rhythm, &harmonics, &dead, coupled);
                             look::strike(e, &mut entry);
                         }
                         None => {

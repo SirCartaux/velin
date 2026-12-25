@@ -36,6 +36,7 @@ const doing = [
     ["erase", "Löschen", "Bearbeiten", ""],
     ["transpose", "Transponieren", "Bearbeiten", "Ctrl+Shift+T"],
     ["flip", "Hals, Gabel oder Bogen umkehren", "Bearbeiten", "X"],
+    ["muffle", "Saiten gedämpft anschlagen", "Bearbeiten", "Shift+X"],
     ["respell", "Enharmonisch umschreiben", "Bearbeiten", "J"],
     ["ton allein höher", "Gehaltenen Ton allein höher", "Bearbeiten", "", "ton allein höher"],
     ["ton allein tiefer", "Gehaltenen Ton allein tiefer", "Bearbeiten", "", "ton allein tiefer"],

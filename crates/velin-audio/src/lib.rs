@@ -274,10 +274,14 @@ struct Stock {
     seats: Vec<Seat>,
 }
 /// Techniques with a recording, everything else belongs to another bank.
+/// Frames of a muted string on banks without a sound for it.
+const DEAD: u64 = 2400;
 fn plays(seat: &Seat, note: &Note) -> bool {
     let own = match note.color.program {
         None => true,
         Some(44 | 45) => !seat.blown,
+        // Mit dem Handballen gedämpft spielt die eigene Gitarre selbst.
+        Some(28) => seat.picked,
         Some(59) => seat.blown,
         _ => false,
     };
@@ -344,7 +348,8 @@ impl Player {
         let seats = sounds.seats;
         let mut turns = vec![0; seats.len()];
         let mut queue = Vec::with_capacity(timeline.notes.len() + timeline.clicks.len());
-        for note in std::mem::take(&mut timeline.notes) {
+        let strokes = strings::strokes(&timeline.notes, &seats);
+        for (note, stroke) in std::mem::take(&mut timeline.notes).into_iter().zip(strokes) {
             let offset = sounds.tuning[usize::from(note.midi % 12)];
             let frequency = 440. * 2f64.powf((f64::from(note.midi) + offset - 69.) / 12.);
             let (ds, dc) = (TAU * frequency / f64::from(RATE)).sin_cos();
@@ -361,20 +366,25 @@ impl Player {
                     gain: STRINGS,
                     strip,
                     bank: at.try_into().unwrap_or(u8::MAX),
-                    dull: if strings::damped(&note) && !seat.mutes() {
+                    dull: if strings::damped(&note) && !seat.mutes() && !seat.picked {
                         MUTE
                     } else {
                         0.
                     },
                     ..Voice::default()
                 };
-                seat.parts(&note, offset, timeline.lead, turns[at], &mut |part| {
+                let mut emit = |part: strings::Part| {
                     queue.push(Voice {
                         start: part.start,
                         bowed: Some(part.tone),
                         ..voice
                     });
-                });
+                };
+                if seat.picked {
+                    seat.pluck(&note, offset, stroke, &mut emit);
+                } else {
+                    seat.parts(&note, offset, timeline.lead, turns[at], &mut emit);
+                }
             }
             if played {
                 continue;
@@ -387,6 +397,9 @@ impl Player {
             let offset = if drums { 0. } else { offset };
             let hold = if note.rings {
                 u64::MAX
+            } else if note.pick.dead {
+                // Ohne eigene Aufnahme bleibt ein sehr kurzer Ton.
+                DEAD
             } else {
                 note.end.saturating_sub(note.start)
             };
@@ -559,6 +572,7 @@ impl Player {
                 bend: None,
                 color: velin_playback::Color::default(),
                 bow: velin_playback::Bow::default(),
+                pick: velin_playback::Pick::default(),
             };
             seat.parts(&note, offset, self.frame, self.next, &mut |part| {
                 self.admit(Voice {
@@ -765,6 +779,7 @@ mod tests {
             bend: None,
             color: velin_playback::Color::default(),
             bow: velin_playback::Bow::default(),
+            pick: velin_playback::Pick::default(),
         };
         Timeline {
             points: vec![velin_playback::Point::default(); 2],
@@ -879,6 +894,7 @@ mod tests {
                     bend: None,
                     color: velin_playback::Color::default(),
                     bow: velin_playback::Bow::default(),
+                    pick: velin_playback::Pick::default(),
                 }],
                 end: 6200,
                 ..Timeline::default()

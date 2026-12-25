@@ -383,6 +383,9 @@ enum Request {
     /// Diese Tasten erklingen beim nächsten Vorhören.
     Audition {
         midi: Vec<u8>,
+        /// Ihre Saiten ab der höchsten, für einen Griff.
+        #[serde(default)]
+        strings: Vec<u8>,
     },
     /// Voreinstellungen, die der Kern kennen muss.
     Prefer {
@@ -657,7 +660,8 @@ pub(crate) struct Editor {
     /// Stand nach der letzten Fassung einer laufenden Aufnahme.
     taken: Option<u64>,
     /// Gespielte Tasten für das nächste Vorhören.
-    audition: RefCell<Vec<u8>>,
+    /// Tasten mit ihrer Saite, 0 ohne.
+    audition: RefCell<Vec<(u8, u8)>>,
     unfold: rests::Unfold,
     /// Pult des zuletzt gestarteten Spielers.
     desk: RefCell<Arc<velin_audio::Desk>>,
@@ -1302,8 +1306,10 @@ impl Editor {
                 Value::Null
             }
             // Vorhören ändert nichts, die Antwort bleibt klein.
-            Request::Audition { midi } => {
-                self.audition.replace(midi);
+            Request::Audition { midi, strings } => {
+                let strings = strings.into_iter().chain(std::iter::repeat(0));
+                self.audition
+                    .replace(midi.into_iter().zip(strings).collect());
                 json!({"quiet": true})
             }
             Request::Instruments => ensemble::list(self.session.document(), &self.lens),
@@ -1441,7 +1447,7 @@ pub(crate) struct Order {
     speed: f64,
     /// Zeile, aus der nur ein Einsatz klingt.
     preview: Option<usize>,
-    keys: Vec<u8>,
+    keys: Vec<(u8, u8)>,
     transport: Transport,
     linear: bool,
     export: bool,

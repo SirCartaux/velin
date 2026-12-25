@@ -121,6 +121,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void writesTablatureAndStaffLines();
     void playsGuitarTechniques();
     void drawsGrips();
+    void choosesGripsForSymbols();
     void picksAndDragsHeads();
     void freesHeldHeads();
     void warnsBeforeJumps();
@@ -7415,6 +7416,95 @@ void QtBridgeIntegrationTest::playsGuitarTechniques() {
     bench.shoot(QStringLiteral("dark"));
 }
 
+/// Griffe eines Akkordsymbols in den Eigenschaften und gedämpfte Schläge.
+void QtBridgeIntegrationTest::choosesGripsForSymbols() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1440, 900);
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "4/4"},
+                {"title", "Rhythmusgitarre"},
+                {"ensemble", QJsonArray{"electric-guitar"}}});
+    const int whole = 20160;
+    const char* chords[] = {"C", "F", "C", "Am7"};
+    for (int bar = 0; bar < 4; ++bar) {
+        bench.send({{"op", "text"},
+                    {"kind", "chord"},
+                    {"staff", 0},
+                    {"slot", bar * whole},
+                    {"text", QString::fromUtf8(chords[bar])}});
+        for (int beat = 0; beat < 4; ++beat)
+            bench.send({{"op", "strum"},
+                        {"staff", 0},
+                        {"slot", bar * whole + beat * whole / 4},
+                        {"length", -2}});
+    }
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 0);
+    window->setProperty("propertiesOpen", true);
+    QTest::qWait(150);
+    const auto marks = [&](const char* kind) {
+        QJsonArray all;
+        for (const auto& mark : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray())
+            if (mark[QStringLiteral("kind")].toString() == QLatin1String(kind))
+                all.append(mark);
+        return all;
+    };
+    const auto held = [&](int index) {
+        return marks("chord")[index][QStringLiteral("hold")][QStringLiteral("value")].toString();
+    };
+    QTRY_VERIFY(bench.item(QStringLiteral("gripTile-0")));
+    QVERIFY(bench.item(QStringLiteral("gripGrid"))->property("count").toInt() > 11);
+    bench.shoot(QStringLiteral("auswahl"));
+    // Ein anderer Griff gilt sofort, gedruckt wird er nicht.
+    QVERIFY(bench.click(QStringLiteral("gripTile-3")));
+    QTRY_VERIFY(!held(0).isEmpty());
+    const auto own = held(0);
+    QCOMPARE(marks("grip").size(), 0);
+    QVERIFY(held(2).isEmpty());
+    QCOMPARE(window->property("slot").toInt(), 0);
+    // Für alle gleichen Akkorde, danach über die Zeile gedruckt.
+    QTRY_VERIFY(bench.item(QStringLiteral("gripSame")));
+    QVERIFY(bench.click(QStringLiteral("gripSame")));
+    QTRY_COMPARE(held(2), own);
+    QVERIFY(held(1).isEmpty());
+    QVERIFY(bench.click(QStringLiteral("gripShown")));
+    QTRY_COMPARE(marks("grip").size(), 1);
+    QCOMPARE(marks("grip")[0][QStringLiteral("value")].toString(), own);
+    // Gedämpft heißt Kreuz statt Schrägstrich, nochmals wieder zurück.
+    const auto crossed = [&] {
+        const auto events = bench.send({{"op", "state"}})[QStringLiteral("events")].toArray();
+        const auto heads = events[0][QStringLiteral("look")][QStringLiteral("heads")].toArray();
+        return heads.size() == 1 &&
+               heads[0][QStringLiteral("shape")].toString() == QLatin1String("cross");
+    };
+    QVERIFY(bench.click(QStringLiteral("muffleButton")));
+    QTRY_VERIFY(crossed());
+    bench.shoot(QStringLiteral("gedaempft"));
+    bench.item(QStringLiteral("scoreArea"))->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_X, Qt::ShiftModifier);
+    QTRY_VERIFY(!crossed());
+    // Ein eigener Griff bleibt ohne Bild, bis er gewünscht wird.
+    window->setProperty("slot", whole);
+    QTRY_VERIFY(bench.item(QStringLiteral("gripOwn")));
+    QTest::qWait(120);
+    QVERIFY(bench.click(QStringLiteral("gripOwn")));
+    QTRY_VERIFY(bench.item(QStringLiteral("gripBoard")));
+    QTest::qWait(150);
+    QVERIFY(bench.click(QStringLiteral("gripCell-2-3")));
+    QTRY_COMPARE(held(1), QStringLiteral("xx3xxx"));
+    QCOMPARE(marks("grip").size(), 1);
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!bench.item(QStringLiteral("gripBoard")));
+    QTRY_VERIFY(bench.item(QStringLiteral("gripAuto")));
+    QVERIFY(bench.click(QStringLiteral("gripAuto")));
+    QTRY_VERIFY(held(1).isEmpty());
+    // Der erste Akkord behält seinen.
+    QCOMPARE(held(0), own);
+}
 void QtBridgeIntegrationTest::drawsGrips() {
     Bench bench;
     QVERIFY(bench.open());

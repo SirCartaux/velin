@@ -231,7 +231,13 @@ pub(super) fn write_look(
     let shape = if look.slash == SlashLook::None {
         head.shape.or(stroke.map(|s| s.head))
     } else {
-        Some(StrokeHead::Slash)
+        Some(head.shape.filter(|s| *s == StrokeHead::Cross)).map(|s| s.unwrap_or(StrokeHead::Slash))
+    };
+    // Der Name des Zeichens trennt Schrägstriche von so geformten Noten.
+    let glyph = match look.slash {
+        SlashLook::None => "",
+        SlashLook::Rhythm => " smufl=\"noteheadSlashHorizontalEnds\"",
+        SlashLook::Beat => " smufl=\"noteheadSlashVerticalEnds\"",
     };
     let name = HEADS.iter().find(|h| Some(h.1) == shape).map(|h| h.0);
     let color = head
@@ -241,7 +247,7 @@ pub(super) fn write_look(
     if name.is_some() || !color.is_empty() || round {
         let name = name.unwrap_or("normal");
         let round = if round { " parentheses=\"yes\"" } else { "" };
-        out.line(&format!("<notehead{color}{round}>{name}</notehead>"));
+        out.line(&format!("<notehead{color}{round}{glyph}>{name}</notehead>"));
     }
 }
 /// Ausdrücklich gezeigtes Vorzeichen, hinter den Punkten.
@@ -260,6 +266,15 @@ pub(super) fn write_sign(out: &mut Out, head: &NoteHead) {
     };
     out.line(&format!("<accidental{how}>{name}</accidental>"));
 }
+/// Ob eine Note ein Schrägstrich ohne eigene Tonhöhe ist.
+fn slash(note: &Node) -> SlashLook {
+    let glyph = note.child("notehead").and_then(|h| h.attribute("smufl"));
+    match glyph {
+        Some("noteheadSlashHorizontalEnds") => SlashLook::Rhythm,
+        Some("noteheadSlashVerticalEnds") => SlashLook::Beat,
+        _ => SlashLook::None,
+    }
+}
 /// Aussehen eines Kopfs aus der Datei.
 pub(super) fn read_look(note: &Node) -> HeadLook {
     let head = note.child("notehead");
@@ -269,7 +284,10 @@ pub(super) fn read_look(note: &Node) -> HeadLook {
     let color = head.and_then(|h| h.attribute("color"));
     let color = color.or(note.attribute("color")).and_then(look::color);
     HeadLook {
-        shape: HEADS.iter().find(|h| h.0 == name).map(|h| h.1),
+        shape: HEADS
+            .iter()
+            .find(|h| h.0 == name && (h.1 != StrokeHead::Slash || slash(note) == SlashLook::None))
+            .map(|h| h.1),
         sign: if set("parentheses") {
             SignLook::Bracket
         } else if set("cautionary") {
@@ -287,9 +305,11 @@ pub(super) fn read_look(note: &Node) -> HeadLook {
 pub(super) fn read_own(note: &Node) -> EventLook {
     EventLook {
         stem: match note.value("stem") {
-            Some("none") => StemLook::None,
+            // Schläge ohne Rhythmus haben nie einen Hals.
+            Some("none") if slash(note) != SlashLook::Beat => StemLook::None,
             _ => StemLook::Auto,
         },
+        slash: slash(note),
         fan: match note.child("beam").and_then(|b| b.attribute("fan")) {
             Some("accel") => FanLook::Spread,
             Some("rit") => FanLook::Close,

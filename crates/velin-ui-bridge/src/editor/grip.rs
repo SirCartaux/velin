@@ -15,7 +15,14 @@ pub(super) struct Wish {
     /// Welcher Vorschlag gemeint ist.
     #[serde(default)]
     turn: usize,
+    /// Ob das Bild über der Zeile steht. Ohne Bild spielt der Griff trotzdem.
+    shown: Option<bool>,
+    /// Gilt für jedes gleiche Akkordsymbol dieses Instruments.
+    #[serde(default)]
+    same: bool,
 }
+/// Zeile, Stelle, Griff und Sichtbarkeit. Ohne Angabe bleibt sie.
+type Change = (usize, usize, Option<Grip>, Option<bool>);
 
 /// Leere Saiten von der tiefsten zur höchsten und ihre Bünde. Ohne eigenes
 /// Griffbrett gilt die Gitarre, etwa für ein Leadsheet.
@@ -106,8 +113,9 @@ pub(super) fn describe(score: &Score, lane: Lane, slot: usize) -> Result<Value> 
     let grid = TickGrid::new(score)?;
     let bar = grid.locate(slot)?.0;
     let all = proposals(score, &grid, lane, slot)?;
+    let shapes: Vec<_> = all.iter().map(shape).collect();
     let all: Vec<_> = all.iter().map(Grip::text).collect();
-    Ok(json!({"open":neck(score, lane.staff, bar).0,"grips":all}))
+    Ok(json!({"open":neck(score, lane.staff, bar).0,"grips":all,"shapes":shapes}))
 }
 pub(super) fn apply(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
     let score = &session.document().scores[0];
@@ -115,6 +123,11 @@ pub(super) fn apply(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
     if wish.slot >= grid.end() {
         return Err("Hier endet das Stück.".into());
     }
+    let scope = scope(score, wish.lane.staff)?;
+    let anchor = MarkAnchor::Position {
+        time: grid.anchor(wish.slot)?,
+    };
+    let old = there(&score.marks, MarkKind::Fretboard, scope, anchor);
     let grip =
         match wish.text.as_deref().map(str::trim) {
             Some("") => None,
@@ -126,6 +139,10 @@ pub(super) fn apply(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
                 }
                 Some(own)
             }
+            // Nur die Sichtbarkeit ändert sich.
+            None if wish.shown.is_some() && old.is_some() => {
+                old.map(|m| Grip::parse(text_of(m))).transpose()?
+            }
             None => {
                 let all = proposals(score, &grid, wish.lane, wish.slot)?;
                 let own = all.get(wish.turn % all.len().max(1)).cloned();
@@ -134,7 +151,23 @@ pub(super) fn apply(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
                 )?)
             }
         };
-    let list = placed(session, score, &grid, &[(wish.lane.staff, wish.slot, grip)])?;
+    let mut all = vec![(wish.lane.staff, wish.slot, grip, wish.shown)];
+    if wish.same {
+        let own = there(&score.marks, MarkKind::ChordSymbol, scope, anchor);
+        let own = own.ok_or("Hier steht kein Akkordsymbol.")?;
+        for mark in &score.marks {
+            let same = mark.kind == MarkKind::ChordSymbol && mark.scope == scope;
+            if let MarkAnchor::Position { time } = mark.anchor
+                && same
+                && mark.anchor != anchor
+                && mark.parameters == own.parameters
+            {
+                let (grip, shown) = (all[0].2.clone(), all[0].3);
+                all.push((wish.lane.staff, grid.position(time)?, grip, shown));
+            }
+        }
+    }
+    let list = placed(session, score, &grid, &all)?;
     store(session, list)
 }
 /// Setzt, ersetzt oder entfernt Griffbilder in einer neuen Liste.
@@ -142,12 +175,12 @@ fn placed(
     session: &DocumentSession,
     score: &Score,
     grid: &TickGrid<'_>,
-    all: &[(usize, usize, Option<Grip>)],
+    all: &[Change],
 ) -> Result<Vec<Mark>> {
     let order = session.revision().get().checked_add(1);
     let order = order.ok_or("Revision zu groß")?;
     let mut list = score.marks.clone();
-    for (staff, slot, grip) in all {
+    for (staff, slot, grip, shown) in all {
         let anchor = MarkAnchor::Position {
             time: grid.anchor(*slot)?,
         };
@@ -157,13 +190,17 @@ fn placed(
         let old = list.iter().position(own);
         let text = grip.as_ref().map(|g| MarkParameters::Text(g.text()));
         match (old, text) {
-            (Some(old), Some(text)) => list[old].parameters = text,
+            (Some(old), Some(text)) => {
+                list[old].parameters = text;
+                list[old].visible = shown.unwrap_or(list[old].visible);
+            }
             (Some(old), None) => {
                 list.remove(old);
             }
             (None, Some(text)) => {
                 let mut mark = Mark::new(id()?, MarkKind::Fretboard, anchor, order)?;
                 (mark.scope, mark.parameters) = (scope, text);
+                mark.visible = shown.unwrap_or(true);
                 list.push(mark);
             }
             (None, None) => {}
@@ -200,6 +237,8 @@ pub(super) fn command(
                 slot,
                 text,
                 turn,
+                shown: Some(true),
+                same: false,
             },
         )?;
         return Ok(true);
@@ -238,16 +277,18 @@ pub(super) fn command(
         let grip = match off {
             true => None,
             false => {
-                // Eigene Griffe bleiben stehen.
-                if there(&score.marks, MarkKind::Fretboard, scope, mark.anchor).is_some() {
-                    continue;
-                }
-                let own = proposals(score, &grid, lane, at)?.into_iter().next();
+                // Eigene Griffe bleiben stehen, verborgene erscheinen.
+                let old = there(&score.marks, MarkKind::Fretboard, scope, mark.anchor);
+                let own = match old {
+                    Some(old) if old.visible => continue,
+                    Some(old) => Grip::parse(text_of(old)).ok(),
+                    None => proposals(score, &grid, lane, at)?.into_iter().next(),
+                };
                 let Some(own) = own else { continue };
                 Some(own)
             }
         };
-        all.push((lane.staff, at, grip));
+        all.push((lane.staff, at, grip, Some(true)));
     }
     if all.is_empty() {
         return Err(if off {
@@ -449,11 +490,29 @@ pub(super) fn draw(
 }
 /// Mitte des Gitters gegen den Beginn der Note.
 pub(super) const MIDDLE: f64 = 5.5;
+fn shape(g: &Grip) -> Value {
+    let reach: Vec<_> = g.barres.iter().map(|b| g.reach(*b)).collect();
+    json!({"strings":g.strings,"start":g.start(),"from":g.from,"rows":g.rows(),
+        "barres":g.barres,"reach":reach,"fingers":g.fingers})
+}
+/// Griff eines Akkordsymbols und ob sein Bild zu sehen ist.
+pub(super) fn of_mark(score: &Score, symbol: &Mark) -> Value {
+    let own = there(
+        &score.marks,
+        MarkKind::Fretboard,
+        symbol.scope,
+        symbol.anchor,
+    );
+    let own = own.and_then(|m| Some((m, Grip::parse(text_of(m)).ok()?)));
+    own.map_or(
+        Value::Null,
+        |(m, g)| json!({"value":text_of(m),"shown":m.visible,"grip":shape(&g)}),
+    )
+}
 /// Angaben zum Bild für das Fenster.
 pub(super) fn parts(text: &str) -> Value {
     match Grip::parse(text) {
-        Ok(g) => json!({"kind":"grip","value":text,"grip":{"strings":g.strings,"start":g.start(),
-            "from":g.from,"rows":g.rows(),"barres":g.barres,"fingers":g.fingers}}),
+        Ok(g) => json!({"kind":"grip","value":text,"grip":shape(&g)}),
         Err(_) => json!({"kind":"grip","value":text}),
     }
 }
@@ -478,6 +537,10 @@ pub(super) fn distinct(marks: &[Value]) -> Vec<(String, Grip)> {
     all
 }
 
+/// Ob ein Akkordsymbol seinen Griff nur mitbringt, ohne ihn zu zeigen.
+pub(super) fn veiled(harmony: &velin_format::xml::Node) -> bool {
+    harmony.attribute("print-frame") == Some("no")
+}
 /// Griff als Teil eines Akkordsymbols in MusicXML und zurück.
 pub(super) fn export(text: &str) -> Option<String> {
     let grip = Grip::parse(text).ok()?;

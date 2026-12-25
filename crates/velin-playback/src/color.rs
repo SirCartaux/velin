@@ -61,6 +61,9 @@ pub fn technique(text: &str) -> Option<Technique> {
             }
             "clean" => found.play = Some(Play::Usual),
             "tone" | "ton" if before == "jazz" => found.play = Some(Play::Jazz),
+            // „P.M.“ auf der Gitarre: der Handballen liegt auf dem Steg.
+            "m" if before == "p" => found.muted = Some(true),
+            "pm" | "palm" => found.muted = Some(true),
             "mute" if words.len() == 1 => found.muted = Some(true),
             "sord" | "sordino" | "sordini" | "sordine" | "dämpfer" | "mute" => match before {
                 "con" | "mit" | "with" => found.muted = Some(true),
@@ -244,6 +247,8 @@ mod tests {
         assert_eq!(say("Arco"), Some((Some(false), None)));
         assert_eq!(say("con sord."), Some((None, Some(true))));
         assert_eq!(say("ohne Dämpfer"), Some((None, Some(false))));
+        assert_eq!(say("P.M."), Some((None, Some(true))));
+        assert_eq!(say("palm mute"), Some((None, Some(true))));
         assert_eq!(say("con sord., pizz."), Some((Some(true), Some(true))));
         assert_eq!(say("mute"), Some((None, Some(true))));
         let play = |text| technique(text).and_then(|t| t.play);

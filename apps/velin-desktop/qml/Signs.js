@@ -21,6 +21,7 @@ const icons = {
     paste: ["s M9 5.4 L6.6 5.4 Q5.2 5.4 5.2 6.8 L5.2 18.8 Q5.2 20.2 6.6 20.2 L17.4 20.2 Q18.8 20.2 18.8 18.8 L18.8 6.8 Q18.8 5.4 17.4 5.4 L15 5.4", "s R9 3.6 6 3.6 1.2"],
     duplicate: ["s R4 6 6.6 12 1.6 R13.4 6 6.6 12 1.6", "s1.4 M16.7 9.8 L16.7 14.2 M14.9 12 L18.5 12"],
     trash: ["s M4.6 7 L19.4 7 M9.4 7 L9.4 4.4 L14.6 4.4 L14.6 7", "s M6.4 7 L7.3 20 L16.7 20 L17.6 7 M10.3 10.6 L10.3 16.4 M13.7 10.6 L13.7 16.4"],
+    muffle: ["s2 M5.5 13 L12.5 20 M12.5 13 L5.5 20", "s1.6 M14.2 15.5 L14.2 3.8"],
     flip: ["s M12 4 L12 20", "s M8.6 7 L4 17 L8.6 17 Z", "f M15.4 7 L20 17 L15.4 17 Z"],
     transpose: ["s M8 19 L8 5 M4.6 8.4 L8 5 L11.4 8.4", "s M16 5 L16 19 M12.6 15.6 L16 19 L19.4 15.6"],
     search: ["s1.7 O10.6 10.6 6 M15.2 15.2 L20 20"],
@@ -135,6 +136,32 @@ const marks = {
     "×": "close", "−": "minus", "+": "plus", "+ ": "plus", "⋯": "more", "↺": "reset",
     "↑": "up", "↓": "down", "←": "left", "→": "right", "‹": "back", "›": "next",
     "■": "stop", "●": "record", "▶": "play", "Ⅱ": "pause", "|◀": "start"
+}
+// Griffbild in einem Feld von 48 mal 48, Saiten von der tiefsten zur höchsten.
+function grip(own) {
+    const count = own.strings.length, rows = Math.max(4, own.rows), wide = 30 / Math.max(1, count - 1), high = 33 / rows
+    const n = v => String(Math.round(v * 100) / 100)
+    const x = i => 4.5 + i * wide, y = fret => 12 + (fret - own.start + 0.5) * high
+    const dots = []
+    let net = "", marks = ""
+    for (let i = 0; i < count; ++i) net += " M" + n(x(i)) + " 12 L" + n(x(i)) + " 45"
+    for (let i = 0; i <= rows; ++i) net += " M4.5 " + n(12 + i * high) + " L34.5 " + n(12 + i * high)
+    const all = ["s0.7" + net]
+    if (own.start === 1) all.push("S2.4 M4.1 11.4 L34.9 11.4")
+    own.strings.forEach((fret, i) => {
+        if (fret === null) marks += " M" + n(x(i) - 1.7) + " 5 L" + n(x(i) + 1.7) + " 8.4 M" + n(x(i) + 1.7) + " 5 L" + n(x(i) - 1.7) + " 8.4"
+        else if (fret === 0) marks += " O" + n(x(i)) + " 6.7 1.8"
+        else dots.push("f0 O" + n(x(i)) + " " + n(y(fret)) + " 2.6")
+    })
+    own.barres.forEach((fret, i) => {
+        const reach = own.reach[i]
+        if (reach) dots.push("f0 R" + n(x(reach[0]) - 2.2) + " " + n(y(fret) - 2.2) + " " + n(x(reach[1]) - x(reach[0]) + 4.4) + " 4.4 2.2")
+    })
+    if (marks) all.push("s1" + marks)
+    // Einzeln gefüllt, sonst höbe sich auf, was übereinander liegt.
+    all.push(...dots)
+    if (own.start > 1) all.push("t9b 38.6 " + n(y(own.start) + 3) + " " + own.start)
+    return all
 }
 function icon(name) { return icons[name] || [] }
 

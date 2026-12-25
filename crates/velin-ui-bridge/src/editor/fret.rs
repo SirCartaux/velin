@@ -216,6 +216,7 @@ pub(super) fn dress(
     places: &[Option<(usize, u8)>],
     rhythm: bool,
     harmonics: &[bool],
+    dead: &[bool],
     coupled: bool,
 ) {
     let rule = |string: usize| i8::try_from(2 * string).unwrap_or(0);
@@ -260,7 +261,9 @@ pub(super) fn dress(
                 }
             }
         }
-        let around = if !rhythm && held.contains(step) {
+        let around = if dead.get(i) == Some(&true) {
+            Around::Dead
+        } else if !rhythm && held.contains(step) {
             Around::Held
         } else if harmonics.get(i) == Some(&true) {
             Around::Harmonic

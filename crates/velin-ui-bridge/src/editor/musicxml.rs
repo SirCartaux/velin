@@ -1737,6 +1737,9 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     if let Some(own) = &grip {
                         let own = MarkParameters::Text(own.clone());
                         work.mark(MarkKind::Fretboard, anchor, instrument, own)?;
+                        if let Some(mark) = work.marks.last_mut().filter(|_| grip::veiled(node)) {
+                            mark.visible = mark.kind != MarkKind::Fretboard;
+                        }
                     }
                     // Ein Griffbild allein steht unter einem leeren Akkord.
                     let bare = node.child("kind");
@@ -2350,6 +2353,10 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         new.tuplet_ids.extend(inner.map(|i| i.0));
                         new.grace = grace;
                         new.look = item.look;
+                        if new.look.slash != velin_model::SlashLook::None {
+                            // Den Akkord spielt sein Symbol.
+                            new.playback = PlaybackMode::Off;
+                        }
                         if !new.look.hidden
                             && base < -2
                             && matches!(new.kind, EventKind::Chord { .. })
@@ -3952,7 +3959,8 @@ fn directions(
                         && m.scope == mark.scope
                         && m.anchor == mark.anchor
                 });
-                let grip = grip.and_then(frame_of).unwrap_or_default();
+                let veiled = grip.is_some_and(|m| !m.visible);
+                let grip = (grip.and_then(frame_of).unwrap_or_default(), veiled);
                 harmony(out, text, by, slot - bounds[bar], &grip)?;
             }
             MarkKind::Fretboard => {
@@ -4002,7 +4010,18 @@ fn frame_of(mark: &Mark) -> Option<String> {
         _ => None,
     }
 }
-fn harmony(out: &mut Out, text: &str, by: Transposition, offset: usize, grip: &str) -> Result<()> {
+fn harmony(
+    out: &mut Out,
+    text: &str,
+    by: Transposition,
+    offset: usize,
+    (grip, veiled): &(String, bool),
+) -> Result<()> {
+    let tag = if *veiled {
+        "harmony print-frame=\"no\""
+    } else {
+        "harmony"
+    };
     let by = Concert::new(by).transposition();
     let mut symbol = ChordSymbol::parse(text);
     if by != Transposition::IDENTITY {
@@ -4047,7 +4066,7 @@ fn harmony(out: &mut Out, text: &str, by: Transposition, offset: usize, grip: &s
         None => (text.as_str(), None),
     };
     let Some((step, alter, size)) = read(body).filter(|_| !symbol.is_silence()) else {
-        return out.within("harmony", |out| {
+        return out.within(tag, |out| {
             out.within("root", |out| {
                 out.line("<root-step text=\"\">C</root-step>");
                 Ok(())
@@ -4065,7 +4084,7 @@ fn harmony(out: &mut Out, text: &str, by: Transposition, offset: usize, grip: &s
         .iter()
         .find(|k| k.1 == suffix)
         .map_or("other", |k| k.0);
-    out.within("harmony", |out| {
+    out.within(tag, |out| {
         out.within("root", |out| {
             out.leaf("root-step", step);
             if alter != 0 {

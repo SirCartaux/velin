@@ -1369,6 +1369,8 @@ pub enum Around {
     /// A tie still holds the note.
     Held,
     Harmonic,
+    /// Gedämpft angeschlagen, ohne Tonhöhe.
+    Dead,
 }
 impl Face {
     /// Glyph for a value of the given power.
@@ -2158,6 +2160,7 @@ impl Plan {
                     Around::Nothing => text,
                     Around::Held => format!("({text})"),
                     Around::Harmonic => format!("‹{text}›"),
+                    Around::Dead => "X".to_owned(),
                 };
                 self.numbers
                     .push((text, snap(x + 0.59), snap(event.rule.y(step))));

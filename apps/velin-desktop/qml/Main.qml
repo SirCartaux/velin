@@ -519,7 +519,7 @@ Window {
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:doubleUp,duplicate:doubleUp,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
-            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
+            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,muffle:muffle,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
             pageBack:()=>turnPage(-1),pageNext:()=>turnPage(1),zoomIn:()=>changeZoom(0.1),zoomOut:()=>changeZoom(-0.1),zoomFull:()=>fit("100"),restsTogether:()=>{restsSingle=!restsSingle;look(frame.part,frame.written)},
@@ -2101,6 +2101,18 @@ Window {
         if(p[0]==="sign" && p[4].startsWith("tie"))return {op:"turn",id:markId(name),staff:Number(p[1]),voice:Number(p[2]),slot:Number(p[3]),key:Number(p[4].slice(3))}
         return null
     }
+    // Zeilen, auf denen Saiten gegriffen werden.
+    function corded(line) { const own=frame.staves[line]; return !!own && !!(own.board || own.tab) }
+    readonly property bool muffled: !!selected && !!selected.look && selected.look.heads.length>0 && selected.look.heads.every(h=>h.shape==="cross")
+    // Ein Kreuz statt des Kopfs dämpft den ganzen Anschlag, nochmals klingt er.
+    function muffle() {
+        const change={op:"look",action:"head",shape:muffled ? null:"cross"}
+        if(many)return sendAll(lanesOf(false,false).map(l=>Object.assign({},l,change)))
+        const end=rangeEnd
+        if(!send(Object.assign(change,{staff:staff,voice:voice,slot:slot,last:Math.max(slot,end)})))return false
+        if(end>slot)rangeEnd=end
+        return true
+    }
     function flipOver() {
         if(proof)return
         if(chosenPart){
@@ -3499,6 +3511,7 @@ Window {
             return true
         }
         if(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))return false
+        if(key===Qt.Key_X && event.modifiers & Qt.ShiftModifier && keeps("muffle") && selected){if(!event.isAutoRepeat)muffle();return true}
         if(key===Qt.Key_X && keeps("flip")){if(!event.isAutoRepeat)flipOver();return true}
         if(signChosen && (by || ![Qt.Key_Escape,Qt.Key_Delete,Qt.Key_Backspace].includes(key))){chosenPart="";return false}
         if(by && wallChosen){if(by[0])moveWall(wallBar(chosenPart),by[0]*far*4)}
@@ -4169,7 +4182,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         property var own: ({strings:[],barres:[],fingers:[],from:null})
         property int first: 1
         readonly property int rows: 5
-        readonly property var mark: (root.stateData.marks || []).find(m=>m.kind==="grip" && m.slot===root.slot && root.frame.staves[m.staff] && root.frame.staves[m.staff].instrument===root.line.instrument)
+        // Ohne Bild hängt der Griff am Akkordsymbol.
+        property bool quiet: false
+        readonly property var mark: {
+            const here=(root.stateData.marks || []).filter(m=>m.slot===root.slot && root.frame.staves[m.staff] && root.frame.staves[m.staff].instrument===root.line.instrument)
+            const chord=here.find(m=>m.kind==="chord" && m.hold)
+            return here.find(m=>m.kind==="grip") || (chord ? chord.hold:undefined)
+        }
         function blank() { return {strings:tuned.map(()=>null),barres:[],fingers:tuned.map(()=>0),from:null} }
         function load() {
             const grip=mark && mark.grip
@@ -4187,7 +4206,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             const keep=root.slot
             const empty=grip.strings.every(f=>f===null)
             root.warning=""
-            const done=root.send({op:"grip",staff:root.staff,slot:root.slot,text:empty ? "":textOf(grip)})
+            const done=root.send({op:"grip",staff:root.staff,slot:root.slot,text:empty ? "":textOf(grip),shown:mark ? undefined:!quiet})
             root.slot=keep
             if(done){const at=first;load();if(!own.from)first=Math.min(at,own.strings.reduce((a,f)=>f>0 ? Math.min(a,f):a,99));if(first>90)first=at}
             return done
@@ -4217,7 +4236,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             turn=(turn<0 ? (by>0 ? 0:proposals.length-1):turn+by+proposals.length)%proposals.length
             root.warning=""
             const keep=root.slot
-            if(root.send({op:"grip",staff:root.staff,slot:root.slot,text:proposals[turn]})){root.slot=keep;load()}
+            if(root.send({op:"grip",staff:root.staff,slot:root.slot,text:proposals[turn],shown:mark ? undefined:!quiet})){root.slot=keep;load()}
         }
         function scroll(by) {
             const next=Math.max(1,Math.min(20,first+by))
@@ -4233,7 +4252,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             fretAt=first
         }
         onOpened: gripKeys.forceActiveFocus()
-        onClosed: area.forceActiveFocus()
+        onClosed: {quiet=false;area.forceActiveFocus()}
         contentItem: Column {
             id: gripKeys
             focus: true
@@ -4374,7 +4393,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     onAccepted: {
                         const keep=root.slot
                         root.warning=""
-                        if(root.send({op:"grip",staff:root.staff,slot:root.slot,text:text})){root.slot=keep;gripPanel.load()}
+                        if(root.send({op:"grip",staff:root.staff,slot:root.slot,text:text,shown:gripPanel.mark ? undefined:!gripPanel.quiet})){root.slot=keep;gripPanel.load()}
                         gripKeys.forceActiveFocus()
                     }
                     Text { visible:!gripText.text; x:10; height:parent.height; verticalAlignment:Text.AlignVCenter; text:"x32010"; color:root.muted; font.pixelSize:14 }
@@ -7671,6 +7690,91 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     Text { width:200; height:parent.height; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:chordPanel.own ? root.fill(qsTr("Akkordsymbol   ·   %1"),chordPanel.own.shown):qsTr("Akkordsymbole"); color:root.ink; font.pixelSize:13; font.weight:Font.DemiBold }
                     Tool { x:270-width; objectName:"chordAll"; text:root.chordWaysOpen ? qsTr("Weniger"):qsTr("Alle"); hint:qsTr("Schreibweise jeder Akkordart (/schreibweise)"); onClicked:root.chordWaysOpen=!root.chordWaysOpen }
                 }
+                // Griffe des Akkords. Der gewählte bestimmt den Klang, sein Bild
+                // steht nur auf Wunsch über der Zeile.
+                Column {
+                    id: gripChoice
+                    objectName: "gripChoice"
+                    readonly property var own: chordPanel.own
+                    readonly property var hold: own ? own.hold:null
+                    property var open: []
+                    property var shapes: []
+                    property var texts: []
+                    readonly property string spot: chordPanel.visible && own && root.frame.staves[own.staff] ? [own.staff,own.slot,own.value,hold ? hold.value:"",JSON.stringify(root.frame.staves[own.staff].board || root.frame.staves[own.staff].tab || 0)].join("/"):""
+                    readonly property int now: hold ? shapes.findIndex(g=>g.strings.join()===hold.grip.strings.join()):0
+                    readonly property int others: own ? (root.stateData.marks || []).filter(m=>m.kind==="chord" && m.staff===own.staff && m.value===own.value).length-1:0
+                    onSpotChanged: Qt.callLater(load)
+                    function load() {
+                        if(!spot){shapes=[];texts=[];return}
+                        const answer=JSON.parse(velinBridge.request(JSON.stringify({op:"grips",staff:own.staff,slot:own.slot})))
+                        open=answer.open || []
+                        // Ein selbst gebauter Griff steht vorn.
+                        const strange=hold && !(answer.shapes || []).some(g=>g.strings.join()===hold.grip.strings.join())
+                        texts=(strange ? [hold.value]:[]).concat(answer.grips || [])
+                        const list=(strange ? [hold.grip]:[]).concat(answer.shapes || [])
+                        if(JSON.stringify(list)!==JSON.stringify(shapes))shapes=list
+                        gripGrid.positionViewAtIndex(Math.max(0,now),GridView.Contain)
+                    }
+                    function put(more) {
+                        const keep=root.slot
+                        const done=root.send(Object.assign({op:"grip",staff:own.staff,slot:own.slot},more))
+                        root.slot=keep
+                        return done
+                    }
+                    function take(index) {
+                        const grip=shapes[index]
+                        if(!put({text:texts[index],shown:!!hold && hold.shown}) || !root.preview || root.playing)return
+                        const held=grip.strings.map((f,i)=>f===null ? null:{midi:open[i]+f,string:grip.strings.length-i}).filter(h=>h)
+                        velinBridge.request(JSON.stringify({op:"audition",midi:held.map(h=>h.midi),strings:held.map(h=>h.string)}))
+                        root.warning=velinBridge.play(0,1,own.staff)
+                    }
+                    visible: !!own && shapes.length>0
+                    width: 270; spacing: 4
+                    Item {
+                        width: 270; height: 32
+                        Text { width:150; height:parent.height; verticalAlignment:Text.AlignVCenter; text:root.fill(qsTr("Griff   ·   %1 zur Wahl"),gripChoice.shapes.length); color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
+                        Tool { x:270-width; objectName:"gripShown"; text:qsTr("Griff anzeigen"); hint:qsTr("Griffbild über das Akkordsymbol drucken"); chosen:!!gripChoice.hold && gripChoice.hold.shown; onClicked:gripChoice.put({text:gripChoice.hold ? undefined:gripChoice.texts[0],shown:!chosen}) }
+                    }
+                    GridView {
+                        id: gripGrid
+                        objectName: "gripGrid"
+                        visible: !!gripChoice.hold || !!gripChoice.own && root.corded(gripChoice.own.staff)
+                        width: 270; height: Math.min(3,Math.ceil(count/4))*cellHeight
+                        cellWidth: 65; cellHeight: 68
+                        clip: true; boundsBehavior: Flickable.StopAtBounds; interactive: contentHeight>height
+                        ScrollBar.vertical: ScrollBar { policy: gripGrid.interactive ? ScrollBar.AlwaysOn:ScrollBar.AlwaysOff }
+                        model: gripChoice.shapes
+                        delegate: AbstractButton {
+                            id: gripTile
+                            required property int index
+                            required property var modelData
+                            readonly property bool chosen: gripChoice.now===index
+                            objectName: "gripTile-"+index
+                            width: 62; height: 65
+                            hoverEnabled: true
+                            focusPolicy: Qt.TabFocus
+                            Accessible.name: root.fill(qsTr("Griff %1"),gripChoice.texts[index] || "")
+                            ToolTip.text: gripChoice.texts[index] || ""; ToolTip.visible: hovered && !pressed; ToolTip.delay: 520
+                            onClicked: gripChoice.take(index)
+                            background: Rectangle {
+                                radius: 7
+                                color: gripTile.chosen ? (root.dark ? "#4c4c4c":"#dcdcdc"):gripTile.hovered ? (root.dark ? "#333333":"#ececec"):"transparent"
+                                border.width: gripTile.visualFocus || root.strong && gripTile.chosen ? 2:0; border.color: root.muted
+                                Behavior on color { ColorAnimation { duration: root.reduce ? 0:90 } }
+                            }
+                            contentItem: Item {
+                                Sketch { anchors.centerIn:parent; width:58; height:58; grid:48; color:root.ink; plan:Draw.grip(gripTile.modelData) }
+                            }
+                        }
+                    }
+                    Flow {
+                        visible: gripGrid.visible
+                        width: 270; spacing: 2
+                        Tool { objectName:"gripOwn"; text:qsTr("Eigener …"); hint:qsTr("Griff selbst zusammenstellen (/griff)"); onClicked:{const m=gripChoice.own;root.staff=m.staff;root.slot=m.slot;gripPanel.quiet=true;gripPanel.open()} }
+                        Tool { objectName:"gripSame"; visible:gripChoice.others>0; text:root.fill(qsTr("Für alle %1"),gripChoice.own ? gripChoice.own.shown:""); hint:qsTr("Diesen Griff für jedes gleiche Akkordsymbol übernehmen"); onClicked:gripChoice.put({same:true,text:gripChoice.texts[Math.max(0,gripChoice.now)],shown:!!gripChoice.hold && gripChoice.hold.shown}) }
+                        Tool { objectName:"gripAuto"; visible:!!gripChoice.hold; text:qsTr("Automatisch"); hint:qsTr("Wieder den üblichen Griff spielen"); onClicked:gripChoice.put({text:""}) }
+                    }
+                }
                 Repeater {
                     model: root.chordWays
                     delegate: Column {
@@ -7795,6 +7899,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 visible: !!root.selected && root.chosenPitch!==null
                 width: 275
                 Choice {objectName:"headChoice";sign:"head";lists:true;text:qsTr("Kopf");hint:qsTr("Kopfform (/kopf kreuz)");change:"head";field:"shape";options:root.shapes}
+                Tool {visible:root.corded(root.staff);objectName:"muffleButton";sign:"muffle";text:qsTr("Gedämpft");hint:root.tip("muffle",qsTr("Kreuz statt Notenkopf, die Saiten klingen nur als kurzer Schlag"));chosen:root.muffled;onClicked:root.muffle()}
                 Choice {objectName:"stemChoice";sign:"stem";lists:true;text:qsTr("Hals");hint:qsTr("Halsrichtung (/hals ab), Länge mit /hals länger");change:"stem";options:root.stems}
                 Choice {objectName:"beamChoice";sign:"beam";lists:true;text:qsTr("Balken");hint:qsTr("Balken zur vorigen Note (/balken trennen)");change:"beam";options:root.beams}
                 Choice {objectName:"tiltChoice";sign:"tilt";lists:true;text:qsTr("Balkenneigung");hint:qsTr("Neigung des ganzen Balkens (/balken steigend, /balken waagerecht)");change:"tilt";options:root.tilts}
@@ -8958,7 +9063,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if(key===Qt.Key_J && !event.isAutoRepeat)root.nudge(false,true)
             else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && root.cycleHead(key===Qt.Key_Tab ? 1:-1)){}
             else if([Qt.Key_L,Qt.Key_K].includes(key) && !event.isAutoRepeat)root.editText({[Qt.Key_L]:"lyric",[Qt.Key_K]:"chord"}[key])
-            else if(key===Qt.Key_X){if(!event.isAutoRepeat)root.flipOver()}
+            else if(key===Qt.Key_X){if(!event.isAutoRepeat){if(event.modifiers & Qt.ShiftModifier && root.keeps("muffle"))root.muffle();else root.flipOver()}}
             else if(key===Qt.Key_V){if(!event.isAutoRepeat)root.strum()}
             else if(root.pickedMarks.length && (key===Qt.Key_Plus || key===Qt.Key_Minus))root.resizeParts(0,key===Qt.Key_Plus ? 10:-10)
             else if(root.pickedMarks.length && root.arrows[key]){

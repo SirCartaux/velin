@@ -434,10 +434,25 @@ pub(super) fn strike(event: &Event, entry: &mut Entry) {
     dress(event, entry);
     let middle = (entry.rule.first() + entry.rule.last()) / 2;
     entry.heads = vec![(middle, 0)];
-    entry.faces = vec![(middle, Face::Slash)];
+    entry.faces = vec![(middle, slant(event))];
     entry.shows = vec![(middle, Show::Never)];
     entry.stem = stem;
     entry.bare |= own;
+}
+/// Welche Köpfe ein Kreuz sind, auf einer Saite heißt das gedämpft.
+pub(super) fn crossed(event: &Event) -> Vec<bool> {
+    let EventKind::Chord { heads } = &event.kind else {
+        return Vec::new();
+    };
+    let cross = |h: &velin_model::NoteHead| h.look.shape == Some(StrokeHead::Cross);
+    heads.iter().map(cross).collect()
+}
+/// Kopf eines Schrägstrichs, gedämpft ein Kreuz.
+fn slant(event: &Event) -> Face {
+    match crossed(event).first() {
+        Some(true) => Face::Cross,
+        _ => Face::Slash,
+    }
 }
 /// Überträgt das Aussehen eines Einsatzes in den Notensatz.
 pub(super) fn dress(event: &Event, entry: &mut Entry) {
@@ -468,7 +483,7 @@ pub(super) fn dress(event: &Event, entry: &mut Entry) {
     };
     if look.slash != SlashLook::None {
         entry.heads = vec![(0, 0)];
-        entry.faces = vec![(0, Face::Slash)];
+        entry.faces = vec![(0, slant(event))];
         entry.shows = vec![(0, Show::Never)];
         entry.ties.clear();
         entry.held.clear();
@@ -813,6 +828,158 @@ mod tests {
         assert_eq!(line(&e, 0).len(), 5);
         symbol(&mut e, 0, 2, "F");
         assert_eq!(line(&e, 0).len(), 11);
+    }
+    fn notes(e: &Editor) -> Vec<velin_playback::Note> {
+        let score = &e.session.document().scores[0];
+        velin_playback::Timeline::piano(score, 0, 1., None)
+            .unwrap()
+            .notes
+    }
+    /// Der gewählte Griff bestimmt den Klang, auch ohne gedruckt zu sein, und
+    /// bleibt in jeder Datei erhalten.
+    #[test]
+    fn a_grip_plays_without_being_printed() {
+        let mut e = band(&["guitar-steel"]);
+        // Das Aussehen der Schrägstriche übersteht die Datei ebenso.
+        for slot in [0, 8, 16] {
+            symbol(&mut e, 0, slot, if slot == 8 { "F" } else { "C" });
+            write(&mut e, 0, slot, -2);
+        }
+        let marks = |e: &mut Editor, kind: &str| -> Vec<Value> {
+            let own = ok(e, json!({"op":"state"}));
+            let own = own["marks"].as_array().unwrap().iter();
+            own.filter(|m| m["kind"] == kind).cloned().collect()
+        };
+        let all = ok(&mut e, json!({"op":"grips","staff":0,"slot":0}));
+        assert!(all["shapes"].as_array().unwrap().len() > 11);
+        assert_eq!(all["shapes"][0]["strings"][1], 3);
+        ok(
+            &mut e,
+            json!({"op":"grip","staff":0,"slot":0,"text":"8-10-10-9-8-8","shown":false,"same":true}),
+        );
+        let check = |e: &mut Editor| {
+            assert!(marks(e, "grip").is_empty());
+            let chords = marks(e, "chord");
+            assert_eq!(chords.len(), 3);
+            let held = |i: usize| chords[i]["hold"]["value"].as_str();
+            assert!(held(0).is_some_and(|t| t.starts_with("8-10-10-9-8-8")));
+            assert!(held(1).is_none() && held(2) == held(0));
+            assert_eq!(chords[0]["hold"]["shown"], false);
+            let own = notes(e);
+            let first: Vec<_> = own[..6].iter().map(|n| (n.midi, n.pick.string)).collect();
+            assert_eq!(first[0], (48, 6));
+            assert_eq!(glyphs(&plan(e), '\u{e101}'), 1);
+            assert_eq!(own[0].pick.fret, 8);
+        };
+        check(&mut e);
+        for ending in ["velin", "musicxml"] {
+            let path = std::env::temp_dir().join(format!("velin-{}.{ending}", id().unwrap()));
+            let op = if ending == "velin" {
+                "save"
+            } else {
+                "musicxml"
+            };
+            ok(&mut e, json!({"op":op,"path":path}));
+            let mut again = Editor::new().unwrap();
+            let op = if ending == "velin" { "open" } else { "import" };
+            ok(&mut again, json!({"op":op,"path":path}));
+            std::fs::remove_file(path).unwrap();
+            check(&mut again);
+        }
+        // Einblenden ändert nur das Bild.
+        ok(&mut e, json!({"op":"grip","staff":0,"slot":0,"shown":true}));
+        let own = marks(&mut e, "grip");
+        assert_eq!(own.len(), 1);
+        assert!(own[0]["value"].as_str().unwrap().starts_with("8-10-10"));
+        // Der Befehl zeigt auch die übrigen, verborgene mit ihrem Griff.
+        ok(
+            &mut e,
+            json!({"op":"expression","staff":0,"slot":0,"text":"griffe"}),
+        );
+        let own = marks(&mut e, "grip");
+        assert_eq!(own.len(), 3);
+        let at = |slot: usize| own.iter().find(|m| m["slot"] == slot * E).unwrap();
+        assert_eq!(at(16)["value"], at(0)["value"]);
+        assert_ne!(at(8)["value"], at(0)["value"]);
+    }
+    /// Klingende Akkordsymbole einer Gitarre folgen ebenfalls dem Griff.
+    #[test]
+    fn heard_symbols_use_the_grip() {
+        let mut e = band(&["electric-guitar"]);
+        symbol(&mut e, 0, 0, "C");
+        ok(&mut e, json!({"op":"listen","on":true}));
+        let keys = |e: &Editor| notes(e).iter().map(|n| n.midi).collect::<Vec<_>>();
+        assert_eq!(keys(&e), [48, 52, 55, 60, 64]);
+        ok(
+            &mut e,
+            json!({"op":"grip","staff":0,"slot":0,"text":"x35553","shown":false}),
+        );
+        assert_eq!(keys(&e), [48, 55, 60, 64, 67]);
+        assert!(notes(&e).iter().all(|n| n.pick.string > 0));
+    }
+    /// Zwischen den Schlägen streicht das Plektrum zurück, Finger nicht.
+    #[test]
+    fn written_chords_alternate_the_stroke() {
+        let first = |id: &str, slot: usize| {
+            let mut e = band(&[id]);
+            for at in 0..2 {
+                ok(
+                    &mut e,
+                    json!({"op":"insert","staff":0,"slot":at * E,"pitch":0,"length":-3}),
+                );
+                for pitch in [2, 4, 7] {
+                    ok(
+                        &mut e,
+                        json!({"op":"insert","staff":0,"slot":at * E,"pitch":pitch,"length":-3,"chord":true}),
+                    );
+                }
+            }
+            let own = notes(&e);
+            assert_eq!(own.len(), 8);
+            let own = &own[4 * slot..4 * slot + 4];
+            let begin = own.iter().map(|n| n.start).min().unwrap();
+            let early: Vec<_> = own.iter().filter(|n| n.start == begin).collect();
+            (early.len(), early[0].midi)
+        };
+        assert_eq!(first("electric-guitar", 0).0, 4);
+        let (count, highest) = first("electric-guitar", 1);
+        assert_eq!(count, 1);
+        assert!(highest >= 60);
+        assert_eq!(first("guitar-nylon", 1).0, 4);
+    }
+    /// Ein Kreuz dämpft die Saite, in Noten, Tabulatur und Schrägstrichen.
+    #[test]
+    fn a_cross_mutes_the_string() {
+        let mut e = band(&["guitar-steel"]);
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":0,"pitch":2,"length":-2}),
+        );
+        symbol(&mut e, 0, 2, "C");
+        write(&mut e, 0, 2, -2);
+        assert!(notes(&e).iter().all(|n| !n.pick.dead));
+        look(&mut e, 0, 2, json!({"action":"head","shape":"cross"}));
+        let own = notes(&e);
+        assert_eq!(own.len(), 6);
+        assert!(own.iter().all(|n| n.pick.dead && n.pick.string > 0));
+        let own = plan(&mut e);
+        assert_eq!((glyphs(&own, '\u{e0a9}'), glyphs(&own, '\u{e101}')), (2, 0));
+        let mut e = band(&["guitar-nylon-tablature"]);
+        ok(
+            &mut e,
+            json!({"op":"fret","staff":0,"slot":0,"string":3,"length":-2,"fret":7}),
+        );
+        assert_eq!(plan(&mut e)["numbers"][0][0], "7");
+        look(&mut e, 0, 0, json!({"action":"head","shape":"cross"}));
+        assert_eq!(plan(&mut e)["numbers"][0][0], "X");
+        // Ein Klavier kennt keine Saiten zum Dämpfen.
+        let mut e = band(&["piano"]);
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":0,"pitch":2,"length":-2}),
+        );
+        look(&mut e, 0, 0, json!({"action":"head","shape":"cross"}));
+        assert!(notes(&e).iter().all(|n| !n.pick.dead));
     }
     #[test]
     fn slashes_stand_in_the_tablature() {

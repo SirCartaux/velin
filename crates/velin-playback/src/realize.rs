@@ -4,14 +4,15 @@ use crate::bend::Bend;
 use crate::color::{Color, Colors};
 use crate::level::Heard;
 use crate::swing::Swing;
-use crate::{Bow, Clock, Cut, Note, RATE, Result, Roll, Timing};
+use crate::{Bow, Clock, Cut, Note, Pick, RATE, Result, Roll, Timing};
 use std::collections::{BTreeMap, HashMap};
 use velin_model::{
     Event, EventKind, GraceGroup, GracePlacement, Mark, MarkAnchor, MarkKind, MarkParameters,
-    NoteHead, ObjectId, PlaybackMode, Score, SlashLook, TickGrid,
+    NoteHead, ObjectId, PlaybackMode, Score, SlashLook, StrokeHead, TickGrid,
 };
 use velin_notation::{key_alterations, key_at};
 use velin_time::Rational64;
+use velin_tuning::Board;
 
 /// Länge eines Hörbeispiels bei der Eingabe.
 pub(crate) const SAMPLE: u64 = 8640;
@@ -126,6 +127,8 @@ pub(crate) struct Piece<'a> {
     lifts: HashMap<ObjectId, u8>,
     /// Von der linken Hand angeschlagen, daher leiser.
     soft: std::collections::HashSet<ObjectId>,
+    /// Saite, Bund und Dämpfung jedes Kopfs auf einem Griffbrett.
+    picks: HashMap<ObjectId, Pick>,
     /// Partner eines Wechseltremolos, Balken und ob er folgt.
     pairs: HashMap<usize, (usize, u32, bool)>,
     /// Aufbau und Taktgrenzen, für Bögen in eine spätere Klammer.
@@ -257,6 +260,7 @@ impl<'a> Piece<'a> {
             dives: HashMap::new(),
             lifts: lifts(score),
             soft: std::collections::HashSet::new(),
+            picks: HashMap::new(),
             pairs: HashMap::new(),
             last,
             pauses: Vec::new(),
@@ -276,9 +280,7 @@ impl<'a> Piece<'a> {
                 continue;
             }
             own.sort_unstable_by_key(|s| std::cmp::Reverse(s.0));
-            let base = sound.event.base_value.exponent();
-            let unit = TickGrid::WHOLE / if base < -3 { 16 } else { 8 };
-            if base < -2 && !(TickGrid::ticks(sound.event.offset)? / unit).is_multiple_of(2) {
+            if between(sound.event)? {
                 self.soft
                     .extend(own.iter().take(own.len() / 2).map(|s| s.1));
                 own.reverse();
@@ -286,6 +288,56 @@ impl<'a> Piece<'a> {
             let count = own.len() as u64;
             let own = (0..).zip(own).map(|(k, (_, id))| (id, (k, count, 9)));
             self.rolls.extend(own);
+        }
+        Ok(())
+    }
+    /// Saiten und Bünde gezupfter Instrumente, ein Kreuz als Notenkopf dämpft.
+    pub fn finger(&mut self, score: &Score) -> Result<()> {
+        let mut boards: HashMap<(usize, usize), Option<Board>> = HashMap::new();
+        for sound in &self.sounds {
+            let EventKind::Chord { heads } = &sound.event.kind else {
+                continue;
+            };
+            let bar = self.bounds.partition_point(|b| *b <= sound.from);
+            let bar = bar.checked_sub(1).ok_or("Takt")?;
+            let own = || {
+                let part = score.instrument_at(sound.staff)?;
+                let id = score
+                    .change_at(part, bar)
+                    .map_or(&part.profile_id, |c| &c.profile_id);
+                let family = velin_instruments::profile(id)?.family;
+                (family == velin_instruments::Family::Plucked)
+                    .then(|| Board::at(score, sound.staff, bar))?
+            };
+            let board = boards.entry((sound.staff, bar)).or_insert_with(own);
+            let Some(board) = board else { continue };
+            for (head, place) in heads.iter().zip(board.places(heads)) {
+                let (string, fret) = place.map_or((0, 0), |(s, f)| (s + 1, f));
+                let pick = Pick {
+                    string: string.try_into().unwrap_or(0),
+                    fret,
+                    dead: head.look.shape == Some(StrokeHead::Cross),
+                };
+                self.picks.insert(head.id(), pick);
+            }
+            // Ausgeschriebene Akkorde streicht das Plektrum zwischen den
+            // Schlägen ebenso zurück. Auf Nylon zupfen die Finger zugleich.
+            let mut own: Vec<_> = heads
+                .iter()
+                .filter_map(|h| Some((self.picks.get(&h.id())?.string, h.id())))
+                .filter(|h| h.0 > 0)
+                .collect();
+            let free = own.iter().all(|h| !self.rolls.contains_key(&h.1));
+            let part = score.instrument_at(sound.staff);
+            let nylon = part.is_some_and(|p| p.profile_id.contains("nylon"));
+            if own.len() > 2 && free && !nylon && between(sound.event)? {
+                own.sort_unstable();
+                let count = own.len() as u64;
+                self.soft
+                    .extend(own.iter().skip(own.len().div_ceil(2)).map(|h| h.1));
+                let own = (0..).zip(own).map(|(k, (_, id))| (id, (k, count, 7)));
+                self.rolls.extend(own);
+            }
         }
         Ok(())
     }
@@ -535,7 +587,10 @@ impl<'a> Piece<'a> {
                 pitches(sound.event)
                     .flatten()
                     .map(move |(head, midi)| Note {
-                        start: 0,
+                        start: self.rolls.get(&head).map_or(0, |&(k, _, step)| {
+                            // Auch zur Probe streicht die Hand über die Saiten.
+                            k * u64::from(RATE) * step / 1000
+                        }),
                         end: SAMPLE,
                         midi: (midi + self.lifts.get(&head).copied().unwrap_or(0)).min(127),
                         velocity,
@@ -546,6 +601,7 @@ impl<'a> Piece<'a> {
                         bend: self.bends.get(&head).or(dive).copied(),
                         color: self.color(staff, slot),
                         bow: Bow::default(),
+                        pick: self.picks.get(&head).copied().unwrap_or_default(),
                     })
             })
             .collect()
@@ -600,6 +656,7 @@ impl<'a> Piece<'a> {
                         bend: None,
                         color,
                         bow: Bow::default(),
+                        pick: Pick::default(),
                     });
                 })
             };
@@ -627,6 +684,7 @@ impl<'a> Piece<'a> {
                         bend: None,
                         color,
                         bow: Bow::default(),
+                        pick: Pick::default(),
                     };
                     let base = sound.event.base_value.exponent().saturating_add(1).min(-2);
                     let unit = TickGrid::WHOLE as f64 / 2f64.powi(i32::from(-base) + count as i32);
@@ -700,6 +758,7 @@ impl<'a> Piece<'a> {
                     bend: None,
                     color,
                     bow: Bow::default(),
+                    pick: self.picks.get(&head).copied().unwrap_or_default(),
                 };
                 let mut own = Vec::new();
                 let signs = sound.signs;
@@ -1035,4 +1094,10 @@ impl Keys {
         let shift = (i64::from(midi) - near + 6).div_euclid(12) * 12;
         u8::try_from(near + shift).unwrap_or(midi).min(127)
     }
+}
+/// Ob ein kurzer Schlag zwischen den Schlägen liegt, dort geht die Hand zurück.
+fn between(event: &Event) -> Result<bool> {
+    let base = event.base_value.exponent();
+    let unit = TickGrid::WHOLE / if base < -3 { 16 } else { 8 };
+    Ok(base < -2 && !(TickGrid::ticks(event.offset)? / unit).is_multiple_of(2))
 }

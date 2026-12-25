@@ -33,10 +33,13 @@ def rice(part):
 
 
 def wave(x):
-    """Stereoaufnahme als Mitte und Seite, mit leichtem Rauschen gerundet."""
+    """Stereoaufnahme als Mitte und Seite, mit leichtem Rauschen gerundet.
+    Eine Aufnahme mit einem Kanal hat nur die Mitte."""
     noise = np.random.default_rng(1)
     y = x * 32767 + noise.random(x.shape) - noise.random(x.shape)
     y = np.clip(np.round(y), -32768, 32767).astype(np.int64)
+    if y.ndim == 1:
+        return b''.join(rice(y[at:at + BLOCK]) for at in range(0, len(y), BLOCK))
     side = y[:, 0] - y[:, 1]
     mid = (y[:, 0] + y[:, 1]) >> 1
     out = []
@@ -46,7 +49,7 @@ def wave(x):
     return b''.join(out)
 
 
-KIND = {'held': 0, 'plucked': 1, 'short': 2, 'tremolo': 3, 'tail': 4, 'muted': 5}
+KIND = {'held': 0, 'plucked': 1, 'short': 2, 'tremolo': 3, 'tail': 4, 'muted': 5, 'dead': 6, 'lift': 7}
 
 
 def write(path, sets):
@@ -59,7 +62,7 @@ def write(path, sets):
         head.append(struct.pack('<B', len(own)) + own + struct.pack('<I', len(tones)))
         for kind, layer, plain, t in tones:
             data = t['code']
-            head.append(struct.pack('<BBBBfIIIIQI', KIND[kind], layer, plain, 0, t['root'], t['frames'], t['body'],
+            head.append(struct.pack('<BBBBfIIIIQI', KIND[kind], layer, plain, t.get('mono', 0), t['root'], t['frames'], t['body'],
                                     t['cycle'][0], t['cycle'][1], at, len(data)))
             blob.append(data)
             at += len(data)

@@ -1,8 +1,11 @@
 //! Begleitung aus Akkordsymbolen nach N09. Ein Akkord gilt bis zum nächsten
 //! Symbol desselben Instruments, „N.C.“ beendet ihn.
-use crate::{Context, Cut, Note, Result};
-use velin_model::{Mark, MarkAnchor, MarkParameters, MarkScope, PlaybackMode, Score};
-use velin_notation::{ChordSymbol, key_at, key_fifths};
+use crate::strum::Hand;
+use crate::{Context, Cut, Note, Pick, Result};
+use velin_model::{
+    Mark, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid,
+};
+use velin_notation::{ChordSymbol, Grip, key_at, key_fifths};
 use velin_time::Rational64;
 
 /// Vorzeichen der Tonart an einem Akkordsymbol, für Stufenzahlen.
@@ -18,6 +21,38 @@ pub(crate) fn fifths(score: &Score, mark: &Mark) -> i8 {
         .and_then(|(s, bar)| key_at(score, s, bar, Rational64::ZERO));
     let fifths = key.and_then(key_fifths);
     fifths.and_then(|f| i8::try_from(f).ok()).unwrap_or(0)
+}
+/// Töne eines Akkordsymbols mit ihrer Saite. Eine Gitarre greift sie, mit
+/// einem Griffbild auch ein anderes Instrument.
+fn keys(score: &Score, staff: usize, bar: usize, mark: &Mark) -> Option<Vec<(u8, Pick)>> {
+    let MarkParameters::Text(text) = &mark.parameters else {
+        return None;
+    };
+    let here = |m: &&Mark| {
+        m.kind == MarkKind::Fretboard && m.scope == mark.scope && m.anchor == mark.anchor
+    };
+    let shape = score.marks.iter().find(here);
+    let shape = shape.and_then(|m| match &m.parameters {
+        MarkParameters::Text(text) => Grip::parse(text).ok(),
+        _ => None,
+    });
+    let hand = Hand::of(score, staff, bar).filter(Hand::strums);
+    let hand = hand.or_else(|| shape.as_ref().and_then(|_| Hand::guitar()))?;
+    let chord = ChordSymbol::in_key(text, fifths(score, mark));
+    let own = hand.keys(&chord, shape.as_ref())?;
+    let pick = |(key, string): (u8, Option<u8>)| {
+        let string = string.unwrap_or(0);
+        let fret = hand.fret(key, string);
+        (
+            key,
+            Pick {
+                string,
+                fret,
+                dead: false,
+            },
+        )
+    };
+    Some(own.into_iter().map(pick).collect())
 }
 /// Ende der letzten klingenden Begleitung. Ohne Nachfolger füllt ein Akkord
 /// seinen Takt.
@@ -43,6 +78,7 @@ pub(crate) fn play(
     let clock = &context.clock;
     let origin = clock.start(cut.from);
     let chords = &context.chords;
+    let grid = TickGrid::new(score)?;
     let mut notes = Vec::new();
     for (i, &(from, mark)) in chords.iter().enumerate() {
         let MarkParameters::Text(text) = &mark.parameters else {
@@ -59,19 +95,26 @@ pub(crate) fn play(
         let parts = score.instruments.iter();
         let before = parts.take_while(|part| part.id() != instrument_id);
         let staff = before.map(|part| part.staves.len()).sum();
-        let pitches = ChordSymbol::in_key(text, fifths(score, mark)).pitches();
-        let mut keys = Vec::new();
-        for pitch in pitches.map_err(|_| "Akkord nicht spielbar")? {
-            let height = pitch.semitone().map_err(|_| "Akkord nicht spielbar")?;
-            if let Ok(midi) = u8::try_from(height.numerator()) {
-                keys.push(midi.min(127));
+        let bar = grid.locate(from)?.0;
+        let keys = if let Some(keys) = keys(score, staff, bar, mark) {
+            keys
+        } else {
+            let pitches = ChordSymbol::in_key(text, fifths(score, mark)).pitches();
+            let mut keys = Vec::new();
+            for pitch in pitches.map_err(|_| "Akkord nicht spielbar")? {
+                let height = pitch.semitone().map_err(|_| "Akkord nicht spielbar")?;
+                if let Ok(midi) = u8::try_from(height.numerator()) {
+                    keys.push(midi.min(127));
+                }
             }
-        }
-        // Gleiche Töne klingen nur einmal.
-        keys.sort_unstable();
-        keys.dedup();
+            // Gleiche Töne klingen nur einmal.
+            keys.sort_unstable();
+            keys.dedup();
+            let open = |key| (key, Pick::default());
+            keys.into_iter().map(open).collect()
+        };
         let (velocity, settle) = context.heard.at(staff, 0, from, 0);
-        for midi in keys {
+        for (midi, pick) in keys {
             notes.push(Note {
                 start: clock.start(from).saturating_sub(origin),
                 end: clock.stop(to) - origin,
@@ -84,6 +127,7 @@ pub(crate) fn play(
                 bend: None,
                 color: crate::Color::default(),
                 bow: crate::Bow::default(),
+                pick,
             });
         }
     }

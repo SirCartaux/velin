@@ -364,6 +364,10 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
             // liest ihr eigenes Modul.
             continue;
         }
+        if mark.kind == MarkKind::Fretboard && !mark.visible {
+            // Diesen Griff nennt sein Akkordsymbol.
+            continue;
+        }
         if mark.visible
             && mark.playback == PlaybackMode::Auto
             && !matches!(

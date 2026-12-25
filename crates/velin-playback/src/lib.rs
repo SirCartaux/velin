@@ -44,6 +44,17 @@ pub struct Note {
     pub color: Color,
     /// How a bowed string plays it, other sounds ignore this.
     pub bow: Bow,
+    /// Where a fretted string sounds, other sounds ignore this.
+    pub pick: Pick,
+}
+/// Place of a note on a fretted instrument.
+#[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
+pub struct Pick {
+    /// String counted from the highest, 0 while unknown.
+    pub string: u8,
+    pub fret: u8,
+    /// Struck while the hand mutes the string, without a pitch.
+    pub dead: bool,
 }
 /// Strokes of a tremolo that recorded strings play as one sound.
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
@@ -270,6 +281,7 @@ impl<'a> Context<'a> {
         let slots = grid.end();
         let mut piece = realize::Piece::read(score, grid)?;
         piece.strum()?;
+        piece.finger(score)?;
         let mut timing = Timing::new(grid.bounds());
         for section in &score.sections {
             let bar = score.measure_index(section.start_measure);
@@ -430,8 +442,8 @@ impl Timeline {
             ..Self::default()
         })
     }
-    /// The given keys of one staff, struck once.
-    pub fn strike(score: &Score, staff: usize, slot: usize, keys: &[u8]) -> Result<Self> {
+    /// The given keys of one staff with their strings, struck once.
+    pub fn strike(score: &Score, staff: usize, slot: usize, keys: &[(u8, u8)]) -> Result<Self> {
         let mut first = 0;
         let own = score.instruments.iter().position(|part| {
             first += part.staves.len();
@@ -440,7 +452,7 @@ impl Timeline {
         let own = channel(own.ok_or("Unbekannte Besetzung")?);
         let grid = TickGrid::new(score)?;
         let color = color::Colors::read(score, &grid, |_| false)?.at(own, slot);
-        let note = |&midi: &u8| Note {
+        let note = |&(midi, string): &(u8, u8)| Note {
             start: 0,
             end: realize::SAMPLE,
             midi,
@@ -452,6 +464,10 @@ impl Timeline {
             bend: None,
             color,
             bow: Bow::default(),
+            pick: Pick {
+                string,
+                ..Pick::default()
+            },
         };
         let mut notes: Vec<_> = keys.iter().map(note).collect();
         drums(score, &mut notes);

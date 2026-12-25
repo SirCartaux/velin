@@ -23,7 +23,7 @@ type Placed<'a> = (usize, &'a Mark);
 type Keys = Vec<(u8, Option<u8>)>;
 
 /// Wie ein Instrument einen Akkord spielt.
-enum Hand {
+pub(crate) enum Hand {
     /// Als Griff über mehrere Saiten.
     Strings(Board),
     /// Nur den Basston.
@@ -32,7 +32,26 @@ enum Hand {
     Keys,
 }
 impl Hand {
-    fn of(score: &Score, line: usize, bar: usize) -> Option<Self> {
+    /// Eine Gitarre in üblicher Stimmung, für Griffbilder ohne eigene.
+    pub fn guitar() -> Option<Self> {
+        let own = velin_tuning::usual("guitar-nylon")?;
+        Some(Self::Strings(Board::new(&own)))
+    }
+    /// Ob Griffe über mehrere Saiten gehen.
+    pub const fn strums(&self) -> bool {
+        matches!(self, Self::Strings(_))
+    }
+    /// Bund eines Tons auf einer Saite ab 1.
+    pub fn fret(&self, key: u8, string: u8) -> u8 {
+        let (Self::Strings(board) | Self::Bass(board)) = self else {
+            return 0;
+        };
+        let open = usize::from(string)
+            .checked_sub(1)
+            .and_then(|s| board.open.get(s));
+        open.map_or(0, |open| key.saturating_sub(*open))
+    }
+    pub fn of(score: &Score, line: usize, bar: usize) -> Option<Self> {
         let part = score.instrument_at(line).filter(|p| p.kit.is_none())?;
         let change = score.change_at(part, bar);
         let id = change.map_or(&part.profile_id, |c| &c.profile_id);
@@ -51,7 +70,7 @@ impl Hand {
         }
     }
     /// Töne des Akkords, ein eigenes Griffbild geht vor.
-    fn keys(&self, chord: &ChordSymbol, shape: Option<&Grip>) -> Option<Keys> {
+    pub fn keys(&self, chord: &ChordSymbol, shape: Option<&Grip>) -> Option<Keys> {
         match self {
             Self::Strings(board) => {
                 let count = board.open.len();
@@ -185,6 +204,7 @@ pub(crate) fn strummed<'a>(score: &'a Score, grid: &TickGrid<'_>) -> Result<Cow<
                             first.creation_order,
                         );
                         head.string_fret = string.map(|string| StringFret { string, fret: 0 });
+                        head.look.shape = first.look.shape;
                         new.push(head);
                     }
                     let all = new.iter().map(|h| (h.id(), key_of(h))).collect();

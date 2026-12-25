@@ -1,6 +1,8 @@
 //! Griffbilder für Saiteninstrumente: Text, Vorschläge und Versetzen. Alle
 //! Saiten zählen hier von der tiefsten zur höchsten, wie im Bild von links.
 
+use crate::shapes::{SHAPES, TUNED};
+
 /// Meiste Bünde, die ein Bild zeigt.
 const TALL: u8 = 6;
 
@@ -182,31 +184,54 @@ impl Grip {
     }
     /// Bestimmt Barré und Finger aus den Bünden.
     pub fn settle(&mut self) {
+        self.hold();
+    }
+    /// Legt die Finger auf und nennt, wie viele es braucht.
+    fn hold(&mut self) -> usize {
         self.barres.clear();
-        let held = |f: &Option<u8>| f.is_some_and(|f| f > 0);
-        let count = self.strings.iter().filter(|f| held(f)).count();
-        let lowest = self.strings.iter().flatten().filter(|f| **f > 0).min();
-        if let Some(&lowest) = lowest
+        let pressed = |f: &Option<u8>| f.filter(|f| *f > 0);
+        let count = self.strings.iter().filter_map(pressed).count();
+        if let Some(lowest) = self.strings.iter().filter_map(pressed).min()
             && self.can_lie(lowest)
             && (count > 4 || count == 4 && !self.strings.contains(&Some(0)))
         {
             self.barres.push(lowest);
         }
         let barre = self.barres.first().copied();
-        let mut own: Vec<_> = self.strings.iter().enumerate().collect();
-        own.retain(|(_, f)| held(f) && **f != barre);
-        own.sort_by_key(|(i, f)| (**f, *i));
-        let ranks: Vec<_> = own.into_iter().map(|(i, _)| i).collect();
-        self.fingers = vec![0; self.strings.len()];
-        let next = if barre.is_some() { 2 } else { 1 };
-        for (rank, i) in ranks.into_iter().enumerate() {
-            self.fingers[i] = (rank as u8 + next).min(4);
+        let own = self.strings.iter().enumerate();
+        let own = own.filter_map(|(i, f)| Some((pressed(f)?, i..=i)));
+        let mut groups: Vec<_> = own.filter(|g| Some(g.0) != barre).collect();
+        groups.sort_by_key(|g| (g.0, *g.1.start()));
+        let first = usize::from(barre.is_some());
+        // Reichen vier Finger nicht, deckt einer der oberen Nachbarsaiten mit.
+        while first + groups.len() > 4 {
+            let beside = |k: &usize| {
+                let (a, b) = (&groups[k - 1], &groups[*k]);
+                a.0 == b.0 && a.1.end() + 1 == *b.1.start()
+            };
+            let Some(k) = (1..groups.len()).rev().find(beside) else {
+                break;
+            };
+            let more = groups.remove(k);
+            groups[k - 1].1 = *groups[k - 1].1.start()..=*more.1.end();
         }
+        self.fingers = vec![0; self.strings.len()];
+        for (rank, (fret, strings)) in (first + 1..).zip(&groups) {
+            for i in strings.clone() {
+                self.fingers[i] = rank.min(4) as u8;
+            }
+            let whole = self.strings.iter().filter(|f| **f == Some(*fret)).count();
+            if strings.end() > strings.start() && whole == strings.clone().count() {
+                self.barres.push(*fret);
+            }
+        }
+        self.barres.sort_unstable();
         for (own, fret) in self.fingers.iter_mut().zip(&self.strings) {
             if barre.is_some() && *fret == barre {
                 *own = 1;
             }
         }
+        first + groups.len()
     }
     /// Ob ein Finger diesen Bund über mehrere Saiten drücken kann.
     fn can_lie(&self, fret: u8) -> bool {
@@ -219,17 +244,23 @@ impl Grip {
         last > first && own.iter().all(|f| f.is_some_and(|f| f >= fret))
     }
     /// Bewertung als Vorschlag, kleiner ist besser. `None` ist nicht greifbar.
-    fn cost(&self, lost: usize) -> Option<u32> {
+    fn cost(&mut self, lost: usize) -> Option<u32> {
+        let fingers = self.hold();
         let held: Vec<u8> = self.strings.iter().flatten().copied().collect();
         let held: Vec<u8> = held.into_iter().filter(|f| *f > 0).collect();
         let lowest = held.iter().min().copied().unwrap_or(1);
         let span = held.iter().max().map_or(0, |h| h - lowest);
-        let barre = !self.barres.is_empty();
-        let above = held.iter().filter(|f| barre && **f == lowest).count();
-        let fingers = held.len() - above + usize::from(barre);
         if fingers > 4 {
             return None;
         }
+        // Saiten unter dem Zeigefinger und solche, die ein anderer mitdeckt.
+        let flat = match self.barres.first() {
+            Some(b) if *b == lowest && self.can_lie(lowest) => {
+                held.iter().filter(|f| *f == b).count() - 1
+            }
+            _ => 0,
+        };
+        let half = held.len() - flat - fingers;
         let low = self.strings.iter().take_while(|f| f.is_none()).count();
         let mute = self.strings.iter().filter(|f| f.is_none()).count() - low;
         // Leere Saiten gehören in die ersten drei Bünde.
@@ -237,7 +268,7 @@ impl Grip {
         let open = self.strings.iter().filter(|f| **f == Some(0)).count();
         Some(
             10 * u32::from(lowest - 1)
-                + if barre { 30 } else { 0 }
+                + 30 * (usize::from(flat > 0) + half) as u32
                 + 10 * low as u32
                 + 40 * mute as u32
                 + 7 * u32::from(span)
@@ -252,7 +283,7 @@ impl Grip {
 /// jeder, ob sie unverzichtbar ist, `bass` die des tiefsten Tons.
 #[must_use]
 pub fn grips(open: &[u8], frets: u8, tones: &[(u8, bool)], bass: u8) -> Vec<Grip> {
-    const MOST: usize = 12;
+    const MOST: usize = 48;
     // Eine Ukulele hat ihre tiefste Saite nicht außen, dort zählt kein Bass.
     let rising = open.windows(2).all(|w| w[0] < w[1]);
     let few = if open.len() > 4 { 4 } else { open.len() };
@@ -280,10 +311,73 @@ pub fn grips(open: &[u8], frets: u8, tones: &[(u8, bool)], bass: u8) -> Vec<Grip
             at[..next].fill(0);
         }
     }
+    found.extend(shaped(open, frets, tones, bass));
     found.sort_by_cached_key(|f| (f.0, f.1.text()));
+    let mut known = std::collections::HashSet::new();
+    found.retain(|f| known.insert(f.1.strings.clone()));
     found.truncate(MOST);
     found.into_iter().map(|f| f.1).collect()
 }
+/// Gebräuchliche Formen, die in einer Lage genau diese Töne greifen.
+fn shaped(open: &[u8], frets: u8, tones: &[(u8, bool)], bass: u8) -> Vec<(u32, Grip)> {
+    /// So viel besser als ein gleich schwerer errechneter Griff.
+    const KNOWN: u32 = 12;
+    const SMALL: u32 = 80;
+    if !open.windows(2).map(|w| w[1].wrapping_sub(w[0])).eq(TUNED) {
+        return Vec::new();
+    }
+    // Nur ohne eigenen Basston darf ein anderer unten liegen.
+    let free = tones.first().is_some_and(|t| t.0 == bass);
+    let mut found = Vec::new();
+    for shape in SHAPES {
+        let strings = shape
+            .bytes()
+            .map(|c| c.checked_sub(b'0').filter(|f| *f < 10));
+        let shape: Vec<Option<u8>> = strings.collect();
+        for by in 0..=12 {
+            let own: Vec<_> = shape.iter().map(|f| f.map(|f| f + by)).collect();
+            if own.iter().flatten().any(|f| *f > frets) {
+                break;
+            }
+            let keys = own
+                .iter()
+                .zip(open)
+                .filter_map(|(f, o)| Some((o + (*f)?) % 12));
+            let keys: Vec<_> = keys.collect();
+            let fits = keys.iter().all(|k| tones.iter().any(|t| t.0 == *k));
+            let lost: Vec<_> = tones.iter().filter(|t| !keys.contains(&t.0)).collect();
+            let turned = keys.first() != Some(&bass);
+            if !fits || lost.iter().any(|t| t.1) || turned && !free {
+                continue;
+            }
+            let mut grip = Grip {
+                strings: own,
+                ..Grip::default()
+            };
+            if let Some(cost) = grip.cost(lost.len()) {
+                // Ein Powerchord lässt die hohen Saiten mit Absicht aus.
+                let after = grip.strings.iter().rev().take_while(|f| f.is_none());
+                let spare = if tones.len() == 2 {
+                    35 * after.count() as u32
+                } else {
+                    0
+                };
+                let cost = cost - spare;
+                let turned = if turned { TURNED } else { 0 };
+                // Kleine Dreiklänge begleiten nur, wenn man sie sucht.
+                let small = if keys.len() < 4 && tones.len() > 2 {
+                    SMALL
+                } else {
+                    0
+                };
+                found.push(((cost + turned + small).saturating_sub(KNOWN), grip));
+            }
+        }
+    }
+    found
+}
+/// Aufschlag für einen anderen Akkordton im Bass.
+const TURNED: u32 = 90;
 fn judge(
     strings: Vec<Option<u8>>,
     open: &[u8],
@@ -302,7 +396,9 @@ fn judge(
         return None;
     }
     let pitch = |i: usize| (open[i] + strings[i].unwrap_or(0)) % 12;
-    if rising && pitch(first) != bass {
+    let turned = rising && pitch(first) != bass;
+    // Ein eigener Basston gehört wirklich nach unten.
+    if turned && tones.first().is_none_or(|t| t.0 != bass) {
         return None;
     }
     let there = |tone: u8| (first..=last).any(|i| pitch(i) == tone);
@@ -314,8 +410,8 @@ fn judge(
         strings,
         ..Grip::default()
     };
-    grip.settle();
-    Some((grip.cost(lost.len())?, grip))
+    let turned = if turned { TURNED } else { 0 };
+    Some((grip.cost(lost.len())? + turned, grip))
 }
 
 #[cfg(test)]
@@ -390,5 +486,81 @@ mod tests {
         }
         let own = grip.moved(2, 20).unwrap();
         assert_eq!(own.text(), "x54232 barré 2 finger 043121");
+    }
+    /// Akkordarten, zu denen es Griffe geben muss.
+    const KINDS: &[&str] = &[
+        "", "m", "5", "6", "m6", "7", "maj7", "m7", "m(maj7)", "sus4", "sus2", "7sus4", "9", "m9",
+        "maj9", "add9", "7b9", "7#9", "7#5", "7b5", "13", "m11", "6/9", "dim", "dim7", "m7b5",
+        "aug",
+    ];
+
+    /// Jeder übliche Akkord hat auf jedem Grundton viele verschiedene Griffe,
+    /// und jeder davon klingt nach genau diesem Akkord.
+    #[test]
+    fn every_chord_has_many_true_grips() {
+        let mut few = Vec::new();
+        for root in [
+            "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "B", "H",
+        ] {
+            for kind in KINDS {
+                let name = format!("{root}{kind}");
+                let Some((tones, bass)) = ChordSymbol::parse(&name).classes() else {
+                    few.push(format!("{name}: nicht lesbar"));
+                    continue;
+                };
+                let all = grips(&GUITAR, 20, &tones, bass);
+                let least = if *kind == "5" { 5 } else { 12 };
+                if all.len() < least {
+                    few.push(format!("{name}: {}", all.len()));
+                }
+                for grip in &all {
+                    let keys = grip.keys(&GUITAR);
+                    assert!(
+                        keys.iter().all(|k| tones.iter().any(|t| t.0 == k % 12)),
+                        "{name}: {}",
+                        grip.text()
+                    );
+                    assert!(Grip::parse(&grip.text()).is_ok(), "{name}: {}", grip.text());
+                }
+            }
+        }
+        assert!(few.is_empty(), "{few:#?}");
+    }
+    /// Die Formen der Sammlung sind richtig geschrieben und greifbar.
+    #[test]
+    fn every_known_shape_can_be_held() {
+        let mut seen = std::collections::HashSet::new();
+        let mut hard = Vec::new();
+        for shape in SHAPES {
+            let mut grip = Grip::parse(shape).unwrap();
+            assert_eq!(grip.strings.len(), 6, "{shape}");
+            assert!(grip.strings.iter().flatten().count() > 1, "{shape}");
+            // Weiter oben ersetzt der Zeigefinger den Sattel.
+            let mut higher = grip.moved(3, 20).unwrap();
+            if grip.cost(0).is_none() && higher.cost(0).is_none() {
+                hard.push(shape);
+            }
+            assert!(seen.insert(shape), "{shape} steht doppelt da");
+        }
+        assert!(hard.is_empty(), "{hard:?}");
+    }
+    #[test]
+    fn usual_grips_come_first() {
+        for (name, first) in [
+            ("C", "x32010"),
+            ("G", "320003"),
+            ("D", "xx0232"),
+            ("Am", "x02210"),
+            ("Em", "022000"),
+            ("F", "133211"),
+            ("Hm", "x24432"),
+            ("E7", "020100"),
+            ("Dm7", "xx0211"),
+            ("D/F#", "200232"),
+            ("G/H", "x20003"),
+            ("E5", "022xxx"),
+        ] {
+            assert_eq!(best(name, &GUITAR), first, "{name}");
+        }
     }
 }

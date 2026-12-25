@@ -140,13 +140,15 @@ Herkunft und Prüfung: [resources/fonts/README.md](resources/fonts/README.md). D
 
 ### Aufnahmen der Klangbibliotheken
 
-Die mitgelieferten Dateien `velin-strings.bank` und `velin-winds.bank` sind aus fremden Aufnahmen gebaut (DEC-0124, DEC-0125). Sie stehen nicht im Repository, der Lizenztext liegt unter `resources/klang/LICENSE.txt` und in der App.
+Die mitgelieferten Dateien `velin-strings.bank`, `velin-winds.bank` und `velin-guitars.bank` sind aus fremden Aufnahmen gebaut (DEC-0124, DEC-0125, DEC-0129). Sie stehen nicht im Repository, der Lizenztext liegt unter `resources/klang/LICENSE.txt` und in der App.
 
 | Quelle | Bedingung | Verwendung |
 |---|---|---|
 | VSCO 2 Community Edition, Versilian Studios LLC | CC0 1.0 | Solovioline, Gruppen der Violinen, Violen und Celli, Solokontrabass, Teile der Kontrabassgruppe, zweite Flöte, Piccolo, Oboe, Klarinette, Fagott, Horn, Trompete, Posaune, Tuba |
 | Versilian Community Sample Library, Versilian Studios LLC | CC0 1.0 | Tenorsaxophon |
-| Musical Instrument Samples, University of Iowa Electronic Music Studios | „may be downloaded and used for any projects, without restrictions“ | Zweite Solovioline, Solobratsche, Solocello, Teile der Kontrabassgruppe, Flöte, Alt- und Bassflöte, Es- und Bassklarinette, Sopran- und Altsaxophon, Bassposaune, zweite Spieler von Oboe, Klarinette, Fagott, Horn, Trompete und Posaune |
+| Musical Instrument Samples, University of Iowa Electronic Music Studios | „may be downloaded and used for any projects, without restrictions“ | Zweite Solovioline, Solobratsche, Solocello, Teile der Kontrabassgruppe, Flöte, Alt- und Bassflöte, Es- und Bassklarinette, Sopran- und Altsaxophon, Bassposaune, zweite Spieler von Oboe, Klarinette, Fagott, Horn, Trompete und Posaune, Konzertgitarre |
+| Shinyguitar, Karoryfer Samples | CC0 1.0 | Westerngitarre, gedämpfte Anschläge und Geräusche beim Loslassen |
+| FSBS Electric Guitar (direct), FreePats | CC0 1.0 | E-Gitarre |
 | MTG Solo Saxophones, kinwie nach Aufnahmen der Music Technology Group, UPF Barcelona | CC BY 4.0, Nennung im beigelegten Lizenztext | Baritonsaxophon, zweites Alt- und Tenorsaxophon |
 
 Für den späteren Qt-/App-Bundle-Versand sind die OFL-Texte beizulegen; dies ist Teil der Distributionsprüfung in P8.

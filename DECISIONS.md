@@ -1071,6 +1071,14 @@ Die Schreibweise der Akkordsymbole gehört zum Stil der Partitur und gilt auch i
 
 Jeder angeklickte Ton hielt bisher das Audiogerät an, las Klänge, bereitete Noten vor und startete das Gerät neu, alles im Fenster. Jetzt stellt das Fenster nur einen Auftrag (`velin_order_new`), ein eigener Thread führt ihn aus, und der neueste Auftrag gilt. Das Gerät bleibt nach dem letzten Ton acht Sekunden offen, Spieler lösen sich mit einer Blende von 5 ms ab. Nur wenn fremde AU-Instrumente geladen sind, wartet das Fenster weiter auf das Ende der Wiedergabe, bevor es sie ändert. Vorhören beantwortet der Kern ohne Partitur. Die Notenseite malt nur Geändertes und verteilt es auf mehrere Threads, der Fenstertest `repaintsOnlyChanges` vergleicht jedes Teilbild mit einem ganz neuen.
 
+## DEC-0129: Gitarren klingen Saite für Saite
+
+Vélin bekommt eine dritte eigene Klangbibliothek, `velin-guitars.bank` (86 MB), mit Westerngitarre, cleaner E-Gitarre und Konzertgitarre. Aufgenommen sind einzelne Saiten, nie Akkorde: Ein Akkord entsteht im Spieler aus dem Griff, tiefe Saite zuerst beim Abschlag und hohe zuerst beim Aufschlag, 6,5 ms je Saite. Jede Saite trägt nur einen Ton zugleich, ein neuer Anschlag löst den alten ab. Wird über mehrere Saiten gestrichen, verteilt sich die Kraft, sonst übersteuerten volle Griffe. Kreuze spielen eigens aufgenommene gedämpfte Anschläge der jeweiligen Saite. Die E-Gitarre ist am Tonabnehmer aufgenommen und beim Bau durch einen nachgebildeten cleanen Verstärker geführt.
+
+Ein Griff gehört zum Akkordsymbol und ist weiter ein `Fretboard`-Zeichen. Ist es unsichtbar, spielt der Griff trotzdem. So ändert sich am Dateiformat nichts. In MusicXML steht ein verborgener Griff mit `print-frame="no"`. Schrägstriche tragen dort den SMuFL-Namen ihres Kopfs, damit sie beim Einlesen Schrägstriche bleiben. Bisher wurden sie zu gewöhnlichen Noten.
+
+Zu jedem Akkord entstehen bis zu 48 Griffe aus einer Liste gebräuchlicher Formen und einer Suche, die Spannweite, Finger und Barré prüft. Eine zwölfsaitige Gitarre klingt vorerst wie die Westerngitarre, ohne ihre doppelten Saiten. Banjo, Ukulele und E-Bass behalten den Klang des Systems.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

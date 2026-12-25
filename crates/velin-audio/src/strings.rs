@@ -8,6 +8,9 @@ use std::sync::Arc;
 use velin_playback::bend::Bend;
 use velin_playback::{Note, RATE, Roll};
 
+mod picked;
+pub(crate) use picked::{Stroke, strokes};
+
 const MAGIC: &[u8; 8] = b"VELSTR01";
 /// Abtastrate der Aufnahmen.
 const OWN: f64 = 44_100.;
@@ -26,8 +29,12 @@ enum Kind {
     Tail,
     /// Gehalten mit Dämpfer.
     Muted,
+    /// Gedämpfter Anschlag einer Saite, ihre leere Tonhöhe steht dabei.
+    Dead,
+    /// Geräusch des Fingers beim Loslassen.
+    Lift,
 }
-const KINDS: usize = Kind::Muted as usize + 1;
+const KINDS: usize = Kind::Lift as usize + 1;
 #[derive(Clone, Copy, Debug)]
 struct Take {
     kind: Kind,
@@ -37,7 +44,11 @@ struct Take {
     plain: bool,
     /// Tonhöhe als MIDI-Zahl.
     root: f32,
-    /// Lage der Frames im Satz.
+    /// Saite ab der höchsten, 0 ohne Angabe.
+    string: u8,
+    /// Kanäle, einer oder zwei.
+    wide: u8,
+    /// Lage der Abtastwerte im Satz.
     start: usize,
     len: u32,
     /// Hier ist der Ton voll da.
@@ -122,7 +133,7 @@ impl Library {
             let name = String::from_utf8(name.to_vec()).ok()?;
             let mut takes = Vec::new();
             for _ in 0..head.long()? {
-                let [kind, layer, plain, _] = head.take()?;
+                let [kind, layer, plain, mono] = head.take()?;
                 let root = f32::from_le_bytes(head.take()?);
                 let (len, body) = (head.long()?, head.long()?);
                 let cycle = (head.long()?, head.long()?);
@@ -135,6 +146,8 @@ impl Library {
                     3 => Kind::Tremolo,
                     4 => Kind::Tail,
                     5 => Kind::Muted,
+                    6 => Kind::Dead,
+                    7 => Kind::Lift,
                     _ => return None,
                 };
                 let whole = u64::from(cycle.0) + u64::from(cycle.1) <= u64::from(len);
@@ -151,6 +164,8 @@ impl Library {
                     kind,
                     layer,
                     plain: plain > 0,
+                    string: if kind == Kind::Plucked { plain } else { 0 },
+                    wide: if mono > 0 { 1 } else { 2 },
                     root,
                     start: 0,
                     len,
@@ -175,15 +190,16 @@ impl Library {
         let mut whole = 0;
         for take in &mut takes {
             take.start = whole;
-            whole += take.len as usize;
+            whole += usize::from(take.wide) * take.len as usize;
         }
-        let mut data = vec![0; 2 * whole];
+        let mut data = vec![0; whole];
         let mut parts = Vec::new();
         let mut rest = &mut data[..];
         for (take, at, size) in own {
-            let (own, more) = rest.split_at_mut(2 * take.len as usize);
+            let wide = usize::from(take.wide);
+            let (own, more) = rest.split_at_mut(wide * take.len as usize);
             rest = more;
-            parts.push((own, *at, *size));
+            parts.push((own, *at, *size, wide));
         }
         let crew = std::thread::available_parallelism().map_or(2, |n| n.get().min(6));
         let mut piles: Vec<Vec<_>> = (0..crew).map(|_| Vec::new()).collect();
@@ -197,14 +213,18 @@ impl Library {
                     scope.spawn(move || {
                         let mut file = File::open(&self.path).ok()?;
                         let mut code = Vec::new();
-                        for (out, at, size) in pile {
+                        for (out, at, size, wide) in pile {
                             file.seek(SeekFrom::Start(self.base + at)).ok()?;
                             code.clear();
                             file.by_ref()
                                 .take(size.into())
                                 .read_to_end(&mut code)
                                 .ok()?;
-                            unpack(&code, out)?;
+                            if wide == 1 {
+                                single(&code, out)?;
+                            } else {
+                                unpack(&code, out)?;
+                            }
                         }
                         Some(())
                     })
@@ -219,6 +239,18 @@ impl Library {
     pub fn has(&self, name: &str) -> bool {
         self.sets.iter().any(|s| s.0 == name)
     }
+}
+/// Entpackt eine Aufnahme mit einem Kanal.
+fn single(mut code: &[u8], out: &mut [i16]) -> Option<()> {
+    let mut own = [0; BLOCK];
+    for part in out.chunks_mut(BLOCK) {
+        let own = &mut own[..part.len()];
+        code = block(code, own)?;
+        for (to, value) in part.iter_mut().zip(own) {
+            *to = *value as i16;
+        }
+    }
+    Some(())
 }
 /// Entpackt Mitte und Seite einer Aufnahme.
 fn unpack(mut code: &[u8], out: &mut [i16]) -> Option<()> {
@@ -319,6 +351,8 @@ pub struct Seat {
     pub group: bool,
     /// Bläser stoßen einen Ton mit der Zunge an, statt ihn zu streichen.
     pub blown: bool,
+    /// Eine Gitarre, auf jeder Saite klingt nur ein Ton.
+    pub picked: bool,
     /// Der wievielte von wie vielen Spielern, die zusammen eine Gruppe sind.
     pub place: (u8, u8),
     /// Eigener Pegel neben den anderen Instrumenten.
@@ -339,6 +373,7 @@ fn ease(x: f32) -> f32 {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Bowed {
     start: usize,
+    wide: usize,
     len: f64,
     cycle: Option<(f64, f64)>,
     at: f64,
@@ -372,6 +407,8 @@ pub(crate) struct Bowed {
     level: f32,
     grow: f32,
     shine: f32,
+    /// Fester Anteil der Höhen neben dem der Lautstärke.
+    tilt: f32,
     low: [f32; 2],
     /// Setzt einen Bogen fort, ohne neuen Strich.
     joined: bool,
@@ -421,7 +458,7 @@ impl Bowed {
         // Leiser gespielt klingt ein Streicher auch dunkler.
         let usual = natural(self.layer, self.layers);
         let shine = 10f32.powf((force - usual) * 14. / 20.).clamp(0.3, 1.35);
-        (self.gain * share * force.powf(1.7), shine)
+        (self.gain * share * force.powf(1.7), shine * self.tilt)
     }
     fn pitch(&self) -> f64 {
         let mut by = f64::from(self.glide);
@@ -494,8 +531,11 @@ impl Bowed {
         let part = (self.at - whole as f64) as f32;
         // Hinter dem Schleifenende stehen die ersten Werte der Schleife.
         let read = |i: usize| -> [f32; 2] {
-            let at = 2 * (self.start + i.min(self.len as usize - 1));
-            [f32::from(set.data[at]), f32::from(set.data[at + 1])]
+            let at = self.start + self.wide * i.min(self.len as usize - 1);
+            [
+                f32::from(set.data[at]),
+                f32::from(set.data[at + self.wide - 1]),
+            ]
         };
         let near = [
             read(whole.saturating_sub(1)),
@@ -579,6 +619,13 @@ impl Seat {
         turn: usize,
         emit: &mut dyn FnMut(Part),
     ) {
+        if self.picked {
+            let stroke = Stroke {
+                turn,
+                ..Stroke::default()
+            };
+            return self.pluck(note, offset, stroke, emit);
+        }
         let rate = f64::from(RATE);
         let bow = note.bow;
         let key = f64::from(note.midi) + offset;
@@ -643,6 +690,7 @@ impl Seat {
         let count = layers(kind);
         let plain = |take: &Take, gain: f32| Bowed {
             start: take.start,
+            wide: take.wide.into(),
             len: f64::from(take.len),
             cycle: take.cycle.map(|c| (f64::from(c.0 + c.1), f64::from(c.1))),
             at: 0.,
@@ -675,6 +723,7 @@ impl Seat {
             level: 0.,
             grow: 0.,
             shine: 1.,
+            tilt: 1.,
             low: [0.; 2],
             joined: false,
             glide: f32::from(note.glide),
@@ -861,6 +910,7 @@ mod tests {
             desk,
             group: false,
             blown: false,
+            picked: false,
             place: (0, 1),
             gain: 1.,
         }
@@ -878,6 +928,7 @@ mod tests {
             bend: None,
             color: velin_playback::Color::default(),
             bow,
+            pick: velin_playback::Pick::default(),
         }
     }
     fn play(notes: Vec<Note>, block: usize) -> Vec<f32> {

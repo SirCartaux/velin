@@ -1,6 +1,6 @@
-Vélin Strings and Winds
+Vélin Strings, Winds and Guitars
 
-Vélin's sound libraries are built from four sets of recordings. The recordings
+Vélin's sound libraries are built from six sets of recordings. The recordings
 were tuned, levelled, looped and mixed by scripts/strings in Vélin's sources.
 
 VSCO 2 Community Edition, Versilian Studios LLC.
@@ -9,6 +9,16 @@ Creative Commons Zero v1.0 Universal (public domain dedication).
 Used for: solo violin, violin, viola and cello sections, solo double bass, part
 of the double bass section, second flute, piccolo, oboe, clarinet, bassoon, horn,
 trumpet, trombone and tuba.
+
+Shinyguitar, Karoryfer Samples.
+https://github.com/sfzinstruments/karoryfer.shinyguitar
+Creative Commons Zero v1.0 Universal (public domain dedication).
+Used for: steel string guitar, muted strokes and release noises of all guitars.
+
+FSBS Electric Guitar, direct recording, FreePats project.
+https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html
+Creative Commons Zero v1.0 Universal (public domain dedication).
+Used for: electric guitar.
 
 Versilian Community Sample Library, Versilian Studios LLC.
 https://github.com/sgossner/VCSL
@@ -20,7 +30,8 @@ https://theremin.music.uiowa.edu/MIS.html
 "May be downloaded and used for any projects, without restrictions."
 Used for: second solo violin, solo viola, solo cello, part of the double bass
 section, flute, alto and bass flute, E flat and bass clarinet, soprano and alto
-saxophone, bass trombone, second oboe, clarinet, bassoon, horn, trumpet and trombone.
+saxophone, bass trombone, second oboe, clarinet, bassoon, horn, trumpet and trombone,
+nylon string guitar.
 
 MTG Solo Saxophones, built by kinwie from recordings of the Music Technology
 Group, Universitat Pompeu Fabra, Barcelona.

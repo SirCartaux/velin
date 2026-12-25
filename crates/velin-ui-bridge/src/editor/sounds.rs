@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use velin_audio::{Bank, Library, Seat, Set};
-use velin_model::Score;
+use velin_model::{MarkKind, MarkScope, Score};
 
 const PATH: &str =
     "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls";
@@ -33,9 +33,13 @@ fn places() -> impl Iterator<Item = PathBuf> {
         let mut all = all.iter().map(|p| p.join(name));
         all.find(|p| p.is_file())
     };
-    ["velin-strings.bank", "velin-winds.bank"]
-        .into_iter()
-        .filter_map(find)
+    [
+        "velin-strings.bank",
+        "velin-winds.bank",
+        "velin-guitars.bank",
+    ]
+    .into_iter()
+    .filter_map(find)
 }
 fn libraries() -> &'static [Library] {
     static ALL: OnceLock<Vec<Library>> = OnceLock::new();
@@ -51,6 +55,8 @@ struct Role {
     /// Ein anderer Spieler desselben Instruments.
     other: Option<&'static str>,
     blown: bool,
+    /// Eine Gitarre, Saite für Saite.
+    picked: bool,
     /// So viele Einzelne bilden die Gruppe.
     players: u8,
     /// Die Aufnahme ist selbst schon eine Gruppe.
@@ -62,6 +68,7 @@ fn role(profile: &str) -> Option<Role> {
         set,
         other,
         blown: false,
+        picked: false,
         players: 1,
         group: false,
     };
@@ -93,10 +100,27 @@ fn role(profile: &str) -> Option<Role> {
         "trombones" => many("trombone", "trombone-2", 3),
         _ => {
             let sound = velin_instruments::profile(profile)?.sound;
+            if let Some(set) = guitar(sound, velin_instruments::program(profile)) {
+                return Some(Role {
+                    picked: true,
+                    ..own(set, None)
+                });
+            }
             return kin(sound).map(|(set, other)| wind(set, other));
         }
     };
     Some(named)
+}
+/// Gitarrensatz zu einer Klangkennung und dem üblichen Programm.
+fn guitar(sound: &str, program: u8) -> Option<&'static str> {
+    match sound.strip_prefix("pluck.guitar")? {
+        ".electric" => Some("guitar-clean"),
+        ".acoustic" => Some("guitar-steel"),
+        ".nylon-string" => Some("guitar-nylon"),
+        "" if program == 25 => Some("guitar-steel"),
+        "" => Some("guitar-nylon"),
+        _ => None,
+    }
 }
 /// Bläsersatz zu einer Klangkennung aus `MusicXML`.
 fn kin(sound: &str) -> Option<(&'static str, Option<&'static str>)> {
@@ -175,6 +199,28 @@ fn casting(score: &Score) -> Vec<Chair> {
             });
         }
     }
+    // Klingende Akkordsymbole einer Gitarre greift dieselbe Gitarre.
+    let heard = score
+        .marks
+        .iter()
+        .filter(|m| m.kind == MarkKind::ChordSymbol && m.playback == velin_model::PlaybackMode::On);
+    let owner = heard.filter_map(|m| match m.scope {
+        MarkScope::Instrument { instrument_id } => {
+            let part = score.instruments.iter().find(|p| p.id() == instrument_id);
+            role(&part?.profile_id)
+        }
+        _ => None,
+    });
+    let owner = owner.into_iter().next().filter(|r| r.picked);
+    if let (Some(role), Ok(channel)) = (owner, score.instruments.len().try_into()) {
+        all.push(Chair {
+            channel,
+            name: role.set,
+            desk: 0,
+            place: (0, 1),
+            role,
+        });
+    }
     all
 }
 fn load(name: &'static str) -> Option<Arc<Set>> {
@@ -198,6 +244,7 @@ pub(super) fn seats(score: &Score, only: Option<usize>) -> Vec<Seat> {
             desk: chair.desk,
             group: chair.role.group,
             blown: chair.role.blown,
+            picked: chair.role.picked,
             place: chair.place,
             gain: 1.,
         })

@@ -874,6 +874,7 @@ Diesen Befehl kennt die Erweiterung nicht.	The extension does not know this comm
 Diesen Bogen gibt es nicht mehr.	This slur no longer exists.
 Diesen Effekt gibt es nicht.	There is no such effect.
 Diesen Effekt kennt Vélin nicht.	Vélin does not know this effect.
+Diesen Griff für jedes gleiche Akkordsymbol übernehmen	Use this shape for every matching chord symbol
 Diesen Kanalzug gibt es nicht.	There is no such channel strip.
 Diesen Regler gibt es nicht.	There is no such control.
 Diesen Schlag gibt es im Set nicht.	This drum is not in the kit.
@@ -1020,6 +1021,7 @@ Eigene Vorlage in den Papierkorb legen	Move own template to the Trash
 Eigene Vorlagen	My templates
 Eigene Vorzeichnungen	Custom key signatures
 Eigenen löschen …	Delete own …
+Eigener …	Custom …
 Eigenes Papierformat durch A4 ersetzt	Custom paper size replaced by A4
 Eigenes Zeichen	Own sign
 Eigenes Zeichen …	Own sign …
@@ -1286,6 +1288,7 @@ Fächer auf, schneller	Feather open, faster
 Fächer zu, langsamer	Feather closed, slower
 Fünf Linien	Five lines
 Für MuseScore gespeichert.	Saved for MuseScore.
+Für alle %1	For every %1
 Für alle: über der obersten Zeile und in jedem Auszug (Tab)	For everyone: above the top staff and in every part (Tab)
 Für eine Fermate zuerst eine Note oder Pause auswählen.	For a fermata select a note or rest first.
 G dorisch	G Dorian
@@ -1308,6 +1311,7 @@ Ganzer Akkord     /akkord wählen	Whole chord     /select chord
 Ganzer Akkord mit %1%2	Whole chord with %1%2
 Ganztaktpause	Whole-measure rest
 Gedruckt	Printed
+Gedämpft	Muted
 Gedämpft spielen	Play muted
 Gehaltenen Ton allein höher	Move only the held pitch up
 Gehaltenen Ton allein tiefer	Move only the held pitch down
@@ -1367,11 +1371,15 @@ Gleichstufig	Equal
 Glissando	Glissando
 Grafikobjekte	Graphic objects
 Grave	Grave
+Griff   ·   %1 zur Wahl	Shape   ·   %1 to choose from
 Griff %1	Shape %1
 Griff als Text, etwa x32010	Shape as text, such as x32010
+Griff anzeigen	Show shape
+Griff selbst zusammenstellen (/griff)	Build your own shape (/shape)
 Griffbild	Chord diagram
 Griffbild   ·   %1	Chord diagram   ·   %1
 Griffbild entfernen (⌫)	Remove chord diagram (⌫)
+Griffbild über das Akkordsymbol drucken	Print the chord diagram above the chord symbol
 Griffbilder	Chord diagrams
 Griffe zu allen Akkordsymbolen	Diagrams for all chord symbols
 Griffübersicht	Chord overview
@@ -1689,6 +1697,7 @@ Kreis an der Spitze, der Klang verstummt dort	Circle at the tip, the sound fades
 Kreis mit Kreuz	Circled cross
 Kreuz	Cross
 Kreuz im Kreis	Cross in circle
+Kreuz statt Notenkopf, die Saiten klingen nur als kurzer Schlag	Cross instead of a note head, the strings sound only as a short hit
 Kreuze bevorzugen	Prefer sharps
 Kreuze bevorzugen (S)	Prefer sharps (S)
 Kuhglocke	Cowbell
@@ -2175,6 +2184,7 @@ Rücktaste auf der Seite entfernt das Bild.	Backspace on the page removes the pi
 SVG (*.svg)	SVG (*.svg)
 Saite %1	String %1
 Saite %1, Bund %2	String %1, fret %2
+Saiten gedämpft anschlagen	Strum muted strings
 Saiten und Kapodaster	Strings and capo
 Saiten von 1 bis 9 angeben, etwa saite 2.	Give strings from 1 to 9, such as string 2.
 Saiten …	Strings …
@@ -2720,6 +2730,7 @@ Westlich	Western
 Wie Intervall	By interval
 Wie das Blatt	Like the page
 Wie getippt	As typed
+Wieder den üblichen Griff spielen	Play the usual shape again
 Wieder der Partitur folgen (K)	Follow the score again (K)
 Wieder gewöhnlich spielen	Play normally again
 Wiedergabe	Playback

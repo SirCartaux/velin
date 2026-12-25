@@ -16,6 +16,7 @@ mod chord;
 mod concert;
 mod diagram;
 mod key;
+mod shapes;
 mod spelling;
 mod transpose;
 
