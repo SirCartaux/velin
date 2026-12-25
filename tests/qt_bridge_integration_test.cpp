@@ -9688,7 +9688,8 @@ void QtBridgeIntegrationTest::offersEveryInstrument() {
             .toString();
     };
     QTRY_VERIFY(search->property("activeFocus").toBool());
-    QCOMPARE(found(), 615);
+    // 615 aus dem Inventar und fünf eigene Bläsergruppen.
+    QCOMPARE(found(), 620);
     for (const char* c = "schlagw"; *c; ++c)
         QTest::keyClick(window, *c);
     // Der Gruppenname zeigt alle Schlaginstrumente, das Set zuerst.

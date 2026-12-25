@@ -1049,6 +1049,16 @@ Unter einem Bogen beginnt der neue Ton in der Mitte seiner Aufnahme, die Höhe s
 
 Gelesen wird je Instrument beim Öffnen im Hintergrund, der Audiothread greift nur auf fertige Werte zu. Ein Klang aus einer Datei oder ein fremdes Instrument im Mischer geht vor. Nach einem Instrumentenwechsel mitten im Stück klingt vorerst die Bank des Systems.
 
+## DEC-0125: Eigene Bläser und Gruppen aus einzelnen Spielern
+
+Die Bläser folgen demselben Weg wie die Streicher und liegen in einer zweiten Datei, `velin-winds.bank`. Quellen sind VSCO 2 Community Edition und Versilian Community Sample Library (CC0), die Musical Instrument Samples der University of Iowa (frei) und MTG Solo Saxophones (CC BY 4.0, Nennung im beigelegten Lizenztext). `scripts/strings/fetch_winds.py` lädt sie, `scripts/strings/build_winds.py` baut die Datei.
+
+Aufnahmen gibt es für Flöte, Piccolo, Alt- und Bassflöte, Oboe, Klarinette in B, Es- und Bassklarinette, Fagott, vier Saxophone, Horn, Trompete, Posaune, Bassposaune und Tuba. Verwandte Bauformen teilen sich einen Satz, die Klangkennung aus MusicXML ordnet sie zu. Englischhorn, Blockflöten, barocke und volkstümliche Bläser behalten die Bank des Systems. Trockene Aufnahmen bekommen denselben kleinen Raum wie die Solostreicher, ihre kurzen Töne sind aus dem Beginn langer Töne geschnitten.
+
+Eine Bläsergruppe ist keine eigene Aufnahme. Drei oder vier Spieler erklingen zugleich, mit Aufnahmen zweier Instrumente und benachbarter Stufen, etwas verstimmt, versetzt und nebeneinander im Raum. Das braucht keinen weiteren Speicher. Neu in der Instrumentenwahl sind dafür Flöten, Klarinetten, Hörner, Trompeten und Posaunen als Gruppe. Sie gehen über `Inventar.tsv` hinaus, das unverändert bleibt.
+
+Bläser setzen mit dem aufgenommenen Zungenstoß ein und binden in 55 ms ohne Gleiten. Horn und Trompete haben eigene Aufnahmen mit Dämpfer, bei den übrigen bleibt es beim Filter. `VELIN_STRINGS` nennt jetzt den Ordner beider Dateien.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -138,14 +138,16 @@ Die in U01/V04 geforderten Schriften sind unter `resources/fonts/` versioniert u
 
 Herkunft und Prüfung: [resources/fonts/README.md](resources/fonts/README.md). Die Dateien wurden nicht verändert. Die OFL-Texte werden mit den Schriftdateien in die Anwendung eingebettet und sind zusätzlich im Repository abgelegt. Die Reserved Font Name „Bravura“ ist zu beachten; eine Weitergabe modifizierter Bravura-Dateien unter demselben Namen ist nicht vorgesehen. Die OFL ist mit der GPL-3.0-or-later-Verwendung der Anwendung vereinbar, sofern die OFL-Hinweise und Namensrechte bei der Weitergabe erhalten bleiben.
 
-### Aufnahmen der Streicherbibliothek
+### Aufnahmen der Klangbibliotheken
 
-Die mitgelieferte Datei `velin-strings.bank` ist aus fremden Aufnahmen gebaut (DEC-0124). Sie stehen nicht im Repository, der Lizenztext liegt unter `resources/klang/LICENSE.txt` und in der App.
+Die mitgelieferten Dateien `velin-strings.bank` und `velin-winds.bank` sind aus fremden Aufnahmen gebaut (DEC-0124, DEC-0125). Sie stehen nicht im Repository, der Lizenztext liegt unter `resources/klang/LICENSE.txt` und in der App.
 
 | Quelle | Bedingung | Verwendung |
 |---|---|---|
-| VSCO 2 Community Edition, Versilian Studios LLC | CC0 1.0 | Solovioline, Gruppen der Violinen, Violen und Celli, Solokontrabass, Teile der Kontrabassgruppe |
-| Musical Instrument Samples, University of Iowa Electronic Music Studios | „may be downloaded and used for any projects, without restrictions“ | Zweite Solovioline, Solobratsche, Solocello, Teile der Kontrabassgruppe |
+| VSCO 2 Community Edition, Versilian Studios LLC | CC0 1.0 | Solovioline, Gruppen der Violinen, Violen und Celli, Solokontrabass, Teile der Kontrabassgruppe, zweite Flöte, Piccolo, Oboe, Klarinette, Fagott, Horn, Trompete, Posaune, Tuba |
+| Versilian Community Sample Library, Versilian Studios LLC | CC0 1.0 | Tenorsaxophon |
+| Musical Instrument Samples, University of Iowa Electronic Music Studios | „may be downloaded and used for any projects, without restrictions“ | Zweite Solovioline, Solobratsche, Solocello, Teile der Kontrabassgruppe, Flöte, Alt- und Bassflöte, Es- und Bassklarinette, Sopran- und Altsaxophon, Bassposaune, zweite Spieler von Oboe, Klarinette, Fagott, Horn, Trompete und Posaune |
+| MTG Solo Saxophones, kinwie nach Aufnahmen der Music Technology Group, UPF Barcelona | CC BY 4.0, Nennung im beigelegten Lizenztext | Baritonsaxophon, zweites Alt- und Tenorsaxophon |
 
 Für den späteren Qt-/App-Bundle-Versand sind die OFL-Texte beizulegen; dies ist Teil der Distributionsprüfung in P8.
 

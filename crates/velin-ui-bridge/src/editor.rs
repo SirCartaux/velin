@@ -662,6 +662,8 @@ pub(crate) struct Editor {
     fonts: RefCell<banks::Kept>,
     /// Hall wie im fertigen Programm.
     hall: bool,
+    /// Eigene Aufnahmen für Streicher und Bläser.
+    recorded: bool,
     /// Streicher, die schon gelesen sind oder gerade gelesen werden.
     strings: Vec<&'static str>,
     session: DocumentSession,
@@ -715,6 +717,7 @@ impl Editor {
         other.bank = self.bank.take();
         other.fonts = self.fonts.take().into();
         other.hall = self.hall;
+        other.recorded = self.recorded;
         other.lens.endless = self.lens.endless;
         other.link = std::mem::take(&mut self.link);
         *self = other;
@@ -1215,6 +1218,7 @@ impl Editor {
             Request::Recorded { on } => {
                 self.bank = if on { sounds::bank() } else { None };
                 self.hall = on;
+                self.recorded = on;
                 json!({"recorded": self.bank.is_some()})
             }
             Request::Ambitus { from, to } => {
@@ -1451,7 +1455,7 @@ impl Editor {
         let programs = score.instruments.iter();
         let programs = programs.map(banks::program);
         let fonts = self.banks(&sounding).0;
-        let mut seats = if self.hall {
+        let mut seats = if self.recorded {
             sounds::seats(score)
         } else {
             Vec::new()

@@ -10,6 +10,7 @@ soprano-flute	W	Sopranflöte in Es	Sfl.	Soprano Flute	Sop. Fl.	Es-Flöte|Soprano
 irish-flute	W	Irische Flöte	Ir. Fl.	Irish Flute	Ir. Fl.	Irish Flute	T	0,0	62-86	62-98	73		wind.flutes.flute.irish		
 traverso	W	Traversflöte	Trav.	Traverso	Trv.	Traverso|Barockflöte	T	0,0	62-88	62-93	73		wind.flutes.flute		
 flute	W	Flöte	Fl.	Flute	Fl.	Flute|Querflöte	T	0,0	60-93	59-98	73		wind.flutes.flute		1
+flutes	W	Flöten (Gruppe)	Fl.	Flutes (section)	Fls.	Flutes (section)|Querflöten	T	0,0	60-93	59-98	73		wind.flutes.flute		
 alto-flute	W	Altflöte	Afl.	Alto Flute	A. Fl.	Alto Flute	T	-3,-5	55-86	55-91	73		wind.flutes.flute.alto		1
 bass-flute	W	Bassflöte	Bfl.	Bass Flute	B. Fl.	Bass Flute	T	-7,-12	48-77	48-81	73		wind.flutes.flute.bass		
 contra-alto-flute	W	Kontraaltflöte	Kafl.	Contra-alto Flute	C-a. Fl.	Contra-alto Flute	T	-10,-17	43-76	43-79	73		wind.flutes.flute.contra-alto		
@@ -108,6 +109,7 @@ eb-clarinet	W	Es-Klarinette	Es-Klar.	E♭ Clarinet	E♭ Cl.	Eb Clarinet|Klarinet
 d-clarinet	W	D-Klarinette	D-Klar.	Clarinet (D)	Cl.	Klarinette in D|Clarinet (D)	T	1,2	54-93	54-98	71		wind.reed.clarinet		
 c-clarinet	W	C-Klarinette	C-Klar.	Clarinet	Cl.	Klarinette in C|Clarinet	T	0,0	52-89	52-94	71		wind.reed.clarinet		
 bb-clarinet clarinet	W	B-Klarinette	Klar.	B♭ Clarinet	B♭ Cl.	Bb Clarinet|B♭ Clarinet|Klarinette in B|Clarinet|Klarinette	T	-1,-2	50-89	50-94	71		wind.reed.clarinet.bflat		1
+clarinets	W	B-Klarinetten (Gruppe)	Klar.	B♭ Clarinets (section)	B♭ Cls.	Clarinets (section)|Klarinetten	T	-1,-2	50-89	50-94	71		wind.reed.clarinet.bflat		
 a-clarinet	W	A-Klarinette	A-Klar.	A Clarinet	A Cl.	A Clarinet|Klarinette in A	T	-2,-3	49-88	49-93	71		wind.reed.clarinet.a		1
 g-clarinet	W	G-Klarinette	G-Klar.	Clarinet (G)	Cl.	Türkische Klarinette|Klarinette in G|Clarinet (G)	T	-3,-5	47-86	47-91	71		wind.reed.clarinet		
 basset-clarinet	W	Bassettklarinette	Bskl.	Basset Clarinet	Ba. Cl.	Basset Clarinet	T	-2,-3	45-88	45-93	71		wind.reed.clarinet.basset		
@@ -166,6 +168,7 @@ e-horn	B	Horn in E	Hr.	Horn (E)	Hn.	Horn (E)	T	-5,-8	38-71	34-76	60		brass.natur
 eb-horn	B	Horn in Es	Hr.	Horn (E♭)	Hn.	Horn (E♭)	T	-5,-9	37-70	33-75	60		brass.natural-horn		
 d-horn	B	Horn in D	Hr.	Horn (D)	Hn.	Horn (D)	T	-6,-10	36-69	32-74	60		brass.natural-horn		
 horn	B	Horn in F	Hr.	Horn in F	Hn.	Horn|F Horn|Waldhorn|French Horn	T	-4,-7	41-77	35-77	60		brass.french-horn		1
+horns	B	Hörner in F (Gruppe)	Hr.	Horns in F (section)	Hns.	Horns (section)|Waldhörner	T	-4,-7	41-77	35-77	60		brass.french-horn		
 c-horn	B	Horn in C	Hr.	Horn (C)	Hn.	Horn (C)	T	-7,-12	34-67	30-72	60		brass.natural-horn		
 c-horn-bass	B	Horn in C (Bassschlüssel)	Hr.	Horn (bass clef)	Hn.	Horn (bass clef)	B	0,0	34-67	30-72	60		brass.natural-horn		
 bb-horn-basso	B	Horn in B (tief)	Hr.	Horn (B♭ basso)	Hn.	B-Horn basso|Horn (B♭ basso)	T	-8,-14	32-65	28-70	60		brass.natural-horn		
@@ -192,6 +195,7 @@ eb-trumpet	B	Es-Trompete	Es-Trp.	Trumpet (E♭)	Tpt.	Trompete in Es|Trumpet (E�
 d-trumpet	B	D-Trompete	D-Trp.	Trumpet (D)	Tpt.	Trompete in D|Trumpet (D)	T	1,2	56-83	56-86	56		brass.trumpet.d		
 c-trumpet	B	C-Trompete	C-Trp.	C Trumpet	C Tpt.	C Trumpet|Trompete in C	T	0,0	54-84	54-89	56		brass.trumpet.c		1
 bb-trumpet trumpet	B	B-Trompete	Trp.	B♭ Trumpet	B♭ Tpt.	Bb Trumpet|B♭ Trumpet|Trompete in B|Trumpet|Trompete	T	-1,-2	52-82	52-87	56		brass.trumpet.bflat		1
+trumpets	B	B-Trompeten (Gruppe)	Trp.	B♭ Trumpets (section)	B♭ Tpts.	Trumpets (section)|Trompeten	T	-1,-2	52-82	52-87	56		brass.trumpet.bflat		
 a-trumpet	B	A-Trompete	A-Trp.	Trumpet (A)	Tpt.	Trompete in A|Trumpet (A)	T	-2,-3	51-79	51-84	56		brass.trumpet		
 pocket-trumpet	B	Taschentrompete	T. Trp.	Pocket Trumpet	Pkt. Tpt.	Pockettrompete|Pocket Trumpet	T	-1,-2	52-80	52-85	56		brass.trumpet.pocket		
 slide-trumpet	B	Zugtrompete	Z. Trp.	Slide Trumpet	Sl.Tpt.	Slide Trumpet	T	1,2	52-80	52-85	56		brass.trumpet.slide		
@@ -228,6 +232,7 @@ serpent	B	Serpent	Serp.	Serpent	Spt.		B	0,0	36-65	36-69	58		brass.serpent
 soprano-trombone	B	Sopranposaune	S. Pos.	Soprano Trombone	S. Tbn.	Soprano Trombone	T	0,0	52-77	52-81	57		brass.trombone		
 alto-trombone	B	Altposaune	A. Pos.	Alto Trombone	A. Tbn.	Alto Trombone	A	0,0	45-74	45-77	57		brass.trombone.alto		
 trombone tenor-trombone	B	Posaune	Pos.	Trombone	Tbn.	Trombone|Tenorposaune	B	0,0	40-70	34-77	57		brass.trombone		1
+trombones	B	Posaunen (Gruppe)	Pos.	Trombones (section)	Tbns.	Trombones (section)	B	0,0	40-70	34-77	57		brass.trombone		
 trombone-treble	B	Posaune (Violinschlüssel)	Pos.	Trombone (treble clef)	Tbn.	Trombone (treble clef)	T	-8,-14	40-71	36-74	57		brass.trombone		
 bass-trombone	B	Bassposaune	Bpos.	Bass Trombone	B. Tbn.	Bass Trombone	B	0,0	34-67	31-72	57		brass.trombone.bass		1
 contrabass-trombone	B	Kontrabassposaune	Kb. Pos.	Contrabass Trombone	Cb. Tbn.	Contrabass Trombone	B	0,0	28-62	18-72	57		brass.trombone.contrabass		

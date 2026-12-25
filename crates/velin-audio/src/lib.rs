@@ -35,7 +35,7 @@ const TAIL: u64 = RATE as u64;
 const FADE: u64 = 2400;
 /// Level of sampled notes against the harmonic piano.
 const LEVEL: f32 = 0.9;
-/// Level of the recorded strings, which are all equally loud.
+/// Level of the recorded strings and winds, which are all equally loud.
 const STRINGS: f32 = 1.7;
 /// A mute keeps this share per frame, a low pass near 1.5 kHz, and level.
 const MUTE: f32 = 0.82;
@@ -63,7 +63,7 @@ pub struct Sounds {
     pub bank: Option<Arc<Bank>>,
     /// Channels with a sound of their own from a file.
     pub fonts: Vec<(u16, Arc<Bank>)>,
-    /// Channels played by the recorded strings.
+    /// Players of the recorded strings and winds, several make a section.
     pub seats: Vec<Seat>,
     /// General MIDI program per channel.
     pub programs: Vec<u8>,
@@ -273,9 +273,15 @@ struct Stock {
     banks: Vec<Arc<Bank>>,
     seats: Vec<Seat>,
 }
-/// Sounds with recorded strings, everything else belongs to another bank.
-const fn strung(program: Option<u8>) -> bool {
-    matches!(program, None | Some(44 | 45))
+/// Techniques with a recording, everything else belongs to another bank.
+fn plays(seat: &Seat, note: &Note) -> bool {
+    let own = match note.color.program {
+        None => true,
+        Some(44 | 45) => !seat.blown,
+        Some(59) => seat.blown,
+        _ => false,
+    };
+    seat.channel == note.channel && own
 }
 pub struct Player {
     queue: Vec<Voice>,
@@ -346,24 +352,31 @@ impl Player {
             if guests.iter().any(|g| g.strip == strip) {
                 continue;
             }
-            let seat = seats.iter().position(|s| s.channel == note.channel);
-            if let Some(at) = seat.filter(|_| strung(note.color.program)) {
+            let mut played = false;
+            for (at, seat) in seats.iter().enumerate().filter(|s| plays(s.1, &note)) {
+                played = true;
                 turns[at] += 1;
                 let voice = Voice {
                     end: u64::MAX,
                     gain: STRINGS,
                     strip,
                     bank: at.try_into().unwrap_or(u8::MAX),
-                    dull: if note.color.muted { MUTE } else { 0. },
+                    dull: if strings::damped(&note) && !seat.mutes() {
+                        MUTE
+                    } else {
+                        0.
+                    },
                     ..Voice::default()
                 };
-                seats[at].parts(&note, offset, timeline.lead, turns[at], &mut |part| {
+                seat.parts(&note, offset, timeline.lead, turns[at], &mut |part| {
                     queue.push(Voice {
                         start: part.start,
                         bowed: Some(part.tone),
                         ..voice
                     });
                 });
+            }
+            if played {
                 continue;
             }
             let usual = sounds.programs.get(usize::from(note.channel)).copied();
@@ -528,7 +541,12 @@ impl Player {
     fn sound(&mut self, voice: Voice, channel: u16, (midi, velocity): (u8, u8)) {
         let (program, offset) = self.pitch(channel, midi);
         let stock = self.stock.clone();
-        if let Some(at) = stock.seats.iter().position(|s| s.channel == channel) {
+        let mut played = false;
+        for (at, seat) in stock.seats.iter().enumerate() {
+            if seat.channel != channel {
+                continue;
+            }
+            played = true;
             let note = Note {
                 start: self.frame,
                 end: u64::MAX,
@@ -542,7 +560,7 @@ impl Player {
                 color: velin_playback::Color::default(),
                 bow: velin_playback::Bow::default(),
             };
-            stock.seats[at].parts(&note, offset, self.frame, self.next, &mut |part| {
+            seat.parts(&note, offset, self.frame, self.next, &mut |part| {
                 self.admit(Voice {
                     gain: STRINGS,
                     bank: at.try_into().unwrap_or(u8::MAX),
@@ -550,6 +568,8 @@ impl Player {
                     ..voice
                 });
             });
+        }
+        if played {
             return;
         }
         let bank = owner(

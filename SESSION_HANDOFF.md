@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Eigene Bläserbibliothek mit 17 Instrumenten und fünf Gruppen aus einzelnen Spielern (DEC-0125), geprüft mit den Tests in `velin-audio/src/strings.rs` und `editor/sounds.rs`. Quellen lädt `scripts/strings/fetch_winds.py`, `build_winds.py` baut `velin-winds.bank`. Englischhorn, Blockflöten und historische Bläser klingen noch aus der Bank des Systems. Das Urteil nach Gehör steht aus.
 - Eigene Streicherbibliothek, solistisch und als Gruppe (DEC-0124), geprüft mit den Tests in `velin-audio/src/strings.rs` und `strings_tests.rs`. Hörproben schreibt `VELIN_LISTEN=Ordner cargo test -p velin-ui-bridge --lib strings_tests`. Der Klang ist gemessen, das Urteil nach Gehör steht aus.
 - Auswahl nach gezeichneten Köpfen, greifbare Taktstriche, Vorschau beim Ziehen und die Wiederholung auf jeder Auswahl sind fertig (DEC-0123), geprüft mit `picksFarAndCrowdedHeads`, `movesBarlines` und `showsWhatADragWillDo`.
 - Alle Palettengruppen von MuseScore 4 sind nachgezogen (DEC-0122), geprüft mit `muse-palette.mscx` und dem Fenstertest `completesThePalettes`. Verzerrte und andere Gitarrenklänge brauchen eine Klangbank, die diese Programme enthält. Über MEI gehen schräge Pedalenden, einseitige Akkordklammern und Tropfen-Staccatissimo in ihre gewöhnliche Form über.

@@ -46,7 +46,7 @@ def wave(x):
     return b''.join(out)
 
 
-KIND = {'held': 0, 'plucked': 1, 'short': 2, 'tremolo': 3, 'tail': 4}
+KIND = {'held': 0, 'plucked': 1, 'short': 2, 'tremolo': 3, 'tail': 4, 'muted': 5}
 
 
 def write(path, sets):

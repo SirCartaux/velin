@@ -326,7 +326,7 @@ impl Editor {
 
     /// Liest neue Streicher schon vor der Wiedergabe.
     fn warm(&mut self) {
-        if self.hall
+        if self.recorded
             && let Some(score) = self.session.document().scores.first()
         {
             sounds::warm(score, &mut self.strings);

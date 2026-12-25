@@ -709,6 +709,9 @@ mod tests {
         }
     }
 
+    /// Bläsergruppen, die Vélin über das Inventar hinaus anbietet.
+    const SECTIONS: [&str; 5] = ["flutes", "clarinets", "horns", "trumpets", "trombones"];
+
     #[test]
     fn every_profile_is_consistent_and_listed() {
         let inventory = include_str!("../../../Inventar.tsv");
@@ -718,7 +721,8 @@ mod tests {
             .collect();
         let mut seen = std::collections::HashSet::new();
         for p in PROFILES.iter() {
-            assert!(listed.contains(p.id), "{} fehlt im Inventar", p.id);
+            let known = listed.contains(p.id) != SECTIONS.contains(&p.id);
+            assert!(known, "{} fehlt im Inventar", p.id);
             assert!(seen.insert(p.id), "{} doppelt", p.id);
             for own in &p.also {
                 assert!(listed.contains(own), "{own} fehlt im Inventar");
@@ -751,6 +755,7 @@ mod tests {
         }
         // NT13: Jede Kennung des Bestands führt zu einem Profil.
         assert_eq!(listed.len(), 646);
+        assert!(SECTIONS.iter().all(|own| seen.remove(own)));
         assert_eq!(seen, listed);
         let names: std::collections::HashSet<_> = PROFILES.iter().map(|p| p.name).collect();
         assert_eq!(names.len(), PROFILES.len());

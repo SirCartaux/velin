@@ -18,55 +18,161 @@ pub(super) fn bank() -> Option<Arc<Bank>> {
     BANK.get_or_init(read).clone()
 }
 
-/// Datei mit den Streichern: in der App, sonst aus dem eigenen Bau.
-fn place() -> Option<PathBuf> {
-    const NAME: &str = "velin-strings.bank";
+/// Dateien mit eigenen Klängen: in der App, sonst aus dem eigenen Bau.
+fn places() -> impl Iterator<Item = PathBuf> {
     let own = std::env::current_exe().ok();
-    let own = own.and_then(|p| Some(p.parent()?.parent()?.join("Resources").join(NAME)));
-    let built =
-        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.tools/klang")).join(NAME);
+    let own = own.and_then(|p| Some(p.parent()?.parent()?.join("Resources")));
+    let built = Some(PathBuf::from(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../.tools/klang"
+    )));
     let wanted = std::env::var_os("VELIN_STRINGS").map(PathBuf::from);
-    let mut all = [wanted, own, Some(built)].into_iter().flatten();
-    all.find(|p| p.is_file())
+    let all = [wanted, own, built].into_iter().flatten();
+    let all: Vec<PathBuf> = all.collect();
+    let find = move |name: &str| {
+        let mut all = all.iter().map(|p| p.join(name));
+        all.find(|p| p.is_file())
+    };
+    ["velin-strings.bank", "velin-winds.bank"]
+        .into_iter()
+        .filter_map(find)
 }
-fn library() -> Option<&'static Library> {
-    static LIBRARY: OnceLock<Option<Library>> = OnceLock::new();
-    LIBRARY.get_or_init(|| Library::open(&place()?)).as_ref()
+fn libraries() -> &'static [Library] {
+    static ALL: OnceLock<Vec<Library>> = OnceLock::new();
+    ALL.get_or_init(|| places().filter_map(|p| Library::open(&p)).collect())
 }
-/// Satz eines Instruments und ob ihn eine Gruppe spielt.
-fn set_of(profile: &str) -> Option<(&'static str, bool)> {
-    Some(match profile {
-        "violin" => ("violin", false),
-        "viola" => ("viola", false),
-        "violoncello" => ("cello", false),
-        "contrabass" | "double-bass" => ("bass", false),
-        "violins" => ("violins", true),
-        "violas" => ("violas", true),
-        "violoncellos" => ("cellos", true),
-        "contrabasses" => ("basses", true),
+fn has(name: &str) -> bool {
+    libraries().iter().any(|l| l.has(name))
+}
+/// Wie ein Instrument klingt.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct Role {
+    set: &'static str,
+    /// Ein anderer Spieler desselben Instruments.
+    other: Option<&'static str>,
+    blown: bool,
+    /// So viele Einzelne bilden die Gruppe.
+    players: u8,
+    /// Die Aufnahme ist selbst schon eine Gruppe.
+    group: bool,
+}
+/// Rolle eines Instruments. Verwandte Bauformen teilen sich einen Satz.
+fn role(profile: &str) -> Option<Role> {
+    let own = |set, other| Role {
+        set,
+        other,
+        blown: false,
+        players: 1,
+        group: false,
+    };
+    let all = |set| Role {
+        group: true,
+        ..own(set, None)
+    };
+    let wind = |set, other| Role {
+        blown: true,
+        ..own(set, other)
+    };
+    let many = |set, other, players| Role {
+        players,
+        ..wind(set, Some(other))
+    };
+    let named = match profile {
+        "violin" => own("violin", Some("violin-2")),
+        "viola" => own("viola", None),
+        "violoncello" => own("cello", None),
+        "contrabass" | "double-bass" => own("bass", None),
+        "violins" => all("violins"),
+        "violas" => all("violas"),
+        "violoncellos" => all("cellos"),
+        "contrabasses" => all("basses"),
+        "flutes" => many("flute", "flute-2", 3),
+        "clarinets" => many("clarinet", "clarinet-2", 3),
+        "horns" => many("horn", "horn-2", 4),
+        "trumpets" => many("trumpet", "trumpet-2", 3),
+        "trombones" => many("trombone", "trombone-2", 3),
+        _ => {
+            let sound = velin_instruments::profile(profile)?.sound;
+            return kin(sound).map(|(set, other)| wind(set, other));
+        }
+    };
+    Some(named)
+}
+/// Bläsersatz zu einer Klangkennung aus `MusicXML`.
+fn kin(sound: &str) -> Option<(&'static str, Option<&'static str>)> {
+    let mut own = sound.split('.').skip(1);
+    let (kind, mut form) = (own.next()?, own.next().unwrap_or(""));
+    if matches!(kind, "flutes" | "reed") {
+        let more = own.next().unwrap_or("");
+        return Some(match (form, more) {
+            ("flute", "piccolo") => ("piccolo", None),
+            ("flute", "irish") => return None,
+            ("flute", "alto") => ("alto-flute", None),
+            ("flute", "") => ("flute", Some("flute-2")),
+            ("flute", _) => ("bass-flute", None),
+            ("oboe", "") => ("oboe", Some("oboe-2")),
+            ("bassoon" | "contrabassoon", _) => ("bassoon", Some("bassoon-2")),
+            ("clarinet", "eflat" | "piccolo") => ("eb-clarinet", None),
+            ("clarinet", "bass" | "contra-alto" | "contrabass") => ("bass-clarinet", None),
+            ("clarinet" | "basset-horn", _) => ("clarinet", Some("clarinet-2")),
+            ("saxophone", "soprano" | "sopranino" | "sopraninissimo") => ("soprano-sax", None),
+            ("saxophone", "alto" | "mezzo-soprano") => ("alto-sax", Some("alto-sax-2")),
+            ("saxophone", "tenor" | "melody") => ("tenor-sax", Some("tenor-sax-2")),
+            ("saxophone", "baritone" | "bass" | "contrabass" | "subcontrabass") => {
+                ("baritone-sax", None)
+            }
+            _ => return None,
+        });
+    }
+    if kind == "trombone" && matches!(form, "bass" | "contrabass") || kind == "cimbasso" {
+        form = "bass";
+    }
+    Some(match (kind, form) {
+        ("trombone" | "cimbasso", "bass") => ("bass-trombone", None),
+        ("trombone", _) => ("trombone", Some("trombone-2")),
+        ("trumpet", "baroque") => return None,
+        ("trumpet" | "cornet" | "flugelhorn", _) => ("trumpet", Some("trumpet-2")),
+        ("french-horn" | "vienna-horn" | "natural-horn" | "wagner-tuba" | "mellophone", _) => {
+            ("horn", Some("horn-2"))
+        }
+        ("tuba" | "sousaphone" | "helicon" | "euphonium", _) => ("tuba", None),
         _ => return None,
     })
 }
 /// Gelesene Sätze. Wer einen zweiten braucht, wartet auf den ersten Leser.
 static LOADED: Mutex<Vec<(&str, Arc<Set>)>> = Mutex::new(Vec::new());
 
-/// Satz, Pult und Gruppe je Kanal einer Partitur.
-fn casting(score: &Score) -> Vec<(u16, &'static str, u8, bool)> {
-    let two = library().is_some_and(|l| l.has("violin-2"));
-    let mut all: Vec<(u16, &str, u8, bool)> = Vec::new();
+/// Ein Spieler oder eine aufgenommene Gruppe an einem Kanal.
+#[derive(Clone, Copy, Debug)]
+struct Chair {
+    channel: u16,
+    name: &'static str,
+    desk: u8,
+    place: (u8, u8),
+    role: Role,
+}
+/// Alle Spieler einer Partitur.
+fn casting(score: &Score) -> Vec<Chair> {
+    let mut all: Vec<Chair> = Vec::new();
     for (channel, part) in score.instruments.iter().enumerate() {
-        let Some((name, group)) = set_of(&part.profile_id) else {
+        let (Some(role), Ok(channel)) = (role(&part.profile_id), channel.try_into()) else {
             continue;
         };
-        let count = |names: &[&str]| all.iter().filter(|c| names.contains(&c.1)).count();
-        // Eine zweite Solovioline ist ein anderes Instrument.
-        let (name, desk) = match (name, count(&["violin", "violin-2"])) {
-            ("violin", place) if two && place % 2 == 1 => ("violin-2", place / 2),
-            ("violin", place) if two => (name, place / 2),
-            _ => (name, count(&[name])),
-        };
-        if let Ok(channel) = channel.try_into() {
-            all.push((channel, name, desk.min(3) as u8, group));
+        let other = role.other.filter(|o| has(o));
+        for place in 0..role.players {
+            let count = |name| all.iter().filter(|c| c.name == name).count();
+            // Der zweite Spieler nimmt ein anderes Instrument.
+            let name = match other {
+                Some(other) if count(other) < count(role.set) => other,
+                _ => role.set,
+            };
+            all.push(Chair {
+                channel,
+                name,
+                desk: count(name).min(3) as u8,
+                place: (place, role.players),
+                role,
+            });
         }
     }
     all
@@ -76,33 +182,36 @@ fn load(name: &'static str) -> Option<Arc<Set>> {
     if let Some(known) = loaded.iter().find(|l| l.0 == name) {
         return Some(known.1.clone());
     }
-    let set = Arc::new(library()?.load(name)?);
+    let set = Arc::new(libraries().iter().find_map(|l| l.load(name))?);
     loaded.push((name, set.clone()));
     Some(set)
 }
-/// Streicher einer Partitur. Nicht mehr gebrauchte Sätze werden frei.
+/// Streicher und Bläser einer Partitur. Nicht mehr gebrauchte Sätze werden frei.
 pub(super) fn seats(score: &Score) -> Vec<Seat> {
     let cast = casting(score);
-    let seats = cast.iter().filter_map(|&(channel, name, desk, group)| {
+    let seats = cast.iter().filter_map(|chair| {
         Some(Seat {
-            channel,
-            set: load(name)?,
-            desk,
-            group,
+            channel: chair.channel,
+            set: load(chair.name)?,
+            desk: chair.desk,
+            group: chair.role.group,
+            blown: chair.role.blown,
+            place: chair.place,
+            gain: 1.,
         })
     });
     let seats = seats.collect();
     let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
-    loaded.retain(|l| cast.iter().any(|c| c.1 == l.0) || Arc::strong_count(&l.1) > 1);
+    loaded.retain(|l| cast.iter().any(|c| c.name == l.0) || Arc::strong_count(&l.1) > 1);
     seats
 }
 /// Liest die Klänge einer Partitur im Hintergrund, damit der erste Druck auf
 /// Wiedergabe nicht wartet. `known` merkt sich die letzte Besetzung.
 pub(super) fn warm(score: &Score, known: &mut Vec<&'static str>) {
-    let mut names: Vec<_> = casting(score).iter().map(|c| c.1).collect();
+    let mut names: Vec<_> = casting(score).iter().map(|c| c.name).collect();
     names.sort_unstable();
     names.dedup();
-    if names == *known || library().is_none() {
+    if names == *known || libraries().is_empty() {
         return;
     }
     known.clone_from(&names);
@@ -124,15 +233,34 @@ mod tests {
         let parts = ["violins", "violins", "violas", "flute", "contrabass"];
         let e = Editor::create(1, "4/4", "", &parts.map(str::to_owned)).unwrap();
         let cast = sounds::casting(&e.session.document().scores[0]);
+        let cast = cast.iter().map(|c| (c.channel, c.role.set, c.role.group));
+        let cast: Vec<_> = cast.collect();
         let expected = [
-            (0, "violins", 0, true),
-            (1, "violins", 1, true),
-            (2, "violas", 0, true),
-            (4, "bass", 0, false),
+            (0, "violins", true),
+            (1, "violins", true),
+            (2, "violas", true),
+            (3, "flute", false),
+            (4, "bass", false),
         ];
         assert_eq!(cast, expected);
         let seats = sounds::seats(&e.session.document().scores[0]);
-        assert!(seats.is_empty() || seats.len() == 4);
+        assert!(seats.len() <= 5);
+    }
+
+    /// Eine Bläsergruppe besteht aus Einzelnen, die sich unterscheiden.
+    #[test]
+    fn wind_sections_are_made_of_players() {
+        let parts = ["horns", "bb-trumpet", "bb-trumpet", "bass-trombone"];
+        let e = Editor::create(1, "4/4", "", &parts.map(str::to_owned)).unwrap();
+        let cast = sounds::casting(&e.session.document().scores[0]);
+        let of = |channel| cast.iter().filter(move |c| c.channel == channel);
+        assert_eq!(of(0).count(), 4);
+        let horns: std::collections::BTreeSet<_> = of(0).map(|c| (c.name, c.desk)).collect();
+        assert_eq!(horns.len(), 4);
+        let single = |c: u16| of(c).map(|c| (c.name, c.desk)).next().unwrap();
+        assert_ne!(single(1), single(2));
+        assert_eq!(single(3).0, "bass-trombone");
+        assert!(cast.iter().all(|c| c.role.blown));
     }
 
     /// Jedes Instrument klingt mit eigener Aufnahme und ohne Übersteuern.
