@@ -202,7 +202,8 @@ fn onsets(score: &Score, grid: &TickGrid<'_>, scope: MarkScope) -> Result<Vec<us
             MarkScope::Instrument { instrument_id } => score
                 .instrument_at(i)
                 .is_some_and(|p| p.id() == instrument_id),
-            _ => false,
+            // Tempo gilt für alle Zeilen.
+            _ => true,
         };
         for (bar, measure) in line.measures.iter().enumerate().filter(|_| inside) {
             list.push(grid.bounds()[bar]);

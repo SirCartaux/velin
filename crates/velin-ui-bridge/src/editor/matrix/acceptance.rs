@@ -332,7 +332,7 @@ fn w10_01_and_02_a_ritardando_has_exact_frames() {
     let half = Timeline::play(&e.session.document().scores[0], 0, 0.5, Default::default());
     let half = half.unwrap().notes;
     assert_eq!(half[4].start, 220_940);
-    assert_eq!(found(&mut e, "tempo").len(), 1);
+    assert_eq!(found(&mut e, "gradual").len(), 1);
     proven(&mut e);
 }
 #[test]

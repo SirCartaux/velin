@@ -14,7 +14,7 @@ pub mod wedge;
 pub use clock::Point;
 use clock::{Clock, Tempo, Timing};
 pub use color::Color;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use velin_model::{
     Mark, MarkAnchor, MarkKind, MarkParameters, MarkScope, PlaybackMode, Score, TickGrid,
 };
@@ -115,8 +115,7 @@ fn tempo(p: &MarkParameters) -> Result<Tempo> {
     match p {
         MarkParameters::Numeric(n) if (1..=1000).contains(n) => Ok(Tempo::Bpm(*n as f64)),
         MarkParameters::Text(t) if t == "a tempo" => Ok(Tempo::Restore),
-        MarkParameters::Text(t) if t == "rit" => Ok(Tempo::Ramp(None)),
-        MarkParameters::Text(t) if !t.starts_with("rit ") && !t.starts_with("accel ") => {
+        MarkParameters::Text(t) => {
             let marking = tempo::parse(t).and_then(|m| m.change());
             Ok(match marking.ok_or("Unbekanntes Tempo")? {
                 tempo::Change::Rate(rate) => Tempo::Bpm(rate),
@@ -124,16 +123,65 @@ fn tempo(p: &MarkParameters) -> Result<Tempo> {
                 tempo::Change::Primo => Tempo::Primo,
             })
         }
-        MarkParameters::Text(t) => {
-            let (kind, target) = t.split_once(' ').ok_or("Tempoziel fehlt")?;
-            let n = target.parse::<u16>().map_err(|_| "Ungültiges Tempoziel")?;
-            if !matches!(kind, "rit" | "accel") || !(1..=1000).contains(&n) {
-                return Err("Ungültiges Tempoziel");
-            }
-            Ok(Tempo::Ramp(Some(f64::from(n))))
-        }
         _ => Err("Unbekanntes Tempo"),
     }
+}
+/// Trägt eine Tempoangabe an ihrer Stelle ein. Mit `end` ist sie ein Verlauf,
+/// ältere Verläufe ohne Ende reichen bis zum Taktstrich.
+fn pace(timing: &mut Timing, p: &MarkParameters, at: usize, end: Option<usize>) -> Result<()> {
+    let old = |t: &str| t == "rit" || t.starts_with("rit ") || t.starts_with("accel ");
+    match p {
+        MarkParameters::Text(t) if end.is_some() || old(t) => {
+            let own = tempo::gradual(t).ok_or("Ungültiges Tempoziel")?;
+            let ramp = clock::Ramp {
+                goal: own.goal.map(f64::from),
+                factor: own.factor(),
+                fixed: own.share.is_some(),
+                end,
+            };
+            timing.ramps.insert(at, ramp);
+        }
+        _ => {
+            timing.tempo.insert(at, tempo(p)?);
+        }
+    }
+    Ok(())
+}
+/// Tempo am Beginn und am Ende jedes Verlaufs, nach seinem Beginn geordnet.
+///
+/// # Errors
+/// Wenn eine Tempoangabe nicht lesbar ist.
+pub fn paces(score: &Score, grid: &TickGrid<'_>) -> Result<BTreeMap<usize, (f64, f64)>> {
+    let mut timing = Timing::new(grid.bounds());
+    for mark in score
+        .marks
+        .iter()
+        .filter(|m| m.playback != PlaybackMode::Off)
+    {
+        match (mark.kind, mark.anchor) {
+            (MarkKind::Tempo, MarkAnchor::Position { time }) => {
+                let swings = matches!(&mark.parameters, MarkParameters::Text(t) if swing::parse(t).is_some());
+                let at = grid.position(time)?;
+                if !swings && at < grid.end() {
+                    pace(&mut timing, &mark.parameters, at, None)?;
+                }
+            }
+            (MarkKind::TempoLine, MarkAnchor::TimeSpan { start, end }) => {
+                let (from, to) = (grid.position(start)?, grid.position(end)?);
+                pace(&mut timing, &mark.parameters, from, Some(to))?;
+            }
+            _ => {}
+        }
+    }
+    let clock = timing.map(1.)?;
+    let next = |at: usize| grid.bounds().iter().find(|b| **b > at).copied();
+    let own = timing.ramps.iter();
+    Ok(own
+        .map(|(&at, ramp)| {
+            let end = ramp.end.or_else(|| next(at)).unwrap_or(grid.end());
+            (at, clock.pace(at, end))
+        })
+        .collect())
 }
 
 /// Everything heard in one written context. Marks inside skipped endings do
@@ -231,6 +279,12 @@ impl<'a> Context<'a> {
                         pedals.push((part, point(start)?, point(end)?));
                     }
                 }
+                MarkAnchor::TimeSpan { start, end } if mark.kind == MarkKind::TempoLine => {
+                    if !omitted(point(start)?) {
+                        let to = Some(point(end)?);
+                        pace(&mut timing, &mark.parameters, point(start)?, to)?;
+                    }
+                }
                 // Heads store what sounds, the line only moves their place.
                 MarkAnchor::TimeSpan { .. }
                     if matches!(mark.kind, MarkKind::OctaveLine | MarkKind::TechniqueLine) => {}
@@ -260,7 +314,7 @@ impl<'a> Context<'a> {
                                 swings.push((i, swing::parse(t).flatten()));
                             }
                             _ => {
-                                timing.tempo.insert(i, tempo(p)?);
+                                pace(&mut timing, p, i, None)?;
                             }
                         },
                         (MarkKind::Fermata, MarkParameters::Numeric(n))

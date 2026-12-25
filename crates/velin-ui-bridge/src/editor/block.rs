@@ -303,7 +303,11 @@ impl Editor {
         let own: Request = serde_json::from_value(self.translate_value(change)?)?;
         let drags = matches!(
             own,
-            Request::Nudge(_) | Request::Each { .. } | Request::Wedge(_) | Request::Dynamic(_)
+            Request::Nudge(_)
+                | Request::Each { .. }
+                | Request::Wedge(_)
+                | Request::Dynamic(_)
+                | Request::Gradual(_)
         );
         if !drags {
             return Err("Diese Änderung lässt sich nicht ziehen.".into());

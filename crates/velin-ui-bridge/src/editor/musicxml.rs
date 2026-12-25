@@ -1094,6 +1094,7 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
     let mut clefs: Vec<Vec<(usize, Clef)>> = vec![Vec::new(); part.staves];
     let mut rules: Vec<Vec<(usize, u8)>> = vec![Vec::new(); part.staves];
     let mut wedges: HashMap<String, (usize, Wedge)> = HashMap::new();
+    let mut easing: HashMap<String, (usize, velin_playback::tempo::Gradual)> = HashMap::new();
     let mut ropes: HashMap<String, (usize, lines::Spec, LineEnd)> = HashMap::new();
     let mut pedal: Option<usize> = None;
     // Beginn und Länge jeder Taktwiederholung, 0 beendet sie.
@@ -1312,6 +1313,22 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         time: grid.anchor(slot)?,
                     };
                     let tempo = tempo(node);
+                    // „rit.“ mit gestrichelter Linie ist ein Tempoverlauf.
+                    if let Some((number, own)) = eased(node) {
+                        easing.insert(number, (slot, own));
+                        continue;
+                    }
+                    let ended = dashes(node, "stop").and_then(|n| easing.remove(&n));
+                    if let Some((from, mut own)) = ended.filter(|e| e.0 < slot) {
+                        own.goal = tempo.and_then(|t| u16::try_from(t).ok());
+                        let anchor = MarkAnchor::TimeSpan {
+                            start: grid.anchor(from)?,
+                            end: grid.anchor(slot)?,
+                        };
+                        let text = MarkParameters::Text(own.text());
+                        work.mark(MarkKind::TempoLine, anchor, MarkScope::Default, text)?;
+                        continue;
+                    }
                     if let Some(tempo) = tempo {
                         let value = MarkParameters::Numeric(tempo);
                         work.mark(MarkKind::Tempo, anchor, MarkScope::Default, value)?;
@@ -1915,6 +1932,29 @@ fn spread(wedge: &mut Wedge, node: &Node) {
     *wedge = own;
 }
 /// „cresc.“ oder „dim.“ als Anfang einer Linie.
+/// Nummer einer gestrichelten Linie, die hier beginnt oder endet.
+fn dashes(direction: &Node, kind: &str) -> Option<String> {
+    let mut all = direction.all("direction-type");
+    let own = all.find_map(|t| t.child("dashes"))?;
+    let number = own.attribute("number").unwrap_or("1").to_owned();
+    (own.attribute("type") == Some(kind)).then_some(number)
+}
+/// Worte eines Tempoverlaufs, der mit einer solchen Linie beginnt.
+fn eased(direction: &Node) -> Option<(String, velin_playback::tempo::Gradual)> {
+    let number = dashes(direction, "start")?;
+    let all = direction.all("direction-type").flat_map(|t| &t.children);
+    let mut words = String::new();
+    for own in all {
+        match own.name.as_str() {
+            "words" => words += own.text(),
+            "dashes" => {}
+            _ => return None,
+        }
+    }
+    let mut own = velin_playback::tempo::gradual(&words)?;
+    (own.goal, own.share) = (None, None);
+    Some((number, own))
+}
 fn swell(text: &str) -> Option<Wedge> {
     let text = text.trim().to_lowercase();
     let up = text.starts_with("cresc");
@@ -3392,6 +3432,31 @@ fn directions(
     // Linien in zeitlicher Folge, ein Ende vor dem nächsten Beginn.
     let mut ends = Vec::new();
     let mut number = 0;
+    // Zieltempo eines Verlaufs an seinem Ende.
+    let mut goals: Vec<(usize, String, u16)> = Vec::new();
+    for mark in score.marks.iter().filter(|_| i == 0) {
+        let Some((from, to, tempo)) = gradual::span(mark, grid)? else {
+            continue;
+        };
+        number += 1;
+        let line = |kind| format!("<dashes type=\"{kind}\" number=\"{}\"/>", 1 + number % 16);
+        let body = format!(
+            "<words font-style=\"italic\">{}</words>\n\
+             </direction-type><direction-type>{}",
+            escape(&tempo.words),
+            line("start")
+        );
+        let share = match tempo.share {
+            Some(_) => velin_playback::paces(score, grid)?.remove(&from),
+            None => None,
+        };
+        let share = share.map(|p| p.1.round().clamp(1., 1000.) as u16);
+        if let Some(goal) = tempo.goal.or(share) {
+            goals.push((to, line("stop"), goal));
+        }
+        ends.push((to, 0, line("stop"), false, 0));
+        ends.push((from, 1, body, false, 0));
+    }
     let pedals: Vec<_> = score
         .marks
         .iter()
@@ -3477,7 +3542,9 @@ fn directions(
     ends.sort_by_key(|e| (e.0, e.1));
     for (slot, _, body, below, staff) in ends {
         if inside(slot) {
-            whole(out, &body, below, slot, "", staff)?;
+            let goal = goals.iter().find(|g| (g.0, &g.1) == (slot, &body));
+            let sound = goal.map_or(String::new(), |g| format!("tempo=\"{}\"", g.2));
+            whole(out, &body, below, slot, &sound, staff)?;
         }
     }
     let start = TimeAnchor::measure_start(score.measures[bar].id());
@@ -3516,7 +3583,7 @@ fn directions(
             continue;
         };
         let slot = grid.position(time)?;
-        if !inside(slot) {
+        if !inside(slot) || gradual::span(mark, grid)?.is_some() {
             continue;
         }
         match kind {

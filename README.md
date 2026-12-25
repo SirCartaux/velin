@@ -215,6 +215,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Dynamik wählen, dann scrollen | Das Rädchen unter der Dynamik stellt sie um. Auch Ziehen, Klick auf eine Stufe oder `⌥↑` und `⌥↓`. |
 | Gabel wählen, Punkte an den Enden ziehen | Verlängert oder kürzt sie. Blasse Vorschläge an freien Enden setzt ein Klick oder Drehen fest. |
 | Dynamik am Rand einer Gabel seitwärts ziehen | Die Gabel streckt sich vom anderen Ende aus mit. |
+| `rit.`, `rall.`, `accel.`, `poco a poco string.` … | Tempoverlauf mit gestrichelter Linie bis zum Ende der Auswahl, sonst bis zum Taktstrich. Beide Enden lassen sich ziehen, `⌥←` und `⌥→` verschieben das Ende. |
+| Tempoverlauf wählen, dann scrollen | Das Rädchen stellt das Tempo am Ende ein, `⌥↑` und `⌥↓` um einen Schlag. Das blasse „a tempo“ setzt ein Klick fest. |
+| Eigenschaften → Wiedergabe | Tempo am Ende in Prozent, Dauer einer Fermate in Prozent, Atempause und Zäsur in Sekunden. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

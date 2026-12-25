@@ -123,8 +123,12 @@ const doing = [
     ["allegro", "Allegro", "Tempo", "", "tempo Allegro"],
     ["andante", "Andante", "Tempo", "", "tempo Andante"],
     ["adagio", "Adagio", "Tempo", "", "tempo Adagio"],
-    ["rit", "Ritardando", "Tempo", "", "rit 90"],
-    ["accel", "Accelerando", "Tempo", "", "accel 140"],
+    ["rit", "Ritardando", "Tempo", "", "rit."],
+    ["rall", "Rallentando", "Tempo", "", "rall."],
+    ["allarg", "Allargando", "Tempo", "", "allarg."],
+    ["calando", "Calando", "Tempo", "", "calando"],
+    ["accel", "Accelerando", "Tempo", "", "accel."],
+    ["stringendo", "Stringendo", "Tempo", "", "string."],
     ["atempo", "A tempo", "Tempo", "", "a tempo"],
 
     ["pedal", "Pedal", "Linien", "", "pedal", "\ue650"],
@@ -256,7 +260,7 @@ const help = [
     ["boegen", "Bögen", "legato haltebogen bindung bogen", ["T hält den Ton bis zur nächsten gleichen Note. Beim Verschieben wandern alle gehaltenen Töne mit, mit ⌥ beim Ziehen löst sich nur der gewählte. S setzt einen Legatobogen über die Auswahl.", "Zwei gewählte Noten verschiedener Zeilen oder Stimmen verbindet S ebenfalls.", "Ein gewählter Bogen endet mit ⌥← oder ⌥→ eine Note früher oder später, mit ⇧ einen Takt."]],
     ["dynamik", "Dynamik und Gabeln", "piano forte crescendo laut leise lautstärke", ["Wähle eine Dynamik, darunter erscheint das Rädchen. Scrollen, Ziehen, ein Klick auf eine Stufe oder ⌥↑ und ⌥↓ stellen sie um.", "Eine Gabel aus der Palette reicht über die Auswahl und braucht keine Dynamik. An ihren Enden stehen blasse Vorschläge, ein Klick oder Drehen setzt sie fest.", "Zieh an den Punkten der Gabel, um sie zu verlängern oder zu kürzen. Eine Dynamik am Rand nimmt beim Ziehen zur Seite das Ende der Gabel mit.", "Im Befehlsfeld gehen auch mf, p < f oder cresc.", "Die Wiedergabe folgt der Dynamik. Zwischen zwei Stärken wächst oder fällt sie über die ganze Gabel.", "Doppelklick auf eine Gabel öffnet Neigung, Öffnung und Text."]],
     ["zeichen", "Artikulation und Verzierungen", "staccato akzent triller fermate palette symbol", ["⇧S setzt Staccato, ⇧N Tenuto, ⇧V Akzent, ⇧O Marcato. Alles Weitere steht in den Paletten und in den Eigenschaften.", "Ein Zeichen aus der Palette wirkt auf die Auswahl. Gezogen landet es dort, wo du es loslässt.", "Ein gewähltes Zeichen wird mit + und − größer oder kleiner."]],
-    ["tempo", "Tempo", "allegro ritardando metronom schneller langsamer", ["Zum Beispiel tempo 96, tempo Allegro, rit 90 oder a tempo im Befehlsfeld. Die Zahl hinter rit ist das Zieltempo.", "Die Palette Tempo setzt Notenwert = Schläge ein. Tippe gleich die gewünschte Zahl.", "Das Übetempo oben ändert nur die Wiedergabe, nicht die Partitur."]],
+    ["tempo", "Tempo", "allegro ritardando rallentando accelerando fermate atem prozent metronom schneller langsamer", ["Zum Beispiel tempo 96, tempo Allegro, poco rit. oder a tempo im Befehlsfeld.", "rit., rall., accel. und verwandte Worte tragen eine gestrichelte Linie. Ziehe ihre Enden, das blasse a tempo setzt ein Klick fest.", "Das Rädchen stellt das Tempo am Ende ein: scrollen, ziehen oder ⌥↑ und ⌥↓. Auto richtet sich nach dem Wort.", "Unter Eigenschaften steht die Wirkung in Prozent, ebenso die Dauer einer Fermate und die Sekunden eines Atemzeichens.", "Die Palette Tempo setzt Notenwert = Schläge ein. Tippe gleich die gewünschte Zahl.", "Das Übetempo oben ändert nur die Wiedergabe, nicht die Partitur."]],
     ["text", "Liedtext und Texte", "singen silbe strophe text ausdruck probenmarke", ["L schreibt Liedtext unter die Noten. Leertaste geht zur nächsten Note, ein Bindestrich trennt Silben, ein Unterstrich dehnt.", "X setzt einen Text an die Zeile, M eine Probenmarke an den Takt."]],
     ["akkorde", "Akkordsymbole", "harmonie changes griff", ["K öffnet die Eingabe über der Zeile, zum Beispiel Am7 oder C/E. Leertaste geht weiter.", "In den Eigenschaften lassen sich die Akkorde anhören oder als Noten ausschreiben."]],
     ["takte", "Takte und Taktarten", "taktstrich auftakt taktart einfügen löschen", ["Das Menü Takte unten rechts fügt Takte ein, entfernt, teilt und verbindet sie.", "Der Dialog der Taktart nimmt auch 7/8 2+2+3, 5/8 als 3+2/8 oder 9/4 frei.", "Darunter stehen Mensurzeichen wie Kreis und Halbkreis, getippt etwa 3/2 als o. Sie ändern nur das Bild.", "/mensurstriche zieht Taktstriche nur zwischen den Zeilen und schreibt gehaltene Töne als einen Wert darüber hinweg, /mensural setzt rautenförmige Köpfe.", "Nur eine Zeile kann im selben Dialog anders zählen als die übrigen, etwa 6/8 gegen 2/4. Die Taktstriche bleiben gemeinsam.", "auftakt 1/8 im Befehlsfeld verkürzt den ersten Takt.", "Reicht eine Note über den Taktstrich, teilt Vélin sie und bindet beide Teile."]],
@@ -278,4 +282,4 @@ function helpFor(text) {
     return help.filter(h => words.every(w => (h.title + " " + h.words + " " + h.text.join(" ")).toLowerCase().includes(w)))
 }
 // Artikel zu einem gewählten Zeichen.
-const topics = { slur: "boegen", dynamic: "dynamik", hairpin: "dynamik", tempo: "tempo", lyric: "text", text: "text", expression: "text", score: "text", mark: "text", chord: "akkorde", switch: "klang", volta: "form", segno: "form", coda: "form", jump: "form", place: "form", meter: "takte", key: "tonart", clef: "tonart", turn: "tonart" }
+const topics = { slur: "boegen", dynamic: "dynamik", hairpin: "dynamik", tempo: "tempo", gradual: "tempo", fermata: "tempo", lyric: "text", text: "text", expression: "text", score: "text", mark: "text", chord: "akkorde", switch: "klang", volta: "form", segno: "form", coda: "form", jump: "form", place: "form", meter: "takte", key: "tonart", clef: "tonart", turn: "tonart" }

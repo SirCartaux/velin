@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- 0098: Tempoverläufe (`gradual.rs`, `tempo::gradual`, `clock::Ramp`), Rädchen auch für Tempo (`crown.pace`), Wiedergabewerte unter Eigenschaften (`Dose`).
 - 0097: Dynamikrädchen (`crown` in Main.qml), Vorschläge (`wedges::suggest`), Enden und Randdynamiken ziehen (`wedges::level`, `pull`), haptischer Rastschritt (`Touch.mm`), helleres Blau mit breiterem Schein.
 - 0096: Mensurzeichen, mensurale Köpfe und Mensurstriche (`mensural.rs`, `Face::Mensural`, `between` im Rahmen).
 - 0095: Einklänge im Akkord (`notes::unison`, `clash`, `columns` im Satz) und schnellere Aktualisierung (`Demands`, `quick.rs`).

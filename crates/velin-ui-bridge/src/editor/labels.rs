@@ -214,12 +214,23 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
             mark["y"] = y.into();
             continue;
         }
+        if mark["value"] == "a tempo" {
+            // Dieselbe Schrift wie der Verlauf, den es beendet.
+            let style = fonts::Style::Italic;
+            let end = x + fonts::width("a tempo", 18., style);
+            let y = sheet.free(staff, row, (x, end), true, (48., 0., 4.));
+            sheet.take(staff, row, (x, end), true, y - 18.);
+            mark["runs"] = json!([[x, y, 18., "a tempo", style as u8]]);
+            mark["y"] = y.into();
+            continue;
+        }
         let text = mark["text"].as_str().or(mark["value"].as_str());
         let width = 30. + 9. * text.map_or(0, |v| v.chars().count()) as f64;
         let y = sheet.free(staff, row, (x, x + width), true, (48., 0., 4.));
         sheet.take(staff, row, (x, x + width), true, y - 18.);
         mark["y"] = y.into();
     }
+    graduals(marks, sheet);
     for mark in marks.iter_mut().filter(|m| m["kind"] == "mark") {
         let text = mark["value"].as_str().unwrap_or("").to_owned();
         let inner = fonts::width(&text, CHORD, fonts::Style::Bold);
@@ -420,6 +431,101 @@ pub(super) fn stretches(
             (row, from, to.max(from + 12.))
         })
         .collect()
+}
+/// Worte eines Tempoverlaufs mit gestrichelter Linie bis zu seinem Ende. In
+/// jeder weiteren Zeile stehen sie noch einmal in Klammern.
+fn graduals(marks: &mut [Value], sheet: &mut Sheet<'_>) {
+    const SIZE: f64 = 18.;
+    const RISE: f64 = 4.5;
+    let style = fonts::Style::Italic;
+    // Feste Angaben stehen schon: Zeile, Stelle, rechter Rand und Höhe.
+    let known: Vec<(usize, usize, f64, f64)> = marks
+        .iter()
+        .filter(|m| m["kind"] == "tempo")
+        .map(|m| {
+            let slot = number(m, "slot");
+            let x = sheet.at(slot).1;
+            let text = m["text"].as_str().or(m["value"].as_str()).unwrap_or("");
+            let runs = m["runs"].as_array().and_then(|r| r.last());
+            let end =
+                match runs.and_then(|r| Some((r[0].as_f64()?, r[2].as_f64()?, r[3].as_str()?))) {
+                    Some((from, size, text)) => from + fonts::width(text, size, fonts::Style::Bold),
+                    None => x + 6. + fonts::width(text, SIZE, style),
+                };
+            (number(m, "staff"), slot, end, m["y"].as_f64().unwrap_or(0.))
+        })
+        .collect();
+    // Neue Höhe fester Angaben, damit alles auf einer Linie steht.
+    let mut level: Vec<(usize, usize, f64)> = Vec::new();
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "gradual") {
+        let (staff, slot, end) = (
+            number(mark, "staff"),
+            number(mark, "slot"),
+            number(mark, "end"),
+        );
+        let words = text_of(mark).to_owned();
+        let beside = |slot: usize| known.iter().find(|k| (k.0, k.1) == (staff, slot));
+        let parts = stretches(sheet, slot, end, 12.);
+        let mut runs = fonts::Runs::default();
+        let mut dashed = Vec::new();
+        let mut edges = Vec::new();
+        for (i, &(row, from, to)) in parts.iter().enumerate() {
+            let (label, from) = match i {
+                // Neben „Allegro“ rückt „accel.“ nach rechts.
+                0 => (words.clone(), beside(slot).map_or(from + 3., |k| k.2 + 12.)),
+                _ => (format!("({words})"), from),
+            };
+            let after = from + fonts::width(&label, SIZE, style);
+            let to = to.max(after + 4.);
+            let mut y = sheet.free(staff, row, (from, to), true, (48., 0., 4.));
+            let next = beside(end).filter(|_| i + 1 == parts.len() && sheet.at(end).0 == row);
+            for near in beside(slot).filter(|_| i == 0).into_iter().chain(next) {
+                // Worte derselben Stelle stehen auf einer Höhe.
+                y = y.min(near.3);
+            }
+            sheet.take(staff, row, (from, to), true, y - 18.);
+            for near in beside(slot).filter(|_| i == 0).into_iter().chain(next) {
+                sheet.take(staff, row, (sheet.at(near.1).1, near.2), true, y - 18.);
+                level.push((near.0, near.1, y));
+            }
+            runs.0.push(json!([from, y, SIZE, label, style as u8, row]));
+            if to - after > 14. {
+                dashed.push(json!([row, after + 6., y - RISE, to]));
+            }
+            if i == 0 {
+                mark["y"] = y.into();
+                edges.push(json!([row, from - 8., y - RISE]));
+            }
+            if i + 1 == parts.len() {
+                edges.push(json!([row, to, y - RISE]));
+                if let Some(offer) = mark["offer"].get_mut("to") {
+                    let (line, x) = sheet.at(end);
+                    let free = sheet.free(staff, line, (x, x + 60.), true, (48., 0., 4.));
+                    let y = if line == row { y } else { free };
+                    let x = if line == row { x.max(to + 11.) } else { x };
+                    offer["at"] = json!([line, x, y]);
+                }
+            }
+        }
+        mark["runs"] = runs.0.into();
+        mark["dashed"] = dashed.into();
+        mark["edges"] = edges.into();
+    }
+    for (staff, slot, y) in level {
+        let own = |m: &&mut Value| {
+            m["kind"] == "tempo" && number(m, "staff") == staff && number(m, "slot") == slot
+        };
+        for mark in marks.iter_mut().filter(own) {
+            let lift = y - mark["y"].as_f64().unwrap_or(y);
+            if lift >= 0. {
+                continue;
+            }
+            mark["y"] = y.into();
+            for run in mark["runs"].as_array_mut().into_iter().flatten() {
+                run[1] = (run[1].as_f64().unwrap_or(0.) + lift).into();
+            }
+        }
+    }
 }
 /// Gestrichelte Linie über den hoch, unter den tief klingenden Noten.
 fn octaves(marks: &mut [Value], sheet: &mut Sheet<'_>) {

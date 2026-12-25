@@ -118,6 +118,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void followsAsWished();
     void writesMensurally();
     void turnsDynamics();
+    void easesTempo();
     void stampsBeats();
     void divesIntoTuplets();
     void playsTheScreenPiano();
@@ -1837,7 +1838,8 @@ void QtBridgeIntegrationTest::drawsPedalsAndOctaves() {
         kinds += mark.toMap().value(QStringLiteral("kind")).toString();
     QCOMPARE(kinds.count(QStringLiteral("pedal")), 3);
     QCOMPARE(kinds.count(QStringLiteral("octave")), 2);
-    QCOMPARE(kinds.count(QStringLiteral("tempo")), 3);
+    QCOMPARE(kinds.count(QStringLiteral("tempo")), 2);
+    QCOMPARE(kinds.count(QStringLiteral("gradual")), 1);
     // Jede Linie ist gezeichnet und lässt sich anfassen.
     for (const auto& mark : state.value(QStringLiteral("marks")).toList()) {
         const auto id = mark.toMap().value(QStringLiteral("id")).toString();
@@ -7681,6 +7683,148 @@ void QtBridgeIntegrationTest::turnsDynamics() {
     const auto first = middle(QStringLiteral("offer-from"));
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, first);
     QTRY_COMPARE(marks("dynamic").size(), 2);
+}
+void QtBridgeIntegrationTest::easesTempo() {
+    Bench bench;
+    QVERIFY(bench.open());
+    const int quarter = 5040;
+    for (int i = 0; i < 16; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", i * quarter},
+                    {"pitch", 4 + i % 4},
+                    {"length", -2}});
+    auto* window = bench.window;
+    const auto refresh = [&] {
+        QMetaObject::invokeMethod(window, "send",
+                                  Q_ARG(QVariant, QVariantMap({{"op", "state"}, {"since", 0}})));
+    };
+    refresh();
+    const auto mark = [&](const char* kind) {
+        for (const auto& item : bench.send({{"op", "state"}, {"since", 0}})["marks"].toArray())
+            if (item.toObject()["kind"].toString() == QLatin1String(kind))
+                return item.toObject();
+        return QJsonObject();
+    };
+    const auto middle = [&](const QString& name) {
+        auto* own = bench.item(name);
+        return own ? own->mapToScene(QPointF(own->width() / 2, own->height() / 2)).toPoint()
+                   : QPoint();
+    };
+    const auto say = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+    };
+    window->setProperty("propertiesOpen", true);
+    // Die Auswahl bestimmt die Länge, danach ist der Verlauf gewählt.
+    window->setProperty("slot", quarter);
+    window->setProperty("rangeEnd", 6 * quarter);
+    say("rit.");
+    QCOMPARE(mark("gradual")["slot"].toInt(), quarter);
+    QCOMPARE(mark("gradual")["end"].toInt(), 6 * quarter);
+    QTRY_VERIFY(bench.item(QStringLiteral("wedgeTip1")));
+    QTRY_VERIFY(bench.item(QStringLiteral("offer-to")));
+    QTRY_VERIFY(bench.item(QStringLiteral("dial")));
+    QTest::qWait(500);
+    bench.shoot("line");
+    // Scrollen dreht das Zieltempo, die Partitur bleibt stehen.
+    auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+    const auto still = area->property("contentY").toReal();
+    const auto wheel = [&](QPoint at, int by) {
+        QWheelEvent event(at, window->mapToGlobal(at), {0, by}, {0, by * 2}, Qt::NoButton,
+                          Qt::NoModifier, Qt::ScrollUpdate, false);
+        QCoreApplication::sendEvent(window, &event);
+        QTest::qWait(16);
+    };
+    const auto dial = middle(QStringLiteral("dial"));
+    for (int i = 0; i < 10; ++i)
+        wheel(dial, -16);
+    QCOMPARE(mark("gradual")["goal"].toInt(), 70);
+    bench.shoot("turning");
+    QTest::qWait(700);
+    QCOMPARE(area->property("contentY").toReal(), still);
+    QTest::keyClick(window, Qt::Key_Up, Qt::AltModifier);
+    QCOMPARE(mark("gradual")["goal"].toInt(), 71);
+    // Die Wirkung in Prozent steht unter Eigenschaften.
+    QTest::qWait(700);
+    const auto fill = [&](const char* name, const char* text) {
+        auto* field = bench.item(QString::fromLatin1(name));
+        if (!field)
+            return false;
+        field->forceActiveFocus();
+        field->setProperty("text", QString::fromUtf8(text));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTest::qWait(60);
+        return true;
+    };
+    QVERIFY(fill("easeField", "80"));
+    QCOMPARE(mark("gradual")["share"].toInt(), 80);
+    QCOMPARE(mark("gradual")["pace"].toArray()[1].toInt(), 96);
+    bench.click(QStringLiteral("easeLess"));
+    QCOMPARE(mark("gradual")["share"].toInt(), 75);
+    QCOMPARE(bench.item(QStringLiteral("easeField"))->property("text").toString(),
+             QStringLiteral("75 %"));
+    QVERIFY(fill("easeField", ""));
+    QVERIFY(mark("gradual")["share"].isNull());
+    bench.shoot("panel");
+    // Der Griff am Ende zieht die Linie, ein Klick setzt „a tempo“.
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto unit = sheet->property("unit").toReal();
+    const auto x = [&](int slot) {
+        QVariant own;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, own),
+                                  Q_ARG(QVariant, slot));
+        return sheet->mapToScene(QPointF((own.toReal() + 5) * unit, 0)).toPoint().x();
+    };
+    const auto drag = [&](QPoint from, QPoint to) {
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+        for (int i = 1; i <= 8; ++i) {
+            QTest::mouseMove(window, from + (to - from) * i / 8);
+            QTest::qWait(12);
+        }
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+        QTest::qWait(30);
+    };
+    auto tip = middle(QStringLiteral("wedgeTip1"));
+    drag(tip, QPoint(x(10 * quarter), tip.y()));
+    QCOMPARE(mark("gradual")["slot"].toInt(), quarter);
+    QCOMPARE(mark("gradual")["end"].toInt(), 10 * quarter);
+    QTRY_VERIFY(bench.item(QStringLiteral("offer-to")));
+    QTest::qWait(600);
+    bench.shoot("pulled");
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, middle(QStringLiteral("offer-to")));
+    QTRY_COMPARE(mark("tempo")["slot"].toInt(), 10 * quarter);
+    QTRY_VERIFY(!bench.item(QStringLiteral("offer-to")));
+    QTest::qWait(600);
+    tip = middle(QStringLiteral("wedgeTip1"));
+    drag(tip, QPoint(x(8 * quarter), tip.y()));
+    QCOMPARE(mark("gradual")["end"].toInt(), 8 * quarter);
+    QCOMPARE(mark("tempo")["slot"].toInt(), 8 * quarter);
+    window->setProperty("chosenPart", QString());
+    QTest::qWait(300);
+    bench.shoot("score");
+    // Fermate in Prozent und Atemzeichen in Sekunden an derselben Stelle.
+    window->setProperty("slot", 3 * quarter);
+    say("fermate");
+    QTRY_VERIFY(bench.item(QStringLiteral("holdField")));
+    QVERIFY(fill("holdField", "220"));
+    QCOMPARE(mark("fermata")["value"].toString(), QStringLiteral("220"));
+    say("atem");
+    QTRY_VERIFY(bench.item(QStringLiteral("breathField")));
+    const auto breath = [&] {
+        return bench.send({{"op", "state"}, {"since", 0}})["events"]
+            .toArray()[3]
+            .toObject()["signs"]
+            .toArray()[0]
+            .toString();
+    };
+    QCOMPARE(breath(), QStringLiteral("breath"));
+    QVERIFY(fill("breathField", "0,75"));
+    QCOMPARE(breath(), QStringLiteral("breath 750"));
+    QCOMPARE(bench.item(QStringLiteral("breathField"))->property("text").toString(),
+             QStringLiteral("0,75 s"));
+    bench.shoot("waits");
+    QVERIFY(fill("breathField", ""));
+    QCOMPARE(breath(), QStringLiteral("breath"));
 }
 void QtBridgeIntegrationTest::writesMensurally() {
     Bench bench;

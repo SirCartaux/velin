@@ -92,6 +92,11 @@ pub(super) fn gather(
         match mark["kind"].as_str().unwrap_or("") {
             "mark" | "score" | "tempo" | "segno" | "coda" | "place" if starts => edge[bar] = true,
             "volta" => (edge[bar], edge[last + 1]) = (true, true),
+            "gradual" => {
+                (edge[bar], edge[last + 1]) = (true, true);
+                empty[bar] &= starts;
+                empty[last] &= end == grid.bounds()[last + 1];
+            }
             "jump" | "times" => edge[last + 1] = true,
             _ => empty[bar..=last].fill(false),
         }

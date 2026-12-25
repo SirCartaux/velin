@@ -71,6 +71,7 @@ fn name(kind: MarkKind) -> &'static str {
         MarkKind::OctaveLine => "Oktavlinie",
         MarkKind::TechniqueLine => "Techniklinie",
         MarkKind::Hairpin => "Gabel",
+        MarkKind::TempoLine => "Tempoverlauf",
         MarkKind::RestBreak => "Pausengrenze",
         MarkKind::BarRepeat => "Taktwiederholung",
         MarkKind::Symbol => "Symbol",

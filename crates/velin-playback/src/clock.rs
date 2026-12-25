@@ -13,7 +13,6 @@ const LINGER: usize = TickGrid::WHOLE / 192;
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Tempo {
     Bpm(f64),
-    Ramp(Option<f64>),
     Restore,
     /// Factor on the tempo so far.
     Scale(f64),
@@ -21,9 +20,22 @@ pub(crate) enum Tempo {
     Primo,
 }
 
+/// Gleichmäßige Änderung bis zu einem Ende.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ramp {
+    pub goal: Option<f64>,
+    /// Faktor auf das bisherige Tempo, wenn kein Ziel genannt ist.
+    pub factor: f64,
+    /// Der Faktor ist gewählt, ein folgendes Tempo ändert ihn nicht.
+    pub fixed: bool,
+    /// Ohne Angabe reicht sie bis zum Taktstrich.
+    pub end: Option<usize>,
+}
+
 /// Gesammelte Angaben des Stücks.
 pub(crate) struct Timing {
     pub tempo: BTreeMap<usize, Tempo>,
+    pub ramps: BTreeMap<usize, Ramp>,
     /// Gedehnte Strecken, die stärkste gilt.
     holds: Vec<(usize, usize, f64)>,
     /// Silence for everyone in seconds, inserted before a tick.
@@ -61,6 +73,7 @@ impl Timing {
     pub fn new(bounds: &[usize]) -> Self {
         Self {
             tempo: BTreeMap::new(),
+            ramps: BTreeMap::new(),
             holds: Vec::new(),
             pauses: BTreeMap::new(),
             boundaries: bounds.to_vec(),
@@ -86,6 +99,8 @@ impl Timing {
         let mut edges: BTreeSet<usize> = self.boundaries.iter().copied().collect();
         edges.extend(self.tempo.keys());
         edges.extend(self.pauses.keys());
+        edges.extend(self.ramps.keys());
+        edges.extend(self.ramps.values().filter_map(|r| r.end));
         edges.extend(self.holds.iter().flat_map(|h| [h.0, h.1]));
         let edges: Vec<_> = edges.into_iter().filter(|e| *e <= end).collect();
         let pace = f64::from(RATE) / speed;
@@ -96,31 +111,47 @@ impl Timing {
         let mut prior = bpm;
         let mut opening = bpm;
         let mut slope = 0.;
+        // Ende des laufenden Verlaufs, und ob er das Tempo noch bestimmt.
+        let mut until = usize::MAX;
+        let mut drifted = false;
         for pair in edges.windows(2) {
             let (at, next) = (pair[0], pair[1]);
             if at == self.boundaries[bar + 1] {
                 bar += 1;
+            }
+            if at >= until {
                 slope = 0.;
             }
             let change = self.tempo.get(&at);
             if change.is_some() {
                 slope = 0.;
+                drifted = false;
             }
             match change {
                 Some(Tempo::Bpm(n)) => bpm = *n,
                 Some(Tempo::Restore) => bpm = prior,
                 Some(Tempo::Scale(by)) => bpm = (bpm * by).clamp(1., 1000.),
                 Some(Tempo::Primo) => bpm = opening,
-                Some(Tempo::Ramp(n)) => {
-                    prior = bpm;
-                    let close = self.boundaries[bar + 1];
-                    let target = match self.tempo.get(&close) {
-                        Some(Tempo::Bpm(n)) => *n,
-                        _ => n.unwrap_or(bpm * 0.75).max(1.),
-                    };
-                    slope = (target - bpm) / (close - at) as f64;
-                }
                 None => {}
+            }
+            if let Some(ramp) = self.ramps.get(&at) {
+                // Nach mehreren Verläufen führt „a tempo“ vor den ersten.
+                if !std::mem::replace(&mut drifted, true) {
+                    prior = bpm;
+                }
+                until = ramp.end.unwrap_or(self.boundaries[bar + 1]);
+                let usual = (bpm * ramp.factor).clamp(1., 1000.);
+                let next = match self.tempo.get(&until) {
+                    Some(Tempo::Bpm(n)) => Some(*n),
+                    _ => None,
+                };
+                // Ein neues Tempo am Ende zieht, wenn die Richtung stimmt.
+                let along = next.filter(|n| !ramp.fixed && (*n > bpm) == (ramp.factor > 1.));
+                let target = match ramp.end {
+                    None => next.or(ramp.goal).unwrap_or(usual),
+                    Some(_) => ramp.goal.or(along).unwrap_or(usual),
+                };
+                slope = (target - bpm) / until.saturating_sub(at).max(1) as f64;
             }
             if at == 0 {
                 opening = bpm;
@@ -154,7 +185,10 @@ impl Timing {
     pub fn steady(&self, from: usize, to: usize) -> bool {
         let inside = from + 1..to;
         let holds = self.holds.iter().flat_map(|h| [h.0, h.1]);
+        let turns = self.ramps.iter();
+        let mut turns = turns.flat_map(|(at, r)| [*at, r.end.unwrap_or(*at)]);
         self.tempo.range(inside.clone()).next().is_none()
+            && !turns.any(|at| inside.contains(&at))
             && self.pauses.range(inside.clone()).all(|p| *p.1 == 0.)
             && holds
                 .filter(|at| inside.contains(at))
@@ -174,6 +208,17 @@ impl Leg {
     }
 }
 impl Clock {
+    /// Tempo am Beginn einer Stelle und kurz vor ihrem Ende.
+    pub fn pace(&self, from: usize, to: usize) -> (f64, f64) {
+        let bpm = |own: usize, at: usize| {
+            let leg = self.legs[own.max(1) - 1];
+            leg.bpm + leg.slope * (at - leg.from) as f64
+        };
+        (
+            bpm(self.legs.partition_point(|l| l.from <= from), from),
+            bpm(self.legs.partition_point(|l| l.from < to), to),
+        )
+    }
     /// Unrounded onset of a tick.
     pub fn onset(&self, tick: usize) -> f64 {
         let own = self.legs.partition_point(|l| l.from <= tick).max(1) - 1;
@@ -229,12 +274,36 @@ mod tests {
     #[test]
     fn w10_01_and_02_linear_ritardando() {
         let mut timing = Timing::new(&[0, 8 * E, 16 * E]);
-        timing.tempo.insert(0, Tempo::Ramp(Some(90.)));
+        let ramp = |goal, factor, end| Ramp {
+            goal,
+            factor,
+            fixed: false,
+            end,
+        };
+        timing.ramps.insert(0, ramp(Some(90.), 0.75, None));
         let clock = timing.map(1.).unwrap();
         assert_eq!((clock.start(4 * E), clock.start(8 * E)), (51276, 110470));
         assert_eq!(timing.map(0.5).unwrap().start(8 * E), 220940);
         timing.tempo.insert(8 * E, Tempo::Restore);
         assert_eq!(timing.map(1.).unwrap().start(16 * E), 206470);
+        // Ein eigenes Ende reicht über den Taktstrich oder davor.
+        let mut timing = Timing::new(&[0, 8 * E, 16 * E]);
+        timing.ramps.insert(4 * E, ramp(None, 0.75, Some(12 * E)));
+        let clock = timing.map(1.).unwrap();
+        assert_eq!(clock.start(4 * E), 48_000);
+        assert_eq!(clock.start(12 * E) - 48_000, 110_470);
+        assert_eq!(clock.pace(4 * E, 12 * E), (120., 90.));
+        assert_eq!(clock.start(16 * E) - clock.start(12 * E), 64_000);
+        // Zwei Verläufe hintereinander, „a tempo“ führt vor den ersten.
+        timing.ramps.insert(12 * E, ramp(None, 0.6, Some(14 * E)));
+        timing.tempo.insert(14 * E, Tempo::Restore);
+        let clock = timing.map(1.).unwrap();
+        assert_eq!(clock.start(16 * E) - clock.start(14 * E), 24_000);
+        // Ein schnelleres Tempo danach zieht kein Ritardando nach oben.
+        timing.tempo.insert(12 * E, Tempo::Bpm(160.));
+        assert_eq!(timing.map(1.).unwrap().pace(4 * E, 12 * E), (120., 90.));
+        timing.tempo.insert(12 * E, Tempo::Bpm(60.));
+        assert_eq!(timing.map(1.).unwrap().pace(4 * E, 12 * E), (120., 60.));
     }
     #[test]
     fn w10_03_duplicate_fermata() {

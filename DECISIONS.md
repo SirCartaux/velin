@@ -817,6 +817,15 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Seitliches Ziehen einer Dynamik am Rand einer Gabel ändert ihren Einsatz, senkrechtes nur ihre Lage. Freie Dynamiken bewegen sich wie bisher frei.
 - `live` kennt den Beginn eines neuen Griffs. Vorher nahm ein zweiter Zug an einer Note den ersten zurück.
 
+## DEC-0098 · Tempoverläufe mit Länge und einstellbare Wiedergabe
+
+- `rit.`, `rall.`, `accel.` und verwandte Worte sind ein eigenes Zeichen `TempoLine` mit Beginn und Ende. Ältere Angaben wie „rit 90“ bleiben unverändert gespeichert, klingen gleich und zeigen die Linie bis zum Taktstrich. Erst eine Änderung wandelt sie um.
+- Das Tempo am Ende kommt aus dem Zieltempo, dem gewählten Prozentwert, einem folgenden Tempo in derselben Richtung oder dem Wort: langsamer 75 %, schneller 133 %, mit „poco“ schwächer, mit „molto“ stärker.
+- Prozent meint das Tempo am Ende im Verhältnis zum Beginn. 100 % ändert nichts.
+- „a tempo“ ist am freien Ende nur ein Vorschlag. Festgesetzt wandert es mit dem Ende mit. Nach mehreren Verläufen führt es vor den ersten zurück, vorher nur vor den letzten.
+- Zwei Verläufe dürfen sich nicht überlappen. Der Verlauf ist gleichmäßig, eigene Kurven gibt es nicht.
+- MusicXML überträgt Worte, Linie und Zieltempo. Aus einem Prozentwert wird dabei das errechnete Tempo.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

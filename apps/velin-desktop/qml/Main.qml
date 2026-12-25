@@ -458,7 +458,7 @@ Window {
     function dropSpace(name) { ownSpaces=ownSpaces.filter(s=>s.name.toLowerCase()!==name.toLowerCase()) }
     // Größe der gewählten Zeichen in Prozent, bei verschiedenen null.
     readonly property var sized: {
-        const stretched=["slur","hairpin","line","volta","pedal","octave","frame","picture","movement"]
+        const stretched=["slur","hairpin","gradual","line","volta","pedal","octave","frame","picture","movement"]
         const fits=n=>{
             if(!n.startsWith("mark/"))return !!n && !["joint","divider","divider-right"].includes(n.split("/")[0])
             const m=stateData.marks.find(m=>"mark/"+m.id===n)
@@ -1278,7 +1278,7 @@ Window {
     readonly property bool chordsHeard: stateData.marks.some(m=>m.kind==="chord" && m.heard)
     // Eine Verzierung nennt hinter ihrem Namen den Abstand der Nebennote.
     readonly property var nearSigns: ["trill","short-trill","mordent"]
-    function hasSign(name) { return !!signed && (signed.signs || []).some(s=>s===name || nearSigns.includes(name) && s.startsWith(name+" ")) }
+    function hasSign(name) { return !!signed && (signed.signs || []).some(s=>s===name || [...nearSigns,"breath","caesura"].includes(name) && s.startsWith(name+" ")) }
     readonly property string graced: nearSigns.find(n=>hasSign(n)) || ""
     readonly property bool slurred: !!signed && stateData.marks.some(m=>m.kind==="slur" && m.staff===staff && m.voice===voice && m.slot===signed.slot)
     function toggleTriplet() {
@@ -1401,7 +1401,7 @@ Window {
         const name=wish.replace(/^(probenmarke|marke) */,"")
         const order=stateData.marks.slice().sort((a,b)=>a.slot-b.slot)
         const found=order.find(m=>m.kind==="mark" && String(m.value).toLowerCase()===name)
-            || order.find(m=>["text","score","expression","tempo","lyric","chord"].includes(m.kind) && name && String(m.text || m.value).toLowerCase().includes(name))
+            || order.find(m=>["text","score","expression","tempo","gradual","lyric","chord"].includes(m.kind) && name && String(m.text || m.value).toLowerCase().includes(name))
         if(!found){warning="Nichts gefunden. Zum Beispiel: Takt 8, Takte 4 bis 9, Seite 2 oder D.";return false}
         if(!found.all)staff=found.staff
         rangeEnd=-1; slot=Math.min(found.slot,stateData.end-1); keepVisible()
@@ -1431,7 +1431,7 @@ Window {
         if(!response.systems)response.systems=stateData.systems
         if(playing && cmd.op!=="mix" && cmd.op!=="rack" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="state" && cmd.op!=="take")stopPlayback()
         warning = ""
-        const wedgeNow=cmd.op==="expression" && !writing ? response.marks.find(m=>m.kind==="hairpin" && !stateData.marks.some(o=>o.id===m.id)):null
+        const wedgeNow=cmd.op==="expression" && !writing ? response.marks.find(m=>spanOps[m.kind] && !stateData.marks.some(o=>o.id===m.id)):null
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
         const atEnd=slot===stateData.end
@@ -2436,14 +2436,16 @@ Window {
     readonly property var partMark: chosenPart.startsWith("mark/") ? stateData.marks.find(m=>"mark/"+m.id===chosenPart):undefined
     readonly property string partName: {
         const kinds={title:"Titel",running:"Kolumnentitel",author:"Name",subtitle:"Untertitel",lyricist:"Textdichter",rights:"Rechtevermerk",label:"Instrument",name:"Instrumentenname",brief:"Kurzname",clef:"Schlüssel",ahead:"Warnzeichen",turn:"Schlüsselwechsel",key:"Vorzeichnung",meter:"Taktart",number:"Taktzahl",folio:"Seitenzahl",head:"Kolumnentitel",joint:"Silbenlinie",divider:"Akkoladentrenner","divider-right":"Akkoladentrenner"}
-        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",grip:"Griffbild",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",frame:"Rahmen",picture:"Bild",movement:"Satz",place:"Sprungziel",switch:"Instrumentenwechsel",hammer:"Bindung",glissando:"Übergang",harmonic:"Flageolett",bend:"Bending",dive:"Tremolohebel"}
+        const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",gradual:"Tempoverlauf",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",grip:"Griffbild",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",frame:"Rahmen",picture:"Bild",movement:"Satz",place:"Sprungziel",switch:"Instrumentenwechsel",hammer:"Bindung",glissando:"Übergang",harmonic:"Flageolett",bend:"Bending",dive:"Tremolohebel"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
     onChosenPartChanged: {
         if(chosenPart)rangeEnd=-1
         const own=stateData.marks.find(m=>"mark/"+m.id===chosenPart)
-        showOffer(own && own.kind==="hairpin" ? own.id:"")
+        showOffer(own && spanOps[own.kind] ? own.id:"")
     }
+    // Zeichen mit Griffen an beiden Enden und die Anfrage, die sie ändert.
+    readonly property var spanOps: ({hairpin:"wedge",gradual:"gradual"})
     // Dynamikrädchen: Stufen einer gewählten Dynamik oder eines Vorschlags.
     readonly property var shades: ["ppp","pp","p","mp","mf","f","ff","fff"]
     // Gabel, deren Vorschläge gerade blass zu sehen sind.
@@ -2451,13 +2453,14 @@ Window {
     property real closest: 1e9
     // Vorschlag unter dem Zeiger, "from" oder "to".
     property string ghostOver: ""
-    readonly property var offers: partMark && partMark.kind==="hairpin" && offered===partMark.id && !playing && !proof ? partMark.offer || {}:({})
+    readonly property var offers: partMark && spanOps[partMark.kind] && offered===partMark.id && !playing && !proof ? partMark.offer || {}:({})
     // Solange gedreht wird, bleibt das Ziel stehen.
     property var dialing: null
     readonly property var dialOwn: {
         if(dialing)return dialing
         if(proof || playing || writing || inlineEdit.visible || !partMark)return null
         if(partMark.kind==="dynamic")return {mark:partMark.id}
+        if(partMark.kind==="gradual")return pointer.grip && pointer.grip.pull ? null:{pace:partMark.id}
         return ghostOver && offers[ghostOver] ? {hairpin:partMark.id,side:ghostOver}:null
     }
     function showOffer(id) { offered=id; closest=1e9; ghostOver="" }
@@ -2476,7 +2479,7 @@ Window {
         if(!own)return false
         const fresh=!dialing
         if(fresh)dialing=Object.assign({at:crown.spot},own)
-        const change=own.mark ? {op:"dynamic",id:own.mark,value:value}:{op:"wedge",id:own.hairpin,[own.side]:value}
+        const change=own.pace ? {op:"gradual",id:own.pace,goal:value}:own.mark ? {op:"dynamic",id:own.mark,value:value}:{op:"wedge",id:own.hairpin,[own.side]:value}
         const done=send({op:"live",fresh:fresh,change:change})
         velinBridge.tick()
         dialRest.restart()
@@ -2497,11 +2500,11 @@ Window {
         const now=partMark
         if(preview && now && now.kind==="dynamic" && stateData.events.some(e=>e.staff===now.staff && e.slot===now.slot && e.pitches.length))warning=velinBridge.play(now.slot,1,now.staff)
     }
-    // Zieht ein Ende einer Gabel oder die Dynamik daran über die Einsätze.
+    // Zieht ein Ende einer Gabel, eines Tempoverlaufs oder die Dynamik daran über die Einsätze.
     function pull(grip,px,py) {
         const slot=sheet.slotAt(px,py,grip.line)
         if(slot<0 || slot===grip.at)return
-        const make=to=>grip.side ? {op:"wedge",id:grip.id,[grip.side]:to}:{op:"dynamic",id:grip.id,end:to}
+        const make=to=>({op:grip.op,id:grip.id,[grip.side || "end"]:to})
         if(send({op:"live",fresh:!grip.moved,change:make(slot)})){
             grip.at=slot; grip.moved=true
             velinBridge.tick()
@@ -2574,7 +2577,7 @@ Window {
             slot=mark.slot
             textEntry.show(mark.kind)
         }
-        else if(["title","running","author","subtitle","lyricist","rights","label","name","brief"].includes(kind) || mark && ["tempo","dynamic"].includes(mark.kind))inlineEdit.show(name)
+        else if(["title","running","author","subtitle","lyricist","rights","label","name","brief"].includes(kind) || mark && ["tempo","gradual","dynamic"].includes(mark.kind))inlineEdit.show(name)
         else warning=partName+" lässt sich verschieben. Ein Text zum Bearbeiten gehört nicht dazu."
     }
     function partKey(event) {
@@ -2584,13 +2587,14 @@ Window {
             if(by && partMark && ["frame","picture"].includes(partMark.kind))return resizePart(by[0]*far*50,by[1]*far*50)
             // ⌥↑ und ⌥↓ drehen am Rädchen, auch am Vorschlag hinter einer Gabel.
             if(by && by[1] && partMark && partMark.kind==="hairpin" && partMark.offer && partMark.offer.to){offered=partMark.id;ghostOver="to"}
-            if(by && by[1] && dialOwn){crown.step(-by[1]);return true}
+            if(by && by[1] && dialOwn){crown.step(-by[1]*(dialOwn.pace ? far:1));return true}
             if(by && by[0] && partMark && partMark.kind==="dynamic")return send(Object.assign({op:"dynamic",id:partMark.id},far===10 ? {bars:by[0]}:{by:by[0]})) || true
             // ⌥ verschiebt das Ende einer Gabel oder Linie um Einsätze, mit ⇧ um Takte.
-            if(!partMark || !["hairpin","line","slur"].includes(partMark.kind) || !by || !by[0])return false
+            if(!partMark || !["hairpin","gradual","line","slur"].includes(partMark.kind) || !by || !by[0])return false
             const reach=far===10 ? {bars:by[0]}:{by:by[0]}
             if(partMark.kind==="slur")send(Object.assign({op:"bow",id:partMark.id},reach))
             else if(partMark.kind==="line")rope(reach)
+            else if(partMark.kind==="gradual")ease(reach)
             else wedge(reach)
             return true
         }
@@ -2605,6 +2609,23 @@ Window {
         return true
     }
     function wedge(change) { return partMark && partMark.kind==="hairpin" && send(Object.assign({op:"wedge",id:partMark.id},change)) }
+    function ease(change) { return partMark && partMark.kind==="gradual" && send(Object.assign({op:"gradual",id:partMark.id},change)) }
+    // Fermate und Atemzeichen der Auswahl mit ihrer Wirkung auf die Wiedergabe.
+    readonly property var heldMark: partMark ? (partMark.kind==="fermata" ? partMark:undefined):selected ? stateData.marks.find(m=>m.kind==="fermata" && m.staff===staff && m.slot===slot):undefined
+    function holdFor(percent) {
+        const m=heldMark, own=m && stateData.events.find(e=>e.staff===m.staff && e.slot===m.slot), name=chosenPart
+        const done=m && send({op:"expression",staff:m.staff,voice:own ? own.voice:voice,slot:m.slot,end:null,text:"fermate "+Math.round(percent/5)*5+"%"})
+        if(done && name)chosenPart=name
+        return done
+    }
+    readonly property string breather: (!partMark && selected && selected.signs || []).find(s=>/^(breath|caesura)( |$)/.test(s)) || ""
+    readonly property real breathing: breather.includes(" ") ? Number(breather.split(" ")[1])/1000:breather==="caesura" ? 0.35:0
+    // Leer kehrt zur üblichen Dauer zurück. Zweimal dasselbe Zeichen höbe es auf.
+    function breatheFor(seconds) {
+        const plain=seconds===null
+        if(!breather || plain && !breather.includes(" ") || !plain && breather.includes(" ") && Math.abs(seconds-breathing)<0.0005)return false
+        return send({op:"expression",staff:staff,voice:voice,slot:slot,end:null,text:(breather.startsWith("caesura") ? "zäsur":"atem")+(plain ? "":" "+seconds.toFixed(2))})
+    }
     function rope(change) { return partMark && partMark.kind==="line" && send(Object.assign({op:"line",id:partMark.id},change)) }
     // Texte, Strich und Enden der gewählten Linie.
     Popup {
@@ -5588,8 +5609,8 @@ Window {
                 spacing: 2
                 Tool {text:"Fermate"; onClicked: root.command("fermate 150%")}
                 Tool {text:"Tempo"; hint:"Zahl, Wort oder Notenwert: 120, Allegro, 4.=60, 4=4."; onClicked: {query.text="tempo Allegro";query.select(6,13);query.forceActiveFocus()}}
-                Tool {text:"rit."; onClicked: {query.text="rit 90";query.select(4,6);query.forceActiveFocus()}}
-                Tool {text:"accel."; onClicked: {query.text="accel 140";query.select(6,9);query.forceActiveFocus()}}
+                Tool {text:"rit."; hint:"Langsamer werden, mit Linie bis zum Ende der Auswahl"; onClicked: root.command("rit.")}
+                Tool {text:"accel."; hint:"Schneller werden, mit Linie bis zum Ende der Auswahl"; onClicked: root.command("accel.")}
                 Tool {text:"a tempo"; onClicked: root.command("a tempo")}
             }
             Row {
@@ -5736,6 +5757,45 @@ Window {
                 onClicked: root.sign(root.graced+" "+modelData[0])
             }
         }
+    }
+    // Zahl mit Einheit, in Schritten oder getippt. Leer heißt üblich.
+    component Dose: Row {
+        id: dose
+        property string name: ""
+        property string label: ""
+        property string unit: ""
+        property string hint: ""
+        property real amount: 0
+        property real stride: 1
+        property real low: 0
+        property real high: 100
+        property int digits: 0
+        signal picked(real value)
+        signal cleared()
+        readonly property string shown: (digits ? amount.toFixed(digits).replace(".",","):Math.round(amount))+" "+unit
+        function take(value) { picked(Math.max(low,Math.min(high,value))) }
+        spacing: 2
+        Text { width: 104; height: 38; verticalAlignment: Text.AlignVCenter; text: dose.label; color: root.ink; font.pixelSize: 13 }
+        Tool { objectName: dose.name+"Less"; y: 3; text: "−"; hint: dose.label+" verringern"; onClicked: dose.take(dose.amount-dose.stride) }
+        FormField {
+            id: doseField
+            objectName: dose.name+"Field"
+            width: 84; maximumLength: 7; horizontalAlignment: TextInput.AlignHCenter
+            activeFocusOnTab: true
+            Accessible.name: dose.label+", "+dose.hint
+            readonly property string own: dose.shown
+            onOwnChanged: text=own
+            Component.onCompleted: text=own
+            onAccepted: {
+                const n=parseFloat(text.replace(",","."))
+                if(!text.trim())dose.cleared()
+                else if(n>=0)dose.take(n)
+                text=Qt.binding(()=>own); area.forceActiveFocus()
+            }
+            HoverHandler { id: doseHover }
+            ToolTip.text: dose.hint; ToolTip.visible: doseHover.hovered && !activeFocus; ToolTip.delay: 520
+        }
+        Tool { objectName: dose.name+"More"; y: 3; text: "+"; hint: dose.label+" erhöhen"; onClicked: dose.take(dose.amount+dose.stride) }
     }
     component Control: T.Slider {
         id: knob
@@ -6259,6 +6319,36 @@ Window {
                 Tool { objectName:"techniquePrinted"; text:"Gedruckt"; hint:"Ohne Druck bleibt der Text blass am Bildschirm"; chosen:!!root.partMark && !root.partMark.hidden; onClicked:root.send({op:"voicing",id:root.partMark.id,hidden:!root.partMark.hidden}) }
                 Tool { objectName:"techniqueSounds"; text:"Klingt"; hint:"Die Wiedergabe folgt dieser Angabe"; chosen:!!root.partMark && !root.partMark.silent; onClicked:root.send({op:"voicing",id:root.partMark.id,silent:!root.partMark.silent}) }
             }
+            Text { visible: easeDose.visible || holdDose.visible || breathDose.visible; text: "Wiedergabe"; color: root.muted }
+            Dose {
+                id: easeDose
+                readonly property var pace: root.partMark && root.partMark.kind==="gradual" && root.partMark.pace || [100,100]
+                visible: !!root.partMark && root.partMark.kind==="gradual"
+                name: "ease"; label: "Tempo am Ende"; unit: "%"; stride: 5; low: 10; high: 400
+                amount: visible && root.partMark.share || Math.round(100*pace[1]/pace[0])
+                hint: "Anteil des Tempos am Beginn. 100 % ändert nichts, leer richtet sich nach dem Wort."
+                onPicked: value=>root.ease({share:Math.round(value)})
+                onCleared: root.ease({share:0})
+            }
+            Text { objectName: "easeSpan"; visible: easeDose.visible; text: "Von "+easeDose.pace[0]+" auf "+easeDose.pace[1]+" Viertel je Minute"; color: root.muted; font.pixelSize: 12 }
+            Dose {
+                id: holdDose
+                visible: !!root.heldMark
+                name: "hold"; label: "Fermate"; unit: "%"; stride: 10; low: 100; high: 1600
+                amount: visible ? Number(root.heldMark.value):150
+                hint: "Dauer des Tons im Verhältnis zur geschriebenen, in Schritten von 5 %"
+                onPicked: value=>root.holdFor(value)
+                onCleared: root.holdFor(150)
+            }
+            Dose {
+                id: breathDose
+                visible: !!root.breather
+                name: "breath"; label: root.breather.startsWith("caesura") ? "Zäsur":"Atempause"; unit: "s"; digits: 2; stride: 0.1; low: 0; high: 10
+                amount: root.breathing
+                hint: "So lange warten alle vor der nächsten Note. Leer stellt die übliche Dauer her."
+                onPicked: value=>root.breatheFor(value)
+                onCleared: root.breatheFor(null)
+            }
             Row {
                 visible: root.sized.length>0
                 spacing: 2
@@ -6565,6 +6655,7 @@ Window {
         for(const e of stateData.events)if(e.pitches.length)notes[e.staff][barOf(e.slot)]=true
         for(const m of stateData.marks){
             if(m.kind==="tempo")facts.tempo[barOf(Math.min(m.slot,stateData.end-1))]=m.text || (/^\d+$/.test(m.value) ? "♩="+m.value:m.value)
+            else if(m.kind==="gradual"){const bar=barOf(m.slot);facts.tempo[bar]=facts.tempo[bar] ? facts.tempo[bar]+", "+m.value:m.value}
             else if(["mark","segno","coda","movement"].includes(m.kind))facts.mark[barOf(Math.min(m.slot,stateData.end-1))]=m.kind==="segno" ? "Segno":m.kind==="coda" ? "Coda":m.value
         }
         stateData.bars.forEach((b,i)=>{
@@ -7684,9 +7775,10 @@ Window {
                 const bars=root.stateData.bars.slice(root.systems[row],root.systems[row+1])
                 const bar=bars.find(b=>x<=b.right) || bars[bars.length-1]
                 if(!bar)return -1
-                const end=bar.start+bar.ticks, part=root.frame.staves[line].instrument, slots=[bar.start,end]
+                // Ohne Zeile zählen die Einsätze aller Instrumente.
+                const end=bar.start+bar.ticks, part=line<0 ? -1:root.frame.staves[line].instrument, slots=[bar.start,end]
                 for(let t=bar.start;t<end;t+=root.whole/(bar.denominator || 4))slots.push(t)
-                for(const e of root.stateData.events)if(e.slot>bar.start && e.slot<end && root.frame.staves[e.staff].instrument===part)slots.push(e.slot)
+                for(const e of root.stateData.events)if(e.slot>bar.start && e.slot<end && (part<0 || root.frame.staves[e.staff].instrument===part))slots.push(e.slot)
                 const far=t=>Math.abs(x-(t===end ? bar.right:xIn(t)+5))
                 return slots.reduce((a,b)=>far(b)<far(a) ? b:a)
             }
@@ -7695,7 +7787,7 @@ Window {
                 model: 2
                 delegate: Rectangle {
                     required property int index
-                    readonly property var spot: !root.proof && !root.playing && root.partMark && root.partMark.kind==="hairpin" && root.partInfo.boxes ? sheet.tipSpots(root.partMark,root.partInfo)[index]:null
+                    readonly property var spot: !root.proof && !root.playing && root.partMark && root.spanOps[root.partMark.kind] && root.partInfo.boxes ? sheet.tipSpots(root.partMark,root.partInfo)[index]:null
                     readonly property bool hot: pointer.tip===["start","end"][index] || !!pointer.grip && pointer.grip.side===["start","end"][index]
                     objectName: "wedgeTip"+index
                     z: 2
@@ -7716,14 +7808,15 @@ Window {
                     readonly property var now: root.offers[modelData] && root.offers[modelData].at ? root.offers[modelData]:null
                     property var own: null
                     property var spot: ({x:0,y:0})
+                    readonly property bool worded: !!own && own.value==="a tempo"
                     objectName: "offer-"+modelData
                     onNowChanged: if(now){own=now;spot=sheet.offerSpot(now)}
                     Connections { target: sheet; function onUnitChanged() { if(offer.now)offer.spot=sheet.offerSpot(offer.now) } }
                     z: 2
-                    text: own ? crown.signs(own.value):""
-                    font.family: "Bravura"; font.pixelSize: Math.max(1,Math.round(37.333*sheet.unit))
+                    text: !own ? "":worded ? own.value:crown.signs(own.value)
+                    font.family: !worded ? "Bravura":root.sheetPage.face ? "Inter":"Source Serif 4"; font.italic: worded; font.pixelSize: Math.max(1,Math.round((worded ? 18:37.333)*sheet.unit))
                     color: root.sheetInk
-                    x: spot.x-width/2; y: spot.y-baselineOffset
+                    x: worded ? spot.x:spot.x-width/2; y: spot.y-baselineOffset
                     opacity: !now ? 0:root.ghostOver===modelData ? 0.55:0.24
                     visible: opacity>0.01
                     Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:170; easing.type: Easing.OutCubic } }
@@ -7742,7 +7835,8 @@ Window {
                             onClicked: {
                                 area.forceActiveFocus()
                                 root.ghostOver=offer.modelData
-                                if(root.setLevel(offer.own.value))root.finishDial()
+                                if(offer.worded)root.ease({restore:true})
+                                else if(root.setLevel(offer.own.value))root.finishDial()
                             }
                         }
                     }
@@ -7753,8 +7847,25 @@ Window {
                 id: crown
                 objectName: "dial"
                 z: 4
-                readonly property real pitch: 0.42
+                // Beim Tempo zählt das Rad Viertel je Minute statt der Stufen.
+                property bool pace: false
+                property int origin: 120
+                readonly property bool paced: !!root.dialOwn && !!root.dialOwn.pace
+                readonly property real pitch: pace ? 0.085:0.42
                 readonly property real radius: 134
+                readonly property int low: pace ? 10:0
+                readonly property int high: pace ? 400:7
+                readonly property real travel: pace ? 8:28
+                Connections {
+                    target: root
+                    function onDialOwnChanged() {
+                        const own=root.dialOwn
+                        if(!own)return
+                        crown.pace=!!own.pace
+                        const mark=own.pace ? root.stateData.marks.find(m=>m.id===own.pace):null
+                        if(mark && mark.pace)crown.origin=mark.pace[0]
+                    }
+                }
                 // Stelle auf dem Rad, gerastete Stufe und Weg der Finger.
                 property real spin: 4
                 property int aim: 4
@@ -7765,18 +7876,23 @@ Window {
                 readonly property string value: {
                     const own=root.dialOwn
                     if(!own)return ""
+                    if(own.pace){const mark=root.stateData.marks.find(m=>m.id===own.pace);return mark && mark.pace ? String(mark.pace[1]):""}
                     if(own.mark){const mark=root.stateData.marks.find(m=>m.id===own.mark);return mark ? mark.value:""}
                     return root.dialing ? root.shades[aim]:root.offers[own.side].value
                 }
-                readonly property int level: value==="sfz" ? 5:value==="fp" ? 2:root.shades.indexOf(value)
+                readonly property int level: paced ? (value ? Math.max(10,Math.min(400,Number(value))):-1):value==="sfz" ? 5:value==="fp" ? 2:root.shades.indexOf(value)
                 readonly property var wanted: root.dialOwn && !root.dialing ? place():null
                 onWantedChanged: if(wanted)spot=wanted
-                onLevelChanged: if(level>=0 && !rolling)rest(level)
+                onLevelChanged: if(level>=0 && !rolling){if(Math.abs(level-spin)>12){back.stop();aim=level;raw=level;spin=level}else rest(level)}
                 readonly property bool shown: !!root.dialOwn
-                onShownChanged: if(shown && level>=0){aim=level;raw=level;back.stop();spin=root.reduce ? level:level-0.7;rest(level)}
+                onShownChanged: if(shown && level>=0){aim=level;raw=level;back.stop();spin=root.reduce ? level:level-(paced ? 5:0.7);rest(level)}
                 function signs(value) { return value.split("").map(c=>({p:"\ue520",m:"\ue521",f:"\ue522",s:"\ue524",z:"\ue525"})[c]).join("") }
                 function place() {
                     const own=root.dialOwn
+                    if(own.pace){
+                        const tip=root.partInfo.boxes ? sheet.tipSpots(root.partMark,root.partInfo)[1]:null
+                        return tip ? {x:tip.x,top:tip.y-14*sheet.unit,bottom:tip.y+12*sheet.unit}:null
+                    }
                     if(own.hairpin){
                         const at=sheet.offerSpot(root.offers[own.side])
                         return {x:at.x,top:at.y-24*sheet.unit,bottom:at.y+10*sheet.unit}
@@ -7793,20 +7909,21 @@ Window {
                     if(!rolling)raw=aim
                     rolling=true
                     back.stop()
-                    raw=Math.max(-0.45,Math.min(7.45,raw+by/28))
-                    const next=Math.max(0,Math.min(7,Math.round(raw))), off=raw-next
+                    raw=Math.max(low-0.45,Math.min(high+0.45,raw+by/travel))
+                    const next=Math.max(low,Math.min(high,Math.round(raw))), off=raw-next
                     spin=next+1.7*off*Math.abs(off)
-                    if(next!==aim){aim=next;root.setLevel(root.shades[next])}
+                    if(next!==aim){aim=next;put(next)}
                     else if(root.dialing)dialRest.restart()
                     still.restart()
                 }
                 Timer { id: still; interval: 150; onTriggered: {crown.rolling=false;crown.rest(crown.aim)} }
+                function put(next) { root.setLevel(pace ? next:root.shades[next]) }
                 function step(by) {
-                    const next=Math.max(0,Math.min(7,aim+by))
+                    const next=Math.max(low,Math.min(high,aim+by))
                     // Der erste Schritt am Vorschlag nimmt ihn schon verändert an.
                     if(next===aim && !root.dialOwn.hairpin)return
                     rest(next)
-                    root.setLevel(root.shades[next])
+                    put(next)
                 }
                 function scroll(event,scene,across) {
                     const at=mapFromItem(null,scene), middle=Qt.point(spot.x-x,(spot.top+spot.bottom)/2-y)
@@ -7823,7 +7940,8 @@ Window {
                 }
                 width: 300; height: 122
                 x: Math.max(area.contentX-sheet.x+8,Math.min(area.contentX-sheet.x+area.width-width-8,spot.x-width/2))
-                readonly property bool above: spot.bottom+14+height>area.contentY-sheet.y+area.height
+                // Unter dem Tempo lägen die Noten, das Rad steht dort lieber darüber.
+                readonly property bool above: pace ? spot.top-14-height>area.contentY-sheet.y+4:spot.bottom+14+height>area.contentY-sheet.y+area.height
                 y: above ? spot.top-height-14:spot.bottom+14
                 opacity: shown ? 1:0
                 visible: opacity>0.01
@@ -7832,8 +7950,8 @@ Window {
                 Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:150 } }
                 Behavior on scale { NumberAnimation { duration: root.reduce ? 0:220; easing.type: Easing.OutBack } }
                 Accessible.role: Accessible.Dial
-                Accessible.name: "Dynamik "+value
-                Accessible.description: "⌥ Pfeil hoch lauter, ⌥ Pfeil runter leiser"
+                Accessible.name: pace ? "Zieltempo "+value+" Viertel je Minute":"Dynamik "+value
+                Accessible.description: pace ? "⌥ Pfeil hoch schneller, ⌥ Pfeil runter langsamer":"⌥ Pfeil hoch lauter, ⌥ Pfeil runter leiser"
                 Rectangle { anchors.fill: parent; anchors.margins: -1; anchors.topMargin: 3; anchors.bottomMargin: -5; radius: 21; color: "#000000"; opacity: 0.07 }
                 Rectangle { anchors.fill: parent; radius: 20; color: root.surface; border.color: root.separator }
                 MouseArea { anchors.fill: parent; hoverEnabled: true; onPressed: area.forceActiveFocus() }
@@ -7843,7 +7961,7 @@ Window {
                     readonly property real middle: width/2
                     Rectangle {
                         // Die Lupe wächst mit der Lautstärke ein wenig.
-                        width: 50+2*crown.spin; height: 40; radius: 13; x: drum.middle-width/2; y: 6
+                        width: crown.pace ? 84:50+2*crown.spin; height: 40; radius: 13; x: drum.middle-width/2; y: 6
                         color: Qt.alpha(root.glow,root.dark ? 0.22:0.17)
                         border.width: 1.5; border.color: Qt.alpha(root.glow,crown.rolling ? 1:0.55)
                         Behavior on border.color { ColorAnimation { duration: root.reduce ? 0:120 } }
@@ -7859,10 +7977,33 @@ Window {
                             text: crown.signs(modelData)
                             font.family: "Bravura"; font.pixelSize: 31
                             color: root.ink
-                            visible: front>0
+                            visible: !crown.pace && front>0
                             opacity: front*front
                             scale: 0.42+0.6*front*front*front
                             x: drum.middle+Math.sin(angle)*crown.radius-width/2; y: 33-baselineOffset
+                        }
+                    }
+                    // Tempo: die Zahl in der Lupe, daneben jede fünfte auf dem Rand.
+                    Row {
+                        visible: crown.pace
+                        x: drum.middle-width/2; y: 6; height: 40; spacing: 5
+                        Text { text: "\ue1d5"; font.family: "Bravura"; font.pixelSize: 24; color: root.ink; y: 31-baselineOffset }
+                        Text { objectName: "paceNumber"; text: Math.round(crown.spin); font.family: "Inter"; font.pixelSize: 22; font.weight: Font.DemiBold; font.features: ({tnum:1}); color: root.ink; y: 28-baselineOffset }
+                    }
+                    Repeater {
+                        model: 9
+                        delegate: Text {
+                            required property int index
+                            readonly property int at: 5*(Math.round(crown.spin/5)+index-4)
+                            readonly property real angle: (at-crown.spin)*crown.pitch
+                            readonly property real front: Math.abs(angle)<1.5 ? Math.cos(angle):0
+                            text: at
+                            font.family: "Inter"; font.pixelSize: 15; font.features: ({tnum:1})
+                            color: root.ink
+                            visible: crown.pace && front>0 && at>=crown.low && at<=crown.high
+                            opacity: front*front*Math.max(0,Math.min(1,(Math.abs(Math.sin(angle))*crown.radius-52)/14))
+                            scale: 0.5+0.5*front
+                            x: drum.middle+Math.sin(angle)*crown.radius-width/2; y: 31-baselineOffset
                         }
                     }
                     // Die Riffelung am Rand zeigt die Drehung zwischen den Stufen.
@@ -7870,13 +8011,13 @@ Window {
                         model: 41
                         delegate: Rectangle {
                             required property int index
-                            readonly property real at: (Math.round(crown.spin*5)+index-20)/5
+                            readonly property real at: crown.pace ? Math.round(crown.spin)+index-20:(Math.round(crown.spin*5)+index-20)/5
                             readonly property real angle: (at-crown.spin)*crown.pitch
-                            readonly property bool full: Math.abs(at-Math.round(at))<0.01
-                            visible: at>-0.01 && at<7.01 && Math.abs(angle)<1.45
+                            readonly property bool full: crown.pace ? at%5===0:Math.abs(at-Math.round(at))<0.01
+                            visible: at>crown.low-0.01 && at<crown.high+0.01 && Math.abs(angle)<1.45
                             width: 1.5; radius: 1; height: full ? 9:5
                             x: drum.middle+Math.sin(angle)*crown.radius-0.75; y: 52
-                            color: full && Math.abs(at-crown.spin)<0.5 ? root.glow:root.muted
+                            color: (full || crown.pace) && Math.abs(at-crown.spin)<0.5 ? root.glow:root.muted
                             opacity: Math.cos(angle)*(full ? 1:0.55)
                         }
                     }
@@ -7889,46 +8030,62 @@ Window {
                         onPositionChanged: mouse=>{
                             if(!pressed || !moved && Math.abs(mouse.x-from)<4)return
                             moved=true
-                            crown.turn((from-mouse.x)*28/56)
+                            crown.turn((from-mouse.x)*crown.travel/(crown.radius*crown.pitch))
                             from=mouse.x
                         }
                         onReleased: mouse=>{
                             if(moved)return
                             const wide=Math.max(-1,Math.min(1,(mouse.x-drum.middle)/crown.radius))
                             const next=Math.round(crown.spin+Math.asin(wide)/crown.pitch)
-                            if(next>=0 && next<=7)crown.step(next-crown.aim)
+                            if(next>=crown.low && next<=crown.high)crown.step(next-crown.aim)
                         }
                     }
                 }
                 Canvas {
-                    // Keil von leise nach laut, gefüllt bis zur jetzigen Stufe.
+                    // Keil von leise nach laut, gefüllt bis zur jetzigen Stufe. Beim
+                    // Tempo reicht er vom Anfang links bis zum Ziel rechts.
                     id: swell
                     x: 22; y: 68; width: parent.width-44; height: 12
                     readonly property real part: (crown.spin+0.5)/8
                     readonly property color full: root.glow
                     readonly property color rail: root.separator
-                    onPartChanged: requestPaint(); onFullChanged: requestPaint(); onRailChanged: requestPaint()
+                    readonly property real origin: crown.pace ? crown.origin:0
+                    onOriginChanged: requestPaint(); onPartChanged: requestPaint(); onFullChanged: requestPaint(); onRailChanged: requestPaint()
                     onPaint: {
                         const c=getContext("2d")
                         c.clearRect(0,0,width,height)
                         const shape=to=>{const h=(1+(height-1)*to/width)/2;c.beginPath();c.moveTo(0,height/2-0.5);c.lineTo(to,height/2-h);c.lineTo(to,height/2+h);c.lineTo(0,height/2+0.5);c.closePath();c.fill()}
+                        if(crown.pace){
+                            const most=Math.max(origin,crown.spin), h=v=>(1.5+(height-1.5)*Math.pow(v/most,2))/2
+                            const a=h(origin), b=h(crown.spin)
+                            c.fillStyle=full;c.beginPath();c.moveTo(0,height/2-a);c.lineTo(width,height/2-b);c.lineTo(width,height/2+b);c.lineTo(0,height/2+a);c.closePath();c.fill()
+                            return
+                        }
                         c.fillStyle=rail; shape(width)
                         c.fillStyle=full; shape(Math.max(2,Math.min(width,width*part)))
                     }
                 }
+                Tool {
+                    objectName: "dialAuto"
+                    readonly property var own: crown.paced && root.partMark && root.partMark.kind==="gradual" ? root.partMark:null
+                    x: 14; y: 85; visible: crown.pace
+                    text: "Auto"; small: true; chosen: !!own && !own.goal && !own.share
+                    hint: "Ziel aus dem Wort oder dem folgenden Tempo ableiten"
+                    onClicked: {root.finishDial();root.ease({share:0});area.forceActiveFocus()}
+                }
                 Row {
-                    x: 14; y: 85; spacing: 2
+                    x: 14; y: 85; spacing: 2; visible: !crown.pace
                     Repeater {
                         model: ["sfz","fp"]
                         delegate: Tool { required property string modelData; objectName:"level-"+modelData; music:true; glyph:20; text:crown.signs(modelData); hint:modelData==="sfz" ? "Sforzato":"Fortepiano"; chosen:crown.value===modelData; onClicked:{root.setLevel(modelData);area.forceActiveFocus()} }
                     }
                 }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 94; text: "scrollen zum Drehen"; color: root.muted; font.pixelSize: 11 }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 94; text: crown.pace ? crown.origin+" → "+Math.round(crown.spin):"scrollen zum Drehen"; color: root.muted; font.pixelSize: 11 }
                 Tool {
                     objectName: "dialRemove"
                     anchors.right: parent.right; anchors.rightMargin: 14; y: 85
-                    visible: !!root.dialOwn && !!root.dialOwn.mark
-                    text: "Entfernen"; small: true; hint: "Dynamik löschen (⌫)"
+                    visible: !!root.dialOwn && (!!root.dialOwn.mark || !!root.dialOwn.pace)
+                    text: "Entfernen"; small: true; hint: crown.pace ? "Tempoverlauf löschen (⌫)":"Dynamik löschen (⌫)"
                     onClicked: {root.finishDial();root.discardPart();area.forceActiveFocus()}
                 }
             }
@@ -7964,10 +8121,10 @@ Window {
                     else if(kind==="rights")spot=Object.assign(base,{x:root.pageMiddle+dx,y:root.sheetPage.height-42+dy,align:1,size:14,face:serif})
                     else if(kind==="label")spot=Object.assign(base,{x:root.pageMiddle+dx,y:(root.sheetPage.texts[0] ? 164:137)+dy,align:1,size:17,face:"Inter"})
                     else if(index>=0)spot=Object.assign(base,{x:box.x+box.width,y:box.y+box.height,align:2,size:14,face:"Inter"})
-                    else if(mark && mark.kind==="tempo")spot=Object.assign(base,{x:box.x,y:root.placeOf(root.rowOf(mark.slot)).lines[0]+mark.y+dy,align:0,size:18,face:serif,italic:true})
+                    else if(mark && ["tempo","gradual"].includes(mark.kind))spot=Object.assign(base,{x:box.x,y:root.placeOf(root.rowOf(mark.slot)).lines[0]+mark.y+dy,align:0,size:18,face:serif,italic:true})
                     else if(mark)spot=Object.assign(base,{x:mid,y:root.placeOf(root.rowOf(mark.slot)).lines[mark.staff]+mark.y+dy,align:1,size:20,face:serif,weight:Font.DemiBold,italic:true})
                     else return
-                    original=mark ? mark.text || mark.value:index>=0 ? (kind==="brief" ? all[index].short:all[index].long):kind==="author" ? root.stateData.author:["subtitle","lyricist","rights"].includes(kind) ? root.about()[kind]:root.stateData.title
+                    original=mark && mark.kind==="gradual" ? mark.value+(mark.goal ? " "+mark.goal:mark.share ? " "+mark.share+"%":""):mark ? mark.text || mark.value:index>=0 ? (kind==="brief" ? all[index].short:all[index].long):kind==="author" ? root.stateData.author:["subtitle","lyricist","rights"].includes(kind) ? root.about()[kind]:root.stateData.title
                     velinBridge.lift(name,0,0,false)
                     part=name; root.chosenPart=name
                     typing.text=original
@@ -7988,6 +8145,10 @@ Window {
                     const mark=root.partMark
                     if(mark){
                         if(!text)return root.send({op:"remove",id:mark.id})
+                        if(mark.kind==="gradual")return root.send({op:"gradual",id:mark.id,text:text})
+                        // Aus einer festen Angabe wird ein Verlauf an ihrer Stelle.
+                        if(mark.kind==="tempo" && /^((un )?poco |(poco )?a poco |molto )?(rit|rall|accel|string|allarg|calando|morendo|smorz)/i.test(text))
+                            return root.send({op:"each",list:[{op:"remove",id:mark.id},{op:"expression",staff:mark.staff,voice:root.voice,slot:mark.slot,end:null,text:text}]})
                         return root.send({op:"expression",staff:mark.staff,voice:root.voice,slot:mark.slot,end:null,text:mark.kind==="tempo" && !/^(rit|accel|a tempo|swing|gerade|tempo )/i.test(text) ? "tempo "+text:text})
                     }
                     if(!text)return true
@@ -8313,12 +8474,12 @@ Window {
                         root.warning=names.length>1 ? root.partName+"   ·   "+(names.indexOf(held)+1)+" von "+names.length+" an dieser Stelle":""
                         return
                     }
-                    const wedge=root.partMark && root.partMark.kind==="hairpin" ? root.partMark:null
+                    const wedge=root.partMark && root.spanOps[root.partMark.kind] ? root.partMark:null
                     const side=wedge && mouse.modifiers===Qt.NoModifier ? sheet.tipNear(mouse.x,mouse.y,wedge.id):""
                     if(side){
                         held=root.chosenPart
                         area.forceActiveFocus()
-                        grip={pull:true,id:wedge.id,side:side,line:wedge.staff,at:side==="start" ? wedge.slot:wedge.end,x:mouse.x,y:mouse.y}
+                        grip={pull:true,op:root.spanOps[wedge.kind],id:wedge.id,side:side,line:wedge.all ? -1:wedge.staff,at:side==="start" ? wedge.slot:wedge.end,x:mouse.x,y:mouse.y}
                         return
                     }
                     const part=sheet.partAt(mouse.x,mouse.y)
@@ -8335,15 +8496,18 @@ Window {
                         held=part.name
                         root.choosePart(part.name)
                         const own=part.boxes.find(b=>b.page===page) || part.boxes[0]
-                        const mark=root.partMark, at=mark && mark.kind==="hairpin" ? sheet.tipNear(mouse.x,mouse.y,mark.id):""
+                        const mark=root.partMark, at=mark && root.spanOps[mark.kind] ? sheet.tipNear(mouse.x,mouse.y,mark.id):""
                         if(at){
-                            grip={pull:true,id:mark.id,side:at,line:mark.staff,at:at==="start" ? mark.slot:mark.end,x:mouse.x,y:mouse.y}
+                            grip={pull:true,op:root.spanOps[mark.kind],id:mark.id,side:at,line:mark.all ? -1:mark.staff,at:at==="start" ? mark.slot:mark.end,x:mouse.x,y:mouse.y}
                             return
                         }
                         grip={part:part,box:own.box,page:own.page,levels:sheet.levels(part.name),x:mouse.x,y:mouse.y}
                         // Eine Dynamik am Rand einer Gabel zieht seitwärts deren Ende mit.
                         if(mark && mark.kind==="dynamic" && root.stateData.marks.some(m=>m.kind==="hairpin" && m.staff===mark.staff && (m.slot===mark.slot || m.end===mark.slot)))
-                            grip.edge={id:mark.id,side:"",line:mark.staff,at:mark.slot}
+                            grip.edge={op:"dynamic",id:mark.id,side:"",line:mark.staff,at:mark.slot}
+                        // Ebenso ein „a tempo“ am Ende eines Verlaufs.
+                        const run=mark && mark.kind==="tempo" && mark.value==="a tempo" ? root.stateData.marks.find(m=>m.kind==="gradual" && m.end===mark.slot):null
+                        if(run)grip.edge={op:"gradual",id:run.id,side:"end",line:-1,at:run.end}
                         return
                     }
                     const pos=sheet.hit(mouse.x,mouse.y)
@@ -8357,7 +8521,7 @@ Window {
                 onPositionChanged: function(mouse) {
                     if(root.writing)sheet.ghost=pressed && dragged ? null:sheet.hit(mouse.x,mouse.y)
                     if(!pressed){
-                        tip=root.partMark && root.partMark.kind==="hairpin" ? sheet.tipNear(mouse.x,mouse.y,root.partMark.id):""
+                        tip=root.partMark && root.spanOps[root.partMark.kind] ? sheet.tipNear(mouse.x,mouse.y,root.partMark.id):""
                         if(root.offered)root.leaveOffer(mouse.x,mouse.y)
                     }
                     if(!pressed || !grip)return

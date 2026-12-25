@@ -300,3 +300,182 @@ fn a_hairpin_only_suggests_its_levels() {
     ok(&mut e, json!({"op":"wedge","id":own["id"],"niente":true}));
     assert!(wedge(&mut e)["offer"].get("from").is_none());
 }
+/// Tempoverläufe tragen Worte, Linie und Ende. Ziel und Prozent bestimmen,
+/// wie weit das Tempo geht.
+#[test]
+fn a_ritardando_has_a_line_an_end_and_a_strength() {
+    let mut e = new(8, "4/4", &["flute", "violin"]);
+    for i in 0..32 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    let own = |e: &mut Editor| found(e, "gradual");
+    let say = |slot: usize, end: Option<usize>, text: &str| json!({"op":"expression","staff":0,"slot":slot,"end":end,"text":text});
+    let seconds = |e: &Editor| -> Vec<f64> {
+        let score = &e.session.document().scores[0];
+        let line = velin_playback::Timeline::piano(score, 0, 1., None).unwrap();
+        let rate = f64::from(velin_playback::RATE);
+        line.notes.iter().map(|n| n.start as f64 / rate).collect()
+    };
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-3, "{a} {b}");
+    let log = |from: f64, to: f64, quarters: f64| 60. * quarters * (to / from).ln() / (to - from);
+    // Ohne Auswahl bis zum Taktstrich, mit Auswahl bis zu deren Ende.
+    ok(&mut e, say(2 * Q, None, "rit"));
+    let first = own(&mut e).remove(0);
+    assert_eq!(
+        (&first["value"], &first["end"]),
+        (&json!("rit."), &json!(4 * Q))
+    );
+    assert_eq!(first["pace"], json!([120., 90.]));
+    near(seconds(&e)[4], 1. + log(120., 90., 2.));
+    ok(&mut e, json!({"op":"undo"}));
+    ok(&mut e, say(2 * Q, Some(8 * Q), "poco a poco rallentando"));
+    let first = own(&mut e).remove(0);
+    assert_eq!(first["end"], json!(8 * Q));
+    assert_eq!(first["runs"][0][3], "poco a poco rallentando");
+    assert_eq!(first["dashed"].as_array().unwrap().len(), 1);
+    assert_eq!(first["offer"]["to"]["value"], "a tempo");
+    near(seconds(&e)[8], 1. + log(120., 90., 6.));
+    // Der Vorschlag setzt sich fest und wandert mit dem Ende.
+    let id = first["id"].clone();
+    ok(&mut e, json!({"op":"gradual","id":id,"restore":true}));
+    let back = |e: &mut Editor| {
+        found(e, "tempo")
+            .iter()
+            .map(|m| m["slot"].as_u64().unwrap() / Q as u64)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(back(&mut e), [8]);
+    assert_eq!(own(&mut e)[0]["offer"], json!({}));
+    ok(
+        &mut e,
+        json!({"op":"live","fresh":true,"change":{"op":"gradual","id":id,"end":10 * Q}}),
+    );
+    ok(
+        &mut e,
+        json!({"op":"live","change":{"op":"gradual","id":id,"end":12 * Q}}),
+    );
+    assert_eq!(back(&mut e), [12]);
+    let all = seconds(&e);
+    near(all[13] - all[12], 0.5);
+    ok(&mut e, json!({"op":"undo"}));
+    assert_eq!(
+        (back(&mut e), own(&mut e)[0]["end"].clone()),
+        (vec![8], json!(8 * Q))
+    );
+    // „a tempo“ steht auf der Höhe der Linie, auch über einer hohen Note.
+    put(&mut e, 0, 5 * Q, 17, -2);
+    assert_eq!(own(&mut e)[0]["y"], found(&mut e, "tempo")[0]["y"]);
+    ok(&mut e, json!({"op":"undo"}));
+    // Wirkung als Zieltempo und in Prozent.
+    ok(&mut e, json!({"op":"gradual","id":id,"goal":60}));
+    assert_eq!(own(&mut e)[0]["pace"], json!([120., 60.]));
+    ok(&mut e, json!({"op":"gradual","id":id,"share":100}));
+    near(seconds(&e)[8], 4.);
+    ok(&mut e, json!({"op":"gradual","id":id,"share":80}));
+    assert_eq!(own(&mut e)[0]["pace"], json!([120., 96.]));
+    let mut again = reopened(&mut e);
+    assert_eq!(own(&mut again)[0]["share"], 80);
+    ok(&mut e, json!({"op":"gradual","id":id,"share":0}));
+    assert_eq!(own(&mut e)[0]["pace"], json!([120., 90.]));
+    for wrong in [
+        json!({"op":"gradual","id":id,"end":2 * Q}),
+        json!({"op":"gradual","id":id,"share":5}),
+        json!({"op":"gradual","id":id,"text":"Allegro"}),
+        say(4 * Q, Some(6 * Q), "accel."),
+    ] {
+        assert!(
+            !e.request(wrong.to_string().as_bytes())["error"].is_null(),
+            "{wrong}"
+        );
+    }
+    // Neue Worte behalten Länge, der Beginn lässt sich versetzen.
+    ok(&mut e, say(2 * Q, None, "molto rit."));
+    ok(&mut e, json!({"op":"gradual","id":id,"start":Q}));
+    let now = own(&mut e).remove(0);
+    assert_eq!(
+        (&now["id"], &now["value"], &now["slot"], &now["end"]),
+        (&id, &json!("molto rit."), &json!(Q), &json!(8 * Q))
+    );
+    // Über mehrere Systeme steht das Wort in jedem noch einmal.
+    ok(&mut e, json!({"op":"gradual","id":id,"end":32 * Q}));
+    let now = own(&mut e).remove(0);
+    let runs = now["runs"].as_array().unwrap();
+    assert!(runs.len() > 1 && runs[1][3] == "(molto rit.)", "{runs:?}");
+    assert!(back(&mut e).is_empty());
+    ok(&mut e, say(Q, None, "ohne tempo"));
+    assert!(own(&mut e).is_empty());
+}
+/// Ältere Angaben ohne Ende klingen gleich und bekommen die Linie dazu.
+#[test]
+fn an_old_ritardando_keeps_its_sound() {
+    let mut e = new(4, "4/4", &["flute"]);
+    for i in 0..16 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    ok(
+        &mut e,
+        json!({"op":"expression","staff":0,"slot":4 * Q,"text":"rit 60"}),
+    );
+    let starts = |e: &Editor| {
+        heard(e)
+            .iter()
+            .map(|n| (n.start, n.end))
+            .collect::<Vec<_>>()
+    };
+    let sound = starts(&e);
+    let score = &e.session.document().scores[0];
+    let grid = TickGrid::new(score).unwrap();
+    let mut marks = score.marks.clone();
+    let anchor = MarkAnchor::Position {
+        time: grid.anchor(4 * Q).unwrap(),
+    };
+    let key = marks[0].id();
+    marks[0] = Mark::new(key, MarkKind::Tempo, anchor, 1).unwrap();
+    marks[0].parameters = MarkParameters::Text("rit 60".into());
+    let own = velin_command::SetMarksCommand::new(score.id(), marks);
+    e.session.execute(Box::new(own)).unwrap();
+    assert_eq!(starts(&e), sound);
+    let old = found(&mut e, "gradual").remove(0);
+    assert_eq!(
+        (&old["value"], &old["end"]),
+        (&json!("rit."), &json!(8 * Q))
+    );
+    ok(&mut e, json!({"op":"gradual","id":old["id"],"end":12 * Q}));
+    let marks = &e.session.document().scores[0].marks;
+    assert_eq!((marks[0].kind, marks[0].id()), (MarkKind::TempoLine, key));
+}
+/// MusicXML kennt den Verlauf als Worte mit gestrichelter Linie.
+#[test]
+fn a_ritardando_survives_the_exchange() {
+    let mut e = new(4, "4/4", &["flute", "violin"]);
+    for i in 0..16 {
+        put(&mut e, 0, i * Q, 5, -2);
+    }
+    let say = |slot: usize, end: usize, text: &str| json!({"op":"expression","staff":0,"slot":slot,"end":end,"text":text});
+    ok(&mut e, say(2 * Q, 6 * Q, "poco rit. 80"));
+    ok(&mut e, say(8 * Q, 16 * Q, "accel."));
+    let text = musicxml::export(e.session.document()).unwrap();
+    assert_eq!(text.matches("<dashes type=\"start\"").count(), 2);
+    let node = velin_format::xml::parse(&text).unwrap();
+    let (mut again, _) = musicxml::import(&node).unwrap();
+    let all = found(&mut again, "gradual");
+    let all: Vec<_> = all
+        .iter()
+        .map(|m| {
+            (
+                m["value"].clone(),
+                m["slot"].clone(),
+                m["end"].clone(),
+                m["goal"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        all,
+        [
+            (json!("poco rit."), json!(2 * Q), json!(6 * Q), json!(80)),
+            (json!("accel."), json!(8 * Q), json!(16 * Q), Value::Null),
+        ]
+    );
+    assert!(found(&mut again, "tempo").is_empty());
+}

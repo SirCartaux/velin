@@ -84,6 +84,9 @@ pub(super) fn command(
     {
         return Ok(());
     }
+    if gradual::command(session, slot, end, text.trim())? {
+        return Ok(());
+    }
     if let Some(marking) = tempo_text(text.trim(), &input)? {
         return apply_to(session, lane, slot, &marking.text(), false);
     }
@@ -352,6 +355,10 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
         {
             return Err(error.into());
         }
+        if let Some(own) = gradual::describe(mark, &grid)? {
+            result.push(own);
+            continue;
+        }
         if let (MarkAnchor::TimeSpan { start, end }, MarkKind::TechniqueLine) =
             (mark.anchor, mark.kind)
         {
@@ -447,6 +454,7 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
         result.push(entry);
     }
     wedges::suggest(&mut result);
+    gradual::complete(score, &grid, &mut result)?;
     Ok(result)
 }
 #[cfg(test)]

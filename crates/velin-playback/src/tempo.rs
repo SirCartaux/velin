@@ -154,10 +154,208 @@ impl Marking {
     }
 }
 
+/// Worte, die langsamer machen, danach die, die schneller machen.
+const SLOWER: [&str; 24] = [
+    "rit",
+    "ritard",
+    "ritardando",
+    "riten",
+    "ritenuto",
+    "rall",
+    "rallent",
+    "rallentando",
+    "allarg",
+    "allargando",
+    "largando",
+    "slent",
+    "slentando",
+    "calando",
+    "morendo",
+    "smorz",
+    "smorzando",
+    "langsamer",
+    "verlangsamen",
+    "verlangsamend",
+    "breiter",
+    "zurückhalten",
+    "zurückhaltend",
+    "verbreiternd",
+];
+const FASTER: [&str; 13] = [
+    "accel",
+    "accelerando",
+    "string",
+    "stringendo",
+    "affrett",
+    "affrettando",
+    "incalzando",
+    "schneller",
+    "beschleunigen",
+    "beschleunigend",
+    "drängend",
+    "eilend",
+    "vorwärts",
+];
+/// Begleitende Worte ohne eigene Richtung.
+const AROUND: [&str; 21] = [
+    "poco",
+    "a",
+    "molto",
+    "più",
+    "piu",
+    "sempre",
+    "subito",
+    "un",
+    "e",
+    "assai",
+    "al",
+    "fine",
+    "allmählich",
+    "etwas",
+    "sehr",
+    "immer",
+    "ein",
+    "wenig",
+    "nach",
+    "werden",
+    "werdend",
+];
+/// Kürzel, die im Druck einen Punkt tragen.
+const SHORT: [&str; 11] = [
+    "rit", "ritard", "riten", "rall", "rallent", "allarg", "slent", "smorz", "accel", "string",
+    "affrett",
+];
+
+/// Allmähliche Änderung wie „rit.“ oder „poco a poco accel. 140“.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gradual {
+    pub words: String,
+    /// Wird schneller statt langsamer.
+    pub up: bool,
+    /// Zieltempo in Vierteln je Minute, sonst folgt es aus den Worten.
+    pub goal: Option<u16>,
+    /// Tempo am Ende in Prozent des Anfangs, statt eines Zieltempos.
+    pub share: Option<u16>,
+}
+/// Liest eine allmähliche Änderung. Andere Texte ergeben nichts.
+#[must_use]
+pub fn gradual(text: &str) -> Option<Gradual> {
+    if text.chars().count() > 60 || text.chars().any(char::is_control) {
+        return None;
+    }
+    let mut parts: Vec<&str> = text.split_whitespace().collect();
+    let last = *parts.last()?;
+    let (mut goal, mut share) = (None, None);
+    if let Some(own) = last.strip_suffix('%') {
+        parts.pop();
+        let own = if own.is_empty() { parts.pop()? } else { own };
+        share = Some(own.parse().ok().filter(|s| (10..=400).contains(s))?);
+    } else if let Ok(own) = last.parse::<u16>() {
+        parts.pop();
+        goal = Some(own).filter(|g| (1..=1000).contains(g));
+        goal?;
+    }
+    let mut up = None;
+    let mut words = Vec::with_capacity(parts.len());
+    for part in parts {
+        let bare = part.trim_end_matches('.');
+        let lower = bare.to_lowercase();
+        let own = lower.as_str();
+        match (SLOWER.contains(&own), FASTER.contains(&own)) {
+            (true, _) if up != Some(true) => up = Some(false),
+            (_, true) if up != Some(false) => up = Some(true),
+            (false, false) if AROUND.contains(&own) => {}
+            _ => return None,
+        }
+        words.push(match SHORT.contains(&own) {
+            true => format!("{bare}."),
+            false => part.to_owned(),
+        });
+    }
+    Some(Gradual {
+        words: words.join(" "),
+        up: up?,
+        goal,
+        share,
+    })
+}
+impl Gradual {
+    /// Einheitliche Schreibweise, die [`gradual`] wieder gleich liest.
+    #[must_use]
+    pub fn text(&self) -> String {
+        match (self.goal, self.share) {
+            (Some(goal), _) => format!("{} {goal}", self.words),
+            (None, Some(share)) => format!("{} {share}%", self.words),
+            (None, None) => self.words.clone(),
+        }
+    }
+    /// Faktor auf das bisherige Tempo, wenn kein Ziel genannt ist.
+    #[must_use]
+    pub fn factor(&self) -> f64 {
+        if let Some(share) = self.share {
+            return f64::from(share) / 100.;
+        }
+        let words = self.words.to_lowercase();
+        let has = |own: &[&str]| words.split(' ').any(|w| own.contains(&w));
+        let slight = has(&["poco", "etwas", "wenig"]) && !words.contains("poco a poco");
+        match (self.up, has(&["molto", "sehr", "assai"]), slight) {
+            (false, true, _) => 0.6,
+            (false, _, true) => 0.88,
+            (false, ..) => 0.75,
+            (true, true, _) => 1.6,
+            (true, _, true) => 1.15,
+            (true, ..) => 1.33,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn gradual_words_and_goals() {
+        let own = |text: &str| gradual(text).map(|g| (g.text(), g.up, g.factor()));
+        assert_eq!(own("rit"), Some(("rit.".into(), false, 0.75)));
+        assert_eq!(
+            own("Molto rall. 60"),
+            Some(("Molto rall. 60".into(), false, 0.6))
+        );
+        assert_eq!(
+            own("poco a poco accel"),
+            Some(("poco a poco accel.".into(), true, 1.33))
+        );
+        assert_eq!(
+            own("poco ritardando"),
+            Some(("poco ritardando".into(), false, 0.88))
+        );
+        assert_eq!(
+            own("allmählich schneller werden"),
+            Some(("allmählich schneller werden".into(), true, 1.33))
+        );
+        for wrong in [
+            "",
+            "poco",
+            "a tempo",
+            "90",
+            "rit 0",
+            "rit 2000",
+            "rit accel",
+            "rit Allegro",
+            "Andante",
+        ] {
+            assert_eq!(own(wrong), None, "{wrong}");
+        }
+        for text in [
+            "rit.",
+            "rall. 80%",
+            "poco rit. 90",
+            "Stringendo",
+            "a poco rall.",
+        ] {
+            assert_eq!(gradual(text).unwrap().text(), text);
+        }
+    }
     #[test]
     fn words_values_and_ratios() {
         let rate = |text: &str| parse(text).and_then(|m| m.change());

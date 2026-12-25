@@ -82,6 +82,8 @@ pub enum MarkKind {
     TechniqueLine,
     /// Gabel (Crescendo/Decrescendo).
     Hairpin,
+    /// Allmähliche Tempoänderung mit Linie.
+    TempoLine,
     /// Teilt eine Mehrtaktpause im Auszug eines Instruments.
     RestBreak,
     /// Wiederholt die Takte davor. Die Zahl nennt ein, zwei oder vier Takte.
@@ -148,9 +150,11 @@ impl MarkKind {
             | Self::BarRepeat
             | Self::Analysis
             | Self::Figures => MarkAnchorKind::Position,
-            Self::Pedal | Self::OctaveLine | Self::TechniqueLine | Self::Hairpin => {
-                MarkAnchorKind::TimeSpan
-            }
+            Self::Pedal
+            | Self::OctaveLine
+            | Self::TechniqueLine
+            | Self::Hairpin
+            | Self::TempoLine => MarkAnchorKind::TimeSpan,
         }
     }
 
@@ -159,7 +163,7 @@ impl MarkKind {
     pub const fn is_line(self) -> bool {
         matches!(
             self,
-            Self::Pedal | Self::OctaveLine | Self::TechniqueLine | Self::Hairpin
+            Self::Pedal | Self::OctaveLine | Self::TechniqueLine | Self::Hairpin | Self::TempoLine
         )
     }
 }

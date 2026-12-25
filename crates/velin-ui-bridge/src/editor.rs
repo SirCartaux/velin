@@ -15,6 +15,7 @@ mod form;
 mod frames;
 mod fret;
 mod grace;
+mod gradual;
 mod grip;
 mod guitar;
 mod harp;
@@ -270,6 +271,8 @@ enum Request {
     /// Bild oder Länge einer Gabel.
     Wedge(wedges::Change),
     Dynamic(wedges::Level),
+    /// Worte, Zieltempo oder Länge eines Tempoverlaufs.
+    Gradual(gradual::Change),
     /// Texte, Enden oder Länge einer freien Linie.
     Line(lines::Change),
     /// Alle benannten Zeichen der Musikschrift.
@@ -838,6 +841,7 @@ impl Editor {
             Request::Remove { id } => place::discard(&mut self.session, &id)?,
             Request::Wedge(change) => wedges::change(&mut self.session, &change)?,
             Request::Dynamic(wish) => wedges::level(&mut self.session, &wish)?,
+            Request::Gradual(change) => gradual::change(&mut self.session, &change)?,
             Request::Line(change) => lines::change(&mut self.session, &change)?,
             Request::Expression {
                 lane,
