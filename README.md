@@ -234,6 +234,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | 1 bis 9 oder `.` bei gewählten Noten | Ändert die Dauer jeder Note, auch eines ganzen Bereichs. Was im Weg steht, wird überschrieben. Der Wert bleibt beim Wechsel ins Schreiben gewählt. |
 | `N` oder Esc mit gewählten Noten | Die Auswahl bleibt beim Wechsel zwischen Auswahl und Schreiben bestehen. Eine eben geschriebene Note ist danach gewählt, `N` setzt den Cursor wieder hinter sie. Ein zweites Esc löst die Auswahl. |
 | Im Akkord ⇧-Klick und ⌥-Klick | ⇧ markiert alle Töne vom zuletzt gewählten bis zum angeklickten, ⌥ nimmt einzelne dazu oder weg. |
+| Bearbeiten in großen Partituren | Die gewählte Zeile bleibt im Fenster, wo sie steht, auch beim Schritt ins nächste System, in der Ansicht „Fokus“ und wenn sich der Umbruch ändert. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

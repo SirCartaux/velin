@@ -162,7 +162,13 @@ Window {
     // Breite fließender Zeilen in Einheiten, sie folgt Fenster und Größe.
     readonly property int flowWidth: viewMode===4 ? Math.max(600,Math.floor((area.width-48)/(zoom*sheetPage.size/100))):0
     onFlowWidthChanged: if(flowWidth && frame.flow && frame.flow!==flowWidth)flowTimer.restart()
-    Timer { id:flowTimer; interval:40; onTriggered:if(root.flowWidth && root.frame.flow!==root.flowWidth){root.send(root.lensOf(root.frame.part,root.frame.written));Qt.callLater(root.keepVisible)} }
+    Timer { id:flowTimer; interval:40; onTriggered:if(root.flowWidth && root.frame.flow!==root.flowWidth){
+        // Nach dem neuen Umbruch steht die gewählte Stelle, wo sie stand.
+        const at=Math.min(root.stateData.end-1,root.slot), y=root.seatOf(at,root.staff)
+        root.send(root.lensOf(root.frame.part,root.frame.written))
+        if(y>=0 && y<=area.height)root.seat(at,root.staff,y)
+        Qt.callLater(root.keepVisible)
+    } }
     // Seiten nebeneinander, 0 stellt alle in eine Reihe.
     property int pagesAcross: 1
     onPagesAcrossChanged: Qt.callLater(keepVisible)
@@ -1944,7 +1950,14 @@ Window {
             start ? sheet.y+sheet.unit*sheet.yPos(barStart(systems[row]),staff)-area.height/2:now.top-12
         area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,goal))
     }
+    // Lage einer Zeile im Fenster, und das Bild so, dass sie dort steht.
+    function seatOf(t,l) { return sheet.y+sheet.unit*sheet.yPos(t,l)-area.contentY }
+    function seat(t,l,y) { area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,area.contentY+seatOf(t,l)-y)) }
+    // Zuletzt gezeigte Stelle beim Bearbeiten.
+    property var lookedAt: null
     function keepVisible() {
+        // Beim Start hat das Fenster noch keine Größe.
+        if(area.height<=0 || area.width<=0)return
         const active=playing ? playingSlot:Math.min(stateData.end-1,slot)
         if(playing && !paused && viewMode!==1 && follow!=="glide"){followPlay(playingAt,true);return}
         if(playing && !paused && Date.now()-area.touchedAt<=1500)return
@@ -1956,17 +1969,20 @@ Window {
             followRow(activeRow)
             return
         }
-        if(viewMode===1){
+        // Der Fokus stellt ein System in die Mitte, sofern es ganz ins Bild passt.
+        const centred=viewMode===1 && (placeOf(activeRow).height+80)*sheet.unit<=area.height
+        if(centred){
             area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.unit*(sheet.yPos(active,0)+placeOf(activeRow).height/2)-area.height/2))
         }
-        const target = sheet.y + sheet.unit * sheet.yPos(active,staff)
         const cx=sheet.x+sheet.unit*sheet.xPos(active)
         if(cx<area.contentX+16+velinBridge.leadWidth(false) || cx>area.contentX+area.width-32)
             area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,cx-area.width/2))
-        if(viewMode===1)return
-        if (target > area.contentY + area.height-56)
-            area.contentY = Math.min(area.contentHeight-area.height,target-area.height+90)
-        if (target < area.contentY+40) area.contentY = Math.max(0,target-90)
+        const past=lookedAt, now=seatOf(active,staff), low=area.height-56
+        lookedAt={slot:active,staff:staff}
+        if(centred || low<=40 || now>=40 && now<=low)return
+        // Im nächsten System bleibt die Zeile, wo sie im vorigen stand.
+        const old=past && past.staff===staff && past.slot<stateData.end && rowOf(past.slot)!==rowOf(active) ? seatOf(past.slot,staff):-1
+        seat(active,staff,old>=40 && old<=low ? old:now>low ? area.height-90:90)
     }
     // Volle Größe oder kleiner, bis das Blatt in die Breite passt.
     function fitWidth() {

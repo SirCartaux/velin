@@ -126,6 +126,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void movesByOctaves();
     void remindsOfClefs();
     void changesAnyLength();
+    void staysInLowerStaves();
     void keepsChoiceBetweenModes();
     void picksHeadsLikeFiles();
     void writesMensurally();
@@ -8720,6 +8721,72 @@ void QtBridgeIntegrationTest::keepsChoiceBetweenModes() {
     toggle();
     QCOMPARE(window->property("slot").toInt(), 14 * E);
     QCOMPARE(glow(), written);
+}
+void QtBridgeIntegrationTest::staysInLowerStaves() {
+    Bench bench;
+    QJsonArray many;
+    for (int i = 0; i < 10; ++i)
+        many.append(QStringLiteral("violin"));
+    bench.send(
+        {{"op", "create"}, {"count", 32}, {"meter", "4/4"}, {"title", "Zehn"}, {"ensemble", many}});
+    for (int beat = 0; beat < 32 * 4; ++beat)
+        bench.send(
+            {{"op", "insert"}, {"staff", 8}, {"slot", beat * 2 * E}, {"pitch", 4}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* area = bench.item("scoreArea");
+    auto* sheet = bench.item("sheet");
+    window->setProperty("preview", false);
+    window->setProperty("reduce", true);
+    const auto line = [&] {
+        QVariant y;
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y),
+                                  Q_ARG(QVariant, window->property("slot")), Q_ARG(QVariant, 8));
+        return sheet->y() + y.toDouble() * sheet->property("unit").toDouble() -
+               area->property("contentY").toDouble();
+    };
+    const auto put = [&](double at) {
+        area->setProperty("contentY", area->property("contentY").toDouble() + line() - at);
+        QVERIFY(std::abs(line() - at) < 1);
+    };
+    // Seite und Fokus: Ein System ist hier höher als das Fenster.
+    for (const int mode : {0, 1}) {
+        window->setProperty("writing", false);
+        window->setProperty("viewMode", mode);
+        window->setProperty("zoom", 1.6);
+        window->setProperty("staff", 8);
+        const auto systems = window->property("systems").toList();
+        QVERIFY(systems.size() > 3);
+        const int next = systems.at(2).toInt() * 8 * E;
+        window->setProperty("slot", next - 4 * E);
+        QTest::qWait(150);
+        put(300);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Up, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Down, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Down);
+        QVERIFY2(std::abs(line() - 300) < 1, qPrintable(QString::number(line())));
+        // Schreiben über das Systemende hinaus: dieselbe Zeile, dieselbe Stelle.
+        QTest::keyClick(window, Qt::Key_N);
+        for (int i = 0; i < 4; ++i)
+            QTest::keyClick(window, Qt::Key_C);
+        QVERIFY(window->property("slot").toInt() > next);
+        QVERIFY2(std::abs(line() - 300) < 2, qPrintable(QString::number(line())));
+        QTest::keyClick(window, Qt::Key_Escape);
+    }
+    // Auch ein neuer Umbruch durch die Eigenschaften lässt die Zeile stehen.
+    window->setProperty("viewMode", 4);
+    window->setProperty("zoom", 1.);
+    window->setProperty("slot", 14 * 8 * E);
+    QTest::qWait(200);
+    put(300);
+    const auto wide = window->property("flowWidth").toInt();
+    for (const bool open : {true, false}) {
+        window->setProperty("propertiesOpen", open);
+        QTest::qWait(200);
+        QCOMPARE(window->property("flowWidth").toInt() < wide, open);
+        QVERIFY2(std::abs(line() - 300) < 2, qPrintable(QString::number(line())));
+    }
 }
 void QtBridgeIntegrationTest::changesAnyLength() {
     Bench bench;

@@ -881,6 +881,12 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Der Text gehört zu der Stimme, deren Einsätze am besten zu ihm passen, gemessen an gemeinsamen Einsätzen im Verhältnis zu allen Silben und Tönen. Steht er in der Spur eines Instruments, bleibt er dort. Eine Silbe darf höchstens eine Sechzehntel neben ihrem Ton liegen, andere nennt der Bericht.
 - Die Kopfzeilen `@T` werden Titel und Urheber. Zeilen und Strophen der Karaokeanzeige bleiben nicht erhalten.
 
+## DEC-0105 · Die bearbeitete Zeile bleibt stehen
+
+- Beim Wechsel in ein anderes System behält die Zeile ihre Höhe im Fenster (`lookedAt`, `seat`). Vorher rückte sie an den unteren Rand.
+- „Fokus“ stellt ein System nur noch in die Mitte, wenn es ganz ins Fenster passt. Sonst verschob jede Eingabe das Bild zur Mitte, und eine tiefe Zeile verschwand.
+- In der umbrechenden Ansicht merkt sich das Fenster die Zeile vor dem neuen Umbruch und stellt sie danach an dieselbe Stelle.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
