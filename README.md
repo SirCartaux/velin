@@ -199,6 +199,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Palette Tempo, zum Beispiel `♩ = …` | Setzt Notenwert = Schläge mit dem geltenden Tempo, die Zahl steht zum Überschreiben bereit. |
 | Taktartdialog, `Nur` diese Zeile | Gibt einer Zeile zwischen denselben Taktstrichen eine eigene Taktart. |
 | Teilungsmenü, `Nur diesen Wert teilen` | Setzt eine Teilung in eine Teilung. |
+| Gehaltene Note mit `⌥` ziehen, `/ton allein höher`, `/ton allein tiefer` | Löst nur diesen Ton aus seiner Haltebindung und versetzt ihn. Ohne `⌥` wandert die ganze Kette. |
+| Zweite Saite, die denselben Ton greift | Der Ton klingt auf beiden Saiten, in den Noten stehen zwei Köpfe nebeneinander. Ein Bending gilt der gewählten Saite. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

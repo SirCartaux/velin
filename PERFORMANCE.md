@@ -183,3 +183,14 @@ macOS arm64, Release, Fenster 1200 × 850 auf einem Bildschirm mit doppelter Auf
 | 0091, zwei Läufe | 5,8 / 12,1 / 22,1 und 5,7 / 9,5 / 20,8 | 6,5 / 9,5 / 16,5 und 6,0 / 10,4 / 21,3 |
 
 Nicht gemessen: ein echtes Trackpad und die 120 ms später folgende scharfe Zeichnung.
+
+## Eingabe bis zum fertigen Bild · `2addcb3`
+
+macOS arm64, Release, 256 volle Takte, eine Noteneingabe bis zum fertigen Fensterbild. Angaben in Millisekunden als Median, 95 % und größter Wert.
+
+| Stand | Klavier | Quartett |
+|---|---|---|
+| `fbea5fe`, Median und größter Wert | 13,2 / 15,1 | 25,5 / 30,2 |
+| `2addcb3` | 15,0 / 17,4 / 17,5 | 29,9 / 32,5 / 32,9 |
+
+Der neue Stand ist damit um gut 2 ms beim Klavier und gut 4 ms beim Quartett langsamer. Die Ursache ist noch nicht untersucht.

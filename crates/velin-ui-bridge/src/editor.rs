@@ -277,6 +277,9 @@ enum Request {
     },
     Expression {
         end: Option<usize>,
+        /// Nur dieser Ton eines Akkords, wo ein Zeichen einzelne Töne betrifft.
+        #[serde(default, flatten)]
+        only: guitar::Only,
         #[serde(flatten)]
         lane: Lane,
         slot: usize,
@@ -505,7 +508,13 @@ fn execute_visible(
                 };
                 let mut heights: Vec<_> = heads.iter().map(|h| height(concert, h)).collect();
                 heights.sort_unstable();
-                if heights.windows(2).any(|pair| pair[0] == pair[1]) {
+                let string = |h: &NoteHead| h.string_fret.map(|s| s.string);
+                let mut places: Vec<_> = heads
+                    .iter()
+                    .map(|h| (height(concert, h), string(h)))
+                    .collect();
+                places.sort_unstable();
+                if places.windows(2).any(|pair| pair[0] == pair[1]) {
                     return Err(format!(
                         "In Takt {} stünden zwei Noten eines Akkords auf derselben Höhe.",
                         bar + 1
@@ -793,11 +802,15 @@ impl Editor {
                 slot,
                 text,
                 end,
+                only,
             } => {
-                let score = &self.session.document().scores[0];
-                let own = signs::relative(score, &self.lens, (lane, slot, end), &text)?;
-                let text = own.unwrap_or(text);
-                expression::command(&mut self.session, lane, slot, end, &text)?;
+                let input = text.trim().to_lowercase();
+                if !guitar::command(&mut self.session, lane, slot, end, &input, only)? {
+                    let score = &self.session.document().scores[0];
+                    let own = signs::relative(score, &self.lens, (lane, slot, end), &text)?;
+                    let text = own.unwrap_or(text);
+                    expression::command(&mut self.session, lane, slot, end, &text)?;
+                }
             }
             Request::Span(wish) => signs::span(&mut self.session, &wish)?,
             Request::Bow(wish) => signs::bow(&mut self.session, &wish)?,

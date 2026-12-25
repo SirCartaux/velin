@@ -110,6 +110,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void playsGuitarTechniques();
     void drawsGrips();
     void picksAndDragsHeads();
+    void freesHeldHeads();
     void followsAsWished();
     void stampsBeats();
     void divesIntoTuplets();
@@ -7419,6 +7420,59 @@ void QtBridgeIntegrationTest::picksAndDragsHeads() {
     QTest::qWait(50);
     QVERIFY(blue(window->grabWindow(), head(0, 2)) > 12);
 }
+void QtBridgeIntegrationTest::freesHeldHeads() {
+    Bench bench;
+    for (const int slot : {0, 1})
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", slot * 2 * E}, {"pitch", 4}, {"length", -2}});
+    bench.send({{"op", "tie"}, {"staff", 0}, {"slot", 0}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("preview", false);
+    window->setProperty("reduce", true);
+    auto* sheet = bench.item("sheet");
+    QVERIFY(sheet);
+    const auto at = [&](int slot, int pitch) {
+        QVariant x;
+        QVariant y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                                  Q_ARG(QVariant, 0));
+        const auto unit = sheet->property("unit").toReal();
+        return sheet
+            ->mapToScene(
+                QPointF((x.toReal() + 5) * unit, (y.toReal() + (6 - pitch) * 14. / 3) * unit))
+            .toPoint();
+    };
+    const auto pitches = [&] {
+        const auto state = window->property("stateData").value<QJSValue>().toVariant().toMap();
+        QStringList list;
+        for (const auto& own : state["events"].toList())
+            list += own.toMap()["pitches"].toList().constFirst().toString() +
+                    (own.toMap()["tied"].toBool() ? QStringLiteral("t") : QString());
+        return list.join(QLatin1Char(' '));
+    };
+    QCOMPARE(pitches(), QStringLiteral("4t 4"));
+    const auto drag = [&](Qt::KeyboardModifier key) {
+        QTest::qWait(500);
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(2 * E, 4));
+        QTest::mouseMove(window, at(2 * E, 4) - QPoint(1, 5));
+        QTest::mouseMove(window, at(2 * E, 6));
+        QTest::mouseRelease(window, Qt::LeftButton, key, at(2 * E, 6));
+    };
+    // Ohne Taste wandert der ganze gehaltene Ton, mit ⌥ nur der gewählte.
+    drag(Qt::NoModifier);
+    QCOMPARE(pitches(), QStringLiteral("6t 6"));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    drag(Qt::AltModifier);
+    QCOMPARE(pitches(), QStringLiteral("4 6"));
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(pitches(), QStringLiteral("4t 4"));
+    QMetaObject::invokeMethod(window, "command",
+                              Q_ARG(QVariant, QStringLiteral("ton allein tiefer")));
+    QCOMPARE(pitches(), QStringLiteral("4 3"));
+}
+
 void QtBridgeIntegrationTest::followsAsWished() {
     Bench bench;
     bench.send({{"op", "create"}, {"count", 24}, {"meter", "4/4"}, {"title", "Folge"}});

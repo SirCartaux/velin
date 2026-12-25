@@ -1,6 +1,7 @@
 //! Fälle der Prüfmatrix, die mehrere Anfragen des Editors verbinden. Jeder
 //! Test folgt dem Wortlaut seines Falls und trägt dessen Nummer im Namen.
 use super::*;
+mod acceptance;
 use velin_playback::{Note, RATE, Timeline};
 const E: usize = TickGrid::EIGHTH;
 const Q: usize = 2 * E;

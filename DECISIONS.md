@@ -773,6 +773,12 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Beim Zoomen vergrößert die Grafikkarte das fertige Bild, scharf gezeichnet wird 120 ms nach der letzten Änderung. Kommt mitten in der Bewegung neue Fläche ins Bild, entsteht sie zuerst in halber Auflösung.
 - Beim Springen beginnt das Bild am rechten Rand neu links, auf Seiten rückt das nächste System nach oben. Wer selbst blättert, behält seinen Ausschnitt anderthalb Sekunden lang.
 
+## DEC-0092 · Abnahmefälle für Notation und Wiedergabe
+
+- Die Fälle NT01 bis NT15 (ohne NT03, NT13 und NT15) und W10.01, .02, .03 und .13 stehen gesammelt in `editor/matrix/acceptance.rs`. Die übrigen haben eigene Tests an ihrer Stelle, NT13 und W10.12 sind offen.
+- Zwei Köpfe eines Akkords dürfen auf derselben Höhe stehen, wenn sie auf zwei Saiten liegen. Alle anderen Doppelungen bleiben gesperrt.
+- Klingende Akkordsymbole zählen zur Länge des Stücks. Ohne Nachfolger füllt der letzte Akkord seinen Takt, auch wenn sonst keine Note steht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

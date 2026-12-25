@@ -1449,7 +1449,7 @@ struct Note {
 const SHIFT: f64 = 1.2;
 
 fn has_second(e: &Entry) -> bool {
-    !e.flipped.is_empty() || e.heads.windows(2).any(|p| p[0].0.abs_diff(p[1].0) == 1)
+    !e.flipped.is_empty() || e.heads.windows(2).any(|p| p[0].0.abs_diff(p[1].0) <= 1)
 }
 /// Whether two simultaneous chords cannot share one column.
 fn collide(a: &Entry, b: &Entry) -> bool {
@@ -1876,7 +1876,7 @@ impl Plan {
         let mut shifted = false;
         for i in 0..event.heads.len() {
             let step = event.heads[if up { event.heads.len() - 1 - i } else { i }].0;
-            shifted = !shifted && prior.is_some_and(|p| p.abs_diff(step) == 1);
+            shifted = !shifted && prior.is_some_and(|p| p.abs_diff(step) <= 1);
             let dx = if shifted != event.flipped.contains(&step) {
                 if up { 1.06 } else { -1.06 }
             } else {
@@ -2337,9 +2337,8 @@ fn engrave_joined(
         e.signs.sort_unstable();
         e.signs.dedup();
         e.heads.sort_unstable();
-        if e.heads.windows(2).any(|p| p[0].0 == p[1].0)
-            || e.heads.iter().any(|(_, a)| !(-2..=2).contains(a))
-        {
+        // Mehrere Saiten dürfen denselben Ton greifen.
+        if e.heads.iter().any(|(_, a)| !(-2..=2).contains(a)) {
             return Err("Ungültiger Akkord");
         }
         cursor.1 = e.end();

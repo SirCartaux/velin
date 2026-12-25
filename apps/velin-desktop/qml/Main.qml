@@ -76,7 +76,14 @@ Window {
     readonly property var board: strung || line.board || null
     property int stringAt: 1
     property var fretted: null
-    readonly property var chosenPlace: selected && selected.strings && chosenPitch!==null ? selected.strings[selected.pitches.indexOf(chosenPitch)]:null
+    readonly property var chosenPlace: selected && selected.strings && chosenPitch!==null ? fretOf(selected,chosenPitch,stringAt):null
+    // Derselbe Ton auf zwei Saiten: die zuletzt gewählte Saite zählt.
+    function fretOf(own,pitch,string) {
+        const all=own.strings.filter((s,i)=>own.pitches[i]===pitch)
+        return all.find(s=>s && s[0]===string) || all[0] || null
+    }
+    // Ein Bending im Akkord gilt der gewählten Saite.
+    readonly property var bentString: chosenPlace && selected.pitches.length>1 && rangeEnd<=slot ? chosenPlace[0]:null
     // Höhe einer Saite gegen die Zeilenmitte.
     function stringY(l,bar,number) { const own=ruleOf(l,bar); return ((number-1)-(own.lines-1)/2)*own.gap*28/3 }
     function pickString(by) { stringAt=Math.max(1,Math.min(strung.open.length,stringAt+by)) }
@@ -243,6 +250,15 @@ Window {
     readonly property var chosenPitch: selected && selected.pitches.length
         ? selected.pitches.reduce((a,b)=>Math.abs(a-step)<=Math.abs(b-step)?a:b) : null
     function moveNote(delta) { nudge(delta<0,false,delta) }
+    // Ein gehaltener Ton löst sich aus seiner Bindung und bewegt sich allein.
+    function partNote(delta) {
+        if(chosenPitch===null || rangeEnd>slot || many){warning="Wähle zuerst einen einzelnen Ton.";return}
+        const goal=chosenPitch+delta
+        if(!send({op:"nudge",staff:staff,voice:voice,slot:slot,last:slot,pitch:chosenPitch,steps:delta,down:delta<0,alone:true}))return
+        step=goal
+        keepVisible()
+        if(preview)warning=velinBridge.play(slot,1,staff)
+    }
     property var accidental: null
     function alter(value) {
         if(writing || chosenPitch===null) { writing=true; accidental=accidental===value ? null:value }
@@ -1029,7 +1045,7 @@ Window {
             return sendAll(list.map(l=>({op:"expression",staff:l.staff,voice:l.voice,slot:l.slot,end:l.last>l.slot ? l.last:null,text:text})))
         }
         if(!signed){warning="Wähle zuerst eine Note.";return false}
-        return send({op:"expression",staff:staff,voice:voice,slot:signed.slot,end:!writing && rangeEnd>slot ? rangeEnd:null,text:text})
+        return send({op:"expression",staff:staff,voice:voice,slot:signed.slot,end:!writing && rangeEnd>slot ? rangeEnd:null,string:writing ? null:bentString,text:text})
     }
     // Liedtext, Akkorde und Texte entstehen direkt an der Note.
     function editText(kind) {
@@ -5131,7 +5147,7 @@ Window {
             return
         }
         if(/^(linie|textlinie|pfeil)( |$)/.test(input)){
-            if(send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:text.trim()}))commands.close()
+            if(send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,string:bentString,text:text.trim()}))commands.close()
             return
         }
         const written=text.trim().match(/^(liedtext|akkord|text|alle|ausdruck|marke|analyse|stufe|generalbass)(?: +([\s\S]+))?$/i)
@@ -5200,6 +5216,11 @@ Window {
             root.divide(named ? named.slice(0,2):[Number(free[1]),Number(free[2])])
             return
         }
+        if(input==="ton allein höher" || input==="ton allein tiefer"){
+            commands.close()
+            root.partNote(input.endsWith("höher") ? 1:-1)
+            return
+        }
         if(input==="haltebogen"){
             commands.close()
             root.toggleTie()
@@ -5219,7 +5240,7 @@ Window {
             if(!insertBars(barOf(slot),Number(input.split(" ")[0])))return
         } else if(/^(takte? *[0-9]|seite +[0-9]|zu +|suche +)/.test(input)){
             if(!find(input.replace(/^(zu|suche) +/,"")))return
-        } else if(!send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,text:text.trim()}))return
+        } else if(!send({op:"expression",staff:staff,voice:voice,slot:slot,end:rangeEnd>slot ? rangeEnd:null,string:bentString,text:text.trim()}))return
         warning=""
         commands.close()
     }
@@ -7765,7 +7786,7 @@ Window {
                     const place=moves ? root.barTitle(root.barOf(first)):""
                     root.warning=[tone!==null && sheet.climb ? root.letters[(tone%7+7)%7]+(4+Math.floor(tone/7)):sheet.climb ? (sheet.climb>0 ? "+":"−")+Math.abs(sheet.climb)+(Math.abs(sheet.climb)===1 ? " Stufe":" Stufen"):"",place].filter(t=>t).join("   ·   ")
                 }
-                onReleased: {
+                onReleased: function(mouse) {
                     const drop=sheet.drop, from=grip, climb=sheet.climb
                     const carry=sheet.carry
                     sheet.drop=null
@@ -7781,7 +7802,11 @@ Window {
                     }
                     if(!dragged || !from)return
                     root.warning=""
-                    if(!drop){if(climb)root.moveNote(climb);return}
+                    if(!drop){
+                        if(climb && mouse.modifiers & Qt.AltModifier)root.partNote(climb)
+                        else if(climb)root.moveNote(climb)
+                        return
+                    }
                     if(!climb){root.shiftNotes({to:drop.staff,target:drop.first});return}
                     root.shiftNotes({to:drop.staff,target:drop.first},climb)
                 }

@@ -19,6 +19,20 @@ fn fifths(score: &Score, mark: &Mark) -> i8 {
     let fifths = key.and_then(key_fifths);
     fifths.and_then(|f| i8::try_from(f).ok()).unwrap_or(0)
 }
+/// Ende der letzten klingenden Begleitung. Ohne Nachfolger füllt ein Akkord
+/// seinen Takt.
+pub(crate) fn end(chords: &[(usize, &Mark)], bounds: &[usize]) -> usize {
+    let own = chords.iter().enumerate().filter(|(_, (_, mark))| {
+        let silent = matches!(&mark.parameters, MarkParameters::Text(t) if t == "N.C.");
+        mark.playback == PlaybackMode::On && !silent
+    });
+    let ends = own.map(|(i, (from, mark))| {
+        let next = chords[i + 1..].iter().find(|c| c.1.scope == mark.scope);
+        let bar = bounds.iter().find(|b| *b > from).copied();
+        next.map_or(bar.unwrap_or(*from), |c| c.0)
+    });
+    ends.max().unwrap_or(0)
+}
 /// Akkorde eines Abschnitts, höchstens bis zum letzten Einsatz `last`.
 pub(crate) fn play(
     score: &Score,

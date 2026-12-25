@@ -142,13 +142,15 @@ struct Context<'a> {
     clock: Clock,
     heard: level::Heard,
     chords: Vec<(usize, &'a Mark)>,
+    /// End of the last sounding chord symbol.
+    chords_end: usize,
     /// Channel and ticks of every held pedal.
     pedals: Vec<(u16, usize, usize)>,
 }
 impl<'a> Context<'a> {
     /// End of the last sound, held by a pedal or not.
     fn last(&self) -> usize {
-        let last = self.piece.last();
+        let last = self.piece.last().max(self.chords_end);
         let held = self.pedals.iter().filter(|p| p.1 < last).map(|p| p.2);
         held.fold(last, usize::max)
     }
@@ -283,6 +285,7 @@ impl<'a> Context<'a> {
             }
         }
         chords.sort_by_key(|c| (c.0, c.1.creation_order));
+        let chords_end = chords::end(&chords, grid.bounds());
         piece.colors = Some(color::Colors::read(score, grid, omitted)?);
         piece.settle();
         swing::apply(&mut piece, score, grid, &timing, &mut swings)?;
@@ -292,6 +295,7 @@ impl<'a> Context<'a> {
             heard: levels.heard(),
             piece,
             chords,
+            chords_end,
             pedals,
         })
     }

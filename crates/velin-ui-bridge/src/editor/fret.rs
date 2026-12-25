@@ -365,6 +365,7 @@ pub(super) fn press(session: &mut DocumentSession, wish: &Press) -> Result<()> {
                 .find(|(p, _)| p.is_some_and(|p| p.0 == string))
                 .map(|(_, h)| h.id())
         };
+        // Derselbe Ton darf auf einer zweiten Saite noch einmal klingen.
         let twin = known.and_then(|(_, heads)| {
             let concert = work.concert(lane, slot);
             let wanted = concert.show(written).ok().map(super::written_height);
@@ -372,9 +373,6 @@ pub(super) fn press(session: &mut DocumentSession, wish: &Press) -> Result<()> {
             let mut others = heads.iter().filter(|h| Some(h.id()) != old);
             others.find(|h| Some(height(concert, h)) == wanted)
         });
-        if twin.is_some() {
-            return Err("Dieser Ton steht im Akkord schon auf einer anderen Saite.".into());
-        }
         let mut stay = Vec::new();
         if let Some((_, heads)) = known {
             // Die übrigen Töne bleiben, wo sie stehen.
@@ -392,6 +390,9 @@ pub(super) fn press(session: &mut DocumentSession, wish: &Press) -> Result<()> {
                 super::notes::adopt(e, &chain, &new);
             })?;
             chain
+        } else if let Some(twin) = twin {
+            let own = work.edit.chain(twin.id());
+            super::notes::join(work, place, &own, written)?
         } else {
             let value = (wish.length, wish.dotted);
             super::notes::set(work, place, value, wish.tuplet, &[written])?;

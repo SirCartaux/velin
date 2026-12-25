@@ -81,6 +81,9 @@ pub(super) struct Nudge {
     /// Um so viele Stufen der Tonart statt um einen Halbton.
     #[serde(default)]
     pub steps: i8,
+    /// Löst einen gehaltenen Ton aus seiner Bindung und bewegt nur ihn.
+    #[serde(default)]
+    pub alone: bool,
     /// Beim Umschreiben nur Töne mit dem anderen Vorzeichen.
     pub flats: Option<bool>,
 }
@@ -648,26 +651,37 @@ pub(super) fn set(
             }
             continue;
         }
-        let mut owners = Vec::new();
-        work.change(place.lane, &chain, |e| owners.push(e.id()))?;
-        let mut added = Vec::new();
-        for owner in owners {
-            let head = work.head(place, owner, written)?;
-            added.push(head.id());
-            let mut head = Some(head);
-            work.change(place.lane, &chain, |e| {
-                if e.id() == owner
-                    && let EventKind::Chord { heads } = &mut e.kind
-                {
-                    heads.extend(head.take());
-                }
-            })?;
-        }
-        for pair in added.windows(2) {
-            work.edit.tie(pair[0], pair[1], work.order)?;
-        }
+        join(work, place, &chain, written)?;
     }
     Ok(())
+}
+/// Ergänzt einen Akkord und alles, was an ihm hängt, um einen Ton. Zurück
+/// kommen die neuen Köpfe.
+pub(super) fn join(
+    work: &mut Work<'_>,
+    place: Place,
+    chain: &[ObjectId],
+    written: WrittenPitch,
+) -> Result<Vec<ObjectId>> {
+    let mut owners = Vec::new();
+    work.change(place.lane, chain, |e| owners.push(e.id()))?;
+    let mut added = Vec::new();
+    for owner in owners {
+        let head = work.head(place, owner, written)?;
+        added.push(head.id());
+        let mut head = Some(head);
+        work.change(place.lane, chain, |e| {
+            if e.id() == owner
+                && let EventKind::Chord { heads } = &mut e.kind
+            {
+                heads.extend(head.take());
+            }
+        })?;
+    }
+    for pair in added.windows(2) {
+        work.edit.tie(pair[0], pair[1], work.order)?;
+    }
+    Ok(added)
 }
 /// Gibt den genannten Köpfen eines Einsatzes die Höhe eines anderen.
 pub(super) fn adopt(event: &mut Event, own: &[ObjectId], new: &NoteHead) {
@@ -1461,7 +1475,11 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
                         neighbour(shown(concert, head), wanted.down, key)?
                     };
                     // Eine Haltekette wandert immer als Ganzes.
-                    let chain = work.edit.chain(head.id());
+                    let chain = if wanted.alone {
+                        vec![head.id()]
+                    } else {
+                        work.edit.chain(head.id())
+                    };
                     moves.push((
                         chain,
                         work.head(
@@ -1476,10 +1494,25 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
                 }
             }
         }
+        if wanted.alone {
+            let own = |id| moves.iter().any(|m| m.0.contains(&id));
+            work.edit.marks.retain(|m| match m.anchor {
+                MarkAnchor::TwoHeads { first, second } if m.kind == MarkKind::Tie => {
+                    !own(first) && !own(second)
+                }
+                _ => true,
+            });
+        }
         move_heads(work, wanted.lane, &moves)
     })
 }
-/// Gibt Halteketten neue Höhen, ohne zwei Köpfe auf denselben Ton zu setzen.
+/// Zwei Köpfe eines Akkords stehen auf einem Platz. Auf zwei Saiten ist das
+/// erlaubt.
+fn clash(a: &NoteHead, b: &NoteHead) -> bool {
+    let apart = a.string_fret.zip(b.string_fret);
+    !apart.is_some_and(|(a, b)| a.string != b.string)
+}
+/// Gibt Halteketten neue Höhen, ohne zwei neue Höhen, ohne zwei Köpfe auf denselben Ton zu setzen.
 pub(super) fn move_heads(
     work: &mut Work<'_>,
     lane: Lane,
@@ -1499,8 +1532,11 @@ pub(super) fn move_heads(
         };
         let sounds = |i: usize| heads[i].sounding.semitones();
         let place = |i: usize| super::written_height(heads[i].written);
-        double |= (1..heads.len())
-            .any(|i| (0..i).any(|j| sounds(i) == sounds(j) || place(i) == place(j)));
+        double |= (1..heads.len()).any(|i| {
+            (0..i).any(|j| {
+                (sounds(i) == sounds(j) || place(i) == place(j)) && clash(&heads[i], &heads[j])
+            })
+        });
     })?;
     if double {
         return Err("Ton bereits im Akkord.".into());
@@ -1590,9 +1626,12 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
             let EventKind::Chord { heads } = &event.kind else {
                 return;
             };
-            double |= heads
-                .iter()
-                .any(|h| !chain.contains(&h.id()) && height(concert, h) == new_height);
+            let own = heads.iter().find(|h| chain.contains(&h.id()));
+            double |= heads.iter().any(|h| {
+                !chain.contains(&h.id())
+                    && height(concert, h) == new_height
+                    && own.is_some_and(|o| clash(o, h))
+            });
             adopt(event, &chain, &changed);
         })?;
         if double {

@@ -432,7 +432,7 @@ impl Editor {
                             let alter = pitch.alteration();
                             if alter.denominator() != 1
                                 || !(-2..=2).contains(&alter.numerator())
-                                || heights.contains(&height)
+                                || (heights.contains(&height) && h.string_fret.is_none())
                                 || !(-35..=35).contains(&height)
                             {
                                 return Err(msg.into());

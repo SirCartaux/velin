@@ -118,6 +118,20 @@ fn name(kind: MarkKind, text: &str) -> String {
         _ => String::new(),
     }
 }
+/// Ein einzelner Ton des Akkords nach seiner Saite.
+#[derive(Clone, Copy, Default, Deserialize)]
+pub(super) struct Only {
+    #[serde(default)]
+    string: Option<usize>,
+}
+impl Only {
+    fn head<'a>(self, score: &Score, chord: &links::Chord<'a>) -> Option<&'a NoteHead> {
+        let string = self.string?;
+        let places = fret::of_event(score, chord.2, chord.3);
+        let at = places.iter().position(|p| p.is_some_and(|p| p.0 == string));
+        at.map(|i| &chord.3[i])
+    }
+}
 fn highest(heads: &[NoteHead]) -> Option<&NoteHead> {
     heads.iter().max_by_key(|h| h.sounding.semitones())
 }
@@ -155,6 +169,7 @@ pub(super) fn command(
     slot: usize,
     last: Option<usize>,
     text: &str,
+    only: Only,
 ) -> Result<bool> {
     let Some(wanted) = parse(text.trim())? else {
         return Ok(false);
@@ -197,7 +212,8 @@ pub(super) fn command(
                         fresh.push((MarkAnchor::Event { event_id }, value.clone()));
                     }
                     MarkKind::Bend => {
-                        fresh.extend(highest(chord.3).map(|h| (head(h), value.clone())));
+                        let own = only.head(score, chord).or(highest(chord.3));
+                        fresh.extend(own.map(|h| (head(h), value.clone())));
                     }
                     _ => {
                         if text == "natural" {
