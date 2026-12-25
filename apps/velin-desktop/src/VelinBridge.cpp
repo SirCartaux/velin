@@ -259,8 +259,15 @@ void VelinBridge::choose(const QVariantList& notes, const QStringList& parts, QP
 void VelinBridge::tick() const {
     Touch::tick();
 }
-QColor VelinBridge::tint(bool dark) const {
-    return ScorePage::tint(dark);
+QColor VelinBridge::tint(bool dark, bool contrast) const {
+    return ScorePage::tint(dark, contrast);
+}
+bool VelinBridge::systemContrast() const {
+    return Touch::contrast();
+}
+void VelinBridge::frameChoice(bool on) {
+    if (m_page)
+        m_page->frameChoice(on);
 }
 void VelinBridge::appearance(const QString& title, const QString& author, bool dark) {
     if (m_page)

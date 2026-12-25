@@ -8,3 +8,6 @@ void Touch::tick() {
         performFeedbackPattern:NSHapticFeedbackPatternLevelChange
                performanceTime:NSHapticFeedbackPerformanceTimeNow];
 }
+bool Touch::contrast() {
+    return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldIncreaseContrast;
+}

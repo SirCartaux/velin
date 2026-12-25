@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0108 · Mischerfenster und Kontrast:** `mixerWindow`, `seated`, `strong`, `ScorePage::frameChoice`. Prüfungen `undocksTheMixer`, `showsStatesWithoutColour`.
 - **0107 · LilyPond-Liedtext:** `lily.rs` liest und schreibt, `lyrics.rs` mit `export` und `melismata`. Prüfungen `ms334_lilypond_lyrics_come_and_go`, `pastesLilypondLyrics`.
 - **0106 · Duplizieren und Faulenzer:** `block` mit `double`, `reachTo`, `doubleUp`, `barItem`. Prüfungen `duplicatesWithSigns`, `dropsBarRepeats`, `duplicating_brings_every_sign_along`. Dabei behoben: Der Schlussstrich blieb nach dem Anhängen von Takten in der alten letzten Zeile stehen.
 - **0105 · Ruhiges Bearbeiten:** `keepVisible` hält die Zeile an ihrer Stelle. Prüfung `staysInLowerStaves` mit zehn Spuren in Seite, Fokus und umbrechender Ansicht.

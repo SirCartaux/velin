@@ -901,6 +901,12 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Unter einem Bogen trägt wie bei LilyPond nur der erste Ton eine Silbe, außer der Text setzt `ignoreMelismata`. Die Ausgabe setzt es selbst, wenn auch innere Töne eigene Silben haben.
 - Übernommen werden Silben, Trennung, Haltelinien, ausgelassene Noten, `\repeat unfold` und Text aus `\markup`. Schriftbefehle und Notenwerte an Silben entfallen, die Silben folgen den Noten.
 
+## DEC-0108 · Mischer im eigenen Fenster und hoher Kontrast
+
+- Der Mischer ist derselbe wie im Hauptfenster und wechselt nur den Ort. Platz und Zustand merkt sich das Programm. Reicht der sichtbare Teil nicht zum Greifen, rückt das Fenster auf den Bildschirm der Partitur. Auswahlfenster des Mischers öffnen sich weiterhin im Hauptfenster.
+- Nur der Mischer lässt sich ablösen. Paletten, Eigenschaften und Zeitleiste gehören zur gewählten Stelle und bleiben bei der Partitur.
+- Hoher Kontrast unterscheidet Zustände durch Form: Umriss, Füllung mit fetter Schrift, Strich hindurch, Rahmen im Notenbild. Schrift erreicht mindestens 7:1, Ränder und Auswahl mindestens 4,5:1. Vorgabe ist der Wunsch des Systems, gelesen beim Start und wenn das Fenster nach vorn kommt.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -132,6 +132,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void picksHeadsLikeFiles();
     void duplicatesWithSigns();
     void dropsBarRepeats();
+    void undocksTheMixer();
+    void showsStatesWithoutColour();
     void pastesLilypondLyrics();
     void writesMensurally();
     void turnsDynamics();
@@ -8729,6 +8731,124 @@ void QtBridgeIntegrationTest::pastesLilypondLyrics() {
     QVERIFY(clipboard->text().contains(QStringLiteral("Mor -- gen -- licht am")));
     QVERIFY(clipboard->text().contains(QStringLiteral("A -- bend -- rot im")));
     clipboard->setText(held);
+}
+
+void QtBridgeIntegrationTest::undocksTheMixer() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("mixerOpen", true);
+    auto* apart = window->findChild<QQuickWindow*>(QStringLiteral("mixerWindow"));
+    QVERIFY(apart && !apart->isVisible());
+    auto* body = window->findChild<QQuickItem*>(QStringLiteral("mixerBody"));
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    const auto low = area->height();
+    QVERIFY(bench.click(QStringLiteral("mixerApart")));
+    QTRY_VERIFY(apart->isVisible());
+    QCOMPARE(body->window(), apart);
+    // Die Partitur bekommt den Platz.
+    QTRY_VERIFY(area->height() > low + 200);
+    QVERIFY(QTest::qWaitForWindowExposed(apart));
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(200);
+        apart->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                 QStringLiteral("-apart.png"));
+    }
+    // Regler wirken dort wie im Hauptfenster.
+    const std::function<QQuickItem*(QQuickItem*, const QString&)> find =
+        [&](QQuickItem* from, const QString& name) -> QQuickItem* {
+        if (from->objectName() == name)
+            return from;
+        for (auto* child : from->childItems())
+            if (auto* found = find(child, name))
+                return found;
+        return nullptr;
+    };
+    auto* mute = find(body, QStringLiteral("mute0"));
+    QVERIFY(mute);
+    QTest::mouseClick(apart, Qt::LeftButton, Qt::NoModifier,
+                      mute->mapToScene({mute->width() / 2, mute->height() / 2}).toPoint());
+    QVERIFY(bench.send({{"op", "mixer"}})[QStringLiteral("strips")]
+                .toArray()[0][QStringLiteral("mute")]
+                .toBool());
+
+    // Fehlt der zweite Bildschirm, liegt das Fenster wieder auf dem Hauptschirm.
+    const auto seat = [&](const QVariantList& spot, const QVariantList& screens) {
+        QVariant at;
+        QMetaObject::invokeMethod(window, "seated", Q_RETURN_ARG(QVariant, at),
+                                  Q_ARG(QVariant, spot), Q_ARG(QVariant, 960), Q_ARG(QVariant, 290),
+                                  Q_ARG(QVariant, screens));
+        // Ein unveränderter Platz kommt als die übergebene Liste zurück.
+        const auto list =
+            at.canConvert<QVariantList>() ? at.toList() : at.value<QJSValue>().toVariant().toList();
+        return QPoint(list.value(0).toInt(), list.value(1).toInt());
+    };
+    const QVariant first = QVariantList{0, 0, 1512, 982};
+    const QVariant second = QVariantList{1512, 0, 1920, 1080};
+    const QVariantList far{1800, 500};
+    QCOMPARE(seat(far, {first, second}), QPoint(1800, 500));
+    const auto back = seat(far, {first});
+    QVERIFY(QRect(0, 0, 1512, 982).contains(QRect(back, QSize(960, 290))));
+    QVERIFY(QRect(0, 0, 1512, 982).contains(QRect(seat({}, {first}), QSize(960, 290))));
+
+    // Schließen lässt den Mischer verschwinden, Andocken holt ihn zurück.
+    apart->close();
+    QTRY_VERIFY(!apart->isVisible());
+    QVERIFY(!window->property("mixerOpen").toBool());
+    QVERIFY(window->isVisible());
+    QMetaObject::invokeMethod(window, "command",
+                              Q_ARG(QVariant, QStringLiteral("mischer andocken")));
+    QTRY_VERIFY(bench.item(QStringLiteral("mixerPanel")));
+    QCOMPARE(body->window(), window);
+    QVERIFY(!apart->isVisible());
+}
+
+void QtBridgeIntegrationTest::showsStatesWithoutColour() {
+    Bench bench;
+    bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", 4}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("reduce", true);
+    window->setProperty("writing", false);
+    window->setProperty("slot", 0);
+    window->setProperty("contrast", "strong");
+    for (const bool dark : {false, true}) {
+        window->setProperty("scheme", dark ? "dark" : "light");
+        QTest::qWait(150);
+        const auto light = [](const QColor& c) {
+            const auto part = [](double v) {
+                return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4);
+            };
+            return 0.2126 * part(c.redF()) + 0.7152 * part(c.greenF()) + 0.0722 * part(c.blueF());
+        };
+        const auto ratio = [&](const char* a, const char* b) {
+            const auto x = light(window->property(a).value<QColor>());
+            const auto y = light(window->property(b).value<QColor>());
+            return (std::max(x, y) + 0.05) / (std::min(x, y) + 0.05);
+        };
+        // Schrift mindestens 7:1, Ränder und Auswahl mindestens 4,5:1.
+        QVERIFY(ratio("ink", "surface") >= 7);
+        QVERIFY(ratio("muted", "surface") >= 7);
+        QVERIFY(ratio("ink", "band") >= 7);
+        QVERIFY(ratio("separator", "surface") >= 4.5);
+        QVERIFY(ratio("glow", "sheetPaper") >= 4.5);
+        bench.shoot(dark ? QStringLiteral("dark") : QStringLiteral("light"));
+    }
+    // In Graustufen: Die gewählte Note trägt einen Rahmen, den es sonst nicht gibt.
+    window->setProperty("scheme", "light");
+    QTest::qWait(150);
+    const auto ink = [&] {
+        const auto image = window->grabWindow().convertToFormat(QImage::Format_Grayscale8);
+        int dark = 0;
+        for (int y = image.height() / 4; y < image.height() / 2; ++y)
+            for (int x = image.width() / 10; x < image.width() / 3; ++x)
+                dark += qGray(image.pixel(x, y)) < 128;
+        return dark;
+    };
+    const auto framed = ink();
+    window->setProperty("contrast", "normal");
+    QTest::qWait(150);
+    QVERIFY(framed > ink() + 60);
 }
 
 void QtBridgeIntegrationTest::dropsBarRepeats() {

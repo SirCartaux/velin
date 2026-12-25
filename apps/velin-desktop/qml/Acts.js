@@ -85,6 +85,8 @@ const doing = [
     ["properties", "Eigenschaften", "Ansicht", "Ctrl+I"],
     ["palettes", "Paletten", "Ansicht", "Ctrl+Shift+P"],
     ["mixer", "Mischer", "Ansicht", ""],
+    ["mixerApart", "Mischer in eigenem Fenster", "Ansicht", "", "mischer ablösen"],
+    ["mixerBack", "Mischer andocken", "Ansicht", "", "mischer andocken"],
     ["pages", "Seitenübersicht", "Ansicht", "Ctrl+Shift+M"],
     ["timeline", "Zeitachse", "Ansicht", ""],
     ["piano", "Klavier", "Ansicht", ""],

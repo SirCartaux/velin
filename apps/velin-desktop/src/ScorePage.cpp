@@ -87,7 +87,9 @@ ScorePage::ScorePage(QQuickItem* parent)
             m_glow->setOpacity(next);
     });
 }
-QColor ScorePage::tint(bool dark) {
+QColor ScorePage::tint(bool dark, bool contrast) {
+    if (contrast && !dark)
+        return {0, 56, 190};
     return dark ? QColor(142, 210, 255) : QColor(84, 182, 255);
 }
 // Keep the texture bounded even for a 256-bar score. The extra space lets
@@ -1565,6 +1567,12 @@ void ScorePage::choose(const QVariantList& notes, const QStringList& parts, QPoi
         m_glow->setOpacity(0.64);
     }
 }
+void ScorePage::frameChoice(bool on) {
+    if (on == m_framed)
+        return;
+    m_framed = on;
+    rebuildHalo();
+}
 /// Umrisse alles Gewählten im gemalten Ausschnitt.
 void ScorePage::rebuildHalo() {
     QPainterPath all;
@@ -1572,6 +1580,18 @@ void ScorePage::rebuildHalo() {
     const auto count = static_cast<int>(m_geometry.size());
     const auto staves = static_cast<int>(m_frame.staves.size());
     const QRectF limits({}, size());
+    // Ein Rahmen bleibt auch ohne Farben zu erkennen.
+    const auto add = [&](QPainterPath& to, const QPainterPath& part) {
+        to.addPath(part);
+        if (!m_framed || part.isEmpty())
+            return;
+        const auto box = part.boundingRect().adjusted(-4, -4, 4, 4);
+        const qreal width = 1.6;
+        stroke(to, box.topLeft(), box.topRight(), width);
+        stroke(to, box.bottomLeft(), box.bottomRight(), width);
+        stroke(to, box.topLeft(), box.bottomLeft(), width);
+        stroke(to, box.topRight(), box.bottomRight(), width);
+    };
     if ((!m_choice.isEmpty() || !m_chosenParts.isEmpty()) && !limits.isEmpty() &&
         m_plans.size() == static_cast<qsizetype>(count) * staves) {
         const auto w = m_endless.isEmpty() ? m_frame.width * m_unit : 0.;
@@ -1607,7 +1627,10 @@ void ScorePage::rebuildHalo() {
                         const auto y = staffY(row, choice.staff);
                         if (y < seen.top() - 260 || y > seen.bottom() + 260)
                             continue;
-                        outline(own, m_plans.at(choice.staff * count + i), choice, start, {x, y});
+                        QPainterPath one;
+                        one.setFillRule(Qt::WindingFill);
+                        outline(one, m_plans.at(choice.staff * count + i), choice, start, {x, y});
+                        add(own, one);
                     }
                 }
             }
@@ -1616,13 +1639,13 @@ void ScorePage::rebuildHalo() {
                 if (part.page != page || !m_chosenParts.contains(part.name) ||
                     (part.name == m_lift && !m_liftVisible))
                     return;
-                own.addPath(part.name == m_lift ? part.path.translated(m_liftBy) : part.path);
+                add(own, part.name == m_lift ? part.path.translated(m_liftBy) : part.path);
             });
             all.addPath(place.map(own));
         }
     }
-    m_tint->show(all, tint(m_dark), limits);
-    m_glow->show(all, tint(m_dark), limits);
+    m_tint->show(all, tint(m_dark, m_framed), limits);
+    m_glow->show(m_framed ? QPainterPath() : all, tint(m_dark), limits);
 }
 void ScorePage::outline(QPainterPath& path, const QJsonObject& plan, const Choice& choice,
                         int start, QPointF from) {

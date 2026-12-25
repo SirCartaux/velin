@@ -14,7 +14,7 @@ Window {
     minimumHeight: 520
     visible: true
     title: name + (stateData.dirty ? " •" : "") + " — Vélin"
-    color: dark ? "#181818" : "#e9e9e9"
+    color: strong ? (dark ? "#1e1e1e":"#d4d4d4"):dark ? "#181818" : "#e9e9e9"
     // Hinweise tragen die Farben der Oberfläche, nicht die des Systems.
     palette.toolTipBase: surface
     palette.toolTipText: ink
@@ -29,6 +29,11 @@ Window {
     property bool whitePaper: false
     readonly property bool darkPaper: dark && !proof && !whitePaper
     onDarkPaperChanged: refreshPaper()
+    /// Hoher Kontrast: normal, strong oder system.
+    property string contrast: "system"
+    property bool systemStrong: false
+    readonly property bool strong: contrast==="strong" || contrast==="system" && systemStrong
+    onStrongChanged: {velinBridge.frameChoice(strong);paintChoice()}
     property bool english: false
     property int saveDelay: 500
     /// Was aus MusicXML außer der Musik mitkommt: music, breaks oder look.
@@ -234,11 +239,13 @@ Window {
     }
     onActiveRowChanged: if(viewMode===1)Qt.callLater(keepVisible)
     onPropertiesOpenChanged: Qt.callLater(keepVisible)
-    readonly property color ink: dark ? "#f6f6f6" : "#191919"
-    readonly property color muted: dark ? "#c6c6c6" : "#575757"
-    readonly property color surface: dark ? "#222222" : "#f8f8f8"
-    readonly property color separator: dark ? "#404040" : "#dadada"
-    readonly property color paper: dark ? "#303030" : "#ffffff"
+    readonly property color ink: strong ? (dark ? "#ffffff":"#000000"):dark ? "#f6f6f6" : "#191919"
+    readonly property color muted: strong ? (dark ? "#ededed":"#2b2b2b"):dark ? "#c6c6c6" : "#575757"
+    readonly property color surface: strong ? (dark ? "#000000":"#ffffff"):dark ? "#222222" : "#f8f8f8"
+    readonly property color separator: strong ? (dark ? "#dcdcdc":"#3c3c3c"):dark ? "#404040" : "#dadada"
+    readonly property color paper: strong ? surface:dark ? "#303030" : "#ffffff"
+    // Fläche hinter Schrift, etwa für den gewählten Eintrag einer Liste.
+    readonly property color band: strong ? (dark ? "#4a4a4a":"#c4c4c4"):separator
     // Farben auf dem Blatt richten sich nach dem Papier.
     readonly property color sheetInk: darkPaper ? "#f6f6f6" : "#191919"
     readonly property color sheetPaper: darkPaper ? "#303030" : "#ffffff"
@@ -933,7 +940,7 @@ Window {
         return selected ? [glowOf(staff,voice,selected,chosenHead)]:[]
     }
     readonly property var chosenParts: !marksShown || inlineEdit.visible || textEntry.visible ? []:chosenPart ? [chosenPart]:picked.length ? pickedMarks:insideParts
-    readonly property color glow: velinBridge.tint(darkPaper)
+    readonly property color glow: velinBridge.tint(darkPaper,strong)
     /// Versatz des Gewählten beim Ziehen in Bildpunkten einer Seite von 100 %.
     property point drag: Qt.point(0,0)
     readonly property bool breathes: active && !reduce
@@ -1056,6 +1063,26 @@ Window {
     }
     // Mischer: Ziehen wirkt sofort im Klang, das Loslassen schreibt.
     property bool mixerOpen: false
+    /// Eigenes Fenster, etwa für einen zweiten Bildschirm.
+    property bool mixerApart: false
+    property var mixerSpot: []
+    // Platz eines Fensters. Liegt zu wenig davon auf einem Bildschirm, kommt es
+    // auf den des Hauptfensters.
+    function seated(spot,wide,high,screens) {
+        const fits=s=>Math.min(spot[0]+wide,s[0]+s[2])-Math.max(spot[0],s[0])>=Math.min(160,wide) && spot[1]>=s[1] && spot[1]+40<=s[1]+s[3]
+        if(spot.length===2 && screens.some(fits))return spot
+        const own=screens.find(s=>root.x+root.width/2>=s[0] && root.x+root.width/2<s[0]+s[2] && root.y>=s[1] && root.y<s[1]+s[3]) || screens[0]
+        return own ? [Math.round(own[0]+Math.max(0,(own[2]-wide)/2)),Math.round(own[1]+Math.max(0,own[3]-high-80))]:[0,0]
+    }
+    function allScreens() { return Array.from(Application.screens,s=>[s.virtualX,s.virtualY,s.width,s.height]) }
+    function seatMixer() {
+        const at=seated(mixerSpot,mixerWindow.width,mixerWindow.height,allScreens())
+        mixerWindow.x=at[0]; mixerWindow.y=at[1]
+    }
+    readonly property int screenCount: Application.screens.length
+    onScreenCountChanged: if(mixerWindow.visible)Qt.callLater(seatMixer)
+    // Auswahlfenster des Mischers erscheinen im Hauptfenster.
+    function ahead() { if(mixerApart)requestActivate() }
     property var strips: []
     property var levels: []
     property var tuning: ({reference:4400,temperament:"equal",root:0,cents:Array(12).fill(0)})
@@ -1080,6 +1107,7 @@ Window {
         voicePicker.source=""
         voicePicker.units=velinBridge.instruments(!!effects)
         if(!effects)readFonts()
+        ahead()
         voicePicker.open()
     }
     function assignVoice(id,name) {
@@ -1115,7 +1143,7 @@ Window {
     property var effects: []
     property int rackStrip: 0
     readonly property var rack: (strips[rackStrip] || {}).inserts || []
-    function openRack(strip) { rackStrip=strip; rackDialog.open() }
+    function openRack(strip) { rackStrip=strip; ahead(); rackDialog.open() }
     function changeRack(action,change,live) {
         const command=Object.assign({op:"rack",strip:rackStrip,action:action},change)
         if(live){velinBridge.request(JSON.stringify(Object.assign({live:true},command)));return true}
@@ -2090,16 +2118,17 @@ Window {
     property bool companion: false
     readonly property string workPath: stateData.path || ""
     // Zuletzt geöffnete Dateien gelten für alle Fenster.
-    onActiveChanged: if(active && ready){const own=velinBridge.settings().recent;if(own)recent=own}
+    onActiveChanged: if(active && ready){systemStrong=velinBridge.systemContrast();const own=velinBridge.settings().recent;if(own)recent=own}
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning="Hier lässt sich kein weiteres Fenster öffnen."
     }
-    readonly property var habits: ({follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
         // Ältere Einstellungen kennen nur Hell und Dunkel.
         scheme=own.scheme ?? (own.dark ? "dark":scheme); whitePaper=own.whitePaper ?? whitePaper
+        contrast=own.contrast ?? contrast; mixerApart=own.mixerApart ?? mixerApart; mixerSpot=own.mixerSpot ?? mixerSpot
         english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; taking=own.taking ?? taking; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen
         reduce=own.reduce ?? reduce; remind=own.remind ?? remind; zoom=own.zoom ?? zoom
         if(followings.some(f=>f[1]===own.follow))follow=own.follow
@@ -2128,7 +2157,7 @@ Window {
     }
     /// Alles auf Anfang. Werke, Vorlagen und Sicherungen liegen woanders.
     function resetHabits() {
-        scheme="light"; dark=false; whitePaper=false; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false
+        scheme="light"; contrast="system"; mixerApart=false; mixerSpot=[]; dark=false; whitePaper=false; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false
         reduce=false; remind=true; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
@@ -2136,6 +2165,8 @@ Window {
     }
     Component.onCompleted: {
         velinBridge.attachPage(sheet)
+        systemStrong=velinBridge.systemContrast()
+        velinBridge.frameChoice(strong)
         velinBridge.guides(!proof)
         velinBridge.lead(reminding)
         area.updateViewport()
@@ -3647,7 +3678,7 @@ Window {
                                 Accessible.checked: on
                                 Rectangle {
                                     anchors.centerIn: parent; width:22; height:22; radius:11
-                                    color: gripCell.on ? root.ink:gripTap.containsMouse ? root.separator:"transparent"
+                                    color: gripCell.on ? root.ink:gripTap.containsMouse ? root.band:"transparent"
                                     border.width: gripCell.here ? 2:0
                                     border.color: gripCell.on ? root.muted:root.ink
                                 }
@@ -4341,7 +4372,7 @@ Window {
                     id: helpRow
                     required property var modelData
                     width: 224; height: 32; Accessible.name: modelData.title
-                    background: Rectangle { radius:8; color:helpDialog.current===helpRow.modelData.id ? root.separator:"transparent" }
+                    background: Rectangle { radius:8; color:helpDialog.current===helpRow.modelData.id ? root.band:"transparent" }
                     contentItem: Text { leftPadding:10; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; text:helpRow.modelData.title; color:root.ink; font.pixelSize:13 }
                     onClicked: helpDialog.current=modelData.id
                 }
@@ -5512,6 +5543,12 @@ Window {
             root.mixerOpen=!root.mixerOpen
             return
         }
+        if(/^(mischer|mixer) +(ablösen|fenster|andocken)$/.test(input)){
+            commands.close()
+            mixerApart=!input.endsWith("andocken")
+            mixerOpen=true
+            return
+        }
         const changing=/^instrument(?:en)?wechsel(?: +(.+))?$/i.exec(text.trim())
         if(changing){
             const wanted=changing[1] ? catalog(changing[1]).found[0]:null
@@ -5881,7 +5918,7 @@ Window {
                     required property int index
                     required property var modelData
                     width: 440; height: 32; radius: 8
-                    color: commands.pick===index ? root.separator:foundHover.hovered ? (root.dark ? "#363636":"#ebebeb"):"transparent"
+                    color: commands.pick===index ? root.band:foundHover.hovered ? (root.dark ? "#363636":"#ebebeb"):"transparent"
                     Text { x:10; width:30; anchors.verticalCenter:parent.verticalCenter; horizontalAlignment:Text.AlignHCenter; text:foundRow.modelData.glyph; font.family:"Bravura"; font.pixelSize:18; color:root.ink }
                     Text { x:50; width:230; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight; text:foundRow.modelData.name; font.pixelSize:14; color:root.ink }
                     Text { x:284; width:90; anchors.verticalCenter:parent.verticalCenter; elide:Text.ElideRight; text:foundRow.modelData.group; font.pixelSize:12; color:root.muted }
@@ -5977,13 +6014,20 @@ Window {
         ToolTip.text: hint
         ToolTip.visible: hovered && !pressed
         ToolTip.delay: 520
-        opacity: enabled ? 1 : 0.4
+        opacity: enabled || root.strong ? 1 : 0.4
         background: Rectangle {
             radius: 8
+            // Mit hohem Kontrast: Umriss heißt bereit, gefüllt und fett gewählt,
+            // durchgestrichen nicht verfügbar.
+            Rectangle {
+                visible: root.strong && !control.enabled
+                anchors.centerIn: parent; width: parent.width-8; height: 1.5; rotation: -Math.atan2(parent.height-10,parent.width)*180/Math.PI
+                color: root.ink
+            }
             color: control.chosen ? (root.dark?"#f1f1f1":"#222222") : control.down ? (root.dark ? "#494949":"#dedede")
                    : control.hovered ? (root.dark ? "#363636":"#ebebeb") : "transparent"
-            border.width: control.visualFocus ? 2 : 0
-            border.color: root.muted
+            border.width: control.visualFocus ? (root.strong ? 3:2):root.strong && control.enabled ? 1:0
+            border.color: root.strong && control.visualFocus ? root.glow:root.muted
             Behavior on color { ColorAnimation { duration: root.reduce ? 0 : 90 } }
         }
         contentItem: Text {
@@ -5992,7 +6036,7 @@ Window {
             color: control.chosen ? (root.dark?"#171717":"white") : root.ink
             font.family: control.music ? "Bravura" : "Inter"
             font.pixelSize: control.music ? control.glyph : control.small ? 11 : 13
-            font.weight: control.music ? Font.Normal : Font.Medium
+            font.weight: control.music ? Font.Normal : root.strong && control.chosen ? Font.Bold : Font.Medium
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
             transform: Translate {
@@ -6203,7 +6247,7 @@ Window {
                     required property int index
                     required property var modelData
                     width: ListView.view.width; height: 40; radius: 8
-                    color: ListView.isCurrentItem || voiceHover.hovered ? root.separator:"transparent"
+                    color: ListView.isCurrentItem || voiceHover.hovered ? root.band:"transparent"
                     Text { x: 10; y: 4; width: parent.width-20; elide: Text.ElideRight; text: parent.modelData.name; color: root.ink; font.pixelSize: 13; font.weight: parent.modelData.id===voicePicker.own.voice ? Font.DemiBold:Font.Normal }
                     Text { x: 10; y: 21; width: parent.width-20; elide: Text.ElideRight; text: parent.modelData.maker; color: root.muted; font.pixelSize: 11 }
                     HoverHandler { id: voiceHover }
@@ -7216,14 +7260,20 @@ Window {
         objectName: "mixerPanel"
         x: 0; y: parent.height-32-height; z: 1
         width: parent.width; height: 290
-        visible: root.mixerOpen && !root.proof
+        visible: root.mixerOpen && !root.proof && !root.mixerApart
         color: root.surface
+        Item {
+        id: mixerBody
+        objectName: "mixerBody"
+        parent: root.mixerApart ? mixerWindow.contentItem:mixerPanel
+        anchors.fill: parent
         Rectangle { width: parent.width; height: 1; color: root.separator }
         MouseArea { anchors.fill: parent }
         Text { x: 16; height: 32; text: "Mischer"; font.pixelSize: 13; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter; color: root.ink }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 8
-            Tool { objectName: "tuningButton"; text: "Stimmung  "+root.hertz(root.tuning.reference); hint: "Kammerton und Temperatur (/stimmung)"; onClicked: tuningPanel.open() }
+            Tool { objectName: "tuningButton"; text: "Stimmung  "+root.hertz(root.tuning.reference); hint: "Kammerton und Temperatur (/stimmung)"; onClicked: { root.ahead(); tuningPanel.open() } }
+            Tool { objectName: "mixerApart"; text: root.mixerApart ? "Andocken":"Ablösen"; hint: root.mixerApart ? "Zurück ins Hauptfenster":"In ein eigenes Fenster, etwa auf einen zweiten Bildschirm"; onClicked: root.mixerApart=!root.mixerApart }
             Tool { text: "Anzeige zurücksetzen"; hint: "Übersteuerung und Spitzen löschen"; enabled: root.levels.length>0; onClicked: root.clearLevels() }
             Tool { text: "×"; hint: "Mischer schließen (/mischer)"; onClicked: root.mixerOpen=false }
         }
@@ -7244,6 +7294,27 @@ Window {
             x: parent.width-width; y: 32
             Rectangle { width: 1; height: parent.height; color: root.separator }
         }
+        }
+    }
+    Window {
+        id: mixerWindow
+        objectName: "mixerWindow"
+        title: "Mischer — "+root.name
+        transientParent: null
+        width: 960; height: 290
+        minimumWidth: 420; minimumHeight: 290; maximumHeight: 290
+        color: root.surface
+        visible: root.visible && root.mixerApart && root.mixerOpen && !root.proof
+        onVisibleChanged: if(visible)root.seatMixer()
+        // Was das Fenster selbst verschiebt, merkt sich der Mischer.
+        function keep() { if(visible && active)root.mixerSpot=[x,y] }
+        onXChanged: keep()
+        onYChanged: keep()
+        onClosing: function(close) { close.accepted=false; root.mixerOpen=false }
+        Shortcut { sequences: [StandardKey.Close,"Esc"]; onActivated: root.mixerOpen=false }
+        Shortcut { sequence: "Space"; onActivated: root.play(false) }
+        Shortcut { sequences: [StandardKey.Undo]; onActivated: root.send({op:"undo"}) }
+        Shortcut { sequences: [StandardKey.Redo]; onActivated: root.send({op:"redo"}) }
     }
     component Pad: AbstractButton {
         id: padButton
@@ -7398,7 +7469,7 @@ Window {
     Popup {
         id: settingsDialog
         objectName: "settingsDialog"
-        width: 560; height: 504
+        width: 560; height: 546
         x: Math.round((root.width-width)/2); y: Math.min(112,(root.height-height)/2)
         focus: true; modal: true; padding: 16
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -7410,6 +7481,7 @@ Window {
             Repeater {
                 model: [
                     {key:"scheme",name:"Farbschema",all:[["Hell","light"],["Dunkel","dark"],["System","system"]]},
+                    {key:"contrast",name:"Kontrast",all:[["normal","normal"],["hoch","strong"],["System","system"]]},
                     {key:"whitePaper",name:"Papier im Dunkeln",all:[["dunkel",false],["weiß",true]]},
                     {key:"english",name:"Notennamen",all:[["H und B",false],["B und B♭",true]]},
                     {key:"preview",name:"Ton bei Eingabe und Klick",all:[["an",true],["aus",false]]},

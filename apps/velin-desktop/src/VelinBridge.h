@@ -84,7 +84,11 @@ class VelinBridge final : public QObject {
     /// Färbt Gewähltes auf dem Blatt, siehe ScorePage::choose.
     Q_INVOKABLE void choose(const QVariantList& notes, const QStringList& parts, QPointF by,
                             bool pulse);
-    Q_INVOKABLE QColor tint(bool dark) const;
+    Q_INVOKABLE QColor tint(bool dark, bool contrast = false) const;
+    /// Wunsch des Systems nach mehr Kontrast.
+    Q_INVOKABLE bool systemContrast() const;
+    /// Zeigt Gewähltes mit Rahmen statt Schein.
+    Q_INVOKABLE void frameChoice(bool on);
     /// Ein fühlbarer Rastschritt des Trackpads.
     Q_INVOKABLE void tick() const;
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);

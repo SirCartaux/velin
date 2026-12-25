@@ -69,7 +69,9 @@ class ScorePage final : public QQuickPaintedItem {
     /// `by` rückt die Farbe beim Ziehen, `pulse` lässt den Schein atmen.
     void choose(const QVariantList& notes, const QStringList& parts, QPointF by, bool pulse);
     /// Farbe alles Gewählten auf hellem und dunklem Papier.
-    [[nodiscard]] static QColor tint(bool dark);
+    [[nodiscard]] static QColor tint(bool dark, bool contrast = false);
+    /// Für hohen Kontrast: Rahmen um alles Gewählte statt eines Scheins.
+    void frameChoice(bool on);
 
   private:
     /// Malt den Ausschnitt neu, mitten im Zoomen grob und mit mehr Umgebung.
@@ -249,6 +251,7 @@ class ScorePage final : public QQuickPaintedItem {
     bool m_liftVisible = true;
     QString m_title, m_author;
     bool m_dark = false;
+    bool m_framed = false;
     /// Notenbilder je Takt und Zeile, nur für Umrisse des Gewählten.
     QList<QJsonObject> m_plans;
     struct Choice {
