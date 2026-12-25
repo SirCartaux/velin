@@ -243,17 +243,18 @@ function matches(list, text) {
     const words = text.trim().toLowerCase().split(/\s+/).filter(w => w)
     if (!words.length)
         return []
-    const full = a => (a.name + " " + a.group + " " + a.go).toLowerCase()
+    // Gefunden wird in beiden Sprachen.
+    const full = a => [a.name, qsTr(a.name), a.group, qsTr(a.group), a.go].join(" ").toLowerCase()
     const found = list.filter(a => words.every(w => full(a).includes(w)))
     // Wer mit dem Gesuchten beginnt, steht oben.
-    const rank = a => a.name.toLowerCase().startsWith(words[0]) ? 0 : 1
+    const rank = a => [a.name, qsTr(a.name)].some(n => n.toLowerCase().startsWith(words[0])) ? 0 : 1
     return found.map((a, i) => [rank(a), i, a]).sort((l, r) => l[0] - r[0] || l[1] - r[1]).map(a => a[2])
 }
 
 // Werkzeuge, die sich aus den Leisten nehmen lassen.
 const optional = ["rest", "flat", "dot", "doubleDot", "tie", "group3", "meter", "key", "transpose", "erase", "export", "record", "click", "preview", "animation", "theme", "mixer", "ensemble", "about"]
 const toolNames = { flat: "Vorzeichen", group3: "Teilungen", click: "Übetempo und Metronom", preview: "Vorhören", about: "Titel" }
-function toolName(id) { return toolNames[id] || byId[id].name }
+function toolName(id) { return qsTr(toolNames[id] || byId[id].name) }
 
 // Mitgelieferte Arbeitsbereiche.
 const spaces = [
@@ -294,7 +295,88 @@ const help = [
 function article(id) { return help.find(h => h.id === id) || help[0] }
 function helpFor(text) {
     const words = text.trim().toLowerCase().split(/\s+/).filter(w => w)
-    return help.filter(h => words.every(w => (h.title + " " + h.words + " " + h.text.join(" ")).toLowerCase().includes(w)))
+    return help.filter(h => words.every(w => [h.title, h.words].concat(h.text).map(t => t + " " + qsTr(t)).join(" ").toLowerCase().includes(w)))
 }
 // Artikel zu einem gewählten Zeichen.
 const topics = { slur: "boegen", dynamic: "dynamik", hairpin: "dynamik", tempo: "tempo", gradual: "tempo", fermata: "tempo", lyric: "text", text: "text", expression: "text", score: "text", mark: "text", chord: "akkorde", switch: "klang", volta: "form", segno: "form", coda: "form", jump: "form", place: "form", meter: "takte", key: "tonart", clef: "tonart", turn: "tonart" }
+
+// Englische Befehle und ihr deutscher Wortlaut. Es gilt immer der längste
+// Anfang, alles dahinter bleibt stehen. Deutsche Befehle gehen weiterhin.
+const phrases = `
+mixer undock=mischer ablösen|mixer dock=mischer andocken|mixer window=mischer fenster|mixer=mischer
+change instrument=instrumentwechsel|instrument change=instrumentwechsel|instruments=besetzung
+tuning=stimmung|staff lines=notenlinien|tablature=tabulatur|shapes=griffe|shape=griff|chord diagrams=griffe|chord diagram=griff
+no shapes=ohne griffe|no shape=ohne griff|chord overview=griffübersicht|no chord overview=ohne griffübersicht
+strings=saiten|capo=kapodaster|snippet=ausschnitt|help=hilfe|cancel=abbrechen
+view scrolls=bild folgt|view follows=bild folgt|view jumps=bild springt|view stays=bild bleibt|view off=bild aus
+palettes=paletten|keys=tasten|shortcuts=tasten|tools=werkzeuge|toolbar=werkzeugleiste
+workspace save=arbeitsbereich sichern|workspace delete=arbeitsbereich löschen|workspace=arbeitsbereich
+range=ambitus|clean up=bereinigen|overview=übersicht|page overview=übersicht|timeline=zeitachse|window=fenster
+share=teilen|extensions=erweiterungen|transcribe=abhören|piano=klavier|preferences=einstellungen|settings=einstellungen|kit=set
+clef treble 8 below=schlüssel violin 8 tiefer|clef treble 8 above=schlüssel violin 8 höher|clef bass 8 below=schlüssel bass 8 tiefer
+clef treble=schlüssel violin|clef alto=schlüssel alt|clef percussion=schlüssel schlagzeug|clef soprano=schlüssel sopran|clef=schlüssel
+new system=neue zeile|system break=neue zeile|new page=neue seite|page break=neue seite|lock systems=zeilen festhalten|release breaks=umbrüche freigeben
+picture=bild|frame=rahmen|text block end=textblock ende|text block=textblock|gap=lücke|movement end=satz ende|movement=satz
+print preview=druckprobe|print=drucken|running heads=kolumnentitel|running head=kolumnentitel|spacing=abstände
+space before=raum vor|space above=raum über|measure width=taktbreite|staff size=notengröße|margin=rand|paper=papier
+select chord=akkord wählen|select similar=ähnliche|similar=ähnliche|align=ausrichten|select all=alles wählen|filter off=filter aus
+details=angaben|about=angaben|parts=stimmen|template=vorlage|style=stil|versions=fassungen|page setup=seite einrichten
+focus=fokus|continuous=fortlaufend|flowing=fließend|pages stacked=seiten untereinander|pages side by side=seiten nebeneinander|spreads=doppelseiten
+properties=eigenschaften|full screen=vollbild|zoom width=zoom breite|zoom page=zoom seite|zoom spread=zoom doppelseite
+split measure=takt teilen|join measures=takte verbinden|measure length off=taktlänge aus|measure length=taktlänge
+save project folder=projektordner sichern|open project folder=projektordner öffnen|no pickup=ohne auftakt|pickup=auftakt
+barline final=taktstrich end|barline invisible=taktstrich none|barline=taktstrich
+respell flat=umschreiben be|respell sharp=umschreiben kreuz|respell=umschreiben|swap voices=stimmen|swap=tauschen|remove time=zeit entfernen|where=wo
+measure repeat off=faulenzer aus|measure repeat=faulenzer|split rest=pause teilen|mensural heads=mensurale köpfe
+loop off=schleife aus|loop=schleife|click off=klick aus|click=klick|metronome off=metronom aus|metronome=metronom|count-in off=einzähler aus|count-in=einzähler
+record pulse=aufnahme puls|record click=aufnahme klick|record count-in=aufnahme vorzähler|record grid=aufnahme raster|record=aufnahme
+target=ziel|go to=weiter bei|jump to=springe zu|repeat=wiederholung|ending=klammer|to coda=zur coda|no form=ohne form
+symbols=symbole|line none=linie ohne|line=linie|arrow=pfeil|no line=ohne linie
+lyrics for lilypond=liedtext lilypond|lyrics lilypond=liedtext lilypond|lyrics=liedtext|chords hear=akkorde hören|chords mute=akkorde stumm|chords write out=akkorde ausschreiben
+chord bracket=akkordklammer|chord=akkord|for all=alle|expression=ausdruck|mark=marke|rehearsal mark=marke|analysis=analyse|figured bass=generalbass
+restore=wiederherstellen|backup=sicherung|transpose=transponieren|interval=intervall|voice=stimme|explode=verteilen|reduce=zusammenfassen
+score=partitur|sounding=klingend|written=geschrieben|part=auszug
+duplet=duole|triplet=triole|quadruplet=quartole|quintuplet=quintole|sextuplet=sextole|septuplet=septole|nonuplet=nonole
+only pitch up=ton allein höher|only pitch down=ton allein tiefer|tie=haltebogen|slur=bogen|key=tonart|no key signature=ohne vorzeichnung
+hide=ausblenden|unhide=einblenden|flip head=kopf spiegeln|reset look=notenbild zurücksetzen|pitch colors=tonklassen|slashes=schrägstriche|rhythm=rhythmus|no slashes=ohne schrägstriche
+stem longer=hals länger|stem shorter=hals kürzer|stem auto=hals auto|stem up=hals auf|stem down=hals ab|stem none=hals ohne|stem=hals
+feather open=fächer auf|feather closed=fächer zu|feather off=fächer aus
+beam rising=balken steigend|beam falling=balken fallend|beam flat=balken waagerecht|beam slope auto=balkenneigung automatisch|beam auto=balken auto|beam break=balken trennen|beam join=balken verbinden|beam inner=balken innen|beam=balken
+staff below=zeile darunter|staff above=zeile darüber|own staff=eigene zeile
+head none=kopf ohne|head=kopf|accidental auto=vorzeichen auto|accidental show=vorzeichen zeigen|accidental bracket=vorzeichen klammer|accidental off=vorzeichen aus|accidental=vorzeichen
+color none=farbe ohne|color=farbe
+double=doppelt|halve=halb|retrograde=krebs|invert in key=spiegeln tonart|invert=spiegeln|sustain=halten|until next note=bis folgeton|beats=zählzeiten
+second above=sekunde darüber|third above=terz darüber|fourth above=quarte darüber|fifth above=quinte darüber|sixth above=sexte darüber|seventh above=septime darüber|octave above=oktave darüber|ninth above=none darüber|tenth above=dezime darüber
+second below=sekunde darunter|third below=terz darunter|fourth below=quarte darunter|fifth below=quinte darunter|sixth below=sexte darunter|seventh below=septime darunter|octave below=oktave darunter|ninth below=none darunter|tenth below=dezime darunter
+second=sekunde|third=terz|fourth=quarte|fifth=quinte|sixth=sexte|seventh=septime|octave=oktave|ninth=none|tenth=dezime
+page=seite|no tempo=ohne tempo|fermata=fermate|no fermata=ohne fermate|no pedal=ohne pedal|pedal change=pedalwechsel|no octave=ohne oktave
+pedals diagram=pedale diagramm|pedals text=pedale text|no pedals=ohne pedale
+parentheses=einklammern|sticking=handsatz|pluck=zupfen|string=saite
+no bend=ohne bend|no harmonic=ohne flageolett|natural harmonic=flageolett natürlich|artificial harmonic=flageolett künstlich|no dive=ohne dive|barre=barré
+arpeggio up=arpeggio auf|arpeggio down=arpeggio ab|arpeggio both=arpeggio beide|no arpeggio=ohne arpeggio|two-note tremolo=wechseltremolo|no tremolo=ohne tremolo
+no grace=ohne vorschlag|accent=akzent|down-bow=abstrich|up-bow=aufstrich|breath=atem|caesura=zäsur|trill=triller|short trill=praller|turn=doppelschlag`
+    .trim().split(/[|\n]/).map(p => p.split("=")).sort((a, b) => b[0].length - a[0].length)
+// Englische Tonnamen, etwa f# und bb, werden zu fis und b.
+function tones(text) {
+    return text.replace(/(^|[\s+,(])([a-g])(##|#|♯|bb|b|♭)?(?=$|[\s+,)\d])/gi, (whole, before, letter, sign) => {
+        const own = letter.toLowerCase(), by = { "#": "is", "♯": "is", "##": "isis", "b": "es", "♭": "es", "bb": "eses" }[(sign || "").toLowerCase()] || ""
+        if (own === "b") return before + (by === "es" ? "b" : by === "eses" ? "heses" : "h" + by)
+        return before + (by.startsWith("es") && (own === "a" || own === "e") ? own + by.slice(1) : own + by)
+    })
+}
+function german(text) {
+    const plain = text.trim(), low = plain.toLowerCase()
+    const bars = /^measures? +(\d+)(?: *(?:-|–|to) *(\d+))?$/.exec(low)
+    if (bars) return "takt" + (bars[2] ? "e " + bars[1] + "-" + bars[2] : " " + bars[1])
+    const key = /^(?:key +)?([a-g])(?: ?(sharp|flat|#|♯|b|♭))?[ -]+(harmonic minor|melodic minor|major|minor|ionian|dorian|phrygian|lydian|mixolydian|aeolian|locrian)$/.exec(low)
+    if (key) {
+        const kinds = { major: "-dur", minor: "-moll", "harmonic minor": "-moll harmonisch", "melodic minor": "-moll melodisch", aeolian: " äolisch", locrian: " lokrisch" }
+        const sign = !key[2] ? "" : /sharp|#|♯/.test(key[2]) ? "#" : "b"
+        return "tonart " + tones(key[1] + sign) + (kinds[key[3]] || " " + key[3].replace(/ian$/, "isch"))
+    }
+    const pitched = /^(long grace|grace notes?|grace|pedals|no accidentals|accidentals)(?: +(.+))?$/.exec(low)
+    if (pitched && !/^(diagram|text)$/.test(pitched[2] || ""))
+        return { "long grace": "vorschlag lang", pedals: "pedale", accidentals: "vorzeichen", "no accidentals": "ohne vorzeichnung" }[pitched[1]] || "vorschlag" + (pitched[2] ? " " + tones(pitched[2]) : "")
+    const own = phrases.find(p => low === p[0] || low.startsWith(p[0] + " "))
+    return own ? own[1] + plain.slice(own[0].length) : plain
+}

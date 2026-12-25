@@ -40,20 +40,20 @@ pub(super) fn apply(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
     }
     if bar == 0 {
         if part.profile_id == new.id {
-            return Err(format!("{} spielt hier schon.", new.name).into());
+            return Err(format!("{} spielt hier schon.", new.names().0).into());
         }
         // Am Anfang tauscht das ganze Stück sein Instrument.
         return write(session, index, "Instrument tauschen", |part, tracks| {
             let old = profile(&part.profile_id);
             new.id.clone_into(&mut part.profile_id);
-            if old.is_none_or(|o| o.name == part.long_name) {
+            if old.is_none_or(|o| o.goes_by(&part.long_name)) {
                 for track in tracks {
                     if Some(track.id()) == part.sound_channel && track.name == part.long_name {
-                        new.name.clone_into(&mut track.name);
+                        new.names().0.clone_into(&mut track.name);
                     }
                 }
-                new.name.clone_into(&mut part.long_name);
-                new.short.clone_into(&mut part.short_name);
+                new.names().0.clone_into(&mut part.long_name);
+                new.names().1.clone_into(&mut part.short_name);
             }
             part.transposition = transposition(new);
             part.strings = None;
@@ -78,7 +78,7 @@ pub(super) fn apply(session: &mut DocumentSession, wish: &Wish) -> Result<()> {
     if own.is_none() && playing == new.id
         || own.is_some_and(|i| part.change_lane[i].profile_id == new.id)
     {
-        return Err(format!("{} spielt hier schon.", new.name).into());
+        return Err(format!("{} spielt hier schon.", new.names().0).into());
     }
     let start = TimeAnchor::measure_start(score.measures[bar].id());
     let mut change = InstrumentChange::new(id()?, start, new.id);

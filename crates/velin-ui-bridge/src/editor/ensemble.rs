@@ -93,13 +93,8 @@ pub(super) fn ranges(profile: &Profile) -> Result<PlayingRange> {
 fn build(profile: &Profile, score: &Score) -> Result<(Instrument, MixerTrack)> {
     let (steps, semitones) = profile.transposition;
     let transposition = Transposition::new(steps, semitones);
-    let mut part = Instrument::new(
-        id()?,
-        profile.id,
-        profile.name,
-        profile.short,
-        transposition,
-    );
+    let (name, short) = profile.names();
+    let mut part = Instrument::new(id()?, profile.id, name, short, transposition);
     part.kit = kit::fresh(profile)?;
     part.playing_range = Some(ranges(profile)?);
     let channel = id()?;
@@ -124,7 +119,7 @@ fn build(profile: &Profile, score: &Score) -> Result<(Instrument, MixerTrack)> {
         staff.measures = bars.map(|m| StaffMeasure::empty(m.id())).collect();
         part.staves.push(staff);
     }
-    Ok((part, MixerTrack::new(channel, profile.name, target)))
+    Ok((part, MixerTrack::new(channel, name, target)))
 }
 /// Zeile, aus der eine Zeile ihre Noten nimmt, sonst sie selbst.
 pub(super) fn source(score: &Score, line: usize) -> usize {
@@ -522,7 +517,7 @@ pub(super) fn silent(
 pub(super) fn catalog(text: &str) -> Value {
     let found: Vec<_> = search(text)
         .into_iter()
-        .map(|p| json!({"id":p.id,"name":p.name}))
+        .map(|p| json!({"id":p.id,"name":p.names().0}))
         .collect();
     let templates: Vec<_> = TEMPLATES
         .iter()
@@ -883,6 +878,42 @@ mod tests {
             names(&state),
             ["Violine I", "Violine II", "Viola", "Violoncello"]
         );
+    }
+    /// MS-319: Neue Zeilen tragen Namen in der gewählten Sprache, gefunden wird
+    /// in beiden, und vorhandene Namen bleiben stehen.
+    #[test]
+    fn names_follow_the_language() {
+        let (mut e, _) = create(&["violin", "piano"]);
+        ok(
+            &mut e,
+            &json!({"op":"prefer","english":true,"speak":true,"delay":500}),
+        );
+        let state = ok(
+            &mut e,
+            &json!({"op":"ensemble","action":"add","profile":"flute"}),
+        );
+        assert!(names(&state).contains(&"Flute"));
+        assert!(names(&state).contains(&"Klavier"));
+        for word in ["Geige", "Violine", "violin"] {
+            assert_eq!(catalog(word)["found"][0]["name"], "Violin");
+        }
+        for (text, wanted) in [
+            ("Eb major", "Es-Dur"),
+            ("f# minor", "fis-Moll"),
+            ("B♭ major", "B-Dur"),
+            ("b minor", "h-Moll"),
+            ("D dorian", "D dorisch"),
+            ("C sharp minor", "cis-Moll"),
+        ] {
+            let own =
+                json!({"op":"key","text":text,"first":0,"last":0,"notes":"keep","preview":true});
+            assert_eq!(ok(&mut e, &own)["name"], wanted);
+        }
+        ok(
+            &mut e,
+            &json!({"op":"prefer","english":false,"speak":false,"delay":500}),
+        );
+        assert_eq!(catalog("violin")["found"][0]["name"], "Violine");
     }
     /// MS-063: Noten, Taktwechsel und Kanäle folgen ihrem Instrument.
     #[test]

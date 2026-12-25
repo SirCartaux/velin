@@ -31,6 +31,8 @@ class VelinBridge final : public QObject {
     Q_PROPERTY(int abiVersion READ abiVersion CONSTANT)
     Q_PROPERTY(QString applicationName READ applicationName CONSTANT)
     Q_PROPERTY(bool debugBuild READ debugBuild CONSTANT)
+    /// Sprache der Oberfläche, "de" oder "en", gemeinsam für alle Fenster.
+    Q_PROPERTY(QString language READ language WRITE speak NOTIFY languageChanged)
 
   public:
     explicit VelinBridge(QObject* parent = nullptr);
@@ -63,6 +65,10 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE void viewport(const QRectF& view, qreal unit, const QSizeF& endless,
                               int across = 1);
     /// Grundeinstellungen des Programms, leer ohne enableSettings.
+    QString language() const;
+    void speak(const QString& language);
+    /// Hält die Texte dieses Fensters bei jedem Sprachwechsel aktuell.
+    Q_INVOKABLE void follow(QObject* window);
     Q_INVOKABLE QVariantMap settings() const;
     Q_INVOKABLE void remember(const QVariantMap& values);
     /// Tastenfolge eines Tastendrucks, für das Speichern oder zum Lesen.
@@ -173,6 +179,7 @@ class VelinBridge final : public QObject {
     [[nodiscard]] bool debugBuild() const;
 
   signals:
+    void languageChanged();
     void waveFinished(const QString& result);
     void audioExported(const QString& message);
     void heard(const QString& melody);

@@ -3,6 +3,7 @@
 #include "Batch.h"
 #include "Listen.h"
 #include "PianoOutput.h"
+#include "Tongue.h"
 #include "VelinBridge.h"
 #include "Works.h"
 #include "film_reader.h"
@@ -129,6 +130,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void preparesASharedCopy();
     void followsMachineControl();
     void exchangesMei();
+    void speaksEnglish();
+    void namesEveryTextInEnglish();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -9866,6 +9869,160 @@ void QtBridgeIntegrationTest::exchangesMei() {
     };
     QCOMPARE(content(other).count("<step>"), 4);
     QCOMPARE(content(last), content(other));
+}
+void QtBridgeIntegrationTest::speaksEnglish() {
+    const auto back = qScopeGuard([] { Tongue::shared().speak(QStringLiteral("de")); });
+    Bench bench;
+    bench.send({{"op", "create"}, {"count", 4}, {"meter", "4/4"}, {"title", "Abendlied"}});
+    for (int i = 0; i < 4; ++i)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", i * 5040}, {"pitch", 7 + i}, {"length", -2}});
+    bench.send({{"op", "lyrics"}, {"staff", 0}, {"voice", 0}, {"slot", 0}, {"text", "Der Mond"}});
+    QVERIFY(bench.open());
+    const auto text = [&](const char* name) {
+        const auto* item = bench.item(QString::fromUtf8(name));
+        return item ? item->property("text").toString() : QString();
+    };
+    const auto run = [&](const char* command) {
+        bench.window->setProperty("warning", QString());
+        QMetaObject::invokeMethod(bench.window, "command",
+                                  Q_ARG(QVariant, QString::fromUtf8(command)));
+        return bench.window->property("warning").toString();
+    };
+    QCOMPARE(text("keyButton"), QStringLiteral("C-Dur"));
+    bench.window->setProperty("language", QStringLiteral("en"));
+    QCOMPARE(text("keyButton"), QStringLiteral("C major"));
+    QCOMPARE(bench.window->property("english").toBool(), true);
+    // Englische und deutsche Befehle gehen, eigene Wörter bleiben stehen.
+    QCOMPARE(run("key Eb major"), QString());
+    QCOMPARE(run("text Zur Ruhe"), QString());
+    QCOMPARE(run("barline double"), QString());
+    QCOMPARE(run("taktstrich gestrichelt"), QString());
+    QCOMPARE(run("stem down"), QString());
+    QCOMPARE(run("grace c# d"), QString());
+    QCOMPARE(run("nonsense"), QStringLiteral("Unbekannter Befehl. Beispiele sind mf, rit 90 und "
+                                             "fermate 150%."));
+    QTRY_VERIFY(!text("statusText").isEmpty());
+    QCOMPARE(text("statusText"),
+             QStringLiteral("Unknown command. Examples are mf, rit 90 and fermata 150%."));
+    const auto marks = bench.window->property("stateData").value<QJSValue>().property("marks");
+    QStringList words;
+    for (quint32 i = 0; i < marks.property("length").toUInt(); ++i)
+        for (const auto* name : {"text", "value"})
+            words += marks.property(i).property(QString::fromUtf8(name)).toString();
+    QVERIFY(words.contains(QStringLiteral("Zur Ruhe")));
+    QVERIFY(words.contains(QStringLiteral("Der")));
+    QCOMPARE(bench.window->property("stateData").value<QJSValue>().property("title").toString(),
+             QStringLiteral("Abendlied"));
+    // Die Suche findet Namen in beiden Sprachen.
+    for (const auto* word : {"octave up", "oktave höher"}) {
+        QVariant found;
+        QMetaObject::invokeMethod(bench.window, "lookUp", Q_RETURN_ARG(QVariant, found),
+                                  Q_ARG(QVariant, QString::fromUtf8(word)));
+        QVERIFY2(!found.toList().isEmpty(), word);
+    }
+    // Kein Fenster und keine Leiste behält deutsche Texte.
+    const auto prefix = qEnvironmentVariable("VELIN_PREVIEW");
+    static const QRegularExpression german(
+        QStringLiteral("[äöüßÄÖÜ„]|\\b(und|der|die|das|nicht|ist|mit|für|ohne|Takt|Takte|Zeile|"
+                       "Noten|Seite|Datei)\\b"));
+    const QStringList kept{QStringLiteral("Der"), QStringLiteral("Zur Ruhe"),
+                           QStringLiteral("Klavier"), QStringLiteral("Deutsch")};
+    QStringList left;
+    const auto audit = [&](const QString& where) {
+        const std::function<void(const QQuickItem*)> visit = [&](const QQuickItem* item) {
+            if (!item->isVisible())
+                return;
+            for (const auto* name : {"text", "hint"}) {
+                const auto own = item->property(name).toString();
+                const auto wanted = Tongue::shared().english(own);
+                // Auch ein Wort, das die Liste kennt, darf nicht deutsch dastehen.
+                if ((own.contains(german) || (!wanted.isEmpty() && wanted != own)) &&
+                    !kept.contains(own))
+                    left += where + QStringLiteral(": ") + own;
+            }
+            for (const auto* child : item->childItems())
+                visit(child);
+        };
+        visit(bench.window->contentItem());
+        if (!prefix.isEmpty())
+            QVERIFY(bench.window->grabWindow().save(prefix + QStringLiteral("-%1.png").arg(where)));
+    };
+    for (const auto* panel : {"propertiesOpen", "mixerOpen", "palettesOpen", "timeOpen"})
+        bench.window->setProperty(panel, true);
+    for (const auto* kind : {"equalizer", "compressor", "echo"})
+        QMetaObject::invokeMethod(bench.window, "addEffect",
+                                  Q_ARG(QVariant, QString::fromUtf8(kind)));
+    bench.window->setProperty("warning", QString());
+    QTest::qWait(300);
+    audit(QStringLiteral("window"));
+    int opened = 0;
+    for (auto* popup : bench.window->findChildren<QObject*>()) {
+        const auto name = popup->objectName();
+        // Das Set braucht eine Schlagzeugzeile.
+        if (name == QStringLiteral("kitDialog"))
+            continue;
+        if (!name.endsWith(QStringLiteral("Dialog")) && !name.endsWith(QStringLiteral("Panel")) &&
+            !name.endsWith(QStringLiteral("Menu")))
+            continue;
+        if (popup->metaObject()->indexOfMethod("open()") < 0 ||
+            popup->metaObject()->indexOfProperty("contentItem") < 0)
+            continue;
+        QMetaObject::invokeMethod(popup, "open");
+        if (!QTest::qWaitFor([&] { return popup->property("opened").toBool(); }, 1000))
+            continue;
+        ++opened;
+        audit(name);
+        QMetaObject::invokeMethod(popup, "close");
+        (void)QTest::qWaitFor([&] { return !popup->property("visible").toBool(); }, 1000);
+    }
+    QVERIFY(opened > 15);
+    left.removeDuplicates();
+    QVERIFY2(left.isEmpty(), qPrintable(left.join(QLatin1Char('\n'))));
+    bench.window->setProperty("language", QStringLiteral("de"));
+    QVERIFY(text("keyButton").endsWith(QStringLiteral("-Dur")));
+}
+void QtBridgeIntegrationTest::namesEveryTextInEnglish() {
+    const auto& tongue = Tongue::shared();
+    QVERIFY(!tongue.isEmpty());
+    const auto read = [](const char* name) {
+        QFile file(QStringLiteral(VELIN_SOURCE_DIR "/apps/velin-desktop/qml/") +
+                   QString::fromUtf8(name));
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    };
+    static const QRegularExpression wrapped(
+        QStringLiteral("qsTr\\(\"((?:[^\"\\\\]|\\\\.)*)\"[,)]"));
+    static const QRegularExpression gap(QStringLiteral("%[1-9]"));
+    const auto gaps = [&](const QString& text) {
+        QStringList all;
+        for (auto it = gap.globalMatch(text); it.hasNext();)
+            all += it.next().captured();
+        all.sort();
+        return all;
+    };
+    QStringList missing;
+    int count = 0;
+    const auto look = [&](QString text) {
+        text.replace(QStringLiteral("\\n"), QStringLiteral("\n"));
+        const auto own = tongue.english(text);
+        if (own.isEmpty() || gaps(own) != gaps(text))
+            missing += text;
+        ++count;
+    };
+    for (auto it = wrapped.globalMatch(read("Main.qml")); it.hasNext();)
+        look(it.next().captured(1));
+    // Namen und Gruppen der Befehle stehen in Listen: Kennung, Name, Gruppe, Taste.
+    const auto acts = read("Acts.js");
+    static const QRegularExpression entry(
+        QStringLiteral("\\[\"[^\"]*\", \"([^\"]+)\", \"([^\"]+)\", \"[^\"]*\""));
+    for (auto it = entry.globalMatch(acts.left(acts.indexOf(QStringLiteral("const help"))));
+         it.hasNext();) {
+        const auto match = it.next();
+        look(match.captured(1));
+        look(match.captured(2));
+    }
+    QVERIFY(count > 1700);
+    QCOMPARE(missing, QStringList());
 }
 void QtBridgeIntegrationTest::filmsTheScore() {
 #ifdef Q_OS_MACOS

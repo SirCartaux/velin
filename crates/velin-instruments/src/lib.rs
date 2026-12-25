@@ -351,6 +351,74 @@ const DRUM_NAMES: [&str; 47] = [
     "Triangel gedämpft",
     "Triangel offen",
 ];
+/// Englische Namen, wo sie vom deutschen abweichen.
+#[rustfmt::skip]
+const ENGLISH: &[(&str, &str, &str)] = &[
+    ("piccolo", "Piccolo", "Picc."),
+    ("flute", "Flute", "Fl."),
+    ("alto-flute", "Alto Flute", "A. Fl."),
+    ("soprano-recorder", "Soprano Recorder", "S. Rec."),
+    ("alto-recorder", "Alto Recorder", "A. Rec."),
+    ("english-horn", "English Horn", "E. Hn."),
+    ("eb-clarinet", "E♭ Clarinet", "E♭ Cl."),
+    ("bb-clarinet", "B♭ Clarinet", "B♭ Cl."),
+    ("a-clarinet", "A Clarinet", "A Cl."),
+    ("bb-bass-clarinet", "Bass Clarinet", "B. Cl."),
+    ("soprano-saxophone", "Soprano Saxophone", "S. Sax."),
+    ("alto-saxophone", "Alto Saxophone", "A. Sax."),
+    ("tenor-saxophone", "Tenor Saxophone", "T. Sax."),
+    ("baritone-saxophone", "Baritone Saxophone", "Bar. Sax."),
+    ("bassoon", "Bassoon", "Bsn."),
+    ("contrabassoon", "Contrabassoon", "Cbsn."),
+    ("horn", "Horn in F", "Hn."),
+    ("bb-trumpet", "B♭ Trumpet", "B♭ Tpt."),
+    ("c-trumpet", "C Trumpet", "C Tpt."),
+    ("flugelhorn", "Flugelhorn", "Flghn."),
+    ("trombone", "Trombone", "Tbn."),
+    ("bass-trombone", "Bass Trombone", "B. Tbn."),
+    ("tuba", "Tuba", "Tba."),
+    ("xylophone", "Xylophone", "Xyl."),
+    ("vibraphone", "Vibraphone", "Vib."),
+    ("drumset", "Drum Set", "Dr."),
+    ("harp", "Harp", "Hp."),
+    ("guitar-nylon", "Classical Guitar", "Gtr."),
+    ("guitar-steel", "Acoustic Guitar", "Gtr."),
+    ("electric-guitar", "Electric Guitar", "E. Gtr."),
+    ("bass-guitar", "Bass Guitar", "Bass"),
+    ("piano", "Piano", "Pno."),
+    ("harpsichord", "Harpsichord", "Hpsd."),
+    ("accordion", "Accordion", "Acc."),
+    ("electric-piano", "Electric Piano", "E. Pno."),
+    ("pipe-organ", "Organ", "Org."),
+    ("voice", "Voice", "V."),
+    ("soprano", "Soprano", "S."),
+    ("alto", "Alto", "A."),
+    ("baritone", "Baritone", "Bar."),
+    ("violin", "Violin", "Vln."),
+    ("violoncello", "Violoncello", "Vc."),
+    ("contrabass", "Contrabass", "Cb."),
+];
+thread_local! {
+    static SPEAK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Neue Zeilen dieses Fadens tragen englische statt deutscher Namen.
+pub fn speak_english(on: bool) {
+    SPEAK.set(on);
+}
+impl Profile {
+    /// Name und Kurzname in der gewählten Sprache.
+    #[must_use]
+    pub fn names(&self) -> (&'static str, &'static str) {
+        let own = SPEAK.get().then(|| ENGLISH.iter().find(|e| e.0 == self.id));
+        own.flatten()
+            .map_or((self.name, self.short), |e| (e.1, e.2))
+    }
+    /// Ob ein Name noch der übliche dieses Instruments ist, in beiden Sprachen.
+    #[must_use]
+    pub fn goes_by(&self, name: &str) -> bool {
+        self.name == name || ENGLISH.iter().any(|e| e.0 == self.id && e.1 == name)
+    }
+}
 /// Deutscher Name eines Schlagklangs nach General MIDI.
 #[must_use]
 pub fn drum_name(key: u8) -> &'static str {

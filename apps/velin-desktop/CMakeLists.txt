@@ -12,6 +12,7 @@ add_library(velin_qt_bridge STATIC
     src/Listen.h
     src/VelinBridge.cpp
     src/VelinBridge.h
+    src/Tongue.cpp
     src/Works.cpp
     src/Works.h
     src/Halo.cpp
@@ -36,6 +37,12 @@ target_link_libraries(velin_qt_bridge
 velin_enable_warnings(velin_qt_bridge)
 add_dependencies(velin_qt_bridge velin_rust_ui_bridge_build)
 set_target_properties(velin_qt_bridge PROPERTIES AUTOMOC ON)
+# Die Wortliste liegt beim Programm und bei den Tests.
+qt_add_resources(velin_qt_bridge "velin_tongues"
+    PREFIX "/sprachen"
+    BASE "${CMAKE_CURRENT_SOURCE_DIR}/qml"
+    FILES "${CMAKE_CURRENT_SOURCE_DIR}/qml/english.tsv"
+)
 
 qt_add_executable(velin_desktop
     src/main.cpp

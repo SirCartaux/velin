@@ -358,6 +358,9 @@ enum Request {
     /// Voreinstellungen, die der Kern kennen muss.
     Prefer {
         english: bool,
+        /// Englische Namen für neue Instrumente.
+        #[serde(default)]
+        speak: bool,
         /// Längste Zeit bis zur Sicherung in Millisekunden.
         delay: u64,
     },
@@ -1088,8 +1091,13 @@ impl Editor {
             }
             Request::Forget { id } => self.forget(&id)?,
             Request::Backup => self.backup_state(),
-            Request::Prefer { english, delay } => {
+            Request::Prefer {
+                english,
+                speak,
+                delay,
+            } => {
                 velin_notation::use_english_names(english);
+                velin_instruments::speak_english(speak);
                 self.save_within(delay);
                 json!({})
             }

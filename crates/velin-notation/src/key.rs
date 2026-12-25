@@ -192,7 +192,40 @@ pub fn german_key_name(signature: &KeySignature) -> String {
     }
 }
 
-/// Liest einen deutschen Tonartnamen. Groß- und Kleinschreibung sowie
+/// Englische Namen wie `e♭ major` oder `f sharp minor`. Das Wort für das
+/// Geschlecht entscheidet, `b major` ist darum H-Dur.
+fn parse_english(text: &str) -> Option<KeySignature> {
+    const KINDS: [(&str, KeyMode); 11] = [
+        ("harmonic minor", KeyMode::HarmonicMinor),
+        ("melodic minor", KeyMode::MelodicMinor),
+        ("major", KeyMode::Major),
+        ("minor", KeyMode::NaturalMinor),
+        ("ionian", KeyMode::Ionian),
+        ("dorian", KeyMode::Dorian),
+        ("phrygian", KeyMode::Phrygian),
+        ("mixolydian", KeyMode::Mixolydian),
+        ("lydian", KeyMode::Lydian),
+        ("aeolian", KeyMode::Aeolian),
+        ("locrian", KeyMode::Locrian),
+    ];
+    let mut kinds = KINDS.iter();
+    let (tonic, mode) = kinds.find_map(|k| Some((text.strip_suffix(k.0)?.trim(), k.1)))?;
+    let mut rest = tonic.chars();
+    let step = STEPS["cdefgab".find(rest.next()?)?];
+    let alteration = match rest.as_str().trim() {
+        "" => 0,
+        "b" | "♭" | "flat" => -1,
+        "#" | "♯" | "sharp" => 1,
+        _ => return None,
+    };
+    Some(KeySignature::Key {
+        tonic: step,
+        tonic_alteration: Rational64::new(alteration, 1).ok()?,
+        mode,
+    })
+}
+
+/// Liest einen deutschen oder englischen Tonartnamen. Groß- und Kleinschreibung sowie
 /// Bindestriche sind frei, `B` ist die erniedrigte siebte Stufe.
 #[must_use]
 pub fn parse_german_key(input: &str) -> Option<KeySignature> {
@@ -207,6 +240,9 @@ pub fn parse_german_key(input: &str) -> Option<KeySignature> {
     }
     if let Some(custom) = parse_custom(&text) {
         return Some(custom);
+    }
+    if let Some(key) = parse_english(&text) {
+        return Some(key);
     }
     let (tonic, mode) = text.split_once(' ')?;
     let mode = match mode {

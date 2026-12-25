@@ -6,6 +6,7 @@
 #include "Printer.h"
 #include "ScorePage.h"
 #include "Share.h"
+#include "Tongue.h"
 #include "Touch.h"
 #include "Works.h"
 #include "velin/ui_bridge.h"
@@ -177,6 +178,21 @@ void VelinBridge::chooseMidi(const QString& device) {
 }
 void VelinBridge::enableSettings(const QString& file) {
     m_settings = std::make_unique<QSettings>(file, QSettings::IniFormat);
+}
+QString VelinBridge::language() const {
+    return Tongue::shared().language();
+}
+void VelinBridge::speak(const QString& language) {
+    Tongue::shared().speak(language);
+}
+void VelinBridge::follow(QObject* window) {
+    auto* engine = qmlEngine(window);
+    if (!engine)
+        return;
+    connect(&Tongue::shared(), &Tongue::changed, engine, &QQmlEngine::retranslate,
+            Qt::UniqueConnection);
+    connect(&Tongue::shared(), &Tongue::changed, this, &VelinBridge::languageChanged,
+            Qt::UniqueConnection);
 }
 QVariantMap VelinBridge::settings() const {
     const auto text =

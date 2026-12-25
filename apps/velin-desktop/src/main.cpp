@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Batch.h"
+#include "Tongue.h"
 #include "VelinBridge.h"
 #include "Works.h"
 #include "velin/ui_bridge.h"
 
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
+#include <QLocale>
 #include <QStandardPaths>
 #include <QStringList>
 #include <QTextStream>
@@ -86,6 +89,10 @@ int main(int argc, char* argv[]) {
                 qWarning("Vélin: Automatische Sicherung nicht verfügbar: %s",
                          qUtf8Printable(error));
         });
+    // Beim allerersten Start entscheidet das System, danach die Einstellung.
+    if (!smokeTest && !QFileInfo::exists(data("/Einstellungen.ini")) &&
+        QLocale::system().language() != QLocale::German)
+        Tongue::shared().speak(QStringLiteral("en"));
     if (!works.open()) {
         qCritical("Vélin: QML-Ressource Main.qml konnte nicht geladen werden.");
         return 2;

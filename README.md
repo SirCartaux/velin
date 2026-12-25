@@ -249,6 +249,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/teilen` | Legt einen neuen Ordner mit PDF, Vorschaubild, MusicXML, Werkangaben und auf Wunsch Ton (M4A) an. `Senden …` zeigt danach die Ziele des Systems, vorher verlässt nichts diesen Mac. |
 | Tempomenü, MIDI-Tastatur, `Maschinensteuerung (MMC) folgen` | Start, Stopp und Ortswechsel kommen von einem anderen Programm oder Gerät. |
 | Exportieren → „MEI Basic (*.mei)“, Öffnen einer `.mei` | Austausch mit Notenforschung und Verovio. Nach dem Sichern steht in der Meldung, welche Zeichen MEI Basic nicht kennt. |
+| Einstellungen → „Sprache“ Deutsch oder English | Gilt sofort in allen Fenstern. Befehle gehen im Englischen in beiden Sprachen, etwa `key Eb major` oder `stem down`. Neue Instrumente bekommen englische Namen, vorhandene Namen und Texte der Partitur bleiben. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

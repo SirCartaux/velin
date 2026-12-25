@@ -944,6 +944,17 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Gelesen werden auch übliche Kurzformen des vollen MEI: `tie`, `slur`, `accid` und `artic` als Attribut, `key.sig`, Lesarten und Mehrtaktpausen.
 - Nebenbei: Tempoworte wie „Allegro“ bleiben beim MusicXML-Import ein Zeichen und werden nicht mehr zu Zahl und Wort.
 
+## DEC-0114 · Deutsch und Englisch aus einer Wortliste
+
+- Deutsch bleibt die Sprache der Quellen. `qml/english.tsv` ordnet jedem deutschen Text einen englischen zu. `Tongue` liest die Liste und übersetzt alles, was durch `qsTr` läuft.
+- Meldungen aus dem Kern kommen fertig ausgefüllt an. Einträge mit `%1` gelten deshalb auch als Muster, der Eintrag mit dem meisten festen Text gewinnt. Der Kern braucht so keine eigene Übersetzung.
+- Gleiche Wörter mit zwei Bedeutungen tragen in der Liste einen Zusatz nach einem Strich, zum Beispiel `Abstand|Effekt`.
+- Die gemeinsamen Befehle bleiben intern deutsch. `Acts.german` setzt englische Eingaben vorher um. Damit gelten auch gespeicherte Paletten und Tastenkürzel in beiden Sprachen.
+- Beim Wechsel stellen sich die Notennamen mit um (H und B, B und B♭). Danach lassen sie sich einzeln wählen.
+- Beim allerersten Start entscheidet das System, danach die Einstellung.
+- Die Partitur gehört nicht zur Oberfläche. Titel, Texte, Liedtext und vorhandene Instrumentnamen ändern sich nie von selbst.
+- Neue Texte brauchen einen Eintrag, sonst schlägt `namesEveryTextInEnglish` fehl. `speaksEnglish` öffnet die Fenster und sucht deutsche Reste.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
