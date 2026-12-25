@@ -13,7 +13,7 @@ class Halo final : public QQuickPaintedItem {
     void show(const QPainterPath& path, const QColor& color, const QRectF& limits);
     void paint(QPainter* painter) override;
     /// Rand für den Schein in Bildpunkten.
-    static constexpr int reach = 16;
+    static constexpr int reach = 30;
 
   private:
     QPainterPath m_path;

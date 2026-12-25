@@ -13,6 +13,11 @@ pub(super) struct Change {
     niente: Option<bool>,
     open: Option<u8>,
     tilt: Option<i8>,
+    /// Neuer Beginn als Stelle im Stück.
+    start: Option<usize>,
+    /// Stufen am Beginn und am Ende, leer nimmt sie weg.
+    from: Option<String>,
+    to: Option<String>,
     #[serde(flatten)]
     reach: Reach,
 }
@@ -244,7 +249,93 @@ pub(super) fn target(
     Ok(to)
 }
 
-/// Ändert Bild oder Länge der genannten Gabel.
+/// Dynamik desselben Geltungsbereichs an einer Stelle.
+fn level_at(list: &[Mark], scope: MarkScope, time: TimeAnchor) -> Option<usize> {
+    let at = MarkAnchor::Position { time };
+    list.iter()
+        .position(|m| m.kind == MarkKind::Dynamic && m.scope == scope && m.anchor == at)
+}
+/// Ob außer der genannten eine Gabel an dieser Stelle beginnt oder endet.
+fn touched(list: &[Mark], scope: MarkScope, own: ObjectId, time: TimeAnchor) -> bool {
+    list.iter().any(|m| {
+        m.kind == MarkKind::Hairpin
+            && m.scope == scope
+            && m.id() != own
+            && matches!(m.anchor, MarkAnchor::TimeSpan { start, end } if start == time || end == time)
+    })
+}
+const TAKEN: &str = "Dort steht schon eine Dynamik. Lösche sie zuerst.";
+const TURNED: &str = "Das Ziel muss nach dem Start liegen.";
+
+/// Stufe oder Stelle einer Dynamik.
+#[derive(Deserialize)]
+pub(super) struct Level {
+    id: String,
+    value: Option<String>,
+    #[serde(flatten)]
+    reach: Reach,
+}
+/// Ändert eine Dynamik. Gabeln, die an ihr beginnen oder enden, strecken sich
+/// vom anderen Ende aus mit.
+pub(super) fn level(session: &mut DocumentSession, wish: &Level) -> Result<()> {
+    let score = &session.document().scores[0];
+    let grid = TickGrid::new(score)?;
+    let mut list = score.marks.clone();
+    let own = list
+        .iter()
+        .position(|m| m.kind == MarkKind::Dynamic && m.id().to_string() == wish.id);
+    let own = own.ok_or("Diese Dynamik gibt es nicht mehr.")?;
+    if let Some(value) = &wish.value {
+        if !DYNAMICS.contains(&value.as_str()) {
+            return Err("Diese Stufe gibt es nicht.".into());
+        }
+        list[own].parameters = MarkParameters::Text(value.clone());
+    }
+    let (scope, MarkAnchor::Position { time }) = (list[own].scope, list[own].anchor) else {
+        return Err("Diese Dynamik ist nicht lesbar.".into());
+    };
+    let from = grid.position(time)?;
+    let to = target(score, &grid, &wish.reach, scope, from)?;
+    if to != from {
+        let next = grid.anchor(to)?;
+        if level_at(&list, scope, next).is_some() {
+            return Err(TAKEN.into());
+        }
+        list[own].anchor = MarkAnchor::Position { time: next };
+        let mut moved = Vec::new();
+        for mark in list
+            .iter_mut()
+            .filter(|m| m.kind == MarkKind::Hairpin && m.scope == scope)
+        {
+            let MarkAnchor::TimeSpan { start, end } = mark.anchor else {
+                continue;
+            };
+            let along = |edge| if edge == time { next } else { edge };
+            let span = (along(start), along(end));
+            if span != (start, end) {
+                mark.anchor = MarkAnchor::TimeSpan {
+                    start: span.0,
+                    end: span.1,
+                };
+                moved.push((mark.id(), grid.position(span.0)?, grid.position(span.1)?));
+            }
+        }
+        for (key, start, end) in moved {
+            if start >= end {
+                return Err(TURNED.into());
+            }
+            if crossed(&list, &grid, Some(key), scope, (start, end))? {
+                return Err(CROSSED.into());
+            }
+        }
+    }
+    if list != score.marks {
+        session.execute(Box::new(SetMarksCommand::new(score.id(), list)))?;
+    }
+    Ok(())
+}
+
+/// Ändert Bild, Länge oder Stufen der genannten Gabel.
 pub(super) fn change(session: &mut DocumentSession, change: &Change) -> Result<()> {
     let score = &session.document().scores[0];
     let grid = TickGrid::new(score)?;
@@ -266,40 +357,71 @@ pub(super) fn change(session: &mut DocumentSession, change: &Change) -> Result<(
             "Die Weite liegt zwischen 0,4 und 4 Linienabständen, die Neigung bis 4.".into(),
         );
     }
+    // Eine Stufe an der verstummenden Seite ersetzt den Kreis.
+    let silent = if wedge.up { &change.from } else { &change.to };
+    if silent.as_ref().is_some_and(|s| !s.is_empty()) {
+        wedge.niente = false;
+    }
     list[own].parameters = MarkParameters::Text(wedge.text());
     let (key, scope) = (list[own].id(), list[own].scope);
     let MarkAnchor::TimeSpan { start, end } = list[own].anchor else {
         return Err("Diese Gabel ist nicht lesbar.".into());
     };
     let (from, to) = (grid.position(start)?, grid.position(end)?);
-    let wanted = target(score, &grid, &change.reach, scope, to)?;
-    if wanted != to {
-        if wanted <= from || wanted > grid.end() {
-            return Err("Das Ziel muss nach dem Start liegen.".into());
+    let wanted = (
+        change.start.unwrap_or(from),
+        target(score, &grid, &change.reach, scope, to)?,
+    );
+    let mut edges = (start, end);
+    if wanted != (from, to) {
+        if wanted.1 <= wanted.0 || wanted.1 > grid.end() {
+            return Err(TURNED.into());
         }
-        if crossed(&list, &grid, Some(key), scope, (from, wanted))? {
+        if crossed(&list, &grid, Some(key), scope, wanted)? {
             return Err(CROSSED.into());
         }
-        let finish = grid.anchor(wanted)?;
-        list[own].anchor = MarkAnchor::TimeSpan { start, end: finish };
-        // Die Zieldynamik wandert mit, außer eine weitere Gabel beginnt dort.
-        let taken = list.iter().any(|m| {
-            m.kind == MarkKind::Hairpin
-                && m.scope == scope
-                && matches!(m.anchor, MarkAnchor::TimeSpan { start, .. } if start == end)
-        });
-        let level = |time| {
-            let at = MarkAnchor::Position { time };
-            list.iter()
-                .position(|m| m.kind == MarkKind::Dynamic && m.scope == scope && m.anchor == at)
+        edges = (grid.anchor(wanted.0)?, grid.anchor(wanted.1)?);
+        list[own].anchor = MarkAnchor::TimeSpan {
+            start: edges.0,
+            end: edges.1,
         };
-        if let (Some(goal), false) = (level(end), taken) {
-            if level(finish).is_some() {
-                return Err("Dort steht schon eine Dynamik. Lösche sie zuerst.".into());
+        // Eine Dynamik am Rand wandert mit, außer eine weitere Gabel nutzt sie.
+        for (old, new) in [(start, edges.0), (end, edges.1)] {
+            if old == new || touched(&list, scope, key, old) {
+                continue;
             }
-            list[goal].anchor = MarkAnchor::Position { time: finish };
+            if let Some(level) = level_at(&list, scope, old) {
+                if level_at(&list, scope, new).is_some() {
+                    return Err(TAKEN.into());
+                }
+                list[level].anchor = MarkAnchor::Position { time: new };
+            }
         }
     }
+    let order = session.revision().get().checked_add(1);
+    let order = order.ok_or("Revision zu groß")?;
+    for (time, value) in [(edges.0, &change.from), (edges.1, &change.to)] {
+        let Some(value) = value else { continue };
+        let old = level_at(&list, scope, time);
+        if value.is_empty() {
+            old.map(|i| list.remove(i));
+            continue;
+        }
+        if !DYNAMICS.contains(&value.as_str()) {
+            return Err("Diese Stufe gibt es nicht.".into());
+        }
+        let parameters = MarkParameters::Text(value.clone());
+        if let Some(old) = old {
+            list[old].parameters = parameters;
+        } else {
+            let at = MarkAnchor::Position { time };
+            let mut mark = Mark::new(id()?, MarkKind::Dynamic, at, order)?;
+            (mark.scope, mark.parameters) = (scope, parameters);
+            list.push(mark);
+        }
+    }
+    let own = list.iter().position(|m| m.id() == key);
+    let own = own.ok_or("Diese Gabel gibt es nicht mehr.")?;
     if change.niente == Some(true)
         && let MarkAnchor::TimeSpan { start, end } = list[own].anchor
     {
@@ -328,4 +450,58 @@ pub(super) fn describe(text: &str) -> Option<Value> {
         "kind": "hairpin", "value": if own.up { "<" } else { ">" },
         "words": own.words, "niente": own.niente, "open": own.open, "tilt": own.tilt
     }))
+}
+/// Schlägt an freien Enden der Gabeln Stufen vor. Sie stehen nicht im Stück,
+/// bis jemand sie annimmt.
+pub(super) fn suggest(marks: &mut [Value]) {
+    let number = |m: &Value, key: &str| m[key].as_u64().unwrap_or(0);
+    let mut levels: Vec<(u64, u64, usize)> = marks
+        .iter()
+        .filter(|m| m["kind"] == "dynamic")
+        .filter_map(|m| {
+            let rank = match m["value"].as_str()? {
+                "sfz" => 5,
+                "fp" => 2,
+                own => DYNAMICS.iter().position(|d| *d == own)?,
+            };
+            Some((number(m, "staff"), number(m, "slot"), rank))
+        })
+        .collect();
+    levels.sort_unstable();
+    for mark in marks.iter_mut().filter(|m| m["kind"] == "hairpin") {
+        let (staff, start, end) = (
+            number(mark, "staff"),
+            number(mark, "slot"),
+            number(mark, "end"),
+        );
+        let up = mark["value"] == "<";
+        let at = |slot| {
+            levels
+                .iter()
+                .find(|l| (l.0, l.1) == (staff, slot))
+                .map(|l| l.2)
+        };
+        let before = levels.iter().rev().find(|l| l.0 == staff && l.1 <= start);
+        let first = before.map_or(if up { 2 } else { 5 }, |l| l.2);
+        // Ganz außen beginnt der Vorschlag zwei Stufen weiter innen.
+        let first = match at(start) {
+            Some(own) => own,
+            None if up => first.min(6),
+            None => first.max(1),
+        };
+        let last = if up {
+            (first + 2).min(7)
+        } else {
+            first.saturating_sub(2)
+        };
+        let silent = mark["niente"] == true;
+        let mut offer = serde_json::Map::new();
+        if at(start).is_none() && !(silent && up) {
+            offer.insert("from".into(), json!({"value": DYNAMICS[first]}));
+        }
+        if at(end).is_none() && !(silent && !up) {
+            offer.insert("to".into(), json!({"value": DYNAMICS[last]}));
+        }
+        mark["offer"] = offer.into();
+    }
 }

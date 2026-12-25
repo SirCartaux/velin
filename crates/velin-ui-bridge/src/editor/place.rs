@@ -73,6 +73,8 @@ pub(super) struct Paging {
     large: Option<i64>,
     /// Notenköpfe: rund, Formnoten oder Buchstaben.
     heads: Option<i64>,
+    /// 1 zieht Taktstriche nur zwischen den Zeilen.
+    walls: Option<i64>,
     /// 1 zeigt den Kolumnentitel auch auf der ersten Seite.
     #[serde(rename = "headFirst")]
     head_first: Option<i64>,
@@ -128,6 +130,7 @@ const DIVIDER: &str = "system.divider";
 const DIVIDER_SIZE: &str = "system.divider.size";
 const LARGE: &str = "meter.large";
 const HEADS: &str = "note.heads";
+const WALLS: &str = "bar.between";
 /// Davor steht die Kennung eines Instruments ohne sichtbare Taktart.
 const METERLESS: &str = "meter.hide/";
 const HEAD_FIRST: &str = "head.first";
@@ -409,6 +412,8 @@ pub(super) struct Format {
     pub(super) plain: bool,
     /// Art der Notenköpfe, siehe `heads::face`.
     pub(super) heads: i64,
+    /// Taktstriche nur zwischen den Zeilen.
+    pub(super) between: bool,
     pub(super) state: Value,
 }
 #[allow(clippy::cast_precision_loss)]
@@ -474,7 +479,8 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         "spread": number(own, SPREAD, 0).clamp(0, 2), "most": number(own, MOST, 8).clamp(1, 60),
         "divider": number(own, DIVIDER, 0).clamp(0, 2),
         "dividerSize": number(own, DIVIDER_SIZE, 100).clamp(50, 300),
-        "large": number(own, LARGE, 0).clamp(0, 1), "heads": number(own, HEADS, 0).clamp(0, 2),
+        "large": number(own, LARGE, 0).clamp(0, 1), "heads": number(own, HEADS, 0).clamp(0, 3),
+        "walls": number(own, WALLS, 0).clamp(0, 1),
         "headFirst": number(own, HEAD_FIRST, 0).clamp(0, 1),
         "odd": heads(own, ODD, mirrored), "even": heads(own, EVEN, mirrored),
         "texts": [subtitle, about.lyricist, about.rights],
@@ -486,7 +492,8 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         shift: edge - 80.,
         every,
         plain: face == 1,
-        heads: number(own, HEADS, 0).clamp(0, 2),
+        heads: number(own, HEADS, 0).clamp(0, 3),
+        between: number(own, WALLS, 0) == 1,
         state,
     }
 }
@@ -515,7 +522,8 @@ pub(super) fn paging(session: &mut DocumentSession, lens: &Lens, wish: &Paging) 
             (DIVIDER_SIZE, wish.divider_size, 50..=300),
             (HEAD_FIRST, wish.head_first, 0..=1),
             (LARGE, wish.large, 0..=1),
-            (HEADS, wish.heads, 0..=2),
+            (HEADS, wish.heads, 0..=3),
+            (WALLS, wish.walls, 0..=1),
         ];
         for (key, texts) in [(ODD, &wish.odd), (EVEN, &wish.even)] {
             let Some(texts) = texts else { continue };

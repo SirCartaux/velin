@@ -158,7 +158,9 @@ impl TimeSignature {
             Some((top, bottom)) => (top, Some(bottom)),
             None => (face.as_str(), None),
         };
-        let known = face.is_empty() || (part(top) && bottom.is_none_or(part));
+        let known = face.is_empty()
+            || Self::MENSURAL.contains(&face.as_str())
+            || (part(top) && bottom.is_none_or(part));
         if !known || face.len() > 16 {
             return Err(ModelError::UnknownMeterFace);
         }
@@ -166,6 +168,9 @@ impl TimeSignature {
         self.face = Some(face);
         Ok(self)
     }
+
+    /// Mensurzeichen: Kreis und Halbkreis, mit Punkt, Strich oder umgekehrt.
+    pub const MENSURAL: [&str; 10] = ["o", "o.", "o|", "o.|", "c", "c.", "c|", "c.|", "ɔ", "ɔ|"];
 
     /// Eigener gedruckter Text, leer für eine unsichtbare Taktart.
     #[must_use]

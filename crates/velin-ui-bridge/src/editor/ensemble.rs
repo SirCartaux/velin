@@ -619,6 +619,8 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
     }
     let family = |i: usize| profile(&shown[i].profile_id).map(|p| p.family);
     let mut lines: Vec<(usize, usize)> = Vec::new();
+    // Mensurstriche stehen zwischen Singstimmen, ohne solche zwischen allen.
+    let mut between = Vec::new();
     let mut i = 0;
     while i < spans.len() {
         let mut end = i;
@@ -634,12 +636,19 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
             groups.push(json!({"from":spans[i].0,"to":spans[end].1,"brace":false}));
         }
         // Singstimmen behalten eigene Taktstriche, damit der Text frei steht.
-        if family(i) == Some(Family::Voice) {
+        if format.between && end > i && family(i) == Some(Family::Voice) {
+            between.push(lines.len());
+            lines.push((spans[i].0, spans[end].1));
+        } else if family(i) == Some(Family::Voice) {
             lines.extend(&spans[i..=end]);
         } else {
             lines.push((spans[i].0, spans[end].1));
         }
         i = end + 1;
+    }
+    if format.between && between.is_empty() && staves.len() > 1 {
+        lines = vec![(0, staves.len() - 1)];
+        between.push(0);
     }
     let most = format.page.lowest - 180.;
     if y > most {
@@ -666,7 +675,7 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
         "staves": staves, "rows": rows as u8,
         "part": lens.wanted(score), "title": lens.title(score),
         "gathers": excerpt && shown.len() == 1, "written": lens.written, "single": lens.single, "endless": lens.endless, "flow": lens.flow,
-        "groups": groups, "lines": lines, "label": label, "left": [first, further], "page": format.state
+        "groups": groups, "lines": lines, "between": between, "label": label, "left": [first, further], "page": format.state
     }))
 }
 

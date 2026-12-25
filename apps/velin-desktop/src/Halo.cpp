@@ -63,14 +63,14 @@ void Halo::paint(QPainter* painter) {
     shape.setRenderHint(QPainter::Antialiasing);
     shape.scale(grain, grain);
     shape.fillPath(m_path, Qt::black);
-    shape.strokePath(m_path, QPen(Qt::black, 5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    shape.strokePath(m_path, QPen(Qt::black, 9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
     shape.end();
     std::vector<uchar> copy;
-    for (int pass = 0; pass < 2; ++pass) {
+    for (int pass = 0; pass < 3; ++pass) {
         for (int y = 0; y < soft.height(); ++y)
-            smear(soft.scanLine(y), 1, soft.width(), 2, copy);
+            smear(soft.scanLine(y), 1, soft.width(), 4, copy);
         for (int x = 0; x < soft.width(); ++x)
-            smear(soft.bits() + x, soft.bytesPerLine(), soft.height(), 2, copy);
+            smear(soft.bits() + x, soft.bytesPerLine(), soft.height(), 4, copy);
     }
     QImage tinted(soft.size(), QImage::Format_ARGB32_Premultiplied);
     tinted.fill(m_color);

@@ -27,6 +27,8 @@ pub enum StrokeHead {
     Triangle,
     /// Schrägstrich.
     Slash,
+    /// Raute oder Quadrat der weißen Mensuralnotation.
+    Mensural,
     /// Kein sichtbarer Kopf.
     Empty,
 }

@@ -4,6 +4,7 @@
 
 #include "Printer.h"
 #include "ScorePage.h"
+#include "Touch.h"
 #include "Works.h"
 #include "velin/ui_bridge.h"
 
@@ -247,6 +248,9 @@ void VelinBridge::choose(const QVariantList& notes, const QStringList& parts, QP
                          bool pulse) {
     if (m_page)
         m_page->choose(notes, parts, by, pulse);
+}
+void VelinBridge::tick() const {
+    Touch::tick();
 }
 QColor VelinBridge::tint(bool dark) const {
     return ScorePage::tint(dark);

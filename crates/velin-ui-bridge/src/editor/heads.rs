@@ -36,7 +36,8 @@ fn shape(degree: usize, up: bool) -> Option<Face> {
     let [white, black] = [white, white + 1].map(char::from_u32);
     Some(Face::Printed([white?, white?, black?]))
 }
-/// Kopf eines gezeigten Tons. `kind` ist 1 für Formen und 2 für Buchstaben,
+/// Kopf eines gezeigten Tons. `kind` ist 1 für Formen, 2 für
+/// Buchstaben und 3 für mensurale Köpfe,
 /// `fifths` die gezeigte Vorzeichnung.
 pub(super) fn face(kind: i64, pitch: WrittenPitch, fifths: i8, up: bool) -> Option<Face> {
     let step = pitch.step() as usize;
@@ -47,6 +48,7 @@ pub(super) fn face(kind: i64, pitch: WrittenPitch, fifths: i8, up: bool) -> Opti
             up,
         ),
         2 => letter(step, pitch.alteration().numerator()),
+        3 => Some(Face::Mensural),
         _ => None,
     }
 }

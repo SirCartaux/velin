@@ -4,6 +4,8 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- 0097: Dynamikrädchen (`crown` in Main.qml), Vorschläge (`wedges::suggest`), Enden und Randdynamiken ziehen (`wedges::level`, `pull`), haptischer Rastschritt (`Touch.mm`), helleres Blau mit breiterem Schein.
+- 0096: Mensurzeichen, mensurale Köpfe und Mensurstriche (`mensural.rs`, `Face::Mensural`, `between` im Rahmen).
 - 0095: Einklänge im Akkord (`notes::unison`, `clash`, `columns` im Satz) und schnellere Aktualisierung (`Demands`, `quick.rs`).
 - 0094: Echtzeitaufnahme (`editor/recording.rs`, `Desk::press`, MS-035, MS-036). Gesetzte Note gewählt, nur Köpfe blau, Ziehen setzt live (`live` in `editor/block.rs`), jeder Wert auf jedem Schlag, Pausen ersetzen ihren Zeitraum (`matrix/entry.rs`).
 - 0093: Geteilte Bögen und Silbenlinien an Klammern, Warnzeichen an Sprüngen und Zeilenenden (MS-170, MS-171).

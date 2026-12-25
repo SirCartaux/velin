@@ -99,6 +99,7 @@ pub(super) fn face(shape: StrokeHead) -> Face {
         StrokeHead::Diamond => Face::Diamond,
         StrokeHead::Triangle => Face::Triangle,
         StrokeHead::Slash => Face::Slash,
+        StrokeHead::Mensural => Face::Mensural,
         StrokeHead::Empty => Face::Empty,
     }
 }
@@ -509,6 +510,7 @@ mod tests {
             ("diamond", '\u{e0db}'),
             ("triangle", '\u{e0be}'),
             ("slash", '\u{e101}'),
+            ("mensural", '\u{e93d}'),
         ] {
             look(&mut e, 0, 0, json!({"action":"head","shape":name}));
             assert_eq!(glyphs(&plan(&mut e), code), 1, "{name}");

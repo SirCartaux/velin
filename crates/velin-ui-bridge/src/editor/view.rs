@@ -725,6 +725,10 @@ impl Editor {
         let inset = ensemble::inset(score, &self.lens).map(|i| i + format.shift);
         place::count(score, &mut bars);
         velin_layout::layout_again(&mut bars, &views, inset, format.page, &mut self.demands);
+        if format.between {
+            let frame = ensemble::frame(doc, &self.lens)?;
+            mensural::carry(&frame, &bars, &mut lines);
+        }
         place::numbers(score, format.every, &mut bars);
         for (line, (middle, all)) in lines.iter().enumerate() {
             for (bar, entries) in all.iter().enumerate() {

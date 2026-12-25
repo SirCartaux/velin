@@ -80,6 +80,8 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE void choose(const QVariantList& notes, const QStringList& parts, QPointF by,
                             bool pulse);
     Q_INVOKABLE QColor tint(bool dark) const;
+    /// Ein fühlbarer Rastschritt des Trackpads.
+    Q_INVOKABLE void tick() const;
     Q_INVOKABLE void appearance(const QString& title, const QString& author, bool dark);
     /// `from` und `to` wählen Seiten eines PDFs, gezählt ab 1.
     Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24, int from = 1, int to = 0);

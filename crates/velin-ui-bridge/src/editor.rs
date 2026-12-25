@@ -29,6 +29,7 @@ mod look;
 mod lyrics;
 #[cfg(test)]
 mod matrix;
+mod mensural;
 mod meter;
 mod midi;
 mod mixer;
@@ -268,6 +269,7 @@ enum Request {
     Count(place::Count),
     /// Bild oder Länge einer Gabel.
     Wedge(wedges::Change),
+    Dynamic(wedges::Level),
     /// Texte, Enden oder Länge einer freien Linie.
     Line(lines::Change),
     /// Alle benannten Zeichen der Musikschrift.
@@ -443,6 +445,9 @@ enum Request {
     Live {
         #[serde(default)]
         change: Option<Value>,
+        /// Beginnt einen neuen Griff.
+        #[serde(default)]
+        fresh: bool,
     },
     /// Schlägt eine Taste neben der Wiedergabe an, Stärke 0 lässt sie los.
     Press {
@@ -705,7 +710,7 @@ impl Editor {
                 execute_visible(&mut self.session, Box::new(command))?;
             }
             Request::Take(take) => self.record(&take)?,
-            Request::Live { change } => self.live(change)?,
+            Request::Live { change, fresh } => self.live(change, fresh)?,
             Request::Key(params) => {
                 key::change(&mut self.session, &params)?;
             }
@@ -832,6 +837,7 @@ impl Editor {
             Request::Clean(params) => clean::run(self, params)?,
             Request::Remove { id } => place::discard(&mut self.session, &id)?,
             Request::Wedge(change) => wedges::change(&mut self.session, &change)?,
+            Request::Dynamic(wish) => wedges::level(&mut self.session, &wish)?,
             Request::Line(change) => lines::change(&mut self.session, &change)?,
             Request::Expression {
                 lane,

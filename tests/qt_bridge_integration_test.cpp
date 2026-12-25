@@ -116,6 +116,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void recordsToTheClick();
     void recordsWithAPulse();
     void followsAsWished();
+    void writesMensurally();
+    void turnsDynamics();
     void stampsBeats();
     void divesIntoTuplets();
     void playsTheScreenPiano();
@@ -7536,6 +7538,192 @@ QList<QPair<double, double>> beats(Bench& bench) {
     return all;
 }
 }  // namespace
+void QtBridgeIntegrationTest::turnsDynamics() {
+    Bench bench;
+    QVERIFY(bench.open());
+    const int quarter = 5040;
+    for (int i = 0; i < 12; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", i * quarter},
+                    {"pitch", 4 + i % 4},
+                    {"length", -2}});
+    auto* window = bench.window;
+    const auto refresh = [&] {
+        QMetaObject::invokeMethod(window, "send",
+                                  Q_ARG(QVariant, QVariantMap({{"op", "state"}, {"since", 0}})));
+    };
+    refresh();
+    const auto marks = [&](const char* kind) {
+        QList<QJsonObject> all;
+        for (const auto& item : bench.send({{"op", "state"}, {"since", 0}})["marks"].toArray())
+            if (item.toObject()["kind"].toString() == QLatin1String(kind))
+                all.append(item.toObject());
+        return all;
+    };
+    const auto levels = [&] {
+        QStringList all;
+        for (const auto& mark : marks("dynamic"))
+            all.append(mark["value"].toString() + QLatin1Char('@') +
+                       QString::number(mark["slot"].toInt() / quarter));
+        all.sort();
+        return all.join(QLatin1Char(' '));
+    };
+    const auto middle = [&](const QString& name) {
+        auto* own = bench.item(name);
+        return own ? own->mapToScene(QPointF(own->width() / 2, own->height() / 2)).toPoint()
+                   : QPoint();
+    };
+    // Eine Gabel aus der Palette setzt keine Dynamik, sie schlägt nur vor.
+    window->setProperty("slot", 0);
+    window->setProperty("rangeEnd", 4 * quarter);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("<")));
+    QCOMPARE(marks("hairpin").size(), 1);
+    QCOMPARE(levels(), QString());
+    QTRY_VERIFY(bench.item(QStringLiteral("offer-to")));
+    QVERIFY(bench.item(QStringLiteral("offer-from")));
+    QTest::qWait(250);
+    bench.shoot("offers");
+    // Vom Ende weg verschwinden sie und kommen mit der nächsten Auswahl wieder.
+    const auto end = middle(QStringLiteral("offer-to"));
+    QTest::mouseMove(window, end - QPoint(0, 40));
+    QTest::qWait(30);
+    QTest::mouseMove(window, end + QPoint(160, 120));
+    QTRY_VERIFY(!bench.item(QStringLiteral("offer-to")));
+    QCOMPARE(marks("hairpin").size(), 1);
+    const auto name = window->property("chosenPart").toString();
+    window->setProperty("chosenPart", QString());
+    window->setProperty("chosenPart", name);
+    QTRY_VERIFY(bench.item(QStringLiteral("offer-to")));
+    // Über dem Vorschlag erscheint das Rädchen, Scrollen setzt die Stufe fest.
+    const auto wheel = [&](QPoint at, int by) {
+        QWheelEvent event(at, window->mapToGlobal(at), {0, by}, {0, by * 2}, Qt::NoButton,
+                          Qt::NoModifier, Qt::ScrollUpdate, false);
+        QCoreApplication::sendEvent(window, &event);
+        QTest::qWait(16);
+    };
+    QTest::mouseMove(window, end - QPoint(0, 6));
+    QTest::qWait(30);
+    QTest::mouseMove(window, end - QPoint(1, 5));
+    QTRY_VERIFY(bench.item(QStringLiteral("dial")));
+    QTest::qWait(350);
+    bench.shoot("ghost");
+    auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
+    const auto still = area->property("contentY").toReal();
+    for (int i = 0; i < 4; ++i)
+        wheel(end, 8);
+    QCOMPARE(levels(), QStringLiteral("f@4"));
+    bench.shoot("turning");
+    for (int i = 0; i < 4; ++i)
+        wheel(end, 8);
+    QCOMPARE(levels(), QStringLiteral("ff@4"));
+    QCOMPARE(area->property("contentY").toReal(), still);
+    // Danach ist die Dynamik selbst gewählt. Alles Drehen war ein Schritt.
+    const auto chosen = [&] {
+        for (const auto& mark : marks("dynamic"))
+            if (window->property("chosenPart").toString() ==
+                QStringLiteral("mark/") + mark["id"].toString())
+                return true;
+        return false;
+    };
+    QTRY_VERIFY(chosen());
+    QTest::qWait(500);
+    bench.shoot("chosen");
+    QTest::keyClick(window, Qt::Key_Down, Qt::AltModifier);
+    QCOMPARE(levels(), QStringLiteral("f@4"));
+    QTest::qWait(600);
+    bench.click(QStringLiteral("level-mf"));
+    QCOMPARE(levels(), QStringLiteral("mf@4"));
+    QTest::qWait(600);
+    // Die Dynamik zieht seitwärts das Ende der Gabel mit.
+    const auto page = window->property("partInfo").toMap()["boxes"].toList()[0].toMap();
+    const auto box = page["box"].toRectF();
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto unit = sheet->property("unit").toReal();
+    const auto spot = sheet->mapToScene(box.center() * unit).toPoint();
+    const auto x = [&](int slot) {
+        QVariant own;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, own),
+                                  Q_ARG(QVariant, slot));
+        return sheet->mapToScene(QPointF((own.toReal() + 5) * unit, 0)).toPoint().x();
+    };
+    const auto drag = [&](QPoint from, QPoint to) {
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, from);
+        for (int i = 1; i <= 8; ++i) {
+            QTest::mouseMove(window, from + (to - from) * i / 8);
+            QTest::qWait(12);
+        }
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+        QTest::qWait(30);
+    };
+    drag(spot, QPoint(x(6 * quarter), spot.y()));
+    QCOMPARE(levels(), QStringLiteral("mf@6"));
+    QCOMPARE(marks("hairpin")[0]["slot"].toInt(), 0);
+    QCOMPARE(marks("hairpin")[0]["end"].toInt(), 6 * quarter);
+    bench.send({{"op", "undo"}});
+    refresh();
+    QCOMPARE(marks("hairpin")[0]["end"].toInt(), 4 * quarter);
+    // Der Griff am Beginn verschiebt nur diesen.
+    window->setProperty("chosenPart", name);
+    QTRY_VERIFY(bench.item(QStringLiteral("wedgeTip0")));
+    QTest::qWait(600);
+    const auto tip = middle(QStringLiteral("wedgeTip0"));
+    drag(tip, QPoint(x(2 * quarter), tip.y()));
+    QCOMPARE(marks("hairpin")[0]["slot"].toInt(), 2 * quarter);
+    QCOMPARE(marks("hairpin")[0]["end"].toInt(), 4 * quarter);
+    QCOMPARE(levels(), QStringLiteral("mf@4"));
+    QTRY_VERIFY(bench.item(QStringLiteral("offer-from")));
+    QTest::qWait(250);
+    bench.shoot("pulled");
+    // Ein Klick nimmt den Vorschlag unverändert an.
+    const auto first = middle(QStringLiteral("offer-from"));
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, first);
+    QTRY_COMPARE(marks("dynamic").size(), 2);
+}
+void QtBridgeIntegrationTest::writesMensurally() {
+    Bench bench;
+    QVERIFY(bench.open());
+    bench.send({{"op", "create"},
+                {"count", 4},
+                {"meter", "3/2"},
+                {"title", "Kyrie"},
+                {"ensemble", QJsonArray({"soprano", "alto", "bass"})}});
+    QMetaObject::invokeMethod(bench.window, "send",
+                              Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    const int beat = 10080;
+    const auto put = [&](int staff, int slot, int pitch, int length) {
+        const auto state = bench.send({{"op", "insert"},
+                                       {"staff", staff},
+                                       {"slot", slot},
+                                       {"pitch", pitch},
+                                       {"length", length}});
+        QVERIFY2(!state.contains("error"), qPrintable(state["error"].toString()));
+    };
+    for (int i = 0; i < 2; ++i)
+        put(0, i * beat, 4 + i, -1);
+    put(0, 2 * beat, 6, 0);
+    put(0, 4 * beat, 5, -1);
+    put(0, 5 * beat, 4, -2);
+    put(1, 0, -1, 1);
+    put(1, 4 * beat, 0, 0);
+    auto* window = bench.window;
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("mensurstriche")));
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("mensural")));
+    auto* dialog = window->findChild<QObject*>(QStringLiteral("meterDialog"));
+    QVERIFY(dialog);
+    QMetaObject::invokeMethod(window, "editMeter", Q_ARG(QVariant, QString()));
+    QTRY_VERIFY(dialog->property("opened").toBool());
+    bench.click(QStringLiteral("mensur-o."));
+    QTest::qWait(150);
+    bench.shoot("dialog");
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_VERIFY(!dialog->property("visible").toBool());
+    const auto state = bench.send({{"op", "state"}});
+    QCOMPARE(state["bars"].toArray()[0].toObject()["face"].toString(), QStringLiteral("o."));
+    QCOMPARE(state["frame"].toObject()["page"].toObject()["walls"].toInt(), 1);
+    QTest::qWait(200);
+    bench.shoot("score");
+}
 void QtBridgeIntegrationTest::placesOnEveryBeat() {
     Bench bench;
     QVERIFY(bench.open());

@@ -289,8 +289,10 @@ impl Editor {
             }
         }
     }
-    pub(super) fn live(&mut self, change: Option<Value>) -> Result<()> {
+    pub(super) fn live(&mut self, change: Option<Value>, fresh: bool) -> Result<()> {
+        // Ein neuer Griff lässt den vorigen als eigenen Schritt stehen.
         if let Some((start, revision)) = self.live.take()
+            && !fresh
             && revision == self.session.revision().get()
         {
             self.session.cancel(start)?;
@@ -299,7 +301,11 @@ impl Editor {
             return Ok(());
         };
         let own: Request = serde_json::from_value(self.translate_value(change)?)?;
-        if !matches!(own, Request::Nudge(_) | Request::Each { .. }) {
+        let drags = matches!(
+            own,
+            Request::Nudge(_) | Request::Each { .. } | Request::Wedge(_) | Request::Dynamic(_)
+        );
+        if !drags {
             return Err("Diese Änderung lässt sich nicht ziehen.".into());
         }
         let start = self.session.begin();

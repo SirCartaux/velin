@@ -446,6 +446,7 @@ pub(super) fn read(score: &Score, written: bool) -> Result<Vec<Value>> {
         }
         result.push(entry);
     }
+    wedges::suggest(&mut result);
     Ok(result)
 }
 #[cfg(test)]

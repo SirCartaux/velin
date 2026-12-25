@@ -548,7 +548,7 @@ Window {
         if(!lift || lift.at===climb)return true
         const order=lift.list.slice().sort((a,b)=>climb<0 ? (a.pitch || 0)-(b.pitch || 0):(b.pitch || 0)-(a.pitch || 0))
         const all=order.map(l=>Object.assign({op:"nudge",down:climb<0,steps:climb},l))
-        const done=send({op:"live",change:!climb ? null:all.length===1 ? all[0]:{op:"each",list:all}})
+        const done=send({op:"live",fresh:!lift.at,change:!climb ? null:all.length===1 ? all[0]:{op:"each",list:all}})
         // Was nicht geht, etwa zwei Töne auf einer Stufe, lässt den letzten Stand.
         if(!done){const problem=warning,back=lift.at;lift.at=0;if(back)liftTo(lift,back);warning=problem;return false}
         lift.at=climb
@@ -1431,6 +1431,7 @@ Window {
         if(!response.systems)response.systems=stateData.systems
         if(playing && cmd.op!=="mix" && cmd.op!=="rack" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="state" && cmd.op!=="take")stopPlayback()
         warning = ""
+        const wedgeNow=cmd.op==="expression" && !writing ? response.marks.find(m=>m.kind==="hairpin" && !stateData.marks.some(o=>o.id===m.id)):null
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
         const atEnd=slot===stateData.end
@@ -1445,6 +1446,7 @@ Window {
             Qt.callLater(keepVisible)
         }
         if(cmd.op!=="copy" && cmd.op!=="expression" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="save" && cmd.op!=="take" && cmd.op!=="live"){rangeEnd=-1;release()}
+        if(wedgeNow)Qt.callLater(()=>choosePart("mark/"+wedgeNow.id))
         refreshPaper()
         return true
     }
@@ -1562,7 +1564,7 @@ Window {
         if(!single)rangeEnd=end
         return true
     }
-    readonly property var shapes: [["Normal",null],["Kreuz","cross"],["Kreis mit Kreuz","circled"],["Raute","diamond"],["Dreieck","triangle"],["Schrägstrich","slash"],["Ohne Kopf","empty"]]
+    readonly property var shapes: [["Normal",null],["Kreuz","cross"],["Kreis mit Kreuz","circled"],["Raute","diamond"],["Dreieck","triangle"],["Schrägstrich","slash"],["Mensural","mensural"],["Ohne Kopf","empty"]]
     readonly property var stems: [["Automatisch","auto"],["Aufwärts","up"],["Abwärts","down"],["Ohne Hals","none"]]
     readonly property var beams: [["Automatisch","auto"],["Hier trennen","break"],["Mit voriger verbinden","join"],["Zweiten Balken trennen","inner"],["Einzeln","alone"]]
     readonly property var tilts: [["Automatisch",null],["Waagerecht",0],["Leicht steigend",2],["Steigend",4],["Leicht fallend",-2],["Fallend",-4]]
@@ -2437,7 +2439,80 @@ Window {
         const marks={again:"Taktwiederholung",slur:"Bogen",hairpin:"Gabel",dynamic:"Dynamik",tempo:"Tempo",fermata:"Fermate",lyric:"Liedtext",chord:"Akkord",text:"Text",score:"Text",expression:"Ausdruck",mark:"Probenmarke",symbol:"Symbol",enclosure:"Akkordklammer",sticking:"Handsatz",pluck:"Zupfhand",string:"Saitennummer",line:"Linie",analysis:"Stufe",figures:"Generalbass",harp:"Harfenpedale",grip:"Griffbild",pedal:"Pedal",octave:"Oktavlinie",volta:"Klammer",times:"Wiederholungszahl",frame:"Rahmen",picture:"Bild",movement:"Satz",place:"Sprungziel",switch:"Instrumentenwechsel",hammer:"Bindung",glissando:"Übergang",harmonic:"Flageolett",bend:"Bending",dive:"Tremolohebel"}
         return partMark ? marks[partMark.kind] || "Sprung":kinds[chosenPart.split("/")[0]] || ""
     }
-    onChosenPartChanged: if(chosenPart)rangeEnd=-1
+    onChosenPartChanged: {
+        if(chosenPart)rangeEnd=-1
+        const own=stateData.marks.find(m=>"mark/"+m.id===chosenPart)
+        showOffer(own && own.kind==="hairpin" ? own.id:"")
+    }
+    // Dynamikrädchen: Stufen einer gewählten Dynamik oder eines Vorschlags.
+    readonly property var shades: ["ppp","pp","p","mp","mf","f","ff","fff"]
+    // Gabel, deren Vorschläge gerade blass zu sehen sind.
+    property string offered: ""
+    property real closest: 1e9
+    // Vorschlag unter dem Zeiger, "from" oder "to".
+    property string ghostOver: ""
+    readonly property var offers: partMark && partMark.kind==="hairpin" && offered===partMark.id && !playing && !proof ? partMark.offer || {}:({})
+    // Solange gedreht wird, bleibt das Ziel stehen.
+    property var dialing: null
+    readonly property var dialOwn: {
+        if(dialing)return dialing
+        if(proof || playing || writing || inlineEdit.visible || !partMark)return null
+        if(partMark.kind==="dynamic")return {mark:partMark.id}
+        return ghostOver && offers[ghostOver] ? {hairpin:partMark.id,side:ghostOver}:null
+    }
+    function showOffer(id) { offered=id; closest=1e9; ghostOver="" }
+    // Vorschläge verschwinden, sobald sich der Zeiger vom Ende entfernt.
+    function leaveOffer(px,py) {
+        const all=Object.keys(offers).map(s=>Object.assign({side:s},sheet.offerSpot(offers[s])))
+        if(!all.length)return
+        const away=o=>Math.hypot(px-o.x,py-o.y), near=Math.min(...all.map(away))
+        closest=Math.min(closest,near)
+        const own=all.find(o=>o.side===ghostOver)
+        if(own && away(own)>90)ghostOver=""
+        if(near>70 && near>closest+60)showOffer("")
+    }
+    function setLevel(value) {
+        const own=dialOwn
+        if(!own)return false
+        const fresh=!dialing
+        if(fresh)dialing=Object.assign({at:crown.spot},own)
+        const change=own.mark ? {op:"dynamic",id:own.mark,value:value}:{op:"wedge",id:own.hairpin,[own.side]:value}
+        const done=send({op:"live",fresh:fresh,change:change})
+        velinBridge.tick()
+        dialRest.restart()
+        return done
+    }
+    Timer { id: dialRest; interval: 420; onTriggered: root.finishDial() }
+    // Eine angenommene Stufe ist danach selbst gewählt.
+    function finishDial() {
+        const own=dialing
+        dialRest.stop()
+        dialing=null
+        if(!own)return
+        if(own.hairpin){
+            const wedge=stateData.marks.find(m=>m.id===own.hairpin), at=wedge && (own.side==="to" ? wedge.end:wedge.slot)
+            const level=wedge && stateData.marks.find(m=>m.kind==="dynamic" && m.staff===wedge.staff && m.slot===at)
+            if(level)choosePart("mark/"+level.id)
+        }
+        const now=partMark
+        if(preview && now && now.kind==="dynamic" && stateData.events.some(e=>e.staff===now.staff && e.slot===now.slot && e.pitches.length))warning=velinBridge.play(now.slot,1,now.staff)
+    }
+    // Zieht ein Ende einer Gabel oder die Dynamik daran über die Einsätze.
+    function pull(grip,px,py) {
+        const slot=sheet.slotAt(px,py,grip.line)
+        if(slot<0 || slot===grip.at)return
+        const make=to=>grip.side ? {op:"wedge",id:grip.id,[grip.side]:to}:{op:"dynamic",id:grip.id,end:to}
+        if(send({op:"live",fresh:!grip.moved,change:make(slot)})){
+            grip.at=slot; grip.moved=true
+            velinBridge.tick()
+        } else {
+            // Was nicht geht, lässt den letzten Stand.
+            const problem=warning
+            if(grip.moved)send({op:"live",fresh:true,change:make(grip.at)})
+            warning=problem
+        }
+        if(grip.side && offered!==grip.id)showOffer(grip.id)
+    }
     Connections {
         target: root
         function onSlotChanged() { root.chosenPart="" }
@@ -2507,6 +2582,10 @@ Window {
         const by={[Qt.Key_Left]:[-1,0],[Qt.Key_Right]:[1,0],[Qt.Key_Up]:[0,-1],[Qt.Key_Down]:[0,1]}[key]
         if(event.modifiers===Qt.AltModifier || event.modifiers===(Qt.AltModifier | Qt.ShiftModifier)){
             if(by && partMark && ["frame","picture"].includes(partMark.kind))return resizePart(by[0]*far*50,by[1]*far*50)
+            // ⌥↑ und ⌥↓ drehen am Rädchen, auch am Vorschlag hinter einer Gabel.
+            if(by && by[1] && partMark && partMark.kind==="hairpin" && partMark.offer && partMark.offer.to){offered=partMark.id;ghostOver="to"}
+            if(by && by[1] && dialOwn){crown.step(-by[1]);return true}
+            if(by && by[0] && partMark && partMark.kind==="dynamic")return send(Object.assign({op:"dynamic",id:partMark.id},far===10 ? {bars:by[0]}:{by:by[0]})) || true
             // ⌥ verschiebt das Ende einer Gabel oder Linie um Einsätze, mit ⇧ um Takte.
             if(!partMark || !["hairpin","line","slur"].includes(partMark.kind) || !by || !by[0])return false
             const reach=far===10 ? {bars:by[0]}:{by:by[0]}
@@ -4279,7 +4358,7 @@ Window {
                     delegate: Amount { enabled:root.sheetPage.divider>0; opacity:enabled ? 1:0.4 }
                 }
                 Repeater {
-                    model: [{key:"every",name:"Taktzahlen",all:[["Zeile",0],["1",1],["5",5],["10",10],["keine",-1]]},{key:"bare",name:"Neue Tonart",all:[["mit Auflösung",0],["nur neue",1]]},{key:"ahead",name:"Warnzeichen",all:[["zeigen",1],["keine",0]]},{key:"large",name:"Taktarten",all:[["in jeder Zeile",0],["groß je Gruppe",1]]},{key:"heads",name:"Notenköpfe",all:[["rund",0],["Formnoten",1],["Buchstaben",2]]}]
+                    model: [{key:"every",name:"Taktzahlen",all:[["Zeile",0],["1",1],["5",5],["10",10],["keine",-1]]},{key:"bare",name:"Neue Tonart",all:[["mit Auflösung",0],["nur neue",1]]},{key:"ahead",name:"Warnzeichen",all:[["zeigen",1],["keine",0]]},{key:"large",name:"Taktarten",all:[["in jeder Zeile",0],["groß je Gruppe",1]]},{key:"heads",name:"Notenköpfe",all:[["rund",0],["Formnoten",1],["Buchstaben",2],["mensural",3]]},{key:"walls",name:"Taktstriche",all:[["durch die Zeilen",0],["nur dazwischen",1]]}]
                     delegate: Rule {}
                 }
                 Text { width:420; wrapMode:Text.Wrap; color:root.muted; font.pixelSize:12; text:"1 sp ist der Abstand zweier Notenlinien. Eigenen Raum über einem System gibt es in den Eigenschaften." }
@@ -4576,7 +4655,7 @@ Window {
         meterDialog.wish=null
         meterDialog.first=barOf(slot)
         meterDialog.last=rangeEnd>slot ? barOf(rangeEnd):meterDialog.first
-        const face=b.face===undefined ? "":b.face ? " als "+b.face:" frei"
+        const face=b.face===undefined || b.face===null ? "":b.face ? " als "+b.face:" frei"
         meterField.text=input || base+(!b.classic && b.denominator>=8 && b.groups.length>1 ? " "+b.groups.map(g=>g*b.denominator/root.whole).join("+"):"")+face
         meterDialog.open()
     }
@@ -4587,7 +4666,7 @@ Window {
         property int first:0
         property int last:0
         property var proposal: ({})
-        width:420; height:several && !alone ? 412:372
+        width:420; height:several && !alone ? 454:414
         // Von Hand gewählt, sonst entscheidet, was die Noten zulassen.
         property var wish:null
         property bool flow:false
@@ -4641,6 +4720,25 @@ Window {
                         required property string modelData
                         text:modelData;width:41;chosen:meterField.text.split(" ")[0]===modelData
                         onClicked:{meterField.text=modelData;meterField.forceActiveFocus()}
+                    }
+                }
+            }
+            Row {
+                spacing:2
+                Repeater {
+                    // Mensurzeichen ändern nur das Bild, gezählt wird wie eingegeben.
+                    model:[["","—","Taktart in Zahlen"],["o","\ue911","Perfektes Tempus"],["o.","\ue910","Perfektes Tempus, perfekte Prolation"],["c","\ue915","Imperfektes Tempus"],["c.","\ue914","Imperfektes Tempus, perfekte Prolation"],["o|","\ue912","Perfektes Tempus, halbiert"],["c|","\ue918","Imperfektes Tempus, halbiert"],["ɔ","\ue916","Umgekehrter Halbkreis"],["ɔ|","\ue919","Umgekehrter Halbkreis, halbiert"]]
+                    delegate:Tool {
+                        required property var modelData
+                        readonly property string sign:(meterField.text.split(" als ")[1] || "").trim()
+                        objectName:"mensur-"+modelData[0]
+                        music:modelData[0]!=="";glyph:22
+                        text:modelData[1];hint:modelData[2];width:41;chosen:sign===modelData[0]
+                        onClicked:{
+                            const base=meterField.text.split(" als ")[0].trim() || (b=>b.numerator+"/"+b.denominator)(root.stateData.bars[meterDialog.first])
+                            meterField.text=base+(modelData[0] ? " als "+modelData[0]:"")
+                            meterField.forceActiveFocus()
+                        }
                     }
                 }
             }
@@ -5290,6 +5388,14 @@ Window {
             if(!warning)commands.close()
             return
         }
+        if(input==="mensurstriche" || input==="mensurstrich"){
+            if(send({op:"paging",walls:frame.page.walls ? 0:1}))commands.close()
+            return
+        }
+        if(input==="mensurale köpfe" || input==="mensural"){
+            if(send({op:"paging",heads:frame.page.heads===3 ? 0:3}))commands.close()
+            return
+        }
         if(input==="pause teilen"){
             if(breakRest())commands.close()
             return
@@ -5512,8 +5618,8 @@ Window {
             }
             Row {
                 spacing: 4
-                Tool {text:"p < f"; hint:"Crescendo"; onClicked:root.command(text)}
-                Tool {text:"f > p"; hint:"Decrescendo"; onClicked:root.command(text)}
+                Tool {music:true; text:"\ue53e"; hint:"Crescendo-Gabel"; onClicked:root.command("<")}
+                Tool {music:true; text:"\ue53f"; hint:"Decrescendo-Gabel"; onClicked:root.command(">")}
                 Tool {text:"cresc."; hint:"Crescendo als Wort mit Linie"; onClicked:root.command(text)}
                 Tool {text:"dim."; hint:"Diminuendo als Wort mit Linie"; onClicked:root.command(text)}
                 Text {
@@ -7157,15 +7263,17 @@ Window {
             id: fingers
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: event=>{
+                if(crown.scroll(event,fingers.point.scenePosition,false))return
                 const by=event.pixelDelta.y || event.angleDelta.y/2
                 if(event.modifiers & Qt.ControlModifier)root.zoomAt(root.zoom*Math.exp(by*0.01),area.mapFromItem(null,fingers.point.scenePosition))
                 else area.push(0,by)
             }
         }
         WheelHandler {
+            id: sideways
             orientation: Qt.Horizontal
             acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: event=>{if(!(event.modifiers & Qt.ControlModifier))area.push(event.pixelDelta.x || event.angleDelta.x/2,0)}
+            onWheel: event=>{if(!crown.scroll(event,sideways.point.scenePosition,true) && !(event.modifiers & Qt.ControlModifier))area.push(event.pixelDelta.x || event.angleDelta.x/2,0)}
         }
         contentWidth: Math.max(width,sheet.width+48)
         contentHeight: Math.max(height,sheet.height+sheet.y+24)
@@ -7555,6 +7663,275 @@ Window {
                 const page=pageOf(px,py)
                 return velinBridge.partAt(page,(px-pageLeft(page))/unit,(py-pageTop(page))/unit,3/unit)
             }
+            // Lage eines Vorschlags und der Enden einer Gabel in Bildpunkten.
+            function offerSpot(offer) {
+                const own=root.partMark, place=root.placeOf(offer.at[0])
+                return {x:pageLeft(place.page)+(offer.at[1]+(root.partInfo.x || 0))*unit,y:pageTop(place.page)+(place.lines[own.staff]+offer.at[2]+(root.partInfo.y || 0))*unit}
+            }
+            function tipSpots(own,info) {
+                return (own.edges || []).map(([row,x,y])=>{const place=root.placeOf(row);return {x:pageLeft(place.page)+(x+(info.x || 0))*unit,y:pageTop(place.page)+(place.lines[own.staff]+y+(info.y || 0))*unit}})
+            }
+            function tipNear(px,py,id) {
+                const own=root.stateData.marks.find(m=>m.id===id), all=own ? tipSpots(own,velinBridge.part("mark/"+id)):[]
+                if(all.length<2)return ""
+                const [a,b]=all.map(p=>Math.hypot(px-p.x,py-p.y))
+                return Math.min(a,b)>Math.max(11,8*unit) ? "":a<b ? "start":"end"
+            }
+            // Nächster Einsatz oder Schlag des Instruments, auch das Taktende.
+            function slotAt(px,py,line) {
+                const page=pageOf(px,py), x=(px-pageLeft(page))/unit, row=root.rowNear(page,(py-pageTop(page))/unit)
+                if(row<0)return -1
+                const bars=root.stateData.bars.slice(root.systems[row],root.systems[row+1])
+                const bar=bars.find(b=>x<=b.right) || bars[bars.length-1]
+                if(!bar)return -1
+                const end=bar.start+bar.ticks, part=root.frame.staves[line].instrument, slots=[bar.start,end]
+                for(let t=bar.start;t<end;t+=root.whole/(bar.denominator || 4))slots.push(t)
+                for(const e of root.stateData.events)if(e.slot>bar.start && e.slot<end && root.frame.staves[e.staff].instrument===part)slots.push(e.slot)
+                const far=t=>Math.abs(x-(t===end ? bar.right:xIn(t)+5))
+                return slots.reduce((a,b)=>far(b)<far(a) ? b:a)
+            }
+            // Griffe an beiden Enden der gewählten Gabel.
+            Repeater {
+                model: 2
+                delegate: Rectangle {
+                    required property int index
+                    readonly property var spot: !root.proof && !root.playing && root.partMark && root.partMark.kind==="hairpin" && root.partInfo.boxes ? sheet.tipSpots(root.partMark,root.partInfo)[index]:null
+                    readonly property bool hot: pointer.tip===["start","end"][index] || !!pointer.grip && pointer.grip.side===["start","end"][index]
+                    objectName: "wedgeTip"+index
+                    z: 2
+                    visible: !!spot
+                    width: 10; height: 10; radius: 5
+                    x: spot ? spot.x-5:0; y: spot ? spot.y-5:0
+                    scale: hot ? 1.45:1
+                    color: hot ? root.glow:root.sheetPaper; border.color: root.glow; border.width: 2
+                    Behavior on scale { NumberAnimation { duration: root.reduce ? 0:130; easing.type: Easing.OutBack } }
+                }
+            }
+            // Vorgeschlagene Stufen: blass, bis ein Klick oder das Rädchen sie setzt.
+            Repeater {
+                model: ["from","to"]
+                delegate: Text {
+                    id: offer
+                    required property string modelData
+                    readonly property var now: root.offers[modelData] && root.offers[modelData].at ? root.offers[modelData]:null
+                    property var own: null
+                    property var spot: ({x:0,y:0})
+                    objectName: "offer-"+modelData
+                    onNowChanged: if(now){own=now;spot=sheet.offerSpot(now)}
+                    Connections { target: sheet; function onUnitChanged() { if(offer.now)offer.spot=sheet.offerSpot(offer.now) } }
+                    z: 2
+                    text: own ? crown.signs(own.value):""
+                    font.family: "Bravura"; font.pixelSize: Math.max(1,Math.round(37.333*sheet.unit))
+                    color: root.sheetInk
+                    x: spot.x-width/2; y: spot.y-baselineOffset
+                    opacity: !now ? 0:root.ghostOver===modelData ? 0.55:0.24
+                    visible: opacity>0.01
+                    Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:170; easing.type: Easing.OutCubic } }
+                    Item {
+                        // Nach außen größer, innen bleibt der Griff der Gabel frei.
+                        width: parent.width+14; height: 36
+                        x: offer.modelData==="from" ? -14:0; y: parent.baselineOffset-24
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: !!offer.now && !pointer.pressed; hoverEnabled: enabled
+                            cursorShape: Qt.PointingHandCursor
+                            Accessible.role: Accessible.Button
+                            Accessible.name: offer.own ? "Vorschlag "+offer.own.value+" übernehmen":""
+                            onEntered: root.ghostOver=offer.modelData
+                            onPositionChanged: root.ghostOver=offer.modelData
+                            onClicked: {
+                                area.forceActiveFocus()
+                                root.ghostOver=offer.modelData
+                                if(root.setLevel(offer.own.value))root.finishDial()
+                            }
+                        }
+                    }
+                }
+            }
+            // Das Rädchen. Scrollen, Ziehen, Klicken und ⌥↑↓ drehen es.
+            Item {
+                id: crown
+                objectName: "dial"
+                z: 4
+                readonly property real pitch: 0.42
+                readonly property real radius: 134
+                // Stelle auf dem Rad, gerastete Stufe und Weg der Finger.
+                property real spin: 4
+                property int aim: 4
+                property real raw: 4
+                property bool rolling: false
+                property real turnedAt: 0
+                property var spot: ({x:0,top:0,bottom:0})
+                readonly property string value: {
+                    const own=root.dialOwn
+                    if(!own)return ""
+                    if(own.mark){const mark=root.stateData.marks.find(m=>m.id===own.mark);return mark ? mark.value:""}
+                    return root.dialing ? root.shades[aim]:root.offers[own.side].value
+                }
+                readonly property int level: value==="sfz" ? 5:value==="fp" ? 2:root.shades.indexOf(value)
+                readonly property var wanted: root.dialOwn && !root.dialing ? place():null
+                onWantedChanged: if(wanted)spot=wanted
+                onLevelChanged: if(level>=0 && !rolling)rest(level)
+                readonly property bool shown: !!root.dialOwn
+                onShownChanged: if(shown && level>=0){aim=level;raw=level;back.stop();spin=root.reduce ? level:level-0.7;rest(level)}
+                function signs(value) { return value.split("").map(c=>({p:"\ue520",m:"\ue521",f:"\ue522",s:"\ue524",z:"\ue525"})[c]).join("") }
+                function place() {
+                    const own=root.dialOwn
+                    if(own.hairpin){
+                        const at=sheet.offerSpot(root.offers[own.side])
+                        return {x:at.x,top:at.y-24*sheet.unit,bottom:at.y+10*sheet.unit}
+                    }
+                    const first=(root.partInfo.boxes || [])[0]
+                    if(!first)return null
+                    const box=first.box
+                    return {x:sheet.pageLeft(first.page)+(box.x+box.width/2)*sheet.unit,top:sheet.pageTop(first.page)+box.y*sheet.unit,bottom:sheet.pageTop(first.page)+(box.y+box.height)*sheet.unit}
+                }
+                function rest(to) { aim=to; raw=to; back.stop(); back.to=to; back.start() }
+                NumberAnimation { id: back; target: crown; property: "spin"; duration: root.reduce ? 0:260; easing.type: Easing.OutBack; easing.overshoot: 1.4 }
+                // Positive Wege machen lauter. Nahe einer Stufe rastet das Rad.
+                function turn(by) {
+                    if(!rolling)raw=aim
+                    rolling=true
+                    back.stop()
+                    raw=Math.max(-0.45,Math.min(7.45,raw+by/28))
+                    const next=Math.max(0,Math.min(7,Math.round(raw))), off=raw-next
+                    spin=next+1.7*off*Math.abs(off)
+                    if(next!==aim){aim=next;root.setLevel(root.shades[next])}
+                    else if(root.dialing)dialRest.restart()
+                    still.restart()
+                }
+                Timer { id: still; interval: 150; onTriggered: {crown.rolling=false;crown.rest(crown.aim)} }
+                function step(by) {
+                    const next=Math.max(0,Math.min(7,aim+by))
+                    // Der erste Schritt am Vorschlag nimmt ihn schon verändert an.
+                    if(next===aim && !root.dialOwn.hairpin)return
+                    rest(next)
+                    root.setLevel(root.shades[next])
+                }
+                function scroll(event,scene,across) {
+                    const at=mapFromItem(null,scene), middle=Qt.point(spot.x-x,(spot.top+spot.bottom)/2-y)
+                    const over=at.x>-14 && at.y>-14 && at.x<width+14 && at.y<height+14 || Math.hypot(at.x-middle.x,at.y-middle.y)<70
+                    const after=Date.now()-turnedAt<900
+                    if(event.modifiers & Qt.ControlModifier)return false
+                    // Der Nachlauf der Finger dreht weder das Rad noch das Blatt.
+                    if(event.phase===Qt.ScrollMomentum && after){turnedAt=Date.now();return true}
+                    if(!shown || !(over || rolling))return false
+                    const dx=event.pixelDelta.x || event.angleDelta.x*28/120, dy=event.pixelDelta.y || event.angleDelta.y*28/120
+                    turnedAt=Date.now()
+                    if(across===Math.abs(dx)>Math.abs(dy) && (dx || dy))turn(across ? (event.inverted ? dx:-dx):event.inverted ? -dy:dy)
+                    return true
+                }
+                width: 300; height: 122
+                x: Math.max(area.contentX-sheet.x+8,Math.min(area.contentX-sheet.x+area.width-width-8,spot.x-width/2))
+                readonly property bool above: spot.bottom+14+height>area.contentY-sheet.y+area.height
+                y: above ? spot.top-height-14:spot.bottom+14
+                opacity: shown ? 1:0
+                visible: opacity>0.01
+                scale: shown ? 1:0.9
+                transformOrigin: above ? Item.Bottom:Item.Top
+                Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:150 } }
+                Behavior on scale { NumberAnimation { duration: root.reduce ? 0:220; easing.type: Easing.OutBack } }
+                Accessible.role: Accessible.Dial
+                Accessible.name: "Dynamik "+value
+                Accessible.description: "⌥ Pfeil hoch lauter, ⌥ Pfeil runter leiser"
+                Rectangle { anchors.fill: parent; anchors.margins: -1; anchors.topMargin: 3; anchors.bottomMargin: -5; radius: 21; color: "#000000"; opacity: 0.07 }
+                Rectangle { anchors.fill: parent; radius: 20; color: root.surface; border.color: root.separator }
+                MouseArea { anchors.fill: parent; hoverEnabled: true; onPressed: area.forceActiveFocus() }
+                Item {
+                    id: drum
+                    width: parent.width; height: 64; clip: true
+                    readonly property real middle: width/2
+                    Rectangle {
+                        // Die Lupe wächst mit der Lautstärke ein wenig.
+                        width: 50+2*crown.spin; height: 40; radius: 13; x: drum.middle-width/2; y: 6
+                        color: Qt.alpha(root.glow,root.dark ? 0.22:0.17)
+                        border.width: 1.5; border.color: Qt.alpha(root.glow,crown.rolling ? 1:0.55)
+                        Behavior on border.color { ColorAnimation { duration: root.reduce ? 0:120 } }
+                    }
+                    Repeater {
+                        model: root.shades
+                        delegate: Text {
+                            required property int index
+                            required property string modelData
+                            readonly property real angle: (index-crown.spin)*crown.pitch
+                            readonly property real front: Math.abs(angle)<1.5 ? Math.cos(angle):0
+                            objectName: "level-"+modelData
+                            text: crown.signs(modelData)
+                            font.family: "Bravura"; font.pixelSize: 31
+                            color: root.ink
+                            visible: front>0
+                            opacity: front*front
+                            scale: 0.42+0.6*front*front*front
+                            x: drum.middle+Math.sin(angle)*crown.radius-width/2; y: 33-baselineOffset
+                        }
+                    }
+                    // Die Riffelung am Rand zeigt die Drehung zwischen den Stufen.
+                    Repeater {
+                        model: 41
+                        delegate: Rectangle {
+                            required property int index
+                            readonly property real at: (Math.round(crown.spin*5)+index-20)/5
+                            readonly property real angle: (at-crown.spin)*crown.pitch
+                            readonly property bool full: Math.abs(at-Math.round(at))<0.01
+                            visible: at>-0.01 && at<7.01 && Math.abs(angle)<1.45
+                            width: 1.5; radius: 1; height: full ? 9:5
+                            x: drum.middle+Math.sin(angle)*crown.radius-0.75; y: 52
+                            color: full && Math.abs(at-crown.spin)<0.5 ? root.glow:root.muted
+                            opacity: Math.cos(angle)*(full ? 1:0.55)
+                        }
+                    }
+                    MouseArea {
+                        property real from: 0
+                        property bool moved: false
+                        anchors.fill: parent; preventStealing: true; hoverEnabled: true
+                        cursorShape: pressed ? Qt.ClosedHandCursor:Qt.PointingHandCursor
+                        onPressed: mouse=>{area.forceActiveFocus();from=mouse.x;moved=false}
+                        onPositionChanged: mouse=>{
+                            if(!pressed || !moved && Math.abs(mouse.x-from)<4)return
+                            moved=true
+                            crown.turn((from-mouse.x)*28/56)
+                            from=mouse.x
+                        }
+                        onReleased: mouse=>{
+                            if(moved)return
+                            const wide=Math.max(-1,Math.min(1,(mouse.x-drum.middle)/crown.radius))
+                            const next=Math.round(crown.spin+Math.asin(wide)/crown.pitch)
+                            if(next>=0 && next<=7)crown.step(next-crown.aim)
+                        }
+                    }
+                }
+                Canvas {
+                    // Keil von leise nach laut, gefüllt bis zur jetzigen Stufe.
+                    id: swell
+                    x: 22; y: 68; width: parent.width-44; height: 12
+                    readonly property real part: (crown.spin+0.5)/8
+                    readonly property color full: root.glow
+                    readonly property color rail: root.separator
+                    onPartChanged: requestPaint(); onFullChanged: requestPaint(); onRailChanged: requestPaint()
+                    onPaint: {
+                        const c=getContext("2d")
+                        c.clearRect(0,0,width,height)
+                        const shape=to=>{const h=(1+(height-1)*to/width)/2;c.beginPath();c.moveTo(0,height/2-0.5);c.lineTo(to,height/2-h);c.lineTo(to,height/2+h);c.lineTo(0,height/2+0.5);c.closePath();c.fill()}
+                        c.fillStyle=rail; shape(width)
+                        c.fillStyle=full; shape(Math.max(2,Math.min(width,width*part)))
+                    }
+                }
+                Row {
+                    x: 14; y: 85; spacing: 2
+                    Repeater {
+                        model: ["sfz","fp"]
+                        delegate: Tool { required property string modelData; objectName:"level-"+modelData; music:true; glyph:20; text:crown.signs(modelData); hint:modelData==="sfz" ? "Sforzato":"Fortepiano"; chosen:crown.value===modelData; onClicked:{root.setLevel(modelData);area.forceActiveFocus()} }
+                    }
+                }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 94; text: "scrollen zum Drehen"; color: root.muted; font.pixelSize: 11 }
+                Tool {
+                    objectName: "dialRemove"
+                    anchors.right: parent.right; anchors.rightMargin: 14; y: 85
+                    visible: !!root.dialOwn && !!root.dialOwn.mark
+                    text: "Entfernen"; small: true; hint: "Dynamik löschen (⌫)"
+                    onClicked: {root.finishDial();root.discardPart();area.forceActiveFocus()}
+                }
+            }
             // Titel, Namen, Tempo und Dynamik werden an Ort und Stelle getippt.
             Rectangle {
                 id: inlineEdit
@@ -7907,7 +8284,9 @@ Window {
             MouseArea {
                 id: pointer
                 anchors.fill: parent; hoverEnabled: true
-                cursorShape: sheet.drop || sheet.climb ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
+                // Ende der gewählten Gabel unter dem Zeiger.
+                property string tip: ""
+                cursorShape: tip || grip && grip.pull ? Qt.SizeHorCursor:sheet.drop || sheet.climb ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
                 property var grip: null
                 property bool dragged: false
                 // Teil, auf den zuletzt gedrückt wurde.
@@ -7934,6 +8313,14 @@ Window {
                         root.warning=names.length>1 ? root.partName+"   ·   "+(names.indexOf(held)+1)+" von "+names.length+" an dieser Stelle":""
                         return
                     }
+                    const wedge=root.partMark && root.partMark.kind==="hairpin" ? root.partMark:null
+                    const side=wedge && mouse.modifiers===Qt.NoModifier ? sheet.tipNear(mouse.x,mouse.y,wedge.id):""
+                    if(side){
+                        held=root.chosenPart
+                        area.forceActiveFocus()
+                        grip={pull:true,id:wedge.id,side:side,line:wedge.staff,at:side==="start" ? wedge.slot:wedge.end,x:mouse.x,y:mouse.y}
+                        return
+                    }
                     const part=sheet.partAt(mouse.x,mouse.y)
                     if(mouse.modifiers===Qt.ControlModifier && part.name && part.name.startsWith("mark/")){
                         held=part.name
@@ -7948,7 +8335,15 @@ Window {
                         held=part.name
                         root.choosePart(part.name)
                         const own=part.boxes.find(b=>b.page===page) || part.boxes[0]
+                        const mark=root.partMark, at=mark && mark.kind==="hairpin" ? sheet.tipNear(mouse.x,mouse.y,mark.id):""
+                        if(at){
+                            grip={pull:true,id:mark.id,side:at,line:mark.staff,at:at==="start" ? mark.slot:mark.end,x:mouse.x,y:mouse.y}
+                            return
+                        }
                         grip={part:part,box:own.box,page:own.page,levels:sheet.levels(part.name),x:mouse.x,y:mouse.y}
+                        // Eine Dynamik am Rand einer Gabel zieht seitwärts deren Ende mit.
+                        if(mark && mark.kind==="dynamic" && root.stateData.marks.some(m=>m.kind==="hairpin" && m.staff===mark.staff && (m.slot===mark.slot || m.end===mark.slot)))
+                            grip.edge={id:mark.id,side:"",line:mark.staff,at:mark.slot}
                         return
                     }
                     const pos=sheet.hit(mouse.x,mouse.y)
@@ -7961,7 +8356,22 @@ Window {
                 }
                 onPositionChanged: function(mouse) {
                     if(root.writing)sheet.ghost=pressed && dragged ? null:sheet.hit(mouse.x,mouse.y)
+                    if(!pressed){
+                        tip=root.partMark && root.partMark.kind==="hairpin" ? sheet.tipNear(mouse.x,mouse.y,root.partMark.id):""
+                        if(root.offered)root.leaveOffer(mouse.x,mouse.y)
+                    }
                     if(!pressed || !grip)return
+                    if(grip.edge && !dragged && Math.abs(mouse.x-grip.x)>=4 && Math.abs(mouse.x-grip.x)>Math.abs(mouse.y-grip.y)){
+                        const x=grip.x, y=grip.y
+                        grip=Object.assign({pull:true,x:x,y:y},grip.edge)
+                    }
+                    if(grip.pull){
+                        if(!dragged && Math.abs(mouse.x-grip.x)<3)return
+                        dragged=true
+                        // Erst ein deutlicher Weg nach oben oder unten wechselt das System.
+                        root.pull(grip,mouse.x,Math.abs(mouse.y-grip.y)<60*sheet.unit ? grip.y:mouse.y)
+                        return
+                    }
                     if(grip.part){
                         let dx=mouse.x-grip.x, dy=mouse.y-grip.y
                         if(!dragged && Math.hypot(dx,dy)<4)return
@@ -8022,6 +8432,10 @@ Window {
                     sheet.carry=null
                     root.drag=Qt.point(0,0)
                     grip=null
+                    if(from && from.pull){
+                        if(from.side)root.showOffer(from.id)
+                        return
+                    }
                     if(from && from.part){
                         if(!carry)return
                         velinBridge.lift("",0,0,true)

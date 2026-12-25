@@ -70,7 +70,7 @@ ScorePage::ScorePage(QQuickItem* parent)
     setZ(-1);
     setTransformOrigin(QQuickItem::TopLeft);
     m_tint->setZ(1);
-    m_glow->setOpacity(0.42);
+    m_glow->setOpacity(0.64);
     m_settle.setSingleShot(true);
     m_settle.setInterval(120);
     QObject::connect(&m_settle, &QTimer::timeout, this, [this] { settle(); });
@@ -80,13 +80,13 @@ ScorePage::ScorePage(QQuickItem* parent)
     m_pulse.setDuration(2600);
     m_pulse.setLoopCount(-1);
     QObject::connect(&m_pulse, &QVariantAnimation::valueChanged, this, [this](const QVariant& at) {
-        const auto next = 0.4 - 0.2 * std::cos(at.toDouble());
+        const auto next = 0.62 - 0.24 * std::cos(at.toDouble());
         if (std::abs(next - m_glow->opacity()) > 0.015)
             m_glow->setOpacity(next);
     });
 }
 QColor ScorePage::tint(bool dark) {
-    return dark ? QColor(116, 196, 255) : QColor(58, 166, 255);
+    return dark ? QColor(142, 210, 255) : QColor(84, 182, 255);
 }
 // Keep the texture bounded even for a 256-bar score. The extra space lets
 // small scrolls reuse the existing texture without repainting.
@@ -346,6 +346,8 @@ void ScorePage::setFrame(const QJsonObject& frame) {
     }
     for (const auto& item : frame[QStringLiteral("lines")].toArray())
         m_frame.lines.append({item.toArray().at(0).toInt(), item.toArray().at(1).toInt()});
+    for (const auto& item : frame[QStringLiteral("between")].toArray())
+        m_frame.between.append(item.toInt());
     m_frame.left = frame[QStringLiteral("left")].toArray().at(0).toDouble();
     m_frame.further = frame[QStringLiteral("left")].toArray().at(1).toDouble();
     m_frame.label = frame[QStringLiteral("label")].toString();
@@ -448,6 +450,19 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         const int unit = bar[QStringLiteral("denominator")].toInt();
         const auto face = bar[QStringLiteral("face")];
         if (face.isString()) {
+            static const QHash<QString, ushort> signs{
+                {QStringLiteral("o"), 0xe911},  {QStringLiteral("o."), 0xe910},
+                {QStringLiteral("o|"), 0xe912}, {QStringLiteral("o.|"), 0xe913},
+                {QStringLiteral("c"), 0xe915},  {QStringLiteral("c."), 0xe914},
+                {QStringLiteral("c|"), 0xe918}, {QStringLiteral("c.|"), 0xe917},
+                {QStringLiteral("ɔ"), 0xe916},  {QStringLiteral("ɔ|"), 0xe919}};
+            if (const auto sign = signs.value(face.toString())) {
+                QPainterPath symbol;
+                appendGlyph(symbol, QChar(sign), 0, y);
+                const auto center = symbol.boundingRect().center();
+                meter.addPath(symbol.translated(middle - center.x(), y - center.y()));
+                return meter;
+            }
             const auto parts = face.toString().split(QLatin1Char('/'));
             text(parts.first(), parts.size() > 1 ? y - sp : y);
             if (parts.size() > 1)
@@ -632,11 +647,30 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             joint(first + k, bar[QStringLiteral("left")].toDouble());
         }
         const bool close = bar[QStringLiteral("close")].toBool();
-        const auto wall = [&](qreal at, qreal width) {
-            for (auto [from, to] : m_frame.lines)
-                if (visible(from, to))
-                    stroke(lines, {at, above(first + k, from)}, {at, below(first + k, to)},
-                           width * sp);
+        // Der Schlussstrich geht auch bei Mensurstrichen durch.
+        const auto spans = [&](bool through) {
+            QList<std::pair<qreal, qreal>> all;
+            for (int i = 0; i < m_frame.lines.size(); ++i) {
+                auto [from, to] = m_frame.lines.at(i);
+                if (!visible(from, to))
+                    continue;
+                if (through || from == to || !m_frame.between.contains(i)) {
+                    all.append({above(first + k, from), below(first + k, to)});
+                    continue;
+                }
+                int last = from;
+                for (const int staff : shown) {
+                    if (staff <= from || staff > to)
+                        continue;
+                    all.append({below(first + k, last), above(first + k, staff)});
+                    last = staff;
+                }
+            }
+            return all;
+        };
+        const auto wall = [&](qreal at, qreal width, bool through = false) {
+            for (const auto [from, to] : spans(through))
+                stroke(lines, {at, from}, {at, to}, width * sp);
         };
         const auto dots = [&](qreal at) {
             for (const int staff : shown)
@@ -644,16 +678,16 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         };
         if (bar[QStringLiteral("open")].toBool()) {
             const qreal at = bar[QStringLiteral("open_x")].toDouble();
-            wall(at + 0.25 * sp, 0.5);
-            wall(at + 0.98 * sp, 0.16);
+            wall(at + 0.25 * sp, 0.5, true);
+            wall(at + 0.98 * sp, 0.16, true);
             dots(at + 1.4 * sp);
         }
         const auto shape = bar[QStringLiteral("line")].toString();
         const bool final = shape == QStringLiteral("end") ||
                            (first + k + 1 == m_geometry.size() && shape.isEmpty());
         if (close || final) {
-            wall(x - 0.25 * sp, 0.5);
-            wall(x - 0.98 * sp, 0.16);
+            wall(x - 0.25 * sp, 0.5, true);
+            wall(x - 0.98 * sp, 0.16, true);
         } else if (!shape.isEmpty()) {
             // Doppelt, gestrichelt, gepunktet oder ohne Strich.
             if (shape == QStringLiteral("double")) {
@@ -661,11 +695,8 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                 wall(x - 0.55 * sp, 0.16);
             } else if (shape != QStringLiteral("none")) {
                 const bool dotted = shape == QStringLiteral("dotted");
-                for (auto [from, to] : m_frame.lines) {
-                    if (!visible(from, to))
-                        continue;
-                    const qreal low = below(first + k, to);
-                    qreal at = above(first + k, from);
+                for (const auto [from, low] : spans(false)) {
+                    qreal at = from;
                     for (at += dotted ? 0.5 * sp : 0; at < low; at += dotted ? sp : 0.8 * sp) {
                         if (dotted)
                             lines.addEllipse(QPointF(x, at), 0.16 * sp, 0.16 * sp);
@@ -1332,7 +1363,7 @@ void ScorePage::choose(const QVariantList& notes, const QStringList& parts, QPoi
         m_pulse.start();
     else if (!shown) {
         m_pulse.stop();
-        m_glow->setOpacity(0.42);
+        m_glow->setOpacity(0.64);
     }
 }
 /// Umrisse alles Gewählten im gemalten Ausschnitt.

@@ -1287,6 +1287,10 @@ pub struct Entry {
     pub cross: Option<Cross>,
     /// Faint while editing and missing from any output.
     pub hidden: bool,
+    /// The written value reaches past the bar.
+    pub over: bool,
+    /// The bar before already shows this held value.
+    pub carried: bool,
     /// Accidentals that do not follow key and bar.
     pub shows: Vec<(i8, Show)>,
     /// Heads moved to the other side of the stem.
@@ -1337,6 +1341,8 @@ pub enum Face {
     Triangle,
     Slash,
     Empty,
+    /// Diamonds of white mensural notation, squares from a breve on.
+    Mensural,
     /// Own glyphs for a whole, a half and a black head.
     Printed([char; 3]),
     /// Number on a string. Without a place on any string a question mark
@@ -1364,6 +1370,7 @@ impl Face {
             Self::Triangle => ('\u{e0bb}', '\u{e0bc}', '\u{e0be}'),
             Self::Slash => ('\u{e102}', '\u{e103}', '\u{e101}'),
             Self::Empty | Self::Fret(..) => ('\u{e0a5}', '\u{e0a5}', '\u{e0a5}'),
+            Self::Mensural => ('\u{e93c}', '\u{e93c}', '\u{e93d}'),
             Self::Printed([whole, half, black]) => (whole, half, black),
         };
         match (base, self) {
@@ -1373,6 +1380,7 @@ impl Face {
             (1.., Self::Circled) => return '\u{e0b0}',
             (1.., Self::Diamond) => return '\u{e0d7}',
             (1.., Self::Triangle) => return '\u{e0ba}',
+            (1.., Self::Mensural) => return '\u{e935}',
             _ => {}
         }
         match base {
@@ -1389,6 +1397,8 @@ impl Face {
             Self::Triangle if up => -0.45,
             Self::Triangle => 0.45,
             Self::Slash => 1.,
+            // Der Hals steht auf der Spitze der Raute.
+            Self::Mensural => 0.68,
             _ => 0.,
         }
     }
@@ -1434,19 +1444,29 @@ impl Entry {
     }
     /// Whether this chord may share a beam at all.
     fn beamable(&self) -> bool {
-        self.beams() > 0 && self.beam != Beam::Alone && !self.hidden && !self.heads.is_empty()
+        self.beams() > 0
+            && self.beam != Beam::Alone
+            && !self.hidden
+            && !self.carried
+            && !self.heads.is_empty()
     }
     fn end(&self) -> u32 {
         self.start + self.ticks
     }
     /// Width of an oval head of this value.
     fn broad(&self) -> f64 {
+        if self.mensural() {
+            return if self.base > 0 { 1.33 } else { 1.28 };
+        }
         match self.base {
             2 => 1.66,
             1 => 2.4,
             0 => 1.7,
             _ => 1.15,
         }
+    }
+    fn mensural(&self) -> bool {
+        self.faces.iter().any(|f| f.1 == Face::Mensural)
     }
     /// Beams or flags, 0 from a quarter upwards.
     fn beams(&self) -> usize {
@@ -2266,6 +2286,7 @@ impl Plan {
             let side = match (e.base, up) {
                 // Der Hals einer Longa steht immer rechts.
                 (2, _) => e.broad() - 0.06,
+                _ if e.mensural() => 0.64,
                 (_, true) => 1.12 + e.wider(),
                 (_, false) => 0.06,
             };
@@ -2544,7 +2565,7 @@ fn engrave_joined(
             || e.dotted > 2
             || e.base - (e.dotted as i8) < -6
             || e.ticks == 0
-            || (e.tuplet == 0 && e.ticks * bar.share.1 != written * bar.share.0)
+            || (e.tuplet == 0 && !e.over && e.ticks * bar.share.1 != written * bar.share.0)
             || e.start
                 .checked_add(e.ticks)
                 .is_none_or(|end| end > bar.ticks)
@@ -2752,7 +2773,13 @@ impl Plan {
                 }
             }
             extents.append(&mut group);
-            if notes[i].entry.hidden {
+            if notes[i].entry.carried {
+                self.traces.truncate(traced);
+                self.glyphs.truncate(known.0);
+                self.lines.truncate(known.1);
+                self.tinted.truncate(known.2);
+                self.curves.truncate(known.3);
+            } else if notes[i].entry.hidden {
                 self.traces.truncate(traced);
                 self.ghost.glyphs.extend(self.glyphs.drain(known.0..));
                 self.ghost.lines.extend(self.lines.drain(known.1..));

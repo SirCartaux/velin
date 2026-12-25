@@ -147,6 +147,8 @@ class ScorePage final : public QQuickPaintedItem {
         QList<Staff> staves;
         QList<Group> groups;
         QList<std::pair<int, int>> lines;
+        /// Plätze in `lines`, deren Taktstriche nur zwischen den Zeilen stehen.
+        QList<int> between;
         qreal left = 80;
         qreal further = 80;
         QString label;

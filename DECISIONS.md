@@ -802,6 +802,21 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Versetzte Köpfe nehmen die nächste freie Spalte. Ganze Noten stehen dabei in voller Kopfbreite nebeneinander.
 - Der Platzbedarf unveränderter Takte wird zwischen zwei Bildern gemerkt (`Demands` in `velin-layout`), die Modellprüfung nutzt kürzere Tabellen (`quick.rs`). Beides ändert kein Ergebnis.
 
+## DEC-0096 · Mensuralnotation und Mensurstriche
+
+- Mensurzeichen sind ein eigenes Druckbild der Taktart und ändern weder Zählung noch Klang.
+- Mensurstriche stehen zwischen aufeinanderfolgenden Singstimmen. Gibt es keine Gruppe von Singstimmen, gelten sie für alle Zeilen. Anfangs-, Wiederholungs- und Schlussstriche gehen durch.
+- Ein gehaltener Ton erscheint dort als ein einziger Wert, wenn einer ohne oder mit einem Punkt genau passt und die Kette im selben System bleibt. Gespeichert und gespielt wird unverändert jeder Teil. Am Systemwechsel bleiben Haltebögen.
+- Noch nicht enthalten: Ligaturen, Kolorierung und freie Mensuren je Stimme außerhalb der eigenen Taktart. MusicXML kennt die Köpfe nicht und bekommt gewöhnliche.
+
+## DEC-0097 · Dynamikrädchen und Gabeln ohne Zwang
+
+- Eine Gabel aus Palette oder Befehlsfenster setzt keine Dynamik mehr. Freie Enden schlagen eine Stufe vor, die nicht im Stück steht, nicht gedruckt wird und nicht klingt. Der Beginn übernimmt die geltende Stufe, das Ende liegt zwei Stufen weiter.
+- Vorschläge erscheinen beim Wählen, nach dem Setzen und nach dem Ziehen einer Gabel. Sie verschwinden, wenn sich der Zeiger vom Ende entfernt.
+- Das Rädchen fängt das Scrollen nur über sich selbst und nahe der Dynamik ab, sonst schiebt es weiter das Blatt. Der Nachlauf der Finger dreht nicht weiter. Ein ganzer Dreh ist ein Schritt für Rückgängig.
+- Seitliches Ziehen einer Dynamik am Rand einer Gabel ändert ihren Einsatz, senkrechtes nur ihre Lage. Freie Dynamiken bewegen sich wie bisher frei.
+- `live` kennt den Beginn eines neuen Griffs. Vorher nahm ein zweiter Zug an einer Note den ersten zurück.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

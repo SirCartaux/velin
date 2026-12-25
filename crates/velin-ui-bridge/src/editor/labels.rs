@@ -147,9 +147,10 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
                 mark["runs"] = runs.0.into();
             }
             Some("hairpin") => {
-                hairpin(mark, &courses.next().unwrap_or_default(), |row| {
-                    lines[&(staff, row)] - 5.
-                });
+                let course = courses.next().unwrap_or_default();
+                let y = |row| lines[&(staff, row)];
+                hairpin(mark, &course, |row| y(row) - 5.);
+                edges(mark, &course, sheet, y);
             }
             Some("fermata") => {
                 let slot = number(mark, "slot");
@@ -243,17 +244,23 @@ fn course(mark: &Value, marks: &[Value], sheet: &Sheet<'_>) -> Vec<Stretch> {
     );
     let (row, x) = sheet.at(slot);
     let last = sheet.at(end - 1).0;
-    let level = |m: &Value| {
-        m["kind"] == "dynamic" && number(m, "staff") == staff && number(m, "slot") == slot
+    // Breite Stufen brauchen mehr Abstand zur Gabel.
+    let level = |slot: usize| {
+        let mut all = marks.iter();
+        let own = all.find(|m| {
+            m["kind"] == "dynamic" && number(m, "staff") == staff && number(m, "slot") == slot
+        });
+        own.map(|m| dynamic_width(m["value"].as_str().unwrap_or("")) / 2.)
     };
-    let start = x + if marks.iter().any(level) { 17. } else { 0. };
+    let start = x + level(slot).map_or(0., |half| (half + 9.).max(17.));
+    let short = level(end).map_or(7., |half| half.max(7.));
     let part = |at: usize| (at - slot) as f64 / (end - slot) as f64;
     let stretch = |r: usize| {
         let (left, right) = sheet.edges(r);
         let (begin, stop) = sheet.slots(r);
         let from = if r == row { start } else { left - 8. };
         let to = match (r == last, sheet.closes(end)) {
-            (true, false) => sheet.at(end).1 - 7.,
+            (true, false) => sheet.at(end).1 - short,
             // Am Ende des Stücks steht die Zieldynamik noch im letzten Takt.
             (true, true) if sheet.at(end).0 == last => right - 26.,
             _ => right - 8.,
@@ -262,6 +269,32 @@ fn course(mark: &Value, marks: &[Value], sheet: &Sheet<'_>) -> Vec<Stretch> {
         (r, (from, to.max(from + 7.)), way)
     };
     (row..=last).map(stretch).collect()
+}
+/// Lage der beiden Enden und der vorgeschlagenen Stufen daneben.
+fn edges(mark: &mut Value, course: &[Stretch], sheet: &Sheet<'_>, y: impl Fn(usize) -> f64) {
+    let (Some(first), Some(last)) = (course.first(), course.last()) else {
+        return;
+    };
+    let tilt = mark["tilt"].as_f64().unwrap_or(0.) / 10. * SPACE;
+    let (from, to) = (first.1.0, last.1.1);
+    mark["edges"] = json!([
+        [first.0, from, y(first.0) - 5.],
+        [last.0, to, y(last.0) - 5. + tilt]
+    ]);
+    let half = |m: &Value| dynamic_width(m["value"].as_str().unwrap_or("")) / 2.;
+    let end = sheet.at(number(mark, "end"));
+    if let Some(own) = mark["offer"].get_mut("from") {
+        own["at"] = json!([first.0, from - 6. - half(own), y(first.0)]);
+    }
+    if let Some(own) = mark["offer"].get_mut("to") {
+        let near = to + 8. + half(own);
+        let x = if end.0 == last.0 {
+            near.max(end.1 + 5.)
+        } else {
+            near
+        };
+        own["at"] = json!([last.0, x, y(last.0)]);
+    }
 }
 /// Linien, Kreis oder Worte einer Gabel. `y` nennt die Mitte je System.
 fn hairpin(mark: &mut Value, course: &[Stretch], y: impl Fn(usize) -> f64) {

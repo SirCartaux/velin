@@ -192,5 +192,8 @@ macOS arm64, Release, 256 volle Takte, eine Noteneingabe bis zum fertigen Fenste
 |---|---|---|
 | `fbea5fe`, Median und größter Wert | 13,2 / 15,1 | 25,5 / 30,2 |
 | `2addcb3` | 15,0 / 17,4 / 17,5 | 29,9 / 32,5 / 32,9 |
+| `eb53e6b` | 15,6 / 17,8 / 20,1 | 30,1 / 33,3 / 36,2 |
+| `d59ed7e` | 16,5 / 19,6 / 20,1 | 33,6 / 35,8 / 36,7 |
+| `39a56e0` | 14,1 / 16,1 / 17,6 | 26,1 / 28,8 / 35,7 |
 
-Der neue Stand ist damit um gut 2 ms beim Klavier und gut 4 ms beim Quartett langsamer. Die Ursache ist noch nicht untersucht.
+Die Verlangsamung bis `d59ed7e` lag im Kern: Modellprüfung mit langsamer Streufunktion, neuer Platzbedarf für jeden Takt und der Text jedes Einsatzes. `39a56e0` merkt sich den Bedarf unveränderter Takte, streut Kennungen kürzer und schreibt die Texte direkt. Je Stand eine Messreihe, der größte Wert schwankt zwischen Läufen um mehrere Millisekunden.

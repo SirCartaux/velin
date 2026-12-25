@@ -210,6 +210,11 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Beim Schreiben auf einen Schlag klicken | Jeder Notenwert darf auf jedem Schlag beginnen. Am Taktstrich wird er geteilt und gebunden. |
 | Pause über Noten setzen | Ersetzt genau den Zeitraum ihres Werts. |
 | `⌥E`, `/einklang` oder beim Schreiben `⇧`-Klick auf eine Note | Setzt denselben Ton noch einmal daneben, bis zu viermal, etwa für zwei Chorstimmen in einer Zeile. Auch Ziehen auf einen vorhandenen Ton ergibt einen Einklang. |
+| Taktart-Dialog, `3/2 als o.` | Mensurzeichen statt Zahlen: Kreis und Halbkreis, mit Punkt, Strich oder umgekehrt. Gezählt wird wie eingegeben. |
+| `/mensural`, `/mensurstriche` oder Seite → Noten | Rautenförmige Köpfe. Taktstriche nur zwischen den Zeilen, gehaltene Töne stehen als ein Wert über dem Strich. |
+| Dynamik wählen, dann scrollen | Das Rädchen unter der Dynamik stellt sie um. Auch Ziehen, Klick auf eine Stufe oder `⌥↑` und `⌥↓`. |
+| Gabel wählen, Punkte an den Enden ziehen | Verlängert oder kürzt sie. Blasse Vorschläge an freien Enden setzt ein Klick oder Drehen fest. |
+| Dynamik am Rand einer Gabel seitwärts ziehen | Die Gabel streckt sich vom anderen Ende aus mit. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
