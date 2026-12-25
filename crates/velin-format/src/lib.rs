@@ -21,6 +21,7 @@
 mod error;
 mod journal;
 mod json;
+pub mod muse;
 mod package;
 pub mod xml;
 

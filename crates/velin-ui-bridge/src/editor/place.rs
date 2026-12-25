@@ -103,6 +103,12 @@ pub(super) struct Count {
     /// Neue Zahl dieses Takts, 0 setzt die Zählung wieder fort.
     from: Option<u32>,
 }
+/// Papier mit diesen Maßen in Millimetern, auf zwei genau.
+pub(super) fn paper(wide: f64, high: f64) -> Option<&'static str> {
+    let near = |own: i64, mm: f64| (own as f64 / 10. - mm).abs() <= 2.;
+    let own = PAPERS.iter().find(|p| near(p.1, wide) && near(p.2, high));
+    own.map(|p| p.0)
+}
 /// Name, Breite und Höhe in Zehntelmillimetern.
 const PAPERS: [(&str, i64, i64); 8] = [
     ("A4", 2100, 2970),
@@ -114,6 +120,8 @@ const PAPERS: [(&str, i64, i64); 8] = [
     ("Letter quer", 2794, 2159),
     ("B4", 2500, 3530),
 ];
+/// So viele Zeilen stehen in voller Größe auf einer Seite.
+const ROOMY: usize = 16;
 const SIZE: &str = "staff.size";
 const MARGIN: &str = "page.margin";
 const EVERY: &str = "number.every";
@@ -425,7 +433,19 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
     let used = |s: &&Style| doc.views.iter().any(|v| v.style_base == Some(s.id()));
     let styles = doc.styles.iter().filter(used);
     let paper = own.map_or_else(Paper::default, |v| v.paper.clone());
-    let size = number(own, SIZE, 100).clamp(50, 200);
+    // Viele Zeilen passen nur kleiner auf eine Seite. Auszüge daraus
+    // bleiben in gewöhnlicher Größe, solange sie keine eigene haben.
+    let shown = lens.staves(&doc.scores[0]).len();
+    let usual = if shown > ROOMY {
+        (100 * ROOMY / shown).max(50) as i64
+    } else {
+        100
+    };
+    let crowded = doc.scores[0].staves().count() > ROOMY;
+    let size = match crowded && shown <= ROOMY && view(doc, lens).is_none() {
+        true => usual,
+        false => number(own, SIZE, usual).clamp(50, 200),
+    };
     let margin = number(own, MARGIN, 15).clamp(5, 40);
     let every = number(own, EVERY, 0).clamp(-1, 100);
     let bare = number(own, BARE, 0) == 1;

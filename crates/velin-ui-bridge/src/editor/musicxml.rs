@@ -22,7 +22,9 @@ const MINOR: [&str; 15] = [
     "as", "es", "b", "f", "c", "g", "d", "a", "e", "h", "fis", "cis", "gis", "dis", "ais",
 ];
 /// Gruppe, Element und eigener Name eines Zeichens.
-const SIGNS: [(&str, &str, &str); 17] = [
+const SIGNS: [(&str, &str, &str); 19] = [
+    ("articulations", "breath-mark", "breath"),
+    ("articulations", "caesura", "caesura"),
     ("articulations", "staccato", "staccato"),
     ("articulations", "tenuto", "tenuto"),
     ("articulations", "staccatissimo", "staccatissimo"),
@@ -455,7 +457,12 @@ impl Import {
         scope: MarkScope,
         parameters: MarkParameters,
     ) -> Result<()> {
-        let same = |m: &Mark| (m.kind, m.anchor, m.scope) == (kind, anchor, scope);
+        // Verschiedene Texte dürfen an derselben Stelle stehen.
+        let texts = matches!(kind, MarkKind::Text | MarkKind::Expression);
+        let same = |m: &Mark| {
+            (m.kind, m.anchor, m.scope) == (kind, anchor, scope)
+                && (!texts || m.parameters == parameters)
+        };
         let single = !matches!(
             anchor,
             MarkAnchor::Event { .. } | MarkAnchor::TwoHeads { .. }
@@ -1159,8 +1166,10 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                         match clef(own) {
                             Some(clef) if now == 0 => track.push((bar, clef)),
                             Some(clef) => {
-                                work.report
-                                    .add("Schlüsselwechsel auf den nächsten Takt gelegt");
+                                if here != Some(shift + length) {
+                                    work.report
+                                        .add("Schlüsselwechsel auf den nächsten Takt gelegt");
+                                }
                                 track.push((bar + 1, clef));
                             }
                             None => work.report.add("Nicht unterstützte Schlüssel"),
@@ -1877,7 +1886,13 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
                 .all(group)
                 .any(|g| g.child(element).is_some_and(plain))
             {
-                item.signs.push(name.into());
+                // Nur MuseScore nennt die Länge einer Atempause.
+                let mut all = notations.all(group).filter_map(|g| g.child(element));
+                let pause = all.find_map(|s| s.attribute("pause")?.parse::<f64>().ok());
+                item.signs.push(match pause {
+                    Some(own) => format!("{name} {}", (own.clamp(0., 10.) * 1000.).round()),
+                    None => name.into(),
+                });
             }
         }
         let mut ties = notations.all("tied");
@@ -2353,7 +2368,9 @@ fn write_small(
                 }
                 let stroke = index.stroke(head);
                 match stroke {
-                    Some((.., own)) => strokes::write_place(out, own.position)?,
+                    Some((part, _, own)) => {
+                        strokes::write_place(out, own.position - index.shifts[part])?;
+                    }
                     None => write_pitch(out, head.written)?,
                 }
                 if let Some((part, kit, own)) = stroke {
@@ -2608,6 +2625,8 @@ struct Index<'a> {
     /// Instrument, Set und Schlag je Kennung.
     strokes: HashMap<ObjectId, (usize, &'a Kit, &'a Stroke)>,
     beams: beams::States,
+    /// Abstand der Schlagplätze je Instrument, siehe `strokes::shift`.
+    shifts: Vec<i8>,
     repeats: Vec<repeats::Sign>,
     /// Köpfe mit einem Bogen aus dem Stammteil.
     entering: std::collections::HashSet<ObjectId>,
@@ -2633,6 +2652,11 @@ pub(super) fn export(document: &Document) -> Result<String> {
         links: links::written(score)?,
         strokes: HashMap::new(),
         beams: beams::States::new(),
+        shifts: score
+            .instruments
+            .iter()
+            .map(|p| strokes::shift(p.staves.first().map_or(5, |s| s.type_at(0).line_count())))
+            .collect(),
         repeats: repeats::active(score)?,
         entering: velin_playback::entering(score),
         breaks: place::wishes(document),
@@ -3144,7 +3168,9 @@ fn note(
             }
             let stroke = head.and_then(|h| index.stroke(h));
             match (head, stroke) {
-                (_, Some((.., own))) => strokes::write_place(out, own.position)?,
+                (_, Some((part, _, own))) => {
+                    strokes::write_place(out, own.position - index.shifts[part])?;
+                }
                 (Some(head), _) => write_pitch(out, head.written)?,
                 (None, _) => out.line("<rest/>"),
             }

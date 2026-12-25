@@ -836,6 +836,18 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Fehlt die Datei ganz, spielt der Klang von Vélin mit denselben Noten, Lautstärken und Spieltechniken. Ein Export bricht in diesem Fall mit dem Hinweis ab, damit keine Datei mit falschem Klang entsteht.
 - Statt 96 klingen jetzt bis zu 256 Stimmen zugleich, weil Schichten mehrere brauchen.
 
+## DEC-0100 · Austausch mit MuseScore und große Besetzungen
+
+- `velin-format/src/muse.rs` liest und schreibt Archiv, einzelne Datei und entpackten Ordner. `editor/muse.rs` macht daraus MusicXML im Speicher und nimmt den vorhandenen Import, `editor/muse/write.rs` geht denselben Weg zurück. So gelten alle Regeln und Berichte des MusicXML-Wegs auch hier.
+- Gelesen werden Fassungen ab 3. Ältere nennt eine Meldung. Bei 3.x beginnt der Bericht mit dem, was Vélin neu setzt. Die Quelldatei wird nie beschrieben, das Stück hat nach dem Öffnen noch keinen Speicherort.
+- `scripts/check-musescore.sh` schickt Dateien durch ein installiertes MuseScore und vergleicht. Mit 4.7.8 kamen beide Bezugstücke, 247 Takte mit Zufallsrhythmen und eine Orchesterpartitur mit 22.464 Noten ohne Unterschied zurück. Bei Trommellinien ändert sich nur die Reihenfolge der Schläge, weil MuseScore sie nach Tasten sortiert.
+- Gegenprobe ohne den eigenen Schreiber: MuseScores MusicXML derselben Dateien ergibt dieselben Töne, Dauern, Stimmen und Haltebögen. Abweichend bleiben Taktwiederholungen, die Vélin als Zeichen behält, und der Platz von Schlägen, die im Set der Datei fehlen.
+- Balken folgen beim Lesen MuseScores eigener Gruppierung, gemessen an Zufallsrhythmen in 28 Taktarten (`muse/group.rs`). Beim Schreiben entsteht nur dort eine Angabe, wo Vélin anders gruppiert.
+- Trommellinien zählen Tasten nicht nach General MIDI. Vélin ordnet sie nach ihrem Namen zu und nennt jeden Schlag, der nur ähnlich oder gar nicht klingt. Klingen zwei Schläge eines Sets gleich, bekommt der zweite in der MuseScore-Datei eine freie Taste.
+- Behoben: Auf Zeilen mit weniger als fünf Linien saßen Schläge aus MusicXML zu hoch oder zu tief. Das Format zählt von der untersten Linie, Vélin von der Mitte.
+- Eine Partitur hat jetzt bis zu 64 statt 16 Zeilen. Ab 17 Zeilen sinkt die übliche Notengröße im selben Verhältnis bis auf 50 %. Eine eigene Angabe geht vor.
+- Nicht übernommen und im Bericht genannt werden Griffbilder, eigene Auszüge, Texte und Bilder in Rahmen, kleine Noten und eigene Lagen einzelner Noten.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

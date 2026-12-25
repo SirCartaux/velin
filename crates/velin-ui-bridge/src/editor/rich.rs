@@ -48,6 +48,11 @@ fn closing(inner: &str, mark: &str) -> Option<usize> {
             continue;
         }
         if inner[at..].starts_with(mark) {
+            // In „***x***“ schließt das erste Sternchen den inneren Schnitt.
+            let single = inner[..at].replace("**", "").matches('*').count();
+            if mark == "**" && single % 2 == 1 && inner[at..].starts_with("***") {
+                at += 1;
+            }
             let own = &inner[..at];
             return (!own.is_empty() && own.trim() == own).then_some(at);
         }
@@ -373,6 +378,8 @@ mod tests {
         assert_eq!(read("ein *leises* Wort"), ["ein |", "leises|k", " Wort|"]);
         assert_eq!(read("**96** und 1^mo^"), ["96|f", " und 1|", "mo|h"]);
         assert_eq!(read("*a **b** c*"), ["a |k", "b|kf", " c|k"]);
+        assert_eq!(read("***a*** b"), ["a|kf", " b|"]);
+        assert_eq!(read("*a **b***"), ["a |k", "b|kf"]);
         assert_eq!(read("5 * 3 * 2, a* und ^"), ["5 * 3 * 2, a* und ^|"]);
         assert_eq!(
             read("{viertel} = {segno 150}"),

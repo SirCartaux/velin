@@ -1,6 +1,6 @@
 # Vélin · Klaviereditor in Entwicklung
 
-Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Notenzeilen, mit 1 bis 256 Takten und wechselnden Taktarten. Je Zeile sind vier Stimmen, Akkorde, Pausen und einfache Vorzeichen möglich. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Der Export zeichnet alle Seiten als mehrseitiges A4-PDF oder untereinander in eine SVG-Datei mit Vektorpfaden. Ungespeicherte Änderungen sichert die App nach spätestens einer halben Sekunde im Hintergrund und bietet sie nach einem Absturz als Kopie an. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
+Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Notenzeilen, mit 1 bis 256 Takten und wechselnden Taktarten. Je Zeile sind vier Stimmen, Akkorde, Pausen und einfache Vorzeichen möglich. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Der Export zeichnet alle Seiten als mehrseitiges A4-PDF oder untereinander in eine SVG-Datei mit Vektorpfaden. Ungespeicherte Änderungen sichert die App nach spätestens einer halben Sekunde im Hintergrund und bietet sie nach einem Absturz als Kopie an. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
 
 | Bedienung | Wirkung |
 |---|---|
@@ -220,10 +220,12 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Eigenschaften → Wiedergabe | Tempo am Ende in Prozent, Dauer einer Fermate in Prozent, Atempause und Zäsur in Sekunden. |
 | Mischer → Instrument → „SoundFont laden …“ | Klänge aus einer SF2- oder SF3-Datei je Kanalzug. Geladene Dateien bleiben in der Auswahl, die Suche geht über Namen und Datei. |
 | Blasser Klangname im Mischer | Die Klangdatei fehlt. Der Zug spielt mit dem Klang von Vélin weiter, beim Start steht ein Hinweis unten. |
+| Exportieren → „MuseScore (*.mscz)“ oder „unkomprimiert (*.mscx)“ | Ein Stück zur Weiterarbeit in MuseScore 4. Bilder an Noten, Papierformat und Notengröße gehen mit. Auszüge bildet MuseScore selbst. |
+| Besetzung mit mehr als 16 Zeilen | Die Noten der Partitur werden von selbst kleiner, Auszüge behalten die gewöhnliche Größe. Unter „Seite“ lässt sich beides ändern. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
-| Öffnen | Auch MusicXML (`.musicxml`, `.xml`, `.mxl`) und MIDI (`.mid`). Ein Bericht nennt, was nicht übernommen wurde. Die Quelldatei bleibt unverändert. |
+| Öffnen | Auch MusicXML (`.musicxml`, `.xml`, `.mxl`), MuseScore ab Fassung 3 (`.mscz`, `.mscx`) und MIDI (`.mid`). Ein Bericht nennt, was nicht übernommen wurde. Die Quelldatei bleibt unverändert. |
 | Mischer, Knopf unter dem Namen eines Zugs | Klang von Vélin oder ein installiertes Audio-Unit-Instrument wählen. „Fenster öffnen“ zeigt die Regler des Instruments. VST3 fehlt noch. |
 | Mischer, Regler „Hall“ | Anteil des Instruments am Hall. Der Zug „Hall“ regelt den Raum insgesamt. Doppelklick stellt bei jedem Regler die Vorgabe her. |
 | Export | PDF, SVG, PNG mit 300 dpi und durchsichtigem Grund, WAV mit 24 oder 16 Bit, MusicXML, MXL und MIDI |

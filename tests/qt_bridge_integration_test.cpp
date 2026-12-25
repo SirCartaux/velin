@@ -6367,6 +6367,23 @@ void QtBridgeIntegrationTest::cleansAndExtendsInstruments() {
         QVERIFY(done.toBool());
         QCOMPARE(wishes()[QStringLiteral("breaks")].toInt(), count);
     }
+    // MuseScore liest und schreibt derselbe Weg, die Quelle bleibt liegen.
+    const auto heard = [&] {
+        const auto all = bench.send({{"op", "state"}});
+        return all[QStringLiteral("events")].toArray().size();
+    };
+    const auto wanted = heard();
+    QVERIFY(wanted > 0);
+    for (const auto* kind : {"mscz", "mscx"}) {
+        const auto score = folder.filePath(QStringLiteral("Stück.") + QString::fromLatin1(kind));
+        bench.send({{"op", "musicxml"}, {"path", score}});
+        QVERIFY(QFileInfo(score).size() > 500);
+        QVariant done;
+        QMetaObject::invokeMethod(window, "openFile", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, score));
+        QVERIFY(done.toBool());
+        QCOMPARE(heard(), wanted);
+    }
 }
 void QtBridgeIntegrationTest::setsLocalKeys() {
     Bench bench;

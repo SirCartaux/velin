@@ -5,8 +5,8 @@ use super::*;
 use velin_command::{Ensemble, SetEnsembleCommand};
 use velin_instruments::{Family, PROFILES, Profile, StaffClef, TEMPLATES, profile, search};
 
-/// Mehr Zeilen passen mit lesbarem Abstand nicht auf eine Seite.
-const MAX_STAVES: usize = 16;
+/// Große Besetzungen, die Notengröße richtet sich nach der Zahl der Zeilen.
+const MAX_STAVES: usize = 64;
 /// Zeilen eines einzelnen Instruments.
 pub(super) const MOST: usize = 4;
 
@@ -846,7 +846,7 @@ mod tests {
         let (mut e, _) = create(&["violin"]);
         assert_eq!(note(&mut e, 0, 0, -7, 0)["events"][0]["beyond"], 2);
         assert_eq!(note(&mut e, 0, 48 * U, 6, 0)["events"][1]["beyond"], 0);
-        for _ in 0..15 {
+        for _ in 1..MAX_STAVES {
             ok(
                 &mut e,
                 &json!({"op":"ensemble","action":"add","profile":"flute"}),
@@ -856,7 +856,7 @@ mod tests {
             &mut e,
             &json!({"op":"ensemble","action":"add","profile":"flute"}),
         );
-        assert!(full["error"].as_str().unwrap().contains("16"));
+        assert!(full["error"].as_str().unwrap().contains("64"));
         assert_eq!(ask(&mut e, &json!({"op":"state"}))["frame"]["rows"], 1);
         assert!(
             ask(

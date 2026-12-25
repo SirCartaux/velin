@@ -119,7 +119,8 @@ class Work {
         if (kind == QStringLiteral("velin")) {
             ask(with("save", place));
         } else if (kind == QStringLiteral("musicxml") || kind == QStringLiteral("mxl") ||
-                   kind == QStringLiteral("xml")) {
+                   kind == QStringLiteral("xml") || kind == QStringLiteral("mscz") ||
+                   kind == QStringLiteral("mscx")) {
             ask(with("musicxml", place));
         } else if (kind == QStringLiteral("mid") || kind == QStringLiteral("midi")) {
             ask(with("midi", place));
@@ -268,8 +269,9 @@ bool Batch::wanted(const QStringList& arguments) {
 int Batch::run(const QStringList& arguments, QTextStream& out, QTextStream& err) {
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral(
-        "Vélin ohne Fenster. Eingaben: .velin, .musicxml, .mxl und .mid.\n"
-        "Ausgaben: .pdf, .svg, .png, .musicxml, .mxl, .mid, .velin, .wav, .flac und .m4a."));
+        "Vélin ohne Fenster. Eingaben: .velin, .musicxml, .mxl, .mscz, .mscx und .mid.\n"
+        "Ausgaben: .pdf, .svg, .png, .musicxml, .mxl, .mscz, .mscx, .mid, .velin, .wav, .flac und "
+        ".m4a."));
     const auto value = [](const char* name, const char* help, const char* kind) {
         return QCommandLineOption(QString::fromLatin1(name), QString::fromUtf8(help),
                                   QString::fromUtf8(kind));

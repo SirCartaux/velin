@@ -20,11 +20,19 @@ type Look = (String, i8, StrokeHead);
 
 /// Set einer Stimme und der Schlag zu jedem Aussehen.
 pub(super) struct Strokes {
+    /// Siehe `shift`.
+    shift: i8,
+
     pub kit: Kit,
     known: HashMap<Look, ObjectId>,
 }
 
-fn look(note: &Node) -> Option<Look> {
+/// Eine Datei zählt Plätze von der untersten Linie, Vélin von der Mitte. Bei
+/// weniger oder mehr als fünf Linien liegt dazwischen dieser Abstand.
+pub(super) const fn shift(lines: u8) -> i8 {
+    lines as i8 - 5
+}
+fn look(note: &Node, shift: i8) -> Option<Look> {
     let own = note.child("unpitched")?;
     let step = own.value("display-step").unwrap_or("B");
     let step = "CDEFGAB".find(step).filter(|_| step.len() == 1)?;
@@ -33,7 +41,10 @@ fn look(note: &Node) -> Option<Look> {
         .checked_sub(4)?
         .checked_mul(7)?
         .checked_add(i8::try_from(step).ok()?)?;
-    let position = 10_i8.checked_sub(height)?.clamp(-8, 16);
+    let position = 10_i8
+        .checked_sub(height)?
+        .saturating_add(shift)
+        .clamp(-8, 16);
     let head = note.value("notehead").unwrap_or("normal");
     let head = HEADS.iter().find(|h| h.0 == head);
     let id = note.child("instrument").and_then(|i| i.attribute("id"));
@@ -77,13 +88,19 @@ pub(super) fn read(part: &Node, listed: Option<&Node>) -> Result<Option<Strokes>
     // Congas und Shaker bringen ihre eigene Grundausstattung mit.
     let hands = keys.values().filter(|k| **k >= 60).count() * 2 > keys.len();
     let base = beats(if hands { "percussion" } else { "drumset" });
+    let bars = part.children.iter().filter(|c| c.name == "measure");
+    let mut details = bars
+        .flat_map(|m| m.all("attributes"))
+        .flat_map(|a| a.all("staff-details"));
+    let lines = details.find_map(|d| d.number::<u8>("staff-lines"));
+    let shift = shift(lines.filter(|n| (1..=10).contains(n)).unwrap_or(5));
     let mut kit = Kit {
         strokes: Vec::new(),
         columns: 8,
     };
     let mut known: HashMap<Look, ObjectId> = HashMap::new();
     for note in notes() {
-        let Some(look) = look(note).filter(|l| !known.contains_key(l)) else {
+        let Some(look) = look(note, shift).filter(|l| !known.contains_key(l)) else {
             continue;
         };
         let near = |b: &&Beat| b.position == look.1;
@@ -136,12 +153,12 @@ pub(super) fn read(part: &Node, listed: Option<&Node>) -> Result<Option<Strokes>
     let order = |s: &Stroke| base.iter().position(|b| b.key == s.key);
     kit.strokes.sort_by_key(|s| order(s).unwrap_or(usize::MAX));
     kit.check()?;
-    Ok(Some(Strokes { kit, known }))
+    Ok(Some(Strokes { kit, known, shift }))
 }
 impl Strokes {
     /// Schlag eines Notenelements.
     pub(super) fn of(&self, note: &Node) -> Option<&Stroke> {
-        self.kit.stroke(*self.known.get(&look(note)?)?)
+        self.kit.stroke(*self.known.get(&look(note, self.shift)?)?)
     }
 }
 

@@ -1915,7 +1915,7 @@ Window {
 
     FileDialog {
         id: openDialog
-        nameFilters: ["Noten (*.velin *.musicxml *.xml *.mxl *.mid *.midi)"]
+        nameFilters: ["Noten (*.velin *.musicxml *.xml *.mxl *.mscz *.mscx *.mid *.midi)"]
         onAccepted: root.openFile(velinBridge.localPath(selectedFile))
     }
     // Offener Projektordner, zum Beispiel für eine Versionsverwaltung.
@@ -1949,12 +1949,16 @@ Window {
     FileDialog {
         id: exportDialog
         fileMode: FileDialog.SaveFile
-        defaultSuffix: ["pdf","svg","png","wav","wav","flac","flac","m4a","musicxml","mxl","mid"][selectedNameFilter.index] || "pdf"
-        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Bilder mit 300 dpi (*.png)","Audio, 24 Bit (*.wav)","Audio, 16 Bit (*.wav)","FLAC, 24 Bit (*.flac)","FLAC, 16 Bit (*.flac)","AAC, 256 kbit/s (*.m4a)","MusicXML (*.musicxml)","MusicXML, komprimiert (*.mxl)","MIDI (*.mid)"]
+        defaultSuffix: ["pdf","svg","png","wav","wav","flac","flac","m4a","musicxml","mxl","mscz","mscx","mid"][selectedNameFilter.index] || "pdf"
+        nameFilters: ["PDF (*.pdf)","SVG (*.svg)","Bilder mit 300 dpi (*.png)","Audio, 24 Bit (*.wav)","Audio, 16 Bit (*.wav)","FLAC, 24 Bit (*.flac)","FLAC, 16 Bit (*.flac)","AAC, 256 kbit/s (*.m4a)","MusicXML (*.musicxml)","MusicXML, komprimiert (*.mxl)","MuseScore (*.mscz)","MuseScore, unkomprimiert (*.mscx)","MIDI (*.mid)"]
         onAccepted: {
             const path=velinBridge.localPath(selectedFile)
             if(/\.(musicxml|xml|mxl)$/i.test(path)){
                 if(root.send({op:"musicxml",path:path}))root.warning="MusicXML gespeichert."
+                return
+            }
+            if(/\.msc[zx]$/i.test(path)){
+                if(root.send({op:"musicxml",path:path}))root.warning="Für MuseScore gespeichert."
                 return
             }
             if(/\.(wav|flac|m4a|mid|midi)$/i.test(path) && !root.formReady())return

@@ -176,7 +176,7 @@ pub fn parse(source: &str) -> Result<Node, String> {
     Ok(root.children.remove(0))
 }
 
-fn text(bytes: Vec<u8>) -> Result<String, String> {
+pub(crate) fn text(bytes: Vec<u8>) -> Result<String, String> {
     let wide = |join: fn([u8; 2]) -> u16| {
         let units = bytes[2..].as_chunks().0.iter().map(|p| join(*p));
         String::from_utf16(&units.collect::<Vec<_>>())
@@ -188,7 +188,7 @@ fn text(bytes: Vec<u8>) -> Result<String, String> {
         _ => String::from_utf8(bytes).map_err(|_| broken.into()),
     }
 }
-fn limited(source: impl Read) -> Result<Vec<u8>, String> {
+pub(crate) fn limited(source: impl Read) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     let read = source.take(LIMIT + 1).read_to_end(&mut bytes);
     let read = read.map_err(|e| format!("Die Datei ist nicht lesbar: {e}"))?;

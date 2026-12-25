@@ -35,6 +35,7 @@ mod mensural;
 mod meter;
 mod midi;
 mod mixer;
+mod muse;
 mod musicxml;
 mod near;
 mod notes;
@@ -1082,6 +1083,11 @@ impl Editor {
                 Value::Null
             }
             Request::Musicxml { path } => {
+                if velin_format::muse::is_muse(&path) {
+                    let (text, pictures) = muse::export(self.session.document())?;
+                    velin_format::muse::write_muse(&path, &text, &pictures)?;
+                    return Ok(view::Reply::Value(Value::Null));
+                }
                 let text = musicxml::export(self.session.document())?;
                 velin_format::xml::write_music_xml(&path, &text)?;
                 Value::Null
@@ -1175,6 +1181,11 @@ impl Editor {
 
 /// Liest eine MIDI- oder MusicXML-Datei oder einen Projektordner als neues Stück mit Bericht.
 fn foreign(path: &std::path::Path, take: musicxml::Take) -> Result<(Editor, Vec<String>)> {
+    let unpacked = velin_format::muse::unpacked(path);
+    let own = unpacked.as_deref().unwrap_or(path);
+    if velin_format::muse::is_muse(own) {
+        return muse::import(&velin_format::muse::read_muse(own)?, take);
+    }
     if path.is_dir() {
         let loaded = velin_format::read_folder(path)?;
         let mut editor = Editor::around(DocumentSession::new(loaded.document)?, None);
