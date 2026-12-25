@@ -209,6 +209,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 16 Noten
 | Note setzen | Sie ist sofort gewählt und blau. `↑` `↓` oder Ziehen ändert ihre Höhe, `⌫` entfernt sie wieder. |
 | Beim Schreiben auf einen Schlag klicken | Jeder Notenwert darf auf jedem Schlag beginnen. Am Taktstrich wird er geteilt und gebunden. |
 | Pause über Noten setzen | Ersetzt genau den Zeitraum ihres Werts. |
+| `⌥E`, `/einklang` oder beim Schreiben `⇧`-Klick auf eine Note | Setzt denselben Ton noch einmal daneben, bis zu viermal, etwa für zwei Chorstimmen in einer Zeile. Auch Ziehen auf einen vorhandenen Ton ergibt einen Einklang. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

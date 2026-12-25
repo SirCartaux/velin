@@ -2067,7 +2067,11 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         for head in &item.heads {
                             let pitch = head.tone.pitch;
                             let new = head.tone.head(event, by, work.order)?;
-                            if let Some(old) = heads.iter().find(|h| h.written == pitch) {
+                            // Gleiche Töne bleiben, je Schlag steht nur einer.
+                            let same = heads.iter().filter(|h| h.written == pitch);
+                            if let Some(old) = same.clone().next()
+                                && (new.percussion_id.is_some() || same.count() >= notes::EQUAL)
+                            {
                                 if old.percussion_id != new.percussion_id {
                                     work.report.add("Zwei Schläge auf demselben Platz");
                                 }

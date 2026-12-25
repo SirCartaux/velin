@@ -153,6 +153,7 @@ impl Editor {
             clipboard: None,
             block: None,
             layout: Vec::new(),
+            demands: velin_layout::Demands::default(),
             lens: lens::Lens::default(),
             linear: false,
             transport: Transport::default(),

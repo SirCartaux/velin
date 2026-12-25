@@ -250,6 +250,16 @@ Window {
     readonly property var chosenPitch: selected && selected.pitches.length
         ? selected.pitches.reduce((a,b)=>Math.abs(a-step)<=Math.abs(b-step)?a:b) : null
     function moveNote(delta) { nudge(delta<0,false,delta) }
+    // Derselbe Ton noch einmal daneben, wie im Chorsatz für zwei Stimmen.
+    function unison() {
+        const own=signed
+        if(!own || rangeEnd>slot || many){warning="Wähle zuerst einen einzelnen Ton.";return}
+        const tone=own.pitches.reduce((a,b)=>Math.abs(b-step)<Math.abs(a-step) ? b:a)
+        if(!send({op:"unison",staff:staff,voice:voice,slot:own.slot,pitch:tone}))return
+        step=tone
+        if(writing)placed={staff:staff,voice:voice,slot:own.slot,next:slot,chord:false}
+        if(preview)warning=velinBridge.play(own.slot,1,staff)
+    }
     // Ein gehaltener Ton löst sich aus seiner Bindung und bewegt sich allein.
     function partNote(delta) {
         if(chosenPitch===null || rangeEnd>slot || many){warning="Wähle zuerst einen einzelnen Ton.";return}
@@ -344,7 +354,7 @@ Window {
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:repeatNotes,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
-            play:()=>play(false),resume:resume,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
+            play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             properties:toggleProperties,palettes:()=>{palettesOpen=!palettesOpen},mixer:()=>{mixerOpen=!mixerOpen},pages:()=>{pagesOpen=!pagesOpen},timeline:()=>{timeOpen=!timeOpen},piano:()=>{pianoOpen=!pianoOpen},ensemble:()=>ensembleDialog.open(),about:()=>aboutDialog.open(),page:()=>pageDialog.open(),animation:()=>{reduce=!reduce},theme:()=>{scheme=dark ? "light":"dark"},full:toggleFull
         }[id]
         if(doing)doing()
@@ -1621,6 +1631,7 @@ Window {
         }
         slot = advance ? Math.min(stateData.end,tick+distance) : tick
         placed = pause ? null:{staff:line,voice:voice,slot:tick,next:slot,chord:false}
+        if(!warning && !pause && existing && existing.pitches.includes(pitch))warning="Dieser Ton steht schon da. ⇧-Klick setzt ihn noch einmal daneben."
         keepVisible()
     }
     // Gespielte Tasten sammeln sich kurz und werden dann ein Akkord.
@@ -5274,6 +5285,11 @@ Window {
             if(repeatBars({ein:1,zwei:2,vier:4,aus:0,weg:0}[again[1]] ?? Number(again[1] || 1)))commands.close()
             return
         }
+        if(input==="einklang" || input==="unison"){
+            unison()
+            if(!warning)commands.close()
+            return
+        }
         if(input==="pause teilen"){
             if(breakRest())commands.close()
             return
@@ -7169,6 +7185,7 @@ Window {
                 else if(key>=Qt.Key_1 && key<=Qt.Key_4)root.setVoice(key-Qt.Key_1)
                 else if(key===Qt.Key_Space && !event.isAutoRepeat)root.resume()
                 else if(key===Qt.Key_R && !event.isAutoRepeat)root.record(false)
+                else if(key===Qt.Key_E && !event.isAutoRepeat)root.unison()
                 else return
                 event.accepted=true
                 return
@@ -8072,6 +8089,11 @@ Window {
                     if(root.playing)root.stopPlayback()
                     if(pos.string){root.stringAt=pos.string;root.fretted=null}
                     if(root.writing && pos.string){root.staff=pos.staff;root.slot=pos.slot}
+                    else if(root.writing && !root.rest && mouse.modifiers & Qt.ShiftModifier && (root.eventAt(pos.staff,pos.voice,pos.slot) || {pitches:[]}).pitches.includes(pos.pitch)){
+                        root.staff=pos.staff;root.voice=pos.voice;root.step=pos.pitch
+                        root.placed={staff:pos.staff,voice:pos.voice,slot:pos.slot,next:root.slot,chord:false}
+                        root.unison()
+                    }
                     else if (root.writing) root.writeAt(pos.staff,pos.slot,pos.pitch,root.rest,true)
                     else if((mouse.modifiers & Qt.ControlModifier) && root.eventAt(pos.staff,pos.voice,pos.slot))root.pick(root.noteName(pos.staff,pos.voice,pos.slot,pos.pitch))
                     else if((mouse.modifiers & Qt.ShiftModifier) && (root.block || root.staff!==pos.staff)){

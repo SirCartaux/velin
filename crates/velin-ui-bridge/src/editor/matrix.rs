@@ -981,9 +981,17 @@ fn chosen_heads_climb_by_steps_and_notes_split_when_moved() {
     ok(&mut e, climb(Value::Null, 3));
     assert_eq!(heads(&mut e), (json!([3, 6, 7]), json!([1, 0, 1])));
     ok(&mut e, json!({"op":"undo"}));
-    // Zwei Köpfe treffen nie auf dieselbe Stelle.
+    // Gleiche Töne werden ein Einklang, G und Gis passen nicht auf einen Platz.
+    ok(&mut e, climb(json!(3), 1));
+    assert_eq!(heads(&mut e), (json!([0, 4, 4]), json!([1, 0, 0])));
+    ok(&mut e, json!({"op":"undo"}));
+    ok(
+        &mut e,
+        json!({"op":"move","staff":0,"slot":2 * Q,"pitch":4,"delta":0,"alter":1}),
+    );
     let wish = climb(json!(3), 1).to_string();
     assert!(e.request(wish.as_bytes())["error"].is_string());
+    ok(&mut e, json!({"op":"undo"}));
     // Eine Halbe auf Schlag 4 wird geteilt und behält ihre Töne.
     let shift = |from: usize, to: usize| json!({"op":"shift","staff":0,"voice":0,"slot":from,"last":from,"target":to});
     ok(&mut e, shift(2 * Q, 3 * Q));

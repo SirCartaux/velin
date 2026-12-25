@@ -118,3 +118,49 @@ fn a_dragged_note_is_one_step() {
     let other = json!({"op":"live","change":{"op":"undo"}});
     assert!(!e.request(other.to_string().as_bytes())["error"].is_null());
 }
+/// Gleiche Töne stehen nebeneinander, jeder klingt und lässt sich einzeln
+/// bewegen oder entfernen.
+#[test]
+fn equal_notes_stand_side_by_side() {
+    let mut e = new(2, "4/4", &["piano"]);
+    put(&mut e, 0, 3 * Q, 1, -1);
+    let double = json!({"op":"unison","staff":0,"slot":3 * Q,"pitch":1});
+    ok(&mut e, double.clone());
+    let own = events(&mut e, 0);
+    assert_eq!((&own[0].2, &own[1].2), (&vec![1, 1], &vec![1, 1]));
+    assert_eq!(heard(&e).len(), 2);
+    let mut again = reopened(&mut e);
+    assert_eq!(events(&mut again, 0), own);
+    ok(&mut e, double.clone());
+    ok(&mut e, double.clone());
+    assert!(!e.request(double.to_string().as_bytes())["error"].is_null());
+    // Nur einer der vier wandert, einer verschwindet.
+    ok(
+        &mut e,
+        json!({"op":"nudge","staff":0,"slot":3 * Q,"last":3 * Q,"pitch":1,"steps":2}),
+    );
+    assert_eq!(
+        events(&mut e, 0)[0].2.iter().filter(|p| **p == 1).count(),
+        3
+    );
+    ok(
+        &mut e,
+        json!({"op":"erase","staff":0,"slot":3 * Q,"pitch":1}),
+    );
+    assert_eq!(events(&mut e, 0)[0].2.len(), 3);
+    // Auf einen vorhandenen Ton gezogen, entsteht ebenfalls ein Einklang.
+    let mut e = new(1, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 0, -2);
+    put(&mut e, 0, 0, 2, -2);
+    ok(
+        &mut e,
+        json!({"op":"nudge","staff":0,"slot":0,"last":0,"pitch":2,"steps":-2,"down":true}),
+    );
+    assert_eq!(events(&mut e, 0)[0].2, [0, 0]);
+    let path = std::env::temp_dir().join(format!("{}.musicxml", id().unwrap()));
+    ok(&mut e, json!({"op":"musicxml","path":path}));
+    let mut again = Editor::new().unwrap();
+    ok(&mut again, json!({"op":"import","path":path}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(events(&mut again, 0)[0].2, [0, 0]);
+}

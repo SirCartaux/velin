@@ -80,6 +80,34 @@ fn cut(old: &[String], new: &[String]) -> String {
 /// Nachbarzeile, dazu die eigene und die andere Zeile.
 pub(super) type Gaps = std::collections::BTreeMap<(usize, usize, usize), i32>;
 
+/// Schreibt eine ganze Zahl ohne den Umweg über Formate.
+fn number(text: &mut String, value: i64) {
+    let mut digits = [0; 20];
+    let mut at = digits.len();
+    let mut left = value.unsigned_abs();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (left % 10) as u8;
+        left /= 10;
+        if left == 0 {
+            break;
+        }
+    }
+    if value < 0 {
+        text.push('-');
+    }
+    text.extend(digits[at..].iter().map(|&d| char::from(d)));
+}
+fn list(text: &mut String, values: impl Iterator<Item = i64>) {
+    text.push('[');
+    for (i, value) in values.enumerate() {
+        if i > 0 {
+            text.push(',');
+        }
+        number(text, value);
+    }
+    text.push(']');
+}
 impl Editor {
     /// Vollständiger Zustand, für Prüfungen und die Annahme fremder Dateien.
     pub(super) fn snapshot(&mut self) -> Result<Value> {
@@ -434,7 +462,11 @@ impl Editor {
                             let alter = pitch.alteration();
                             if alter.denominator() != 1
                                 || !(-2..=2).contains(&alter.numerator())
-                                || (heights.contains(&height) && h.string_fret.is_none())
+                                || (h.string_fret.is_none()
+                                    && heights
+                                        .iter()
+                                        .zip(&alterations)
+                                        .any(|(&h, &a)| h == height && a != alter.numerator()))
                                 || !(-35..=35).contains(&height)
                             {
                                 return Err(msg.into());
@@ -523,17 +555,35 @@ impl Editor {
                         EventKind::Rest(_) => Vec::new(),
                     };
                     let mut text = String::with_capacity(160);
-                    write!(
-                        text,
-                        r#"{{"staff":{row},"voice":{},"slot":{},"length":{},"ticks":{ticks},"dotted":{},"pitches":{heights:?},"alterations":{alterations:?},"tied":{},"held":{},"triplet":{},"beyond":{beyond}}}"#,
-                        e.voice.index(),
-                        grid.bounds()[bar] + tick,
-                        e.base_value.exponent(),
-                        e.dots.count(),
-                        !tied.is_empty(),
-                        !held.is_empty(),
-                        group.is_some()
-                    )?;
+                    // Tausende dieser Texte entstehen je Eingabe, `write!`
+                    // kostete dafür ein Siebtel der ganzen Zeit.
+                    text.push('{');
+                    for (key, value) in [
+                        ("\"staff\":", row as i64),
+                        (",\"voice\":", e.voice.index() as i64),
+                        (",\"slot\":", (grid.bounds()[bar] + tick) as i64),
+                        (",\"length\":", e.base_value.exponent().into()),
+                        (",\"ticks\":", ticks as i64),
+                        (",\"dotted\":", e.dots.count().into()),
+                    ] {
+                        text.push_str(key);
+                        number(&mut text, value);
+                    }
+                    text.push_str(",\"pitches\":");
+                    list(&mut text, heights.iter().map(|&h| i64::from(h)));
+                    text.push_str(",\"alterations\":");
+                    list(&mut text, alterations.iter().copied());
+                    for (key, on) in [
+                        (",\"tied\":", !tied.is_empty()),
+                        (",\"held\":", !held.is_empty()),
+                        (",\"triplet\":", group.is_some()),
+                    ] {
+                        text.push_str(key);
+                        text.push_str(if on { "true" } else { "false" });
+                    }
+                    text.push_str(",\"beyond\":");
+                    number(&mut text, beyond.into());
+                    text.push('}');
                     if let Some(own) = look::describe(e) {
                         text.pop();
                         write!(text, r#","look":{own}}}"#)?;
@@ -578,11 +628,11 @@ impl Editor {
                         }
                     }
                     for (key, list) in [
-                        ("signs", serde_json::to_string(&own.names)?),
-                        ("fingers", serde_json::to_string(&fingers)?),
-                        ("strokes", serde_json::to_string(&strokes)?),
+                        ("signs", (!own.names.is_empty()).then(|| json!(own.names))),
+                        ("fingers", (!fingers.is_empty()).then(|| json!(fingers))),
+                        ("strokes", (!strokes.is_empty()).then(|| json!(strokes))),
                     ] {
-                        if list != "[]" {
+                        if let Some(list) = list {
                             text.pop();
                             write!(text, r#","{key}":{list}}}"#)?;
                         }
@@ -674,7 +724,7 @@ impl Editor {
         }
         let inset = ensemble::inset(score, &self.lens).map(|i| i + format.shift);
         place::count(score, &mut bars);
-        velin_layout::layout_page(&mut bars, &views, inset, format.page);
+        velin_layout::layout_again(&mut bars, &views, inset, format.page, &mut self.demands);
         place::numbers(score, format.every, &mut bars);
         for (line, (middle, all)) in lines.iter().enumerate() {
             for (bar, entries) in all.iter().enumerate() {

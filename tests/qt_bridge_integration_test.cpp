@@ -7591,6 +7591,27 @@ void QtBridgeIntegrationTest::placesOnEveryBeat() {
     // Entfernen nimmt die gesetzte Note zurück, der Cursor steht wieder dort.
     QTest::keyClick(window, Qt::Key_Backspace);
     QCOMPARE(window->property("slot").toInt(), 3 * 5040);
+    // Derselbe Ton zweimal, mit ⇧-Klick und mit der Taste ein drittes Mal.
+    const auto count = [&] {
+        const auto state = bench.send({{"op", "state"}, {"since", 0}});
+        return state["events"].toArray().last().toObject()["pitches"].toArray().size();
+    };
+    QTest::qWait(500);
+    window->setProperty("length", -1);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(8 * 5040, 5));
+    QCOMPARE(count(), 1);
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(8 * 5040, 5));
+    QCOMPARE(count(), 1);
+    QVERIFY(window->property("warning").toString().contains(QStringLiteral("⇧-Klick")));
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::ShiftModifier, at(8 * 5040, 5));
+    QCOMPARE(count(), 2);
+    QTest::keyClick(window, Qt::Key_E, Qt::AltModifier);
+    QCOMPARE(count(), 3);
+    bench.shoot("unison");
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(count(), 2);
     // Eine halbe Pause auf der zweiten von vier Vierteln ersetzt zwei.
     bench.send({{"op", "create"}, {"count", 4}, {"meter", "4/4"}, {"title", "Pause"}});
     for (int i = 0; i < 4; ++i)

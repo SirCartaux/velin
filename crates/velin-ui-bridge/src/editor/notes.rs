@@ -1565,10 +1565,37 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
     })
 }
 /// Zwei Köpfe eines Akkords stehen auf einem Platz. Auf zwei Saiten ist das
-/// erlaubt.
+/// erlaubt, und genau gleiche Töne stehen nebeneinander.
 fn clash(a: &NoteHead, b: &NoteHead) -> bool {
-    let apart = a.string_fret.zip(b.string_fret);
-    !apart.is_some_and(|(a, b)| a.string != b.string)
+    match a.string_fret.zip(b.string_fret) {
+        Some((a, b)) => a.string == b.string,
+        None => a.written != b.written || a.percussion_id.is_some(),
+    }
+}
+/// Gleiche Töne, die ein Akkord höchstens zeigt, einer je Chorstimme.
+pub(super) const EQUAL: usize = 4;
+/// Setzt denselben Ton noch einmal daneben, an einer Haltekette überall.
+pub(super) fn unison(session: &mut DocumentSession, place: Place, pitch: i8) -> Result<()> {
+    let names = ("note.unison", "Ton verdoppeln", "Double note");
+    run(session, names, |work| {
+        if work.kit(place.lane).is_some() {
+            return Err("Ein Schlag steht je Einsatz nur einmal.".into());
+        }
+        let concert = work.concert(place.lane, place.slot);
+        let EventKind::Chord { heads } = &work.chosen(place)?.kind else {
+            return Err("Wähle zuerst eine Note.".into());
+        };
+        let own = |h: &&NoteHead| height(concert, h) == i32::from(pitch);
+        let head = heads.iter().find(own).ok_or("Wähle zuerst eine Note.")?;
+        if head.string_fret.is_some() {
+            return Err("Wähle denselben Ton auf einer anderen Saite.".into());
+        }
+        if heads.iter().filter(own).count() >= EQUAL {
+            return Err("Mehr als vier gleiche Töne stehen nicht nebeneinander.".into());
+        }
+        let (written, chain) = (head.written, work.edit.chain(head.id()));
+        join(work, place, &chain, written).map(|_| ())
+    })
 }
 /// Gibt Halteketten neue Höhen, ohne zwei neue Höhen, ohne zwei Köpfe auf denselben Ton zu setzen.
 pub(super) fn move_heads(
@@ -1688,7 +1715,10 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
             double |= heads.iter().any(|h| {
                 !chain.contains(&h.id())
                     && height(concert, h) == new_height
-                    && own.is_some_and(|o| clash(o, h))
+                    && own.is_some_and(|o| match o.string_fret {
+                        Some(_) => clash(o, h),
+                        None => clash(&changed, h),
+                    })
             });
             adopt(event, &chain, &changed);
         })?;

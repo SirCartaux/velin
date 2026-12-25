@@ -1,8 +1,8 @@
 //! Shared integer time grid of the piano editor, layout and playback.
 //! One whole note has 20160 ticks: 64ths, dotted 32nds and divisions by 3, 5,
 //! 7 and 9 are exact.
+use crate::quick::HashMap;
 use crate::*;
-use std::collections::HashMap;
 use velin_time::Rational64;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -39,7 +39,7 @@ impl<'a> TickGrid<'a> {
             bounds.push(last.checked_add(count).ok_or("Zeitüberlauf")?);
         }
         let ratios = score.tuplets.iter().map(|t| (t.id(), t.ratio)).collect();
-        let mut shares = HashMap::new();
+        let mut shares = HashMap::default();
         for staff in score.staves() {
             for (own, measure) in staff.measures.iter().zip(&score.measures) {
                 if own.local.is_none() {

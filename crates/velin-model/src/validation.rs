@@ -1,6 +1,6 @@
 //! Invariantenprüfung des Dokumentmodells.
 
-use std::collections::{HashMap, HashSet};
+use crate::quick::{HashMap, HashSet};
 use std::error::Error;
 use std::fmt;
 
@@ -399,7 +399,7 @@ fn validate_style_settings(
     settings: &[StyleSetting],
     object: ObjectId,
 ) -> Result<(), ValidationError> {
-    let mut keys = HashSet::new();
+    let mut keys = HashSet::default();
     for setting in settings {
         if setting.key.trim().is_empty() || !keys.insert(setting.key.as_str()) {
             return Err(invalid_at(ValidationCode::InvalidStyle, object));
@@ -461,8 +461,8 @@ fn validate_key_signature(
     let KeySignature::Custom { alterations } = signature else {
         return Ok(());
     };
-    let mut steps = HashSet::new();
-    let mut orders = HashSet::new();
+    let mut steps = HashSet::default();
+    let mut orders = HashSet::default();
     for alteration in alterations {
         if !steps.insert(alteration.step) || !orders.insert(alteration.order) {
             return Err(invalid_at(ValidationCode::InvalidKeySignature, object));
@@ -557,7 +557,7 @@ fn validate_time_tracks(
         {
             return Err(invalid_at(ValidationCode::InvalidTimeTrack, track.id()));
         }
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut previous = None;
         for marker_id in &track.markers {
             if !seen.insert(*marker_id) {
@@ -688,7 +688,7 @@ fn validate_styles(styles: &HashMap<ObjectId, &Style>) -> Result<(), ValidationE
             continue;
         };
         let mut current = base_id;
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         loop {
             if current == style.id() || !seen.insert(current) {
                 return Err(invalid_at(ValidationCode::InvalidStyle, style.id()));
@@ -745,8 +745,8 @@ fn validate_mixer(
     document: &Document,
     tracks: &HashMap<ObjectId, &MixerTrack>,
 ) -> Result<(), ValidationError> {
-    let mut instrument_ids = HashSet::new();
-    let mut change_owners: HashMap<ObjectId, ObjectId> = HashMap::new();
+    let mut instrument_ids = HashSet::default();
+    let mut change_owners: HashMap<ObjectId, ObjectId> = HashMap::default();
     for score in &document.scores {
         for instrument in &score.instruments {
             instrument_ids.insert(instrument.id());
@@ -761,7 +761,7 @@ fn validate_mixer(
     let min_pan = Rational64::new(-100, 1).map_err(|_| invalid(ValidationCode::TimeOverflow))?;
     let max_pan = Rational64::new(100, 1).map_err(|_| invalid(ValidationCode::TimeOverflow))?;
 
-    let mut targets = HashSet::new();
+    let mut targets = HashSet::default();
     for track in tracks.values() {
         if track.volume_decibels < min_volume
             || track.volume_decibels > max_volume
@@ -835,7 +835,8 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         return Err(invalid(ValidationCode::EmptyInstrumentList));
     }
 
-    let mut measure_indices = HashMap::with_capacity(score.measures.len());
+    let mut measure_indices =
+        HashMap::with_capacity_and_hasher(score.measures.len(), Default::default());
     for (index, measure) in score.measures.iter().enumerate() {
         insert_id(ids, measure.id())?;
         if !measure.effective_duration().is_positive() {
@@ -846,8 +847,8 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         }
     }
 
-    let mut instrument_ids = HashSet::new();
-    let mut staff_map: HashMap<ObjectId, &Staff> = HashMap::new();
+    let mut instrument_ids = HashSet::default();
+    let mut staff_map: HashMap<ObjectId, &Staff> = HashMap::default();
     for instrument in &score.instruments {
         insert_id(ids, instrument.id())?;
         instrument_ids.insert(instrument.id());
@@ -895,7 +896,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         }
     }
 
-    let mut section_map = HashMap::new();
+    let mut section_map = HashMap::default();
     for section in &score.sections {
         insert_id(ids, section.id())?;
         if section
@@ -954,12 +955,12 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         }
     }
 
-    let mut tuplets = HashMap::with_capacity(score.tuplets.len());
+    let mut tuplets = HashMap::with_capacity_and_hasher(score.tuplets.len(), Default::default());
     for tuplet in &score.tuplets {
         insert_id(ids, tuplet.id())?;
         tuplets.insert(tuplet.id(), tuplet);
     }
-    let mut marks_by_id = HashMap::with_capacity(score.marks.len());
+    let mut marks_by_id = HashMap::with_capacity_and_hasher(score.marks.len(), Default::default());
     for mark in &score.marks {
         insert_id(ids, mark.id())?;
         marks_by_id.insert(mark.id(), mark);
@@ -1014,7 +1015,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
     }
 
     for staff in staff_map.values() {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         let mut current = Some(*staff);
         while let Some(current_staff) = current {
             if !seen.insert(current_staff.id()) {
@@ -1029,9 +1030,9 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         }
     }
 
-    let mut events = HashMap::new();
-    let mut event_records = HashMap::new();
-    let mut heads: HashMap<ObjectId, HeadLocation<'_>> = HashMap::new();
+    let mut events = HashMap::default();
+    let mut event_records = HashMap::default();
+    let mut heads: HashMap<ObjectId, HeadLocation<'_>> = HashMap::default();
 
     for instrument in &score.instruments {
         for staff in &instrument.staves {
@@ -1162,7 +1163,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
     let timeline = timeline(score)?;
 
     let mut tuplet_intervals: HashMap<ObjectId, (Rational64, Rational64)> =
-        HashMap::with_capacity(score.tuplets.len());
+        HashMap::with_capacity_and_hasher(score.tuplets.len(), Default::default());
     for tuplet in &score.tuplets {
         if !staff_map.contains_key(&tuplet.staff_id) {
             return Err(invalid_at(
@@ -1203,7 +1204,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         }
         let mut depth = 0_usize;
         let mut current = Some(tuplet);
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         while let Some(current_tuplet) = current {
             if !seen.insert(current_tuplet.id()) {
                 return Err(invalid_at(
@@ -1226,7 +1227,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
 
     // Parents already contain their children. Any illegal overlap therefore
     // occurs between siblings at some level, including the root level.
-    let mut siblings = HashMap::new();
+    let mut siblings = HashMap::default();
     for tuplet in &score.tuplets {
         let key = (tuplet.staff_id, tuplet.voice, tuplet.parent);
         let (start, end) = tuplet_intervals[&tuplet.id()];
@@ -1235,7 +1236,7 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
             .or_insert_with(Vec::new)
             .push((start, end, tuplet.id()));
     }
-    let mut conflicts = HashSet::new();
+    let mut conflicts = HashSet::default();
     for spans in siblings.values_mut() {
         spans.sort_by_key(|span| span.0);
         for pair in spans.windows(2) {
@@ -1354,8 +1355,8 @@ fn validate_score(score: &Score, ids: &mut HashSet<ObjectId>) -> Result<(), Vali
         }
     }
 
-    let mut outgoing_ties: HashMap<ObjectId, ObjectId> = HashMap::new();
-    let mut incoming_ties: HashMap<ObjectId, ObjectId> = HashMap::new();
+    let mut outgoing_ties: HashMap<ObjectId, ObjectId> = HashMap::default();
+    let mut incoming_ties: HashMap<ObjectId, ObjectId> = HashMap::default();
     for mark in &score.marks {
         if mark.kind.anchor_kind() != mark.anchor.kind() {
             return Err(invalid_at(ValidationCode::InvalidMark, mark.id()));
@@ -1542,7 +1543,7 @@ impl Score {
     /// Liefert die erste verletzte [`ValidationCode`] mit dem betroffenen
     /// Objekt.
     pub fn validate(&self) -> Result<(), ValidationError> {
-        let mut ids = HashSet::new();
+        let mut ids = HashSet::default();
         validate_score(self, &mut ids)
     }
 
@@ -1563,7 +1564,8 @@ impl Score {
     /// [`ValidationCode::MissingReference`] oder
     /// [`ValidationCode::TimeOverflow`].
     pub fn time_of_anchor(&self, anchor: TimeAnchor) -> Result<Rational64, ValidationError> {
-        let mut measure_indices = HashMap::with_capacity(self.measures.len());
+        let mut measure_indices =
+            HashMap::with_capacity_and_hasher(self.measures.len(), Default::default());
         for (index, measure) in self.measures.iter().enumerate() {
             measure_indices.insert(measure.id(), index);
         }
@@ -1612,7 +1614,7 @@ impl Score {
     /// [`ValidationCode::MissingReference`] für einen unbekannten Kopf.
     pub fn tie_chain(&self, head_id: ObjectId) -> Result<Vec<ObjectId>, ValidationError> {
         self.validate()?;
-        let mut starts = HashSet::new();
+        let mut starts = HashSet::default();
         for instrument in &self.instruments {
             for staff in &instrument.staves {
                 for staff_measure in &staff.measures {
@@ -1631,7 +1633,7 @@ impl Score {
         if !starts.contains(&head_id) {
             return Err(invalid_at(ValidationCode::MissingReference, head_id));
         }
-        let mut outgoing = HashMap::new();
+        let mut outgoing = HashMap::default();
         for mark in &self.marks {
             if mark.kind == MarkKind::Tie
                 && let MarkAnchor::TwoHeads { first, second } = mark.anchor
@@ -1641,7 +1643,7 @@ impl Score {
         }
         let mut chain = vec![head_id];
         let mut current = head_id;
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::default();
         seen.insert(head_id);
         while let Some(&next) = outgoing.get(&current) {
             if !seen.insert(next) {
@@ -1662,7 +1664,7 @@ impl Document {
     /// Liefert die erste verletzte [`ValidationCode`] mit dem betroffenen
     /// Objekt.
     pub fn validate(&self) -> Result<(), ValidationError> {
-        let mut ids = HashSet::new();
+        let mut ids = HashSet::default();
         insert_id(&mut ids, self.id())?;
         if self.schema != crate::SchemaVersion::CURRENT {
             return Err(invalid(ValidationCode::UnsupportedSchema));
@@ -1674,7 +1676,8 @@ impl Document {
             validate_score(score, &mut ids)?;
         }
 
-        let mut styles: HashMap<ObjectId, &Style> = HashMap::with_capacity(self.styles.len());
+        let mut styles: HashMap<ObjectId, &Style> =
+            HashMap::with_capacity_and_hasher(self.styles.len(), Default::default());
         for style in &self.styles {
             insert_id(&mut ids, style.id())?;
             styles.insert(style.id(), style);
@@ -1688,7 +1691,7 @@ impl Document {
         }
 
         let mut resources: HashMap<ObjectId, &Resource> =
-            HashMap::with_capacity(self.resources.len());
+            HashMap::with_capacity_and_hasher(self.resources.len(), Default::default());
         for resource in &self.resources {
             insert_id(&mut ids, resource.id())?;
             resources.insert(resource.id(), resource);
@@ -1698,7 +1701,7 @@ impl Document {
         }
 
         let mut mixer_tracks: HashMap<ObjectId, &MixerTrack> =
-            HashMap::with_capacity(self.mixer.tracks.len());
+            HashMap::with_capacity_and_hasher(self.mixer.tracks.len(), Default::default());
         for track in &self.mixer.tracks {
             insert_id(&mut ids, track.id())?;
             if track.inserts.len() > crate::Insert::MOST {
@@ -1770,7 +1773,7 @@ fn validate_view(
     if view.sources.is_empty() {
         return Err(invalid_at(ValidationCode::InvalidView, view.id()));
     }
-    let mut seen_scores = HashSet::new();
+    let mut seen_scores = HashSet::default();
     for source in &view.sources {
         if !seen_scores.insert(source.score_id) {
             return Err(invalid_at(ValidationCode::InvalidView, view.id()));
@@ -1784,7 +1787,7 @@ fn validate_view(
         if source.staves.is_empty() {
             return Err(invalid_at(ValidationCode::InvalidView, view.id()));
         }
-        let mut seen_staves = HashSet::new();
+        let mut seen_staves = HashSet::default();
         for view_staff in &source.staves {
             if !seen_staves.insert(view_staff.staff_id) {
                 return Err(invalid_at(ValidationCode::InvalidView, view.id()));
@@ -1811,7 +1814,7 @@ fn validate_view(
     }
     validate_style_settings(&view.style_overrides, view.id())?;
 
-    let mut seen_breaks = HashSet::new();
+    let mut seen_breaks = HashSet::default();
     for view_break in &view.local_breaks {
         if !seen_breaks.insert(view_break.anchor) {
             return Err(invalid_at(ValidationCode::InvalidView, view_break.id()));
@@ -1830,14 +1833,14 @@ fn validate_view(
         score.time_of_anchor(view_break.anchor)?;
     }
 
-    let mut seen_positions = HashSet::new();
+    let mut seen_positions = HashSet::default();
     for position in &view.position_overrides {
         if !seen_positions.insert(position.object_id) || !ids.contains(&position.object_id) {
             return Err(invalid_at(ValidationCode::InvalidView, view.id()));
         }
     }
 
-    let mut seen_parts = HashSet::new();
+    let mut seen_parts = HashSet::default();
     for placement in &view.placements {
         let far = |v: i32| v.unsigned_abs() > 100_000;
         if placement.part.is_empty()

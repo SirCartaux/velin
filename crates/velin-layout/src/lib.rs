@@ -604,6 +604,7 @@ impl Bar {
 pub type Line<'a> = (i8, &'a [Vec<Entry>]);
 
 /// Onsets of one bar over all staves with the space each one asks for.
+#[derive(Clone)]
 struct Demand {
     /// Tick, natural distance to the next column.
     gaps: Vec<(u32, f64)>,
@@ -663,7 +664,9 @@ fn demand(bar: &Bar, lines: &[Line], index: usize) -> Demand {
             fine |= small != (0., 0.);
             *space = (
                 space.0.max(left.max(own.0).max(small.0) + extra),
-                space.1.max(note.room + own.1 + small.1 + wrap),
+                space
+                    .1
+                    .max(note.room + own.1 + small.1 + wrap + (displaced(e) - 1.06).max(0.)),
             );
         }
     }
@@ -780,6 +783,16 @@ pub fn layout_systems(bars: &mut [Bar], lines: &[Line], inset: [f64; 2]) {
 }
 /// The same for any page, or one row with every bar at its natural width.
 pub fn layout_page(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
+    layout_again(bars, lines, inset, page, &mut Demands::default());
+}
+/// The same, reusing what unchanged bars asked for the last time.
+pub fn layout_again(
+    bars: &mut [Bar],
+    lines: &[Line],
+    inset: [f64; 2],
+    page: Page,
+    known: &mut Demands,
+) {
     for i in 1..bars.len() {
         let (before, next) = bars.split_at_mut(i);
         let own = &mut before[i - 1];
@@ -788,7 +801,7 @@ pub fn layout_page(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page
         own.turns = turns.map(|(k, (_, b))| (k, b.glyph, 0., b.y)).collect();
     }
     if bars.iter().all(|b| b.block == 1) {
-        return layout_rows(bars, lines, inset, page);
+        return layout_rows(bars, lines, inset, page, known);
     }
     // Jeder Block wird wie ein Takt gesetzt, danach teilen sich seine Takte
     // die Breite. So bleiben Klick, Cursor und Wiedergabemarke eindeutig.
@@ -807,7 +820,7 @@ pub fn layout_page(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page
     };
     let entries: Vec<_> = lines.iter().map(|l| (l.0, own(l.1))).collect();
     let views: Vec<Line> = entries.iter().map(|l| (l.0, &l.1[..])).collect();
-    layout_rows(&mut heads, &views, inset, page);
+    layout_rows(&mut heads, &views, inset, page, known);
     for (head, &i) in heads.iter().zip(&kept) {
         let count = usize::from(head.block);
         if count == 1 {
@@ -848,15 +861,49 @@ pub fn layout_page(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page
         }
     }
 }
-fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page) {
+/// Room every bar asked for, with everything it depends on.
+#[derive(Default)]
+pub struct Demands(Vec<Asked>);
+struct Asked {
+    bar: Bar,
+    lines: Vec<(i8, Vec<Entry>)>,
+    demand: Demand,
+}
+impl Demands {
+    /// Bars move freely, so each one is looked up at its place.
+    fn read(&mut self, bars: &[Bar], lines: &[Line]) -> Vec<Demand> {
+        let entries =
+            |line: &Line, i: usize| -> Vec<Entry> { line.1.get(i).cloned().unwrap_or_default() };
+        self.0.truncate(bars.len());
+        for (i, bar) in bars.iter().enumerate() {
+            let same = self.0.get(i).is_some_and(|own| {
+                own.bar == *bar
+                    && own.lines.len() == lines.len()
+                    && own.lines.iter().zip(lines).all(|(a, b)| {
+                        a.0 == b.0 && a.1[..] == b.1.get(i).map_or(&[][..], |e| &e[..])[..]
+                    })
+            });
+            if same {
+                continue;
+            }
+            let own = Asked {
+                bar: bar.clone(),
+                lines: lines.iter().map(|l| (l.0, entries(l, i))).collect(),
+                demand: demand(bar, lines, i),
+            };
+            match self.0.get_mut(i) {
+                Some(old) => *old = own,
+                None => self.0.push(own),
+            }
+        }
+        self.0.iter().map(|own| own.demand.clone()).collect()
+    }
+}
+fn layout_rows(bars: &mut [Bar], lines: &[Line], inset: [f64; 2], page: Page, known: &mut Demands) {
     let endless = page.endless;
     // Breitere Blätter und kleinere Noten fassen mehr Takte.
     let most = ((page.right - 169.) / 871. * ROW as f64).round().max(1.) as usize;
-    let demands: Vec<_> = bars
-        .iter()
-        .enumerate()
-        .map(|(i, bar)| demand(bar, lines, i))
-        .collect();
+    let demands = known.read(bars, lines);
     for i in 0..bars.len() {
         let opens = i == 0 || bars[i].opens;
         bars[i].changed = opens
@@ -1591,8 +1638,40 @@ struct Note {
 }
 const SHIFT: f64 = 1.2;
 
-fn has_second(e: &Entry) -> bool {
-    !e.flipped.is_empty() || e.heads.windows(2).any(|p| p[0].0.abs_diff(p[1].0) <= 1)
+/// Column of a head beside the stem: the nearest one free of heads on the same
+/// or a neighbouring step.
+fn beside(placed: &[(i8, usize)], step: i8) -> usize {
+    let taken = |column: usize| {
+        let near = |p: &&(i8, usize)| p.1 == column && p.0.abs_diff(step) <= 1;
+        placed.iter().rev().find(near).is_some()
+    };
+    (0..).find(|&c| !taken(c)).unwrap_or(0)
+}
+/// Columns the displaced heads of a chord need.
+fn columns(e: &Entry) -> usize {
+    let close = |p: &[(i8, i8)]| p[0].0.abs_diff(p[1].0) <= 1;
+    if !e.heads.windows(2).any(close) {
+        return usize::from(!e.flipped.is_empty());
+    }
+    let mut placed = Vec::with_capacity(e.heads.len());
+    for &(step, _) in &e.heads {
+        placed.push((step, beside(&placed, step)));
+    }
+    placed.iter().map(|p| p.1).max().unwrap_or(0).max(1)
+}
+/// Distance of a column from the stem. Beyond the stem, and without one, whole
+/// heads stand side by side.
+fn away(e: &Entry, column: usize) -> f64 {
+    let head = e.broad() + 0.05;
+    match column {
+        0 => 0.,
+        _ if e.base >= 0 => head * column as f64,
+        _ => 1.06 + head * (column - 1) as f64,
+    }
+}
+/// The room of these columns.
+fn displaced(e: &Entry) -> f64 {
+    away(e, columns(e))
 }
 /// Whether two simultaneous chords cannot share one column.
 fn collide(a: &Entry, b: &Entry) -> bool {
@@ -1686,8 +1765,8 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
         let mut heads = Vec::new();
         for &(v, i) in places {
             let note = &voices[v][i];
-            if note.dx == 0. && has_second(&note.entry) && !up(&note.entry) {
-                pull = 1.06;
+            if note.dx == 0. && !up(&note.entry) {
+                pull = f64::max(pull, displaced(&note.entry));
             }
             if note.entry.cross.is_some() {
                 continue;
@@ -1811,13 +1890,13 @@ fn settle(voices: &mut [Vec<Note>], places: &[(usize, usize)]) {
         placed.push((v, i, level));
     }
     // Sekunden im Akkord brauchen neben der anderen Stimme eigenen Platz.
-    let wide = placed.iter().any(|p| has_second(&voices[p.0][p.1].entry));
+    let wide = placed
+        .iter()
+        .map(|p| displaced(&voices[p.0][p.1].entry))
+        .fold(0., f64::max);
     let whole = placed.iter().any(|p| voices[p.0][p.1].entry.base >= 0);
     let long = placed.iter().any(|p| voices[p.0][p.1].entry.base == 1);
-    let width = SHIFT
-        + if wide { 1.06 } else { 0. }
-        + if whole { 0.6 } else { 0. }
-        + if long { 0.7 } else { 0. };
+    let width = SHIFT + wide + if whole { 0.6 } else { 0. } + if long { 0.7 } else { 0. };
     let room = placed.iter().map(|p| p.2).max().unwrap_or(0) as f64 * width;
     for &(v, i, level) in &placed {
         voices[v][i].dx = level as f64 * width;
@@ -2014,16 +2093,15 @@ impl Plan {
         for y in ledgers(event.rule, low, high) {
             self.line(x - 0.38, y, x + 1.56, y, 0.16);
         }
-        let mut prior = None::<i8>;
-        let mut shifted = false;
+        let mut placed: Vec<(i8, usize)> = Vec::with_capacity(event.heads.len());
         for i in 0..event.heads.len() {
             let step = event.heads[if up { event.heads.len() - 1 - i } else { i }].0;
-            shifted = !shifted && prior.is_some_and(|p| p.abs_diff(step) <= 1);
-            let dx = if shifted != event.flipped.contains(&step) {
-                if up { 1.06 } else { -1.06 }
-            } else {
-                0.
-            };
+            let mut column = beside(&placed, step);
+            placed.push((step, column));
+            if event.flipped.contains(&step) {
+                column = usize::from(column == 0);
+            }
+            let dx = if up { 1. } else { -1. } * away(event, column);
             if let Face::Fret(fret, around) = event.face(step) {
                 let text = fret.map_or_else(|| "?".to_owned(), |f| f.to_string());
                 let text = match around {
@@ -2045,7 +2123,6 @@ impl Plan {
                 self.glyph(glyph, x + dx, y);
                 self.trace(event, step, 0, 1);
             }
-            prior = Some(step);
         }
         if event.dotted > 0 && event.rule.tab != Some(false) {
             let mut last = None;
@@ -2054,12 +2131,14 @@ impl Plan {
                 + event.wider()
                 + if event.base >= 0 {
                     event.broad() + 0.4
-                } else if up && (flag || has_second(event)) {
-                    2.6
+                } else if up && (flag || columns(event) > 0) {
+                    1.54 + displaced(event).max(1.06)
                 } else {
                     1.55
                 };
-            for &(step, _) in &event.heads {
+            let mut heads: Vec<_> = event.heads.iter().map(|h| h.0).collect();
+            heads.dedup();
+            for step in heads {
                 let mut dot = i16::from(step);
                 if dot % 2 == 0 {
                     // Die untere Stimme punktiert im Zwischenraum darunter.
@@ -2657,7 +2736,7 @@ impl Plan {
                         + note.dx
                         + 1.2
                         + 0.6 * f64::from(e.dotted)
-                        + if has_second(e) { 1.06 } else { 0. },
+                        + displaced(e),
                     heads: e.range(),
                     top: extent.top,
                     bottom: extent.bottom,
@@ -2802,6 +2881,48 @@ mod tests {
     const E: u32 = EIGHTH;
     fn eighth(start: u32, step: i8) -> Entry {
         Entry::plain(start * E, -3, 0, vec![(step, 0)])
+    }
+    /// Gleiche Töne stehen in eigenen Spalten, Vorzeichen und Punkt nur einmal.
+    #[test]
+    fn equal_heads_stand_side_by_side() {
+        let of = |heads: &[(i8, i8)]| {
+            let plan = engrave(&[Entry::plain(0, -1, 1, heads.to_vec())]).unwrap();
+            let find = |c: char| -> Vec<f64> {
+                let all = plan.glyphs.iter().filter(|g| g.0 == c);
+                all.map(|g| g.1).collect()
+            };
+            let mut heads = find('\u{e0a3}');
+            heads.sort_by(f64::total_cmp);
+            (heads, find('\u{e262}').len(), find('\u{e1e7}'))
+        };
+        let (one, _, dot) = of(&[(3, 1)]);
+        for count in 2..=4 {
+            let (heads, signs, dots) = of(&vec![(3, 1); count]);
+            let apart = heads.windows(2).map(|w| w[1] - w[0]);
+            assert_eq!((heads.len(), signs, dots.len()), (count, 1, 1));
+            assert!(
+                apart.clone().all(|d| (1.05..1.21).contains(&d)),
+                "{heads:?}"
+            );
+            assert!((heads[0] - one[0]).abs() < 0.01);
+            assert!(dots[0] > heads[count - 1] + 1.2 && dots[0] > dot[0]);
+        }
+        // Eine Sekunde neben einem Einklang findet eine dritte Spalte.
+        assert_eq!(of(&[(3, 0), (3, 0), (4, 0)]).0.len(), 3);
+        assert_eq!(
+            columns(&Entry::plain(0, -1, 0, vec![(3, 0), (3, 0), (4, 0)])),
+            2
+        );
+        assert_eq!(
+            columns(&Entry::plain(0, -1, 0, vec![(2, 0), (3, 0), (4, 0)])),
+            1
+        );
+        // Der nächste Einsatz rückt so weit ab, dass nichts kollidiert.
+        let chord = |start| Entry::plain(start, -4, 0, vec![(3, 0); 4]);
+        let all: Vec<_> = (0..16).map(|i| chord(i * E / 2)).collect();
+        let mut bars = vec![Bar::new(0, vec![2 * E; 4], 4, 4).unwrap()];
+        layout_systems(&mut bars, &[(6, &[all])], [160., 160.]);
+        assert!((bars[0].x(E / 2) - bars[0].x(0)) / SPACE > 4. * 1.06);
     }
     /// Width of one eighth in an evenly spaced bar.
     fn step(bar: &Bar) -> f64 {

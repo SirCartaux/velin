@@ -43,6 +43,7 @@ pub use lane::Lane;
 pub use tick_grid::TickGrid;
 mod mixer;
 mod pitch;
+mod quick;
 mod resource;
 mod rhythm;
 pub mod serde_u64;

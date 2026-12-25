@@ -431,6 +431,13 @@ enum Request {
     },
     /// Schleife, Klick, Einzähler und Bereichsende für das nächste Abspielen.
     Transport(Transport),
+    /// Setzt denselben Ton noch einmal neben einen Kopf.
+    Unison {
+        #[serde(flatten)]
+        lane: Lane,
+        slot: usize,
+        pitch: i8,
+    },
     /// Eine Änderung während des Ziehens. Jede ersetzt die vorige, ohne
     /// Änderung steht alles wieder wie zuvor.
     Live {
@@ -524,12 +531,17 @@ fn execute_visible(
                 let mut heights: Vec<_> = heads.iter().map(|h| height(concert, h)).collect();
                 heights.sort_unstable();
                 let string = |h: &NoteHead| h.string_fret.map(|s| s.string);
+                let sign = |h: &NoteHead| h.written.alteration().numerator();
                 let mut places: Vec<_> = heads
                     .iter()
-                    .map(|h| (height(concert, h), string(h)))
+                    .map(|h| (height(concert, h), string(h), sign(h)))
                     .collect();
                 places.sort_unstable();
-                if places.windows(2).any(|pair| pair[0] == pair[1]) {
+                // Genau gleiche Töne stehen nebeneinander, wie im Chorsatz.
+                let double = |a: &(i32, Option<u8>, _), b: &(i32, Option<u8>, _)| {
+                    (a.0, a.1) == (b.0, b.1) && (a.1.is_some() || a.2 != b.2)
+                };
+                if places.windows(2).any(|pair| double(&pair[0], &pair[1])) {
                     return Err(format!(
                         "In Takt {} stünden zwei Noten eines Akkords auf derselben Höhe.",
                         bar + 1
@@ -556,6 +568,8 @@ pub(crate) struct Editor {
     /// Kopierter Bereich über mehrere Zeilen, er löst die Phrase ab.
     block: Option<block::Clip>,
     layout: Vec<velin_layout::MeasureCache>,
+    /// Platzbedarf der Takte beim letzten Bild.
+    demands: velin_layout::Demands,
     lens: lens::Lens,
     /// Hören ohne Wiederholungen und Sprünge.
     linear: bool,
@@ -904,6 +918,9 @@ impl Editor {
                 self.replace(candidate);
             }
             Request::Voice(voice) => self.voice(voice)?,
+            Request::Unison { lane, slot, pitch } => {
+                notes::unison(&mut self.session, notes::Place { lane, slot }, pitch)?;
+            }
             Request::Nudge(nudge) => notes::nudge(&mut self.session, &nudge, false)?,
             Request::Respell(nudge) => notes::nudge(&mut self.session, &nudge, true)?,
             Request::Strike(strike) => notes::strike(&mut self.session, &strike)?,

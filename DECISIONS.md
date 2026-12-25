@@ -794,6 +794,14 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Beim Ziehen nach oben oder unten wird die Partitur bei jeder Stufe wirklich gesetzt. `live` nimmt die vorige Fassung ohne Spur im Verlauf zurück.
 - Der Zeiger rastet beim Schreiben auf jedem Schlag ein, kurze Werte in ihrem eigenen Raster. Eine Pause ersetzt genau ihren Zeitraum, eine Teilung nur als Ganzes. Neue Töne auf einer freien Stelle überschreiben spätere Noten weiterhin nicht.
 
+## DEC-0095 · Gleiche Töne in einem Akkord
+
+- Genau gleiche Töne dürfen in einem Akkord bis zu viermal stehen. Jeder ist ein eigener Kopf, klingt, wandert und verschwindet für sich. Vorzeichen und Punkte stehen nur einmal da.
+- Gleiche Höhe mit verschiedenem Vorzeichen, zwei Töne auf derselben Saite und doppelte Schläge bleiben ausgeschlossen. Das ersetzt die frühere Regel, nach der sich zwei Köpfe nie treffen.
+- Ein gewöhnlicher Klick auf einen vorhandenen Ton verdoppelt ihn nicht, sondern wählt ihn, damit ein Doppelklick nichts anrichtet.
+- Versetzte Köpfe nehmen die nächste freie Spalte. Ganze Noten stehen dabei in voller Kopfbreite nebeneinander.
+- Der Platzbedarf unveränderter Takte wird zwischen zwei Bildern gemerkt (`Demands` in `velin-layout`), die Modellprüfung nutzt kürzere Tabellen (`quick.rs`). Beides ändert kein Ergebnis.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.
