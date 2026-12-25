@@ -1201,6 +1201,18 @@ Neu sind freie Blattmaße von 90 bis 1200 mm und „Unter der letzten Zeile“ (
 
 Anhalten mit der Leertaste und Stoppen mit Esc lassen den Ausschnitt stehen, erst der Start sucht die Stelle. Tests `typed_values_keep_their_decimals`, `the_whole_sheet_can_be_used`, `laysOutEveryPart`, `pausesFollowsAndRestarts`.
 
+## DEC-0151: Export für viele Dateien und Übefassungen je Musiker
+
+**Datum:** 2026-12-26. **Status:** umgesetzt.
+
+`exportPanel` ersetzt das Dateifenster als ersten Schritt. Mehrere Dateien liegen immer in einem neuen Ordner, vorhandene werden nie ersetzt. Noten entstehen im Fenster, Ton nacheinander im Hintergrund (`VelinBridge::record`), weil fremde Instrumente nur an einer Stelle spielen können. Ein Abbruch lässt fertige Dateien liegen und keine halben. Was ein Format nicht kennt, steht am Ende im Bericht.
+
+Die Übefassung (`editor/practice.rs`, `velin-audio/src/front.rs`) hebt eine Stimme nicht nur über die Lautstärke hervor. Sie steht in der Mitte und näher (weniger Hall), die anderen sitzen links und rechts, etwas ferner und dunkler. 250 ms vor jedem Einsatz treten sie um 4,5 dB zurück und geben die Lage frei, in der man das Instrument erkennt. In Pausen ab einer Sekunde kommen sie wieder, damit man hört, was vor dem Einsatz geschieht. Ein Einzähler erklingt vor dem Stück und vor Einsätzen nach mindestens zwei Takten Pause. Panorama, das im Mischer schon gesetzt ist, bleibt. Der Wunsch gilt für genau eine Ausgabe (`practice`) und ändert weder Partitur noch Mischer.
+
+Gemessen an einem Stück mit neun Instrumenten und 188 s: Die gewählte Stimme gewinnt im Median 10,8 dB Abstand zu den anderen, in ihren Pausen bleiben diese 2,2 dB unter dem Gesamtklang. Eine Datei entsteht in 2 bis 3 s (M1 Pro, Release). Mit dem Ohr ist das noch nicht beurteilt.
+
+Der Ladebalken ist eine Notenzeile mit dem Anfang des Stücks. Er bewegt sich nur während des Exports und kurz danach, bei reduzierter Bewegung ohne Hüpfen. Tests `everybody_gets_an_own_mix`, `entries_are_counted_in`, `others_step_back_only_while_it_plays`, `exportsManyThingsAtOnce`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

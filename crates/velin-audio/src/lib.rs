@@ -6,6 +6,7 @@ mod bank;
 mod desk;
 mod effect;
 mod font;
+mod front;
 mod hall;
 mod light;
 mod listen;
@@ -16,6 +17,7 @@ use desk::Strips;
 pub use desk::{Desk, Placed};
 pub use effect::{Effect, Kind, Knob, Slot};
 pub use font::{Font, Preset};
+pub use front::Front;
 use light::Light;
 pub use listen::{HEARD_RATE, Heard, listen};
 use std::f64::consts::TAU;
@@ -76,6 +78,8 @@ pub struct Sounds {
     /// Offsets of the twelve pitch classes from equal temperament at 440 Hz
     /// in semitones.
     pub tuning: [f64; 12],
+    /// An instrument that stands out from the others.
+    pub front: Option<Front>,
 }
 struct Guest {
     instrument: Box<dyn Instrument>,
@@ -360,7 +364,10 @@ impl Player {
     }
     /// Play with recorded sounds and foreign instruments.
     pub fn with(mut timeline: Timeline, desk: Arc<Desk>, sounds: Sounds) -> Self {
-        let strips = Strips::new(&desk, sounds.effects);
+        let mut strips = Strips::new(&desk, sounds.effects);
+        if let Some(front) = sounds.front {
+            strips.arrange(|count| front::Stage::new(front, &timeline.notes, count));
+        }
         let own = sounds.guests.into_iter();
         let guests: Vec<_> = own
             .map(|(channel, own)| Guest::new(channel, own, &timeline, strips.index(channel)))
@@ -1036,6 +1043,7 @@ mod tests {
                 programs: vec![40, 40],
                 guests: Vec::new(),
                 effects: Vec::new(),
+                front: None,
             };
             Player::with(line(None), Arc::new(Desk::new(&[[1.; 2]; 3])), sounds)
         };

@@ -191,6 +191,7 @@ impl Editor {
             taken: None,
             audition: RefCell::default(),
             harmony: RefCell::default(),
+            practice: RefCell::default(),
             unfold: Default::default(),
             desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),
             link: view::Link::default(),

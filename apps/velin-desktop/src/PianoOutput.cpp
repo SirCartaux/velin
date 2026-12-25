@@ -563,7 +563,9 @@ bool PianoOutput::run(bool on) {
 
 namespace {
 /// Rechnet alles in ganze Zahlen um und reicht jeden Block weiter.
-template <typename Sink> bool drain(VelinPlayer* player, uint32_t width, Sink sink) {
+template <typename Sink>
+bool drain(VelinPlayer* player, uint32_t width, const PianoOutput::Heed& heed, Sink sink) {
+    const auto whole = static_cast<double>(velin_player_remaining(player));
     std::array<float, 8192> samples{};
     std::array<char, 24576> bytes{};
     uint32_t slot = 0;
@@ -577,19 +579,23 @@ template <typename Sink> bool drain(VelinPlayer* player, uint32_t width, Sink si
         }
         if (count == 0 || !sink(bytes.data(), count))
             return false;
+        const auto left = static_cast<double>(velin_player_remaining(player));
+        if (heed && !heed(1 - left / whole))
+            return false;
     }
     return true;
 }
 const auto unwritten = QStringLiteral("Fehler beim Schreiben der Audiodaten.");
 }  // namespace
 
-QString PianoOutput::save(const QString& path, VelinPlayer* player, int bits) {
+QString PianoOutput::save(const QString& path, VelinPlayer* player, int bits, const Heed& heed) {
     if (velin_player_remaining(player) == 0)
         return QStringLiteral("Keine spielbaren Noten.");
-    return path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive) ? wave(path, player, bits)
-                                                                      : coded(path, player, bits);
+    return path.endsWith(QStringLiteral(".wav"), Qt::CaseInsensitive)
+               ? wave(path, player, bits, heed)
+               : coded(path, player, bits, heed);
 }
-QString PianoOutput::wave(const QString& path, VelinPlayer* player, int bits) {
+QString PianoOutput::wave(const QString& path, VelinPlayer* player, int bits, const Heed& heed) {
     const auto width = bits == 16 ? 2U : 3U;
     const auto block = 2U * width;
     const auto frames = velin_player_remaining(player);
@@ -608,7 +614,7 @@ QString PianoOutput::wave(const QString& path, VelinPlayer* player, int bits) {
         << quint16(block) << quint16(8U * width);
     out.writeRawData("data", 4);
     out << size;
-    const bool done = drain(player, width, [&](const char* bytes, uint32_t count) {
+    const bool done = drain(player, width, heed, [&](const char* bytes, uint32_t count) {
         const auto n = static_cast<qint64>(block * count);
         return file.write(bytes, n) == n;
     });
@@ -618,7 +624,7 @@ QString PianoOutput::wave(const QString& path, VelinPlayer* player, int bits) {
         return file.errorString();
     return {};
 }
-QString PianoOutput::coded(const QString& path, VelinPlayer* player, int bits) {
+QString PianoOutput::coded(const QString& path, VelinPlayer* player, int bits, const Heed& heed) {
 #ifdef Q_OS_MACOS
     const bool flac = path.endsWith(QStringLiteral(".flac"), Qt::CaseInsensitive);
     const auto width = bits == 16 ? 2U : 3U;
@@ -666,7 +672,7 @@ QString PianoOutput::coded(const QString& path, VelinPlayer* player, int bits) {
         good = good && ExtAudioFileSetProperty(file, kExtAudioFileProperty_ConverterConfig,
                                                sizeof(none), static_cast<void*>(&none)) == noErr;
     }
-    good = good && drain(player, width, [&](const char* bytes, uint32_t count) {
+    good = good && drain(player, width, heed, [&](const char* bytes, uint32_t count) {
                // Die Schnittstelle liest nur, nimmt aber keinen konstanten Zeiger.
                AudioBufferList list{1, {{2, block * count, const_cast<char*>(bytes)}}};
                return ExtAudioFileWrite(file, count, &list) == noErr;
@@ -681,6 +687,7 @@ QString PianoOutput::coded(const QString& path, VelinPlayer* player, int bits) {
     Q_UNUSED(path)
     Q_UNUSED(player)
     Q_UNUSED(bits)
+    Q_UNUSED(heed)
     return QStringLiteral("Dieses Audioformat gibt es bisher nur auf dem Mac.");
 #endif
 }

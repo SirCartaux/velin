@@ -106,7 +106,10 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `Besetzung`, dann `Als Vorlage …` | Eigene Vorlage für `Neu`, mit Namen, Klängen, Stimmen und Seite. |
 | `Seite einrichten` | Dazu Linienstärke, Schrift und `Stil aus anderer Partitur …`. |
 | `Partitur ▴`, dann `Stimmen als PDF …` | Partitur und Stimmen einzeln oder in einer gemeinsamen Datei. |
-| `Export` | Jetzt auch FLAC mit 24 oder 16 Bit und AAC. |
+| `Export` | Fenster für alles auf einmal. Die Tabelle hat je Musiker eine Zeile: Noten als PDF und Ton als „Vorn“, „Ohne mich“ oder „Allein“. Ein Klick auf Name oder Spalte wählt alles darin. Darunter weitere Formate, auch FLAC, AAC und Video. |
+| Dort „Probenpaket“ | Partitur, Gesamtklang und für jeden Musiker ein Ordner mit seinen Noten und seiner Übefassung. |
+| Dort „Übefassung“ | „Vorn“ stellt die eigene Stimme in die Mitte, näher und klarer. Die anderen treten kurz vor ihrem Einsatz zurück und kommen in ihren Pausen wieder. Wählbar sind dezent, deutlich oder stark, das Tempo und ein Einzähler vor Einsätzen. |
+| Dort „Einzelne Datei …“ | Wie bisher eine Datei mit eigenem Namen. |
 | ⇧-Klick in eine andere Zeile, `⌥⇧↓`, `⌘A` | Wählt einen Bereich über mehrere Zeilen. Kopieren, Einsetzen, Löschen, Transponieren und Zeichen gelten für alles darin. |
 | ⌘-Klick auf Noten oder Zeichen | Sammelt einzelne Noten und Zeichen für eine gemeinsame Änderung. |
 | Mehreres gewählt, dann `/`, Palette oder Taste | Die Änderung gilt überall, wo sie passt: Zeichen, Dynamik, Vorzeichen, Haltebögen, Teilungen, Notenbild, Intervalle, Texte. Gabeln, Linien und Bögen spannen sich einmal über die Auswahl. |

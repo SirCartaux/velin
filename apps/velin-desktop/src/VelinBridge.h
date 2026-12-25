@@ -135,6 +135,19 @@ class VelinBridge final : public QObject {
     void withoutFilm(bool missing) {
         m_noFilm = missing;
     }
+    /// Schreibt eine Audiodatei im Hintergrund. `wish` nennt `part` und `mode`
+    /// (`front`, `without`, `alone`), `depth`, `cues`, `speed`, `bits` und die
+    /// Werkangaben `title`, `artist`, `writer`, `rights`. Leer heißt begonnen,
+    /// dann folgen `soundProgress` und `soundDone`.
+    Q_INVOKABLE QString record(const QString& path, const QVariantMap& wish);
+    /// Bricht `record` ab. Die Datei entsteht dann nicht.
+    Q_INVOKABLE void cancelRecord();
+    /// Erster freier Name in einem Ordner, bei Bedarf mit einer Zahl.
+    Q_INVOKABLE QString freshPath(const QUrl& folder, const QString& name,
+                                  const QString& suffix = {}) const;
+    /// Dokumentordner, wenn noch kein Ziel gewählt ist.
+    Q_INVOKABLE QString usualFolder() const;
+    Q_INVOKABLE bool makeFolder(const QString& path) const;
     /// Beendet einen laufenden Videoexport. Falsch, wenn keiner läuft.
     Q_INVOKABLE bool cancelExport();
     /// Legt in `parent` einen neuen Ordner mit einer Kopie zum Weitergeben an.
@@ -214,6 +227,9 @@ class VelinBridge final : public QObject {
     /// Maschinensteuerung von außen: Befehl und bei 0x44 die Zeit in Sekunden.
     void midiMachine(int command, double seconds);
     void exportProgress(int percent);
+    void soundProgress(double share);
+    /// Leer bei Erfolg.
+    void soundDone(const QString& problem);
     void midiKey(int pitch, int velocity);
     void midiPedal(bool down);
     void midiDevicesChanged();

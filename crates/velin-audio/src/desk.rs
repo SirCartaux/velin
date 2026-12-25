@@ -1,6 +1,7 @@
 //! Gemeinsame Werte von Oberfläche und Audiothread. Alles ist atomar, der
 //! Audiothread wartet nie.
 use super::effect::{Effect, Slot, Unit};
+use super::front::Stage;
 use super::hall::Hall;
 use super::{BLOCK, RATE};
 use std::sync::atomic::{
@@ -187,6 +188,8 @@ pub(crate) struct Strips {
     feed: Box<[[f32; 2]]>,
     /// Trockener Klang, während ein Effekt überblendet.
     room: Box<[[f32; 2]]>,
+    /// Stellt einen Zug vor die anderen.
+    stage: Option<Stage>,
 }
 fn block() -> Box<[[f32; 2]]> {
     vec![[0.; 2]; BLOCK].into()
@@ -217,7 +220,12 @@ impl Strips {
             hall: desk.sends.as_ref().map(|_| Box::new(Hall::new())),
             feed: block(),
             room: block(),
+            stage: None,
         }
+    }
+    /// Der letzte Zug ist die Summe, sie gehört nicht zur Bühne.
+    pub fn arrange(&mut self, stage: impl FnOnce(usize) -> Stage) {
+        self.stage = Some(stage(self.list.len() - 1));
     }
     /// Kanalzug eines Tons, unbekannte gehen direkt in die Summe.
     pub fn index(&self, channel: u16) -> usize {
@@ -252,6 +260,9 @@ impl Strips {
             return;
         };
         self.feed[..count].fill([0.; 2]);
+        if let Some(stage) = &mut self.stage {
+            stage.render(strips.iter_mut().map(|s| &mut s.sum[..]), count);
+        }
         let last = strips.len();
         for (i, strip) in strips.iter_mut().enumerate() {
             if i + 1 == last

@@ -177,7 +177,7 @@ mod tests {
         Timeline::play(&e.session.document().scores[0], start, speed, options).unwrap()
     }
     fn sound_of(e: &Editor, line: Timeline) -> velin_audio::Player {
-        velin_audio::Player::new(line, e.desk().unwrap().into())
+        velin_audio::Player::new(line, e.desk(Default::default()).unwrap().into())
     }
     fn starts(line: &Timeline) -> Vec<u64> {
         line.notes.iter().map(|n| n.start).collect()

@@ -51,6 +51,7 @@ mod notes;
 mod phrase;
 mod pictures;
 mod place;
+mod practice;
 mod range;
 mod recording;
 mod recovery;
@@ -540,6 +541,8 @@ enum Request {
     },
     /// Schleife, Klick, Einzähler und Bereichsende für das nächste Abspielen.
     Transport(Transport),
+    /// Aufnahme für einen Musiker, gilt für die nächste Audiodatei.
+    Practice(practice::Practice),
     /// Die laufende Musik spielt sofort nur noch diese Zeilen, ohne Angabe alle.
     Hear {
         #[serde(deserialize_with = "transport::bits")]
@@ -724,6 +727,8 @@ pub(crate) struct Editor {
     /// Tasten mit ihrer Saite, 0 ohne.
     audition: RefCell<Vec<(u8, u8)>>,
     harmony: RefCell<String>,
+    /// Wunsch für die nächste Audiodatei.
+    practice: RefCell<practice::Practice>,
     unfold: rests::Unfold,
     /// Pult des zuletzt gestarteten Spielers.
     desk: RefCell<Arc<velin_audio::Desk>>,
@@ -810,6 +815,7 @@ impl Editor {
             | Request::Template { .. }
             | Request::Templates { .. }
             | Request::Transport(_)
+            | Request::Practice(_)
             | Request::Hear { .. }
             | Request::Audition { .. }
             | Request::Press { .. }
@@ -1364,6 +1370,10 @@ impl Editor {
                 self.transport = transport;
                 Value::Null
             }
+            Request::Practice(wish) => {
+                self.practice.replace(wish);
+                Value::Null
+            }
             Request::Hear { solo } => {
                 self.transport.solo = solo;
                 self.desk.borrow().light(solo);
@@ -1529,6 +1539,7 @@ pub(crate) struct Order {
     linear: bool,
     export: bool,
     desk: Arc<velin_audio::Desk>,
+    practice: practice::Practice,
     bank: Option<Arc<velin_audio::Bank>>,
     fonts: Vec<(u16, Arc<velin_audio::Bank>)>,
     recorded: bool,
@@ -1571,8 +1582,18 @@ impl Order {
         } else if recorded.is_some() && !self.export {
             self.transport.along(score, start, speed)
         } else {
-            let options = self.transport.options(self.linear, self.export);
-            velin_playback::Timeline::play(score, start, speed, options)
+            let mut options = self.transport.options(self.linear, self.export);
+            if self.practice.cues {
+                (options.click, options.count) = (true, 1);
+            }
+            let line = velin_playback::Timeline::play(score, start, speed, options);
+            line.map(|mut line| {
+                if self.practice.cues {
+                    let part = self.practice.part.unwrap_or(usize::MAX);
+                    practice::announce(&mut line, part);
+                }
+                line
+            })
         };
         let timeline = timeline.ok()?;
         let programs = score.instruments.iter().map(banks::program).collect();
@@ -1589,6 +1610,7 @@ impl Order {
             guests: guests.instruments,
             effects: guests.effects,
             tuning: mixer::offsets(sounding.mixer.tuning),
+            front: self.practice.front(),
         };
         Some(velin_audio::Player::with(timeline, self.desk, sounds))
     }
@@ -1610,7 +1632,12 @@ impl Editor {
         }
         let shown = self.lens.staves(document.document().scores.first()?);
         // Eine Ausgabe behält ihre Werte, das Hören folgt den Reglern.
-        let desk = Arc::new(self.desk().ok()?);
+        let practice = if export {
+            self.practice.take()
+        } else {
+            practice::Practice::default()
+        };
+        let desk = Arc::new(self.desk(practice).ok()?);
         if !export {
             if preview.is_none() {
                 desk.light(self.transport.solo);
@@ -1627,6 +1654,7 @@ impl Editor {
             linear: self.linear,
             export,
             desk,
+            practice,
             bank: self.bank.clone(),
             fonts: self.banks(document.document()).0,
             recorded: self.recorded,

@@ -581,7 +581,7 @@ Window {
         const moved=/^(bar|line|piece)(Back|Next|Start|End)(Add)?$/.exec(id)
         if(moved){leap(moved[1],["Next","End"].includes(moved[2]),!!moved[3]);return}
         const doing={
-            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
+            new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportPanel.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),merge:mergeNotes,trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:()=>doubleUp(false),duplicate:()=>doubleUp(false),duplicateAll:()=>doubleUp(true),erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,muffle:muffle,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
@@ -1978,7 +1978,9 @@ Window {
     Connections {
         target: velinBridge
         function onClipChanged() { root.takeClip() }
-        function onAudioExported(message) { root.warning=message; if(sharePanel.waiting)sharePanel.finish(message) }
+        function onSoundProgress(share) { exportPanel.share=share }
+        function onSoundDone(problem) { exportPanel.next(problem) }
+        function onAudioExported(message) { if(exportPanel.phase==="run"){exportPanel.next(message.endsWith("gespeichert.") ? "":message);return} root.warning=message; if(sharePanel.waiting)sharePanel.finish(message) }
         function onHeard(melody) { root.heardAll(melody) }
         function onUnheard(problem,preview) {
             if(!preview)root.stopPlayback()
@@ -1986,7 +1988,7 @@ Window {
             root.muteSlash=false
         }
         // Andere Meldungen haben Vorrang vor dem Fortschritt.
-        function onExportProgress(percent) { if(!root.warning || root.warning.startsWith(qsTr("Video entsteht")))root.warning=root.fill(qsTr("Video entsteht   ·   %1 %   ·   /abbrechen beendet es"),percent) }
+        function onExportProgress(percent) { if(exportPanel.phase==="run"){exportPanel.share=percent/100;return} if(!root.warning || root.warning.startsWith(qsTr("Video entsteht")))root.warning=root.fill(qsTr("Video entsteht   ·   %1 %   ·   /abbrechen beendet es"),percent) }
     }
     property bool closingApproved: false
     property string pending: ""
@@ -3047,7 +3049,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning=qsTr("Hier lässt sich kein weiteres Fenster öffnen.")
     }
-    readonly property var habits: ({used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,layouts:ownLayouts,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({exporting:exportHabit,used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,layouts:ownLayouts,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -3068,6 +3070,7 @@ Window {
         keymap=own.keymap ?? keymap; ownPalettes=own.ownPalettes ?? ownPalettes; foldedPalettes=own.foldedPalettes ?? foldedPalettes; palettesOpen=own.palettes ?? palettesOpen; tucked=own.tucked ?? tucked; ownSpaces=own.spaces ?? ownSpaces; ownRules=own.rules ?? ownRules; ownLayouts=own.layouts ?? ownLayouts; recentEnsembles=own.ensembles ?? recentEnsembles; ownTunings=own.tunings ?? ownTunings; chordHabit=own.chords ?? chordHabit
         if(own.timeMeta && own.timeMeta.length===4)timeMeta=own.timeMeta
         fontFiles=own.fonts ?? fontFiles; midiDevice=own.midi ?? midiDevice; midiSpelling=own.spelling ?? midiSpelling; machined=own.mmc ?? machined
+        exportHabit=own.exporting ?? exportHabit
         recent=recent.concat((own.recent ?? []).filter(p=>!recent.includes(p))).slice(0,10)
         ready=true
         prefer()
@@ -3089,7 +3092,7 @@ Window {
         reduce=false; remind=true; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
-        padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; used=({}); keymap=({}); chordHabit=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
+        padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; used=({}); keymap=({}); chordHabit=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false; exportHabit=({})
     }
     Component.onCompleted: {
         knobs=velinBridge.fuse(root)
@@ -6529,6 +6532,409 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Text { width:388; color:root.muted; font.pixelSize:12; text:qsTr("Bei jedem Speichern bleiben die letzten fünf Fassungen erhalten.") }
         }
     }
+    // Alles auf einmal ausgeben: Noten, Klang und eine Übefassung je Musiker.
+    FolderDialog { id:exportFolder; title:qsTr("Ordner für den Export"); onAccepted:exportPanel.keep({folder:velinBridge.localPath(selectedFolder)}) }
+    // Merkt sich Format, Übewünsche und Ordner über das Beenden hinaus.
+    property var exportHabit: ({})
+    Panel {
+        id: exportPanel
+        objectName: "exportPanel"
+        width: 720; y: Math.max(20,Math.min(96,(root.height-height)/2))
+        height: contentItem.implicitHeight+32
+        closePolicy: phase==="run" ? Popup.NoAutoClose:Popup.CloseOnEscape
+        // choose, run oder done
+        property string phase: "choose"
+        property var names: []
+        readonly property bool several: names.length>1
+        // Gewähltes: ganze Partitur, Gesamtklang, je Spalte die Nummern der Instrumente.
+        property var picks: ({score:true,mix:false,notes:[],front:[],without:[],alone:[],more:[]})
+        readonly property var habit: Object.assign({format:0,depth:100,cues:true,tempo:100,apart:true,together:false,folder:""},root.exportHabit)
+        readonly property string target: habit.folder && velinBridge.existing([habit.folder]).length ? habit.folder:root.folder || velinBridge.usualFolder()
+        readonly property var formats: [[qsTr("AAC, klein"),".m4a",24],[qsTr("WAV, 24 Bit"),".wav",24],[qsTr("WAV, 16 Bit"),".wav",16],[qsTr("FLAC, 24 Bit"),".flac",24],[qsTr("FLAC, 16 Bit"),".flac",16]]
+        readonly property var columns: [["notes",qsTr("Noten"),qsTr("Einzelstimme als PDF")],["front",qsTr("Vorn"),qsTr("Die eigene Stimme tritt hervor. Die anderen machen ihr Platz, sobald sie spielt, und kommen in ihren Pausen wieder.")],["without",qsTr("Ohne mich"),qsTr("Alle anderen, zum Mitspielen")],["alone",qsTr("Allein"),qsTr("Nur die eigene Stimme, zum Kennenlernen")]]
+        readonly property var others: [["png",qsTr("Bilder"),qsTr("Jede Seite als PNG mit 300 dpi"),".png"],["svg","SVG",qsTr("Seiten als Vektorgrafik"),".svg"],["musicxml","MusicXML",qsTr("Für andere Notenprogramme"),".musicxml"],["mxl","MXL",qsTr("MusicXML, komprimiert"),".mxl"],["mscz","MuseScore",qsTr("Zur Weiterarbeit in MuseScore 4"),".mscz"],["mid","MIDI",qsTr("Für Musikprogramme und Keyboards"),".mid"],["mei","MEI",qsTr("Für Notenforschung und Verovio"),".mei"],["brf","Braille",qsTr("Musikbraille mit 40 Zellen je Zeile"),".brf"],["pages",qsTr("Video, Seiten"),qsTr("Rollende Seiten mit Ton und Wiedergabestrich"),".mp4"],["line",qsTr("Video, Zeile"),qsTr("Eine laufende Zeile mit Ton und Wiedergabestrich"),".mp4"]]
+        readonly property bool practising: picks.front.length+picks.without.length+picks.alone.length>0
+        readonly property bool sounding: practising || picks.mix
+        readonly property var planned: {names;picks;habit;return plan()}
+        function keep(own) { root.exportHabit=Object.assign({},root.exportHabit,own) }
+        function pick(own) { picks=Object.assign({},picks,own) }
+        function toggle(key,part) { const now=picks[key];pick({[key]:now.includes(part) ? now.filter(p=>p!==part):now.concat(part).sort((a,b)=>a-b)}) }
+        // Die Überschrift wählt die ganze Spalte, der Name die ganze Zeile.
+        function toggleAll(key) { pick({[key]:picks[key].length===names.length ? []:names.map((n,i)=>i)}) }
+        function toggleRow(part) {
+            const keys=several ? columns.map(c=>c[0]):["notes"], full=keys.every(k=>picks[k].includes(part)), next={}
+            for(const k of keys)next[k]=picks[k].filter(p=>p!==part).concat(full ? []:[part]).sort((a,b)=>a-b)
+            pick(next)
+        }
+        function pack(kind) {
+            const all=names.map((n,i)=>i), none={score:false,mix:false,notes:[],front:[],without:[],alone:[],more:[]}
+            if(kind==="practice")pick(Object.assign(none,{score:true,mix:true,notes:all,front:several ? all:[]}))
+            else if(kind==="notes")pick(Object.assign(none,{score:true,notes:several ? all:[]}))
+            else pick(none)
+        }
+        // Alle Dateien in der Reihenfolge ihres Entstehens: erst, was sofort fertig ist.
+        function plan() {
+            const title=root.stateData.title || qsTr("Ohne Titel"), list=[], taken={}, sound=formats[habit.format] || formats[0]
+            const add=(job,name,suffix,dir)=>{
+                const clean=t=>t.trim().replace(/[\/\\:]/g,"-").replace(/^\.+/,"")
+                let own=clean(name), n=2
+                while(taken[(dir || "")+"/"+own+suffix])own=clean(name)+" "+n++
+                taken[(dir || "")+"/"+own+suffix]=true
+                list.push(Object.assign({name:own,suffix:suffix,dir:clean(dir || ""),weight:1},job))
+            }
+            for(const m of others)if(picks.more.includes(m[0]) && ![".mp4"].includes(m[3]))add({kind:m[0],say:root.fill(qsTr("%1 wird verpackt …"),m[1])},title,m[3])
+            if(picks.score)add({kind:"pdf",parts:[-1],say:qsTr("Die Partitur legt sich in Falten …")},title,".pdf")
+            const alone=picks.notes.length+picks.front.length+picks.without.length+picks.alone.length
+            const dir=i=>habit.apart && alone>1 && several ? names[i]:""
+            if(habit.together && picks.notes.length>1)add({kind:"pdf",parts:picks.notes,say:qsTr("Alle Stimmen rücken zusammen …"),weight:2},title+" - "+qsTr("Stimmen"),".pdf")
+            else for(const i of picks.notes)add({kind:"pdf",parts:[i],say:root.fill(qsTr("%1 bekommt frische Noten …"),names[i])},title+" - "+names[i],".pdf",dir(i))
+            if(picks.mix)add({kind:"sound",weight:4,label:title,wish:{part:-1},say:qsTr("Alle spielen zusammen …")},title,sound[1])
+            const slow=habit.tempo===100 ? "":", "+root.decimals(habit.tempo)+" %"
+            for(const [mode,word,say] of [["front",qsTr("vorn"),qsTr("%1 tritt einen Schritt nach vorn …")],["without",qsTr("ohne"),qsTr("%1 macht Pause, alle anderen spielen …")],["alone",qsTr("allein"),qsTr("%1 spielt ganz allein …")]])
+                for(const i of picks[mode]){
+                    if(!several)continue
+                    const label=title+" - "+names[i]+" ("+word+slow+")"
+                    add({kind:"sound",weight:4,label:label,wish:{part:i,mode:mode,depth:habit.depth,cues:habit.cues,speed:habit.tempo/100},say:root.fill(say,names[i])},label,sound[1],dir(i))
+                }
+            for(const m of others)if(picks.more.includes(m[0]) && m[3]===".mp4")add({kind:"film",line:m[0]==="line",weight:60,say:qsTr("Film ab! Bild für Bild …")},title+(m[0]==="line" ? " - "+qsTr("Zeile"):""),m[3])
+            return list
+        }
+        property var jobs: []
+        property int at: 0
+        property real share: 0
+        property bool cancelled: false
+        property var problems: []
+        property var notes: []
+        property var files: []
+        property string place: ""
+        property var home: null
+        property string told: ""
+        readonly property real whole: Math.max(1,jobs.reduce((n,j)=>n+j.weight,0))
+        readonly property real progress: phase==="done" && !cancelled ? 1:(jobs.slice(0,at).reduce((n,j)=>n+j.weight,0)+(at<jobs.length ? share*jobs[at].weight:0))/whole
+        function start() {
+            const list=plan(), folder=velinBridge.fileUrl(target)
+            told=""
+            if(!list.length)return false
+            if(list.some(j=>["sound","film","mid"].includes(j.kind)) && !root.formReady()){told=root.warning;return false}
+            root.stopPlayback()
+            // Ein neuer Ordner, damit nie etwas überschrieben wird. Eine Datei braucht keinen.
+            if(list.length===1){place="";list[0].path=velinBridge.freshPath(folder,list[0].name,list[0].suffix)}
+            else {
+                place=velinBridge.freshPath(folder,root.fill(qsTr("%1 (Export)"),root.stateData.title || qsTr("Ohne Titel")))
+                for(const dir of new Set(list.map(j=>j.dir)))if(!velinBridge.makeFolder(place+(dir ? "/"+dir:""))){told=qsTr("Der Ordner lässt sich hier nicht anlegen.");return false}
+                for(const j of list)j.path=place+(j.dir ? "/"+j.dir:"")+"/"+j.name+j.suffix
+            }
+            const about=root.about()
+            for(const j of list)if(j.kind==="sound")Object.assign(j.wish,{bits:(formats[habit.format] || formats[0])[2],title:j.label,artist:about.author,writer:about.author,rights:about.rights})
+            home=root.lensOf(root.frame.part,root.frame.written)
+            jobs=list; at=0; share=0; cancelled=false; problems=[]; notes=[]; files=[]; phase="run"
+            stave.begin()
+            upbeat.restart()
+            return true
+        }
+        // Zwischen zwei Dateien darf sich das Bild bewegen.
+        Timer { id: upbeat; interval: 30; onTriggered: exportPanel.step() }
+        function step() {
+            if(phase!=="run")return
+            if(cancelled || at>=jobs.length){finish();return}
+            const job=jobs[at]
+            if(["sound","film"].includes(job.kind))unwind()
+            const problem=perform(job)
+            if(problem!==null)next(problem)
+        }
+        // Leer bei Erfolg, null, solange die Datei noch im Hintergrund entsteht.
+        function perform(job) {
+            if(job.kind==="sound")return velinBridge.record(job.path,job.wish) || null
+            if(job.kind==="film"){const answer=root.film(velinBridge.fileUrl(job.path),job.line);return answer==="Video entsteht …" ? null:answer}
+            if(job.kind==="pdf")return velinBridge.exportParts([job.path],job.parts)
+            if(job.kind==="png" || job.kind==="svg")return root.paged(()=>velinBridge.exportPage(velinBridge.fileUrl(job.path)))
+            const reply=JSON.parse(velinBridge.request(JSON.stringify({op:({mid:"midi",brf:"brf"})[job.kind] || "musicxml",path:job.path}))) || {}
+            const lost=(reply.lost || []).concat(reply.missing || [])
+            if(lost.length)notes=notes.concat(root.fill(qsTr("%1 kennt nicht: %2."),job.suffix.slice(1).toUpperCase(),lost.map(l=>qsTr(l)).join(", ")))
+            return reply.error || ""
+        }
+        function next(problem) {
+            if(phase!=="run")return
+            if(!cancelled){
+                if(problem)problems=problems.concat(jobs[at].name+jobs[at].suffix+": "+qsTr(problem))
+                else files=files.concat(jobs[at].path)
+            }
+            share=0
+            if(!cancelled)++at
+            upbeat.restart()
+        }
+        // Das Blatt zeigt wieder, was vorher zu sehen war.
+        function unwind() { if(home){root.send(home);area.updateViewport();home=null} }
+        function finish() {
+            unwind()
+            phase="done"
+        }
+        function cancel() { cancelled=true;velinBridge.cancelRecord();velinBridge.cancelExport() }
+        readonly property string result: {
+            const n=files.length, some=n===1 ? qsTr("Eine Datei ist fertig."):root.fill(qsTr("%1 Dateien sind fertig."),n)
+            if(cancelled)return n ? qsTr("Abgebrochen.")+" "+some:qsTr("Abgebrochen.")
+            return problems.length ? (n ? some+" ":"")+(problems.length===1 ? qsTr("Eine Datei gelang nicht."):root.fill(qsTr("%1 Dateien gelangen nicht."),problems.length)):n===1 ? qsTr("Bravo! Deine Datei ist fertig."):root.fill(qsTr("Bravo! %1 Dateien sind fertig."),n)
+        }
+        onAboutToShow: {
+            const own=root.partNames()
+            if(own.join("\n")!==names.join("\n")){names=own;picks={score:true,mix:false,notes:[],front:[],without:[],alone:[],more:[]}}
+            phase="choose"; told=""; root.warning=""
+        }
+        component PickBox: AbstractButton {
+            id: pick
+            property bool on: false
+            property string name: ""
+            width: 110; height: 32
+            focusPolicy: Qt.TabFocus; hoverEnabled: true
+            Accessible.role: Accessible.CheckBox; Accessible.name: name; Accessible.checkable: true; Accessible.checked: on
+            background: Rectangle { radius:8; color:pick.hovered ? (root.dark ? "#333333":"#ececec"):"transparent"; border.color:pick.visualFocus ? root.ink:"transparent" }
+            contentItem: Item {
+                Rectangle {
+                    anchors.centerIn: parent; width: 20; height: 20; radius: 6
+                    color: pick.on ? root.ink:root.paper; border.color: pick.on ? root.ink:root.separator
+                    scale: pick.down ? 0.86:1
+                    Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
+                    Sketch { visible:pick.on; anchors.fill:parent; plan:Draw.icon("check"); color:root.surface }
+                }
+            }
+        }
+        contentItem: Column {
+            spacing: 10
+            objectName: "exportSheet"
+            Row {
+                visible: exportPanel.phase==="choose"
+                width: 688
+                Text { width:688-packs.width; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Exportieren"); color:root.ink; font.pixelSize:17; font.weight:Font.DemiBold }
+                Row {
+                    id: packs
+                    spacing: 2
+                    Tool { objectName:"exportPractice"; text:qsTr("Probenpaket"); hint:qsTr("Partitur, Gesamtklang und für jeden die eigenen Noten mit Übefassung"); onClicked:exportPanel.pack("practice") }
+                    Tool { objectName:"exportNotes"; text:qsTr("Alle Noten"); hint:qsTr("Partitur und jede Stimme als PDF"); onClicked:exportPanel.pack("notes") }
+                    Tool { objectName:"exportNone"; text:qsTr("Nichts"); hint:qsTr("Auswahl leeren"); onClicked:exportPanel.pack("") }
+                }
+            }
+            Column {
+                visible: exportPanel.phase==="choose"
+                width: 688
+                Row {
+                    Item { width:248; height:40 }
+                    Repeater {
+                        model: exportPanel.several ? exportPanel.columns:exportPanel.columns.slice(0,1)
+                        Tool { required property var modelData; objectName:"exportAll-"+modelData[0]; width:110; height:40; text:""; hint:modelData[1]+": "+modelData[2]; onClicked:exportPanel.toggleAll(modelData[0])
+                            Text { y:4; width:110; horizontalAlignment:Text.AlignHCenter; text:parent.modelData[1]; color:root.ink; font.pixelSize:13; font.weight:Font.DemiBold }
+                            Text { y:21; width:110; horizontalAlignment:Text.AlignHCenter; text:parent.modelData[0]==="notes" ? "PDF":"Audio"; color:root.muted; font.pixelSize:11 }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 688; height: 40; radius: 9; color: root.dark ? "#2b2b2b":"#efefef"
+                    Text { x:12; height:40; width:232; verticalAlignment:Text.AlignVCenter; text:qsTr("Alle zusammen"); color:root.ink; font.pixelSize:13; font.weight:Font.DemiBold }
+                    PickBox { objectName:"exportScore"; x:248; y:4; name:qsTr("Partitur als PDF"); on:exportPanel.picks.score; onClicked:exportPanel.pick({score:!on}) }
+                    PickBox { id:mixBox; objectName:"exportMix"; x:358; y:4; name:qsTr("Gesamtklang"); on:exportPanel.picks.mix; onClicked:exportPanel.pick({mix:!on}) }
+                    Text { x:448; height:40; verticalAlignment:Text.AlignVCenter; text:qsTr("Gesamtklang"); color:root.muted; font.pixelSize:12 }
+                }
+                ListView {
+                    objectName: "exportParts"
+                    width: 688; clip: true; boundsBehavior: Flickable.StopAtBounds
+                    height: Math.min(count*34,Math.max(68,root.height-(exportPanel.sounding ? 410:370)))
+                    ScrollBar.vertical: ScrollBar {}
+                    model: exportPanel.names
+                    delegate: Item {
+                        id: musician
+                        required property int index
+                        required property string modelData
+                        width: 688; height: 34
+                        Tool { objectName:"exportRow"+musician.index; x:1; y:1; width:240; text:""; hint:root.fill(qsTr("Alles für %1"),musician.modelData); onClicked:exportPanel.toggleRow(musician.index)
+                            Text { x:11; width:220; height:32; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter; text:musician.modelData; color:root.ink; font.pixelSize:13 }
+                        }
+                        Repeater {
+                            model: exportPanel.several ? exportPanel.columns:exportPanel.columns.slice(0,1)
+                            PickBox { required property int index; required property var modelData; objectName:"export-"+modelData[0]+musician.index; x:248+index*110; y:1; name:musician.modelData+", "+modelData[1]; on:exportPanel.picks[modelData[0]].includes(musician.index); onClicked:exportPanel.toggle(modelData[0],musician.index) }
+                        }
+                    }
+                }
+            }
+            // Klangwünsche erscheinen erst, wenn etwas klingen soll.
+            Rectangle { visible:exportPanel.phase==="choose"; width:688; height:1; color:root.separator }
+            Column {
+                visible: exportPanel.phase==="choose" && exportPanel.sounding
+                spacing: 4
+                Row {
+                    spacing: 2
+                    Text { width:96; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Klang"); color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
+                    Repeater {
+                        model: exportPanel.formats
+                        Tool { required property int index; required property var modelData; objectName:"exportFormat"+index; text:modelData[0]; chosen:exportPanel.habit.format===index; onClicked:exportPanel.keep({format:index}) }
+                    }
+                }
+                Row {
+                    visible: exportPanel.practising
+                    spacing: 2
+                    Text { width:96; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Übefassung"); color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
+                    Repeater {
+                        model: [[qsTr("dezent"),50],[qsTr("deutlich"),100],[qsTr("stark"),160]]
+                        Tool { required property var modelData; objectName:"exportDepth"+modelData[1]; text:modelData[0]; hint:qsTr("Wie weit die eigene Stimme vorn steht"); enabled:exportPanel.picks.front.length>0; chosen:exportPanel.habit.depth===modelData[1]; onClicked:exportPanel.keep({depth:modelData[1]}) }
+                    }
+                    Item { width:10; height:1 }
+                    Tool { objectName:"exportCues"; text:qsTr("Einsätze einzählen"); hint:qsTr("Ein Takt vor dem Stück und vor jedem Einsatz nach zwei oder mehr Takten Pause"); chosen:exportPanel.habit.cues; Accessible.checkable:true; Accessible.checked:chosen; onClicked:exportPanel.keep({cues:!chosen}) }
+                    Item { width:10; height:1 }
+                    Text { height:32; rightPadding:6; verticalAlignment:Text.AlignVCenter; text:qsTr("Tempo"); color:root.ink; font.pixelSize:13 }
+                    NumberField { objectName:"exportTempo"; y:1; name:qsTr("Tempo der Übefassung"); now:exportPanel.habit.tempo; unit:" %"; least:25; greatest:200; onChosen:value=>exportPanel.keep({tempo:value}) }
+                }
+            }
+            Row {
+                visible: exportPanel.phase==="choose"
+                Text { width:96; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Außerdem"); color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
+                Flow {
+                    width: 592; spacing: 2
+                    Repeater {
+                        model: exportPanel.others
+                        Tool { required property var modelData; objectName:"export-"+modelData[0]; text:modelData[1]; hint:modelData[2]; chosen:exportPanel.picks.more.includes(modelData[0]); Accessible.checkable:true; Accessible.checked:chosen; onClicked:exportPanel.toggle("more",modelData[0]) }
+                    }
+                }
+            }
+            Rectangle { visible:exportPanel.phase==="choose"; width:688; height:1; color:root.separator }
+            Row {
+                visible: exportPanel.phase==="choose"
+                spacing: 2
+                Tool { objectName:"exportFolder"; sign:"open"; both:true; text:root.fileName(exportPanel.target)+" …"; hint:root.fill(qsTr("Ziel: %1"),exportPanel.target); onClicked:{exportFolder.currentFolder=velinBridge.fileUrl(exportPanel.target);exportFolder.open()} }
+                Tool { objectName:"exportApart"; visible:exportPanel.several; text:qsTr("Ordner je Musiker"); hint:qsTr("Noten und Übefassung eines Musikers liegen zusammen, fertig zum Verschicken"); chosen:exportPanel.habit.apart; Accessible.checkable:true; Accessible.checked:chosen; onClicked:exportPanel.keep({apart:!chosen}) }
+                Tool { objectName:"exportTogether"; visible:exportPanel.several && exportPanel.picks.notes.length>1; text:qsTr("Stimmen in einem PDF"); hint:qsTr("Eine gemeinsame Datei, etwa zum Drucken"); chosen:exportPanel.habit.together; Accessible.checkable:true; Accessible.checked:chosen; onClicked:exportPanel.keep({together:!chosen}) }
+            }
+            Item {
+                visible: exportPanel.phase==="choose"
+                width: 688; height: 32
+                Text { width:380; height:32; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter; color:root.muted; font.pixelSize:12
+                    text: exportPanel.told ? qsTr(exportPanel.told):!exportPanel.planned.length ? qsTr("Wähle, was entstehen soll."):exportPanel.planned.length===1 ? qsTr("Eine Datei"):root.fill(qsTr("%1 Dateien in einem neuen Ordner"),exportPanel.planned.length) }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 4
+                    Tool { objectName:"exportSingle"; text:qsTr("Einzelne Datei …"); hint:qsTr("Name und Format im Dateifenster wählen"); onClicked:{exportPanel.close();exportDialog.open()} }
+                    Tool { text:qsTr("Abbrechen"); onClicked:exportPanel.close() }
+                    Tool { objectName:"exportStart"; text:qsTr("Exportieren"); primary:true; enabled:exportPanel.planned.length>0; onClicked:exportPanel.start() }
+                }
+            }
+            // Während es entsteht, schreibt sich eine Melodie.
+            Text { visible:exportPanel.phase!=="choose"; width:688; horizontalAlignment:Text.AlignHCenter; topPadding:10; elide:Text.ElideRight; color:root.ink; font.pixelSize:17; font.weight:Font.DemiBold
+                objectName: "exportSaying"
+                text: exportPanel.phase==="done" ? exportPanel.result:exportPanel.cancelled ? qsTr("Der letzte Ton klingt noch aus …"):exportPanel.at<exportPanel.jobs.length ? exportPanel.jobs[exportPanel.at].say:qsTr("Schlussakkord …") }
+            ExportStave { id:stave; objectName:"exportStave"; visible:exportPanel.phase!=="choose"; progress:exportPanel.progress; running:exportPanel.phase==="run"; happy:exportPanel.phase==="done" && !exportPanel.cancelled && !exportPanel.problems.length }
+            Text { visible:exportPanel.phase==="run"; width:688; horizontalAlignment:Text.AlignHCenter; color:root.muted; font.pixelSize:12
+                text: root.fill(qsTr("%1 von %2   ·   %3 %"),Math.min(exportPanel.at+1,exportPanel.jobs.length),exportPanel.jobs.length,Math.floor(100*exportPanel.progress)) }
+            Text { visible:exportPanel.phase==="done" && text.length>0; width:688; horizontalAlignment:Text.AlignHCenter; wrapMode:Text.Wrap; maximumLineCount:6; elide:Text.ElideRight; color:root.muted; font.pixelSize:12
+                objectName: "exportReport"
+                text: exportPanel.problems.concat(exportPanel.notes).join("\n") }
+            Item {
+                visible: exportPanel.phase!=="choose"
+                width: 688; height: 32
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: 4
+                    Tool { objectName:"exportCancel"; visible:exportPanel.phase==="run"; enabled:!exportPanel.cancelled; text:qsTr("Abbrechen"); onClicked:exportPanel.cancel() }
+                    Tool { visible:exportPanel.phase==="done"; text:qsTr("Zurück zur Auswahl"); onClicked:exportPanel.phase="choose" }
+                    Tool { objectName:"exportSend"; visible:exportPanel.phase==="done" && exportPanel.files.length>0; sign:"export"; both:true; text:qsTr("Senden …"); hint:qsTr("Ziel wählen, erst dort wird übertragen"); onClicked:if(!velinBridge.offer(exportPanel.files,root))root.fail(qsTr("Hier gibt es keine Ziele.")) }
+                    Tool { objectName:"exportReveal"; visible:exportPanel.phase==="done" && exportPanel.files.length>0; sign:"open"; both:true; primary:true; text:qsTr("Im Finder zeigen"); hint:qsTr("Öffnet den Ordner"); onClicked:{velinBridge.reveal(exportPanel.place || exportPanel.files[0]);exportPanel.close()} }
+                }
+            }
+        }
+    }
+    // Ladebalken als Notenzeile: Eine kleine Achtel hüpft über die ersten Töne
+    // des Stücks und schreibt sie dabei.
+    component ExportStave: Item {
+        id: rail
+        property real progress: 0
+        property bool running: false
+        property bool happy: false
+        width: 688; height: 128
+        readonly property int count: 20
+        readonly property real gap: 10
+        readonly property real middle: 70
+        property var tones: []
+        property real shown: 0
+        Accessible.role: Accessible.ProgressBar; Accessible.name: root.fill(qsTr("Export, %1 %"),Math.floor(100*progress))
+        // Anfang der ersten Stimme, sonst ein Kinderlied.
+        function begin() {
+            const own=root.stateData.events.filter(e=>e.staff===0 && e.voice===0 && e.pitches.length).slice(0,count).map(e=>Math.max(...e.pitches))
+            const song=[0,1,2,3,4,4,5,5,5,5,4,5,5,5,5,4,3,3,3,3], list=own.length>=8 ? own:song
+            const mean=(Math.min(...list)+Math.max(...list))/2
+            tones=Array.from({length:count},(n,i)=>Math.max(-5,Math.min(5,Math.round(list[i%list.length]-mean))))
+            glide.enabled=false; shown=0; glide.enabled=true
+        }
+        onProgressChanged: shown=progress
+        Behavior on shown { id: glide; enabled: true; SmoothedAnimation { velocity: root.reduce ? 100:rail.running ? 0.32:1.1 } }
+        function across(i) { return 74+i*(568/count) }
+        function high(i) { return middle-tones[Math.max(0,Math.min(count-1,i))]*gap/2 }
+        Repeater { model:5; Rectangle { required property int index; x:8; y:rail.middle+(index-2)*rail.gap; width:672; height:1; color:root.muted; opacity:0.55 } }
+        Sketch { x:2; y:rail.middle-36; width:72; height:72; grid:72; plan:["g40 14 46 \ue050"]; color:root.ink }
+        Repeater {
+            model: rail.tones
+            Item {
+                id: tone
+                required property int index
+                required property int modelData
+                readonly property bool written: rail.shown*rail.count>=index+0.5
+                readonly property bool falls: modelData>0
+                x: rail.across(index); y: rail.high(index)
+                opacity: written ? 1:0.16
+                scale: written ? 1:0.55
+                Behavior on scale { enabled:!root.reduce; NumberAnimation { duration:320; easing.type:Easing.OutBack; easing.overshoot:3 } }
+                Behavior on opacity { enabled:!root.reduce; NumberAnimation { duration:120 } }
+                transform: Translate { id: hop }
+                Rectangle { x:-7; y:-5; width:14; height:10; radius:5; rotation:-22; color:root.ink }
+                Rectangle { x:tone.falls ? -6.5:5; y:tone.falls ? 1:-32; width:1.6; height:31; color:root.ink }
+                // Zum Schluss läuft eine Welle durch die Zeile.
+                SequentialAnimation {
+                    running: rail.happy && rail.shown>=0.999 && !root.reduce
+                    PauseAnimation { duration: 45*tone.index }
+                    NumberAnimation { target:hop; property:"y"; to:-13; duration:130; easing.type:Easing.OutQuad }
+                    NumberAnimation { target:hop; property:"y"; to:0; duration:320; easing.type:Easing.OutBounce }
+                }
+            }
+        }
+        // Schlussstrich
+        Row {
+            x: 667; y: rail.middle-2*rail.gap; spacing: 4
+            opacity: rail.shown>=0.999 ? 1:0.16
+            Rectangle { width:1.6; height:4*rail.gap+1; color:root.ink }
+            Rectangle { width:6; height:4*rail.gap+1; color:root.ink }
+        }
+        Item {
+            id: hero
+            objectName: "exportHero"
+            readonly property real along: Math.min(rail.count-0.001,rail.shown*rail.count)
+            readonly property int from: Math.floor(along)
+            readonly property real part: along-from
+            readonly property real air: root.reduce ? 0:4*part*(1-part)
+            readonly property real ground: rail.high(from-1)+(rail.high(from)-rail.high(from-1))*part
+            visible: rail.running || rail.happy
+            x: rail.across(from-1)+(rail.across(from)-rail.across(from-1))*part
+            y: ground-16-24*air
+            Item {
+                rotation: root.reduce ? 0:14*(hero.part-0.5)*hero.air
+                transform: Scale { yScale: 1-(root.reduce || rail.shown>=0.999 ? 0:0.24*Math.max(0,1-5*hero.air)); xScale: 2-yScale; origin.y: 8 }
+                Rectangle { x:8.4; y:-30; width:2.2; height:32; radius:1; color:root.glow }
+                Sketch { x:8; y:-32; width:18; height:22; grid:18; plan:["f0.6 M1.4 1 C2 7 10 8 8 16 C7.6 11 4 10 1.4 9 Z"]; color:root.glow }
+                Rectangle { x:-11; y:-8; width:22; height:17; radius:8.5; rotation:-12; color:root.glow }
+                Repeater {
+                    model: 2
+                    Rectangle {
+                        required property int index
+                        x:-5.5+index*8; y:-5; width:5.5; height:5.5*lids.open; radius:2.75; color:"white"
+                        Rectangle { visible:lids.open>0.6; x:2.4; y:1.6; width:2.6; height:2.6; radius:1.3; color:"#191919" }
+                    }
+                }
+            }
+            // Blinzelt nur, solange etwas entsteht.
+            QtObject { id: lids; property real open: 1 }
+            SequentialAnimation {
+                running: rail.running && rail.visible && !root.reduce; loops: Animation.Infinite
+                onRunningChanged: if(!running)lids.open=1
+                PauseAnimation { duration: 2300 }
+                NumberAnimation { target:lids; property:"open"; to:0.1; duration:70 }
+                NumberAnimation { target:lids; property:"open"; to:1; duration:110 }
+            }
+        }
+    }
     Panel {
         id: partsDialog
         objectName: "partsDialog"
@@ -8285,7 +8691,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
             }
             Tool { sign:"save"; text: qsTr("Speichern"); hint:root.tip("save",qsTr("Speichern")); onClicked: root.save() }
-            Tool { tag:"export"; sign:"export"; visible:root.shows(tag); text: qsTr("Export"); hint: qsTr("Als Noten, Bild, Audio, MusicXML oder MIDI exportieren"); onClicked: exportDialog.open() }
+            Tool { tag:"export"; sign:"export"; visible:root.shows(tag); text: qsTr("Export"); hint: qsTr("Als Noten, Bild, Audio, MusicXML oder MIDI exportieren"); onClicked: exportPanel.open() }
             Divider { visible: !root.proof }
             Tool { visible: !root.proof; sign:"undo"; text:qsTr("Rückgängig"); hint:root.tip("undo",qsTr("Rückgängig")); enabled: !!root.stateData.undo; onClicked: root.send({op:"undo"}) }
             Tool { visible: !root.proof; sign:"redo"; text:qsTr("Wiederholen"); hint:root.tip("redo",qsTr("Wiederholen")); enabled: !!root.stateData.redo; onClicked: root.send({op:"redo"}) }

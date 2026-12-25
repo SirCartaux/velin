@@ -30,6 +30,7 @@
 #include <QQuickImageProvider>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QStandardPaths>
 #include <QSysInfo>
 #include <QTemporaryDir>
 #include <algorithm>
@@ -440,6 +441,82 @@ QString VelinBridge::filmProblem() const {
     return m_noFilm ? QStringLiteral("Der Videobaustein fehlt. Ton und Seiten lassen sich "
                                      "weiterhin einzeln exportieren.")
                     : Film::problem();
+}
+QString VelinBridge::record(const QString& path, const QVariantMap& wish) {
+    if (m_exporting)
+        return QStringLiteral("Eine Audiodatei wird bereits erstellt.");
+    if (const auto problem = loadInstruments(); !problem.isEmpty())
+        return problem;
+    const auto own = [&](const char* key, const QVariant& usual = {}) {
+        return QJsonValue::fromVariant(wish.value(QLatin1StringView(key), usual));
+    };
+    const auto part = own("part", -1).toInt(-1);
+    const auto reply = ask({{QStringLiteral("op"), QStringLiteral("practice")},
+                            {QStringLiteral("part"), part < 0 ? QJsonValue() : QJsonValue(part)},
+                            {QStringLiteral("mode"), own("mode", QStringLiteral("front"))},
+                            {QStringLiteral("depth"), own("depth", 100)},
+                            {QStringLiteral("cues"), own("cues", false)}});
+    if (reply.contains(QStringLiteral("error")))
+        return reply[QStringLiteral("error")].toString();
+    // Fremde Instrumente spielen immer nur an einer Stelle.
+    if (!m_instruments->empty())
+        stop();
+    m_instruments->silence();
+    m_instruments->offline(true);
+    auto* order = velin_order_new(m_editor, 0, own("speed", 1.0).toDouble(1), -2);
+    if (!order) {
+        m_instruments->offline(false);
+        return QStringLiteral("Keine spielbaren Noten.");
+    }
+    m_exporting = true;
+    m_cancelled = false;
+    const auto word = [&](const char* key) { return own(key).toString(); };
+    const Share::Label label{word("title"), word("artist"), word("writer"), word("rights")};
+    m_exports.start([this, path, order, label, bits = own("bits", 24).toInt(24)] {
+        const std::unique_ptr<VelinPlayer, decltype(&velin_player_free)> player(
+            velin_order_play(order), velin_player_free);
+        int last = -1;
+        auto result = player ? PianoOutput::save(path, player.get(), bits,
+                                                 [&](double share) {
+                                                     const int now = static_cast<int>(share * 200);
+                                                     if (now != last)
+                                                         emit soundProgress(share);
+                                                     last = now;
+                                                     return !m_cancelled;
+                                                 })
+                             : QStringLiteral("Keine spielbaren Noten.");
+        if (result.isEmpty() && path.endsWith(QStringLiteral(".m4a"), Qt::CaseInsensitive))
+            result = Share::label(path, label);
+        QMetaObject::invokeMethod(this, [this, result] {
+            m_exporting = false;
+            m_instruments->offline(false);
+            emit soundDone(result);
+        });
+    });
+    return {};
+}
+void VelinBridge::cancelRecord() {
+    m_cancelled = true;
+}
+QString VelinBridge::freshPath(const QUrl& folder, const QString& name,
+                               const QString& suffix) const {
+    static const QRegularExpression odd(QStringLiteral(R"([/\\:\x00-\x1f])"));
+    auto own = name.trimmed().replace(odd, QStringLiteral("-"));
+    while (own.startsWith(u'.'))
+        own.remove(0, 1);
+    if (own.isEmpty())
+        own = QStringLiteral("Ohne Titel");
+    const QDir home(folder.toLocalFile());
+    auto path = home.filePath(own + suffix);
+    for (int i = 2; QFileInfo::exists(path); ++i)
+        path = home.filePath(QStringLiteral("%1 %2").arg(own).arg(i) + suffix);
+    return path;
+}
+QString VelinBridge::usualFolder() const {
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+}
+bool VelinBridge::makeFolder(const QString& path) const {
+    return QDir().mkpath(path);
 }
 bool VelinBridge::cancelExport() {
     m_cancelled = true;

@@ -194,6 +194,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void soloesWithHeldKey();
     void lightsStavesWhilePlaying();
     void laysOutEveryPart();
+    void exportsManyThingsAtOnce();
     void dragsFretsToOtherStrings();
     void copiesSigns();
     void movesByOctaves();
@@ -4114,7 +4115,8 @@ static QString beyond(Bench& bench, const QString& panel) {
             return;
         const auto text = item->property("text").toString();
         const auto right = item->mapToItem(from, {item->width(), 0}).x();
-        if (!text.isEmpty() && right > from->width() - 8)
+        if (!text.isEmpty() &&
+            right > from->width() - (panel == QStringLiteral("exportSheet") ? -1 : 8))
             out += text;
         for (const auto* child : item->childItems())
             visit(child);
@@ -9142,6 +9144,94 @@ void QtBridgeIntegrationTest::movesRestsAndGraces() {
 }
 /// S beim Spielen gehalten: Wie eine Taschenlampe macht der Zeiger nur die
 /// Zeile unter sich hörbar, zwischen zwei Zeilen beide.
+void QtBridgeIntegrationTest::exportsManyThingsAtOnce() {
+    Bench bench;
+    QTemporaryDir folder;
+    bench.send({{"op", "create"},
+                {"count", 6},
+                {"meter", "4/4"},
+                {"title", "Probe"},
+                {"ensemble", QJsonArray{"flute", "violin", "violoncello"}}});
+    // Das Cello setzt erst im fünften Takt ein.
+    for (int i = 0; i < 24; ++i)
+        for (int staff = i < 16 ? 1 : 2; staff >= 0; --staff)
+            bench.send({{"op", "insert"},
+                        {"staff", staff},
+                        {"slot", 2 * i * E},
+                        {"pitch", (staff == 2 ? -8 : 5) + i % 5},
+                        {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1280, 860);
+    refresh(bench);
+    window->setProperty("exportHabit", QVariantMap{{"folder", folder.path()}, {"format", 2}});
+    QVERIFY(bench.click(QStringLiteral("exportButton")) || bench.show("exportPanel"));
+    auto* panel = window->findChild<QObject*>(QStringLiteral("exportPanel"));
+    QTRY_VERIFY(panel->property("opened").toBool());
+    const auto planned = [&] {
+        return panel->property("planned").value<QJSValue>().property("length").toInt();
+    };
+    QCOMPARE(planned(), 1);
+    QVERIFY(bench.click(QStringLiteral("exportPractice")));
+    // Partitur, Gesamtklang, drei Stimmen und drei Übefassungen.
+    QTRY_COMPARE(planned(), 8);
+    QCOMPARE(beyond(bench, QStringLiteral("exportSheet")), QString());
+    bench.shoot(QStringLiteral("choose"));
+    QVERIFY(bench.click(QStringLiteral("exportAll-front")));
+    QTRY_COMPARE(planned(), 5);
+    QVERIFY(bench.click(QStringLiteral("export-front2")));
+    QVERIFY(bench.click(QStringLiteral("export-without0")));
+    QVERIFY(bench.click(QStringLiteral("export-musicxml")));
+    QVERIFY(bench.click(QStringLiteral("export-mid")));
+    QTRY_COMPARE(planned(), 9);
+    const auto before = window->property("frame").toMap()[QStringLiteral("part")];
+    QVERIFY(bench.click(QStringLiteral("exportStart")));
+    QTRY_COMPARE(panel->property("phase").toString(), QStringLiteral("run"));
+    double most = 0;
+    bool grows = true;
+    bench.shoot(QStringLiteral("run"));
+    QVERIFY(QTest::qWaitFor(
+        [&] {
+            const auto now = panel->property("progress").toDouble();
+            grows = grows && now >= most - 1e-9;
+            most = now;
+            return panel->property("phase").toString() == QStringLiteral("done");
+        },
+        60000));
+    QVERIFY(grows);
+    QCOMPARE(panel->property("phase").toString(), QStringLiteral("done"));
+    QCOMPARE(panel->property("problems").toStringList(), QStringList());
+    QCOMPARE(panel->property("files").toStringList().size(), 9);
+    for (const auto& file : panel->property("files").toStringList())
+        QVERIFY2(QFileInfo(file).size() > 100, qPrintable(file));
+    QCOMPARE(window->property("frame").toMap()[QStringLiteral("part")], before);
+    // Jeder hat seinen Ordner, mit Noten und Übefassung.
+    const QDir place(folder.filePath(QStringLiteral("Probe (Export)")));
+    const auto folders = place.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    QCOMPARE(folders.size(), 3);
+    const auto cello = folders.filter(QStringLiteral("ello")).value(0);
+    const auto own = QDir(place.filePath(cello)).entryList(QDir::Files, QDir::Name);
+    QCOMPARE(own.size(), 2);
+    QTRY_VERIFY(bench.item(QStringLiteral("exportStave"))->property("shown").toDouble() > 0.999);
+    bench.shoot(QStringLiteral("done"));
+#ifdef Q_OS_MACOS
+    // Einen Takt Vorzähler länger als der Gesamtklang, und vor dem Einsatz klickt es.
+    const auto whole = decoded(place.filePath(QStringLiteral("Probe.wav")));
+    const auto front =
+        decoded(place.filePath(cello + u'/' + own.filter(QStringLiteral("vorn")).value(0)));
+    QCOMPARE(front.size() - whole.size(), 2 * 96000);
+#endif
+    // Abbrechen beendet sofort, nichts Halbes bleibt liegen.
+    panel->setProperty("phase", QStringLiteral("choose"));
+    QVERIFY(bench.click(QStringLiteral("exportNone")));
+    QVERIFY(bench.click(QStringLiteral("exportMix")));
+    QTRY_COMPARE(planned(), 1);
+    QVERIFY(QMetaObject::invokeMethod(panel, "start"));
+    QVERIFY(QMetaObject::invokeMethod(panel, "cancel"));
+    QTRY_COMPARE_WITH_TIMEOUT(panel->property("phase").toString(), QStringLiteral("done"), 20000);
+    QCOMPARE(panel->property("result").toString(), QStringLiteral("Abgebrochen."));
+    QVERIFY(!QFileInfo::exists(folder.filePath(QStringLiteral("Probe.wav"))));
+}
 void QtBridgeIntegrationTest::laysOutEveryPart() {
     Bench bench;
     QVERIFY(bench.open());

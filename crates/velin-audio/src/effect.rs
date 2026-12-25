@@ -145,18 +145,18 @@ pub trait Effect: Send {
 
 /// Filter zweiter Ordnung für beide Seiten.
 #[derive(Clone, Copy, Default)]
-struct Band {
+pub(crate) struct Band {
     b: [f64; 3],
     a: [f64; 2],
     past: [[f64; 2]; 2],
 }
-enum Shape {
+pub(crate) enum Shape {
     Low,
     Peak,
     High,
 }
 impl Band {
-    fn tune(&mut self, shape: &Shape, cutoff: f32, tenths: f32) {
+    pub fn tune(&mut self, shape: &Shape, cutoff: f32, tenths: f32) {
         let a = 10_f64.powf(f64::from(tenths) / 400.);
         let (sin, cos) = (TAU * f64::from(cutoff) / f64::from(RATE)).sin_cos();
         let (b, d) = match shape {
@@ -191,7 +191,7 @@ impl Band {
         self.b = b.map(|v| v / d[0]);
         self.a = [d[1] / d[0], d[2] / d[0]];
     }
-    fn step(&mut self, side: usize, x: f64) -> f64 {
+    pub fn step(&mut self, side: usize, x: f64) -> f64 {
         let past = &mut self.past[side];
         let y = self.b[0] * x + past[0];
         past[0] = self.b[1] * x - self.a[0] * y + past[1];

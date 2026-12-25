@@ -223,7 +223,10 @@ fn home(target: MixerTarget) -> i64 {
 }
 /// Vorgabe des Anteils zum Hall in Dezibel, nur für Züge mit Instrument.
 const HALL: i64 = -18;
-fn plays(track: &MixerTrack) -> bool {
+pub(super) fn usual() -> Result<Rational64> {
+    Ok(Rational64::new(HALL, 1)?)
+}
+pub(super) fn plays(track: &MixerTrack) -> bool {
     !matches!(
         track.target,
         MixerTarget::Metronome | MixerTarget::Master | MixerTarget::Aux { .. }
@@ -269,7 +272,7 @@ fn apply(list: &mut [MixerTrack], change: &Change) -> Result<()> {
     track.solo = change.solo.unwrap_or(track.solo);
     Ok(())
 }
-fn number(value: Rational64) -> f64 {
+pub(super) fn number(value: Rational64) -> f64 {
     value.numerator() as f64 / value.denominator() as f64
 }
 /// Faktoren links und rechts. Stumm gewinnt gegen Solo, Metronom, Hall
@@ -293,8 +296,9 @@ fn gains(list: &[MixerTrack]) -> Vec<[f32; 2]> {
 
 impl Editor {
     /// Eigenes Pult mit den geschriebenen Werten.
-    pub(super) fn desk(&self) -> Result<Desk> {
-        let list = strips(self.session.document())?;
+    pub(super) fn desk(&self, wish: practice::Practice) -> Result<Desk> {
+        let mut list = strips(self.session.document())?;
+        wish.arrange(&mut list)?;
         let desk = if self.hall {
             Desk::with_hall(&gains(&list), &sends(&list))
         } else {

@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Export für viele Dateien (DEC-0151): `exportPanel` und `ExportStave` in `Main.qml`, `record`, `freshPath` in `VelinBridge`, Übefassungen in `editor/practice.rs` und `velin-audio/src/front.rs`. Das alte Dateifenster ist „Einzelne Datei …“.
 - Layoutwerte zum Eintippen mit Nachkommastellen und weiten Grenzen, freie Blattmaße, „Unter der letzten Zeile“ (DEC-0150): `decimal`, `hundredths`, `TAIL_GAP` in `editor/place.rs`, `Page::below` in `velin-layout`, `NumberField` in `Main.qml`. Die Grenzen stehen in `paging()`, `format()` und den Listen in `Main.qml`.
 - Pause und Stopp verschieben den Ausschnitt nicht mehr (Tastenbehandlung der Notenfläche). Test `pausesFollowsAndRestarts`.
 - Texte und Textlinien trennen keine Mehrtaktpause mehr (Nachtrag in DEC-0045): `gather` in `editor/rests.rs`, Test `words_stay_above_the_block`.

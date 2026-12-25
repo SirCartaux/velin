@@ -68,7 +68,11 @@
 %1  ·  Satz %2  ·  Programm %3	%1  ·  Bank %2  ·  Program %3
 %1  ·  Schlagzeug  ·  Programm %2	%1  ·  Percussion  ·  Program %2
 %1 %2, „%3“ klingt vorerst mit dem Klang von Vélin.	%1 %2, “%3” plays with the Vélin sound for now.
+%1 (Export)	%1 (export)
 %1 Cent	%1 cents
+%1 Dateien gelangen nicht.	%1 files failed.
+%1 Dateien in einem neuen Ordner	%1 files in a new folder
+%1 Dateien sind fertig.	%1 files are ready.
 %1 Effekte	%1 effects
 %1 Einsätze	%1 entries
 %1 Einsätze ausgeschnitten	%1 entries cut
@@ -88,6 +92,7 @@
 %1 allein	Solo %1
 %1 anhängen	Append %1
 %1 ausgeblendet	%1 hidden
+%1 bekommt frische Noten …	Fresh sheet music for %1 …
 %1 bis %2	%1 to %2
 %1 bleibt fest: Töne schreiben, bewegen oder löschen.	%1 is fixed: writing, moving or deleting pitches.
 %1 bräuchte doppelte Vorzeichen in der Vorzeichnung.	%1 would need double accidentals in the key signature.
@@ -105,26 +110,32 @@
 %1 hat noch keine MIDI-Taste.	%1 has no MIDI key yet.
 %1 hinzugefügt.	%1 added.
 %1 in Takt %2 hätte danach zu viele Vorzeichen.	%1 in measure %2 would then have too many accidentals.
+%1 kennt nicht: %2.	%1 does not know: %2.
 %1 kopiert   ·   Noten wählen und ⌘V	%1 copied   ·   Select notes and press ⌘V
 %1 liegt im Papierkorb.	%1 is in the Trash.
 %1 lässt sich so nicht versetzen. %2.	%1 cannot be transposed like this. %2.
 %1 lässt sich verschieben, aber nicht löschen.	%1 can be moved but not deleted.
 %1 lässt sich verschieben. Ein Text zum Bearbeiten gehört nicht dazu.	%1 can be moved. It has no text to edit.
+%1 macht Pause, alle anderen spielen …	%1 takes a break, everyone else plays …
 %1 nach oben	Move %1 up
 %1 nach unten	Move %1 down
 %1 sp	%1 sp
+%1 spielt ganz allein …	%1 plays all alone …
 %1 spielt hier schon.	%1 already plays here.
 %1 spielt in %2 Takten.	%1 plays in %2 measures.
 %1 spielt in 1 Takt.	%1 plays in 1 measure.
 %1 stumm	Mute %1
+%1 tritt einen Schritt nach vorn …	%1 takes a step forward …
 %1 trägt ein eigenes Versetzungszeichen.	%1 carries an accidental of its own.
 %1 und %2 lägen im selben Akkord auf einer Stufe.	%1 and %2 would be on the same step in one chord.
 %1 vergrößern	Increase %1
 %1 verkleinern	Decrease %1
 %1 verringern	Decrease %1
 %1 verschieben	Move %1
+%1 von %2   ·   %3 %	%1 of %2   ·   %3 %
 %1 von %2 Stellen blieben unverändert. %3	%1 of %2 places stayed unchanged. %3
 %1 vorgemerkt   ·   1–7 setzt   ·   Esc verwirft	%1 queued   ·   1–7 places   ·   Esc discards
+%1 wird verpackt …	Wrapping up %1 …
 %1 zurücksetzen, alles andere bleibt	Reset %1, everything else stays
 %1 — Vélin	%1 — Vélin
 %1, %2 gewählt%3	%1, %2 selected%3
@@ -199,6 +210,7 @@ A-Dur oder fis-Moll	A major or F sharp minor
 A3 quer	A3 landscape
 A4 quer	A4 landscape
 AAC, 256 kbit/s (*.m4a)	AAC, 256 kbit/s (*.m4a)
+AAC, klein	AAC, small
 Ab	Down
 Ab %1 spielt „%2“	From %1 “%2” plays
 Ab %1. Mit einer Auswahl nur in ihren Takten.	From %1. With a selection, only in its measures.
@@ -212,6 +224,7 @@ Ab hier stehen keine lesbaren Akkordsymbole.	There are no readable chord symbols
 Ab hier stehen keine spielbaren Noten.	There are no playable notes from here on.
 Ab hier steht keine Note für den Text.	From here on there is no note for the text.
 Abbrechen	Cancel
+Abgebrochen.	Cancelled.
 Abgehört   ·   ♩ = %1	Transcribed   ·   ♩ = %1
 Ablösen	Undock
 Abschnittsumbrüche	Section breaks
@@ -265,8 +278,10 @@ Allargando	Allargando
 Alle	All
 Alle Geräte	All devices
 Alle Instrumente zeigen	Show all instruments
+Alle Noten	All sheet music
 Alle Stimmen	All parts
 Alle Stimmen haben jetzt dieses Layout.	All parts now have this layout.
+Alle Stimmen rücken zusammen …	All parts squeeze together …
 Alle Takte	All measures
 Alle Töne klingen wie bisher.	All pitches sound as before.
 Alle Umbrüche freigeben	Release all breaks
@@ -277,14 +292,19 @@ Alle Zeilen	All staves
 Alle Zeilen festhalten	Lock all systems
 Alle Zeilen klingen wieder.	All staves sound again.
 Alle Zeilen und Stimmen des Instruments	All staves and voices of the instrument
+Alle anderen, zum Mitspielen	Everyone else, to play along
+Alle spielen zusammen …	Everyone plays together …
 Alle vier Stimmen sind an dieser Stelle belegt.	All four voices are occupied at this position.
 Alle zeigen	Show all
 Alle zurücksetzen	Reset all
+Alle zusammen	All together
 Allegretto	Allegretto
 Allegro	Allegro
+Allein	Alone
 Alles	Everything
 Alles     ⌘A	Everything     ⌘A
 Alles bleibt zur selben Zeit. Was über einen Taktstrich ragt, wird gebunden, der letzte Takt mit Pausen gefüllt. Neue Takte: %1.	Everything stays at the same time. Whatever crosses a barline is tied, the last measure is filled with rests. New measures: %1.
+Alles für %1	Everything for %1
 Alles wählen	Select all
 Alles übertragen	Transfer everything
 Alles, was das Befehlsfeld versteht, wird so zu einem Zeichen: symbol coda, linie rit. … a tempo, tempo Allegro.	Anything the command field understands becomes a sign this way: symbol coda, line rit. … a tempo, tempo Allegro.
@@ -411,6 +431,7 @@ Auswahl ausschneiden (⌘X)	Cut selection (⌘X)
 Auswahl dahinter wiederholen	Repeat selection after itself
 Auswahl gegen die gleich lange Zwischenablage tauschen (⌥⌘V)	Swap the selection with an equally long clipboard (⌥⌘V)
 Auswahl in einer Zeile halten	Keep selection in one system
+Auswahl leeren	Clear the selection
 Auswahl prüfen	Check selection
 Auswahl wiederholen	Repeat selection
 Auswählen und bearbeiten (Esc)	Select and edit (Esc)
@@ -420,6 +441,7 @@ Auszug %1	Part %1
 Auto	Auto
 Automatisch	Automatic
 Automatische Sicherung pausiert: %1 Deine Noten bleiben geöffnet.	Automatic backup paused: %1 Your notes stay open.
+Außerdem	Also
 Außerhalb der bequemen Lage	Outside the comfortable range
 Außerhalb des Stücks	Outside the piece
 Außerhalb des Tonumfangs	Outside the range
@@ -489,6 +511,7 @@ Bild verkleinern	Make picture smaller
 Bild wählen	Choose picture
 Bild über der Zeile	Picture above the staff
 Bild …     /bild	Picture …     /picture
+Bilder	Images
 Bilder (*.png *.jpg *.jpeg *.svg)	Pictures (*.png *.jpg *.jpeg *.svg)
 Bilder in Rahmen	Pictures in frames
 Bilder mit 300 dpi (*.png)	Images at 300 dpi (*.png)
@@ -520,6 +543,8 @@ Bogen endet	Slur ends
 Bogen zur nächsten Note	Slur to the next note
 Bongo hoch	High bongo
 Bongo tief	Low bongo
+Bravo! %1 Dateien sind fertig.	Bravo! %1 files are ready.
+Bravo! Deine Datei ist fertig.	Bravo! Your file is ready.
 Breite	Width
 Breite des Takts (/taktbreite 120)	Width of the measure (/measure width 120)
 Breite in Millimetern	Width in millimeters
@@ -715,6 +740,7 @@ Der Wert reicht über die %1 hinaus.	The value reaches beyond the %1.
 Der erste Takt einer Zeile bleibt in ihr.	The first measure of a system stays in it.
 Der erste Takt trägt die Schlüssel und bleibt erhalten.	The first measure carries the clefs and is kept.
 Der gemeinsame Takt wäre länger als vier Ganze.	The joined measure would be longer than four whole notes.
+Der letzte Ton klingt noch aus …	The last note is ringing out …
 Der skalierte Notenwert liegt außerhalb der Klavieransicht.	The scaled note value lies outside the piano view.
 Der tiefste Ton liegt unter dem höchsten.	The lowest pitch is below the highest.
 Der Übergang braucht eine zweite Note.	This needs a second note.
@@ -787,6 +813,7 @@ Die Notenseite konnte nicht ausgegeben werden.	The page could not be exported.
 Die Palette Tempo setzt Notenwert = Schläge ein. Tippe gleich die gewünschte Zahl.	The Tempo palette inserts note value = beats. Just type the number you want.
 Die Partitur fehlt.	The score is missing.
 Die Partitur hat sich seit der Vorschau geändert. Prüfe die Vorschau erneut.	The score has changed since the preview. Check the preview again.
+Die Partitur legt sich in Falten …	The score is getting its pages …
 Die Pause dauert 0 bis 10 Sekunden, etwa zäsur 1,5.	The pause lasts 0 to 10 seconds, such as caesura 1.5.
 Die Pause dauert 0 bis 60 Sekunden.	The pause lasts 0 to 60 seconds.
 Die Pause träfe nur einen Teil einer Teilung.	The rest would cover only part of a tuplet.
@@ -814,6 +841,7 @@ Die Zeile fehlt.	The staff is missing.
 Die Zeile zählt selbst, die Taktstriche bleiben gemeinsam. Dieselbe Taktart wie die anderen löst sie wieder.	The staff counts for itself, the barlines stay shared. The same time signature as the others removes it.
 Die Zählung beginnt bei 1 bis 9999.	Counting starts at 1 to 9999.
 Die bisherigen PDFs gehen dabei verloren.	The previous PDFs will be lost.
+Die eigene Stimme tritt hervor. Die anderen machen ihr Platz, sobald sie spielt, und kommen in ihren Pausen wieder.	The own part stands out. The others make room while it plays and return during its rests.
 Die eigene Vorzeichnung enthält Mikrotöne.	The custom key signature contains microtones.
 Die erste Zeile nennt die Instrumente wieder ganz	The first system shows the full instrument names again
 Die gesperrte Zeile ist zu eng und bricht vor Takt %1 um. Kleinere Noten schaffen Platz (/seite).	The locked system is too tight and breaks before measure %1. Smaller notes make room (/page setup).
@@ -1083,6 +1111,7 @@ Ein Takt     /faulenzer	One measure     /measure repeat
 Ein Takt dauert höchstens vier Ganze.	A measure lasts at most four whole notes.
 Ein Takt kürzer (⇧⌥←)	One measure shorter (⇧⌥←)
 Ein Takt länger (⇧⌥→)	One measure longer (⇧⌥→)
+Ein Takt vor dem Stück und vor jedem Einsatz nach zwei oder mehr Takten Pause	One bar before the piece and before every entry after two or more bars of rest
 Ein Text hat höchstens 120 Zeichen in einer Zeile.	A text has at most 120 characters on one line.
 Ein Text hat höchstens zwölf Zeilen.	A text has at most twelve lines.
 Ein Tremolo hat 1 bis 4 Striche, etwa tremolo 2.	A tremolo has 1 to 4 strokes, such as tremolo 2.
@@ -1113,6 +1142,9 @@ Eine %1 beginnt mit einem Wert ohne Punkt.	A %1 starts with an undotted value.
 Eine Angabe ist zu lang oder enthält einen Zeilenumbruch.	An entry is too long or contains a line break.
 Eine Audiodatei wird bereits erstellt.	An audio file is already being created.
 Eine Brailleseite hat 20 bis 80 Zellen und 6 bis 60 Zeilen.	A braille page has 20 to 80 cells and 6 to 60 lines.
+Eine Datei	One file
+Eine Datei gelang nicht.	One file failed.
+Eine Datei ist fertig.	One file is ready.
 Eine Gabel aus der Palette reicht über die Auswahl und braucht keine Dynamik. An ihren Enden stehen blasse Vorschläge, ein Klick oder Drehen setzt sie fest.	A hairpin from the palette spans the selection and needs no dynamic. Pale suggestions appear at its ends, a click or a turn fixes them.
 Eine Größe liegt zwischen 25 und 400 %.	A size is between 25 and 400 %.
 Eine Linie	One line
@@ -1147,6 +1179,8 @@ Eine Wiederholung hat 2 bis 99 Durchläufe.	A repeat has 2 to 99 passes.
 Eine Zeile hat 1 bis 10 Linien.	A staff has 1 to 10 lines.
 Eine einzelne Stimme zeigt nur der Auszug eines Instruments.	Only the part of one instrument shows a single voice.
 Eine gemeinsame Datei	One combined file
+Eine gemeinsame Datei, etwa zum Drucken	One shared file, for example to print
+Eine laufende Zeile mit Ton und Wiedergabestrich	One moving line with sound and playback cursor
 Eine unabhängige Zeile darunter	Add an independent staff below
 Eine unvollständige Form nennt die Wiedergabe mit dem Takt, an dem etwas fehlt.	If the form is incomplete, playback names the measure where something is missing.
 Einen Bund höher	One fret higher
@@ -1171,9 +1205,12 @@ Einschieben	Insert
 Einschieben statt überschreiben	Insert instead of overwrite
 Einsetzen	Paste
 Einsetzen und vereinen	Paste and merge
+Einsätze einzählen	Count in entries
 Einsätze über das Taktende hinaus	Entries beyond the end of the bar
 Einzeln	Separate
+Einzelne Datei …	Single file …
 Einzelne Pausen neben Teilungen	Single rests next to tuplets
+Einzelstimme als PDF	Part as PDF
 Einzug am Anfang	First system indent
 Eis dorisch	E♯ Dorian
 Eis ionisch	E♯ Ionian
@@ -1225,7 +1262,9 @@ Etwa Werkverzeichnis oder Anlass	Such as catalogue number or occasion
 Etwa für zwei Tonarten am Klavier	For example two keys at the piano
 Etwa zwischen linker und rechter Hand	Such as between left and right hand
 Export	Export
+Export erzeugt vieles auf einmal: Noten, Klang und für jeden Musiker eine Übefassung, in der die eigene Stimme vorn steht, fehlt oder allein spielt.	Export creates many things at once: sheet music, sound and a practice mix for every player, with the own part up front, left out or alone.
 Export schreibt PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML und MIDI.	Export writes PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML, MuseScore, MEI and MIDI.
+Export, %1 %	Export, %1 %
 Exportieren	Export
 Exportieren schreibt die ganze Partitur als BRF mit 40 Zellen und 25 Zeilen. Was keine Entsprechung hat, wird danach genannt.	Export writes the whole score as BRF with 40 cells and 25 lines. Whatever has no equivalent is named afterwards.
 Exportieren …	Export …
@@ -1241,7 +1280,9 @@ F#3 oder Bb3	F#3 or Bb3
 F#3 oder Bb5	F#3 or Bb5
 F-Dur	F major
 F-Dur oder d-Moll	F major or D minor
+FLAC, 16 Bit	FLAC, 16 bit
 FLAC, 16 Bit (*.flac)	FLAC, 16-bit (*.flac)
+FLAC, 24 Bit	FLAC, 24 bit
 FLAC, 24 Bit (*.flac)	FLAC, 24-bit (*.flac)
 Fallend	Falling
 Farbe	Color
@@ -1273,6 +1314,7 @@ Fes äolisch	F♭ Aeolian
 Fes-Dur	F♭ major
 Festes Intervall	Fixed interval
 Fett (⌘B), auch **so**	Bold (⌘B), or **like this**
+Film ab! Bild für Bild …	Roll the film! Frame by frame …
 Filter	Filter
 Filter  ▾	Filter  ▾
 Filter: ohne %1  ▾	Filter: without %1  ▾
@@ -1323,8 +1365,11 @@ Fächer auf, schneller	Feather open, faster
 Fächer zu, langsamer	Feather closed, slower
 Fünf Linien	Five lines
 Für MuseScore gespeichert.	Saved for MuseScore.
+Für Musikprogramme und Keyboards	For music software and keyboards
+Für Notenforschung und Verovio	For music research and Verovio
 Für alle %1	For every %1
 Für alle: über der obersten Zeile und in jedem Auszug (Tab)	For everyone: above the top staff and in every part (Tab)
+Für andere Notenprogramme	For other notation software
 Für eine Fermate zuerst eine Note oder Pause auswählen.	For a fermata select a note or rest first.
 G dorisch	G Dorian
 G ionisch	G Ionian
@@ -1374,6 +1419,7 @@ Ges phrygisch	G♭ Phrygian
 Ges äolisch	G♭ Aeolian
 Ges-Dur	G♭ major
 Ges-Dur oder es-Moll	G flat major or E flat minor
+Gesamtklang	Full mix
 Gesang	Voices
 Gesang und Klavier	Voice and piano
 Gestopft	Stopped
@@ -1505,6 +1551,7 @@ Hier folgt keine Lücke.	No gap follows here.
 Hier gab es nichts zu ändern.	There was nothing to change here.
 Hier gibt es kein solches Zeichen.	There is no such sign here.
 Hier gibt es keine Linie.	There is no line here.
+Hier gibt es keine Ziele.	There are no targets here.
 Hier gibt es keine Ziele. Gib den Ordner selbst weiter.	There are no targets here. Pass the folder on yourself.
 Hier gibt es keine solche Linie.	There is no such line here.
 Hier gilt bereits %1.	%1 already applies here.
@@ -1642,6 +1689,7 @@ Intervalle am ersten Ton umkehren (/spiegeln)	Invert the intervals around the fi
 J schreibt eine Note enharmonisch um.	J respells a note enharmonically.
 Je Zug sind 16 Effekte möglich.	16 effects are possible per strip.
 Je eine Datei	One file each
+Jede Seite als PNG mit 300 dpi	Every page as PNG at 300 dpi
 Jede Stimme behält ihr eigenes Papier und ihre Umbrüche.	Each part keeps its own paper and breaks.
 Jede Zeile als eigene Stimme behalten	Keep each staff as its own voice
 Jede Zeile mittig	Center every line
@@ -1914,11 +1962,13 @@ MuseScore, unkomprimiert (*.mscx)	MuseScore, uncompressed (*.mscx)
 MuseScore-Linie „%1“	MuseScore line “%1”
 MusicXML (*.musicxml)	MusicXML (*.musicxml)
 MusicXML gespeichert.	MusicXML saved.
+MusicXML, komprimiert	MusicXML, compressed
 MusicXML, komprimiert (*.mxl)	MusicXML, compressed (*.mxl)
 Musikbefehl oder Takt	Music command or measure
 Musikbraille	Braille music
 Musikbraille (*.brf)	Braille music (*.brf)
 Musikbraille gespeichert, %1.%2	Braille music saved, %1.%2
+Musikbraille mit 40 Zellen je Zeile	Music braille with 40 cells per line
 Musikbraille schließen (/braille)	Close braille music (/braille)
 Musikbraille, %1	Braille music, %1
 Musikzeichen einfügen (⌘J)	Insert music symbol (⌘J)
@@ -1952,6 +2002,7 @@ Name für diese Linien	Name for these lines
 Name für dieses Layout	Name for this layout
 Name hinzufügen	Add name
 Name und Befehl gehören beide dazu.	Both a name and a command are needed.
+Name und Format im Dateifenster wählen	Choose name and format in the file window
 Name, etwa: Mit Dämpfer	Name, such as: With mute
 Name, ⏎ sichert	Name, ⏎ saves
 Namen zeigen	Show names
@@ -1981,6 +2032,7 @@ Neues Fenster	New window
 Nicht alles aus der Datei ist enthalten.	Not everything from the file is included.
 Nicht möglich   ·   	Not possible   ·   
 Nicht unterstützte Schlüssel	Unsupported clefs
+Nichts	Nothing
 Nichts ausgewählt   ·   %1   ·   %2	Nothing selected   ·   %1   ·   %2
 Nichts gefunden. Zum Beispiel: Takt 8, Takte 4 bis 9, Seite 2 oder D.	Nothing found. For example: measure 8, measures 4 to 9, page 2 or D.
 Noch keine Bilder. Eine Datei darf danach verschoben werden, das Stück behält seine eigene Fassung.	No pictures yet. The file may be moved afterwards, the piece keeps its own copy.
@@ -2006,6 +2058,7 @@ Noten mit diesem Schlag bleiben	Notes with this drum stay
 Noten mitnehmen	Take the notes along
 Noten oder gewählte Zeichen kopieren (⌘C)	Copy notes or selected signs (⌘C)
 Noten schreiben	Writing notes
+Noten und Übefassung eines Musikers liegen zusammen, fertig zum Verschicken	Sheet music and practice mix of a player lie together, ready to send
 Noten weiterlaufen lassen	Let notes run on
 Noten zeigen	Show notes
 Notenabstand	Note spacing
@@ -2037,6 +2090,7 @@ Nur Zeichen übertragen	Transfer signs only
 Nur beim Bearbeiten blass sichtbar, klingt weiter (/ausblenden)	Pale and visible only while editing, keeps sounding (/hide)
 Nur das Wichtigste zeigen	Show only the essentials
 Nur die Vorzeichnung ändern	Change the key signature only
+Nur die eigene Stimme, zum Kennenlernen	Only the own part, to get to know it
 Nur die leise Seite einer Gabel endet im Nichts.	Only the soft side of a hairpin ends in nothing.
 Nur diese Notenzeile, etwa die linke Hand (/zeile p)	Only this staff, such as the left hand (/staff only p)
 Nur diese Seiten als Datei	Only these pages as a file
@@ -2080,6 +2134,7 @@ Ohne Ton: %1	No sound: %1
 Ohne Vorzeichnung	No key signature
 Ohne Vorzähler	No count-in
 Ohne feste Tonart	Open key
+Ohne mich	Without me
 Oktave	Octave
 Oktave 	Octave 
 Oktave darunter	Octave below
@@ -2090,7 +2145,9 @@ Oktavlinie	Octave line
 Oktavlinie über der Auswahl, der Klang bleibt	Octave line above the selection, the sound stays
 Oktole	Octuplet
 Orange	Orange
+Ordner für den Export	Folder for the export
 Ordner für die Stimmen	Folder for the parts
+Ordner je Musiker	Folder per player
 Ordner wählen	Choose folder
 Ordner wählen …	Choose folder …
 Ordner, in dem das Projekt entstehen soll	Folder in which to create the project
@@ -2124,13 +2181,16 @@ Papier, Größe und Abstände dieser Ansicht gehen an die Auszüge aller Instrum
 Papier, Notengröße, Schrift und Linien übernehmen (/stil)	Take over paper, staff size, font and lines (/style)
 Papier, Schrift, Taktzahlen …	Paper, font, bar numbers …
 Partitur	Score
+Partitur als PDF	Score as PDF
 Partitur an einem anderen Ort speichern	Save the score in another place
 Partitur fehlt	The score is missing
 Partitur geschrieben	Score as written
 Partitur klingend	Score at concert pitch
 Partitur oder Stimme wählen, deren Layout du änderst	Choose the score or part whose layout you change
 Partitur und Auszüge	Score and parts
+Partitur und jede Stimme als PDF	Score and every part as PDF
 Partitur, Auszug oder mehrere Instrumente zeigen (/partitur, /auszug Flöte + Oboe)	Show the score, a part or several instruments (/score, /part flute + oboe)
+Partitur, Gesamtklang und für jeden die eigenen Noten mit Übefassung	Score, full mix and for everyone the own part with a practice mix
 Partituren, Vorlagen, Sicherungen, eigene Paletten und Arbeitsbereiche bleiben erhalten.	Scores, templates, backups, your own palettes and workspaces are kept.
 Pause	Rest
 Pause davor	Pause before
@@ -2170,6 +2230,7 @@ Presto	Presto
 Prime	Unison
 Probenmarke	Rehearsal mark
 Probenmarke am Taktanfang	Rehearsal mark at the start of the measure
+Probenpaket	Rehearsal pack
 Projektordner gespeichert: %1	Project folder saved: %1
 Projektordner öffnen	Open project folder
 Prüfe die Tonhöhe.	Check the pitch.
@@ -2249,6 +2310,7 @@ Rimclick	Rim click
 Rinforzando	Rinforzando
 Rinforzato	Rinforzato
 Ritardando	Ritardando
+Rollende Seiten mit Ton und Wiedergabestrich	Scrolling pages with sound and playback cursor
 Rot	Red
 Runde Klammern	Parentheses
 Runde Klammern um den ganzen Akkord (/einklammern)	Parentheses around the whole chord (/parentheses)
@@ -2288,6 +2350,7 @@ Schleife	Loop
 Schließen	Close
 Schließen (Esc)	Close (Esc)
 Schluss	End
+Schlussakkord …	Final chord …
 Schlussstrich	Final barline
 Schläge der Gruppe %1 beenden einander	Drums of group %1 cut each other off
 Schläge gehören in eine Schlagzeugzeile.	Drum hits belong on a percussion staff.
@@ -2333,6 +2396,7 @@ Seite füllen	Fill page
 Seite und Umbrüche	Page and breaks
 Seiten	Pages
 Seiten aller Stimmen zählen	Count pages of all parts
+Seiten als Vektorgrafik	Pages as vector graphics
 Seiten nebeneinander	Pages side by side
 Seiten sparen	Save pages
 Seiten untereinander	Pages on top of each other
@@ -2427,6 +2491,7 @@ Stimme 2	Voice 2
 Stimme 3	Voice 3
 Stimme 4	Voice 4
 Stimmen	Voices
+Stimmen in einem PDF	Parts in one PDF
 Stimmen zeigen oder als PDF …	Show parts or save as PDF …
 Stimmen zeigen und drucken	Show and print parts
 Stimmen über die vierte hinaus	Voices beyond the fourth
@@ -2548,6 +2613,7 @@ Teilungen in dritter Ebene	Third-level tuplets
 Tempo	Tempo
 Tempo als ganze Zahl eingeben.	Enter the tempo as a whole number.
 Tempo am Ende	Tempo at the end
+Tempo der Übefassung	Tempo of the practice mix
 Tempo primo	Tempo primo
 Tempo von 1 bis 1000 wählen.	Choose a tempo from 1 to 1000.
 Tempo übernehmen	Use tempo
@@ -2718,6 +2784,8 @@ Verzierungen	Ornaments
 Video entsteht	Creating video
 Video entsteht   ·   %1 %   ·   /abbrechen beendet es	Creating video   ·   %1 %   ·   /cancel stops it
 Video entsteht …	Creating video …
+Video, Seiten	Video, pages
+Video, Zeile	Video, line
 Video, laufende Zeile (*.mp4)	Video, running staff (*.mp4)
 Video, rollende Seiten (*.mp4)	Video, scrolling pages (*.mp4)
 Videoexport abbrechen	Cancel video export
@@ -2768,6 +2836,7 @@ Voriger Vorschlag (⇧V)	Previous suggestion (⇧V)
 Vorlage suchen	Search templates
 Vorlage suchen, z. B. Quartett	Search templates, e.g. quartet
 Vorlage „%1“ gesichert. Du findest sie unter Neu.	Template “%1” saved. You will find it under New.
+Vorn	Up front
 Vorschlag	Grace note
 Vorschlag %1 / %2	Suggestion %1 / %2
 Vorschlag %1 übernehmen	Accept suggestion %1
@@ -2787,6 +2856,8 @@ Vorzeichnung	Key signature
 Vélin	Vélin
 Vélin (*.velin)	Vélin (*.velin)
 Vélin liest Bilder als PNG, JPEG oder SVG.	Vélin reads pictures as PNG, JPEG or SVG.
+WAV, 16 Bit	WAV, 16 bit
+WAV, 24 Bit	WAV, 24 bit
 Waagerecht	Horizontal
 Warnzeichen	Courtesy sign
 Was Kopieren, Ausschneiden und Einsetzen auslassen	What copy, cut and paste leave out
@@ -2823,6 +2894,7 @@ Wie Intervall	By interval
 Wie das Blatt	Like the page
 Wie getippt	As typed
 Wie weit die Noten von sich aus auseinander stehen. Weniger bringt mehr Takte in eine Zeile.	How far apart notes stand by themselves. Less puts more bars into a system.
+Wie weit die eigene Stimme vorn steht	How far the own part stands out
 Wieder den üblichen Griff spielen	Play the usual shape again
 Wieder der Partitur folgen (K)	Follow the score again (K)
 Wieder gewöhnlich spielen	Play normally again
@@ -2905,6 +2977,7 @@ Wähle zuerst einen einzelnen Ton.	Select a single pitch first.
 Wähle zuerst etwas aus.	Select something first.
 Wähle zwei verschiedene Stimmen.	Choose two different voices.
 Wähle zwischen 1 und %1 Takten.	Choose between 1 and %1 measures.
+Wähle, was entstehen soll.	Choose what to create.
 Wählen …	Choose …
 X setzt einen Text an die Zeile, M eine Probenmarke an den Takt.	X places a text at the staff, M a rehearsal mark at the measure.
 Zahl darunter	Number below
@@ -3002,11 +3075,13 @@ Zupfhand mit p, i, m, a und c angeben, etwa zupfen p i m.	Give the plucking hand
 Zupfinstrumente	Plucked strings
 Zur Coda	To Coda
 Zur Coda als Zeichen	To coda as a sign
+Zur Weiterarbeit in MuseScore 4	To continue in MuseScore 4
 Zur nächsten Stelle (→)	To the next position (→)
 Zurück auf 100 %	Back to 100 %
 Zurück auf die Vorgabe	Back to the default
 Zurück auf üblich	Back to normal
 Zurück ins Hauptfenster	Back into the main window
+Zurück zur Auswahl	Back to the selection
 Zurück zur Seite	Back to the page
 Zurückgenommen	Taken back
 Zurücksetzen	Reset
@@ -3054,6 +3129,7 @@ ais-Moll	A♯ minor
 ais-Moll harmonisch	A♯ harmonic minor
 ais-Moll melodisch	A♯ melodic minor
 alle Stimmen	all parts
+allein	alone
 an	on
 as es b f c g d a e h fis cis gis dis ais	A♭ E♭ B♭ F C G D A E B F♯ C♯ G♯ D♯ A♯
 as-Moll	A♭ minor
@@ -3096,6 +3172,8 @@ de	en
 des-Moll	D♭ minor
 des-Moll harmonisch	D♭ harmonic minor
 des-Moll melodisch	D♭ melodic minor
+deutlich	clear
+dezent	subtle
 diese Stimme	this part
 dieses Instrument	this instrument
 dis-Moll	D♯ minor
@@ -3190,12 +3268,14 @@ saiten öffnet Stimmung und Kapodaster, kapodaster 2 setzt ihn sofort. notenlini
 scrollen zum Drehen	scroll to turn
 so weit nötig	as needed
 springt am Rand	jumps at the edge
+stark	strong
 tabulatur im Befehlsfeld stellt unter eine Gitarre, einen Bass oder eine Ukulele eine Zeile mit Bundzahlen. Beide Zeilen zeigen dieselben Noten.	tab in the command field adds a staff with fret numbers below a guitar, bass or ukulele. Both staves show the same notes.
 unter	below
 vermindert	diminished
 vier	four
 volle Breite	full width
 von %1	of %1
+vorn	up front
 weiß	white
 z. B. 1/4	e.g. 1/4
 z. B. 96	e.g. 96
@@ -3211,6 +3291,7 @@ zwei	two
 Öffnen, Speichern und Export beginnen hier	Open, save and export start here
 Öffnet den Ordner	Opens the folder
 Öffnung	Opening
+Übefassung	Practice mix
 Über dem System	Above the system
 Über der Zeile	Above the staff
 Überbrücken	Bypass

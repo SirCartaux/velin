@@ -56,8 +56,11 @@ class PianoOutput final {
     void render(float* samples, uint32_t frames, uint64_t heard = 0) noexcept;
     /// Gerät, Abtastrate und Blockgröße der Ausgabe in Worten.
     static QString describe();
+    /// Erfährt beim Schreiben den fertigen Anteil und bricht mit falsch ab.
+    using Heed = std::function<bool(double share)>;
     /// Schreibt WAV, FLAC oder AAC je nach Endung.
-    static QString save(const QString& path, VelinPlayer* player, int bits = 24);
+    static QString save(const QString& path, VelinPlayer* player, int bits = 24,
+                        const Heed& heed = {});
 
   private:
     /// Ein Spieler, solange er klingt, gehört dem Audiothread.
@@ -76,8 +79,8 @@ class PianoOutput final {
         /// Der Vorzähler ist vorbei.
         bool begun = false;
     };
-    static QString wave(const QString& path, VelinPlayer* player, int bits);
-    static QString coded(const QString& path, VelinPlayer* player, int bits);
+    static QString wave(const QString& path, VelinPlayer* player, int bits, const Heed& heed);
+    static QString coded(const QString& path, VelinPlayer* player, int bits, const Heed& heed);
     Shown shown() const;
     void show(const Shown& own) noexcept;
     static uint32_t pull(Live& live, float* samples, uint32_t frames, uint32_t* slot) noexcept;
