@@ -1079,6 +1079,12 @@ Ein Griff gehört zum Akkordsymbol und ist weiter ein `Fretboard`-Zeichen. Ist e
 
 Zu jedem Akkord entstehen bis zu 48 Griffe aus einer Liste gebräuchlicher Formen und einer Suche, die Spannweite, Finger und Barré prüft. Eine zwölfsaitige Gitarre klingt vorerst wie die Westerngitarre, ohne ihre doppelten Saiten. Banjo, Ukulele und E-Bass behalten den Klang des Systems.
 
+## DEC-0130: Tremolos ab Zweiunddreißigsteln sind frei
+
+Ergeben Notenwert und Striche zusammen Zweiunddreißigstel oder kürzer, zählt der Spieler nicht aus. Das Tempo des Stücks bestimmt die Anschläge dann nicht mehr, sondern die Hand: am Klavier 12,5 in der Sekunde für einen Ton, 15 im Wechsel zweier Gruppen, Stabspiele 14 und 15, Schlagzeug 18, Bläser 11. Die Abstände schwanken um etwa ein Zehntel und treiben langsam, jeder Anschlag hat eine eigene Stärke und folgt einer Gabel. Ein Akkord teilt sich dort, wo beide Hälften am engsten greifen, die oberen Töne beginnen. Der Zufall hängt an der Stelle im Stück, dieselbe Stelle klingt also immer gleich, auch im Export. Streicher mit eigener Tremolo-Aufnahme spielen diese als einen Klang.
+
+Wechseltremolos folgen derselben Grenze. Gemessene Tremolos (MS-156, MS-157) ändern sich nicht. Die Geschwindigkeiten sind gewählte Werte, nicht an einem Spieler gemessen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

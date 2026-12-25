@@ -352,10 +352,10 @@ fn named(name: &str, sound: &str, staves: usize, tab: bool) -> Option<&'static s
     let own = fits.max_by_key(|p| p.sound == sound);
     own.map(|p| p.id)
 }
-/// Passendes Instrument aus dem Katalog nach Name, Zeilen und Schlüssel.
-fn profile(names: [&str; 2], staves: usize, clef: Option<Clef>) -> &'static str {
+/// Instrument aus dem Katalog, dessen Name in einem der Namen steckt.
+fn known(names: [&str; 2], staves: usize) -> Option<&'static velin_instruments::Profile> {
     let words = |text: &str| text.to_lowercase().replace(['-', '.'], " ");
-    let best = names.into_iter().find_map(|name| {
+    names.into_iter().find_map(|name| {
         let name = words(name);
         // Kurze Namen wie „Prim“ müssen für sich stehen, lange dürfen in
         // einem Wort stecken wie in „Soloflöte“.
@@ -374,8 +374,11 @@ fn profile(names: [&str; 2], staves: usize, clef: Option<Clef>) -> &'static str 
         // Bei Gleichstand gilt das erste Profil.
         let best = fits.rev().max_by_key(score);
         best.filter(|p| score(p) > 0)
-    });
-    match (best, staves, clef) {
+    })
+}
+/// Passendes Instrument aus dem Katalog nach Name, Zeilen und Schlüssel.
+fn profile(names: [&str; 2], staves: usize, clef: Option<Clef>) -> &'static str {
+    match (known(names, staves), staves, clef) {
         (Some(best), _, _) => best.id,
         (None, 2, _) => "piano",
         (None, _, Some(Clef::F { .. })) => "violoncello",
@@ -597,6 +600,9 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
         } else {
             None
         };
+        // Ein Klavier auf nur einer Zeile bleibt ein Klavier.
+        let called = [text("part-name"), sound];
+        let grand = known(called, 2).filter(|_| staves == 1 && known(called, 1).is_none());
         ensemble.push(match &strokes {
             Some(own) => {
                 let high = own.kit.strokes[0].key >= 60;
@@ -606,13 +612,10 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
             }
             None => {
                 let exact = named(sound, sort, staves.min(2), lone);
-                let own = exact.unwrap_or_else(|| {
-                    let names = [text("part-name"), sound];
-                    match fret::guess(node) {
-                        "bass-guitar" if lone => "electric-bass-4-str-tab",
-                        _ if lone => "guitar-nylon-tablature",
-                        _ => profile(names, staves.min(2), opening),
-                    }
+                let own = exact.unwrap_or_else(|| match fret::guess(node) {
+                    "bass-guitar" if lone => "electric-bass-4-str-tab",
+                    _ if lone => "guitar-nylon-tablature",
+                    _ => grand.map_or_else(|| profile(called, staves.min(2), opening), |p| p.id),
                 });
                 // Eine Tabulatur braucht ein Griffbrett.
                 let plain = tab > 0 && velin_instruments::strings(own).is_empty();
@@ -670,6 +673,9 @@ pub(super) fn import_with(root: &Node, take: Take) -> Result<(Editor, Vec<String
             .len();
         for _ in own..part.staves {
             work.ask(json!({"op":"ensemble","action":"staff","index":index}))?;
+        }
+        for _ in part.staves..own {
+            work.ask(json!({"op":"ensemble","action":"unstaff","index":index}))?;
         }
     }
     if pickup {
@@ -4396,6 +4402,27 @@ mod tests {
             assert_eq!(events(&mut back), events(&mut b));
             std::fs::remove_file(path).unwrap();
         }
+    }
+    /// Ein Klavier mit nur einer Zeile wurde früher zur Violine.
+    #[test]
+    fn one_staff_of_a_piano_stays_a_piano() {
+        let read = |name: &str| {
+            let text = format!(
+                "<score-partwise><part-list><score-part id='P1'><part-name>{name}</part-name>\
+                </score-part></part-list><part id='P1'><measure number='1'><attributes>\
+                <divisions>1</divisions></attributes><note><pitch><step>C</step>\
+                <octave>4</octave></pitch><duration>4</duration></note></measure></part>\
+                </score-partwise>"
+            );
+            let source = velin_format::xml::parse(&text).unwrap();
+            let (e, _) = import(&source).unwrap();
+            let part = &e.session.document().scores[0].instruments[0];
+            (part.profile_id.clone(), part.staves.len())
+        };
+        assert_eq!(read("Klavier"), ("piano".into(), 1));
+        assert_eq!(read("Harfe"), ("harp".into(), 1));
+        assert_eq!(read("Violine"), ("violin".into(), 1));
+        assert_eq!(read("Unbekannt"), ("violin".into(), 1));
     }
     #[test]
     fn gaps_are_reported_and_bad_files_refused() {

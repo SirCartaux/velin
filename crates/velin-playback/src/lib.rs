@@ -11,6 +11,7 @@ mod realize;
 mod strum;
 pub mod swing;
 pub mod tempo;
+mod tremolo;
 pub mod wedge;
 pub use clock::Point;
 use clock::{Clock, Tempo, Timing};

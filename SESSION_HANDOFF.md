@@ -4,6 +4,8 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Freie Tremolos ab Zweiunddreißigsteln (DEC-0130), `crates/velin-playback/src/tremolo.rs`. Der Test `two_notes_alternate_within_their_time` prüft jetzt zwei Balken gemessen und drei frei.
+- MusicXML-Import: Eine Stimme „Klavier“, „Harfe“ und dergleichen mit nur einer Zeile wurde zur Violine. Sie behält jetzt ihr Instrument und ihre eine Zeile.
 - Gitarren mit eigenen Klängen, Griffauswahl in den Eigenschaften, gedämpfte Schläge mit ⇧X (DEC-0129). Quellen laden mit `scripts/strings/fetch_guitars.py`, bauen mit `scripts/strings/build_guitars.py`. Gemessen, nicht mit dem Ohr beurteilt: höchste Spitze einer Hörprobe in fortissimo 0,83 (E-Gitarre), 0,71 (Western), 0,64 (Konzert), Klangspektrum der E-Gitarre höchstens 3 dB neben der bearbeiteten FreePats-Fassung zwischen 60 Hz und 7 kHz.
 - Hänger beim Anklicken von Noten beseitigt (DEC-0128). Messung am 25.12.2026 mit Release-Build, acht Instrumenten, 32 Takten, echtem Audiogerät, Fenster 1200×850 ohne Bildschirm, 45 s zufällige Gesten, Median vorher und nachher: Klick 31,4 und 6,7 ms, Doppelklick 48,6 und 10,4 ms, Ziehen über sieben Schritte 229 und 46 ms, Leertaste 29,4 und 5,6 ms, Gabel 23,0 und 15,3 ms. Ein Stillstand über mehrere Sekunden ließ sich nicht nachstellen.
 - Schrägstriche in Tabulatur und Notenzeile (Taste `V`, `editor/look.rs`), ihre Wiedergabe als Griff in `velin-playback/src/strum.rs`, neuer Satz und wählbare Schreibweise der Akkordsymbole in `editor/chords.rs` und `velin-notation/src/spelling.rs` (DEC-0126, DEC-0127). Fenstertest `strumsChordsInTablature`.

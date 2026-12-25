@@ -279,6 +279,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Eigenschaften eines Akkordsymbols → Griff | Bis zu 48 Griffe des Akkords als Bilder, die gebräuchlichen zuerst. Ein Klick wählt und spielt ihn vor, danach klingen Schrägstriche und Akkordsymbole genau mit diesen Saiten. „Griff anzeigen“ druckt das Bild über das Symbol, „Für alle C“ übernimmt den Griff für jedes gleiche Symbol, „Eigener …“ öffnet das Griffbrett, „Automatisch“ nimmt wieder den üblichen. |
 | Gitarrennote oder Schrägstrich wählen, `⇧X` | Kreuz statt Notenkopf: Der ganze Schlag klingt gedämpft, etwa für Rhythmusgitarre. Nochmals `⇧X` lässt ihn wieder klingen. Einzelne Köpfe eines Akkords über „Kopf“ → „Kreuz“. In der Tabulatur steht ein X. |
 | Text `P.M.` oder `palm mute` an einer Gitarre | Ab hier mit aufgelegtem Handballen, `offen` hebt es auf. |
+| Tremolo ab drei Strichen an Vierteln und längeren Noten, zwei an Achteln, einem an Sechzehnteln | Klingt wie von Hand: so schnell wie möglich und leicht unregelmäßig. Am Klavier wiederholt ein Ton sich allein, ein Akkord schüttelt zwischen oberen und unteren Tönen. Streicher spielen ihre Tremolo-Aufnahmen. Mit weniger Strichen bleibt das Tremolo genau gemessen. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

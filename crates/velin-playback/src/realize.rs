@@ -4,6 +4,7 @@ use crate::bend::Bend;
 use crate::color::{Color, Colors};
 use crate::level::Heard;
 use crate::swing::Swing;
+use crate::tremolo;
 use crate::{Bow, Clock, Cut, Note, Pick, RATE, Result, Roll, Timing};
 use std::collections::{BTreeMap, HashMap};
 use velin_model::{
@@ -340,6 +341,32 @@ impl<'a> Piece<'a> {
             }
         }
         Ok(())
+    }
+    /// Wie das Instrument an dieser Stelle ein freies Tremolo spielt, und die
+    /// Unruhe dieser Stelle.
+    fn hand(&self, score: &Score, sound: &Sound<'_>) -> (tremolo::Hand, u64) {
+        let bar = self.bounds.partition_point(|b| *b <= sound.from);
+        let part = score.instrument_at(sound.staff);
+        let id = part.map(|p| {
+            let change = score.change_at(p, bar.saturating_sub(1));
+            change.map_or(&p.profile_id, |c| &c.profile_id)
+        });
+        let family = id.and_then(|id| velin_instruments::profile(id));
+        let kit = part.is_some_and(|p| p.kit.is_some());
+        let place = sound.from as u64
+            + ((sound.staff as u64) << 32)
+            + ((sound.event.voice.index() as u64) << 48);
+        let seed = place.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        (tremolo::Hand::of(family.map(|p| p.family), kit), seed)
+    }
+    /// Stärke nach jedem Viertel der Zeit zwischen zwei Stellen.
+    fn course(&self, heard: &Heard, sound: &Sound<'_>, to: usize) -> [u8; 4] {
+        [1, 2, 3, 4].map(|k| {
+            let slot = sound.from + (to - sound.from) * k / 4;
+            let slot = slot.min(to.saturating_sub(1));
+            let voice = sound.event.voice.index();
+            heard.at(sound.staff, voice, slot, 0).0
+        })
     }
     /// Klangfarbe einer Zeile an einer Stelle.
     fn color(&self, staff: usize, slot: usize) -> Color {
@@ -689,9 +716,15 @@ impl<'a> Piece<'a> {
                     let base = sound.event.base_value.exponent().saturating_add(1).min(-2);
                     let unit = TickGrid::WHOLE as f64 / 2f64.powi(i32::from(-base) + count as i32);
                     let ticks = self.sounds[partner].to - sound.from;
-                    let count = 2 * ((ticks as f64 / unit / 2.).round() as u64).max(1);
                     let mut beats = Vec::new();
-                    split(&mut beats, &whole, count, |_| 0);
+                    if tremolo::free(base, count) {
+                        let (hand, seed) = self.hand(score, sound);
+                        let course = self.course(heard, sound, self.sounds[partner].to);
+                        beats = tremolo::swap(&whole, hand, course, seed);
+                    } else {
+                        let count = 2 * ((ticks as f64 / unit / 2.).round() as u64).max(1);
+                        split(&mut beats, &whole, count, |_| 0);
+                    }
                     let sides = [sound.event, self.sounds[partner].event];
                     for (k, beat) in beats.iter().enumerate() {
                         for item in pitches(sides[k % 2]) {
@@ -729,12 +762,14 @@ impl<'a> Piece<'a> {
                 if tail.to <= cut.from {
                     continue;
                 }
-                let mut release = self.release(clock, end, midi);
+                let free = tremolo::free(sound.event.base_value.exponent(), sound.signs.strokes);
+                // Im freien Tremolo endet der ganze Griff gemeinsam.
+                let mut release = self.release(clock, end, if free { 0 } else { midi });
                 if tail.signs.ring {
                     release = self.ringing(clock, tail, midi, release);
                 }
                 // Gebrochene Akkorde setzen in kleinen Schritten ein.
-                let begin = match self.rolls.get(&head) {
+                let begin = match self.rolls.get(&head).filter(|_| !free) {
                     Some(&(k, count, step)) => {
                         let room = release.saturating_sub(begin) / (2 * count.max(1));
                         begin + k * room.min(u64::from(RATE) * step / 1000)
@@ -762,7 +797,16 @@ impl<'a> Piece<'a> {
                 };
                 let mut own = Vec::new();
                 let signs = sound.signs;
-                if signs.strokes > 0 {
+                let course = self.course(heard, sound, tail.to).map(quiet);
+                if free {
+                    let (hand, seed) = self.hand(score, sound);
+                    let keys: Vec<_> = pitches(sound.event).flatten().map(|p| p.1).collect();
+                    let keys: Vec<_> = keys
+                        .iter()
+                        .map(|k| k.saturating_add(lift).min(127))
+                        .collect();
+                    tremolo::shake(&mut own, &note, &keys, hand, course, seed);
+                } else if signs.strokes > 0 {
                     repeat(&mut own, &note, strokes(sound, tail, signs.strokes));
                 } else if let Some(ornament) = signs.ornament.filter(|_| Some(midi) == top) {
                     let near = |by: i8| match signs.near.filter(|_| by != 0) {
@@ -787,12 +831,6 @@ impl<'a> Piece<'a> {
                 if let Some(first) = own.first_mut() {
                     first.bend = bend.copied();
                 }
-                let written = (sound.from, tail.to);
-                let course = [1, 2, 3, 4].map(|k| {
-                    let slot = written.0 + (written.1 - written.0) * k / 4;
-                    let slot = slot.min(written.1.saturating_sub(1));
-                    quiet(heard.at(sound.staff, voice, slot, 0).0)
-                });
                 let bow = Bow {
                     from: i > 0 && self.joins(i - 1, i, midi),
                     to: self.joins(end, end + 1, midi),
@@ -810,9 +848,7 @@ impl<'a> Piece<'a> {
                     };
                 }
                 // Ein ungemessenes Tremolo ist für Streicher ein Klang.
-                if signs.strokes >= 3
-                    && let Some(stop) = own.last().map(|n| n.end)
-                {
+                if free && let Some(stop) = own.last().map(|n| n.end) {
                     let stop = if cut.closed {
                         stop.min(clock.stop(cut.to))
                     } else {

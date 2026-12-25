@@ -952,6 +952,42 @@ mod tests {
         let gaps: Vec<_> = part(3).windows(2).map(|w| w[1].0 - w[0].0).collect();
         assert!(gaps.iter().all(|g| *g == gaps[0]), "{gaps:?}");
     }
+    /// Ab Zweiunddreißigsteln wiederholt jede Hand so schnell und so
+    /// ungleichmäßig, wie sie es am Instrument täte.
+    #[test]
+    fn free_tremolos_shake_like_a_hand() {
+        let mut e = piece(&[
+            (0, 0, -1),
+            (0, 2, -1),
+            (0, 4, -1),
+            (2 * Q, 4, -3),
+            (4 * Q, 0, -2),
+        ]);
+        say(&mut e, 0, None, "tremolo 3");
+        say(&mut e, 2 * Q, None, "tremolo 2");
+        say(&mut e, 4 * Q, None, "tremolo 2");
+        let sound = heard(&e);
+        let of = |midi: u8, from: u64, to: u64| -> Vec<u64> {
+            let own = sound
+                .iter()
+                .filter(|n| n.2 == midi && (from..to).contains(&n.0));
+            own.map(|n| n.0).collect()
+        };
+        let (low, mid, high) = (of(60, 0, 47_000), of(64, 0, 47_000), of(67, 0, 47_000));
+        // E und G gegen C, sieben bis acht Mal in der Sekunde.
+        assert!((6..=8).contains(&low.len()), "{low:?}");
+        for (i, at) in low.iter().enumerate() {
+            assert!(mid[i].abs_diff(high[i]) < 400 && high[i] + 1_000 < *at);
+        }
+        // Achtel mit zwei Strichen ebenso, Viertel mit zwei bleiben gemessen.
+        assert!(of(67, 48_000, 60_000).len() >= 2);
+        let even = of(60, 96_000, 120_000);
+        assert_eq!(even.len(), 4);
+        assert!(
+            even.windows(2)
+                .all(|w| (w[1] - w[0]).abs_diff(even[1] - even[0]) < 2)
+        );
+    }
     /// MS-142: ein Bogen über den Umbruch, alle Einsätze bleiben.
     #[test]
     fn slur_crosses_the_system_and_connects() {

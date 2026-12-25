@@ -680,11 +680,21 @@ mod tests {
     fn two_notes_alternate_within_their_time() {
         let mut e = piece(&[(0, 0, 0, -2), (0, 2, 4, -2), (0, 4, 2, -2)]);
         let whole = heard(&e)[2].start;
+        // Sechzehntel zählt man aus.
+        say(&mut e, 0, "wechseltremolo 2");
+        let all = heard(&e);
+        let gaps: Vec<_> = all.windows(2).map(|n| n[1].start - n[0].start).collect();
+        assert_eq!(all.len(), 9);
+        assert!(gaps[..7].iter().all(|g| g.abs_diff(gaps[0]) < 2));
+        assert!(all[..8].iter().all(|n| n.end <= whole) && all[8].start == whole);
+        // Ab Zweiunddreißigsteln wechseln die Töne so schnell wie möglich.
         let state = say(&mut e, 0, "wechseltremolo 3");
         assert_eq!(state["events"][0]["signs"], json!(["wechseltremolo 3"]));
         let all = heard(&e);
         let (own, rest) = all.split_at(all.len() - 1);
-        assert_eq!(own.len(), 16);
+        assert!((13..=16).contains(&own.len()));
+        let gaps: Vec<_> = own.windows(2).map(|n| n[1].start - n[0].start).collect();
+        assert!(gaps.iter().max() > gaps.iter().min().map(|g| g + g / 8).as_ref());
         assert!(
             own.iter()
                 .enumerate()
