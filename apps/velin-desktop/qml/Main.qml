@@ -128,6 +128,9 @@ Window {
         if(writing){const own=eventAt(staff,voice,tick);slot=Math.min(stateData.end,tick+(own ? own.ticks:stride))}
     }
     readonly property bool slashed: !!selected && lookOf("slash")!=="none"
+    // Der zuletzt vorgehörte Einsatz ist ein eben geschriebener Schrägstrich.
+    property bool muteSlash: false
+    readonly property string muteText: board ? qsTr("Noch stumm. Mit K setzt du ein Akkordsymbol darüber, dann klingt der Schlag."):""
     // Schreibt einen Schrägstrich mit dem gewählten Wert. Ohne Schreibmodus
     // werden gewählte Noten zu Schrägstrichen und wieder zu Noten.
     function strum() {
@@ -138,7 +141,8 @@ Window {
         if(slot>=stateData.end){warning=qsTr("Ende des Stücks");return}
         const tick=slot, keep=notes || !!own && own.triplet
         if(!send({op:"strum",staff:staff,voice:voice,slot:tick,length:keep ? own.length:length,dotted:keep ? own.dotted:dotted,tuplet:!keep && triplet ? ratio:null}))return
-        if(preview && velinBridge.play(tick,1,staff))warning=board ? qsTr("Noch stumm. Mit K setzt du ein Akkordsymbol darüber, dann klingt der Schlag."):""
+        muteSlash=preview
+        if(preview && velinBridge.play(tick,1,staff))warning=muteText
         if(writing){const now=eventAt(staff,voice,tick);slot=Math.min(stateData.end,tick+(now ? now.ticks:stride))}
         keepVisible()
     }
@@ -1553,6 +1557,11 @@ Window {
         target: velinBridge
         function onAudioExported(message) { root.warning=message; if(sharePanel.waiting)sharePanel.finish(message) }
         function onHeard(melody) { root.heardAll(melody) }
+        function onUnheard(problem,preview) {
+            if(!preview)root.stopPlayback()
+            root.warning=preview && root.muteSlash ? root.muteText:problem
+            root.muteSlash=false
+        }
         // Andere Meldungen haben Vorrang vor dem Fortschritt.
         function onExportProgress(percent) { if(!root.warning || root.warning.startsWith(qsTr("Video entsteht")))root.warning=root.fill(qsTr("Video entsteht   ·   %1 %   ·   /abbrechen beendet es"),percent) }
     }
@@ -1939,6 +1948,8 @@ Window {
             warning = response.error
             return false
         }
+        // Nichts hat sich geändert, etwa beim Vorhören einzelner Tasten.
+        if(response.quiet)return true
         // Bei bekanntem Stand kommen nur die geänderten Takte und Ereignisse.
         if(response.bars_cut) {
             response.bars=patched(stateData.bars,response.bars_cut)

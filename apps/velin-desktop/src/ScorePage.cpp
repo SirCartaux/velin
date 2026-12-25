@@ -12,10 +12,15 @@
 #include <QPdfWriter>
 #include <QQuickWindow>
 #include <QSaveFile>
+#include <QSemaphore>
 #include <QSvgGenerator>
 #include <QSvgRenderer>
+#include <QThread>
+#include <QThreadPool>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <mutex>
 #include <numbers>
 #include <utility>
 
@@ -264,7 +269,7 @@ void ScorePage::apply(const QJsonObject& change) {
             drawPlan(index, plan.at(1).toObject());
     }
     rebuildHalo();
-    update();
+    refresh();
     ++m_revision;
     refreshLead();
 }
@@ -342,6 +347,7 @@ int ScorePage::pages() const {
 }
 void ScorePage::setFrame(const QJsonObject& frame) {
     m_frame = {};
+    m_whole = true;
     for (const auto& item : frame[QStringLiteral("staves")].toArray()) {
         const auto s = item.toObject();
         m_frame.staves.append(
@@ -1347,7 +1353,6 @@ void ScorePage::setMarks(const QJsonArray& marks) {
         }
     }
     m_marks = marks;
-    update();
 }
 void ScorePage::readPictures(const QJsonArray& pictures) {
     for (const auto& item : pictures) {
@@ -1361,8 +1366,12 @@ void ScorePage::readPictures(const QJsonArray& pictures) {
         }
         m_pictures.insert(item[QStringLiteral("id")].toString(), own);
     }
+    m_whole = true;
 }
 void ScorePage::drawPictures(QPainter& painter, int page) const {
+    // Ein Bild zeichnet sich immer nur auf einem Thread.
+    static std::mutex guard;
+    const std::lock_guard lock(guard);
     for (const auto& spot : m_spots) {
         const bool lifted = spot.part == m_lift;
         if (m_layout.at(spot.row).page != page || (lifted && !m_liftVisible))
@@ -1636,7 +1645,7 @@ void ScorePage::redraw() {
     setBars(geometry, layout);
     m_marks = {};
     setMarks(marks);
-    update();
+    refresh();
 }
 void ScorePage::lift(const QString& name, QPointF by, bool visible) {
     m_liftBy = by;
@@ -1646,7 +1655,7 @@ void ScorePage::lift(const QString& name, QPointF by, bool visible) {
         redraw();
     }
     rebuildHalo();
-    update();
+    refresh();
 }
 void ScorePage::choose(const QVariantList& notes, const QStringList& parts, QPointF by,
                        bool pulse) {
@@ -1779,7 +1788,10 @@ void ScorePage::outline(QPainterPath& path, const QJsonObject& plan, const Choic
     }
 }
 void ScorePage::setAppearance(const QString& name, const QString& author, bool dark) {
-    if (name != m_title || author != m_author) {
+    const bool named = name != m_title || author != m_author;
+    if (!named && dark == m_dark)
+        return;
+    if (named) {
         m_author = author;
         m_title = name;
         rebuildTitle();
@@ -1799,16 +1811,33 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
     // Im beidseitigen Satz tauschen gerade Seiten ihre Ränder.
     painter.translate(turn(page), 0);
     const QColor ink = dark ? QColor(245, 245, 245) : QColor(23, 23, 23);
+    // Der Bildschirm zeichnet auf mehreren Threads zugleich. Jeder bildet die
+    // gemeinsamen Umrisse selbst ab und lässt aus, was seinen Streifen nicht
+    // berührt.
+    const bool screen = target == Target::Screen;
+    const auto fill = [&painter, screen](const QPainterPath& path, const QColor& color) {
+        if (!screen) {
+            painter.fillPath(path, color);
+            return;
+        }
+        if (path.isEmpty() ||
+            !path.boundingRect().adjusted(-1, -1, 1, 1).intersects(painter.clipBoundingRect()))
+            return;
+        const auto own = painter.transform();
+        painter.setTransform({});
+        painter.fillPath(own.map(path), color);
+        painter.setTransform(own);
+    };
     if (page == 0)
-        painter.fillPath(m_header, ink);
+        fill(m_header, ink);
     if (page < m_heads.size())
-        painter.fillPath(m_heads.at(page), ink);
+        fill(m_heads.at(page), ink);
     if (m_liftVisible && !m_lift.isEmpty() && m_lifted.contains(page))
-        painter.fillPath(m_lifted.value(page).translated(m_liftBy), ink);
+        fill(m_lifted.value(page).translated(m_liftBy), ink);
     const auto count = static_cast<int>(m_geometry.size());
     const auto staves = static_cast<int>(m_frame.staves.size());
-    // Eine Endloszeile zeichnet nur die sichtbaren Takte.
-    const auto seen = m_endless.isEmpty() ? QRectF() : painter.clipBoundingRect();
+    // Am Bildschirm und in einer Endloszeile zählen nur die sichtbaren Takte.
+    const auto seen = m_endless.isEmpty() && !screen ? QRectF() : painter.clipBoundingRect();
     const auto hidden = [&](int i) {
         return !seen.isEmpty() &&
                (m_geometry.at(i)[QStringLiteral("right")].toDouble() < seen.left() - 60 ||
@@ -1831,11 +1860,11 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
         if (!seen.isEmpty() && !lines.isEmpty() &&
             (lines.constLast() < seen.top() - 260 || lines.constFirst() > seen.bottom() + 260))
             continue;
-        painter.fillPath(m_staff.at(row), ink);
-        painter.fillPath(m_expression.at(row), ink);
+        fill(m_staff.at(row), ink);
+        fill(m_expression.at(row), ink);
         const QColor pale(ink.red(), ink.green(), ink.blue(), 80);
         if (guides)
-            painter.fillPath(m_silent.at(row), pale);
+            fill(m_silent.at(row), pale);
         const auto [first, bars] = m_systems.at(row);
         for (int staff = 0; staff < staves; ++staff) {
             if (isHidden(row, staff))
@@ -1845,36 +1874,199 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
             for (int i = first; i < first + bars; ++i)
                 if (!hidden(i)) {
                     const auto& bar = m_bars.at(staff * count + i);
-                    painter.fillPath(bar.ink, ink);
+                    fill(bar.ink, ink);
                     for (const auto& [head, color] : bar.tints)
-                        painter.fillPath(head, dark ? color.lighter(135) : color);
+                        fill(head, dark ? color.lighter(135) : color);
                     if (guides)
-                        painter.fillPath(bar.ghost, pale);
+                        fill(bar.ghost, pale);
                 }
             painter.restore();
         }
     }
 }
 void ScorePage::setGuides(bool on) {
+    if (on == m_guides)
+        return;
     m_guides = on;
     update();
 }
-void ScorePage::paint(QPainter* painter) {
-    if (m_bars.size() != m_geometry.size() * m_frame.staves.size())
+/// Merkt, was jetzt zu sehen sein soll, und erneuert nur, was sich gegenüber
+/// dem letzten Bild geändert hat.
+void ScorePage::refresh() {
+    const Sight now{m_staff, m_expression, m_silent, m_bars,   m_layout,      m_systems, m_outlines,
+                    m_spots, m_header,     m_heads,  m_lifted, m_liftVisible, m_liftBy};
+    const auto old = std::exchange(m_sight, now);
+    const auto count = m_geometry.size();
+    const auto staves = m_frame.staves.size();
+    if (std::exchange(m_whole, false) || !m_endless.isEmpty() || !m_spots.isEmpty() ||
+        !old.spots.isEmpty() || old.header != m_header || old.heads != m_heads ||
+        now.bars.size() != count * staves || staves == 0) {
+        update();
         return;
+    }
+    const auto before = old.bars.size() / staves;
+    // Je Seite der veränderte Teil in Einheiten der Zeichnung.
+    QHash<int, QRectF> changed;
+    const auto add = [&](int page, const QPainterPath& path, QPointF by = {}) {
+        if (!path.isEmpty())
+            changed[page] |= path.boundingRect().translated(by);
+    };
+    const auto compare = [&](int page, const QPainterPath& from, const QPainterPath& to) {
+        if (from == to)
+            return;
+        add(page, from);
+        add(page, to);
+    };
+    const auto whole = [&](const Sight& own, int row, qsizetype bars) {
+        const auto& place = own.layout.at(row);
+        add(place.page, own.staff.at(row));
+        add(place.page, own.expression.at(row));
+        add(place.page, own.silent.at(row));
+        const auto [first, number] = own.systems.at(row);
+        for (qsizetype staff = 0; staff < staves; ++staff)
+            for (int i = first; i < first + number; ++i) {
+                const auto& bar = own.bars.at(staff * bars + i);
+                const QPointF by(0, place.lines.at(staff));
+                add(place.page, bar.ink, by);
+                add(place.page, bar.ghost, by);
+                for (const auto& tint : bar.tints)
+                    add(place.page, tint.first, by);
+            }
+    };
+    for (int row = 0; row < std::max(old.systems.size(), now.systems.size()); ++row) {
+        const bool had = row < old.systems.size(), has = row < now.systems.size();
+        const auto [first, number] = has ? now.systems.at(row) : System{0, 0};
+        if (!had || !has || old.layout.at(row) != now.layout.at(row) ||
+            old.systems.at(row).first != first || old.systems.at(row).count != number) {
+            if (had)
+                whole(old, row, before);
+            if (has)
+                whole(now, row, count);
+            continue;
+        }
+        const auto& place = now.layout.at(row);
+        compare(place.page, old.staff.at(row), now.staff.at(row));
+        compare(place.page, old.expression.at(row), now.expression.at(row));
+        compare(place.page, old.silent.at(row), now.silent.at(row));
+        for (qsizetype staff = 0; staff < staves; ++staff)
+            for (int i = first; i < first + number; ++i) {
+                const auto& from = old.bars.at(staff * before + i);
+                const auto& to = now.bars.at(staff * count + i);
+                if (from.ink == to.ink && from.ghost == to.ghost && from.tints == to.tints)
+                    continue;
+                const QPointF by(0, place.lines.at(staff));
+                for (const auto* bar : {&from, &to}) {
+                    add(place.page, bar->ink, by);
+                    add(place.page, bar->ghost, by);
+                    for (const auto& tint : bar->tints)
+                        add(place.page, tint.first, by);
+                }
+            }
+    }
+    for (const auto* own : {&old, &now})
+        for (auto it = own->lifted.begin(); own->liftVisible && it != own->lifted.end(); ++it)
+            add(it.key(), it.value(), own->liftBy);
+    // Rahmen folgen den Zeichen, stehen aber etwas weiter außen.
+    const auto frames = [&](const Sight& from, const Sight& without) {
+        for (const auto& item : from.outlines)
+            if (!without.outlines.contains(item) && item.first < from.layout.size())
+                changed[from.layout.at(item.first).page] |= item.second;
+    };
+    frames(old, now);
+    frames(now, old);
+    const auto w = m_frame.width * m_unit;
+    const auto h = std::round(w * m_frame.height / m_frame.width);
+    QRectF all;
+    for (auto it = changed.begin(); it != changed.end(); ++it) {
+        const auto page = it.key();
+        const auto& box = it.value();
+        const QRectF shown(box.x() + turn(page), box.y(), box.width(), box.height());
+        all |= QRectF(shown.topLeft() * m_unit, shown.size() * m_unit)
+                   .translated(page % m_across * (w + 24) - m_at.x(),
+                               page / m_across * (h + 24) - m_at.y());
+    }
+    all = all.adjusted(-3, -3, 3, 3) & QRectF({}, size());
+    if (!all.isEmpty())
+        update(all.toAlignedRect());
+}
+void ScorePage::paint(QPainter* painter) {
+    if (m_bars.size() != m_geometry.size() * m_frame.staves.size() || !painter->device())
+        return;
+    // Ein unveränderter Umriss merkt sich seine Maße beim ersten Fragen. Das
+    // geschieht hier, bevor mehrere Threads zugleich fragen.
+    const auto ask = [](const QPainterPath& path) { static_cast<void>(path.boundingRect()); };
+    ask(m_header);
+    for (const auto* list : {&m_heads, &m_staff, &m_expression, &m_silent})
+        for (const auto& path : *list)
+            ask(path);
+    for (const auto& path : m_lifted)
+        ask(path);
+    for (const auto& bar : m_bars) {
+        ask(bar.ink);
+        ask(bar.ghost);
+        for (const auto& tint : bar.tints)
+            ask(tint.first);
+    }
+    const auto place = painter->deviceTransform();
+    const QRect limits({}, QSize(painter->device()->width(), painter->device()->height()));
+    const auto asked = painter->hasClipping() ? painter->clipBoundingRect() : QRectF({}, size());
+    const auto box = place.mapRect(asked & QRectF({}, size())).toAlignedRect() &
+                     place.mapRect(QRectF({}, size())).toAlignedRect();
+    if (box.isEmpty())
+        return;
+    // Streifen über die volle Breite, jeder mit eigenem Maler auf demselben Bild.
+    QImage image(box.size(), QImage::Format_ARGB32_Premultiplied);
+    image.fill(Qt::transparent);
+    auto* const bits = image.bits();
+    const auto step = image.bytesPerLine();
+    const auto crew = std::clamp(QThread::idealThreadCount() - 1, 1, 8);
+    const int tall = std::max(48, (box.height() + 2 * crew - 1) / (2 * crew));
+    const int strips = (box.height() + tall - 1) / tall;
+    std::atomic<int> next{0};
+    const auto work = [&] {
+        for (int i = next++; i < strips; i = next++) {
+            const int top = i * tall;
+            QImage part(bits + top * step, box.width(), std::min(tall, box.height() - top), step,
+                        QImage::Format_ARGB32_Premultiplied);
+            QPainter own(&part);
+            own.setTransform(place * QTransform::fromTranslate(-box.x(), -box.y() - top));
+            own.setClipRect(own.transform().inverted().mapRect(QRectF(part.rect())));
+            paintPages(own);
+        }
+    };
+    static QThreadPool pool;
+    pool.setMaxThreadCount(crew);
+    const int helpers = std::min(strips - 1, crew);
+    QSemaphore done;
+    for (int i = 0; i < helpers; ++i)
+        pool.start([&] {
+            work();
+            done.release();
+        });
+    work();
+    done.acquire(helpers);
+    painter->save();
+    painter->resetTransform();
+    const auto back = painter->deviceTransform().inverted();
+    painter->setTransform(back);
+    painter->drawImage(box.topLeft(), image);
+    painter->restore();
+}
+void ScorePage::paintPages(QPainter& painter) const {
     const auto w = m_endless.isEmpty() ? m_frame.width * m_unit : parentItem()->width();
     const auto h = m_endless.isEmpty() ? std::round(w * m_frame.height / m_frame.width)
                                        : m_endless.height() * m_unit;
-    painter->setClipRect(QRectF({}, size()));
+    const auto seen = painter.viewport();
     for (int page = 0; page < pages(); ++page) {
         const qreal left = page % m_across * (w + 24) - m_at.x();
         const qreal top = page / m_across * (h + 24) - m_at.y();
-        if (top + h <= 0 || top >= height() || left + w <= 0 || left >= width())
+        if (top + h <= 0 || top >= height() || left + w <= 0 || left >= width() ||
+            !painter.transform().mapRect(QRectF(left, top, w, h)).intersects(seen))
             continue;
-        painter->save();
-        painter->translate(left, top);
-        draw(*painter, m_unit, m_dark, page, Target::Screen);
-        painter->restore();
+        painter.save();
+        painter.translate(left, top);
+        draw(painter, m_unit, m_dark, page, Target::Screen);
+        painter.restore();
     }
 }
 QImage ScorePage::preview(int page, int width, bool dark) const {

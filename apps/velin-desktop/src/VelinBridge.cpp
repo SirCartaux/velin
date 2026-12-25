@@ -69,25 +69,28 @@ QString VelinBridge::play(int slot, double speed, int previewStaff) {
         return QStringLiteral("Kein Wiedergabegerät verfügbar.");
     if (slot < 0)
         return QStringLiteral("Start außerhalb des Stücks.");
-    m_previewStop.stop();
     if (m_exporting && !m_instruments->empty())
         return QStringLiteral("Die Audiodatei entsteht gerade, danach geht es weiter.");
-    m_output.stop();
+    stop();
     log(QStringLiteral("Wiedergabe ab %1").arg(slot));
     const auto problem = loadInstruments();
     m_instruments->silence();
-    auto* player = velin_player_new(m_editor, static_cast<uint32_t>(slot), speed, previewStaff);
+    const auto nothing = QStringLiteral("Ab hier stehen keine spielbaren Noten.");
+    auto* order = velin_order_new(m_editor, static_cast<uint32_t>(slot), speed, previewStaff);
+    if (!order)
+        return nothing;
     if (m_silent) {
+        auto* player = velin_order_play(order);
         m_output.load(player, slot);
-        return player ? QString() : QStringLiteral("Ab hier stehen keine spielbaren Noten.");
+        return player ? QString() : nothing;
     }
-    const auto result = m_output.start(player, slot);
-    if (result.isEmpty() && previewStaff >= 0)
-        m_previewStop.start(420);
+    // Ein vorgehörter Ton klingt 420 ms.
+    m_output.start(order, slot, previewStaff >= 0 ? 20160 : 0);
+    m_previewing = previewStaff >= 0;
     // Fehlt ein Instrument, spielt Vélin seinen eigenen Klang.
-    if (result.isEmpty() && previewStaff < 0 && !problem.isEmpty())
+    if (previewStaff < 0 && !problem.isEmpty())
         emit audioExported(problem);
-    return result;
+    return {};
 }
 void VelinBridge::advance(int frames) {
     std::array<float, 1024> dropped{};
@@ -107,8 +110,11 @@ bool VelinBridge::pause(bool paused) {
     return m_output.pause(paused);
 }
 void VelinBridge::stop() {
-    m_previewStop.stop();
-    m_output.stop();
+    // Fremde Klangerzeuger dürfen sich erst ändern, wenn niemand mehr spielt.
+    if (m_instruments->empty())
+        m_output.stop();
+    else
+        m_output.halt();
 }
 double VelinBridge::place() const {
     return m_output.place();
@@ -546,8 +552,15 @@ VelinBridge::VelinBridge(QObject* parent)
                                                 : result);
         },
         Qt::QueuedConnection);
-    m_previewStop.setSingleShot(true);
-    connect(&m_previewStop, &QTimer::timeout, this, &VelinBridge::stop);
+    // Ob etwas klingt, stellt sich erst auf dem Tonthread heraus.
+    m_output.failed = [this](uint32_t turn, const QString& problem) {
+        QMetaObject::invokeMethod(this, [this, turn, problem] {
+            if (turn != m_output.turn())
+                return;
+            m_output.stop();
+            emit unheard(problem, m_previewing);
+        });
+    };
     m_editor = velin_editor_new();
     if (!m_editor)
         qFatal("Unable to initialize the piano document");
@@ -651,7 +664,7 @@ bool VelinBridge::debugBuild() const {
 }
 
 VelinBridge::~VelinBridge() {
-    stop();
+    m_output.halt();
     // Ein halbes Video hält das Schließen nicht auf.
     m_cancelled = true;
     m_exports.waitForDone();

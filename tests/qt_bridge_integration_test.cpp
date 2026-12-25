@@ -3,6 +3,7 @@
 #include "Batch.h"
 #include "Listen.h"
 #include "PianoOutput.h"
+#include "ScorePage.h"
 #include "Sketch.h"
 #include "Tongue.h"
 #include "VelinBridge.h"
@@ -35,6 +36,7 @@
 #include <QQmlExpression>
 #include <QQuickImageProvider>
 #include <QQuickItem>
+#include <QQuickItemGrabResult>
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QSignalSpy>
@@ -182,6 +184,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void survivesBeingKilled();
     void printsWhatItShows();
     void strumsChordsInTablature();
+    void repaintsOnlyChanges();
+    void soundsWithoutWaiting();
     void dressesSingleNotes();
     void linksNotes();
     void readsMidiDevices();
@@ -11453,6 +11457,157 @@ void QtBridgeIntegrationTest::divesIntoTuplets() {
     QCOMPARE(window->property("warning").toString(), QString());
     bench.shoot("nested");
 }
+// Nach jeder Änderung stimmt das Teilbild genau mit einem ganz neuen überein.
+void QtBridgeIntegrationTest::repaintsOnlyChanges() {
+    Bench bench;
+    constexpr int bar = 8 * E;
+    bench.send({{"op", "create"},
+                {"count", 24},
+                {"meter", "4/4"},
+                {"title", "Bild"},
+                {"ensemble", QJsonArray{"violin", "piano"}}});
+    for (int i = 0; i < 8; ++i)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", i * E}, {"pitch", i % 7}, {"length", -3}});
+    for (int at = 1; at < 16; at *= 2) {
+        bench.send({{"op", "copy"}, {"staff", 0}, {"slot", 0}, {"last", at * bar - E}});
+        bench.send({{"op", "paste"}, {"staff", 0}, {"slot", at * bar}});
+    }
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    const std::function<ScorePage*(QQuickItem*)> find = [&](QQuickItem* from) -> ScorePage* {
+        if (auto* page = dynamic_cast<ScorePage*>(from))
+            return page;
+        for (auto* child : from->childItems())
+            if (auto* page = find(child))
+                return page;
+        return nullptr;
+    };
+    auto* page = find(window->contentItem());
+    QVERIFY(page);
+    window->setProperty("propertiesOpen", false);
+    QTest::qWait(400);
+    // Nur das gemalte Blatt. Die Auswahl leuchtet auf einer eigenen Ebene.
+    const auto picture = [&] {
+        page->choose({}, {}, {}, false);
+        auto shot = page->grabToImage();
+        if (!shot || !QTest::qWaitFor([&] { return !shot->image().isNull(); }))
+            return QImage();
+        return shot->image();
+    };
+    const auto check = [&](const char* name) {
+        // Ein neues Zeichen wählt sich erst mit dem nächsten Ereignis selbst.
+        QCoreApplication::processEvents();
+        window->setProperty("rangeEnd", -1);
+        window->setProperty("slot", 20 * bar);
+        window->setProperty("chosenPart", QString());
+        QCoreApplication::processEvents();
+        static_cast<void>(window->grabWindow());
+        const auto part = picture();
+        page->update();
+        static_cast<void>(window->grabWindow());
+        const auto whole = picture();
+        if (part.isNull() || part != whole) {
+            if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+                const auto base = qEnvironmentVariable("VELIN_PREVIEW");
+                part.save(base + QStringLiteral("-teil.png"));
+                whole.save(base + QStringLiteral("-ganz.png"));
+            }
+            qWarning() << name << part.size() << whole.size();
+            return false;
+        }
+        return true;
+    };
+    const auto send = [&](const QVariantMap& command) {
+        QVariant done;
+        QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, command));
+        return done.toBool();
+    };
+    QVERIFY(check("Anfang"));
+    QVERIFY(send({{"op", "insert"}, {"staff", 1}, {"slot", 0}, {"pitch", 9}, {"length", 0}}));
+    QVERIFY(check("Note"));
+    QVERIFY(send({{"op", "insert"}, {"staff", 0}, {"slot", 9 * E}, {"pitch", 14}, {"length", -5}}));
+    QVERIFY(check("Zweiunddreißigstel"));
+    window->setProperty("slot", 0);
+    window->setProperty("rangeEnd", 4 * E);
+    for (const char* text : {"<", "/staccato", "/bogen", "f"}) {
+        window->setProperty("slot", 0);
+        window->setProperty("rangeEnd", 4 * E);
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromLatin1(text)));
+        QVERIFY(check(text));
+    }
+    QVERIFY(send({{"op", "removebar"}, {"bar", 5}, {"last", 5}, {"full", true}}));
+    QVERIFY(check("Takt weg"));
+    for (int i = 0; i < 6; ++i) {
+        QVERIFY(send({{"op", "undo"}}));
+        QVERIFY(check("zurück"));
+    }
+    for (int i = 0; i < 3; ++i) {
+        QVERIFY(send({{"op", "redo"}}));
+        QVERIFY(check("vor"));
+    }
+    // Ziehen löst ein Zeichen vom Blatt und setzt es wieder ein.
+    window->setProperty("slot", 0);
+    window->setProperty("rangeEnd", 4 * E);
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral(">")));
+    QTRY_VERIFY(window->property("chosenPart").toString().startsWith(QStringLiteral("mark/")));
+    const auto mark = window->property("chosenPart").toString();
+    QVERIFY(check("Gabel"));
+    for (const int by : {4, 30, 80}) {
+        page->lift(mark, QPointF(by, -by), true);
+        QVERIFY(check("gezogen"));
+    }
+    page->lift({}, {}, true);
+    QVERIFY(check("losgelassen"));
+}
+// Der Ton entsteht auf seinem eigenen Thread, das Fenster wartet nie darauf.
+void QtBridgeIntegrationTest::soundsWithoutWaiting() {
+    const std::unique_ptr<VelinEditor, decltype(&velin_editor_free)> editor(velin_editor_new(),
+                                                                            velin_editor_free);
+    const auto ask = [&](const char* text) {
+        QByteArray reply;
+        velin_editor_request(editor.get(), text, &reply, [](void* into, const char* given) {
+            *static_cast<QByteArray*>(into) = given;
+        });
+        return reply;
+    };
+    ask(R"({"op":"insert","staff":0,"slot":0,"pitch":0,"length":0})");
+    // Vorhören fragt nicht nach der Partitur.
+    QCOMPARE(ask(R"({"op":"audition","midi":[60]})"), QByteArray(R"({"quiet":true})"));
+    // Ein Auftrag bleibt, wie er war, auch wenn die Partitur sich ändert.
+    auto* order = velin_order_new(editor.get(), 0, 1.0, -1);
+    QVERIFY(order);
+    ask(R"({"op":"undo"})");
+    auto* player = velin_order_play(order);
+    QVERIFY(player);
+    QVERIFY(velin_player_remaining(player) > 0);
+    QVERIFY(!velin_order_play(velin_order_new(editor.get(), 0, 1.0, -1)));
+    velin_order_free(velin_order_new(editor.get(), 0, 1.0, -1));
+    // Ein neuer Spieler löst den alten mit einer Blende ab.
+    PianoOutput output;
+    QCOMPARE(output.position(), -1);
+    output.load(player, 0);
+    QCOMPARE(output.position(), 0);
+    std::vector<float> sound(2048);
+    output.render(sound.data(), 1024);
+    output.render(sound.data(), 1024);
+    const auto loud = [&](int from, int to) {
+        return std::any_of(sound.begin() + 2 * from, sound.begin() + 2 * to,
+                           [](float x) { return x != 0.0F; });
+    };
+    QVERIFY(loud(0, 1024));
+    output.stop();
+    QCOMPARE(output.position(), -1);
+    output.render(sound.data(), 1024);
+    QVERIFY(loud(0, 240));
+    QVERIFY(!loud(240, 1024));
+    output.render(sound.data(), 1024);
+    QVERIFY(!loud(0, 1024));
+    QCOMPARE(output.position(), -1);
+    output.halt();
+}
+
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
     QtBridgeIntegrationTest test;

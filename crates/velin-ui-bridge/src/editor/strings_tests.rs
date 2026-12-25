@@ -21,7 +21,7 @@ fn listen() {
         ok(&mut e, json!({"op":"recorded","on":true}));
         ok(&mut e, json!({"op":"import","path":path}));
         let begin = std::time::Instant::now();
-        let seats = sounds::seats(&e.session.document().scores[0]).len();
+        let seats = sounds::seats(&e.session.document().scores[0], None).len();
         let load = begin.elapsed();
         let mut player = e.player(0, 1., None, true, Guests::default()).unwrap();
         let frames = usize::try_from(player.remaining()).unwrap();

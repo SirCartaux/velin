@@ -475,6 +475,7 @@ dependencies = [
  "velin-accessibility",
  "velin-audio",
  "velin-command",
+ "velin-document",
  "velin-format",
  "velin-instruments",
  "velin-layout",

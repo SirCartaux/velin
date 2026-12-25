@@ -169,21 +169,14 @@ impl Editor {
         }
         Err("Diese Notenzeile gibt es nicht.".into())
     }
-    /// Klick und Begleitung einer Aufnahme: jeder Takt einmal, bis zum Ende.
-    pub(super) fn along(
+    #[cfg(test)]
+    fn along(
         &self,
         score: &velin_model::Score,
         start: usize,
         speed: f64,
     ) -> std::result::Result<velin_playback::Timeline, &'static str> {
-        let end = TickGrid::new(score).map(|g| g.end())?;
-        let options = velin_playback::Options {
-            stop: Some(end),
-            cycle: false,
-            blank: true,
-            ..self.transport.options(true, false)
-        };
-        velin_playback::Timeline::play(score, start, speed, options)
+        self.transport.along(score, start, speed)
     }
     /// Die Partitur, zu der aufgenommen wird: ohne die Stimme, die gerade
     /// entsteht, und mit leeren Takten hinter dem Ende.

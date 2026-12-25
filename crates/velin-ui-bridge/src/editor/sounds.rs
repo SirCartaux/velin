@@ -186,10 +186,12 @@ fn load(name: &'static str) -> Option<Arc<Set>> {
     loaded.push((name, set.clone()));
     Some(set)
 }
-/// Streicher und Bläser einer Partitur. Nicht mehr gebrauchte Sätze werden frei.
-pub(super) fn seats(score: &Score) -> Vec<Seat> {
+/// Streicher und Bläser einer Partitur, auf Wunsch nur die eines Kanals. Nicht
+/// mehr gebrauchte Sätze werden frei.
+pub(super) fn seats(score: &Score, only: Option<usize>) -> Vec<Seat> {
     let cast = casting(score);
-    let seats = cast.iter().filter_map(|chair| {
+    let wanted = |c: &&Chair| only.is_none_or(|o| usize::from(c.channel) == o);
+    let seats = cast.iter().filter(wanted).filter_map(|chair| {
         Some(Seat {
             channel: chair.channel,
             set: load(chair.name)?,
@@ -243,7 +245,7 @@ mod tests {
             (4, "bass", false),
         ];
         assert_eq!(cast, expected);
-        let seats = sounds::seats(&e.session.document().scores[0]);
+        let seats = sounds::seats(&e.session.document().scores[0], None);
         assert!(seats.len() <= 5);
     }
 

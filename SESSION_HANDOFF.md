@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Hänger beim Anklicken von Noten beseitigt (DEC-0128). Messung am 25.12.2026 mit Release-Build, acht Instrumenten, 32 Takten, echtem Audiogerät, Fenster 1200×850 ohne Bildschirm, 45 s zufällige Gesten, Median vorher und nachher: Klick 31,4 und 6,7 ms, Doppelklick 48,6 und 10,4 ms, Ziehen über sieben Schritte 229 und 46 ms, Leertaste 29,4 und 5,6 ms, Gabel 23,0 und 15,3 ms. Ein Stillstand über mehrere Sekunden ließ sich nicht nachstellen.
 - Schrägstriche in Tabulatur und Notenzeile (Taste `V`, `editor/look.rs`), ihre Wiedergabe als Griff in `velin-playback/src/strum.rs`, neuer Satz und wählbare Schreibweise der Akkordsymbole in `editor/chords.rs` und `velin-notation/src/spelling.rs` (DEC-0126, DEC-0127). Fenstertest `strumsChordsInTablature`.
 - Eigene Bläserbibliothek mit 17 Instrumenten und fünf Gruppen aus einzelnen Spielern (DEC-0125), geprüft mit den Tests in `velin-audio/src/strings.rs` und `editor/sounds.rs`. Quellen lädt `scripts/strings/fetch_winds.py`, `build_winds.py` baut `velin-winds.bank`. Englischhorn, Blockflöten und historische Bläser klingen noch aus der Bank des Systems. Das Urteil nach Gehör steht aus.
 - Eigene Streicherbibliothek, solistisch und als Gruppe (DEC-0124), geprüft mit den Tests in `velin-audio/src/strings.rs` und `strings_tests.rs`. Hörproben schreibt `VELIN_LISTEN=Ordner cargo test -p velin-ui-bridge --lib strings_tests`. Der Klang ist gemessen, das Urteil nach Gehör steht aus.

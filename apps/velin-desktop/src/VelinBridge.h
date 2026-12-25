@@ -13,7 +13,6 @@
 #include <QRectF>
 #include <QSettings>
 #include <QThreadPool>
-#include <QTimer>
 #include <QWindow>
 #include <atomic>
 #include <memory>
@@ -184,6 +183,8 @@ class VelinBridge final : public QObject {
     void waveFinished(const QString& result);
     void audioExported(const QString& message);
     void heard(const QString& melody);
+    /// Ein Auftrag bleibt stumm, etwa weil keine Noten mehr folgen.
+    void unheard(const QString& problem, bool preview);
     /// Maschinensteuerung von außen: Befehl und bei 0x44 die Zeit in Sekunden.
     void midiMachine(int command, double seconds);
     void exportProgress(int percent);
@@ -194,7 +195,7 @@ class VelinBridge final : public QObject {
   private:
     QJsonObject ask(const QJsonObject& command);
     PianoOutput m_output;
-    QTimer m_previewStop;
+    bool m_previewing = false;
     void log(const QString& text);
     std::unique_ptr<QFile> m_log;
     std::unique_ptr<QSettings> m_settings;

@@ -73,6 +73,14 @@ void velin_editor_effect(VelinEditor* editor, uint16_t strip, uint16_t place, Ve
 typedef struct VelinPlayer VelinPlayer;
 VelinPlayer* velin_player_new(const VelinEditor* editor, uint32_t start, double speed,
                               int32_t previewStaff);
+/* The same in two steps: taking an order on the GUI thread returns at once,
+ * playing it may read sounds from disk and runs on any one thread. It
+ * consumes the order and returns null if nothing sounds. */
+typedef struct VelinOrder VelinOrder;
+VelinOrder* velin_order_new(const VelinEditor* editor, uint32_t start, double speed,
+                            int32_t previewStaff);
+VelinPlayer* velin_order_play(VelinOrder* order);
+void velin_order_free(VelinOrder* order);
 uint64_t velin_player_remaining(const VelinPlayer* player);
 uint32_t velin_player_render(VelinPlayer* player, float* stereo, uint32_t frames, uint32_t* slot);
 /* Exact written position of the next frame and its speed in ticks per frame.

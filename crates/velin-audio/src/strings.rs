@@ -27,6 +27,7 @@ enum Kind {
     /// Gehalten mit Dämpfer.
     Muted,
 }
+const KINDS: usize = Kind::Muted as usize + 1;
 #[derive(Clone, Copy, Debug)]
 struct Take {
     kind: Kind,
@@ -48,7 +49,33 @@ struct Take {
 #[derive(Debug, Default)]
 pub struct Set {
     data: Vec<i16>,
+    /// Nach Art und Schicht geordnet.
     takes: Vec<Take>,
+    /// Beginn und Ende jeder Schicht, je Art hintereinander.
+    layers: [[(u32, u32); LAYERS as usize]; KINDS],
+}
+impl Set {
+    fn new(data: Vec<i16>, mut takes: Vec<Take>) -> Self {
+        // Gleichrangige behalten ihre Reihenfolge aus der Datei.
+        takes.sort_by_key(|t| (t.kind as usize, t.layer));
+        let mut layers = [[(0, 0); LAYERS as usize]; KINDS];
+        for (i, take) in (0_u32..).zip(&takes) {
+            let own = &mut layers[take.kind as usize][usize::from(take.layer)];
+            *own = (if own.1 == 0 { i } else { own.0 }, i + 1);
+        }
+        Self {
+            data,
+            takes,
+            layers,
+        }
+    }
+    fn layer(&self, kind: Kind, layer: u8) -> &[Take] {
+        let (from, to) = self.layers[kind as usize][usize::from(layer)];
+        &self.takes[from as usize..to as usize]
+    }
+    fn has(&self, kind: Kind) -> bool {
+        self.layers[kind as usize].iter().any(|l| l.1 > 0)
+    }
 }
 /// Aufnahme mit Lage und Größe ihres Kodes in der Datei.
 type Packed = (Take, u64, u32);
@@ -185,7 +212,7 @@ impl Library {
                 .collect();
             crew.into_iter().all(|c| matches!(c.join(), Ok(Some(()))))
         });
-        good.then_some(Set { data, takes })
+        good.then(|| Set::new(data, takes))
     }
     /// Ob es einen Satz gibt.
     #[must_use]
@@ -507,15 +534,12 @@ pub(crate) fn damped(note: &Note) -> bool {
 impl Seat {
     /// Ob es eigene Aufnahmen mit Dämpfer gibt.
     pub(crate) fn mutes(&self) -> bool {
-        self.set.takes.iter().any(|t| t.kind == Kind::Muted)
+        self.set.has(Kind::Muted)
     }
     /// Aufnahme für einen Ton. `turn` wechselt zwischen den Fassungen.
     fn pick(&self, kind: Kind, layer: u8, key: f64, turn: usize) -> Option<&Take> {
         let far = |t: &Take| (f64::from(t.root) - key).abs();
-        let own = |layer: u8| {
-            let takes = self.set.takes.iter();
-            takes.filter(move |t| t.kind == kind && t.layer == layer)
-        };
+        let own = |layer: u8| self.set.layer(kind, layer).iter();
         // Manche Lagen gibt es nicht in jeder Schicht, dann zählt der Weg.
         let nearest = |layer| own(layer).map(far).min_by(f64::total_cmp);
         let cost = |l: u8| Some(nearest(l)? + 4. * f64::from(l.abs_diff(layer)));
@@ -558,7 +582,7 @@ impl Seat {
         let rate = f64::from(RATE);
         let bow = note.bow;
         let key = f64::from(note.midi) + offset;
-        let has = |kind| self.set.takes.iter().any(|t| t.kind == kind);
+        let has = |kind| self.set.has(kind);
         // Ohne eigenes Tremolo erklingt jeder Anschlag für sich.
         let rolls = has(Kind::Tremolo);
         let end = match bow.roll {
@@ -613,8 +637,8 @@ impl Seat {
         };
         let share = self.gain / f32::from(mates.max(1)).powf(0.55);
         let layers = |kind: Kind| {
-            let own = self.set.takes.iter().filter(|t| t.kind == kind);
-            own.map(|t| t.layer + 1).max().unwrap_or(1)
+            let mut own = self.set.layers[kind as usize].iter();
+            own.rposition(|l| l.1 > 0).map_or(1, |l| l as u8 + 1)
         };
         let count = layers(kind);
         let plain = |take: &Take, gain: f32| Bowed {

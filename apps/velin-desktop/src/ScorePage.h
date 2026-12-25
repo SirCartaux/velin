@@ -236,6 +236,25 @@ class ScorePage final : public QQuickPaintedItem {
         QList<Sign> signs;
     };
     QList<Bar> m_bars;
+    /// Alles Gezeichnete, wie es zuletzt zu sehen war. Unveränderte Umrisse
+    /// teilen ihren Speicher mit den heutigen.
+    struct Sight {
+        QList<QPainterPath> staff, expression, silent;
+        QList<Bar> bars;
+        QList<Place> layout;
+        QList<System> systems;
+        QList<std::pair<int, QRectF>> outlines;
+        QList<Spot> spots;
+        QPainterPath header;
+        QList<QPainterPath> heads;
+        QHash<int, QPainterPath> lifted;
+        bool liftVisible = true;
+        QPointF liftBy;
+    } m_sight;
+    /// Das nächste Bild entsteht ganz neu.
+    bool m_whole = true;
+    void refresh();
+    void paintPages(QPainter& painter) const;
     QPainterPath m_header;
     /// Kolumnentitel je Seite und der gelöste Teil auf jeder seiner Seiten.
     QList<QPainterPath> m_heads;

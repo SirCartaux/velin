@@ -2,18 +2,37 @@
 #pragma once
 #include <QString>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <thread>
 
+struct VelinOrder;
 struct VelinPlayer;
+/// Tonausgabe. Alles, was dauern kann, geschieht auf einem eigenen Thread:
+/// Klänge lesen, Noten vorbereiten und das Gerät öffnen. Zum Fenster hin
+/// kehrt außer `halt` jeder Aufruf sofort zurück.
 class PianoOutput final {
   public:
     PianoOutput() = default;
     ~PianoOutput();
     PianoOutput(const PianoOutput&) = delete;
     PianoOutput& operator=(const PianoOutput&) = delete;
-    QString start(VelinPlayer* player, int slot);
+    /// Meldet vom Tonthread, warum ein Auftrag nicht klingt.
+    std::function<void(uint32_t turn, const QString& problem)> failed;
+    /// Übernimmt den Auftrag, der neueste gilt. Nach `limit` Frames blendet er
+    /// aus, 0 spielt bis zum Schluss.
+    void start(VelinOrder* order, int slot, uint32_t limit = 0);
+    /// Nummer des letzten Auftrags.
+    uint32_t turn() const {
+        return m_wanted.load(std::memory_order_relaxed);
+    }
+    /// Blendet aus, ohne zu warten.
     void stop();
+    /// Hält an und wartet, bis kein Spieler mehr lebt.
+    void halt();
     /// Fades over 5 ms and keeps the exact position.
     bool pause(bool paused);
     /// Takes ownership of the player without starting a device.
@@ -32,20 +51,59 @@ class PianoOutput final {
     static QString save(const QString& path, VelinPlayer* player, int bits = 24);
 
   private:
+    /// Ein Spieler, solange er klingt, gehört dem Audiothread.
+    struct Live;
+    /// Stand des zuletzt gerechneten Blocks.
+    struct Shown {
+        uint32_t turn = 0;
+        /// −1 nach dem Schluss.
+        int slot = -1;
+        double place = 0;
+        /// Geschwindigkeit je Sekunde.
+        double speed = 0;
+        uint64_t heard = 0;
+        /// Der Vorzähler ist vorbei.
+        bool begun = false;
+    };
     static QString wave(const QString& path, VelinPlayer* player, int bits);
     static QString coded(const QString& path, VelinPlayer* player, int bits);
+    Shown shown() const;
+    void show(const Shown& own) noexcept;
+    static uint32_t pull(Live& live, float* samples, uint32_t frames, uint32_t* slot) noexcept;
+    // Nur auf dem Tonthread:
+    void work();
     bool run(bool on);
+    void put(std::unique_ptr<Live> next);
+    void clear();
+    std::unique_ptr<Live> ready(VelinPlayer* player, uint32_t turn, int slot, uint32_t limit);
     void* m_unit = nullptr;
-    VelinPlayer* m_player = nullptr;
-    std::atomic<int> m_position{-1};
+    bool m_running = false;
+
+    // Fenster:
+    int m_from = 0;
+    bool m_on = false;
+    /// Es gilt nur, was zu dieser Nummer gehört.
+    std::atomic<uint32_t> m_wanted{0};
     std::atomic<bool> m_paused{false};
-    /// Position, Geschwindigkeit je Sekunde und Hostzeit des letzten Blocks.
+
+    // Audiothread und seine Übergaben:
+    Live* m_live = nullptr;
+    std::atomic<Live*> m_next{nullptr}, m_done{nullptr};
+    std::atomic<bool> m_sounding{false};
+    std::atomic<uint32_t> m_version{0}, m_turn{0};
+    std::atomic<int> m_slot{-1};
     std::atomic<double> m_place{0}, m_speed{0};
     std::atomic<uint64_t> m_heard{0};
-    std::atomic<uint32_t> m_version{0};
-    /// Beginn, bis ihn der Vorzähler erreicht, sonst −1.
-    std::atomic<int> m_early{-1};
-    /// Steps of the fade still open, owned by the audio thread.
-    uint32_t m_level = 0;
-    bool m_running = false;
+    std::atomic<bool> m_begun{false};
+    /// Hosttakte je Frame.
+    double m_ticks = 0;
+
+    // Aufträge, bewacht von m_guard:
+    std::mutex m_guard;
+    std::condition_variable m_wake, m_rest;
+    VelinOrder* m_order = nullptr;
+    int m_orderSlot = 0;
+    uint32_t m_orderLimit = 0;
+    bool m_halt = false, m_quit = false;
+    std::thread m_thread;
 };

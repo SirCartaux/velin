@@ -1067,6 +1067,10 @@ Bisher waren Schrägstriche immer stumm. Auf Wunsch greifen sie nun den Akkord, 
 
 Die Schreibweise der Akkordsymbole gehört zum Stil der Partitur und gilt auch in Auszügen. Gespeichert bleibt immer die Eingabe. Die zuletzt gewählte Schreibweise merkt sich die App für neue Stücke und für Stücke, die ihr erstes Symbol bekommen. Zeichen wie das Dreieck stammen aus Bravura.
 
+## DEC-0128: Das Fenster wartet nie auf den Ton
+
+Jeder angeklickte Ton hielt bisher das Audiogerät an, las Klänge, bereitete Noten vor und startete das Gerät neu, alles im Fenster. Jetzt stellt das Fenster nur einen Auftrag (`velin_order_new`), ein eigener Thread führt ihn aus, und der neueste Auftrag gilt. Das Gerät bleibt nach dem letzten Ton acht Sekunden offen, Spieler lösen sich mit einer Blende von 5 ms ab. Nur wenn fremde AU-Instrumente geladen sind, wartet das Fenster weiter auf das Ende der Wiedergabe, bevor es sie ändert. Vorhören beantwortet der Kern ohne Partitur. Die Notenseite malt nur Geändertes und verteilt es auf mehrere Threads, der Fenstertest `repaintsOnlyChanges` vergleicht jedes Teilbild mit einem ganz neuen.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

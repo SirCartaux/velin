@@ -746,6 +746,7 @@ impl Editor {
             | Request::Template { .. }
             | Request::Templates { .. }
             | Request::Transport(_)
+            | Request::Audition { .. }
             | Request::Press { .. }
             | Request::Import { .. }
             | Request::Wishes { .. }
@@ -1112,9 +1113,6 @@ impl Editor {
             Request::Strike(strike) => notes::strike(&mut self.session, &strike)?,
             Request::Kit(change) => kit::change(&mut self.session, change)?,
             Request::Enter(enter) => notes::enter(&mut self.session, &enter)?,
-            Request::Audition { midi } => {
-                self.audition.replace(midi);
-            }
             Request::Pickup { text } => bars::pickup(&mut self.session, &text)?,
             Request::Lasting { bar, text } => self.lasting(bar, &text)?,
             Request::Splitbar { slot } => self.split_bar(slot)?,
@@ -1303,6 +1301,11 @@ impl Editor {
                 self.transport = transport;
                 Value::Null
             }
+            // Vorhören ändert nichts, die Antwort bleibt klein.
+            Request::Audition { midi } => {
+                self.audition.replace(midi);
+                json!({"quiet": true})
+            }
             Request::Instruments => ensemble::list(self.session.document(), &self.lens),
             Request::Symbols => symbols::list(),
             Request::Brf(wish) => self.brf(&wish)?,
@@ -1429,7 +1432,104 @@ pub(crate) struct Guests {
     pub instruments: Vec<(u16, Box<dyn velin_audio::Instrument>)>,
     pub effects: Vec<velin_audio::Placed>,
 }
+/// Alles, was ein Spieler braucht, unabhängig vom weiteren Schreiben. Den
+/// Auftrag zu stellen kostet fast nichts, `player` darf auf einem anderen
+/// Thread laufen und dort auch auf Klänge warten.
+pub(crate) struct Order {
+    document: velin_document::DocumentSnapshot,
+    start: usize,
+    speed: f64,
+    /// Zeile, aus der nur ein Einsatz klingt.
+    preview: Option<usize>,
+    keys: Vec<u8>,
+    transport: Transport,
+    linear: bool,
+    export: bool,
+    desk: Arc<velin_audio::Desk>,
+    bank: Option<Arc<velin_audio::Bank>>,
+    fonts: Vec<(u16, Arc<velin_audio::Bank>)>,
+    recorded: bool,
+}
+impl Order {
+    pub(crate) fn player(self, guests: Guests) -> Option<velin_audio::Player> {
+        let sounding = repeats::resolve(self.document.document()).ok()?;
+        let score = sounding.scores.first()?;
+        let (start, speed) = (self.start, self.speed);
+        let recorded = self.transport.recorded();
+        let timeline = if let Some(staff) = self.preview.filter(|_| !self.keys.is_empty()) {
+            velin_playback::Timeline::strike(score, staff, start, &self.keys)
+        } else if self.preview.is_some() {
+            velin_playback::Timeline::piano(score, start, speed, self.preview)
+        } else if recorded.is_some() && !self.export {
+            self.transport.along(score, start, speed)
+        } else {
+            let options = self.transport.options(self.linear, self.export);
+            velin_playback::Timeline::play(score, start, speed, options)
+        };
+        let timeline = timeline.ok()?;
+        let programs = score.instruments.iter().map(banks::program).collect();
+        let mut seats = Vec::new();
+        if self.recorded {
+            // Zum Vorhören genügt das eine Instrument.
+            let only = self.preview.map(|staff| {
+                let ends = score.instruments.iter().scan(0, |end, part| {
+                    *end += part.staves.len();
+                    Some(*end)
+                });
+                ends.take_while(|end| *end <= staff).count()
+            });
+            seats = sounds::seats(score, only);
+            seats.retain(|s| self.fonts.iter().all(|f| f.0 != s.channel));
+        }
+        let sounds = velin_audio::Sounds {
+            bank: self.bank,
+            fonts: self.fonts,
+            seats,
+            programs,
+            guests: guests.instruments,
+            effects: guests.effects,
+            tuning: mixer::offsets(sounding.mixer.tuning),
+        };
+        Some(velin_audio::Player::with(timeline, self.desk, sounds))
+    }
+}
 impl Editor {
+    pub(crate) fn order(
+        &self,
+        start: usize,
+        speed: f64,
+        preview: Option<usize>,
+        export: bool,
+    ) -> Option<Order> {
+        let recorded = self.transport.recorded();
+        let mut document = self.session.snapshot();
+        if let Some(lane) = recorded.filter(|_| preview.is_none() && !export) {
+            let own = self.backing(lane).ok()?;
+            document =
+                velin_document::DocumentSnapshot::from_document(self.session.revision(), own);
+        }
+        let shown = self.lens.staves(document.document().scores.first()?);
+        // Eine Ausgabe behält ihre Werte, das Hören folgt den Reglern.
+        let desk = Arc::new(self.desk().ok()?);
+        if !export {
+            self.desk.replace(desk.clone());
+        }
+        Some(Order {
+            start,
+            speed,
+            preview: preview.and_then(|staff| shown.get(staff).copied()),
+            keys: self.audition.take(),
+            transport: self.transport,
+            linear: self.linear,
+            export,
+            desk,
+            bank: self.bank.clone(),
+            fonts: self.banks(document.document()).0,
+            recorded: self.recorded,
+            document,
+        })
+    }
+    #[cfg(test)]
     pub(crate) fn player(
         &self,
         start: usize,
@@ -1438,53 +1538,7 @@ impl Editor {
         export: bool,
         guests: Guests,
     ) -> Option<velin_audio::Player> {
-        let recorded = self
-            .transport
-            .recorded()
-            .filter(|_| preview.is_none() && !export);
-        let sounding = match recorded {
-            Some(lane) => std::borrow::Cow::Owned(self.backing(lane).ok()?),
-            None => std::borrow::Cow::Borrowed(self.session.document()),
-        };
-        let sounding = repeats::resolve(&sounding).ok()?;
-        let score = sounding.scores.first()?;
-        let shown = self.lens.staves(score);
-        let preview = preview.and_then(|staff| shown.get(staff).copied());
-        let keys = self.audition.take();
-        let timeline = if let Some(staff) = preview.filter(|_| !keys.is_empty()) {
-            velin_playback::Timeline::strike(score, staff, start, &keys)
-        } else if preview.is_some() {
-            velin_playback::Timeline::piano(score, start, speed, preview)
-        } else if recorded.is_some() {
-            self.along(score, start, speed)
-        } else {
-            let options = self.transport.options(self.linear, export);
-            velin_playback::Timeline::play(score, start, speed, options)
-        };
-        // Eine Ausgabe behält ihre Werte, das Hören folgt den Reglern.
-        let desk = Arc::new(self.desk().ok()?);
-        if !export {
-            self.desk.replace(desk.clone());
-        }
-        let programs = score.instruments.iter();
-        let programs = programs.map(banks::program);
-        let fonts = self.banks(&sounding).0;
-        let mut seats = if self.recorded {
-            sounds::seats(score)
-        } else {
-            Vec::new()
-        };
-        seats.retain(|s| fonts.iter().all(|f| f.0 != s.channel));
-        let sounds = velin_audio::Sounds {
-            bank: self.bank.clone(),
-            fonts,
-            seats,
-            programs: programs.collect(),
-            guests: guests.instruments,
-            effects: guests.effects,
-            tuning: mixer::offsets(sounding.mixer.tuning),
-        };
-        Some(velin_audio::Player::with(timeline.ok()?, desk, sounds))
+        self.order(start, speed, preview, export)?.player(guests)
     }
 }
 

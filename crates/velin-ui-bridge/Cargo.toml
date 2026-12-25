@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 velin-model.workspace = true
 velin-command.workspace = true
+velin-document.workspace = true
 velin-notation.workspace = true
 velin-instruments.workspace = true
 velin-accessibility.workspace = true

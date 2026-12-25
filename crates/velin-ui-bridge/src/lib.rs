@@ -225,17 +225,25 @@ pub unsafe extern "C" fn velin_editor_request(
 /// Detached audio timeline. No document or GUI references.
 pub struct VelinPlayer(velin_audio::Player);
 
-/// Prepare a timeline on the control thread.
+/// Everything a player needs, independent of later edits.
+pub struct VelinOrder(editor::Order, editor::Guests);
+// Ein Auftrag wandert auf den Thread, der ihn ausführt.
+const _: fn() = || {
+    fn movable<T: Send>() {}
+    movable::<VelinOrder>();
+};
+
+/// Take down what to play. Returns at once, even for a long score.
 ///
 /// # Safety
 /// The editor must be a live handle with no concurrent mutations.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn velin_player_new(
+pub unsafe extern "C" fn velin_order_new(
     editor: *const VelinEditor,
     start: u32,
     speed: f64,
     preview: i32,
-) -> *mut VelinPlayer {
+) -> *mut VelinOrder {
     if editor.is_null() || preview < -2 {
         return std::ptr::null_mut();
     }
@@ -254,20 +262,57 @@ pub unsafe extern "C" fn velin_player_new(
             instruments: guests.collect(),
             effects: effects.collect(),
         };
-        editor
+        let staff = usize::try_from(preview).ok();
+        let order = editor
             .0
-            .player(
-                start as usize,
-                speed,
-                usize::try_from(preview).ok(),
-                preview == -2,
-                guests,
-            )
-            .map(|p| Box::into_raw(Box::new(VelinPlayer(p))))
+            .order(start as usize, speed, staff, preview == -2)?;
+        Some(Box::into_raw(Box::new(VelinOrder(order, guests))))
     }))
     .ok()
     .flatten()
     .unwrap_or(std::ptr::null_mut())
+}
+/// Prepare the timeline and read its sounds, which may take a while. Consumes
+/// the order and returns null if nothing sounds.
+///
+/// # Safety
+/// Pass null or an owned order once, on any thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_order_play(order: *mut VelinOrder) -> *mut VelinPlayer {
+    if order.is_null() {
+        return std::ptr::null_mut();
+    }
+    let order = unsafe { Box::from_raw(order) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let player = order.0.player(order.1)?;
+        Some(Box::into_raw(Box::new(VelinPlayer(player))))
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(std::ptr::null_mut())
+}
+/// Drop an order that is no longer wanted.
+///
+/// # Safety
+/// Pass null or an owned order once.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_order_free(order: *mut VelinOrder) {
+    if !order.is_null() {
+        drop(unsafe { Box::from_raw(order) });
+    }
+}
+/// Prepare a timeline on the control thread.
+///
+/// # Safety
+/// The editor must be a live handle with no concurrent mutations.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_player_new(
+    editor: *const VelinEditor,
+    start: u32,
+    speed: f64,
+    preview: i32,
+) -> *mut VelinPlayer {
+    unsafe { velin_order_play(velin_order_new(editor, start, speed, preview)) }
 }
 /// Frame count remaining.
 ///

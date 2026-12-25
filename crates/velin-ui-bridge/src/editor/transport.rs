@@ -36,6 +36,22 @@ impl Transport {
             blank: false,
         }
     }
+    /// Klick und Begleitung einer Aufnahme: jeder Takt einmal, bis zum Ende.
+    pub fn along(
+        self,
+        score: &velin_model::Score,
+        start: usize,
+        speed: f64,
+    ) -> Result<velin_playback::Timeline, &'static str> {
+        let end = super::TickGrid::new(score).map(|g| g.end())?;
+        let options = Options {
+            stop: Some(end),
+            cycle: false,
+            blank: true,
+            ..self.options(true, false)
+        };
+        velin_playback::Timeline::play(score, start, speed, options)
+    }
 }
 impl super::Editor {
     /// Stelle einer Zeit von außen, gerundet auf Zweiunddreißigstel. Viele
