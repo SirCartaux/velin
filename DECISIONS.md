@@ -874,6 +874,13 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Die Auswahl überlebt den Wechsel zwischen Auswahl und Schreiben (`keepChoice`). Beim Schreiben wirken Pfeile, Zeichen und Löschen auf sie, Buchstaben schreiben ab dem Cursor und lösen sie. Nach dem Schreiben ist die letzte Note gewählt. Deshalb versetzen ↑ und ↓ dann diese Note, die Zeile wechseln ⇧⌘↑ und ⇧⌘↓.
 - ⇧-Klick im selben Akkord wählt einen Bereich von Tönen, ⌥-Klick einzelne. Der Anker ist der zuletzt einzeln geklickte Ton. Neben Akkordtönen schaltet ⌥-Klick wie bisher durch übereinanderliegende Zeichen.
 
+## DEC-0104 · Gesangstext aus MIDI und KAR
+
+- `velin-midi` liest Textereignisse und gewinnt daraus Silben (`karaoke.rs`). Liedtextereignisse gehen vor. Freier Text zählt nur, wenn die Datei die Kopfzeilen des Karaokeformats (`@…`) trägt, sonst wären Bemerkungen plötzlich Gesang.
+- Leerraum, Schrägstrich und Zeilenwechsel trennen Wörter. Fehlt all das in der Datei, trennt nur der Strich die Silben eines Worts.
+- Der Text gehört zu der Stimme, deren Einsätze am besten zu ihm passen, gemessen an gemeinsamen Einsätzen im Verhältnis zu allen Silben und Tönen. Steht er in der Spur eines Instruments, bleibt er dort. Eine Silbe darf höchstens eine Sechzehntel neben ihrem Ton liegen, andere nennt der Bericht.
+- Die Kopfzeilen `@T` werden Titel und Urheber. Zeilen und Strophen der Karaokeanzeige bleiben nicht erhalten.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

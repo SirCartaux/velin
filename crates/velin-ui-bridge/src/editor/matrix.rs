@@ -5200,6 +5200,97 @@ fn ms197_a_prebend_starts_above() {
         .collect();
     assert_eq!((bends[0], bends.last()), (1365, Some(&0)));
 }
+/// MS-294: Silben einer KAR-Datei stehen unter der Melodie, nicht unter der Begleitung.
+#[test]
+fn ms294_karaoke_syllables_find_their_notes() {
+    use velin_midi::{File, Message, Track};
+    let q = 480;
+    let text = |time: u64, text: &str| (time, Message::Text(false, text.into()));
+    let head: Track = vec![text(0, "@KMIDI KARAOKE FILE")];
+    let words: Track = vec![
+        text(0, "@LDE"),
+        text(0, "@TAm See"),
+        text(0, "@TA. Bach"),
+        text(0, "\\Mor"),
+        text(q + 7, "gen"),
+        text(2 * q, " licht"),
+        text(4 * q, "/am"),
+        text(5 * q - 9, " See"),
+        text(30 * q, " fern"),
+    ];
+    let tones = |channel: u8, list: &[(u64, u64, u8)]| -> Track {
+        let all = list.iter().flat_map(|(from, to, pitch)| {
+            [
+                (*from, Message::Note(channel, *pitch, 80)),
+                (*to, Message::Note(channel, *pitch, 0)),
+            ]
+        });
+        let mut all: Vec<_> = all.collect();
+        all.sort_by_key(|e| e.0);
+        all
+    };
+    // „licht“ wird über zwei Töne gehalten, die Begleitung spielt Achtel.
+    let melody = tones(
+        3,
+        &[
+            (0, q, 72),
+            (q, 2 * q, 74),
+            (2 * q, 3 * q, 76),
+            (3 * q, 4 * q, 74),
+            (4 * q, 5 * q, 72),
+            (5 * q, 8 * q, 71),
+        ],
+    );
+    let eighths: Vec<_> = (0..16)
+        .map(|i| (i * q / 2, (i + 1) * q / 2, 48 + (i % 3) as u8))
+        .collect();
+    let file = File {
+        division: 480,
+        tracks: vec![head, words, tones(0, &eighths), melody],
+    };
+    let path = std::env::temp_dir().join(format!("{}.kar", id().unwrap()));
+    std::fs::write(&path, file.write()).unwrap();
+    let (mut e, report) = foreign(&path, musicxml::Take::default()).unwrap();
+    let view = ok(&mut e, json!({"op":"state"}));
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(
+        (&view["title"], &view["author"]),
+        (&json!("Am See"), &json!("A. Bach"))
+    );
+    assert_eq!(report, ["Silben ohne passenden Ton: 1"]);
+    let score = &e.session.document().scores[0];
+    let grid = TickGrid::new(score).unwrap();
+    let mut found = Vec::new();
+    // Das Klavier der Begleitung belegt die Zeilen 0 und 1.
+    for staff in 0..3 {
+        for (bar, measure) in score.staff_at(staff).unwrap().measures.iter().enumerate() {
+            for event in measure.voices.voices.iter().flatten() {
+                for mark in &score.marks {
+                    let own = mark.anchor
+                        == MarkAnchor::Event {
+                            event_id: event.id(),
+                        };
+                    if let (true, MarkParameters::Lyric(s)) = (own, &mark.parameters) {
+                        let at = grid.bounds()[bar] + TickGrid::ticks(event.offset).unwrap();
+                        found.push((staff, at / Q, s.text.clone(), s.hyphen, s.extend));
+                    }
+                }
+            }
+        }
+    }
+    found.sort();
+    let expected = [
+        (2, 0, "Mor", true, false),
+        (2, 1, "gen", false, false),
+        (2, 2, "licht", false, true),
+        (2, 4, "am", false, false),
+        (2, 5, "See", false, false),
+    ];
+    assert_eq!(
+        found,
+        expected.map(|f| (f.0, f.1, f.2.to_owned(), f.3, f.4))
+    );
+}
 /// MS-198: Der Hebel senkt den Ton und gibt ihn wieder frei.
 #[test]
 fn ms198_a_dive_returns() {

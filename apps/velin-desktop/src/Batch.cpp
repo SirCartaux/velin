@@ -269,7 +269,7 @@ bool Batch::wanted(const QStringList& arguments) {
 int Batch::run(const QStringList& arguments, QTextStream& out, QTextStream& err) {
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral(
-        "Vélin ohne Fenster. Eingaben: .velin, .musicxml, .mxl, .mscz, .mscx und .mid.\n"
+        "Vélin ohne Fenster. Eingaben: .velin, .musicxml, .mxl, .mscz, .mscx, .mid und .kar.\n"
         "Ausgaben: .pdf, .svg, .png, .musicxml, .mxl, .mscz, .mscx, .mid, .velin, .wav, .flac und "
         ".m4a."));
     const auto value = [](const char* name, const char* help, const char* kind) {

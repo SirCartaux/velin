@@ -3,7 +3,7 @@
 use super::musicxml::Out;
 use super::*;
 use std::collections::BTreeMap;
-use velin_midi::{File, Message, Track};
+use velin_midi::{File, Message, Song, Track};
 use velin_playback::{RATE, Timeline};
 
 /// Schritte je Viertel, je Sechzehntel und je Schritt einer Triole.
@@ -46,6 +46,13 @@ struct Chord {
     start: usize,
     end: usize,
     pitches: Vec<u8>,
+    word: Option<Word>,
+}
+/// Silbe am Beginn eines Akkords.
+struct Word {
+    text: String,
+    hyphen: bool,
+    extend: bool,
 }
 struct Bar {
     start: usize,
@@ -128,6 +135,10 @@ pub(super) fn import(file: &File, name: &str) -> Result<(Editor, Vec<String>)> {
     if takes.is_empty() {
         return Err("Die MIDI-Datei enthält keine Töne mit Tonhöhe.".into());
     }
+    let song = Song::of(file);
+    if let Some(own) = &song.title {
+        title.clone_from(own);
+    }
     let bars = bars(&meters, &keys, (end - 0.5).ceil().max(1.) as usize)?;
     let mut out = Out::new();
     out.within("score-partwise version=\"4.0\"", |out| {
@@ -135,7 +146,13 @@ pub(super) fn import(file: &File, name: &str) -> Result<(Editor, Vec<String>)> {
             out.leaf("work-title", title);
             Ok(())
         })?;
-        let mut parts = Vec::new();
+        if let Some(author) = &song.author {
+            out.within("identification", |out| {
+                out.leaf("creator type=\"composer\"", author);
+                Ok(())
+            })?;
+        }
+        let mut parts: Vec<Part> = Vec::new();
         out.within("part-list", |out| {
             for (i, take) in takes.values().enumerate() {
                 let part = Part::new(take, &bars, &mut report);
@@ -153,6 +170,8 @@ pub(super) fn import(file: &File, name: &str) -> Result<(Editor, Vec<String>)> {
             }
             Ok(())
         })?;
+        let tracks: Vec<_> = takes.keys().map(|k| k.0).collect();
+        sing(&mut parts, &tracks, &song, scale, &mut report);
         for (i, part) in parts.iter().enumerate() {
             let tempi = if i == 0 {
                 tempi.clone()
@@ -169,6 +188,79 @@ pub(super) fn import(file: &File, name: &str) -> Result<(Editor, Vec<String>)> {
     let (editor, mut lines) = musicxml::import(&root)?;
     lines.extend(report.iter().map(|(what, n)| format!("{what}: {n}")));
     Ok((editor, lines))
+}
+/// Gibt den Gesangstext der Stimme, deren Einsätze am besten zu ihm passen.
+fn sing(
+    parts: &mut [Part],
+    tracks: &[usize],
+    song: &Song,
+    scale: f64,
+    report: &mut BTreeMap<&str, usize>,
+) {
+    let times: Vec<_> = song.words.iter().map(|w| w.time as f64 * scale).collect();
+    // Der nächste Einsatz, höchstens eine Sechzehntel entfernt.
+    let near = |line: &[Chord], time: f64| {
+        let after = line.partition_point(|c| (c.start as f64) < time);
+        let own = after.saturating_sub(1)..(after + 1).min(line.len());
+        let away = |i: &usize| (line[*i].start as f64 - time).abs();
+        own.min_by(|a, b| away(a).total_cmp(&away(b)))
+            .filter(|i| away(i) <= STEP as f64)
+    };
+    // Steht der Text in der Spur eines Instruments, gehört er dorthin.
+    let home = tracks.contains(&song.track);
+    let mut best: Option<(f64, [usize; 3])> = None;
+    for (p, part) in parts.iter().enumerate() {
+        if part.drums() || home && tracks[p] != song.track {
+            continue;
+        }
+        for (s, voices) in part.voices.iter().enumerate() {
+            for (v, line) in voices.iter().enumerate() {
+                let mut hits: Vec<_> = times.iter().filter_map(|t| near(line, *t)).collect();
+                hits.dedup();
+                let fit = 2. * hits.len() as f64 / (times.len() + line.len()).max(1) as f64;
+                if fit > best.map_or(0., |b| b.0) {
+                    best = Some((fit, [p, s, v]));
+                }
+            }
+        }
+    }
+    let mut lost = song.words.len();
+    if let Some((_, [p, s, v])) = best {
+        let line = &mut parts[p].voices[s][v];
+        for (word, time) in song.words.iter().zip(&times) {
+            let Some(at) = near(line, *time) else {
+                continue;
+            };
+            lost -= 1;
+            match &mut line[at].word {
+                // Zwei Silben auf einem Ton stehen zusammen darunter.
+                Some(own) => {
+                    if !own.hyphen {
+                        own.text.push('\u{a0}');
+                    }
+                    own.text.push_str(&word.text);
+                    own.hyphen = word.hyphen;
+                }
+                own => {
+                    *own = Some(Word {
+                        text: word.text.clone(),
+                        hyphen: word.hyphen,
+                        extend: false,
+                    });
+                }
+            }
+        }
+        // Folgen ohne Lücke Töne ohne Silbe, wird die letzte gehalten.
+        for i in 1..line.len() {
+            let held = line[i].word.is_none() && line[i].start == line[i - 1].end;
+            if let Some(word) = line[i - 1].word.as_mut().filter(|w| held && !w.hyphen) {
+                word.extend = true;
+            }
+        }
+    }
+    if lost > 0 {
+        *report.entry("Silben ohne passenden Ton").or_default() += lost;
+    }
 }
 fn bars(
     meters: &BTreeMap<usize, (u8, u8)>,
@@ -295,6 +387,7 @@ impl Part {
                     start,
                     end,
                     pitches,
+                    word: None,
                 });
             }
             voices
@@ -354,6 +447,7 @@ impl Part {
                         start,
                         end,
                         pitches,
+                        word: None,
                     }
                 });
             chords.collect()
@@ -537,7 +631,19 @@ impl Part {
                     .map(|t| t.1)
                     .collect();
                 let link = self.drums().then_some(*pitch);
-                self.tail(out, to - from, triplet, (staff, voice), &ties, link)
+                self.tail(out, to - from, triplet, (staff, voice), &ties, link)?;
+                let word = chord.word.as_ref();
+                let Some(word) = word.filter(|_| i == 0 && from == chord.start) else {
+                    return Ok(());
+                };
+                out.within("lyric", |out| {
+                    out.leaf("syllabic", if word.hyphen { "begin" } else { "single" });
+                    out.leaf("text", &word.text);
+                    if word.extend {
+                        out.line("<extend/>");
+                    }
+                    Ok(())
+                })
             })?;
         }
         Ok(())

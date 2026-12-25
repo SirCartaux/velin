@@ -2568,7 +2568,8 @@ impl Out {
         self.0.push('\n');
     }
     pub(super) fn leaf(&mut self, name: &str, value: impl std::fmt::Display) {
-        self.line(&format!("<{name}>{}</{name}>", escape(&value.to_string())));
+        let end = name.split(' ').next().unwrap_or(name);
+        self.line(&format!("<{name}>{}</{end}>", escape(&value.to_string())));
     }
     pub(super) fn within(
         &mut self,

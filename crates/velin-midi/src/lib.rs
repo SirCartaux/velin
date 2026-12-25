@@ -8,6 +8,9 @@
 
 #![forbid(unsafe_code)]
 
+mod karaoke;
+pub use karaoke::{Song, Sung};
+
 /// Ein Ereignis mit seiner Bedeutung.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Message {
@@ -27,6 +30,8 @@ pub enum Message {
     Key(i8, bool),
     /// Name der Spur.
     Name(String),
+    /// Text und ob er gesungen wird, sonst ist es eine Bemerkung.
+    Text(bool, String),
 }
 /// Ereignisse mit ihrer Zeit in Schritten seit Beginn.
 pub type Track = Vec<(u64, Message)>;
@@ -66,6 +71,13 @@ impl<'a> Reader<'a> {
         Err(BROKEN)
     }
 }
+fn readable(text: &[u8]) -> String {
+    match std::str::from_utf8(text) {
+        Ok(text) => text.into(),
+        // Ältere Programme schreiben ISO 8859-1.
+        Err(_) => text.iter().map(|b| char::from(*b)).collect(),
+    }
+}
 fn track(data: &[u8]) -> Result<Track, &'static str> {
     let mut data = Reader(data);
     let mut track = Track::new();
@@ -90,11 +102,9 @@ fn track(data: &[u8]) -> Result<Track, &'static str> {
                 let size = data.variable()?;
                 match (name, data.take(size)?) {
                     (0x2F, _) => break,
-                    (0x03, text) => Some(Message::Name(match std::str::from_utf8(text) {
-                        Ok(text) => text.into(),
-                        // Ältere Programme schreiben ISO 8859-1.
-                        Err(_) => text.iter().map(|b| char::from(*b)).collect(),
-                    })),
+                    (0x01, text) => Some(Message::Text(false, readable(text))),
+                    (0x05, text) => Some(Message::Text(true, readable(text))),
+                    (0x03, text) => Some(Message::Name(readable(text))),
                     (0x51, &[a, b, c]) => Some(Message::Tempo(u32::from_be_bytes([0, a, b, c]))),
                     (0x58, &[count, unit, ..]) if count > 0 && unit < 7 => {
                         Some(Message::Meter(count, 1 << unit))
@@ -208,8 +218,12 @@ impl File {
                     Message::Key(fifths, minor) => {
                         own.extend([0xFF, 0x59, 2, fifths.to_be_bytes()[0], u8::from(*minor)]);
                     }
-                    Message::Name(name) => {
-                        own.extend([0xFF, 0x03]);
+                    Message::Name(name) | Message::Text(_, name) => {
+                        let kind = match message {
+                            Message::Text(sung, _) => 1 + 4 * u8::from(*sung),
+                            _ => 3,
+                        };
+                        own.extend([0xFF, kind]);
                         variable(&mut own, name.len() as u64);
                         own.extend(name.as_bytes());
                     }
@@ -249,6 +263,8 @@ mod tests {
                 ],
                 vec![
                     (0, Message::Name("Flöte".into())),
+                    (0, Message::Text(true, "Licht".into())),
+                    (0, Message::Text(false, "Notiz".into())),
                     (0, Message::Program(3, 73)),
                     (0, Message::Control(3, 10, 64)),
                     (127, Message::Note(3, 60, 80)),

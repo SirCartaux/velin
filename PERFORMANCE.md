@@ -198,5 +198,7 @@ macOS arm64, Release, 256 volle Takte, eine Noteneingabe bis zum fertigen Fenste
 | `adf21f7` | 14,3 / 16,4 / 17,5 | 26,7 / 29,7 / 29,9 |
 | `65cec23` | 11,7 / 14,0 / 14,4 | 22,7 / 25,4 / 26,2 |
 | `65cec23` mit 1000 Takten | 19,4 / 22,8 / 22,9 | 40,6 / 51,6 / 53,4 |
+| `27a65c7` | 11,9 / 14,2 / 15,6 | 22,7 / 24,4 / 30,2 |
+| `27a65c7` mit 1000 Takten | 18,9 / 22,4 / 22,5 | 39,3 / 45,8 / 52,6 |
 
 Die Verlangsamung bis `d59ed7e` lag im Kern: Modellprüfung mit langsamer Streufunktion, neuer Platzbedarf für jeden Takt und der Text jedes Einsatzes. `39a56e0` merkt sich den Bedarf unveränderter Takte, streut Kennungen kürzer und schreibt die Texte direkt. Je Stand eine Messreihe, der größte Wert schwankt zwischen Läufen um mehrere Millisekunden.

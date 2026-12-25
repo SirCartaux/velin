@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0104 · KAR:** Der MIDI-Import übernimmt Gesangstext als Silben, auch aus `.kar`. Erkennung in `velin-midi/src/karaoke.rs`, Zuordnung in `editor/midi.rs` (`sing`).
 - **0103 · Rand, Dauer, Akkordtöne:** `Lead.{h,cpp}` zeigt Schlüssel, Taktart und Namen am linken Rand. Längere Werte überschreiben, was im Weg steht. ⇧- und ⌥-Klick wählen Töne im Akkord.
 - **0102 · Bild, Griffe, Zeichen kopieren, Video:** Das Bild springt beim Start der Wiedergabe nicht mehr weg. Pedal und Linien haben Griffe, jedes Zeichen lässt sich kopieren (`loan.rs`), ⌘↑/⌘↓ versetzt um Oktaven. MP4-Export in `Film.{h,cpp,mm}`, Prüfung mit `tests/film_reader.mm`.
 - **0101 · Klang, Auswahl, Name:** Noten klingen beim Anklicken, gleiche Töne bleiben einzeln gewählt, bis zu 1000 Takte. Die App heißt `Vélin.app` und hat ein Symbol (`resources/icon/`). Ein älteres `velin-desktop.app` im Bauordner ist überholt.

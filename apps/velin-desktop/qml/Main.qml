@@ -2066,7 +2066,7 @@ Window {
 
     FileDialog {
         id: openDialog
-        nameFilters: ["Noten (*.velin *.musicxml *.xml *.mxl *.mscz *.mscx *.mid *.midi)"]
+        nameFilters: ["Noten (*.velin *.musicxml *.xml *.mxl *.mscz *.mscx *.mid *.midi *.kar)"]
         onAccepted: root.openFile(velinBridge.localPath(selectedFile))
     }
     // Offener Projektordner, zum Beispiel für eine Versionsverwaltung.
