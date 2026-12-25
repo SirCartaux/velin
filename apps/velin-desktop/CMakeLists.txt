@@ -63,12 +63,16 @@ target_link_libraries(velin_desktop
 )
 velin_enable_warnings(velin_desktop)
 set_target_properties(velin_desktop PROPERTIES
-    OUTPUT_NAME "velin-desktop"
+    OUTPUT_NAME "Vélin"
 )
 if(APPLE)
+    set(VELIN_ICON "${PROJECT_SOURCE_DIR}/resources/icon/velin.icns")
+    target_sources(velin_desktop PRIVATE "${VELIN_ICON}")
+    set_source_files_properties("${VELIN_ICON}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     set_target_properties(velin_desktop PROPERTIES
         MACOSX_BUNDLE TRUE
-        MACOSX_BUNDLE_BUNDLE_NAME "Velin"
+        MACOSX_BUNDLE_BUNDLE_NAME "Vélin"
+        MACOSX_BUNDLE_ICON_FILE "velin"
         MACOSX_BUNDLE_GUI_IDENTIFIER "org.velin.desktop"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"

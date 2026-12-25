@@ -158,7 +158,7 @@ pub(super) fn compose(
     profiles: &[String],
 ) -> Result<Document> {
     if !(1..=MAX_BARS).contains(&count) {
-        return Err("Wähle zwischen 1 und 256 Takten.".into());
+        return Err(format!("Wähle zwischen 1 und {MAX_BARS} Takten.").into());
     }
     if profiles.is_empty() {
         return Err("Wähle mindestens ein Instrument.".into());

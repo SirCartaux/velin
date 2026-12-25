@@ -1351,9 +1351,9 @@ void ScorePage::choose(const QVariantList& notes, const QStringList& parts, QPoi
     m_choice.clear();
     for (const auto& item : notes) {
         const auto own = item.toList();
-        if (own.size() == 5)
+        if (own.size() == 6)
             m_choice.append({own.at(0).toInt(), own.at(1).toInt(), own.at(2).toInt(),
-                             own.at(3).toInt(), own.at(4).toInt()});
+                             own.at(3).toInt(), own.at(4).toInt(), own.at(5).toInt()});
     }
     m_chosenParts = parts;
     m_drag = by;
@@ -1430,12 +1430,15 @@ void ScorePage::outline(QPainterPath& path, const QJsonObject& plan, const Choic
     const QJsonArray lists[] = {
         plan[QStringLiteral("glyphs")].toArray(), plan[QStringLiteral("lines")].toArray(),
         plan[QStringLiteral("tinted")].toArray(), plan[QStringLiteral("numbers")].toArray()};
+    int equal = 0;
     for (const auto& item : plan[QStringLiteral("own")].toArray()) {
         const auto own = item.toArray();
         const int slot = start + own.at(0).toInt();
         if (slot < choice.from || slot >= choice.to ||
             (choice.voice >= 0 && own.at(1).toInt() != choice.voice) ||
             (choice.step != 127 && own.at(2).toInt() != choice.step))
+            continue;
+        if (choice.rank >= 0 && equal++ != choice.rank)
             continue;
         const auto kind = own.at(3).toInt();
         if (kind < 0 || kind > 3)

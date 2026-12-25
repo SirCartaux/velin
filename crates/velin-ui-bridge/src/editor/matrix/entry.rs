@@ -118,6 +118,52 @@ fn a_dragged_note_is_one_step() {
     let other = json!({"op":"live","change":{"op":"undo"}});
     assert!(!e.request(other.to_string().as_bytes())["error"].is_null());
 }
+/// Ein Ton behält auf seinem Weg durch einen gleichen seinen Platz im Akkord.
+#[test]
+fn a_note_passes_an_equal_one() {
+    let mut e = new(1, "4/4", &["piano"]);
+    put(&mut e, 0, 0, 0, -2);
+    put(&mut e, 0, 0, 2, -2);
+    let heights = |e: &mut Editor| events(e, 0)[0].2.clone();
+    let start = heights(&mut e);
+    let own = start.iter().position(|p| *p == 2).unwrap();
+    let mut pitch = 2;
+    for (steps, wanted) in [(-1, 1), (-1, 0), (-1, -1), (1, 0), (1, 1)] {
+        ok(
+            &mut e,
+            json!({"op":"nudge","staff":0,"slot":0,"last":0,"pitch":pitch,"head":own,"steps":steps,"down":steps < 0}),
+        );
+        pitch = wanted;
+        let now = heights(&mut e);
+        assert_eq!((now[own], now[1 - own]), (wanted, 0));
+    }
+    // Auch in Halbtönen, und entfernen lässt sich genau dieser Kopf.
+    for _ in 0..2 {
+        let before = heights(&mut e)[own];
+        ok(
+            &mut e,
+            json!({"op":"nudge","staff":0,"slot":0,"last":0,"pitch":before,"head":own,"down":true}),
+        );
+    }
+    assert_eq!(heights(&mut e), [0, 0]);
+    let ids = |e: &Editor| {
+        let bar = &e.session.document().scores[0]
+            .staves()
+            .next()
+            .unwrap()
+            .measures[0];
+        let velin_model::EventKind::Chord { heads } = &bar.voices.voices[0][0].kind else {
+            panic!()
+        };
+        heads.iter().map(|h| h.id()).collect::<Vec<_>>()
+    };
+    let before = ids(&e);
+    ok(
+        &mut e,
+        json!({"op":"erase","staff":0,"slot":0,"pitch":0,"head":1}),
+    );
+    assert_eq!(ids(&e), before[..1]);
+}
 /// Gleiche Töne stehen nebeneinander, jeder klingt und lässt sich einzeln
 /// bewegen oder entfernen.
 #[test]

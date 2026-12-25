@@ -232,6 +232,8 @@ class ScorePage final : public QQuickPaintedItem {
         int from;
         int to;
         int step;
+        /// Unter gleichen Köpfen nur dieser, sonst -1.
+        int rank;
     };
     QList<Choice> m_choice;
     void outline(QPainterPath& path, const QJsonObject& plan, const Choice& choice, int start,

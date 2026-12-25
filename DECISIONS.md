@@ -848,6 +848,13 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Eine Partitur hat jetzt bis zu 64 statt 16 Zeilen. Ab 17 Zeilen sinkt die übliche Notengröße im selben Verhältnis bis auf 50 %. Eine eigene Angabe geht vor.
 - Nicht übernommen und im Bericht genannt werden Griffbilder, eigene Auszüge, Texte und Bilder in Rahmen, kleine Noten und eigene Lagen einzelner Noten.
 
+## DEC-0101 · Klang beim Anklicken, ein Kopf unter gleichen, 1000 Takte, Name und Symbol
+
+- Ein Druck auf eine Note spielt sie sofort. In der laufenden Wiedergabe bleibt der Klick ein Sprung dorthin, in der Pause endet diese zuerst. Während einer Aufnahme bleibt es still.
+- Die Auswahl merkt sich im Akkord neben der Höhe den Platz des Kopfs (`headAt`). Die Befehle `nudge` und `erase` nehmen ihn als `head` an. Passt er nicht zur Höhe, gilt wie bisher der nächste Kopf. Vorher leuchteten auf gleicher Stufe beide, und beim Weiterschieben entschied der Zufall, welcher ging.
+- Ein Stück hat bis zu 1000 statt 256 Takte. Eine Eingabe bis zum fertigen Bild braucht dort im Klavierstück im Median 19 ms, im voll besetzten Quartett 41 ms (`PERFORMANCE.md`).
+- Die Anwendung heißt `Vélin.app`. Kennung und Ordner der Einstellungen bleiben, damit nichts verloren geht. Das Symbol entsteht mit `scripts/build-icon.sh` aus `resources/icon/velin.svg`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

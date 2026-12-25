@@ -22,7 +22,7 @@ printf '\n=== Release-Tests ===\n'
 ctest --preset macos-release --output-on-failure
 
 printf '\n=== Release-Artefakte ===\n'
-printf 'Qt-Quick-Anwendung: %s\n' "${VELIN_ROOT}/build/macos-release/apps/velin-desktop/velin-desktop.app"
+printf 'Qt-Quick-Anwendung: %s\n' "${VELIN_ROOT}/build/macos-release/apps/velin-desktop/Vélin.app"
 printf 'Rust-Brücke:        %s\n' "${VELIN_ROOT}/build/cargo/release/libvelin_ui_bridge.a"
 printf 'Fixture-Generator:  %s\n' "${VELIN_ROOT}/build/cargo/release/velin-fixturegen"
 printf 'Benchmark:          %s\n' "${VELIN_ROOT}/build/cargo/release/velin-bench"

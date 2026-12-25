@@ -45,7 +45,9 @@ int main(int argc, char* argv[]) {
     if (batch && !qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
         qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication application(argc, argv);
+    // Dieser Name bestimmt die Ordner für Einstellungen und Sicherungen.
     QCoreApplication::setApplicationName(QStringLiteral("Velin"));
+    QGuiApplication::setApplicationDisplayName(QStringLiteral("Vélin"));
     QCoreApplication::setOrganizationName(QStringLiteral("Velin"));
     QCoreApplication::setApplicationVersion(QString::fromUtf8(velin_core_version()));
 

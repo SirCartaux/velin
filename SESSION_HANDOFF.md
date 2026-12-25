@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- **0101 · Klang, Auswahl, Name:** Noten klingen beim Anklicken, gleiche Töne bleiben einzeln gewählt, bis zu 1000 Takte. Die App heißt `Vélin.app` und hat ein Symbol (`resources/icon/`). Ein älteres `velin-desktop.app` im Bauordner ist überholt.
 - **0100 · MuseScore und große Besetzungen:** `.mscz` und `.mscx` lesen und schreiben (`velin-format/src/muse.rs`, `editor/muse.rs`, `editor/muse/`), Rundweg mit installiertem MuseScore über `scripts/check-musescore.sh`. Die Bezugstücke `tests/fixtures/muse-*.mscx` hat MuseScore 4.7.8 aus eigenen Vorlagen geschrieben. Bis zu 64 Notenzeilen.
 - **0099 · SoundFonts:** SF2 und SF3 je Kanalzug (`velin-audio/src/font.rs`, `editor/banks.rs`), Auswahl im Mischer mit Suche und Dateien, Ersatzklang mit Hinweis. Die Probe `tests/fixtures/probe.sf2` schreibt `VELIN_WRITE_PROBE=1 cargo test -p velin-audio probe` neu. Der SF3-Test nutzt die Datei eines installierten MuseScore und entfällt ohne sie.
 - 0098: Tempoverläufe (`gradual.rs`, `tempo::gradual`, `clock::Ramp`), Rädchen auch für Tempo (`crown.pace`), Wiedergabewerte unter Eigenschaften (`Dose`).

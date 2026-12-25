@@ -116,6 +116,8 @@ class QtBridgeIntegrationTest final : public QObject {
     void recordsToTheClick();
     void recordsWithAPulse();
     void followsAsWished();
+    void soundsWhenPressed();
+    void keepsOneOfTwoEqualHeads();
     void writesMensurally();
     void turnsDynamics();
     void easesTempo();
@@ -7414,7 +7416,7 @@ void QtBridgeIntegrationTest::picksAndDragsHeads() {
     QCOMPARE(window->property("warning").toString(), QString());
     QCOMPARE(pitches(0), QStringLiteral("0:1 2 5"));
     QCOMPARE(window->property("picked").toStringList(),
-             QStringList({QStringLiteral("note/0/0/0/1"), QStringLiteral("note/0/0/0/5")}));
+             QStringList({QStringLiteral("note/0/0/0/1/0"), QStringLiteral("note/0/0/0/5/2")}));
     QTest::keyClick(window, Qt::Key_Delete);
     QCOMPARE(pitches(0), QStringLiteral("0:2"));
     QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
@@ -8166,6 +8168,129 @@ void QtBridgeIntegrationTest::followsAsWished() {
     QVERIFY(area->property("contentY").toDouble() > 100);
     QVERIFY(QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, "bild mitlaufen")));
     QCOMPARE(window->property("follow").toString(), QStringLiteral("glide"));
+}
+void QtBridgeIntegrationTest::soundsWhenPressed() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    bench.send({{"op", "create"}, {"count", 4}, {"meter", "4/4"}, {"title", "Klang"}});
+    for (const int pitch : {2, 4})
+        bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", pitch}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* sheet = bench.item("sheet");
+    const auto at = [&](int slot, int pitch) {
+        QVariant x, y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                                  Q_ARG(QVariant, 0));
+        const auto unit = sheet->property("unit").toDouble();
+        return sheet
+            ->mapToScene(
+                QPointF((x.toDouble() + 5) * unit, (y.toDouble() - (pitch - 6) * 14. / 3) * unit))
+            .toPoint();
+    };
+    window->setProperty("preview", true);
+    window->setProperty("writing", false);
+    const auto sounds = [&] { return bench.bridge.position() >= 0; };
+    QVERIFY(!sounds());
+    // Schon der Druck klingt, nicht erst das Loslassen, und gleich wieder still.
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(0, 4));
+    QVERIFY(sounds());
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at(0, 4));
+    QVERIFY(sounds());
+    QCOMPARE(window->property("slot").toInt(), 0);
+    QCOMPARE(window->property("chosenPitch").toInt(), 4);
+    // Ohne Gerät endet der Ton nicht von selbst.
+    bench.bridge.stop();
+    // Eine Pause bleibt still, ebenso jede Note bei ausgeschaltetem Vorhören.
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(3 * 5040, 4));
+    QVERIFY(!sounds());
+    window->setProperty("preview", false);
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(0, 2));
+    QVERIFY(!sounds());
+    window->setProperty("preview", true);
+    // In der angehaltenen Wiedergabe klingt die Note, danach beginnt sie dort.
+    window->setProperty("slot", 5040);
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, true));
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(0, 2));
+    QVERIFY(sounds());
+    QVERIFY(!window->property("playing").toBool());
+    QCOMPARE(window->property("slot").toInt(), 0);
+}
+void QtBridgeIntegrationTest::keepsOneOfTwoEqualHeads() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    bench.send({{"op", "create"}, {"count", 2}, {"meter", "4/4"}, {"title", "Einklang"}});
+    for (const int pitch : {4, 6})
+        bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", pitch}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* sheet = bench.item("sheet");
+    window->setProperty("reduce", true);
+    window->setProperty("writing", false);
+    const auto at = [&](int pitch, double aside = 0) {
+        QVariant x, y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, 0));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, 0),
+                                  Q_ARG(QVariant, 0));
+        const auto unit = sheet->property("unit").toDouble();
+        return sheet
+            ->mapToScene(QPointF((x.toDouble() + 5 + aside) * unit,
+                                 (y.toDouble() - (pitch - 6) * 14. / 3) * unit))
+            .toPoint();
+    };
+    const auto pitches = [&] {
+        const auto state = bench.send({{"op", "state"}, {"since", 0}});
+        const auto list = state["events"].toArray().first().toObject()["pitches"].toArray();
+        QList<int> all;
+        for (const auto& p : list)
+            all.append(p.toInt());
+        std::sort(all.begin(), all.end());
+        return all;
+    };
+    // Leuchtende Punkte im Umkreis der Köpfe.
+    const auto lit = [&](int pitch) {
+        QTest::qWait(60);
+        return blue(window->grabWindow(), QRect(at(pitch) - QPoint(30, 4), QSize(60, 8)));
+    };
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(6));
+    QCOMPARE(window->property("chosenPitch").toInt(), 6);
+    const int single = lit(6);
+    QVERIFY(single > 10);
+    QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+    QCOMPARE(pitches(), (QList<int>{4, 4}));
+    // Auf gleicher Höhe leuchtet weiterhin nur der gewählte Kopf.
+    bench.shoot("one-of-two");
+    const int among = lit(4);
+    QVERIFY2(among > single / 2 && among < single * 3 / 2,
+             qPrintable(QStringLiteral("%1 statt %2").arg(among).arg(single)));
+    // Und er wandert allein weiter.
+    QTest::keyClick(window, Qt::Key_Down, Qt::ShiftModifier);
+    QCOMPARE(pitches(), (QList<int>{3, 4}));
+    QCOMPARE(window->property("chosenPitch").toInt(), 3);
+    QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+    QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+    QCOMPARE(pitches(), (QList<int>{4, 5}));
+    // Dasselbe in Halbtönen.
+    for (int i = 0; i < 2; ++i)
+        QTest::keyClick(window, Qt::Key_Down);
+    QCOMPARE(pitches(), (QList<int>{4, 4}));
+    QTest::keyClick(window, Qt::Key_Down);
+    QCOMPARE(pitches().last(), 4);
+    QVERIFY(pitches().first() < 4 || window->property("chosenPitch").toInt() == 4);
+    QTest::keyClick(window, Qt::Key_Up);
+    // Ein Klick trifft jeden der beiden Köpfe einzeln.
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(4));
+    const auto first = window->property("chosenHead").toInt();
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(4, 11));
+    QCOMPARE(window->property("chosenHead").toInt(), 1 - first);
 }
 void QtBridgeIntegrationTest::stampsBeats() {
     Bench bench;

@@ -1,6 +1,6 @@
 # Vélin · Klaviereditor in Entwicklung
 
-Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Notenzeilen, mit 1 bis 256 Takten und wechselnden Taktarten. Je Zeile sind vier Stimmen, Akkorde, Pausen und einfache Vorzeichen möglich. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Der Export zeichnet alle Seiten als mehrseitiges A4-PDF oder untereinander in eine SVG-Datei mit Vektorpfaden. Ungespeicherte Änderungen sichert die App nach spätestens einer halben Sekunde im Hintergrund und bietet sie nach einem Absturz als Kopie an. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
+Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Notenzeilen, mit 1 bis 1000 Takten und wechselnden Taktarten. Je Zeile sind vier Stimmen, Akkorde, Pausen und einfache Vorzeichen möglich. Dateien im vorläufigen Format `.velin` lassen sich sichern und wieder öffnen. Der Export zeichnet alle Seiten als mehrseitiges A4-PDF oder untereinander in eine SVG-Datei mit Vektorpfaden. Ungespeicherte Änderungen sichert die App nach spätestens einer halben Sekunde im Hintergrund und bietet sie nach einem Absturz als Kopie an. Die erste Wiedergabe auf macOS verwendet einen synthetischen Klang. WAV wird im Hintergrund in 24 Bit, 48 kHz und Stereo exportiert.
 
 | Bedienung | Wirkung |
 |---|---|
@@ -222,6 +222,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Blasser Klangname im Mischer | Die Klangdatei fehlt. Der Zug spielt mit dem Klang von Vélin weiter, beim Start steht ein Hinweis unten. |
 | Exportieren → „MuseScore (*.mscz)“ oder „unkomprimiert (*.mscx)“ | Ein Stück zur Weiterarbeit in MuseScore 4. Bilder an Noten, Papierformat und Notengröße gehen mit. Auszüge bildet MuseScore selbst. |
 | Besetzung mit mehr als 16 Zeilen | Die Noten der Partitur werden von selbst kleiner, Auszüge behalten die gewöhnliche Größe. Unter „Seite“ lässt sich beides ändern. |
+| Klick auf eine Note | Sie klingt schon beim Drücken, im Akkord nur der gewählte Ton. „Vorhören“ oben schaltet das ab. |
+| Zwei gleiche Töne im Akkord | Gewählt ist immer nur ein Kopf. Er wandert mit den Pfeiltasten durch den anderen hindurch. Ein Klick trifft jeden einzeln, Tab geht zum nächsten. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
@@ -234,7 +236,7 @@ Darstellung, Ansicht, Zoom, Vorhören, Tempo, Metronom und offene Bereiche bleib
 
 ### Mit einem Beispiel beginnen
 
-Nach dem lokalen Release-Build liegt die Anwendung unter `build/macos-release/apps/velin-desktop/velin-desktop.app`. Im Menü **Öffnen** die mitgelieferte lokale Testdatei `build/Beispiele/Morgenlicht.velin` auswählen. Umschalt + Leertaste spielt die 16 Takte vom Anfang. Das Beispiel ist über den in TESTING.md beschriebenen Test reproduzierbar.
+Nach dem lokalen Release-Build liegt die Anwendung unter `build/macos-release/apps/velin-desktop/Vélin.app`. Im Menü **Öffnen** die mitgelieferte lokale Testdatei `build/Beispiele/Morgenlicht.velin` auswählen. Umschalt + Leertaste spielt die 16 Takte vom Anfang. Das Beispiel ist über den in TESTING.md beschriebenen Test reproduzierbar.
 
 ## Voraussetzungen
 
@@ -267,13 +269,13 @@ cargo test --workspace --locked
 
 ```bash
 ./scripts/build-release.sh
-open build/macos-release/apps/velin-desktop/velin-desktop.app
+open build/macos-release/apps/velin-desktop/Vélin.app
 ```
 
 Der automatisierte Startnachweis:
 
 ```bash
-build/macos-release/apps/velin-desktop/velin-desktop.app/Contents/MacOS/velin-desktop --smoke-test
+build/macos-release/apps/velin-desktop/Vélin.app/Contents/MacOS/Vélin --smoke-test
 ```
 
 `--smoke-test` lädt die QML-Oberfläche, verarbeitet ein Ereignis, beendet die Anwendung mit Code 0 und gibt `VELIN_SMOKE_OK` samt Rust-Kernversion und ABI-Version aus. Die Ausgabe ist ein technischer Diagnosepfad, keine Produktfunktion. Ohne Argument startet die Anwendung normal.

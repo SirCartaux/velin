@@ -109,7 +109,7 @@ fn spell(height: i8, alter: i8) -> Result<WrittenPitch> {
         Rational64::new(i64::from(alter), 1)?,
     ))
 }
-const MAX_BARS: usize = 256;
+const MAX_BARS: usize = 1000;
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 enum Request {
@@ -515,6 +515,8 @@ enum Request {
         lane: Lane,
         slot: usize,
         pitch: i8,
+        /// Platz im Akkord bei gleichen Tönen.
+        head: Option<usize>,
     },
     Delete(notes::Place),
     /// Tauscht zwei Stimmen einer Zeile über ganze Takte.
@@ -764,7 +766,10 @@ impl Editor {
                 use velin_command::{CommandGroup, EditCommand, InsertMeasureCommand};
                 let score = &self.session.document().scores[0];
                 if count == 0 || count > MAX_BARS - score.measures.len() {
-                    return Err("Wähle eine positive Anzahl bis insgesamt 256 Takte.".into());
+                    return Err(format!(
+                        "Wähle eine positive Anzahl bis insgesamt {MAX_BARS} Takte."
+                    )
+                    .into());
                 }
                 let template = score.measures.get(after).ok_or("Der Takt fehlt.")?;
                 let mut commands: Vec<Box<dyn EditCommand>> = Vec::with_capacity(count);
@@ -960,8 +965,17 @@ impl Editor {
             Request::Tie(tie) => notes::tie(&mut self.session, &tie)?,
             Request::Triplet(wanted) => notes::divide(&mut self.session, wanted)?,
             Request::Tupletnumber(wanted) => notes::number(&mut self.session, &wanted)?,
-            Request::Erase { lane, slot, pitch } => {
-                notes::erase(&mut self.session, notes::Place { lane, slot }, Some(pitch))?;
+            Request::Erase {
+                lane,
+                slot,
+                pitch,
+                head,
+            } => {
+                notes::erase(
+                    &mut self.session,
+                    notes::Place { lane, slot },
+                    Some((pitch, head)),
+                )?;
             }
             Request::Swap {
                 staff,
@@ -1485,6 +1499,7 @@ mod tests {
             lane: 0.into(),
             slot: 0,
             pitch: 3,
+            head: None,
         })?;
         assert_eq!(editor.snapshot()?["events"][0]["pitches"], json!([]));
         editor.edit(Request::Undo)?;

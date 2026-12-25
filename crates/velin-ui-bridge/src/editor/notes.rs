@@ -76,6 +76,8 @@ pub(super) struct Nudge {
     pub last: usize,
     /// Nur dieser Kopf, sonst ganze Akkorde.
     pub pitch: Option<i8>,
+    /// Sein Platz im Akkord, wenn dort mehrere auf dieser Höhe stehen.
+    pub head: Option<usize>,
     #[serde(default)]
     pub down: bool,
     /// Um so viele Stufen der Tonart statt um einen Halbton.
@@ -1496,7 +1498,10 @@ pub(super) fn nudge(session: &mut DocumentSession, wanted: &Nudge, respell: bool
                 let concert = work.concert(wanted.lane, at);
                 let near = wanted.pitch.and_then(|pitch| {
                     let far = |h: &&NoteHead| height(concert, h).abs_diff(i32::from(pitch));
-                    heads.iter().min_by_key(far).map(NoteHead::id)
+                    let meant = wanted.head.and_then(|i| heads.get(i));
+                    let meant = meant.filter(|h| far(h) == 0);
+                    let near = meant.or_else(|| heads.iter().min_by_key(far));
+                    near.map(NoteHead::id)
                 });
                 for head in heads.iter().filter(|h| near.is_none_or(|n| n == h.id())) {
                     if moves.iter().any(|m| m.0.contains(&head.id())) {
@@ -1731,18 +1736,23 @@ pub(super) fn repitch(session: &mut DocumentSession, shift: &Repitch) -> Result<
 
 /// Entfernt einen Kopf, macht den letzten zur Pause oder löscht die Pause.
 /// Ohne Tonhöhe verschwindet der ganze Einsatz.
-pub(super) fn erase(session: &mut DocumentSession, place: Place, pitch: Option<i8>) -> Result<()> {
+/// `one` nennt Höhe und Platz eines Kopfs, ohne ihn verschwindet der Einsatz.
+pub(super) fn erase(
+    session: &mut DocumentSession,
+    place: Place,
+    one: Option<(i8, Option<usize>)>,
+) -> Result<()> {
     let names = ("event.delete", "Ereignis löschen", "Delete event");
     run(session, names, |work| {
         let event = work.chosen(place)?;
         let (bar, _) = work.grid.locate(place.slot)?;
-        if let (EventKind::Chord { heads }, Some(pitch)) = (&event.kind, pitch) {
+        if let (EventKind::Chord { heads }, Some((pitch, meant))) = (&event.kind, one) {
             let concert = work.concert(place.lane, place.slot);
             let single = heads.len() == 1;
-            let head = heads
-                .iter()
-                .find(|h| single || height(concert, h) == i32::from(pitch))
-                .ok_or("Kein Notenkopf")?;
+            let own = |h: &&NoteHead| single || height(concert, h) == i32::from(pitch);
+            let meant = meant.and_then(|i| heads.get(i)).filter(own);
+            let head = meant.or_else(|| heads.iter().find(own));
+            let head = head.ok_or("Kein Notenkopf")?;
             let chain = work.edit.chain(head.id());
             return work.change(place.lane, &chain, |event| {
                 if let EventKind::Chord { heads } = &mut event.kind {

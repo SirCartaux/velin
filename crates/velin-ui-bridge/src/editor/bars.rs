@@ -51,7 +51,7 @@ pub(super) fn pickup(session: &mut DocumentSession, text: &str) -> Result<()> {
         return Ok(());
     }
     if score.measures.len() >= MAX_BARS {
-        return Err("Mehr als 256 Takte sind nicht möglich.".into());
+        return Err(format!("Mehr als {MAX_BARS} Takte sind nicht möglich.").into());
     }
     let mut measure = Measure::new(
         id()?,
@@ -147,7 +147,7 @@ impl Editor {
         self.at_once("Takt teilen", |editor| {
             let score = &editor.session.document().scores[0];
             if score.measures.len() >= MAX_BARS {
-                return Err("Mehr als 256 Takte sind nicht möglich.".into());
+                return Err(format!("Mehr als {MAX_BARS} Takte sind nicht möglich.").into());
             }
             let (bar, offset) = TickGrid::new(score)?.locate(slot)?;
             if offset == Rational64::ZERO {

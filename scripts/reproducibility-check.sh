@@ -62,8 +62,8 @@ cmake -S "${VELIN_ROOT}" -B "${VELIN_ROOT}/build/repro-release" -G "Unix Makefil
 cmake --build "${VELIN_ROOT}/build/repro-release" --parallel
 
 diff -qr \
-    "${VELIN_ROOT}/build/macos-release/apps/velin-desktop/velin-desktop.app" \
-    "${VELIN_ROOT}/build/repro-release/apps/velin-desktop/velin-desktop.app" \
+    "${VELIN_ROOT}/build/macos-release/apps/velin-desktop/Vélin.app" \
+    "${VELIN_ROOT}/build/repro-release/apps/velin-desktop/Vélin.app" \
     || fail "Anwendungsbundle weicht zwischen Release-Builds ab"
 cmp -s \
     "${VELIN_ROOT}/build/macos-release/tests/velin_qt_integration_test" \

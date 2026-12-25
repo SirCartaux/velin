@@ -77,7 +77,7 @@ const doing = [
     ["pulse", "Mit eigenem Puls aufnehmen", "Wiedergabe", ""],
     ["click", "Metronom", "Wiedergabe", ""],
     ["loop", "Schleife", "Wiedergabe", ""],
-    ["preview", "Ton bei Eingabe", "Wiedergabe", ""],
+    ["preview", "Ton bei Eingabe und Klick", "Wiedergabe", ""],
     ["place", "Ort ansagen", "Wiedergabe", "W"],
 
     ["properties", "Eigenschaften", "Ansicht", "Ctrl+I"],
