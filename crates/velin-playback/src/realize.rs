@@ -708,8 +708,8 @@ impl<'a> Piece<'a> {
                     quiet(heard.at(sound.staff, voice, slot, 0).0)
                 });
                 let bow = Bow {
-                    from: self.joined(i, midi),
-                    to: self.leading(end, midi),
+                    from: i > 0 && self.joins(i - 1, i, midi),
+                    to: self.joins(end, end + 1, midi),
                     short: signs.gate().is_some_and(|g| g <= 50),
                     accent: signs.accent >= 12,
                     course,
@@ -718,8 +718,8 @@ impl<'a> Piece<'a> {
                 let count = own.len();
                 for (k, note) in own.iter_mut().enumerate() {
                     note.bow = Bow {
-                        from: bow.from.filter(|_| k == 0),
-                        to: bow.to.filter(|_| k + 1 == count),
+                        from: bow.from && k == 0,
+                        to: bow.to && k + 1 == count,
                         ..bow
                     };
                 }
@@ -745,49 +745,19 @@ impl<'a> Piece<'a> {
         }
         Ok(notes)
     }
-    /// Halbtöne zwischen gleich weit oben liegenden Tönen zweier Einsätze,
-    /// die ein Bogen verbindet. Dieselbe Höhe setzt neu an.
-    fn slur(&self, i: usize, midi: u8, other: usize, sign: i8) -> Option<i8> {
-        let keys = |i: usize| {
-            let mut all: Vec<_> = pitches(self.sounds[i].event).flatten().collect();
-            all.sort_unstable_by_key(|p| std::cmp::Reverse(p.1));
-            all
+    /// Ob ein Bogen einen Ton ohne neuen Strich mit dem Einsatz `next`
+    /// verbindet. Dieselbe Höhe setzt neu an.
+    fn joins(&self, i: usize, next: usize, midi: u8) -> bool {
+        let (Some(own), Some(then)) = (self.sounds.get(i), self.sounds.get(next)) else {
+            return false;
         };
-        let own = keys(i).iter().position(|p| p.1 == midi)?;
-        let there = *keys(other).get(own)?;
-        let by = i16::from(there.1) - i16::from(midi);
-        // Ein Glissando ist schon auf der neuen Höhe angekommen.
-        let slid = if sign < 0 {
-            self.glides.contains_key(&there.0)
-        } else {
-            keys(i)
-                .get(own)
-                .is_some_and(|p| self.glides.contains_key(&p.0))
-        };
-        match (by, slid) {
-            (0, false) => None,
-            (_, true) => Some(0),
-            _ => i8::try_from(by * i16::from(sign)).ok(),
-        }
-    }
-    /// Weg vom vorigen Ton desselben Bogens.
-    fn joined(&self, i: usize, midi: u8) -> Option<i8> {
-        let before = i.checked_sub(1)?;
-        let last = &self.sounds[before];
-        let own = last.signs.legato && !last.signs.breath && last.signs.gate().is_none();
-        let next = own && self.lane(before) == self.lane(i) && last.to == self.sounds[i].from;
+        let signs = own.signs;
+        let bowed = signs.legato && !signs.breath && signs.gate().is_none();
         // Ein Vorschlag steht dazwischen.
-        let plain = next && self.sounds[i].group(GracePlacement::Before).is_none();
-        plain.then(|| self.slur(i, midi, before, -1))?
-    }
-    /// Weg zum nächsten Ton desselben Bogens.
-    fn leading(&self, i: usize, midi: u8) -> Option<i8> {
-        let sound = &self.sounds[i];
-        let own = sound.signs.legato && !sound.signs.breath && sound.signs.gate().is_none();
-        let next = self.following(i).filter(|_| own)?;
-        next.group(GracePlacement::Before)
-            .is_none()
-            .then(|| self.slur(i, midi, i + 1, 1))?
+        let near = self.lane(i) == self.lane(next) && own.to == then.from;
+        let plain = then.group(GracePlacement::Before).is_none();
+        let holds = |sound: &Sound<'_>| pitches(sound.event).flatten().any(|p| p.1 == midi);
+        bowed && near && plain && !(holds(own) && holds(then))
     }
     /// Dauer eines Vorschlags und ob er vor dem Schlag erklingt. Ohne
     /// Vorgänger geht auch ein kurzer von der Hauptnote ab.

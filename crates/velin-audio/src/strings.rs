@@ -299,12 +299,6 @@ fn ease(x: f32) -> f32 {
     let x = x.clamp(0., 1.);
     x * x * (3. - 2. * x)
 }
-/// Verlauf eines Übergangs der Tonhöhe in Halbtönen.
-#[derive(Clone, Copy, Debug, Default)]
-struct Slide {
-    by: f32,
-    frames: u32,
-}
 /// Eine klingende Aufnahme.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Bowed {
@@ -341,8 +335,8 @@ pub(crate) struct Bowed {
     grow: f32,
     shine: f32,
     low: [f32; 2],
-    enter: Slide,
-    leave: Slide,
+    /// Setzt einen Bogen fort, ohne neuen Strich.
+    joined: bool,
     glide: f32,
     curve: Option<Bend>,
 }
@@ -396,14 +390,6 @@ impl Bowed {
         if by != 0. && self.whole < u64::MAX {
             by *= (self.whole - self.hold) as f64 / self.whole.max(1) as f64;
         }
-        if self.age < self.enter.frames {
-            let part = self.age as f32 / self.enter.frames as f32;
-            by += f64::from(self.enter.by * (1. - ease(part)));
-        }
-        if self.hold < u64::from(self.leave.frames) {
-            let part = (self.leave.frames - self.hold as u32 + self.gone) as f32;
-            by += f64::from(self.leave.by * ease(part / (2 * self.leave.frames) as f32));
-        }
         if let Some(bend) = self.curve
             && self.whole < u64::MAX
         {
@@ -421,7 +407,7 @@ impl Bowed {
         let rate = RATE as f32;
         let age = self.age as f32;
         // Unter einem Bogen schwingt die Hand weiter.
-        let late = if self.enter.frames > 0 { 0.03 } else { 0.16 };
+        let late = if self.joined { 0.03 } else { 0.16 };
         let grown = ease((age / rate - late) / 0.45);
         let drift = 1. + 0.18 * (age * 0.9 / rate + self.phase).sin();
         let turn = std::f32::consts::TAU * self.speed * age + 0.5 * drift + self.phase;
@@ -577,8 +563,8 @@ impl Seat {
             _ if has(Kind::Short)
                 && note.glide == 0
                 && note.bend.is_none()
-                && bow.from.is_none()
-                && bow.to.is_none()
+                && !bow.from
+                && !bow.to
                 && (bow.short && long < 0.4 || long < 0.13) =>
             {
                 Kind::Short
@@ -625,8 +611,7 @@ impl Seat {
             grow: 0.,
             shine: 1.,
             low: [0.; 2],
-            enter: Slide::default(),
-            leave: Slide::default(),
+            joined: false,
             glide: f32::from(note.glide),
             curve: note.bend,
         };
@@ -658,7 +643,6 @@ impl Seat {
             return;
         }
         // Ein Bogen verbindet Töne verschiedener Höhe ohne neuen Strich.
-        let (tied, next) = (bow.from, bow.to);
         let span = [floor, top].map(|f| mixed(f, count, self.group));
         let (least, most) = (span[0].floor() as u8, span[1].ceil() as u8);
         // Fehlt eine Schicht in dieser Lage, klingt die nächste allein.
@@ -680,18 +664,16 @@ impl Seat {
             tone.alone = !whole;
             let mut start = note.start;
             let body = f64::from(take.body);
-            if let Some(by) = tied {
+            if bow.from {
                 // Mitten im klingenden Ton beginnen, nie an derselben Stelle.
                 let room = f64::from(take.cycle.map_or(take.len, |c| c.0)) - body;
                 let skip = body + chance(seed ^ 7) * room.clamp(0., 0.5 * OWN);
                 tone.at = skip.min(tone.len - 8.).max(0.);
-                let fade = (0.045_f64).min(0.4 * long);
-                tone.rise = (fade * rate) as u32;
-                let slow = 0.05 + 0.006 * f64::from(by.unsigned_abs().min(7));
-                tone.enter = Slide {
-                    by: -f32::from(by).clamp(-3., 3.),
-                    frames: (slow.min(0.5 * long) * rate) as u32,
-                };
+                // Der Finger fällt, die Höhe springt, der Bogen zieht weiter.
+                // In einer Gruppe greifen nie alle im selben Moment.
+                let fade: f64 = if self.group { 0.07 } else { 0.032 };
+                tone.rise = (fade.min(0.4 * long) * rate) as u32;
+                tone.joined = true;
             } else {
                 // Der Strich spricht so schnell an, wie der Ton es verlangt.
                 let slowest = if self.group { 0.2 } else { 0.14 };
@@ -709,21 +691,24 @@ impl Seat {
                     tone.whole += early;
                 }
             }
-            if let Some(by) = next {
-                let fade = (0.06_f64).min(0.4 * long);
-                tone.fall = (fade * rate) as u32;
-                tone.leave = Slide {
-                    by: f32::from(by).clamp(-3., 3.),
-                    frames: (0.5 * fade * rate) as u32,
+            let ends = hold < u64::MAX && kind == Kind::Held && note.glide == 0;
+            let tail = self.pick(Kind::Tail, take.layer, f64::from(take.root), 0);
+            tone.fall = (rate
+                * match (bow.to, &tail) {
+                    // Unter dem Bogen löst der nächste Ton diesen ab.
+                    (true, _) => if self.group { 0.085_f64 } else { 0.04 }.min(0.4 * long),
+                    // Der aufgenommene Ausklang löst den gehaltenen Ton ab.
+                    (false, Some(_)) if ends => 0.11,
+                    _ => 0.2,
+                }) as u32;
+            if let Some(tail) = tail.filter(|_| ends) {
+                // Auch unter dem Bogen klingt der alte Ton leise im Raum nach.
+                let gain = if bow.to {
+                    0.25 * (long / 0.3).min(1.) as f32
+                } else {
+                    0.8
                 };
-            } else if hold < u64::MAX
-                && kind == Kind::Held
-                && note.glide == 0
-                && let Some(tail) = self.pick(Kind::Tail, take.layer, f64::from(take.root), 0)
-            {
-                // Der aufgenommene Ausklang löst den gehaltenen Ton ab.
-                tone.fall = (0.11 * rate) as u32;
-                let mut last = plain(tail, 0.8);
+                let mut last = plain(tail, gain);
                 last.alone = !whole;
                 last.course = [tone.settle.unwrap_or(course[4]); 5];
                 last.settle = None;
@@ -734,8 +719,6 @@ impl Seat {
                     start: end,
                     tone: last,
                 });
-            } else {
-                tone.fall = (0.2 * rate) as u32;
             }
             emit(Part { start, tone });
         }
@@ -750,7 +733,7 @@ impl Seat {
             0.
         };
         if bite > 0.
-            && tied.is_none()
+            && !bow.from
             && let Some(take) =
                 self.pick(Kind::Short, main(layers(Kind::Short), course[0]), key, turn)
         {
@@ -846,8 +829,8 @@ mod tests {
         };
         let tied = play(
             vec![
-                note(0, 48_000, 60, bow(None, Some(4))),
-                note(48_000, 96_000, 64, bow(Some(4), None)),
+                note(0, 48_000, 60, bow(false, true)),
+                note(48_000, 96_000, 64, bow(true, false)),
             ],
             512,
         );
@@ -868,6 +851,9 @@ mod tests {
         // Beide Tonhöhen stimmen, dazwischen liegt kein Knacken.
         assert!((hertz(&tied, 20_000, 44_000) - 261.6).abs() < 3.);
         assert!((hertz(&tied, 60_000, 84_000) - 329.6).abs() < 3.);
+        // Die Höhe springt sofort, nichts gleitet herüber.
+        assert!((hertz(&tied, 50_400, 54_000) - 329.6).abs() < 14.);
+        assert!((hertz(&tied, 44_300, 47_900) - 261.6).abs() < 14.);
         assert!(calm(&tied) < 0.1, "{}", calm(&tied));
     }
     #[test]

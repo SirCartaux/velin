@@ -57,10 +57,10 @@ pub enum Roll {
 /// Bowing of a note.
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub struct Bow {
-    /// Semitones from the last note on the same bow, 0 without a slide.
-    pub from: Option<i8>,
-    /// Semitones to the next note on the same bow.
-    pub to: Option<i8>,
+    /// Continues the bow of the last note.
+    pub from: bool,
+    /// The next note continues this bow.
+    pub to: bool,
     /// Played off the string.
     pub short: bool,
     pub accent: bool,
