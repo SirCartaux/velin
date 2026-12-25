@@ -110,6 +110,7 @@ Step read(const QString& line) {
 Sketch::Sketch(QQuickItem* parent) : QQuickPaintedItem(parent) {
     setAntialiasing(true);
     setAcceptedMouseButtons(Qt::NoButton);
+    connect(this, &Sketch::changed, this, [this] { update(); });
 }
 void Sketch::setPlan(const QStringList& plan) {
     if (plan == m_plan)
@@ -165,7 +166,7 @@ void Sketch::paint(QPainter* painter) {
         painter->translate(centre - QPointF(m_grid, m_grid) * scale / 2);
         painter->scale(scale, scale);
     } else {
-        if (staff > 0) {
+        if (staff > 0 && m_zoom <= 0) {
             auto pale = m_color;
             pale.setAlphaF(pale.alphaF() * 0.45F);
             painter->setPen(QPen(pale, 1));
@@ -175,10 +176,12 @@ void Sketch::paint(QPainter* painter) {
             }
         }
         // Zu breite Zeichnungen rücken zusammen, statt abgeschnitten zu werden.
-        const qreal fit = std::min(1., (width() - 6) / std::max(all.width(), 1.));
+        const qreal fit =
+            m_zoom > 0 ? m_zoom : std::min(1., (width() - 6) / std::max(all.width(), 1.));
         painter->translate(centre);
         painter->scale(fit, fit);
-        painter->translate(-all.center().x(), staff > 0 ? 0.5 : -all.center().y());
+        const qreal edge = m_side < 0 ? all.left() : m_side > 0 ? all.right() : all.center().x();
+        painter->translate(-edge, staff > 0 ? 0.5 : -all.center().y());
     }
     for (const auto& step : std::as_const(steps)) {
         if (step.staff > 0)

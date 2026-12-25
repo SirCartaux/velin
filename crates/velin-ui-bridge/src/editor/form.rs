@@ -40,6 +40,9 @@ pub(super) struct Change {
     numbers: Vec<u8>,
     /// Ob die Klammer rechts schließt.
     closed: Option<bool>,
+    /// Eine neue Wiederholung löst ab, was sie nur teilweise deckt.
+    #[serde(default)]
+    replace: bool,
     /// `fine` oder `coda`.
     until: Option<String>,
     /// Name eines freien Ziels oder das Zeichen hinter „Zur“.
@@ -253,6 +256,19 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Change) -> Result<(
                     release(&mut links);
                 }
                 None => {
+                    // Auf Wunsch weichen schlichte Wiederholungen, die der
+                    // Bereich nur teilweise deckt. Verschachtelt bleiben sie.
+                    let bare = |e: &Entry| {
+                        let own = Some(e.link.id());
+                        e.link.kind == FormLinkKind::Repeat
+                            && e.from < to
+                            && e.to > from
+                            && (e.from < from) == (e.to < to)
+                            && (e.from, e.to) != (from, to)
+                            && !known.iter().any(|k| k.link.target == own)
+                    };
+                    let gone: Vec<_> = known.iter().filter(|e| wanted.replace && bare(e)).collect();
+                    links.retain(|l| !gone.iter().any(|e| e.link.id() == l.id()));
                     let mut link = point(FormLinkKind::Repeat, from)?;
                     link.end = Some(start(&grid, to)?);
                     link.repeat_count = count;
@@ -674,6 +690,9 @@ mod tests {
             json!({"op":"form","kind":"repeat","first":2,"last":3}),
         );
         assert!(reply["error"].as_str().unwrap().contains("überschneiden"));
+        // Auf Wunsch löst der neue Bereich den alten ab, der äußere bleibt.
+        set(&mut e, "repeat", 3, 4, json!({"replace":true}));
+        assert_eq!(order(&e), [1, 2, 3, 4, 3, 4, 1, 2, 3, 4, 3, 4]);
         let state = set(&mut e, "clear", 1, 4, json!({}));
         assert_eq!(state["bars"][2]["close"], false);
         assert_eq!(order(&e), [1, 2, 3, 4]);

@@ -264,6 +264,9 @@ QVariantMap VelinBridge::partAt(int page, qreal x, qreal y, qreal reach) const {
 QStringList VelinBridge::partsAt(int page, qreal x, qreal y, qreal reach) const {
     return m_page ? m_page->partsAt(page, {x, y}, reach) : QStringList();
 }
+QVariantMap VelinBridge::headAt(int page, qreal x, qreal y, qreal reach) const {
+    return m_page ? m_page->headAt(page, {x, y}, reach) : QVariantMap();
+}
 QVariantMap VelinBridge::part(const QString& name) const {
     return m_page ? m_page->part(name) : QVariantMap();
 }

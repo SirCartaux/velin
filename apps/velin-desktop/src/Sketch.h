@@ -18,6 +18,11 @@ class Sketch : public QQuickPaintedItem {
     Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY changed)
     /// Kantenlänge des Rasters. Null heißt: Bildpunkte, um die Mitte gesetzt.
     Q_PROPERTY(qreal grid READ grid WRITE setGrid NOTIFY changed)
+    /// Maßstab ohne Raster. Über null stehen keine Notenlinien dabei, ihre
+    /// Mitte liegt dennoch in der Mitte. So passt das Bild auf die Partitur.
+    Q_PROPERTY(qreal zoom MEMBER m_zoom NOTIFY changed)
+    /// Was waagerecht in der Mitte steht: −1 linker, 1 rechter Rand, 0 die Mitte.
+    Q_PROPERTY(int side MEMBER m_side NOTIFY changed)
 
   public:
     explicit Sketch(QQuickItem* parent = nullptr);
@@ -46,4 +51,6 @@ class Sketch : public QQuickPaintedItem {
     QStringList m_plan;
     QColor m_color = Qt::black;
     qreal m_grid = 24;
+    qreal m_zoom = 0;
+    int m_side = 0;
 };

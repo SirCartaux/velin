@@ -799,6 +799,15 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
     for (int k = 0; k < count; ++k) {
         const auto bar = m_geometry.at(first + k);
         const qreal x = bar[QStringLiteral("right")].toDouble();
+        // Jeder Strich ist ein Teil und heißt nach dem Takt davor.
+        QPainterPath ink;
+        ink.setFillRule(Qt::WindingFill);
+        const auto keep = [&](int before) {
+            const auto id = before < 0 ? QStringLiteral("start")
+                                       : m_geometry.at(before)[QStringLiteral("id")].toString();
+            place(lines, m_staffParts[row], QStringLiteral("bar/") + id, page, ink, true);
+            ink.clear();
+        };
         if (const auto rest = bar[QStringLiteral("gathered")].toArray(); !rest.isEmpty()) {
             const qreal from = rest.at(1).toDouble();
             const qreal to = rest.at(2).toDouble();
@@ -843,17 +852,18 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         };
         const auto wall = [&](qreal at, qreal width, bool through = false) {
             for (const auto [from, to] : spans(through))
-                stroke(lines, {at, from}, {at, to}, width * sp);
+                stroke(ink, {at, from}, {at, to}, width * sp);
         };
         const auto dots = [&](qreal at) {
             for (const int staff : shown)
-                appendGlyph(lines, QStringLiteral("\uE043"), at, staffY(row, staff) + 2 * sp);
+                appendGlyph(ink, QStringLiteral("\uE043"), at, staffY(row, staff) + 2 * sp);
         };
         if (bar[QStringLiteral("open")].toBool()) {
             const qreal at = bar[QStringLiteral("open_x")].toDouble();
             wall(at + 0.25 * sp, 0.5, true);
             wall(at + 0.98 * sp, 0.16, true);
             dots(at + 1.4 * sp);
+            keep(first + k - 1);
         }
         const auto shape = bar[QStringLiteral("line")].toString();
         const bool final = shape == QStringLiteral("end") ||
@@ -879,9 +889,9 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                     qreal at = from;
                     for (at += dotted ? 0.5 * sp : 0; at < low; at += dotted ? sp : 0.8 * sp) {
                         if (dotted)
-                            lines.addEllipse(QPointF(x, at), 0.16 * sp, 0.16 * sp);
+                            ink.addEllipse(QPointF(x, at), 0.16 * sp, 0.16 * sp);
                         else
-                            stroke(lines, {x, at}, {x, std::min(at + 0.5 * sp, low)},
+                            stroke(ink, {x, at}, {x, std::min(at + 0.5 * sp, low)},
                                    0.16 * sp * m_frame.weight);
                     }
                 }
@@ -891,6 +901,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         }
         if (close)
             dots(x - 1.85 * sp);
+        keep(first + k);
     }
     for (auto group : m_frame.groups) {
         // Eine Klammer um ein einziges übriges Instrument entfällt.
@@ -1530,6 +1541,67 @@ QStringList ScorePage::partsAt(int page, QPointF at, qreal wide_reach) const {
 QVariantMap ScorePage::partAt(int page, QPointF at, qreal reach) const {
     const auto names = partsAt(page, at, reach);
     return names.isEmpty() ? QVariantMap() : part(names.constFirst());
+}
+QVariantMap ScorePage::headAt(int page, QPointF at, qreal reach) {
+    const auto count = static_cast<int>(m_geometry.size());
+    const auto staves = static_cast<int>(m_frame.staves.size());
+    QVariantMap best;
+    if (m_plans.size() != static_cast<qsizetype>(count) * staves)
+        return best;
+    qreal least = 0;
+    for (int row = 0; row < m_systems.size(); ++row) {
+        if (m_layout.at(row).page != page)
+            continue;
+        const auto [first, bars] = m_systems.at(row);
+        for (int i = first; i < first + bars; ++i) {
+            const auto geometry = m_geometry.at(i);
+            const auto x = geometry[QStringLiteral("origin")].toDouble();
+            if (at.x() < x - 60 || at.x() > geometry[QStringLiteral("right")].toDouble() + 20)
+                continue;
+            for (int staff = 0; staff < staves; ++staff) {
+                if (isHidden(row, staff))
+                    continue;
+                const QPointF from(x, staffY(row, staff));
+                const auto plan = m_plans.at(staff * count + i);
+                const QJsonArray lists[] = {plan[QStringLiteral("glyphs")].toArray(),
+                                            plan[QStringLiteral("tinted")].toArray()};
+                QHash<QString, int> equal;
+                for (const auto& item : plan[QStringLiteral("own")].toArray()) {
+                    const auto own = item.toArray();
+                    const auto kind = own.at(3).toInt();
+                    if (own.at(2).toInt() == 127 || (kind != 0 && kind != 2))
+                        continue;
+                    const auto name = QStringLiteral("%1/%2/%3")
+                                          .arg(own.at(0).toInt())
+                                          .arg(own.at(1).toInt())
+                                          .arg(own.at(2).toInt());
+                    const int rank = equal[name]++;
+                    const auto g = lists[kind / 2].at(own.at(4).toInteger()).toArray();
+                    const auto place =
+                        from + QPointF(g.at(1).toDouble() * sp, g.at(2).toDouble() * sp);
+                    if (std::abs(place.x() - at.x()) > 40 || std::abs(place.y() - at.y()) > 30)
+                        continue;
+                    QPainterPath head;
+                    appendGlyph(head, g.at(0).toString(), place.x(), place.y());
+                    const auto box = head.boundingRect();
+                    if (!box.adjusted(-reach, -reach, reach, reach).contains(at))
+                        continue;
+                    // Was den Zeiger wirklich berührt, geht vor. Danach zählt die Nähe.
+                    const auto away = QLineF(box.center(), at).length();
+                    const auto cost = away + (box.contains(at) ? 0 : 1000);
+                    if (!best.isEmpty() && cost >= least)
+                        continue;
+                    least = cost;
+                    best = {{QStringLiteral("staff"), staff},
+                            {QStringLiteral("voice"), own.at(1).toInt()},
+                            {QStringLiteral("slot"), barStart(i) + own.at(0).toInt()},
+                            {QStringLiteral("step"), own.at(2).toInt()},
+                            {QStringLiteral("rank"), rank}};
+                }
+            }
+        }
+    }
+    return best;
 }
 QVariantMap ScorePage::part(const QString& name) const {
     QVariantList boxes;

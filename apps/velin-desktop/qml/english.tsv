@@ -1037,6 +1037,7 @@ Ein Hertz höher	One hertz higher
 Ein Hertz tiefer	One hertz lower
 Ein Instrument hat höchstens %1 Zeilen.	An instrument has at most %1 staves.
 Ein Klick wählt eine Note, ⇧-Klick alles bis zu einer anderen, samt Dynamik, Texten und den übrigen Zeichen dazwischen. Erste und letzte Note eines Takts wählen so seinen ganzen Inhalt. Über Zeilen hinweg entsteht ein Block. ⌘D schreibt die Auswahl direkt dahinter noch einmal, ⌘D erneut noch einmal. Was dort steht, wird ersetzt. ⌘-Klick nimmt einzelne Noten oder Zeichen dazu. Alles Gewählte leuchtet hellblau.	A click selects a note, ⇧-click everything up to another one, including dynamics, texts and the other signs in between. The first and last note of a measure thus select its whole content. Across staves this makes a block. ⌘D writes the selection once more right after itself, and again with every ⌘D. Whatever is there is replaced. ⌘-click adds single notes or signs. Everything selected glows light blue.
+Ein Klick wählt einen Taktstrich. Ziehen oder ← und → verschieben ihn, die übrigen bleiben stehen. Ein Doppelklick bietet andere Striche an, ⌫ stellt den üblichen her. Striche und Wiederholungszeichen aus der Palette lassen sich direkt auf einen Taktstrich ziehen.	A click selects a barline. Drag it or press ← and → to move it, the others stay in place. A double-click offers other barlines, ⌫ restores the usual one. Barlines and repeat signs from the palette can be dropped straight onto a barline.
 Ein Kolumnentitel hat höchstens 200 Zeichen.	A running head has at most 200 characters.
 Ein Linientext hat höchstens 80 Zeichen in einer Zeile.	A line text has at most 80 characters on one line.
 Ein Name hat 1 bis 40 Zeichen.	A name has 1 to 40 characters.
@@ -1068,6 +1069,7 @@ Ein Zeichen in Takt %1 liegt an oder hinter der neuen Grenze.	A sign in measure 
 Ein Ziel „%1“ gibt es schon.	There is already a target “%1”.
 Ein anderes Bild an diese Stelle setzen	Put another picture here
 Ein ausgewählter Einsatz existiert nicht mehr.	A selected entry no longer exists.
+Ein einfacher Taktstrich bleibt stehen. Unsichtbar wird er über die Palette „Taktstriche“.	A plain barline stays. The Barlines palette can make it invisible.
 Ein einzelner Strich aus der Palette genügt: wiederholung anfang gilt bis zum Schluss oder zur nächsten Wiederholung, wiederholung ende kürzt sie dort. klammer 2 zu schließt eine Klammer rechts, klammer 2 offen öffnet sie.	A single barline from the palette is enough: repeat start lasts to the end or the next repeat, repeat end shortens it there. ending 2 closed closes an ending on the right, ending 2 open opens it.
 Ein gewählter Bogen endet mit ⌥← oder ⌥→ eine Note früher oder später, mit ⇧ einen Takt.	With ⌥← or ⌥→ a selected slur ends one note earlier or later, with ⇧ one measure.
 Ein gewähltes Zeichen wird mit + und − größer oder kleiner.	A selected sign gets larger or smaller with + and −.
@@ -1445,6 +1447,7 @@ Hi-Hat offen	Hi-hat open
 Hier ausgeblendet, eine Note zeigt die Zeile wieder   ·   	Hidden here, a note shows the staff again   ·   
 Hier druckt Vélin noch nicht selbst. Sichere die Seiten als PDF.	Vélin does not print here itself yet. Save the pages as PDF.
 Hier endet das Stück.	The piece ends here.
+Hier endet die Zeile. Verschieben lassen sich die Taktstriche dazwischen.	The line ends here. The barlines in between can be moved.
 Hier endet kein langer Bogen.	No long slur ends here.
 Hier folgt keine Lücke.	No gap follows here.
 Hier gab es nichts zu ändern.	There was nothing to change here.
@@ -1705,6 +1708,7 @@ Larghetto	Larghetto
 Largo	Largo
 Lass das Zeichen auf einer Note oder Pause los.	Drop the sign on a note or rest.
 Lass den Faulenzer auf einem Takt los.	Drop the measure repeat on a measure.
+Lass den Strich auf einem Taktstrich los.	Drop the line on a barline.
 Lassen	Leave
 Layout	Layout
 Leere Rahmen halten nur Raum frei. ⌘⏎ schließt, Rücktaste auf der Seite entfernt den Rahmen.	Empty frames only reserve space. ⌘⏎ closes, Backspace on the page removes the frame.
@@ -2404,6 +2408,7 @@ Takte einfügen, entfernen und gestalten	Insert, remove and shape measures
 Takte entfernen	Remove measures
 Takte leeren, Pause bleibt	Clear measures, rest remains
 Takte und Taktarten	Measures and time signatures
+Taktstrich	Barline
 Taktstrich am Ende	Barline at the end
 Taktstriche	Barlines
 Taktwiederholung	Measure repeat
@@ -2629,7 +2634,9 @@ Von Seite	From page
 Von dieser Datei gibt es noch keine frühere Fassung.	There is no earlier version of this file yet.
 Von hinten nach vorn (/krebs)	From back to front (/retrograde)
 Vor dem Cursor steht kein Akkord.	There is no chord before the cursor.
+Vor dem ersten Takt endet nichts.	Nothing ends before the first bar.
 Vor dem ersten Takt gibt es keinen Umbruch.	There is no break before the first measure.
+Vor dem ersten Takt steht kein eigener Strich.	There is no barline of its own before the first bar.
 Vor dem ersten Takt steht nichts, was sich wiederholen lässt.	There is nothing to repeat before the first measure.
 Vor der Marke steht nichts.	There is nothing before the cursor.
 Vor der Note	Before the note
@@ -2709,6 +2716,8 @@ Wiederholen lassen sich ein, zwei oder vier Takte.	One, two or four measures can
 Wiederholt den Takt davor.	Repeats the measure before.
 Wiederholt die %1 Takte davor.	Repeats the %1 measures before.
 Wiederholung	Feedback
+Wiederholung beginnt hier	Repeat starts here
+Wiederholung endet hier	Repeat ends here
 Wiederholung, Anfang	Repeat, start
 Wiederholung, Ende	Repeat, end
 Wiederholung, Ende und Anfang	Repeat, end and start
@@ -2872,6 +2881,7 @@ Zurück ins Hauptfenster	Back into the main window
 Zurück zur Seite	Back to the page
 Zurückgenommen	Taken back
 Zurücksetzen	Reset
+Zurücksetzen     ⌫	Reset     ⌫
 Zurücksetzen …	Reset …
 Zusammen zeigen	Show together
 Zusammenfassen	Reduce

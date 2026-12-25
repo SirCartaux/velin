@@ -1029,6 +1029,16 @@ MusicXML kennt keine schrägen Pedalenden und keine einseitigen Akkordklammern. 
 
 Zwei aneinanderstoßende Pedale erscheinen als Wechsel, sofern keines mit Stern oder geraden Haken endet. Ein Marcato steht immer über der Note und nimmt Punkt und Strich mit.
 
+## DEC-0123: Geklickt wird, was gezeichnet ist
+
+Die Auswahl fragte bisher nach der nächsten Spalte und endete kurz über und unter den Linien. Hohe, tiefe und in Clustern versetzte Köpfe gingen dabei verloren. Jetzt entscheidet der gezeichnete Kopf unter dem Zeiger und geht vor allem, was ihn nur umgibt. Erst ohne Kopf gilt die nächste Spalte.
+
+Jeder Taktstrich ist ein eigener Teil und heißt nach dem Takt davor (`bar/…`). Verschieben ändert die Breite der beiden Takte daneben gegenläufig, damit alle übrigen Striche stehen bleiben. Gespeichert wird die Taktbreite, die es schon gab. Der letzte Strich einer Zeile schließt am Rand ab und bleibt.
+
+Eine neue Wiederholung aus dem Fenster löst eine andere ab, die sie nur teilweise deckt (`replace`). Ohne diesen Wunsch meldet der Kern die Überschneidung weiterhin. Verschachtelte Wiederholungen bleiben.
+
+Die Vorschau beim Ziehen nutzt die Zeichnungen der Palette im Maßstab der Partitur. Sie zeigt den Platz, noch nicht den endgültigen Umbruch.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

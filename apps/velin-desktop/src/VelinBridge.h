@@ -87,6 +87,7 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE qreal leadWidth(bool always) const;
     Q_INVOKABLE QVariantMap partAt(int page, qreal x, qreal y, qreal reach) const;
     Q_INVOKABLE QStringList partsAt(int page, qreal x, qreal y, qreal reach) const;
+    Q_INVOKABLE QVariantMap headAt(int page, qreal x, qreal y, qreal reach) const;
     Q_INVOKABLE QVariantMap part(const QString& name) const;
     Q_INVOKABLE void lift(const QString& name, qreal x, qreal y, bool visible);
     /// Färbt Gewähltes auf dem Blatt, siehe ScorePage::choose.

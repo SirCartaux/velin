@@ -39,6 +39,7 @@
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
@@ -146,6 +147,9 @@ class QtBridgeIntegrationTest final : public QObject {
     void stampsEveryPaletteItem();
     void givesStavesRoom();
     void completesThePalettes();
+    void picksFarAndCrowdedHeads();
+    void movesBarlines();
+    void showsWhatADragWillDo();
     void staysWhereIEdit();
     void dragsPedalEnds();
     void copiesSigns();
@@ -3857,8 +3861,10 @@ struct Bench {
                                              VELIN_SOURCE_DIR "/apps/velin-desktop/qml/Main.qml")));
         root.reset(component.create());
         window = qobject_cast<QQuickWindow*>(root.get());
-        if (!window)
+        if (!window) {
+            qWarning().noquote() << component.errorString();
             return false;
+        }
         window->resize(1200, 850);
         // Erst mit der neuen Größe stimmen berechnete Klickpunkte.
         return QTest::qWaitForWindowExposed(window) && QTest::qWaitFor([&] {
@@ -8985,6 +8991,247 @@ void QtBridgeIntegrationTest::stampsEveryPaletteItem() {
         QCoreApplication::processEvents();
     }
     QVERIFY2(dead.isEmpty(), qPrintable(dead.join(QLatin1Char('\n'))));
+}
+namespace {
+/// Lage auf dem Fenster zu einer Stelle der Partitur in ihren Einheiten.
+QPoint spotOf(Bench& bench, double x, double y, int page = 0) {
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto unit = sheet->property("unit").toDouble();
+    QVariant left;
+    QVariant top;
+    QMetaObject::invokeMethod(sheet, "pageLeft", Q_RETURN_ARG(QVariant, left),
+                              Q_ARG(QVariant, page));
+    QMetaObject::invokeMethod(sheet, "pageTop", Q_RETURN_ARG(QVariant, top), Q_ARG(QVariant, page));
+    return sheet->mapToScene({x * unit + left.toDouble(), y * unit + top.toDouble()}).toPoint();
+}
+QVariantMap dataOf(const Bench& bench) {
+    return bench.window->property("stateData").value<QJSValue>().toVariant().toMap();
+}
+double middleLine(const Bench& bench, int staff) {
+    const auto row = dataOf(bench)[QStringLiteral("systems")].toList().value(0).toList();
+    return row.value(1).toList().value(staff).toDouble();
+}
+void carry(Bench& bench, QPoint from, QPoint to) {
+    QTest::mousePress(bench.window, Qt::LeftButton, Qt::NoModifier, from);
+    for (int i = 1; i <= 10; ++i)
+        QTest::mouseMove(bench.window, from + (to - from) * i / 10, 8);
+}
+}  // namespace
+/// Köpfe weit außerhalb der Linien und seitlich versetzte Köpfe in Clustern
+/// lassen sich anklicken.
+void QtBridgeIntegrationTest::picksFarAndCrowdedHeads() {
+    Bench bench;
+    // Sehr hoch, sehr tief und ein Cluster aus vier Nachbartönen.
+    const QList<std::pair<int, int>> notes = {{0, 18},    {2 * E, -12}, {4 * E, 5},
+                                              {4 * E, 6}, {4 * E, 7},   {4 * E, 8}};
+    for (const auto& [slot, pitch] : notes)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", slot}, {"pitch", pitch}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("preview", false);
+    window->setProperty("reduce", true);
+    const auto line = middleLine(bench, 0);
+    int beside = 0;
+    for (const auto& [slot, pitch] : notes) {
+        QVariant x;
+        QMetaObject::invokeMethod(bench.item(QStringLiteral("sheet")), "xIn",
+                                  Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        const auto y = line + (6 - pitch) * 14. / 3;
+        // Wo der Kopf wirklich steht: in der Spalte oder daneben.
+        double at = 0;
+        for (const double way : {5., 16., -6.}) {
+            const auto found = bench.bridge.headAt(0, x.toDouble() + way, y, 0);
+            if (at == 0 && found[QStringLiteral("step")].toInt() == 6 - pitch && !found.isEmpty())
+                at = x.toDouble() + way;
+            if (at != 0 && way != 5.)
+                ++beside;
+            if (at != 0)
+                break;
+        }
+        QVERIFY2(at != 0, qPrintable(QString::number(pitch)));
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spotOf(bench, at, y));
+        QCOMPARE(window->property("slot").toInt(), slot);
+        QCOMPARE(window->property("step").toInt(), pitch);
+        QVERIFY(window->property("chosenPart").toString().isEmpty());
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 20);
+        if (pitch == 18 || pitch == 7)
+            bench.shoot(QString::number(pitch));
+    }
+    QVERIFY(beside > 0);
+}
+/// Taktstriche: wählen, ziehen, ändern und zurücksetzen.
+void QtBridgeIntegrationTest::movesBarlines() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 8},
+                {"meter", "4/4"},
+                {"title", "Striche"},
+                {"ensemble", QJsonArray({"flute", "violoncello"})}});
+    for (int slot = 0; slot < 32; ++slot)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", slot * 2 * E}, {"pitch", 5}, {"length", -2}});
+    QVariant done;
+    QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    window->setProperty("reduce", true);
+    QTest::qWait(100);
+    const auto bar = [&](int i) {
+        return dataOf(bench)[QStringLiteral("bars")].toList().at(i).toMap();
+    };
+    const auto right = [&](int i) { return bar(i)[QStringLiteral("right")].toDouble(); };
+    const auto y = (middleLine(bench, 0) + middleLine(bench, 1)) / 2;
+    // Zwischen den Zeilen und auf der Zeile, beide Male ist es derselbe Strich.
+    for (const auto at : {y - 0., middleLine(bench, 0)}) {
+        window->setProperty("chosenPart", QString());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spotOf(bench, right(0), at));
+        if (window->property("chosenPart").toString().isEmpty())
+            continue;
+        QCOMPARE(window->property("chosenPart").toString(),
+                 QStringLiteral("bar/") + bar(0)[QStringLiteral("id")].toString());
+        QTest::qWait(QGuiApplication::styleHints()->mouseDoubleClickInterval() + 20);
+    }
+    QVERIFY(window->property("wallChosen").toBool());
+    bench.shoot(QStringLiteral("chosen"));
+    const auto before = right(0);
+    const auto after = right(1);
+    const auto line = middleLine(bench, 0);
+    carry(bench, spotOf(bench, before, line), spotOf(bench, before + 40, line));
+    bench.shoot(QStringLiteral("carried"));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, spotOf(bench, before + 40, line));
+    QVERIFY2(std::abs(right(0) - before - 40) < 5, qPrintable(QString::number(right(0) - before)));
+    QVERIFY(std::abs(right(1) - after) < 1);
+    bench.shoot(QStringLiteral("moved"));
+    // Pfeiltasten rücken ihn weiter, Löschen stellt die übliche Lage her.
+    const auto moved = right(0);
+    QTest::keyClick(window, Qt::Key_Left, Qt::ShiftModifier);
+    QVERIFY(right(0) < moved - 20);
+    QTest::keyClick(window, Qt::Key_Delete);
+    QVERIFY(std::abs(right(0) - before) < 0.5);
+    // Der gewählte Strich nimmt jede Form an.
+    QMetaObject::invokeMethod(window, "command",
+                              Q_ARG(QVariant, QStringLiteral("taktstrich doppelt")));
+    QCOMPARE(bar(0)[QStringLiteral("line")].toString(), QStringLiteral("double"));
+    QVERIFY(window->property("wallChosen").toBool());
+    QTest::keyClick(window, Qt::Key_Delete);
+    QCOMPARE(bar(0)[QStringLiteral("line")].toString(), QString());
+    QMetaObject::invokeMethod(window, "command",
+                              Q_ARG(QVariant, QStringLiteral("wiederholung anfang")));
+    QVERIFY(bar(1)[QStringLiteral("open")].toBool());
+    QTest::keyClick(window, Qt::Key_Delete);
+    QVERIFY(!bar(1)[QStringLiteral("open")].toBool());
+}
+/// Aus der Palette gezogen: Striche landen auf Taktstrichen, Bereichszeichen
+/// auf der Auswahl, und beim Ziehen steht das Zeichen schon blass da.
+void QtBridgeIntegrationTest::showsWhatADragWillDo() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 6},
+                {"meter", "4/4"},
+                {"title", "Ziehen"},
+                {"ensemble", QJsonArray({"flute", "violoncello"})}});
+    for (int slot = 0; slot < 24; ++slot)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", slot * 2 * E},
+                    {"pitch", 3 + slot % 6},
+                    {"length", -2}});
+    QVariant done;
+    QMetaObject::invokeMethod(window, "send", Q_RETURN_ARG(QVariant, done),
+                              Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
+    window->setProperty("reduce", true);
+    window->setProperty("palettesOpen", true);
+    window->setProperty("widePalettes", QStringList{QStringLiteral("Taktstriche")});
+    QTest::qWait(200);
+    const auto bar = [&](int i) {
+        return dataOf(bench)[QStringLiteral("bars")].toList().at(i).toMap();
+    };
+    const auto flag = [&](int i, const char* name) {
+        return bar(i)[QLatin1StringView(name)].toBool();
+    };
+    const auto fold = [&](const QStringList& but) {
+        QStringList all{"Schlüssel",    "Tonarten",     "Taktarten",      "Vorzeichen", "Dynamik",
+                        "Artikulation", "Verzierungen", "Tempo",          "Tonhöhe",    "Linien",
+                        "Klavier",      "Taktstriche",  "Wiederholungen", "Text",       "Gitarre",
+                        "Layout",       "Takt und Form"};
+        for (const auto& name : but)
+            all.removeAll(name);
+        window->setProperty("foldedPalettes", all);
+        QTest::qWait(150);
+    };
+    const auto pull = [&](const QString& name, QPoint to, const QString& picture) {
+        auto* tool = bench.item(name);
+        if (!tool)
+            return false;
+        const auto from = tool->mapToScene({tool->width() / 2, tool->height() / 2}).toPoint();
+        carry(bench, from, to);
+        const auto shown = bench.item(QStringLiteral("stampGhost")) != nullptr;
+        bench.shoot(picture);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+        QTest::qWait(30);
+        return shown && !bench.item(QStringLiteral("stampGhost"));
+    };
+    const auto wall = [&](int i) {
+        return spotOf(bench, bar(i)[QStringLiteral("right")].toDouble() + 4, middleLine(bench, 0));
+    };
+    const auto note = [&](int slot) {
+        auto* sheet = bench.item(QStringLiteral("sheet"));
+        QVariant x;
+        QVariant y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                                  Q_ARG(QVariant, 0));
+        const auto unit = sheet->property("unit").toDouble();
+        return sheet->mapToScene({(x.toDouble() + 5) * unit, y.toDouble() * unit}).toPoint();
+    };
+    fold({"Taktstriche"});
+    QVERIFY(pull(QStringLiteral("stamp-Taktstriche-Wiederholung, Anfang"), wall(1), "open"));
+    QVERIFY(flag(2, "open"));
+    QVERIFY(pull(QStringLiteral("stamp-Taktstriche-Wiederholung, Ende"), wall(3), "close"));
+    QVERIFY(flag(3, "close"));
+    QVERIFY(flag(2, "open"));
+    // Noch einmal gezogen nimmt es nichts weg.
+    QVERIFY(pull(QStringLiteral("stamp-Taktstriche-Wiederholung, Ende"), wall(3), "again"));
+    QVERIFY(flag(3, "close"));
+    QVERIFY(pull(QStringLiteral("stamp-Taktstriche-Doppelstrich"), wall(0), "double"));
+    QCOMPARE(bar(0)[QStringLiteral("line")].toString(), QStringLiteral("double"));
+
+    // Der gewählte Bereich wird zur Wiederholung, auch wo er eine andere kreuzt.
+    fold({"Wiederholungen"});
+    window->setProperty("chosenPart", QString());
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 24 * E);
+    window->setProperty("rangeEnd", 38 * E);
+    QVERIFY(pull(QStringLiteral("stamp-Wiederholungen-Auswahl als Wiederholung"), note(34 * E),
+                 "range"));
+    QVERIFY(flag(3, "open") && flag(4, "close") && !flag(2, "open") && !flag(3, "close"));
+    // Ebenso ein Block über beide Zeilen.
+    window->setProperty("rangeEnd", -1);
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "blockTo", Q_ARG(QVariant, 1), Q_ARG(QVariant, 0),
+                              Q_ARG(QVariant, 24 * E));
+    QVERIFY(pull(QStringLiteral("stamp-Wiederholungen-Auswahl als Wiederholung"), note(10 * E),
+                 "block"));
+    QVERIFY(flag(2, "close"));
+    QVERIFY(!flag(1, "close") && !flag(0, "close"));
+
+    // Dynamik, Artikulation und Schlüssel zeigen sich vor dem Loslassen.
+    QMetaObject::invokeMethod(window, "release");
+    fold({"Dynamik"});
+    QVERIFY(pull(QStringLiteral("stamp-Dynamik-Forte"), note(4 * E), "dynamic"));
+    fold({"Artikulation"});
+    QVERIFY(pull(QStringLiteral("stamp-Artikulation-Akzent"), note(6 * E), "accent"));
+    fold({"Schlüssel"});
+    QVERIFY(pull(QStringLiteral("stamp-Schlüssel-Altschlüssel"), note(32 * E), "clef"));
+    const auto marks = dataOf(bench)[QStringLiteral("marks")].toList();
+    QVERIFY(std::ranges::any_of(marks, [](const QVariant& m) {
+        return m.toMap()[QStringLiteral("kind")] == QStringLiteral("dynamic") &&
+               m.toMap()[QStringLiteral("slot")].toInt() == 4 * E;
+    }));
 }
 void QtBridgeIntegrationTest::completesThePalettes() {
     Bench bench;

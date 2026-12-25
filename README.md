@@ -270,6 +270,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Paletten nach MuseScore 4 | Alle Einträge der Paletten von MuseScore 4 sind da, neu etwa sf bis sffz, Portato, Pedalformen, Taktstriche, Metrikwechsel und die Gruppen „Tonhöhe“ und „Klavier“ |
 | `/wiederholung anfang`, `/wiederholung ende` | Einzelne Wiederholungsstriche. Das jeweils andere Ende ergibt sich von selbst. |
 | `/text distort`, `/text jazz tone`, `/text tremolo`, `/text normal` | Spielweisen mit eigenem Klang, sofern das Instrument ihn hat |
+| Taktstrich anklicken | Wählt ihn. Ziehen, ← und → verschieben ihn, Doppelklick wechselt seine Art, ⌫ stellt den üblichen Strich und seine Lage her. |
+| Zeichen aus der Palette ziehen | Steht beim Ziehen schon blass an seinem Platz. Striche und Wiederholungszeichen landen auf dem nächsten Taktstrich, Gabeln, Linien, Klammern und Wiederholungen auf der Auswahl. |
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |

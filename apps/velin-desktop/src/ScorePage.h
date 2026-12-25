@@ -60,6 +60,9 @@ class ScorePage final : public QQuickPaintedItem {
     QVariantMap partAt(int page, QPointF at, qreal reach) const;
     /// Alle Teile an einer Stelle, der kleinste zuerst.
     QStringList partsAt(int page, QPointF at, qreal reach) const;
+    /// Der gezeichnete Notenkopf an einer Stelle: Zeile, Stimme, Einsatz, Stufe
+    /// unter der Mittellinie und der wievielte gleiche er ist. Leer ohne Treffer.
+    QVariantMap headAt(int page, QPointF at, qreal reach);
     /// Lage und Versatz eines Teils nach Namen.
     QVariantMap part(const QString& name) const;
     /// Löst einen Teil heraus: verschoben gezeichnet oder unsichtbar.

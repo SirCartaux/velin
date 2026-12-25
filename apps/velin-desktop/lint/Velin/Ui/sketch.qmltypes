@@ -10,6 +10,8 @@ Module {
         Property { name: "plan"; type: "QStringList" }
         Property { name: "color"; type: "QColor" }
         Property { name: "grid"; type: "double" }
+        Property { name: "zoom"; type: "double" }
+        Property { name: "side"; type: "int" }
         Signal { name: "changed" }
     }
 }

@@ -549,17 +549,88 @@ Window {
     property var haul: null
     function haulTo(item,x,y) {
         haul={item:item,x:x,y:y}
-        const at=sheet.mapFromItem(null,x,y), inside=area.contains(area.mapFromItem(null,x,y))
-        const pos=inside ? sheet.hit(at.x,at.y):null
-        // Ein Faulenzer zeigt alle Takte, die er füllt.
-        const bar=pos && barItem(item) ? barOf(pos.slot):-1, count=Number(barItem(item).split(" ")[1] || 1)
-        sheet.drop=bar>=0 ? {staff:pos.staff,first:barStart(bar),last:Math.min(stateData.end,barStart(bar+count))-grain}:pos ? {staff:pos.staff,first:pos.slot,last:pos.slot}:null
+        const at=sheet.mapFromItem(null,x,y), inside=area.contains(area.mapFromItem(null,x,y)), line=wallKind(item)
+        const pos=inside && !line ? sheet.spotAt(at.x,at.y,true):null
         haul.pos=pos
+        haul.wall=inside && line ? sheet.wallAt(at.x,at.y,line==="open"):null
+        // Bereichszeichen gelten für die Auswahl, wenn sie darauf fallen.
+        const whole=/^(repeatBars|volta.*)$/.test(item.id || ""), span=barRange(), here=pos ? barOf(pos.slot):-1
+        haul.keep=!!pos && spans(item) && (whole ? here>=span[0] && here<=span[1]:!picked.length && (block ? pos.staff>=block.from && pos.staff<=block.to && pos.slot>=block.slot && pos.slot<block.end
+            :rangeEnd>slot && pos.staff===staff && pos.slot>=slot && pos.slot<=rangeEnd))
+        // Ein Faulenzer zeigt alle Takte, die er füllt.
+        const count=Number(barItem(item).split(" ")[1] || 1), bars=whole ? (haul.keep ? span:[here,here]):[here,Math.min(stateData.bars.length,here+count)-1]
+        const drop=!pos ? null:whole || barItem(item) ? {staff:pos.staff,first:barStart(bars[0]),last:barStart(bars[1]+1)-grain}
+            :haul.keep ? {staff:pos.staff,first:block ? block.slot:slot,last:block ? block.end-grain:rangeEnd}:{staff:pos.staff,first:pos.slot,last:pos.slot}
+        if(JSON.stringify(drop)!==JSON.stringify(sheet.drop))sheet.drop=drop
+        const shown=sheet.ghostsOf(item,pos,haul.wall,drop)
+        if(JSON.stringify(shown)!==JSON.stringify(sheet.stamps))sheet.stamps=shown
+    }
+    // Strich oder Wiederholungszeichen, das an einem Taktstrich steht.
+    function wallKind(item) {
+        const own=item.go || ""
+        return {"wiederholung anfang":"open","wiederholung ende":"close","wiederholung ende und anfang":"both"}[own] || (/^taktstrich ./.test(own) ? "line":"")
+    }
+    // Zeichen, die einen Bereich brauchen.
+    function spans(item) {
+        return /^(repeatBars|volta.*|cresc|decresc|crescWord|dimWord|pedal.*|8v[ab]|15m[ab]|line|lineAll|arrow|rit|rall|allarg|accel|stringendo|calando|bogen|rowKeep)$/.test(item.id || "")
+    }
+    // Erster und letzter Takt der Auswahl, auch über mehrere Zeilen.
+    function barRange() {
+        if(block)return [barOf(block.slot),barOf(Math.max(block.slot,block.end-1))]
+        const own=picked.map(n=>n.split("/")).filter(p=>p[0]==="note").map(p=>barOf(Number(p[3])))
+        if(own.length)return [Math.min(...own),Math.max(...own)]
+        const at=Math.min(slot,stateData.end-1)
+        return [barOf(at),barOf(rangeEnd>at ? rangeEnd:at)]
+    }
+    // Takt vor einem Taktstrich, −1 am Anfang des Stücks.
+    function wallBar(name) { return name==="bar/start" ? -1:stateData.bars.findIndex(b=>"bar/"+b.id===name) }
+    readonly property bool wallChosen: chosenPart.startsWith("bar/")
+    // Ein Taktstrich nimmt dem einen Takt Breite und gibt sie dem anderen.
+    function moveWall(bar,dx) {
+        const bars=stateData.bars, own=bars[bar], next=bars[bar+1]
+        if(!own || !next || next.row!==own.row){warning=qsTr("Hier endet die Zeile. Verschieben lassen sich die Taktstriche dazwischen.");return false}
+        const wide=b=>Math.max(1,b.right-b.origin-24), now=b=>1+((stateData.placements["stretch/"+b.id] || [0])[0])/100
+        const a=wide(own), b=wide(next), low=0.6, high=4
+        // Beide Takte bleiben in den Grenzen, die der Kern erlaubt.
+        const least=Math.max(a*low/now(own)-a,b-b*high/now(next)), most=Math.min(a*high/now(own)-a,b-b*low/now(next))
+        const by=Math.max(least,Math.min(most,dx))
+        const to=[[bar,now(own)*(a+by)/a],[bar+1,now(next)*(b-by)/b]], name=chosenPart
+        const done=send({op:"each",list:to.map(t=>({op:"room",kind:"bar",staff:0,voice:0,slot:barStart(t[0]),last:null,to:Math.round((t[1]-1)*100)}))})
+        if(done)chosenPart=name
+        return done
+    }
+    // Entfernt Wiederholung, besonderen Strich oder eigene Lage, in dieser Folge.
+    function clearWall(bar) {
+        const own=stateData.bars[bar], next=stateData.bars[bar+1], list=[]
+        if(own && own.close)list.push({op:"form",kind:"close",first:bar,last:bar})
+        if(next && next.open)list.push({op:"form",kind:"open",first:bar+1,last:bar+1})
+        if(!list.length && own && own.line)list.push({op:"barline",bar:bar,kind:"single"})
+        const moved=[own,next].filter(b=>b && stateData.placements["stretch/"+b.id])
+        if(!list.length)for(const b of moved)list.push({op:"room",kind:"bar",staff:0,voice:0,slot:b.start,last:null,to:0})
+        if(!list.length){warning=qsTr("Ein einfacher Taktstrich bleibt stehen. Unsichtbar wird er über die Palette „Taktstriche“.");return false}
+        return send(list.length===1 ? list[0]:{op:"each",list:list})
     }
     function dropStamp() {
         const own=haul
-        haul=null; sheet.drop=null
+        haul=null; sheet.drop=null; sheet.stamps=[]
         if(!own)return
+        const line=wallKind(own.item)
+        if(line){
+            if(!own.wall){warning=qsTr("Lass den Strich auf einem Taktstrich los.");return}
+            const bar=own.wall.bar, before=stateData.bars[bar], after=stateData.bars[bar+1]
+            // Ein zweites Mal gezogen bleibt das Zeichen stehen.
+            if(line==="open" && after && after.open || line==="close" && before && before.close || line==="both" && before && before.close && after && after.open){warning=qsTr("Das steht hier schon.");return}
+            writing=false; release(); choosePart("bar/"+(before ? before.id:"start"))
+            stamp(own.item)
+            return
+        }
+        if(own.keep){
+            const [first,last]=barRange(), bars=stateData.bars
+            if(own.item.id==="repeatBars" && bars[last].close && (bars[first].open || first===0) && !bars.slice(first,last).some(b=>b.close)){warning=qsTr("Das steht hier schon.");return}
+            writing=false; chosenPart=""
+            stamp(own.item)
+            return
+        }
         if(!own.pos){warning=barItem(own.item) ? qsTr("Lass den Faulenzer auf einem Takt los."):qsTr("Lass das Zeichen auf einer Note oder Pause los.");return}
         writing=false; chosenPart=""; rangeEnd=-1; release()
         staff=own.pos.staff; voice=own.pos.voice; slot=barItem(own.item) ? barStart(barOf(own.pos.slot)):own.pos.slot; step=own.pos.pitch
@@ -634,7 +705,7 @@ Window {
     readonly property var sized: {
         const stretched=["slur","hairpin","gradual","line","volta","pedal","octave","frame","picture","movement"]
         const fits=n=>{
-            if(!n.startsWith("mark/"))return !!n && !["sign","joint","divider","divider-right"].includes(n.split("/")[0])
+            if(!n.startsWith("mark/"))return !!n && !["sign","joint","divider","divider-right","bar"].includes(n.split("/")[0])
             const m=stateData.marks.find(m=>"mark/"+m.id===n)
             return !!m && !stretched.includes(m.kind)
         }
@@ -1623,9 +1694,16 @@ Window {
     function ask(start) { commands.open(); query.text=start }
     function form(kind,more) {
         if(proof)return false
-        const at=Math.min(slot,stateData.end-1)
-        const change={op:"form",kind:kind,first:barOf(at),last:barOf(rangeEnd>at ? rangeEnd:at)}
-        return send(Object.assign(change,more || {}))
+        let [first,last]=barRange()
+        // Am gewählten Taktstrich beginnt der nächste Takt.
+        if(wallChosen){
+            const bar=wallBar(chosenPart), to=["open","repeat","volta","segno","coda","place"].includes(kind) ? bar+1:bar
+            if(to<0 || to>=stateData.bars.length){warning=to<0 ? qsTr("Vor dem ersten Takt endet nichts."):qsTr("Hier endet das Stück.");return false}
+            first=last=to
+        }
+        const hold=[rangeEnd,block,picked,chosenPart], done=send(Object.assign({op:"form",kind:kind,first:first,last:last},kind==="repeat" ? {replace:true}:{},more || {}))
+        if(done){rangeEnd=hold[0];block=hold[1];picked=hold[2];if(hold[3].startsWith("bar/"))chosenPart=hold[3]}
+        return done
     }
     function formCommand(input,plain) {
         // Der Name behält seine Schreibweise.
@@ -1650,7 +1728,9 @@ Window {
     function barline(name) {
         const kind=barlines.find(l=>means(l[0],name) || l[1]===name.toLowerCase()) || barlines.find(l=>l[0].toLowerCase().startsWith(name.toLowerCase()) && name)
         if(!kind){warning=qsTr("Wähle einfach, doppelt, gestrichelt, gepunktet, Schlussstrich, umgekehrt, dick, doppelt dick oder unsichtbar.");return false}
-        return send({op:"barline",bar:barOf(Math.min(stateData.end-1,Math.max(slot,rangeEnd))),kind:kind[1]})
+        const bar=wallChosen ? wallBar(chosenPart):barRange()[1]
+        if(bar<0){warning=qsTr("Vor dem ersten Takt steht kein eigener Strich.");return false}
+        return send({op:"barline",bar:bar,kind:kind[1]})
     }
     // Ein offener Sprung hält die Wiedergabe an und zeigt seinen Takt.
     function formReady() {
@@ -3188,7 +3268,7 @@ Window {
             const name=chosenPart.split("/")[4], own=Acts.all.find(a=>a.sign && a.id===name)
             return own ? own.name:name.startsWith("tie") ? qsTr("Haltebogen"):name.startsWith("finger") ? qsTr("Fingersatz"):name==="tremolo" ? qsTr("Tremolo"):qsTr("Zeichen")
         }
-        const kinds={title:qsTr("Titel"),running:qsTr("Kolumnentitel"),author:qsTr("Name"),subtitle:qsTr("Untertitel"),lyricist:qsTr("Textdichter"),rights:qsTr("Rechtevermerk"),label:qsTr("Instrument"),name:qsTr("Instrumentenname"),brief:qsTr("Kurzname"),clef:qsTr("Schlüssel"),ahead:qsTr("Warnzeichen"),turn:qsTr("Schlüsselwechsel"),key:qsTr("Vorzeichnung"),meter:qsTr("Taktart"),number:qsTr("Taktzahl"),folio:qsTr("Seitenzahl"),head:qsTr("Kolumnentitel"),joint:qsTr("Silbenlinie"),divider:qsTr("Akkoladentrenner"),"divider-right":"Akkoladentrenner"}
+        const kinds={title:qsTr("Titel"),running:qsTr("Kolumnentitel"),author:qsTr("Name"),subtitle:qsTr("Untertitel"),lyricist:qsTr("Textdichter"),rights:qsTr("Rechtevermerk"),label:qsTr("Instrument"),name:qsTr("Instrumentenname"),brief:qsTr("Kurzname"),clef:qsTr("Schlüssel"),ahead:qsTr("Warnzeichen"),turn:qsTr("Schlüsselwechsel"),key:qsTr("Vorzeichnung"),meter:qsTr("Taktart"),number:qsTr("Taktzahl"),folio:qsTr("Seitenzahl"),bar:qsTr("Taktstrich"),head:qsTr("Kolumnentitel"),joint:qsTr("Silbenlinie"),divider:qsTr("Akkoladentrenner"),"divider-right":"Akkoladentrenner"}
         const marks={again:qsTr("Taktwiederholung"),slur:qsTr("Bogen"),hairpin:qsTr("Gabel"),dynamic:qsTr("Dynamik"),tempo:qsTr("Tempo"),gradual:qsTr("Tempoverlauf"),fermata:qsTr("Fermate"),lyric:qsTr("Liedtext"),chord:qsTr("Akkord"),text:qsTr("Text"),score:qsTr("Text"),expression:qsTr("Ausdruck"),mark:qsTr("Probenmarke"),symbol:qsTr("Symbol"),enclosure:qsTr("Akkordklammer"),sticking:qsTr("Handsatz"),pluck:qsTr("Zupfhand"),string:qsTr("Saitennummer"),line:qsTr("Linie"),analysis:qsTr("Stufe"),figures:qsTr("Generalbass"),harp:qsTr("Harfenpedale"),grip:qsTr("Griffbild"),pedal:qsTr("Pedal"),octave:qsTr("Oktavlinie"),volta:qsTr("Klammer"),times:qsTr("Wiederholungszahl"),frame:qsTr("Rahmen"),picture:qsTr("Bild"),movement:qsTr("Satz"),place:qsTr("Sprungziel"),switch:qsTr("Instrumentenwechsel"),hammer:qsTr("Bindung"),glissando:qsTr("Übergang"),harmonic:qsTr("Flageolett"),bend:qsTr("Bending"),dive:qsTr("Tremolohebel")}
         return partMark ? marks[partMark.kind] || qsTr("Sprung"):kinds[chosenPart.split("/")[0]] || ""
     }
@@ -3292,6 +3372,7 @@ Window {
     }
     // Ein Linienabstand misst 28/3 Seiteneinheiten, der Kern zählt Hundertstel.
     function placePart(name,x,y) {
+        if(name.startsWith("bar/"))return moveWall(wallBar(name),x)
         return send({op:"place",part:name,x:Math.round(x*300/28),y:Math.round(y*300/28)})
     }
     // Ein Zeichen folgt im Auszug der Partitur, bis es dort versetzt wird.
@@ -3300,6 +3381,7 @@ Window {
     function linkPart() { return linkable && send({op:"place",part:chosenPart,link:!linked}) }
     function discardPart() {
         const m=partMark
+        if(wallChosen){clearWall(wallBar(chosenPart));return}
         if(m && m.kind==="lyric"){send({op:"lyrics",staff:m.staff,voice:m.voice,slot:m.slot,verse:m.verse,text:""});chosenPart=""}
         else if(m || signChosen){if(send({op:"remove",id:markId(chosenPart)}))chosenPart=""}
         else if(["author","subtitle","lyricist","rights"].includes(chosenPart)){if(describe({[chosenPart]:""}))chosenPart=""}
@@ -3336,6 +3418,7 @@ Window {
         const mark=kind==="mark" ? stateData.marks.find(m=>"mark/"+m.id===name):undefined
         if(kind==="folio" || kind==="head" || kind==="running" && (sheetPage.odd[1]!=="{titel}" || sheetPage.even[1]!=="{titel}"))pageDialog.showTab(2)
         else if(kind.startsWith("divider"))pageDialog.showTab(1)
+        else if(kind==="bar")wallMenu.popup()
         else if(kind==="meter")editMeter("")
         else if(kind==="key")editKey("")
         else if(kind==="clef" || kind==="turn")clefMenu.popup()
@@ -3375,7 +3458,8 @@ Window {
         if(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))return false
         if(key===Qt.Key_X && keeps("flip")){if(!event.isAutoRepeat)flipOver();return true}
         if(signChosen && (by || ![Qt.Key_Escape,Qt.Key_Delete,Qt.Key_Backspace].includes(key))){chosenPart="";return false}
-        if(by)placePart(chosenPart,partInfo.x+by[0]*far,partInfo.y+by[1]*far)
+        if(by && wallChosen){if(by[0])moveWall(wallBar(chosenPart),by[0]*far*4)}
+        else if(by)placePart(chosenPart,partInfo.x+by[0]*far,partInfo.y+by[1]*far)
         else if(key===Qt.Key_Escape)chosenPart=""
         else if(key===Qt.Key_Return || key===Qt.Key_Enter)editPart(chosenPart)
         else if(key===Qt.Key_Delete || key===Qt.Key_Backspace)discardPart()
@@ -4811,13 +4895,14 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
         }
     }
-    // Zeichen unter dem Zeiger, solange es gezogen wird.
+    // Zeichen am Zeiger, bis ein Ziel gefunden ist. Dort steht dann die Vorschau.
     Rectangle {
-        visible: !!root.haul
+        objectName: "haulCard"
+        visible: !!root.haul && !sheet.stamps.length
         z: 5; x: (root.haul ? root.haul.x:0)+12; y: (root.haul ? root.haul.y:0)+10
         readonly property var picture: root.haul ? Draw.plan(root.haul.item):[]
         width: picture.length ? 70:haulText.implicitWidth+20; height: 40; radius: 8
-        color: root.surface; border.color: root.separator; opacity: 0.94
+        color: root.surface; border.color: root.separator; opacity: 0.8
         Sketch { anchors.fill:parent; anchors.margins:2; grid:0; plan:parent.picture; color:root.ink }
         Text { id:haulText; visible:!parent.picture.length; x:10; anchors.verticalCenter:parent.verticalCenter; text:root.haul ? qsTr(root.haul.item.name):""; color:root.ink; font.pixelSize:13 }
     }
@@ -6744,7 +6829,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         focusPolicy: Qt.TabFocus
         Accessible.name: hint
         ToolTip.text: hint
-        ToolTip.visible: hovered && !pressed
+        ToolTip.visible: hovered && !pressed && !root.haul
         ToolTip.delay: 520
         opacity: enabled || root.strong ? 1 : 0.35
         background: Rectangle {
@@ -8871,7 +8956,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             function offer(x,y) {
                 if(root.proof || root.playing && !root.paused)return
                 area.forceActiveFocus()
-                const part=partAt(x,y), pos=hit(x,y)
+                const part=headNear(x,y,0) ? {}:partAt(x,y), pos=hit(x,y)
                 if(part.name){if(root.chosenPart!==part.name && !root.picked.includes(part.name)){root.writing=false;root.release();root.choosePart(part.name)}}
                 else if(!pos)return
                 else {
@@ -8999,6 +9084,18 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     height: 64*sheet.unit; radius:6; color:Qt.alpha(root.glow,0.18)
                 }
             }
+            // Das gezogene Zeichen steht schon blass an seinem Platz.
+            Repeater {
+                model: sheet.stamps
+                delegate: Sketch {
+                    objectName: "stampGhost"
+                    required property var modelData
+                    z: 3; width: Math.ceil(220*zoom); height: Math.ceil(60*zoom); grid: 0
+                    zoom: Math.max(0.05,modelData.k*sheet.unit); side: modelData.side; plan: modelData.plan
+                    color: root.sheetInk; opacity: 0.45
+                    x: modelData.x*sheet.unit-width/2; y: modelData.y*sheet.unit-height/2
+                }
+            }
             Rectangle {
                 visible: root.playing
                 objectName: "playhead"
@@ -9030,9 +9127,72 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     y: (sheet.yPos(root.slot,root.staff)+(root.middleOf(root.staff,root.barOf(root.slot))-modelData.pitch)*(14/3)*root.ruleOf(root.staff,root.barOf(root.slot)).gap)*sheet.unit-baselineOffset
                 }
             }
-            function hit(px,py) {
+            // Der gezeichnete Kopf unter dem Zeiger, gleich wie hoch er steht oder
+            // wohin ihn ein Cluster rückt.
+            function headNear(px,py,reach) {
+                const page=pageOf(px,py), own=velinBridge.headAt(page,(px-pageLeft(page))/unit,(py-pageTop(page))/unit,reach)
+                if(own.slot===undefined)return null
+                const e=root.eventsOn(own.staff,root.stateData.bars[root.barOf(own.slot)]).find(e=>e.slot===own.slot && e.voice===own.voice && e.pitches.length && !e.strings)
+                if(!e)return null
+                const middle=root.middleOf(own.staff,root.barOf(own.slot)), same=e.pitches.map((p,i)=>i).filter(i=>middle-e.pitches[i]===own.step)
+                if(!same.length)return null
+                const at=same[Math.min(own.rank,same.length-1)]
+                return {staff:e.staff,voice:e.voice,slot:e.slot,pitch:e.pitches[at],glyphs:null,string:0,head:at}
+            }
+            // Nächster Taktstrich: der Takt davor und seine Lage. Eine
+            // Wiederholung darf auch am Zeilenanfang beginnen.
+            function wallAt(px,py,opens) {
+                const page=pageOf(px,py), x=(px-pageLeft(page))/unit, y=(py-pageTop(page))/unit, row=root.rowNear(page,y)
+                if(row<0)return null
+                const place=root.placeOf(row), bars=root.stateData.bars, from=root.systems[row], to=root.systems[row+1] ?? bars.length
+                if(y<place.lines[0]-90 || y>place.lines[place.lines.length-1]+90)return null
+                const all=opens ? [{bar:from-1,x:bars[from].open_x}]:[]
+                for(let i=from;i<to;++i)if(!opens || i+1<to)all.push({bar:i,x:bars[i].right})
+                const best=all.reduce((a,b)=>!a || Math.abs(b.x-x)<Math.abs(a.x-x) ? b:a,null)
+                return best ? Object.assign(best,{row:row}):null
+            }
+            // Wo ein gezogenes Zeichen stehen wird, in Einheiten des Blatts.
+            property var stamps: []
+            function ghostsOf(item,pos,wall,drop) {
+                const plan=Draw.plan(item).length ? Draw.plan(item):["t15 0 0 "+qsTr(item.name)], ruled=plan.some(s=>s.startsWith("= "))
+                const glyph=/^g(\d+)/.exec(plan[0]), k=ruled ? 28/3/5.5:glyph ? 112/3/Number(glyph[1]):1.25
+                const all=[], put=(row,x,y,side,own,size)=>{const page=root.placeOf(row).page;all.push({plan:own || plan,k:size || k,x:x+pageLeft(page)/unit,y:y+pageTop(page)/unit,side:side})}
+                const lines=(row,each)=>{const place=root.placeOf(row);place.lines.forEach((y,l)=>{if(!place.hidden.includes(l))each(y,l)})}
+                if(wall){lines(wall.row,y=>put(wall.row,wall.x,y,item.id==="repeatStart" ? -1:item.id==="repeatBoth" ? 0:1));return all}
+                if(!pos)return all
+                const id=item.id || "", kin=(Acts.byId[id] || item).group || "", at=drop ? drop.first:pos.slot, row=root.rowOf(at), bar=root.stateData.bars[root.barOf(at)]
+                const place=root.placeOf(row), line=place.lines[pos.staff], x=xIn(at)
+                if(id==="repeatBars" && drop){
+                    const from=root.barOf(drop.first), to=root.barOf(drop.last), a=root.stateData.bars[from], b=root.stateData.bars[to]
+                    lines(a.row,y=>put(a.row,a.open_x,y,-1,Draw.plan({id:"repeatStart"})))
+                    lines(b.row,y=>put(b.row,b.right,y,1,Draw.plan({id:"repeatEnd"})))
+                    return all
+                }
+                if(root.barItem(item)){put(row,(bar.origin+bar.right)/2,line,0);return all}
+                if(kin==="Schlüssel"){put(row,x-6,line,1);return all}
+                if(kin==="Tonarten" || kin==="Taktarten"){lines(row,y=>put(row,bar.first ? bar.origin-10:bar.left+10,y,bar.first ? 1:-1));return all}
+                const e=root.eventAt(pos.staff,pos.voice,at), middle=root.middleOf(pos.staff,root.barOf(at)), gap=root.ruleOf(pos.staff,root.barOf(at)).gap
+                const tall=p=>line+(middle-p)*14/3*gap, heads=e && e.pitches.length && !e.strings ? e.pitches.map(tall):[line]
+                const high=Math.min(line-19,...heads), low=Math.max(line+19,...heads)
+                if(kin==="Vorzeichen"){put(row,x-4,tall(pos.pitch),1);return all}
+                if(["arpeggio","akkordklammer","akkordklammer oben","akkordklammer unten"].includes(id)){put(row,x-4,(Math.min(...heads)+Math.max(...heads))/2,1);return all}
+                if(kin==="Artikulation"){
+                    // Bei einer Stimme gegenüber dem Hals, Bogen und Atem darüber.
+                    const down=!/^(marcato|bogen|breath|caesura|open|stopped|harmonic|snap|down-bow|up-bow)/.test(id) && heads.reduce((a,b)=>a+b)/heads.length>line
+                    put(row,x+5,down ? low+12:high-12,0)
+                    return all
+                }
+                if(kin==="Dynamik" || /^(pedal.*|8vb|15mb|expressionText)$/.test(id)){put(row,x-4,Math.max(line+42,low+16),-1);return all}
+                put(row,x-(kin==="Layout" || kin==="Takt und Form" ? 12:4),Math.min(line-42,high-18),-1)
+                return all
+            }
+            function hit(px,py) { return spotAt(px,py,false) }
+            // `far` reicht auch ohne Schreiben weit über die Hilfslinien.
+            function spotAt(px,py,far) {
                 const page=pageOf(px,py)
                 const x=(px-pageLeft(page))/unit, y=(py-pageTop(page))/unit
+                const head=root.writing ? null:headNear(px,py,3)
+                if(head)return head
                 const f=root.frame
                 const row=root.rowNear(page,y)
                 if(row<0)return null
@@ -9042,7 +9202,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 const line=open.reduce((best,l)=>away(l)<away(best) ? l:best,open[0])
                 const dy=y-place.lines[line]
                 const last=root.stateData.bars[(root.systems[row+1] || root.stateData.bars.length)-1]
-                if (x>last.right || Math.abs(dy)>52) return null
+                if (x>last.right || Math.abs(dy)>(far || root.writing ? 112:52)) return null
                 const lead=root.stateData.bars[root.systems[row]]
                 if (!lead || x<lead.left) return null
                 const bar=root.stateData.bars.slice(root.systems[row],root.systems[row+1]).find(b=>x<=b.right)
@@ -9912,6 +10072,20 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Command { sign:"properties"; text:qsTr("Eigenschaften"); onTriggered:root.propertiesOpen=true }
                 Command { sign:"command"; text:qsTr("Zeichen oder Befehl …     /"); onTriggered:commands.open() }
             }
+            List {
+                id: wallMenu
+                objectName: "wallMenu"
+                Repeater {
+                    model: root.barlines
+                    Command { required property var modelData; text:modelData[0]; onTriggered:root.barline(modelData[1]) }
+                }
+                Gap {}
+                Command { text:qsTr("Wiederholung beginnt hier"); onTriggered:root.form("open") }
+                Command { text:qsTr("Wiederholung endet hier"); onTriggered:root.form("close") }
+                Command { text:qsTr("Ende und Anfang"); onTriggered:root.form("both") }
+                Gap {}
+                Command { sign:"reset"; text:qsTr("Zurücksetzen     ⌫"); onTriggered:root.clearWall(root.wallBar(root.chosenPart)) }
+            }
             MouseArea {
                 id: pointer
                 anchors.fill: parent; hoverEnabled: true
@@ -9955,7 +10129,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         grip={pull:true,op:root.spanOps[wedge.kind],id:wedge.id,side:side,line:wedge.all ? -1:wedge.staff,at:side==="start" ? wedge.slot:wedge.end,x:mouse.x,y:mouse.y}
                         return
                     }
-                    const part=sheet.partAt(mouse.x,mouse.y)
+                    // Ein Kopf unter dem Zeiger geht vor, was ihn nur umgibt.
+                    const part=sheet.headNear(mouse.x,mouse.y,0) ? {}:sheet.partAt(mouse.x,mouse.y)
                     if(mouse.modifiers===Qt.ControlModifier && part.name && /^(mark|sign)\//.test(part.name)){
                         held=part.name
                         area.forceActiveFocus()
@@ -10017,7 +10192,12 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         if(!dragged && Math.hypot(dx,dy)<4)return
                         dragged=true
                         if(mouse.modifiers & Qt.ShiftModifier){if(Math.abs(dx)>Math.abs(dy))dy=0;else dx=0}
-                        sheet.carry=sheet.settle(grip,dx/sheet.unit,dy/sheet.unit,mouse.modifiers & Qt.ControlModifier)
+                        // Ein Taktstrich wandert nur zwischen seinen Nachbarn.
+                        if(root.wallChosen){
+                            const bars=root.stateData.bars, bar=root.wallBar(grip.part.name), own=bars[bar], next=bars[bar+1], free=own && next && next.row===own.row
+                            sheet.carry={x:free ? Math.max(own.origin+30-own.right,Math.min(next.right-30-own.right,dx/sheet.unit)):0,y:0}
+                        }
+                        else sheet.carry=sheet.settle(grip,dx/sheet.unit,dy/sheet.unit,mouse.modifiers & Qt.ControlModifier)
                         velinBridge.lift(grip.part.name,sheet.carry.x,sheet.carry.y,true)
                         return
                     }
