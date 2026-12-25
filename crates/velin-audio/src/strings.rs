@@ -431,7 +431,8 @@ impl Bowed {
             // Ziel ist der Pegel am Ende dieses Schritts.
             let ahead = self.age + STRIDE;
             if ahead < self.rise {
-                level *= (ahead as f32 / self.rise as f32 * std::f32::consts::FRAC_PI_2).sin();
+                // Weich beginnen und weich ankommen, nie mit einem Ruck.
+                level *= ease(ahead as f32 / self.rise as f32);
             }
             if self.hold == 0 {
                 let part = (self.gone + STRIDE).min(self.fall) as f32 / self.fall as f32;
@@ -621,6 +622,8 @@ impl Seat {
             .copied()
             .chain([force(note.settle)])
             .fold(1., f32::min);
+        let firm =
+            bow.accent || note.velocity > bow.course[0].saturating_add(14) && bow.course[0] > 0;
         let main = |count: u8, force: f32| mixed(force, count, self.group).round() as u8;
         if matches!(kind, Kind::Plucked | Kind::Short) {
             let Some(take) = self.pick(kind, main(count, course[0]), key, turn) else {
@@ -669,34 +672,35 @@ impl Seat {
                 let room = f64::from(take.cycle.map_or(take.len, |c| c.0)) - body;
                 let skip = body + chance(seed ^ 7) * room.clamp(0., 0.5 * OWN);
                 tone.at = skip.min(tone.len - 8.).max(0.);
-                // Der Finger fällt, die Höhe springt, der Bogen zieht weiter.
-                // In einer Gruppe greifen nie alle im selben Moment.
-                let fade: f64 = if self.group { 0.07 } else { 0.032 };
-                tone.rise = (fade.min(0.4 * long) * rate) as u32;
+                // Die Höhe springt, doch der neue Ton blüht erst auf. In einer
+                // Gruppe greifen nie alle im selben Moment.
+                let time: f64 = if self.group { 0.14 } else { 0.085 };
+                tone.rise = (time.min(0.4 * long) * rate) as u32;
                 tone.joined = true;
             } else {
-                // Der Strich spricht so schnell an, wie der Ton es verlangt.
-                let slowest = if self.group { 0.2 } else { 0.14 };
+                // Der Bogen setzt weich an, leise langsamer als laut. Nur ein
+                // Akzent zeigt den harten Beginn der Aufnahme.
+                let slowest = if self.group { 0.24 } else { 0.17 };
                 let strong = f64::from(course[0]);
-                let time = (0.3 * long).clamp(0.045, slowest) * (1.25 - 0.5 * strong);
-                let skip = body - time * OWN;
-                tone.at = skip.max(0.);
-                tone.rise = ((if skip > 0. { time * 0.8 } else { 0.004 }) * rate) as u32;
-                // Das Ohr hört den Einsatz erst im Anstieg.
-                let early = (time * 0.35 * rate) as u64;
-                let early = early.min(note.start.saturating_sub(lead));
-                start -= early;
-                if hold < u64::MAX {
-                    tone.hold += early;
-                    tone.whole += early;
-                }
+                let time = (0.35 * long).clamp(0.05, slowest) * (1.25 - 0.5 * strong);
+                let time = if firm { 0.3 * time } else { time };
+                tone.at = (body - time * OWN).max(0.);
+                tone.rise = (time * rate) as u32;
+            }
+            // Das Ohr hört den Einsatz erst mitten im Anstieg.
+            let early = u64::from(tone.rise) * 2 / 5;
+            let early = early.min(note.start.saturating_sub(lead));
+            start -= early;
+            if hold < u64::MAX {
+                tone.hold += early;
+                tone.whole += early;
             }
             let ends = hold < u64::MAX && kind == Kind::Held && note.glide == 0;
             let tail = self.pick(Kind::Tail, take.layer, f64::from(take.root), 0);
             tone.fall = (rate
                 * match (bow.to, &tail) {
                     // Unter dem Bogen löst der nächste Ton diesen ab.
-                    (true, _) => if self.group { 0.085_f64 } else { 0.04 }.min(0.4 * long),
+                    (true, _) => if self.group { 0.13_f64 } else { 0.08 }.min(0.4 * long),
                     // Der aufgenommene Ausklang löst den gehaltenen Ton ab.
                     (false, Some(_)) if ends => 0.11,
                     _ => 0.2,
@@ -723,12 +727,10 @@ impl Seat {
             emit(Part { start, tone });
         }
         // Ein kräftiger oder schneller Strich braucht ein deutliches Kratzen.
-        let bite = if bow.accent
-            || note.velocity > bow.course[0].saturating_add(14) && bow.course[0] > 0
-        {
+        let bite = if firm {
             0.6
         } else if long < 0.3 && kind == Kind::Held {
-            0.35
+            0.2
         } else {
             0.
         };
@@ -741,6 +743,7 @@ impl Seat {
             tone.layers = layers(Kind::Short);
             tone.course = [course[0]; 5];
             tone.settle = None;
+            tone.rise = if firm { 0 } else { (0.02 * rate) as u32 };
             tone.fall = (0.12 * rate) as u32;
             emit(Part {
                 start: note.start,
@@ -855,6 +858,28 @@ mod tests {
         assert!((hertz(&tied, 50_400, 54_000) - 329.6).abs() < 14.);
         assert!((hertz(&tied, 44_300, 47_900) - 261.6).abs() < 14.);
         assert!(calm(&tied) < 0.1, "{}", calm(&tied));
+    }
+    /// Ohne Akzent setzt kein Ton mit einem Ruck ein.
+    #[test]
+    fn notes_begin_softly_unless_accented() {
+        // Millisekunden von einem Zehntel bis vier Fünfteln des Pegels.
+        let rise = |bow: Bow| {
+            let sound = play(vec![note(24_000, 96_000, 60, bow)], 512);
+            let full = level(&sound, 48_000, 72_000);
+            let steps = (18_000..48_000).step_by(48);
+            let first = |share: f32| {
+                let mut all = steps.clone();
+                all.position(|at| level(&sound, at, at + 192) > share * full)
+            };
+            first(0.8).unwrap() - first(0.1).unwrap()
+        };
+        let accent = Bow {
+            accent: true,
+            ..Bow::default()
+        };
+        let (soft, firm) = (rise(Bow::default()), rise(accent));
+        assert!((40..200).contains(&soft), "{soft}");
+        assert!(firm < soft / 2, "{firm} {soft}");
     }
     #[test]
     fn a_held_note_follows_its_dynamics() {
