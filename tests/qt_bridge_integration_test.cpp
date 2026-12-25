@@ -112,6 +112,9 @@ class QtBridgeIntegrationTest final : public QObject {
     void picksAndDragsHeads();
     void freesHeldHeads();
     void warnsBeforeJumps();
+    void placesOnEveryBeat();
+    void recordsToTheClick();
+    void recordsWithAPulse();
     void followsAsWished();
     void stampsBeats();
     void divesIntoTuplets();
@@ -2823,8 +2826,8 @@ void QtBridgeIntegrationTest::readsMidiDevices() {
     send(1, 64, 90);
     send(1, 64, 0);
     QTRY_COMPARE(keys.size(), 2);
-    QCOMPARE(keys.at(0), QVariantList({64, 90}));
-    QCOMPARE(keys.at(1), QVariantList({64, 0}));
+    QCOMPARE(keys.at(0).mid(0, 2), QVariantList({64, 90}));
+    QCOMPARE(keys.at(1).mid(0, 2), QVariantList({64, 0}));
     input.choose(QStringLiteral("off"));
     send(0, 60, 90);
     send(1, 60, 90);
@@ -7364,6 +7367,9 @@ void QtBridgeIntegrationTest::picksAndDragsHeads() {
     QTest::mouseMove(window, at(0, 2) - QPoint(1, 5));
     QTest::mouseMove(window, at(0, 5));
     QCOMPARE(sheet->property("climb").toInt(), 3);
+    // Die Partitur steht schon beim Ziehen so da, der Hals gehört dazu.
+    QCOMPARE(pitches(0), QStringLiteral("0:0 4 5"));
+    QCOMPARE(window->property("chosenPitch").toInt(), 5);
     QVERIFY(sheet->property("drop").isNull() || sheet->property("drop").value<QJSValue>().isNull());
     bench.shoot("climb");
     QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at(0, 5));
@@ -7518,6 +7524,159 @@ void QtBridgeIntegrationTest::warnsBeforeJumps() {
     bench.shoot("quiet");
 }
 
+namespace {
+/// Beginn und Dauer aller klingenden Einsätze der ersten Zeile in Vierteln.
+QList<QPair<double, double>> beats(Bench& bench) {
+    QList<QPair<double, double>> all;
+    const auto state = bench.send({{"op", "state"}, {"since", 0}});
+    for (const auto& own : state["events"].toArray())
+        if (own.toObject()["staff"].toInt() == 0 && !own.toObject()["pitches"].toArray().isEmpty())
+            all.append({own.toObject()["slot"].toDouble() / 5040,
+                        own.toObject()["ticks"].toDouble() / 5040});
+    return all;
+}
+}  // namespace
+void QtBridgeIntegrationTest::placesOnEveryBeat() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    QVERIFY(sheet);
+    const auto at = [&](int slot, int pitch) {
+        const auto unit = sheet->property("unit").toReal();
+        QVariant x, y;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                                  Q_ARG(QVariant, 0));
+        return sheet
+            ->mapToScene(
+                QPointF((x.toReal() + 5) * unit, (y.toReal() + (6 - pitch) * 14. / 3) * unit))
+            .toPoint();
+    };
+    const auto tint = [&](QPoint middle, QSize size) {
+        QTest::qWait(60);
+        const QRect box(middle - QPoint(size.width() / 2, size.height() / 2), size);
+        return blue(window->grabWindow(), box);
+    };
+    using Beats = QList<QPair<double, double>>;
+    // Eine Ganze auf Schlag 4 wird Viertel und punktierte Halbe.
+    window->setProperty("preview", false);
+    window->setProperty("reduce", true);
+    window->setProperty("length", 0);
+    window->setProperty("writing", true);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(3 * 5040, 3));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(beats(bench), (Beats{{3, 1}, {4, 3}}));
+    // Sie ist gleich gewählt, nur mit ihren Köpfen, auch hinter dem Strich.
+    QVERIFY(tint(at(3 * 5040, 3), QSize(10, 6)) > 12);
+    QVERIFY(tint(at(4 * 5040, 3), QSize(10, 6)) > 12);
+    QCOMPARE(tint(at(3 * 5040, 7), QSize(16, 12)), 0);
+    bench.shoot("placed");
+    // Und lässt sich sofort bewegen, mit Tasten und mit der Maus.
+    QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
+    const auto pitch = [&] {
+        const auto state = bench.send({{"op", "state"}, {"since", 0}});
+        return state["events"].toArray().first().toObject()["pitches"].toArray().first().toInt();
+    };
+    QCOMPARE(pitch(), 4);
+    QTest::qWait(500);
+    QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at(3 * 5040, 4));
+    QTest::mouseMove(window, at(3 * 5040, 5));
+    QTest::mouseMove(window, at(3 * 5040, 9));
+    QCOMPARE(pitch(), 9);
+    bench.shoot("placed-drag");
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at(3 * 5040, 9));
+    QCOMPARE(beats(bench), (Beats{{3, 1}, {4, 3}}));
+    QVERIFY(window->property("writing").toBool());
+    // Entfernen nimmt die gesetzte Note zurück, der Cursor steht wieder dort.
+    QTest::keyClick(window, Qt::Key_Backspace);
+    QCOMPARE(window->property("slot").toInt(), 3 * 5040);
+    // Eine halbe Pause auf der zweiten von vier Vierteln ersetzt zwei.
+    bench.send({{"op", "create"}, {"count", 4}, {"meter", "4/4"}, {"title", "Pause"}});
+    for (int i = 0; i < 4; ++i)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", i * 5040}, {"pitch", 5}, {"length", -2}});
+    QMetaObject::invokeMethod(window, "send",
+                              Q_ARG(QVariant, QVariantMap({{QStringLiteral("op"), "state"}})));
+    window->setProperty("length", -1);
+    window->setProperty("rest", true);
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, at(5040, 5));
+    QCOMPARE(beats(bench), (Beats{{0, 1}, {3, 1}}));
+    bench.shoot("rest");
+}
+void QtBridgeIntegrationTest::recordsToTheClick() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    bench.send({{"op", "expression"}, {"staff", 0}, {"slot", 0}, {"text", "tempo 60"}});
+    QVERIFY(bench.open());
+    auto& bridge = bench.bridge;
+    auto* window = bench.window;
+    QTest::keyClick(window, Qt::Key_R, Qt::AltModifier);
+    QVERIFY(window->property("recording").toBool() && window->property("playing").toBool());
+    // Ein Takt Vorzähler bei 60 Vierteln je Minute, was darin erklingt, zählt nicht.
+    bridge.advance(96000);
+    emit bridge.midiKey(72, 80);
+    bridge.advance(12000);
+    emit bridge.midiKey(72, 0);
+    QCOMPARE(bridge.place(), 0.);
+    // Der erste Ton kommt etwas zu früh, der letzte etwas zu spät.
+    bridge.advance(82000);
+    const int keys[] = {60, 62, 64, 65};
+    for (const int key : keys) {
+        emit bridge.midiKey(key, 90);
+        bridge.advance(40000);
+        emit bridge.midiKey(key, 0);
+        bridge.advance(9200);
+    }
+    QTRY_COMPARE(beats(bench).size(), 4);
+    QVERIFY(window->property("playing").toBool());
+    QTest::qWait(150);
+    bench.shoot("aufnahme");
+    QTest::keyClick(window, Qt::Key_Space);
+    QVERIFY(!window->property("recording").toBool() && !window->property("playing").toBool());
+    QVERIFY(bench.item("takePanel"));
+    bench.click("raster4");
+    using Beats = QList<QPair<double, double>>;
+    QCOMPARE(beats(bench), (Beats{{0, 1}, {1, 1}, {2, 1}, {3, 1}}));
+    bench.shoot("raster");
+    // Alle Fassungen zusammen sind ein Schritt.
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QVERIFY(beats(bench).isEmpty());
+    QTRY_VERIFY(!bench.item("takePanel"));
+}
+void QtBridgeIntegrationTest::recordsWithAPulse() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto& bridge = bench.bridge;
+    auto* window = bench.window;
+    const auto say = [&](const char* text) {
+        QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QString::fromUtf8(text)));
+    };
+    say("aufnahme puls");
+    QVERIFY(window->property("recording").toBool() && !window->property("playing").toBool());
+    // MS-036: ein gehaltener Ton über zwei Viertelschritte wird eine Halbe.
+    emit bridge.midiKey(60, 90);
+    QTest::keyClick(window, Qt::Key_Space);
+    using Beats = QList<QPair<double, double>>;
+    QCOMPARE(beats(bench), (Beats{{0, 1}}));
+    emit bridge.midiPedal(true);
+    emit bridge.midiPedal(false);
+    QCOMPARE(beats(bench), (Beats{{0, 2}}));
+    emit bridge.midiKey(60, 0);
+    // Ohne Ton entsteht eine Pause, danach ein Akkord.
+    emit bridge.midiPedal(true);
+    emit bridge.midiKey(64, 90);
+    emit bridge.midiKey(67, 90);
+    emit bridge.midiPedal(true);
+    bench.shoot("puls");
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!window->property("recording").toBool());
+    QCOMPARE(beats(bench), (Beats{{0, 2}, {3, 1}}));
+    QCOMPARE(window->property("slot").toInt(), 4 * 5040);
+    QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+    QVERIFY(beats(bench).isEmpty());
+}
 void QtBridgeIntegrationTest::followsAsWished() {
     Bench bench;
     bench.send({{"op", "create"}, {"count", 24}, {"meter", "4/4"}, {"title", "Folge"}});

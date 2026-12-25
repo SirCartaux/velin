@@ -289,6 +289,31 @@ impl Editor {
             }
         }
     }
+    pub(super) fn live(&mut self, change: Option<Value>) -> Result<()> {
+        if let Some((start, revision)) = self.live.take()
+            && revision == self.session.revision().get()
+        {
+            self.session.cancel(start)?;
+        }
+        let Some(change) = change else {
+            return Ok(());
+        };
+        let own: Request = serde_json::from_value(self.translate_value(change)?)?;
+        if !matches!(own, Request::Nudge(_) | Request::Each { .. }) {
+            return Err("Diese Änderung lässt sich nicht ziehen.".into());
+        }
+        let start = self.session.begin();
+        match self.edit(own) {
+            Ok(()) => {
+                self.live = Some((start, self.session.revision().get()));
+                Ok(())
+            }
+            Err(error) => {
+                self.session.cancel(start)?;
+                Err(error)
+            }
+        }
+    }
     pub(super) fn each(&mut self, list: Vec<Value>) -> Result<()> {
         if list.is_empty() || list.len() > 4096 {
             return Err("Wähle zuerst etwas aus.".into());

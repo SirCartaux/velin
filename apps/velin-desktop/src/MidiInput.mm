@@ -26,12 +26,18 @@ void read(const MIDIEventList* list, QObject* target) {
             const UInt32 type = word >> 28;
             k += type < 3 || type == 6 || type == 7 ? 1 : type == 5 || type > 12 ? 4 : 2;
             const UInt32 status = word >> 16 & 0xF0;
+            if (type == 2 && status == 0xB0 && (word >> 8 & 0x7F) == 64) {
+                QMetaObject::invokeMethod(target, "pedal", Qt::QueuedConnection,
+                                          Q_ARG(bool, (word & 0x7F) >= 64));
+                continue;
+            }
             if (type != 2 || (status != 0x90 && status != 0x80))
                 continue;
             const int pitch = static_cast<int>(word >> 8 & 0x7F);
             const int velocity = status == 0x90 ? static_cast<int>(word & 0x7F) : 0;
             QMetaObject::invokeMethod(target, "key", Qt::QueuedConnection, Q_ARG(int, pitch),
-                                      Q_ARG(int, velocity));
+                                      Q_ARG(int, velocity),
+                                      Q_ARG(quint64, packet->timeStamp));
         }
         packet = MIDIEventPacketNext(packet);
     }

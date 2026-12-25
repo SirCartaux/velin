@@ -344,7 +344,7 @@ Window {
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportDialog.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:repeatNotes,erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
             write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,flat:()=>alter(-1),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
-            play:()=>play(false),resume:resume,click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
+            play:()=>play(false),resume:resume,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             properties:toggleProperties,palettes:()=>{palettesOpen=!palettesOpen},mixer:()=>{mixerOpen=!mixerOpen},pages:()=>{pagesOpen=!pagesOpen},timeline:()=>{timeOpen=!timeOpen},piano:()=>{pianoOpen=!pianoOpen},ensemble:()=>ensembleDialog.open(),about:()=>aboutDialog.open(),page:()=>pageDialog.open(),animation:()=>{reduce=!reduce},theme:()=>{scheme=dark ? "light":"dark"},full:toggleFull
         }[id]
         if(doing)doing()
@@ -525,6 +525,37 @@ Window {
         keepVisible()
         if(preview)warning=velinBridge.play(at,1,staff)
     }
+    // Zieht die Auswahl um Stufen und zeigt jeden Schritt gleich gestochen. Bis
+    // zum Loslassen ersetzt jede Fassung die vorige.
+    function lifting() {
+        const single=!many && (writing || rangeEnd<=slot), own=writing ? fresh:selected
+        if(!many && (!own || !own.pitches.length))return null
+        const pitch=single ? own.pitches.reduce((a,b)=>Math.abs(b-step)<Math.abs(a-step) ? b:a):null
+        const list=many ? lanesOf(true,true).filter(l=>!picked.length || !continued(l)):[{staff:staff,voice:voice,slot:own.slot,last:single ? own.slot:rangeEnd,pitch:pitch}]
+        return list.length ? {at:0,list:list,pitch:pitch,step:step,picked:picked.slice(),before:picked.map(n=>pitchesAt(n)),end:rangeEnd,block:block,first:list.reduce((a,b)=>b.slot<a.slot ? b:a)}:null
+    }
+    function liftTo(lift,climb) {
+        if(!lift || lift.at===climb)return true
+        const order=lift.list.slice().sort((a,b)=>climb<0 ? (a.pitch || 0)-(b.pitch || 0):(b.pitch || 0)-(a.pitch || 0))
+        const all=order.map(l=>Object.assign({op:"nudge",down:climb<0,steps:climb},l))
+        const done=send({op:"live",change:!climb ? null:all.length===1 ? all[0]:{op:"each",list:all}})
+        // Was nicht geht, etwa zwei Töne auf einer Stufe, lässt den letzten Stand.
+        if(!done){const problem=warning,back=lift.at;lift.at=0;if(back)liftTo(lift,back);warning=problem;return false}
+        lift.at=climb
+        rangeEnd=lift.end;block=lift.block
+        step=lift.pitch===null ? lift.step:lift.pitch+climb
+        picked=lift.picked.map((n,i)=>{const p=n.split("/");if(p.length<5)return n;p[4]=pitchesAt(n)[lift.before[i].indexOf(Number(p[4]))] ?? p[4];return p.join("/")})
+        if(preview && climb)hearTone(lift.first,lift.pitch===null ? null:step)
+        return true
+    }
+    // Ein einzelner Ton eines Akkords klingt beim Ziehen allein.
+    function hearTone(at,pitch) {
+        const own=eventAt(at.staff,at.voice,at.slot), i=own && pitch!==null ? own.pitches.indexOf(pitch):-1
+        if(i<0 || frame.staves[at.staff].kit){warning=velinBridge.play(at.slot,1,at.staff);return}
+        const midi=60+12*Math.floor(pitch/7)+[0,2,4,5,7,9,11][(pitch%7+7)%7]+own.alterations[i]+(frame.staves[at.staff].sounds || 0)
+        velinBridge.request(JSON.stringify({op:"audition",midi:[midi]}))
+        warning=velinBridge.play(0,1,at.staff)
+    }
     function pitchesAt(name) {
         const p=name.split("/"), own=p[0]==="note" ? eventAt(Number(p[1]),Number(p[2]),Number(p[3])):null
         return own ? own.pitches.slice().sort((a,b)=>a-b):[]
@@ -559,6 +590,11 @@ Window {
         if(block){send(Object.assign({op:"block",action:"clear",skip:skip},region()));return}
         if(picked.length){send({op:"each",list:lanesOf(false,true).map(l=>Object.assign({op:l.pitch===undefined ? "cut":"erase"},l)).concat(pickedMarks.map(n=>({op:"remove",id:n.slice(5)})))});return}
         if(writing && entry==="push" && !kit){closeUp();return}
+        if(fresh){
+            const at=fresh.slot
+            if(send({op:"erase",staff:staff,voice:voice,slot:at,pitch:placed.chord ? fresh.pitches[0]:fresh.pitches.reduce((a,b)=>Math.abs(b-step)<Math.abs(a-step) ? b:a)}) && !(eventAt(staff,voice,at) || {pitches:[]}).pitches.length){placed=null;slot=at}
+            return
+        }
         if(rangeEnd>slot){send({op:"cut",staff:staff,voice:voice,slot:slot,last:rangeEnd});return}
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch})
     }
@@ -735,7 +771,14 @@ Window {
         return middleOf(e.staff+(e.look ? e.look.staff:0),barOf(e.slot))-pitch
     }
     readonly property var chosenNotes: {
-        if(!marksShown || writing || chosenPart)return []
+        if(!marksShown || chosenPart)return []
+        if(writing){
+            if(!fresh)return []
+            // Hinter einem Taktstrich leuchtet der übergebundene Rest mit.
+            const all=[], tone=placed.chord ? null:fresh.pitches.reduce((a,b)=>Math.abs(b-step)<Math.abs(a-step) ? b:a)
+            for(let e=fresh;e;e=e.tied ? eventAt(staff,voice,e.slot+e.ticks):null)all.push([staff,voice,e.slot,e.slot+1,tone===null ? 127:stepOf(e,tone)])
+            return all
+        }
         if(block)return [0,1,2,3].filter(v=>!skip.includes("voice"+(v+1))).reduce((all,v)=>{for(let l=block.from;l<=block.to;++l)all.push([l,v,block.slot,block.end,127]);return all},[])
         if(picked.length)return picked.filter(n=>n.startsWith("note/")).map(n=>n.split("/").slice(1).map(Number)).map(p=>{const e=eventAt(p[0],p[1],p[2]);return [p[0],p[1],p[2],p[2]+1,e && p.length>3 ? stepOf(e,p[3]):127]})
         if(rangeEnd>slot)return [[staff,voice,slot,rangeEnd+1,127]]
@@ -934,6 +977,7 @@ Window {
         playingSlot=-1
     }
     function play(fromBeginning) {
+        if(recording){if(take.pulse)beat();else finishTake();return}
         if(playing && !paused && !fromBeginning) {
             if(velinBridge.pause(true))paused=true
             else {stopPlayback();warning="Das Audiogerät ist nicht verfügbar."}
@@ -957,6 +1001,88 @@ Window {
         velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:count,stop:stop}))
         warning=velinBridge.play(start,speed,-1)
         if(!warning){playedFrom=start;playingSlot=start;playingAt=start;playing=true;keepVisible()}
+    }
+    // Aufnahme: Töne behalten ihre gespielte Zeit, geschrieben werden sie
+    // gerastert. Jede Fassung ersetzt die vorige und bleibt ein Schritt.
+    property var take: null
+    property bool recording: false
+    readonly property bool pulsing: recording && take.pulse
+    property int raster: 1260
+    property int recordCount: 1
+    readonly property var rasters: [["1/4",5040],["1/8",2520],["1/16",1260],["1/32",630]]
+    readonly property bool takeShown: !!take && !proof && (recording || stateData.taken===true)
+    onRasterChanged: if(take && !take.pulse && take.tones.length && (recording || stateData.taken))writeTake()
+    onPlayingChanged: if(!playing && recording && !take.pulse)Qt.callLater(finishTake)
+    Timer { id: takeTimer; interval: 120; onTriggered: root.writeTake() }
+    function record(pulse) {
+        if(recording){finishTake();return}
+        if(proof || slot>=stateData.end){warning=proof ? "Zum Aufnehmen verlasse die Druckansicht.":"Ende des Stücks";return}
+        stopPlayback()
+        if(!formReady())return
+        const at=slot
+        if(!pulse){
+            velinBridge.request(JSON.stringify({op:"transport",click:true,count:recordCount,record:true,staff:staff,voice:voice}))
+            warning=velinBridge.play(at,speed,-1)
+            if(warning)return
+            playedFrom=at;playingSlot=at;playingAt=at;playing=true
+        }
+        warning=""
+        struck=[]
+        take={pulse:!!pulse,staff:staff,voice:voice,slot:at,at:at,tones:[],held:({}),written:false}
+        recording=true
+        keepVisible()
+    }
+    function finishTake() {
+        if(!recording)return
+        const now=take.pulse ? take.at:playing ? velinBridge.struck():playingAt
+        for(const key of Object.keys(take.held))releaseKey(Number(key),now)
+        recording=false
+        if(!take.pulse && playing)stopPlayback()
+        velinBridge.request('{"op":"transport"}')
+        const open=takeTimer.running
+        takeTimer.stop()
+        if(open)writeTake()
+        if(!take.tones.length)take=null
+        else if(take.pulse)slot=Math.min(stateData.end,take.at)
+    }
+    function writeTake() {
+        // Beim Puls stehen gehaltene Töne schon bis zur letzten Zählzeit da.
+        const held=take.pulse ? Object.keys(take.held).filter(k=>take.held[k]<take.at).map(k=>[Number(k),take.held[k],take.at]):[]
+        const tones=take.tones.concat(held)
+        if(tones.length && send({op:"take",staff:take.staff,voice:take.voice,slot:take.slot,step:take.pulse ? 315:raster,tones:tones,spelling:midiSpelling,again:take.written}))take.written=true
+    }
+    function releaseKey(key,now) {
+        const from=take.held[key]
+        delete take.held[key]
+        if(from===undefined || take.pulse && now<=from)return
+        // Was noch im Vorzähler liegt, gehört nur knapp vor der Eins dazu.
+        if(from<take.slot-raster/2)return
+        take.tones.push([key,Math.max(take.slot,from),Math.max(take.slot,now)])
+        takeTimer.restart()
+    }
+    function recordKey(key,velocity) {
+        const now=take.pulse ? take.at:velinBridge.struck()
+        if(!take.pulse)velinBridge.request(JSON.stringify({op:"press",staff:take.staff,key:key,velocity:velocity}))
+        if(velocity<1){releaseKey(key,now);return}
+        if(take.held[key]!==undefined)releaseKey(key,now)
+        if(kit && take.pulse){take.tones.push([key,now,now+value]);writeTake()}
+        else take.held[key]=now
+        if(take.pulse && preview && send({op:"audition",midi:Object.keys(take.held).map(Number).concat(kit ? [key]:[])}))warning=velinBridge.play(0,1,take.staff)
+    }
+    // Ein Puls schaltet um den gewählten Notenwert weiter.
+    function beat() {
+        take.at+=value
+        writeTake()
+        slot=Math.min(stateData.end,take.at)
+        keepVisible()
+    }
+    function recordCommand(input) {
+        const found=/^(?:aufnahme|record)(?: +(puls|pulse|klick|click|vorzähler +([0-4])|raster +1\/(4|8|16|32)))?$/.exec(input)
+        if(!found)return false
+        if(found[2])recordCount=Number(found[2])
+        else if(found[3])raster=whole/Number(found[3])
+        else record(/^pul/.test(found[1] || ""))
+        return true
     }
     // Eine andere Stelle zu wählen beendet die Pause, weiter geht es von dort.
     Connections {
@@ -1002,9 +1128,18 @@ Window {
     readonly property int stride: triplet ? value*ratio[1]/ratio[0]:value
     // Kleinster Schritt des Cursors, höchstens eine Achtel.
     readonly property int grain: Math.min(Math.round(eighth*pace),value)
+    // Zuletzt gesetzte Note. Sie bleibt gewählt, bis der Cursor weiterzieht.
+    property var placed: null
+    readonly property var fresh: {
+        const p=placed
+        if(!writing || !p || p.next!==slot || p.staff!==staff || p.voice!==voice)return null
+        const own=eventAt(p.staff,p.voice,p.slot)
+        return own && own.pitches.length ? own:null
+    }
     // Beim Schreiben steht der Cursor schon hinter der gemeinten Note.
     readonly property var signed: {
         if(!writing && selected && selected.pitches.length)return selected
+        if(fresh)return fresh
         const before=eventsIn(staff,stateData.bars[barOf(Math.max(0,slot-1))] || {start:0,ticks:0})
         return writing ? before.find(e=>e.voice===voice && e.slot+e.ticks===slot && e.pitches.length):undefined
     }
@@ -1284,7 +1419,7 @@ Window {
         }
         if(!response.frame)response.frame=stateData.frame
         if(!response.systems)response.systems=stateData.systems
-        if(playing && cmd.op!=="mix" && cmd.op!=="rack" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="state")stopPlayback()
+        if(playing && cmd.op!=="mix" && cmd.op!=="rack" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="state" && cmd.op!=="take")stopPlayback()
         warning = ""
         const oldIndex=barOf(slot)
         const offset=slot-barStart(oldIndex)
@@ -1299,7 +1434,7 @@ Window {
             sheet.ghost=null
             Qt.callLater(keepVisible)
         }
-        if(cmd.op!=="copy" && cmd.op!=="expression" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="save"){rangeEnd=-1;release()}
+        if(cmd.op!=="copy" && cmd.op!=="expression" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="save" && cmd.op!=="take" && cmd.op!=="live"){rangeEnd=-1;release()}
         refreshPaper()
         return true
     }
@@ -1485,6 +1620,7 @@ Window {
             if(preview)warning=velinBridge.play(tick,1,line)
         }
         slot = advance ? Math.min(stateData.end,tick+distance) : tick
+        placed = pause ? null:{staff:line,voice:voice,slot:tick,next:slot,chord:false}
         keepVisible()
     }
     // Gespielte Tasten sammeln sich kurz und werden dann ein Akkord.
@@ -1495,9 +1631,12 @@ Window {
     property var midiDevices: velinBridge.midiDevices()
     Connections {
         target: velinBridge
+        function onMidiPedal(down) { if(down && root.pulsing)root.beat() }
         function onMidiDevicesChanged() { root.midiDevices=velinBridge.midiDevices() }
         function onMidiKey(pitch,velocity) {
-            if(velocity<1 || !root.active && velinBridge.works()>1)return
+            if(!root.active && velinBridge.works()>1)return
+            if(root.recording){root.recordKey(pitch,velocity);return}
+            if(velocity<1)return
             if(!root.struck.includes(pitch))root.struck=root.struck.concat([pitch])
             if(!gathering.running)gathering.start()
         }
@@ -1533,6 +1672,7 @@ Window {
         if(now && now.pitches.length)step=Math.max(...now.pitches)
         if(preview)warning=velinBridge.play(at,1,staff)
         slot=Math.min(stateData.end,at+distance)
+        placed={staff:staff,voice:voice,slot:at,next:slot,chord:keys.length>1}
         keepVisible()
     }
     // Schlagwerk: Pads, Buchstaben und MIDI-Pads setzen dieselben Schläge.
@@ -1557,6 +1697,7 @@ Window {
     }
     function pressKey(key,join) {
         area.forceActiveFocus()
+        if(recording){recordKey(key,90);return}
         if(playing)return
         const onto=join && writing && pressedKeys.slot>=0 && eventAt(staff,voice,pressedKeys.slot)
         const keys=onto ? pressedKeys.keys.filter(k=>k!==key).concat([key]):[key]
@@ -1591,6 +1732,11 @@ Window {
         return true
     }
     function hitPad(pad,chord) {
+        if(recording){
+            if(!pad.trigger){warning=pad.name+" hat noch keine MIDI-Taste.";return}
+            recordKey(pad.trigger,90);if(recording)recordKey(pad.trigger,0)
+            return
+        }
         if(!writing){hear([pad]);return}
         if(!chord || slot!==lastHit.next || lastHit.slot<0){strike([pad.id],slot,!padChord && !chord);return}
         // Mit ⇧ kommt der Schlag zum vorigen dazu.
@@ -1682,7 +1828,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning="Hier lässt sich kein weiteres Fenster öffnen."
     }
-    readonly property var habits: ({follow:follow,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({follow:follow,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,recent:recent,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -1691,7 +1837,7 @@ Window {
         english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; taking=own.taking ?? taking; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen
         reduce=own.reduce ?? reduce; zoom=own.zoom ?? zoom
         if(followings.some(f=>f[1]===own.follow))follow=own.follow
-        preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; speed=own.speed ?? speed
+        preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; recordCount=own.recordCount ?? recordCount; if(rasters.some(r=>r[1]===own.raster))raster=own.raster; speed=own.speed ?? speed
         restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
         padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
@@ -1717,7 +1863,7 @@ Window {
     /// Alles auf Anfang. Werke, Vorlagen und Sicherungen liegen woanders.
     function resetHabits() {
         scheme="light"; dark=false; whitePaper=false; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false
-        reduce=false; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; speed=1
+        reduce=false; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
         padsOpen=true; padNotes=false; midiDevice=""; midiSpelling=""; keymap=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false
@@ -5132,7 +5278,7 @@ Window {
             if(breakRest())commands.close()
             return
         }
-        if(transportCommand(input)){
+        if(transportCommand(input) || recordCommand(input)){
             commands.close()
             return
         }
@@ -5749,7 +5895,27 @@ Window {
             y: 10; spacing: 4
             Tool { text: "|◀"; hint: "An den Anfang"; onClicked: {root.stopPlayback();root.slot=0;root.keepVisible()} }
             Tool { text: root.playing && !root.paused ? "Ⅱ":"▶"; hint:"Wiedergabe oder Pause (Leertaste)"; enabled:!root.proof; chosen: true; width:36; onClicked: root.play(false) }
-            Tool { text:"■"; hint:"Stopp"; enabled:root.playing; onClicked:root.stopPlayback() }
+            Tool { text:"■"; hint:"Stopp"; enabled:root.playing || root.recording; onClicked:root.recording ? root.finishTake():root.stopPlayback() }
+            Tool {
+                objectName:"recordButton"; visible:root.shows("record"); text:"●"; enabled:!root.proof; chosen:root.recording
+                hint:root.recording ? "Aufnahme beenden (Leertaste oder Esc)":root.tip("record","Aufnehmen")+", Rechtsklick für eigenen Puls und Vorzähler"
+                onClicked:root.record(false)
+                TapHandler { acceptedButtons: Qt.RightButton; onTapped: recordMenu.popup() }
+                Menu {
+                    id: recordMenu
+                    objectName: "recordMenu"
+                    width: 300
+                    MenuItem { text:"Zum Klick aufnehmen"; onTriggered:root.record(false) }
+                    MenuItem { objectName:"pulseItem"; text:"Mit eigenem Puls aufnehmen"; onTriggered:root.record(true) }
+                    MenuSeparator {}
+                    Repeater {
+                        model: ["Ohne Vorzähler","Einen Takt vorzählen","Zwei Takte vorzählen","Drei Takte vorzählen","Vier Takte vorzählen"]
+                        MenuItem { required property int index; required property string modelData; text:(root.recordCount===index ? "✓  ":"")+modelData; onTriggered:root.recordCount=index }
+                    }
+                    MenuSeparator {}
+                    MenuItem { text:"Aus der Leiste nehmen"; onTriggered:root.tuck("record",true) }
+                }
+            }
             Tool {
                 tag:"click"; visible: root.width>=1024 && root.shows(tag)
                 text: Math.round(root.speed*100)+" %"; hint:"Übetempo, Schleife und Metronom"; enabled:!root.playing
@@ -6306,6 +6472,31 @@ Window {
         block={from:rows[0].from,to:rows[1].to,slot:bars[0].start,end:bars[1].start+bars[1].ticks}
         Qt.callLater(keepVisible)
     }
+    // Läuft eine Aufnahme oder ist sie gerade fertig, steht hier ihr Raster.
+    Rectangle {
+        id: takePanel
+        objectName: "takePanel"
+        anchors.horizontalCenter: area.horizontalCenter
+        y: area.y+area.height-height-14; z: 2
+        width: takeRow.width+16; height: 40; radius: 12
+        visible: opacity>0; opacity: root.takeShown ? 1:0
+        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:120 } }
+        color: root.surface; border.color: root.separator
+        MouseArea { anchors.fill: parent }
+        Row {
+            id: takeRow
+            x: 8; y: 4; spacing: 3
+            Text {
+                height: 32; rightPadding: 8; leftPadding: 6; verticalAlignment: Text.AlignVCenter; color: root.ink; font.pixelSize: 13
+                text: !root.recording ? "Aufnahme":root.pulsing ? "●  Leertaste oder Pedal zählt weiter":"●  Aufnahme läuft"
+            }
+            Repeater {
+                model: root.take && !root.take.pulse ? root.rasters:[]
+                Tool { required property var modelData; objectName:"raster"+modelData[0].slice(2); text:modelData[0]; hint:"Kleinster Wert der Aufnahme"; chosen:root.raster===modelData[1]; onClicked:{root.raster=modelData[1];area.forceActiveFocus()} }
+            }
+            Tool { objectName:"takeDone"; text:"Fertig"; hint:root.recording ? "Aufnahme beenden (Esc)":"Raster übernehmen (Esc)"; onClicked:{if(root.recording)root.finishTake();else root.take=null;area.forceActiveFocus()} }
+        }
+    }
     Rectangle {
         id: timePanel
         objectName: "timePanel"
@@ -6639,6 +6830,8 @@ Window {
                 MouseArea {
                     anchors.fill: parent; hoverEnabled: true
                     onPressed: function(mouse) { root.pressKey(pianoKey.key,!!(mouse.modifiers & Qt.ShiftModifier)) }
+                    onReleased: if(root.recording)root.recordKey(pianoKey.key,0)
+                    onCanceled: if(root.recording)root.recordKey(pianoKey.key,0)
                 }
             }
         }
@@ -6975,6 +7168,7 @@ Window {
                 else if(key===Qt.Key_Up || key===Qt.Key_Down)root.shiftNotes({to:Math.max(0,Math.min(root.frame.staves.length-1,root.staff+(key===Qt.Key_Up ? -1:1)))})
                 else if(key>=Qt.Key_1 && key<=Qt.Key_4)root.setVoice(key-Qt.Key_1)
                 else if(key===Qt.Key_Space && !event.isAutoRepeat)root.resume()
+                else if(key===Qt.Key_R && !event.isAutoRepeat)root.record(false)
                 else return
                 event.accepted=true
                 return
@@ -6998,6 +7192,8 @@ Window {
             }
             if(root.strung && !root.pickedMarks.length && root.fretKey(event)){event.accepted=true;root.keepVisible();return}
             if (key===Qt.Key_Space && !event.isAutoRepeat)root.play(!!(event.modifiers & Qt.ShiftModifier))
+            else if(key===Qt.Key_Escape && root.recording)root.finishTake()
+            else if(key===Qt.Key_Escape && root.takeShown)root.take=null
             else if(key===Qt.Key_Escape && root.playing)root.stopPlayback()
             else if((key===Qt.Key_Return || key===Qt.Key_Enter) && root.playing)root.stopAndSelect()
             else if(key===Qt.Key_W && !event.isAutoRepeat)root.tellPlace()
@@ -7260,7 +7456,9 @@ Window {
                 const pad=root.writing && f.staves[line].kit ? root.padNear(line,height):null
                 const pitch=pad ? pad.height:height, glyphs=pad ? pad.glyphs:null
                 const raw=tickAt(bar,x-5)
-                const snap=!root.writing ? root.grain:root.triplet ? root.ratio[0]*root.stride:root.stride
+                // Jeder Wert darf auf jedem Schlag beginnen, kurze auch dazwischen.
+                const pulse=Math.round(root.whole/Math.max(4,bar.denominator || 4)*root.pace)
+                const snap=!root.writing ? root.grain:Math.min(pulse,root.triplet ? root.ratio[0]*root.stride:root.stride)
                 const near=e=>Math.abs(x-xIn(e.slot)-5)
                 // Bei gleichem Einsatz entscheidet die Höhe über die Stimme.
                 const cost=e=>near(e)+Math.min(8,...(tab ? [2*onString(e)[0]]:e.pitches.map(p=>0.8*Math.abs(p-pitch))))
@@ -7702,7 +7900,14 @@ Window {
                     dragged=false
                     grip=null
                     held=""
-                    if(root.writing || root.proof || root.playing && !root.paused)return
+                    if(root.proof || root.playing && !root.paused)return
+                    if(root.writing){
+                        // Eine vorhandene Note lässt sich auch beim Schreiben greifen.
+                        const spot=sheet.hit(mouse.x,mouse.y), own=spot && !spot.string && root.entry!=="replace" ? root.eventAt(spot.staff,spot.voice,spot.slot):null
+                        if(own && own.pitches.includes(spot.pitch) && mouse.modifiers===Qt.NoModifier)
+                            grip={x:mouse.x,y:mouse.y,staff:spot.staff,voice:spot.voice,slot:spot.slot,first:spot.slot,last:spot.slot,pitch:spot.pitch,many:false,sounds:true,middle:sheet.yPos(spot.slot,spot.staff)*sheet.unit}
+                        return
+                    }
                     if(mouse.modifiers===Qt.AltModifier){
                         // Mit ⌥ kommt bei jedem Klick das nächste Element an der Reihe.
                         const names=sheet.partsAt(mouse.x,mouse.y)
@@ -7738,7 +7943,7 @@ Window {
                         many:chosen,sounds:own.pitches.length>0 && !own.strings,middle:(sheet.yPos(pos.slot,pos.staff)+0)*sheet.unit}
                 }
                 onPositionChanged: function(mouse) {
-                    if(root.writing)sheet.ghost=sheet.hit(mouse.x,mouse.y)
+                    if(root.writing)sheet.ghost=pressed && dragged ? null:sheet.hit(mouse.x,mouse.y)
                     if(!pressed || !grip)return
                     if(grip.part){
                         let dx=mouse.x-grip.x, dy=mouse.y-grip.y
@@ -7750,12 +7955,16 @@ Window {
                         return
                     }
                     let dx=mouse.x-grip.x, dy=mouse.y-grip.y
+                    if(root.writing)dx=0
                     if(!dragged && Math.hypot(dx,dy)<6)return
                     if(!dragged){
                         dragged=true
                         root.warning=""
                         // Ein Griff neben der Auswahl nimmt den Ton unter dem Zeiger.
-                        if(!grip.many){
+                        if(root.writing){
+                            root.staff=grip.staff;root.voice=grip.voice;root.step=grip.pitch
+                            root.placed={staff:grip.staff,voice:grip.voice,slot:grip.slot,next:root.slot,chord:false}
+                        } else if(!grip.many){
                             root.chosenPart="";root.release()
                             if(grip.first===grip.last)root.rangeEnd=-1
                             root.staff=grip.staff;root.voice=grip.voice;root.slot=grip.first;root.step=grip.pitch
@@ -7777,12 +7986,14 @@ Window {
                     const first=pos && far && !grip.many ? pos.slot-grip.slot+grip.first:grip.first
                     const fits=first>=0 && first+grip.last-grip.first<root.stateData.end
                     const moves=fits && (line!==grip.staff || first!==grip.first)
+                    if(!grip.lift && grip.sounds)grip.lift=root.lifting()
                     sheet.climb=other || !grip.sounds ? 0:Math.round(-dy/sheet.unit*3/14/root.ruleOf(grip.staff,root.barOf(grip.slot)).gap)
                     sheet.drop=moves ? {staff:line,first:first,last:first+grip.last-grip.first}:null
-                    const gap=root.ruleOf(grip.staff,root.barOf(grip.slot)).gap
                     const same=moves && root.rowOf(first)===root.rowOf(grip.first)
-                    root.drag=Qt.point(same ? sheet.xPos(first)-sheet.xPos(grip.first):0,-sheet.climb*gap*14/3)
-                    const own=root.selected, tone=own && root.chosenPitch!==null && !grip.many && grip.first===grip.last ? root.chosenPitch+sheet.climb:null
+                    // Die Noten selbst wandern schon mit, samt Hals und Balken.
+                    if(grip.lift && root.liftTo(grip.lift,sheet.climb)===false)sheet.climb=grip.lift.at
+                    root.drag=Qt.point(same ? sheet.xPos(first)-sheet.xPos(grip.first):0,0)
+                    const own=root.selected, tone=own && root.chosenPitch!==null && !grip.many && grip.first===grip.last ? root.chosenPitch:null
                     const place=moves ? root.barTitle(root.barOf(first)):""
                     root.warning=[tone!==null && sheet.climb ? root.letters[(tone%7+7)%7]+(4+Math.floor(tone/7)):sheet.climb ? (sheet.climb>0 ? "+":"−")+Math.abs(sheet.climb)+(Math.abs(sheet.climb)===1 ? " Stufe":" Stufen"):"",place].filter(t=>t).join("   ·   ")
                 }
@@ -7803,14 +8014,14 @@ Window {
                     if(!dragged || !from)return
                     root.warning=""
                     if(!drop){
-                        if(climb && mouse.modifiers & Qt.AltModifier)root.partNote(climb)
-                        else if(climb)root.moveNote(climb)
+                        if(climb && mouse.modifiers & Qt.AltModifier && !root.writing){root.liftTo(from.lift,0);root.partNote(climb)}
                         return
                     }
+                    if(climb)root.liftTo(from.lift,0)
                     if(!climb){root.shiftNotes({to:drop.staff,target:drop.first});return}
                     root.shiftNotes({to:drop.staff,target:drop.first},climb)
                 }
-                onCanceled: {if(sheet.carry)velinBridge.lift("",0,0,true);sheet.carry=null;sheet.drop=null;sheet.climb=0;root.drag=Qt.point(0,0);grip=null}
+                onCanceled: {if(grip && grip.lift)root.liftTo(grip.lift,0);if(sheet.carry)velinBridge.lift("",0,0,true);sheet.carry=null;sheet.drop=null;sheet.climb=0;root.drag=Qt.point(0,0);grip=null}
                 Connections {
                     target: root
                     function onLengthChanged() { sheet.ghost=null }

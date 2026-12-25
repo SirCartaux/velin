@@ -3,6 +3,7 @@
 use super::*;
 mod acceptance;
 mod course;
+mod entry;
 use velin_playback::{Note, RATE, Timeline};
 const E: usize = TickGrid::EIGHTH;
 const Q: usize = 2 * E;

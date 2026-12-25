@@ -31,6 +31,8 @@ const LEVEL: f32 = 0.9;
 /// A mute keeps this share per frame, a low pass near 1.5 kHz, and level.
 const MUTE: f32 = 0.82;
 const SOFT: f32 = 0.75;
+/// Played keys taken up per block, the rest waits for the next.
+const LIVE: usize = 32;
 /// Longest stretch handed to a foreign instrument at once.
 const BLOCK: usize = 512;
 
@@ -88,14 +90,14 @@ impl Guest {
             strip,
             home: keys.partition_point(|k| k.0 < line.lead),
             // Mehr Bewegungen passen nie in einen Block.
-            events: Vec::with_capacity(keys.len()),
+            events: Vec::with_capacity(keys.len() + LIVE),
             keys,
             next: 0,
             out: [[0.; 2]; BLOCK],
         }
     }
+    /// Gespielte Tasten stehen schon in `events`.
     fn render(&mut self, frame: u64, count: usize) {
-        self.events.clear();
         while let Some(&(at, pitch, velocity)) = self.keys.get(self.next)
             && at < frame + count as u64
         {
@@ -108,6 +110,7 @@ impl Guest {
         }
         self.out[..count].fill([0.; 2]);
         self.instrument.render(&self.events, &mut self.out[..count]);
+        self.events.clear();
     }
 }
 /// Factor of the pitch at one point of a curve.
@@ -143,6 +146,8 @@ struct Voice {
     /// Share of the last value kept by a mute, none without one.
     dull: f32,
     last: [f32; 2],
+    /// Channel and pitch while a player holds the key.
+    held: Option<(u16, u8)>,
 }
 impl Voice {
     fn play(&mut self, frame: u64, bank: Option<&Bank>) -> (f32, f32) {
@@ -226,6 +231,8 @@ pub struct Player {
     strips: Strips,
     bank: Option<Arc<Bank>>,
     guests: Vec<Guest>,
+    programs: Vec<u8>,
+    tuning: [f64; 12],
     /// Frames to ring out behind the music.
     tail: u64,
 }
@@ -347,7 +354,80 @@ impl Player {
             strips,
             bank: sounds.bank,
             guests,
+            programs: sounds.programs,
+            tuning: sounds.tuning,
             tail,
+        }
+    }
+    /// Take up keys somebody plays along, from here on without allocation.
+    fn listen(&mut self) {
+        for _ in 0..LIVE {
+            let Some((channel, midi, velocity)) = self.desk.key() else {
+                return;
+            };
+            let strip = self.strips.index(channel);
+            if let Some(guest) = self.guests.iter_mut().find(|g| g.strip == strip) {
+                if guest.events.len() < guest.events.capacity() {
+                    guest.events.push(Event {
+                        offset: 0,
+                        pitch: midi,
+                        velocity,
+                    });
+                }
+                continue;
+            }
+            let held = Some((channel, midi));
+            for voice in &mut self.active[..self.count] {
+                if voice.held == held {
+                    voice.held = None;
+                    match &mut voice.tone {
+                        Some(tone) => tone.release(),
+                        None => voice.end = self.frame + RELEASE,
+                    }
+                }
+            }
+            if velocity > 0 {
+                let voice = self.struck(channel, midi, velocity, strip);
+                self.admit(voice);
+            }
+        }
+    }
+    fn struck(&self, channel: u16, midi: u8, velocity: u8, strip: usize) -> Voice {
+        let program = self
+            .programs
+            .get(usize::from(channel))
+            .copied()
+            .unwrap_or(0);
+        let offset = if program == DRUMS {
+            0.
+        } else {
+            self.tuning[usize::from(midi % 12)]
+        };
+        let angle = TAU * 440. * 2f64.powf((f64::from(midi) + offset - 69.) / 12.);
+        let angle = angle / f64::from(RATE);
+        let (ds, dc) = angle.sin_cos();
+        let bank = self.bank.as_ref();
+        let tone = bank.and_then(|b| b.tone(program, (midi, offset), velocity, u64::MAX));
+        Voice {
+            angle,
+            slope: 1.,
+            pull: 1.,
+            start: self.frame,
+            end: u64::MAX,
+            cosine: 1.,
+            ds,
+            dc,
+            gain: if tone.is_some() {
+                LEVEL
+            } else {
+                0.14 * f32::from(velocity) / 127.
+            },
+            left: 1.,
+            right: 1.,
+            strip,
+            tone,
+            held: Some((channel, midi)),
+            ..Voice::default()
         }
     }
     /// Frames left, without end while looping.
@@ -395,8 +475,13 @@ impl Player {
     /// Exact position and its speed in ticks per frame.
     pub fn place(&self) -> (f64, f64) {
         let (at, speed) = self.line.place(self.frame);
-        // Vor dem Beginn und im Ausklang steht die Linie.
-        let still = self.frame < self.line.lead || self.frame >= self.end;
+        // Im Ausklang steht die Linie.
+        if self.frame < self.line.lead {
+            // Im Vorzähler liegt die Stelle entsprechend früher.
+            let (_, speed) = self.line.place(self.line.lead + 1);
+            return (at - (self.line.lead - self.frame) as f64 * speed, speed);
+        }
+        let still = self.frame >= self.end;
         (at, if still { 0. } else { speed })
     }
     pub fn slot(&self) -> usize {
@@ -407,6 +492,7 @@ impl Player {
         buffer.fill(0.);
         let n = (buffer.len() / 2).min(usize::try_from(self.remaining()).unwrap_or(usize::MAX));
         self.strips.load(&self.desk);
+        self.listen();
         let bank = self.bank.clone();
         let pairs = buffer[..2 * n].as_chunks_mut::<2>().0;
         let mut done = 0;
@@ -497,6 +583,28 @@ mod tests {
             cycle,
             ..Timeline::default()
         }
+    }
+    /// Eine mitgespielte Taste klingt bis zum Loslassen und klickt nicht.
+    #[test]
+    fn played_keys_sound_beside_the_line() {
+        let desk = Arc::new(Desk::new(&[[1.; 2]; 3]));
+        let mut plan = line(None);
+        plan.notes.clear();
+        let mut player = Player::new(plan, desk.clone());
+        let mut block = vec![0.; 2 * 2000];
+        player.render(&mut block);
+        assert!(block.iter().all(|x| *x == 0.));
+        assert!(desk.press(0, 69, 100));
+        player.render(&mut block);
+        let peak = |b: &[f32]| b.iter().fold(0f32, |a, x| a.max(x.abs()));
+        assert!(peak(&block) > 0.05 && block[0].abs() < 1e-3);
+        assert!(desk.press(0, 69, 0));
+        player.render(&mut block);
+        assert!(peak(&block[..200]) > 0.05 && peak(&block[2 * 1440..]) == 0.);
+        let steps = block.windows(3).map(|w| (w[2] - w[0]).abs());
+        assert!(steps.fold(0., f32::max) < 0.02);
+        // Eine volle Schlange verwirft, statt zu warten.
+        assert!((0..32).all(|_| desk.press(0, 60, 1)) && !desk.press(0, 60, 1));
     }
     /// Aufnahmen klingen nach dem letzten Ton aus und enden in Stille.
     #[test]

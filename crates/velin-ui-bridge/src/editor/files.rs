@@ -156,6 +156,8 @@ impl Editor {
             lens: lens::Lens::default(),
             linear: false,
             transport: Transport::default(),
+            live: None,
+            taken: None,
             audition: RefCell::default(),
             unfold: Default::default(),
             desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),

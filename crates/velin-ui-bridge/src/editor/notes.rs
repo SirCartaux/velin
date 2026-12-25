@@ -444,6 +444,37 @@ impl<'a> Work<'a> {
         }
         Ok(())
     }
+    /// Leert einen Zeitraum. Was vorher beginnt, endet nun an seinem Anfang.
+    fn make_way(&mut self, lane: Lane, from: usize, to: usize) -> Result<()> {
+        self.yield_rests(lane, from, to)?;
+        let mut items = Vec::new();
+        for bar in self.grid.locate(from)?.0..=self.grid.locate(to - 1)?.0 {
+            let spans = self.spans(lane, bar)?;
+            for &(start, end, event) in &spans {
+                if start >= to || end <= from || self.gone.contains(&event.id()) {
+                    continue;
+                }
+                if let Some(group) = event.tuplet_ids.first() {
+                    let mut own = spans.iter().filter(|s| s.2.tuplet_ids.contains(group));
+                    if !own.all(|s| s.0 >= from && s.1 <= to) {
+                        return Err("Die Pause träfe nur einen Teil einer Teilung.".into());
+                    }
+                }
+                items.push(super::phrase::Item {
+                    start,
+                    end,
+                    event: event.clone(),
+                });
+            }
+        }
+        super::phrase::take(self, lane, &items)?;
+        self.gone.extend(items.iter().map(|i| i.event.id()));
+        for mut item in items.into_iter().filter(|i| i.start < from) {
+            item.end = from;
+            super::phrase::lay(self, lane, item, false)?;
+        }
+        Ok(())
+    }
     /// Setzt einen Wert ein. An Taktstrichen wird er geteilt und gebunden.
     fn put_long(
         &mut self,
@@ -606,6 +637,16 @@ pub(super) fn set(
     pitches: &[WrittenPitch],
 ) -> Result<()> {
     let concert = work.concert(place.lane, place.slot);
+    if pitches.is_empty() && shape.is_none() {
+        let old = work.at(place.lane, place.slot)?;
+        let same = |e: &Event| (e.base_value.exponent(), e.dots.count()) == value;
+        if old.is_none_or(|e| e.tuplet_ids.is_empty() && !same(e)) {
+            // Eine Pause gilt genau für ihren Wert, was dort steht, weicht ihr.
+            let end = work.reach(place, TickGrid::value(value.0, value.1)?)?;
+            work.make_way(place.lane, place.slot, end)?;
+            return work.put_long(place, value, &[], Vec::new());
+        }
+    }
     // Eine freie Pause macht dem neuen Wert Platz, auch wenn er länger ist.
     if let Some(event) = work.at(place.lane, place.slot)?
         && !pitches.is_empty()
@@ -770,6 +811,23 @@ pub(super) fn strike(session: &mut DocumentSession, wanted: &super::kit::Strike)
     })
 }
 
+/// Schreibt gespielte Töne mit Beginn und Ende in eine leere Strecke.
+pub(super) fn write_played<'a>(
+    session: &mut DocumentSession,
+    lane: Lane,
+    spelling: &str,
+    groups: impl Iterator<Item = (usize, usize, &'a [u8])>,
+) -> Result<()> {
+    let names = ("event.record", "Aufnahme", "Recording");
+    run(session, names, |work| {
+        for (from, to, keys) in groups {
+            let pitches = played(work, lane, from, keys, spelling)?;
+            work.yield_rests(lane, from, to)?;
+            work.put_span(Place { lane, slot: from }, to, None, &pitches, Vec::new())?;
+        }
+        Ok(())
+    })
+}
 /// Geschriebene Höhen gespielter Tasten nach Tonart und Instrument.
 pub(super) fn played(
     work: &Work<'_>,

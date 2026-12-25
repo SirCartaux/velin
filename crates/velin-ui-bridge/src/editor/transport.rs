@@ -11,8 +11,18 @@ pub(super) struct Transport {
     count: u8,
     /// Ausgeschlossenes Ende eines gewählten Bereichs.
     stop: Option<usize>,
+    /// Aufnahme in diese Zeile und Stimme.
+    record: bool,
+    staff: usize,
+    voice: usize,
 }
 impl Transport {
+    pub fn recorded(self) -> Option<super::Lane> {
+        self.record.then_some(super::Lane {
+            staff: self.staff,
+            voice: self.voice,
+        })
+    }
     /// Ein Export folgt nur der Form, nie Klick, Schleife oder Auswahl.
     pub fn options(self, linear: bool, export: bool) -> Options {
         let wanted = if export { Self::default() } else { self };
@@ -23,6 +33,7 @@ impl Transport {
             click: wanted.click,
             count: wanted.count,
             keys: false,
+            blank: false,
         }
     }
 }

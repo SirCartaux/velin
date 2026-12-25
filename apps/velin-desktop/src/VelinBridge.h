@@ -53,6 +53,8 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE int position() const;
     /// Genaue Schreibposition des hörbaren Tons.
     Q_INVOKABLE double place() const;
+    /// Schreibposition der Taste, die midiKey gerade meldet, sonst jetzt.
+    Q_INVOKABLE double struck() const;
     Q_INVOKABLE bool hasOutput() const;
     Q_INVOKABLE void guides(bool on);
     Q_INVOKABLE void viewport(const QRectF& view, qreal unit, const QSizeF& endless,
@@ -131,6 +133,7 @@ class VelinBridge final : public QObject {
     void waveFinished(const QString& result);
     void audioExported(const QString& message);
     void midiKey(int pitch, int velocity);
+    void midiPedal(bool down);
     void midiDevicesChanged();
 
   private:
@@ -148,6 +151,9 @@ class VelinBridge final : public QObject {
     QPointer<ScorePage> m_page;
     Works* m_works = nullptr;
     bool m_silent = false;
+    /// Hostzeit der Taste, die midiKey gerade meldet.
+    quint64 m_struckAt = 0;
+    bool m_pedalDown = false;
     VelinEditor* m_editor = nullptr;
     int m_abiVersion;
     QString m_coreVersion;

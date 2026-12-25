@@ -74,6 +74,16 @@ QString PianoOutput::describe() {
 #endif
 }
 double PianoOutput::place() const {
+    const int early = m_early.load(std::memory_order_relaxed);
+    if (early >= 0)
+        return early;
+#ifdef Q_OS_MACOS
+    if (m_heard.load(std::memory_order_relaxed) > 0)
+        return std::max(0.0, placeAt(0));
+#endif
+    return m_position.load();
+}
+double PianoOutput::placeAt([[maybe_unused]] uint64_t time) const {
 #ifdef Q_OS_MACOS
     for (int i = 0; i < 4; ++i) {
         const auto version = m_version.load(std::memory_order_acquire);
@@ -85,14 +95,15 @@ double PianoOutput::place() const {
             continue;
         if (heard == 0)
             break;
-        const auto now = AudioGetCurrentHostTime();
+        const auto now = time > 0 ? time : AudioGetCurrentHostTime();
         const auto apart = now > heard ? 1e-9 * double(AudioConvertHostTimeToNanos(now - heard))
                                        : -1e-9 * double(AudioConvertHostTimeToNanos(heard - now));
-        // Weiter als ein paar Blöcke voraus wird nie geschätzt.
-        return std::max(0.0, place + speed * std::clamp(apart, -0.1, 0.1));
+        // Weiter als ein paar Blöcke voraus wird nie geschätzt. Eine Taste
+        // kann länger auf das Fenster gewartet haben.
+        return place + speed * std::clamp(apart, time > 0 ? -1.0 : -0.1, 0.1);
     }
 #endif
-    return m_position.load();
+    return m_place.load(std::memory_order_relaxed);
 }
 void PianoOutput::render(float* samples, uint32_t frames, uint64_t heard) noexcept {
     const bool paused = m_paused.load(std::memory_order_relaxed);
@@ -100,6 +111,8 @@ void PianoOutput::render(float* samples, uint32_t frames, uint64_t heard) noexce
     const auto wanted = paused ? std::min(frames, m_level) : frames;
     double speed = 0;
     const auto place = velin_player_place(m_player, &speed);
+    if (const int early = m_early.load(std::memory_order_relaxed); early >= 0 && place >= early)
+        m_early.store(-1, std::memory_order_relaxed);
     m_version.fetch_add(1, std::memory_order_acq_rel);
     m_place.store(place, std::memory_order_relaxed);
     m_speed.store(wanted > 0 ? speed * 48000 : 0, std::memory_order_relaxed);
@@ -142,6 +155,8 @@ void PianoOutput::load(VelinPlayer* player, int slot) {
     m_level = FADE;
     m_heard.store(0);
     m_position.store(slot);
+    m_place.store(slot);
+    m_early.store(slot);
 }
 bool PianoOutput::run(bool on) {
 #ifdef Q_OS_MACOS

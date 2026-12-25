@@ -39,6 +39,7 @@ mod phrase;
 mod pictures;
 mod place;
 mod range;
+mod recording;
 mod recovery;
 mod repeats;
 mod rests;
@@ -430,6 +431,20 @@ enum Request {
     },
     /// Schleife, Klick, Einzähler und Bereichsende für das nächste Abspielen.
     Transport(Transport),
+    /// Eine Änderung während des Ziehens. Jede ersetzt die vorige, ohne
+    /// Änderung steht alles wieder wie zuvor.
+    Live {
+        #[serde(default)]
+        change: Option<Value>,
+    },
+    /// Schlägt eine Taste neben der Wiedergabe an, Stärke 0 lässt sie los.
+    Press {
+        staff: usize,
+        key: u8,
+        velocity: u8,
+    },
+    /// Schreibt eine Echtzeitaufnahme.
+    Take(recording::Take),
     /// Lässt Akkordsymbole als Begleitung klingen.
     Listen {
         on: bool,
@@ -545,6 +560,10 @@ pub(crate) struct Editor {
     /// Hören ohne Wiederholungen und Sprünge.
     linear: bool,
     transport: Transport,
+    /// Beginn und Stand einer Änderung, die noch gezogen wird.
+    live: Option<(velin_command::Start, u64)>,
+    /// Stand nach der letzten Fassung einer laufenden Aufnahme.
+    taken: Option<u64>,
     /// Gespielte Tasten für das nächste Vorhören.
     audition: RefCell<Vec<u8>>,
     unfold: rests::Unfold,
@@ -610,6 +629,7 @@ impl Editor {
             | Request::Template { .. }
             | Request::Templates { .. }
             | Request::Transport(_)
+            | Request::Press { .. }
             | Request::Import { .. }
             | Request::Wishes { .. }
             | Request::Ambitus { .. }
@@ -670,6 +690,8 @@ impl Editor {
                 };
                 execute_visible(&mut self.session, Box::new(command))?;
             }
+            Request::Take(take) => self.record(&take)?,
+            Request::Live { change } => self.live(change)?,
             Request::Key(params) => {
                 key::change(&mut self.session, &params)?;
             }
@@ -1037,6 +1059,14 @@ impl Editor {
                 self.rack(change)?;
                 Value::Null
             }
+            Request::Press {
+                staff,
+                key,
+                velocity,
+            } => {
+                self.press(staff, key, velocity)?;
+                Value::Null
+            }
             Request::Transport(transport) => {
                 self.transport = transport;
                 Value::Null
@@ -1155,7 +1185,15 @@ impl Editor {
         export: bool,
         guests: Guests,
     ) -> Option<velin_audio::Player> {
-        let sounding = repeats::resolve(self.session.document()).ok()?;
+        let recorded = self
+            .transport
+            .recorded()
+            .filter(|_| preview.is_none() && !export);
+        let sounding = match recorded {
+            Some(lane) => std::borrow::Cow::Owned(self.backing(lane).ok()?),
+            None => std::borrow::Cow::Borrowed(self.session.document()),
+        };
+        let sounding = repeats::resolve(&sounding).ok()?;
         let score = sounding.scores.first()?;
         let shown = self.lens.staves(score);
         let preview = preview.and_then(|staff| shown.get(staff).copied());
@@ -1164,6 +1202,8 @@ impl Editor {
             velin_playback::Timeline::strike(score, staff, start, &keys)
         } else if preview.is_some() {
             velin_playback::Timeline::piano(score, start, speed, preview)
+        } else if recorded.is_some() {
+            self.along(score, start, speed)
         } else {
             let options = self.transport.options(self.linear, export);
             velin_playback::Timeline::play(score, start, speed, options)

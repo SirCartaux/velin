@@ -18,8 +18,10 @@ class MidiInput final : public QObject {
     void choose(const QString& device);
 
   signals:
-    /// Anschlag oder, bei 0, das Loslassen einer Taste.
-    void key(int pitch, int velocity);
+    /// Anschlag oder, bei 0, das Loslassen einer Taste zu einer Hostzeit.
+    void key(int pitch, int velocity, quint64 time);
+    /// Haltepedal, Controller 64.
+    void pedal(bool down);
     void changed();
 
   private:

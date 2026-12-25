@@ -105,6 +105,8 @@ impl Editor {
             "end": view.end,
             "form": form::problem(&self.session.document().scores[0]),
             "repeats": !self.linear,
+            // Eine Aufnahme lässt sich noch anders rastern.
+            "taken": self.taken == Some(self.session.revision().get()),
             "marks": view.marks,
             "placements": place::read(self.session.document(), &self.lens),
             "unlinked": place::unlinked(self.session.document(), &self.lens),

@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <utility>
 
 namespace {
 /// Verkleinerte Seiten für die Übersicht: `image://page/<Seite>/<Stand>/<dunkel>`.
@@ -107,6 +108,9 @@ void VelinBridge::stop() {
 double VelinBridge::place() const {
     return m_output.place();
 }
+double VelinBridge::struck() const {
+    return m_output.placeAt(m_struckAt);
+}
 int VelinBridge::position() const {
     return m_output.position();
 }
@@ -149,7 +153,15 @@ QString VelinBridge::diagnose(const QString& path) {
 }
 void VelinBridge::enableMidi() {
     m_midi = std::make_unique<MidiInput>();
-    connect(m_midi.get(), &MidiInput::key, this, &VelinBridge::midiKey);
+    connect(m_midi.get(), &MidiInput::key, this, [this](int pitch, int velocity, quint64 time) {
+        m_struckAt = time;
+        emit midiKey(pitch, velocity);
+        m_struckAt = 0;
+    });
+    connect(m_midi.get(), &MidiInput::pedal, this, [this](bool down) {
+        if (down != std::exchange(m_pedalDown, down))
+            emit midiPedal(down);
+    });
     connect(m_midi.get(), &MidiInput::changed, this, &VelinBridge::midiDevicesChanged);
 }
 QVariantList VelinBridge::midiDevices() const {

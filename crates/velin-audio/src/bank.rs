@@ -307,6 +307,9 @@ impl Tone {
         }
     }
     /// Lautstärke, sobald der Ton losgelassen ist.
+    pub fn release(&mut self) {
+        self.hold = 0;
+    }
     pub fn released(&self) -> Option<f32> {
         (self.state == State::Release).then_some(self.level * self.gain)
     }

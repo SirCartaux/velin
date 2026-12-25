@@ -30,6 +30,21 @@ pub(super) struct Strike {
     pub midi: Vec<u8>,
 }
 
+impl Strike {
+    /// Gespielte Tasten, jede in der Stimme ihres Schlags.
+    pub fn of(staff: usize, slot: usize, length: i8, midi: Vec<u8>) -> Self {
+        Self {
+            staff,
+            slot,
+            voice: None,
+            length,
+            dotted: 0,
+            tuplet: None,
+            strokes: Vec::new(),
+            midi,
+        }
+    }
+}
 /// Angaben eines Schlags aus der Oberfläche.
 #[derive(Clone, Deserialize)]
 pub(super) struct Spec {

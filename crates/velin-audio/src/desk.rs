@@ -3,7 +3,10 @@
 use super::effect::{Effect, Slot, Unit};
 use super::hall::Hall;
 use super::{BLOCK, RATE};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{
+    AtomicU32,
+    Ordering::{Acquire, Relaxed, Release},
+};
 
 /// Frames, über die ein geänderter Regler gleitet: 5 ms.
 const GLIDE: u32 = 240;
@@ -21,6 +24,15 @@ pub struct Desk {
     sends: Option<Box<[AtomicU32]>>,
     /// Effektkette je Zug vor dem Regler, ohne Angabe überall leer.
     racks: Vec<Vec<Slot>>,
+    /// Tasten, die gerade jemand spielt.
+    keys: Keys,
+}
+/// Schlange von der Oberfläche zum Audiothread, ohne Warten auf einer Seite.
+#[derive(Debug, Default)]
+struct Keys {
+    list: [AtomicU32; 32],
+    written: AtomicU32,
+    read: AtomicU32,
 }
 fn pair(values: [f32; 2]) -> Pair {
     values.map(|v| AtomicU32::new(v.to_bits()))
@@ -37,7 +49,30 @@ impl Desk {
             peaks: gains.iter().map(|_| pair([0.; 2])).collect(),
             sends: None,
             racks: Vec::new(),
+            keys: Keys::default(),
         }
+    }
+    /// Schlägt eine Taste neben der Wiedergabe an, Stärke 0 lässt sie los.
+    /// Nur die Oberfläche ruft das auf. Ist die Schlange voll, entfällt sie.
+    pub fn press(&self, channel: u16, pitch: u8, velocity: u8) -> bool {
+        let at = self.keys.written.load(Relaxed);
+        if at.wrapping_sub(self.keys.read.load(Acquire)) >= self.keys.list.len() as u32 {
+            return false;
+        }
+        let own = u32::from(channel) << 16 | u32::from(pitch & 127) << 8 | u32::from(velocity);
+        self.keys.list[at as usize % self.keys.list.len()].store(own, Relaxed);
+        self.keys.written.store(at.wrapping_add(1), Release);
+        true
+    }
+    /// Nächste Taste für den Audiothread: Kanal, Höhe und Stärke.
+    pub(crate) fn key(&self) -> Option<(u16, u8, u8)> {
+        let at = self.keys.read.load(Relaxed);
+        if at == self.keys.written.load(Acquire) {
+            return None;
+        }
+        let own = self.keys.list[at as usize % self.keys.list.len()].load(Relaxed);
+        self.keys.read.store(at.wrapping_add(1), Release);
+        Some(((own >> 16) as u16, (own >> 8) as u8, own as u8))
     }
     /// Pult mit Hall. Sein Rückweg ist der vorletzte Zug, `sends` nennt den
     /// Anteil jedes Zugs hinter dessen Regler.

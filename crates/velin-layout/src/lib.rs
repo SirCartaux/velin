@@ -1892,7 +1892,7 @@ impl Ghost {
         self.glyphs.is_empty() && self.lines.is_empty()
     }
 }
-/// Stands for all heads of an event, as for its stem.
+/// Stands for a whole event, as for its rest.
 pub const WHOLE_EVENT: i8 = i8::MAX;
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Plan {
@@ -1909,7 +1909,7 @@ pub struct Plan {
     /// Coloured heads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tinted: Vec<(char, f64, f64, [u8; 3])>,
-    /// Which note a sign belongs to: onset, voice, step or `WHOLE_EVENT`, list
+    /// Which note a head, rest or number belongs to: onset, voice, step or `WHOLE_EVENT`, list
     /// (0 glyphs, 1 lines, 2 tinted, 3 numbers) and place in it.
     #[serde(rename = "own", skip_serializing_if = "Vec::is_empty")]
     pub traces: Vec<(u32, u8, i8, u8, usize)>,
@@ -2009,7 +2009,6 @@ impl Plan {
                 left,
                 y,
             );
-            self.trace(event, step, 0, if bracket { 3 } else { 1 });
         }
         let (low, high) = (event.heads[0].0, event.heads[event.heads.len() - 1].0);
         for y in ledgers(event.rule, low, high) {
@@ -2073,7 +2072,6 @@ impl Plan {
                 for i in 0..event.dotted {
                     self.glyph('\u{e1e7}', x + f64::from(i) * DOT, y);
                 }
-                self.trace(event, WHOLE_EVENT, 0, usize::from(event.dotted));
                 last = Some(dot);
             }
         }
@@ -2252,7 +2250,6 @@ impl Plan {
                     let end = at(x) + if rises { 0. } else { stack };
                     if note.far.is_none() {
                         self.line(x, y, x, end, 0.12);
-                        self.trace(&note.entry, WHOLE_EVENT, 1, 1);
                     }
                     extent.stem = Some((x, end));
                     if up && rises {
@@ -2325,7 +2322,6 @@ impl Plan {
             }
             [(x, y, end)] => {
                 self.line(x, y, x, end, 0.12);
-                self.trace(entries[0], WHOLE_EVENT, 1, 1);
                 extents[0].stem = Some((x, end));
                 if up {
                     extents[0].top = end;
@@ -2339,7 +2335,6 @@ impl Plan {
                     // Fähnchen wechseln je Wert zwischen oben und unten ab.
                     let code = 0xe240 + 2 * level + u32::from(!up);
                     self.glyph(char::from_u32(code).unwrap_or(' '), x - 0.06, end);
-                    self.trace(entries[0], WHOLE_EVENT, 0, 1);
                 }
             }
             _ if entries[0].pair > 0 && notes.len() == 2 => {

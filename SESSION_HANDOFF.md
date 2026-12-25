@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- 0094: Echtzeitaufnahme (`editor/recording.rs`, `Desk::press`, MS-035, MS-036). Gesetzte Note gewählt, nur Köpfe blau, Ziehen setzt live (`live` in `editor/block.rs`), jeder Wert auf jedem Schlag, Pausen ersetzen ihren Zeitraum (`matrix/entry.rs`).
 - 0093: Geteilte Bögen und Silbenlinien an Klammern, Warnzeichen an Sprüngen und Zeilenenden (MS-170, MS-171).
 - 0092: Verbindliche Abnahmefälle NT und W10 als Tests, derselbe Ton auf zwei Saiten, einzelne Töne aus Halteketten lösen, Begleitung ohne ausgeschriebene Noten.
 - 0090: Lokale Taktarten und Teilungen in Teilungen (MS-094, MS-106). 0091: Teilen am Taktstrich, einzelne Töne wählen und in die Höhe ziehen, hellblaue Auswahl, drei Arten des Bildlaufs, Zoom ohne Neuzeichnen und Tempozeichen in der Palette.

@@ -785,6 +785,15 @@ Einschränkungen: Bögen, Artikulationen und Vorschläge stehen nur in der Noten
 - Eine Verlängerungslinie oder ein Trennstrich aus dem Stammteil setzt sich in jeder Klammer fort, bis dort eine Silbe oder Pause steht. Hinter einer zurückführenden Klammer geht kein Wort weiter.
 - Ändern sich Schlüssel, Tonart oder Taktart an einem Sprungziel, kündigen sie sich vor dem schließenden Taktstrich an. Am Zeilenende gilt dasselbe für Tonart und Taktart der nächsten Zeile. Warnzeichen zeigen Auflösungszeichen nur, wenn die neue Vorzeichnung leer ist. Sie sind Teil des Satzbilds und nicht der Partitur.
 
+## DEC-0094 · Echtzeitaufnahme und direkte Bearbeitung
+
+- Das Fenster sammelt gespielte Töne mit ihrer Stelle in der Partitur, der Kern rastert sie. Jede Fassung ersetzt die vorige, am Ende steht ein Schritt. Die gespielten Zeiten leben im Fenster, bis etwas anderes geändert wird, und stehen nicht in der Datei.
+- Die Zeit einer MIDI-Taste ist ihr Zeitstempel vom Gerät, verrechnet mit dem gerade hörbaren Klang. Ein wartendes Fenster verschiebt sie nicht.
+- Mitgespielte Töne laufen über eine wartefreie Schlange vom Fenster in den laufenden Spieler. Die entstehende Stimme schweigt in der Begleitung, Schlagwerk schichtet sich.
+- Gewählte Noten färben nur ihren Kopf, nicht Hals, Fähnchen, Vorzeichen oder Punkte. Das ändert die Darstellung aus DEC-0090.
+- Beim Ziehen nach oben oder unten wird die Partitur bei jeder Stufe wirklich gesetzt. `live` nimmt die vorige Fassung ohne Spur im Verlauf zurück.
+- Der Zeiger rastet beim Schreiben auf jedem Schlag ein, kurze Werte in ihrem eigenen Raster. Eine Pause ersetzt genau ihren Zeitraum, eine Teilung nur als Ganzes. Neue Töne auf einer freien Stelle überschreiben spätere Noten weiterhin nicht.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

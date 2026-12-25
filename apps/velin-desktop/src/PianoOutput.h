@@ -21,6 +21,9 @@ class PianoOutput final {
     int position() const;
     /// Schreibposition mit Bruchteil, passend zum gerade hörbaren Ton.
     double place() const;
+    /// Stelle zu einer Hostzeit, 0 ist jetzt. Im Vorzähler liegt sie vor dem
+    /// Beginn.
+    double placeAt(uint64_t time) const;
     /// `heard` nennt die Hostzeit, zu der der Block erklingt, 0 ist unbekannt.
     void render(float* samples, uint32_t frames, uint64_t heard = 0) noexcept;
     /// Gerät, Abtastrate und Blockgröße der Ausgabe in Worten.
@@ -40,6 +43,8 @@ class PianoOutput final {
     std::atomic<double> m_place{0}, m_speed{0};
     std::atomic<uint64_t> m_heard{0};
     std::atomic<uint32_t> m_version{0};
+    /// Beginn, bis ihn der Vorzähler erreicht, sonst −1.
+    std::atomic<int> m_early{-1};
     /// Steps of the fade still open, owned by the audio thread.
     uint32_t m_level = 0;
     bool m_running = false;

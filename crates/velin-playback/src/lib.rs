@@ -95,6 +95,8 @@ pub struct Options {
     /// Keep the written release of notes under a pedal, for formats that
     /// carry the pedal itself.
     pub keys: bool,
+    /// Run up to `stop` even if nothing sounds, for recording.
+    pub blank: bool,
 }
 fn dynamic(text: &str) -> Result<u8> {
     Ok(match text {
@@ -511,7 +513,7 @@ impl Timeline {
         line.close();
         line.cycle = options.cycle.then_some(exact);
         line.notes.sort_by_key(|n| (n.start, n.midi));
-        if line.notes.is_empty() {
+        if line.notes.is_empty() && !options.blank {
             return Err(SILENT);
         }
         Ok(line)
