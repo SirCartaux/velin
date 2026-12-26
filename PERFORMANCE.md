@@ -202,3 +202,14 @@ macOS arm64, Release, 256 volle Takte, eine Noteneingabe bis zum fertigen Fenste
 | `27a65c7` mit 1000 Takten | 18,9 / 22,4 / 22,5 | 39,3 / 45,8 / 52,6 |
 
 Die Verlangsamung bis `d59ed7e` lag im Kern: Modellprüfung mit langsamer Streufunktion, neuer Platzbedarf für jeden Takt und der Text jedes Einsatzes. `39a56e0` merkt sich den Bedarf unveränderter Takte, streut Kennungen kürzer und schreibt die Texte direkt. Je Stand eine Messreihe, der größte Wert schwankt zwischen Läufen um mehrere Millisekunden.
+
+## Wechsel zwischen Partitur und Stimmen · DEC-0161
+
+macOS arm64, Release, ohne Bildschirm (`offscreen`), Fenster 1440 × 900, ein echtes Stück mit fünf Stimmen. Je 14 Wechsel mit `Tab` und `F` im Abstand von 0,9 s. Angegeben ist die längste Unterbrechung der Oberfläche je Wechsel in Millisekunden. Unterbrechungen unter 20 ms wurden nicht einzeln erfasst.
+
+| Stand | Angehalten | Beim Abspielen |
+|---|---|---|
+| `2f3155c` | 40–118 | bis 1120 in der Endloszeile |
+| DEC-0161 | 9 von 14 unter 20, größte 28,3 | 10 von 14 unter 20, größte 34,7 |
+
+Je Stand eine Messreihe mit einem vorläufigen Messprogramm. Nicht gemessen: ein echter Bildschirm und Wechsel schneller als im Abstand von 0,9 s, die den Vorrat überholen können.

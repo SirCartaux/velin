@@ -6,7 +6,7 @@ use super::*;
 use std::borrow::Cow;
 use velin_model::{Document, MarkAnchor, MarkScope, VoiceNumber};
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct Lens {
     /// Gezeigte Instrumente, leer für die ganze Partitur.
     pub(super) parts: Vec<ObjectId>,
@@ -84,6 +84,14 @@ impl Lens {
             fit: None,
             trial: Vec::new(),
         })
+    }
+    /// Ob beide dasselbe zeigen, gleich mit welcher Notengröße es passte.
+    pub(super) fn shows(&self, other: &Self) -> bool {
+        let plain = |own: &Self| Self {
+            fit: None,
+            ..own.clone()
+        };
+        plain(self) == plain(other)
     }
     /// Der Auszug eines einzelnen Instruments.
     pub(super) fn of_part(score: &Score, index: usize) -> Result<Self> {

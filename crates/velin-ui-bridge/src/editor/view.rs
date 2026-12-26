@@ -8,6 +8,8 @@ use velin_layout::Bar;
 
 pub(super) enum Reply {
     Value(Value),
+    /// Schon fertiger Text aus mehreren Zeilen.
+    Text(String),
     /// Ganzer Zustand, nach einer Verschiebung mit der neuen Auswahl.
     View(Value),
 }
@@ -24,6 +26,54 @@ pub(super) struct Link {
     systems: Vec<velin_layout::System>,
     /// Schon übertragene Bilder.
     pictures: Vec<ObjectId>,
+    /// Stand des Stücks und was sonst zur gezeigten Ansicht gehört, damit sie
+    /// sich zurücklegen lässt.
+    revision: Option<u64>,
+    marks: Value,
+    end: usize,
+    drawn: Option<String>,
+}
+impl Link {
+    pub(super) const fn page(&self) -> bool {
+        self.page
+    }
+    pub(super) const fn seq(&self) -> u64 {
+        self.seq
+    }
+    pub(super) fn forget(&mut self) {
+        self.revision = None;
+    }
+    /// Gibt die gezeigte Ansicht frei, sofern sie noch zu diesem Stand gehört.
+    pub(super) fn release(
+        &mut self,
+        revision: u64,
+    ) -> Option<(Value, View, Vec<String>, Option<String>)> {
+        self.revision.take().filter(|r| *r == revision)?;
+        let view = View {
+            bars: std::mem::take(&mut self.bars),
+            events: std::mem::take(&mut self.events),
+            marks: self.marks.take(),
+            systems: std::mem::take(&mut self.systems),
+            lowest: 0.,
+            short: 0.,
+            end: self.end,
+        };
+        let texts = std::mem::take(&mut self.texts);
+        Some((self.frame.take(), view, texts, self.drawn.take()))
+    }
+}
+/// Alle geänderten Takte als Liste ohne Klammern.
+pub(super) fn plans(layout: &mut [velin_layout::MeasureCache]) -> Result<String> {
+    let mut text = String::new();
+    for (i, cache) in layout.iter_mut().enumerate() {
+        if let Some(plan) = cache.take_fresh() {
+            if !text.is_empty() {
+                text.push(',');
+            }
+            write!(text, "[{i},{}]", serde_json::to_string(plan)?)?;
+        }
+    }
+    Ok(text)
 }
 
 /// 0 im bequemen, 1 im erweiterten und 2 außerhalb des Umfangs.
@@ -39,7 +89,8 @@ fn outside(range: PlayingRange, head: &NoteHead) -> u8 {
     }
 }
 
-struct View {
+#[derive(Default)]
+pub(super) struct View {
     bars: Vec<(Bar, Vec<String>, String)>,
     events: Vec<String>,
     marks: Value,
@@ -50,11 +101,39 @@ struct View {
     end: usize,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct Since {
     since: Option<u64>,
+    /// Frühere Ansichten, die das Fenster noch besitzt.
+    #[serde(default)]
+    held: Vec<u64>,
 }
 
+impl View {
+    /// Die Takte, wie sie übertragen werden.
+    pub(super) fn texts(&self) -> Result<Vec<String>> {
+        self.bars.iter().map(bar_text).collect()
+    }
+    /// Alles für ein Fenster, das diese Ansicht noch nicht zeigt: Zustand,
+    /// Takte, Ereignisse und Seite, je eine Zeile.
+    pub(super) fn parcel(
+        &self,
+        seq: u64,
+        frame: &Value,
+        texts: &[String],
+        places: &Value,
+        drawn: &str,
+    ) -> Result<String> {
+        let systems = serde_json::to_string(&self.systems)?;
+        let (marks, bars) = (&self.marks, texts.join(","));
+        let events = self.events.join(",");
+        let shared =
+            format!("{{\"seq\":{seq},\"frame\":{frame},\"systems\":{systems},\"marks\":{marks}");
+        Ok(format!(
+            "{shared}}}\n[{bars}]\n[{events}]\n{shared},\"placements\":{places},\"bars\":[0,0,[{bars}]],\"plans\":[{drawn}]}}"
+        ))
+    }
+}
 fn bar_text((bar, names, id): &(Bar, Vec<String>, String)) -> Result<String> {
     let mut value = serde_json::to_value(bar)?;
     value["key_name"] = names.first().cloned().into();
@@ -117,7 +196,7 @@ impl Editor {
     pub(super) fn snapshot(&mut self) -> Result<Value> {
         let view = self.collect()?;
         let bars = view.bars.iter().map(bar_text).collect::<Result<Vec<_>>>()?;
-        let mut state = self.head(&view);
+        let mut state = self.head(&view, true);
         state["frame"] = ensemble::frame(self.session.document(), &self.lens)?;
         state["systems"] = serde_json::to_value(&view.systems)?;
         state["bars"] = serde_json::from_str(&format!("[{}]", bars.join(",")))?;
@@ -126,7 +205,7 @@ impl Editor {
         state["plans"] = serde_json::to_value(plans.collect::<Vec<_>>())?;
         Ok(state)
     }
-    fn head(&self, view: &View) -> Value {
+    fn head(&self, view: &View, marks: bool) -> Value {
         let metadata = &self.session.document().metadata;
         json!({
             "clip": self.held.summary(),
@@ -135,7 +214,7 @@ impl Editor {
             "repeats": !self.linear,
             // Eine Aufnahme lässt sich noch anders rastern.
             "taken": self.taken == Some(self.session.revision().get()),
-            "marks": view.marks,
+            "marks": if marks { view.marks.clone() } else { Value::Null },
             "placements": place::read(self.session.document(), &self.lens),
             "unlinked": place::unlinked(self.session.document(), &self.lens),
             "undo": self.session.can_undo(),
@@ -204,65 +283,113 @@ impl Editor {
     /// Antwort als Text. Mit Seitenzeichnung folgt nach einem Zeilenumbruch
     /// deren eigener Teil. `since` nennt den Stand, den der Aufrufer besitzt.
     pub(crate) fn respond(&mut self, bytes: &[u8]) -> String {
-        let since = serde_json::from_slice(bytes)
-            .ok()
-            .and_then(|s: Since| s.since);
+        let client: Since = serde_json::from_slice(bytes).unwrap_or_default();
         let reply = self.handle(bytes);
         self.warm();
         reply
             .and_then(|reply| match reply {
                 Reply::Value(value) => Ok(value.to_string()),
-                Reply::View(selection) => self.deliver(since, &selection),
+                Reply::Text(text) => Ok(text),
+                Reply::View(selection) => self.deliver(&client, &selection),
             })
             .unwrap_or_else(|e| json!({"error":e.to_string()}).to_string())
     }
-    fn deliver(&mut self, since: Option<u64>, selection: &Value) -> Result<String> {
+    fn deliver(&mut self, client: &Since, selection: &Value) -> Result<String> {
         let mut reframed = false;
-        let (frame, view) = self.fitted(|e, frame| {
-            if *frame != e.link.frame || reframed {
-                reframed = true;
-                e.layout.clear();
-                e.link.bars.clear();
-                e.link.texts.clear();
-                e.link.events.clear();
+        let revision = self.session.revision().get();
+        let mut ready = self.ready.take();
+        // Nur für diese Ansicht geholt, nach einem Fehler gilt sie nicht mehr.
+        ready = ready.filter(|r| r.revision == revision && r.lens.shows(&self.lens));
+        let mut drawn = None;
+        let (frame, view) = if let Some(own) = &mut ready {
+            reframed = true;
+            self.link.bars.clear();
+            self.link.texts.clear();
+            self.link.events.clear();
+            self.lens = own.lens.clone();
+            self.gaps = std::mem::take(&mut own.gaps);
+            self.demands = std::mem::take(&mut own.demands);
+            self.layout = std::mem::take(&mut own.layout);
+            drawn = own.drawn.take();
+            for cache in &mut self.layout {
+                cache.refresh();
             }
-        })?;
+            (own.frame.take(), std::mem::take(&mut own.view))
+        } else {
+            self.fitted(|e, frame| {
+                if *frame != e.link.frame || reframed {
+                    reframed = true;
+                    e.layout.clear();
+                    e.link.bars.clear();
+                    e.link.texts.clear();
+                    e.link.events.clear();
+                }
+            })?
+        };
         let reframed = reframed || frame != self.link.frame;
         let moved = reframed || view.systems != self.link.systems;
-        let mut state = self.head(&view);
+        // Was das Fenster noch hat, braucht es nicht noch einmal.
+        let again = ready.as_ref().and_then(|r| r.seq);
+        let again = again.filter(|seq| client.held.contains(seq));
+        let mut state = self.head(&view, again.is_none());
         if !selection.is_null() {
             state["selection"] = selection.clone();
         }
-        let mut texts = Vec::with_capacity(view.bars.len());
-        for (i, bar) in view.bars.iter().enumerate() {
-            texts.push(match self.link.bars.get(i) {
-                Some(old) if old == bar => self.link.texts[i].clone(),
-                _ => bar_text(bar)?,
-            });
-        }
-        let bars = cut(&self.link.texts, &texts);
-        let known = since == Some(self.link.seq) && !reframed;
+        let texts = match ready {
+            Some(own) => own.texts,
+            None => {
+                let mut texts = Vec::with_capacity(view.bars.len());
+                for (i, bar) in view.bars.iter().enumerate() {
+                    texts.push(match self.link.bars.get(i) {
+                        Some(old) if old == bar => self.link.texts[i].clone(),
+                        _ => bar_text(bar)?,
+                    });
+                }
+                texts
+            }
+        };
+        let bars = if again.is_none() {
+            cut(&self.link.texts, &texts)
+        } else {
+            String::new()
+        };
+        let known = client.since == Some(self.link.seq) && !reframed;
         self.link.seq += 1;
         state["seq"] = self.link.seq.into();
-        if !known {
+        // Solange er bleibt, gelten auch früher gezeigte Ansichten.
+        state["stand"] = revision.into();
+        if let Some(seq) = again {
+            state["again"] = seq.into();
+        } else if !known {
             state["frame"] = frame.clone();
         }
-        if !known || moved {
+        if again.is_none() && (!known || moved) {
             state["systems"] = serde_json::to_value(&view.systems)?;
         }
         let mut text = state.to_string();
         text.pop();
-        if known {
+        if again.is_some() {
+            text.push('}');
+        } else if known {
             let events = cut(&self.link.events, &view.events);
             write!(text, r#","bars_cut":{bars},"events_cut":{events}}}"#)?;
         } else {
             let (bars, events) = (texts.join(","), view.events.join(","));
             write!(text, r#","bars":[{bars}],"events":[{events}]}}"#)?;
         }
-        if self.link.page {
+        if let (true, Some(old)) = (self.link.page, again) {
+            write!(
+                text,
+                "\n{{\"seq\":{},\"stand\":{revision},\"again\":{old}}}",
+                self.link.seq
+            )?;
+            for cache in &mut self.layout {
+                cache.take_fresh();
+            }
+            self.link.drawn = drawn;
+        } else if self.link.page {
             let marks = &view.marks;
-            text.push('\n');
-            text.push('{');
+            write!(text, "\n{{\"seq\":{},\"stand\":{revision},", self.link.seq)?;
             if reframed {
                 write!(text, "\"frame\":{frame},")?;
             }
@@ -284,15 +411,27 @@ impl Editor {
                 self.link.pictures.extend(fresh.iter().map(|f| f.0));
             }
             write!(text, "\"bars\":{bars},\"marks\":{marks},\"plans\":[")?;
-            let mut comma = "";
-            for (i, cache) in self.layout.iter_mut().enumerate() {
-                if let Some(plan) = cache.take_fresh() {
-                    write!(text, "{comma}[{i},{}]", serde_json::to_string(plan)?)?;
-                    comma = ",";
+            let list = match drawn {
+                Some(list) => {
+                    for cache in &mut self.layout {
+                        cache.take_fresh();
+                    }
+                    list
                 }
-            }
+                None => plans(&mut self.layout)?,
+            };
+            text.push_str(&list);
             text.push_str("]}");
+            // Ganz übertragen gilt der Text weiter, bis sich ein Takt ändert.
+            if reframed {
+                self.link.drawn = Some(list);
+            } else if !list.is_empty() {
+                self.link.drawn = None;
+            }
         }
+        self.link.revision = Some(self.session.revision().get());
+        self.link.marks = view.marks;
+        self.link.end = view.end;
         self.link.bars = view.bars;
         self.link.texts = texts;
         self.link.events = view.events;
@@ -307,6 +446,7 @@ impl Editor {
         reply
             .and_then(|reply| match reply {
                 Reply::Value(value) => Ok(value),
+                Reply::Text(text) => Ok(text.into()),
                 Reply::View(selection) => {
                     let mut state = self.snapshot()?;
                     if !selection.is_null() {
@@ -360,7 +500,10 @@ impl Editor {
     /// Setzt das Stück so groß wie gewünscht, aber höchstens so, dass jedes
     /// System mit allen Zeichen auf seine Seite passt. `prepare` läuft vor
     /// jedem Versuch.
-    fn fitted(&mut self, mut prepare: impl FnMut(&mut Self, &Value)) -> Result<(Value, View)> {
+    pub(super) fn fitted(
+        &mut self,
+        mut prepare: impl FnMut(&mut Self, &Value),
+    ) -> Result<(Value, View)> {
         let mut most = i64::MAX;
         for _ in 0..6 {
             let frame = ensemble::frame(self.session.document(), &self.lens)?;

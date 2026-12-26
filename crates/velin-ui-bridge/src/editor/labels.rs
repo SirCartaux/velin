@@ -53,6 +53,28 @@ pub(super) fn needed(mark: &Value) -> Option<f64> {
 fn expression_width(mark: &Value) -> f64 {
     rich::width(text_of(mark), TEXT, fonts::Style::Italic)
 }
+/// Halbe Breite der Dynamik je Zeile und Stelle. Lange Stücke haben Hunderte
+/// Gabeln, jede fragt danach.
+struct Levels(BTreeMap<(usize, usize), f64>);
+impl Levels {
+    fn read(marks: &[Value]) -> Self {
+        let mut all = BTreeMap::new();
+        for mark in marks.iter().filter(|m| m["kind"] == "dynamic") {
+            let half = dynamic_width(mark["value"].as_str().unwrap_or("")) / 2.;
+            // Es zählt die erste an einer Stelle.
+            let at = (number(mark, "staff"), number(mark, "slot"));
+            all.entry(at).or_insert(half);
+        }
+        Self(all)
+    }
+    fn half(&self, staff: usize, slot: usize) -> Option<f64> {
+        self.0.get(&(staff, slot)).copied()
+    }
+    fn between(&self, staff: usize, from: usize, to: usize) -> impl Iterator<Item = (usize, f64)> {
+        let own = self.0.range((staff, from)..=(staff, to));
+        own.map(|(&(_, slot), &half)| (slot, half))
+    }
+}
 
 /// Ergänzt je Zeichen `y`, bei Gabeln je System in `rows`. `below` nennt die
 /// Zeilen, unter denen Fermaten kopfüber stehen.
@@ -68,6 +90,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
         .filter(|m| m["kind"] == "lyric")
         .map(|m| number(m, "staff"))
         .collect();
+    let levels = Levels::read(marks);
     for mark in marks.iter() {
         let (staff, slot) = (number(mark, "staff"), number(mark, "slot"));
         let (row, x) = sheet.at(slot);
@@ -78,14 +101,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
             }
             Some("expression") => {
                 // Steht hinter einem gleichzeitigen Dynamikzeichen.
-                let before = marks.iter().find(|m| {
-                    m["kind"] == "dynamic"
-                        && number(m, "staff") == staff
-                        && number(m, "slot") == slot
-                });
-                let shift = before.map_or(0., |m| {
-                    11. + dynamic_width(m["value"].as_str().unwrap_or("")) / 2.
-                });
+                let shift = levels.half(staff, slot).map_or(0., |half| 11. + half);
                 let width = expression_width(mark);
                 let from = (x + shift).min(sheet.edges(row).1 - width).max(60.);
                 starts.push(from);
@@ -98,7 +114,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
                 let more = (half - 0.6 * SPACE).max(0.);
                 let tilt = mark["tilt"].as_f64().unwrap_or(0.) / 10. * SPACE;
                 let (up, down) = (more + (-tilt).max(0.), more + tilt.max(0.));
-                for (r, range, _) in course(mark, marks, sheet) {
+                for (r, range, _) in course(mark, &levels, sheet) {
                     wide.push((staff, r, range, (SPACE + up, 0.6 * SPACE + down)));
                 }
             }
@@ -122,7 +138,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
     let courses: Vec<_> = marks
         .iter()
         .filter(|m| m["kind"] == "hairpin")
-        .map(|m| course(m, marks, sheet))
+        .map(|m| course(m, &levels, sheet))
         .collect();
     let mut courses = courses.into_iter();
     for mark in marks.iter_mut() {
@@ -245,7 +261,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
 /// Teil einer Gabel in einem System: Reihe, linker und rechter Rand und der
 /// Anteil des Weges an beiden Rändern.
 type Stretch = (usize, (f64, f64), (f64, f64));
-fn course(mark: &Value, marks: &[Value], sheet: &Sheet<'_>) -> Vec<Stretch> {
+fn course(mark: &Value, levels: &Levels, sheet: &Sheet<'_>) -> Vec<Stretch> {
     let (staff, slot, end) = (
         number(mark, "staff"),
         number(mark, "slot"),
@@ -254,24 +270,12 @@ fn course(mark: &Value, marks: &[Value], sheet: &Sheet<'_>) -> Vec<Stretch> {
     let (row, x) = sheet.at(slot);
     let last = sheet.at(end - 1).0;
     // Breite Stufen brauchen mehr Abstand zur Gabel.
-    let level = |slot: usize| {
-        let mut all = marks.iter();
-        let own = all.find(|m| {
-            m["kind"] == "dynamic" && number(m, "staff") == staff && number(m, "slot") == slot
-        });
-        own.map(|m| dynamic_width(m["value"].as_str().unwrap_or("")) / 2.)
-    };
+    let level = |slot: usize| levels.half(staff, slot);
     let mut start = x + level(slot).map_or(0., |half| (half + 9.).max(17.));
     // In einer Mehrtaktpause beginnt sie an deren Anfang, hinter der Stufe.
     if let Some((from, begin)) = sheet.gathered(slot) {
-        let dynamics = marks.iter().filter(|m| {
-            let inside = (begin..=slot).contains(&number(m, "slot"));
-            m["kind"] == "dynamic" && number(m, "staff") == staff && inside
-        });
-        let clear = dynamics.filter_map(|m| {
-            let at = number(m, "slot");
-            Some(sheet.at(at).1 + (level(at)? + 9.).max(17.))
-        });
+        let clear = levels.between(staff, begin, slot);
+        let clear = clear.map(|(at, half)| sheet.at(at).1 + (half + 9.).max(17.));
         start = clear.fold(from, f64::max);
     }
     let short = level(end).map_or(7., |half| half.max(7.));

@@ -1312,6 +1312,14 @@ Tests `stems_shorten_outside_the_staff`, `beams_follow_the_notes_and_sit_on_the_
 - Instrumentenwechsel kommen aus MuseScore mit eigener Aufschrift, Klang und Transposition und gehen dorthin zurück. Vélin wechselt am Taktanfang. Ein Wechsel mitten im Takt, vor dem schon etwas klingt, gilt ab dem nächsten Takt und steht im Bericht.
 - Tests: `small_notes_changes_and_a_tempo_come_and_go`, `cue_notes_shrink_whole_chords_or_one_head`, `endings_are_dragged_from_bar_to_bar`, `setsSignsCuesAndEndings`.
 
+### DEC-0161 · Ansichten auf Vorrat
+
+- Datum: 2026-12-26. Auf Wunsch des Nutzers: Der Wechsel zwischen Partitur und Stimmen soll nicht stocken, vor allem nicht beim Abspielen.
+- Kurz nach einem Wechsel oder einer Änderung setzt der Kern die nächsten beiden Stimmen, die vorige und die andere Darstellung (`F`) auf einem eigenen Thread aus einer Kopie des Stücks. Das Blatt zeichnet sie auf einem zweiten Thread. Gezeigtes bleibt ebenfalls liegen. Der Wechsel selbst nennt nur noch eine Nummer.
+- Der Vorrat ist begrenzt (16 Ansichten im Kern, 12 im Fenster) und gilt nur für denselben Stand des Stücks. Jede Änderung verwirft ihn. Fehlt eine Ansicht, entsteht sie wie bisher beim Wechsel. Ist alles gesetzt und abgeholt, läuft nichts weiter.
+- Der Weg des Abspielstrichs entsteht nur noch für die Takte um ihn herum, nicht für die ganze Endloszeile.
+- Tests: `views_kept_or_foreseen_equal_fresh_ones`, `a_view_the_window_still_holds_is_only_named`, `readiesViewsAhead` (Bild und Zustand gleichen einer frischen Zeichnung), `keepsThePlayheadMoving`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

@@ -383,6 +383,41 @@ Window {
             if(look(next<0 ? null:next,next<0 ? scoreWritten:true))sayView(next<0 ? qsTr("Partitur"):names[next]+"   ·   "+root.fill(qsTr("%1 von %2"),next+1,names.length))
         })
     }
+    // Was `F` und `Tab` als Nächstes zeigen dürften, setzt der Kern schon
+    // einmal, kurz nach dem letzten Wechsel oder der letzten Änderung.
+    function foresee() {
+        if(!ready || writing || recording)return
+        const many=partNames().length+1, part=frame.part, written=part===null ? frame.written:scoreWritten
+        const at=part===null ? -1:typeof part==="number" ? part:Math.max(...part.parts)
+        const other=by=>{const next=(at+1+by+many)%many-1;return lensOf(next<0 ? null:next,next<0 ? written:true)}
+        const turned=Object.assign(lensOf(part,frame.written),{endless:viewMode!==3,flow:viewMode===3 && flowFrom===4 ? flowWidth:null})
+        velinBridge.request(JSON.stringify({op:"foresee",views:[other(1),turned,other(-1),other(2)]}))
+        fetching.start()
+    }
+    Timer { id: aheadTimer; objectName: "aheadTimer"; interval: 700; onTriggered: root.foresee() }
+    // Fertiges kommt in kleinen Schritten herüber, nie mitten im Übergang.
+    property var brewing: null
+    Timer {
+        id: fetching
+        objectName: "fetching"
+        interval: 30; repeat: true
+        onTriggered: {
+            if(turning.running)return
+            const own=root.brewing
+            if(own){
+                const key=["","bars","events"][own.step]
+                if(key)own.state[key]=JSON.parse(own.texts[own.step])
+                else own.state=JSON.parse(own.texts[0])
+                if(++own.step<3)return
+                root.brewing=null
+                root.former=root.former.concat([own.state]).slice(-12)
+                return
+            }
+            const got=velinBridge.foreseen()
+            if(got.length===4)root.brewing={step:0,state:null,texts:got.slice(1)}
+            else if(!JSON.parse(got[0]).pending)stop()
+        }
+    }
     // Tasten, die zwischen Ansichten und Stimmen wechseln.
     function viewKey(event) {
         const id={[Qt.Key_F]:"viewFlow",[Qt.Key_P]:"viewPrint",[Qt.Key_Tab]:"lensNext",[Qt.Key_Backtab]:"lensBack"}[event.key]
@@ -1684,6 +1719,7 @@ Window {
     }
     readonly property string place: lineName(staff)+(voice>0 ? root.fill(qsTr("   /   Stimme %1"),(voice+1)):"")
     onWritingChanged: {
+        if(!writing)aheadTimer.restart()
         forget()
         keepChoice()
         if(gathers){unfold({all:writing});Qt.callLater(keepVisible)}
@@ -2629,17 +2665,25 @@ Window {
         else list.splice(cut[0],cut[1],...cut[2])
         return list
     }
+    // Zuletzt gezeigte Ansichten dieses Stands, die älteste zuerst.
+    property var former: []
     function send(cmd) {
         const here=cmd.staff===staff && cmd.slot===slot
         // Einsetzen braucht nur eine Stelle, keine Auswahl.
         if(nothing && here && cmd.action!=="paste" && noteOps.includes(cmd.op)){fail(qsTr("Wähle zuerst eine Note oder einen Bereich."));return false}
-        const response = JSON.parse(velinBridge.request(JSON.stringify(Object.assign({since:stateData.seq},cmd))))
+        // Beim Wechsel der Ansicht genügt der Name einer, die noch bereitliegt.
+        const turns=cmd.op==="lens", held=turns ? former.filter(v=>velinBridge.holds(v.seq)):[]
+        const response = JSON.parse(velinBridge.request(JSON.stringify(Object.assign({since:stateData.seq},turns ? {held:held.map(v=>v.seq)}:{},cmd))))
         if (response.error) {
             fail(response.error)
             return false
         }
         // Nichts hat sich geändert, etwa beim Vorhören einzelner Tasten.
         if(response.quiet)return true
+        const old=held.find(v=>v.seq===response.again)
+        if(old)for(const key of ["frame","systems","bars","events","marks"])response[key]=old[key]
+        if(response.stand!==stateData.stand){former=[];brewing=null}
+        else if(turns)former=former.filter(v=>v!==old).concat([stateData]).slice(-12)
         // Bei bekanntem Stand kommen nur die geänderten Takte und Ereignisse.
         if(response.bars_cut) {
             response.bars=patched(stateData.bars,response.bars_cut)
@@ -2658,6 +2702,8 @@ Window {
         sheet.ghost=null
         if(staff>=response.frame.staves.length)staff=response.frame.staves.length-1
         stateData = response
+        aheadTimer.interval=turns ? 80:700
+        aheadTimer.restart()
         if(copied)velinBridge.lendClip()
         if(response.dirty || backupError)backupTimer.restart()
         if(cmd.op==="removebar" || cmd.op==="meter" || cmd.op==="key" || cmd.op==="undo" || cmd.op==="redo"){
@@ -11204,31 +11250,47 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             // Weg der Wiedergabelinie: ohne Sprung am Taktstrich und mit
             // weichen Übergängen zwischen engen und weiten Notenabständen.
             // Zwischenspeicher, am Ort geändert, damit keine Bindung ihn beobachtet.
-            readonly property var track: ({row:-1})
-            function trackOf(row) {
-                    const points=[], end=row+1<root.systems.length ? root.systems[row+1]:root.stateData.bars.length
-                    const from=root.barStart(root.systems[row]), to=root.barStart(end)
-                    const starts=new Set()
-                    for(const e of root.stateData.events)if(e.slot>=from && e.slot<to && e.pitches.length)starts.add(e.slot)
-                    for(let k=root.systems[row];k<end;++k){
-                        const b=root.stateData.bars[k]
-                        // Gleichmäßige Abstände fehlen in den Spalten, deshalb
-                        // zählen auch die Einsätze der Noten.
-                        const places=new Set(b.columns.map(c=>b.start+c[0]))
-                        for(const t of starts)if(t>=b.start)places.add(t)
-                        for(const t of [...places].sort((l,r)=>l-r))if(t<b.start+b.ticks)points.push([t,xIn(t)])
-                        if(k===end-1)points.push([b.start+b.ticks,b.columns[b.columns.length-1][1]])
+            readonly property var track: ({state:null})
+            // Nur die Takte um diesen herum, eine lange Zeile entsteht stückweise.
+            // Je ein Takt mehr an den Enden hält die Übergänge gleich.
+            function trackOf(bar) {
+                const bars=root.stateData.bars, row=bars[bar].row
+                let a=bar, z=bar+1
+                while(a>0 && bars[a-1].row===row && bar-a<4)--a
+                while(z<bars.length && bars[z].row===row && z-bar<20)++z
+                const points=[], from=bars[a].start, to=root.barStart(z)
+                const heard=new Set()
+                for(let l=0;l<root.stateData.frame.staves.length;++l)
+                    for(let i=root.firstEvent(l,from), stop=root.firstEvent(l,to);i<stop;++i){const e=root.stateData.events[i];if(e.pitches.length)heard.add(e.slot)}
+                const starts=Array.from(heard).sort((l,r)=>l-r)
+                let next=0
+                for(let k=a;k<z;++k){
+                    const b=bars[k], stop=b.start+b.ticks, columns=b.columns, last=columns.length-1
+                    // Gleichmäßige Abstände fehlen in den Spalten, deshalb zählen
+                    // auch die Einsätze der Noten. Beide Listen sind geordnet und
+                    // laufen einmal durch.
+                    let c=0, i=1
+                    while(true){
+                        const column=c<=last ? b.start+columns[c][0]:stop, onset=next<starts.length ? starts[next]:stop, t=Math.min(column,onset)
+                        if(t>=stop)break
+                        if(column===t)++c
+                        if(onset===t)++next
+                        while(i<last && columns[i][0]<=t-b.start)++i
+                        const f=columns[i-1], g=columns[i]
+                        points.push([t,f[1]+(g[1]-f[1])*(t-b.start-f[0])/(g[0]-f[0])])
                     }
-                    const pace=points.slice(1).map((p,i)=>(p[1]-points[i][1])/(p[0]-points[i][0]))
-                    const slope=points.map((p,i)=>i===0 ? pace[0]:i===pace.length ? pace[i-1]:
-                        pace[i-1]>0 && pace[i]>0 ? 2*pace[i-1]*pace[i]/(pace[i-1]+pace[i]):0)
-                    return {row:row,state:root.stateData,frame:root.frame,systems:root.systems,points:points,slope:slope}
+                    if(k===z-1)points.push([stop,columns[last][1]])
+                }
+                const pace=points.slice(1).map((p,i)=>(p[1]-points[i][1])/(p[0]-points[i][0]))
+                const slope=points.map((p,i)=>i===0 ? pace[0]:i===pace.length ? pace[i-1]:
+                    pace[i-1]>0 && pace[i]>0 ? 2*pace[i-1]*pace[i]/(pace[i-1]+pace[i]):0)
+                const opens=a===0 || bars[a-1].row!==row, closes=z===bars.length || bars[z].row!==row
+                return {state:root.stateData,low:opens ? a:a+1,high:closes ? z:z-1,points:points,slope:slope}
             }
             function flow(t) {
-                const row=root.rowOf(Math.floor(t))
-                // Beim Wechsel der Ansicht gelten einen Augenblick lang noch die alten
-                // Zeilen. Ihr Weg darf nicht bleiben.
-                if(track.row!==row || track.state!==root.stateData || track.frame!==root.frame || track.systems!==root.systems)Object.assign(track,trackOf(row))
+                const bar=root.barOf(Math.floor(t)), row=root.rowOf(Math.floor(t))
+                if(!root.stateData.bars.length)return 0
+                if(track.state!==root.stateData || bar<track.low || bar>=track.high)Object.assign(track,trackOf(bar))
                 const p=track.points, m=track.slope
                 if(!p.length)return 0
                 let low=0, high=p.length-1

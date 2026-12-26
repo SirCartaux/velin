@@ -100,6 +100,11 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QVariantMap readSetup(const QUrl& file) const;
     void enableSettings(const QString& file);
     Q_INVOKABLE void attachPage(QObject* parent);
+    /// Ob die Seite diese frühere Ansicht noch fertig gezeichnet hat.
+    Q_INVOKABLE bool holds(int seq) const;
+    /// Holt eine vorausgesetzte Ansicht ab: ob noch etwas kommt, dann Zustand,
+    /// Takte und Ereignisse. Die Seite zeichnet sie nebenher auf Vorrat.
+    Q_INVOKABLE QStringList foreseen();
     /// Greifbare Teile der Seite, siehe ScorePage.
     /// Zeilenanfang am linken Rand, siehe ScorePage::setLead.
     Q_INVOKABLE void lead(bool on);
@@ -222,6 +227,7 @@ class VelinBridge final : public QObject {
     void useRecordedSounds();
     ~VelinBridge() override;
     Q_INVOKABLE QString request(const QString& command);
+    QByteArray ask(const QString& command);
     /// Startet die automatische Sicherung. Tests übergeben einen eigenen Ordner.
     QString enableRecovery(const QString& directory);
     Q_INVOKABLE QString localPath(const QUrl& url) const;

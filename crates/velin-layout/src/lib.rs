@@ -3404,6 +3404,12 @@ impl MeasureCache {
         }
         Ok(&self.0.as_ref().expect("populated above").plan)
     }
+    /// Reports the plan as changed once more, for a reader that starts over.
+    pub fn refresh(&mut self) {
+        if let Some(cached) = &mut self.0 {
+            cached.fresh = true;
+        }
+    }
     /// The current plan, if any.
     pub fn plan(&self) -> Option<&Plan> {
         self.0.as_ref().map(|c| &c.plan)

@@ -207,6 +207,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void dropsWithoutJumping();
     void putsOneInstrumentInFront();
     void hopsWhilePlaying();
+    void readiesViewsAhead();
     void leapsInTime();
     void letsTheViewRoam();
     void leapsOnTheDevice();
@@ -9460,6 +9461,15 @@ void QtBridgeIntegrationTest::keepsThePlayheadMoving() {
                                                 .arg(mode)
                                                 .arg(at)
                                                 .arg(head->x())));
+        // Der Weg läuft auch über die Nahtstellen langer Zeilen stetig.
+        double last = -1;
+        for (int at = 0; mode == 3 && at < 24 * bar; at += E / 4) {
+            QVariant x;
+            QMetaObject::invokeMethod(sheet, "flow", Q_RETURN_ARG(QVariant, x),
+                                      Q_ARG(QVariant, at));
+            QVERIFY(x.toDouble() > last && (at == 0 || x.toDouble() - last < 60));
+            last = x.toDouble();
+        }
     }
     window->setProperty("playing", false);
     window->setProperty("paused", false);
@@ -9602,6 +9612,89 @@ void QtBridgeIntegrationTest::switchesViewsByKey() {
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!bench.item(QStringLiteral("commandInput")));
     }
+}
+/// Was `Tab` und `F` als Nächstes zeigen, steht schon fertig bereit und sieht
+/// genau so aus wie frisch gesetzt.
+void QtBridgeIntegrationTest::readiesViewsAhead() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1280, 860);
+    bench.send({{"op", "create"},
+                {"count", 40},
+                {"meter", "4/4"},
+                {"title", "Vorrat"},
+                {"ensemble", QJsonArray{"flute", "violin", "violoncello"}}});
+    QJsonArray notes;
+    for (int k = 0; k < 40 * 4; ++k)
+        notes.append(QJsonObject{{"op", "insert"},
+                                 {"staff", k % 3},
+                                 {"slot", k * 2 * E},
+                                 {"pitch", k % 7},
+                                 {"length", -2}});
+    bench.send({{"op", "each"}, {"list", notes}});
+    bench.send({{"op", "expression"}, {"staff", 0}, {"slot", 0}, {"end", 6 * E}, {"text", "<"}});
+    refresh(bench);
+    window->setProperty("writing", false);
+    window->setProperty("reduce", true);
+    bench.item(QStringLiteral("scoreArea"))->forceActiveFocus();
+    const auto state = [&] {
+        return QJsonObject::fromVariantMap(
+            window->property("stateData").value<QJSValue>().toVariant().toMap());
+    };
+    const auto held = [&] {
+        QList<int> list;
+        const auto former = window->property("former").value<QJSValue>();
+        for (quint32 i = 0; i < former.property(QStringLiteral("length")).toUInt(); ++i) {
+            const int seq = former.property(i).property(QStringLiteral("seq")).toInt();
+            if (bench.bridge.holds(seq))
+                list.append(seq);
+        }
+        return list;
+    };
+    const auto ready = [&] {
+        return QTest::qWaitFor([&] {
+            return !window->findChild<QObject*>(QStringLiteral("aheadTimer"))
+                        ->property("running")
+                        .toBool() &&
+                   !window->findChild<QObject*>(QStringLiteral("fetching"))
+                        ->property("running")
+                        .toBool() &&
+                   held().size() > 2;
+        });
+    };
+    for (const auto key : {Qt::Key_Tab, Qt::Key_Tab, Qt::Key_F, Qt::Key_Tab, Qt::Key_Tab,
+                           Qt::Key_Tab, Qt::Key_F, Qt::Key_Tab}) {
+        QVERIFY(ready());
+        const auto before = held();
+        const int shown = state().value(QStringLiteral("seq")).toInt();
+        QTest::keyClick(window, key);
+        QTRY_VERIFY(state().value(QStringLiteral("seq")).toInt() != shown);
+        // Eine der bereiten Ansichten wurde geholt, die alte liegt nun bereit.
+        QVERIFY(std::any_of(before.cbegin(), before.cend(),
+                            [&](int seq) { return !bench.bridge.holds(seq); }));
+        QVERIFY(bench.bridge.holds(shown));
+        QVERIFY(ready());
+        const auto own = state();
+        const auto quick = window->grabWindow();
+        // Dieselbe Ansicht noch einmal ganz neu gesetzt und gezeichnet.
+        bench.bridge.request(QStringLiteral(R"({"op":"page"})"));
+        const auto fresh = QJsonDocument::fromJson(
+                               bench.bridge.request(QStringLiteral(R"({"op":"state"})")).toUtf8())
+                               .object();
+        for (const auto* name : {"frame", "systems", "bars", "events", "marks"})
+            QVERIFY2(own.value(QLatin1StringView(name)) == fresh.value(QLatin1StringView(name)),
+                     name);
+        QTest::qWait(30);
+        QCOMPARE(window->grabWindow(), quick);
+        refresh(bench);
+    }
+    // Eine Änderung verwirft alles Bereite.
+    QVERIFY(ready());
+    const auto before = held();
+    QVERIFY(!before.isEmpty());
+    QMetaObject::invokeMethod(window, "send", Q_ARG(QVariant, QVariantMap({{"op", "undo"}})));
+    QVERIFY(held().isEmpty());
 }
 /// Beim Abspielen folgt ein Strich dem Zeiger über freie Notenzeilen. Ein
 /// Klick springt sofort oder im Takt.

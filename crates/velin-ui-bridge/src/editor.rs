@@ -1,4 +1,5 @@
 //! First editable piano view. All mutations use the shared command session.
+mod ahead;
 mod arrange;
 mod banks;
 mod bars;
@@ -221,6 +222,12 @@ enum Request {
     },
     /// Wechselt zwischen Partitur und Auszug, klingend und geschrieben.
     Lens(lens::Look),
+    /// Ansichten, die als Nächstes kommen dürften.
+    Foresee {
+        views: Vec<lens::Look>,
+    },
+    /// Holt eine davon ab, sobald sie steht.
+    Foreseen,
     /// Ändert die Besetzung.
     Ensemble(ensemble::Change),
     /// Liste der Instrumente im Stück.
@@ -721,6 +728,9 @@ pub(crate) struct Editor {
     /// Platzbedarf der Takte beim letzten Bild.
     demands: velin_layout::Demands,
     lens: lens::Lens,
+    /// Fertige Ansichten für den nächsten Wechsel und die eben geholte.
+    ahead: ahead::Ahead,
+    ready: Option<ahead::Ready>,
     /// Wer in der offenen Einzelstimme vorn steht. Ohne Wunsch ist es ihr
     /// eigenes Instrument, ein leerer Wunsch stellt niemanden vor.
     forward: Option<Option<ObjectId>>,
@@ -805,6 +815,7 @@ impl Editor {
         other.recorded = self.recorded;
         other.lens.endless = self.lens.endless;
         other.link = std::mem::take(&mut self.link);
+        other.link.forget();
         *self = other;
     }
     fn edit(&mut self, req: Request) -> Result<()> {
@@ -850,6 +861,8 @@ impl Editor {
             | Request::Palette { .. }
             | Request::Catalog { .. }
             | Request::Lens(_)
+            | Request::Foresee { .. }
+            | Request::Foreseen
             | Request::Lend
             | Request::Adopt { .. }
             | Request::Sheets
@@ -1288,6 +1301,7 @@ impl Editor {
                 delay,
             } => {
                 velin_notation::use_english_names(english);
+                self.ahead.clear();
                 velin_instruments::speak_english(speak);
                 self.save_within(delay);
                 json!({})
@@ -1428,12 +1442,22 @@ impl Editor {
                 if lens.parts != self.lens.parts {
                     self.forward = None;
                 }
+                self.put_by();
+                self.ready = self.ahead.take(&lens, self.session.revision().get());
                 self.lens = lens;
                 self.hear()?;
                 self.unfold = rests::Unfold::Nothing;
                 self.layout.clear();
                 self.book = None;
                 return Ok(view::Reply::View(Value::Null));
+            }
+            Request::Foresee { views } => {
+                self.foresee(&views)?;
+                json!({})
+            }
+            Request::Foreseen => {
+                let revision = self.session.revision().get();
+                return Ok(view::Reply::Text(self.ahead.hand_over(revision)));
             }
             Request::Spread { list } => {
                 let before = self.session.revision().get();

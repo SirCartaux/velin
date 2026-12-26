@@ -309,6 +309,9 @@ qreal VelinBridge::leadWidth(bool always) const {
 QVariantMap VelinBridge::partAt(int page, qreal x, qreal y, qreal reach) const {
     return m_page ? m_page->partAt(page, {x, y}, reach) : QVariantMap();
 }
+bool VelinBridge::holds(int seq) const {
+    return m_page && m_page->holds(seq);
+}
 QStringList VelinBridge::partsAt(int page, qreal x, qreal y, qreal reach) const {
     return m_page ? m_page->partsAt(page, {x, y}, reach) : QStringList();
 }
@@ -1080,22 +1083,37 @@ QString VelinBridge::enableRecovery(const QString& directory) {
         .toString();
 }
 
-QString VelinBridge::request(const QString& command) {
-    QString response;
+QByteArray VelinBridge::ask(const QString& command) {
+    QByteArray response;
     const auto bytes = command.toUtf8();
-    const auto status = velin_editor_request(
-        m_editor, bytes.constData(), &response, [](void* context, const char* text) noexcept {
-            *static_cast<QString*>(context) = QString::fromUtf8(text);
-        });
+    const auto status = velin_editor_request(m_editor, bytes.constData(), &response,
+                                             [](void* context, const char* text) noexcept {
+                                                 *static_cast<QByteArray*>(context) = text;
+                                             });
     if (status != 0)
-        return QStringLiteral(R"({"error":"Fehler im Dokumentkern"})");
+        return QByteArrayLiteral(R"({"error":"Fehler im Dokumentkern"})");
+    return response;
+}
+QString VelinBridge::request(const QString& command) {
+    auto response = ask(command);
     // Hinter dem Zeilenumbruch steht der Teil für die Seitenzeichnung.
-    const auto line = response.indexOf(QLatin1Char('\n'));
+    const auto line = response.indexOf('\n');
     if (line >= 0) {
         if (m_page)
             m_page->apply(
-                QJsonDocument::fromJson(QStringView(response).sliced(line + 1).toUtf8()).object());
+                QJsonDocument::fromJson(QByteArray::fromRawData(response.constData() + line + 1,
+                                                                response.size() - line - 1))
+                    .object());
         response.truncate(line);
     }
-    return response;
+    return QString::fromUtf8(response);
+}
+QStringList VelinBridge::foreseen() {
+    auto parts = ask(QStringLiteral(R"({"op":"foreseen"})")).split('\n');
+    if (parts.size() == 5 && m_page)
+        m_page->foresee(parts.takeLast());
+    QStringList texts;
+    for (const auto& part : parts)
+        texts.append(QString::fromUtf8(part));
+    return texts;
 }

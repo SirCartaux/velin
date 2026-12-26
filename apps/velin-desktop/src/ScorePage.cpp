@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QPainter>
 #include <QPdfWriter>
@@ -242,10 +243,145 @@ qreal ScorePage::column(int slot) const {
                       static_cast<qreal>(to.at(0).toInt() - from.at(0).toInt());
     return std::lerp(from.at(1).toDouble(), to.at(1).toDouble(), part);
 }
+bool ScorePage::holds(int seq) const {
+    return std::any_of(m_kept.cbegin(), m_kept.cend(),
+                       [&](const Kept& own) { return own.seq == seq; });
+}
+/// Legt die gezeigte Ansicht zurück, bevor eine andere kommt.
+void ScorePage::putBy() {
+    // Ein gelöster Teil fehlt im Blatt, so taugt es nicht für später.
+    if (m_geometry.isEmpty() || !m_lift.isEmpty())
+        return;
+    unstage(true);
+    keep(pack(m_seq));
+}
+void ScorePage::keep(const Kept& own) {
+    m_kept.append(own);
+    if (m_kept.size() > 12)
+        m_kept.removeFirst();
+}
+ScorePage::Kept ScorePage::pack(int seq) const {
+    Kept own;
+    own.seq = seq;
+    own.title = m_title;
+    own.author = m_author;
+    own.endless = !m_endless.isEmpty();
+    own.frame = m_frame;
+    own.geometry = m_geometry;
+    own.marks = m_marks;
+    own.layout = m_layout;
+    own.systems = m_systems;
+    own.starts = m_starts;
+    own.rows = m_rows;
+    own.bars = m_bars;
+    own.plans = m_plans;
+    own.expression = m_expression;
+    own.silent = m_silent;
+    own.staff = m_staff;
+    own.heads = m_heads;
+    own.staffParts = m_staffParts;
+    own.headerParts = m_headerParts;
+    own.headParts = m_headParts;
+    own.markParts = m_markParts;
+    own.header = m_header;
+    own.inks = m_inks;
+    own.spots = m_spots;
+    own.outlines = m_outlines;
+    own.placements = m_placements;
+    own.glyphs = m_glyphs;
+    return own;
+}
+void ScorePage::foresee(const QByteArray& text) {
+    if (!m_shop) {
+        m_room = std::make_unique<QQuickItem>();
+        m_shop = new ScorePage(m_room.get());
+        m_bench.setMaxThreadCount(1);
+    }
+    m_bench.start([this, text, title = m_title, author = m_author] {
+        const auto change = QJsonDocument::fromJson(text).object();
+        m_shop->m_title = title;
+        m_shop->m_author = author;
+        m_shop->draft(change);
+        const auto own = m_shop->pack(change.value(QStringLiteral("seq")).toInt());
+        QMetaObject::invokeMethod(this, [this, own] { keep(own); }, Qt::QueuedConnection);
+    });
+}
+void ScorePage::fetch(const Kept& own) {
+    m_frame = own.frame;
+    m_geometry = own.geometry;
+    m_marks = own.marks;
+    m_layout = own.layout;
+    m_systems = own.systems;
+    m_starts = own.starts;
+    m_rows = own.rows;
+    m_bars = own.bars;
+    m_plans = own.plans;
+    m_expression = own.expression;
+    m_silent = own.silent;
+    m_staff = own.staff;
+    m_heads = own.heads;
+    m_staffParts = own.staffParts;
+    m_headerParts = own.headerParts;
+    m_headParts = own.headParts;
+    m_markParts = own.markParts;
+    m_header = own.header;
+    m_inks = own.inks;
+    m_spots = own.spots;
+    m_outlines = own.outlines;
+    m_placements = own.placements;
+    for (auto it = own.glyphs.cbegin(); it != own.glyphs.cend(); ++it)
+        if (!m_glyphs.contains(it.key()))
+            m_glyphs.insert(it.key(), it.value());
+    m_lifted.clear();
+    m_whole = true;
+    if (own.title != m_title || own.author != m_author)
+        rebuildTitle();
+    else if (own.endless == m_endless.isEmpty())
+        rebuildHeads();
+    if (!m_lift.isEmpty())
+        redraw();
+}
 // Nur Seiten und Takte mit neuer Geometrie werden neu gezeichnet, damit eine
 // Eingabe auch in langen Stücken sofort sichtbar ist.
 void ScorePage::apply(const QJsonObject& change) {
+    // Eine Änderung macht alle früheren Ansichten ungültig, eine andere Ansicht
+    // löst die gezeigte nur ab.
+    const auto stand = change.value(QStringLiteral("stand")).toInteger();
+    const bool changed = std::exchange(m_stand, stand) != stand;
+    if (changed)
+        m_kept.clear();
+    const auto again = change.constFind(QStringLiteral("again"));
+    const bool known = again != change.constEnd();
+    // Zuerst herausnehmen, das Zurücklegen könnte sie sonst verdrängen.
+    std::optional<Kept> next;
+    for (qsizetype i = 0; known && i < m_kept.size(); ++i)
+        if (m_kept.at(i).seq == again->toInt()) {
+            next = m_kept.takeAt(i);
+            break;
+        }
+    if (!changed && (known || change.contains(QStringLiteral("frame"))))
+        putBy();
+    m_seq = change.value(QStringLiteral("seq")).toInt();
+    if (known) {
+        m_drawn.clear();
+        if (next)
+            fetch(*next);
+        rebuildHalo();
+        refresh();
+        ++m_revision;
+        refreshLead();
+        return;
+    }
     const auto before = m_lively ? remember() : Before();
+    draft(change);
+    if (m_lively)
+        stage(before);
+    rebuildHalo();
+    refresh();
+    ++m_revision;
+    refreshLead();
+}
+void ScorePage::draft(const QJsonObject& change) {
     m_drawn.clear();
     if (change.contains(QStringLiteral("frame")))
         setFrame(change.value(QStringLiteral("frame")).toObject());
@@ -302,12 +438,6 @@ void ScorePage::apply(const QJsonObject& change) {
         if (index >= 0 && index < m_bars.size())
             drawPlan(index, plan.at(1).toObject());
     }
-    if (m_lively)
-        stage(before);
-    rebuildHalo();
-    refresh();
-    ++m_revision;
-    refreshLead();
 }
 void ScorePage::setBars(const QJsonArray& bars, const QList<Place>& layout) {
     const bool replaced = m_staffParts.isEmpty();

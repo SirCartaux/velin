@@ -10,6 +10,7 @@
 #include <QPainterPath>
 #include <QQuickPaintedItem>
 #include <QSet>
+#include <QThreadPool>
 #include <QTimer>
 #include <QVariantAnimation>
 #include <QVariantMap>
@@ -33,6 +34,10 @@ class ScorePage final : public QQuickPaintedItem {
     /// Blasse Hilfen wie Rahmenlinien und Verborgenes, nicht in der Druckprobe.
     void setGuides(bool on);
     void setViewport(const QRectF& view, qreal unit, const QSizeF& endless, int across);
+    /// Ob diese frühere Ansicht noch fertig gezeichnet bereitliegt.
+    [[nodiscard]] bool holds(int seq) const;
+    /// Zeichnet eine Ansicht auf einem eigenen Thread auf Vorrat.
+    void foresee(const QByteArray& text);
     /// Übernimmt geänderte Takte, Ausdruckszeichen und Notenbilder.
     void apply(const QJsonObject& change);
     void setAppearance(const QString& name, const QString& author, bool dark);
@@ -359,6 +364,46 @@ class ScorePage final : public QQuickPaintedItem {
     bool m_framed = false;
     /// Notenbilder je Takt und Zeile, nur für Umrisse des Gewählten.
     QList<QJsonObject> m_plans;
+    /// Alles, was eine fertig gezeichnete Ansicht ausmacht. Die Listen teilen
+    /// ihren Speicher, Zurücklegen und Holen kosten deshalb fast nichts.
+    struct Kept {
+        int seq = 0;
+        QString title, author;
+        bool endless = false;
+        Frame frame;
+        QJsonArray geometry, marks;
+        QList<Place> layout;
+        QList<System> systems;
+        QList<int> starts, rows;
+        QList<Bar> bars;
+        QList<QJsonObject> plans;
+        QList<QPainterPath> expression, silent, staff, heads;
+        QList<QList<Part>> staffParts;
+        QList<Part> headerParts, headParts, markParts;
+        QPainterPath header;
+        QList<Ink> inks;
+        QList<Spot> spots;
+        QList<std::pair<int, QRectF>> outlines;
+        QHash<QString, Shift> placements;
+        /// Benutzte Zeichen, ein PDF bettet sie als Schrift ein.
+        QHash<QString, QPainterPath> glyphs;
+    };
+    QList<Kept> m_kept;
+    void keep(const Kept& own);
+    [[nodiscard]] Kept pack(int seq) const;
+    /// Übernimmt alles außer der Bewegung, ohne etwas zu zeigen.
+    void draft(const QJsonObject& change);
+    /// Zeichnet auf Vorrat und ist nie zu sehen. Nur ein Auftrag zugleich
+    /// benutzt sie, `m_bench` hält beim Abbau an und steht deshalb danach.
+    std::unique_ptr<QQuickItem> m_room;
+    ScorePage* m_shop = nullptr;
+    QThreadPool m_bench;
+    /// Laufende Nummer der gezeigten Ansicht.
+    int m_seq = 0;
+    /// Stand des Stücks. Mit einem neuen verfällt der Vorrat.
+    qint64 m_stand = -1;
+    void putBy();
+    void fetch(const Kept& own);
     struct Choice {
         int staff;
         int voice;
