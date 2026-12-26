@@ -334,11 +334,15 @@ bool PianoOutput::join(Live& next, double shift) {
     double own = 0;
     for (int i = 0; i < 40 && next.turn == m_wanted.load(); ++i) {
         const auto place = velin_player_place(next.player, &own) - shift;
-        const auto ahead = own > 0 ? (place - shown().place) / own : lead;
+        // Der Vorsprung zählt in der Zeit des laufenden, auch wenn der neue
+        // schneller oder langsamer spielt.
+        const auto now = shown();
+        const auto pace = now.speed > 0 ? now.speed / 48000 : own;
+        const auto ahead = own > 0 ? (place - now.place) / pace : lead;
         // Über die Naht einer Schleife hinweg lässt sich nicht rechnen.
         if (ahead >= lead - 0.2 * AHEAD || ahead < -96000)
             break;
-        skip(static_cast<int64_t>(lead - ahead));
+        skip(static_cast<int64_t>((lead - ahead) * (own > 0 ? pace / own : 1)));
     }
     next.heir = true;
     next.begun = true;
@@ -492,6 +496,7 @@ void PianoOutput::load(VelinPlayer* player, int slot) {
     clear();
     if (!player)
         return;
+    m_paused.store(false);
     m_from = slot;
     m_on = true;
     m_live = ready(player, turn(), slot, 0).release();

@@ -86,7 +86,8 @@ uint32_t velin_player_render(VelinPlayer* player, float* stereo, uint32_t frames
 /* Exact written position of the next frame and its speed in ticks per frame.
  * Call on the rendering thread. */
 double velin_player_place(const VelinPlayer* player, double* speed);
-/* Frames since the beginning of the music, on the rendering thread. */
+/* Frames since the beginning of the music, counted as at the usual tempo, on
+ * the rendering thread. */
 uint64_t velin_player_elapsed(const VelinPlayer* player);
 /* Ticks played since the beginning, over repeats, jumps and loops. */
 double velin_player_travelled(const VelinPlayer* player);

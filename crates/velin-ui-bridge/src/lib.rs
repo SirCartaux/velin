@@ -359,7 +359,7 @@ pub unsafe extern "C" fn velin_player_place(player: *const VelinPlayer, speed: *
     *speed = own;
     at
 }
-/// Frames since the beginning of the music.
+/// Frames since the beginning of the music, counted as at the usual tempo.
 ///
 /// # Safety
 /// Pass a live player from the rendering thread.

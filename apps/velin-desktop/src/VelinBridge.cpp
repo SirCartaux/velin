@@ -107,6 +107,9 @@ QString VelinBridge::playChord(const QString& mark) {
     request(QString::fromUtf8(QJsonDocument(command).toJson(QJsonDocument::Compact)));
     return begin(0, 1, 0, 67200);
 }
+QString VelinBridge::playClick() {
+    return begin(0, 1, 0, 86400);
+}
 QString VelinBridge::begin(int slot, double speed, int previewStaff, uint32_t limit) {
     if (!hasOutput())
         return QStringLiteral("Kein Wiedergabegerät verfügbar.");

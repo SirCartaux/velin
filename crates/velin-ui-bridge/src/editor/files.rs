@@ -194,6 +194,8 @@ impl Editor {
             taken: None,
             audition: RefCell::default(),
             harmony: RefCell::default(),
+            knock: RefCell::default(),
+            saving: None,
             practice: RefCell::default(),
             unfold: Default::default(),
             desk: RefCell::new(Arc::new(velin_audio::Desk::new(&[[1.; 2]]))),

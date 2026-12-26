@@ -41,6 +41,8 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QString play(int slot, double speed, int previewStaff);
     /// Ein Akkordsymbol, wie die Begleitung es spielt, mit etwas Nachklang.
     Q_INVOKABLE QString playChord(const QString& mark);
+    /// Ein Takt des Metronoms, dessen Klang zuvor mit `audition` gewählt wurde.
+    Q_INVOKABLE QString playClick();
     /// Die laufende Wiedergabe übernimmt die geänderte Musik an derselben
     /// Stelle, ohne Lücke. `from` ist ihr Beginn, `shift` verschiebt die Stelle.
     Q_INVOKABLE bool renew(int from, double speed, double shift);

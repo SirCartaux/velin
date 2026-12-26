@@ -1,6 +1,6 @@
 //! Schleife, Klick und Einzähler nach W06. Nichts davon gehört zur Partitur.
 use serde::Deserialize;
-use velin_playback::Options;
+use velin_playback::{Click, Options};
 
 #[derive(Clone, Copy, Default, Deserialize)]
 #[serde(default)]
@@ -18,6 +18,12 @@ pub(super) struct Transport {
     /// Zeilen, die allein zu hören sind.
     #[serde(deserialize_with = "bits")]
     pub solo: u128,
+    /// Klang des Metronoms.
+    #[serde(deserialize_with = "knock")]
+    pub sound: Click,
+}
+fn knock<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Click, D::Error> {
+    Ok(Click::named(&String::deserialize(from)?))
 }
 pub(super) fn bits<'de, D: serde::Deserializer<'de>>(from: D) -> Result<u128, D::Error> {
     let all = Vec::<usize>::deserialize(from)?;
@@ -277,6 +283,55 @@ mod tests {
         );
         let plan = line(&e, 0, 1., options);
         assert_eq!(plan.clicks[..2], [(0, 1760.), (36_000, 1320.)]);
+    }
+    /// Wer beim Hören ein anderes Tempo wählt, bleibt im selben Durchgang.
+    #[test]
+    fn a_new_tempo_goes_on_in_the_same_round() {
+        let mut e = quarters();
+        ok(
+            &mut e,
+            json!({"op":"form","kind":"repeat","first":0,"last":1}),
+        );
+        // Schlag 2 im zweiten Durchgang.
+        let at = 9 * 24_000 + 12_000;
+        for (old, new) in [(1., 0.5), (1., 1.5), (0.5, 1.25)] {
+            let player = |speed| sound_of(&e, line(&e, 0, speed, Options::default()));
+            let mut first = player(old);
+            first.render(&mut vec![0.; 2 * (f64::from(at) / old) as usize]);
+            let mut second = player(new);
+            let roll = second.seek(first.place().0, first.elapsed()).unwrap();
+            second.render(&mut vec![0.; 2 * roll as usize]);
+            assert!((first.place().0 - second.place().0).abs() < 2.);
+            assert!((first.travelled() - second.travelled()).abs() < 2.);
+            assert!(second.travelled() > 8. * Q as f64);
+        }
+    }
+    /// Der gewählte Klang gilt für jeden Klick, ohne Angabe der Signalton.
+    #[test]
+    fn the_metronome_has_several_sounds() {
+        let mut e = quarters();
+        let mut heard = |sound: Value| {
+            let command = json!({"op":"transport","click":true,"solo":[1],"sound":sound});
+            ok(&mut e, command);
+            let mut player = e.player(0, 1., None, false, Default::default()).unwrap();
+            let mut out = vec![0.; 2 * 1200];
+            player.render(&mut out);
+            assert!(out.iter().any(|v| v.abs() > 0.02), "{sound}");
+            out
+        };
+        let usual = heard(json!("beep"));
+        assert_eq!(usual, heard(json!("gibt es nicht")));
+        let all = velin_playback::Click::ALL.map(|c| heard(json!(c.id())));
+        for (i, own) in all.iter().enumerate() {
+            assert!(all[..i].iter().all(|other| other != own));
+        }
+        // Zum Aussuchen klingt ein Takt, danach ist wieder alles wie vorher.
+        ok(&mut e, json!({"op":"audition","click":"claves"}));
+        let guests = Default::default;
+        let sample = e.player(0, 1., Some(0), false, guests()).unwrap();
+        assert!(sample.remaining() < 2 * 48_000 + 2 * 48_000);
+        let next = e.player(0, 1., Some(0), false, guests()).unwrap();
+        assert_ne!(sample.remaining(), next.remaining());
     }
     /// W10.06 und MS-261: nur gerade Paare schwingen, Triolen nie.
     #[test]

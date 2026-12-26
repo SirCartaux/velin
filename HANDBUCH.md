@@ -27,8 +27,10 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Klammer anklicken und ein Ende ziehen, ⌥← und ⌥→ | Macht sie länger oder kürzer. Sie rastet am Taktstrich ein, das Wiederholungszeichen und die nächste Klammer gehen mit. |
 | `/pause teilen` | Mehrtaktpause im Auszug vor dem gewählten Takt teilen oder wieder verbinden, ein Doppelklick zeigt ihre Takte. Texte, Textlinien, Dynamik und Gabeln an leeren Takten trennen sie nicht. Der Balken reicht bis an den Taktrand. |
 | `/mischer` | Pegel, Panorama, Stumm und Solo je Instrument, Metronom und Summe, Doppelklick setzt einen Regler zurück |
+| Name unter „Metronom“ im Mischer | Wählt den Klang des Metronoms: Signalton, Mechanisch, Holzblock, Claves, Sticks, Rimshot, Kuhglocke oder Hi-Hat. Ohne Wiedergabe ist gleich ein Takt zu hören. |
 | `/schlüssel bass`, `/schlüssel alt`, `/schlüssel violin 8 tiefer` | Schlüssel der Zeile ab dem gewählten Takt, auch im Menü „Takte“ |
 | `/schleife`, `/klick`, `/vorzählen 2` | Auswahl oder Stück wiederholen, Metronom, Takte vorzählen, auch im Tempomenü |
+| Tempomenü beim Abspielen | Übetempo, Metronom und „Wiederholungen spielen“ wirken sofort, die Musik läuft an ihrer Stelle weiter |
 | `/swing`, `/swing 2/3`, `/swing 16 55`, `/gerade` | Achtel oder Sechzehntel schwingen lassen und wieder gerade spielen |
 | `/segno`, `/coda`, `/zur coda`, `/fine`, `/d.c. al fine`, `/d.s. al coda`, `/ohne form` | Sprünge und ihre Ziele |
 | `/triller`, `/mordent`, `/doppelschlag`, `/tremolo 2`, `/atem`, `/zäsur 1,5`, `/finger 1 3 5`, `/abstrich`, `/ohne zeichen` | Zeichen an der Note oder Auswahl, auch als Knöpfe unter „Eigenschaften“. |
@@ -330,10 +332,12 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Trackpad | Zwei Finger verschieben frei in alle Richtungen, Spreizen oder ⌘ mit Scrollen zoomt unter dem Zeiger (30 bis 400 %). |
 | ⌘Z / ⇧⌘Z | Rückgängig oder wiederholen |
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
+| Anzeige beim Speichern | Der Kreis dreht sich, solange geschrieben wird. Der grüne Punkt heißt: Die Datei steht. Weiterschreiben geht solange. |
 | Öffnen | Auch MusicXML (`.musicxml`, `.xml`, `.mxl`), MuseScore ab Fassung 3 (`.mscz`, `.mscx`), MEI (`.mei`) und MIDI (`.mid`, `.kar`). Gesangstext steht danach als Silben unter der passenden Stimme. Ein Bericht nennt, was nicht übernommen wurde. Die Quelldatei bleibt unverändert. |
 | Mischer, Knopf unter dem Namen eines Zugs | Klang von Vélin oder ein installiertes Audio-Unit-Instrument wählen. „Fenster öffnen“ zeigt die Regler des Instruments. VST3 fehlt noch. |
 | Mischer, Knopf „Vorn“ | Die anderen Instrumente machen diesem Platz, sobald es spielt, wie „Vorn“ im Export. Rechtsklick wählt dezent, deutlich oder stark. Vorn steht immer nur eines. In einer Einzelstimme ist ihr Instrument von selbst vorn. |
 | Rand von Paletten, Eigenschaften oder Mischer ziehen | Macht die Leiste größer. Ein Doppelklick auf den Rand stellt die übliche Größe her. |
+| Maus an den linken oder rechten Fensterrand | Paletten oder Eigenschaften lugen hervor, ein Klick fährt sie ganz aus |
 | `⌘E` | Öffnet das Exportfenster. |
 | Mischer, Regler „Hall“ | Anteil des Instruments am Hall. Der Zug „Hall“ regelt den Raum insgesamt. Doppelklick stellt bei jedem Regler die Vorgabe her. |
 | Export | PDF, SVG, PNG mit 300 dpi und durchsichtigem Grund, WAV mit 24 oder 16 Bit, MusicXML, MXL und MIDI |

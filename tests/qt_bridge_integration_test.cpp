@@ -204,6 +204,10 @@ class QtBridgeIntegrationTest final : public QObject {
     void resizesRests();
     void keepsThePlayheadMoving();
     void switchesViewsByKey();
+    void staysInPlaceBetweenParts();
+    void retunesWhilePlaying();
+    void savesAside();
+    void peeksPanels();
     void dropsWithoutJumping();
     void putsOneInstrumentInFront();
     void hopsWhilePlaying();
@@ -5143,6 +5147,7 @@ void QtBridgeIntegrationTest::worksWithoutAMouse() {
     QTest::keyClick(window, Qt::Key_Escape);
     QTRY_VERIFY(area->hasActiveFocus());
     QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+    QTRY_VERIFY(!window->property("saving").toBool());
     const auto saved = window->property("stateData").value<QJSValue>();
     QVERIFY(!saved.property("dirty").toBool());
     VelinBridge fresh;
@@ -9473,6 +9478,311 @@ void QtBridgeIntegrationTest::keepsThePlayheadMoving() {
     }
     window->setProperty("playing", false);
     window->setProperty("paused", false);
+}
+/// Vier Zeilen über mehrere Seiten, in jedem Takt Töne.
+static void fillQuartet(Bench& bench, int bars) {
+    bench.send({{"op", "create"},
+                {"count", bars},
+                {"meter", "4/4"},
+                {"title", "Quartett"},
+                {"ensemble", QJsonArray{"flute", "violin", "viola", "violoncello"}}});
+    QJsonArray notes;
+    for (int k = 0; k < bars * 4; ++k)
+        for (int l = 0; l < 4; ++l)
+            if ((k + l) % 3)
+                notes.append(QJsonObject{{"op", "insert"},
+                                         {"staff", l},
+                                         {"slot", k * 2 * E},
+                                         {"pitch", k % 7},
+                                         {"length", -2}});
+    bench.send({{"op", "each"}, {"list", notes}});
+}
+// Zwischen Partitur und Stimmen bleiben Stelle, Notengröße und Strich stehen.
+void QtBridgeIntegrationTest::staysInPlaceBetweenParts() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1280, 860);
+    fillQuartet(bench, 60);
+    refresh(bench);
+    window->setProperty("writing", false);
+    window->setProperty("reduce", false);
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto* head = window->findChild<QQuickItem*>(QStringLiteral("playhead"));
+    area->forceActiveFocus();
+    const auto rests = [&] {
+        return QTest::qWaitFor([&] {
+            const auto* turn = window->findChild<QQuickItem*>(QStringLiteral("turn"));
+            return !window->property("awaited").value<QJSValue>().isCallable() &&
+                   !turn->isVisible() && !window->property("holding").toBool();
+        });
+    };
+    const auto real = [](const QObject* of, const char* name) {
+        return of->property(name).toDouble();
+    };
+    const auto across = [&](int slot) {
+        QVariant x;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        return sheet->x() + x.toDouble() * real(sheet, "unit") - real(area, "contentX");
+    };
+    // Die Stimmen sind größer gesetzt als die Partitur.
+    QTest::keyClick(window, Qt::Key_Tab);
+    QVERIFY(rests());
+    const auto size = [&] {
+        return window->property("sheetPage").value<QJSValue>().property("size").toNumber();
+    };
+    const auto own = size();
+    bench.send({{"op", "paging"}, {"size", own + 25}});
+    refresh(bench);
+    const auto bigger = size();
+    QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+    QVERIFY(rests());
+    qInfo() << "Notengröße" << own << bigger << size();
+
+    // Ohne Wiedergabe: die gewählte Stelle, und nach einer Runde alles wie zuvor.
+    const int at = 21 * 8 * E + 4 * E;
+    window->setProperty("slot", at);
+    QMetaObject::invokeMethod(window, "keepVisible");
+    QTest::qWait(50);
+    const auto unit = real(sheet, "unit"), x = across(at), zoom = real(window, "zoom");
+    const QPointF from(real(area, "contentX"), real(area, "contentY"));
+    for (int k = 0; k < 5; ++k) {
+        QTest::keyClick(window, Qt::Key_Tab);
+        if (k == 1) {
+            QTest::qWait(120);
+            bench.shoot(QStringLiteral("crossing"));
+        }
+        QVERIFY(rests());
+        QVERIFY2(std::abs(real(sheet, "unit") / unit - 1) < 0.004,
+                 qPrintable(
+                     QStringLiteral("%1: %2 statt %3").arg(k).arg(real(sheet, "unit")).arg(unit)));
+        QVERIFY2(std::abs(across(at) - x) < 1.5,
+                 qPrintable(QStringLiteral("%1: %2 statt %3").arg(k).arg(across(at)).arg(x)));
+    }
+    QCOMPARE(real(window, "zoom"), zoom);
+    const QPointF back(real(area, "contentX"), real(area, "contentY"));
+    QVERIFY2((back - from).manhattanLength() < 2, qPrintable(QStringLiteral("%1/%2 statt %3/%4")
+                                                                 .arg(back.x())
+                                                                 .arg(back.y())
+                                                                 .arg(from.x())
+                                                                 .arg(from.y())));
+
+    // Beim Abspielen und in der Pause steht der Strich still.
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
+    QVERIFY(window->property("playing").toBool());
+    const auto line = [&] { return sheet->x() + head->x() - real(area, "contentX"); };
+    for (const bool paused : {false, true}) {
+        if (paused)
+            QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
+        QCOMPARE(window->property("paused").toBool(), paused);
+        for (int k = 0; k < 6; ++k) {
+            if (!paused)
+                bench.bridge.advance(20'000);
+            QTest::qWait(40);
+            const auto before = line();
+            const auto now = real(window, "playingAt");
+            QTest::keyClick(window, Qt::Key_Tab);
+            QVERIFY(rests());
+            QCOMPARE(real(window, "playingAt"), now);
+            QCOMPARE(window->property("paused").toBool(), paused);
+            QVERIFY(window->property("playing").toBool());
+            QVERIFY2(std::abs(line() - before) < 1.5,
+                     qPrintable(
+                         QStringLiteral("%1: Strich %2 statt %3").arg(k).arg(line()).arg(before)));
+            // Das gespielte System ist zu sehen.
+            const auto top = sheet->y() + head->y() - real(area, "contentY");
+            QVERIFY2(top > -1 && top + std::min(head->height(), 200.) < area->height() + 1,
+                     qPrintable(QStringLiteral("%1: oben %2").arg(k).arg(top)));
+        }
+    }
+    QMetaObject::invokeMethod(window, "stopPlayback");
+}
+// Tempo, Metronom und Wiederholungen wechseln, während die Musik läuft.
+void QtBridgeIntegrationTest::retunesWhilePlaying() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    fillQuartet(bench, 12);
+    bench.send({{"op", "form"}, {"kind", "repeat"}, {"first", 0}, {"last", 3}});
+    refresh(bench);
+    window->setProperty("slot", 0);
+    const auto at = [&] { return bench.bridge.place(); };
+    const auto moved = [&](int frames) {
+        const auto from = at();
+        bench.bridge.advance(frames);
+        return at() - from;
+    };
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, true));
+    QVERIFY(window->property("playing").toBool());
+    bench.bridge.advance(48'000);
+    const auto usual = moved(24'064);
+    QVERIFY(usual > E);
+    const auto change = [&](const char* name, const QVariant& to) {
+        const auto before = at();
+        window->setProperty(name, to);
+        QTest::qWait(120);
+        QVERIFY(window->property("playing").toBool());
+        QVERIFY2(
+            std::abs(at() - before) < E / 8,
+            qPrintable(
+                QStringLiteral("%1: %2 statt %3").arg(QLatin1String(name)).arg(at()).arg(before)));
+    };
+    change("speed", 0.5);
+    QVERIFY(std::abs(moved(24'064) - usual / 2) < E / 8);
+    change("speed", 1.5);
+    QVERIFY(std::abs(moved(24'064) - usual * 1.5) < E / 8);
+    change("speed", 1.);
+    change("click", true);
+    change("clickSound", QStringLiteral("claves"));
+    change("click", false);
+    // Ohne Wiederholung geht es nach dem vierten Takt weiter, mit ihr zurück.
+    const auto repeats = [&] {
+        return window->property("stateData").value<QJSValue>().property("repeats").toBool();
+    };
+    QVERIFY(repeats());
+    const auto toggle = [&] {
+        const auto before = at();
+        QMetaObject::invokeMethod(window, "toggleRepeats");
+        QTest::qWait(120);
+        QVERIFY(window->property("playing").toBool());
+        QVERIFY(std::abs(at() - before) < E / 8);
+    };
+    toggle();
+    QVERIFY(!repeats());
+    toggle();
+    QVERIFY(repeats());
+    toggle();
+    while (at() < 4 * 8 * E && at() > 0)
+        bench.bridge.advance(4800);
+    QVERIFY(at() < 4.5 * 8 * E);
+    // In der Pause gilt es, sobald es weitergeht, und zwar an derselben Stelle.
+    bench.bridge.advance(24'000);
+    QTest::qWait(40);
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
+    QVERIFY(window->property("paused").toBool());
+    const auto rest = window->property("playingAt").toDouble();
+    window->setProperty("speed", 0.5);
+    QTest::qWait(100);
+    QVERIFY(window->property("paused").toBool());
+    QMetaObject::invokeMethod(window, "resume");
+    QVERIFY(window->property("playing").toBool() && !window->property("paused").toBool());
+    QVERIFY(std::abs(at() - rest) < E / 4);
+    QVERIFY(std::abs(moved(24'064) - usual / 2) < E / 4);
+    // Die Einträge der Liste sind beim Abspielen zu haben.
+    QMetaObject::invokeMethod(window->findChild<QObject*>(QStringLiteral("speedMenu")), "open");
+    QTest::qWait(200);
+    bench.shoot(QStringLiteral("speeds"));
+    for (const auto* name : {"speed50", "repeatsItem", "clickItem"}) {
+        const auto* own = bench.item(QLatin1String(name));
+        QVERIFY2(own && own->property("enabled").toBool(), name);
+    }
+    QMetaObject::invokeMethod(window->findChild<QObject*>(QStringLiteral("speedMenu")), "close");
+    QMetaObject::invokeMethod(window, "stopPlayback");
+    // Im Mischer lässt sich der Klang wählen.
+    window->setProperty("mixerOpen", true);
+    QTest::qWait(400);
+    QVERIFY(bench.item(QStringLiteral("clickSound")));
+    bench.shoot(QStringLiteral("clicks"));
+    QMetaObject::invokeMethod(window, "hearClick", Q_ARG(QVariant, QStringLiteral("cowbell")));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(window->property("clickSound").toString(), QStringLiteral("cowbell"));
+}
+// Speichern hält das Fenster nicht an und sagt, wann die Datei steht.
+void QtBridgeIntegrationTest::savesAside() {
+    QTemporaryDir folder;
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("reduce", false);
+    fillQuartet(bench, 60);
+    refresh(bench);
+    const auto path = folder.filePath(QStringLiteral("Werk.velin"));
+    const auto state = [&](const char* name) {
+        return window->property("stateData").value<QJSValue>().property(QLatin1String(name));
+    };
+    const auto save = [&](const QString& to) {
+        QVariant done;
+        QMetaObject::invokeMethod(window, "store", Q_RETURN_ARG(QVariant, done),
+                                  Q_ARG(QVariant, to), Q_ARG(QVariant, QVariant()));
+        return done.toBool();
+    };
+    auto* label = window->findChild<QQuickItem*>(QStringLiteral("saveLabel"));
+    window->setProperty("rangeEnd", 4 * E);
+    QVERIFY(save(path));
+    QVERIFY(window->property("saving").toBool() && label->isVisible());
+    QVERIFY(!label->property("ready").toBool());
+    // Schon beim Schreiben noch einmal: Danach gilt der neuere Stand.
+    QMetaObject::invokeMethod(
+        window, "send",
+        Q_ARG(QVariant,
+              QVariantMap({{"op", "erase"}, {"staff", 0}, {"slot", 2 * E}, {"pitch", 1}})));
+    window->setProperty("rangeEnd", 4 * E);
+    QVERIFY(save(path));
+    QTRY_VERIFY(!window->property("saving").toBool());
+    QVERIFY(!state("dirty").toBool());
+    QCOMPARE(state("path").toString(), path);
+    QCOMPARE(window->property("rangeEnd").toInt(), 4 * E);
+    QTRY_COMPARE(label->property("full").toDouble(), 1.);
+    bench.shoot(QStringLiteral("saved"));
+    QTRY_VERIFY(!label->isVisible());
+    // Ein Fehler leuchtet nie grün.
+    QVERIFY(save(path + QStringLiteral("/nirgends.velin")));
+    QTRY_VERIFY(!window->property("saving").toBool());
+    QVERIFY(!label->isVisible() && !label->property("ready").toBool());
+    QVERIFY(!window->property("warning").toString().isEmpty());
+    QCOMPARE(state("path").toString(), path);
+}
+// Am Fensterrand lugt die Leiste hervor, ein Klick öffnet sie.
+void QtBridgeIntegrationTest::peeksPanels() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("reduce", false);
+    window->setProperty("palettesOpen", false);
+    window->setProperty("propertiesOpen", false);
+    refresh(bench);
+    QTest::qWait(300);
+    const auto* area = bench.item(QStringLiteral("scoreArea"));
+    const auto wide = area->width();
+    for (const bool left : {true, false}) {
+        const auto name = left ? QStringLiteral("paletteLip") : QStringLiteral("propertiesLip");
+        const auto* open = left ? "palettesOpen" : "propertiesOpen";
+        const int edge = left ? 1 : window->width() - 2, y = 400;
+        const auto out = [&] {
+            const auto* lip = bench.item(name);
+            const auto x = lip ? lip->mapToScene({0, 0}).x() : -1;
+            return lip && std::abs(x - (left ? 0 : window->width() - 44)) < 1;
+        };
+        QTest::mouseMove(window, QPoint(600, y));
+        QTest::qWait(50);
+        QVERIFY(!bench.item(name));
+        // Kurz hervor und wieder weg, das Blatt weicht nicht.
+        QTest::mouseMove(window, QPoint(edge, y));
+        QTRY_VERIFY(out());
+        QTest::qWait(200);
+        bench.shoot(left ? QStringLiteral("lip-left") : QStringLiteral("lip-right"));
+        QCOMPARE(area->width(), wide);
+        QVERIFY(!window->property(open).toBool());
+        QTest::mouseMove(window, QPoint(600, y));
+        QTRY_VERIFY(!bench.item(name));
+        // Vom Rand auf den Streifen, dann ein Klick.
+        QTest::mouseMove(window, QPoint(edge, y));
+        QTRY_VERIFY(out());
+        const QPoint on(left ? 25 : window->width() - 25, y);
+        QTest::mouseMove(window, on);
+        QTest::qWait(350);
+        QVERIFY(out());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, on);
+        QVERIFY(window->property(open).toBool());
+        QTRY_VERIFY(!bench.item(name));
+        QTRY_VERIFY(area->width() < wide);
+        window->setProperty(open, false);
+        QTRY_COMPARE(area->width(), wide);
+        QTest::qWait(300);
+    }
 }
 void QtBridgeIntegrationTest::switchesViewsByKey() {
     Bench bench;
@@ -14459,6 +14769,30 @@ void QtBridgeIntegrationTest::editsWhilePlaying() {
     for (std::size_t i = 0; i < a.size(); ++i)
         apart = std::max(apart, std::abs(a[i] - b[i]));
     QVERIFY2(apart < 1e-3F, qPrintable(QString::number(apart)));
+    // Ein anderes Tempo setzt an derselben Stelle ein, ohne Sprung.
+    for (const double speed : {0.5, 1.5}) {
+        PianoOutput own;
+        own.load(velin_player_new(editor.get(), 0, 1.0, -1), 0);
+        std::vector<float> sound(1024);
+        const auto step = [&] {
+            const auto from = own.place();
+            own.render(sound.data(), 512);
+            return own.place() - from;
+        };
+        for (int i = 0; i < 20; ++i)
+            step();
+        const auto usual = step();
+        QVERIFY(usual > 0);
+        QVERIFY(own.attach(velin_player_new(editor.get(), 0, speed, -1), 0));
+        double last = 0;
+        for (int i = 0; i < 40; ++i) {
+            last = step();
+            QVERIFY2(last > std::min(speed, 1.) * usual - 2 &&
+                         last < std::max(speed, 1.) * usual + 2,
+                     qPrintable(QStringLiteral("%1: %2 statt %3").arg(speed).arg(last).arg(usual)));
+        }
+        QVERIFY(std::abs(last - speed * usual) < 1);
+    }
     // Ebenso mitten im Block, bei jeder Blockgröße und in der Pause.
     for (const uint32_t block : {64U, 480U, 512U, 1024U, 4096U}) {
         PianoOutput steady;

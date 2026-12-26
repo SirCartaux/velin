@@ -3,6 +3,7 @@
 //! prepared on the control thread. Rendering uses fixed-size voice slots.
 #![forbid(unsafe_code)]
 mod bank;
+mod click;
 mod desk;
 mod effect;
 mod font;
@@ -196,6 +197,8 @@ struct Voice {
     right: f32,
     /// Metronome click instead of a string.
     click: bool,
+    /// Finished sound of the click, computed without one.
+    knock: Option<&'static [f32]>,
     /// Mixer strip.
     strip: usize,
     /// Place in the light, 0 is always bright.
@@ -279,6 +282,11 @@ impl Voice {
             self.sine * self.dc + self.cosine * self.ds,
             self.cosine * self.dc - self.sine * self.ds,
         );
+        if let Some(own) = self.knock {
+            let out = own.get((frame - self.start) as usize);
+            let out = out.map_or(0., |v| v * self.gain);
+            return (out, out);
+        }
         if self.click {
             // 25 ms Sinus mit 1 ms Anstieg und linearem Abfall.
             let rise = (frame - self.start).min(48) as f32 / 48.;
@@ -522,9 +530,11 @@ impl Player {
         }
         for &(start, frequency) in &timeline.clicks {
             let (ds, dc) = (TAU * frequency / f64::from(RATE)).sin_cos();
+            let knock = click::sound(timeline.click, frequency > velin_playback::ACCENTED);
             queue.push(Voice {
                 start,
-                end: start + CLICK,
+                end: start + knock.map_or(CLICK, |k| k.len() as u64),
+                knock,
                 cosine: 1.,
                 ds,
                 dc,
@@ -560,16 +570,27 @@ impl Player {
             long,
         }
     }
-    /// Frames since the beginning of the music, in a loop of this round.
+    /// Frames since the beginning of the music, in a loop of this round. They
+    /// count as at the usual tempo, so players of any speed can be compared.
     pub fn elapsed(&self) -> u64 {
-        self.frame.saturating_sub(self.line.lead)
+        let own = self.frame.saturating_sub(self.line.lead);
+        (own as f64 * self.pace()).round() as u64
+    }
+    fn pace(&self) -> f64 {
+        if self.line.speed > 0. {
+            self.line.speed
+        } else {
+            1.
+        }
     }
     /// Get ready to sound from `place` on, where another player has reached it
     /// after `near` frames. The returned number of frames has to be rendered
     /// first. Guests keep their own time and cannot follow.
     pub fn seek(&mut self, place: f64, near: u64) -> Option<u64> {
         let lead = self.line.lead;
-        let target = self.line.find(place, (lead + near) as f64)?;
+        let target = self
+            .line
+            .find(place, lead as f64 + near as f64 / self.pace())?;
         let ringing = self.long.iter().filter(|s| s.0 < target && s.1 > target);
         let from = ringing
             .map(|s| s.0)

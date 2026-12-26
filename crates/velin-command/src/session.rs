@@ -45,7 +45,7 @@ pub struct DocumentSession {
     pub(crate) redo: Vec<HistoryEntry>,
     selection: Selection,
     cursor: Option<Cursor>,
-    saved_document: Option<Document>,
+    saved_document: Option<Arc<Document>>,
     poisoned: bool,
     /// Flüchtige Kopie, die erst am Ende geprüft wird.
     draft: bool,
@@ -109,15 +109,15 @@ impl DocumentSession {
     /// Modellinvarianten verletzt.
     pub fn from_saved(document: Document, revision: Revision) -> Result<Self, CommandError> {
         document.validate()?;
-        let saved_document = document.clone();
+        let document = Arc::new(document);
         Ok(Self {
-            document: Arc::new(document),
+            saved_document: Some(Arc::clone(&document)),
+            document,
             revision,
             undo: Vec::new(),
             redo: Vec::new(),
             selection: Selection::default(),
             cursor: None,
-            saved_document: Some(saved_document),
             poisoned: false,
             draft: false,
         })
@@ -223,14 +223,20 @@ impl DocumentSession {
     #[must_use]
     pub fn is_dirty(&self) -> bool {
         match &self.saved_document {
-            Some(saved) => saved != self.document.as_ref(),
+            Some(saved) => !Arc::ptr_eq(saved, &self.document) && *saved != self.document,
             None => true,
         }
     }
 
     /// Markiert den aktuellen Stand als erfolgreich gespeichert.
     pub fn mark_saved(&mut self) {
-        self.saved_document = Some(self.document.as_ref().clone());
+        self.saved_document = Some(Arc::clone(&self.document));
+    }
+
+    /// Markiert einen früheren Stand als gespeichert. Seitdem Geändertes gilt
+    /// weiter als ungesichert.
+    pub fn mark_stored(&mut self, state: &DocumentSnapshot) {
+        self.saved_document = Some(state.shared_document());
     }
 
     /// Berechnet eine Vorschau ohne Mutation.

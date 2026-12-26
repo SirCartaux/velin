@@ -1320,6 +1320,16 @@ Tests `stems_shorten_outside_the_staff`, `beams_follow_the_notes_and_sit_on_the_
 - Der Weg des Abspielstrichs entsteht nur noch für die Takte um ihn herum, nicht für die ganze Endloszeile.
 - Tests: `views_kept_or_foreseen_equal_fresh_ones`, `a_view_the_window_still_holds_is_only_named`, `readiesViewsAhead` (Bild und Zustand gleichen einer frischen Zeichnung), `keepsThePlayheadMoving`.
 
+### DEC-0162 · Einstellen beim Abspielen, Speichern nebenher, ruhiger Stimmwechsel
+
+- Datum: 2026-12-26. Auf Wunsch des Nutzers.
+- Übetempo, Metronom und Wiederholungen wirken sofort. Ein neuer Spieler löst den laufenden wie nach einer Änderung der Noten an derselben Stelle ab. Damit er im selben Durchgang bleibt, zählt `Player::elapsed` in der Zeit des normalen Tempos. In der Pause gilt die Änderung beim Weiterspielen. Fremde Instrumente beginnen an der Stelle neu. Schleife und Vorzähler gelten weiter erst ab dem nächsten Start.
+- Das Metronom hat acht Klänge. Alle werden vor dem Abspielen berechnet, es gibt keine Aufnahmen und keine neuen Lizenzen. Die Wahl ist eine Einstellung des Programms und gehört nicht zum Stück. Sie gilt auch für Übefassungen.
+- Gespeichert wird auf einem eigenen Thread aus dem Stand vom Beginn (`writing`, `written`). Was währenddessen geändert wird, gilt weiter als ungesichert und bleibt im Journal. Schließen oder Öffnen wartet auf das Ende. Der grüne Punkt erscheint erst, wenn die Datei steht, bei einem Fehler nie. `save` speichert weiter in einem Zug.
+- Am Fensterrand lugen geschlossene Paletten und Eigenschaften 44 px hervor, ein Klick öffnet sie. Das Blatt weicht erst der offenen Leiste.
+- Zwischen Partitur und Stimmen bleiben Notengröße und Stelle: Der Strich, sonst die gewählte Stelle, sonst die Mitte des Fensters steht danach an derselben Stelle im Fenster, auch wenn das Blatt dafür seitlich versetzt liegt. Das alte Bild verblasst über dem neuen. Wer nicht selbst blättert, findet die Partitur nach einer Runde wieder, wie er sie verlassen hat. Druck- und Endlosansicht wechseln wie bisher. Eine Pause übersteht den Wechsel.
+- Tests: `a_new_tempo_goes_on_in_the_same_round`, `the_metronome_has_several_sounds`, `every_sound_is_short_and_clean`, `edits_during_saving_stay_unsaved`, `a_failed_save_says_so_once`, `staysInPlaceBetweenParts`, `retunesWhilePlaying`, `savesAside`, `peeksPanels`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

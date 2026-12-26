@@ -86,6 +86,8 @@ class Work : public QObject {
             return reply[QStringLiteral("error")].toString();
         ask({{QStringLiteral("op"), QStringLiteral("repeats")},
              {QStringLiteral("on"), !m_order[QStringLiteral("linear")].toBool()}});
+        ask({{QStringLiteral("op"), QStringLiteral("transport")},
+             {QStringLiteral("sound"), m_order[QStringLiteral("sound")].toString()}});
         const auto state = ask({{QStringLiteral("op"), QStringLiteral("state")}});
         m_bridge.appearance(state[QStringLiteral("title")].toString(),
                             state[QStringLiteral("author")].toString(), false);

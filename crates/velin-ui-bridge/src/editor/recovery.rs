@@ -58,6 +58,19 @@ impl Editor {
         }
     }
 
+    /// Nach dem Speichern eines Stands beginnt die Sicherung bei ihm. Was
+    /// seitdem dazukam, sichert sie weiter.
+    pub(super) fn track_saved(&self, state: &velin_document::DocumentSnapshot) {
+        let Some(recovery) = &self.recovery else {
+            return;
+        };
+        let source = self.file.as_ref().map(|(path, _)| path.clone());
+        recovery.save.reset(state.clone(), source);
+        if self.session.is_dirty() {
+            recovery.save.change(self.session.snapshot());
+        }
+    }
+
     pub(super) fn backup_state(&self) -> Value {
         json!({"backup": self.recovery.as_ref().and_then(|r| r.save.error())})
     }

@@ -603,6 +603,7 @@ Cis phrygisch	C♯ Phrygian
 Cis äolisch	C♯ Aeolian
 Cis-Dur	C♯ major
 Cis-Dur oder ais-Moll	C sharp major or A sharp minor
+Claves	Claves
 Coda	Coda
 Conga gedämpft	Muted conga
 Conga hoch	High conga
@@ -662,6 +663,7 @@ Das MuseScore-Archiv ist beschädigt.	The MuseScore archive is damaged.
 Das Rädchen stellt das Tempo am Ende ein: scrollen, ziehen oder ⌥↑ und ⌥↓. Auto richtet sich nach dem Wort.	The dial sets the tempo at the end: scroll, drag or use ⌥↑ and ⌥↓. Auto follows the word.
 Das Set hat hier keinen weiteren Schlag.	The kit has no further drum here.
 Das Set ist leer.	The kit is empty.
+Das Speichern wurde unerwartet beendet.	Saving ended unexpectedly.
 Das Sprungziel „%1“ gibt es nicht.	There is no jump target “%1”.
 Das Stück enthält ein noch nicht unterstütztes Zeichen.	The piece contains a sign that is not supported yet.
 Das Stück enthält einen noch nicht unterstützten Schlüssel.	The piece contains a clef that is not supported yet.
@@ -1086,6 +1088,7 @@ Eigenes Papierformat durch A4 ersetzt	Custom paper size replaced by A4
 Eigenes Zeichen	Own sign
 Eigenes Zeichen …	Own sign …
 Eigenschaften	Properties
+Eigenschaften öffnen	Open properties
 Ein Arpeggio braucht einen Akkord.	An arpeggio needs a chord.
 Ein Auftakt ist kürzer als ein ganzer Takt.	A pickup is shorter than a whole measure.
 Ein Barré liegt am Bund 1 bis 12, etwa barré 5.	A barre is at fret 1 to 12, such as barre 5.
@@ -1265,6 +1268,7 @@ Es lydisch	E♭ Lydian
 Es läuft kein Export.	No export is running.
 Es mixolydisch	E♭ Mixolydian
 Es phrygisch	E♭ Phrygian
+Es wird noch gespeichert.	Saving is still in progress.
 Es äolisch	E♭ Aeolian
 Es-Dur	E♭ major
 Es-Dur oder c-Moll	E flat major or C minor
@@ -1435,6 +1439,7 @@ Ges-Dur oder es-Moll	G flat major or E flat minor
 Gesamtklang	Full mix
 Gesang	Voices
 Gesang und Klavier	Voice and piano
+Gespeichert	Saved
 Gestopft	Stopped
 Gestrichelt	Dashed
 Gestrichelter Taktstrich	Dashed barline
@@ -1553,6 +1558,7 @@ Harfenpedale	Harp pedals
 Hell	Light
 Hell oder dunkel	Light or dark
 Helle Oberfläche	Light interface
+Hi-Hat	Hi-hat
 Hi-Hat Fuß	Hi-hat pedal
 Hi-Hat geschlossen	Hi-hat closed
 Hi-Hat offen	Hi-hat open
@@ -1605,6 +1611,7 @@ His äolisch	B♯ Aeolian
 His-Dur	B♯ major
 Hochgestellt	Raised
 Hochgestellt (⌘.), auch ^so^	Superscript (⌘.), or ^like this^
+Holzblock	Wood block
 Holzblock hoch	High wood block
 Holzblock tief	Low wood block
 Holzbläser	Woodwinds
@@ -1747,6 +1754,7 @@ Klammern einer Wiederholung müssen unmittelbar aufeinander folgen.	The voltas o
 Klang	Sound
 Klang %1	Sound %1
 Klang bleibt	Sound stays
+Klang des Metronoms wählen	Choose the sound of the metronome
 Klang des Schlags	Sound of the drum
 Klang suchen	Find a sound
 Klang und Taste liegen zwischen 0 und 127.	Sound and key are between 0 and 127.
@@ -1893,6 +1901,7 @@ Lösen	Detach
 Lösen gezogener Saiten	Releases of bent strings
 Lücke vor dem Takt	Gap before the measure
 Lücke vor diesem Takt     /lücke 6	Gap before this measure     /gap 6
+Mechanisch	Mechanical
 MEI Basic (*.mei)	MEI Basic (*.mei)
 MEI gespeichert.	MEI saved.
 MEI gespeichert. Darin fehlen %1.	MEI saved. It lacks %1.
@@ -2176,6 +2185,7 @@ Original geöffnet. Die Sicherung bleibt erhalten.	Original opened. The backup i
 Originalgröße	Actual size
 Ort ansagen	Announce position
 Oval	Oval
+Paletten öffnen	Open palettes
 PDF	PDF
 PDF (*.pdf)	PDF (*.pdf)
 PDF gespeichert.	PDF saved.
@@ -2247,6 +2257,10 @@ Praller	Short trill
 Prestissimo	Prestissimo
 Presto	Presto
 Prime	Unison
+Rimshot	Rimshot
+Signalton	Beep
+Speichert …	Saving …
+Sticks	Sticks
 Übemarke	Rehearsal mark
 Übemarke am Taktanfang	Rehearsal mark at the start of the measure
 Probenpaket	Rehearsal pack

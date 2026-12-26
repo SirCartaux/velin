@@ -122,10 +122,55 @@ pub struct Timeline {
     pub clicks: Vec<(u64, f64)>,
     /// Channel of the clicks, behind instruments and chord symbols.
     pub click_channel: u16,
+    pub click: Click,
+    /// Factor of the practice tempo, 0 without one.
+    pub speed: f64,
     /// First frame of the music behind the count-in.
     pub lead: u64,
     /// Exact length of one round if the music repeats from `lead`.
     pub cycle: Option<f64>,
+}
+/// Sound of the metronome.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Click {
+    #[default]
+    Beep,
+    Clockwork,
+    Woodblock,
+    Claves,
+    Sticks,
+    Rim,
+    Cowbell,
+    Hat,
+}
+impl Click {
+    pub const ALL: [Self; 8] = [
+        Self::Beep,
+        Self::Clockwork,
+        Self::Woodblock,
+        Self::Claves,
+        Self::Sticks,
+        Self::Rim,
+        Self::Cowbell,
+        Self::Hat,
+    ];
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Beep => "beep",
+            Self::Clockwork => "clockwork",
+            Self::Woodblock => "woodblock",
+            Self::Claves => "claves",
+            Self::Sticks => "sticks",
+            Self::Rim => "rim",
+            Self::Cowbell => "cowbell",
+            Self::Hat => "hat",
+        }
+    }
+    /// Unknown names keep the usual sound.
+    pub fn named(id: &str) -> Self {
+        let own = Self::ALL.into_iter().find(|c| c.id() == id);
+        own.unwrap_or_default()
+    }
 }
 /// How to listen. None of this belongs to the piece.
 #[derive(Clone, Copy, Debug, Default)]
@@ -465,6 +510,20 @@ impl Timeline {
             ..Self::default()
         })
     }
+    /// One bar of four beats to choose a sound for the metronome by.
+    pub fn sample_click(score: &Score, click: Click) -> Self {
+        const BEAT: u64 = 21_600;
+        Self {
+            points: still(0),
+            clicks: (0..4)
+                .map(|k| (k * BEAT, if k == 0 { ACCENT } else { BEATS }))
+                .collect(),
+            click_channel: channel(score.instruments.len() + 1),
+            click,
+            end: 4 * BEAT,
+            ..Self::default()
+        }
+    }
     /// The given keys of one staff with their strings, struck once.
     pub fn strike(score: &Score, staff: usize, slot: usize, keys: &[(u8, u8)]) -> Result<Self> {
         let mut first = 0;
@@ -554,6 +613,7 @@ impl Timeline {
         }
         let mut line = Self {
             click_channel: channel(score.instruments.len() + 1),
+            speed,
             ..Self::default()
         };
         let opening = &contexts[order[0]].clock;
@@ -760,11 +820,16 @@ fn still(slot: usize) -> Vec<Point> {
     };
     vec![point(0), point(realize::SAMPLE)]
 }
+/// Tones of the first and of the other beats of a bar.
+const ACCENT: f64 = 1760.;
+const BEATS: f64 = 1320.;
+/// Every higher click begins a bar.
+pub const ACCENTED: f64 = 1500.;
 /// Beats of a bar from `start` on with the tone of their click.
 fn pulses(beats: Vec<usize>, start: usize, full: bool) -> Vec<(usize, f64)> {
     let mut at = start;
     let pulse = beats.into_iter().map(|beat| {
-        let tone = if at == start && full { 1760. } else { 1320. };
+        let tone = if at == start && full { ACCENT } else { BEATS };
         let pulse = (at, tone);
         at += beat;
         pulse

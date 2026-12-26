@@ -127,7 +127,7 @@ pub(super) fn announce(line: &mut Timeline, part: usize) {
     let bars: Vec<u64> = line
         .clicks
         .iter()
-        .filter(|c| c.1 > 1500.)
+        .filter(|c| c.1 > velin_playback::ACCENTED)
         .map(|c| c.0)
         .collect();
     let mut end = line.lead;

@@ -325,6 +325,58 @@ Window {
         seat(seen.slot,line,inside(seen.y,area.height))
         area.updateViewport()
     }
+    // Zwischen Partitur und Stimmen bleiben Zoom und Stelle: Der Strich, sonst
+    // die gewählte oder mittlere Stelle, steht danach genau dort, wo er war.
+    /// Wie der letzte Wechsel das Blatt hinterließ.
+    property var lastSeat: null
+    /// Lage der Partitur, als sie ging. Gilt, bis jemand selbst weiterblättert.
+    property var scoreSeat: null
+    function untouched() {
+        if(!lastSeat || lastSeat.playing!==playing)return false
+        if(playing)return !roaming
+        return lastSeat.slot===slot && Math.abs(lastSeat.left-area.contentX)<1 && Math.abs(lastSeat.top-area.contentY)<1 && Math.abs(sheet.unit/lastSeat.unit-1)<0.003
+    }
+    function anchor() {
+        const calm=untouched(), last=Math.min(staff,frame.staves.length-1)
+        let own=null
+        if(playing){
+            const at=Math.max(0,playingAt), x=sheet.x+sheet.unit*sheet.flow(at)-area.contentX, top=seatOf(at,0), high=placeOf(rowOf(Math.floor(at))).height*sheet.unit
+            if(x>=0 && x<=area.width && top+high>=0 && top<=area.height)own={slot:at,x:x,flow:true}
+        }
+        else if(calm)own={slot:lastSeat.at,x:lastSeat.x}
+        if(!own){const seen=sight();own={slot:seen.slot,x:seen.x,staff:seen.staff}}
+        const lines={}
+        frame.staves.forEach((l,i)=>{if(!(l.id in lines))lines[l.id]=seatOf(own.slot,i)})
+        own.y=seatOf(own.slot,own.staff ?? last)
+        own.lines=lines; own.score=frame.part===null
+        own.unit=calm && Math.abs(sheet.unit/lastSeat.unit-1)<0.003 ? lastSeat.unit:sheet.unit
+        if(own.score)scoreSeat={y:seatOf(own.slot,0),zoom:zoom}
+        else if(!calm)scoreSeat=null
+        return own
+    }
+    function seatAgain(own) {
+        if(area.width<=0 || area.height<=0)return
+        // Gleich große Noten, auch wenn die Stimme größer gesetzt ist.
+        const share=own.unit/sheet.unit, back=frame.part===null && !own.score ? scoreSeat:null
+        if(Math.abs(share-1)>0.003)zoom=Math.max(leastZoom,Math.min(4,zoom*share))
+        if(back && Math.abs(back.zoom/zoom-1)<0.003)zoom=back.zoom
+        const at=Math.floor(own.slot), unit=sheet.unit
+        const clamp=(v,size,span,before,after)=>Math.max(-before,Math.min(Math.max(0,size-span)+after,v))
+        let line=frame.staves.findIndex(l=>l.id in own.lines), y=line<0 ? own.y:own.lines[frame.staves[line].id]
+        if(line<0)line=0
+        if(back){line=0;y=back.y}
+        else y=Math.max(70,Math.min(Math.max(70,area.height-110),y))
+        // Beim Abspielen gehört das ganze System ins Bild, wenn es passt.
+        if(playing && !roaming){
+            const high=placeOf(rowOf(at)).height*unit, top=y-(seatOf(at,line)-seatOf(at,0)), edge=40*unit
+            if(high+2*edge<=area.height)y+=Math.max(edge,Math.min(area.height-high-edge,top))-top
+        }
+        area.contentX=clamp(sheet.x+unit*(own.flow ? sheet.flow(own.slot):sheet.xPos(at))-own.x,area.contentWidth,area.width,area.leftMargin,area.rightMargin)
+        area.contentY=clamp(area.contentY+seatOf(at,line)-y,area.contentHeight,area.height,area.topMargin,area.bottomMargin)
+        if(playing){followedRow=rowOf(at);steady(own.slot)}
+        lastSeat={at:own.slot,x:own.x,slot:slot,left:area.contentX,top:area.contentY,unit:own.unit,playing:playing}
+        area.updateViewport()
+    }
     // Wechselt, was das Blatt zeigt. Das alte Bild geht, das neue kommt.
     // `kind`: flow, print oder part, `way` die Richtung.
     // Bis das alte Bild da ist, wartet der Wechsel. Die nächste Taste zieht ihn
@@ -334,13 +386,15 @@ Window {
     function swap(kind,way,change) {
         hasten()
         const now=()=>{
-            const seen=sight(), free=idle
+            slideRide.stop()
+            const part=kind==="part", seen=part ? anchor():sight(), free=idle
+            const put=()=>{if(part)seatAgain(seen);else settle(seen)}
             holding=true
             change()
             idle=free
-            settle(seen)
+            put()
             // Leisten und Umbruch melden sich erst danach.
-            Qt.callLater(()=>Qt.callLater(()=>{settle(seen);holding=false}))
+            Qt.callLater(()=>Qt.callLater(()=>{put();holding=false}))
             area.forceActiveFocus()
         }
         turning.complete()
@@ -1803,7 +1857,7 @@ Window {
         // Wer jetzt schreibt, bleibt, wo er ist.
         hopping=null
         if(!afloat)return
-        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:0,stop:playedStop,solo:sheet.loud}))
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,sound:clickSound,count:0,stop:playedStop,solo:sheet.loud}))
         if(velinBridge.renew(playedFrom,speed,shift))return
         // Mit fremden Instrumenten beginnt es an derselben Stelle neu.
         const at=Math.floor(playingAt)+shift, text=warning, from=playedFrom, stop=playedStop, acted=meddled
@@ -1843,7 +1897,7 @@ Window {
         // Innerhalb einer Schleife bleibt ihr Anfang, wo er war.
         const from=looped && to>=playedFrom && stop===playedStop ? playedFrom:to, at=hopInTime ? hopTime(to):-1
         meddled=false; warning=""
-        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:0,stop:stop,solo:sheet.loud}))
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,sound:clickSound,count:0,stop:stop,solo:sheet.loud}))
         const done=velinBridge.leap(from,to,speed,playingAt,at)
         // Fremde Instrumente spielen nur für einen, sie beginnen am Ziel neu.
         if(!done && at<0){jumpTo(to);playhead.land();return}
@@ -1875,6 +1929,32 @@ Window {
     // Schleife, Klick und Einzähler gelten nur beim Hören.
     property bool looped: false
     property bool click: false
+    property string clickSound: "beep"
+    readonly property var clickSounds: [[qsTr("Signalton"),"beep"],[qsTr("Mechanisch"),"clockwork"],[qsTr("Holzblock"),"woodblock"],[qsTr("Claves"),"claves"],[qsTr("Sticks"),"sticks"],[qsTr("Rimshot"),"rim"],[qsTr("Kuhglocke"),"cowbell"],[qsTr("Hi-Hat"),"hat"]]
+    // Tempo, Klick und Wiederholungen gelten sofort, die Musik läuft an ihrer
+    // Stelle weiter. In der Pause gelten sie, sobald es weitergeht.
+    property bool stale: false
+    onSpeedChanged: retune()
+    onClickChanged: retune()
+    onClickSoundChanged: if(click)retune()
+    function retune() {
+        if(afloat)renewing.restart()
+        else if(playing && paused)stale=true
+    }
+    function toggleRepeats() {
+        const on=stateData.repeats===false
+        if(!send({op:"repeats",on:on}) || !playing || recording)return
+        // Ohne Wiederholungen gibt es nur noch den Weg nach vorn.
+        const here=Math.max(0,Math.floor(playingAt))
+        if(!on && here<playedFrom)playedFrom=here
+        retune()
+    }
+    /// Ein Takt zum Aussuchen, sofern gerade nichts läuft.
+    function hearClick(sound) {
+        clickSound=sound
+        if(playing || !preview)return
+        if(send({op:"audition",click:sound}))warning=velinBridge.playClick()
+    }
     property int countIn: 0
     // Ausgeschlossenes Ende des gewählten Bereichs, sonst nichts.
     readonly property var rangeStop: {
@@ -2050,6 +2130,7 @@ Window {
         hopping=null
         playing=false
         paused=false
+        stale=false
         playingSlot=-1
     }
     function play(fromBeginning) {
@@ -2072,13 +2153,19 @@ Window {
     }
     // Spielt nach der Pause genau dort weiter, wo sie den Klang anhielt.
     function resume() {
-        if(paused && velinBridge.pause(false))paused=false
+        if(paused && stale){
+            const from=playedFrom, at=Math.max(0,Math.floor(playingAt)), stop=playedStop
+            stopPlayback()
+            startAt(at,0,stop,true)
+            if(playing)playedFrom=from
+        }
+        else if(paused && velinBridge.pause(false))paused=false
         else play(false)
     }
     // Mit `kept` springt die Musik nur, das Bild bleibt, wo es ist.
     function startAt(start,count,stop,kept) {
         playedStop=stop
-        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:count,stop:stop,solo:sheet.loud}))
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,sound:clickSound,count:count,stop:stop,solo:sheet.loud}))
         warning=velinBridge.play(start,speed,-1)
         if(!warning){
             if(kept)steady(start)
@@ -2105,7 +2192,7 @@ Window {
         if(!formReady())return
         const at=slot
         if(!pulse){
-            velinBridge.request(JSON.stringify({op:"transport",click:true,count:recordCount,record:true,staff:staff,voice:voice}))
+            velinBridge.request(JSON.stringify({op:"transport",click:true,sound:clickSound,count:recordCount,record:true,staff:staff,voice:voice}))
             warning=velinBridge.play(at,speed,-1)
             if(warning)return
             playedFrom=at;playingSlot=at;playingAt=at;playing=true
@@ -2207,8 +2294,8 @@ Window {
     // Eine andere Stelle zu wählen beendet die Pause, weiter geht es von dort.
     Connections {
         target: root
-        function onSlotChanged() { root.headAt=-1;if(root.paused)root.stopPlayback() }
-        function onStaffChanged() { root.headAt=-1;if(root.paused)root.stopPlayback() }
+        function onSlotChanged() { root.headAt=-1;if(root.paused && !root.holding)root.stopPlayback() }
+        function onStaffChanged() { root.headAt=-1;if(root.paused && !root.holding)root.stopPlayback() }
     }
     FrameAnimation {
         running: root.playing && !root.paused
@@ -2691,7 +2778,7 @@ Window {
         }
         if(!response.frame)response.frame=stateData.frame
         if(!response.systems)response.systems=stateData.systems
-        if(playing && cmd.op!=="mix" && cmd.op!=="rack" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="state" && cmd.op!=="take" && !(afloat && response.bars && carryOn(response.bars)))stopPlayback()
+        if(playing && cmd.op!=="mix" && cmd.op!=="rack" && cmd.op!=="lens" && cmd.op!=="copy" && cmd.op!=="save" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="state" && cmd.op!=="repeats" && cmd.op!=="take" && !(afloat && response.bars && carryOn(response.bars)))stopPlayback()
         warning = ""
         const wedgeNow=cmd.op==="expression" && !writing ? response.marks.find(m=>spanOps[m.kind] && !stateData.marks.some(o=>o.id===m.id)):null
         const smallNow=writing ? []:freshGraces(cmd,response.events)
@@ -2712,7 +2799,7 @@ Window {
             sheet.ghost=null
             Qt.callLater(keepVisible)
         }
-        if(cmd.op!=="copy" && cmd.op!=="expression" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="save" && cmd.op!=="take" && cmd.op!=="live"){rangeEnd=-1;release()}
+        if(cmd.op!=="copy" && cmd.op!=="expression" && cmd.op!=="musicxml" && cmd.op!=="midi" && cmd.op!=="folder" && cmd.op!=="save" && cmd.op!=="state" && cmd.op!=="repeats" && cmd.op!=="take" && cmd.op!=="live"){rangeEnd=-1;release()}
         if(wedgeNow)Qt.callLater(()=>choosePart("mark/"+wedgeNow.id))
         if(smallNow.length)Qt.callLater(chooseGraces,smallNow)
         refreshPaper()
@@ -2752,7 +2839,42 @@ Window {
         if (action === "versions") versionsDialog.show()
         if (action === "close") { send({op:"discard"}); closingApproved=true; root.close() }
     }
+    // Gespeichert wird nebenher, das Fenster bleibt frei. Wer danach etwas
+    // vorhat, bekommt es erst, wenn die Datei steht.
+    property bool saving: false
+    property var savedThen: null
+    property string savingNext: ""
+    function store(path,then) {
+        if(then)savedThen=then
+        // Was inzwischen dazukam, sichert gleich der nächste Durchgang.
+        if(saving){savingNext=path;return true}
+        const reply=JSON.parse(velinBridge.request(JSON.stringify({op:"writing",path:path})))
+        if(reply.error){savedThen=null;fail(reply.error);return false}
+        saving=true
+        saveLabel.begin()
+        savePoll.restart()
+        return true
+    }
+    Timer {
+        id: savePoll
+        interval: 15; repeat: true
+        onTriggered: {
+            const reply=JSON.parse(velinBridge.request('{"op":"written"}'))
+            if(reply.busy)return
+            stop()
+            root.saving=false
+            const then=root.savedThen, next=root.savingNext
+            root.savingNext=""
+            if(reply.error){root.savedThen=null;saveLabel.drop();root.fail(reply.error);return}
+            root.send({op:"state"})
+            if(next && (root.stateData.dirty || next!==root.stateData.path)){root.store(next,null);return}
+            root.savedThen=null
+            saveLabel.done()
+            if(then)then()
+        }
+    }
     function guard(action) {
+        if(saving){savedThen=()=>guard(action);return}
         if(velinBridge.storeInstruments())send({op:"state"})
         if (!stateData.dirty) { proceed(action); return }
         pending = action
@@ -2763,7 +2885,7 @@ Window {
     }
     function save() {
         if(velinBridge.storeInstruments())send({op:"state"})
-        if (stateData.path) return send({op:"save",path:stateData.path})
+        if (stateData.path) return store(stateData.path,null)
         saveDialog.open()
         return false
     }
@@ -3183,7 +3305,7 @@ Window {
     property var trace: null
     /// Abstand des Strichs von seinem Platz beim Mitlaufen, klingt weich ab.
     property real drift: 0
-    function roam() { if(playing){roaming=true;trace=null} }
+    function roam() { slideRide.stop(); if(playing){roaming=true;trace=null} }
     function steady(at) {
         const x=sheet.x+sheet.unit*sheet.flow(at)-area.contentX
         drift=!reduce && frame.endless && follow==="glide" && x>0 && x<area.width ? x-area.width*0.35:0
@@ -3245,6 +3367,17 @@ Window {
     // Zuletzt gezeigte Stelle beim Bearbeiten.
     property var lookedAt: null
     function keepVisible() { keepSeen(false) }
+    // Beginnt eine Zeile außerhalb des Bildes, gleitet das Blatt zu ihr.
+    NumberAnimation {
+        id: slideRide
+        target: area; property: "contentX"; duration: root.swift(420); easing.type: Easing.OutCubic
+        function go(to) {
+            if(running && Math.abs(slideRide.to-to)<1)return
+            stop()
+            if(root.reduce || !root.ready){area.contentX=to;return}
+            slideRide.to=to; start()
+        }
+    }
     // Mit `led` führt die Musik, sonst zählt eine gerade bearbeitete Stelle.
     function keepSeen(led) {
         if(holding)return
@@ -3259,7 +3392,7 @@ Window {
             // Seitwärts nur, wenn der Strich das Fenster verlässt.
             const x=sheet.x+sheet.unit*sheet.xPos(active)
             if(!frame.endless && (x<area.contentX+16+velinBridge.leadWidth(false) || x>area.contentX+area.width-32))
-                area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,x-(x>area.contentX+area.width/2 ? Math.max(area.width*0.2,velinBridge.leadWidth(true)+40):area.width*0.5)))
+                slideRide.go(Math.max(0,Math.min(area.contentWidth-area.width,x-(x>area.contentX+area.width/2 ? Math.max(area.width*0.2,velinBridge.leadWidth(true)+40):area.width*0.5))))
             followRow(activeRow)
             return
         }
@@ -3358,7 +3491,7 @@ Window {
     }
     /// Beim Ziehen schreibt erst das Loslassen die Einstellungen.
     property var keptPanels: [266,304,290]
-    readonly property var habits: ({exporting:exportHabit,used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,mixerSize:mixerSize,hopInTime:hopInTime,panels:sizing ? keptPanels:[paletteWish,propertiesWish,mixerWish],follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,letters:keyed,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,layouts:ownLayouts,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({exporting:exportHabit,used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,mixerSize:mixerSize,hopInTime:hopInTime,panels:sizing ? keptPanels:[paletteWish,propertiesWish,mixerWish],follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,letters:keyed,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,clickSound:clickSound,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,layouts:ownLayouts,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -3374,7 +3507,7 @@ Window {
         english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; taking=own.taking ?? taking; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen; brailleOpen=own.braille ?? brailleOpen
         reduce=own.reduce ?? reduce; remind=own.remind ?? remind; zoom=own.zoom ?? zoom
         if(followings.some(f=>f[1]===own.follow))follow=own.follow
-        keyed=own.letters ?? keyed; preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; recordCount=own.recordCount ?? recordCount; if(rasters.some(r=>r[1]===own.raster))raster=own.raster; speed=own.speed ?? speed
+        keyed=own.letters ?? keyed; preview=own.preview ?? preview; click=own.click ?? click; if(clickSounds.some(c=>c[1]===own.clickSound))clickSound=own.clickSound; countIn=own.count ?? countIn; recordCount=own.recordCount ?? recordCount; if(rasters.some(r=>r[1]===own.raster))raster=own.raster; speed=own.speed ?? speed
         used=own.used ?? used; restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
         padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
@@ -3401,7 +3534,7 @@ Window {
     /// Alles auf Anfang. Werke, Vorlagen und Sicherungen liegen woanders.
     function resetHabits() {
         scheme="light"; contrast="system"; mixerApart=false; mixerSpot=[]; mixerSize=[]; hopInTime=false; mixerWindow.width=960; mixerWindow.height=290; paletteWish=266; propertiesWish=304; mixerWish=290; dark=false; whitePaper=false; language="de"; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false; brailleOpen=false
-        reduce=false; remind=true; follow="glide"; zoom=1; keyed=true; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
+        reduce=false; remind=true; follow="glide"; zoom=1; keyed=true; preview=velinBridge.hasOutput(); click=false; clickSound="beep"; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
         padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; used=({}); keymap=({}); chordHabit=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false; exportHabit=({})
@@ -3445,7 +3578,7 @@ Window {
         onAccepted: {
             const next=root.proceedAfterSave
             root.proceedAfterSave=false
-            if(root.send({op:"save",path:velinBridge.localPath(selectedFile)}) && next)root.proceed(root.pending)
+            root.store(velinBridge.localPath(selectedFile),next ? ()=>root.proceed(root.pending):null)
         }
         onRejected: root.proceedAfterSave=false
     }
@@ -3503,7 +3636,8 @@ Window {
             if (button === MessageDialog.Discard) root.proceed(root.pending)
             if (button === MessageDialog.Save) {
                 root.proceedAfterSave=!root.stateData.path
-                if(root.save())root.proceed(root.pending)
+                if(root.stateData.path)root.store(root.stateData.path,()=>root.proceed(root.pending))
+                else root.save()
             }
         }
     }
@@ -5830,7 +5964,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         width: root.paletteWide; height: area.height; y: 100; z: 1
         x: root.pagesShown ? pagesPanel.width:0
         visible: paletteGlide.seen
-        transform: Glide { id: paletteGlide; open: root.palettesShown; dx: -palettePanel.width }
+        transform: Glide { id: paletteGlide; open: root.palettesShown; peek: paletteBrink.out ? 44/palettePanel.width:0; dx: -palettePanel.width }
         color: root.surface
         onVisibleChanged: if(visible)root.loadSymbols()
         // Namensfeld für eine neue oder umbenannte Palette.
@@ -5856,6 +5990,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             label: qsTr("Breite der Paletten")
             onSized: to=>root.paletteWish=to
         }
+        Lip { objectName: "paletteLip"; onward: true; x: parent.width-width; from: paletteBrink; sign: "palettes"; label: qsTr("Paletten öffnen") }
         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.separator }
         FormField {
             id: stampSearch
@@ -6670,6 +6805,60 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             NumberAnimation { target: shade; property: "scale"; from: 1; to: 0.95; duration: root.swift(130); easing.type: Easing.InQuad }
         }
     }
+    // Am Fensterrand lugt die geschlossene Leiste hervor, ein Klick fährt sie
+    // ganz aus.
+    component Brink: Item {
+        id: brink
+        property bool able: true
+        property bool out: false
+        signal taken
+        onAbleChanged: if(!able)out=false
+        width: 5; z: 2; enabled: able
+        HoverHandler {
+            id: brinkHover
+            onHoveredChanged: brink.heed()
+        }
+        /// Ob der Zeiger auf dem hervorlugenden Streifen ist.
+        property bool held: false
+        onHeldChanged: heed()
+        function heed() {
+            if(brinkHover.hovered || held){brinkAway.stop();if(!out)brinkWait.restart()}
+            else {brinkWait.stop();brinkAway.restart()}
+        }
+        Timer { id: brinkWait; interval: 110; onTriggered: if(brink.able && !root.occupied && !root.sizing)brink.out=true }
+        Timer { id: brinkAway; interval: 220; onTriggered: brink.out=false }
+    }
+    // Der Streifen einer hervorlugenden Leiste.
+    component Lip: Rectangle {
+        id: lip
+        property Brink from
+        property string sign: ""
+        property string label: ""
+        width: 44; height: parent.height; z: 12
+        color: lipArea.containsMouse ? root.paper:root.surface
+        visible: opacity>0; opacity: from.out ? 1:0
+        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(160) } }
+        Accessible.role: Accessible.Button; Accessible.name: label
+        Accessible.onPressAction: from.taken()
+        // Ein Hauch Schatten auf dem Blatt, die Leiste liegt darüber.
+        property bool onward: false
+        Rectangle { x: lip.onward ? parent.width-1:0; width: 1; height: parent.height; color: root.separator }
+        Rectangle {
+            x: lip.onward ? parent.width:-width; width: 10; height: parent.height
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: lip.onward ? 0:1; color: Qt.alpha("#000000",0.10) }
+                GradientStop { position: lip.onward ? 1:0; color: "transparent" }
+            }
+        }
+        Sketch { anchors.centerIn: parent; width: 22; height: 22; plan: Draw.icon(lip.sign); color: root.ink; opacity: lipArea.containsMouse ? 1:0.6 }
+        MouseArea {
+            id: lipArea
+            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+            onContainsMouseChanged: lip.from.held=containsMouse
+            onClicked: lip.from.taken()
+        }
+    }
     // Leisten gleiten von ihrem Rand herein und wieder hinaus.
     // Rand einer Leiste. Ziehen ändert ihre Größe, ein Doppelklick stellt die
     // übliche her.
@@ -6715,9 +6904,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     component Glide: Translate {
         property bool open: false
+        /// Sichtbarer Anteil, solange die Leiste nur hervorlugt.
+        property real peek: 0
         property real dx: 0
         property real dy: 0
-        property real off: open ? 0:1
+        property real off: open ? 0:1-peek
         readonly property bool seen: open || off<1
         x: dx*off; y: dy*off
         Behavior on off { NumberAnimation { duration: root.reduce ? 0:root.swift(210); easing.type: Easing.OutCubic } }
@@ -7005,7 +7196,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             if(phase==="run")return "Ein Export läuft noch."
             if(velinBridge.storeInstruments())root.send({op:"state"})
             const kinds={png:"page",svg:"page",mid:"midi",mxl:"musicxml",mscz:"musicxml",mei:"musicxml"}
-            const problem=velinBridge.pack(JSON.stringify({lens:root.lensOf(root.frame.part,root.frame.written),linear:root.stateData.repeats===false,
+            const problem=velinBridge.pack(JSON.stringify({lens:root.lensOf(root.frame.part,root.frame.written),linear:root.stateData.repeats===false,sound:root.clickSound,
                 jobs:list.map(j=>({kind:kinds[j.kind] || j.kind,path:j.path,parts:j.parts,wish:j.wish,line:!!j.line}))}))
             if(problem)return problem
             place=into; jobs=list; at=0; share=0; cancelled=false; problems=[]; notes=[]; files=[]; phase="run"
@@ -8961,6 +9152,15 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             onClicked: root.chooseVoice(channel.index)
         }
         Tool {
+            id: knockButton
+            objectName: "clickSound"
+            visible: channel.strip.kind==="click"
+            x: 4; y: 28; width: parent.width-8; height: 24; small: true
+            text: (root.clickSounds.find(c=>c[1]===root.clickSound) || [""])[0]
+            hint: qsTr("Klang des Metronoms wählen")
+            onClicked: { const menu=root.mixerApart ? apartClick:clickMenu; menu.parent=knockButton; menu.y=knockButton.height; menu.open() }
+        }
+        Tool {
             objectName: "rack"+channel.index
             readonly property int count: channel.strip.inserts.length
             readonly property bool off: count>0 && channel.strip.inserts.every(e=>!e.on)
@@ -9126,20 +9326,22 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 onClicked: speedMenu.open()
                 List {
                     id: speedMenu
+                    objectName: "speedMenu"
                     Repeater {
                         model: [0.5,0.75,1,1.25,1.5]
                         delegate: Command {
                             required property real modelData
-                            // Tempo, Form, Schleife und Klick gelten ab dem nächsten Start.
-                            text: Math.round(modelData*100)+" %"; enabled: !root.playing
+                            // Schleife und Vorzähler gelten ab dem nächsten Start, alles andere sofort.
+                            objectName: "speed"+Math.round(modelData*100)
+                            text: (root.speed===modelData ? "✓  ":"")+Math.round(modelData*100)+" %"; enabled: !root.recording
                             onTriggered: root.speed=modelData
                         }
                     }
                     Gap {}
                     Command {
                         objectName:"repeatsItem"
-                        text:qsTr("Wiederholungen spielen");enabled:!root.playing;checkable:true;checked:root.stateData.repeats!==false
-                        onTriggered:root.send({op:"repeats",on:root.stateData.repeats===false})
+                        text:qsTr("Wiederholungen spielen");enabled:!root.recording;checkable:true;checked:root.stateData.repeats!==false
+                        onTriggered:root.toggleRepeats()
                     }
                     List {
                         objectName: "hopMenu"
@@ -9179,7 +9381,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                     Command { objectName:"previewItem"; text:qsTr("Noten klingen beim Schreiben und Anklicken"); checkable:true; checked:root.preview; onTriggered:root.preview=!root.preview }
                     Command {
-                        text:qsTr("Metronom");enabled:!root.playing;checkable:true;checked:root.click
+                        objectName:"clickItem"
+                        text:qsTr("Metronom");enabled:!root.recording;checkable:true;checked:root.click
                         onTriggered:root.click=!root.click
                     }
                     Command {
@@ -9564,7 +9767,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         width: root.propertiesWide; height: area.height; y: 100; x: root.width-width
         z: 1
         visible: propertiesGlide.seen
-        transform: Glide { id: propertiesGlide; open: root.propertiesOpen; dx: propertiesPanel.width }
+        transform: Glide { id: propertiesGlide; open: root.propertiesOpen; peek: propertiesBrink.out ? 44/propertiesPanel.width:0; dx: propertiesPanel.width }
         Keys.onEscapePressed: root.closeProperties()
         color: root.surface
         Rectangle { width: 1; height: parent.height; color: root.separator }
@@ -9577,6 +9780,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             label: qsTr("Breite der Eigenschaften")
             onSized: to=>root.propertiesWish=to
         }
+        Lip { objectName: "propertiesLip"; from: propertiesBrink; sign: "properties"; label: qsTr("Eigenschaften öffnen") }
         Flickable {
             anchors.fill: parent;clip:true;contentHeight:inspector.height+32
             boundsBehavior:Flickable.StopAtBounds
@@ -10375,12 +10579,19 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         }
         DepthMenu { id: depthMenu; objectName: "depthMenu" }
+        ClickMenu { id: clickMenu; objectName: "clickMenu" }
         Edge {
             objectName: "mixerEdge"
             x: 0; y: -4; width: parent.width; height: 8
             upright: false; now: mixerPanel.height; least: 290; most: root.mixerMost
             label: qsTr("Höhe des Mischers")
             onSized: to=>root.mixerWish=to
+        }
+    }
+    component ClickMenu: List {
+        Repeater {
+            model: root.clickSounds
+            Command { required property var modelData; objectName: "click-"+modelData[1]; text: (root.clickSound===modelData[1] ? "✓  ":"")+modelData[0]; onTriggered: root.hearClick(modelData[1]) }
         }
     }
     component DepthMenu: List {
@@ -10405,6 +10616,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         width: 960; height: 290
         minimumWidth: 420; minimumHeight: 290
         DepthMenu { id: apartDepth }
+        ClickMenu { id: apartClick }
         color: root.surface
         visible: root.visible && root.mixerApart && root.mixerOpen && !root.proof
         onVisibleChanged: if(visible)root.seatMixer()
@@ -11165,14 +11377,12 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             id: sheet
             objectName: "sheet"
             // Beim Wechsel der Ansicht kommt das neue Blatt herein.
-            opacity: turning.running && formerSheet.kind==="part" ? Math.min(1,0.15+1.4*formerSheet.at):1
             transform: [
                 Scale {
                     origin.x: area.contentX+area.width/2-sheet.x; origin.y: area.contentY+area.height/2-sheet.y
                     xScale: !turning.running || formerSheet.kind==="part" ? 1:1+(formerSheet.kind==="flow" ? -0.16:-0.07)*formerSheet.way*(1-formerSheet.at)
                     yScale: turning.running && formerSheet.kind==="print" ? xScale:1
-                },
-                Translate { x: turning.running && formerSheet.kind==="part" ? formerSheet.way*0.32*area.width*(1-formerSheet.at):0 }
+                }
             ]
             // Breite und Höhe der Endloszeile in Seiteneinheiten.
             readonly property real span: root.stateData.bars.length ? root.stateData.bars[root.stateData.bars.length-1].right+80:root.sheetPage.width
@@ -13188,20 +13398,35 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         visible: turning.running; clip: true
         NumberAnimation {
             id: turning
-            target: formerSheet; property: "at"; from: 0; to: 1; duration: root.swift(formerSheet.kind==="part" ? 460:520); easing.type: Easing.OutCubic
+            target: formerSheet; property: "at"; from: 0; to: 1; duration: root.swift(520); easing.type: formerSheet.kind==="part" ? Easing.InOutSine:Easing.OutCubic
             onFinished: {turnShot.source="";formerSheet.shot=null}
         }
         Image {
             id: turnShot
             width: parent.width; height: parent.height; cache: false
-            opacity: Math.max(0,1-(formerSheet.kind==="part" ? 1.6:1.25)*formerSheet.at)
-            x: formerSheet.kind==="part" ? -formerSheet.way*0.32*width*formerSheet.at:0
+            // Zwischen den Stimmen steht das Blatt still, das alte verblasst darüber.
+            opacity: Math.max(0,1-(formerSheet.kind==="part" ? 1:1.25)*formerSheet.at)
             transform: Scale {
                 origin.x: turnShot.width/2; origin.y: turnShot.height/2
                 xScale: formerSheet.kind==="part" ? 1:1+(formerSheet.kind==="flow" ? 0.22:0.08)*formerSheet.way*formerSheet.at
                 yScale: formerSheet.kind==="print" ? xScale:1
             }
         }
+    }
+    Brink {
+        id: paletteBrink
+        objectName: "paletteBrink"
+        // Neben offenen Seiten liegt der Griff für deren Breite.
+        x: palettePanel.x+(root.pagesShown ? 5:0); y: area.y; height: area.height
+        able: !root.palettesOpen && !root.proof && !root.snip
+        onTaken: root.palettesOpen=true
+    }
+    Brink {
+        id: propertiesBrink
+        objectName: "propertiesBrink"
+        x: root.width-width; y: area.y; height: area.height
+        able: !root.propertiesOpen && !root.layoutOpen && !root.proof && !root.snip
+        onTaken: root.propertiesOpen=true
     }
     // Name der neuen Ansicht oder Stimme, kurz über dem Blatt.
     Rectangle {
@@ -13218,6 +13443,73 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         NumberAnimation { id: labelRise; target: viewLabel; property: "pushed"; from: 14; to: 0; duration: root.swift(320); easing.type: Easing.OutBack }
         Timer { id: labelRest; interval: 1100; onTriggered: if(root.reduce)viewLabel.opacity=0;else labelRide.restart() }
         NumberAnimation { id: labelRide; target: viewLabel; property: "opacity"; to: 0; duration: root.swift(320) }
+    }
+    // Speichern: ein Kreis dreht sich, bis die Datei steht, dann leuchtet er
+    // als grüner Punkt.
+    Rectangle {
+        id: saveLabel
+        objectName: "saveLabel"
+        /// 0 schreibt noch, 1 ist fertig.
+        property real full: 0
+        readonly property bool ready: full>0
+        property real pushed: 0
+        function begin() {
+            saveRest.stop(); saveRide.stop(); saveFull.stop(); full=0
+            if(opacity<1){opacity=1;pushed=0;if(!root.reduce)saveRise.restart()}
+        }
+        function done() {
+            if(root.reduce)full=1
+            else {saveFull.restart();saveGlow.restart()}
+            saveRest.restart()
+            area.tell(qsTr("Gespeichert"))
+        }
+        function drop() { opacity=0 }
+        visible: opacity>0; opacity: 0; z: 2
+        x: Math.round(area.x+(area.width-width)/2); y: area.y+18-pushed+(viewLabel.visible ? 46:0)
+        width: saveWords.width+54; height: 38; radius: 19
+        color: root.surface; border.color: root.separator
+        Item {
+            x: 16; anchors.verticalCenter: parent.verticalCenter
+            width: 16; height: 16
+            Canvas {
+                objectName: "saveRing"
+                anchors.fill: parent; opacity: 1-saveLabel.full
+                readonly property color ink: root.ink
+                onInkChanged: requestPaint()
+                onPaint: {
+                    const c=getContext("2d")
+                    c.clearRect(0,0,width,height)
+                    c.lineWidth=2; c.lineCap="round"
+                    c.strokeStyle=Qt.alpha(ink,0.18)
+                    c.beginPath(); c.arc(8,8,6.5,0,2*Math.PI); c.stroke()
+                    c.strokeStyle=ink
+                    c.beginPath(); c.arc(8,8,6.5,-Math.PI/2,Math.PI/6); c.stroke()
+                }
+                RotationAnimator on rotation { running: root.saving && !root.reduce && saveLabel.visible; from: 0; to: 360; duration: 800; loops: Animation.Infinite }
+            }
+            Rectangle {
+                id: saveHalo
+                anchors.centerIn: parent; width: 20; height: width; radius: width/2
+                color: "#34c759"; opacity: 0.22*saveLabel.full; scale: 0.6+0.4*saveLabel.full
+            }
+            Rectangle {
+                objectName: "saveDot"
+                anchors.centerIn: parent; width: 10; height: 10; radius: 5
+                color: "#34c759"; opacity: Math.min(1,saveLabel.full); scale: saveLabel.full
+            }
+        }
+        Text { id: saveWords; x: 40; anchors.verticalCenter: parent.verticalCenter; text: saveLabel.ready ? qsTr("Gespeichert"):qsTr("Speichert …"); color: root.ink; font.pixelSize: 14; font.weight: Font.DemiBold }
+        NumberAnimation { id: saveRise; target: saveLabel; property: "pushed"; from: 14; to: 0; duration: root.swift(320); easing.type: Easing.OutBack }
+        NumberAnimation { id: saveFull; target: saveLabel; property: "full"; from: 0.01; to: 1; duration: root.swift(480); easing.type: Easing.OutBack }
+        // Der Schein atmet einmal aus und bleibt dann ruhig.
+        SequentialAnimation {
+            id: saveGlow
+            PauseAnimation { duration: root.swift(300) }
+            NumberAnimation { target: saveHalo; property: "width"; from: 20; to: 32; duration: root.swift(420); easing.type: Easing.OutCubic }
+            NumberAnimation { target: saveHalo; property: "width"; to: 20; duration: root.swift(520); easing.type: Easing.InOutQuad }
+        }
+        Timer { id: saveRest; interval: 1500; onTriggered: if(root.reduce)saveLabel.opacity=0;else saveRide.restart() }
+        NumberAnimation { id: saveRide; target: saveLabel; property: "opacity"; to: 0; duration: root.swift(320) }
     }
     // Kleine Meldung unten rechts. Sie geht von selbst oder mit einem Klick.
     Rectangle {

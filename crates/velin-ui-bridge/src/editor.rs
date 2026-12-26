@@ -60,6 +60,7 @@ mod repeats;
 mod rests;
 mod rich;
 mod rules;
+mod saving;
 mod signs;
 mod sounds;
 mod spaces;
@@ -436,6 +437,9 @@ enum Request {
         /// Ihre Saiten ab der höchsten, für einen Griff.
         #[serde(default)]
         strings: Vec<u8>,
+        /// Ein Takt des Metronoms mit diesem Klang.
+        #[serde(default)]
+        click: Option<String>,
     },
     /// Voreinstellungen, die der Kern kennen muss.
     Prefer {
@@ -603,6 +607,11 @@ enum Request {
     Save {
         path: PathBuf,
     },
+    /// Speichert nebenher, `Written` sagt, ob es fertig ist.
+    Writing {
+        path: PathBuf,
+    },
+    Written,
     /// Startet die automatische Sicherung in einem lokalen Ordner.
     Recovery {
         path: PathBuf,
@@ -745,6 +754,7 @@ pub(crate) struct Editor {
     /// Tasten mit ihrer Saite, 0 ohne.
     audition: RefCell<Vec<(u8, u8)>>,
     harmony: RefCell<String>,
+    knock: RefCell<Option<velin_playback::Click>>,
     /// Wunsch für die nächste Audiodatei.
     practice: RefCell<practice::Practice>,
     unfold: rests::Unfold,
@@ -765,6 +775,7 @@ pub(crate) struct Editor {
     strings: Vec<&'static str>,
     session: DocumentSession,
     file: Option<(PathBuf, String)>,
+    saving: Option<saving::Saving>,
     recovery: Option<recovery::Recovery>,
 }
 
@@ -838,6 +849,8 @@ impl Editor {
             | Request::Practice(_)
             | Request::Hear { .. }
             | Request::Audition { .. }
+            | Request::Writing { .. }
+            | Request::Written
             | Request::Press { .. }
             | Request::Import { .. }
             | Request::Wishes { .. }
@@ -1162,18 +1175,7 @@ impl Editor {
             Request::New => {
                 self.replace(Self::new()?);
             }
-            Request::Save { path } => {
-                let doc = self.session.document();
-                let rev = self.session.revision();
-                let saved = match &self.file {
-                    Some((current, hash)) if current == &path => {
-                        velin_format::save_velin(doc, rev, &path, Some(hash))?
-                    }
-                    _ => velin_format::create_velin(doc, rev, &path)?,
-                };
-                self.file = Some((path, saved.sha256));
-                self.session.mark_saved();
-            }
+            Request::Save { path } => self.save(path)?,
             Request::Open { path } => {
                 let hash = velin_format::file_sha256(&path)?;
                 let loaded = velin_format::read_velin(&path)?;
@@ -1412,13 +1414,21 @@ impl Editor {
                 midi,
                 chord,
                 strings,
+                click,
             } => {
                 self.harmony.replace(chord);
+                self.knock
+                    .replace(click.map(|id| velin_playback::Click::named(&id)));
                 let strings = strings.into_iter().chain(std::iter::repeat(0));
                 self.audition
                     .replace(midi.into_iter().zip(strings).collect());
                 json!({"quiet": true})
             }
+            Request::Writing { path } => {
+                self.begin_saving(path)?;
+                json!({"busy": true})
+            }
+            Request::Written => self.written()?,
             Request::Instruments => ensemble::list(self.session.document(), &self.lens),
             Request::Symbols => symbols::list(),
             Request::Brf(wish) => self.brf(&wish)?,
@@ -1578,6 +1588,7 @@ pub(crate) struct Order {
     preview: Option<usize>,
     keys: Vec<(u8, u8)>,
     chord: String,
+    knock: Option<velin_playback::Click>,
     transport: Transport,
     linear: bool,
     export: bool,
@@ -1614,7 +1625,9 @@ impl Order {
         let score = sounding.scores.first()?;
         let (start, speed) = (self.start, self.speed);
         let recorded = self.transport.recorded();
-        let timeline = if self.preview.is_some() && !self.chord.is_empty() {
+        let timeline = if let Some(click) = self.knock.filter(|_| self.preview.is_some()) {
+            Ok(velin_playback::Timeline::sample_click(score, click))
+        } else if self.preview.is_some() && !self.chord.is_empty() {
             let mut marks = score.marks.iter().map(velin_model::Mark::id);
             let own = marks.find(|id| id.to_string() == self.chord)?;
             velin_playback::Timeline::chord(score, own)
@@ -1638,7 +1651,10 @@ impl Order {
                 line
             })
         };
-        let timeline = timeline.ok()?;
+        let mut timeline = timeline.ok()?;
+        if self.knock.is_none() {
+            timeline.click = self.transport.sound;
+        }
         let programs = score.instruments.iter().map(banks::program).collect();
         let mut seats = Vec::new();
         if self.recorded {
@@ -1692,6 +1708,7 @@ impl Editor {
             preview: preview.and_then(|staff| shown.get(staff).copied()),
             keys: self.audition.take(),
             chord: self.harmony.take(),
+            knock: self.knock.take(),
             transport: self.transport,
             linear: self.linear,
             export,
