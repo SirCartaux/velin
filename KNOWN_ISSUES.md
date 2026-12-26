@@ -229,3 +229,31 @@ Legende: `OPEN` = ungelöst/offen, `IN_PROGRESS` = in Bearbeitung/teilweise vorh
 ## Nachprüfung Etappen 1 und 2 · 473e58a
 
 Der lokale D04-Entwurf in redistribute_measures.rs enthält unbenutzte Importe, mut und noch ungenutzte Fragmentdaten. Vier Clippy-Befunde mit -D warnings. Bei Fortsetzung von D04 die Fragmentplanung fertig einbinden und ./scripts/check.sh erneut ausführen. Die Änderungen an dieser Datei gehören nicht zu den Review-Commits.
+
+## Code-Review `crates/velin-format` · 2026-12-26
+
+Stand `5ac2bee`, 21 Funde, alle offen und auf Wunsch des Nutzers zurückgestellt. „Gelesen“ heißt: im Code bestätigt, aber nicht nachgestellt. „Ungeprüft“ heißt: nur gemeldet. Pfade ab `crates/velin-format/src/`. Vor dem Beheben je einen Test schreiben, der den Fehler zeigt.
+
+| Nr. | Stelle | Fund | Behebung | Stand |
+|---|---|---|---|---|
+| R1 | `package.rs:227` | `create_velin` veröffentlicht nur über `hard_link`. Auf exFAT, FAT und manchen Netzlaufwerken scheitert jedes erste Speichern und „Speichern unter“. | Ohne Hardlinks exklusiv anlegen (`create_new`, Kopie, Sync) | gelesen |
+| R2 | `muse.rs:149` | Export als `.mscx` legt Bilder in `Pictures` daneben und ersetzt gleichnamige ohne Nachfrage. Im Benutzerordner ist das der echte Bilder-Ordner. | Abweichende Dateien nicht ersetzen, sonst anderer Name oder eigener Ordner | gelesen |
+| R3 | `package.rs:347` | `backup_existing` rotiert vor dem letzten `rename`. Fünf gescheiterte Versuche verdrängen alle älteren Sicherungen. | Erst nach dem Austausch rotieren oder gleiche Prüfsumme überspringen | gelesen |
+| R4 | `package.rs:172` | Speichern über einen Symlink ersetzt den Link, das Original bleibt alt. | Ziel zuvor mit `canonicalize` auflösen | gelesen |
+| R5 | `lib.rs:51` | `replace_file` benennt ohne `sync_all` um. Nach Stromausfall kann ein Export leer sein. | Über `File` schreiben und vor dem Umbenennen synchronisieren | gelesen |
+| R6 | `package.rs:232` | Scheitert `sync_parent_directory` nach dem Hardlink, meldet das erste Speichern einen Fehler, obwohl die Datei steht. | Fehler wie in `save_velin` übergehen | gelesen |
+| R7 | `package.rs:421` | `read_velin` entpackt unbegrenzt. Eine präparierte Datei füllt den Speicher. | Grenzen je Eintrag und insgesamt, Längen aus dem Manifest | gelesen |
+| R8 | `package.rs:409` | Ordnereinträge wie `music/` gelten als unsicherer Pfad, neu gezippte Pakete öffnen nicht. | `is_dir` vor der Pfadprüfung | gelesen |
+| R9 | `journal.rs:148` | Unter Linux findet die Wiederherstellung Dateinamen mit zerlegten Umlauten nicht, `source` wird nach NFC gewandelt. | Pfad unverändert ablegen | ungeprüft |
+| R10 | `xml.rs:178` | Ein `>` in einem Attributwert beendet das Element, gültige Dateien werden abgelehnt. Betrifft auch MusicXML. | Anführungszeichen beim Suchen überspringen | gelesen |
+| R11 | `foreign/musedata.rs:481` | Stichnoten rücken die Zeit vor, ohne den Takt zu öffnen. Noten oder ganze Takte verrutschen. | `self.open()` im Zweig `c` | gelesen |
+| R12 | `foreign/musedata.rs:428` | Akkordtöne einer geteilten Dauer kommen nur zum letzten Teilstück. | An alle Teile, ab dem zweiten gehalten | ungeprüft |
+| R13 | `foreign/bww.rs:206` | Auflösungszeichen vor der ersten Note eines Takts gehen verloren, die Note klingt einen Halbton zu hoch. | Takt vor dem Merken öffnen | ungeprüft |
+| R14 | `foreign/capella.rs:1364` | Weitere Stimmen beginnen mit der letzten Tonart der ersten Stimme. | Tonart wie den Schlüssel vor der Schleife merken | ungeprüft |
+| R15 | `foreign/song.rs:1280` | Leere Instrumente machen aus einem Auftakt einen vollen Takt. | Länge einmal über alle Stimmen bestimmen | gelesen |
+| R16 | `foreign/song.rs:570` | Haltebögen über den Taktstrich entfallen, wenn die Zahl der Stimmen wechselt. | Nach Zeile und Stimme darin verbinden | ungeprüft |
+| R17 | `foreign/song.rs:1291` | Nicht gefüllte Takte werden kürzer. | Mit `forward` oder Pause auffüllen | ungeprüft |
+| R18 | `foreign/song.rs:900` | Verschachtelte Bögen mit gemeinsamem Ende verlieren den äußeren. | Nummer am Anfang vergeben und bis zum Ende halten | ungeprüft |
+| R19 | `foreign/song.rs:745` | Gleiche Dynamik hintereinander entfällt ohne Meldung, auch `sf` und über Zeilen hinweg. | Je Zeile merken, Akzente immer schreiben | ungeprüft |
+| R20 | `foreign/song.rs:575` | Rutscher und Bindungen an Vorschlägen entfallen ohne Meldung. | `beat.grace` in `link` und `reach` einbeziehen | ungeprüft |
+| R21 | `foreign/song.rs:1419` | Beschriftungen wie „N.C.“ zwischen Noten verschwinden. | Als Text schreiben oder melden | ungeprüft |
