@@ -1670,7 +1670,11 @@ impl Order {
             effects: guests.effects,
             tuning: mixer::offsets(sounding.mixer.tuning),
         };
-        Some(velin_audio::Player::with(timeline, self.desk, sounds))
+        let mut player = velin_audio::Player::with(timeline, self.desk, sounds);
+        if self.export {
+            player.align_export();
+        }
+        Some(player)
     }
 }
 impl Editor {

@@ -3604,6 +3604,30 @@ void QtBridgeIntegrationTest::mixesInstruments() {
     bridge.request(QStringLiteral(R"({"op":"undo"})"));
     QMetaObject::invokeMethod(window, "loadMixer");
     QVERIFY(!strip(2, "solo").toBool() && strip(0, "mute").toBool());
+    // Die Summe bietet zusätzlich den Limiter mit Absenkungsanzeige.
+    QTRY_COMPARE(item("mixerPanel")->mapToScene({0, 0}).y(), item("mixerPanel")->y());
+    press("rack6");
+    QTRY_VERIFY(rack->property("opened").toBool());
+    QTRY_VERIFY(item("add-limiter") && item("add-limiter")->x() > 0);
+    press("add-limiter");
+    QTRY_VERIFY(item("reduction0") && item("reduction0")->isVisible());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QTRY_VERIFY(!rack->property("visible").toBool());
+    QVERIFY(QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("limiter"))));
+    QTRY_VERIFY(rack->property("opened").toBool());
+    QTRY_VERIFY(item("reduction0") && item("reduction0")->isVisible());
+    QCOMPARE(strip(6, "inserts").property(QStringLiteral("length")).toInt(), 1);
+    QCOMPARE(strip(6, "inserts").property(0).property(QStringLiteral("kind")).toString(),
+             QStringLiteral("limiter"));
+    item("knob0-0")->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_Left);
+    QCOMPARE(strip(6, "inserts").property(0).property(QStringLiteral("values")).property(0).toInt(),
+             -1);
+    if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
+        QTest::qWait(250);
+        window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") +
+                                  QStringLiteral("-limiter.png"));
+    }
 }
 void QtBridgeIntegrationTest::loopsAndPauses() {
     VelinBridge bridge;

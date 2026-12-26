@@ -1081,6 +1081,12 @@ Ein Griff gehört zum Akkordsymbol und ist weiter ein `Fretboard`-Zeichen. Ist e
 
 Zu jedem Akkord entstehen bis zu 48 Griffe aus einer Liste gebräuchlicher Formen und einer Suche, die Spannweite, Finger und Barré prüft. Eine zwölfsaitige Gitarre klingt vorerst wie die Westerngitarre, ohne ihre doppelten Saiten. Banjo, Ukulele und E-Bass behalten den Klang des Systems.
 
+### DEC-0129b · Limiter auf der Summe · 26. Dezember 2026
+
+W08 bleibt maßgeblich. Als wählbarer Insert mit der Kennung `limiter` arbeitet der eigene Limiter vor dem Summenregler. Die drei Werte sind Schwelle und Obergrenze in Zehntel-dB sowie die Zeitskalierung in Prozent. Bestehende Dokumente behalten ihren Klang. Ist der letzte aktive Summeneffekt der Limiter, entfällt die bisherige weiche Begrenzung oberhalb 0,8. Nach dem Fader bleibt eine absolute Schutzgrenze bei ±1. Den Übergang beim Überbrücken glättet der Mischer.
+
+`velin-audio/src/effect/limiter.rs` verknüpft die Kanäle bei Spitzen und Rücklauf. Die Schwelle steuert die Vorverstärkung, die Obergrenze den maximalen Samplebetrag. Anhaltende Überlastung baut eine langsame Absenkung auf. Für kurze Spitzen hält der Detektor das Maximum über sieben Frames und mittelt zweimal über neun Frames. Die zentrierte Vorschau erfordert elf Frames je aktivem Limiter. Das Pult meldet die größte Reduktion atomar. Der Export verwirft den Vorlauf und gibt die verzögerten letzten Frames mit aus. Die Messung am lokal installierten L4 Modern dient als Klangreferenz. Es werden weder Code noch Zustände des Plug-ins mitgeliefert. Grenzen und Tests unter VT-W08-01 in TESTING.md.
+
 ### DEC-0129a · Anschläge, Saitenpaare und Strichwechsel · 26. Dezember 2026
 
 Die vierte Bank `velin-keys.bank` enthält aufbereitete CC0-Einzeltöne von VSCO 2 CE. Sie ergänzt vorhandene Katalogprofile. Klavier und Pianino teilen das aufgenommene Pianino. Harfe, Marimba, Xylofon und Glockenspiel haben jeweils einen eigenen Satz. Die Anschlagsstärke wählt am Klavier eine von drei Schichten. Bei Wiederholungen wechseln die Fassungen je Tonhöhe, auch in Akkorden. Stabspiele und Harfe haben eine aufgenommene Stärke je Ton. Die Klingdauer folgt der Aufnahme und der instrumentabhängigen Dämpfung. Fehlende Banken lassen den bisherigen Ersatzweg offen.

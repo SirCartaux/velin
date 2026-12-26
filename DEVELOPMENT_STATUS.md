@@ -1,5 +1,9 @@
 # DEVELOPMENT_STATUS.md — Tatsächlicher Projektstand
 
+## Klangbibliothek und Summen-Limiter · 26. Dezember 2026
+
+Die vierte Bank, neue Artikulationen und die korrigierte Konzertgitarre sind mit dem wählbaren Summen-Limiter unter macOS geprüft. Details zu den Teilumfängen von REQ-W04-01, REQ-W07-01 und REQ-W08-01 stehen bei DEC-0129a und DEC-0129b und in TESTING.md. Die Freigabestufen bleiben unverändert.
+
 ## Aktueller Stand · 24. Dezember 2026
 
 Transponieren mit Vorschau ist im Klaviereditor umgesetzt. Umfang, Lücken und nächster Schritt stehen nur noch im ersten Abschnitt von `SESSION_HANDOFF.md`.

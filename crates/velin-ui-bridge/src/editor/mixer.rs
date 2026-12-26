@@ -497,6 +497,9 @@ impl Editor {
                 }
                 let mut own = Insert::new(id()?, wanted);
                 match kind(&own) {
+                    Some(Kind::Limiter) if track.target != MixerTarget::Master => {
+                        return Err("Der Limiter gehört auf die Summe.".into());
+                    }
                     Some(Kind::Foreign) if plugin.is_empty() => {
                         return Err("Einen Effekt wählen.".into());
                     }
@@ -558,8 +561,9 @@ impl Editor {
     /// Spitzen je Zug als Zehntel Dezibel, ab −60.
     pub(super) fn meters(&self) -> Value {
         let level = |peak: f32| (200. * f64::from(peak.max(1e-3)).log10()).round() as i64;
-        let peaks = self.desk.borrow().peaks().into_iter();
-        json!({"peaks": peaks.map(|p| p.map(level)).collect::<Vec<_>>()})
+        let desk = self.desk.borrow();
+        let peaks = desk.peaks().into_iter();
+        json!({"peaks": peaks.map(|p| p.map(level)).collect::<Vec<_>>(), "reductions": desk.reductions()})
     }
     pub(super) fn mix(&mut self, change: &Change) -> Result<()> {
         let mut list = strips(self.session.document())?;
@@ -871,6 +875,59 @@ mod tests {
     }
     /// MS-266: Zwei Effekte, einer überbrückt. Reihenfolge und Zustand
     /// bestimmen den Klang und überleben die Datei.
+    #[test]
+    fn limiter_on_the_sum_preserves_export_timing_and_bypass() {
+        let mut e = relay(&["flute"]);
+        let master = e.mixer().unwrap()["strips"].as_array().unwrap().len() - 1;
+        let render = |e: &Editor| {
+            let mut player = e.player(0, 1., None, true, Guests::default()).unwrap();
+            let mut data = vec![0.; player.remaining() as usize * 2];
+            for part in data.chunks_mut(256) {
+                player.render(part);
+            }
+            data
+        };
+        let dry = render(&e);
+        let add = |strip| json!({"op":"rack","strip":strip,"action":"add","kind":"limiter"});
+        assert!(
+            e.request(add(0).to_string().as_bytes())
+                .get("error")
+                .is_some()
+        );
+        ok(&mut e, add(master));
+        let set = |knob, value| json!({"op":"rack","strip":master,"action":"knob","place":0,"knob":knob,"value":value});
+        ok(&mut e, set(1, 0));
+        assert_eq!(render(&e), dry);
+        ok(&mut e, set(0, -240));
+        ok(&mut e, set(1, -60));
+        let limited = render(&e);
+        assert_eq!(limited.len(), dry.len());
+        assert_ne!(limited, dry);
+        assert!(limited.iter().all(|v| v.abs() <= 10_f32.powf(-0.3)));
+        let mut player = e.player(0, 1., None, false, Guests::default()).unwrap();
+        let mut live = vec![0.; player.remaining() as usize * 2];
+        for part in live.chunks_mut(256) {
+            player.render(part);
+        }
+        assert!(live.len() > limited.len());
+        assert_eq!(&live[live.len() - limited.len()..], limited);
+        assert!(e.meters()["reductions"][0].as_i64().unwrap() > 0);
+        assert_eq!(e.meters()["reductions"][0], 0);
+        let path = std::env::temp_dir().join(format!("velin-{}.velin", id().unwrap()));
+        ok(&mut e, json!({"op":"save","path":path}));
+        ok(
+            &mut e,
+            json!({"op":"rack","strip":master,"action":"bypass","place":0,"on":true}),
+        );
+        assert_eq!(render(&e), dry);
+        ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(render(&e), limited);
+        ok(&mut e, json!({"op":"redo"}));
+        assert_eq!(render(&e), dry);
+        ok(&mut e, json!({"op":"open","path":path}));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(render(&e), limited);
+    }
     #[test]
     fn a_rack_keeps_its_order_and_its_bypass() {
         let mut e = relay(&["flute", "oboe"]);

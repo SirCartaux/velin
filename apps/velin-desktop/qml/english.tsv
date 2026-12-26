@@ -228,6 +228,7 @@ Abgebrochen.	Cancelled.
 Abgehört   ·   ♩ = %1	Transcribed   ·   ♩ = %1
 Ablösen	Undock
 Abschnittsumbrüche	Section breaks
+Absenkung	Gain reduction
 Abstand	Spacing
 Abstand|Effekt	Time
 Abstrich	Down-bow
@@ -723,6 +724,7 @@ Der Klang bleibt. Die geschriebene Ansicht zeigt die gegriffenen Töne.	The soun
 Der Klang folgt der neuen Stimmung	The sound follows the new tuning
 Der Klang läuft von oben nach unten durch die Effekte und dann in den Regler.	The sound runs through the effects from top to bottom and then into the fader.
 Der Klang von %1 ist nicht berechenbar.	The sound of %1 cannot be determined.
+Der Limiter gehört auf die Summe.	The limiter belongs on the master bus.
 Der MEI-Datei fehlt die Besetzung.	The MEI file has no list of instruments.
 Der Name eines Stils hat 1 bis 60 Zeichen.	The name of a style has 1 to 60 characters.
 Der Ordner für Erweiterungen lässt sich nicht anlegen.	The folder for extensions cannot be created.
@@ -1875,6 +1877,7 @@ Liedtext für LilyPond kopiert.	Lyrics copied for LilyPond.
 Liedtext ohne Noten	Lyrics without notes
 Liedtext und Texte	Lyrics and texts
 Liedtext unter die Noten schreiben	Write lyrics under the notes
+Limiter	Limiter
 Linie	Line
 Linie mit Text über der Auswahl (/linie rit. … a tempo, /pfeil)	Line with text over the selection (/line rit. … a tempo, /arrow)
 Linien	Lines
@@ -1957,6 +1960,7 @@ Mischer in eigenem Fenster	Mixer in its own window
 Mischer mit Pegel, Panorama, Stumm und Solo (/mischer)	Mixer with levels, pan, mute and solo (/mixer)
 Mischer schließen (/mischer)	Close mixer (/mixer)
 Mischer — %1	Mixer — %1
+Mit /limiter öffnest du die Effekte der Summe. Füge den Limiter zuletzt ein und senke die Schwelle für mehr Lautheit.	Use /limiter to open the master effects. Add the limiter last and lower the threshold to increase loudness.
 Mit Dämpfer	Muted
 Mit Jazzklang spielen	Play with jazz tone
 Mit Musik	With music
@@ -2136,6 +2140,7 @@ Nächster Takt	Next measure
 Nächster Vorschlag (V)	Next suggestion (V)
 Ob das Bild mitläuft, am Rand springt oder stehen bleibt, wählst du im Menü der Wiedergabe.	The playback menu sets whether the view scrolls along, jumps at the edge or stays put.
 Oben auf Folgeseiten	Top of later pages
+Obergrenze	Ceiling
 Offen	Open
 Offen G	Open G
 Offen spielen	Play open
@@ -2258,6 +2263,7 @@ Prestissimo	Prestissimo
 Presto	Presto
 Prime	Unison
 Rimshot	Rimshot
+Schwelle senken macht lauter. Die Grenze gilt vor dem Summenregler.	Lower the threshold to increase loudness. Ceiling is before the master fader.
 Signalton	Beep
 Speichert …	Saving …
 Sticks	Sticks

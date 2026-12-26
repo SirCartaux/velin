@@ -358,6 +358,8 @@ pub struct Player {
     tuning: [f64; 12],
     /// Frames to ring out behind the music.
     tail: u64,
+    /// Master lookahead, in addition to the natural tail.
+    delay: u64,
     /// Beginning and end of notes longer than `ROLL`.
     long: Vec<(u64, u64)>,
 }
@@ -563,6 +565,7 @@ impl Player {
             line: timeline,
             home,
             round: 0,
+            delay: desk.master_delay(),
             light: Light::new(desk.lit()),
             desk,
             strips,
@@ -738,12 +741,25 @@ impl Player {
             ..Voice::default()
         }
     }
+    /// Remove the latency of the frozen master chain from an offline render.
+    /// Keep processing at the end so the last delayed sample is included.
+    pub fn align_export(&mut self) {
+        if self.frame == 0 && self.line.cycle.is_none() {
+            let mut left = self.delay;
+            let mut scratch = [0.; 2 * BLOCK];
+            while left > 0 {
+                let count = left.min(BLOCK as u64) as usize;
+                self.render(&mut scratch[..2 * count]);
+                left -= count as u64;
+            }
+        }
+    }
     /// Frames left, without end while looping.
     pub fn remaining(&self) -> u64 {
         if self.line.cycle.is_some() {
             return u64::MAX;
         }
-        (self.end + self.tail).saturating_sub(self.frame)
+        (self.end + self.tail + self.delay).saturating_sub(self.frame)
     }
     /// Start the next round. Sums of exact lengths keep long loops in time.
     fn rewind(&mut self, length: f64) {
@@ -839,7 +855,7 @@ impl Player {
             let out = &mut pairs[done..done + count];
             self.strips.mix(out, self.frame - count as u64);
             for (i, pair) in out.iter_mut().rev().enumerate() {
-                let left = self.end + self.tail - self.frame + i as u64 + 1;
+                let left = self.end + self.tail + self.delay - self.frame + i as u64 + 1;
                 if self.tail == 0 || left >= FADE {
                     break;
                 }

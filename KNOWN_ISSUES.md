@@ -2,6 +2,8 @@
 
 Stand: 2026-12-25. Je Anforderung steht der genaue Stand in `REQUIREMENTS.tsv`, Spalte „Einschränkung“.
 
+**Klangbibliothek und Summe (26.12.2026).** Klavier und Pianino verwenden dasselbe Pianino. Ein separat aufgenommener Flügel und weitere Dynamikschichten bei Harfe und Stabspielen fehlen. Die Limitergrenze gilt für Samples am Ausgang des Inserts. Spätere Effekte, ein angehobener Summenregler und rekonstruierte Zwischenwerte können darüber liegen. Der Vergleich mit L4 Modern umfasst einen dichten Ausschnitt. Bei hoher Verstärkung unterscheiden sich vor allem kurze Spitzen. Keine plattformübergreifende Geräteprüfung.
+
 **Instrumente und Klang.** Der Katalog enthält alle 646 Kennungen des Inventars in 615 Profilen. Abweichungen von der Referenz stehen in `crates/velin-instruments/proof.tsv`. Seltene Instrumente klingen mit dem ähnlichsten Klang von General MIDI. Die deutschen Namen hat niemand vom Fach gegengelesen.
 
 **Bearbeiten.** Wiederholungen, Klammern, Sprünge und Haltebögen lassen sich nicht als einzelnes Zeichen kopieren. Artikulationen lassen sich wählen, kopieren und löschen, aber nicht verschieben.

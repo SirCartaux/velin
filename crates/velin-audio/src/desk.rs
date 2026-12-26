@@ -159,6 +159,18 @@ impl Desk {
         }
         true
     }
+    fn master_rack(&self) -> &[Slot] {
+        self.racks
+            .get(self.gains.len().saturating_sub(1))
+            .map_or(&[], Vec::as_slice)
+    }
+    pub(crate) fn master_delay(&self) -> u64 {
+        self.master_rack().iter().map(Slot::delay).sum()
+    }
+    /// Größte Absenkung in Zehntel-dB je Summeneffekt seit der letzten Abfrage.
+    pub fn reductions(&self) -> Vec<i32> {
+        self.master_rack().iter().map(Slot::reduction).collect()
+    }
     /// Spitzen seit der letzten Abfrage.
     pub fn peaks(&self) -> Vec<[f32; 2]> {
         let take = |p: &Pair| [0, 1].map(|i| f32::from_bits(p[i].swap(0, Relaxed)));
@@ -178,6 +190,10 @@ struct Strip {
     peak: [f32; 2],
 }
 impl Strip {
+    fn limited(&self) -> f32 {
+        let last = self.rack.iter().rev().find(|unit| unit.active());
+        f32::from(u8::from(last.is_some_and(Unit::limiting)))
+    }
     /// Ein Frame hinter Regler und Panorama.
     fn take(&mut self, at: usize) -> [f32; 2] {
         if self.left > 0 {
@@ -207,6 +223,7 @@ pub(crate) struct Strips {
     room: Box<[[f32; 2]]>,
     /// Stellt einen Zug vor die anderen.
     stage: Option<Stage>,
+    limited: f32,
 }
 fn block() -> Box<[[f32; 2]]> {
     vec![[0.; 2]; BLOCK].into()
@@ -232,8 +249,10 @@ impl Strips {
                 peak: [0.; 2],
             }
         });
+        let list: Vec<_> = strips.collect();
         Self {
-            list: strips.collect(),
+            limited: list.last().map_or(0., Strip::limited),
+            list,
             hall: desk.sends.as_ref().map(|_| Box::new(Hall::new())),
             feed: block(),
             room: block(),
@@ -309,11 +328,34 @@ impl Strips {
         for unit in &mut master.rack {
             unit.render(&mut master.sum[..count], &mut self.room);
         }
+        // Kein zweites weiches Knie hinter dem letzten aktiven Limiter.
+        // Der Summenregler folgt gemäß W08. Über 0 dB bleibt der Geräteschutz.
+        let target = master.limited();
+        if self.limited == 0. && target == 0. {
+            for (at, out) in out.iter_mut().enumerate() {
+                *out = master.take(at).map(limit);
+            }
+            return;
+        }
         for (at, out) in out.iter_mut().enumerate() {
-            *out = master.take(at).map(limit);
+            let step = 1. / GLIDE as f32;
+            self.limited += (target - self.limited).clamp(-step, step);
+            *out = master.take(at).map(|x| {
+                let safe = x.clamp(-1., 1.);
+                if self.limited == 1. {
+                    return safe;
+                }
+                let soft = limit(x);
+                soft + self.limited * (safe - soft)
+            });
         }
     }
     pub fn store(&mut self, desk: &Desk) {
+        if let Some(master) = self.list.last_mut() {
+            for (unit, slot) in master.rack.iter_mut().zip(desk.master_rack()) {
+                unit.report(slot);
+            }
+        }
         for (strip, peaks) in self.list.iter_mut().zip(&desk.peaks) {
             for (own, shared) in strip.peak.iter_mut().zip(peaks) {
                 // Positive Zahlen ordnen sich wie ihre Bitmuster.

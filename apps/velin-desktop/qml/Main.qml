@@ -2000,6 +2000,7 @@ Window {
     function ahead() { if(mixerApart)requestActivate() }
     property var strips: []
     property var levels: []
+    property var reductions: []
     property var tuning: ({reference:4400,temperament:"equal",root:0,shift:0,preset:"",cents:Array(12).fill(0)})
     function loadMixer() {
         if(!mixerOpen && !tuningPanel.visible)return
@@ -2088,9 +2089,11 @@ Window {
         if(knob.unit===":1")return (value/10).toFixed(1).replace(".",qsTr(","))+" : 1"
         return value+" "+knob.unit
     }
-    function clearLevels() { levels=[] }
+    function clearLevels() { levels=[]; reductions=[] }
     function meter() {
-        const peaks=JSON.parse(velinBridge.request('{"op":"meters"}')).peaks || [], now=Date.now()
+        const result=JSON.parse(velinBridge.request('{"op":"meters"}'))
+        const peaks=result.peaks || [], now=Date.now()
+        reductions=result.reductions || []
         const back=0.18*Math.max(0,now-(meterTimer.last || now))
         meterTimer.last=now
         // Zehntel Dezibel: 18 dB je Sekunde Rücklauf, Spitzen stehen 1,5 s.
@@ -8152,6 +8155,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         if(velinBridge.language==="en")text=Acts.german(text)
         text=text.replace(/^\s*(übemarke|probenmarke)(?=\s+\S)/i,"marke")
         const input=text.trim().toLowerCase()
+        if(input==="limiter"){
+            commands.close()
+            mixerOpen=true
+            const master=strips.findIndex(strip=>strip.kind==="master")
+            if(master>=0)openRack(master)
+            return
+        }
         if(input==="mischer" || input==="mixer"){
             commands.close()
             root.mixerOpen=!root.mixerOpen
@@ -9059,7 +9069,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         readonly property var own: root.strips[root.rackStrip] || {name:""}
         parent: Overlay.overlay
         x: Math.round((parent.width-width)/2); y: Math.max(108,Math.round((parent.height-height)/2)-60)
-        width: 440; height: Math.min(parent.height-y-20,Math.max(200,rackList.contentHeight+132)); padding: 16
+        width: Math.min(parent.width-24,own.kind==="master" ? 536:440)
+        // Oberer Rand mindestens 108, unten 20. Die Höhe bestimmt y.
+        height: Math.min(parent.height-128,Math.max(200,rackList.contentHeight+132)); padding: 16
         focus: true; closePolicy: Popup.CloseOnEscape
         background: Rectangle { radius: 14; color: root.surface; border.color: root.separator }
         onClosed: area.forceActiveFocus()
@@ -9080,7 +9092,29 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     readonly property var insert: root.rack[index] || {kind:"",name:"",on:true,values:[]}
                     readonly property var knobs: (root.effects.find(e=>e.kind===insert.kind) || {knobs:[]}).knobs
                     objectName: "unit"+index
-                    width: ListView.view.width; height: 40+(knobs.length ? knobs.length*28+6:0); radius: 10
+                    readonly property bool limiter: insert.kind==="limiter"
+                    width: ListView.view.width; height: 40+(knobs.length ? knobs.length*28+6:0)+(limiter ? 52:0); radius: 10
+                    Item {
+                        visible: unit.limiter; width: parent.width; height: 52; y: 40+unit.knobs.length*28
+                        readonly property int cut: visible && unit.insert.on && root.playing && !root.paused ? (root.reductions[unit.index] || 0):0
+                        Text { x: 14; height: 28; text: qsTr("Absenkung"); color: root.muted; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
+                        Rectangle {
+                            x: 110; y: 11; width: parent.width-x-90; height: 6; radius: 3; color: root.separator
+                            Rectangle { anchors.right: parent.right; width: parent.width*Math.min(1,parent.parent.cut/240); height: parent.height; radius: 3; color: root.ink }
+                        }
+                        Text {
+                            objectName: "reduction"+unit.index
+                            anchors.right: parent.right; anchors.rightMargin: 14; height: 28
+                            text: root.knobText({unit:"dB"},-parent.cut)
+                            color: root.ink; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
+                            Accessible.name: qsTr("Absenkung")+" "+text
+                        }
+                        Text {
+                            x: 14; y: 30; width: parent.width-28; elide: Text.ElideRight
+                            text: qsTr("Schwelle senken macht lauter. Die Grenze gilt vor dem Summenregler.")
+                            color: root.muted; font.pixelSize: 11
+                        }
+                    }
                     color: root.dark ? "#363636":"#f0f0f0"
                     Tool { objectName: "power"+unit.index; x: 4; y: 4; width: 44; text: unit.insert.on ? qsTr("An"):qsTr("Aus"); chosen: unit.insert.on; hint: unit.insert.on ? qsTr("Überbrücken"):qsTr("Einschalten"); onClicked: root.changeRack("bypass",{place:unit.index,on:unit.insert.on}) }
                     Text { x: 58; height: 40; width: parent.width-x-(ends.width+8); text: qsTr(unit.insert.name); elide: Text.ElideRight; color: unit.insert.on ? root.ink:root.muted; font.pixelSize: 13; font.weight: Font.DemiBold; verticalAlignment: Text.AlignVCenter }
@@ -9117,7 +9151,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Row {
                 anchors.bottom: parent.bottom; spacing: 2; enabled: root.rack.length<16
                 Repeater {
-                    model: root.effects
+                    model: root.effects.filter(e=>e.kind!=="limiter" || rackDialog.own.kind==="master")
                     delegate: Tool { required property var modelData; objectName: "add-"+modelData.kind; text: "+ "+qsTr(modelData.name); hint: root.fill(qsTr("%1 anhängen"),qsTr(modelData.name)); onClicked: root.addEffect(modelData.kind) }
                 }
                 Tool { objectName: "add-plugin"; text: qsTr("+ Audio Unit …"); hint: qsTr("Installierten Effekt anhängen"); onClicked: root.chooseVoice(root.rackStrip,true) }

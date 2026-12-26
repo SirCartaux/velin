@@ -1,5 +1,6 @@
 //! Eigene Effekte der Kanalzüge. Speicher entsteht vor dem ersten Ton, neue
 //! Reglerwerte gleiten in kurzen Schritten.
+mod limiter;
 use super::RATE;
 use std::f64::consts::TAU;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
@@ -37,17 +38,19 @@ pub enum Kind {
     Equalizer,
     Compressor,
     Echo,
+    Limiter,
     /// Ein fremder Effekt ohne eigene Regler.
     Foreign,
 }
 impl Kind {
-    pub const OWN: [Self; 3] = [Self::Equalizer, Self::Compressor, Self::Echo];
+    pub const OWN: [Self; 4] = [Self::Equalizer, Self::Compressor, Self::Echo, Self::Limiter];
     #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Self::Equalizer => "equalizer",
             Self::Compressor => "compressor",
             Self::Echo => "echo",
+            Self::Limiter => "limiter",
             Self::Foreign => "plugin",
         }
     }
@@ -57,6 +60,7 @@ impl Kind {
             Self::Equalizer => "Equalizer",
             Self::Compressor => "Kompressor",
             Self::Echo => "Echo",
+            Self::Limiter => "Limiter",
             Self::Foreign => "Audio Unit",
         }
     }
@@ -74,6 +78,11 @@ impl Kind {
             knob("Rücklauf", "ms", 20, 1000, 150),
             knob("Aufholen", "dB", 0, 240, 0),
         ];
+        const LIMITER: [Knob; 3] = [
+            knob("Schwelle", "dB", -300, 0, 0),
+            knob("Obergrenze", "dB", -300, 0, -10),
+            knob("Rücklauf", "%", 10, 1000, 100),
+        ];
         const ECHO: [Knob; 3] = [
             knob("Abstand", "ms", 20, LONGEST, 375),
             knob("Wiederholung", "%", 0, 90, 35),
@@ -83,6 +92,7 @@ impl Kind {
             Self::Equalizer => &EQUALIZER,
             Self::Compressor => &COMPRESSOR,
             Self::Echo => &ECHO,
+            Self::Limiter => &LIMITER,
             Self::Foreign => &[],
         }
     }
@@ -94,6 +104,7 @@ pub struct Slot {
     pub kind: Kind,
     on: AtomicBool,
     values: [AtomicI32; KNOBS],
+    reduction: AtomicI32,
 }
 impl Slot {
     /// Fehlende Werte stehen auf ihrer Vorgabe, zu große am Anschlag.
@@ -103,6 +114,7 @@ impl Slot {
             kind,
             on: AtomicBool::new(on),
             values: Default::default(),
+            reduction: AtomicI32::new(0),
         };
         slot.set(on, values);
         slot
@@ -113,6 +125,16 @@ impl Slot {
             let value = values.get(i).copied().unwrap_or(knob.home);
             self.values[i].store(value.clamp(knob.least, knob.most), Relaxed);
         }
+    }
+    pub(crate) fn delay(&self) -> u64 {
+        if self.kind == Kind::Limiter && self.on.load(Relaxed) {
+            limiter::DELAY as u64
+        } else {
+            0
+        }
+    }
+    pub(crate) fn reduction(&self) -> i32 {
+        self.reduction.swap(0, Relaxed)
     }
     fn read(&self) -> [f32; KNOBS] {
         [0, 1, 2, 3].map(|i| self.values[i].load(Relaxed) as f32)
@@ -209,6 +231,7 @@ enum Work {
     Equalizer([Band; 3]),
     /// Aktuelle Absenkung in Dezibel.
     Compressor(f32),
+    Limiter(limiter::Limiter),
     Echo {
         data: Box<[[f32; 2]]>,
         at: usize,
@@ -234,6 +257,7 @@ impl Unit {
         let work = match slot.kind {
             Kind::Equalizer => Work::Equalizer([Band::default(); 3]),
             Kind::Compressor => Work::Compressor(0.),
+            Kind::Limiter => Work::Limiter(Default::default()),
             Kind::Echo => Work::Echo {
                 data: vec![[0.; 2]; LONGEST as usize * RATE as usize / 1000 + 2].into(),
                 at: 0,
@@ -256,6 +280,21 @@ impl Unit {
         self.goal = slot.read();
         self.on = slot.on.load(Relaxed);
     }
+    pub(crate) fn active(&self) -> bool {
+        self.on || self.share > 0.
+    }
+    pub(crate) fn limiting(&self) -> bool {
+        self.on && matches!(self.work, Work::Limiter(_))
+    }
+    pub(crate) fn report(&mut self, slot: &Slot) {
+        if let Work::Limiter(unit) = &mut self.work {
+            let peak = std::mem::take(&mut unit.reduction);
+            if self.on && peak > 1. {
+                slot.reduction
+                    .fetch_max((200. * peak.log10()).round() as i32, Relaxed);
+            }
+        }
+    }
     fn tune(&mut self) {
         if let Work::Equalizer(bands) = &mut self.work {
             let [low, middle, place, high] = self.now;
@@ -269,6 +308,7 @@ impl Unit {
         match &mut self.work {
             Work::Equalizer(bands) => bands.iter_mut().for_each(|b| b.past = [[0.; 2]; 2]),
             Work::Compressor(cut) => *cut = 0.,
+            Work::Limiter(unit) => *unit = Default::default(),
             Work::Echo { data, gap, .. } => {
                 data.fill([0.; 2]);
                 *gap = frames(self.goal[0]);
@@ -332,6 +372,7 @@ impl Unit {
                     }
                 }
             }
+            Work::Limiter(unit) => unit.render(sound, self.now),
             Work::Compressor(cut) => {
                 let [threshold, ratio, back, more] = self.now;
                 let pace = |ms: f32| 1. - (-1000. / (ms * RATE as f32)).exp();
