@@ -9574,8 +9574,11 @@ void QtBridgeIntegrationTest::staysInPlaceBetweenParts() {
     const QPointF from(real(area, "contentX"), real(area, "contentY"));
     for (int k = 0; k < 5; ++k) {
         QTest::keyClick(window, Qt::Key_Tab);
+        // Das neue Blatt ist mit dem Tastendruck da, ohne auf ein Bild zu warten.
+        QVERIFY(!window->property("awaited").value<QJSValue>().isCallable());
+        QVERIFY(real(sheet, "snap") < 1);
+        QTRY_COMPARE(real(sheet, "snap"), 1.);
         if (k == 1) {
-            QTest::qWait(120);
             bench.shoot(QStringLiteral("crossing"));
         }
         QVERIFY(rests());
@@ -9783,9 +9786,16 @@ void QtBridgeIntegrationTest::peeksPanels() {
         QTest::mouseMove(window, QPoint(600, y));
         QTest::qWait(50);
         QVERIFY(!bench.item(name));
-        // Kurz hervor und wieder weg, das Blatt weicht nicht.
+        // Kurz hervor und wieder weg, das Blatt weicht nicht. Solange der
+        // Streifen gleitet, entsteht die Leiste dahinter noch nicht.
+        const auto* panel = window->findChild<QQuickItem*>(
+            left ? QStringLiteral("palettePanel") : QStringLiteral("propertiesPanel"));
+        QVERIFY(panel);
         QTest::mouseMove(window, QPoint(edge, y));
-        QTRY_VERIFY(out());
+        bool early = false;
+        QTRY_VERIFY((early = early || (!out() && panel->isVisible()), out()));
+        QVERIFY(!early);
+        QTRY_VERIFY(panel->isVisible());
         QTest::qWait(200);
         bench.shoot(left ? QStringLiteral("lip-left") : QStringLiteral("lip-right"));
         QCOMPARE(area->width(), wide);
