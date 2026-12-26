@@ -9126,17 +9126,17 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     readonly property bool limiter: insert.kind==="limiter"
                     width: ListView.view.width; height: 40+(knobs.length ? knobs.length*28+6:0)+(limiter ? 52:0); radius: 10
                     Item {
-                        visible: unit.limiter; width: parent.width; height: 52; y: 40+unit.knobs.length*28
+                        id: reductionRow; visible: unit.limiter; width: parent.width; height: 52; y: 40+unit.knobs.length*28
                         readonly property int cut: visible && unit.insert.on && root.playing && !root.paused ? (root.reductions[unit.index] || 0):0
                         Text { x: 14; height: 28; text: qsTr("Absenkung"); color: root.muted; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter }
                         Rectangle {
                             x: 110; y: 11; width: parent.width-x-90; height: 6; radius: 3; color: root.separator
-                            Rectangle { anchors.right: parent.right; width: parent.width*Math.min(1,parent.parent.cut/240); height: parent.height; radius: 3; color: root.ink }
+                            Rectangle { anchors.right: parent.right; width: parent.width*Math.min(1,reductionRow.cut/240); height: parent.height; radius: 3; color: root.ink }
                         }
                         Text {
                             objectName: "reduction"+unit.index
                             anchors.right: parent.right; anchors.rightMargin: 14; height: 28
-                            text: root.knobText({unit:"dB"},-parent.cut)
+                            text: root.knobText({unit:"dB"},-reductionRow.cut)
                             color: root.ink; font.pixelSize: 12; verticalAlignment: Text.AlignVCenter
                             Accessible.name: qsTr("Absenkung")+" "+text
                         }

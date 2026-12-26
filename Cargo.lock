@@ -318,11 +318,11 @@ dependencies = [
 
 [[package]]
 name = "velin-accessibility"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "velin-audio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lewton",
  "velin-playback",
@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "velin-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "velin-model",
  "velin-testkit",
@@ -339,11 +339,11 @@ dependencies = [
 
 [[package]]
 name = "velin-cli"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "velin-command"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "velin-document",
@@ -354,22 +354,22 @@ dependencies = [
 
 [[package]]
 name = "velin-document"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "velin-model",
 ]
 
 [[package]]
 name = "velin-extensions"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "velin-external"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "velin-format"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "flate2",
  "serde",
@@ -384,22 +384,22 @@ dependencies = [
 
 [[package]]
 name = "velin-instruments"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "velin-layout"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "velin-midi"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "velin-model"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "getrandom",
  "serde",
@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "velin-notation"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "velin-model",
  "velin-time",
@@ -417,7 +417,7 @@ dependencies = [
 
 [[package]]
 name = "velin-playback"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "velin-instruments",
  "velin-model",
@@ -428,11 +428,11 @@ dependencies = [
 
 [[package]]
 name = "velin-render"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "velin-session"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "velin-command",
  "velin-document",
@@ -443,7 +443,7 @@ dependencies = [
 
 [[package]]
 name = "velin-testkit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "velin-time"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "velin-tuning"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "velin-instruments",
  "velin-model",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "velin-ui-bridge"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",

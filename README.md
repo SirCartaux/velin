@@ -60,7 +60,7 @@ More than 600 instruments with ranges, clefs and transpositions, searchable in G
 
 ### Sounds that come with the app
 
-Freely licensed recordings cover solo and section strings, woodwinds, brass, saxophones and guitars. This branch adds upright piano, harp, marimba, xylophone and glockenspiel. The player follows slurs, hairpins, pizzicato, tremolo and mutes. The mixer adds effects, SoundFonts and Audio Units.
+Solo and section strings, woodwinds, brass, saxophones, guitars, upright piano, harp, marimba, xylophone and glockenspiel, built from freely licensed recordings. Slurs, hairpins, pizzicato, tremolo and mutes are played, not just printed. The mixer adds effects, a master limiter, SoundFonts and Audio Units.
 
 </td>
 <td width="50%"><img src="docs/images/mixer.png" alt="Mixer below the score"></td>
@@ -87,11 +87,11 @@ After opening a foreign file, a short report names anything that could not be ca
 
 ## Install
 
-1. Download **`Velin-0.1.0-macos-arm64.zip`** from the [latest release](https://github.com/SirCartaux/velin/releases/latest) and unzip it.
+1. Download **`Velin-0.2.0-macos-arm64.zip`** from the [latest release](https://github.com/SirCartaux/velin/releases/latest) and unzip it.
 2. Move **Vélin.app** to *Applications* and open it.
 3. The app is not notarised by Apple yet, so macOS blocks the first start. Allow it under *System Settings → Privacy & Security → Open Anyway*.
 
-Needs macOS 14 or later on Apple Silicon. The download is large, about 860 MB, because the recordings are included. The interface speaks German and English, switch under *Voreinstellungen → Sprache*.
+Needs macOS 14 or later on Apple Silicon. The download is large, about 880 MB, because the recordings are included. The interface speaks German and English, switch under *Voreinstellungen → Sprache*.
 
 ## A minute at the keyboard
 
@@ -157,7 +157,7 @@ The core is a Rust workspace of 20 crates that also runs without a window. Music
 
 ## Status
 
-Version 0.1.0 is the first public release and still early. Keep copies of important work.
+Version 0.2.0 is still early. Keep copies of important work.
 
 - macOS on Apple Silicon only. Windows, Linux and VST3 are planned, not started.
 - Choir, bass guitar and most percussion still use the sound bank built into macOS. Piano and upright piano share a sampled upright. The twelve-string guitar uses paired steel-string recordings.

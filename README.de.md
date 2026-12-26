@@ -6,7 +6,7 @@
 
 **Notensatz, der dir nicht im Weg steht.**
 
-Ein schneller, nativer Noteneditor mit eigenen Streichern, Bläsern und Gitarren.<br>
+Ein schneller, nativer Noteneditor mit eigenen Streichern, Bläsern, Gitarren, Klavier, Harfe und Stabspielen.<br>
 Offline, ohne Konto, ohne Telemetrie. Frei und quelloffen.
 
 [![Release](https://img.shields.io/github/v/release/SirCartaux/velin?style=flat-square&color=54b6ff&label=release)](https://github.com/SirCartaux/velin/releases/latest)
@@ -60,7 +60,7 @@ Arrangieren besteht aus vielen kleinen Entscheidungen, und der Editor soll dabei
 
 ### Klang ist dabei
 
-Streicher solistisch und als Gruppe, Holz, Blech, Saxophone und Gitarren, gebaut aus frei lizenzierten Aufnahmen. Bögen, Gabeln, Pizzicato, Tremolo und Dämpfer werden gespielt und nicht nur gedruckt. Der Mischer nimmt Effekte, SoundFonts und Audio Units auf.
+Streicher solistisch und als Gruppe, Holz, Blech, Saxophone, Gitarren, Pianino, Harfe, Marimba, Xylofon und Glockenspiel, gebaut aus frei lizenzierten Aufnahmen. Bögen, Gabeln, Pizzicato, Tremolo und Dämpfer werden gespielt und nicht nur gedruckt. Der Mischer nimmt Effekte, einen Limiter für die Summe, SoundFonts und Audio Units auf.
 
 </td>
 <td width="50%"><img src="docs/images/mixer.png" alt="Mischer unter der Partitur"></td>
@@ -87,11 +87,11 @@ Nach dem Öffnen einer fremden Datei nennt ein kurzer Bericht, was nicht überno
 
 ## Installieren
 
-1. **`Velin-0.1.0-macos-arm64.zip`** aus dem [neuesten Release](https://github.com/SirCartaux/velin/releases/latest) laden und entpacken.
+1. **`Velin-0.2.0-macos-arm64.zip`** aus dem [neuesten Release](https://github.com/SirCartaux/velin/releases/latest) laden und entpacken.
 2. **Vélin.app** nach *Programme* ziehen und öffnen.
 3. Die App ist noch nicht von Apple beglaubigt, deshalb blockiert macOS den ersten Start. Unter *Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen* freigeben.
 
-Nötig ist macOS 14 oder neuer auf Apple Silicon. Der Download ist mit rund 860 MB groß, weil die Aufnahmen dabei sind.
+Nötig ist macOS 14 oder neuer auf Apple Silicon. Der Download ist mit rund 880 MB groß, weil die Aufnahmen dabei sind.
 
 ## Eine Minute an der Tastatur
 
@@ -133,10 +133,10 @@ Der Kern ist ein Rust-Workspace aus 20 Crates und läuft auch ohne Fenster, die 
 
 ## Stand
 
-Version 0.1.0 ist die erste öffentliche Fassung und noch früh. Von wichtigen Arbeiten lieber Kopien behalten.
+Version 0.2.0 ist noch früh. Von wichtigen Arbeiten lieber Kopien behalten.
 
 - Nur macOS auf Apple Silicon. Windows, Linux und VST3 sind geplant, aber nicht begonnen.
-- Klavier, Harfe, Schlagwerk, Chor und E-Bass nutzen noch die Klangbank von macOS.
+- Chor, E-Bass und das meiste Schlagwerk nutzen noch die Klangbank von macOS. Klavier und Pianino teilen sich ein aufgenommenes Pianino.
 - Die englische Oberfläche hat noch niemand mit Englisch als Muttersprache gelesen.
 - Bekannte Lücken stehen in [KNOWN_ISSUES.md](KNOWN_ISSUES.md), jede Anforderung mit ihrem Test in [REQUIREMENTS.tsv](REQUIREMENTS.tsv).
 
