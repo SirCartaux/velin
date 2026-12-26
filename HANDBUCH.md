@@ -24,7 +24,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | M | Probenmarke am Taktanfang setzen oder entfernen, Buchstaben ordnen sich selbst |
 | `/akkorde hören`, `/akkorde stumm`, `/akkorde ausschreiben` | Akkordsymbole als Begleitung oder als Noten |
 | `/wiederholung`, `/wiederholung 3`, `/klammer 1 3` | Gewählte Takte wiederholen oder als Klammer für Durchläufe setzen, auch im Menü „Takte“ |
-| `/pause teilen` | Mehrtaktpause im Auszug vor dem gewählten Takt teilen oder wieder verbinden, ein Doppelklick zeigt ihre Takte. Texte und Textlinien über leeren Takten trennen sie nicht. |
+| `/pause teilen` | Mehrtaktpause im Auszug vor dem gewählten Takt teilen oder wieder verbinden, ein Doppelklick zeigt ihre Takte. Texte, Textlinien, Dynamik und Gabeln an leeren Takten trennen sie nicht. Der Balken reicht bis an den Taktrand. |
 | `/mischer` | Pegel, Panorama, Stumm und Solo je Instrument, Metronom und Summe, Doppelklick setzt einen Regler zurück |
 | `/schlüssel bass`, `/schlüssel alt`, `/schlüssel violin 8 tiefer` | Schlüssel der Zeile ab dem gewählten Takt, auch im Menü „Takte“ |
 | `/schleife`, `/klick`, `/vorzählen 2` | Auswahl oder Stück wiederholen, Metronom, Takte vorzählen, auch im Tempomenü |
@@ -152,7 +152,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/handsatz R L`, `/wirbel`, `/diddle` | Handsatz über die Auswahl, ungemessener Wirbel und Doppelschläge. |
 | `/zupfen p i m`, `/saite 3` | Zupfhand und Saitennummer, unabhängig vom Fingersatz. |
 | `/pedale`, `/pedale fis b`, `/pedale text`, `/pedale diagramm` | Harfenpedale aus der Tonart oder nach Angabe, als Diagramm oder Text. |
-| Rechtsklick auf freien Raum der Seite → „Layout bearbeiten …“, `/layout` oder „Seite ▴“ | Leiste neben dem Blatt für die Partitur oder eine Stimme, oben umschaltbar: Notengröße, Notenabstand, Takte je Zeile, Abstände, Ränder, Blattmaße. |
+| Rechtsklick auf freien Raum der Seite → „Layout bearbeiten …“, `/layout` oder „Seite ▴“ | Leiste neben dem Blatt für die Partitur oder eine Stimme, oben umschaltbar: Notengröße, Notenabstand, Takte je Zeile, Abstände, Ränder, Blattmaße. Ohne eigene Werte passt eine Zeile so viele Takte, wie die Noten erlauben, und eine fast volle Seite schließt unten ab. |
 | Dort auf einen Wert klicken | Zahl eintippen, auch mit Komma wie `87,5`, Enter übernimmt. ↑ und ↓ ändern um 1, mit ⇧ um 0,1. Ränder gehen bis 0 mm, „Unter der letzten Zeile“ gibt den Raum am Seitenende frei. |
 | Dort „Eine Seite weniger“ oder „Auf höchstens …“, auch `/seite sparen` oder `/seiten sparen 2` | Rückt Noten und Zeilen nur so weit zusammen wie nötig. Die Noten werden erst kleiner, wenn das nicht reicht. |
 | Dort „Takte verteilen“ → „gleichmäßig“ | Kein einzelner Takt bleibt in der letzten Zeile übrig. |

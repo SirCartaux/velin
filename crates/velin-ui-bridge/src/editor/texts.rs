@@ -444,7 +444,9 @@ mod tests {
         };
         let (p, dolce) = (find(&state, "dynamic"), find(&state, "expression"));
         assert_eq!(p["y"], dolce["y"]);
-        assert!(dolce["x"].as_f64().unwrap() > 200.);
+        // Der Ausdruck steht rechts neben der Dynamik am ersten Einsatz.
+        let first = state["bars"][0]["origin"].as_f64().unwrap();
+        assert!(dolce["x"].as_f64().unwrap() > first + velin_layout::SPACE);
         let state = put(&mut e, "expression", 0, 0, "cantabile");
         assert_eq!(find(&state, "dynamic")["value"], "p");
         assert_eq!(find(&state, "expression")["value"], "cantabile");

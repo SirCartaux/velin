@@ -90,9 +90,9 @@ pub(super) fn gather(
         let last = grid.locate(end - 1)?.0;
         let starts = slot == grid.bounds()[bar];
         match mark["kind"].as_str().unwrap_or("") {
-            // Worte und freie Linien ändern nichts an der Stille und stehen
-            // über dem Block.
-            "text" | "score" | "expression" | "switch" | "line" => {}
+            // Worte, Dynamik und freie Linien ändern nichts an der Stille und
+            // stehen am Block.
+            "dynamic" | "hairpin" | "text" | "score" | "expression" | "switch" | "line" => {}
             "mark" | "tempo" | "segno" | "coda" | "place" if starts => edge[bar] = true,
             "volta" => (edge[bar], edge[last + 1]) = (true, true),
             "gradual" => {
@@ -174,7 +174,7 @@ mod tests {
         assert_eq!(blocks(&before), [6, 1]);
         let shape = &before["bars"][0]["gathered"];
         let (from, to) = (shape[1].as_f64().unwrap(), shape[2].as_f64().unwrap());
-        assert!((to - from - 6.6 * velin_layout::SPACE).abs() < 1e-6);
+        assert!((to - from - 6. * velin_layout::SPACE) > 0.);
         // Der Block teilt sich seine Breite, damit Klick und Marke stimmen.
         let bars = before["bars"].as_array().unwrap();
         for pair in bars.windows(2) {
@@ -257,7 +257,7 @@ mod tests {
             &mut e,
             json!({"op":"expression","staff":0,"slot":9*BAR,"text":"mf"}),
         );
-        assert_eq!(blocks(&state(&mut e)), [3, 2, 2, 2, 1, 2, 1]);
+        assert_eq!(blocks(&state(&mut e)), [3, 2, 2, 5, 1]);
     }
     /// Worte stehen über dem Block, ohne ihn zu teilen oder sich zu verdecken.
     #[test]
@@ -299,7 +299,7 @@ mod tests {
         seen.sort_by(|a, b| a.0.total_cmp(&b.0));
         for pair in seen.windows(2) {
             let apart = (pair[1].1 - pair[0].1).abs();
-            assert!(apart > 10. || pair[1].0 - pair[0].0 > 200., "{seen:?}");
+            assert!(apart > 10. || pair[1].0 - pair[0].0 > 140., "{seen:?}");
         }
     }
 }

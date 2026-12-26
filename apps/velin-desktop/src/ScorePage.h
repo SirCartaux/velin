@@ -97,7 +97,7 @@ class ScorePage final : public QQuickPaintedItem {
     void stretch();
     void rebuildHalo();
     /// Die Ausgabe lässt das Papier frei oder unsichtbare Noten weg.
-    enum class Target { Screen, Print, Image };
+    enum class Target { Screen, Print, Image, Pdf };
     void draw(QPainter& painter, qreal scale, bool dark, int page,
               Target target = Target::Print) const;
     /// Ein benannter Teil der Seite mit seiner endgültigen Lage.

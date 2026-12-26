@@ -992,6 +992,7 @@ mod tests {
     #[test]
     fn slur_crosses_the_system_and_connects() {
         let mut e = piece(&[(15 * Q, 0, -2), (16 * Q, 1, -2), (17 * Q, 2, -2)]);
+        ok(&mut e, &json!({"op":"paging","bars":4}));
         let state = say(&mut e, 15 * Q, Some(17 * Q), "bogen");
         let marks = state["marks"].as_array().unwrap();
         assert_eq!(marks.len(), 1);

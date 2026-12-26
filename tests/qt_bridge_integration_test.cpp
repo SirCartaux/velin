@@ -101,6 +101,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void initTestCase();
     void pianoEditor();
     void pianoExample();
+    void printsSharpNotes();
     void transposeWithPreview();
     void recoversUnsavedMusic();
     void movesAndCutsNotes();
@@ -335,7 +336,7 @@ void QtBridgeIntegrationTest::pianoEditor() {
                                           QStringLiteral("-create.png")));
     }
     QTest::keyClick(window, Qt::Key_Return);
-    QTRY_COMPARE(window->property("pages").toInt(), 16);
+    QTRY_COMPARE(window->property("pages").toInt(), 6);
     QCOMPARE(window->property("stateData").value<QJSValue>().property("end").toInt(), 1536 * E);
     QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(32, 26));
     QTRY_VERIFY(search->property("activeFocus").toBool());
@@ -534,6 +535,9 @@ void QtBridgeIntegrationTest::pianoEditor() {
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(!query->property("activeFocus").toBool());
     }
+    // Vier Zeilen zu vier Takten, damit Takt 17 die zweite Seite beginnt.
+    QMetaObject::invokeMethod(
+        window, "send", Q_ARG(QVariant, QVariantMap({{"op", "paging"}, {"bars", 4}, {"rows", 4}})));
     QCOMPARE(window->property("pages").toInt(), 2);
     QCOMPARE(window->property("slot").toInt(), 127 * E);
     QTest::keyClick(window, Qt::Key_PageUp);
@@ -871,6 +875,8 @@ void QtBridgeIntegrationTest::writesFineRhythm() {
         QCOMPARE(window->property("slot").toInt(), slot);
     }
     // Dichte Takte brechen früher um, alle bleiben erreichbar.
+    QMetaObject::invokeMethod(window, "send",
+                              Q_ARG(QVariant, QVariantMap({{"op", "paging"}, {"bars", 2}})));
     window->setProperty("slot", 0);
     window->setProperty("rangeEnd", 36 * U);
     QTest::keySequence(window, QKeySequence(QKeySequence::Copy));
@@ -880,12 +886,12 @@ void QtBridgeIntegrationTest::writesFineRhythm() {
     }
     QCOMPARE(window->property("warning").toString(), QString());
     const auto systems = window->property("systems").value<QJSValue>();
-    QVERIFY(systems.property(QStringLiteral("length")).toInt() > 4);
+    QVERIFY(systems.property(QStringLiteral("length")).toInt() > 6);
     QCOMPARE(window->property("pages").toInt(), 2);
     QTest::keyClick(window, Qt::Key_PageDown);
     const auto bars =
         window->property("stateData").value<QJSValue>().property(QStringLiteral("bars"));
-    const auto lead = systems.property(4).toUInt();
+    const auto lead = systems.property(6).toUInt();
     QCOMPARE(window->property("slot").toInt(),
              bars.property(lead).property(QStringLiteral("start")).toInt());
     QTest::keyClick(window, Qt::Key_PageUp);
@@ -1829,7 +1835,7 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
         QCOMPARE(pitch(0), before - 1);
         QVERIFY(window->property("writing").toBool());
         QCOMPARE(window->property("slot").toInt(), 96 * U);
-        for (int i = 0; i < 30; ++i)
+        for (int i = 0; i < 60; ++i)
             QTest::keyClick(window, Qt::Key_C + i % 4);
         QTest::keyClick(window, Qt::Key_Escape);
         // Fortlaufend steht alles in einer Zeile, die Seiten kommen zurück.
@@ -1842,7 +1848,7 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
         QCOMPARE(rows(), 1);
         auto* sheet = window->findChild<QQuickItem*>(QStringLiteral("sheet"));
         auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
-        QVERIFY(sheet && area && sheet->width() > 2 * area->width());
+        QVERIFY(sheet && area && sheet->width() > 1.5 * area->width());
         if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
             QTest::qWait(250);
             window->grabWindow().save(qEnvironmentVariable("VELIN_PREVIEW") + "-flow.png");
@@ -2511,6 +2517,7 @@ void QtBridgeIntegrationTest::hidesSilentStaves() {
     VelinBridge bridge;
     bridge.request(QStringLiteral(
         R"({"op":"create","count":12,"meter":"4/4","title":"Leere Zeilen","ensemble":["flute","violin","piano","violoncello"]})"));
+    bridge.request(QStringLiteral(R"({"op":"paging","bars":4})"));
     const auto put = [&](int staff, int bar, int pitch) {
         bridge.request(
             QStringLiteral(R"({"op":"insert","staff":%1,"slot":%2,"pitch":%3,"length":0})")
@@ -3111,26 +3118,26 @@ void QtBridgeIntegrationTest::arrangesThePage() {
         return result.join(QLatin1Char(' '));
     };
     const auto usual = rows();
-    QCOMPARE(usual, QStringLiteral("0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3"));
+    QCOMPARE(usual, QStringLiteral("0 0 0 0 0 0 1 1 1 1 1 1 2 2 2 2"));
     window->setProperty("slot", 2 * 192 * U);
     command("umbruch");
-    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4"));
+    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 1 1 2 2 2 2 2 2 3 3"));
     photo("-breaks.png");
     // Den letzten Takt der Zeile nach unten und wieder nach oben schieben.
     const auto shift = [&](bool down) {
         QVERIFY(QMetaObject::invokeMethod(window, "shiftBar", Q_ARG(QVariant, down)));
     };
-    window->setProperty("slot", 5 * 192 * U);
+    window->setProperty("slot", 7 * 192 * U);
     shift(true);
-    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 2 2 2 2 3 3 3 3 4 4 4"));
+    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 1 2 2 2 2 2 2 3 3 3"));
     shift(false);
-    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4"));
+    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 1 1 2 2 2 2 2 2 3 3"));
     // Festgehaltene Zeilen überstehen größere Noten.
     command("zeilen festhalten");
     command("notengröße 115");
-    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4"));
+    QCOMPARE(rows(), QStringLiteral("0 0 1 1 1 1 1 1 2 2 2 2 2 2 3 3"));
     command("umbrüche freigeben");
-    QCOMPARE(rows().section(QLatin1Char(' '), 0, 4), QStringLiteral("0 0 0 1 1"));
+    QCOMPARE(rows().section(QLatin1Char(' '), 0, 5), QStringLiteral("0 0 0 0 0 1"));
     // Querformat: Zeichnung, Klickziel und Ausgabe folgen dem Blatt.
     command("notengröße 100");
     QCOMPARE(rows(), usual);
@@ -4843,11 +4850,11 @@ void QtBridgeIntegrationTest::arrangesPagesAndZoom() {
                                   Q_ARG(QVariant, QVariantMap({{"op", "state"}})));
     };
     bench.send({{"op", "create"},
-                {"count", 48},
+                {"count", 140},
                 {"meter", "4/4"},
                 {"title", "Seiten"},
                 {"ensemble", QJsonArray({"violin", "violoncello"})}});
-    for (int i = 0; i < 48; ++i)
+    for (int i = 0; i < 140; ++i)
         bench.send(
             {{"op", "insert"}, {"staff", 0}, {"slot", i * 8 * E}, {"pitch", i % 7}, {"length", 0}});
     bench.send(
@@ -4866,7 +4873,7 @@ void QtBridgeIntegrationTest::arrangesPagesAndZoom() {
     };
     const auto printed = rows();
     // MS-010: Gewählt bleibt gewählt, die Umbrüche bleiben, ein Klick trifft.
-    const int late = 46 * 8 * E;
+    const int late = 138 * 8 * E;
     window->setProperty("slot", late);
     const auto across = sheet->width();
     const auto spot = [&](int slot) {
@@ -6360,6 +6367,7 @@ void QtBridgeIntegrationTest::jumpsInThePageOverview() {
     QVERIFY(bench.open());
     auto* window = bench.window;
     bench.send({{"op", "create"}, {"count", 120}, {"meter", "4/4"}, {"title", "Lang"}});
+    bench.send({{"op", "paging"}, {"bars", 4}});
     for (int i = 0; i < 120; ++i)
         bench.send(
             {{"op", "insert"}, {"staff", 0}, {"slot", 8 * i * E}, {"pitch", i % 7}, {"length", 0}});
@@ -6520,6 +6528,7 @@ void QtBridgeIntegrationTest::pausesFollowsAndRestarts() {
     QVERIFY(bench.open());
     auto* window = bench.window;
     bench.send({{"op", "create"}, {"count", 40}, {"meter", "4/4"}, {"title", "Lauf"}});
+    bench.send({{"op", "paging"}, {"bars", 4}});
     for (int i = 0; i < 160; ++i)
         bench.send({{"op", "insert"},
                     {"staff", 0},
@@ -9455,12 +9464,12 @@ void QtBridgeIntegrationTest::laysOutEveryPart() {
     auto* window = bench.window;
     window->resize(1440, 900);
     bench.send({{"op", "create"},
-                {"count", 41},
+                {"count", 71},
                 {"meter", "4/4"},
                 {"title", "Layout"},
                 {"ensemble", QJsonArray{"flute", "violoncello"}}});
     QJsonArray notes;
-    for (int k = 0; k < 41 * 8; ++k)
+    for (int k = 0; k < 71 * 8; ++k)
         notes.append(QJsonObject{
             {"op", "insert"}, {"staff", 0}, {"slot", k * 2520}, {"pitch", k % 7}, {"length", -3}});
     bench.send({{"op", "each"}, {"list", notes}});
@@ -10666,11 +10675,12 @@ void QtBridgeIntegrationTest::movesBarlines() {
     const auto before = right(0);
     const auto after = right(1);
     const auto line = middleLine(bench, 0);
-    carry(bench, spotOf(bench, before, line), spotOf(bench, before + 40, line));
+    carry(bench, spotOf(bench, before, line), spotOf(bench, before + 20, line));
     bench.shoot(QStringLiteral("carried"));
-    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, spotOf(bench, before + 40, line));
-    QVERIFY2(std::abs(right(0) - before - 40) < 5, qPrintable(QString::number(right(0) - before)));
-    QVERIFY(std::abs(right(1) - after) < 1);
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, spotOf(bench, before + 20, line));
+    QVERIFY2(std::abs(right(0) - before - 20) < 5, qPrintable(QString::number(right(0) - before)));
+    // Der enge Takt behält am Ende seinen Rand, der Rest der Zeile bleibt fast stehen.
+    QVERIFY2(std::abs(right(1) - after) < 3, qPrintable(QString::number(right(1) - after)));
     bench.shoot(QStringLiteral("moved"));
     // Pfeiltasten rücken ihn weiter, Löschen stellt die übliche Lage her.
     const auto moved = right(0);
@@ -11720,6 +11730,8 @@ void QtBridgeIntegrationTest::editsEverythingChosen() {
                         {"slot", beat * kQuarter},
                         {"pitch", pitch},
                         {"length", -2}});
+    // Weite Takte, damit zwischen den Noten Platz für den Klick bleibt.
+    bench.send({{"op", "paging"}, {"bars", 4}});
     QVERIFY(bench.open());
     auto* window = bench.window;
     window->setProperty("reduce", true);
@@ -13443,7 +13455,7 @@ void QtBridgeIntegrationTest::editsWhilePlaying() {
     QVERIFY(playing() && window->property("marksShown").toBool());
     QCOMPARE(bridge.place(), place);
     // Das Rechteck wählt aus.
-    pull(bench, spot(bench, 8 * E, 0, -10, -22), spot(bench, 12 * E, 0, 14, 24));
+    pull(bench, spot(bench, 8 * E, 0, -8, -34), spot(bench, 12 * E, 0, 14, 24));
     QCOMPARE(window->property("picked").toList().size(), 3);
     QVERIFY(playing());
     // Eine Änderung hält nichts an, die Stelle bleibt.
@@ -14162,6 +14174,50 @@ void QtBridgeIntegrationTest::soundsWithoutWaiting() {
     QVERIFY(!loud(0, 1024));
     QCOMPARE(output.position(), -1);
     output.halt();
+}
+
+/// Notenzeichen stehen als Schrift im PDF, Linien als Striche, alles ist
+/// schwarz. So bleiben sie bei jeder Vergrößerung und im Druck scharf.
+void QtBridgeIntegrationTest::printsSharpNotes() {
+    Bench bench;
+    QVERIFY(bench.open());
+    bench.send({{"op", "create"},
+                {"count", 2},
+                {"meter", "4/4"},
+                {"title", "Scharf"},
+                {"ensemble", QJsonArray{"flute"}}});
+    for (int i = 0; i < 4; ++i)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", 2 * i * E}, {"pitch", i}, {"length", -2}});
+    refresh(bench);
+    const QTemporaryDir directory;
+    const auto path = directory.filePath(QStringLiteral("scharf.pdf"));
+    QCOMPARE(bench.bridge.exportPage(QUrl::fromLocalFile(path)), QString());
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    const auto data = file.readAll();
+    QVERIFY(data.contains("+Bravura"));
+    // Die Seite ist der Datenstrom mit Text.
+    QByteArray page;
+    for (qsizetype at = 0; (at = data.indexOf("stream\n", at)) >= 0; at += 7) {
+        const auto end = data.indexOf("endstream", at);
+        const auto packed = data.mid(at + 7, end - at - 7);
+        // Qt erwartet davor die Länge, hier genügt eine Schätzung.
+        const auto plain = qUncompress(QByteArray("\x00\x10\x00\x00", 4) + packed);
+        if (plain.contains(" Tj"))
+            page = plain;
+        at = end;
+    }
+    QVERIFY(!page.isEmpty());
+    // Schlüssel, zwei Ziffern, vier Köpfe und die Pause.
+    QVERIFY2(page.count(" Tj") >= 8, qPrintable(QString::number(page.count(" Tj"))));
+    // Fünf Linien, vier Hälse, zwei Taktstriche.
+    QVERIFY2(page.count("\nS\n") >= 11, qPrintable(QString::number(page.count("\nS\n"))));
+    const QRegularExpression colors(QStringLiteral(R"(([\d.]+ [\d.]+ [\d.]+) (?:scn|SCN))"));
+    for (auto all = colors.globalMatch(QString::fromLatin1(page)); all.hasNext();) {
+        const auto own = all.next().captured(1);
+        QVERIFY2(own == QStringLiteral("0 0 0") || own == QStringLiteral("1 1 1"), qPrintable(own));
+    }
 }
 
 int main(int argc, char** argv) {

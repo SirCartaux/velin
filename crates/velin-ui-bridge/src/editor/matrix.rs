@@ -2737,6 +2737,7 @@ fn write(e: &mut Editor, kind: &str, slot: usize, text: &str) {
 #[test]
 fn ms158_lines_carry_their_texts_across_systems() {
     let mut e = new(12, "4/4", &["piano"]);
+    paging(&mut e, json!({"bars":4}));
     for bar in 0..8 {
         put(&mut e, 0, bar * 4 * Q, 3, 0);
     }
@@ -2783,6 +2784,7 @@ fn ms158_lines_carry_their_texts_across_systems() {
 #[test]
 fn ms159_arrow_and_bracket_follow_their_notes() {
     let mut e = new(12, "4/4", &["piano"]);
+    paging(&mut e, json!({"bars":4}));
     for bar in 0..8 {
         put(&mut e, 0, bar * 4 * Q, 3, 0);
     }
@@ -3304,6 +3306,8 @@ fn ms239_room_before_a_note_and_wider_bars_return() {
 #[test]
 fn ms241_a_spacer_holds_its_minimum() {
     let mut e = new(40, "4/4", &["piano"]);
+    // Ohne Füllen bleibt jeder andere Abstand, wie er war.
+    paging(&mut e, json!({"spread":0}));
     let gap = |e: &mut Editor, row: usize| {
         let all = state(e)["systems"].clone();
         assert_eq!(all[row - 1][0], all[row][0]);
@@ -3341,6 +3345,7 @@ fn ms241_a_spacer_holds_its_minimum() {
 #[test]
 fn ms242_a_page_fills_within_its_limit() {
     let mut e = new(12, "4/4", &["piano"]);
+    paging(&mut e, json!({"bars":4}));
     let lines = |state: &Value| -> Vec<Vec<f64>> {
         let all = state["systems"].as_array().unwrap().iter();
         let own = |s: &Value| {
@@ -3349,7 +3354,7 @@ fn ms242_a_page_fills_within_its_limit() {
         };
         all.map(own).collect()
     };
-    let plain = lines(&paging(&mut e, json!({"most":4})));
+    let plain = lines(&paging(&mut e, json!({"most":4,"spread":0})));
     assert_eq!(plain.len(), 3);
     let limit = 4. * velin_layout::SPACE;
     for mode in [1, 2] {
@@ -4422,6 +4427,7 @@ fn ms083_a_long_slur_shortens_inside_a_part() {
         put(&mut e, 1, bar * 4 * Q, 4, 0);
     }
     ok(&mut e, json!({"op":"lens","part":1,"written":false}));
+    paging(&mut e, json!({"bars":4}));
     ok(
         &mut e,
         json!({"op":"expression","staff":0,"voice":0,"slot":0,"end":11 * 4 * Q,"text":"bogen"}),

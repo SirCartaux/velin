@@ -1,6 +1,6 @@
 //! Bögen und Beschriftungen über Taktgrenzen hinweg. Alles hier rechnet in
 //! Seiteneinheiten, Höhen zählen ab der Mittellinie einer Zeile nach unten.
-use super::{Bar, Page, Plan, SPACE, Wrap};
+use super::{Bar, MARGIN, Page, Plan, SPACE, Wrap};
 
 /// Fertig gesetzte Takte aller gezeigten Zeilen.
 pub struct Sheet<'a> {
@@ -45,7 +45,7 @@ impl serde::Serialize for System {
 /// Höhe der ersten Mittellinie einer Seite.
 pub const FIRST: f64 = 205.;
 /// Üblicher Abstand zwischen zwei Systemen.
-const BETWEEN: f64 = 142.;
+pub const BETWEEN: f64 = 117.;
 /// So nah rücken zwei Mittellinien höchstens, wenn ein System die Seite füllt.
 const TIGHT: f64 = 80.;
 
@@ -93,7 +93,9 @@ fn fill(systems: &mut [System], depths: &[f64], rigid: &[(usize, usize)], page: 
             .sum();
         let last = systems[from + count - 1].1.iter().copied();
         let free = page.lowest - last.fold(0., f64::max) - depths[from + count - 1];
-        if gaps > 0 && free > 0. {
+        // Von selbst füllen sich nur Seiten, die schon fast voll sind.
+        let sparse = page.nearly && free > 0.3 * page.lowest;
+        if gaps > 0 && free > 0. && !sparse {
             let step = (free / gaps as f64).min(page.most);
             let mut above = 0.;
             for row in rows {
@@ -207,11 +209,18 @@ impl<'a> Sheet<'a> {
     pub fn walls(&self, slot: usize) -> (usize, f64, f64) {
         let bar = &self.bars[self.bar(slot)];
         let left = if bar.first {
-            bar.origin - 14.
+            bar.origin - MARGIN
         } else {
             bar.left
         };
         (bar.row, left, bar.right)
+    }
+    /// Beginn und erster Einsatz der Mehrtaktpause um diesen Zeitpunkt.
+    #[must_use]
+    pub fn gathered(&self, slot: usize) -> Option<(f64, usize)> {
+        let bars = &self.bars[..=self.bar(slot)];
+        let head = bars.iter().rev().find(|b| b.block > 0)?;
+        head.gathered.map(|g| (g.1, head.start))
     }
     fn row(&self, row: usize) -> std::ops::Range<usize> {
         let start = self.bars.partition_point(|b| b.row < row);
@@ -488,7 +497,7 @@ impl<'a> Sheet<'a> {
             let middle = f64::midpoint(from, to);
             for staff in 0..self.plans.len() {
                 let range = (middle - 2. * SPACE, middle + 2. * SPACE);
-                self.take(staff, bar.row, range, true, -4.2 * SPACE);
+                self.take(staff, bar.row, range, true, -4.6 * SPACE);
             }
         }
     }
@@ -611,7 +620,7 @@ impl<'a> Sheet<'a> {
         let above = side.unwrap_or(span.up != Some(true));
         let end = tip(x, &span, above);
         let bar = &self.bars[self.bar(wall)];
-        let start = (bar.origin - 12., end.1);
+        let start = (bar.origin - MARGIN + 2., end.1);
         self.arch(staff, (bar.row, start), (row, end), above)
     }
     fn find(&self, staff: usize, end: End) -> Option<(usize, f64, super::Span)> {
@@ -637,7 +646,7 @@ impl<'a> Sheet<'a> {
             let from = if row == a.0 {
                 start
             } else {
-                (left - 12., end.1)
+                (left - MARGIN, end.1)
             };
             let to = if row == b.0 {
                 end
@@ -646,7 +655,7 @@ impl<'a> Sheet<'a> {
             };
             let to = (to.0.max(from.0 + SPACE), to.1);
             let width = to.0 - from.0;
-            let mut height = (0.16 * width).clamp(SPACE, 3. * SPACE);
+            let mut height = (0.16 * width).clamp(0.65 * SPACE, 3. * SPACE);
             for (x, top, bottom) in self.spans(staff, row) {
                 let t = (x + 0.6 * SPACE - from.0) / width;
                 if !(0.06..=0.94).contains(&t) {

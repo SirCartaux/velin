@@ -374,10 +374,10 @@ fn a_ritardando_has_a_line_an_end_and_a_strength() {
     assert_eq!(first["pace"], json!([120., 90.]));
     near(seconds(&e)[4], 1. + log(120., 90., 2.));
     ok(&mut e, json!({"op":"undo"}));
-    ok(&mut e, say(2 * Q, Some(8 * Q), "poco a poco rallentando"));
+    ok(&mut e, say(2 * Q, Some(8 * Q), "rallentando"));
     let first = own(&mut e).remove(0);
     assert_eq!(first["end"], json!(8 * Q));
-    assert_eq!(first["runs"][0][3], "poco a poco rallentando");
+    assert_eq!(first["runs"][0][3], "rallentando");
     assert_eq!(first["dashed"].as_array().unwrap().len(), 1);
     assert_eq!(first["offer"]["to"]["value"], "a tempo");
     near(seconds(&e)[8], 1. + log(120., 90., 6.));

@@ -694,12 +694,13 @@ pub(super) fn frame(doc: &Document, lens: &Lens) -> Result<Value> {
         }
         y = most;
     }
-    // Ein Klavier behält vier Akkoladen, einzelne Zeilen stehen dichter.
-    let most = if staves.len() == 1 { 8. } else { 4. };
-    let apart = 142. * format.page.between;
+    // Ein Klavier behält sechs Akkoladen, einzelne Zeilen stehen dichter.
+    let most = if staves.len() == 1 { 12. } else { 6. };
+    let usual = velin_layout::BETWEEN;
+    let apart = usual * format.page.between;
     let top = velin_layout::FIRST.min(format.page.top);
     // Kleinere Noten, größeres Papier und engere Systeme fassen mehr.
-    let more = ((format.page.lowest - top) / 1215.).max(1.) * (y + 142.) / (y + apart);
+    let more = ((format.page.lowest - top) / 1215.).max(1.) * (y + usual) / (y + apart);
     let most = (most * more.max(1.)).round();
     let rows = match format.rows {
         Some(rows) => rows as f64,
@@ -1005,7 +1006,7 @@ mod tests {
         };
         assert_eq!(sorted(&state), groups);
         let state = ok(&mut e, &json!({"op":"extend","after":0,"count":9}));
-        assert_eq!(state["bars"][12]["row"], 3);
+        assert_eq!(state["bars"][12]["row"], 2);
         assert_eq!(sorted(&state), groups);
     }
     /// Zwischenstände kommen beim nächsten Öffnen vollständig zurück.

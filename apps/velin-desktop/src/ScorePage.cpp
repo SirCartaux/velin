@@ -3,6 +3,7 @@
 
 #include "Halo.h"
 #include "Lead.h"
+#include "Plate.h"
 
 #include <QDir>
 #include <QFileInfo>
@@ -32,11 +33,31 @@ void stroke(QPainterPath& path, QPointF from, QPointF to, qreal width) {
     const auto length = std::hypot(vector.x(), vector.y());
     if (length <= 0.)
         return;
-    const auto normal = QPointF(-vector.y(), vector.x()) * (width / (2 * length));
+    // Dicke Schrägen sind Balken. Sie enden senkrecht, bündig mit den Hälsen.
+    const bool beam = width > 0.3 * sp && std::abs(vector.x()) > std::abs(vector.y());
+    const auto normal =
+        beam ? QPointF(0, width / 2) : QPointF(-vector.y(), vector.x()) * (width / (2 * length));
     path.moveTo(from + normal);
     path.lineTo(to + normal);
     path.lineTo(to - normal);
     path.lineTo(from - normal);
+    path.closeSubpath();
+}
+/// Fläche zwischen zwei Kurven mit gleichen Enden, in der Mitte am dicksten.
+/// `height` ist der Abstand des Scheitels, `lean` die Lage der Kontrollpunkte.
+void swell(QPainterPath& path, QPointF from, QPointF to, qreal height, qreal lean) {
+    const auto by = (to - from) * lean;
+    const auto width = std::hypot(to.x() - from.x(), to.y() - from.y());
+    // Der Scheitel einer kubischen Kurve erreicht 3/4 der Kontrollhöhe.
+    const QPointF outer(0, height * 4 / 3);
+    const auto thick = std::min(0.16 * sp + 0.04 * width, 0.32 * sp);
+    const QPointF inner(0, outer.y() - std::copysign(thick, height));
+    // Auch die Spitzen behalten etwas Fläche und reißen im Druck nicht ab.
+    const QPointF tip(0, std::copysign(0.035 * sp, height));
+    path.moveTo(from + tip);
+    path.cubicTo(from + by + outer, to - by + outer, to + tip);
+    path.lineTo(to - tip);
+    path.cubicTo(to - by + inner, from + by + inner, from - tip);
     path.closeSubpath();
 }
 /// Werkangaben im Format, das PDF-Programme und Archive lesen.
@@ -71,6 +92,12 @@ QFont font(const QString& name, int size) {
     result.setHintingPreference(QFont::PreferNoHinting);
     return result;
 }
+/// Stärke der Notenlinien, der einfachen und der dicken Taktstriche.
+constexpr qreal kLine = 0.11 * sp;
+constexpr qreal kThin = 0.18;
+constexpr qreal kThick = 0.55;
+/// Mitte des dünnen neben einem dicken Strich am Rand, 0,37 sp dazwischen.
+constexpr qreal kBeside = kThick + 0.37 + kThin / 2;
 /// Mittlere Stärke des Leuchtens. Es atmet um 0,18 darum.
 constexpr qreal kGlow = 0.42;
 }  // namespace
@@ -672,7 +699,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         qreal from = left;
         const auto ruled = [&](qreal to) {
             for (int i = -2; i <= 2; ++i)
-                stroke(lines, {from, y + i * sp}, {to, y + i * sp}, 0.1 * sp * m_frame.weight);
+                stroke(lines, {from, y + i * sp}, {to, y + i * sp}, kLine * m_frame.weight);
         };
         const bool plain = head[QStringLiteral("rules")].toArray().isEmpty();
         // Eigene Linien können in jedem Takt andere sein. In einer Tabulatur
@@ -691,7 +718,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             for (const auto& height : rule.at(2).toArray())
                 if (stop > start)
                     stroke(lines, {start, y + height.toDouble() * sp},
-                           {stop, y + height.toDouble() * sp}, 0.1 * sp * m_frame.weight);
+                           {stop, y + height.toDouble() * sp}, kLine * m_frame.weight);
         }
         // In einem waagerechten Rahmen setzen die Linien aus.
         for (int k = 1; plain && k < count; ++k)
@@ -808,7 +835,7 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
     };
     const auto joint = [&](int bar, qreal at) {
         stroke(lines, {at, above(bar, shown.first())}, {at, below(bar, shown.last())},
-               0.16 * sp * m_frame.weight);
+               kThin * sp * m_frame.weight);
     };
     if (shown.size() > 1)
         joint(first, left);
@@ -835,10 +862,12 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             const qreal middle = (from + to) / 2 - number.boundingRect().center().x();
             for (const int staff : shown) {
                 const qreal y = staffY(row, staff);
-                stroke(lines, {from, y}, {to, y}, sp);
-                stroke(lines, {from, y - sp}, {from, y + sp}, 0.16 * sp * m_frame.weight);
-                stroke(lines, {to, y - sp}, {to, y + sp}, 0.16 * sp * m_frame.weight);
-                lines.addPath(number.translated(middle, y - 3.1 * sp));
+                const qreal edge = 0.1 * sp;
+                stroke(lines, {from, y}, {to, y}, 0.7 * sp);
+                stroke(lines, {from + edge, y - sp}, {from + edge, y + sp}, 2 * edge);
+                stroke(lines, {to - edge, y - sp}, {to - edge, y + sp}, 2 * edge);
+                // Die Zahl steht einen halben Linienabstand über der Zeile.
+                lines.addPath(number.translated(middle, y - 3.5 * sp));
             }
         }
         if (k > 0 && shown.size() > 1 && bar[QStringLiteral("gap")].toDouble() > 0) {
@@ -867,8 +896,10 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
             return all;
         };
         const auto wall = [&](qreal at, qreal width, bool through = false) {
+            // Striche schließen mit den äußeren Kanten der Linien ab.
+            const QPointF over(0, kLine * m_frame.weight / 2);
             for (const auto [from, to] : spans(through))
-                stroke(ink, {at, from}, {at, to}, width * sp);
+                stroke(ink, QPointF(at, from) - over, QPointF(at, to) + over, width * sp);
         };
         const auto dots = [&](qreal at) {
             for (const int staff : shown)
@@ -876,29 +907,29 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         };
         if (bar[QStringLiteral("open")].toBool()) {
             const qreal at = bar[QStringLiteral("open_x")].toDouble();
-            wall(at + 0.25 * sp, 0.5, true);
-            wall(at + 0.98 * sp, 0.16, true);
-            dots(at + 1.4 * sp);
+            wall(at + kThick / 2 * sp, kThick, true);
+            wall(at + kBeside * sp, kThin, true);
+            dots(at + (kBeside + 0.37 + kThin / 2) * sp);
             keep(first + k - 1);
         }
         const auto shape = bar[QStringLiteral("line")].toString();
         const bool final = shape == QStringLiteral("end") ||
                            (first + k + 1 == m_geometry.size() && shape.isEmpty());
         if (close || final) {
-            wall(x - 0.25 * sp, 0.5, true);
-            wall(x - 0.98 * sp, 0.16, true);
+            wall(x - kThick / 2 * sp, kThick, true);
+            wall(x - kBeside * sp, kThin, true);
         } else if (!shape.isEmpty()) {
             // Doppelt, gestrichelt, gepunktet oder ohne Strich.
             if (shape == QStringLiteral("double")) {
-                wall(x, 0.16);
-                wall(x - 0.55 * sp, 0.16);
+                wall(x - kThin / 2 * sp, kThin);
+                wall(x - (0.37 + 1.5 * kThin) * sp, kThin);
             } else if (shape == QStringLiteral("reverse")) {
-                wall(x - 0.08 * sp, 0.16, true);
-                wall(x - 0.81 * sp, 0.5, true);
+                wall(x - kThin / 2 * sp, kThin, true);
+                wall(x - (kThin + 0.37 + kThick / 2) * sp, kThick, true);
             } else if (shape == QStringLiteral("heavy") || shape == QStringLiteral("heavies")) {
-                wall(x - 0.25 * sp, 0.5, true);
+                wall(x - kThick / 2 * sp, kThick, true);
                 if (shape == QStringLiteral("heavies"))
-                    wall(x - 1.05 * sp, 0.5, true);
+                    wall(x - (1.5 * kThick + 0.37) * sp, kThick, true);
             } else if (shape != QStringLiteral("none")) {
                 const bool dotted = shape == QStringLiteral("dotted");
                 for (const auto [from, low] : spans(false)) {
@@ -908,15 +939,16 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
                             ink.addEllipse(QPointF(x, at), 0.16 * sp, 0.16 * sp);
                         else
                             stroke(ink, {x, at}, {x, std::min(at + 0.5 * sp, low)},
-                                   0.16 * sp * m_frame.weight);
+                                   kThin * sp * m_frame.weight);
                     }
                 }
             }
         } else if (m_geometry.at(first + k + 1)[QStringLiteral("block")].toInt(1) != 0) {
-            wall(x, 0.16);
+            // Am rechten Rand steht der Strich noch auf den Linien.
+            wall(x - kThin / 2 * sp, kThin);
         }
         if (close)
-            dots(x - 1.85 * sp);
+            dots(x - (kBeside + 0.37 + kThin / 2 + 0.4) * sp);
         keep(first + k);
     }
     for (auto group : m_frame.groups) {
@@ -1008,14 +1040,7 @@ static QPointF spotOf(const QJsonArray& g, QPointF from) {
 void ScorePage::bow(QPainterPath& path, const QJsonArray& c, qreal x) {
     const QPointF from(x + c.at(0).toDouble() * sp, c.at(2).toDouble() * sp);
     const QPointF to(x + c.at(1).toDouble() * sp, from.y());
-    const qreal third = (to.x() - from.x()) / 3;
-    // Der Scheitel einer kubischen Kurve erreicht 3/4 der Kontrollhöhe.
-    const qreal outer = from.y() + c.at(3).toDouble() * sp * 4 / 3;
-    const qreal inner = outer - std::copysign(0.24 * sp, c.at(3).toDouble());
-    path.moveTo(from);
-    path.cubicTo({from.x() + third, outer}, {to.x() - third, outer}, to);
-    path.cubicTo({to.x() - third, inner}, {from.x() + third, inner}, from);
-    path.closeSubpath();
+    swell(path, from, to, c.at(3).toDouble() * sp, 0.2);
 }
 /// Das Bild zählt ab der Mittellinie, damit ein Takt mit seinem System wandert.
 QPainterPath ScorePage::inkOf(const QJsonObject& bar, qreal x, const QSet<int>& away) {
@@ -1106,16 +1131,8 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
     }
     m_bars[i] = own;
 }
-// Zwei Kurven mit gleichen Enden, in der Mitte am dicksten.
 void ScorePage::drawSlur(QPainterPath& path, QPointF from, QPointF to, qreal height) {
-    const QPointF third = (to - from) / 3;
-    // Der Scheitel einer kubischen Kurve erreicht 3/4 der Kontrollhöhe.
-    const QPointF outer(0, height * 4 / 3);
-    const QPointF inner(0, outer.y() - std::copysign(0.28 * sp, height));
-    path.moveTo(from);
-    path.cubicTo(from + third + outer, to - third + outer, to);
-    path.cubicTo(to - third + inner, from + third + inner, from);
-    path.closeSubpath();
+    swell(path, from, to, height, 0.25);
 }
 // Wellenlinie gleicher Dicke, auf Wunsch mit einer Pfeilspitze am Ende.
 void ScorePage::drawWave(QPainterPath& path, QPointF from, QPointF to, bool arrow) {
@@ -2039,12 +2056,23 @@ void ScorePage::draw(QPainter& painter, qreal scale, bool dark, int page, Target
                          dark ? QColor(48, 48, 48) : QColor(Qt::white));
     // Im beidseitigen Satz tauschen gerade Seiten ihre Ränder.
     painter.translate(turn(page), 0);
-    const QColor ink = dark ? QColor(245, 245, 245) : QColor(23, 23, 23);
+    // Dunkelgrau wirkt am Bildschirm ruhiger, im Druck würde es gerastert.
+    const bool screen = target == Target::Screen;
+    const QColor ink = dark     ? QColor(245, 245, 245)
+                       : screen ? QColor(23, 23, 23)
+                                : QColor(Qt::black);
+    const auto plate =
+        target == Target::Pdf
+            ? std::make_unique<Plate>(font(QStringLiteral("Bravura"), 36), sp / 9, m_glyphs.keys())
+            : nullptr;
     // Der Bildschirm zeichnet auf mehreren Threads zugleich. Jeder bildet die
     // gemeinsamen Umrisse selbst ab und lässt aus, was seinen Streifen nicht
     // berührt.
-    const bool screen = target == Target::Screen;
-    const auto fill = [&painter, screen](const QPainterPath& path, const QColor& color) {
+    const auto fill = [&painter, &plate, screen](const QPainterPath& path, const QColor& color) {
+        if (plate) {
+            plate->fill(painter, path, color);
+            return;
+        }
         if (!screen) {
             painter.fillPath(path, color);
             return;
@@ -2449,7 +2477,7 @@ bool ScorePage::print(QPdfWriter& pdf, QPainter& painter, bool more, int from, i
         if ((page >= from || more) && !pdf.newPage())
             return false;
         painter.save();
-        draw(painter, pdf.width() / m_frame.width, false, page);
+        draw(painter, pdf.width() / m_frame.width, false, page, Target::Pdf);
         painter.restore();
     }
     return true;

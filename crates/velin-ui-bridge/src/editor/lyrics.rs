@@ -539,6 +539,7 @@ mod tests {
     #[test]
     fn melisma_reaches_its_last_note() {
         let mut e = melody(20);
+        ok(&mut e, json!({"op":"paging","bars":4}));
         let state = sing(&mut e, 14 * Q, 1, "Glo___ria");
         assert_eq!(
             words(&state, 1),

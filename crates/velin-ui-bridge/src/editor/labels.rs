@@ -2,7 +2,7 @@
 //! Zeichen aus, Dynamik einer Zeile teilt sich je System eine Grundlinie.
 use super::*;
 use std::collections::BTreeMap;
-use velin_layout::{SPACE, Sheet};
+use velin_layout::{MARGIN, SPACE, Sheet};
 
 fn number(mark: &Value, key: &str) -> usize {
     mark[key].as_u64().unwrap_or(0) as usize
@@ -21,6 +21,8 @@ fn dynamic_width(text: &str) -> f64 {
     sum * SPACE
 }
 const BASE: f64 = 58.;
+/// Grundlinie von Dynamik und Gabeln, gut zwei Linienabstände unter der Zeile.
+const LOUD: f64 = 40.;
 const TEXT: f64 = 17.;
 /// Systemtext gilt allen und steht größer und fett.
 const SYSTEM: f64 = 21.;
@@ -105,7 +107,7 @@ pub(super) fn arrange(marks: &mut [Value], sheet: &mut Sheet<'_>, below: &[bool]
     }
     for &(staff, row, range, (ascent, descent)) in &wide {
         let above = sung.contains(&staff);
-        let least = if above { 40. } else { BASE };
+        let least = if above { 40. } else { LOUD };
         let y = sheet.free(staff, row, range, above, (least, ascent, descent));
         let line = lines.entry((staff, row)).or_insert(y);
         *line = if above { line.min(y) } else { line.max(y) };
@@ -259,7 +261,19 @@ fn course(mark: &Value, marks: &[Value], sheet: &Sheet<'_>) -> Vec<Stretch> {
         });
         own.map(|m| dynamic_width(m["value"].as_str().unwrap_or("")) / 2.)
     };
-    let start = x + level(slot).map_or(0., |half| (half + 9.).max(17.));
+    let mut start = x + level(slot).map_or(0., |half| (half + 9.).max(17.));
+    // In einer Mehrtaktpause beginnt sie an deren Anfang, hinter der Stufe.
+    if let Some((from, begin)) = sheet.gathered(slot) {
+        let dynamics = marks.iter().filter(|m| {
+            let inside = (begin..=slot).contains(&number(m, "slot"));
+            m["kind"] == "dynamic" && number(m, "staff") == staff && inside
+        });
+        let clear = dynamics.filter_map(|m| {
+            let at = number(m, "slot");
+            Some(sheet.at(at).1 + (level(at)? + 9.).max(17.))
+        });
+        start = clear.fold(from, f64::max);
+    }
     let short = level(end).map_or(7., |half| half.max(7.));
     let part = |at: usize| (at - slot) as f64 / (end - slot) as f64;
     let stretch = |r: usize| {
@@ -267,7 +281,8 @@ fn course(mark: &Value, marks: &[Value], sheet: &Sheet<'_>) -> Vec<Stretch> {
         let (begin, stop) = sheet.slots(r);
         let from = if r == row { start } else { left - 8. };
         let to = match (r == last, sheet.closes(end)) {
-            (true, false) => sheet.at(end).1 - short,
+            // Vor einer Eins bleibt sie auf ihrer Seite des Taktstrichs.
+            (true, false) => (sheet.at(end).1 - short).min(sheet.walls(end - 1).2 - 4.),
             // Am Ende des Stücks steht die Zieldynamik noch im letzten Takt.
             (true, true) if sheet.at(end).0 == last => right - 26.,
             _ => right - 8.,
@@ -753,7 +768,7 @@ fn form(marks: &mut [Value], sheet: &mut Sheet<'_>) {
         let (last, _, right) = sheet.walls(number(mark, "end") - 1);
         for row in first..=last {
             let (start, stop) = sheet.edges(row);
-            let from = if row == first { left } else { start - 14. };
+            let from = if row == first { left } else { start - MARGIN };
             let to = if row == last { right } else { stop };
             let y = sheet.free(0, row, (from, to), true, (40., 16., 2.));
             let line = lines.entry(row).or_insert(y);
@@ -768,7 +783,11 @@ fn form(marks: &mut [Value], sheet: &mut Sheet<'_>) {
         let mut strokes = Vec::new();
         for row in first..=last {
             let (start, stop) = sheet.edges(row);
-            let from = if row == first { left + 2. } else { start - 14. };
+            let from = if row == first {
+                left + 2.
+            } else {
+                start - MARGIN
+            };
             let to = if row == last { right - 2. } else { stop };
             let y = lines[&row];
             sheet.take(0, row, (from, to), true, y - 17.);
@@ -944,20 +963,21 @@ mod tests {
             json!({"op":"create","count":40,"meter":"4/4","title":"Lage"}),
         );
         let plain = systems(&ok(&mut e, json!({"op":"state"})));
-        assert_eq!(plain.len(), 10);
+        assert_eq!(plain.len(), 7);
         assert_eq!(plain[0], (0, vec![205., 309.]));
-        assert_eq!(plain[3], (0, vec![943., 1047.]));
-        assert_eq!(plain[4], (1, vec![205., 309.]));
+        // Sechs Akkoladen füllen die Seite bis unten.
+        assert_eq!(plain[5], (0, vec![1316., 1420.]));
+        assert_eq!(plain[6], (1, vec![205., 309.]));
         // Weit nach unten und oben greifende Noten im zweiten System.
         for (staff, pitch) in [(0, -9), (1, 9)] {
             ok(
                 &mut e,
-                json!({"op":"insert","staff":staff,"slot":4*192 * U,"pitch":pitch,"length":-2}),
+                json!({"op":"insert","staff":staff,"slot":8*192 * U,"pitch":pitch,"length":-2}),
             );
         }
         let state = ok(
             &mut e,
-            json!({"op":"expression","staff":0,"slot":4*192 * U,"text":"ff"}),
+            json!({"op":"expression","staff":0,"slot":8*192 * U,"text":"ff"}),
         );
         let wide = systems(&state);
         assert_eq!(wide[0], plain[0]);

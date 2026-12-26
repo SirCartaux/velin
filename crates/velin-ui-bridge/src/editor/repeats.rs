@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Mutex, PoisonError, Weak};
 use velin_command::SetMarksCommand;
-use velin_layout::{Bar, SPACE};
+use velin_layout::{Bar, MARGIN, SPACE};
 use velin_model::{
     Document, Mark, MarkAnchor, MarkKind, MarkParameters, MarkScope, MixerTarget, ObjectId, Score,
 };
@@ -431,7 +431,7 @@ pub(super) fn draw(marks: &mut [Value], bars: &[Bar]) {
         let bar = &bars[range.start + count.div_ceil(2) - 1];
         let split = bars.get(range.start + count / 2).is_none_or(|b| b.first);
         mark["x"] = match count {
-            1 => f64::midpoint(bar.origin - 10., bar.right - bar.tail()),
+            1 => f64::midpoint(bar.origin - MARGIN, bar.right - bar.tail()),
             // Am Zeilenende bleibt das Zeichen vor dem Taktstrich.
             _ if split => bar.right - 2.5 * SPACE,
             _ => bar.right,

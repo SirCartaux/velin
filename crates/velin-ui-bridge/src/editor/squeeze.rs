@@ -172,20 +172,20 @@ mod tests {
     }
     #[test]
     fn a_lonely_bar_is_shared_out() {
-        let mut e = duo(13);
+        let mut e = duo(16);
         let state = part(&mut e);
-        assert_eq!(rows(&state), [4, 4, 4, 1]);
+        assert_eq!(rows(&state), [5, 5, 5, 1]);
         let state = ok(&mut e, json!({"op":"paging","balance":1}));
-        assert_eq!(rows(&state), [3, 3, 3, 4]);
+        assert_eq!(rows(&state), [4, 4, 4, 4]);
         // Ein gewünschter Umbruch bleibt, dahinter wird neu verteilt.
         let wish = json!({"op":"breaks","list":[{"bar":2,"kind":"line"}]});
         let mut after = rows(&ok(&mut e, wish));
         assert_eq!(after.remove(0), 2);
         after.sort_unstable();
-        assert_eq!(after, [3, 4, 4]);
+        assert_eq!(after, [4, 5, 5]);
         // Nur dieser Auszug hat sich geändert.
         let whole = ok(&mut e, json!({"op":"lens","part":null}));
-        assert_eq!(rows(&whole), [4, 4, 4, 1]);
+        assert_eq!(rows(&whole), [5, 5, 5, 1]);
     }
     #[test]
     fn rows_hold_as_many_bars_as_wanted() {
@@ -203,12 +203,12 @@ mod tests {
             &mut e,
             json!({"op":"paging","bars":0,"exact":0,"density":50}),
         );
-        assert!(rows(&state)[0] > 4);
+        assert!(rows(&state)[0] > 5);
         // Mehr Luft zwischen den engsten Noten braucht wieder mehr Platz.
         let wide = ok(&mut e, json!({"op":"paging","air":400}));
         assert!(rows(&wide)[0] < rows(&state)[0]);
         let state = ok(&mut e, json!({"op":"paging","reset":true}));
-        assert_eq!(rows(&state), [4, 4, 4]);
+        assert_eq!(rows(&state), [5, 5, 2]);
         // Eine kurze letzte Zeile endet auf Wunsch mit ihrer Musik.
         let state = ok(
             &mut e,

@@ -23,6 +23,8 @@ add_library(velin_qt_bridge STATIC
     src/Sketch.h
     src/Motion.cpp
     src/Motion.h
+    src/Plate.cpp
+    src/Plate.h
     src/ScorePage.cpp
     src/Stage.cpp
     src/ScorePage.h

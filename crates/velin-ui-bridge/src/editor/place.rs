@@ -657,8 +657,9 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         spread: if free {
             0
         } else {
-            number(own, SPREAD, 0).clamp(0, 2) as u8
+            number(own, SPREAD, 1).clamp(0, 2) as u8
         },
+        nearly: decimal(own, SPREAD, -1.) < 0.,
         most: decimal(own, MOST, 8.).clamp(0., 200.) * velin_layout::SPACE,
         density: part(DENSITY, 20., 1000.),
         air: part(AIR, 0., 1000.),
@@ -687,7 +688,7 @@ pub(super) fn format(doc: &Document, lens: &Lens) -> Format {
         "left": edge, "outer": brief(outer), "mirror": u8::from(mirrored),
         // So weit rückt der Satzspiegel auf geraden Seiten nach rechts.
         "turn": if mirrored && !free { far - edge } else { 0. },
-        "spread": number(own, SPREAD, 0).clamp(0, 2), "most": brief(decimal(own, MOST, 8.).clamp(0., 200.)),
+        "spread": number(own, SPREAD, 1).clamp(0, 2), "most": brief(decimal(own, MOST, 8.).clamp(0., 200.)),
         "divider": number(own, DIVIDER, 0).clamp(0, 2),
         "dividerSize": brief(decimal(own, DIVIDER_SIZE, 100.).clamp(10., 1000.)),
         "large": number(own, LARGE, 0).clamp(0, 1), "heads": number(own, HEADS, 0).clamp(0, 3),
@@ -1185,6 +1186,12 @@ mod tests {
             &mut e,
             json!({"op":"create","count":12,"meter":"4/4","title":"Lage","ensemble":ensemble}),
         );
+        // Leere Takte stehen zu sechst.
+        assert_eq!(rows(&state), [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1]);
+        ok(&mut e, json!({"op":"lens","part":0,"single":true}));
+        ok(&mut e, json!({"op":"paging","bars":4}));
+        ok(&mut e, json!({"op":"lens","part":null}));
+        let state = ok(&mut e, json!({"op":"paging","bars":4}));
         assert_eq!(rows(&state), [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]);
         let wish = |bar: usize, kind: &str| json!({"op":"breaks","list":[{"bar":bar,"kind":kind}]});
         let state = ok(&mut e, wish(2, "line"));
@@ -1222,20 +1229,20 @@ mod tests {
         let mut e = Editor::new().unwrap();
         ok(
             &mut e,
-            json!({"op":"create","count":32,"meter":"4/4","title":"Blatt"}),
+            json!({"op":"create","count":48,"meter":"4/4","title":"Blatt"}),
         );
         let state = ok(&mut e, json!({"op":"state"}));
         assert_eq!(state["frame"]["page"]["right"], 1040.0);
-        assert_eq!(state["bars"][3]["right"], 1040.0);
+        assert_eq!(state["bars"][5]["right"], 1040.0);
         let pages = |s: &Value| s["systems"].as_array().unwrap().last().unwrap()[0].clone();
         assert_eq!(pages(&state), 1);
         let small = ok(&mut e, json!({"op":"paging","size":80}));
-        assert_eq!(rows(&small)[..6], [0, 0, 0, 0, 0, 1]);
-        let right = small["bars"][4]["right"].as_f64().unwrap();
+        assert_eq!(rows(&small)[7..9], [0, 1]);
+        let right = small["bars"][7]["right"].as_f64().unwrap();
         assert!((right - 1300.).abs() < 0.01, "{right}");
         let wide = ok(&mut e, json!({"op":"paging","paper":"A4 quer","size":100}));
-        assert_eq!(rows(&wide)[..7], [0, 0, 0, 0, 0, 0, 1]);
-        let right = wide["bars"][5]["right"].as_f64().unwrap();
+        assert_eq!(rows(&wide)[9..11], [0, 1]);
+        let right = wide["bars"][9]["right"].as_f64().unwrap();
         assert!(
             (right - (297. * 1120. / 210. - 80.)).abs() < 0.01,
             "{right}"

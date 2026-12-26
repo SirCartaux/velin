@@ -1231,6 +1231,27 @@ Tests `exportsManyThingsAtOnce`, `brushesOverBoxes`, `filmsTheScore`.
 
 Ein Notenwert gilt der gewählten Pause. Füllt sie nur eine Lücke, bekommt sie dabei einen eigenen Einsatz (`resize` mit `rest`). Verlängert verdrängt sie, was im Weg steht, und ein Taktstrich teilt sie. Die Pause eines leeren Takts ist jetzt anklickbar und folgt dem Wert nur nach einem Klick auf sie selbst, sonst meint er wie bisher die nächste Note. In einer Auswahl mit Noten gilt der Wert nur den Noten. Tests `rests_change_their_length_like_notes`, `resizesRests`.
 
+## DEC-0154: Satz und PDF nach dem Vorbild von MuseScore
+
+**Datum:** 2026-12-26. **Status:** umgesetzt. Weicht auf Wunsch des Nutzers von L02, L03 und L04 ab.
+
+Der Nutzer hat dieselbe Stimme aus MuseScore und Vélin verglichen: Vélin setzte zu weit, Köpfe wirkten krumm, Mehrtaktpausen endeten mitten im Takt. Die Sollwerte stammen jetzt aus zwei PDFs von MuseScore, nachgemessen in Linienabständen (sp).
+
+- **Abstände:** Die Breite eines Takts folgt immer seinen Noten. Die Grenze von vier Takten je Zeile und die gleichmäßige Teilung ruhiger Zeilen entfallen (`page.bars` begrenzt weiter). Vom Taktstrich zur ersten Note 1,25 sp, hinter der letzten 1,5 sp, nach Vorzeichen 2,5 sp, nach der Taktart 2 sp. Ein leerer Takt ist so breit, dass sechs in eine Zeile passen. Neben Hilfslinien bleibt ein Vorzeichen frei.
+- **Seite:** 117 statt 142 Einheiten zwischen zwei Systemen, höchstens 12 (eine Zeile) oder 6 (mehrere) je Seite. Ohne eigenen Wert füllt sich eine Seite, wenn unten höchstens 30 % frei sind (L04 nennt dieselbe Schwelle).
+- **Hälse und Balken:** Hals 0,1 sp, am Ansatzpunkt des Kopfs statt daneben, Länge 3,5 bis 2,5 sp. Balken fallen um einen Viertelabstand je Tonschritt, enden senkrecht und bündig mit den Hälsen und nie mitten in einem Zwischenraum.
+- **Bögen:** Haltebögen gehen über oder unter den Köpfen von Mitte zu Mitte und werden zur Mitte hin dicker. Akzente weichen ihnen aus. Kurze Bindebögen sind flacher.
+- **Mehrtaktpausen:** Der Balken reicht bis 1,25 sp vor beide Taktstriche und ist 0,7 sp dick (L03: 6 sp breit). Dynamik und Gabeln teilen den Block nicht mehr.
+- **Dynamik** steht 2 sp höher, also näher an ihrer Zeile.
+- **Vorschläge** bekommen keinen Bogen mehr von selbst. MuseScore setzt ihn auch nicht, ein eigener bleibt möglich.
+- **PDF:** `Plate` erkennt Notenzeichen und gerade Linien in den gezeichneten Umrissen. Zeichen werden Text der eingebetteten Bravura, Linien werden Striche, der Rest bleibt Fläche. Alles ist rein schwarz statt dunkelgrau, denn Grau rastert ein Drucker. Dieselbe Stimme braucht 77 statt 250 KB.
+
+Ergebnis an der Stimme des Nutzers: eine Seite mit denselben Zeilenanfängen wie MuseScore (1, 11, 17, 25, 31, 36, 58, 63, 68). Bravura bleibt die Notenschrift (L02), MuseScore nimmt Leland.
+
+Folge: Bestehende Partituren brechen neu um und brauchen meist weniger Seiten. Eigene Umbrüche und eigene Werte im Layoutfenster gelten weiter.
+
+Tests `stems_shorten_outside_the_staff`, `beams_follow_the_notes_and_sit_on_the_lines`, `a_gathered_rest_fills_its_bar`, `accidentals_stay_clear_of_ledger_lines`, `changes_and_signs_keep_blocks_apart`, `printsSharpNotes`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

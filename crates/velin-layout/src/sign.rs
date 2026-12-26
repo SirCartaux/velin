@@ -189,6 +189,10 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
             extent.top = extent.top.min(y - 1.2);
         }
     }
+    // Neben einem Haltebogen rücken Akzente aus seinem Weg.
+    let tied = !entry.ties.is_empty() || !entry.held.is_empty();
+    let tied = tied && !many && !strings && entry.heads.len() == 1 && above != up;
+    let off = if tied { 1.1 } else { 0. };
     for sign in &entry.signs {
         let Look(_, over, under, width, height, place) = *sign.look();
         let x = middle - width / 2.;
@@ -218,13 +222,13 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
                 extend(extent, center, height / 2.);
             }
             Place::Side if !above => {
-                let y = extent.bottom.max(2.) + 0.4;
+                let y = extent.bottom.max(2.).max(bottom + off) + 0.4;
                 plan.glyph(under, x, y);
                 note(plan, entry, sign.name().into());
                 extent.bottom = y + height;
             }
             Place::Side | Place::Above => {
-                let y = extent.top.min(-2.) - 0.4;
+                let y = extent.top.min(-2.).min(top - off) - 0.4;
                 plan.glyph(over, x, y);
                 note(plan, entry, sign.name().into());
                 extent.top = y - height;

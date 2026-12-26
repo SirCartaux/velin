@@ -672,7 +672,7 @@ Window {
     function moveWall(bar,dx) {
         const bars=stateData.bars, own=bars[bar], next=bars[bar+1]
         if(!own || !next || next.row!==own.row){fail(qsTr("Hier endet die Zeile. Verschieben lassen sich die Taktstriche dazwischen."));return false}
-        const wide=b=>Math.max(1,b.right-b.origin-24), now=b=>1+((stateData.placements["stretch/"+b.id] || [0])[0])/100
+        const wide=b=>Math.max(1,b.right-b.origin), now=b=>1+((stateData.placements["stretch/"+b.id] || [0])[0])/100
         const a=wide(own), b=wide(next), low=0.6, high=4
         // Beide Takte bleiben in den Grenzen, die der Kern erlaubt.
         const least=Math.max(a*low/now(own)-a,b-b*high/now(next)), most=Math.min(a*high/now(own)-a,b-b*low/now(next))
@@ -11170,7 +11170,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
                 if(root.barItem(item)){put(row,(bar.origin+bar.right)/2,line,0);return all}
                 if(kin==="Schlüssel"){put(row,x-6,line,1);return all}
-                if(kin==="Tonarten" || kin==="Taktarten"){lines(row,y=>put(row,bar.first ? bar.origin-10:bar.left+10,y,bar.first ? 1:-1));return all}
+                if(kin==="Tonarten" || kin==="Taktarten"){lines(row,y=>put(row,bar.first ? bar.origin-6:bar.left+10,y,bar.first ? 1:-1));return all}
                 const e=root.eventAt(pos.staff,pos.voice,at), middle=root.middleOf(pos.staff,root.barOf(at)), gap=root.ruleOf(pos.staff,root.barOf(at)).gap
                 const tall=p=>line+(middle-p)*14/3*gap, heads=e && e.pitches.length && !e.strings ? e.pitches.map(tall):[line]
                 const high=Math.min(line-19,...heads), low=Math.max(line+19,...heads)

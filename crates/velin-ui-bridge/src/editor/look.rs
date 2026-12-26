@@ -1047,7 +1047,7 @@ mod tests {
             for curve in curves {
                 let at = |i: usize| curve[i].as_f64().unwrap();
                 assert!(
-                    at(1) - at(0) >= 1.4 && at(3).abs() >= 0.6,
+                    at(1) - at(0) >= 1.4 && at(3).abs() >= 0.5,
                     "{staff}: {curve}"
                 );
             }
