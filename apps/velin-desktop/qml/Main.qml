@@ -1702,11 +1702,11 @@ Window {
     // Beim Abspielen bleibt das Blatt ruhig, bis jemand etwas darin tut.
     property bool meddled: false
     onAfloatChanged: meddled=false
-    function meddle() { if(afloat){meddled=true;area.touchedAt=Date.now()+2500;actedAt=Date.now()} }
+    function meddle() { if(afloat){meddled=true;roam();actedAt=Date.now()} }
     property real actedAt: 0
     // Wer gerade etwas greift oder schreibt, behält seinen Ausschnitt.
     readonly property bool occupied: inlineEdit.visible || textEntry.visible || commands.visible || !!sheet.band || pointer.grip!==null
-    onOccupiedChanged: if(!occupied && afloat)area.touchedAt=Math.max(area.touchedAt,Date.now())
+    onOccupiedChanged: if(!occupied && afloat)roam()
     // Wie weit sich die gespielte Stelle durch neue oder entfernte Takte verschob.
     property int renewShift: 0
     Timer { id: renewing; interval: 50; onTriggered: root.renew() }
@@ -1736,7 +1736,7 @@ Window {
         // Mit fremden Instrumenten beginnt es an derselben Stelle neu.
         const at=Math.floor(playingAt)+shift, text=warning, from=playedFrom, stop=playedStop, acted=meddled
         velinBridge.stop()
-        startAt(at,0,stop)
+        startAt(at,0,stop,true)
         meddled=acted
         if(!warning){warning=text;playedFrom=from}
         else {playing=false;playingSlot=-1}
@@ -1745,7 +1745,7 @@ Window {
     function jumpTo(at) {
         const stop=playedStop!==null && at<playedStop ? playedStop:null
         velinBridge.stop()
-        startAt(at,0,stop)
+        startAt(at,0,stop,true)
         if(warning){playing=false;playingSlot=-1}
     }
     // Klick auf eine Notenzeile beim Abspielen: sofort dorthin, oder erst, wenn
@@ -1770,7 +1770,7 @@ Window {
         if(!stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>to)){warning=qsTr("Ab hier stehen keine spielbaren Noten.");return}
         // Innerhalb einer Schleife bleibt ihr Anfang, wo er war.
         const from=looped && to>=playedFrom && stop===playedStop ? playedFrom:to, at=hopInTime ? hopTime(to):-1
-        meddled=false; area.touchedAt=0; warning=""
+        meddled=false; warning=""
         velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:0,stop:stop,solo:sheet.loud}))
         const done=velinBridge.leap(from,to,speed,playingAt,at)
         // Fremde Instrumente spielen nur für einen, sie beginnen am Ziel neu.
@@ -1790,6 +1790,7 @@ Window {
         else {
             playedFrom=own.from; playedStop=own.stop
             playingAt=Math.max(0,velinBridge.place()); playingSlot=Math.floor(playingAt)
+            steady(playingAt)
         }
         playhead.land()
     }
@@ -2002,11 +2003,16 @@ Window {
         if(paused && velinBridge.pause(false))paused=false
         else play(false)
     }
-    function startAt(start,count,stop) {
+    // Mit `kept` springt die Musik nur, das Bild bleibt, wo es ist.
+    function startAt(start,count,stop,kept) {
         playedStop=stop
         velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:count,stop:stop,solo:sheet.loud}))
         warning=velinBridge.play(start,speed,-1)
-        if(!warning){playedFrom=start;playingSlot=start;playingAt=start;playing=true;keepVisible()}
+        if(!warning){
+            if(kept)steady(start)
+            else {roaming=false;drift=0}
+            playedFrom=start;playingSlot=start;playingAt=start;playing=true;keepVisible()
+        }
     }
     // Aufnahme: Töne behalten ihre gespielte Zeit, geschrieben werden sie
     // gerastert. Jede Fassung ersetzt die vorige und bleibt ein Schritt.
@@ -2034,6 +2040,7 @@ Window {
         }
         warning=""
         struck=[]
+        roaming=false; drift=0
         take={pulse:!!pulse,staff:staff,voice:voice,slot:at,at:at,tones:[],held:({}),written:false}
         recording=true
         keepVisible()
@@ -2139,6 +2146,8 @@ Window {
             if(pos<0){if(!root.hopping)root.stopPlayback();return}
             const at=Math.min(root.stateData.end-0.001,velinBridge.place())
             root.playingAt=at
+            if(root.drift)root.drift=Math.abs(root.drift)<0.5 ? 0:root.drift*Math.exp(-Math.min(0.05,frameTime)*2.5)
+            root.watch(at)
             root.followPlay(at,false)
             const now=Math.floor(at), was=root.playingSlot
             if(was!==now){root.playingSlot=now;if(root.follow==="glide" || root.viewMode===1)root.keepSeen(true)}
@@ -3085,12 +3094,43 @@ Window {
     // Kamera bei der Wiedergabe: mitlaufen, am Rand springen oder stehen bleiben.
     property string follow: "glide"
     readonly property var followings: [[qsTr("läuft mit"),"glide"],[qsTr("springt am Rand"),"jump"],[qsTr("bleibt stehen"),"off"]]
+    // Selbst geblättert: Das Bild bleibt stehen, bis der Strich von allein in
+    // ihm ankommt, seinen Rand oder die Mitte erreicht.
+    property bool roaming: false
+    /// Der Strich im vorigen Bild, solange jemand selbst blättert.
+    property var trace: null
+    /// Abstand des Strichs von seinem Platz beim Mitlaufen, klingt weich ab.
+    property real drift: 0
+    function roam() { if(playing){roaming=true;trace=null} }
+    function steady(at) {
+        const x=sheet.x+sheet.unit*sheet.flow(at)-area.contentX
+        drift=!reduce && frame.endless && follow==="glide" && x>0 && x<area.width ? x-area.width*0.35:0
+    }
+    function watch(at) {
+        if(!roaming)return
+        const row=rowOf(Math.floor(at)), p=placeOf(row), unit=sheet.unit
+        const x=sheet.x+unit*sheet.flow(at)-area.contentX, top=sheet.y+sheet.pageTop(p.page)+(p.top-40)*unit-area.contentY, high=(p.height+80)*unit
+        const inside=Math.min(top+high,area.height)-Math.max(top,0), was=trace, time=Date.now()
+        const still=was && was.left===area.contentX && was.top===area.contentY && was.unit===unit && was.width===area.width && was.height===area.height
+        const now={x:x,row:row,seen:x>=0 && x<=area.width-12 && inside>=0.3*Math.min(high,area.height),whole:top>=0 && top+high<=area.height,
+            left:area.contentX,top:area.contentY,unit:unit,width:area.width,height:area.height,since:still ? was.since:time}
+        trace=now
+        // Bewegt hat sich nur der Strich, wenn das Bild schon eine Weile ruht.
+        if(!still || time-now.since<250 || occupied)return
+        const passes=share=>was.x<area.width*share && x>=area.width*share
+        const left=was.seen && (!now.seen || row!==was.row && !now.whole)
+        const back=left || (frame.endless && follow==="glide" ? now.seen && (passes(0.35) || passes(0.5)):!was.seen && now.seen)
+        if(!back)return
+        followedRow=was.seen ? was.row:row
+        roaming=false; trace=null
+        steady(at)
+    }
     function followPlay(at,first) {
-        // Wer gerade selbst blättert, behält seinen Ausschnitt.
-        if(follow==="off" || !first && (area.moving || occupied || Date.now()-area.touchedAt<=1500))return
+        // Wer selbst geblättert hat, behält seinen Ausschnitt.
+        if(follow==="off" || playing && roaming || !first && occupied)return
         const x=sheet.x+sheet.unit*sheet.flow(at), end=Math.max(0,area.contentWidth-area.width)
         if(follow==="glide"){
-            if(frame.endless)area.contentX=Math.max(0,Math.min(end,x-area.width*0.35))
+            if(frame.endless)area.contentX=Math.max(0,Math.min(end,x-area.width*0.35-drift))
             return
         }
         if(x>area.contentX+area.width-12 || x<area.contentX)area.contentX=Math.max(0,Math.min(end,x-40-velinBridge.leadWidth(true)))
@@ -3132,7 +3172,7 @@ Window {
         const mine=afloat && !led && meddled && Date.now()-actedAt<=1500
         const active=playing && !mine ? playingSlot:Math.min(stateData.end-1,slot)
         if(playing && !paused && !mine && viewMode!==1 && follow!=="glide"){followPlay(playingAt,true);return}
-        if(playing && !paused && !mine && (occupied || Date.now()-area.touchedAt<=1500))return
+        if(playing && !paused && !mine && (occupied || roaming))return
         if(playing && !paused && !mine){
             // Seitwärts nur, wenn der Strich das Fenster verlässt.
             const x=sheet.x+sheet.unit*sheet.xPos(active)
@@ -3218,7 +3258,7 @@ Window {
     function zoomAt(next,point) {
         const x=(area.contentX+point.x-sheet.x)/sheet.unit, y=(area.contentY+point.y-sheet.y)/sheet.unit
         zoom=Math.max(leastZoom,Math.min(4,next))
-        area.touchedAt=Date.now()
+        roam()
         const clamp=(at,size,span,before,after)=>Math.max(-before,Math.min(Math.max(0,size-span)+after,at))
         area.contentX=clamp(sheet.x+x*sheet.unit-point.x,area.contentWidth,area.width,area.leftMargin,area.rightMargin)
         area.contentY=clamp(sheet.y+y*sheet.unit-point.y,area.contentHeight,area.height,area.topMargin,area.bottomMargin)
@@ -3456,6 +3496,7 @@ Window {
         if(afloat)meddle();else stopPlayback()
         rangeEnd=-1
         slot=rowStart(stateData.systems.findIndex(s=>s[0]===page))
+        roam()
         area.contentY=Math.min(area.contentHeight-area.height,sheet.pageTop(page))
         area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,sheet.x+sheet.columnLeft(page)-24))
         keepVisible()
@@ -9895,6 +9936,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         return Math.max(0,Math.min(pages-1,row*sheet.across+column))
     }
     function showPage(page) {
+        root.roam()
         area.contentY=Math.max(0,Math.min(area.contentHeight-area.height,sheet.y+sheet.pageTop(page)-12))
         area.contentX=sheet.pageWidth+48<area.width ? Math.max(0,Math.min(area.contentWidth-area.width,sheet.x+sheet.columnLeft(page)-(area.width-sheet.pageWidth)/2)):sheet.x+sheet.columnLeft(page)-24
     }
@@ -10858,9 +10900,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             onScaleChanged: delta=>root.zoomAt(root.zoom*delta,area.mapFromItem(null,centroid.scenePosition))
         }
         // Beide Achsen folgen den Fingern unmittelbar, ohne Einrasten.
-        property real touchedAt: 0
+        onMovementStarted: root.roam()
         function push(dx,dy) {
-            touchedAt=Date.now()
+            root.roam()
             const clamp=(at,size,span,before,after)=>Math.max(-before,Math.min(Math.max(0,size-span)+after,at))
             if(dx)contentX=clamp(contentX-dx,contentWidth,width,leftMargin,rightMargin)
             if(dy)contentY=clamp(contentY-dy,contentHeight,height,topMargin,bottomMargin)
@@ -10886,8 +10928,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         focus: true
-        ScrollBar.vertical: ScrollBar {}
-        ScrollBar.horizontal: ScrollBar {}
+        ScrollBar.vertical: ScrollBar { onPressedChanged: root.roam() }
+        ScrollBar.horizontal: ScrollBar { onPressedChanged: root.roam() }
         Keys.onReleased: function(event) {
             if(event.key!==Qt.Key_S || event.isAutoRepeat || !root.soloKey)return
             root.soloKey=false
@@ -12451,7 +12493,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 anchors.fill: parent; hoverEnabled: true
                 // Ende der gewählten Gabel unter dem Zeiger.
                 property string tip: ""
-                cursorShape: hopDisc.shown ? Qt.PointingHandCursor:root.soloKey || sheet.band ? Qt.CrossCursor:tip || grip && grip.pull ? Qt.SizeHorCursor:sheet.drop || sheet.climb ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
+                cursorShape: hopLine.shown ? Qt.PointingHandCursor:root.soloKey || sheet.band ? Qt.CrossCursor:tip || grip && grip.pull ? Qt.SizeHorCursor:sheet.drop || sheet.climb ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
                 property var grip: null
                 property bool dragged: false
                 // Teil, auf den zuletzt gedrückt wurde.
@@ -12904,39 +12946,6 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
         }
     }
-    // Scheiben beim Abspielen: Die eine folgt dem Zeiger über freie Notenzeilen,
-    // die andere wartet am Ziel eines Sprungs. Beide nehmen keine Klicks an.
-    component HopDisc: Item {
-        id: disc
-        property bool shown: false
-        property bool down: false
-        /// Anteil des Wartens, unter null ohne Ring.
-        property real share: -1
-        width: 32; height: 32
-        visible: opacity>0
-        opacity: shown ? 1:0
-        scale: root.reduce ? 1:!shown ? 0.6:down ? 0.88:1
-        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(disc.shown ? 150:190); easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation { duration: root.reduce ? 0:root.swift(disc.shown ? 220:190); easing.type: disc.shown ? Easing.OutBack:Easing.OutCubic; easing.overshoot: 1.4 } }
-        Rectangle {
-            anchors.fill: parent; radius: width/2
-            color: Qt.tint(root.sheetPaper,Qt.alpha(root.sheetInk,0.14)); opacity: 0.78
-        }
-        Sketch { x: 6; y: 6; width: 20; height: 20; plan: Draw.icon("play"); color: root.sheetInk; opacity: 0.6 }
-        Canvas {
-            anchors.fill: parent; visible: disc.share>=0
-            readonly property real part: disc.share
-            readonly property color ink: root.sheetInk
-            onPartChanged: requestPaint(); onInkChanged: requestPaint()
-            onPaint: {
-                const c=getContext("2d")
-                c.clearRect(0,0,width,height)
-                if(part<=0)return
-                c.strokeStyle=Qt.alpha(ink,0.65); c.lineWidth=2; c.lineCap="round"
-                c.beginPath(); c.arc(width/2,height/2,width/2-1.5,-Math.PI/2,-Math.PI/2+2*Math.PI*Math.min(1,part)); c.stroke()
-            }
-        }
-    }
     Item {
         id: hopLayer
         objectName: "hopLayer"
@@ -12945,21 +12954,28 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         function middle(slot,line) { return sheet.mapToItem(hopLayer,(sheet.xPos(slot)+5)*sheet.unit,sheet.yPos(slot,line)*sheet.unit) }
         FrameAnimation {
             // Gerechnet wird nur, solange Musik läuft.
-            running: root.afloat || hopDisc.visible || hopMark.visible
+            running: root.afloat || hopLine.visible || hopMark.visible
             onTriggered: {
-                hopDisc.follow(Math.min(0.05,frameTime))
+                hopLine.follow(Math.min(0.05,frameTime))
                 const own=root.hopping
                 if(own)hopMark.seat(hopLayer.middle(own.to,own.line),Math.min(0.05,frameTime))
             }
         }
-        HopDisc {
-            id: hopDisc
-            objectName: "hopDisc"
+        // Ein kleiner Strich in der Zeile unter dem Zeiger, dort springt ein Klick hin.
+        Rectangle {
+            id: hopLine
+            objectName: "hopLine"
+            property bool shown: false
             property var spot: null
             property real seenX: -1
             property real seenY: -1
             property var seenState: null
-            down: pointer.pressed
+            width: 3; radius: 1.5; antialiasing: true
+            height: Math.max(12,46*sheet.unit)
+            color: root.sheetInk
+            visible: opacity>0
+            opacity: shown ? 0.42:0
+            Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(170); easing.type: Easing.OutCubic } }
             // Weich hinter dem Zeiger her, in der Höhe auf die Mitte der Zeile.
             function follow(time) {
                 const may=root.afloat && !root.writing && !root.soloKey && !sheet.band && !pointer.dragged && pointer.containsMouse
@@ -12968,36 +12984,68 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     seenX=pointer.mouseX; seenY=pointer.mouseY; seenState=root.stateData
                     spot=sheet.freeAt(seenX,seenY)
                 }
-                // Am wartenden Ziel steht schon eine Scheibe.
+                // Am wartenden Ziel steht schon der Kreis.
                 const at=sheet.mapToItem(hopLayer,pointer.mouseX,pointer.mouseY)
-                const taken=root.hopping && Math.hypot(at.x-hopMark.x-16,at.y-hopMark.y-16)<40
-                shown=!!spot && !taken
+                shown=!!spot && !(hopMark.shown && Math.hypot(at.x-hopMark.atX,at.y-hopMark.atY)<32)
                 if(!spot)return
-                const toX=at.x-16, toY=hopLayer.middle(spot.slot,spot.line).y-16
-                const part=opacity<0.02 || root.reduce ? 1:1-Math.exp(-time*22)
+                const toX=at.x-width/2, toY=hopLayer.middle(spot.slot,spot.line).y-height/2
+                const part=opacity<0.01 || root.reduce ? 1:1-Math.exp(-time*22)
                 x+=(toX-x)*part; y+=(toY-y)*part
             }
         }
-        HopDisc {
+        // Wartet die Musik mit dem Sprung, wird der Strich zum Kreis, sein Ring
+        // füllt sich bis dahin. Danach zieht er sich wieder zum Strich zusammen.
+        Item {
             id: hopMark
             objectName: "hopMark"
-            shown: !!root.hopping
-            share: root.hopShare
-            // Der Klick übergibt den Platz der ersten Scheibe, von dort gleitet
-            // diese zum genauen Einsatz.
+            readonly property bool shown: !!root.hopping && root.hopping.at>=0
+            property real atX: 0
+            property real atY: 0
+            /// 0 ist der Strich, 1 der Kreis.
+            property real round: 0
+            x: atX-width/2; y: atY-height/2
+            width: 3+29*round; height: hopLine.height+(32-hopLine.height)*round
+            visible: opacity>0
+            opacity: shown ? 1:0
+            Behavior on opacity { enabled: !hopMark.shown; NumberAnimation { duration: root.reduce ? 0:root.swift(240); easing.type: Easing.InCubic } }
+            NumberAnimation { id: hopGrow; target: hopMark; property: "round"; to: 1; duration: root.reduce ? 0:root.swift(300); easing.type: Easing.OutBack; easing.overshoot: 1.1 }
+            NumberAnimation { id: hopShrink; target: hopMark; property: "round"; to: 0; duration: root.reduce ? 0:root.swift(240); easing.type: Easing.OutCubic }
+            onShownChanged: if(!shown){hopGrow.stop();hopShrink.restart()}
+            // Vom Klick gleitet er zum genauen Einsatz.
             function seat(at,time) {
                 const part=root.reduce ? 1:1-Math.exp(-time*18)
-                x+=(at.x-16-x)*part; y+=(at.y-16-y)*part
+                atX+=(at.x-atX)*part; atY+=(at.y-atY)*part
+            }
+            Rectangle {
+                anchors.fill: parent; radius: Math.min(width,height)/2; antialiasing: true
+                color: Qt.tint(root.sheetPaper,Qt.alpha(root.sheetInk,0.42-0.28*Math.min(1,hopMark.round))); opacity: 1-0.22*Math.min(1,hopMark.round)
+            }
+            Sketch { anchors.centerIn: parent; width: 20; height: 20; plan: Draw.icon("play"); color: root.sheetInk; opacity: 0.6*Math.max(0,Math.min(1,hopMark.round*2-1)) }
+            Canvas {
+                anchors.centerIn: parent; width: 32; height: 32
+                opacity: Math.max(0,Math.min(1,hopMark.round*2-1))
+                readonly property real part: root.hopShare
+                readonly property color ink: root.sheetInk
+                onPartChanged: requestPaint(); onInkChanged: requestPaint()
+                onPaint: {
+                    const c=getContext("2d")
+                    c.clearRect(0,0,width,height)
+                    if(part<=0)return
+                    c.strokeStyle=Qt.alpha(ink,0.65); c.lineWidth=2; c.lineCap="round"
+                    c.beginPath(); c.arc(width/2,height/2,width/2-1.5,-Math.PI/2,-Math.PI/2+2*Math.PI*Math.min(1,part)); c.stroke()
+                }
             }
         }
         Connections {
             target: root
             function onHoppingChanged() {
                 const own=root.hopping
-                if(!own)return
+                if(!own || own.at<0)return
                 root.hopShare=0
-                const from=hopDisc.visible ? Qt.point(hopDisc.x+16,hopDisc.y+16):hopLayer.middle(own.to,own.line)
-                if(hopMark.opacity<0.02){hopMark.x=from.x-16;hopMark.y=from.y-16}
+                const from=hopLine.visible ? Qt.point(hopLine.x+hopLine.width/2,hopLine.y+hopLine.height/2):hopLayer.middle(own.to,own.line)
+                hopMark.atX=from.x; hopMark.atY=from.y
+                hopShrink.stop(); hopMark.round=0; hopGrow.restart()
+                hopLine.shown=false
             }
         }
     }

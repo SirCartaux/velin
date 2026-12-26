@@ -207,6 +207,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void putsOneInstrumentInFront();
     void hopsWhilePlaying();
     void leapsInTime();
+    void letsTheViewRoam();
     void leapsOnTheDevice();
     void resizesPanels();
     void dragsFretsToOtherStrings();
@@ -9601,7 +9602,7 @@ void QtBridgeIntegrationTest::switchesViewsByKey() {
         QTRY_VERIFY(!bench.item(QStringLiteral("commandInput")));
     }
 }
-/// Beim Abspielen folgt eine Scheibe dem Zeiger über freie Notenzeilen. Ein
+/// Beim Abspielen folgt ein Strich dem Zeiger über freie Notenzeilen. Ein
 /// Klick springt sofort oder im Takt.
 void QtBridgeIntegrationTest::hopsWhilePlaying() {
     Bench bench;
@@ -9632,29 +9633,31 @@ void QtBridgeIntegrationTest::hopsWhilePlaying() {
         const auto own = window->property("hopping");
         return own.isValid() && !own.isNull() && !own.value<QJSValue>().isNull();
     };
-    const auto disc = [&] { return bench.item(QStringLiteral("hopDisc")); };
+    const auto disc = [&] { return bench.item(QStringLiteral("hopLine")); };
 
-    // Ohne Wiedergabe gibt es keine Scheibe.
+    // Ohne Wiedergabe gibt es keinen Strich.
     QTest::mouseMove(window, gap(10 * E));
     QTest::qWait(120);
     QVERIFY(!disc());
     window->setProperty("slot", 0);
     QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, true));
     QVERIFY(window->property("playing").toBool());
-    QTRY_VERIFY(disc() && disc()->opacity() > 0.95);
+    QTRY_VERIFY(disc() && disc()->opacity() > 0.4);
     const auto near = [&](QPoint to) {
-        const auto at = disc() ? disc()->mapToScene(QPointF(16, 16)) : QPointF();
+        const auto at = disc()
+                            ? disc()->mapToScene(QPointF(disc()->width() / 2, disc()->height() / 2))
+                            : QPointF();
         return std::abs(at.x() - to.x()) < 2 && std::abs(at.y() - to.y()) < 4;
     };
     QTRY_VERIFY(near(gap(10 * E)));
     bench.shoot(QStringLiteral("hop"));
-    // Sie gleitet, statt zu springen.
+    // Er gleitet, statt zu springen.
     const auto old = disc()->x();
     QTest::mouseMove(window, gap(14 * E));
     QTest::qWait(20);
     QVERIFY(disc() && disc()->x() < old + 0.95 * (gap(14 * E).x() - gap(10 * E).x()));
     QTRY_VERIFY(near(gap(14 * E)));
-    // Über einer Note weicht sie, die Note bleibt wählbar.
+    // Über einer Note weicht er, die Note bleibt wählbar.
     QTest::mouseMove(window, headAt(window, 12 * E));
     QTRY_VERIFY(!disc());
 
@@ -9701,6 +9704,109 @@ void QtBridgeIntegrationTest::hopsWhilePlaying() {
     QVERIFY(!window->property("hopInTime").toBool());
     QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("sprung im takt")));
     QVERIFY(window->property("hopInTime").toBool());
+}
+/// Wer beim Abspielen selbst blättert, bleibt dort. Erst wenn der Strich von
+/// allein ankommt, folgt das Bild ihm wieder.
+void QtBridgeIntegrationTest::letsTheViewRoam() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    bench.send({{"op", "create"}, {"count", 48}, {"meter", "4/4"}, {"title", "Umsehen"}});
+    for (int i = 0; i < 192; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", 2 * i * E},
+                    {"pitch", i % 7},
+                    {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto left = [&] { return area->property("contentX").toDouble(); };
+    const auto top = [&] { return area->property("contentY").toDouble(); };
+    const auto roaming = [&] { return window->property("roaming").toBool(); };
+    const auto push = [&](double x, double y) {
+        QMetaObject::invokeMethod(area, "push", Q_ARG(QVariant, x), Q_ARG(QVariant, y));
+    };
+    const auto line = [&] {
+        QVariant x;
+        QMetaObject::invokeMethod(sheet, "flow", Q_RETURN_ARG(QVariant, x),
+                                  Q_ARG(QVariant, bench.bridge.place()));
+        return sheet->x() + x.toDouble() * sheet->property("unit").toDouble() - left();
+    };
+    // Spielt in kleinen Schritten, bis die Bedingung gilt.
+    const auto until = [&](const std::function<bool()>& done) {
+        for (int i = 0; i < 1500 && !done(); ++i) {
+            bench.bridge.advance(2048);
+            QTest::qWait(4);
+        }
+        return done();
+    };
+    const auto begin = [&] {
+        QMetaObject::invokeMethod(window, "stopPlayback");
+        window->setProperty("slot", 0);
+        QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, true));
+        QTest::qWait(60);
+    };
+    // Mitlaufen in der langen Zeile.
+    window->setProperty("viewMode", 3);
+    window->setProperty("follow", "glide");
+    QTest::qWait(100);
+    begin();
+    QVERIFY(!roaming());
+    push(-1200, 0);
+    const auto far = left();
+    QVERIFY(roaming() && far > 1000);
+    // Weder die Zeit noch ein Aufruf holt das Bild zurück.
+    QTest::qWait(1700);
+    bench.bridge.advance(24000);
+    QTest::qWait(40);
+    QMetaObject::invokeMethod(window, "keepVisible");
+    QCOMPARE(left(), far);
+    // Der Strich kommt an und nimmt das Bild ohne Ruck wieder mit.
+    QVERIFY(until([&] { return !roaming(); }));
+    QVERIFY(std::abs(line() - area->width() * 0.35) < 40);
+    QVERIFY(std::abs(left() - far) < 40);
+    QVERIFY(until([&] { return left() > far + 100; }));
+    // Rechts vom Platz des Strichs ist es die Mitte.
+    push(left() > 0 ? area->width() * 0.08 : 0, 0);
+    const auto near = left();
+    QVERIFY(roaming() && line() > area->width() * 0.36 && line() < area->width() * 0.5);
+    QTest::qWait(300);
+    QVERIFY(until([&] { return !roaming(); }));
+    QVERIFY(std::abs(left() - near) < 40);
+    QVERIFY(line() > area->width() * 0.45);
+    // Springen am Rand: erst dort geht es weiter.
+    window->setProperty("follow", "jump");
+    begin();
+    push(-60, 0);
+    const auto held = left();
+    QVERIFY(roaming());
+    double last = 0;
+    QVERIFY(until([&] {
+        if (roaming())
+            last = line();
+        return !roaming();
+    }));
+    QVERIFY(last > area->width() - 80);
+    QTest::qWait(30);
+    QVERIFY(left() > held + 200);
+    // Dasselbe auf Seiten, von oben nach unten.
+    window->setProperty("viewMode", 0);
+    QTest::qWait(150);
+    for (const auto* follow : {"glide", "jump"}) {
+        window->setProperty("follow", QString::fromLatin1(follow));
+        begin();
+        push(0, -900);
+        const auto low = top();
+        QVERIFY(roaming() && low > 500);
+        QTest::qWait(300);
+        QVERIFY(until([&] { return !roaming() || bench.bridge.position() > 12 * 8 * E; }));
+        QCOMPARE(top(), low);
+        QVERIFY(until([&] { return !roaming(); }));
+        QCOMPARE(top(), low);
+        QVERIFY(until([&] { return top() > low + 50; }));
+        QVERIFY(!roaming());
+    }
 }
 /// Der Sprung sitzt auf den Frame genau, bei jeder Blockgröße, auch über eine
 /// Wiederholung der Schleife hinweg.

@@ -1294,6 +1294,14 @@ Tests `stems_shorten_outside_the_staff`, `beams_follow_the_notes_and_sit_on_the_
 - Das Tempomenü lässt sich beim Abspielen öffnen. Was erst ab dem nächsten Start gilt, ist dort so lange grau.
 - Tests: `a_loop_goes_on_counting_over_its_seam`, `hopsWhilePlaying`, `leapsInTime`, am Gerät und lautlos `VELIN_DEVICE=1 … leapsOnTheDevice`. Gemessen auf dem M1 Pro: im Takt unter 0,1 ms Abweichung, sofort nach rund 22 ms.
 
+### DEC-0159 · Selbst blättern löst das Bild vom Strich
+
+- Datum: 2026-12-26. Auf Wunsch des Nutzers, ersetzt die Schonfrist von 1,5 Sekunden.
+- Wer beim Abspielen scrollt, zoomt, blättert oder etwas bearbeitet, behält seinen Ausschnitt (`roaming`), ohne Zeitgrenze und auch über eine Pause hinweg. Ein neuer Start zeigt den Strich wieder.
+- Ruht das Bild seit einer Viertelsekunde, folgt es wieder, sobald sich der Strich von allein hineinbewegt, es verlässt oder in ein nicht ganz sichtbares System wechselt. Beim Mitlaufen in der langen Zeile zählt statt des Hineinlaufens sein üblicher Platz (35 % der Breite) oder die Mitte. Bis zu diesem Platz gleitet das Bild weich (`drift`), ebenso nach einem Sprung per Klick.
+- Die Scheibe am Zeiger aus DEC-0158 ist jetzt ein kleiner Strich in der Notenzeile. Wartet ein Sprung „im Takt“, wird er zum Kreis mit Ring und danach wieder zum Strich. Beim sofortigen Sprung gibt es nichts zu warten, also auch keinen Kreis.
+- Tests: `letsTheViewRoam`, `hopsWhilePlaying`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

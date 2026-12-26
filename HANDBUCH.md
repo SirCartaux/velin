@@ -41,8 +41,8 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | ⇧⌘↑ / ⇧⌘↓ | Zeile immer wechseln |
 | ⇧↑ / ⇧↓ | Gewählte Note um eine Tonstufe verschieben |
 | Klick auf eine Note beim Spielen oder in der Pause | Note wählen. Beim Spielen springt ein Doppelklick dorthin, sonst startet die Leertaste dort. |
-| Beim Spielen über eine Notenzeile fahren und neben die Noten klicken | Ein blasser Abspielknopf folgt dem Zeiger, der Klick springt zum nächsten Einsatz. |
-| Tempomenü, `Klick beim Abspielen`, oder `/sprung sofort`, `/sprung im takt` | Der Sprung geschieht gleich oder erst, wenn die Musik in ihrem Takt so weit ist wie das Ziel. Der Puls läuft dann durch, ein Ring am Ziel zeigt das Warten. |
+| Beim Spielen über eine Notenzeile fahren und neben die Noten klicken | Ein kleiner Strich folgt dem Zeiger, der Klick springt zum nächsten Einsatz. |
+| Tempomenü, `Klick beim Abspielen`, oder `/sprung sofort`, `/sprung im takt` | Der Sprung geschieht gleich oder erst, wenn die Musik in ihrem Takt so weit ist wie das Ziel. Der Puls läuft dann durch, am Ziel zeigt ein Kreis mit Ring das Warten. |
 | Klick in einen Takt neben die Noten, wenn nichts spielt | Der ganze Takt dieser Zeile ist gewählt, ⇧-Klick nimmt weitere Takte und Zeilen dazu. |
 | Klick ins Leere über, unter oder neben den Notenzeilen | Nichts ist mehr gewählt, Tasten und Befehle für Noten ändern dann nichts. Die Statuszeile nennt die Stelle, an der Schreiben, Einsetzen und Wiedergabe beginnen. Die erste Pfeiltaste wählt dort wieder. |
 | Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz erweitern, samt aller Zeichen dazwischen |
@@ -220,7 +220,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/griffübersicht` | Zeigt am Anfang jeden verschiedenen Griff einmal. |
 | Klick, ⌘-Klick oder Doppelklick auf einen Akkord | Wählt einen Ton, mehrere einzelne Töne oder den ganzen Akkord. Alles Gewählte leuchtet hellblau. |
 | Note nach oben oder unten ziehen | Versetzt um Stufen der Tonart, seitwärts um Zeit. Mit `⇧` bleibt es bei einer Richtung. |
-| `/bild mitlaufen`, `/bild springen`, `/bild aus` | Bestimmt, wie das Bild der Wiedergabe folgt, auch im Menü der Wiedergabe und in den Voreinstellungen. |
+| `/bild mitlaufen`, `/bild springen`, `/bild aus` | Bestimmt, wie das Bild der Wiedergabe folgt, auch im Menü der Wiedergabe und in den Voreinstellungen. Wer selbst scrollt, bleibt dort, bis der Strich von allein im Bild ankommt, den Rand oder die Mitte erreicht. |
 | Palette Tempo, zum Beispiel `♩ = …` | Setzt Notenwert = Schläge mit dem geltenden Tempo, die Zahl steht zum Überschreiben bereit. |
 | Taktartdialog, `Nur` diese Zeile | Gibt einer Zeile zwischen denselben Taktstrichen eine eigene Taktart. |
 | Teilungsmenü, `Nur diesen Wert teilen` | Setzt eine Teilung in eine Teilung. |

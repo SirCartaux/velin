@@ -4,7 +4,8 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
-- Springen per Klick beim Abspielen (DEC-0158): `HopDisc`, `hopTo`, `hopTime`, `checkHop`, `sheet.freeAt` in `Main.qml`, `VelinBridge::leap`, `PianoOutput::leap`/`await`/`due`/`cross`, `Player::travelled`. Tests `hopsWhilePlaying`, `leapsInTime`. Scheitert Cargo mit „failed to link or copy … Operation not permitted“, liegt es an alten Dateien in `build/cargo/*/build`: die genannten Ordner beiseitelegen, Cargo baut sie neu.
+- Selbst blättern beim Abspielen (DEC-0159): `roaming`, `watch`, `steady`, `drift` in `Main.qml`. Test `letsTheViewRoam`.
+- Springen per Klick beim Abspielen (DEC-0158): `hopLine`, `hopMark`, `hopTo`, `hopTime`, `checkHop`, `sheet.freeAt` in `Main.qml`, `VelinBridge::leap`, `PianoOutput::leap`/`await`/`due`/`cross`, `Player::travelled`. Tests `hopsWhilePlaying`, `leapsInTime`. Scheitert Cargo mit „failed to link or copy … Operation not permitted“, liegt es an alten Dateien in `build/cargo/*/build`: die genannten Ordner beiseitelegen, Cargo baut sie neu.
 - „Vorn“ im Mischer (DEC-0157): `staged`, `lean`, `sound` in `editor/mixer.rs`, `Desk::put`, `front.rs`. Leistengrößen: `Edge`, `paletteWide`, `propertiesWide`, `mixerHigh` in `Main.qml`.
 - Bläser (DEC-0156): Ende gestoßener Töne mit `close`, `shut`, `tongued` in `velin-audio/src/strings.rs`. Loslassen ohne Bewegung: `still` in `Main.qml`, `ScorePage::hush`.
 - Ansichten und Stimmen mit `F`, `P`, `Tab` wechseln (DEC-0155): `swap`, `sight`, `settle`, `showView`, `nextLens`, `viewKey`, Übergang `formerSheet` und Schild `viewLabel` in `Main.qml`. Noten tippen: `keyed`, `spelt`. Test `switchesViewsByKey`.
