@@ -1252,6 +1252,17 @@ Folge: Bestehende Partituren brechen neu um und brauchen meist weniger Seiten. E
 
 Tests `stems_shorten_outside_the_staff`, `beams_follow_the_notes_and_sit_on_the_lines`, `a_gathered_rest_fills_its_bar`, `accidentals_stay_clear_of_ledger_lines`, `changes_and_signs_keep_blocks_apart`, `printsSharpNotes`.
 
+### DEC-0155 · Ansichten und Stimmen mit einer Taste wechseln
+
+- Datum: 2026-12-26. Auf Wunsch des Nutzers.
+- `F` wechselt zwischen Seite und Fortlaufend, `P` schaltet die Druckprobe, `Tab` und `⇧Tab` gehen von der Partitur durch die Stimmen. Tab durchläuft dafür keine Akkordköpfe mehr.
+- Schreiben Buchstaben Noten, bleibt `F` der Ton. Der Knopf `lettersButton` schaltet das Tippen von Noten ab, die Einstellung überdauert das Beenden.
+- Beim Wechsel bleibt die gesehene Stelle stehen, die Auswahl beim Wechsel der Ansicht auch. Eine Aufnahme sperrt die Tasten.
+- Die Bewegung zeigt ein Standbild der alten Ansicht über der neuen, höchstens 0,3 Sekunden. Ohne Animationen entfällt sie. Die nächste Taste zieht einen wartenden Wechsel vor.
+- Die Probenmarke heißt Übemarke wie in MuseScore und steht in der Palette „Text“ vorn. Die alten Namen finden sie weiterhin.
+- Fehler behoben: Atempausen mit eigener Länge brachen das Einlesen von MuseScore-Dateien ab.
+- Tests: `switchesViewsByKey`, `breaths_keep_their_length`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

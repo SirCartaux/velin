@@ -61,7 +61,7 @@ fn name(kind: MarkKind) -> &'static str {
         MarkKind::Tempo => "Tempo",
         MarkKind::Text => "Text",
         MarkKind::Expression => "Ausdruck",
-        MarkKind::RehearsalMark => "Probenmarke",
+        MarkKind::RehearsalMark => "Übemarke",
         MarkKind::ChordSymbol => "Akkord",
         MarkKind::HarpPedal => "Harfenpedal",
         MarkKind::Fretboard => "Griffbild",

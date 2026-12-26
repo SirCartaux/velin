@@ -201,6 +201,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void brushesOverBoxes();
     void resizesRests();
     void keepsThePlayheadMoving();
+    void switchesViewsByKey();
     void dragsFretsToOtherStrings();
     void copiesSigns();
     void movesByOctaves();
@@ -458,7 +459,7 @@ void QtBridgeIntegrationTest::pianoEditor() {
     QTest::keyClick(window, Qt::Key_Backspace);
     QCOMPARE(count(), 6);
     QTest::keyClick(window, Qt::Key_Escape);
-    QCOMPARE(window->property("viewMode").toInt(), 0);
+    QTRY_COMPARE(window->property("viewMode").toInt(), 0);
     // Die zuletzt geschriebene Note ist nach dem Schreiben gewählt.
     QTest::keyClick(window, Qt::Key_Up, Qt::ShiftModifier);
     QCOMPARE(window->property("warning").toString(), QString());
@@ -2039,7 +2040,7 @@ void QtBridgeIntegrationTest::findsPlacesAndRecentFiles() {
         command((QByteArray("taktstrich ") + kind).constData());
         window->setProperty("slot", number("slot") + 192 * U);
     }
-    // Tab durchläuft die Köpfe eines Dreiklangs, J schreibt um.
+    // J schreibt den gewählten Kopf eines Dreiklangs um.
     for (const int pitch : {0, 2, 4})
         QVERIFY(!bridge
                      .request(QStringLiteral(
@@ -2054,13 +2055,8 @@ void QtBridgeIntegrationTest::findsPlacesAndRecentFiles() {
     auto* area = window->findChild<QQuickItem*>(QStringLiteral("scoreArea"));
     QVERIFY(area);
     area->forceActiveFocus();
-    for (const int pitch : {2, 4}) {
-        QTest::keyClick(window, Qt::Key_Tab);
-        QCOMPARE(number("step"), pitch);
-        QCOMPARE(number("slot"), 24 * U);
-    }
-    QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
-    QCOMPARE(number("step"), 2);
+    window->setProperty("headAt", 1);
+    window->setProperty("step", 2);
     QTest::keyClick(window, Qt::Key_J);
     QCOMPARE(number("step"), 3);
     if (qEnvironmentVariableIsSet("VELIN_PREVIEW")) {
@@ -9457,6 +9453,145 @@ void QtBridgeIntegrationTest::keepsThePlayheadMoving() {
     }
     window->setProperty("playing", false);
     window->setProperty("paused", false);
+}
+void QtBridgeIntegrationTest::switchesViewsByKey() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1280, 860);
+    bench.send({{"op", "create"},
+                {"count", 60},
+                {"meter", "4/4"},
+                {"title", "Wechsel"},
+                {"ensemble", QJsonArray{"flute", "violin", "violoncello"}}});
+    QJsonArray notes;
+    for (int k = 0; k < 60 * 4; ++k)
+        notes.append(QJsonObject{{"op", "insert"},
+                                 {"staff", k % 3},
+                                 {"slot", k * 2 * E},
+                                 {"pitch", k % 7},
+                                 {"length", -2}});
+    bench.send({{"op", "each"}, {"list", notes}});
+    refresh(bench);
+    window->setProperty("writing", false);
+    window->setProperty("reduce", false);
+    window->setProperty("playing", false);
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    area->forceActiveFocus();
+    const auto view = [&] { return window->property("viewMode").toInt(); };
+    const auto part = [&] {
+        const auto frame = window->property("frame").value<QJSValue>().toVariant().toMap();
+        const auto own = frame.value(QStringLiteral("part"));
+        return own.isNull() ? -1 : own.toInt();
+    };
+    const auto key = [&](Qt::Key k, Qt::KeyboardModifiers with = Qt::NoModifier) {
+        QTest::keyClick(window, k, with);
+    };
+    const auto rests = [&] {
+        return QTest::qWaitFor([&] {
+            const auto* turn = window->findChild<QQuickItem*>(QStringLiteral("turn"));
+            const auto next = window->property("awaited").value<QJSValue>();
+            return !next.isCallable() && !turn->isVisible() &&
+                   !window->property("holding").toBool();
+        });
+    };
+    const auto place = [&](int slot) {
+        QVariant x;
+        auto* sheet = bench.item(QStringLiteral("sheet"));
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        return sheet->x() + x.toDouble() * sheet->property("unit").toDouble() -
+               area->property("contentX").toDouble();
+    };
+    // Die gewählte Stelle bleibt im Bild, die Auswahl bleibt gewählt.
+    const int far = 40 * 8 * E;
+    window->setProperty("slot", far);
+    window->setProperty("rangeEnd", far + 6 * E);
+    QMetaObject::invokeMethod(window, "keepVisible");
+    key(Qt::Key_F);
+    QTRY_COMPARE(view(), 3);
+    bench.shoot(QStringLiteral("flow"));
+    QVERIFY(rests());
+    QVERIFY(place(far) > 0 && place(far) < area->width());
+    QCOMPARE(window->property("rangeEnd").toInt(), far + 6 * E);
+    // Druckprobe und zurück in die Endloszeile, danach auf die Seite.
+    key(Qt::Key_P);
+    QTRY_COMPARE(view(), 2);
+    QVERIFY(rests());
+    key(Qt::Key_P);
+    QTRY_COMPARE(view(), 3);
+    QVERIFY(rests());
+    key(Qt::Key_F);
+    QTRY_COMPARE(view(), 0);
+    QVERIFY(rests());
+    QCOMPARE(window->property("rangeEnd").toInt(), far + 6 * E);
+    // Wer woanders liest, wird nicht zur Auswahl zurückgeholt.
+    window->setProperty("slot", 0);
+    QTest::qWait(30);
+    area->setProperty("contentY", area->property("contentHeight").toDouble() - area->height());
+    key(Qt::Key_F);
+    QVERIFY(QTest::qWaitFor([&] { return view() == 3; }) && rests());
+    QVERIFY(place(0) < 0);
+    key(Qt::Key_F);
+    QVERIFY(QTest::qWaitFor([&] { return view() == 0; }) && rests());
+    QVERIFY(area->property("contentY").toDouble() > area->height());
+    // Schnell hintereinander geht nichts verloren.
+    for (int k = 0; k < 6; ++k)
+        key(Qt::Key_F);
+    for (int k = 0; k < 2; ++k)
+        key(Qt::Key_P);
+    QVERIFY(rests());
+    QCOMPARE(view(), 0);
+    // Tab: Partitur, drei Stimmen und von vorn, rückwärts mit der Umschalttaste.
+    for (const int wanted : {0, 1, 2, -1}) {
+        key(Qt::Key_Tab);
+        QTRY_COMPARE(part(), wanted);
+        if (wanted == 1)
+            bench.shoot(QStringLiteral("part"));
+        QVERIFY(area->hasActiveFocus());
+    }
+    key(Qt::Key_Backtab, Qt::ShiftModifier);
+    QTRY_COMPARE(part(), 2);
+    for (int k = 0; k < 5; ++k)
+        key(Qt::Key_Tab);
+    QTRY_COMPARE(part(), -1);
+    QVERIFY(rests());
+    // Beim Schreiben ist F ein Ton, ohne Buchstaben wieder die Ansicht.
+    const auto events = [&] {
+        return window->property("stateData")
+            .value<QJSValue>()
+            .toVariant()
+            .toMap()
+            .value(QStringLiteral("events"))
+            .toList()
+            .size();
+    };
+    window->setProperty("staff", 0);
+    window->setProperty("slot", 2 * E);
+    QVERIFY(bench.click(QStringLiteral("lettersButton")));
+    QVERIFY(window->property("spelt").toBool());
+    const auto before = events();
+    key(Qt::Key_F);
+    QCOMPARE(view(), 0);
+    QCOMPARE(events(), before + 1);
+    QVERIFY(bench.click(QStringLiteral("lettersButton")));
+    QVERIFY(!window->property("spelt").toBool());
+    bench.shoot(QStringLiteral("letters"));
+    key(Qt::Key_C);
+    QCOMPARE(events(), before + 1);
+    key(Qt::Key_F);
+    QTRY_COMPARE(view(), 3);
+    QVERIFY(rests());
+    QCOMPARE(events(), before + 1);
+    // Übemarke: unter jedem ihrer Namen zu finden.
+    for (const auto* word : {"übemarke", "probenmarke"}) {
+        QMetaObject::invokeMethod(window->findChild<QObject*>(QStringLiteral("commandMenu")),
+                                  "open");
+        QTRY_VERIFY(bench.item(QStringLiteral("commandInput")));
+        bench.item(QStringLiteral("commandInput"))->setProperty("text", QString::fromUtf8(word));
+        QTRY_VERIFY(bench.item(QStringLiteral("foundList"))->property("count").toInt() >= 1);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!bench.item(QStringLiteral("commandInput")));
+    }
 }
 void QtBridgeIntegrationTest::laysOutEveryPart() {
     Bench bench;

@@ -46,6 +46,7 @@ const doing = [
     ["commands", "Befehlsfeld", "Bearbeiten", "/"],
 
     ["write", "Schreiben", "Eingabe", "N"],
+    ["letters", "Noten tippen", "Eingabe", ""],
     ["rest", "Pause schreiben", "Eingabe", ""],
     ["long9", "Longa", "Eingabe", "9"],
     ["long8", "Brevis", "Eingabe", "8"],
@@ -86,13 +87,13 @@ const doing = [
     ["byRhythm", "Nur Rhythmus schreiben", "Eingabe", ""],
     ["byChange", "Nur Tonhöhe ändern", "Eingabe", ""],
     ["byPush", "Einschieben statt überschreiben", "Eingabe", ""],
+    ["mark", "Übemarke", "Text", "M"],
     ["lyric", "Liedtext", "Text", "L"],
     ["chord", "Akkordsymbol", "Text", "K"],
     ["chordStyle", "Schreibweise der Akkordsymbole", "Text", ""],
     ["text", "Stimmentext", "Text", "Ctrl+T"],
     ["systemText", "Systemtext", "Text", "Ctrl+Alt+T"],
     ["expressionText", "Vortragsbezeichnung", "Text", ""],
-    ["mark", "Probenmarke", "Text", "M"],
     ["pizz", "Pizzicato", "Text", "", "text pizz."],
     ["arco", "Arco", "Text", "", "text arco"],
     ["legato", "Legato", "Text", "", "text legato"],
@@ -152,6 +153,10 @@ const doing = [
     ["preview", "Ton bei Eingabe und Klick", "Wiedergabe", ""],
     ["place", "Ort ansagen", "Wiedergabe", "W"],
 
+    ["viewFlow", "Zwischen Seite und Fortlaufend wechseln", "Ansicht", "F"],
+    ["viewPrint", "Druckprobe ein oder aus", "Ansicht", "P"],
+    ["lensNext", "Nächste Stimme zeigen", "Ansicht", "Tab"],
+    ["lensBack", "Vorige Stimme zeigen", "Ansicht", "Shift+Tab"],
     ["properties", "Eigenschaften", "Ansicht", "Ctrl+I"],
     ["palettes", "Paletten", "Ansicht", "Ctrl+Shift+P"],
     ["mixer", "Mischer", "Ansicht", ""],
@@ -461,12 +466,15 @@ const pairs = {
     "accent tenuto": ["accent", "tenuto"], "marcato tenuto": ["marcato", "tenuto"]
 }
 
+// Andere Namen, unter denen ein Eintrag zu finden ist.
+const aliases = { mark: "Probenmarke Studierbuchstabe Orientierungszeichen Marke" }
+
 function matches(list, text) {
     const words = text.trim().toLowerCase().split(/\s+/).filter(w => w)
     if (!words.length)
         return []
     // Gefunden wird in beiden Sprachen.
-    const full = a => [a.name, qsTr(a.name), a.group, qsTr(a.group), a.go].join(" ").toLowerCase()
+    const full = a => [a.name, qsTr(a.name), a.group, qsTr(a.group), a.go, aliases[a.id]].join(" ").toLowerCase()
     const found = list.filter(a => words.every(w => full(a).includes(w)))
     // Wer mit dem Gesuchten beginnt, steht oben.
     const rank = a => [a.name, qsTr(a.name)].some(n => n.toLowerCase().startsWith(words[0])) ? 0 : 1
@@ -483,7 +491,7 @@ const keyOf = a => a.id ? "#" + a.id : a.key || a.go
 function prepare(list) {
     return list.map(a => {
         const names = [a.name, qsTr(a.name), a.go].filter(n => n).map(n => n.toLowerCase())
-        return { item: a, key: a.id ? "#" + a.id : a.go, names: names, full: names.concat(a.group, qsTr(a.group)).join(" ").toLowerCase() }
+        return { item: a, key: a.id ? "#" + a.id : a.go, names: names, full: names.concat(a.group, qsTr(a.group), aliases[a.id] || []).join(" ").toLowerCase() }
     })
 }
 function near(names, low) {
@@ -506,7 +514,7 @@ function search(shelf, text, used) {
         .sort((l, r) => l[0] - r[0] || l[1] - r[1]).map(a => a[2])
 }
 // Befehle, auf die eigene Worte folgen, und solche ohne gleichnamigen Eintrag.
-const asking = /^(akkord|text|stimmentext|systemtext|liedtext|silben|alle|ausdruck|marke|analyse|stufe|generalbass|hilfe|suche|zu|auszug|linie|textlinie|pfeil|vorschlag|tempo|instrument(en)?wechsel|stimmung|arbeitsbereich|symbol|ziel|weiter bei|springe zu|sprung zu|rahmen|textblock|chord|staff text|system text|lyrics?|expression|find|search|go to|help|part|line|arrow|grace( notes?)?|instrument change|tuning|workspace)\s+\S/
+const asking = /^(akkord|text|stimmentext|systemtext|liedtext|silben|alle|ausdruck|marke|übemarke|probenmarke|analyse|stufe|generalbass|hilfe|suche|zu|auszug|linie|textlinie|pfeil|vorschlag|tempo|instrument(en)?wechsel|stimmung|arbeitsbereich|symbol|ziel|weiter bei|springe zu|sprung zu|rahmen|textblock|chord|staff text|system text|lyrics?|expression|find|search|go to|help|part|line|arrow|grace( notes?)?|instrument change|tuning|workspace)\s+\S/
 const plain = "abbrechen|abhören|abstände|ambitus|angaben|bereinigen|besetzung|bild|braille|braillezeile|doppelseiten|drucken|druckprobe|eigenschaften|einklang|einstellungen|erweiterungen|export abbrechen|fassungen|fenster|fließend|fokus|fortlaufend|geschrieben|griff|griffbild|haltebogen|hilfe|instrumente|kapodaster|klavier|klingend|kolumnentitel|layout|layout für alle|linien|mensural|mensurale köpfe|mensurstrich|mensurstriche|mischer|mixer|musikbraille|pads|paletten|partitur|pause teilen|plugins|projektordner sichern|projektordner öffnen|rhythmus|saiten|schreibweise|seite|seite einrichten|seite sparen|seiten|seiten nebeneinander|seiten untereinander|set|stil|stimmen|stimmung|symbol|symbole|tab|tabulatur|takt teilen|takte verbinden|tasten|teilen|text|ton allein höher|ton allein tiefer|tonart|umfang|unison|verteilen|vollbild|vorlage|werkzeuge|werkzeugleiste|zeichen|zeitachse|zusammenfassen|übersicht".split("|")
 function literal(text, first) {
     const low = text.trim().toLowerCase(), own = near([first.name, qsTr(first.name), first.go || ""].map(n => n.toLowerCase()), low)
@@ -525,7 +533,7 @@ function marked(name, text) {
 }
 
 // Werkzeuge, die sich aus den Leisten nehmen lassen.
-const optional = ["rest", "flat", "dot", "doubleDot", "tie", "slash", "group3", "meter", "key", "transpose", "erase", "export", "record", "click", "theme", "mixer", "ensemble", "about"]
+const optional = ["rest", "flat", "dot", "doubleDot", "tie", "slash", "group3", "meter", "key", "transpose", "letters", "erase", "export", "record", "click", "theme", "mixer", "ensemble", "about"]
 const toolNames = { flat: "Vorzeichen", group3: "Teilungen", click: "Übetempo und Metronom", preview: "Vorhören", about: "Titel" }
 function toolName(id) { return qsTr(toolNames[id] || byId[id].name) }
 
@@ -543,13 +551,13 @@ const help = [
     ["abhoeren", "Melodie aus Audio oder Video", "umschrift transkription transkribieren aufnahme wav mp3 flac mp4 gesang singen", ["/abhören liest eine Datei mit einer einstimmigen Melodie und schreibt sie ab dem Cursor. Alles bleibt auf diesem Mac.", "Danach stehen unten Raster und Tempo. ½ und ×2 lesen dieselben Töne halb oder doppelt so schnell, ⌘Z nimmt alles zurück.", "Klingen mehrere Töne zugleich oder viele Geräusche, wird das Ergebnis unsicher. Vélin sagt es dann."]],
     ["erweiterungen", "Erweiterungen", "plugin skript javascript eigene befehle automatisieren", ["/erweiterungen fügt eigene Befehle aus einer Datei hinzu. Eine neue Erweiterung ist aus, bis du sie einschaltest, und nennt vorher, was sie ändern darf.", "Eingeschaltete Befehle stehen in der Suche unter /. Jeder Aufruf ist ein Schritt, den ⌘Z zurücknimmt.", "Erweiterungen sehen nur die Noten, keine Dateien und kein Netz. Dauert eine länger als zwei Sekunden, bricht Vélin sie ab.", "Ohne Fenster: velin --extension velin.verdoppeln:oben --export neu.velin alt.velin"]],
     ["teilen", "Weitergeben", "freigabe kopie teilen senden veröffentlichen musescore.com audio.com", ["/teilen legt einen neuen Ordner mit PDF, Vorschaubild, Noten als MusicXML und auf Wunsch dem Ton an, jeweils mit Titel, Komponist und Rechten.", "Dabei verlässt nichts diesen Mac. Senden zeigt danach die Ziele des Systems, übertragen wird erst in deren eigenem Fenster. Seiten wie MuseScore.com und Audio.com nehmen die Dateien im Browser an."]],
-    ["auswahl", "Auswählen und verschieben", "markieren kopieren ziehen bereich akkord einzelner ton höhe", ["Ein Klick wählt eine Note, ⇧-Klick alles bis zu einer anderen, samt Dynamik, Texten und den übrigen Zeichen dazwischen. Erste und letzte Note eines Takts wählen so seinen ganzen Inhalt. Über Zeilen hinweg entsteht ein Block. ⌘D schreibt die Auswahl direkt dahinter noch einmal, ⌘D erneut noch einmal. Texte, Dynamik und Übemarken bleiben dabei weg, ⇧⌘D nimmt wirklich alles mit. Was dort steht, wird ersetzt. ⌘-Klick nimmt einzelne Noten oder Zeichen dazu. Alles Gewählte leuchtet hellblau.", "Im Akkord wählt ein Klick genau den Ton unter dem Zeiger, ein Doppelklick den ganzen Akkord. ⇧-Klick markiert alle Töne vom zuletzt gewählten bis zu diesem, ⌥-Klick nimmt einzelne dazu oder weg. Tab geht von Ton zu Ton. ⌥E oder ⇧-Klick beim Schreiben setzt denselben Ton noch einmal daneben, bis zu viermal.", "Ziehen nach oben oder unten versetzt um Stufen der Tonart, Hals und Balken ziehen sofort mit und der Ton erklingt. Seitwärts verschiebt es die Zeit. Eine gerade gesetzte Note ist schon gewählt und lässt sich genauso ziehen. Mit ⇧ bleibt es bei einer Richtung. Zwischen den Linien einer anderen Zeile zieht die Note dorthin um.", "Jeder Teil der Seite lässt sich ziehen oder mit den Pfeiltasten schieben. Doppelklick bearbeitet Texte an Ort und Stelle.", "⌥ mit einem Klick wählt nacheinander, was übereinander liegt.", "⌘↑ und ⌘↓ versetzen gewählte Noten um eine Oktave.", "Auch einzelne Zeichen lassen sich kopieren: Zeichen anklicken, ⌘C, Noten wählen, ⌘V. Gabeln, Pedal und Linien dehnen sich über den gewählten Bereich."]],
+    ["auswahl", "Auswählen und verschieben", "markieren kopieren ziehen bereich akkord einzelner ton höhe", ["Ein Klick wählt eine Note, ⇧-Klick alles bis zu einer anderen, samt Dynamik, Texten und den übrigen Zeichen dazwischen. Erste und letzte Note eines Takts wählen so seinen ganzen Inhalt. Über Zeilen hinweg entsteht ein Block. ⌘D schreibt die Auswahl direkt dahinter noch einmal, ⌘D erneut noch einmal. Texte, Dynamik und Übemarken bleiben dabei weg, ⇧⌘D nimmt wirklich alles mit. Was dort steht, wird ersetzt. ⌘-Klick nimmt einzelne Noten oder Zeichen dazu. Alles Gewählte leuchtet hellblau.", "Im Akkord wählt ein Klick genau den Ton unter dem Zeiger, ein Doppelklick den ganzen Akkord. ⇧-Klick markiert alle Töne vom zuletzt gewählten bis zu diesem, ⌥-Klick nimmt einzelne dazu oder weg. ⌥E oder ⇧-Klick beim Schreiben setzt denselben Ton noch einmal daneben, bis zu viermal.", "Ziehen nach oben oder unten versetzt um Stufen der Tonart, Hals und Balken ziehen sofort mit und der Ton erklingt. Seitwärts verschiebt es die Zeit. Eine gerade gesetzte Note ist schon gewählt und lässt sich genauso ziehen. Mit ⇧ bleibt es bei einer Richtung. Zwischen den Linien einer anderen Zeile zieht die Note dorthin um.", "Jeder Teil der Seite lässt sich ziehen oder mit den Pfeiltasten schieben. Doppelklick bearbeitet Texte an Ort und Stelle.", "⌥ mit einem Klick wählt nacheinander, was übereinander liegt.", "⌘↑ und ⌘↓ versetzen gewählte Noten um eine Oktave.", "Auch einzelne Zeichen lassen sich kopieren: Zeichen anklicken, ⌘C, Noten wählen, ⌘V. Gabeln, Pedal und Linien dehnen sich über den gewählten Bereich."]],
     ["teilungen", "Triolen und andere Teilungen", "triole duole quintole verhältnis klammer n-tole", ["⌘3 macht aus der gewählten Note eine Triole, ⌘5 eine Quintole. Beim Schreiben gilt die Teilung für die nächsten Noten.", "Freie Verhältnisse schreibst du ins Befehlsfeld, zum Beispiel 7:5.", "Zahl, Verhältnis und Klammer lassen sich im Menü der Teilung zeigen oder verstecken. Derselbe Befehl auf einer Triole löst sie wieder auf.", "Nur diesen Wert teilen setzt im selben Menü eine Teilung in eine Teilung."]],
     ["boegen", "Bögen", "legato haltebogen bindung bogen", ["T hält den Ton bis zur nächsten gleichen Note. Beim Verschieben wandern alle gehaltenen Töne mit, mit ⌥ beim Ziehen löst sich nur der gewählte. S setzt einen Legatobogen über die Auswahl.", "Zwei gewählte Noten verschiedener Zeilen oder Stimmen verbindet S ebenfalls.", "Ein gewählter Bogen endet mit ⌥← oder ⌥→ eine Note früher oder später, mit ⇧ einen Takt."]],
     ["dynamik", "Dynamik und Gabeln", "piano forte crescendo laut leise lautstärke", ["Wähle eine Dynamik, darunter erscheint das Rädchen. Scrollen, Ziehen, ein Klick auf eine Stufe oder ⌥↑ und ⌥↓ stellen sie um.", "Eine Gabel aus der Palette reicht über die Auswahl und braucht keine Dynamik. An ihren Enden stehen blasse Vorschläge, ein Klick oder Drehen setzt sie fest.", "Zieh an den Punkten der Gabel, um sie zu verlängern oder zu kürzen. Eine Dynamik am Rand nimmt beim Ziehen zur Seite das Ende der Gabel mit.", "Im Befehlsfeld gehen auch mf, p < f oder cresc.", "Die Wiedergabe folgt der Dynamik. Zwischen zwei Stärken wächst oder fällt sie über die ganze Gabel.", "Doppelklick auf eine Gabel öffnet Neigung, Öffnung und Text."]],
     ["zeichen", "Artikulation und Verzierungen", "staccato akzent triller fermate palette symbol", ["⇧S setzt Staccato, ⇧N Tenuto, ⇧V Akzent, ⇧O Marcato. Alles Weitere steht in den Paletten und in den Eigenschaften.", "Ein Zeichen aus der Palette wirkt auf die Auswahl. Gezogen landet es dort, wo du es loslässt.", "Ein gewähltes Zeichen wird mit + und − größer oder kleiner.", "Ansagen wie text pizz., text tremolo, text distort oder text jazz tone ändern den Klang bis text normal, sofern das Instrument ihn hat."]],
     ["tempo", "Tempo", "allegro ritardando rallentando accelerando fermate atem prozent metronom schneller langsamer", ["Zum Beispiel tempo 96, tempo Allegro, poco rit. oder a tempo im Befehlsfeld.", "rit., rall., accel. und verwandte Worte tragen eine gestrichelte Linie. Ziehe ihre Enden, das blasse a tempo setzt ein Klick fest.", "Das Rädchen stellt das Tempo am Ende ein: scrollen, ziehen oder ⌥↑ und ⌥↓. Auto richtet sich nach dem Wort.", "Unter Eigenschaften steht die Wirkung in Prozent, ebenso die Dauer einer Fermate und die Sekunden eines Atemzeichens.", "Die Palette Tempo setzt Notenwert = Schläge ein. Tippe gleich die gewünschte Zahl.", "Das Übetempo oben ändert nur die Wiedergabe, nicht die Partitur."]],
-    ["text", "Liedtext und Texte", "singen silbe strophe text ausdruck probenmarke", ["L schreibt Liedtext unter die Noten. Leertaste geht zur nächsten Note, ein Bindestrich trennt Silben, ein Unterstrich dehnt.", "Liedtext aus LilyPond fügst du genauso ein, jeder Block wird eine Strophe. Der Befehl „liedtext lilypond“ kopiert den Text der gewählten Stimme in dieser Schreibweise.", "⌘T setzt einen Stimmentext. Er steht kursiv über dem gewählten Instrument und nur in dessen Auszug. M setzt eine Probenmarke an den Takt.", "⌥⌘T setzt einen Systemtext. Er gilt allen, steht fett und größer nur über der obersten Zeile und erscheint in jedem Auszug. Tab wechselt beim Schreiben zwischen beiden."]],
+    ["text", "Liedtext und Texte", "singen silbe strophe text ausdruck probenmarke", ["L schreibt Liedtext unter die Noten. Leertaste geht zur nächsten Note, ein Bindestrich trennt Silben, ein Unterstrich dehnt.", "Liedtext aus LilyPond fügst du genauso ein, jeder Block wird eine Strophe. Der Befehl „liedtext lilypond“ kopiert den Text der gewählten Stimme in dieser Schreibweise.", "⌘T setzt einen Stimmentext. Er steht kursiv über dem gewählten Instrument und nur in dessen Auszug. M setzt eine Übemarke an den Takt.", "⌥⌘T setzt einen Systemtext. Er gilt allen, steht fett und größer nur über der obersten Zeile und erscheint in jedem Auszug. Tab wechselt beim Schreiben zwischen beiden."]],
     ["akkorde", "Akkordsymbole", "harmonie changes griff", ["K öffnet die Eingabe über der Zeile, zum Beispiel Am7 oder C/E. Leertaste geht weiter.", "In den Eigenschaften lassen sich die Akkorde anhören oder als Noten ausschreiben."]],
     ["takte", "Takte und Taktarten", "taktstrich auftakt taktart einfügen löschen", ["Das Menü Takte unten rechts fügt Takte ein, entfernt, teilt und verbindet sie.", "Der Dialog der Taktart nimmt auch 7/8 2+2+3, 5/8 als 3+2/8 oder 9/4 frei.", "Darunter stehen Mensurzeichen wie Kreis und Halbkreis, getippt etwa 3/2 als o. Sie ändern nur das Bild.", "/mensurstriche zieht Taktstriche nur zwischen den Zeilen und schreibt gehaltene Töne als einen Wert darüber hinweg, /mensural setzt rautenförmige Köpfe.", "Nur eine Zeile kann im selben Dialog anders zählen als die übrigen, etwa 6/8 gegen 2/4. Die Taktstriche bleiben gemeinsam.", "auftakt 1/8 im Befehlsfeld verkürzt den ersten Takt.", "Reicht eine Note über den Taktstrich, teilt Vélin sie und bindet beide Teile."]],
     ["tonart", "Tonarten und Schlüssel", "vorzeichen kreuz be schlüssel", ["Die Tonart gilt ab dem gewählten Takt. Im Dialog wählst du, ob Noten bleiben oder mitwandern und ob nur ein Instrument betroffen ist.", "J schreibt eine Note enharmonisch um."]],

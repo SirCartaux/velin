@@ -296,6 +296,102 @@ Window {
         Qt.callLater(keepVisible)
     }
     onActiveRowChanged: if(viewMode===1)Qt.callLater(keepVisible)
+    // Ansicht vor der Druckprobe und vor der Endloszeile, dorthin geht es zurück.
+    property var proofFrom: ({view:0})
+    property int flowFrom: 0
+    /// Ob die Partitur zuletzt geschrieben oder klingend zu sehen war.
+    property bool scoreWritten: false
+    /// Während eines Wechsels bleibt die gesehene Stelle, wo sie ist.
+    property bool holding: false
+    // Was gerade zu sehen ist: die gespielte oder gewählte Stelle, sonst die
+    // Mitte des Fensters.
+    function sight() {
+        const at=(t,l)=>({slot:t,staff:l,id:frame.staves[l].id,x:sheet.x+sheet.unit*sheet.xPos(t)-area.contentX,y:seatOf(t,l)})
+        const own=at(playing ? Math.max(0,playingSlot):Math.min(stateData.end-1,slot),Math.min(staff,frame.staves.length-1))
+        if(own.x>=0 && own.x<=area.width && own.y>=0 && own.y<=area.height)return own
+        const x=area.contentX+area.width/2-sheet.x, y=area.contentY+area.height/2-sheet.y
+        const mid=sheet.slotAt(x,y,-1)
+        if(mid<0)return own
+        const t=Math.min(stateData.end-1,mid)
+        let line=0
+        for(let l=1;l<frame.staves.length;++l)if(Math.abs(sheet.yPos(t,l)*sheet.unit-y)<Math.abs(sheet.yPos(t,line)*sheet.unit-y))line=l
+        return at(t,line)
+    }
+    function settle(seen) {
+        if(area.width<=0 || area.height<=0)return
+        const line=Math.max(0,frame.staves.findIndex(l=>l.id===seen.id))
+        const inside=(v,size)=>Math.max(60,Math.min(Math.max(60,size-90),v))
+        area.contentX=Math.max(0,Math.min(area.contentWidth-area.width,sheet.x+sheet.unit*sheet.xPos(seen.slot)-inside(seen.x,area.width)))
+        seat(seen.slot,line,inside(seen.y,area.height))
+        area.updateViewport()
+    }
+    // Wechselt, was das Blatt zeigt. Das alte Bild geht, das neue kommt.
+    // `kind`: flow, print oder part, `way` die Richtung.
+    // Bis das alte Bild da ist, wartet der Wechsel. Die nächste Taste zieht ihn
+    // vor, damit sie schon die neue Ansicht trifft.
+    property var awaited: null
+    function hasten() { const own=awaited; awaited=null; if(own)own() }
+    function swap(kind,way,change) {
+        hasten()
+        const now=()=>{
+            const seen=sight(), free=idle
+            holding=true
+            change()
+            idle=free
+            settle(seen)
+            // Leisten und Umbruch melden sich erst danach.
+            Qt.callLater(()=>Qt.callLater(()=>{settle(seen);holding=false}))
+            area.forceActiveFocus()
+        }
+        turning.complete()
+        awaited=now
+        if(reduce || !ready || !area.grabToImage(shot=>{
+            if(awaited!==now)return
+            leaving.kind=kind; leaving.way=way
+            leaving.x=area.x; leaving.y=area.y; leaving.width=area.width; leaving.height=area.height
+            turnShot.source=shot.url; leaving.shot=shot
+            hasten()
+            turning.restart()
+        }))hasten()
+    }
+    function sayView(text) { viewLabel.say(text); area.tell(text) }
+    function showView(mode) {
+        if(mode===viewMode)return
+        swap(mode===2 || viewMode===2 ? "print":"flow",mode===2 || mode===3 ? 1:-1,()=>{
+            if(mode===viewMode)return
+            // Der Umbruch löst sonst die Auswahl.
+            const own={block:block,picked:picked,end:rangeEnd,part:chosenPart}
+            if(mode===2)proofFrom={view:viewMode,properties:propertiesOpen,layout:layoutOpen}
+            else if(mode===3){if(viewMode!==2)flowFrom=viewMode;layoutOpen=false}
+            const back=viewMode===2 && mode===proofFrom.view ? proofFrom:null
+            viewMode=mode
+            rangeEnd=own.end;block=own.block;picked=own.picked;chosenPart=own.part
+            if(back){propertiesOpen=!!back.properties;layoutOpen=!!back.layout}
+            sayView([qsTr("Seite"),qsTr("Fokus"),qsTr("Druckprobe"),qsTr("Fortlaufend"),qsTr("Fließend")][mode])
+        })
+    }
+    function toggleFlow() { showView(viewMode===3 ? flowFrom:3) }
+    function toggleProof() { showView(proof ? proofFrom.view:2) }
+    // Partitur, erste bis letzte Stimme und wieder von vorn.
+    function nextLens(by) {
+        swap("part",by,()=>{
+            const names=partNames(), many=names.length+1, part=frame.part
+            if(part===null)scoreWritten=frame.written
+            const at=part===null ? -1:typeof part==="number" ? part:by>0 ? Math.max(...part.parts):Math.min(...part.parts)
+            const next=(at+1+by+many)%many-1
+            chosenPart=""
+            if(look(next<0 ? null:next,next<0 ? scoreWritten:true))sayView(next<0 ? qsTr("Partitur"):names[next]+"   ·   "+root.fill(qsTr("%1 von %2"),next+1,names.length))
+        })
+    }
+    // Tasten, die zwischen Ansichten und Stimmen wechseln.
+    function viewKey(event) {
+        const id={[Qt.Key_F]:"viewFlow",[Qt.Key_P]:"viewPrint",[Qt.Key_Tab]:"lensNext",[Qt.Key_Backtab]:"lensBack"}[event.key]
+        if(!id || !keeps(id) || spelt && (event.key===Qt.Key_F || kit && event.key===Qt.Key_P && kit.pads.some(p=>p.letter==="P")))return false
+        if((event.modifiers & Qt.ShiftModifier) && event.key!==Qt.Key_Backtab)return false
+        // Eine Aufnahme behält ihr Blatt.
+        if(!event.isAutoRepeat && !recording)perform(id)
+        return true
+    }
     onPropertiesOpenChanged: Qt.callLater(keepVisible)
     readonly property color ink: strong ? (dark ? "#ffffff":"#000000"):dark ? "#f6f6f6" : "#191919"
     readonly property color muted: strong ? (dark ? "#ededed":"#2b2b2b"):dark ? "#c6c6c6" : "#575757"
@@ -583,7 +679,7 @@ Window {
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportPanel.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),merge:mergeNotes,trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:()=>doubleUp(false),duplicate:()=>doubleUp(false),duplicateAll:()=>doubleUp(true),erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
-            write:()=>{writing=!writing},rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,muffle:muffle,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
+            write:()=>{writing=!writing},letters:toggleLetters,viewFlow:toggleFlow,viewPrint:toggleProof,lensNext:()=>nextLens(1),lensBack:()=>nextLens(-1),rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,muffle:muffle,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
             pageBack:()=>turnPage(-1),pageNext:()=>turnPage(1),zoomIn:()=>changeZoom(0.1),zoomOut:()=>changeZoom(-0.1),zoomFull:()=>fit("100"),restsTogether:()=>{restsSingle=!restsSingle;look(frame.part,frame.written)},
@@ -1037,15 +1133,6 @@ Window {
         const now=eventAt(l.staff,l.voice,l.slot)
         return !!now && now.held && stateData.events.some(e=>e.staff===l.staff && e.voice===l.voice && e.slot+e.ticks===l.slot && e.tied && picked.some(n=>n.split("/").slice(0,4).join("/")===["note",e.staff,e.voice,e.slot].join("/")))
     }
-    // Nächster Kopf im Akkord. Am Rand geht Tab wie gewohnt weiter.
-    function cycleHead(dir) {
-        if(writing || !selected || selected.pitches.length<2)return false
-        const all=selected.pitches, heads=all.map((p,i)=>i).sort((a,b)=>all[a]-all[b] || a-b), at=heads.indexOf(chosenHead)+dir
-        if(at<0 || at>=heads.length)return false
-        headAt=heads[at];step=all[headAt]
-        warning=root.fill(qsTr("%1   ·   Ton %2 von %3   ·   %4   ·   Stimme %5"),pitchName(step,headAt),(at+1),heads.length,barTitle(barOf(slot)),(voice+1))
-        return true
-    }
     // Zeit und Zeile, auf Wunsch zugleich um Stufen höher, als ein Schritt.
     function shiftNotes(change,climb=0) {
         if(!selected){fail(qsTr("Wähle zuerst eine Note oder einen Bereich."));return}
@@ -1080,6 +1167,15 @@ Window {
         send({op:"erase",staff:staff,voice:voice,slot:slot,pitch:chosenPitch===null ? 0:chosenPitch,head:chosenPitch===null ? null:chosenHead})
     }
     readonly property bool scoreKeys: !proof && !recoveryDialog.visible && !inlineEdit.visible && !commands.visible && !meterDialog.visible && !keyDialog.visible && !newScore.visible && !transposeDialog.visible && !ensembleDialog.visible && !arrangeDialog.visible && !settingsDialog.visible && !textEntry.visible && !symbolPicker.visible && !extensionPanel.visible && !sharePanel.visible && !linePanel.visible && !framePanel.visible && !movementPanel.visible && !switchPanel.visible && !tuningPanel.visible && !rulePanel.visible && !stringPanel.visible && !gripPanel.visible && !picturePicker.visible && !printDialog.visible && !cleanPanel.visible && !ambitusPanel.visible && !helpDialog.visible && !keysDialog.visible && !toolsDialog.visible && !stampDialog.visible && !snip
+    /// Ob Buchstaben auf der Tastatur Noten schreiben. Sonst setzt sie die Maus.
+    property bool keyed: true
+    readonly property bool spelt: writing && keyed
+    function toggleLetters() {
+        if(spelt)keyed=false
+        else {keyed=true;writing=true}
+        warning=keyed ? qsTr("Buchstaben schreiben Noten, auch F."):qsTr("Buchstaben schreiben keine Noten, F wechselt die Ansicht.")
+        area.forceActiveFocus()
+    }
     // Übernimmt, was ein anderes Fenster oder ein zweites Vélin kopiert hat.
     // Die Auswahl hier bleibt, sie ist meist schon das Ziel.
     function takeClip() {
@@ -2379,7 +2475,7 @@ Window {
         rangeEnd=last>slot ? last:-1
         return true
     }
-    // Takt 23, Takte 4 bis 9, Seite 2, Probenmarke D oder ein Text im Stück.
+    // Takt 23, Takte 4 bis 9, Seite 2, Übemarke D oder ein Text im Stück.
     function find(text) {
         const wish=text.trim().toLowerCase()
         const bars=wish.match(/^(?:takte? *)?([0-9]+)(?: *(?:-|–|bis) *([0-9]+))?$/)
@@ -2400,7 +2496,7 @@ Window {
             if(row<0){fail(qsTr("Diese Seite gibt es nicht."));return false}
             return goToBar(systems[row])
         }
-        const name=wish.replace(/^(probenmarke|marke) */,"")
+        const name=wish.replace(/^(probenmarke|übemarke|marke) */,"")
         const order=stateData.marks.slice().sort((a,b)=>a.slot-b.slot)
         const found=order.find(m=>m.kind==="mark" && String(m.value).toLowerCase()===name)
             || order.find(m=>["text","score","expression","tempo","gradual","lyric","chord"].includes(m.kind) && name && String(m.text || m.value).toLowerCase().includes(name))
@@ -2959,6 +3055,7 @@ Window {
     function keepVisible() { keepSeen(false) }
     // Mit `led` führt die Musik, sonst zählt eine gerade bearbeitete Stelle.
     function keepSeen(led) {
+        if(holding)return
         // Beim Start hat das Fenster noch keine Größe.
         if(area.height<=0 || area.width<=0)return
         // Beim Bearbeiten während der Musik zählt die bearbeitete Stelle.
@@ -3067,7 +3164,7 @@ Window {
     function openWindow(path) {
         if(!velinBridge.openWork(path || ""))warning=qsTr("Hier lässt sich kein weiteres Fenster öffnen.")
     }
-    readonly property var habits: ({exporting:exportHabit,used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,layouts:ownLayouts,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({exporting:exportHabit,used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,letters:keyed,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,layouts:ownLayouts,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -3080,7 +3177,7 @@ Window {
         english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; taking=own.taking ?? taking; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen; brailleOpen=own.braille ?? brailleOpen
         reduce=own.reduce ?? reduce; remind=own.remind ?? remind; zoom=own.zoom ?? zoom
         if(followings.some(f=>f[1]===own.follow))follow=own.follow
-        preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; recordCount=own.recordCount ?? recordCount; if(rasters.some(r=>r[1]===own.raster))raster=own.raster; speed=own.speed ?? speed
+        keyed=own.letters ?? keyed; preview=own.preview ?? preview; click=own.click ?? click; countIn=own.count ?? countIn; recordCount=own.recordCount ?? recordCount; if(rasters.some(r=>r[1]===own.raster))raster=own.raster; speed=own.speed ?? speed
         used=own.used ?? used; restsSingle=own.rests ?? restsSingle; propertiesOpen=own.properties ?? propertiesOpen; mixerOpen=own.mixer ?? mixerOpen
         viewMode=own.view ?? viewMode; pagesAcross=own.across ?? pagesAcross
         padsOpen=own.pads ?? padsOpen; padNotes=own.padNotes ?? padNotes
@@ -3107,7 +3204,7 @@ Window {
     /// Alles auf Anfang. Werke, Vorlagen und Sicherungen liegen woanders.
     function resetHabits() {
         scheme="light"; contrast="system"; mixerApart=false; mixerSpot=[]; dark=false; whitePaper=false; language="de"; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false; brailleOpen=false
-        reduce=false; remind=true; follow="glide"; zoom=1; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
+        reduce=false; remind=true; follow="glide"; zoom=1; keyed=true; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
         padsOpen=true; padNotes=false; fontFiles=[]; midiDevice=""; midiSpelling=""; machined=false; used=({}); keymap=({}); chordHabit=({}); tucked=[]; foldedPalettes=[]; palettesOpen=false; exportHabit=({})
@@ -3793,7 +3890,7 @@ Window {
                             width:parent.width; spacing:4; visible:ensembleDialog.rows.length>1 && (!ensembleDialog.slim || ensembleDialog.more)
                             Text {height:32;rightPadding:4;verticalAlignment:Text.AlignVCenter;text:qsTr("Zeigen");color:root.muted;font.pixelSize:13}
                             Tool {objectName:"meterShown";visible:ensembleDialog.rows.length>1;text:qsTr("Taktart");hint:qsTr("Taktart in diesem Instrument drucken. Das Metrum bleibt für alle gleich.");chosen:!ensembleDialog.part.meterless;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.meterless,meterless:true});ensembleDialog.refresh()}}
-                            Tool {objectName:"tempoAbove";visible:ensembleDialog.rows.length>1;enabled:ensembleDialog.current>0;text:qsTr("mit Tempo");hint:qsTr("Tempo, Systemtexte und Probenmarken auch über diesem Instrument");chosen:!!ensembleDialog.part.above || ensembleDialog.current===0;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.above,above:true});ensembleDialog.refresh()}}
+                            Tool {objectName:"tempoAbove";visible:ensembleDialog.rows.length>1;enabled:ensembleDialog.current>0;text:qsTr("mit Tempo");hint:qsTr("Tempo, Systemtexte und Übemarken auch über diesem Instrument");chosen:!!ensembleDialog.part.above || ensembleDialog.current===0;onClicked:{root.send({op:"keep",index:ensembleDialog.current,on:!ensembleDialog.part.above,above:true});ensembleDialog.refresh()}}
                         }
                     }
                 }
@@ -4004,7 +4101,7 @@ Window {
             return own ? own.name:name.startsWith("tie") ? qsTr("Haltebogen"):name.startsWith("finger") ? qsTr("Fingersatz"):name==="tremolo" ? qsTr("Tremolo"):qsTr("Zeichen")
         }
         const kinds={title:qsTr("Titel"),running:qsTr("Kolumnentitel"),author:qsTr("Name"),subtitle:qsTr("Untertitel"),lyricist:qsTr("Textdichter"),rights:qsTr("Rechtevermerk"),label:qsTr("Instrument"),name:qsTr("Instrumentenname"),brief:qsTr("Kurzname"),clef:qsTr("Schlüssel"),ahead:qsTr("Warnzeichen"),turn:qsTr("Schlüsselwechsel"),key:qsTr("Vorzeichnung"),meter:qsTr("Taktart"),number:qsTr("Taktzahl"),folio:qsTr("Seitenzahl"),bar:qsTr("Taktstrich"),head:qsTr("Kolumnentitel"),joint:qsTr("Silbenlinie"),divider:qsTr("Akkoladentrenner"),"divider-right":"Akkoladentrenner"}
-        const marks={again:qsTr("Taktwiederholung"),slur:qsTr("Bogen"),hairpin:qsTr("Gabel"),dynamic:qsTr("Dynamik"),tempo:qsTr("Tempo"),gradual:qsTr("Tempoverlauf"),fermata:qsTr("Fermate"),lyric:qsTr("Liedtext"),chord:qsTr("Akkord"),text:qsTr("Text"),score:qsTr("Text"),expression:qsTr("Ausdruck"),mark:qsTr("Probenmarke"),symbol:qsTr("Symbol"),enclosure:qsTr("Akkordklammer"),sticking:qsTr("Handsatz"),pluck:qsTr("Zupfhand"),string:qsTr("Saitennummer"),line:qsTr("Linie"),analysis:qsTr("Stufe"),figures:qsTr("Generalbass"),harp:qsTr("Harfenpedale"),grip:qsTr("Griffbild"),pedal:qsTr("Pedal"),octave:qsTr("Oktavlinie"),volta:qsTr("Klammer"),times:qsTr("Wiederholungszahl"),frame:qsTr("Rahmen"),picture:qsTr("Bild"),movement:qsTr("Satz"),place:qsTr("Sprungziel"),switch:qsTr("Instrumentenwechsel"),hammer:qsTr("Bindung"),glissando:qsTr("Übergang"),harmonic:qsTr("Flageolett"),bend:qsTr("Bending"),dive:qsTr("Tremolohebel")}
+        const marks={again:qsTr("Taktwiederholung"),slur:qsTr("Bogen"),hairpin:qsTr("Gabel"),dynamic:qsTr("Dynamik"),tempo:qsTr("Tempo"),gradual:qsTr("Tempoverlauf"),fermata:qsTr("Fermate"),lyric:qsTr("Liedtext"),chord:qsTr("Akkord"),text:qsTr("Text"),score:qsTr("Text"),expression:qsTr("Ausdruck"),mark:qsTr("Übemarke"),symbol:qsTr("Symbol"),enclosure:qsTr("Akkordklammer"),sticking:qsTr("Handsatz"),pluck:qsTr("Zupfhand"),string:qsTr("Saitennummer"),line:qsTr("Linie"),analysis:qsTr("Stufe"),figures:qsTr("Generalbass"),harp:qsTr("Harfenpedale"),grip:qsTr("Griffbild"),pedal:qsTr("Pedal"),octave:qsTr("Oktavlinie"),volta:qsTr("Klammer"),times:qsTr("Wiederholungszahl"),frame:qsTr("Rahmen"),picture:qsTr("Bild"),movement:qsTr("Satz"),place:qsTr("Sprungziel"),switch:qsTr("Instrumentenwechsel"),hammer:qsTr("Bindung"),glissando:qsTr("Übergang"),harmonic:qsTr("Flageolett"),bend:qsTr("Bending"),dive:qsTr("Tremolohebel")}
         return partMark ? marks[partMark.kind] || qsTr("Sprung"):kinds[chosenPart.split("/")[0]] || ""
     }
     onChosenPartChanged: {
@@ -7599,6 +7696,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     function command(text) {
         if(velinBridge.language==="en")text=Acts.german(text)
+        text=text.replace(/^\s*(übemarke|probenmarke)(?=\s+\S)/i,"marke")
         const input=text.trim().toLowerCase()
         if(input==="mischer" || input==="mixer"){
             commands.close()
@@ -8896,11 +8994,12 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             Divider {}
             Tool { sign:"command"; text:"/"; hint:qsTr("Zeichen, Ausdruck oder Befehl eingeben (/)"); onClicked: commands.open() }
             Tool { tag:"transpose"; sign:"transpose"; objectName:"transposeButton"; visible:root.width>=820 && root.shows(tag); text:qsTr("Transponieren"); hint:root.tip("transpose",qsTr("Akkord oder Bereich transponieren")); enabled:!!root.selected; onClicked:root.editTranspose() }
+            Tool { tag:"letters"; sign:"piano"; objectName:"lettersButton"; visible:root.shows(tag); text:qsTr("Noten tippen"); hint:qsTr("Noten mit den Buchstaben C bis H schreiben. Ausgeschaltet wechselt F die Ansicht"); chosen:root.spelt; onClicked:root.toggleLetters() }
             Tool { tag:"erase"; sign:"trash"; objectName:"eraseButton"; visible:root.shows(tag); text: qsTr("Löschen"); hint: qsTr("Notenkopf oder Pause entfernen"); onClicked: root.erase() }
         }
         Row {
             visible: root.proof; x:12; y:56; spacing:12
-            Tool {sign:"back";both:true;text:qsTr("Zurück zur Seite"); primary:true; onClicked:root.viewMode=0}
+            Tool {sign:"back";both:true;text:qsTr("Zurück"); hint:qsTr("Zurück zur vorigen Ansicht (P)"); primary:true; onClicked:root.toggleProof()}
             Text { y:8; text:qsTr("Druckprobe   ·   A4   ·   Doppelklick auf eine Note zum Bearbeiten"); color:root.muted }
         }
         Rectangle { y: 99; width: parent.width; height: 1; color: root.separator }
@@ -9476,7 +9575,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Tool {sign:"chord";text:qsTr("Akkord");objectName:"chordButton";hint:root.tip("chord",qsTr("Akkordsymbol über der Zeile"));onClicked:root.editText("chord")}
                 Tool {sign:"text";text:qsTr("Text");objectName:"textButton";hint:root.tip("text",qsTr("Spielanweisung oder Ausdruck"));onClicked:root.editText("text")}
                 Tool {sign:"stage";text:qsTr("Stufe");objectName:"stageButton";hint:qsTr("Stufen und Funktionen unter dem System, Leertaste zum nächsten Schlag (/analyse V7)");onClicked:root.editText("analysis")}
-                Tool {sign:"mark";text:qsTr("Marke");objectName:"markButton";hint:root.tip("mark",qsTr("Probenmarke am Taktanfang"));chosen:!!root.markAt("mark");onClicked:root.toggleMark()}
+                Tool {sign:"mark";text:qsTr("Marke");objectName:"markButton";hint:root.tip("mark",qsTr("Übemarke am Taktanfang"));chosen:!!root.markAt("mark");onClicked:root.toggleMark()}
             }
             Row {
                 visible:root.hasChords
@@ -10598,13 +10697,15 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if(Date.now()-root.soloAt<450){root.meddle();root.sign("bogen")}
         }
         Keys.onPressed: function(event) {
+            root.hasten()
             const key = event.key
             // Mit gehaltenem S läuft das Blatt weiter mit.
             const lamp=key===Qt.Key_S && event.modifiers===Qt.NoModifier
-            if(root.afloat && !lamp && ![Qt.Key_Space,Qt.Key_Shift,Qt.Key_Control,Qt.Key_Meta,Qt.Key_Alt,Qt.Key_Escape].includes(key))root.meddle()
+            const turns=!root.spelt && key===Qt.Key_F || [Qt.Key_P,Qt.Key_Tab,Qt.Key_Backtab].includes(key)
+            if(root.afloat && !lamp && !turns && ![Qt.Key_Space,Qt.Key_Shift,Qt.Key_Control,Qt.Key_Meta,Qt.Key_Alt,Qt.Key_Escape].includes(key))root.meddle()
             if(root.snip){event.accepted=root.snipKey(event);return}
             if(key===Qt.Key_S && pointer.redden()){event.accepted=true;return}
-            if(root.freed.length && root.freed.includes(velinBridge.keyName(key,event.modifiers))){event.accepted=true;return}
+            if(root.freed.length && !(root.spelt && /^[A-H]$/.test(velinBridge.keyName(key,event.modifiers))) && root.freed.includes(velinBridge.keyName(key,event.modifiers))){event.accepted=true;return}
             if(event.modifiers & Qt.AltModifier && !root.proof){
                 if(root.chosenPart && root.partInfo.boxes && root.partKey(event)){event.accepted=true;return}
                 if(key===Qt.Key_Left || key===Qt.Key_Right)root.shiftNotes({step:key===Qt.Key_Left ? -1:1})
@@ -10632,10 +10733,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 event.accepted=true
                 return
             }
+            if(root.viewKey(event)){event.accepted=true;return}
             if(root.chosenPart && root.partInfo.boxes && root.partKey(event)){event.accepted=true;return}
-            if(root.writing && root.kit && !root.proof && root.padKey(event)){event.accepted=true;return}
+            if(root.spelt && root.kit && !root.proof && root.padKey(event)){event.accepted=true;return}
             if(root.proof) {
-                if(key===Qt.Key_Escape){root.viewMode=0;event.accepted=true}
+                if(key===Qt.Key_Escape){root.toggleProof();event.accepted=true}
                 return
             }
             if(root.nothing && root.arrows[key]){root.takeUp();event.accepted=true;root.keepVisible();return}
@@ -10665,7 +10767,6 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if(key===Qt.Key_R && !event.isAutoRepeat)root.doubleUp()
             else if(key===Qt.Key_M && !event.isAutoRepeat)root.toggleMark()
             else if(key===Qt.Key_J && !event.isAutoRepeat)root.nudge(false,true)
-            else if((key===Qt.Key_Tab || key===Qt.Key_Backtab) && root.cycleHead(key===Qt.Key_Tab ? 1:-1)){}
             else if([Qt.Key_L,Qt.Key_K].includes(key) && !event.isAutoRepeat)root.editText({[Qt.Key_L]:"lyric",[Qt.Key_K]:"chord"}[key])
             else if(key===Qt.Key_X){if(!event.isAutoRepeat){if(event.modifiers & Qt.ShiftModifier && root.keeps("muffle"))root.muffle();else root.flipOver()}}
             else if(key===Qt.Key_V){if(!event.isAutoRepeat)root.strum()}
@@ -10690,7 +10791,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else if (key===Qt.Key_Period || key===Qt.Key_Colon)root.toggleDot(event.modifiers & Qt.ShiftModifier ? 2:1)
             else if (key===Qt.Key_Plus || key===Qt.Key_Equal || key===Qt.Key_Minus) root.alter(key===Qt.Key_Plus ? 1:key===Qt.Key_Minus ? -1:0)
             else if (root.writing && key===Qt.Key_0) root.writeAt(root.staff,root.slot,0,true,true)
-            else if (root.writing && event.text.length===1 && "CDEFGAHB".includes(event.text.toUpperCase())) {
+            else if (root.spelt && event.text.length===1 && "CDEFGAHB".includes(event.text.toUpperCase())) {
                 const letter=event.text.toUpperCase()
                 const k=letter==="B" ? 6:"CDEFGAH".indexOf(letter)
                 const sign=letter==="B" ? -1:letter==="H" ? 0:null
@@ -10732,6 +10833,16 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         Item {
             id: sheet
             objectName: "sheet"
+            // Beim Wechsel der Ansicht kommt das neue Blatt herein.
+            opacity: turning.running && leaving.kind==="part" ? Math.min(1,0.15+1.4*leaving.at):1
+            transform: [
+                Scale {
+                    origin.x: area.contentX+area.width/2-sheet.x; origin.y: area.contentY+area.height/2-sheet.y
+                    xScale: !turning.running || leaving.kind==="part" ? 1:1+(leaving.kind==="flow" ? -0.16:-0.07)*leaving.way*(1-leaving.at)
+                    yScale: turning.running && leaving.kind==="print" ? xScale:1
+                },
+                Translate { x: turning.running && leaving.kind==="part" ? leaving.way*0.32*area.width*(1-leaving.at):0 }
+            ]
             // Breite und Höhe der Endloszeile in Seiteneinheiten.
             readonly property real span: root.stateData.bars.length ? root.stateData.bars[root.stateData.bars.length-1].right+80:root.sheetPage.width
             readonly property real tall: {const last=root.placeOf(root.frame.flow ? root.stateData.systems.length-1:0);return last.top+last.height+150}
@@ -11800,7 +11911,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 property string kind: ""
                 property int verse: 1
                 property string original: ""
-                readonly property var kinds: ({lyric:qsTr("Liedtext"),chord:qsTr("Akkord"),text:qsTr("Stimmentext"),score:qsTr("Systemtext"),expression:qsTr("Ausdruck"),mark:qsTr("Probenmarke"),analysis:qsTr("Stufe oder Funktion"),figures:qsTr("Generalbass")})
+                readonly property var kinds: ({lyric:qsTr("Liedtext"),chord:qsTr("Akkord"),text:qsTr("Stimmentext"),score:qsTr("Systemtext"),expression:qsTr("Ausdruck"),mark:qsTr("Übemarke"),analysis:qsTr("Stufe oder Funktion"),figures:qsTr("Generalbass")})
                 // Diese Arten haben Zeilen und Auszeichnungen.
                 readonly property bool rich: ["text","score","expression"].includes(kind)
                 property bool filling: false
@@ -12560,6 +12671,48 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
         }
     }
+    // Das alte Bild der Notenfläche, solange es dem neuen Platz macht.
+    Item {
+        id: leaving
+        objectName: "turn"
+        property string kind: "part"
+        property int way: 1
+        property real at: 1
+        property var shot: null
+        visible: turning.running; clip: true
+        NumberAnimation {
+            id: turning
+            target: leaving; property: "at"; from: 0; to: 1; duration: root.swift(leaving.kind==="part" ? 460:520); easing.type: Easing.OutCubic
+            onFinished: {turnShot.source="";leaving.shot=null}
+        }
+        Image {
+            id: turnShot
+            width: parent.width; height: parent.height; cache: false
+            opacity: Math.max(0,1-(leaving.kind==="part" ? 1.6:1.25)*leaving.at)
+            x: leaving.kind==="part" ? -leaving.way*0.32*width*leaving.at:0
+            transform: Scale {
+                origin.x: turnShot.width/2; origin.y: turnShot.height/2
+                xScale: leaving.kind==="part" ? 1:1+(leaving.kind==="flow" ? 0.22:0.08)*leaving.way*leaving.at
+                yScale: leaving.kind==="print" ? xScale:1
+            }
+        }
+    }
+    // Name der neuen Ansicht oder Stimme, kurz über dem Blatt.
+    Rectangle {
+        id: viewLabel
+        objectName: "viewLabel"
+        property string text: ""
+        function say(own) { text=own; labelRide.stop(); opacity=1; pushed=0; if(!root.reduce)labelRise.restart(); labelRest.restart() }
+        property real pushed: 0
+        visible: opacity>0; opacity: 0
+        x: Math.round(area.x+(area.width-width)/2); y: area.y+18-pushed
+        width: viewWords.width+36; height: 38; radius: 19
+        color: root.surface; border.color: root.separator
+        Text { id: viewWords; anchors.centerIn: parent; text: viewLabel.text; color: root.ink; font.pixelSize: 14; font.weight: Font.DemiBold }
+        NumberAnimation { id: labelRise; target: viewLabel; property: "pushed"; from: 14; to: 0; duration: root.swift(320); easing.type: Easing.OutBack }
+        Timer { id: labelRest; interval: 1100; onTriggered: if(root.reduce)viewLabel.opacity=0;else labelRide.restart() }
+        NumberAnimation { id: labelRide; target: viewLabel; property: "opacity"; to: 0; duration: root.swift(320) }
+    }
     // Kleine Meldung unten rechts. Sie geht von selbst oder mit einem Klick.
     Rectangle {
         id: alertCard
@@ -12845,8 +12998,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     objectName:"lensMenu"
                     property var names: []
                     y:-height; width:240
-                    Command {text:qsTr("Partitur klingend");checkable:true;checked:root.frame.part===null && !root.frame.written;onTriggered:root.look(null,false)}
-                    Command {text:qsTr("Partitur geschrieben");checkable:true;checked:root.frame.part===null && root.frame.written;onTriggered:root.look(null,true)}
+                    Command {text:qsTr("Partitur klingend");checkable:true;checked:root.frame.part===null && !root.frame.written;onTriggered:root.swap("part",-1,()=>root.look(null,false))}
+                    Command {text:qsTr("Partitur geschrieben");checkable:true;checked:root.frame.part===null && root.frame.written;onTriggered:root.swap("part",-1,()=>root.look(null,true))}
                     Command {objectName:"partsItem";text:qsTr("Stimmen zeigen oder als PDF …");onTriggered:partsDialog.open()}
                     Command {
                         objectName:"gatherItem"
@@ -12863,7 +13016,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                             required property string modelData
                             text:root.fill(qsTr("Auszug %1"),modelData);checkable:true
                             checked:root.frame.part===index
-                            onTriggered:root.look(index,true)
+                            onTriggered:root.swap("part",index>root.frame.part ? 1:-1,()=>root.look(index,true))
                         }
                     }
                 }
@@ -12877,11 +13030,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 List {
                     id:views
                     y:-height
-                    Command { sign:"page"; text:qsTr("Seite"); onTriggered:root.viewMode=0 }
-                    Command { sign:"flow"; text:qsTr("Fortlaufend"); onTriggered:root.viewMode=3 }
-                    Command { sign:"flow"; text:qsTr("Fließend"); onTriggered:root.viewMode=4 }
-                    Command { sign:"focus"; text:qsTr("Fokus"); onTriggered:root.viewMode=1 }
-                    Command { sign:"eye"; text:qsTr("Druckprobe"); onTriggered:root.viewMode=2 }
+                    Command { sign:"page"; text:qsTr("Seite"); onTriggered:root.showView(0) }
+                    Command { sign:"flow"; text:qsTr("Fortlaufend     F"); onTriggered:root.showView(3) }
+                    Command { sign:"flow"; text:qsTr("Fließend"); onTriggered:root.showView(4) }
+                    Command { sign:"focus"; text:qsTr("Fokus"); onTriggered:root.showView(1) }
+                    Command { sign:"eye"; text:qsTr("Druckprobe     P"); onTriggered:root.showView(2) }
                     Command { sign:"print"; text:qsTr("Drucken …     ⌘P"); onTriggered:printDialog.open() }
                     List {
                         objectName: "spaceMenu"

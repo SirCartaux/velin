@@ -1617,7 +1617,7 @@ Höhen	High
 Höher setzen	Move up
 Höhere Bünde zeigen	Show higher frets
 Hört %1 ab …	Listening to %1 …
-Im Akkord wählt ein Klick genau den Ton unter dem Zeiger, ein Doppelklick den ganzen Akkord. ⇧-Klick markiert alle Töne vom zuletzt gewählten bis zu diesem, ⌥-Klick nimmt einzelne dazu oder weg. Tab geht von Ton zu Ton. ⌥E oder ⇧-Klick beim Schreiben setzt denselben Ton noch einmal daneben, bis zu viermal.	In a chord a click selects exactly the pitch under the pointer, a double-click the whole chord. ⇧-click marks all pitches from the last selected one to this one, ⌥-click adds or removes single ones. Tab goes from pitch to pitch. ⌥E, or ⇧-click while writing, places the same pitch next to itself once more, up to four times.
+Im Akkord wählt ein Klick genau den Ton unter dem Zeiger, ein Doppelklick den ganzen Akkord. ⇧-Klick markiert alle Töne vom zuletzt gewählten bis zu diesem, ⌥-Klick nimmt einzelne dazu oder weg. ⌥E oder ⇧-Klick beim Schreiben setzt denselben Ton noch einmal daneben, bis zu viermal.	In a chord a click selects exactly the pitch under the pointer, a double-click the whole chord. ⇧-click marks all pitches from the last selected one to this one, ⌥-click adds or removes single ones. ⌥E, or ⇧-click while writing, places the same pitch next to itself once more, up to four times.
 Im Befehlsfeld gehen auch mf, p < f oder cresc.	In the command field mf, p < f or cresc. work as well.
 Im Finder zeigen	Show in Finder
 Im Mischer hat jedes Instrument Pegel, Panorama, Stumm, Solo, Effekte und auf Wunsch eine Audio Unit als Klang.	In the mixer every instrument has level, pan, mute, solo, effects and, if you like, an Audio Unit as its sound.
@@ -2238,8 +2238,8 @@ Praller	Short trill
 Prestissimo	Prestissimo
 Presto	Presto
 Prime	Unison
-Probenmarke	Rehearsal mark
-Probenmarke am Taktanfang	Rehearsal mark at the start of the measure
+Übemarke	Rehearsal mark
+Übemarke am Taktanfang	Rehearsal mark at the start of the measure
 Probenpaket	Rehearsal pack
 Projektordner gespeichert: %1	Project folder saved: %1
 Projektordner öffnen	Open project folder
@@ -2627,7 +2627,7 @@ Tempo der Übefassung	Tempo of the practice mix
 Tempo primo	Tempo primo
 Tempo von 1 bis 1000 wählen.	Choose a tempo from 1 to 1000.
 Tempo übernehmen	Use tempo
-Tempo, Systemtexte und Probenmarken auch über diesem Instrument	Tempo, system texts and rehearsal marks above this instrument too
+Tempo, Systemtexte und Übemarken auch über diesem Instrument	Tempo, system texts and rehearsal marks above this instrument too
 Tempo, Taktart, Tonart und Marken einklappen	Collapse tempo, time signature, key and marks
 Tempo, Taktart, Tonart und Marken zeigen	Show tempo, time signature, key and marks
 Tempoangaben	Tempo marks
@@ -2986,7 +2986,7 @@ Wähle zwei verschiedene Stimmen.	Choose two different voices.
 Wähle zwischen 1 und %1 Takten.	Choose between 1 and %1 measures.
 Wähle, was entstehen soll.	Choose what to create.
 Wählen …	Choose …
-X setzt einen Text an die Zeile, M eine Probenmarke an den Takt.	X places a text at the staff, M a rehearsal mark at the measure.
+X setzt einen Text an die Zeile, M eine Übemarke an den Takt.	X places a text at the staff, M a rehearsal mark at the measure.
 Zahl darunter	Number below
 Zahl darüber	Number above
 Zahl verstecken	Hide number
@@ -3088,7 +3088,6 @@ Zurück auf 100 %	Back to 100 %
 Zurück auf die Vorgabe	Back to the default
 Zurück auf üblich	Back to normal
 Zurück ins Hauptfenster	Back into the main window
-Zurück zur Seite	Back to the page
 Zurückgenommen	Taken back
 Zurücksetzen	Reset
 Zurücksetzen     ⌫	Reset     ⌫
@@ -3360,3 +3359,16 @@ zwei	two
 ●  Aufnahme läuft	●  Recording
 ●  Leertaste oder Pedal zählt weiter	●  Space or pedal keeps counting
 ● oder ⌥R nimmt ab dem Cursor auf, erst mit einem Takt Vorzähler, dann zum Klick. Gespielt wird mit einem MIDI-Klavier, dem Bildschirmklavier oder den Pads. Leertaste oder Esc beendet.	● or ⌥R records from the cursor, first with a count-in of one measure, then to the click. Play on a MIDI keyboard, the on-screen piano or the pads. Space or Esc stops.
+Noten tippen	Type notes
+Noten mit den Buchstaben C bis H schreiben. Ausgeschaltet wechselt F die Ansicht	Write notes with the letters A to G. When off, F switches the view
+Buchstaben schreiben Noten, auch F.	Letters write notes, F included.
+Buchstaben schreiben keine Noten, F wechselt die Ansicht.	Letters write no notes, F switches the view.
+Zwischen Seite und Fortlaufend wechseln	Switch between page and continuous
+Druckprobe ein oder aus	Print preview on or off
+Nächste Stimme zeigen	Show next part
+Vorige Stimme zeigen	Show previous part
+Zurück	Back
+Zurück zur vorigen Ansicht (P)	Back to the previous view (P)
+Fortlaufend     F	Continuous     F
+Druckprobe     P	Print preview     P
+%1 von %2	%1 of %2

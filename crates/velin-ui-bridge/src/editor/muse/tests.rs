@@ -181,6 +181,28 @@ fn ms284_written_files_read_back_the_same() {
         }
     }
 }
+/// Eine Atempause mit eigener Länge kommt in Sekunden an und bricht nichts ab.
+#[test]
+fn breaths_keep_their_length() {
+    let folder = Folder::new();
+    let part = "<Part><Staff id=\"1\"><StaffType group=\"pitched\"/></Staff>\
+        <trackName>Flute</trackName><Instrument><longName>Flöte</longName></Instrument></Part>";
+    let body = "<Measure><voice><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>\
+        <Chord><durationType>half</durationType><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>\
+        <Breath><symbol>breathMarkComma</symbol><pause>0.5</pause></Breath>\
+        <Chord><durationType>half</durationType><Note><pitch>69</pitch><tpc>17</tpc></Note></Chord>\
+        <Breath><symbol>caesura</symbol><pause>60</pause></Breath></voice></Measure>";
+    let path = folder.file("atem.mscx", &small("4.60", part, body));
+    let (editor, _) = foreign(&path, musicxml::Take::default()).unwrap();
+    let marks = &editor.session.document().scores[0].marks;
+    let own: Vec<_> = marks
+        .iter()
+        .filter(|m| m.kind == MarkKind::Breath)
+        .map(|m| m.parameters.clone())
+        .collect();
+    let text = |t: &str| MarkParameters::Text(t.into());
+    assert_eq!(own, [text("breath 500"), text("caesura 10000")]);
+}
 /// MS-285: Ein Stück aus 3.x nennt vor dem Speichern, was sich ändert.
 #[test]
 fn ms285_older_files_list_what_changes() {

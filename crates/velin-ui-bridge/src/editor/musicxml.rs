@@ -2049,7 +2049,7 @@ fn item(node: &Node, start: usize, ticks: usize) -> Item {
                 let mut all = notations.all(group).filter_map(|g| sign_in(g, element));
                 let pause = all.find_map(|s| s.attribute("pause")?.parse::<f64>().ok());
                 item.signs.push(match pause {
-                    Some(own) => format!("{name} {}", (own.clamp(0., 10.) * 1000.).round()),
+                    Some(own) => format!("{name} {}", own.clamp(0., 10.)),
                     None => name.into(),
                 });
             }

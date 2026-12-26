@@ -21,7 +21,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | L | Liedtext ab der gewählten Note. Leerzeichen trennt Wörter, Bindestrich Silben, Unterstrich verlängert, ↑ ↓ wechselt die Strophe. Eingefügter Text verteilt sich auf die Noten. |
 | K | Akkordsymbol, etwa `Cmaj7`, `F#m7b5/C` oder `N.C.`. Leertaste springt zur nächsten Zählzeit. |
 | X | Text für das Instrument, mit Tab für alle oder als Ausdruck wie dolce |
-| M | Probenmarke am Taktanfang setzen oder entfernen, Buchstaben ordnen sich selbst |
+| M | Übemarke am Taktanfang setzen oder entfernen, Buchstaben ordnen sich selbst |
 | `/akkorde hören`, `/akkorde stumm`, `/akkorde ausschreiben` | Akkordsymbole als Begleitung oder als Noten |
 | `/wiederholung`, `/wiederholung 3`, `/klammer 1 3` | Gewählte Takte wiederholen oder als Klammer für Durchläufe setzen, auch im Menü „Takte“ |
 | `/pause teilen` | Mehrtaktpause im Auszug vor dem gewählten Takt teilen oder wieder verbinden, ein Doppelklick zeigt ihre Takte. Texte, Textlinien, Dynamik und Gabeln an leeren Takten trennen sie nicht. Der Balken reicht bis an den Taktrand. |
@@ -66,10 +66,13 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/tempo Allegro`, `/Groovig 96`, `/4.=60`, `/4=4.`, `/tempo primo` | Tempo in Worten, mit Notenwert, als Verhältnis zweier Werte oder zurück zum Anfang |
 | „Takte“ unten rechts, Umbruch, oder `/umbruch`, `/neue seite` | Zeile oder Seite ab dem Takt am Cursor beginnen, einen Takt in die Nachbarzeile schieben, eine Auswahl zusammenhalten oder alle Zeilen festhalten. Partitur und Auszüge brechen unabhängig um. |
 | „Seite einrichten …“ im selben Menü oder `/papier a4 quer`, `/notengröße 87,5`, `/rand 12` | Papierformat, Notengröße und Rand der gezeigten Ansicht |
-| ⌘F oder `/takt 23`, `/takte 4 bis 9`, `/seite 2`, `/suche D` | Zu Takt, Seite, Probenmarke oder Text springen oder ganze Takte wählen |
+| ⌘F oder `/takt 23`, `/takte 4 bis 9`, `/seite 2`, `/suche D` | Zu Takt, Seite, Übemarke oder Text springen oder ganze Takte wählen |
 | „Öffnen“ | Zeigt die letzten zehn Stücke mit ihrem Ordner. ⌘O öffnet direkt den Dateidialog. |
 | J | Gewählte Note oder Bereich enharmonisch umschreiben, etwa Cis als Des |
-| Tab, ⇧Tab | Köpfe eines Akkords durchlaufen |
+| F | Zwischen Seite und Fortlaufend wechseln. Die gesehene Stelle und die Auswahl bleiben. Während Buchstaben Noten schreiben, ist F der Ton F. |
+| P | Druckprobe ein und aus, zurück geht es in die vorige Ansicht samt offener Leisten. Die Wiedergabe hält dabei an. |
+| Tab, ⇧Tab | Von der Partitur durch alle Einzelstimmen und zurück, auch in der Druckprobe und während der Wiedergabe |
+| Klaviatur-Knopf links vom Papierkorb | Noten mit den Buchstaben C bis H schreiben oder nicht. Ausgeschaltet setzt nur die Maus Noten, und F wechselt die Ansicht. |
 | „Takte“ unten rechts, Auftakt, oder `/auftakt 1/8`, `/ohne auftakt` | Auftakt setzen, in der Länge ändern oder entfernen. Takt 1 ist der erste volle Takt. |
 | „Takte“ unten rechts, Taktstrich am Ende, oder `/taktstrich doppelt` | Einfach, doppelt, gestrichelt, gepunktet, Schlussstrich oder unsichtbar |
 | MIDI-Tastatur | Im Schreibmodus setzen gemeinsam gespielte Tasten einen Akkord und gehen einen Schritt weiter. Sonst erklingen sie nur. Gerät und Schreibweise stehen im Tempomenü. |
@@ -177,7 +180,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `/bereinigen` oder „Seite ▴“ → „Satzbild bereinigen …“ | Setzt Hälse, Lagen, Abstände und Umbrüche einzeln zurück, im ganzen Stück oder in den gewählten Takten. |
 | „Besetzung“ → „Umfang“ und „Zeilen“ | Ändert den klingenden Tonumfang eines Instruments und gibt ihm bis zu vier unabhängige Zeilen. |
 | Tonart-Dialog → „Nur Oboe“ oder „Nur diese Zeile“ | Eigene Tonart für ein Instrument oder eine Zeile. Eine Folge von Tönen wie `fis b` ergibt eine frei zusammengesetzte Vorzeichnung, `atonal` eine offene. |
-| „Besetzung“ → „mit Tempo“ | Tempo, Systemtexte und Probenmarken stehen auch über diesem Instrument, etwa über den Streichern. Es bleibt ein einziges Zeichen. |
+| „Besetzung“ → „mit Tempo“ | Tempo, Systemtexte und Übemarken stehen auch über diesem Instrument, etwa über den Streichern. Es bleibt ein einziges Zeichen. |
 | Im Auszug ein Zeichen wählen → „Lage folgt der Partitur“ oder `K` | Löst die Lage im Auszug und koppelt sie wieder. Verschieben löst sie von selbst. |
 | Im Auszug „Seite einrichten“ → „Gemeinsamer Stil“ | Auszüge mit demselben Stilnamen teilen Notengröße, Ränder, Schrift und Linien. |
 | Bogen wählen, `⌥ ←` / `⌥ →` | Bewegt das Ende um eine Note, mit `⇧` um einen Takt. |
@@ -243,7 +246,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Exportieren → „MuseScore (*.mscz)“ oder „unkomprimiert (*.mscx)“ | Ein Stück zur Weiterarbeit in MuseScore 4. Bilder an Noten, Papierformat und Notengröße gehen mit. Auszüge bildet MuseScore selbst. |
 | Besetzung mit mehr als 16 Zeilen | Die Noten der Partitur werden von selbst kleiner, Auszüge behalten die gewöhnliche Größe. Unter „Seite“ lässt sich beides ändern. |
 | Klick auf eine Note | Sie klingt schon beim Drücken, im Akkord nur der gewählte Ton. Im Menü am Metronom lässt sich das abschalten. |
-| Zwei gleiche Töne im Akkord | Gewählt ist immer nur ein Kopf. Er wandert mit den Pfeiltasten durch den anderen hindurch. Ein Klick trifft jeden einzeln, Tab geht zum nächsten. |
+| Zwei gleiche Töne im Akkord | Gewählt ist immer nur ein Kopf. Er wandert mit den Pfeiltasten durch den anderen hindurch. Ein Klick trifft jeden einzeln. |
 | Griffe am Pedal | Ein gewähltes Pedal, eine Oktavlinie oder eine freie Linie hat wie Gabeln an beiden Enden einen Griff zum Ziehen. An einem Pedalwechsel wandert die Kerbe für beide Pedale. |
 | Jedes Zeichen, ⌘C, Noten wählen, ⌘V | Kopiert einzelne Zeichen: Arpeggio, Gabel, rit., Pedal, Dynamik, Bogen, Triller, Fingersatz und die übrigen. An mehreren gewählten Noten steht das Zeichen danach an jeder, Gabeln und Linien dehnen sich über den Bereich. Mit ⌘-Klick gehen mehrere Zeichen zusammen. ⌘X schneidet aus. |
 | Klick auf Staccato, Akzent, Triller, Tremolo oder Fingersatz | Wählt nur dieses Zeichen, ⌫ entfernt es. |

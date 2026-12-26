@@ -4,6 +4,7 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- Ansichten und Stimmen mit `F`, `P`, `Tab` wechseln (DEC-0155): `swap`, `sight`, `settle`, `showView`, `nextLens`, `viewKey`, Übergang `leaving` und Schild `viewLabel` in `Main.qml`. Noten tippen: `keyed`, `spelt`. Test `switchesViewsByKey`.
 - Satz und PDF nach dem Vorbild von MuseScore (DEC-0154): Maße als Konstanten oben in `velin-layout/src/lib.rs` (`STEM`, `BEAM`, `MARGIN`, `TAIL`, `HEADER`, `NATURAL`, `EMPTY`), dazu `stem_length`, `slant`, `settle_beam`, `count_width`, `BETWEEN` in `place.rs`. Zeichnung in `ScorePage.cpp` (`swell`, `kLine`, `kThin`, `kThick`), Schrift und Striche im PDF in `Plate.cpp`. Tests, die feste Zeilen brauchen, setzen `paging` mit `bars`.
 - Export im eigenen Prozess (DEC-0152): `Pack.cpp`, `VelinBridge::pack`, Karte `exportCard`. Pausen ändern ihre Länge (DEC-0153). Der Wiedergabestrich friert beim Ansichtswechsel nicht mehr ein: `track` in `Main.qml` merkt sich auch die Zeilen, Test `keepsThePlayheadMoving`.
 - Export für viele Dateien (DEC-0151): `exportPanel` und `ExportStave` in `Main.qml`, `record`, `freshPath` in `VelinBridge`, Übefassungen in `editor/practice.rs` und `velin-audio/src/front.rs`. Das alte Dateifenster ist „Einzelne Datei …“.
