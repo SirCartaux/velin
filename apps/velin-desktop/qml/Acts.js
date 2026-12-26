@@ -12,7 +12,7 @@ const doing = [
     ["close", "Fenster schließen", "Datei", "Ctrl+W"],
     ["save", "Speichern", "Datei", "Ctrl+S"],
     ["saveAs", "Speichern unter", "Datei", "Ctrl+Shift+S"],
-    ["export", "Exportieren", "Datei", ""],
+    ["export", "Exportieren", "Datei", "Ctrl+E"],
     ["share", "Freigabekopie", "Datei", "", "teilen"],
     ["hear", "Audio oder Video abhören", "Datei", "", "abhören"],
     ["cancelExport", "Export abbrechen", "Datei", "", "abbrechen"],

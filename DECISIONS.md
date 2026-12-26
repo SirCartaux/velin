@@ -1263,6 +1263,26 @@ Tests `stems_shorten_outside_the_staff`, `beams_follow_the_notes_and_sit_on_the_
 - Fehler behoben: Atempausen mit eigener Länge brachen das Einlesen von MuseScore-Dateien ab.
 - Tests: `switchesViewsByKey`, `breaths_keep_their_length`.
 
+### DEC-0156 · Bläser stoßen sauber, Gezogenes bleibt liegen
+
+- Datum: 2026-12-26. Auf Wunsch des Nutzers, zuerst an der Trompete aufgefallen.
+- Schnelle Töne ohne Punkt spielten bei Bläsern unter 0,13 s die Staccato-Aufnahme, heller und mit 0,3 s Ausklang. Sie spielen jetzt dieselbe Aufnahme wie lange Töne. Staccato gibt es nur noch auf Wunsch, etwas leiser und weicher.
+- Ein gestoßener Ton endet, bevor der nächste anspricht. Der Nachhall wächst mit der Dauer des Tons. Bögen und Streicher bleiben unverändert.
+- Gemessen an Trompeten-Sechzehnteln: Der vorige Ton lag 2 bis 4 dB unter dem laufenden, jetzt 17 bis 21 dB. Das Urteil nach Gehör steht aus.
+- Nach dem Ziehen erscheint der neue Stand ohne Bewegung (`hush`, `still`). Vorher glitt das Objekt von seinem alten Platz noch einmal ans Ziel.
+- Tests: `fast_winds_do_not_run_into_each_other`, `dropsWithoutJumping`.
+
+### DEC-0157 · „Vorn“ im Mischer, Leisten in freier Größe
+
+- Datum: 2026-12-26. Auf Wunsch des Nutzers.
+- Jedes Instrument hat neben Stumm und Solo den Knopf „Vorn“. Er nutzt dieselbe Bühne wie die Übefassung, hörbar auch mitten im Spielen: `Stage` hält Einsätze und Lagen aller Züge bereit und blendet beim Wechsel 60 ms. Rechtsklick wählt dezent, deutlich oder stark (50, 100, 160 %) und schaltet zugleich ein.
+- Vorn steht immer nur ein Instrument, denn alle anderen treten für es zurück. Stumm und Solo gehen vor.
+- In der Einzelstimme steht ihr Instrument von selbst vorn. Das gehört zur Ansicht: Abschalten gilt, bis die Stimme gewechselt wird, die Partitur und jede Audioausgabe behalten den geschriebenen Mischer. Auszüge aus mehreren Instrumenten folgen dem Mischer der Partitur.
+- In der Datei stehen `front` und `front_depth` am Mischerzug, beide nur bei Abweichung von der Vorgabe.
+- Paletten, Eigenschaften und Mischer lassen sich am Rand ziehen (`Edge`). Das bisherige Maß ist das kleinste. Neben den Leisten bleiben dem Blatt mindestens 280 Punkte, der Wunsch überlebt ein zu kleines Fenster.
+- `⌘E` öffnet das Exportfenster.
+- Tests: `it_steps_up_and_back_while_playing`, `one_instrument_stands_in_front`, `a_part_stands_in_front_of_itself`, `putsOneInstrumentInFront`, `resizesPanels`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

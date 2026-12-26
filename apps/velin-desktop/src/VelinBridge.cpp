@@ -303,6 +303,10 @@ void VelinBridge::animate(bool on) {
     if (m_page)
         m_page->animate(on);
 }
+void VelinBridge::hush(bool on) {
+    if (m_page)
+        m_page->hush(on);
+}
 qreal VelinBridge::fuse(QObject* window) const {
     return Top::fuse(qobject_cast<QWindow*>(window));
 }

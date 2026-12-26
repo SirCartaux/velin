@@ -730,9 +730,10 @@ void ScorePage::stage(const Before& before) {
     const auto staves = m_frame.staves.size();
     const auto drawn = std::exchange(m_drawn, {});
     const bool ready =
-        m_lively && window() && window()->isVisible() && !m_settle.isActive() && scale() == 1 &&
-        !m_coarse && m_lift.isEmpty() && count > 0 && before.geometry.size() == count &&
-        before.plans.size() == count * staves && m_plans.size() == count * staves &&
+        m_lively && !m_hushed && window() && window()->isVisible() && !m_settle.isActive() &&
+        scale() == 1 && !m_coarse && m_lift.isEmpty() && count > 0 &&
+        before.geometry.size() == count && before.plans.size() == count * staves &&
+        m_plans.size() == count * staves &&
         before.geometry.at(0)[QStringLiteral("id")] == m_geometry.at(0)[QStringLiteral("id")] &&
         before.layout.size() == m_layout.size();
     if (!ready) {
@@ -1210,7 +1211,7 @@ void ScorePage::stageHeader(const QList<Part>& before, QList<Cue>& cues) {
 /// Lässt die gewählten Köpfe kurz nicken.
 void ScorePage::hop(const std::function<bool(const Cue&)>& wanted, int from, int to, qreal much,
                     int most) {
-    if (!m_lively || !m_motion || !window() || m_settle.isActive() || scale() != 1)
+    if (!m_lively || m_hushed || !m_motion || !window() || m_settle.isActive() || scale() != 1)
         return;
     const auto count = static_cast<int>(m_geometry.size());
     const auto staves = static_cast<int>(m_frame.staves.size());

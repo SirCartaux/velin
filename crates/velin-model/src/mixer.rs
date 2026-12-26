@@ -107,6 +107,12 @@ pub struct MixerTrack {
     pub muted: bool,
     /// Solistenschaltung.
     pub solo: bool,
+    /// Steht vorn: Die anderen Instrumente machen ihm Platz.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub front: bool,
+    /// Wie weit vorn in Prozent, ohne Angabe 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front_depth: Option<u16>,
     /// Anteil zum Hall in Dezibel hinter dem Regler, ohne Angabe die Vorgabe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hall_decibels: Option<Rational64>,
@@ -130,6 +136,8 @@ impl MixerTrack {
             pan: Rational64::ZERO,
             muted: false,
             solo: false,
+            front: false,
+            front_depth: None,
             hall_decibels: None,
             plugin: None,
             inserts: Vec::new(),

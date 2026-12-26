@@ -1,7 +1,7 @@
 //! Gemeinsame Werte von Oberfläche und Audiothread. Alles ist atomar, der
 //! Audiothread wartet nie.
 use super::effect::{Effect, Slot, Unit};
-use super::front::Stage;
+use super::front::{Front, Stage};
 use super::hall::Hall;
 use super::{BLOCK, RATE};
 use std::sync::atomic::{
@@ -29,6 +29,8 @@ pub struct Desk {
     keys: Keys,
     /// Zeilen, die allein zu hören sind, je ein Bit. Null heißt alle.
     lit: [AtomicU64; 2],
+    /// Wer vorn steht: Zug plus eins und Tiefe in Prozent. Null heißt niemand.
+    front: AtomicU32,
 }
 /// Schlange von der Oberfläche zum Audiothread, ohne Warten auf einer Seite.
 #[derive(Debug, Default)]
@@ -54,6 +56,7 @@ impl Desk {
             racks: Vec::new(),
             keys: Keys::default(),
             lit: Default::default(),
+            front: AtomicU32::new(0),
         }
     }
     /// Schlägt eine Taste neben der Wiedergabe an, Stärke 0 lässt sie los.
@@ -83,6 +86,20 @@ impl Desk {
     pub fn light(&self, staves: u128) {
         self.lit[0].store(staves as u64, Relaxed);
         self.lit[1].store((staves >> 64) as u64, Relaxed);
+    }
+    /// Stellt ein Instrument vor die anderen. Wirkt mitten im Spielen.
+    pub fn put(&self, front: Option<Front>) {
+        let own = front.map_or(0, |f| {
+            (u32::from(f.strip) + 1) << 16 | (f.depth.clamp(0., 2.) * 100.).round() as u32
+        });
+        self.front.store(own, Relaxed);
+    }
+    pub(crate) fn front(&self) -> Option<Front> {
+        let own = self.front.load(Relaxed);
+        Some(Front {
+            strip: u16::try_from((own >> 16).checked_sub(1)?).ok()?,
+            depth: (own & 0xffff) as f32 / 100.,
+        })
     }
     pub(crate) fn lit(&self) -> u128 {
         let [low, high] = [0, 1].map(|i| u128::from(self.lit[i].load(Relaxed)));
@@ -232,6 +249,9 @@ impl Strips {
         usize::from(channel).min(self.list.len() - 1)
     }
     pub fn load(&mut self, desk: &Desk) {
+        if let Some(stage) = &mut self.stage {
+            stage.want(desk.front());
+        }
         for (i, (strip, gains)) in self.list.iter_mut().zip(&desk.gains).enumerate() {
             let (wanted, send) = (read(gains), desk.share(i));
             if wanted != strip.target || send != strip.wanted {
@@ -254,14 +274,15 @@ impl Strips {
         sum[1] += right;
     }
     /// Ein Block hinter dem Summenregler, die Züge sind danach leer.
-    pub fn mix(&mut self, out: &mut [[f32; 2]]) {
+    /// `start` ist seine Stelle im Stück.
+    pub fn mix(&mut self, out: &mut [[f32; 2]], start: u64) {
         let count = out.len();
         let Some((master, strips)) = self.list.split_last_mut() else {
             return;
         };
         self.feed[..count].fill([0.; 2]);
         if let Some(stage) = &mut self.stage {
-            stage.render(strips.iter_mut().map(|s| &mut s.sum[..]), count);
+            stage.render(strips.iter_mut().map(|s| &mut s.sum[..]), count, start);
         }
         let last = strips.len();
         for (i, strip) in strips.iter_mut().enumerate() {

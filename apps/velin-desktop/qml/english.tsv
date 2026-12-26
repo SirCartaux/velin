@@ -2843,7 +2843,7 @@ Voriger Vorschlag (⇧V)	Previous suggestion (⇧V)
 Vorlage suchen	Search templates
 Vorlage suchen, z. B. Quartett	Search templates, e.g. quartet
 Vorlage „%1“ gesichert. Du findest sie unter Neu.	Template “%1” saved. You will find it under New.
-Vorn	Up front
+Vorn	Front
 Vorschlag	Grace note
 Vorschlag %1 / %2	Suggestion %1 / %2
 Vorschlag %1 übernehmen	Accept suggestion %1
@@ -3372,3 +3372,7 @@ Zurück zur vorigen Ansicht (P)	Back to the previous view (P)
 Fortlaufend     F	Continuous     F
 Druckprobe     P	Print preview     P
 %1 von %2	%1 of %2
+%1 steht vorn, die anderen machen Platz (%2). Rechtsklick wählt, wie weit.	%1 stands out while the others make room (%2). Right-click to choose how far.
+Breite der Paletten	Palette width
+Breite der Eigenschaften	Properties width
+Höhe des Mischers	Mixer height

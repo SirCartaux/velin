@@ -660,7 +660,8 @@ impl Seat {
                 && note.bend.is_none()
                 && !bow.from
                 && !bow.to
-                && (bow.short && long < 0.4 || long < 0.13) =>
+                // Bläser stoßen schnelle Töne nur an, kurz spielen sie auf Wunsch.
+                && (bow.short && long < 0.4 || long < 0.13 && !self.blown) =>
             {
                 Kind::Short
             }
@@ -749,8 +750,15 @@ impl Seat {
             // Ein kurzer Strich klingt frei aus, Gezupftes dämpft erst spät.
             tone.fall = (rate * if kind == Kind::Plucked { 0.45 } else { 0.3 }) as u32;
             if kind == Kind::Short {
-                tone.hold = hold.max((0.1 * rate) as u64);
+                let least = if self.blown { 0.05 } else { 0.1 };
+                tone.hold = hold.max((least * rate) as u64);
                 tone.whole = tone.hold;
+                if self.blown {
+                    // Die Luft endet mit der Zunge, und kein Punkt verlangt Schärfe.
+                    tone.fall = (0.08 * rate) as u32;
+                    tone.gain *= 0.85;
+                    tone.tilt = 0.45;
+                }
             }
             emit(Part {
                 start: note.start + late,
@@ -828,6 +836,15 @@ impl Seat {
                 tone.hold += early;
                 tone.whole += early;
             }
+            let tongued = self.blown && !bow.to && hold < u64::MAX;
+            let close = 0.07_f64.min(0.4 * long);
+            let shut = if tongued {
+                (0.6 * close * rate) as u64
+            } else {
+                0
+            };
+            tone.hold = tone.hold.saturating_sub(shut).max(1);
+            tone.whole = tone.hold;
             // Den Raum einer Gruppe füllt der erste Spieler für alle.
             let ends = hold < u64::MAX && kind == Kind::Held && note.glide == 0 && place == 0;
             let tail = self.pick(Kind::Tail, take.layer, f64::from(take.root), 0);
@@ -836,6 +853,8 @@ impl Seat {
                     // Unter dem Bogen löst der nächste Ton diesen ab.
                     (true, _) if self.blown => 0.055_f64.min(0.4 * long),
                     (true, _) => if self.group { 0.13_f64 } else { 0.08 }.min(0.4 * long),
+                    // Die Zunge schließt den Ton, bevor der nächste anspricht.
+                    (false, _) if tongued => close,
                     // Der aufgenommene Ausklang löst den gehaltenen Ton ab.
                     (false, Some(_)) if ends => 0.11,
                     _ => 0.2,
@@ -844,6 +863,9 @@ impl Seat {
                 // Auch unter dem Bogen klingt der alte Ton leise im Raum nach.
                 let gain = if bow.to {
                     0.25 * (long / 0.3).min(1.) as f32
+                } else if self.blown {
+                    // Ein kurzer Ton füllt den Raum kaum, sonst häufen sich Läufe.
+                    0.4 * (long / 0.7).min(1.) as f32
                 } else {
                     0.8
                 } * f32::from(mates.max(1)).sqrt();
@@ -855,7 +877,7 @@ impl Seat {
                 last.whole = u64::MAX;
                 last.rise = (0.05 * rate) as u32;
                 emit(Part {
-                    start: end,
+                    start: end - shut.min(end),
                     tone: last,
                 });
             }
@@ -1083,6 +1105,53 @@ mod tests {
         assert!(a > 0.01 && (a / b - 1.).abs() < 0.05, "{a} {b}");
         assert!(level(&whole, 500_000, 503_000) < 0.02 * a);
         assert!((hertz(&whole, 96_000, 144_000) - 293.7).abs() < 3.);
+    }
+    /// Schnelle gestoßene Töne eines Bläsers enden, bevor der nächste klingt.
+    #[test]
+    fn fast_winds_do_not_run_into_each_other() {
+        let wind = Seat {
+            blown: true,
+            ..seat(0)
+        };
+        let parts = |length: u64, short: bool| {
+            let mut all = Vec::new();
+            let bow = Bow {
+                short,
+                ..Bow::default()
+            };
+            wind.parts(
+                &note(48_000, 48_000 + length, 60, bow),
+                0.,
+                0,
+                0,
+                &mut |p| {
+                    all.push(p);
+                },
+            );
+            all
+        };
+        let held = |all: &[Part]| {
+            let own = all.iter().find(|p| p.tone.hold < u64::MAX).unwrap();
+            (
+                own.start + own.tone.hold + u64::from(own.tone.fall),
+                own.tone.start,
+            )
+        };
+        let long = parts(48_000, false);
+        for length in [3_000, 5_500, 12_000, 48_000] {
+            let own = parts(length, false);
+            let (end, take) = held(&own);
+            assert!(end <= 48_000 + length + 1_500, "{length}: {end}");
+            // Ohne Punkt klingt dieselbe Aufnahme wie bei langen Tönen.
+            assert_eq!(take, held(&long).1, "{length}");
+        }
+        let (end, take) = held(&parts(3_000, true));
+        assert!(end <= 48_000 + 7_000 && take != held(&long).1, "{end}");
+        let room = |all: &[Part]| {
+            let own = all.iter().find(|p| p.tone.hold == u64::MAX);
+            own.map_or(0., |p| p.tone.gain)
+        };
+        assert!(room(&parts(5_500, false)) <= 0.3 * room(&long));
     }
     #[test]
     fn a_tremolo_is_one_sound_and_desks_differ() {

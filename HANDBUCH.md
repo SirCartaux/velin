@@ -326,6 +326,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | ⌘S / ⇧⌘S / ⌘O | Speichern, unter neuem Namen speichern oder öffnen |
 | Öffnen | Auch MusicXML (`.musicxml`, `.xml`, `.mxl`), MuseScore ab Fassung 3 (`.mscz`, `.mscx`), MEI (`.mei`) und MIDI (`.mid`, `.kar`). Gesangstext steht danach als Silben unter der passenden Stimme. Ein Bericht nennt, was nicht übernommen wurde. Die Quelldatei bleibt unverändert. |
 | Mischer, Knopf unter dem Namen eines Zugs | Klang von Vélin oder ein installiertes Audio-Unit-Instrument wählen. „Fenster öffnen“ zeigt die Regler des Instruments. VST3 fehlt noch. |
+| Mischer, Knopf „Vorn“ | Die anderen Instrumente machen diesem Platz, sobald es spielt, wie „Vorn“ im Export. Rechtsklick wählt dezent, deutlich oder stark. Vorn steht immer nur eines. In einer Einzelstimme ist ihr Instrument von selbst vorn. |
+| Rand von Paletten, Eigenschaften oder Mischer ziehen | Macht die Leiste größer. Ein Doppelklick auf den Rand stellt die übliche Größe her. |
+| `⌘E` | Öffnet das Exportfenster. |
 | Mischer, Regler „Hall“ | Anteil des Instruments am Hall. Der Zug „Hall“ regelt den Raum insgesamt. Doppelklick stellt bei jedem Regler die Vorgabe her. |
 | Export | PDF, SVG, PNG mit 300 dpi und durchsichtigem Grund, WAV mit 24 oder 16 Bit, MusicXML, MXL und MIDI |
 

@@ -2,7 +2,7 @@
 //! Hall und Summe. Beim Ziehen ändert sich nur das Pult, erst das Loslassen
 //! schreibt einen Schritt in die Partitur.
 use super::*;
-use velin_audio::{Desk, Kind, Slot};
+use velin_audio::{Desk, Front, Kind, Slot};
 use velin_command::SetMixerCommand;
 use velin_model::{Document, Insert, MixerTarget, MixerTrack, Plugin, Temperament, Tuning};
 
@@ -18,6 +18,10 @@ pub(super) struct Change {
     hall: Option<i64>,
     mute: Option<bool>,
     solo: Option<bool>,
+    /// Vorn steht immer nur ein Instrument.
+    front: Option<bool>,
+    /// Wie weit vorn, in Prozent.
+    depth: Option<u16>,
     /// Nur hören, noch nicht schreiben.
     #[serde(default)]
     pub live: bool,
@@ -244,7 +248,30 @@ fn sends(list: &[MixerTrack]) -> Vec<f32> {
     let factor = |h: i64| 10_f64.powf(h as f64 / 200.) as f32;
     list.iter().map(|t| share(t).map_or(0., factor)).collect()
 }
+/// Übliche Tiefe, im Export heißt sie „deutlich“.
+const DEPTH: u16 = 100;
+/// Der Mischer, wie er klingt, wenn ein Instrument vorn steht. Es gilt dieselbe
+/// Bühne wie für eine Übefassung, nur Stumm und Solo gehen vor.
+fn staged(list: Vec<MixerTrack>) -> Result<(Vec<MixerTrack>, Option<Front>)> {
+    let solo = list.iter().any(|t| t.solo && plays(t));
+    let own = list
+        .iter()
+        .position(|t| t.front && !t.muted && (t.solo || !solo));
+    let Some(own) = own else {
+        return Ok((list, None));
+    };
+    let wish = practice::Practice::ahead(own, list[own].front_depth.unwrap_or(DEPTH));
+    let mut heard = list.clone();
+    wish.arrange(&mut heard)?;
+    for (track, old) in heard.iter_mut().zip(&list) {
+        (track.muted, track.solo) = (old.muted, old.solo);
+    }
+    Ok((heard, wish.front()))
+}
 fn apply(list: &mut [MixerTrack], change: &Change) -> Result<()> {
+    if change.front == Some(true) {
+        list.iter_mut().for_each(|t| t.front = false);
+    }
     let track = list.get_mut(change.strip);
     let track = track.ok_or("Diesen Kanalzug gibt es nicht.")?;
     if let Some(volume) = change.volume {
@@ -270,6 +297,16 @@ fn apply(list: &mut [MixerTrack], change: &Change) -> Result<()> {
     }
     track.muted = change.mute.unwrap_or(track.muted);
     track.solo = change.solo.unwrap_or(track.solo);
+    if change.front.is_some() || change.depth.is_some() {
+        if !matches!(track.target, MixerTarget::Instrument { .. }) {
+            return Err("Nur ein Instrument kann vorn stehen.".into());
+        }
+        if change.depth.is_some_and(|d| !(10..=200).contains(&d)) {
+            return Err("Tiefe von 10 bis 200 % wählen.".into());
+        }
+        track.front = change.front.unwrap_or(track.front);
+        track.front_depth = change.depth.or(track.front_depth).filter(|d| *d != DEPTH);
+    }
     Ok(())
 }
 pub(super) fn number(value: Rational64) -> f64 {
@@ -295,15 +332,53 @@ fn gains(list: &[MixerTrack]) -> Vec<[f32; 2]> {
 }
 
 impl Editor {
-    /// Eigenes Pult mit den geschriebenen Werten.
-    pub(super) fn desk(&self, wish: practice::Practice) -> Result<Desk> {
+    /// In einer Einzelstimme steht deren Instrument von selbst vorn. Das
+    /// gehört zur Ansicht und ändert nichts an der Partitur.
+    fn lean(&self, list: &mut [MixerTrack]) -> Result<()> {
+        let score = self.session.document().scores.first();
+        let score = score.ok_or("Die Partitur fehlt.")?;
+        let Some(part) = self.lens.part(score) else {
+            return Ok(());
+        };
+        let own = self.forward.unwrap_or(Some(score.instruments[part].id()));
+        for track in list {
+            track.front = matches!(track.target,
+                MixerTarget::Instrument { instrument_id } if Some(instrument_id) == own);
+        }
+        Ok(())
+    }
+    /// Stellt das laufende Pult auf den Mischer dieser Ansicht.
+    pub(super) fn hear(&self) -> Result<()> {
+        self.sound(strips(self.session.document())?)
+    }
+    fn sound(&self, mut list: Vec<MixerTrack>) -> Result<()> {
+        self.lean(&mut list)?;
+        let (heard, front) = staged(list)?;
+        let desk = self.desk.borrow();
+        desk.set(&gains(&heard));
+        desk.send(&sends(&heard));
+        desk.put(front);
+        Ok(())
+    }
+    /// Eigenes Pult mit den geschriebenen Werten. Eine Ausgabe klingt wie die
+    /// Partitur, gleich welche Ansicht offen ist.
+    pub(super) fn desk(&self, wish: practice::Practice, export: bool) -> Result<Desk> {
         let mut list = strips(self.session.document())?;
+        if !export {
+            self.lean(&mut list)?;
+        }
         wish.arrange(&mut list)?;
+        let front;
+        (list, front) = match wish.part {
+            Some(_) => (list, wish.front()),
+            None => staged(list)?,
+        };
         let desk = if self.hall {
             Desk::with_hall(&gains(&list), &sends(&list))
         } else {
             Desk::new(&gains(&list))
         };
+        desk.put(front);
         Ok(desk.with_racks(racks(&list)))
     }
     pub(super) fn mixer(&self) -> Result<Value> {
@@ -312,7 +387,8 @@ impl Editor {
             return Err("Die Partitur fehlt.".into());
         }
         let names = ensemble::list(document, &lens::Lens::default());
-        let list = strips(document)?;
+        let mut list = strips(document)?;
+        self.lean(&mut list)?;
         let pitch = tuning(document.mixer.tuning);
         let rows = list.iter().enumerate().map(|(i, track)| {
             let name = names["instruments"][i]["name"].as_str();
@@ -330,6 +406,7 @@ impl Editor {
                 "pan": number(track.pan).round() as i64,
                 "hall": hall(track), "hall_home": 10 * HALL,
                 "mute": track.muted, "solo": track.solo,
+                "front": track.front, "depth": track.front_depth.unwrap_or(DEPTH),
                 "plugin": track.plugin.as_ref().map(|p| &*p.name),
                 "voice": track.plugin.as_ref().map(|p| &*p.id),
                 "missing": track.plugin.as_ref().is_some_and(|p| self.missing(p)),
@@ -486,9 +563,17 @@ impl Editor {
     }
     pub(super) fn mix(&mut self, change: &Change) -> Result<()> {
         let mut list = strips(self.session.document())?;
-        apply(&mut list, change)?;
-        self.desk.borrow().set(&gains(&list));
-        self.desk.borrow().send(&sends(&list));
+        let mut change = *change;
+        if let Some(on) = change.front
+            && let Some(score) = self.session.document().scores.first()
+            && self.lens.part(score).is_some()
+            && let Some(part) = score.instruments.get(change.strip)
+        {
+            self.forward = Some(on.then_some(part.id()));
+            change.front = None;
+        }
+        apply(&mut list, &change)?;
+        self.sound(list.clone())?;
         if change.live {
             return Ok(());
         }
@@ -587,6 +672,110 @@ mod tests {
     }
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() <= 1e-3 * a.abs().max(b.abs())
+    }
+
+    /// „Vorn“ klingt wie die Übefassung, steht in der Datei und gilt für eins.
+    #[test]
+    fn one_instrument_stands_in_front() {
+        let sound = |e: &Editor, export: bool| {
+            let mut player = e.player(0, 1., None, export, Guests::default()).unwrap();
+            let mut sound = vec![0.; 4 * 192_000];
+            player.render(&mut sound);
+            sound
+        };
+        let mut e = relay(&["flute", "oboe", "violoncello"]);
+        let plain = sound(&e, true);
+        for depth in [100, 160] {
+            ok(
+                &mut e,
+                json!({"op":"practice","part":1,"mode":"front","depth":depth}),
+            );
+            let wanted = sound(&e, true);
+            assert!(wanted != plain);
+            ok(&mut e, json!({"op":"mix","strip":0,"front":true}));
+            ok(
+                &mut e,
+                json!({"op":"mix","strip":1,"front":true,"depth":depth}),
+            );
+            assert!(sound(&e, true) == wanted, "{depth}");
+            let strips = ok(&mut e, json!({"op":"mixer"}))["strips"].clone();
+            let on = [0, 1, 2].map(|i: usize| strips[i]["front"].as_bool().unwrap());
+            assert_eq!(on, [false, true, false]);
+            assert_eq!(strips[1]["depth"], depth);
+            // Aus und wieder an behält die Stufe.
+            ok(&mut e, json!({"op":"mix","strip":1,"front":false}));
+            assert!(sound(&e, true) == plain);
+            assert_eq!(
+                ok(&mut e, json!({"op":"mixer"}))["strips"][1]["depth"],
+                depth
+            );
+            ok(&mut e, json!({"op":"undo"}));
+            assert!(sound(&e, true) == wanted);
+        }
+        let path = std::env::temp_dir().join(format!("velin-{}.velin", id().unwrap()));
+        let kept = sound(&e, true);
+        ok(&mut e, json!({"op":"save","path":path}));
+        ok(&mut e, json!({"op":"open","path":path}));
+        assert!(sound(&e, true) == kept);
+        std::fs::remove_file(path).unwrap();
+        // Stumm geht vor, dann tritt niemand zurück.
+        ok(&mut e, json!({"op":"mix","strip":1,"mute":true}));
+        let muted = sound(&e, true);
+        ok(&mut e, json!({"op":"mix","strip":1,"front":false}));
+        assert!(sound(&e, true) == muted);
+        for bad in [
+            json!({"strip":3,"front":true}),
+            json!({"strip":0,"depth":900}),
+        ] {
+            let mut bad = bad;
+            bad["op"] = json!("mix");
+            assert!(e.request(bad.to_string().as_bytes()).get("error").is_some());
+        }
+    }
+
+    /// Einzelstimmen stellen ihr Instrument von selbst vor.
+    #[test]
+    fn a_part_stands_in_front_of_itself() {
+        let mut e = relay(&["flute", "oboe", "violoncello"]);
+        let on = |e: &mut Editor| {
+            let strips = ok(e, json!({"op":"mixer"}))["strips"].clone();
+            (0..3)
+                .filter(|i: &usize| strips[*i]["front"] == true)
+                .collect::<Vec<_>>()
+        };
+        let whole = heard(&e, 3);
+        let look = |e: &mut Editor, part: Value| ok(e, json!({"op":"lens","part":part}));
+        assert!(on(&mut e).is_empty());
+        look(&mut e, json!(1));
+        assert_eq!(on(&mut e), [1]);
+        let part = heard(&e, 3);
+        assert!(
+            part[1][0] > whole[1][0] && part[0][0] < whole[0][0],
+            "{part:?} {whole:?}"
+        );
+        // Die Partitur bleibt unberührt, auch ihre Ausgabe.
+        assert!(e.session.document().mixer.tracks.iter().all(|t| !t.front));
+        // Abgeschaltet gilt für diese Stimme, auch in einer anderen Ansicht.
+        ok(&mut e, json!({"op":"mix","strip":1,"front":false}));
+        ok(&mut e, json!({"op":"lens","part":1,"endless":true}));
+        assert!(on(&mut e).is_empty());
+        look(&mut e, json!(2));
+        assert_eq!(on(&mut e), [2]);
+        look(&mut e, json!(1));
+        assert_eq!(on(&mut e), [1]);
+        // Die Stufe bleibt in der Datei, die Wahl der Partitur kehrt zurück.
+        ok(
+            &mut e,
+            json!({"op":"mix","strip":1,"front":true,"depth":160}),
+        );
+        look(&mut e, Value::Null);
+        assert!(on(&mut e).is_empty());
+        ok(&mut e, json!({"op":"mix","strip":0,"front":true}));
+        look(&mut e, json!(1));
+        assert_eq!(on(&mut e), [1]);
+        assert_eq!(ok(&mut e, json!({"op":"mixer"}))["strips"][1]["depth"], 160);
+        look(&mut e, Value::Null);
+        assert_eq!(on(&mut e), [0]);
     }
 
     /// MS-263: Pegel und Panorama wirken nur auf ihren Zug.

@@ -720,6 +720,9 @@ pub(crate) struct Editor {
     /// Platzbedarf der Takte beim letzten Bild.
     demands: velin_layout::Demands,
     lens: lens::Lens,
+    /// Wer in der offenen Einzelstimme vorn steht. Ohne Wunsch ist es ihr
+    /// eigenes Instrument, ein leerer Wunsch stellt niemanden vor.
+    forward: Option<Option<ObjectId>>,
     /// Hören ohne Wiederholungen und Sprünge.
     linear: bool,
     transport: Transport,
@@ -1419,7 +1422,12 @@ impl Editor {
             Request::Catalog { text } => ensemble::catalog(&text),
             Request::Page => self.attach_page(),
             Request::Lens(look) => {
-                self.lens = lens::Lens::new(&self.session.document().scores[0], &look)?;
+                let lens = lens::Lens::new(&self.session.document().scores[0], &look)?;
+                if lens.parts != self.lens.parts {
+                    self.forward = None;
+                }
+                self.lens = lens;
+                self.hear()?;
                 self.unfold = rests::Unfold::Nothing;
                 self.layout.clear();
                 self.book = None;
@@ -1619,7 +1627,6 @@ impl Order {
             guests: guests.instruments,
             effects: guests.effects,
             tuning: mixer::offsets(sounding.mixer.tuning),
-            front: self.practice.front(),
         };
         Some(velin_audio::Player::with(timeline, self.desk, sounds))
     }
@@ -1646,7 +1653,7 @@ impl Editor {
         } else {
             practice::Practice::default()
         };
-        let desk = Arc::new(self.desk(practice).ok()?);
+        let desk = Arc::new(self.desk(practice, export).ok()?);
         if !export {
             if preview.is_none() {
                 desk.light(self.transport.solo);

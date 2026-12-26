@@ -202,6 +202,9 @@ class QtBridgeIntegrationTest final : public QObject {
     void resizesRests();
     void keepsThePlayheadMoving();
     void switchesViewsByKey();
+    void dropsWithoutJumping();
+    void putsOneInstrumentInFront();
+    void resizesPanels();
     void dragsFretsToOtherStrings();
     void copiesSigns();
     void movesByOctaves();
@@ -1872,8 +1875,9 @@ void QtBridgeIntegrationTest::flowsZoomsAndRemembers() {
             QCoreApplication::sendEvent(window, &event);
         };
         // Der Ansichtswechsel rückt den Cursor erst danach ins Bild.
-        QTRY_VERIFY(area->property("contentX").toDouble() > 0);
         QTest::qWait(60);
+        const auto seen = headAt(window, 30 * 48 * U).x();
+        QVERIFY2(seen > 0 && seen < area->width(), qPrintable(QString::number(seen)));
         area->setProperty("contentX", 200);
         area->setProperty("contentY", 0);
         wheel({0, 0}, Qt::ScrollBegin);
@@ -9592,6 +9596,195 @@ void QtBridgeIntegrationTest::switchesViewsByKey() {
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!bench.item(QStringLiteral("commandInput")));
     }
+}
+/// „Vorn“ im Mischer: ein Klick schaltet, ein Rechtsklick wählt die Stufe.
+void QtBridgeIntegrationTest::putsOneInstrumentInFront() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"},
+                {"count", 2},
+                {"meter", "4/4"},
+                {"title", "Vorn"},
+                {"ensemble", QJsonArray{"flute", "oboe", "violoncello"}}});
+    refresh(bench);
+    window->setProperty("mixerOpen", true);
+    QTRY_VERIFY(bench.item(QStringLiteral("front2")));
+    QTest::qWait(350);
+    const auto strip = [&](int index, const char* key) {
+        return window->property("strips")
+            .value<QJSValue>()
+            .property(static_cast<quint32>(index))
+            .property(QString::fromLatin1(key))
+            .toVariant();
+    };
+    // Akkordsymbole, Metronom, Hall und Summe haben den Knopf nicht.
+    QVERIFY(!bench.item(QStringLiteral("front3")));
+    const auto* own = bench.item(QStringLiteral("front0"));
+    QVERIFY(own->mapToScene({own->width(), 0}).x() <= 88);
+    QVERIFY(bench.click(QStringLiteral("front0")));
+    QVERIFY(strip(0, "front").toBool() && strip(0, "depth").toInt() == 100);
+    QVERIFY(bench.click(QStringLiteral("front1")));
+    QVERIFY(!strip(0, "front").toBool() && strip(1, "front").toBool());
+    const auto at = bench.item(QStringLiteral("front2"))->mapToScene({18, 13}).toPoint();
+    QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, at);
+    auto* menu = window->findChild<QObject*>(QStringLiteral("depthMenu"));
+    QTRY_VERIFY(menu->property("opened").toBool());
+    bench.shoot(QStringLiteral("-vorn.png"));
+    QVERIFY(bench.click(QStringLiteral("depth160")));
+    QVERIFY(strip(2, "front").toBool() && strip(2, "depth").toInt() == 160);
+    QVERIFY(!strip(1, "front").toBool());
+    QTRY_VERIFY(!menu->property("visible").toBool());
+    QVERIFY(bench.click(QStringLiteral("front2")));
+    QVERIFY(!strip(2, "front").toBool() && strip(2, "depth").toInt() == 160);
+    // In einer Einzelstimme steht ihr Instrument von selbst vorn.
+    window->setProperty("mixerOpen", true);
+    QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, 1), Q_ARG(QVariant, true));
+    QTRY_VERIFY(strip(1, "front").toBool());
+    QVERIFY(!strip(0, "front").toBool() && !strip(2, "front").toBool());
+    QMetaObject::invokeMethod(window, "look", Q_ARG(QVariant, QVariant::fromValue(nullptr)),
+                              Q_ARG(QVariant, false));
+    QTRY_VERIFY(!strip(1, "front").toBool());
+    // ⌘E öffnet den Export.
+    bench.item(QStringLiteral("scoreArea"))->forceActiveFocus();
+    QTest::keyClick(window, Qt::Key_E, Qt::ControlModifier);
+    auto* panel = window->findChild<QObject*>(QStringLiteral("exportPanel"));
+    QVERIFY(panel);
+    QTRY_VERIFY(panel->property("opened").toBool());
+}
+/// Palette, Eigenschaften und Mischer lassen sich am Rand ziehen.
+void QtBridgeIntegrationTest::resizesPanels() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1400, 900);
+    for (const auto* name : {"palettesOpen", "propertiesOpen", "mixerOpen"})
+        window->setProperty(name, true);
+    refresh(bench);
+    QTest::qWait(500);
+    auto* area = bench.item(QStringLiteral("scoreArea"));
+    const auto wide = [&](const char* name) { return window->property(name).toDouble(); };
+    const auto drag = [&](const char* name, QPoint by) {
+        const auto* edge = bench.item(QString::fromLatin1(name));
+        const auto from = edge->mapToScene({edge->width() / 2, edge->height() / 2}).toPoint();
+        pull(bench, from, from + by);
+        QTest::qWait(60);
+    };
+    // Alles grenzt lückenlos aneinander, und das Blatt bleibt breit genug.
+    const auto fits = [&] {
+        const auto right = area->x() + area->width();
+        return area->x() == wide("paletteWide") &&
+               right == window->width() - wide("propertiesWide") &&
+               area->y() + area->height() == window->height() - 32 - wide("mixerHigh") &&
+               area->width() >= 280 && area->height() >= 98;
+    };
+    // Was in einer Leiste steht, ragt nicht aus ihr heraus.
+    const std::function<bool(QQuickItem*, QQuickItem*)> inside = [&](QQuickItem* panel,
+                                                                     QQuickItem* item) {
+        for (auto* child : item->childItems()) {
+            if (!child->isVisible() || child->objectName().endsWith(QStringLiteral("Edge")))
+                continue;
+            const auto box = child->mapRectToItem(panel, QRectF({0, 0}, child->size()));
+            if (box.width() > 0 && (box.left() < -8 || box.right() > panel->width() + 8)) {
+                qWarning() << child << box << panel->width();
+                return false;
+            }
+            if (!child->clip() && !inside(panel, child))
+                return false;
+        }
+        return true;
+    };
+    QVERIFY(fits());
+    bench.shoot(QStringLiteral("-schmal.png"));
+    drag("paletteEdge", {140, 0});
+    QCOMPARE(wide("paletteWide"), 406.);
+    drag("propertiesEdge", {-120, 0});
+    QCOMPARE(wide("propertiesWide"), 424.);
+    const auto fader = bench.item(QStringLiteral("fader0"))->height();
+    drag("mixerEdge", {0, -110});
+    QCOMPARE(wide("mixerHigh"), 400.);
+    QCOMPARE(bench.item(QStringLiteral("fader0"))->height(), fader + 110);
+    QVERIFY(fits());
+    auto* palette = bench.item(QStringLiteral("palettePanel"));
+    auto* properties = bench.item(QStringLiteral("propertiesEdge"))->parentItem();
+    auto* mixer = bench.item(QStringLiteral("mixerPanel"));
+    QVERIFY(inside(palette, palette) && inside(properties, properties) && inside(mixer, mixer));
+    bench.shoot(QStringLiteral("-breit.png"));
+    // Weiter als erlaubt geht es nicht, auch nicht in kleineren Fenstern.
+    drag("paletteEdge", {900, 0});
+    drag("propertiesEdge", {-900, 0});
+    drag("mixerEdge", {0, -800});
+    QVERIFY(fits());
+    const auto before = wide("paletteWide");
+    window->resize(860, 560);
+    QTest::qWait(120);
+    QCOMPARE(wide("paletteWide"), 276.);
+    QCOMPARE(wide("propertiesWide"), 304.);
+    QCOMPARE(wide("mixerHigh"), 290.);
+    QVERIFY(fits());
+    bench.shoot(QStringLiteral("-klein.png"));
+    // Im großen Fenster gilt wieder der Wunsch.
+    window->resize(1400, 900);
+    QTest::qWait(120);
+    QCOMPARE(wide("paletteWide"), before);
+    QVERIFY(fits());
+    // Zu schmal wird keine Leiste, ein Doppelklick stellt das Übliche her.
+    drag("propertiesEdge", {900, 0});
+    QCOMPARE(wide("propertiesWide"), 304.);
+    const auto* edge = bench.item(QStringLiteral("paletteEdge"));
+    QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier,
+                       edge->mapToScene({4, edge->height() / 2}).toPoint());
+    QCOMPARE(wide("paletteWide"), 266.);
+    QVERIFY(!window->property("sizing").toBool());
+}
+/// Gezogenes steht beim Loslassen schon am Ziel, nichts gleitet noch einmal hin.
+void QtBridgeIntegrationTest::dropsWithoutJumping() {
+    Bench bench;
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    auto& bridge = bench.bridge;
+    window->setProperty("reduce", false);
+    bridge.animate(true);
+    QTest::qWait(300);
+    const auto rest = [&] { return QTest::qWaitFor([&] { return bridge.moving() == 0; }, 4000); };
+    const auto box = [&](const QString& name) {
+        const auto boxes = bridge.part(name).value(QStringLiteral("boxes")).toList();
+        return boxes.isEmpty() ? QRectF()
+                               : boxes.first().toMap().value(QStringLiteral("box")).toRectF();
+    };
+    for (int k = 0; k < 4; ++k)
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", k * 2 * E}, {"pitch", 2}, {"length", -2}});
+    bench.send(
+        {{"op", "text"}, {"kind", "text"}, {"staff", 0}, {"slot", 0}, {"text", "sehr zart"}});
+    refresh(bench);
+    window->setProperty("writing", false);
+    QVERIFY(rest());
+    QString text;
+    for (const auto& mark : bench.send({{"op", "state"}})[QStringLiteral("marks")].toArray())
+        if (mark[QStringLiteral("kind")].toString() == QStringLiteral("text"))
+            text = QStringLiteral("mark/") + mark[QStringLiteral("id")].toString();
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto unit = sheet->property("unit").toDouble();
+    for (const auto& name : {text, QStringLiteral("title")}) {
+        const auto home = box(name);
+        QVERIFY2(!home.isEmpty(), qPrintable(name));
+        const auto from = sheet->mapToScene(home.center() * unit).toPoint();
+        pull(bench, from, from + QPoint(60, 34));
+        QVERIFY2(std::abs(box(name).x() - home.x()) > 20, qPrintable(name));
+        QCOMPARE(bridge.moving(), 0);
+        QTest::qWait(40);
+        QCOMPARE(bridge.moving(), 0);
+    }
+    // Eine Note in eine andere Zeit gezogen.
+    const auto from = spot(bench, 6 * E, 0);
+    pull(bench, from, spot(bench, 12 * E, 0));
+    QCOMPARE(bridge.moving(), 0);
+    QTest::qWait(250);
+    QCOMPARE(bridge.moving(), 0);
+    // Danach bewegt sich beim Schreiben wieder alles.
+    bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 24 * E}, {"pitch", 4}, {"length", -2}});
+    QVERIFY(bridge.moving() > 0);
 }
 void QtBridgeIntegrationTest::laysOutEveryPart() {
     Bench bench;

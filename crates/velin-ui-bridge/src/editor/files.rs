@@ -185,6 +185,7 @@ impl Editor {
             book: None,
             demands: velin_layout::Demands::default(),
             lens: lens::Lens::default(),
+            forward: None,
             linear: false,
             transport: Transport::default(),
             live: None,

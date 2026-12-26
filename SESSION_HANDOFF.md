@@ -4,6 +4,8 @@
 
 Maßgeblicher Einstieg. Ältere Abschnitte sind historisch.
 
+- „Vorn“ im Mischer (DEC-0157): `staged`, `lean`, `sound` in `editor/mixer.rs`, `Desk::put`, `front.rs`. Leistengrößen: `Edge`, `paletteWide`, `propertiesWide`, `mixerHigh` in `Main.qml`.
+- Bläser (DEC-0156): Ende gestoßener Töne mit `close`, `shut`, `tongued` in `velin-audio/src/strings.rs`. Loslassen ohne Bewegung: `still` in `Main.qml`, `ScorePage::hush`.
 - Ansichten und Stimmen mit `F`, `P`, `Tab` wechseln (DEC-0155): `swap`, `sight`, `settle`, `showView`, `nextLens`, `viewKey`, Übergang `formerSheet` und Schild `viewLabel` in `Main.qml`. Noten tippen: `keyed`, `spelt`. Test `switchesViewsByKey`.
 - Satz und PDF nach dem Vorbild von MuseScore (DEC-0154): Maße als Konstanten oben in `velin-layout/src/lib.rs` (`STEM`, `BEAM`, `MARGIN`, `TAIL`, `HEADER`, `NATURAL`, `EMPTY`), dazu `stem_length`, `slant`, `settle_beam`, `count_width`, `BETWEEN` in `place.rs`. Zeichnung in `ScorePage.cpp` (`swell`, `kLine`, `kThin`, `kThick`), Schrift und Striche im PDF in `Plate.cpp`. Tests, die feste Zeilen brauchen, setzen `paging` mit `bars`.
 - Export im eigenen Prozess (DEC-0152): `Pack.cpp`, `VelinBridge::pack`, Karte `exportCard`. Pausen ändern ihre Länge (DEC-0153). Der Wiedergabestrich friert beim Ansichtswechsel nicht mehr ein: `track` in `Main.qml` merkt sich auch die Zeilen, Test `keepsThePlayheadMoving`.

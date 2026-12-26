@@ -5,7 +5,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 cd "${VELIN_ROOT}"
 FROM="build/macos-release/apps/velin-desktop/Vélin.app"
-OUT="build/dist"
+OUT="${VELIN_OUT:-build/dist}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 # Erst wenn alles stimmt, wandert das Ergebnis nach build/dist.

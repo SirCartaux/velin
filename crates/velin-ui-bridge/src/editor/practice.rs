@@ -33,6 +33,14 @@ const FREE: f64 = 25.;
 const COUNT: i64 = -12;
 
 impl Practice {
+    /// Das Instrument steht beim Hören vorn, so wie in einer Übefassung.
+    pub fn ahead(part: usize, depth: u16) -> Self {
+        Self {
+            part: Some(part),
+            depth,
+            ..Self::default()
+        }
+    }
     /// Der Zug, der auf der Bühne vorn steht.
     pub fn front(self) -> Option<Front> {
         let strip = self.part.filter(|_| self.mode == Mode::Front)?;

@@ -10,6 +10,8 @@ use velin_playback::Note;
 /// So früh machen die anderen Platz, und so lange warten sie danach.
 const BEFORE: u64 = RATE as u64 / 4;
 const AFTER: u64 = RATE as u64 * 2 / 5;
+/// So lange blendet ein Wechsel des Instruments oder der Tiefe: 60 ms.
+const SWAP: f32 = 1. / (RATE as f32 * 0.06);
 /// Kürzere Lücken gelten nicht als Pause.
 const GAP: u64 = RATE as u64;
 /// Der Wechsel dauert 250 ms.
@@ -29,10 +31,14 @@ pub struct Front {
     pub depth: f32,
 }
 pub(crate) struct Stage {
-    own: usize,
-    depth: f32,
-    /// Abschnitte, in denen das Instrument spielt.
-    spans: Vec<(u64, u64)>,
+    /// Wer gerade vorn steht und wer es soll.
+    now: Option<Front>,
+    wanted: Option<Front>,
+    /// Anteil der Bühne am Klang, 0 lässt ihn unberührt.
+    share: f32,
+    /// Je Zug, wann er spielt und in welcher Lage. Alles liegt bereit, damit
+    /// der Audiothread beim Wechsel nur umschaltet.
+    parts: Vec<(Vec<(u64, u64)>, f32)>,
     next: usize,
     frame: u64,
     /// Anteil, zu dem die anderen Platz gemacht haben.
@@ -66,56 +72,104 @@ fn place(notes: &[&Note]) -> f32 {
 }
 impl Stage {
     /// `strips` zählt alle Züge ohne die Summe.
-    pub fn new(front: Front, notes: &[Note], strips: usize) -> Self {
-        let own: Vec<_> = notes.iter().filter(|n| n.channel == front.strip).collect();
-        let depth = front.depth.clamp(0., 2.);
-        let place = place(&own);
-        let bands = (0..strips).map(|i| {
-            let mut pair = [Band::default(); 2];
-            let mine = i == usize::from(front.strip);
-            let (far, room) = if mine { (0., CLEAR) } else { (-FAR, -ROOM) };
-            pair[0].tune(&Shape::High, 5000., 10. * far * depth);
-            pair[1].tune(&Shape::Peak, place, 10. * room * depth);
-            pair
-        });
-        Self {
-            own: usize::from(front.strip),
-            depth,
-            spans: spans(own.into_iter()),
+    pub fn new(front: Option<Front>, notes: &[Note], strips: usize) -> Self {
+        let mut own: Vec<Vec<&Note>> = vec![Vec::new(); strips];
+        for note in notes {
+            if let Some(list) = own.get_mut(usize::from(note.channel)) {
+                list.push(note);
+            }
+        }
+        let parts = own.iter().map(|n| (spans(n.iter().copied()), place(n)));
+        let mut stage = Self {
+            now: None,
+            wanted: front,
+            share: 0.,
+            parts: parts.collect(),
             next: 0,
             frame: 0,
             level: 0.,
-            bands: bands.collect(),
+            bands: vec![[Band::default(); 2]; strips],
+        };
+        if front.is_some() {
+            stage.swap();
+            stage.share = 1.;
         }
+        stage
     }
-    /// Bearbeitet die ersten `strips` Züge eines Blocks, danach geht die Zeit
-    /// weiter. `sums` liefert den Klang eines Zugs vor seinem Regler.
-    pub fn render<'a>(&mut self, sums: impl Iterator<Item = &'a mut [[f32; 2]]>, count: usize) {
-        let (level, next) = (self.level, self.next);
+    /// Ein anderer Wunsch, auch mitten im Spielen.
+    pub fn want(&mut self, front: Option<Front>) {
+        self.wanted = front;
+    }
+    /// Stellt um, solange die Bühne nicht zu hören ist.
+    fn swap(&mut self) {
+        self.now = self.wanted;
+        let Some(front) = self.now else { return };
+        let Some((spans, place)) = self.parts.get(usize::from(front.strip)) else {
+            (self.now, self.wanted) = (None, None);
+            return;
+        };
+        let depth = front.depth.clamp(0., 2.);
+        for (i, pair) in self.bands.iter_mut().enumerate() {
+            let mine = i == usize::from(front.strip);
+            let (far, room) = if mine { (0., CLEAR) } else { (-FAR, -ROOM) };
+            pair[0].tune(&Shape::High, 5000., 10. * far * depth);
+            pair[1].tune(&Shape::Peak, *place, 10. * room * depth);
+        }
+        self.next = spans.partition_point(|s| s.1 <= self.frame);
+        let playing = spans.get(self.next).is_some_and(|s| s.0 < self.frame);
+        self.level = f32::from(u8::from(playing));
+    }
+    /// Bearbeitet die ersten `count` Frames jedes Zugs ab der Stelle `start`.
+    /// `sums` liefert den Klang eines Zugs vor seinem Regler.
+    pub fn render<'a>(
+        &mut self,
+        sums: impl Iterator<Item = &'a mut [[f32; 2]]>,
+        count: usize,
+        start: u64,
+    ) {
+        let jumped = start != self.frame;
+        self.frame = start + count as u64;
+        if self.share == 0. && self.now != self.wanted {
+            self.frame = start;
+            self.swap();
+            self.frame = start + count as u64;
+        }
+        let Some(front) = self.now else { return };
+        let own = usize::from(front.strip);
+        let depth = front.depth.clamp(0., 2.);
+        let spans = &self.parts[own].0;
+        if jumped {
+            self.next = spans.partition_point(|s| s.1 <= start);
+        }
+        let aim = f32::from(u8::from(self.now == self.wanted));
+        let (level, next, share) = (self.level, self.next, self.share);
         for (i, (sum, bands)) in sums.zip(&mut self.bands).enumerate() {
             // Jeder Zug geht denselben Weg durch die Zeit.
-            (self.level, self.next) = (level, next);
+            (self.level, self.next, self.share) = (level, next, share);
             for (at, frame) in sum[..count].iter_mut().enumerate() {
-                let now = self.frame + at as u64;
-                while self.spans.get(self.next).is_some_and(|s| s.1 <= now) {
+                let now = start + at as u64;
+                while spans.get(self.next).is_some_and(|s| s.1 <= now) {
                     self.next += 1;
                 }
-                let playing = self.spans.get(self.next).is_some_and(|s| s.0 <= now);
+                let playing = spans.get(self.next).is_some_and(|s| s.0 <= now);
                 let goal = f32::from(u8::from(playing));
                 self.level += (goal - self.level).clamp(-GLIDE, GLIDE);
-                let gain = match i == self.own {
+                self.share += (aim - self.share).clamp(-SWAP, SWAP);
+                let gain = match i == own {
                     true => 1.,
-                    false => 10_f32.powf(-BACK * self.depth * self.level / 20.),
+                    false => 10_f32.powf(-BACK * depth * self.level / 20.),
                 };
                 for (side, x) in frame.iter_mut().enumerate() {
                     let far = bands[0].step(side, f64::from(*x));
                     let clear = bands[1].step(side, far);
-                    let share = f64::from(self.level);
-                    *x = (far + (clear - far) * share) as f32 * gain;
+                    let wet = (far + (clear - far) * f64::from(self.level)) as f32 * gain;
+                    *x = match self.share {
+                        1. => wet,
+                        share => *x + (wet - *x) * share,
+                    };
                 }
             }
         }
-        self.frame += count as u64;
     }
 }
 #[cfg(test)]
@@ -163,7 +217,7 @@ mod tests {
             strip: 0,
             depth: 1.,
         };
-        let mut stage = Stage::new(front, &notes, 2);
+        let mut stage = Stage::new(Some(front), &notes, 2);
         let turn = std::f64::consts::TAU * frequency / f64::from(RATE);
         let mut out = [Vec::new(), Vec::new()];
         let total = 10 * RATE as usize;
@@ -174,7 +228,7 @@ mod tests {
                 .map(|i| [(turn * i as f64).sin() as f32; 2])
                 .collect();
             let mut sums = [wave.clone(), wave];
-            stage.render(sums.iter_mut().map(|s| &mut s[..]), count);
+            stage.render(sums.iter_mut().map(|s| &mut s[..]), count, at as u64);
             for (own, sum) in out.iter_mut().zip(sums) {
                 own.extend(sum.iter().map(|f| f[0]));
             }
@@ -208,5 +262,47 @@ mod tests {
         for (a, b) in a.iter().flatten().zip(b.iter().flatten()) {
             assert!((a - b).abs() < 1e-3);
         }
+    }
+    /// Der Mischer schaltet mitten im Spielen, ohne zu knacken.
+    #[test]
+    fn it_steps_up_and_back_while_playing() {
+        let notes = [note(0, 20 * SECOND, 69, 0), note(0, 20 * SECOND, 57, 1)];
+        let mut stage = Stage::new(None, &notes, 2);
+        let run = |stage: &mut Stage, from: u64| {
+            let mut last = [[0.; 2]; 2];
+            for block in 0..100 {
+                let at = from + block * 480;
+                let mut sums = [vec![[0.5f32; 2]; 480], vec![[0.5f32; 2]; 480]];
+                stage.render(sums.iter_mut().map(|s| &mut s[..]), 480, at);
+                for (sum, last) in sums.iter().zip(&mut last) {
+                    for frame in sum {
+                        let step = (frame[0] - last[0]).abs();
+                        assert!(last[0] == 0. || step < 2e-3, "{step}");
+                        *last = *frame;
+                    }
+                }
+            }
+            last.map(|l| 20. * (l[0] / 0.5).log10())
+        };
+        assert_eq!(run(&mut stage, 0), [0.; 2]);
+        let front = |strip, depth| Some(Front { strip, depth });
+        stage.want(front(0, 1.));
+        let [own, other] = run(&mut stage, SECOND);
+        assert!(
+            own.abs() < 0.1 && (other + BACK).abs() < 0.1,
+            "{own} {other}"
+        );
+        // Ein anderes Instrument, eine andere Tiefe und ein Sprung zurück.
+        stage.want(front(1, 1.6));
+        let [other, own] = run(&mut stage, 0);
+        assert!(
+            own.abs() < 0.1 && (other + 1.6 * BACK).abs() < 0.1,
+            "{own} {other}"
+        );
+        stage.want(None);
+        assert_eq!(run(&mut stage, 5 * SECOND), [0.; 2]);
+        // Ein unbekannter Zug ändert nichts.
+        stage.want(front(9, 1.));
+        assert_eq!(run(&mut stage, 6 * SECOND), [0.; 2]);
     }
 }

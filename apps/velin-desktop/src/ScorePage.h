@@ -87,6 +87,11 @@ class ScorePage final : public QQuickPaintedItem {
     void frameChoice(bool on);
     /// Änderungen erscheinen mit Bewegung.
     void animate(bool on);
+    /// Was gezogen wurde, steht schon am Ziel. Solange `on` gilt, erscheint
+    /// jede Änderung ohne Bewegung.
+    void hush(bool on) {
+        m_hushed = on;
+    }
     /// Bilder der letzten Bewegung und Teile, die sich gerade bewegen.
     [[nodiscard]] int motionFrames() const;
     [[nodiscard]] int moving() const;
@@ -195,6 +200,7 @@ class ScorePage final : public QQuickPaintedItem {
     /// Notenbild ohne die Teile, deren Platz `away` nennt.
     QPainterPath inkOf(const QJsonObject& plan, qreal x, const QSet<int>& away);
     bool m_lively = false;
+    bool m_hushed = false;
     QList<qsizetype> m_drawn;
     /// Was gerade in Bewegung ist, fehlt so lange im gemalten Blatt.
     QSet<QString> m_skip, m_stagedNames;

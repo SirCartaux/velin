@@ -78,8 +78,6 @@ pub struct Sounds {
     /// Offsets of the twelve pitch classes from equal temperament at 440 Hz
     /// in semitones.
     pub tuning: [f64; 12],
-    /// An instrument that stands out from the others.
-    pub front: Option<Front>,
 }
 struct Guest {
     instrument: Box<dyn Instrument>,
@@ -365,9 +363,7 @@ impl Player {
     /// Play with recorded sounds and foreign instruments.
     pub fn with(mut timeline: Timeline, desk: Arc<Desk>, sounds: Sounds) -> Self {
         let mut strips = Strips::new(&desk, sounds.effects);
-        if let Some(front) = sounds.front {
-            strips.arrange(|count| front::Stage::new(front, &timeline.notes, count));
-        }
+        strips.arrange(|count| front::Stage::new(desk.front(), &timeline.notes, count));
         let own = sounds.guests.into_iter();
         let guests: Vec<_> = own
             .map(|(channel, own)| Guest::new(channel, own, &timeline, strips.index(channel)))
@@ -805,7 +801,7 @@ impl Player {
                 self.frame += 1;
             }
             let out = &mut pairs[done..done + count];
-            self.strips.mix(out);
+            self.strips.mix(out, self.frame - count as u64);
             for (i, pair) in out.iter_mut().rev().enumerate() {
                 let left = self.end + self.tail - self.frame + i as u64 + 1;
                 if self.tail == 0 || left >= FADE {
@@ -1043,7 +1039,6 @@ mod tests {
                 programs: vec![40, 40],
                 guests: Vec::new(),
                 effects: Vec::new(),
-                front: None,
             };
             Player::with(line(None), Arc::new(Desk::new(&[[1.; 2]; 3])), sounds)
         };
