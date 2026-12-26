@@ -1,4 +1,4 @@
-Vélin Strings, Winds and Guitars
+Vélin Strings, Winds, Guitars and Keys
 
 Vélin's sound libraries are built from six sets of recordings. The recordings
 were tuned, levelled, looped and mixed by scripts/strings in Vélin's sources.
@@ -8,7 +8,10 @@ https://github.com/sgossner/VSCO-2-CE
 Creative Commons Zero v1.0 Universal (public domain dedication).
 Used for: solo violin, violin, viola and cello sections, solo double bass, part
 of the double bass section, second flute, piccolo, oboe, clarinet, bassoon, horn,
-trumpet, trombone and tuba.
+trumpet, trombone, tuba, upright piano, harp, marimba, xylophone and glockenspiel.
+Keys sources at revision 52ceb8232052f43e60090dbdccc6eff7d0252ac2.
+Recordings by Sam Gossner and Simon Dalzell. Sample editing by Elan Hickler.
+https://creativecommons.org/publicdomain/zero/1.0/
 
 Shinyguitar, Karoryfer Samples.
 https://github.com/sfzinstruments/karoryfer.shinyguitar

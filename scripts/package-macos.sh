@@ -36,8 +36,8 @@ while IFS= read -r -d '' file; do
     fi
 done < <(find "${CONTENTS}/Frameworks" "${CONTENTS}/PlugIns" -type f -perm -u+x -print0)
 
-# Vélins Streicher, Bläser und Gitarren. Ohne sie klingt die Bank des Systems.
-for part in "strings:fetch.py:build.py" "winds:fetch_winds.py:build_winds.py" "guitars:fetch_guitars.py:build_guitars.py"; do
+# Vélins eigene Klangbibliotheken. Ohne sie klingt die Bank des Systems.
+for part in "strings:fetch.py:build.py" "winds:fetch_winds.py:build_winds.py" "guitars:fetch_guitars.py:build_guitars.py" "keys:fetch_keys.py:build_keys.py"; do
     IFS=: read -r name fetch build <<< "${part}"
     bank=".tools/klang/velin-${name}.bank"
     [[ -s "${bank}" ]] || { echo "${bank} fehlt. Zuerst scripts/strings/${fetch} und ${build} ausführen." >&2; exit 1; }

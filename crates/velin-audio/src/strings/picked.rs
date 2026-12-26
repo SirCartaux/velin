@@ -1,6 +1,6 @@
 //! Gitarren. Jede Saite trägt immer nur einen Ton: Ein neuer Anschlag beendet
 //! den alten, und die Hand streicht nacheinander über die Saiten.
-use super::{Bowed, Kind, LAYERS, OWN, Part, Seat, Take, chance, damped, mixed};
+use super::{Attack, Bowed, Kind, LAYERS, OWN, Part, Seat, Take, chance, damped, mixed};
 use velin_playback::{Note, RATE};
 
 /// Zeit zwischen zwei Saiten eines geschriebenen Akkords.
@@ -29,7 +29,7 @@ pub(crate) struct Stroke {
 /// Anschläge aller Noten in ihrer Reihenfolge, ohne Gitarre leere.
 pub(crate) fn strokes(notes: &[Note], seats: &[Seat]) -> Vec<Stroke> {
     let mut all = vec![Stroke::default(); notes.len()];
-    for seat in seats.iter().filter(|s| s.picked) {
+    for seat in seats.iter().filter(|s| s.attack.guitar()) {
         let own = |i: &usize| notes[*i].channel == seat.channel;
         let mut order: Vec<_> = (0..notes.len()).filter(own).collect();
         // Tiefe Saiten zuerst, so geht ein Abschlag darüber.
@@ -69,7 +69,8 @@ pub(crate) fn strokes(notes: &[Note], seats: &[Seat]) -> Vec<Stroke> {
             };
             if let Some((before, turn)) = *place {
                 all[before].next = Some(start);
-                all[i].warm = notes[before].end + BRIDGE >= start && !notes[before].pick.dead;
+                all[i].warm =
+                    notes[before].end.saturating_add(BRIDGE) >= start && !notes[before].pick.dead;
                 all[i].turn = turn + 1;
             }
             *place = Some((i, all[i].turn));
@@ -152,40 +153,20 @@ impl Seat {
             0 => 0.,
             string => 0.035 * (3.5 - f32::from(string.min(6))),
         };
-        let plain = |take: &Take, by: f64, gain: f32| Bowed {
-            start: take.start,
-            wide: take.wide.into(),
-            len: f64::from(take.len),
-            cycle: None,
-            at: 0.,
-            base: OWN / rate * 2f64.powf(by / 12.),
-            step: 0.,
-            age: 0,
-            hold,
-            whole: hold,
-            rise: 0,
-            fall: frames(0.1) as u32,
-            gone: 0,
-            course: [force; 5],
-            settle: None,
-            layer: take.layer,
-            layers,
-            alone: true,
-            group: false,
-            speed: 0.,
-            phase: 0.,
-            depth: 0.,
-            gain: gain * share * self.gain,
-            sides: [1. - side, 1. + side],
-            level: 0.,
-            grow: 0.,
-            shine: 1.,
+        let plain = |take: &Take, by: f64, gain: f32| {
+            let mut tone = Bowed::hit(
+                take,
+                note,
+                by,
+                hold,
+                force,
+                gain * share * self.gain,
+                layers,
+            );
+            tone.sides = [1. - side, 1. + side];
             // Hohe Bünde verkürzen die Saite, sie klingt runder.
-            tilt: 1. - 0.012 * f32::from(pick.fret.min(20)),
-            low: [0.; 2],
-            joined: false,
-            glide: f32::from(note.glide),
-            curve: note.bend,
+            tone.tilt = 1. - 0.012 * f32::from(pick.fret.min(20));
+            tone
         };
         if pick.dead {
             let mut tone = plain(take, by, 0.62);
@@ -198,6 +179,9 @@ impl Seat {
             return;
         }
         let mut tone = plain(take, by, 0.6);
+        if !note.bow.from {
+            tone.touch = 0.17 * (chance(seed ^ 9) as f32 - 0.5);
+        }
         if note.bow.from && stroke.warm {
             // Unter einem Bogen schlägt nur ein Finger der linken Hand auf.
             tone.at = f64::from(take.body) + 0.004 * OWN;
@@ -210,6 +194,41 @@ impl Seat {
             tone.gain *= 1.15;
         } else if next == Some(end) {
             tone.fall = frames(0.014) as u32;
+        }
+        if self.attack == Attack::TwelveString {
+            // Vier tiefe Chöre mit Oktavsaite, H und hohes E im Einklang.
+            // Bei fehlender Saitenzuordnung nach der üblichen offenen Lage.
+            let high = if pick.string == 0 {
+                note.midi < 59
+            } else {
+                pick.string >= 3
+            };
+            // Der gemeinsame Griff verstimmt beide Saiten gleich.
+            let above = f64::from(take.root) + by + if high { 12. } else { 0. };
+            if let Some(other) = self.string(kind, layer, above, 0, turn + 1) {
+                let lag = frames(0.001 + 0.0018 * chance(seed ^ 5));
+                let cents = 2.5 + 2. * chance(seed ^ 6);
+                let by = above - f64::from(other.root) + cents / 100.;
+                let mut pair = plain(other, by, 0.6);
+                pair.hold = if hold == u64::MAX {
+                    hold
+                } else {
+                    hold.saturating_sub(lag).max(1)
+                };
+                pair.whole = pair.hold;
+                pair.fall = tone.fall;
+                pair.tilt = tone.tilt;
+                pair.rise = tone.rise;
+                if tone.rise > 0 {
+                    pair.at = f64::from(other.body) + 0.004 * OWN;
+                }
+                tone.gain *= 0.76;
+                pair.gain = tone.gain * if high { 0.66 } else { 0.85 };
+                emit(Part {
+                    start: start + lag,
+                    tone: pair,
+                });
+            }
         }
         emit(Part { start, tone });
         // Beim Loslassen streift der Finger die Saite, je leiser der Ton
@@ -270,8 +289,7 @@ mod tests {
             set: Arc::new(Set::new(data, takes)),
             desk: 0,
             group: false,
-            blown: false,
-            picked: true,
+            attack: Attack::Guitar,
             place: (0, 1),
             gain: 1.,
         }
@@ -362,6 +380,31 @@ mod tests {
         };
         assert_ne!(start(5), start(6));
     }
+    #[test]
+    fn twelve_strings_pair_octaves_and_unisons_with_one_release() {
+        let mut own = seat();
+        own.attack = Attack::TwelveString;
+        for (string, midi, octave) in [(6, 40, 2.), (3, 55, 2.), (2, 59, 1.), (1, 64, 1.)] {
+            let n = note(0, 24_000, midi, string);
+            let mut chord = parts(&own, &n, Stroke::default());
+            assert_eq!(chord.len(), 3); // zwei Saiten und ein Griffgeräusch
+            chord.sort_by_key(|p| p.start);
+            let pitch = |p: &Part| {
+                let t = own
+                    .set
+                    .takes
+                    .iter()
+                    .find(|t| t.start == p.tone.start)
+                    .unwrap();
+                2f64.powf(f64::from(t.root) / 12.) * p.tone.base
+            };
+            assert!((pitch(&chord[1]) / pitch(&chord[0]) - octave).abs() < 0.007);
+            assert!((48..=135).contains(&(chord[1].start - chord[0].start)));
+            assert_eq!(chord[1].start + chord[1].tone.hold, 24_000);
+            assert_eq!(chord[2].start, 24_000);
+        }
+    }
+
     /// Ein Kreuz klopft kurz auf der Saite, gleich in welchem Bund.
     #[test]
     fn a_cross_strikes_the_muted_string() {

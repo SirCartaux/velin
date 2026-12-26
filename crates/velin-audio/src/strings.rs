@@ -1,4 +1,4 @@
-//! Vélins Streicher und Bläser. Jeder Satz enthält gestimmte Aufnahmen in zwei
+//! Vélins eigene Klänge. Jeder Satz enthält gestimmte Aufnahmen in bis zu vier
 //! Lautstärken. Gelesen wird vor der Wiedergabe, im Audiothread liegen alle
 //! Abtastwerte fertig bereit.
 use std::fs::File;
@@ -8,6 +8,7 @@ use std::sync::Arc;
 use velin_playback::bend::Bend;
 use velin_playback::{Note, RATE, Roll};
 
+mod keys;
 mod picked;
 pub(crate) use picked::{Stroke, strokes};
 
@@ -339,7 +340,27 @@ fn block<'a>(code: &'a [u8], out: &mut [i32]) -> Option<&'a [u8]> {
 
 /// Höchstens so viele Lautstärken hat ein Ton.
 const LAYERS: u8 = 4;
-/// Wie ein Zug seine Streicher spielt.
+/// Der Anschlag bestimmt Auswahl, Verlauf und Ausklang einer Aufnahme.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Attack {
+    Bow,
+    Wind,
+    Guitar,
+    TwelveString,
+    Piano,
+    Harp,
+    Marimba,
+    Xylophone,
+    Glockenspiel,
+}
+impl Attack {
+    #[must_use]
+    pub const fn guitar(self) -> bool {
+        matches!(self, Self::Guitar | Self::TwelveString)
+    }
+}
+
+/// Wie ein Zug seine Aufnahmen spielt.
 #[derive(Clone, Debug)]
 pub struct Seat {
     pub channel: u16,
@@ -349,10 +370,7 @@ pub struct Seat {
     pub desk: u8,
     /// Eine Gruppe blendet zwischen den Schichten, ein Einzelner wechselt.
     pub group: bool,
-    /// Bläser stoßen einen Ton mit der Zunge an, statt ihn zu streichen.
-    pub blown: bool,
-    /// Eine Gitarre, auf jeder Saite klingt nur ein Ton.
-    pub picked: bool,
+    pub attack: Attack,
     /// Der wievielte von wie vielen Spielern, die zusammen eine Gruppe sind.
     pub place: (u8, u8),
     /// Eigener Pegel neben den anderen Instrumenten.
@@ -409,6 +427,8 @@ pub(crate) struct Bowed {
     shine: f32,
     /// Fester Anteil der Höhen neben dem der Lautstärke.
     tilt: f32,
+    /// Mehr oder weniger Druck beim Ansetzen, klingt nach 110 ms ab.
+    touch: f32,
     low: [f32; 2],
     /// Setzt einen Bogen fort, ohne neuen Strich.
     joined: bool,
@@ -484,8 +504,11 @@ impl Bowed {
         // Unter einem Bogen schwingt die Hand weiter.
         let late = if self.joined { 0.03 } else { 0.16 };
         let grown = ease((age / rate - late) / 0.45);
-        let drift = 1. + 0.18 * (age * 0.9 / rate + self.phase).sin();
-        let turn = std::f32::consts::TAU * self.speed * age + 0.5 * drift + self.phase;
+        // Tiefe und Geschwindigkeit schwanken unabhängig. Modulation der
+        // Phase hält den Verlauf auch bei langen Halteketten stetig.
+        let drift = 1. + 0.16 * (age * 4.1 / rate + self.phase).sin();
+        let phase = self.phase + 0.34 * (age * 5.3 / rate + self.phase).sin();
+        let turn = std::f32::consts::TAU * self.speed * age + phase;
         self.depth * grown * drift * (0.55 + 0.6 * self.force()) * turn.sin()
     }
     pub fn release(&mut self) {
@@ -502,7 +525,13 @@ impl Bowed {
             return None;
         }
         if self.age.is_multiple_of(STRIDE) {
-            let (mut level, shine) = self.tint(self.force());
+            let (mut level, mut shine) = self.tint(self.force());
+            const CONTACT: u32 = RATE * 110 / 1000;
+            if self.touch != 0. && self.age < CONTACT {
+                let pressure = self.touch * ease(1. - self.age as f32 / CONTACT as f32);
+                level *= 1. + 0.4 * pressure;
+                shine *= 1. + pressure;
+            }
             // Ziel ist der Pegel am Ende dieses Schritts.
             let ahead = self.age + STRIDE;
             if ahead < self.rise {
@@ -619,7 +648,7 @@ impl Seat {
         turn: usize,
         emit: &mut dyn FnMut(Part),
     ) {
-        if self.picked {
+        if self.attack.guitar() {
             let stroke = Stroke {
                 turn,
                 ..Stroke::default()
@@ -627,6 +656,10 @@ impl Seat {
             return self.pluck(note, offset, stroke, emit);
         }
         let rate = f64::from(RATE);
+        let blown = self.attack == Attack::Wind;
+        if !blown && self.attack != Attack::Bow {
+            return self.strike(note, offset, turn, emit);
+        }
         let bow = note.bow;
         let key = f64::from(note.midi) + offset;
         let has = |kind| self.set.has(kind);
@@ -661,7 +694,7 @@ impl Seat {
                 && !bow.from
                 && !bow.to
                 // Bläser stoßen schnelle Töne nur an, kurz spielen sie auf Wunsch.
-                && (bow.short && long < 0.4 || long < 0.13 && !self.blown) =>
+                && (bow.short && long < 0.4 || long < 0.13 && !blown) =>
             {
                 Kind::Short
             }
@@ -714,7 +747,7 @@ impl Seat {
             depth: if take.plain && kind == Kind::Held && note.bend.is_none() {
                 // Tiefe Saiten schwingen weniger aus, kurze Töne kaum.
                 let deep = ((key - 28.) / 40.).clamp(0.35, 1.);
-                let deep = if self.blown { 0.5 } else { deep };
+                let deep = if blown { 0.5 } else { deep };
                 (0.2 * deep * ((long - 0.15) / 0.5).clamp(0., 1.)) as f32
             } else {
                 0.
@@ -725,6 +758,7 @@ impl Seat {
             grow: 0.,
             shine: 1.,
             tilt: 1.,
+            touch: 0.,
             low: [0.; 2],
             joined: false,
             glide: f32::from(note.glide),
@@ -738,6 +772,15 @@ impl Seat {
             .fold(1., f32::min);
         let firm =
             bow.accent || note.velocity > bow.course[0].saturating_add(14) && bow.course[0] > 0;
+        // Strichwechsel bzw. Zungenstoß. Gleicher Notentext erhält bei
+        // jedem Durchlauf dieselbe Folge von Ansätzen. Kein Zeitversatz
+        // im Notenplan, kein neuer Ansatz unter einem Bindebogen.
+        let alternate = if turn.is_multiple_of(2) { -1. } else { 1. };
+        let contact = if bow.from || firm {
+            0.
+        } else {
+            0.085 * alternate + 0.12 * (chance(seed ^ 13) - 0.5)
+        };
         let main = |count: u8, force: f32| mixed(force, count, self.group).round() as u8;
         if matches!(kind, Kind::Plucked | Kind::Short) {
             let Some(take) = self.pick(kind, main(count, course[0]), key, turn) else {
@@ -747,13 +790,19 @@ impl Seat {
             let gain = if kind == Kind::Plucked { 0.6 } else { 0.9 };
             let mut tone = plain(take, gain);
             tone.course = [course[0]; 5];
+            tone.touch = contact as f32;
             // Ein kurzer Strich klingt frei aus, Gezupftes dämpft erst spät.
-            tone.fall = (rate * if kind == Kind::Plucked { 0.45 } else { 0.3 }) as u32;
+            tone.fall = (rate
+                * if kind == Kind::Plucked {
+                    0.45
+                } else {
+                    (0.65 * long).clamp(0.055, 0.16)
+                }) as u32;
             if kind == Kind::Short {
-                let least = if self.blown { 0.05 } else { 0.1 };
+                let least = if blown { 0.05 } else { 0.1 };
                 tone.hold = hold.max((least * rate) as u64);
                 tone.whole = tone.hold;
-                if self.blown {
+                if blown {
                     // Die Luft endet mit der Zunge, und kein Punkt verlangt Schärfe.
                     tone.fall = (0.08 * rate) as u32;
                     tone.gain *= 0.85;
@@ -786,6 +835,7 @@ impl Seat {
             };
             let mut tone = plain(take, 1.);
             tone.alone = !whole;
+            tone.touch = contact as f32;
             let mut start = note.start + late;
             let body = f64::from(take.body);
             let mut swell = 0;
@@ -796,7 +846,7 @@ impl Seat {
                 tone.at = skip.min(tone.len - 8.).max(0.);
                 // Die Höhe springt, doch der neue Ton blüht erst auf. In einer
                 // Gruppe greifen nie alle im selben Moment.
-                let time: f64 = match (self.blown, self.group) {
+                let time: f64 = match (blown, self.group) {
                     // Klappen und Ventile wechseln schneller als ein Finger.
                     (true, _) => 0.055,
                     (_, true) => 0.14,
@@ -804,17 +854,21 @@ impl Seat {
                 };
                 tone.rise = (time.min(0.4 * long) * rate) as u32;
                 tone.joined = true;
-            } else if self.blown {
+            } else if blown {
                 // Der aufgenommene Ansatz trägt den Ton, schnelle Töne
                 // beginnen näher an seinem Ende.
                 let own = body / OWN;
-                let time = own.min((0.4 * long).clamp(0.04, 0.15));
+                let limit = (0.4 * long).clamp(0.04, 0.15);
+                let time = own.min(limit) * if firm { 1. } else { 0.92 - 0.55 * contact };
                 tone.at = (body - time * OWN).max(0.);
-                let rise: f64 = if firm { 0.008 } else { 0.04 };
-                let rise = if time < own {
+                // Beim Kürzen mitten im Ansatz weich einblenden. Bei
+                // Akzenten die aufgenommene Zunge deutlich stehen lassen.
+                let rise = if firm {
+                    0.008_f64.min(time)
+                } else if limit < own {
                     0.7 * time
                 } else {
-                    rise.min(time)
+                    0.04_f64.min(time)
                 };
                 tone.rise = (rise * rate) as u32;
                 swell = (time * rate) as u32;
@@ -824,7 +878,11 @@ impl Seat {
                 let slowest = if self.group { 0.24 } else { 0.17 };
                 let strong = f64::from(course[0]);
                 let time = (0.35 * long).clamp(0.05, slowest) * (1.25 - 0.5 * strong);
-                let time = if firm { 0.3 * time } else { time };
+                let time = if firm {
+                    0.3 * time
+                } else {
+                    time * (1. - contact)
+                };
                 tone.at = (body - time * OWN).max(0.);
                 tone.rise = (time * rate) as u32;
             }
@@ -836,10 +894,17 @@ impl Seat {
                 tone.hold += early;
                 tone.whole += early;
             }
-            let tongued = self.blown && !bow.to && hold < u64::MAX;
+            let tongued = blown && !bow.to && hold < u64::MAX;
             let close = 0.07_f64.min(0.4 * long);
+            // Auf einem kurzen, abgesetzten Strich nimmt die Hand
+            // vor dem Strichwechsel den Druck von der Saite.
+            let separate = !blown && !bow.to && kind == Kind::Held && long < 0.65;
+            let detach = f64::from(ease(((0.65 - long) / 0.35) as f32));
+            let lift = (0.31 * long).clamp(0.035, 0.11);
             let shut = if tongued {
                 (0.6 * close * rate) as u64
+            } else if separate {
+                (detach * 0.58 * lift * rate) as u64
             } else {
                 0
             };
@@ -851,10 +916,14 @@ impl Seat {
             tone.fall = (rate
                 * match (bow.to, &tail) {
                     // Unter dem Bogen löst der nächste Ton diesen ab.
-                    (true, _) if self.blown => 0.055_f64.min(0.4 * long),
+                    (true, _) if blown => 0.055_f64.min(0.4 * long),
                     (true, _) => if self.group { 0.13_f64 } else { 0.08 }.min(0.4 * long),
                     // Die Zunge schließt den Ton, bevor der nächste anspricht.
                     (false, _) if tongued => close,
+                    (false, _) if separate => {
+                        let free = if ends && tail.is_some() { 0.11 } else { 0.2 };
+                        lift * detach + free * (1. - detach)
+                    }
                     // Der aufgenommene Ausklang löst den gehaltenen Ton ab.
                     (false, Some(_)) if ends => 0.11,
                     _ => 0.2,
@@ -863,11 +932,11 @@ impl Seat {
                 // Auch unter dem Bogen klingt der alte Ton leise im Raum nach.
                 let gain = if bow.to {
                     0.25 * (long / 0.3).min(1.) as f32
-                } else if self.blown {
+                } else if blown {
                     // Ein kurzer Ton füllt den Raum kaum, sonst häufen sich Läufe.
                     0.4 * (long / 0.7).min(1.) as f32
                 } else {
-                    0.8
+                    0.8 * ease((long / 0.65) as f32)
                 } * f32::from(mates.max(1)).sqrt();
                 let mut last = plain(tail, gain);
                 last.alone = !whole;
@@ -892,7 +961,7 @@ impl Seat {
             0.
         };
         if bite > 0.
-            && !self.blown
+            && !blown
             && !bow.from
             && let Some(take) =
                 self.pick(Kind::Short, main(layers(Kind::Short), course[0]), key, turn)
@@ -902,7 +971,10 @@ impl Seat {
             tone.course = [course[0]; 5];
             tone.settle = None;
             tone.rise = if firm { 0 } else { (0.02 * rate) as u32 };
-            tone.fall = (0.12 * rate) as u32;
+            // Das kurze Anstrichgeräusch soll keinen zweiten Ton tragen.
+            tone.hold = tone.hold.min((0.055 * rate) as u64);
+            tone.fall = (0.075 * rate) as u32;
+            tone.touch = contact as f32;
             emit(Part {
                 start: note.start,
                 tone,
@@ -931,8 +1003,7 @@ mod tests {
             set: Arc::new(probe().load("probe").unwrap()),
             desk,
             group: false,
-            blown: false,
-            picked: false,
+            attack: Attack::Bow,
             place: (0, 1),
             gain: 1.,
         }
@@ -1028,7 +1099,7 @@ mod tests {
     fn players_of_a_section_differ() {
         let play = |place: u8| {
             let mut own = seat(0);
-            own.blown = true;
+            own.attack = Attack::Wind;
             own.place = (place, 2);
             let mut parts = Vec::new();
             own.parts(
@@ -1110,7 +1181,7 @@ mod tests {
     #[test]
     fn fast_winds_do_not_run_into_each_other() {
         let wind = Seat {
-            blown: true,
+            attack: Attack::Wind,
             ..seat(0)
         };
         let parts = |length: u64, short: bool| {
@@ -1175,6 +1246,191 @@ mod tests {
         assert_ne!(start(0), start(1));
         assert_eq!(start(0), start(0));
     }
+    #[test]
+    fn short_bow_changes_leave_room_for_the_next_stroke() {
+        let own = seat(0);
+        let parts = |to| {
+            let bow = Bow {
+                to,
+                ..Bow::default()
+            };
+            let mut all = Vec::new();
+            own.parts(&note(24_000, 33_600, 60, bow), 0., 0, 0, &mut |p| {
+                all.push(p)
+            });
+            all
+        };
+        let single = parts(false);
+        let joined = parts(true);
+        let end = |all: &[Part]| {
+            all.iter()
+                .filter(|p| p.tone.cycle.is_some())
+                .map(|p| p.start + p.tone.hold + u64::from(p.tone.fall))
+                .max()
+                .unwrap()
+        };
+        assert!(end(&single) < 33_600 + 1_500);
+        assert!(end(&joined) >= 33_600 + 3_800);
+        assert!(
+            single
+                .iter()
+                .filter(|p| p.tone.hold == u64::MAX)
+                .all(|p| p.tone.gain < 0.25)
+        );
+    }
+
+    #[test]
+    fn repeated_wind_attacks_vary_without_moving_the_beat() {
+        let wind = Seat {
+            attack: Attack::Wind,
+            ..seat(0)
+        };
+        let play = |turn| {
+            let mut all = Vec::new();
+            wind.parts(
+                &note(0, 12_000, 60, Bow::default()),
+                0.,
+                0,
+                turn,
+                &mut |p| all.push(p),
+            );
+            let part = all.iter_mut().find(|p| p.tone.cycle.is_some()).unwrap();
+            assert_eq!(part.start, 0);
+            let mut tone = part.tone;
+            (0..4096)
+                .map(|_| tone.next(&wind.set).unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(play(1), play(1));
+        assert_ne!(play(1), play(2));
+        let rise = |accent| {
+            let bow = Bow {
+                accent,
+                ..Bow::default()
+            };
+            let mut rise = None;
+            wind.parts(&note(0, 48_000, 60, bow), 0., 0, 1, &mut |p| {
+                if p.tone.cycle.is_some() {
+                    rise = Some(p.tone.rise);
+                }
+            });
+            rise.unwrap()
+        };
+        assert!(rise(true) * 2 < rise(false));
+    }
+
+    #[test]
+    fn struck_keys_keep_the_attack_and_respect_the_damper() {
+        let mut own = seat(0);
+        let mut event = note(
+            930,
+            5730,
+            60,
+            Bow {
+                from: true,
+                course: [120; 4],
+                ..Bow::default()
+            },
+        );
+        let strike = |seat: &Seat, n: &Note| {
+            let mut all = Vec::new();
+            seat.parts(n, 0., 0, 1, &mut |p| all.push(p));
+            assert_eq!(all.len(), 1);
+            assert_eq!(all[0].start, n.start);
+            let t = all[0].tone;
+            assert_eq!((t.at, t.depth, t.cycle), (0., 0., None));
+            assert_eq!(t.course, [f32::from(n.velocity) / 127.; 5]);
+            t
+        };
+        own.attack = Attack::Piano;
+        let loud = strike(&own, &event);
+        event.velocity = 35;
+        let soft = strike(&own, &event);
+        assert_ne!(soft.start, loud.start);
+        assert_eq!(soft.hold, 4_800);
+        event.end = u64::MAX;
+        let mut live = strike(&own, &event);
+        assert_eq!(live.hold, u64::MAX);
+        live.release();
+        assert_eq!(live.hold, 0);
+        own.attack = Attack::Glockenspiel;
+        assert!(strike(&own, &event).fall > 8 * soft.fall);
+    }
+
+    #[test]
+    #[ignore = "benötigt die gebauten Aufnahmen in VELIN_STRINGS"]
+    fn check_concert_guitar_and_keys() {
+        let path = PathBuf::from(std::env::var_os("VELIN_STRINGS").unwrap());
+        let keys = Library::open(&path.join("velin-keys.bank")).unwrap();
+        for (name, attack, low, high, takes) in [
+            ("piano", Attack::Piano, 21, 108, 79),
+            ("harp", Attack::Harp, 23, 104, 23),
+            ("marimba", Attack::Marimba, 36, 96, 10),
+            ("xylophone", Attack::Xylophone, 65, 108, 8),
+            ("glockenspiel", Attack::Glockenspiel, 77, 112, 6),
+        ] {
+            let set = Arc::new(keys.load(name).unwrap());
+            assert_eq!(set.takes.len(), takes);
+            let player = Seat {
+                set,
+                attack,
+                ..seat(0)
+            };
+            for midi in low..=high {
+                for (turn, velocity) in [(0, 32), (1, 80), (2, 112), (3, 127)] {
+                    let mut n = note(0, 9_600, midi, Bow::default());
+                    (n.velocity, n.settle) = (velocity, velocity);
+                    let mut tones = Vec::new();
+                    player.parts(&n, 0., 0, turn, &mut |p| tones.push(p.tone));
+                    assert_eq!(tones.len(), 1);
+                    let mut t = tones[0];
+                    let peak = (0..9_600)
+                        .filter_map(|_| t.next(&player.set))
+                        .flatten()
+                        .map(|v| v.abs() * crate::STRINGS)
+                        .fold(0_f32, f32::max);
+                    assert!(
+                        (0.001..1.).contains(&peak),
+                        "{name} {midi} {velocity}: {peak}"
+                    );
+                }
+            }
+        }
+        let guitars = Library::open(&path.join("velin-guitars.bank")).unwrap();
+        let player = Seat {
+            attack: Attack::Guitar,
+            set: Arc::new(guitars.load("guitar-nylon").unwrap()),
+            ..seat(0)
+        };
+        // E3 auf der D-Saite. Ein irrtümlich mitgeschnittener Ausklang
+        // brachte hier Es3. Die ersten drei Teiltöne zusammen prüfen.
+        let mut n = note(0, 24_000, 52, Bow::default());
+        (n.velocity, n.settle) = (83, 83);
+        (n.pick.string, n.pick.fret) = (4, 2);
+        let mut parts = Vec::new();
+        player.parts(&n, 0., 0, 0, &mut |p| parts.push(p));
+        let tone = &mut parts[0].tone;
+        let signal: Vec<_> = (0..12_000)
+            .map(|_| tone.next(&player.set).unwrap()[0])
+            .collect();
+        let power = |key: f64| {
+            let step =
+                std::f64::consts::TAU * 440. * 2f64.powf((key - 69.) / 12.) / f64::from(RATE);
+            (1..=3)
+                .map(|h| {
+                    let mut sum = [0.; 2];
+                    for (i, &v) in signal.iter().enumerate() {
+                        let (a, b) = (step * f64::from(h) * i as f64).sin_cos();
+                        sum[0] += a * f64::from(v);
+                        sum[1] += b * f64::from(v);
+                    }
+                    sum[0].hypot(sum[1])
+                })
+                .sum::<f64>()
+        };
+        assert!(power(52.) > 4. * power(51.));
+    }
+
     #[test]
     fn damaged_files_are_refused() {
         let folder = std::env::temp_dir().join(format!("velin-strings-{}", std::process::id()));

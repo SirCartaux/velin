@@ -415,3 +415,25 @@ scripts/check.sh 9/9. Editor-Tests scaled_clipboard_and_repeat_are_atomic und cl
 ## Transponieren mit Vorschau · 24. Dezember 2026
 
 Sieben Tests in `velin-notation` prüfen Intervalle, Rückweg, Oktavgrenze, H und B, Tonstufen, freie Schreibweise und Mikrotöne. Zwei Tests in `velin-command` prüfen Halteketten, Feinstimmung und veraltete Pläne. Fünf Editor-Tests prüfen C–E–G nach D–Fis–A, E nach F, Takt 16/17 mit belegter linker Hand, Ablehnungen, Wiedergabehöhen, Undo/Redo und Wiederöffnen. Qt `transposeWithPreview` bedient den Dialog nur per Tastatur, bei 1200 × 850 hell und 760 × 520 dunkel. Bilder entstehen mit `VELIN_PREVIEW`.
+
+## 26.12.2026 · Eigene Klangbibliothek · DEC-0129a
+
+REQ-W04-01, REQ-W07-01. Lokaler Stand auf Basis von `fe6a074`, macOS arm64, Rust 1.99.0, Qt 6.8.3, Python 3.9.6, NumPy 1.26.4, FFmpeg 7.1. Durchführung durch Codex. Eingabe waren die drei vorhandenen Banken, die Gitarrenquellen und 126 nach Git-Objekt-ID geprüfte CC0-Aufnahmen. Bau gemäß README.md mit `fetch_keys.py`, `build_keys.py` und `build_guitars.py`. Nach dem Bau gelten folgende SHA-256-Werte für diesen Lauf.
+
+| Datei | Bytes | SHA-256 |
+|---|---:|---|
+| velin-keys.bank | 21655002 | `92d61728ce50fa48fffe1b23c1cab3b54fe2ef03c6d68a795fae39c3fd3258df` |
+| velin-guitars.bank | 88926046 | `5eeaa08b960d3a39865375f68e1c62f5ce8b9d1517c05461d7e7e474ec500bd3` |
+
+```bash
+export VELIN_STRINGS="$PWD/.tools/klang"
+cargo test --locked --workspace
+cargo test --locked -p velin-audio check_concert_guitar_and_keys -- --ignored
+cargo clippy --locked -p velin-audio -p velin-ui-bridge --all-targets -- -D warnings
+```
+
+Der Zusatztest lädt die echten Aufnahmen. Er prüft für fünf Klänge insgesamt 1244 Anschläge über die vorgesehenen Tonumfänge bei 32, 80, 112 und 127 auf hörbare, nicht übersteuerte Einzelstimmen. Zusätzlich vergleicht er an E3 auf der vierten Saite der Konzertgitarre die ersten drei Teiltöne mit Es3. Die normalen Tests prüfen kurze Striche, Legato, Zungenstoß, Akzente, Saitenpaare, Dämpfung und Profilwahl. Die Katalogprüfung umfasst auch Klänge aus der Systembank.
+
+Hörprobe und Pegelmessung am trockenen Release-Spieler mit 48 kHz, Stereo, 128 Frames, sechs Wiederholungen, Abstand 10560 Frames, Dauer 9600 Frames, Stärke 83. Für den Abstand der Striche je Wiederholung RMS der letzten 600 Frames zum RMS von Frame 4000 bis vor 7900 im Monomittel, dann Mittelwert in dB. Beim Cello (MIDI 52) von +0,64 auf −7,57 dB, bei der Violine (MIDI 65) von +1,72 auf −6,60 dB. Bei der Konzertgitarre (D-Saite, Bund 2) lag das spektrale Maximum zwischen 148 und 173 Hz im ersten Anschlag bei 155,3 Hz, nach dem Neuschnitt bei 164,4 Hz. Hann-Fenster von Frame 1800 bis vor 9400, Raster 0,1 Hz. Die Hörproben vergleichen einzelne Klänge. Kein unabhängiger Hörtest und keine Laufzeitmessung nach P03.
+
+712 Rust-Tests bestanden. Der separat aufgerufene Banktest bestand ebenfalls. Der Importtest mit externem Beispielordner blieb aus. Clippy für Audio und Brücke mit `-D warnings`, Formatierung und Anforderungsregister bestanden. Zwei Bauten der vierten Bank waren bytegleich. Vor der abschließenden Schärfung des Bläserakzents bestanden alle neun CTest-Gruppen, Qt mit 168 bestandenen und zwei ausgelassenen Fällen (Zwischenablage und echtes Audiogerät). Danach erneuter Workspace-Lauf, Banktest und acht ausgewählte Qt-Fälle für Klang, Instrumente, Mischer und Export erfolgreich. Das unveränderte QML meldete eine zyklische Höhenbindung eines Popups. Paket mit vier geprüften Banken, lokaler Signatur, Start und PDF-Export ohne Projektzugriff geprüft. Lokale Protokolle unter `build/Klangprobe-20261226/Nachweise/` im ursprünglichen Arbeitsverzeichnis.

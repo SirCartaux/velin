@@ -1,8 +1,8 @@
 //! Klangbank des Betriebssystems, sie wird nur gelesen, nie weitergegeben,
-//! und Vélins eigene Streicher.
+//! und Vélins eigene Aufnahmen.
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use velin_audio::{Bank, Library, Seat, Set};
+use velin_audio::{Attack, Bank, Library, Seat, Set};
 use velin_model::{MarkKind, MarkScope, Score};
 
 const PATH: &str =
@@ -37,6 +37,7 @@ fn places() -> impl Iterator<Item = PathBuf> {
         "velin-strings.bank",
         "velin-winds.bank",
         "velin-guitars.bank",
+        "velin-keys.bank",
     ]
     .into_iter()
     .filter_map(find)
@@ -54,9 +55,7 @@ struct Role {
     set: &'static str,
     /// Ein anderer Spieler desselben Instruments.
     other: Option<&'static str>,
-    blown: bool,
-    /// Eine Gitarre, Saite für Saite.
-    picked: bool,
+    attack: Attack,
     /// So viele Einzelne bilden die Gruppe.
     players: u8,
     /// Die Aufnahme ist selbst schon eine Gruppe.
@@ -67,8 +66,7 @@ fn role(profile: &str) -> Option<Role> {
     let own = |set, other| Role {
         set,
         other,
-        blown: false,
-        picked: false,
+        attack: Attack::Bow,
         players: 1,
         group: false,
     };
@@ -77,14 +75,24 @@ fn role(profile: &str) -> Option<Role> {
         ..own(set, None)
     };
     let wind = |set, other| Role {
-        blown: true,
+        attack: Attack::Wind,
         ..own(set, other)
     };
     let many = |set, other, players| Role {
         players,
         ..wind(set, Some(other))
     };
+    let strike = |set, attack| Role {
+        attack,
+        ..own(set, None)
+    };
     let named = match profile {
+        "piano" | "grand-piano" | "upright-piano" => strike("piano", Attack::Piano),
+        "12-string-guitar" => strike("guitar-steel", Attack::TwelveString),
+        "harp" => strike("harp", Attack::Harp),
+        "marimba" | "marimba-single" => strike("marimba", Attack::Marimba),
+        "xylophone" => strike("xylophone", Attack::Xylophone),
+        "glockenspiel" => strike("glockenspiel", Attack::Glockenspiel),
         "violin" => own("violin", Some("violin-2")),
         "viola" => own("viola", None),
         "violoncello" => own("cello", None),
@@ -102,7 +110,7 @@ fn role(profile: &str) -> Option<Role> {
             let sound = velin_instruments::profile(profile)?.sound;
             if let Some(set) = guitar(sound, velin_instruments::program(profile)) {
                 return Some(Role {
-                    picked: true,
+                    attack: Attack::Guitar,
                     ..own(set, None)
                 });
             }
@@ -211,7 +219,7 @@ fn casting(score: &Score) -> Vec<Chair> {
         }
         _ => None,
     });
-    let owner = owner.into_iter().next().filter(|r| r.picked);
+    let owner = owner.into_iter().next().filter(|r| r.attack.guitar());
     if let (Some(role), Ok(channel)) = (owner, score.instruments.len().try_into()) {
         all.push(Chair {
             channel,
@@ -232,7 +240,7 @@ fn load(name: &'static str) -> Option<Arc<Set>> {
     loaded.push((name, set.clone()));
     Some(set)
 }
-/// Streicher und Bläser einer Partitur, auf Wunsch nur die eines Kanals. Nicht
+/// Eigene Aufnahmen einer Partitur, auf Wunsch nur die eines Kanals. Nicht
 /// mehr gebrauchte Sätze werden frei.
 pub(super) fn seats(score: &Score, only: Option<usize>) -> Vec<Seat> {
     let cast = casting(score);
@@ -243,8 +251,7 @@ pub(super) fn seats(score: &Score, only: Option<usize>) -> Vec<Seat> {
             set: load(chair.name)?,
             desk: chair.desk,
             group: chair.role.group,
-            blown: chair.role.blown,
-            picked: chair.role.picked,
+            attack: chair.role.attack,
             place: chair.place,
             gain: 1.,
         })
@@ -311,7 +318,39 @@ mod tests {
         let single = |c: u16| of(c).map(|c| (c.name, c.desk)).next().unwrap();
         assert_ne!(single(1), single(2));
         assert_eq!(single(3).0, "bass-trombone");
-        assert!(cast.iter().all(|c| c.role.blown));
+        assert!(
+            cast.iter()
+                .all(|c| c.role.attack == velin_audio::Attack::Wind)
+        );
+    }
+
+    #[test]
+    fn the_new_recordings_follow_the_selected_profile() {
+        use velin_audio::Attack;
+        for (profile, set, attack) in [
+            ("piano", "piano", Attack::Piano),
+            ("upright-piano", "piano", Attack::Piano),
+            ("harp", "harp", Attack::Harp),
+            ("marimba", "marimba", Attack::Marimba),
+            ("marimba-single", "marimba", Attack::Marimba),
+            ("glockenspiel", "glockenspiel", Attack::Glockenspiel),
+            ("xylophone", "xylophone", Attack::Xylophone),
+            ("12-string-guitar", "guitar-steel", Attack::TwelveString),
+        ] {
+            let e = Editor::create(1, "4/4", "", &[profile.to_owned()]).unwrap();
+            let score = &e.session.document().scores[0];
+            let cast = sounds::casting(score);
+            assert_eq!(cast.len(), 1);
+            assert_eq!((cast[0].name, cast[0].role.attack), (set, attack));
+            if std::env::var_os("VELIN_STRINGS").is_some() {
+                let seats = sounds::seats(score, None);
+                assert_eq!(seats.len(), 1, "{profile}");
+                assert_eq!(seats[0].attack, attack);
+            }
+        }
+        for other in ["electric-piano", "toy-piano", "honky-tonk-piano"] {
+            assert!(sounds::role(other).is_none());
+        }
     }
 
     /// Jedes Instrument klingt mit eigener Aufnahme und ohne Übersteuern.

@@ -116,7 +116,11 @@ def rows(job):
     """Einzelne Töne aus einer Tonreihe auf einer Saite."""
     name, path, force, string, low, high = job
     out, seen = [], {}
-    for midi, _, _, x in iowa.cut(opened(path, 1), low, high, force, string, True):
+    # Das Rumpeln unterhalb der tiefsten Saite überdeckt in den Pausen
+    # sogar einzelne Anschläge. Vor dem Schnitt entfernen, sonst geraten
+    # Ausklänge des vorigen Bundes als eigene Töne in die Bibliothek.
+    clean = shaped(opened(path, 1), ((15, -72), (30, -42), (50, -12), (74, 0)))
+    for midi, _, _, x in iowa.cut(clean, low, high, force, string, True):
         if midi not in seen or len(x) > len(seen[midi]):
             seen[midi] = x
     for midi, x in sorted(seen.items()):

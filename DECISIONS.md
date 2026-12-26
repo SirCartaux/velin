@@ -1081,6 +1081,14 @@ Ein Griff gehört zum Akkordsymbol und ist weiter ein `Fretboard`-Zeichen. Ist e
 
 Zu jedem Akkord entstehen bis zu 48 Griffe aus einer Liste gebräuchlicher Formen und einer Suche, die Spannweite, Finger und Barré prüft. Eine zwölfsaitige Gitarre klingt vorerst wie die Westerngitarre, ohne ihre doppelten Saiten. Banjo, Ukulele und E-Bass behalten den Klang des Systems.
 
+### DEC-0129a · Anschläge, Saitenpaare und Strichwechsel · 26. Dezember 2026
+
+Die vierte Bank `velin-keys.bank` enthält aufbereitete CC0-Einzeltöne von VSCO 2 CE. Sie ergänzt vorhandene Katalogprofile. Klavier und Pianino teilen das aufgenommene Pianino. Harfe, Marimba, Xylofon und Glockenspiel haben jeweils einen eigenen Satz. Die Anschlagsstärke wählt am Klavier eine von drei Schichten. Bei Wiederholungen wechseln die Fassungen je Tonhöhe, auch in Akkorden. Stabspiele und Harfe haben eine aufgenommene Stärke je Ton. Die Klingdauer folgt der Aufnahme und der instrumentabhängigen Dämpfung. Fehlende Banken lassen den bisherigen Ersatzweg offen.
+
+`Attack` kennzeichnet die Spielweise im Sampler. Die Zwölfsaitige ergänzt im Spieler zu jedem gespielten Chor eine leicht versetzte zweite Stahlsaite. Das ändert keine Noten, MIDI-Ereignisse oder Griffe. Es gibt keine eigene Aufnahme einer Zwölfsaitigen. Die Konzertgitarre erhält einen neuen Schnitt nach Entfernung von Rumpeln aus den Iowa-Tonreihen. Beim Blasen und Streichen variiert der Ansatz reproduzierbar, kurze abgesetzte Striche haben weniger Nachklang. Der gemeinsame Spieler berechnet die Varianten für Ausgabe und Vorschau. Die vom Benutzer gewählte externe Bank hat weiterhin Vorrang.
+
+Nachweise in `strings::tests`, `strings::picked::tests` und `editor::sounds::tests`. Bei einem Bau aus älteren Banken die Gitarren erneut erzeugen und die vierte Bank hinzufügen. Lizenz und Herkunft stehen in `resources/klang/LICENSE.txt`.
+
 ## DEC-0130: Tremolos ab Zweiunddreißigsteln sind frei
 
 Ergeben Notenwert und Striche zusammen Zweiunddreißigstel oder kürzer, zählt der Spieler nicht aus. Das Tempo des Stücks bestimmt die Anschläge dann nicht mehr, sondern die Hand: am Klavier 12,5 in der Sekunde für einen Ton, 15 im Wechsel zweier Gruppen, Stabspiele 14 und 15, Schlagzeug 18, Bläser 11. Die Abstände schwanken um etwa ein Zehntel und treiben langsam, jeder Anschlag hat eine eigene Stärke und folgt einer Gabel. Ein Akkord teilt sich dort, wo beide Hälften am engsten greifen, die oberen Töne beginnen. Der Zufall hängt an der Stelle im Stück, dieselbe Stelle klingt also immer gleich, auch im Export. Streicher mit eigener Tremolo-Aufnahme spielen diese als einen Klang.

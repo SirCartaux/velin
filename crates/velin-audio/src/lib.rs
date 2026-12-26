@@ -24,7 +24,7 @@ pub use listen::{HEARD_RATE, Heard, listen};
 use std::f64::consts::TAU;
 use std::sync::Arc;
 use strings::Bowed;
-pub use strings::{Library, Seat, Set};
+pub use strings::{Attack, Library, Seat, Set};
 use velin_playback::bend::Bend;
 use velin_playback::{Note, RATE, Timeline};
 
@@ -40,7 +40,7 @@ const TAIL: u64 = RATE as u64;
 const FADE: u64 = 2400;
 /// Level of sampled notes against the harmonic piano.
 const LEVEL: f32 = 0.9;
-/// Level of the recorded strings and winds, which are all equally loud.
+/// Level of the built-in recordings, which are all equally loud.
 const STRINGS: f32 = 1.7;
 /// A mute keeps this share per frame, a low pass near 1.5 kHz, and level.
 const MUTE: f32 = 0.82;
@@ -68,7 +68,7 @@ pub struct Sounds {
     pub bank: Option<Arc<Bank>>,
     /// Channels with a sound of their own from a file.
     pub fonts: Vec<(u16, Arc<Bank>)>,
-    /// Players of the recorded strings and winds, several make a section.
+    /// Players of the built-in recordings, several make a section.
     pub seats: Vec<Seat>,
     /// General MIDI program per channel.
     pub programs: Vec<u8>,
@@ -328,10 +328,10 @@ const DEAD: u64 = 2400;
 fn plays(seat: &Seat, note: &Note) -> bool {
     let own = match note.color.program {
         None => true,
-        Some(44 | 45) => !seat.blown,
+        Some(44 | 45) => seat.attack == Attack::Bow,
         // Mit dem Handballen gedämpft spielt die eigene Gitarre selbst.
-        Some(28) => seat.picked,
-        Some(59) => seat.blown,
+        Some(28) => seat.attack.guitar(),
+        Some(59) => seat.attack == Attack::Wind,
         _ => false,
     };
     seat.channel == note.channel && own
@@ -351,6 +351,7 @@ pub struct Player {
     strips: Strips,
     light: Light,
     stock: Arc<Stock>,
+    live_turns: Vec<[usize; 128]>,
     owners: Vec<Option<u8>>,
     guests: Vec<Guest>,
     programs: Vec<u8>,
@@ -404,7 +405,8 @@ impl Player {
         let spans = timeline.notes.iter().map(|n| (n.start, n.end));
         let long = spans.filter(|s| s.1.saturating_sub(s.0) > ROLL).collect();
         let seats = sounds.seats;
-        let mut turns = vec![0; seats.len()];
+        // Jede Taste wechselt ihre Aufnahme auch in mehrstimmigen Akkorden.
+        let mut turns = vec![[0_usize; 128]; seats.len()];
         let mut queue = Vec::with_capacity(timeline.notes.len() + timeline.clicks.len());
         let strokes = strings::strokes(&timeline.notes, &seats);
         for (note, stroke) in std::mem::take(&mut timeline.notes).into_iter().zip(strokes) {
@@ -419,14 +421,15 @@ impl Player {
             let mut played = false;
             for (at, seat) in seats.iter().enumerate().filter(|s| plays(s.1, &note)) {
                 played = true;
-                turns[at] += 1;
+                let turn = &mut turns[at][usize::from(note.midi.min(127))];
+                *turn += 1;
                 let voice = Voice {
                     end: u64::MAX,
                     gain: STRINGS,
                     strip,
                     light,
                     bank: at.try_into().unwrap_or(u8::MAX),
-                    dull: if strings::damped(&note) && !seat.mutes() && !seat.picked {
+                    dull: if strings::damped(&note) && !seat.mutes() && !seat.attack.guitar() {
                         MUTE
                     } else {
                         0.
@@ -440,10 +443,10 @@ impl Player {
                         ..voice
                     });
                 };
-                if seat.picked {
+                if seat.attack.guitar() {
                     seat.pluck(&note, offset, stroke, &mut emit);
                 } else {
-                    seat.parts(&note, offset, timeline.lead, turns[at], &mut emit);
+                    seat.parts(&note, offset, timeline.lead, *turn, &mut emit);
                 }
             }
             if played {
@@ -548,7 +551,9 @@ impl Player {
         }
         queue.sort_by_key(|v| v.start);
         let home = queue.partition_point(|v| v.start < timeline.lead);
+        turns.fill([0; 128]);
         Self {
+            live_turns: turns,
             queue,
             next: 0,
             active: [Voice::default(); VOICES],
@@ -671,7 +676,10 @@ impl Player {
                 bow: velin_playback::Bow::default(),
                 pick: velin_playback::Pick::default(),
             };
-            seat.parts(&note, offset, self.frame, self.next, &mut |part| {
+            let count = &mut self.live_turns[at][usize::from(midi)];
+            *count = count.wrapping_add(1);
+            let turn = *count;
+            seat.parts(&note, offset, self.frame, turn, &mut |part| {
                 self.admit(Voice {
                     gain: STRINGS,
                     bank: at.try_into().unwrap_or(u8::MAX),

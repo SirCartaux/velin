@@ -140,11 +140,11 @@ Herkunft und Prüfung: [resources/fonts/README.md](resources/fonts/README.md). D
 
 ### Aufnahmen der Klangbibliotheken
 
-Die mitgelieferten Dateien `velin-strings.bank`, `velin-winds.bank` und `velin-guitars.bank` sind aus fremden Aufnahmen gebaut (DEC-0124, DEC-0125, DEC-0129). Sie stehen nicht im Repository, der Lizenztext liegt unter `resources/klang/LICENSE.txt` und in der App.
+Die mitgelieferten Dateien `velin-strings.bank`, `velin-winds.bank`, `velin-guitars.bank` und `velin-keys.bank` sind aus fremden Aufnahmen gebaut (DEC-0124, DEC-0125, DEC-0129, DEC-0129a). Sie stehen nicht im Repository, der Lizenztext liegt unter `resources/klang/LICENSE.txt` und in der App.
 
 | Quelle | Bedingung | Verwendung |
 |---|---|---|
-| VSCO 2 Community Edition, Versilian Studios LLC | CC0 1.0 | Solovioline, Gruppen der Violinen, Violen und Celli, Solokontrabass, Teile der Kontrabassgruppe, zweite Flöte, Piccolo, Oboe, Klarinette, Fagott, Horn, Trompete, Posaune, Tuba |
+| VSCO 2 Community Edition, Versilian Studios LLC | CC0 1.0 | Solovioline, Gruppen der Violinen, Violen und Celli, Solokontrabass, Teile der Kontrabassgruppe, zweite Flöte, Piccolo, Oboe, Klarinette, Fagott, Horn, Trompete, Posaune, Tuba, [Pianino, Harfe, Marimba, Xylofon, Glockenspiel](https://github.com/sgossner/VSCO-2-CE/tree/52ceb8232052f43e60090dbdccc6eff7d0252ac2) |
 | Versilian Community Sample Library, Versilian Studios LLC | CC0 1.0 | Tenorsaxophon |
 | Musical Instrument Samples, University of Iowa Electronic Music Studios | „may be downloaded and used for any projects, without restrictions“ | Zweite Solovioline, Solobratsche, Solocello, Teile der Kontrabassgruppe, Flöte, Alt- und Bassflöte, Es- und Bassklarinette, Sopran- und Altsaxophon, Bassposaune, zweite Spieler von Oboe, Klarinette, Fagott, Horn, Trompete und Posaune, Konzertgitarre |
 | Shinyguitar, Karoryfer Samples | CC0 1.0 | Westerngitarre, gedämpfte Anschläge und Geräusche beim Loslassen |

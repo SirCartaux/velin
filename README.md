@@ -6,7 +6,7 @@
 
 **Music notation that keeps out of your way.**
 
-A fast, native score editor with its own sampled strings, winds and guitars.<br>
+A fast, native score editor with its own sampled strings, winds, guitars, piano, harp and mallet instruments.<br>
 Offline, no account, no telemetry. Free and open source.
 
 [![Release](https://img.shields.io/github/v/release/SirCartaux/velin?style=flat-square&color=54b6ff&label=release)](https://github.com/SirCartaux/velin/releases/latest)
@@ -60,7 +60,7 @@ More than 600 instruments with ranges, clefs and transpositions, searchable in G
 
 ### Sounds that come with the app
 
-Solo and section strings, woodwinds, brass, saxophones and guitars, built from freely licensed recordings. Slurs, hairpins, pizzicato, tremolo and mutes are played, not just printed. The mixer adds effects, SoundFonts and Audio Units.
+Freely licensed recordings cover solo and section strings, woodwinds, brass, saxophones and guitars. This branch adds upright piano, harp, marimba, xylophone and glockenspiel. The player follows slurs, hairpins, pizzicato, tremolo and mutes. The mixer adds effects, SoundFonts and Audio Units.
 
 </td>
 <td width="50%"><img src="docs/images/mixer.png" alt="Mixer below the score"></td>
@@ -127,7 +127,15 @@ mkdir -p .tools/klang
 cp /Applications/Vélin.app/Contents/Resources/*.bank .tools/klang/
 ```
 
-You can also build them from the original recordings with the `fetch*.py` and `build*.py` scripts in [`scripts/strings`](scripts/strings).
+You can also build them from the original recordings with the `fetch*.py` and `build*.py` scripts in [`scripts/strings`](scripts/strings). If your copy comes from 0.1.0, add the keys bank and rebuild the guitars for the corrected nylon samples. The build uses Python with NumPy, FFmpeg and `bsdtar`. Downloads happen only when you run a fetch script.
+
+```bash
+python3 scripts/strings/fetch_keys.py
+python3 scripts/strings/build_keys.py
+python3 scripts/strings/fetch_guitars.py
+python3 scripts/strings/build_guitars.py
+VELIN_STRINGS="$PWD/.tools/klang" cargo test -p velin-audio check_concert_guitar_and_keys -- --ignored
+```
 
 <details>
 <summary><b>How it is put together</b></summary>
@@ -152,7 +160,7 @@ The core is a Rust workspace of 20 crates that also runs without a window. Music
 Version 0.1.0 is the first public release and still early. Keep copies of important work.
 
 - macOS on Apple Silicon only. Windows, Linux and VST3 are planned, not started.
-- Piano, harp, percussion, choir and bass guitar still use the sound bank built into macOS.
+- Choir, bass guitar and most percussion still use the sound bank built into macOS. Piano and upright piano share a sampled upright. The twelve-string guitar uses paired steel-string recordings.
 - The English interface has not been proofread by a native speaker.
 - Known gaps are listed in [KNOWN_ISSUES.md](KNOWN_ISSUES.md), every requirement and its test in [REQUIREMENTS.tsv](REQUIREMENTS.tsv).
 
