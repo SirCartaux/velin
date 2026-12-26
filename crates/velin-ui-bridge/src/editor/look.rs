@@ -75,10 +75,13 @@ enum Step {
     Classes,
     Flip,
     Hide,
+    /// Stichnoten, mit Tonhöhe nur dieser Kopf.
+    Small,
     Slash {
         slash: SlashLook,
     },
-    /// Ob Schrägstriche den Akkord ihres Symbols spielen.
+    /// Ob Schrägstriche den Akkord ihres Symbols und Stichnoten sich selbst
+    /// spielen.
     Sound {
         on: bool,
     },
@@ -251,16 +254,19 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
             return Ok(());
         }
         let (first, last) = (wanted.slot, wanted.last.max(wanted.slot));
-        let mut targets = Vec::new();
+        let (mut targets, mut found) = (Vec::new(), false);
         for bar in work.grid.locate(first)?.0..=work.grid.locate(last)?.0 {
             for (start, _, event) in work.spans(wanted.lane, bar)? {
-                if (first..=last).contains(&start) && matches!(event.kind, EventKind::Chord { .. })
-                {
+                let chord = matches!(event.kind, EventKind::Chord { .. });
+                // Zu Stichnoten gehören auch die Pausen dazwischen.
+                let rest = matches!(wanted.step, Step::Small) && last > first;
+                if (first..=last).contains(&start) && (chord || rest) {
                     targets.push((bar, event.id()));
+                    found |= chord;
                 }
             }
         }
-        if targets.is_empty() {
+        if !found {
             return Err("Wähle zuerst Noten aus.".into());
         }
         match wanted.step {
@@ -327,6 +333,10 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
                 };
                 all &= match wanted.step {
                     Step::Hide => event.look.hidden,
+                    Step::Small => {
+                        let mut own = heads.iter().filter(|h| meant(concert, h));
+                        event.look.small || own.all(|h| h.look.small)
+                    }
                     Step::Flip => heads
                         .iter()
                         .filter(|h| meant(concert, h))
@@ -367,11 +377,26 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
                     look.staff = to.signum();
                 }
                 Step::Hide => look.hidden = !all,
+                Step::Small if wanted.pitch.is_none() => look.small = !all,
                 Step::Slash { slash } => {
                     look.slash = slash;
                     look.silent &= slash != SlashLook::None;
                 }
                 Step::Sound { on } if look.slash != SlashLook::None => look.silent = !on,
+                Step::Sound { on } => {
+                    let own = |h: &NoteHead| h.look.small;
+                    let heads =
+                        matches!(&event.kind, EventKind::Chord { heads } if heads.iter().all(own));
+                    if !look.small && !heads {
+                        return Err("Stumm werden nur Stichnoten und Schrägstriche.".into());
+                    }
+                    look.silent = !on;
+                    event.playback = if on {
+                        PlaybackMode::Auto
+                    } else {
+                        PlaybackMode::Off
+                    };
+                }
                 Step::Reset => *look = EventLook::default(),
                 _ => {}
             }
@@ -384,6 +409,13 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
                 } else {
                     PlaybackMode::Auto
                 };
+            }
+            if matches!(wanted.step, Step::Small) {
+                shrink(event, wanted.pitch.is_some().then_some(!all), |h| {
+                    meant(concert, h)
+                });
+                found = true;
+                continue;
             }
             let EventKind::Chord { heads } = &mut event.kind else {
                 continue;
@@ -412,6 +444,44 @@ pub(super) fn apply(session: &mut DocumentSession, wanted: &Change) -> Result<()
             Err("Wähle zuerst Noten aus.".into())
         }
     })
+}
+/// Fasst kleine Köpfe aus einer Datei zusammen und lässt stumme schweigen.
+pub(super) fn settle(event: &mut Event) {
+    let some =
+        matches!(&event.kind, EventKind::Chord { heads } if heads.iter().any(|h| h.look.small));
+    let silent = std::mem::take(&mut event.look.silent);
+    if some {
+        shrink(event, Some(true), |h| h.look.small);
+        if silent && event.look.small {
+            event.look.silent = true;
+            event.playback = PlaybackMode::Off;
+        }
+    }
+}
+/// Ordnet kleine Köpfe: Sind es alle, ist es eine Stichnote. `one` ändert nur
+/// die gemeinten Köpfe. Was wieder groß ist, klingt auch wieder.
+fn shrink(event: &mut Event, one: Option<bool>, meant: impl Fn(&NoteHead) -> bool) {
+    let EventKind::Chord { heads } = &mut event.kind else {
+        return;
+    };
+    let whole = event.look.small;
+    for head in heads.iter_mut() {
+        head.look.small = match one {
+            None => false,
+            Some(on) if meant(head) => on,
+            Some(_) => head.look.small || whole,
+        };
+    }
+    if one.is_some() {
+        event.look.small = heads.iter().all(|h| h.look.small);
+        if event.look.small {
+            heads.iter_mut().for_each(|h| h.look.small = false);
+        }
+    }
+    if !event.look.small && event.look.slash == SlashLook::None && event.look.silent {
+        event.look.silent = false;
+        event.playback = PlaybackMode::Auto;
+    }
 }
 /// Ein Schrägstrich mit eigenem Wert an einer Stelle.
 #[derive(Deserialize)]
@@ -563,6 +633,7 @@ fn slant(event: &Event) -> Face {
 pub(super) fn dress(event: &Event, entry: &mut Entry) {
     let EventKind::Chord { heads } = &event.kind else {
         entry.raise = event.look.raise;
+        entry.small = event.look.small;
         return;
     };
     let look = event.look;
@@ -581,6 +652,7 @@ pub(super) fn dress(event: &Event, entry: &mut Entry) {
         BeamLook::Alone => Beam::Alone,
     };
     entry.hidden = look.hidden;
+    entry.small = look.small;
     entry.tilt = look.tilt;
     entry.fan = match look.fan {
         FanLook::None => 0,
@@ -626,13 +698,17 @@ pub(super) fn dress(event: &Event, entry: &mut Entry) {
         if own.flipped {
             entry.flipped.push(step);
         }
+        if own.small && !look.small {
+            entry.little.push(step);
+        }
     }
 }
 /// Abweichungen von der Vorgabe für die Anzeige, sonst nichts.
 pub(super) fn describe(event: &Event) -> Option<Value> {
     let EventKind::Chord { heads } = &event.kind else {
-        let raise = event.look.raise;
-        return (raise != 0).then(|| json!({"staff": 0, "raise": raise, "heads": []}));
+        let EventLook { raise, small, .. } = event.look;
+        return (raise != 0 || small)
+            .then(|| json!({"staff": 0, "raise": raise, "small": small, "heads": []}));
     };
     let plain = |h: &NoteHead| h.look == HeadLook::default();
     if event.look == EventLook::default() && heads.iter().all(plain) {
@@ -642,6 +718,7 @@ pub(super) fn describe(event: &Event) -> Option<Value> {
         .iter()
         .map(|h| {
             json!({"shape": h.look.shape, "sign": h.look.sign, "flipped": h.look.flipped,
+                "small": h.look.small || event.look.small,
                 "color": h.look.color.map(hex)})
         })
         .collect();
@@ -649,7 +726,7 @@ pub(super) fn describe(event: &Event) -> Option<Value> {
     Some(
         json!({"stem": look.stem, "longer": look.longer, "beam": look.beam,
         "tilt": look.tilt, "fan": look.fan, "staff": look.staff,
-        "slash": look.slash, "silent": look.silent, "hidden": look.hidden, "heads": own}),
+        "slash": look.slash, "silent": look.silent, "hidden": look.hidden, "small": look.small, "heads": own}),
     )
 }
 
@@ -816,6 +893,45 @@ mod tests {
         assert_eq!(before.unwrap(), after.unwrap());
         look(&mut e, 0, 0, json!({"action":"hide"}));
         assert!(plan(&mut e).get("ghost").is_none());
+    }
+    /// Stichnoten zeichnen kleiner und klingen, bis man sie stumm schaltet.
+    #[test]
+    fn cue_notes_shrink_whole_chords_or_one_head() {
+        let mut e = piece(&[4, 5, 6, 7]);
+        let usual = plan(&mut e);
+        look(&mut e, 0, 1, json!({"action":"small"}));
+        let own = plan(&mut e);
+        let small = |p: &Value| {
+            let all = p["glyphs"].as_array().unwrap();
+            all.iter().filter(|g| g[3] == 0.7).count()
+        };
+        assert_eq!((small(&usual), small(&own)), (0, 2));
+        let state_ = state(&mut e);
+        assert_eq!(state_["events"][0]["look"]["small"], true);
+        // Ein Ton mehr im dritten Einsatz, nur er wird klein.
+        ok(
+            &mut e,
+            json!({"op":"insert","staff":0,"slot":2 * E,"pitch":9,"length":-3}),
+        );
+        look(&mut e, 2, 2, json!({"action":"small","pitch":9}));
+        assert_eq!(small(&plan(&mut e)), 3);
+        // Beide klein ist eine ganze Stichnote, zusammen zurück auch wieder.
+        look(&mut e, 2, 2, json!({"action":"small","pitch":6}));
+        assert_eq!(state(&mut e)["events"][2]["look"]["small"], true);
+        look(&mut e, 0, 0, json!({"action":"sound","on":false}));
+        assert_eq!(state(&mut e)["events"][0]["look"]["silent"], true);
+        let wrong = json!({"op":"look","staff":0,"slot":3 * E,"action":"sound","on":false});
+        assert!(e.request(wrong.to_string().as_bytes())["error"].is_string());
+        look(&mut e, 0, 2, json!({"action":"small"}));
+        assert_eq!(small(&plan(&mut e)), 0);
+        // Wieder groß klingt die Note auch wieder.
+        assert!(state(&mut e)["events"][0]["look"].is_null());
+        assert_eq!(
+            plan(&mut e)["lines"].as_array().unwrap().len(),
+            usual["lines"].as_array().unwrap().len()
+        );
+        ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(small(&plan(&mut e)), 4);
     }
     #[test]
     fn slashes_keep_rhythm_and_stay_silent() {

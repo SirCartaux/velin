@@ -101,7 +101,8 @@ pub struct EventLook {
     /// Schrägstrich statt Tonhöhe.
     #[serde(skip_serializing_if = "is_default")]
     pub slash: SlashLook,
-    /// Der Schrägstrich spielt den Akkord seines Symbols nicht mit.
+    /// Der Schrägstrich spielt den Akkord seines Symbols nicht mit, eine
+    /// Stichnote klingt nicht.
     #[serde(skip_serializing_if = "is_default")]
     pub silent: bool,
     /// Nur in der Bearbeitung blass sichtbar, nicht in der Ausgabe.
@@ -110,6 +111,9 @@ pub struct EventLook {
     /// Höhe einer Pause über ihrer üblichen Lage in Linienabständen.
     #[serde(skip_serializing_if = "is_default")]
     pub raise: i8,
+    /// Stichnote: Köpfe, Hals und Balken oder die Pause sind klein.
+    #[serde(skip_serializing_if = "is_default")]
+    pub small: bool,
 }
 
 /// Aussehen eines Kopfs.
@@ -128,6 +132,9 @@ pub struct HeadLook {
     /// Auf der anderen Seite des Halses.
     #[serde(skip_serializing_if = "is_default")]
     pub flipped: bool,
+    /// Nur dieser Kopf des Akkords ist klein.
+    #[serde(skip_serializing_if = "is_default")]
+    pub small: bool,
 }
 
 /// Ob ein Wert der Vorgabe entspricht und nicht geschrieben werden muss.

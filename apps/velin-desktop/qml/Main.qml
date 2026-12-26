@@ -452,7 +452,41 @@ Window {
         if(preview)warning=velinBridge.play(slot,1,staff)
     }
     property var accidental: null
+    // Eine gewählte Verzierung mit Nebennote: ihr gilt ein Vorzeichen.
+    readonly property string chosenGrace: signChosen ? nearSigns.find(n=>chosenPart.split("/")[4].split(" ")[0]===n) || "":""
+    // Setzt ein Vorzeichen von Hand vor jede gewählte Note, auch wo es sich
+    // sonst von selbst versteht. Noch einmal gewählt steht es wieder nur, wo
+    // es nötig ist. Über einem Triller gilt es der Nebennote.
+    function setSign(value) {
+        if(chosenGrace){
+            const name=chosenGrace, part=chosenPart, to=name+" "+["bb","b","n","#","x"][value+2]
+            if(!sign(to))return
+            // Dasselbe noch einmal lässt den Triller ohne Vorzeichen.
+            if(!hasSign(name))sign(name)
+            chosenPart=part
+            return
+        }
+        if(!several && (writing || chosenPitch===null)){alter(value);return}
+        const only=picked.length ? lanesOf(true,true):[]
+        const all=(several ? chosenEvents():[selected]).reduce((all,e)=>{
+            const own=only.filter(l=>l.staff===e.staff && l.voice===e.voice && l.slot===e.slot).map(l=>l.pitch)
+            const tones=!several ? [chosenPitch]:own.length && own.every(p=>p!==undefined && p!==null) ? own:e.pitches
+            return all.concat([...new Set(tones)].map(p=>{
+                const i=e.pitches.indexOf(p), head=e.look && e.look.heads ? e.look.heads[i]:null
+                return {event:e,pitch:p,alter:e.alterations[i],shown:!!head && head.sign==="show"}
+            }))
+        },[])
+        const again=all.length>0 && all.every(h=>h.alter===value && h.shown)
+        const list=[]
+        for(const h of all){
+            const at={staff:h.event.staff,voice:h.event.voice,slot:h.event.slot,pitch:h.pitch}
+            if(h.alter!==value)list.push(Object.assign({op:"move",delta:0,alter:value},at))
+            if(h.shown===again)list.push(Object.assign({op:"look",action:"sign",sign:again ? "auto":"show"},at))
+        }
+        if(list.length)sendAll(list)
+    }
     function alter(value) {
+        if(chosenGrace){setSign(value);return}
         if(several){
             const only=picked.length ? lanesOf(true,true):[]
             const list=chosenEvents().reduce((all,e)=>{
@@ -679,7 +713,7 @@ Window {
         const doing={
             new:()=>guard("new"),open:()=>guard("open"),openWindow:()=>windowDialog.open(),window:()=>openWindow(),close:()=>root.close(),save:save,saveAs:()=>saveDialog.open(),export:()=>exportPanel.open(),hear:()=>hearDialog.open(),share:()=>sharePanel.open(),extensions:()=>extensionPanel.open(),print:()=>printDialog.open(),settings:()=>settingsDialog.open(),help:()=>helpDialog.show(""),
             undo:()=>send({op:"undo"}),redo:()=>send({op:"redo"}),cut:cutNotes,copy:copyNotes,paste:()=>pasteNotes(0),merge:mergeNotes,trade:tradeNotes,trim:trimTime,selectAll:selectAll,growUp:()=>growBlock(-1),growDown:()=>growBlock(1),repeat:()=>doubleUp(false),duplicate:()=>doubleUp(false),duplicateAll:()=>doubleUp(true),erase:erase,transpose:editTranspose,respell:()=>nudge(false,true),find:()=>ask("suche "),commands:()=>commands.open(),
-            write:()=>{writing=!writing},letters:toggleLetters,viewFlow:toggleFlow,viewPrint:toggleProof,lensNext:()=>nextLens(1),lensBack:()=>nextLens(-1),rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,muffle:muffle,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
+            write:()=>{writing=!writing},letters:toggleLetters,viewFlow:toggleFlow,viewPrint:toggleProof,lensNext:()=>nextLens(1),lensBack:()=>nextLens(-1),rest:()=>{rest=!rest;writing=true},dot:()=>toggleDot(),doubleDot:()=>toggleDot(2),tie:toggleTie,slash:strum,muffle:muffle,chordStyle:()=>{chordWaysOpen=true;propertiesOpen=true},cue:()=>dress("small"),setFlat:()=>setSign(-1),setNatural:()=>setSign(0),setSharp:()=>setSign(1),setDoubleFlat:()=>setSign(-2),setDoubleSharp:()=>setSign(2),flat:()=>alter(-1),doubleFlat:()=>alter(-2),doubleSharp:()=>alter(2),natural:()=>alter(0),sharp:()=>alter(1),lyric:()=>editText("lyric"),chord:()=>editText("chord"),text:()=>editText("text"),expressionText:()=>editText("expression"),systemText:()=>editText("score"),flip:flipOver,mark:toggleMark,meter:()=>editMeter(""),key:()=>editKey(""),
             play:()=>play(false),resume:resume,unison:unison,record:()=>record(false),pulse:()=>record(true),click:()=>{click=!click},loop:toggleLoop,preview:()=>{preview=!preview},place:tellPlace,
             byLength:()=>enterBy("normal"),byPitch:()=>enterBy("pitch"),byRhythm:()=>enterBy("rhythm"),byChange:()=>enterBy("replace"),byPush:()=>enterBy("push"),
             pageBack:()=>turnPage(-1),pageNext:()=>turnPage(1),zoomIn:()=>changeZoom(0.1),zoomOut:()=>changeZoom(-0.1),zoomFull:()=>fit("100"),restsTogether:()=>{restsSingle=!restsSingle;look(frame.part,frame.written)},
@@ -741,7 +775,8 @@ Window {
         const drop=!pos ? null:whole || barItem(item) ? {staff:pos.staff,first:barStart(bars[0]),last:barStart(bars[1]+1)-grain}
             :haul.keep ? {staff:pos.staff,first:block ? block.slot:slot,last:block ? block.end-grain:rangeEnd}:{staff:pos.staff,first:pos.slot,last:pos.slot}
         if(JSON.stringify(drop)!==JSON.stringify(sheet.drop))sheet.drop=drop
-        const shown=sheet.ghostsOf(item,pos,haul.wall,drop)
+        haul.trill=pos && /^set/.test(item.id || "") ? sheet.trillAt(at.x,at.y,pos):""
+        const shown=haul.trill ? sheet.ghostAt(item,haul.trill):sheet.ghostsOf(item,pos,haul.wall,drop)
         if(JSON.stringify(shown)!==JSON.stringify(sheet.stamps))sheet.stamps=shown
     }
     // Strich oder Wiederholungszeichen, das an einem Taktstrich steht.
@@ -814,6 +849,7 @@ Window {
         if(!own.pos){warning=barItem(own.item) ? qsTr("Lass den Faulenzer auf einem Takt los."):qsTr("Lass das Zeichen auf einer Note oder Pause los.");return}
         writing=false; chosenPart=""; rangeEnd=-1; release()
         staff=own.pos.staff; voice=own.pos.voice; slot=barItem(own.item) ? barStart(barOf(own.pos.slot)):own.pos.slot; step=own.pos.pitch
+        if(own.trill)choosePart(own.trill)
         stamp(own.item)
         // Gewählt lässt sich der Faulenzer mit ⌘D gleich fortsetzen.
         const sign=barItem(own.item) ? stateData.marks.find(m=>m.kind==="again" && m.staff===staff && m.slot===slot):null
@@ -851,7 +887,7 @@ Window {
         return true
     }
     // Was es auch mit Wirkung gibt, heißt hier ausdrücklich „nur Zeichen“.
-    readonly property var symbolItems: symbolPicker.all.filter(s=>s[0]!=="faulenzer").map(s=>({id:"",name:symbolName(s)+(Acts.all.some(a=>a.name.toLowerCase()===s[0]) ? qsTr(" (nur Zeichen)"):""),group:s[2],go:"symbol "+s[0]+" "+s[3],glyph:s[1],sign:true,symbol:s[0]}))
+    readonly property var symbolItems: symbolPicker.all.filter(s=>s[0]!=="faulenzer" && s[2]!=="Vorzeichen").map(s=>({id:"",name:symbolName(s)+(Acts.all.some(a=>a.name.toLowerCase()===s[0]) ? qsTr(" (nur Zeichen)"):""),group:s[2],go:"symbol "+s[0]+" "+s[3],glyph:s[1],sign:true,symbol:s[0]}))
     readonly property var ownItems: ownPalettes.reduce((all,p)=>all.concat(p.items.filter(i=>!i.id).map(i=>Object.assign({},i,{group:p.name}))),[])
     // Wie oft etwas über „/“ gewählt wurde, Älteres verblasst. Getipptes
     // beginnt mit „!“, Einträge mit Kennung mit „#“.
@@ -2744,14 +2780,14 @@ Window {
     // Aussehen der gewählten Noten. Im Akkord gilt es dem gewählten Kopf.
     function lookOf(name) {
         const own=selected ? selected.look:null
-        if(!own)return name==="shape" || name==="color" || name==="tilt" ? null:name==="staff" ? 0:name==="fan" ? "none":name==="hidden" || name==="flipped" ? false:name==="slash" ? "none":"auto"
-        return ["shape","sign","color","flipped"].includes(name) ? (own.heads[Math.max(0,selected.pitches.indexOf(chosenPitch))] || {shape:null,sign:"auto",color:null,flipped:false})[name]:own[name]
+        if(!own)return name==="shape" || name==="color" || name==="tilt" ? null:name==="staff" ? 0:name==="fan" ? "none":name==="hidden" || name==="flipped" || name==="small" || name==="silent" ? false:name==="slash" ? "none":"auto"
+        return ["shape","sign","color","flipped","small"].includes(name) ? (own.heads[Math.max(0,selected.pitches.indexOf(chosenPitch))] || {shape:null,sign:"auto",color:null,flipped:false,small:false})[name]:own[name]
     }
     function dress(action,more) {
-        if(many)return sendAll(lanesOf(false,["head","sign","color","flip"].includes(action)).map(l=>Object.assign({op:"look",action:action},l,more)),true)
+        if(many)return sendAll(lanesOf(false,["head","sign","color","flip","small"].includes(action)).map(l=>Object.assign({op:"look",action:action},l,more)),true)
         const end=rangeEnd, single=end<=slot
         const change={op:"look",action:action,staff:staff,voice:voice,slot:slot,last:Math.max(slot,end)}
-        if(single && selected && selected.pitches.length>1 && ["head","sign","color","flip"].includes(action))change.pitch=chosenPitch
+        if(single && selected && selected.pitches.length>1 && ["head","sign","color","flip","small"].includes(action))change.pitch=chosenPitch
         if(!send(Object.assign(change,more)))return false
         if(!single)rangeEnd=end
         return true
@@ -2803,7 +2839,7 @@ Window {
     readonly property var colors: [[qsTr("Wie das Blatt"),null],[qsTr("Rot"),"#d63031"],[qsTr("Orange"),"#e1661c"],[qsTr("Grün"),"#0f915c"],[qsTr("Blau"),"#2c5bd1"],[qsTr("Violett"),"#9634be"]]
     function lookCommand(input) {
         const part=input.match(/^(kopf|hals|balken|vorzeichen|farbe) +(.+)$/)
-        const simple={ausblenden:["hide"],einblenden:["hide"],"kopf spiegeln":["flip"],"notenbild zurücksetzen":["reset"],tonklassen:["classes"],"schrägstriche":["slash",{slash:"beat"}],rhythmus:["slash",{slash:"rhythm"}],"ohne schrägstriche":["slash",{slash:"none"}],"hals länger":["length",{by:1}],"hals kürzer":["length",{by:-1}],"farbe tonklassen":["classes"],"fächer auf":["fan",{fan:"spread"}],"fächer zu":["fan",{fan:"close"}],"fächer aus":["fan",{fan:"none"}],"balken waagerecht":["tilt",{tilt:0}],"balkenneigung automatisch":["tilt",{tilt:null}],"zeile darunter":["staff",{to:1}],"zeile darüber":["staff",{to:-1}],"eigene zeile":["staff",{to:0}]}[input]
+        const simple={stichnoten:["small"],stichnote:["small"],"kleine noten":["small"],"stichnoten stumm":["sound",{on:false}],"stichnoten klingen":["sound",{on:true}],ausblenden:["hide"],einblenden:["hide"],"kopf spiegeln":["flip"],"notenbild zurücksetzen":["reset"],tonklassen:["classes"],"schrägstriche":["slash",{slash:"beat"}],rhythmus:["slash",{slash:"rhythm"}],"ohne schrägstriche":["slash",{slash:"none"}],"hals länger":["length",{by:1}],"hals kürzer":["length",{by:-1}],"farbe tonklassen":["classes"],"fächer auf":["fan",{fan:"spread"}],"fächer zu":["fan",{fan:"close"}],"fächer aus":["fan",{fan:"none"}],"balken waagerecht":["tilt",{tilt:0}],"balkenneigung automatisch":["tilt",{tilt:null}],"zeile darunter":["staff",{to:1}],"zeile darüber":["staff",{to:-1}],"eigene zeile":["staff",{to:0}]}[input]
         if(input==="balken steigend")return tiltBy(1)
         if(input==="balken fallend")return tiltBy(-1)
         if(simple){
@@ -4227,7 +4263,7 @@ Window {
         showOffer(own && spanOps[own.kind] ? own.id:"")
     }
     // Zeichen mit Griffen an beiden Enden und die Anfrage, die sie ändert.
-    readonly property var spanOps: ({hairpin:"wedge",gradual:"gradual",pedal:"ends",octave:"ends",line:"ends"})
+    readonly property var spanOps: ({hairpin:"wedge",gradual:"gradual",pedal:"ends",octave:"ends",line:"ends",volta:"volta"})
     // Dynamikrädchen: Stufen einer gewählten Dynamik oder eines Vorschlags.
     readonly property var shades: ["ppp","pp","p","mp","mf","f","ff","fff"]
     // Gabel, deren Vorschläge gerade blass zu sehen sind.
@@ -4284,7 +4320,7 @@ Window {
     }
     // Zieht ein Ende einer Gabel, eines Tempoverlaufs oder die Dynamik daran über die Einsätze.
     function pull(grip,px,py) {
-        const slot=sheet.slotAt(px,py,grip.line)
+        const slot=grip.op==="volta" ? sheet.edgeAt(px,py):sheet.slotAt(px,py,grip.line)
         if(slot<0 || slot===grip.at)return
         const make=to=>({op:grip.op,id:grip.id,[grip.side || "end"]:to})
         if(send({op:"live",fresh:!grip.moved,change:make(slot)})){
@@ -4386,9 +4422,10 @@ Window {
             if(by && by[1] && dialOwn){crown.step(-by[1]*(dialOwn.pace ? far:1));return true}
             if(by && by[0] && partMark && partMark.kind==="dynamic")return send(Object.assign({op:"dynamic",id:partMark.id},far===10 ? {bars:by[0]}:{by:by[0]})) || true
             // ⌥ verschiebt das Ende einer Gabel oder Linie um Einsätze, mit ⇧ um Takte.
-            if(!partMark || !["hairpin","gradual","line","slur"].includes(partMark.kind) || !by || !by[0])return false
+            if(!partMark || !["hairpin","gradual","line","slur","volta"].includes(partMark.kind) || !by || !by[0])return false
             const reach=far===10 ? {bars:by[0]}:{by:by[0]}
-            if(partMark.kind==="slur")send(Object.assign({op:"bow",id:partMark.id},reach))
+            if(partMark.kind==="volta")send({op:"volta",id:partMark.id,bars:by[0]})
+            else if(partMark.kind==="slur")send(Object.assign({op:"bow",id:partMark.id},reach))
             else if(partMark.kind==="line")rope(reach)
             else if(partMark.kind==="gradual")ease(reach)
             else wedge(reach)
@@ -4397,6 +4434,9 @@ Window {
         if(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))return false
         if(key===Qt.Key_X && event.modifiers & Qt.ShiftModifier && keeps("muffle") && selected){if(!event.isAutoRepeat)muffle();return true}
         if(key===Qt.Key_X && keeps("flip")){if(!event.isAutoRepeat)flipOver();return true}
+        // „/“ und ein Vorzeichen gelten dem gewählten Zeichen, auch mit ⇧ davor.
+        if(signChosen && ([Qt.Key_Shift,Qt.Key_Slash].includes(key) || event.text==="/"))return false
+        if(chosenGrace && [Qt.Key_Plus,Qt.Key_Minus,Qt.Key_Equal].includes(key))return false
         if(signChosen && (by || ![Qt.Key_Escape,Qt.Key_Delete,Qt.Key_Backspace].includes(key))){chosenPart="";return false}
         if(by && wallChosen){if(by[0])moveWall(wallBar(chosenPart),by[0]*far*4)}
         else if(by)placePart(chosenPart,partInfo.x+by[0]*far,partInfo.y+by[1]*far)
@@ -9781,6 +9821,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Choice {visible:!root.kit;objectName:"slashChoice";sign:"slash";lists:true;text:qsTr("Schrägstriche");hint:qsTr("Rhythmus oder Puls statt Tonhöhen, spielt das Akkordsymbol darüber (V)");change:"slash";options:root.slashes}
                 Tool {visible:!!root.selected && root.lookOf("slash")!=="none";objectName:"slashSound";text:qsTr("Spielt Akkord");hint:qsTr("Der Schrägstrich spielt das Akkordsymbol darüber mit");chosen:!root.lookOf("silent");onClicked:root.dress("sound",{on:!!root.lookOf("silent")})}
                 Tool {objectName:"flipButton";sign:"flip";text:qsTr("Spiegeln");hint:qsTr("Kopf auf die andere Seite des Halses");chosen:!!root.selected && root.lookOf("flipped");onClicked:root.dress("flip")}
+                Tool {objectName:"cueButton";sign:"cue";text:qsTr("Stichnoten");hint:qsTr("Kleine Noten, bei Akkorden nur der gewählte Kopf (/stichnoten)");chosen:!!root.selected && root.lookOf("small")===true;onClicked:root.dress("small")}
+                Tool {visible:!!root.selected && !!root.selected.look && root.selected.look.small===true;objectName:"cueSound";text:qsTr("Klingt");hint:qsTr("Stichnoten mitspielen oder nur zeigen (/stichnoten stumm)");chosen:!root.lookOf("silent");onClicked:root.dress("sound",{on:!!root.lookOf("silent")})}
                 Tool {objectName:"hideButton";sign:"hide";text:qsTr("Ausblenden");hint:qsTr("Nur beim Bearbeiten blass sichtbar, klingt weiter (/ausblenden)");chosen:!!root.selected && root.lookOf("hidden");onClicked:root.dress("hide")}
                 Tool {visible:!!root.selected && !!root.selected.look;objectName:"plainButton";sign:"reset";text:qsTr("Zurücksetzen");hint:qsTr("Notenbild wieder automatisch");onClicked:root.dress("reset")}
             }
@@ -11563,6 +11605,20 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 put(row,x-(kin==="Layout" || kin==="Takt und Form" ? 12:4),Math.min(line-42,high-18),-1)
                 return all
             }
+            // Triller, Praller oder Mordent unter dem Zeiger oder über seiner Note.
+            function trillAt(px,py,pos) {
+                const near=n=>{const p=n.split("/");return p[0]==="sign" && root.nearSigns.includes(p[4].split(" ")[0])}
+                const found=partsAt(px,py).find(near)
+                if(found)return found
+                const e=root.eventAt(pos.staff,pos.voice,pos.slot), own=e && e.pitches.length ? (e.signs || []).map(n=>n.split(" ")[0]).find(n=>root.nearSigns.includes(n)):""
+                if(!own)return ""
+                const name=["sign",pos.staff,pos.voice,pos.slot,own].join("/"), box=(velinBridge.part(name).boxes || [])[0]
+                return box && Math.abs((py-pageTop(box.page))/unit-box.box.y-box.box.height/2)<24 ? name:""
+            }
+            function ghostAt(item,name) {
+                const own=(velinBridge.part(name).boxes || [])[0]
+                return own ? [{plan:Draw.plan(item),k:1,x:own.box.x+own.box.width/2+pageLeft(own.page)/unit,y:own.box.y-12+pageTop(own.page)/unit,side:0}]:[]
+            }
             function hit(px,py) { return spotAt(px,py,false) }
             // `far` reicht auch ohne Schreiben weit über die Hilfslinien.
             function spotAt(px,py,far) {
@@ -11742,6 +11798,16 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 if(all.length<2)return ""
                 const [a,b]=all.map(p=>Math.hypot(px-p.x,py-p.y))
                 return Math.min(a,b)>Math.max(11,8*unit) ? "":a<b ? "start":"end"
+            }
+            // Nächster Taktstrich, dort beginnen und enden Klammern.
+            function edgeAt(px,py) {
+                const page=pageOf(px,py), x=(px-pageLeft(page))/unit, row=root.rowNear(page,(py-pageTop(page))/unit)
+                if(row<0)return -1
+                const bars=root.stateData.bars.slice(root.systems[row],root.systems[row+1])
+                const at=bars.findIndex(b=>x<=b.right), bar=bars[at<0 ? bars.length-1:at]
+                if(!bar)return -1
+                const left=at>0 ? bars[at-1].right:bar.origin
+                return x<(left+bar.right)/2 ? bar.start:bar.start+bar.ticks
             }
             // Nächster Einsatz oder Schlag des Instruments, auch das Taktende.
             function slotAt(px,py,line) {

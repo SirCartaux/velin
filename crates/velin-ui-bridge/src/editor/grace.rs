@@ -337,6 +337,7 @@ pub(super) fn read(
         };
         for note in &group.notes {
             let mut heads = Vec::with_capacity(note.heads.len());
+            let mut shows = Vec::new();
             for head in &note.heads {
                 let pitch = show(head.written)?;
                 let (height, alter) = (written_height(pitch), pitch.alteration());
@@ -347,6 +348,9 @@ pub(super) fn read(
                     return Err("Ein Vorschlag liegt außerhalb des darstellbaren Bereichs.".into());
                 }
                 heads.push((middle - height as i8, alter.numerator() as i8));
+                if matches!(head.look.sign, SignLook::Show | SignLook::Bracket) {
+                    shows.push(middle - height as i8);
+                }
             }
             let base = note.base_value.exponent();
             let highs: Vec<_> = heads.iter().map(|h| middle - h.0).collect();
@@ -359,6 +363,7 @@ pub(super) fn read(
                 base: note.base_value.exponent().clamp(-6, 0),
                 slash: group.slashed,
                 heads,
+                shows,
             });
         }
     }

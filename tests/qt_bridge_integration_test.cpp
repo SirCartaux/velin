@@ -186,6 +186,7 @@ class QtBridgeIntegrationTest final : public QObject {
     void turnsSignsOver();
     void drawsItsSigns();
     void stampsEveryPaletteItem();
+    void setsSignsCuesAndEndings();
     void givesStavesRoom();
     void completesThePalettes();
     void picksFarAndCrowdedHeads();
@@ -11471,6 +11472,176 @@ void QtBridgeIntegrationTest::showsWhatADragWillDo() {
         return m.toMap()[QStringLiteral("kind")] == QStringLiteral("dynamic") &&
                m.toMap()[QStringLiteral("slot")].toInt() == 4 * E;
     }));
+}
+/// Vorzeichen von Hand, am Triller, Stichnoten und Klammern mit Griffen.
+void QtBridgeIntegrationTest::setsSignsCuesAndEndings() {
+    Bench bench;
+    const int bar = 8 * E;
+    bench.send({{"op", "create"}, {"count", 6}, {"meter", "4/4"}, {"title", "Zeichen"}});
+    for (int slot = 0; slot < 6 * bar; slot += 2 * E)
+        bench.send({{"op", "insert"}, {"staff", 0}, {"slot", slot}, {"pitch", 5}, {"length", -2}});
+    bench.send({{"op", "form"}, {"kind", "repeat"}, {"first", 0}, {"last", 2}});
+    for (int i = 1; i < 3; ++i)
+        bench.send({{"op", "form"},
+                    {"kind", "volta"},
+                    {"first", i + 1},
+                    {"last", i + 1},
+                    {"numbers", QJsonArray{i}}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->setProperty("preview", false);
+    window->setProperty("reduce", true);
+    const auto choose = [&](int slot) {
+        QMetaObject::invokeMethod(window, "release");
+        window->setProperty("chosenPart", QString());
+        window->setProperty("staff", 0);
+        window->setProperty("slot", slot);
+        window->setProperty("step", 5);
+        window->setProperty("idle", false);
+    };
+    // Wie von Hand: „/“, tippen, Eingabe.
+    const auto say = [&](const QString& text) {
+        QTest::keyClick(window, Qt::Key_Slash);
+        auto* query = window->findChild<QObject*>(QStringLiteral("commandInput"));
+        QTRY_VERIFY(query && query->property("activeFocus").toBool());
+        query->setProperty("text", text);
+        QTest::qWait(60);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTest::qWait(60);
+    };
+    const auto event = [&](int index) {
+        return dataOf(bench)[QStringLiteral("events")].toList().value(index).toMap();
+    };
+    const auto head = [&](int index, const char* name) {
+        const auto look = event(index)[QStringLiteral("look")].toMap();
+        return look[QStringLiteral("heads")].toList().value(0).toMap()[QLatin1StringView(name)];
+    };
+    const auto alter = [&](int index) {
+        return event(index)[QStringLiteral("alterations")].toList().value(0).toInt();
+    };
+    choose(0);
+    say(QStringLiteral("kreuz"));
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(alter(0), 1);
+    QCOMPARE(head(0, "sign").toString(), QStringLiteral("show"));
+    // Nochmals gilt wieder, was der Satz verlangt. Der Ton bleibt.
+    say(QStringLiteral("kreuz"));
+    QCOMPARE(alter(0), 1);
+    QCOMPARE(head(0, "sign").toString(), QString());
+    // Auch ein Auflösungszeichen, das niemand braucht, erscheint.
+    choose(bar);
+    say(QStringLiteral("auflösung"));
+    QCOMPARE(alter(4), 0);
+    QCOMPARE(head(4, "sign").toString(), QStringLiteral("show"));
+    choose(2 * E);
+    say(QStringLiteral("b"));
+    QCOMPARE(alter(1), -1);
+
+    // Am gewählten Triller gilt das Vorzeichen der Nebennote.
+    const auto signs = [&](int index) {
+        return event(index)[QStringLiteral("signs")].toStringList();
+    };
+    choose(4 * E);
+    say(QStringLiteral("triller"));
+    QCOMPARE(signs(2), QStringList{"trill"});
+    window->setProperty("chosenPart", QStringLiteral("sign/0/0/%1/trill").arg(4 * E));
+    say(QStringLiteral("kreuz"));
+    QCOMPARE(window->property("warning").toString(), QString());
+    const auto sharp = signs(2).value(0);
+    QVERIFY2(sharp.startsWith(QStringLiteral("trill ")), qPrintable(signs(2).join('|')));
+    QCOMPARE(alter(2), 0);
+    say(QStringLiteral("kreuz"));
+    QCOMPARE(signs(2), QStringList{"trill"});
+    bench.shoot("signs");
+    // Aus der Palette auf den Triller gezogen.
+    window->setProperty("chosenPart", QString());
+    window->setProperty("palettesOpen", true);
+    window->setProperty("foldedPalettes", QStringList{"Schlüssel", "Tonarten", "Taktarten"});
+    QTest::qWait(300);
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    const auto spotOfPart = [&](const QString& name) {
+        QVariantMap own;
+        QMetaObject::invokeMethod(&bench.bridge, "part", Q_RETURN_ARG(QVariantMap, own),
+                                  Q_ARG(QString, name));
+        const auto box = own["boxes"].toList().value(0).toMap()["box"].toRectF();
+        return sheet->mapToScene(box.center() * sheet->property("unit").toReal()).toPoint();
+    };
+    const auto trill = spotOfPart(QStringLiteral("sign/0/0/%1/trill").arg(4 * E));
+    const auto drop = [&](const QString& tool, QPoint to, const QString& picture) {
+        auto* own = bench.item(tool);
+        QVERIFY(own);
+        carry(bench, own->mapToScene({own->width() / 2, own->height() / 2}).toPoint(), to);
+        QVERIFY(bench.item(QStringLiteral("stampGhost")));
+        bench.shoot(picture);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, to);
+        QTest::qWait(60);
+    };
+    drop(QStringLiteral("stamp-Vorzeichen-Kreuz ♯"), trill, "trill-ghost");
+    QCOMPARE(window->property("warning").toString(), QString());
+    QCOMPARE(signs(2), QStringList{sharp});
+    // Auf die Note gezogen steht es davor.
+    QVariant x;
+    QVariant y;
+    QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, 6 * E));
+    QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, 6 * E),
+                              Q_ARG(QVariant, 0));
+    const auto unit = sheet->property("unit").toReal();
+    drop(QStringLiteral("stamp-Vorzeichen-Be ♭"),
+         sheet->mapToScene({(x.toDouble() + 5) * unit, y.toDouble() * unit}).toPoint(),
+         "note-ghost");
+    QCOMPARE(alter(3), -1);
+    QCOMPARE(head(3, "sign").toString(), QStringLiteral("show"));
+
+    // Stichnoten über „/“ und in den Eigenschaften.
+    window->setProperty("palettesOpen", false);
+    window->setProperty("propertiesOpen", true);
+    choose(bar);
+    say(QStringLiteral("stichnoten"));
+    QVERIFY(event(4)[QStringLiteral("look")].toMap()[QStringLiteral("small")].toBool());
+    QTest::qWait(300);
+    QVERIFY(bench.item(QStringLiteral("cueSound")));
+    say(QStringLiteral("stichnoten stumm"));
+    QVERIFY(event(4)[QStringLiteral("look")].toMap()[QStringLiteral("silent")].toBool());
+    bench.shoot("cue");
+    window->setProperty("propertiesOpen", false);
+    QTest::qWait(300);
+
+    // Die Enden der Klammern rasten beim Ziehen am Taktstrich ein.
+    const auto spans = [&] {
+        QStringList all;
+        for (const auto& item : dataOf(bench)[QStringLiteral("marks")].toList())
+            if (const auto m = item.toMap(); m["kind"] == QStringLiteral("volta"))
+                all << QStringLiteral("%1%2-%3")
+                           .arg(m["value"].toString())
+                           .arg(m["slot"].toInt() / bar)
+                           .arg(m["end"].toInt() / bar);
+        all.sort();
+        return all.join(' ');
+    };
+    QCOMPARE(spans(), QStringLiteral("1.2-3 2.3-4"));
+    for (const auto& item : dataOf(bench)[QStringLiteral("marks")].toList())
+        if (item.toMap()["value"] == QStringLiteral("2."))
+            window->setProperty("chosenPart",
+                                QStringLiteral("mark/") + item.toMap()["id"].toString());
+    QTest::qWait(200);
+    const auto wall = [&](int i) {
+        const auto right = dataOf(bench)[QStringLiteral("bars")].toList().at(i).toMap()["right"];
+        return spotOf(bench, right.toDouble(), 0).x();
+    };
+    auto* tip = bench.item(QStringLiteral("wedgeTip1"));
+    QVERIFY(tip);
+    const auto from = tip->mapToScene({5, 5}).toPoint();
+    carry(bench, from, {wall(4) - 12, from.y()});
+    bench.shoot("ending");
+    QCOMPARE(spans(), QStringLiteral("1.2-3 2.3-5"));
+    QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, {wall(4) - 12, from.y()});
+    QTest::qWait(60);
+    QTest::keyClick(window, Qt::Key_Right, Qt::AltModifier);
+    QCOMPARE(spans(), QStringLiteral("1.2-3 2.3-6"));
+    bench.send({{"op", "undo"}});
+    bench.send({{"op", "undo"}});
+    refresh(bench);
+    QCOMPARE(spans(), QStringLiteral("1.2-3 2.3-4"));
 }
 void QtBridgeIntegrationTest::completesThePalettes() {
     Bench bench;

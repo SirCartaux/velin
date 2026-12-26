@@ -500,6 +500,7 @@ impl Editor {
                 | Request::Dynamic(_)
                 | Request::Gradual(_)
                 | Request::Ends(_)
+                | Request::Volta(_)
         );
         if !drags {
             return Err("Diese Änderung lässt sich nicht ziehen.".into());

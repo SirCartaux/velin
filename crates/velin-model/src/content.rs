@@ -117,6 +117,7 @@ impl NoteHead {
                 sign: crate::SignLook::Auto,
                 color: None,
                 flipped: false,
+                small: false,
             },
             creation_order,
         }

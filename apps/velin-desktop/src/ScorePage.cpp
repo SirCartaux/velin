@@ -1015,13 +1015,20 @@ void ScorePage::drawSystem(QPainterPath& lines, int row) {
         add(QStringLiteral("number/") + bar[QStringLiteral("id")].toString(), number);
     }
 }
-void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y) {
+qreal ScorePage::sizeOf(const QJsonArray& glyph) {
+    const auto last = glyph.last();
+    return glyph.size() > 3 && last.isDouble() ? last.toDouble() : 1;
+}
+void ScorePage::appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y,
+                            qreal size) {
     if (!m_glyphs.contains(glyph)) {
         QPainterPath outline;
         outline.addText(0, 0, font(QStringLiteral("Bravura"), 36), glyph);
         m_glyphs.insert(glyph, QTransform::fromScale(sp / 9., sp / 9.).map(outline));
     }
-    path.addPath(m_glyphs.value(glyph).translated(x, y));
+    const auto& outline = m_glyphs[glyph];
+    path.addPath(size == 1 ? outline.translated(x, y)
+                           : QTransform(size, 0, 0, size, x, y).map(outline));
 }
 /// Bundzahl einer Tabulatur ab dem Ursprung ihres Takts.
 QPainterPath ScorePage::number(const QString& word, QPointF at) {
@@ -1053,7 +1060,8 @@ QPainterPath ScorePage::inkOf(const QJsonObject& bar, qreal x, const QSet<int>& 
                 draw(all.at(i).toArray());
     };
     each("glyphs", 0, [&](const QJsonArray& g) {
-        appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp, g.at(2).toDouble() * sp);
+        appendGlyph(path, g.at(0).toString(), x + g.at(1).toDouble() * sp, g.at(2).toDouble() * sp,
+                    sizeOf(g));
     });
     each("numbers", 3,
          [&](const QJsonArray& g) { path.addPath(number(g.at(0).toString(), spotOf(g, {x, 0}))); });
@@ -1097,7 +1105,7 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
         QPainterPath head;
         head.setFillRule(Qt::WindingFill);
         appendGlyph(head, g.at(0).toString(), x + g.at(1).toDouble() * sp,
-                    y + g.at(2).toDouble() * sp);
+                    y + g.at(2).toDouble() * sp, sizeOf(g));
         own.tints.append({head, QColor(rgb.at(0).toInt(), rgb.at(1).toInt(), rgb.at(2).toInt())});
     }
     const auto ghost = bar[QStringLiteral("ghost")].toObject();
@@ -1105,7 +1113,7 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
     for (const auto& item : ghost[QStringLiteral("glyphs")].toArray()) {
         const auto g = item.toArray();
         appendGlyph(own.ghost, g.at(0).toString(), x + g.at(1).toDouble() * sp,
-                    y + g.at(2).toDouble() * sp);
+                    y + g.at(2).toDouble() * sp, sizeOf(g));
     }
     for (const auto& item : ghost[QStringLiteral("lines")].toArray()) {
         const auto l = item.toArray();
@@ -1117,7 +1125,7 @@ void ScorePage::drawPlan(qsizetype i, const QJsonObject& bar) {
         const auto g = glyphs.at(s.at(3).toInteger()).toArray();
         QPainterPath sign;
         appendGlyph(sign, g.at(0).toString(), x + g.at(1).toDouble() * sp,
-                    y + g.at(2).toDouble() * sp);
+                    y + g.at(2).toDouble() * sp, sizeOf(g));
         own.signs.append(
             {s.at(0).toInt(), QString::number(s.at(1).toInt()), s.at(2).toString(), sign});
     }
@@ -1659,7 +1667,7 @@ QVariantMap ScorePage::headAt(int page, QPointF at, qreal reach) {
                     if (std::abs(place.x() - at.x()) > 40 || std::abs(place.y() - at.y()) > 30)
                         continue;
                     QPainterPath head;
-                    appendGlyph(head, g.at(0).toString(), place.x(), place.y());
+                    appendGlyph(head, g.at(0).toString(), place.x(), place.y(), sizeOf(g));
                     const auto box = head.boundingRect();
                     if (!box.adjusted(-reach, -reach, reach, reach).contains(at))
                         continue;
@@ -1748,7 +1756,7 @@ QVariantMap ScorePage::within(int page, QRectF area) {
                                             plan[QStringLiteral("numbers")].toArray()};
                 const auto box = [&](const QJsonArray& g, qreal scale) {
                     QPainterPath path;
-                    appendGlyph(path, g.at(0).toString(), 0, 0);
+                    appendGlyph(path, g.at(0).toString(), 0, 0, sizeOf(g));
                     const QTransform place(scale, 0, 0, scale, from.x() + g.at(1).toDouble() * sp,
                                            from.y() + g.at(2).toDouble() * sp);
                     return place.mapRect(path.boundingRect());
@@ -2018,7 +2026,7 @@ void ScorePage::outline(QPainterPath& path, const QJsonObject& plan, const Choic
                    g.at(4).toDouble() * sp);
         else
             appendGlyph(path, g.at(0).toString(), from.x() + g.at(1).toDouble() * sp,
-                        from.y() + g.at(2).toDouble() * sp);
+                        from.y() + g.at(2).toDouble() * sp, sizeOf(g));
     }
 }
 void ScorePage::setAppearance(const QString& name, const QString& author, bool dark) {

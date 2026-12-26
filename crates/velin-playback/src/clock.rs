@@ -123,12 +123,19 @@ impl Timing {
                 slope = 0.;
             }
             let change = self.tempo.get(&at);
+            let settled = !drifted;
             if change.is_some() {
                 slope = 0.;
                 drifted = false;
             }
             match change {
-                Some(Tempo::Bpm(n)) => bpm = *n,
+                Some(Tempo::Bpm(n)) => {
+                    bpm = *n;
+                    // Ohne Verlauf davor führt „a tempo“ hierher zurück.
+                    if settled {
+                        prior = bpm;
+                    }
+                }
                 Some(Tempo::Restore) => bpm = prior,
                 Some(Tempo::Scale(by)) => bpm = (bpm * by).clamp(1., 1000.),
                 Some(Tempo::Primo) => bpm = opening,
@@ -299,6 +306,11 @@ mod tests {
         timing.tempo.insert(14 * E, Tempo::Restore);
         let clock = timing.map(1.).unwrap();
         assert_eq!(clock.start(16 * E) - clock.start(14 * E), 24_000);
+        // Ohne Verlauf davor bleibt „a tempo“ beim zuletzt genannten Tempo.
+        let mut plain = Timing::new(&[0, 8 * E, 16 * E]);
+        plain.tempo.insert(0, Tempo::Bpm(60.));
+        plain.tempo.insert(8 * E, Tempo::Restore);
+        assert_eq!(plain.map(1.).unwrap().start(16 * E), 2 * 192_000);
         // Ein schnelleres Tempo danach zieht kein Ritardando nach oben.
         timing.tempo.insert(12 * E, Tempo::Bpm(160.));
         assert_eq!(timing.map(1.).unwrap().pace(4 * E, 12 * E), (120., 90.));

@@ -24,6 +24,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | M | Übemarke am Taktanfang setzen oder entfernen, Buchstaben ordnen sich selbst |
 | `/akkorde hören`, `/akkorde stumm`, `/akkorde ausschreiben` | Akkordsymbole als Begleitung oder als Noten |
 | `/wiederholung`, `/wiederholung 3`, `/klammer 1 3` | Gewählte Takte wiederholen oder als Klammer für Durchläufe setzen, auch im Menü „Takte“ |
+| Klammer anklicken und ein Ende ziehen, ⌥← und ⌥→ | Macht sie länger oder kürzer. Sie rastet am Taktstrich ein, das Wiederholungszeichen und die nächste Klammer gehen mit. |
 | `/pause teilen` | Mehrtaktpause im Auszug vor dem gewählten Takt teilen oder wieder verbinden, ein Doppelklick zeigt ihre Takte. Texte, Textlinien, Dynamik und Gabeln an leeren Takten trennen sie nicht. Der Balken reicht bis an den Taktrand. |
 | `/mischer` | Pegel, Panorama, Stumm und Solo je Instrument, Metronom und Summe, Doppelklick setzt einen Regler zurück |
 | `/schlüssel bass`, `/schlüssel alt`, `/schlüssel violin 8 tiefer` | Schlüssel der Zeile ab dem gewählten Takt, auch im Menü „Takte“ |
@@ -35,6 +36,9 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Punkt | Werte von der Ganzen bis zur Zweiunddreißigstel punktieren oder den Punkt entfernen |
 | Taktart in der Werkzeugleiste oder / | Zum Beispiel `7/8 2+2+3` eingeben, Geltungsbereich prüfen und übernehmen. Die Taktzahl bleibt erhalten. Zu lange Noten werden vorab gemeldet. |
 | − / = / + | Erniedrigen, auflösen oder erhöhen |
+| `/kreuz`, `/b`, `/auflösung`, `/doppelkreuz`, `/bb`, Palette „Vorzeichen“ | Setzt das Vorzeichen vor die gewählte Note, auch wo es sich von selbst versteht. Noch einmal steht es nur, wo es nötig ist. |
+| Triller, Praller oder Mordent wählen, dann `/kreuz` oder `/b`, oder das Zeichen aus der Palette darauf ziehen | Das Vorzeichen steht über der Verzierung und gilt der Nebennote, auch beim Abspielen. |
+| `/stichnoten`, „Stichnoten“ in den Eigenschaften | Kleine Noten, auch für einen Bereich samt seinen Pausen oder für einen einzelnen Kopf im Akkord. „Klingt“ oder `/stichnoten stumm` nimmt sie aus der Wiedergabe. |
 | Esc, dann Notenkopf anklicken | Auswählen und unter Eigenschaften Tonhöhe oder Dauer ändern |
 | ↑ / ↓ | Gewählte Note oder Auswahl um einen Halbton verschieben und hören, beim Schreiben sofort die zuletzt gesetzte Note. Ohne Note die Zeile wechseln. |
 | ⌘↑ / ⌘↓ | Gewählte Noten eine Oktave höher oder tiefer |

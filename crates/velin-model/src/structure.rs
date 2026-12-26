@@ -467,6 +467,9 @@ pub struct InstrumentChange {
     pub playing_range: Option<PlayingRange>,
     /// Klang des vorangehenden Instruments beim Ende erhalten.
     pub preserve_sound: bool,
+    /// Eigene Beschriftung wie „Solo“, sonst der Name des Instruments.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 impl InstrumentChange {
@@ -481,6 +484,7 @@ impl InstrumentChange {
             transposition: Transposition::IDENTITY,
             playing_range: None,
             preserve_sound: true,
+            label: None,
         }
     }
 

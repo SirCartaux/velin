@@ -781,6 +781,10 @@ fn form(marks: &mut [Value], sheet: &mut Sheet<'_>) {
         let (last, _, right) = sheet.walls(end - 1);
         let text = mark["value"].as_str().unwrap_or("").to_owned();
         let mut strokes = Vec::new();
+        mark["edges"] = json!([
+            [first, left + 2., lines[&first] - 16.],
+            [last, right - 2., lines[&last] - 16.]
+        ]);
         for row in first..=last {
             let (start, stop) = sheet.edges(row);
             let from = if row == first {

@@ -347,6 +347,7 @@ mod tests {
             json!({"op":"again","staff":0,"slot":5*4*Q,"bars":1}),
             json!({"op":"look","staff":0,"slot":0,"action":"sign","sign":"bracket"}),
             json!({"op":"look","staff":1,"slot":7*Q,"action":"color","color":"#c03020"}),
+            json!({"op":"look","staff":1,"slot":7*Q,"action":"small"}),
             json!({"op":"look","staff":1,"slot":8*Q+E,"last":8*Q+E,"action":"staff","to":1}),
             json!({"op":"pickup","text":"1/4"}),
         ] {

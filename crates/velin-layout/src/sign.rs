@@ -153,7 +153,7 @@ pub(super) fn draw(plan: &mut Plan, entry: &Entry, dx: f64, extent: &mut Extent,
         1 => 1.2,
         0 | 2 => 0.844,
         _ => 0.59,
-    };
+    } * entry.size();
     let middle = onset + dx + half;
     let up = extent.up.unwrap_or(false);
     // Einstimmig gegenüber dem Hals, mehrstimmig auf der Halsseite.

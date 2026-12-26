@@ -152,7 +152,9 @@ type Sign = (i64, u8, String);
 /// Takte einer Stimme mit ihren Verbindungen.
 struct Part<'a> {
     staves: usize,
+    /// Transposition des gerade gelesenen Takts und die aller Takte.
     by: (i64, i64),
+    ways: Vec<(i64, i64)>,
     keys: HashMap<String, u8>,
     /// Zeichen zwischen den Noten je Zeile und Takt.
     between: BTreeMap<(usize, usize), Vec<Sign>>,
@@ -184,16 +186,21 @@ impl<'a> Part<'a> {
         });
         let (names, keys): (Vec<_>, Vec<_>) = keys.unzip();
         let keys = names.into_iter().zip(tasks(&keys));
-        let by = attributes().find_map(|a| a.child("transpose"));
-        let by = by.map_or((0, 0), |t| {
-            let octave = 7 * number(t, "octave-change");
-            let steps = number(t, "diatonic") + octave;
-            (steps, number(t, "chromatic") + octave / 7 * 12)
+        let mut by = (0, 0);
+        let ways = node.all("measure").map(|m| {
+            if let Some(t) = m.all("attributes").find_map(|a| a.child("transpose")) {
+                let octave = 7 * number(t, "octave-change");
+                let steps = number(t, "diatonic") + octave;
+                by = (steps, number(t, "chromatic") + octave / 7 * 12);
+            }
+            by
         });
+        let ways: Vec<_> = ways.collect();
         let count = lengths.len();
         let mut part = Self {
             staves: attributes().find_map(|a| a.number("staves")).unwrap_or(1),
-            by,
+            by: (0, 0),
+            ways,
             keys: keys.collect(),
             between: BTreeMap::new(),
             lines: Vec::new(),
@@ -206,6 +213,7 @@ impl<'a> Part<'a> {
         let mut names: HashMap<String, (usize, usize)> = HashMap::new();
         let mut signs: HashMap<usize, (usize, usize)> = HashMap::new();
         for (bar, measure) in node.all("measure").enumerate() {
+            part.by = part.ways[bar];
             for style in measure
                 .all("attributes")
                 .flat_map(|a| a.all("measure-style"))
@@ -396,6 +404,10 @@ impl<'a> Part<'a> {
             .iter()
             .any(|n| has(n).is_some())
         {
+            return;
+        }
+        // Den Wechsel schreibt `export` mit seinem Instrument.
+        if sound.is_some_and(|s| s.child("instrument-change").is_some()) {
             return;
         }
         let mut started = false;
@@ -781,6 +793,12 @@ impl Writer<'_> {
             0 => String::new(),
             n => format!("<dots>{n}</dots>"),
         };
+        // Sind alle Köpfe klein, ist es der ganze Akkord.
+        let cue = |n: &Node| n.child("type").and_then(|t| t.attribute("size")) == Some("cue");
+        let small = own.iter().all(|n| cue(n));
+        if small {
+            text += "<small>1</small>";
+        }
         if first.child("rest").is_some() {
             let meter = reduced(hit.ticks);
             text += &match kind
@@ -851,7 +869,11 @@ impl Writer<'_> {
             _ => {}
         }
         for note in own {
-            text += &self.note(lane, (bar as i64, hit.at), note, ties);
+            let own = self.note(lane, (bar as i64, hit.at), note, ties);
+            text += &match cue(note) && !small {
+                true => own.replacen("</Note>", "<small>1</small></Note>", 1),
+                false => own,
+            };
         }
         if let Some(own) = notations().find_map(|n| n.child("arpeggiate")) {
             let way = match own.attribute("direction") {
@@ -913,6 +935,28 @@ impl Writer<'_> {
         ties: (Option<Place>, Place),
     ) -> String {
         let mut text = String::new();
+        if let Some(own) = note
+            .child("accidental")
+            .filter(|a| a.attribute("cautionary") == Some("yes"))
+        {
+            let name = match own.text() {
+                "flat" => "Flat",
+                "sharp" => "Sharp",
+                "double-sharp" => "DoubleSharp",
+                "flat-flat" => "DoubleFlat",
+                _ => "Natural",
+            };
+            let round = match own.attribute("parentheses") {
+                Some("yes") => "<bracket>1</bracket>",
+                _ => "",
+            };
+            text += &format!(
+                "<Accidental><role>1</role>{round}<subtype>accidental{name}</subtype></Accidental>"
+            );
+        }
+        if note.child("cue").is_some() {
+            text += "<play>0</play>";
+        }
         let technical = || note.all("notations").flat_map(|n| n.all("technical"));
         for own in technical().flat_map(|t| &t.children) {
             let style = match &*own.name {
@@ -961,7 +1005,8 @@ impl Writer<'_> {
             let tpc = [14, 21, 16, 11, 18, 13, 20, 15, 22, 17, 12, 19][key as usize % 12];
             text += &format!("<pitch>{key}</pitch><tpc>{tpc}</tpc>");
         } else if let Some((written, midi)) = height(note) {
-            let (steps, half) = self.part.by;
+            let by_bar = self.part.ways[at.0 as usize];
+            let (steps, half) = by_bar;
             let shown = number(note, "staff").max(1) as usize - 1;
             let staff = if self.part.staves > 1 { shown } else { lane.0 };
             // Unter einer Oktavlinie steht der Ton ohne ihre Verschiebung.
@@ -980,7 +1025,7 @@ impl Writer<'_> {
             });
             let sound = written + 7 * half - 12 * steps;
             text += &format!("<pitch>{}</pitch><tpc>{sound}</tpc>", midi + half - by);
-            if self.part.by != (0, 0) {
+            if by_bar != (0, 0) {
                 text += &format!("<tpc2>{written}</tpc2>");
             }
         }
@@ -1227,6 +1272,21 @@ pub(in crate::editor) fn export(document: &Document) -> Result<Written> {
             part.lines.extend(voltas(node, &full));
         }
         parts += &instrument(own, index, &part, first);
+        for change in &own.change_lane {
+            let bar = grid.locate(grid.position(change.start)?)?.0;
+            let new = velin_instruments::profile(&change.profile_id);
+            let (long, short) = new.map_or(("", ""), |p| (p.name, p.short));
+            let way = part.ways[bar];
+            let text = change.label.as_deref().unwrap_or(long);
+            let text = format!(
+                "<InstrumentChange>{}{}</Instrument><init>1</init><text>{}</text>\
+                </InstrumentChange>",
+                played(&change.profile_id, (long, short), way),
+                channel(&change.profile_id),
+                escape(text)
+            );
+            part.put(0, bar, 0, 3, text);
+        }
         let writer = Writer {
             slurs: pairs(&part, "slur", "Slur"),
             glides: vec![
@@ -1336,6 +1396,29 @@ pub(in crate::editor) fn export(document: &Document) -> Result<Written> {
         layout.locks
     );
     Ok((text, pictures))
+}
+/// Anfang eines Instruments mit Namen und Transposition.
+fn played(id: &str, (long, short): (&str, &str), way: (i64, i64)) -> String {
+    let track = velin_instruments::profile(id).map_or("", |p| p.name);
+    let mut out = format!(
+        "<Instrument id=\"{}\"><longName>{}</longName><shortName>{}</shortName>\
+        <trackName>{}</trackName>",
+        escape(id),
+        escape(long),
+        escape(short),
+        escape(track)
+    );
+    if way != (0, 0) {
+        out += &format!(
+            "<transposeDiatonic>{}</transposeDiatonic><transposeChromatic>{}</transposeChromatic>",
+            way.0, way.1
+        );
+    }
+    out
+}
+fn channel(id: &str) -> String {
+    let program = velin_instruments::program(id);
+    format!("<Channel><program value=\"{program}\"/></Channel>")
 }
 /// Klammern vom ersten bis hinter den letzten Takt.
 fn voltas(part: &Node, lengths: &[i64]) -> Vec<Line> {
@@ -1510,20 +1593,10 @@ fn instrument(
         let id = first + staff + 1;
         out += &format!("<Staff id=\"{id}\">{kind}{lines}</StaffType>{brace}</Staff>");
     }
-    let (long, short) = (escape(&own.long_name), escape(&own.short_name));
-    let track = velin_instruments::profile(&own.profile_id).map_or("", |p| p.name);
-    out += &format!(
-        "<trackName>{long}</trackName><Instrument id=\"{}\"><longName>{long}</longName>\
-        <shortName>{short}</shortName><trackName>{}</trackName>",
-        escape(&own.profile_id.to_string()),
-        escape(track)
-    );
-    if part.by != (0, 0) {
-        out += &format!(
-            "<transposeDiatonic>{}</transposeDiatonic><transposeChromatic>{}</transposeChromatic>",
-            part.by.0, part.by.1
-        );
-    }
+    let long = escape(&own.long_name);
+    let way = part.ways.first().copied().unwrap_or_default();
+    out += &format!("<trackName>{long}</trackName>");
+    out += &played(&own.profile_id, (&own.long_name, &own.short_name), way);
     if let Some(kit) = &own.kit {
         out += "<useDrumset>1</useDrumset>";
         let keys: Vec<u8> = kit.strokes.iter().map(|s| s.key).collect();
@@ -1551,10 +1624,7 @@ fn instrument(
         }
         out += "<clef>PERC</clef><Channel><controller ctrl=\"0\" value=\"1\"/><program value=\"0\"/></Channel>";
     } else {
-        out += &format!(
-            "<Channel><program value=\"{}\"/></Channel>",
-            velin_instruments::program(&own.profile_id)
-        );
+        out += &channel(&own.profile_id);
     }
     out + "</Instrument></Part>"
 }

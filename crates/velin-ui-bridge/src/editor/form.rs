@@ -423,6 +423,97 @@ pub(super) fn change(session: &mut DocumentSession, wanted: &Change) -> Result<(
     }
     Ok(())
 }
+/// Ein gezogenes Ende einer Klammer. Es rastet am nächsten Taktstrich ein.
+#[derive(Deserialize)]
+pub(super) struct Stretch {
+    id: String,
+    start: Option<usize>,
+    end: Option<usize>,
+    /// So viele Takte weiter rechts endet sie.
+    #[serde(default)]
+    bars: isize,
+}
+/// Zieht eine Klammer länger oder kürzer. Was am selben Taktstrich beginnt
+/// oder endet, geht mit: das Wiederholungszeichen und die nächste Klammer.
+pub(super) fn stretch(session: &mut DocumentSession, wish: &Stretch) -> Result<()> {
+    const SHORT: &str = "Eine Klammer umfasst mindestens einen Takt.";
+    let score = &session.document().scores[0];
+    let grid = TickGrid::new(score)?;
+    let count = score.measures.len();
+    let mut known = entries(score, &grid);
+    let at = known
+        .iter()
+        .position(|e| e.link.kind == FormLinkKind::Volta && e.link.id().to_string() == wish.id);
+    let at = at.ok_or("Diese Klammer gibt es nicht mehr.")?;
+    let near = |slot: usize| {
+        let bounds = grid.bounds().iter().enumerate();
+        bounds.min_by_key(|b| b.1.abs_diff(slot)).map_or(0, |b| b.0)
+    };
+    let (from, to) = (known[at].from, known[at].to);
+    let (old, new) = match (wish.start, wish.end) {
+        (Some(slot), _) => (from, near(slot)),
+        (_, Some(slot)) => (to, near(slot)),
+        _ => (to, to.saturating_add_signed(wish.bars).min(count)),
+    };
+    if old == new {
+        return Ok(());
+    }
+    if (old == from && new >= to) || (old == to && new <= from) {
+        return Err(SHORT.into());
+    }
+    let block = known[at].link.target;
+    let own = |e: &Entry| {
+        let volta = e.link.kind == FormLinkKind::Volta && e.link.target == block;
+        block.is_some() && (volta || Some(e.link.id()) == block)
+    };
+    // Die Klammern dahinter weichen aus, statt zu verschwinden.
+    let mut edge = new;
+    let mut order: Vec<_> = (0..known.len()).filter(|&i| own(&known[i])).collect();
+    order.sort_by_key(|&i| known[i].from);
+    if order.is_empty() {
+        order.push(at);
+    }
+    for i in order {
+        let own = &mut known[i];
+        let long = own.to - own.from;
+        if own.from == old && (i == at || own.link.kind == FormLinkKind::Volta) {
+            own.from = new;
+        } else if i != at && own.link.kind == FormLinkKind::Volta && old < new && own.from >= old {
+            own.from = own.from.max(edge);
+        }
+        if own.to == old && (i != at || old == to) {
+            own.to = new;
+        } else if own.to <= own.from && i != at && old < new {
+            own.to = own.from + long;
+        }
+        if own.from >= own.to {
+            return Err(SHORT.into());
+        }
+        if own.to > count {
+            return Err("Hier endet das Stück.".into());
+        }
+        if own.link.kind == FormLinkKind::Volta && own.from >= old.min(new) {
+            edge = edge.max(own.to);
+        }
+    }
+    let mut links = score.form_links.clone();
+    for own in &known {
+        let link = links.iter_mut().find(|l| l.id() == own.link.id());
+        if let Some(link) = link.filter(|l| l.end.is_some()) {
+            link.start = start(&grid, own.from)?;
+            link.end = Some(start(&grid, own.to)?);
+        }
+    }
+    let mut probe = score.clone();
+    probe.form_links.clone_from(&links);
+    if let Err(problem) = Form::read(&probe, &grid) {
+        return Err(problem.text.into());
+    }
+    if links != score.form_links {
+        session.execute(Box::new(SetFormCommand::new(score.id(), links)))?;
+    }
+    Ok(())
+}
 /// Formzeichen ohne den Takt `bar`, bevor dieser entfernt wird.
 pub(super) fn without(score: &Score, bar: usize) -> Result<Option<Box<dyn EditCommand>>> {
     if score.form_links.is_empty() {
@@ -613,6 +704,54 @@ pub(super) fn problem(score: &Score) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Beide Enden einer Klammer lassen sich ziehen, die nächste weicht aus.
+    #[test]
+    fn endings_are_dragged_from_bar_to_bar() {
+        let mut e = piece(9);
+        let state = set(&mut e, "repeat", 1, 3, json!({}));
+        assert!(state["marks"].as_array().unwrap().is_empty());
+        set(&mut e, "volta", 3, 3, json!({"numbers":[1]}));
+        let state = set(&mut e, "volta", 4, 4, json!({"numbers":[2]}));
+        let spans = |state: &Value| -> Vec<(usize, usize)> {
+            let marks = state["marks"].as_array().unwrap().iter();
+            let own = marks.filter(|m| m["kind"] == "volta");
+            let bar = |v: &Value| v.as_u64().unwrap() as usize / BAR;
+            let mut all: Vec<_> = own.map(|m| (bar(&m["slot"]), bar(&m["end"]))).collect();
+            all.sort_unstable();
+            all
+        };
+        let marks = state["marks"].as_array().unwrap();
+        let id = |value: &str| {
+            let own = marks.iter().find(|m| m["value"] == value).unwrap();
+            assert_eq!(own["edges"].as_array().unwrap().len(), 2);
+            own["id"].clone()
+        };
+        let (one, two) = (id("1."), id("2."));
+        let pull = |e: &mut Editor, id: &Value, side: &str, to: usize| {
+            ok(e, json!({"op":"volta","id":id,side:to}))
+        };
+        // Ein Drittel neben dem Strich zählt noch zu ihm.
+        let state = pull(&mut e, &one, "end", 5 * BAR + BAR / 3);
+        assert_eq!(spans(&state), [(2, 5), (5, 6)]);
+        assert_eq!(state["bars"][4]["close"], true);
+        assert_eq!(state["bars"][2]["close"], false);
+        let state = pull(&mut e, &two, "end", 8 * BAR);
+        assert_eq!(spans(&state), [(2, 5), (5, 8)]);
+        // Der gemeinsame Strich gehört beiden.
+        let state = pull(&mut e, &two, "start", 4 * BAR);
+        assert_eq!(spans(&state), [(2, 4), (4, 8)]);
+        assert_eq!(state["bars"][3]["close"], true);
+        let state = pull(&mut e, &one, "start", BAR);
+        assert_eq!(spans(&state), [(1, 4), (4, 8)]);
+        let state = ok(&mut e, json!({"op":"volta","id":two,"bars":-1}));
+        assert_eq!(spans(&state), [(1, 4), (4, 7)]);
+        for (id, side, to) in [(&one, "end", BAR), (&two, "start", 8 * BAR)] {
+            let reply = ask(&mut e, json!({"op":"volta","id":id,side:to}));
+            assert!(reply["error"].is_string());
+        }
+        let state = ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(spans(&state), [(1, 4), (4, 8)]);
+    }
     /// Ein Hundertzweiundneunzigstel als Maß der Beispiele.
     const U: usize = TickGrid::WHOLE / 192;
     const BAR: usize = TickGrid::WHOLE;

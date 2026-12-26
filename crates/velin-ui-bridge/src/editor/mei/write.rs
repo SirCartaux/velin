@@ -114,6 +114,14 @@ fn number(node: &Node) -> &str {
     node.attribute("number").unwrap_or("1")
 }
 /// Vorzeichen in MEI zu einer Änderung in Halbtönen.
+/// Angabe für eine Stichnote.
+fn small(node: &Node) -> &'static str {
+    let size = node.child("type").and_then(|t| t.attribute("size"));
+    match size == Some("cue") {
+        true => " cue=\"true\"",
+        false => "",
+    }
+}
 fn accidental(alter: i32, sounding: bool) -> &'static str {
     match alter {
         -2 => "ff",
@@ -1024,11 +1032,12 @@ impl Layer<'_, '_> {
             .map(|s| format!(" staff=\"{s}\""))
             .unwrap_or_default();
         if let Some(rest) = node.child("rest") {
+            let small = small(node);
             let hidden = node.attribute("print-object") == Some("no");
             out.line(&match (rest.attribute("measure"), hidden) {
                 (Some("yes"), _) => format!("<mRest xml:id=\"{id}\"/>"),
                 (_, true) => format!("<space xml:id=\"{id}\"{long}/>"),
-                _ => format!("<rest xml:id=\"{id}\"{long}{staff}/>"),
+                _ => format!("<rest xml:id=\"{id}\"{long}{staff}{small}/>"),
             });
             return Ok(());
         }
@@ -1145,7 +1154,8 @@ impl Layer<'_, '_> {
         if event.notes.len() == 1 {
             self.sung(&mut inner, node)?;
         }
-        let tag = format!("note {open} pname=\"{name}\"{octave}{color}");
+        let small = small(node);
+        let tag = format!("note {open} pname=\"{name}\"{octave}{color}{small}");
         let inner = inner.text();
         if inner.is_empty() {
             out.line(&format!("<{tag}/>"));

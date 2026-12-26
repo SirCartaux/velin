@@ -93,6 +93,8 @@ struct Event<'a> {
     split: bool,
     staff: Option<usize>,
     stem: Option<String>,
+    /// Klein geschrieben.
+    cue: bool,
     strokes: Option<String>,
     pair: Option<(usize, bool)>,
     notations: Vec<String>,
@@ -823,6 +825,7 @@ impl<'a> Reader<'a> {
             self.staves.iter().position(|o| o.0 == first)
         });
         own.stem = node.attribute("stem.dir").map(str::to_owned);
+        own.cue = cue(node) && own.grace.is_none();
         let strokes = node
             .attribute("stem.mod")
             .or(heads.first().and_then(|h| h.attribute("stem.mod")));
@@ -1449,6 +1452,10 @@ impl<'a> Reader<'a> {
         }
     }
 }
+/// Ob ein Element klein geschrieben ist.
+fn cue(node: &Node) -> bool {
+    node.attribute("cue") == Some("true")
+}
 fn blank<'a>(kind: Kind, start: f64) -> Event<'a> {
     Event {
         kind,
@@ -1463,6 +1470,7 @@ fn blank<'a>(kind: Kind, start: f64) -> Event<'a> {
         split: false,
         staff: None,
         stem: None,
+        cue: false,
         strokes: None,
         pair: None,
         notations: Vec::new(),
@@ -1783,7 +1791,12 @@ impl Reader<'_> {
                 if let Some((value, dots)) = event.value {
                     let _ = write!(
                         out,
-                        "<type>{}</type>{}",
+                        "<type{}>{}</type>{}",
+                        if event.cue || head.is_some_and(|h| cue(h)) {
+                            " size=\"cue\""
+                        } else {
+                            ""
+                        },
                         DURATIONS[value].0,
                         "<dot/>".repeat(dots)
                     );

@@ -51,6 +51,25 @@ struct Step<'a> {
     length: f64,
     ratio: (u32, u32),
 }
+/// Ein von Hand gesetztes Vorzeichen, es steht immer vor seiner Note.
+fn by_hand(name: &str, bracket: i64) -> Option<String> {
+    let own = match name.strip_prefix("accidental")? {
+        "Flat" => "flat",
+        "Natural" => "natural",
+        "Sharp" => "sharp",
+        "DoubleSharp" => "double-sharp",
+        "DoubleFlat" => "flat-flat",
+        _ => return None,
+    };
+    let round = if bracket > 0 {
+        " parentheses=\"yes\""
+    } else {
+        ""
+    };
+    Some(format!(
+        "<accidental cautionary=\"yes\"{round}>{own}</accidental>"
+    ))
+}
 /// Eine Linie, deren Ende noch kommt.
 struct Open {
     kind: String,
@@ -91,6 +110,8 @@ struct Reader<'a> {
     sets: Vec<Vec<Drum>>,
     /// Stufen und Halbtöne vom geschriebenen zum klingenden Ton.
     by: (i64, i64),
+    /// Kennung des spielenden Instruments, sofern die Stimme wechselt.
+    playing: String,
     open: Vec<Open>,
     number: usize,
     /// Oktavlinien: Zeile, Beginn, Ende und Oktaven.
@@ -562,10 +583,7 @@ impl Reader<'_> {
                 raw(direction(&own, staff, false, ""));
             }
             "StaffText" | "SystemText" | "Expression" | "PlayTechAnnotation" | "Sticking"
-            | "InstrumentChange" | "Text" => {
-                if node.name == "InstrumentChange" {
-                    self.note("Instrumentenwechsel nur als Text");
-                }
+            | "Text" => {
                 if !plain(text).is_empty() || text.contains("<sym>") {
                     let soft = node.name == "Expression";
                     let system = node.name == "SystemText";
@@ -577,6 +595,8 @@ impl Reader<'_> {
                     });
                 }
             }
+            // Der Wechsel selbst steht am Taktanfang, siehe `players`.
+            "InstrumentChange" => {}
             "Harmony" => match self.harmony(node, staff) {
                 Some(own) => raw(own),
                 None => self.note("Akkordsymbole"),
@@ -636,8 +656,22 @@ impl Reader<'_> {
     }
     fn tempo(&self, node: &Node, staff: usize) -> String {
         let text = node.value("text").unwrap_or("");
-        let quarters = node.number::<f64>("tempo").unwrap_or(2.) * 60.;
-        let sound = format!("<sound tempo=\"{quarters}\"/>");
+        let pace = node.number::<f64>("tempo");
+        let quarters = pace.unwrap_or(2.) * 60.;
+        // „a tempo“ trägt immer 120, gemeint ist das Tempo vor dem Verlauf.
+        let words = plain(text);
+        let bare = words.trim_end_matches('.');
+        let usual = pace.is_none_or(|p| p == 2.);
+        let back = bare.eq_ignore_ascii_case("a tempo") && usual;
+        if back || node.value("type") == Some("aTempo") {
+            return direction("<words>a tempo</words>", staff, false, "");
+        }
+        let first = velin_playback::tempo::parse(&words).and_then(|m| m.change());
+        let first = first == Some(velin_playback::tempo::Change::Primo);
+        let sound = match first && (usual || node.value("type") == Some("tempoPrimo")) {
+            true => String::new(),
+            false => format!("<sound tempo=\"{quarters}\"/>"),
+        };
         let all = pieces(text);
         let at = all
             .iter()
@@ -892,6 +926,7 @@ impl Reader<'_> {
         }
         marks.extend(groups.drain(..).map(|g| ("", g)));
         let mut lyrics = String::new();
+        let mut tiny = false;
         let mut look = "";
         let mut before = String::new();
         for own in &node.children {
@@ -995,7 +1030,7 @@ impl Reader<'_> {
                     };
                 }
                 "noStem" if own.text() == "1" => look = "<stem>none</stem>",
-                "small" if own.text() == "1" => self.note("Kleine Noten"),
+                "small" => tiny = own.text() == "1",
                 "offset" => self.note("Eigene Lagen von Noten"),
                 "Note" => {}
                 "acciaccatura" => before = "<grace slash=\"yes\"/>".into(),
@@ -1032,6 +1067,10 @@ impl Reader<'_> {
             "" => String::new(),
             kind => format!("<type>{kind}</type>{dots}"),
         };
+        let cue = |own: bool| match own && !small {
+            true => kind.replacen("<type>", "<type size=\"cue\">", 1),
+            false => kind.clone(),
+        };
         let time = match small {
             true => String::new(),
             false => format!("<duration>{duration}</duration>"),
@@ -1057,6 +1096,8 @@ impl Reader<'_> {
             };
             let pitch = number(own, "pitch");
             let mut ties = String::new();
+            let (mut little, mut mute) = (tiny, false);
+            let mut accidental = String::new();
             let mut head = own.value("head").unwrap_or("normal").to_owned();
             for part in &own.children {
                 match &*part.name {
@@ -1096,11 +1137,17 @@ impl Reader<'_> {
                     }
                     "Accidental" => {
                         if part.number::<i64>("role") == Some(1) {
-                            self.note("Von Hand gesetzte Vorzeichen");
+                            let name = part.value("subtype").unwrap_or("");
+                            accidental =
+                                by_hand(name, number(part, "bracket")).unwrap_or_else(|| {
+                                    self.note("Mikrotonale Vorzeichen");
+                                    String::new()
+                                });
                         }
                     }
                     "LaissezVib" => marks.push(("", "<tied type=\"let-ring\"/>".into())),
-                    "small" => self.note("Kleine Noten"),
+                    "small" => little |= part.text() == "1",
+                    "play" => mute = part.text() == "0",
                     // Bis Fassung 3 steht der Weg des Arpeggios hier.
                     "Arpeggio" => {
                         let way = match part.value("subtype").unwrap_or("0") {
@@ -1142,7 +1189,9 @@ impl Reader<'_> {
                 None => {
                     let (steps, half) = self.by;
                     let fifths = own.number::<i64>("tpc").unwrap_or(14) - (7 * half - 12 * steps);
-                    let fifths = match own.number::<i64>("tpc2") {
+                    // Die geschriebene Tonart passt nur zum eigenen Instrument.
+                    let fits = |n: &i64| ((n - 14) * 7 - (pitch - half)).rem_euclid(12) == 0;
+                    let fifths = match own.number::<i64>("tpc2").filter(fits) {
                         Some(own) if self.by != (0, 0) => own,
                         _ => fifths,
                     };
@@ -1155,7 +1204,7 @@ impl Reader<'_> {
                         format!(
                             "<pitch><step>{step}</step>{alter}<octave>{octave}</octave></pitch>"
                         ),
-                        String::new(),
+                        self.playing.clone(),
                     )
                 }
             };
@@ -1173,10 +1222,17 @@ impl Reader<'_> {
                 }
             };
             let chord = if index > 0 { "<chord/>" } else { "" };
+            // Stumm bleiben hier nur Stichnoten.
+            let silent = if mute && little && !small {
+                "<cue/>"
+            } else {
+                ""
+            };
             tones.push(Tone {
                 head: format!(
-                    "<note{hidden}>{before}{chord}{tone}{time}{ties}{instrument}{voice}{kind}\
-                    {ratio}{look}{head}{staff}"
+                    "<note{hidden}>{before}{silent}{chord}{tone}{time}{ties}{instrument}{voice}{kind}\
+                    {accidental}{ratio}{look}{head}{staff}",
+                    kind = cue(little)
                 ),
                 marks,
                 tail: if index == 0 {
@@ -1188,7 +1244,11 @@ impl Reader<'_> {
         }
         if tones.is_empty() {
             tones.push(Tone {
-                head: format!("<note{hidden}>{rest}{time}{voice}{kind}{ratio}{staff}"),
+                head: format!(
+                    "<note{hidden}>{rest}{time}{}{voice}{}{ratio}{staff}",
+                    self.playing,
+                    cue(tiny)
+                ),
                 marks,
                 tail: String::new(),
             });
@@ -1359,6 +1419,80 @@ impl Reader<'_> {
         out
     }
 }
+fn transpose((steps, half): (i64, i64)) -> String {
+    format!("<transpose><diatonic>{steps}</diatonic><chromatic>{half}</chromatic></transpose>")
+}
+/// Ein anderes Instrument ab einem Takt.
+struct Player {
+    bar: usize,
+    name: String,
+    /// Beschriftung der Datei, etwa „Solo“.
+    text: String,
+    by: (i64, i64),
+    same: bool,
+}
+impl Reader<'_> {
+    /// Instrumentenwechsel einer Stimme. Hier beginnen sie mit einem Takt:
+    /// Klingt davor schon etwas, gilt der Wechsel erst ab dem nächsten.
+    fn players(&mut self, staves: &[&Vec<&Node>], base: &Node) -> Vec<Player> {
+        let mut all: Vec<Player> = Vec::new();
+        let count = staves.iter().map(|s| s.len()).max().unwrap_or(0);
+        for bar in 0..count {
+            for voice in staves
+                .iter()
+                .filter_map(|s| s.get(bar))
+                .flat_map(|m| m.all("voice"))
+            {
+                let mut sounded = false;
+                for node in &voice.children {
+                    sounded |= node.name == "Chord";
+                    if node.name != "InstrumentChange" {
+                        continue;
+                    }
+                    let Some(own) = node.child("Instrument") else {
+                        self.note("Instrumentenwechsel ohne Instrument");
+                        continue;
+                    };
+                    if own.value("useDrumset") == Some("1") {
+                        self.note("Wechsel zum Schlagwerk");
+                        continue;
+                    }
+                    let bar = bar + usize::from(sounded);
+                    if sounded {
+                        self.note("Instrumentenwechsel mitten im Takt, sie gelten ab dem nächsten");
+                    }
+                    if bar >= count {
+                        continue;
+                    }
+                    let known = own.attribute("id").and_then(velin_instruments::profile);
+                    let name = known.map(|p| p.name.to_owned());
+                    let name = name.or_else(|| own.value("trackName").map(plain));
+                    all.retain(|p| p.bar != bar);
+                    all.push(Player {
+                        bar,
+                        name: name.unwrap_or_default(),
+                        text: plain(node.value("text").unwrap_or("")),
+                        by: (
+                            number(own, "transposeDiatonic"),
+                            number(own, "transposeChromatic"),
+                        ),
+                        same: false,
+                    });
+                }
+            }
+        }
+        all.sort_by_key(|p| p.bar);
+        // Bleibt das Instrument dasselbe, ist nur die Beschriftung gemeint.
+        let base = base.attribute("id").and_then(velin_instruments::profile);
+        let mut last = (base.map_or("", |p| p.name).to_owned(), self.by);
+        for own in &mut all {
+            let now = (own.name.clone(), own.by);
+            own.same = last == now;
+            last = now;
+        }
+        all
+    }
+}
 /// Eine Partitur als MusicXML mit Bildern und Bericht.
 fn convert(muse: &Muse) -> Result<Converted> {
     let root = &muse.score;
@@ -1387,6 +1521,7 @@ fn convert(muse: &Muse) -> Result<Converted> {
         lines: 5,
         sets: Vec::new(),
         by: (0, 0),
+        playing: String::new(),
         open: Vec::new(),
         number: 0,
         octaves: Vec::new(),
@@ -1478,9 +1613,27 @@ fn convert(muse: &Muse) -> Result<Converted> {
                 escape(&plain(own))
             );
         }
-        list += "</score-part>";
         let first = reader.first;
         let own: Vec<&Vec<&Node>> = bars.iter().skip(first).take(lines.len()).collect();
+        let changes = if beats {
+            Vec::new()
+        } else {
+            reader.players(&own, instrument)
+        };
+        for (k, change) in changes.iter().enumerate() {
+            list += &format!(
+                "<score-instrument id=\"P{id}-I{}\"><instrument-name>{}</instrument-name>\
+                </score-instrument>",
+                k + 2,
+                escape(&change.name)
+            );
+        }
+        list += "</score-part>";
+        let plays = |k: usize| format!("<instrument id=\"P{id}-I{k}\"/>");
+        reader.playing = match changes.is_empty() {
+            true => String::new(),
+            false => plays(1),
+        };
         reader.octaves = octaves(&own);
         out += &format!("<part id=\"P{id}\">");
         let mut voltas: Vec<(usize, usize, String, bool)> = Vec::new();
@@ -1517,17 +1670,29 @@ fn convert(muse: &Muse) -> Result<Converted> {
                     _ => {}
                 }
             }
+            if let Some(k) = changes.iter().position(|c| c.bar == bar) {
+                let own = &changes[k];
+                reader.playing = plays(k + 2);
+                if std::mem::replace(&mut reader.by, own.by) != own.by {
+                    out += &format!("<attributes>{}</attributes>", transpose(own.by));
+                }
+                let words = format!("<words>{}</words>", escape(&own.text));
+                let sound = format!(
+                    "<sound><instrument-change id=\"P{id}-I{}\"/></sound>",
+                    k + 2
+                );
+                let sound = if own.same { "" } else { &sound };
+                if !own.same || !own.text.is_empty() {
+                    out += &direction(&words, 1, false, sound);
+                }
+            }
             if bar == 0 {
                 out += &format!(
                     "<attributes><divisions>{QUARTER}</divisions><staves>{}</staves>",
                     lines.len().max(1)
                 );
-                let (steps, half) = reader.by;
                 if reader.by != (0, 0) {
-                    out += &format!(
-                        "<transpose><diatonic>{steps}</diatonic><chromatic>{half}</chromatic>\
-                        </transpose>"
-                    );
+                    out += &transpose(reader.by);
                 }
                 for (i, line) in lines.iter().enumerate() {
                     let kind = line.child("StaffType");

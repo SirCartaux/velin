@@ -275,6 +275,11 @@ fn slash(note: &Node) -> SlashLook {
         _ => SlashLook::None,
     }
 }
+/// Ob eine Note klein geschrieben ist. Vorschläge sind es immer.
+fn cue(note: &Node) -> bool {
+    let size = note.child("type").and_then(|t| t.attribute("size"));
+    note.child("grace").is_none() && (size == Some("cue") || note.child("cue").is_some())
+}
 /// Aussehen eines Kopfs aus der Datei.
 pub(super) fn read_look(note: &Node) -> HeadLook {
     let head = note.child("notehead");
@@ -298,6 +303,7 @@ pub(super) fn read_look(note: &Node) -> HeadLook {
         // Schwarz ist die Vorgabe.
         color: color.filter(|c| *c != [0; 3]),
         flipped: false,
+        small: note.child("rest").is_none() && cue(note),
     }
 }
 /// Aussehen des ganzen Einsatzes. Halsrichtungen stehen in vielen Dateien an
@@ -310,6 +316,9 @@ pub(super) fn read_own(note: &Node) -> EventLook {
             _ => StemLook::Auto,
         },
         slash: slash(note),
+        small: note.child("rest").is_some() && cue(note),
+        // Das Element `cue` heißt in MusicXML: sichtbar, aber stumm.
+        silent: note.child("cue").is_some(),
         fan: match note.child("beam").and_then(|b| b.attribute("fan")) {
             Some("accel") => FanLook::Spread,
             Some("rit") => FanLook::Close,

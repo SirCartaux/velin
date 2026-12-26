@@ -24,6 +24,8 @@ const MAX_BAR: u32 = 4 * WHOLE;
 const STEM: f64 = 0.1;
 /// Thickness of a beam and distance between the middles of two.
 const BEAM: f64 = 0.5;
+/// Größe von Stichnoten und kleinen Köpfen.
+pub const CUE: f64 = 0.7;
 const LEVEL: f64 = 0.75;
 
 /// A tie leaving or reaching a head.
@@ -1492,6 +1494,10 @@ pub struct Entry {
     pub shows: Vec<(i8, Show)>,
     /// Heads moved to the other side of the stem.
     pub flipped: Vec<i8>,
+    /// Stichnote: Kopf, Hals, Balken und Pause sind kleiner.
+    pub small: bool,
+    /// Einzelne kleine Köpfe eines gewöhnlichen Akkords.
+    pub little: Vec<i8>,
     pub colors: Vec<(i8, [u8; 3])>,
     /// Further room in front of the event in hundredths of a space.
     pub room: u16,
@@ -1656,17 +1662,25 @@ impl Entry {
     fn end(&self) -> u32 {
         self.start + self.ticks
     }
+    /// Size of its stem, beams and usual heads.
+    fn size(&self) -> f64 {
+        if self.small { CUE } else { 1. }
+    }
+    fn is_little(&self, step: i8) -> bool {
+        self.small || self.little.contains(&step)
+    }
     /// Width of an oval head of this value.
     fn broad(&self) -> f64 {
-        if self.mensural() {
-            return if self.base > 0 { 1.33 } else { 1.28 };
-        }
-        match self.base {
+        let own = match self.base {
+            2.. if self.mensural() => 1.33,
+            1 if self.mensural() => 1.33,
+            _ if self.mensural() => 1.28,
             2 => 1.66,
             1 => 2.4,
             0 => 1.7,
             _ => 1.15,
-        }
+        };
+        own * self.size()
     }
     fn mensural(&self) -> bool {
         self.faces.iter().any(|f| f.1 == Face::Mensural)
@@ -1720,7 +1734,7 @@ fn fill(entries: &[Entry], bar: &Bar) -> Result<Vec<Entry>, &'static str> {
             } else {
                 until
             };
-            let rest = if triple && limit - cursor == 3 * unit {
+            let mut rest = if triple && limit - cursor == 3 * unit {
                 Entry::plain(cursor, if unit == EIGHTH { -2 } else { -3 }, 1, vec![])
             } else {
                 (-2..=6)
@@ -1729,6 +1743,9 @@ fn fill(entries: &[Entry], bar: &Bar) -> Result<Vec<Entry>, &'static str> {
                     .ok_or("Ungültige Taktbelegung")?
             };
             cursor = rest.end();
+            // Zwischen zwei Stichnoten pausiert die Stimme auch klein.
+            let before = result.iter().rfind(|e: &&Entry| !e.heads.is_empty());
+            rest.small = before.is_some_and(|e| e.small) && entry.is_some_and(|e| e.small);
             result.push(rest);
         }
         if let Some(e) = entry {
@@ -1889,7 +1906,7 @@ fn away(e: &Entry, column: usize) -> f64 {
     match column {
         0 => 0.,
         _ if e.base >= 0 => head * column as f64,
-        _ => 1.06 + head * (column - 1) as f64,
+        _ => 1.06 * e.size() + head * (column - 1) as f64,
     }
 }
 /// The room of these columns.
@@ -1910,6 +1927,7 @@ fn collide(a: &Entry, b: &Entry) -> bool {
         (b, a)
     };
     let alike = up.dotted == down.dotted && up.base.max(-2) == down.base.max(-2);
+    let alike = alike && up.small == down.small;
     up.heads.iter().any(|u| {
         down.heads
             .iter()
@@ -2005,7 +2023,7 @@ fn arrange(input: &[Entry], bar: &Bar, middle: i8) -> Result<Vec<Vec<Note>>, &'s
                 let mut signs = own.heads.clone();
                 signs.retain(|&(step, sign)| {
                     let old = state.insert(step, sign);
-                    old.unwrap_or(key_sign(bar, middle, step)) != sign
+                    old.unwrap_or(key_sign(bar, middle, step)) != sign || own.shows.contains(&step)
                 });
                 let own = own.clone();
                 grace::Small { own, signs }
@@ -2225,6 +2243,31 @@ struct Extent {
     /// Position and end of the stem.
     stem: Option<(f64, f64)>,
 }
+/// Ein Zeichen mit Ort. Das letzte Feld meint ein kleines in `CUE`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glyph(pub char, pub f64, pub f64, pub bool);
+impl Serialize for Glyph {
+    /// Die Größe steht nur dabei, wenn sie abweicht.
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let Self(glyph, x, y, small) = *self;
+        match small {
+            true => (glyph, x, y, CUE).serialize(to),
+            false => (glyph, x, y).serialize(to),
+        }
+    }
+}
+/// Ein farbiges Zeichen, sonst wie `Glyph`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tinted(pub char, pub f64, pub f64, pub [u8; 3], pub bool);
+impl Serialize for Tinted {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        let Self(glyph, x, y, color, small) = *self;
+        match small {
+            true => (glyph, x, y, color, CUE).serialize(to),
+            false => (glyph, x, y, color).serialize(to),
+        }
+    }
+}
 /// Outline of a chord with its signs, for slurs and labels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Span {
@@ -2244,7 +2287,7 @@ struct Span {
 /// Parts of a plan that only show up while editing.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Ghost {
-    pub glyphs: Vec<(char, f64, f64)>,
+    pub glyphs: Vec<Glyph>,
     pub lines: Vec<(f64, f64, f64, f64, f64)>,
 }
 impl Ghost {
@@ -2262,7 +2305,7 @@ pub struct Plan {
     columns: Vec<(u32, f64)>,
     #[serde(skip)]
     rule: Rule,
-    pub glyphs: Vec<(char, f64, f64)>,
+    pub glyphs: Vec<Glyph>,
     /// Glyphs at 70 % for grace notes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub small: Vec<(char, f64, f64)>,
@@ -2272,7 +2315,7 @@ pub struct Plan {
     pub tiny: Vec<(u32, u8, u8, u8, i8, usize)>,
     /// Coloured heads.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub tinted: Vec<(char, f64, f64, [u8; 3])>,
+    pub tinted: Vec<Tinted>,
     /// Which note a head, rest or number belongs to: onset, voice, step or `WHOLE_EVENT`, list
     /// (0 glyphs, 1 lines, 2 tinted, 3 numbers) and place in it.
     #[serde(rename = "own", skip_serializing_if = "Vec::is_empty")]
@@ -2310,7 +2353,10 @@ impl Plan {
         from + (to - from) * (f64::from(tick) - f64::from(a)) / f64::from(b - a)
     }
     fn glyph(&mut self, c: char, x: f64, y: f64) {
-        self.glyphs.push((c, snap(x), snap(y)));
+        self.sized(c, x, y, false);
+    }
+    fn sized(&mut self, c: char, x: f64, y: f64, small: bool) {
+        self.glyphs.push(Glyph(c, snap(x), snap(y), small));
     }
     /// Notes the owner of the signs added last to one of the lists.
     fn trace(&mut self, e: &Entry, step: i8, list: u8, count: usize) {
@@ -2366,10 +2412,11 @@ impl Plan {
             } else {
                 0.
             };
-        self.glyph(c, x, y);
+        let small = event.small;
+        self.sized(c, x, y, small);
         for i in 0..event.dotted {
-            let x = x + 1.55 + f64::from(i) * DOT;
-            self.glyph('\u{e1e7}', x, note.rest_y - 0.5);
+            let x = x + (1.55 + f64::from(i) * DOT) * event.size();
+            self.sized('\u{e1e7}', x, note.rest_y - 0.5, small);
         }
         self.trace(event, WHOLE_EVENT, 0, 1 + usize::from(event.dotted));
     }
@@ -2379,14 +2426,16 @@ impl Plan {
         let x = onset + note.dx;
         for &(step, sign, col, bracket) in &note.signs {
             let y = event.rule.y(step);
-            let mut left = onset - note.pull - 1.25 - col as f64 * 1.25;
+            let small = event.is_little(step);
+            let size = if small { CUE } else { 1. };
+            let mut left = onset - note.pull - 1.25 * size - col as f64 * 1.25;
             if bracket {
-                self.glyph('\u{e26b}', left + 0.55, y);
-                left -= 0.45;
+                self.sized('\u{e26b}', left + 0.55 * size, y, small);
+                left -= 0.45 * size;
                 let wide = if sign == -2 { 1.25 } else { 0. };
-                self.glyph('\u{e26a}', left - 0.75 - wide / 2., y);
+                self.sized('\u{e26a}', left - (0.75 + wide / 2.) * size, y, small);
             }
-            self.glyph(
+            self.sized(
                 match sign {
                     -1 => '\u{e260}',
                     1 => '\u{e262}',
@@ -2396,11 +2445,13 @@ impl Plan {
                 },
                 left,
                 y,
+                small,
             );
         }
         let (low, high) = (event.heads[0].0, event.heads[event.heads.len() - 1].0);
         for y in ledgers(event.rule, low, high) {
-            self.line(x - 0.33, y, x + 1.51, y, 0.16);
+            let size = event.size();
+            self.line(x - 0.33 * size, y, x + 1.51 * size, y, 0.16);
         }
         let mut placed: Vec<(i8, usize)> = Vec::with_capacity(event.heads.len());
         for i in 0..event.heads.len() {
@@ -2410,7 +2461,17 @@ impl Plan {
             if event.flipped.contains(&step) {
                 column = usize::from(column == 0);
             }
-            let dx = if up { 1. } else { -1. } * away(event, column);
+            let mut dx = if up { 1. } else { -1. } * away(event, column);
+            let small = event.is_little(step);
+            if small && !event.small {
+                // Ein kleiner Kopf berührt den Hals des großen Akkords.
+                let free = 1. - CUE;
+                dx += match event.base {
+                    0.. => free * event.broad() / 2.,
+                    _ if up == (column == 0) => free * 1.18,
+                    _ => 0.,
+                };
+            }
             if let Face::Fret(fret, around) = event.face(step) {
                 let text = fret.map_or_else(|| "?".to_owned(), |f| f.to_string());
                 let text = match around {
@@ -2427,10 +2488,11 @@ impl Plan {
             let glyph = event.face(step).glyph(event.base);
             let y = event.rule.y(step);
             if let Some(color) = event.colors.iter().find(|c| c.0 == step) {
-                self.tinted.push((glyph, snap(x + dx), snap(y), color.1));
+                let own = Tinted(glyph, snap(x + dx), snap(y), color.1, small);
+                self.tinted.push(own);
                 self.trace(event, step, 2, 1);
             } else {
-                self.glyph(glyph, x + dx, y);
+                self.sized(glyph, x + dx, y, small);
                 self.trace(event, step, 0, 1);
             }
         }
@@ -2449,9 +2511,9 @@ impl Plan {
                 + if event.base >= 0 {
                     event.broad() + 0.4
                 } else if up && (flag || columns(event) > 0) {
-                    1.54 + displaced(event).max(1.06)
+                    1.54 * event.size() + displaced(event).max(1.06)
                 } else {
-                    1.55
+                    1.55 * event.size()
                 };
             let mut heads: Vec<_> = event.heads.iter().map(|h| h.0).collect();
             heads.dedup();
@@ -2466,7 +2528,8 @@ impl Plan {
                 }
                 let y = event.rule.y(i8::try_from(dot).unwrap_or(step));
                 for i in 0..event.dotted {
-                    self.glyph('\u{e1e7}', x + f64::from(i) * DOT, y);
+                    let x = x + f64::from(i) * DOT * event.size();
+                    self.sized('\u{e1e7}', x, y, event.small);
                 }
                 last = Some(dot);
             }
@@ -2604,6 +2667,13 @@ impl Plan {
         let most = entries.iter().map(|e| e.beams()).max().unwrap_or(0);
         let fan = if entries.len() > 1 { entries[0].fan } else { 0 };
         let deep = if fan == 0 { most } else { most.max(3) };
+        // Nur eine Gruppe ganz aus Stichnoten trägt kleine Balken.
+        let size = if entries.iter().all(|e| e.small) {
+            CUE
+        } else {
+            1.
+        };
+        let (thick, apart) = (BEAM * size, 0.75 * size);
         let mut stems = Vec::new();
         let mut extents = Vec::new();
         for note in notes {
@@ -2627,8 +2697,8 @@ impl Plan {
             let side = match (e.base, up) {
                 // Der Hals einer Longa steht immer rechts.
                 (2, _) => e.broad() - STEM / 2.,
-                _ if e.mensural() => 0.64,
-                (_, true) => 1.18 - STEM / 2. + e.wider(),
+                _ if e.mensural() => 0.64 * e.size(),
+                (_, true) => (1.18 + e.wider()) * e.size() - STEM / 2.,
                 (_, false) => STEM / 2.,
             };
             let x = self.place(note) + side;
@@ -2640,17 +2710,20 @@ impl Plan {
                 true => 3.5,
                 false => stem_length(far, e.beams() > 0, notes.len() > 1),
             };
-            let length = length + LEVEL * deep.saturating_sub(2) as f64;
+            let length = (length + LEVEL * deep.saturating_sub(2) as f64) * e.size();
             let length = (length + f64::from(e.longer) / 2.).max(1.);
             let y = match (up, e.longer) {
-                (true, 0) => (a - length).min(e.drop()),
-                (false, 0) => (b + length).max(e.drop()),
+                (true, 0) if !e.small => (a - length).min(e.drop()),
+                (false, 0) if !e.small => (b + length).max(e.drop()),
                 (true, _) => a - length,
                 (false, _) => b + length,
             };
             // Kreuze berührt der Hals nur an ihrer Spitze.
             let own = if up { e.heads.last() } else { e.heads.first() };
-            let gap = own.map_or(0., |h| e.face(h.0).gap(up));
+            let gap = own.map_or(0., |h| {
+                let size = if e.is_little(h.0) { CUE } else { 1. };
+                e.face(h.0).gap(up) * size
+            });
             if e.rule.tab.is_some() {
                 // Außerhalb der Saiten stehen alle Hälse gleich hoch. Eine
                 // Halbe hat einen kurzen.
@@ -2676,7 +2749,7 @@ impl Plan {
                     None if mixed || strings || free => 0.,
                     None => ((b - a) / (x2 - x1)).clamp(-0.25, 0.25),
                 };
-                let stack = 0.75 * deep.saturating_sub(1) as f64;
+                let stack = apart * deep.saturating_sub(1) as f64;
                 let mut base = if mixed {
                     // Gleich weit von den nächsten Köpfen beider Zeilen.
                     let near = |low: bool| {
@@ -2735,27 +2808,27 @@ impl Plan {
                     for level in 0..entries[0].pair {
                         let shift = -away * (0.75 * f64::from(level) + 0.5);
                         let (a, b) = (x1 + inset, x2 - inset);
-                        self.line(a, at(a) + shift, b, at(b) + shift, BEAM);
+                        self.line(a, at(a) + shift, b, at(b) + shift, thick);
                     }
                     return extents;
                 }
-                self.line(x1 - STEM / 2., at(x1), x2 + STEM / 2., at(x2), BEAM);
+                self.line(x1 - STEM / 2., at(x1), x2 + STEM / 2., at(x2), thick);
                 if fan != 0 {
                     for level in 1..deep {
-                        let wide = -away * 0.75 * level as f64;
+                        let wide = -away * apart * level as f64;
                         let (from, to) = if fan > 0 { (0., wide) } else { (wide, 0.) };
                         self.line(
                             x1 - STEM / 2.,
                             at(x1) + from,
                             x2 + STEM / 2.,
                             at(x2) + to,
-                            BEAM,
+                            thick,
                         );
                     }
                     return extents;
                 }
                 for level in 2..=most {
-                    let shift = -away * 0.75 * (level - 1) as f64;
+                    let shift = -away * apart * (level - 1) as f64;
                     let mut i = 0;
                     while i < entries.len() {
                         if entries[i].beams() < level {
@@ -2778,9 +2851,9 @@ impl Plan {
                             let e = entries[from];
                             let late = !e.start.is_multiple_of(2 * e.ticks.max(1));
                             if from > 0 && (late || i == entries.len()) {
-                                left = right - 1.1;
+                                left = right - 1.1 * size;
                             } else {
-                                right = left + 1.1;
+                                right = left + 1.1 * size;
                             }
                         }
                         self.line(
@@ -2788,7 +2861,7 @@ impl Plan {
                             at(left) + shift,
                             right + STEM / 2.,
                             at(right) + shift,
-                            BEAM,
+                            thick,
                         );
                     }
                 }
@@ -2807,7 +2880,8 @@ impl Plan {
                 {
                     // Fähnchen wechseln je Wert zwischen oben und unten ab.
                     let code = 0xe240 + 2 * level + u32::from(!up);
-                    self.glyph(char::from_u32(code).unwrap_or(' '), x - STEM / 2., end);
+                    let flag = char::from_u32(code).unwrap_or(' ');
+                    self.sized(flag, x - STEM / 2., end, entries[0].small);
                 }
             }
             _ if entries[0].pair > 0 && notes.len() == 2 => {
@@ -3221,7 +3295,9 @@ impl Plan {
                 self.ghost.glyphs.extend(self.glyphs.drain(known.0..));
                 self.ghost.lines.extend(self.lines.drain(known.1..));
                 let tinted = self.tinted.drain(known.2..);
-                self.ghost.glyphs.extend(tinted.map(|t| (t.0, t.1, t.2)));
+                self.ghost
+                    .glyphs
+                    .extend(tinted.map(|t| Glyph(t.0, t.1, t.2, t.4)));
             }
             beams.insert((i, next));
             i = next;

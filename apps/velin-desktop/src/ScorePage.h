@@ -25,6 +25,8 @@ class QSvgRenderer;
 class Lead;
 class ScorePage final : public QQuickPaintedItem {
   public:
+    /// Größe eines Zeichens aus dem Notenbild, Stichnoten nennen sie am Ende.
+    static qreal sizeOf(const QJsonArray& glyph);
     explicit ScorePage(QQuickItem* parent);
     /// Sichtbarer Ausschnitt des Blatts, Maßstab und Größe einer Endloszeile.
     /// `across` Seiten stehen nebeneinander.
@@ -120,7 +122,7 @@ class ScorePage final : public QQuickPaintedItem {
     QPointF offset(const QString& name) const;
     template <typename Visit> void eachPart(Visit visit) const;
     void redraw();
-    void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y);
+    void appendGlyph(QPainterPath& path, const QString& glyph, qreal x, qreal y, qreal size = 1);
     void rebuildTitle();
     void rebuildHeads();
     qreal turn(int page) const {

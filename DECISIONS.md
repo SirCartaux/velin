@@ -1302,6 +1302,16 @@ Tests `stems_shorten_outside_the_staff`, `beams_follow_the_notes_and_sit_on_the_
 - Die Scheibe am Zeiger aus DEC-0158 ist jetzt ein kleiner Strich in der Notenzeile. Wartet ein Sprung „im Takt“, wird er zum Kreis mit Ring und danach wieder zum Strich. Beim sofortigen Sprung gibt es nichts zu warten, also auch keinen Kreis.
 - Tests: `letsTheViewRoam`, `hopsWhilePlaying`.
 
+### DEC-0160 · Stichnoten, Vorzeichen von Hand und Klammern mit Griffen
+
+- Datum: 2026-12-26. Auf Wunsch des Nutzers, ausgelöst durch eine Datei aus MuseScore.
+- Stichnoten sind ein Merkmal des Notenbilds (`small` am Einsatz oder am einzelnen Kopf), 70 % groß wie in MuseScore. Sind alle Köpfe klein, gilt der ganze Einsatz, mit Hals, Balken, Fähnchen und Punkten. Sie klingen, bis `silent` sie stumm schaltet. Format, MusicXML, MEI und MuseScore tragen beides.
+- „Kreuz“, „Be“ und „Auflösungszeichen“ in Suche und Palette setzen den Ton und zeigen das Zeichen vor der Note immer. Die Symbole gleichen Namens über der Note stehen nur noch im Fenster „Symbol …“. Tasten und Werkzeugleiste ändern wie bisher nur den Ton. An einer gewählten Verzierung mit Nebennote gilt das Vorzeichen dieser.
+- Klammern enden an Taktstrichen, deshalb rasten ihre Griffe dort ein. Was am selben Strich beginnt oder endet, geht mit, spätere Klammern weichen aus. Ein Aufbau, der sich nicht spielen lässt, wird abgelehnt.
+- „a tempo“ aus MuseScore ist die Rückkehr, nicht die 120, die dort in der Datei steht. Es führt auch ohne laufenden Tempoverlauf vor die letzte Änderung.
+- Instrumentenwechsel kommen aus MuseScore mit eigener Aufschrift, Klang und Transposition und gehen dorthin zurück. Vélin wechselt am Taktanfang. Ein Wechsel mitten im Takt, vor dem schon etwas klingt, gilt ab dem nächsten Takt und steht im Bericht.
+- Tests: `small_notes_changes_and_a_tempo_come_and_go`, `cue_notes_shrink_whole_chords_or_one_head`, `endings_are_dragged_from_bar_to_bar`, `setsSignsCuesAndEndings`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

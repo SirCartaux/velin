@@ -412,7 +412,10 @@ fn switches(
         let mut now = (playing.0.clone(), by);
         if let Some(id) = id.filter(|id| known.is_some_and(|k| k != *id)) {
             let name = name_of(id).unwrap_or("");
-            now.0 = profile([name, ""], base.staves.len().min(2), None).to_owned();
+            let staves = base.staves.len().min(2);
+            now.0 = named(name, "", staves, false)
+                .unwrap_or_else(|| profile([name, ""], staves, None))
+                .to_owned();
         }
         known = id.or(known);
         if bar > 0 && now != playing {
@@ -421,6 +424,13 @@ fn switches(
             change.transposition = by;
             let new = velin_instruments::profile(&now.0);
             change.playing_range = new.map(ensemble::ranges).transpose()?;
+            let changes = |d: &&Node| {
+                (d.child("sound")).is_some_and(|s| s.child("instrument-change").is_some())
+            };
+            let words = measure.all("direction").find(changes);
+            change.label = words
+                .map(|d| rich::gather(d, fonts::Style::Roman).trim().to_owned())
+                .filter(|t| !t.is_empty() && !new.is_some_and(|p| p.goes_by(t)));
             lane.push(change);
             playing = now;
         }
@@ -1465,8 +1475,10 @@ fn read(work: &mut Import, document: &mut Document, part: &mut Part<'_>) -> Resu
                     };
                     let plain = |t: &Node| matches!(t.name.as_str(), "words" | "symbol");
                     let mut kinds = node.all("direction-type").flat_map(|t| &t.children);
-                    if whole && kinds.all(plain) {
-                        let text = MarkParameters::Text(spoken);
+                    let back = tempo.is_none() && returns(node);
+                    if (whole || back) && kinds.all(plain) {
+                        let text = if back { "a tempo".into() } else { spoken };
+                        let text = MarkParameters::Text(text);
                         work.mark(MarkKind::Tempo, anchor, MarkScope::Default, text)?;
                         continue;
                     }
@@ -1924,6 +1936,13 @@ fn extent(measure: &Node) -> usize {
     }
     most * QUARTER / divisions
 }
+/// Ob eine Anweisung „a tempo“ heißt, gleich in welcher Schrift.
+pub(super) fn returns(direction: &Node) -> bool {
+    let words = direction.all("direction-type").flat_map(|t| t.all("words"));
+    let text: String = words.map(Node::text).collect();
+    let text = text.trim().trim_end_matches('.');
+    text.eq_ignore_ascii_case("a tempo")
+}
 fn tempo(direction: &Node) -> Option<i64> {
     let sound = direction.child("sound").and_then(|s| s.attribute("tempo"));
     let quarters = match sound.and_then(|t| t.parse::<f64>().ok()) {
@@ -2361,6 +2380,7 @@ fn fill(work: &mut Import, document: &mut Document, part: &Part<'_>) -> Result<(
                         new.tuplet_ids.extend(inner.map(|i| i.0));
                         new.grace = grace;
                         new.look = item.look;
+                        look::settle(&mut new);
                         if new.look.slash != velin_model::SlashLook::None {
                             // Den Akkord spielt sein Symbol.
                             new.playback = PlaybackMode::Off;
@@ -2543,6 +2563,7 @@ fn write_small(
                 }
                 let value = (note.base_value.exponent(), note.dots.count());
                 close(out, place, Some(value));
+                strokes::write_sign(out, head);
                 let plain = EventLook::default();
                 strokes::write_look(out, stroke.map(|s| s.2), plain, head.look, false);
                 if place.2 {
@@ -3253,10 +3274,17 @@ fn basses(
     Ok(())
 }
 type Place = (usize, usize, bool);
-fn close(out: &mut Out, (staff, voice, many): Place, kind: Option<(i8, u8)>) {
+fn close(out: &mut Out, place: Place, kind: Option<(i8, u8)>) {
+    ending(out, place, kind, false);
+}
+/// Stimme und Wert, bei einer Stichnote mit ihrer Größe.
+fn ending(out: &mut Out, (staff, voice, many): Place, kind: Option<(i8, u8)>, small: bool) {
     out.leaf("voice", 4 * staff + voice + 1);
     if let Some((base, dotted)) = kind {
-        out.leaf("type", kind_of(base));
+        match small {
+            true => out.line(&format!("<type size=\"cue\">{}</type>", kind_of(base))),
+            false => out.leaf("type", kind_of(base)),
+        }
         for _ in 0..dotted {
             out.line("<dot/>");
         }
@@ -3358,6 +3386,9 @@ fn note(
             "note"
         };
         out.within(open, |out| {
+            if event.look.small && event.look.silent && !heads.is_empty() {
+                out.line("<cue/>");
+            }
             if k > 0 {
                 out.line("<chord/>");
             }
@@ -3388,7 +3419,8 @@ fn note(
             let linked = |id: ObjectId| index.links.get(&id).into_iter().flatten();
             let pair = linked(event.id()).find(|l| l.0 == "tremolo");
             let base = event.base_value.exponent() + i8::from(pair.is_some());
-            close(out, place, Some((base, event.dots.count())));
+            let small = event.look.small || head.is_some_and(|h| h.look.small);
+            ending(out, place, Some((base, event.dots.count())), small);
             if let Some(head) = head {
                 strokes::write_sign(out, head);
             }
@@ -3817,8 +3849,9 @@ fn directions(
     }
     let start = TimeAnchor::measure_start(score.measures[bar].id());
     if let Some(k) = part.change_lane.iter().position(|c| c.start == start) {
-        let name = velin_instruments::profile(&part.change_lane[k].profile_id);
-        let words = escape(name.map_or("", |p| p.name));
+        let own = &part.change_lane[k];
+        let name = velin_instruments::profile(&own.profile_id).map_or("", |p| p.name);
+        let words = escape(own.label.as_deref().unwrap_or(name));
         out.within("direction placement=\"above\"", |out| {
             out.within("direction-type", |out| {
                 out.line(&format!("<words>{words}</words>"));

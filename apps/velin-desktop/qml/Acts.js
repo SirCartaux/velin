@@ -62,11 +62,17 @@ const doing = [
     ["tie", "Haltebogen", "Eingabe", "T"],
     ["slash", "Schrägstrich schreiben", "Eingabe", "V"],
     ["unison", "Ton verdoppeln", "Eingabe", "Alt+E"],
-    ["flat", "Erniedrigen", "Vorzeichen", "-"],
-    ["natural", "Auflösen", "Vorzeichen", "="],
-    ["sharp", "Erhöhen", "Vorzeichen", "+"],
-    ["doubleFlat", "Doppelt erniedrigen", "Vorzeichen", ""],
-    ["doubleSharp", "Doppelt erhöhen", "Vorzeichen", ""],
+    ["setFlat", "Be ♭", "Vorzeichen", ""],
+    ["setNatural", "Auflösungszeichen ♮", "Vorzeichen", ""],
+    ["setSharp", "Kreuz ♯", "Vorzeichen", ""],
+    ["setDoubleFlat", "Doppel-Be", "Vorzeichen", ""],
+    ["setDoubleSharp", "Doppelkreuz", "Vorzeichen", ""],
+    ["flat", "Erniedrigen", "Tonhöhe", "-"],
+    ["natural", "Auflösen", "Tonhöhe", "="],
+    ["sharp", "Erhöhen", "Tonhöhe", "+"],
+    ["doubleFlat", "Doppelt erniedrigen", "Tonhöhe", ""],
+    ["doubleSharp", "Doppelt erhöhen", "Tonhöhe", ""],
+    ["cue", "Stichnoten", "Bearbeiten", "", "stichnoten"],
     ["shown", "Vorzeichen immer zeigen", "Vorzeichen", "", "vorzeichen zeigen"],
     ["cautious", "Vorzeichen in Klammern", "Vorzeichen", "", "vorzeichen klammer"],
     ["unshown", "Vorzeichen ausblenden", "Vorzeichen", "", "vorzeichen aus"],
@@ -469,14 +475,16 @@ const pairs = {
 }
 
 // Andere Namen, unter denen ein Eintrag zu finden ist.
-const aliases = { mark: "Probenmarke Studierbuchstabe Orientierungszeichen Marke" }
+const aliases = { mark: "Probenmarke Studierbuchstabe Orientierungszeichen Marke", cue: "kleine Noten klein Cue" }
+// Kurze Namen, die genau getippt ganz vorn stehen.
+const exact = { setFlat: ["b", "be"], setNatural: ["n", "auflösung", "natural"], setSharp: ["#", "kreuz", "sharp"], setDoubleFlat: ["bb"], setDoubleSharp: ["x", "##"] }
 
 function matches(list, text) {
     const words = text.trim().toLowerCase().split(/\s+/).filter(w => w)
     if (!words.length)
         return []
     // Gefunden wird in beiden Sprachen.
-    const full = a => [a.name, qsTr(a.name), a.group, qsTr(a.group), a.go, aliases[a.id]].join(" ").toLowerCase()
+    const full = a => [a.name, qsTr(a.name), a.group, qsTr(a.group), a.go, aliases[a.id]].concat(exact[a.id] || []).join(" ").toLowerCase()
     const found = list.filter(a => words.every(w => full(a).includes(w)))
     // Wer mit dem Gesuchten beginnt, steht oben.
     const rank = a => [a.name, qsTr(a.name)].some(n => n.toLowerCase().startsWith(words[0])) ? 0 : 1
@@ -492,7 +500,7 @@ const removing = [["Dynamik", "Dynamik"], ["Fermate", "Tempo"], ["Tempo", "Tempo
 const keyOf = a => a.id ? "#" + a.id : a.key || a.go
 function prepare(list) {
     return list.map(a => {
-        const names = [a.name, qsTr(a.name), a.go].filter(n => n).map(n => n.toLowerCase())
+        const names = [a.name, qsTr(a.name), a.go].concat(exact[a.id] || []).filter(n => n).map(n => n.toLowerCase())
         return { item: a, key: a.id ? "#" + a.id : a.go, names: names, full: names.concat(a.group, qsTr(a.group), aliases[a.id] || []).join(" ").toLowerCase() }
     })
 }
@@ -621,7 +629,7 @@ restore=wiederherstellen|backup=sicherung|transpose=transponieren|interval=inter
 score=partitur|sounding=klingend|written=geschrieben|part=auszug
 tablature rhythm=tabulatur rhythmus|tab rhythm=tabulatur rhythmus|tab frets=tabulatur bünde|octuplet=oktole|duplet=duole|triplet=triole|quadruplet=quartole|quintuplet=quintole|sextuplet=sextole|septuplet=septole|nonuplet=nonole
 only pitch up=ton allein höher|only pitch down=ton allein tiefer|tie=haltebogen|slur=bogen|key=tonart|no key signature=ohne vorzeichnung
-hide=ausblenden|unhide=einblenden|flip head=kopf spiegeln|reset look=notenbild zurücksetzen|pitch colors=tonklassen|slashes=schrägstriche|slash=slash|chord style=schreibweise|rhythm=rhythmus|no slashes=ohne schrägstriche
+cue notes=stichnoten|cue notes silent=stichnoten stumm|cue notes sound=stichnoten klingen|hide=ausblenden|unhide=einblenden|flip head=kopf spiegeln|reset look=notenbild zurücksetzen|pitch colors=tonklassen|slashes=schrägstriche|slash=slash|chord style=schreibweise|rhythm=rhythmus|no slashes=ohne schrägstriche
 stem longer=hals länger|stem shorter=hals kürzer|stem auto=hals auto|stem up=hals auf|stem down=hals ab|stem none=hals ohne|stem=hals
 feather open=fächer auf|feather closed=fächer zu|feather off=fächer aus
 beam rising=balken steigend|beam falling=balken fallend|beam flat=balken waagerecht|beam slope auto=balkenneigung automatisch|beam auto=balken auto|beam break=balken trennen|beam join=balken verbinden|beam inner=balken innen|beam=balken

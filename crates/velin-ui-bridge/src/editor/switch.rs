@@ -176,6 +176,7 @@ pub(super) fn labels(score: &Score, grid: &TickGrid<'_>) -> Result<Vec<Value>> {
     for part in &score.instruments {
         for change in &part.change_lane {
             let name = profile(&change.profile_id).map_or(&*change.profile_id, |p| p.name);
+            let name = change.label.as_deref().unwrap_or(name);
             found.push(
                 json!({"id":change.id().to_string(),"kind":"switch","staff":staff,
                 "slot":grid.position(change.start)?,"value":name,"profile":change.profile_id,"staves":part.staves.len()}),

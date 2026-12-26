@@ -524,7 +524,7 @@ impl<'a> Sheet<'a> {
     pub fn silence(&self, staff: usize, slot: usize) -> Option<f64> {
         let i = self.bar(slot);
         match self.plans[staff][i].glyphs[..] {
-            [('\u{e4e3}', x, _)] => Some(self.bars[i].origin + (x + 0.56) * SPACE),
+            [super::Glyph('\u{e4e3}', x, ..)] => Some(self.bars[i].origin + (x + 0.56) * SPACE),
             _ => None,
         }
     }

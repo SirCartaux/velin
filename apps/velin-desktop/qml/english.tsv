@@ -391,7 +391,8 @@ Auf höchstens …	At most …
 Auf keiner Saite	Not on any string
 Auf weniger Seiten passt das nicht, ohne schwer lesbar zu werden.	This does not fit on fewer pages without becoming hard to read.
 Aufholen	Make-up
-Auflösen	Natural
+Auflösen	Cancel alteration
+Auflösungszeichen ♮	Natural ♮
 Aufnahme	Recording
 Aufnahme beenden (Esc)	End recording (Esc)
 Aufnahme beenden (Leertaste oder Esc)	End recording (Space or Esc)
@@ -470,6 +471,7 @@ Bassschlüssel, 8 höher	Bass clef, 8 higher
 Bassschlüssel, 8 tiefer	Bass clef, 8 below
 Be bevorzugen	Prefer flats
 Be bevorzugen (S)	Prefer flats (S)
+Be ♭	Flat ♭
 Bearbeiten	Edit
 Befehl	Command
 Befehl suchen	Find a command
@@ -875,6 +877,7 @@ Diese Gabel gibt es nicht mehr.	This hairpin no longer exists.
 Diese Gabel ist nicht lesbar.	This hairpin cannot be read.
 Diese Gabel würde eine andere überlappen.	This hairpin would overlap another.
 Diese Geltung gibt es nicht.	This scope does not exist.
+Diese Klammer gibt es nicht mehr.	This ending no longer exists.
 Diese Lage ist zu weit entfernt.	This position is too far away.
 Diese Linie gibt es nicht mehr.	This line no longer exists.
 Diese Linie ist nicht lesbar.	This line cannot be read.
@@ -999,7 +1002,9 @@ Dis phrygisch	D♯ Phrygian
 Dis äolisch	D♯ Aeolian
 Dis-Dur	D♯ major
 Dive um einen Ganzton	Dive by a whole step
+Doppel-Be	Double flat
 Doppelklick auf eine Gabel öffnet Neigung, Öffnung und Text.	Double-clicking a hairpin opens slope, opening and text.
+Doppelkreuz	Double sharp
 Doppelschlag	Turn
 Doppelseite	Spread
 Doppelseiten	Spreads
@@ -1007,8 +1012,8 @@ Doppelstrich	Double barline
 Doppelt	Double
 Doppelt dick	Double heavy
 Doppelt einsetzen	Paste doubled
-Doppelt erhöhen	Double sharp
-Doppelt erniedrigen	Double flat
+Doppelt erhöhen	Raise twice
+Doppelt erniedrigen	Lower twice
 Doppelte Punktierung (⇧.)	Double dot (⇧.)
 Doppelter dicker Taktstrich	Double heavy barline
 Doppeltes Tempo, längere Notenwerte	Double tempo, longer note values
@@ -1152,6 +1157,7 @@ Eine Datei gelang nicht.	One file failed.
 Eine Datei ist fertig.	One file is ready.
 Eine Gabel aus der Palette reicht über die Auswahl und braucht keine Dynamik. An ihren Enden stehen blasse Vorschläge, ein Klick oder Drehen setzt sie fest.	A hairpin from the palette spans the selection and needs no dynamic. Pale suggestions appear at its ends, a click or a turn fixes them.
 Eine Größe liegt zwischen 25 und 400 %.	A size is between 25 and 400 %.
+Eine Klammer umfasst mindestens einen Takt.	An ending spans at least one measure.
 Eine Linie	One line
 Eine Linie mehr	One line more
 Eine Linie weniger	One line fewer
@@ -1234,8 +1240,8 @@ Engster Abstand	Closest distance
 Enharmonisch umschreiben	Respell enharmonically
 Entfernen	Remove
 Entsteht, sobald du unten eine Zahl änderst	Created as soon as you change a number below
-Erhöhen	Sharpen
-Erniedrigen	Flatten
+Erhöhen	Raise by a semitone
+Erniedrigen	Lower by a semitone
 Ersetzen	Replace
 Erste Klammer	First ending
 Erste Schritte	First steps
@@ -1690,6 +1696,7 @@ Instrument wechseln …     /instrumentwechsel	Change instrument …     /change
 Instrumente hinzufügen und ordnen (/besetzung)	Add and arrange instruments (/instruments)
 Instrumentenname	Instrument name
 Instrumentenwechsel	Instrument change
+Instrumentenwechsel mitten im Takt, sie gelten ab dem nächsten	Instrument changes within a measure, they apply from the next one
 Instrumentenwechsel nur als Text	Instrument changes as text only
 Intervall …	Interval …
 Intervalle	Intervals
@@ -1750,6 +1757,7 @@ Klavier	Piano
 Klavier schließen (/klavier)	Close piano (/piano)
 Klein machen	Make small
 Kleine Noten	Small notes
+Kleine Noten, bei Akkorden nur der gewählte Kopf (/stichnoten)	Small notes, in chords only the chosen head (/cue notes)
 Kleine Oktave abwärts	Minor octave down
 Kleine Oktave aufwärts	Minor octave up
 Kleine Prime abwärts	Minor unison down
@@ -1803,6 +1811,7 @@ Kreis mit Kreuz	Circled cross
 Kreuz	Cross
 Kreuz im Kreis	Cross in circle
 Kreuz statt Notenkopf, die Saiten klingen nur als kurzer Schlag	Cross instead of a note head, the strings sound only as a short hit
+Kreuz ♯	Sharp ♯
 Kreuze bevorzugen	Prefer sharps
 Kreuze bevorzugen (S)	Prefer sharps (S)
 Kuhglocke	Cowbell
@@ -2491,6 +2500,7 @@ Starkes Sforzato	Strong sforzato
 Start außerhalb des Stücks.	Start outside the piece.
 Steigend	Rising
 Stichnoten	Cue notes
+Stichnoten mitspielen oder nur zeigen (/stichnoten stumm)	Play cue notes or only show them (/cue notes silent)
 Stil aus anderer Partitur …	Style from another score …
 Stil übernommen.	Style applied.
 Stimme	Voice
@@ -2522,6 +2532,7 @@ Stufe	Roman numeral
 Stufe oder Funktion	Roman numeral or function
 Stufen und Funktionen unter dem System, Leertaste zum nächsten Schlag (/analyse V7)	Roman numerals and functions below the system, Space goes to the next beat (/analysis V7)
 Stufenlos zur nächsten Note (/portamento)	Continuously to the next note (/portamento)
+Stumm werden nur Stichnoten und Schrägstriche.	Only cue notes and slashes can be silent.
 Suchen	Find
 Summe	Master
 Swing	Swing

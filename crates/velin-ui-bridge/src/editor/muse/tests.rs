@@ -705,3 +705,118 @@ fn single_repeat_signs_find_their_other_end() {
     let last = form.blocks.iter().find(|b| b.from == 8).unwrap();
     assert_eq!((last.to, last.region(), last.endings.len()), (10, 11, 2));
 }
+/// Ein Stück mit Tempoverlauf, Wechseln, Stichnoten und Vorzeichen.
+fn varied() -> String {
+    let part = "<Part id=\"1\"><Staff id=\"1\"><StaffType group=\"pitched\"/></Staff>\
+        <Instrument id=\"violins\"><longName>Violinen</longName>\
+        <trackName>Violins (section)</trackName></Instrument></Part>";
+    let note = |more: &str, own: &str| {
+        format!(
+            "<Chord>{more}<durationType>half</durationType><Note>{own}<pitch>74</pitch>\
+            <tpc>16</tpc></Note></Chord>"
+        )
+    };
+    let change = |id: &str, by: &str, text: &str| {
+        format!(
+            "<InstrumentChange><Instrument id=\"{id}\"><longName>x</longName>{by}</Instrument>\
+            <init>1</init><text>{text}</text></InstrumentChange>"
+        )
+    };
+    let tempo = |kind: &str, pace: f64, text: &str| {
+        format!("<Tempo>{kind}<tempo>{pace}</tempo><text>{text}</text></Tempo>")
+    };
+    let line = |body: &str| format!("<Spanner type=\"GradualTempoChange\">{body}</Spanner>");
+    let begin = line(
+        "<GradualTempoChange><tempoChangeType>ritardando</tempoChangeType>\
+        <beginText>rit.</beginText></GradualTempoChange>\
+        <next><location><measures>1</measures></location></next>",
+    );
+    let end = line("<prev><location><measures>-1</measures></location></prev>");
+    let clarinet = "<transposeDiatonic>-1</transposeDiatonic>\
+        <transposeChromatic>-2</transposeChromatic>";
+    let sharp = "<Accidental><role>1</role><subtype>accidentalNatural</subtype></Accidental>";
+    let bars = [
+        tempo("", 190. / 60., "Schnell") + &note("", "") + &note("", ""),
+        begin + &change("violin", "", "Solo") + &note("", sharp) + &note("", ""),
+        end + &tempo("<type>aTempo</type>", 2., "a tempo")
+            + &note("<small>1</small>", "")
+            + "<Rest><small>1</small><durationType>half</durationType></Rest>",
+        // Vor diesem Wechsel klingt schon etwas.
+        note("<acciaccatura/>", sharp).replace("half", "eighth")
+            + &note("", "")
+            + &change("bb-clarinet", clarinet, "Klarinette")
+            + &note("", ""),
+        note("<small>1</small>", "<play>0</play>")
+            + "<Chord><durationType>half</durationType><Note><small>1</small><pitch>74</pitch>\
+               <tpc>16</tpc></Note><Note><pitch>77</pitch><tpc>13</tpc></Note></Chord>",
+    ];
+    let bars = bars.map(|b| format!("<Measure><voice>{b}</voice></Measure>"));
+    small("4.70", part, &bars.concat())
+}
+#[test]
+fn small_notes_changes_and_a_tempo_come_and_go() {
+    let folder = Folder::new();
+    let (editor, report) = open(&folder.file("a.mscx", &varied()));
+    assert_eq!(
+        report,
+        ["Instrumentenwechsel mitten im Takt, sie gelten ab dem nächsten"]
+    );
+    let check = |editor: &Editor, muse: bool| {
+        let score = &editor.session.document().scores[0];
+        let grid = TickGrid::new(score).unwrap();
+        // „a tempo“ führt vor das Ritardando, nicht auf die 120 der Datei.
+        let paces = velin_playback::paces(score, &grid).unwrap();
+        assert!((paces.values().next().unwrap().0 - 190.).abs() < 0.01);
+        let back = score.marks.iter().any(|m| {
+            m.kind == MarkKind::Tempo && m.parameters == MarkParameters::Text("a tempo".into())
+        });
+        assert!(back);
+        let changes: Vec<_> = score.instruments[0]
+            .change_lane
+            .iter()
+            .map(|c| {
+                let bar = grid.locate(grid.position(c.start).unwrap()).unwrap().0;
+                (bar, &*c.profile_id, c.label.as_deref())
+            })
+            .collect();
+        let name = velin_instruments::profile("bb-clarinet").unwrap().id;
+        assert_eq!(
+            changes,
+            [(1, "violin", Some("Solo")), (4, name, Some("Klarinette"))]
+        );
+        // Der Klang bleibt, geschrieben wird für das neue Instrument.
+        assert_eq!(notes(editor, 0, 0).matches(":74").count(), 9);
+        let own = |bar: usize| &score.staff_at(0).unwrap().measures[bar].voices.voices[0];
+        assert_eq!(own(4)[0].look.silent, muse);
+        assert_eq!(own(4)[0].playback == PlaybackMode::Off, muse);
+        assert!(own(2)[0].look.small && own(4)[0].look.small && !own(4)[1].look.small);
+        assert!(!own(0)[0].look.small);
+        let rest = own(2).iter().find(|e| matches!(e.kind, EventKind::Rest(_)));
+        assert!(rest.is_none_or(|r| r.look.small));
+        let EventKind::Chord { heads } = &own(4)[1].kind else {
+            panic!()
+        };
+        assert_eq!(heads.iter().filter(|h| h.look.small).count(), 1);
+        let EventKind::Chord { heads } = &own(1)[0].kind else {
+            panic!()
+        };
+        assert_eq!(heads[0].look.sign, velin_model::SignLook::Show);
+        // Auch die Vorschlagsnote zeigt ihr Vorzeichen.
+        let small = &own(3)[0].grace[0].notes[0].heads[0];
+        assert_eq!(small.look.sign, velin_model::SignLook::Show);
+        let mut fresh = Editor::new().unwrap();
+        fresh.session = DocumentSession::new(editor.session.document().clone()).unwrap();
+        let all = fresh.request(br#"{"op":"state","since":0}"#);
+        let drawn = all["plans"][3]["small"].as_array().unwrap();
+        assert!(drawn.iter().any(|g| g[0] == "\u{e261}"), "{drawn:?}");
+    };
+    check(&editor, true);
+    // Über MusicXML und zurück nach MuseScore bleibt alles stehen.
+    let xml = plain(&editor);
+    assert!(xml.contains("<type size=\"cue\">") && xml.contains("<cue/>"));
+    let (own, _) = foreign(&folder.file("a.musicxml", &xml), musicxml::Take::default()).unwrap();
+    check(&own, true);
+    let (text, _) = export(editor.session.document()).unwrap();
+    let (own, _) = open(&folder.file("b.mscx", &text));
+    check(&own, true);
+}

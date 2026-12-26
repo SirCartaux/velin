@@ -355,6 +355,7 @@ enum Request {
     Gradual(gradual::Change),
     /// Enden einer Pedal-, Oktav- oder freien Linie.
     Ends(spans::Drag),
+    Volta(form::Stretch),
     /// Texte, Enden oder Länge einer freien Linie.
     Line(lines::Change),
     /// Alle benannten Zeichen der Musikschrift.
@@ -1084,6 +1085,7 @@ impl Editor {
             Request::Reach(wish) => wedges::reach(&mut self.session, &wish)?,
             Request::Gradual(change) => gradual::change(&mut self.session, &change)?,
             Request::Ends(wish) => spans::drag(&mut self.session, &wish)?,
+            Request::Volta(wish) => form::stretch(&mut self.session, &wish)?,
             Request::Line(change) => lines::change(&mut self.session, &change)?,
             Request::Expression {
                 lane,

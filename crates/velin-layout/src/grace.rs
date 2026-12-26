@@ -11,6 +11,8 @@ pub struct Grace {
     pub slash: bool,
     /// Abstand unter der Mittellinie und Vorzeichen.
     pub heads: Vec<(i8, i8)>,
+    /// Köpfe, deren Vorzeichen immer dasteht.
+    pub shows: Vec<i8>,
 }
 /// Gesetzte kleine Note mit den Vorzeichen, die sie zeigt.
 pub(super) struct Small {
@@ -175,6 +177,7 @@ mod tests {
             base,
             slash,
             heads: heads.to_vec(),
+            shows: Vec::new(),
         }
     }
     /// Ein kurzer Vorschlag steht vor der Hauptnote und nimmt ihr nichts.

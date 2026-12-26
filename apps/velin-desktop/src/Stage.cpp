@@ -50,6 +50,8 @@ struct Piece {
     QPointF at;
     QLineF line;
     qreal width = 0;
+    /// Vorschläge und Stichnoten sind kleiner.
+    qreal size = 1;
     int tick = -1, voice = -1, step = 127, rank = -1, side = -1, number = -1;
     QString sign;
     int owner = -1;
@@ -173,6 +175,8 @@ std::vector<Piece> cast(const QJsonObject& plan, qreal x) {
             own.index = i;
             own.glyph = g.at(0).toString();
             own.at = place(g);
+            if (kind != 3)
+                own.size = kind == 4 ? 0.7 : ScorePage::sizeOf(g);
             const auto code = own.glyph.isEmpty() ? 0 : own.glyph.at(0).unicode();
             if (kind == 4)
                 own.role = Role::Grace;
@@ -859,10 +863,9 @@ void ScorePage::stage(const Before& before) {
             } else {
                 QPainterPath glyph;
                 appendGlyph(glyph, piece.glyph, 0, 0);
-                const qreal size = piece.list == 4 ? 0.7 : 1;
-                path = QTransform(size, 0, 0, size, piece.at.x(), piece.at.y()).map(glyph);
-                cue.shape =
-                    QStringLiteral("%1%2").arg(piece.list == 4 ? 's' : 'g').arg(piece.glyph);
+                path =
+                    QTransform(piece.size, 0, 0, piece.size, piece.at.x(), piece.at.y()).map(glyph);
+                cue.shape = QStringLiteral("%1%2").arg(piece.size < 1 ? 's' : 'g').arg(piece.glyph);
             }
             cue.path = path.translated(down);
             cue.pivot =
@@ -1257,8 +1260,9 @@ void ScorePage::hop(const std::function<bool(const Cue&)>& wanted, int from, int
                     cue.path = number(text, at);
                     cue.shape = QStringLiteral("n") + text;
                 } else {
-                    appendGlyph(cue.path, text, at.x(), at.y());
-                    cue.shape = QStringLiteral("g") + text;
+                    const auto size = sizeOf(g);
+                    appendGlyph(cue.path, text, at.x(), at.y(), size);
+                    cue.shape = (size < 1 ? QStringLiteral("s") : QStringLiteral("g")) + text;
                 }
                 cue.page = page;
                 cue.pivot = cue.path.boundingRect().center();
