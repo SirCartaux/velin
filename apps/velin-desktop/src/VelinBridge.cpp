@@ -85,6 +85,22 @@ bool VelinBridge::renew(int from, double speed, double shift) {
     m_output.change(order, shift);
     return true;
 }
+bool VelinBridge::leap(int from, int to, double speed, double here, double at) {
+    if (m_output.position() < 0 || m_previewing || !m_instruments->empty())
+        return false;
+    auto* order = velin_order_new(m_editor, static_cast<uint32_t>(std::max(from, 0)), speed, -1);
+    if (!order)
+        return false;
+    if (m_silent)
+        return m_output.vault(velin_order_play(order), to, from != to, here, at);
+    if (m_output.leap(order, to, from != to, here, at))
+        return true;
+    velin_order_free(order);
+    return false;
+}
+double VelinBridge::leaping() const {
+    return m_output.leaping();
+}
 QString VelinBridge::playChord(const QString& mark) {
     const QJsonObject command{{QStringLiteral("op"), QStringLiteral("audition")},
                               {QStringLiteral("chord"), mark}};

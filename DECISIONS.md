@@ -1283,6 +1283,17 @@ Tests `stems_shorten_outside_the_staff`, `beams_follow_the_notes_and_sit_on_the_
 - `⌘E` öffnet das Exportfenster.
 - Tests: `it_steps_up_and_back_while_playing`, `one_instrument_stands_in_front`, `a_part_stands_in_front_of_itself`, `putsOneInstrumentInFront`, `resizesPanels`.
 
+### DEC-0158 · Beim Abspielen in die Zeile klicken und springen
+
+- Datum: 2026-12-26. Auf Wunsch des Nutzers.
+- Läuft die Musik, folgt eine blassgraue Scheibe mit Abspielzeichen dem Zeiger über freie Stellen einer Notenzeile (`HopDisc`). Über Noten, Pausen, Zeichen und Text weicht sie, dort wählt ein Klick wie bisher. Mit Zusatztaste, beim Schreiben, Ziehen und beim Solo mit `S` erscheint sie nicht.
+- Ein Klick springt zum nächsten Einsatz. Er wählt an dieser Stelle nicht mehr den ganzen Takt; in der Pause und nach dem Stopp bleibt das so.
+- Zwei Arten im Tempomenü und als `/sprung sofort` oder `/sprung im takt`, Vorgabe sofort. „Im Takt“ heißt: Die Musik läuft weiter, bis sie im Takt an derselben Stelle ist wie das Ziel, also höchstens etwa einen Takt lang. Ist der laufende Takt dafür zu kurz, zählt der nächste.
+- Der neue Spieler wird vorher bereitgelegt und löst den alten auf den Frame genau ab (`PianoOutput::leap`). Gezählt werden gespielte Ticks (`velin_player_travelled`), daher stimmt der Zeitpunkt auch über Wiederholungen und Schleifen hinweg. Der Audiothread rechnet nur und reserviert nichts.
+- Eine Änderung an den Noten, Stopp oder ein neuer Klick heben einen wartenden Sprung auf. Fremde Klangerzeuger gehören nur einem Spieler, mit ihnen beginnt die Musik am Ziel neu und nicht auf den Frame genau.
+- Das Tempomenü lässt sich beim Abspielen öffnen. Was erst ab dem nächsten Start gilt, ist dort so lange grau.
+- Tests: `a_loop_goes_on_counting_over_its_seam`, `hopsWhilePlaying`, `leapsInTime`, am Gerät und lautlos `VELIN_DEVICE=1 … leapsOnTheDevice`. Gemessen auf dem M1 Pro: im Takt unter 0,1 ms Abweichung, sofort nach rund 22 ms.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

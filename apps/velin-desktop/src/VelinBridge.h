@@ -44,6 +44,11 @@ class VelinBridge final : public QObject {
     /// Die laufende Wiedergabe übernimmt die geänderte Musik an derselben
     /// Stelle, ohne Lücke. `from` ist ihr Beginn, `shift` verschiebt die Stelle.
     Q_INVOKABLE bool renew(int from, double speed, double shift);
+    /// Springt ohne Lücke nach `to`, sobald die Musik von der hörbaren Stelle
+    /// `here` aus `at` erreicht, unter null sofort. `from` ist der Beginn.
+    Q_INVOKABLE bool leap(int from, int to, double speed, double here, double at);
+    /// Anteil des Wartens auf den Sprung, −1 ohne einen.
+    Q_INVOKABLE double leaping() const;
     /// Spielt ohne Gerät und nur so weit, wie `advance` verlangt. Für Tests.
     void hearSilently() {
         m_silent = true;

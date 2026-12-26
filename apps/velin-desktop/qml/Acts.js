@@ -176,6 +176,8 @@ const doing = [
     ["followGlide", "Bild läuft bei der Wiedergabe mit", "Ansicht", "", "bild mitlaufen"],
     ["followJump", "Bild springt bei der Wiedergabe am Rand", "Ansicht", "", "bild springen"],
     ["followOff", "Bild bleibt bei der Wiedergabe stehen", "Ansicht", "", "bild aus"],
+    ["hopNow", "Klick beim Abspielen springt sofort", "Wiedergabe", "", "sprung sofort"],
+    ["hopBeat", "Klick beim Abspielen springt im Takt", "Wiedergabe", "", "sprung im takt"],
     ["theme", "Hell oder dunkel", "Ansicht", ""],
     ["full", "Vollbild", "Ansicht", ""],
     ["zoomIn", "Vergrößern", "Ansicht", "Ctrl++"],
@@ -589,7 +591,7 @@ change instrument=instrumentwechsel|instrument change=instrumentwechsel|instrume
 tuning=stimmung|staff lines=notenlinien|tablature=tabulatur|shapes=griffe|shape=griff|chord diagrams=griffe|chord diagram=griff
 no shapes=ohne griffe|no shape=ohne griff|chord overview=griffübersicht|no chord overview=ohne griffübersicht
 strings=saiten|capo=kapodaster|snippet=ausschnitt|help=hilfe|cancel=abbrechen
-view scrolls=bild folgt|view follows=bild folgt|view jumps=bild springt|view stays=bild bleibt|view off=bild aus
+jump at once=sprung sofort|jump in time=sprung im takt|view scrolls=bild folgt|view follows=bild folgt|view jumps=bild springt|view stays=bild bleibt|view off=bild aus
 palettes=paletten|keys=tasten|shortcuts=tasten|tools=werkzeuge|toolbar=werkzeugleiste
 workspace save=arbeitsbereich sichern|workspace delete=arbeitsbereich löschen|workspace=arbeitsbereich
 range=ambitus|clean up=bereinigen|overview=übersicht|page overview=übersicht|timeline=zeitachse|window=fenster

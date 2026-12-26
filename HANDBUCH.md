@@ -40,8 +40,10 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | ⌘↑ / ⌘↓ | Gewählte Noten eine Oktave höher oder tiefer |
 | ⇧⌘↑ / ⇧⌘↓ | Zeile immer wechseln |
 | ⇧↑ / ⇧↓ | Gewählte Note um eine Tonstufe verschieben |
-| Klick auf eine Note beim Spielen oder in der Pause | Note wählen. Beim Spielen geht es sofort dort weiter, sonst startet die Leertaste dort. |
-| Klick in einen Takt neben die Noten | Der ganze Takt dieser Zeile ist gewählt, ⇧-Klick nimmt weitere Takte und Zeilen dazu. |
+| Klick auf eine Note beim Spielen oder in der Pause | Note wählen. Beim Spielen springt ein Doppelklick dorthin, sonst startet die Leertaste dort. |
+| Beim Spielen über eine Notenzeile fahren und neben die Noten klicken | Ein blasser Abspielknopf folgt dem Zeiger, der Klick springt zum nächsten Einsatz. |
+| Tempomenü, `Klick beim Abspielen`, oder `/sprung sofort`, `/sprung im takt` | Der Sprung geschieht gleich oder erst, wenn die Musik in ihrem Takt so weit ist wie das Ziel. Der Puls läuft dann durch, ein Ring am Ziel zeigt das Warten. |
+| Klick in einen Takt neben die Noten, wenn nichts spielt | Der ganze Takt dieser Zeile ist gewählt, ⇧-Klick nimmt weitere Takte und Zeilen dazu. |
 | Klick ins Leere über, unter oder neben den Notenzeilen | Nichts ist mehr gewählt, Tasten und Befehle für Noten ändern dann nichts. Die Statuszeile nennt die Stelle, an der Schreiben, Einsetzen und Wiedergabe beginnen. Die erste Pfeiltaste wählt dort wieder. |
 | Umschalt-Klick oder Umschalt + → | Auswahl bis zum letzten gewünschten Einsatz erweitern, samt aller Zeichen dazwischen |
 | `⌘D` | Auswahl direkt dahinter noch einmal schreiben, ohne Texte, Liedtext, Dynamik, Gabeln, Tempi und Übemarken. Artikulationen, Bögen und Akkordsymbole kommen mit. Was dort steht, wird ersetzt, am Ende kommen Takte dazu. |

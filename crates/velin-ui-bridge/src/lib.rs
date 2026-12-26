@@ -367,6 +367,14 @@ pub unsafe extern "C" fn velin_player_place(player: *const VelinPlayer, speed: *
 pub unsafe extern "C" fn velin_player_elapsed(player: *const VelinPlayer) -> u64 {
     unsafe { player.as_ref() }.map_or(0, |p| p.0.elapsed())
 }
+/// Ticks played since the beginning, over repeats, jumps and loops.
+///
+/// # Safety
+/// Pass a live player from the rendering thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn velin_player_travelled(player: *const VelinPlayer) -> f64 {
+    unsafe { player.as_ref() }.map_or(0., |p| p.0.travelled())
+}
 /// Get ready to go on from `place`, reached by another player after `near`
 /// frames. Returns the frames to render silently first, or -1 if the music no
 /// longer passes there.

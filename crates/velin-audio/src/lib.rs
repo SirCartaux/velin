@@ -760,8 +760,15 @@ impl Player {
             let (_, speed) = self.line.place(self.line.lead + 1);
             return (at - (self.line.lead - self.frame) as f64 * speed, speed);
         }
-        let still = self.frame >= self.end;
+        // Genau auf der Naht einer Schleife läuft sie weiter.
+        let still = self.frame >= self.end && self.line.cycle.is_none();
         (at, if still { 0. } else { speed })
+    }
+    /// Ticks played since the beginning, over repeats, jumps and every round
+    /// of a loop. Stands still while the last sounds fade.
+    pub fn travelled(&self) -> f64 {
+        let round = self.line.tick(self.end) - self.line.tick(self.line.lead);
+        f64::from(self.round) * round + self.line.tick(self.frame.min(self.end))
     }
     pub fn slot(&self) -> usize {
         self.line.slot(self.frame)
@@ -869,6 +876,25 @@ mod tests {
             end: 10_000,
             cycle,
             ..Timeline::default()
+        }
+    }
+    /// Eine Schleife zählt über ihre Naht weiter und steht dort nicht still.
+    #[test]
+    fn a_loop_goes_on_counting_over_its_seam() {
+        let mut plan = line(Some(10_000.));
+        plan.points = [0, 1000]
+            .map(|tick| velin_playback::Point {
+                frame: tick as f64 * 10.,
+                tick,
+                slot: tick,
+            })
+            .to_vec();
+        let mut player = Player::new(plan, Arc::new(Desk::new(&[[1.; 2]; 3])));
+        let mut block = vec![0.; 2 * 2500];
+        for i in 1..=10 {
+            player.render(&mut block);
+            assert!((player.travelled() - 250. * f64::from(i)).abs() < 1e-6);
+            assert!((player.place().1 - 0.1).abs() < 1e-9);
         }
     }
     /// Eine mitgespielte Taste klingt bis zum Loslassen und klickt nicht.

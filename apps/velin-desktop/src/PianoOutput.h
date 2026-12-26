@@ -34,6 +34,16 @@ class PianoOutput final {
     /// Lücke an derselben Stelle ab. `shift` verschiebt sie, wenn davor Takte
     /// dazukamen oder fehlen.
     void change(VelinOrder* order, double shift);
+    /// Springt ohne Lücke nach `to`. Der Auftrag beginnt dort oder, mit `seek`,
+    /// davor, etwa am Anfang einer Schleife. Gesprungen wird, sobald die Musik
+    /// `at` erreicht, gezählt von der hörbaren Stelle `here` geradeaus weiter,
+    /// auch über eine Wiederholung hinweg. Unter null geht es sofort los.
+    /// Falsch, wenn gerade nichts klingt, der Auftrag bleibt dann ungenutzt.
+    bool leap(VelinOrder* order, int to, bool seek, double here, double at);
+    /// Dasselbe ohne Gerät.
+    bool vault(VelinPlayer* player, int to, bool seek, double here, double at);
+    /// Anteil des Wartens bis zum Sprung, −1 ohne einen.
+    double leaping() const;
     /// Dasselbe ohne Gerät, sofort.
     bool replace(VelinPlayer* player, double shift);
     /// Dasselbe ohne Gerät, der Wechsel geschieht beim Rechnen der nächsten Blöcke.
@@ -78,6 +88,8 @@ class PianoOutput final {
         uint64_t elapsed = 0;
         /// Der Vorzähler ist vorbei.
         bool begun = false;
+        /// Gespielte Ticks seit dem Beginn, auch über Sprünge hinweg.
+        double tick = 0;
     };
     static QString wave(const QString& path, VelinPlayer* player, int bits, const Heed& heed);
     static QString coded(const QString& path, VelinPlayer* player, int bits, const Heed& heed);
@@ -92,6 +104,10 @@ class PianoOutput final {
     std::unique_ptr<Live> ready(VelinPlayer* player, uint32_t turn, int slot, uint32_t limit);
     /// Führt einen neuen Spieler lautlos bis kurz vor die laufende Stelle.
     bool join(Live& next, double shift);
+    /// Gespielte Ticks, bei denen ein Sprung fällig ist, −1 für sofort.
+    double due(double here, double at);
+    /// Wartet, bis der Sprung kurz bevorsteht. Falsch, wenn er entfällt.
+    bool await(Live& next, std::unique_lock<std::mutex>& lock);
     /// Übergibt mitten im Block mit einer Blende. Falsch, solange es zu früh ist.
     bool cross(Live& next, float* samples, uint32_t frames, uint64_t heard) noexcept;
     void* m_unit = nullptr;
@@ -112,12 +128,18 @@ class PianoOutput final {
     std::atomic<int> m_slot{-1};
     std::atomic<double> m_place{0}, m_speed{0};
     std::atomic<uint64_t> m_heard{0}, m_elapsed{0};
+    std::atomic<double> m_tick{0};
     std::array<float, 8192> m_mix{};
     /// Länge des letzten Blocks. Gemeldet wird sein Anfang, gerechnet ist er schon.
     std::atomic<uint32_t> m_block{0};
     std::atomic<bool> m_begun{false};
     /// Hosttakte je Frame.
     double m_ticks = 0;
+
+    // Sprünge: der letzte gewünschte und der letzte erledigte.
+    std::atomic<uint32_t> m_leapWanted{0}, m_leapDone{0};
+    uint32_t m_leapTurn = 0;
+    double m_leapFrom = 0, m_leapDue = -1;
 
     // Aufträge, bewacht von m_guard:
     std::mutex m_guard;
@@ -128,6 +150,10 @@ class PianoOutput final {
     /// Der Auftrag löst einen laufenden ab.
     bool m_orderHeir = false;
     double m_orderShift = 0;
+    /// Nummer des Sprungs, den der Auftrag ausführt, 0 ist keiner.
+    uint32_t m_orderLeap = 0;
+    bool m_orderSeek = false;
+    double m_orderDue = -1;
     bool m_halt = false, m_quit = false;
     std::thread m_thread;
 };

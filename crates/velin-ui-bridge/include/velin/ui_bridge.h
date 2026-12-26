@@ -88,6 +88,8 @@ uint32_t velin_player_render(VelinPlayer* player, float* stereo, uint32_t frames
 double velin_player_place(const VelinPlayer* player, double* speed);
 /* Frames since the beginning of the music, on the rendering thread. */
 uint64_t velin_player_elapsed(const VelinPlayer* player);
+/* Ticks played since the beginning, over repeats, jumps and loops. */
+double velin_player_travelled(const VelinPlayer* player);
 /* Prepares a player that is not playing yet to go on from `place`, which
  * another one reached after `near` frames. Returns the frames to render
  * silently first, or -1 if the music no longer passes there. */

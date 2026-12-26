@@ -1728,6 +1728,8 @@ Window {
     function renew() {
         const shift=renewShift
         renewShift=0
+        // Wer jetzt schreibt, bleibt, wo er ist.
+        hopping=null
         if(!afloat)return
         velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:0,stop:playedStop,solo:sheet.loud}))
         if(velinBridge.renew(playedFrom,speed,shift))return
@@ -1745,6 +1747,51 @@ Window {
         velinBridge.stop()
         startAt(at,0,stop)
         if(warning){playing=false;playingSlot=-1}
+    }
+    // Klick auf eine Notenzeile beim Abspielen: sofort dorthin, oder erst, wenn
+    // die Musik an derselben Stelle ihres Taktes ist. Dann läuft der Puls durch.
+    property bool hopInTime: false
+    /// Der Sprung, auf den die Musik noch wartet.
+    property var hopping: null
+    readonly property var hops: [[qsTr("springt sofort"),false],[qsTr("springt im Takt"),true]]
+    // Nächste Stelle, an der die Musik im Takt so weit ist wie das Ziel. In
+    // einem zu kurzen Takt ist es dessen Ende.
+    function hopTime(to) {
+        const bars=stateData.bars, goal=bars[barOf(to)], phase=to-goal.start, here=playingAt
+        const at=barOf(Math.floor(here)), now=bars[at], next=bars[at+1] || now, early=whole/64
+        if(phase<now.ticks && now.start+phase>here+early)return now.start+phase
+        const end=now.start+now.ticks
+        return end+(phase<next.ticks ? phase:phase%(whole/next.denominator))
+    }
+    function hopTo(to,line) {
+        if(!afloat)return
+        to=Math.max(0,Math.min(stateData.end-1,to))
+        const stop=playedStop!==null && to<playedStop ? playedStop:null
+        if(!stateData.events.some(e=>e.pitches.length && e.slot+e.ticks>to)){warning=qsTr("Ab hier stehen keine spielbaren Noten.");return}
+        // Innerhalb einer Schleife bleibt ihr Anfang, wo er war.
+        const from=looped && to>=playedFrom && stop===playedStop ? playedFrom:to, at=hopInTime ? hopTime(to):-1
+        meddled=false; area.touchedAt=0; warning=""
+        velinBridge.request(JSON.stringify({op:"transport",cycle:looped,click:click,count:0,stop:stop,solo:sheet.loud}))
+        const done=velinBridge.leap(from,to,speed,playingAt,at)
+        // Fremde Instrumente spielen nur für einen, sie beginnen am Ziel neu.
+        if(!done && at<0){jumpTo(to);playhead.land();return}
+        hopping={to:to,line:line,from:from,stop:stop,own:!done,begin:playingAt,at:at}
+        checkHop()
+    }
+    // Anteil des Wartens, der schon vorbei ist.
+    property real hopShare: 0
+    function checkHop() {
+        const own=hopping
+        if(!own)return
+        const share=own.own ? (playingAt<own.begin ? 1:(playingAt-own.begin)/(own.at-own.begin)):velinBridge.leaping()
+        if(share>=0 && share<1){hopShare=share;return}
+        hopping=null
+        if(own.own)jumpTo(own.to)
+        else {
+            playedFrom=own.from; playedStop=own.stop
+            playingAt=Math.max(0,velinBridge.place()); playingSlot=Math.floor(playingAt)
+        }
+        playhead.land()
     }
     property bool paused: false
     property int playingSlot: -1
@@ -1927,6 +1974,7 @@ Window {
     }
     function stopPlayback() {
         velinBridge.stop()
+        hopping=null
         playing=false
         paused=false
         playingSlot=-1
@@ -2086,8 +2134,9 @@ Window {
     FrameAnimation {
         running: root.playing && !root.paused
         onTriggered: {
+            root.checkHop()
             const pos=velinBridge.position()
-            if(pos<0){root.stopPlayback();return}
+            if(pos<0){if(!root.hopping)root.stopPlayback();return}
             const at=Math.min(root.stateData.end-0.001,velinBridge.place())
             root.playingAt=at
             root.followPlay(at,false)
@@ -3187,7 +3236,7 @@ Window {
     }
     /// Beim Ziehen schreibt erst das Loslassen die Einstellungen.
     property var keptPanels: [266,304,290]
-    readonly property var habits: ({exporting:exportHabit,used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,mixerSize:mixerSize,panels:sizing ? keptPanels:[paletteWish,propertiesWish,mixerWish],follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,letters:keyed,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,layouts:ownLayouts,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
+    readonly property var habits: ({exporting:exportHabit,used:used,mmc:machined,contrast:contrast,mixerApart:mixerApart,mixerSpot:mixerSpot,mixerSize:mixerSize,hopInTime:hopInTime,panels:sizing ? keptPanels:[paletteWish,propertiesWish,mixerWish],follow:follow,remind:remind,pads:padsOpen,padNotes:padNotes,piano:pianoOpen,braille:brailleOpen,overview:pagesOpen,timeline:timeOpen,timeMeta:timeMeta,timeFolded:timeFolded,timeWidth:timeWidth,dark:dark,scheme:scheme,whitePaper:whitePaper,english:english,language:language,saveDelay:saveDelay,taking:taking,folder:folder,reduce:reduce,view:viewMode===2 ? 0:viewMode,across:gridFrom>=0 ? gridFrom:pagesAcross,zoom:zoom,preview:preview,letters:keyed,mixer:mixerOpen,properties:propertiesOpen,rests:restsSingle,click:click,count:countIn,recordCount:recordCount,raster:raster,speed:speed,keymap:keymap,ownPalettes:ownPalettes,foldedPalettes:foldedPalettes,palettes:palettesOpen,tucked:tucked,spaces:ownSpaces,rules:ownRules,layouts:ownLayouts,ensembles:recentEnsembles,tunings:ownTunings,chords:chordHabit,recent:recent,fonts:fontFiles,midi:midiDevice,spelling:midiSpelling})
     onHabitsChanged: if(ready)velinBridge.remember(habits)
     function recall() {
         const own=velinBridge.settings()
@@ -3197,6 +3246,7 @@ Window {
         // Ältere Einstellungen kennen nur Hell und Dunkel.
         scheme=own.scheme ?? (own.dark ? "dark":scheme); whitePaper=own.whitePaper ?? whitePaper
         contrast=own.contrast ?? contrast; mixerApart=own.mixerApart ?? mixerApart; mixerSpot=own.mixerSpot ?? mixerSpot
+        hopInTime=own.hopInTime ?? hopInTime
         if(own.panels && own.panels.length===3)[paletteWish,propertiesWish,mixerWish]=own.panels
         if(own.mixerSize && own.mixerSize.length===2){mixerSize=own.mixerSize;mixerWindow.width=Math.max(420,mixerSize[0]);mixerWindow.height=Math.max(290,mixerSize[1])}
         english=own.english ?? english; saveDelay=own.saveDelay ?? saveDelay; taking=own.taking ?? taking; folder=own.folder ?? folder; pianoOpen=own.piano ?? pianoOpen; brailleOpen=own.braille ?? brailleOpen
@@ -3228,7 +3278,7 @@ Window {
     }
     /// Alles auf Anfang. Werke, Vorlagen und Sicherungen liegen woanders.
     function resetHabits() {
-        scheme="light"; contrast="system"; mixerApart=false; mixerSpot=[]; mixerSize=[]; mixerWindow.width=960; mixerWindow.height=290; paletteWish=266; propertiesWish=304; mixerWish=290; dark=false; whitePaper=false; language="de"; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false; brailleOpen=false
+        scheme="light"; contrast="system"; mixerApart=false; mixerSpot=[]; mixerSize=[]; hopInTime=false; mixerWindow.width=960; mixerWindow.height=290; paletteWish=266; propertiesWish=304; mixerWish=290; dark=false; whitePaper=false; language="de"; english=false; saveDelay=500; taking="breaks"; folder=""; pianoOpen=false; brailleOpen=false
         reduce=false; remind=true; follow="glide"; zoom=1; keyed=true; preview=velinBridge.hasOutput(); click=false; countIn=0; recordCount=1; raster=1260; speed=1
         restsSingle=false; propertiesOpen=false; mixerOpen=false; viewMode=0; pagesAcross=0
         pagesOpen=false; timeOpen=false; timeFolded=false; timeWidth=26; timeMeta=["tempo","meter","key","mark"]
@@ -7860,6 +7910,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             warning=root.fill(qsTr("Bild bei der Wiedergabe: %1."),followings.find(f=>f[1]===follow)[0])
             return
         }
+        const hop=/^sprung +(sofort|direkt|im takt|takt)$/.exec(input)
+        if(hop){
+            hopInTime=/takt/.test(hop[1])
+            commands.close()
+            warning=root.fill(qsTr("Klick beim Abspielen: %1."),hops.find(h=>h[1]===hopInTime)[0])
+            return
+        }
         if(input==="paletten"){commands.close();palettesOpen=!palettesOpen;return}
         if(input==="tasten"){commands.close();Qt.callLater(keysDialog.open);return}
         if(input==="werkzeuge" || input==="werkzeugleiste"){commands.close();Qt.callLater(toolsDialog.open);return}
@@ -8937,7 +8994,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             Tool {
                 tag:"click"; visible: root.width>=900 && root.shows(tag); sign:"metronome"; both:true; lists:true
-                text: Math.round(root.speed*100)+" %"; hint:qsTr("Übetempo, Schleife und Metronom"); enabled:!root.playing
+                text: Math.round(root.speed*100)+" %"; hint:qsTr("Übetempo, Schleife und Metronom")
                 chosen: root.looped || root.click || root.countIn>0
                 onClicked: speedMenu.open()
                 List {
@@ -8946,15 +9003,24 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         model: [0.5,0.75,1,1.25,1.5]
                         delegate: Command {
                             required property real modelData
-                            text: Math.round(modelData*100)+" %"
+                            // Tempo, Form, Schleife und Klick gelten ab dem nächsten Start.
+                            text: Math.round(modelData*100)+" %"; enabled: !root.playing
                             onTriggered: root.speed=modelData
                         }
                     }
                     Gap {}
                     Command {
                         objectName:"repeatsItem"
-                        text:qsTr("Wiederholungen spielen");checkable:true;checked:root.stateData.repeats!==false
+                        text:qsTr("Wiederholungen spielen");enabled:!root.playing;checkable:true;checked:root.stateData.repeats!==false
                         onTriggered:root.send({op:"repeats",on:root.stateData.repeats===false})
+                    }
+                    List {
+                        objectName: "hopMenu"
+                        title: qsTr("Klick beim Abspielen")
+                        Repeater {
+                            model: root.hops
+                            Command { required property var modelData; objectName:modelData[1] ? "hopBeat":"hopNow"; text:(root.hopInTime===modelData[1] ? "✓  ":"")+modelData[0]; onTriggered:root.hopInTime=modelData[1] }
+                        }
                     }
                     List {
                         objectName: "followMenu"
@@ -8981,16 +9047,16 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                     Command {
                         objectName:"loopItem"
-                        text:qsTr("Schleife");checkable:true;checked:root.looped
+                        text:qsTr("Schleife");enabled:!root.playing;checkable:true;checked:root.looped
                         onTriggered:root.toggleLoop()
                     }
                     Command { objectName:"previewItem"; text:qsTr("Noten klingen beim Schreiben und Anklicken"); checkable:true; checked:root.preview; onTriggered:root.preview=!root.preview }
                     Command {
-                        text:qsTr("Metronom");checkable:true;checked:root.click
+                        text:qsTr("Metronom");enabled:!root.playing;checkable:true;checked:root.click
                         onTriggered:root.click=!root.click
                     }
                     Command {
-                        text:qsTr("Einen Takt vorzählen");checkable:true;checked:root.countIn>0
+                        text:qsTr("Einen Takt vorzählen");enabled:!root.playing;checkable:true;checked:root.countIn>0
                         onTriggered:root.countIn=root.countIn ? 0:1
                     }
                 }
@@ -11192,11 +11258,16 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 objectName: "playhead"
                 width: 2
                 visible: opacity>0
-                opacity: root.playing ? 1:0
-                Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.playing ? 160:280; easing.type: Easing.InOutQuad } }
+                property real seen: root.playing ? 1:0
+                opacity: seen*fresh
+                Behavior on seen { NumberAnimation { duration: root.reduce ? 0:root.playing ? 160:280; easing.type: Easing.InOutQuad } }
                 // Nur beim Abspielen berechnet, danach bleibt der letzte Platz.
                 readonly property rect spot: root.playing ? Qt.rect((sheet.flow(root.playingAt)-5)*sheet.unit,(sheet.yPos(Math.max(0,root.playingSlot),0)-26)*sheet.unit,2,(root.placeOf(root.activeRow).height+52)*sheet.unit):Qt.rect(0,0,0,0)
                 onSpotChanged: if(spot.width>0){x=spot.x;y=spot.y;height=spot.height}
+                // Nach einem Sprung erscheint die Linie weich am neuen Ort.
+                property real fresh: 1
+                function land() { if(!root.reduce)arrival.restart() }
+                NumberAnimation { id: arrival; target: playhead; property: "fresh"; from: 0; to: 1; duration: root.swift(240); easing.type: Easing.OutCubic }
                 Rectangle {
                     objectName: "playheadGlow"
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -11282,6 +11353,24 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             // Liegt der Punkt auf den Notenlinien oder dicht daran?
             function onStaff(py,pos) { return Math.abs(py/unit-yPos(pos.slot,pos.staff))<=root.reachOf(pos.staff,pos.slot)-4 }
+            // Freie Stelle einer Notenzeile: ihre Linie und der nächste Einsatz.
+            // Über Noten, Pausen und Zeichen gibt es keine, über und unter ihnen mit
+            // demselben Rand wie bei `bare`, seitlich bleibt mehr Platz.
+            function freeAt(px,py) {
+                const page=pageOf(px,py), x=(px-pageLeft(page))/unit, y=(py-pageTop(page))/unit, row=root.rowNear(page,y)
+                if(row<0)return null
+                const place=root.placeOf(row), bars=root.stateData.bars.slice(root.systems[row],root.systems[row+1]), last=bars[bars.length-1]
+                if(!last || x<bars[0].origin || x>last.right)return null
+                const open=place.lines.map((l,i)=>i).filter(i=>!place.hidden.includes(i))
+                const line=open.reduce((a,b)=>Math.abs(y-place.lines[b])<Math.abs(y-place.lines[a]) ? b:a,open[0])
+                if(root.solo.length && !root.solo.includes(line))return null
+                const near=slotAt(px,py,line), end=last.start+last.ticks
+                // Am Ende der Zeile zählt deren letzter Schlag, nicht die nächste Zeile.
+                const slot=near>=end ? Math.max(last.start,end-root.whole/last.denominator):near
+                if(slot<0 || Math.abs(y-place.lines[line])>root.reachOf(line,slot)-4)return null
+                const own=velinBridge.within(page,x-4,y-7,8,14)
+                return own.notes.length || own.rests.length || own.graces.length || partAt(px,py).name ? null:{line:line,slot:slot}
+            }
             // Zeilen, die ein Rechteck berührt, für das Solo.
             function linesIn(box) {
                 const found=[], first=Math.max(0,pageOf(box.x,box.y)), last=pageOf(box.x+box.width,box.y+box.height)
@@ -12362,7 +12451,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 anchors.fill: parent; hoverEnabled: true
                 // Ende der gewählten Gabel unter dem Zeiger.
                 property string tip: ""
-                cursorShape: root.soloKey || sheet.band ? Qt.CrossCursor:tip || grip && grip.pull ? Qt.SizeHorCursor:sheet.drop || sheet.climb ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
+                cursorShape: hopDisc.shown ? Qt.PointingHandCursor:root.soloKey || sheet.band ? Qt.CrossCursor:tip || grip && grip.pull ? Qt.SizeHorCursor:sheet.drop || sheet.climb ? Qt.ClosedHandCursor:root.writing ? Qt.CrossCursor : Qt.ArrowCursor
                 property var grip: null
                 property bool dragged: false
                 // Teil, auf den zuletzt gedrückt wurde.
@@ -12717,7 +12806,13 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     function onWritingChanged() { sheet.ghost=null }
                 }
                 onExited: sheet.ghost=null
+                /// Wohin ein Klick beim Abspielen springt, sonst nichts.
+                function hopsAt(mouse) {
+                    return root.afloat && !root.writing && !root.soloKey && mouse.modifiers===Qt.NoModifier ? sheet.freeAt(mouse.x,mouse.y):null
+                }
                 onDoubleClicked: function(mouse) {
+                    // Der erste Klick springt schon.
+                    if(hopsAt(mouse))return
                     if(held){root.editPart(held);return}
                     // Schnelle Klicks mit einer Taste wählen weiter einzeln aus.
                     if(!root.proof && mouse.modifiers!==Qt.NoModifier){mouse.accepted=false;return}
@@ -12738,7 +12833,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                             root.unfold({bar:root.barOf(at.slot)})
                             return
                         }
-                        if(at && root.afloat && !root.writing){root.jumpTo(at.slot);return}
+                        if(at && root.afloat && !root.writing){root.hopTo(at.slot,at.staff);return}
                         // Ein Klick wählt einen Ton, der zweite den ganzen Akkord.
                         const own=at ? root.eventAt(at.staff,at.voice,at.slot):null
                         if(own && own.pitches.length>1 && !root.writing){root.pickChord();return}
@@ -12750,6 +12845,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 onClicked: function(mouse) {
                     area.forceActiveFocus()
                     if(root.proof || dragged)return
+                    const free=hopsAt(mouse)
+                    if(free){root.hopTo(free.slot,free.line);return}
                     // Ein Klick neben die Solo-Zeilen macht alles wieder hörbar.
                     if(root.solo.length){
                         const line=sheet.linesIn({x:mouse.x,y:mouse.y-20*sheet.unit,width:1,height:40*sheet.unit})
@@ -12804,6 +12901,103 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     else if((mouse.modifiers & Qt.ShiftModifier) && !root.nothing && root.slot<root.stateData.end)root.reachTo(pos)
                     else {root.rangeEnd=-1;root.release();root.staff=pos.staff;root.voice=pos.voice;root.slot=pos.slot;root.step=pos.pitch;root.headAt=pos.head;root.warning="";root.idle=false;Qt.callLater(root.followValue,!!pos.rest);if(beside)root.hearAt(pos)}
                 }
+            }
+        }
+    }
+    // Scheiben beim Abspielen: Die eine folgt dem Zeiger über freie Notenzeilen,
+    // die andere wartet am Ziel eines Sprungs. Beide nehmen keine Klicks an.
+    component HopDisc: Item {
+        id: disc
+        property bool shown: false
+        property bool down: false
+        /// Anteil des Wartens, unter null ohne Ring.
+        property real share: -1
+        width: 32; height: 32
+        visible: opacity>0
+        opacity: shown ? 1:0
+        scale: root.reduce ? 1:!shown ? 0.6:down ? 0.88:1
+        Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(disc.shown ? 150:190); easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: root.reduce ? 0:root.swift(disc.shown ? 220:190); easing.type: disc.shown ? Easing.OutBack:Easing.OutCubic; easing.overshoot: 1.4 } }
+        Rectangle {
+            anchors.fill: parent; radius: width/2
+            color: Qt.tint(root.sheetPaper,Qt.alpha(root.sheetInk,0.14)); opacity: 0.78
+        }
+        Sketch { x: 6; y: 6; width: 20; height: 20; plan: Draw.icon("play"); color: root.sheetInk; opacity: 0.6 }
+        Canvas {
+            anchors.fill: parent; visible: disc.share>=0
+            readonly property real part: disc.share
+            readonly property color ink: root.sheetInk
+            onPartChanged: requestPaint(); onInkChanged: requestPaint()
+            onPaint: {
+                const c=getContext("2d")
+                c.clearRect(0,0,width,height)
+                if(part<=0)return
+                c.strokeStyle=Qt.alpha(ink,0.65); c.lineWidth=2; c.lineCap="round"
+                c.beginPath(); c.arc(width/2,height/2,width/2-1.5,-Math.PI/2,-Math.PI/2+2*Math.PI*Math.min(1,part)); c.stroke()
+            }
+        }
+    }
+    Item {
+        id: hopLayer
+        objectName: "hopLayer"
+        x: area.x; y: area.y; width: area.width; height: area.height; clip: true
+        // Mitte einer Zeile an einer Stelle des Blattes.
+        function middle(slot,line) { return sheet.mapToItem(hopLayer,(sheet.xPos(slot)+5)*sheet.unit,sheet.yPos(slot,line)*sheet.unit) }
+        FrameAnimation {
+            // Gerechnet wird nur, solange Musik läuft.
+            running: root.afloat || hopDisc.visible || hopMark.visible
+            onTriggered: {
+                hopDisc.follow(Math.min(0.05,frameTime))
+                const own=root.hopping
+                if(own)hopMark.seat(hopLayer.middle(own.to,own.line),Math.min(0.05,frameTime))
+            }
+        }
+        HopDisc {
+            id: hopDisc
+            objectName: "hopDisc"
+            property var spot: null
+            property real seenX: -1
+            property real seenY: -1
+            property var seenState: null
+            down: pointer.pressed
+            // Weich hinter dem Zeiger her, in der Höhe auf die Mitte der Zeile.
+            function follow(time) {
+                const may=root.afloat && !root.writing && !root.soloKey && !sheet.band && !pointer.dragged && pointer.containsMouse
+                if(!may)spot=null
+                else if(pointer.mouseX!==seenX || pointer.mouseY!==seenY || seenState!==root.stateData || !spot){
+                    seenX=pointer.mouseX; seenY=pointer.mouseY; seenState=root.stateData
+                    spot=sheet.freeAt(seenX,seenY)
+                }
+                // Am wartenden Ziel steht schon eine Scheibe.
+                const at=sheet.mapToItem(hopLayer,pointer.mouseX,pointer.mouseY)
+                const taken=root.hopping && Math.hypot(at.x-hopMark.x-16,at.y-hopMark.y-16)<40
+                shown=!!spot && !taken
+                if(!spot)return
+                const toX=at.x-16, toY=hopLayer.middle(spot.slot,spot.line).y-16
+                const part=opacity<0.02 || root.reduce ? 1:1-Math.exp(-time*22)
+                x+=(toX-x)*part; y+=(toY-y)*part
+            }
+        }
+        HopDisc {
+            id: hopMark
+            objectName: "hopMark"
+            shown: !!root.hopping
+            share: root.hopShare
+            // Der Klick übergibt den Platz der ersten Scheibe, von dort gleitet
+            // diese zum genauen Einsatz.
+            function seat(at,time) {
+                const part=root.reduce ? 1:1-Math.exp(-time*18)
+                x+=(at.x-16-x)*part; y+=(at.y-16-y)*part
+            }
+        }
+        Connections {
+            target: root
+            function onHoppingChanged() {
+                const own=root.hopping
+                if(!own)return
+                root.hopShare=0
+                const from=hopDisc.visible ? Qt.point(hopDisc.x+16,hopDisc.y+16):hopLayer.middle(own.to,own.line)
+                if(hopMark.opacity<0.02){hopMark.x=from.x-16;hopMark.y=from.y-16}
             }
         }
     }

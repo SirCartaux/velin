@@ -3376,3 +3376,9 @@ Druckprobe     P	Print preview     P
 Breite der Paletten	Palette width
 Breite der Eigenschaften	Properties width
 Höhe des Mischers	Mixer height
+springt sofort	jumps at once
+springt im Takt	jumps in time
+Klick beim Abspielen	Click during playback
+Klick beim Abspielen: %1.	Click during playback: %1.
+Klick beim Abspielen springt sofort	Click jumps at once during playback
+Klick beim Abspielen springt im Takt	Click jumps in time during playback

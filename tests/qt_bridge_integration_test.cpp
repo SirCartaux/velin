@@ -48,6 +48,7 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QtEndian>
@@ -204,6 +205,9 @@ class QtBridgeIntegrationTest final : public QObject {
     void switchesViewsByKey();
     void dropsWithoutJumping();
     void putsOneInstrumentInFront();
+    void hopsWhilePlaying();
+    void leapsInTime();
+    void leapsOnTheDevice();
     void resizesPanels();
     void dragsFretsToOtherStrings();
     void copiesSigns();
@@ -9597,7 +9601,230 @@ void QtBridgeIntegrationTest::switchesViewsByKey() {
         QTRY_VERIFY(!bench.item(QStringLiteral("commandInput")));
     }
 }
+/// Beim Abspielen folgt eine Scheibe dem Zeiger über freie Notenzeilen. Ein
+/// Klick springt sofort oder im Takt.
+void QtBridgeIntegrationTest::hopsWhilePlaying() {
+    Bench bench;
+    bench.bridge.hearSilently();
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    bench.send({{"op", "create"}, {"count", 12}, {"meter", "4/4"}, {"title", "Sprung"}});
+    for (int i = 0; i < 48; ++i)
+        bench.send({{"op", "insert"},
+                    {"staff", 0},
+                    {"slot", 2 * i * E},
+                    {"pitch", i % 7},
+                    {"length", -2}});
+    refresh(bench);
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    // Zwischen zwei Einsätzen, etwas vor dem gemeinten.
+    const auto gap = [&](int slot) {
+        const auto a = headAt(window, slot - 2 * E), b = headAt(window, slot);
+        QVariant y;
+        QMetaObject::invokeMethod(sheet, "yPos", Q_RETURN_ARG(QVariant, y), Q_ARG(QVariant, slot),
+                                  Q_ARG(QVariant, 0));
+        const auto line =
+            sheet->mapToScene(QPointF(0, y.toReal() * sheet->property("unit").toReal()));
+        return QPoint(a.x() + (b.x() - a.x()) * 6 / 10, qRound(line.y()) + 1);
+    };
+    const auto share = [&] { return window->property("hopShare").toDouble(); };
+    const auto waits = [&] {
+        const auto own = window->property("hopping");
+        return own.isValid() && !own.isNull() && !own.value<QJSValue>().isNull();
+    };
+    const auto disc = [&] { return bench.item(QStringLiteral("hopDisc")); };
+
+    // Ohne Wiedergabe gibt es keine Scheibe.
+    QTest::mouseMove(window, gap(10 * E));
+    QTest::qWait(120);
+    QVERIFY(!disc());
+    window->setProperty("slot", 0);
+    QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, true));
+    QVERIFY(window->property("playing").toBool());
+    QTRY_VERIFY(disc() && disc()->opacity() > 0.95);
+    const auto near = [&](QPoint to) {
+        const auto at = disc() ? disc()->mapToScene(QPointF(16, 16)) : QPointF();
+        return std::abs(at.x() - to.x()) < 2 && std::abs(at.y() - to.y()) < 4;
+    };
+    QTRY_VERIFY(near(gap(10 * E)));
+    bench.shoot(QStringLiteral("hop"));
+    // Sie gleitet, statt zu springen.
+    const auto old = disc()->x();
+    QTest::mouseMove(window, gap(14 * E));
+    QTest::qWait(20);
+    QVERIFY(disc() && disc()->x() < old + 0.95 * (gap(14 * E).x() - gap(10 * E).x()));
+    QTRY_VERIFY(near(gap(14 * E)));
+    // Über einer Note weicht sie, die Note bleibt wählbar.
+    QTest::mouseMove(window, headAt(window, 12 * E));
+    QTRY_VERIFY(!disc());
+
+    // Sofort: ein Klick, und die Musik ist dort. Die Auswahl bleibt.
+    const auto chosen = window->property("slot").toInt();
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, gap(20 * E));
+    QVERIFY(!waits());
+    QCOMPARE(bench.bridge.position(), 20 * E);
+    QCOMPARE(window->property("slot").toInt(), chosen);
+    QVERIFY(window->property("rangeEnd").toInt() < 0);
+
+    // Im Takt: Die Musik steht auf der Drei des dritten Taktes, das Ziel ist die
+    // Drei des ersten. Sie läuft bis zur nächsten Drei und geht dort weiter.
+    window->setProperty("hopInTime", true);
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, gap(4 * E));
+    QVERIFY(waits());
+    int most = 0;
+    for (int i = 0; i < 1000 && waits(); ++i) {
+        most = std::max(most, bench.bridge.position());
+        bench.bridge.advance(2048);
+        QTest::qWait(i % 8 == 0 ? 20 : 1);
+        if (i == 6) {
+            QVERIFY(share() > 0 && share() < 1);
+            QVERIFY(bench.item(QStringLiteral("hopMark")));
+            bench.shoot(QStringLiteral("hop-wait"));
+        }
+    }
+    QVERIFY(!waits());
+    QVERIFY(most >= 27 * E && most < 28 * E);
+    QVERIFY(bench.bridge.position() >= 4 * E && bench.bridge.position() < 5 * E);
+    QTRY_VERIFY(!bench.item(QStringLiteral("hopMark")));
+
+    // Stopp verwirft einen Sprung, der noch wartet.
+    QTest::qWait(500);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, gap(2 * E));
+    QVERIFY(waits());
+    QTest::keyClick(window, Qt::Key_Escape);
+    QVERIFY(!waits() && !window->property("playing").toBool());
+    QTRY_VERIFY(!disc());
+
+    // Das Menü ist auch beim Spielen da, die Wahl bleibt gemerkt.
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("sprung sofort")));
+    QVERIFY(!window->property("hopInTime").toBool());
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("sprung im takt")));
+    QVERIFY(window->property("hopInTime").toBool());
+}
+/// Der Sprung sitzt auf den Frame genau, bei jeder Blockgröße, auch über eine
+/// Wiederholung der Schleife hinweg.
+void QtBridgeIntegrationTest::leapsInTime() {
+    const std::unique_ptr<VelinEditor, decltype(&velin_editor_free)> editor(velin_editor_new(),
+                                                                            velin_editor_free);
+    const auto ask = [&](const QJsonObject& own) {
+        velin_editor_request(editor.get(),
+                             QJsonDocument(own).toJson(QJsonDocument::Compact).constData(), nullptr,
+                             [](void*, const char*) {});
+    };
+    ask({{"op", "create"}, {"count", 8}, {"meter", "4/4"}, {"title", "Takt"}});
+    for (int i = 0; i < 32; ++i)
+        ask({{"op", "insert"},
+             {"staff", 0},
+             {"slot", 2 * i * E},
+             {"pitch", i % 7},
+             {"length", -2}});
+    const auto fresh = [&](int from) {
+        return velin_player_new(editor.get(), static_cast<uint32_t>(from), 1.0, -1);
+    };
+    for (const uint32_t block : {64U, 480U, 1024U, 4096U}) {
+        PianoOutput output;
+        output.load(fresh(0), 0);
+        std::vector<float> sound(2 * std::size_t{block});
+        output.render(sound.data(), block);
+        QVERIFY(output.vault(fresh(24 * E), 24 * E, false, output.place(), 8 * E));
+        QVERIFY(output.leaping() >= 0);
+        // Ein zweiter Spieler ohne Sprung zeigt, wann die Stelle erreicht ist.
+        PianoOutput plain;
+        plain.load(fresh(0), 0);
+        plain.render(sound.data(), block);
+        double last = 0;
+        int count = 0;
+        while (output.leaping() >= 0 && ++count < 20000) {
+            output.render(sound.data(), block);
+            plain.render(sound.data(), block);
+            last = plain.place();
+        }
+        QCOMPARE(output.leaping(), -1.);
+        // Beide sind seit dem Sprung gleich weit gekommen.
+        output.render(sound.data(), block);
+        plain.render(sound.data(), block);
+        const auto apart = (output.place() - 24 * E) - (plain.place() - 8 * E);
+        QVERIFY2(std::abs(apart) < 1, qPrintable(QStringLiteral("%1: %2").arg(block).arg(apart)));
+        QVERIFY(last >= 8 * E && last < 8 * E + 0.22 * block);
+    }
+    // Eine Schleife über zwei Takte: Das Ziel liegt hinter ihrer Naht.
+    ask({{"op", "transport"}, {"cycle", true}, {"stop", 16 * E}});
+    PianoOutput output;
+    output.load(fresh(0), 0);
+    std::vector<float> sound(2 * std::size_t{512});
+    while (output.place() < 14 * E)
+        output.render(sound.data(), 512);
+    QVERIFY(output.vault(fresh(0), 4 * E, true, output.place(), 20 * E));
+    bool turned = false;
+    double before = 0;
+    for (int i = 0; i < 20000 && output.leaping() >= 0; ++i) {
+        before = output.place();
+        output.render(sound.data(), 512);
+        turned = turned || (output.leaping() >= 0 && output.place() < 2 * E);
+    }
+    QVERIFY(turned);
+    QVERIFY(before > 3.8 * E && before <= 4 * E);
+    output.render(sound.data(), 512);
+    QVERIFY(output.place() >= 4 * E - 1 && output.place() < 4.5 * E);
+}
 /// „Vorn“ im Mischer: ein Klick schaltet, ein Rechtsklick wählt die Stufe.
+/// Dasselbe mit Tonthread und Gerät, lautlos.
+void QtBridgeIntegrationTest::leapsOnTheDevice() {
+    // Öffnet die echte Ausgabe, deshalb nur auf Wunsch: VELIN_DEVICE=1.
+    if (!qEnvironmentVariableIsSet("VELIN_DEVICE"))
+        QSKIP("Nur mit VELIN_DEVICE, der Test öffnet das Audiogerät.");
+    const std::unique_ptr<VelinEditor, decltype(&velin_editor_free)> editor(velin_editor_new(),
+                                                                            velin_editor_free);
+    const auto ask = [&](const QJsonObject& own) {
+        velin_editor_request(editor.get(),
+                             QJsonDocument(own).toJson(QJsonDocument::Compact).constData(), nullptr,
+                             [](void*, const char*) {});
+    };
+    ask({{"op", "create"}, {"count", 8}, {"meter", "4/4"}, {"title", "Still"}});
+    for (int i = 0; i < 32; ++i)
+        ask({{"op", "insert"},
+             {"staff", 0},
+             {"slot", 2 * i * E},
+             {"pitch", i % 7},
+             {"length", -2}});
+    for (int strip = 0; strip < 6; ++strip)
+        ask({{"op", "mix"}, {"strip", strip}, {"mute", true}});
+    const auto order = [&](int from) {
+        return velin_order_new(editor.get(), static_cast<uint32_t>(from), 1.0, -1);
+    };
+    // Erst sicher sein, dass wirklich nichts klingt.
+    PianoOutput dry;
+    dry.load(velin_order_play(order(0)), 0);
+    std::vector<float> sound(8192);
+    for (int i = 0; i < 60; ++i) {
+        dry.render(sound.data(), 4096);
+        QVERIFY(std::all_of(sound.begin(), sound.end(), [](float x) { return x == 0; }));
+    }
+    // Ziel nach der halben Note, sehr knapp davor und sofort.
+    for (const double ahead : {4. * E, 300., -1.}) {
+        PianoOutput output;
+        output.start(order(0), 0);
+        QTRY_VERIFY(output.place() > E / 2.);
+        const auto here = output.place();
+        const auto at = ahead < 0 ? -1 : here + ahead;
+        QElapsedTimer clock;
+        clock.start();
+        QVERIFY(output.leap(order(24 * E), 24 * E, false, here, at));
+        while (output.leaping() >= 0 && clock.elapsed() < 4000)
+            QThread::msleep(1);
+        QTest::qWait(150);
+        const auto place = output.place();
+        const auto past = static_cast<double>(clock.nsecsElapsed()) / 1e9;
+        // 120 Viertel je Minute sind 4 E je Sekunde.
+        const auto late = past - (std::max(ahead, 0.) + place - 24 * E) / (4. * E);
+        qInfo() << "Ziel in" << ahead / (4. * E) << "s, Abweichung" << late * 1000 << "ms";
+        QVERIFY(place > 24 * E && place < 26 * E);
+        if (ahead > 0)
+            QVERIFY(std::abs(late) < 0.012);
+        output.halt();
+    }
+}
 void QtBridgeIntegrationTest::putsOneInstrumentInFront() {
     Bench bench;
     QVERIFY(bench.open());
