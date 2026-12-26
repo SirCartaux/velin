@@ -347,9 +347,9 @@ Window {
         awaited=now
         if(reduce || !ready || !area.grabToImage(shot=>{
             if(awaited!==now)return
-            leaving.kind=kind; leaving.way=way
-            leaving.x=area.x; leaving.y=area.y; leaving.width=area.width; leaving.height=area.height
-            turnShot.source=shot.url; leaving.shot=shot
+            formerSheet.kind=kind; formerSheet.way=way
+            formerSheet.x=area.x; formerSheet.y=area.y; formerSheet.width=area.width; formerSheet.height=area.height
+            turnShot.source=shot.url; formerSheet.shot=shot
             hasten()
             turning.restart()
         }))hasten()
@@ -6842,9 +6842,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     Item { width:248; height:40 }
                     Repeater {
                         model: exportPanel.several ? exportPanel.columns:exportPanel.columns.slice(0,1)
-                        Tool { required property var modelData; objectName:"exportAll-"+modelData[0]; width:110; height:40; text:""; hint:modelData[1]+": "+modelData[2]; onClicked:exportPanel.toggleAll(modelData[0])
-                            Text { y:4; width:110; horizontalAlignment:Text.AlignHCenter; text:parent.modelData[1]; color:root.ink; font.pixelSize:13; font.weight:Font.DemiBold }
-                            Text { y:21; width:110; horizontalAlignment:Text.AlignHCenter; text:parent.modelData[0]==="notes" ? "PDF":"Audio"; color:root.muted; font.pixelSize:11 }
+                        Tool { id:columnHead; required property var modelData; objectName:"exportAll-"+modelData[0]; width:110; height:40; text:""; hint:modelData[1]+": "+modelData[2]; onClicked:exportPanel.toggleAll(modelData[0])
+                            Text { y:4; width:110; horizontalAlignment:Text.AlignHCenter; text:columnHead.modelData[1]; color:root.ink; font.pixelSize:13; font.weight:Font.DemiBold }
+                            Text { y:21; width:110; horizontalAlignment:Text.AlignHCenter; text:columnHead.modelData[0]==="notes" ? "PDF":"Audio"; color:root.muted; font.pixelSize:11 }
                         }
                     }
                 }
@@ -10834,14 +10834,14 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             id: sheet
             objectName: "sheet"
             // Beim Wechsel der Ansicht kommt das neue Blatt herein.
-            opacity: turning.running && leaving.kind==="part" ? Math.min(1,0.15+1.4*leaving.at):1
+            opacity: turning.running && formerSheet.kind==="part" ? Math.min(1,0.15+1.4*formerSheet.at):1
             transform: [
                 Scale {
                     origin.x: area.contentX+area.width/2-sheet.x; origin.y: area.contentY+area.height/2-sheet.y
-                    xScale: !turning.running || leaving.kind==="part" ? 1:1+(leaving.kind==="flow" ? -0.16:-0.07)*leaving.way*(1-leaving.at)
-                    yScale: turning.running && leaving.kind==="print" ? xScale:1
+                    xScale: !turning.running || formerSheet.kind==="part" ? 1:1+(formerSheet.kind==="flow" ? -0.16:-0.07)*formerSheet.way*(1-formerSheet.at)
+                    yScale: turning.running && formerSheet.kind==="print" ? xScale:1
                 },
-                Translate { x: turning.running && leaving.kind==="part" ? leaving.way*0.32*area.width*(1-leaving.at):0 }
+                Translate { x: turning.running && formerSheet.kind==="part" ? formerSheet.way*0.32*area.width*(1-formerSheet.at):0 }
             ]
             // Breite und Höhe der Endloszeile in Seiteneinheiten.
             readonly property real span: root.stateData.bars.length ? root.stateData.bars[root.stateData.bars.length-1].right+80:root.sheetPage.width
@@ -12673,7 +12673,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     }
     // Das alte Bild der Notenfläche, solange es dem neuen Platz macht.
     Item {
-        id: leaving
+        id: formerSheet
         objectName: "turn"
         property string kind: "part"
         property int way: 1
@@ -12682,18 +12682,18 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         visible: turning.running; clip: true
         NumberAnimation {
             id: turning
-            target: leaving; property: "at"; from: 0; to: 1; duration: root.swift(leaving.kind==="part" ? 460:520); easing.type: Easing.OutCubic
-            onFinished: {turnShot.source="";leaving.shot=null}
+            target: formerSheet; property: "at"; from: 0; to: 1; duration: root.swift(formerSheet.kind==="part" ? 460:520); easing.type: Easing.OutCubic
+            onFinished: {turnShot.source="";formerSheet.shot=null}
         }
         Image {
             id: turnShot
             width: parent.width; height: parent.height; cache: false
-            opacity: Math.max(0,1-(leaving.kind==="part" ? 1.6:1.25)*leaving.at)
-            x: leaving.kind==="part" ? -leaving.way*0.32*width*leaving.at:0
+            opacity: Math.max(0,1-(formerSheet.kind==="part" ? 1.6:1.25)*formerSheet.at)
+            x: formerSheet.kind==="part" ? -formerSheet.way*0.32*width*formerSheet.at:0
             transform: Scale {
                 origin.x: turnShot.width/2; origin.y: turnShot.height/2
-                xScale: leaving.kind==="part" ? 1:1+(leaving.kind==="flow" ? 0.22:0.08)*leaving.way*leaving.at
-                yScale: leaving.kind==="print" ? xScale:1
+                xScale: formerSheet.kind==="part" ? 1:1+(formerSheet.kind==="flow" ? 0.22:0.08)*formerSheet.way*formerSheet.at
+                yScale: formerSheet.kind==="print" ? xScale:1
             }
         }
     }
