@@ -15,7 +15,7 @@ const doing = [
     ["export", "Exportieren", "Datei", ""],
     ["share", "Freigabekopie", "Datei", "", "teilen"],
     ["hear", "Audio oder Video abhören", "Datei", "", "abhören"],
-    ["cancelExport", "Videoexport abbrechen", "Datei", "", "abbrechen"],
+    ["cancelExport", "Export abbrechen", "Datei", "", "abbrechen"],
     ["print", "Drucken", "Datei", "Ctrl+P"],
     ["settings", "Voreinstellungen", "Datei", "Ctrl+,"],
     ["extensions", "Erweiterungen", "Datei", "", "erweiterungen"],

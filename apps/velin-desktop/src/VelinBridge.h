@@ -10,8 +10,10 @@
 #include <QFile>
 #include <QObject>
 #include <QPointer>
+#include <QProcess>
 #include <QRectF>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <QThreadPool>
 #include <QWindow>
 #include <atomic>
@@ -128,7 +130,7 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE QString exportPage(const QUrl& file, int bits = 24, int from = 1, int to = 0);
     /// Video der gezeigten Ansicht. `rows` nennt je System Beginn, Ende, Seite,
     /// Lage und Weg des Abspielstrichs, siehe Film::Row.
-    Q_INVOKABLE QString exportFilm(const QUrl& file, const QVariantList& rows);
+    Q_INVOKABLE QString exportFilm(const QUrl& file);
     /// Leer, wenn Videos möglich sind, sonst der Grund.
     Q_INVOKABLE QString filmProblem() const;
     /// Tut so, als fehle der Videobaustein des Systems. Für Tests.
@@ -148,8 +150,16 @@ class VelinBridge final : public QObject {
     /// Dokumentordner, wenn noch kein Ziel gewählt ist.
     Q_INVOKABLE QString usualFolder() const;
     Q_INVOKABLE bool makeFolder(const QString& path) const;
+    /// Entfernt Ordner, in denen nichts liegt.
+    Q_INVOKABLE void dropEmpty(const QStringList& folders) const;
     /// Beendet einen laufenden Videoexport. Falsch, wenn keiner läuft.
     Q_INVOKABLE bool cancelExport();
+    /// Hält den Stand des Stücks fest und erstellt daraus alle Dateien in einem
+    /// eigenen Prozess. Das Fenster bleibt dabei frei. `order` ist JSON mit
+    /// `jobs`, `lens` und `linear`, siehe Pack.h. Leer, wenn es losgeht.
+    Q_INVOKABLE QString pack(const QString& order);
+    /// Beendet den Export, die gerade entstehende Datei entfällt.
+    Q_INVOKABLE void cancelPack();
     /// Legt in `parent` einen neuen Ordner mit einer Kopie zum Weitergeben an.
     /// `wish` nennt `pdf`, `notes`, `sound`, die Seite als `width` und `height`
     /// und die Werkangaben. Übertragen wird nichts. Zurück kommen `folder`,
@@ -230,6 +240,11 @@ class VelinBridge final : public QObject {
     void soundProgress(double share);
     /// Leer bei Erfolg.
     void soundDone(const QString& problem);
+    /// Anteil der Datei, die gerade entsteht.
+    void packShare(int at, double share);
+    /// Eine Datei ist fertig oder misslungen. `lost` kennt ihr Format nicht.
+    void packed(int at, const QString& problem, const QStringList& lost);
+    void packDone(const QString& problem);
     void midiKey(int pitch, int velocity);
     void midiPedal(bool down);
     void midiDevicesChanged();
@@ -246,6 +261,12 @@ class VelinBridge final : public QObject {
     std::unique_ptr<Instruments> m_instruments;
     std::unique_ptr<MidiInput> m_midi;
     QThreadPool m_exports;
+    /// Export im eigenen Prozess und der Ordner mit seinem Stand.
+    void readPack();
+    std::unique_ptr<QTemporaryDir> m_packFolder;
+    std::unique_ptr<QProcess> m_pack;
+    bool m_packed = false;
+    bool m_recorded = false;
     bool m_exporting = false;
     bool m_filming = false;
     bool m_noFilm = false;

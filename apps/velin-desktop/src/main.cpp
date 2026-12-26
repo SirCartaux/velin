@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Batch.h"
+#include "Pack.h"
 #include "Tongue.h"
 #include "VelinBridge.h"
 #include "Works.h"
@@ -62,6 +63,8 @@ int main(int argc, char* argv[]) {
         return 3;
     }
     QGuiApplication::setFont(QFont(QStringLiteral("Inter")));
+    if (Pack::wanted(given))
+        return Pack::run(given);
 
     const QStringList arguments = QCoreApplication::arguments();
     const auto data = [](const char* name) {

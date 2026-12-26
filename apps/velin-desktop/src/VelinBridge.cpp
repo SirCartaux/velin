@@ -3,6 +3,7 @@
 #include "VelinBridge.h"
 
 #include "Listen.h"
+#include "Pack.h"
 #include "Printer.h"
 #include "ScorePage.h"
 #include "Share.h"
@@ -36,6 +37,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <set>
 #include <utility>
 
 namespace {
@@ -518,32 +520,93 @@ QString VelinBridge::usualFolder() const {
 bool VelinBridge::makeFolder(const QString& path) const {
     return QDir().mkpath(path);
 }
+void VelinBridge::dropEmpty(const QStringList& folders) const {
+    for (const auto& path : folders)
+        QDir().rmdir(path);
+}
 bool VelinBridge::cancelExport() {
     m_cancelled = true;
     return m_filming;
 }
-QString VelinBridge::exportFilm(const QUrl& file, const QVariantList& rows) {
+namespace {
+/// Weg des Strichs durch jedes System, wie ihn auch die Wiedergabe zeigt: ohne
+/// Sprung am Taktstrich und mit weichen Übergängen.
+QList<Film::Row> filmRows(const QJsonObject& state, double turn) {
+    const auto bars = state[QStringLiteral("bars")].toArray();
+    const auto places = state[QStringLiteral("systems")].toArray();
+    const auto end = state[QStringLiteral("end")].toDouble();
+    const auto start = [&](qsizetype bar) {
+        return bar < bars.size() ? bars[bar][QStringLiteral("start")].toDouble() : end;
+    };
+    QList<qsizetype> systems;
+    for (qsizetype i = 0; i < bars.size(); ++i)
+        if (bars[i][QStringLiteral("first")].toBool())
+            systems.append(i);
+    std::set<double> onsets;
+    for (const auto& event : state[QStringLiteral("events")].toArray())
+        if (!event[QStringLiteral("pitches")].toArray().isEmpty())
+            onsets.insert(event[QStringLiteral("slot")].toDouble());
+    QList<Film::Row> rows;
+    for (qsizetype row = 0; row < systems.size() && row < places.size(); ++row) {
+        const auto last = row + 1 < systems.size() ? systems.at(row + 1) : bars.size();
+        const auto place = places[row].toArray();
+        const auto lines = place[1].toArray();
+        const auto top = lines[0].toDouble();
+        const int page = place[0].toInt();
+        const auto aside = page % 2 != 0 ? turn : 0.;
+        Film::Row own{start(systems.at(row)), start(last), page, top, 0, {}, {}};
+        own.height = lines.last().toDouble() - top;
+        for (auto k = systems.at(row); k < last; ++k) {
+            const auto columns = bars[k][QStringLiteral("columns")].toArray();
+            const auto from = start(k);
+            const auto to = from + bars[k][QStringLiteral("ticks")].toDouble();
+            const auto when = [&](qsizetype i) { return from + columns[i][0].toDouble(); };
+            const auto where = [&](qsizetype i) { return aside + columns[i][1].toDouble(); };
+            if (columns.size() < 2)
+                continue;
+            // Gleichmäßige Abstände fehlen in den Spalten, deshalb zählen auch
+            // die Einsätze der Noten.
+            std::set<double> times(onsets.lower_bound(from), onsets.lower_bound(to));
+            for (qsizetype i = 0; i < columns.size(); ++i)
+                if (when(i) < to)
+                    times.insert(when(i));
+            qsizetype i = 1;
+            for (const auto time : times) {
+                while (i < columns.size() - 1 && when(i) <= time)
+                    ++i;
+                own.points.append(
+                    {time, where(i - 1) + (where(i) - where(i - 1)) * (time - when(i - 1)) /
+                                              (when(i) - when(i - 1))});
+            }
+            if (k == last - 1)
+                own.points.append({to, where(columns.size() - 1)});
+        }
+        QList<double> pace;
+        for (qsizetype i = 1; i < own.points.size(); ++i) {
+            const auto way = own.points.at(i) - own.points.at(i - 1);
+            pace.append(way.y() / way.x());
+        }
+        for (qsizetype i = 0; i < own.points.size(); ++i) {
+            const auto before = pace.value(std::max<qsizetype>(i - 1, 0));
+            const auto after = pace.value(std::min(i, pace.size() - 1));
+            own.slopes.append(i == 0 || i == pace.size() ? (i == 0 ? after : before)
+                              : before > 0 && after > 0  ? 2 * before * after / (before + after)
+                                                         : 0.);
+        }
+        rows.append(own);
+    }
+    return rows;
+}
+}  // namespace
+QString VelinBridge::exportFilm(const QUrl& file) {
     if (!m_page || !file.isLocalFile())
         return QStringLiteral("Lokalen Speicherort wählen.");
     if (const auto problem = filmProblem(); !problem.isEmpty())
         return problem;
+    const auto state = ask({{QStringLiteral("op"), QStringLiteral("state")}});
     auto reel = m_page->reel();
-    for (const auto& item : rows) {
-        const auto own = item.toMap();
-        Film::Row row{own[QStringLiteral("from")].toDouble(),
-                      own[QStringLiteral("to")].toDouble(),
-                      own[QStringLiteral("page")].toInt(),
-                      own[QStringLiteral("top")].toDouble(),
-                      own[QStringLiteral("height")].toDouble(),
-                      {},
-                      {}};
-        for (const auto& point : own[QStringLiteral("points")].toList()) {
-            const auto at = point.toList();
-            row.points.append({at.value(0).toDouble(), at.value(1).toDouble()});
-            row.slopes.append(at.value(2).toDouble());
-        }
-        reel.rows.append(row);
-    }
+    const auto page = state[QStringLiteral("frame")][QStringLiteral("page")];
+    reel.rows = filmRows(state, page[QStringLiteral("turn")].toDouble());
     if (reel.tiles.isEmpty() || reel.rows.isEmpty())
         return QStringLiteral("Noch keine Seite verfügbar.");
     std::shared_ptr<VelinPlayer> player;
@@ -583,6 +646,75 @@ QString VelinBridge::exportPage(const QUrl& file, int bits, int from, int to) {
     return m_page->exportFile(path, from, to);
 }
 
+QString VelinBridge::pack(const QString& order) {
+    if (m_pack)
+        return QStringLiteral("Ein Export läuft noch.");
+    auto folder = std::make_unique<QTemporaryDir>();
+    const auto fail = QStringLiteral("Der Export ließ sich nicht vorbereiten.");
+    if (!folder->isValid())
+        return fail;
+    const auto twin = folder->filePath(QStringLiteral("Stand.velin"));
+    const auto reply =
+        ask({{QStringLiteral("op"), QStringLiteral("twin")}, {QStringLiteral("path"), twin}});
+    if (reply.contains(QStringLiteral("error")))
+        return reply[QStringLiteral("error")].toString();
+    auto own = QJsonDocument::fromJson(order.toUtf8()).object();
+    own[QStringLiteral("document")] = twin;
+    own[QStringLiteral("recorded")] = m_recorded;
+    QFile file(folder->filePath(QStringLiteral("Auftrag.json")));
+    const auto text = QJsonDocument(own).toJson(QJsonDocument::Compact);
+    if (!file.open(QIODevice::WriteOnly) || file.write(text) != text.size())
+        return fail;
+    file.close();
+    m_packFolder = std::move(folder);
+    m_packed = false;
+    m_pack = std::make_unique<QProcess>();
+    m_pack->setProcessChannelMode(QProcess::ForwardedErrorChannel);
+    auto surroundings = QProcessEnvironment::systemEnvironment();
+    // Ohne Fenster und ohne Eintrag im Dock.
+    surroundings.insert(QStringLiteral("QT_QPA_PLATFORM"), QStringLiteral("offscreen"));
+    m_pack->setProcessEnvironment(surroundings);
+    connect(m_pack.get(), &QProcess::readyReadStandardOutput, this, &VelinBridge::readPack);
+    const auto end = [this] {
+        if (!m_pack)
+            return;
+        readPack();
+        m_pack.release()->deleteLater();
+        m_packFolder.reset();
+        emit packDone(m_packed ? QString()
+                               : QStringLiteral("Der Export wurde unerwartet beendet."));
+    };
+    connect(m_pack.get(), &QProcess::finished, this, end);
+    connect(m_pack.get(), &QProcess::errorOccurred, this, [end](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart)
+            end();
+    });
+#ifndef Q_OS_WIN
+    // Sonst kopiert das System erst die Speichertabellen des ganzen Fensters.
+    m_pack->setUnixProcessParameters(QProcess::UnixProcessFlag::UseVFork);
+#endif
+    m_pack->start(QCoreApplication::applicationFilePath(), {Pack::option, file.fileName()});
+    return {};
+}
+void VelinBridge::readPack() {
+    while (m_pack && m_pack->canReadLine()) {
+        const auto line = QJsonDocument::fromJson(m_pack->readLine()).object();
+        const auto at = line[QStringLiteral("at")].toInt(-1);
+        if (line.contains(QStringLiteral("end"))) {
+            m_packed = true;
+        } else if (line.contains(QStringLiteral("share"))) {
+            emit packShare(at, line[QStringLiteral("share")].toDouble());
+        } else if (at >= 0) {
+            emit packed(at, line[QStringLiteral("problem")].toString(),
+                        line[QStringLiteral("lost")].toVariant().toStringList());
+        }
+    }
+}
+void VelinBridge::cancelPack() {
+    // Das Ende der Eingabe ist das Zeichen, auch wenn Vélin abstürzt.
+    if (m_pack)
+        m_pack->closeWriteChannel();
+}
 QVariantMap VelinBridge::shareCopy(const QUrl& parent, const QVariantMap& wish) {
     const auto fail = [](const QString& why) {
         return QVariantMap{{QStringLiteral("error"), why}};
@@ -828,6 +960,13 @@ bool VelinBridge::debugBuild() const {
 
 VelinBridge::~VelinBridge() {
     m_output.halt();
+    // Auch ein Export endet mit dem Fenster, ohne halbe Dateien.
+    if (m_pack) {
+        m_pack->disconnect(this);
+        cancelPack();
+        m_pack->waitForFinished(4000);
+        m_pack.reset();
+    }
     // Ein halbes Video hält das Schließen nicht auf.
     m_cancelled = true;
     m_exports.waitForDone();
@@ -899,6 +1038,7 @@ bool VelinBridge::storeInstruments() {
     return any;
 }
 void VelinBridge::useRecordedSounds() {
+    m_recorded = true;
     ask({{QStringLiteral("op"), QStringLiteral("recorded")}, {QStringLiteral("on"), true}});
 }
 

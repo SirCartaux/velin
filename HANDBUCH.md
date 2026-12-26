@@ -106,8 +106,12 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | `Besetzung`, dann `Als Vorlage …` | Eigene Vorlage für `Neu`, mit Namen, Klängen, Stimmen und Seite. |
 | `Seite einrichten` | Dazu Linienstärke, Schrift und `Stil aus anderer Partitur …`. |
 | `Partitur ▴`, dann `Stimmen als PDF …` | Partitur und Stimmen einzeln oder in einer gemeinsamen Datei. |
+| Pause wählen, dann einen Notenwert | Ändert die Länge der Pause wie bei einer Note, auch mit Punkt. Die Pause eines leeren Takts muss dafür selbst angeklickt sein. |
 | `Export` | Fenster für alles auf einmal. Die Tabelle hat je Musiker eine Zeile: Noten als PDF und Ton als „Vorn“, „Ohne mich“ oder „Allein“. Ein Klick auf Name oder Spalte wählt alles darin. Darunter weitere Formate, auch FLAC, AAC und Video. |
 | Dort „Probenpaket“ | Partitur, Gesamtklang und für jeden Musiker ein Ordner mit seinen Noten und seiner Übefassung. |
+| Dort über Kästchen fahren | Mit gedrückter Maustaste setzt oder löscht das Fenster alle überfahrenen Haken. Der erste bestimmt, was geschieht. |
+| Während des Exports | Das Fenster ist sofort wieder frei. Eine kleine Karte zeigt den Fortschritt, sie lässt sich verschieben und klein machen. Exportiert wird der Stand beim Start, spätere Änderungen kommen nicht mit. `/abbrechen` beendet den Export, auch das Schließen des Fensters. |
+| Ordner je Musiker | Entstehen nur, wenn jemand mehrere Dateien bekommt. Sonst liegt alles in einem Ordner. |
 | Dort „Übefassung“ | „Vorn“ stellt die eigene Stimme in die Mitte, näher und klarer. Die anderen treten kurz vor ihrem Einsatz zurück und kommen in ihren Pausen wieder. Wählbar sind dezent, deutlich oder stark, das Tempo und ein Einzähler vor Einsätzen. |
 | Dort „Einzelne Datei …“ | Wie bisher eine Datei mit eigenem Namen. |
 | ⇧-Klick in eine andere Zeile, `⌥⇧↓`, `⌘A` | Wählt einen Bereich über mehrere Zeilen. Kopieren, Einsetzen, Löschen, Transponieren und Zeichen gelten für alles darin. |
@@ -244,7 +248,7 @@ Die lokale Qt-Anwendung bearbeitet Partituren vom Soloinstrument bis zu 64 Noten
 | Jedes Zeichen, ⌘C, Noten wählen, ⌘V | Kopiert einzelne Zeichen: Arpeggio, Gabel, rit., Pedal, Dynamik, Bogen, Triller, Fingersatz und die übrigen. An mehreren gewählten Noten steht das Zeichen danach an jeder, Gabeln und Linien dehnen sich über den Bereich. Mit ⌘-Klick gehen mehrere Zeichen zusammen. ⌘X schneidet aus. |
 | Klick auf Staccato, Akzent, Triller, Tremolo oder Fingersatz | Wählt nur dieses Zeichen, ⌫ entfernt es. |
 | Wiedergabe in großer Ansicht | Das Bild bleibt beim Start stehen, solange das gespielte System zu sehen ist. Ist ein System höher als das Fenster, bleiben im nächsten dieselben Zeilen an derselben Stelle. |
-| Export „Video, rollende Seiten“ oder „Video, laufende Zeile“ | Schreibt ein MP4 in 1920 × 1080 mit 60 Bildern je Sekunde, Ton und Wiedergabestrich. `/abbrechen` beendet den Export. Nur am Mac. |
+| Export „Video, rollende Seiten“ oder „Video, laufende Zeile“ | Schreibt ein MP4 in 1920 × 1080 mit 60 Bildern je Sekunde, Ton und Wiedergabestrich. `/abbrechen` beendet den Export. Nur am Mac. Auch hier bleibt das Fenster frei. |
 | Anfang der Zeile nicht im Bild | Am linken Rand stehen grau Schlüssel, Tonart, Taktart, Kurzname jeder Zeile und die Taktnummer. In den Einstellungen als „Zeilenanfang am Rand“ abschaltbar. Druck, Export und Druckansicht zeigen das nie. |
 | 1 bis 9 oder `.` bei gewählten Noten | Ändert die Dauer jeder Note, auch eines ganzen Bereichs. Was im Weg steht, wird überschrieben. Der Wert bleibt beim Wechsel ins Schreiben gewählt. |
 | `N` oder Esc mit gewählten Noten | Die Auswahl bleibt beim Wechsel zwischen Auswahl und Schreiben bestehen. Eine eben geschriebene Note ist danach gewählt, `N` setzt den Cursor wieder hinter sie. Ein zweites Esc löst die Auswahl. |

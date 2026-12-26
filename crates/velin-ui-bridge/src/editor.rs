@@ -288,6 +288,10 @@ enum Request {
         #[serde(default)]
         music: bool,
     },
+    /// Hält den Stand für einen Export fest. Die Partitur bleibt unberührt.
+    Twin {
+        path: PathBuf,
+    },
     /// Vorlagen eines Ordners.
     Templates {
         path: PathBuf,
@@ -813,6 +817,7 @@ impl Editor {
             | Request::Compare { .. }
             | Request::Versions
             | Request::Template { .. }
+            | Request::Twin { .. }
             | Request::Templates { .. }
             | Request::Transport(_)
             | Request::Practice(_)
@@ -1292,6 +1297,10 @@ impl Editor {
                 self.template(&path, music)?;
                 Value::Null
             }
+            Request::Twin { path } => {
+                self.twin(&path)?;
+                Value::Null
+            }
             Request::Templates { path } => files::templates(&path),
             Request::Voices { strip, place } => self.voices(strip, place)?,
             Request::Soundfont { path } => banks::list(&path)?,
@@ -1706,6 +1715,7 @@ mod tests {
             assert_eq!(editor.snapshot()?, before);
         }
         editor.edit(Request::Resize(notes::Resize {
+            rest: false,
             dotted: 0,
             lane: 0.into(),
             slot: 0,
@@ -1993,6 +2003,7 @@ mod tests {
         assert_eq!(snapshot["events"][0]["ticks"], 3 * E);
         // Ein längerer Wert verdrängt die zweite Note.
         editor.edit(Request::Resize(notes::Resize {
+            rest: false,
             lane: 0.into(),
             slot: 0,
             length: -1,

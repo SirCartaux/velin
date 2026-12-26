@@ -56,6 +56,9 @@ pub(super) struct Resize {
     pub length: i8,
     #[serde(default, deserialize_with = "dots")]
     pub dotted: u8,
+    /// Gemeint ist eine Pause. Füllt sie nur eine Lücke, entsteht sie dabei.
+    #[serde(default)]
+    pub rest: bool,
 }
 #[derive(Clone, Copy, Deserialize)]
 pub(super) struct Repitch {
@@ -1426,6 +1429,30 @@ pub(super) fn tie(session: &mut DocumentSession, tie: &Tie) -> Result<()> {
     })
 }
 
+/// Setzt eine Pause dieser Dauer in eine Lücke. Was darin beginnt, weicht wie
+/// bei einer verlängerten Note, ein Taktstrich teilt sie.
+fn pause(work: &mut Work<'_>, place: Place, ticks: usize) -> Result<()> {
+    let stop = work.reach(place, ticks)?;
+    if !work.is_free(place.lane, place.slot, place.slot + 1, &[])? {
+        return Err("Wähle zuerst eine Pause.".into());
+    }
+    work.yield_rests(place.lane, place.slot, stop)?;
+    work.sweep(place.lane, place.slot, stop)?;
+    if !work.is_free(place.lane, place.slot, stop, &[])? {
+        return Err("Zu wenig Platz bis zum nächsten Einsatz.".into());
+    }
+    let mut at = place.slot;
+    while at < stop {
+        let bar = work.grid.locate(at)?.0;
+        let end = stop.min(work.grid.bounds()[bar + 1]);
+        let here = Place { slot: at, ..place };
+        for part in split(work.written(here, end - at, &[])?, false)? {
+            work.put(Place { slot: at, ..place }, part, &[], None)?;
+            at += work.sounding(here, TickGrid::value(part.0, part.1)?, &[])?;
+        }
+    }
+    Ok(())
+}
 pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<()> {
     let names = ("event.set_value", "Notenwert ändern", "Change note value");
     run(session, names, |work| {
@@ -1433,9 +1460,12 @@ pub(super) fn resize(session: &mut DocumentSession, resize: &Resize) -> Result<(
             lane: resize.lane,
             slot: resize.slot,
         };
-        let event = work.chosen(place)?;
         let mut value = (resize.length, resize.dotted);
         let mut ticks = TickGrid::value(value.0, value.1)?;
+        if resize.rest && work.at(place.lane, place.slot)?.is_none() {
+            return pause(work, place, ticks);
+        }
+        let event = work.chosen(place)?;
         let bar = work.grid.locate(place.slot)?.0;
         let spans = work.spans(place.lane, bar)?;
         let mut own = place.slot + work.grid.duration(event)?;
@@ -2358,6 +2388,35 @@ mod tests {
         assert!(ask(&mut e, late)["error"].is_string());
     }
 
+    #[test]
+    fn rests_change_their_length_like_notes() {
+        let resize = |slot: usize, length: i8, dotted: u8| json!({"op":"resize","staff":0,"slot":slot,"length":length,"dotted":dotted,"rest":true});
+        let mut e = Editor::new().unwrap();
+        put(&mut e, 0, 1, -2, Value::Null);
+        put(&mut e, 144 * U, 2, -2, Value::Null);
+        let note = (0, 48 * V);
+        let last = (144 * V, 48 * V);
+        // Die Pause füllt nur eine Lücke und bekommt jetzt einen eigenen Wert.
+        let view = ok(&mut e, resize(48 * U, -3, 0));
+        assert_eq!(rhythm(&view), [note, (48 * V, 24 * V), last]);
+        // Danach ändert sie sich wie jeder Einsatz, auch mit Punkt.
+        let view = ok(&mut e, resize(48 * U, -2, 1));
+        assert_eq!(rhythm(&view), [note, (48 * V, 72 * V), last]);
+        // Verlängert verdrängt sie die nächste Note, ein Schritt zurück bringt sie wieder.
+        let view = ok(&mut e, resize(48 * U, -1, 1));
+        assert_eq!(rhythm(&view), [note, (48 * V, 144 * V)]);
+        let view = ok(&mut e, json!({"op":"undo"}));
+        assert_eq!(rhythm(&view)[2], last);
+        // Über den Taktstrich entstehen zwei Pausen, auch aus einer Lücke.
+        ok(&mut e, json!({"op":"undo"}));
+        ok(&mut e, json!({"op":"undo"}));
+        let view = ok(&mut e, resize(96 * U, 0, 0));
+        assert_eq!(rhythm(&view), [note, (96 * V, 96 * V), (192 * V, 96 * V)]);
+        ok(&mut e, json!({"op":"undo"}));
+        let gap = json!({"op":"resize","staff":0,"slot":48 * U,"length":-3});
+        assert!(ask(&mut e, gap)["error"].is_string());
+        assert!(ask(&mut e, resize(24 * U, -3, 0))["error"].is_string());
+    }
     #[test]
     fn longer_values_overwrite_what_is_in_the_way() {
         let resize = |slot: usize, length: i8, dotted: u8| json!({"op":"resize","staff":0,"slot":slot,"length":length,"dotted":dotted});

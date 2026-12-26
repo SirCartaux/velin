@@ -2,6 +2,7 @@
 
 #include "Batch.h"
 #include "Listen.h"
+#include "Pack.h"
 #include "PianoOutput.h"
 #include "ScorePage.h"
 #include "Sketch.h"
@@ -47,6 +48,7 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
 #include <QUrl>
 #include <QtEndian>
 #include <QtQuickTest/quicktest.h>
@@ -195,6 +197,9 @@ class QtBridgeIntegrationTest final : public QObject {
     void lightsStavesWhilePlaying();
     void laysOutEveryPart();
     void exportsManyThingsAtOnce();
+    void brushesOverBoxes();
+    void resizesRests();
+    void keepsThePlayheadMoving();
     void dragsFretsToOtherStrings();
     void copiesSigns();
     void movesByOctaves();
@@ -9184,27 +9189,48 @@ void QtBridgeIntegrationTest::exportsManyThingsAtOnce() {
     QVERIFY(bench.click(QStringLiteral("export-musicxml")));
     QVERIFY(bench.click(QStringLiteral("export-mid")));
     QTRY_COMPARE(planned(), 9);
-    const auto before = window->property("frame").toMap()[QStringLiteral("part")];
+    QElapsedTimer beat;
+    qint64 longest = 0;
+    beat.start();
+    QTimer pulse;
+    connect(&pulse, &QTimer::timeout, this, [&] { longest = std::max(longest, beat.restart()); });
+    pulse.start(4);
     QVERIFY(bench.click(QStringLiteral("exportStart")));
-    QTRY_COMPARE(panel->property("phase").toString(), QStringLiteral("run"));
+    // Das Fenster ist sofort wieder frei, nur eine Karte bleibt.
+    const auto phase = [&] { return panel->property("phase").toString(); };
+    QCOMPARE(phase(), QStringLiteral("run"));
+    QTRY_VERIFY(!panel->property("visible").toBool());
+    auto* card = bench.item(QStringLiteral("exportCard"));
+    QVERIFY(card);
+    // Danach Geändertes kommt nicht mehr mit, und Hören geht weiter.
+    window->setProperty("writing", false);
+    bench.send({{"op", "create"}, {"count", 1}, {"meter", "4/4"}, {"title", "Danach"}});
+    bench.send({{"op", "insert"}, {"staff", 0}, {"slot", 0}, {"pitch", 3}, {"length", -2}});
+    refresh(bench);
+    QCOMPARE(phase(), QStringLiteral("run"));
+    QTest::qWait(250);
+    bench.shoot(QStringLiteral("run"));
     double most = 0;
     bool grows = true;
-    bench.shoot(QStringLiteral("run"));
     QVERIFY(QTest::qWaitFor(
         [&] {
             const auto now = panel->property("progress").toDouble();
             grows = grows && now >= most - 1e-9;
             most = now;
-            return panel->property("phase").toString() == QStringLiteral("done");
+            return phase() == QStringLiteral("done");
         },
         60000));
+    pulse.stop();
     QVERIFY(grows);
-    QCOMPARE(panel->property("phase").toString(), QStringLiteral("done"));
+    QVERIFY2(longest > 0 && longest < 400, qPrintable(QString::number(longest)));
     QCOMPARE(panel->property("problems").toStringList(), QStringList());
     QCOMPARE(panel->property("files").toStringList().size(), 9);
     for (const auto& file : panel->property("files").toStringList())
         QVERIFY2(QFileInfo(file).size() > 100, qPrintable(file));
-    QCOMPARE(window->property("frame").toMap()[QStringLiteral("part")], before);
+    QFile notes(folder.filePath(QStringLiteral("Probe (Export)/Probe.musicxml")));
+    QVERIFY(notes.open(QIODevice::ReadOnly));
+    const auto text = notes.readAll();
+    QVERIFY(text.contains("Probe") && !text.contains("Danach"));
     // Jeder hat seinen Ordner, mit Noten und Übefassung.
     const QDir place(folder.filePath(QStringLiteral("Probe (Export)")));
     const auto folders = place.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
@@ -9221,16 +9247,207 @@ void QtBridgeIntegrationTest::exportsManyThingsAtOnce() {
         decoded(place.filePath(cello + u'/' + own.filter(QStringLiteral("vorn")).value(0)));
     QCOMPARE(front.size() - whole.size(), 2 * 96000);
 #endif
+    // Klein, wieder groß und an einen anderen Ort gezogen.
+    QVERIFY(bench.click(QStringLiteral("exportFold")));
+    QVERIFY(card->property("small").toBool());
+    QTest::qWait(100);
+    bench.shoot(QStringLiteral("small"));
+    QVERIFY(bench.click(QStringLiteral("exportFold")));
+    const auto old = card->position();
+    const auto grip = card->mapToScene({20, 20}).toPoint();
+    pull(bench, grip, grip - QPoint(200, 150));
+    QVERIFY((card->position() - old - QPointF(-200, -150)).manhattanLength() < 24);
+    QVERIFY(bench.click(QStringLiteral("exportClose")));
+    QVERIFY(!card->isVisible());
     // Abbrechen beendet sofort, nichts Halbes bleibt liegen.
-    panel->setProperty("phase", QStringLiteral("choose"));
+    QVERIFY(bench.show("exportPanel"));
     QVERIFY(bench.click(QStringLiteral("exportNone")));
     QVERIFY(bench.click(QStringLiteral("exportMix")));
-    QTRY_COMPARE(planned(), 1);
-    QVERIFY(QMetaObject::invokeMethod(panel, "start"));
-    QVERIFY(QMetaObject::invokeMethod(panel, "cancel"));
-    QTRY_COMPARE_WITH_TIMEOUT(panel->property("phase").toString(), QStringLiteral("done"), 20000);
-    QCOMPARE(panel->property("result").toString(), QStringLiteral("Abgebrochen."));
-    QVERIFY(!QFileInfo::exists(folder.filePath(QStringLiteral("Probe.wav"))));
+    QVERIFY(bench.click(QStringLiteral("exportScore")));
+    QTRY_COMPARE(planned(), 2);
+    const auto left = QDir(folder.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot);
+    QVERIFY(bench.click(QStringLiteral("exportStart")));
+    QCOMPARE(phase(), QStringLiteral("run"));
+    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("abbrechen")));
+    QTRY_COMPARE_WITH_TIMEOUT(phase(), QStringLiteral("done"), 20000);
+    QVERIFY(panel->property("result").toString().startsWith(QStringLiteral("Abgebrochen.")));
+    if (panel->property("files").toStringList().isEmpty())
+        QCOMPARE(QDir(folder.path()).entryList(QDir::AllEntries | QDir::NoDotAndDotDot), left);
+}
+/// Gedrückt über die Kästchen fahren setzt oder löscht sie alle.
+void QtBridgeIntegrationTest::brushesOverBoxes() {
+    Bench bench;
+    bench.send({{"op", "create"},
+                {"count", 2},
+                {"meter", "4/4"},
+                {"title", "Haken"},
+                {"ensemble", QJsonArray{"flute", "violin", "viola", "violoncello"}}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1280, 860);
+    refresh(bench);
+    QVERIFY(bench.show("exportPanel"));
+    auto* panel = window->findChild<QObject*>(QStringLiteral("exportPanel"));
+    QTRY_VERIFY(panel->property("opened").toBool());
+    QVERIFY(bench.click(QStringLiteral("exportNone")));
+    const auto marks = [&](const char* key) {
+        QStringList list;
+        const auto own = panel->property("picks").value<QJSValue>().property(QLatin1String(key));
+        for (int i = 0; i < own.property(QStringLiteral("length")).toInt(); ++i)
+            list.append(own.property(static_cast<quint32>(i)).toString());
+        return list.join(u' ');
+    };
+    const auto at = [&](const char* name) {
+        const auto* box = bench.item(QString::fromLatin1(name));
+        return box->mapToScene({box->width() / 2, box->height() / 2}).toPoint();
+    };
+    // Eine Spalte hinab, die Bewegung überspringt dabei Zeilen.
+    const auto sweep = [&](const QList<QPoint>& way) {
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, way.first());
+        for (const auto& point : way)
+            QTest::mouseMove(window, point);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, way.last());
+    };
+    sweep({at("export-notes0"), at("export-notes3")});
+    QCOMPARE(marks("notes"), QStringLiteral("0 1 2 3"));
+    QCOMPARE(marks("front"), QString());
+    // Quer und zurück: Der erste Haken bestimmt, nichts springt hin und her.
+    sweep({at("export-front1"), at("export-alone1"), at("export-front1")});
+    QCOMPARE(marks("front") + marks("without") + marks("alone"), QStringLiteral("111"));
+    // Von einem gesetzten Kästchen aus verschwinden alle.
+    sweep({at("export-notes1"), at("export-notes3"), at("export-front3")});
+    QCOMPARE(marks("notes"), QStringLiteral("0"));
+    QCOMPARE(marks("front"), QStringLiteral("1"));
+    // Die Zeile „Alle zusammen“ gehört dazu, ein Klick bleibt ein Klick.
+    sweep({at("exportScore"), at("export-notes2")});
+    QCOMPARE(marks("notes"), QStringLiteral("0 1 2"));
+    QVERIFY(panel->property("picks").value<QJSValue>().property(QStringLiteral("score")).toBool());
+    QVERIFY(bench.click(QStringLiteral("export-notes0")));
+    QCOMPARE(marks("notes"), QStringLiteral("1 2"));
+    // Bekommt jeder nur eine Datei, liegt alles in einem Ordner.
+    const auto folders = [&] {
+        QSet<QString> all;
+        const auto own = panel->property("planned").value<QJSValue>();
+        for (int i = 0; i < own.property(QStringLiteral("length")).toInt(); ++i)
+            all.insert(own.property(static_cast<quint32>(i)).property("dir").toString());
+        return all.size();
+    };
+    QVERIFY(bench.click(QStringLiteral("exportNotes")));
+    QCOMPARE(folders(), 1);
+    QVERIFY(bench.click(QStringLiteral("exportPractice")));
+    QCOMPARE(folders(), 5);
+    QVERIFY(bench.click(QStringLiteral("exportTogether")));
+    QCOMPARE(folders(), 1);
+}
+/// Eine gewählte Pause folgt dem Notenwert der Leiste.
+void QtBridgeIntegrationTest::resizesRests() {
+    Bench bench;
+    constexpr int q = 2 * E;
+    bench.send({{"op", "create"}, {"count", 4}, {"meter", "4/4"}, {"title", "Pausen"}});
+    for (const int beat : {0, 3})
+        bench.send(
+            {{"op", "insert"}, {"staff", 0}, {"slot", beat * q}, {"pitch", 5}, {"length", -2}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1280, 860);
+    refresh(bench);
+    window->setProperty("writing", false);
+    const auto rests = [&] {
+        QStringList list;
+        for (const auto& item : bench.send({{"op", "state"}})[QStringLiteral("events")].toArray())
+            if (item[QStringLiteral("pitches")].toArray().isEmpty())
+                list.append(QStringLiteral("%1:%2")
+                                .arg(item[QStringLiteral("slot")].toInt() / E)
+                                .arg(item[QStringLiteral("ticks")].toInt() / E));
+        return list.join(u' ');
+    };
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, spot(bench, q, 0));
+    QTRY_COMPARE(window->property("slot").toInt(), q);
+    QTRY_VERIFY(window->property("pausing").toBool());
+    QCOMPARE(rests(), QString());
+    // Achtel, Punkt dazu, Viertel. Gewählt bleibt die Pause.
+    QTest::keyClick(window, Qt::Key_4);
+    QCOMPARE(rests(), QStringLiteral("2:1"));
+    QVERIFY(!window->property("writing").toBool());
+    QCOMPARE(window->property("slot").toInt(), q);
+    QTest::keyClick(window, Qt::Key_5);
+    QCOMPARE(rests(), QStringLiteral("2:2"));
+    QTest::keyClick(window, Qt::Key_Period);
+    QCOMPARE(rests(), QStringLiteral("2:3"));
+    QCOMPARE(window->property("length").toInt(), -2);
+    QTest::keySequence(window, QKeySequence(QKeySequence::Undo));
+    QCOMPARE(rests(), QStringLiteral("2:2"));
+    // Die Pause eines leeren Takts erst, wenn sie selbst angeklickt ist.
+    window->setProperty("slot", 4 * q);
+    QTest::qWait(50);
+    QVERIFY(!window->property("pausing").toBool());
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    QPoint full;
+    const auto first = spot(bench, 4 * q, 0, -30, -6);
+    const auto last = spot(bench, 8 * q, 0, 0, 0);
+    for (int k = 0; k < 5 * (last.x() - first.x()) && full.isNull(); k += 3) {
+        const int x = first.x() + k / 5;
+        const int y = first.y() + (k % 5 - 2) * 4;
+        const auto own = sheet->mapFromScene(QPoint(x, y));
+        QVariant found;
+        QMetaObject::invokeMethod(sheet, "smallNear", Q_RETURN_ARG(QVariant, found),
+                                  Q_ARG(QVariant, own.x()), Q_ARG(QVariant, own.y()));
+        if (found.value<QJSValue>().hasProperty(QStringLiteral("rest")) ||
+            found.toMap().contains(QStringLiteral("rest")))
+            full = QPoint(x, y);
+    }
+    QVERIFY(!full.isNull());
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, full);
+    QTRY_VERIFY(window->property("pausing").toBool());
+    QVERIFY(window->property("pausing").toBool());
+    QTest::keyClick(window, Qt::Key_6);
+    QCOMPARE(rests(), QStringLiteral("2:2 8:4"));
+    // Ohne gewählte Pause meint der Wert weiter die nächste Note.
+    window->setProperty("slot", 8 * q);
+    QTest::qWait(50);
+    QTest::keyClick(window, Qt::Key_5);
+    QVERIFY(window->property("writing").toBool());
+    QCOMPARE(rests(), QStringLiteral("2:2 8:4"));
+}
+/// Der Strich läuft weiter, wenn die Ansicht beim Spielen wechselt.
+void QtBridgeIntegrationTest::keepsThePlayheadMoving() {
+    Bench bench;
+    constexpr int bar = 8 * E;
+    bench.send({{"op", "create"}, {"count", 24}, {"meter", "4/4"}, {"title", "Strich"}});
+    QJsonArray notes;
+    for (int i = 0; i < 24 * 8; ++i)
+        notes.append(QJsonObject{
+            {"op", "insert"}, {"staff", 0}, {"slot", i * E}, {"pitch", i % 7}, {"length", -3}});
+    bench.send({{"op", "each"}, {"list", notes}});
+    QVERIFY(bench.open());
+    auto* window = bench.window;
+    window->resize(1280, 860);
+    refresh(bench);
+    window->setProperty("reduce", true);
+    QVERIFY(window->property("systems").toList().size() > 2);
+    const auto* head = window->findChild<QQuickItem*>(QStringLiteral("playhead"));
+    auto* sheet = bench.item(QStringLiteral("sheet"));
+    // Angehalten, damit hier die Stelle ohne Tonausgabe wandern kann.
+    window->setProperty("paused", true);
+    window->setProperty("playing", true);
+    const auto stands = [&](int slot) {
+        window->setProperty("playingSlot", slot);
+        window->setProperty("playingAt", slot);
+        QVariant x;
+        QMetaObject::invokeMethod(sheet, "xPos", Q_RETURN_ARG(QVariant, x), Q_ARG(QVariant, slot));
+        return std::abs(head->x() - (x.toDouble() - 5) * sheet->property("unit").toDouble()) < 1.5;
+    };
+    for (const int mode : {0, 3, 4, 3, 0}) {
+        window->setProperty("viewMode", mode);
+        QCoreApplication::processEvents();
+        for (const int at : {E, 9 * bar, 23 * bar, E})
+            QVERIFY2(stands(at), qPrintable(QStringLiteral("Ansicht %1, Stelle %2, Strich %3")
+                                                .arg(mode)
+                                                .arg(at)
+                                                .arg(head->x())));
+    }
+    window->setProperty("playing", false);
+    window->setProperty("paused", false);
 }
 void QtBridgeIntegrationTest::laysOutEveryPart() {
     Bench bench;
@@ -12205,6 +12422,15 @@ void QtBridgeIntegrationTest::staysWhereIEdit() {
     QMetaObject::invokeMethod(window, "play", Q_ARG(QVariant, false));
     QCOMPARE(window->property("playedFrom").toInt(), 40 * 5040);
 }
+namespace {
+/// Ein Video der Seiten oder der langen Zeile, danach steht die Ansicht wieder.
+QString filmed(Bench& bench, const QString& path, bool line) {
+    bench.send({{"op", "lens"}, {"part", QJsonValue::Null}, {"written", false}, {"endless", line}});
+    const auto answer = bench.bridge.exportFilm(QUrl::fromLocalFile(path));
+    bench.send({{"op", "lens"}, {"part", QJsonValue::Null}, {"written", false}});
+    return answer;
+}
+}  // namespace
 void QtBridgeIntegrationTest::hearsMelodies() {
 #ifdef Q_OS_MACOS
     Bench bench;
@@ -12236,9 +12462,7 @@ void QtBridgeIntegrationTest::hearsMelodies() {
     files.append(folder.filePath(QStringLiteral("drei.mp4")));
     done.clear();
     QVariant answer;
-    QMetaObject::invokeMethod(window, "film", Q_RETURN_ARG(QVariant, answer),
-                              Q_ARG(QVariant, QUrl::fromLocalFile(files.last())),
-                              Q_ARG(QVariant, false));
+    answer = filmed(bench, files.last(), false);
     QTRY_COMPARE_WITH_TIMEOUT(done.size(), 1, 60000);
     const auto hear = [&](const QString& file) {
         QVariant started;
@@ -12762,9 +12986,7 @@ void QtBridgeIntegrationTest::filmsTheScore() {
         done.clear();
         const auto path = folder.filePath(name);
         QVariant answer;
-        QMetaObject::invokeMethod(window, "film", Q_RETURN_ARG(QVariant, answer),
-                                  Q_ARG(QVariant, QUrl::fromLocalFile(path)),
-                                  Q_ARG(QVariant, line));
+        answer = filmed(bench, path, line);
         return answer.toString().endsWith(QStringLiteral("…")) &&
                        QTest::qWaitFor([&] { return done.size() == 1; }, 60000) &&
                        done.at(0).at(0).toString() == QStringLiteral("Video gespeichert.")
@@ -12845,9 +13067,8 @@ void QtBridgeIntegrationTest::filmsTheScore() {
     // Abbrechen hinterlässt keine Datei, danach geht es wieder.
     done.clear();
     QVariant answer;
-    QMetaObject::invokeMethod(window, "film", Q_RETURN_ARG(QVariant, answer),
-                              Q_ARG(QVariant, QUrl::fromLocalFile(path)), Q_ARG(QVariant, false));
-    QMetaObject::invokeMethod(window, "command", Q_ARG(QVariant, QStringLiteral("abbrechen")));
+    answer = filmed(bench, path, false);
+    bench.bridge.cancelExport();
     QVERIFY(QTest::qWaitFor([&] { return done.size() == 1; }, 60000));
     QCOMPARE(done.at(0).at(0).toString(), QStringLiteral("Videoexport abgebrochen."));
     QVERIFY(!QFile::exists(path));
@@ -13945,6 +14166,9 @@ void QtBridgeIntegrationTest::soundsWithoutWaiting() {
 
 int main(int argc, char** argv) {
     QGuiApplication application(argc, argv);
+    // Der Export startet sein eigenes Programm noch einmal, hier also die Tests.
+    if (Pack::wanted(QCoreApplication::arguments()))
+        return Pack::run(QCoreApplication::arguments());
     QtBridgeIntegrationTest test;
     return QTest::qExec(&test, argc, argv);
 }

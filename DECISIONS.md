@@ -1213,6 +1213,24 @@ Gemessen an einem Stück mit neun Instrumenten und 188 s: Die gewählte Stimme g
 
 Der Ladebalken ist eine Notenzeile mit dem Anfang des Stücks. Er bewegt sich nur während des Exports und kurz danach, bei reduzierter Bewegung ohne Hüpfen. Tests `everybody_gets_an_own_mix`, `entries_are_counted_in`, `others_step_back_only_while_it_plays`, `exportsManyThingsAtOnce`.
 
+## DEC-0152: Der Export läuft in einem eigenen Prozess
+
+**Datum:** 2026-12-26. **Status:** umgesetzt. Ergänzt DEC-0151.
+
+Bisher entstanden Seiten im Fenster, und während einer Tondatei war das Instrumentenfach belegt. Jetzt schreibt der Kern beim Start eine Kopie des Stands (`twin`, Klänge neben der Partitur mit vollem Ort), und Vélin startet sich selbst ohne Fenster mit `--pack` (`Pack.h`). Dieser Prozess hat eigene Instrumente, weniger Vorrang und keinen Eintrag im Dock. Er meldet Fortschritt zeilenweise als JSON und bricht ab, sobald seine Eingabe endet, also auch, wenn Vélin abstürzt. `exportCard` zeigt den Verlauf. Einzelne Ton-, Bild-, PDF- und Videodateien nehmen denselben Weg. Der Weg des Strichs im Video entsteht deshalb in `filmRows` statt in QML.
+
+Gemessen an einem Stück mit neun Instrumenten (M1 Pro, Release, ohne Bildschirm): 20 Dateien in 35 s, größte Pause im Fenster dabei 13,6 ms, in Ruhe 13,2 ms. Der Start kostet einmal 34 ms. Der Exportprozess belegt rund 0,5 GB. Mit laufender Tonausgabe ist das noch nicht gemessen, hier stand kein Gerät bereit.
+
+Verworfen: Ein zweiter Kern auf einem Faden desselben Prozesses, weil Fremdinstrumente dort den Hauptfaden brauchen und ein Absturz das Fenster mitnähme.
+
+Tests `exportsManyThingsAtOnce`, `brushesOverBoxes`, `filmsTheScore`.
+
+## DEC-0153: Pausen ändern ihre Länge wie Noten
+
+**Datum:** 2026-12-26. **Status:** umgesetzt.
+
+Ein Notenwert gilt der gewählten Pause. Füllt sie nur eine Lücke, bekommt sie dabei einen eigenen Einsatz (`resize` mit `rest`). Verlängert verdrängt sie, was im Weg steht, und ein Taktstrich teilt sie. Die Pause eines leeren Takts ist jetzt anklickbar und folgt dem Wert nur nach einem Klick auf sie selbst, sonst meint er wie bisher die nächste Note. In einer Auswahl mit Noten gilt der Wert nur den Noten. Tests `rests_change_their_length_like_notes`, `resizesRests`.
+
 ## 2. Offene Entscheidungen
 
 Diese Liste führt offene, teilweise gelöste und abgeschlossene Punkte. Gelöste Punkte bleiben zur Nachvollziehbarkeit stehen. Eine Umsetzung darf offene Punkte nicht durch eine stille Annahme vorwegnehmen.

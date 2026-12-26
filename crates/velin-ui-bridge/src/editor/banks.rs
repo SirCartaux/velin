@@ -87,6 +87,28 @@ impl Editor {
         }
         beside()
     }
+    /// Derselbe Stand als eigene Datei. Klänge neben der Partitur nennt er mit
+    /// vollem Ort, weil er woanders liegt. Geschrieben wird im Hintergrund: Die
+    /// Datei erscheint erst fertig, bei einem Fehler erscheint `.fehler`.
+    pub(super) fn twin(&self, path: &Path) -> Result<()> {
+        let mut document = self.session.document().clone();
+        let plugins = document.mixer.tracks.iter_mut();
+        for plugin in plugins.filter_map(|t| t.plugin.as_mut()).filter(|p| is(p)) {
+            let Some(((bank, program), own)) = parts(&plugin.id) else {
+                continue;
+            };
+            if let Some(own) = self.font(own) {
+                plugin.id = format!("{KIND}{bank}:{program}:{}", short(&own));
+            }
+        }
+        let (revision, path) = (self.session.revision(), path.to_owned());
+        std::thread::Builder::new().spawn(move || {
+            if let Err(error) = velin_format::create_velin(&document, revision, &path) {
+                let _ = std::fs::write(path.with_extension("fehler"), error.to_string());
+            }
+        })?;
+        Ok(())
+    }
     pub(super) fn missing(&self, plugin: &Plugin) -> bool {
         let own = || self.font(parts(&plugin.id)?.1);
         is(plugin) && own().is_none()

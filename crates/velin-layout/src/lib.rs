@@ -2932,8 +2932,10 @@ fn engrave_joined(
         return Ok(plan);
     }
     if entries.is_empty() {
-        plan.strings(bar);
+        // Auch die Pause eines leeren Takts lässt sich anklicken.
+        plan.traces.push((0, 0, WHOLE_EVENT, 0, plan.glyphs.len()));
         plan.glyph('\u{e4e3}', center, hang(bar.rule));
+        plan.strings(bar);
         return Ok(plan);
     }
     let voices = arrange(&entries, bar, middle)?;

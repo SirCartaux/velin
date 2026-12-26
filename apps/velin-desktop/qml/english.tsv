@@ -695,6 +695,7 @@ Davor müssen mindestens %1 Takte stehen.	There must be at least %1 measures bef
 Dazu gibt es kein Fenster.	There is no window for this.
 Decrescendo als Gabel	Decrescendo as hairpin
 Decrescendo-Gabel	Decrescendo hairpin
+Deine Datei entsteht …	Your file is taking shape …
 Deine Änderungen sind noch nicht gespeichert.	Your changes have not been saved yet.
 Der Abstand liegt zwischen 50 und 250 Prozent.	The spacing is between 50 and 250 percent.
 Der Abstand steht in Ganztönen von 1/4 bis 6, etwa bend 1/2, bend 1 zurück oder dive 2.	The distance is given in whole steps from 1/4 to 6, such as bend 1/2, bend 1 back or dive 2.
@@ -709,6 +710,8 @@ Der Datenträger ist voll.	The disk is full.
 Der Dialog der Taktart nimmt auch 7/8 2+2+3, 5/8 als 3+2/8 oder 9/4 frei.	The time signature dialog also takes 7/8 2+2+3, 5/8 als 3+2/8 or 9/4 frei.
 Der Einsatz am Anfang des Bogens fehlt.	The entry at the start of the slur is missing.
 Der Einsatz am Ende des Bogens fehlt.	The entry at the end of the slur is missing.
+Der Export ließ sich nicht vorbereiten.	The export could not be prepared.
+Der Export wurde unerwartet beendet.	The export ended unexpectedly.
 Der Kammerton liegt zwischen 380 und 480 Hz, eigene Abweichungen und der Versatz höchstens bei 100 Cent.	Concert pitch is between 380 and 480 Hz, deviations of your own and the offset at most 100 cents.
 Der Kanalzug fehlt.	The channel strip is missing.
 Der Klang bleibt gleich. Leertaste wählt Zeilen, Eingabe übernimmt.	The sound stays the same. Space selects staves, Return applies.
@@ -1025,6 +1028,7 @@ Drucken …	Print …
 Drucken …     ⌘P	Print …     ⌘P
 Druckprobe	Print preview
 Druckprobe   ·   A4   ·   Doppelklick auf eine Note zum Bearbeiten	Print preview   ·   A4   ·   Double-click a note to edit
+Du kannst weiterarbeiten. Neue Änderungen kommen nicht mehr mit in diesen Export.	You can keep working. New changes are not part of this export.
 Dunkel	Dark
 Dunkle Oberfläche	Dark interface
 Duole	Duplet
@@ -1085,6 +1089,7 @@ Ein Bild darf höchstens 8 MB groß sein.	A picture may be at most 8 MB.
 Ein Bogen beginnt und endet an einer Note.	A slur starts and ends at a note.
 Ein Bogen verbindet Noten eines Instruments.	A slur connects notes of one instrument.
 Ein Einsatz oder Zeichen passt nicht in den neuen Takt. Kürze ihn, lass die Noten weiterlaufen oder wähle einen anderen Bereich.	An entry or sign does not fit the new measure. Shorten it, let the notes run on or choose another range.
+Ein Export läuft noch.	An export is still running.
 Ein Formzeichen steht nicht am Anfang eines Takts.	A form sign is not at the start of a measure.
 Ein Griff nennt je Saite von tief nach hoch den Bund, 0 oder x, etwa x32010 oder x-10-12-12-11-x.	A shape names the fret for each string from low to high, 0 or x, such as x32010 or x-10-12-12-11-x.
 Ein Griffbild lässt sich nicht so weit versetzen.	A chord diagram cannot be transposed that far.
@@ -1251,7 +1256,7 @@ Es ionisch	E♭ Ionian
 Es lassen sich nur leere Takte entfernen.	Only empty measures can be removed.
 Es lokrisch	E♭ Locrian
 Es lydisch	E♭ Lydian
-Es läuft kein Videoexport.	No video export is running.
+Es läuft kein Export.	No export is running.
 Es mixolydisch	E♭ Mixolydian
 Es phrygisch	E♭ Phrygian
 Es äolisch	E♭ Aeolian
@@ -1262,6 +1267,7 @@ Etwa Werkverzeichnis oder Anlass	Such as catalogue number or occasion
 Etwa für zwei Tonarten am Klavier	For example two keys at the piano
 Etwa zwischen linker und rechter Hand	Such as between left and right hand
 Export	Export
+Export abbrechen	Cancel export
 Export erzeugt vieles auf einmal: Noten, Klang und für jeden Musiker eine Übefassung, in der die eigene Stimme vorn steht, fehlt oder allein spielt.	Export creates many things at once: sheet music, sound and a practice mix for every player, with the own part up front, left out or alone.
 Export schreibt PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML und MIDI.	Export writes PDF, SVG, PNG, WAV, FLAC, AAC, MusicXML, MuseScore, MEI and MIDI.
 Export, %1 %	Export, %1 %
@@ -1303,6 +1309,7 @@ Fermate	Fermata
 Fermate als Prozentzahl eingeben.	Enter the fermata as a percentage.
 Fermate von 100 bis 1600 % in 5er-Schritten wählen.	Choose a fermata from 100 to 1600 % in steps of 5.
 Fertig	Done
+Fertig!	Done!
 Fertige Layouts	Ready-made layouts
 Fes dorisch	F♭ Dorian
 Fes ionisch	F♭ Ionian
@@ -1495,6 +1502,7 @@ Größe in Prozent	Size in percent
 Größe in Prozent, gemischt	Size in percent, mixed
 Größe, %1 Zeichen	Size, %1 signs
 Größer (+)	Larger (+)
+Größer zeigen	Show larger
 Grün	Green
 Guiro kurz	Short guiro
 Guiro lang	Long guiro
@@ -1740,6 +1748,7 @@ Klang: %1	Sound: %1
 Klatschen	Hand clap
 Klavier	Piano
 Klavier schließen (/klavier)	Close piano (/piano)
+Klein machen	Make small
 Kleine Noten	Small notes
 Kleine Oktave abwärts	Minor octave down
 Kleine Oktave aufwärts	Minor octave up
@@ -2030,6 +2039,7 @@ Neuer Satz ab hier	New movement from here
 Neuer Schlag	New drum
 Neues Fenster	New window
 Nicht alles aus der Datei ist enthalten.	Not everything from the file is included.
+Nicht alles gelang.	Not everything worked.
 Nicht möglich   ·   	Not possible   ·   
 Nicht unterstützte Schlüssel	Unsupported clefs
 Nichts	Nothing
@@ -2781,14 +2791,11 @@ Verteilen …	Explode …
 Verzerrt spielen	Play distorted
 Verzierung	Ornaments
 Verzierungen	Ornaments
-Video entsteht	Creating video
-Video entsteht   ·   %1 %   ·   /abbrechen beendet es	Creating video   ·   %1 %   ·   /cancel stops it
 Video entsteht …	Creating video …
 Video, Seiten	Video, pages
 Video, Zeile	Video, line
 Video, laufende Zeile (*.mp4)	Video, running staff (*.mp4)
 Video, rollende Seiten (*.mp4)	Video, scrolling pages (*.mp4)
-Videoexport abbrechen	Cancel video export
 Videoexport abgebrochen.	Video export cancelled.
 Videos schreibt Vélin bisher nur auf dem Mac.	So far Vélin only writes videos on the Mac.
 Vier Takte     /faulenzer 4	Four measures     /measure repeat 4
@@ -3081,7 +3088,6 @@ Zurück auf 100 %	Back to 100 %
 Zurück auf die Vorgabe	Back to the default
 Zurück auf üblich	Back to normal
 Zurück ins Hauptfenster	Back into the main window
-Zurück zur Auswahl	Back to the selection
 Zurück zur Seite	Back to the page
 Zurückgenommen	Taken back
 Zurücksetzen	Reset

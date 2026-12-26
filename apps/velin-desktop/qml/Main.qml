@@ -1366,19 +1366,22 @@ Window {
     property var silence: null
     function seekRest() {
         const own=proof || nothing || selected || slot>=stateData.end ? []:velinBridge.restAt(staff,voice,slot)
-        const next=own.length ? Object.assign({staff:staff,voice:voice,slot:slot},restValue(slot,own[0],own[1])):null
+        let next=own.length ? Object.assign({staff:staff,voice:voice,slot:slot},restValue(slot,own[0],own[1])):null
+        // In einem leeren Takt steht sonst der Cursor, nicht die Pause.
+        if(next && next.full && !tapped && !eventsOn(staff,stateData.bars[barOf(slot)]).length)next=null
         if(JSON.stringify(next)!==JSON.stringify(silence))silence=next
     }
     // Eine Pause für den ganzen Takt dauert, was der Takt dauert.
     function restValue(t,length,dots) {
         const bar=stateData.bars[barOf(t)], size=(l,d)=>whole*(2-Math.pow(2,-d))*Math.pow(2,l)
-        if(length===0 && !dots && bar && t===bar.start && bar.ticks!==whole)
+        if(length===0 && !dots && bar && t===bar.start)
             for(let l=2;l>=-6;--l)for(let d=2;d>=0;--d)if(size(l,d)===bar.ticks)return {length:l,dotted:d,full:true}
         return {length:length,dotted:dots,full:false}
     }
     // Der Notenwert oben folgt dem zuletzt Gewählten, auch einer Pause. Ein
     // leerer Takt ändert ihn erst, wenn seine Pause selbst angeklickt wird.
     function followValue(hit) {
+        tapped=hit===true
         seekRest()
         if(writing || block || chosenPart)return
         let own=silence && silence.full && hit!==true ? null:silence || selected
@@ -1978,17 +1981,16 @@ Window {
     Connections {
         target: velinBridge
         function onClipChanged() { root.takeClip() }
-        function onSoundProgress(share) { exportPanel.share=share }
-        function onSoundDone(problem) { exportPanel.next(problem) }
-        function onAudioExported(message) { if(exportPanel.phase==="run"){exportPanel.next(message.endsWith("gespeichert.") ? "":message);return} root.warning=message; if(sharePanel.waiting)sharePanel.finish(message) }
+        function onPackShare(at,share) { exportPanel.at=at;exportPanel.share=share }
+        function onPacked(at,problem,lost) { exportPanel.packed(at,problem,lost) }
+        function onPackDone(problem) { exportPanel.finish(problem) }
+        function onAudioExported(message) { root.warning=message; if(sharePanel.waiting)sharePanel.finish(message) }
         function onHeard(melody) { root.heardAll(melody) }
         function onUnheard(problem,preview) {
             if(!preview)root.stopPlayback()
             root.warning=preview && root.muteSlash ? root.muteText:problem
             root.muteSlash=false
         }
-        // Andere Meldungen haben Vorrang vor dem Fortschritt.
-        function onExportProgress(percent) { if(exportPanel.phase==="run"){exportPanel.share=percent/100;return} if(!root.warning || root.warning.startsWith(qsTr("Video entsteht")))root.warning=root.fill(qsTr("Video entsteht   ·   %1 %   ·   /abbrechen beendet es"),percent) }
     }
     property bool closingApproved: false
     property string pending: ""
@@ -2266,6 +2268,17 @@ Window {
     // Ein oder zwei Punkte. Derselbe Griff noch einmal nimmt sie zurück.
     // Neue Dauer für alles Gewählte. Was im Weg steht, weicht. Der Wert gilt
     // danach auch beim Schreiben. `n` oder `dots` ohne Angabe bleiben je Note.
+    // Eine Pause ändert ihre Länge wie eine Note. Die eines leeren Takts erst,
+    // wenn sie selbst angeklickt ist, sonst meint der Wert die nächste Note.
+    property bool tapped: false
+    readonly property bool pausing: !writing && !several && !!silence && (!silence.full || tapped)
+    function pauseOf(own) { return Object.assign({pitches:[],ticks:whole*(2-Math.pow(2,-own.dotted))*Math.pow(2,own.length)},own) }
+    function pickedRests() {
+        return picked.map(n=>n.split("/")).filter(p=>p[0]==="rest" || p[0]==="note" && (eventAt(...p.slice(1,4).map(Number)) || {pitches:[1]}).pitches.length===0).map(p=>{
+            const n=p.slice(1).map(Number)
+            return eventAt(n[0],n[1],n[2]) || pauseOf(Object.assign({staff:n[0],voice:n[1],slot:n[2]},restValue(n[2],n[3],n[4])))
+        })
+    }
     function resizeTo(n,dots) {
         const small=gracesPicked()
         if(small.length && n!==null){
@@ -2273,16 +2286,20 @@ Window {
             if(!done || !lanes(true).length)return done
         }
         const wide=many || rangeEnd>slot, size=(l,d)=>whole*(2-Math.pow(2,-d))*Math.pow(2,l), list=[], ends={}
-        const own=wide ? lanes(true).reduce((all,l)=>all.concat(stateData.events.filter(e=>e.staff===l.staff && e.voice===l.voice && e.pitches.length && e.slot>=l.slot && e.slot<=l.last)),[]):[selected]
+        const own=wide ? lanes(true).reduce((all,l)=>all.concat(stateData.events.filter(e=>e.staff===l.staff && e.voice===l.voice && e.pitches.length && e.slot>=l.slot && e.slot<=l.last)),[]):[selected || pauseOf(silence)]
+        // Sind nur Pausen gewählt, gilt der Wert ihnen.
+        if(!own.length)own.push(...pickedRests().sort((a,b)=>a.slot-b.slot))
         for(const e of own){
             const lane=e.staff+"/"+e.voice
             // Eine verlängerte Note hat diese gerade verdrängt.
             if(e.slot<(ends[lane] || 0))continue
             const to=n===null ? e.length:n, dot=dots===null ? Math.min(e.dotted,to+6):Math.min(dots,to+6)
             ends[lane]=e.slot+size(to,dot)*e.ticks/size(e.length,e.dotted)
-            list.push({op:"resize",staff:e.staff,voice:e.voice,slot:e.slot,length:to,dotted:Math.max(0,dot)})
+            list.push({op:"resize",staff:e.staff,voice:e.voice,slot:e.slot,length:to,dotted:Math.max(0,dot),rest:!e.pitches.length})
         }
         if(!(wide ? sendAll(list):send(list[0])))return false
+        // Eine Pause aus einer Lücke hat jetzt einen eigenen Einsatz.
+        if(picked.some(n=>n.startsWith("rest/")))picked=picked.map(n=>{const p=n.split("/").map(Number);return n.startsWith("rest/") ? restName(p[1],p[2],p[3],p[4],p[5]):n})
         length=list[0].length; dotted=list[0].dotted
         // Von einem Bereich kann das Ende verdrängt sein.
         if(rangeEnd>slot)rangeEnd=list[list.length-1].slot>slot ? list[list.length-1].slot:-1
@@ -2291,9 +2308,10 @@ Window {
     }
     function toggleDot(count){
         const n=count || 1
-        if(!writing && (selected || many)){
+        if(!writing && (selected || many || pausing)){
             // Bei mehreren gehen die Punkte erst weg, wenn alle sie haben.
-            const own=many ? lanes(true).reduce((all,l)=>all.concat(stateData.events.filter(e=>e.staff===l.staff && e.voice===l.voice && e.pitches.length && e.slot>=l.slot && e.slot<=l.last)),[]):[selected]
+            const own=many ? lanes(true).reduce((all,l)=>all.concat(stateData.events.filter(e=>e.staff===l.staff && e.voice===l.voice && e.pitches.length && e.slot>=l.slot && e.slot<=l.last)),[]):[selected || silence]
+            if(!own.length)own.push(...pickedRests())
             resizeTo(null,own.length && own.every(e=>e.dotted===n) ? 0:n)
         }
         else if(length-n< -6)warning=qsTr("Punkte unter einer Vierundsechzigstel gibt es nicht.")
@@ -2646,7 +2664,7 @@ Window {
             else placeWaiting()
             return
         }
-        if(!writing && (selected || many)){resizeTo(n,null);return}
+        if(!writing && (selected || many || pausing)){resizeTo(n,null);return}
         dotted=Math.min(dotted,n+6)
         length = n; writing = true
     }
@@ -3167,13 +3185,11 @@ Window {
                 return
             }
             if(/\.(wav|flac|m4a|mp4|mid|midi)$/i.test(path) && !root.formReady())return
-            if(/\.mp4$/i.test(path)){root.warning=root.film(selectedFile,selectedNameFilter.index===9);return}
             if(/\.midi?$/i.test(path)){
                 if(root.send({op:"midi",path:path}))root.warning=qsTr("MIDI gespeichert.")
                 return
             }
-            const answer=root.paged(()=>velinBridge.exportPage(selectedFile,[4,6].includes(selectedNameFilter.index) ? 16:24))
-            root.warning=answer
+            root.warning=exportPanel.single(path,[4,6].includes(selectedNameFilter.index) ? 16:24,selectedNameFilter.index===9)
         }
     }
     MessageDialog {
@@ -4106,23 +4122,6 @@ Window {
         else if(["author","subtitle","lyricist","rights"].includes(chosenPart)){if(describe({[chosenPart]:""}))chosenPart=""}
         else if(partInfo.x || partInfo.y || partInfo.size!==100)send({op:"place",part:chosenPart,x:0,y:0,size:100})
         else warning=root.fill(qsTr("%1 lässt sich verschieben, aber nicht löschen."),partName)
-    }
-    // Video mit rollenden Seiten oder einer laufenden Zeile, danach steht die
-    // Ansicht wieder wie vorher.
-    function film(file,line) {
-        const problem=velinBridge.filmProblem()
-        if(problem)return problem
-        const own=lensOf(frame.part,frame.written)
-        if(!send(Object.assign({},own,{endless:line,flow:null})))return warning
-        area.updateViewport()
-        const rows=systems.map((bar,row)=>{
-            const at=placeOf(row), t=sheet.trackOf(row), left=sheet.columnLeft(at.page)/sheet.unit
-            return {from:barStart(bar),to:row+1<systems.length ? barStart(systems[row+1]):stateData.end,page:at.page,top:at.top,height:at.height,
-                points:t.points.map((p,i)=>[p[0],p[1]-left,t.slope[i]])}
-        })
-        const answer=velinBridge.exportFilm(file,rows)
-        send(own); area.updateViewport()
-        return answer
     }
     // Seiten entstehen immer mit Umbrüchen, auch aus der Endloszeile.
     function paged(action) {
@@ -6541,9 +6540,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         objectName: "exportPanel"
         width: 720; y: Math.max(20,Math.min(96,(root.height-height)/2))
         height: contentItem.implicitHeight+32
-        closePolicy: phase==="run" ? Popup.NoAutoClose:Popup.CloseOnEscape
-        // choose, run oder done
-        property string phase: "choose"
+        // Der Export danach läuft im Hintergrund, zu sehen in `exportCard`:
+        // idle, run oder done.
+        property string phase: "idle"
         property var names: []
         readonly property bool several: names.length>1
         // Gewähltes: ganze Partitur, Gesamtklang, je Spalte die Nummern der Instrumente.
@@ -6555,6 +6554,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         readonly property var others: [["png",qsTr("Bilder"),qsTr("Jede Seite als PNG mit 300 dpi"),".png"],["svg","SVG",qsTr("Seiten als Vektorgrafik"),".svg"],["musicxml","MusicXML",qsTr("Für andere Notenprogramme"),".musicxml"],["mxl","MXL",qsTr("MusicXML, komprimiert"),".mxl"],["mscz","MuseScore",qsTr("Zur Weiterarbeit in MuseScore 4"),".mscz"],["mid","MIDI",qsTr("Für Musikprogramme und Keyboards"),".mid"],["mei","MEI",qsTr("Für Notenforschung und Verovio"),".mei"],["brf","Braille",qsTr("Musikbraille mit 40 Zellen je Zeile"),".brf"],["pages",qsTr("Video, Seiten"),qsTr("Rollende Seiten mit Ton und Wiedergabestrich"),".mp4"],["line",qsTr("Video, Zeile"),qsTr("Eine laufende Zeile mit Ton und Wiedergabestrich"),".mp4"]]
         readonly property bool practising: picks.front.length+picks.without.length+picks.alone.length>0
         readonly property bool sounding: practising || picks.mix
+        // Eigene Ordner lohnen sich erst, wenn jemand mehrere Dateien bekommt.
+        readonly property bool crowded: several && names.some((n,i)=>["notes","front","without","alone"].filter(k=>picks[k].includes(i) && !(k==="notes" && habit.together && picks.notes.length>1)).length>1)
         readonly property var planned: {names;picks;habit;return plan()}
         function keep(own) { root.exportHabit=Object.assign({},root.exportHabit,own) }
         function pick(own) { picks=Object.assign({},picks,own) }
@@ -6584,8 +6585,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             }
             for(const m of others)if(picks.more.includes(m[0]) && ![".mp4"].includes(m[3]))add({kind:m[0],say:root.fill(qsTr("%1 wird verpackt …"),m[1])},title,m[3])
             if(picks.score)add({kind:"pdf",parts:[-1],say:qsTr("Die Partitur legt sich in Falten …")},title,".pdf")
-            const alone=picks.notes.length+picks.front.length+picks.without.length+picks.alone.length
-            const dir=i=>habit.apart && alone>1 && several ? names[i]:""
+            const dir=i=>habit.apart && crowded ? names[i]:""
             if(habit.together && picks.notes.length>1)add({kind:"pdf",parts:picks.notes,say:qsTr("Alle Stimmen rücken zusammen …"),weight:2},title+" - "+qsTr("Stimmen"),".pdf")
             else for(const i of picks.notes)add({kind:"pdf",parts:[i],say:root.fill(qsTr("%1 bekommt frische Noten …"),names[i])},title+" - "+names[i],".pdf",dir(i))
             if(picks.mix)add({kind:"sound",weight:4,label:title,wish:{part:-1},say:qsTr("Alle spielen zusammen …")},title,sound[1])
@@ -6607,69 +6607,89 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         property var notes: []
         property var files: []
         property string place: ""
-        property var home: null
         property string told: ""
         readonly property real whole: Math.max(1,jobs.reduce((n,j)=>n+j.weight,0))
         readonly property real progress: phase==="done" && !cancelled ? 1:(jobs.slice(0,at).reduce((n,j)=>n+j.weight,0)+(at<jobs.length ? share*jobs[at].weight:0))/whole
         function start() {
             const list=plan(), folder=velinBridge.fileUrl(target)
             told=""
-            if(!list.length)return false
+            if(!list.length || phase==="run")return false
             if(list.some(j=>["sound","film","mid"].includes(j.kind)) && !root.formReady()){told=root.warning;return false}
-            root.stopPlayback()
             // Ein neuer Ordner, damit nie etwas überschrieben wird. Eine Datei braucht keinen.
-            if(list.length===1){place="";list[0].path=velinBridge.freshPath(folder,list[0].name,list[0].suffix)}
+            let into=""
+            if(list.length===1){list[0].path=velinBridge.freshPath(folder,list[0].name,list[0].suffix)}
             else {
-                place=velinBridge.freshPath(folder,root.fill(qsTr("%1 (Export)"),root.stateData.title || qsTr("Ohne Titel")))
-                for(const dir of new Set(list.map(j=>j.dir)))if(!velinBridge.makeFolder(place+(dir ? "/"+dir:""))){told=qsTr("Der Ordner lässt sich hier nicht anlegen.");return false}
-                for(const j of list)j.path=place+(j.dir ? "/"+j.dir:"")+"/"+j.name+j.suffix
+                into=velinBridge.freshPath(folder,root.fill(qsTr("%1 (Export)"),root.stateData.title || qsTr("Ohne Titel")))
+                for(const dir of new Set(list.map(j=>j.dir)))if(!velinBridge.makeFolder(into+(dir ? "/"+dir:""))){told=qsTr("Der Ordner lässt sich hier nicht anlegen.");return false}
+                for(const j of list)j.path=into+(j.dir ? "/"+j.dir:"")+"/"+j.name+j.suffix
             }
             const about=root.about()
             for(const j of list)if(j.kind==="sound")Object.assign(j.wish,{bits:(formats[habit.format] || formats[0])[2],title:j.label,artist:about.author,writer:about.author,rights:about.rights})
-            home=root.lensOf(root.frame.part,root.frame.written)
-            jobs=list; at=0; share=0; cancelled=false; problems=[]; notes=[]; files=[]; phase="run"
-            stave.begin()
-            upbeat.restart()
+            told=launch(list,into)
+            if(told){velinBridge.dropEmpty(foldersOf(list,into));return false}
+            close()
             return true
         }
-        // Zwischen zwei Dateien darf sich das Bild bewegen.
-        Timer { id: upbeat; interval: 30; onTriggered: exportPanel.step() }
-        function step() {
-            if(phase!=="run")return
-            if(cancelled || at>=jobs.length){finish();return}
-            const job=jobs[at]
-            if(["sound","film"].includes(job.kind))unwind()
-            const problem=perform(job)
-            if(problem!==null)next(problem)
+        // Name und Ort aus dem Dateifenster.
+        function single(path,bits,line) {
+            const file=root.fileName(path), dot=file.lastIndexOf("."), kind=file.slice(dot+1).toLowerCase(), about=root.about()
+            const job={path:path,name:file.slice(0,dot),suffix:file.slice(dot),weight:1,say:qsTr("Deine Datei entsteht …")}
+            if(["wav","flac","m4a"].includes(kind))Object.assign(job,{kind:"sound",wish:{part:-1,bits:bits,title:root.stateData.title,artist:about.author,writer:about.author,rights:about.rights}})
+            else if(kind==="mp4")Object.assign(job,{kind:"film",line:line,say:qsTr("Film ab! Bild für Bild …")})
+            else job.kind="page"
+            return qsTr(launch([job],""))
         }
-        // Leer bei Erfolg, null, solange die Datei noch im Hintergrund entsteht.
-        function perform(job) {
-            if(job.kind==="sound")return velinBridge.record(job.path,job.wish) || null
-            if(job.kind==="film"){const answer=root.film(velinBridge.fileUrl(job.path),job.line);return answer==="Video entsteht …" ? null:answer}
-            if(job.kind==="pdf")return velinBridge.exportParts([job.path],job.parts)
-            if(job.kind==="png" || job.kind==="svg")return root.paged(()=>velinBridge.exportPage(velinBridge.fileUrl(job.path)))
-            const reply=JSON.parse(velinBridge.request(JSON.stringify({op:({mid:"midi",brf:"brf"})[job.kind] || "musicxml",path:job.path}))) || {}
-            const lost=(reply.lost || []).concat(reply.missing || [])
+        function foldersOf(list,into) { return into ? [...new Set(list.map(j=>j.dir).filter(d=>d))].map(d=>into+"/"+d).concat(into):[] }
+        // Der Stand von jetzt wird festgehalten, danach ist das Fenster frei.
+        function launch(list,into) {
+            if(phase==="run")return "Ein Export läuft noch."
+            if(velinBridge.storeInstruments())root.send({op:"state"})
+            const kinds={png:"page",svg:"page",mid:"midi",mxl:"musicxml",mscz:"musicxml",mei:"musicxml"}
+            const problem=velinBridge.pack(JSON.stringify({lens:root.lensOf(root.frame.part,root.frame.written),linear:root.stateData.repeats===false,
+                jobs:list.map(j=>({kind:kinds[j.kind] || j.kind,path:j.path,parts:j.parts,wish:j.wish,line:!!j.line}))}))
+            if(problem)return problem
+            place=into; jobs=list; at=0; share=0; cancelled=false; problems=[]; notes=[]; files=[]; phase="run"
+            exportCard.begin()
+            return ""
+        }
+        function packed(index,problem,lost) {
+            const job=jobs[index]
+            if(problem)problems=problems.concat(job.name+job.suffix+": "+qsTr(problem))
+            else files=files.concat(job.path)
             if(lost.length)notes=notes.concat(root.fill(qsTr("%1 kennt nicht: %2."),job.suffix.slice(1).toUpperCase(),lost.map(l=>qsTr(l)).join(", ")))
-            return reply.error || ""
+            share=0; at=index+1
         }
-        function next(problem) {
-            if(phase!=="run")return
-            if(!cancelled){
-                if(problem)problems=problems.concat(jobs[at].name+jobs[at].suffix+": "+qsTr(problem))
-                else files=files.concat(jobs[at].path)
-            }
-            share=0
-            if(!cancelled)++at
-            upbeat.restart()
-        }
-        // Das Blatt zeigt wieder, was vorher zu sehen war.
-        function unwind() { if(home){root.send(home);area.updateViewport();home=null} }
-        function finish() {
-            unwind()
+        function finish(problem) {
+            if(problem && !cancelled)problems=problems.concat(qsTr(problem))
+            velinBridge.dropEmpty(foldersOf(jobs,place))
             phase="done"
         }
-        function cancel() { cancelled=true;velinBridge.cancelRecord();velinBridge.cancelExport() }
+        function cancel() { cancelled=true;velinBridge.cancelPack() }
+        // Gedrückt über Kästchen fahren: Das erste bestimmt, ob Haken kommen
+        // oder gehen, alle weiteren folgen ihm.
+        property bool brush: false
+        property point brushed
+        function put(row,column) {
+            if(row<0){if(column<2)pick({[column ? "mix":"score"]:brush});return}
+            const key=(columns[column] || [])[0]
+            if(key && (several || !column) && picks[key].includes(row)!==brush)toggle(key,row)
+        }
+        // Auch schnelle Bewegungen lassen kein Kästchen aus.
+        function paint(to) {
+            const from=brushed, steps=Math.max(1,Math.ceil(Math.max(Math.abs(to.x-from.x),Math.abs(to.y-from.y))/8))
+            for(let i=0;i<=steps;++i){
+                const x=from.x+(to.x-from.x)*i/steps, y=from.y+(to.y-from.y)*i/steps, column=Math.floor((x-248)/110)
+                if(column<0 || column>3)continue
+                const top=totalRow.mapFromItem(sheetColumn,x,y).y, own=pickList.mapFromItem(sheetColumn,x,y).y
+                if(top>=0 && top<totalRow.height)put(-1,column)
+                else if(own>=0 && own<pickList.height){const row=pickList.indexAt(4,own+pickList.contentY);if(row>=0)put(row,column)}
+            }
+            // Am Rand rollt eine lange Liste weiter.
+            const edge=pickList.mapFromItem(sheetColumn,0,to.y).y, most=Math.max(0,pickList.contentHeight-pickList.height)
+            if(edge<10)pickList.contentY=Math.max(0,pickList.contentY-10)
+            else if(edge>pickList.height-10)pickList.contentY=Math.min(most,pickList.contentY+10)
+            brushed=to
+        }
         readonly property string result: {
             const n=files.length, some=n===1 ? qsTr("Eine Datei ist fertig."):root.fill(qsTr("%1 Dateien sind fertig."),n)
             if(cancelled)return n ? qsTr("Abgebrochen.")+" "+some:qsTr("Abgebrochen.")
@@ -6678,7 +6698,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         onAboutToShow: {
             const own=root.partNames()
             if(own.join("\n")!==names.join("\n")){names=own;picks={score:true,mix:false,notes:[],front:[],without:[],alone:[],more:[]}}
-            phase="choose"; told=""; root.warning=""
+            told=""; root.warning=""
         }
         component PickBox: AbstractButton {
             id: pick
@@ -6687,22 +6707,28 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             width: 110; height: 32
             focusPolicy: Qt.TabFocus; hoverEnabled: true
             Accessible.role: Accessible.CheckBox; Accessible.name: name; Accessible.checkable: true; Accessible.checked: on
+            MouseArea {
+                id: brushArea
+                anchors.fill: parent; preventStealing: true
+                onPressed: mouse=>{exportPanel.brush=!pick.on;exportPanel.brushed=mapToItem(sheetColumn,mouse.x,mouse.y);pick.clicked()}
+                onPositionChanged: mouse=>exportPanel.paint(mapToItem(sheetColumn,mouse.x,mouse.y))
+            }
             background: Rectangle { radius:8; color:pick.hovered ? (root.dark ? "#333333":"#ececec"):"transparent"; border.color:pick.visualFocus ? root.ink:"transparent" }
             contentItem: Item {
                 Rectangle {
                     anchors.centerIn: parent; width: 20; height: 20; radius: 6
                     color: pick.on ? root.ink:root.paper; border.color: pick.on ? root.ink:root.separator
-                    scale: pick.down ? 0.86:1
+                    scale: pick.down || brushArea.pressed && brushArea.containsMouse ? 0.86:1
                     Behavior on scale { enabled: !root.reduce; NumberAnimation { duration: 160; easing.type: Easing.OutBack } }
                     Sketch { visible:pick.on; anchors.fill:parent; plan:Draw.icon("check"); color:root.surface }
                 }
             }
         }
         contentItem: Column {
+            id: sheetColumn
             spacing: 10
             objectName: "exportSheet"
             Row {
-                visible: exportPanel.phase==="choose"
                 width: 688
                 Text { width:688-packs.width; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Exportieren"); color:root.ink; font.pixelSize:17; font.weight:Font.DemiBold }
                 Row {
@@ -6714,7 +6740,6 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
             }
             Column {
-                visible: exportPanel.phase==="choose"
                 width: 688
                 Row {
                     Item { width:248; height:40 }
@@ -6727,6 +6752,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                 }
                 Rectangle {
+                    id: totalRow
                     width: 688; height: 40; radius: 9; color: root.dark ? "#2b2b2b":"#efefef"
                     Text { x:12; height:40; width:232; verticalAlignment:Text.AlignVCenter; text:qsTr("Alle zusammen"); color:root.ink; font.pixelSize:13; font.weight:Font.DemiBold }
                     PickBox { objectName:"exportScore"; x:248; y:4; name:qsTr("Partitur als PDF"); on:exportPanel.picks.score; onClicked:exportPanel.pick({score:!on}) }
@@ -6734,6 +6760,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     Text { x:448; height:40; verticalAlignment:Text.AlignVCenter; text:qsTr("Gesamtklang"); color:root.muted; font.pixelSize:12 }
                 }
                 ListView {
+                    id: pickList
                     objectName: "exportParts"
                     width: 688; clip: true; boundsBehavior: Flickable.StopAtBounds
                     height: Math.min(count*34,Math.max(68,root.height-(exportPanel.sounding ? 410:370)))
@@ -6755,9 +6782,9 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
             }
             // Klangwünsche erscheinen erst, wenn etwas klingen soll.
-            Rectangle { visible:exportPanel.phase==="choose"; width:688; height:1; color:root.separator }
+            Rectangle { width:688; height:1; color:root.separator }
             Column {
-                visible: exportPanel.phase==="choose" && exportPanel.sounding
+                visible: exportPanel.sounding
                 spacing: 4
                 Row {
                     spacing: 2
@@ -6783,7 +6810,6 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 }
             }
             Row {
-                visible: exportPanel.phase==="choose"
                 Text { width:96; height:32; verticalAlignment:Text.AlignVCenter; text:qsTr("Außerdem"); color:root.muted; font.pixelSize:12; font.weight:Font.DemiBold }
                 Flow {
                     width: 592; spacing: 2
@@ -6793,47 +6819,23 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                     }
                 }
             }
-            Rectangle { visible:exportPanel.phase==="choose"; width:688; height:1; color:root.separator }
+            Rectangle { width:688; height:1; color:root.separator }
             Row {
-                visible: exportPanel.phase==="choose"
                 spacing: 2
                 Tool { objectName:"exportFolder"; sign:"open"; both:true; text:root.fileName(exportPanel.target)+" …"; hint:root.fill(qsTr("Ziel: %1"),exportPanel.target); onClicked:{exportFolder.currentFolder=velinBridge.fileUrl(exportPanel.target);exportFolder.open()} }
-                Tool { objectName:"exportApart"; visible:exportPanel.several; text:qsTr("Ordner je Musiker"); hint:qsTr("Noten und Übefassung eines Musikers liegen zusammen, fertig zum Verschicken"); chosen:exportPanel.habit.apart; Accessible.checkable:true; Accessible.checked:chosen; onClicked:exportPanel.keep({apart:!chosen}) }
+                Tool { objectName:"exportApart"; visible:exportPanel.crowded; text:qsTr("Ordner je Musiker"); hint:qsTr("Noten und Übefassung eines Musikers liegen zusammen, fertig zum Verschicken"); chosen:exportPanel.habit.apart; Accessible.checkable:true; Accessible.checked:chosen; onClicked:exportPanel.keep({apart:!chosen}) }
                 Tool { objectName:"exportTogether"; visible:exportPanel.several && exportPanel.picks.notes.length>1; text:qsTr("Stimmen in einem PDF"); hint:qsTr("Eine gemeinsame Datei, etwa zum Drucken"); chosen:exportPanel.habit.together; Accessible.checkable:true; Accessible.checked:chosen; onClicked:exportPanel.keep({together:!chosen}) }
             }
             Item {
-                visible: exportPanel.phase==="choose"
                 width: 688; height: 32
                 Text { width:380; height:32; elide:Text.ElideRight; verticalAlignment:Text.AlignVCenter; color:root.muted; font.pixelSize:12
-                    text: exportPanel.told ? qsTr(exportPanel.told):!exportPanel.planned.length ? qsTr("Wähle, was entstehen soll."):exportPanel.planned.length===1 ? qsTr("Eine Datei"):root.fill(qsTr("%1 Dateien in einem neuen Ordner"),exportPanel.planned.length) }
+                    text: exportPanel.phase==="run" ? qsTr("Ein Export läuft noch."):exportPanel.told ? qsTr(exportPanel.told):!exportPanel.planned.length ? qsTr("Wähle, was entstehen soll."):exportPanel.planned.length===1 ? qsTr("Eine Datei"):root.fill(qsTr("%1 Dateien in einem neuen Ordner"),exportPanel.planned.length) }
                 Row {
                     anchors.right: parent.right
                     spacing: 4
                     Tool { objectName:"exportSingle"; text:qsTr("Einzelne Datei …"); hint:qsTr("Name und Format im Dateifenster wählen"); onClicked:{exportPanel.close();exportDialog.open()} }
                     Tool { text:qsTr("Abbrechen"); onClicked:exportPanel.close() }
-                    Tool { objectName:"exportStart"; text:qsTr("Exportieren"); primary:true; enabled:exportPanel.planned.length>0; onClicked:exportPanel.start() }
-                }
-            }
-            // Während es entsteht, schreibt sich eine Melodie.
-            Text { visible:exportPanel.phase!=="choose"; width:688; horizontalAlignment:Text.AlignHCenter; topPadding:10; elide:Text.ElideRight; color:root.ink; font.pixelSize:17; font.weight:Font.DemiBold
-                objectName: "exportSaying"
-                text: exportPanel.phase==="done" ? exportPanel.result:exportPanel.cancelled ? qsTr("Der letzte Ton klingt noch aus …"):exportPanel.at<exportPanel.jobs.length ? exportPanel.jobs[exportPanel.at].say:qsTr("Schlussakkord …") }
-            ExportStave { id:stave; objectName:"exportStave"; visible:exportPanel.phase!=="choose"; progress:exportPanel.progress; running:exportPanel.phase==="run"; happy:exportPanel.phase==="done" && !exportPanel.cancelled && !exportPanel.problems.length }
-            Text { visible:exportPanel.phase==="run"; width:688; horizontalAlignment:Text.AlignHCenter; color:root.muted; font.pixelSize:12
-                text: root.fill(qsTr("%1 von %2   ·   %3 %"),Math.min(exportPanel.at+1,exportPanel.jobs.length),exportPanel.jobs.length,Math.floor(100*exportPanel.progress)) }
-            Text { visible:exportPanel.phase==="done" && text.length>0; width:688; horizontalAlignment:Text.AlignHCenter; wrapMode:Text.Wrap; maximumLineCount:6; elide:Text.ElideRight; color:root.muted; font.pixelSize:12
-                objectName: "exportReport"
-                text: exportPanel.problems.concat(exportPanel.notes).join("\n") }
-            Item {
-                visible: exportPanel.phase!=="choose"
-                width: 688; height: 32
-                Row {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 4
-                    Tool { objectName:"exportCancel"; visible:exportPanel.phase==="run"; enabled:!exportPanel.cancelled; text:qsTr("Abbrechen"); onClicked:exportPanel.cancel() }
-                    Tool { visible:exportPanel.phase==="done"; text:qsTr("Zurück zur Auswahl"); onClicked:exportPanel.phase="choose" }
-                    Tool { objectName:"exportSend"; visible:exportPanel.phase==="done" && exportPanel.files.length>0; sign:"export"; both:true; text:qsTr("Senden …"); hint:qsTr("Ziel wählen, erst dort wird übertragen"); onClicked:if(!velinBridge.offer(exportPanel.files,root))root.fail(qsTr("Hier gibt es keine Ziele.")) }
-                    Tool { objectName:"exportReveal"; visible:exportPanel.phase==="done" && exportPanel.files.length>0; sign:"open"; both:true; primary:true; text:qsTr("Im Finder zeigen"); hint:qsTr("Öffnet den Ordner"); onClicked:{velinBridge.reveal(exportPanel.place || exportPanel.files[0]);exportPanel.close()} }
+                    Tool { objectName:"exportStart"; text:qsTr("Exportieren"); primary:true; enabled:exportPanel.planned.length>0 && exportPanel.phase!=="run"; onClicked:exportPanel.start() }
                 }
             }
         }
@@ -6845,10 +6847,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         property real progress: 0
         property bool running: false
         property bool happy: false
-        width: 688; height: 128
-        readonly property int count: 20
-        readonly property real gap: 10
-        readonly property real middle: 70
+        width: 372; height: 116
+        readonly property int count: 16
+        readonly property real gap: 9
+        readonly property real middle: 66
+        readonly property alias air: hero.air
         property var tones: []
         property real shown: 0
         Accessible.role: Accessible.ProgressBar; Accessible.name: root.fill(qsTr("Export, %1 %"),Math.floor(100*progress))
@@ -6862,10 +6865,10 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         onProgressChanged: shown=progress
         Behavior on shown { id: glide; enabled: true; SmoothedAnimation { velocity: root.reduce ? 100:rail.running ? 0.32:1.1 } }
-        function across(i) { return 74+i*(568/count) }
+        function across(i) { return 68+i*((width-108)/count) }
         function high(i) { return middle-tones[Math.max(0,Math.min(count-1,i))]*gap/2 }
-        Repeater { model:5; Rectangle { required property int index; x:8; y:rail.middle+(index-2)*rail.gap; width:672; height:1; color:root.muted; opacity:0.55 } }
-        Sketch { x:2; y:rail.middle-36; width:72; height:72; grid:72; plan:["g40 14 46 \ue050"]; color:root.ink }
+        Repeater { model:5; Rectangle { required property int index; x:8; y:rail.middle+(index-2)*rail.gap; width:rail.width-16; height:1; color:root.muted; opacity:0.55 } }
+        Sketch { x:-2; y:rail.middle-32.4; width:64.8; height:64.8; grid:72; plan:["g40 14 46 \ue050"]; color:root.ink }
         Repeater {
             model: rail.tones
             Item {
@@ -6880,8 +6883,8 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                 Behavior on scale { enabled:!root.reduce; NumberAnimation { duration:320; easing.type:Easing.OutBack; easing.overshoot:3 } }
                 Behavior on opacity { enabled:!root.reduce; NumberAnimation { duration:120 } }
                 transform: Translate { id: hop }
-                Rectangle { x:-7; y:-5; width:14; height:10; radius:5; rotation:-22; color:root.ink }
-                Rectangle { x:tone.falls ? -6.5:5; y:tone.falls ? 1:-32; width:1.6; height:31; color:root.ink }
+                Rectangle { x:-6.5; y:-4.5; width:13; height:9; radius:5; rotation:-22; color:root.ink }
+                Rectangle { x:tone.falls ? -6.5:5; y:tone.falls ? 1:-28; width:1.6; height:27; color:root.ink }
                 // Zum Schluss läuft eine Welle durch die Zeile.
                 SequentialAnimation {
                     running: rail.happy && rail.shown>=0.999 && !root.reduce
@@ -6893,7 +6896,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         }
         // Schlussstrich
         Row {
-            x: 667; y: rail.middle-2*rail.gap; spacing: 4
+            x: rail.width-19; y: rail.middle-2*rail.gap; spacing: 4
             opacity: rail.shown>=0.999 ? 1:0.16
             Rectangle { width:1.6; height:4*rail.gap+1; color:root.ink }
             Rectangle { width:6; height:4*rail.gap+1; color:root.ink }
@@ -6909,30 +6912,38 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             visible: rail.running || rail.happy
             x: rail.across(from-1)+(rail.across(from)-rail.across(from-1))*part
             y: ground-16-24*air
-            Item {
+            Quaver {
+                awake: rail.running
                 rotation: root.reduce ? 0:14*(hero.part-0.5)*hero.air
-                transform: Scale { yScale: 1-(root.reduce || rail.shown>=0.999 ? 0:0.24*Math.max(0,1-5*hero.air)); xScale: 2-yScale; origin.y: 8 }
-                Rectangle { x:8.4; y:-30; width:2.2; height:32; radius:1; color:root.glow }
-                Sketch { x:8; y:-32; width:18; height:22; grid:18; plan:["f0.6 M1.4 1 C2 7 10 8 8 16 C7.6 11 4 10 1.4 9 Z"]; color:root.glow }
-                Rectangle { x:-11; y:-8; width:22; height:17; radius:8.5; rotation:-12; color:root.glow }
-                Repeater {
-                    model: 2
-                    Rectangle {
-                        required property int index
-                        x:-5.5+index*8; y:-5; width:5.5; height:5.5*lids.open; radius:2.75; color:"white"
-                        Rectangle { visible:lids.open>0.6; x:2.4; y:1.6; width:2.6; height:2.6; radius:1.3; color:"#191919" }
-                    }
-                }
+                squash: root.reduce || rail.shown>=0.999 ? 0:Math.max(0,1-5*hero.air)
             }
-            // Blinzelt nur, solange etwas entsteht.
-            QtObject { id: lids; property real open: 1 }
-            SequentialAnimation {
-                running: rail.running && rail.visible && !root.reduce; loops: Animation.Infinite
-                onRunningChanged: if(!running)lids.open=1
-                PauseAnimation { duration: 2300 }
-                NumberAnimation { target:lids; property:"open"; to:0.1; duration:70 }
-                NumberAnimation { target:lids; property:"open"; to:1; duration:110 }
+        }
+    }
+    // Die kleine Achtel mit Augen. Ihr Kopf sitzt am Ursprung.
+    component Quaver: Item {
+        id: quaver
+        property real squash: 0
+        property bool awake: false
+        property real open: 1
+        transform: Scale { yScale: 1-0.24*quaver.squash; xScale: 2-yScale; origin.y: 8 }
+        Rectangle { x:8.4; y:-30; width:2.2; height:32; radius:1; color:root.glow }
+        Sketch { x:8; y:-32; width:18; height:22; grid:18; plan:["f0.6 M1.4 1 C2 7 10 8 8 16 C7.6 11 4 10 1.4 9 Z"]; color:root.glow }
+        Rectangle { x:-11; y:-8; width:22; height:17; radius:8.5; rotation:-12; color:root.glow }
+        Repeater {
+            model: 2
+            Rectangle {
+                required property int index
+                x:-5.5+index*8; y:-5; width:5.5; height:5.5*quaver.open; radius:2.75; color:"white"
+                Rectangle { visible:quaver.open>0.6; x:2.4; y:1.6; width:2.6; height:2.6; radius:1.3; color:"#191919" }
             }
+        }
+        // Blinzelt nur, solange etwas entsteht.
+        SequentialAnimation {
+            running: quaver.awake && quaver.visible && !root.reduce; loops: Animation.Infinite
+            onRunningChanged: if(!running)quaver.open=1
+            PauseAnimation { duration: 2300 }
+            NumberAnimation { target:quaver; property:"open"; to:0.1; duration:70 }
+            NumberAnimation { target:quaver; property:"open"; to:1; duration:110 }
         }
     }
     Panel {
@@ -7657,7 +7668,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         if(cut){commands.close();if(startSnip())sizeSnip(cut[1] ? Number(cut[1].replace(",",".")):0,cut[2] ? Number(cut[2].replace(",",".")):0);return}
         const helped=/^(?:hilfe|\?)(?: +(.+))?$/.exec(input)
         if(helped){commands.close();Qt.callLater(helpDialog.show,helped[1] || "");return}
-        if(input==="abbrechen" || input==="export abbrechen"){commands.close();if(!velinBridge.cancelExport())fail(qsTr("Es läuft kein Videoexport."));return}
+        if(input==="abbrechen" || input==="export abbrechen"){commands.close();if(exportPanel.phase==="run")exportPanel.cancel();else fail(qsTr("Es läuft kein Export."));return}
         const following=/^bild(?:folge)? +(folgt|läuft mit|mitlaufen|springt|springen|bleibt|steht|aus)$/.exec(input)
         if(following){
             follow=/^(spring)/.test(following[1]) ? "jump":/^(bleibt|steht|aus)/.test(following[1]) ? "off":"glide"
@@ -10809,23 +10820,25 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
                         // zählen auch die Einsätze der Noten.
                         const places=new Set(b.columns.map(c=>b.start+c[0]))
                         for(const t of starts)if(t>=b.start)places.add(t)
-                        for(const t of [...places].sort((l,r)=>l-r))if(t<b.start+b.ticks)points.push([t,xPos(t)])
+                        for(const t of [...places].sort((l,r)=>l-r))if(t<b.start+b.ticks)points.push([t,xIn(t)])
                         if(k===end-1)points.push([b.start+b.ticks,b.columns[b.columns.length-1][1]])
                     }
                     const pace=points.slice(1).map((p,i)=>(p[1]-points[i][1])/(p[0]-points[i][0]))
                     const slope=points.map((p,i)=>i===0 ? pace[0]:i===pace.length ? pace[i-1]:
                         pace[i-1]>0 && pace[i]>0 ? 2*pace[i-1]*pace[i]/(pace[i-1]+pace[i]):0)
-                    return {row:row,state:root.stateData,frame:root.frame,points:points,slope:slope}
+                    return {row:row,state:root.stateData,frame:root.frame,systems:root.systems,points:points,slope:slope}
             }
             function flow(t) {
                 const row=root.rowOf(Math.floor(t))
-                if(track.row!==row || track.state!==root.stateData || track.frame!==root.frame)Object.assign(track,trackOf(row))
+                // Beim Wechsel der Ansicht gelten einen Augenblick lang noch die alten
+                // Zeilen. Ihr Weg darf nicht bleiben.
+                if(track.row!==row || track.state!==root.stateData || track.frame!==root.frame || track.systems!==root.systems)Object.assign(track,trackOf(row))
                 const p=track.points, m=track.slope
                 if(!p.length)return 0
                 let low=0, high=p.length-1
                 while(high-low>1){const mid=(low+high)>>1; if(p[mid][0]<=t)low=mid; else high=mid}
                 const h=p[high][0]-p[low][0], u=Math.max(0,Math.min(1,(t-p[low][0])/h)), v=u*u
-                return p[low][1]*(1-3*v+2*v*u)+p[high][1]*(3*v-2*v*u)+h*((u-2*v+v*u)*m[low]+(v*u-v)*m[high])
+                return pageLeft(root.placeOf(row).page)/unit+p[low][1]*(1-3*v+2*v*u)+p[high][1]*(3*v-2*v*u)+h*((u-2*v+v*u)*m[low]+(v*u-v)*m[high])
             }
             function tickAt(b,x) {
                 const c=b.columns
@@ -12599,6 +12612,74 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         Tool {
             anchors.right:parent.right;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter
             primary:true;text:qsTr("Anderen Ort wählen …");hint:qsTr("Partitur an einem anderen Ort speichern");onClicked:saveDialog.open()
+        }
+    }
+    // Der laufende Export schwebt über den Noten und stört sie nicht: Die Karte
+    // lässt sich verschieben und klein machen.
+    Item {
+        id: exportCard
+        objectName: "exportCard"
+        z: 3
+        property bool small: false
+        property point shift: Qt.point(0,0)
+        readonly property bool busy: exportPanel.phase==="run"
+        readonly property bool done: exportPanel.phase==="done"
+        readonly property point corner: Qt.point(parent.width-width-24,parent.height-32-height-20)
+        function begin() { shown=true;stave.begin() }
+        property bool shown: false
+        visible: shown
+        width: small ? 214:400; height: small ? 52:cardSheet.implicitHeight+26
+        x: Math.max(8,Math.min(parent.width-width-8,corner.x+shift.x))
+        y: Math.max(8,Math.min(parent.height-height-40,corner.y+shift.y))
+        Accessible.role: Accessible.Grouping; Accessible.name: qsTr("Export")
+        onVisibleChanged: if(visible && !root.reduce)arrive.restart()
+        ParallelAnimation {
+            id: arrive
+            NumberAnimation { target:exportCard; property:"opacity"; from:0; to:1; duration:180 }
+            NumberAnimation { target:exportCard; property:"scale"; from:0.94; to:1; duration:260; easing.type:Easing.OutBack }
+        }
+        Rectangle { anchors.fill:parent; anchors.margins:-3; anchors.topMargin:0; radius:17; color:"#14000000" }
+        Rectangle { anchors.fill:parent; radius:14; color:root.surface; border.color:root.separator }
+        // Nichts darunter reagiert auf Klicks und Mausrad.
+        MouseArea {
+            anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true
+            property point from
+            property point at
+            onWheel: wheel=>wheel.accepted=true
+            onPressed: mouse=>{at=mapToItem(exportCard.parent,mouse.x,mouse.y);from=Qt.point(exportCard.x-exportCard.corner.x,exportCard.y-exportCard.corner.y)}
+            onPositionChanged: mouse=>{if(!pressed)return;const now=mapToItem(exportCard.parent,mouse.x,mouse.y);exportCard.shift=Qt.point(from.x+now.x-at.x,from.y+now.y-at.y)}
+            onDoubleClicked: exportCard.small=!exportCard.small
+        }
+        Quaver { visible:exportCard.small; x:26; y:33-8*(exportCard.done ? 0:stave.air); awake:exportCard.busy && exportCard.small }
+        Text { visible:exportCard.small; x:52; width:92; height:parent.height; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; color:root.ink; font.pixelSize:13; font.weight:Font.DemiBold
+            text: exportCard.done ? (exportPanel.cancelled ? qsTr("Abgebrochen."):exportPanel.problems.length ? qsTr("Nicht alles gelang."):qsTr("Fertig!")):Math.floor(100*exportPanel.progress)+" %" }
+        Row {
+            anchors.right: parent.right; anchors.rightMargin: 8; y: exportCard.small ? 10:8; z: 1
+            Tool { objectName:"exportFold"; text:exportCard.small ? "+":"–"; hint:exportCard.small ? qsTr("Größer zeigen"):qsTr("Klein machen"); width:30; onClicked:exportCard.small=!exportCard.small }
+            Tool { objectName:"exportClose"; visible:exportCard.done; text:"×"; hint:qsTr("Schließen"); width:30; onClicked:exportCard.shown=false }
+        }
+        Column {
+            id: cardSheet
+            visible: !exportCard.small
+            x: 14; y: 14; width: 372; spacing: 6
+            Text { width:cardSheet.width-(exportCard.done ? 66:36); height:22; verticalAlignment:Text.AlignVCenter; elide:Text.ElideRight; color:root.ink; font.pixelSize:15; font.weight:Font.DemiBold
+                objectName: "exportSaying"
+                text: exportCard.done ? exportPanel.result:exportPanel.cancelled ? qsTr("Der letzte Ton klingt noch aus …"):exportPanel.at<exportPanel.jobs.length ? exportPanel.jobs[exportPanel.at].say:qsTr("Schlussakkord …") }
+            ExportStave { id:stave; objectName:"exportStave"; progress:exportPanel.progress; running:exportCard.busy; happy:exportCard.done && !exportPanel.cancelled && !exportPanel.problems.length }
+            Text { visible:text.length>0; width:372; wrapMode:Text.Wrap; maximumLineCount:6; elide:Text.ElideRight; color:root.muted; font.pixelSize:12
+                objectName: "exportReport"
+                text: exportCard.done ? exportPanel.problems.concat(exportPanel.notes).join("\n"):qsTr("Du kannst weiterarbeiten. Neue Änderungen kommen nicht mehr mit in diesen Export.") }
+            Item {
+                width: 372; height: 32
+                Text { visible:exportCard.busy; height:32; verticalAlignment:Text.AlignVCenter; color:root.muted; font.pixelSize:12
+                    text: root.fill(qsTr("%1 von %2   ·   %3 %"),Math.min(exportPanel.at+1,exportPanel.jobs.length),exportPanel.jobs.length,Math.floor(100*exportPanel.progress)) }
+                Row {
+                    anchors.right: parent.right; spacing: 4
+                    Tool { objectName:"exportCancel"; visible:exportCard.busy; enabled:!exportPanel.cancelled; text:qsTr("Abbrechen"); hint:qsTr("Export abbrechen"); onClicked:exportPanel.cancel() }
+                    Tool { objectName:"exportSend"; visible:exportCard.done && exportPanel.files.length>0; sign:"export"; both:true; text:qsTr("Senden …"); hint:qsTr("Ziel wählen, erst dort wird übertragen"); onClicked:if(!velinBridge.offer(exportPanel.files,root))root.fail(qsTr("Hier gibt es keine Ziele.")) }
+                    Tool { objectName:"exportReveal"; visible:exportCard.done && exportPanel.files.length>0; sign:"open"; both:true; primary:true; text:qsTr("Im Finder zeigen"); hint:qsTr("Öffnet den Ordner"); onClicked:{velinBridge.reveal(exportPanel.place || exportPanel.files[0]);exportCard.shown=false} }
+                }
+            }
         }
     }
     Rectangle {

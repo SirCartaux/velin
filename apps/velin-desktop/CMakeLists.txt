@@ -10,6 +10,8 @@ add_library(velin_qt_bridge STATIC
     src/Extensions.h
     src/Listen.cpp
     src/Listen.h
+    src/Pack.cpp
+    src/Pack.h
     src/VelinBridge.cpp
     src/VelinBridge.h
     src/Tongue.cpp
