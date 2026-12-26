@@ -374,11 +374,12 @@ Window {
         area.contentX=clamp(sheet.x+unit*(own.flow ? sheet.flow(own.slot):sheet.xPos(at))-own.x,area.contentWidth,area.width,area.leftMargin,area.rightMargin)
         area.contentY=clamp(area.contentY+seatOf(at,line)-y,area.contentHeight,area.height,area.topMargin,area.bottomMargin)
         if(playing){followedRow=rowOf(at);steady(own.slot)}
-        lastSeat={at:own.slot,x:own.x,slot:slot,left:area.contentX,top:area.contentY,unit:own.unit,playing:playing}
+        lastSeat={at:own.slot,x:own.x,y:seatOf(at,line),slot:slot,left:area.contentX,top:area.contentY,unit:own.unit,playing:playing}
         area.updateViewport()
     }
     // Wechselt, was das Blatt zeigt. Das alte Bild geht, das neue kommt.
-    // `kind`: flow, print oder part, `way` die Richtung.
+    // `kind`: flow, print oder part, `way` die Richtung. Stimmen wechseln ohne
+    // altes Bild.
     // Bis das alte Bild da ist, wartet der Wechsel. Die nächste Taste zieht ihn
     // vor, damit sie schon die neue Ansicht trifft.
     property var awaited: null
@@ -398,6 +399,9 @@ Window {
             area.forceActiveFocus()
         }
         turning.complete()
+        // Zwischen den Stimmen wartet nichts auf ein Bild: Das neue Blatt ist
+        // sofort da und rastet um die gehaltene Stelle ein.
+        if(kind==="part"){now();if(!reduce && ready)snapIn.restart();return}
         awaited=now
         if(reduce || !ready || !area.grabToImage(shot=>{
             if(awaited!==now)return
@@ -5964,7 +5968,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         width: root.paletteWide; height: area.height; y: 100; z: 1
         x: root.pagesShown ? pagesPanel.width:0
         visible: paletteGlide.seen
-        transform: Glide { id: paletteGlide; open: root.palettesShown; peek: paletteBrink.out ? 44/palettePanel.width:0; dx: -palettePanel.width }
+        transform: Glide { id: paletteGlide; open: root.palettesShown; peek: paletteBrink.warm ? 44/palettePanel.width:0; dx: -palettePanel.width }
         color: root.surface
         onVisibleChanged: if(visible)root.loadSymbols()
         // Namensfeld für eine neue oder umbenannte Palette.
@@ -5990,7 +5994,6 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             label: qsTr("Breite der Paletten")
             onSized: to=>root.paletteWish=to
         }
-        Lip { objectName: "paletteLip"; onward: true; x: parent.width-width; from: paletteBrink; sign: "palettes"; label: qsTr("Paletten öffnen") }
         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.separator }
         FormField {
             id: stampSearch
@@ -6811,8 +6814,25 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         id: brink
         property bool able: true
         property bool out: false
+        /// −1 links, 1 rechts.
+        property int side: 1
+        /// Die Leiste selbst steht schon unter dem Streifen. Sie entsteht erst,
+        /// wenn der sich nicht mehr bewegt.
+        property bool warm: false
         signal taken
         onAbleChanged: if(!able)out=false
+        // Ganz außen will das System das Fenster vergrößern. Solange der
+        // Streifen zu sehen ist, zählt dort ein Klick für ihn, Ziehen bleibt.
+        onOutChanged: {
+            velinBridge.brink(root,out ? side:0)
+            if(out)brinkWarm.restart()
+            else {brinkWarm.stop();warm=false}
+        }
+        Connections {
+            target: velinBridge
+            function onBrinkTaken(side) { if(brink.out && side===brink.side)brink.taken() }
+        }
+        Timer { id: brinkWarm; interval: 200; onTriggered: brink.warm=true }
         width: 5; z: 2; enabled: able
         HoverHandler {
             id: brinkHover
@@ -6826,7 +6846,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             else {brinkWait.stop();brinkAway.restart()}
         }
         Timer { id: brinkWait; interval: 110; onTriggered: if(brink.able && !root.occupied && !root.sizing)brink.out=true }
-        Timer { id: brinkAway; interval: 220; onTriggered: brink.out=false }
+        Timer { id: brinkAway; interval: 220; onTriggered: if(velinBridge.beyond(root,brink.side))restart();else brink.out=false }
     }
     // Der Streifen einer hervorlugenden Leiste.
     component Lip: Rectangle {
@@ -6834,9 +6854,20 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         property Brink from
         property string sign: ""
         property string label: ""
-        width: 44; height: parent.height; z: 12
+        property Item panel
+        property Glide glide
+        // Er gleitet selbst herein und fährt beim Öffnen am Rand der Leiste mit.
+        property real slide: from.out ? 1:0
+        /// Beim Schließen der Leiste kommt der Streifen nicht wieder.
+        property bool due: false
+        Connections { target: lip.from; function onOutChanged() { if(lip.from.out)lip.due=true } }
+        Connections { target: lip.glide; function onOpenChanged() { if(lip.glide.open)lip.due=false } }
+        Behavior on slide { NumberAnimation { duration: root.reduce ? 0:root.swift(210); easing.type: Easing.OutCubic } }
+        readonly property real shown: Math.max(44*slide,glide.off<1 ? panel.width*(1-glide.off):0)
+        x: onward ? panel.x+shown-width:panel.x+panel.width-shown
+        y: from.y; width: 44; height: from.height; z: 2
         color: lipArea.containsMouse ? root.paper:root.surface
-        visible: opacity>0; opacity: from.out ? 1:0
+        visible: slide>0 && opacity>0; opacity: due && !glide.open ? 1:0
         Behavior on opacity { NumberAnimation { duration: root.reduce ? 0:root.swift(160) } }
         Accessible.role: Accessible.Button; Accessible.name: label
         Accessible.onPressAction: from.taken()
@@ -9764,10 +9795,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
 
     Rectangle {
         id: propertiesPanel
+        objectName: "propertiesPanel"
         width: root.propertiesWide; height: area.height; y: 100; x: root.width-width
         z: 1
         visible: propertiesGlide.seen
-        transform: Glide { id: propertiesGlide; open: root.propertiesOpen; peek: propertiesBrink.out ? 44/propertiesPanel.width:0; dx: propertiesPanel.width }
+        transform: Glide { id: propertiesGlide; open: root.propertiesOpen; peek: propertiesBrink.warm ? 44/propertiesPanel.width:0; dx: propertiesPanel.width }
         Keys.onEscapePressed: root.closeProperties()
         color: root.surface
         Rectangle { width: 1; height: parent.height; color: root.separator }
@@ -9780,7 +9812,6 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             label: qsTr("Breite der Eigenschaften")
             onSized: to=>root.propertiesWish=to
         }
-        Lip { objectName: "propertiesLip"; from: propertiesBrink; sign: "properties"; label: qsTr("Eigenschaften öffnen") }
         Flickable {
             anchors.fill: parent;clip:true;contentHeight:inspector.height+32
             boundsBehavior:Flickable.StopAtBounds
@@ -11380,10 +11411,16 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
             transform: [
                 Scale {
                     origin.x: area.contentX+area.width/2-sheet.x; origin.y: area.contentY+area.height/2-sheet.y
-                    xScale: !turning.running || formerSheet.kind==="part" ? 1:1+(formerSheet.kind==="flow" ? -0.16:-0.07)*formerSheet.way*(1-formerSheet.at)
+                    xScale: !turning.running ? 1:1+(formerSheet.kind==="flow" ? -0.16:-0.07)*formerSheet.way*(1-formerSheet.at)
                     yScale: turning.running && formerSheet.kind==="print" ? xScale:1
+                },
+                Scale {
+                    origin.x: area.contentX-sheet.x+(root.lastSeat ? root.lastSeat.x:0); origin.y: area.contentY-sheet.y+(root.lastSeat ? root.lastSeat.y:0)
+                    xScale: sheet.snap; yScale: sheet.snap
                 }
             ]
+            property real snap: 1
+            NumberAnimation { id: snapIn; objectName: "snapIn"; target: sheet; property: "snap"; from: 0.965; to: 1; duration: root.swift(260); easing.type: Easing.OutBack; easing.overshoot: 1.6 }
             // Breite und Höhe der Endloszeile in Seiteneinheiten.
             readonly property real span: root.stateData.bars.length ? root.stateData.bars[root.stateData.bars.length-1].right+80:root.sheetPage.width
             readonly property real tall: {const last=root.placeOf(root.frame.flow ? root.stateData.systems.length-1:0);return last.top+last.height+150}
@@ -13391,24 +13428,23 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
     Item {
         id: formerSheet
         objectName: "turn"
-        property string kind: "part"
+        property string kind: "flow"
         property int way: 1
         property real at: 1
         property var shot: null
         visible: turning.running; clip: true
         NumberAnimation {
             id: turning
-            target: formerSheet; property: "at"; from: 0; to: 1; duration: root.swift(520); easing.type: formerSheet.kind==="part" ? Easing.InOutSine:Easing.OutCubic
+            target: formerSheet; property: "at"; from: 0; to: 1; duration: root.swift(520); easing.type: Easing.OutCubic
             onFinished: {turnShot.source="";formerSheet.shot=null}
         }
         Image {
             id: turnShot
             width: parent.width; height: parent.height; cache: false
-            // Zwischen den Stimmen steht das Blatt still, das alte verblasst darüber.
-            opacity: Math.max(0,1-(formerSheet.kind==="part" ? 1:1.25)*formerSheet.at)
+            opacity: Math.max(0,1-1.25*formerSheet.at)
             transform: Scale {
                 origin.x: turnShot.width/2; origin.y: turnShot.height/2
-                xScale: formerSheet.kind==="part" ? 1:1+(formerSheet.kind==="flow" ? 0.22:0.08)*formerSheet.way*formerSheet.at
+                xScale: 1+(formerSheet.kind==="flow" ? 0.22:0.08)*formerSheet.way*formerSheet.at
                 yScale: formerSheet.kind==="print" ? xScale:1
             }
         }
@@ -13418,9 +13454,11 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         objectName: "paletteBrink"
         // Neben offenen Seiten liegt der Griff für deren Breite.
         x: palettePanel.x+(root.pagesShown ? 5:0); y: area.y; height: area.height
+        side: -1
         able: !root.palettesOpen && !root.proof && !root.snip
         onTaken: root.palettesOpen=true
     }
+    Lip { objectName: "paletteLip"; onward: true; panel: palettePanel; glide: paletteGlide; from: paletteBrink; sign: "palettes"; label: qsTr("Paletten öffnen") }
     Brink {
         id: propertiesBrink
         objectName: "propertiesBrink"
@@ -13428,6 +13466,7 @@ Tool { text:qsTr("Eigene"); hint:qsTr("Entsteht, sobald du unten eine Zahl ände
         able: !root.propertiesOpen && !root.layoutOpen && !root.proof && !root.snip
         onTaken: root.propertiesOpen=true
     }
+    Lip { objectName: "propertiesLip"; panel: propertiesPanel; glide: propertiesGlide; from: propertiesBrink; sign: "properties"; label: qsTr("Eigenschaften öffnen") }
     // Name der neuen Ansicht oder Stimme, kurz über dem Blatt.
     Rectangle {
         id: viewLabel

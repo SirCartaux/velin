@@ -338,6 +338,17 @@ void VelinBridge::edited(QObject* window, bool on) const {
 void VelinBridge::tapped(QObject* window) const {
     Top::tapped(qobject_cast<QWindow*>(window));
 }
+void VelinBridge::brink(QObject* window, int side) {
+    const QPointer<VelinBridge> own(this);
+    Top::brink(qobject_cast<QWindow*>(window), side, [own, side] {
+        if (own)
+            QMetaObject::invokeMethod(
+                own, [own, side] { emit own->brinkTaken(side); }, Qt::QueuedConnection);
+    });
+}
+bool VelinBridge::beyond(QObject* window, int side) const {
+    return Top::beyond(qobject_cast<QWindow*>(window), side);
+}
 int VelinBridge::moving() const {
     return m_page ? m_page->moving() : 0;
 }

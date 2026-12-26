@@ -122,6 +122,9 @@ class VelinBridge final : public QObject {
     Q_INVOKABLE qreal fuse(QObject* window) const;
     Q_INVOKABLE void edited(QObject* window, bool on) const;
     Q_INVOKABLE void tapped(QObject* window) const;
+    /// Klicks auf dem Fensterrand, siehe Top::brink und Top::beyond.
+    Q_INVOKABLE void brink(QObject* window, int side);
+    Q_INVOKABLE bool beyond(QObject* window, int side) const;
     Q_INVOKABLE int moving() const;
     Q_INVOKABLE int motionFrames() const;
     /// Siehe ScorePage::within und ScorePage::restAt.
@@ -243,6 +246,7 @@ class VelinBridge final : public QObject {
   signals:
     /// Die Zwischenablage des Systems hat sich geändert.
     void clipChanged();
+    void brinkTaken(int side);
     void languageChanged();
     void waveFinished(const QString& result);
     void audioExported(const QString& message);
